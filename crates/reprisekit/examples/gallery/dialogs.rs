@@ -1179,7 +1179,8 @@ fn filedlg_command_y(theme: &Theme) -> i32 {
     navrow::height(&cm) + cm.rebar.closing + commandbar::height(&cm) / 2
 }
 
-/// The Font dialog on Tahoma Bold 14 pt at `scale`; Classic then Blue and Glass.
+/// The Font dialog on Tahoma Bold 14 pt at `scale`, then with the family alone and with the family
+/// and size; Classic then Blue and Glass.
 pub fn render_font_dialog(with_blue: bool, scale: i32) -> Canvas {
     let mut themes = vec![cued(interfaces::classic())];
     if with_blue {
@@ -1208,7 +1209,7 @@ pub fn render_font_dialog(with_blue: bool, scale: i32) -> Canvas {
     let (w, h) = (fontdlg::CLIENT.0 * scale, fontdlg::CLIENT.1 * scale);
     let mut c = Canvas::new(
         (themes.len() as i32 * (w + 10) + 10) as u32,
-        (2 * (h + 10) + 10) as u32,
+        (3 * (h + 10) + 10) as u32,
     );
     c.fill_rect(c.bounds(), Color::rgb(58, 110, 165));
     for (i, theme) in themes.iter().enumerate() {
@@ -1218,6 +1219,7 @@ pub fn render_font_dialog(with_blue: bool, scale: i32) -> Canvas {
         let forms = [
             fontdlg::form(&families, &pick),
             fontdlg::family_form(&families, &pick.family),
+            fontdlg::size_form(&families, &pick.family, pick.size),
         ];
         for (row, f) in forms.iter().enumerate() {
             let mut box_c = Canvas::new(w as u32, h as u32);

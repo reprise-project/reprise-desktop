@@ -38,16 +38,29 @@ pub struct Mouse {
     reported: Option<CellAt>,
     /// The link under the pointer, its cells underlined.
     pub link: Option<Hyperlink>,
-    /// The rest on [`Mouse::link`] that brings up its URI.
-    pub tip: Option<LinkTip>,
+    /// The rest that brings up a tip: [`Mouse::link`]'s URI, or a button's name and key.
+    pub tip: Option<Tip>,
     /// Counts the links hovered, so a rest tells one link from the next.
     hovers: u32,
 }
 
 #[derive(Clone, Copy)]
-pub struct LinkTip {
-    pub rest: Rest<u32>,
+pub struct Tip {
+    pub rest: Rest<TipOn>,
     pub shown: bool,
+}
+
+/// What a tip names.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TipOn {
+    /// The hovered link, by its count in [`Mouse::hovers`].
+    Link(u32),
+    /// The toolbar button at this index.
+    Button(usize),
+    /// The tab strip's + button.
+    Add,
+    /// The new-tab menu's arrow, on the strip or the toolbar.
+    Menu,
 }
 
 impl Mouse {
@@ -191,7 +204,7 @@ impl Terminal {
     /// Route a pointer event: a gesture begun on the grid keeps it until the release.
     pub(crate) fn pointer(&mut self, p: PointerInput, ctx: &mut Ctx) -> Reply {
         if matches!(p, PointerInput::Press { .. }) {
-            self.drop_link_tip();
+            self.drop_tip();
         }
         if self.w.chrome.menu.is_some() {
             return self.chrome_pointer(p, ctx);
@@ -222,7 +235,10 @@ impl Terminal {
                 let reply = self.chrome_pointer(p, ctx).and(self.bar_hover(x, y, ctx));
                 match grid.contains(x, y) {
                     true => reply.and(self.grid_hover(x, y, ctx)),
-                    false => reply.and(self.hover_link(None, (x, y))),
+                    false => {
+                        let on = self.tip_at(x, y, ctx);
+                        reply.and(self.hover(None, on, (x, y)))
+                    }
                 }
             }
             PointerInput::Release { button, .. } if self.w.bar.holding() => {
@@ -247,7 +263,7 @@ impl Terminal {
                 let lit = self.w.bar.leave() && ctx.styled();
                 let reply = self
                     .chrome_pointer(p, ctx)
-                    .and(self.hover_link(None, (0, 0)));
+                    .and(self.hover(None, None, (0, 0)));
                 match lit {
                     true => reply.and(Reply::redraw()),
                     false => reply,
@@ -467,12 +483,12 @@ impl Terminal {
             }
         }
         let link = tab.link_at(cell);
-        self.hover_link(link, (x, y))
+        self.hover(link, None, (x, y))
     }
 
-    /// The pointer at `at` over `link`: another link underlines, and a rest on one brings up its
-    /// tip, which goes once the pointer moves off the link.
-    fn hover_link(&mut self, link: Option<Hyperlink>, at: (i32, i32)) -> Reply {
+    /// The pointer at `at` over `link`, or off the grid over `button` with a tip: another link
+    /// underlines, and a rest on either brings up its tip, which goes once the pointer moves off.
+    fn hover(&mut self, link: Option<Hyperlink>, button: Option<TipOn>, at: (i32, i32)) -> Reply {
         let m = &mut self.w.mouse;
         let changed = m.link != link;
         if changed {
@@ -481,7 +497,10 @@ impl Terminal {
         }
         let was = m.tip;
         let shown = was.is_some_and(|t| t.shown);
-        let on = m.link.as_ref().map(|_| m.hovers);
+        let on = match m.link {
+            Some(_) => Some(TipOn::Link(m.hovers)),
+            None => button,
+        };
         let rest = Rest::moved(
             was.map(|t| t.rest),
             on,
@@ -490,7 +509,7 @@ impl Terminal {
             std::time::Instant::now(),
         );
         let kept = shown && rest == was.map(|t| t.rest);
-        m.tip = rest.map(|rest| LinkTip { rest, shown: kept });
+        m.tip = rest.map(|rest| Tip { rest, shown: kept });
         let gone = shown && !kept;
         if gone {
             self.w.full = true;
@@ -502,8 +521,8 @@ impl Terminal {
         }
     }
 
-    /// A host tick: the link tip comes up once the pointer rested [`tooltip::SHOW_MS`].
-    pub(crate) fn link_tick(&mut self) -> Reply {
+    /// A host tick: the tip comes up once the pointer rested [`tooltip::SHOW_MS`].
+    pub(crate) fn tip_tick(&mut self) -> Reply {
         let Some(t) = &mut self.w.mouse.tip else {
             return Reply::none();
         };
@@ -521,17 +540,22 @@ impl Terminal {
         }
     }
 
-    /// Take down the link tip, up or waiting; the next motion over the link waits afresh.
-    pub(crate) fn drop_link_tip(&mut self) {
+    /// Take down the tip, up or waiting; the next motion over its link or button waits afresh.
+    pub(crate) fn drop_tip(&mut self) {
         if self.w.mouse.tip.take().is_some_and(|t| t.shown) {
             self.w.full = true;
         }
     }
 
-    /// The URI of the hovered link, when its tip is up, and where the pointer rested.
-    pub(crate) fn link_tip(&self) -> Option<(&str, (i32, i32))> {
+    /// The tip's text when it is up (the hovered link's URI, a button's name and key), and
+    /// where the pointer rested.
+    pub(crate) fn tip(&self) -> Option<(String, (i32, i32))> {
         let tip = self.w.mouse.tip.filter(|t| t.shown)?;
-        Some((self.w.mouse.link.as_ref()?.uri(), tip.rest.at))
+        let text = match tip.rest.on {
+            TipOn::Link(_) => self.w.mouse.link.as_ref()?.uri().to_owned(),
+            on => self.button_tip(on)?,
+        };
+        Some((text, tip.rest.at))
     }
 
     fn grid_release(&mut self, x: i32, y: i32, button: u32, ctx: &Ctx) -> Reply {

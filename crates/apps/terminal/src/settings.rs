@@ -43,7 +43,8 @@ pub struct Settings {
     pub confirm_multiline_paste: bool,
     /// Empty picks the first installed of [`crate::FONTS`].
     pub font: String,
-    pub size_px: u32,
+    /// The font's size at 100% text, in points.
+    pub size: u32,
     pub scheme: String,
     pub see_through: bool,
     /// The see-through background's opacity, in percent.
@@ -61,12 +62,19 @@ impl Default for Settings {
             scrollback: 10_000,
             confirm_multiline_paste: true,
             font: String::new(),
-            size_px: 13,
+            size: 10,
             scheme: "reprise".into(),
             see_through: false,
             opacity: 80,
             profiles: Vec::new(),
         }
+    }
+}
+
+impl Settings {
+    /// The font's size at 100% text, px.
+    pub fn size_px(&self) -> u32 {
+        reprisekit::controls::fontdlg::px(self.size)
     }
 }
 
@@ -88,15 +96,35 @@ pub fn path() -> PathBuf {
 /// does not parse.
 pub fn try_load(path: &Path) -> Result<Settings, String> {
     match std::fs::read_to_string(path) {
-        Ok(text) => toml::from_str(&text)
-            .map(|s: Settings| Settings {
+        Ok(text) => toml::from_str::<toml::Table>(&text)
+            .map_err(|e| e.to_string())
+            .and_then(upgraded)
+            .and_then(|t| t.try_into::<Settings>().map_err(|e| e.to_string()))
+            .map(|s| Settings {
                 scrollback: s.scrollback.min(SCROLLBACK_MAX),
                 ..s
-            })
-            .map_err(|e| e.to_string()),
+            }),
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Settings::default()),
         Err(e) => Err(e.to_string()),
     }
+}
+
+/// `t` with its size in pixels (`size_px`) taken as the nearest size in points, unless it
+/// names `size` too; an error when `size_px` is not a whole number.
+fn upgraded(mut t: toml::Table) -> Result<toml::Table, String> {
+    let Some(v) = t.remove("size_px") else {
+        return Ok(t);
+    };
+    let Some(px) = v.as_integer() else {
+        return Err(format!(
+            "size_px: expected a whole number of pixels, found {v}"
+        ));
+    };
+    if !t.contains_key("size") {
+        let pt = (px.clamp(0, i64::from(u32::MAX)) * 72 + 48) / 96;
+        t.insert("size".into(), toml::Value::Integer(pt));
+    }
+    Ok(t)
 }
 
 /// [`try_load`], with the defaults for a file that cannot be read.
@@ -175,7 +203,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let s = load(&dir.path().join("terminal.toml"));
         assert_eq!(s.scrollback, 10_000);
-        assert_eq!(s.size_px, 13);
+        assert_eq!(s.size, 10);
         assert_eq!(s.scheme, "reprise");
         assert!(!s.see_through);
         assert_eq!(s.tab_position, TabPosition::Below);
@@ -193,7 +221,36 @@ mod tests {
         .unwrap();
         let s = load(&p);
         assert_eq!(s.scrollback, 500);
-        assert_eq!(s.size_px, 13, "keys the file leaves out keep their default");
+        assert_eq!(s.size, 10, "keys the file leaves out keep their default");
+    }
+
+    #[test]
+    fn a_size_in_pixels_reads_as_points_and_is_written_as_points() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("terminal.toml");
+        for (px, pt) in [(13, 10), (16, 12), (11, 8), (20, 15), (0, 0)] {
+            std::fs::write(&p, format!("size_px = {px}\n")).unwrap();
+            assert_eq!(load(&p).size, pt, "{px} px");
+        }
+        std::fs::write(&p, "size_px = 20\nsize = 9\n").unwrap();
+        assert_eq!(load(&p).size, 9, "a size in points wins");
+        std::fs::write(&p, "size_px = 16\n").unwrap();
+        save(&p, &load(&p)).unwrap();
+        let text = std::fs::read_to_string(&p).unwrap();
+        assert!(
+            text.contains("size = 12") && !text.contains("size_px"),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn a_size_in_pixels_that_is_not_whole_fails_to_load() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("terminal.toml");
+        for px in ["13.5", "\"13\""] {
+            std::fs::write(&p, format!("size_px = {px}\n")).unwrap();
+            assert!(try_load(&p).is_err(), "size_px = {px}");
+        }
     }
 
     #[test]
@@ -216,7 +273,7 @@ mod tests {
             scrollback: 2000,
             confirm_multiline_paste: false,
             font: "Iosevka".into(),
-            size_px: 15,
+            size: 11,
             scheme: "light".into(),
             see_through: true,
             opacity: 60,
@@ -238,7 +295,7 @@ mod tests {
             Ok(Settings::default()),
             "a missing file is the defaults"
         );
-        std::fs::write(&p, "scrollback = 500\nsize_px = [").unwrap();
+        std::fs::write(&p, "scrollback = 500\nsize = [").unwrap();
         assert!(try_load(&p).is_err());
         assert_eq!(
             load(&p),
@@ -288,23 +345,17 @@ mod tests {
     fn an_overlay_takes_only_the_named_fields() {
         let base = Settings::default();
         let want = Settings {
-            size_px: 20,
+            size: 15,
             ..Settings::default()
         };
         let keys = differing(&base, &want);
-        assert_eq!(keys, BTreeSet::from(["size_px".to_string()]));
+        assert_eq!(keys, BTreeSet::from(["size".to_string()]));
         let file = Settings {
             scheme: "light".into(),
             scrollback: 300,
             ..Settings::default()
         };
         let merged = overlay(&file, &want, &keys);
-        assert_eq!(
-            merged,
-            Settings {
-                size_px: 20,
-                ..file
-            }
-        );
+        assert_eq!(merged, Settings { size: 15, ..file });
     }
 }

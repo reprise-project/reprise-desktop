@@ -15,6 +15,8 @@ pub enum Shortcut {
     Copy,
     Paste,
     Find,
+    Settings,
+    NewTabMenu,
     ZoomIn,
     ZoomOut,
     ZoomReset,
@@ -39,6 +41,8 @@ pub fn shortcut(k: &KeyInput, mode: TermMode) -> Option<Shortcut> {
         (true, true, 0x63) => Copy,
         (true, true, 0x76) => Paste,
         (true, true, 0x66) => Find,
+        (true, true, COMMA | LESS) => Settings,
+        (true, true, SPACE) => NewTabMenu,
         (true, false, TAB | PAGE_DOWN) => NextTab,
         (true, true, TAB | ISO_LEFT_TAB) | (true, false, PAGE_UP) => PrevTab,
         (true, _, 0x3d | 0x2b | KP_ADD) => ZoomIn,
@@ -48,15 +52,16 @@ pub fn shortcut(k: &KeyInput, mode: TermMode) -> Option<Shortcut> {
     })
 }
 
-/// What a press sends; `None` for a key the window keeps (Ctrl+Shift+T, W, C, V, F, N) or one
-/// with nothing to send (a modifier alone).
+/// What a press sends; `None` for a key the window keeps (Ctrl+Shift+T, W, C, V, F, N, comma,
+/// Space) or one with nothing to send (a modifier alone).
 pub fn encode(k: &KeyInput, mode: TermMode) -> Option<Vec<u8>> {
     let text = k.utf8.as_deref().filter(|t| !t.is_empty());
     if k.sym == 0 {
         return text.map(|t| t.as_bytes().to_vec());
     }
     let m = k.mods;
-    if m.ctrl && m.shift && matches!(lower(k.sym), 0x63 | 0x66 | 0x6e | 0x74 | 0x76 | 0x77) {
+    let kept = [0x63, 0x66, 0x6e, 0x74, 0x76, 0x77, COMMA, LESS, SPACE];
+    if m.ctrl && m.shift && kept.contains(&lower(k.sym)) {
         return None;
     }
     let param = 1 + u8::from(m.shift) + 2 * u8::from(m.alt) + 4 * u8::from(m.ctrl);
@@ -131,6 +136,10 @@ pub fn pasteable(text: &str) -> std::borrow::Cow<'_, str> {
     }
 }
 
+const SPACE: u32 = 0x20;
+const COMMA: u32 = 0x2c;
+/// What comma gives with Shift held on a US layout.
+const LESS: u32 = 0x3c;
 const BACKSPACE: u32 = 0xff08;
 const TAB: u32 = 0xff09;
 const RETURN: u32 = 0xff0d;
@@ -243,6 +252,10 @@ mod tests {
     const F5: u32 = 0xffc2;
     const KP_1: u32 = 0xffb1;
     const KP_ENTER: u32 = 0xff8d;
+    const SPACE: u32 = 0x20;
+    const COMMA: u32 = 0x2c;
+    /// What comma gives with Shift held on a US layout.
+    const LESS: u32 = 0x3c;
     const BACKSPACE: u32 = 0xff08;
 
     fn key(sym: u32, utf8: Option<&str>, ctrl: bool, shift: bool, alt: bool) -> KeyInput {
@@ -358,6 +371,8 @@ mod tests {
             (0x56, "V"),
             (0x46, "F"),
             (0x4e, "N"),
+            (LESS, "<"),
+            (SPACE, " "),
         ] {
             let k = key(sym, Some(ch), true, true, false);
             assert_eq!(encode(&k, none()), None, "Ctrl+Shift+{ch}");
@@ -412,6 +427,11 @@ mod tests {
         assert_eq!(cs(0x43), Some(Copy));
         assert_eq!(cs(0x56), Some(Paste));
         assert_eq!(cs(0x46), Some(Find));
+        assert_eq!(cs(LESS), Some(Settings), "Ctrl+Shift+comma types <");
+        assert_eq!(cs(COMMA), Some(Settings));
+        assert_eq!(cs(SPACE), Some(NewTabMenu));
+        assert_eq!(c(COMMA), None, "Ctrl+comma goes to the program");
+        assert_eq!(c(SPACE), None, "Ctrl+Space goes to the program");
         assert_eq!(c(TAB), Some(NextTab));
         assert_eq!(cs(TAB), Some(PrevTab));
         assert_eq!(cs(ISO_LEFT_TAB), Some(PrevTab));
