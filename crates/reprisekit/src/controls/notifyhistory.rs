@@ -28,7 +28,9 @@
 //!   its time: at most [`ROW_BUTTONS`], each 88x23 (narrower so the
 //!   text keeps 2/5 of the row), 4 px apart, ending where a group's Clear
 //!   ends. They draw over a tip and take a click there. A click on the rest
-//!   of the row still runs its default action.
+//!   of the row still runs its default action. While the pointer rests on a
+//!   button the row shows no tip; a button that cuts its label shows it whole
+//!   in an info tip under the button (over it near the list's foot).
 //! - **Clear All**: a 75x23 push button 8 px under the list, greyed with
 //!   nothing to clear.
 //! - **Keys**: Tab and Shift+Tab walk the check box, the list and Clear All
@@ -158,14 +160,22 @@ pub struct History {
     max_width: Option<i32>,
     /// The list rows in view: [`ROWS`], fewer in a short work area.
     page: usize,
-    /// The notification row the pointer rests on, shown whole in a tip when its row cuts it, and
-    /// the list's top at the time.
-    pointed: Option<(usize, usize)>,
+    /// The notification row the pointer rests on, shown whole in a tip when its row cuts it.
+    pointed: Option<Pointed>,
     /// The pointed notification's tip as last drawn, logical px: a click on it lands on its row.
     tip: Cell<Option<Rect>>,
     focus: Stop,
     /// Opened by key it rings the list's row at once; opened by the pointer, from the first key.
     pub cues: Cues,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Pointed {
+    row: usize,
+    /// The row's action button under the pointer.
+    button: Option<usize>,
+    /// The list's top at the time.
+    top: usize,
 }
 
 /// The parts Tab walks, in order.
@@ -895,27 +905,33 @@ impl History {
     /// The pointer moved onto `hit` without a button held, `None` off the panel: a notification
     /// row under it shows its tip. True when that changed.
     pub fn hover(&mut self, hit: Option<Hit>) -> bool {
-        let row = match hit {
-            Some(Hit::List(grouplist::Hit::Row(i)) | Hit::Action(i, _)) => {
-                self.note_at(i).map(|_| i)
-            }
+        let part = match hit {
+            Some(Hit::List(grouplist::Hit::Row(i))) => Some((i, None)),
+            Some(Hit::Action(i, k)) => Some((i, Some(k))),
             _ => None,
         };
-        let row = row.map(|i| (i, self.list.top));
-        if self.pointed == row {
+        let pointed =
+            (part.filter(|&(i, _)| self.note_at(i).is_some())).map(|(row, button)| Pointed {
+                row,
+                button,
+                top: self.list.top,
+            });
+        if self.pointed == pointed {
             return false;
         }
-        self.pointed = row;
+        self.pointed = pointed;
         self.tip.set(None);
         true
     }
 
-    /// The pointed row, while the list has not scrolled since by any path (wheel, keys, a press,
-    /// the bar, a resize): a scroll moves the row away from the pointer.
+    /// The pointed row and button, while the list has not scrolled since by any path (wheel,
+    /// keys, a press, the bar, a resize): a scroll moves the row away from the pointer.
+    fn pointed_part(&self) -> Option<Pointed> {
+        self.pointed.filter(|p| p.top == self.list.top)
+    }
+
     fn pointed(&self) -> Option<usize> {
-        self.pointed
-            .filter(|&(_, top)| top == self.list.top)
-            .map(|(i, _)| i)
+        self.pointed_part().map(|p| p.row)
     }
 
     fn list_layout(&self, cm: &ControlMetrics) -> grouplist::Layout {
@@ -1108,13 +1124,18 @@ pub fn draw(theme: &Theme, text: &TextRenderer, h: &History) -> Canvas {
     }
     h.tip
         .set(draw_whole(&mut c, theme, text, h, &list, &ll, &icons));
+    let pointed_button = h.pointed_part().and_then(|p| Some((p.row, p.button?)));
+    let mut cut = None;
     // Over the tip, where they take a click (`hit`).
     for i in h.button_rows() {
         let buttons = h.buttons(i, &cm);
-        for (k, (r, (_, label))) in buttons.iter().zip(h.shown_actions(i)).enumerate() {
+        for (k, (r, (_, whole))) in buttons.iter().zip(h.shown_actions(i)).enumerate() {
             let r = r.scaled(s);
             let room = r.width - 2 * ROW_BUTTON_PAD * s;
-            let label = text.ellipsize(label, room, false, px);
+            let label = text.ellipsize(whole, room, false, px);
+            if pointed_button == Some((i, k)) && label.text != whole.as_str() {
+                cut = Some((r, whole.as_str()));
+            }
             draw_button(
                 &mut c,
                 text,
@@ -1128,6 +1149,9 @@ pub fn draw(theme: &Theme, text: &TextRenderer, h: &History) -> Canvas {
                 px,
             );
         }
+    }
+    if let Some((button, whole)) = cut {
+        draw_label_tip(&mut c, theme, text, button, whole, ll.inner.scaled(s));
     }
     if h.list.rows.is_empty() {
         let first = Rect::new(ll.inner.x, ll.inner.y + 4, ll.inner.width, ll.row_h);
@@ -1171,7 +1195,7 @@ fn draw_whole(
     icons: &[Option<&Canvas>],
 ) -> Option<Rect> {
     let (s, px) = (theme.scale.max(1), theme.fonts.size_px);
-    let i = h.pointed()?;
+    let i = h.pointed_part().filter(|p| p.button.is_none())?.row;
     let e = (h.note_at(i)).and_then(|id| h.entries.iter().find(|e| e.id == id))?;
     let label = grouplist::label_rect(list, ll, icons, i)?;
     if grouplist::shows_whole(list, ll, icons, text, i, s, px) {
@@ -1197,11 +1221,7 @@ fn draw_whole(
     };
     let (w, tip_h) = infotip::size(text, theme, &lines);
     let x = x.min(inner.right() - w - s).max(inner.x);
-    let row = label.scaled(s);
-    let y = match row.bottom() + tip_h <= inner.bottom() {
-        true => row.bottom(),
-        false => (row.y - tip_h).max(inner.y),
-    };
+    let y = tip_y(label.scaled(s), tip_h, inner);
     let tip = infotip::draw(theme, text, &lines, s);
     c.blit_over(x, y, &tip.copy_rect(Rect::new(0, 0, w, tip_h)));
     Some(Rect::new(
@@ -1210,6 +1230,38 @@ fn draw_whole(
         (w + s - 1) / s,
         (tip_h + s - 1) / s,
     ))
+}
+
+/// `whole`, the label the pointed action button at `button` cuts, in an info tip under it, over
+/// it where the list's foot is nearer, inside the list's `inner` rect (device px).
+fn draw_label_tip(
+    c: &mut Canvas,
+    theme: &Theme,
+    text: &TextRenderer,
+    button: Rect,
+    whole: &str,
+    inner: Rect,
+) {
+    let (s, px) = (theme.scale.max(1), theme.fonts.size_px);
+    let text = text.lang_of(whole);
+    let wrap_w = inner.width - 2 * (infotip::PAD + 1) * s - 2 * s;
+    let lines: Vec<String> = (wrap_capped(text, whole, wrap_w, px, false, WHOLE_LINES))
+        .into_iter()
+        .map(String::from)
+        .collect();
+    let (w, tip_h) = infotip::size(text, theme, &lines);
+    let x = button.x.min(inner.right() - w - s).max(inner.x);
+    let y = tip_y(button, tip_h, inner);
+    let tip = infotip::draw(theme, text, &lines, s);
+    c.blit_over(x, y, &tip.copy_rect(Rect::new(0, 0, w, tip_h)));
+}
+
+/// Where a tip `tip_h` tall goes beside `anchor`: under it, else over it, inside `inner`.
+fn tip_y(anchor: Rect, tip_h: i32, inner: Rect) -> i32 {
+    match anchor.bottom() + tip_h <= inner.bottom() {
+        true => anchor.bottom(),
+        false => (anchor.y - tip_h).max(inner.y),
+    }
 }
 
 /// The panel's `access` part: headers hold their Clear, notifications carry their time and their
@@ -1508,6 +1560,57 @@ mod tests {
         );
     }
 
+    /// [`long_body`] with its long notice selected and two buttons on it, the second cutting its
+    /// label.
+    fn cut_button() -> History {
+        let mut h = long_body();
+        let mut entries = h.entries.clone();
+        entries[0].actions = vec![
+            ("open".into(), "Open".into()),
+            ("later".into(), "Remind me again tomorrow morning".into()),
+        ];
+        h.set_entries(entries);
+        h.list.select(1, ROWS as usize);
+        assert_eq!(h.note_at(1), Some(9));
+        h
+    }
+
+    #[test]
+    fn resting_on_a_button_shows_its_cut_label_whole_in_place_of_the_rows_tip() {
+        let theme = Theme::default();
+        let text = TextRenderer::load(&theme.fonts);
+        let cm = theme.controls();
+        let mut h = cut_button();
+        let [open, later] = h.buttons(1, &cm)[..] else {
+            panic!("the selected row shows two buttons");
+        };
+        let plain = draw(&theme, &text, &h);
+
+        h.hover(Some(Hit::Action(1, 1)));
+        let tipped = draw(&theme, &text, &h);
+        assert_eq!(h.tip.get(), None, "the row shows no tip");
+        let tip = tipped.differing_rect(&plain);
+        assert!(
+            tip.y >= later.bottom() - 1 && tip.height < 2 * cm.text.len(ROW_H),
+            "one line under the button: {tip:?} under {later:?}"
+        );
+        assert!(
+            tip.width > later.width,
+            "the whole label is wider than its button: {tip:?}"
+        );
+        let ll = h.list_layout(&cm);
+        assert!(
+            tip.x >= ll.inner.x && tip.right() <= ll.inner.right(),
+            "inside the list: {tip:?}"
+        );
+
+        assert!(h.hover(Some(Hit::Action(1, 0))));
+        assert!(
+            draw(&theme, &text, &h) == plain,
+            "Open shows whole on {open:?}, so no tip"
+        );
+    }
+
     #[test]
     fn a_scroll_by_the_keys_or_the_wheel_drops_the_pointed_rows_tip() {
         let theme = Theme::default();
@@ -1715,6 +1818,25 @@ mod tests {
             }
         }
         crate::pins::check("notify_history_focus", &got);
+    }
+
+    /// The cut button label's tip in every look at scale 1 and 2.
+    #[test]
+    fn a_cut_button_labels_tip_pins_in_every_look_at_scale_1_and_2() {
+        use crate::interface::Interface;
+        crate::pins::fonts();
+        let mut h = cut_button();
+        h.hover(Some(Hit::Action(1, 1)));
+        let mut got = Vec::new();
+        for look in [Interface::Classic, Interface::Blue, Interface::Glass] {
+            for scale in [1, 2] {
+                let theme = crate::interfaces::theme_for(look).scaled(scale);
+                let text = TextRenderer::load(&theme.fonts);
+                let c = draw(&theme, &text, &h);
+                got.push((format!("{look:?}@{scale}"), crate::pins::fnv(&c)));
+            }
+        }
+        crate::pins::check("notify_history_button_tip", &got);
     }
 
     /// The long notice's tip in every look at scale 1 and 2.
@@ -2517,8 +2639,10 @@ mod tests {
         assert_eq!((b.y, b.height), (row.y + 1, row.height - 2));
         let on = hit(&h, b.x + 2, b.y + 2, &cm);
         assert_eq!(on, Hit::Action(2, 0));
-        assert!(
-            !h.hover(Some(on)),
+        h.hover(Some(on));
+        assert_eq!(
+            h.pointed(),
+            Some(2),
             "the pointer on the button still rests on its row"
         );
         let ll = h.list_layout(&cm);
