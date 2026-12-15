@@ -412,6 +412,8 @@ pub struct Explorer {
     pub(crate) narrow: search::Narrow,
     /// The Search field's terms list ([`Explorer::follow_terms`]).
     pub(crate) terms: reprisekit::controls::searchterms::SearchTerms,
+    /// What the terms list's width was last measured for: its rows, row height and fonts.
+    pub(crate) terms_measured: Option<(Vec<String>, i32, reprisekit::theme::FontConfig)>,
     /// The whole listing of the place shown while the Search field narrows it in memory
     /// ([`Explorer::renarrow`]); None otherwise, when `items` is the whole listing.
     pub(crate) whole: Option<Read>,
@@ -1085,6 +1087,7 @@ impl Explorer {
             folder_mode: None,
             narrow: search::Narrow::default(),
             terms: reprisekit::controls::searchterms::SearchTerms::new(search::term_keys()),
+            terms_measured: None,
             whole: None,
             unread: None,
             looks: ReadIcons::default(),

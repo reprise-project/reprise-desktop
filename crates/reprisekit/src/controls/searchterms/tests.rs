@@ -99,6 +99,18 @@ fn down_walks_enter_takes_and_escape_closes_until_down() {
 }
 
 #[test]
+fn escape_in_an_empty_box_goes_on_past_the_list() {
+    let (mut t, mut edit) = typed("");
+    assert!(t.list.is_open());
+    assert!(!t.key(&mut edit, &form::Key::Escape));
+    let (mut t, mut edit) = typed("beach ");
+    assert!(
+        t.key(&mut edit, &form::Key::Escape) && !t.list.is_open(),
+        "with text, Escape closes the list"
+    );
+}
+
+#[test]
 fn enter_with_nothing_lit_closes_the_list_and_goes_on() {
     let (mut t, mut edit) = typed("beach ");
     assert!(!t.key(&mut edit, &form::Key::Enter));
