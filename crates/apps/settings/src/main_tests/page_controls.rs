@@ -2383,3 +2383,18 @@ fn esc_mid_divider_drag_puts_the_startup_column_back() {
     a.list_motion(x + 80, y, &cm);
     assert_eq!(a.list.columns[0].width, width, "the drag is over");
 }
+
+#[test]
+fn restore_defaults_holds_alt_d_on_the_taskbar_and_screen_capture_pages() {
+    let a = app("restore-alt-d");
+    for p in [Page::Taskbar, Page::ScreenCapture] {
+        let key = match a.sheet.pages[p.index()].item(propsheet::RESTORE) {
+            Some(form::Item {
+                control: form::Control::Button { label, .. },
+                ..
+            }) => reprisekit::text::access_key(label),
+            _ => panic!("{} has Restore Defaults", p.label()),
+        };
+        assert_eq!(key, Some('d'), "{}", p.label());
+    }
+}

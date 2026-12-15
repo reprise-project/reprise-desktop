@@ -492,27 +492,53 @@ mod tests {
     }
 
     /// Alt plus a letter reaches the first control holding it, so on no page, in any form it
-    /// takes, does a control share an access key with another or with the sheet's Apply.
+    /// takes under any interface, does a control share an access key with another or with the
+    /// sheet's button row (Restore Defaults, OK, Cancel, Apply). A control whose label has no
+    /// letter but the row's ("Add...") keeps D, and Restore Defaults goes without a key there.
     #[test]
     fn no_page_gives_an_access_key_twice() {
         use reprisekit::controls::form::Control;
+        use reprisekit::controls::propsheet::{APPLY, CANCEL, OK, RESTORE};
+        use reprisekit::text::{access_key, split_mnemonic};
+        let row = [
+            (RESTORE, reprisekit::kit_tr!("restore-defaults")),
+            (OK, reprisekit::kit_tr!("ok")),
+            (CANCEL, reprisekit::kit_tr!("cancel")),
+            (APPLY, reprisekit::kit_tr!("apply")),
+        ];
+        let row_keys: Vec<char> = row.iter().filter_map(|(_, l)| access_key(l)).collect();
+        let restore_key = access_key(&row[0].1).expect("Restore Defaults has a key");
+        let only_row_letters = |l: &str| {
+            (split_mnemonic(l).0.chars())
+                .filter(|c| c.is_alphanumeric())
+                .all(|c| row_keys.contains(&c.to_ascii_lowercase()))
+        };
         let mut clashes = Vec::new();
         for (p, f) in every_page(Area::MIN) {
-            let mut held = std::collections::BTreeMap::from([(
-                'a',
-                vec![reprisekit::controls::propsheet::APPLY],
-            )]);
+            let mut held = std::collections::BTreeMap::<char, Vec<&str>>::new();
+            for (id, label) in &row {
+                if let Some(k) = access_key(label) {
+                    held.entry(k).or_default().push(id);
+                }
+            }
+            let mut restore_yields = false;
             for it in &f.items {
-                let key = match &it.control {
+                let label = match &it.control {
                     Control::Label { text: l, .. }
                     | Control::Check { label: l, .. }
                     | Control::Radio { label: l, .. }
-                    | Control::Button { label: l, .. } => reprisekit::text::access_key(l),
-                    _ => None,
+                    | Control::Button { label: l, .. } => l,
+                    _ => continue,
                 };
-                if let Some(k) = key {
+                if let Some(k) = access_key(label) {
+                    restore_yields |= k == restore_key && only_row_letters(label);
                     held.entry(k).or_default().push(it.id);
                 }
+            }
+            if restore_yields {
+                held.entry(restore_key)
+                    .or_default()
+                    .retain(|id| *id != RESTORE);
             }
             clashes.extend(
                 (held.into_iter())

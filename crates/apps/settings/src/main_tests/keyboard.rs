@@ -606,7 +606,7 @@ fn an_access_key_after_a_page_list_click_gives_its_field_the_arrows() {
         ..Mods::default()
     };
     a.key(
-        key_input(u32::from(b'd'), alt, Some("d")),
+        key_input(u32::from(b'y'), alt, Some("y")),
         &ctx.forms().controls(),
     );
     assert_eq!(focused_id(&a), Some(capturepage::DELAY));

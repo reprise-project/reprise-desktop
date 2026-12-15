@@ -254,7 +254,7 @@ pub fn glass_row(value: &str, rows: usize) -> usize {
 }
 
 /// The page for `s`'s interface in `a`, before any value is pushed in. Under Glass the Style list
-/// shares the scheme's row.
+/// shares the scheme's row. Items go row by row, left to right: that order is the Tab order.
 pub fn page(s: &Settings, a: Area) -> Form {
     let i = interface(s);
     let glass = i == Interface::Glass;
@@ -305,6 +305,8 @@ pub fn page(s: &Settings, a: Area) -> Form {
             &tr!("appearancepage-interface"),
         ),
         choice("interface", X, 268, lw, INTERFACES),
+        Item::label_at("mode_label", rx, 252, rw, &tr!("appearancepage-mode")),
+        choice(MODE, rx, 268, rw, MODES),
         Item::label_at(
             "scheme_label",
             X,
@@ -317,8 +319,6 @@ pub fn page(s: &Settings, a: Area) -> Form {
             Rect::new(X, 314, scheme_w, COMBO_H),
             Control::Combo(Combo::with_items(rows, 0, drop)),
         ),
-        Item::label_at("mode_label", rx, 252, rw, &tr!("appearancepage-mode")),
-        choice(MODE, rx, 268, rw, MODES),
     ];
     let dark_hours = |hours_y: i32| {
         [
@@ -382,6 +382,18 @@ pub fn page(s: &Settings, a: Area) -> Form {
             ),
             choice("glass_style", frame_x, 314, half_w, GLASS_STYLES),
             Item::label_at(
+                "intensity_label",
+                rx,
+                298,
+                rw,
+                &tr!("appearancepage-color-intensity"),
+            ),
+            Item::new(
+                "glass_intensity",
+                Rect::new(rx, 314, tw, trackbar::HEIGHT),
+                Control::TrackBar(TrackBar::new(42, INTENSITY_POSITIONS).paged(10, 5)),
+            ),
+            Item::label_at(
                 "material_label",
                 X,
                 344,
@@ -397,6 +409,12 @@ pub fn page(s: &Settings, a: Area) -> Form {
                 &tr!("appearancepage-frame"),
             ),
             choice("glass_frame", frame_x, 360, half_w, GLASS_FRAMES),
+            Item::label_at("blur_label", rx, 344, rw, &tr!("appearancepage-blur")),
+            Item::new(
+                "glass_blur",
+                Rect::new(rx, 360, tw, trackbar::HEIGHT),
+                Control::TrackBar(TrackBar::new(1, BLUR_POSITIONS).paged(1, 1)),
+            ),
             Item::check(
                 "glass_transparency",
                 X,
@@ -404,11 +422,21 @@ pub fn page(s: &Settings, a: Area) -> Form {
                 &tr!("appearancepage-enable-transparency"),
             ),
             Item::check(
+                "glass_streaks",
+                rx,
+                390,
+                &tr!("appearancepage-show-reflections"),
+            ),
+            Item::check(
                 "glass_fast_drag",
                 X,
                 410,
                 &tr!("appearancepage-faster-glass-while-dragging"),
             ),
+        ]);
+        // Under the intensity and blur that fill the column below Mode.
+        items.extend(dark_hours(410));
+        items.extend([
             Item::check(
                 "glass_blur_frames",
                 X,
@@ -421,33 +449,7 @@ pub fn page(s: &Settings, a: Area) -> Form {
                 450,
                 &tr!("appearancepage-opaque-when-maximized"),
             ),
-            Item::check(
-                "glass_streaks",
-                rx,
-                390,
-                &tr!("appearancepage-show-reflections"),
-            ),
-            Item::label_at(
-                "intensity_label",
-                rx,
-                298,
-                rw,
-                &tr!("appearancepage-color-intensity"),
-            ),
-            Item::new(
-                "glass_intensity",
-                Rect::new(rx, 314, tw, trackbar::HEIGHT),
-                Control::TrackBar(TrackBar::new(42, INTENSITY_POSITIONS).paged(10, 5)),
-            ),
-            Item::label_at("blur_label", rx, 344, rw, &tr!("appearancepage-blur")),
-            Item::new(
-                "glass_blur",
-                Rect::new(rx, 360, tw, trackbar::HEIGHT),
-                Control::TrackBar(TrackBar::new(1, BLUR_POSITIONS).paged(1, 1)),
-            ),
         ]);
-        // Under the intensity and blur that fill the column below Mode.
-        items.extend(dark_hours(410));
     }
     if glass {
         let rows: Vec<String> = std::iter::once(tr!("appearancepage-high-contrast-none"))
