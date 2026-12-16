@@ -449,16 +449,14 @@ impl SettingsApp {
     }
 
     pub(crate) fn route(&mut self, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
-        if self.err_icon.is_none() {
-            self.err_icon = ctx.icons.get("dialog-error", 32);
+        if ctx.icon_scale_moved(&mut self.icons_scale) {
+            self.err_icon = Some(ctx.box_icon(repriseapp::ERROR_ICON));
+            self.display.icon = Some(ctx.box_icon(repriseapp::QUESTION_ICON));
         }
         if matches!(ev, Event::Wake) {
             return self.wake();
         }
         self.fit_columns(&ctx.forms(), &ctx.text);
-        if self.display.icon.is_none() {
-            self.display.icon = ctx.icons.get("dialog-question", 32);
-        }
         if self.wallpaper_icons.is_none() {
             self.load_wallpaper_icons(ctx);
         }

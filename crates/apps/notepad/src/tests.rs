@@ -1323,6 +1323,9 @@ fn the_save_prompt_stays_while_no_is_held_and_closes_on_its_release() {
     np.edit.mark_unsaved();
     np.confirm_then(PendingAction::New);
     let win = box_win(&np);
+    let mut ctx = test_ctx();
+    // The box's picture arrives with the first event and moves its buttons.
+    np.prime(&mut ctx);
     let (b, _) = np.asks.up().unwrap();
     let f = reprisekit::controls::msgbox::form(
         &b.fields,
@@ -1335,7 +1338,6 @@ fn the_save_prompt_stays_while_no_is_held_and_closes_on_its_release() {
         .unwrap()
         .rect;
     let (x, y) = (no.x + 2, no.y + 2);
-    let mut ctx = test_ctx();
     let press = PointerInput::Press {
         x,
         y,

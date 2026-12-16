@@ -235,7 +235,7 @@ impl Terminal {
         if !found && !self.w.asks.iter().any(|(_, k)| *k == Asking::NotFound) {
             let fields = Fields {
                 text: reprisekit::kit_tr!("find-not-found", text = q.text.as_str()),
-                icon: ctx.icons.get("dialog-information", 32),
+                icon: Some(ctx.box_icon(repriseapp::INFO_ICON)),
                 buttons: vec![reprisekit::kit_tr!("ok")],
                 default: 0,
                 min_text_h: None,

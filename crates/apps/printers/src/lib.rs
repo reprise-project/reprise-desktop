@@ -654,7 +654,7 @@ impl PrintersApp {
             tr!("rename-title"),
             Fields {
                 text: tr!("rename-text", old = old.as_str(), new = new.as_str()),
-                icon: ctx.icons.get("dialog-question", 32),
+                icon: Some(ctx.box_icon(repriseapp::QUESTION_ICON)),
                 buttons: vec![kit_tr!("yes"), kit_tr!("no")],
                 default: 0,
                 min_text_h: None,
@@ -698,7 +698,7 @@ impl PrintersApp {
             tr!("delete-title"),
             Fields {
                 text: tr!("delete-text", printer = printer.as_str()),
-                icon: ctx.icons.get("dialog-question", 32),
+                icon: Some(ctx.box_icon(repriseapp::QUESTION_ICON)),
                 buttons: vec![kit_tr!("yes"), kit_tr!("no")],
                 default: 0,
                 min_text_h: None,
@@ -744,8 +744,8 @@ impl PrintersApp {
             self.folder.folder_icon = ctx.icons.get(printer, big);
             self.folder.scanner_pane_icon = ctx.icons.get("scanner", big);
             self.icon32 = ctx.icons.get(printer, 32);
-            self.warn_icon = ctx.icons.get("dialog-warning", 32);
-            self.info_icon = ctx.icons.get("dialog-information", 32);
+            self.warn_icon = Some(ctx.box_icon(repriseapp::WARNING_ICON));
+            self.info_icon = Some(ctx.box_icon(repriseapp::INFO_ICON));
             self.doc_icon = ctx
                 .icons
                 .get("text-x-generic", 16)

@@ -198,6 +198,13 @@ impl Ctx {
             reprisekit::art::standin::draw(names, BOX_ICON_PX, self.icons.scale())
         })
     }
+
+    /// Whether the icon scale moved off `*seen`, which then holds it. A program keeping
+    /// pictures between events fetches them again when it did; 0 has never seen one.
+    pub fn icon_scale_moved(&self, seen: &mut i32) -> bool {
+        let now = self.icons.scale();
+        std::mem::replace(seen, now) != now
+    }
 }
 
 const BOX_ICON_PX: i32 = 32;
@@ -206,6 +213,10 @@ const BOX_ICON_PX: i32 = 32;
 pub const ERROR_ICON: &[&str] = &["dialog-error", "dialog-warning"];
 /// [`Ctx::box_icon`]'s names for a warning or a risky question.
 pub const WARNING_ICON: &[&str] = &["dialog-warning", "dialog-error"];
+/// [`Ctx::box_icon`]'s names for a plain question.
+pub const QUESTION_ICON: &[&str] = &["dialog-question", "dialog-warning"];
+/// [`Ctx::box_icon`]'s names for a notice.
+pub const INFO_ICON: &[&str] = &["dialog-information"];
 
 /// A cheap, cloneable handle that wakes the event loop: `Waker::wake`
 /// (callable from any thread, e.g. a `spawn`ed helper's watcher) queues

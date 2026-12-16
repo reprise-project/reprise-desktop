@@ -347,7 +347,7 @@ impl TaskMgr {
             tr!("warning-title"),
             Fields {
                 text: tr!("stop-text", name = services::shown_name(&job.name)),
-                icon: ctx.icons.get("dialog-warning", 32),
+                icon: Some(ctx.box_icon(repriseapp::WARNING_ICON)),
                 buttons: vec![reprisekit::kit_tr!("yes"), reprisekit::kit_tr!("no")],
                 default: 1,
                 min_text_h: None,
@@ -402,7 +402,7 @@ impl TaskMgr {
                     if let Err(failed) = r
                         && let Some(text) = failed_text(&job, failed)
                     {
-                        let icon = ctx.icons.get("dialog-error", 32);
+                        let icon = Some(ctx.box_icon(repriseapp::ERROR_ICON));
                         self.errors.show(&tr!("title"), text, icon);
                     }
                     self.read_services(true);

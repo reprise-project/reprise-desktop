@@ -226,6 +226,8 @@ struct Paint {
     forms: Theme,
     app_icon: Option<Canvas>,
     warn_icon: Option<Canvas>,
+    /// The icon scale `app_icon` and `warn_icon` were fetched at.
+    icons_scale: i32,
     glyphs: view::Glyphs,
     /// Shown in place of the menu bar, tool box and colour box under a look with ribbon art.
     ribbon: reprisekit::controls::ribbon::Ribbon,
@@ -341,6 +343,7 @@ impl Paint {
             forms: Theme::default(),
             app_icon: None,
             warn_icon: None,
+            icons_scale: 0,
             glyphs: view::Glyphs::default(),
             decoders: Decoders::default_set(),
             scan: None,
@@ -375,11 +378,9 @@ impl Paint {
 
     fn prime(&mut self, ctx: &mut Ctx) {
         self.follow(ctx);
-        if self.app_icon.is_none() {
+        if ctx.icon_scale_moved(&mut self.icons_scale) {
             self.app_icon = ctx.icons.get("applications-graphics", 32);
-        }
-        if self.warn_icon.is_none() {
-            self.warn_icon = ctx.icons.get("dialog-warning", 32);
+            self.warn_icon = Some(ctx.box_icon(repriseapp::WARNING_ICON));
         }
         for (b, _) in self.prompt.iter_mut() {
             if b.fields.icon.is_none() {

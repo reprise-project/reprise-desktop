@@ -58,8 +58,10 @@ struct DateTimeApp {
     offsets: Option<Receiver<HashMap<String, i32>>>,
     waker: Option<repriseapp::Waker>,
     error: NoticeBox,
-    /// The error box's icon, fetched at the first event: it is raised without a `Ctx`.
+    /// The error box's icon, fetched in an event at each new icon scale: it is raised without a
+    /// `Ctx`.
     error_icon: Option<Canvas>,
+    icons_scale: i32,
     /// The renderer and forms theme the box is sized with: `children` has no
     /// `Ctx`, so they are kept from `start` and the last event.
     dialog_text: Option<Rc<TextRenderer>>,
@@ -330,7 +332,7 @@ impl App for DateTimeApp {
     fn event(&mut self, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
         self.dialog_text = Some(ctx.text.clone());
         self.forms = ctx.forms();
-        if self.error_icon.is_none() {
+        if ctx.icon_scale_moved(&mut self.icons_scale) {
             self.error_icon = Some(ctx.box_icon(repriseapp::ERROR_ICON));
         }
         let mut reply = self.dispatch(win, ev, ctx);

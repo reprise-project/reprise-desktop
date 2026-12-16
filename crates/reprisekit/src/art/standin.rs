@@ -5,6 +5,7 @@
 use crate::art::cmdglyph::{self, CmdGlyph};
 use crate::art::goarrow::{self, Arrow};
 use crate::art::icons::{self, Icon};
+use crate::art::infosign;
 use crate::art::programicon;
 use crate::raster::Canvas;
 
@@ -13,6 +14,7 @@ enum Art {
     Glyph(CmdGlyph),
     Set(&'static [&'static Icon]),
     Page,
+    Info,
     One(&'static Icon),
 }
 
@@ -37,6 +39,7 @@ fn art(name: &str) -> Option<Art> {
         "computer" | "user-desktop" | "network-server" | "network-workgroup" => Art::Set(&COMPUTER),
         "dialog-error" => Art::One(&icons::ERROR),
         "dialog-warning" | "dialog-question" => Art::One(&icons::WARNING),
+        "dialog-information" => Art::Info,
         "audio-speakers" => Art::One(&icons::SPEAKER),
         "audio-input-microphone" => Art::One(&icons::MICROPHONE),
         _ => return None,
@@ -53,6 +56,7 @@ pub fn draw(names: &[&str], px: i32, scale: i32) -> Canvas {
         Some(Art::Glyph(g)) => return cmdglyph::canvas(g, px, s),
         Some(Art::Set(set)) => icons::sized(set, dpx),
         Some(Art::Page) => icons::page(dpx),
+        Some(Art::Info) => infosign::draw(dpx),
         Some(Art::One(icon)) => icons::sized(&[icon], dpx),
         None => programicon::draw(dpx),
     };
@@ -81,6 +85,7 @@ mod tests {
         ("computer", &[16, 32]),
         ("dialog-error", &[32]),
         ("dialog-warning", &[32]),
+        ("dialog-information", &[32]),
         ("audio-speakers", &[32]),
         ("audio-input-microphone", &[32]),
         ("web-browser", &[16, 32]),

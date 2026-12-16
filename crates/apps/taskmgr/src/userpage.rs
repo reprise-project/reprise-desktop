@@ -184,7 +184,7 @@ impl TaskMgr {
             tr!("warning-title"),
             Fields {
                 text,
-                icon: ctx.icons.get("dialog-warning", 32),
+                icon: Some(ctx.box_icon(repriseapp::WARNING_ICON)),
                 buttons: vec![reprisekit::kit_tr!("yes"), reprisekit::kit_tr!("no")],
                 default: 1,
                 min_text_h: None,
@@ -220,7 +220,7 @@ impl TaskMgr {
                             Verb::LogOff => tr!("log-off-failed", user = user, why = why),
                             Verb::Disconnect => tr!("disconnect-failed", user = user, why = why),
                         };
-                        let icon = ctx.icons.get("dialog-error", 32);
+                        let icon = Some(ctx.box_icon(repriseapp::ERROR_ICON));
                         self.errors.show(&tr!("title"), text, icon);
                     }
                     reread = true;

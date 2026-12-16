@@ -1804,8 +1804,8 @@ impl NetApp {
         self.folder
             .wear_icons(pane_px, |name, px| ctx.icons.get(name, px));
         self.icons_at = at;
-        self.warn_icon = ctx.icons.get("dialog-warning", 32);
-        self.question_icon = ctx.icons.get("dialog-question", 32);
+        self.warn_icon = Some(ctx.box_icon(repriseapp::WARNING_ICON));
+        self.question_icon = Some(ctx.box_icon(repriseapp::QUESTION_ICON));
         self.folder.icon_px = at.0;
         self.folder.icon_scale = at.1;
         self.vpn_icon = ctx.icons.get("network-vpn", folder::art_px(at.0));

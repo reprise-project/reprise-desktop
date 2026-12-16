@@ -337,7 +337,7 @@ impl Explorer {
             text: reprisefs::udisks::mount_text(&name),
             min_text_h: None,
             template: reprisekit::controls::dlgtemplate::Template::MessageBox,
-            icon: crate::icons::IconSlot::chrome(&mut ctx.icons, crate::dialogs::QUESTION_ICON, 32),
+            icon: crate::icons::IconSlot::chrome(&mut ctx.icons, repriseapp::WARNING_ICON, 32),
             paths: vec![path.clone()],
             erase: false,
             erase_each: Vec::new(),

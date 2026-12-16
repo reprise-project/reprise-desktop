@@ -10,7 +10,7 @@ use crate::{BTN_LEFT, Explorer};
 use repriseapp::filedlg::Host;
 use repriseapp::oneshot::Step;
 use repriseapp::unlock::Unlock;
-use repriseapp::{Caption, Child, Ctx, Event, PointerInput, Reply, WinId};
+use repriseapp::{Caption, Child, Ctx, Event, PointerInput, Reply, WARNING_ICON, WinId};
 use reprisekit::controls::aboutbox;
 use reprisekit::controls::browsefolder;
 use reprisekit::controls::dlgtemplate::{self, FOLDER_TEXT_H, Template};
@@ -99,12 +99,7 @@ pub(crate) fn failed_buttons() -> [String; 3] {
 /// trusts a drop target's activation for as long.
 pub(crate) const DROP_RAISE: std::time::Duration = std::time::Duration::from_secs(3);
 
-/// The icon of the error boxes, and of the questions before running or mounting a file.
-pub(crate) const ERROR_ICON: &[&str] = &["dialog-error", "dialog-warning"];
-
-const WARNING_ICON: &[&str] = &["dialog-warning", "dialog-error"];
-
-pub(crate) const QUESTION_ICON: &[&str] = &["dialog-warning", "dialog-question"];
+pub(crate) use repriseapp::ERROR_ICON;
 pub(crate) const TRASH_ICON: &[&str] = &["user-trash-full"];
 
 impl Confirm {
@@ -955,7 +950,7 @@ impl Explorer {
             text: asked.text(&name),
             min_text_h: None,
             template: Template::MessageBox,
-            icon: IconSlot::chrome(&mut ctx.icons, QUESTION_ICON, 32),
+            icon: IconSlot::chrome(&mut ctx.icons, WARNING_ICON, 32),
             paths: vec![path.to_path_buf()],
             erase: false,
             erase_each: Vec::new(),

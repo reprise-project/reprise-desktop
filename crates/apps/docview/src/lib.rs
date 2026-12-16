@@ -223,6 +223,8 @@ struct Viewer {
     warn_icon: Option<Canvas>,
     info_icon: Option<Canvas>,
     app_icon: Option<Canvas>,
+    /// The icon scale the pictures above were fetched at.
+    icons_scale: i32,
     about: AboutBox,
     recent: Recent,
 }
@@ -296,6 +298,7 @@ impl Viewer {
             warn_icon: None,
             info_icon: None,
             app_icon: None,
+            icons_scale: 0,
             about: AboutBox::default(),
             recent: Recent::at(DESKTOP, None),
         };
@@ -483,13 +486,9 @@ impl Viewer {
     fn prime(&mut self, ctx: &mut Ctx) {
         self.forms = ctx.forms();
         self.dialog_text = ctx.text.clone();
-        if self.warn_icon.is_none() {
-            self.warn_icon = ctx.icons.get("dialog-warning", 32);
-        }
-        if self.info_icon.is_none() {
-            self.info_icon = ctx.icons.get("dialog-information", 32);
-        }
-        if self.app_icon.is_none() {
+        if ctx.icon_scale_moved(&mut self.icons_scale) {
+            self.warn_icon = Some(ctx.box_icon(repriseapp::WARNING_ICON));
+            self.info_icon = Some(ctx.box_icon(repriseapp::INFO_ICON));
             self.app_icon = ctx.icons.get("x-office-document", 32);
         }
         self.host.icons.prime(&mut ctx.icons);

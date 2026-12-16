@@ -150,7 +150,7 @@ impl Pick {
         };
         let fields = msgbox::Fields {
             text,
-            icon: ctx.icons.get(icon, 32),
+            icon: Some(ctx.box_icon(&[icon])),
             buttons,
             default,
             min_text_h: None,
