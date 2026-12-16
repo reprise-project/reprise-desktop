@@ -2861,3 +2861,60 @@ fn a_closed_window_waits_a_bounded_time_for_a_drag_that_never_ends_and_hands_its
         "inside"
     );
 }
+
+/// The middle of the Folders tree's row for `place`, scrolled into view, and the row.
+fn tree_point(ex: &mut Explorer, ctx: &Ctx, place: &Place) -> ((i32, i32), usize) {
+    let path = ex.tree_path_of(place).expect("the place's node");
+    let rows = ex.tree.visible();
+    let i = rows.iter().position(|r| r.path == path).expect("its row");
+    ex.tree.top = i.saturating_sub(1);
+    let frame = ex.layout(ctx).tree.expect("the Folders pane");
+    let px = ctx.theme.fonts.size_px;
+    let tl = treeview::layout(&ex.tree, &ctx.text, px, frame, &ctx.theme.controls());
+    let y = tl.body.y + (i - ex.tree.top) as i32 * tl.row_h + tl.row_h / 2;
+    let x = (tl.body.x..tl.body.right())
+        .find(|&x| ex.tree.hit(&tl, x, y) == treeview::Hit::Row(i))
+        .expect("the row's icon");
+    ((x + 2, y), i)
+}
+
+/// The tree's Recycle Bin node lights under a drag of files and takes them as a move; the drop
+/// asks Delete's question about them. A browser's link it refuses.
+#[test]
+fn files_dropped_on_the_trees_recycle_bin_get_deletes_question() {
+    use crate::dialogs::Dialog;
+    let _guard = reprisebus::mutex::lock(&crate::tests::TRASH_ENV);
+    let mut ctx = test_ctx();
+    let (dir, mut ex) = explorer(&mut ctx);
+    ex.build_tree(&mut ctx);
+    let (at, row) = tree_point(&mut ex, &ctx, &Place::RecycleBin);
+    let file = dir.path().join("a.txt");
+
+    let link = Offered {
+        files: false,
+        link: true,
+        text: true,
+    };
+    let r = ex.drag_enter(at.0, at.1, link, false, &ctx);
+    assert_eq!(r.drag_accept, Some(None), "a link has no file to delete");
+    assert_eq!(ex.tree.drop_hilight, None);
+    ex.drag_leave();
+
+    let r = ex.drag_enter(at.0, at.1, FILES, false, &ctx);
+    let accept = r.drag_accept.flatten().expect("the bin takes files");
+    let move_only = Actions {
+        copy: false,
+        move_: true,
+        ask: false,
+    };
+    assert_eq!(accept.actions, move_only);
+    assert_eq!(accept.preferred, Some(DragAction::Move));
+    assert_eq!(ex.tree.drop_hilight, Some(row), "the bin's node is lit");
+
+    drop_at(&mut ex, &mut ctx, at, vec![file.clone()], DragAction::Move);
+    match ex.dialog() {
+        Some(Dialog::Confirm(c)) => assert_eq!(c.paths, vec![file.clone()]),
+        other => panic!("no confirm box: {:?}", other.is_some()),
+    }
+    assert!(file.exists(), "nothing goes before the answer");
+}

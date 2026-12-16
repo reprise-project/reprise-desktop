@@ -31,6 +31,8 @@ pub const THRESHOLD: i32 = DRAG_SLOP;
 pub enum Target {
     ViewEntry(usize),
     TreeRow(usize),
+    /// The Folders tree's Recycle Bin node, by its row: what lands there is deleted.
+    TreeBin(usize),
     /// A breadcrumb segment, by its crumb's index.
     Crumb(usize),
     /// A tab in the strip, by its index.
@@ -72,6 +74,8 @@ pub enum LandedOn {
     Folder { dir: PathBuf, closed_tab: bool },
     /// The address field, at this byte of its text.
     Address(usize),
+    /// The Recycle Bin, which takes the files as Delete sends them.
+    Bin,
 }
 
 /// How long a drop menu waits for the keyboard (the raise it asked for, or its grab) before the
@@ -97,6 +101,20 @@ pub struct WebLink {
 
 pub fn drop_kind(offered: Offered) -> Option<DropKind> {
     (offered.files || offered.link).then_some(DropKind::Uris)
+}
+
+/// A drop on the Recycle Bin moves files into it; a browser's link has no file to delete.
+pub fn bin_accept(offered: Offered) -> Option<Accept> {
+    let move_ = Actions {
+        copy: false,
+        move_: true,
+        ask: false,
+    };
+    (offered.files && !offered.link).then_some(Accept {
+        kind: DropKind::Uris,
+        actions: move_,
+        preferred: Some(DragAction::Move),
+    })
 }
 
 /// `on_device`: every file sits on the target folder's file system ([`Facts`]).
@@ -813,6 +831,9 @@ impl Explorer {
         }
         let paths = self.incoming.as_ref().and_then(|i| i.paths.clone());
         let over = self.drag_target(x, y, &paths.unwrap_or_default(), ctx)?;
+        if let Target::TreeBin(_) = over {
+            return Some(LandedOn::Bin);
+        }
         let closed_tab = matches!(over, Target::Tab(i) if i != self.tabs.strip.open);
         let dir = self.target_dir(&over)?;
         Some(LandedOn::Folder { dir, closed_tab })
@@ -889,23 +910,13 @@ impl Explorer {
         let paths = self.incoming.as_ref().and_then(|i| i.paths.clone());
         let over = drop_kind(offered)
             .and_then(|_| self.drag_target(x, y, paths.as_deref().unwrap_or(&[]), ctx));
-        let dir = over.and_then(|t| self.target_dir(&t));
-        let files = paths.as_deref().unwrap_or(&[]);
-        let dir = dir.filter(|d| !self.stale_tab(over, files, d, ctx));
-        let accept = dir.as_deref().map(|dir| {
-            if self.zip_into(dir).is_some() {
-                // A zip takes copies only.
-                return accept_for(offered, Some(&[]), false);
-            }
-            accept_for(
-                offered,
-                paths.as_deref(),
-                self.facts(files, dir, ctx).unwrap_or_default().on_device,
-            )
-        });
+        let accept = match over {
+            Some(Target::TreeBin(_)) => bin_accept(offered),
+            _ => self.folder_accept(over, offered, paths.as_deref(), ctx),
+        };
         let (entry, row, crumb) = match over.filter(|_| accept.is_some()) {
             Some(Target::ViewEntry(i)) => (Some(i), None, None),
-            Some(Target::TreeRow(i)) => (None, Some(i), None),
+            Some(Target::TreeRow(i) | Target::TreeBin(i)) => (None, Some(i), None),
             Some(Target::Crumb(i)) => (None, None, Some(i)),
             _ => (None, None, None),
         };
@@ -918,6 +929,26 @@ impl Explorer {
             tick: tab_waits,
             ..Reply::drag_accept(accept)
         }
+    }
+
+    /// What a drop on folder target `over` is answered with, None where it lands in no folder.
+    fn folder_accept(
+        &mut self,
+        over: Option<Target>,
+        offered: Offered,
+        paths: Option<&[PathBuf]>,
+        ctx: &Ctx,
+    ) -> Option<Accept> {
+        let files = paths.unwrap_or(&[]);
+        let dir = over
+            .and_then(|t| self.target_dir(&t))
+            .filter(|d| !self.stale_tab(over, files, d, ctx))?;
+        if self.zip_into(&dir).is_some() {
+            // A zip takes copies only.
+            return Some(accept_for(offered, Some(&[]), false));
+        }
+        let on_device = self.facts(files, &dir, ctx).unwrap_or_default().on_device;
+        Some(accept_for(offered, paths, on_device))
     }
 
     /// The data of `drop`: it goes where it landed ([`Explorer::drag_landed`]), and a drop that
@@ -950,6 +981,7 @@ impl Explorer {
         };
         let (dir, closed_tab) = match on {
             LandedOn::Address(at) => return self.address_drop(&data, at, action, ctx),
+            LandedOn::Bin => return self.bin_drop(data, asks, ctx),
             LandedOn::Folder { dir, closed_tab } => (dir, closed_tab),
         };
         let (paths, links) = split_drop(data);
@@ -999,6 +1031,22 @@ impl Explorer {
             }
         };
         self.land(paths, links, &dir, op, ctx)
+    }
+
+    /// Files dropped on the Recycle Bin go there through Delete's Confirm box.
+    fn bin_drop(&mut self, data: Dropped, asks: bool, ctx: &mut Ctx) -> Reply {
+        let (paths, _) = split_drop(data);
+        if paths.is_empty() {
+            return nothing(asks);
+        }
+        let reply = self.confirm_delete_paths(paths, false, ctx);
+        match asks {
+            true => Reply {
+                answer_drop: Some(Some(DragAction::Move)),
+                ..reply
+            },
+            false => reply,
+        }
     }
 
     fn land(
@@ -1330,6 +1378,9 @@ impl Explorer {
             .visible()
             .get(i)
             .and_then(|r| self.place_of(&r.path))?;
+        if place == Place::RecycleBin {
+            return Some(Target::TreeBin(i));
+        }
         let dir = self.tree_drop_dir(&place)?;
         // A folder cannot be dropped into itself or into its own tree.
         (!covers(paths, &dir)).then_some(Target::TreeRow(i))
@@ -1408,6 +1459,7 @@ impl Explorer {
                 .get(i)
                 .and_then(|r| self.place_of(&r.path))
                 .and_then(|p| self.tree_drop_dir(&p)),
+            Target::TreeBin(_) => None,
             Target::Background => self.drop_dir(),
         }
     }
