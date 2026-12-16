@@ -84,24 +84,25 @@ pub struct TaskEntry {
 pub struct PagerButton {
     pub current: bool,
     pub attention: bool,
-    /// The desktop holds a window: a dot shows under its number ([`pager_dot`]).
+    /// The desktop holds a window: a short line shows under its number ([`pager_underline`]).
     pub occupied: bool,
 }
 
 /// Pager numbers draw in the bold face of the bar's font.
 pub const PAGER_BOLD: bool = true;
-/// Side of the dot under a pager number, in design px.
-const PAGER_DOT: i32 = 2;
-/// From a pager number's baseline to its dot, in design px.
-const PAGER_DOT_GAP: i32 = 2;
+/// Size of the line under a pager number, in design px. Wider than tall, so a 1 over it does not
+/// read as "!".
+const PAGER_UNDERLINE: (i32, i32) = (6, 2);
+/// Clear rows from a pager number's baseline to its underline, in design px.
+const PAGER_UNDERLINE_GAP: i32 = 3;
 
-/// The dot under the number of pager cell `r` (device px at `d`) at text `size_px`, kept a design
+/// The line under the number of pager cell `r` (device px at `d`) at text `size_px`, kept a design
 /// px clear of the cell's foot.
-pub fn pager_dot(text: &crate::text::TextRenderer, r: Rect, size_px: u32, d: i32) -> Rect {
-    let side = PAGER_DOT * d;
+pub fn pager_underline(text: &crate::text::TextRenderer, r: Rect, size_px: u32, d: i32) -> Rect {
+    let (w, h) = (PAGER_UNDERLINE.0 * d, PAGER_UNDERLINE.1 * d);
     let base = (text.baseline(r, PAGER_BOLD, size_px)).unwrap_or(r.y + r.height / 2);
-    let y = (base + PAGER_DOT_GAP * d).min(r.bottom() - d - side);
-    Rect::new(r.x + (r.width - side) / 2, y, side, side)
+    let y = (base + PAGER_UNDERLINE_GAP * d).min(r.bottom() - d - h);
+    Rect::new(r.x + (r.width - w) / 2, y, w, h)
 }
 
 /// How a look with slot lights marks the current pager cell: a light along its foot or a glass tile behind its number.

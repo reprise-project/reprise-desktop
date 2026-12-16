@@ -982,6 +982,73 @@ mod tests {
         crate::pins::check("look/glass_sample_dim", &got);
     }
 
+    /// A pager number's underline is wider than tall and sits clear of the number's ink in every
+    /// interface, at both scales and at 125% text, so a 1 over it does not read as "!".
+    #[test]
+    fn a_pager_underline_is_a_line_clear_of_its_number() {
+        use crate::taskbar::{PAGER_BOLD, TaskbarCounts, pager_underline};
+        crate::pins::fonts();
+        let counts = TaskbarCounts {
+            pager: 4,
+            ..TaskbarCounts::default()
+        };
+        let mut glass_small = theme_for(Interface::Glass);
+        crate::interfaces::small_bar(&mut glass_small, &Default::default());
+        let themes = [
+            ("Classic", theme_for(Interface::Classic)),
+            ("Blue", theme_for(Interface::Blue)),
+            ("Glass", theme_for(Interface::Glass)),
+            ("Glass 30 px bar", glass_small),
+        ];
+        for (name, theme) in themes {
+            for pct in [100, 125] {
+                let theme0 = theme.with_text_size(pct);
+                let text = TextRenderer::load(&theme0.fonts);
+                let shape = theme0.taskbar_shape();
+                let l = TaskbarLayout::compute(&theme0.metrics, &shape, 600, true, counts, 40);
+                for s in [1, 2] {
+                    let (theme, layout) = (theme0.scaled(s), l.scaled(s));
+                    let size = theme.fonts.size_px;
+                    for (i, r) in layout.pager.iter().enumerate() {
+                        let what = format!("{name} {pct}% s{s} desktop {}", i + 1);
+                        let mut c = Canvas::new(layout.width as u32, layout.height as u32);
+                        let blank = c.get(r.x, r.y);
+                        let label = (i + 1).to_string();
+                        let ink = Color::rgb(0, 0, 0);
+                        text.draw(
+                            &mut c,
+                            *r,
+                            &label,
+                            PAGER_BOLD,
+                            ink,
+                            crate::text::Align::Center,
+                            size,
+                        );
+                        let ink_foot = (r.y..r.bottom())
+                            .filter(|&y| (r.x..r.right()).any(|x| c.get(x, y) != blank))
+                            .max()
+                            .expect("the number draws");
+                        let line = pager_underline(&text, *r, size, s);
+                        assert!(
+                            line.width > line.height,
+                            "{what}: the underline is wider than tall"
+                        );
+                        let clear = line.y - ink_foot - 1;
+                        assert!(
+                            clear >= 3 * s,
+                            "{what}: at least {} clear rows between the number and its underline, got {clear}",
+                            3 * s
+                        );
+                        assert!(
+                            line.bottom() < r.bottom(),
+                            "{what}: the underline ends in the cell"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
     fn empty_taskbar_state() -> TaskbarState {
         TaskbarState {
             start_pressed: false,
@@ -1019,10 +1086,10 @@ mod tests {
         }
     }
 
-    /// A desktop holding a window shows a dot under its number, current or not, and nothing else
+    /// A desktop holding a window shows a line under its number, current or not, and nothing else
     /// of its cell changes.
     #[test]
-    fn a_pager_cell_dots_the_desktop_that_holds_a_window() {
+    fn a_pager_cell_underlines_the_desktop_that_holds_a_window() {
         use crate::taskbar::{PagerButton, TaskbarCounts};
         crate::pins::fonts();
         let text = TextRenderer::load(&FontConfig::default());
@@ -1055,7 +1122,7 @@ mod tests {
                     draw_taskbar(&mut c, &theme, &text, &start_text, &layout, &st);
                     c
                 };
-                let (bare, dotted) = (draw([false; 3]), draw([true, true, false]));
+                let (bare, lined) = (draw([false; 3]), draw([true, true, false]));
                 let what = format!("{interface:?} s{s}");
                 let size = theme.fonts.size_px;
                 let tr = &text;
@@ -1065,33 +1132,33 @@ mod tests {
                     } else {
                         *r
                     };
-                    let dot = crate::taskbar::pager_dot(tr, label, size, s);
+                    let line = crate::taskbar::pager_underline(tr, label, size, s);
                     assert!(
-                        r.contains(dot.x, dot.y) && dot.bottom() < r.bottom(),
+                        r.contains(line.x, line.y) && line.bottom() < r.bottom(),
                         "{what}"
                     );
                     let mut changed = 0;
                     for y in r.y..r.bottom() {
                         for x in r.x..r.right() {
-                            if bare.get(x, y) != dotted.get(x, y) {
+                            if bare.get(x, y) != lined.get(x, y) {
                                 assert!(
-                                    dot.contains(x, y),
-                                    "{what} cell {i}: ({x}, {y}) is off the dot"
+                                    line.contains(x, y),
+                                    "{what} cell {i}: ({x}, {y}) is off the line"
                                 );
                                 changed += 1;
                             }
                         }
                     }
-                    let want = if i < 2 { dot.width * dot.height } else { 0 };
-                    assert_eq!(changed, want, "{what} cell {i}: the whole dot and only it");
+                    let want = if i < 2 { line.width * line.height } else { 0 };
+                    assert_eq!(changed, want, "{what} cell {i}: the whole line and only it");
                 }
                 let first = layout.pager[0];
                 let last = layout.pager[2];
                 let cells = Rect::new(first.x, 0, last.right() - first.x, layout.height);
-                got.push((what, crate::pins::fnv(&dotted.copy_rect(cells))));
+                got.push((what, crate::pins::fnv(&lined.copy_rect(cells))));
             }
         }
-        crate::pins::check("look/pager_dot", &got);
+        crate::pins::check("look/pager_underline", &got);
     }
 
     #[test]
