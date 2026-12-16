@@ -215,7 +215,7 @@ pub enum Interaction {
         close: bool,
         press: (f64, f64),
     },
-    /// A task button held down with `[taskbar] pinned` on: clicks on the
+    /// A task button held down (`taskbar::press_timing`): clicks on the
     /// release over the same button unless dragged past `taskbar::press_drags`,
     /// which moves it along the row. Held by window or pin so a relayout does
     /// not hand the release another button.

@@ -882,18 +882,20 @@ pub enum PressTiming {
     OnRelease,
 }
 
-/// With `pinned` on, every task button acts on release so it can be dragged first; off, on the press.
-pub fn press_timing(pinned: bool) -> PressTiming {
-    if pinned {
-        PressTiming::OnRelease
-    } else {
+/// A task button acts on the release over it, except that with `pinned` off a `group`'s button
+/// opens its window list on the press, as a menu button does.
+pub fn press_timing(pinned: bool, group: bool) -> PressTiming {
+    if group && !pinned {
         PressTiming::OnPress
+    } else {
+        PressTiming::OnRelease
     }
 }
 
-/// Whether a held task button is a drag: already, or the pointer `moved` past the drag distance. The lock does not stop it.
-pub fn press_drags(dragging: bool, moved: bool) -> bool {
-    dragging || moved
+/// Whether a held task button is a drag along the row: with `pinned` on, already one, or the
+/// pointer `moved` past the drag distance. The lock does not stop it.
+pub fn press_drags(pinned: bool, dragging: bool, moved: bool) -> bool {
+    pinned && (dragging || moved)
 }
 
 /// What a pointer move inside the lit task button, or a tick of its spot's fade, does, for a look
