@@ -222,6 +222,12 @@ pub fn press(state: &mut State, part: Option<Part>, button: u32) {
 
 /// A press the page took (`KeyRoute::Security`): its first keysym lowercased, and the modifiers.
 pub fn key(state: &mut State, sym: u32, mods: u32) {
+    // Alt alone (Meta_L once Shift is down) or held with a key brings out the underlines.
+    let alt_key = crate::keyroute::modifier_key(sym).is_some_and(|(_, m)| m == keys::MOD_ALT);
+    if alt_key || mods & keys::MOD_ALT != 0 {
+        let e = state.security.shown.as_mut().map(|s| s.model.key(Key::Alt));
+        act(state, e);
+    }
     let back = mods & keys::MOD_SHIFT != 0;
     let key = match sym {
         keys::KEY_Up | keys::KEY_KP_Up | keys::KEY_Left | keys::KEY_KP_Left => Key::Up,
@@ -230,7 +236,6 @@ pub fn key(state: &mut State, sym: u32, mods: u32) {
         keys::KEY_ISO_Left_Tab => Key::Tab { back: true },
         keys::KEY_Return | keys::KEY_KP_Enter | keys::KEY_space => Key::Enter,
         keys::KEY_Escape => Key::Escape,
-        keys::KEY_Alt_L | keys::KEY_Alt_R => Key::Alt,
         _ if mods & !(keys::MOD_ALT | keys::MOD_SHIFT) != 0 => return,
         _ => match char::from_u32(sym).filter(char::is_ascii_alphanumeric) {
             Some(c) => Key::Letter(c),
