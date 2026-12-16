@@ -136,12 +136,6 @@ pub fn advanced(a: Area) -> Form {
         a.gright() - cleared_x,
         "",
     ));
-    items.push(button(
-        THUMBS_CLEAR,
-        a.gright() - BUTTON_W,
-        327,
-        &tr!("pages-system-clear"),
-    ));
     let mb = ThumbnailCache::MAX_MB;
     items.extend(
         spin(
@@ -158,6 +152,12 @@ pub fn advanced(a: Area) -> Form {
     items.push(
         Item::label_at(THUMBS_SIZE[2], GX + 98, 333, 20, &tr!("pages-system-mb")).under_check(),
     );
+    items.push(button(
+        THUMBS_CLEAR,
+        a.gright() - BUTTON_W,
+        327,
+        &tr!("pages-system-clear"),
+    ));
     items.push(Item::check(
         THUMBNAILERS,
         GX,

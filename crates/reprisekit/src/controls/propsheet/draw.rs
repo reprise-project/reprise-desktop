@@ -107,7 +107,7 @@ pub fn draw(
             let lr = Rect::new(r.x, r.y + k as i32 * line_h, r.width, line_h).scaled(s);
             nav_text.draw(c, lr, line, false, on.cs.button_text, Align::Left, px);
         }
-        form::draw_only(c, text, &on, sheet.open(), cues, px, &super::is_button);
+        form::draw_only(c, text, &on, sheet.open(), cues, px, &super::kept_cleared);
         return;
     }
     form::draw(c, text, &on, sheet.open(), cues, px);

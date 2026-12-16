@@ -92,13 +92,47 @@ fn enter_on_the_link_the_list_rests_on_opens_it() {
     assert_eq!(s.key(form::Key::Enter, None), Event::Link(0));
     assert_eq!(s.key(form::Key::Down, None), Event::Redraw);
     assert_eq!((s.tabs.open, cursor(&s)), (2, None));
-    s.key(form::Key::Up, None);
+}
+
+/// Tab from a link row walks the cleared page's OK, Cancel and Apply alone, the row staying
+/// picked, and comes back to it; the search field keeps it too. Down opens the next page.
+#[test]
+fn tab_from_a_link_row_walks_the_buttons_and_finds_the_row_again() {
+    let mut s = link_sheet();
+    s.set_restore(1, true);
+    s.tabs.open = 1;
+    s.click(Some(Hit::Tab(1)));
+    s.key(form::Key::Down, None);
     assert_eq!(cursor(&s), Some(0));
-    s.key(form::Key::Tab { back: false }, None);
+    let focused = |s: &PropSheet| s.open().focus().map(|i| s.open().items[i].id);
+    let tab = |s: &mut PropSheet, back| s.key(form::Key::Tab { back }, None);
+    tab(&mut s, false);
+    assert_eq!(
+        (s.tabs.focused, focused(&s), s.resting_link()),
+        (false, Some(OK), Some(0)),
+        "Tab goes to OK past the cleared check box and Restore Defaults, the link still picked"
+    );
+    tab(&mut s, false);
+    assert_eq!(focused(&s), Some(CANCEL));
+    tab(&mut s, true);
+    tab(&mut s, true);
+    assert_eq!(
+        (s.tabs.focused, s.tabs.open, cursor(&s)),
+        (true, 1, Some(0)),
+        "Shift+Tab off OK is back on the link row"
+    );
+    s.focus_search();
+    tab(&mut s, false);
     assert_eq!(
         (s.tabs.focused, cursor(&s)),
-        (false, None),
-        "leaving the list lets go of the link"
+        (true, Some(0)),
+        "through the search field the list finds the link"
+    );
+    s.key(form::Key::Down, None);
+    assert_eq!(
+        (s.tabs.open, cursor(&s)),
+        (2, None),
+        "Down opens the next page"
     );
 }
 

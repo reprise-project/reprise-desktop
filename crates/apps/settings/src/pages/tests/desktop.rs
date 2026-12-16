@@ -1305,3 +1305,31 @@ fn the_window_rules_page_and_dialog_pin_their_pixels_in_every_look_at_both_scale
         &rows,
     );
 }
+
+/// Background's Tab runs the top of the right column, then the Desktop icons group under the
+/// monitor, then the column level with it (Position greyed with no picture), then the rows under
+/// both.
+#[test]
+fn background_tabs_the_desktop_icons_before_the_column_beside_them() {
+    use crate::backgroundpage::{BROWSE, EXTENSIONS, MODE, USE_FOR, WALLPAPER};
+    let mut s = with(&Settings::default());
+    assert_eq!(
+        tab_order(&mut s, Page::Background),
+        [
+            MODE,
+            WALLPAPER,
+            BROWSE,
+            "documents",
+            "computer",
+            "home",
+            "desktop_icons",
+            EXTENSIONS,
+            "background",
+            USE_FOR,
+            "widget_clock",
+            "widget_calendar",
+            "widget_meter",
+            WATER,
+        ]
+    );
+}

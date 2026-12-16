@@ -76,7 +76,7 @@ pub struct PageList {
     pub rows: Vec<Row>,
     pub links: Vec<Link>,
     filter: Option<Filter>,
-    /// The link row the keyboard rests on; `None` unless the list has the keyboard.
+    /// The link row the keyboard rests on, held while Tab walks the buttons and the search field.
     pub cursor: Option<usize>,
     /// How far the rows are scrolled up, in px; read through the layout,
     /// which holds it to the rows' range.

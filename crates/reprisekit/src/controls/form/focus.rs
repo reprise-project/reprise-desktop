@@ -1,6 +1,6 @@
 use crate::controls::updown::UpDown;
 
-use super::{Control, Event, Form};
+use super::{Control, Event, Form, Item};
 
 impl Form {
     pub fn default_button(&self) -> Option<usize> {
@@ -217,6 +217,20 @@ impl Form {
             self.set_focus(None);
         }
         moved
+    }
+
+    /// [`Form::tab_no_wrap`] over only the stops `keep` takes, from the first or last of them
+    /// while the form holds no focus: for a page cleared to its buttons. `false` past either end.
+    pub fn tab_among(&mut self, back: bool, keep: impl Fn(&Item) -> bool) -> bool {
+        let n = self.items.len();
+        let stop = |i: &usize| self.tab_stop(*i) && keep(&self.items[*i]);
+        let next = match (self.focus, back) {
+            (Some(start), true) => (0..start).rev().find(stop),
+            (Some(start), false) => (start + 1..n).find(stop),
+            (None, true) => (0..n).rev().find(stop),
+            (None, false) => (0..n).find(stop),
+        };
+        next.inspect(|&i| self.focus_by_key(i)).is_some()
     }
 
     fn step_no_wrap(&mut self, start: usize, back: bool) -> bool {

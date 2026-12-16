@@ -487,8 +487,6 @@ pub fn taskbar(a: Area) -> Form {
     ));
     items.push(Item::label_at(TASKBAR_HEIGHT_NOTE, X, 113, a.w, ""));
     let row_y = |i: usize| CHECKS_Y + 18 * i as i32;
-    let tray = checks.iter().position(|c| c.0 == "taskbar_tray_overflow");
-    let tray_y = row_y(tray.expect("the idle icons have a row"));
     let slide_y = row_y(checks.len() - 1);
     for (i, (id, text)) in checks.into_iter().enumerate() {
         let check = Item::check(id, X, row_y(i), text);
@@ -496,6 +494,20 @@ pub fn taskbar(a: Area) -> Form {
             "taskbar_per_monitor" => check.under_check(),
             _ => check,
         });
+        if id == "taskbar_tray_overflow" {
+            items.push(Item::button(
+                TRAY_CUSTOMIZE,
+                Rect::new(
+                    Area::MIN.right() - CUSTOMIZE_W - a.under_min(),
+                    row_y(i) - 5,
+                    CUSTOMIZE_W,
+                    BUTTON_H,
+                ),
+                &tr!("pages-desktop-customize"),
+                true,
+                false,
+            ));
+        }
     }
     items.push(Item::label_at(
         SLIDE_MOTION_NOTE,
@@ -516,18 +528,6 @@ pub fn taskbar(a: Area) -> Form {
         slide_y + 18,
         a.w - EVENTS_NOTE_X,
         "",
-    ));
-    items.push(Item::button(
-        TRAY_CUSTOMIZE,
-        Rect::new(
-            Area::MIN.right() - CUSTOMIZE_W - a.under_min(),
-            tray_y - 5,
-            CUSTOMIZE_W,
-            BUTTON_H,
-        ),
-        &tr!("pages-desktop-customize"),
-        true,
-        false,
     ));
     let low = slide_y + 36;
     items.push(Item::check(

@@ -362,6 +362,37 @@ fn esc_in_the_address_hands_the_keyboard_to_the_page() {
     assert_eq!(focused(&s), Some("check"));
 }
 
+/// With a link row picked, Esc and Shift+Tab out of the address land on the cleared page's
+/// buttons, never on the hidden page's controls.
+#[test]
+fn esc_in_the_address_under_a_picked_link_hands_the_keyboard_to_ok() {
+    let theme = glass_theme(glass::Mode::Light);
+    let mut s = row_sheet(&theme);
+    s.tabs.open = 1;
+    s.click(Some(Hit::Tab(1)));
+    s.key(form::Key::Down, None);
+    assert_eq!(s.resting_link(), Some(0));
+    let tab = |s: &mut PropSheet, back| s.key(form::Key::Tab { back }, None);
+    tab(&mut s, false);
+    while s.open().focus().is_some() {
+        tab(&mut s, false);
+    }
+    assert!(s.editing_address(), "past greyed Apply into the address");
+    assert_eq!(s.key(form::Key::Escape, None), Event::Redraw);
+    assert_eq!(
+        (focused(&s), s.resting_link()),
+        (Some(OK), Some(0)),
+        "Esc lands on OK, the link still picked"
+    );
+    s.row_key(keysym::F4, false, false, false);
+    tab(&mut s, true);
+    assert_eq!(
+        (focused(&s), s.resting_link()),
+        (Some(CANCEL), Some(0)),
+        "Shift+Tab lands on Cancel, the last live button"
+    );
+}
+
 #[test]
 fn ctrl_e_takes_the_search_field_and_esc_leaves_it() {
     let theme = glass_theme(glass::Mode::Light);

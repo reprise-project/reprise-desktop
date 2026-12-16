@@ -53,6 +53,8 @@ pub(super) fn nav_key(
             None => StripKey::None,
         };
     }
+    // A resting link clears the page to its buttons, so Tab walks those alone.
+    let resting = list.as_ref().is_some_and(|l| l.cursor.is_some());
     let Some(page) = pages.get_mut(was) else {
         return StripKey::Pass;
     };
@@ -67,7 +69,11 @@ pub(super) fn nav_key(
     };
     match key {
         form::Key::Tab { back } if tabs.focused => {
-            if page.focus_edge(back) {
+            let entered = match resting {
+                true => page.tab_among(back, super::kept_cleared),
+                false => page.focus_edge(back),
+            };
+            if entered {
                 tabs.focused = false;
                 StripKey::Moved
             } else {
@@ -77,9 +83,10 @@ pub(super) fn nav_key(
         // An open list takes Tab to close itself.
         form::Key::Tab { .. } if page.popup_open() => StripKey::Pass,
         form::Key::Tab { back } => {
-            let moved = match page.parked() {
-                true => page.focus_edge(back),
-                false => page.tab_no_wrap(back),
+            let moved = match (resting, page.parked()) {
+                (true, _) => page.tab_among(back, super::kept_cleared),
+                (false, true) => page.focus_edge(back),
+                (false, false) => page.tab_no_wrap(back),
             };
             if !moved {
                 page.set_focus(None);
