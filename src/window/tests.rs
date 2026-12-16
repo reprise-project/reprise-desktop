@@ -4552,6 +4552,24 @@ fn a_key_into_the_shown_tab_after_a_close_keeps_the_closed_tabs_box_hidden() {
 
 #[test]
 fn close_group_brings_up_each_minimized_window_of_one_program_that_answers() {
+    let (mut h, mut c, ws) = close_group_of_minimized::<2>();
+    for w in ws {
+        let save = h.map_modal(&mut c, "test.app", w, (200, 100));
+        assert!(
+            !h.state.win(w.id).expect("the window").minimized,
+            "{w:?} comes up"
+        );
+        let tree = h.state.win(save.id).expect("the box").tree;
+        assert!(h.state.scene.enabled(tree), "{w:?}'s box shows");
+    }
+}
+
+/// `N` minimized windows of one program, closed through their button's Close Group.
+fn close_group_of_minimized<const N: usize>() -> (
+    crate::harness::Harness,
+    crate::harness::TestClient,
+    [crate::harness::Toplevel; N],
+) {
     use crate::menuview::MenuKind;
     use crate::taskbar::WindowListRow;
     let mut config = crate::config::Config::default();
@@ -4560,7 +4578,7 @@ fn close_group_brings_up_each_minimized_window_of_one_program_that_answers() {
     let mut h = crate::harness::Harness::with_config(config);
     h.output("TEST-1", 1024, 768);
     let mut c = h.connect();
-    let ws = [0; 2].map(|_| h.map_toplevel(&mut c, "test.app", 300, 200));
+    let ws = [0; N].map(|_| h.map_toplevel(&mut c, "test.app", 300, 200));
     let other = h.map_toplevel(&mut c, "test.other", 300, 200);
     for w in ws {
         h.state.set_minimized(w.id, true);
@@ -4568,8 +4586,8 @@ fn close_group_brings_up_each_minimized_window_of_one_program_that_answers() {
     h.state.focus_window(other.id);
     let tree = h.state.bars[0].tree;
     let i = (h.state.bars[0].slots.iter())
-        .position(|s| s.windows.len() == 2)
-        .expect("one button holds both windows");
+        .position(|s| s.windows.len() == N)
+        .expect("one button holds the program's windows");
     h.state.open_window_list(tree, i);
     let close = match &h.state.menus[0].kind {
         MenuKind::WindowList { rows, .. } => {
@@ -4580,15 +4598,60 @@ fn close_group_brings_up_each_minimized_window_of_one_program_that_answers() {
     h.state
         .menu_activate(0, close.expect("the window list's Close Group"));
     h.roundtrip(&mut c);
+    (h, c, ws)
+}
+
+/// Longer than a close's mark lasts.
+const SLOW_ANSWER: std::time::Duration =
+    crate::mapfocus::CLOSE_ANSWER.saturating_add(std::time::Duration::from_secs(1));
+
+#[test]
+fn close_group_brings_up_each_window_of_a_program_that_asks_one_box_at_a_time() {
+    let (mut h, mut c, ws) = close_group_of_minimized::<3>();
     for w in ws {
         let save = h.map_modal(&mut c, "test.app", w, (200, 100));
         assert!(
             !h.state.win(w.id).expect("the window").minimized,
             "{w:?} comes up"
         );
-        let tree = h.state.win(save.id).expect("the box").tree;
-        assert!(h.state.scene.enabled(tree), "{w:?}'s box shows");
+        crate::harness::clock::advance(SLOW_ANSWER);
+        c.destroy(save);
+        h.roundtrip(&mut c);
     }
+}
+
+#[test]
+fn a_box_mapping_before_the_one_answered_goes_still_brings_its_window_up() {
+    let (mut h, mut c, [a, b]) = close_group_of_minimized::<2>();
+    let first = h.map_modal(&mut c, "test.app", a, (200, 100));
+    crate::harness::clock::advance(SLOW_ANSWER);
+    h.map_modal(&mut c, "test.app", b, (200, 100));
+    c.destroy(first);
+    h.roundtrip(&mut c);
+    assert!(
+        !h.state.win(b.id).expect("the window").minimized,
+        "the second window comes up"
+    );
+}
+
+#[test]
+fn a_window_whose_box_was_cancelled_stays_down_when_its_program_asks_again() {
+    let (mut h, mut c, [a, b]) = close_group_of_minimized::<2>();
+    let save = h.map_modal(&mut c, "test.app", a, (200, 100));
+    crate::harness::clock::advance(SLOW_ANSWER);
+    c.destroy(save);
+    h.roundtrip(&mut c);
+    h.state.set_minimized(a.id, true);
+    h.map_modal(&mut c, "test.app", a, (200, 100));
+    assert!(
+        h.state.win(a.id).expect("the window").minimized,
+        "the window already answered stays down"
+    );
+    h.map_modal(&mut c, "test.app", b, (200, 100));
+    assert!(
+        !h.state.win(b.id).expect("the window").minimized,
+        "the window still waiting comes up"
+    );
 }
 
 #[test]
