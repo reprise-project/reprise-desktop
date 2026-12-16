@@ -31,6 +31,9 @@ pub struct Places {
     /// A folder picker's tree: it leaves out the places nothing can be put in (Recycle Bin,
     /// Network, compressed folders).
     pub targets_only: bool,
+    /// The nodes their parent's read found to be mount points ([`Own::Mount`]), which the UI
+    /// thread never looks at: a mount may never answer.
+    mounts: HashSet<Place>,
 }
 
 impl Default for Places {
@@ -54,7 +57,15 @@ impl From<Vec<Place>> for Places {
             px: treeview::ICON_PX,
             heading: false,
             targets_only: false,
+            mounts: HashSet::new(),
         }
+    }
+}
+
+impl Places {
+    /// Whether `place`'s node is a mount point, as its parent's read found.
+    pub fn is_mount(&self, place: &Place) -> bool {
+        self.mounts.contains(place)
     }
 }
 
@@ -196,17 +207,22 @@ pub enum Own {
     Named(Vec<String>),
     /// An icon file, decoded at the read's size and scale.
     File(Option<Canvas>),
+    /// None read: the folder is a mount point ([`Places::is_mount`]).
+    Mount,
+    /// Not read (a pinned folder that is not special): any mark a read set stays.
+    Unread,
 }
 
 impl Own {
     /// `place`'s own icon, an icon file decoded at `art` (logical px, scale), else its icon among
-    /// `specials`. A drive's or other mount point's is not read: the mount may never answer.
+    /// `specials`. A drive or other mount point is [`Own::Mount`], unread: the mount may never
+    /// answer.
     fn read(place: &Place, inp: &Inputs, art: (i32, i32), specials: &[(PathBuf, &str)]) -> Own {
         let Place::Folder(dir) = place else {
             return Own::None;
         };
         if inp.drive_mounts.contains(dir) || reprisefs::listing::is_mount_root(dir) {
-            return Own::None;
+            return Own::Mount;
         }
         let special = special(dir, specials);
         match reprisefs::meta::folder_icon(dir) {
@@ -248,7 +264,7 @@ fn worn_icons(
 /// [`worn_icons`] for `place`'s node, blank stand-ins noted in `places` while a name decodes.
 fn wear(places: &mut Places, place: &Place, own: &Own, icons: &mut IconCache) -> Worn {
     let (names, file) = match own {
-        Own::None => (&[][..], None),
+        Own::None | Own::Mount | Own::Unread => (&[][..], None),
         Own::Named(names) => (&names[..], None),
         Own::File(art) => (&[][..], art.as_ref()),
     };
@@ -449,14 +465,14 @@ fn special(dir: &Path, specials: &[(PathBuf, &str)]) -> Option<String> {
 }
 
 /// A special folder's own icon or its icon among `specials`, read as [`Own::read`] reads a
-/// node's; None for any other place. Only a special folder is read: another may sit on a mount
-/// that never answers.
+/// node's; [`Own::Unread`] for any other place. Only a special folder is read: another may sit on
+/// a mount that never answers.
 fn special_read(place: &Place, inp: &Inputs, art: (i32, i32), specials: &[(PathBuf, &str)]) -> Own {
     match place {
         Place::Folder(dir) if special(dir, specials).is_some() => {
             Own::read(place, inp, art, specials)
         }
-        _ => Own::None,
+        _ => Own::Unread,
     }
 }
 
@@ -669,6 +685,9 @@ pub fn follow_rename(places: &mut Places, from: &Path, to: &Path) -> bool {
             moved = true;
         }
     }
+    places.mounts = (std::mem::take(&mut places.mounts).into_iter())
+        .map(|p| p.renamed(from, to).unwrap_or(p))
+        .collect();
     moved
 }
 
@@ -710,6 +729,13 @@ pub fn fill_with(
         }
         kids.iter().map(|(_, p, ..)| at.get(p).copied()).collect()
     };
+    for (_, p, _, own) in &kids {
+        match own {
+            Own::Mount => places.mounts.insert(p.clone()),
+            Own::Unread => false,
+            _ => places.mounts.remove(p),
+        };
+    }
     let nodes: Vec<Node> = kids
         .into_iter()
         .zip(&was)
@@ -791,6 +817,7 @@ fn compact(tree: &mut TreeView, places: &mut Places) {
     places.at = fresh;
     let live: HashSet<&Place> = places.at.iter().collect();
     places.waiting.retain(|p, _| live.contains(p));
+    places.mounts.retain(|p| live.contains(p));
 }
 
 /// The nodes holding children, each path with its place, each before the nodes under it.
@@ -2044,5 +2071,68 @@ mod tests {
             .map(|n| n.icon.as_ref().map(|c| c.get(8, 8)))
             .collect();
         assert_eq!(worn, [Some(0xff10_2030); 2]);
+    }
+
+    #[test]
+    fn a_read_marks_a_mount_point_and_leaves_a_plain_folder_unmarked() {
+        let plain = tempfile::tempdir().expect("a temp dir");
+        let volumes = Snapshot::default();
+        let inp = Inputs {
+            show_hidden: true,
+            drives: &[],
+            volumes: &volumes,
+            shares: &[],
+            drive_mounts: &[],
+            portable: &[],
+            archives: None,
+        };
+        let own = |dir: &Path| Own::read(&Place::Folder(dir.into()), &inp, (16, 1), &[]);
+        // procfs is mounted on /proc on every Linux system.
+        assert_eq!(own(Path::new("/proc")), Own::Mount);
+        assert_eq!(own(plain.path()), Own::None);
+    }
+
+    #[test]
+    fn a_favorites_refill_keeps_the_mount_mark_a_read_set_on_a_pinned_folder() {
+        let volumes = Snapshot::default();
+        let inp = Inputs {
+            show_hidden: true,
+            drives: &[],
+            volumes: &volumes,
+            shares: &[],
+            drive_mounts: &[],
+            portable: &[],
+            archives: None,
+        };
+        let mut icons = IconCache::new(reprisekit::icontheme::IconTheme::load("test", &[]));
+        let mut places = Places::default();
+        let mut tree = TreeView::new(Vec::new(), treeview::Style::Nav);
+        let share = Place::Folder("/srv/share".into());
+        let pinned = || vec![(String::new(), share.clone())];
+        let srv = vec![(String::new(), Place::Folder("/srv".into()))];
+        build_nav(
+            &mut tree,
+            &mut places,
+            &mut icons,
+            pinned(),
+            srv,
+            &inp,
+            (16, 1),
+            &[],
+        );
+        let kids = vec![(String::new(), share.clone(), Some(false), Own::Mount)];
+        fill_with(&mut tree, &mut places, vec![1], kids, &inp, &mut icons);
+        assert!(places.is_mount(&share), "the read marks the mount point");
+
+        refill_favorites(
+            &mut tree,
+            &mut places,
+            &mut icons,
+            pinned(),
+            &inp,
+            (16, 1),
+            &[],
+        );
+        assert!(places.is_mount(&share));
     }
 }

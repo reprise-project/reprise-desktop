@@ -717,7 +717,7 @@ impl Explorer {
                     names.splice(0..0, own.iter().cloned());
                     None
                 }
-                foldertree::Own::None => None,
+                foldertree::Own::None | foldertree::Own::Mount | foldertree::Own::Unread => None,
             };
             m.row(
                 item,

@@ -613,14 +613,13 @@ impl Explorer {
         }
     }
 
-    /// [`Explorer::node_folder`] of the noted node, while its folder is there.
+    /// [`Explorer::folder_at`] the noted node. Its folder is not looked at: it may sit on a mount
+    /// that never answers, and a row acting on a folder gone since fails as on any other.
     pub(crate) fn subject_folder(&self) -> Option<(PathBuf, String)> {
-        let folder = self.folder_at(&self.subject_node()?)?;
-        folder.0.is_dir().then_some(folder)
+        self.folder_at(&self.subject_node()?)
     }
 
-    /// The selected node's folder and label, when it is a plain folder: not a mount, nor an
-    /// unmounted drive.
+    /// [`Explorer::folder_at`] the selected node.
     pub fn node_folder(&self) -> Option<(PathBuf, String)> {
         self.folder_at(self.tree.selected.as_ref()?)
     }
@@ -632,15 +631,18 @@ impl Explorer {
         !favorite && self.folder_at(path).is_some()
     }
 
+    /// The folder and label of the node at `path` when it is a plain folder: not a drive, an
+    /// unmounted drive nor another mount point. Asked of the tree alone, never of the folder.
     pub(crate) fn folder_at(&self, path: &[usize]) -> Option<(PathBuf, String)> {
         let node = self.tree.node(path)?;
-        match foldertree::place_of(&self.tree, &self.tree_places, path)? {
+        let place = foldertree::place_of(&self.tree, &self.tree_places, path)?;
+        match &place {
             Place::Folder(dir)
-                if self.unmounted_at(&Place::Folder(dir.clone())).is_none()
-                    && !self.drive_mounts.contains(&dir)
-                    && !reprisefs::ops::is_mount_point(&dir) =>
+                if self.unmounted_at(&place).is_none()
+                    && !self.drive_mounts.contains(dir)
+                    && !self.tree_places.is_mount(&place) =>
             {
-                Some((dir, node.label.clone()))
+                Some((dir.clone(), node.label.clone()))
             }
             _ => None,
         }

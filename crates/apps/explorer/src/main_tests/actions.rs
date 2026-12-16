@@ -1084,6 +1084,57 @@ fn the_tree_folder_menu_opens_at_once_and_names_its_zip_once_read() {
     crate::tests::wake_until(&mut ex, &mut ctx, compress);
 }
 
+/// The tree menu takes a node's mount point from its parent's read, never from the folder, which
+/// may sit on a mount that never answers: a mount point has no folder rows and F2 opens no box.
+#[test]
+fn the_tree_menu_takes_a_mount_point_from_the_nodes_read() {
+    use crate::foldertree::{self, Own};
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let sub = dir.path().join("Reports");
+    std::fs::create_dir(&sub).expect("mkdir");
+    let mut ctx = test_ctx();
+    let here = Place::Folder(dir.path().to_path_buf());
+    let mut ex = test_explorer(here.clone(), &mut ctx);
+    ex.folders.show_hidden = true;
+    ex.build_tree(&mut ctx);
+    ex.tree_follow(&Place::Folder(sub.clone()), &mut ctx);
+    let parent = ex.tree_path_of(&here).expect("the folder's node");
+    let read_as = |ex: &mut Explorer, ctx: &mut Ctx, own: Own| {
+        let kids = vec![(
+            "Reports".into(),
+            Place::Folder(sub.clone()),
+            Some(false),
+            own,
+        )];
+        let world = ex.tree_world();
+        let (tree, places) = (&mut ex.tree, &mut ex.tree_places);
+        foldertree::fill_with(
+            tree,
+            places,
+            parent.clone(),
+            kids,
+            &world.inputs(),
+            &mut ctx.icons,
+        );
+        ex.tree.selected = ex.tree_path_of(&Place::Folder(sub.clone()));
+        ex.focus = Focus::Tree;
+        ex.open_node_menu((10, 10), false, ctx);
+        let popup = ex.popup.take().expect("the menu is up");
+        let m = popup.menu();
+        let folder_rows = (0..m.items().len()).any(|i| m.command(&[i]) == Command::NodeRename);
+        press(ex, keysym::F2, ctx);
+        let boxed = ex.tree.edit.take().is_some();
+        (folder_rows, boxed)
+    };
+
+    assert_eq!(read_as(&mut ex, &mut ctx, Own::Mount), (false, false));
+    assert_eq!(
+        read_as(&mut ex, &mut ctx, Own::None),
+        (true, true),
+        "read again as a plain folder"
+    );
+}
+
 #[test]
 fn the_tree_menu_keeps_its_node_and_open_submenu_as_its_reads_land() {
     use reprisefs::itemmenu::Verb;
