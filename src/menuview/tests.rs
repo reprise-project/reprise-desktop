@@ -288,6 +288,31 @@ fn show_desktop_a_press_on_the_desktop_and_back_restores_the_stack_and_the_activ
 }
 
 #[test]
+fn show_desktop_back_leaves_the_desktop_the_keyboard_when_no_window_on_its_screen_takes_it() {
+    let (mut h, mut c) = two_outputs();
+    let here = h.map_toplevel(&mut c, "here", 300, 200);
+    let there = h.map_toplevel(&mut c, "there", 300, 200).id;
+    h.state.move_to(here.id, 100, 100);
+    h.state.move_to(there, 1200, 100);
+    let on = |h: &crate::harness::Harness, w| h.state.window_output(w).map(|o| o.name());
+    assert_eq!(on(&h, there).as_deref(), Some("TEST-2"));
+    h.state.focus_window(here.id);
+    h.state.toggle_show_desktop();
+    c.destroy(here);
+    h.roundtrip(&mut c);
+    h.click(600.0, 600.0);
+    h.roundtrip(&mut c);
+    assert!(h.state.desktop_holds(), "the press lands on the desktop");
+    h.state.toggle_show_desktop();
+    assert!(
+        !h.state.win(there).expect("the window").minimized,
+        "the window on TEST-2 comes back"
+    );
+    assert!(h.state.desktop_holds(), "the desktop keeps the keyboard");
+    assert_eq!(keyboard(&h), None, "no window has the seat's keyboard");
+}
+
+#[test]
 fn minimize_all_then_restore_brings_back_only_what_it_minimized_stacked_and_focused_as_before() {
     use crate::config::Action;
     let (mut h, mut c) = two_outputs();
