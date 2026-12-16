@@ -448,12 +448,16 @@ impl State {
             .flatten()
             .filter(|o| self.fullscreen_target(o));
         let out = named.or_else(|| self.opening_output(w, want.as_ref()));
-        let area = self.usable_area(out.as_ref());
-        let area = self.win(w).map_or(area, |x| x.with_shadow(area));
         let planned = with_asked(want.clone(), asked);
         let maximized = planned
             .as_ref()
             .is_some_and(|p| p.state == Some(WindowState::Maximized));
+        let area = self.usable_area(out.as_ref());
+        // Maximized, the client draws no shadow.
+        let area = match self.win(w) {
+            Some(x) if !(maximized && x.can_maximize()) => x.with_shadow(area),
+            _ => area,
+        };
         let chrome = (self.win(w)).map(|x| x.opening_chrome(maximized && x.can_maximize()));
         let metrics = &self.config.theme.metrics;
         let most = chrome.map(|c| area_client(metrics, area, c));

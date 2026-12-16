@@ -86,6 +86,11 @@ impl State {
         if !csd {
             win.client_shadow = Default::default();
         }
+        // `note_shadow` skipped a shadow the client set while Reprise drew the frame.
+        self.note_shadow(w);
+        let Some(win) = self.win(w) else {
+            return;
+        };
         if !win.mapped {
             // A client may set its decoration after the initial commit (GTK3's KDE decoration);
             // re-plan the size for the frame it now gets.
@@ -583,6 +588,9 @@ impl State {
     }
 
     pub fn set_resizing(&mut self, w: WindowId, on: bool) {
+        if let Some(win) = self.win_mut(w).filter(|_| on) {
+            win.bare_restore = false;
+        }
         if let Some(t) = self.win(w).and_then(Window::xdg) {
             t.with_pending_state(|s| {
                 if on {
@@ -613,7 +621,7 @@ impl Window {
     /// The state fields and the client's view of them for the `set_*` calls and `reset_state`.
     /// Maximizing or going fullscreen drops the snap and the carry memory; fullscreen keeps
     /// `maximized` underneath and saves the frame only over a normal window. Returns the frame a
-    /// state that ends gives back.
+    /// state that ends gives back, and marks a [`Window::bare_restore`].
     pub(super) fn enter(&mut self, change: Change) -> Option<Rect> {
         let back = match change {
             Change::Maximize(on) => {
@@ -667,6 +675,12 @@ impl Window {
                 None
             }
         };
+        if !matches!(change, Change::Minimize(_)) {
+            self.bare_restore = back.is_some()
+                && self.csd
+                && self.x11().is_some()
+                && self.client_shadow == crate::raster::Insets::ZERO;
+        }
         self.tell(change);
         back
     }
