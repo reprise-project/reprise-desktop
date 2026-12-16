@@ -14,8 +14,10 @@
 //! the tabs would be. The list is a tab stop like the strip. Up, Down, Home and
 //! End on it open pages, and a page opened any way scrolls its row into view
 //! ([`PropSheet::reveal_open`]). The keys also rest on a live link row, which
-//! opens nothing: its name heads a page cleared to the buttons ([`PropSheet::resting_link`]).
-//! Enter on it, or a press on it, comes back as [`Event::Link`].
+//! opens nothing: its name heads a page cleared to OK, Cancel and Apply
+//! ([`PropSheet::resting_link`]). Enter on it, or a press on it, comes back as [`Event::Link`].
+//! Tab from it walks those buttons alone and back to the list, and the row stays picked while the
+//! buttons, the search field or the address hold the keyboard.
 //! A search field over the list is the tab stop before it: Ctrl+F ([`find_key`]) and typing on the
 //! list reach it, Escape in it empties it, Enter opens the row the host ranks best
 //! ([`PropSheet::set_best_found`]) or else the first row it leaves.
@@ -247,6 +249,12 @@ fn shift(page: &mut Form, dx: i32, dy: i32) {
 
 fn is_button(it: &Item) -> bool {
     BUTTON_IDS.contains(&it.id)
+}
+
+/// What a page cleared under a resting link keeps: OK, Cancel and Apply, not the hidden page's
+/// Restore Defaults.
+fn kept_cleared(it: &Item) -> bool {
+    is_button(it) && it.id != RESTORE
 }
 
 impl PropSheet {

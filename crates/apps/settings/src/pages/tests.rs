@@ -846,6 +846,71 @@ fn rect(sheet: &PropSheet, page: Page, id: &str) -> Rect {
     Rect::new(r.x - dx, r.y - dy, r.width, r.height)
 }
 
+/// `page`'s Tab stops from its first down, short of the sheet's buttons.
+fn tab_order(s: &mut PropSheet, page: Page) -> Vec<&'static str> {
+    let form = &mut s.pages[page.index()];
+    let mut order = Vec::new();
+    let mut moved = form.focus_edge(false);
+    while moved {
+        order.push(form.items[form.focus().unwrap()].id);
+        moved = form.tab_no_wrap(false);
+    }
+    order.retain(|id| {
+        ![
+            propsheet::OK,
+            propsheet::CANCEL,
+            propsheet::APPLY,
+            propsheet::RESTORE,
+        ]
+        .contains(id)
+    });
+    order
+}
+
+/// Each pair of `page`'s Tab stops in a row reads in order: left to right when they share a
+/// row, else down the page, at 100% and in the grown layout at 125%. Background's two columns are
+/// pinned by their own test.
+#[test]
+fn every_page_tabs_in_reading_order_in_every_interface() {
+    use reprisekit::interface::Interface;
+    let mut pairs = 0;
+    for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
+        let mut s = with(&Settings {
+            interface: i.as_str().into(),
+            ..Settings::default()
+        });
+        for pct in [100, 125] {
+            s.drawn_with(
+                &reprisekit::interfaces::theme_for(i)
+                    .with_text_size(pct)
+                    .paint(),
+            );
+            for page in Page::all().filter(|p| *p != Page::Background) {
+                let order = tab_order(&mut s, page);
+                let form = &s.pages[page.index()];
+                for pair in order.windows(2) {
+                    let (a, b) = (form.rect(pair[0]).unwrap(), form.rect(pair[1]).unwrap());
+                    let same_row = a.y < b.bottom() && b.y < a.bottom();
+                    let reads = match same_row {
+                        true => b.x > a.x,
+                        false => b.y >= a.bottom(),
+                    };
+                    assert!(
+                        reads,
+                        "{} {pct}% {}: {} at {a:?} then {} at {b:?} in {order:?}",
+                        i.as_str(),
+                        page.label(),
+                        pair[0],
+                        pair[1]
+                    );
+                    pairs += 1;
+                }
+            }
+        }
+    }
+    assert!(pairs > 0, "the pages have Tab stops to check");
+}
+
 fn inside_page(sheet: &PropSheet, page: Page) {
     let text = TextRenderer::load(&FontConfig::default());
     let px = Theme::default().fonts.size_px;

@@ -84,7 +84,7 @@ impl PropSheet {
             let hint = access::static_text(r, &lines.join(" "), true);
             tree.push(panel, "link_hint", hint);
         }
-        let keep = |it: &Item| !cleared || super::is_button(it);
+        let keep = |it: &Item| !cleared || super::kept_cleared(it);
         // OK, Cancel and Apply sit below the page, so they hang under the sheet, not its panel.
         let focus =
             (self.open()).access_only(tree, parent, Some(view.unwrap_or(panel)), text, px, &keep);

@@ -237,7 +237,6 @@ impl PropSheet {
     pub(super) fn edit_address(&mut self) {
         self.tabs.focused = false;
         self.search_focused = false;
-        self.drop_cursor();
         self.open_mut().dismiss();
         self.open_mut().set_focus(None);
         self.row.crumbs.start_edit();
@@ -412,7 +411,8 @@ impl PropSheet {
 
     /// A key while the address edits: Enter goes, Esc returns to the crumbs and hands the
     /// keyboard to the page's first stop (the list without one), Tab and Shift+Tab leave for the
-    /// search field and the page's last stop.
+    /// search field and the page's last stop. A resting link keeps the page cleared, so its kept
+    /// buttons stand in for the page's stops.
     pub(super) fn address_key(&mut self, key: form::Key) -> Event {
         let escape = key == form::Key::Escape;
         let crumbs = &mut self.row.crumbs;
@@ -420,9 +420,7 @@ impl PropSheet {
             form::Key::Tab { back } => {
                 self.leave_address();
                 match back {
-                    true => {
-                        self.open_mut().focus_edge(true);
-                    }
+                    true => _ = self.enter_page(true),
                     false => self.tab_to_search(),
                 }
                 return Event::Redraw;
@@ -433,7 +431,7 @@ impl PropSheet {
                 None => return Event::None,
             },
         };
-        if escape && !self.editing_address() && !self.open_mut().focus_edge(false) {
+        if escape && !self.editing_address() && !self.enter_page(false) {
             self.tabs.focused = true;
         }
         match ev {

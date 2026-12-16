@@ -75,14 +75,14 @@ impl PropSheet {
         self.tabs.focused = false;
         self.search_focused = false;
         self.leave_address();
-        self.settle_cursor();
         self.open_mut().focus_id(id);
+        self.settle_cursor();
         self.reveal_focus();
         true
     }
 
     /// The link the page list's keyboard rests on. The sheet then shows that link's name over a
-    /// page cleared to its buttons; the pointer and the wheel pass the cleared controls by, and a
+    /// page cleared to OK, Cancel and Apply; the pointer and the wheel pass the cleared controls by, and a
     /// key the page takes shows it again first.
     pub fn resting_link(&self) -> Option<usize> {
         match &self.nav {
@@ -125,10 +125,26 @@ impl PropSheet {
         }
     }
 
-    /// A list without the keyboard holds no cursor.
+    /// The cursor holds while the keyboard is on the list, the search field, the address or the
+    /// buttons the page it clears keeps; anywhere else the page shows again.
     fn settle_cursor(&mut self) {
-        if !self.tabs.focused {
+        let page = self.open();
+        let on_button =
+            (page.focus()).is_some_and(|i| page.items.get(i).is_some_and(super::kept_cleared));
+        if !(self.tabs.focused || self.search_focused || self.editing_address() || on_button) {
             self.drop_cursor();
+        }
+    }
+
+    /// The open page takes the keyboard on its first stop (`last`: its last), or on the first
+    /// button it keeps while a resting link clears it. `false` when it has none.
+    pub(super) fn enter_page(&mut self, last: bool) -> bool {
+        match self.resting_link() {
+            Some(_) => {
+                self.open_mut().set_focus(None);
+                self.open_mut().tab_among(last, super::kept_cleared)
+            }
+            None => self.open_mut().focus_edge(last),
         }
     }
 
@@ -146,7 +162,6 @@ impl PropSheet {
     pub(super) fn take_search(&mut self) {
         self.leave_address();
         self.tabs.focused = false;
-        self.drop_cursor();
         self.open_mut().dismiss();
         self.open_mut().set_focus(None);
         self.search_focused = true;
@@ -192,14 +207,14 @@ impl PropSheet {
             }
             Some(back) if self.search_focused => {
                 if back {
-                    if !self.open_mut().focus_edge(true) {
+                    if !self.enter_page(true) {
                         return StripKey::None;
                     }
                     self.search_focused = false;
                     return StripKey::Moved;
                 }
                 if self.list_shows_nothing() {
-                    if !self.open_mut().focus_edge(false) {
+                    if !self.enter_page(false) {
                         return StripKey::None;
                     }
                     self.search_focused = false;
@@ -313,8 +328,8 @@ impl PropSheet {
     /// A page turned by the strip or the list takes the selection from a link, shows its row
     /// and starts unscrolled; a link the keys rest on shows its row.
     fn after_nav(&mut self, r: StripKey) -> StripKey {
-        self.settle_cursor();
         self.settle_search();
+        self.settle_cursor();
         match (r, self.resting_link()) {
             (StripKey::Turned, _) => {
                 self.visited();
@@ -334,8 +349,8 @@ impl PropSheet {
     pub fn page_clicked(&mut self) {
         let i = self.tabs.open;
         page_clicked(&mut self.tabs, &self.pages[i]);
-        self.settle_cursor();
         self.settle_search();
+        self.settle_cursor();
     }
 
     /// A key for the sheet: the strip's keys ([`PropSheet::strip_key`]) first, the open page's
@@ -452,7 +467,7 @@ impl PropSheet {
             // With the field empty Escape hands the keyboard to the page.
             form::Key::Escape if self.search_focused && self.has_row() => {
                 self.search_focused = false;
-                self.open_mut().focus_edge(false);
+                self.enter_page(false);
                 Some(Event::Redraw)
             }
             form::Key::Enter if self.search_focused => Some(match self.best_shown() {
@@ -565,7 +580,7 @@ impl PropSheet {
         if self.resting_link().is_some() {
             let page = self.open();
             return (page.hit(x, y, text, px))
-                .filter(|h| page.items.get(h.item).is_some_and(super::is_button))
+                .filter(|h| page.items.get(h.item).is_some_and(super::kept_cleared))
                 .map(Hit::Control);
         }
         let thumb_min = self.open().controls().thumb_min;
