@@ -198,6 +198,93 @@ fn a_program_reopens_where_and_at_the_size_its_last_window_closed() {
 }
 
 #[test]
+fn an_x11_window_drawing_its_own_shadow_is_kept_at_the_frame_it_shows_and_reopens_around_it() {
+    let mut h = one_screen();
+    let Some(x) = h.connect_x11() else {
+        return;
+    };
+    let set = h.state.output_set();
+    let shadow = [26, 26, 23, 29];
+    let t = h.map_x11_csd(&x, APP, (852, 699), shadow);
+    h.state.move_to(t, 400, 300);
+    h.hide_x11(&x, t);
+    let k = h.state.wm.kept.get(&set, APP).expect("a kept frame");
+    assert_eq!(
+        (k.x, k.y, k.width, k.height),
+        (426, 323, 800, 647),
+        "the frame inside its shadow"
+    );
+    let t = h.map_x11_csd(&x, APP, (852, 699), shadow);
+    assert_eq!(
+        h.state.win(t).unwrap().frame_rect(),
+        crate::raster::Rect::new(400, 300, 852, 699),
+        "its shadow around that frame"
+    );
+}
+
+#[test]
+fn an_x11_window_drawing_its_own_shadow_reopens_with_its_frame_at_the_work_areas_corner_and_height()
+{
+    let mut h = one_screen();
+    let Some(x) = h.connect_x11() else {
+        return;
+    };
+    let out = h.state.scene.outputs()[0].clone();
+    let area = h.state.usable_area(Some(&out));
+    let kept = Remembered {
+        output: h.state.monitor_id(&out).unwrap(),
+        x: area.x,
+        y: area.y,
+        width: 800,
+        height: area.height,
+        maximized: false,
+        text_size: 100,
+        client: true,
+        picked: false,
+    };
+    let set = h.state.output_set();
+    h.state.wm.kept.store(&set, APP, kept);
+    let t = h.map_x11_csd(&x, APP, (600, 500), [26, 26, 23, 29]);
+    h.until("the X11 window takes its kept size", |s| {
+        s.win(t).unwrap().frame_rect().height == area.height + 52
+    });
+    let win = h.state.win(t).unwrap();
+    assert_eq!(
+        win.shown_frame(win.frame_rect()),
+        crate::raster::Rect::new(area.x, area.y, 800, area.height),
+        "its frame fills the work area's height from its corner, the shadow outside"
+    );
+}
+
+#[test]
+fn an_x11_window_maximized_before_its_shadow_is_known_restores_to_the_frame_it_showed() {
+    let mut h = one_screen();
+    let Some(x) = h.connect_x11() else {
+        return;
+    };
+    let t = h.map_x11_csd(&x, APP, (600, 500), [0; 4]);
+    h.state.move_to(t, 400, 300);
+    h.state.set_maximized(t, true);
+    h.set_x11_property(&x, t, "_GTK_FRAME_EXTENTS", &[26, 26, 23, 29]);
+    h.until("the shadow is known", |s| {
+        s.win(t).unwrap().client_shadow != crate::raster::Insets::ZERO
+    });
+    let win = h.state.win(t).unwrap();
+    assert_eq!(
+        win.shown_frame(win.normal_frame()),
+        crate::raster::Rect::new(400, 300, 600, 500),
+        "the normal frame shows where it did"
+    );
+    h.state.set_maximized(t, false);
+    let asked = h.state.win(t).unwrap().x11().unwrap().last_configure();
+    assert_eq!(
+        (asked.loc.x, asked.loc.y, asked.size.w, asked.size.h),
+        (374, 277, 652, 552),
+        "restored with its shadow around that frame"
+    );
+}
+
+#[test]
 fn a_size_the_program_took_itself_is_left_out_and_one_it_was_given_is_kept() {
     let mut h = one_screen();
     let mut c = h.connect();
@@ -275,6 +362,7 @@ fn a_small_window_with_no_title_of_its_own_opens_without_the_kept_frame() {
             chrome: reprisekit::frame::Chrome::WINDOW,
             size,
             own_place: false,
+            shadow: Default::default(),
         };
         h.state.plan_for(&s, None).and_then(|w| w.state)
     };
@@ -331,6 +419,7 @@ fn a_frameless_window_at_a_place_of_its_own_opens_without_the_kept_frame() {
             chrome: reprisekit::frame::Chrome::WINDOW,
             size: Some((206, 344)),
             own_place,
+            shadow: Default::default(),
         };
         h.state.plan_for(&s, None).and_then(|w| w.state)
     };

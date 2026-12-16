@@ -934,6 +934,7 @@ impl XWaylandShellHandler for State {
             win.x11_pid = pid;
             win.x11_pidfd = pidfd;
         }
+        self.note_shadow(w);
         self.xwayland.send(helper::Req::Icon(id));
         if or && untyped {
             self.xwayland.send(helper::Req::Grabbed(id));
@@ -961,6 +962,12 @@ fn client_pid(x: &X11Surface) -> Option<i32> {
     }
 }
 
+/// The shadow `x`'s client draws inside its window (`_GTK_FRAME_EXTENTS`).
+fn shadow(x: &X11Surface) -> crate::raster::Insets {
+    let e = x.frame_extents();
+    crate::raster::Insets::new(e.left, e.top, e.right, e.bottom)
+}
+
 /// What an X11 window shows placement before it maps.
 struct Premap {
     override_redirect: bool,
@@ -972,6 +979,7 @@ struct Premap {
     decorated: bool,
     size: (i32, i32),
     own_place: bool,
+    shadow: crate::raster::Insets,
 }
 
 impl Premap {
@@ -994,6 +1002,11 @@ impl Premap {
             decorated: decorated(&x.motif_hints()),
             size: (x.geometry().size.w, x.geometry().size.h),
             own_place: own_place(x),
+            shadow: if decorated(&x.motif_hints()) {
+                Default::default()
+            } else {
+                shadow(x)
+            },
         }
     }
 
@@ -1011,6 +1024,7 @@ impl Premap {
             chrome: self.chrome(),
             size: Some(self.size),
             own_place: self.own_place,
+            shadow: self.shadow,
         }
     }
 
@@ -1030,6 +1044,34 @@ impl Premap {
 }
 
 impl State {
+    /// Keeps X11 window `w`'s client shadow ([`crate::window::Window::client_shadow`]) while it
+    /// draws its own frame. A maximized or full-screen window's normal frame grows by what the
+    /// shadow grew, so it shows the same frame once restored.
+    fn note_shadow(&mut self, w: WindowId) {
+        let Some(win) = self.win_mut(w).filter(|x| x.csd) else {
+            return;
+        };
+        let Some(new) = win.x11().map(shadow) else {
+            return;
+        };
+        let old = win.client_shadow;
+        if new == crate::raster::Insets::ZERO || new == old {
+            return;
+        }
+        win.client_shadow = new;
+        if win.maximized || win.fullscreen {
+            let grown = crate::raster::Insets::new(
+                new.left - old.left,
+                new.top - old.top,
+                new.right - old.right,
+                new.bottom - old.bottom,
+            );
+            let grow = |r: Rect| crate::window::with_shadow(r, grown);
+            win.saved = win.saved.map(grow);
+            win.saved_fullscreen = win.saved_fullscreen.map(grow);
+        }
+    }
+
     /// The client size the window rules or the app's memory give X11 window `x`
     /// before it maps; `None` leaves the client's own size.
     fn x11_planned_size(&self, x: &X11Surface) -> Option<(i32, i32)> {
@@ -1041,7 +1083,7 @@ impl State {
             &self.config.theme.metrics,
             &want,
             self.layout_box(out.as_ref()),
-            self.usable_area(out.as_ref()),
+            crate::window::with_shadow(self.usable_area(out.as_ref()), p.shadow),
         )
     }
 }
@@ -1209,6 +1251,7 @@ impl XwmHandler for State {
                 }
             }
             WmWindowProperty::Hints => self.x11_urgency(w, urgent(&window)),
+            WmWindowProperty::FrameExtents => self.note_shadow(w),
             WmWindowProperty::Other(atom) => self
                 .xwayland
                 .send(helper::Req::Property(window.window_id(), atom)),
@@ -1586,6 +1629,7 @@ mod tests {
             decorated: true,
             size: (484, 316),
             own_place: false,
+            shadow: Default::default(),
         }
     }
 

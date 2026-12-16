@@ -83,6 +83,9 @@ impl State {
             return;
         }
         win.csd = csd;
+        if !csd {
+            win.client_shadow = Default::default();
+        }
         if !win.mapped {
             // A client may set its decoration after the initial commit (GTK3's KDE decoration);
             // re-plan the size for the frame it now gets.

@@ -161,6 +161,24 @@ pub struct Want {
     pub rescaled: Option<Rescaled>,
 }
 
+impl Want {
+    /// This placement, which names the frame a window shows, for a window whose client draws
+    /// `shadow` around that frame inside its own.
+    pub fn around_shadow(mut self, shadow: crate::raster::Insets) -> Want {
+        let s = shadow;
+        let grow = |(w, h): (i32, i32)| (w + s.left + s.right, h + s.top + s.bottom);
+        self.size = self.size.map(grow);
+        self.rescaled = (self.rescaled).map(|r| Rescaled {
+            to: grow(r.to),
+            kept: grow(r.kept),
+        });
+        if let Some(Position::At(x, y)) = self.position {
+            self.position = Some(Position::At(x - s.left, y - s.top));
+        }
+        self
+    }
+}
+
 /// A normal frame kept at another text size than now. The window opens at its program's own
 /// size, then takes that size held between the frame it was kept at and that frame scaled by
 /// the ratio of the two text sizes.

@@ -59,6 +59,8 @@ pub(crate) struct Subject {
     /// An X11 window that drops its frame and gives its own position, as a splash screen does:
     /// [`crate::xwayland::own_place`].
     pub own_place: bool,
+    /// See [`Window::client_shadow`]: a placement names the frame it shows.
+    pub shadow: crate::raster::Insets,
 }
 
 /// What a frame of `chrome` adds to its client's width and height when not maximized.
@@ -163,6 +165,7 @@ impl State {
                 .x11()
                 .map(|x| (x.geometry().size.w, x.geometry().size.h)),
             own_place: win.x11().is_some_and(crate::xwayland::own_place),
+            shadow: win.client_shadow,
         };
         self.plan_as(&subject, Some(w), restored)
     }
@@ -252,7 +255,7 @@ impl State {
         if fixed {
             want.size = None;
         }
-        (want != Want::default()).then_some(want)
+        (want != Want::default()).then(|| want.around_shadow(s.shadow))
     }
 
     /// Kept frame `m` relative to the output its title bar lands on; None when its monitor is
@@ -449,6 +452,7 @@ impl State {
             .filter(|o| self.fullscreen_target(o));
         let out = named.or_else(|| self.opening_output(w, want.as_ref()));
         let area = self.usable_area(out.as_ref());
+        let area = self.win(w).map_or(area, |x| x.with_shadow(area));
         let planned = with_asked(want.clone(), asked);
         let maximized = planned
             .as_ref()
@@ -564,9 +568,10 @@ impl State {
         self.save_remembered();
     }
 
-    /// Where `w` is: its normal frame rect relative to the output under it, that output's
-    /// monitor, and whether it is maximized. A snapped window's frame is its zone. A window a
-    /// layout change moved or cut is where the user had it ([`Window::user_normal_frame`]).
+    /// Where `w` is: its normal frame rect as it shows ([`Window::shown_frame`]) relative to the
+    /// output under it, that output's monitor, and whether it is maximized. A snapped window's
+    /// frame is its zone. A window a layout change moved or cut is where the user had it
+    /// ([`Window::user_normal_frame`]).
     pub fn frame_of(&self, w: WindowId) -> Option<Remembered> {
         let win = self.win(w)?;
         let text_size = win.sized_text_size(self.config.accessibility.text_size);
@@ -574,10 +579,11 @@ impl State {
             && let Some(home) = &k.home
         {
             let r = win.user_normal_frame();
+            let r = win.shown_frame(crate::raster::Rect::new(k.at.0, k.at.1, r.width, r.height));
             return Some(Remembered {
                 output: crate::outputset::MonitorId(home.id.clone()),
-                x: k.at.0,
-                y: k.at.1,
+                x: r.x,
+                y: r.y,
                 width: r.width,
                 height: r.height,
                 maximized: win.maximized,
@@ -597,6 +603,7 @@ impl State {
     /// `w` as if its normal frame were `normal`.
     fn frame_at(&self, w: WindowId, normal: crate::raster::Rect) -> Option<Remembered> {
         let win = self.win(w)?;
+        let normal = win.shown_frame(normal);
         let (cx, cy) = (normal.x + normal.width / 2, normal.y + normal.height / 2);
         let out = self.output_at(cx as f64, cy as f64)?;
         let b = self.layout_box(Some(&out));

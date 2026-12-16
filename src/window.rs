@@ -81,6 +81,17 @@ impl DialogTag {
     }
 }
 
+/// `r` grown by `shadow` on each side.
+pub fn with_shadow(r: Rect, shadow: crate::raster::Insets) -> Rect {
+    let s = shadow;
+    Rect::new(
+        r.x - s.left,
+        r.y - s.top,
+        r.width + s.left + s.right,
+        r.height + s.top + s.bottom,
+    )
+}
+
 /// Owned or fixed-dialog windows get the close box beside the icon; prompt and help dialogs get a
 /// dialog caption without icon (help adds the ? box). A fixed-size window has no maximize box. The
 /// border resizes only if size hints allow.
@@ -389,6 +400,9 @@ pub struct Window {
     pub x11_pid: Option<i32>,
     /// The process `x11_pid` named as the window was tied to its surface.
     pub x11_pidfd: Option<std::os::fd::OwnedFd>,
+    /// The shadow an X11 client draws inside its window around the frame it shows
+    /// (`_GTK_FRAME_EXTENTS`), as it last drew one: maximized or tiled, it drops it.
+    pub client_shadow: crate::raster::Insets,
 }
 
 impl Window {
@@ -404,6 +418,23 @@ impl Window {
 
     pub fn frame_rect(&self) -> Rect {
         Rect::new(self.x, self.y, self.geom.total.0, self.geom.total.1)
+    }
+
+    /// Frame `r` of this window as it shows, without its [`Window::client_shadow`].
+    pub fn shown_frame(&self, r: Rect) -> Rect {
+        let s = self.client_shadow;
+        Rect::new(
+            r.x + s.left,
+            r.y + s.top,
+            (r.width - s.left - s.right).max(1),
+            (r.height - s.top - s.bottom).max(1),
+        )
+    }
+
+    /// `r` with this window's [`Window::client_shadow`] around it: the room its frame needs to
+    /// show inside `r`.
+    pub fn with_shadow(&self, r: Rect) -> Rect {
+        with_shadow(r, self.client_shadow)
     }
 
     /// The text size its normal size was taken at ([`Window::sized_at`]), else `now`.
