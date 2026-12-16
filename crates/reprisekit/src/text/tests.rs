@@ -174,6 +174,16 @@ fn ellipsize_apart_cuts_out_the_start_two_names_share_only_where_they_would_read
 }
 
 #[test]
+fn ellipsize_apart_keeps_the_plain_cut_where_no_letter_after_the_shared_start_fits() {
+    let r = TextRenderer::load(&FontConfig::default());
+    let width = r.measure("s...", false, 11);
+    let (dummy, espeak) = ("speech-dispatcher-dummy", "speech-dispatcher-espeak-ng");
+    let cuts = r.ellipsize_apart(&[(dummy, width), (espeak, width)], false, 11);
+    assert_eq!(cuts[0], "s...", "{cuts:?}");
+    assert_eq!(cuts[1], "s...", "{cuts:?}");
+}
+
+#[test]
 fn ellipsize_keeping_cuts_before_the_kept_end_then_from_the_start() {
     let r = TextRenderer::load(&FontConfig::default());
     let w = |s: &str| r.measure(s, false, 11);
