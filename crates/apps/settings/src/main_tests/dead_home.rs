@@ -68,7 +68,7 @@ fn fifo(path: &Path) {
 }
 
 /// Holds the home worker on a job it gave up on; the returned sender lets it go.
-fn stop_home(a: &mut SettingsApp) -> std::sync::mpsc::Sender<()> {
+pub(super) fn stop_home(a: &mut SettingsApp) -> std::sync::mpsc::Sender<()> {
     let (go, gate) = std::sync::mpsc::channel::<()>();
     let held = a.home().send(move || {
         let _ = gate.recv();

@@ -57,19 +57,25 @@ pub(crate) fn id_under(dirs: &[PathBuf], path: &Path) -> Option<DesktopId> {
 
 impl SettingsApp {
     /// Add...: reads the installed programs on [`SettingsApp::home`] and offers them; a read
-    /// past its wait offers them when it lands.
+    /// past its wait greys Add... and offers them when it lands.
     pub(crate) fn open_startup_chooser(&mut self) {
         let dirs = self.app_dirs.clone();
         let user = self.user_autostart();
         let read = move || startable(&dirs, &user, &reprisexdg::config_dirs());
-        if let Some(programs) = self.ask_home("startup-programs", |l| &l.startup_programs, read) {
-            self.offer_startup(programs);
+        match self.ask_home("startup-programs", |l| &l.startup_programs, read) {
+            Some(programs) => self.offer_startup(programs),
+            None => {
+                self.startup_reading = true;
+                self.sync_startup_buttons();
+            }
         }
     }
 
-    /// A late read of the programs landed: the chooser opens if the Startup page still shows and
-    /// no dialog covers it.
+    /// A late read of the programs landed: Add... is live again, and the chooser opens if the
+    /// Startup page still shows and no dialog covers it.
     pub(crate) fn startup_programs_landed(&mut self, programs: Vec<(Program, PathBuf)>) {
+        self.startup_reading = false;
+        self.sync_startup_buttons();
         if registry::open(&self.sheet) == Page::Startup && self.dialogs_up().next().is_none() {
             self.offer_startup(programs);
         }

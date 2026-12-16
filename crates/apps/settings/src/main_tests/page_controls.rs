@@ -2480,6 +2480,42 @@ fn startup_browse_adds_an_entry_from_an_applications_subfolder_under_its_desktop
 }
 
 #[test]
+fn startup_add_greys_until_a_late_programs_read_lands() {
+    let mut a = app("startup-slow");
+    let mut ctx = test_ctx();
+    ctx.size = (1920, 1080);
+    let dir = tmp("startup-slow-files");
+    a.app_dirs = vec![startup_programs(&dir)];
+    a.autostart_home = dir.clone();
+    a.open_page(Page::Startup, None);
+    a.event(MAIN, Event::Resized, &mut ctx);
+    let add_live = |a: &SettingsApp| {
+        let page = &a.sheet.pages[Page::Startup.index()];
+        matches!(
+            page.item(pages::ADD).map(|i| &i.control),
+            Some(form::Control::Button { enabled: true, .. })
+        )
+    };
+    let add = point_in(&a, &ctx, pages::ADD, |_| true);
+    let go = super::dead_home::stop_home(&mut a);
+    click_at(&mut a, &mut ctx, add, 1000);
+    assert!(a.chooser.is_none());
+    assert!(!add_live(&a), "Add... is greyed while the read is out");
+
+    go.send(()).expect("release");
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    while a.chooser.is_none() {
+        assert!(
+            std::time::Instant::now() < until,
+            "the programs never landed"
+        );
+        a.wake();
+        std::thread::yield_now();
+    }
+    assert!(add_live(&a), "Add... is live once the read landed");
+}
+
+#[test]
 fn startup_programs_read_late_open_the_chooser_only_over_the_startup_page() {
     let mut a = app("startup-late");
     let dir = tmp("startup-late-files");

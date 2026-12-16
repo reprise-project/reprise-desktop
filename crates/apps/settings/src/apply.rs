@@ -136,7 +136,7 @@ impl SettingsApp {
             }
         }
         pages::fill_list(&mut self.list, &self.entries, &checks);
-        self.sync_remove();
+        self.sync_startup_buttons();
     }
 
     /// Startup row `row`'s check just flipped. Password Prompt going off flips back on until the question's OK.
@@ -178,18 +178,21 @@ impl SettingsApp {
 
     /// Remove works on the user's own entries only; a system entry, or a user file standing in
     /// for one, is unchecked instead.
-    fn sync_remove(&mut self) {
+    /// Remove wants a user entry; Add... waits for the installed programs it asked for.
+    pub(crate) fn sync_startup_buttons(&mut self) {
         let on = self
             .list
             .selection
             .picked()
             .and_then(|i| self.entries.get(i))
             .is_some_and(|e| e.user && !e.stand_in);
-        self.sheet.pages[Page::Startup.index()].set_enabled(pages::REMOVE, on);
+        let page = &mut self.sheet.pages[Page::Startup.index()];
+        page.set_enabled(pages::REMOVE, on);
+        page.set_enabled(pages::ADD, !self.startup_reading);
     }
 
     pub(crate) fn sync_apply(&mut self) {
-        self.sync_remove();
+        self.sync_startup_buttons();
         self.show_sound_events();
         self.sync_shortcut_buttons();
         self.follow_away();

@@ -648,6 +648,8 @@ struct SettingsApp {
     quick_dir: Option<PathBuf>,
     /// The config home whose autostart folder Startup lists and writes to.
     autostart_home: PathBuf,
+    /// Add... asked for the installed programs and the read has not landed: Add... is greyed.
+    startup_reading: bool,
     quick: Vec<quickpage::Launcher>,
     quick_icons_due: bool,
     controls: ControlMetrics,
@@ -1123,6 +1125,7 @@ impl SettingsApp {
             add_to_quick: false,
             quick_dir: reprisefs::quicklaunch::dir(),
             autostart_home: reprisexdg::config_home().unwrap_or_default(),
+            startup_reading: false,
             quick: Vec::new(),
             quick_icons_due: true,
             controls: ControlMetrics::CLASSIC,
