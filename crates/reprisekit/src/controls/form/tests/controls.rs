@@ -908,6 +908,43 @@ fn a_focused_time_field_takes_a_typed_time_with_its_separators() {
     assert_eq!(hm(&f), (1, 5), "a space ends the hour");
 }
 
+#[test]
+fn a_time_field_left_and_reentered_takes_a_separator_afresh() {
+    let mut f = Form::new(vec![
+        Item::new(
+            "time",
+            Rect::new(249, 198, 103, 20),
+            Control::Time(TimeField::new(21, 0, 0, false)),
+        ),
+        Item::new(
+            "other",
+            Rect::new(249, 230, 70, 20),
+            Control::Time(TimeField::hm(9, 0, false)),
+        ),
+    ]);
+    let time = |f: &Form| match &f.items[0].control {
+        Control::Time(t) => (t.h, t.part),
+        _ => (99, 99),
+    };
+    f.set_focus(Some(0));
+    f.key(Key::Char('9'));
+    f.set_focus(Some(1));
+    f.set_focus(Some(0));
+    f.key(Key::Char(':'));
+    assert_eq!(
+        time(&f),
+        (9, 2),
+        "the ':' moves from the minutes to the seconds"
+    );
+    f.key(Key::Left);
+    f.key(Key::Left);
+    f.key(Key::Char('1'));
+    f.set_focus(Some(1));
+    f.set_focus(Some(0));
+    f.key(Key::Char('5'));
+    assert_eq!(time(&f), (5, 1), "the 5 is no second digit of the 1");
+}
+
 /// A tree in a form is named by its caption's labelled-by, not by a label of its own.
 #[test]
 fn a_forms_tree_takes_its_caption_as_its_name() {
