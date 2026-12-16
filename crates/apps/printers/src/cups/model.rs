@@ -18,6 +18,7 @@ pub struct Printer {
     pub make_model: String,
     pub device_uri: String,
     pub state: PrinterState,
+    /// printer-state-message on one line, its runs of whitespace one space.
     pub message: String,
     pub reasons: Vec<String>,
     pub accepting: bool,
@@ -38,7 +39,9 @@ impl Printer {
                 Some(5) => PrinterState::Stopped,
                 _ => PrinterState::Idle,
             },
-            message: repriseapp::print::cups::state_message(g),
+            message: (repriseapp::print::cups::state_message(g).split_whitespace())
+                .collect::<Vec<_>>()
+                .join(" "),
             reasons: g
                 .strs("printer-state-reasons")
                 .into_iter()
@@ -68,13 +71,23 @@ impl Printer {
             .map(|r| r.trim_end_matches("-error").trim_end_matches("-warning"))
     }
 
+    /// cupsd's message while the printer prints, shown as given next to "Printing": cupsd marks
+    /// none as an error, and a backend retrying an unreachable printer still reports printing.
+    pub fn printing_message(&self) -> Option<&str> {
+        (self.state == PrinterState::Printing && !self.message.is_empty())
+            .then_some(self.message.as_str())
+    }
+
     pub fn status_word(&self) -> String {
         if !self.accepting && self.state != PrinterState::Printing {
             return tr!("printer-not-accepting");
         }
         match self.state {
             PrinterState::Idle => tr!("printer-ready"),
-            PrinterState::Printing => tr!("printer-printing"),
+            PrinterState::Printing => match self.printing_message() {
+                Some(m) => tr!("printer-printing-message", message = m),
+                None => tr!("printer-printing"),
+            },
             PrinterState::Stopped if self.paused() => tr!("printer-paused"),
             PrinterState::Stopped => match self.problem() {
                 Some(r) => tr!("printer-error-with", reason = reason_words(r)),
