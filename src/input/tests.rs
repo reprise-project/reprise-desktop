@@ -1098,3 +1098,76 @@ fn a_pointer_confined_from_a_window_s_extra_device_column_still_moves_up_and_dow
         "onto the client's last column, at {at:?}"
     );
 }
+
+/// Presses `pressed`'s client area, moves `lag` px right, has `mover` ask to move from that press,
+/// moves 140 px further right, and returns how far `mover`'s frame went.
+fn client_move_after_lag(
+    h: &mut crate::harness::Harness,
+    c: &mut crate::harness::TestClient,
+    pressed: &crate::harness::Toplevel,
+    mover: &crate::harness::Toplevel,
+    lag: f64,
+) -> (i32, i32) {
+    let w = h.state.win(pressed.id).expect("the pressed window");
+    let (client, x, y) = (w.geom.client, w.x, w.y);
+    let (px, py) = (
+        f64::from(x + client.x + client.width / 2),
+        f64::from(y + client.y + client.height / 2),
+    );
+    let before = h
+        .state
+        .win(mover.id)
+        .expect("the moved window")
+        .frame_rect();
+    h.pointer_to(px, py);
+    h.button(BTN_LEFT, true);
+    h.pointer_to(px + lag, py);
+    h.roundtrip(c);
+    let seat = c.seat().clone();
+    c.side.shells[mover.shell]
+        .toplevel
+        ._move(&seat, c.side.button_serial);
+    h.roundtrip(c);
+    assert!(matches!(h.state.interaction, Interaction::Move { .. }));
+    h.pointer_to(px + lag + 140.0, py);
+    h.state.settle_moves();
+    let after = h
+        .state
+        .win(mover.id)
+        .expect("the moved window")
+        .frame_rect();
+    h.button(BTN_LEFT, false);
+    (after.x - before.x, after.y - before.y)
+}
+
+#[test]
+fn a_client_move_asked_after_its_drag_threshold_follows_the_pointer_from_the_press() {
+    let mut h = crate::harness::Harness::new();
+    h.output("TEST-1", 1024, 768);
+    let mut c = h.connect();
+    let a = h.map_toplevel(&mut c, "a", 300, 200);
+    h.state.move_to(a.id, 100, 100);
+    h.dispatch();
+    assert_eq!(
+        client_move_after_lag(&mut h, &mut c, &a, &a, 8.0),
+        (148, 0),
+        "the frame moves as far as the pointer did since the press"
+    );
+}
+
+#[test]
+fn a_client_move_of_a_window_the_press_missed_grabs_where_the_pointer_is() {
+    let mut h = crate::harness::Harness::new();
+    h.output("TEST-1", 1024, 768);
+    let mut c = h.connect();
+    let a = h.map_toplevel(&mut c, "a", 300, 200);
+    h.state.move_to(a.id, 100, 100);
+    let b = h.map_toplevel(&mut c, "b", 300, 200);
+    h.state.move_to(b.id, 500, 400);
+    h.dispatch();
+    assert_eq!(
+        client_move_after_lag(&mut h, &mut c, &a, &b, 8.0),
+        (140, 0),
+        "b moves only as far as the pointer did after its move began"
+    );
+}

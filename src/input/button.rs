@@ -93,6 +93,7 @@ impl State {
             // The Alt+Tab panel owns the pointer: the press is its alone.
             self.buttons_down += 1;
             self.press_at = (pos.x, pos.y);
+            self.press_on = None;
             self.keys_saw_button();
             self.switcher_press(button);
             return;
@@ -116,6 +117,7 @@ impl State {
         if !locked && state == ButtonState::Pressed && self.overview.view.is_some() {
             self.buttons_down += 1;
             self.press_at = (pos.x, pos.y);
+            self.press_on = None;
             self.keys_saw_button();
             self.overview_press(button);
             return;
@@ -131,6 +133,7 @@ impl State {
             self.end_bar_keys();
             self.buttons_down += 1;
             self.press_at = (pos.x, pos.y);
+            self.press_on = self.window_origin_at(pos);
             self.press(button, pos, time);
         } else {
             self.buttons_down = self.buttons_down.saturating_sub(1);

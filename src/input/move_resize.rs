@@ -1,4 +1,5 @@
 use smithay::backend::input::InputTime;
+use smithay::utils::{Logical, Point};
 
 use reprisekit::classic::frame::{CaptionButton, Edges, FrameGeometry};
 use reprisekit::fluid::Source;
@@ -9,7 +10,7 @@ use crate::{
     window::{ResizeAnchor, SizeLimits, WindowId},
 };
 
-use super::{Interaction, MoveStart};
+use super::{Hit, Interaction, MoveStart};
 
 impl State {
     /// Move `w` with the pointer; `title` when a title bar press (the
@@ -79,6 +80,42 @@ impl State {
         crate::shakeview::begin(self, w, title && self.buttons_down > 0);
         self.clear_pointer_focus();
         self.set_cursor("move");
+    }
+
+    /// A client's move request for `w`. Clients ask only past their drag threshold, so it grabs at
+    /// the held press if that landed on `w` and `w` has not moved since; else where the pointer is.
+    pub fn begin_client_move(&mut self, w: WindowId) {
+        self.begin_move(w, true);
+        let Some(win) = self.win(w) else {
+            return;
+        };
+        let origin = (win.x, win.y);
+        if self.buttons_down == 0 || self.press_on != Some((w, origin)) {
+            return;
+        }
+        let (px, py) = self.press_at;
+        if let Interaction::Move { window, dx, dy, .. } = &mut self.interaction
+            && *window == w
+        {
+            *dx = px - f64::from(origin.0);
+            *dy = py - f64::from(origin.1);
+        }
+    }
+
+    /// The window under `pos` and its origin, for a press there.
+    pub(super) fn window_origin_at(
+        &self,
+        pos: Point<f64, Logical>,
+    ) -> Option<(WindowId, (i32, i32))> {
+        let w = match self.scene_hit(pos) {
+            Hit::Frame { window, .. }
+            | Hit::Surface {
+                window: Some(window),
+                ..
+            } => window,
+            _ => return None,
+        };
+        self.win(w).map(|win| (w, (win.x, win.y)))
     }
 
     /// The window a move drags once the pointer has left the press (and,
