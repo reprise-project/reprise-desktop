@@ -1028,6 +1028,32 @@ fn the_tree_folder_menus_rows_take_the_node() {
     assert_eq!(made.len(), 1, "one shortcut to Reports beside it: {made:?}");
 }
 
+/// F5 looks for the pinned folders again: a pinned folder made since shows as there.
+#[test]
+fn f5_finds_a_pinned_folder_made_since() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let later = dir.path().join("Later");
+    let conf = dir.path().join("conf");
+    std::fs::create_dir(&conf).expect("mkdir");
+    let file = conf.join("bookmarks");
+    reprisefs::pins::edit_at(&file, |b| b.pin(&later)).expect("pin");
+    let mut ctx = test_ctx();
+    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let pins = reprisefs::pins::Pins::start_at(file, || {});
+    pins.wait_first(std::time::Duration::from_secs(5));
+    ex.pins = Some(pins);
+    let present = |ex: &Explorer| ex.pins.as_ref().expect("the pins").current()[0].present;
+    assert!(!present(&ex), "Later is not there yet");
+    std::fs::create_dir(&later).expect("mkdir");
+
+    ex.run(Command::Refresh, &mut ctx);
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while !present(&ex) {
+        assert!(std::time::Instant::now() < end, "the pins are read again");
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+}
+
 /// The tree folder menu opens while its reads are held, and its Compress to row comes once the
 /// zip's name is read.
 #[test]
