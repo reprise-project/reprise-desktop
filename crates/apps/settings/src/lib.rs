@@ -667,6 +667,8 @@ struct SettingsApp {
     dialog_text: Rc<TextRenderer>,
     dialog_px: u32,
     err_icon: Option<Canvas>,
+    /// The icon scale `err_icon` and `display.icon` were fetched at.
+    icons_scale: i32,
     open_error: Option<String>,
     preview_for: Option<PreviewKey>,
     /// The Cursor preview's pointers as last read on `home`.
@@ -1143,6 +1145,7 @@ impl SettingsApp {
             dialog_text,
             dialog_px,
             err_icon: None,
+            icons_scale: 0,
             open_error,
             preview_for: None,
             pointers: None,

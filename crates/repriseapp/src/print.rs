@@ -119,6 +119,8 @@ pub struct Printing {
     /// The title of the document the open Print dialog prints.
     job_title: String,
     warn_icon: Option<Canvas>,
+    /// The icon scale `warn_icon` was fetched at.
+    icons_scale: i32,
     msgs: Option<(Poster<Msg>, Receiver<Msg>)>,
     asks: u64,
     /// Jobs being drawn or sent.
@@ -142,6 +144,7 @@ impl Printing {
             title: title.into(),
             job_title: String::new(),
             warn_icon: None,
+            icons_scale: 0,
             msgs: None,
             asks: 0,
             sending: Vec::new(),
@@ -317,8 +320,8 @@ impl Printing {
 
     fn follow(&mut self, ctx: &mut Ctx) {
         self.follow_forms(ctx);
-        if self.warn_icon.is_none() {
-            self.warn_icon = ctx.icons.get("dialog-warning", 32);
+        if ctx.icon_scale_moved(&mut self.icons_scale) {
+            self.warn_icon = Some(ctx.box_icon(crate::WARNING_ICON));
         }
     }
 

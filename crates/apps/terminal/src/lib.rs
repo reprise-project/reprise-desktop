@@ -822,7 +822,7 @@ impl Terminal {
         }
         let fields = Fields {
             text: text.into(),
-            icon: ctx.icons.get("dialog-warning", 32),
+            icon: Some(ctx.box_icon(repriseapp::WARNING_ICON)),
             buttons: vec![yes.into(), reprisekit::kit_tr!("cancel")],
             default: 0,
             min_text_h: None,
@@ -839,7 +839,7 @@ impl Terminal {
     fn start_failed(&mut self, title: String, text: String, ctx: &mut Ctx) -> Reply {
         let fields = Fields {
             text,
-            icon: ctx.icons.get("dialog-error", 32),
+            icon: Some(ctx.box_icon(repriseapp::ERROR_ICON)),
             buttons: vec![reprisekit::kit_tr!("ok")],
             default: 0,
             min_text_h: None,

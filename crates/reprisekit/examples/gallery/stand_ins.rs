@@ -5,7 +5,7 @@ use reprisekit::art::standin;
 use reprisekit::raster::Canvas;
 use reprisekit::theme::Color;
 
-const NAMES: [&str; 15] = [
+const NAMES: [&str; 16] = [
     "go-previous",
     "go-jump",
     "go-up",
@@ -18,6 +18,7 @@ const NAMES: [&str; 15] = [
     "computer",
     "dialog-error",
     "dialog-warning",
+    "dialog-information",
     "audio-speakers",
     "audio-input-microphone",
     "web-browser",

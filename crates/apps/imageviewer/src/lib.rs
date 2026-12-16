@@ -157,6 +157,8 @@ struct Viewer {
     trash_icon: Option<Canvas>,
     warn_icon: Option<Canvas>,
     app_icon: Option<Canvas>,
+    /// The icon scale the pictures above were fetched at.
+    icons_scale: i32,
     about: AboutBox,
     /// Takes each picture opened once it loads, not the ones stepped to beside it.
     recent: Recent,
@@ -239,6 +241,7 @@ impl Viewer {
             trash_icon: None,
             warn_icon: None,
             app_icon: None,
+            icons_scale: 0,
             about: AboutBox::default(),
             recent: Recent::at(DESKTOP, None),
             opening: None,
@@ -529,13 +532,9 @@ impl Viewer {
     /// Fetch the icons the dialogs show while an event has the cache.
     fn prime(&mut self, ctx: &mut Ctx) {
         self.follow(ctx);
-        if self.trash_icon.is_none() {
-            self.trash_icon = ctx.icons.get("user-trash-full", 32);
-        }
-        if self.warn_icon.is_none() {
-            self.warn_icon = ctx.icons.get("dialog-warning", 32);
-        }
-        if self.app_icon.is_none() {
+        if ctx.icon_scale_moved(&mut self.icons_scale) {
+            self.trash_icon = Some(ctx.box_icon(&["user-trash-full"]));
+            self.warn_icon = Some(ctx.box_icon(repriseapp::WARNING_ICON));
             self.app_icon = ctx.icons.get("image-x-generic", 32);
         }
         self.host.icons.prime(&mut ctx.icons);

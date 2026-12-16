@@ -36,6 +36,8 @@ dialog-error 32 at 1 98cf954d4f599acc
 dialog-error 32 at 2 65194868461e1fd7
 dialog-warning 32 at 1 4ca8775500a5fdb8
 dialog-warning 32 at 2 32e8741c44fc9a47
+dialog-information 32 at 1 94dd758390daf019
+dialog-information 32 at 2 26a42878fdbcd0d8
 audio-speakers 32 at 1 3a2b48acc34aca5d
 audio-speakers 32 at 2 a7b5e81118b4d3a7
 audio-input-microphone 32 at 1 4d2065cad0252af5

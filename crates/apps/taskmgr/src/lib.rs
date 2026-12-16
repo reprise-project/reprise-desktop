@@ -532,8 +532,11 @@ pub struct TaskMgr {
     errors: NoticeBox,
     about: AboutBox,
     app_icon: Option<Canvas>,
-    /// End Now's icon, fetched at the first event: the box is raised without a `Ctx`.
+    /// End Now's icon, fetched in an event at each new icon scale: the box is raised without a
+    /// `Ctx`.
     warn_icon: Option<Canvas>,
+    /// The icon scale `app_icon` and `warn_icon` were fetched at.
+    icons_scale: i32,
     /// The details sheets open, and how many windows have been numbered for them.
     details: Vec<details::Sheet>,
     windows_opened: usize,
@@ -636,6 +639,7 @@ impl TaskMgr {
             about: AboutBox::default(),
             app_icon: None,
             warn_icon: None,
+            icons_scale: 0,
             details: Vec::new(),
             windows_opened: 0,
             admin: false,
@@ -1289,7 +1293,7 @@ impl TaskMgr {
                 match e {
                     elevated::Failure::Dismissed => {}
                     elevated::Failure::NotAllowed => {
-                        let icon = ctx.icons.get("dialog-error", 32);
+                        let icon = Some(ctx.box_icon(repriseapp::ERROR_ICON));
                         let text = reprisekit::kit_tr!("polkit-not-allowed");
                         self.errors.show(&tr!("title"), text, icon);
                     }
@@ -2739,7 +2743,7 @@ fn end_process_box(text: String, ctx: &mut Ctx) -> MsgBox {
         tr!("warning-title"),
         Fields {
             text,
-            icon: ctx.icons.get("dialog-warning", 32),
+            icon: Some(ctx.box_icon(repriseapp::WARNING_ICON)),
             buttons: vec![reprisekit::kit_tr!("yes"), reprisekit::kit_tr!("no")],
             default: 1,
             min_text_h: None,
@@ -2926,10 +2930,8 @@ impl App for TaskMgr {
     fn event(&mut self, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
         self.forms = Some(ctx.forms());
         self.text = Some(ctx.text.clone());
-        if self.app_icon.is_none() {
+        if ctx.icon_scale_moved(&mut self.icons_scale) {
             self.app_icon = ctx.icons.get("utilities-system-monitor", 32);
-        }
-        if self.warn_icon.is_none() {
             self.warn_icon = Some(ctx.box_icon(repriseapp::WARNING_ICON));
         }
         match win {

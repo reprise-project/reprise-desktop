@@ -174,6 +174,8 @@ struct SchedTasks {
     want_pick: Option<String>,
     big_icon: Option<Canvas>,
     warn_icon: Option<Canvas>,
+    /// The icon scale the rows' icon, `big_icon` and `warn_icon` were fetched at.
+    icons_scale: i32,
     is_12h: bool,
     /// The main window had its first configure ([`SchedTasks::widened`]).
     configured: bool,
@@ -252,6 +254,7 @@ impl SchedTasks {
             want_pick: None,
             big_icon: None,
             warn_icon: None,
+            icons_scale: 0,
             is_12h: reprisefs::locale::is_12h(),
             configured: false,
             drop: 0,
@@ -920,10 +923,10 @@ impl SchedTasks {
     }
 
     fn load_icons(&mut self, ctx: &mut Ctx) {
-        if self.list.view.rows.icon.is_none() {
+        if ctx.icon_scale_moved(&mut self.icons_scale) {
             self.list.view.rows.icon = ctx.icons.get(ICON, 16);
             self.big_icon = ctx.icons.get(ICON, 32);
-            self.warn_icon = ctx.icons.get("dialog-warning", 32);
+            self.warn_icon = Some(ctx.box_icon(repriseapp::WARNING_ICON));
             self.browse_host.icons.prime(&mut ctx.icons);
         }
     }

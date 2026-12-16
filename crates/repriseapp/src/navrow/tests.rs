@@ -271,30 +271,11 @@ fn f4_in_the_address_opens_its_history_and_a_history_press_keeps_the_edit() {
 }
 
 /// A theme with `name` as a flat square at 16, 24, 32 and 48 px.
-fn one_icon_theme(root: &std::path::Path, name: &str) -> reprisekit::icontheme::IconCache {
-    let theme = root.join("flat");
-    let dirs = ["16x16/apps", "24x24/apps", "32x32/apps", "48x48/apps"];
-    let mut index = format!("[Icon Theme]\nName=Flat\nDirectories={}\n", dirs.join(","));
-    for (d, px) in dirs.iter().zip([16u32, 24, 32, 48]) {
-        index += &format!("\n[{d}]\nSize={px}\nType=Fixed\n");
-        std::fs::create_dir_all(theme.join(d)).expect("mkdir");
-        let mut c = Canvas::new(px, px);
-        c.pixels.fill(0xff20_8040);
-        let png = reprisekit::raster::to_png(&c);
-        std::fs::write(theme.join(d).join(format!("{name}.png")), &png).expect("write");
-    }
-    std::fs::write(theme.join("index.theme"), index).expect("write");
-    reprisekit::icontheme::IconCache::new(reprisekit::icontheme::IconTheme::load(
-        "flat",
-        &[root.to_path_buf()],
-    ))
-}
-
 #[test]
 fn the_place_icon_grows_with_the_text_and_the_scale() {
     let root = tempfile::tempdir().expect("a temp dir");
     let mut c = ctx();
-    c.icons = one_icon_theme(root.path(), "preferences-system-network");
+    c.icons = crate::tests::one_icon_theme(root.path(), "preferences-system-network");
     let mut n = nav();
     let names = ["missing", "preferences-system-network"];
     n.follow(&names, &mut c);

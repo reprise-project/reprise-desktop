@@ -130,6 +130,8 @@ struct Notes {
     forms: Theme,
     dialog_text: Rc<TextRenderer>,
     warn_icon: Option<Canvas>,
+    /// The icon scale `warn_icon` was fetched at.
+    icons_scale: i32,
     /// Reads and writes the notes folder, in order, off the loop.
     home: Worker,
     /// The loop's waker for `home`'s jobs, once the loop runs.
@@ -192,6 +194,7 @@ impl Notes {
             forms: Theme::default(),
             dialog_text: Rc::new(TextRenderer::load(&Default::default())),
             warn_icon: None,
+            icons_scale: 0,
             dir,
             home,
             home_wake,
@@ -717,8 +720,8 @@ impl App for Notes {
 
     fn event(&mut self, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
         self.follow(ctx);
-        if self.warn_icon.is_none() {
-            self.warn_icon = ctx.icons.get("dialog-warning", 32);
+        if ctx.icon_scale_moved(&mut self.icons_scale) {
+            self.warn_icon = Some(ctx.box_icon(repriseapp::WARNING_ICON));
         }
         let reply = match (win, ev) {
             (_, Event::Wake) => {

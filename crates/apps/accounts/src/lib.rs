@@ -105,8 +105,10 @@ struct AccountsApp {
     browse_host: Host,
     asking: Asks<Ask>,
     error: NoticeBox,
-    /// The error boxes' icon, fetched at the first event: they are raised without a `Ctx`.
+    /// The error boxes' icon, fetched in an event at each new icon scale: they are raised
+    /// without a `Ctx`.
     error_icon: Option<Canvas>,
+    icons_scale: i32,
     job: Option<(Receiver<Answer>, After)>,
     /// A read of the open sheet's password mode, and the Apply or OK waiting on it.
     mode_read: Option<(
@@ -157,6 +159,7 @@ impl AccountsApp {
             asking: Asks::default(),
             error: NoticeBox::default(),
             error_icon: None,
+            icons_scale: 0,
             job: None,
             mode_read: None,
             modes_moved: None,
@@ -362,7 +365,7 @@ impl AccountsApp {
                     tr!("accounts-delete-fingerprints-title"),
                     Fields {
                         text: tr!("accounts-delete-fingerprints-text"),
-                        icon: ctx.icons.get("dialog-question", 32),
+                        icon: Some(ctx.box_icon(repriseapp::QUESTION_ICON)),
                         buttons: vec![tr!("accounts-delete-all"), kit_tr!("cancel")],
                         default: 1,
                         min_text_h: None,
@@ -816,7 +819,7 @@ impl AccountsApp {
                 tr!("accounts-delete-title"),
                 Fields {
                     text: tr!("accounts-log-off-first", name = u.named(), on = on),
-                    icon: ctx.icons.get("dialog-warning", 32),
+                    icon: Some(ctx.box_icon(repriseapp::WARNING_ICON)),
                     buttons: vec![tr!("accounts-log-off"), kit_tr!("cancel")],
                     default: 1,
                     min_text_h: None,
@@ -834,7 +837,7 @@ impl AccountsApp {
                     name = u.named(),
                     home = u.home.as_str()
                 ),
-                icon: ctx.icons.get("dialog-question", 32),
+                icon: Some(ctx.box_icon(repriseapp::QUESTION_ICON)),
                 buttons: vec![
                     tr!("accounts-delete-files"),
                     tr!("accounts-keep-files"),
@@ -1304,7 +1307,7 @@ impl App for AccountsApp {
 
     fn event(&mut self, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
         self.text = Some(ctx.text.clone());
-        if self.error_icon.is_none() {
+        if ctx.icon_scale_moved(&mut self.icons_scale) {
             self.error_icon = Some(ctx.box_icon(repriseapp::ERROR_ICON));
         }
         let was = std::mem::replace(&mut self.forms, ctx.forms());

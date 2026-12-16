@@ -151,6 +151,8 @@ struct Notepad {
     main_size: Option<(i32, i32)>,
     app_icon: Option<Canvas>,
     warn_icon: Option<Canvas>,
+    /// The icon scale `info_icon`, `app_icon` and `warn_icon` were fetched at.
+    icons_scale: i32,
     pending: Pending,
     /// The message boxes, in turn: questions, Not found and errors.
     asks: Asks<Ask>,
@@ -279,6 +281,7 @@ impl Notepad {
             main_size: None,
             app_icon: None,
             warn_icon: None,
+            icons_scale: 0,
             pending: Pending::default(),
             asks: Asks::new(ASK),
             rescue_dir: recovery_dir(),
@@ -381,14 +384,10 @@ impl Notepad {
     /// an event, and kept.
     fn prime(&mut self, ctx: &mut Ctx) {
         self.follow(ctx);
-        if self.info_icon.is_none() {
-            self.info_icon = ctx.icons.get("dialog-information", 32);
-        }
-        if self.app_icon.is_none() {
+        if ctx.icon_scale_moved(&mut self.icons_scale) {
+            self.info_icon = Some(ctx.box_icon(repriseapp::INFO_ICON));
             self.app_icon = ctx.icons.get("accessories-text-editor", 32);
-        }
-        if self.warn_icon.is_none() {
-            self.warn_icon = ctx.icons.get("dialog-warning", 32);
+            self.warn_icon = Some(ctx.box_icon(repriseapp::WARNING_ICON));
         }
         for (b, ask) in self.asks.iter_mut() {
             if b.fields.icon.is_none() {

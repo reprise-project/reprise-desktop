@@ -7,6 +7,7 @@ pub mod folderpic;
 pub mod glyph;
 pub mod goarrow;
 pub mod icons;
+pub mod infosign;
 pub mod lockkey;
 pub mod logo;
 pub mod noteicon;

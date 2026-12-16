@@ -78,8 +78,10 @@ struct BtApp {
     /// Confirm Device Removal, with the device's path.
     remove: Asks<String>,
     error: NoticeBox,
-    /// The error boxes' icon, fetched at the first event: they are raised without a `Ctx`.
+    /// The error boxes' icon, fetched in an event at each new icon scale: they are raised
+    /// without a `Ctx`.
     error_icon: Option<Canvas>,
+    icons_scale: i32,
     /// The file offer on screen, and the ones that came while it was.
     offer: Option<(bz::Offer, MsgBox)>,
     offer_queue: VecDeque<bz::Offer>,
@@ -126,6 +128,7 @@ impl BtApp {
             remove: Asks::new(REMOVE),
             error: NoticeBox::default(),
             error_icon: None,
+            icons_scale: 0,
             offer: None,
             offer_queue: VecDeque::new(),
             received: HashMap::new(),
@@ -618,7 +621,7 @@ impl BtApp {
             tr!("remove-title"),
             Fields {
                 text: tr!("remove-text", alias = alias.as_str()),
-                icon: ctx.icons.get("dialog-question", 32),
+                icon: Some(ctx.box_icon(repriseapp::QUESTION_ICON)),
                 buttons: vec![reprisekit::kit_tr!("yes"), reprisekit::kit_tr!("no")],
                 default: 0,
                 min_text_h: None,
@@ -1070,7 +1073,7 @@ impl BtApp {
             tr!("offer-title"),
             Fields {
                 text: receive::prompt(&o),
-                icon: ctx.icons.get("dialog-question", 32),
+                icon: Some(ctx.box_icon(repriseapp::QUESTION_ICON)),
                 buttons: receive::buttons(),
                 default: 1,
                 min_text_h: None,
@@ -1154,7 +1157,7 @@ impl BtApp {
             reprisefs::program::ask_title(),
             Fields {
                 text: Asked::Typed.text(&name),
-                icon: ctx.icons.get("dialog-warning", 32),
+                icon: Some(ctx.box_icon(repriseapp::WARNING_ICON)),
                 default: buttons.len() - 1,
                 buttons,
                 min_text_h: None,
@@ -1262,7 +1265,7 @@ impl App for BtApp {
     fn event(&mut self, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
         self.text = Some(ctx.text.clone());
         self.forms = ctx.forms();
-        if self.error_icon.is_none() {
+        if ctx.icon_scale_moved(&mut self.icons_scale) {
             self.error_icon = Some(ctx.box_icon(repriseapp::ERROR_ICON));
         }
         if matches!(ev, Event::Wake) {

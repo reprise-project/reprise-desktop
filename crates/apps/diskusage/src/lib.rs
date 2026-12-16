@@ -193,6 +193,8 @@ struct DiskUsage {
     host: Host,
     warning_icon: Option<Canvas>,
     info_icon: Option<Canvas>,
+    /// The icon scale `trash_icon`, `warning_icon` and `info_icon` were fetched at.
+    icons_scale: i32,
     cleanup: Option<Cleanup>,
     /// The confirm box over Clean Up, with the parts it would remove.
     clean_ask: Asks<Vec<(Part, Found)>>,
@@ -268,6 +270,7 @@ impl DiskUsage {
             host: Host::default(),
             warning_icon: None,
             info_icon: None,
+            icons_scale: 0,
             cleanup: None,
             clean_ask: Asks::new(CLEAN_CONFIRM).over(CLEANUP),
             cleaned: None,
@@ -988,10 +991,10 @@ impl DiskUsage {
             rows.unnamed = true;
         }
         rows.name_types(&mut ctx.icons);
-        if self.trash_icon.is_none() {
-            self.trash_icon = ctx.icons.get("user-trash-full", 32);
-            self.warning_icon = ctx.icons.get("dialog-warning", 32);
-            self.info_icon = ctx.icons.get("dialog-information", 32);
+        if ctx.icon_scale_moved(&mut self.icons_scale) {
+            self.trash_icon = Some(ctx.box_icon(&["user-trash-full"]));
+            self.warning_icon = Some(ctx.box_icon(repriseapp::WARNING_ICON));
+            self.info_icon = Some(ctx.box_icon(repriseapp::INFO_ICON));
         }
         if let Some(c) = &mut self.cleanup {
             let px = reprisekit::controls::listbox::icon_px(&ctx.forms().controls());

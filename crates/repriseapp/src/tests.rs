@@ -2308,3 +2308,64 @@ fn a_toplevel_the_keyboard_left_draws_inactive_until_the_keyboard_or_a_new_activ
     a.configured(true);
     assert!(a.shows());
 }
+
+/// An icon cache over a theme with one icon, `name`, a solid 0xff20_8040 square at 16 to 64 px.
+pub(crate) fn one_icon_theme(root: &std::path::Path, name: &str) -> IconCache {
+    let theme = root.join("flat");
+    let dirs = [
+        "16x16/apps",
+        "24x24/apps",
+        "32x32/apps",
+        "48x48/apps",
+        "64x64/apps",
+    ];
+    let mut index = format!("[Icon Theme]\nName=Flat\nDirectories={}\n", dirs.join(","));
+    for (d, px) in dirs.iter().zip([16u32, 24, 32, 48, 64]) {
+        index += &format!("\n[{d}]\nSize={px}\nType=Fixed\n");
+        std::fs::create_dir_all(theme.join(d)).expect("mkdir");
+        let mut c = Canvas::new(px, px);
+        c.pixels.fill(0xff20_8040);
+        let png = reprisekit::raster::to_png(&c);
+        std::fs::write(theme.join(d).join(format!("{name}.png")), &png).expect("write");
+    }
+    std::fs::write(theme.join("index.theme"), index).expect("write");
+    IconCache::new(IconTheme::load("flat", &[root.to_path_buf()]))
+}
+
+fn box_ctx(icons: IconCache) -> Ctx {
+    let theme = Theme::default();
+    Ctx::new(
+        theme.clone(),
+        Rc::new(TextRenderer::load(&theme.fonts)),
+        icons,
+        Waker::noop(),
+    )
+}
+
+#[test]
+fn a_box_icon_the_theme_carries_is_the_theme_s_picture() {
+    let root = tempfile::tempdir().expect("a temp dir");
+    let mut ctx = box_ctx(one_icon_theme(root.path(), "dialog-error"));
+    let icon = ctx.box_icon(ERROR_ICON);
+    assert_ne!(icon, reprisekit::art::standin::draw(ERROR_ICON, 32, 1));
+    assert_eq!((icon.width, icon.height), (32, 32));
+    assert!(
+        icon.pixels.iter().all(|&p| p == 0xff20_8040),
+        "the theme's square"
+    );
+}
+
+#[test]
+fn a_box_icon_at_scale_2_is_64_device_px() {
+    let root = tempfile::tempdir().expect("a temp dir");
+    let mut ctx = box_ctx(one_icon_theme(root.path(), "dialog-error"));
+    ctx.icons.set_scale(2);
+    let icon = ctx.box_icon(ERROR_ICON);
+    assert_eq!((icon.device_size(), icon.scale()), ((64, 64), 2));
+    assert!(
+        icon.pixels.iter().all(|&p| p == 0xff20_8040),
+        "the theme's square"
+    );
+    let standin = ctx.box_icon(QUESTION_ICON);
+    assert_eq!((standin.device_size(), standin.scale()), ((64, 64), 2));
+}
