@@ -54,6 +54,8 @@ pub(crate) struct PendingRemoval {
     /// Where an undo puts its items back; the other removals name no folder.
     to: String,
     undo: Option<Undoing>,
+    /// A Restore started after the folder window closed ([`crate::fileops::PendingRestore`]).
+    after_close: bool,
 }
 
 pub(crate) struct Removing {
@@ -78,6 +80,7 @@ pub(crate) struct Removing {
     /// item's text ([`reprisefs::ops::DropOp::left_out`]).
     left_out: Option<(String, Vec<String>)>,
     undo: Option<Undoing>,
+    after_close: bool,
 }
 
 impl PendingRemoval {
@@ -97,6 +100,7 @@ impl PendingRemoval {
             from,
             to: String::new(),
             undo: None,
+            after_close: false,
         }
     }
 
@@ -118,11 +122,12 @@ impl PendingRemoval {
             from: Place::RecycleBin.title(),
             to: String::new(),
             undo: None,
+            after_close: false,
         }
     }
 
     /// Restore of the bin's `items`, each over what holds its name when it has a [`Replacing`].
-    pub(crate) fn restore(items: Vec<(BinItem, Option<Replacing>)>) -> Self {
+    pub(crate) fn restore(items: Vec<(BinItem, Option<Replacing>)>, after_close: bool) -> Self {
         let over = items.iter().any(|(_, over)| over.is_some());
         let (paths, items) = items
             .into_iter()
@@ -148,6 +153,7 @@ impl PendingRemoval {
             from: Place::RecycleBin.title(),
             to: String::new(),
             undo: None,
+            after_close,
         }
     }
 
@@ -163,6 +169,7 @@ impl PendingRemoval {
             from: Place::RecycleBin.title(),
             to: String::new(),
             undo: None,
+            after_close: false,
         }
     }
 
@@ -244,6 +251,7 @@ impl PendingRemoval {
                 error: None,
                 running,
             }),
+            after_close: false,
         }
     }
 }
@@ -284,6 +292,7 @@ impl Explorer {
             failed: None,
             left_out: None,
             undo: p.undo,
+            after_close: p.after_close,
         });
     }
 
@@ -372,6 +381,16 @@ impl Explorer {
                 }
                 RemoveEvent::Finished => finished = true,
             }
+        }
+        // A closed window asks nothing, but a Restore started after the close goes on with the
+        // rest and tells its failure once done.
+        if !finished
+            && self.closing
+            && r.after_close
+            && let Some(failure) = ask.take()
+        {
+            r.failed.get_or_insert(failure);
+            r.progress.meter.decide(reprisefs::progress::Decision::Skip);
         }
         if !finished && let Some((title, text)) = ask {
             let meter = r.progress.meter.clone();

@@ -246,8 +246,10 @@ pub(crate) enum Pending {
 }
 
 /// A Restore whose items asked about their taken names: each bin item and its original path.
+/// `after_close`: started from a sheet a closed window left, and asked all the same.
 pub(crate) struct PendingRestore {
     items: Vec<(BinItem, PathBuf)>,
+    after_close: bool,
 }
 
 impl PendingRestore {
@@ -265,11 +267,15 @@ impl PendingRestore {
             }
         }
         items.extend(beside);
-        crate::removing::PendingRemoval::restore(items)
+        crate::removing::PendingRemoval::restore(items, self.after_close)
     }
 }
 
 impl Pending {
+    fn after_close(&self) -> bool {
+        matches!(self, Pending::Restore(r) if r.after_close)
+    }
+
     fn len(&self) -> usize {
         match self {
             Pending::Put(p) => p.items.len(),
@@ -838,17 +844,23 @@ impl Explorer {
         self.ask_replace(Pending::Put(pending), Asker::new(c.clashes), ctx)
     }
 
+    /// Whether `pending`'s clashes answer No unasked: the window closed on it, and no one is
+    /// there to ask.
+    pub(crate) fn answers_unasked(&self, pending: &Pending) -> bool {
+        self.closing && !pending.after_close()
+    }
+
     /// Asks about the next clash of `pending`. A closed window has no one to ask, so it answers
-    /// No to each: nothing is replaced and the rest is put. Behind a box up the paste waits its
-    /// turn, except behind a busy Connect to Server, whose place the prompt takes
-    /// ([`Explorer::raise`]).
+    /// No to each ([`Explorer::answers_unasked`]): nothing is replaced and the rest is put. Behind
+    /// a box up the paste waits its turn, except behind a busy Connect to Server, whose place the
+    /// prompt takes ([`Explorer::raise`]).
     pub(crate) fn ask_replace(
         &mut self,
         pending: Pending,
         mut asker: Asker,
         ctx: &mut Ctx,
     ) -> Reply {
-        while self.closing && matches!(asker.step(), Step::Ask { .. }) {
+        while self.answers_unasked(&pending) && matches!(asker.step(), Step::Ask { .. }) {
             asker.answer(Answer::No);
         }
         let waits = !self.dialogs.is_empty() && !self.answered && !self.connecting_up();
@@ -997,6 +1009,7 @@ impl Explorer {
             return None;
         };
         let (ask, job, deadline) = &**r;
+        let unasked = self.answers_unasked(&ask.pending);
         let Some(sides) = job.take() else {
             if !deadline.passed(std::time::Instant::now()) {
                 return None;
@@ -1004,7 +1017,7 @@ impl Explorer {
             let title = ask.pending.failure_title();
             log::warn!("explorer: a replace prompt's files gave up");
             self.take_up();
-            if self.closing {
+            if unasked {
                 return Some(Reply::none());
             }
             let text = reprisefs::deadline::not_responding(false, false);
@@ -1014,7 +1027,7 @@ impl Explorer {
             return None;
         };
         let (ask, ..) = *r;
-        if self.closing {
+        if unasked {
             return Some(self.ask_replace(ask.pending, ask.asker, ctx));
         }
         Some(self.open_replace(ask, sides, ctx))
@@ -1140,7 +1153,7 @@ impl Explorer {
         for d in folders {
             self.refill_tree_node(&Place::from_path(&d), ctx);
         }
-        // A closing window too: the box keeps it up till it is answered ([`Explorer::owes_a_box`]).
+        // A closing window too: the box keeps it up till it is answered ([`Explorer::owe_boxes`]).
         let mut reply = self.refresh(ctx);
         for (title, text) in told {
             reply = reply.and(self.warning_over(None, &title, text, ctx));
@@ -1447,8 +1460,8 @@ impl Explorer {
     /// [`Explorer::closed_out`]. The hidden window asks nothing: the box up (the taskbar's Close
     /// passes it) and those waiting are dismissed ([`Explorer::dismiss`]), which ends a job held
     /// on a failed item, and every replace prompt answers No, so the rest of its paste is put. A
-    /// Properties sheet stays, ownerless, with its boxes; Folder Options and the preview go with
-    /// the window.
+    /// Properties sheet stays, ownerless, with its boxes, and a Restore started from it later
+    /// asks; Folder Options and the preview go with the window.
     pub fn close(&mut self, ctx: &mut Ctx) -> Reply {
         self.flush_settings(ctx);
         if crate::settings::writes_stuck() {
@@ -1487,26 +1500,34 @@ impl Explorer {
         }
     }
 
-    /// Whether the closed window is done and its process quits: no box owed, no work in flight
-    /// and no Properties sheet left.
-    pub(crate) fn closed_out(&mut self, ctx: &mut Ctx) -> bool {
-        self.closing && !self.owes_a_box(ctx) && !self.busy() && !self.sheets_left()
+    /// The closed window's turn after an event ([`Explorer::owe_boxes`]), quitting its process
+    /// once no box is owed, no work is in flight and no Properties sheet is left.
+    pub(crate) fn closed_out(&mut self, ctx: &mut Ctx) -> Reply {
+        if !self.closing {
+            return Reply::none();
+        }
+        let asked = self.owe_boxes(ctx);
+        let quit = self.dialog().is_none() && !self.busy() && !self.sheets_left();
+        Reply { quit, ..asked }
     }
 
-    /// Whether the closed window still owes an error box, which comes up with no folder window
-    /// till it is answered. A question raised since the close is dismissed unasked, unless a
-    /// Properties sheet still up asked it.
-    pub(crate) fn owes_a_box(&mut self, ctx: &mut Ctx) -> bool {
+    /// Keeps the boxes the closed window owes, up with no folder window till answered: an error,
+    /// a kept sheet's question, or the replace prompt of a Restore started from one. Any other
+    /// question raised since the close is dismissed unasked, and a paste it held up asks next.
+    fn owe_boxes(&mut self, ctx: &mut Ctx) -> Reply {
         let kept = self.kept_sheets();
         let question = |d: &Dialog| {
             d.shows()
                 && !matches!(d, Dialog::Message { .. })
+                && !matches!(d, Dialog::Replace(r) if r.pending.after_close())
                 && !d.sheet().is_some_and(|s| kept.contains(&s))
         };
         for d in self.dialogs.withdraw(question) {
             self.dismiss(d, ctx);
         }
-        self.dialog().is_some()
+        let asked = self.ask_pastes(ctx);
+        self.answer_ends();
+        asked
     }
 
     /// The title and text of the box a failed item raised ([`Explorer::ask_failed`]), answered
@@ -1896,6 +1917,7 @@ impl Explorer {
         if items.is_empty() {
             return Reply::none();
         }
+        let after_close = self.closing;
         let work = move |_: &Gate| {
             // An item no longer the one listed asks nothing: its restore fails.
             let to: Vec<Option<PathBuf>> = (items.iter())
@@ -1916,16 +1938,17 @@ impl Explorer {
             ctx,
             Action::reads(title),
             work,
-            |ex, (items, to, clashes), ctx| {
+            move |ex, (items, to, clashes), ctx| {
                 if clashes.iter().all(Option::is_none) {
                     let items = items.into_iter().map(|it| (it, None)).collect();
-                    ex.remove(crate::removing::PendingRemoval::restore(items), ctx);
+                    let restore = crate::removing::PendingRemoval::restore(items, after_close);
+                    ex.remove(restore, ctx);
                     return Reply::none();
                 }
                 let items = (items.into_iter().zip(to))
                     .map(|(it, to)| (it, to.unwrap_or_default()))
                     .collect();
-                let pending = Pending::Restore(PendingRestore { items });
+                let pending = Pending::Restore(PendingRestore { items, after_close });
                 ex.ask_replace(pending, Asker::new(clashes), ctx)
             },
         )
