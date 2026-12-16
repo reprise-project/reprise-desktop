@@ -225,7 +225,13 @@ impl State {
         }
         let modes = self.key_modes();
         let globals = self.global_binds();
-        let mut routed = crate::keyroute::route(&modes, &k, &self.config.keybinds, &globals);
+        let mut routed = {
+            let binds = match self.inputproto.source {
+                InputSource::Remote => crate::keyroute::remote_binds(&self.config.keybinds),
+                _ => self.config.keybinds.as_slice().into(),
+            };
+            crate::keyroute::route(&modes, &k, &binds, &globals)
+        };
         // A screen reader's command reaches neither Reprise nor a program, but for the keys
         // Reprise keeps.
         let reader_takes = grabbed && !crate::keyroute::outranks_reader(&routed.route);

@@ -88,6 +88,37 @@ fn binds() -> Vec<Keybind> {
     ]
 }
 
+#[test]
+fn a_remote_ctrl_alt_end_runs_security_on_its_own_chord_unless_the_user_bound_it() {
+    let security = |mods, key| Keybind {
+        mods,
+        trigger: Trigger::Key(key),
+        action: Action::Security,
+    };
+    let moved = [security(MOD_CTRL | MOD_SHIFT, KEY_Insert)];
+    let end = press(KEY_End, MOD_CTRL | MOD_ALT);
+    let routed = |binds: &[Keybind]| route(&Modes::default(), &end, binds, &[]).route;
+    assert_eq!(
+        routed(&remote_binds(&moved)),
+        KeyRoute::Binds(vec![Action::Security]),
+        "Security on another chord"
+    );
+    assert_ne!(
+        routed(&remote_binds(&binds())),
+        KeyRoute::Binds(vec![Action::Security])
+    );
+    let mut own = moved.to_vec();
+    own.push(Keybind {
+        action: Action::Run,
+        ..security(MOD_CTRL | MOD_ALT, KEY_End)
+    });
+    assert_eq!(
+        routed(&remote_binds(&own)),
+        KeyRoute::Binds(vec![Action::Run]),
+        "the user's own Ctrl+Alt+End"
+    );
+}
+
 fn r(modes: &Modes, k: &KeyPress) -> KeyRoute {
     route(modes, k, &binds(), &[]).route
 }

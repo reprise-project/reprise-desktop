@@ -1276,6 +1276,23 @@ const KEY_XF86WWAN: u32 = 0x1008_ffb4;
 pub(crate) const KEY_XF86RFKILL: u32 = 0x1008_ffb5;
 pub(crate) const KEY_XF86ROTATION_LOCK_TOGGLE: u32 = 0x1008_ffb7;
 
+/// `binds` for keys from a remote client: Ctrl+Alt+End also opens the security page, as the
+/// client's own computer keeps Ctrl+Alt+Delete for itself. Only routing reads the extra bind: the
+/// key stays End, and a bind of the user's on Ctrl+Alt+End wins.
+pub fn remote_binds(binds: &[Keybind]) -> std::borrow::Cow<'_, [Keybind]> {
+    let end = [KEY_End, KEY_KP_End];
+    let taken = |b: &Keybind| end.iter().any(|&key| b.on_key(MOD_CTRL | MOD_ALT, key));
+    if !binds.iter().any(|b| b.action == Action::Security) || binds.iter().any(taken) {
+        return binds.into();
+    }
+    let security = end.map(|key| Keybind {
+        mods: MOD_CTRL | MOD_ALT,
+        trigger: crate::config::Trigger::Key(key),
+        action: Action::Security,
+    });
+    binds.iter().cloned().chain(security).collect()
+}
+
 /// Whether a key with `syms` is the machine's own: power, sleep, a VT, a radio, the touchpad
 /// toggle or the rotation lock, which no app's input may press.
 #[expect(non_upper_case_globals)] // xkb keysym names in patterns
