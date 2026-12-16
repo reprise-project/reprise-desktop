@@ -429,7 +429,7 @@ impl Source {
             Source::Names => (found.iter())
                 .filter(|f| {
                     f.path().and_then(Path::file_name).is_some_and(|n| {
-                        reprisekit::fuzzy::score(query, &n.to_string_lossy()).is_some()
+                        reprisekit::fuzzy::score_words(query, &n.to_string_lossy()).is_some()
                     })
                 })
                 .cloned()
@@ -1586,6 +1586,10 @@ mod tests {
     fn new_text_keeps_the_names_that_still_match_and_every_content_and_program_row() {
         let rows = found(&["/h/notes.txt", "/h/budget.ods"]);
         assert_eq!(Source::Names.kept("note", &rows), found(&["/h/notes.txt"]));
+        assert_eq!(
+            Source::Names.kept("txt not", &rows),
+            found(&["/h/notes.txt"])
+        );
         assert_eq!(Source::Contents.kept("note", &rows), rows);
         let results = vec![result("a")];
         assert_eq!(Source::Provider(calc()).kept("x", &results), results);
