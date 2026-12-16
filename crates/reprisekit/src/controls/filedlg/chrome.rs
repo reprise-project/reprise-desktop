@@ -1340,7 +1340,7 @@ impl FileDlg {
             PaneRow::Heading => Event::Redraw,
             PaneRow::Place(i) => match self.places.places.get(i) {
                 Some(p) if p.enabled => {
-                    self.places.selected = Some(i);
+                    self.places.pick(i);
                     Event::NeedPlace(i)
                 }
                 _ => Event::Redraw,

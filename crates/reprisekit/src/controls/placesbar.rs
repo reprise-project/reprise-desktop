@@ -34,6 +34,9 @@ pub const ICON_PX: i32 = PlacesMetrics::CLASSIC.icon;
 /// on the inset rect), so content starts `2 * s` px inside `r`.
 const BORDER: i32 = 2;
 
+/// The focus mark's gap beside the widest label line, unscaled.
+const LABEL_RING_PAD: i32 = 2;
+
 /// One tile: its label, the icon the host looked up for it (`None` draws only
 /// the label) and whether it has anywhere to go. A tile with `enabled: false`
 /// draws its label in `gray_text` and refuses selection and activation. A
@@ -46,8 +49,9 @@ pub struct Place {
     pub pinned: bool,
 }
 
-/// The bar's state: its places, which one is selected, which one is under the pointer, which
-/// one the held button went down on, and the first tile in view when they overflow the bar.
+/// The bar's state: its places, which one is selected (the folder shown), which one is under the
+/// pointer, which one the held button went down on, the first tile in view when they overflow the
+/// bar, and the tile the keyboard is on.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct PlacesBar {
     pub places: Vec<Place>,
@@ -55,6 +59,9 @@ pub struct PlacesBar {
     pub hot: Option<usize>,
     pub pressed: Option<usize>,
     pub top: usize,
+    /// The tile Up and Down moved the focus mark to; `None` leaves it on [`PlacesBar::keyed`]'s
+    /// fallback.
+    pub cursor: Option<usize>,
 }
 
 /// The tiles' metrics fitted to `r` ([`PlacesMetrics::fit`]), the scrollbar down its right side
@@ -100,6 +107,34 @@ impl PlacesBar {
             _ if hot => Some(State::Hot),
             _ => None,
         }
+    }
+
+    /// The tile carrying the focus mark, which Enter and Space open: the cursor, else the
+    /// selected tile, else the first live one.
+    pub fn keyed(&self) -> Option<usize> {
+        let live = |i: &usize| self.places.get(*i).is_some_and(|p| p.enabled);
+        (self.cursor.filter(live))
+            .or(self.selected.filter(live))
+            .or_else(|| (0..self.places.len()).find(live))
+    }
+
+    /// Moves the focus mark to the nearest live tile up or down, skipping greyed ones; the
+    /// selection stays. Returns the tile it moved to.
+    pub fn step(&mut self, down: bool) -> Option<usize> {
+        let from = self.keyed()?;
+        let live = |i: &usize| self.places[*i].enabled;
+        let next = match down {
+            true => (from + 1..self.places.len()).find(live),
+            false => (0..from).rev().find(live),
+        }?;
+        self.cursor = Some(next);
+        Some(next)
+    }
+
+    /// Selects tile `i` and brings the focus mark back to it, as opening a place does.
+    pub fn pick(&mut self, i: usize) {
+        self.selected = Some(i);
+        self.cursor = None;
     }
 
     /// Lights tile `i` (`None` for none). True when that changed.
@@ -194,7 +229,22 @@ pub fn hit(rects: &[Rect], x: i32, y: i32) -> Option<usize> {
 /// icon and up to two centred label lines (`iconview::wrap_label`), and the scrollbar when they
 /// overflow. An icon larger than a shrunk tile's draws resampled to it.
 pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, pb: &PlacesBar, r: Rect, px: u32) {
+    draw_focused(c, text, p, pb, r, false, px);
+}
+
+/// [`draw`] for a bar that may hold the keyboard: with `ring`, a dotted rect round the label of
+/// [`PlacesBar::keyed`]'s tile.
+pub fn draw_focused(
+    c: &mut Canvas,
+    text: &TextRenderer,
+    p: &Paint,
+    pb: &PlacesBar,
+    r: Rect,
+    ring: bool,
+    px: u32,
+) {
     let Paint { cs, s, .. } = *p;
+    let ringed = pb.keyed().filter(|_| ring);
     let cm = p.look.controls_at_100().grown(p.text);
     let (pm, bar, top) = fitted(pb, r, &cm);
     let sr = r.scaled(s);
@@ -247,6 +297,20 @@ pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, pb: &PlacesBar, r: R
             let max_w = content_w - 4 * s;
             let lines = wrap_label(text, &place.label, max_w, px);
             let label_y = tile_y + (pm.icon_top + pm.icon + pm.label_gap) * s;
+            if ringed == Some(i)
+                && let Some(w) = lines.iter().map(|l| text.measure(l, false, px)).max()
+            {
+                let pad = LABEL_RING_PAD * s;
+                let h = (lines.len() as i32 - 1) * stride + step;
+                let ring = Rect::new(
+                    content_x + (content_w - w) / 2 - pad,
+                    label_y - s,
+                    w + 2 * pad,
+                    h + 2 * s,
+                );
+                let band = Rect::new(sr.x, tile_y, band_w, tile_h);
+                crate::look::widgets::draw_focus_ring(c, p, ring.intersect(&band), cs.button_text);
+            }
             for (j, line) in lines.iter().enumerate() {
                 let ly = label_y + j as i32 * stride;
                 let lr = Rect::new(content_x, ly, content_w, step);
@@ -292,7 +356,7 @@ pub fn overflow(pb: &PlacesBar, text: &TextRenderer, r: Rect, cm: &ControlMetric
 
 /// The places bar's `access` part: a list of its places at their tiles,
 /// the selected one marked. Returns the node that has the focus when the
-/// bar does: the selected place, else the bar.
+/// bar does: [`PlacesBar::keyed`]'s place, else the bar.
 pub fn access(
     pb: &PlacesBar,
     r: Rect,
@@ -305,6 +369,7 @@ pub fn access(
     access::focusable(&mut n, true);
     let id = tree.push(parent, key, n);
     let mut focus = id;
+    let keyed = pb.keyed();
     for (i, (place, tile)) in pb.places.iter().zip(layout(pb, r, cm)).enumerate() {
         let mut o = access::titled(Role::ListBoxOption, tile, &place.label);
         if !place.enabled {
@@ -312,7 +377,7 @@ pub fn access(
         }
         o.set_selected(pb.selected == Some(i));
         let oid = tree.push(id, i, o);
-        if pb.selected == Some(i) {
+        if keyed == Some(i) {
             focus = oid;
         }
     }
@@ -869,6 +934,65 @@ mod tests {
             got.push((format!("{i:?} @{scale}"), fnv(&c)));
         }
         crate::pins::check("controls/places_bar_scrolled", &got);
+    }
+
+    /// With the keyboard on the bar, a dotted rect rings the marked tile's label under each
+    /// interface at 1x and 2x, and nothing else changes: the selected tile keeps its box.
+    #[test]
+    fn the_marked_tile_rings_its_label_in_every_interface() {
+        use crate::interface::Interface;
+        crate::pins::fonts();
+        let mut got = Vec::new();
+        let looks = [Interface::Classic, Interface::Blue, Interface::Glass];
+        for (i, scale) in looks.into_iter().flat_map(|i| [(i, 1), (i, 2)]) {
+            let theme = crate::interfaces::theme_for(i).scaled(scale);
+            let text = TextRenderer::load(&theme.fonts);
+            let p = theme.paint();
+            let cm = p.look.controls_at_100().grown(p.text);
+            let pb = PlacesBar {
+                selected: Some(2),
+                cursor: Some(3),
+                ..sample()
+            };
+            let r = Rect::new(0, 0, WIDTH, 5 * cm.places.tile);
+            let paint = |ring| {
+                let mut c = Canvas::new((WIDTH * scale) as u32, (r.height * scale) as u32);
+                draw_focused(&mut c, &text, &p, &pb, r, ring, theme.fonts.size_px);
+                c
+            };
+            let (plain, marked) = (paint(false), paint(true));
+            let tiles = layout(&pb, r, &cm);
+            let changed: Vec<usize> = (0..tiles.len())
+                .filter(|&t| {
+                    let band = tiles[t].scaled(scale);
+                    (band.y..band.bottom()).any(|y| {
+                        (band.x..band.right()).any(|x| plain.get(x, y) != marked.get(x, y))
+                    })
+                })
+                .collect();
+            assert_eq!(changed, [3], "{i:?}@{scale}: only the marked tile changes");
+            got.push((format!("{i:?} @{scale}"), fnv(&marked)));
+        }
+        crate::pins::check("controls/places_bar_focused", &got);
+    }
+
+    #[test]
+    fn the_focus_mark_steps_over_greyed_tiles_and_leaves_the_selection() {
+        let mut pb = sample();
+        pb.places[1].enabled = false;
+        assert_eq!(
+            pb.keyed(),
+            Some(0),
+            "nothing selected marks the first live tile"
+        );
+        pb.selected = Some(2);
+        assert_eq!(pb.keyed(), Some(2), "else the selected one");
+        assert_eq!(pb.step(false), Some(0), "Up skips the greyed tile");
+        assert_eq!(pb.step(false), None, "and stops at the top");
+        assert_eq!(pb.step(true), Some(2));
+        assert_eq!(pb.selected, Some(2), "the selection stays");
+        pb.pick(4);
+        assert_eq!((pb.selected, pb.keyed()), (Some(4), Some(4)));
     }
 
     /// A symbolic theme icon on each Blue dark twin's bar, at 1x and 2x, plain and selected: it

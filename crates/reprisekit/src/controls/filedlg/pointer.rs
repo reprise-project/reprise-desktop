@@ -294,7 +294,7 @@ impl FileDlg {
                     return Event::None;
                 }
                 self.focus = Focus::Places;
-                self.places.selected = Some(i);
+                self.places.pick(i);
                 self.places.pressed = Some(i);
                 Event::NeedPlace(i)
             }

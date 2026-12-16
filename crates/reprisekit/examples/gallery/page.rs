@@ -555,15 +555,18 @@ fn page_dialogs(mut c: Canvas, theme: &Theme, text: &TextRenderer, mono: &TextRe
         })
         .collect(),
         selected: Some(3),
+        cursor: Some(4),
         ..Default::default()
     };
     let places_r = Rect::new(700, 510, placesbar::WIDTH, 5 * placesbar::TILE_H);
-    placesbar::draw(
+    // With the keyboard, the focus mark on Downloads below the folder shown.
+    placesbar::draw_focused(
         &mut c,
         text,
         &Paint { s, ..theme.paint() },
         &places,
         places_r,
+        true,
         px,
     );
     // The same bar with two pinned folders, the second missing, scrolled to its end.

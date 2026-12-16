@@ -103,7 +103,7 @@ impl FileDlg {
         ev
     }
 
-    fn advance_focus(&mut self, back: bool) {
+    fn advance_focus(&mut self, back: bool, r: Rect, cm: &ControlMetrics) {
         if self.focus == Focus::Extra
             && let Some((f, _)) = &mut self.extra
             && f.tab_no_wrap(back)
@@ -118,6 +118,14 @@ impl FileDlg {
             };
             if !entered {
                 self.step_focus(back);
+            }
+        }
+        if self.focus == Focus::Places {
+            // Tabbing in puts the focus mark on the folder shown.
+            self.places.cursor = None;
+            if let Some(i) = self.places.keyed() {
+                let bar = self.places_rect(r, cm);
+                self.places.reveal(i, bar, cm);
             }
         }
     }
@@ -164,11 +172,12 @@ impl FileDlg {
     /// result is accepted by its full path ([`super::found_path`]).
     pub(super) fn activate(&mut self, from_button: bool) -> Event {
         if self.focus == Focus::Places {
-            return match self.places.selected {
-                Some(i) if self.places.places.get(i).is_some_and(|p| p.enabled) => {
+            return match self.places.keyed() {
+                Some(i) => {
+                    self.places.pick(i);
                     Event::NeedPlace(i)
                 }
-                _ => Event::None,
+                None => Event::None,
             };
         }
         // A selected directory wins when the field holds only its name:
@@ -313,7 +322,7 @@ impl FileDlg {
             return Event::Cancel;
         }
         if let form::Key::Tab { back } = key {
-            self.advance_focus(back);
+            self.advance_focus(back, r, cm);
             return Event::Redraw;
         }
         // Space presses a focused push button as Enter does; hosts send
@@ -337,7 +346,7 @@ impl FileDlg {
             return self.toolbar_key(flat(key), space);
         }
         let pressed = matches!(key, form::Key::Enter)
-            || (space && matches!(self.focus, Focus::Accept | Focus::Cancel));
+            || (space && matches!(self.focus, Focus::Accept | Focus::Cancel | Focus::Places));
         if pressed && self.focus != Focus::Cancel {
             return self.activate(false);
         }
@@ -367,19 +376,13 @@ impl FileDlg {
             | Focus::NavPane
             | Focus::ToolBar => Event::None,
             Focus::Places => {
-                // The nearest live tile past the selection: a greyed one
-                // refuses the keyboard as it refuses a click.
-                let live = |i: &usize| self.places.places[*i].enabled;
-                let next = match (key, self.places.selected) {
-                    (form::Key::Up, Some(i)) => (0..i).rev().find(live),
-                    (form::Key::Down, sel) => {
-                        (sel.map_or(0, |i| i + 1)..self.places.places.len()).find(live)
-                    }
+                let next = match key {
+                    form::Key::Up => self.places.step(false),
+                    form::Key::Down => self.places.step(true),
                     _ => None,
                 };
                 match next {
                     Some(i) => {
-                        self.places.selected = Some(i);
                         let bar = self.places_rect(r, cm);
                         self.places.reveal(i, bar, cm);
                         Event::Redraw

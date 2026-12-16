@@ -469,7 +469,7 @@ impl FileDlg {
                     true => Focus::NavPane,
                     false => Focus::Places,
                 };
-                self.places.selected = Some(tile);
+                self.places.pick(tile);
                 Event::NeedPlace(tile)
             }
             Cmd::Unpin => Event::UnpinPlace(tile),
