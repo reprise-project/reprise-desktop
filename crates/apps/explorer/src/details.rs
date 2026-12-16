@@ -464,6 +464,38 @@ mod tests {
         (dir, i16, ex)
     }
 
+    /// A folder pinned from another window joins the Favorites: a pane scrolled past them keeps
+    /// the row it showed at its top, and drops its hover and drop highlight.
+    #[test]
+    fn a_favorites_refill_keeps_the_nav_pane_on_the_rows_it_showed() {
+        use reprisekit::controls::treeview;
+        let mut ctx = glass_ctx().with_size((792, 320));
+        let (dir, _, mut ex) = on_i16(&mut ctx);
+        let file = dir.path().join("bookmarks");
+        reprisefs::pins::edit_at(&file, |b| b.pin(dir.path())).expect("pin");
+        let favorites = ex.tree.roots[0].children.len();
+        let frame = ex.layout(&ctx).tree.expect("the nav pane");
+        let px = ctx.theme.fonts.size_px;
+        let tl = treeview::layout(&ex.tree, &ctx.text, px, frame, &ctx.theme.controls());
+        ex.tree.top = favorites + 2;
+        ex.tree.clamp_top(&tl);
+        assert_eq!(
+            ex.tree.top,
+            favorites + 2,
+            "the pane scrolls past the Favorites"
+        );
+        let shown = ex.tree.visible()[ex.tree.top].path.clone();
+        (ex.tree.hot, ex.tree.drop_hilight) = (Some(ex.tree.top), Some(ex.tree.top));
+
+        let pins = reprisefs::pins::Pins::start_at(file, || {});
+        pins.wait_first(std::time::Duration::from_secs(5));
+        ex.pins = Some(pins);
+        ex.refill_favorites(&mut ctx);
+        assert_eq!(ex.tree.roots[0].children.len(), favorites + 1);
+        assert_eq!(ex.tree.visible()[ex.tree.top].path, shown);
+        assert_eq!((ex.tree.hot, ex.tree.drop_hilight), (None, None));
+    }
+
     #[test]
     fn f5_reads_the_nav_panes_node_again() {
         let mut ctx = glass_ctx();

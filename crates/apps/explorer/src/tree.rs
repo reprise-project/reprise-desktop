@@ -52,12 +52,17 @@ impl Explorer {
     }
 
     /// The bookmarks changed: the navigation pane's Favorites lists them again
-    /// ([`foldertree::refill_favorites`]). A selection on a row that went follows the place shown.
+    /// ([`foldertree::refill_favorites`]). A selection on a row that went follows the place shown,
+    /// and a pane scrolled past the Favorites keeps its rows in view.
     pub(crate) fn refill_favorites(&mut self, ctx: &mut Ctx) {
         if self.tree.style != treeview::Style::Nav {
             return;
         }
         let on_a_row = (self.tree.selected.as_ref()).is_some_and(|s| s.len() > 1 && s[0] == 0);
+        let rows = |tree: &TreeView| {
+            (tree.node(&[0])).map_or(0, |n| n.children.len() * n.expanded as usize)
+        };
+        let before = rows(&self.tree);
         let (favorites, _) = self.nav_places();
         let world = self.tree_world();
         foldertree::refill_favorites(
@@ -69,6 +74,14 @@ impl Explorer {
             (world.px, world.scale),
             &world.specials,
         );
+        // `top`, `hot`, `over` and `drop_hilight` count visible rows, which the Favorites lead.
+        if self.tree.top > before {
+            self.tree.top = (self.tree.top + rows(&self.tree)).saturating_sub(before);
+        }
+        if let Some(tl) = self.tree_layout(ctx) {
+            self.tree.clamp_top(&tl);
+        }
+        (self.tree.hot, self.tree.drop_hilight, self.tree.over.row) = (None, None, None);
         if on_a_row && self.tree.selected.as_deref() == Some(&[0]) {
             let place = self.place.clone();
             self.tree_follow(&place, ctx);
