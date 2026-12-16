@@ -148,6 +148,18 @@ pub fn remove(dir: &Path, e: &Entry) -> std::io::Result<()> {
     std::fs::remove_file(dir.join(format!("{}.desktop", e.id)))
 }
 
+/// The file autostart has for `stem` already: in the user's folder `dir` (a bare `Hidden=true`
+/// stub or a file that does not parse included), else in a system folder under `config_dirs` (an
+/// entry a session unit starts, which Startup does not list, included). A new entry of `stem`
+/// would clash with it or shadow it.
+pub fn existing(dir: &Path, config_dirs: &[PathBuf], stem: &str) -> Option<PathBuf> {
+    let name = format!("{stem}.desktop");
+    (std::iter::once(dir.to_path_buf()))
+        .chain(config_dirs.iter().map(|d| d.join("autostart")))
+        .map(|d| d.join(&name))
+        .find(|p| p.exists())
+}
+
 /// Add `path` to the user autostart directory: a `.desktop` file is copied in as it stands, anything
 /// else is wrapped in a launcher that runs it. The entry takes `id` (a desktop id less `.desktop`),
 /// else the file's stem; it returns the id the new entry will be listed under.
@@ -472,6 +484,24 @@ mod tests {
         assert_eq!(err.kind(), std::io::ErrorKind::InvalidInput);
         assert_eq!(err.to_string(), "its name is not valid UTF-8");
         assert!(!dir.exists(), "nothing was written");
+    }
+
+    #[test]
+    fn existing_finds_a_user_file_that_lists_nothing_and_a_system_entry() {
+        let root = tmp("existing");
+        let (dir, etc) = (root.join("autostart"), root.join("etc"));
+        put(&dir, "stub.desktop", "[Desktop Entry]\nHidden=true\n");
+        put(&dir, "broken.desktop", "not a desktop entry");
+        put(
+            &etc.join("autostart"),
+            "unit.desktop",
+            "[Desktop Entry]\nExec=unit\n",
+        );
+        let found = |stem| existing(&dir, std::slice::from_ref(&etc), stem);
+        assert_eq!(found("stub"), Some(dir.join("stub.desktop")));
+        assert_eq!(found("broken"), Some(dir.join("broken.desktop")));
+        assert_eq!(found("unit"), Some(etc.join("autostart/unit.desktop")));
+        assert_eq!(found("free"), None);
     }
 
     #[test]

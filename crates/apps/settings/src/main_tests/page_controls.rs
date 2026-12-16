@@ -2435,13 +2435,14 @@ fn startup_add_offers_the_programs_startup_lacks_and_adds_the_one_picked() {
     a.open_page(Page::Startup, None);
     a.event(MAIN, Event::Resized, &mut ctx);
     sample_startup(&mut a);
-    // Calculator is in Startup already, as a system entry the user turned off.
-    a.entries[1] = reprisefs::autostart::Entry {
-        id: "calc".into(),
-        hidden: true,
-        stand_in: true,
-        ..a.entries[1].clone()
-    };
+    // A bare Hidden=true file is all autostart has for Calculator: Startup lists nothing for it,
+    // and a copy could not be written beside it.
+    std::fs::create_dir_all(&a.autostart_dir).expect("mkdir");
+    std::fs::write(
+        a.autostart_dir.join("calc.desktop"),
+        "[Desktop Entry]\nHidden=true\n",
+    )
+    .expect("write");
     let add = point_in(&a, &ctx, pages::ADD, |_| true);
     click_at(&mut a, &mut ctx, add, 1000);
     assert_eq!(chooser_names(&a), ["Foo Tool", "Notepad"]);
