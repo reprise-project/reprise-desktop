@@ -99,7 +99,7 @@ Tune savers with `speed` (1 to 10), `stars`, `shapes`, `cycle_colors`, `folder` 
 
 `/etc/reprise/login.toml` configures `reprise-login` ([install.md](install.md#use-the-login-manager)) with a `[login]` table and a system `[remote_desktop]` table. Reload changes with `sudo systemctl reload reprise-login` or apply everything with `sudo systemctl restart reprise-login` (running sessions stay alive). Check errors with `journalctl -b -u reprise-login`.
 
-Settings > Login Manager edits this file via `pkexec reprise-login-settings` (rewrites without comments and refuses to overwrite concurrent changes).
+Settings > Login Manager edits this file via `pkexec reprise-login-settings` (rewrites without comments and refuses to overwrite concurrent changes). While `display-manager.service` links to another display manager, such as SDDM, a note at the top of the page names it: the settings take effect once you switch to `reprise-login` ([install.md](install.md#use-the-login-manager)), and you can set them up before you switch.
 
 | Key | Purpose | Default |
 | --- | --- | --- |

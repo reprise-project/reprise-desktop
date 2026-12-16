@@ -52,10 +52,12 @@ pub use lists::{
     fit_permission_columns, fit_shortcut_columns, list_key, new_list, new_permission_list,
     new_shortcut_list, show_permissions_loading,
 };
+#[cfg(test)]
+pub use login::LOGIN_OTHER_MANAGER;
 pub use login::{
     LOGIN_BACKGROUND, LOGIN_BROWSE, LOGIN_INTERFACE, LOGIN_RESET_DISPLAYS, LOGIN_SCHEME,
     LOGIN_USE_DISPLAYS, Picture as LoginPicture, Prints, follow_login, login_manager, read_login,
-    read_login_background, show_login,
+    read_login_background, show_login, show_other_manager,
 };
 pub use network::{AIRPLANE, grey_proxy, is_proxy, network, read_proxy, show_airplane, show_proxy};
 #[cfg(test)]

@@ -575,6 +575,10 @@ pages-login-screens-at-100 =
     }
 pages-login-minutes-n = { $n } minutes
 pages-login-group-note = Members of the group { $group } can log on remotely.
+# $manager is the display manager's systemd unit, such as sddm or gdm.
+pages-login-other-manager = { $manager } runs the login screen. These settings take effect once Reprise's login screen is in use.
+# The note in a narrow window.
+pages-login-other-manager-short = In use: { $manager }, not Reprise's login screen.
 
 ## pages/network.rs
 pages-network-this-computer-has-no-radio-to = This computer has no radio to turn off.

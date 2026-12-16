@@ -2239,8 +2239,8 @@ fn the_variable_refresh_rate_row_pins_its_pixels_in_every_look_at_both_scales() 
 /// The Remote Logins group: off with the front not running, then on with its fingerprint.
 #[test]
 fn the_remote_logins_group_pins_its_pixels_in_every_look() {
-    let row = Rect::new(20, 290, 358, 182);
     let mut f = login_manager(Area::MIN);
+    let row = f.item("login_remote_group").unwrap().rect;
     let off = row_pins(&f, row);
     let mut c = repriselogin::machine::MachineConfig::default();
     c.remote.enabled = true;
@@ -2253,8 +2253,8 @@ fn the_remote_logins_group_pins_its_pixels_in_every_look() {
 /// animation, an automatic logon, a built-in background and two screens.
 #[test]
 fn the_login_screen_group_pins_its_pixels_in_every_look() {
-    let row = Rect::new(20, 44, 358, 236);
     let mut f = login_manager(Area::MIN);
+    let row = f.item("login_screen_group").unwrap().rect;
     let unset = row_pins(&f, row);
     let mut c = repriselogin::machine::MachineConfig::default();
     c.login.interface = Some(repriselogin::Interface::Blue);
