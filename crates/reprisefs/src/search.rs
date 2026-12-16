@@ -2,14 +2,14 @@
 //! menu. An external tool does the work: `plocate` when its database exists
 //! and the folder is not one `updatedb` prunes, then `fd` when plocate found
 //! nothing (`updatedb` also skips what it takes for a bind mount, which a
-//! btrfs `/home` subvolume is). Both match the text as a substring of the
-//! file name, or, when it holds `*` or `?`, as a glob over the whole name
-//! ([`name_matches`]), ignoring case and accents unless the [`Filter`] asks.
-//! A letter that may carry accents makes the text a regex ([`name_regex`]).
-//! fd takes it, its walk costing what it did. plocate first answers the
-//! literal text from its index; a [`Query::scan`] search then also scans its
-//! whole database with the regex for the accented names the index misses.
-//! With neither installed a search finds nothing. fd leaves out the network
+//! btrfs `/home` subvolume is). Both match each word of the text as a
+//! substring of the file name, in any order, or, when the text holds `*` or
+//! `?`, the whole text as a glob over the whole name ([`name_matches`]),
+//! ignoring case and accents unless the [`Filter`] asks. A letter that may
+//! carry accents makes the words regexes ([`pattern`]). fd takes them, its
+//! walk costing what it did. plocate first answers the literal words from its
+//! index; a [`Query::scan`] search then also scans its whole database with the
+//! regexes for the accented names the index misses. With neither installed a search finds nothing. fd leaves out the network
 //! mounts below the folder, which may not answer; a search from inside one
 //! walks it.
 //!
@@ -209,7 +209,7 @@ fn glob_of(text: &str) -> String {
     out
 }
 
-/// The scripts whose accented letters [`name_regex`] spells out: Latin, Greek and Cyrillic.
+/// The scripts whose accented letters [`word_regex`] spells out: Latin, Greek and Cyrillic.
 const FOLDED_BLOCKS: [std::ops::RangeInclusive<char>; 3] = [
     '\u{c0}'..='\u{24f}',
     '\u{370}'..='\u{4ff}',
@@ -250,22 +250,41 @@ fn regex_escape(out: &mut Vec<u8>, bytes: &[u8]) {
     }
 }
 
-/// The text as a regex both fd and plocate's POSIX extended syntax read, when a case-blind search
-/// has a letter that may carry accents: each such letter a class of its accented forms, then any
-/// accents a decomposed name spells apart. None for a glob, a case-sensitive search, or text
-/// without such letters, which match literally. [`keep`] then checks each hit exactly.
-fn name_regex(q: &Query) -> Option<String> {
-    if q.filter.case_sensitive || is_glob(&q.text) {
-        return None;
+/// A name search's text as fd and plocate take it. [`keep`] then checks each hit exactly.
+enum Pattern {
+    /// The whole text, a glob over the whole name.
+    Glob(String),
+    /// Each word, literally.
+    Words(Vec<String>),
+    /// Each word as a [`word_regex`].
+    Regexes(Vec<String>),
+}
+
+/// Regexes when a case-blind search has a letter that may carry accents, else the literal words.
+fn pattern(q: &Query) -> Pattern {
+    if is_glob(&q.text) {
+        return Pattern::Glob(glob_of(&q.text));
     }
-    let text = fold(&q.text);
+    let words = q.text.split_whitespace();
     let table = variants();
-    if text == q.text.to_lowercase() && !text.chars().any(|c| table.contains_key(&c)) {
-        return None;
+    let plain = |w: &str| {
+        let f = fold(w);
+        f == w.to_lowercase() && !f.chars().any(|c| table.contains_key(&c))
+    };
+    match q.filter.case_sensitive || words.clone().all(plain) {
+        true => Pattern::Words(words.map(str::to_string).collect()),
+        false => Pattern::Regexes(words.map(word_regex).collect()),
     }
+}
+
+/// `word` [`fold`]ed, as a regex both fd and plocate's POSIX extended syntax read: each letter
+/// that may carry accents a class of its accented forms, then any accents a decomposed name
+/// spells apart.
+fn word_regex(word: &str) -> String {
+    let table = variants();
     let mut out = Vec::new();
     let mut buf = [0; 4];
-    for c in text.chars() {
+    for c in fold(word).chars() {
         match table.get(&c) {
             Some(others) => {
                 out.push(b'[');
@@ -277,7 +296,7 @@ fn name_regex(q: &Query) -> Option<String> {
             None => regex_escape(&mut out, c.encode_utf8(&mut buf).as_bytes()),
         }
     }
-    String::from_utf8(out).ok()
+    String::from_utf8(out).expect("escaping adds only ASCII")
 }
 
 pub(crate) fn which(name: &str) -> Option<PathBuf> {
@@ -330,17 +349,17 @@ pub fn argv(engine: &Engine, q: &Query) -> Vec<OsString> {
     }
 }
 
-/// plocate's runs for `q` in order: the literal text through its index, then, for a
-/// [`Query::scan`] search whose text is a regex, a scan of the whole database.
+/// plocate's runs for `q` in order: the literal words through its index, then, for a
+/// [`Query::scan`] search whose words are regexes, a scan of the whole database.
 fn plocate_passes(bin: &Path, q: &Query) -> Vec<Vec<OsString>> {
     let mut passes = vec![plocate_argv(bin, q, false)];
-    if q.scan && name_regex(q).is_some() {
+    if q.scan && matches!(pattern(q), Pattern::Regexes(_)) {
         passes.push(plocate_argv(bin, q, true));
     }
     passes
 }
 
-/// plocate's arguments; `scan` takes [`name_regex`]'s regex, else the text goes literally.
+/// plocate's arguments; `scan` takes [`pattern`]'s regexes, else the words go literally.
 fn plocate_argv(bin: &Path, q: &Query, scan: bool) -> Vec<OsString> {
     let mut folder = q.root.as_os_str().to_owned();
     if !folder.as_encoded_bytes().ends_with(b"/") {
@@ -350,24 +369,21 @@ fn plocate_argv(bin: &Path, q: &Query, scan: bool) -> Vec<OsString> {
     if !q.filter.case_sensitive {
         v.push("--ignore-case".into());
     }
-    if let Some(re) = name_regex(q).filter(|_| scan) {
-        let mut anchored = b"^".to_vec();
-        regex_escape(&mut anchored, folder.as_bytes());
-        v.extend([
-            "--regex".into(),
-            "--".into(),
-            OsString::from_vec(anchored),
-            re.into(),
-        ]);
-        return v;
-    }
-    v.push("--".into());
-    v.push(folder);
-    if is_glob(&q.text) {
+    // plocate takes a path that matches every pattern.
+    match (pattern(q), scan) {
+        (Pattern::Regexes(words), true) => {
+            let mut anchored = b"^".to_vec();
+            regex_escape(&mut anchored, folder.as_bytes());
+            v.extend(["--regex", "--"].map(OsString::from));
+            v.push(OsString::from_vec(anchored));
+            v.extend(words.into_iter().map(OsString::from));
+        }
         // A glob must match the whole path; `keep` then checks it against the name alone.
-        v.push(format!("*/{}", glob_of(&q.text)).into());
-    } else if !q.text.is_empty() {
-        v.push(q.text.as_str().into());
+        (Pattern::Glob(glob), _) => v.extend(["--".into(), folder, format!("*/{glob}").into()]),
+        _ => {
+            v.extend([OsString::from("--"), folder]);
+            v.extend(q.text.split_whitespace().map(OsString::from));
+        }
     }
     v
 }
@@ -387,11 +403,13 @@ fn fd_argv(bin: &Path, q: &Query, within: Option<u64>, mounts: &[u8]) -> Vec<OsS
         "--ignore-case"
     };
     // A regex is fd's default, which every fd version reads without a flag.
-    let (how, text) = match (is_glob(&q.text), name_regex(q)) {
-        (true, _) => (Some("--glob"), glob_of(&q.text)),
-        (false, Some(re)) => (None, re),
-        (false, None) => (Some("--fixed-strings"), q.text.clone()),
+    let (how, words) = match pattern(q) {
+        Pattern::Glob(glob) => (Some("--glob"), vec![glob]),
+        Pattern::Regexes(words) => (None, words),
+        Pattern::Words(words) => (Some("--fixed-strings"), words),
     };
+    let mut words = words.into_iter();
+    let first = words.next().unwrap_or_default();
     let mut v: Vec<OsString> = vec![bin.into()];
     v.extend(how.map(OsString::from));
     v.extend([
@@ -418,8 +436,10 @@ fn fd_argv(bin: &Path, q: &Query, within: Option<u64>, mounts: &[u8]) -> Vec<OsS
         // fd anchors a leading `/` at the root it walks.
         v.push(format!("/{}", exclude_glob(&rel)).into());
     }
+    // One argument each, so a word starting with `-` is no option.
+    v.extend(words.map(|w| format!("--and={w}").into()));
     v.push("--".into());
-    v.push(text.into());
+    v.push(first.into());
     v.push(q.root.as_os_str().to_owned());
     v
 }
@@ -674,7 +694,7 @@ pub fn run(q: &Query, cancel: &AtomicBool) -> Vec<PathBuf> {
 
 /// [`run`], or None when [`detect`] finds no tool that searches `q.root`.
 pub fn try_run(q: &Query, cancel: &AtomicBool) -> Option<Vec<PathBuf>> {
-    if q.text.is_empty() && !q.filter.narrows() {
+    if q.text.trim().is_empty() && !q.filter.narrows() {
         return Some(Vec::new());
     }
     let engines = detect(&q.root);
@@ -1382,6 +1402,60 @@ u@h:/ /home/u nfs rw 0 0
         assert_eq!(fd[1], "--fixed-strings");
         assert_eq!(fd[fd.len() - 2], "Ödegaard");
         assert!(!keep(&query, Path::new("/home/u/odegaard.txt")));
+    }
+
+    #[test]
+    fn each_word_of_a_search_reaches_the_tools_as_its_own_pattern() {
+        let words = Query {
+            text: " odegaard  2 ".into(),
+            ..q("/home/u", None)
+        };
+        let fd = argv(&Engine::Fd("fd".into()), &words);
+        let end = fd.len();
+        assert_eq!(fd[end - 4], "--and=2");
+        assert_eq!(fd[end - 2], word_regex("odegaard").as_str());
+        let plocate = plocate_argv(Path::new("plocate"), &words, true);
+        assert_eq!(
+            plocate[5..],
+            [word_regex("odegaard"), "2".into()].map(OsString::from)
+        );
+        let mut exact = Query {
+            text: "Mrs 2".into(),
+            ..q("/home/u", None)
+        };
+        exact.filter.case_sensitive = true;
+        let fd = argv(&Engine::Fd("fd".into()), &exact);
+        assert_eq!(fd[1], "--fixed-strings");
+        assert_eq!(fd[fd.len() - 4..fd.len() - 1], ["--and=2", "--", "Mrs"]);
+        let plocate = argv(
+            &Engine::Plocate("plocate".into(), SystemTime::now()),
+            &exact,
+        );
+        assert_eq!(
+            plocate[1..],
+            ["--", "/home/u/", "Mrs", "2"].map(OsString::from)
+        );
+        let gaard = Query {
+            text: "gaard 2".into(),
+            ..q("/home/u", None)
+        };
+        assert!(keep(
+            &gaard,
+            Path::new("/home/u/Letter to Mrs. Ödegaard number 2.txt")
+        ));
+        assert!(keep(
+            &gaard,
+            Path::new("/home/u/Letter to Mrs. Ödegaard number 12.txt")
+        ));
+        assert!(!keep(
+            &gaard,
+            Path::new("/home/u/Letter to Mrs. Ödegaard number 3.txt")
+        ));
+        let blank = Query {
+            text: "   ".into(),
+            ..q("/home/u", None)
+        };
+        assert_eq!(try_run(&blank, &AtomicBool::new(false)), Some(Vec::new()));
     }
 
     #[test]

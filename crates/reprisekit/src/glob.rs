@@ -9,13 +9,17 @@ pub fn matches(pattern: &str, name: &str) -> bool {
 }
 
 /// Whether `name` is a hit for a search's `text`: a whole-name glob with literal brackets when it
-/// holds `*` or `?`, else a substring. Unless `case_sensitive`, case-blind, and a substring also
-/// accent-blind ([`names::fold`]).
+/// holds `*` or `?`, else a name holding each of its words in any order. Unless `case_sensitive`,
+/// case-blind, and words also accent-blind ([`names::fold`]).
 pub fn name_matches(text: &str, name: &str, case_sensitive: bool) -> bool {
     if !is_name_glob(text) {
+        let mut words = text.split_whitespace();
         return match case_sensitive {
-            true => name.contains(text),
-            false => names::fold(name).contains(&names::fold(text)),
+            true => words.all(|w| name.contains(w)),
+            false => {
+                let name = names::fold(name);
+                words.all(|w| name.contains(&names::fold(w)))
+            }
         };
     }
     let lower = |s: &str| match case_sensitive {
@@ -176,6 +180,16 @@ mod tests {
         assert!(name_matches("ÖDEGÅRD", "odegard.txt", false));
         assert!(!name_matches("odegaard", name, true));
         assert!(name_matches("Ödegaard", name, true));
+    }
+
+    #[test]
+    fn a_substring_search_takes_each_word_in_any_order() {
+        let name = "Letter to Mrs. Ödegaard number 12.txt";
+        assert!(name_matches("gaard 2", name, false));
+        assert!(name_matches("2  odegaard", name, false));
+        assert!(!name_matches("gaard 3", name, false));
+        assert!(name_matches("12 Mrs.", name, true));
+        assert!(!name_matches("12 mrs.", name, true));
     }
 
     #[test]

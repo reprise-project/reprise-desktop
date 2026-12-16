@@ -36,6 +36,16 @@ fn terms_leave_the_other_words_as_the_name() {
 }
 
 #[test]
+fn terms_between_name_words_leave_the_words_to_match_in_any_order() {
+    let t = parse("gaard kind:document 2 modified:today");
+    assert_eq!(t.name, "gaard 2");
+    assert_eq!(t.kinds, [Kind::Document]);
+    assert_eq!(t.modified, Some(day(2026, 12, 16)));
+    let letter = "Letter to Mrs. Ödegaard number 2.txt";
+    assert!(super::super::name_matches(&t.name, letter, false));
+}
+
+#[test]
 fn an_unknown_key_or_value_stays_in_the_name() {
     let t = parse("kind:banana size:big modified:soon type:pdf");
     assert_eq!(
