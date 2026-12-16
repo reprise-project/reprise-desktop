@@ -640,10 +640,13 @@ fn locked_states() -> Vec<(&'static str, Logon)> {
     busy.set_busy(true);
     let mut switch_hot = rest.clone();
     switch_hot.lit = Some((Part::SwitchUser, Interaction::Hot));
+    let mut arrow = rest.clone();
+    arrow.focus = Part::Submit;
     let alone = Logon::locked(Interface::Blue, user.clone(), false, true);
     let powerless = Logon::locked(Interface::Blue, user, true, false);
     vec![
         ("locked", rest),
+        ("locked arrow focused", arrow),
         ("locked typed with caps lock and badge", typed),
         ("locked failed", failed),
         ("locked busy", busy),
@@ -664,6 +667,39 @@ fn blue_lock_pins_at_scale_1_and_2() {
         }
     }
     crate::pins::check("blue/logon-locked", &got);
+}
+
+/// The focused arrow wears the dotted rectangle Turn off computer wears, `FOCUS_PAD` px round
+/// it, and nothing else changes but the arrow's own shade and the field it took the focus from.
+#[test]
+fn the_focused_arrow_wears_a_dotted_rectangle() {
+    let rest = Logon::locked(Interface::Blue, users().remove(0), true, true);
+    let mut focused = rest.clone();
+    focused.focus = Part::Submit;
+    for s in [1, 2] {
+        let (before, l) = drawn(&rest, Variant::Blue, s);
+        let (after, _) = drawn(&focused, Variant::Blue, s);
+        let go = l.rect(Part::Submit).expect("the arrow");
+        let ring = go.inset(-FOCUS_PAD).scaled(s);
+        let field = l.rect(Part::Password).expect("the field").scaled(s);
+        for y in 0..after.height as i32 {
+            for x in 0..after.width as i32 {
+                if after.get(x, y) != before.get(x, y) {
+                    assert!(
+                        ring.contains(x, y) || field.contains(x, y),
+                        "@{s}: only the arrow, its ring and the field's caret change, not {x},{y}"
+                    );
+                }
+            }
+        }
+        let ink = |x, y| after.get(x, y) != before.get(x, y);
+        let dots = (ring.x..ring.right()).filter(|&x| ink(x, ring.y)).count() as i32;
+        assert!(
+            dots * 3 > ring.width && dots * 3 < 2 * ring.width,
+            "@{s}: a dotted top edge, {dots} of {} px",
+            ring.width
+        );
+    }
 }
 
 #[test]

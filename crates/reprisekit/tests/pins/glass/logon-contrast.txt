@@ -24,6 +24,8 @@ black remote note @1 730541a8b5465076
 black remote note @2 6f67b7ee8f6f9b7e
 black locked @1 dd0e87c3e8e13bc9
 black locked @2 cb71191391ec3d93
+black locked arrow focused @1 9f67bff6110ad621
+black locked arrow focused @2 d178825b17cb5a63
 black locked typed with caps lock and badge @1 d08c90a9cb02fdcd
 black locked typed with caps lock and badge @2 871607a7b3093084
 black locked failed @1 2bcb7d2cfa4b973f
@@ -68,6 +70,8 @@ white remote note @1 896d48529bca2126
 white remote note @2 c32ab572e3dcafea
 white locked @1 f555ab4a2183d253
 white locked @2 5cec4f7dbce28b8d
+white locked arrow focused @1 0a7b3c11ce00141b
+white locked arrow focused @2 f389a1a55fe7847d
 white locked typed with caps lock and badge @1 8c5b2431a299b31d
 white locked typed with caps lock and badge @2 d161d630d60c01c0
 white locked failed @1 3b4ed0b0ddd5e657

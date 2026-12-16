@@ -79,7 +79,7 @@ const MESSAGE_LINES: usize = 2;
 const POWER: i32 = 26;
 const POWER_X: i32 = 24;
 const POWER_GAP: i32 = 8;
-/// Design px between a tile button and the focus rectangle round it.
+/// Design px between a tile button or the arrow and the focus rectangle round it.
 const FOCUS_PAD: i32 = 3;
 /// Transitions, ms: the column opening or closing a tile, coming forward, the message lines.
 const OPEN_MS: u32 = 180;
@@ -940,6 +940,7 @@ pub fn live(m: &Logon, l: &LogonLayout, theme: &Theme) -> Vec<Rect> {
         })
         .map(|&(p, r)| match p {
             Part::Name | Part::Password => labelled(r),
+            Part::Submit => r.inset(-FOCUS_PAD),
             _ => r,
         })
         .chain(l.rect(Part::Password).map(|f| said_under(m, l, f, k).0))
@@ -1051,8 +1052,14 @@ fn draw_password_row(
     draw_field(c, m, theme, sc, Part::Password, field, pen);
     if let Some(go_at) = l.rect(Part::Submit) {
         let at = pen.at(go_at);
+        let state = state_of(m, Part::Submit, !m.busy);
         if c.reaches(Rect::new(at.x, at.y, GO * s, GO * s)) {
-            c.blit_over(at.x, at.y, &go(state_of(m, Part::Submit, !m.busy), s));
+            c.blit_over(at.x, at.y, &go(state, s));
+        }
+        if state == TileState::Focus {
+            let pad = FOCUS_PAD * s;
+            let ring = Rect::new(at.x - pad, at.y - pad, GO * s + 2 * pad, GO * s + 2 * pad);
+            paint::draw_focus_ring(c, ring, s, pen.ink);
         }
     }
     if let (Some(short), Some(b)) = (&m.layout, l.rect(Part::Layout)) {

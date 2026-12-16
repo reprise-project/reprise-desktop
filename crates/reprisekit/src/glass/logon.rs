@@ -46,6 +46,8 @@ const FIELD_H: i32 = 24;
 const FIELD_PAD: i32 = 6;
 const ARROW: i32 = 26;
 const ARROW_GAP: i32 = 6;
+/// Design px between the arrow and the focus rectangle round it.
+const FOCUS_PAD: i32 = 3;
 const PICTURE_GAP: i32 = 10;
 const ROW_GAP: i32 = 8;
 const SWITCH_GAP: i32 = 22;
@@ -564,7 +566,10 @@ pub fn live(m: &Logon, l: &LogonLayout, theme: &Theme) -> Vec<Rect> {
     ];
     let block = (l.parts.iter())
         .filter(|(p, _)| !outside(p))
-        .map(|&(_, r)| r)
+        .map(|&(p, r)| match p {
+            Part::Submit => r.inset(-FOCUS_PAD),
+            _ => r,
+        })
         .chain(g.frame.map(|(_, r)| r))
         .chain(rows.into_iter().flatten())
         .reduce(|a, b| a.union(&b));
@@ -986,6 +991,10 @@ fn draw_block(
     }
     if let Some(r) = l.rect(Part::Submit) {
         arrow(c, at(r), face(Part::Submit), cs, s);
+        if face(Part::Submit) == Face::Focused {
+            let ink = cs.map_or(INK, |cs| cs.window_text);
+            crate::paint::draw_focus_ring(c, at(r.inset(-FOCUS_PAD)), s, ink);
+        }
     }
     // Under a High Contrast scheme `interfaces::logon` draws these as the look's push buttons.
     for (part, caption) in [

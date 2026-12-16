@@ -333,16 +333,53 @@ fn locked_states() -> Vec<(&'static str, Logon)> {
     let mut busy = rest.clone();
     busy.key(LogonKey::Text("hunter2"));
     busy.set_busy(true);
+    let mut arrow = rest.clone();
+    arrow.focus = Part::Submit;
     let alone = Logon::locked(Interface::Glass, user.clone(), false, true);
     let powerless = Logon::locked(Interface::Glass, user, true, false);
     vec![
         ("locked", rest),
+        ("locked arrow focused", arrow),
         ("locked typed with caps lock and badge", typed),
         ("locked failed", failed),
         ("locked busy", busy),
         ("locked without power", powerless),
         ("locked without switch user", alone),
     ]
+}
+
+/// The focused arrow wears a dotted rectangle `FOCUS_PAD` px round it, and nothing else
+/// changes but the arrow's rim and the field it took the focus from.
+#[test]
+fn the_focused_arrow_wears_a_dotted_rectangle() {
+    let rest = Logon::locked(Interface::Glass, users(1).remove(0), true, true);
+    let mut focused = rest.clone();
+    focused.focus = Part::Submit;
+    for s in [1, 2] {
+        let (before, l) = drawn(&rest, s);
+        let (after, _) = drawn(&focused, s);
+        let arrow = l.rect(Part::Submit).expect("the arrow");
+        let ring = arrow.inset(-FOCUS_PAD).scaled(s);
+        let field = l.rect(Part::Password).expect("the field").scaled(s);
+        for y in 0..after.height as i32 {
+            for x in 0..after.width as i32 {
+                if after.get(x, y) != before.get(x, y) {
+                    assert!(
+                        ring.contains(x, y) || field.contains(x, y),
+                        "@{s}: only the arrow, its ring and the field's caret change, not {x},{y}"
+                    );
+                }
+            }
+        }
+        let dots = (ring.x..ring.right())
+            .filter(|&x| after.get(x, ring.y) != before.get(x, ring.y))
+            .count() as i32;
+        assert!(
+            dots * 3 > ring.width && dots * 3 < 2 * ring.width,
+            "@{s}: a dotted top edge, {dots} of {} px",
+            ring.width
+        );
+    }
 }
 
 #[test]
