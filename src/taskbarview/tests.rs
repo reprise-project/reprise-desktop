@@ -1125,7 +1125,7 @@ fn a_combined_button_clicked_while_a_box_of_one_window_has_the_keyboard_brings_u
 }
 
 #[test]
-fn the_pager_dots_the_desktops_holding_windows_and_its_tip_names_them() {
+fn the_pager_underlines_the_desktops_holding_windows_and_its_tip_names_them() {
     let config = crate::config::Config::parse("[workspaces]\ncount = 3").unwrap();
     let mut h = crate::harness::Harness::with_config(config);
     h.output("TEST-1", 1024, 768);
