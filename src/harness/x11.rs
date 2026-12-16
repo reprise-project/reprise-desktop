@@ -106,7 +106,7 @@ impl Harness {
     /// A `w`x`h` window of class `class` from `x`, mapped with its first buffer. The server
     /// paints its background into each size it is configured to.
     pub fn map_x11(&mut self, x: &X11Client, class: &str, w: i32, h: i32) -> WindowId {
-        self.map_x11_with(x, class, (w, h), false, None)
+        self.map_x11_with(x, class, (w, h), None, None)
     }
 
     /// [`Harness::map_x11`] for a window whose program sets its 32-bit property `name` to `value`
@@ -118,13 +118,25 @@ impl Harness {
         (w, h): (i32, i32),
         (name, value): (&str, &[u32]),
     ) -> WindowId {
-        self.map_x11_with(x, class, (w, h), false, Some((name, value)))
+        self.map_x11_with(x, class, (w, h), None, Some((name, value)))
+    }
+
+    /// [`Harness::map_x11_set`] for a dialog transient for X window `owner`.
+    pub fn map_x11_owned_set(
+        &mut self,
+        x: &X11Client,
+        class: &str,
+        (w, h): (i32, i32),
+        owner: u32,
+        (name, value): (&str, &[u32]),
+    ) -> WindowId {
+        self.map_x11_with(x, class, (w, h), Some(owner), Some((name, value)))
     }
 
     /// [`Harness::map_x11`] for a window transient for the root window, as a program marks a main
     /// window of a window group: it has a parent handle and no owner.
     pub fn map_x11_for_root(&mut self, x: &X11Client, class: &str, w: i32, h: i32) -> WindowId {
-        self.map_x11_with(x, class, (w, h), true, None)
+        self.map_x11_with(x, class, (w, h), Some(x.root), None)
     }
 
     fn map_x11_with(
@@ -132,7 +144,7 @@ impl Harness {
         x: &X11Client,
         class: &str,
         (w, h): (i32, i32),
-        for_root: bool,
+        transient_for: Option<u32>,
         prop: Option<(&str, &[u32])>,
     ) -> WindowId {
         let before: Vec<WindowId> = self.state.windows.iter().map(|w| w.id).collect();
@@ -165,14 +177,14 @@ impl Harness {
                 wm_class.as_bytes(),
             )
             .expect("WM_CLASS");
-        if for_root {
+        if let Some(owner) = transient_for {
             x.conn
                 .change_property32(
                     PropMode::REPLACE,
                     id,
                     AtomEnum::WM_TRANSIENT_FOR,
                     AtomEnum::WINDOW,
-                    &[x.root],
+                    &[owner],
                 )
                 .expect("WM_TRANSIENT_FOR");
         }
