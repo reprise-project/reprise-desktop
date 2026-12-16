@@ -432,7 +432,7 @@ pub fn window_icon(pids: &[u32], title: &str) -> zbus::Result<Option<WindowIcon>
 }
 
 /// The saver `PreviewScreenSaver` shows: `[screensaver]`'s keys as Settings holds them, Apply or
-/// not. `folder` is absolute, empty for Pictures.
+/// not. `folder` has `~/` expanded, as config.toml's is, and is empty for Pictures.
 #[derive(
     Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize, zbus::zvariant::Type,
 )]
