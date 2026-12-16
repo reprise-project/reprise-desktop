@@ -32,6 +32,9 @@ const TEST: &str = "test";
 pub(crate) const ERROR: &str = "error";
 
 const MAX_DRIVERS: usize = 400;
+/// The driver rows a picked row is scrolled into: the list shows at least this many up to 150%
+/// text.
+const DRIVER_ROWS: usize = 6;
 
 const B: Rect = INTERIOR_BODY;
 
@@ -105,6 +108,57 @@ pub struct AddWizard {
     error: String,
     /// The Name page's error took new text on the page as it is: the next fit rewraps and shows it.
     pub error_moved: bool,
+}
+
+/// Words of a device's make and model that name no model.
+const FILLER: [&str; 5] = ["generic", "printer", "series", "using", "driver"];
+
+/// The `shown` driver that best names `d`, as an index into `ppds`. A model word (one with a
+/// digit, or of the device ID's MDL other than the maker) counts ten, any other word of `d`'s make
+/// and model one, [`FILLER`] none. Ties go to a driver whose name holds the whole MDL, then to the
+/// first row, also with no word in common.
+fn best_driver(d: &Device, ppds: &[Ppd], shown: &[usize]) -> Option<usize> {
+    let words = |s: &str| -> Vec<String> {
+        s.split(|c: char| c.is_whitespace() || matches!(c, ',' | '(' | ')'))
+            .filter(|w| !w.is_empty())
+            .map(str::to_lowercase)
+            .collect()
+    };
+    let mdl = (d.device_id.split(';'))
+        .find_map(|f| {
+            let (k, v) = f.split_once(':')?;
+            matches!(k.trim(), "MDL" | "MODEL").then(|| v.trim().to_lowercase())
+        })
+        .unwrap_or_default();
+    let maker = words(&d.maker());
+    let mdl_words = words(&mdl);
+    let mut want: Vec<(String, usize)> = words(&d.make_model)
+        .into_iter()
+        .chain(maker.iter().cloned())
+        .chain(mdl_words.iter().cloned())
+        .filter(|w| !FILLER.contains(&w.as_str()))
+        .map(|w| {
+            let model = w.chars().any(|c| c.is_ascii_digit())
+                || mdl_words.contains(&w) && !maker.contains(&w);
+            let weight = if model { 10 } else { 1 };
+            (w, weight)
+        })
+        .collect();
+    want.sort();
+    want.dedup();
+    let score = |i: usize| {
+        let have = words(&ppds[i].make_model);
+        (want.iter())
+            .filter(|(w, _)| have.contains(w))
+            .map(|(_, n)| n)
+            .sum::<usize>()
+    };
+    let names_mdl = |i: usize| !mdl.is_empty() && ppds[i].make_model.to_lowercase().contains(&mdl);
+    let (_, i) = shown
+        .iter()
+        .enumerate()
+        .max_by_key(|&(row, &i)| (score(i), names_mdl(i), std::cmp::Reverse(row)))?;
+    Some(*i)
 }
 
 fn para(id: &'static str, y: i32, s: &str) -> Item {
@@ -379,6 +433,16 @@ impl AddWizard {
         (rows, at)
     }
 
+    /// The driver rows, the picked one scrolled into view.
+    fn driver_list(&self) -> ListBox {
+        let (rows, at) = self.driver_rows();
+        let mut list = ListBox::new(rows, at);
+        if let Some(i) = at {
+            list.reveal(i, DRIVER_ROWS);
+        }
+        list
+    }
+
     fn driver_status(&self) -> String {
         if let Some(f) = &self.file {
             return tr!(
@@ -394,6 +458,7 @@ impl AddWizard {
         }
     }
 
+    /// Opened with no driver for a found printer, the page picks [`best_driver`].
     fn driver_page(&mut self) -> Wizard {
         let uri = self.uri();
         if self.searched_for != uri {
@@ -403,7 +468,13 @@ impl AddWizard {
             self.file = None;
         }
         self.filter();
-        let (rows, at) = self.driver_rows();
+        if self.ppd.is_none()
+            && self.file.is_none()
+            && let (Some(d), Some(Ok(p))) = (self.chosen_device(), &self.ppds)
+        {
+            self.ppd = best_driver(d, p, &self.shown).map(|i| p[i].name.clone());
+        }
+        let list = self.driver_list();
         let file = self.driver_status();
         let items = vec![
             Item::label_at("search_label", B.x, B.y + 4, 50, &tr!("wizard-search")),
@@ -417,7 +488,7 @@ impl AddWizard {
                 DRIVERS,
                 Rect::new(B.x, B.y + 28, B.width, 150),
                 Control::ListBox {
-                    list: ListBox::new(rows, at),
+                    list,
                     icons: Vec::new(),
                 },
             )
@@ -683,11 +754,11 @@ impl AddWizard {
             SEARCH => {
                 self.search = f.edit_text(SEARCH).to_string();
                 self.filter();
-                let (rows, at) = self.driver_rows();
+                let rows = self.driver_list();
                 if let Some(Control::ListBox { list, .. }) =
                     self.page.form.item_mut(DRIVERS).map(|i| &mut i.control)
                 {
-                    *list = ListBox::new(rows, at);
+                    *list = rows;
                 }
                 let status = self.driver_status();
                 self.page.form.set_text(STATUS, &status);
@@ -1025,13 +1096,12 @@ mod tests {
         assert_eq!(w.search, "Brother", "the search starts on the make");
         w.ppds_in(Ok(ppds()), &s);
         assert_eq!(w.shown, [0]);
-        assert!(
-            matches!(
-                w.event(form::Event::Pressed(wizard::NEXT), &s),
-                Outcome::None
-            ),
-            "Next waits for a driver"
+        assert_eq!(
+            w.ppd.as_deref(),
+            Some("drv:///brlaser.drv/br1110.ppd"),
+            "the found printer's driver is picked"
         );
+        assert!(w.can_next());
         if let Some(Control::ListBox { list, .. }) =
             w.page.form.item_mut(DRIVERS).map(|it| &mut it.control)
         {
@@ -1143,6 +1213,89 @@ mod tests {
     }
 
     #[test]
+    fn the_driver_naming_the_found_printer_is_picked_else_the_first() {
+        let ppd = |name: &str, make_model: &str| Ppd {
+            name: name.into(),
+            make: "Generic".into(),
+            make_model: make_model.into(),
+        };
+        let ppds = [
+            ppd(
+                "drv:///sample.drv/generic.ppd",
+                "Generic PostScript Printer",
+            ),
+            ppd(
+                "drv:///sample.drv/generpcl.ppd",
+                "Generic PCL Laser Printer",
+            ),
+            ppd(
+                "lsb/usr/cups-pdf/CUPS-PDF_noopt.ppd",
+                "Generic CUPS-PDF Printer (no options)",
+            ),
+            ppd(
+                "lsb/usr/cups-pdf/CUPS-PDF_opt.ppd",
+                "Generic CUPS-PDF Printer (w/ options)",
+            ),
+        ];
+        let pdf = Device {
+            uri: "cups-pdf:/".into(),
+            info: "CUPS-PDF".into(),
+            make_model: "Generic CUPS-PDF Printer".into(),
+            class: "file".into(),
+            device_id: "MFG:Generic;MDL:CUPS-PDF Printer;DES:Generic CUPS-PDF Printer;".into(),
+        };
+        assert_eq!(best_driver(&pdf, &ppds, &[0, 1, 2, 3]), Some(2));
+        assert_eq!(
+            best_driver(&pdf, &ppds, &[1, 3]),
+            Some(3),
+            "an index into the drivers"
+        );
+        let other = Device {
+            make_model: "Acme Jet 9".into(),
+            device_id: String::new(),
+            ..pdf
+        };
+        assert_eq!(
+            best_driver(&other, &ppds, &[1, 0]),
+            Some(1),
+            "no word in common: the first row"
+        );
+        assert_eq!(best_driver(&other, &ppds, &[]), None);
+
+        let brother = Device {
+            uri: "usb://Brother/HL-L2350DW%20series?serial=7".into(),
+            info: "Brother HL-L2350DW series".into(),
+            make_model: "Brother HL-L2350DW series".into(),
+            class: "direct".into(),
+            device_id: "MFG:Brother;MDL:HL-L2350DW series;".into(),
+        };
+        let ppds = [
+            ppd(
+                "drv:///brlaser.drv/brl2300d.ppd",
+                "Brother HL-L2300D series, using brlaser v6",
+            ),
+            ppd(
+                "gutenprint.5.3://brother-hl-l2350dw/expert",
+                "Brother HL-L2350DW - CUPS+Gutenprint v5.3.4",
+            ),
+        ];
+        assert_eq!(
+            best_driver(&brother, &ppds, &[0, 1]),
+            Some(1),
+            "the model outweighs the filler"
+        );
+        let ppds = [
+            ppd("a.ppd", "Brother HL-L2350DW, using brlaser"),
+            ppd("b.ppd", "Brother HL-L2350DW series, using brlaser"),
+        ];
+        assert_eq!(
+            best_driver(&brother, &ppds, &[0, 1]),
+            Some(1),
+            "a tie goes to the whole MDL"
+        );
+    }
+
+    #[test]
     fn the_driver_search_follows_the_pick_and_a_typed_search_stays_with_it() {
         let s = snap();
         let mut w = AddWizard::new(&s, None);
@@ -1206,7 +1359,11 @@ mod tests {
         type_into(&mut w, SEARCH, "brother", &s);
         w.event(form::Event::Pressed(wizard::BACK), &s);
         w.event(form::Event::Pressed(wizard::NEXT), &s);
-        assert_eq!(w.ppd, None);
+        assert_eq!(
+            w.ppd.as_deref(),
+            Some("drv:///brlaser.drv/br1110.ppd"),
+            "the page opens on the found printer's driver again"
+        );
         w.file_in("/tmp/brother.ppd".into(), &s);
         w.event(form::Event::Pressed(wizard::BACK), &s);
         w.event(form::Event::Pressed(wizard::NEXT), &s);
