@@ -371,7 +371,8 @@ pub fn types_ahead(c: char) -> bool {
     !c.is_control() && !c.is_whitespace()
 }
 
-/// Whether `name`, [`fold`](crate::names::fold)ed, starts with `prefix`, which is folded already.
+/// Whether `name`, folded a character at a time ([`fold_char`]), starts with `prefix`, which is
+/// folded the same way.
 fn starts_with_folded(name: &str, prefix: &str) -> bool {
     let mut name = name.chars().flat_map(fold_char);
     prefix.chars().all(|c| name.next() == Some(c))

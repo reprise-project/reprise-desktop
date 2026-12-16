@@ -1,7 +1,9 @@
 //! Names ordered and matched as a folder lists and finds them: case and accents ignored, runs of
 //! digits by value.
 
-use icu_normalizer::properties::{CanonicalDecompositionBorrowed, Decomposed};
+use icu_normalizer::properties::{
+    CanonicalCompositionBorrowed, CanonicalDecompositionBorrowed, Decomposed,
+};
 use std::cmp::Ordering;
 use std::ops::RangeInclusive;
 
@@ -41,9 +43,22 @@ fn parts(s: &str) -> Vec<Part> {
 }
 
 /// `s` as names compare and match: lowercased, each letter without its accents ("Ärger" as
-/// "arger", "Ø" as "o"). Letters of scripts whose marks change the letter stay whole.
+/// "arger", "Ø" as "o"). Letters of scripts whose marks change the letter stay whole, written
+/// decomposed or not.
 pub fn fold(s: &str) -> String {
-    s.chars().flat_map(fold_char).collect()
+    let compose = CanonicalCompositionBorrowed::new();
+    let mut out = String::with_capacity(s.len());
+    let mut chars = s.chars().peekable();
+    while let Some(c) = chars.next() {
+        let whole = (chars.peek())
+            .filter(|&&mark| own_letter(c, mark))
+            .and_then(|&mark| compose.compose(c, mark));
+        if whole.is_some() {
+            chars.next();
+        }
+        out.extend(fold_char(whole.unwrap_or(c)));
+    }
+    out
 }
 
 /// `c` as [`fold`] has it: nothing for an [`accent`] on its own.
@@ -75,6 +90,15 @@ fn bare(mut c: char) -> char {
         'ŧ' => 't',
         'ς' => 'σ',
         c => c,
+    }
+}
+
+/// The base and mark `c` decomposes into when they make a Cyrillic letter of its own (й as и and
+/// U+0306): the decomposed spelling [`fold`] composes.
+pub fn own_letter_parts(c: char) -> Option<(char, char)> {
+    match CanonicalDecompositionBorrowed::new().decompose(c) {
+        Decomposed::Expansion(base, mark) if own_letter(base, mark) => Some((base, mark)),
+        _ => None,
     }
 }
 
@@ -212,6 +236,8 @@ mod tests {
         names.sort_by_cached_key(|n| natural_key(n));
         assert_eq!(names, ["Иван", "Ирина", "Йод"]);
         assert_eq!(fold("Ёж ў ї"), "ёж ў ї");
+        assert_eq!(fold("И\u{306}од"), fold("Йод"), "a decomposed й");
+        assert_eq!(fold("е\u{308}ж"), fold("ёж"), "a decomposed ё");
         assert_eq!(fold("Сто́л"), "стол", "a stress mark still goes");
     }
 

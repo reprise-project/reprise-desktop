@@ -26,7 +26,7 @@
 //!
 //! [`run`] blocks, so call it on a worker thread.
 
-use reprisekit::names::{fold, fold_char};
+use reprisekit::names::{fold, fold_char, own_letter_parts};
 use reprisekit::tr;
 use std::ffi::{OsStr, OsString};
 use std::io::Read;
@@ -279,22 +279,30 @@ fn pattern(q: &Query) -> Pattern {
 
 /// `word` [`fold`]ed, as a regex both fd and plocate's POSIX extended syntax read: each letter
 /// that may carry accents a class of its accented forms, then any accents a decomposed name
-/// spells apart.
+/// spells apart. A Cyrillic letter of its own (й) also matches its decomposed spelling.
 fn word_regex(word: &str) -> String {
     let table = variants();
     let mut out = Vec::new();
     let mut buf = [0; 4];
     for c in fold(word).chars() {
-        match table.get(&c) {
-            Some(others) => {
-                out.push(b'[');
-                out.extend_from_slice(c.encode_utf8(&mut buf).as_bytes());
-                out.extend_from_slice(others.as_bytes());
-                out.push(b']');
-                out.extend_from_slice(DECOMPOSED_ACCENTS.as_bytes());
-            }
-            None => regex_escape(&mut out, c.encode_utf8(&mut buf).as_bytes()),
+        let others = table.get(&c);
+        let parts = own_letter_parts(c);
+        if others.is_none() && parts.is_none() {
+            regex_escape(&mut out, c.encode_utf8(&mut buf).as_bytes());
+            continue;
         }
+        if parts.is_some() {
+            out.push(b'(');
+        }
+        out.push(b'[');
+        out.extend_from_slice(c.encode_utf8(&mut buf).as_bytes());
+        out.extend_from_slice(others.map_or("", String::as_str).as_bytes());
+        out.push(b']');
+        if let Some((base, mark)) = parts {
+            let spelled: String = (std::iter::once(base).chain(base.to_uppercase())).collect();
+            out.extend_from_slice(format!("|[{spelled}]{mark})").as_bytes());
+        }
+        out.extend_from_slice(DECOMPOSED_ACCENTS.as_bytes());
     }
     String::from_utf8(out).expect("escaping adds only ASCII")
 }
@@ -751,7 +759,15 @@ fn run_engines(
                 limit: q.limit - found.len(),
                 ..q.clone()
             };
-            let hits = collect_where(cmd, &part, cancel, admit.clone(), stale.clone());
+            // A later pass repeats earlier hits; they must not count against its limit.
+            let fresh: Admit = match seen.is_empty() {
+                true => admit.clone(),
+                false => {
+                    let (had, admit) = (seen.clone(), admit.clone());
+                    Arc::new(move |p: &Path| !had.contains(p) && admit(p))
+                }
+            };
+            let hits = collect_where(cmd, &part, cancel, fresh, stale.clone());
             found.extend(hits.into_iter().filter(|p| seen.insert(p.clone())));
         }
         if found.is_empty() {
@@ -1376,6 +1392,32 @@ u@h:/ /home/u nfs rw 0 0
     }
 
     #[test]
+    fn a_decomposed_cyrillic_letter_is_found_by_either_spelling_and_not_by_its_base() {
+        let regex = |re: &str, name: &str| regex::Regex::new(re).unwrap().is_match(name);
+        let found = |text: &str, name: &str| {
+            let query = Query {
+                text: text.into(),
+                ..q("/home/u (1)", None)
+            };
+            let path = Path::new("/home/u (1)").join(name);
+            regex(&patterns(text).0, name) && keep(&query, &path)
+        };
+        for (letters, names) in [
+            (["йод", "и\u{306}од"], ["йод.txt", "и\u{306}од.txt"]),
+            (["ёж", "е\u{308}ж"], ["Ёж.txt", "Е\u{308}ж.txt"]),
+        ] {
+            for text in letters {
+                for name in names {
+                    assert!(found(text, name), "{text:?} finds {name:?}");
+                }
+            }
+        }
+        for name in ["йод.txt", "и\u{306}од.txt"] {
+            assert!(!found("иод", name), "иод finds no {name:?}");
+        }
+    }
+
+    #[test]
     fn a_name_search_finds_accented_names_from_bare_letters_unless_it_matches_case() {
         let matches = |re: &str, name: &str| regex::Regex::new(re).unwrap().is_match(name);
         let (fd, plocate, folder) = patterns("odegaard");
@@ -1498,6 +1540,37 @@ u@h:/ /home/u nfs rw 0 0
         );
         query.scan = false;
         assert_eq!(run(&query), [plain], "without a scan, the index alone");
+    }
+
+    #[test]
+    fn a_scan_s_repeats_of_index_hits_leave_its_limit_to_new_names() {
+        let t = tempfile::tempdir().unwrap();
+        let root = t.path();
+        let (plain, accented) = (root.join("odegaard 1"), root.join("Ödegaard 2"));
+        std::fs::write(&plain, "x").unwrap();
+        std::fs::write(&accented, "x").unwrap();
+        let script = format!(
+            r#"case " $* " in *" --regex "*) printf '%s\n%s\n' '{0}' '{1}';; *) echo '{0}';; esac"#,
+            plain.display(),
+            accented.display(),
+        );
+        let engines = [Engine::Plocate(
+            tool(root, "plocate", &script),
+            SystemTime::now(),
+        )];
+        let query = Query {
+            text: "odegaard".into(),
+            limit: 2,
+            ..q(&root.to_string_lossy(), None)
+        };
+        let found = run_engines(
+            &engines,
+            &query,
+            &AtomicBool::new(false),
+            Arc::new(|_| true),
+            b"",
+        );
+        assert_eq!(found, [plain, accented]);
     }
 
     #[test]
