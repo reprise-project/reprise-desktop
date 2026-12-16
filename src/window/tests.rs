@@ -4367,3 +4367,264 @@ fn a_half_snapped_frame_switch_keeps_its_zone() {
         "the zone still holds the window"
     );
 }
+
+#[test]
+fn a_minimized_window_closed_from_outside_comes_up_when_its_save_box_maps() {
+    use crate::menuview::MenuKind;
+    use crate::winmenu::WindowMenuRow;
+    use reprisebus::tray::WindowAct;
+    const EDITOR: i32 = i32::MAX - 917;
+    const TASKMGR: i32 = i32::MAX - 918;
+    #[derive(Debug, Clone, Copy)]
+    enum Ask {
+        EndTask,
+        EndTaskByProcess,
+        Close,
+        WindowMenuClose,
+    }
+    let mut h = crate::harness::Harness::new();
+    h.output("o", 800, 600);
+    let mut editor = h.connect_as(EDITOR);
+    let mut taskmgr = h.connect_as(TASKMGR);
+    let main = h.map_toplevel(&mut editor, "notepad", 300, 200);
+    let tm = h.map_toplevel(&mut taskmgr, "taskmgr", 300, 200);
+    for ask in [
+        Ask::EndTask,
+        Ask::EndTaskByProcess,
+        Ask::Close,
+        Ask::WindowMenuClose,
+    ] {
+        h.state.set_minimized(main.id, true);
+        h.state.focus_window(tm.id);
+        h.roundtrip(&mut editor);
+        match ask {
+            Ask::EndTask => {
+                assert!(h.state.task_window(main.id.raw(), WindowAct::EndTask, None));
+            }
+            Ask::EndTaskByProcess => assert_eq!(h.state.end_task_windows(&[EDITOR], None), 1),
+            Ask::Close => assert!(h.state.task_window(main.id.raw(), WindowAct::Close, None)),
+            Ask::WindowMenuClose => {
+                h.state.open_window_menu(main.id, (10, 590), true);
+                let close = match &h.state.menus[0].kind {
+                    MenuKind::Window { rows, .. } => {
+                        rows.iter().position(|r| *r == Some(WindowMenuRow::Close))
+                    }
+                    _ => None,
+                };
+                h.state
+                    .menu_activate(0, close.expect("the window menu's Close"));
+            }
+        }
+        h.roundtrip(&mut editor);
+        assert!(
+            h.state.win(main.id).expect("the editor").minimized,
+            "{ask:?}: the window stays down until its program answers"
+        );
+        let save = h.map_modal(&mut editor, "notepad", main, (200, 100));
+        assert!(
+            !h.state.win(main.id).expect("the editor").minimized,
+            "{ask:?}: it comes up"
+        );
+        assert_eq!(
+            h.state.focused,
+            Some(save.id),
+            "{ask:?}: the save box has the keys"
+        );
+        assert_eq!(
+            stacking(&h).last(),
+            Some(&save.id),
+            "{ask:?}: the save box is on top"
+        );
+        assert!(
+            above(&h, main.id, tm.id),
+            "{ask:?}: the window is over Task Manager"
+        );
+        editor.destroy(save);
+        h.roundtrip(&mut editor);
+    }
+}
+
+#[test]
+fn close_group_on_minimized_windows_that_close_without_asking_brings_none_up() {
+    use crate::menuview::MenuKind;
+    use crate::taskbar::WindowListRow;
+    let mut config = crate::config::Config::default();
+    config.taskbar.pinned = false;
+    config.taskbar.buttons = crate::config::TaskbarButtons::Combine;
+    let mut h = crate::harness::Harness::with_config(config);
+    h.output("TEST-1", 1024, 768);
+    let mut c = h.connect();
+    let ws = [0; 3].map(|_| h.map_toplevel(&mut c, "test.app", 300, 200));
+    let other = h.map_toplevel(&mut c, "test.other", 300, 200);
+    for w in ws {
+        h.state.set_minimized(w.id, true);
+    }
+    h.state.focus_window(other.id);
+    let tree = h.state.bars[0].tree;
+    let i = (h.state.bars[0].slots.iter())
+        .position(|s| s.windows.len() == 3)
+        .expect("one button holds the three windows");
+    h.state.open_window_list(tree, i);
+    let close = match &h.state.menus[0].kind {
+        MenuKind::WindowList { rows, .. } => {
+            rows.iter().position(|r| *r == Some(WindowListRow::Close))
+        }
+        _ => None,
+    };
+    h.state
+        .menu_activate(0, close.expect("the window list's Close Group"));
+    h.roundtrip(&mut c);
+    assert_eq!(c.side.closes.len(), 3, "each is asked to close");
+    for w in ws {
+        assert!(
+            h.state.win(w.id).expect("the window").minimized,
+            "{w:?} stays down"
+        );
+    }
+    assert_eq!(h.state.focused, Some(other.id), "the keyboard stays put");
+}
+
+#[test]
+fn the_save_box_of_a_hidden_tab_closed_from_outside_brings_the_tab_up() {
+    use reprisebus::tray::WindowAct;
+    let mut h = crate::harness::Harness::new();
+    h.output("TEST-1", 1024, 768);
+    let mut c = h.connect();
+    let a = h.map_toplevel(&mut c, "test.a", 500, 300);
+    let b = h.map_toplevel(&mut c, "test.b", 500, 300);
+    h.state.join_tabs(b.id, a.id, usize::MAX, false);
+    h.state.select_tab(a.id);
+    h.roundtrip(&mut c);
+    assert!(h.state.win(b.id).expect("the tab").tab_hidden);
+    assert!(h.state.task_window(b.id.raw(), WindowAct::Close, None));
+    h.roundtrip(&mut c);
+    let save = h.map_modal(&mut c, "test.b", b, (200, 100));
+    assert!(
+        !h.state.win(b.id).expect("the tab").tab_hidden,
+        "its tab is picked"
+    );
+    assert!(
+        h.state
+            .scene
+            .enabled(h.state.win(save.id).expect("the box").tree)
+    );
+    assert_eq!(h.state.focused, Some(save.id), "the save box has the keys");
+}
+
+#[test]
+fn a_key_into_the_shown_tab_after_a_close_keeps_the_closed_tabs_box_hidden() {
+    use reprisebus::tray::WindowAct;
+    const KEY_A: u32 = 30;
+    let mut h = crate::harness::Harness::new();
+    h.output("TEST-1", 1024, 768);
+    let mut c = h.connect();
+    let a = h.map_toplevel(&mut c, "test.a", 500, 300);
+    let b = h.map_toplevel(&mut c, "test.b", 500, 300);
+    h.state.join_tabs(b.id, a.id, usize::MAX, false);
+    h.state.select_tab(a.id);
+    h.roundtrip(&mut c);
+    assert_eq!(h.state.focused, Some(a.id));
+    assert!(h.state.task_window(b.id.raw(), WindowAct::Close, None));
+    h.roundtrip(&mut c);
+    h.key(KEY_A, true);
+    h.key(KEY_A, false);
+    let save = h.map_modal(&mut c, "test.b", b, (200, 100));
+    assert_eq!(
+        h.state.focused,
+        Some(a.id),
+        "the tab typed in keeps the keyboard"
+    );
+    assert!(
+        !h.state.win(a.id).expect("the tab").tab_hidden,
+        "and stays shown"
+    );
+    assert!(h.state.win(b.id).expect("the tab").tab_hidden);
+    assert!(
+        !h.state
+            .scene
+            .enabled(h.state.win(save.id).expect("the box").tree)
+    );
+    assert!(
+        h.state.win(b.id).expect("the tab").attention.is_some(),
+        "its button asks"
+    );
+}
+
+#[test]
+fn close_group_brings_up_each_minimized_window_of_one_program_that_answers() {
+    use crate::menuview::MenuKind;
+    use crate::taskbar::WindowListRow;
+    let mut config = crate::config::Config::default();
+    config.taskbar.pinned = false;
+    config.taskbar.buttons = crate::config::TaskbarButtons::Combine;
+    let mut h = crate::harness::Harness::with_config(config);
+    h.output("TEST-1", 1024, 768);
+    let mut c = h.connect();
+    let ws = [0; 2].map(|_| h.map_toplevel(&mut c, "test.app", 300, 200));
+    let other = h.map_toplevel(&mut c, "test.other", 300, 200);
+    for w in ws {
+        h.state.set_minimized(w.id, true);
+    }
+    h.state.focus_window(other.id);
+    let tree = h.state.bars[0].tree;
+    let i = (h.state.bars[0].slots.iter())
+        .position(|s| s.windows.len() == 2)
+        .expect("one button holds both windows");
+    h.state.open_window_list(tree, i);
+    let close = match &h.state.menus[0].kind {
+        MenuKind::WindowList { rows, .. } => {
+            rows.iter().position(|r| *r == Some(WindowListRow::Close))
+        }
+        _ => None,
+    };
+    h.state
+        .menu_activate(0, close.expect("the window list's Close Group"));
+    h.roundtrip(&mut c);
+    for w in ws {
+        let save = h.map_modal(&mut c, "test.app", w, (200, 100));
+        assert!(
+            !h.state.win(w.id).expect("the window").minimized,
+            "{w:?} comes up"
+        );
+        let tree = h.state.win(save.id).expect("the box").tree;
+        assert!(h.state.scene.enabled(tree), "{w:?}'s box shows");
+    }
+}
+
+#[test]
+fn the_save_box_of_a_minimized_window_on_another_desktop_brings_it_up_there() {
+    const EDITOR: i32 = i32::MAX - 927;
+    const TASKMGR: i32 = i32::MAX - 928;
+    let config = crate::config::Config {
+        base: repriseconf::config::Config {
+            workspaces: 2,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let mut h = crate::harness::Harness::with_config(config);
+    h.output("TEST-1", 1024, 768);
+    let mut editor = h.connect_as(EDITOR);
+    let mut taskmgr = h.connect_as(TASKMGR);
+    let main = h.map_toplevel(&mut editor, "notepad", 300, 200);
+    let tm = h.map_toplevel(&mut taskmgr, "taskmgr", 300, 200);
+    h.state.move_to_desktop(&[main.id], 1);
+    h.state.set_minimized(main.id, true);
+    h.state.focus_window(tm.id);
+    assert_eq!(h.state.end_task_windows(&[EDITOR], None), 1);
+    h.roundtrip(&mut editor);
+    let save = h.map_modal(&mut editor, "notepad", main, (200, 100));
+    assert_eq!(
+        h.state.desktops.current, 0,
+        "the view stays on Task Manager's desktop"
+    );
+    assert_eq!(h.state.focused, Some(tm.id), "Task Manager keeps the keys");
+    assert!(
+        !h.state.win(main.id).expect("the editor").minimized,
+        "restored on its desktop"
+    );
+    assert!(
+        h.state.win(save.id).expect("the box").attention.is_some(),
+        "the box asks"
+    );
+}

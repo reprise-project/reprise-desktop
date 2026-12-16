@@ -442,7 +442,7 @@ impl State {
             }
             R::SetFullscreen { .. } | R::UnsetFullscreen => {}
             R::Activate { .. } | R::UnsetMinimized => self.activate_listed(w),
-            R::Close => self.close(w),
+            R::Close => self.close_from_outside(&[w]),
             _ => {}
         }
     }

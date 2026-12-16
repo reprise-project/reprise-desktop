@@ -260,9 +260,7 @@ impl State {
             }
             JumpRow::Close => {
                 self.leave_bar_keys_for(&windows);
-                for w in windows {
-                    self.close(w);
-                }
+                self.close_from_outside(&windows);
             }
             JumpRow::MoveToMenu => {}
             JumpRow::MoveTo(n) => self.move_to_desktop(&windows, n),

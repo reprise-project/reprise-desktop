@@ -224,9 +224,7 @@ impl State {
             }
             WindowListRow::Close => {
                 self.leave_bar_keys_for(&live);
-                for w in live {
-                    self.close(w);
-                }
+                self.close_from_outside(&live);
             }
             WindowListRow::MoveToMenu | WindowListRow::RecentMenu => {}
             WindowListRow::MoveTo(n) => self.move_to_desktop(&live, n),

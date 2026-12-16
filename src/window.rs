@@ -365,6 +365,8 @@ pub struct Window {
     pub activate_on_map: Option<crate::activation::Ask>,
     /// The launch that let this window take focus at map, returned if it withdraws still focused.
     pub launch: Option<crate::mapfocus::Launch>,
+    /// The close last asked from outside it while mapped ([`State::note_close_asked`]).
+    pub close_asked: Option<crate::mapfocus::Handover>,
     /// It has held the keyboard since it last mapped; the keyboard falls back to a sticky note
     /// only then.
     pub had_keyboard: bool,

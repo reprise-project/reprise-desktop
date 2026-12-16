@@ -236,7 +236,7 @@ impl State {
             WindowMenuRow::MiniView => crate::miniview::toggle(self, w),
             WindowMenuRow::Close => {
                 self.leave_bar_keys_for(&[w]);
-                self.close(w);
+                self.close_from_outside(&[w]);
             }
             WindowMenuRow::AllDesktops => {
                 let on = !self.win(self.home(w)).is_some_and(|h| h.sticky);

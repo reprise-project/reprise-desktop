@@ -153,6 +153,7 @@ impl State {
             urgent: false,
             activate_on_map: None,
             launch: None,
+            close_asked: None,
             had_keyboard: false,
             layout: None,
             desktop: 0,
@@ -169,6 +170,15 @@ impl State {
 
     pub fn close(&mut self, w: WindowId) {
         self.ask_close(w, true);
+    }
+
+    /// Closes `ws` for a user who asked from outside them, so the box a program answers with
+    /// comes up ([`State::note_close_asked`]). End Task notes its own closes.
+    pub(crate) fn close_from_outside(&mut self, ws: &[WindowId]) {
+        for &w in ws {
+            self.note_close_asked(w);
+            self.close(w);
+        }
     }
 
     /// Asks `w` to close and pings its client; with `end_program`, one not answering gets End
@@ -567,6 +577,14 @@ impl State {
         if here && !self.desktop_locked() && asked {
             self.restore_owners(w);
         }
+        // The box answering a close from outside brings up the owners it would map hidden under
+        // (on another desktop, there); under the lock their task button asks instead.
+        if self.minimized_along_chain(w) && self.answers_close(w) {
+            match self.desktop_locked() {
+                true => self.ask_attention(self.home(w)),
+                false => self.reveal_owners(w),
+            }
+        }
         let shown = here && !self.minimized_along_chain(w);
         if let Some(tree) = self.win(w).map(|x| x.tree) {
             self.scene.set_enabled(tree, shown);
@@ -822,6 +840,7 @@ impl State {
         let departing = frame.and_then(|f| self.departure(w, f));
         if let Some(win) = self.win_mut(w) {
             win.last_frame = frame;
+            win.close_asked = None;
         }
         self.remember_window(w, true);
         self.remember_file_dialog(w, false);

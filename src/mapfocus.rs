@@ -142,8 +142,8 @@ pub fn give_back(launch: Launch, turns: u64) {
 /// place: the box a program puts up once the one before it is answered.
 pub const HANDOVER: Duration = Duration::from_secs(1);
 
-/// How long after Task Manager asks a window to close a window of its program maps with the
-/// keyboard: the save prompt it answers with.
+/// How long after a close asked from outside a window (`State::note_close_asked`) a window of
+/// its program maps with the keyboard: the save prompt it answers with.
 pub const CLOSE_ANSWER: Duration = Duration::from_secs(5);
 
 /// A window that left while it had the keyboard, or was asked to close from another window

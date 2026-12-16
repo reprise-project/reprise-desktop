@@ -1146,10 +1146,7 @@ impl State {
                 self.activate_listed(w);
                 self.set_maximized(w, true);
             }
-            WindowAct::Close => {
-                self.note_close_asked(w);
-                self.close(w);
-            }
+            WindowAct::Close => self.close_from_outside(&[w]),
             // The windows `w` owns first, as [`State::end_task_windows`] orders them.
             WindowAct::EndTask => {
                 for x in self.owned_by_own_process(w).into_iter().chain([w]) {

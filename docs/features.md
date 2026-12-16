@@ -30,7 +30,7 @@ Drop one title bar onto another, held there a moment, to group windows as tabs (
 
 Window rules (Settings > Window Rules) match by app ID and title to set size, position, screen, desktop, state or tab group. Picture-in-picture videos stay on top on every desktop unless a rule overrides them. The built-in rule knows the browsers' English window titles; for a browser in another language, add a rule with its title (`config.example.toml` shows one).
 
-`Super+C` centres a window, `Super+Shift+B` toggles its frame, and `Esc` cancels a drag. Unresponsive windows trigger End Program when closed (Task Manager's `End Task` offers its own `End Now` instead). Modal dialogs keep focus above their parent family, new windows do not steal focus ([security.md](security.md#focus)), and `[effects]` controls window and menu animations.
+`Super+C` centres a window, `Super+Shift+B` toggles its frame, and `Esc` cancels a drag. Unresponsive windows trigger End Program when closed (Task Manager's `End Task` offers its own `End Now` instead). A close asked from outside a minimized window or hidden tab (Task Manager, a task button's menu, window list, jump list or thumbnail, a taskbar client) brings it back when its program answers with a question, such as a save prompt; a window that closes without asking stays down. Modal dialogs keep focus above their parent family, new windows do not steal focus ([security.md](security.md#focus)), and `[effects]` controls window and menu animations.
 
 ## Snapping
 
