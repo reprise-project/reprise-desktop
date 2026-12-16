@@ -70,8 +70,9 @@ impl SettingsApp {
     pub(crate) fn rescan(&mut self) {
         let units = self.session_units.clone();
         let home = self.autostart_home.clone();
+        let config_dirs = self.autostart_config_dirs.clone();
         let scan = move || {
-            let mut entries = reprisefs::autostart::scan(&reprisexdg::config_dirs(), &home);
+            let mut entries = reprisefs::autostart::scan(&config_dirs, &home);
             // An entry a unit of the session starts is not listed: its check could not stop the
             // unit.
             entries.retain(|e| {
@@ -424,7 +425,7 @@ impl SettingsApp {
             writes.autostart = Some(Autostart {
                 dir: self.user_autostart(),
                 desktops: self.desktops.clone(),
-                config_dirs: reprisexdg::config_dirs(),
+                config_dirs: self.autostart_config_dirs.clone(),
                 moved,
             });
         }

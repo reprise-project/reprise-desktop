@@ -1,8 +1,9 @@
 //! Settings' worker for the files under home, which may lie on a network mount that stopped
 //! answering, the reads it hands the loop late (config.toml, the theme folders, the autostart
 //! folders, the Cursor page's pointers, the proxy file, the Quick Launch folder and the programs'
-//! desktop entries, for their names and for Startup's Add...), and the writes nothing waits for
-//! (the state file, Forget's removal), which a close holds for up to its wait.
+//! desktop entries, for their names and for Startup's Add...), Startup's Add... itself, and the
+//! writes nothing waits for (the state file, Forget's removal), which a close holds for up to its
+//! wait.
 
 use crate::SettingsApp;
 use crate::cursors::Pointers;
@@ -59,6 +60,8 @@ pub(crate) struct LateReads {
     pub(crate) app_names: Late<HashMap<String, String>>,
     /// The programs Startup's Add... offers, each with its desktop entry.
     pub(crate) startup_programs: Late<Vec<(Program, PathBuf)>>,
+    /// The file Startup's Add... added, and whether it was.
+    pub(crate) startup_added: Late<(PathBuf, std::io::Result<()>)>,
 }
 
 /// Writes on home the loop did not wait for, until they land.
@@ -394,6 +397,10 @@ impl SettingsApp {
         }
         if let Some(programs) = take(&self.late.startup_programs) {
             self.startup_programs_landed(programs);
+            changed = true;
+        }
+        if let Some((path, added)) = take(&self.late.startup_added) {
+            self.startup_added(&path, added);
             changed = true;
         }
         changed

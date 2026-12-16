@@ -182,6 +182,12 @@ cups-add-unfinished =
         [yes] { $name } was added, but the password prompt was closed before it was set up, so it may be shared, paused or not accepting documents.
        *[no] { $name } was added, but it may be shared, paused or not accepting documents: { $why }
     }
+cups-add-skipped =
+    { $skipped ->
+        [default] { $unfinished } It was not set as the default printer.
+        [test] { $unfinished } Its test page was not printed.
+       *[both] { $unfinished } It was not set as the default printer, and its test page was not printed.
+    }
 cups-refused-status = CUPS refused the request (status 0x{ $code }).
 cups-unreadable-reply = CUPS sent a reply Reprise cannot read ({ $why }).
 cups-test-page-unreadable = The test page could not be read ({ $path }: { $why }).

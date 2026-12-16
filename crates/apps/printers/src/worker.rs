@@ -566,18 +566,33 @@ impl State {
                 self.poster
                     .post(Msg::Added(r.clone().map(|_| name.clone())));
                 if let Ok(cups::Added::Unfinished(why)) = r {
+                    let unfinished = tr!(
+                        "cups-add-unfinished",
+                        name = name.as_str(),
+                        dismissed = if why == cups::Error::Dismissed {
+                            "yes"
+                        } else {
+                            "no"
+                        },
+                        why = why.text()
+                    );
+                    let skipped = match (*default, *test_page) {
+                        (false, false) => None,
+                        (true, false) => Some("default"),
+                        (false, true) => Some("test"),
+                        (true, true) => Some("both"),
+                    };
+                    let body = match skipped {
+                        Some(skipped) => tr!(
+                            "cups-add-skipped",
+                            unfinished = unfinished,
+                            skipped = skipped
+                        ),
+                        None => unfinished,
+                    };
                     self.poster.post(Msg::Failed {
                         title: title(&cmd),
-                        body: tr!(
-                            "cups-add-unfinished",
-                            name = name.as_str(),
-                            dismissed = if why == cups::Error::Dismissed {
-                                "yes"
-                            } else {
-                                "no"
-                            },
-                            why = why.text()
-                        ),
+                        body,
                         printer: Some(name),
                     });
                 }
@@ -1070,52 +1085,71 @@ mod tests {
     }
 
     #[test]
-    fn an_add_left_unfinished_closes_the_wizard_and_says_what_may_be_left() {
+    fn an_add_left_unfinished_closes_the_wizard_and_says_what_may_be_left_and_what_was_skipped() {
         use crate::cups::tests::{FakeCupsd, refused};
         use crate::pkhelper::fake::Fake;
-        let cupsd = FakeCupsd::start(|_| refused(0x0403));
-        let (poster, rx) = Poster::channel(repriseapp::Waker::noop());
-        let mut st = State {
-            client: Client {
-                helper: std::sync::Arc::new(Fake {
-                    installed: true,
-                    answer: Some(cups::Error::Dismissed),
-                    answer_from: 1,
-                    ..Fake::default()
-                }),
-                ..cupsd.client()
-            },
-            poster,
-            last: None,
-            jobs: Jobs::default(),
-            watching: false,
-            listening: false,
-            lease: None,
-            drowned: None,
-            network: None,
-            pdfs: pdfout::Finder::default(),
-        };
-        st.handle(Cmd::Add {
-            printer: NewPrinter {
-                name: "Lab".into(),
-                device_uri: "cups-pdf:/".into(),
-                driver: cups::Driver::Everywhere,
-                info: String::new(),
-                location: String::new(),
-            },
-            default: false,
-            test_page: false,
-        });
-        let posted: Vec<Msg> = rx.try_iter().collect();
-        let [Msg::Added(Ok(name)), Msg::Failed { body, printer, .. }] = posted.as_slice() else {
-            panic!("the add then a box, got {posted:?}");
-        };
-        assert_eq!((name.as_str(), printer.as_deref()), ("Lab", Some("Lab")));
-        assert_eq!(
-            body,
-            "Lab was added, but the password prompt was closed before it was set up, so it may be \
-             shared, paused or not accepting documents."
-        );
+        let left = "Lab was added, but the password prompt was closed before it was set up, so it \
+                    may be shared, paused or not accepting documents.";
+        let cases = [
+            (false, false, String::new()),
+            (
+                true,
+                false,
+                " It was not set as the default printer.".into(),
+            ),
+            (false, true, " Its test page was not printed.".into()),
+            (
+                true,
+                true,
+                " It was not set as the default printer, and its test page was not printed.".into(),
+            ),
+        ];
+        for (default, test_page, skipped) in cases {
+            let cupsd = FakeCupsd::start(|_| refused(0x0403));
+            let (poster, rx) = Poster::channel(repriseapp::Waker::noop());
+            let mut st = State {
+                client: Client {
+                    helper: std::sync::Arc::new(Fake {
+                        installed: true,
+                        answer: Some(cups::Error::Dismissed),
+                        answer_from: 1,
+                        ..Fake::default()
+                    }),
+                    ..cupsd.client()
+                },
+                poster,
+                last: None,
+                jobs: Jobs::default(),
+                watching: false,
+                listening: false,
+                lease: None,
+                drowned: None,
+                network: None,
+                pdfs: pdfout::Finder::default(),
+            };
+            st.handle(Cmd::Add {
+                printer: NewPrinter {
+                    name: "Lab".into(),
+                    device_uri: "cups-pdf:/".into(),
+                    driver: cups::Driver::Everywhere,
+                    info: String::new(),
+                    location: String::new(),
+                },
+                default,
+                test_page,
+            });
+            let posted: Vec<Msg> = rx.try_iter().collect();
+            let [Msg::Added(Ok(name)), Msg::Failed { body, printer, .. }] = posted.as_slice()
+            else {
+                panic!("the add then a box, got {posted:?}");
+            };
+            assert_eq!((name.as_str(), printer.as_deref()), ("Lab", Some("Lab")));
+            assert_eq!(
+                body,
+                &format!("{left}{skipped}"),
+                "default {default}, test page {test_page}"
+            );
+        }
     }
 
     #[test]

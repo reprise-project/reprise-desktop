@@ -44,8 +44,8 @@ pub(crate) fn startable(
     programs
 }
 
-/// The desktop id `path` has under one of the applications folders `dirs`: `kde4/foo.desktop`
-/// is `kde4-foo.desktop`.
+/// The desktop id `path` has under one of the applications folders `dirs`: `games/foo.desktop`
+/// is `games-foo.desktop`.
 pub(crate) fn id_under(dirs: &[PathBuf], path: &Path) -> Option<DesktopId> {
     dirs.iter().find_map(|d| {
         let parts: Option<Vec<&str>> = (path.strip_prefix(d).ok()?.components())
@@ -61,7 +61,8 @@ impl SettingsApp {
     pub(crate) fn open_startup_chooser(&mut self) {
         let dirs = self.app_dirs.clone();
         let user = self.user_autostart();
-        let read = move || startable(&dirs, &user, &reprisexdg::config_dirs());
+        let config_dirs = self.autostart_config_dirs.clone();
+        let read = move || startable(&dirs, &user, &config_dirs);
         match self.ask_home("startup-programs", |l| &l.startup_programs, read) {
             Some(programs) => self.offer_startup(programs),
             None => {
@@ -106,10 +107,24 @@ impl SettingsApp {
     }
 
     /// `path`, a desktop entry or a program file, joins the user's autostart folder under `id`,
-    /// else its file's stem.
+    /// else its file's stem, on [`SettingsApp::home`]; an add past its wait is taken in by
+    /// [`SettingsApp::startup_added`] when it lands.
     pub(crate) fn add_startup(&mut self, path: &Path, id: Option<&DesktopId>) {
-        let config_dirs = reprisexdg::config_dirs();
-        if let Err(e) = autostart::add(&self.user_autostart(), path, id, &config_dirs) {
+        let user = self.user_autostart();
+        let config_dirs = self.autostart_config_dirs.clone();
+        let (path, id) = (path.to_path_buf(), id.cloned());
+        let add = move || {
+            let added = autostart::add(&user, &path, id.as_ref(), &config_dirs).map(drop);
+            (path, added)
+        };
+        if let Some((path, added)) = self.ask_home("startup-add", |l| &l.startup_added, add) {
+            self.startup_added(&path, added);
+        }
+    }
+
+    /// The add of `path` landed: a failure says why, and the list is read again.
+    pub(crate) fn startup_added(&mut self, path: &Path, added: std::io::Result<()>) {
+        if let Err(e) = added {
             log::warn!("add {}: {e}", path.display());
             self.fail(&tr!(
                 "filepick-cannot-add",

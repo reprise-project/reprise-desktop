@@ -2413,14 +2413,25 @@ fn chooser_names(a: &SettingsApp) -> Vec<String> {
 /// An applications folder under `dir` holding Notepad, Calculator and, in a subfolder, Foo Tool.
 fn startup_programs(dir: &Path) -> PathBuf {
     let apps = dir.join("applications");
-    std::fs::create_dir_all(apps.join("kde4")).expect("mkdir");
+    std::fs::create_dir_all(apps.join("games")).expect("mkdir");
     let entry = |name: &str, exec: &str| {
         format!("[Desktop Entry]\nType=Application\nName={name}\nExec={exec}\n")
     };
     let write = |path: PathBuf, text: String| std::fs::write(path, text).expect("write");
     write(apps.join("notepad.desktop"), entry("Notepad", "notepad %F"));
     write(apps.join("calc.desktop"), entry("Calculator", "calc"));
-    write(apps.join("kde4/foo.desktop"), entry("Foo Tool", "foo"));
+    write(apps.join("games/foo.desktop"), entry("Foo Tool", "foo"));
+    apps
+}
+
+/// Points Startup at folders under `dir` alone: [`startup_programs`] for the installed programs,
+/// `dir/autostart` for the user's and `dir/xdg/autostart` for the system's. The applications
+/// folder.
+fn startup_files(a: &mut SettingsApp, dir: &Path) -> PathBuf {
+    let apps = startup_programs(dir);
+    a.app_dirs = vec![apps.clone()];
+    a.autostart_home = dir.to_path_buf();
+    a.autostart_config_dirs = vec![dir.join("xdg")];
     apps
 }
 
@@ -2430,8 +2441,7 @@ fn startup_add_offers_the_programs_startup_lacks_and_adds_the_one_picked() {
     let mut ctx = test_ctx();
     ctx.size = (1920, 1080);
     let dir = tmp("startup-chooser-files");
-    a.app_dirs = vec![startup_programs(&dir)];
-    a.autostart_home = dir.clone();
+    startup_files(&mut a, &dir);
     a.open_page(Page::Startup, None);
     a.event(MAIN, Event::Resized, &mut ctx);
     sample_startup(&mut a);
@@ -2443,9 +2453,16 @@ fn startup_add_offers_the_programs_startup_lacks_and_adds_the_one_picked() {
         "[Desktop Entry]\nHidden=true\n",
     )
     .expect("write");
+    // A system entry starts Notepad.
+    std::fs::create_dir_all(dir.join("xdg/autostart")).expect("mkdir");
+    std::fs::write(
+        dir.join("xdg/autostart/notepad.desktop"),
+        "[Desktop Entry]\nType=Application\nName=Notepad\nExec=notepad\n",
+    )
+    .expect("write");
     let add = point_in(&a, &ctx, pages::ADD, |_| true);
     click_at(&mut a, &mut ctx, add, 1000);
-    assert_eq!(chooser_names(&a), ["Foo Tool", "Notepad"]);
+    assert_eq!(chooser_names(&a), ["Foo Tool"]);
     let title = |a: &SettingsApp| {
         let kid = a.children().into_iter().find(|k| k.id == CHOOSER_WIN);
         kid.map(|k| k.title)
@@ -2457,12 +2474,12 @@ fn startup_add_offers_the_programs_startup_lacks_and_adds_the_one_picked() {
     a.event(CHOOSER_WIN, enter, &mut ctx);
     assert!(a.chooser.is_none(), "OK closes the chooser");
     assert_eq!(
-        std::fs::read_to_string(dir.join("autostart/kde4-foo.desktop")).ok(),
+        std::fs::read_to_string(dir.join("autostart/games-foo.desktop")).ok(),
         Some("[Desktop Entry]\nType=Application\nName=Foo Tool\nExec=foo\n".into()),
         "Foo Tool's entry is in autostart under its desktop id"
     );
     assert!(
-        a.entries.iter().any(|e| e.id == "kde4-foo"),
+        a.entries.iter().any(|e| e.id == "games-foo"),
         "Startup lists the entry from the folder it was written to"
     );
 }
@@ -2471,12 +2488,57 @@ fn startup_add_offers_the_programs_startup_lacks_and_adds_the_one_picked() {
 fn startup_browse_adds_an_entry_from_an_applications_subfolder_under_its_desktop_id() {
     let mut a = app("startup-browse");
     let dir = tmp("startup-browse-files");
-    let apps = startup_programs(&dir);
-    a.app_dirs = vec![apps.clone()];
-    a.autostart_home = dir.clone();
-    a.browsed_startup(&apps.join("kde4/foo.desktop"));
-    assert!(dir.join("autostart/kde4-foo.desktop").is_file());
+    let apps = startup_files(&mut a, &dir);
+    a.browsed_startup(&apps.join("games/foo.desktop"));
+    assert!(dir.join("autostart/games-foo.desktop").is_file());
     assert!(!dir.join("autostart/foo.desktop").exists());
+}
+
+/// Wakes `a` until `done`, failing with `what` past 30 s.
+fn startup_wake_until(a: &mut SettingsApp, what: &str, done: impl Fn(&SettingsApp) -> bool) {
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    while !done(a) {
+        assert!(std::time::Instant::now() < until, "{what}");
+        a.wake();
+        std::thread::yield_now();
+    }
+}
+
+#[test]
+fn startup_add_on_a_stuck_home_writes_nothing_on_the_loop_and_lists_the_entry_once_it_lands() {
+    let mut a = app("startup-add-stuck");
+    let dir = tmp("startup-add-stuck-files");
+    let apps = startup_files(&mut a, &dir);
+    let go = super::dead_home::stop_home(&mut a);
+    a.browsed_startup(&apps.join("games/foo.desktop"));
+    assert!(
+        !dir.join("autostart/games-foo.desktop").exists(),
+        "the add waits for home"
+    );
+
+    go.send(()).expect("release");
+    startup_wake_until(&mut a, "the add never landed", |a| {
+        a.entries.iter().any(|e| e.id == "games-foo")
+    });
+    assert!(dir.join("autostart/games-foo.desktop").is_file());
+}
+
+#[test]
+fn startup_add_that_fails_on_a_stuck_home_says_why_once_it_lands() {
+    let mut a = app("startup-add-fails");
+    let dir = tmp("startup-add-fails-files");
+    let apps = startup_files(&mut a, &dir);
+    let gone = apps.join("gone.desktop");
+    let said = |a: &SettingsApp| {
+        let shown = gone.display().to_string();
+        a.error.boxes().any(|b| b.fields.text.contains(&shown))
+    };
+    let go = super::dead_home::stop_home(&mut a);
+    a.browsed_startup(&gone);
+    assert!(!said(&a), "nothing is said before the add lands");
+
+    go.send(()).expect("release");
+    startup_wake_until(&mut a, "the failed add was never said", said);
 }
 
 #[test]
@@ -2485,8 +2547,7 @@ fn startup_add_greys_until_a_late_programs_read_lands() {
     let mut ctx = test_ctx();
     ctx.size = (1920, 1080);
     let dir = tmp("startup-slow-files");
-    a.app_dirs = vec![startup_programs(&dir)];
-    a.autostart_home = dir.clone();
+    startup_files(&mut a, &dir);
     a.open_page(Page::Startup, None);
     a.event(MAIN, Event::Resized, &mut ctx);
     let add_live = |a: &SettingsApp| {
