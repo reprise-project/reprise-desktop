@@ -162,8 +162,12 @@ pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, sb: &StatusBar, r: R
         let pad = match &panel.icon {
             Some(ic) => {
                 let ib = boxes.icon;
-                let iy = ib.y + (ib.height - ic.height as i32) / 2;
-                c.blit_over(ib.x + ICON_PAD * s, iy, ic);
+                let at = (
+                    ib.x + ICON_PAD * s,
+                    ib.y + (ib.height - ic.height as i32) / 2,
+                );
+                let ic = crate::icon::on_canvas(ic, c, at, cs.button_text, s);
+                c.blit_over(at.0, at.1, &ic);
                 ICON_TEXT_PAD + (ic.width as i32 / s - ICON_PX).max(0)
             }
             None => panel.pad,
@@ -815,5 +819,41 @@ mod tests {
             theme.fonts.size_px,
         );
         crate::raster::write_preview(&c, "statusbar-preview.png");
+    }
+
+    /// A one-grey theme picture in a panel of a dark bar takes the bar's text ink, at scale 1
+    /// and 2.
+    #[test]
+    fn a_dark_symbolic_panel_icon_takes_the_text_ink_on_a_dark_bar() {
+        use crate::icon::testing::{dark_glyph_hash, dark_themes};
+        crate::pins::fonts();
+        let mut got = Vec::new();
+        for (name, base) in dark_themes() {
+            let r = Rect::new(0, 0, 300, base.controls().status_bar);
+            for s in [1, 2] {
+                let theme = base.scaled(s);
+                let text = TextRenderer::load(&theme.fonts);
+                let drawn = |icon: Canvas| {
+                    let panel = Panel {
+                        text: "My Computer".into(),
+                        width: 0,
+                        pad: TEXT_PAD,
+                        icon: Some(icon),
+                    };
+                    let sb = StatusBar {
+                        panels: vec![panel],
+                        grip: false,
+                        slider: None,
+                    };
+                    let mut c = Canvas::new((r.width * s) as u32, (r.height * s) as u32);
+                    draw(&mut c, &text, &theme.paint(), &sb, r, theme.fonts.size_px);
+                    c
+                };
+                let px = icon_px(base.text) * s;
+                let hash = dark_glyph_hash(&format!("{name} @{s}"), px, 1, drawn);
+                got.push((format!("{name} {s}"), hash));
+            }
+        }
+        crate::pins::check("controls/statusbar_dark_icon", &got);
     }
 }

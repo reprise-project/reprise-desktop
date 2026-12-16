@@ -163,8 +163,9 @@ pub fn hit(lay: &Layout, x: i32, y: i32) -> Hit {
 }
 
 /// The backdrop (the look's, else the face colour under a shadow line), the icon centred in its
-/// box (through [`crate::icon::on_canvas`] in window text), the title in window text, the subtitle and names in the look's label ink (grey text
-/// without one) and the values in its value ink (window text without one).
+/// box (through [`crate::icon::on_canvas`] in window text), the title in window text, the
+/// subtitle and names in the look's label ink (grey text without one) and the values in its value
+/// ink (window text without one).
 pub fn draw(
     c: &mut Canvas,
     text: &TextRenderer,

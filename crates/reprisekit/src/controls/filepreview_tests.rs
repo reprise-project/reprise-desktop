@@ -498,3 +498,30 @@ fn a_shrunk_picture_is_made_once_per_size_and_scale() {
     qv.set_body(Body::Note(String::new()));
     assert_eq!(key(&qv), None, "a new body drops it");
 }
+
+/// A one-grey file-type icon on a dark card takes window text, at scale 1 and 2.
+#[test]
+fn a_dark_symbolic_icon_takes_window_text_on_a_dark_card() {
+    use crate::icon::testing::{dark_glyph_hash, dark_themes};
+    crate::pins::fonts();
+    let text = TextRenderer::load(&FontConfig::default());
+    let mut got = Vec::new();
+    for (name, mut theme) in dark_themes() {
+        let m = metrics(&theme);
+        for s in [1, 2] {
+            theme.look = theme.look.at_scale(s);
+            let p = theme.paint();
+            let drawn = |icon: Canvas| {
+                let mut qv = FilePreview::new(facts(), Some(Rc::new(icon)));
+                qv.set_body(Body::Card);
+                let (w, h) = qv.size(&text, &m, (320, 160));
+                let mut c = Canvas::with_scale(w as u32, h as u32, s);
+                draw(&mut c, &p, &text, 11, &text, &m, &qv, Rect::new(0, 0, w, h));
+                c
+            };
+            let hash = dark_glyph_hash(&format!("{name} @{s}"), ICON_PX * s, s, drawn);
+            got.push((format!("{name} {s}"), hash));
+        }
+    }
+    crate::pins::check("controls/filepreview_dark_icon", &got);
+}

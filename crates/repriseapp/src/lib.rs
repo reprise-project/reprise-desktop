@@ -141,7 +141,7 @@ pub use clipboard::{
     CutId, CutMoved, clipboard_has_files, clipboard_has_image, clipboard_has_text,
     fake_clipboard_files, fake_clipboard_image, fake_clipboard_text,
 };
-pub use ctx::{Ctx, Poster, Waker};
+pub use ctx::{Ctx, ERROR_ICON, Poster, WARNING_ICON, Waker};
 pub use deliver::{TICK_MS, fake_focus_cues, focus_cues};
 pub use dnd::{Accept, Actions, DragAction, DragOut, DropKind, Dropped, Offered, Staged, Uri};
 pub use event::{

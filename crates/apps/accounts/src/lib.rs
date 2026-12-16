@@ -105,6 +105,8 @@ struct AccountsApp {
     browse_host: Host,
     asking: Asks<Ask>,
     error: NoticeBox,
+    /// The error boxes' icon, fetched at the first event: they are raised without a `Ctx`.
+    error_icon: Option<Canvas>,
     job: Option<(Receiver<Answer>, After)>,
     /// A read of the open sheet's password mode, and the Apply or OK waiting on it.
     mode_read: Option<(
@@ -154,6 +156,7 @@ impl AccountsApp {
             browse_host: Host::default(),
             asking: Asks::default(),
             error: NoticeBox::default(),
+            error_icon: None,
             job: None,
             mode_read: None,
             modes_moved: None,
@@ -547,7 +550,7 @@ impl AccountsApp {
     }
 
     fn fail(&mut self, text: String) {
-        self.error.show(&title(), text, None);
+        self.error.show(&title(), text, self.error_icon.clone());
     }
 
     /// [`AccountsApp::fail`] raised from the sheet or Add Account (`win`): the box covers that
@@ -559,7 +562,7 @@ impl AccountsApp {
             _ => false,
         };
         match open {
-            true => self.error.show_over(win, &title(), text, None),
+            true => (self.error).show_over(win, &title(), text, self.error_icon.clone()),
             false => self.fail(text),
         }
     }
@@ -1301,6 +1304,9 @@ impl App for AccountsApp {
 
     fn event(&mut self, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
         self.text = Some(ctx.text.clone());
+        if self.error_icon.is_none() {
+            self.error_icon = Some(ctx.box_icon(repriseapp::ERROR_ICON));
+        }
         let was = std::mem::replace(&mut self.forms, ctx.forms());
         if self.forms.text != was.text
             || reprisekit::interfaces::interface_of(&was) != self.interface()
@@ -1695,6 +1701,24 @@ mod tests {
 
     fn error_text(app: &AccountsApp) -> Option<String> {
         app.error.shown().map(|b| b.fields.text.clone())
+    }
+
+    #[test]
+    fn an_error_box_wears_the_error_icon_over_the_main_window_and_over_the_sheet() {
+        let rows = vec![user(1000, "jo", true, true)];
+        let mut app = AccountsApp::new();
+        app.users.refresh(rows, faces(1));
+        let mut ctx = test_ctx();
+        app.event(MAIN, Event::Focus(true), &mut ctx);
+        let error = reprisekit::art::standin::draw(&["dialog-error"], 32, 1);
+        let icon = |app: &AccountsApp| app.error.shown().and_then(|b| b.fields.icon.clone());
+        app.fail("refused".into());
+        assert_eq!(icon(&app), Some(error.clone()));
+        app.error.close();
+        app.open_props(1000);
+        app.fail_over(PROPS, "refused".into());
+        assert_eq!(error_over(&app), Some(PROPS));
+        assert_eq!(icon(&app), Some(error));
     }
 
     #[test]

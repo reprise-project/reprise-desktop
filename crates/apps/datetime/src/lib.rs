@@ -58,6 +58,8 @@ struct DateTimeApp {
     offsets: Option<Receiver<HashMap<String, i32>>>,
     waker: Option<repriseapp::Waker>,
     error: NoticeBox,
+    /// The error box's icon, fetched at the first event: it is raised without a `Ctx`.
+    error_icon: Option<Canvas>,
     /// The renderer and forms theme the box is sized with: `children` has no
     /// `Ctx`, so they are kept from `start` and the last event.
     dialog_text: Option<Rc<TextRenderer>>,
@@ -243,7 +245,10 @@ impl DateTimeApp {
                         }
                     }
                     match failure.message() {
-                        Some(text) => self.error.show(&tr!("title"), text, None),
+                        Some(text) => {
+                            let icon = self.error_icon.clone();
+                            self.error.show(&tr!("title"), text, icon)
+                        }
                         None if then == Then::Leave => self.quit = true,
                         None => {}
                     }
@@ -325,6 +330,9 @@ impl App for DateTimeApp {
     fn event(&mut self, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
         self.dialog_text = Some(ctx.text.clone());
         self.forms = ctx.forms();
+        if self.error_icon.is_none() {
+            self.error_icon = Some(ctx.box_icon(repriseapp::ERROR_ICON));
+        }
         let mut reply = self.dispatch(win, ev, ctx);
         let wide = self.sheet.as_ref().map_or(0, |s| s.sheet.bar_room());
         let size = self
@@ -522,6 +530,20 @@ mod tests {
             .unwrap();
         assert!(!app.wake().quit);
         assert!(app.error.is_shown());
+    }
+
+    #[test]
+    fn a_failed_apply_box_wears_the_error_icon() {
+        let (mut app, tx) = applying();
+        app.event(MAIN, Event::Focus(true), &mut test_ctx());
+        let error = reprisekit::art::standin::draw(&["dialog-error"], 32, 1);
+        tx.send(Err(timedate::Failure::Text("no timedated".into())))
+            .unwrap();
+        let _ = app.wake();
+        assert_eq!(
+            app.error.shown().and_then(|b| b.fields.icon.clone()),
+            Some(error)
+        );
     }
 
     #[test]

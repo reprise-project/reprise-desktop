@@ -239,23 +239,40 @@ pub fn on_ground(icon: &Canvas, ground: Color, ink: Color, s: i32) -> Grounded<'
     }
 }
 
-/// [`on_ground`] for `icon` about to be drawn at (`x`, `y`) on `canvas`, over the colour under
-/// its middle; unchanged where that pixel is not opaque, as on a glass caption.
+/// [`on_ground`] for `icon` about to be blitted at logical (`x`, `y`) on `canvas`, over the
+/// colour under its middle; unchanged where that pixel is not opaque, as on a glass caption.
+/// `s` is the paint's scale: the halo is `s` of the icon's own pixels wide.
 pub fn on_canvas<'a>(
     icon: &'a Canvas,
     canvas: &Canvas,
-    (x, y): (i32, i32),
+    at: (i32, i32),
     ink: Color,
     s: i32,
 ) -> Grounded<'a> {
-    let (w, h) = icon.device_size();
-    let cs = canvas.scale().max(1);
-    let p = canvas.get(x + w as i32 / cs / 2, y + h as i32 / cs / 2);
-    if p >> 24 != 0xFF {
-        return Grounded::Kept(icon);
+    match ground_under(icon, canvas, at) {
+        Some(ground) => on_ground(icon, ground, ink, s.max(1) * icon.scale()),
+        None => Grounded::Kept(icon),
     }
-    let ground = Color::rgb((p >> 16) as u8, (p >> 8) as u8, p as u8);
-    on_ground(icon, ground, ink, s)
+}
+
+/// [`on_canvas`] for an icon built for this one draw, whose outcome is not worth keeping.
+pub fn on_canvas_once<'a>(
+    icon: &'a Canvas,
+    canvas: &Canvas,
+    at: (i32, i32),
+    ink: Color,
+    s: i32,
+) -> Grounded<'a> {
+    match ground_under(icon, canvas, at) {
+        Some(ground) => on_ground_once(icon, ground, ink, s.max(1) * icon.scale()),
+        None => Grounded::Kept(icon),
+    }
+}
+
+/// The opaque colour of `canvas` under the middle of `icon` blitted at (`x`, `y`).
+fn ground_under(icon: &Canvas, canvas: &Canvas, (x, y): (i32, i32)) -> Option<Color> {
+    let p = canvas.get(x + icon.width as i32 / 2, y + icon.height as i32 / 2);
+    (p >> 24 == 0xFF).then(|| Color::rgb((p >> 16) as u8, (p >> 8) as u8, p as u8))
 }
 
 /// [`on_ground`] for an icon built for this one draw, whose outcome is not worth keeping.
@@ -549,6 +566,48 @@ pub(crate) mod testing {
             .map(|(a, b)| (colour(*a), colour(*b)))
             .filter(|(a, b)| b.luminance() > a.luminance() && b.contrast(*a) >= EDGE_MIN_CONTRAST)
             .count()
+    }
+
+    /// Dark Blue, dark Glass and High Contrast Black: the dark grounds a symbolic icon must read on.
+    pub(crate) fn dark_themes() -> [(&'static str, crate::theme::Theme); 3] {
+        use crate::interface::Interface;
+        let dark = crate::glass::Settings {
+            mode: crate::glass::Mode::Dark,
+            ..Default::default()
+        };
+        [
+            (
+                "blue dark",
+                crate::interfaces::blue_theme_in(crate::blue::Variant::Blue, true),
+            ),
+            (
+                "glass dark",
+                crate::interfaces::theme_with(Interface::Glass, Default::default(), false, &dark),
+            ),
+            (
+                "hc black",
+                crate::theme::Theme {
+                    colors: crate::schemes::scheme("High Contrast Black").unwrap(),
+                    ..Default::default()
+                },
+            ),
+        ]
+    }
+
+    /// The hash of what `drawn` makes of a [`dark_glyph`] `px` device px square on a canvas of
+    /// `scale`, once it is shown to read at 3:1 on the ground an empty icon leaves there.
+    pub(crate) fn dark_glyph_hash(
+        what: &str,
+        px: i32,
+        scale: i32,
+        drawn: impl Fn(Canvas) -> Canvas,
+    ) -> u64 {
+        let side = (px / scale).max(1) as u32;
+        let before = drawn(Canvas::with_scale(side, side, scale));
+        let after = drawn(dark_glyph(px, scale));
+        let k = drawn_contrast(&before, &after);
+        assert!(k >= 3.0, "{what}: reads at {k:.2}:1");
+        crate::pins::fnv(&after)
     }
 
     /// The contrast between the middle of what `after` drew over `before` and the ground

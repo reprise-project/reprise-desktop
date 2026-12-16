@@ -130,7 +130,9 @@ fn body(
     let (cs, s) = (p.cs, p.s);
     let lay = layout(u);
     if let Some(ic) = icon {
-        c.blit_over(lay.icon.x * s, lay.icon.y * s, ic);
+        let at = (lay.icon.x * s, lay.icon.y * s);
+        let ic = crate::icon::on_canvas_once(ic, c, at, cs.button_text, s);
+        c.blit_over(at.0, at.1, &ic);
     }
     let title_r = if osd.meter.is_some() {
         lay.title
@@ -815,5 +817,31 @@ mod tests {
         );
         assert!(!any_px(&c, gap, |p| p == ink));
         assert_eq!(c.get(l.bar.x, l.bar.y), cs.button_shadow.argb());
+    }
+
+    /// A one-grey theme picture on a dark panel takes the title's ink, at scale 1 and 2. Glass's
+    /// panel is see-through, so its icon draws as it comes.
+    #[test]
+    fn a_dark_symbolic_icon_takes_the_title_ink_on_a_dark_panel() {
+        use crate::icon::testing::{dark_glyph_hash, dark_themes};
+        crate::pins::fonts();
+        let osd = Osd {
+            title: "Volume".into(),
+            meter: Some(Meter::new(0.5, true)),
+        };
+        let mut got = Vec::new();
+        for (name, base) in dark_themes() {
+            if panel::glass(&base).is_some() {
+                continue;
+            }
+            for s in [1, 2] {
+                let theme = base.scaled(s);
+                let text = TextRenderer::load(&theme.fonts);
+                let drawn = |icon: Canvas| draw(&theme, &text, &osd, Some(&icon));
+                let hash = dark_glyph_hash(&format!("{name} @{s}"), 32 * s, 1, drawn);
+                got.push((format!("{name} {s}"), hash));
+            }
+        }
+        crate::pins::check("controls/osd_dark_icon", &got);
     }
 }

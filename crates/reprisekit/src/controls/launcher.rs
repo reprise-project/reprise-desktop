@@ -1062,7 +1062,9 @@ fn body(
     let (cs, s) = (p.cs, p.s);
     let px = theme.fonts.size_px;
     if let Some(ic) = icon {
-        c.blit_over(lay.icon.x * s, lay.icon.y * s, ic);
+        let at = (lay.icon.x * s, lay.icon.y * s);
+        let ic = crate::icon::on_canvas_once(ic, c, at, cs.button_text, s);
+        c.blit_over(at.0, at.1, &ic);
     }
     // The field always holds the focus.
     let inner = draw_edit_field(
@@ -2826,5 +2828,30 @@ mod tests {
             let n = t.find(accesskit::Role::Group, h).unwrap();
             assert_eq!(t.get(n).unwrap().children().len(), 1, "{h} holds its row");
         }
+    }
+
+    /// A one-grey picked-row icon on a dark panel takes the button text, at scale 1 and 2.
+    /// Glass's panel is see-through, so its icon draws as it comes.
+    #[test]
+    fn a_dark_symbolic_icon_takes_the_button_text_on_a_dark_panel() {
+        use crate::icon::testing::{dark_glyph_hash, dark_themes};
+        crate::pins::fonts();
+        let mut l = Launcher::new();
+        typed(&mut l, "no");
+        l.set_rows(apps(&["Notepad"]));
+        let mut got = Vec::new();
+        for (name, base) in dark_themes() {
+            if panel::glass(&base).is_some() {
+                continue;
+            }
+            for s in [1, 2] {
+                let theme = base.scaled(s);
+                let text = TextRenderer::load(&theme.fonts);
+                let drawn = |icon: Canvas| draw(&theme, &text, &l, Some(&icon), false, None);
+                let hash = dark_glyph_hash(&format!("{name} @{s}"), 32 * s, 1, drawn);
+                got.push((format!("{name} {s}"), hash));
+            }
+        }
+        crate::pins::check("controls/launcher_dark_icon", &got);
     }
 }

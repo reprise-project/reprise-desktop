@@ -131,7 +131,13 @@ pub fn draw(
             c.fill_rect(r.inset(s), fill);
             if let Some((_, icon)) = icons.iter().find(|(k, _)| *k == (l, z)) {
                 let (w, h) = (icon.width as i32, icon.height as i32);
-                c.blit_over(r.x + (r.width - w) / 2, r.y + (r.height - h) / 2, icon);
+                let at = (r.x + (r.width - w) / 2, r.y + (r.height - h) / 2);
+                let ink = match hot == Some((l, z)) {
+                    true => cs.hilight_text,
+                    false => cs.button_text,
+                };
+                let icon = crate::icon::on_canvas(icon, &c, at, ink, s);
+                c.blit_over(at.0, at.1, &icon);
             }
         }
     }
@@ -328,5 +334,47 @@ mod tests {
         assert!(tree.find(Role::Group, "Layout 6 of 7").is_some());
         assert!(tree.find(Role::Button, "Zone 1 of 2, Notepad").is_some());
         assert_eq!(tree.get(focus).unwrap().label(), Some("Zone 4 of 4"));
+    }
+
+    /// A one-grey window icon on a filled tile of a dark scheme takes the button text, at scale 1
+    /// and 2.
+    #[test]
+    fn a_dark_symbolic_icon_takes_the_button_text_on_a_dark_tile() {
+        use crate::icon::testing::{dark_glyph_hash, dark_themes};
+        let mut got = Vec::new();
+        for (name, theme) in dark_themes() {
+            if theme.look.style().is_some_and(|s| s.glass.is_some()) {
+                continue;
+            }
+            for s in [1, 2] {
+                let l = PickerLayout::compute(Shape::Grid, WORK, &sample_cells()).scaled(s);
+                assert!(l.filled[0][0], "the suggestion's left half holds a window");
+                let drawn = |icon: Canvas| draw(&theme, &l, &[((0, 0), &icon)], None);
+                let hash = dark_glyph_hash(&format!("{name} @{s}"), ICON_PX * s, 1, drawn);
+                got.push((format!("{name} {s}"), hash));
+            }
+        }
+        crate::pins::check("controls/snappicker_dark_icon", &got);
+    }
+
+    /// A one-grey window icon on the lit tile takes the selection's text, in High Contrast White
+    /// and Classic's Standard scheme, at scale 1 and 2.
+    #[test]
+    fn a_dark_symbolic_icon_on_the_lit_tile_takes_the_selection_text() {
+        use crate::icon::testing::dark_glyph_hash;
+        let hc_white = Theme {
+            colors: crate::schemes::scheme("High Contrast White").unwrap(),
+            ..Theme::default()
+        };
+        let mut got = Vec::new();
+        for (name, theme) in [("hc white", hc_white), ("standard", Theme::default())] {
+            for s in [1, 2] {
+                let l = PickerLayout::compute(Shape::Grid, WORK, &sample_cells()).scaled(s);
+                let drawn = |icon: Canvas| draw(&theme, &l, &[((0, 0), &icon)], Some((0, 0)));
+                let hash = dark_glyph_hash(&format!("{name} @{s}"), ICON_PX * s, 1, drawn);
+                got.push((format!("{name} {s}"), hash));
+            }
+        }
+        crate::pins::check("controls/snappicker_hot_icon", &got);
     }
 }
