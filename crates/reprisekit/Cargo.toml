@@ -31,6 +31,8 @@ unicode-properties = { version = "0.1", default-features = false, features = ["g
 unicode-segmentation = "1"
 # Right-to-left text: the order a line's runs draw in.
 unicode-bidi = "0.3"
+# Names compared and searched without their accents (`names::fold`).
+icu_normalizer = { version = "2", default-features = false, features = ["compiled_data"] }
 unicode-blocks = "0.1"
 unicode_names2 = "4"
 png.workspace = true

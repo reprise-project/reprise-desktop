@@ -21,6 +21,7 @@ fearless_simd = "1"
 flate2 = { version = "1", features = ["zlib", "zlib-rs"] }
 getrandom = { version = "0.4", features = ["std", "sys_rng"] }
 hybrid-array = { version = "0.4", features = ["alloc", "subtle", "zeroize"] }
+icu_locale_core = { version = "2", features = ["zerovec"] }
 libc.workspace = true
 libm = { version = "0.2" }
 log = { workspace = true, features = ["std"] }
@@ -40,6 +41,7 @@ tinystr = { version = "0.8", features = ["zerovec"] }
 uuid = { version = "1", features = ["serde", "v4"] }
 zerocopy = { version = "0.8", features = ["derive"] }
 zeroize = { workspace = true, features = ["derive", "serde", "zeroize_derive"] }
+zerotrie = { version = "0.2", features = ["yoke", "zerofrom"] }
 zerovec = { version = "0.11", features = ["derive", "yoke"] }
 
 # Host side (proc macros, build scripts) resolves features separately.

@@ -29,6 +29,7 @@ use std::ops::Range;
 use icu_normalizer::DecomposingNormalizerBorrowed;
 use icu_normalizer::properties::CanonicalCombiningClassMapBorrowed;
 
+use reprisekit::names::accent;
 use reprisekit::textedit::words;
 
 use crate::proto::Glyph;
@@ -797,19 +798,6 @@ fn folded(s: &str, match_case: bool) -> Vec<(Range<usize>, char)> {
         }
     }
     out
-}
-
-/// Whether `c` is in a Combining Diacritical Marks block: the accents a search without Match
-/// case drops. Other scripts' marks (a virama, a Thai tone mark) stay, as they change the word.
-fn accent(c: char) -> bool {
-    matches!(
-        c,
-        '\u{300}'..='\u{36f}'
-            | '\u{1ab0}'..='\u{1aff}'
-            | '\u{1dc0}'..='\u{1dff}'
-            | '\u{20d0}'..='\u{20ff}'
-            | '\u{fe20}'..='\u{fe2f}'
-    )
 }
 
 /// Pages' text layers by page, at most `cap` bytes of them: past it the least recently read
