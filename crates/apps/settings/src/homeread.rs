@@ -62,6 +62,8 @@ pub(crate) struct LateReads {
     pub(crate) startup_programs: Late<Vec<(Program, PathBuf)>>,
     /// The file Startup's Add... added, and whether it was.
     pub(crate) startup_added: Late<(PathBuf, std::io::Result<()>)>,
+    /// Whether Start the screen reader when I log on hid or showed its entry.
+    pub(crate) reader_logon: Late<std::io::Result<()>>,
 }
 
 /// Writes on home the loop did not wait for, until they land.
@@ -401,6 +403,10 @@ impl SettingsApp {
         }
         if let Some((path, added)) = take(&self.late.startup_added) {
             self.startup_added(&path, added);
+            changed = true;
+        }
+        if let Some(set) = take(&self.late.reader_logon) {
+            self.reader_logon_set(set);
             changed = true;
         }
         changed

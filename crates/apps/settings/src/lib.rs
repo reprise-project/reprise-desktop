@@ -573,6 +573,8 @@ struct SettingsApp {
     reader: readerhost::Reader,
     reader_job: Option<Receiver<readerhost::Reading>>,
     reader_switching: bool,
+    /// Start the screen reader when I log on as ticked, while its write is out on home.
+    reader_logon_due: Option<bool>,
 
     airplane: airplanehost::Airplane,
     /// The Network page's proxy rows: the file as read and what the rows hold.
@@ -1059,6 +1061,7 @@ impl SettingsApp {
             reader: readerhost::Reader::default(),
             reader_job: None,
             reader_switching: false,
+            reader_logon_due: None,
             airplane: airplanehost::Airplane::default(),
             proxy: proxyhost::Proxy::session(),
             region: None,
