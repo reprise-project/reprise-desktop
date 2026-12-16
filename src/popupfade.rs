@@ -56,7 +56,7 @@ pub fn open_ms(state: &State) -> f32 {
 
 /// When a fade in that is at `at` now would have started.
 pub fn opened_at(state: &State, at: f32) -> Instant {
-    let now = Instant::now();
+    let now = crate::animclock::now();
     let back = Duration::from_secs_f32(at * open_ms(state) / 1000.0);
     now.checked_sub(back).unwrap_or(now)
 }
@@ -85,7 +85,7 @@ pub fn leave(state: &mut State, tree: TreeId, key: PopupKey, backdrop: Option<(B
         tree,
         key,
         from,
-        since: Instant::now(),
+        since: crate::animclock::now(),
         backdrop,
     };
     if !fades(state) || from <= 0.0 {
@@ -100,7 +100,7 @@ pub fn leave(state: &mut State, tree: TreeId, key: PopupKey, backdrop: Option<(B
 /// Popup `tree`, closed while it unrolls from `opened`, fades out from how far it got, so a reopen
 /// during the fade starts no fuller than what showed.
 pub fn unrolled_so_far(state: &mut State, tree: TreeId, opened: Instant) {
-    let t = progress(opened, Instant::now(), open_ms(state));
+    let t = progress(opened, crate::animclock::now(), open_ms(state));
     let at = state.scene.opacity(tree).unwrap_or(1.0).min(t);
     state.scene.set_opacity(tree, at);
 }
@@ -125,7 +125,7 @@ pub fn arrive(state: &mut State, tree: TreeId, output: Output, from: f32) {
         tree,
         output,
         from,
-        since: Instant::now(),
+        since: crate::animclock::now(),
     });
     state.animate(Anim::PopupFade);
 }

@@ -1907,13 +1907,14 @@ fn fading(menu_animation: &str, reduce_motion: bool) -> crate::harness::Harness 
     let mut h = crate::harness::Harness::with_config(config);
     h.output("TEST-1", 1024, 768);
     h.output("TEST-2", 1024, 768);
+    crate::animclock::hold_clock_at(Instant::now() + std::time::Duration::from_secs(60));
     h
 }
 
 fn settle(h: &mut crate::harness::Harness) {
     crate::animclock::step(
         &mut h.state,
-        Instant::now() + std::time::Duration::from_secs(1),
+        crate::animclock::now() + std::time::Duration::from_secs(1),
     );
 }
 
@@ -1926,7 +1927,7 @@ fn a_closed_menu_takes_no_input_and_fades_out_on_its_output_then_goes() {
         h.state.open_desktop_menu((300, 300));
         let tree = h.state.menus[0].tree;
         settle(&mut h);
-        let closed = Instant::now();
+        let closed = crate::animclock::now();
         assert!(matches!(
             h.state.scene_hit((310.0, 310.0).into()),
             crate::input::Hit::Menu { .. }
@@ -1985,7 +1986,7 @@ fn a_menu_opened_again_during_its_fade_out_fades_back_in_from_where_it_got() {
     h.state.open_desktop_menu((300, 300));
     let old = h.state.menus[0].tree;
     settle(&mut h);
-    let closed = Instant::now();
+    let closed = crate::animclock::now();
     h.state.close_menu();
     crate::animclock::step(&mut h.state, closed + CLOSE_FADE / 2);
     let at = h.state.scene.opacity(old).unwrap();
@@ -2014,7 +2015,7 @@ fn a_menu_closed_during_its_fade_in_fades_out_from_where_it_got() {
     h.state.close_menu();
     let at = h.state.scene.opacity(tree).unwrap();
     assert!((at - 0.5).abs() < 0.02, "half shown when it closed: {at}");
-    crate::animclock::step(&mut h.state, Instant::now() + CLOSE_FADE / 4);
+    crate::animclock::step(&mut h.state, crate::animclock::now() + CLOSE_FADE / 4);
     let now = h.state.scene.opacity(tree).unwrap();
     assert!(now < at, "it only fades out: {now}");
 }
@@ -2077,9 +2078,9 @@ fn a_menu_closed_mid_unroll_fades_from_how_far_it_unrolled() {
     let mut h = fading("slide", false);
     h.state.open_desktop_menu((300, 300));
     let (old, opened) = (h.state.menus[0].tree, h.state.menus[0].opened);
-    crate::harness::clock::advance(std::time::Duration::from_millis(45));
+    crate::animclock::pass(45);
     let ms = h.state.config.theme.metrics.menu_fade_ms as f32;
-    let t = crate::popupfade::progress(opened, Instant::now(), ms);
+    let t = crate::popupfade::progress(opened, crate::animclock::now(), ms);
     h.state.close_menu();
     let at = h.state.scene.opacity(old).unwrap();
     assert!(

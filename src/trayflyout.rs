@@ -519,10 +519,12 @@ mod tests {
         let mut h = crate::harness::Harness::new();
         let out = h.output("TEST-1", 1024, 768);
         let _tray = passive_items(&mut h);
+        let t0 = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        crate::animclock::hold_clock_at(t0);
         open(&mut h.state, out.clone());
         let tree = view(&mut h.state).expect("the flyout is open").tree;
         assert_eq!(h.state.scene.opacity(tree), Some(0.0), "it starts unseen");
-        let t = std::time::Instant::now() + std::time::Duration::from_millis(75);
+        let t = t0 + std::time::Duration::from_millis(75);
         crate::animclock::step(&mut h.state, t);
         let half = h.state.scene.opacity(tree).unwrap();
         assert!((half - 0.5).abs() < 0.02, "half way in: {half}");
