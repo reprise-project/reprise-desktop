@@ -6073,6 +6073,7 @@ dependencies = [
  "fontdb",
  "freetype-rs",
  "harfrust",
+ "icu_normalizer",
  "libc",
  "log",
  "memmap2",
@@ -6110,6 +6111,7 @@ dependencies = [
  "flate2",
  "getrandom 0.4.4",
  "hybrid-array",
+ "icu_locale_core",
  "libc",
  "libm",
  "log",
@@ -6130,6 +6132,7 @@ dependencies = [
  "uuid",
  "zerocopy 0.8.66",
  "zeroize",
+ "zerotrie",
  "zerovec",
 ]
 
