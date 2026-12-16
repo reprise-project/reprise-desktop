@@ -205,7 +205,7 @@ impl SettingsApp {
         let Some(mime) = defaultspage::picked(&self.types, d).map(|t| t.mime.clone()) else {
             return Reply::none();
         };
-        d.set(&mime, None);
+        d.set_row(&mime, None);
         self.refill_defaults();
         self.sync_apply();
         Reply::redraw()
@@ -323,10 +323,7 @@ impl SettingsApp {
                     }
                 };
                 if let Some(d) = self.defaults.as_mut() {
-                    let now = d.current(&mime).map(|i| d.apps[i].id.as_str());
-                    if now != Some(id.as_str()) {
-                        d.set(&mime, Some(&id));
-                    }
+                    d.set_row(&mime, Some(&id));
                 }
                 self.refill_defaults();
                 self.sync_apply();

@@ -336,6 +336,8 @@ pub struct FileType {
     pub mime: String,
     pub ext: Option<String>,
     pub description: String,
+    /// The types sharing `ext` that show as this row: Change... and Restore Default edit them too.
+    pub folded: Vec<String>,
 }
 
 pub struct Defaults {
@@ -426,12 +428,31 @@ impl Defaults {
         Ok(id.to_string())
     }
 
-    /// Whether the user's list names a program for `mime`, edits
+    /// Whether the user's list names a program for `mime` or a type folded into its row, edits
     /// included: what Restore Default takes away.
     pub fn user_set(&self, mime: &str) -> bool {
-        self.lists
-            .get(self.user)
-            .is_some_and(|t| props::default_in_list(t, mime).is_some())
+        let list = self.lists.get(self.user);
+        (self.row_mimes(mime).iter())
+            .any(|m| list.is_some_and(|t| props::default_in_list(t, m).is_some()))
+    }
+
+    /// `mime` and the types folded into its row.
+    fn row_mimes(&self, mime: &str) -> Vec<String> {
+        let folded = self.types.iter().find(|t| t.mime == mime);
+        std::iter::once(mime.to_string())
+            .chain(folded.into_iter().flat_map(|t| t.folded.iter().cloned()))
+            .collect()
+    }
+
+    /// Change... and Restore Default on the row of `mime`: [`Defaults::set`] for it and every
+    /// type folded into it, so the extension opens with `id` however a file of it is typed.
+    pub fn set_row(&mut self, mime: &str, id: Option<&str>) {
+        for m in self.row_mimes(mime) {
+            let now = self.current(&m).map(|i| self.apps[i].id.as_str());
+            if id.is_none() || now != id {
+                self.set(&m, id);
+            }
+        }
     }
 
     /// Make `id` the default for `mime`, or drop the user's choice with
@@ -633,7 +654,8 @@ fn terminals(apps: &[AppEntry]) -> Vec<Terminal> {
 /// list names a default for, but the URL schemes (the combos have those)
 /// and the media kinds `x-content/*`, by extension, then the types with
 /// none by name. Types sharing an extension show as the one a file with it
-/// has (`MimeDb::mime_of_name`, as Explorer opens it).
+/// has (`MimeDb::mime_of_name`, as Explorer opens it), the others folded
+/// into its row.
 fn file_types(
     apps: &[AppEntry],
     lists: &[String],
@@ -660,29 +682,30 @@ fn file_types(
             ext: ext.get(&mime).cloned(),
             description: describe(&mime).unwrap_or_else(|| mime.clone()),
             mime,
+            folded: Vec::new(),
         })
         .collect();
-    let mut by_ext: HashMap<&str, Vec<&str>> = HashMap::new();
+    let mut by_ext: HashMap<String, Vec<String>> = HashMap::new();
     for t in &out {
         if let Some(e) = &t.ext {
-            by_ext.entry(e).or_default().push(&t.mime);
+            by_ext.entry(e.clone()).or_default().push(t.mime.clone());
         }
     }
-    let folded: HashSet<String> = (by_ext.into_iter())
-        .filter(|(_, mimes)| mimes.len() > 1)
-        .filter_map(|(e, mimes)| {
-            let opened = globs.mime_of_name(&format!("file{e}"))?;
-            let others = mimes
-                .iter()
-                .filter(|m| **m != opened)
-                .map(|m| m.to_string());
-            mimes
-                .contains(&opened.as_str())
-                .then(|| others.collect::<Vec<_>>())
-        })
-        .flatten()
-        .collect();
-    out.retain(|t| !folded.contains(&t.mime));
+    let mut folded: HashMap<String, Vec<String>> = HashMap::new();
+    for (e, mimes) in by_ext.into_iter().filter(|(_, m)| m.len() > 1) {
+        let Some(opened) = globs.mime_of_name(&format!("file{e}")) else {
+            continue;
+        };
+        if mimes.contains(&opened) {
+            let others = mimes.into_iter().filter(|m| *m != opened).collect();
+            folded.insert(opened, others);
+        }
+    }
+    let gone: HashSet<&String> = folded.values().flatten().collect();
+    out.retain(|t| !gone.contains(&t.mime));
+    for t in &mut out {
+        t.folded = folded.remove(&t.mime).unwrap_or_default();
+    }
     out.sort_by(|a, b| {
         (a.ext.is_none(), a.ext.as_ref().unwrap_or(&a.mime))
             .cmp(&(b.ext.is_none(), b.ext.as_ref().unwrap_or(&b.mime)))
@@ -1260,6 +1283,49 @@ pub(crate) mod tests {
             globs.mime_of_name("Tool.AppImage").as_deref(),
             Some(rows[0].0),
             "the row is the type a double-click opens"
+        );
+    }
+
+    #[test]
+    fn a_folded_rows_change_and_restore_take_every_type_of_its_extension() {
+        let globs = MimeDb::parse(["50:application/x-iso9660-appimage:*.appimage\n\
+             60:application/vnd.appimage:*.appimage\n"]);
+        let both = ["application/x-iso9660-appimage", "application/vnd.appimage"];
+        let apps = vec![
+            app(
+                "installer.desktop",
+                "Package Installer",
+                "installer %f",
+                &both,
+                &[],
+            ),
+            app("shelly.desktop", "Shelly", "shelly %f", &both, &[]),
+        ];
+        let user = "[Default Applications]\napplication/x-iso9660-appimage=shelly.desktop\n";
+        let mut d = Defaults::new(
+            apps,
+            MimeTree::default(),
+            vec![user.into()],
+            0,
+            &globs,
+            &|_| None,
+        );
+        assert_eq!(d.types.len(), 1, "one .appimage row");
+        let row = d.types[0].mime.clone();
+        assert_eq!(row, "application/vnd.appimage");
+        assert!(
+            d.user_set(&row),
+            "the folded type's own default leaves Restore Default live"
+        );
+        d.set_row(&row, Some("installer.desktop"));
+        for m in both {
+            assert_eq!(id_of(&d, m).as_deref(), Some("installer.desktop"), "{m}");
+        }
+        d.set_row(&row, None);
+        assert!(!d.user_set(&row));
+        assert!(
+            !d.user_set("application/x-iso9660-appimage"),
+            "Restore Default drops the folded type's default too"
         );
     }
 
