@@ -421,6 +421,26 @@ pub fn build_nav(
     *tree = TreeView::new(roots, treeview::Style::Nav);
 }
 
+/// Lists `favorites` under [`build_nav`]'s Favorites heading again, as [`fill_with`] fills a node:
+/// a row whose place stays keeps its node and the selection on it.
+pub fn refill_favorites(
+    tree: &mut TreeView,
+    places: &mut Places,
+    icons: &mut IconCache,
+    favorites: Named,
+    inp: &Inputs,
+    art: (i32, i32),
+    specials: &[(PathBuf, &str)],
+) {
+    let kids = (favorites.into_iter())
+        .map(|(label, p)| {
+            let own = special_read(&p, inp, art, specials);
+            (label, p, Some(false), own)
+        })
+        .collect();
+    fill_with(tree, places, vec![0], kids, inp, icons);
+}
+
 /// `dir`'s icon among `specials` (Downloads wears `folder-download`).
 fn special(dir: &Path, specials: &[(PathBuf, &str)]) -> Option<String> {
     (specials.iter())

@@ -309,6 +309,7 @@ impl Explorer {
         }
         let repinned = self.pins.as_mut().is_some_and(|p| p.take_changed());
         if repinned {
+            self.refill_favorites(ctx);
             self.pane_key = None;
             self.refresh_chrome(ctx);
         }

@@ -496,6 +496,9 @@ impl Explorer {
                 if self.focus == Focus::Address {
                     self.reset_address_here(ctx);
                 }
+                if let Some(pins) = &self.pins {
+                    pins.refresh();
+                }
                 self.refresh(ctx)
             }
             Command::Open => self.open_in_program(ctx),
