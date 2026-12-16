@@ -889,8 +889,8 @@ pub fn delete_prompt(
 }
 
 /// The caption and question of a Delete inside a compressed folder over `count` items of `kind`,
-/// `name` being the lone item's, which removes for good, led by why Undo cannot take it back when
-/// it cannot ([`crate::zipwrite::delete_undo`]).
+/// `name` being the lone item's: a plain removal, which Undo takes back, led by why Undo cannot
+/// when it cannot ([`crate::zipwrite::delete_undo`]).
 pub fn zip_delete_prompt(
     kind: ConfirmKind,
     name: &str,

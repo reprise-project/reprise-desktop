@@ -1651,8 +1651,8 @@ impl Explorer {
     }
 
     /// Delete, or Shift+Delete, in a compressed folder of a zip that takes files
-    /// ([`Explorer::zip_view`]): always asked, as for a drive with no Recycle Bin, worded for a
-    /// removal for good and led by why Undo cannot take it back when the listing shows it cannot
+    /// ([`Explorer::zip_view`]): always asked, as for a drive with no Recycle Bin, worded as a
+    /// plain removal that Undo takes back, led by why Undo cannot when the listing shows it cannot
     /// ([`reprisefs::zipwrite::delete_undo`]). Yes rewrites the zip without the selection.
     fn confirm_zip_delete(&mut self, ctx: &mut Ctx) -> Reply {
         let Some((zip, _)) = self.zip_view() else {
