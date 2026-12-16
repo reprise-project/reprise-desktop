@@ -1234,6 +1234,7 @@ fn serving(clients: Vec<reprisebus::remote::Client>) -> reprisebus::remote::Stat
         fingerprint: "3F:9A:0C:51:E2:7B:44:D8:19:A6:5E:C0:2D:93:7F:B1:08:6C:E4:5A:21:DF:90:3B:C7:12:6E:A8:F5:04:9D:B3".into(),
         thumbprint: "3f9a0c51e27b44d819a65ec02d937fb1086ce45a".into(),
         locked: false,
+        last_refused: None,
     }
 }
 
@@ -1271,6 +1272,77 @@ const REMOTE_GREYED: [&str; 23] = [
     "regenerate",
     "disconnect",
 ];
+
+#[test]
+fn the_remote_desktop_pages_sign_in_note_names_the_last_refused_client_and_why() {
+    use reprisebus::remote::{Refusal, Refused};
+    let mut s = built();
+    let p = Page::RemoteDesktop;
+    let at = 1_762_000_000;
+    let when = reprisefs::listing::date_text(at as i64, reprisefs::locale::is_12h());
+    let show_from = |s: &mut PropSheet, address: &str, why, on| {
+        let status = reprisebus::remote::Status {
+            last_refused: Some(Refused {
+                address: address.into(),
+                at,
+                why,
+            }),
+            ..serving(Vec::new())
+        };
+        let page = &mut s.pages[p.index()];
+        show_remote(page, Some(&status), on, None, None, None);
+    };
+    let show = |s: &mut PropSheet, why, on| show_from(s, "192.0.2.7", why, on);
+    let note = ["Clients sign in with TLS security and your login password."];
+    assert_eq!(lines(&s, p, "sign_in_note"), note, "none yet");
+    show(&mut s, Refusal::Nla, true);
+    assert_eq!(
+        lines(&s, p, "sign_in_note"),
+        [format!(
+            "192.0.2.7 was refused on {when}: it asked for NLA, and clients sign in with TLS security."
+        )]
+    );
+    show(&mut s, Refusal::Other, true);
+    let unknown = lines(&s, p, "sign_in_note");
+    assert!(unknown[0].ends_with(": the server gave no reason."));
+    let reasons = [
+        Refusal::Nla,
+        Refusal::WrongPassword,
+        Refusal::OtherUser,
+        Refusal::NoPassword,
+        Refusal::NotAllowed,
+        Refusal::BackedOff,
+        Refusal::Paused,
+        Refusal::Full,
+        Refusal::LoggingIn,
+        Refusal::TimedOut,
+    ];
+    reprisekit::pins::fonts();
+    let text = TextRenderer::load(&FontConfig::default());
+    let px = Theme::default().fonts.size_px;
+    let mut said = Vec::new();
+    for why in reasons {
+        show_from(&mut s, "fd12:3456:789a:bcde:f012:3456:789a:bcde", why, true);
+        let line = lines(&s, p, "sign_in_note").remove(0);
+        let rows = reprisekit::text::wrap(&text, &line, 358, px).len();
+        assert!(rows <= 2, "{line:?} fits the note's two rows, not {rows}");
+        said.push(line);
+    }
+    said.sort();
+    said.dedup();
+    assert_eq!(said.len(), reasons.len(), "each reason worded: {said:?}");
+    assert!(
+        !said.contains(&unknown[0]),
+        "none falls to the unknown wording"
+    );
+    show(&mut s, Refusal::Nla, false);
+    assert_eq!(
+        lines(&s, p, "sign_in_note"),
+        note,
+        "how to sign in while off"
+    );
+    assert_eq!(rect(&s, p, "sign_in_note"), Rect::new(20, 461, 358, 26));
+}
 
 #[test]
 fn the_remote_desktop_page_geometry() {

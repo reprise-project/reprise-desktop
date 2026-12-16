@@ -22,6 +22,7 @@ use ironrdp_server::{
     RdpServerDisplay, RdpServerInputHandler, ReplayStep, Resumed, SoundServerFactory,
 };
 use log::Level;
+use reprisebus::remote::Refusal;
 use repriseconf::remote::{RemoteDesktop, SecondClient};
 use repriselogin::handover::{HandOver, Step};
 use repriselogin::refusals::REPORT_EVERY;
@@ -321,10 +322,12 @@ pub async fn serve<D, I, L>(
                     let ip = peer.ip();
                     let left = backoff.as_secs_f32().ceil();
                     logins.refused(Level::Info, peer, "backed off", format_args!("closed; {ip} has {left} s of back-off left after failed logins"));
+                    shared.refused(peer, Refusal::BackedOff);
                     continue;
                 }
                 if logins.paused() {
                     logins.refused(Level::Info, peer, "paused", "closed; logins are paused after repeated failures");
+                    shared.refused(peer, Refusal::Paused);
                     continue;
                 }
                 let (max, second) = {
@@ -338,10 +341,12 @@ pub async fn serve<D, I, L>(
                     Err(Refused::Full) => {
                         let n = shared.viewers.borrow().len();
                         logins.refused(Level::Info, peer, "full", format_args!("closed; {n} viewers are connected"));
+                        shared.refused(peer, Refusal::Full);
                         continue;
                     }
                     Err(Refused::LoggingIn(place)) => {
                         logins.refused(Level::Info, peer, "logging in", format_args!("closed; {place} has {LOGGING_IN_PER_IP} connections logging in"));
+                        shared.refused(peer, Refusal::LoggingIn);
                         continue;
                     }
                 };
@@ -518,6 +523,23 @@ struct Shared<L> {
 }
 
 impl<L> Shared<L> {
+    /// Puts `peer` turned away for `why` in the status as the last refusal.
+    fn refused(&self, peer: SocketAddr, why: Refusal) {
+        let at = SystemTime::now()
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs());
+        let refused = reprisebus::remote::Refused {
+            address: peer.ip().to_canonical().to_string(),
+            at,
+            why,
+        };
+        self.status.send_if_modified(|s| {
+            let changed = s.last_refused.as_ref() != Some(&refused);
+            s.last_refused = Some(refused);
+            changed
+        });
+    }
+
     /// Frees `viewer`'s place and takes it off `clients`. Only the first call does anything: a
     /// later viewer may have the same address.
     fn forget(&self, id: ViewerId, peer: SocketAddr) {
@@ -638,6 +660,7 @@ async fn run<L: Leave + 'static, C: Login, S>(
         }
         expired = login_expired(&*check, &seen) => {
             check.refused(Level::Warn, peer, "deadline", format_args!("dropped; {expired}"));
+            shared.refused(peer, check.refusal().unwrap_or(Refusal::TimedOut));
             check.expired();
             None
         }
@@ -667,6 +690,10 @@ async fn run<L: Leave + 'static, C: Login, S>(
     if let Some(ended) = ended {
         if !check.accepted() {
             let refuses_tls = seen.lock().unwrap().refuses_tls();
+            let why = check.refusal().or(refuses_tls.then_some(Refusal::Nla));
+            if let Some(why) = why {
+                shared.refused(peer, why);
+            }
             match (refuses_tls, ended) {
                 (true, _) => check.refused(
                     Level::Warn,

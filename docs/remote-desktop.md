@@ -190,6 +190,8 @@ Password checks and refusal rules are in [security.md](security.md#remote-deskto
 
 ## Check the logs
 
+Once the server has refused a client, the last line of Settings > Remote Desktop names that client in place of how clients sign in, with when and why: it asked for NLA, its password was wrong, its address was backed off, the server was full, and so on. The journal has the rest.
+
 Read your session server's log from the user journal:
 
     journalctl --user -b -u app-org.reprise.RemoteDesktop
