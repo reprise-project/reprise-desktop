@@ -511,7 +511,8 @@ impl PowerApp {
     }
 
     fn fail(&mut self, text: String) {
-        self.error.show(&tr!("error-title"), text, None);
+        let icon = self.error_icon.icon().cloned();
+        self.error.show(&tr!("error-title"), text, icon);
     }
 
     /// Turn the charge limit on or off on a thread; a change while one runs shows the known limit again.

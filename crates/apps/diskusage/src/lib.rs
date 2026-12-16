@@ -560,7 +560,8 @@ impl DiskUsage {
                 }
                 Err(text) => {
                     log::warn!("disk usage: {text}");
-                    self.note.show(&tr!("title-delete-failed"), text, None);
+                    let icon = self.warning_icon.clone();
+                    self.note.show(&tr!("title-delete-failed"), text, icon);
                 }
             }
         }

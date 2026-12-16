@@ -1450,7 +1450,8 @@ impl App for SettingsApp {
                 | PointerInput::ScrollAcross { .. },
             ) => self.pending_focus = None,
             Event::StartFailed { title, text } => {
-                self.error.show(&title, text, None);
+                let icon = self.err_icon.clone();
+                self.error.show(&title, text, icon);
                 return Reply::redraw();
             }
             _ => {}
