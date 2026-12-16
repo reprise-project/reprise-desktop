@@ -154,6 +154,7 @@ impl State {
             activate_on_map: None,
             launch: None,
             close_asked: None,
+            answered_close: None,
             had_keyboard: false,
             layout: None,
             desktop: 0,
@@ -588,13 +589,20 @@ impl State {
         if here && !self.desktop_locked() && asked {
             self.restore_owners(w);
         }
+        let answers = self.answers_close(w);
+        if answers && let Some(win) = self.win_mut(w) {
+            win.answered_close = Some(std::time::Instant::now());
+        }
         // The box answering a close from outside brings up the owners it would map hidden under
         // (on another desktop, there); under the lock their task button asks instead.
-        if self.minimized_along_chain(w) && self.answers_close(w) {
+        if self.minimized_along_chain(w) && answers {
             match self.desktop_locked() {
                 true => self.ask_attention(self.home(w)),
                 false => self.reveal_owners(w),
             }
+        }
+        if answers {
+            self.close_answered_by(w);
         }
         let shown = here && !self.minimized_along_chain(w);
         if let Some(tree) = self.win(w).map(|x| x.tree) {
@@ -793,6 +801,7 @@ impl State {
     /// The one place that clears a `WindowId` from every holder outside `State::windows`.
     pub fn forget_window(&mut self, w: WindowId) {
         self.session.owe();
+        self.renew_close_marks(w);
         let was_focused = self.focused == Some(w);
         self.cancel_interaction_for(w);
         self.end_task_press_for(w);

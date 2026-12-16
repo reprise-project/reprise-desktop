@@ -88,6 +88,30 @@ impl State {
         }
     }
 
+    /// Answering box `w` goes: the marks of its program's windows that have had no box yet and
+    /// were live as it mapped run again from now, so a program that asks one box at a time brings
+    /// up each window however long the user takes over the box before.
+    pub(crate) fn renew_close_marks(&mut self, w: WindowId) {
+        let Some(since) = self.win_mut(w).and_then(|x| x.answered_close.take()) else {
+            return;
+        };
+        let Some(client) = self.answer_key(w) else {
+            return;
+        };
+        let now = std::time::Instant::now();
+        let ids: Vec<WindowId> = self.windows.iter().map(|x| x.id).collect();
+        for x in ids {
+            if x == w || self.answer_key(x) != Some(client) {
+                continue;
+            }
+            if let Some(mark) = self.win_mut(x).and_then(|x| x.close_asked.as_mut())
+                && !mark.lapsed(since)
+            {
+                mark.at = now;
+            }
+        }
+    }
+
     /// The owners up `w`'s chain, nearest first.
     fn owner_chain(&self, w: WindowId) -> Vec<WindowId> {
         std::iter::successors(self.parent_window(w), |&p| self.parent_window(p))
@@ -96,12 +120,30 @@ impl State {
     }
 
     /// Whether an owner up `w`'s chain was asked to close from outside within
-    /// [`mapfocus::CLOSE_ANSWER`], so `w` mapping is its answer.
+    /// [`mapfocus::CLOSE_ANSWER`], or within it of a box of its program that is still up mapping
+    /// ([`State::renew_close_marks`]), so `w` mapping is its answer.
     pub(crate) fn answers_close(&self, w: WindowId) -> bool {
         let now = std::time::Instant::now();
+        let boxes: Vec<(usize, std::time::Instant)> = (self.windows.iter())
+            .filter(|x| x.id != w && x.mapped)
+            .filter_map(|x| Some((self.answer_key(x.id)?, x.answered_close?)))
+            .collect();
         (self.owner_chain(w).into_iter())
             .filter_map(|p| self.win(p)?.close_asked)
-            .any(|a| !a.lapsed(now))
+            .any(|a| {
+                !a.lapsed(now)
+                    || (boxes.iter()).any(|&(client, since)| client == a.client && !a.lapsed(since))
+            })
+    }
+
+    /// Box `w` answered the marks up its owner chain: they go, so its owners' later boxes neither
+    /// bring them up again nor renew them.
+    pub(crate) fn close_answered_by(&mut self, w: WindowId) {
+        for p in self.owner_chain(w) {
+            if let Some(win) = self.win_mut(p) {
+                win.close_asked = None;
+            }
+        }
     }
 
     /// Brings up the owners `w` would map hidden under: a minimized one is restored behind the
