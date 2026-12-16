@@ -46,19 +46,29 @@ fn parts(s: &str) -> Vec<Part> {
 /// "arger", "Ø" as "o"). Letters of scripts whose marks change the letter stay whole, written
 /// decomposed or not.
 pub fn fold(s: &str) -> String {
-    let compose = CanonicalCompositionBorrowed::new();
-    let mut out = String::with_capacity(s.len());
+    whole_letters(s).flat_map(fold_char).collect()
+}
+
+/// The chars of `s` with each decomposed letter of its own ([`own_letter_parts`]) composed, for
+/// a walk that folds a char at a time and must take и with U+0306 as й.
+pub fn whole_letters(s: &str) -> impl Iterator<Item = char> + '_ {
     let mut chars = s.chars().peekable();
-    while let Some(c) = chars.next() {
-        let whole = (chars.peek())
-            .filter(|&&mark| own_letter(c, mark))
-            .and_then(|&mark| compose.compose(c, mark));
+    std::iter::from_fn(move || {
+        let c = chars.next()?;
+        let whole = chars.peek().and_then(|&mark| own_letter_of(c, mark));
         if whole.is_some() {
             chars.next();
         }
-        out.extend(fold_char(whole.unwrap_or(c)));
+        Some(whole.unwrap_or(c))
+    })
+}
+
+/// The letter of its own `base` and `mark` make (й for и and U+0306), if they make one.
+pub fn own_letter_of(base: char, mark: char) -> Option<char> {
+    match own_letter(base, mark) {
+        true => CanonicalCompositionBorrowed::new().compose(base, mark),
+        false => None,
     }
-    out
 }
 
 /// `c` as [`fold`] has it: nothing for an [`accent`] on its own.

@@ -5,7 +5,7 @@
 //! of two scans. File names match word by word ([`score_words`]), as a name
 //! search finds them.
 
-use crate::names::{fold, fold_char};
+use crate::names::{fold, fold_char, whole_letters};
 
 const PREFIX: u32 = 8;
 const WORD_START: u32 = 4;
@@ -74,7 +74,7 @@ fn lower(query: &str) -> Vec<char> {
 }
 
 fn score_lowered(query: &[char], candidate: &str) -> Option<u32> {
-    let cand: Vec<char> = candidate.chars().collect();
+    let cand: Vec<char> = whole_letters(candidate).collect();
     best_scan(query, &cand).map(|total| with_length(total, &cand))
 }
 
@@ -108,7 +108,7 @@ fn words(query: &str) -> Vec<Vec<char>> {
 
 fn score_words_lowered(words: &[Vec<char>], candidate: &str) -> Option<u64> {
     const IN_ORDER: u64 = 1 << 32;
-    let cand: Vec<char> = candidate.chars().collect();
+    let cand: Vec<char> = whole_letters(candidate).collect();
     if let Some(total) = best_scan(&words.concat(), &cand) {
         return Some(IN_ORDER | u64::from(with_length(total, &cand)));
     }
@@ -174,6 +174,17 @@ mod tests {
     fn matching_ignores_accents_on_either_side() {
         assert_eq!(score("edit", "Éditeur"), score("edit", "editeur"));
         assert_eq!(score("ÉDIT", "editeur"), score("edit", "editeur"));
+    }
+
+    #[test]
+    fn a_cyrillic_letter_matches_its_decomposed_spelling_and_not_its_base() {
+        assert!(score("йод", "йод").is_some());
+        assert_eq!(score("йод", "и\u{306}од"), score("йод", "йод"));
+        assert_eq!(score("и\u{306}од", "йод"), score("йод", "йод"));
+        assert_eq!(score("ёлка", "Е\u{308}лка"), score("ёлка", "Ёлка"));
+        assert!(score_words("лка ё", "Е\u{308}лка").is_some());
+        assert_eq!(score("иод", "йод"), None);
+        assert_eq!(score("иод", "и\u{306}од"), None);
     }
 
     #[test]
