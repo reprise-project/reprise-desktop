@@ -164,6 +164,7 @@ impl State {
             tab_leader: None,
             x11_pid: None,
             x11_pidfd: None,
+            client_shadow: Default::default(),
         });
         id
     }
@@ -393,6 +394,8 @@ impl State {
             crate::mapfocus::app_start_mapped(&id);
         }
         let area = self.usable_area(out.as_ref());
+        // A client drawing its own shadow shows its frame inside the work area.
+        let area = self.win(w).map_or(area, |x| x.with_shadow(area));
         let resizable = self.win(w).is_some_and(Window::is_resizable);
         let position = want.as_ref().and_then(|x| x.position);
         let rescaled = want.as_ref().and_then(|x| x.rescaled);

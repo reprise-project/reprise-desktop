@@ -631,3 +631,47 @@ fn a_restored_program_back_under_another_app_id_from_its_entrys_scope_takes_its_
     assert_eq!(frame(&h, back), at, "in its saved frame");
     assert_eq!(desktop(again), 0, "its saved window is taken");
 }
+
+#[test]
+fn an_x11_window_drawing_its_own_shadow_is_saved_at_the_frame_it_shows_and_comes_back_there() {
+    let (mut h, _c) = desk();
+    let Some(x) = h.connect_x11() else {
+        return;
+    };
+    install(&mut h, "Gtk3-demo", true);
+    let w = h.map_x11_csd(&x, "Gtk3-demo", (852, 699), [26, 26, 23, 29]);
+    h.state.move_to(w, 560, 320);
+    let s = saved(&mut h);
+    let f = s.0[0].windows[0].frame.clone().expect("a saved frame");
+    assert_eq!(
+        (f.x, f.y, f.width, f.height),
+        (586, 343, 800, 647),
+        "the frame inside its shadow"
+    );
+    drop(x);
+    let (mut h, mut c) = restoring(s);
+    let back = h.map_toplevel(&mut c, "Gtk3-demo", 500, 400).id;
+    assert_eq!(frame(&h, back), Rect::new(586, 343, 800, 647));
+}
+
+#[test]
+fn a_native_window_saved_at_the_work_areas_corner_comes_back_under_x11_with_its_shadow_outside() {
+    let (mut h, mut c) = desk();
+    install(&mut h, "Gtk3-demo", true);
+    let native = h.map_toplevel(&mut c, "Gtk3-demo", 800, 600).id;
+    let area = h.state.usable_area(None);
+    h.state.move_to(native, area.x, area.y);
+    h.roundtrip(&mut c);
+    let at = frame(&h, native);
+    let s = saved(&mut h);
+    let (mut h, _c) = restoring(s);
+    let Some(x) = h.connect_x11() else {
+        return;
+    };
+    let back = h.map_x11_csd(&x, "Gtk3-demo", (500, 400), [26, 26, 23, 29]);
+    h.until("the X11 window takes its saved size", |s| {
+        s.win(back).unwrap().frame_rect().width == at.width + 52
+    });
+    let win = h.state.win(back).unwrap();
+    assert_eq!(win.shown_frame(win.frame_rect()), at);
+}
