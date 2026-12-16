@@ -2161,13 +2161,14 @@ impl Explorer {
         self.send_menu_rows(rows, waits, ctx)
     }
 
-    /// [`Explorer::build_send_to`] for the Folders tree's folder node.
+    /// [`Explorer::build_send_to`] for the Folders tree's folder node, from the reads landed so
+    /// far ([`Explorer::start_send_reads`]).
     pub(crate) fn build_node_send_to(
         &mut self,
         waits: &mut IconWaits,
         ctx: &mut Ctx,
     ) -> Vec<(String, bool, Option<Canvas>)> {
-        let rows = self.send_rows_for(true, ctx);
+        let rows = self.send_rows_now(true);
         self.send_menu_rows(rows, waits, ctx)
     }
 

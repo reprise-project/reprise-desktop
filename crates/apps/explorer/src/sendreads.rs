@@ -90,6 +90,15 @@ impl Explorer {
     /// [`Explorer::send_rows`] for items among which a folder is, as `folder` says: Mail
     /// Recipient greys.
     pub(crate) fn send_rows_for(&mut self, folder: bool, ctx: &mut Ctx) -> Vec<SendToRow> {
+        self.start_send_reads(ctx);
+        let until = Instant::now() + self.list_wait();
+        self.land_send_reads(Some(until), ctx);
+        self.send_rows_now(folder)
+    }
+
+    /// Reads the mount points, each listed drive and the submenu's folders again on threads;
+    /// what answers lands on a wake ([`Explorer::take_send_reads`]).
+    pub(crate) fn start_send_reads(&mut self, ctx: &Ctx) {
         self.rescan_send_drives(ctx);
         if self.send.dirs_read.is_none() {
             let read = self.spawn_read(ctx, || {
@@ -101,8 +110,10 @@ impl Explorer {
             });
             self.send.dirs_read = Some(Out::new(read));
         }
-        let until = Instant::now() + self.list_wait();
-        self.land_send_reads(Some(until), ctx);
+    }
+
+    /// The Send To rows as the reads landed so far have them.
+    pub(crate) fn send_rows_now(&self, folder: bool) -> Vec<SendToRow> {
         let mut rows = self.send.drives.send_to_rows(
             &self.send.dirs,
             folder,

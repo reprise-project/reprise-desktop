@@ -140,6 +140,15 @@ impl Level {
     }
 }
 
+/// The row of `now` labelled as row `i` of `was`.
+fn same_row(was: &[MenuItem], now: &[MenuItem], i: usize) -> Option<usize> {
+    let MenuItem::Entry { label, .. } = was.get(i)? else {
+        return None;
+    };
+    now.iter()
+        .position(|r| matches!(r, MenuItem::Entry { label: l, .. } if l == label))
+}
+
 /// How often a scroll arrow the pointer rests on scrolls its menu a row.
 pub const SCROLL_REPEAT: Duration = Duration::from_millis(60);
 
@@ -204,6 +213,39 @@ impl PopupMenu {
             anchor: Anchor::Point(at.0, at.1),
             hosted: false,
             scrolling: None,
+        }
+    }
+
+    /// The open chain shows `tree`'s rows, for a menu whose rows changed while it is open. A row
+    /// is found again by its label, so rows that came or went before it move it. Each submenu
+    /// whose row is still one in `tree` stays open, where it was while its size holds, and each
+    /// level keeps its lit row while that row is there; a level past one that went closes.
+    pub fn retree(&mut self, tree: &MenuTree, cx: &MenuCtx) {
+        let old = std::mem::take(&mut self.levels);
+        let at = match self.anchor {
+            Anchor::Point(x, y) => (x, y),
+            _ => old.first().map_or((0, 0), |l| l.origin),
+        };
+        self.levels = PopupMenu::open(tree, at, cx, false).levels;
+        self.pending = None;
+        self.scrolling = None;
+        for (i, was) in old.iter().enumerate() {
+            if i > 0 {
+                let row = (was.path.last())
+                    .and_then(|&r| same_row(&old[i - 1].items, &self.levels[i - 1].items, r));
+                let Some(level) = row.and_then(|r| self.child_level(tree, i - 1, r, cx, false))
+                else {
+                    break;
+                };
+                self.levels.push(level);
+            }
+            let level = &mut self.levels[i];
+            if (level.layout.width, level.layout.height) == (was.layout.width, was.layout.height) {
+                level.origin = was.origin;
+            }
+            level.hovered = was
+                .hovered
+                .and_then(|r| same_row(&was.items, &level.items, r));
         }
     }
 

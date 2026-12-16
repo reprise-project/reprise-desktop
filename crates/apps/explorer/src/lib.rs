@@ -484,6 +484,8 @@ pub struct Explorer {
     /// The Folders tree node the tree menu opened on, or a file key was pressed on: a refill can
     /// move the selection to its parent before the row is picked ([`Explorer::subject_folder`]).
     pub node_subject: Option<Place>,
+    /// What the Folders tree menu up waits on ([`Explorer::take_node_menu_reads`]).
+    node_reads: Option<tree::NodeMenuReads>,
     /// Where an asked-for text paste goes ([`Explorer::paste_text`]).
     paste_field: Option<rename::PasteField>,
     /// Rename boxes opened so far.
@@ -1139,6 +1141,7 @@ impl Explorer {
             paste: None,
             menu_paste: None,
             node_subject: None,
+            node_reads: None,
             paste_field: None,
             renames: 0,
             address_resets: 0,

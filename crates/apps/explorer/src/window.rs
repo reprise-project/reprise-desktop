@@ -828,6 +828,8 @@ pub struct Popup {
     named: Vec<(Command, Vec<String>)>,
     /// The command bar part that opened it, drawn held while it is open.
     pub(crate) from_bar: Option<reprisekit::controls::commandbar::Hit>,
+    /// The Folders tree's menu, which its reads build again ([`Explorer::take_node_menu_reads`]).
+    pub(crate) node: bool,
     /// Requested origin.
     #[cfg(test)]
     at: (i32, i32),
@@ -846,6 +848,7 @@ impl Popup {
             waits: IconWaits::default(),
             named: Vec::new(),
             from_bar: None,
+            node: false,
             #[cfg(test)]
             at,
         }
@@ -853,6 +856,15 @@ impl Popup {
 
     pub fn menu(&self) -> &crate::commands::Menu {
         &self.menu
+    }
+
+    /// The open menu shows `menu`'s rows, waiting on `waits`, where it stands: its open submenus
+    /// and lit rows stay ([`menu::PopupMenu::retree`]).
+    pub fn retree(&mut self, menu: crate::commands::Menu, waits: IconWaits, ctx: &Ctx) {
+        self.tree = menu.tree();
+        self.menu = menu;
+        self.waits = waits;
+        self.chain.retree(&self.tree, &popup_ctx(ctx));
     }
 
     /// The menu's rows wear stand-ins for the icons `waits` waits on.
