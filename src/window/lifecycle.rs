@@ -516,6 +516,10 @@ impl State {
             (x, y) = at;
         }
         let desktops = self.desktops.count;
+        let ruled = want.as_ref().is_some_and(|x| x.desktop.is_some());
+        if !ruled {
+            self.x11_premap_desktop(w);
+        }
         if let Some(win) = self.win_mut(w) {
             win.x = x;
             win.y = y;
@@ -542,7 +546,8 @@ impl State {
             self.request_size(w, cw, ch);
         }
         // A dialog whose owner is on another desktop, minimized or a hidden tab, or a window on a
-        // rule's target desktop, maps hidden and shows with its owner or desktop.
+        // rule's or its X11 program's target desktop, maps hidden and shows with its owner or
+        // desktop.
         let here = self.on_current_desktop(w);
         let turns = self.turns.count();
         let prompt = self.keyboard_prompt(w);
@@ -611,7 +616,6 @@ impl State {
             Some(OnMap::Elsewhere) => {
                 // Its desktop's pager button asks for attention instead, unless a rule sent it
                 // there; under a hidden owner, the owner's task button asks.
-                let ruled = want.as_ref().is_some_and(|x| x.desktop.is_some());
                 if !ruled && !self.win(w).is_some_and(Window::is_note) {
                     self.ask_attention(if here { self.home(w) } else { w });
                 }

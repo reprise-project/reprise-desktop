@@ -106,13 +106,25 @@ impl Harness {
     /// A `w`x`h` window of class `class` from `x`, mapped with its first buffer. The server
     /// paints its background into each size it is configured to.
     pub fn map_x11(&mut self, x: &X11Client, class: &str, w: i32, h: i32) -> WindowId {
-        self.map_x11_with(x, class, (w, h), false)
+        self.map_x11_with(x, class, (w, h), false, None)
+    }
+
+    /// [`Harness::map_x11`] for a window whose program sets its 32-bit property `name` to `value`
+    /// before mapping it.
+    pub fn map_x11_set(
+        &mut self,
+        x: &X11Client,
+        class: &str,
+        (w, h): (i32, i32),
+        (name, value): (&str, &[u32]),
+    ) -> WindowId {
+        self.map_x11_with(x, class, (w, h), false, Some((name, value)))
     }
 
     /// [`Harness::map_x11`] for a window transient for the root window, as a program marks a main
     /// window of a window group: it has a parent handle and no owner.
     pub fn map_x11_for_root(&mut self, x: &X11Client, class: &str, w: i32, h: i32) -> WindowId {
-        self.map_x11_with(x, class, (w, h), true)
+        self.map_x11_with(x, class, (w, h), true, None)
     }
 
     fn map_x11_with(
@@ -121,6 +133,7 @@ impl Harness {
         class: &str,
         (w, h): (i32, i32),
         for_root: bool,
+        prop: Option<(&str, &[u32])>,
     ) -> WindowId {
         let before: Vec<WindowId> = self.state.windows.iter().map(|w| w.id).collect();
         let id = x.conn.generate_id().expect("an X id");
@@ -162,6 +175,16 @@ impl Harness {
                     &[x.root],
                 )
                 .expect("WM_TRANSIENT_FOR");
+        }
+        if let Some((name, value)) = prop {
+            let atom = (x.conn.intern_atom(false, name.as_bytes()))
+                .expect("intern_atom")
+                .reply()
+                .expect("the property's atom")
+                .atom;
+            x.conn
+                .change_property32(PropMode::REPLACE, id, atom, AtomEnum::CARDINAL, value)
+                .expect("the property");
         }
         self.show_x11(x, id, before)
     }

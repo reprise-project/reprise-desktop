@@ -30,7 +30,31 @@ fn desktop(index: u32, count: usize) -> Option<usize> {
     usize::try_from(index).ok().filter(|&n| n < count)
 }
 
+/// The desktop a program set on its window before map, None on every desktop as `desktop_of`
+/// reads it; no choice for 0, which reads the same as no property, or a desktop past the last.
+fn premap(asked: SpaceAssignment, count: usize) -> Option<Option<usize>> {
+    match asked {
+        SpaceAssignment::All => Some(None),
+        SpaceAssignment::Single(0) => None,
+        SpaceAssignment::Single(i) => desktop(i, count).map(Some),
+    }
+}
+
 impl State {
+    /// Puts X11 window `w`, mapping without a rule's desktop, where its program set
+    /// `_NET_WM_DESKTOP` before map.
+    pub(crate) fn x11_premap_desktop(&mut self, w: WindowId) {
+        let count = self.desktops.count;
+        let Some(win) = self.win_mut(w) else {
+            return;
+        };
+        match win.x11().and_then(|x| premap(x.space_assignment(), count)) {
+            Some(None) => win.sticky = true,
+            Some(Some(n)) => win.desktop = n,
+            None => {}
+        }
+    }
+
     /// The `_NET_WM_DESKTOP` Reprise gives window `w`: its owner chain's desktop.
     fn x11_assignment(&self, w: WindowId) -> SpaceAssignment {
         assignment(self.desktop_of(w))
@@ -128,6 +152,19 @@ mod tests {
         assert_eq!(desktop(3, 4), Some(3));
         assert_eq!(desktop(4, 4), None);
         assert_eq!(desktop(0xFFFF_FFFE, 4), None);
+    }
+
+    #[test]
+    fn a_desktop_set_before_map_is_no_choice_at_0_or_past_the_last() {
+        assert_eq!(premap(SpaceAssignment::All, 3), Some(None));
+        assert_eq!(premap(SpaceAssignment::Single(2), 3), Some(Some(2)));
+        assert_eq!(
+            premap(SpaceAssignment::Single(0), 3),
+            None,
+            "0 reads as unset"
+        );
+        assert_eq!(premap(SpaceAssignment::Single(3), 3), None);
+        assert_eq!(premap(SpaceAssignment::Single(0xFFFF_FFFE), 3), None);
     }
 
     use x11rb::{
@@ -285,5 +322,55 @@ mod tests {
             Some(1),
             "a desktop past the last leaves the window on desktop 2"
         );
+    }
+
+    #[test]
+    fn an_x11_window_opens_on_the_desktop_its_program_set_before_map() {
+        let Some((mut h, x)) = three_desktops() else {
+            return;
+        };
+        let w = h.map_x11_set(&x, "test.desk", (200, 150), ("_NET_WM_DESKTOP", &[2]));
+        assert_eq!(h.state.desktop_of(w), Some(2), "it opens on desktop 3");
+        assert_eq!(h.state.desktops.current, 0, "desktop 1 stays shown");
+        let id = xid(&h, w);
+        let read = x_answer(&mut h, &x, &vec![2], |c| prop32(c, id, "_NET_WM_DESKTOP"));
+        assert_eq!(read, [2], "its property keeps 2");
+
+        let all = h.map_x11_set(&x, "test.desk", (200, 150), ("_NET_WM_DESKTOP", &[ALL]));
+        assert_eq!(h.state.desktop_of(all), None, "ALL opens on every desktop");
+        let id = xid(&h, all);
+        let read = x_answer(&mut h, &x, &vec![ALL], |c| prop32(c, id, "_NET_WM_DESKTOP"));
+        assert_eq!(read, [ALL]);
+    }
+
+    #[test]
+    fn an_x11_window_set_to_desktop_1_or_past_the_last_opens_on_the_shown_desktop() {
+        let Some((mut h, x)) = three_desktops() else {
+            return;
+        };
+        h.state.switch_desktop(1);
+        for asked in [0, 3, 0xFFFF_FFFE] {
+            let w = h.map_x11_set(&x, "test.desk", (200, 150), ("_NET_WM_DESKTOP", &[asked]));
+            assert_eq!(h.state.desktop_of(w), Some(1), "{asked} opens on desktop 2");
+            let id = xid(&h, w);
+            let read = x_answer(&mut h, &x, &vec![1], |c| prop32(c, id, "_NET_WM_DESKTOP"));
+            assert_eq!(read, [1], "{asked} is written over with 1");
+        }
+    }
+
+    #[test]
+    fn a_window_rule_s_desktop_wins_over_the_one_an_x11_program_set() {
+        let Some((mut h, x)) = three_desktops() else {
+            return;
+        };
+        h.state.config.window_rules = vec![crate::windowrules::WindowRule {
+            app_id: "test.ruled".into(),
+            desktop: Some(1),
+            ..Default::default()
+        }];
+        for asked in [2, ALL] {
+            let w = h.map_x11_set(&x, "test.ruled", (200, 150), ("_NET_WM_DESKTOP", &[asked]));
+            assert_eq!(h.state.desktop_of(w), Some(1), "{asked} opens on desktop 2");
+        }
     }
 }
