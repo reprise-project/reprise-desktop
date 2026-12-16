@@ -71,6 +71,7 @@ mod searchhost;
 mod shortcutdlg;
 mod sidelists;
 mod soundhost;
+mod startuphost;
 mod tablethost;
 mod tabletpage;
 mod thunderbolthost;
@@ -128,8 +129,16 @@ const PROMPTS_WIN: WinId = WinId::named("password_prompts");
 
 const CHOOSER_WIN: WinId = WinId::named("openwith");
 
+/// What the program chooser picks a program for.
+enum Choosing {
+    /// Default Programs' Change...: the program for this file type.
+    Default(String),
+    /// Startup's Add...: a program to start at log on, each listed id with its desktop entry.
+    Startup(Vec<(String, PathBuf)>),
+}
+
 struct Chooser {
-    mime: String,
+    purpose: Choosing,
     ow: OpenWith,
     input: ChooserInput,
     icon: Option<Canvas>,
@@ -637,6 +646,8 @@ struct SettingsApp {
     add_to_quick: bool,
 
     quick_dir: Option<PathBuf>,
+    /// The user's autostart folder, which Startup's Add... writes to.
+    autostart_dir: PathBuf,
     quick: Vec<quickpage::Launcher>,
     quick_icons_due: bool,
     controls: ControlMetrics,
@@ -1111,6 +1122,7 @@ impl SettingsApp {
             menu_tree: false,
             add_to_quick: false,
             quick_dir: reprisefs::quicklaunch::dir(),
+            autostart_dir: autostart::user_dir(&reprisexdg::config_home().unwrap_or_default()),
             quick: Vec::new(),
             quick_icons_due: true,
             controls: ControlMetrics::CLASSIC,
@@ -1391,10 +1403,13 @@ impl App for SettingsApp {
                 modal: true,
             });
         }
-        if self.chooser.is_some() {
+        if let Some(c) = &self.chooser {
             kids.push(Child {
                 id: CHOOSER_WIN,
-                title: openwith::title(),
+                title: match c.purpose {
+                    Choosing::Default(_) => openwith::title(),
+                    Choosing::Startup(_) => tr!("lib-add"),
+                },
                 size: self.units.size(openwith::CLIENT),
                 fixed: true,
                 modal: true,
@@ -1587,7 +1602,10 @@ impl repriseapp::Extended for SettingsApp {
     /// came from. An error covers the dialog that was up when it was raised, or once that dialog
     /// has closed, the window that dialog covered.
     fn parent(&self, win: WinId) -> Option<WinId> {
-        if win == ADD_WIN && self.add_for == Pick::Program && self.chooser.is_some() {
+        if win == ADD_WIN
+            && matches!(self.add_for, Pick::Program | Pick::Autostart)
+            && self.chooser.is_some()
+        {
             return Some(CHOOSER_WIN);
         }
         if win == ADD_WIN && self.add_for == Pick::SaverFolder && self.saver_dlg.is_some() {

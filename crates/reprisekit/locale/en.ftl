@@ -603,9 +603,10 @@ notifyhistory-no-app = Other
 
 ## openwith
 openwith-title = Open With
-# $target is what is being opened: link (a web address) or file.
+# $target is what the program is for: opening a link (a web address) or a file, or starting at log on.
 openwith-prompt = { $target ->
         [link] Choose the program you want to use to open this link:
+        [startup] Choose the program you want to start when you log on:
        *[file] Choose the program you want to use to open this file:
     }
 openwith-recommended = Recommended Programs:

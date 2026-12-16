@@ -73,7 +73,9 @@ pub fn group(
 fn chooser(input: &Input, apps: &[AppEntry], default: Option<&DesktopId>) -> OpenWith {
     let (rec, oth) = group(&input.choices, apps, input.content_type.as_deref(), default);
     let mut ow = OpenWith::new(&input.file, rec, oth);
-    ow.link = input.link;
+    if input.link {
+        ow.target = openwith::Target::Link;
+    }
     if let Some(d) = default
         && let Some(id) = input
             .choices
@@ -439,12 +441,12 @@ mod tests {
             link: true,
             ..Default::default()
         };
-        assert!(chooser(&input, &[], None).link);
+        assert_eq!(chooser(&input, &[], None).target, openwith::Target::Link);
         let file = Input {
             link: false,
             ..input
         };
-        assert!(!chooser(&file, &[], None).link);
+        assert_eq!(chooser(&file, &[], None).target, openwith::Target::File);
     }
 
     #[test]

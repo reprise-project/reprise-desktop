@@ -149,20 +149,24 @@ pub fn remove(dir: &Path, e: &Entry) -> std::io::Result<()> {
 }
 
 /// Add `path` to the user autostart directory: a `.desktop` file is copied in as it stands, anything
-/// else is wrapped in a launcher that runs it. Returns the id the new entry will be listed under.
+/// else is wrapped in a launcher that runs it. The entry takes `id` (a desktop id less `.desktop`),
+/// else the file's stem; it returns the id the new entry will be listed under.
 ///
 /// Refuses rather than overwriting an existing entry (a hand-written file, or a shadow of a system
 /// entry), and a name that is not UTF-8, since the id and `Exec=` are text.
-pub fn add(dir: &Path, path: &Path) -> std::io::Result<String> {
+pub fn add(dir: &Path, path: &Path, id: Option<&str>) -> std::io::Result<String> {
     let invalid = |why: &str| std::io::Error::new(std::io::ErrorKind::InvalidInput, why);
     let not_utf8 = || invalid(&tr!("autostart-its-name-is-not-valid-utf"));
-    let stem = path
-        .file_stem()
-        .filter(|s| !s.is_empty())
-        .ok_or_else(|| invalid(&tr!("autostart-no-file-name")))?
-        .to_str()
-        .ok_or_else(not_utf8)?
-        .to_string();
+    let stem = match id {
+        Some(id) => id.to_string(),
+        None => path
+            .file_stem()
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| invalid(&tr!("autostart-no-file-name")))?
+            .to_str()
+            .ok_or_else(not_utf8)?
+            .to_string(),
+    };
     let text = if path.extension().is_some_and(|e| e == "desktop") {
         std::fs::read_to_string(path)?
     } else {
@@ -447,12 +451,12 @@ mod tests {
         let dir = root.join("autostart");
         let bin = root.join("my\napp");
         std::fs::write(&bin, "#!/bin/sh\n").unwrap();
-        let err = add(&dir, &bin).unwrap_err();
+        let err = add(&dir, &bin, None).unwrap_err();
         assert_eq!(err.kind(), std::io::ErrorKind::InvalidInput);
         assert!(!dir.exists(), "nothing was written");
         let bin = root.join("my\rapp");
         std::fs::write(&bin, "#!/bin/sh\n").unwrap();
-        assert!(add(&dir, &bin).is_err());
+        assert!(add(&dir, &bin, None).is_err());
     }
 
     #[test]
@@ -464,10 +468,21 @@ mod tests {
         std::fs::create_dir_all(&odd).unwrap();
         let bin = odd.join("app");
         std::fs::write(&bin, "#!/bin/sh\n").unwrap();
-        let err = add(&dir, &bin).unwrap_err();
+        let err = add(&dir, &bin, None).unwrap_err();
         assert_eq!(err.kind(), std::io::ErrorKind::InvalidInput);
         assert_eq!(err.to_string(), "its name is not valid UTF-8");
         assert!(!dir.exists(), "nothing was written");
+    }
+
+    #[test]
+    fn add_names_the_copy_after_the_id_it_is_given() {
+        let root = tmp("add-id");
+        let dir = root.join("autostart");
+        let src = root.join("foo.desktop");
+        std::fs::write(&src, "[Desktop Entry]\nName=Foo\nExec=foo\n").unwrap();
+        assert_eq!(add(&dir, &src, Some("kde4-foo")).unwrap(), "kde4-foo");
+        assert!(dir.join("kde4-foo.desktop").is_file());
+        assert!(!dir.join("foo.desktop").exists());
     }
 
     #[test]
@@ -476,7 +491,7 @@ mod tests {
         let dir = root.join("autostart");
         let src = root.join("thing.desktop");
         std::fs::write(&src, "[Desktop Entry]\nName=Thing\nExec=thing %U\n").unwrap();
-        assert_eq!(add(&dir, &src).unwrap(), "thing");
+        assert_eq!(add(&dir, &src, None).unwrap(), "thing");
         assert_eq!(
             std::fs::read_to_string(dir.join("thing.desktop")).unwrap(),
             "[Desktop Entry]\nName=Thing\nExec=thing %U\n",
@@ -484,13 +499,13 @@ mod tests {
         );
 
         assert!(
-            add(&dir, &src).is_err(),
+            add(&dir, &src, None).is_err(),
             "adding the same entry twice does not overwrite it"
         );
 
         let bin = root.join("myapp");
         std::fs::write(&bin, "#!/bin/sh\n").unwrap();
-        assert_eq!(add(&dir, &bin).unwrap(), "myapp");
+        assert_eq!(add(&dir, &bin, None).unwrap(), "myapp");
         let text = std::fs::read_to_string(dir.join("myapp.desktop")).unwrap();
         let e = entry("myapp", &text, true);
         assert_eq!(apps::exec_argv(&e.exec_line), [bin.to_string_lossy()]);
@@ -513,7 +528,7 @@ mod tests {
         ] {
             let bin = root.join(name);
             std::fs::write(&bin, "#!/bin/sh\n").unwrap();
-            let id = add(&dir, &bin).unwrap();
+            let id = add(&dir, &bin, None).unwrap();
             let text = std::fs::read_to_string(dir.join(format!("{id}.desktop"))).unwrap();
             let e = autostart::parse(&id, &text, true).expect("parses");
             assert_eq!(

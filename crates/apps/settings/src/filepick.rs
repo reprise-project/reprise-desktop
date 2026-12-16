@@ -1,8 +1,8 @@
-//! The file dialog behind Startup Add..., the Background and Login Manager Browse... buttons,
-//! the Photos screen saver's Browse..., Browse for a program, Password Prompts' Add... and the
-//! Backup page's Export... and Import....
+//! The file dialog behind the Browse... buttons of the Startup chooser, the Background and Login
+//! Manager pages and the Photos screen saver, Browse for a program, Password Prompts' Add... and
+//! the Backup page's Export... and Import....
 
-use crate::{SettingsApp, autostart, wallpapers};
+use crate::{SettingsApp, wallpapers};
 use repriseapp::filedlg::{Driven, type_keep};
 use reprisekit::controls::filedlg::{DlgMode, Fields, FileDlg};
 use std::path::PathBuf;
@@ -12,6 +12,7 @@ use reprisekit::tr;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Pick {
+    /// The Startup chooser's Browse...: a desktop entry or a program file.
     Autostart,
     Wallpaper,
     /// The Login Manager page's Browse...: the login screen's picture.
@@ -177,15 +178,8 @@ impl SettingsApp {
         };
         match pick {
             Pick::Autostart => {
-                if let Err(e) = autostart::add(&self.user_autostart(), &path) {
-                    log::warn!("add {}: {e}", path.display());
-                    self.fail(&tr!(
-                        "filepick-cannot-add",
-                        path = path.display().to_string(),
-                        why = e.to_string()
-                    ));
-                }
-                self.rescan();
+                self.chooser = None;
+                self.add_startup(&path, None);
             }
             Pick::Wallpaper => match wallpapers::refusal(&path) {
                 Some(why) => self.fail(&why),

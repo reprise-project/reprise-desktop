@@ -7,7 +7,10 @@ fn a_double_click_on_a_file_type_opens_the_chooser_like_enter() {
     a.open_page(Page::DefaultPrograms, None);
     a.defaults = Some(defaultspage::tests::defaults());
     a.refill_defaults();
-    let mime = |a: &SettingsApp| a.chooser.as_ref().map(|c| c.mime.clone());
+    let mime = |a: &SettingsApp| match a.chooser.as_ref().map(|c| &c.purpose) {
+        Some(Choosing::Default(mime)) => Some(mime.clone()),
+        _ => None,
+    };
 
     press_side_row(&mut a, &mut ctx, 1, 1000);
     assert_eq!(mime(&a), None, "one click only picks the row");
