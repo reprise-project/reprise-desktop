@@ -1229,10 +1229,12 @@ pub fn tree_menu(expanded: bool, has_children: bool, bin: bool, pinned: Option<b
 }
 
 /// A plain folder's tree menu: Expand or Collapse, then the file list's rows for it acting on the
-/// node. Open in Terminal is left out: Collapse holds its access key.
+/// node. Open in Terminal is left out: Collapse holds its access key. Rename greys unless the
+/// node `renames`.
 pub fn tree_folder_menu(
     expanded: bool,
     has_children: bool,
+    renames: bool,
     state: &MenuState,
     send_to: &[(String, bool, Option<Canvas>)],
 ) -> Menu {
@@ -1253,8 +1255,7 @@ pub fn tree_folder_menu(
             Some(Verb::Explore) => {}
             Some(Verb::Open) => m.row(item.bold(false), Command::OpenNode),
             Some(Verb::SendTo) => m.sub(item, send_to_menu(send_to, Command::NodeSendTo)),
-            // The tree has no rename box.
-            Some(Verb::Rename) => m.row(item.enabled(false), Command::Nothing),
+            Some(Verb::Rename) => m.row(item.enabled(renames), Command::NodeRename),
             Some(verb) => m.row(item, node_command(verb)),
         }
     }

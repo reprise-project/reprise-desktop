@@ -1,5 +1,6 @@
 use crate::acting::Action;
 use crate::dialogs::Dialog;
+use crate::place::Place;
 use crate::{Explorer, Focus};
 use repriseapp::{Ctx, KeyInput, Reply};
 use reprisefs::batchrename;
@@ -25,36 +26,63 @@ pub(crate) enum PasteField {
     Search,
 }
 
+/// Where the open rename box stands: on the list's row `i`, or on a Folders node. The box itself
+/// lives on the control that draws it (`sv.edit`, `tree.edit`), and opens only through
+/// [`Explorer::put_rename_box`], which closes the other: at most one is ever open.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum RenameBox {
+    List(usize),
+    Tree(Vec<usize>),
+}
+
+/// A name typed in a rename box for the item at `from`, the Folders tree's box when `tree`.
+struct Typed {
+    tree: bool,
+    from: PathBuf,
+    text: String,
+}
+
 impl Explorer {
-    /// `from` was renamed to `to`, the item there now having `id` ([`reprisefs::undo::file_id`]).
+    /// `from` was renamed to `to`, the item there now having `id` ([`reprisefs::undo::file_id`]):
+    /// recorded for Undo and followed ([`Explorer::follow_rename`]). Some when the view moved.
     pub(crate) fn after_rename(
         &mut self,
-        from: &std::path::Path,
-        to: &std::path::Path,
+        from: &Path,
+        to: &Path,
         id: Option<FileId>,
-        was_dir: bool,
         ctx: &mut Ctx,
-    ) {
+    ) -> Option<Reply> {
         let renamed = Undoable::Rename {
             from: from.to_path_buf(),
             to: to.to_path_buf(),
             id,
         };
         self.record_undos(ctx, move |undos| undos.push(renamed));
-        if !was_dir {
-            return;
+        self.follow_rename(from, to, ctx)
+    }
+
+    /// The item at `from` is at `to` now, renamed in a box or a Properties sheet, or by Undo or
+    /// Redo of a rename. A folder's or compressed folder's Folders nodes and their reads in
+    /// flight, the history, the other tabs and the view follow it to its new path, and the node
+    /// holding it reads again. Some when the view moved.
+    pub(crate) fn follow_rename(&mut self, from: &Path, to: &Path, ctx: &mut Ctx) -> Option<Reply> {
+        if crate::foldertree::follow_rename(&mut self.tree_places, from, to) {
+            self.fills_follow_rename(from, to, ctx);
+            if let Some(parent) = to.parent() {
+                self.refill_tree_node(&Place::from_path(parent), ctx);
+            }
         }
-        if let Some(parent) = to.parent() {
-            let place = crate::place::Place::from_path(parent);
-            self.refill_tree_node(&place, ctx);
-        }
+        self.history.rewrite(|p| p.renamed(from, to));
+        self.tabs_follow_rename(from, to, ctx);
+        let moved = self.place.renamed(from, to)?;
+        Some(self.show(moved, ctx))
     }
 
     /// The text field with the keyboard: the rename box, else the Address or Search field while
     /// it has the focus. Its clipboard keys go there; a paste goes where its Ctrl+V or middle
     /// press asked for it.
     pub(crate) fn text_field(&self) -> Option<&TextEdit> {
-        if let Some((_, e)) = &self.sv.edit {
+        if let Some(e) = self.rename_edit() {
             return Some(e);
         }
         match self.focus {
@@ -66,18 +94,18 @@ impl Explorer {
 
     /// Notes the field a Ctrl+V or a middle press asks the clipboard for: [`Explorer::text_field`]'s.
     pub(crate) fn ask_paste(&mut self) {
-        self.paste_field = match (&self.sv.edit, self.focus) {
-            (Some(_), _) => Some(PasteField::Rename(self.renames)),
-            (None, Focus::Address) => Some(PasteField::Address(self.address_resets)),
-            (None, Focus::Search) => Some(PasteField::Search),
+        self.paste_field = match (self.renaming(), self.focus) {
+            (true, _) => Some(PasteField::Rename(self.renames)),
+            (false, Focus::Address) => Some(PasteField::Address(self.address_resets)),
+            (false, Focus::Search) => Some(PasteField::Search),
             _ => None,
         };
     }
 
     /// The text field with the keyboard ([`Explorer::text_field`]), to edit.
     pub(crate) fn text_field_mut(&mut self) -> Option<&mut TextEdit> {
-        if let Some((_, e)) = &mut self.sv.edit {
-            return Some(e);
+        if self.renaming() {
+            return self.rename_edit_mut();
         }
         match self.focus {
             Focus::Address => self.address.combo.edit.as_mut(),
@@ -86,12 +114,103 @@ impl Explorer {
         }
     }
 
+    /// Whether a rename box is open, the list's or the Folders tree's: it owns the keyboard.
+    pub(crate) fn renaming(&self) -> bool {
+        self.rename_edit().is_some()
+    }
+
+    pub(crate) fn rename_box(&self) -> Option<RenameBox> {
+        self.check_one_box();
+        match (&self.sv.edit, &self.tree.edit) {
+            (Some((i, _)), _) => Some(RenameBox::List(*i)),
+            (None, Some((path, _))) => Some(RenameBox::Tree(path.clone())),
+            (None, None) => None,
+        }
+    }
+
+    fn rename_edit(&self) -> Option<&TextEdit> {
+        self.check_one_box();
+        match (&self.sv.edit, &self.tree.edit) {
+            (Some((_, e)), _) | (None, Some((_, e))) => Some(e),
+            (None, None) => None,
+        }
+    }
+
+    pub(crate) fn rename_edit_mut(&mut self) -> Option<&mut TextEdit> {
+        self.check_one_box();
+        match (&mut self.sv.edit, &mut self.tree.edit) {
+            (Some((_, e)), _) | (None, Some((_, e))) => Some(e),
+            (None, None) => None,
+        }
+    }
+
+    fn check_one_box(&self) {
+        debug_assert!(
+            self.sv.edit.is_none() || self.tree.edit.is_none(),
+            "one rename box at a time"
+        );
+    }
+
+    /// Opens the rename box `at` holding `edit`, closing any other without renaming: the box
+    /// takes the keyboard.
+    fn put_rename_box(&mut self, at: RenameBox, edit: TextEdit) {
+        self.drop_rename_box();
+        self.renames += 1;
+        self.relabeling = None;
+        self.rename_balloon = None;
+        match at {
+            RenameBox::List(i) => {
+                self.focus = Focus::View;
+                self.sv.edit = Some((i, edit));
+            }
+            RenameBox::Tree(path) => {
+                self.focus = Focus::Tree;
+                self.tree.edit = Some((path, edit));
+            }
+        }
+    }
+
+    fn take_rename_box(&mut self) -> Option<(RenameBox, TextEdit)> {
+        let list = self.sv.edit.take().map(|(i, e)| (RenameBox::List(i), e));
+        let tree = self.tree.edit.take().map(|(p, e)| (RenameBox::Tree(p), e));
+        list.or(tree)
+    }
+
+    /// Closes the open rename box, keeping the old name.
+    pub(crate) fn drop_rename_box(&mut self) {
+        self.take_rename_box();
+    }
+
+    /// The byte of the open rename box under (`x`, `y`), while the box holds the point.
+    pub(crate) fn rename_index_at(&self, x: i32, y: i32, ctx: &Ctx) -> Option<usize> {
+        let px = ctx.theme.fonts.size_px;
+        match self.rename_box()? {
+            RenameBox::Tree(_) => {
+                let tl = self.tree_layout(ctx)?;
+                (self.tree).edit_index_at(&tl, (x, y), &ctx.text, px)
+            }
+            RenameBox::List(i) => {
+                let view = self.layout(ctx).view;
+                let sl = self.view_layout(view, ctx);
+                let on = view.contains(x, y)
+                    && shellview::rename_rect(&self.sv, &sl, i, &ctx.text, px)
+                        .is_some_and(|r| r.contains(x, y));
+                on.then(|| shellview::edit_index_at(&self.sv, &sl, x, y, &ctx.text, px))
+                    .flatten()
+            }
+        }
+    }
+
     /// A middle press on the rename box, or with none up on the Address or Search field: the
     /// field takes the keyboard and asks for the primary selection's text at the press, which
     /// [`Explorer::paste_text`] puts there. None off them.
     pub(crate) fn field_middle_press(&mut self, x: i32, y: i32, ctx: &Ctx) -> Option<Reply> {
-        let took = if self.sv.edit.is_some() {
-            self.rename_middle_press(x, y, ctx)
+        let took = if self.renaming() {
+            let at = self.rename_index_at(x, y, ctx);
+            match (at, self.rename_edit_mut()) {
+                (Some(at), Some(ed)) => ed.press_middle(at),
+                _ => false,
+            }
         } else {
             let to = match self.shell_layout(ctx) {
                 Some(sl) => self.nav_row_middle_press(&sl.navrow(), x, y, ctx),
@@ -108,23 +227,6 @@ impl Explorer {
         self.ask_paste();
         repriseapp::keys::note_paste_primary();
         Some(Reply::redraw())
-    }
-
-    fn rename_middle_press(&mut self, x: i32, y: i32, ctx: &Ctx) -> bool {
-        let px = ctx.theme.fonts.size_px;
-        let Some((i, _)) = self.sv.edit else {
-            return false;
-        };
-        let sl = self.view_layout(self.layout(ctx).view, ctx);
-        let on = shellview::rename_rect(&self.sv, &sl, i, &ctx.text, px)
-            .is_some_and(|r| r.contains(x, y));
-        let at = on
-            .then(|| shellview::edit_index_at(&self.sv, &sl, x, y, &ctx.text, px))
-            .flatten();
-        match (at, &mut self.sv.edit) {
-            (Some(at), Some((_, ed))) => ed.press_middle(at),
-            _ => false,
-        }
     }
 
     /// A shell window's nav row: the Address while it edits, and the Search field.
@@ -168,7 +270,7 @@ impl Explorer {
     pub(crate) fn paste_text(&mut self, text: &str) -> Reply {
         let field = match self.paste_field {
             Some(PasteField::Rename(n)) if n == self.renames => {
-                self.sv.edit.as_mut().map(|(_, e)| (e, &['/'][..]))
+                self.rename_edit_mut().map(|e| (e, &['/'][..]))
             }
             Some(PasteField::Address(n)) if n == self.address_resets => {
                 self.address.combo.edit.as_mut().map(|e| (e, &[][..]))
@@ -294,18 +396,16 @@ impl Explorer {
     }
 
     fn open_rename_box(&mut self, i: usize, text: &str, whole: bool, ctx: &mut Ctx) -> Reply {
-        self.focus = Focus::View;
-        self.renames += 1;
-        self.relabeling = None;
-        self.rename_balloon = None;
-        self.sv.edit = Some((i, TextEdit::rename(text, whole)));
+        self.put_rename_box(RenameBox::List(i), TextEdit::rename(text, whole));
         self.refresh_chrome(ctx);
         Reply::redraw()
     }
 
     /// Tab commits rather than moving the focus: the box owns the keyboard.
     pub fn rename_key(&mut self, k: &KeyInput, ctx: &mut Ctx) -> Option<Reply> {
-        self.sv.edit.as_ref()?;
+        if !self.renaming() {
+            return None;
+        }
         if matches!(
             k.sym,
             keysym::RETURN | keysym::KP_ENTER | keysym::TAB | keysym::ISO_LEFT_TAB
@@ -313,11 +413,11 @@ impl Explorer {
             return Some(self.commit_rename(ctx));
         }
         if k.sym == keysym::ESCAPE {
-            self.sv.edit = None;
+            self.drop_rename_box();
             return Some(Reply::redraw());
         }
         let key = k.edit.clone()?;
-        if let Some((_, ed)) = self.sv.edit.as_mut() {
+        if let Some(ed) = self.rename_edit_mut() {
             let full = matches!(&key, EditKey::Insert(s) if !s.is_empty() && !ed.fits(s));
             ed.key(key);
             self.rename_balloon = self.limit_balloon(full);
@@ -332,12 +432,15 @@ impl Explorer {
         full.then(|| crate::volumes::label_limit_text(limit.max()))
     }
 
-    /// Ends the in-place edit at once; its item keeps the old name until the rename lands.
+    /// Ends the in-place edit at once, the list's or the Folders tree's; its item keeps the old
+    /// name until the rename lands.
     pub fn commit_rename(&mut self, ctx: &mut Ctx) -> Reply {
-        let Some((i, ed)) = self.sv.edit.take() else {
-            return Reply::none();
+        let renamed = match self.take_rename_box() {
+            Some((RenameBox::List(i), ed)) => self.rename_to(i, ed.text(), ctx),
+            Some((RenameBox::Tree(path), ed)) => self.rename_node_to(&path, ed.text(), ctx),
+            None => return Reply::none(),
         };
-        Reply::redraw().and(self.rename_to(i, ed.text(), ctx))
+        Reply::redraw().and(renamed)
     }
 
     fn rename_to(&mut self, i: usize, text: &str, ctx: &mut Ctx) -> Reply {
@@ -378,59 +481,83 @@ impl Explorer {
                 }
             }
             Verdict::Rename(name) => {
-                let to = match it.path.parent() {
-                    Some(dir) => dir.join(&name),
-                    None => return Reply::none(),
+                let Some(to) = it.path.parent().map(|dir| dir.join(&name)) else {
+                    return Reply::none();
                 };
-                let (from, dest) = (it.path.clone(), to.clone());
-                let work = move |gate: &Gate| {
-                    if !gate.change(&from) {
-                        return Ok(None);
-                    }
-                    reprisefs::hidden::rename(&from, &to).map(|()| file_id(&to))
+                let typed = Typed {
+                    tree: false,
+                    from: it.path,
+                    text: typed,
                 };
-                self.act(
-                    ctx,
-                    Action::changes(tr!("rename-to-rename")),
-                    work,
-                    move |ex, done, ctx| ex.rename_done(&it, dest, &typed, done, ctx),
-                )
+                self.rename_path(typed, to, ctx)
             }
         }
     }
 
-    /// A rename of `it` to `to`, typed in the box as `typed`, answered `done`. A name the folder
-    /// or its drive refuses opens the box again on `typed`, under the box saying why, unless
+    /// Renames `t.from` to `to` on a job; [`Explorer::rename_done`] takes the answer.
+    fn rename_path(&mut self, t: Typed, to: PathBuf, ctx: &mut Ctx) -> Reply {
+        let (from, dest) = (t.from.clone(), to.clone());
+        let work = move |gate: &Gate| {
+            if !gate.change(&from) {
+                return Ok(None);
+            }
+            reprisefs::hidden::rename(&from, &dest).map(|()| file_id(&dest))
+        };
+        self.act(
+            ctx,
+            Action::changes(tr!("rename-to-rename")),
+            work,
+            move |ex, done, ctx| ex.rename_done(&t, to, done, ctx),
+        )
+    }
+
+    /// The rename of `t.from` to `to` answered `done`. A name the folder or its drive refuses
+    /// opens the box it was typed in again on what was typed, under the box saying why, unless
     /// another rename box is open by then.
     fn rename_done(
         &mut self,
-        it: &Item,
+        t: &Typed,
         to: PathBuf,
-        typed: &str,
         done: std::io::Result<Option<FileId>>,
         ctx: &mut Ctx,
     ) -> Reply {
         let id = match done {
             Ok(id) => id,
             Err(e) => {
-                log::warn!("explorer: rename {} failed: {e}", it.path.display());
+                log::warn!("explorer: rename {} failed: {e}", t.from.display());
                 let name_refused = matches!(
                     e.kind(),
                     std::io::ErrorKind::AlreadyExists | std::io::ErrorKind::InvalidFilename
                 );
                 // A rename box the user opened meanwhile keeps what they type there.
-                let free = name_refused && self.sv.edit.is_none();
-                if let Some(i) = self.index_of(&it.path).filter(|_| free) {
-                    self.open_rename_box(i, typed, true, ctx);
+                if name_refused && !self.renaming() {
+                    match t.tree {
+                        false => {
+                            if let Some(i) = self.index_of(&t.from) {
+                                self.open_rename_box(i, &t.text, true, ctx);
+                            }
+                        }
+                        true => {
+                            if let Some(p) = self.tree_path_of(&Place::Folder(t.from.clone())) {
+                                self.open_node_box(p, &t.text, ctx);
+                            }
+                        }
+                    }
                 }
-                return self.message_box(
-                    &tr!("rename-done-rename"),
-                    failed_text(&it.name, &e),
-                    ctx,
-                );
+                let name = t.from.file_name().unwrap_or_default().to_string_lossy();
+                return self.message_box(&tr!("rename-done-rename"), failed_text(&name, &e), ctx);
             }
         };
-        self.after_rename(&it.path, &to, id, it.is_dir, ctx);
+        if let Some(moved) = self.after_rename(&t.from, &to, id, ctx) {
+            return moved;
+        }
+        if t.tree {
+            // The list shows the new name only when it shows the folder holding it.
+            return match self.place.path().as_deref() == t.from.parent() {
+                true => self.refresh(ctx),
+                false => Reply::redraw(),
+            };
+        }
         // `refresh` keeps the selection by path, and the old path is gone.
         let reply = self.refresh(ctx);
         if self.reading.is_some() {
@@ -440,6 +567,66 @@ impl Explorer {
             self.refresh_chrome(ctx);
         }
         reply
+    }
+
+    /// F2 with the Folders tree focused, or its menu's Rename: the rename box on the noted node
+    /// ([`Explorer::note_node_subject`]) when it is a plain folder.
+    pub(crate) fn begin_node_rename(&mut self, ctx: &mut Ctx) -> Reply {
+        let Some(path) = self.subject_node().filter(|p| self.node_renames(p)) else {
+            return Reply::none();
+        };
+        let Some(name) = (self.folder_at(&path))
+            .and_then(|(dir, _)| Some(dir.file_name()?.to_string_lossy().into_owned()))
+        else {
+            return Reply::none();
+        };
+        self.open_node_box(path, &name, ctx)
+    }
+
+    /// The Folders tree's rename box on node `path`, holding `text` selected; the tree takes the
+    /// keyboard.
+    fn open_node_box(&mut self, path: Vec<usize>, text: &str, ctx: &Ctx) -> Reply {
+        let row = self.tree.visible().iter().position(|r| r.path == path);
+        if let (Some(i), Some(tl)) = (row, self.tree_layout(ctx)) {
+            self.tree.reveal(i, &tl);
+        }
+        self.put_rename_box(RenameBox::Tree(path), TextEdit::rename(text, true));
+        Reply::redraw()
+    }
+
+    /// The Folders tree's rename box on node `path` closed on `text`: judged against the folders
+    /// beside it as the list's box is ([`verdict`]); a refused name opens the box again.
+    fn rename_node_to(&mut self, path: &[usize], text: &str, ctx: &mut Ctx) -> Reply {
+        let Some(Place::Folder(from)) = self.place_of(path) else {
+            return Reply::none();
+        };
+        let Some(old) = from.file_name().map(|n| n.to_string_lossy().into_owned()) else {
+            return Reply::none();
+        };
+        let up = path.split_last().map_or(&[][..], |(_, up)| up);
+        let beside = self.tree.node(up).map_or(0, |n| n.children.len());
+        let existing: Vec<String> = (0..beside)
+            .filter_map(|i| {
+                let dir = self.place_of(&[up, &[i]].concat())?.path()?;
+                Some(dir.file_name()?.to_string_lossy().into_owned())
+            })
+            .collect();
+        match verdict(&old, text, &existing) {
+            Verdict::Cancel => Reply::none(),
+            Verdict::Refuse(why) => {
+                self.open_node_box(path.to_vec(), text, ctx);
+                self.message_box(&tr!("rename-to-rename"), why, ctx)
+            }
+            Verdict::Rename(name) => {
+                let to = from.with_file_name(&name);
+                let typed = Typed {
+                    tree: true,
+                    from,
+                    text: text.to_string(),
+                };
+                self.rename_path(typed, to, ctx)
+            }
+        }
     }
 
     fn rename_shortcut(&mut self, it: &Item, typed: &str, ctx: &mut Ctx) -> Reply {
@@ -962,7 +1149,12 @@ mod tests {
         ex.sv.edit = Some((1, TextEdit::new("typing", false)));
         let taken = std::io::Error::from(std::io::ErrorKind::AlreadyExists);
 
-        ex.rename_done(&it, dir.path().join("b.txt"), "b.txt", Err(taken), &mut ctx);
+        let typed = Typed {
+            tree: false,
+            from: it.path,
+            text: "b.txt".into(),
+        };
+        ex.rename_done(&typed, dir.path().join("b.txt"), Err(taken), &mut ctx);
 
         assert!(ex.dialog().is_some(), "the box says why");
         let (i, edit) = ex.sv.edit.as_ref().expect("the other rename box");

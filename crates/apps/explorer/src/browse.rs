@@ -610,7 +610,10 @@ impl Explorer {
                     }
                 },
                 Making::Rename { from, path, job } => match job.take() {
-                    Some(Renamed::Done(to, id, _)) => self.after_rename(&from, &to, id, true, ctx),
+                    Some(Renamed::Done(to, id, _)) => {
+                        // Landing redraws every window, the view's move included.
+                        let _ = self.after_rename(&from, &to, id, ctx);
+                    }
                     Some(Renamed::Refused(text)) => {
                         log::warn!("explorer: naming {} failed: {text}", from.display())
                     }
@@ -697,7 +700,8 @@ impl Explorer {
                 b.bf.tree.follow(&lay.tree);
             }
         }
-        self.after_rename(from, &to, id, true, ctx);
+        // The picker's reply redraws every window, the view's move included.
+        let _ = self.after_rename(from, &to, id, ctx);
         self.sync_browse_buttons(b, ctx);
         true
     }

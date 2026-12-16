@@ -118,6 +118,24 @@ impl Explorer {
         (favorites, groups.into_iter().map(named).collect())
     }
 
+    /// Folder `from` is at `to` now: a node read in flight for a place under it would land on no
+    /// node, so the node standing for the new place is read again.
+    pub(crate) fn fills_follow_rename(&mut self, from: &Path, to: &Path, ctx: &mut Ctx) {
+        let mut moved = Vec::new();
+        self.filling.retain(|f| match f.place.renamed(from, to) {
+            Some(there) => {
+                moved.push(there);
+                false
+            }
+            None => true,
+        });
+        for place in moved {
+            if let Some(path) = self.tree_path_of(&place) {
+                self.fill_node(path, ctx);
+            }
+        }
+    }
+
     /// Reads a Folders node's children on a thread. One that takes longer than [`LIST_WAIT`] (a
     /// dead mount) fills on a later wake ([`Explorer::take_fills`]), the node open and empty until then.
     pub fn fill_node(&mut self, path: Vec<usize>, ctx: &mut Ctx) {
@@ -533,7 +551,8 @@ impl Explorer {
             local_paths: true,
             ..Default::default()
         };
-        let menu = menus::tree_folder_menu(expanded, has_children, &state, &send_to);
+        let renames = self.node_renames(path);
+        let menu = menus::tree_folder_menu(expanded, has_children, renames, &state, &send_to);
         (menu, waits)
     }
 
@@ -606,7 +625,14 @@ impl Explorer {
         self.folder_at(self.tree.selected.as_ref()?)
     }
 
-    fn folder_at(&self, path: &[usize]) -> Option<(PathBuf, String)> {
+    /// Whether the node at `path` renames in place: a plain folder's, but not a Favorites row of
+    /// the navigation pane, which links to its folder.
+    pub(crate) fn node_renames(&self, path: &[usize]) -> bool {
+        let favorite = self.tree.style == treeview::Style::Nav && path.len() > 1 && path[0] == 0;
+        !favorite && self.folder_at(path).is_some()
+    }
+
+    pub(crate) fn folder_at(&self, path: &[usize]) -> Option<(PathBuf, String)> {
         let node = self.tree.node(path)?;
         match foldertree::place_of(&self.tree, &self.tree_places, path)? {
             Place::Folder(dir)
@@ -784,7 +810,7 @@ impl Explorer {
     }
 
     /// The Folders pane's layout, while it is shown.
-    fn tree_layout(&self, ctx: &Ctx) -> Option<treeview::Layout> {
+    pub(crate) fn tree_layout(&self, ctx: &Ctx) -> Option<treeview::Layout> {
         let frame = self.layout(ctx).tree?;
         let px = ctx.theme.fonts.size_px;
         Some(treeview::layout(

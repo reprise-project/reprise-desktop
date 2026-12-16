@@ -40,6 +40,15 @@ impl<T> History<T> {
         self.entries[self.at] = t;
     }
 
+    /// Puts `f`'s answer in place of each entry it answers for, leaving the cursor where it is.
+    pub fn rewrite(&mut self, mut f: impl FnMut(&T) -> Option<T>) {
+        for e in &mut self.entries {
+            if let Some(t) = f(e) {
+                *e = t;
+            }
+        }
+    }
+
     pub fn back(&mut self) -> Option<&T> {
         self.go(1)
     }
