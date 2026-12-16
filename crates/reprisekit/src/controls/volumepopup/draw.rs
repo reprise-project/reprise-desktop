@@ -67,19 +67,21 @@ pub fn draw(
     if let Some(d) = lay.divider {
         c.etched_vline_t(d.x, d.y, d.bottom(), cs, 1);
     }
+    // Names are told apart across every live program, scrolled out or not, so one keeps its cut
+    // as its twin scrolls in and out of view. Program columns share one width.
     let live_program = |col: &Column| col.key.is_some() && col.volume.enabled;
-    let names: Vec<(&str, i32)> = (vp.columns.iter().zip(&lay.columns))
-        .filter_map(|(col, cl)| Some((col, cl.as_ref()?)))
+    let room = (vp.columns.iter().zip(&lay.columns))
         .filter(|(col, _)| live_program(col))
-        .map(|(col, cl)| {
-            let room = name_room(text.line_box(cl.label, false, px));
-            (col.label.as_str(), room)
-        })
+        .find_map(|(_, cl)| cl.as_ref())
+        .map(|cl| name_room(text.line_box(cl.label, false, px)));
+    let names: Vec<(&str, i32)> = (vp.columns.iter())
+        .filter(|col| live_program(col))
+        .filter_map(|col| Some((col.label.as_str(), room?)))
         .collect();
     let mut names = text.ellipsize_apart(&names, false, px).into_iter();
     for (i, (col, cl)) in vp.columns.iter().zip(&lay.columns).enumerate() {
+        let name = live_program(col).then(|| names.next()).flatten();
         if let Some(cl) = cl {
-            let name = live_program(col).then(|| names.next()).flatten();
             draw_column(c, text, p, vp, i, col, cl, name, px);
         }
     }
