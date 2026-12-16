@@ -588,7 +588,7 @@ fn reshow(state: &mut State) {
 pub(crate) fn pick(state: &mut State, w: WindowId, close: bool) {
     if close {
         state.task_preview.closing.push(w);
-        state.close(w);
+        state.close_from_outside(&[w]);
         return;
     }
     hold(state);
@@ -2853,6 +2853,41 @@ mod tests {
         assert!(
             !h.state.task_preview.is_shown(),
             "the window's save prompt takes the panel down"
+        );
+    }
+
+    #[test]
+    fn a_minimized_window_closed_from_the_panel_comes_up_with_its_save_prompt() {
+        let (mut h, mut c, [_, b, _], i) = group_with_keys(true);
+        let tree = h.state.bars[0].tree;
+        h.state.set_minimized(b.id, true);
+        h.state.focus_bar_item(tree, TaskbarHit::Task(i));
+        tap(&mut h, KEY_ENTER);
+        assert_eq!(hot_window(&h.state), Some(b.id));
+        tap(&mut h, KEY_DELETE);
+        h.roundtrip(&mut c);
+        assert_eq!(c.side.closes, [b.shell], "asked to close");
+        assert!(
+            h.state.win(b.id).expect("the window").minimized,
+            "down until it answers"
+        );
+        assert!(
+            h.state.task_preview.is_shown(),
+            "the panel waits on the close"
+        );
+        let prompt = h.map_dialog(&mut c, "test.app", Some(b), "prompt", (200, 100));
+        assert!(
+            !h.state.win(b.id).expect("the window").minimized,
+            "restored"
+        );
+        assert!(!h.state.task_preview.is_shown());
+        let tree = h.state.win(prompt.id).expect("the prompt").tree;
+        assert!(h.state.scene.enabled(tree), "the save prompt shows");
+        let at = h.state.bar_shared.keys.map(|k| k.at);
+        assert_eq!(
+            at,
+            Some(TaskbarHit::Task(i)),
+            "the button keeps the keys, as with any window"
         );
     }
 

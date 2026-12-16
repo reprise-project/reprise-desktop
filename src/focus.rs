@@ -67,21 +67,64 @@ impl State {
             });
     }
 
-    /// Notes `w` asked to close from the focused window ([`mapfocus::CLOSE_ANSWER`]), so the box
-    /// its program answers with maps in front of the asker.
+    /// Notes `w` asked to close from outside it ([`mapfocus::CLOSE_ANSWER`]): its program's answer
+    /// may take the keyboard from the focused window, and brings `w` up ([`State::reveal_owners`]).
     pub(crate) fn note_close_asked(&mut self, w: WindowId) {
         let Some(client) = self.answer_key(w) else {
             return;
         };
         let now = std::time::Instant::now();
-        (self.close_answers).retain(|h| h.client != client && !h.lapsed(now));
-        self.close_answers.push(mapfocus::Handover {
+        let asked = mapfocus::Handover {
             client,
             heir: self.focused,
             turns: self.turns.count(),
             at: now,
             within: mapfocus::CLOSE_ANSWER,
-        });
+        };
+        (self.close_answers).retain(|h| h.client != client && !h.lapsed(now));
+        self.close_answers.push(asked);
+        if let Some(win) = self.win_mut(w) {
+            win.close_asked = Some(asked);
+        }
+    }
+
+    /// The owners up `w`'s chain, nearest first.
+    fn owner_chain(&self, w: WindowId) -> Vec<WindowId> {
+        std::iter::successors(self.parent_window(w), |&p| self.parent_window(p))
+            .take(self.windows.len())
+            .collect()
+    }
+
+    /// Whether an owner up `w`'s chain was asked to close from outside within
+    /// [`mapfocus::CLOSE_ANSWER`], so `w` mapping is its answer.
+    pub(crate) fn answers_close(&self, w: WindowId) -> bool {
+        let now = std::time::Instant::now();
+        (self.owner_chain(w).into_iter())
+            .filter_map(|p| self.win(p)?.close_asked)
+            .any(|a| !a.lapsed(now))
+    }
+
+    /// Brings up the owners `w` would map hidden under: a minimized one is restored behind the
+    /// focus, on its own desktop, and a hidden tab selected, unless the keyboard is in its group
+    /// and has moved or been used since the close; that tab's button asks for attention instead.
+    pub(crate) fn reveal_owners(&mut self, w: WindowId) {
+        let now = std::time::Instant::now();
+        let turns = self.turns.count();
+        for p in self.owner_chain(w) {
+            if !self.tabs.groups.is_hidden(p) {
+                continue;
+            }
+            let held = (self.focused.map(|f| self.home(f)))
+                .is_some_and(|f| self.tabs.groups.members_of(p).contains(&f));
+            let handed = (self.win(p).and_then(|x| x.close_asked))
+                .is_some_and(|a| a.hands_to(Some(a.client), self.focused, turns, now));
+            if held && !handed {
+                self.ask_attention(p);
+                return;
+            }
+            self.select_tab(p);
+        }
+        self.restore_owners(w);
     }
 
     /// The program a close answer is matched by: `w`'s Wayland client, or for an X11 window,
