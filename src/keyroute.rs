@@ -1166,6 +1166,13 @@ pub fn modifier_key(sym: u32) -> Option<(u32, u32)> {
     })
 }
 
+/// Whether a press brings out access-key underlines: a keysym
+/// [`modifier_key`] counts as Alt, or any key under a held Alt.
+pub fn alt_press(syms: &[u32], mods: u32) -> bool {
+    mods & MOD_ALT != 0
+        || (syms.iter()).any(|&s| modifier_key(s).is_some_and(|(_, m)| m == MOD_ALT))
+}
+
 /// The modifier-only chords: which modifier keys are down, and whether
 /// anything else went down since the first of them. A chord bind
 /// (`Keybind::is_chord`) fires on the release of any of its keys when the

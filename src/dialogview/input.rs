@@ -523,15 +523,15 @@ impl State {
     /// A key press for the top dialog; always consumed. One waiting on a Browse child takes
     /// Escape alone.
     pub fn dialog_key(&mut self, k: &DialogKey) {
-        use crate::keys::{KEY_Alt_L, KEY_Alt_R, KEY_Escape, MOD_ALT, MOD_CTRL, MOD_SHIFT};
+        use crate::keys::{KEY_Escape, MOD_ALT, MOD_CTRL, MOD_SHIFT};
         if let Some(top) = self.dialogs.views.len().checked_sub(1) {
             self.stir_dialog_pulse(top);
         }
         let alt = k.mods & MOD_ALT != 0;
         // Any key brings out focus rectangles, Alt the underlines ([`Cues::key`]); bare Alt redraws here.
-        let alt_key = k.syms.iter().any(|&s| s == KEY_Alt_L || s == KEY_Alt_R);
+        let alt_press = crate::keyroute::alt_press(&k.syms, k.mods);
         if let Some(v) = self.dialogs.views.last_mut()
-            && v.cues.key(alt || alt_key)
+            && v.cues.key(alt_press)
         {
             self.redraw_top_dialog();
         }

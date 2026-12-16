@@ -1386,3 +1386,38 @@ fn a_dialog_with_the_keyboard_keeps_still_locked_on_a_dark_output_or_with_the_se
     crate::backend::activate_session(&mut h.state);
     assert!(h.state.dialogs.motion.is_some(), "seat back: pulses again");
 }
+
+#[test]
+fn meta_l_and_a_key_under_a_held_alt_underline_a_dialog() {
+    use crate::dialogview::DialogKey;
+    use crate::keys::{KEY_Meta_L, MOD_SHIFT};
+    const ALT: u32 = 56;
+    const X: u32 = 45;
+    let underlined = |h: &Harness| h.state.dialogs.views.last().expect("the box").cues.keys;
+    let mut h = Harness::new();
+    h.output("TEST-1", 1024, 768);
+    h.click(500.0, 300.0);
+    h.state
+        .open_dialog(Dialog::error("Run", "Not found.".into()));
+    assert!(!underlined(&h), "opened after a click");
+    h.state.dialog_key(&DialogKey {
+        syms: vec![KEY_Meta_L],
+        mods: MOD_SHIFT,
+        edit: None,
+    });
+    assert!(
+        underlined(&h),
+        "Meta_L, the Alt key under Shift, brings them out"
+    );
+    h.state.close_dialog_at(0);
+    h.key(ALT, true);
+    h.click(500.0, 300.0);
+    h.state
+        .open_dialog(Dialog::error("Run", "Not found.".into()));
+    assert!(!underlined(&h), "opened after a click with Alt held");
+    h.key(X, true);
+    h.key(X, false);
+    h.dispatch();
+    assert!(underlined(&h), "a key under the held Alt brings them out");
+    h.key(ALT, false);
+}
