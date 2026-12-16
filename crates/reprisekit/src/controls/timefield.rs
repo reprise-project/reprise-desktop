@@ -107,9 +107,9 @@ impl TimeField {
     }
 
     /// A typed character: a digit into a number part (two at most, a
-    /// second one that makes no valid value starting over), A or P into
-    /// the AM/PM part, ":" or a space to the next part. Returns whether the
-    /// time changed.
+    /// second one that makes no valid value starting over), A or P from
+    /// any part to the half of the day, selecting the AM/PM part, ":" or a
+    /// space to the next part. Returns whether the time changed.
     pub fn char(&mut self, ch: char) -> bool {
         let before = (self.h, self.m, self.s);
         let kind = self.kind(self.part);
@@ -120,13 +120,20 @@ impl TimeField {
             }
             return false;
         }
-        if kind == 3 {
-            match ch.to_ascii_lowercase() {
-                'a' if self.h >= 12 => self.h -= 12,
-                'p' if self.h < 12 => self.h += 12,
-                _ => {}
+        let pm = match ch.to_ascii_lowercase() {
+            'a' => Some(false),
+            'p' => Some(true),
+            _ => None,
+        };
+        if let Some(pm) = pm.filter(|_| self.twelve) {
+            if pm != (self.h >= 12) {
+                self.h = (self.h + 12) % 24;
             }
+            self.select(self.parts() - 1);
             return before != (self.h, self.m, self.s);
+        }
+        if kind == 3 {
+            return false;
         }
         let Some(d) = ch.to_digit(10) else {
             return false;
@@ -531,6 +538,22 @@ mod tests {
         assert_eq!((tf.h, tf.m, tf.s, tf.part), (18, 45, 10, 3));
         let tf = typed(TimeField::hm(21, 0, true), "1215 a");
         assert_eq!((tf.h, tf.m), (0, 15), "12 AM is midnight's hour");
+    }
+
+    #[test]
+    fn a_or_p_in_any_part_picks_the_half_and_selects_am_pm() {
+        for keys in ["6:45 PM", "6:45p", "6P"] {
+            let tf = typed(TimeField::new(9, 0, 0, true), keys);
+            assert_eq!((tf.h, tf.part), (18, 3), "{keys:?} is in the evening");
+        }
+        let tf = typed(TimeField::new(21, 0, 0, true), "a");
+        assert_eq!((tf.h, tf.part), (9, 3), "A on the hour is 9 AM");
+        let tf = typed(TimeField::new(9, 0, 0, false), "p");
+        assert_eq!(
+            (tf.h, tf.part),
+            (9, 0),
+            "a 24-hour field has no half to pick"
+        );
     }
 
     /// Blue's time field at the Date and Time sheet's 103x20: the field
