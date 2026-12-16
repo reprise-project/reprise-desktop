@@ -1350,14 +1350,70 @@ fn glass_wraps_a_long_title_on_two_rows_and_tips_it_whole_once_cut() {
         None,
         "a short title is whole"
     );
-    let classic = Theme::default();
-    let cl = lay(&m);
-    let (x, y) = mid(col(&cl, 2).title);
-    assert_eq!(
-        cut_title(&m, &classic, &text, &cl, x, y),
-        None,
-        "Classic cuts in one row"
-    );
+}
+
+/// Two programs whose names share a start past the column's width.
+fn twins() -> Mixer {
+    let mut lines = lines();
+    lines[1].title = "speech-dispatcher-dummy".into();
+    lines[2].title = "speech-dispatcher-espeak-ng".into();
+    Mixer::new(&lines, false)
+}
+
+/// Column `i`'s title row as drawn, its pixels from the row's left edge.
+fn title_pixels(c: &Canvas, l: &Layout, i: usize) -> Vec<u32> {
+    let r = col(l, i).title;
+    (r.y..r.bottom())
+        .flat_map(|y| (r.x..r.right()).map(move |x| c.get(x, y)))
+        .collect()
+}
+
+#[test]
+fn one_row_titles_that_would_cut_the_same_are_cut_in_the_middle_and_tipped_whole() {
+    let m = twins();
+    for look in [Interface::Classic, Interface::Blue] {
+        let theme = theme_for(look);
+        let text = TextRenderer::load(&theme.fonts);
+        let (c, l) = drawn(&theme, &m);
+        assert_ne!(
+            title_pixels(&c, &l, 1),
+            title_pixels(&c, &l, 2),
+            "{look:?}: the two names read apart"
+        );
+        let (x, y) = mid(col(&l, 2).title);
+        assert_eq!(
+            cut_title(&m, &theme, &text, &l, x, y),
+            Some((2, m.columns[2].title.clone())),
+            "{look:?}: the cut title tips whole"
+        );
+        let (x, y) = mid(col(&l, 0).title);
+        assert_eq!(
+            cut_title(&m, &theme, &text, &l, x, y),
+            None,
+            "{look:?}: a short title is whole"
+        );
+    }
+}
+
+/// [`twins`], with the second's whole title in its tip, in Classic and Blue at scale 1 and 2.
+#[test]
+fn one_row_titles_cut_apart_and_their_tip_are_pinned() {
+    crate::pins::fonts();
+    let m = twins();
+    let mut got = Vec::new();
+    for look in [Interface::Classic, Interface::Blue] {
+        let theme = theme_for(look);
+        let text = TextRenderer::load(&theme.fonts);
+        for s in [1, 2] {
+            let (mut c, l) = drawn_at(&theme, &m, s);
+            let at = mid(col(&l, 2).title);
+            let (_, full) = cut_title(&m, &theme, &text, &l, at.0, at.1).expect("cut");
+            c.report_tip(crate::raster::ReportedTip { text: full, at });
+            form::draw_tip(&mut c, &text, &theme).expect("the tip is drawn");
+            got.push((format!("{look:?} @{s}"), fnv(&c)));
+        }
+    }
+    crate::pins::check("controls/mixer_title_tip", &got);
 }
 
 #[test]

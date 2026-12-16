@@ -118,6 +118,62 @@ fn ellipsize_showing_keeping_cuts_the_name_and_keeps_the_count() {
 }
 
 #[test]
+fn ellipsize_apart_cuts_out_the_start_two_names_share_only_where_they_would_read_the_same() {
+    let r = TextRenderer::load(&FontConfig::default());
+    let w = |s: &str| r.measure(s, false, 11);
+    let width = w("speech-dispatc...");
+    let dummy = "speech-dispatcher-dummy";
+    let espeak = "speech-dispatcher-espeak-ng";
+    let long = "A program whose name runs long";
+    let cuts = r.ellipsize_apart(
+        &[
+            (dummy, width),
+            (espeak, width),
+            (long, width),
+            ("Firefox", width),
+        ],
+        false,
+        11,
+    );
+    let start = |c: &Cut| c.text.split_once("...").map(|(s, _)| s.to_string());
+    assert!(cuts[0].text.ends_with("...dummy"), "{cuts:?}");
+    assert!(cuts[1].text.ends_with("...espeak-ng"), "{cuts:?}");
+    for c in &cuts[..2] {
+        let start = start(c).unwrap();
+        assert!(start.len() >= 2 && dummy.starts_with(&start), "{c:?}");
+        assert!(r.measure(&c.text, false, 11) <= width, "{c:?}");
+    }
+    assert_eq!(
+        cuts[2],
+        r.ellipsize(long, width, false, 11),
+        "no other cuts so"
+    );
+    assert_eq!(cuts[3], "Firefox");
+
+    let played = |name: &str| format!("{name}: a sound file with a long name.wav");
+    let (a, b) = (played(dummy), played(espeak));
+    let cuts = r.ellipsize_apart(&[(&a, width), (&b, width)], false, 11);
+    assert!(cuts[0].text.starts_with("...dummy"), "{cuts:?}");
+    assert!(cuts[1].text.starts_with("...espeak"), "{cuts:?}");
+    assert!(cuts.iter().all(|c| r.measure(&c.text, false, 11) <= width));
+
+    let twice = r.ellipsize_apart(&[(dummy, width), (dummy, width)], false, 11);
+    assert_eq!(
+        twice[0],
+        r.ellipsize(dummy, width, false, 11),
+        "one name twice reads the same however it is cut"
+    );
+    let longer = format!("{dummy} two");
+    let cuts = r.ellipsize_apart(&[(dummy, width), (&longer, width)], false, 11);
+    assert_eq!(
+        cuts[0],
+        r.ellipsize(dummy, width, false, 11),
+        "nothing follows the start"
+    );
+    assert!(cuts[1].text.ends_with("... two"), "{cuts:?}");
+}
+
+#[test]
 fn ellipsize_keeping_cuts_before_the_kept_end_then_from_the_start() {
     let r = TextRenderer::load(&FontConfig::default());
     let w = |s: &str| r.measure(s, false, 11);

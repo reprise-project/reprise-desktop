@@ -989,9 +989,16 @@ pub fn draw(c: &mut Canvas, theme: &Theme, text: &TextRenderer, m: &Mixer, lay: 
         let label = text.line_box(g.label, false, px);
         draw_group_box(c, text, p, g.frame, label, &g.title, true, px);
     }
+    let rows: Vec<(&str, i32)> = (m.columns.iter().zip(&lay.columns))
+        .filter_map(|(col, cl)| Some((col, cl.as_ref()?)))
+        .filter(|(_, cl)| cl.icon.is_none())
+        .map(|(col, cl)| (col.title.as_str(), cl.title.width))
+        .collect();
+    let mut rows = text.ellipsize_apart(&rows, false, px).into_iter();
     for (i, (col, cl)) in m.columns.iter().zip(&lay.columns).enumerate() {
         if let Some(cl) = cl {
-            draw_column(c, text, p, m, i, col, cl, px);
+            let row = cl.icon.is_none().then(|| rows.next()).flatten();
+            draw_column(c, text, p, m, i, col, cl, row, px);
         }
     }
     if let Some(r) = lay.title_line {
@@ -1091,9 +1098,9 @@ fn title_lines(text: &TextRenderer, title: &str, w: i32, px: u32) -> (Vec<Cut<'s
     (lines, cut)
 }
 
-/// The whole title of the column whose title rows hold (`x`, `y`), when Glass cuts it to fit:
-/// the host shows it in a tip once the pointer rests there. `None` elsewhere, in Classic, and
-/// while an output list is open.
+/// The whole title of the column whose title rows hold (`x`, `y`), when it is cut to fit: the
+/// host shows it in a tip once the pointer rests there. `None` elsewhere and while an output list
+/// is open.
 pub fn cut_title(
     m: &Mixer,
     theme: &Theme,
@@ -1110,7 +1117,10 @@ pub fn cut_title(
     let (i, cl) = (lay.columns.iter().enumerate())
         .find_map(|(i, cl)| Some((i, cl.as_ref()?)).filter(|(_, cl)| cl.title.contains(x, y)))?;
     let col = &m.columns[i];
-    let cut = cl.icon.is_some() && title_lines(text, &col.title, cl.title.width, px).1;
+    let cut = match cl.icon {
+        Some(_) => title_lines(text, &col.title, cl.title.width, px).1,
+        None => text.cuts(&col.title, cl.title.width, false, px),
+    };
     cut.then(|| (i, col.title.clone()))
 }
 
@@ -1135,7 +1145,8 @@ fn column_label(
 
 /// Column `i`: its separator, its title cut to the column (and the
 /// device's line under it), the two labelled trackbars, the check row,
-/// and the focus ring on whichever part has the focus.
+/// and the focus ring on whichever part has the focus. `row` is the title cut to one row, for
+/// a column without an icon.
 #[expect(clippy::too_many_arguments)]
 fn draw_column(
     c: &mut Canvas,
@@ -1145,6 +1156,7 @@ fn draw_column(
     i: usize,
     col: &Column,
     cl: &ColumnLayout,
+    row: Option<Cut>,
     px: u32,
 ) {
     let cs = p.cs;
@@ -1170,7 +1182,7 @@ fn draw_column(
             Align::Center,
         ),
         None => (
-            vec![text.ellipsize(&col.title, cl.title.width, false, px)],
+            vec![row.unwrap_or_else(|| text.ellipsize(&col.title, cl.title.width, false, px))],
             Align::Left,
         ),
     };

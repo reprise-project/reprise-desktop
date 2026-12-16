@@ -1240,6 +1240,66 @@ fn only_a_programs_cut_name_reads_out_for_its_tip() {
     );
 }
 
+/// Two programs whose names share a start past the column's width.
+fn twins() -> VolumePopup {
+    let mut dummy = app("sd-dummy", 8);
+    dummy.label = "speech-dispatcher-dummy".into();
+    let mut espeak = app("sd-espeak", 8);
+    espeak.label = "speech-dispatcher-espeak-ng".into();
+    VolumePopup::new(&mix(&[dummy, espeak]))
+}
+
+#[test]
+fn names_that_would_cut_the_same_are_cut_in_the_middle() {
+    let vp = twins();
+    for look in [Interface::Classic, Interface::Blue, Interface::Glass] {
+        let (c, l) = drawn(&theme_for(look), &vp);
+        let c = &c;
+        let row = |i: usize| {
+            let r = col(&l, i).label;
+            (r.y..r.bottom())
+                .flat_map(|y| (r.x..r.right()).map(move |x| c.get(x, y)))
+                .collect::<Vec<_>>()
+        };
+        assert_ne!(row(1), row(2), "{look:?}: the two names read apart");
+    }
+}
+
+/// [`twins`], with the second's whole name in its tip.
+#[test]
+fn names_cut_apart_and_their_tip_are_pinned_in_each_look_at_scale_1_and_2() {
+    crate::pins::fonts();
+    let vp = twins();
+    let mut got = Vec::new();
+    for look in [Interface::Classic, Interface::Blue, Interface::Glass] {
+        let base = theme_for(look);
+        let text = TextRenderer::load(&base.fonts);
+        for s in [1, 2] {
+            let theme = Theme {
+                look: base.look.at_scale(s),
+                ..base.clone()
+            };
+            let bounds = Rect::new(0, 0, 480, 380);
+            let l = layout(&vp, &theme, &text, (240, 376), Edge::Bottom, bounds);
+            let mut c = Canvas::with_scale(480, 380, s);
+            draw(
+                &mut c,
+                &theme,
+                &text,
+                &vp,
+                &l,
+                crate::flyout::Backdrop::None,
+            );
+            let at = mid(col(&l, 2).label);
+            let (_, full) = cut_name(&vp, &theme, &text, &l, at.0, at.1).expect("the name is cut");
+            c.report_tip(crate::raster::ReportedTip { text: full, at });
+            form::draw_tip(&mut c, &text, &theme).expect("the tip is drawn");
+            got.push((format!("{look:?} @{s}"), fnv(&c)));
+        }
+    }
+    crate::pins::check("controls/volume_popup_twin_names", &got);
+}
+
 /// A program named with what it plays, cut in its column, with the tip of its whole name.
 #[test]
 fn a_cut_stream_name_and_its_tip_are_pinned_in_each_look_at_scale_1_and_2() {
