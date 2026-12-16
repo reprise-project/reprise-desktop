@@ -224,7 +224,7 @@ impl SettingsApp {
                     Reply::none()
                 }
                 pages::ADD => {
-                    self.open_add(Pick::Autostart);
+                    self.open_startup_chooser();
                     Reply::redraw_all()
                 }
                 pages::REMOTE_DISCONNECT => {

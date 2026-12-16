@@ -1,6 +1,9 @@
 use crate::homeread::HOME_WAIT;
 use crate::registry::Page;
-use crate::{Chooser, SettingsApp, defaultspage, filepick::Pick, pages, registry, sidelists};
+use crate::{
+    Chooser, Choosing, SettingsApp, defaultspage, filepick::Pick, pages, registry, sidelists,
+    startuphost,
+};
 use repriseapp::openwith::ChooserInput;
 use repriseapp::{Ctx, Event, Reply};
 use reprisekit::controls::form;
@@ -242,7 +245,7 @@ impl SettingsApp {
             enabled: false,
         };
         self.chooser = Some(Chooser {
-            mime: t.mime.clone(),
+            purpose: Choosing::Default(t.mime.clone()),
             ow,
             input: ChooserInput::opened(false),
             icon: None,
@@ -276,7 +279,11 @@ impl SettingsApp {
         match out {
             openwith::Event::None => Reply::none(),
             openwith::Event::Browse => {
-                self.open_add(Pick::Program);
+                let pick = match c.purpose {
+                    Choosing::Default(_) => Pick::Program,
+                    Choosing::Startup(_) => Pick::Autostart,
+                };
+                self.open_add(pick);
                 Reply::redraw_all()
             }
             openwith::Event::Redraw => Reply::redraw(),
@@ -285,7 +292,18 @@ impl SettingsApp {
                 Reply::redraw_all()
             }
             openwith::Event::Choose { id, .. } => {
-                let mime = c.mime.clone();
+                let mime = match &c.purpose {
+                    Choosing::Default(mime) => mime.clone(),
+                    Choosing::Startup(files) => {
+                        let path = files.iter().find(|(i, _)| *i == id).map(|f| f.1.clone());
+                        self.close_chooser();
+                        if let Some(path) = path {
+                            self.add_startup(&path, startuphost::entry_id(&id).as_deref());
+                        }
+                        self.sync_apply();
+                        return Reply::redraw_all();
+                    }
+                };
                 self.close_chooser();
                 let dir = reprisefs::apps::user_applications_dir();
                 let chosen = match self.defaults.as_mut() {
@@ -317,11 +335,10 @@ impl SettingsApp {
         }
     }
 
-    /// The chooser closes, and its Browse... file dialog with it: a pick would have no list to
-    /// join.
+    /// The chooser closes, and its Browse... file dialog with it.
     fn close_chooser(&mut self) {
         self.chooser = None;
-        if self.add_for == Pick::Program {
+        if matches!(self.add_for, Pick::Program | Pick::Autostart) {
             self.add = None;
         }
     }

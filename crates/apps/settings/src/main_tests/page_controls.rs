@@ -2398,3 +2398,87 @@ fn restore_defaults_holds_alt_d_on_the_taskbar_and_screen_capture_pages() {
         assert_eq!(key, Some('d'), "{}", p.label());
     }
 }
+
+/// The chooser's program names, in list order.
+fn chooser_names(a: &SettingsApp) -> Vec<String> {
+    let c = a.chooser.as_ref().expect("the chooser is open");
+    (c.ow.list.rows.iter())
+        .filter_map(|r| match r {
+            reprisekit::controls::grouplist::Row::Item { name, .. } => Some(name.clone()),
+            reprisekit::controls::grouplist::Row::Group(_) => None,
+        })
+        .collect()
+}
+
+/// An applications folder under `dir` holding Notepad, Calculator and, in a subfolder, Foo Tool.
+fn startup_programs(dir: &Path) -> PathBuf {
+    let apps = dir.join("applications");
+    std::fs::create_dir_all(apps.join("kde4")).expect("mkdir");
+    let entry = |name: &str, exec: &str| {
+        format!("[Desktop Entry]\nType=Application\nName={name}\nExec={exec}\n")
+    };
+    let write = |path: PathBuf, text: String| std::fs::write(path, text).expect("write");
+    write(apps.join("notepad.desktop"), entry("Notepad", "notepad %F"));
+    write(apps.join("calc.desktop"), entry("Calculator", "calc"));
+    write(apps.join("kde4/foo.desktop"), entry("Foo Tool", "foo"));
+    apps
+}
+
+#[test]
+fn startup_add_offers_the_programs_startup_lacks_and_adds_the_one_picked() {
+    let mut a = app("startup-chooser");
+    let mut ctx = test_ctx();
+    ctx.size = (1920, 1080);
+    let dir = tmp("startup-chooser-files");
+    a.app_dirs = vec![startup_programs(&dir)];
+    a.autostart_dir = dir.join("autostart");
+    a.open_page(Page::Startup, None);
+    a.event(MAIN, Event::Resized, &mut ctx);
+    sample_startup(&mut a);
+    // Calculator is in Startup already, as a system entry the user turned off.
+    a.entries[1] = reprisefs::autostart::Entry {
+        id: "calc".into(),
+        hidden: true,
+        stand_in: true,
+        ..a.entries[1].clone()
+    };
+    let add = point_in(&a, &ctx, pages::ADD, |_| true);
+    click_at(&mut a, &mut ctx, add, 1000);
+    assert_eq!(chooser_names(&a), ["Foo Tool", "Notepad"]);
+    let title = |a: &SettingsApp| {
+        let kid = a.children().into_iter().find(|k| k.id == CHOOSER_WIN);
+        kid.map(|k| k.title)
+    };
+    assert_eq!(title(&a).as_deref(), Some("Add"));
+    let f = Event::Key(key_input('f' as u32, Mods::default(), Some("f")));
+    a.event(CHOOSER_WIN, f, &mut ctx);
+    let enter = Event::Key(key_input(keysym::RETURN, Mods::default(), None));
+    a.event(CHOOSER_WIN, enter, &mut ctx);
+    assert!(a.chooser.is_none(), "OK closes the chooser");
+    assert_eq!(
+        std::fs::read_to_string(dir.join("autostart/kde4-foo.desktop")).ok(),
+        Some("[Desktop Entry]\nType=Application\nName=Foo Tool\nExec=foo\n".into()),
+        "Foo Tool's entry is in autostart under its desktop id"
+    );
+}
+
+#[test]
+fn startup_programs_read_late_open_the_chooser_only_over_the_startup_page() {
+    let mut a = app("startup-late");
+    let dir = tmp("startup-late-files");
+    let programs = crate::startuphost::installed_in(&[startup_programs(&dir)]);
+    let land = |a: &mut SettingsApp| {
+        *a.late.startup_programs.lock().unwrap() = Some(programs.clone());
+        a.take_late_reads();
+    };
+    a.open_page(Page::Mouse, None);
+    land(&mut a);
+    assert!(a.chooser.is_none(), "another page shows");
+    a.open_page(Page::Startup, None);
+    a.open_add(Pick::Export);
+    land(&mut a);
+    assert!(a.chooser.is_none(), "a dialog covers the page");
+    a.add = None;
+    land(&mut a);
+    assert_eq!(chooser_names(&a), ["Calculator", "Foo Tool", "Notepad"]);
+}

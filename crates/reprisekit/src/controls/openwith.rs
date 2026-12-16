@@ -40,12 +40,30 @@ pub fn title() -> String {
 }
 pub const ICON: &str = "system-run";
 pub const PROGRAM_ICON: &str = "application-x-executable";
-fn target(link: bool) -> &'static str {
-    if link { "link" } else { "file" }
+/// What the chooser picks a program for: the heading names it, and only a file or a link has
+/// the "Always use" box.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Target {
+    #[default]
+    File,
+    Link,
+    /// A program to start at log on.
+    Startup,
 }
-/// The heading over the programs: for a link, or for a file.
-pub fn prompt(link: bool) -> String {
-    tr!("openwith-prompt", target = target(link))
+
+impl Target {
+    fn key(self) -> &'static str {
+        match self {
+            Target::File => "file",
+            Target::Link => "link",
+            Target::Startup => "startup",
+        }
+    }
+}
+
+/// The heading over the programs.
+pub fn prompt(target: Target) -> String {
+    tr!("openwith-prompt", target = target.key())
 }
 pub fn recommended() -> String {
     tr!("openwith-recommended")
@@ -56,9 +74,9 @@ pub fn others() -> String {
 pub fn group() -> String {
     tr!("openwith-group")
 }
-/// The check box under the programs: for a link, or for a file.
-pub fn always(link: bool) -> String {
-    tr!("openwith-always", target = target(link))
+/// The check box under the programs.
+pub fn always(target: Target) -> String {
+    tr!("openwith-always", target = target.key())
 }
 pub fn browse() -> String {
     tr!("openwith-browse")
@@ -146,8 +164,7 @@ pub enum Event {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OpenWith {
     pub file: String,
-    /// What it opens is a link, not a file: the heading says so.
-    pub link: bool,
+    pub target: Target,
     pub list: GroupList<Program>,
     pub always: Check,
     pub browse_enabled: bool,
@@ -218,7 +235,7 @@ impl OpenWith {
     pub fn new(file: &str, recommended: Vec<Program>, others: Vec<Program>) -> OpenWith {
         OpenWith {
             file: file.into(),
-            link: false,
+            target: Target::File,
             list: programs_list(recommended, others),
             always: Check {
                 on: false,
@@ -284,10 +301,15 @@ impl OpenWith {
         self.list.select(last, self.rows.get());
     }
 
+    /// Whether the "Always use" box is there: a program for log on has no kind of file to keep.
+    fn shows_always(&self) -> bool {
+        self.target != Target::Startup
+    }
+
     fn focusable(&self, f: Focus) -> bool {
         match f {
             Focus::List | Focus::Cancel => true,
-            Focus::Always => self.always.enabled,
+            Focus::Always => self.shows_always() && self.always.enabled,
             Focus::Browse => self.browse_enabled,
             Focus::Ok => self.ok_enabled(),
         }
@@ -302,7 +324,7 @@ impl OpenWith {
     fn press(&mut self, f: Focus) -> Event {
         match f {
             Focus::List => Event::None,
-            Focus::Always if self.always.enabled => {
+            Focus::Always if self.focusable(Focus::Always) => {
                 self.always.on = !self.always.on;
                 self.focus = Focus::Always;
                 Event::Redraw
@@ -547,7 +569,7 @@ impl OpenWith {
             Rect::new(r.x, r.y - lift, r.width, r.height + lift)
         };
         let (plain_group, _) = split_mnemonic(&group());
-        let (plain_always, _) = split_mnemonic(&always(self.link));
+        let (plain_always, _) = split_mnemonic(&always(self.target));
         // The box grows with the text, centred down the label's grown line.
         let line = at(Rect::new(
             CHECK_AT.0,
@@ -603,7 +625,7 @@ impl OpenWith {
         if lay.browse.contains(x, y) {
             return Some(Hit::Browse);
         }
-        if lay.check.contains(x, y) || lay.check_label.contains(x, y) {
+        if self.shows_always() && (lay.check.contains(x, y) || lay.check_label.contains(x, y)) {
             return Some(Hit::Always);
         }
         if lay.list.frame.contains(x, y) {
@@ -640,7 +662,7 @@ impl OpenWith {
         text.draw(
             c,
             lay.prompt.scaled(s),
-            &prompt(self.link),
+            &prompt(self.target),
             false,
             cs.button_text,
             Align::Left,
@@ -692,33 +714,37 @@ impl OpenWith {
         };
         grouplist::draw(c, text, p, &self.list, &lay.list, row_icons, shown, px);
         let (b, lr) = (lay.check.scaled(s), label_rect(lay.check_label, s));
-        let always_text = always(self.link);
+        let always_text = always(self.target);
         let always = cues.label(&always_text);
-        if self.always.enabled {
-            draw_checkbox(c, p, b, self.always.on, self.pointer.of(Focus::Always));
-            draw_label(
-                c,
-                text,
-                lr,
-                &always,
-                false,
-                cs.button_text,
-                Align::Left,
-                px,
-                s,
-            );
-        } else {
-            draw_checkbox_disabled(c, p, b, self.always.on);
-            draw_disabled_label(
-                c,
-                text,
-                p,
-                lr,
-                &always,
-                Align::Left,
-                px,
-                Some(Part::CheckBox),
-            );
+        match (self.shows_always(), self.always.enabled) {
+            (false, _) => {}
+            (true, true) => {
+                draw_checkbox(c, p, b, self.always.on, self.pointer.of(Focus::Always));
+                draw_label(
+                    c,
+                    text,
+                    lr,
+                    &always,
+                    false,
+                    cs.button_text,
+                    Align::Left,
+                    px,
+                    s,
+                );
+            }
+            (true, false) => {
+                draw_checkbox_disabled(c, p, b, self.always.on);
+                draw_disabled_label(
+                    c,
+                    text,
+                    p,
+                    lr,
+                    &always,
+                    Align::Left,
+                    px,
+                    Some(Part::CheckBox),
+                );
+            }
         }
         if self.focus == Focus::Always && dots {
             let ring = Rect::new(lr.x - s, lr.y - s, lr.width + 2 * s, lr.height + 2 * s);
@@ -759,11 +785,11 @@ impl OpenWith {
     pub fn access(&self, tree: &mut Tree, lay: &Layout) -> NodeId {
         let root = access::ROOT;
         let (words, at) = match self.file.is_empty() {
-            true => (prompt(self.link), lay.prompt),
+            true => (prompt(self.target), lay.prompt),
             false => (
                 tr!(
                     "openwith-file-line",
-                    prompt = prompt(self.link).as_str(),
+                    prompt = prompt(self.target).as_str(),
                     file = self.file.as_str()
                 ),
                 lay.prompt.union(&lay.file),
@@ -777,17 +803,19 @@ impl OpenWith {
             access::named(Role::Group, lay.group, &group()),
         );
         let list = grouplist::access(&self.list, &lay.list, &name, tree, group, "list");
-        let always = tree.push(
-            root,
-            "always",
-            access::toggle(
-                Role::CheckBox,
-                lay.check.union(&lay.check_label),
-                &always(self.link),
-                self.always.on.into(),
-                self.always.enabled,
-            ),
-        );
+        let always = self.shows_always().then(|| {
+            tree.push(
+                root,
+                "always",
+                access::toggle(
+                    Role::CheckBox,
+                    lay.check.union(&lay.check_label),
+                    &always(self.target),
+                    self.always.on.into(),
+                    self.always.enabled,
+                ),
+            )
+        });
         let browse = tree.push(
             root,
             "browse",
@@ -805,7 +833,7 @@ impl OpenWith {
         );
         let focus = match self.focus {
             Focus::List => list,
-            Focus::Always => always,
+            Focus::Always => always.unwrap_or(list),
             Focus::Browse => browse,
             Focus::Ok => ok,
             Focus::Cancel => cancel,
@@ -1006,7 +1034,7 @@ mod tests {
         o.access(&mut tree, &l);
         assert!(
             tree.nodes()
-                .any(|(_, n)| n.value() == Some(prompt(false).as_str())),
+                .any(|(_, n)| n.value() == Some(prompt(Target::File).as_str())),
             "the reader hears the prompt alone"
         );
     }
@@ -1016,11 +1044,11 @@ mod tests {
         let theme = Theme::default();
         let t = text();
         assert_eq!(
-            prompt(true),
+            prompt(Target::Link),
             "Choose the program you want to use to open this link:"
         );
         let mut o = OpenWith::new("", vec![p("a", "A")], vec![]);
-        o.link = true;
+        o.target = Target::Link;
         let l = o.layout(
             &t,
             theme.fonts.size_px,
@@ -1030,20 +1058,103 @@ mod tests {
         let mut tree = Tree::window(&title(), CLIENT);
         o.access(&mut tree, &l);
         let heard = |words: &str| tree.nodes().any(|(_, n)| n.value() == Some(words));
-        assert!(heard(&prompt(true)), "the reader hears the link heading");
-        assert!(!heard(&prompt(false)), "and no file heading");
+        assert!(
+            heard(&prompt(Target::Link)),
+            "the reader hears the link heading"
+        );
+        assert!(!heard(&prompt(Target::File)), "and no file heading");
         let box_named = |words: &str| tree.nodes().any(|(_, n)| n.label() == Some(words));
         assert_eq!(
-            split_mnemonic(&always(true)).0,
+            split_mnemonic(&always(Target::Link)).0,
             "Always use the selected program to open this kind of link"
         );
         assert!(
-            box_named(&split_mnemonic(&always(true)).0),
+            box_named(&split_mnemonic(&always(Target::Link)).0),
             "the check box speaks of a link"
         );
         assert!(
-            !box_named(&split_mnemonic(&always(false)).0),
+            !box_named(&split_mnemonic(&always(Target::File)).0),
             "and not of a file"
+        );
+    }
+
+    #[test]
+    fn a_startup_chooser_pins_its_pixels_in_every_interface() {
+        use crate::interface::Interface;
+        crate::pins::fonts();
+        let mut o = OpenWith::new(
+            "",
+            vec![],
+            vec![p("calc", "Calculator"), p("notepad", "Notepad")],
+        );
+        o.target = Target::Startup;
+        o.select_id("notepad");
+        let mut got = Vec::new();
+        for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
+            let theme = crate::interfaces::theme_for(i);
+            let t = TextRenderer::load(&theme.fonts);
+            let px = theme.fonts.size_px;
+            let l = o.layout(&t, px, (0, 0), &theme.controls());
+            let mut c = Canvas::new(CLIENT.0 as u32, CLIENT.1 as u32);
+            o.draw(&mut c, &t, &theme.paint(), &l, None, &[], Cues::NONE, px);
+            got.push((i.as_str().to_string(), crate::pins::fnv(&c)));
+        }
+        crate::pins::check("controls/openwith_startup", &got);
+    }
+
+    #[test]
+    fn a_startup_chooser_has_no_always_box() {
+        let theme = Theme::default();
+        let cs = &theme.colors;
+        let t = text();
+        assert_eq!(
+            prompt(Target::Startup),
+            "Choose the program you want to start when you log on:"
+        );
+        let mut o = OpenWith::new("", vec![], vec![p("a", "A")]);
+        o.target = Target::Startup;
+        let l = o.layout(
+            &t,
+            theme.fonts.size_px,
+            (0, 0),
+            &theme.look.controls_at_100(),
+        );
+        assert_eq!(o.hit(&l, l.check.x + 6, l.check.y + 6), None);
+        assert_eq!(o.key(Key::Access('a')), Event::None);
+        assert!(!o.always.on, "Alt+A ticks nothing");
+        o.key(Key::Tab { back: false });
+        assert_eq!(
+            o.focus,
+            Focus::Browse,
+            "Tab goes from the list to Browse..."
+        );
+        let mut tree = Tree::window(&title(), CLIENT);
+        o.access(&mut tree, &l);
+        let heard = |words: &str| tree.nodes().any(|(_, n)| n.value() == Some(words));
+        assert!(
+            heard(&prompt(Target::Startup)),
+            "the reader hears the heading"
+        );
+        assert!(
+            !tree.nodes().any(|(_, n)| n.role() == Role::CheckBox),
+            "the reader finds no check box"
+        );
+        let mut c = Canvas::new(CLIENT.0 as u32, CLIENT.1 as u32);
+        o.draw(
+            &mut c,
+            &t,
+            &classic_paint(cs, 1),
+            &l,
+            None,
+            &[],
+            Cues::NONE,
+            theme.fonts.size_px,
+        );
+        let r = l.check.union(&l.check_label);
+        let face = |x, y| c.get(x, y) == cs.button_face.argb();
+        assert!(
+            (r.x..r.right()).all(|x| (r.y..r.bottom()).all(|y| face(x, y))),
+            "the box's place is plain face"
         );
     }
 

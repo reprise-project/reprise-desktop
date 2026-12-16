@@ -1,8 +1,8 @@
 //! Settings' worker for the files under home, which may lie on a network mount that stopped
 //! answering, the reads it hands the loop late (config.toml, the theme folders, the autostart
 //! folders, the Cursor page's pointers, the proxy file, the Quick Launch folder and the programs'
-//! desktop entries), and the writes nothing waits for (the state file, Forget's removal), which
-//! a close holds for up to its wait.
+//! desktop entries, for their names and for Startup's Add...), and the writes nothing waits for
+//! (the state file, Forget's removal), which a close holds for up to its wait.
 
 use crate::SettingsApp;
 use crate::cursors::Pointers;
@@ -11,9 +11,11 @@ use crate::registry::{Page, ThemeRow};
 use crate::{quickpage, winstate};
 use repriseapp::Waker;
 use repriseaudio::sounds::EventSounds;
+use reprisekit::controls::openwith::Program;
 use reprisekit::raster::Canvas;
 use reprisexdg::worker::{Answer, Worker};
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::mpsc::TryRecvError;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
@@ -55,6 +57,8 @@ pub(crate) struct LateReads {
     pub(crate) links: Late<Links>,
     /// The names of the programs the sheet binds, by app id.
     pub(crate) app_names: Late<HashMap<String, String>>,
+    /// The programs Startup's Add... offers, each with its desktop entry.
+    pub(crate) startup_programs: Late<Vec<(Program, PathBuf)>>,
 }
 
 /// Writes on home the loop did not wait for, until they land.
@@ -386,6 +390,10 @@ impl SettingsApp {
         if let Some(names) = take(&self.late.app_names) {
             self.app_names = names;
             self.fill_shortcuts();
+            changed = true;
+        }
+        if let Some(programs) = take(&self.late.startup_programs) {
+            self.startup_programs_landed(programs);
             changed = true;
         }
         changed

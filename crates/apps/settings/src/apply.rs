@@ -62,7 +62,7 @@ struct Apart([Option<Vec<Key>>; 2]);
 
 impl SettingsApp {
     pub(crate) fn user_autostart(&self) -> PathBuf {
-        autostart::user_dir(&reprisexdg::config_home().unwrap_or_default())
+        self.autostart_dir.clone()
     }
 
     /// Re-reads the autostart directories on [`SettingsApp::home`], listed when the read lands;
