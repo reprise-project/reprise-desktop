@@ -1266,6 +1266,35 @@ fn a_font_landing_draws_the_whole_bar_again() {
 }
 
 #[test]
+fn a_button_that_becomes_a_group_while_held_opens_no_list_on_the_release() {
+    let mut config = crate::config::Config::default();
+    config.taskbar.pinned = false;
+    config.taskbar.buttons = crate::config::TaskbarButtons::Combine;
+    config.remember_windows = false;
+    let mut h = crate::harness::Harness::with_config(config);
+    h.output("TEST-1", 1024, 768);
+    let mut c = h.connect();
+    let one = h.map_toplevel(&mut c, "test.app", 300, 200).id;
+    h.state.finish_window_anims();
+    h.state.redraw_taskbars();
+    let centre = |r: Rect| (f64::from(r.x + r.width / 2), f64::from(r.y + r.height / 2));
+    let at = centre(h.state.task_button_rect(one).expect("its button"));
+    h.pointer_to(at.0, at.1);
+    h.button(crate::harness::LEFT, true);
+    let two = h.map_toplevel(&mut c, "test.app", 300, 200).id;
+    h.state.finish_window_anims();
+    h.state.redraw_taskbars();
+    assert!(
+        (h.state.bars[0].slots.iter()).any(|s| s.windows == [one, two]),
+        "one button holds both windows"
+    );
+    let at = centre(h.state.task_button_rect(one).expect("the group's button"));
+    h.pointer_to(at.0, at.1);
+    h.button(crate::harness::LEFT, false);
+    assert!(h.state.menus.is_empty(), "no window list opens");
+}
+
+#[test]
 fn a_task_button_released_off_itself_does_nothing_and_released_on_it_clicks() {
     let mut config = crate::config::Config::parse("[appearance]\ninterface = \"blue\"\n").unwrap();
     config.remember_windows = false;
