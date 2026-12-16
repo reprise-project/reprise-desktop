@@ -973,13 +973,15 @@ impl Explorer {
     }
 
     /// Closes the sheet, the one way it goes. Its boxes, up or waiting, leave first with their
-    /// cancel answer ([`Explorer::dismiss`]), so none is answered for a sheet that is gone.
+    /// cancel answer ([`Explorer::dismiss`]), so none is answered for a sheet that is gone. Its
+    /// read after an Apply, still waiting on icons, goes with it.
     pub(crate) fn close_props(&mut self, ctx: &mut Ctx) -> Reply {
         let mut reply = Reply::redraw_all();
         for d in (self.dialogs).withdraw(|d| d.sheet() == Some(PROPS)) {
             reply = reply.and(self.dismiss(d, ctx));
         }
         self.props = None;
+        self.props_due.take_if(|(_, _, refresh)| refresh.is_some());
         reply
     }
 
