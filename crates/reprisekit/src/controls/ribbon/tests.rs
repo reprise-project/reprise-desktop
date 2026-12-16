@@ -821,3 +821,42 @@ fn a_lit_command_the_latched_tool_and_the_open_tab_draw_apart_from_rest() {
         );
     }
 }
+
+/// A one-grey theme picture on a dark ribbon (dark Glass, High Contrast Black) takes the label's
+/// ink: large, small and greyed, at scale 1 and 2.
+#[test]
+fn a_dark_symbolic_picture_takes_the_label_ink_on_a_dark_ribbon() {
+    use crate::icon::testing::{dark_glyph, drawn_contrast};
+    crate::pins::fonts();
+    let hcb = Theme {
+        colors: crate::schemes::scheme("High Contrast Black").unwrap(),
+        ..Theme::default()
+    };
+    let grounds = [("glass dark", looks().swap_remove(2).1), ("hc black", hcb)];
+    let mut got = Vec::new();
+    for (name, base) in grounds {
+        for s in [1, 2] {
+            for (which, at, side, enabled) in [
+                ("large", 0, 32, true),
+                ("small", 1, 16, true),
+                ("greyed", 2, 16, false),
+            ] {
+                let with = |pic: Canvas| {
+                    let mut rb = sample(s);
+                    let cmd = &mut rb.tabs[0].groups[0].commands[at];
+                    cmd.icon = Icon::Picture(pic);
+                    cmd.enabled = enabled;
+                    render(&base, &rb, WIDE, s)
+                };
+                let px = (side * s) as u32;
+                let before = with(Canvas::new(px, px));
+                let after = with(dark_glyph(side * s, 1));
+                let k = drawn_contrast(&before, &after);
+                let want = if enabled { 3.0 } else { 1.5 };
+                assert!(k >= want, "{name} {which} @{s}: reads at {k:.2}:1");
+                got.push((format!("{name} {which} {s}"), fnv(&after)));
+            }
+        }
+    }
+    crate::pins::check("controls/ribbon_dark_picture", &got);
+}

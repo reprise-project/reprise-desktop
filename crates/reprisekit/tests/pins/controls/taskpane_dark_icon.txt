@@ -1,0 +1,6 @@
+blue dark 1 b418dbbc77600b25
+blue dark 2 2c0c146188e8c795
+glass dark 1 e76e317b1a27d33b
+glass dark 2 687a52644032f160
+hc black 1 43523337c1f0f2b4
+hc black 2 2fbfd646ae4d3d6f

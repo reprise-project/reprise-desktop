@@ -286,3 +286,42 @@ fn an_icon_at_the_canvas_scale_is_centred_in_its_box() {
         "nothing past the box's right edge"
     );
 }
+
+/// A one-grey 48 px theme picture on dark Glass's backdrop takes window text, at scale 1 and 2.
+#[test]
+fn a_dark_symbolic_icon_takes_window_text_on_dark_glass() {
+    use crate::icon::testing::{dark_glyph, drawn_contrast};
+    crate::pins::fonts();
+    let theme = looks().swap_remove(2).1;
+    let mut got = Vec::new();
+    for s in [1, 2] {
+        let one = TextRenderer::load(&theme.fonts);
+        let scaled = theme.scaled(s);
+        let text = TextRenderer::load(&scaled.fonts);
+        let drawn = |icon: Canvas| {
+            let dp = pane(Facts {
+                icon: Some(icon),
+                title: "VPN".into(),
+                ..Facts::default()
+            });
+            let lay = layout(&dp, &one, theme.fonts.size_px, PANE, &theme.controls());
+            let mut c = Canvas::new((PANE.width * s) as u32, (PANE.height * s) as u32);
+            draw(
+                &mut c,
+                &text,
+                &scaled.paint(),
+                &dp,
+                &lay,
+                scaled.fonts.size_px,
+            );
+            c
+        };
+        let side = (ICON * s) as u32;
+        let before = drawn(Canvas::new(side, side));
+        let after = drawn(dark_glyph(side as i32, 1));
+        let k = drawn_contrast(&before, &after);
+        assert!(k >= 3.0, "@{s}: reads at {k:.2}:1");
+        got.push((format!("glass dark {s}"), crate::pins::fnv(&after)));
+    }
+    crate::pins::check("controls/detailspane_dark_icon", &got);
+}

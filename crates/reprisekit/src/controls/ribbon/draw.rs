@@ -81,7 +81,8 @@ fn draw_arrow(c: &mut Canvas, p: &Paint, r: Rect, ink: Color) {
 }
 
 /// `icon` centred in rect `r` (in `c`'s units), `side` design px square; greyed when `enabled` is
-/// false. A picture or mask is at `c`'s device scale.
+/// false. A picture or mask is at `c`'s device scale; a picture goes through
+/// [`crate::icon::on_canvas`].
 fn draw_icon(
     c: &mut Canvas,
     p: &Paint,
@@ -102,9 +103,16 @@ fn draw_icon(
         Icon::Picture(pic) => {
             let (w, h) = size(pic);
             let (x, y) = at(w, h);
+            // A greyed picture is greyed after grounding, so it takes the live ink first.
+            let live = if enabled {
+                ink
+            } else {
+                self::ink(p, Part::RibbonButton, true)
+            };
+            let pic = crate::icon::on_canvas(pic, c, (x, y), live, p.s * cs);
             match enabled {
-                true => c.blit_over(x, y, pic),
-                false => c.blit_over_greyed(x, y, pic, 1, 2),
+                true => c.blit_over(x, y, &pic),
+                false => c.blit_over_greyed(x, y, &pic, 1, 2),
             }
         }
         Icon::Mask(mask) => {
