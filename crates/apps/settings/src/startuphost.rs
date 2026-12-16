@@ -28,6 +28,21 @@ pub(crate) fn installed_in(dirs: &[PathBuf]) -> Vec<(Program, PathBuf)> {
         .collect()
 }
 
+/// The programs Add... offers: those [`installed_in`] `dirs` lists, less those autostart has a file
+/// for in the user's folder `user` or a system folder under `config_dirs`
+/// ([`autostart::existing`]).
+pub(crate) fn startable(
+    dirs: &[PathBuf],
+    user: &Path,
+    config_dirs: &[PathBuf],
+) -> Vec<(Program, PathBuf)> {
+    let mut programs = installed_in(dirs);
+    programs.retain(|(p, _)| {
+        entry_id(&p.id).is_some_and(|id| autostart::existing(user, config_dirs, &id).is_none())
+    });
+    programs
+}
+
 /// The autostart entry id of desktop id `id`: its stem.
 pub(crate) fn entry_id(id: &str) -> Option<String> {
     DesktopId::from_file_name(id).map(|d| d.stem().to_string())
@@ -38,7 +53,8 @@ impl SettingsApp {
     /// past its wait offers them when it lands.
     pub(crate) fn open_startup_chooser(&mut self) {
         let dirs = self.app_dirs.clone();
-        let read = move || installed_in(&dirs);
+        let user = self.user_autostart();
+        let read = move || startable(&dirs, &user, &reprisexdg::config_dirs());
         if let Some(programs) = self.ask_home("startup-programs", |l| &l.startup_programs, read) {
             self.offer_startup(programs);
         }
@@ -52,14 +68,8 @@ impl SettingsApp {
         }
     }
 
-    /// The chooser over `programs` less those Startup lists already by their id, a system entry
-    /// the user turned off included, whose entry a copy would shadow; none picked until the user
-    /// picks one.
-    pub(crate) fn offer_startup(&mut self, mut programs: Vec<(Program, PathBuf)>) {
-        programs.retain(|(p, _)| {
-            let id = entry_id(&p.id);
-            !self.entries.iter().any(|e| Some(&e.id) == id.as_ref())
-        });
+    /// The chooser over `programs`, none picked until the user picks one.
+    pub(crate) fn offer_startup(&mut self, programs: Vec<(Program, PathBuf)>) {
         let files = (programs.iter())
             .map(|(p, path)| (p.id.clone(), path.clone()))
             .collect();
