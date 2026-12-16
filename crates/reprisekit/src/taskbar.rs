@@ -97,11 +97,13 @@ const PAGER_UNDERLINE: (i32, i32) = (6, 2);
 const PAGER_UNDERLINE_GAP: i32 = 3;
 
 /// The line under the number of pager cell `r` (device px at `d`) at text `size_px`, kept a design
-/// px clear of the cell's foot.
+/// px clear of the cell's foot where it can be, and never above the number's baseline.
 pub fn pager_underline(text: &crate::text::TextRenderer, r: Rect, size_px: u32, d: i32) -> Rect {
     let (w, h) = (PAGER_UNDERLINE.0 * d, PAGER_UNDERLINE.1 * d);
     let base = (text.baseline(r, PAGER_BOLD, size_px)).unwrap_or(r.y + r.height / 2);
-    let y = (base + PAGER_UNDERLINE_GAP * d).min(r.bottom() - d - h);
+    let y = (base + PAGER_UNDERLINE_GAP * d)
+        .min(r.bottom() - d - h)
+        .max(base);
     Rect::new(r.x + (r.width - w) / 2, y, w, h)
 }
 

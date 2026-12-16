@@ -21,6 +21,7 @@ mod start;
 /// Where a Start pill's label starts, design px in from the pill's left.
 pub(crate) const START_LABEL_X: i32 = 35;
 
+pub(crate) use buttons::pager_tile_rect;
 pub use buttons::{
     EDGE_LEFT, EDGE_NEXT_LEFT, EDGE_PREV_RIGHT, EDGE_RIGHT, EDGE_ROW_END, EDGE_ROW_START,
     task_draws_spot,
@@ -28,7 +29,7 @@ pub use buttons::{
 use buttons::{
     PAGER_DIM, Span, Spot, draw_dimmed_number, draw_labelled, draw_pager_underline,
     draw_slot_edges, draw_slot_light, draw_slot_light_foot, draw_spot, draw_task_button, is_lit,
-    label_pair, lights_slots, pager_tile_rect, ring_hovered, stacked,
+    label_pair, lights_slots, ring_hovered, stacked,
 };
 pub use start::draw_start_above;
 use start::{draw_orb, draw_start_pill};
