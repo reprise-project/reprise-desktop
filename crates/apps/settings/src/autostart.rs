@@ -514,9 +514,9 @@ mod tests {
         let dir = root.join("autostart");
         let src = root.join("foo.desktop");
         std::fs::write(&src, "[Desktop Entry]\nName=Foo\nExec=foo\n").unwrap();
-        let id = DesktopId::from_file_name("kde4-foo.desktop");
-        assert_eq!(add(&dir, &src, id.as_ref(), &[]).unwrap(), "kde4-foo");
-        assert!(dir.join("kde4-foo.desktop").is_file());
+        let id = DesktopId::from_file_name("games-foo.desktop");
+        assert_eq!(add(&dir, &src, id.as_ref(), &[]).unwrap(), "games-foo");
+        assert!(dir.join("games-foo.desktop").is_file());
         assert!(!dir.join("foo.desktop").exists());
     }
 
