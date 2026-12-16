@@ -260,6 +260,34 @@ fn show_desktop_and_back_gives_the_keyboard_back_to_the_window_that_had_it() {
 }
 
 #[test]
+fn show_desktop_a_press_on_the_desktop_and_back_restores_the_stack_and_the_active_window() {
+    let mut h = crate::harness::Harness::new();
+    h.output("TEST-1", 1024, 768);
+    let mut c = h.connect();
+    let [settings, notes, left, right] = ["settings", "notes", "explorer.left", "explorer.right"]
+        .map(|id| h.map_toplevel(&mut c, id, 300, 200).id);
+    h.state.move_to(settings, 100, 100);
+    h.state.move_to(notes, 200, 150);
+    h.state.move_to(left, 0, 0);
+    h.state.move_to(right, 512, 0);
+    h.state.focus_window(right);
+    h.state.focus_window(left);
+    let before = stacking(&h);
+    h.state.toggle_show_desktop();
+    h.click(900.0, 600.0);
+    h.roundtrip(&mut c);
+    assert!(h.state.desktop_holds(), "the press lands on the desktop");
+    h.state.toggle_show_desktop();
+    assert_eq!(stacking(&h), before, "stacked as before");
+    assert_eq!(
+        h.state.focused,
+        Some(left),
+        "the left Explorer is active again"
+    );
+    assert_eq!(keyboard(&h), Some(left), "and has the seat's keyboard");
+}
+
+#[test]
 fn minimize_all_then_restore_brings_back_only_what_it_minimized_stacked_and_focused_as_before() {
     use crate::config::Action;
     let (mut h, mut c) = two_outputs();

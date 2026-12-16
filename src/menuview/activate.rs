@@ -409,7 +409,9 @@ impl State {
             return;
         }
         // With nobody focused, a restore takes neither the keyboard nor a new place in the stack.
+        // The desktop lets go of the keyboard too, or each window would go to the bottom.
         self.unfocus();
+        self.desktop_pressed = false;
         self.bulk_minimize(&restore, |s| {
             for &w in &restore {
                 s.restore_unfocused(w);
