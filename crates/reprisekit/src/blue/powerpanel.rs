@@ -719,7 +719,7 @@ mod tests {
             let under = Color::rgb((px >> 16) as u8, (px >> 8) as u8, px as u8);
             let (greyed, live) = (ink.contrast(under), WHITE.contrast(under));
             assert!(
-                greyed > 1.0 && greyed < live,
+                greyed >= 1.45 && greyed < live,
                 "{v:?}: greyed {greyed:.2} against live {live:.2}"
             );
         }
