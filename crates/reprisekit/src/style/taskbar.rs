@@ -163,7 +163,7 @@ pub(crate) fn draw_taskbar_on(
         let (ink, alpha) = match state.pager_mark {
             PagerMark::Light if lights => {
                 if asks && tile_asks {
-                    let at = pager_tile_rect(*r, s);
+                    let at = pager_tile_rect(text, *r, size, s);
                     style.draw(canvas, at, Part::PagerTile, State::Attention, s);
                 }
                 if b.current {
@@ -193,7 +193,7 @@ pub(crate) fn draw_taskbar_on(
                     (false, false) => None,
                 };
                 if let Some(st) = tile {
-                    let at = pager_tile_rect(*r, s);
+                    let at = pager_tile_rect(text, *r, size, s);
                     style.draw(canvas, at, Part::PagerTile, st, s);
                     if st == State::Hot {
                         ring_hovered(canvas, style, at, s);

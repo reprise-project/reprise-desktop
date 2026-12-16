@@ -1286,6 +1286,7 @@ fn a_name_keeps_its_cut_as_its_twin_scrolls_out_of_view() {
         let theme = theme_for(look);
         vp.first = 1;
         let (c, l) = drawn(&theme, &vp);
+        assert!(l.columns[7].is_some(), "{look:?}: espeak-ng in view");
         let both = name_pixels(&c, &l, 6);
         vp.first = 0;
         let (c, l) = drawn(&theme, &vp);

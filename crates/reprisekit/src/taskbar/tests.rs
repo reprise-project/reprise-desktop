@@ -136,14 +136,13 @@ fn a_badge_sits_in_the_buttons_top_right_corner_and_the_label_stops_before_it() 
 
 #[test]
 fn a_pager_underline_in_a_short_cell_stays_under_the_baseline() {
+    crate::pins::fonts();
     let text = crate::text::TextRenderer::load(&crate::theme::FontConfig::default());
     for d in [1, 2] {
         for h in 8..=24 {
             let r = Rect::new(0, 0, 24 * d, h * d);
             let size = 11 * d as u32;
-            let Some(base) = text.baseline(r, PAGER_BOLD, size) else {
-                continue;
-            };
+            let base = (text.baseline(r, PAGER_BOLD, size)).expect("the pager font loads");
             let line = pager_underline(&text, r, size, d);
             assert!(
                 line.y >= base,

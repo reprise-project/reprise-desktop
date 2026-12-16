@@ -299,11 +299,18 @@ fn draw_slot_band(canvas: &mut Canvas, style: &Style, r: Rect, s: i32, edge: Edg
     });
 }
 
-/// The tile behind pager cell `r`'s number: 20 design px tall in the 30 px bar, growing with a
-/// taller cell to 24, so the number's underline stays inside it at a larger text size.
-pub(crate) fn pager_tile_rect(r: Rect, s: i32) -> Rect {
+/// The tile behind pager cell `r`'s number at text `size_px`: 21 x 20 design px in the 30 px bar,
+/// growing with a taller cell to 24. Where a larger text puts the number's underline lower, the
+/// tile spans the cell less a design px each side and grows, centred, to end a row under it.
+pub(crate) fn pager_tile_rect(text: &TextRenderer, r: Rect, size_px: u32, s: i32) -> Rect {
     let h = (r.height - 10 * s).clamp(20 * s, 24 * s);
-    Rect::new(r.x + s, r.y + (r.height - h) / 2, 21 * s, h)
+    let tile = Rect::new(r.x + s, r.y + (r.height - h) / 2, 21 * s, h);
+    let foot = crate::taskbar::pager_underline(text, r, size_px, s).bottom() + s;
+    if foot <= tile.bottom() {
+        return tile;
+    }
+    let h = 2 * (foot - r.y) - r.height;
+    Rect::new(r.x + s, foot - h, r.width - 2 * s, h)
 }
 
 /// Ink alpha (70%) of a pager number for a desktop other than the current one.

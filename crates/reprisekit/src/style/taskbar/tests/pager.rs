@@ -231,7 +231,9 @@ fn an_asking_glass_pager_cell_glows_amber_under_either_mark() {
             let theme = glass_theme(crate::glass::Mode::Light, small);
             let (rest, cells, _) = pager_bar_asking(&theme, mark, None, &[]);
             let (asked, _, _) = pager_bar_asking(&theme, mark, None, &[0, 1]);
-            let tile = super::super::buttons::pager_tile_rect(cells[0], 1);
+            let text = TextRenderer::load(&theme.fonts);
+            let tile =
+                super::super::buttons::pager_tile_rect(&text, cells[0], theme.fonts.size_px, 1);
             let (x, y) = (tile.x + 10, tile.bottom() - 3);
             let [r, _, b] = over_grey(asked.get(x, y));
             assert!(
@@ -440,7 +442,7 @@ fn a_hovered_pager_cell_shows_the_highlight_in_each_scheme_under_either_mark() {
                 let cell = layout.pager[2];
                 let n = newly_inked(&draw(Some(2)), &draw(None), cell, ink);
                 assert!(
-                    n >= 2 * pager_tile_rect(cell, sc).height,
+                    n >= 2 * pager_tile_rect(&text, cell, theme.fonts.size_px, sc).height,
                     "{look:?} {} {} @{sc}: the hovered cell inks a ring in the highlight, {n} px",
                     c.name(),
                     mark.name()

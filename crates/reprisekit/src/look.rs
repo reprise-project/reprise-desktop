@@ -983,7 +983,7 @@ mod tests {
     }
 
     /// A pager number's underline is wider than tall and sits clear of the number's ink in every
-    /// interface, at both scales and at 125% text, so a 1 over it does not read as "!".
+    /// interface, at both scales and at every text size, so a 1 over it does not read as "!".
     #[test]
     fn a_pager_underline_is_a_line_clear_of_its_number() {
         use crate::taskbar::{PAGER_BOLD, TaskbarCounts, pager_underline};
@@ -1001,7 +1001,7 @@ mod tests {
             ("Glass 30 px bar", glass_small),
         ];
         for (name, theme) in themes {
-            for pct in [100, 125] {
+            for pct in [100, 125, 150, 200] {
                 let theme0 = theme.with_text_size(pct);
                 let text = TextRenderer::load(&theme0.fonts);
                 let shape = theme0.taskbar_shape();
@@ -1024,19 +1024,24 @@ mod tests {
                             crate::text::Align::Center,
                             size,
                         );
-                        let ink_foot = (r.y..r.bottom())
-                            .filter(|&y| (r.x..r.right()).any(|x| c.get(x, y) != blank))
-                            .max()
-                            .expect("the number draws");
+                        let inked: Vec<(i32, i32)> = (r.y..r.bottom())
+                            .flat_map(|y| (r.x..r.right()).map(move |x| (x, y)))
+                            .filter(|&(x, y)| c.get(x, y) != blank)
+                            .collect();
+                        let ink_foot = inked.iter().map(|p| p.1).max().expect("the number draws");
+                        let base = (text.baseline(*r, PAGER_BOLD, size)).expect("the font loads");
                         let line = pager_underline(&text, *r, size, s);
                         assert!(
                             line.width > line.height,
                             "{what}: the underline is wider than tall"
                         );
-                        let clear = line.y - ink_foot - 1;
                         assert!(
-                            clear >= 3 * s,
-                            "{what}: at least {} clear rows between the number and its underline, got {clear}",
+                            ink_foot < base + s - 1,
+                            "{what}: the number's ink ends on its baseline {base}, a round digit's at most a device row under it at scale 2, got {ink_foot}"
+                        );
+                        assert!(
+                            line.y - base >= 3 * s,
+                            "{what}: at least {} rows between the baseline {base} and the underline, got {line:?}",
                             3 * s
                         );
                         assert!(
@@ -1044,10 +1049,17 @@ mod tests {
                             "{what}: the underline ends in the cell"
                         );
                         if name.starts_with("Glass") {
-                            let tile = crate::style::taskbar::pager_tile_rect(*r, s);
+                            let tile = crate::style::taskbar::pager_tile_rect(&text, *r, size, s);
                             assert!(
                                 line.bottom() <= tile.bottom() - s,
                                 "{what}: the underline ends a row inside the pager tile {tile:?}, got {line:?}"
+                            );
+                            let outside = inked.iter().find(|&&(x, y)| {
+                                x < tile.x || x >= tile.right() || y < tile.y || y >= tile.bottom()
+                            });
+                            assert_eq!(
+                                outside, None,
+                                "{what}: the number's ink lies inside the tile {tile:?}"
                             );
                         }
                     }
