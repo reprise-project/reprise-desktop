@@ -1443,11 +1443,12 @@ impl Explorer {
     }
 
     /// File > Close or the close box. With work in flight or a Properties sheet up the window
-    /// hides, and the process quits once [`Explorer::closed_out`]. The hidden window asks
-    /// nothing: the box up (the taskbar's Close passes it) and those waiting are dismissed
-    /// ([`Explorer::dismiss`]), which ends a job held on a failed item, and every replace prompt
-    /// answers No, so the rest of its paste is put. A Properties sheet stays, ownerless, with
-    /// its boxes; Folder Options and the preview go with the window.
+    /// hides, its view stops ([`Explorer::stop_view`]), and the process quits once
+    /// [`Explorer::closed_out`]. The hidden window asks nothing: the box up (the taskbar's Close
+    /// passes it) and those waiting are dismissed ([`Explorer::dismiss`]), which ends a job held
+    /// on a failed item, and every replace prompt answers No, so the rest of its paste is put. A
+    /// Properties sheet stays, ownerless, with its boxes; Folder Options and the preview go with
+    /// the window.
     pub fn close(&mut self, ctx: &mut Ctx) -> Reply {
         self.flush_settings(ctx);
         if crate::settings::writes_stuck() {
@@ -1477,6 +1478,7 @@ impl Explorer {
         (self.preview, self.folder_opts) = (None, None);
         if self.busy() || self.sheets_left() {
             self.closing = true;
+            self.stop_view();
             return Reply::none();
         }
         Reply {

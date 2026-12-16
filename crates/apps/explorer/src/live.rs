@@ -79,13 +79,31 @@ impl Explorer {
         reply
     }
 
+    /// The closed window's view stops: its watches, thumbnails, listing and Folders reads and
+    /// search end, and nothing lists it again ([`Explorer::show`]) while its work or a Properties
+    /// sheet keeps the process.
+    pub(crate) fn stop_view(&mut self) {
+        (self.watch, self.tree_watch, self.going) = (None, None, None);
+        self.filling.clear();
+        self.generation += 1;
+        self.thumbs.cancel_all(self.generation);
+        if let Some(r) = self.reading.take() {
+            self.leave(r);
+        }
+        self.search.cancel();
+        self.search_job = None;
+    }
+
     /// In Thumbnails and Tiles, queues the files ([`Item::thumbnailable`]) near the view
     /// ([`shellview::near_view`]), nearest first, and in Thumbnails the folders with a picture.
     /// Thumbnails asks for those without a thumbnail at the window's scale (one made at another
     /// shows until its replacement arrives); Tiles, which draws none, for those whose picture size
     /// is unknown. Requests for entries that left the view are forgotten, and in another view all
-    /// but the details pane's.
+    /// but the details pane's. A closed window asks for none.
     pub fn request_thumbs(&mut self, ctx: &Ctx) {
+        if self.closing {
+            return;
+        }
         if !matches!(self.sv.mode, Mode::Thumbnails | Mode::Tiles)
             || matches!(self.place, Place::Archive(..))
         {

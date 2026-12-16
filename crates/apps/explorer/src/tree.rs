@@ -372,8 +372,12 @@ impl Explorer {
     }
 
     /// Points the tree's watch at the folders of its expanded nodes, so a subfolder or compressed
-    /// folder made or removed outside the window refills their nodes on a wake.
+    /// folder made or removed outside the window refills their nodes on a wake. A closed window
+    /// watches none.
     pub(crate) fn sync_tree_watch(&mut self, ctx: &Ctx) {
+        if self.closing {
+            return;
+        }
         let dirs = foldertree::expanded_dirs(&self.tree, &self.tree_places);
         if dirs == self.tree_watched {
             return;
@@ -534,8 +538,11 @@ impl Explorer {
     /// Reads the children of the nodes [`foldertree::refill_paths`] gives for `place` again, off
     /// the loop as [`Explorer::fill_node`] reads: [`Explorer::tree_follow`] only fills a node whose
     /// children are still empty. A read of a node still in flight may predate the change, so that
-    /// node is read again once it lands.
+    /// node is read again once it lands. A closed window reads none.
     pub fn refill_tree_node(&mut self, place: &Place, ctx: &mut Ctx) {
+        if self.closing {
+            return;
+        }
         for (at, place) in foldertree::refill_paths(&self.tree, &self.tree_places, place) {
             // Filling one node can move another ([`Explorer::refollow`]).
             let Some(path) = foldertree::landing(&self.tree, &self.tree_places, &place, &at) else {
