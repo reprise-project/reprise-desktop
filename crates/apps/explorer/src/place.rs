@@ -269,10 +269,12 @@ impl Place {
     }
 
     /// The place this one is after folder `from` was renamed or moved to `to`; None when it is
-    /// not `from` nor under it.
+    /// not `from` nor under it. The Documents folder renamed is a plain folder by its new name;
+    /// the Desktop and Home stay, as the tree is built on them.
     pub fn renamed(&self, from: &Path, to: &Path) -> Option<Place> {
         match self {
             Place::Folder(p) => Some(Place::from_path(&renamed_path(p, from, to)?)),
+            Place::Documents => Some(Place::from_path(&renamed_path(&documents()?, from, to)?)),
             Place::Archive(file, inner) => {
                 Some(Place::Archive(renamed_path(file, from, to)?, inner.clone()))
             }
@@ -2327,5 +2329,16 @@ mod tests {
         };
         assert_eq!(by_name(true), ["Projects", "notes.txt"]);
         assert_eq!(by_name(false), ["notes.txt", "Projects"]);
+    }
+
+    #[test]
+    fn the_documents_folder_renamed_is_a_folder_by_its_new_name() {
+        let docs = Place::Documents.path().expect("a Documents folder");
+        let papers = docs.with_file_name("Papers");
+        assert_eq!(
+            Place::Documents.renamed(&docs, &papers),
+            Some(Place::Folder(papers.clone()))
+        );
+        assert_eq!(Place::Documents.renamed(&papers, &docs), None);
     }
 }

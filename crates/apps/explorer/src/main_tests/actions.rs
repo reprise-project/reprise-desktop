@@ -1039,19 +1039,20 @@ fn f5_finds_a_pinned_folder_made_since() {
     reprisefs::pins::edit_at(&file, |b| b.pin(&later)).expect("pin");
     let mut ctx = test_ctx();
     let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
-    let pins = reprisefs::pins::Pins::start_at(file, || {});
-    pins.wait_first(std::time::Duration::from_secs(5));
+    let (changed, read) = std::sync::mpsc::channel();
+    let pins = reprisefs::pins::Pins::start_at(file, move || {
+        let _ = changed.send(());
+    });
+    let wait = std::time::Duration::from_secs(10);
+    read.recv_timeout(wait).expect("the pins are read");
     ex.pins = Some(pins);
     let present = |ex: &Explorer| ex.pins.as_ref().expect("the pins").current()[0].present;
     assert!(!present(&ex), "Later is not there yet");
     std::fs::create_dir(&later).expect("mkdir");
 
     ex.run(Command::Refresh, &mut ctx);
-    let end = std::time::Instant::now() + std::time::Duration::from_secs(5);
-    while !present(&ex) {
-        assert!(std::time::Instant::now() < end, "the pins are read again");
-        std::thread::sleep(std::time::Duration::from_millis(10));
-    }
+    read.recv_timeout(wait).expect("the pins are read again");
+    assert!(present(&ex));
 }
 
 /// The tree folder menu opens while its reads are held, and its Compress to row comes once the
@@ -1069,7 +1070,9 @@ fn the_tree_folder_menu_opens_at_once_and_names_its_zip_once_read() {
     let gate = std::sync::Arc::new(std::sync::RwLock::new(()));
     let closed = gate.write().expect("lock");
     ex.held = Some(gate.clone());
+    let waits = ex.waits.get();
     ex.open_node_menu((10, 10), false, &mut ctx);
+    assert_eq!(ex.waits.get(), waits, "the menu waits on no read");
     let compress = |ex: &Explorer| {
         let m = ex.popup.as_ref().expect("the menu is up").menu();
         (0..m.items().len()).any(|i| m.command(&[i]) == Command::Node(Verb::Compress))

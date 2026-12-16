@@ -119,10 +119,12 @@ impl Explorer {
     }
 
     /// Folder `from` is at `to` now: a node read in flight for a place under it would land on no
-    /// node, so the node standing for the new place is read again.
+    /// node, so the node standing for the new place is read again. The Documents node stays
+    /// ([`foldertree::follow_rename`]), and so does its read.
     pub(crate) fn fills_follow_rename(&mut self, from: &Path, to: &Path, ctx: &mut Ctx) {
         let mut moved = Vec::new();
         self.filling.retain(|f| match f.place.renamed(from, to) {
+            _ if f.place == Place::Documents => true,
             Some(there) => {
                 moved.push(there);
                 false
@@ -195,8 +197,11 @@ impl Explorer {
     /// How long the loop waits on a listing: [`LIST_WAIT`], or not at all while a test holds reads.
     pub(crate) fn list_wait(&self) -> std::time::Duration {
         #[cfg(test)]
-        if self.held.is_some() || self.held_listings.is_some() {
-            return std::time::Duration::ZERO;
+        {
+            self.waits.set(self.waits.get() + 1);
+            if self.held.is_some() || self.held_listings.is_some() {
+                return std::time::Duration::ZERO;
+            }
         }
         LIST_WAIT
     }
@@ -451,7 +456,7 @@ impl Explorer {
 
     /// [`Explorer::node_pin_dir`] for the noted node ([`Explorer::note_node_subject`]).
     pub(crate) fn subject_pin_dir(&self) -> Option<PathBuf> {
-        self.pin_dir_of(self.node_subject.as_ref()?)
+        self.pin_dir_of(&self.node_subject.as_ref()?.0)
     }
 
     /// Any node's folder but Computer's, the Recycle Bin's and an unmounted drive's, which are not
@@ -599,17 +604,22 @@ impl Explorer {
 
     /// Notes the selected node as the one the node commands act on.
     pub(crate) fn note_node_subject(&mut self) {
-        self.node_subject = self.tree.selected.as_ref().and_then(|p| self.place_of(p));
+        let selected = self.tree.selected.as_ref();
+        self.node_subject = selected.and_then(|p| Some((self.place_of(p)?, p.clone())));
     }
 
-    /// The node noted ([`Explorer::note_node_subject`]): the selected one while it still stands
-    /// for the noted place, else the node that does, wherever a refill moved the selection since.
+    /// The node noted ([`Explorer::note_node_subject`]): the one at the noted path while it still
+    /// stands for the noted place, else the selected one while it does, else the one for it
+    /// nearest the noted path ([`foldertree::landing`]).
     pub(crate) fn subject_node(&self) -> Option<Vec<usize>> {
-        let subject = self.node_subject.as_ref()?;
-        let selected = self.tree.selected.as_ref();
-        match selected.filter(|p| self.place_of(p).as_ref() == Some(subject)) {
+        let (subject, at) = self.node_subject.as_ref()?;
+        let stands = |p: &&Vec<usize>| self.place_of(p).as_ref() == Some(subject);
+        match Some(at)
+            .filter(stands)
+            .or(self.tree.selected.as_ref().filter(stands))
+        {
             Some(path) => Some(path.clone()),
-            None => self.tree_path_of(subject),
+            None => foldertree::landing(&self.tree, &self.tree_places, subject, at),
         }
     }
 

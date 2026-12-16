@@ -377,6 +377,37 @@ fn undo_and_redo_of_a_folder_rename_move_the_history_and_tabs_with_it() {
     at(&ex, &done);
 }
 
+/// The Folders tree's watch refills wait only for an Undo that renames a folder holding a node.
+#[test]
+fn only_an_undo_renaming_a_folders_node_holds_the_tree_refills() {
+    use crate::removing::renames_a_node;
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let work = dir.path().join("Work");
+    std::fs::create_dir(&work).expect("mkdir");
+    let mut ctx = test_ctx();
+    let here = Place::Folder(dir.path().to_path_buf());
+    let mut ex = test_explorer(here.clone(), &mut ctx);
+    ex.folders.show_hidden = true;
+    ex.build_tree(&mut ctx);
+    ex.show(here, &mut ctx);
+    assert!(ex.tree_path_of(&Place::Folder(work.clone())).is_some());
+    let (a, b) = (dir.path().join("a.txt"), dir.path().join("b.txt"));
+    let done = dir.path().join("Done");
+
+    let file = [(a.as_path(), b.as_path())];
+    assert!(
+        !renames_a_node(file.into_iter(), &ex.tree_places),
+        "a file holds no node"
+    );
+    let folder = [(a.as_path(), b.as_path()), (work.as_path(), done.as_path())];
+    assert!(renames_a_node(folder.into_iter(), &ex.tree_places));
+    let inner = [Place::Folder(work.join("Inner"))];
+    assert!(
+        renames_a_node(folder.into_iter(), &inner),
+        "a folder holding a node"
+    );
+}
+
 #[test]
 fn a_new_folder_landing_leaves_the_open_tree_rename_box_alone() {
     let dir = tempfile::tempdir().expect("a temp dir");
@@ -406,6 +437,35 @@ fn a_new_folder_landing_leaves_the_open_tree_rename_box_alone() {
     press(&mut ex, keysym::RETURN, &mut ctx);
     wake_until(&mut ex, &mut ctx, |ex| ex.acting.is_empty());
     assert!(dir.path().join("B").is_dir() && !a.exists());
+}
+
+#[test]
+fn the_menu_bars_rename_leaves_the_open_tree_rename_box_alone() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let a = dir.path().join("A");
+    std::fs::create_dir(&a).expect("mkdir");
+    std::fs::write(dir.path().join("b.txt"), "b").expect("write");
+    let mut ctx = test_ctx();
+    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    ex.folders.show_hidden = true;
+    ex.build_tree(&mut ctx);
+    ex.tree_follow(&Place::Folder(a.clone()), &mut ctx);
+    ex.focus = Focus::Tree;
+    press(&mut ex, keysym::F2, &mut ctx);
+    type_text(&mut ex, "B", &mut ctx);
+    let i = ex
+        .index_of(&dir.path().join("b.txt"))
+        .expect("b.txt is listed");
+    ex.sv.selection.set_only(Some(i));
+
+    ex.run(Command::Rename, &mut ctx);
+    assert!(ex.sv.edit.is_none(), "no box on the list");
+    let boxed = ex.tree.edit.as_ref().map(|(_, e)| e.text().to_string());
+    assert_eq!(
+        boxed.as_deref(),
+        Some("B"),
+        "the tree's box keeps what was typed"
+    );
 }
 
 #[test]
