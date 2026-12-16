@@ -262,6 +262,8 @@ icons! {
     TEXT_32 = "text-plain-32.png";
     /// The text document at 48x48.
     TEXT_48 = "text-plain-48.png";
+    /// The text document at 256x256, for slots past the 48's whole pixels ([`page`]).
+    TEXT_256 = "text-plain-256.png";
     /// A desk microphone: a grilled capsule in a yoke on a stem and a round foot, 32x32.
     MICROPHONE = "microphone.png";
     /// A closed folder: the olive back with its tab behind the yellow front, 16x16.
@@ -332,16 +334,24 @@ pub static GLASS_PRINTER: Strip = Strip::new(
 /// the slot, centred. A slot larger than every drawing and more than 5/4 of that fill takes a
 /// resample of the largest drawing instead.
 pub fn sized(set: &[&'static Icon], dpx: i32) -> Canvas {
-    drawn(set, dpx, false)
+    drawn(set, dpx, false, None)
+}
+
+/// The text document for a slot `dpx` device px square: [`sized`] from [`TEXT`], except that a
+/// slot where [`sized`] would resample the 48 up (Thumbnails' tile) takes [`TEXT_256`] resampled.
+pub fn page(dpx: i32) -> Canvas {
+    drawn(TEXT, dpx, false, Some(&TEXT_256))
 }
 
 /// [`sized`] for a picture whose drawings leave a gap: a fill under 3/4 of the slot takes the
 /// next larger drawing resampled down instead.
 pub fn filled(set: &[&'static Icon], dpx: i32) -> Canvas {
-    drawn(set, dpx, true)
+    drawn(set, dpx, true, None)
 }
 
-fn drawn(set: &[&'static Icon], dpx: i32, shrink: bool) -> Canvas {
+/// `big`: the drawing resampled for a slot past every drawing in `set` and 5/4 of their fill, else
+/// `set`'s largest.
+fn drawn(set: &[&'static Icon], dpx: i32, shrink: bool, big: Option<&'static Icon>) -> Canvas {
     let dpx = dpx.max(1);
     let mut c = Canvas::new(dpx as u32, dpx as u32);
     // Smallest first, so a tie goes to the larger drawing at fewer cells.
@@ -359,7 +369,9 @@ fn drawn(set: &[&'static Icon], dpx: i32, shrink: bool) -> Canvas {
         Some(larger) if shrink && fill * 4 < dpx * 3 => {
             larger.canvas().resample_box(c.width, c.height)
         }
-        None if dpx * 4 > fill * 5 => set[set.len() - 1].canvas().resample_box(c.width, c.height),
+        None if dpx * 4 > fill * 5 => {
+            (big.unwrap_or(set[set.len() - 1]).canvas()).resample_box(c.width, c.height)
+        }
         _ => {
             let at = (dpx - fill) / 2;
             icon.paint(&mut c, at, at, cells);
@@ -403,6 +415,7 @@ mod tests {
             out.push((format!("text 16 at {s}"), TEXT_16.canvas_at(s)));
             out.push((format!("text 32 at {s}"), TEXT_32.canvas_at(s)));
             out.push((format!("text 48 at {s}"), TEXT_48.canvas_at(s)));
+            out.push((format!("text 256 at {s}"), TEXT_256.canvas_at(s)));
             for icon in [
                 &MICROPHONE,
                 &FOLDER_16,

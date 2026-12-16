@@ -12,6 +12,7 @@ enum Art {
     Arrow(Arrow),
     Glyph(CmdGlyph),
     Set(&'static [&'static Icon]),
+    Page,
     One(&'static Icon),
 }
 
@@ -31,8 +32,8 @@ fn art(name: &str) -> Option<Art> {
         "folder" | "user-home" | "system-file-manager" => Art::Set(&FOLDER),
         n if n.starts_with("folder-") => Art::Set(&FOLDER),
         "user-trash" | "user-trash-full" => Art::Set(&TRASH),
-        "text-x-generic" | "text-plain" => Art::Set(icons::TEXT),
-        n if n.ends_with("-x-generic") => Art::Set(icons::TEXT),
+        "text-x-generic" | "text-plain" => Art::Page,
+        n if n.ends_with("-x-generic") => Art::Page,
         "computer" | "user-desktop" | "network-server" | "network-workgroup" => Art::Set(&COMPUTER),
         "dialog-error" => Art::One(&icons::ERROR),
         "dialog-warning" | "dialog-question" => Art::One(&icons::WARNING),
@@ -51,6 +52,7 @@ pub fn draw(names: &[&str], px: i32, scale: i32) -> Canvas {
         Some(Art::Arrow(a)) => goarrow::draw(a, dpx),
         Some(Art::Glyph(g)) => return cmdglyph::canvas(g, px, s),
         Some(Art::Set(set)) => icons::sized(set, dpx),
+        Some(Art::Page) => icons::page(dpx),
         Some(Art::One(icon)) => icons::sized(&[icon], dpx),
         None => programicon::draw(dpx),
     };

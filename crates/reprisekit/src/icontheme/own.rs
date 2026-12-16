@@ -50,7 +50,7 @@ impl Own {
             "text-plain" => (
                 &["gnome-mime-text-plain"][..],
                 Some("text-x-generic"),
-                |dpx| icons::sized(icons::TEXT, dpx),
+                icons::page,
             ),
             "printer" => (&["gnome-dev-printer"][..], None, |dpx| {
                 icons::sized(&PRINTER, dpx)

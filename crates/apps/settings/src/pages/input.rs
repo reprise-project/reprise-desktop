@@ -394,7 +394,7 @@ fn holding_a_page(folder: Canvas) -> Canvas {
     let (w, h) = folder.device_size();
     let mut c = Canvas::new(w, h);
     c.pixels = folder.pixels;
-    let page = icons::sized(icons::TEXT, (w / 2) as i32);
+    let page = icons::page((w / 2) as i32);
     c.blit_over((w / 4) as i32, 0, &page);
     c.at_scale(s)
 }
