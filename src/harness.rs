@@ -107,7 +107,7 @@ mod touchpad;
 mod touchscreen;
 pub mod x11;
 
-pub use capture::CaptureClient;
+pub use capture::{CaptureClient, ExtSession};
 pub use lockscreen::{Heard, LockScreen};
 
 /// `BTN_LEFT`.

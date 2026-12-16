@@ -249,7 +249,7 @@ fn still_fired(state: &mut State) -> TimeoutAction {
 }
 
 /// An app id's name in its desktop entry, else the id; an empty id is "An application".
-fn app_name(state: &State, id: &str) -> String {
+pub(crate) fn app_name(state: &State, id: &str) -> String {
     if id.is_empty() {
         return tr!("privacy-app-unnamed");
     }
@@ -356,6 +356,7 @@ fn start_camera_devices(handle: &LoopHandle<'static, State>) {
 /// `HOLD` after the last ongoing capture ends: an ext session when it goes,
 /// a wlr recorder at its last frame rather than when the border lets it go.
 pub fn captures_changed(state: &mut State) {
+    crate::sharingmenu::captures_changed(state);
     let at = Instant::now();
     note_live(state, at);
     let ongoing = kinds(&crate::captureborder::ongoing(state));
@@ -383,6 +384,27 @@ pub fn captures_changed(state: &mut State) {
     if live && !p.sharing {
         p.sharing = true;
         log::info!("screen sharing indicator on");
+        state.redraw_taskbars();
+        crate::notifyview::suppress_changed(state);
+    }
+}
+
+/// A share was stopped from the dot's menu: once nothing else is live the dot goes at once, not
+/// `HOLD` later.
+pub fn share_stopped(state: &mut State) {
+    captures_changed(state);
+    if !crate::captureborder::ongoing(state).is_empty() || !state.captures.wlr_waiting().is_empty()
+    {
+        return;
+    }
+    if let Some(t) = state.privacy.hold.take() {
+        state.handle.remove(t);
+    }
+    let p = &mut state.privacy;
+    p.live_at = None;
+    if p.sharing {
+        p.sharing = false;
+        log::info!("screen sharing indicator off");
         state.redraw_taskbars();
         crate::notifyview::suppress_changed(state);
     }
@@ -460,11 +482,6 @@ fn share_label(apps: &[String], screen: bool, window: bool) -> String {
             _ => tr!("privacy-shared-screen"),
         };
     }
-    let what = match (screen, window) {
-        (true, true) => tr!("privacy-what-screen-and-window"),
-        (false, true) => tr!("privacy-what-window"),
-        _ => tr!("privacy-what-screen"),
-    };
     let who = Who::of(apps);
     tr!(
         "privacy-sharing",
@@ -472,8 +489,17 @@ fn share_label(apps: &[String], screen: bool, window: bool) -> String {
         one = who.one,
         rest = who.rest,
         last = who.last,
-        what = what
+        what = what_label(screen, window)
     )
+}
+
+/// What is shared, for a sentence: your screen, a window, or both.
+pub(crate) fn what_label(screen: bool, window: bool) -> String {
+    match (screen, window) {
+        (true, true) => tr!("privacy-what-screen-and-window"),
+        (false, true) => tr!("privacy-what-window"),
+        _ => tr!("privacy-what-screen"),
+    }
 }
 
 fn start_mic_monitor(handle: &LoopHandle<'static, State>) -> Option<MicMonitor> {

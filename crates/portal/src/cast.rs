@@ -56,10 +56,11 @@ use wayland_client::protocol::wl_shm;
 use wayland_protocols::ext::image_copy_capture::v1::client::ext_image_copy_capture_frame_v1::FailureReason;
 
 /// Whom a cast captures for, which its Wayland connection tells the compositor.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Capturer {
-    /// An app the share dialog or a remembered pick granted the screen to.
-    App,
+    /// An app the share dialog or a remembered pick granted the screen to, by its app id from
+    /// xdg-desktop-portal, empty when it has none.
+    App(String),
     /// Reprise's remote desktop server.
     RemoteDesktop,
     /// Reprise's screen recorder.
@@ -353,11 +354,7 @@ fn run(
     report: std::sync::mpsc::Sender<NodeReport>,
     stop_rx: pipewire::channel::Receiver<()>,
 ) -> Result<(), String> {
-    let mut wl = match capturer {
-        Capturer::App => Wayland::connect()?,
-        Capturer::RemoteDesktop => Wayland::connect_remote_capture()?,
-        Capturer::Recorder => Wayland::connect_recorder_capture()?,
-    };
+    let mut wl = Wayland::connect_capture(&capturer)?;
     let mut session = wl.open_session(&target, cursor == CursorMode::Embedded)?;
     let constraints = wl.constraints();
     let plane = if cursor == CursorMode::Metadata {

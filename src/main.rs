@@ -147,6 +147,7 @@ mod sessionlock;
 mod sessionsnap;
 mod shake;
 mod shakeview;
+mod sharingmenu;
 mod shmtex;
 mod shortcutinhibit;
 mod shotfile;

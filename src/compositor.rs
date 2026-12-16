@@ -1403,6 +1403,9 @@ pub struct ClientState {
     /// Set by the portal's `reprise_input_v1.recorder_capture`: this client's captures serve
     /// Reprise's screen recorder.
     pub recorder_capture: std::sync::atomic::AtomicBool,
+    /// Set by the portal's `reprise_input_v1.app_capture`: the app id of the app this client's
+    /// captures serve, empty for an app without one.
+    pub capture_app: std::sync::OnceLock<String>,
     /// Whether it is the installed reprise-portal, read at the first input to it
     /// (`sandbox::is_portal_client`).
     pub portal: std::sync::OnceLock<bool>,
@@ -1444,6 +1447,7 @@ impl ClientState {
             peer: crate::clientlog::ClientPeer::of_stream(stream),
             remote_capture: Default::default(),
             recorder_capture: Default::default(),
+            capture_app: Default::default(),
             portal: Default::default(),
             place: Default::default(),
             #[cfg(test)]

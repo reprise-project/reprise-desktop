@@ -662,6 +662,9 @@ privacy-sharing =
         [1] { $one } is sharing { $what }
        *[other] { $rest } and { $last } are sharing { $what }
     }
+# The sharing indicator's menu. { $what } is what is shared, as above; { $app } the app.
+sharing-menu-stop = &Stop sharing { $what } with { $app }
+sharing-menu-disconnect = &Disconnect Remote Desktop
 
 ## Location
 # { $count } is how many programs, { $one } the only one, { $rest } all but the last, comma
