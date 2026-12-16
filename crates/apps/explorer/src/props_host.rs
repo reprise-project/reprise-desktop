@@ -10,7 +10,7 @@ use crate::props_dialog::{
     set_facts,
 };
 use repriseapp::iconjobs::IconWaits;
-use repriseapp::{Child, Ctx, Event, Reply};
+use repriseapp::{Child, Ctx, Event, Reply, WinId};
 use reprisefs::deadline::Gate;
 use reprisefs::props::{AttrMoves, Defaults, FileInfo, SetInfo};
 use reprisekit::controls::form::{self, Control};
@@ -923,6 +923,23 @@ impl Explorer {
             && self.props_due.is_none()
             && self.dialogs.is_empty()
             && !self.busy()
+    }
+
+    /// Whether a Properties sheet is up or on its way. It outlives the folder window
+    /// ([`Explorer::close`]), so the process stays until the last one closes.
+    pub(crate) fn sheets_left(&self) -> bool {
+        self.props.is_some() || self.props_due.is_some() || self.bin_props.is_some()
+    }
+
+    /// The Properties sheet windows up, whose boxes stay when the folder window closes.
+    pub(crate) fn kept_sheets(&self) -> Vec<WinId> {
+        [
+            (PROPS, self.props.is_some()),
+            (crate::bin_props::BIN_PROPS, self.bin_props.is_some()),
+        ]
+        .into_iter()
+        .filter_map(|(win, up)| up.then_some(win))
+        .collect()
     }
 
     /// The sheet's child window, while it is up.

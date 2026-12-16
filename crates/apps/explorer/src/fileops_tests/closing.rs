@@ -160,3 +160,105 @@ fn a_failure_landing_after_the_window_closed_comes_up_and_the_process_waits_for_
     );
     assert!(app.event(win, key_event_escape(), &mut ctx).quit);
 }
+
+/// The process around a folder window that `close` leaves with a Properties sheet up.
+fn closed_with_sheet(
+    dir: &std::path::Path,
+    path: &std::path::Path,
+    ctx: &mut repriseapp::Ctx,
+) -> crate::Lazy {
+    use repriseapp::App;
+    let mut ex = crate::tests::test_explorer(Place::Folder(dir.to_path_buf()), ctx);
+    let name = path.file_name().expect("a name").to_string_lossy();
+    ex.open_properties(path, &name, &name, ctx);
+    ex.finish_puts(ctx);
+    assert!(ex.props.is_some(), "the sheet is up");
+    let mut app = crate::Lazy {
+        start: crate::parse_args([dir.as_os_str().to_os_string()]),
+        inner: Some(ex),
+        units: reprisekit::theme::TextUnits::ONE,
+    };
+    let closed = app.event(crate::MAIN, repriseapp::Event::CloseRequest, ctx);
+    assert!(!closed.quit, "the sheet keeps the process");
+    app
+}
+
+/// Closing the folder window leaves its Properties sheet up, ownerless, with its unapplied
+/// Read-only box; Apply still writes it, and Cancel on the last sheet ends the process.
+#[test]
+fn a_properties_sheet_outlives_its_folder_window() {
+    use crate::props_dialog::PROPS;
+    use repriseapp::{App, Extended};
+    use reprisekit::controls::{filesheet::READ_ONLY, propsheet};
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let file = dir.path().join("n1.txt");
+    std::fs::write(&file, "1").expect("write");
+    std::fs::set_permissions(&file, PermissionsExt::from_mode(0o644)).expect("chmod");
+    let mut ctx = test_ctx();
+    let mut app = closed_with_sheet(dir.path(), &file, &mut ctx);
+    assert!(app.hidden(), "the folder window is gone");
+    assert!(
+        app.children().iter().any(|c| c.id == PROPS),
+        "the sheet stays"
+    );
+
+    let ex = app.inner.as_mut().expect("the process");
+    (ex.props.as_mut().expect("the sheet").sheet.open_mut()).set_check(READ_ONLY, true);
+    ex.props_outcome(propsheet::Event::Apply, &mut ctx);
+    ex.finish_puts(&mut ctx);
+    let mode = std::fs::metadata(&file).expect("stat").permissions().mode();
+    assert_eq!(mode & 0o222, 0, "Apply wrote Read-only");
+    assert!(
+        !app.event(crate::MAIN, repriseapp::Event::Wake, &mut ctx)
+            .quit
+    );
+
+    let ex = app.inner.as_mut().expect("the process");
+    ex.props_outcome(propsheet::Event::Cancel, &mut ctx);
+    assert!(
+        app.event(crate::MAIN, repriseapp::Event::Wake, &mut ctx)
+            .quit,
+        "the last window gone, the process quits"
+    );
+}
+
+/// A folder's sheet left by its closed window still asks whether Read-only goes down the tree,
+/// and its OK writes the answer.
+#[test]
+fn a_closed_windows_folder_sheet_still_asks_about_its_subfolders() {
+    use repriseapp::App;
+    use reprisekit::controls::{filesheet::READ_ONLY, propsheet};
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let folder = dir.path().join("T5");
+    std::fs::create_dir_all(&folder).expect("mkdir");
+    std::fs::write(folder.join("a.txt"), "a").expect("write");
+    let mut ctx = test_ctx();
+    let mut app = closed_with_sheet(dir.path(), &folder, &mut ctx);
+
+    let ex = app.inner.as_mut().expect("the process");
+    (ex.props.as_mut().expect("the sheet").sheet.open_mut()).set_check(READ_ONLY, true);
+    ex.props_outcome(propsheet::Event::Ok, &mut ctx);
+    assert!(
+        !app.event(crate::MAIN, repriseapp::Event::Wake, &mut ctx)
+            .quit
+    );
+    let ex = app.inner.as_mut().expect("the process");
+    let Some(Dialog::AttrConfirm(a)) = ex.take_up() else {
+        panic!("Confirm Attribute Changes stays up over the sheet");
+    };
+    ex.attrs_confirmed(a, &mut ctx);
+    ex.finish_puts(&mut ctx);
+    let mode = |p: &std::path::Path| std::fs::metadata(p).expect("stat").permissions().mode();
+    let locked = mode(&folder.join("a.txt")) & 0o222;
+    for p in [folder.join("a.txt"), folder.clone()] {
+        std::fs::set_permissions(&p, PermissionsExt::from_mode(0o755)).expect("chmod back");
+    }
+    assert_eq!(locked, 0, "Read-only went down the tree");
+    assert!(
+        app.event(crate::MAIN, repriseapp::Event::Wake, &mut ctx)
+            .quit,
+        "OK closed the last sheet"
+    );
+}
