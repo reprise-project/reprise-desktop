@@ -38,14 +38,21 @@ pub(crate) fn startable(
 ) -> Vec<(Program, PathBuf)> {
     let mut programs = installed_in(dirs);
     programs.retain(|(p, _)| {
-        entry_id(&p.id).is_some_and(|id| autostart::existing(user, config_dirs, &id).is_none())
+        DesktopId::from_file_name(&p.id)
+            .is_some_and(|id| autostart::existing(user, config_dirs, id.stem()).is_none())
     });
     programs
 }
 
-/// The autostart entry id of desktop id `id`: its stem.
-pub(crate) fn entry_id(id: &str) -> Option<String> {
-    DesktopId::from_file_name(id).map(|d| d.stem().to_string())
+/// The desktop id `path` has under one of the applications folders `dirs`: `kde4/foo.desktop`
+/// is `kde4-foo.desktop`.
+pub(crate) fn id_under(dirs: &[PathBuf], path: &Path) -> Option<DesktopId> {
+    dirs.iter().find_map(|d| {
+        let parts: Option<Vec<&str>> = (path.strip_prefix(d).ok()?.components())
+            .map(|c| c.as_os_str().to_str())
+            .collect();
+        DesktopId::from_file_name(&parts?.join("-"))
+    })
 }
 
 impl SettingsApp {
@@ -86,10 +93,17 @@ impl SettingsApp {
         });
     }
 
+    /// Browse... picked `path`: an entry from an applications folder keeps its desktop id.
+    pub(crate) fn browsed_startup(&mut self, path: &Path) {
+        let id = id_under(&self.app_dirs, path);
+        self.add_startup(path, id.as_ref());
+    }
+
     /// `path`, a desktop entry or a program file, joins the user's autostart folder under `id`,
     /// else its file's stem.
-    pub(crate) fn add_startup(&mut self, path: &Path, id: Option<&str>) {
-        if let Err(e) = autostart::add(&self.user_autostart(), path, id) {
+    pub(crate) fn add_startup(&mut self, path: &Path, id: Option<&DesktopId>) {
+        let config_dirs = reprisexdg::config_dirs();
+        if let Err(e) = autostart::add(&self.user_autostart(), path, id, &config_dirs) {
             log::warn!("add {}: {e}", path.display());
             self.fail(&tr!(
                 "filepick-cannot-add",

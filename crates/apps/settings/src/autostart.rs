@@ -1,7 +1,7 @@
 //! The settings app's side of XDG autostart: the user files that check and uncheck a row. Parsing,
 //! text edits and the directory scan are [`reprisefs::autostart`]'s.
 
-use reprisefs::apps;
+use reprisefs::apps::{self, DesktopId};
 use reprisefs::autostart::{self, Entry};
 use reprisefs::screenreader;
 use reprisekit::tr;
@@ -161,16 +161,21 @@ pub fn existing(dir: &Path, config_dirs: &[PathBuf], stem: &str) -> Option<PathB
 }
 
 /// Add `path` to the user autostart directory: a `.desktop` file is copied in as it stands, anything
-/// else is wrapped in a launcher that runs it. The entry takes `id` (a desktop id less `.desktop`),
-/// else the file's stem; it returns the id the new entry will be listed under.
+/// else is wrapped in a launcher that runs it. The entry takes `id`'s stem, else the file's; it
+/// returns the id the new entry will be listed under.
 ///
-/// Refuses rather than overwriting an existing entry (a hand-written file, or a shadow of a system
-/// entry), and a name that is not UTF-8, since the id and `Exec=` are text.
-pub fn add(dir: &Path, path: &Path, id: Option<&str>) -> std::io::Result<String> {
+/// Refuses an id autostart has a file for under `dir` or `config_dirs` ([`existing`]) rather than
+/// overwriting or shadowing it, and a name that is not UTF-8, since the id and `Exec=` are text.
+pub fn add(
+    dir: &Path,
+    path: &Path,
+    id: Option<&DesktopId>,
+    config_dirs: &[PathBuf],
+) -> std::io::Result<String> {
     let invalid = |why: &str| std::io::Error::new(std::io::ErrorKind::InvalidInput, why);
     let not_utf8 = || invalid(&tr!("autostart-its-name-is-not-valid-utf"));
     let stem = match id {
-        Some(id) => id.to_string(),
+        Some(id) => id.stem().to_string(),
         None => path
             .file_stem()
             .filter(|s| !s.is_empty())
@@ -190,18 +195,17 @@ pub fn add(dir: &Path, path: &Path, id: Option<&str>) -> std::io::Result<String>
             )
         })?
     };
-    let target = dir.join(format!("{stem}.desktop"));
-    if target.exists() {
+    if let Some(found) = existing(dir, config_dirs, &stem) {
         return Err(std::io::Error::new(
             std::io::ErrorKind::AlreadyExists,
             tr!(
                 "autostart-already-an-entry",
-                path = target.display().to_string()
+                path = found.display().to_string()
             ),
         ));
     }
     std::fs::create_dir_all(dir)?;
-    repriseconf::write_atomic(&target, &text)?;
+    repriseconf::write_atomic(&dir.join(format!("{stem}.desktop")), &text)?;
     Ok(stem)
 }
 
@@ -463,12 +467,12 @@ mod tests {
         let dir = root.join("autostart");
         let bin = root.join("my\napp");
         std::fs::write(&bin, "#!/bin/sh\n").unwrap();
-        let err = add(&dir, &bin, None).unwrap_err();
+        let err = add(&dir, &bin, None, &[]).unwrap_err();
         assert_eq!(err.kind(), std::io::ErrorKind::InvalidInput);
         assert!(!dir.exists(), "nothing was written");
         let bin = root.join("my\rapp");
         std::fs::write(&bin, "#!/bin/sh\n").unwrap();
-        assert!(add(&dir, &bin, None).is_err());
+        assert!(add(&dir, &bin, None, &[]).is_err());
     }
 
     #[test]
@@ -480,7 +484,7 @@ mod tests {
         std::fs::create_dir_all(&odd).unwrap();
         let bin = odd.join("app");
         std::fs::write(&bin, "#!/bin/sh\n").unwrap();
-        let err = add(&dir, &bin, None).unwrap_err();
+        let err = add(&dir, &bin, None, &[]).unwrap_err();
         assert_eq!(err.kind(), std::io::ErrorKind::InvalidInput);
         assert_eq!(err.to_string(), "its name is not valid UTF-8");
         assert!(!dir.exists(), "nothing was written");
@@ -510,9 +514,26 @@ mod tests {
         let dir = root.join("autostart");
         let src = root.join("foo.desktop");
         std::fs::write(&src, "[Desktop Entry]\nName=Foo\nExec=foo\n").unwrap();
-        assert_eq!(add(&dir, &src, Some("kde4-foo")).unwrap(), "kde4-foo");
+        let id = DesktopId::from_file_name("kde4-foo.desktop");
+        assert_eq!(add(&dir, &src, id.as_ref(), &[]).unwrap(), "kde4-foo");
         assert!(dir.join("kde4-foo.desktop").is_file());
         assert!(!dir.join("foo.desktop").exists());
+    }
+
+    #[test]
+    fn add_refuses_an_id_a_system_entry_has() {
+        let root = tmp("add-system");
+        let (dir, etc) = (root.join("autostart"), root.join("etc"));
+        put(
+            &etc.join("autostart"),
+            "foo.desktop",
+            "[Desktop Entry]\nExec=foo\n",
+        );
+        let src = root.join("foo.desktop");
+        std::fs::write(&src, "[Desktop Entry]\nName=Foo\nExec=foo\n").unwrap();
+        let err = add(&dir, &src, None, std::slice::from_ref(&etc)).unwrap_err();
+        assert_eq!(err.kind(), std::io::ErrorKind::AlreadyExists);
+        assert!(!dir.join("foo.desktop").exists(), "no copy shadows it");
     }
 
     #[test]
@@ -521,7 +542,7 @@ mod tests {
         let dir = root.join("autostart");
         let src = root.join("thing.desktop");
         std::fs::write(&src, "[Desktop Entry]\nName=Thing\nExec=thing %U\n").unwrap();
-        assert_eq!(add(&dir, &src, None).unwrap(), "thing");
+        assert_eq!(add(&dir, &src, None, &[]).unwrap(), "thing");
         assert_eq!(
             std::fs::read_to_string(dir.join("thing.desktop")).unwrap(),
             "[Desktop Entry]\nName=Thing\nExec=thing %U\n",
@@ -529,13 +550,13 @@ mod tests {
         );
 
         assert!(
-            add(&dir, &src, None).is_err(),
+            add(&dir, &src, None, &[]).is_err(),
             "adding the same entry twice does not overwrite it"
         );
 
         let bin = root.join("myapp");
         std::fs::write(&bin, "#!/bin/sh\n").unwrap();
-        assert_eq!(add(&dir, &bin, None).unwrap(), "myapp");
+        assert_eq!(add(&dir, &bin, None, &[]).unwrap(), "myapp");
         let text = std::fs::read_to_string(dir.join("myapp.desktop")).unwrap();
         let e = entry("myapp", &text, true);
         assert_eq!(apps::exec_argv(&e.exec_line), [bin.to_string_lossy()]);
@@ -558,7 +579,7 @@ mod tests {
         ] {
             let bin = root.join(name);
             std::fs::write(&bin, "#!/bin/sh\n").unwrap();
-            let id = add(&dir, &bin, None).unwrap();
+            let id = add(&dir, &bin, None, &[]).unwrap();
             let text = std::fs::read_to_string(dir.join(format!("{id}.desktop"))).unwrap();
             let e = autostart::parse(&id, &text, true).expect("parses");
             assert_eq!(

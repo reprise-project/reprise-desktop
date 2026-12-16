@@ -2,7 +2,6 @@ use crate::homeread::HOME_WAIT;
 use crate::registry::Page;
 use crate::{
     Chooser, Choosing, SettingsApp, defaultspage, filepick::Pick, pages, registry, sidelists,
-    startuphost,
 };
 use repriseapp::openwith::ChooserInput;
 use repriseapp::{Ctx, Event, Reply};
@@ -298,7 +297,8 @@ impl SettingsApp {
                         let path = files.iter().find(|(i, _)| *i == id).map(|f| f.1.clone());
                         self.close_chooser();
                         if let Some(path) = path {
-                            self.add_startup(&path, startuphost::entry_id(&id).as_deref());
+                            let id = reprisefs::apps::DesktopId::from_file_name(&id);
+                            self.add_startup(&path, id.as_ref());
                         }
                         self.sync_apply();
                         return Reply::redraw_all();

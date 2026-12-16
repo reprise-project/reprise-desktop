@@ -2464,6 +2464,18 @@ fn startup_add_offers_the_programs_startup_lacks_and_adds_the_one_picked() {
 }
 
 #[test]
+fn startup_browse_adds_an_entry_from_an_applications_subfolder_under_its_desktop_id() {
+    let mut a = app("startup-browse");
+    let dir = tmp("startup-browse-files");
+    let apps = startup_programs(&dir);
+    a.app_dirs = vec![apps.clone()];
+    a.autostart_dir = dir.join("autostart");
+    a.browsed_startup(&apps.join("kde4/foo.desktop"));
+    assert!(dir.join("autostart/kde4-foo.desktop").is_file());
+    assert!(!dir.join("autostart/foo.desktop").exists());
+}
+
+#[test]
 fn startup_programs_read_late_open_the_chooser_only_over_the_startup_page() {
     let mut a = app("startup-late");
     let dir = tmp("startup-late-files");
