@@ -623,6 +623,7 @@ impl Explorer {
             }
         }
         if lay.view.contains(x, y) {
+            self.focus = Focus::View;
             let sl = self.view_layout(lay.view, ctx);
             let hit = shellview::hit(&self.sv, &sl, x, y);
             if let shellview::Hit::Header(col) | shellview::Hit::Divider(col) = hit {
@@ -653,6 +654,7 @@ impl Explorer {
         if let (Some(bl), Some(frame)) = (&lay.bar, lay.tree)
             && bl.body.contains(x, y)
         {
+            self.focus = Focus::Tree;
             let tl = treeview::layout(&self.tree, &ctx.text, px, frame, &ctx.theme.controls());
             if let treeview::Hit::Row(i) = self.tree.hit(&tl, x, y) {
                 self.tree.select(i, &tl);

@@ -234,6 +234,60 @@ fn a_folder_just_opened_ranges_a_shift_click_from_a_ctrl_click_or_its_focus() {
 }
 
 #[test]
+fn a_right_press_moves_the_keyboard_to_the_pane_it_lands_in() {
+    use repriseapp::{Mods, PointerInput};
+    use reprisekit::textedit::keysym::{ESCAPE, UP};
+    let dir = tempfile::tempdir().expect("a temp dir");
+    for name in ["a.txt", "b.txt", "c.txt"] {
+        std::fs::write(dir.path().join(name), "x").expect("write");
+    }
+    let mut ctx = test_ctx();
+    let here = Place::Folder(dir.path().to_path_buf());
+    let mut ex = test_explorer(here.clone(), &mut ctx);
+    ex.sv.set_mode(reprisekit::controls::shellview::Mode::List);
+    ex.folders.show_hidden = true;
+    ex.build_tree(&mut ctx);
+    ex.tree_follow(&here, &mut ctx);
+    ex.focus = Focus::Tree;
+    let right = |ex: &mut Explorer, ctx: &mut Ctx, (x, y): (i32, i32)| {
+        let button = crate::BTN_RIGHT;
+        let mods = Mods::default();
+        let press = PointerInput::Press {
+            x,
+            y,
+            button,
+            time: 0,
+            mods,
+        };
+        ex.pointer(press, ctx);
+        ex.pointer(PointerInput::Release { x, y, button, mods }, ctx);
+    };
+
+    let c = ex.view_layout(ex.layout(&ctx).view, &ctx).cells[1];
+    right(&mut ex, &mut ctx, (c.x + c.width / 2, c.y + c.height / 2));
+    assert!(ex.popup.is_some(), "b.txt's menu is up");
+    assert_eq!(ex.focus, Focus::View);
+    press(&mut ex, ESCAPE, &mut ctx);
+    press(&mut ex, UP, &mut ctx);
+    assert_eq!(ex.sv.selection.picked(), Some(0), "Up picks a.txt");
+    assert_eq!(ex.place, here, "the window stays in the folder");
+
+    let frame = ex.layout(&ctx).tree.expect("the Folders pane");
+    let px = ctx.theme.fonts.size_px;
+    let tl = treeview::layout(&ex.tree, &ctx.text, px, frame, &ctx.theme.controls());
+    let path = ex.tree_path_of(&here).expect("the folder's node");
+    let rows = ex.tree.visible();
+    let i = rows.iter().position(|r| r.path == path).expect("its row");
+    let y = tl.body.y + (i - ex.tree.top) as i32 * treeview::ROW_H + 8;
+    let x = (tl.body.x..tl.body.right())
+        .find(|&x| ex.tree.hit(&tl, x, y) == treeview::Hit::Row(i))
+        .expect("the row's icon");
+    right(&mut ex, &mut ctx, (x + 2, y));
+    assert!(ex.popup.is_some(), "the node's menu is up");
+    assert_eq!(ex.focus, Focus::Tree);
+}
+
+#[test]
 fn a_click_in_the_folders_pane_opens_the_folder() {
     use repriseapp::PointerInput;
     let mut ctx = test_ctx();
