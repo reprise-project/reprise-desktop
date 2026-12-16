@@ -934,7 +934,7 @@ impl Gbm {
     }
 
     /// Allocate a bo the compositor can render into, letting GBM pick from `modifiers` (the
-    /// implicit modifier is never passed on); a LINEAR bo may be wider than `w`.
+    /// implicit modifier is never passed on); a LINEAR bo may be wider than `w` ([`keep_wide`]).
     pub fn allocate(
         &self,
         w: u32,
@@ -964,10 +964,41 @@ impl Gbm {
                 .map_err(|e| format!("gbm_bo_create_with_modifiers2 {w}x{h} {format:?}: {e}"))
         };
         let bo = create(w, mods)?;
-        match linear_width(bo.modifier().into(), bo.stride(), w, bo.bpp()) {
-            Some(wider) => create(wider, vec![gbm::Modifier::Linear]),
-            None => Ok(bo),
-        }
+        let Some(wider) = linear_width(bo.modifier().into(), bo.stride(), w, bo.bpp()) else {
+            return Ok(bo);
+        };
+        let wide = create(wider, vec![gbm::Modifier::Linear])?;
+        let imported = self.imported_pitch(&wide, w, h, format);
+        let pitch = wide.stride();
+        Ok(keep_wide(bo, wide, pitch, imported))
+    }
+
+    /// The row pitch of LINEAR `bo` imported as a `w`x`h` buffer with its own pitch, as a
+    /// stream's consumer imports it.
+    fn imported_pitch(
+        &self,
+        bo: &gbm::BufferObject<()>,
+        w: u32,
+        h: u32,
+        format: gbm::Format,
+    ) -> Result<u32, String> {
+        let fd = bo.fd().map_err(|e| format!("gbm bo fd: {e}"))?;
+        let int = |v: u32| i32::try_from(v).map_err(|e| e.to_string());
+        let import = self
+            .device
+            .import_buffer_object_from_dma_buf_with_modifiers::<()>(
+                1,
+                [Some(fd.as_fd()), None, None, None],
+                w,
+                h,
+                format,
+                gbm::BufferObjectFlags::RENDERING,
+                [int(bo.stride())?, 0, 0, 0],
+                [int(bo.offset(0))?, 0, 0, 0],
+                gbm::Modifier::Linear,
+            )
+            .map_err(|e| format!("gbm_bo_import {w}x{h}: {e}"))?;
+        Ok(import.stride())
     }
 }
 
@@ -985,6 +1016,23 @@ fn number_outputs(outputs: &mut [OutputInfo], heads: &[String]) {
             Some(i) => i + 1,
             None => heads.len() + 1 + others.iter().position(|n| *n == o.name).unwrap_or(0),
         };
+    }
+}
+
+/// `wide`, a LINEAR bo allocated wider than the frame, when an import of it at the frame's width
+/// keeps its `pitch`, else `narrow`. virgl lays an import out from its width and ignores the
+/// pitch, so every consumer would read the wider rows short and see the frame sheared.
+fn keep_wide<B>(narrow: B, wide: B, pitch: u32, imported: Result<u32, String>) -> B {
+    match imported {
+        Ok(p) if p == pitch => wide,
+        Ok(p) => {
+            log::debug!("an import reads {p}-byte rows, not {pitch}: LINEAR rows stay unpadded");
+            narrow
+        }
+        Err(e) => {
+            log::debug!("{e}: LINEAR rows stay unpadded");
+            narrow
+        }
     }
 }
 
@@ -1597,6 +1645,20 @@ mod tests {
             outputs.map(|o| o.number),
             [3, 1, 2, 4],
             "without heads, by name"
+        );
+    }
+
+    #[test]
+    fn a_widened_linear_buffer_is_kept_only_where_an_import_keeps_its_pitch() {
+        assert_eq!(keep_wide("narrow", "wide", 5888, Ok(5888)), "wide");
+        assert_eq!(
+            keep_wide("narrow", "wide", 5888, Ok(5760)),
+            "narrow",
+            "an import laid out from the frame's 1440 px width"
+        );
+        assert_eq!(
+            keep_wide("narrow", "wide", 5888, Err("no import".into())),
+            "narrow"
         );
     }
 
