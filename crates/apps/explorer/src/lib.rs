@@ -1944,8 +1944,11 @@ impl Explorer {
 
     /// Re-list the current place, keeping the selection by path and leaving the
     /// history alone: F5, View > Refresh, and Enter on the address already shown. The Folders
-    /// tree reads the place's node again.
+    /// tree reads the place's node again. A closed window lists nothing.
     pub fn refresh(&mut self, ctx: &mut Ctx) -> Reply {
+        if self.closing {
+            return Reply::none();
+        }
         let here = self.place.clone();
         self.refill_tree_node(&here, ctx);
         if let Some(reply) = self.search_again(ctx) {
@@ -2024,8 +2027,11 @@ impl Explorer {
     /// Lists `place`. Its folder is read on a thread; one that takes longer than [`LIST_WAIT`]
     /// lands later through [`Explorer::take_read`], the window showing the listing before
     /// until then. A search under way or shown ends here, and the Search field empties, as it does
-    /// for another place.
+    /// for another place. A closed window lists nothing.
     pub fn show(&mut self, place: Place, ctx: &mut Ctx) -> Reply {
+        if self.closing {
+            return Reply::none();
+        }
         if self.search.cancel() || place != self.place {
             self.navrow.search.clear();
             self.narrow = search::Narrow::default();

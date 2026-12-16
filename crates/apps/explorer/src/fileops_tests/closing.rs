@@ -262,3 +262,21 @@ fn a_closed_windows_folder_sheet_still_asks_about_its_subfolders() {
         "OK closed the last sheet"
     );
 }
+
+#[test]
+fn a_window_closed_with_a_sheet_up_stops_watching_and_listing() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let file = dir.path().join("n1.txt");
+    std::fs::write(&file, "1").expect("write");
+    let mut ctx = test_ctx();
+    let mut app = closed_with_sheet(dir.path(), &file, &mut ctx);
+    let ex = app.inner.as_mut().expect("the process");
+    assert!(ex.watch.is_none(), "the folder watch is dropped");
+
+    std::fs::write(dir.path().join("n2.txt"), "2").expect("write");
+    ex.refresh(&mut ctx);
+    assert!(
+        ex.items.iter().all(|it| it.name != "n2.txt"),
+        "the hidden view is not listed again"
+    );
+}
