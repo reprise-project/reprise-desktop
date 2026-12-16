@@ -653,7 +653,7 @@ pub fn access(tp: &TaskPane, lay: &Layout, tree: &mut Tree, parent: NodeId) -> O
                         .and_then(|rs| rs.get(i))
                         .copied()
                         .unwrap_or_default();
-                    let mut n = access::named(Role::Link, r, &row.text);
+                    let mut n = access::titled(Role::Link, r, &row.text);
                     access::focusable(&mut n, row.enabled);
                     let id = tree.push(g, i, n);
                     if tp.focus == Some(Stop::Row(k, i)) {

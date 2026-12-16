@@ -790,7 +790,7 @@ pub fn access(
     let id = tree.push(parent, (key, "arrange"), n);
     for (k, t) in a.tiles.iter().enumerate() {
         let r = a.tile_rect(lay, k);
-        let mut o = access::named(Role::ListBoxOption, r, &format!("{}. {}", t.number, t.name));
+        let mut o = access::titled(Role::ListBoxOption, r, &format!("{}. {}", t.number, t.name));
         o.set_selected(a.selected == k);
         o.set_description(format!("At {}, {}", t.pos.0, t.pos.1));
         tree.push(id, (key, k), o);

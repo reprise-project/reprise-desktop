@@ -1285,7 +1285,7 @@ pub fn access(m: &Logon, l: &LogonLayout, tree: &mut Tree) {
                 n
             }
             Part::Tile(i) => {
-                let mut n = ax::named(Role::ListItem, r, &label);
+                let mut n = ax::titled(Role::ListItem, r, &label);
                 n.set_selected(m.focus == part || m.screen == Screen::Tile(i));
                 if let Some(note) = m.users.get(i).and_then(|u| u.note) {
                     n.set_description(note.text());

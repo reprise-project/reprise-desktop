@@ -306,7 +306,7 @@ pub fn access(
     let id = tree.push(parent, key, n);
     let mut focus = id;
     for (i, (place, tile)) in pb.places.iter().zip(layout(pb, r, cm)).enumerate() {
-        let mut o = access::named(Role::ListBoxOption, tile, &place.label);
+        let mut o = access::titled(Role::ListBoxOption, tile, &place.label);
         if !place.enabled {
             o.set_disabled();
         }

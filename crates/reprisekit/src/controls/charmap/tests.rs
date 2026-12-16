@@ -147,6 +147,16 @@ fn a_cell_hit_is_the_shown_character_under_it() {
 }
 
 #[test]
+fn a_cell_reads_its_character_as_drawn_ampersand_and_all() {
+    let map = sample();
+    let lay = layout(Rect::new(0, 0, 400, 600), &ControlMetrics::CLASSIC);
+    let mut tree = Tree::window("Character Map", (400, 600));
+    access(&map, &lay, &mut tree, crate::access::ROOT);
+    assert!(tree.find(Role::GridCell, "& AMPERSAND").is_some());
+    assert!(tree.find(Role::GridCell, "! EXCLAMATION MARK").is_some());
+}
+
+#[test]
 fn select_appends_to_the_characters_to_copy() {
     let map = sample();
     let mut f = form(&["Sans".into()], 0, &map);

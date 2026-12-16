@@ -221,7 +221,7 @@ pub fn access(
     parent: NodeId,
 ) {
     for (i, (cell, title)) in layout.cells.iter().zip(titles).enumerate() {
-        let id = tree.push(parent, i, access::named(Role::Button, *cell, title));
+        let id = tree.push(parent, i, access::titled(Role::Button, *cell, title));
         if keys && hot == Some(i) && media.focus.is_none() {
             tree.set_focus(id);
         }

@@ -383,7 +383,7 @@ pub fn access(
     }
     let id = tree.push(parent, (key, "list"), n);
     for (k, name) in list.names.iter().enumerate() {
-        let mut o = access::named(Role::ListBoxOption, list.cell_at(lay, k), name);
+        let mut o = access::titled(Role::ListBoxOption, list.cell_at(lay, k), name);
         o.set_selected(list.selected == Some(k));
         if list.flow != Flow::Columns {
             o.set_position_in_set(k);
