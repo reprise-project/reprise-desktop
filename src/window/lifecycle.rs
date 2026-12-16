@@ -347,14 +347,15 @@ impl State {
         let mut resized = false;
         let now = std::time::Instant::now();
         let shown = self.restore_shown(Some(w), reopen.as_deref(), &app, &title, now);
+        let restored = crate::session::restored_app(self, Some(w), &app, now).to_string();
         if placeable
             && flicker.is_none()
             && (self.session.regrouping.frame(&app, &title, now).is_some()
                 || (self.session.restoring)
-                    .place(&app, &shown, true, now)
+                    .place(&restored, &shown, true, now)
                     .is_some())
         {
-            let fresh = self.plan_window(w);
+            let fresh = self.plan_window_as(w, Some(&restored));
             if fresh != want {
                 let size = |x: &Option<Want>| x.as_ref().and_then(|x| x.size);
                 resized = size(&fresh) != size(&want);
@@ -372,7 +373,7 @@ impl State {
         let redrawn = drawn_maximized && planned == Some(WindowState::Normal);
         resized |= redrawn;
         if placeable {
-            (self.session.restoring).mapped(&app, &shown, now);
+            (self.session.restoring).mapped(&restored, &shown, now);
         }
         let out = self.opening_output(w, want.as_ref());
         let owner = self.owner(w);

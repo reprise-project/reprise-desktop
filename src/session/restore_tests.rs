@@ -592,3 +592,42 @@ fn a_program_maximizing_its_own_window_keeps_it_maximized_when_matched_by_order(
         "the normal saved window is left"
     );
 }
+
+#[test]
+fn a_restored_program_back_under_another_app_id_from_its_entrys_scope_takes_its_saved_place() {
+    let (mut h, _c) = desk();
+    install(&mut h, "gtk3-demo", true);
+    h.state.desktops.count = 2;
+    let mut x11 = h.connect_as(i32::MAX - 100);
+    let old = h.map_toplevel(&mut x11, "Gtk3-demo", 500, 400).id;
+    h.state.move_to_desktop(&[old], 1);
+    h.roundtrip(&mut x11);
+    let at = frame(&h, old);
+    let s = saved(&mut h);
+    assert_eq!(s.0[0].app_id, "Gtk3-demo");
+    let (mut h, _c) = restoring(s);
+    h.state.desktops.count = 2;
+    let mut other = h.connect_as(i32::MAX - 101);
+    let unrelated = h.map_toplevel(&mut other, "gtk3-demo", 500, 400).id;
+    let mut started = h.connect_as(super::TEST_RESTORED_DEMO_PID);
+    let back = h.open_toplevel(&mut started, "gtk3-demo", |_| {});
+    let planned = h.state.win(back.id).unwrap().placement.clone();
+    assert_eq!(
+        planned.and_then(|p| p.desktop),
+        Some(1),
+        "planned at its first configure"
+    );
+    h.resize_self(&mut started, back, 500, 400);
+    let back = back.id;
+    let again = h.map_toplevel(&mut started, "gtk3-demo", 500, 400).id;
+    h.roundtrip(&mut started);
+    let desktop = |w| h.state.win(w).unwrap().desktop;
+    assert_eq!(desktop(unrelated), 0, "a window from no restore scope");
+    assert_eq!(
+        desktop(back),
+        1,
+        "the restore's window on its saved desktop"
+    );
+    assert_eq!(frame(&h, back), at, "in its saved frame");
+    assert_eq!(desktop(again), 0, "its saved window is taken");
+}

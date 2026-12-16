@@ -145,6 +145,12 @@ impl State {
     }
 
     pub(crate) fn plan_window(&self, w: WindowId) -> Option<Want> {
+        self.plan_window_as(w, None)
+    }
+
+    /// [`State::plan_window`] for a window a restore counts as `restored`'s, when its caller has
+    /// that answer ([`crate::session::restored_app`]).
+    pub(crate) fn plan_window_as(&self, w: WindowId, restored: Option<&str>) -> Option<Want> {
         let win = self.win(w)?;
         let subject = Subject {
             app: win.app(),
@@ -158,12 +164,16 @@ impl State {
                 .map(|x| (x.geometry().size.w, x.geometry().size.h)),
             own_place: win.x11().is_some_and(crate::xwayland::own_place),
         };
-        self.plan_for(&subject, Some(w))
+        self.plan_as(&subject, Some(w), restored)
     }
 
     /// The placement the rules, the app's remembered frame and a restoring session give `s`;
     /// `w` is its window once it has one.
     pub(crate) fn plan_for(&self, s: &Subject, w: Option<WindowId>) -> Option<Want> {
+        self.plan_as(s, w, None)
+    }
+
+    fn plan_as(&self, s: &Subject, w: Option<WindowId>, restored: Option<&str>) -> Option<Want> {
         if !s.placeable {
             return None;
         }
@@ -199,7 +209,8 @@ impl State {
             .and_then(|w| self.win(w))
             .and_then(|x| x.reopen.as_deref());
         let shown = self.restore_shown(w, reopen, app_id, title, now);
-        let restored = (self.session.restoring).place(app_id, &shown, first, now);
+        let app = restored.unwrap_or_else(|| crate::session::restored_app(self, w, app_id, now));
+        let restored = (self.session.restoring).place(app, &shown, first, now);
         if !fixed
             && framed
             && let Some(p) = restored
