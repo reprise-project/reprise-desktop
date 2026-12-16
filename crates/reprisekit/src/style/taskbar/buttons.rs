@@ -307,13 +307,13 @@ pub(super) fn pager_tile_rect(r: Rect, s: i32) -> Rect {
 /// Ink alpha (70%) of a pager number for a desktop other than the current one.
 pub(super) const PAGER_DIM: u32 = 0xB3;
 
-/// A pager cell's dot `dot` in `ink` at `alpha`, laid over the bar.
-pub(super) fn draw_pager_dot(canvas: &mut Canvas, dot: Rect, ink: Color, alpha: u32) {
+/// A pager cell's underline `line` in `ink` at `alpha`, laid over the bar.
+pub(super) fn draw_pager_underline(canvas: &mut Canvas, line: Rect, ink: Color, alpha: u32) {
     let cs = canvas.scale();
-    let (w, h) = ((dot.width * cs) as usize, (dot.height * cs) as usize);
+    let (w, h) = ((line.width * cs) as usize, (line.height * cs) as usize);
     let mask = vec![alpha.min(255) as u8; w * h];
     let all = canvas.bounds();
-    canvas.blit_mask(dot.x * cs, dot.y * cs, w, h, &mask, ink, true, all);
+    canvas.blit_mask(line.x * cs, line.y * cs, w, h, &mask, ink, true, all);
 }
 
 /// `label` centred in `r` in `ink` at `alpha`; its colour glyphs keep their colours at that alpha.

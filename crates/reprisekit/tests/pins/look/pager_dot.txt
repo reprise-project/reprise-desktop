@@ -1,6 +1,0 @@
-Classic s1 c28305d3d01d0155
-Classic s2 f38cc7f754945746
-Blue s1 863565e6c69d4357
-Blue s2 34c4d02754a708f9
-Glass s1 fda8bbd9c0202dc2
-Glass s2 269e19fa9c0d7e1f

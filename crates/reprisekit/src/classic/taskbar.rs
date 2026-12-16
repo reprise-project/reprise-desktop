@@ -166,7 +166,7 @@ pub fn draw_taskbar(
             size,
         );
         if b.occupied {
-            canvas.fill_rect(crate::taskbar::pager_dot(text, label, size, s), ink);
+            canvas.fill_rect(crate::taskbar::pager_underline(text, label, size, s), ink);
         }
     }
 
