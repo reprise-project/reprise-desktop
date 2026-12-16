@@ -646,8 +646,8 @@ struct SettingsApp {
     add_to_quick: bool,
 
     quick_dir: Option<PathBuf>,
-    /// The user's autostart folder, which Startup's Add... writes to.
-    autostart_dir: PathBuf,
+    /// The config home whose autostart folder Startup lists and writes to.
+    autostart_home: PathBuf,
     quick: Vec<quickpage::Launcher>,
     quick_icons_due: bool,
     controls: ControlMetrics,
@@ -1122,7 +1122,7 @@ impl SettingsApp {
             menu_tree: false,
             add_to_quick: false,
             quick_dir: reprisefs::quicklaunch::dir(),
-            autostart_dir: autostart::user_dir(&reprisexdg::config_home().unwrap_or_default()),
+            autostart_home: reprisexdg::config_home().unwrap_or_default(),
             quick: Vec::new(),
             quick_icons_due: true,
             controls: ControlMetrics::CLASSIC,

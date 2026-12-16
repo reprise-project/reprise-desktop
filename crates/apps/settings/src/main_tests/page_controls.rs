@@ -2431,15 +2431,15 @@ fn startup_add_offers_the_programs_startup_lacks_and_adds_the_one_picked() {
     ctx.size = (1920, 1080);
     let dir = tmp("startup-chooser-files");
     a.app_dirs = vec![startup_programs(&dir)];
-    a.autostart_dir = dir.join("autostart");
+    a.autostart_home = dir.clone();
     a.open_page(Page::Startup, None);
     a.event(MAIN, Event::Resized, &mut ctx);
     sample_startup(&mut a);
     // A bare Hidden=true file is all autostart has for Calculator: Startup lists nothing for it,
     // and a copy could not be written beside it.
-    std::fs::create_dir_all(&a.autostart_dir).expect("mkdir");
+    std::fs::create_dir_all(dir.join("autostart")).expect("mkdir");
     std::fs::write(
-        a.autostart_dir.join("calc.desktop"),
+        dir.join("autostart/calc.desktop"),
         "[Desktop Entry]\nHidden=true\n",
     )
     .expect("write");
@@ -2461,6 +2461,10 @@ fn startup_add_offers_the_programs_startup_lacks_and_adds_the_one_picked() {
         Some("[Desktop Entry]\nType=Application\nName=Foo Tool\nExec=foo\n".into()),
         "Foo Tool's entry is in autostart under its desktop id"
     );
+    assert!(
+        a.entries.iter().any(|e| e.id == "kde4-foo"),
+        "Startup lists the entry from the folder it was written to"
+    );
 }
 
 #[test]
@@ -2469,7 +2473,7 @@ fn startup_browse_adds_an_entry_from_an_applications_subfolder_under_its_desktop
     let dir = tmp("startup-browse-files");
     let apps = startup_programs(&dir);
     a.app_dirs = vec![apps.clone()];
-    a.autostart_dir = dir.join("autostart");
+    a.autostart_home = dir.clone();
     a.browsed_startup(&apps.join("kde4/foo.desktop"));
     assert!(dir.join("autostart/kde4-foo.desktop").is_file());
     assert!(!dir.join("autostart/foo.desktop").exists());

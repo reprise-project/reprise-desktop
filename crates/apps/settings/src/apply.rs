@@ -62,18 +62,16 @@ struct Apart([Option<Vec<Key>>; 2]);
 
 impl SettingsApp {
     pub(crate) fn user_autostart(&self) -> PathBuf {
-        self.autostart_dir.clone()
+        autostart::user_dir(&self.autostart_home)
     }
 
     /// Re-reads the autostart directories on [`SettingsApp::home`], listed when the read lands;
     /// an unapplied check stays on its entry.
     pub(crate) fn rescan(&mut self) {
         let units = self.session_units.clone();
+        let home = self.autostart_home.clone();
         let scan = move || {
-            let mut entries = reprisefs::autostart::scan(
-                &reprisexdg::config_dirs(),
-                &reprisexdg::config_home().unwrap_or_default(),
-            );
+            let mut entries = reprisefs::autostart::scan(&reprisexdg::config_dirs(), &home);
             // An entry a unit of the session starts is not listed: its check could not stop the
             // unit.
             entries.retain(|e| {
