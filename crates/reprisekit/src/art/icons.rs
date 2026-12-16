@@ -454,6 +454,16 @@ mod tests {
     }
 
     #[test]
+    fn the_256_px_page_is_centred_across() {
+        let c = TEXT_256.canvas();
+        let (w, h) = (c.width as i32, c.height as i32);
+        let inked = |x: i32| (0..h).any(|y| c.get(x, y) >> 24 != 0);
+        let left = (0..w).find(|&x| inked(x)).expect("the page draws");
+        let right = w - 1 - (0..w).rev().find(|&x| inked(x)).unwrap();
+        assert_eq!(left, right, "as clear on the left as on the right");
+    }
+
+    #[test]
     fn every_icon_decodes_opaque_or_clear() {
         for icon in ALL {
             let (w, h) = icon.size();
