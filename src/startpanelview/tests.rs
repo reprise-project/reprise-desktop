@@ -3162,8 +3162,9 @@ fn a_closed_start_panel_fades_out_keeping_its_glass_then_hands_the_glass_back() 
     let mut h = crate::harness::Harness::with_config(config);
     h.output("TEST-1", 1024, 768);
     let bar = h.state.bars[0].tree;
+    crate::animclock::hold_clock_at(Instant::now() + std::time::Duration::from_secs(60));
     h.state.toggle_start(bar);
-    let late = || Instant::now() + std::time::Duration::from_secs(1);
+    let late = || crate::animclock::now() + std::time::Duration::from_secs(1);
     crate::animclock::step(&mut h.state, late());
     let v = h.state.start_panel.as_ref().expect("Start opened");
     let (tree, at) = (v.tree, v.at);
@@ -3187,7 +3188,7 @@ fn a_closed_start_panel_fades_out_keeping_its_glass_then_hands_the_glass_back() 
     );
     crate::animclock::step(
         &mut h.state,
-        Instant::now() + std::time::Duration::from_millis(50),
+        crate::animclock::now() + std::time::Duration::from_millis(50),
     );
     let half = h.state.scene.opacity(tree).unwrap();
     h.state.toggle_start(bar);

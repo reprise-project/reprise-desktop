@@ -326,7 +326,7 @@ fn fade_ms(state: &State) -> (u32, u32) {
 
 /// `shown` fades out from where its fade is, or goes at once with the fade off.
 fn fade_out(state: &mut State, shown: Shown) {
-    let now = Instant::now();
+    let now = crate::animclock::now();
     let (fade_in, fade_out) = fade_ms(state);
     let mut fade = shown.fade;
     fade.set(false, now, fade_in, fade_out);
@@ -395,7 +395,7 @@ fn fired(state: &mut State) {
     state.tooltip.at = (cursor.x as i32, cursor.y as i32);
     let mut fade = HoverFade::default();
     let (fade_in, fade_out) = fade_ms(state);
-    fade.set(true, Instant::now(), fade_in, fade_out);
+    fade.set(true, crate::animclock::now(), fade_in, fade_out);
     show_tip(state, target, tip, output, state.tooltip.at, fade);
     arm(state, HIDE_MS);
 }
@@ -474,7 +474,7 @@ fn show_tip(
     cursor: (i32, i32),
     fade: HoverFade,
 ) {
-    let now = Instant::now();
+    let now = crate::animclock::now();
     let scale = state.draw_scale_at(Some(&output)).max(1);
     let (canvas, (x, y)) = drawn_tip(state, target, &tip, &output, cursor);
     let scene = &mut state.scene;
@@ -1051,19 +1051,17 @@ mod tests {
         let shown = h.state.tooltip.shown.as_mut().unwrap();
         shown.fade = crate::animclock::half_fade(true, FADE_IN_MS, FADE_OUT_MS);
         let tree = shown.tree;
-        let before = Instant::now();
+        let pressed = Instant::now() + Duration::from_secs(60);
+        crate::animclock::hold_clock_at(pressed);
         press(&mut h.state);
-        crate::animclock::step(&mut h.state, before);
+        crate::animclock::step(&mut h.state, pressed);
         assert_eq!(
             h.state.scene.opacity(tree),
             Some(0.5),
             "it starts out from half shown"
         );
         let out_ms = u64::from(FADE_OUT_MS);
-        crate::animclock::step(
-            &mut h.state,
-            Instant::now() + Duration::from_millis(out_ms / 8),
-        );
+        crate::animclock::step(&mut h.state, pressed + Duration::from_millis(out_ms / 8));
         let level = h.state.scene.opacity(tree).unwrap();
         assert!(level < 0.5, "and goes down from there, at {level}");
     }
