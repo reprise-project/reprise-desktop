@@ -675,3 +675,58 @@ fn a_native_window_saved_at_the_work_areas_corner_comes_back_under_x11_with_its_
     let win = h.state.win(back).unwrap();
     assert_eq!(win.shown_frame(win.frame_rect()), at);
 }
+
+/// A session holding two "Gtk3-demo" windows, as an X11 program saves them, titled "a" and "b",
+/// arranged by `arrange`, and their frames.
+fn demo_pair(arrange: impl FnOnce(&mut Harness, WindowId, WindowId)) -> (Saved, [Rect; 2]) {
+    let (mut h, _c) = desk();
+    install(&mut h, "gtk3-demo", true);
+    let mut x11 = h.connect_as(i32::MAX - 100);
+    let a = h.map_titled(&mut x11, "Gtk3-demo", "a", (500, 400)).id;
+    let b = h.map_titled(&mut x11, "Gtk3-demo", "b", (500, 400)).id;
+    arrange(&mut h, a, b);
+    h.roundtrip(&mut x11);
+    let frames = [frame(&h, a), frame(&h, b)];
+    (saved(&mut h), frames)
+}
+
+/// `saved` restoring, and its windows titled "b" and "a" back natively as "gtk3-demo" from the
+/// restore's app scope.
+fn demo_pair_back(saved: Saved) -> (Harness, TestClient, WindowId, WindowId) {
+    let (mut h, _c) = restoring(saved);
+    install(&mut h, "gtk3-demo", true);
+    let mut started = h.connect_as(super::TEST_RESTORED_DEMO_PID);
+    let b = h.map_titled(&mut started, "gtk3-demo", "b", (500, 400)).id;
+    let a = h.map_titled(&mut started, "gtk3-demo", "a", (500, 400)).id;
+    h.roundtrip(&mut started);
+    (h, started, a, b)
+}
+
+#[test]
+fn a_tab_group_back_under_another_app_id_from_its_entrys_scope_regroups() {
+    let (s, _) = demo_pair(|h, a, b| {
+        h.state.join_tabs(b, a, usize::MAX, false);
+        h.state.select_tab(a);
+    });
+    assert_eq!(s.1.len(), 1, "one tab group saved");
+    let (h, _c, a, b) = demo_pair_back(s);
+    assert_eq!(
+        h.state.tabs.groups.members_of(a),
+        [a, b],
+        "the saved tab order"
+    );
+    assert_eq!(h.state.tabs.groups.shown_of(a), a, "the tab that showed");
+}
+
+#[test]
+fn a_snap_pair_back_under_another_app_id_from_its_entrys_scope_resnaps() {
+    let (s, zones) = demo_pair(|h, a, b| {
+        let out = h.state.scene.outputs()[0].clone();
+        h.state.apply_layout(&out, halves(), false, a, 0);
+        h.state.apply_layout(&out, halves(), false, b, 1);
+    });
+    assert_eq!(s.2.len(), 1, "one snap group saved");
+    let (h, _c, a, b) = demo_pair_back(s);
+    assert!(h.state.wm.snap.shares_group(a, b), "one group again");
+    assert_eq!([frame(&h, a), frame(&h, b)], zones);
+}

@@ -368,8 +368,9 @@ pub fn to_start<'a>(
 /// one opened by hand later opens as a new window.
 ///
 /// A window whose own app id has no saved window left, and whose client runs in an app scope of
-/// a restored app's entry, counts as that app's ([`Pending::app_of`]): a program saved under its
-/// X11 class can come back natively under another id.
+/// a restored app's entry, counts as that app's when its own app id names that entry or none
+/// ([`Pending::app_of`]): a program saved under its X11 class can come back natively under
+/// another id.
 #[derive(Debug, Default)]
 pub struct Pending {
     windows: Vec<Awaited>,
@@ -441,10 +442,13 @@ impl Pending {
 
     /// The app id a window of `app_id` comes back as at `now`: `app_id` while one of its saved
     /// windows is still out, else that of a restored app with one still out in an app scope of
-    /// whose entry its client runs (`cgroup()`, its `/proc/<pid>/cgroup` text).
+    /// whose entry its client runs (`cgroup()`, its `/proc/<pid>/cgroup` text) and which its own
+    /// app id may name (`names(entry)`: it names that entry or none). A program started from a
+    /// restored terminal, with an entry of its own, keeps its own.
     pub fn app_of<'a>(
         &'a self,
         app_id: &'a str,
+        names: impl Fn(&reprisefs::apps::AppId) -> bool,
         cgroup: impl FnOnce() -> String,
         now: Instant,
     ) -> &'a str {
@@ -458,7 +462,7 @@ impl Pending {
             return app_id;
         };
         (self.launched.iter())
-            .filter(|(_, entry)| reprisefs::scope::is_app_scope(unit, entry))
+            .filter(|(_, entry)| reprisefs::scope::is_app_scope(unit, entry) && names(entry))
             .find(|(app, _)| self.free(app).next().is_some())
             .map_or(app_id, |(app, _)| app.as_str())
     }
@@ -1383,18 +1387,35 @@ pub(crate) fn await_windows(state: &mut State, started: &[SavedApp], now: Instan
     s.resnapping = PendingSnaps::new(&s.snaps, &s.apps, now);
 }
 
-/// The app id window `w` of `app_id` comes back as in a restore at `now` ([`Pending::app_of`]).
+/// The app id window `w` of `app_id` comes back as in a restore at `now` ([`Pending::app_of`]),
+/// before it maps; a mapped one keeps the answer as [`crate::window::Window::restored_as`].
 pub(crate) fn restored_app<'a>(
     state: &'a State,
     w: Option<crate::window::WindowId>,
     app_id: &'a str,
     now: Instant,
 ) -> &'a str {
-    let cgroup = || {
-        let pid = w.and_then(|w| state.client_pid(w));
-        pid.map(cgroup_of).unwrap_or_default()
+    restored_app_of(state, || w.and_then(|w| state.client_pid(w)), app_id, now)
+}
+
+/// [`restored_app`] for a window whose client is `pid()`.
+pub(crate) fn restored_app_of<'a>(
+    state: &'a State,
+    pid: impl FnOnce() -> Option<i32>,
+    app_id: &'a str,
+    now: Instant,
+) -> &'a str {
+    use reprisefs::apps::{AppId, entry_for_app_id};
+    let id = AppId::new(app_id);
+    let names = |entry: &AppId| {
+        id.as_ref().is_none_or(|id| {
+            let index = &state.app_index;
+            entry_for_app_id(index, id, |e| e.id.app_id() == *entry).is_some()
+                || entry_for_app_id(index, id, |_| true).is_none()
+        })
     };
-    state.session.restoring.app_of(app_id, cgroup, now)
+    let cgroup = || pid().map(cgroup_of).unwrap_or_default();
+    state.session.restoring.app_of(app_id, names, cgroup, now)
 }
 
 /// A window of `app_id` has mapped: when restore started it, it is in a tab or snap group and
@@ -1842,32 +1863,56 @@ mod tests {
         let restored = in_unit(GTK3_DEMO_SCOPE);
         let elsewhere = in_unit(r"app-reprise-foot-s2x1ax2x1.scope");
         assert_eq!(
-            p.app_of("org.gtk.Demo3", elsewhere, t),
+            p.app_of("org.gtk.Demo3", |_| true, elsewhere, t),
             "org.gtk.Demo3",
             "a window from another entry's scope keeps its app id"
         );
         assert_eq!(
-            p.app_of("org.gtk.Demo3", String::new, t),
+            p.app_of("org.gtk.Demo3", |_| true, String::new, t),
             "org.gtk.Demo3",
             "a window in no scope keeps its app id"
         );
         assert_eq!(desk(&p, "org.gtk.Demo3", None, "", true), None);
-        let app = p.app_of("org.gtk.Demo3", restored, t).to_string();
+        let app = p.app_of("org.gtk.Demo3", |_| true, restored, t).to_string();
         assert_eq!(app, "Gtk3-demo");
         let got = p.place(&app, &shown(None, ""), true, t).unwrap();
         assert_eq!((got.desktop, got.frame.map(|f| f.x)), (3, Some(248)));
         p.mapped(&app, &shown(None, ""), t);
         assert_eq!(
-            p.app_of("org.gtk.Demo3", restored, t),
+            p.app_of("org.gtk.Demo3", |_| true, restored, t),
             "org.gtk.Demo3",
             "its saved window is back"
         );
         let late = t + DESKTOP_WINDOW + Duration::from_secs(1);
         let p = Pending::new(&[&demo], t);
         assert_eq!(
-            p.app_of("org.gtk.Demo3", restored, late),
+            p.app_of("org.gtk.Demo3", |_| true, restored, late),
             "org.gtk.Demo3",
             "past the login"
+        );
+    }
+
+    #[test]
+    fn a_window_in_a_restored_entrys_scope_whose_app_id_names_another_entry_keeps_its_own() {
+        let foot = saved_on("foot", "foot.desktop", &[0, 1]);
+        let t = Instant::now();
+        let p = Pending::new(&[&foot], t);
+        let in_foot = in_unit(r"app-reprise-foot-s2x1ax2x0.scope");
+        let names = |id: &'static str| move |e: &reprisefs::apps::AppId| *e == id;
+        assert_eq!(
+            p.app_of(
+                "org.gnome.TextEditor",
+                names("org.gnome.TextEditor"),
+                in_foot,
+                t
+            ),
+            "org.gnome.TextEditor",
+            "a program started from the restored terminal"
+        );
+        assert_eq!(
+            p.app_of("Foot", names("foot"), in_foot, t),
+            "foot",
+            "a window whose app id names the scope's entry"
         );
     }
 
@@ -1879,7 +1924,7 @@ mod tests {
         let p = Pending::new(&[&browser, &web_app], t);
         let in_browser = in_unit(r"app-reprise-chromium-s2x1ax2x0.scope");
         assert_eq!(
-            p.app_of("chrome-xyz-Default", in_browser, t),
+            p.app_of("chrome-xyz-Default", |_| true, in_browser, t),
             "chrome-xyz-Default",
             "a web app the browser's process serves"
         );
@@ -1888,14 +1933,14 @@ mod tests {
         let native = saved_on("gtk3-demo", "gtk3-demo.desktop", &[1]);
         let mut p = Pending::new(&[&x11, &native], t);
         let scoped = in_unit(GTK3_DEMO_SCOPE);
-        let first = p.app_of("gtk3-demo", scoped, t).to_string();
+        let first = p.app_of("gtk3-demo", |_| true, scoped, t).to_string();
         assert_eq!(
             first, "gtk3-demo",
             "two saved apps of one entry: its own first"
         );
         assert_eq!(desk(&p, &first, None, "", true), Some(1));
         p.mapped(&first, &shown(None, ""), t);
-        let second = p.app_of("gtk3-demo", scoped, t).to_string();
+        let second = p.app_of("gtk3-demo", |_| true, scoped, t).to_string();
         assert_eq!(
             second, "Gtk3-demo",
             "then the other with a window still out"

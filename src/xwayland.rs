@@ -1077,7 +1077,9 @@ impl State {
     fn x11_planned_size(&self, x: &X11Surface) -> Option<(i32, i32)> {
         let owned = self.owner_from(crate::window::x11_parent(x)).is_some();
         let p = Premap::of(x, owned);
-        let want = self.plan_for(&p.subject(), None)?;
+        let now = Instant::now();
+        let restored = crate::session::restored_app_of(self, || client_pid(x), &p.app, now);
+        let want = self.plan_for(&p.subject(), None, Some(restored))?;
         let out = self.placement_output(Some(&want));
         p.size(
             &self.config.theme.metrics,

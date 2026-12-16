@@ -165,6 +165,7 @@ impl State {
             x11_pid: None,
             x11_pidfd: None,
             client_shadow: Default::default(),
+            restored_as: None,
         });
         id
     }
@@ -357,11 +358,18 @@ impl State {
         // window or tab group; the one that maps as another's takes its place.
         let mut resized = false;
         let now = std::time::Instant::now();
-        let shown = self.restore_shown(Some(w), reopen.as_deref(), &app, &title, now);
         let restored = crate::session::restored_app(self, Some(w), &app, now).to_string();
+        if let Some(win) = self.win_mut(w) {
+            win.restored_as = (restored != app).then(|| restored.clone());
+        }
+        let shown = self.restore_shown(Some(w), reopen.as_deref(), &restored, &title, now);
         if placeable
             && flicker.is_none()
-            && (self.session.regrouping.frame(&app, &title, now).is_some()
+            && (self
+                .session
+                .regrouping
+                .frame(&restored, &title, now)
+                .is_some()
                 || (self.session.restoring)
                     .place(&restored, &shown, true, now)
                     .is_some())

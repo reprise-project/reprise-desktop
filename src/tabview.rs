@@ -682,7 +682,7 @@ impl State {
         let Some((app, title)) = self
             .win(w)
             .filter(|x| x.mapped)
-            .map(|x| (x.app(), x.title()))
+            .map(|x| (x.session_app(), x.title()))
         else {
             return;
         };
@@ -702,7 +702,7 @@ impl State {
     /// group's desktop. A restored app still short of its saved windows
     /// may start again (`session::settle_restart`).
     pub(crate) fn tab_on_map(&mut self, w: WindowId) {
-        let Some((app, title)) = self.win(w).map(|x| (x.app(), x.title())) else {
+        let Some((app, title)) = self.win(w).map(|x| (x.session_app(), x.title())) else {
             return;
         };
         let desktop = self.desktop_of(w);

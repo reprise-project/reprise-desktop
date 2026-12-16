@@ -167,16 +167,18 @@ impl State {
             own_place: win.x11().is_some_and(crate::xwayland::own_place),
             shadow: win.client_shadow,
         };
-        self.plan_as(&subject, Some(w), restored)
+        self.plan_for(&subject, Some(w), restored)
     }
 
     /// The placement the rules, the app's remembered frame and a restoring session give `s`;
-    /// `w` is its window once it has one.
-    pub(crate) fn plan_for(&self, s: &Subject, w: Option<WindowId>) -> Option<Want> {
-        self.plan_as(s, w, None)
-    }
-
-    fn plan_as(&self, s: &Subject, w: Option<WindowId>, restored: Option<&str>) -> Option<Want> {
+    /// `w` is its window once it has one. A restore counts it as `restored`'s when its caller
+    /// has that answer ([`crate::session::restored_app`]).
+    pub(crate) fn plan_for(
+        &self,
+        s: &Subject,
+        w: Option<WindowId>,
+        restored: Option<&str>,
+    ) -> Option<Want> {
         if !s.placeable {
             return None;
         }
@@ -211,8 +213,8 @@ impl State {
         let reopen = w
             .and_then(|w| self.win(w))
             .and_then(|x| x.reopen.as_deref());
-        let shown = self.restore_shown(w, reopen, app_id, title, now);
         let app = restored.unwrap_or_else(|| crate::session::restored_app(self, w, app_id, now));
+        let shown = self.restore_shown(w, reopen, app, title, now);
         let restored = (self.session.restoring).place(app, &shown, first, now);
         if !fixed
             && framed
@@ -225,12 +227,7 @@ impl State {
                 base.state = None;
             }
         }
-        if !fixed
-            && let Some(f) = self
-                .session
-                .regrouping
-                .frame(app_id, title, std::time::Instant::now())
-        {
+        if !fixed && let Some(f) = self.session.regrouping.frame(app, title, now) {
             base = self.regroup_want(f);
         }
         if let Some(p) = restored
@@ -238,7 +235,7 @@ impl State {
         {
             base.desktop = Some(p.desktop);
         }
-        if let Some((d, monitor)) = (self.session.resnapping).place(app_id, title, now) {
+        if let Some((d, monitor)) = (self.session.resnapping).place(app, title, now) {
             if d < self.desktops.count {
                 base.desktop = Some(d);
             }
@@ -246,7 +243,7 @@ impl State {
                 base.output = Some(out.name());
             }
         }
-        if let Some(d) = self.session.regrouping.desktop(app_id, title, now)
+        if let Some(d) = self.session.regrouping.desktop(app, title, now)
             && d < self.desktops.count
         {
             base.desktop = Some(d);
