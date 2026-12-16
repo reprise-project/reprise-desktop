@@ -21,7 +21,10 @@ fn menu(shares: Vec<Share>, name: impl Fn(&str) -> String) -> (Vec<Share>, Vec<M
             Sharer::RemoteDesktop => (None, s),
         })
         .collect();
-    named.sort_by_key(|(n, _)| (n.is_none(), n.clone()));
+    named.sort_by(|(a, _), (b, _)| match (a, b) {
+        (Some(a), Some(b)) => reprisekit::names::natural_cmp(a, b),
+        _ => a.is_none().cmp(&b.is_none()),
+    });
     let items = (named.iter())
         .map(|(n, s)| {
             let label = match n {
@@ -195,6 +198,57 @@ mod tests {
             ],
             "a pick finds the share its row names"
         );
+    }
+
+    #[test]
+    fn rows_sort_by_name_ignoring_case() {
+        let shares = vec![
+            share(Sharer::RemoteDesktop, true, false),
+            share(app("zoom"), true, false),
+            share(app("zed"), true, false),
+            share(app("alpha"), true, false),
+        ];
+        let (order, _) = menu(shares, |id| match id {
+            "zed" => "Zed".into(),
+            id => id.into(),
+        });
+        let sharers: Vec<Sharer> = order.into_iter().map(|s| s.sharer).collect();
+        assert_eq!(
+            sharers,
+            [app("alpha"), app("zed"), app("zoom"), Sharer::RemoteDesktop]
+        );
+    }
+
+    #[test]
+    fn stopping_an_unnamed_share_leaves_another_unnamed_clients_one_shot_capture() {
+        let mut h = Harness::new();
+        h.output("TEST-1", SIZE.0, SIZE.1);
+        let mut sharer = h.connect_capture(SIZE);
+        let s = sharing(&mut h, &mut sharer);
+        let mut shot = h.connect_capture(SIZE);
+        let mut one = shot.ext_session(&mut h);
+        shot.ext_frame(&mut h, &mut one);
+        let pointer = shot.cursor_session(&mut h);
+        pick(&mut h.state, app(""));
+        sharer.roundtrip(&mut h);
+        shot.roundtrip(&mut h);
+        assert!(sharer.stopped(&s));
+        assert!(!shot.stopped(&one), "the screenshot goes on");
+        assert!(!shot.stopped(&pointer), "with its pointer session");
+    }
+
+    #[test]
+    fn a_stop_ends_the_apps_session_that_has_not_shared_yet() {
+        let mut h = Harness::new();
+        h.output("TEST-1", SIZE.0, SIZE.1);
+        let mut firefox = h.connect_app_capture(SIZE, "firefox");
+        let s = sharing(&mut h, &mut firefox);
+        let mut next = firefox.ext_session(&mut h);
+        firefox.ext_frame(&mut h, &mut next);
+        pick(&mut h.state, app("firefox"));
+        firefox.roundtrip(&mut h);
+        assert!(firefox.stopped(&s));
+        assert!(firefox.stopped(&next), "it would share on its next frame");
     }
 
     #[test]
