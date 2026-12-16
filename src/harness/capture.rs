@@ -56,6 +56,8 @@ struct Side {
     wlr_ready: Vec<(ZwlrScreencopyFrameV1, Vec<Damage>)>,
     /// The damage of wlr frames not ready yet.
     wlr_damage: Vec<(ZwlrScreencopyFrameV1, Damage)>,
+    /// The ext sessions the compositor stopped.
+    stopped: Vec<ExtImageCopyCaptureSessionV1>,
 }
 
 pub struct CaptureClient {
@@ -88,20 +90,29 @@ impl Harness {
     /// The portal's capture connection for the remote desktop server, marked through
     /// `reprise_input_v1.remote_capture`.
     pub fn connect_remote_capture(&mut self, size: (i32, i32)) -> CaptureClient {
-        self.connect_capture_as(size, Some(RepriseInputV1::remote_capture))
+        self.connect_capture_as(size, Some(&RepriseInputV1::remote_capture))
     }
 
     /// The portal's capture connection for the screen recorder, marked through
     /// `reprise_input_v1.recorder_capture`.
     pub fn connect_recorder_capture(&mut self, size: (i32, i32)) -> CaptureClient {
-        self.connect_capture_as(size, Some(RepriseInputV1::recorder_capture))
+        self.connect_capture_as(size, Some(&RepriseInputV1::recorder_capture))
+    }
+
+    /// The portal's capture connection for app `app_id`'s ScreenCast session, marked through
+    /// `reprise_input_v1.app_capture`.
+    pub fn connect_app_capture(&mut self, size: (i32, i32), app_id: &str) -> CaptureClient {
+        self.connect_capture_as(
+            size,
+            Some(&|i: &RepriseInputV1| i.app_capture(app_id.into())),
+        )
     }
 
     /// A capture connection, marked as the portal's with `mark` when given.
     fn connect_capture_as(
         &mut self,
         (w, h): (i32, i32),
-        mark: Option<fn(&RepriseInputV1)>,
+        mark: Option<&dyn Fn(&RepriseInputV1)>,
     ) -> CaptureClient {
         let (server, client) = UnixStream::pair().expect("socket pair");
         let mut data = ClientState::of_stream(&server, None);
@@ -142,7 +153,7 @@ impl Harness {
         let (n, v) = global("ext_foreign_toplevel_image_capture_source_manager_v1", 1);
         let window_sources = registry.bind(n, v, &qh, ());
         if let Some(mark) = mark {
-            let (n, v) = global("reprise_input_v1", 11);
+            let (n, v) = global("reprise_input_v1", 15);
             let input: RepriseInputV1 = registry.bind(n, v, &qh, ());
             mark(&input);
             input.destroy();
@@ -378,6 +389,11 @@ impl CaptureClient {
         self.roundtrip(h);
     }
 
+    /// Whether the compositor stopped `s`.
+    pub fn stopped(&self, s: &ExtSession) -> bool {
+        self.side.stopped.contains(&s.session)
+    }
+
     /// The buffer sizes the ext sessions were told, oldest first.
     pub fn buffer_sizes(&self) -> &[(u32, u32)] {
         &self.side.buffer_sizes
@@ -482,14 +498,18 @@ impl wc::Dispatch<ExtForeignToplevelListV1, ()> for Side {
 impl wc::Dispatch<ExtImageCopyCaptureSessionV1, ()> for Side {
     fn event(
         st: &mut Self,
-        _: &ExtImageCopyCaptureSessionV1,
+        session: &ExtImageCopyCaptureSessionV1,
         ev: ext_image_copy_capture_session_v1::Event,
         _: &(),
         _: &Connection,
         _: &wc::QueueHandle<Self>,
     ) {
-        if let ext_image_copy_capture_session_v1::Event::BufferSize { width, height } = ev {
-            st.buffer_sizes.push((width, height));
+        match ev {
+            ext_image_copy_capture_session_v1::Event::BufferSize { width, height } => {
+                st.buffer_sizes.push((width, height))
+            }
+            ext_image_copy_capture_session_v1::Event::Stopped => st.stopped.push(session.clone()),
+            _ => {}
         }
     }
 }

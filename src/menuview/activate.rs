@@ -104,6 +104,7 @@ impl State {
             }
             MenuPick::Layout(i) => self.set_layout(i),
             MenuPick::NightLight(row) => crate::nightlight::pick(self, row),
+            MenuPick::Sharing(sharer) => crate::sharingmenu::pick(self, sharer),
             MenuPick::GreeterPower(a) => crate::greeterview::power(self, a),
             MenuPick::LockPower(p) => crate::lockpower::pick(self, p),
             MenuPick::SecurityPower(p) => crate::securityview::power_pick(self, p),

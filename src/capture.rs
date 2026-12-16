@@ -225,19 +225,72 @@ impl Captures {
     /// of its buffers and glass caches.
     fn stop(&mut self, stops: impl Fn(&Option<Shown>) -> bool) {
         self.waiting.retain(|w| !stops(&w.shows()));
-        let (stopped, kept): (Vec<Session>, Vec<Session>) = std::mem::take(&mut self.sessions)
+        let stopped = self.take_sessions(|s| stops(&shown(&s.source())));
+        self.let_go(&stopped);
+        self.cursor_sessions.retain(|s| !stops(&shown(&s.source())));
+    }
+
+    fn take_sessions(&mut self, taken: impl Fn(&Session) -> bool) -> Vec<Session> {
+        let (stopped, kept) = std::mem::take(&mut self.sessions)
             .into_iter()
-            .partition(|s| stops(&shown(&s.source())));
+            .partition(taken);
         self.sessions = kept;
+        stopped
+    }
+
+    /// Lets go of `stopped`'s buffers and glass caches; dropping a session then tells its client.
+    fn let_go(&mut self, stopped: &[Session]) {
         // smithay keeps a stopped session, with what its user data holds, until its client destroys it.
-        for s in &stopped {
+        for s in stopped {
             if let Some(d) = s.user_data().get::<RefCell<SessionDamage>>() {
                 d.borrow_mut().forget();
             }
         }
         self.effects
             .retain(|(s, _)| !stopped.iter().any(|x| x == s));
-        self.cursor_sessions.retain(|s| !stops(&shown(&s.source())));
+    }
+
+    /// Whom the ongoing sessions share the screen with, each once and sorted.
+    pub fn sharers(&self) -> Vec<Share> {
+        let mut out: Vec<Share> = Vec::new();
+        for s in self.sessions.iter().filter(|s| asked(s).ongoing()) {
+            let (Some(sharer), Some(shows)) = (sharer_of(s), shown(&s.source())) else {
+                continue;
+            };
+            let window = matches!(shows, Shown::Window(_));
+            let at = match out.iter().position(|x| x.sharer == sharer) {
+                Some(i) => i,
+                None => {
+                    out.push(Share {
+                        sharer,
+                        screen: false,
+                        window: false,
+                    });
+                    out.len() - 1
+                }
+            };
+            out[at].screen |= !window;
+            out[at].window |= window;
+        }
+        out.sort_by(|a, b| a.sharer.cmp(&b.sharer));
+        out
+    }
+
+    /// Stop every session and cursor session `sharer`'s connections hold, failing their waiting
+    /// frames; whether one was open.
+    pub fn stop_sharer(&mut self, sharer: &Sharer) -> bool {
+        let stopped = self.take_sessions(|s| sharer_of(s).as_ref() == Some(sharer));
+        if stopped.is_empty() {
+            return false;
+        }
+        self.waiting.retain(|w| match w {
+            Waiting::Ext { session, .. } => !stopped.iter().any(|s| s == session),
+            Waiting::Wlr(_) => true,
+        });
+        self.let_go(&stopped);
+        self.cursor_sessions
+            .retain(|s| s.client().and_then(|c| sharer_of_client(&c)).as_ref() != Some(sharer));
+        true
     }
 
     /// The source `on` drew or committed what `drew` says: the next frames of its sessions that
@@ -1471,6 +1524,42 @@ fn asked(session: &SessionRef) -> &Asked {
         .user_data()
         .insert_if_missing_threadsafe(Asked::default);
     session.user_data().get::<Asked>().expect("inserted above")
+}
+
+/// Whom a capture session shares the screen with.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Sharer {
+    /// An app, by the app id the portal named for its connection (`reprise_input_v1.app_capture`);
+    /// empty for an app without one and for a client the portal did not name.
+    App(String),
+    /// Reprise's remote desktop server.
+    RemoteDesktop,
+}
+
+/// A sharer and whether its sessions show a screen (or an area of one) and a window.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Share {
+    pub sharer: Sharer,
+    pub screen: bool,
+    pub window: bool,
+}
+
+fn sharer_of(session: &SessionRef) -> Option<Sharer> {
+    sharer_of_client(&session.client()?)
+}
+
+/// None for the screen recorder's connection, which the tray's recording cell stops.
+fn sharer_of_client(client: &smithay::reexports::wayland_server::Client) -> Option<Sharer> {
+    let d = client.get_data::<crate::compositor::ClientState>()?;
+    if d.recorder_capture.load(Ordering::Relaxed) {
+        None
+    } else if d.remote_capture.load(Ordering::Relaxed) {
+        Some(Sharer::RemoteDesktop)
+    } else {
+        Some(Sharer::App(
+            d.capture_app.get().cloned().unwrap_or_default(),
+        ))
+    }
 }
 
 /// Whether `session`'s client marked itself the remote desktop server's capture connection.

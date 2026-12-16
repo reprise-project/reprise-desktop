@@ -132,7 +132,7 @@ Built on PipeWire, NetworkManager, BlueZ, UPower and systemd-logind:
 
 ## Privacy and security
 
-The tray shows a red dot for screen sharing, recording or remote input, plus indicators for microphone, camera and location use (see [security.md](security.md#out-of-scope-and-known-gaps)). Settings > Privacy toggles the red capture border, location access (Reprise hosts the GeoClue2 agent), Flatpak clipboard access and remembered app permissions.
+The tray shows a red dot for screen sharing, recording or remote input; a click on it lists the apps the screen is shared with, each with Stop sharing, and Disconnect for Remote Desktop. It also shows indicators for microphone, camera and location use (see [security.md](security.md#out-of-scope-and-known-gaps)). Settings > Privacy toggles the red capture border, location access (Reprise hosts the GeoClue2 agent), Flatpak clipboard access and remembered app permissions.
 
 Screen sharing, remote control, location, camera and dynamic launcher prompts default to Cancel or Deny. Sandboxed apps cannot access privileged protocols ([security.md](security.md#sandboxed-programs)). A built-in polkit agent handles admin password and fingerprint prompts. Date and Time supports location-based automatic time zones ([programs.md](programs.md#date-and-time-properties)).
 

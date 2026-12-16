@@ -172,41 +172,36 @@ pub struct Wayland {
 
 impl Wayland {
     pub fn connect() -> Result<Wayland, String> {
-        Wayland::open(Capturer::App)
+        Wayland::open(None)
     }
 
-    /// [`Wayland::connect`] for the remote desktop server's capture: the compositor leaves its
-    /// red capture border off unless `[remote_desktop] capture_border` is set.
-    pub fn connect_remote_capture() -> Result<Wayland, String> {
-        Wayland::open(Capturer::RemoteDesktop)
+    /// [`Wayland::connect`] for a capture that serves `capturer`, which the connection tells the
+    /// compositor before it opens a session (`reprise_input_v1`'s `*_capture` requests).
+    pub fn connect_capture(capturer: &Capturer) -> Result<Wayland, String> {
+        Wayland::open(Some(capturer))
     }
 
-    /// [`Wayland::connect`] for the screen recorder's capture: while the compositor records an
-    /// area of an output, the red capture border outlines that area.
-    pub fn connect_recorder_capture() -> Result<Wayland, String> {
-        Wayland::open(Capturer::Recorder)
-    }
-
-    fn open(capturer: Capturer) -> Result<Wayland, String> {
+    fn open(capturer: Option<&Capturer>) -> Result<Wayland, String> {
         let conn = Connection::connect_to_env().map_err(|e| format!("wayland: {e}"))?;
         let (globals, queue) =
             registry_queue_init::<State>(&conn).map_err(|e| format!("registry: {e}"))?;
         let qh = queue.handle();
-        let version = match capturer {
-            Capturer::App => None,
-            Capturer::RemoteDesktop => Some(8),
-            Capturer::Recorder => Some(11),
-        };
-        if let Some(v) = version {
+        if let Some(capturer) = capturer {
+            let v = match capturer {
+                Capturer::App(_) => 15,
+                Capturer::RemoteDesktop => 8,
+                Capturer::Recorder => 11,
+            };
             match globals.bind::<RepriseInputV1, _, _>(&qh, v..=v, ()) {
                 Ok(input) => {
                     match capturer {
+                        Capturer::App(id) => input.app_capture(id.clone()),
+                        Capturer::RemoteDesktop => input.remote_capture(),
                         Capturer::Recorder => input.recorder_capture(),
-                        _ => input.remote_capture(),
                     }
                     input.destroy();
                 }
-                Err(e) => log::info!("reprise_input_v1: {e}; the capture border shows"),
+                Err(e) => log::info!("reprise_input_v1: {e}; the capture goes unmarked"),
             }
         }
         let mut state = State::new();

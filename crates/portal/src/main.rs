@@ -934,13 +934,13 @@ pub(crate) enum Pick {
     /// A remembered target, else the share dialog: one stream.
     Ask,
     /// The remote desktop server's pick, with no dialog and not remembered: [`every_screen`], a
-    /// stream each. The compositor tells its capture apart (`Wayland::connect_remote_capture`).
+    /// stream each. The compositor tells its capture apart (`Wayland::connect_capture`).
     All,
     /// [`Pick::All`] in lock mode: the outputs made for the client, in this order, cast as
     /// virtual screens.
     Remote(Vec<String>),
     /// Reprise's screen recorder: every screen, with no dialog and not remembered, its capture
-    /// marked for the compositor (`Wayland::connect_recorder_capture`).
+    /// marked for the compositor (`Wayland::connect_capture`).
     Recorder,
 }
 
@@ -1001,7 +1001,7 @@ pub(crate) async fn pick_and_cast(
     };
     let app = app_id.to_string();
     let capturer = match pick {
-        Pick::Ask => cast::Capturer::App,
+        Pick::Ask => cast::Capturer::App(app_id.to_string()),
         Pick::All | Pick::Remote(_) => cast::Capturer::RemoteDesktop,
         Pick::Recorder => cast::Capturer::Recorder,
     };
@@ -1060,7 +1060,7 @@ pub(crate) async fn pick_and_cast(
                 screens.cast(
                     t.clone(),
                     cursor_mode_for(cursor_mode, t),
-                    capturer,
+                    capturer.clone(),
                     app.clone(),
                 )
             },

@@ -233,6 +233,9 @@ pub fn click(state: &mut State, output: &Output, b: Builtin, cell: Rect, button:
         Builtin::Countdown if button == BTN_LEFT => {
             state.cancel_waiting_shot();
         }
+        Builtin::Sharing if button == BTN_LEFT || button == BTN_RIGHT => {
+            crate::sharingmenu::open(state, output, cell)
+        }
         // The other indicators only tell; a click on them does nothing.
         Builtin::StickyKeys
         | Builtin::KeyDelay
@@ -269,6 +272,7 @@ pub fn menu_open(state: &State, b: Builtin) -> bool {
         (Builtin::Layout, Some(MenuKind::Layouts))
             | (Builtin::Displays, Some(MenuKind::NightLight(_)))
             | (Builtin::Notifications, Some(MenuKind::Dnd(_)))
+            | (Builtin::Sharing, Some(MenuKind::Sharing(_)))
     )
 }
 

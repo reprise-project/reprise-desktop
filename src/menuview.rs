@@ -158,6 +158,8 @@ pub enum MenuKind {
     NotifyProgram(String),
     Layouts,
     NightLight(Vec<Option<crate::nightlight::Row>>),
+    /// The sharing indicator's menu: a row per share, as `Captures::sharers` listed them.
+    Sharing(Vec<crate::capture::Share>),
     /// The login screen's power menu: what each row asks of reprise-login.
     GreeterPower(Vec<repriselogin::greeter::PowerAction>),
     /// The lock screen's power menu, in `layers.lock`.
@@ -206,6 +208,7 @@ impl MenuKind {
             MenuKind::NotifyProgram(_) => "NotifyProgram",
             MenuKind::Layouts => "Layouts",
             MenuKind::NightLight(_) => "NightLight",
+            MenuKind::Sharing(_) => "Sharing",
             MenuKind::GreeterPower(_) => "GreeterPower",
             MenuKind::LockPower(_) => "LockPower",
             MenuKind::SecurityPower(_) => "SecurityPower",
@@ -264,6 +267,7 @@ pub enum MenuPick {
     },
     Layout(u32),
     NightLight(crate::nightlight::Row),
+    Sharing(crate::capture::Sharer),
     GreeterPower(repriselogin::greeter::PowerAction),
     LockPower(crate::lockpower::LockPower),
     SecurityPower(crate::lockpower::LockPower),
@@ -387,6 +391,9 @@ impl MenuKind {
                 .copied()
                 .flatten()
                 .map_or(MenuPick::Nothing, MenuPick::NightLight),
+            MenuKind::Sharing(shares) => shares
+                .get(idx)
+                .map_or(MenuPick::Nothing, |s| MenuPick::Sharing(s.sharer.clone())),
             MenuKind::GreeterPower(rows) => rows
                 .get(idx)
                 .copied()
