@@ -101,20 +101,16 @@ impl State {
         (!home.sticky).then_some(home.desktop)
     }
 
-    /// Gives mapping `w` the desktop (or every desktop) of its [`State::home`].
+    /// Puts `w` and every window below it on the desktop (or every desktop) of its
+    /// [`State::home`].
     pub(crate) fn take_home_desktop(&mut self, w: WindowId) {
-        let Some((desktop, sticky)) = (self.win(self.home(w))).map(|h| (h.desktop, h.sticky))
-        else {
-            return;
-        };
-        if let Some(win) = self.win_mut(w) {
-            (win.desktop, win.sticky) = (desktop, sticky);
+        if let Some((desktop, sticky)) = (self.win(self.home(w))).map(|h| (h.desktop, h.sticky)) {
+            self.put_chain(w, desktop, sticky);
         }
     }
 
-    /// Puts `home` and every window below it in an owner chain on `desktop`, or every desktop.
-    /// A dialog shows by its home's fields, but keeps its own current for when it stops following
-    /// that chain (its owner closes or its program unsets its parent).
+    /// Puts `home` and every window below it on `desktop`, or every desktop. A dialog's own
+    /// fields decide once it stops following its chain.
     pub(crate) fn put_chain(&mut self, home: WindowId, desktop: usize, sticky: bool) {
         for w in self.with_chain_below(home) {
             if let Some(win) = self.win_mut(w) {
@@ -723,5 +719,49 @@ mod tests {
         c.destroy(top);
         h.roundtrip(&mut c);
         assert_eq!(h.state.desktop_of(last.id), Some(2), "the top closed too");
+    }
+
+    #[test]
+    fn a_dialog_given_an_owner_after_it_opened_stays_on_that_owner_s_desktop_once_it_closes() {
+        let (mut h, mut c) = three_desktops();
+        let first = h.map_toplevel(&mut c, "test.desk", 300, 200);
+        // None: the dialog opened without an owner.
+        for opened_with in [None, Some(first)] {
+            let d = h.map_dialog(&mut c, "test.desk", opened_with, "", (200, 100));
+            let owner = h.map_toplevel(&mut c, "test.desk", 300, 200);
+            h.state.move_to_desktop(&[owner.id], 2);
+            let toplevel = c.side.shells[owner.shell].toplevel.clone();
+            c.side.shells[d.shell].toplevel.set_parent(Some(&toplevel));
+            h.roundtrip(&mut c);
+            assert_eq!(
+                h.state.desktop_of(d.id),
+                Some(2),
+                "{opened_with:?}: with its owner"
+            );
+            c.destroy(owner);
+            h.roundtrip(&mut c);
+            assert_eq!(
+                h.state.desktop_of(d.id),
+                Some(2),
+                "{opened_with:?}: owner gone"
+            );
+            c.destroy(d);
+            h.roundtrip(&mut c);
+        }
+    }
+
+    #[test]
+    fn a_dialog_given_an_owner_after_it_opened_then_let_go_stays_on_that_owner_s_desktop() {
+        let (mut h, mut c) = three_desktops();
+        let d = h.map_dialog(&mut c, "test.desk", None, "", (200, 100));
+        let owner = h.map_toplevel(&mut c, "test.desk", 300, 200);
+        h.state.move_to_desktop(&[owner.id], 2);
+        let toplevel = c.side.shells[owner.shell].toplevel.clone();
+        c.side.shells[d.shell].toplevel.set_parent(Some(&toplevel));
+        h.roundtrip(&mut c);
+        c.side.shells[d.shell].toplevel.set_parent(None);
+        h.roundtrip(&mut c);
+        h.state.move_to_desktop(&[owner.id], 1);
+        assert_eq!(h.state.desktop_of(d.id), Some(2));
     }
 }

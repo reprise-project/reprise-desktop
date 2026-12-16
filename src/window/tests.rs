@@ -1584,6 +1584,22 @@ fn a_window_that_hides_and_shows_again_comes_back_where_it_was() {
 }
 
 #[test]
+fn a_window_shown_again_on_another_desktop_takes_its_open_dialog_there() {
+    let mut h = forgetful();
+    h.state.set_desktop_count(3);
+    let mut c = h.connect();
+    let owner = h.map_toplevel(&mut c, "test.app", 300, 200);
+    let d = h.map_dialog(&mut c, "test.app", Some(owner), "", (200, 100));
+    h.state.move_to_desktop(&[owner.id], 2);
+    unmap_self(&mut h, &mut c, owner);
+    h.resize_self(&mut c, owner, 300, 200);
+    assert_eq!(h.state.desktop_of(owner.id), Some(0), "shown on desktop 1");
+    c.destroy(owner);
+    h.roundtrip(&mut c);
+    assert_eq!(h.state.desktop_of(d.id), Some(0), "the dialog stays there");
+}
+
+#[test]
 fn a_window_hidden_on_an_output_that_goes_comes_back_on_one_that_stays() {
     let mut h = forgetful();
     let two = h.output("TEST-2", 1920, 1080);
@@ -4147,8 +4163,11 @@ fn a_dialog_given_an_owner_on_another_desktop_goes_there_suspended() {
     assert_eq!(h.state.focused, Some(other.id), "the keyboard stays here");
     c.side.shells[dialog.shell].toplevel.set_parent(None);
     h.roundtrip(&mut c);
-    assert!(h.state.scene.enabled(tree), "back on its own desktop");
-    assert!(!c.heard_suspended(dialog));
+    assert!(
+        !h.state.scene.enabled(tree),
+        "it stays on its owner's desktop"
+    );
+    assert!(c.heard_suspended(dialog));
 }
 
 #[test]
