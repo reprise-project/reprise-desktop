@@ -963,8 +963,8 @@ pub(crate) struct LiveScreens;
 
 impl Screens for LiveScreens {
     fn list(&self, desk: Option<&[String]>) -> Result<Listed, String> {
-        let wl = Wayland::connect()?;
-        Ok((on_desk(wl.outputs(), desk), wl.toplevels()))
+        let mut wl = Wayland::connect()?;
+        Ok((on_desk(wl.numbered_outputs(), desk), wl.toplevels()))
     }
 
     fn cast(
@@ -1504,6 +1504,31 @@ fn origin_output(outputs: &[wayland::OutputInfo]) -> Option<&wayland::OutputInfo
 }
 
 /// The share dialog's rows: the outputs and the windows `types` asks for.
+/// "1. Make Model on DP-1 (1920x1080)": a screen as Settings > Display names it, with its size
+/// in pixels.
+fn screen_label(o: &wayland::OutputInfo) -> String {
+    use reprisekit::tr;
+    let (number, name) = (o.number.to_string(), o.name.as_str());
+    let (width, height) = (o.pixels.0.to_string(), o.pixels.1.to_string());
+    match repriseapp::heads::make_model(&o.make, &o.model) {
+        None => tr!(
+            "picker-screen",
+            number = number,
+            name = name,
+            width = width,
+            height = height
+        ),
+        Some(make) => tr!(
+            "picker-screen-make",
+            number = number,
+            make = make,
+            name = name,
+            width = width,
+            height = height
+        ),
+    }
+}
+
 pub(crate) fn share_entries(
     types: u32,
     outputs: &[wayland::OutputInfo],
@@ -1513,11 +1538,7 @@ pub(crate) fn share_entries(
     if types & SOURCE_MONITOR != 0 {
         for o in outputs {
             entries.push(picker::Entry {
-                label: if o.description.is_empty() {
-                    format!("Screen {} ({}x{})", o.name, o.width, o.height)
-                } else {
-                    format!("{} ({}x{})", o.description, o.width, o.height)
-                },
+                label: screen_label(o),
                 icon: picker::SCREEN_ICON.into(),
                 screen: true,
                 target: Target::Output(o.name.clone()),
@@ -1988,6 +2009,34 @@ mod tests {
 
     fn no_dialog(_: Vec<picker::Entry>) -> Option<(Target, bool)> {
         panic!("a trusted start shows no dialog")
+    }
+
+    #[test]
+    fn a_screen_is_offered_by_number_make_model_connector_and_pixel_size() {
+        let screen = |number, name: &str, make: &str, model: &str| wayland::OutputInfo {
+            number,
+            make: make.into(),
+            model: model.into(),
+            pixels: (1920, 1080),
+            description: "Unknown - Unknown - DP-1".into(),
+            width: 1280,
+            height: 720,
+            ..at(name, 0, 0)
+        };
+        let outputs = [
+            screen(1, "Virtual-1", "Red Hat, Inc.", "QEMU Monitor"),
+            screen(2, "Virtual-2", "Unknown", "Unknown"),
+        ];
+        let labels: Vec<String> = (share_entries(SOURCE_MONITOR, &outputs, &[]).into_iter())
+            .map(|e| e.label)
+            .collect();
+        assert_eq!(
+            labels,
+            [
+                "1. Red Hat, Inc. QEMU Monitor on Virtual-1 (1920x1080)",
+                "2. Virtual-2 (1920x1080)"
+            ]
+        );
     }
 
     #[test]

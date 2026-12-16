@@ -65,6 +65,10 @@ picker-take = &Take
 picker-sources = Sources
 picker-screens = Screens:
 picker-windows = Windows:
+# A screen: its number in Settings > Display, the display's make and model, its connector (such as
+# DP-1) and its size in pixels.
+picker-screen = { $number }. { $name } ({ $width }x{ $height })
+picker-screen-make = { $number }. { $make } on { $name } ({ $width }x{ $height })
 picker-delay = &Delay:
 picker-delay-units = seconds
 picker-delay-name = Delay
