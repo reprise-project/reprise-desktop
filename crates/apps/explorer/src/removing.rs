@@ -16,7 +16,7 @@ use reprisefs::undo::{Running, Undo, Undoable};
 use reprisefs::zipwrite::ZipUndo;
 use reprisekit::controls::copyprogress::Kind;
 use reprisekit::tr;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// What a removal is for, which says what its end does with the results.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -257,6 +257,17 @@ impl PendingRemoval {
 }
 
 impl Explorer {
+    /// The renames the Undo or Redo running now puts back, each as where the item is and where
+    /// it goes. The watches' reports of what they move wait for its end, which follows them
+    /// ([`Explorer::follow_rename`]).
+    pub(crate) fn renames_running(&self) -> impl Iterator<Item = (&Path, &Path)> {
+        let undo = self.removing.as_ref().and_then(|r| r.undo.as_ref());
+        (undo.map_or(&[][..], |u| u.undo.steps()).iter()).filter_map(|s| match s {
+            Undoable::Rename { from, to, .. } => Some((to.as_path(), from.as_path())),
+            _ => None,
+        })
+    }
+
     /// Run `p` now, or after the removal running now.
     pub(crate) fn remove(&mut self, p: PendingRemoval, ctx: &Ctx) {
         if p.items.is_empty() {
@@ -424,11 +435,19 @@ impl Explorer {
         let undo = r.undo.take();
         let unmerged = undo.as_ref().and_then(|u| u.reversed.unmerged_box());
         let mut restored = Vec::new();
+        let mut moved = None;
         if let Some(u) = &undo {
+            let steps = &u.undo.steps()[..r.done.min(u.undo.steps().len())];
+            // A step undoing a rename moves `to` back to `from`; its nodes follow before their
+            // folders read again.
+            for step in steps {
+                if let Undoable::Rename { from, to, .. } = step {
+                    moved = self.follow_rename(to, from, ctx).or(moved);
+                }
+            }
             for d in &u.dirs {
                 self.refill_tree_node(&Place::from_path(d), ctx);
             }
-            let steps = &u.undo.steps()[..r.done.min(u.undo.steps().len())];
             restored = (steps.iter().flat_map(Undoable::restores))
                 .map(PathBuf::from)
                 .collect();
@@ -478,7 +497,7 @@ impl Explorer {
                 warned.or(failed).unwrap_or_else(Reply::redraw)
             })
         });
-        let mut reply = self.refresh(ctx);
+        let mut reply = moved.unwrap_or_else(|| self.refresh(ctx));
         if !restored.is_empty() {
             self.select_once_listed(self.place.clone(), restored, ctx);
         }
