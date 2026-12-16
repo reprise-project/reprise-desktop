@@ -1,5 +1,7 @@
 Blue locked @1 3cd22b28cf0c4894
 Blue locked @2 f0f49aac4615496c
+Blue locked arrow focused @1 87942e985df72c9b
+Blue locked arrow focused @2 15e74dceb0363b7d
 Blue locked typed with caps lock and badge @1 4d7ae6e310639eb2
 Blue locked typed with caps lock and badge @2 28c0a38f31b353cd
 Blue locked failed @1 9d978a212cc4c05c
