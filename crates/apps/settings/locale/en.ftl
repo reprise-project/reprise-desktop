@@ -721,6 +721,7 @@ pages-system-locks-and-fits-the-remote-window = Loc&ks and fits the remote windo
 pages-system-when-another-client-connects = When another client connects:
 pages-system-join-it = &Join it
 pages-system-replace-it = Replace &it
+pages-system-clients-sign-in-with-tls = Clients sign in with TLS security and your login password.
 pages-system-not-answering = Not answering
 pages-system-off = Off
 pages-system-clipboard-history-keys = Keep a &clipboard history ({ $keys } opens it)
