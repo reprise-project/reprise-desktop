@@ -733,6 +733,103 @@ fn restore_onto_a_taken_name_asks_and_carries_out_each_answer() {
     assert_eq!(bin_bodies(home.path()), ["old a", "old b", "old c"]);
 }
 
+/// The process left by closing `ex`'s window with its first bin item's sheet up, Restore pressed
+/// on that sheet and woken till a box comes up.
+fn restored_from_kept_sheet(
+    dir: &Path,
+    mut ex: Explorer,
+    ctx: &mut repriseapp::Ctx,
+) -> crate::Lazy {
+    use repriseapp::App;
+    use reprisekit::controls::{form, propsheet};
+    ex.sv.selection.set_only(Some(0));
+    ex.run(Command::Properties, ctx);
+    ex.finish_puts(ctx);
+    assert!(ex.props.as_ref().is_some_and(|p| p.restore.is_some()));
+    let mut app = crate::Lazy {
+        start: crate::parse_args([dir.as_os_str().to_os_string()]),
+        inner: Some(ex),
+        units: reprisekit::theme::TextUnits::ONE,
+    };
+    let closed = app.event(crate::MAIN, repriseapp::Event::CloseRequest, ctx);
+    assert!(!closed.quit, "the sheet keeps the process");
+    let ex = app.inner.as_mut().expect("the process");
+    let pressed = propsheet::Event::Page(0, form::Event::Pressed(crate::props_dialog::RESTORE));
+    ex.props_outcome(pressed, ctx);
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while app.inner.as_ref().is_some_and(|ex| ex.dialog().is_none()) {
+        assert!(std::time::Instant::now() < end, "a box comes up");
+        let woke = app.event(crate::MAIN, repriseapp::Event::Wake, ctx);
+        assert!(!woke.quit, "no quit before the box");
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    app
+}
+
+/// Sends `ev` to `win`, then wakes `app` till its process quits.
+fn quit_after(
+    app: &mut crate::Lazy,
+    win: repriseapp::WinId,
+    ev: repriseapp::Event,
+    ctx: &mut repriseapp::Ctx,
+) {
+    use repriseapp::App;
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let mut quit = app.event(win, ev, ctx).quit;
+    while !quit {
+        assert!(std::time::Instant::now() < end, "the process quits");
+        quit = app.event(crate::MAIN, repriseapp::Event::Wake, ctx).quit;
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+}
+
+/// The user is still there to answer, so the closed window's No to every clash does not apply.
+#[test]
+fn restore_from_a_sheet_its_closed_window_left_still_asks_about_a_taken_name() {
+    use repriseapp::{Caption, Extended};
+    let _guard = lock(&TRASH_ENV);
+    let home = tempfile::tempdir().expect("a temp dir");
+    let _data_home = DataHome::set(home.path());
+    let mut ctx = test_ctx();
+    let (dir, ex) = bin_under_new_files(home.path(), &[("a.txt", "old a")], &mut ctx);
+    let mut app = restored_from_kept_sheet(&dir, ex, &mut ctx);
+    let ex = app.inner.as_ref().expect("the process");
+    assert_eq!(
+        asked(ex),
+        Some(("Confirm File Replace".to_string(), "a.txt".to_string()))
+    );
+    let win = ex.dialog_win();
+    assert_eq!(app.caption(win), Caption::Fixed, "with a task button");
+
+    quit_after(&mut app, win, key_event_alt('y'), &mut ctx);
+    assert_eq!(read(&dir.join("a.txt")), "old a");
+    assert_eq!(bin_bodies(home.path()), ["new a"]);
+}
+
+/// The folder the item goes back to is read-only, so its move fails.
+#[test]
+fn a_restore_from_a_sheet_its_closed_window_left_tells_its_failure() {
+    use std::os::unix::fs::PermissionsExt;
+    let _guard = lock(&TRASH_ENV);
+    let home = tempfile::tempdir().expect("a temp dir");
+    let _data_home = DataHome::set(home.path());
+    let mut ctx = test_ctx();
+    let (dir, ex) = bin_under_new_files(home.path(), &[("a.txt", "old a")], &mut ctx);
+    std::fs::remove_file(dir.join("a.txt")).expect("rm");
+    std::fs::set_permissions(&dir, PermissionsExt::from_mode(0o555)).expect("chmod");
+    let mut app = restored_from_kept_sheet(&dir, ex, &mut ctx);
+    std::fs::set_permissions(&dir, PermissionsExt::from_mode(0o755)).expect("chmod back");
+    let ex = app.inner.as_ref().expect("the process");
+    let Some(Dialog::Message { title, .. }) = ex.dialog() else {
+        panic!("the failure is told in a box");
+    };
+    assert_eq!(title, "Error Restoring File or Folder");
+    assert_eq!(bin_bodies(home.path()), ["old a"]);
+
+    let win = ex.dialog_win();
+    quit_after(&mut app, win, key_event_escape(), &mut ctx);
+}
+
 #[test]
 fn cancel_on_a_restore_s_prompt_restores_nothing() {
     let _guard = lock(&TRASH_ENV);

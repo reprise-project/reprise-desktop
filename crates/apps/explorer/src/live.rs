@@ -318,7 +318,8 @@ impl Explorer {
         let (landed, picked, broken) = self.land_icons(ctx);
         let browsed = self.take_browse(ctx) | picked;
         let drag_copied = self.poll_drag_copies(ctx);
-        if self.closed_out(ctx) {
+        let closed = self.closed_out(ctx);
+        if closed.quit {
             return opened.unwrap_or_default().and(Reply {
                 quit: true,
                 cut_moved: put.map(|r| r.cut_moved).unwrap_or_default(),
@@ -393,6 +394,7 @@ impl Explorer {
         // Every answer that landed keeps its effects: a file opened late spawns its program
         // whatever else answered in the same wake. A finished put already re-listed.
         let put = [
+            Some(closed),
             job,
             shared,
             connected,

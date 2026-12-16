@@ -1771,7 +1771,7 @@ impl Explorer {
         mut asker: reprisefs::replace::Asker,
         ctx: &mut Ctx,
     ) -> Reply {
-        if !self.closing {
+        if !self.answers_unasked(&pending) {
             asker.answer(reprisefs::replace::Answer::Cancel);
         }
         self.ask_replace(pending, asker, ctx)

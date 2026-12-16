@@ -3964,13 +3964,7 @@ impl App for Lazy {
         if start.alone.is_some() && !ex.closing && ex.sheet_closed() {
             return reply.and(ex.close(ctx));
         }
-        if ex.closed_out(ctx) {
-            return reply.and(Reply {
-                quit: true,
-                ..Default::default()
-            });
-        }
-        reply
+        reply.and(ex.closed_out(ctx))
     }
 
     fn draw(&mut self, win: WinId, c: &mut Canvas, ctx: &Ctx) {
