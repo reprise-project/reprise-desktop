@@ -299,8 +299,10 @@ fn draw_slot_band(canvas: &mut Canvas, style: &Style, r: Rect, s: i32, edge: Edg
     });
 }
 
-pub(super) fn pager_tile_rect(r: Rect, s: i32) -> Rect {
-    let h = if r.height >= 40 * s { 24 } else { 20 } * s;
+/// The tile behind pager cell `r`'s number: 20 design px tall in the 30 px bar, growing with a
+/// taller cell to 24, so the number's underline stays inside it at a larger text size.
+pub(crate) fn pager_tile_rect(r: Rect, s: i32) -> Rect {
+    let h = (r.height - 10 * s).clamp(20 * s, 24 * s);
     Rect::new(r.x + s, r.y + (r.height - h) / 2, 21 * s, h)
 }
 

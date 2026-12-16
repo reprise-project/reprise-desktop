@@ -1043,6 +1043,13 @@ mod tests {
                             line.bottom() < r.bottom(),
                             "{what}: the underline ends in the cell"
                         );
+                        if name.starts_with("Glass") {
+                            let tile = crate::style::taskbar::pager_tile_rect(*r, s);
+                            assert!(
+                                line.bottom() <= tile.bottom() - s,
+                                "{what}: the underline ends a row inside the pager tile {tile:?}, got {line:?}"
+                            );
+                        }
                     }
                 }
             }
