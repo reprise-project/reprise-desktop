@@ -1271,7 +1271,7 @@ impl State {
         if self.tabs.groups.group_of(w).is_some() || self.session.regrouping.holds(w) {
             return;
         }
-        let Some((app, title)) = self.win(w).map(|x| (x.app(), x.title())) else {
+        let Some((app, title)) = self.win(w).map(|x| (x.session_app(), x.title())) else {
             return;
         };
         let now = std::time::Instant::now();

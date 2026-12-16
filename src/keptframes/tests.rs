@@ -364,7 +364,7 @@ fn a_small_window_with_no_title_of_its_own_opens_without_the_kept_frame() {
             own_place: false,
             shadow: Default::default(),
         };
-        h.state.plan_for(&s, None).and_then(|w| w.state)
+        h.state.plan_for(&s, None, None).and_then(|w| w.state)
     };
     assert_eq!(
         plan("", Some((75, 32))),
@@ -421,7 +421,7 @@ fn a_frameless_window_at_a_place_of_its_own_opens_without_the_kept_frame() {
             own_place,
             shadow: Default::default(),
         };
-        h.state.plan_for(&s, None).and_then(|w| w.state)
+        h.state.plan_for(&s, None, None).and_then(|w| w.state)
     };
     assert_eq!(plan(true), None, "a splash screen opens where it asks");
     assert_eq!(plan(false), Some(WindowState::Maximized));

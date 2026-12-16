@@ -403,6 +403,9 @@ pub struct Window {
     /// The shadow an X11 client draws inside its window around the frame it shows
     /// (`_GTK_FRAME_EXTENTS`), as it last drew one: maximized or tiled, it drops it.
     pub client_shadow: crate::raster::Insets,
+    /// The saved app a restore counted it as at its map when another than its own
+    /// ([`crate::session::restored_app`]): its tab and snap slots and restarts go by that id.
+    pub restored_as: Option<String>,
 }
 
 impl Window {
@@ -418,6 +421,11 @@ impl Window {
 
     pub fn frame_rect(&self) -> Rect {
         Rect::new(self.x, self.y, self.geom.total.0, self.geom.total.1)
+    }
+
+    /// The app id a restore matches it to its saved window, tab or snap slot by.
+    pub fn session_app(&self) -> String {
+        self.restored_as.clone().unwrap_or_else(|| self.app())
     }
 
     /// Frame `r` of this window as it shows, without its [`Window::client_shadow`].
