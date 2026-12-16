@@ -166,6 +166,35 @@ fn enter_on_the_shift_delete_prompt_keeps_the_file() {
     assert!(dir.path().join("a.txt").exists(), "Enter keeps a.txt");
 }
 
+#[test]
+fn the_shift_delete_prompt_says_the_items_go_for_good() {
+    let _guard = lock(&TRASH_ENV);
+    let dir = tempfile::tempdir().expect("a temp dir");
+    for name in ["a.txt", "b.txt"] {
+        std::fs::write(dir.path().join(name), "1").expect("write");
+    }
+    let mut ctx = test_ctx();
+    let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let mut asked = |ex: &mut Explorer, picked: &[usize]| {
+        ex.sv.selection.set = picked.iter().copied().collect();
+        ex.run(Command::Delete { erase: true }, &mut ctx);
+        let Some(Dialog::Confirm(c)) = ex.dialog() else {
+            panic!("the prompt is up")
+        };
+        let text = c.text.clone();
+        ex.take_up();
+        text
+    };
+    assert_eq!(
+        asked(&mut ex, &[0]),
+        "Are you sure you want to permanently delete 'a.txt'?"
+    );
+    assert_eq!(
+        asked(&mut ex, &[0, 1]),
+        "Are you sure you want to permanently delete these 2 items?"
+    );
+}
+
 /// A drive's node offers no file rows: Cut, Copy and Delete do nothing.
 #[test]
 fn the_tree_menus_file_rows_skip_a_drive() {
@@ -392,7 +421,10 @@ fn remove_immediately_erases_and_the_prompt_can_be_turned_off() {
         panic!("the prompt is up")
     };
     assert!(c.erase);
-    assert_eq!(c.text, "Are you sure you want to delete 'a.txt'?");
+    assert_eq!(
+        c.text,
+        "Are you sure you want to permanently delete 'a.txt'?"
+    );
     ex.take_up();
 
     data_home.recycle_bin("remove_immediately = true\nconfirm = false\n");
@@ -536,7 +568,10 @@ fn undo_of_a_copy_on_a_remove_immediately_drive_asks_then_erases() {
     let Some(Dialog::Confirm(c)) = ex.dialog() else {
         panic!("the question is up")
     };
-    assert_eq!(c.text, "Are you sure you want to delete 'copy.txt'?");
+    assert_eq!(
+        c.text,
+        "Are you sure you want to permanently delete 'copy.txt'?"
+    );
     assert_eq!(c.buttons(), ["&Yes", "&No"]);
     let no = reprisekit::controls::msgbox::button_id(1);
     ex.dialog_outcome(form::Event::Pressed(no), &mut ctx);
