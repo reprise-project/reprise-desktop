@@ -6,6 +6,8 @@ Blue locked remote @1 51329ea7e4a649fe
 Blue locked remote @2 9139f02ad580546e
 Blue locked remote on another day with caps lock @1 edc601b90057e68e
 Blue locked remote on another day with caps lock @2 7fb351a04beb1a44
+Blue locked remote from three computers with caps lock @1 90fd9fe22bc01e61
+Blue locked remote from three computers with caps lock @2 51f005b64ee0ea09
 Blue locked typed with caps lock and badge @1 4d7ae6e310639eb2
 Blue locked typed with caps lock and badge @2 28c0a38f31b353cd
 Blue locked failed @1 9d978a212cc4c05c

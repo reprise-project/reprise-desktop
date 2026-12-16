@@ -4,6 +4,7 @@
 use smithay::output::Output;
 use smithay::reexports::wayland_server::{Resource, backend::ObjectId};
 use smithay::utils::{Logical, Point, Transform};
+use std::net::IpAddr;
 
 use reprisekit::powerpanel::Leave;
 
@@ -60,6 +61,37 @@ pub struct Console {
     pub(crate) left: Vec<(crate::window::WindowId, usize)>,
     /// When lock mode began, in seconds since the epoch on the bar clock's reading.
     pub(crate) since: i64,
+    /// Where the remote clients connect from, as the last `set_clients` named them.
+    pub(crate) clients: Vec<IpAddr>,
+}
+
+/// The most addresses [`parse_clients`] keeps, and the longest list it reads, in bytes.
+const MAX_CLIENTS: usize = 16;
+const MAX_CLIENTS_LEN: usize = 1024;
+
+/// `set_clients`'s list: each IP address once, in order, entries that are not one left out.
+/// None for a list over [`MAX_CLIENTS_LEN`].
+pub fn parse_clients(list: &str) -> Option<Vec<IpAddr>> {
+    if list.len() > MAX_CLIENTS_LEN {
+        return None;
+    }
+    let mut clients = Vec::new();
+    let ips = (list.split_ascii_whitespace()).filter_map(|a| a.parse::<IpAddr>().ok());
+    for ip in ips.map(|ip| ip.to_canonical()) {
+        if !clients.contains(&ip) && clients.len() < MAX_CLIENTS {
+            clients.push(ip);
+        }
+    }
+    Some(clients)
+}
+
+/// `object`'s `set_clients`, kept while it holds lock mode for the console's lock to name.
+pub fn set_clients(state: &mut State, object: &ObjectId, clients: Vec<IpAddr>) {
+    if !holds(state, object) || state.console.clients == clients {
+        return;
+    }
+    state.console.clients = clients;
+    crate::lockview::redraw(state);
 }
 
 /// The most monitors a layout may have.
@@ -211,6 +243,7 @@ fn leave(state: &mut State) {
     crate::lockview::seal(state, |_| {});
     crate::idle::lock_mode_ends(state);
     on_end(state);
+    state.console.clients.clear();
     apply(state, Vec::new());
     pointer::end(state);
     // The desktop's lock is the console's again.

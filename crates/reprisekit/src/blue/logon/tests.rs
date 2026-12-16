@@ -645,15 +645,21 @@ fn locked_states() -> Vec<(&'static str, Logon)> {
     let alone = Logon::locked(Interface::Blue, user.clone(), false, true);
     let powerless = Logon::locked(Interface::Blue, user, true, false);
     let mut remote = rest.clone();
-    remote.remote_since = Some(remote_since(false));
+    remote.remote_since = Some(remote_since(false, &[]));
     let mut remote_caps = remote.clone();
-    remote_caps.remote_since = Some(remote_since(true));
+    remote_caps.remote_since = Some(remote_since(true, &[]));
     remote_caps.caps_lock = true;
+    let mut remote_from = remote_caps.clone();
+    remote_from.remote_since = Some(remote_since(true, &crate::logon::tests::LONGEST_CLIENTS));
     vec![
         ("locked", rest),
         ("locked arrow focused", arrow),
         ("locked remote", remote),
         ("locked remote on another day with caps lock", remote_caps),
+        (
+            "locked remote from three computers with caps lock",
+            remote_from,
+        ),
         ("locked typed with caps lock and badge", typed),
         ("locked failed", failed),
         ("locked busy", busy),
@@ -664,17 +670,20 @@ fn locked_states() -> Vec<(&'static str, Logon)> {
 }
 
 /// `lines` hold the Caps Lock notice when it shows, then the remote notice whole: no line is cut.
+/// At 125% the longest IPv6 address is wider than the area and breaks inside itself.
 fn assert_whole(m: &Logon, lines: &[crate::text::Cut], what: &str) {
     let caps = m.caps_lock.then(strings::caps_lock);
     let want: Vec<String> = caps.into_iter().chain(m.remote_notice()).collect();
     let got: Vec<&str> = lines.iter().map(|l| &*l.text).collect();
-    assert_eq!(got.join(" "), want.join(" "), "{what}: {got:?}");
+    let bare = |s: String| s.replace(' ', "");
+    assert_eq!(bare(got.join(" ")), bare(want.join(" ")), "{what}: {got:?}");
 }
 
-fn remote_since(dated: bool) -> crate::logon::RemoteSince {
+fn remote_since(dated: bool, clients: &[&str]) -> crate::logon::RemoteSince {
     crate::logon::RemoteSince {
         time: "18:27".into(),
         date: dated.then(|| "12/15/2026".into()),
+        clients: clients.iter().map(|c| c.to_string()).collect(),
     }
 }
 
@@ -683,8 +692,8 @@ fn the_remote_lock_notice_fits_whole_under_caps_lock() {
     let mut m = locked_states().remove(0).1;
     for pct in [100, 125] {
         for s in [1, 2] {
-            for (dated, caps) in [(false, false), (false, true), (true, false), (true, true)] {
-                m.remote_since = Some(remote_since(dated));
+            for (dated, caps, clients) in crate::logon::tests::remote_notices() {
+                m.remote_since = Some(remote_since(dated, clients));
                 m.caps_lock = caps;
                 let theme = crate::interfaces::blue_theme_in(Variant::Blue, false)
                     .with_text_size(pct)
@@ -698,7 +707,7 @@ fn the_remote_lock_notice_fits_whole_under_caps_lock() {
                 assert_whole(
                     &m,
                     &lines,
-                    &format!("{pct}% @{s} dated {dated} caps {caps}"),
+                    &format!("{pct}% @{s} dated {dated} caps {caps} {clients:?}"),
                 );
             }
         }

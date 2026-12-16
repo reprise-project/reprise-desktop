@@ -1,11 +1,13 @@
 //! Lock mode for the remote desktop server's trusted sessions: its `ConsoleLayout` becomes a
-//! `reprise_lock_screen_v1`, and the session casts the screens the compositor made for it.
+//! `reprise_lock_screen_v1` told the addresses its `Clients` lists, and the session casts the
+//! screens the compositor made for it.
 
 use crate::Pick;
 use crate::inputlink::{Link, LockEvent, LockScreenHandle, Monitor};
 use crate::inputproto::reprise_lock_screen_v1::Reason;
 use crate::trusted::Trust;
 use futures_lite::StreamExt;
+use std::net::{IpAddr, SocketAddr};
 use std::sync::{Arc, Weak};
 use std::time::Duration;
 use wayland_client::WEnum;
@@ -14,13 +16,19 @@ const SERVER: &str = crate::trusted::APP_ID;
 const SERVER_PATH: &str = "/org/reprise/RemoteDesktop";
 const SCREENS_WAIT: Duration = Duration::from_secs(2);
 
-type Layouts = futures_lite::stream::Boxed<Vec<Monitor>>;
+/// What the server publishes after lock mode began: a layout, or where its clients are.
+enum Update {
+    Layout(Vec<Monitor>),
+    Clients(Vec<IpAddr>),
+}
+
+type Updates = futures_lite::stream::Boxed<Update>;
 
 /// A trusted Start in lock mode: its lock-screen object and the screens made for it.
 pub struct Locked {
     lock: LockScreenHandle,
     screens: Vec<String>,
-    layouts: Option<Layouts>,
+    updates: Option<Updates>,
 }
 
 /// What a trusted Start casts: lock mode's screens, else every screen.
@@ -47,7 +55,7 @@ pub async fn begin(
         Some(caller) => console_layout(conn, caller).await,
         None => None,
     };
-    let Some((layout, layouts)) = read else {
+    let Some((layout, clients, updates)) = read else {
         return match trust {
             Trust::Own => Ok(None),
             Trust::HandOver => {
@@ -64,6 +72,7 @@ pub async fn begin(
     let Some(lock) = link.and_then(|l| l.lock_screen(&layout)) else {
         return Ok(None);
     };
+    lock.set_clients(&clients);
     let events = lock.events();
     let first = futures_lite::future::or(async { events.recv().await.ok() }, async {
         async_io::Timer::after(SCREENS_WAIT).await;
@@ -75,7 +84,7 @@ pub async fn begin(
             Ok(Some(Locked {
                 lock,
                 screens,
-                layouts: Some(layouts),
+                updates: Some(updates),
             }))
         }
         Some(LockEvent::Ended(WEnum::Value(why @ (Reason::Unavailable | Reason::Replaced)))) => {
@@ -89,9 +98,12 @@ pub async fn begin(
     }
 }
 
-/// The server's `ConsoleLayout` and its later values, while the process `caller` owns
-/// [`SERVER`]; subscribed before the read, so no change falls between.
-async fn console_layout(conn: &zbus::Connection, caller: u32) -> Option<(Vec<Monitor>, Layouts)> {
+/// The server's `ConsoleLayout`, its clients' addresses and their later values, while the
+/// process `caller` owns [`SERVER`]; subscribed before the read, so no change falls between.
+async fn console_layout(
+    conn: &zbus::Connection,
+    caller: u32,
+) -> Option<(Vec<Monitor>, Vec<IpAddr>, Updates)> {
     let owner = reprisebus::name_owner(conn, SERVER).await?;
     if crate::trusted::pid_of(conn, &owner).await != Some(caller) {
         log::warn!("{SERVER} is not owned by the session's caller");
@@ -107,25 +119,78 @@ async fn console_layout(conn: &zbus::Connection, caller: u32) -> Option<(Vec<Mon
         let changes = props.receive_properties_changed().await?;
         let iface = zbus::names::InterfaceName::from_static_str_unchecked(SERVER);
         let layout = props.get(iface, "ConsoleLayout").await?;
-        zbus::Result::Ok((layout, changes))
+        zbus::Result::Ok((props, layout, changes))
     };
-    let (layout, changes) = (read.await)
+    let (props, layout, changes) = (read.await)
         .inspect_err(|e| log::info!("{SERVER}: no ConsoleLayout: {e}"))
         .ok()?;
     let layout = Vec::<Monitor>::try_from(layout).ok()?;
-    let layouts = changes.filter_map(|signal| {
+    let clients = match layout.is_empty() {
+        true => Vec::new(),
+        false => read_clients(&props).await.unwrap_or_default(),
+    };
+    // None: `Clients` changed, and is read again below.
+    let signals = changes.filter_map(|signal| {
         let args = signal.args().ok()?;
         if args.interface_name().as_str() != SERVER {
             return None;
         }
-        let value = args.changed_properties().get("ConsoleLayout")?;
-        Vec::<Monitor>::try_from(value.try_to_owned().ok()?).ok()
+        if let Some(value) = args.changed_properties().get("ConsoleLayout") {
+            let layout = Vec::<Monitor>::try_from(value.try_to_owned().ok()?).ok()?;
+            return Some(Some(Update::Layout(layout)));
+        }
+        args.invalidated_properties()
+            .contains(&"Clients")
+            .then_some(None)
     });
-    Some((layout, layouts.boxed()))
+    let updates = signals
+        .then(move |signal| {
+            let props = props.clone();
+            async move {
+                match signal {
+                    Some(update) => Some(update),
+                    None => read_clients(&props).await.map(Update::Clients),
+                }
+            }
+        })
+        .filter_map(|update| update);
+    Some((layout, clients, updates.boxed()))
+}
+
+/// The server's `Clients` as IP addresses, each once; None when it does not answer within
+/// [`SCREENS_WAIT`].
+async fn read_clients(props: &zbus::fdo::PropertiesProxy<'_>) -> Option<Vec<IpAddr>> {
+    let iface = zbus::names::InterfaceName::from_static_str_unchecked(SERVER);
+    let read = async { Some(props.get(iface, "Clients").await) };
+    let late = async {
+        async_io::Timer::after(SCREENS_WAIT).await;
+        None
+    };
+    let listed = match futures_lite::future::or(read, late).await {
+        Some(Ok(value)) => Vec::<(String, String, u64)>::try_from(value).ok()?,
+        Some(Err(e)) => {
+            log::info!("{SERVER}: no Clients: {e}");
+            return None;
+        }
+        None => {
+            log::info!("{SERVER}: no Clients within {SCREENS_WAIT:?}");
+            return None;
+        }
+    };
+    let mut ips = Vec::new();
+    for (address, _, _) in listed {
+        let Ok(ip) = address.parse::<SocketAddr>().map(|a| a.ip().to_canonical()) else {
+            continue;
+        };
+        if !ips.contains(&ip) {
+            ips.push(ip);
+        }
+    }
+    Some(ips)
 }
 
 impl Locked {
-    /// The handle the session holds, and the task that relays the server's layouts to it until
+    /// The handle the session holds, and the task that relays the server's updates to it until
     /// lock mode ends for it, then closes session `key` if it still holds the handle.
     pub fn hold(
         self,
@@ -140,42 +205,47 @@ impl Locked {
         let lock = Arc::new(self.lock);
         let weak = Arc::downgrade(&lock);
         let follow = async move {
-            let why = relay(&weak, &events, &self.screens, self.layouts).await;
+            let why = relay(&weak, &events, &self.screens, self.updates).await;
             close(&conn, &sessions, &key, &weak, why).await;
         };
         (lock, follow)
     }
 }
 
-/// Pass the server's layouts to `lock` until lock mode ends for it or its screens change; says
-/// which.
+/// Pass the server's layouts and clients to `lock` until lock mode ends for it or its screens
+/// change; says which.
 async fn relay(
     lock: &Weak<LockScreenHandle>,
     events: &async_channel::Receiver<LockEvent>,
     screens: &[String],
-    mut layouts: Option<Layouts>,
+    mut updates: Option<Updates>,
 ) -> String {
     enum Next {
         Lock(Option<LockEvent>),
-        Layout(Option<Vec<Monitor>>),
+        Update(Option<Update>),
     }
     loop {
         let lock_event = async { Next::Lock(events.recv().await.ok()) };
-        let next = match layouts.as_mut() {
+        let next = match updates.as_mut() {
             Some(l) => {
-                let layout = async { Next::Layout(l.next().await) };
-                futures_lite::future::or(lock_event, layout).await
+                let update = async { Next::Update(l.next().await) };
+                futures_lite::future::or(lock_event, update).await
             }
             None => lock_event.await,
         };
         match next {
-            Next::Layout(Some(layout)) if !layout.is_empty() => {
+            Next::Update(Some(Update::Layout(layout))) if !layout.is_empty() => {
                 if let Some(l) = lock.upgrade() {
                     l.set_layout(&layout);
                 }
             }
-            Next::Layout(Some(_)) => {}
-            Next::Layout(None) => layouts = None,
+            Next::Update(Some(Update::Layout(_))) => {}
+            Next::Update(Some(Update::Clients(clients))) => {
+                if let Some(l) = lock.upgrade() {
+                    l.set_clients(&clients);
+                }
+            }
+            Next::Update(None) => updates = None,
             Next::Lock(Some(LockEvent::Screens(now))) if now == screens => {}
             Next::Lock(Some(LockEvent::Screens(now))) => {
                 return format!("lock mode's screens are now {now:?}");
@@ -228,6 +298,7 @@ pub(crate) mod tests {
     const CREATE_KEYS: u32 = 4;
     const LOCK_SCREEN: u32 = 8;
     const SET_LAYOUT: u32 = 0;
+    const SET_CLIENTS: u32 = 2;
     const SCREEN: u32 = 0;
     const DONE: u32 = 1;
     const ENDED: u32 = 2;
@@ -244,7 +315,9 @@ pub(crate) mod tests {
             .unwrap()
     }
 
-    struct FakeServer(Vec<Monitor>);
+    type Listed = (String, String, u64);
+
+    struct FakeServer(Vec<Monitor>, Vec<Listed>);
 
     #[zbus::interface(name = "org.reprise.RemoteDesktop")]
     impl FakeServer {
@@ -252,16 +325,42 @@ pub(crate) mod tests {
         fn console_layout(&self) -> Vec<Monitor> {
             self.0.clone()
         }
+
+        #[zbus(property(emits_changed_signal = "invalidates"))]
+        fn clients(&self) -> Vec<Listed> {
+            self.1.clone()
+        }
     }
 
     /// The remote desktop server, publishing `layout`, in this process.
     async fn server(bus: &Bus, layout: &[Monitor]) -> zbus::Connection {
+        server_listing(bus, layout, &[]).await
+    }
+
+    /// [`server`] listing clients at `addresses`.
+    async fn server_listing(bus: &Bus, layout: &[Monitor], addresses: &[&str]) -> zbus::Connection {
         zbus::connection::Builder::address(bus.1.as_str())
             .name(SERVER)
-            .serve_at(SERVER_PATH, FakeServer(layout.to_vec()))
+            .serve_at(SERVER_PATH, FakeServer(layout.to_vec(), listed(addresses)))
             .build()
             .await
             .unwrap()
+    }
+
+    fn listed(addresses: &[&str]) -> Vec<Listed> {
+        (addresses.iter())
+            .map(|a| (a.to_string(), "alice".to_string(), 1_762_000_000))
+            .collect()
+    }
+
+    async fn list(server: &zbus::Connection, addresses: &[&str]) {
+        let iface = (server.object_server())
+            .interface::<_, FakeServer>(SERVER_PATH)
+            .await
+            .unwrap();
+        iface.get_mut().await.1 = listed(addresses);
+        let emitter = iface.signal_emitter();
+        iface.get().await.clients_invalidate(emitter).await.unwrap();
     }
 
     async fn publish(server: &zbus::Connection, layout: &[Monitor]) {
@@ -313,11 +412,21 @@ pub(crate) mod tests {
     /// came on, until a `create_keys` marks the end or `answer` says to stop. Returns every
     /// layout it was sent.
     fn compositor(
+        theirs: UnixStream,
+        answer: impl FnMut(&mut UnixStream, u32, usize) -> bool + Send + 'static,
+    ) -> std::thread::JoinHandle<Vec<Vec<u8>>> {
+        compositor_at(theirs, 9, |_| {}, answer)
+    }
+
+    /// [`compositor`] at `version`, handing each `set_clients` list to `named`.
+    fn compositor_at(
         mut theirs: UnixStream,
+        version: u32,
+        mut named: impl FnMut(String) + Send + 'static,
         mut answer: impl FnMut(&mut UnixStream, u32, usize) -> bool + Send + 'static,
     ) -> std::thread::JoinHandle<Vec<Vec<u8>>> {
         std::thread::spawn(move || {
-            let input = fake_compositor(&mut theirs, 2, 9);
+            let input = fake_compositor(&mut theirs, 2, version);
             theirs
                 .set_read_timeout(Some(Duration::from_secs(5)))
                 .unwrap();
@@ -329,6 +438,10 @@ pub(crate) mod tests {
                         lock = Some(u32::from_ne_bytes(body[..4].try_into().unwrap()));
                     }
                     (o, CREATE_KEYS) if o == input => break,
+                    (o, SET_CLIENTS) if Some(o) == lock => {
+                        let len = u32::from_ne_bytes(body[..4].try_into().unwrap()) as usize;
+                        named(String::from_utf8(body[4..4 + len - 1].to_vec()).unwrap());
+                    }
                     (o, SET_LAYOUT) if Some(o) == lock => {
                         layouts.push(array(&body));
                         if !answer(&mut theirs, o, layouts.len()) {
@@ -358,7 +471,7 @@ pub(crate) mod tests {
         Locked {
             lock: link.lock_screen(&FIRST).unwrap(),
             screens: vec!["REMOTE-1".into()],
-            layouts: None,
+            updates: None,
         }
     }
 
@@ -566,6 +679,52 @@ pub(crate) mod tests {
             "each published layout, the same screens kept between them"
         );
         assert!(sessions.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn the_servers_client_addresses_reach_a_v16_lock_screen_as_they_change() {
+        let Some(bus) = bus() else {
+            return;
+        };
+        for version in [9, 16] {
+            let (ours, theirs) = UnixStream::pair().unwrap();
+            let named = Arc::new(std::sync::Mutex::new(Vec::new()));
+            let heard = named.clone();
+            let keep = move |list| heard.lock().unwrap().push(list);
+            let fake = compositor_at(theirs, version, keep, |sock, lock, n| {
+                match n {
+                    1 => screens(sock, lock, &["REMOTE-1"]),
+                    _ => ended(sock, lock, REPLACED),
+                }
+                true
+            });
+            let link = link_on(ours);
+            let sessions = crate::Sessions::default();
+            zbus::block_on(async {
+                let first = [
+                    "192.0.2.7:50000",
+                    "[::ffff:192.0.2.7]:50001",
+                    "[2001:db8::1]:3389",
+                ];
+                let server = server_listing(&bus, &FIRST, &first).await;
+                let conn = connect(&bus).await;
+                let locked = begin(&conn, Some(std::process::id()), Trust::Own, Some(&link))
+                    .await
+                    .unwrap()
+                    .expect("lock mode");
+                let follow = zruntime::spawn(held_in(&sessions, locked, conn));
+                list(&server, &["192.0.2.8:1"]).await;
+                publish(&server, &SECOND).await;
+                within(follow).await.unwrap();
+            });
+            let _marker = link.create_keys(crate::inputlink::Owner::Server);
+            fake.join().unwrap();
+            let want: &[&str] = match version {
+                9 => &[],
+                _ => &["192.0.2.7 2001:db8::1", "192.0.2.8"],
+            };
+            assert_eq!(*named.lock().unwrap(), want, "v{version}");
+        }
     }
 
     #[test]
