@@ -989,15 +989,19 @@ pub fn draw(c: &mut Canvas, theme: &Theme, text: &TextRenderer, m: &Mixer, lay: 
         let label = text.line_box(g.label, false, px);
         draw_group_box(c, text, p, g.frame, label, &g.title, true, px);
     }
-    let rows: Vec<(&str, i32)> = (m.columns.iter().zip(&lay.columns))
-        .filter_map(|(col, cl)| Some((col, cl.as_ref()?)))
+    // Titles are told apart across every column, scrolled out or not, so one keeps its cut as
+    // its twin scrolls in and out of view.
+    let placed = |i: usize| lay.columns[i].as_ref().or(lay.beyond[i].as_ref());
+    let rows: Vec<(&str, i32)> = (m.columns.iter().enumerate())
+        .filter_map(|(i, col)| Some((col, placed(i)?)))
         .filter(|(_, cl)| cl.icon.is_none())
         .map(|(col, cl)| (col.title.as_str(), cl.title.width))
         .collect();
     let mut rows = text.ellipsize_apart(&rows, false, px).into_iter();
-    for (i, (col, cl)) in m.columns.iter().zip(&lay.columns).enumerate() {
-        if let Some(cl) = cl {
-            let row = cl.icon.is_none().then(|| rows.next()).flatten();
+    for (i, col) in m.columns.iter().enumerate() {
+        let Some(cl) = placed(i) else { continue };
+        let row = cl.icon.is_none().then(|| rows.next()).flatten();
+        if let Some(cl) = &lay.columns[i] {
             draw_column(c, text, p, m, i, col, cl, row, px);
         }
     }

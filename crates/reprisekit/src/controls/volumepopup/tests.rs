@@ -1254,89 +1254,92 @@ fn names_that_would_cut_the_same_are_cut_in_the_middle() {
     let vp = twins();
     for look in [Interface::Classic, Interface::Blue, Interface::Glass] {
         let (c, l) = drawn(&theme_for(look), &vp);
-        let c = &c;
-        let row = |i: usize| {
-            let r = col(&l, i).label;
-            (r.y..r.bottom())
-                .flat_map(|y| (r.x..r.right()).map(move |x| c.get(x, y)))
-                .collect::<Vec<_>>()
-        };
-        assert_ne!(row(1), row(2), "{look:?}: the two names read apart");
+        assert_ne!(
+            name_pixels(&c, &l, 1),
+            name_pixels(&c, &l, 2),
+            "{look:?}: the two names read apart"
+        );
     }
+}
+
+/// A name row as drawn, its pixels from the row's left edge.
+fn name_pixels(c: &Canvas, l: &Layout, i: usize) -> Vec<u32> {
+    let r = col(l, i).label;
+    (r.y..r.bottom())
+        .flat_map(|y| (r.x..r.right()).map(move |x| c.get(x, y)))
+        .collect()
+}
+
+#[test]
+fn a_name_keeps_its_cut_as_its_twin_scrolls_out_of_view() {
+    let mut apps: Vec<_> = (0..5).map(|i| app(&format!("p{i}"), 10)).collect();
+    for (key, name) in [
+        ("sd-dummy", "speech-dispatcher-dummy"),
+        ("sd-espeak", "speech-dispatcher-espeak-ng"),
+    ] {
+        let mut a = app(key, 8);
+        a.label = name.into();
+        apps.push(a);
+    }
+    let mut vp = VolumePopup::new(&mix(&apps));
+    for look in [Interface::Classic, Interface::Blue, Interface::Glass] {
+        let theme = theme_for(look);
+        vp.first = 1;
+        let (c, l) = drawn(&theme, &vp);
+        let both = name_pixels(&c, &l, 6);
+        vp.first = 0;
+        let (c, l) = drawn(&theme, &vp);
+        assert!(l.columns[7].is_none(), "{look:?}: espeak-ng scrolled out");
+        assert_eq!(
+            name_pixels(&c, &l, 6),
+            both,
+            "{look:?}: dummy is cut as it is beside espeak-ng"
+        );
+    }
+}
+
+/// `vp` drawn in each look at scale 1 and 2, with program 2's whole name in its tip, pinned as
+/// `pin`.
+fn pin_cut_name_and_tip(vp: &VolumePopup, pin: &str) {
+    crate::pins::fonts();
+    let mut got = Vec::new();
+    for look in [Interface::Classic, Interface::Blue, Interface::Glass] {
+        let base = theme_for(look);
+        let text = TextRenderer::load(&base.fonts);
+        for s in [1, 2] {
+            let theme = Theme {
+                look: base.look.at_scale(s),
+                ..base.clone()
+            };
+            let bounds = Rect::new(0, 0, 480, 380);
+            let l = layout(vp, &theme, &text, (240, 376), Edge::Bottom, bounds);
+            let mut c = Canvas::with_scale(480, 380, s);
+            draw(&mut c, &theme, &text, vp, &l, crate::flyout::Backdrop::None);
+            let at = mid(col(&l, 2).label);
+            let (_, full) = cut_name(vp, &theme, &text, &l, at.0, at.1).expect("the name is cut");
+            c.report_tip(crate::raster::ReportedTip { text: full, at });
+            form::draw_tip(&mut c, &text, &theme).expect("the tip is drawn");
+            got.push((format!("{look:?} @{s}"), fnv(&c)));
+        }
+    }
+    crate::pins::check(pin, &got);
 }
 
 /// [`twins`], with the second's whole name in its tip.
 #[test]
 fn names_cut_apart_and_their_tip_are_pinned_in_each_look_at_scale_1_and_2() {
-    crate::pins::fonts();
-    let vp = twins();
-    let mut got = Vec::new();
-    for look in [Interface::Classic, Interface::Blue, Interface::Glass] {
-        let base = theme_for(look);
-        let text = TextRenderer::load(&base.fonts);
-        for s in [1, 2] {
-            let theme = Theme {
-                look: base.look.at_scale(s),
-                ..base.clone()
-            };
-            let bounds = Rect::new(0, 0, 480, 380);
-            let l = layout(&vp, &theme, &text, (240, 376), Edge::Bottom, bounds);
-            let mut c = Canvas::with_scale(480, 380, s);
-            draw(
-                &mut c,
-                &theme,
-                &text,
-                &vp,
-                &l,
-                crate::flyout::Backdrop::None,
-            );
-            let at = mid(col(&l, 2).label);
-            let (_, full) = cut_name(&vp, &theme, &text, &l, at.0, at.1).expect("the name is cut");
-            c.report_tip(crate::raster::ReportedTip { text: full, at });
-            form::draw_tip(&mut c, &text, &theme).expect("the tip is drawn");
-            got.push((format!("{look:?} @{s}"), fnv(&c)));
-        }
-    }
-    crate::pins::check("controls/volume_popup_twin_names", &got);
+    pin_cut_name_and_tip(&twins(), "controls/volume_popup_twin_names");
 }
 
 /// A program named with what it plays, cut in its column, with the tip of its whole name.
 #[test]
 fn a_cut_stream_name_and_its_tip_are_pinned_in_each_look_at_scale_1_and_2() {
-    crate::pins::fonts();
     let mut tone = app("pw-play", 8);
     tone.label = "pw-play: I23tone".into();
     let mut song = app("firefox", 16);
     song.label = "Firefox: Evening Mix by The Band (Live)".into();
     let vp = VolumePopup::new(&mix(&[tone, song]));
-    let mut got = Vec::new();
-    for look in [Interface::Classic, Interface::Blue, Interface::Glass] {
-        let base = theme_for(look);
-        let text = TextRenderer::load(&base.fonts);
-        for s in [1, 2] {
-            let theme = Theme {
-                look: base.look.at_scale(s),
-                ..base.clone()
-            };
-            let bounds = Rect::new(0, 0, 480, 380);
-            let l = layout(&vp, &theme, &text, (240, 376), Edge::Bottom, bounds);
-            let mut c = Canvas::with_scale(480, 380, s);
-            draw(
-                &mut c,
-                &theme,
-                &text,
-                &vp,
-                &l,
-                crate::flyout::Backdrop::None,
-            );
-            let at = mid(col(&l, 2).label);
-            let (_, full) = cut_name(&vp, &theme, &text, &l, at.0, at.1).expect("the name is cut");
-            c.report_tip(crate::raster::ReportedTip { text: full, at });
-            form::draw_tip(&mut c, &text, &theme).expect("the tip is drawn");
-            got.push((format!("{look:?} @{s}"), fnv(&c)));
-        }
-    }
-    crate::pins::check("controls/volume_popup_stream_tip", &got);
+    pin_cut_name_and_tip(&vp, "controls/volume_popup_stream_tip");
 }
 
 #[test]

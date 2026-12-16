@@ -1395,6 +1395,31 @@ fn one_row_titles_that_would_cut_the_same_are_cut_in_the_middle_and_tipped_whole
     }
 }
 
+#[test]
+fn a_title_keeps_its_cut_as_its_twin_scrolls_out_of_view() {
+    let mut m = twins();
+    for look in [Interface::Classic, Interface::Blue] {
+        let theme = theme_for(look);
+        let text = TextRenderer::load(&theme.fonts);
+        let title = |m: &Mixer| {
+            let l = layout(m, &theme, &text, Rect::new(0, 0, 250, 260));
+            let mut c = Canvas::new(250, 260);
+            draw(&mut c, &theme, &text, m, &l);
+            (title_pixels(&c, &l, 1), l)
+        };
+        m.first = 1;
+        let (both, l) = title(&m);
+        assert!(l.columns[2].is_some(), "{look:?}: espeak-ng shown");
+        m.first = 0;
+        let (alone, l) = title(&m);
+        assert!(l.columns[2].is_none(), "{look:?}: espeak-ng scrolled out");
+        assert_eq!(
+            alone, both,
+            "{look:?}: dummy is cut as it is beside espeak-ng"
+        );
+    }
+}
+
 /// [`twins`], with the second's whole title in its tip, in Classic and Blue at scale 1 and 2.
 #[test]
 fn one_row_titles_cut_apart_and_their_tip_are_pinned() {
