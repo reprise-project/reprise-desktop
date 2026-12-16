@@ -119,6 +119,17 @@ impl Level {
         )
     }
 
+    /// Where row `row` sits on screen.
+    fn row_rect(&self, row: usize) -> Option<Rect> {
+        let r = self.layout.rows.get(row)?;
+        Some(Rect::new(
+            self.origin.0 + r.x,
+            self.origin.1 + r.y,
+            r.width,
+            r.height,
+        ))
+    }
+
     /// `Some(row)` over an entry, `Some(None)` over a separator or the
     /// border, `None` off the menu.
     fn hit(&self, x: i32, y: i32) -> Option<Option<usize>> {
@@ -140,13 +151,22 @@ impl Level {
     }
 }
 
-/// The row of `now` labelled as row `i` of `was`.
+/// The row of `now` standing for row `i` of `was`: the one with its label and as many rows of
+/// that label before it (two drives may share a name).
 fn same_row(was: &[MenuItem], now: &[MenuItem], i: usize) -> Option<usize> {
     let MenuItem::Entry { label, .. } = was.get(i)? else {
         return None;
     };
-    now.iter()
-        .position(|r| matches!(r, MenuItem::Entry { label: l, .. } if l == label))
+    let labelled = |r: &MenuItem| matches!(r, MenuItem::Entry { label: l, .. } if l == label);
+    let nth = was[..i].iter().filter(|r| labelled(r)).count();
+    (now.iter().enumerate())
+        .filter(|(_, r)| labelled(r))
+        .nth(nth)
+        .map(|(j, _)| j)
+}
+
+fn greyed(item: Option<&MenuItem>) -> bool {
+    matches!(item, Some(MenuItem::Entry { enabled: false, .. }))
 }
 
 /// How often a scroll arrow the pointer rests on scrolls its menu a row.
@@ -218,8 +238,9 @@ impl PopupMenu {
 
     /// The open chain shows `tree`'s rows, for a menu whose rows changed while it is open. A row
     /// is found again by its label, so rows that came or went before it move it. Each submenu
-    /// whose row is still one in `tree` stays open, where it was while its size holds, and each
-    /// level keeps its lit row while that row is there; a level past one that went closes.
+    /// whose row is still one in `tree` and not greyed stays open, where it was while its size and
+    /// its row's place hold, and each level keeps its lit row while that row is there and not
+    /// greyed since; a level past one that went closes.
     pub fn retree(&mut self, tree: &MenuTree, cx: &MenuCtx) {
         let old = std::mem::take(&mut self.levels);
         let at = match self.anchor {
@@ -230,22 +251,30 @@ impl PopupMenu {
         self.pending = None;
         self.scrolling = None;
         for (i, was) in old.iter().enumerate() {
+            let mut row_held = true;
             if i > 0 {
-                let row = (was.path.last())
-                    .and_then(|&r| same_row(&old[i - 1].items, &self.levels[i - 1].items, r));
+                let from = was.path.last().copied();
+                let row = from
+                    .and_then(|r| same_row(&old[i - 1].items, &self.levels[i - 1].items, r))
+                    .filter(|&r| !greyed(self.levels[i - 1].items.get(r)));
                 let Some(level) = row.and_then(|r| self.child_level(tree, i - 1, r, cx, false))
                 else {
                     break;
                 };
+                row_held = from
+                    .zip(row)
+                    .is_some_and(|(f, r)| old[i - 1].row_rect(f) == self.levels[i - 1].row_rect(r));
                 self.levels.push(level);
             }
             let level = &mut self.levels[i];
-            if (level.layout.width, level.layout.height) == (was.layout.width, was.layout.height) {
+            let size = |l: &Level| (l.layout.width, l.layout.height);
+            if row_held && size(level) == size(was) {
                 level.origin = was.origin;
             }
-            level.hovered = was
-                .hovered
-                .and_then(|r| same_row(&was.items, &level.items, r));
+            level.hovered = was.hovered.and_then(|r| {
+                let now = same_row(&was.items, &level.items, r)?;
+                (!greyed(level.items.get(now)) || greyed(was.items.get(r))).then_some(now)
+            });
         }
     }
 
@@ -310,12 +339,15 @@ impl PopupMenu {
         let mut path = parent.path.clone();
         path.push(row);
         let child = tree.at(&path)?;
-        let r = parent.layout.rows.get(row).copied()?;
+        let row_abs = parent.row_rect(row)?;
         let items = child.items.clone();
         let layout = level_layout(&items, cx);
-        let prect = parent.rect();
-        let row_abs = Rect::new(prect.x + r.x, prect.y + r.y, r.width, r.height);
-        let (x, y) = place_submenu(prect, row_abs, (layout.width, layout.height), cx.within);
+        let (x, y) = place_submenu(
+            parent.rect(),
+            row_abs,
+            (layout.width, layout.height),
+            cx.within,
+        );
         let hovered = by_keyboard
             .then(|| step_selection(&items, None, 1, KeyStops::of(cx.theme)))
             .flatten();

@@ -496,6 +496,42 @@ mod tests {
         assert_eq!((ex.tree.hot, ex.tree.drop_hilight), (None, None));
     }
 
+    /// The tree menu opened on a folder under Computer keeps to that node once the selection
+    /// moved, not to the folder's Favorites row, which renames nothing.
+    #[test]
+    fn a_tree_menu_on_a_pinned_folder_keeps_to_its_node_over_its_favorites_row() {
+        let mut ctx = glass_ctx();
+        let (dir, i16, mut ex) = on_i16(&mut ctx);
+        let file = dir.path().join("bookmarks");
+        reprisefs::pins::edit_at(&file, |b| b.pin(&i16)).expect("pin");
+        let (read, first) = std::sync::mpsc::channel();
+        let pins = reprisefs::pins::Pins::start_at(file, move || {
+            let _ = read.send(());
+        });
+        first
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .expect("the pins are read");
+        ex.pins = Some(pins);
+        ex.refill_favorites(&mut ctx);
+        let node = ex.tree.selected.clone().expect("i16's node");
+        assert!(node.len() > 2, "under Computer, not a Favorites row");
+        ex.node_menu(&mut ctx);
+
+        ex.tree.selected = Some(vec![1]);
+        assert_eq!(ex.subject_node(), Some(node.clone()));
+        assert!(ex.node_renames(&node));
+        let row = (0..ex.tree.roots[0].children.len())
+            .map(|i| vec![0, i])
+            .find(|p| ex.place_of(p) == Some(Place::Folder(i16.clone())))
+            .expect("i16's Favorites row");
+        ex.tree.selected = Some(row);
+        assert_eq!(
+            ex.subject_node(),
+            Some(node),
+            "the node the menu opened on, not the Favorites row selected since"
+        );
+    }
+
     #[test]
     fn f5_reads_the_nav_panes_node_again() {
         let mut ctx = glass_ctx();

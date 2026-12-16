@@ -334,7 +334,12 @@ impl Explorer {
             || self.paste_field == Some(PasteField::Address(self.address_resets))
     }
 
+    /// The rename box on the list's selection; nothing while a box is open (the menu bar's Rename
+    /// over the Folders tree's box would drop what was typed there).
     pub fn begin_rename(&mut self, ctx: &mut Ctx) -> Reply {
+        if self.renaming() {
+            return Reply::none();
+        }
         if let Some(i) = self.sv.selection.single() {
             if let Some(v) = self.relabel_target(i) {
                 let label = crate::volumes::label_text(&v);

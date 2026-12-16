@@ -1574,6 +1574,8 @@ fn rename_sets_a_drives_label_through_udisks() {
         let at = row(ex, "/run/media/u/STICK");
         ex.sv.selection.set_only(Some(at));
         assert!(ex.menu_state().relabel);
+        // A refused name leaves its box open, and Rename does nothing while a box is open.
+        ex.sv.edit = None;
         ex.begin_rename(ctx);
         let (i, edit) = ex.sv.edit.as_mut().expect("the rename box");
         assert_eq!((*i, edit.text()), (at, "STICK"));

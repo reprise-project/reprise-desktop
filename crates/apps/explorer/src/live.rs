@@ -317,7 +317,8 @@ impl Explorer {
         let tipped = self.poll_tip_walk(ctx);
         let clashed = self.take_clashes(ctx);
         let (landed, picked, broken) = self.land_icons(ctx);
-        let browsed = self.take_browse(ctx) | picked;
+        let browse_reply = self.take_browse(ctx);
+        let browsed = browse_reply.is_some() | picked;
         let drag_copied = self.poll_drag_copies(ctx);
         let closed = self.closed_out(ctx);
         if closed.quit {
@@ -425,6 +426,7 @@ impl Explorer {
             self.take_checksums(),
             self.take_reads(ctx),
             self.take_favorites_failed(ctx),
+            browse_reply,
             typed.then(Reply::redraw_all),
         ]
         .into_iter()
@@ -461,8 +463,7 @@ impl Explorer {
             .filter_map(|f| f.parent().map(Path::to_path_buf))
             .collect();
         // A subfolder made or removed outside the window under an open Folders node.
-        let undoing_renames = self.renames_running().next().is_some();
-        let regrown = match undoing_renames {
+        let regrown = match self.undoing_node_renames() {
             true => Vec::new(),
             false => (self.tree_watch.as_mut()).map_or_else(Vec::new, |w| w.take_changed()),
         };

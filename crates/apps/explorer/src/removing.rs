@@ -256,6 +256,19 @@ impl PendingRemoval {
     }
 }
 
+/// Whether one of `renames`, each where an item is and where it goes, moves a folder one of
+/// `places` stands for or one holding it.
+pub(crate) fn renames_a_node<'a>(
+    mut renames: impl Iterator<Item = (&'a Path, &'a Path)>,
+    places: &[Place],
+) -> bool {
+    renames.any(|(at, _)| {
+        places
+            .iter()
+            .any(|p| p.path().is_some_and(|p| p.starts_with(at)))
+    })
+}
+
 impl Explorer {
     /// The renames the Undo or Redo running now puts back, each as where the item is and where
     /// it goes. The watches' reports of what they move wait for its end, which follows them
@@ -266,6 +279,12 @@ impl Explorer {
             Undoable::Rename { from, to, .. } => Some((to.as_path(), from.as_path())),
             _ => None,
         })
+    }
+
+    /// Whether the Undo or Redo running now renames a folder holding a Folders node, whose watch
+    /// refills wait for its end so none closes the node before it follows the new name.
+    pub(crate) fn undoing_node_renames(&self) -> bool {
+        renames_a_node(self.renames_running(), &self.tree_places)
     }
 
     /// Run `p` now, or after the removal running now.

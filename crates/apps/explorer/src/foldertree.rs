@@ -676,10 +676,10 @@ fn server_device(device: &str) -> bool {
 
 /// Folder `from` was renamed or moved to `to`: each node standing for it or a place under it
 /// stands for the place there now ([`Place::renamed`]), so a refill of its parent keeps it, open
-/// or not, with what it holds. True when a node did.
+/// or not, with what it holds. The Desktop's Documents node stays Documents. True when a node did.
 pub fn follow_rename(places: &mut Places, from: &Path, to: &Path) -> bool {
     let mut moved = false;
-    for p in &mut places.at {
+    for p in places.at.iter_mut().filter(|p| **p != Place::Documents) {
         if let Some(there) = p.renamed(from, to) {
             *p = there;
             moved = true;
@@ -2134,5 +2134,18 @@ mod tests {
             &[],
         );
         assert!(places.is_mount(&share));
+    }
+
+    #[test]
+    fn renaming_the_documents_folder_keeps_the_desktops_documents_node() {
+        let docs = Place::Documents.path().expect("a Documents folder");
+        let papers = docs.with_file_name("Papers");
+        let mut places = Places::from(vec![Place::Documents, Place::Folder(docs.join("Notes"))]);
+
+        assert!(follow_rename(&mut places, &docs, &papers));
+        assert_eq!(
+            *places,
+            [Place::Documents, Place::Folder(papers.join("Notes"))]
+        );
     }
 }

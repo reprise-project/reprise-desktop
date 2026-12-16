@@ -152,3 +152,72 @@ fn a_retreed_chain_keeps_its_open_submenu_and_lit_rows() {
     assert_eq!(p.depth(), 1, "a row no longer a submenu closes its level");
     assert_eq!(p.hovered(), Some(2));
 }
+
+#[test]
+fn a_retreed_menu_keeps_its_lit_row_among_rows_of_one_label_and_drops_it_once_greyed() {
+    let theme = wide_theme();
+    let text = TextRenderer::load(&FontConfig::default());
+    let cx = nested_ctx(&theme, &text);
+    let rows = |second: bool| {
+        MenuTree::flat(vec![
+            MenuItem::item("&Open"),
+            MenuItem::item("Disk"),
+            MenuItem::item("Disk").enabled(second),
+            MenuItem::item("R&efresh"),
+        ])
+    };
+    let t = rows(true);
+    let mut p = PopupMenu::open(&t, (100, 50), &cx, true);
+    p.key(&t, MenuKey::Down, &cx);
+    p.key(&t, MenuKey::Down, &cx);
+    assert_eq!(p.hovered(), Some(2));
+
+    p.retree(&t, &cx);
+    assert_eq!(p.hovered(), Some(2), "the second Disk stays lit");
+    p.retree(&rows(false), &cx);
+    assert_eq!(p.hovered(), None, "a row greyed since is no longer lit");
+}
+
+#[test]
+fn a_retreed_submenu_closes_once_its_row_greys() {
+    let theme = wide_theme();
+    let text = TextRenderer::load(&FontConfig::default());
+    let cx = nested_ctx(&theme, &text);
+    let t = nested_tree();
+    let mut p = PopupMenu::open(&t, (100, 50), &cx, true);
+    p.key(&t, MenuKey::Down, &cx);
+    p.key(&t, MenuKey::Right, &cx);
+    assert_eq!(p.depth(), 2);
+
+    let mut greyed = t.clone();
+    greyed.items[1] = greyed.items[1].clone().enabled(false);
+    p.retree(&greyed, &cx);
+    assert_eq!(p.depth(), 1);
+}
+
+#[test]
+fn a_retreed_submenu_follows_its_row_moved_by_a_row_above_it() {
+    let theme = wide_theme();
+    let text = TextRenderer::load(&FontConfig::default());
+    let cx = nested_ctx(&theme, &text);
+    let t = nested_tree();
+    let mut p = PopupMenu::open(&t, (100, 50), &cx, true);
+    p.key(&t, MenuKey::Down, &cx);
+    p.key(&t, MenuKey::Right, &cx);
+    assert_eq!(p.depth(), 2);
+
+    let mut more = t.clone();
+    more.items.insert(0, MenuItem::item("&Open"));
+    more.children.insert(0, None);
+    p.retree(&more, &cx);
+    let mut fresh = PopupMenu::open(&more, (100, 50), &cx, true);
+    fresh.key(&more, MenuKey::Down, &cx);
+    fresh.key(&more, MenuKey::Down, &cx);
+    fresh.key(&more, MenuKey::Right, &cx);
+    assert_eq!(p.depth(), 2, "the submenu stays open");
+    assert_eq!(
+        p.levels()[1].origin,
+        fresh.levels()[1].origin,
+        "beside its row, as a submenu opened there"
+    );
+}

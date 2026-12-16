@@ -680,7 +680,13 @@ impl Explorer {
             },
             Command::NodeProperties => match self.subject_folder() {
                 Some((path, name)) => self.open_properties(&path, &name, &name, ctx),
-                None if self.node_subject == Some(Place::RecycleBin) => self.open_bin_props(ctx),
+                None if self
+                    .node_subject
+                    .as_ref()
+                    .is_some_and(|(p, _)| *p == Place::RecycleBin) =>
+                {
+                    self.open_bin_props(ctx)
+                }
                 None => Reply::none(),
             },
             Command::SelectAll => {

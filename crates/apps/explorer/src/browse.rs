@@ -476,8 +476,9 @@ impl Explorer {
                 match self.read_job(ctx, rename) {
                     Ok(done) => {
                         let taken = self.renamed(&mut b, &from, p, done, ctx);
-                        let press = press.filter(|_| taken);
-                        return self.put_back_then(b, Reply::redraw_all(), press, ctx);
+                        let press = press.filter(|_| taken.is_some());
+                        let reply = Reply::redraw_all().and(taken.unwrap_or_default());
+                        return self.put_back_then(b, reply, press, ctx);
                     }
                     Err(job) => {
                         b.making = Some(Making::Rename { from, path: p, job });
@@ -595,9 +596,11 @@ impl Explorer {
     }
 
     /// Lands the picker writes its Cancel or Accept left on disk ([`Explorer::browse_left`]): their
-    /// undo entries and the Folders pane. True when one did.
-    fn take_browse_left(&mut self, ctx: &mut Ctx) -> bool {
+    /// undo entries and the Folders pane. Some when one did, with what a view moved by a rename
+    /// replies.
+    fn take_browse_left(&mut self, ctx: &mut Ctx) -> Option<Reply> {
         let mut landed = false;
+        let mut reply = Reply::none();
         for making in std::mem::take(&mut self.browse_left) {
             match making {
                 Making::New { under, at, job } => match job.take() {
@@ -611,8 +614,9 @@ impl Explorer {
                 },
                 Making::Rename { from, path, job } => match job.take() {
                     Some(Renamed::Done(to, id, _)) => {
-                        // Landing redraws every window, the view's move included.
-                        let _ = self.after_rename(&from, &to, id, ctx);
+                        if let Some(moved) = self.after_rename(&from, &to, id, ctx) {
+                            reply = reply.and(moved);
+                        }
                     }
                     Some(Renamed::Refused(text)) => {
                         log::warn!("explorer: naming {} failed: {text}", from.display())
@@ -626,11 +630,12 @@ impl Explorer {
             }
             landed = true;
         }
-        landed
+        landed.then_some(reply)
     }
 
     /// Picks the folder renamed from `from` (the node at `path` when asked) under its new name,
-    /// or keeps the refusal for the error box; false for a refusal.
+    /// or keeps the refusal for the error box; None for a refusal, else what a view the rename
+    /// moved replies.
     fn renamed(
         &mut self,
         b: &mut Browse,
@@ -638,13 +643,13 @@ impl Explorer {
         path: reprisekit::controls::treeview::Path,
         done: Renamed,
         ctx: &mut Ctx,
-    ) -> bool {
+    ) -> Option<Reply> {
         let old = from
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default();
         let (to, id, kids) = match done {
-            Renamed::Kept => return true,
+            Renamed::Kept => return Some(Reply::none()),
             Renamed::Refused(text) => {
                 log::warn!("explorer: naming {} failed: {text}", from.display());
                 self.wear_error_icon(ctx);
@@ -654,7 +659,7 @@ impl Explorer {
                     rename: Some((path, old)),
                     shown: Shown::default(),
                 }));
-                return false;
+                return None;
             }
             Renamed::Done(to, id, kids) => (to, id, kids),
         };
@@ -700,10 +705,9 @@ impl Explorer {
                 b.bf.tree.follow(&lay.tree);
             }
         }
-        // The picker's reply redraws every window, the view's move included.
-        let _ = self.after_rename(from, &to, id, ctx);
+        let moved = self.after_rename(from, &to, id, ctx);
         self.sync_browse_buttons(b, ctx);
-        true
+        Some(moved.unwrap_or_default())
     }
 
     /// Judges the picker's buttons for a new pick on a listing thread ([`Browse::judge`]).
@@ -800,8 +804,8 @@ impl Explorer {
 
     /// Takes the picker's reads that landed after their wait: the walk to the items' folder,
     /// opened nodes, the pick's judging and a Make New Folder or rename, a closed picker's too.
-    /// True when one did.
-    pub(crate) fn take_browse(&mut self, ctx: &mut Ctx) -> bool {
+    /// Some when one did, with what a view moved by a rename replies.
+    pub(crate) fn take_browse(&mut self, ctx: &mut Ctx) -> Option<Reply> {
         let left = self.take_browse_left(ctx);
         let Some(Dialog::Browse(mut b)) = self.take_up_if(|d| matches!(d, Dialog::Browse(_)))
         else {
@@ -816,7 +820,8 @@ impl Explorer {
             portable: &self.portable,
             archives: None,
         };
-        let mut landed = left;
+        let mut landed = left.is_some();
+        let mut reply = left.unwrap_or_default();
         if let Some(read) = b.walking.as_ref().and_then(|(_, job)| job.take())
             && let Some((here, _)) = b.walking.take()
         {
@@ -872,22 +877,24 @@ impl Explorer {
             Some(Making::New { under, at, job }) => match job.take() {
                 Some(made) => {
                     self.new_folder_landed(b, &under, &at, made, ctx);
-                    return true;
+                    return Some(reply);
                 }
                 None => b.making = Some(Making::New { under, at, job }),
             },
             Some(Making::Rename { from, path, job }) => match job.take() {
                 Some(done) => {
-                    self.renamed(&mut b, &from, path, done, ctx);
+                    if let Some(moved) = self.renamed(&mut b, &from, path, done, ctx) {
+                        reply = reply.and(moved);
+                    }
                     self.put_back(Dialog::Browse(b));
-                    return true;
+                    return Some(reply);
                 }
                 None => b.making = Some(Making::Rename { from, path, job }),
             },
             None => {}
         }
         self.put_back(Dialog::Browse(b));
-        landed
+        landed.then_some(reply)
     }
 
     fn refused_up(&self) -> Option<&Refused> {

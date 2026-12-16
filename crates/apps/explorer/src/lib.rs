@@ -481,9 +481,10 @@ pub struct Explorer {
     pub paste: Option<fileops::PasteTo>,
     /// The folder or launcher the item menu was opened on, for its Paste.
     pub menu_paste: Option<fileops::PasteTo>,
-    /// The Folders tree node the tree menu opened on, or a file key was pressed on: a refill can
-    /// move the selection to its parent before the row is picked ([`Explorer::subject_folder`]).
-    pub node_subject: Option<Place>,
+    /// The place and path of the Folders tree node the tree menu opened on, or a file key was
+    /// pressed on: a refill can move the selection to its parent before the row is picked
+    /// ([`Explorer::subject_node`]).
+    pub node_subject: Option<(Place, Vec<usize>)>,
     /// What the Folders tree menu up waits on ([`Explorer::take_node_menu_reads`]).
     node_reads: Option<tree::NodeMenuReads>,
     /// Where an asked-for text paste goes ([`Explorer::paste_text`]).
@@ -707,6 +708,10 @@ pub struct Explorer {
     /// while set, the listing waits for none of them.
     #[cfg(test)]
     pub(crate) held_trees: Option<Arc<std::sync::RwLock<()>>>,
+    /// How often the window waited on a read ([`Explorer::list_wait`]), for a test of an action
+    /// that waits on none.
+    #[cfg(test)]
+    pub(crate) waits: std::cell::Cell<usize>,
     /// Image sizes by path, from the thumbnail worker or a header read
     /// ([`Explorer::read_dims`]). They survive a sort and a refresh and feed the
     /// Tiles detail line, the infotip and the Details pane.
@@ -1265,6 +1270,8 @@ impl Explorer {
             held_listings: None,
             #[cfg(test)]
             held_trees: None,
+            #[cfg(test)]
+            waits: Default::default(),
             image_dims: HashMap::new(),
             pictures: HashMap::new(),
             picture_folders: HashMap::new(),
