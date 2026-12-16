@@ -139,7 +139,11 @@ impl State {
                 if button != BTN_LEFT {
                     return;
                 }
-                match crate::taskbar::press_timing(pinned) {
+                let group = self
+                    .bar(tree)
+                    .and_then(|b| b.slots.get(i))
+                    .is_some_and(|s| s.windows.len() > 1);
+                match crate::taskbar::press_timing(pinned, group) {
                     crate::taskbar::PressTiming::OnRelease => {
                         let p = self.pointer_location();
                         let held = self.bar(tree).and_then(|b| {
@@ -315,7 +319,7 @@ impl State {
                     return;
                 };
                 let moved = (along - along0).abs() >= DRAG_PX;
-                if !crate::taskbar::press_drags(dragging, moved) {
+                if !crate::taskbar::press_drags(self.config.taskbar.pinned, dragging, moved) {
                     return;
                 }
                 let button = self.row_drag(tree, button, at);

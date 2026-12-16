@@ -1264,3 +1264,58 @@ fn a_font_landing_draws_the_whole_bar_again() {
         "the bar as a full draw gives it"
     );
 }
+
+#[test]
+fn a_task_button_released_off_itself_does_nothing_and_released_on_it_clicks() {
+    let mut config = crate::config::Config::parse("[appearance]\ninterface = \"blue\"\n").unwrap();
+    config.remember_windows = false;
+    let mut h = crate::harness::Harness::with_config(config);
+    h.output("TEST-1", 1024, 768);
+    let mut c = h.connect();
+    let one = h.map_toplevel(&mut c, "one", 300, 200).id;
+    let two = h.map_toplevel(&mut c, "two", 300, 200).id;
+    h.state.finish_window_anims();
+    h.state.redraw_taskbars();
+    let centre = |r: Rect| (f64::from(r.x + r.width / 2), f64::from(r.y + r.height / 2));
+    let at = centre(h.state.task_button_rect(two).expect("two's button"));
+    let other = centre(h.state.task_button_rect(one).expect("one's button"));
+    let bar = &h.state.bars[0];
+    let pager = bar.layout.pager[1];
+    let shown = h.state.bar_drawn(&bar.output).shown;
+    let pager = (
+        f64::from(shown.x + pager.x + 2),
+        f64::from(shown.y + pager.y + 2),
+    );
+    let drag_off = |h: &mut crate::harness::Harness, to: (f64, f64)| {
+        h.pointer_to(at.0, at.1);
+        h.button(crate::harness::LEFT, true);
+        h.pointer_to(to.0, to.1);
+        h.button(crate::harness::LEFT, false);
+    };
+    assert_eq!(h.state.active_task_window(), Some(two));
+    for to in [pager, other, (900.0, 600.0)] {
+        drag_off(&mut h, to);
+        assert!(
+            !h.state.win(two).unwrap().minimized,
+            "released at {to:?}: still up"
+        );
+        assert_eq!(
+            h.state.active_task_window(),
+            Some(two),
+            "released at {to:?}"
+        );
+    }
+    h.click(at.0, at.1);
+    assert!(
+        h.state.win(two).unwrap().minimized,
+        "a click minimizes the active window"
+    );
+    drag_off(&mut h, (900.0, 600.0));
+    assert!(
+        h.state.win(two).unwrap().minimized,
+        "a drag off leaves it minimized"
+    );
+    h.click(at.0, at.1);
+    assert!(!h.state.win(two).unwrap().minimized, "a click restores it");
+    assert_eq!(h.state.active_task_window(), Some(two));
+}

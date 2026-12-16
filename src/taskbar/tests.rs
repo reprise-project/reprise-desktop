@@ -1133,9 +1133,11 @@ fn a_drop_in_place_moves_nothing() {
 }
 
 #[test]
-fn with_pins_every_task_button_acts_on_release_and_without_on_press() {
-    assert_eq!(press_timing(true), PressTiming::OnRelease);
-    assert_eq!(press_timing(false), PressTiming::OnPress);
+fn a_task_button_acts_on_release_and_only_an_unpinned_group_on_press() {
+    assert_eq!(press_timing(true, false), PressTiming::OnRelease);
+    assert_eq!(press_timing(true, true), PressTiming::OnRelease);
+    assert_eq!(press_timing(false, false), PressTiming::OnRelease);
+    assert_eq!(press_timing(false, true), PressTiming::OnPress);
 }
 
 /// A held button is found again by its window or pin after the row is laid out anew.
@@ -1628,10 +1630,11 @@ fn a_held_dialog_button_is_found_by_its_dialog() {
 }
 
 #[test]
-fn any_task_button_drags_once_moved() {
-    assert!(press_drags(false, true));
-    assert!(!press_drags(false, false), "not moved yet");
-    assert!(press_drags(true, false), "a drag stays one");
+fn with_pins_any_task_button_drags_once_moved() {
+    assert!(press_drags(true, false, true));
+    assert!(!press_drags(true, false, false), "not moved yet");
+    assert!(press_drags(true, true, false), "a drag stays one");
+    assert!(!press_drags(false, false, true), "no drag without pins");
 }
 
 #[test]
