@@ -1082,6 +1082,15 @@ pub fn remote_desktop(
             &tr!("pages-system-replace-it"),
         ),
     ]);
+    if machine.is_none() {
+        items.push(Item::label_at(
+            "sign_in_note",
+            X,
+            461 + dy,
+            a.w,
+            &tr!("pages-system-clients-sign-in-with-tls"),
+        ));
+    }
     let mut page = Form::new(items);
     show_remote(&mut page, status, enabled, None, None, machine);
     page

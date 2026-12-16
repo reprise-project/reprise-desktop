@@ -1384,6 +1384,26 @@ fn a_page_rebuilt_with_other_controls_reports_its_own_keys() {
     assert_eq!(keys_of(&remote_desktop(Area::MIN, None, false, None)), mine);
 }
 
+#[test]
+fn the_remote_desktop_page_says_how_clients_sign_in() {
+    let note = |f: &form::Form| {
+        f.item("sign_in_note").map(|i| match &i.control {
+            form::Control::Label { text, .. } => text.clone(),
+            c => panic!("a label, not {c:?}"),
+        })
+    };
+    assert_eq!(
+        note(&remote_desktop(Area::MIN, None, false, None)).as_deref(),
+        Some("Clients sign in with TLS security and your login password.")
+    );
+    let managed = remote_desktop(Area::MIN, None, false, Some(&Prints::default()));
+    assert_eq!(
+        note(&managed),
+        None,
+        "the login manager's page names the Remote Desktop password"
+    );
+}
+
 /// Every key the field table reads is on a page under one interface or another, so Restore
 /// Defaults reaches it.
 #[test]

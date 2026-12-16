@@ -260,8 +260,8 @@ fn at_200_percent_a_window_shorter_than_the_sheet_keeps_its_buttons_in_it() {
             // by no more than the row (below). The Effects page's list of motion checks, the
             // Advanced page's rows under its three groups, Text and Keys' High Contrast
             // shortcut under its four groups, Login Manager's Remote Logins group, the File
-            // types list's rows and the Taskbar page's Start button rows may scroll down under
-            // every interface.
+            // types list's rows, the Taskbar page's Start button rows and Remote Desktop's
+            // sign-in line may scroll down under every interface.
             let scrolls = [
                 Page::Taskbar,
                 Page::Effects,
@@ -269,6 +269,7 @@ fn at_200_percent_a_window_shorter_than_the_sheet_keeps_its_buttons_in_it() {
                 Page::TextKeys,
                 Page::LoginManager,
                 Page::DefaultPrograms,
+                Page::RemoteDesktop,
             ];
             match l.bar {
                 Some(bar) if scrolls.contains(&pg) => {
