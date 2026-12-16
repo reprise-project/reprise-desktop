@@ -2529,7 +2529,7 @@ fn shift_delete_asks_then_deletes_for_good_and_a_failure_says_why() {
         asked(&mut h, &mut dlg, &mut icons),
         (
             "Confirm File Delete".to_string(),
-            "Are you sure you want to delete 'a.txt'?".to_string()
+            "Are you sure you want to permanently delete 'a.txt'?".to_string()
         ),
         "Shift+Delete asks to delete for good"
     );
@@ -2609,7 +2609,7 @@ fn delete_asks_before_deleting_for_good_what_the_recycle_bin_cannot_take() {
     send(&mut h, &mut dlg, &delete);
     assert_eq!(
         asked(&mut h, &mut dlg, &mut icons).1,
-        "Are you sure you want to delete 'now.txt'?",
+        "Are you sure you want to permanently delete 'now.txt'?",
         "a bin set to delete at once asks to delete for good"
     );
 }

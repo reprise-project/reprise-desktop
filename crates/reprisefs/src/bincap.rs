@@ -807,10 +807,50 @@ impl ConfirmKind {
     }
 }
 
+/// How a delete prompt's question words what Yes does.
+#[derive(Clone, Copy)]
+enum Wording {
+    Recycle,
+    /// Removes, saying no more: some items go to a Recycle Bin, or Undo may bring them back.
+    Remove,
+    /// Removes for good, and says "permanently".
+    ForGood,
+}
+
+/// A delete prompt's caption over items of `kind`.
+fn delete_title(kind: ConfirmKind) -> String {
+    match kind {
+        ConfirmKind::File => tr!("delete-file-title"),
+        ConfirmKind::Folder => tr!("delete-folder-title"),
+        ConfirmKind::Multiple => tr!("delete-multiple-title"),
+    }
+}
+
+/// A delete prompt's question over `count` items of `kind`, `name` being the lone item's.
+fn delete_question(kind: ConfirmKind, name: &str, count: usize, wording: Wording) -> String {
+    match (kind, wording) {
+        (ConfirmKind::File, Wording::Recycle) => tr!("delete-file-recycle", name = name),
+        (ConfirmKind::File, Wording::Remove) => tr!("delete-file-erase", name = name),
+        (ConfirmKind::File, Wording::ForGood) => tr!("delete-file-erase-for-good", name = name),
+        (ConfirmKind::Folder, Wording::Recycle) => tr!("delete-folder-recycle", name = name),
+        (ConfirmKind::Folder, Wording::Remove) => tr!("delete-folder-erase", name = name),
+        (ConfirmKind::Folder, Wording::ForGood) => {
+            tr!("delete-folder-erase-for-good", name = name)
+        }
+        (ConfirmKind::Multiple, Wording::Recycle) => {
+            tr!("delete-multiple-recycle", count = count)
+        }
+        (ConfirmKind::Multiple, Wording::Remove) => tr!("delete-multiple-erase", count = count),
+        (ConfirmKind::Multiple, Wording::ForGood) => {
+            tr!("delete-multiple-erase-for-good", count = count)
+        }
+    }
+}
+
 /// The caption and question of a delete prompt over `count` items of
 /// `kind`, `name` being the lone item's. `erase` removes rather than
-/// recycles and says so; `no_bin` leads with which items cannot go to a
-/// Recycle Bin, and when none can the question says "permanently".
+/// recycles; unless some items still go to a Recycle Bin the question says
+/// "permanently". `no_bin` leads with which items cannot go to a Recycle Bin.
 pub fn delete_prompt(
     kind: ConfirmKind,
     name: &str,
@@ -818,54 +858,25 @@ pub fn delete_prompt(
     erase: bool,
     no_bin: BinLack,
 ) -> (String, String) {
-    let (title, question) = match (kind, erase) {
-        (ConfirmKind::File, false) => (
-            tr!("delete-file-title"),
-            tr!("delete-file-recycle", name = name),
-        ),
-        (ConfirmKind::File, true) => (
-            tr!("delete-file-title"),
-            tr!("delete-file-erase", name = name),
-        ),
-        (ConfirmKind::Folder, false) => (
-            tr!("delete-folder-title"),
-            tr!("delete-folder-recycle", name = name),
-        ),
-        (ConfirmKind::Folder, true) => (
-            tr!("delete-folder-title"),
-            tr!("delete-folder-erase", name = name),
-        ),
-        (ConfirmKind::Multiple, false) => (
-            tr!("delete-multiple-title"),
-            tr!("delete-multiple-recycle", count = count),
-        ),
-        (ConfirmKind::Multiple, true) => (
-            tr!("delete-multiple-title"),
-            tr!("delete-multiple-erase", count = count),
-        ),
+    let wording = match (erase, no_bin) {
+        (_, BinLack::All) => Wording::ForGood,
+        (false, _) => Wording::Recycle,
+        (true, BinLack::Some(_)) => Wording::Remove,
+        (true, BinLack::None) => Wording::ForGood,
     };
-    let (lead, question) = match (no_bin, kind) {
+    let (title, question) = (
+        delete_title(kind),
+        delete_question(kind, name, count, wording),
+    );
+    let lead = match (no_bin, kind) {
         (BinLack::None, _) => return (title, question),
-        (BinLack::Some(erased), _) => (
-            tr!(
-                "delete-no-bin-some",
-                erased = erased,
-                kept = count.saturating_sub(erased)
-            ),
-            question,
+        (BinLack::Some(erased), _) => tr!(
+            "delete-no-bin-some",
+            erased = erased,
+            kept = count.saturating_sub(erased)
         ),
-        (BinLack::All, ConfirmKind::File) => (
-            tr!("delete-no-bin-one"),
-            tr!("delete-file-erase-for-good", name = name),
-        ),
-        (BinLack::All, ConfirmKind::Folder) => (
-            tr!("delete-no-bin-one"),
-            tr!("delete-folder-erase-for-good", name = name),
-        ),
-        (BinLack::All, ConfirmKind::Multiple) => (
-            tr!("delete-no-bin-all"),
-            tr!("delete-multiple-erase-for-good", count = count),
-        ),
+        (BinLack::All, ConfirmKind::File | ConfirmKind::Folder) => tr!("delete-no-bin-one"),
+        (BinLack::All, ConfirmKind::Multiple) => tr!("delete-no-bin-all"),
     };
     (
         title,
@@ -886,7 +897,10 @@ pub fn zip_delete_prompt(
     count: usize,
     no_undo: Option<&crate::zipwrite::NoUndo>,
 ) -> (String, String) {
-    let (title, question) = delete_prompt(kind, name, count, true, BinLack::None);
+    let (title, question) = (
+        delete_title(kind),
+        delete_question(kind, name, count, Wording::Remove),
+    );
     let Some(no_undo) = no_undo else {
         return (title, question);
     };
@@ -1212,7 +1226,10 @@ mod tests {
     #[test]
     fn a_delete_prompt_over_1234_items_prints_no_digit_group() {
         let (_, text) = delete_prompt(ConfirmKind::Multiple, "", 1234, true, BinLack::None);
-        assert_eq!(text, "Are you sure you want to delete these 1234 items?");
+        assert_eq!(
+            text,
+            "Are you sure you want to permanently delete these 1234 items?"
+        );
     }
 
     #[test]
@@ -1233,7 +1250,7 @@ mod tests {
             p(File, "notes.txt", 1, true, BinLack::None),
             (
                 "Confirm File Delete",
-                "Are you sure you want to delete 'notes.txt'?",
+                "Are you sure you want to permanently delete 'notes.txt'?",
             ),
         );
         same(
@@ -1248,7 +1265,8 @@ mod tests {
             p(Folder, "Reports", 1, true, BinLack::None),
             (
                 "Confirm Folder Delete",
-                "Are you sure you want to remove the folder 'Reports' and all its contents?",
+                "Are you sure you want to permanently remove the folder 'Reports' and all its \
+                 contents?",
             ),
         );
         same(
@@ -1262,7 +1280,7 @@ mod tests {
             p(Multiple, "", 4, true, BinLack::None),
             (
                 "Confirm Multiple File Delete",
-                "Are you sure you want to delete these 4 items?",
+                "Are you sure you want to permanently delete these 4 items?",
             ),
         );
         same(

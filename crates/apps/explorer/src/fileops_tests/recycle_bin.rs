@@ -489,7 +489,7 @@ fn the_empty_bin_prompt_counts_the_bin() {
     match ex.dialog() {
         Some(Dialog::Confirm(c)) => assert_eq!(
             c.text.replace('\n', " "),
-            "Are you sure you want to delete these 3 items?"
+            "Are you sure you want to permanently delete these 3 items?"
         ),
         other => panic!("no confirm box: {:?}", other.is_some()),
     }
