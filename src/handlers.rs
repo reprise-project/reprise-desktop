@@ -315,7 +315,7 @@ impl XdgShellHandler for State {
     /// client grabbing the pointer.
     fn move_request(&mut self, surface: ToplevelSurface, _seat: WlSeat, serial: Serial) {
         if let Some(w) = self.held_by(&surface, serial) {
-            self.begin_move(w, true);
+            self.begin_client_move(w);
         }
     }
 

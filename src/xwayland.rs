@@ -1358,7 +1358,7 @@ impl XwmHandler for State {
         if let Some(w) = self.mapped_x11(&window)
             && self.x11_grab_allowed(w)
         {
-            self.begin_move(w, true);
+            self.begin_client_move(w);
         }
     }
 

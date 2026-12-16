@@ -296,6 +296,8 @@ pub struct State {
     pub caption_clicks: DoubleClick<(WindowId, FrameHit)>,
     /// The pointer at the last button press.
     pub press_at: (f64, f64),
+    /// The window the last button press landed on and its origin then.
+    pub press_on: Option<(WindowId, (i32, i32))>,
     pub buttons_down: u32,
     /// The buttons the seat was told went down and not yet up.
     pub seat_buttons: Vec<u32>,
@@ -852,6 +854,7 @@ impl State {
             interaction: Interaction::Idle,
             caption_clicks: DoubleClick::default(),
             press_at: (0.0, 0.0),
+            press_on: None,
             buttons_down: 0,
             seat_buttons: Vec::new(),
             commit_buttons: Vec::new(),
