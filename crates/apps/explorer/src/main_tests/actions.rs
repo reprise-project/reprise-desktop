@@ -955,6 +955,107 @@ fn a_file_dialog_shows_the_pins_explorer_reads() {
     assert_eq!(dlg.places().last().map(|p| p.label.as_str()), Some("Work"));
 }
 
+/// The tree folder menu's rows take the node's folder, not the file selected in the view.
+#[test]
+fn the_tree_folder_menus_rows_take_the_node() {
+    use reprisefs::itemmenu::Verb;
+    use reprisefs::progress::Decision;
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let sub = dir.path().join("Reports");
+    std::fs::create_dir(&sub).expect("mkdir");
+    std::fs::write(sub.join("q1.txt"), "1").expect("write");
+    std::fs::write(dir.path().join("a.txt"), "1").expect("write");
+    let mut ctx = test_ctx();
+    let here = Place::Folder(dir.path().to_path_buf());
+    let mut ex = test_explorer(here, &mut ctx);
+    ex.folders.show_hidden = true;
+    ex.sv
+        .selection
+        .set_only(ex.index_of(&dir.path().join("a.txt")));
+    ex.build_tree(&mut ctx);
+    // A job's landing lists the view's folder again and the tree follows it, so each row is
+    // picked from a menu opened on Reports anew.
+    let menu_on_reports = |ex: &mut Explorer, ctx: &mut Ctx| {
+        ex.tree_follow(&Place::Folder(sub.clone()), ctx);
+        ex.node_menu(ctx);
+    };
+    menu_on_reports(&mut ex, &mut ctx);
+
+    let r = ex.run(Command::Node(Verb::CopyAsPath), &mut ctx);
+    let path = reprisefs::ops::shell_paths([sub.as_path()]);
+    assert_eq!(r.copy, Some(path));
+    let r = ex.run(Command::Node(Verb::Paste), &mut ctx);
+    assert!(r.paste_files || r.paste_image, "the clipboard is asked for");
+    assert!(
+        matches!(&ex.paste, Some(crate::fileops::PasteTo::Folder(d)) if *d == sub),
+        "the paste goes into Reports"
+    );
+    let zip_row = (ex.send_to.iter())
+        .position(|r| r.dest == reprisefs::sendto::SendTo::Zip)
+        .expect("Send To's zip row");
+    for cmd in [Command::Node(Verb::Compress), Command::NodeSendTo(zip_row)] {
+        menu_on_reports(&mut ex, &mut ctx);
+        ex.run(cmd.clone(), &mut ctx);
+        // The zip is named on a read of the folder, and starts once it lands.
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while ex.extracting.is_none() {
+            assert!(std::time::Instant::now() < until, "{cmd:?} starts a zip");
+            std::thread::sleep(std::time::Duration::from_millis(2));
+            let _ = ex.take_reads(&mut ctx);
+        }
+        ex.finish_extracts(Decision::Abort, &mut ctx);
+    }
+    for zip in ["Reports.zip", "Reports (2).zip"] {
+        let listed = std::process::Command::new("bsdtar")
+            .arg("-tf")
+            .arg(dir.path().join(zip))
+            .output()
+            .expect("bsdtar runs");
+        let listed = String::from_utf8_lossy(&listed.stdout);
+        assert_eq!(listed, "Reports/\nReports/q1.txt\n", "{zip} holds Reports");
+    }
+    assert!(
+        !dir.path().join("a.zip").exists(),
+        "the view's a.txt is not zipped"
+    );
+    menu_on_reports(&mut ex, &mut ctx);
+    ex.run(Command::Node(Verb::CreateShortcut), &mut ctx);
+    ex.finish_puts(&mut ctx);
+    let made: Vec<String> = (std::fs::read_dir(dir.path()).expect("read").flatten())
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .filter(|n| !n.ends_with(".zip") && n != "a.txt" && n != "Reports")
+        .collect();
+    assert_eq!(made.len(), 1, "one shortcut to Reports beside it: {made:?}");
+}
+
+/// A tree menu row acts on the node the menu opened on: once a refill moved the selection to its
+/// parent, it does nothing.
+#[test]
+fn a_tree_menu_row_does_nothing_once_its_node_lost_the_selection() {
+    use reprisefs::itemmenu::Verb;
+    let _guard = reprisebus::mutex::lock(&crate::tests::TRASH_ENV);
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let sub = dir.path().join("Reports");
+    std::fs::create_dir(&sub).expect("mkdir");
+    let mut ctx = test_ctx();
+    let here = Place::Folder(dir.path().to_path_buf());
+    let mut ex = test_explorer(here.clone(), &mut ctx);
+    ex.folders.show_hidden = true;
+    ex.build_tree(&mut ctx);
+    ex.tree_follow(&Place::Folder(sub.clone()), &mut ctx);
+    ex.node_menu(&mut ctx);
+    ex.tree.selected = ex.tree_path_of(&here);
+    assert!(ex.node_folder().is_some(), "the parent is a plain folder");
+
+    let r = ex.run(Command::Node(Verb::CopyAsPath), &mut ctx);
+    assert_eq!(r.copy, None);
+    let r = ex.run(Command::NodeCopy, &mut ctx);
+    assert!(r.copy_files.is_none());
+    ex.run(Command::NodeDelete, &mut ctx);
+    assert!(ex.dialog().is_none(), "Delete asks about nothing");
+    assert!(dir.path().exists() && sub.exists());
+}
+
 /// Documents, Home and a plain folder's nodes pin from the tree menu; Computer and the Recycle
 /// Bin are not folders and have no pin row.
 #[test]
@@ -970,8 +1071,8 @@ fn the_tree_menu_pins_and_unpins_a_nodes_folder() {
     ex.pins = Some(pins);
     ex.build_tree(&mut ctx);
     ex.tree_follow(&here, &mut ctx);
-    let pin_row = |ex: &Explorer| {
-        let m = ex.node_menu();
+    let pin_row = |ex: &mut Explorer, ctx: &mut Ctx| {
+        let (m, _) = ex.node_menu(ctx);
         (0..m.items().len()).find_map(|i| match m.command(&[i]) {
             Command::NodePin(pin) => Some(pin),
             _ => None,
@@ -996,19 +1097,23 @@ fn the_tree_menu_pins_and_unpins_a_nodes_folder() {
     };
     for place in [Place::Computer, Place::RecycleBin] {
         select(&mut ex, &place);
-        assert_eq!(pin_row(&ex), None, "{place:?} has no pin row");
+        assert_eq!(pin_row(&mut ex, &mut ctx), None, "{place:?} has no pin row");
     }
     for place in [Place::Documents, Place::Home, here] {
         let Some(folder) = place.path() else {
             continue;
         };
         select(&mut ex, &place);
-        assert_eq!(pin_row(&ex), Some(true), "{place:?}: Pin to Places");
+        assert_eq!(
+            pin_row(&mut ex, &mut ctx),
+            Some(true),
+            "{place:?}: Pin to Places"
+        );
         ex.run(Command::NodePin(true), &mut ctx);
         written(&ex);
         assert_eq!(marks(), std::slice::from_ref(&folder), "{place:?} pinned");
         let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
-        while pin_row(&ex) != Some(false) {
+        while pin_row(&mut ex, &mut ctx) != Some(false) {
             assert!(
                 std::time::Instant::now() < end,
                 "{place:?}: Unpin from Places"
@@ -1018,7 +1123,7 @@ fn the_tree_menu_pins_and_unpins_a_nodes_folder() {
         ex.run(Command::NodePin(false), &mut ctx);
         written(&ex);
         assert_eq!(marks(), Vec::<PathBuf>::new(), "{place:?} unpinned");
-        while pin_row(&ex) != Some(true) {
+        while pin_row(&mut ex, &mut ctx) != Some(true) {
             assert!(std::time::Instant::now() < end, "{place:?}: unpinned");
             std::thread::sleep(std::time::Duration::from_millis(10));
         }

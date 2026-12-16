@@ -17,7 +17,7 @@ use reprisefs::names;
 use reprisefs::ops::DropOp;
 use reprisefs::props::Editor;
 use reprisefs::replace::{self, Answer, Asker, Clash, Step, Verdict};
-use reprisefs::sendto::{self, SendTo};
+use reprisefs::sendto::{self, SendTo, SendToRow};
 use reprisefs::stillfile;
 use reprisefs::undo::{Hold, Undoable};
 use reprisekit::controls::menu::{ContextBitmaps, MenuStyle};
@@ -2132,7 +2132,27 @@ impl Explorer {
         waits: &mut IconWaits,
         ctx: &mut Ctx,
     ) -> Vec<(String, bool, Option<Canvas>)> {
-        self.send_to = self.send_rows(ctx);
+        let rows = self.send_rows(ctx);
+        self.send_menu_rows(rows, waits, ctx)
+    }
+
+    /// [`Explorer::build_send_to`] for the Folders tree's folder node.
+    pub(crate) fn build_node_send_to(
+        &mut self,
+        waits: &mut IconWaits,
+        ctx: &mut Ctx,
+    ) -> Vec<(String, bool, Option<Canvas>)> {
+        let rows = self.send_rows_for(true, ctx);
+        self.send_menu_rows(rows, waits, ctx)
+    }
+
+    fn send_menu_rows(
+        &mut self,
+        rows: Vec<SendToRow>,
+        waits: &mut IconWaits,
+        ctx: &mut Ctx,
+    ) -> Vec<(String, bool, Option<Canvas>)> {
+        self.send_to = rows;
         let px = menu_icon_px(&ctx.theme);
         (self.send_to.iter())
             .map(|r| {
@@ -2143,8 +2163,7 @@ impl Explorer {
             .collect()
     }
 
-    /// A read-only place sends nothing; the zip row runs [`Explorer::compress`]. Copies and
-    /// desktop shortcuts go through [`Explorer::put_all`].
+    /// A read-only place sends nothing; the zip row runs [`Explorer::compress`].
     pub fn send_to(&mut self, i: usize, ctx: &mut Ctx) -> Reply {
         if self.place.read_only() {
             return Reply::none();
@@ -2156,9 +2175,17 @@ impl Explorer {
         if paths.is_empty() {
             return Reply::none();
         }
+        match dest {
+            SendTo::Zip => self.compress(ctx),
+            SendTo::Mail => self.mail(paths, ctx),
+            dest => self.send_paths(dest, paths, ctx),
+        }
+    }
+
+    /// Send To's desktop shortcut, folder or phone `dest` for `paths`; copies and shortcuts go
+    /// through [`Explorer::put_all`]. The zip and mail rows send nothing here.
+    pub(crate) fn send_paths(&mut self, dest: SendTo, paths: Vec<PathBuf>, ctx: &mut Ctx) -> Reply {
         let (dir, op) = match dest {
-            SendTo::Zip => return self.compress(ctx),
-            SendTo::Mail => return self.mail(paths, ctx),
             SendTo::DesktopShortcut => match self.send.desktop() {
                 Some(d) => (d.to_path_buf(), DropOp::Shortcut),
                 None => return Reply::none(),
@@ -2168,6 +2195,7 @@ impl Explorer {
                 sendto::send_to_phone(id, &paths);
                 return Reply::none();
             }
+            SendTo::Zip | SendTo::Mail => return Reply::none(),
         };
         self.put_all(&paths, &dir, &|_| Some(op), false, ctx)
     }

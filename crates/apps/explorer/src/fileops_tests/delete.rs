@@ -21,6 +21,7 @@ fn the_tree_menus_file_rows_take_the_node() {
     ex.build_tree(&mut ctx);
     ex.tree_follow(&Place::Folder(sub.clone()), &mut ctx);
     assert_eq!(ex.node_folder(), Some((sub.clone(), "Reports".to_string())));
+    ex.node_menu(&mut ctx);
 
     let reply = ex.run(Command::NodeCopy, &mut ctx);
     assert_eq!(reply.copy_files.map(|c| c.paths), Some(vec![sub.clone()]));
@@ -185,6 +186,7 @@ fn the_tree_menus_file_rows_skip_a_drive() {
 
     ex.drive_mounts = vec![stick.clone()];
     assert_eq!(ex.node_folder(), None);
+    ex.node_menu(&mut ctx);
     assert!(ex.run(Command::NodeCut, &mut ctx).copy_files.is_none());
     ex.run(Command::NodeDelete, &mut ctx);
     assert!(ex.dialog().is_none(), "Delete opens no confirm box");

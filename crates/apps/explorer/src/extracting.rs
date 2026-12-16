@@ -321,19 +321,13 @@ impl Explorer {
         Reply::none()
     }
 
-    /// `--zip`: Send To > Compressed (zipped) Folder on `paths` with no folder window, the zip
-    /// named past what their folder holds, read off the loop.
+    /// `--zip`, and Compress to and Send To's zip on a Folders tree node: a zip of `paths` with
+    /// no listing of their folder, named past what it holds, read off the loop.
     pub(crate) fn zip_paths(&mut self, paths: Vec<PathBuf>, ctx: &mut Ctx) -> Reply {
         let work = move |_: &reprisefs::deadline::Gate| {
-            let existing: Vec<std::ffi::OsString> =
-                (std::fs::read_dir(paths.first()?.parent()?).ok()?.flatten())
-                    .map(|e| e.file_name())
-                    .collect();
-            let c = compress::target(&paths, compress::one_folder(&paths), |c| {
-                existing.iter().any(|e| e == c)
-            });
+            let c = zip_target(&paths);
             if c.is_none() {
-                log::warn!("explorer: --zip makes no zip of {paths:?}");
+                log::warn!("explorer: no zip of {paths:?}");
             }
             c
         };
@@ -684,4 +678,16 @@ impl Explorer {
             let _ = self.poll_extract(ctx);
         }
     }
+}
+
+/// The zip of `paths`, items of one folder, named past what that folder holds. Reads the folder,
+/// so off the loop.
+pub(crate) fn zip_target(paths: &[PathBuf]) -> Option<Compress> {
+    let existing: Vec<std::ffi::OsString> = (std::fs::read_dir(paths.first()?.parent()?).ok()?)
+        .flatten()
+        .map(|e| e.file_name())
+        .collect();
+    compress::target(paths, compress::one_folder(paths), |c| {
+        existing.iter().any(|e| e == c)
+    })
 }

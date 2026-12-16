@@ -534,8 +534,8 @@ fn open_with_menu(open_with: &[(String, Option<Canvas>)]) -> Menu {
 }
 
 /// Send To: one row per target with its icon, greyed where nothing is
-/// behind it (Desktop without a desktop folder).
-fn send_to_menu(send_to: &[(String, bool, Option<Canvas>)]) -> Menu {
+/// behind it (Desktop without a desktop folder), row `i` running `cmd(i)`.
+fn send_to_menu(send_to: &[(String, bool, Option<Canvas>)], cmd: fn(usize) -> Command) -> Menu {
     let mut m = Menu::default();
     for (i, (name, enabled, icon)) in send_to.iter().enumerate() {
         m.row(
@@ -543,7 +543,7 @@ fn send_to_menu(send_to: &[(String, bool, Option<Canvas>)]) -> Menu {
                 MenuItem::entry(name.as_str()).enabled(*enabled),
                 icon.clone(),
             ),
-            Command::SendTo(i),
+            cmd(i),
         );
     }
     m
@@ -958,7 +958,7 @@ fn push_item_rows(
         };
         match verb {
             Verb::OpenWith => m.sub(item, open_with_menu(open_with)),
-            Verb::SendTo => m.sub(item, send_to_menu(send_to)),
+            Verb::SendTo => m.sub(item, send_to_menu(send_to, Command::SendTo)),
             verb => m.row(item, item_command(verb)),
         }
     }
@@ -1195,25 +1195,14 @@ fn pin_row(m: &mut Menu, pinned: Option<bool>, cmd: fn(bool) -> Command) {
     }
 }
 
-/// The right-click menu of a row in the Folders tree. Its first row is the
-/// node's default action: Collapse, Expand, or greyed when nothing is to show. A node with a
-/// folder behind it pins it as `pinned` says, as [`item_menu`] does. Properties is live for a
-/// plain folder and, with `bin`, for the Recycle Bin's own sheet.
-pub fn tree_menu(
-    expanded: bool,
-    has_children: bool,
-    folder: bool,
-    bin: bool,
-    pinned: Option<bool>,
-) -> Menu {
+/// The right-click menu of a Folders tree node that is not a plain folder ([`tree_folder_menu`]):
+/// its file rows are greyed, and Properties is live with `bin` for the Recycle Bin's own sheet.
+pub fn tree_menu(expanded: bool, has_children: bool, bin: bool, pinned: Option<bool>) -> Menu {
     let mut m = Menu::default();
-    let label = if expanded {
-        tr!("menu-tree-collapse")
-    } else {
-        tr!("menu-tree-expand")
-    };
-    m.row(bold(label, has_children), Command::ToggleNode);
-    m.row(row(tr!("menu-tree-explore"), true), Command::OpenNode);
+    m.row(
+        bold(expand_label(expanded), has_children),
+        Command::ToggleNode,
+    );
     m.row(row(tr!("menu-tree-open"), true), Command::OpenNode);
     pin_row(&mut m, pinned, Command::NodePin);
     m.sep();
@@ -1221,22 +1210,81 @@ pub fn tree_menu(
         row(tr!("menu-tree-sharing-and-security"), false),
         Command::Nothing,
     );
-    m.sub(row(tr!("menu-tree-send-to"), false), send_to_menu(&[]));
+    m.sub(
+        row(tr!("menu-tree-send-to"), false),
+        send_to_menu(&[], Command::NodeSendTo),
+    );
     m.sep();
-    // The file rows act on the node itself, so they are live only for a
-    // plain folder; a shell place or a drive is not a file to cut.
-    m.row(row(tr!("menu-tree-cut"), folder), Command::NodeCut);
-    m.row(row(tr!("menu-tree-copy"), folder), Command::NodeCopy);
+    m.row(row(tr!("menu-tree-cut"), false), Command::NodeCut);
+    m.row(row(tr!("menu-tree-copy"), false), Command::NodeCopy);
     m.sep();
-    m.row(row(tr!("menu-tree-delete"), folder), Command::NodeDelete);
-    // Rename needs the tree's own label editor, which nothing draws yet.
+    m.row(row(tr!("menu-tree-delete"), false), Command::NodeDelete);
     m.row(row(tr!("menu-tree-rename"), false), Command::Nothing);
     m.sep();
     m.row(
-        row(tr!("menu-tree-properties"), folder || bin),
+        row(tr!("menu-tree-properties"), bin),
         Command::NodeProperties,
     );
     m
+}
+
+/// A plain folder's tree menu: Expand or Collapse, then the file list's rows for it acting on the
+/// node. Open in Terminal is left out: Collapse holds its access key.
+pub fn tree_folder_menu(
+    expanded: bool,
+    has_children: bool,
+    state: &MenuState,
+    send_to: &[(String, bool, Option<Canvas>)],
+) -> Menu {
+    let mut m = Menu::default();
+    m.row(
+        bold(expand_label(expanded), has_children),
+        Command::ToggleNode,
+    );
+    let facts = itemmenu::Facts {
+        terminal: false,
+        send_to: !send_to.is_empty(),
+        ..item_facts(state, ItemKind::Folder)
+    };
+    for (item, verb) in itemmenu::rows(&facts) {
+        match verb {
+            None => m.sep(),
+            // The tree's Open already explores the node.
+            Some(Verb::Explore) => {}
+            Some(Verb::Open) => m.row(item.bold(false), Command::OpenNode),
+            Some(Verb::SendTo) => m.sub(item, send_to_menu(send_to, Command::NodeSendTo)),
+            // The tree has no rename box.
+            Some(Verb::Rename) => m.row(item.enabled(false), Command::Nothing),
+            Some(verb) => m.row(item, node_command(verb)),
+        }
+    }
+    m
+}
+
+fn expand_label(expanded: bool) -> String {
+    match expanded {
+        true => tr!("menu-tree-collapse"),
+        false => tr!("menu-tree-expand"),
+    }
+}
+
+/// The command a tree folder menu row's `verb` runs on the node.
+fn node_command(verb: Verb) -> Command {
+    match verb {
+        Verb::Open | Verb::Explore => Command::OpenNode,
+        Verb::Pin(pin) => Command::NodePin(pin),
+        Verb::Cut => Command::NodeCut,
+        Verb::Copy => Command::NodeCopy,
+        Verb::Delete => Command::NodeDelete,
+        Verb::Properties => Command::NodeProperties,
+        Verb::OpenInNewTab
+        | Verb::DiskUsage
+        | Verb::Compress
+        | Verb::Paste
+        | Verb::CopyAsPath
+        | Verb::CreateShortcut => Command::Node(verb),
+        _ => Command::Nothing,
+    }
 }
 
 /// The menu a drop that asks opens (the right button, or a shortcut drag) over

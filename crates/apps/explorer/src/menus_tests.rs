@@ -522,47 +522,104 @@ fn the_context_menus_answer_for_their_submenu_rows() {
 
 #[test]
 fn the_tree_menus_first_row_follows_the_node() {
-    let shut = tree_menu(false, true, true, false, None);
-    assert_eq!(label(shut.items(), 0), "Expand");
-    assert!(enabled(shut.items(), 0));
-    assert_eq!(shut.command(&[0]), Command::ToggleNode);
-    let open = tree_menu(true, true, true, false, None);
-    assert_eq!(label(open.items(), 0), "Collapse");
-    let leaf = tree_menu(false, false, true, false, None);
-    assert!(!enabled(leaf.items(), 0));
+    let s = MenuState::default();
+    for folder in [false, true] {
+        let menu = |expanded, has_children| match folder {
+            false => tree_menu(expanded, has_children, false, None),
+            true => tree_folder_menu(expanded, has_children, &s, &[]),
+        };
+        let shut = menu(false, true);
+        assert_eq!(label(shut.items(), 0), "Expand");
+        assert!(enabled(shut.items(), 0));
+        assert_eq!(shut.command(&[0]), Command::ToggleNode);
+        let open = menu(true, true);
+        assert_eq!(label(open.items(), 0), "Collapse");
+        let leaf = menu(false, false);
+        assert!(!enabled(leaf.items(), 0));
+    }
 }
 
-/// Tree menu rows act on the node, not the view's selection. A node that is
-/// not a plain folder greys the file rows; Rename stays greyed (no tree editor).
+/// Every live row of a menu with its command.
+fn live(m: &Menu) -> Vec<(String, Command)> {
+    (0..m.items().len())
+        .filter(|&i| enabled(m.items(), i))
+        .map(|i| (label(m.items(), i).to_string(), m.command(&[i])))
+        .collect()
+}
+
+/// The tree menu of a node that is not a plain folder greys the file rows; the Recycle Bin's
+/// opens its own sheet.
 #[test]
-fn the_tree_menu_never_acts_on_the_views_selection() {
-    let m = tree_menu(false, true, true, false, None);
-    assert_eq!(label(m.items(), 1), "Explore");
-    assert_eq!(m.command(&[1]), Command::OpenNode);
-    assert_eq!(m.command(&[2]), Command::OpenNode);
-    let live = |m: &Menu| -> Vec<(String, Command)> {
-        (3..m.items().len())
-            .filter(|&i| enabled(m.items(), i))
-            .map(|i| (label(m.items(), i).to_string(), m.command(&[i])))
-            .collect()
+fn the_tree_menu_of_a_place_greys_its_file_rows() {
+    let open = [
+        ("Expand".to_string(), Command::ToggleNode),
+        ("Open".to_string(), Command::OpenNode),
+    ];
+    assert_eq!(live(&tree_menu(false, true, false, None)), open);
+    let bin = tree_menu(false, true, true, None);
+    let props = ("Properties".to_string(), Command::NodeProperties);
+    assert_eq!(live(&bin), [open[0].clone(), open[1].clone(), props]);
+}
+
+/// A plain folder's tree menu is the file list's menu for that folder, each row acting on the
+/// node, never on the view's selection.
+#[test]
+fn a_tree_folders_menu_holds_the_lists_folder_rows_on_the_node() {
+    let s = MenuState {
+        selection: 1,
+        can_paste: true,
+        pinned: Some(false),
+        compress: Some("src.zip".into()),
+        local_paths: true,
+        ..MenuState::default()
     };
-    assert_eq!(
-        live(&m),
-        [
-            ("Cut".to_string(), Command::NodeCut),
-            ("Copy".to_string(), Command::NodeCopy),
-            ("Delete".to_string(), Command::NodeDelete),
-            ("Properties".to_string(), Command::NodeProperties),
-        ]
-    );
-    let place = tree_menu(false, true, false, false, None);
-    assert!(live(&place).is_empty());
-    let bin = tree_menu(false, true, false, true, None);
-    assert_eq!(
-        live(&bin),
-        [("Properties".to_string(), Command::NodeProperties)],
-        "the Recycle Bin's node opens its own sheet"
-    );
+    let targets = [
+        ("Desktop (create shortcut)".to_string(), true, None),
+        ("Mail Recipient".to_string(), false, None),
+    ];
+    let m = tree_folder_menu(false, true, &s, &targets);
+    let rows: Vec<(String, bool, Command)> = (0..m.items().len())
+        .filter(|&i| !label(m.items(), i).is_empty())
+        .map(|i| {
+            let l = label(m.items(), i).to_string();
+            (l, enabled(m.items(), i), m.command(&[i]))
+        })
+        .collect();
+    let want = [
+        ("Expand", true, Command::ToggleNode),
+        ("Open", true, Command::OpenNode),
+        ("Open in New Tab", true, Command::Node(Verb::OpenInNewTab)),
+        ("Pin to Places", true, Command::NodePin(true)),
+        ("Disk Usage", true, Command::Node(Verb::DiskUsage)),
+        ("Sharing and Security...", false, Command::Nothing),
+        ("Compress to 'src.zip'", true, Command::Node(Verb::Compress)),
+        ("Send To", true, Command::Nothing),
+        ("Cut", true, Command::NodeCut),
+        ("Copy", true, Command::NodeCopy),
+        ("Paste", true, Command::Node(Verb::Paste)),
+        ("Copy as Path", true, Command::Node(Verb::CopyAsPath)),
+        ("Create Shortcut", true, Command::Node(Verb::CreateShortcut)),
+        ("Delete", true, Command::NodeDelete),
+        ("Rename", false, Command::Nothing),
+        ("Properties", true, Command::NodeProperties),
+    ]
+    .map(|(l, on, c)| (l.to_string(), on, c));
+    assert_eq!(rows, want);
+    let send = (0..m.items().len())
+        .find(|&i| label(m.items(), i) == "Send To")
+        .expect("Send To");
+    assert_eq!(m.command(&[send, 0]), Command::NodeSendTo(0));
+    assert!(m.tree().child(send).is_some_and(|t| t.items().len() == 2));
+    let bold = |i: usize| matches!(m.items()[i], MenuItem::Entry { bold: true, .. });
+    assert!(bold(0) && !bold(1), "Expand is the default, not Open");
+
+    let empty = MenuState {
+        can_paste: false,
+        ..s
+    };
+    let m = tree_folder_menu(true, true, &empty, &[]);
+    let paste = (0..m.items().len()).find(|&i| label(m.items(), i) == "Paste");
+    assert!(paste.is_some_and(|i| !enabled(m.items(), i)), "Paste greys");
 }
 
 #[test]
@@ -1326,13 +1383,13 @@ fn a_lone_folders_menu_pins_or_unpins_it() {
 
 #[test]
 fn a_tree_node_with_a_folder_pins_or_unpins_it() {
-    let m = tree_menu(false, true, false, false, Some(false));
-    assert_eq!(label(m.items(), 3), "Pin to Places");
-    assert_eq!(m.command(&[3]), Command::NodePin(true));
-    let m = tree_menu(false, true, true, false, Some(true));
-    assert_eq!(label(m.items(), 3), "Unpin from Places");
-    assert_eq!(m.command(&[3]), Command::NodePin(false));
-    let m = tree_menu(false, true, false, false, None);
+    let m = tree_menu(false, true, false, Some(false));
+    assert_eq!(label(m.items(), 2), "Pin to Places");
+    assert_eq!(m.command(&[2]), Command::NodePin(true));
+    let m = tree_menu(false, true, false, Some(true));
+    assert_eq!(label(m.items(), 2), "Unpin from Places");
+    assert_eq!(m.command(&[2]), Command::NodePin(false));
+    let m = tree_menu(false, true, false, None);
     assert!(!(0..m.items().len()).any(|i| matches!(m.command(&[i]), Command::NodePin(_))));
 }
 
@@ -1520,6 +1577,10 @@ fn no_two_rows_of_a_menu_in_any_look_share_an_access_key() {
         for (title, menu) in bar_menus(s) {
             shared_keys(&menu.tree(), &format!("{n} {title}"), &mut found);
         }
+        for expanded in [false, true] {
+            let m = tree_folder_menu(expanded, true, s, &targets);
+            shared_keys(&m.tree(), &format!("{n} tree folder"), &mut found);
+        }
         shared_keys(
             &background_menu(s).tree(),
             &format!("{n} background"),
@@ -1549,7 +1610,7 @@ fn no_two_rows_of_a_menu_in_any_look_share_an_access_key() {
     }
     for bin in [false, true] {
         for pinned in [None, Some(false), Some(true)] {
-            let m = tree_menu(true, true, true, bin, pinned);
+            let m = tree_menu(true, true, bin, pinned);
             shared_keys(&m.tree(), &format!("tree {bin} {pinned:?}"), &mut found);
         }
     }
