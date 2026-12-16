@@ -6035,6 +6035,7 @@ dependencies = [
  "log",
  "md5",
  "png",
+ "regex",
  "reprise-encode",
  "repriseapp-pins",
  "reprisebus",

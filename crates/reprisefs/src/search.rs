@@ -2,11 +2,16 @@
 //! menu. An external tool does the work: `plocate` when its database exists
 //! and the folder is not one `updatedb` prunes, then `fd` when plocate found
 //! nothing (`updatedb` also skips what it takes for a bind mount, which a
-//! btrfs `/home` subvolume is). Both match the text as a literal substring
-//! of the file name, or, when it holds `*` or `?`, as a glob over the whole
-//! name ([`name_matches`]), ignoring case unless the [`Filter`] asks. With neither
-//! installed a search finds nothing. fd leaves out the network mounts below the
-//! folder, which may not answer; a search from inside one walks it.
+//! btrfs `/home` subvolume is). Both match the text as a substring of the
+//! file name, or, when it holds `*` or `?`, as a glob over the whole name
+//! ([`name_matches`]), ignoring case and accents unless the [`Filter`] asks.
+//! A letter that may carry accents makes the text a regex ([`name_regex`]).
+//! fd takes it, its walk costing what it did. plocate first answers the
+//! literal text from its index; a [`Query::scan`] search then also scans its
+//! whole database with the regex for the accented names the index misses.
+//! With neither installed a search finds nothing. fd leaves out the network
+//! mounts below the folder, which may not answer; a search from inside one
+//! walks it.
 //!
 //! The database is as old as the last `updatedb`, so a plocate hit counts
 //! only while its path still exists, and when plocate answers, `fd` adds the
@@ -21,11 +26,12 @@
 //!
 //! [`run`] blocks, so call it on a worker thread.
 
+use reprisekit::names::{fold, fold_char};
 use reprisekit::tr;
 use std::ffi::{OsStr, OsString};
 use std::io::Read;
 use std::os::fd::AsRawFd;
-use std::os::unix::ffi::OsStrExt;
+use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -150,6 +156,9 @@ pub struct Query {
     pub filter: Filter,
     /// The home folder, whose [`SNAP_DATA`] the search leaves out with the hidden entries.
     pub home: Option<PathBuf>,
+    /// Whether plocate also scans its whole database for accented names ([`plocate_passes`]),
+    /// a second or more on a large one.
+    pub scan: bool,
 }
 
 impl Query {
@@ -163,6 +172,7 @@ impl Query {
             budget: Duration::from_millis(300),
             filter: Filter::default(),
             home: Some(home.to_path_buf()),
+            scan: false,
         }
     }
 
@@ -175,6 +185,7 @@ impl Query {
             budget: Duration::from_secs(10),
             filter: Filter::default(),
             home: std::env::var_os("HOME").map(PathBuf::from),
+            scan: true,
         }
     }
 }
@@ -196,6 +207,77 @@ fn glob_of(text: &str) -> String {
         out.push(c);
     }
     out
+}
+
+/// The scripts whose accented letters [`name_regex`] spells out: Latin, Greek and Cyrillic.
+const FOLDED_BLOCKS: [std::ops::RangeInclusive<char>; 3] = [
+    '\u{c0}'..='\u{24f}',
+    '\u{370}'..='\u{4ff}',
+    '\u{1e00}'..='\u{1fff}',
+];
+
+/// For each letter [`fold`] gives, the other letters of [`FOLDED_BLOCKS`] it gives it for.
+fn variants() -> &'static rustc_hash::FxHashMap<char, String> {
+    static TABLE: std::sync::OnceLock<rustc_hash::FxHashMap<char, String>> =
+        std::sync::OnceLock::new();
+    TABLE.get_or_init(|| {
+        let mut table = rustc_hash::FxHashMap::<char, String>::default();
+        for c in FOLDED_BLOCKS.into_iter().flatten() {
+            let mut f = fold_char(c);
+            if let (Some(base), None) = (f.next(), f.next())
+                && base != c
+            {
+                table.entry(base).or_default().push(c);
+            }
+        }
+        table
+    })
+}
+
+/// The accents a letter of [`FOLDED_BLOCKS`] decomposes into, as a regex. glibc refuses a range
+/// of the other [`reprisekit::names::ACCENTS`] blocks in a bracket.
+const DECOMPOSED_ACCENTS: &str = "[\u{300}-\u{36f}]*";
+
+/// The characters plocate's and fd's regexes take literally only escaped.
+const REGEX_META: &[u8] = b".[]\\()*+?{}|^$";
+
+fn regex_escape(out: &mut Vec<u8>, bytes: &[u8]) {
+    for &b in bytes {
+        if REGEX_META.contains(&b) {
+            out.push(b'\\');
+        }
+        out.push(b);
+    }
+}
+
+/// The text as a regex both fd and plocate's POSIX extended syntax read, when a case-blind search
+/// has a letter that may carry accents: each such letter a class of its accented forms, then any
+/// accents a decomposed name spells apart. None for a glob, a case-sensitive search, or text
+/// without such letters, which match literally. [`keep`] then checks each hit exactly.
+fn name_regex(q: &Query) -> Option<String> {
+    if q.filter.case_sensitive || is_glob(&q.text) {
+        return None;
+    }
+    let text = fold(&q.text);
+    let table = variants();
+    if text == q.text.to_lowercase() && !text.chars().any(|c| table.contains_key(&c)) {
+        return None;
+    }
+    let mut out = Vec::new();
+    let mut buf = [0; 4];
+    for c in text.chars() {
+        match table.get(&c) {
+            Some(others) => {
+                out.push(b'[');
+                out.extend_from_slice(c.encode_utf8(&mut buf).as_bytes());
+                out.extend_from_slice(others.as_bytes());
+                out.push(b']');
+                out.extend_from_slice(DECOMPOSED_ACCENTS.as_bytes());
+            }
+            None => regex_escape(&mut out, c.encode_utf8(&mut buf).as_bytes()),
+        }
+    }
+    String::from_utf8(out).ok()
 }
 
 pub(crate) fn which(name: &str) -> Option<PathBuf> {
@@ -243,12 +325,23 @@ pub fn detect(root: &Path) -> Vec<Engine> {
 /// path ([`plocate_argv`]), so [`keep`] holds the text to the name and the folder to its start.
 pub fn argv(engine: &Engine, q: &Query) -> Vec<OsString> {
     match engine {
-        Engine::Plocate(bin, _) => plocate_argv(bin, q),
+        Engine::Plocate(bin, _) => plocate_argv(bin, q, false),
         Engine::Fd(bin) => fd_argv(bin, q, None, &mounts()),
     }
 }
 
-fn plocate_argv(bin: &Path, q: &Query) -> Vec<OsString> {
+/// plocate's runs for `q` in order: the literal text through its index, then, for a
+/// [`Query::scan`] search whose text is a regex, a scan of the whole database.
+fn plocate_passes(bin: &Path, q: &Query) -> Vec<Vec<OsString>> {
+    let mut passes = vec![plocate_argv(bin, q, false)];
+    if q.scan && name_regex(q).is_some() {
+        passes.push(plocate_argv(bin, q, true));
+    }
+    passes
+}
+
+/// plocate's arguments; `scan` takes [`name_regex`]'s regex, else the text goes literally.
+fn plocate_argv(bin: &Path, q: &Query, scan: bool) -> Vec<OsString> {
     let mut folder = q.root.as_os_str().to_owned();
     if !folder.as_encoded_bytes().ends_with(b"/") {
         folder.push("/");
@@ -256,6 +349,17 @@ fn plocate_argv(bin: &Path, q: &Query) -> Vec<OsString> {
     let mut v: Vec<OsString> = vec![bin.into()];
     if !q.filter.case_sensitive {
         v.push("--ignore-case".into());
+    }
+    if let Some(re) = name_regex(q).filter(|_| scan) {
+        let mut anchored = b"^".to_vec();
+        regex_escape(&mut anchored, folder.as_bytes());
+        v.extend([
+            "--regex".into(),
+            "--".into(),
+            OsString::from_vec(anchored),
+            re.into(),
+        ]);
+        return v;
     }
     v.push("--".into());
     v.push(folder);
@@ -282,19 +386,21 @@ fn fd_argv(bin: &Path, q: &Query, within: Option<u64>, mounts: &[u8]) -> Vec<OsS
     } else {
         "--ignore-case"
     };
-    let (how, text) = match is_glob(&q.text) {
-        true => ("--glob", glob_of(&q.text)),
-        false => ("--fixed-strings", q.text.clone()),
+    // A regex is fd's default, which every fd version reads without a flag.
+    let (how, text) = match (is_glob(&q.text), name_regex(q)) {
+        (true, _) => (Some("--glob"), glob_of(&q.text)),
+        (false, Some(re)) => (None, re),
+        (false, None) => (Some("--fixed-strings"), q.text.clone()),
     };
-    let mut v: Vec<OsString> = vec![
-        bin.into(),
-        how.into(),
+    let mut v: Vec<OsString> = vec![bin.into()];
+    v.extend(how.map(OsString::from));
+    v.extend([
         case.into(),
         "--color".into(),
         "never".into(),
         "--absolute-path".into(),
         "--no-ignore".into(),
-    ];
+    ]);
     if q.filter.hidden {
         v.push("--hidden".into());
     }
@@ -604,28 +710,30 @@ fn run_engines(
     let mut found = Vec::new();
     let mut seen = std::collections::HashSet::new();
     let mut within = None;
-    for engine in engines {
-        let budget = q.budget.saturating_sub(started.elapsed());
-        if budget.is_zero() || cancel.load(Ordering::Relaxed) || found.len() >= q.limit {
-            break;
-        }
-        let (argv, stale) = match engine {
-            Engine::Plocate(..) => {
+    'engines: for engine in engines {
+        let (passes, stale) = match engine {
+            Engine::Plocate(bin, _) => {
                 let away = network_below(&q.root, mounts);
-                let away = away.into_iter().map(|rel| q.root.join(rel)).collect();
-                (argv(engine, q), Some(away))
+                let away: Vec<PathBuf> = away.into_iter().map(|rel| q.root.join(rel)).collect();
+                (plocate_passes(bin, q), Some(away))
             }
-            Engine::Fd(bin) => (fd_argv(bin, q, within, mounts), None),
+            Engine::Fd(bin) => (vec![fd_argv(bin, q, within, mounts)], None),
         };
-        let mut cmd = Command::new(&argv[0]);
-        cmd.args(&argv[1..]);
-        let part = Query {
-            budget,
-            limit: q.limit - found.len(),
-            ..q.clone()
-        };
-        let hits = collect_where(cmd, &part, cancel, admit.clone(), stale);
-        found.extend(hits.into_iter().filter(|p| seen.insert(p.clone())));
+        for argv in passes {
+            let budget = q.budget.saturating_sub(started.elapsed());
+            if budget.is_zero() || cancel.load(Ordering::Relaxed) || found.len() >= q.limit {
+                break 'engines;
+            }
+            let mut cmd = Command::new(&argv[0]);
+            cmd.args(&argv[1..]);
+            let part = Query {
+                budget,
+                limit: q.limit - found.len(),
+                ..q.clone()
+            };
+            let hits = collect_where(cmd, &part, cancel, admit.clone(), stale.clone());
+            found.extend(hits.into_iter().filter(|p| seen.insert(p.clone())));
+        }
         if found.is_empty() {
             continue;
         }
@@ -872,6 +980,7 @@ mod tests {
             budget: Duration::from_secs(5),
             filter: Filter::default(),
             home: None,
+            scan: true,
         }
     }
 
@@ -883,7 +992,11 @@ mod tests {
 
     #[test]
     fn fd_walks_the_root_with_a_literal_case_blind_name_match() {
-        let v = argv(&Engine::Fd("/usr/bin/fd".into()), &q("/home/u", Some(6)));
+        let digits = Query {
+            text: "2024".into(),
+            ..q("/home/u", Some(6))
+        };
+        let v = argv(&Engine::Fd("/usr/bin/fd".into()), &digits);
         assert_eq!(
             v,
             [
@@ -897,7 +1010,7 @@ mod tests {
                 "--max-depth",
                 "6",
                 "--",
-                "note",
+                "2024",
                 "/home/u"
             ]
             .map(OsString::from)
@@ -1183,9 +1296,13 @@ u@h:/ /home/u nfs rw 0 0
 
     #[test]
     fn plocate_asks_for_the_folder_and_the_text_in_one_path() {
+        let digits = Query {
+            text: "2024".into(),
+            ..q("/home/u", None)
+        };
         let v = argv(
             &Engine::Plocate("/usr/bin/plocate".into(), SystemTime::now()),
-            &q("/home/u", None),
+            &digits,
         );
         assert_eq!(
             v,
@@ -1194,14 +1311,15 @@ u@h:/ /home/u nfs rw 0 0
                 "--ignore-case",
                 "--",
                 "/home/u/",
-                "note"
+                "2024"
             ]
             .map(OsString::from)
         );
-        let v = argv(
-            &Engine::Plocate("plocate".into(), SystemTime::now()),
-            &q("/", None),
-        );
+        let root = Query {
+            root: "/".into(),
+            ..digits
+        };
+        let v = argv(&Engine::Plocate("plocate".into(), SystemTime::now()), &root);
         assert_eq!(v[3], "/", "the root keeps its one slash");
     }
 
@@ -1218,6 +1336,94 @@ u@h:/ /home/u nfs rw 0 0
         assert_eq!(plocate.last().unwrap(), "*/a\\[1\\]\\{x\\}\\\\*.t?t");
         assert!(keep(&glob, Path::new("/home/u/A[1]{x}\\b.txt")));
         assert!(!keep(&glob, Path::new("/home/u/a[1]{x}\\b.txt.bak")));
+    }
+
+    /// The name pattern fd and plocate get for `text`, and plocate's folder pattern.
+    fn patterns(text: &str) -> (String, String, String) {
+        let query = Query {
+            text: text.into(),
+            ..q("/home/u (1)", None)
+        };
+        let fd = argv(&Engine::Fd("fd".into()), &query);
+        let plocate = plocate_argv(Path::new("plocate"), &query, true);
+        assert!(
+            !fd.iter().any(|a| a == "--fixed-strings"),
+            "fd reads a regex"
+        );
+        assert_eq!(plocate[1..4], ["--ignore-case", "--regex", "--"]);
+        let s = |a: &OsString| a.to_str().unwrap().to_string();
+        (s(&fd[fd.len() - 2]), s(&plocate[5]), s(&plocate[4]))
+    }
+
+    #[test]
+    fn a_name_search_finds_accented_names_from_bare_letters_unless_it_matches_case() {
+        let matches = |re: &str, name: &str| regex::Regex::new(re).unwrap().is_match(name);
+        let (fd, plocate, folder) = patterns("odegaard");
+        assert_eq!(fd, plocate, "one pattern reads the same in both");
+        assert_eq!(folder, "^/home/u \\(1\\)/");
+        assert!(matches(&fd, "Letter to Mrs. Ödegaard number 2.txt"));
+        assert!(matches(&fd, "o\u{308}degaard.txt"), "a decomposed name");
+        assert!(matches(&fd, "odegaard.txt"));
+        assert!(!matches(&fd, "odegard.txt"));
+        let (fd, ..) = patterns("ödegärd(2).TXT");
+        assert!(matches(&fd, "Ødegard(2).txt"));
+        assert!(!matches(&fd, "odegard2.txt"), "brackets are literal");
+        let accented = Query {
+            text: "odegaard".into(),
+            ..q("/home/u", None)
+        };
+        assert!(keep(&accented, Path::new("/home/u/Ödegaard.txt")));
+        let mut query = Query {
+            text: "Ödegaard".into(),
+            ..q("/home/u", None)
+        };
+        query.filter.case_sensitive = true;
+        let fd = argv(&Engine::Fd("fd".into()), &query);
+        assert_eq!(fd[1], "--fixed-strings");
+        assert_eq!(fd[fd.len() - 2], "Ödegaard");
+        assert!(!keep(&query, Path::new("/home/u/odegaard.txt")));
+    }
+
+    #[test]
+    fn a_launcher_search_asks_only_plocate_s_index_with_literal_words() {
+        let launcher = Query::launcher("odegaard", Path::new("/home/u"));
+        let passes = plocate_passes(Path::new("plocate"), &launcher);
+        let literal = ["plocate", "--ignore-case", "--", "/home/u/", "odegaard"];
+        assert_eq!(passes, [literal.map(OsString::from).to_vec()]);
+    }
+
+    #[test]
+    fn plocate_answers_from_its_index_first_then_a_scan_adds_accented_names() {
+        let t = tempfile::tempdir().unwrap();
+        let root = t.path();
+        let (plain, accented) = (root.join("odegaard 1"), root.join("Ödegaard 2"));
+        std::fs::write(&plain, "x").unwrap();
+        std::fs::write(&accented, "x").unwrap();
+        let script = format!(
+            r#"case " $* " in *" --regex "*) printf '%s\n%s\n' '{}' '{}';; *) echo '{}';; esac"#,
+            accented.display(),
+            plain.display(),
+            plain.display()
+        );
+        let engines = [Engine::Plocate(
+            tool(root, "plocate", &script),
+            SystemTime::now(),
+        )];
+        let mut query = Query {
+            text: "odegaard".into(),
+            ..q(&root.to_string_lossy(), None)
+        };
+        let run = |query: &Query| {
+            let cancel = AtomicBool::new(false);
+            run_engines(&engines, query, &cancel, Arc::new(|_| true), b"")
+        };
+        assert_eq!(
+            run(&query),
+            [plain.clone(), accented],
+            "the index's hits first, once"
+        );
+        query.scan = false;
+        assert_eq!(run(&query), [plain], "without a scan, the index alone");
     }
 
     #[test]

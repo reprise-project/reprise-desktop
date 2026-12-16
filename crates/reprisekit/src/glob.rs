@@ -1,5 +1,7 @@
 //! Shell globs on names (`*.png`, `IMG_????.jpg`, `*.[ch]`): whole-name, case-insensitive.
 
+use crate::names;
+
 pub fn matches(pattern: &str, name: &str) -> bool {
     let p: Vec<char> = pattern.chars().flat_map(char::to_lowercase).collect();
     let n: Vec<char> = name.chars().flat_map(char::to_lowercase).collect();
@@ -7,16 +9,20 @@ pub fn matches(pattern: &str, name: &str) -> bool {
 }
 
 /// Whether `name` is a hit for a search's `text`: a whole-name glob with literal brackets when it
-/// holds `*` or `?`, else a substring. Case-blind unless `case_sensitive`.
+/// holds `*` or `?`, else a substring. Unless `case_sensitive`, case-blind, and a substring also
+/// accent-blind ([`names::fold`]).
 pub fn name_matches(text: &str, name: &str, case_sensitive: bool) -> bool {
-    let fold = |s: &str| match case_sensitive {
+    if !is_name_glob(text) {
+        return match case_sensitive {
+            true => name.contains(text),
+            false => names::fold(name).contains(&names::fold(text)),
+        };
+    }
+    let lower = |s: &str| match case_sensitive {
         true => s.to_string(),
         false => s.to_lowercase(),
     };
-    let (text, name) = (fold(text), fold(name));
-    if !is_name_glob(&text) {
-        return name.contains(&text);
-    }
+    let (text, name) = (lower(text), lower(name));
     let chars = |s: &str| s.chars().collect::<Vec<_>>();
     match_at(&chars(&text), &chars(&name), false)
 }
@@ -161,6 +167,15 @@ mod tests {
         assert!(matches("*.PNG", "a.png"));
         assert!(matches("*.png", "A.PNG"));
         assert!(matches("[A-C]", "b"));
+    }
+
+    #[test]
+    fn a_substring_search_ignores_accents_unless_case_counts() {
+        let name = "Letter to Mrs. Ödegaard number 2.txt";
+        assert!(name_matches("odegaard", name, false));
+        assert!(name_matches("ÖDEGÅRD", "odegard.txt", false));
+        assert!(!name_matches("odegaard", name, true));
+        assert!(name_matches("Ödegaard", name, true));
     }
 
     #[test]
