@@ -127,8 +127,18 @@ pub mod text {
     pub fn remote_in_use(since: &super::RemoteSince) -> String {
         let today = if since.date.is_none() { "yes" } else { "no" };
         let date = since.date.as_deref().unwrap_or_default();
+        let Some(address) = since.clients.first() else {
+            return tr!(
+                "logon-remote-in-use",
+                today = today,
+                date = date,
+                time = since.time.as_str()
+            );
+        };
         tr!(
-            "logon-remote-in-use",
+            "logon-remote-in-use-from",
+            address = address.as_str(),
+            others = since.clients.len() - 1,
             today = today,
             date = date,
             time = since.time.as_str()
@@ -312,6 +322,8 @@ pub struct RemoteSince {
     pub time: String,
     /// The date, when it was not today.
     pub date: Option<String>,
+    /// The IP addresses the clients connect from, when the host knows them.
+    pub clients: Vec<String>,
 }
 
 /// `name` holds the user the screen is about, typed or the tile's. The host reads `password.text`
@@ -1418,4 +1430,4 @@ pub fn fitted_label<'r>(
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

@@ -324,6 +324,18 @@ logon-remote-in-use =
         [yes] In use from Remote Desktop since { $time }. Unlocking here ends the remote connection.
        *[no] In use from Remote Desktop since { $date } { $time }. Unlocking here ends the remote connection.
     }
+logon-remote-in-use-from =
+    In use from Remote Desktop at { $others ->
+        [0] { $address }
+        [one] { $address } and one other computer
+       *[other] { $address } and { $others } other computers
+    } since { $today ->
+        [yes] { $time }
+       *[no] { $date } { $time }
+    }. Unlocking here ends { $others ->
+        [0] the remote connection.
+       *[other] the remote connections.
+    }
 logon-unlock-begin = To unlock, type your password
 logon-unlock-to-power = Unlock the computer to restart or turn it off.
 

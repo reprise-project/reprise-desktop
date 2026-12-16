@@ -3,6 +3,26 @@ use crate::access::accesskit::Role;
 use crate::text::TextRenderer;
 use crate::theme::Theme;
 
+/// The longest client list a lock's notice names: the longest IPv6 address, and two more.
+pub(crate) const LONGEST_CLIENTS: [&str; 3] = [
+    "fd12:3456:789a:bcde:f012:3456:789a:bcde",
+    "192.0.2.7",
+    "192.0.2.8",
+];
+
+/// Each notice a look's message area must hold whole: dated or not, under Caps Lock or not,
+/// with no address, the longest one, and the longest list.
+pub(crate) fn remote_notices() -> Vec<(bool, bool, &'static [&'static str])> {
+    let lists: [&'static [&'static str]; 3] = [&[], &LONGEST_CLIENTS[..1], &LONGEST_CLIENTS];
+    let mut all = Vec::new();
+    for clients in lists {
+        for (dated, caps) in [(false, false), (false, true), (true, false), (true, true)] {
+            all.push((dated, caps, clients));
+        }
+    }
+    all
+}
+
 fn users(n: usize) -> Vec<LogonUser> {
     (0..n)
         .map(|i| LogonUser {
@@ -981,6 +1001,7 @@ fn a_lock_a_remote_client_holds_says_unlocking_disconnects_it() {
         m.remote_since = Some(RemoteSince {
             time: "18:27".into(),
             date: None,
+            clients: Vec::new(),
         });
         assert_eq!(
             m.said().as_deref(),
@@ -994,6 +1015,7 @@ fn a_lock_a_remote_client_holds_says_unlocking_disconnects_it() {
         m.remote_since = Some(RemoteSince {
             time: "18:27".into(),
             date: Some("12/15/2026".into()),
+            clients: Vec::new(),
         });
         assert_eq!(
             m.said().as_deref(),
@@ -1002,6 +1024,38 @@ fn a_lock_a_remote_client_holds_says_unlocking_disconnects_it() {
                  Unlocking here ends the remote connection."
             ),
             "{i:?}: another day's lock mode gives its date"
+        );
+        let from = |clients: &[&str]| RemoteSince {
+            time: "18:27".into(),
+            date: None,
+            clients: clients.iter().map(|c| c.to_string()).collect(),
+        };
+        m.remote_since = Some(from(&["192.0.2.7"]));
+        assert_eq!(
+            m.said().as_deref(),
+            Some(
+                "In use from Remote Desktop at 192.0.2.7 since 18:27. \
+                 Unlocking here ends the remote connection."
+            ),
+            "{i:?}: the client's address"
+        );
+        m.remote_since = Some(from(&["192.0.2.7", "192.0.2.8"]));
+        assert_eq!(
+            m.said().as_deref(),
+            Some(
+                "In use from Remote Desktop at 192.0.2.7 and one other computer since 18:27. \
+                 Unlocking here ends the remote connections."
+            ),
+            "{i:?}: joined clients"
+        );
+        m.remote_since = Some(from(&LONGEST_CLIENTS));
+        assert_eq!(
+            m.said().as_deref(),
+            Some(
+                "In use from Remote Desktop at fd12:3456:789a:bcde:f012:3456:789a:bcde \
+                 and 2 other computers since 18:27. Unlocking here ends the remote connections."
+            ),
+            "{i:?}"
         );
         m.fail("The password is incorrect.".into());
         assert!(!m.shows_remote_notice(), "{i:?}");

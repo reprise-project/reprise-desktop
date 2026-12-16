@@ -34,9 +34,9 @@ impl TestClient {
             .map(|&(_, _, v)| v)
     }
 
-    /// Bind `reprise_input_v1` v9 and make a lock-screen object, as the portal does.
+    /// Bind `reprise_input_v1` v16 and make a lock-screen object, as the portal does.
     pub fn lock_screen(&self) -> LockScreen {
-        let input: RepriseInputV1 = self.bind("reprise_input_v1", 9);
+        let input: RepriseInputV1 = self.bind("reprise_input_v1", 16);
         let heard = Log::default();
         let object = input.lock_screen(&self.qh(), heard.clone());
         LockScreen { object, heard }

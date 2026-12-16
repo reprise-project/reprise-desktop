@@ -153,6 +153,7 @@ enum Cmd {
         Arc<AtomicBool>,
     ),
     SetLayout(u32, Vec<u8>),
+    SetClients(u32, String),
     DestroyLockScreen(u32),
     CreateClipboard(u32, async_channel::Sender<ClipEvent>),
     Offer(u32, Vec<String>),
@@ -191,6 +192,8 @@ pub struct Link {
     /// export_x11_window (v14).
     x11_exports: bool,
     lock_screens: bool,
+    /// The lock-screen objects take set_clients (v16).
+    lock_clients: bool,
     /// The compositor offered `ext_data_control_manager_v1` and a seat.
     clipboard: bool,
     sandboxed_changes: async_channel::Receiver<()>,
@@ -366,6 +369,14 @@ impl LockScreenHandle {
             .send(Cmd::SetLayout(self.id, layout_bytes(layout)));
     }
 
+    /// Name the clients' IP addresses for the console's lock; nothing before v16.
+    pub fn set_clients(&self, clients: &[std::net::IpAddr]) {
+        if self.link.lock_clients {
+            let list: Vec<String> = clients.iter().map(ToString::to_string).collect();
+            self.link.send(Cmd::SetClients(self.id, list.join(" ")));
+        }
+    }
+
     /// Closed once the object is gone: after `ended`, or with the connection.
     pub fn events(&self) -> async_channel::Receiver<LockEvent> {
         self.events.clone()
@@ -434,7 +445,7 @@ impl Link {
             registry_queue_init::<State>(&conn).map_err(|e| format!("registry: {e}"))?;
         let qh = queue.handle();
         let input: RepriseInputV1 = globals
-            .bind(&qh, 2..=14, ())
+            .bind(&qh, 2..=16, ())
             .map_err(|e| format!("reprise_input_v1: {e}"))?;
         let shortcuts = input.version() >= 3;
         let keys = input.version() >= 4;
@@ -443,6 +454,7 @@ impl Link {
         let areas = input.version() >= 13;
         let x11_exports = input.version() >= 14;
         let lock_screens = input.version() >= 9;
+        let lock_clients = input.version() >= 16;
         let xdg: ZxdgOutputManagerV1 = globals
             .bind(&qh, 3..=3, ())
             .map_err(|e| format!("xdg_output: {e}"))?;
@@ -514,6 +526,7 @@ impl Link {
             areas,
             x11_exports,
             lock_screens,
+            lock_clients,
             clipboard,
             sandboxed_changes: changed_rx,
         };
@@ -951,6 +964,11 @@ impl State {
             Cmd::SetLayout(id, layout) => {
                 if let Some(l) = self.locks.get(&id) {
                     l.object.set_layout(layout);
+                }
+            }
+            Cmd::SetClients(id, clients) => {
+                if let Some(l) = self.locks.get(&id) {
+                    l.object.set_clients(clients);
                 }
             }
             Cmd::DestroyLockScreen(id) => {

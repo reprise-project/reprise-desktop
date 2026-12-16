@@ -54,7 +54,7 @@ pub mod proto {
     wayland_scanner::generate_server_code!("protocols/reprise-input-v1.xml");
 }
 
-const VERSION: u32 = 15;
+const VERSION: u32 = 16;
 
 pub const DEVICE_KEYBOARD: u32 = 1;
 pub const DEVICE_POINTER: u32 = 2;
@@ -421,12 +421,20 @@ impl Dispatch2<RepriseLockScreenV1, State> for LockScreenData {
         _data_init: &mut DataInit<'_, State>,
     ) {
         use reprise_lock_screen_v1::Request;
-        let Request::SetLayout { monitors } = request else {
-            return;
-        };
         if self.ended.load(Ordering::Relaxed) {
             return;
         }
+        let monitors = match request {
+            Request::SetLayout { monitors } => monitors,
+            Request::SetClients { addresses } => {
+                match crate::console::parse_clients(&addresses) {
+                    Some(clients) => crate::console::set_clients(state, &resource.id(), clients),
+                    None => log::warn!("lock mode: {} bytes of addresses ignored", addresses.len()),
+                }
+                return;
+            }
+            _ => return,
+        };
         let Some(layout) = crate::console::parse_layout(&monitors) else {
             log::warn!("lock mode: a layout of {} bytes ignored", monitors.len());
             return;

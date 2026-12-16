@@ -30,6 +30,8 @@ black locked remote @1 58528201ca1cd5af
 black locked remote @2 8a56f672b4a9ab59
 black locked remote on another day with caps lock @1 371122178bbcc11c
 black locked remote on another day with caps lock @2 ca74a623373a8dd6
+black locked remote from three computers with caps lock @1 3fc10423e9a23b32
+black locked remote from three computers with caps lock @2 1dfb67857094cade
 black locked typed with caps lock and badge @1 d08c90a9cb02fdcd
 black locked typed with caps lock and badge @2 871607a7b3093084
 black locked failed @1 2bcb7d2cfa4b973f
@@ -80,6 +82,8 @@ white locked remote @1 e275ccd00b750e35
 white locked remote @2 d23df5620c61fa3f
 white locked remote on another day with caps lock @1 eb6e5ba6b9cdb1b2
 white locked remote on another day with caps lock @2 8f48171627a17b04
+white locked remote from three computers with caps lock @1 0131a7caeeb0723c
+white locked remote from three computers with caps lock @2 62272850e4d73c0c
 white locked typed with caps lock and badge @1 8c5b2431a299b31d
 white locked typed with caps lock and badge @2 d161d630d60c01c0
 white locked failed @1 3b4ed0b0ddd5e657

@@ -374,6 +374,7 @@ fn the_console_lock_says_since_when_a_remote_client_holds_the_session() {
     let today = RemoteSince {
         time: time_text(began),
         date: None,
+        clients: Vec::new(),
     };
     assert_eq!(said(&h), Some(remote_in_use(&today)));
     TEST_CLOCK.set(began + 24 * 60 * 60);
@@ -393,6 +394,68 @@ fn the_console_lock_says_since_when_a_remote_client_holds_the_session() {
         said(&h),
         Some(reprisekit::logon::text::locked_heading()),
         "lock mode over, the lock is the computer's own"
+    );
+}
+
+#[test]
+fn the_console_lock_names_the_addresses_the_portal_sets() {
+    use reprisekit::logon::{RemoteSince, text::remote_in_use};
+    let (mut h, mut portal, lock) = in_lock_mode();
+    let said = |h: &Harness| {
+        let l = h.state.lock.console.as_ref().expect("locked");
+        l.view.model.said()
+    };
+    let from = |clients: &[&str]| {
+        let mut since = h
+            .state
+            .lock
+            .console
+            .as_ref()
+            .unwrap()
+            .view
+            .model
+            .remote_since
+            .clone();
+        let since: &mut RemoteSince = since.as_mut().expect("the remote notice");
+        since.clients = clients.iter().map(|c| c.to_string()).collect();
+        Some(remote_in_use(since))
+    };
+    let (none, one, two) = (
+        from(&[]),
+        from(&["192.0.2.7"]),
+        from(&["192.0.2.7", "192.0.2.8"]),
+    );
+    assert_eq!(said(&h), none, "no address before set_clients");
+    lock.object
+        .set_clients("192.0.2.7 ::ffff:192.0.2.8 <b>x</b> 192.0.2.7".into());
+    h.roundtrip(&mut portal);
+    assert_eq!(said(&h), two, "each IP address once, a mapped one as IPv4");
+    let shown = said(&h).unwrap_or_default();
+    assert!(
+        shown.contains("at 192.0.2.7 and one other computer"),
+        "{shown}"
+    );
+    lock.object
+        .set_clients(format!("192.0.2.7 {}", " ".repeat(1024)));
+    h.roundtrip(&mut portal);
+    assert_eq!(said(&h), two, "a list over 1024 bytes is ignored");
+    lock.object.set_clients("192.0.2.7".into());
+    h.roundtrip(&mut portal);
+    assert_eq!(said(&h), one, "each set replaces the last");
+    let late = portal.lock_screen();
+    late.object.set_clients("198.51.100.1".into());
+    h.roundtrip(&mut portal);
+    assert_eq!(
+        said(&h),
+        one,
+        "an object not holding lock mode sets nothing"
+    );
+    late.object.destroy();
+    lock.object.destroy();
+    h.roundtrip(&mut portal);
+    assert!(
+        h.state.console.clients.is_empty(),
+        "lock mode over, forgotten"
     );
 }
 

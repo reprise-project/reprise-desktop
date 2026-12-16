@@ -4,6 +4,8 @@ locked remote @1 1976f8bdce03b095
 locked remote @2 fbc84b61ada600a4
 locked remote on another day with caps lock @1 5d65d43e2824987c
 locked remote on another day with caps lock @2 5b04e4baf98fba68
+locked remote from three computers with caps lock @1 79686ffccb6e3658
+locked remote from three computers with caps lock @2 cf874ffbda045894
 locked typed @1 86b4094a06f2b891
 locked typed @2 b99ba3111ce4abb7
 locked caps lock and badge @1 40fbf63e1521e0c0
