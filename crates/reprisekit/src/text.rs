@@ -2334,8 +2334,8 @@ impl TextRenderer {
     }
 
     /// `text` cut to fit `width` showing its part from byte `at` on: whole after a start cut with
-    /// "...", else cut itself and led by "...". None when nothing follows `at` or "..." fills
-    /// `width`.
+    /// "...", else cut itself and led by "...". None when nothing follows `at` or no grapheme of
+    /// it fits beside the dots.
     fn ellipsize_from<'t>(
         &self,
         text: &'t str,
@@ -2356,6 +2356,9 @@ impl TextRenderer {
             return Some(cut);
         }
         let rest = r.ellipsized(tail.trim_start(), room, bold, size_px);
+        if rest.trim_end_matches('.').is_empty() {
+            return None;
+        }
         Some(Cut {
             text: format!("...{rest}").into(),
             lang,
