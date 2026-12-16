@@ -413,6 +413,9 @@ pub struct Window {
     /// The saved app a restore counted it as at its map when another than its own
     /// ([`crate::session::restored_app`]): its tab and snap slots and restarts go by that id.
     pub restored_as: Option<String>,
+    /// Its task button's rank in the row at the last session's save, while a restore brought it
+    /// back ([`crate::session::rerank`]); a drag of its button clears it.
+    pub restored_rank: Option<usize>,
 }
 
 impl Window {

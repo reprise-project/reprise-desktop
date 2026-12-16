@@ -17,6 +17,7 @@ use crate::glass::Backdrop;
 use crate::input::Interaction;
 use crate::mapfocus::{Departure, OnMap};
 use crate::raster::Rect;
+use crate::session::RestoredFocus;
 use crate::windowrules::{Position, Want, WindowState};
 
 use super::{
@@ -168,6 +169,7 @@ impl State {
             client_shadow: Default::default(),
             bare_restore: false,
             restored_as: None,
+            restored_rank: None,
         });
         id
     }
@@ -393,8 +395,20 @@ impl State {
         let planned = want.as_ref().and_then(|x| x.state);
         let redrawn = drawn_maximized && planned == Some(WindowState::Normal);
         resized |= redrawn;
-        if placeable {
-            (self.session.restoring).mapped(&restored, &shown, now);
+        let took = placeable
+            .then(|| {
+                let started = (self.session.restoring).mapped(&restored, &shown, now);
+                // A window mapping again keeps the rank its first map took.
+                let first = last.is_none();
+                started.filter(|_| first).or_else(|| {
+                    first
+                        .then(|| (self.session.restoring).own_mapped(&restored, &shown, now))
+                        .flatten()
+                })
+            })
+            .flatten();
+        if let Some(b) = took {
+            crate::session::took_back(self, w, b);
         }
         let out = self.opening_output(w, want.as_ref());
         let owner = self.owner(w);
@@ -633,21 +647,29 @@ impl State {
             let heir = (l.heir.and_then(|h| self.win(h))).and_then(|x| x.wl_surface().client());
             l.keeps_focus(self.focused, &self.turns, heir.map(|c| c.id()).as_ref())
         });
+        // The window active at the last session's end comes back active, and the restore's
+        // other windows come back behind it, unflagged.
+        let restored_focus = took.and_then(|b| crate::session::restored_focus(self, w, b));
+        let mut quiet = false;
         let on_map = (!closing).then(|| {
-            crate::mapfocus::on_map(
-                locked,
-                shown,
-                bar_keys,
-                &mut activated,
-                |a| match returning {
+            crate::mapfocus::on_map(locked, shown, bar_keys, &mut activated, |a| {
+                let weighed = match returning {
                     Some(_) if kept => true,
-                    // Only the window itself, shown again, keeps a place without the keyboard; one
-                    // made again in its place is weighed as new.
+                    // Only the window itself, shown again, keeps a place without the keyboard;
+                    // one made again in its place is weighed as new.
                     Some(l) if !l.focused && flicker.is_some() => a,
                     // It lost the keyboard to the user's turn: weighed as a new map.
                     _ => self.takes_focus_on_map(w, a),
-                },
-            )
+                };
+                match restored_focus {
+                    Some(RestoredFocus::Active) => true,
+                    Some(RestoredFocus::Behind) if !a && !self.launched_by_user(w) => {
+                        quiet = true;
+                        false
+                    }
+                    _ => weighed,
+                }
+            })
         });
         if let Some(win) = self.win_mut(w)
             && !activated
@@ -679,7 +701,7 @@ impl State {
             Some(OnMap::Behind) => {
                 // A window that flickers back keeps its place unflagged, unless it lost the
                 // keyboard to the user's turn meanwhile.
-                let flagged = returning.is_none_or(|l| l.focused);
+                let flagged = returning.is_none_or(|l| l.focused) && !quiet;
                 if flagged && !self.win(w).is_some_and(Window::is_note) {
                     self.ask_attention(w);
                 }

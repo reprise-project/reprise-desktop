@@ -36,7 +36,7 @@ fn restoring((apps, tabs, snaps): Saved) -> (Harness, TestClient) {
     let (mut h, c) = desk();
     let s = &mut h.state.session;
     (s.apps, s.tabs, s.snaps) = (apps.clone(), tabs, snaps);
-    super::await_windows(&mut h.state, &apps, Instant::now());
+    super::await_windows(&mut h.state, &apps, &[], Instant::now());
     (h, c)
 }
 
@@ -729,4 +729,120 @@ fn a_snap_pair_back_under_another_app_id_from_its_entrys_scope_resnaps() {
     let (h, _c, a, b) = demo_pair_back(s);
     assert!(h.state.wm.snap.shares_group(a, b), "one group again");
     assert_eq!([frame(&h, a), frame(&h, b)], zones);
+}
+
+/// `h`'s app index with an entry per `ids`, each starting the program of its name.
+fn index(h: &mut Harness, ids: &[&str]) {
+    h.state.app_index = (ids.iter())
+        .map(|id| {
+            let text = format!("[Desktop Entry]\nType=Application\nName={id}\nExec={id}\n");
+            reprisefs::apps::parse_desktop(&text, &format!("{id}.desktop").parse().unwrap())
+                .unwrap()
+        })
+        .collect();
+}
+
+fn row(h: &Harness) -> Vec<String> {
+    (h.state.bars[0].slots.iter())
+        .flat_map(|s| &s.windows)
+        .map(|&w| h.state.win(w).unwrap().app())
+        .collect()
+}
+
+/// Windows of `ids` opened in order with the one at `active` focused, saved, and a fresh desktop
+/// restoring them: the restore started those `started` keeps, and autostart brought back those
+/// `own` keeps.
+fn restoring_apps(
+    ids: &[&str],
+    active: usize,
+    started: impl Fn(&str) -> bool,
+    own: impl Fn(&str) -> bool,
+) -> (Harness, TestClient) {
+    let (mut h, mut c) = desk();
+    index(&mut h, ids);
+    let open: Vec<WindowId> = (ids.iter())
+        .map(|a| h.map_titled(&mut c, a, a, (500, 400)).id)
+        .collect();
+    h.state.focus_window(open[active]);
+    let (apps, tabs, snaps) = saved(&mut h);
+    drop(h);
+    let (mut h, c) = desk();
+    index(&mut h, &[ids, &["foot"]].concat());
+    let s = &mut h.state.session;
+    (s.apps, s.tabs, s.snaps) = (apps.clone(), tabs, snaps);
+    let pick = |keep: &dyn Fn(&str) -> bool| -> Vec<SavedApp> {
+        apps.iter().filter(|a| keep(&a.app_id)).cloned().collect()
+    };
+    super::await_windows(&mut h.state, &pick(&started), &pick(&own), Instant::now());
+    (h, c)
+}
+
+fn back(h: &mut Harness, c: &mut TestClient, app: &str) -> WindowId {
+    h.map_titled(c, app, app, (500, 400)).id
+}
+
+#[test]
+fn windows_back_in_another_order_take_their_saved_task_buttons_and_the_active_one_is_active() {
+    // delta's own autostart brings it back, so the restore starts only the others.
+    let (mut h, mut c) = restoring_apps(
+        &["alpha", "bravo", "charlie", "delta"],
+        2,
+        |a| a != "delta",
+        |a| a == "delta",
+    );
+    back(&mut h, &mut c, "delta");
+    back(&mut h, &mut c, "foot");
+    let alpha = back(&mut h, &mut c, "alpha");
+    let charlie = back(&mut h, &mut c, "charlie");
+    back(&mut h, &mut c, "bravo");
+    h.state.redraw_taskbars();
+    assert_eq!(
+        row(&h),
+        ["alpha", "foot", "bravo", "charlie", "delta"],
+        "the saved order, with the window outside the restore keeping its place"
+    );
+    assert_eq!(
+        h.state.focused,
+        Some(charlie),
+        "the window active at the save"
+    );
+    h.state.anchor_units(vec![(vec![alpha], None, 0)]);
+    assert_eq!(
+        h.state.win(alpha).unwrap().restored_rank,
+        None,
+        "a dragged button keeps its new place"
+    );
+}
+
+#[test]
+fn the_saved_active_window_leaves_the_keyboard_where_a_user_turn_put_it() {
+    let (mut h, mut c) = restoring_apps(&["alpha", "bravo"], 1, |_| true, |_| false);
+    back(&mut h, &mut c, "alpha");
+    // The user moves to the taskbar by key before the window active at the save is back.
+    h.state.turns.key_to(None);
+    h.state.focus_taskbar(false);
+    let bravo = back(&mut h, &mut c, "bravo");
+    assert_ne!(
+        h.state.focused,
+        Some(bravo),
+        "the window active at the save"
+    );
+    assert!(
+        h.state.bar_shared.keys.is_some(),
+        "the keyboard stays on the taskbar"
+    );
+}
+
+#[test]
+fn a_window_of_an_app_the_restore_left_out_is_weighed_as_any_window() {
+    // bravo is excluded now: neither the restore nor its own autostart brings it back.
+    let (mut h, mut c) = restoring_apps(&["alpha", "bravo"], 0, |a| a == "alpha", |_| false);
+    back(&mut h, &mut c, "alpha");
+    let bravo = back(&mut h, &mut c, "bravo");
+    let win = h.state.win(bravo).unwrap();
+    assert_eq!(win.restored_rank, None, "no saved rank");
+    assert!(
+        h.state.focused == Some(bravo) || win.attention.is_some(),
+        "it takes the keyboard or flags its button"
+    );
 }
