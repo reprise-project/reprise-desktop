@@ -50,7 +50,7 @@ struct Run {
     timer: Option<RegistrationToken>,
     photos: Option<RegistrationToken>,
     photo_tx: Option<channel::Sender<Decoded>>,
-    /// The saver asked for, whose options and folder a restart keeps.
+    /// The saver asked for; a Preview's restart keeps its options and folder.
     saver: ScreensaverConfig,
     last: Instant,
     generation: u64,
@@ -186,12 +186,32 @@ fn begin(state: &mut State, saver: ScreensaverConfig, preview: bool) {
 
 /// The desktop locked: running Photos turns Blank.
 pub fn locked(state: &mut State) {
-    if let Some(run) = &state.saver.run
-        && run.kind == Kind::Photos
+    if state
+        .saver
+        .run
+        .as_ref()
+        .is_some_and(|r| r.kind == Kind::Photos)
     {
-        let (saver, preview) = (run.saver.clone(), run.grace_until.is_some());
-        begin(state, saver, preview);
+        restart(state);
     }
+}
+
+/// Starts the running saver again as the same kind: a Preview with its page's options, an idle
+/// saver with `[screensaver]`'s as they are now.
+fn restart(state: &mut State) {
+    let Some(run) = &state.saver.run else {
+        return;
+    };
+    let preview = run.grace_until.is_some();
+    let options = match preview {
+        true => run.saver.clone(),
+        false => state.config.screensaver.clone(),
+    };
+    let saver = ScreensaverConfig {
+        kind: run.kind,
+        ..options
+    };
+    begin(state, saver, preview);
 }
 
 pub fn running(state: &State) -> bool {
@@ -246,15 +266,7 @@ fn meets(run: Option<&Run>, now: Instant) -> (bool, bool) {
 }
 
 pub fn outputs_changed(state: &mut State) {
-    let Some(run) = &state.saver.run else {
-        return;
-    };
-    let saver = ScreensaverConfig {
-        kind: run.kind,
-        ..run.saver.clone()
-    };
-    let preview = run.grace_until.is_some();
-    begin(state, saver, preview);
+    restart(state);
 }
 
 /// One step: move every output's saver on by the time since the last, show it, and arm the timer for the next change.
@@ -773,6 +785,38 @@ mod tests {
                 .as_ref()
                 .is_some_and(|r| r.outs[0].current.as_ref() == Some(&picture))
         });
+    }
+
+    #[test]
+    fn an_output_change_starts_an_idle_saver_again_with_the_settings_now_and_a_preview_with_its_own()
+     {
+        let mut h = photos_harness();
+        let folder = |h: &crate::harness::Harness| {
+            (h.state.saver.run.as_ref()).and_then(|r| r.saver.folder.clone())
+        };
+        start(&mut h.state, Kind::Starfield);
+        let moved = crate::harness::scratch().join("saver-photos-moved");
+        h.state.config.screensaver.folder = Some(moved.clone());
+        outputs_changed(&mut h.state);
+        assert_eq!(kind(&h), Some(Kind::Starfield));
+        assert_eq!(
+            folder(&h),
+            Some(moved),
+            "the idle saver reads the folder set now"
+        );
+        let page = crate::harness::scratch().join("saver-photos-page");
+        let saver = ScreensaverConfig {
+            kind: Kind::Starfield,
+            folder: Some(page.clone()),
+            ..h.state.config.screensaver.clone()
+        };
+        preview(&mut h.state, saver);
+        outputs_changed(&mut h.state);
+        assert_eq!(
+            folder(&h),
+            Some(page),
+            "the Preview keeps its page's folder"
+        );
     }
 
     #[test]
