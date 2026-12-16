@@ -404,12 +404,22 @@ impl Explorer {
         foldertree::place_of(&self.tree, &self.tree_places, path)
     }
 
-    /// The folder the tree menu's Pin to Places acts on: any node's but Computer's, the Recycle
-    /// Bin's and an unmounted drive's, which are not folders.
+    /// The folder the tree menu's Pin to Places acts on for the selected node.
     pub fn node_pin_dir(&self) -> Option<PathBuf> {
-        match self.place_of(self.tree.selected.as_ref()?)? {
+        self.pin_dir_of(&self.place_of(self.tree.selected.as_ref()?)?)
+    }
+
+    /// [`Explorer::node_pin_dir`] for the noted node ([`Explorer::note_node_subject`]).
+    pub(crate) fn subject_pin_dir(&self) -> Option<PathBuf> {
+        self.pin_dir_of(self.node_subject.as_ref()?)
+    }
+
+    /// Any node's folder but Computer's, the Recycle Bin's and an unmounted drive's, which are not
+    /// folders.
+    fn pin_dir_of(&self, place: &Place) -> Option<PathBuf> {
+        match place {
             Place::Computer | Place::RecycleBin => None,
-            place if self.unmounted_at(&place).is_some() => None,
+            place if self.unmounted_at(place).is_some() => None,
             place => place.path(),
         }
     }
@@ -499,15 +509,20 @@ impl Explorer {
         self.node_subject = self.tree.selected.as_ref().and_then(|p| self.place_of(p));
     }
 
-    /// Whether the selected node is still the one noted ([`Explorer::note_node_subject`]).
-    pub(crate) fn on_node_subject(&self) -> bool {
-        let place = self.tree.selected.as_ref().and_then(|p| self.place_of(p));
-        place.is_some() && place == self.node_subject
+    /// The node noted ([`Explorer::note_node_subject`]): the selected one while it still stands
+    /// for the noted place, else the node that does, wherever a refill moved the selection since.
+    pub(crate) fn subject_node(&self) -> Option<Vec<usize>> {
+        let subject = self.node_subject.as_ref()?;
+        let selected = self.tree.selected.as_ref();
+        match selected.filter(|p| self.place_of(p).as_ref() == Some(subject)) {
+            Some(path) => Some(path.clone()),
+            None => self.tree_path_of(subject),
+        }
     }
 
-    /// [`Explorer::node_folder`] while the noted node is still selected and its folder is there.
+    /// [`Explorer::node_folder`] of the noted node, while its folder is there.
     pub(crate) fn subject_folder(&self) -> Option<(PathBuf, String)> {
-        let folder = self.node_folder().filter(|_| self.on_node_subject())?;
+        let folder = self.folder_at(&self.subject_node()?)?;
         folder.0.is_dir().then_some(folder)
     }
 
@@ -516,8 +531,13 @@ impl Explorer {
         selected.and_then(|p| self.place_of(p)) == Some(Place::RecycleBin)
     }
 
+    /// The selected node's folder and label, when it is a plain folder: not a mount, nor an
+    /// unmounted drive.
     pub fn node_folder(&self) -> Option<(PathBuf, String)> {
-        let path = self.tree.selected.as_ref()?;
+        self.folder_at(self.tree.selected.as_ref()?)
+    }
+
+    fn folder_at(&self, path: &[usize]) -> Option<(PathBuf, String)> {
         let node = self.tree.node(path)?;
         match foldertree::place_of(&self.tree, &self.tree_places, path)? {
             Place::Folder(dir)

@@ -1028,19 +1028,23 @@ fn the_tree_folder_menus_rows_take_the_node() {
     assert_eq!(made.len(), 1, "one shortcut to Reports beside it: {made:?}");
 }
 
-/// A tree menu row acts on the node the menu opened on: once a refill moved the selection to its
-/// parent, it does nothing.
+/// A tree menu row acts on the node the menu opened on, after a refill moved the selection to its
+/// parent too.
 #[test]
-fn a_tree_menu_row_does_nothing_once_its_node_lost_the_selection() {
+fn a_tree_menu_row_acts_on_its_node_once_the_selection_moved_to_its_parent() {
     use reprisefs::itemmenu::Verb;
     let _guard = reprisebus::mutex::lock(&crate::tests::TRASH_ENV);
     let dir = tempfile::tempdir().expect("a temp dir");
     let sub = dir.path().join("Reports");
     std::fs::create_dir(&sub).expect("mkdir");
+    let file = dir.path().join("bookmarks");
     let mut ctx = test_ctx();
     let here = Place::Folder(dir.path().to_path_buf());
     let mut ex = test_explorer(here.clone(), &mut ctx);
     ex.folders.show_hidden = true;
+    let pins = reprisefs::pins::Pins::start_at(file.clone(), || {});
+    pins.wait_first(std::time::Duration::from_secs(5));
+    ex.pins = Some(pins);
     ex.build_tree(&mut ctx);
     ex.tree_follow(&Place::Folder(sub.clone()), &mut ctx);
     ex.node_menu(&mut ctx);
@@ -1048,12 +1052,39 @@ fn a_tree_menu_row_does_nothing_once_its_node_lost_the_selection() {
     assert!(ex.node_folder().is_some(), "the parent is a plain folder");
 
     let r = ex.run(Command::Node(Verb::CopyAsPath), &mut ctx);
-    assert_eq!(r.copy, None);
+    assert_eq!(r.copy, Some(reprisefs::ops::shell_paths([sub.as_path()])));
     let r = ex.run(Command::NodeCopy, &mut ctx);
-    assert!(r.copy_files.is_none());
-    ex.run(Command::NodeDelete, &mut ctx);
-    assert!(ex.dialog().is_none(), "Delete asks about nothing");
-    assert!(dir.path().exists() && sub.exists());
+    assert_eq!(r.copy_files.map(|c| c.paths), Some(vec![sub.clone()]));
+    ex.run(Command::NodePin(true), &mut ctx);
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while ex.favorites_busy() {
+        assert!(std::time::Instant::now() < end, "the pin is written");
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    let marks: Vec<PathBuf> = (reprisefs::pins::load(&file).folders())
+        .map(|(p, _)| p.to_path_buf())
+        .collect();
+    assert_eq!(marks, [sub], "Reports is pinned, not its parent");
+}
+
+/// The Recycle Bin node's Properties opens the bin's sheet after a refill moved the selection to
+/// a folder, never that folder's.
+#[test]
+fn the_bin_nodes_properties_open_the_bins_sheet_once_the_selection_moved() {
+    let _guard = reprisebus::mutex::lock(&crate::tests::TRASH_ENV);
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let mut ctx = test_ctx();
+    let here = Place::Folder(dir.path().to_path_buf());
+    let mut ex = test_explorer(here.clone(), &mut ctx);
+    ex.build_tree(&mut ctx);
+    ex.tree.selected = Some(ex.tree_path_of(&Place::RecycleBin).expect("the bin's node"));
+    ex.node_menu(&mut ctx);
+    ex.tree_follow(&here, &mut ctx);
+    assert!(ex.node_folder().is_some(), "a plain folder is selected");
+
+    ex.run(Command::NodeProperties, &mut ctx);
+    crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.bin_props.is_some());
+    assert!(ex.props.is_none(), "the folder's sheet stays shut");
 }
 
 /// Documents, Home and a plain folder's nodes pin from the tree menu; Computer and the Recycle
