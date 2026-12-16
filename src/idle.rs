@@ -768,7 +768,7 @@ pub fn end_dim(state: &mut State) {
 fn blank(state: &mut State, on: bool) {
     if on {
         let kind = state.config.screensaver.kind;
-        crate::saverview::start(state, kind, false);
+        crate::saverview::start(state, kind);
     } else {
         crate::saverview::stop(state);
     }

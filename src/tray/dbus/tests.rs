@@ -3392,3 +3392,44 @@ fn launch_starts_only_for_the_installed_explorer() {
     );
     assert!(received.try_recv().is_err(), "and starts nothing");
 }
+
+#[test]
+fn a_saver_preview_runs_with_its_own_options_and_folder() {
+    let p = reprisebus::tray::SaverPreview {
+        name: "photos".into(),
+        speed: 99,
+        stars: 300,
+        shapes: 3,
+        cycle_colors: false,
+        folder: "/home/user/Pictures/Sample Pictures".into(),
+        photo_seconds: 20,
+    };
+    let saver = saver_preview(p.clone()).unwrap();
+    assert_eq!(saver.kind, reprisekit::saver::Kind::Photos);
+    assert_eq!(
+        saver.folder.as_deref(),
+        Some(std::path::Path::new("/home/user/Pictures/Sample Pictures"))
+    );
+    assert_eq!(saver.options.speed, 10, "speed clamped to 10");
+    assert_eq!(
+        (
+            saver.options.stars,
+            saver.options.shapes,
+            saver.options.photo_seconds
+        ),
+        (300, 3, 20)
+    );
+    assert!(!saver.options.cycle_colors);
+    let pictures = saver_preview(reprisebus::tray::SaverPreview {
+        folder: String::new(),
+        ..p.clone()
+    });
+    assert_eq!(pictures.unwrap().folder, None, "no folder is Pictures");
+    assert!(
+        saver_preview(reprisebus::tray::SaverPreview {
+            name: "aquarium".into(),
+            ..p
+        })
+        .is_err()
+    );
+}

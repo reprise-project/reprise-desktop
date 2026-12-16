@@ -191,6 +191,22 @@ pub fn options(s: &Settings) -> Options {
     .clamped()
 }
 
+/// What Preview asks the compositor to show: the page's saver and options, Apply or not.
+pub fn preview(s: &Settings) -> reprisebus::tray::SaverPreview {
+    let o = options(s);
+    reprisebus::tray::SaverPreview {
+        name: kind(s).name().into(),
+        speed: o.speed,
+        stars: o.stars,
+        shapes: o.shapes,
+        cycle_colors: o.cycle_colors,
+        folder: (crate::wallpapers::expand(&s.saver_folder))
+            .map(|f| f.to_string_lossy().into_owned())
+            .unwrap_or_default(),
+        photo_seconds: o.photo_seconds,
+    }
+}
+
 /// Put `s` on the combo and wait, greying what means nothing: the buttons and
 /// wait under "(None)", Settings... for Blank.
 pub fn follow(form: &mut Form, s: &Settings) {
@@ -533,5 +549,29 @@ mod tests {
         assert!(!p.runs(Kind::Photos, &s), "another folder lists again");
         let p = Preview::new(Kind::Logo, options(&s), "/srv/a", &text);
         assert!(p.runs(Kind::Logo, &s), "the folder means nothing to Logo");
+    }
+
+    #[test]
+    fn preview_asks_for_the_pages_saver_with_its_options_and_folder() {
+        let s = Settings {
+            saver: "photos".into(),
+            saver_speed: 8,
+            saver_stars: 5000,
+            saver_cycle: false,
+            saver_folder: "/home/user/Pictures/Sample Pictures".into(),
+            saver_photo_seconds: 30,
+            ..Settings::default()
+        };
+        let p = preview(&s);
+        assert_eq!(p.name, "photos");
+        assert_eq!(p.folder, "/home/user/Pictures/Sample Pictures");
+        assert_eq!((p.speed, p.photo_seconds), (8, 30));
+        assert_eq!(p.stars, Options::STARS.1, "stars clamped to 1000");
+        assert!(!p.cycle_colors);
+        let pictures = preview(&Settings {
+            saver_folder: String::new(),
+            ..s
+        });
+        assert_eq!(pictures.folder, "", "no folder is Pictures");
     }
 }

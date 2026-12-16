@@ -183,7 +183,8 @@ pub enum TrayEvent {
         output: String,
         reply: async_channel::Sender<bool>,
     },
-    PreviewScreenSaver(reprisekit::saver::Kind),
+    /// `org.reprise.Tray.PreviewScreenSaver`: Settings' Preview, with the page's options.
+    PreviewScreenSaver(repriseconf::config::ScreensaverConfig),
     /// `org.reprise.Tray.ForgetWindowFrames`: Settings' Forget Positions.
     ForgetWindowFrames,
     /// `org.reprise.Tray.ReloadRemembered`: Settings imported `windows.toml` and `filedialog.toml`.
@@ -1100,8 +1101,8 @@ fn handle_event(state: &mut State, ev: TrayEvent) -> bool {
             });
             false
         }
-        TrayEvent::PreviewScreenSaver(kind) => {
-            crate::saverview::start(state, kind, true);
+        TrayEvent::PreviewScreenSaver(saver) => {
+            crate::saverview::preview(state, saver);
             false
         }
         TrayEvent::ForgetWindowFrames => {

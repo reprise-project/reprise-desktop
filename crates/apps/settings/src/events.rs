@@ -245,10 +245,10 @@ impl SettingsApp {
                     Reply::redraw_all()
                 }
                 saverpage::PREVIEW => {
-                    let name = saverpage::kind(&self.want).name().to_string();
+                    let saver = saverpage::preview(&self.want);
                     // Off the loop: the call waits on the compositor.
                     std::thread::spawn(move || {
-                        if let Err(e) = reprisebus::tray::preview_screen_saver(&name) {
+                        if let Err(e) = reprisebus::tray::preview_screen_saver(&saver) {
                             log::warn!("screen saver Preview: {e}");
                         }
                     });
