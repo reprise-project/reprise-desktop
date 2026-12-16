@@ -177,6 +177,11 @@ cups-print-denied = You are not allowed to print on this printer. An administrat
 cups-job-denied = You are not allowed to change this document. CUPS lets the account that printed it and the members of its admin group do this: SystemGroup in /etc/cups/cups-files.conf, wheel on most systems.
 cups-needs-helper = { $denied } Install cups-pk-helper to make changes with an administrator's password.
 cups-not-authorized = Nothing was changed: this needs an administrator's password.
+cups-add-unfinished =
+    { $dismissed ->
+        [yes] { $name } was added, but the password prompt was closed before it was set up, so it may be shared, paused or not accepting documents.
+       *[no] { $name } was added, but it may be shared, paused or not accepting documents: { $why }
+    }
 cups-refused-status = CUPS refused the request (status 0x{ $code }).
 cups-unreadable-reply = CUPS sent a reply Reprise cannot read ({ $why }).
 cups-test-page-unreadable = The test page could not be read ({ $path }: { $why }).

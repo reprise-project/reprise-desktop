@@ -784,6 +784,7 @@ fn adding_through_the_helper_names_the_driver_then_enables() {
         location: "Room 2".into(),
     };
     let tail = [
+        Call::PrinterSetShared("Lab".into(), false),
         Call::PrinterSetEnabled("Lab".into(), true),
         Call::PrinterSetAcceptJobs("Lab".into(), true),
     ];
@@ -810,6 +811,60 @@ fn adding_through_the_helper_names_the_driver_then_enables() {
         }
     );
     assert_eq!(add_calls(&p)[1..], tail);
+}
+
+#[test]
+fn an_added_printer_is_not_shared() {
+    let cupsd = FakeCupsd::start(|_| ok());
+    let p = NewPrinter {
+        name: "Lab".into(),
+        device_uri: "cups-pdf:/".into(),
+        driver: Driver::Everywhere,
+        info: String::new(),
+        location: String::new(),
+    };
+    assert_eq!(add(&cupsd.client(), &p), Ok(Added::Done));
+    let sent = cupsd.sent(CUPS_ADD_MODIFY_PRINTER);
+    let made = sent.first(PRINTER).expect("printer attributes");
+    assert_eq!(made.bool("printer-is-shared"), Some(false));
+}
+
+#[test]
+fn a_helper_call_failing_after_the_add_leaves_the_queue_added_unfinished() {
+    let p = NewPrinter {
+        name: "Lab".into(),
+        device_uri: "cups-pdf:/".into(),
+        driver: Driver::Everywhere,
+        info: String::new(),
+        location: String::new(),
+    };
+    let added = |answer_from| {
+        let cupsd = FakeCupsd::start(|_| refused(0x0403));
+        let helper = Arc::new(pkhelper::fake::Fake {
+            installed: true,
+            answer: Some(Error::Dismissed),
+            answer_from,
+            ..Default::default()
+        });
+        let c = Client {
+            helper: helper.clone(),
+            ..cupsd.client()
+        };
+        (add(&c, &p), helper.calls())
+    };
+    let (r, calls) = added(1);
+    assert_eq!(r, Ok(Added::Unfinished(Error::Dismissed)));
+    assert_eq!(
+        calls[1..],
+        [Call::PrinterSetShared("Lab".into(), false)],
+        "unsharing comes first after the add, and a failure stops there"
+    );
+    assert_eq!(
+        added(0).0,
+        Err(Error::Dismissed),
+        "a failed add made no queue"
+    );
+    assert_eq!(added(usize::MAX).0, Ok(Added::Done));
 }
 
 #[test]

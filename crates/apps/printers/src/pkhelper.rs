@@ -315,6 +315,8 @@ pub mod fake {
     pub struct Fake {
         pub installed: bool,
         pub answer: Option<Error>,
+        /// The calls before this many go through; `answer` answers the rest.
+        pub answer_from: usize,
         pub calls: Mutex<Vec<Call>>,
         pub found: BTreeMap<String, String>,
         /// How many DevicesGet calls, each a password prompt, were made.
@@ -340,8 +342,12 @@ pub mod fake {
         }
 
         fn call(&self, call: &Call) -> Result<()> {
-            self.calls.lock().unwrap().push(call.clone());
-            self.answer.clone().map_or(Ok(()), Err)
+            let mut calls = self.calls.lock().unwrap();
+            calls.push(call.clone());
+            match calls.len() > self.answer_from {
+                true => self.answer.clone().map_or(Ok(()), Err),
+                false => Ok(()),
+            }
         }
 
         fn devices(&self, _: i32, _: &[&str]) -> Result<BTreeMap<String, String>> {
