@@ -88,12 +88,13 @@ impl Fields {
 pub enum Choice {
     EndNow,
     Cancel,
-    /// Row `n` was double-clicked: the host brings up what it lists, and the box stays.
+    /// Row `n` was double-clicked or took Enter: the host brings up what it lists, and the box
+    /// stays.
     Show(usize),
 }
 
-/// Enter and Escape press Cancel, the default; the host sends the frame's
-/// close box as `Event::Cancel`.
+/// Enter and Escape press Cancel, the default, but for Enter on the list ([`key`]); the host
+/// sends the frame's close box as `Event::Cancel`.
 pub fn choice(ev: &Event) -> Option<Choice> {
     match ev {
         Event::Pressed(END_NOW) => Some(Choice::EndNow),
@@ -112,6 +113,21 @@ pub fn double_click(form: &mut Form, hit: Option<form::Hit>) -> Option<Choice> {
         Control::ListBox { list, .. } => list.selected.map(Choice::Show),
         _ => None,
     }
+}
+
+/// Enter while the list has the focus picks the row with the focus mark (the selected one, else
+/// the first) and answers [`Choice::Show`], as a double click does; None for any other key or
+/// focus, for [`Form::key`].
+pub fn key(form: &mut Form, key: form::Key) -> Option<Choice> {
+    (key == form::Key::Enter).then_some(())?;
+    let focus = form.focus()?;
+    let item = form.items.get_mut(focus)?;
+    (item.id == LIST).then_some(())?;
+    let Control::ListBox { list, .. } = &mut item.control else {
+        return None;
+    };
+    (!list.items.is_empty()).then_some(())?;
+    Some(Choice::Show(*list.selected.get_or_insert(0)))
 }
 
 // Client coordinates.
@@ -412,6 +428,31 @@ mod tests {
             None,
             "a button is left to the form"
         );
+    }
+
+    #[test]
+    fn enter_on_the_list_shows_the_marked_row_and_elsewhere_is_left_to_the_form() {
+        use crate::controls::form::Key;
+        let (text, px) = rend();
+        let mut f = form(&fields(), &text, px, TextUnits::ONE);
+        assert_eq!(key(&mut f, Key::Enter), None, "Cancel has the focus");
+        f.focus_id(LIST);
+        assert_eq!(key(&mut f, Key::Enter), Some(Choice::Show(0)));
+        assert_eq!(rows_of(&f).2, Some(0), "the marked row is picked");
+        f.key(Key::Down);
+        assert_eq!(key(&mut f, Key::Enter), Some(Choice::Show(1)));
+        assert_eq!(key(&mut f, Key::Escape), None, "Escape is the form's");
+        let mut empty = form(
+            &Fields {
+                rows: Vec::new(),
+                ..fields()
+            },
+            &text,
+            px,
+            TextUnits::ONE,
+        );
+        empty.focus_id(LIST);
+        assert_eq!(key(&mut empty, Key::Enter), None, "no row to show");
     }
 
     #[test]
