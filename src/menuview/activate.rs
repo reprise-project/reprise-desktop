@@ -409,7 +409,9 @@ impl State {
             return;
         }
         // With nobody focused, a restore takes neither the keyboard nor a new place in the stack.
-        // The desktop lets go of the keyboard too, or each window would go to the bottom.
+        // The desktop lets go of the keyboard too, or each window would go to the bottom; it takes
+        // it back when no window here does.
+        let held = self.desktop_holds();
         self.unfocus();
         self.desktop_pressed = false;
         self.bulk_minimize(&restore, |s| {
@@ -426,7 +428,10 @@ impl State {
         });
         match next {
             Some(w) => self.focus_window(w),
-            None => self.focus_top(),
+            None => {
+                self.desktop_pressed = held;
+                self.focus_top();
+            }
         }
     }
 
