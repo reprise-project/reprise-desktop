@@ -465,7 +465,8 @@ fn draw_body(
             let lines = qv.facts.lines();
             let (icon, rows) = card_layout(r, lines.len() + 1);
             if let Some(i) = &qv.icon {
-                c.blit_over(icon.x, icon.y, i);
+                let i = crate::icon::on_canvas(i, c, (icon.x, icon.y), cs.window_text, p.s);
+                c.blit_over(icon.x, icon.y, &i);
             }
             let name = text.ellipsize(&qv.facts.name, rows[0].width, true, px);
             text.pinned(name.lang).draw(

@@ -325,3 +325,40 @@ fn a_dark_symbolic_icon_takes_window_text_on_dark_glass() {
     }
     crate::pins::check("controls/detailspane_dark_icon", &got);
 }
+
+/// A colour icon whose outline vanishes on dark Glass gets the same halo on a scale-2 canvas
+/// drawn at paint scale 1 (as Explorer draws the pane) as on a scale-1 canvas at paint scale 2.
+#[test]
+fn a_haloed_icon_on_a_scale_2_canvas_matches_paint_scale_2() {
+    use crate::icon::testing::{dark_knob, haloed_pixels};
+    let theme = looks().swap_remove(2).1;
+    let knob = dark_knob();
+    let px: Vec<u32> = (0..32 * 32)
+        .map(|i| knob.get(i % 32 / 2, i / 32 / 2))
+        .collect();
+    let knob = Canvas::from_pixels(32, 32, px);
+    let haloed = |cs: i32, ps: i32, icon: Canvas| {
+        let paint = theme.scaled(ps);
+        let one = TextRenderer::load(&theme.fonts);
+        let text = TextRenderer::load(&paint.fonts);
+        let lay = layout(&pane(file()), &one, 12, PANE, &glass_cm());
+        let drawn = |icon: Option<Canvas>| {
+            let k = (cs * ps) as u32;
+            let mut c = Canvas::new(PANE.width as u32 * k, PANE.height as u32 * k).at_scale(cs);
+            let dp = pane(Facts { icon, ..file() });
+            draw(
+                &mut c,
+                &text,
+                &paint.paint(),
+                &dp,
+                &lay,
+                paint.fonts.size_px,
+            );
+            c
+        };
+        haloed_pixels(&drawn(None), &drawn(Some(icon)))
+    };
+    let paint_2 = haloed(1, 2, knob.clone());
+    assert!(paint_2 > 0, "the knob is haloed");
+    assert_eq!(haloed(2, 1, knob.at_scale(2)), paint_2);
+}

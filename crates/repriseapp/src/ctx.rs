@@ -190,7 +190,22 @@ impl Ctx {
     pub fn styled(&self) -> bool {
         self.theme.look.lights_pointer()
     }
+
+    /// A message box's 32 px picture: the first of `names` the icon theme carries, else
+    /// Reprise's own picture for them.
+    pub fn box_icon(&mut self, names: &[&str]) -> reprisekit::raster::Canvas {
+        (names.iter().find_map(|n| self.icons.get(n, BOX_ICON_PX))).unwrap_or_else(|| {
+            reprisekit::art::standin::draw(names, BOX_ICON_PX, self.icons.scale())
+        })
+    }
 }
+
+const BOX_ICON_PX: i32 = 32;
+
+/// [`Ctx::box_icon`]'s names for a failure's box.
+pub const ERROR_ICON: &[&str] = &["dialog-error", "dialog-warning"];
+/// [`Ctx::box_icon`]'s names for a warning or a risky question.
+pub const WARNING_ICON: &[&str] = &["dialog-warning", "dialog-error"];
 
 /// A cheap, cloneable handle that wakes the event loop: `Waker::wake`
 /// (callable from any thread, e.g. a `spawn`ed helper's watcher) queues

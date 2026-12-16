@@ -78,6 +78,8 @@ struct BtApp {
     /// Confirm Device Removal, with the device's path.
     remove: Asks<String>,
     error: NoticeBox,
+    /// The error boxes' icon, fetched at the first event: they are raised without a `Ctx`.
+    error_icon: Option<Canvas>,
     /// The file offer on screen, and the ones that came while it was.
     offer: Option<(bz::Offer, MsgBox)>,
     offer_queue: VecDeque<bz::Offer>,
@@ -123,6 +125,7 @@ impl BtApp {
             pair_queue: VecDeque::new(),
             remove: Asks::new(REMOVE),
             error: NoticeBox::default(),
+            error_icon: None,
             offer: None,
             offer_queue: VecDeque::new(),
             received: HashMap::new(),
@@ -345,7 +348,7 @@ impl BtApp {
             bz::Cmd::StartDiscovery(_) if self.wizard.is_some() => WIZARD,
             _ => repriseapp::MAIN,
         };
-        self.error.show_over(over, &title, body, None);
+        (self.error).show_over(over, &title, body, self.error_icon.clone());
     }
 
     /// Takes the failures over a sheet or wizard that closed.
@@ -1259,6 +1262,9 @@ impl App for BtApp {
     fn event(&mut self, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
         self.text = Some(ctx.text.clone());
         self.forms = ctx.forms();
+        if self.error_icon.is_none() {
+            self.error_icon = Some(ctx.box_icon(repriseapp::ERROR_ICON));
+        }
         if matches!(ev, Event::Wake) {
             let reply = self.wake(ctx);
             self.withdraw_orphans();
@@ -1759,6 +1765,20 @@ mod tests {
             a.error.shown().map(|b| b.title.as_str()),
             Some("Could not connect"),
             "a Connect failing on its own shows a box"
+        );
+    }
+
+    #[test]
+    fn a_failure_box_wears_the_error_icon() {
+        let mut a = app();
+        a.event(MAIN, Event::Focus(true), &mut test_ctx());
+        let error = reprisekit::art::standin::draw(&["dialog-error"], 32, 1);
+        a.snapshot_in(snap(true), 0);
+        a.toggle("/a/cans");
+        a.connected("/a/cans".into(), Some("timed out".into()));
+        assert_eq!(
+            a.error.shown().and_then(|b| b.fields.icon.clone()),
+            Some(error)
         );
     }
 

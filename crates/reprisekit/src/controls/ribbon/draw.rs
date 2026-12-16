@@ -109,7 +109,7 @@ fn draw_icon(
             } else {
                 self::ink(p, Part::RibbonButton, true)
             };
-            let pic = crate::icon::on_canvas(pic, c, (x, y), live, p.s * cs);
+            let pic = crate::icon::on_canvas(pic, c, (x, y), live, p.s);
             match enabled {
                 true => c.blit_over(x, y, &pic),
                 false => c.blit_over_greyed(x, y, &pic, 1, 2),

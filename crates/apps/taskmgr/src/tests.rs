@@ -1736,6 +1736,18 @@ fn end_now_up(t: &TaskMgr) -> bool {
 }
 
 #[test]
+fn end_now_wears_the_warning_icon() {
+    let mut t = mgr();
+    t.event(MAIN, Event::Focus(true), &mut ctx());
+    let warning = reprisekit::art::standin::draw(&["dialog-warning"], 32, 1);
+    t.offer_end_now(Target::Scope("app-ark.scope".into()), "Ark");
+    assert_eq!(
+        t.asks.up().and_then(|(b, _)| b.fields.icon.clone()),
+        Some(warning)
+    );
+}
+
+#[test]
 fn a_box_opened_before_end_task_never_counts_as_its_answer() {
     let mut ctx = ctx();
     let mut t = loaded(&mut ctx);

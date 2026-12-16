@@ -532,6 +532,8 @@ pub struct TaskMgr {
     errors: NoticeBox,
     about: AboutBox,
     app_icon: Option<Canvas>,
+    /// End Now's icon, fetched at the first event: the box is raised without a `Ctx`.
+    warn_icon: Option<Canvas>,
     /// The details sheets open, and how many windows have been numbered for them.
     details: Vec<details::Sheet>,
     windows_opened: usize,
@@ -633,6 +635,7 @@ impl TaskMgr {
             errors: NoticeBox::default(),
             about: AboutBox::default(),
             app_icon: None,
+            warn_icon: None,
             details: Vec::new(),
             windows_opened: 0,
             admin: false,
@@ -1658,8 +1661,10 @@ impl TaskMgr {
                 };
             if (due && hung) || (due && unanswered) {
                 e.asked = true;
-                self.asks
-                    .ask(end_now_box(&e.name, true), Ask::EndNow(e.target.clone()));
+                self.asks.ask(
+                    end_now_box(&e.name, true, self.warn_icon.clone()),
+                    Ask::EndNow(e.target.clone()),
+                );
             } else if due && !e.answered {
                 look = look.max(e.look_again(now, LOOK_AGAIN));
             }
@@ -1708,7 +1713,8 @@ impl TaskMgr {
     fn offer_end_now(&mut self, target: Target, task: &str) {
         self.ending.retain(|e| e.target != target);
         if !(self.asks.iter()).any(|(_, a)| matches!(a, Ask::EndNow(t) if *t == target)) {
-            self.asks.ask(end_now_box(task, false), Ask::EndNow(target));
+            let b = end_now_box(task, false, self.warn_icon.clone());
+            self.asks.ask(b, Ask::EndNow(target));
         }
     }
 
@@ -2789,7 +2795,7 @@ fn tree_title(c: TreeCol) -> String {
 }
 
 /// End Now for `name`, which `asked` to end first, or found not responding.
-fn end_now_box(name: &str, asked: bool) -> MsgBox {
+fn end_now_box(name: &str, asked: bool, icon: Option<Canvas>) -> MsgBox {
     let text = if asked {
         tr!("end-now-asked", name = name)
     } else {
@@ -2799,7 +2805,7 @@ fn end_now_box(name: &str, asked: bool) -> MsgBox {
         tr!("end-now-title", name = name),
         Fields {
             text,
-            icon: None,
+            icon,
             buttons: vec![tr!("end-now"), reprisekit::kit_tr!("cancel")],
             default: 1,
             min_text_h: None,
@@ -2922,6 +2928,9 @@ impl App for TaskMgr {
         self.text = Some(ctx.text.clone());
         if self.app_icon.is_none() {
             self.app_icon = ctx.icons.get("utilities-system-monitor", 32);
+        }
+        if self.warn_icon.is_none() {
+            self.warn_icon = Some(ctx.box_icon(repriseapp::WARNING_ICON));
         }
         match win {
             w if self.asks.owns(w) => self.ask_event(w, ev, ctx),

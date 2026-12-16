@@ -262,6 +262,11 @@ pub fn draw<'a>(
 ) -> Paint<'a> {
     let Paint { cs, s, text: u, .. } = *p;
     let len = |v: i32| u.len(v) * s;
+    let head_icon = |c: &mut Canvas, icon: &Canvas| {
+        let at = (len(ICON_AT.0), len(ICON_AT.1));
+        let icon = crate::icon::on_canvas(icon, c, at, cs.window_text, s);
+        c.blit_over(at.0, at.1, &icon);
+    };
     let cw = len(CLIENT.0);
     let rule_y = len(w.rule_y());
     c.fill_rect(c.bounds(), cs.button_face);
@@ -314,7 +319,7 @@ pub fn draw<'a>(
                 }
             }
             if let Some(icon) = icon {
-                c.blit_over(len(ICON_AT.0), len(ICON_AT.1), icon);
+                head_icon(c, icon);
             }
         }
         Style::Exterior { title } => {
@@ -357,7 +362,7 @@ pub fn draw<'a>(
                 text.draw(c, r, &line, false, cs.window_text, Align::Left, px);
             }
             if let Some(icon) = icon {
-                c.blit_over(len(ICON_AT.0), len(ICON_AT.1), icon);
+                head_icon(c, icon);
             }
             c.etched_hline_t(0, cw, header_h, cs, s);
         }
@@ -1228,5 +1233,32 @@ mod tests {
         let mut ci = Canvas::new(CLIENT.0 as u32, CLIENT.1 as u32);
         draw(&mut ci, &text, &classic_paint(cs, 1), &interior, true, px);
         crate::raster::write_preview(&ci, "wizard-interior.png");
+    }
+
+    /// A one-grey header picture on a dark header takes window text, at scale 1 and 2.
+    #[test]
+    fn a_dark_symbolic_header_icon_takes_window_text() {
+        use crate::icon::testing::{dark_glyph_hash, dark_themes};
+        crate::pins::fonts();
+        let mut got = Vec::new();
+        for (name, base) in dark_themes() {
+            for s in [1, 2] {
+                let theme = base.scaled(s);
+                let text = TextRenderer::load(&theme.fonts);
+                let drawn = |icon: Canvas| {
+                    let mut w = interior();
+                    if let Style::Interior { icon: i, .. } = &mut w.style {
+                        *i = Some(icon);
+                    }
+                    w.arrange(&theme.paint());
+                    let mut c = Canvas::new((CLIENT.0 * s) as u32, (CLIENT.1 * s) as u32);
+                    draw(&mut c, &text, &theme.paint(), &w, true, theme.fonts.size_px);
+                    c
+                };
+                let hash = dark_glyph_hash(&format!("{name} @{s}"), 48 * s, 1, drawn);
+                got.push((format!("{name} {s}"), hash));
+            }
+        }
+        crate::pins::check("controls/wizard_dark_icon", &got);
     }
 }
