@@ -253,6 +253,10 @@ pub struct SessionEnv {
     /// The logind session a display manager started Reprise as, which ends with it. None for a
     /// TTY start or nested run.
     pub logind_session: Option<String>,
+    /// Started by reprise-login ([`repriselogin::SOCKET_ENV`] set): with `end_processes` the end
+    /// terminates the logind session. Another display manager's helper shares that session's
+    /// scope and must outlive the compositor, so there only the processes left in it end.
+    pub reprise_login: bool,
     /// Set on the login screen: [`command`], the `spawn*` functions and the `try_spawn*` ones
     /// refuse every launch. Its screen reader starts outside them (`screenreader`).
     pub refuses_programs: bool,
@@ -344,6 +348,7 @@ impl SessionEnv {
                 .filter_map(|k| Some((k, std::env::var(k).ok().filter(|v| !v.is_empty())?)))
                 .collect(),
             logind_session: own_session(get),
+            reprise_login: get(repriselogin::SOCKET_ENV).is_some(),
             refuses_programs: false,
             session_id: reprisefs::scope::launch_session(),
             defers_user_units: false,
@@ -855,9 +860,10 @@ const PORTAL_UNITS: [&str; 2] = ["reprise-portal.service", "xdg-desktop-portal.s
 /// [`A11Y_REGISTRY`] and frontend too unless nested (it reads `XDG_CURRENT_DESKTOP` once, so a
 /// survivor would route the next desktop's dialogs here). dbus-broker defers to systemd, so that
 /// is all to undo. With `end_processes` and not nested, the app scopes stop too, and a session of
-/// our own is terminated last: logind leaves its processes running without `KillUserProcesses`,
-/// e.g. a windowless Deskflow server. While `another_runs` (another Reprise session of the user)
-/// the variables and units stay its own and only this session's app scopes stop.
+/// our own that reprise-login started is terminated last: logind leaves its processes running
+/// without `KillUserProcesses`, e.g. a windowless Deskflow server. Another display manager's
+/// session is left to [`end_leftovers`]. While `another_runs` (another Reprise session of the
+/// user) the variables and units stay its own and only this session's app scopes stop.
 pub fn end_commands(env: &SessionEnv, end_processes: bool, another_runs: bool) -> Vec<Vec<String>> {
     let user = |verb: &str| vec!["systemctl".to_string(), "--user".into(), verb.into()];
     let nested = !env.parent.is_empty();
@@ -897,7 +903,10 @@ pub fn end_commands(env: &SessionEnv, end_processes: bool, another_runs: bool) -
     if stop.len() > stop_verb {
         out.push(stop);
     }
-    if end_processes && let Some(id) = &env.logind_session {
+    if end_processes
+        && env.reprise_login
+        && let Some(id) = &env.logind_session
+    {
         out.push(vec![
             "loginctl".into(),
             "terminate-session".into(),
@@ -1001,13 +1010,76 @@ fn exited(pid: u32) -> bool {
     matches!(state, Some("Z" | "X"))
 }
 
-/// Run `end_commands` as the compositor exits.
+/// Run `end_commands` as the compositor exits, then [`end_leftovers`] where they leave the
+/// session's own processes running.
 pub fn end_session_env(env: &SessionEnv, end_processes: bool) {
     run_waited(end_commands(
         env,
         end_processes,
         another_session_runs_reprise(),
     ));
+    if let Some(id) = leftovers_session(env, end_processes) {
+        end_leftovers(id);
+    }
+}
+
+/// The logind session whose leftover processes the end signals: a display manager's other than
+/// reprise-login, with `end_processes`.
+fn leftovers_session(env: &SessionEnv, end_processes: bool) -> Option<&str> {
+    (end_processes && !env.reprise_login).then_some(())?;
+    env.logind_session.as_deref()
+}
+
+/// SIGTERM every process in session `id`'s scope but this one and its ancestors. The display
+/// manager's helper is an ancestor: it sees the compositor exit and ends the session itself, where
+/// terminating the session would kill it first. Nothing when this process is not in that scope.
+fn end_leftovers(id: &str) {
+    let cgroup = reprisebus::logind::own_cgroup();
+    if reprisebus::logind::session_of_cgroup(&cgroup) != Some(id) {
+        return;
+    }
+    let Some(path) = cgroup.lines().find_map(|l| l.strip_prefix("0::")) else {
+        return;
+    };
+    let procs = std::fs::read_to_string(format!("/sys/fs/cgroup{path}/cgroup.procs"));
+    let pids = leftovers(
+        procs
+            .unwrap_or_default()
+            .lines()
+            .filter_map(|l| l.parse().ok()),
+        std::process::id(),
+        parent_of,
+    );
+    log::info!("session {id}: ending the processes left in it: {pids:?}");
+    if cfg!(test) {
+        return;
+    }
+    for pid in pids {
+        // SAFETY: kill only sends a signal.
+        unsafe { libc::kill(pid as libc::pid_t, libc::SIGTERM) };
+    }
+}
+
+/// The pids of `scope` other than `me` and its ancestors through `parent_of`.
+fn leftovers(
+    scope: impl IntoIterator<Item = u32>,
+    me: u32,
+    parent_of: impl Fn(u32) -> Option<u32>,
+) -> Vec<u32> {
+    let mut kept = vec![me];
+    let mut at = me;
+    while let Some(up) = parent_of(at).filter(|&up| up > 1 && !kept.contains(&up)) {
+        kept.push(up);
+        at = up;
+    }
+    scope.into_iter().filter(|p| !kept.contains(p)).collect()
+}
+
+/// Process `pid`'s parent, from `/proc/<pid>/stat`.
+fn parent_of(pid: u32) -> Option<u32> {
+    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    let (_, rest) = stat.rsplit_once(')')?;
+    rest.split_whitespace().nth(1)?.parse().ok()
 }
 
 /// The command that stops the app scopes a previous session left behind when it crashed, before
@@ -1924,6 +1996,7 @@ mod tests {
             locale: Vec::new(),
             parent: Vec::new(),
             logind_session: None,
+            reprise_login: false,
             refuses_programs: false,
             session_id: None,
             defers_user_units: false,
@@ -2306,10 +2379,10 @@ mod tests {
         }
     }
 
-    /// A display manager's session ends with its own processes after the
+    /// A reprise-login session ends with its own processes after the
     /// portals stop; a TTY login or a nested run leaves its session alone.
     #[test]
-    fn only_a_display_manager_session_is_terminated_at_the_end() {
+    fn only_a_reprise_login_session_is_terminated_at_the_end() {
         let dm = |k: &str| match k {
             "XDG_SESSION_TYPE" => Some("wayland".to_string()),
             "XDG_SESSION_ID" => Some("3".into()),
@@ -2318,6 +2391,7 @@ mod tests {
         assert_eq!(own_session(dm), Some("3".into()));
         let e = SessionEnv {
             logind_session: own_session(dm),
+            reprise_login: true,
             ..env(None)
         };
         assert_eq!(
@@ -2339,6 +2413,47 @@ mod tests {
                 .iter()
                 .any(|c| c[0] == "loginctl"),
             "no session, nothing terminated"
+        );
+    }
+
+    /// Another display manager's helper sits in the session's scope and must see the
+    /// compositor exit, so the end signals what is left there instead of terminating it.
+    #[test]
+    fn another_display_managers_session_ends_its_leftovers_and_is_not_terminated() {
+        let sddm = SessionEnv {
+            logind_session: Some("3".into()),
+            ..env(None)
+        };
+        assert!(
+            !end_commands(&sddm, true, false)
+                .iter()
+                .any(|c| c[0] == "loginctl"),
+            "the session is not terminated"
+        );
+        assert_eq!(leftovers_session(&sddm, true), Some("3"));
+        assert_eq!(leftovers_session(&sddm, false), None, "end_processes off");
+        let login = SessionEnv {
+            reprise_login: true,
+            ..sddm
+        };
+        assert_eq!(leftovers_session(&login, true), None, "reprise-login");
+        assert_eq!(leftovers_session(&env(None), true), None, "a TTY start");
+    }
+
+    #[test]
+    fn leftovers_are_the_scopes_processes_but_the_compositor_and_its_ancestors() {
+        // sddm 5 > sddm-helper 10 > reprise 20 > child 30; 40 was reparented to init.
+        let parent = |pid| match pid {
+            10 => Some(5),
+            20 => Some(10),
+            30 => Some(20),
+            5 | 40 => Some(1),
+            _ => None,
+        };
+        assert_eq!(leftovers([10, 20, 30, 40], 20, parent), vec![30, 40]);
+        assert_eq!(
+            parent_of(std::process::id()),
+            Some(std::os::unix::process::parent_id())
         );
     }
 
@@ -2502,6 +2617,7 @@ mod tests {
     fn a_session_ending_beside_another_reprise_session_stops_only_its_own_scopes() {
         let dm = SessionEnv {
             logind_session: Some("7".into()),
+            reprise_login: true,
             session_id: Some("7".into()),
             ..env(None)
         };
