@@ -530,7 +530,7 @@ impl Explorer {
                 Reply::none()
             }
             Command::NodePin(pin) => {
-                if let Some(dir) = self.node_pin_dir().filter(|_| self.on_node_subject()) {
+                if let Some(dir) = self.subject_pin_dir() {
                     self.set_pinned(&dir, pin);
                 }
                 Reply::none()
@@ -677,7 +677,7 @@ impl Explorer {
             },
             Command::NodeProperties => match self.subject_folder() {
                 Some((path, name)) => self.open_properties(&path, &name, &name, ctx),
-                None if self.node_is_bin() && self.on_node_subject() => self.open_bin_props(ctx),
+                None if self.node_subject == Some(Place::RecycleBin) => self.open_bin_props(ctx),
                 None => Reply::none(),
             },
             Command::SelectAll => {
