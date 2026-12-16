@@ -446,7 +446,12 @@ impl Explorer {
         };
         // A missing start folder opens Home: its gone report waits for the check to answer.
         let checking_here = (self.checking.as_ref()).is_some_and(|c| c.place == self.place);
-        if !checking_here && let Some(from) = self.watch.as_mut().and_then(|w| w.take_gone()) {
+        let moving_here =
+            (self.renames_running()).any(|(at, to)| self.place.renamed(at, to).is_some());
+        if !checking_here
+            && !moving_here
+            && let Some(from) = self.watch.as_mut().and_then(|w| w.take_gone())
+        {
             let r = self.follow_gone(&from, ctx);
             return put.unwrap_or_default().and(r).and(drawn(dirty));
         }
@@ -456,7 +461,11 @@ impl Explorer {
             .filter_map(|f| f.parent().map(Path::to_path_buf))
             .collect();
         // A subfolder made or removed outside the window under an open Folders node.
-        let regrown = (self.tree_watch.as_mut()).map_or_else(Vec::new, |w| w.take_changed());
+        let undoing_renames = self.renames_running().next().is_some();
+        let regrown = match undoing_renames {
+            true => Vec::new(),
+            false => (self.tree_watch.as_mut()).map_or_else(Vec::new, |w| w.take_changed()),
+        };
         if !regrown.is_empty() {
             // A folder moved or deleted lost its watch: the next sync sets the watch again, so
             // one put back in its place under the same expanded node is watched.

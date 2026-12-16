@@ -328,6 +328,56 @@ fn f2_in_the_folders_tree_refuses_a_taken_or_invalid_name_and_escape_keeps_the_o
 }
 
 #[test]
+fn undo_and_redo_of_a_folder_rename_move_the_history_and_tabs_with_it() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let work = dir.path().join("Work");
+    std::fs::create_dir_all(work.join("Inner")).expect("mkdir");
+    let mut ctx = test_ctx();
+    let top = Place::Folder(dir.path().to_path_buf());
+    let mut ex = test_explorer(top.clone(), &mut ctx);
+    ex.folders.show_hidden = true;
+    ex.build_tree(&mut ctx);
+    ex.go(Place::Folder(work.join("Inner")), &mut ctx);
+    ex.run(Command::NewTab, &mut ctx);
+    ex.switch_tab(0, &mut ctx);
+    ex.run(Command::Back, &mut ctx);
+    assert_eq!(ex.place, top);
+    let i = ex.index_of(&work).expect("Work is listed");
+    ex.sv.selection.set_only(Some(i));
+    ex.run(Command::Rename, &mut ctx);
+    type_text(&mut ex, "Done", &mut ctx);
+    press(&mut ex, keysym::RETURN, &mut ctx);
+    wake_until(&mut ex, &mut ctx, |ex| ex.acting.is_empty());
+    let done = dir.path().join("Done");
+    assert!(done.is_dir());
+    let at = |ex: &Explorer, name: &Path| {
+        let inner = Place::Folder(name.join("Inner"));
+        assert_eq!(ex.tabs.list[1].place, inner, "the other tab is in {name:?}");
+        let node = ex.tree_path_of(&Place::Folder(name.to_path_buf()));
+        let node = node.and_then(|p| ex.tree.node(&p).cloned());
+        assert!(node.is_some_and(|n| n.expanded), "{name:?}'s node is open");
+    };
+    at(&ex, &done);
+
+    ex.run(Command::Undo, &mut ctx);
+    ex.finish_puts(&mut ctx);
+    assert!(work.is_dir(), "Undo names it back");
+    at(&ex, &work);
+    ex.run(Command::Forward, &mut ctx);
+    assert_eq!(
+        ex.place,
+        Place::Folder(work.join("Inner")),
+        "Forward lands on the old name"
+    );
+    ex.run(Command::Back, &mut ctx);
+
+    ex.run(Command::Redo, &mut ctx);
+    ex.finish_puts(&mut ctx);
+    assert!(done.is_dir(), "Redo names it again");
+    at(&ex, &done);
+}
+
+#[test]
 fn a_new_folder_landing_leaves_the_open_tree_rename_box_alone() {
     let dir = tempfile::tempdir().expect("a temp dir");
     let a = dir.path().join("A");
