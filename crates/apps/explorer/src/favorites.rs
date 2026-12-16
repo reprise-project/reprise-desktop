@@ -586,4 +586,39 @@ mod tests {
             ]
         );
     }
+
+    #[test]
+    fn the_nav_pane_s_favorites_gain_and_lose_a_folder_pinned_and_unpinned_meanwhile() {
+        let mut ctx = test_ctx();
+        ctx.theme = reprisekit::interfaces::theme_for(reprisekit::interface::Interface::Glass);
+        let pinned = tempfile::tempdir().expect("a temp dir");
+        let line = format!("{} Pinned\n", Target::Folder(pinned.path().into()).uri());
+        let (_dir, file) = with_file("");
+        let mut ex = reading(&file, &mut ctx);
+        ex.build_tree(&mut ctx);
+        let rows = |ex: &Explorer| -> Vec<String> {
+            (ex.tree.roots[0].children.iter())
+                .map(|n| n.label.clone())
+                .collect()
+        };
+        let before = rows(&ex);
+
+        std::fs::write(&file, &line).unwrap();
+        wait_for(&mut ex, |ex| ex.favorites().len() == 1);
+        ex.wake(&mut ctx);
+        let mut want = before.clone();
+        want.push("Pinned".into());
+        assert_eq!(rows(&ex), want, "the pinned folder is listed last");
+
+        ex.tree.selected = Some(vec![0, before.len()]);
+        std::fs::write(&file, "").unwrap();
+        wait_for(&mut ex, |ex| ex.favorites().is_empty());
+        ex.wake(&mut ctx);
+        assert_eq!(rows(&ex), before, "the unpinned folder is gone");
+        assert_eq!(
+            ex.tree.selected,
+            Some(vec![2]),
+            "the selection follows Computer, the place shown"
+        );
+    }
 }

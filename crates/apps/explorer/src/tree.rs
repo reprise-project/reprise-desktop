@@ -42,6 +42,30 @@ impl Explorer {
         self.fill_node(vec![0], ctx);
     }
 
+    /// The bookmarks changed: the navigation pane's Favorites lists them again
+    /// ([`foldertree::refill_favorites`]). A selection on a row that went follows the place shown.
+    pub(crate) fn refill_favorites(&mut self, ctx: &mut Ctx) {
+        if self.tree.style != treeview::Style::Nav {
+            return;
+        }
+        let on_a_row = (self.tree.selected.as_ref()).is_some_and(|s| s.len() > 1 && s[0] == 0);
+        let (favorites, _) = self.nav_places();
+        let world = self.tree_world();
+        foldertree::refill_favorites(
+            &mut self.tree,
+            &mut self.tree_places,
+            &mut ctx.icons,
+            favorites,
+            &world.inputs(),
+            (world.px, world.scale),
+            &world.specials,
+        );
+        if on_a_row && self.tree.selected.as_deref() == Some(&[0]) {
+            let place = self.place.clone();
+            self.tree_follow(&place, ctx);
+        }
+    }
+
     /// The navigation pane's Favorites (the Desktop, the Downloads folder, then each bookmarked
     /// folder not already there) and its groups (Home, Computer, Network, the Recycle Bin), named.
     /// A bookmark's folder is listed whether or not it is there: nothing here stats a mount.
