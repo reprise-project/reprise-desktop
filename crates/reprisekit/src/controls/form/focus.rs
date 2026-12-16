@@ -63,7 +63,8 @@ impl Form {
     }
 
     /// Move the focus to item `to`, or off the form with `None`, as the keyboard does: a spinner
-    /// being left shows its clamped value, one arriving selects its number. `click` goes through here.
+    /// being left shows its clamped value, one arriving selects its number, and a time field
+    /// left or arriving forgets a half-typed part. `click` goes through here.
     pub fn set_focus(&mut self, to: Option<usize>) {
         self.parked = None;
         if to == self.focus {
@@ -71,6 +72,11 @@ impl Form {
         }
         if let Some(u) = self.updown_at(self.focus) {
             u.leave();
+        }
+        for i in [self.focus, to].into_iter().flatten() {
+            if let Some(Control::Time(tf)) = self.items.get_mut(i).map(|it| &mut it.control) {
+                tf.forget_typing();
+            }
         }
         if let Some(Control::HotKey(h)) = self
             .focus

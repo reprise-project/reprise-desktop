@@ -67,10 +67,15 @@ impl TimeField {
         if k >= 2 && !self.seconds { k + 1 } else { k }
     }
 
-    pub fn select(&mut self, k: usize) -> bool {
-        let k = k.min(self.parts() - 1);
+    /// Drops a half-typed part, so typing after the focus leaves or arrives starts afresh.
+    pub fn forget_typing(&mut self) {
         self.typed.clear();
         self.advanced = false;
+    }
+
+    pub fn select(&mut self, k: usize) -> bool {
+        let k = k.min(self.parts() - 1);
+        self.forget_typing();
         let moved = k != self.part;
         self.part = k;
         moved
@@ -84,8 +89,7 @@ impl TimeField {
     /// Step the current part by `delta`, wrapping. In 12-hour time the
     /// hour wraps inside its half of the day.
     pub fn step(&mut self, delta: i32) -> bool {
-        self.typed.clear();
-        self.advanced = false;
+        self.forget_typing();
         let before = (self.h, self.m, self.s);
         let wrap = |v: u32, n: u32| (v as i32 + delta).rem_euclid(n as i32) as u32;
         match self.kind(self.part) {
