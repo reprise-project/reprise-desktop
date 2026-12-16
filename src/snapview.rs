@@ -297,6 +297,7 @@ impl State {
         if let Some(win) = self.win_mut(w) {
             win.carried = None;
             win.zone = zone;
+            win.bare_restore = false;
             if win.snapped.is_none() {
                 win.snapped = Some(frame);
                 win.restore_ways[2] = win.way.take();
@@ -662,7 +663,8 @@ impl State {
 
     /// A window let go with its top above the usable area of the output under the pointer comes
     /// down to the area's top, unless the window's top row lies in an output above's usable area
-    /// for two caption heights or its whole width, enough to grab it there.
+    /// for two caption heights or its whole width, enough to grab it there. The top is the frame's
+    /// as it shows ([`Window::shown_frame`]).
     fn keep_caption_in_work_area(&mut self, w: WindowId) {
         let p = self.pointer_location();
         let Some(out) = self.output_exactly_at(p.x, p.y) else {
@@ -671,7 +673,8 @@ impl State {
         let Some(win) = self.win(w).filter(|x| !x.maximized && !x.fullscreen) else {
             return;
         };
-        let r = win.frame_rect();
+        let f = win.frame_rect();
+        let r = win.shown_frame(f);
         let work = self.usable_area(Some(&out));
         let top = Rect::new(r.x, r.y, r.width, 1);
         let grab = (2 * self.config.theme.metrics.caption_height).min(r.width);
@@ -682,7 +685,7 @@ impl State {
         let on_another = r.y < self.layout_box(Some(&out)).y
             && (self.scene.outputs().iter()).any(|o| o != &out && held(o));
         if r.y < work.y && !on_another {
-            self.move_to(w, r.x, work.y);
+            self.move_to(w, f.x, f.y + work.y - r.y);
         }
     }
 

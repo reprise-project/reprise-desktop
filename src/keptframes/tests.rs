@@ -285,6 +285,104 @@ fn an_x11_window_maximized_before_its_shadow_is_known_restores_to_the_frame_it_s
 }
 
 #[test]
+fn an_x11_window_restored_before_its_shadow_is_known_grows_around_the_frame_it_restored_to() {
+    let mut h = one_screen();
+    let Some(x) = h.connect_x11() else {
+        return;
+    };
+    let t = h.map_x11_csd(&x, APP, (600, 500), [0; 4]);
+    h.state.move_to(t, 400, 300);
+    h.state.set_maximized(t, true);
+    h.state.set_maximized(t, false);
+    h.set_x11_property(&x, t, "_GTK_FRAME_EXTENTS", &[26, 26, 23, 29]);
+    h.until("the shadow is known", |s| {
+        s.win(t).unwrap().client_shadow != crate::raster::Insets::ZERO
+    });
+    let asked = h.state.win(t).unwrap().x11().unwrap().last_configure();
+    assert_eq!(
+        (asked.loc.x, asked.loc.y, asked.size.w, asked.size.h),
+        (374, 277, 652, 552),
+        "its shadow around the frame it restored to"
+    );
+}
+
+#[test]
+fn an_x11_window_whose_shadow_comes_before_it_draws_its_restored_size_grows_the_size_it_was_asked()
+{
+    let mut h = one_screen();
+    let Some(x) = h.connect_x11() else {
+        return;
+    };
+    let t = h.map_x11_csd(&x, APP, (600, 500), [0; 4]);
+    h.state.move_to(t, 400, 300);
+    h.state.set_maximized(t, true);
+    h.state.win_mut(t).unwrap().saved = Some(crate::raster::Rect::new(400, 300, 700, 560));
+    h.state.set_maximized(t, false);
+    h.set_x11_property(&x, t, "_GTK_FRAME_EXTENTS", &[26, 26, 23, 29]);
+    h.until("the shadow is known", |s| {
+        s.win(t).unwrap().client_shadow != crate::raster::Insets::ZERO
+    });
+    let win = h.state.win(t).unwrap();
+    assert_eq!(
+        win.client_size(),
+        (600, 500),
+        "the client has not drawn its restored size"
+    );
+    let asked = win.x11().unwrap().last_configure();
+    assert_eq!(
+        (asked.loc.x, asked.loc.y, asked.size.w, asked.size.h),
+        (374, 277, 752, 612),
+        "its shadow around the 700x560 frame it restored to"
+    );
+    assert_eq!(
+        win.way.as_ref().map(|k| (k.at, k.size)),
+        Some(((374, 277), (752, 612))),
+        "its commit is held at that rect"
+    );
+}
+
+#[test]
+fn an_x11_window_snapped_after_its_restore_keeps_its_zone_when_its_shadow_comes() {
+    let mut h = one_screen();
+    let Some(x) = h.connect_x11() else {
+        return;
+    };
+    let t = h.map_x11_csd(&x, APP, (600, 500), [0; 4]);
+    h.state.move_to(t, 400, 300);
+    h.state.set_maximized(t, true);
+    h.state.set_maximized(t, false);
+    h.state
+        .snap_place(t, crate::raster::Rect::new(0, 0, 960, 1050));
+    h.set_x11_property(&x, t, "_GTK_FRAME_EXTENTS", &[26, 26, 23, 29]);
+    h.until("the shadow is known", |s| {
+        s.win(t).unwrap().client_shadow != crate::raster::Insets::ZERO
+    });
+    let asked = h.state.win(t).unwrap().x11().unwrap().last_configure();
+    assert_eq!(
+        (asked.loc.x, asked.loc.y, asked.size.w, asked.size.h),
+        (0, 0, 960, 1050),
+        "the zone"
+    );
+}
+
+#[test]
+fn an_x11_window_switching_to_its_own_frame_keeps_the_shadow_it_set_before() {
+    let mut h = one_screen();
+    let Some(x) = h.connect_x11() else {
+        return;
+    };
+    let shadow = [26, 26, 23, 29];
+    let t = h.map_x11_set(&x, APP, (852, 699), ("_GTK_FRAME_EXTENTS", &shadow));
+    h.set_x11_property(&x, t, "_MOTIF_WM_HINTS", &[2, 0, 0, 0, 0]);
+    h.until("it draws its own frame", |s| s.win(t).unwrap().csd);
+    assert_eq!(
+        h.state.win(t).unwrap().client_shadow,
+        crate::raster::Insets::new(26, 23, 26, 29),
+        "the shadow set while Reprise drew its frame"
+    );
+}
+
+#[test]
 fn a_size_the_program_took_itself_is_left_out_and_one_it_was_given_is_kept() {
     let mut h = one_screen();
     let mut c = h.connect();

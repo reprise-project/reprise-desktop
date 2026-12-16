@@ -870,6 +870,7 @@ impl State {
         let Some(win) = self.win_mut(w) else {
             return;
         };
+        win.bare_restore = false;
         if win.at_x11_kept() {
             win.x11_kept = None;
         }

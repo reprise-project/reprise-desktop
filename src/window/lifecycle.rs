@@ -165,6 +165,7 @@ impl State {
             x11_pid: None,
             x11_pidfd: None,
             client_shadow: Default::default(),
+            bare_restore: false,
             restored_as: None,
         });
         id

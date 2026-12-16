@@ -1037,8 +1037,18 @@ impl Premap {
         )
     }
 
-    /// The client size `want` gives this window, as `configure_initial` sends it once mapped.
+    /// The client size `want` gives this window in work area `area`, as `configure_initial` sends
+    /// it once mapped. A normal frame shows inside `area` with its shadow outside; maximized, the
+    /// client draws no shadow.
     fn size(&self, m: &Metrics, want: &Want, screen: Rect, area: Rect) -> Option<(i32, i32)> {
+        let maximizable = self
+            .chrome()
+            .buttons
+            .has(reprisekit::frame::CaptionButton::Maximize);
+        let area = match want.state {
+            Some(crate::windowrules::WindowState::Maximized) if maximizable => area,
+            _ => crate::window::with_shadow(area, self.shadow),
+        };
         first_configure_size(m, want, self.limits, screen, area, self.chrome())
     }
 }
@@ -1046,8 +1056,10 @@ impl Premap {
 impl State {
     /// Keeps X11 window `w`'s client shadow ([`crate::window::Window::client_shadow`]) while it
     /// draws its own frame. A maximized or full-screen window's normal frame grows by what the
-    /// shadow grew, so it shows the same frame once restored.
-    fn note_shadow(&mut self, w: WindowId) {
+    /// shadow grew, so it shows the same frame once restored; so does the frame of a
+    /// [`crate::window::Window::bare_restore`].
+    pub(crate) fn note_shadow(&mut self, w: WindowId) {
+        let held = self.interaction.acts_on(w);
         let Some(win) = self.win_mut(w).filter(|x| x.csd) else {
             return;
         };
@@ -1059,17 +1071,41 @@ impl State {
             return;
         }
         win.client_shadow = new;
+        let grown = crate::raster::Insets::new(
+            new.left - old.left,
+            new.top - old.top,
+            new.right - old.right,
+            new.bottom - old.bottom,
+        );
+        let grow = |r: Rect| crate::window::with_shadow(r, grown);
         if win.maximized || win.fullscreen {
-            let grown = crate::raster::Insets::new(
-                new.left - old.left,
-                new.top - old.top,
-                new.right - old.right,
-                new.bottom - old.bottom,
-            );
-            let grow = |r: Rect| crate::window::with_shadow(r, grown);
             win.saved = win.saved.map(grow);
             win.saved_fullscreen = win.saved_fullscreen.map(grow);
+            return;
         }
+        if !std::mem::take(&mut win.bare_restore) {
+            return;
+        }
+        // The rect the restore asked for, which the client may not have drawn yet; drawing its own
+        // frame, its X window is its frame.
+        let Some(asked) = win.x11().map(|x| x.last_configure()) else {
+            return;
+        };
+        let r = grow(Rect::new(
+            asked.loc.x,
+            asked.loc.y,
+            asked.size.w,
+            asked.size.h,
+        ));
+        (win.x, win.y) = (r.x, r.y);
+        self.redraw_changed(|s| {
+            s.relayout(w);
+            let sent = s.request_size_kept(w, r.width, r.height);
+            // Replaces the way the restore left at the frame without its shadow; a drag holds it.
+            if !held {
+                s.way_at(w, Rect::new(r.x, r.y, sent.0, sent.1), sent);
+            }
+        });
     }
 
     /// The client size the window rules or the app's memory give X11 window `x`
@@ -1085,7 +1121,7 @@ impl State {
             &self.config.theme.metrics,
             &want,
             self.layout_box(out.as_ref()),
-            crate::window::with_shadow(self.usable_area(out.as_ref()), p.shadow),
+            self.usable_area(out.as_ref()),
         )
     }
 }
@@ -1674,6 +1710,51 @@ mod tests {
             p.size(&m, &maximized, screen, area),
             Some(client(1920, 1050, true)),
             "a maximized rule fills the work area"
+        );
+    }
+
+    #[test]
+    fn an_x11_window_drawing_its_own_shadow_is_planned_with_it_outside_the_work_area_unless_maximized()
+     {
+        let m = Metrics::default();
+        let screen = Rect::new(0, 0, 1920, 1080);
+        let area = Rect::new(0, 0, 1920, 1050);
+        let p = Premap {
+            decorated: false,
+            shadow: crate::raster::Insets::new(26, 23, 26, 29),
+            ..xterm()
+        };
+        let client =
+            |w, h, maximized| FrameGeometry::client_size_for_total(&m, w, h, maximized, p.chrome());
+        let tall = Want {
+            size: Some((1972, 1102)),
+            ..Want::default()
+        };
+        assert_eq!(
+            p.size(&m, &tall, screen, area),
+            Some(client(1972, 1102, false)),
+            "a frame filling the work area, its shadow outside it"
+        );
+        let maximized = Want {
+            state: Some(crate::windowrules::WindowState::Maximized),
+            ..Want::default()
+        };
+        assert_eq!(
+            p.size(&m, &maximized, screen, area),
+            Some(client(1920, 1050, true)),
+            "the work area's 1920x1050, no shadow around it"
+        );
+        let fixed = Premap {
+            limits: SizeLimits {
+                min: (2000, 1200),
+                max: (Some(2000), Some(1200)),
+            },
+            ..p
+        };
+        assert_eq!(
+            fixed.size(&m, &maximized, screen, area),
+            Some((1972, 1102)),
+            "with no Maximize, a frame as big as the work area, its shadow outside it"
         );
     }
 
