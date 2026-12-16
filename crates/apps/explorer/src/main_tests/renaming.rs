@@ -1,4 +1,5 @@
 use super::*;
+use reprisekit::textedit::keysym;
 
 #[test]
 fn a_rename_writes_the_file_and_keeps_it_selected() {
@@ -221,4 +222,163 @@ fn renaming_a_folder_relabels_its_row_in_the_tree() {
         ex.tree_path_of(&Place::Folder(dir.path().join("sub"))),
         None
     );
+}
+
+/// Types `text` into whatever holds the keyboard, as one key carrying it.
+fn type_text(ex: &mut Explorer, text: &str, ctx: &mut Ctx) {
+    ex.key(
+        repriseapp::KeyInput {
+            sym: 0,
+            utf8: Some(text.into()),
+            mods: repriseapp::Mods::default(),
+            edit: Some(reprisekit::textedit::EditKey::Insert(text.into())),
+        },
+        ctx,
+    );
+}
+
+/// The tree menu's Rename on the node holding the shown folder renames it in a box on the node:
+/// the view, its address, the history and another tab move to the new path, and Undo names the
+/// folder back.
+#[test]
+fn renaming_the_shown_folders_parent_from_the_tree_menu_moves_the_view_and_its_tabs() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let work = dir.path().join("Work");
+    std::fs::create_dir_all(work.join("Inner")).expect("mkdir");
+    let mut ctx = test_ctx();
+    let top = Place::Folder(dir.path().to_path_buf());
+    let mut ex = test_explorer(top.clone(), &mut ctx);
+    ex.folders.show_hidden = true;
+    ex.build_tree(&mut ctx);
+    ex.go(Place::Folder(work.join("Inner")), &mut ctx);
+    ex.run(Command::NewTab, &mut ctx);
+    ex.switch_tab(0, &mut ctx);
+    ex.tree.selected = ex.tree_path_of(&Place::Folder(work.clone()));
+    ex.node_menu(&mut ctx);
+    ex.run(Command::NodeRename, &mut ctx);
+    let boxed = |ex: &Explorer| ex.tree.edit.as_ref().map(|(_, e)| e.text().to_string());
+    assert_eq!(boxed(&ex).as_deref(), Some("Work"));
+    assert_eq!(ex.focus, Focus::Tree, "the tree holds the keyboard");
+
+    type_text(&mut ex, "Done", &mut ctx);
+    press(&mut ex, keysym::RETURN, &mut ctx);
+    wake_until(&mut ex, &mut ctx, |ex| ex.acting.is_empty());
+    let done = dir.path().join("Done");
+    assert!(done.join("Inner").is_dir() && !work.exists());
+    let moved = Place::Folder(done.join("Inner"));
+    assert_eq!(ex.place, moved, "the view follows");
+    assert_eq!(ex.address.text(), moved.address_in(&ex.shares.shares));
+    assert_eq!(ex.tabs.list[1].place, moved, "the other tab follows");
+    assert!(ex.tree_path_of(&Place::Folder(done.clone())).is_some());
+    ex.run(Command::Back, &mut ctx);
+    assert_eq!(ex.place, top);
+    ex.run(Command::Forward, &mut ctx);
+    assert_eq!(ex.place, moved, "Forward lands on the new name");
+
+    ex.run(Command::Undo, &mut ctx);
+    ex.finish_puts(&mut ctx);
+    assert!(work.join("Inner").is_dir(), "Undo names it back");
+}
+
+/// F2 in the Folders tree opens the rename box on the shown folder's node, which a reader is
+/// on. A name already beside it, or one holding a slash, is refused under a box that says why,
+/// and the rename box opens again on it; Escape keeps the old name.
+#[test]
+fn f2_in_the_folders_tree_refuses_a_taken_or_invalid_name_and_escape_keeps_the_old_one() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    for name in ["A", "B"] {
+        std::fs::create_dir(dir.path().join(name)).expect("mkdir");
+    }
+    let a = dir.path().join("A");
+    let mut ctx = test_ctx();
+    let mut ex = test_explorer(Place::Folder(a.clone()), &mut ctx);
+    ex.folders.show_hidden = true;
+    ex.build_tree(&mut ctx);
+    ex.show(Place::Folder(a.clone()), &mut ctx);
+    ex.focus = Focus::Tree;
+    press(&mut ex, keysym::F2, &mut ctx);
+    let boxed = |ex: &Explorer| ex.tree.edit.as_ref().map(|(_, e)| e.text().to_string());
+    assert_eq!(
+        boxed(&ex).as_deref(),
+        Some("A"),
+        "the node's box, not the view's"
+    );
+    assert!(ex.sv.edit.is_none());
+    let mut tree = reprisekit::access::Tree::window("", ctx.size);
+    crate::window::access(&ex, &mut tree, &ctx);
+    let focused = tree.get(tree.focus()).expect("the focused node");
+    assert_eq!(
+        focused.role(),
+        reprisekit::access::accesskit::Role::TextInput
+    );
+
+    for typed in ["B", "x/y"] {
+        type_text(&mut ex, typed, &mut ctx);
+        press(&mut ex, keysym::RETURN, &mut ctx);
+        assert!(
+            matches!(ex.dialog(), Some(crate::dialogs::Dialog::Message { .. })),
+            "{typed} is refused with a box"
+        );
+        assert_eq!(boxed(&ex).as_deref(), Some(typed), "the box opens again");
+        ex.dismiss_up(&mut ctx);
+    }
+    press(&mut ex, keysym::ESCAPE, &mut ctx);
+    assert_eq!(boxed(&ex), None);
+    assert!(a.is_dir() && dir.path().join("B").is_dir());
+}
+
+#[test]
+fn a_new_folder_landing_leaves_the_open_tree_rename_box_alone() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let a = dir.path().join("A");
+    std::fs::create_dir(&a).expect("mkdir");
+    let mut ctx = test_ctx();
+    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    ex.folders.show_hidden = true;
+    ex.build_tree(&mut ctx);
+    ex.tree_follow(&Place::Folder(a.clone()), &mut ctx);
+    ex.focus = Focus::Tree;
+    press(&mut ex, keysym::F2, &mut ctx);
+    assert!(ex.tree.edit.is_some(), "the tree's box is open");
+    type_text(&mut ex, "B", &mut ctx);
+    let made = dir.path().join("New folder");
+    std::fs::create_dir(&made).expect("mkdir");
+
+    ex.item_made("New folder", Ok((None, made)), true, &mut ctx);
+    assert!(ex.sv.edit.is_none(), "no box on the list");
+    let boxed = ex.tree.edit.as_ref().map(|(_, e)| e.text().to_string());
+    assert_eq!(
+        boxed.as_deref(),
+        Some("B"),
+        "the tree's box keeps what was typed"
+    );
+    assert_eq!(ex.focus, Focus::Tree);
+    press(&mut ex, keysym::RETURN, &mut ctx);
+    wake_until(&mut ex, &mut ctx, |ex| ex.acting.is_empty());
+    assert!(dir.path().join("B").is_dir() && !a.exists());
+}
+
+#[test]
+fn the_arrows_move_nothing_under_the_tree_rename_box() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    for name in ["A", "B", "C"] {
+        std::fs::create_dir(dir.path().join(name)).expect("mkdir");
+    }
+    let b = Place::Folder(dir.path().join("B"));
+    let mut ctx = test_ctx();
+    let mut ex = test_explorer(b.clone(), &mut ctx);
+    ex.folders.show_hidden = true;
+    ex.build_tree(&mut ctx);
+    ex.show(b.clone(), &mut ctx);
+    ex.focus = Focus::Tree;
+    press(&mut ex, keysym::F2, &mut ctx);
+    let selected = ex.tree.selected.clone();
+    assert!(ex.tree.edit.is_some(), "the box is open");
+
+    for sym in [keysym::UP, keysym::DOWN, keysym::PAGE_UP, keysym::PAGE_DOWN] {
+        press(&mut ex, sym, &mut ctx);
+        assert_eq!(ex.place, b, "the view stays");
+        assert_eq!(ex.tree.selected, selected, "the selection stays");
+    }
+    assert!(ex.tree.edit.is_some(), "the box stays open");
 }

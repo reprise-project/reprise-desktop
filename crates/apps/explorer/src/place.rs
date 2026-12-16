@@ -233,6 +233,15 @@ fn named_path(text: &str, shares: &[Share]) -> Option<PathBuf> {
     })
 }
 
+/// Where `p` is after `from` was renamed or moved to `to`; None when it is not `from` nor under it.
+pub fn renamed_path(p: &Path, from: &Path, to: &Path) -> Option<PathBuf> {
+    let rest = p.strip_prefix(from).ok()?;
+    Some(match rest.as_os_str().is_empty() {
+        true => to.to_path_buf(),
+        false => to.join(rest),
+    })
+}
+
 impl Place {
     /// `p` compared exactly (nothing canonicalised) against `$HOME`, the Documents
     /// and Desktop folders and the trash's `files/`.
@@ -256,6 +265,18 @@ impl Place {
             Place::RecycleBin
         } else {
             Place::Folder(p.to_path_buf())
+        }
+    }
+
+    /// The place this one is after folder `from` was renamed or moved to `to`; None when it is
+    /// not `from` nor under it.
+    pub fn renamed(&self, from: &Path, to: &Path) -> Option<Place> {
+        match self {
+            Place::Folder(p) => Some(Place::from_path(&renamed_path(p, from, to)?)),
+            Place::Archive(file, inner) => {
+                Some(Place::Archive(renamed_path(file, from, to)?, inner.clone()))
+            }
+            _ => None,
         }
     }
 

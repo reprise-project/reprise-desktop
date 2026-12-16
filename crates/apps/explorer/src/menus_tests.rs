@@ -526,7 +526,7 @@ fn the_tree_menus_first_row_follows_the_node() {
     for folder in [false, true] {
         let menu = |expanded, has_children| match folder {
             false => tree_menu(expanded, has_children, false, None),
-            true => tree_folder_menu(expanded, has_children, &s, &[]),
+            true => tree_folder_menu(expanded, has_children, true, &s, &[]),
         };
         let shut = menu(false, true);
         assert_eq!(label(shut.items(), 0), "Expand");
@@ -577,7 +577,7 @@ fn a_tree_folders_menu_holds_the_lists_folder_rows_on_the_node() {
         ("Desktop (create shortcut)".to_string(), true, None),
         ("Mail Recipient".to_string(), false, None),
     ];
-    let m = tree_folder_menu(false, true, &s, &targets);
+    let m = tree_folder_menu(false, true, true, &s, &targets);
     let rows: Vec<(String, bool, Command)> = (0..m.items().len())
         .filter(|&i| !label(m.items(), i).is_empty())
         .map(|i| {
@@ -600,11 +600,19 @@ fn a_tree_folders_menu_holds_the_lists_folder_rows_on_the_node() {
         ("Copy as Path", true, Command::Node(Verb::CopyAsPath)),
         ("Create Shortcut", true, Command::Node(Verb::CreateShortcut)),
         ("Delete", true, Command::NodeDelete),
-        ("Rename", false, Command::Nothing),
+        ("Rename", true, Command::NodeRename),
         ("Properties", true, Command::NodeProperties),
     ]
     .map(|(l, on, c)| (l.to_string(), on, c));
     assert_eq!(rows, want);
+    let favorite = tree_folder_menu(false, true, false, &s, &targets);
+    let rename = (0..favorite.items().len())
+        .find(|&i| label(favorite.items(), i) == "Rename")
+        .expect("Rename");
+    assert!(
+        !enabled(favorite.items(), rename),
+        "a Favorites row greys Rename"
+    );
     let send = (0..m.items().len())
         .find(|&i| label(m.items(), i) == "Send To")
         .expect("Send To");
@@ -617,7 +625,7 @@ fn a_tree_folders_menu_holds_the_lists_folder_rows_on_the_node() {
         can_paste: false,
         ..s
     };
-    let m = tree_folder_menu(true, true, &empty, &[]);
+    let m = tree_folder_menu(true, true, true, &empty, &[]);
     let paste = (0..m.items().len()).find(|&i| label(m.items(), i) == "Paste");
     assert!(paste.is_some_and(|i| !enabled(m.items(), i)), "Paste greys");
 }
@@ -1578,7 +1586,7 @@ fn no_two_rows_of_a_menu_in_any_look_share_an_access_key() {
             shared_keys(&menu.tree(), &format!("{n} {title}"), &mut found);
         }
         for expanded in [false, true] {
-            let m = tree_folder_menu(expanded, true, s, &targets);
+            let m = tree_folder_menu(expanded, true, true, s, &targets);
             shared_keys(&m.tree(), &format!("{n} tree folder"), &mut found);
         }
         shared_keys(

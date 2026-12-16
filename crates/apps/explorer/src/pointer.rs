@@ -4,6 +4,7 @@
 
 use crate::commands::{Command, Menu, next_mode, step_mode};
 use crate::menus;
+use crate::rename::RenameBox;
 use crate::window::Popup;
 use crate::{BTN_LEFT, BTN_RIGHT, Explorer, Focus};
 use repriseapp::{Ctx, PointerInput, Reply};
@@ -245,7 +246,7 @@ impl Explorer {
             return Reply::none();
         }
         self.popup = None;
-        if self.sv.edit.is_some() {
+        if self.renaming() {
             return self.commit_rename(ctx);
         }
         self.run(
@@ -279,6 +280,14 @@ impl Explorer {
         }
 
         self.sync_menus();
+        // The Folders tree's rename box takes a press in it; one anywhere else commits it and
+        // does nothing more, as the rename may move the tree's rows.
+        if matches!(self.rename_box(), Some(RenameBox::Tree(_))) {
+            return match self.rename_index_at(x, y, ctx) {
+                Some(at) => self.press_rename_at(at, x, y, time, mods.shift, ctx),
+                None => self.commit_rename(ctx),
+            };
+        }
         let lay = self.layout(ctx);
         if let Some(reply) = self.terms_press(x, y, ctx) {
             return reply;
@@ -600,19 +609,15 @@ impl Explorer {
         // A right-click in the rename box moves its caret unless it lands in the selection, and
         // leaves it to the edit menu; anywhere else it commits the rename, before the menu it
         // opens sees the new selection.
-        if let Some((i, _)) = self.sv.edit {
-            let sl = self.view_layout(lay.view, ctx);
-            if lay.view.contains(x, y)
-                && shellview::rename_rect(&self.sv, &sl, i, &ctx.text, px)
-                    .is_some_and(|r| r.contains(x, y))
-            {
-                let at = shellview::edit_index_at(&self.sv, &sl, x, y, &ctx.text, px);
-                if let (Some(at), Some((_, ed))) = (at, self.sv.edit.as_mut()) {
+        if self.renaming() {
+            let at = self.rename_index_at(x, y, ctx);
+            return match (at, self.rename_edit_mut()) {
+                (Some(at), Some(ed)) => {
                     ed.press_for_menu(at);
+                    Reply::redraw()
                 }
-                return Reply::redraw();
-            }
-            return self.commit_rename(ctx);
+                _ => self.commit_rename(ctx),
+            };
         }
         if let Some(r) = lay.address {
             let al = addressbar::layout(&self.address, &ctx.text, px, r, &ctx.theme.controls());
@@ -676,11 +681,26 @@ impl Explorer {
         ctx: &Ctx,
     ) -> Reply {
         let px = ctx.theme.fonts.size_px;
-        let at = shellview::edit_index_at(&self.sv, sl, x, y, &ctx.text, px);
+        match shellview::edit_index_at(&self.sv, sl, x, y, &ctx.text, px) {
+            Some(at) => self.press_rename_at(at, x, y, time, shift, ctx),
+            None => Reply::redraw(),
+        }
+    }
+
+    /// [`Explorer::rename_press`] at byte `at` of the open rename box, the list's or the tree's.
+    fn press_rename_at(
+        &mut self,
+        at: usize,
+        x: i32,
+        y: i32,
+        time: u32,
+        shift: bool,
+        ctx: &Ctx,
+    ) -> Reply {
         let double = self
             .rename_clicks
             .press((), ctx.theme.metrics.click(x, y, time));
-        if let (Some(at), Some((_, ed))) = (at, self.sv.edit.as_mut()) {
+        if let Some(ed) = self.rename_edit_mut() {
             if double {
                 ed.select_word_at(at);
             } else {
@@ -694,11 +714,17 @@ impl Explorer {
     /// The pointer, held since a press in the rename box, extends its selection to the byte
     /// under it.
     fn drag_rename(&mut self, x: i32, y: i32, ctx: &Ctx) -> Reply {
-        let sl = self.view_layout(self.layout(ctx).view, ctx);
-        let px = ctx.theme.fonts.size_px;
-        let at = shellview::edit_index_at(&self.sv, &sl, x, y, &ctx.text, px);
-        let moved = match (at, self.sv.edit.as_mut()) {
-            (Some(at), Some((_, ed))) => ed.place(at, true),
+        // The list's box takes the byte nearest the pointer, off the box too.
+        let at = match self.rename_box() {
+            Some(RenameBox::List(_)) => {
+                let sl = self.view_layout(self.layout(ctx).view, ctx);
+                let px = ctx.theme.fonts.size_px;
+                shellview::edit_index_at(&self.sv, &sl, x, y, &ctx.text, px)
+            }
+            _ => self.rename_index_at(x, y, ctx),
+        };
+        let moved = match (at, self.rename_edit_mut()) {
+            (Some(at), Some(ed)) => ed.place(at, true),
             _ => false,
         };
         if moved {
@@ -749,6 +775,9 @@ impl Explorer {
         if crate::window::search_field(self, ctx).is_some_and(|f| searchfield::hit(f, x, y)) {
             return Shape::Text;
         }
+        if self.rename_index_at(x, y, ctx).is_some() {
+            return Shape::Text;
+        }
         let lay = self.layout(ctx);
         if let Some(r) = lay.address.filter(|r| r.contains(x, y)) {
             let al = addressbar::layout(&self.address, &ctx.text, px, r, &ctx.theme.controls());
@@ -764,14 +793,6 @@ impl Explorer {
             return Shape::Default;
         }
         let sl = self.view_layout(lay.view, ctx);
-        let renaming = self
-            .sv
-            .edit
-            .as_ref()
-            .and_then(|(i, _)| shellview::rename_rect(&self.sv, &sl, *i, &ctx.text, px));
-        if renaming.is_some_and(|r| r.contains(x, y)) {
-            return Shape::Text;
-        }
         shellview::hit(&self.sv, &sl, x, y).shape()
     }
 

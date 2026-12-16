@@ -13,7 +13,7 @@ use reprisekit::controls::tabstrip::{self, AdderPart, DocHit, DocLayout, Drag};
 use reprisekit::look::Paint;
 use reprisekit::raster::Canvas;
 use std::ffi::{OsStr, OsString};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 pub const BTN_MIDDLE: u32 = 0x112;
 /// How far a held tab moves before it is dragged, logical px.
@@ -230,7 +230,7 @@ impl Explorer {
             d.tab = None;
         }
         self.popup = None;
-        self.sv.edit = None;
+        self.drop_rename_box();
         self.opened_to_search = false;
         // What waits on the listing belongs to the tab left, so it goes, even when this tab
         // shows the same folder.
@@ -278,6 +278,35 @@ impl Explorer {
         self.tabs.select(to);
         let t = std::mem::replace(&mut self.tabs.list[to], blank);
         self.put_tab(t, ctx)
+    }
+
+    /// Folder `from` was renamed or moved to `to`: each tab but the open one, its history and
+    /// its selection follow it to the new path.
+    pub(crate) fn tabs_follow_rename(&mut self, from: &Path, to: &Path, ctx: &mut Ctx) {
+        let open = self.tabs.strip.open;
+        let mut moved = Vec::new();
+        for (i, t) in self
+            .tabs
+            .list
+            .iter_mut()
+            .enumerate()
+            .filter(|(i, _)| *i != open)
+        {
+            t.history.rewrite(|p| p.renamed(from, to));
+            for s in &mut t.selected {
+                if let Some(there) = crate::place::renamed_path(s, from, to) {
+                    *s = there;
+                }
+            }
+            if let Some(p) = t.place.renamed(from, to) {
+                t.place = p;
+                moved.push(i);
+            }
+        }
+        for i in moved {
+            self.tabs.strip.labels[i] = self.title_of(&self.tabs.list[i].place);
+        }
+        self.wear_tab_icons(ctx);
     }
 
     /// Ctrl+T: the folder shown again in a new tab with its own history.
@@ -436,7 +465,8 @@ impl Explorer {
     }
 
     /// A middle press: on a tab it closes it, on a folder in the view it opens it behind. The
-    /// address field's open lists take it first, as they take a left press.
+    /// address field's open lists take it first, as they take a left press, and an open rename
+    /// box takes it in the box and ignores it elsewhere.
     pub(crate) fn middle_press(&mut self, x: i32, y: i32, ctx: &mut Ctx) -> Reply {
         self.popup = None;
         if let Some(reply) = self.address_press_outside(x, y, ctx) {
@@ -445,11 +475,14 @@ impl Explorer {
         if let Some(reply) = self.field_middle_press(x, y, ctx) {
             return reply;
         }
+        if self.renaming() {
+            return Reply::none();
+        }
         if let Some(reply) = self.tab_strip_press(x, y, BTN_MIDDLE, ctx) {
             return reply;
         }
         let lay = self.layout(ctx);
-        if !lay.view.contains(x, y) || self.sv.edit.is_some() {
+        if !lay.view.contains(x, y) {
             return Reply::none();
         }
         let sl = self.view_layout(lay.view, ctx);

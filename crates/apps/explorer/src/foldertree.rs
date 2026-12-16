@@ -658,6 +658,20 @@ fn server_device(device: &str) -> bool {
         .any(|p| device.starts_with(p))
 }
 
+/// Folder `from` was renamed or moved to `to`: each node standing for it or a place under it
+/// stands for the place there now ([`Place::renamed`]), so a refill of its parent keeps it, open
+/// or not, with what it holds. True when a node did.
+pub fn follow_rename(places: &mut Places, from: &Path, to: &Path) -> bool {
+    let mut moved = false;
+    for p in &mut places.at {
+        if let Some(there) = p.renamed(from, to) {
+            *p = there;
+            moved = true;
+        }
+    }
+    moved
+}
+
 /// [`fill`] with the node's children already read: true when one wears its own or a
 /// special-folder icon, which a new scale reads again.
 pub fn fill_with(
@@ -732,6 +746,16 @@ pub fn fill_with(
         match was.iter().position(|&w| w == Some(sel[depth])) {
             Some(i) => sel[depth] = i,
             None => sel.truncate(depth),
+        }
+    }
+    // A rename box follows its node, and closes with it.
+    if let Some((at, _)) = tree.edit.as_mut()
+        && at.len() > depth
+        && at.starts_with(&path)
+    {
+        match was.iter().position(|&w| w == Some(at[depth])) {
+            Some(i) => at[depth] = i,
+            None => tree.edit = None,
         }
     }
     if let Some(node) = tree.node_mut(&path) {

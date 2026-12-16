@@ -1339,9 +1339,9 @@ impl Explorer {
                 let Some(w) = w else {
                     return Reply::none();
                 };
-                for (from, to, id) in &w.renames {
-                    ex.after_rename(from, to, *id, to.is_dir(), ctx);
-                }
+                let moved = (w.renames.iter())
+                    .filter_map(|(from, to, id)| ex.after_rename(from, to, *id, ctx))
+                    .fold(Reply::none(), Reply::and);
                 let failed = w.failed.first().map(|(p, e)| change_failed_text(p, e));
                 // Raised before Apply reads the sheet again, which keeps its boxes; after OK
                 // closed it, the box covers the folder window.
@@ -1363,6 +1363,7 @@ impl Explorer {
                     )),
                     _ => reply.and(shown),
                 }
+                .and(moved)
             },
         )
     }
@@ -1430,7 +1431,6 @@ impl Explorer {
     ) -> Reply {
         let old = info.file_name();
         let to = new_name.map(|name| info.path.with_file_name(name));
-        let here = self.place.path().as_deref() == Some(info.path.as_path());
         let from = info.path.clone();
         let work = move |gate: &Gate| -> Option<Result<_, String>> {
             if !gate.change(&from) {
@@ -1464,15 +1464,10 @@ impl Explorer {
                     }
                     Some(Ok(done)) => done,
                 };
-                if let Some((to, id)) = &renamed {
-                    ex.after_rename(&info.path, to, *id, info.is_dir, ctx);
-                    if here && *to != info.path {
-                        let place = crate::place::Place::from_path(to);
-                        ex.history.replace(place.clone());
-                        ex.show(place, ctx);
-                    }
-                }
-                ex.attrs_written(write, &path, &info.path, close, sheet, ctx)
+                let moved = (renamed.as_ref())
+                    .and_then(|(to, id)| ex.after_rename(&info.path, to, *id, ctx));
+                let written = ex.attrs_written(write, &path, &info.path, close, sheet, ctx);
+                moved.unwrap_or_default().and(written)
             },
         )
     }

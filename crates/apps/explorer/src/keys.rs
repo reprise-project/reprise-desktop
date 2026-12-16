@@ -93,9 +93,10 @@ impl Explorer {
             k.mods.shift,
             k.mods.alt,
             self.focus,
-            self.sv.edit.is_some(),
+            self.renaming(),
         );
-        let cmd = match self.focus == Focus::Tree && self.tree_off_view() {
+        let on_node = self.tree_off_view() || cmd == Command::Rename;
+        let cmd = match self.focus == Focus::Tree && on_node {
             true => {
                 self.note_node_subject();
                 crate::commands::on_node(cmd)
@@ -183,7 +184,7 @@ impl Explorer {
         // Tab and returns above, and the focus must not move out from
         // under an open box in any case. F6 takes Tab's ring from pane to pane.
         let f6 = k.sym == keysym::F6 && !k.mods.ctrl && !k.mods.alt;
-        if (f6 || matches!(k.sym, keysym::TAB | ISO_LEFT_TAB)) && self.sv.edit.is_none() {
+        if (f6 || matches!(k.sym, keysym::TAB | ISO_LEFT_TAB)) && !self.renaming() {
             let back = k.mods.shift || k.sym == ISO_LEFT_TAB;
             // Tab walks the task pane's stops first and lets go past the ends.
             if !f6 && self.focus == Focus::Tasks && self.taskpane.step(back) {
@@ -203,6 +204,10 @@ impl Explorer {
             return Reply::redraw();
         }
 
+        // The rename box owns the keyboard: a key it does not edit with moves nothing under it.
+        if self.renaming() {
+            return Reply::none();
+        }
         match self.focus {
             Focus::Tree => self.tree_key(k, ctx),
             Focus::View => self.view_key(k, ctx),

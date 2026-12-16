@@ -127,6 +127,8 @@ pub enum Command {
     NodeProperties,
     /// The tree menu's Pin to Places (true) or Unpin from Places on the node's folder.
     NodePin(bool),
+    /// The tree menu's Rename, and F2 with the tree focused: the node's rename box.
+    NodeRename,
     /// A row of the tree menu of a plain folder on the node's folder: Open in New Tab, Disk
     /// Usage, Compress to, Paste, Copy as Path or Create Shortcut.
     Node(reprisefs::itemmenu::Verb),
@@ -345,17 +347,17 @@ pub fn command_for_key_in(
 
 /// A key's `cmd` with the Folders tree focused on a node other than the view's folder (an
 /// unmounted drive arrowed onto): the file keys act on that node, never on the view's selection.
+/// F2 renames the node whichever node it is ([`Explorer::key_inner`]).
 pub fn on_node(cmd: Command) -> Command {
     match cmd {
         Command::Cut => Command::NodeCut,
         Command::Copy => Command::NodeCopy,
         Command::Delete { .. } => Command::NodeDelete,
         Command::Properties => Command::NodeProperties,
-        Command::Rename
-        | Command::CopyAsPath
-        | Command::Paste
-        | Command::PasteShortcut
-        | Command::SelectAll => Command::Nothing,
+        Command::Rename => Command::NodeRename,
+        Command::CopyAsPath | Command::Paste | Command::PasteShortcut | Command::SelectAll => {
+            Command::Nothing
+        }
         cmd => cmd,
     }
 }
@@ -641,6 +643,7 @@ impl Explorer {
                 _ => Reply::none(),
             },
             Command::Node(verb) => self.node_verb(verb, ctx),
+            Command::NodeRename => self.begin_node_rename(ctx),
             Command::NodeSendTo(i) => self.node_send_to(i, ctx),
             Command::NodeCut | Command::NodeCopy => match self.subject_folder() {
                 Some((path, _)) => self.clipboard_paths(cmd == Command::NodeCut, vec![path], ctx),

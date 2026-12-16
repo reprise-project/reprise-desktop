@@ -2101,9 +2101,9 @@ impl Explorer {
         )
     }
 
-    /// A New's item landed at the path `made` holds, with its identity: one undo entry, then it
-    /// is selected and scrolled into view, with its rename begun when `rename`. A failure names
-    /// `name` in an error box.
+    /// A New's item landed at the path `made` holds, with its identity: one undo entry, then,
+    /// unless a rename box is open by then, it is selected and scrolled into view, with its rename
+    /// begun when `rename`. A failure names `name` in an error box.
     pub(crate) fn item_made(
         &mut self,
         name: &str,
@@ -2129,7 +2129,7 @@ impl Explorer {
         self.record_undos(ctx, move |undos| undos.push(made));
         self.narrow.hold(path.clone());
         let reply = self.refresh(ctx);
-        if self.index_of(&path).is_some() {
+        if self.index_of(&path).is_some() && !self.renaming() {
             self.select_shown(std::slice::from_ref(&path), ctx);
             self.focus = Focus::View;
             if rename {
