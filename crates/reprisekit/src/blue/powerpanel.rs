@@ -27,8 +27,8 @@ const BLACK: Color = Color::rgb(0x00, 0x00, 0x00);
 const BAND_L: f64 = 0.30;
 const LIT_EDGE: (f64, f64) = (0.67, 0.61);
 const LIT_PEAK: (f64, f64) = (0.85, 0.79);
-/// A greyed label's lightness in the title's hue.
-const GREYED_L: f64 = 0.24;
+/// How far a greyed label's ink goes from the band under it towards the live labels' white.
+const GREYED_SHARE: f64 = 0.5;
 /// Where the lit band's brightest spot sits across and down it, and its reach as shares of the
 /// band's width and height.
 const LIT_CENTRE: (f64, f64) = (0.59, 0.38);
@@ -45,11 +45,12 @@ struct Inks {
     peak: Color,
 }
 
-/// A greyed button's label: the scheme's hue a little darker than the dark bands, which reads on
-/// the lit band without looking live beside the white labels.
-fn greyed_label(v: Tone) -> Color {
-    let (h, s, _) = hsl_of(v.scheme().system.active_title);
-    hsl(h, s, GREYED_L)
+/// A greyed button's label over `label` (device px) of `back`: pale, between the band at the
+/// label's middle and white.
+fn greyed_label(back: &Canvas, label: Rect) -> Color {
+    let px = back.get(label.x + label.width / 2, label.y + label.height / 2);
+    let under = Color::rgb((px >> 16) as u8, (px >> 8) as u8, px as u8);
+    mix(under, WHITE, GREYED_SHARE)
 }
 
 fn inks(v: Tone) -> Inks {
@@ -499,7 +500,8 @@ pub fn draw(
     px: u32,
     s: i32,
 ) {
-    c.blit_canvas(0, 0, &backdrop(v, lay, s));
+    let back = backdrop(v, lay, s);
+    c.blit_canvas(0, 0, &back);
     let u = lay.units;
     let title = lay.title;
     let spec = title_text();
@@ -537,8 +539,12 @@ pub fn draw(
             at.y * s,
             &tile(hue, mark, tile_state(p, i, lit), ICON, s),
         );
-        let ink = if on { WHITE } else { greyed_label(v) };
-        let label_text = if cues.keys {
+        let ink = if on {
+            WHITE
+        } else {
+            greyed_label(&back, label.scaled(s))
+        };
+        let label_text = if cues.keys && on {
             choice.label()
         } else {
             crate::text::split_mnemonic(&choice.label()).0
@@ -699,19 +705,50 @@ mod tests {
     }
 
     #[test]
-    fn a_greyed_label_reads_on_the_lit_band_in_every_scheme() {
-        let p = Panel::log_off(Leave::SwitchUser { live: false });
+    fn a_greyed_label_is_paler_than_a_live_one_and_never_underlined() {
+        let p = Panel {
+            title: String::new(),
+            ..Panel::log_off(Leave::SwitchUser { live: false })
+        };
         let lay = layout(&p, TextUnits::ONE);
         let (_, label) = lay.cell_parts(lay.cells[0]);
         for v in Tone::ALL {
             let back = backdrop(v, &lay, 1);
-            let ink = greyed_label(v);
-            for x in [label.x + 8, label.x + label.width / 2, label.right() - 8] {
-                let px = back.get(x, label.y + label.height / 2);
-                let under = Color::rgb((px >> 16) as u8, (px >> 8) as u8, px as u8);
-                let ratio = ink.contrast(under);
-                assert!(ratio >= 3.0, "{v:?}: contrast {ratio:.2} at x={x}");
-            }
+            let ink = greyed_label(&back, label);
+            let px = back.get(label.x + label.width / 2, label.y + label.height / 2);
+            let under = Color::rgb((px >> 16) as u8, (px >> 8) as u8, px as u8);
+            let (greyed, live) = (ink.contrast(under), WHITE.contrast(under));
+            assert!(
+                greyed > 1.0 && greyed < live,
+                "{v:?}: greyed {greyed:.2} against live {live:.2}"
+            );
         }
+        let text = TextRenderer::load(&crate::theme::FontConfig::default());
+        let drawn = |p: &Panel, keys: bool| {
+            let mut c = Canvas::new(lay.size.0 as u32, lay.size.1 as u32);
+            let cues = Cues { focus: false, keys };
+            draw(
+                &mut c,
+                &text,
+                Variant::Blue.into(),
+                p,
+                &lay,
+                None,
+                cues,
+                11,
+                1,
+            );
+            c
+        };
+        let under = |c: &Canvas, i: usize| {
+            let (_, r) = lay.cell_parts(lay.cells[i]);
+            (r.y..r.bottom())
+                .flat_map(|y| (r.x..r.right()).map(move |x| (x, y)))
+                .map(|(x, y)| c.get(x, y))
+                .collect::<Vec<_>>()
+        };
+        let (plain, keys) = (drawn(&p, false), drawn(&p, true));
+        assert_eq!(under(&plain, 0), under(&keys, 0), "greyed Switch User");
+        assert_ne!(under(&plain, 2), under(&keys, 2), "live Log Off");
     }
 }
