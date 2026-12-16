@@ -1,5 +1,5 @@
 //! The screen saver on screen: `[screensaver] name` once the idle timer reaches `[idle] blank_after`
-//! (`idle::blank`), or any saver for Reprise Settings' Preview button until the next input. Each output
+//! (`idle::blank`), or any saver with its page's options for Reprise Settings' Preview button until the next input. Each output
 //! gets a tree in `layers.saver`, above the lock screen (so Photos runs as Blank under it): a black rect
 //! and what the saver draws over it, stepped by one timer at `saver::STEP_MS` (30 a second) while
 //! something moves.
@@ -30,6 +30,7 @@ use smithay::{
 use crate::compositor::State;
 use crate::glass::GlassCtx;
 use crate::raster::Canvas;
+use repriseconf::config::ScreensaverConfig;
 
 /// Input this soon after Preview starts a saver is the click that asked for it, not a wish to stop.
 const PREVIEW_GRACE: Duration = Duration::from_millis(800);
@@ -49,6 +50,8 @@ struct Run {
     timer: Option<RegistrationToken>,
     photos: Option<RegistrationToken>,
     photo_tx: Option<channel::Sender<Decoded>>,
+    /// The saver asked for, whose options and folder a restart keeps.
+    saver: ScreensaverConfig,
     last: Instant,
     generation: u64,
 }
@@ -81,10 +84,24 @@ struct Out {
     current: Option<PathBuf>,
 }
 
-/// Start `kind` on every output of the desktop's (`console::on_desk`), replacing any saver running. `preview` is Preview's run, which the next input after a moment stops.
+/// Start `kind` with `[screensaver]`'s options on every output of the desktop's (`console::on_desk`),
+/// replacing any saver running.
+pub fn start(state: &mut State, kind: Kind) {
+    let saver = ScreensaverConfig {
+        kind,
+        ..state.config.screensaver.clone()
+    };
+    begin(state, saver, false);
+}
+
+/// Settings' Preview: `saver` as its page holds it, until the next input after a moment.
+pub fn preview(state: &mut State, saver: ScreensaverConfig) {
+    begin(state, saver, true);
+}
+
 /// Under the desktop's lock Photos runs as Blank: the saver draws above the lock.
-pub fn start(state: &mut State, kind: Kind, preview: bool) {
-    let kind = match kind {
+fn begin(state: &mut State, saver: ScreensaverConfig, preview: bool) {
+    let kind = match saver.kind {
         Kind::Photos if state.desktop_locked() => Kind::Blank,
         kind => kind,
     };
@@ -96,7 +113,6 @@ pub fn start(state: &mut State, kind: Kind, preview: bool) {
         kind.name(),
         if preview { " (preview)" } else { "" }
     );
-    let opts = state.config.screensaver.options.clone();
     let outputs: Vec<Output> = (state.scene.outputs().iter())
         .filter(|o| crate::console::on_desk(state, o))
         .cloned()
@@ -116,7 +132,7 @@ pub fn start(state: &mut State, kind: Kind, preview: bool) {
         let scale = state.draw_scale_at(Some(&o)).max(1);
         let saver = Saver::new(
             kind,
-            &opts,
+            &saver.options,
             b.width as u32,
             b.height as u32,
             seed,
@@ -157,6 +173,7 @@ pub fn start(state: &mut State, kind: Kind, preview: bool) {
         timer: None,
         photos: None,
         photo_tx: None,
+        saver,
         last: Instant::now(),
         generation,
     });
@@ -172,8 +189,8 @@ pub fn locked(state: &mut State) {
     if let Some(run) = &state.saver.run
         && run.kind == Kind::Photos
     {
-        let preview = run.grace_until.is_some();
-        start(state, Kind::Photos, preview);
+        let (saver, preview) = (run.saver.clone(), run.grace_until.is_some());
+        begin(state, saver, preview);
     }
 }
 
@@ -232,8 +249,12 @@ pub fn outputs_changed(state: &mut State) {
     let Some(run) = &state.saver.run else {
         return;
     };
-    let (kind, preview) = (run.kind, run.grace_until.is_some());
-    start(state, kind, preview);
+    let saver = ScreensaverConfig {
+        kind: run.kind,
+        ..run.saver.clone()
+    };
+    let preview = run.grace_until.is_some();
+    begin(state, saver, preview);
 }
 
 /// One step: move every output's saver on by the time since the last, show it, and arm the timer for the next change.
@@ -469,10 +490,10 @@ fn listen_for_photos(state: &mut State) {
 }
 
 fn request_photos(state: &mut State) {
-    let folder = state.config.screensaver.folder.clone();
     let Some(run) = state.saver.run.as_mut() else {
         return;
     };
+    let folder = run.saver.folder.clone();
     let Some(tx) = run.photo_tx.clone() else {
         return;
     };
@@ -596,6 +617,7 @@ mod tests {
                 timer: None,
                 photos: None,
                 photo_tx: None,
+                saver: ScreensaverConfig::default(),
                 last: Instant::now(),
                 generation: 1,
             }),
@@ -620,7 +642,7 @@ mod tests {
     #[test]
     fn photos_with_an_empty_folder_show_a_line_saying_so() {
         let mut h = photos_harness();
-        start(&mut h.state, Kind::Photos, false);
+        start(&mut h.state, Kind::Photos);
         let noted = |h: &crate::harness::Harness| {
             let outs = h
                 .state
@@ -653,7 +675,7 @@ mod tests {
         std::fs::create_dir_all(&folder).unwrap();
         std::fs::write(folder.join("broken.jpg"), b"no picture").unwrap();
         h.state.config.screensaver.folder = Some(folder.clone());
-        start(&mut h.state, Kind::Photos, false);
+        start(&mut h.state, Kind::Photos);
         let run = h.state.saver.run.as_ref().unwrap();
         let (tx, generation) = (run.photo_tx.clone().unwrap(), run.generation);
         let send = |round| {
@@ -712,7 +734,7 @@ mod tests {
     fn a_slow_round_without_a_picture_waits_one_hold_before_the_next() {
         let mut h = photos_harness();
         h.state.config.screensaver.options.photo_seconds = 3;
-        start(&mut h.state, Kind::Photos, false);
+        start(&mut h.state, Kind::Photos);
         let run = h.state.saver.run.as_mut().unwrap();
         run.last -= Duration::from_secs(15);
         h.until("the empty folder's round", |s| {
@@ -731,17 +753,40 @@ mod tests {
     }
 
     #[test]
+    fn preview_shows_the_photos_of_the_folder_it_was_given() {
+        let mut h = photos_harness();
+        let pending = crate::harness::scratch().join("saver-preview-pending");
+        std::fs::create_dir_all(&pending).unwrap();
+        let picture = pending.join("one.png");
+        image::RgbaImage::from_pixel(8, 8, image::Rgba([200, 40, 40, 255]))
+            .save(&picture)
+            .unwrap();
+        let saver = ScreensaverConfig {
+            kind: Kind::Photos,
+            folder: Some(pending),
+            ..h.state.config.screensaver.clone()
+        };
+        preview(&mut h.state, saver);
+        h.until("the given folder's photo", |s| {
+            s.saver
+                .run
+                .as_ref()
+                .is_some_and(|r| r.outs[0].current.as_ref() == Some(&picture))
+        });
+    }
+
+    #[test]
     fn photos_started_under_the_lock_show_blank() {
         let mut h = photos_harness();
         crate::lockview::lock(&mut h.state);
-        start(&mut h.state, Kind::Photos, false);
+        start(&mut h.state, Kind::Photos);
         assert_eq!(kind(&h), Some(Kind::Blank));
     }
 
     #[test]
     fn the_lock_turns_running_photos_blank() {
         let mut h = photos_harness();
-        start(&mut h.state, Kind::Photos, false);
+        start(&mut h.state, Kind::Photos);
         assert_eq!(kind(&h), Some(Kind::Photos));
         crate::lockview::lock(&mut h.state);
         assert_eq!(
@@ -749,7 +794,7 @@ mod tests {
             Some(Kind::Blank),
             "no picture shows above the lock"
         );
-        start(&mut h.state, Kind::Starfield, false);
+        start(&mut h.state, Kind::Starfield);
         assert_eq!(
             kind(&h),
             Some(Kind::Starfield),
@@ -798,7 +843,7 @@ mod tests {
         let mut c = h.connect();
         let t = h.map_toplevel(&mut c, "printer", 200, 100);
         for kind in [Kind::Starfield, Kind::Mystify] {
-            start(&mut h.state, kind, false);
+            start(&mut h.state, kind);
             assert!(!asks(&mut h, &mut c, t), "under {kind:?}");
             stop(&mut h.state);
             assert!(asks(&mut h, &mut c, t), "after {kind:?} stops");

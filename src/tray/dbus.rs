@@ -356,15 +356,14 @@ impl Shell {
         &self,
         #[zbus(connection)] conn: &Connection,
         #[zbus(header)] hdr: Header<'_>,
-        name: String,
+        saver: reprisebus::tray::SaverPreview,
     ) -> zbus::fdo::Result<()> {
         self.host_only.check(conn, &hdr).await?;
-        let kind = reprisekit::saver::Kind::parse(&name)
-            .ok_or_else(|| zbus::fdo::Error::InvalidArgs(format!("no screen saver {name:?}")))?;
+        let saver = saver_preview(saver).map_err(zbus::fdo::Error::InvalidArgs)?;
         emit(
             &self.events,
             self.eventfd,
-            TrayEvent::PreviewScreenSaver(kind),
+            TrayEvent::PreviewScreenSaver(saver),
         );
         Ok(())
     }
@@ -651,6 +650,29 @@ type Apps = Arc<Mutex<Arc<[reprisefs::apps::AppEntry]>>>;
 
 /// The px item icons are drawn at, which [`TrayCommand::IconSizes`] sets.
 type Sizes = Arc<Mutex<Vec<i32>>>;
+
+/// `PreviewScreenSaver`'s saver as the compositor runs it: options clamped as config.toml's are,
+/// an empty folder the Pictures folder.
+fn saver_preview(
+    p: reprisebus::tray::SaverPreview,
+) -> Result<repriseconf::config::ScreensaverConfig, String> {
+    let kind = reprisekit::saver::Kind::parse(&p.name)
+        .ok_or_else(|| format!("no screen saver {:?}", p.name))?;
+    let options = reprisekit::saver::Options {
+        speed: p.speed,
+        stars: p.stars,
+        shapes: p.shapes,
+        cycle_colors: p.cycle_colors,
+        photo_seconds: p.photo_seconds,
+    }
+    .clamped();
+    let folder = (!p.folder.is_empty()).then(|| std::path::PathBuf::from(p.folder));
+    Ok(repriseconf::config::ScreensaverConfig {
+        kind,
+        options,
+        folder,
+    })
+}
 
 fn sizes_now(sizes: &Sizes) -> Vec<i32> {
     lock(sizes).clone()

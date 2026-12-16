@@ -462,7 +462,7 @@ pub(crate) mod tests {
         let ((mut p, _), _) = prompt_and_window(&mut h);
         h.roundtrip(&mut p);
         let enters = p.side.enters;
-        crate::saverview::start(&mut h.state, reprisekit::saver::Kind::Blank, false);
+        crate::saverview::start(&mut h.state, reprisekit::saver::Kind::Blank);
         for down in [true, false] {
             h.from(InputSource::Physical, |s| {
                 crate::idle::notify_activity(s);
@@ -480,7 +480,7 @@ pub(crate) mod tests {
         let mut h = Harness::new();
         location_prompt(&mut h);
         arm(&mut h);
-        crate::saverview::start(&mut h.state, reprisekit::saver::Kind::Blank, false);
+        crate::saverview::start(&mut h.state, reprisekit::saver::Kind::Blank);
         h.from(InputSource::Physical, crate::idle::notify_activity);
         tap(&mut h, InputSource::Physical, KEY_ESC);
         assert_eq!(

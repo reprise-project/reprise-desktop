@@ -431,9 +431,24 @@ pub fn window_icon(pids: &[u32], title: &str) -> zbus::Result<Option<WindowIcon>
     ))
 }
 
-/// Ask the compositor to show the screen saver `name` full screen until the next input. Blocks for at most [`crate::METHOD_TIMEOUT`].
-pub fn preview_screen_saver(name: &str) -> zbus::Result<()> {
-    call("PreviewScreenSaver", &(name,))?;
+/// The saver `PreviewScreenSaver` shows: `[screensaver]`'s keys as Settings holds them, Apply or
+/// not. `folder` is absolute, empty for Pictures.
+#[derive(
+    Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize, zbus::zvariant::Type,
+)]
+pub struct SaverPreview {
+    pub name: String,
+    pub speed: u32,
+    pub stars: u32,
+    pub shapes: u32,
+    pub cycle_colors: bool,
+    pub folder: String,
+    pub photo_seconds: u32,
+}
+
+/// Ask the compositor to show `saver` full screen until the next input. Blocks for at most [`crate::METHOD_TIMEOUT`].
+pub fn preview_screen_saver(saver: &SaverPreview) -> zbus::Result<()> {
+    call("PreviewScreenSaver", &(saver,))?;
     Ok(())
 }
 
@@ -1039,6 +1054,24 @@ mod tests {
             Some(Got::Started),
             "an answer that may still come is taken as a start, never made twice"
         );
+    }
+
+    #[test]
+    fn a_saver_preview_crosses_the_bus_with_its_options_and_folder() {
+        use zbus::wire::{LE, serialized::Context, to_bytes};
+        assert_eq!(SaverPreview::SIGNATURE.to_string(), "(suuubsu)");
+        let saver = SaverPreview {
+            name: "photos".into(),
+            speed: 3,
+            stars: 400,
+            shapes: 4,
+            cycle_colors: false,
+            folder: "/home/user/Pictures/Sample Pictures".into(),
+            photo_seconds: 30,
+        };
+        let bytes = to_bytes(Context::new(LE, 0), &saver).unwrap();
+        let (back, _): (SaverPreview, _) = bytes.deserialize().unwrap();
+        assert_eq!(back, saver);
     }
 
     #[test]

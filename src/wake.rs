@@ -724,7 +724,7 @@ mod tests {
         let mut h = Harness::new();
         h.output("o", 800, 600);
         let (mut c, _) = window(&mut h, None, "org.example.Editor");
-        crate::saverview::start(&mut h.state, reprisekit::saver::Kind::Blank, false);
+        crate::saverview::start(&mut h.state, reprisekit::saver::Kind::Blank);
         tap(&mut h, KEY_A);
         h.roundtrip(&mut c);
         assert!(!crate::saverview::running(&h.state));
