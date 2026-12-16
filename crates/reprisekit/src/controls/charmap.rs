@@ -453,7 +453,7 @@ pub fn access(map: &CharMap, lay: &Layout, tree: &mut Tree, parent: NodeId) -> N
         };
         let ch = map.shown[i];
         let label = format!("{ch} {}", name(ch).unwrap_or_else(|| code(ch)));
-        let mut cell = access::named(Role::GridCell, r, &label);
+        let mut cell = access::titled(Role::GridCell, r, &label);
         if map.selected == Some(i) {
             cell.set_selected(true);
         }

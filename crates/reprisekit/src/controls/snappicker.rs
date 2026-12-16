@@ -183,7 +183,7 @@ pub fn access(
                     count = tiles.len() as i64
                 ),
             };
-            let mut node = access::named(Role::Button, *r, &label);
+            let mut node = access::titled(Role::Button, *r, &label);
             access::focusable(&mut node, title.is_none());
             let id = tree.push(group, z, node);
             if hot == Some((l, z)) {
