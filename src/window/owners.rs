@@ -258,6 +258,10 @@ impl State {
     /// restacked in place, and a family holding the focus comes up as a click on the focused
     /// window brings it, the keyboard going to a modal box that now covers that window.
     pub fn on_parent_changed(&mut self, w: WindowId) {
+        // Given a parent, `w` and the windows below it take their new home's desktop.
+        if self.parent_window(w).is_some() {
+            self.take_home_desktop(w);
+        }
         self.refresh_prompt(w);
         self.ownership_changed(w);
         // An owner on another desktop or hidden takes a mapped `w` with it; losing it brings `w`

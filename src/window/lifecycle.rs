@@ -532,6 +532,12 @@ impl State {
                 win.apply_rule(want, desktops);
             }
         }
+        // A window mapping again takes its dialogs, still open, to its new desktop.
+        if self.parent_window(w).is_none()
+            && let Some((desktop, sticky)) = self.win(w).map(|x| (x.desktop, x.sticky))
+        {
+            self.put_chain(w, desktop, sticky);
+        }
         self.relayout(w);
         // An X11 client can resize itself before map, and a regrouped window can have planned
         // another size: ask for the planned size again. A rescaled frame other than the client's
