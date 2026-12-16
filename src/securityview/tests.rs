@@ -252,3 +252,34 @@ fn the_page_underlines_its_access_keys_when_opened_by_key_and_after_alt() {
     assert!(model(&h).underlined, "Alt brings them out");
     assert!(h.state.security.is_open());
 }
+
+#[test]
+fn meta_l_and_a_key_under_a_held_alt_underline_the_page() {
+    const X: u32 = 45;
+    let mut h = Harness::new();
+    h.output("TEST-1", 1024, 768);
+    h.click(500.0, 300.0);
+    open(&mut h.state);
+    assert!(!model(&h).underlined, "opened after a click");
+    key(&mut h.state, keys::KEY_Meta_L, keys::MOD_SHIFT);
+    assert!(
+        model(&h).underlined,
+        "Meta_L, the Alt key under Shift, brings them out"
+    );
+    h.key(ESC, true);
+    h.key(ESC, false);
+    h.dispatch();
+    h.key(ALT, true);
+    h.click(500.0, 300.0);
+    open(&mut h.state);
+    assert!(!model(&h).underlined, "opened after a click with Alt held");
+    h.key(X, true);
+    h.key(X, false);
+    h.dispatch();
+    assert!(
+        model(&h).underlined,
+        "a key under the held Alt brings them out"
+    );
+    assert!(h.state.security.is_open());
+    h.key(ALT, false);
+}
