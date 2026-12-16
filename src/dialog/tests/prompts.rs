@@ -768,3 +768,25 @@ fn a_press_on_a_greyed_button_keeps_the_focus() {
     );
     assert_eq!(focused(&d), Some("btn0"));
 }
+
+#[test]
+fn enter_on_the_session_end_list_shows_the_row_and_elsewhere_cancels() {
+    use reprisekit::controls::endsession::{self, Choice};
+    let text = TextRenderer::load(&FontConfig::default());
+    let t = Theme::default();
+    let fields = endsession::Fields {
+        goal: endsession::Goal::LogOff,
+        rows: vec![endsession::Row {
+            name: "Untitled - Notepad".into(),
+            reason: "The text has unsaved changes".into(),
+        }],
+        icon: None,
+        critical: false,
+        unchecked: false,
+        room: None,
+    };
+    let mut d = Dialog::end_session(&fields, &text, t.fonts.size_px, t.text);
+    assert_eq!(d.key(Key::Enter), Outcome::SessionEnd(Choice::Cancel));
+    d.form_mut().unwrap().form.focus_id(endsession::LIST);
+    assert_eq!(d.key(Key::Enter), Outcome::SessionEnd(Choice::Show(0)));
+}

@@ -366,6 +366,11 @@ impl FormDialog {
             Key::Backspace => Key::Edit(EditKey::Backspace { word: false }),
             k => k,
         };
+        if self.kind == FormKind::EndSession
+            && let Some(c) = reprisekit::controls::endsession::key(&mut self.form, k.clone())
+        {
+            return Outcome::SessionEnd(c);
+        }
         let ev = self.form.key(k);
         self.event(ev)
     }
