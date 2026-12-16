@@ -146,6 +146,30 @@ impl State {
             .collect()
     }
 
+    /// `w` and every window below it in an owner chain, mapped or not.
+    pub(crate) fn with_chain_below(&self, w: WindowId) -> Vec<WindowId> {
+        let links: Vec<(WindowId, Handle, Option<Handle>)> = (self.windows.iter())
+            .map(|x| (x.id, x.handle(), x.parent_handle()))
+            .collect();
+        let handle = |k: WindowId| links.iter().find(|l| l.0 == k).map(|l| l.1.clone());
+        let mut all = vec![w];
+        walk_owned(
+            w,
+            (),
+            |p| {
+                let Some(h) = handle(p) else {
+                    return Vec::new();
+                };
+                (links.iter())
+                    .filter(|l| l.2.as_ref() == Some(&h))
+                    .map(|l| l.0)
+                    .collect()
+            },
+            |k, ()| all.push(k),
+        );
+        all
+    }
+
     /// The window that takes the focus in `w`'s place: the dialog covering `w`, then the one
     /// covering that, until none does; `w` when none does. Past the first step each dialog is
     /// over the last in [`State::family_cmp`]'s order, so the walk ends; `seen` only guards it.

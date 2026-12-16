@@ -101,6 +101,28 @@ impl State {
         (!home.sticky).then_some(home.desktop)
     }
 
+    /// Gives mapping `w` the desktop (or every desktop) of its [`State::home`].
+    pub(crate) fn take_home_desktop(&mut self, w: WindowId) {
+        let Some((desktop, sticky)) = (self.win(self.home(w))).map(|h| (h.desktop, h.sticky))
+        else {
+            return;
+        };
+        if let Some(win) = self.win_mut(w) {
+            (win.desktop, win.sticky) = (desktop, sticky);
+        }
+    }
+
+    /// Puts `home` and every window below it in an owner chain on `desktop`, or every desktop.
+    /// A dialog shows by its home's fields, but keeps its own current for when it stops following
+    /// that chain (its owner closes or its program unsets its parent).
+    pub(crate) fn put_chain(&mut self, home: WindowId, desktop: usize, sticky: bool) {
+        for w in self.with_chain_below(home) {
+            if let Some(win) = self.win_mut(w) {
+                (win.desktop, win.sticky) = (desktop, sticky);
+            }
+        }
+    }
+
     pub fn on_current_desktop(&self, w: WindowId) -> bool {
         self.desktop_of(w)
             .is_none_or(|d| d == self.desktops.current)
@@ -240,10 +262,8 @@ impl State {
         if carry && let Some(f) = self.focused {
             for w in self.with_tab_groups(&[f]) {
                 let home = self.home(w);
-                if let Some(h) = self.win_mut(home)
-                    && !h.sticky
-                {
-                    h.desktop = n;
+                if self.win(home).is_some_and(|h| !h.sticky) {
+                    self.put_chain(home, n, false);
                 }
             }
         }
@@ -283,11 +303,8 @@ impl State {
         let mut moved = false;
         for w in self.with_tab_groups(windows) {
             let home = self.home(w);
-            if let Some(h) = self.win_mut(home)
-                && !h.sticky
-                && h.desktop != n
-            {
-                h.desktop = n;
+            if self.win(home).is_some_and(|h| !h.sticky && h.desktop != n) {
+                self.put_chain(home, n, false);
                 moved = true;
                 self.shown_desktops.forget(home);
             }
@@ -311,10 +328,7 @@ impl State {
         }
         for m in self.with_tab_groups(&[w]) {
             let home = self.home(m);
-            if let Some(h) = self.win_mut(home) {
-                h.sticky = on;
-                h.desktop = current;
-            }
+            self.put_chain(home, current, on);
         }
         self.desktops_changed();
     }
@@ -614,5 +628,100 @@ mod tests {
             ],
         );
         assert_eq!(flags, vec![false, false, true, false]);
+    }
+
+    /// One output, three desktops, desktop 1 shown, and a Wayland client.
+    fn three_desktops() -> (crate::harness::Harness, crate::harness::TestClient) {
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        h.state.set_desktop_count(3);
+        let c = h.connect();
+        (h, c)
+    }
+
+    #[test]
+    fn a_dialog_stays_on_its_owner_s_desktop_once_the_owner_closes() {
+        let (mut h, mut c) = three_desktops();
+        // None: the owner is on every desktop.
+        for owner_on in [Some(0), Some(2), None] {
+            let owner = h.map_toplevel(&mut c, "test.desk", 300, 200);
+            match owner_on {
+                Some(n) => h.state.move_to_desktop(&[owner.id], n),
+                None => h.state.set_all_desktops(owner.id, true),
+            }
+            let d = h.map_dialog(&mut c, "test.desk", Some(owner), "", (200, 100));
+            assert_eq!(
+                h.state.desktop_of(d.id),
+                owner_on,
+                "{owner_on:?}: with its owner"
+            );
+            c.destroy(owner);
+            h.roundtrip(&mut c);
+            assert!(h.state.win(owner.id).is_none());
+            assert_eq!(
+                h.state.desktop_of(d.id),
+                owner_on,
+                "{owner_on:?}: still there once its owner is gone"
+            );
+            c.destroy(d);
+            h.roundtrip(&mut c);
+        }
+    }
+
+    #[test]
+    fn a_dialog_whose_owner_moved_after_it_opened_stays_on_the_owner_s_last_desktop() {
+        let (mut h, mut c) = three_desktops();
+        // None: the owner went onto every desktop.
+        for moved_to in [Some(2), None] {
+            let owner = h.map_toplevel(&mut c, "test.desk", 300, 200);
+            let d = h.map_dialog(&mut c, "test.desk", Some(owner), "", (200, 100));
+            match moved_to {
+                Some(n) => h.state.move_to_desktop(&[owner.id], n),
+                None => h.state.set_all_desktops(owner.id, true),
+            }
+            c.destroy(owner);
+            h.roundtrip(&mut c);
+            assert_eq!(h.state.desktop_of(d.id), moved_to, "{moved_to:?}");
+            c.destroy(d);
+            h.roundtrip(&mut c);
+        }
+    }
+
+    #[test]
+    fn a_dialog_let_go_by_its_program_stays_on_the_desktop_it_opened_on() {
+        let (mut h, mut c) = three_desktops();
+        let owner = h.map_toplevel(&mut c, "test.desk", 300, 200);
+        h.state.move_to_desktop(&[owner.id], 2);
+        let d = h.map_dialog(&mut c, "test.desk", Some(owner), "", (200, 100));
+        c.side.shells[d.shell].toplevel.set_parent(None);
+        h.roundtrip(&mut c);
+        assert_eq!(h.state.desktop_of(d.id), Some(2));
+    }
+
+    #[test]
+    fn a_dialog_let_go_after_its_owner_moved_stays_on_the_owner_s_desktop() {
+        let (mut h, mut c) = three_desktops();
+        let owner = h.map_toplevel(&mut c, "test.desk", 300, 200);
+        let d = h.map_dialog(&mut c, "test.desk", Some(owner), "", (200, 100));
+        h.state.move_to_desktop(&[owner.id], 2);
+        c.side.shells[d.shell].toplevel.set_parent(None);
+        h.roundtrip(&mut c);
+        assert!(h.state.win(owner.id).is_some(), "the owner lives on");
+        assert_eq!(h.state.desktop_of(d.id), Some(2));
+    }
+
+    #[test]
+    fn a_chain_of_dialogs_stays_on_the_top_s_desktop_as_its_windows_close() {
+        let (mut h, mut c) = three_desktops();
+        let top = h.map_toplevel(&mut c, "test.desk", 400, 300);
+        let middle = h.map_dialog(&mut c, "test.desk", Some(top), "", (300, 200));
+        let last = h.map_dialog(&mut c, "test.desk", Some(middle), "", (200, 100));
+        h.state.move_to_desktop(&[top.id], 2);
+        c.destroy(middle);
+        h.roundtrip(&mut c);
+        assert_eq!(h.state.desktop_of(last.id), Some(2), "the middle closed");
+        c.destroy(top);
+        h.roundtrip(&mut c);
+        assert_eq!(h.state.desktop_of(last.id), Some(2), "the top closed too");
     }
 }
