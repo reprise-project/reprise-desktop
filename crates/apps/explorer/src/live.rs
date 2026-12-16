@@ -2012,6 +2012,41 @@ pub(crate) mod tests {
         assert_eq!(names(&ex), ["folder-music", "folder"], "the pick stays");
     }
 
+    /// A read left behind would keep a closed window's process up till its icons land.
+    #[test]
+    fn closing_a_sheet_drops_its_read_after_apply_still_waiting_for_icons() {
+        use reprisekit::controls::form::{Control, Item};
+        use reprisekit::controls::{filesheet, propsheet};
+        const FOLDER: u32 = 0xff20_40c0;
+        let [art, cold, dir] = [(); 3].map(|_| tempfile::tempdir().expect("a temp dir"));
+        let music = dir.path().join("music");
+        std::fs::create_dir(&music).expect("mkdir");
+        let mut ctx = test_ctx();
+        ctx.icons = svg_theme(art.path(), &[("folder", FOLDER)], &[]);
+        let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().into()), &mut ctx);
+        ex.open_properties(&music, "music", "music", &mut ctx);
+        land_until(&mut ex, &mut ctx, |ex| ex.props.is_some());
+
+        ctx.icons = svg_theme(cold.path(), &[("folder", FOLDER)], &[]);
+        let p = ex.props.as_mut().expect("the sheet");
+        if let Some(Item {
+            control: Control::Edit { edit, .. },
+            ..
+        }) = p.sheet.open_mut().item_mut(filesheet::NAME)
+        {
+            *edit = reprisekit::textedit::TextEdit::new("tunes", false);
+        }
+        ex.props_outcome(propsheet::Event::Apply, &mut ctx);
+        crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.props_due.is_some());
+        assert!(
+            dir.path().join("tunes").is_dir(),
+            "Apply renamed the folder"
+        );
+
+        ex.props_outcome(propsheet::Event::Cancel, &mut ctx);
+        assert!(!ex.sheets_left(), "the read went with its sheet");
+    }
+
     #[test]
     fn a_new_draw_scale_fetches_the_chrome_icons_again() {
         let art = tempfile::tempdir().expect("a temp dir");
