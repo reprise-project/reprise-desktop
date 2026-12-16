@@ -179,7 +179,7 @@ impl SettingsApp {
         match pick {
             Pick::Autostart => {
                 self.chooser = None;
-                self.add_startup(&path, None);
+                self.browsed_startup(&path);
             }
             Pick::Wallpaper => match wallpapers::refusal(&path) {
                 Some(why) => self.fail(&why),
