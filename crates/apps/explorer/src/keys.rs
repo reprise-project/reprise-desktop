@@ -329,9 +329,7 @@ impl Explorer {
                     (tl.body.x + 8, tl.body.y + below * tl.row_h)
                 })
                 .unwrap_or((tl.body.x + 8, tl.body.y + 8));
-            let (menu, waits) = self.node_menu(ctx);
-            self.popup = Some(Popup::new(at, menu, ctx, true).waiting(waits));
-            return Reply::redraw();
+            return self.open_node_menu(at, true, ctx);
         }
         let sl = self.view_layout(lay.view, ctx);
         let cell = self

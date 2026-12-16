@@ -112,3 +112,43 @@ fn a_cascade_lights_the_leads_under_the_pointers_menu_only() {
         "the root menu lights only the pointer's row"
     );
 }
+
+#[test]
+fn a_retreed_chain_keeps_its_open_submenu_and_lit_rows() {
+    let theme = wide_theme();
+    let text = TextRenderer::load(&FontConfig::default());
+    let cx = nested_ctx(&theme, &text);
+    let t = nested_tree();
+    let mut p = PopupMenu::open(&t, (100, 50), &cx, true);
+    p.key(&t, MenuKey::Down, &cx);
+    p.key(&t, MenuKey::Right, &cx);
+    p.key(&t, MenuKey::Down, &cx);
+    assert_eq!(
+        (p.depth(), p.levels()[0].hovered, p.hovered()),
+        (2, Some(1), Some(1))
+    );
+
+    let mut more = MenuTree::new();
+    more.push(MenuItem::item("&Open"));
+    more.push(MenuItem::item("Status &Bar"));
+    let arrange = ["&Name", "Si&ze", "T&ype", "&Date"].map(MenuItem::item);
+    more.push_sub(
+        MenuItem::item("Arrange &Icons by"),
+        MenuTree::flat(arrange.to_vec()),
+    );
+    more.push(MenuItem::Separator);
+    more.push(MenuItem::item("R&efresh"));
+    p.retree(&more, &cx);
+    assert_eq!(p.depth(), 2, "the submenu stays open");
+    assert_eq!(
+        p.levels()[1].path,
+        [2],
+        "on its row, moved down by the new one"
+    );
+    assert_eq!(p.levels()[1].items.len(), 4, "with its new row");
+    assert_eq!((p.levels()[0].hovered, p.hovered()), (Some(2), Some(1)));
+
+    p.retree(&MenuTree::flat(more.items().to_vec()), &cx);
+    assert_eq!(p.depth(), 1, "a row no longer a submenu closes its level");
+    assert_eq!(p.hovered(), Some(2));
+}
