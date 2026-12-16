@@ -502,11 +502,13 @@ fn start_mic_monitor(handle: &LoopHandle<'static, State>) -> Option<MicMonitor> 
         let Event::Msg(latest) = event else {
             return;
         };
+        let mut share: Vec<String> = (latest.share.iter())
+            .map(|c| c.shown(&state.app_index))
+            .collect();
+        share.sort();
+        share.dedup();
         let p = &mut state.privacy;
-        if latest.mic != p.mic_apps
-            || latest.share != p.share_apps
-            || latest.camera != p.camera_apps
-        {
+        if latest.mic != p.mic_apps || share != p.share_apps || latest.camera != p.camera_apps {
             log::info!(
                 "microphone in use by {:?}; sharing to {:?}; camera in use by {:?}",
                 latest.mic,
@@ -514,7 +516,7 @@ fn start_mic_monitor(handle: &LoopHandle<'static, State>) -> Option<MicMonitor> 
                 latest.camera
             );
             p.mic_apps = latest.mic;
-            p.share_apps = latest.share;
+            p.share_apps = share;
             p.camera_apps = latest.camera;
             state.redraw_taskbars();
         }
@@ -548,10 +550,10 @@ struct NodeInfo {
 #[derive(Default)]
 struct Graph {
     nodes: std::collections::HashMap<u32, NodeInfo>,
-    /// Clients by id: their `application.name`. A screencast consumer
+    /// Clients by id, without a node's `application.name`. A screencast consumer
     /// connects over the fd xdg-desktop-portal handed it, so the global
     /// carries the portal's props and the app's own arrive in its info.
-    clients: std::collections::HashMap<u32, String>,
+    clients: std::collections::HashMap<u32, Consumer>,
     client_proxies: std::collections::HashMap<
         u32,
         (pipewire::client::Client, pipewire::client::ClientListener),
@@ -561,13 +563,54 @@ struct Graph {
     last: Apps,
 }
 
-/// What the thread reports: who records from a microphone, who consumes
-/// a screencast and who films, by `application.name`.
+/// What the thread reports: who records from a microphone and who films, by `application.name`,
+/// and who consumes a screencast.
 #[derive(Default, Clone, PartialEq, Debug)]
 struct Apps {
     mic: Vec<String>,
-    share: Vec<String>,
+    share: Vec<Consumer>,
     camera: Vec<String>,
+}
+
+/// A program on the PipeWire graph as it names itself.
+#[derive(Default, Clone, PartialEq, Eq, PartialOrd, Ord, Debug)]
+struct Consumer {
+    /// `application.name`; empty when it has none.
+    name: String,
+    /// `application.process.binary`.
+    binary: String,
+    /// `pipewire.access.portal.app_id`, which xdg-desktop-portal sets on a sandboxed app's client.
+    app_id: String,
+}
+
+impl Consumer {
+    fn of_props<'a>(get: impl Fn(&str) -> Option<&'a str>) -> Consumer {
+        let get = |k: &str| get(k).unwrap_or("").to_string();
+        Consumer {
+            name: get("application.name"),
+            binary: get("application.process.binary"),
+            app_id: get("pipewire.access.portal.app_id"),
+        }
+    }
+
+    /// The `Name=` of the desktop entry its app id, `application.name` or binary names, first
+    /// match wins (for the binary, only a shown entry: a loader's hidden one names no program);
+    /// else its `application.name`, or "An application".
+    fn shown(&self, entries: &[reprisefs::apps::AppEntry]) -> String {
+        [
+            (&self.app_id, false),
+            (&self.name, false),
+            (&self.binary, true),
+        ]
+        .into_iter()
+        .filter_map(|(id, shown)| Some((reprisefs::apps::AppId::new(id)?, shown)))
+        .find_map(|(id, shown)| {
+            reprisefs::apps::entry_for_app_id(entries, &id, |e| e.shown || !shown)
+        })
+        .map(|e| e.name.clone())
+        .or_else(|| (!self.name.is_empty()).then(|| self.name.clone()))
+        .unwrap_or_else(|| tr!("privacy-app-unnamed"))
+    }
 }
 
 impl NodeInfo {
@@ -598,14 +641,17 @@ impl Graph {
     }
 
     /// The apps a Reprise screencast is shared with, by the cast node's `application.name` (only
-    /// its owner, the portal, sets it), else the consumer's own. A paused consumer still counts.
-    fn sharing(&self) -> Vec<String> {
-        let mut apps: Vec<String> = (self.links.values())
+    /// its owner, the portal, sets it), else the consumer itself. A paused consumer still counts.
+    fn sharing(&self) -> Vec<Consumer> {
+        let mut apps: Vec<Consumer> = (self.links.values())
             .filter_map(|(out, inp)| Some((self.nodes.get(out)?, self.nodes.get(inp)?)))
             .filter(|(o, i)| o.name == SCREENCAST_NODE && i.class.starts_with("Stream/Input/Video"))
             .map(|(o, i)| match o.app.is_empty() {
-                false => o.app.clone(),
-                true => self.consumer_name(i),
+                false => Consumer {
+                    name: o.app.clone(),
+                    ..Consumer::default()
+                },
+                true => self.consumer(i),
             })
             .collect();
         apps.sort();
@@ -644,12 +690,19 @@ impl Graph {
 
     /// A consumer by its own `application.name`, from its node, else its client.
     fn consumer_name(&self, n: &NodeInfo) -> String {
-        let client = self.clients.get(&n.client).filter(|c| !c.is_empty());
-        match (n.app.is_empty(), client) {
-            (false, _) => n.app.clone(),
-            (true, Some(c)) => c.clone(),
-            (true, None) => tr!("privacy-app-unnamed"),
+        match self.consumer(n).name {
+            name if name.is_empty() => tr!("privacy-app-unnamed"),
+            name => name,
         }
+    }
+
+    /// The program behind stream `n`: its client, named by the node's `application.name` if set.
+    fn consumer(&self, n: &NodeInfo) -> Consumer {
+        let mut c = self.clients.get(&n.client).cloned().unwrap_or_default();
+        if !n.app.is_empty() {
+            c.name = n.app.clone();
+        }
+        c
     }
 
     fn report(&self) -> Apps {
@@ -824,7 +877,7 @@ fn watch_graph(
                         graph
                             .borrow_mut()
                             .clients
-                            .insert(obj.id, get("application.name"));
+                            .insert(obj.id, Consumer::of_props(|k| props.get(k)));
                         if let Some(registry) = registry_weak.upgrade()
                             && let Ok(client) = registry.bind::<pipewire::client::Client, _>(obj)
                         {
@@ -834,12 +887,9 @@ fn watch_graph(
                             let l = client
                                 .add_listener_local()
                                 .info(move |info| {
-                                    let name = info
-                                        .props()
-                                        .and_then(|p| p.get("application.name"))
-                                        .unwrap_or("")
-                                        .to_string();
-                                    graph2.borrow_mut().clients.insert(id, name);
+                                    let client =
+                                        Consumer::of_props(|k| info.props().and_then(|p| p.get(k)));
+                                    graph2.borrow_mut().clients.insert(id, client);
                                     report2();
                                 })
                                 .register();
@@ -1039,13 +1089,19 @@ mod tests {
         g.nodes.insert(2, node("Video/Source", "", true));
         let mut obs = node("Stream/Input/Video", "", false);
         obs.client = 57;
-        g.clients.insert(57, "obs".into());
+        g.clients.insert(
+            57,
+            Consumer {
+                name: "obs".into(),
+                ..Consumer::default()
+            },
+        );
         g.nodes.insert(10, obs);
         g.nodes
             .insert(11, node("Stream/Input/Video", "Cheese", true));
         g.links.insert(100, (1, 10));
         g.links.insert(101, (2, 11));
-        assert_eq!(g.sharing(), vec!["obs".to_string()]);
+        assert_eq!(names(g.sharing()), ["obs"]);
         assert!(g.recording().is_empty());
     }
 
@@ -1058,7 +1114,84 @@ mod tests {
         g.nodes
             .insert(10, node("Stream/Input/Video", "Volume Control", false));
         g.links.insert(100, (1, 10));
-        assert_eq!(g.sharing(), vec!["Chromium".to_string()]);
+        assert_eq!(names(g.sharing()), ["Chromium"]);
+    }
+
+    fn names(consumers: Vec<Consumer>) -> Vec<String> {
+        consumers.into_iter().map(|c| c.name).collect()
+    }
+
+    #[test]
+    fn a_screencast_consumer_brings_its_clients_binary_and_app_id() {
+        let mut g = Graph::default();
+        let mut cast = node("Video/Source", "", true);
+        cast.name = SCREENCAST_NODE.into();
+        g.nodes.insert(1, cast);
+        let mut firefox = node("Stream/Input/Video", "", false);
+        firefox.client = 57;
+        g.nodes.insert(10, firefox);
+        let info: Keys = &[
+            ("application.name", "firefox"),
+            ("application.process.binary", "firefox-bin"),
+            ("pipewire.access.portal.app_id", "org.mozilla.firefox"),
+        ];
+        g.clients.insert(
+            57,
+            Consumer::of_props(|k| info.iter().find(|(key, _)| *key == k).map(|p| p.1)),
+        );
+        g.links.insert(100, (1, 10));
+        assert_eq!(
+            g.sharing(),
+            [Consumer {
+                name: "firefox".into(),
+                binary: "firefox-bin".into(),
+                app_id: "org.mozilla.firefox".into(),
+            }]
+        );
+    }
+
+    #[test]
+    fn a_consumer_is_shown_by_its_desktop_entrys_name() {
+        let entry = |file: &str, name: &str| {
+            let text = format!("[Desktop Entry]\nType=Application\nName={name}\nExec={file}\n");
+            reprisefs::apps::parse_desktop(&text, &format!("{file}.desktop").parse().unwrap())
+                .unwrap()
+        };
+        let entries = [
+            entry("firefox", "Firefox"),
+            entry("chromium", "Chromium"),
+            entry("org.example.Paint", "Paint"),
+        ];
+        let shown = |name: &str, binary: &str, app_id: &str| {
+            Consumer {
+                name: name.into(),
+                binary: binary.into(),
+                app_id: app_id.into(),
+            }
+            .shown(&entries)
+        };
+        assert_eq!(shown("firefox", "firefox", ""), "Firefox");
+        assert_eq!(shown("Chromium input", "chromium", ""), "Chromium");
+        assert_eq!(shown("paint", "paint", "org.example.Paint"), "Paint");
+        assert_eq!(shown("pw-cat", "pw-cat", ""), "pw-cat");
+        let mut hidden = entry("wine-preloader", "Wine loader");
+        hidden.shown = false;
+        let entries = [hidden];
+        let shown_by = |name: &str, binary: &str| {
+            Consumer {
+                name: name.into(),
+                binary: binary.into(),
+                ..Consumer::default()
+            }
+            .shown(&entries)
+        };
+        assert_eq!(
+            shown_by("Game", "wine-preloader"),
+            "Game",
+            "a hidden entry does not name a binary"
+        );
+        assert_eq!(shown_by("wine-preloader", ""), "Wine loader");
+        assert_eq!(shown("", "", ""), "An application");
     }
 
     #[test]
