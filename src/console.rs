@@ -58,6 +58,8 @@ pub struct Console {
     pub(crate) held: Vec<homes::Held>,
     /// The client screen, by layout index, each window lock mode brought back was on.
     pub(crate) left: Vec<(crate::window::WindowId, usize)>,
+    /// When lock mode began, in seconds since the epoch on the bar clock's reading.
+    pub(crate) since: i64,
 }
 
 /// The most monitors a layout may have.
@@ -133,6 +135,7 @@ pub fn begin(state: &mut State, object: ObjectId, layout: Vec<RemoteMonitor>) {
     }
     log::info!("lock mode: begins with {} remote screens", layout.len());
     state.console.owner = Owner::Remote;
+    state.console.since = crate::taskbar::clock_now();
     apply(state, layout);
     crate::lockview::lock(state);
     keys::begin(state);

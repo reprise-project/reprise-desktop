@@ -731,6 +731,7 @@ impl State {
                 .insert_source(Timer::from_duration(to_next_minute()), |_, _, state| {
                     reprisefs::locale::refresh_zone();
                     state.redraw_taskbars();
+                    crate::lockview::clock_ticked(state);
                     TimeoutAction::ToDuration(to_next_minute())
                 });
         match token {

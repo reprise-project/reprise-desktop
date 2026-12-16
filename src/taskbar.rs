@@ -1294,6 +1294,11 @@ pub fn time_text(secs: i64) -> String {
     local_text(secs, time_format())
 }
 
+/// `secs` as the LC_TIME locale's short date ("09/27/2026"), as the bar's clock shows it.
+pub fn short_date_text(secs: i64) -> String {
+    local_text(secs, c"%x")
+}
+
 fn time_format() -> &'static std::ffi::CStr {
     if reprisefs::locale::is_12h() {
         c"%l:%M %p"

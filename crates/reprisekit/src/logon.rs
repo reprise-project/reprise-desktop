@@ -124,6 +124,16 @@ pub mod text {
     pub fn locked_heading() -> String {
         tr!("logon-locked-heading")
     }
+    pub fn remote_in_use(since: &super::RemoteSince) -> String {
+        let today = if since.date.is_none() { "yes" } else { "no" };
+        let date = since.date.as_deref().unwrap_or_default();
+        tr!(
+            "logon-remote-in-use",
+            today = today,
+            date = date,
+            time = since.time.as_str()
+        )
+    }
     pub fn unlock_begin() -> String {
         tr!("logon-unlock-begin")
     }
@@ -296,6 +306,14 @@ pub const COLUMN: usize = 5;
 /// The most a lock's field holds, in bytes: the lock's PAM conversation reads no longer line.
 pub const UNLOCK_MAX: usize = 512;
 
+/// When a remote client took the session, worded by the host in its locale.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RemoteSince {
+    pub time: String,
+    /// The date, when it was not today.
+    pub date: Option<String>,
+}
+
 /// `name` holds the user the screen is about, typed or the tile's. The host reads `password.text`
 /// on [`LogonAction::Submit`] and sets `caps_lock`, `layout` (the badge's short name) and `lit`.
 #[derive(Clone, Debug, PartialEq)]
@@ -311,6 +329,9 @@ pub struct Logon {
     /// Standing text the message area shows while there is no message (a fingerprint reader's
     /// prompt); the host sets and clears it.
     pub hint: Option<String>,
+    /// While a remote client holds the session, when it took it: a lock then says that unlocking
+    /// it here disconnects the client.
+    pub remote_since: Option<RemoteSince>,
     pub busy: bool,
     pub caps_lock: bool,
     pub layout: Option<String>,
@@ -378,6 +399,7 @@ impl Logon {
             prompt: None,
             message: None,
             hint: None,
+            remote_since: None,
             busy: false,
             caps_lock: false,
             layout: None,
@@ -440,6 +462,7 @@ impl Logon {
             prompt: self.prompt.clone(),
             message: self.message.clone(),
             hint: self.hint.clone(),
+            remote_since: self.remote_since.clone(),
             layout: self.layout.clone(),
             media: self.media.clone(),
             motion: self.motion.clone(),
@@ -850,8 +873,12 @@ impl Logon {
     }
 
     /// The administrator's form's heading, shown where a message goes when there is none. Classic's
-    /// lock says it is locked there, having no tile to carry the note.
+    /// lock says it is locked there, having no tile to carry the note. A lock whose session a remote
+    /// client holds says so instead, in every look.
     pub fn heading(&self) -> Option<String> {
+        if let Some(notice) = self.remote_notice() {
+            return Some(notice);
+        }
         match self.purpose {
             Purpose::Login => None,
             Purpose::Unlock { .. } if self.interface == Interface::Classic => {
@@ -861,6 +888,20 @@ impl Logon {
             Purpose::Admin(PowerAction::PowerOff) => Some(text::admin_shut_down()),
             Purpose::Admin(PowerAction::Reboot) => Some(text::admin_restart()),
         }
+    }
+
+    /// A lock's notice while a remote client holds the session, standing in for its heading. Every
+    /// look keeps room for all of it with the Caps Lock notice above it.
+    pub fn remote_notice(&self) -> Option<String> {
+        match (self.purpose, &self.remote_since) {
+            (Purpose::Unlock { .. }, Some(since)) => Some(text::remote_in_use(since)),
+            _ => None,
+        }
+    }
+
+    /// Whether the message area shows [`Logon::remote_notice`] rather than a message or hint.
+    pub fn shows_remote_notice(&self) -> bool {
+        self.remote_notice().is_some() && self.said() == self.remote_notice()
     }
 
     /// What the screen says while busy.
@@ -1320,6 +1361,11 @@ pub fn access(m: &Logon, l: &LogonLayout, tree: &mut Tree) {
 
 /// `msg` wrapped to `width`, cut to `room` lines, with "..." closing the last line when text was
 /// cut and on any line still too wide.
+/// How many lines `msg` takes at `width` device px, wrapped as [`message_lines`] wraps it.
+pub fn wrapped_rows(text: &TextRenderer, msg: &str, width: i32, px: u32) -> usize {
+    crate::text::wrap(text.lang_of(msg), msg, width, px).len()
+}
+
 pub fn message_lines(
     text: &TextRenderer,
     msg: &str,

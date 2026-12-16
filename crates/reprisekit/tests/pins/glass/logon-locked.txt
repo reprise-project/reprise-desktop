@@ -2,6 +2,10 @@ locked @1 3fb38f3aa9686e22
 locked @2 2dfe029e4e872c24
 locked arrow focused @1 a728ef0f0f1702bc
 locked arrow focused @2 405be55bfbd7d05f
+locked remote @1 8b0434900f36e731
+locked remote @2 3366a88ba68c984b
+locked remote on another day with caps lock @1 b7033aa7dc4c3218
+locked remote on another day with caps lock @2 b4fb15e0c30334c0
 locked typed with caps lock and badge @1 3a989946c3dc52ca
 locked typed with caps lock and badge @2 0fbd5abccbfd2d19
 locked failed @1 751fb857888eee85

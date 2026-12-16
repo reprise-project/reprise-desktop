@@ -21,7 +21,7 @@ use smithay::{
 };
 
 use reprisekit::interface::Interface;
-use reprisekit::logon::{Logon, LogonAction, LogonUser, Purpose, UserNote};
+use reprisekit::logon::{Logon, LogonAction, LogonUser, Purpose, RemoteSince, UserNote};
 use reprisescene::{BufferId, TreeId};
 use zeroize::Zeroizing;
 
@@ -1219,6 +1219,7 @@ fn prepare(state: &mut State, side: Side) {
     let interface = state.config.interface;
     let over_picture = over_login_picture(state);
     let note = note(state, side);
+    let remote_since = (note == UserNote::Remote).then(|| remote_since(state.console.since));
     let media = crate::lockmedia::shown(state, side);
     let Some(l) = state.lock.on_mut(side) else {
         return;
@@ -1229,12 +1230,33 @@ fn prepare(state: &mut State, side: Side) {
     }
     l.view.model.purpose = Purpose::Unlock { switch_user, power };
     l.view.model.users[0].note = Some(note);
+    l.view.model.remote_since = remote_since;
     l.view.model.over_picture = over_picture;
     l.view.model.set_media(media.as_ref().map(|m| m.np.clone()));
     l.media = media;
     l.view.hidden = !l.screen_shown();
     if side == Side::Console && (!power || l.view.hidden) {
         crate::lockpower::close(state);
+    }
+}
+
+/// `at`, when lock mode began, as the console's notice words it: the time, and the bar's short
+/// date unless that is today.
+fn remote_since(at: i64) -> RemoteSince {
+    use crate::taskbar::{clock_now, short_date_text, time_text};
+    let date = short_date_text(at);
+    RemoteSince {
+        time: time_text(at),
+        date: (date != short_date_text(clock_now())).then_some(date),
+    }
+}
+
+/// On the bar clock's minute: once the day lock mode began is over, the notice gains its date.
+pub fn clock_ticked(state: &mut State) {
+    let since = state.console.since;
+    let shown = (state.lock.on(Side::Console)).and_then(|l| l.view.model.remote_since.as_ref());
+    if shown.is_some_and(|s| *s != remote_since(since)) {
+        update(state);
     }
 }
 

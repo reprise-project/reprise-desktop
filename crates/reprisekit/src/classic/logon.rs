@@ -9,6 +9,7 @@ use crate::classic::widgets::{self, BUTTON_GAP, BUTTON_H, BUTTON_W, LINE_H};
 use crate::icon::ICON_SIZE;
 use crate::logon::{
     Logon, LogonLayout, Notes, Part, fitted_label, media, message_lines, text as strings,
+    wrapped_rows,
 };
 use crate::paint::Paint;
 use crate::pointer::Interaction;
@@ -142,9 +143,40 @@ fn message_rows(m: &Logon, theme: &Theme, text: &TextRenderer) -> usize {
     let badge = m.layout.as_ref().map_or(0, |_| ICON_SIZE + BADGE_GAP);
     let width = (theme.text.len(CLIENT_W) - 2 * theme.text.len(PAD) - badge) * s;
     let lines = m.heading().map_or(0, |h| {
-        crate::text::wrap(text.for_output(s), &h, width, theme.fonts.size_px).len()
+        wrapped_rows(text.for_output(s), &h, width, theme.fonts.size_px)
     });
     (lines + usize::from(m.caps_lock)).clamp(MESSAGE_LINES, MESSAGE_MAX)
+}
+
+/// The message's width in device px at scale `s`: up to the badge while it shows.
+fn message_width(m: &Logon, g: &Geometry, s: i32) -> i32 {
+    match m.layout {
+        Some(_) => (g.badge.x - BADGE_GAP - g.message.x) * s,
+        None => g.message.width * s,
+    }
+}
+
+/// The message's lines, `width` device px wide at `px` in `rows`: the Caps Lock notice, then
+/// what the screen says.
+fn said_lines(
+    m: &Logon,
+    text: &TextRenderer,
+    width: i32,
+    px: u32,
+    rows: usize,
+) -> Vec<crate::text::Cut<'static>> {
+    let mut lines = Vec::new();
+    if m.caps_lock {
+        lines.push(
+            text.ellipsize(&strings::caps_lock(), width, false, px)
+                .into_owned(),
+        );
+    }
+    if let Some(msg) = m.said() {
+        let room = rows - lines.len();
+        lines.extend(message_lines(text, &msg, width, px, room));
+    }
+    lines
 }
 
 /// The rows `l` was laid out with: the count whose dialog it is.
@@ -286,21 +318,8 @@ pub fn draw(
 
     let message = at(g.message);
     let badge = at(g.badge);
-    let width = match m.layout {
-        Some(_) => badge.x - BADGE_GAP * s - message.x,
-        None => message.width,
-    };
-    let mut lines = Vec::new();
-    if m.caps_lock {
-        lines.push(
-            text.ellipsize(&strings::caps_lock(), width, false, px)
-                .into_owned(),
-        );
-    }
-    if let Some(msg) = m.said() {
-        let room = rows - lines.len();
-        lines.extend(message_lines(text, &msg, width, px, room));
-    }
+    let width = message_width(m, &g, s);
+    let lines = said_lines(m, text, width, px, rows);
     let line_h = message.height / rows as i32;
     for (i, line) in lines.iter().enumerate() {
         let r = Rect::new(message.x, message.y + i as i32 * line_h, width, line_h);

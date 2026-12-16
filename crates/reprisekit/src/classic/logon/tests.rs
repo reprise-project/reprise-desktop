@@ -382,8 +382,15 @@ fn locked_states() -> Vec<(&'static str, Logon)> {
     switch_focused.focus = Part::SwitchUser;
     let alone = Logon::locked(Interface::Classic, user.clone(), false, true);
     let powerless = Logon::locked(Interface::Classic, user, true, false);
+    let mut remote = rest.clone();
+    remote.remote_since = Some(remote_since(false));
+    let mut remote_caps = remote.clone();
+    remote_caps.remote_since = Some(remote_since(true));
+    remote_caps.caps_lock = true;
     vec![
         ("locked", rest),
+        ("locked remote", remote),
+        ("locked remote on another day with caps lock", remote_caps),
         ("locked typed", typed),
         ("locked caps lock and badge", caps),
         ("locked failed", failed),
@@ -392,6 +399,47 @@ fn locked_states() -> Vec<(&'static str, Logon)> {
         ("locked without power", powerless),
         ("locked without switch user", alone),
     ]
+}
+
+/// `lines` hold the Caps Lock notice when it shows, then the remote notice whole: no line is cut.
+fn assert_whole(m: &Logon, lines: &[crate::text::Cut], what: &str) {
+    let caps = m.caps_lock.then(strings::caps_lock);
+    let want: Vec<String> = caps.into_iter().chain(m.remote_notice()).collect();
+    let got: Vec<&str> = lines.iter().map(|l| &*l.text).collect();
+    assert_eq!(got.join(" "), want.join(" "), "{what}: {got:?}");
+}
+
+fn remote_since(dated: bool) -> crate::logon::RemoteSince {
+    crate::logon::RemoteSince {
+        time: "18:27".into(),
+        date: dated.then(|| "12/15/2026".into()),
+    }
+}
+
+#[test]
+fn the_remote_lock_notice_fits_whole_under_caps_lock() {
+    let mut m = locked_states().remove(0).1;
+    for pct in [100, 125] {
+        for s in [1, 2] {
+            for (dated, caps) in [(false, false), (false, true), (true, false), (true, true)] {
+                m.remote_since = Some(remote_since(dated));
+                m.caps_lock = caps;
+                let theme = Theme::default().with_text_size(pct).scaled(s);
+                let text = TextRenderer::load(&theme.fonts);
+                let l = layout(&m, &theme, &text, OUTPUT);
+                let rows = laid_rows(&theme, &l);
+                let g = geometry(&theme, l.output, rows);
+                let px = theme.fonts.size_px * s as u32 / theme.scale.max(1) as u32;
+                let width = message_width(&m, &g, s);
+                let lines = said_lines(&m, text.for_output(s), width, px, rows);
+                assert_whole(
+                    &m,
+                    &lines,
+                    &format!("{pct}% @{s} dated {dated} caps {caps}"),
+                );
+            }
+        }
+    }
 }
 
 #[test]

@@ -319,6 +319,11 @@ logon-remote = Connected remotely
 logon-locked = Locked
 logon-unlock-title = Unlock Reprise
 logon-locked-heading = This computer is locked.
+logon-remote-in-use =
+    { $today ->
+        [yes] In use from Remote Desktop since { $time }. Unlocking here ends the remote connection.
+       *[no] In use from Remote Desktop since { $date } { $time }. Unlocking here ends the remote connection.
+    }
 logon-unlock-begin = To unlock, type your password
 logon-unlock-to-power = Unlock the computer to restart or turn it off.
 
