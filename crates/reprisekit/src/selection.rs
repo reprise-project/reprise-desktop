@@ -4,7 +4,7 @@
 //! [`listview`]: crate::controls::listview
 //! [`shellview`]: crate::controls::shellview
 
-use crate::names::fold_char;
+use crate::names::{fold_char, own_letter_of, whole_letters};
 use crate::raster::Rect;
 use std::collections::BTreeSet;
 use std::time::{Duration, Instant};
@@ -353,7 +353,13 @@ impl TypeAhead {
             self.typed.clear();
         }
         self.last = Some(now);
-        self.typed.extend(fold_char(ch));
+        match self.typed.chars().last().and_then(|l| own_letter_of(l, ch)) {
+            Some(whole) => {
+                self.typed.pop();
+                self.typed.push(whole);
+            }
+            None => self.typed.extend(fold_char(ch)),
+        }
         let first = self.typed.chars().next()?;
         let (prefix, start) = match self.typed.chars().all(|c| c == first) {
             true => (&self.typed[..first.len_utf8()], starts.0),
@@ -371,10 +377,10 @@ pub fn types_ahead(c: char) -> bool {
     !c.is_control() && !c.is_whitespace()
 }
 
-/// Whether `name`, folded a character at a time ([`fold_char`]), starts with `prefix`, which is
-/// folded the same way.
+/// Whether `name`, folded a letter at a time ([`fold_char`] over [`whole_letters`]), starts
+/// with `prefix`, which is folded the same way.
 fn starts_with_folded(name: &str, prefix: &str) -> bool {
-    let mut name = name.chars().flat_map(fold_char);
+    let mut name = whole_letters(name).flat_map(fold_char);
     prefix.chars().all(|c| name.next() == Some(c))
 }
 
@@ -382,7 +388,7 @@ fn starts_with_folded(name: &str, prefix: &str) -> bool {
 /// nothing.
 fn starts_with_bare(name: &str, prefix: &str) -> bool {
     let word = |c: &char| !matches!(c, ' ' | '/' | '_');
-    let mut name = name.chars().filter(word).flat_map(fold_char);
+    let mut name = whole_letters(name).filter(word).flat_map(fold_char);
     let mut prefix = prefix.chars().filter(word).peekable();
     prefix.peek().is_some() && prefix.all(|c| name.next() == Some(c))
 }
@@ -506,6 +512,33 @@ mod tests {
         );
         assert_eq!(t.find_at(rows, Some(1), 'n', ms(2200)), Some(1), "\"un\"");
         assert_eq!(t.find_at(rows, Some(1), 'r', ms(2400)), Some(3), "\"unr\"");
+    }
+
+    #[test]
+    fn a_typed_cyrillic_letter_finds_its_name_written_either_way_and_not_its_base() {
+        let t0 = Instant::now();
+        let ms = |m| t0 + Duration::from_millis(m);
+        let rows = ["иван", "и\u{306}од", "Е\u{308}лка", "ель"];
+        let mut t = TypeAhead::default();
+        assert_eq!(t.find_at(rows, Some(0), 'й', ms(0)), Some(1));
+        assert_eq!(t.find_at(rows, Some(1), 'Ё', ms(2000)), Some(2));
+        assert_eq!(t.find_at(rows, Some(2), 'и', ms(4000)), Some(0));
+        assert_eq!(
+            t.find_at(rows, Some(0), 'и', ms(4200)),
+            Some(0),
+            "и skips йод"
+        );
+
+        let rows = ["иван", "йод", "ёлка"];
+        let mut t = TypeAhead::default();
+        assert_eq!(t.find_at(rows, None, 'и', ms(0)), Some(0));
+        assert_eq!(t.find_at(rows, Some(0), '\u{306}', ms(200)), Some(1));
+        assert_eq!(t.find_at(rows, Some(1), 'о', ms(400)), Some(1), "\"йо\"");
+        assert_eq!(
+            t.find_any_at([["Е\u{308}"]], None, 'ё', ms(2000)),
+            Some(0),
+            "a row of several names composes too"
+        );
     }
 
     #[test]
