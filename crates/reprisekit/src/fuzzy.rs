@@ -1,7 +1,10 @@
-//! Case-insensitive subsequence matching with a score, for the launcher's
-//! rows. Every query char must appear in order; a name prefix scores above a
-//! word-boundary start, above a consecutive run, above scattered chars. A
-//! shorter candidate wins a tie. `score` keeps the better of two scans.
+//! Case- and accent-insensitive subsequence matching ([`fold`]) with a score,
+//! for the launcher's rows. Every query char must appear in order; a name
+//! prefix scores above a word-boundary start, above a consecutive run, above
+//! scattered chars. A shorter candidate wins a tie. `score` keeps the better
+//! of two scans.
+
+use crate::names::{fold, fold_char};
 
 const PREFIX: u32 = 8;
 const WORD_START: u32 = 4;
@@ -23,7 +26,7 @@ pub fn is_word_start(cand: &[char], i: usize) -> bool {
 }
 
 fn char_matches(c: char, want: char) -> bool {
-    c.to_lowercase().eq(want.to_lowercase())
+    fold_char(c).eq(fold_char(want))
 }
 
 fn scan(query: &[char], cand: &[char], prefer_word_start: bool) -> Option<u32> {
@@ -66,7 +69,7 @@ pub fn tier(query: &str, candidate: &str) -> Option<u32> {
 }
 
 fn lower(query: &str) -> Vec<char> {
-    query.chars().flat_map(char::to_lowercase).collect()
+    fold(query).chars().collect()
 }
 
 fn score_lowered(query: &[char], candidate: &str) -> Option<u32> {
@@ -137,6 +140,12 @@ mod tests {
     #[test]
     fn matching_ignores_case() {
         assert_eq!(score("NOTE", "notepad"), score("note", "Notepad"));
+    }
+
+    #[test]
+    fn matching_ignores_accents_on_either_side() {
+        assert_eq!(score("edit", "Éditeur"), score("edit", "editeur"));
+        assert_eq!(score("ÉDIT", "editeur"), score("edit", "editeur"));
     }
 
     #[test]

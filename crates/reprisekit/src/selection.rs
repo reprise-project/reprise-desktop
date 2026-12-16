@@ -4,6 +4,7 @@
 //! [`listview`]: crate::controls::listview
 //! [`shellview`]: crate::controls::shellview
 
+use crate::names::fold_char;
 use crate::raster::Rect;
 use std::collections::BTreeSet;
 use std::time::{Duration, Instant};
@@ -265,7 +266,8 @@ impl TypeAhead {
         self.find_at(names, from, ch, Instant::now())
     }
 
-    /// The row of `names` for `ch` typed at `now` with row `from` focused, matched without case.
+    /// The row of `names` for `ch` typed at `now` with row `from` focused, matched without case
+    /// or accents ([`fold`](crate::names::fold)).
     /// One letter, or one letter typed again and again, steps to the next row after `from` that
     /// starts with it, wrapping; a longer prefix takes the first row from `from` on that starts
     /// with it, so `from` stays while it still matches.
@@ -330,7 +332,7 @@ impl TypeAhead {
     ) -> Option<usize> {
         let names: Vec<S> = names.into_iter().collect();
         self.find_by(names.len(), starts, ch, now, |k, prefix| {
-            starts_with_lower(names[k].as_ref(), prefix)
+            starts_with_folded(names[k].as_ref(), prefix)
         })
     }
 
@@ -351,7 +353,7 @@ impl TypeAhead {
             self.typed.clear();
         }
         self.last = Some(now);
-        self.typed.extend(ch.to_lowercase());
+        self.typed.extend(fold_char(ch));
         let first = self.typed.chars().next()?;
         let (prefix, start) = match self.typed.chars().all(|c| c == first) {
             true => (&self.typed[..first.len_utf8()], starts.0),
@@ -369,16 +371,17 @@ pub fn types_ahead(c: char) -> bool {
     !c.is_control() && !c.is_whitespace()
 }
 
-fn starts_with_lower(name: &str, prefix: &str) -> bool {
-    let mut name = name.chars().flat_map(char::to_lowercase);
+/// Whether `name`, [`fold`](crate::names::fold)ed, starts with `prefix`, which is folded already.
+fn starts_with_folded(name: &str, prefix: &str) -> bool {
+    let mut name = name.chars().flat_map(fold_char);
     prefix.chars().all(|c| name.next() == Some(c))
 }
 
-/// [`starts_with_lower`] skipping word breaks on both sides; a prefix of breaks alone matches
+/// [`starts_with_folded`] skipping word breaks on both sides; a prefix of breaks alone matches
 /// nothing.
 fn starts_with_bare(name: &str, prefix: &str) -> bool {
     let word = |c: &char| !matches!(c, ' ' | '/' | '_');
-    let mut name = name.chars().filter(word).flat_map(char::to_lowercase);
+    let mut name = name.chars().filter(word).flat_map(fold_char);
     let mut prefix = prefix.chars().filter(word).peekable();
     prefix.peek().is_some() && prefix.all(|c| name.next() == Some(c))
 }
@@ -484,6 +487,24 @@ mod tests {
             Some(4),
             "after a pause over a second, \"d\" starts afresh"
         );
+    }
+
+    #[test]
+    fn typed_letters_find_names_without_their_accents() {
+        let t0 = Instant::now();
+        let ms = |m| t0 + Duration::from_millis(m);
+        let rows = ["Big", "Ünïcödé Ordner", "Ünïcödé archive.zip", "unread"];
+        let mut t = TypeAhead::default();
+        assert_eq!(t.find_at(rows, Some(0), 'u', ms(0)), Some(1));
+        assert_eq!(t.find_at(rows, Some(1), 'u', ms(200)), Some(2));
+        assert_eq!(t.find_at(rows, Some(2), 'u', ms(400)), Some(3));
+        assert_eq!(
+            t.find_at(rows, Some(3), 'Ü', ms(2000)),
+            Some(1),
+            "a typed accent finds the bare letter's rows too"
+        );
+        assert_eq!(t.find_at(rows, Some(1), 'n', ms(2200)), Some(1), "\"un\"");
+        assert_eq!(t.find_at(rows, Some(1), 'r', ms(2400)), Some(3), "\"unr\"");
     }
 
     #[test]

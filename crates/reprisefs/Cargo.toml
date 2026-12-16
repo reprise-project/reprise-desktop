@@ -48,3 +48,5 @@ zeroize.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
+# fd's regex engine, to read the name patterns search builds. The workspace's features.
+regex = { version = "1", default-features = false, features = ["std", "perf"] }
