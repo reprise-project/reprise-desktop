@@ -584,6 +584,7 @@ impl State {
                 if let Some(win) = self.win_mut(w) {
                     win.anchor = anchor;
                     win.seq = seq;
+                    win.restored_rank = None;
                 }
             }
             if let Some(v) =

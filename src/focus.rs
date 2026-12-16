@@ -443,6 +443,13 @@ impl State {
         self.redraw_taskbars();
     }
 
+    /// Whether `w`'s launch ([`Self::takes_focus_on_map`]) was a user's act, not a start the
+    /// session made on its own.
+    pub fn launched_by_user(&self, w: WindowId) -> bool {
+        (self.win(w).and_then(|x| x.launch.as_ref()))
+            .is_some_and(|l| l.turns != crate::activation::LOGIN_TURNS)
+    }
+
     /// Whether `w`, mapping, takes the keyboard (`mapfocus::takes_focus`);
     /// `activated` is the trusted activation presented before the map. Uses up its
     /// launch either way; the window holds it until the focus first leaves it, and

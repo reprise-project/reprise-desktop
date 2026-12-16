@@ -938,6 +938,8 @@ mod tests {
                     frame: Some(frame.clone()),
                     tabbed: false,
                     snapped: true,
+                    task: 1,
+                    active: true,
                 },
                 crate::session::SavedWindow {
                     reopen: None,
@@ -946,6 +948,7 @@ mod tests {
                     frame: None,
                     tabbed: true,
                     snapped: false,
+                    ..Default::default()
                 },
             ],
         }];

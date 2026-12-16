@@ -21,6 +21,9 @@
 //! `RESTART_SETTLE` after a window of a restored app in a tab or snap group maps, it starts
 //! again plainly for each empty slot or missing outside window no start in flight will fill.
 //! Snap groups come back as well (`sessionsnap`).
+//! Each window back takes its task button's saved rank among those already back, those its app's
+//! own autostart brings back included, and the window active at the end comes back active
+//! ([`took_back`]).
 //! A start whose last restore never finished (`session_restoring` still set) restores nothing, so
 //! an app that brings Reprise down is not started into it again.
 //! A restore waiting for the app index's first scan or the state file (`startread`) runs when
@@ -100,6 +103,12 @@ pub struct SavedWindow {
     /// It was in a snap group, which is saved with its zones.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub snapped: bool,
+    /// Its task button's rank in the row among the saved windows, from 0.
+    #[serde(default)]
+    pub task: usize,
+    /// It was the active window.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub active: bool,
 }
 
 impl SavedApp {
@@ -341,18 +350,29 @@ pub fn to_start<'a>(
     exclude: &[String],
     autostarted: &[Entry],
 ) -> Vec<(&'a SavedApp, &'a AppEntry)> {
-    let started: Vec<Option<String>> = autostarted.iter().map(|a| program(&a.exec)).collect();
-    saved
-        .iter()
+    installed(saved, apps, exclude)
+        .filter(|(_, e)| !autostarted_by(e, autostarted))
+        .collect()
+}
+
+/// The saved apps still installed and not excluded, each with its entry.
+fn installed<'a, 'b>(
+    saved: &'a [SavedApp],
+    apps: &'a [AppEntry],
+    exclude: &'b [String],
+) -> impl Iterator<Item = (&'a SavedApp, &'a AppEntry)> + use<'a, 'b> {
+    (saved.iter())
         .filter(|s| !excluded(exclude, &s.app_id))
         .filter_map(|s| Some((s, apps.iter().find(|e| e.id == s.entry)?)))
-        .filter(|(_, e)| {
-            let prog = program(&e.exec_line);
-            let app = e.id.app_id();
-            !autostarted.iter().any(|a| app == a.id.as_str())
-                && !started.iter().any(|p| p.is_some() && *p == prog)
-        })
-        .collect()
+}
+
+/// Whether autostart, which started `autostarted`, started entry `e`, by the same entry or
+/// program.
+fn autostarted_by(e: &AppEntry, autostarted: &[Entry]) -> bool {
+    let prog = program(&e.exec_line);
+    let app = e.id.app_id();
+    (autostarted.iter())
+        .any(|a| app == a.id.as_str() || (prog.is_some() && program(&a.exec) == prog))
 }
 
 /// The saved windows the restored apps' windows go back to, while the login is recent.
@@ -371,9 +391,14 @@ pub fn to_start<'a>(
 /// a restored app's entry, counts as that app's when its own app id names that entry or none
 /// ([`Pending::app_of`]): a program saved under its X11 class can come back natively under
 /// another id.
+///
+/// The saved windows of apps autostart brought back, which the restore did not start, take back
+/// only their task button's rank and activity ([`Pending::own_mapped`]), by argument, then title,
+/// then in order.
 #[derive(Debug, Default)]
 pub struct Pending {
     windows: Vec<Awaited>,
+    own: Vec<Awaited>,
     /// Each restored app's id, with the app id of the entry it starts from, which names the app
     /// scopes its starts run in.
     launched: Vec<(String, reprisefs::apps::AppId)>,
@@ -406,6 +431,23 @@ pub struct Shown<'a> {
     pub maximized: bool,
 }
 
+/// What a window back from the last session takes back besides its place.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Back {
+    /// [`SavedWindow::task`].
+    pub task: usize,
+    pub active: bool,
+}
+
+impl Back {
+    fn of(s: &SavedWindow) -> Back {
+        Back {
+            task: s.task,
+            active: s.active,
+        }
+    }
+}
+
 /// Where a restored window opens.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Placed<'a> {
@@ -416,20 +458,25 @@ pub struct Placed<'a> {
 }
 
 impl Pending {
-    pub fn new(apps: &[&SavedApp], now: Instant) -> Pending {
-        let windows = apps.iter().flat_map(|a| {
-            (a.saved_windows().into_iter()).map(|saved| Awaited {
-                app: a.app_id.clone(),
-                saved,
-                back: false,
-            })
-        });
+    /// `apps` are those the restore started, `own` those autostart brought back.
+    pub fn new(apps: &[&SavedApp], own: &[&SavedApp], now: Instant) -> Pending {
+        let awaited = |apps: &[&SavedApp]| -> Vec<Awaited> {
+            let windows = apps.iter().flat_map(|a| {
+                (a.saved_windows().into_iter()).map(|saved| Awaited {
+                    app: a.app_id.clone(),
+                    saved,
+                    back: false,
+                })
+            });
+            windows.collect()
+        };
         let launched = apps.iter().filter_map(|a| {
             let entry = a.entry.parse::<reprisefs::apps::DesktopId>().ok()?;
             Some((a.app_id.clone(), entry.app_id()))
         });
         Pending {
-            windows: windows.collect(),
+            windows: awaited(apps),
+            own: awaited(own),
             launched: launched.collect(),
             until: Some(now + DESKTOP_WINDOW),
             ..Pending::default()
@@ -539,17 +586,34 @@ impl Pending {
     }
 
     /// A window of `app_id` showing `w` has mapped at `now`: it takes its saved window, or it is
-    /// a stray.
-    pub fn mapped(&mut self, app_id: &str, w: &Shown, now: Instant) {
-        match self.taken(app_id, w, now) {
+    /// a stray. Returns what the saved window it took had besides its place.
+    pub fn mapped(&mut self, app_id: &str, w: &Shown, now: Instant) -> Option<Back> {
+        let taken = self.taken(app_id, w, now);
+        match taken {
             Some((i, _)) => self.windows[i].back = true,
             None if self.free(app_id).next().is_some() && !self.landed(app_id) => {
                 self.strays.push(app_id.to_string())
             }
-            None => return,
+            None => return None,
         }
         self.last_map.retain(|(a, _)| a != app_id);
         self.last_map.push((app_id.to_string(), now));
+        taken.map(|(i, _)| Back::of(&self.windows[i].saved))
+    }
+
+    /// A window of `app_id` showing `w`, which autostart brought back, has mapped for the first
+    /// time at `now`: what the saved window it takes had besides its place.
+    pub fn own_mapped(&mut self, app_id: &str, w: &Shown, now: Instant) -> Option<Back> {
+        if !self.open(now) {
+            return None;
+        }
+        let named = |s: &SavedWindow| w.reopen.is_some() && s.reopen.as_deref() == w.reopen;
+        let titled = |s: &SavedWindow| !w.title.is_empty() && s.title == w.title;
+        let u = (self.own.iter_mut())
+            .filter(|u| !u.back && u.app == app_id)
+            .min_by_key(|u| (!named(&u.saved), !titled(&u.saved)))?;
+        u.back = true;
+        Some(Back::of(&u.saved))
     }
 
     /// `app_id` has started again plainly `n` times for its missing windows.
@@ -989,6 +1053,11 @@ pub struct Session {
     /// The restore's hold ran out: until a list holding windows is saved, an empty one keeps the
     /// last session's.
     pub gave_up: bool,
+    /// The window back from the last session that was active at its end.
+    pub active: Option<crate::window::WindowId>,
+    /// The user's turn count as the restore began: until it moves, the window active at the
+    /// last session's end takes the keyboard as it maps.
+    pub restore_turns: u64,
     /// The save `settle` armed.
     pub save_timer: Option<RegistrationToken>,
     /// Something the list is taken from changed since the last save.
@@ -1075,6 +1144,11 @@ pub fn save(state: &mut State) {
             .collect();
         let saving = |w: &crate::window::Window| kept.contains(&w.id);
         let snapped = state.snap_kept_windows();
+        let mut row: Vec<&crate::window::Window> =
+            state.windows.iter().filter(|w| saving(w)).collect();
+        row.sort_by_key(|w| row_key(state, w));
+        let task = |w: &crate::window::Window| row.iter().position(|x| x.id == w.id).unwrap_or(0);
+        let active = state.focused.map(|f| state.home(f));
         let open = |tabbed: &dyn Fn(&crate::window::Window) -> bool| {
             let open = (state.windows.iter()).filter(|w| saving(w)).map(|w| {
                 let saved = SavedWindow {
@@ -1084,6 +1158,8 @@ pub fn save(state: &mut State) {
                     frame: state.frame_of(w.id),
                     tabbed: tabbed(w),
                     snapped: snapped.contains(&w.id),
+                    task: task(w),
+                    active: active == Some(w.id),
                 };
                 (w.app(), saved)
             });
@@ -1337,6 +1413,14 @@ fn restore_now(state: &mut State, autostarted: &[Entry]) {
         .filter_map(|(s, e)| Some((capped(&s, &mut left)?, e)))
         .collect();
     let started: Vec<SavedApp> = start.iter().map(|(s, _)| s.clone()).collect();
+    let own: Vec<SavedApp> = (installed(
+        &state.session.apps,
+        &state.app_index,
+        &state.config.session.exclude,
+    ))
+    .filter(|(_, e)| autostarted_by(e, autostarted))
+    .map(|(s, _)| s.clone())
+    .collect();
     let argvs: Vec<_> = (start.iter())
         .map(|(s, e)| {
             let argvs = start_argvs(s, e, &state.config.terminal);
@@ -1350,7 +1434,7 @@ fn restore_now(state: &mut State, autostarted: &[Entry]) {
             state.spawn_in_folder(argv, Some(&id.app_id()), dir.as_deref(), &bare, |_, _| {});
         }
     }
-    await_windows(state, &started, now);
+    await_windows(state, &started, &own, now);
 }
 
 /// The command lines that start `s` again from its entry `e`, one per [`SavedApp::starts`]; a
@@ -1367,9 +1451,15 @@ fn start_argvs(s: &SavedApp, e: &AppEntry, terminal: &str) -> Vec<Vec<std::ffi::
 }
 
 /// Wait for the windows of `started`, the saved apps restore has just started: their desktops,
-/// tab groups and snap groups. Only an app in a tab or snap group may start again for windows
-/// its starts left out.
-pub(crate) fn await_windows(state: &mut State, started: &[SavedApp], now: Instant) {
+/// tab groups and snap groups, and of `own`, those autostart brought back: their task buttons.
+/// Only an app in a tab or snap group may start again for windows its starts left out.
+pub(crate) fn await_windows(
+    state: &mut State,
+    started: &[SavedApp],
+    own: &[SavedApp],
+    now: Instant,
+) {
+    let turns = state.turns.count();
     let s = &mut state.session;
     let mut regrouping = PendingTabs::new(&s.tabs, &s.apps, now);
     let grouped = |a: &str| {
@@ -1382,9 +1472,75 @@ pub(crate) fn await_windows(state: &mut State, started: &[SavedApp], now: Instan
     let spent: usize = started.iter().map(|a| a.starts().len()).sum();
     regrouping.budget = MAX_RESTORE_STARTS.saturating_sub(spent);
     let started: Vec<&SavedApp> = started.iter().collect();
-    s.restoring = Pending::new(&started, now);
+    let own: Vec<&SavedApp> = own.iter().collect();
+    s.restoring = Pending::new(&started, &own, now);
+    s.active = None;
+    s.restore_turns = turns;
     s.regrouping = regrouping;
     s.resnapping = PendingSnaps::new(&s.snaps, &s.apps, now);
+}
+
+/// Window `w` has mapped as one of the last session's, taking back `b`: its task button goes to
+/// its saved rank among those already back, and when it was active, the restore's other windows
+/// map behind it.
+pub(crate) fn took_back(state: &mut State, w: crate::window::WindowId, b: Back) {
+    if let Some(win) = state.win_mut(w) {
+        win.restored_rank = Some(b.task);
+    }
+    if b.active {
+        state.session.active = Some(w);
+    }
+    rerank(state);
+}
+
+/// How a window of the last session weighs the keyboard as it maps.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum RestoredFocus {
+    /// It was active at the end and the user has not turned since the restore began: it takes
+    /// the keyboard.
+    Active,
+    /// The window active at the end, or one of its dialogs, holds the keyboard: it maps behind,
+    /// unflagged, unless the user started or activated it.
+    Behind,
+}
+
+/// How window `w`, taking back `b` as it maps, weighs the keyboard; None as any window.
+pub(crate) fn restored_focus(
+    state: &State,
+    w: crate::window::WindowId,
+    b: Back,
+) -> Option<RestoredFocus> {
+    if b.active {
+        return (state.turns.count() == state.session.restore_turns)
+            .then_some(RestoredFocus::Active);
+    }
+    let active = state.session.active.filter(|&a| a != w)?;
+    (state.focused.map(|f| state.home(f)) == Some(active)).then_some(RestoredFocus::Behind)
+}
+
+/// What the task row orders `w`'s button by, as `taskbar::merge_row` does.
+fn row_key(state: &State, w: &crate::window::Window) -> (usize, u64) {
+    let pins = match state.config.taskbar.pinned {
+        true => state.quicklaunch.len(),
+        false => 0,
+    };
+    (w.anchor.min(pins), w.seq)
+}
+
+/// Hand the task row places (anchor and seq) of the windows a restore brought back out again in
+/// the order of their saved ranks, so windows outside the restore keep theirs.
+pub(crate) fn rerank(state: &mut State) {
+    let mut back: Vec<_> = (state.windows.iter())
+        .filter_map(|w| Some((w.restored_rank?, row_key(state, w), (w.anchor, w.seq), w.id)))
+        .collect();
+    back.sort_unstable_by_key(|&(_, key, _, _)| key);
+    let places: Vec<(usize, u64)> = back.iter().map(|b| b.2).collect();
+    back.sort_by_key(|&(rank, key, _, _)| (rank, key));
+    for ((_, _, _, id), (anchor, seq)) in back.into_iter().zip(places) {
+        if let Some(win) = state.win_mut(id) {
+            (win.anchor, win.seq) = (anchor, seq);
+        }
+    }
 }
 
 /// The app id window `w` of `app_id` comes back as in a restore at `now` ([`Pending::app_of`]),
@@ -1659,7 +1815,7 @@ mod tests {
         let a = saved("foot", "foot.desktop", 2);
         let b = saved("gimp", "gimp.desktop", 0);
         let t = Instant::now();
-        let mut p = Pending::new(&[&a, &b], t);
+        let mut p = Pending::new(&[&a, &b], &[], t);
         assert_eq!(desk(&p, "foot", None, "", true), Some(2));
         assert_eq!(desk(&p, "gimp", None, "", true), Some(0));
         assert_eq!(desk(&p, "other", None, "", true), None);
@@ -1776,7 +1932,7 @@ mod tests {
             ..saved("ed", "ed.desktop", 2)
         };
         let t = Instant::now();
-        let mut p = Pending::new(&[&ed], t);
+        let mut p = Pending::new(&[&ed], &[], t);
         let at = |p: &Pending, w: Shown| p.place("ed", &w, true, t).map(|p| p.desktop);
         let snapped = Shown {
             snapped: true,
@@ -1824,7 +1980,7 @@ mod tests {
             ..saved("web", "web.desktop", 0)
         };
         let t = Instant::now();
-        let p = Pending::new(&[&browser], t);
+        let p = Pending::new(&[&browser], &[], t);
         let asks = Shown {
             maximized: true,
             ..shown(None, "New Tab")
@@ -1859,7 +2015,7 @@ mod tests {
             ..saved("Gtk3-demo", "gtk3-demo.desktop", 3)
         };
         let t = Instant::now();
-        let mut p = Pending::new(&[&demo], t);
+        let mut p = Pending::new(&[&demo], &[], t);
         let restored = in_unit(GTK3_DEMO_SCOPE);
         let elsewhere = in_unit(r"app-reprise-foot-s2x1ax2x1.scope");
         assert_eq!(
@@ -1884,7 +2040,7 @@ mod tests {
             "its saved window is back"
         );
         let late = t + DESKTOP_WINDOW + Duration::from_secs(1);
-        let p = Pending::new(&[&demo], t);
+        let p = Pending::new(&[&demo], &[], t);
         assert_eq!(
             p.app_of("org.gtk.Demo3", |_| true, restored, late),
             "org.gtk.Demo3",
@@ -1896,7 +2052,7 @@ mod tests {
     fn a_window_in_a_restored_entrys_scope_whose_app_id_names_another_entry_keeps_its_own() {
         let foot = saved_on("foot", "foot.desktop", &[0, 1]);
         let t = Instant::now();
-        let p = Pending::new(&[&foot], t);
+        let p = Pending::new(&[&foot], &[], t);
         let in_foot = in_unit(r"app-reprise-foot-s2x1ax2x0.scope");
         let names = |id: &'static str| move |e: &reprisefs::apps::AppId| *e == id;
         assert_eq!(
@@ -1921,7 +2077,7 @@ mod tests {
         let browser = saved_on("chromium", "chromium.desktop", &[0]);
         let web_app = saved_on("chrome-xyz-Default", "chrome-xyz-Default.desktop", &[2]);
         let t = Instant::now();
-        let p = Pending::new(&[&browser, &web_app], t);
+        let p = Pending::new(&[&browser, &web_app], &[], t);
         let in_browser = in_unit(r"app-reprise-chromium-s2x1ax2x0.scope");
         assert_eq!(
             p.app_of("chrome-xyz-Default", |_| true, in_browser, t),
@@ -1931,7 +2087,7 @@ mod tests {
 
         let x11 = saved_on("Gtk3-demo", "gtk3-demo.desktop", &[3]);
         let native = saved_on("gtk3-demo", "gtk3-demo.desktop", &[1]);
-        let mut p = Pending::new(&[&x11, &native], t);
+        let mut p = Pending::new(&[&x11, &native], &[], t);
         let scoped = in_unit(GTK3_DEMO_SCOPE);
         let first = p.app_of("gtk3-demo", |_| true, scoped, t).to_string();
         assert_eq!(
@@ -1952,7 +2108,7 @@ mod tests {
     fn a_window_opened_after_every_start_is_back_and_settled_takes_no_saved_window() {
         let calc = saved_on("calc", "calc.desktop", &[0, 1]);
         let t = Instant::now();
-        let mut p = Pending::new(&[&calc], t);
+        let mut p = Pending::new(&[&calc], &[], t);
         p.mapped("calc", &shown(None, ""), t);
         let soon = t + RESTART_SETTLE;
         assert_eq!(
@@ -1987,7 +2143,7 @@ mod tests {
             ..saved("ed", "ed.desktop", 3)
         };
         let t = Instant::now();
-        let mut p = Pending::new(&[&ed], t);
+        let mut p = Pending::new(&[&ed], &[], t);
         assert_eq!(
             desk(&p, "ed", Some("/b"), "", false),
             Some(3),
@@ -2019,7 +2175,7 @@ mod tests {
         let want = |r: Option<&str>| if r.is_some() { 1 } else { 2 };
         let t = Instant::now();
         for [one, two] in [[None, Some("/a")], [Some("/a"), None]] {
-            let mut p = Pending::new(&[&ed], t);
+            let mut p = Pending::new(&[&ed], &[], t);
             assert_eq!(
                 desk(&p, "ed", one, "", true),
                 Some(want(one)),
@@ -2048,14 +2204,14 @@ mod tests {
             ..saved("explorer", "explorer.desktop", 3)
         };
         let t = Instant::now();
-        let mut p = Pending::new(&[&explorer], t);
+        let mut p = Pending::new(&[&explorer], &[], t);
         p.mapped("explorer", &shown(Some("/home"), "Home"), Instant::now());
         assert!(p.waiting(t), "/docs is still awaited");
         assert_eq!(desk(&p, "explorer", Some("/docs"), "", false), Some(1));
         p.mapped("explorer", &shown(Some("/docs"), ""), Instant::now());
         assert!(!p.waiting(t), "the stray accounts for /gone's start");
 
-        let mut p = Pending::new(&[&explorer], t);
+        let mut p = Pending::new(&[&explorer], &[], t);
         p.mapped("explorer", &shown(Some("/docs"), ""), Instant::now());
         p.mapped("explorer", &shown(Some("/home"), "Home"), Instant::now());
         assert!(!p.waiting(t), "the stray is the last start back");
@@ -2084,7 +2240,7 @@ mod tests {
             ..saved("ed", "ed.desktop", 1)
         };
         let t = Instant::now();
-        let mut p = Pending::new(&[&ed], t);
+        let mut p = Pending::new(&[&ed], &[], t);
         assert_eq!(
             p.place("ed", &shown(None, "b"), true, t)
                 .map(|p| (p.desktop, p.frame)),
@@ -2676,6 +2832,16 @@ mod tests {
         let old: Wrap =
             toml::from_str("[[session]]\napp_id = \"foot\"\nentry = \"foot.desktop\"\n").unwrap();
         assert_eq!(old.session[0].desktop, 0);
+        let old: Wrap = toml::from_str(
+            "[[session]]\napp_id = \"foot\"\nentry = \"foot.desktop\"\n[[session.windows]]\ntitle = \"a\"\n",
+        )
+        .unwrap();
+        let w = &old.session[0].windows[0];
+        assert_eq!(
+            (w.task, w.active),
+            (0, false),
+            "a window saved without a rank"
+        );
     }
 
     #[test]
@@ -2687,7 +2853,7 @@ mod tests {
         let mut c = h.connect();
         h.map_toplevel(&mut c, "foot", 300, 200);
         let foot = saved("foot", "foot.desktop", 0);
-        h.state.session.restoring = Pending::new(&[&foot], Instant::now());
+        h.state.session.restoring = Pending::new(&[&foot], &[], Instant::now());
         h.state.session.started = true;
         h.state.session.owe();
         h.run_for(100);
@@ -2928,7 +3094,7 @@ mod tests {
     fn the_restore_mark_clears_once_the_restored_windows_are_back() {
         let mut h = crate::harness::Harness::new();
         let foot = saved("foot", "foot.desktop", 0);
-        h.state.session.restoring = Pending::new(&[&foot], Instant::now());
+        h.state.session.restoring = Pending::new(&[&foot], &[], Instant::now());
         h.state.session.restore_marked = true;
         h.state.session.started = true;
         h.state.session.owe();
@@ -2946,7 +3112,7 @@ mod tests {
     fn an_end_inside_the_restore_wait_clears_the_mark() {
         let mut h = crate::harness::Harness::new();
         let foot = saved("foot", "foot.desktop", 0);
-        h.state.session.restoring = Pending::new(&[&foot], Instant::now());
+        h.state.session.restoring = Pending::new(&[&foot], &[], Instant::now());
         h.state.session.restore_marked = true;
         let queued = crate::state::QUEUED.with(|n| n.get());
         end(&mut h.state);
