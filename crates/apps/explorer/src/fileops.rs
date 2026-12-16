@@ -1442,12 +1442,12 @@ impl Explorer {
             || self.pins.as_ref().is_some_and(|p| p.has_failed())
     }
 
-    /// File > Close or the close box. With work in flight the window hides and [`Explorer::wake`]
-    /// quits once it drains and every error it raised since is answered
-    /// ([`Explorer::owes_a_box`]). The hidden window asks nothing: the box up (the taskbar's Close
-    /// passes it) and those waiting are dismissed ([`Explorer::dismiss`]), which ends a job held
-    /// on a failed item, and every replace prompt answers No, so the rest of its paste is put.
-    /// The sheets and the preview go with the window.
+    /// File > Close or the close box. With work in flight or a Properties sheet up the window
+    /// hides, and the process quits once [`Explorer::closed_out`]. The hidden window asks
+    /// nothing: the box up (the taskbar's Close passes it) and those waiting are dismissed
+    /// ([`Explorer::dismiss`]), which ends a job held on a failed item, and every replace prompt
+    /// answers No, so the rest of its paste is put. A Properties sheet stays, ownerless, with
+    /// its boxes; Folder Options and the preview go with the window.
     pub fn close(&mut self, ctx: &mut Ctx) -> Reply {
         self.flush_settings(ctx);
         if crate::settings::writes_stuck() {
@@ -1467,14 +1467,15 @@ impl Explorer {
             .any(|d| !matches!(d, Dialog::Reading(_)));
         // A paste's work stays: behind a prompt whose files are being read, `take_asking` and
         // `ask_pastes` answer them in turn.
-        for d in self.dialogs.withdraw(Dialog::shows) {
+        let kept = self.kept_sheets();
+        let dropped = |d: &Dialog| d.shows() && !d.sheet().is_some_and(|s| kept.contains(&s));
+        for d in self.dialogs.withdraw(dropped) {
             self.dismiss(d, ctx);
         }
         self.ask_pastes(ctx);
         self.answer_ends();
-        (self.props, self.props_due, self.bin_props, self.preview) = (None, None, None, None);
-        self.folder_opts = None;
-        if self.busy() {
+        (self.preview, self.folder_opts) = (None, None);
+        if self.busy() || self.sheets_left() {
             self.closing = true;
             return Reply::none();
         }
@@ -1484,10 +1485,22 @@ impl Explorer {
         }
     }
 
+    /// Whether the closed window is done and its process quits: no box owed, no work in flight
+    /// and no Properties sheet left.
+    pub(crate) fn closed_out(&mut self, ctx: &mut Ctx) -> bool {
+        self.closing && !self.owes_a_box(ctx) && !self.busy() && !self.sheets_left()
+    }
+
     /// Whether the closed window still owes an error box, which comes up with no folder window
-    /// till it is answered. A question raised since the close is dismissed unasked.
+    /// till it is answered. A question raised since the close is dismissed unasked, unless a
+    /// Properties sheet still up asked it.
     pub(crate) fn owes_a_box(&mut self, ctx: &mut Ctx) -> bool {
-        let question = |d: &Dialog| d.shows() && !matches!(d, Dialog::Message { .. });
+        let kept = self.kept_sheets();
+        let question = |d: &Dialog| {
+            d.shows()
+                && !matches!(d, Dialog::Message { .. })
+                && !d.sheet().is_some_and(|s| kept.contains(&s))
+        };
         for d in self.dialogs.withdraw(question) {
             self.dismiss(d, ctx);
         }

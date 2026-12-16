@@ -300,7 +300,7 @@ impl Explorer {
         let (landed, picked, broken) = self.land_icons(ctx);
         let browsed = self.take_browse(ctx) | picked;
         let drag_copied = self.poll_drag_copies(ctx);
-        if self.closing && !self.owes_a_box(ctx) && !self.busy() {
+        if self.closed_out(ctx) {
             return opened.unwrap_or_default().and(Reply {
                 quit: true,
                 cut_moved: put.map(|r| r.cut_moved).unwrap_or_default(),

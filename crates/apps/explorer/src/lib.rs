@@ -3954,7 +3954,7 @@ impl App for Lazy {
         if start.alone.is_some() && !ex.closing && ex.sheet_closed() {
             return reply.and(ex.close(ctx));
         }
-        if ex.closing && !ex.owes_a_box(ctx) && !ex.busy() {
+        if ex.closed_out(ctx) {
             return reply.and(Reply {
                 quit: true,
                 ..Default::default()
