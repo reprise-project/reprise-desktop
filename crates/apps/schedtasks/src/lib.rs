@@ -533,9 +533,10 @@ impl SchedTasks {
                 let b = newtask::NewTaskBox::edit(newtask::now, self.is_12h, &t.timer, &task);
                 self.new_task = Some(b);
             }
-            None => self
-                .note
-                .show(&tr!("name"), tr!("edit-unread", name = t.name()), None),
+            None => {
+                let icon = self.warn_icon.clone();
+                (self.note).show(&tr!("name"), tr!("edit-unread", name = t.name()), icon)
+            }
         }
     }
 
@@ -578,7 +579,8 @@ impl SchedTasks {
                         Cmd::Delete(timer) => tr!("refused-delete", unit = timer, why = why),
                         Cmd::Refresh | Cmd::Output(_) => continue,
                     };
-                    self.note.show(&tr!("name"), text, None);
+                    let icon = self.warn_icon.clone();
+                    self.note.show(&tr!("name"), text, icon);
                 }
             }
         }

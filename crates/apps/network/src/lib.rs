@@ -253,8 +253,11 @@ struct NetApp {
     forms: Theme,
     /// The icon theme's "network-vpn" at the rows' art size; see `read_icons`.
     vpn_icon: Option<Canvas>,
-    /// The Forget box's icon, fetched with the rows' icons.
+    /// The icon of the Forget and Remove questions and of every OK box, fetched with the rows'
+    /// icons.
     warn_icon: Option<Canvas>,
+    /// The Delete question's icon, fetched with them.
+    question_icon: Option<Canvas>,
     /// The rows' icon edge and the scale the icons were fetched at; 0 before the first fetch.
     icons_at: (i32, i32),
     /// The rows changed: the next draw of the folder fits its last
@@ -455,7 +458,7 @@ impl NetApp {
     }
 
     fn tell_over(&mut self, over: Over, title: &str, text: &str) {
-        self.raise_over(over, ok_box(title, text, None));
+        self.raise_over(over, ok_box(title, text, self.warn_icon.clone()));
     }
 
     fn raise_over(&mut self, over: Over, b: MsgBox) {
@@ -528,7 +531,7 @@ impl NetApp {
             tr!("network-delete-title"),
             msgbox::Fields {
                 text: tr!("network-delete-text", name = name.as_str()),
-                icon: None,
+                icon: self.question_icon.clone(),
                 buttons: vec![kit_tr!("yes"), kit_tr!("no")],
                 default: 0,
                 min_text_h: None,
@@ -1802,6 +1805,7 @@ impl NetApp {
             .wear_icons(pane_px, |name, px| ctx.icons.get(name, px));
         self.icons_at = at;
         self.warn_icon = ctx.icons.get("dialog-warning", 32);
+        self.question_icon = ctx.icons.get("dialog-question", 32);
         self.folder.icon_px = at.0;
         self.folder.icon_scale = at.1;
         self.vpn_icon = ctx.icons.get("network-vpn", folder::art_px(at.0));
@@ -2587,6 +2591,24 @@ mod tests {
             "closing the question deletes nothing"
         );
         assert_eq!(shown(&app).map(|(t, _)| t).as_deref(), Some("unreadable"));
+    }
+
+    #[test]
+    fn confirm_delete_wears_the_question_icon_and_a_notice_the_warning_icon() {
+        let mut ctx = test_ctx(folder::CLIENT);
+        let (mut app, _sent) = with_vpns(&["/conn/a"]);
+        app.event(repriseapp::MAIN, Event::Wake, &mut ctx);
+        let (warning, question) = (Canvas::new(32, 32), Canvas::new(16, 16));
+        app.warn_icon = Some(warning.clone());
+        app.question_icon = Some(question.clone());
+        app.ask_delete("/conn/a");
+        app.tell("Import", "unreadable");
+        let icon = |app: &NetApp| app.notices.up().and_then(|(b, _)| b.fields.icon.clone());
+        assert_eq!(icon(&app), Some(question));
+        let (_, win) = shown(&app).unwrap();
+        app.event(win, Event::CloseRequest, &mut ctx);
+        assert_eq!(shown(&app).unwrap().0, "unreadable");
+        assert_eq!(icon(&app), Some(warning));
     }
 
     #[test]
