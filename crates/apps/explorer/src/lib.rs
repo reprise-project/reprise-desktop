@@ -1465,7 +1465,7 @@ impl Explorer {
         lay
     }
 
-    /// The column each of Arrange Icons by's rows sorts, wherever a drag has moved it, None for
+    /// The column each of Arrange Icons By's rows sorts, wherever a drag has moved it, None for
     /// a folder's (or its search's) hidden column; empty for another listing without each row's
     /// column.
     fn sort_cols(&self) -> Vec<Option<usize>> {

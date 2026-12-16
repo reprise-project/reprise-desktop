@@ -26,9 +26,9 @@ use reprisekit::tr;
 #[derive(Clone, Debug, PartialEq)]
 pub struct MenuState {
     pub mode: Mode,
-    /// The Details sort column and direction; Arrange Icons by bullets the column.
+    /// The Details sort column and direction; Arrange Icons By bullets the column.
     pub sort: (usize, bool),
-    /// The column each of Arrange Icons by's rows sorts, None for a hidden one, which greys; a
+    /// The column each of Arrange Icons By's rows sorts, None for a hidden one, which greys; a
     /// row past its end sorts the column at its own index.
     pub sort_cols: Vec<Option<usize>>,
     pub selection: usize,
@@ -282,7 +282,7 @@ fn modes() -> [(String, Mode); 5] {
     ]
 }
 
-/// The Details columns the Arrange Icons by submenu sorts on, and the
+/// The Details columns the Arrange Icons By submenu sorts on, and the
 /// Recycle Bin's.
 fn sort_columns() -> Vec<String> {
     vec![
@@ -439,7 +439,7 @@ fn explorer_bar_menu(state: &MenuState) -> Menu {
     m
 }
 
-/// View's and the background menu's Arrange Icons by: the sort columns
+/// View's and the background menu's Arrange Icons By: the sort columns
 /// as one radio group, then the three grid rows, drawn greyed.
 fn arrange_menu(state: &MenuState) -> Menu {
     let mut m = Menu::default();

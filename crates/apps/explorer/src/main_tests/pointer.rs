@@ -1164,7 +1164,7 @@ fn a_header_menu_tick_hides_a_folder_column_and_a_new_window_keeps_it_hidden() {
     assert_eq!(
         ex.menu_state().sort_cols,
         [Some(0), None, Some(1), Some(2)],
-        "Arrange Icons by greys the hidden Size"
+        "Arrange Icons By greys the hidden Size"
     );
 
     let again = Explorer::with_settings(
