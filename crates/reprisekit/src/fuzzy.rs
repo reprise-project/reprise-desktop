@@ -2,7 +2,8 @@
 //! for the launcher's rows. Every query char must appear in order; a name
 //! prefix scores above a word-boundary start, above a consecutive run, above
 //! scattered chars. A shorter candidate wins a tie. `score` keeps the better
-//! of two scans.
+//! of two scans. File names match word by word ([`score_words`]), as a name
+//! search finds them.
 
 use crate::names::{fold, fold_char};
 
@@ -73,16 +74,47 @@ fn lower(query: &str) -> Vec<char> {
 }
 
 fn score_lowered(query: &[char], candidate: &str) -> Option<u32> {
+    let cand: Vec<char> = candidate.chars().collect();
+    best_scan(query, &cand).map(|total| with_length(total, &cand))
+}
+
+fn best_scan(query: &[char], cand: &[char]) -> Option<u32> {
     if query.is_empty() {
         return None;
     }
-    let cand: Vec<char> = candidate.chars().collect();
-    let total = [scan(query, &cand, false), scan(query, &cand, true)]
+    [scan(query, cand, false), scan(query, cand, true)]
         .into_iter()
         .flatten()
-        .max()?;
+        .max()
+}
+
+fn with_length(total: u32, cand: &[char]) -> u32 {
     // Shorter names first among equals: 1000 chars is longer than any name.
-    Some(total * 1024 + 1000u32.saturating_sub(cand.len() as u32))
+    total * 1024 + 1000u32.saturating_sub(cand.len() as u32)
+}
+
+/// How well `query` matches `candidate` when its words may come in any order: None unless each
+/// word matches. Words found in typed order rank above any other order; other orders score
+/// the sum of each word's own match. A single word ranks as [`score`] has it.
+pub fn score_words(query: &str, candidate: &str) -> Option<u64> {
+    score_words_lowered(&words(query), candidate)
+}
+
+fn words(query: &str) -> Vec<Vec<char>> {
+    (query.split_whitespace().map(lower))
+        .filter(|w| !w.is_empty())
+        .collect()
+}
+
+fn score_words_lowered(words: &[Vec<char>], candidate: &str) -> Option<u64> {
+    const IN_ORDER: u64 = 1 << 32;
+    let cand: Vec<char> = candidate.chars().collect();
+    if let Some(total) = best_scan(&words.concat(), &cand) {
+        return Some(IN_ORDER | u64::from(with_length(total, &cand)));
+    }
+    let each = words.iter().map(|w| best_scan(w, &cand));
+    let total = each.sum::<Option<u32>>()?;
+    Some(u64::from(with_length(total, &cand)))
 }
 
 /// Matching indices, best first; ties keep input order.
@@ -108,22 +140,18 @@ pub fn rank_any<'a, N: IntoIterator<Item = &'a str>>(
     hits.into_iter().map(|(_, i)| i).collect()
 }
 
-/// Like `rank`, scored on the file name alone; ties put the shorter path first.
+/// Matching indices, best first, scored by [`score_words`] on the file name alone; ties put
+/// the shorter path first, then keep input order.
 pub fn rank_paths(query: &str, paths: &[std::path::PathBuf]) -> Vec<usize> {
-    let mut by_len: Vec<usize> = (0..paths.len()).collect();
-    by_len.sort_by_key(|&i| paths[i].as_os_str().len());
-    let names: Vec<std::borrow::Cow<'_, str>> = by_len
-        .iter()
-        .map(|&i| {
-            paths[i]
-                .file_name()
-                .map_or(std::borrow::Cow::Borrowed(""), |n| n.to_string_lossy())
+    let words = words(query);
+    let mut hits: Vec<(u64, usize)> = (paths.iter().enumerate())
+        .filter_map(|(i, p)| {
+            let name = p.file_name()?.to_string_lossy();
+            score_words_lowered(&words, &name).map(|s| (s, i))
         })
         .collect();
-    rank(query, names.iter().map(|n| n.as_ref()))
-        .into_iter()
-        .map(|k| by_len[k])
-        .collect()
+    hits.sort_by_key(|&(s, i)| (std::cmp::Reverse(s), paths[i].as_os_str().len()));
+    hits.into_iter().map(|(_, i)| i).collect()
 }
 
 #[cfg(test)]
@@ -229,5 +257,32 @@ mod tests {
         .collect();
         // "notes/readme" matches only through its folder, which is not scored.
         assert_eq!(rank_paths("note", &paths), vec![2, 0, 1]);
+    }
+
+    #[test]
+    fn rank_paths_finds_a_name_holding_the_words_in_another_order() {
+        let paths: Vec<std::path::PathBuf> = [
+            "/home/u/Letter to Mrs. Ödegaard number 2.txt",
+            "/home/u/Letter to Mrs. Ödegaard number 1.txt",
+        ]
+        .iter()
+        .map(Into::into)
+        .collect();
+        assert_eq!(rank_paths("2 gaard", &paths), vec![0]);
+        assert_eq!(score_words("2 zz", "Ödegaard number 2.txt"), None);
+    }
+
+    #[test]
+    fn words_in_typed_order_rank_above_words_in_another_order() {
+        // "2 Ödegaard.txt" is shorter and its words score higher one by one, as a prefix.
+        let paths: Vec<std::path::PathBuf> = [
+            "/u/2 Ödegaard.txt",
+            "/home/u/Letter to Mrs. Ödegaard number 2.txt",
+        ]
+        .iter()
+        .map(Into::into)
+        .collect();
+        assert_eq!(rank_paths("gaard 2", &paths), vec![1, 0]);
+        assert_eq!(rank_paths("2 gaard", &paths), vec![0, 1]);
     }
 }
