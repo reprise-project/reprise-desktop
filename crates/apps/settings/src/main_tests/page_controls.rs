@@ -180,6 +180,7 @@ fn the_remote_desktop_page_follows_what_the_server_says() {
         fingerprint: "3F:9A".into(),
         thumbprint: "3f9a".into(),
         locked: false,
+        last_refused: None,
     };
     let serving = remotehost::Remote {
         enabled: true,

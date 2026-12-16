@@ -1388,8 +1388,8 @@ fn a_page_rebuilt_with_other_controls_reports_its_own_keys() {
 fn the_remote_desktop_page_says_how_clients_sign_in() {
     let note = |f: &form::Form| {
         f.item("sign_in_note").map(|i| match &i.control {
-            form::Control::Label { text, .. } => text.clone(),
-            c => panic!("a label, not {c:?}"),
+            form::Control::Lines(lines) => lines.join("\n"),
+            c => panic!("a note, not {c:?}"),
         })
     };
     assert_eq!(

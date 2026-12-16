@@ -14,7 +14,7 @@ use crate::model::{
 };
 use crate::{clipaccess, notifypage};
 use repriseaudio::sounds::{Event, EventSounds};
-use reprisebus::remote::{Client, Status};
+use reprisebus::remote::{Client, Refused, Status};
 use repriseconf::ThumbnailCache;
 use reprisekit::classic::widgets::{BUTTON_GAP, BUTTON_H, BUTTON_W, LINE_H};
 use reprisekit::controls::form::{Control, Form, Item, Memo};
@@ -757,6 +757,8 @@ pub fn startup(a: Area) -> Form {
 pub const REMOTE_ALLOW: &str = "allow";
 const REMOTE_NOTE: &str = "allow_note";
 const REMOTE_STATUS: &str = "status";
+/// How clients sign in, or the last client the server turned away and why.
+const SIGN_IN_NOTE: &str = "sign_in_note";
 pub(super) const ENCODER: &str = "encoder";
 pub(super) const REMOTE_PORT: &str = "port";
 pub(super) const REMOTE_QUALITY: &str = "quality";
@@ -1083,12 +1085,10 @@ pub fn remote_desktop(
         ),
     ]);
     if machine.is_none() {
-        items.push(Item::label_at(
-            "sign_in_note",
-            X,
-            461 + dy,
-            a.w,
-            &tr!("pages-system-clients-sign-in-with-tls"),
+        items.push(Item::lines(
+            SIGN_IN_NOTE,
+            Rect::new(X, 461, a.w, 2 * LINE_H),
+            &[&tr!("pages-system-clients-sign-in-with-tls")],
         ));
     }
     let mut page = Form::new(items);
@@ -1154,6 +1154,12 @@ pub fn show_remote(
         tr!("pages-system-video", encoder = s.encoder.to_string())
     });
     page.set_text(ENCODER, &encoder);
+    let refused = shown.and_then(|s| s.last_refused.as_ref());
+    let sign_in = refused.map_or_else(
+        || tr!("pages-system-clients-sign-in-with-tls"),
+        refused_text,
+    );
+    page.set_text(SIGN_IN_NOTE, &sign_in);
     let offered: Vec<&str> = shown.map_or(Vec::new(), |s| {
         s.encoders.iter().map(String::as_str).collect()
     });
@@ -1284,6 +1290,17 @@ pub(super) fn remote_status(
         ),
         None => tr!("pages-system-listening", port = port.to_string()),
     }
+}
+
+/// "192.0.2.7 was refused on 12/16/2026 23:05: the password was wrong."
+fn refused_text(r: &Refused) -> String {
+    let when = reprisefs::listing::date_text(r.at as i64, reprisefs::locale::is_12h());
+    tr!(
+        "pages-system-last-refused",
+        address = r.address.clone(),
+        when = when,
+        why = r.why.name()
+    )
 }
 
 /// A client's address, without its port unless another of `clients` has the same IP.

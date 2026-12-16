@@ -722,6 +722,20 @@ pages-system-when-another-client-connects = When another client connects:
 pages-system-join-it = &Join it
 pages-system-replace-it = Replace &it
 pages-system-clients-sign-in-with-tls = Clients sign in with TLS security and your login password.
+pages-system-last-refused =
+    { $address } was refused on { $when }: { $why ->
+        [nla] it asked for NLA, and clients sign in with TLS security.
+        [wrong-password] the password was wrong.
+        [other-user] it logged in as another user.
+        [no-password] it sent no password.
+        [not-allowed] the system did not allow the login.
+        [backed-off] it had to wait after failed logins.
+        [paused] logins were paused after repeated failures.
+        [full] the most computers allowed were connected.
+        [logging-in] too many of its connections were logging in.
+        [timed-out] it did not log in in time.
+       *[other] the server gave no reason.
+    }
 pages-system-not-answering = Not answering
 pages-system-off = Off
 pages-system-clipboard-history-keys = Keep a &clipboard history ({ $keys } opens it)

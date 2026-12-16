@@ -439,6 +439,7 @@ async fn a_connection_over_the_cap_is_closed_and_not_listed() {
             let line = format!("{peer}: closed; 1 viewers are connected");
             let lines = LINES.lock().unwrap().clone();
             assert!(lines.contains(&line), "{line:?} in {lines:?}");
+            assert_eq!(last_refused(&s), Some(("127.0.0.1".into(), Refusal::Full)));
         })
         .await;
 }
@@ -656,6 +657,10 @@ async fn an_address_in_back_off_is_closed_before_it_takes_a_place() {
                 assert_eq!(logged(&line), n == 0, "only the first is logged in full");
             }
             assert_eq!(
+                last_refused(&s),
+                Some(("127.0.0.1".into(), Refusal::BackedOff))
+            );
+            assert_eq!(
                 throttle.lock().unwrap().refusals_report().as_deref(),
                 Some("refused more connections: 2 backed off"),
                 "the rest are counted for the minute's report"
@@ -820,6 +825,18 @@ pub(crate) fn times_logged(line: &str) -> usize {
     LINES.lock().unwrap().iter().filter(|l| *l == line).count()
 }
 
+/// The status's last refusal: its address and why.
+fn last_refused(s: &Running) -> Option<(String, Refusal)> {
+    let status = s.status.borrow();
+    let refused = status.last_refused.as_ref()?;
+    assert!(
+        refused.at > 1_700_000_000,
+        "stamped with the time: {}",
+        refused.at
+    );
+    Some((refused.address.clone(), refused.why))
+}
+
 fn hinted(port: u16) -> bool {
     let lines = LINES.lock().unwrap();
     lines
@@ -833,8 +850,9 @@ async fn an_nla_only_client_is_refused_with_a_tls_hint() {
     let local = LocalSet::new();
     local
         .run_until(async {
-            let addr = start(&local).await;
-            let mut c = TcpStream::connect(addr).await.unwrap();
+            let s = start_on(&local, 0).await;
+            assert_eq!(last_refused(&s), None);
+            let mut c = TcpStream::connect(s.addr).await.unwrap();
             c.write_all(&connection_request(HYBRID)).await.unwrap();
             tokio::time::timeout(Duration::from_secs(5), until_closed(&mut c))
                 .await
@@ -845,6 +863,7 @@ async fn an_nla_only_client_is_refused_with_a_tls_hint() {
                 "{:?}",
                 LINES.lock().unwrap()
             );
+            assert_eq!(last_refused(&s), Some(("127.0.0.1".into(), Refusal::Nla)));
         })
         .await;
 }

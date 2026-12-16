@@ -26,6 +26,7 @@ pub struct Status {
     pub console_layout: Vec<crate::console::Monitor>,
     /// Whether the desktop the viewers are shown is locked, as [`crate::desklock`] follows it.
     pub locked: bool,
+    pub last_refused: Option<remote::Refused>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -154,6 +155,9 @@ async fn serve(
         if now.locked != sent.locked {
             signalled(server.locked_changed(emitter).await);
         }
+        if now.last_refused != sent.last_refused {
+            signalled(server.last_refused_invalidate(emitter).await);
+        }
         sent = now;
     }
     Ok(())
@@ -229,6 +233,22 @@ impl RemoteDesktop {
     #[zbus(property)]
     fn locked(&self) -> bool {
         self.status.borrow().locked
+    }
+
+    /// The last client turned away: its IP address, Unix seconds and a [`remote::Refusal`] name;
+    /// empty, 0 and empty before any. Signalled as [`Self::clients`] is.
+    #[zbus(property(emits_changed_signal = "invalidates"))]
+    async fn last_refused(
+        &self,
+        #[zbus(connection)] conn: &zbus::Connection,
+        #[zbus(header)] header: Option<Header<'_>>,
+    ) -> zbus::fdo::Result<(String, u64, String)> {
+        let header = header.ok_or_else(|| zbus::fdo::Error::AccessDenied("no sender".into()))?;
+        HostOnly::default().check(conn, &header).await?;
+        Ok(self.status.borrow().last_refused.as_ref().map_or_else(
+            || (String::new(), 0, String::new()),
+            |r| (r.address.clone(), r.at, r.why.name().to_string()),
+        ))
     }
 
     /// Ends every connected client's session.
@@ -474,6 +494,20 @@ pub(crate) mod tests {
             let changed = args.changed_properties();
             assert_eq!(changed.keys().copied().collect::<Vec<_>>(), ["Locked"]);
             assert!(bool::try_from(changed["Locked"].try_to_owned().unwrap()).unwrap());
+
+            let refused = remote::Refused {
+                address: "192.0.2.9".into(),
+                at: 1_762_000_100,
+                why: remote::Refusal::Nla,
+            };
+            status.send_modify(|s| s.last_refused = Some(refused.clone()));
+            let change = next_change().await;
+            let args = change.args().unwrap();
+            assert!(args.changed_properties().is_empty(), "no address broadcast");
+            assert_eq!(args.invalidated_properties()[..], ["LastRefused"]);
+            let all = props.get_all(iface.clone()).await.unwrap();
+            assert_eq!(all["LastRefused"].value_signature(), "(sts)");
+            assert_eq!(remote::from_props(&all).last_refused, Some(refused));
 
             conn.call_method(Some(NAME), PATH, Some(NAME), "Disconnect", &())
                 .await

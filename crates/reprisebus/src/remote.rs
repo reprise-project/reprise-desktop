@@ -48,6 +48,8 @@ pub struct Status {
     pub thumbprint: String,
     /// Whether the desktop its clients are shown is locked.
     pub locked: bool,
+    /// The last client it turned away.
+    pub last_refused: Option<Refused>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -56,6 +58,76 @@ pub struct Client {
     pub user: String,
     /// Unix seconds.
     pub since: u64,
+}
+
+/// A client the server turned away before or at its login.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Refused {
+    /// Its IP address, without the port.
+    pub address: String,
+    /// Unix seconds.
+    pub at: u64,
+    pub why: Refusal,
+}
+
+/// Why the server turned a client away. `LastRefused` carries it by [`Refusal::name`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Refusal {
+    /// It asked for NLA or RDP security; the server takes TLS security only.
+    Nla,
+    WrongPassword,
+    /// It logged in as a user other than the session's.
+    OtherUser,
+    NoPassword,
+    /// PAM refused the account or asked for more than the password.
+    NotAllowed,
+    /// Its address still waits after failed logins.
+    BackedOff,
+    /// Every login waits after many failures.
+    Paused,
+    Full,
+    /// Too many connections from its address were logging in.
+    LoggingIn,
+    TimedOut,
+    /// A name this program does not know, from a newer server.
+    Other,
+}
+
+impl Refusal {
+    const NAMES: [(Refusal, &str); 10] = [
+        (Refusal::Nla, "nla"),
+        (Refusal::WrongPassword, "wrong-password"),
+        (Refusal::OtherUser, "other-user"),
+        (Refusal::NoPassword, "no-password"),
+        (Refusal::NotAllowed, "not-allowed"),
+        (Refusal::BackedOff, "backed-off"),
+        (Refusal::Paused, "paused"),
+        (Refusal::Full, "full"),
+        (Refusal::LoggingIn, "logging-in"),
+        (Refusal::TimedOut, "timed-out"),
+    ];
+
+    pub fn name(self) -> &'static str {
+        (Refusal::NAMES.iter())
+            .find(|(r, _)| *r == self)
+            .map_or("other", |(_, n)| n)
+    }
+
+    pub fn from_name(name: &str) -> Refusal {
+        (Refusal::NAMES.iter())
+            .find(|(_, n)| *n == name)
+            .map_or(Refusal::Other, |(r, _)| *r)
+    }
+}
+
+/// `LastRefused`'s `(sts)`: an address that is not an IP address reads as no refusal.
+fn refused_from((address, at, why): (String, u64, String)) -> Option<Refused> {
+    let ip = address.parse::<std::net::IpAddr>().ok()?;
+    Some(Refused {
+        address: ip.to_canonical().to_string(),
+        at,
+        why: Refusal::from_name(&why),
+    })
 }
 
 /// The status a `GetAll` of [`INTERFACE`] describes; a missing or mistyped property reads empty.
@@ -79,6 +151,7 @@ pub fn from_props(props: &Props) -> Status {
         fingerprint: text("Fingerprint"),
         thumbprint: text("Thumbprint"),
         locked: prop(props, "Locked").unwrap_or_default(),
+        last_refused: prop(props, "LastRefused").and_then(refused_from),
     }
 }
 
@@ -538,6 +611,7 @@ mod tests {
                 fingerprint: "AB:CD".into(),
                 thumbprint: "abcd".into(),
                 locked: true,
+                last_refused: None,
             }
         );
         assert_eq!(
@@ -545,6 +619,32 @@ mod tests {
             Status::default(),
             "a missing property reads empty"
         );
+    }
+
+    #[test]
+    fn the_last_refusal_parses_from_the_bus_signature() {
+        let read = |address: &str, why: &str| {
+            let wire = owned(Variant::from((address, 1_762_000_000u64, why)));
+            assert_eq!(wire.value_signature(), "(sts)");
+            from_props(&HashMap::from([("LastRefused".to_string(), wire)])).last_refused
+        };
+        assert_eq!(
+            read("192.0.2.7", "nla"),
+            Some(Refused {
+                address: "192.0.2.7".into(),
+                at: 1_762_000_000,
+                why: Refusal::Nla,
+            })
+        );
+        assert_eq!(
+            read("2001:db8::1", "a-reason-from-a-newer-server").map(|r| r.why),
+            Some(Refusal::Other)
+        );
+        assert_eq!(read("", ""), None, "none yet");
+        assert_eq!(read("<b>192.0.2.7</b>", "nla"), None, "only an IP address");
+        for (r, _) in Refusal::NAMES {
+            assert_eq!(Refusal::from_name(r.name()), r);
+        }
     }
 
     #[test]

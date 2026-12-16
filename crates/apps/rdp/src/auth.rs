@@ -7,6 +7,7 @@ use ironrdp_server::{
     CredentialDecision, CredentialValidationError, CredentialValidator, Credentials,
 };
 use log::Level;
+use reprisebus::remote::Refusal;
 use repriselogin::refusals::Refusals;
 use repriselogin::throttle::{self, Attempt, Pause};
 use std::fmt::Display;
@@ -159,6 +160,10 @@ pub trait Login: CredentialValidator + Send + Sync + 'static {
     /// The connection's login time ran out; a throttled login whose password was never checked
     /// counts it as a failure.
     fn expired(&self) {}
+    /// Why the last login this connection tried was refused.
+    fn refusal(&self) -> Option<Refusal> {
+        None
+    }
 }
 
 /// Makes the login of each new connection.
@@ -246,6 +251,7 @@ pub struct PasswordCheck {
     login: watch::Sender<Stage>,
     /// A password check has started, and counted.
     checked: AtomicBool,
+    refusal: Mutex<Option<Refusal>>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -292,11 +298,16 @@ impl PasswordCheck {
             throttle,
             login: watch::Sender::new(Stage::Waiting),
             checked: AtomicBool::new(false),
+            refusal: Mutex::new(None),
         }
     }
 
     fn delay(&self) -> Duration {
         self.throttle.lock().unwrap().delay(self.peer.ip())
+    }
+
+    fn refuse(&self, why: Refusal) {
+        *self.refusal.lock().unwrap() = Some(why);
     }
 
     async fn check(&self, credentials: &Credentials) -> io::Result<bool> {
@@ -310,6 +321,7 @@ impl PasswordCheck {
                 self.user
             );
             self.refused(Level::Warn, peer, "another user", why);
+            self.refuse(Refusal::OtherUser);
             return Ok(false);
         }
         if credentials.password.is_empty() {
@@ -322,6 +334,7 @@ impl PasswordCheck {
                     self.user
                 ),
             );
+            self.refuse(Refusal::NoPassword);
             return Ok(false);
         }
         if credentials.password.contains('\n') {
@@ -331,6 +344,7 @@ impl PasswordCheck {
                 "line break",
                 "refused a password with a line break",
             );
+            self.refuse(Refusal::WrongPassword);
             return Ok(false);
         }
         let mut line = Zeroizing::new(Vec::with_capacity(credentials.password.len() + 1));
@@ -353,12 +367,21 @@ impl PasswordCheck {
                 self.throttle.lock().unwrap().succeeded(peer.ip(), attempt);
                 return Ok(true);
             }
-            Verdict::Rejected => log::warn!("{peer}: wrong password for {}", self.user),
-            Verdict::Refused(why) => log::warn!("{peer}: refused {}: {why}", self.user),
-            Verdict::Prompted => log::warn!(
-                "{peer}: refused {}: PAM asks for more than the password",
-                self.user
-            ),
+            Verdict::Rejected => {
+                log::warn!("{peer}: wrong password for {}", self.user);
+                self.refuse(Refusal::WrongPassword);
+            }
+            Verdict::Refused(why) => {
+                log::warn!("{peer}: refused {}: {why}", self.user);
+                self.refuse(Refusal::NotAllowed);
+            }
+            Verdict::Prompted => {
+                log::warn!(
+                    "{peer}: refused {}: PAM asks for more than the password",
+                    self.user
+                );
+                self.refuse(Refusal::NotAllowed);
+            }
         }
         Ok(false)
     }
@@ -388,6 +411,10 @@ impl Login for PasswordCheck {
             .lock()
             .unwrap()
             .refused(level, peer, kind, why);
+    }
+
+    fn refusal(&self) -> Option<Refusal> {
+        *self.refusal.lock().unwrap()
     }
 
     /// A pause counts nothing: no login is checked during one, so its end stays put.
@@ -485,6 +512,7 @@ impl CredentialValidator for PasswordCheck {
                 backoff.as_secs_f32().ceil()
             );
             self.refused(Level::Info, self.peer, "backed off", why);
+            self.refuse(Refusal::BackedOff);
             return Ok(CredentialDecision::Reject);
         }
         if self.throttle.lock().unwrap().paused() {
@@ -494,6 +522,7 @@ impl CredentialValidator for PasswordCheck {
                 "paused",
                 "refused; logins are paused",
             );
+            self.refuse(Refusal::Paused);
             return Ok(CredentialDecision::Reject);
         }
         let started = Instant::now();
@@ -892,6 +921,41 @@ pub(crate) mod tests {
         assert!(crate::listen::tests::logged(
             "192.0.2.1:50000: refused alice: Your account has expired."
         ));
+    }
+
+    async fn refusal_of(
+        dir: &Path,
+        throttle: &Arc<Mutex<Throttle>>,
+        username: &str,
+        password: &str,
+    ) -> Option<Refusal> {
+        let _scripts = SCRIPTS.lock().await;
+        let peer = SocketAddr::new(A, 50000);
+        let check = PasswordCheck::new("alice".into(), &helper(dir), peer, throttle.clone());
+        check
+            .validate(&credentials(username, password))
+            .await
+            .unwrap();
+        check.refusal()
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_refused_login_says_why() {
+        let dir = tempfile::tempdir().unwrap();
+        let (dir, fresh) = (dir.path(), Arc::default);
+        assert_eq!(refusal_of(dir, &fresh(), "alice", "secret").await, None);
+        let wrong = refusal_of(dir, &fresh(), "alice", "guess").await;
+        assert_eq!(wrong, Some(Refusal::WrongPassword));
+        let other = refusal_of(dir, &fresh(), "root", "secret").await;
+        assert_eq!(other, Some(Refusal::OtherUser));
+        let empty = refusal_of(dir, &fresh(), "alice", "").await;
+        assert_eq!(empty, Some(Refusal::NoPassword));
+        let throttle = fresh();
+        for _ in 0..FREE_FAILURES + 1 {
+            throttle.lock().unwrap().failed(A);
+        }
+        let waiting = refusal_of(dir, &throttle, "alice", "secret").await;
+        assert_eq!(waiting, Some(Refusal::BackedOff));
     }
 
     #[tokio::test(start_paused = true)]
