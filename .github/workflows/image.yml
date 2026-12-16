@@ -5,6 +5,7 @@ on:
     paths:
       - .github/ci-image/**
       - .github/pacman.sh
+      - .github/base-images
   workflow_dispatch:
 permissions:
   contents: read
@@ -28,3 +29,27 @@ jobs:
           fi
           docker build -t "$image" -f .github/ci-image/Dockerfile .github
           docker push "$image"
+  # Copies each Docker Hub image in .github/base-images to ghcr.io/reprise-project under the
+  # same digest, so the nightly's jobs pull no Docker Hub image at run time.
+  mirror:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Copy the base images
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          while read -r source; do
+            name=${source%%[:@]*}
+            digest=${source#*@}
+            dest="ghcr.io/reprise-project/$name"
+            if docker manifest inspect "$dest@$digest" >/dev/null 2>&1; then
+              echo "$dest@$digest is already pushed"
+              continue
+            fi
+            # A carbon copy keeps the manifest's bytes, so the digest the workflows pin holds.
+            docker buildx imagetools create --prefer-index=false -t "$dest:${digest#sha256:}" "docker.io/library/$name@$digest"
+            docker manifest inspect "$dest@$digest" >/dev/null
+          done < .github/base-images
