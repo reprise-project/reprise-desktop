@@ -92,13 +92,40 @@ fn arrow_keys_skip_a_disabled_place() {
     d.focus = Focus::Places;
     let key = |d: &mut FileDlg, k| {
         d.key(R, k, None, Mods::default());
-        d.places.selected
+        d.places.keyed()
     };
-    assert_eq!(key(&mut d, form::Key::Down), Some(1));
+    assert_eq!(
+        d.places.keyed(),
+        Some(1),
+        "the mark starts on the first live place"
+    );
     assert_eq!(key(&mut d, form::Key::Down), Some(3));
     assert_eq!(key(&mut d, form::Key::Down), Some(3));
     assert_eq!(key(&mut d, form::Key::Up), Some(1));
     assert_eq!(key(&mut d, form::Key::Up), Some(1));
+}
+
+/// Tab onto the bar marks the folder shown and scrolls it into view; Down moves the mark and
+/// leaves the selection on the folder shown, and Space or Enter opens the marked place.
+#[test]
+fn down_moves_the_focus_mark_and_space_or_enter_opens_it() {
+    for open in [form::Key::Space, form::Key::Enter] {
+        let mut d = bookmarked();
+        d.set_listing(folder(13, None, vec![]));
+        assert_eq!(d.places.selected, Some(3), "Documents is shown");
+        (d.places.cursor, d.places.top) = (Some(0), 8);
+        d.focus = Focus::Cancel;
+        d.key(R, form::Key::Tab { back: false }, None, Mods::default());
+        assert_eq!(d.focus, Focus::Places);
+        assert_eq!(d.places.keyed(), Some(3), "Tab marks the folder shown");
+        assert!(d.places.top <= 3, "Documents scrolled into view");
+        d.key(R, form::Key::Down, None, Mods::default());
+        assert_eq!(d.places.keyed(), Some(4), "Down marks Downloads");
+        assert_eq!(d.places.selected, Some(3), "Documents stays selected");
+        let out = d.key(R, open.clone(), None, Mods::default());
+        assert!(matches!(out, Event::NeedPlace(4)), "{open:?} got {out:?}");
+        assert_eq!(d.places.selected, Some(4), "{open:?} selects Downloads");
+    }
 }
 
 /// The lit tile is the shown folder's, whether a tile, Back, Up or a typed path reached it.

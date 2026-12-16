@@ -89,7 +89,8 @@ impl FileDlg {
             toolbar::draw_focus(c, p, *r);
         }
 
-        placesbar::draw(c, text, p, &self.places, lay.places, px);
+        let ring = self.focus == Focus::Places;
+        placesbar::draw_focused(c, text, p, &self.places, lay.places, ring, px);
 
         let shell = item::pane(p, self.focus == Focus::Shell);
         shellview::draw(c, text, &shell, &self.shell, &lay.shell, None, px);

@@ -181,7 +181,7 @@ fn pinned_tiles_never_grow_the_dialog() {
     for _ in 0..14 {
         d.key(R, form::Key::Down, None, Mods::default());
     }
-    assert_eq!(d.places.selected, Some(15));
+    assert_eq!(d.places.keyed(), Some(15));
     let shown = (bar.height / cm.places.tile) as usize;
     assert_eq!(
         d.places.top,

@@ -1205,7 +1205,7 @@ impl FileDlg {
         if pb.top >= places.len() {
             pb.top = 0;
         }
-        (pb.places, pb.hot, pb.pressed) = (places, None, None);
+        (pb.places, pb.hot, pb.pressed, pb.cursor) = (places, None, None, None);
         self.build_pane();
         if let Some(c) = &self.context
             && c.place

@@ -708,6 +708,7 @@ pub fn render_glass_popup_parts(theme: &Theme) -> Canvas {
             hot: Some(hot),
             pressed,
             top: 0,
+            cursor: None,
         };
         let r = Rect::new(740 + i as i32 * 95, 10, placesbar::WIDTH, 2 * tile);
         placesbar::draw(&mut c, &text, &p, &places, r, px);
