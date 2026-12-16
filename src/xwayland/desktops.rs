@@ -41,23 +41,9 @@ fn premap(asked: SpaceAssignment, count: usize) -> Option<Option<usize>> {
 }
 
 impl State {
-    /// Puts X11 window `w`, mapping without a rule's desktop, where its program set
-    /// `_NET_WM_DESKTOP` before map. A window with a parent takes the desktop of the top of its
-    /// owner chain ([`State::home`]) instead, and keeps it once that window closes.
+    /// Puts X11 window `w`, mapping without a parent or a rule's desktop, where its program set
+    /// `_NET_WM_DESKTOP` before map.
     pub(crate) fn x11_premap_desktop(&mut self, w: WindowId) {
-        if !self.win(w).is_some_and(|x| x.x11().is_some()) {
-            return;
-        }
-        if self.parent_window(w).is_some() {
-            let home = self.home(w);
-            let Some((desktop, sticky)) = self.win(home).map(|h| (h.desktop, h.sticky)) else {
-                return;
-            };
-            if let Some(win) = self.win_mut(w) {
-                (win.desktop, win.sticky) = (desktop, sticky);
-            }
-            return;
-        }
         let count = self.desktops.count;
         let Some(win) = self.win_mut(w) else {
             return;
@@ -389,24 +375,6 @@ mod tests {
     }
 
     #[test]
-    fn a_wayland_dialog_keeps_the_desktop_it_mapped_on() {
-        let mut h = Harness::new();
-        h.output("TEST-1", 1024, 768);
-        h.state.set_desktop_count(3);
-        let mut c = h.connect();
-        let owner = h.map_toplevel(&mut c, "test.desk", 300, 200);
-        h.state.move_to_desktop(&[owner.id], 2);
-        let d = h.map_dialog(&mut c, "test.desk", Some(owner), "", (200, 100));
-        assert_eq!(h.state.desktop_of(d.id), Some(2), "it shows with its owner");
-        let win = h.state.win(d.id).unwrap();
-        assert_eq!(
-            (win.desktop, win.sticky),
-            (0, false),
-            "its own desktop stays the one shown at map"
-        );
-    }
-
-    #[test]
     fn a_window_rule_s_sticky_false_wins_over_every_desktop_an_x11_program_set() {
         let Some((mut h, x)) = three_desktops() else {
             return;
@@ -473,5 +441,19 @@ mod tests {
             );
             h.hide_x11(&x, d);
         }
+    }
+
+    #[test]
+    fn an_x11_dialog_whose_owner_moved_after_it_opened_stays_on_the_owner_s_last_desktop() {
+        let Some((mut h, x)) = three_desktops() else {
+            return;
+        };
+        let owner = h.map_x11(&x, "test.desk", 300, 200);
+        let owner_xid = xid(&h, owner);
+        let prop = ("_NET_WM_DESKTOP", &[0][..]);
+        let d = h.map_x11_owned_set(&x, "test.desk", (200, 150), owner_xid, prop);
+        h.state.move_to_desktop(&[owner], 2);
+        h.hide_x11(&x, owner);
+        assert_eq!(h.state.desktop_of(d), Some(2));
     }
 }

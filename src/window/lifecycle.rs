@@ -518,7 +518,10 @@ impl State {
         let desktops = self.desktops.count;
         let ruled = want.as_ref().is_some_and(|x| x.desktop.is_some());
         if !ruled {
-            self.x11_premap_desktop(w);
+            match self.parent_window(w) {
+                Some(_) => self.take_home_desktop(w),
+                None => self.x11_premap_desktop(w),
+            }
         }
         if let Some(win) = self.win_mut(w) {
             win.x = x;

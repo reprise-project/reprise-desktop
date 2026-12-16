@@ -489,8 +489,6 @@ impl State {
         win.zone = zone;
         win.way = way;
         [win.restore_ways[0], win.restore_ways[2]] = restore_ways;
-        win.desktop = desktop;
-        win.sticky = sticky;
         win.resize_anchor = None;
         if lead_hidden {
             win.minimized = minimized;
@@ -520,6 +518,7 @@ impl State {
             maximized,
             chrome,
         );
+        self.put_chain(m, desktop, sticky);
         self.relayout(m);
         // The way handed over above describes this very frame.
         self.request_size_kept(m, cw, ch);
