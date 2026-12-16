@@ -1,10 +1,12 @@
 use super::*;
 use crate::harness::Harness;
+use crate::inputproto::InputSource;
 use reprisekit::interface::Interface;
 
 const CTRL: u32 = 29;
 const ALT: u32 = 56;
 const DELETE: u32 = 111;
+const END: u32 = 107;
 const ESC: u32 = 1;
 const A: u32 = 30;
 
@@ -72,6 +74,56 @@ fn ctrl_alt_delete_covers_every_output_takes_the_keys_and_escape_gives_them_back
         [(A, true), (A, false)],
         "the window hears A again"
     );
+}
+
+#[test]
+fn ctrl_alt_end_opens_the_page_from_a_remote_client_only() {
+    let mut h = Harness::new();
+    h.output("TEST-1", 1024, 768);
+    let mut c = h.connect();
+    h.map_toplevel(&mut c, "app", 300, 200);
+    ctrl_alt_end(&mut h, InputSource::Physical);
+    assert!(
+        !h.state.security.is_open(),
+        "the computer's own Ctrl+Alt+End"
+    );
+    h.roundtrip(&mut c);
+    assert!(
+        c.side.keys.contains(&(END, true)),
+        "the window hears the computer's End"
+    );
+    ctrl_alt_end(&mut h, InputSource::App);
+    assert!(!h.state.security.is_open(), "a program's Ctrl+Alt+End");
+    ctrl_alt_end(&mut h, InputSource::Remote);
+    assert!(h.state.security.is_open(), "a remote client's Ctrl+Alt+End");
+}
+
+#[test]
+fn ctrl_alt_end_from_a_remote_client_opens_the_page_in_lock_mode() {
+    let (mut h, _portal, _lock) = crate::console::tests::in_lock_mode();
+    ctrl_alt_end(&mut h, InputSource::Remote);
+    assert!(h.state.security.is_open());
+}
+
+/// Ctrl+Alt+End pressed and released as input from `source`.
+fn ctrl_alt_end(h: &mut Harness, source: InputSource) {
+    let keys = [
+        (CTRL, true),
+        (ALT, true),
+        (END, true),
+        (END, false),
+        (ALT, false),
+        (CTRL, false),
+    ];
+    for (code, pressed) in keys {
+        h.from(source, |s| {
+            s.handle_key(
+                (code + 8).into(),
+                pressed,
+                smithay::backend::input::InputTime::now(),
+            )
+        });
+    }
 }
 
 #[test]

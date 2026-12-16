@@ -31,6 +31,8 @@ Useful `xfreerdp3` options:
 - `/dynamic-resolution` resizes the client's screen with its window in lock mode.
 - `/sound:latency:20` lowers sound delay.
 
+The client's own computer usually keeps Ctrl+Alt+Delete for itself. Ctrl+Alt+End from a client opens the security page instead, whichever chord the `security` bind uses, unless you bound Ctrl+Alt+End to something else.
+
 On your first connection, compare the certificate fingerprint with Settings > Remote Desktop before accepting it. The certificate has a P-384 key. A certificate with a weaker key, such as the P-256 one earlier versions made, is replaced when the server next starts, so clients ask once to accept the new certificate.
 
 `mstsc` offers NLA and TLS. Two routes work:
