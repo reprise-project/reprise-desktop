@@ -2571,6 +2571,20 @@ fn the_lined_page_keeps_whole_pixels_at_every_size() {
     assert_eq!(cache.get("text-plain", 96), centred(96, &TEXT_48, 2));
 }
 
+#[test]
+fn a_thumbnail_tile_takes_the_256_px_page_shrunk_at_scale_1_and_2() {
+    use crate::art::icons::TEXT_256;
+    use crate::controls::shellview::THUMB_INNER;
+    let mut cache = IconCache::new(IconTheme::load("none", &[]));
+    for dpx in [THUMB_INNER, THUMB_INNER * 2] {
+        assert_eq!(
+            cache.get("text-plain", dpx as i32),
+            Some(TEXT_256.canvas().resample_box(dpx, dpx)),
+            "the 256 px page shrunk to {dpx}"
+        );
+    }
+}
+
 /// Back, Forward, Up and the program icon keep the theme's PNG where it is as big as the slot's
 /// device px, else take Reprise's drawing at that size.
 #[test]
