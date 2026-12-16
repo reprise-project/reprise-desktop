@@ -249,7 +249,8 @@ pub fn on_canvas<'a>(
     s: i32,
 ) -> Grounded<'a> {
     let (w, h) = icon.device_size();
-    let p = canvas.get(x + w as i32 / 2, y + h as i32 / 2);
+    let cs = canvas.scale().max(1);
+    let p = canvas.get(x + w as i32 / cs / 2, y + h as i32 / cs / 2);
     if p >> 24 != 0xFF {
         return Grounded::Kept(icon);
     }

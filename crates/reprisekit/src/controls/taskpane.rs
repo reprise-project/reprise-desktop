@@ -548,7 +548,10 @@ pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, tp: &TaskPane, lay: 
                     if let Some(icon) = &row.icon {
                         let slot = lay.icon * s;
                         let (w, h) = (icon.width as i32, icon.height as i32);
-                        c.blit_over(rr.x * s + (slot - w) / 2, rr.y * s + (slot - h) / 2, icon);
+                        let at = (rr.x * s + (slot - w) / 2, rr.y * s + (slot - h) / 2);
+                        let ink = look::link_ink(p, row.enabled, false);
+                        let icon = crate::icon::on_canvas(icon, c, at, ink, s);
+                        c.blit_over(at.0, at.1, &icon);
                     }
                     let tx = rr.x + lay.icon + ICON_GAP + lay.text_dx;
                     let tw = (text_right(body.x, body.width) - tx).max(1);
@@ -1302,6 +1305,72 @@ mod tests {
         );
         assert!(at(200).all(|icon| icon == 32), "32 px at 200%");
         crate::pins::check("controls/taskpane_icons_200", &hashes);
+    }
+
+    /// A one-grey theme picture beside a link on a dark pane (dark Blue, dark Glass, High
+    /// Contrast Black) takes the link's ink, at scale 1 and 2.
+    #[test]
+    fn a_dark_symbolic_icon_takes_the_link_ink_on_a_dark_pane() {
+        use crate::icon::testing::{dark_glyph, drawn_contrast};
+        use crate::interface::Interface;
+        crate::pins::fonts();
+        let dark = crate::glass::Settings {
+            mode: crate::glass::Mode::Dark,
+            ..Default::default()
+        };
+        let looks = [
+            (
+                "blue dark",
+                crate::interfaces::blue_theme_in(crate::blue::Variant::Blue, true),
+            ),
+            (
+                "glass dark",
+                crate::interfaces::theme_with(Interface::Glass, Default::default(), false, &dark),
+            ),
+            (
+                "hc black",
+                Theme {
+                    colors: crate::schemes::scheme("High Contrast Black").unwrap(),
+                    ..Theme::default()
+                },
+            ),
+        ];
+        let mut got = Vec::new();
+        for (name, base) in looks {
+            let text = TextRenderer::load(&base.fonts);
+            let (px, cm) = (base.fonts.size_px, base.controls());
+            let r = Rect::new(0, 0, 200, 120);
+            for s in [1, 2] {
+                let theme = base.scaled(s);
+                let drawn = |icon: Canvas| {
+                    let tp = TaskPane {
+                        sections: vec![Section::links(
+                            "File and Folder Tasks",
+                            vec![Row::new("Rename this folder", Some(icon))],
+                        )],
+                        ..Default::default()
+                    };
+                    let lay = layout(&tp, &text, px, r, &cm);
+                    let mut c = Canvas::new((r.width * s) as u32, (r.height * s) as u32);
+                    draw(
+                        &mut c,
+                        &text,
+                        &theme.paint(),
+                        &tp,
+                        &lay,
+                        theme.fonts.size_px,
+                    );
+                    c
+                };
+                let side = (icon_px(base.text) * s) as u32;
+                let before = drawn(Canvas::new(side, side));
+                let after = drawn(dark_glyph(side as i32, 1));
+                let k = drawn_contrast(&before, &after);
+                assert!(k >= 3.0, "{name} @{s}: reads at {k:.2}:1");
+                got.push((format!("{name} {s}"), crate::pins::fnv(&after)));
+            }
+        }
+        crate::pins::check("controls/taskpane_dark_icon", &got);
     }
 
     fn link_text(tp: &TaskPane, i: usize, j: usize) -> &str {

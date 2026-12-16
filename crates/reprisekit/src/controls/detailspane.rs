@@ -163,7 +163,7 @@ pub fn hit(lay: &Layout, x: i32, y: i32) -> Hit {
 }
 
 /// The backdrop (the look's, else the face colour under a shadow line), the icon centred in its
-/// box, the title in window text, the subtitle and names in the look's label ink (grey text
+/// box (through [`crate::icon::on_canvas`] in window text), the title in window text, the subtitle and names in the look's label ink (grey text
 /// without one) and the values in its value ink (window text without one).
 pub fn draw(
     c: &mut Canvas,
@@ -193,7 +193,9 @@ pub fn draw(
         if let Some(ic) = &f.icon {
             let r = lay.icon.scaled(s);
             let (w, h) = (ic.width as i32, ic.height as i32);
-            c.blit_over(r.x + (r.width - w) / 2, r.y + (r.height - h) / 2, ic);
+            let at = (r.x + (r.width - w) / 2, r.y + (r.height - h) / 2);
+            let ic = crate::icon::on_canvas(ic, c, at, cs.window_text, s);
+            c.blit_over(at.0, at.1, &ic);
         }
         // Text set at a scaled size can run a px or two past its 100% measure: each box takes
         // the gap after it (before it, for a name ending at its column's edge) as slack.

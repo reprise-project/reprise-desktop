@@ -1,0 +1,12 @@
+glass dark large 1 85b07b60fc5082b2
+glass dark small 1 134848a6c80f6f86
+glass dark greyed 1 0913152518f501a6
+glass dark large 2 5be9a31b5aa9d986
+glass dark small 2 b7f17a668f56f29e
+glass dark greyed 2 44192f41b1f24822
+hc black large 1 88966af45774de3d
+hc black small 1 8f1ae0416840594d
+hc black greyed 1 ec4bd6f227eba52d
+hc black large 2 0ab332779577070c
+hc black small 2 b7b45050bddbfb0c
+hc black greyed 2 71d45a1598bf15e4

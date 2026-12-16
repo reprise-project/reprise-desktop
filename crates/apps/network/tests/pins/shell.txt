@@ -8,13 +8,13 @@ none Light 2 458d37662c18bec5
 command hot Light 2 5ef03b28aeb8e2d3
 folded Light 2 0783b75c46291c21
 search Light 2 5bb6b644369895e1
-selected Dark 1 0724199f835c2423
+selected Dark 1 baf55509dadb1d1e
 none Dark 1 4979dbb7e087c4ee
-command hot Dark 1 4a17e9dbc40c400f
-folded Dark 1 0ea8faf750b3454b
+command hot Dark 1 154e04bdbac0a796
+folded Dark 1 34937431d33ba8aa
 search Dark 1 b1fd233240ee87f8
-selected Dark 2 2e0e023a9dcf9420
+selected Dark 2 d863e79c27017838
 none Dark 2 eb263c6f248b1d6b
-command hot Dark 2 c19a47fb50b30ccb
-folded Dark 2 3a0a3b71d90e282d
+command hot Dark 2 bd5ad28b03ed4b5b
+folded Dark 2 f129a3aa23c2dccd
 search Dark 2 07d54ac02301d492
