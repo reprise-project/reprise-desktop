@@ -70,8 +70,8 @@ fn every_bind_names_a_control_on_exactly_one_page() {
 
 /// Every page's text fits its rects under each interface, in Tahoma and in DejaVu Sans, the
 /// default family's second face, at each text size, Remote Desktop also as the login manager
-/// lays it out and the reduce motion notes showing. Buttons do not widen, so each button's
-/// label must fit with room for the focus rect.
+/// lays it out, Login Manager naming another display manager and the reduce motion notes
+/// showing. Buttons do not widen, so each button's label must fit with room for the focus rect.
 #[test]
 fn every_page_fits_its_text_under_every_interface() {
     let pages = |i: reprisekit::interface::Interface| {
@@ -83,6 +83,9 @@ fn every_page_fits_its_text_under_every_interface() {
         forms.push(("Remote Desktop, managed".into(), managed));
         let region = crate::regionpage::filled(Area::MIN);
         forms.push(("Region and Language, filled".into(), region));
+        let mut login = sheet.pages[Page::LoginManager.index()].clone();
+        super::login::show_other_manager(&mut login, Some("plasmalogin"));
+        forms.push(("Login Manager, another display manager".into(), login));
         let still = with(&Settings {
             interface: i.as_str().into(),
             reduce_motion: true,

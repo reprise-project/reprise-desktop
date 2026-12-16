@@ -1,7 +1,7 @@
 //! The Login Manager page: the login screen and remote logins, held in the machine settings
 //! (`repriselogin::machine`) rather than in `config.toml`.
 
-use super::{Area, GX, combo_of, edit, group, spin};
+use super::{Area, GX, X, combo_of, edit, group, spin};
 use crate::appearancepage;
 use crate::model::Label;
 use reprisekit::blue;
@@ -31,6 +31,7 @@ pub const LOGIN_BROWSE: &str = "login_browse";
 pub const LOGIN_SCREENS: &str = "login_screens";
 pub const LOGIN_USE_DISPLAYS: &str = "login_use_displays";
 pub const LOGIN_RESET_DISPLAYS: &str = "login_reset_displays";
+pub const LOGIN_OTHER_MANAGER: &str = "login_other_manager";
 
 /// What the fingerprint field shows while the Remote Desktop front has none to give.
 pub fn not_running() -> String {
@@ -114,6 +115,10 @@ const REMOTE_CONTROLS: [&str; 10] = [
 /// How far the Remote Logins group sits below where it would without the colour scheme,
 /// background and screen rows.
 const REMOTE_DY: i32 = 138;
+
+/// The row over the Login Screen group the note naming another display manager takes: the page
+/// is built with it, and the note gives it back while it draws nothing.
+const NOTE_H: i32 = LINE_H;
 
 const LABEL_W: i32 = 130;
 const COMBO_X: i32 = GX + LABEL_W + 4;
@@ -298,6 +303,18 @@ pub fn login_manager(a: Area) -> Form {
         )
         .read_only(),
     ]);
+    for it in &mut items {
+        it.rect.y += NOTE_H;
+    }
+    items.insert(
+        0,
+        Item::new(
+            LOGIN_OTHER_MANAGER,
+            Rect::new(X, 38, a.w, NOTE_H),
+            Control::Lines(Vec::new()),
+        )
+        .shrinks(),
+    );
     let mut page = Form::new(items);
     show_login(
         &mut page,
@@ -498,6 +515,19 @@ pub fn follow_login(page: &mut Form) {
     if let Some(it) = page.item_mut(LOGIN_GROUP_NOTE) {
         let blank = Item::new(LOGIN_GROUP_NOTE, it.rect, Control::Blank);
         *it = std::mem::replace(it, blank).enabled(on);
+    }
+}
+
+/// The note over the page while `manager`, another display manager than Reprise's login, shows
+/// the login screen; none while Reprise's does.
+pub fn show_other_manager(page: &mut Form, manager: Option<&str>) {
+    match manager {
+        Some(m) => page.set_note(
+            LOGIN_OTHER_MANAGER,
+            tr!("pages-login-other-manager", manager = m),
+            Some(tr!("pages-login-other-manager-short", manager = m)),
+        ),
+        None => page.set_lines(LOGIN_OTHER_MANAGER, &[]),
     }
 }
 

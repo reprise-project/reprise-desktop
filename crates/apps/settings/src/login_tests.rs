@@ -23,13 +23,14 @@ fn tmp(tag: &str) -> PathBuf {
     p
 }
 
-/// The app on a config of its own, its machine settings read from `dir`'s `login.toml` and its
-/// fingerprint from `dir`'s `fingerprint`.
+/// The app on a config of its own, its machine settings read from `dir`'s `login.toml`, its
+/// fingerprint from `dir`'s `fingerprint` and its enabled units from `dir`'s `units`.
 fn app(dir: &Path) -> SettingsApp {
     let mut a = SettingsApp::open(dir.join("config.toml"), "us".into());
     a.login_files = loginhost::Files {
         config: dir.join("login.toml"),
         fingerprint: dir.join("fingerprint"),
+        units: Some(dir.join("units")),
     };
     a
 }
@@ -1528,4 +1529,60 @@ fn the_animate_box_reads_and_saves_the_login_screens_animation() {
         "on is the default: {}",
         sent[0]
     );
+}
+
+/// `dir`'s units folder with `display-manager.service` linked to `target`.
+fn display_manager(dir: &Path, target: &str) {
+    let units = dir.join("units");
+    std::fs::create_dir_all(&units).expect("units dir");
+    std::os::unix::fs::symlink(target, units.join("display-manager.service")).expect("link");
+}
+
+#[test]
+fn the_display_manager_is_read_off_the_alias_link() {
+    let dir = tmp("alias-link");
+    let units = dir.join("units");
+    assert_eq!(loginhost::other_manager(&units), None, "no units folder");
+    display_manager(&dir, "/usr/lib/systemd/system/sddm.service");
+    assert_eq!(loginhost::other_manager(&units).as_deref(), Some("sddm"));
+    std::fs::remove_file(units.join("display-manager.service")).expect("unlink");
+    display_manager(&dir, "../../../lib/systemd/system/gdm3.service");
+    assert_eq!(loginhost::other_manager(&units).as_deref(), Some("gdm3"));
+    std::fs::remove_file(units.join("display-manager.service")).expect("unlink");
+    display_manager(&dir, "/usr/lib/systemd/system/reprise-login.service");
+    assert_eq!(loginhost::other_manager(&units), None, "Reprise's login");
+    std::fs::remove_file(units.join("display-manager.service")).expect("unlink");
+    display_manager(&dir, "/dev/null");
+    assert_eq!(loginhost::other_manager(&units), None, "a masked alias");
+    std::fs::remove_file(units.join("display-manager.service")).expect("unlink");
+    display_manager(&dir, "/etc/systemd-mutable/display-manager.service");
+    assert_eq!(
+        loginhost::other_manager(&units),
+        None,
+        "a unit named as the alias"
+    );
+}
+
+#[test]
+fn another_display_manager_is_named_over_the_page_whose_controls_stay_live() {
+    let dir = tmp("other-manager");
+    display_manager(&dir, "/usr/lib/systemd/system/sddm.service");
+    let mut a = app(&dir);
+    open_login(&mut a);
+    assert_eq!(
+        lines(login(&a), pages::LOGIN_OTHER_MANAGER),
+        [
+            "sddm runs the login screen. These settings take effect once Reprise's login screen is in use."
+        ]
+    );
+    assert!(lit(login(&a), "login_animation"), "the page stays live");
+}
+
+#[test]
+fn reprise_login_in_use_leaves_no_note() {
+    let dir = tmp("own-manager");
+    display_manager(&dir, "/usr/lib/systemd/system/reprise-login.service");
+    let mut a = app(&dir);
+    open_login(&mut a);
+    assert!(lines(login(&a), pages::LOGIN_OTHER_MANAGER).is_empty());
 }

@@ -25,12 +25,18 @@ const PKEXEC: &str = "/usr/bin/pkexec";
 const POLL: Duration = Duration::from_secs(2);
 /// How often a save looks whether pkexec has exited.
 const EXIT_POLL: Duration = Duration::from_millis(50);
+/// Where systemd keeps the units an admin enables, `display-manager.service` among them.
+const UNITS: &str = "/etc/systemd/system";
+/// Reprise's login manager's unit, less `.service`.
+const LOGIN_UNIT: &str = "reprise-login";
 
 /// The files the page reads.
 #[derive(Clone, Debug)]
 pub(crate) struct Files {
     pub(crate) config: PathBuf,
     pub(crate) fingerprint: PathBuf,
+    /// systemd's folder of enabled units, which names the display manager; none under test.
+    pub(crate) units: Option<PathBuf>,
 }
 
 impl Default for Files {
@@ -38,8 +44,22 @@ impl Default for Files {
         Files {
             config: MACHINE_CONFIG.into(),
             fingerprint: FINGERPRINT.into(),
+            units: (!cfg!(test)).then(|| UNITS.into()),
         }
     }
+}
+
+/// The display manager `units` enables when it is not Reprise's login: the unit the
+/// `display-manager.service` alias links to, less `.service`. None when none is enabled, the alias
+/// is masked (linked to /dev/null) or links to a unit file of its own name, which names nothing.
+pub(crate) fn other_manager(units: &Path) -> Option<String> {
+    let target = std::fs::read_link(units.join("display-manager.service")).ok()?;
+    let unit = target.file_name()?.to_str()?;
+    if target == Path::new("/dev/null") || unit == "display-manager.service" {
+        return None;
+    }
+    let name = unit.strip_suffix(".service").unwrap_or(unit);
+    (name != LOGIN_UNIT).then(|| name.to_string())
 }
 
 /// The machine settings as read and as the page has them; `users` are those it offers for
@@ -49,6 +69,8 @@ pub(crate) struct Login {
     pub(crate) want: MachineConfig,
     users: Vec<String>,
     fingerprint: Option<pages::Prints>,
+    /// The display manager in use when it is not Reprise's login.
+    other_manager: Option<String>,
     /// A picture browsed for the background, sent with the next save.
     pub(crate) picked: Option<PathBuf>,
 }
@@ -359,6 +381,7 @@ impl SettingsApp {
             loaded,
             users: Vec::new(),
             fingerprint: fingerprint(&self.login_files.fingerprint),
+            other_manager: self.login_files.units.as_deref().and_then(other_manager),
             picked: None,
         });
         self.show_login();
@@ -431,13 +454,15 @@ impl SettingsApp {
             return;
         };
         let picked = l.picked_name();
+        let page = &mut self.sheet.pages[Page::LoginManager.index()];
         pages::show_login(
-            &mut self.sheet.pages[Page::LoginManager.index()],
+            page,
             &l.want,
             &l.users,
             l.fingerprint.as_ref(),
             l.picture(picked.as_deref()),
         );
+        pages::show_other_manager(page, l.other_manager.as_deref());
     }
 
     pub(crate) fn login_dirty(&self) -> bool {
