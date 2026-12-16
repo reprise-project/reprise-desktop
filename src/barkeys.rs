@@ -738,6 +738,42 @@ mod tests {
         );
     }
 
+    #[test]
+    fn close_from_a_jump_list_hands_the_keyboard_to_the_closing_window() {
+        use crate::menuview::MenuKind;
+        use crate::taskbar::JumpRow;
+        const KEY_COMPOSE: u32 = 127;
+        let mut config = crate::config::Config::default();
+        config.taskbar.pinned = true;
+        let mut h = crate::harness::Harness::with_config(config);
+        h.output("TEST-1", 1024, 768);
+        let mut c = h.connect();
+        let [a, _, top] =
+            ["test.a", "test.b", "test.c"].map(|app| h.map_toplevel(&mut c, app, 300, 200));
+        h.roundtrip(&mut c);
+        assert_eq!(h.state.focused, Some(top.id));
+        let tree = h.state.bars[0].tree;
+        let i = (h.state.bars[0].slots.iter())
+            .position(|s| s.windows.contains(&a.id))
+            .expect("its button");
+        h.state.focus_bar_item(tree, TaskbarHit::Task(i));
+        h.key(KEY_COMPOSE, true);
+        h.key(KEY_COMPOSE, false);
+        h.dispatch();
+        let close = match &h.state.menus[0].kind {
+            MenuKind::JumpList { rows, .. } => rows.iter().position(|r| *r == Some(JumpRow::Close)),
+            _ => None,
+        };
+        h.state
+            .menu_activate(0, close.expect("the jump list's Close"));
+        assert!(h.state.bar_shared.keys.is_none(), "the bar lets go");
+        assert_eq!(
+            h.state.focused,
+            Some(a.id),
+            "the closing window has the keys"
+        );
+    }
+
     /// Shift+F10 on the item the bar's keyboard is on.
     fn shift_f10(h: &mut crate::harness::Harness) {
         const KEY_F10: u32 = 68;
