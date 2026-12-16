@@ -311,6 +311,12 @@ impl Turns {
         self.heard(None, false);
     }
 
+    /// A program acted with no input of the user's, as a close a script sends through a taskbar
+    /// protocol or Reprise's bus: the user's next input is a turn wherever it goes.
+    pub fn acted_outside(&mut self) {
+        self.last = None;
+    }
+
     pub fn mark(&self) -> Mark {
         Mark {
             count: self.count,

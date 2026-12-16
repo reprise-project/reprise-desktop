@@ -1070,6 +1070,9 @@ impl State {
             .map(|w| w.id)
             .collect();
         self.owners_last(&mut shown);
+        if !shown.is_empty() {
+            self.turns.acted_outside();
+        }
         for &w in &shown {
             self.end_task_ask(w, caller);
         }
@@ -1146,9 +1149,13 @@ impl State {
                 self.activate_listed(w);
                 self.set_maximized(w, true);
             }
-            WindowAct::Close => self.close_from_outside(&[w]),
+            WindowAct::Close => {
+                self.turns.acted_outside();
+                self.close_from_outside(&[w]);
+            }
             // The windows `w` owns first, as [`State::end_task_windows`] orders them.
             WindowAct::EndTask => {
+                self.turns.acted_outside();
                 for x in self.owned_by_own_process(w).into_iter().chain([w]) {
                     self.end_task_ask(x, caller);
                 }
