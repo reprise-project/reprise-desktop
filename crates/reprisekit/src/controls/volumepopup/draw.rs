@@ -10,7 +10,7 @@ use crate::look::widgets::{
 use crate::pointer::Interaction;
 use crate::raster::{Canvas, Rect};
 use crate::shape::Glyph;
-use crate::text::{Align, DialogFont, TextRenderer};
+use crate::text::{Align, Cut, DialogFont, TextRenderer};
 use crate::textedit::Caret;
 use crate::theme::Theme;
 
@@ -67,9 +67,20 @@ pub fn draw(
     if let Some(d) = lay.divider {
         c.etched_vline_t(d.x, d.y, d.bottom(), cs, 1);
     }
+    let live_program = |col: &Column| col.key.is_some() && col.volume.enabled;
+    let names: Vec<(&str, i32)> = (vp.columns.iter().zip(&lay.columns))
+        .filter_map(|(col, cl)| Some((col, cl.as_ref()?)))
+        .filter(|(col, _)| live_program(col))
+        .map(|(col, cl)| {
+            let room = name_room(text.line_box(cl.label, false, px));
+            (col.label.as_str(), room)
+        })
+        .collect();
+    let mut names = text.ellipsize_apart(&names, false, px).into_iter();
     for (i, (col, cl)) in vp.columns.iter().zip(&lay.columns).enumerate() {
         if let Some(cl) = cl {
-            draw_column(c, text, p, vp, i, col, cl, px);
+            let name = live_program(col).then(|| names.next()).flatten();
+            draw_column(c, text, p, vp, i, col, cl, name, px);
         }
     }
     if let Some(bar) = lay.bar {
@@ -174,6 +185,7 @@ pub(super) fn level_text(col: &Column) -> String {
     tr!("volumepopup-level", percent = percent)
 }
 
+/// Column `i`, a live program's `name` cut to its row.
 #[expect(clippy::too_many_arguments)]
 pub(super) fn draw_column(
     c: &mut Canvas,
@@ -183,6 +195,7 @@ pub(super) fn draw_column(
     i: usize,
     col: &Column,
     cl: &ColumnLayout,
+    name: Option<Cut>,
     px: u32,
 ) {
     let cs = p.cs;
@@ -211,7 +224,7 @@ pub(super) fn draw_column(
         );
     } else {
         // A program's name is plain text: an `&` in it is no access key.
-        let name = text.ellipsize(&col.label, name_room(label), false, px);
+        let name = name.unwrap_or_else(|| text.ellipsize(&col.label, name_room(label), false, px));
         text.pinned(name.lang).draw(
             c,
             label,

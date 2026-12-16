@@ -423,6 +423,13 @@ fn cluster_floor(text: &str, end: usize) -> usize {
         .unwrap_or(0)
 }
 
+/// The byte length of the start `a` and `b` share, whole chars.
+fn shared_start(a: &str, b: &str) -> usize {
+    (a.char_indices().zip(b.chars()))
+        .find(|((_, x), y)| x != y)
+        .map_or(a.len().min(b.len()), |((i, _), _)| i)
+}
+
 /// What one glyph draws: a char, a CJK char of a string guessed to be in a [`Lang`], an emoji
 /// sequence the emoji face draws whole, as that glyph, or a glyph a run shaped to in the face in
 /// its slot ([`shape::Shapers`]).
@@ -2297,6 +2304,62 @@ impl TextRenderer {
             size_px,
         );
         format!("...{end}").into()
+    }
+
+    /// Each of `labels`, a text and its width, cut as [`TextRenderer::ellipsize`] cuts it unless
+    /// another of them would cut to the same text. Then the start they share gives way: the cut
+    /// keeps what follows it ("speech-d...espeak-ng"), or, when that does not fit, starts there
+    /// ("...espeak-ng: pl..."). Side-by-side names stay told apart.
+    pub fn ellipsize_apart<'t>(
+        &self,
+        labels: &[(&'t str, i32)],
+        bold: bool,
+        size_px: u32,
+    ) -> Vec<Cut<'t>> {
+        let ends: Vec<Cut<'t>> = (labels.iter())
+            .map(|&(text, width)| self.ellipsize(text, width, bold, size_px))
+            .collect();
+        let apart = |i: usize| {
+            let (text, width) = labels[i];
+            let cut = matches!(ends[i].text, std::borrow::Cow::Owned(_));
+            let shared = (0..labels.len())
+                .filter(|&j| cut && labels[j].0 != text && ends[j].text == ends[i].text)
+                .map(|j| shared_start(text, labels[j].0))
+                .max()?;
+            self.ellipsize_from(text, cluster_floor(text, shared), width, bold, size_px)
+        };
+        (0..labels.len())
+            .map(|i| apart(i).unwrap_or_else(|| ends[i].clone()))
+            .collect()
+    }
+
+    /// `text` cut to fit `width` showing its part from byte `at` on: whole after a start cut with
+    /// "...", else cut itself and led by "...". None when nothing follows `at` or "..." fills
+    /// `width`.
+    fn ellipsize_from<'t>(
+        &self,
+        text: &'t str,
+        at: usize,
+        width: i32,
+        bold: bool,
+        size_px: u32,
+    ) -> Option<Cut<'t>> {
+        let tail = &text[at..];
+        let lang = self.lang_for(text);
+        let r = self.pinned(lang);
+        let room = width - r.measure("...", bold, size_px);
+        if tail.trim().is_empty() || room <= 0 {
+            return None;
+        }
+        let kept = self.ellipsize_showing_keeping(text, tail.len(), width, bold, size_px);
+        if let Some(cut) = kept.filter(|c| c.text.ends_with(&format!("...{tail}"))) {
+            return Some(cut);
+        }
+        let rest = r.ellipsized(tail.trim_start(), room, bold, size_px);
+        Some(Cut {
+            text: format!("...{rest}").into(),
+            lang,
+        })
     }
 
     /// Draw `text` aligned `align` in `rect`. Left-aligned, a first glyph that inks left of its pen
