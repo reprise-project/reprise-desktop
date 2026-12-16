@@ -5,9 +5,10 @@
 //! every file type with its program, a filter, and Change... and Restore Default. Defaults live in the mime-apps lists ([`reprisefs::props`]); edits wait in
 //! [`Defaults::edits`] until Apply and go to the user's `mimeapps.list`.
 
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
-use reprisefs::apps::AppEntry;
+use reprisefs::apps::{AppEntry, MimeDb};
 use reprisefs::mimetree::MimeTree;
 use reprisefs::props;
 use reprisekit::classic::widgets::{BUTTON_GAP, BUTTON_H, BUTTON_W};
@@ -370,27 +371,22 @@ impl Defaults {
             .map(|p| std::fs::read_to_string(p).unwrap_or_default())
             .collect();
         let globs = reprisefs::apps::mime_globs();
-        Defaults::new(
-            apps,
-            MimeTree::load(),
-            lists,
-            user,
-            &globs.extensions(),
-            &|m| globs.description(m),
-        )
+        Defaults::new(apps, MimeTree::load(), lists, user, &globs, &|m| {
+            globs.description(m)
+        })
     }
 
     /// The page over `apps` and `lists` (in lookup order, the user's at
-    /// `user`): `ext` and `describe` name each type.
+    /// `user`): `globs` gives each type's extension, `describe` its name.
     pub fn new(
         apps: Vec<AppEntry>,
         tree: MimeTree,
         lists: Vec<String>,
         user: usize,
-        ext: &std::collections::HashMap<String, String>,
+        globs: &MimeDb,
         describe: &dyn Fn(&str) -> Option<String>,
     ) -> Defaults {
-        let types = file_types(&apps, &lists, ext, describe);
+        let types = file_types(&apps, &lists, globs, describe);
         let terminals = terminals(&apps);
         let mut d = Defaults {
             loaded: lists.get(user).cloned().unwrap_or_default(),
@@ -636,13 +632,15 @@ fn terminals(apps: &[AppEntry]) -> Vec<Terminal> {
 /// The types the list shows: every type a shown program declares or a
 /// list names a default for, but the URL schemes (the combos have those)
 /// and the media kinds `x-content/*`, by extension, then the types with
-/// none by name.
+/// none by name. Types sharing an extension show as the one a file with it
+/// has (`MimeDb::mime_of_name`, as Explorer opens it).
 fn file_types(
     apps: &[AppEntry],
     lists: &[String],
-    ext: &std::collections::HashMap<String, String>,
+    globs: &MimeDb,
     describe: &dyn Fn(&str) -> Option<String>,
 ) -> Vec<FileType> {
+    let ext = globs.extensions();
     let declared = apps
         .iter()
         .filter(|a| a.shown)
@@ -664,6 +662,27 @@ fn file_types(
             mime,
         })
         .collect();
+    let mut by_ext: HashMap<&str, Vec<&str>> = HashMap::new();
+    for t in &out {
+        if let Some(e) = &t.ext {
+            by_ext.entry(e).or_default().push(&t.mime);
+        }
+    }
+    let folded: HashSet<String> = (by_ext.into_iter())
+        .filter(|(_, mimes)| mimes.len() > 1)
+        .filter_map(|(e, mimes)| {
+            let opened = globs.mime_of_name(&format!("file{e}"))?;
+            let others = mimes
+                .iter()
+                .filter(|m| **m != opened)
+                .map(|m| m.to_string());
+            mimes
+                .contains(&opened.as_str())
+                .then(|| others.collect::<Vec<_>>())
+        })
+        .flatten()
+        .collect();
+    out.retain(|t| !folded.contains(&t.mime));
     out.sort_by(|a, b| {
         (a.ext.is_none(), a.ext.as_ref().unwrap_or(&a.mime))
             .cmp(&(b.ext.is_none(), b.ext.as_ref().unwrap_or(&b.mime)))
@@ -772,7 +791,6 @@ pub fn picked<'a>(lv: &ListView<IconRows>, d: &'a Defaults) -> Option<&'a FileTy
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use std::collections::HashMap;
 
     pub(crate) fn app(
         id: &str,
@@ -849,16 +867,13 @@ pub(crate) mod tests {
                     x-scheme-handler/http=chromium.desktop\n";
         let desktop =
             "[Default Applications]\ntext/plain=notepad.desktop\nimage/png=gone.desktop\n";
-        let ext: HashMap<String, String> = [("text/plain", ".txt"), ("text/x-rust", ".rs")]
-            .iter()
-            .map(|(m, e)| (m.to_string(), e.to_string()))
-            .collect();
+        let globs = MimeDb::parse(["50:text/plain:*.txt\n50:text/x-rust:*.rs\n"]);
         Defaults::new(
             apps,
             MimeTree::default(),
             vec![String::new(), user.into(), desktop.into()],
             1,
-            &ext,
+            &globs,
             &|m| (m == "text/plain").then(|| "Plain text document".to_string()),
         )
     }
@@ -961,7 +976,7 @@ pub(crate) mod tests {
             MimeTree::default(),
             lists,
             1,
-            &HashMap::new(),
+            &MimeDb::empty(),
             &|_| None,
         );
         let (rows, _) = d.kind_rows(kind("dp_photos"));
@@ -1007,7 +1022,7 @@ pub(crate) mod tests {
             MimeTree::default(),
             lists,
             1,
-            &HashMap::new(),
+            &MimeDb::empty(),
             &|_| None,
         );
         let (rows, at) = d.kind_rows(kind("dp_documents"));
@@ -1048,7 +1063,7 @@ pub(crate) mod tests {
             MimeTree::default(),
             lists,
             1,
-            &HashMap::new(),
+            &MimeDb::empty(),
             &|_| None,
         );
         let (rows, at) = d.kind_rows(kind("dp_documents"));
@@ -1204,6 +1219,48 @@ pub(crate) mod tests {
         assert_eq!(d.type_at(0).map(|t| t.mime.as_str()), Some("text/x-rust"));
         d.set_filter("");
         assert_eq!(d.shown.len(), 5);
+    }
+
+    #[test]
+    fn types_sharing_an_extension_show_as_the_one_a_file_with_it_opens_as() {
+        let globs = MimeDb::parse(["50:application/x-iso9660-appimage:*.appimage\n\
+             60:application/vnd.appimage:*.appimage\n\
+             50:text/plain:*.txt\n"]);
+        let installer = app(
+            "installer.desktop",
+            "Package Installer",
+            "installer %f",
+            &[
+                "application/x-iso9660-appimage",
+                "application/vnd.appimage",
+                "text/plain",
+            ],
+            &[],
+        );
+        let d = Defaults::new(
+            vec![installer],
+            MimeTree::default(),
+            vec![String::new()],
+            0,
+            &globs,
+            &|_| Some("AppImage application bundle".into()),
+        );
+        let rows: Vec<(&str, Option<&str>)> = (d.types.iter())
+            .map(|t| (t.mime.as_str(), t.ext.as_deref()))
+            .collect();
+        assert_eq!(
+            rows,
+            [
+                ("application/vnd.appimage", Some(".appimage")),
+                ("text/plain", Some(".txt")),
+            ],
+            "one .appimage row, the heavier glob's type"
+        );
+        assert_eq!(
+            globs.mime_of_name("Tool.AppImage").as_deref(),
+            Some(rows[0].0),
+            "the row is the type a double-click opens"
+        );
     }
 
     fn drawn(dropped: bool) -> (reprisekit::raster::Canvas, Rect, Rect) {
