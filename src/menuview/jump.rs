@@ -259,6 +259,7 @@ impl State {
                 }
             }
             JumpRow::Close => {
+                self.leave_bar_keys_for(&windows);
                 for w in windows {
                     self.close(w);
                 }
