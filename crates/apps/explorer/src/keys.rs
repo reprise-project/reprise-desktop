@@ -96,7 +96,10 @@ impl Explorer {
             self.sv.edit.is_some(),
         );
         let cmd = match self.focus == Focus::Tree && self.tree_off_view() {
-            true => crate::commands::on_node(cmd),
+            true => {
+                self.note_node_subject();
+                crate::commands::on_node(cmd)
+            }
             false => cmd,
         };
         if cmd != Command::Nothing {
@@ -326,8 +329,8 @@ impl Explorer {
                     (tl.body.x + 8, tl.body.y + below * tl.row_h)
                 })
                 .unwrap_or((tl.body.x + 8, tl.body.y + 8));
-            let menu = self.node_menu();
-            self.popup = Some(Popup::new(at, menu, ctx, true));
+            let (menu, waits) = self.node_menu(ctx);
+            self.popup = Some(Popup::new(at, menu, ctx, true).waiting(waits));
             return Reply::redraw();
         }
         let sl = self.view_layout(lay.view, ctx);

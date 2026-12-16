@@ -83,6 +83,13 @@ impl Explorer {
     /// drive stated again, and what answers within the listing wait shown. A drive whose stat is
     /// still out has a greyed row.
     pub(crate) fn send_rows(&mut self, ctx: &mut Ctx) -> Vec<SendToRow> {
+        let folder = self.picked().any(|(_, it)| it.is_folder());
+        self.send_rows_for(folder, ctx)
+    }
+
+    /// [`Explorer::send_rows`] for items among which a folder is, as `folder` says: Mail
+    /// Recipient greys.
+    pub(crate) fn send_rows_for(&mut self, folder: bool, ctx: &mut Ctx) -> Vec<SendToRow> {
         self.rescan_send_drives(ctx);
         if self.send.dirs_read.is_none() {
             let read = self.spawn_read(ctx, || {
@@ -96,7 +103,6 @@ impl Explorer {
         }
         let until = Instant::now() + self.list_wait();
         self.land_send_reads(Some(until), ctx);
-        let folder = self.picked().any(|(_, it)| it.is_folder());
         let mut rows = self.send.drives.send_to_rows(
             &self.send.dirs,
             folder,

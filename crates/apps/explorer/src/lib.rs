@@ -481,6 +481,9 @@ pub struct Explorer {
     pub paste: Option<fileops::PasteTo>,
     /// The folder or launcher the item menu was opened on, for its Paste.
     pub menu_paste: Option<fileops::PasteTo>,
+    /// The Folders tree node the tree menu opened on, or a file key was pressed on: a refill can
+    /// move the selection to its parent before the row is picked ([`Explorer::subject_folder`]).
+    pub node_subject: Option<Place>,
     /// Where an asked-for text paste goes ([`Explorer::paste_text`]).
     paste_field: Option<rename::PasteField>,
     /// Rename boxes opened so far.
@@ -1135,6 +1138,7 @@ impl Explorer {
             templates: Vec::new(),
             paste: None,
             menu_paste: None,
+            node_subject: None,
             paste_field: None,
             renames: 0,
             address_resets: 0,

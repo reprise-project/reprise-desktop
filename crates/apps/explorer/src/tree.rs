@@ -1,11 +1,17 @@
+use crate::fileops::PasteTo;
 use crate::foldertree::{self, Fill, Inputs, Kids};
+use crate::menus;
 use crate::place::Place;
 use crate::{Explorer, LIST_WAIT, TREE_WAIT};
-use repriseapp::Ctx;
+use repriseapp::iconjobs::IconWaits;
 use repriseapp::listjob::Job;
+use repriseapp::{Ctx, Reply};
+use reprisefs::itemmenu::Verb;
+use reprisefs::ops::DropOp;
+use reprisefs::sendto::SendTo;
 use reprisefs::subfolderwatch::SubfolderWatch;
 use reprisekit::controls::treeview::{self, TreeView};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 impl Explorer {
     /// The Folders tree, or under a look whose frame runs down under the client the navigation
@@ -380,15 +386,101 @@ impl Explorer {
         }
     }
 
-    /// The right-click menu of the selected node of the Folders tree.
-    pub fn node_menu(&self) -> crate::commands::Menu {
+    /// The right-click menu of the selected node of the Folders tree, and the Send To icons it
+    /// waits on: a plain folder's carries the file list's rows for it ([`menus::tree_folder_menu`]).
+    pub fn node_menu(&mut self, ctx: &mut Ctx) -> (crate::commands::Menu, IconWaits) {
+        self.note_node_subject();
         let (expanded, has_children) = (self.tree.selected.as_ref())
             .and_then(|p| self.tree.node(p))
             .map_or((false, false), |n| (n.expanded, n.has_children));
         let pinned =
             (self.node_pin_dir()).map(|dir| reprisefs::pins::is_pinned(&self.pinned(), &dir));
-        let folder = self.node_folder().is_some();
-        crate::menus::tree_menu(expanded, has_children, folder, self.node_is_bin(), pinned)
+        let mut waits = IconWaits::default();
+        let Some((dir, _)) = self.node_folder() else {
+            let bin = self.node_is_bin();
+            let menu = menus::tree_menu(expanded, has_children, bin, pinned);
+            return (menu, waits);
+        };
+        let send_to = self.build_node_send_to(&mut waits, ctx);
+        let state = menus::MenuState {
+            selection: 1,
+            can_paste: repriseapp::clipboard_has_files(),
+            can_paste_image: repriseapp::clipboard_has_image(),
+            pinned,
+            compress: self.node_zip_name(&dir, ctx),
+            no_bsdtar: !reprisefs::archive::has_bsdtar(),
+            local_paths: true,
+            ..Default::default()
+        };
+        let menu = menus::tree_folder_menu(expanded, has_children, &state, &send_to);
+        (menu, waits)
+    }
+
+    /// The zip Compress to makes of the node's folder `dir`, numbered past the names beside it;
+    /// None when its parent does not answer within the listing wait.
+    fn node_zip_name(&self, dir: &Path, ctx: &Ctx) -> Option<String> {
+        let paths = vec![dir.to_path_buf()];
+        let c = self.read_job(ctx, move || crate::extracting::zip_target(&paths));
+        let zip = c.ok().flatten()?.zip;
+        Some(zip.file_name()?.to_string_lossy().into_owned())
+    }
+
+    /// The tree folder menu's [`crate::commands::Command::Node`] row `verb` on the node's folder.
+    pub(crate) fn node_verb(&mut self, verb: Verb, ctx: &mut Ctx) -> Reply {
+        let Some((dir, _)) = self.subject_folder() else {
+            return Reply::none();
+        };
+        match verb {
+            Verb::OpenInNewTab => self.open_in_new_tab(Place::Folder(dir), ctx),
+            Verb::DiskUsage => crate::commands::disk_usage(dir),
+            Verb::Compress => self.zip_paths(vec![dir], ctx),
+            Verb::Paste => {
+                self.menu_paste = Some(PasteTo::Folder(dir));
+                self.begin_paste_on_item()
+            }
+            Verb::CopyAsPath => Reply {
+                copy: Some(reprisefs::ops::shell_paths([dir.as_path()])),
+                ..Reply::none()
+            },
+            Verb::CreateShortcut => match dir.parent().map(Path::to_path_buf) {
+                Some(parent) => {
+                    let shortcut = |_: &Path| Some(DropOp::Shortcut);
+                    self.put_all(&[dir], &parent, &shortcut, false, ctx)
+                }
+                None => Reply::none(),
+            },
+            _ => Reply::none(),
+        }
+    }
+
+    /// The tree folder menu's Send To row `i` on the node's folder.
+    pub(crate) fn node_send_to(&mut self, i: usize, ctx: &mut Ctx) -> Reply {
+        let Some((dir, _)) = self.subject_folder() else {
+            return Reply::none();
+        };
+        match self.send_to.get(i).map(|r| r.dest.clone()) {
+            Some(SendTo::Zip) => self.zip_paths(vec![dir], ctx),
+            // Greyed for a folder.
+            Some(SendTo::Mail) | None => Reply::none(),
+            Some(dest) => self.send_paths(dest, vec![dir], ctx),
+        }
+    }
+
+    /// Notes the selected node as the one the node commands act on.
+    pub(crate) fn note_node_subject(&mut self) {
+        self.node_subject = self.tree.selected.as_ref().and_then(|p| self.place_of(p));
+    }
+
+    /// Whether the selected node is still the one noted ([`Explorer::note_node_subject`]).
+    pub(crate) fn on_node_subject(&self) -> bool {
+        let place = self.tree.selected.as_ref().and_then(|p| self.place_of(p));
+        place.is_some() && place == self.node_subject
+    }
+
+    /// [`Explorer::node_folder`] while the noted node is still selected and its folder is there.
+    pub(crate) fn subject_folder(&self) -> Option<(PathBuf, String)> {
+        let folder = self.node_folder().filter(|_| self.on_node_subject())?;
+        folder.0.is_dir().then_some(folder)
     }
 
     pub fn node_is_bin(&self) -> bool {

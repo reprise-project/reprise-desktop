@@ -117,7 +117,7 @@ pub enum Command {
     ToggleToolbar(usize),
     ToggleNode,
     /// Go to the selected node of the Folders tree: the tree menu's
-    /// Explore and Open, which act on the node, not the view's selection.
+    /// Open, which acts on the node, not the view's selection.
     OpenNode,
     /// The tree menu's Cut, Copy, Delete and Properties: the node's own
     /// folder, never the view's selection.
@@ -127,6 +127,11 @@ pub enum Command {
     NodeProperties,
     /// The tree menu's Pin to Places (true) or Unpin from Places on the node's folder.
     NodePin(bool),
+    /// A row of the tree menu of a plain folder on the node's folder: Open in New Tab, Disk
+    /// Usage, Compress to, Paste, Copy as Path or Create Shortcut.
+    Node(reprisefs::itemmenu::Verb),
+    /// The tree menu's Send To row `i` on the node's folder.
+    NodeSendTo(usize),
     Refresh,
     GoTo(Place),
     Navigate(String),
@@ -376,6 +381,14 @@ fn address_allows(cmd: &Command) -> bool {
     )
 }
 
+/// Disk Usage on folder `dir`.
+pub(crate) fn disk_usage(dir: std::path::PathBuf) -> Reply {
+    Reply {
+        spawn: vec![vec!["reprise-diskusage".into(), dir.into()]],
+        ..Reply::none()
+    }
+}
+
 impl Explorer {
     /// Act on `cmd`. Everything that changes the model goes through here
     /// so the menus, the toolbar and the keys cannot drift apart.
@@ -514,16 +527,13 @@ impl Explorer {
                 Reply::none()
             }
             Command::NodePin(pin) => {
-                if let Some(dir) = self.node_pin_dir() {
+                if let Some(dir) = self.node_pin_dir().filter(|_| self.on_node_subject()) {
                     self.set_pinned(&dir, pin);
                 }
                 Reply::none()
             }
             Command::DiskUsage => match self.selected_folder().map(|it| it.path.clone()) {
-                Some(dir) => Reply {
-                    spawn: vec![vec!["reprise-diskusage".into(), dir.into()]],
-                    ..Reply::none()
-                },
+                Some(dir) => disk_usage(dir),
                 None => Reply::none(),
             },
             Command::OpenTerminalHere => match self.place.path() {
@@ -627,11 +637,13 @@ impl Explorer {
                 Some(place) if place != self.place => self.go(place, ctx),
                 _ => Reply::none(),
             },
-            Command::NodeCut | Command::NodeCopy => match self.node_folder() {
+            Command::Node(verb) => self.node_verb(verb, ctx),
+            Command::NodeSendTo(i) => self.node_send_to(i, ctx),
+            Command::NodeCut | Command::NodeCopy => match self.subject_folder() {
                 Some((path, _)) => self.clipboard_paths(cmd == Command::NodeCut, vec![path], ctx),
                 None => Reply::none(),
             },
-            Command::NodeDelete => match self.node_folder() {
+            Command::NodeDelete => match self.subject_folder() {
                 Some((path, name)) => {
                     let bins = reprisefs::trash::Bins::system();
                     let fate = bins
@@ -660,9 +672,9 @@ impl Explorer {
                 }
                 None => Reply::none(),
             },
-            Command::NodeProperties => match self.node_folder() {
+            Command::NodeProperties => match self.subject_folder() {
                 Some((path, name)) => self.open_properties(&path, &name, &name, ctx),
-                None if self.node_is_bin() => self.open_bin_props(ctx),
+                None if self.node_is_bin() && self.on_node_subject() => self.open_bin_props(ctx),
                 None => Reply::none(),
             },
             Command::SelectAll => {

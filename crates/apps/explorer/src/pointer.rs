@@ -659,8 +659,8 @@ impl Explorer {
             if let treeview::Hit::Row(i) = self.tree.hit(&tl, x, y) {
                 self.tree.select(i, &tl);
             }
-            let menu = self.node_menu();
-            self.popup = Some(Popup::new((x, y), menu, ctx, false));
+            let (menu, waits) = self.node_menu(ctx);
+            self.popup = Some(Popup::new((x, y), menu, ctx, false).waiting(waits));
             return Reply::redraw();
         }
         Reply::none()
