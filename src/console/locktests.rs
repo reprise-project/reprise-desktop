@@ -362,6 +362,41 @@ fn the_console_lock_notes_the_user_connected_remotely_while_lock_mode_lasts() {
 }
 
 #[test]
+fn the_console_lock_says_since_when_a_remote_client_holds_the_session() {
+    use crate::taskbar::{TEST_CLOCK, clock_now, short_date_text, time_text};
+    use reprisekit::logon::{RemoteSince, text::remote_in_use};
+    let (mut h, mut portal, lock) = in_lock_mode();
+    let began = clock_now();
+    let said = |h: &Harness| {
+        let l = h.state.lock.console.as_ref().expect("locked");
+        l.view.model.said()
+    };
+    let today = RemoteSince {
+        time: time_text(began),
+        date: None,
+    };
+    assert_eq!(said(&h), Some(remote_in_use(&today)));
+    TEST_CLOCK.set(began + 24 * 60 * 60);
+    crate::lockview::clock_ticked(&mut h.state);
+    let yesterday = RemoteSince {
+        date: Some(short_date_text(began)),
+        ..today
+    };
+    assert_eq!(
+        said(&h),
+        Some(remote_in_use(&yesterday)),
+        "a day on, the notice gives the date"
+    );
+    lock.object.destroy();
+    h.roundtrip(&mut portal);
+    assert_eq!(
+        said(&h),
+        Some(reprisekit::logon::text::locked_heading()),
+        "lock mode over, the lock is the computer's own"
+    );
+}
+
+#[test]
 fn a_physical_dead_key_never_combines_with_a_remote_key() {
     let mut config = Config::default();
     config.keyboard.layout = "us".into();

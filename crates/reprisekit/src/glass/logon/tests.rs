@@ -337,9 +337,16 @@ fn locked_states() -> Vec<(&'static str, Logon)> {
     arrow.focus = Part::Submit;
     let alone = Logon::locked(Interface::Glass, user.clone(), false, true);
     let powerless = Logon::locked(Interface::Glass, user, true, false);
+    let mut remote = rest.clone();
+    remote.remote_since = Some(remote_since(false));
+    let mut remote_caps = remote.clone();
+    remote_caps.remote_since = Some(remote_since(true));
+    remote_caps.caps_lock = true;
     vec![
         ("locked", rest),
         ("locked arrow focused", arrow),
+        ("locked remote", remote),
+        ("locked remote on another day with caps lock", remote_caps),
         ("locked typed with caps lock and badge", typed),
         ("locked failed", failed),
         ("locked busy", busy),
@@ -379,6 +386,50 @@ fn the_focused_arrow_wears_a_dotted_rectangle() {
             "@{s}: a dotted top edge, {dots} of {} px",
             ring.width
         );
+    }
+}
+
+/// `lines` hold the Caps Lock notice when it shows, then the remote notice whole: no line is cut.
+fn assert_whole(m: &Logon, lines: &[crate::text::Cut], what: &str) {
+    let caps = m.caps_lock.then(strings::caps_lock);
+    let want: Vec<String> = caps.into_iter().chain(m.remote_notice()).collect();
+    let got: Vec<&str> = lines.iter().map(|l| &*l.text).collect();
+    assert_eq!(got.join(" "), want.join(" "), "{what}: {got:?}");
+}
+
+fn remote_since(dated: bool) -> crate::logon::RemoteSince {
+    crate::logon::RemoteSince {
+        time: "18:27".into(),
+        date: dated.then(|| "12/15/2026".into()),
+    }
+}
+
+#[test]
+fn the_remote_lock_notice_fits_whole_under_caps_lock() {
+    let mut m = locked_states().remove(0).1;
+    for pct in [100, 125] {
+        for s in [1, 2] {
+            for (dated, caps) in [(false, false), (false, true), (true, false), (true, true)] {
+                m.remote_since = Some(remote_since(dated));
+                m.caps_lock = caps;
+                let theme = crate::interfaces::theme_for(Interface::Glass)
+                    .with_text_size(pct)
+                    .scaled(s);
+                let text = TextRenderer::load(&theme.fonts);
+                let l = layout(&m, &theme, &text, OUTPUT);
+                let laid = laid(&theme, &l);
+                let g = geometry(&m, &theme, l.output, laid);
+                let notice = g.notice.expect("the lock's notice row");
+                let below = l.rect(Part::SwitchUser).expect("Switch User");
+                let px = ui_px(&theme) * s as u32;
+                let width = notice.width * s;
+                let lines = notice_lines(&m, text.for_output(s), width, px, laid.rows);
+                let what = format!("{pct}% @{s} dated {dated} caps {caps}");
+                assert_whole(&m, &lines, &what);
+                let last = notice.y + lines.len() as i32 * notice.height;
+                assert!(last <= below.y, "{what}: the notice ends above Switch User");
+            }
+        }
     }
 }
 
@@ -896,7 +947,7 @@ fn under_high_contrast_the_lock_and_login_draw_in_the_scheme() {
         let cs = k.colors();
         for (state, m) in contrast_states() {
             let (c, l, theme) = drawn_contrast(&m, k, 1);
-            let g = geometry(&m, &theme, l.output, button_width(&l));
+            let g = geometry(&m, &theme, l.output, laid(&theme, &l));
             let pictures: Vec<Rect> = (frames(&g).iter())
                 .map(|f| f.rect.inset(f.pad))
                 .chain(g.message)
@@ -982,7 +1033,7 @@ fn under_high_contrast_white_the_name_is_flat_text_without_a_halo() {
     let cs = k.colors();
     let m = tile();
     let (c, l, theme) = drawn_contrast(&m, k, 1);
-    let g = geometry(&m, &theme, l.output, button_width(&l));
+    let g = geometry(&m, &theme, l.output, laid(&theme, &l));
     let r = g.name.expect("the tile's name row");
     let r = Rect::new(r.x - l.output.x, r.y - l.output.y, r.width, r.height);
     let text = TextRenderer::load(&theme.fonts);

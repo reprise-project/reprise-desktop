@@ -975,6 +975,41 @@ fn the_classic_lock_says_it_is_locked_and_names_its_dialog() {
 }
 
 #[test]
+fn a_lock_a_remote_client_holds_says_unlocking_disconnects_it() {
+    for i in ALL {
+        let mut m = locked(i, false);
+        m.remote_since = Some(RemoteSince {
+            time: "18:27".into(),
+            date: None,
+        });
+        assert_eq!(
+            m.said().as_deref(),
+            Some(
+                "In use from Remote Desktop since 18:27. \
+                 Unlocking here ends the remote connection."
+            ),
+            "{i:?}"
+        );
+        assert!(m.shows_remote_notice(), "{i:?}");
+        m.remote_since = Some(RemoteSince {
+            time: "18:27".into(),
+            date: Some("12/15/2026".into()),
+        });
+        assert_eq!(
+            m.said().as_deref(),
+            Some(
+                "In use from Remote Desktop since 12/15/2026 18:27. \
+                 Unlocking here ends the remote connection."
+            ),
+            "{i:?}: another day's lock mode gives its date"
+        );
+        m.fail("The password is incorrect.".into());
+        assert!(!m.shows_remote_notice(), "{i:?}");
+        assert_eq!(m.said().as_deref(), Some("The password is incorrect."));
+    }
+}
+
+#[test]
 fn a_hint_shows_while_no_message_does_and_outlasts_escape() {
     for i in ALL {
         let mut m = locked(i, false);

@@ -10,7 +10,7 @@ use super::tint::{self, Surface};
 use crate::art::logo;
 use crate::logon::{
     Change, Logon, LogonLayout, LogonUser, Notes, Part, Plan, Screen, Show, Slice, UserNote,
-    Window, media, message_lines, text as strings,
+    Window, media, message_lines, text as strings, wrapped_rows,
 };
 use crate::paint::{self, Paint};
 use crate::pointer::Interaction;
@@ -21,7 +21,7 @@ use crate::shape::{
     stroke,
 };
 use crate::style::{Part as StylePart, State};
-use crate::text::{Align, Contrast, TextRenderer, split_mnemonic};
+use crate::text::{Align, Contrast, Cut, TextRenderer, split_mnemonic};
 use crate::textedit::{Caret, edit_first_visible};
 use crate::theme::{Color, ColorScheme, Theme};
 use std::ops::Range;
@@ -58,6 +58,7 @@ const BUTTON_R: f64 = 3.0;
 const ICON: i32 = 24;
 const ICON_GAP: i32 = 10;
 const MESSAGE_W: i32 = 380;
+const NOTICE_ROWS: usize = 2;
 const SPINNER: i32 = 28;
 const BUSY_PX: u32 = 28;
 const EDGE: i32 = 24;
@@ -230,8 +231,17 @@ pub fn column(theme: &Theme, output: Rect) -> usize {
     ((output.width - 2 * EDGE + CELL_GAP) / cell).max(1) as usize
 }
 
-/// `button_w` is the width of the screen's one centred button (Switch User or OK).
-fn geometry(m: &Logon, theme: &Theme, output: Rect, button_w: i32) -> Geometry {
+/// What [`layout`] measured that the geometry needs again.
+#[derive(Clone, Copy)]
+struct Laid {
+    /// The width of the screen's one centred button (Switch User or OK).
+    button_w: i32,
+    /// The notice's lines: [`NOTICE_ROWS`], or more for a remote client's notice.
+    rows: usize,
+}
+
+fn geometry(m: &Logon, theme: &Theme, output: Rect, laid: Laid) -> Geometry {
+    let Laid { button_w, rows } = laid;
     let u = theme.text;
     let mut g = Geometry::default();
     let cx = output.x + output.width / 2;
@@ -241,6 +251,8 @@ fn geometry(m: &Logon, theme: &Theme, output: Rect, button_w: i32) -> Geometry {
     let (field_w, field_h, button_h) = (u.len(FIELD_W), u.len(FIELD_H), u.len(BUTTON_H));
     let text_w = u.len(MESSAGE_W);
     let top = |h: i32| output.y + (output.height - h) / 2 - LIFT;
+    // The notice's first line has its own row and its second runs into the gap under it.
+    let more = (rows.saturating_sub(NOTICE_ROWS)) as i32 * note_h;
 
     match m.screen {
         _ if m.busy => {
@@ -248,7 +260,7 @@ fn geometry(m: &Logon, theme: &Theme, output: Rect, button_w: i32) -> Geometry {
             g.busy = Some(centred(text_w, top(h), h));
         }
         Screen::Tile(i) => {
-            let h = frame + PICTURE_GAP + name_h + note_h + ROW_GAP + field_h + note_h;
+            let h = frame + PICTURE_GAP + name_h + note_h + ROW_GAP + field_h + note_h + more;
             let mut y = top(h + SWITCH_GAP + button_h);
             let r = centred(frame, y, frame);
             g.frame = Some((Part::Tile(i), r));
@@ -261,14 +273,14 @@ fn geometry(m: &Logon, theme: &Theme, output: Rect, button_w: i32) -> Geometry {
             password_row(&mut g, centred(field_w, y, field_h));
             y += field_h;
             g.notice = Some(centred(text_w, y, note_h));
-            y += note_h + SWITCH_GAP;
+            y += note_h + more + SWITCH_GAP;
             if m.offers_switch_user() {
                 g.parts
                     .push((Part::SwitchUser, centred(button_w, y, button_h)));
             }
         }
         Screen::Typed => {
-            let h = frame + PICTURE_GAP + name_h + ROW_GAP + 2 * field_h + ROW_GAP + note_h;
+            let h = frame + PICTURE_GAP + name_h + ROW_GAP + 2 * field_h + ROW_GAP + note_h + more;
             let listed = m.offers_switch_user();
             let mut y = top(h + if listed { SWITCH_GAP + button_h } else { 0 });
             g.frame = Some((Part::OtherUser, centred(frame, y, frame)));
@@ -280,7 +292,7 @@ fn geometry(m: &Logon, theme: &Theme, output: Rect, button_w: i32) -> Geometry {
             password_row(&mut g, centred(field_w, y, field_h));
             y += field_h;
             g.notice = Some(centred(text_w, y, note_h));
-            y += note_h + SWITCH_GAP;
+            y += note_h + more + SWITCH_GAP;
             if listed {
                 g.parts
                     .push((Part::SwitchUser, centred(button_w, y, button_h)));
@@ -393,9 +405,10 @@ pub fn layout(m: &Logon, theme: &Theme, text: &TextRenderer, output: Rect) -> Lo
         let w = text.measure(&caption, false, ui_px(theme)) + 2 * BUTTON_PAD;
         w.max(theme.text.len(BUTTON_MIN_W))
     });
-    let g = geometry(m, theme, output, button_w);
+    let rows = notice_rows(m, theme, text);
+    let g = geometry(m, theme, output, Laid { button_w, rows });
     let notice = (g.notice).map(|r| Rect {
-        height: 2 * r.height,
+        height: rows as i32 * r.height,
         ..r
     });
     LogonLayout {
@@ -407,12 +420,51 @@ pub fn layout(m: &Logon, theme: &Theme, text: &TextRenderer, output: Rect) -> Lo
     }
 }
 
-/// The width of the screen's one centred button (Switch User or OK), as laid out.
-fn button_width(l: &LogonLayout) -> i32 {
-    [Part::SwitchUser, Part::MessageOk]
+/// The notice's lines: two, or a remote client's notice whole under the Caps Lock notice's line,
+/// so neither replaces the other.
+fn notice_rows(m: &Logon, theme: &Theme, text: &TextRenderer) -> usize {
+    let s = theme.scale.max(1);
+    let width = theme.text.len(MESSAGE_W) * s;
+    let px = ui_px(theme) * s as u32;
+    m.remote_notice().map_or(NOTICE_ROWS, |n| {
+        (1 + wrapped_rows(text.for_output(s), &n, width, px)).max(NOTICE_ROWS)
+    })
+}
+
+/// The notice's lines, `width` device px wide at `px`: the Caps Lock notice, else the standing
+/// text. A remote client's notice keeps its lines under the Caps Lock notice's.
+fn notice_lines(
+    m: &Logon,
+    text: &TextRenderer,
+    width: i32,
+    px: u32,
+    rows: usize,
+) -> Vec<Cut<'static>> {
+    let caps = m.caps_lock.then(strings::caps_lock);
+    match (caps, m.standing()) {
+        (Some(caps), Some(notice)) if m.shows_remote_notice() => {
+            let mut lines = message_lines(text, &caps, width, px, 1);
+            lines.extend(message_lines(text, &notice, width, px, rows - 1));
+            lines
+        }
+        (caps, standing) => {
+            (caps.or(standing)).map_or_else(Vec::new, |n| message_lines(text, &n, width, px, rows))
+        }
+    }
+}
+
+/// [`Laid`] as `l` was laid out: its centred button's width and the notice's lines.
+fn laid(theme: &Theme, l: &LogonLayout) -> Laid {
+    let button_w = [Part::SwitchUser, Part::MessageOk]
         .into_iter()
         .find_map(|p| l.rect(p))
-        .map_or(0, |r| r.width)
+        .map_or(0, |r| r.width);
+    let note_h = theme.text.len(NOTE_H);
+    let rows = l.said.map_or(NOTICE_ROWS, |r| (r.height / note_h) as usize);
+    Laid {
+        button_w,
+        rows: rows.max(NOTICE_ROWS),
+    }
 }
 
 /// `c` covers `l.output` at scale `s` and starts clear: the host lays it over the wallpaper, or the
@@ -440,7 +492,7 @@ pub fn draw_shown(
     s: i32,
     show: Show,
 ) {
-    let g = geometry(m, theme, l.output, button_width(l));
+    let g = geometry(m, theme, l.output, laid(theme, l));
     if show != Show::Chrome {
         draw_block(c, m, l, &g, theme, text, s);
     }
@@ -540,7 +592,7 @@ pub fn notes(l: &LogonLayout) -> Notes {
 /// Where `draw` paints from the model: the centre block grown by a lit frame's glow, and the power
 /// button, its menu, Ease of Access and the badge grown by the text's halo.
 pub fn live(m: &Logon, l: &LogonLayout, theme: &Theme) -> Vec<Rect> {
-    let g = geometry(m, theme, l.output, button_width(l));
+    let g = geometry(m, theme, l.output, laid(theme, l));
     let chrome = [
         Part::Power,
         Part::PowerMenu,
@@ -555,7 +607,7 @@ pub fn live(m: &Logon, l: &LogonLayout, theme: &Theme) -> Vec<Rect> {
     let rows = [
         g.name,
         g.note,
-        g.notice.map(doubled),
+        l.said.filter(|_| g.notice.is_some()),
         g.message,
         g.busy.map(|r| {
             doubled(Rect {
@@ -582,7 +634,7 @@ pub fn live(m: &Logon, l: &LogonLayout, theme: &Theme) -> Vec<Rect> {
 
 /// `part`'s picture frame alone, as [`draw`] draws it.
 pub fn draw_frame(c: &mut Canvas, m: &Logon, l: &LogonLayout, theme: &Theme, s: i32, part: Part) {
-    let g = geometry(m, theme, l.output, button_width(l));
+    let g = geometry(m, theme, l.output, laid(theme, l));
     if let Some(f) = frames(&g).into_iter().find(|f| f.part == part) {
         frame_at(c, m, &f, l.output, contrast(theme), s);
     }
@@ -721,7 +773,7 @@ impl Look {
 
 /// `part`'s frame as [`draw`] lays it out on `m`'s screen.
 pub fn pose(m: &Logon, l: &LogonLayout, theme: &Theme, s: i32, part: Part) -> Option<Pose> {
-    let g = geometry(m, theme, l.output, button_width(l));
+    let g = geometry(m, theme, l.output, laid(theme, l));
     let f = frames(&g).into_iter().find(|f| f.part == part)?;
     Some(f.pose(m, l.output, contrast(theme), s))
 }
@@ -928,20 +980,14 @@ fn draw_block(
         }
     }
     if let Some(r) = g.notice {
-        let notice = (m.caps_lock.then(strings::caps_lock)).or_else(|| m.standing());
-        if let Some(notice) = notice {
-            // A second line runs into the gap above Switch User.
-            let r = at(r);
-            for (k, line) in message_lines(text, &notice, r.width, ui, 2)
-                .iter()
-                .enumerate()
-            {
-                let row = Rect {
-                    y: r.y + k as i32 * r.height,
-                    ..r
-                };
-                label(c, text.pinned(line.lang), row, &line.text, ui, note_ink, s);
-            }
+        let r = at(r);
+        let lines = notice_lines(m, text, r.width, ui, laid(theme, l).rows);
+        for (k, line) in lines.iter().enumerate() {
+            let row = Rect {
+                y: r.y + k as i32 * r.height,
+                ..r
+            };
+            label(c, text.pinned(line.lang), row, &line.text, ui, note_ink, s);
         }
     }
     for &(part, _, name, note_at) in &g.tiles {
@@ -1081,7 +1127,7 @@ pub fn spinner_rect(
     text: &TextRenderer,
     s: i32,
 ) -> Option<Rect> {
-    let g = geometry(m, theme, l.output, button_width(l));
+    let g = geometry(m, theme, l.output, laid(theme, l));
     busy_row(m, &g, theme, text, l.output, s).map(|b| b.ring)
 }
 

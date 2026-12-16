@@ -124,7 +124,7 @@ The client's screens lock after `[idle] lock_after` of remote idle time, from St
 
 Task Manager's Users tab shows the session as Active while a client works in it and Locked while the client's screens are locked, though this computer stays locked throughout. It reads the `Locked` property of `org.reprise.RemoteDesktop` on the session bus, which is true while the desktop clients are shown is locked: the client's screens in lock mode, this computer's screen in show mode.
 
-Unlocking locally (by password, fingerprint, or `loginctl unlock-session`) ends lock mode. Every client disconnects without auto-reconnecting, and your windows return here. When the last client leaves, this computer stays locked.
+While lock mode lasts, the unlock box here says the session is in use from Remote Desktop since lock mode began (with the date once that day is over), and that unlocking here ends the remote connection. Unlocking locally (by password, fingerprint, or `loginctl unlock-session`) ends lock mode. Every client disconnects without auto-reconnecting, and your windows return here. When the last client leaves, this computer stays locked.
 
 If `[power] locker` is set, lock mode is off, connections use Stays on, and Settings greys out the Locks choice.
 

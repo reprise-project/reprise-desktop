@@ -13,7 +13,7 @@ use crate::blue::scheme::Scheme;
 use crate::cues::Cues;
 use crate::logon::{
     Change, Logon, LogonLayout, Notes, Part, Plan, Screen, Show, Slice, UserNote, Window,
-    fitted_label, media, message_lines, text as strings,
+    fitted_label, media, message_lines, text as strings, wrapped_rows,
 };
 use crate::paint::{self, Paint, draw_edit};
 use crate::pointer::Interaction;
@@ -125,10 +125,10 @@ fn noted(m: &Logon, i: usize) -> bool {
     m.users.get(i).and_then(|u| u.note).is_some()
 }
 
-/// How tall a tile stands open: its name and note, the cue, the field and the message.
-fn open_height(noted: bool, k: Lines) -> i32 {
+/// How tall a tile stands open: its name and note, the cue, the field and `rows` of message.
+fn open_height(noted: bool, k: Lines, rows: usize) -> i32 {
     let note = if noted { k.line } else { 0 };
-    let text = k.name + note + k.line + k.field + ROW_GAP + MESSAGE_LINES as i32 * k.line;
+    let text = k.name + note + k.line + k.field + ROW_GAP + rows as i32 * k.line;
     TILE_H.max(2 * TILE_PAD + text)
 }
 
@@ -161,7 +161,7 @@ fn field_at(x: i32, y: i32, right: i32, k: Lines) -> Rect {
 
 /// How many tiles fit in the middle with room left for one of them, noted, to stand open.
 fn fit(f: &Frame, k: Lines) -> usize {
-    let room = f.middle.height - 2 * SIDE_GAP - (open_height(true, k) - TILE_H);
+    let room = f.middle.height - 2 * SIDE_GAP - (open_height(true, k, MESSAGE_LINES) - TILE_H);
     ((room + TILE_GAP) / (TILE_H + TILE_GAP)).max(1) as usize
 }
 
@@ -170,7 +170,34 @@ pub fn column(theme: &Theme, output: Rect) -> usize {
     fit(&frame(output), lines(theme.text))
 }
 
-fn tile_parts(m: &Logon, f: &Frame, k: Lines, x: i32, w: i32, parts: &mut Vec<(Part, Rect)>) {
+/// The message lines an open tile `w` wide keeps: two, or a remote client's notice whole under
+/// the Caps Lock notice's line, so neither cuts the other.
+fn tile_rows(m: &Logon, theme: &Theme, text: &TextRenderer, w: i32) -> usize {
+    let s = theme.scale.max(1);
+    let width = (w - TILE_PAD - FRAMED - TEXT_GAP) * s;
+    let px = design_px(theme) * s as u32;
+    m.remote_notice().map_or(MESSAGE_LINES, |n| {
+        (1 + wrapped_rows(text.for_output(s), &n, width, px)).max(MESSAGE_LINES)
+    })
+}
+
+/// The message lines the open tile `i` was laid out with on `l`.
+fn laid_rows(m: &Logon, l: &LogonLayout, i: usize, k: Lines) -> usize {
+    let two = open_height(noted(m, i), k, MESSAGE_LINES);
+    l.rect(Part::Tile(i)).map_or(MESSAGE_LINES, |t| {
+        MESSAGE_LINES + ((t.height - two) / k.line).max(0) as usize
+    })
+}
+
+fn tile_parts(
+    m: &Logon,
+    f: &Frame,
+    k: Lines,
+    x: i32,
+    w: i32,
+    rows: usize,
+    parts: &mut Vec<(Part, Rect)>,
+) {
     let n = m.users.len();
     let open = match m.screen {
         Screen::Tile(i) => Some(i),
@@ -189,7 +216,7 @@ fn tile_parts(m: &Logon, f: &Frame, k: Lines, x: i32, w: i32, parts: &mut Vec<(P
     let rest = count * TILE_H + (count - 1).max(0) * TILE_GAP;
     let grown = open
         .filter(|i| shown.contains(i))
-        .map_or(0, |i| open_height(noted(m, i), k) - TILE_H);
+        .map_or(0, |i| open_height(noted(m, i), k, rows) - TILE_H);
     let mh = f.middle.height;
     let top = ((mh - rest) / 2)
         .min(mh - SIDE_GAP - rest - grown)
@@ -197,7 +224,7 @@ fn tile_parts(m: &Logon, f: &Frame, k: Lines, x: i32, w: i32, parts: &mut Vec<(P
     let mut y = f.middle.y + top;
     for i in shown {
         if open == Some(i) {
-            let tile = Rect::new(x, y, w, open_height(noted(m, i), k));
+            let tile = Rect::new(x, y, w, open_height(noted(m, i), k, rows));
             let tx = x + TILE_PAD + FRAMED + TEXT_GAP;
             let note = if noted(m, i) { k.line } else { 0 };
             let fy = y + TILE_PAD + k.name + note + k.line;
@@ -234,7 +261,10 @@ pub fn layout(m: &Logon, theme: &Theme, text: &TextRenderer, output: Rect) -> Lo
     let mut parts = Vec::new();
     match m.screen {
         Screen::Typed => typed_parts(m, &f, k, x, w, &mut parts),
-        _ => tile_parts(m, &f, k, x, w, &mut parts),
+        _ => {
+            let rows = tile_rows(m, theme, text, w);
+            tile_parts(m, &f, k, x, w, rows, &mut parts)
+        }
     }
     let power = Rect::new(
         output.x + POWER_X,
@@ -901,6 +931,7 @@ fn said_under(m: &Logon, l: &LogonLayout, field: Rect, k: Lines) -> (Rect, usize
     let top = field.bottom() + ROW_GAP;
     let room = match m.screen {
         Screen::Typed => ((frame(l.output).bottom.y - top) / k.line).max(0) as usize,
+        Screen::Tile(i) => laid_rows(m, l, i, k),
         _ => MESSAGE_LINES,
     };
     let w = row_right(m, l, field) - field.x;
@@ -1070,15 +1101,38 @@ fn draw_password_row(
         pen.text
             .draw(c, at, short, false, pen.ink, Align::Center, px);
     }
+    let r = said_under(m, l, field, k).0;
+    let lines = said_lines(m, l, field, k, pen.text, pen.px, pen.s);
+    pen.lines(c, &lines, (r.x, r.y, r.width), k, Align::Left);
+}
+
+/// The lines under the password `field`, wrapped by `text` at `px` and scale `s`: the Caps Lock
+/// notice, then the message in the lines left.
+fn said_lines(
+    m: &Logon,
+    l: &LogonLayout,
+    field: Rect,
+    k: Lines,
+    text: &TextRenderer,
+    px: u32,
+    s: i32,
+) -> Vec<Cut<'static>> {
     let (r, room) = said_under(m, l, field, k);
     let mut lines = Vec::new();
     if m.caps_lock {
-        lines.extend(pen.wrapped(&strings::caps_lock(), r.width, 1));
+        lines.extend(message_lines(
+            text,
+            &strings::caps_lock(),
+            r.width * s,
+            px,
+            1,
+        ));
     }
     if let Some(msg) = m.said() {
-        lines.extend(pen.wrapped(&msg, r.width, room.saturating_sub(lines.len())));
+        let left = room.saturating_sub(lines.len());
+        lines.extend(message_lines(text, &msg, r.width * s, px, left));
     }
-    pen.lines(c, &lines, (r.x, r.y, r.width), k, Align::Left);
+    lines
 }
 
 /// A white field showing `part`'s edit, from its start without the focus; a read-only one keeps
