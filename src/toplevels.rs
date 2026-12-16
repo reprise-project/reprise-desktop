@@ -442,7 +442,10 @@ impl State {
             }
             R::SetFullscreen { .. } | R::UnsetFullscreen => {}
             R::Activate { .. } | R::UnsetMinimized => self.activate_listed(w),
-            R::Close => self.close_from_outside(&[w]),
+            R::Close => {
+                self.turns.acted_outside();
+                self.close_from_outside(&[w]);
+            }
             _ => {}
         }
     }
@@ -728,5 +731,37 @@ mod tests {
             ["TEST-1", "TEST-2"],
             "a goes inactive on TEST-1, b comes up on TEST-2"
         );
+    }
+
+    #[test]
+    fn a_tab_typed_in_keeps_the_keyboard_when_a_script_closes_its_hidden_tab() {
+        use zwlr_foreign_toplevel_handle_v1::Request as R;
+        const KEY_A: u32 = 30;
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let mut c = h.connect();
+        let a = h.map_toplevel(&mut c, "test.a", 500, 300);
+        let b = h.map_toplevel(&mut c, "test.b", 500, 300);
+        h.state.join_tabs(b.id, a.id, usize::MAX, false);
+        h.state.select_tab(a.id);
+        h.roundtrip(&mut c);
+        assert_eq!(h.state.focused, Some(a.id));
+        let typed = |h: &mut crate::harness::Harness| {
+            h.key(KEY_A, true);
+            h.key(KEY_A, false);
+        };
+        typed(&mut h);
+        h.state.wlr_toplevel_request(b.id, R::Close);
+        h.roundtrip(&mut c);
+        typed(&mut h);
+        h.map_modal(&mut c, "test.b", b, (200, 100));
+        assert_eq!(
+            h.state.focused,
+            Some(a.id),
+            "the tab typed in keeps the keyboard"
+        );
+        let tab = h.state.win(b.id).expect("the closed tab");
+        assert!(tab.tab_hidden, "the closed tab stays hidden");
+        assert!(tab.attention.is_some(), "its button asks");
     }
 }

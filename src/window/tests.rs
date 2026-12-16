@@ -4512,6 +4512,38 @@ fn the_save_box_of_a_hidden_tab_closed_from_outside_brings_the_tab_up() {
 }
 
 #[test]
+fn a_tab_typed_in_keeps_the_keyboard_when_a_script_closes_its_hidden_tab_over_the_bus() {
+    use reprisebus::tray::WindowAct;
+    const KEY_A: u32 = 30;
+    for act in [WindowAct::Close, WindowAct::EndTask] {
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let mut c = h.connect();
+        let a = h.map_toplevel(&mut c, "test.a", 500, 300);
+        let b = h.map_toplevel(&mut c, "test.b", 500, 300);
+        h.state.join_tabs(b.id, a.id, usize::MAX, false);
+        h.state.select_tab(a.id);
+        h.roundtrip(&mut c);
+        let typed = |h: &mut crate::harness::Harness| {
+            h.key(KEY_A, true);
+            h.key(KEY_A, false);
+        };
+        typed(&mut h);
+        assert!(h.state.task_window(b.id.raw(), act, None));
+        h.roundtrip(&mut c);
+        typed(&mut h);
+        h.map_modal(&mut c, "test.b", b, (200, 100));
+        assert_eq!(
+            h.state.focused,
+            Some(a.id),
+            "{act:?}: the tab typed in keeps the keyboard"
+        );
+        let tab = h.state.win(b.id).expect("the closed tab");
+        assert!(tab.tab_hidden, "{act:?}: the closed tab stays hidden");
+    }
+}
+
+#[test]
 fn a_key_into_the_shown_tab_after_a_close_keeps_the_closed_tabs_box_hidden() {
     use reprisebus::tray::WindowAct;
     const KEY_A: u32 = 30;
