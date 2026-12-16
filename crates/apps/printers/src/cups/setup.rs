@@ -280,12 +280,24 @@ impl std::fmt::Debug for NewPrinter {
     }
 }
 
-pub fn add(c: &Client, p: &NewPrinter) -> Result<()> {
+/// How an [`add`] that made the queue went.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Added {
+    Done,
+    /// cups-pk-helper added the queue, then a call that unshares, enables or opens it failed: it
+    /// may still be shared, paused or refusing documents.
+    Unfinished(Error),
+}
+
+/// Add `p` unshared: the wizard asks nothing about sharing, so cupsd's DefaultShared does not
+/// decide it; Properties > Sharing shares it. An error is a queue not made.
+pub fn add(c: &Client, p: &NewPrinter) -> Result<Added> {
     let mut req = Request::new(CUPS_ADD_MODIFY_PRINTER)
         .op_attr("printer-uri", Value::uri(&printer_uri(&p.name)))
         .printer_attr("device-uri", Value::uri(&p.device_uri))
         .printer_attr("printer-info", Value::text(&p.info))
         .printer_attr("printer-location", Value::text(&p.location))
+        .printer_attr("printer-is-shared", Value::Bool(false))
         .printer_attr("printer-is-accepting-jobs", Value::Bool(true))
         .printer_attr("printer-state", Value::Enum(3));
     match &p.driver {
@@ -302,11 +314,22 @@ pub fn add(c: &Client, p: &NewPrinter) -> Result<()> {
             req = req.with_data(data);
         }
     }
-    c.admin(c.call("/admin/", req).map(drop), || add_calls(p))
+    match c.call("/admin/", req).map(drop) {
+        Err(Error::Denied) if c.helper.installed() => {
+            let calls = add_calls(p);
+            let (made, then) = calls.split_first().expect("the add comes first");
+            c.helper.call(made)?;
+            Ok(match pkhelper::run(c.helper.as_ref(), then) {
+                Ok(()) => Added::Done,
+                Err(e) => Added::Unfinished(e),
+            })
+        }
+        peer => c.admin(peer, Vec::new).map(|()| Added::Done),
+    }
 }
 
-/// Adding as cups-pk-helper does it: its add leaves the printer's state
-/// to cupsd, so enabling and accepting follow.
+/// Adding as cups-pk-helper does it: its add leaves the printer's sharing and state to cupsd,
+/// so unsharing, enabling and accepting follow, unsharing first.
 pub(super) fn add_calls(p: &NewPrinter) -> Vec<Call> {
     let (name, uri, info, location) = (
         p.name.clone(),
@@ -339,6 +362,7 @@ pub(super) fn add_calls(p: &NewPrinter) -> Vec<Call> {
     };
     vec![
         add,
+        Call::PrinterSetShared(p.name.clone(), false),
         Call::PrinterSetEnabled(p.name.clone(), true),
         Call::PrinterSetAcceptJobs(p.name.clone(), true),
     ]

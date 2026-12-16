@@ -546,7 +546,7 @@ impl State {
                 test_page,
             } => {
                 let r = cups::add(c, printer);
-                if r.is_ok() {
+                if r == Ok(cups::Added::Done) {
                     if *default && let Err(e) = cups::set_default(c, &printer.name) {
                         log::warn!("setting {} as the default: {e:?}", printer.name);
                     }
@@ -562,8 +562,25 @@ impl State {
                         }
                     }
                 }
+                let name = printer.name.clone();
                 self.poster
-                    .post(Msg::Added(r.map(|()| printer.name.clone())));
+                    .post(Msg::Added(r.clone().map(|_| name.clone())));
+                if let Ok(cups::Added::Unfinished(why)) = r {
+                    self.poster.post(Msg::Failed {
+                        title: title(&cmd),
+                        body: tr!(
+                            "cups-add-unfinished",
+                            name = name.as_str(),
+                            dismissed = if why == cups::Error::Dismissed {
+                                "yes"
+                            } else {
+                                "no"
+                            },
+                            why = why.text()
+                        ),
+                        printer: Some(name),
+                    });
+                }
                 return true;
             }
         };
@@ -1050,6 +1067,55 @@ mod tests {
                 assert!(matches!(posted[1], Msg::Failed { .. }), "{case}");
             }
         }
+    }
+
+    #[test]
+    fn an_add_left_unfinished_closes_the_wizard_and_says_what_may_be_left() {
+        use crate::cups::tests::{FakeCupsd, refused};
+        use crate::pkhelper::fake::Fake;
+        let cupsd = FakeCupsd::start(|_| refused(0x0403));
+        let (poster, rx) = Poster::channel(repriseapp::Waker::noop());
+        let mut st = State {
+            client: Client {
+                helper: std::sync::Arc::new(Fake {
+                    installed: true,
+                    answer: Some(cups::Error::Dismissed),
+                    answer_from: 1,
+                    ..Fake::default()
+                }),
+                ..cupsd.client()
+            },
+            poster,
+            last: None,
+            jobs: Jobs::default(),
+            watching: false,
+            listening: false,
+            lease: None,
+            drowned: None,
+            network: None,
+            pdfs: pdfout::Finder::default(),
+        };
+        st.handle(Cmd::Add {
+            printer: NewPrinter {
+                name: "Lab".into(),
+                device_uri: "cups-pdf:/".into(),
+                driver: cups::Driver::Everywhere,
+                info: String::new(),
+                location: String::new(),
+            },
+            default: false,
+            test_page: false,
+        });
+        let posted: Vec<Msg> = rx.try_iter().collect();
+        let [Msg::Added(Ok(name)), Msg::Failed { body, printer, .. }] = posted.as_slice() else {
+            panic!("the add then a box, got {posted:?}");
+        };
+        assert_eq!((name.as_str(), printer.as_deref()), ("Lab", Some("Lab")));
+        assert_eq!(
+            body,
+            "Lab was added, but the password prompt was closed before it was set up, so it may be \
+             shared, paused or not accepting documents."
+        );
     }
 
     #[test]
