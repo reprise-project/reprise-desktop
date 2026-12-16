@@ -119,6 +119,35 @@ fn a_remote_ctrl_alt_end_runs_security_on_its_own_chord_unless_the_user_bound_it
     );
 }
 
+#[test]
+fn a_user_bind_on_one_end_key_leaves_remote_security_on_the_other() {
+    let bind = |key, action| Keybind {
+        mods: MOD_CTRL | MOD_ALT,
+        trigger: Trigger::Key(key),
+        action,
+    };
+    let security = Keybind {
+        mods: MOD_CTRL | MOD_SHIFT,
+        trigger: Trigger::Key(KEY_Insert),
+        action: Action::Security,
+    };
+    for (own, other) in [(KEY_KP_End, KEY_End), (KEY_End, KEY_KP_End)] {
+        let binds = [security.clone(), bind(own, Action::Run)];
+        let remote = remote_binds(&binds);
+        let routed = |key| {
+            route(
+                &Modes::default(),
+                &press(key, MOD_CTRL | MOD_ALT),
+                &remote,
+                &[],
+            )
+            .route
+        };
+        assert_eq!(routed(other), KeyRoute::Binds(vec![Action::Security]));
+        assert_eq!(routed(own), KeyRoute::Binds(vec![Action::Run]));
+    }
+}
+
 fn r(modes: &Modes, k: &KeyPress) -> KeyRoute {
     route(modes, k, &binds(), &[]).route
 }

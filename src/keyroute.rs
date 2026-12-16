@@ -1278,18 +1278,23 @@ pub(crate) const KEY_XF86ROTATION_LOCK_TOGGLE: u32 = 0x1008_ffb7;
 
 /// `binds` for keys from a remote client: Ctrl+Alt+End also opens the security page, as the
 /// client's own computer keeps Ctrl+Alt+Delete for itself. Only routing reads the extra bind: the
-/// key stays End, and a bind of the user's on Ctrl+Alt+End wins.
+/// key stays End, and a bind of the user's on Ctrl+Alt+End (or KP_End) wins for that key.
 pub fn remote_binds(binds: &[Keybind]) -> std::borrow::Cow<'_, [Keybind]> {
-    let end = [KEY_End, KEY_KP_End];
-    let taken = |b: &Keybind| end.iter().any(|&key| b.on_key(MOD_CTRL | MOD_ALT, key));
-    if !binds.iter().any(|b| b.action == Action::Security) || binds.iter().any(taken) {
+    if !binds.iter().any(|b| b.action == Action::Security) {
         return binds.into();
     }
-    let security = end.map(|key| Keybind {
-        mods: MOD_CTRL | MOD_ALT,
-        trigger: crate::config::Trigger::Key(key),
-        action: Action::Security,
-    });
+    let security: Vec<Keybind> = [KEY_End, KEY_KP_End]
+        .into_iter()
+        .filter(|&key| !binds.iter().any(|b| b.on_key(MOD_CTRL | MOD_ALT, key)))
+        .map(|key| Keybind {
+            mods: MOD_CTRL | MOD_ALT,
+            trigger: crate::config::Trigger::Key(key),
+            action: Action::Security,
+        })
+        .collect();
+    if security.is_empty() {
+        return binds.into();
+    }
     binds.iter().cloned().chain(security).collect()
 }
 

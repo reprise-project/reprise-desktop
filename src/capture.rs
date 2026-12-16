@@ -52,7 +52,8 @@ use smithay::{
             zwlr_screencopy_manager_v1::ZwlrScreencopyManagerV1,
         },
         wayland_server::{
-            Resource,
+            Client, Resource,
+            backend::ClientId,
             protocol::{wl_buffer::WlBuffer, wl_pointer::WlPointer, wl_shm},
         },
     },
@@ -276,20 +277,25 @@ impl Captures {
         out
     }
 
-    /// Stop every session and cursor session `sharer`'s connections hold, failing their waiting
-    /// frames; whether one was open.
+    /// Stop every session and cursor session of the connections sharing with `sharer`, failing
+    /// their waiting frames; whether one shared. Another connection of the same sharer that
+    /// shares nothing (an unnamed client's one-shot capture) goes on.
     pub fn stop_sharer(&mut self, sharer: &Sharer) -> bool {
-        let stopped = self.take_sessions(|s| sharer_of(s).as_ref() == Some(sharer));
-        if stopped.is_empty() {
+        let sharing: Vec<ClientId> = (self.sessions.iter())
+            .filter(|s| asked(s).ongoing() && sharer_of(s).as_ref() == Some(sharer))
+            .filter_map(|s| s.client().map(|c| c.id()))
+            .collect();
+        if sharing.is_empty() {
             return false;
         }
+        let of_sharing = |c: Option<Client>| c.is_some_and(|c| sharing.contains(&c.id()));
+        let stopped = self.take_sessions(|s| of_sharing(s.client()));
         self.waiting.retain(|w| match w {
             Waiting::Ext { session, .. } => !stopped.iter().any(|s| s == session),
             Waiting::Wlr(_) => true,
         });
         self.let_go(&stopped);
-        self.cursor_sessions
-            .retain(|s| s.client().and_then(|c| sharer_of_client(&c)).as_ref() != Some(sharer));
+        self.cursor_sessions.retain(|s| !of_sharing(s.client()));
         true
     }
 
@@ -1549,7 +1555,7 @@ fn sharer_of(session: &SessionRef) -> Option<Sharer> {
 }
 
 /// None for the screen recorder's connection, which the tray's recording cell stops.
-fn sharer_of_client(client: &smithay::reexports::wayland_server::Client) -> Option<Sharer> {
+fn sharer_of_client(client: &Client) -> Option<Sharer> {
     let d = client.get_data::<crate::compositor::ClientState>()?;
     if d.recorder_capture.load(Ordering::Relaxed) {
         None
