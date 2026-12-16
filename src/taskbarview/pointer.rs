@@ -415,7 +415,14 @@ impl State {
                 crate::taskpreview::release(self);
             }
             Interaction::TaskPress { bar: tree, .. } => {
-                let held = self.bar(tree).and_then(|b| self.held_task(b));
+                let pinned = self.config.taskbar.pinned;
+                // A button that became a group while held does nothing on release.
+                let held = self.bar(tree).and_then(|b| {
+                    let i = self.held_task(b)?;
+                    let group = b.slots.get(i).is_some_and(|s| s.windows.len() > 1);
+                    let timing = crate::taskbar::press_timing(pinned, group);
+                    (timing == crate::taskbar::PressTiming::OnRelease).then_some(i)
+                });
                 self.interaction = Interaction::Idle;
                 self.redraw_taskbar(tree);
                 if let Some(i) = held {
