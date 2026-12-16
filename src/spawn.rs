@@ -1060,7 +1060,8 @@ fn end_leftovers(id: &str) {
     }
 }
 
-/// The pids of `scope` other than `me` and its ancestors through `parent_of`.
+/// The pids of `scope` above 1, other than `me` and its ancestors through `parent_of`. A process
+/// outside the pid namespace reads as 0, which `kill` would take for the compositor's own group.
 fn leftovers(
     scope: impl IntoIterator<Item = u32>,
     me: u32,
@@ -1072,7 +1073,10 @@ fn leftovers(
         kept.push(up);
         at = up;
     }
-    scope.into_iter().filter(|p| !kept.contains(p)).collect()
+    scope
+        .into_iter()
+        .filter(|&p| p > 1 && !kept.contains(&p))
+        .collect()
 }
 
 /// Process `pid`'s parent, from `/proc/<pid>/stat`.
@@ -2442,7 +2446,8 @@ mod tests {
 
     #[test]
     fn leftovers_are_the_scopes_processes_but_the_compositor_and_its_ancestors() {
-        // sddm 5 > sddm-helper 10 > reprise 20 > child 30; 40 was reparented to init.
+        // sddm 5 > sddm-helper 10 > reprise 20 > child 30; 40 was reparented to init. 0 is a
+        // process outside the pid namespace.
         let parent = |pid| match pid {
             10 => Some(5),
             20 => Some(10),
@@ -2450,7 +2455,7 @@ mod tests {
             5 | 40 => Some(1),
             _ => None,
         };
-        assert_eq!(leftovers([10, 20, 30, 40], 20, parent), vec![30, 40]);
+        assert_eq!(leftovers([0, 1, 10, 20, 30, 40], 20, parent), vec![30, 40]);
         assert_eq!(
             parent_of(std::process::id()),
             Some(std::os::unix::process::parent_id())
