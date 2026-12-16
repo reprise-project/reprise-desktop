@@ -195,6 +195,7 @@ cups-no-such-document = CUPS has no such document.
 printer-not-accepting = Not accepting documents
 printer-ready = Ready
 printer-printing = Printing
+printer-printing-message = Printing: { $message }
 printer-paused = Paused
 printer-error-with = Error: { $reason }
 printer-error = Error
@@ -254,6 +255,7 @@ tray-title = Printers
 tray-could-not-print = { $name } could not be printed
 tray-could-not-print-many = { NUMBER($count, useGrouping: "false") } documents could not be printed
 tray-printing = Printing { $name }
+tray-printing-message = Printing { $name }: { $message }
 tray-pending =
     { $count ->
         [one] 1 document pending for { $user }

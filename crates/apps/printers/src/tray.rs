@@ -53,7 +53,8 @@ fn failed<'a>(s: &'a Snapshot, user: &'a str) -> impl Iterator<Item = &'a Job> {
 }
 
 /// Tip text: which of `user`'s documents could not print, else how many
-/// wait and what prints.
+/// wait and what prints, with its printer's
+/// [`printing_message`](crate::cups::Printer::printing_message).
 pub fn tip(s: &Snapshot, user: &str) -> String {
     let failed: Vec<_> = failed(s, user).collect();
     match failed.as_slice() {
@@ -64,7 +65,16 @@ pub fn tip(s: &Snapshot, user: &str) -> String {
     let mine: Vec<_> = s.jobs.iter().filter(|j| j.owner == user).collect();
     match mine.as_slice() {
         [] => title(),
-        [one] if one.state == JobState::Printing => tr!("tray-printing", name = one.name.as_str()),
+        [one] if one.state == JobState::Printing => {
+            match s.printer(&one.printer).and_then(|p| p.printing_message()) {
+                Some(m) => tr!(
+                    "tray-printing-message",
+                    name = one.name.as_str(),
+                    message = m
+                ),
+                None => tr!("tray-printing", name = one.name.as_str()),
+            }
+        }
         jobs => {
             tr!("tray-pending", count = jobs.len(), user = user)
         }
@@ -120,7 +130,7 @@ pub fn start(waker: repriseapp::Waker, first: Shown) -> reprisetray::Started {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::cups::{Job, Printer};
+    use crate::cups::{Job, Printer, PrinterState};
 
     fn snap() -> Snapshot {
         let printer = |n: &str| Printer {
@@ -163,6 +173,23 @@ mod tests {
         let mut one = s.clone();
         one.jobs.retain(|j| j.id == 1);
         assert_eq!(tip(&one, "ann"), "Printing doc1");
+    }
+
+    #[test]
+    fn the_tip_of_a_printing_document_carries_its_printers_message() {
+        let mut s = snap();
+        s.jobs.retain(|j| j.id == 1);
+        s.printers[1].message = "The printer may not exist or is unavailable at this time.".into();
+        assert_eq!(
+            tip(&s, "ann"),
+            "Printing doc1",
+            "an idle printer's message is stale"
+        );
+        s.printers[1].state = PrinterState::Printing;
+        assert_eq!(
+            tip(&s, "ann"),
+            "Printing doc1: The printer may not exist or is unavailable at this time."
+        );
     }
 
     #[test]

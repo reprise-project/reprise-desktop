@@ -53,6 +53,32 @@ fn a_printer_reads_its_state_and_reasons() {
 }
 
 #[test]
+fn a_printing_printer_shows_its_state_message_after_the_word() {
+    const UNREACHABLE: &str = "The printer may not exist or is unavailable at this time.";
+    let printing = |message: &str| {
+        Printer::from_group(&group(vec![
+            ("printer-state", vec![Value::Enum(4)]),
+            ("printer-state-reasons", vec![Value::keyword("none")]),
+            ("printer-state-message", vec![Value::text(message)]),
+        ]))
+    };
+    assert_eq!(
+        printing(UNREACHABLE).status_word(),
+        format!("Printing: {UNREACHABLE}")
+    );
+    assert_eq!(printing("").status_word(), "Printing");
+    assert_eq!(
+        printing("Waiting\n for   the\tprinter.").status_word(),
+        "Printing: Waiting for the printer.",
+        "the message on one line"
+    );
+    assert!(
+        printing(UNREACHABLE).problem().is_none(),
+        "a message is no error reason"
+    );
+}
+
+#[test]
 fn a_job_names_its_printer_from_its_uri() {
     let g = group(vec![
         ("job-id", vec![Value::Int(7)]),
