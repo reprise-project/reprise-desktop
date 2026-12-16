@@ -883,6 +883,31 @@ fn the_calendar_and_time_field_take_clicks_and_keys() {
     assert_eq!(f.click(hit), Event::None, "a greyed calendar picks nothing");
 }
 
+#[test]
+fn a_focused_time_field_takes_a_typed_time_with_its_separators() {
+    let mut f = Form::new(vec![Item::new(
+        "time",
+        Rect::new(249, 198, 70, 20),
+        Control::Time(TimeField::hm(21, 0, false)),
+    )]);
+    f.set_focus(Some(0));
+    let hm = |f: &Form| match &f.items[0].control {
+        Control::Time(t) => (t.h, t.m),
+        _ => (99, 99),
+    };
+    for ch in "2:7".chars() {
+        f.key(Key::Char(ch));
+    }
+    assert_eq!(hm(&f), (2, 7), "':' ends the hour");
+    if let Control::Time(t) = &mut f.items[0].control {
+        t.select(0);
+    }
+    f.key(Key::Char('1'));
+    f.key(Key::Space);
+    f.key(Key::Char('5'));
+    assert_eq!(hm(&f), (1, 5), "a space ends the hour");
+}
+
 /// A tree in a form is named by its caption's labelled-by, not by a label of its own.
 #[test]
 fn a_forms_tree_takes_its_caption_as_its_name() {

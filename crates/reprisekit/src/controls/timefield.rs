@@ -3,7 +3,8 @@
 //! shorter than the field, in a look with `buddy_spin_inside` inside its frame.
 //! One part (hour, minute, second, AM/PM) is current: Up / Down and the buttons
 //! step it, wrapping; Left / Right pick the part; digits type it; A and P pick
-//! the half of the day.
+//! the half of the day. A part whose digits are complete hands over to the next,
+//! as do ":" and a space, so "15:30" and "0930" both type half past three.
 
 use crate::access::{self, Tree, accesskit};
 use crate::classic::widgets::Arrow;
@@ -27,6 +28,9 @@ pub struct TimeField {
     pub part: usize,
     pub enabled: bool,
     typed: String,
+    /// The last character completed a part and moved on, so a separator
+    /// typed next belongs to that move.
+    advanced: bool,
 }
 
 impl TimeField {
@@ -40,6 +44,7 @@ impl TimeField {
             part: 0,
             enabled: true,
             typed: String::new(),
+            advanced: false,
         }
     }
 
@@ -65,6 +70,7 @@ impl TimeField {
     pub fn select(&mut self, k: usize) -> bool {
         let k = k.min(self.parts() - 1);
         self.typed.clear();
+        self.advanced = false;
         let moved = k != self.part;
         self.part = k;
         moved
@@ -79,6 +85,7 @@ impl TimeField {
     /// hour wraps inside its half of the day.
     pub fn step(&mut self, delta: i32) -> bool {
         self.typed.clear();
+        self.advanced = false;
         let before = (self.h, self.m, self.s);
         let wrap = |v: u32, n: u32| (v as i32 + delta).rem_euclid(n as i32) as u32;
         match self.kind(self.part) {
@@ -97,10 +104,18 @@ impl TimeField {
 
     /// A typed character: a digit into a number part (two at most, a
     /// second one that makes no valid value starting over), A or P into
-    /// the AM/PM part.
+    /// the AM/PM part, ":" or a space to the next part. Returns whether the
+    /// time changed.
     pub fn char(&mut self, ch: char) -> bool {
         let before = (self.h, self.m, self.s);
         let kind = self.kind(self.part);
+        let advanced = std::mem::take(&mut self.advanced);
+        if matches!(ch, ':' | ' ') {
+            if !advanced {
+                self.move_part(1);
+            }
+            return false;
+        }
         if kind == 3 {
             match ch.to_ascii_lowercase() {
                 'a' if self.h >= 12 => self.h -= 12,
@@ -124,14 +139,15 @@ impl TimeField {
             .filter(|_| self.typed.len() == 1)
             .map(|t| t * 10 + d)
             .filter(|v| (lo..=hi).contains(v));
-        let v = match two {
+        let (v, complete) = match two {
             Some(v) => {
                 self.typed.clear();
-                v
+                (v, true)
             }
             None => {
                 self.typed = d.to_string();
-                d.clamp(lo, hi)
+                let starts_two = (0..=9).any(|e| (lo..=hi).contains(&(d * 10 + e)));
+                (d.clamp(lo, hi), !starts_two)
             }
         };
         match kind {
@@ -139,6 +155,10 @@ impl TimeField {
             0 => self.h = v,
             1 => self.m = v,
             _ => self.s = v,
+        }
+        if complete && self.part + 1 < self.parts() {
+            self.select(self.part + 1);
+            self.advanced = true;
         }
         before != (self.h, self.m, self.s)
     }
@@ -427,23 +447,86 @@ mod tests {
         );
     }
 
+    fn typed(mut tf: TimeField, keys: &str) -> TimeField {
+        for ch in keys.chars() {
+            tf.char(ch);
+        }
+        tf
+    }
+
     #[test]
     fn typing_digits_and_halves() {
         let mut tf = TimeField::new(14, 0, 0, false);
         tf.select(1);
         tf.char('4');
         tf.char('5');
-        assert_eq!(tf.m, 45);
+        assert_eq!((tf.m, tf.part), (45, 2), "two digits fill the minutes");
+        tf.select(1);
         tf.char('7');
-        assert_eq!(tf.m, 7, "a third digit starts over");
-        tf.char('9');
-        assert_eq!(tf.m, 9, "79 is no minute, so the 9 starts over");
+        assert_eq!(
+            (tf.m, tf.part),
+            (7, 2),
+            "no minute starts with 7, so it is complete"
+        );
         let mut t12 = TimeField::new(14, 0, 0, true);
         t12.char('9');
         assert_eq!(t12.h, 21, "9 PM stays PM");
         t12.select(3);
         t12.char('a');
         assert_eq!(t12.h, 9);
+    }
+
+    #[test]
+    fn a_time_typed_as_written_fills_hour_then_minutes() {
+        let hm = || TimeField::hm(21, 0, false);
+        for keys in ["15:30", "1530"] {
+            let tf = typed(hm(), keys);
+            assert_eq!((tf.h, tf.m), (15, 30), "{keys:?} types 15:30");
+        }
+        let tf = typed(hm(), "9:05");
+        assert_eq!(
+            (tf.h, tf.m),
+            (9, 5),
+            "a lone 9 is a whole hour and the ':' after it is no second move"
+        );
+        let tf = typed(hm(), "0930");
+        assert_eq!((tf.h, tf.m), (9, 30));
+        let tf = typed(hm(), "2:7");
+        assert_eq!(
+            (tf.h, tf.m),
+            (2, 7),
+            "':' ends an hour that could take a second digit"
+        );
+        let mut tf = typed(hm(), "15:30:");
+        assert_eq!(
+            (tf.h, tf.m, tf.part),
+            (15, 30, 1),
+            "':' on the last part stays there"
+        );
+        tf.char('4');
+        assert_eq!(
+            (tf.h, tf.m),
+            (15, 4),
+            "a digit after it types the minutes over"
+        );
+    }
+
+    #[test]
+    fn an_out_of_range_second_digit_starts_the_part_over() {
+        let tf = typed(TimeField::hm(21, 0, false), "25");
+        assert_eq!(
+            (tf.h, tf.m, tf.part),
+            (5, 0, 1),
+            "25 is no hour, so the 5 is the hour"
+        );
+    }
+
+    #[test]
+    fn a_twelve_hour_time_types_through_to_the_half_of_the_day() {
+        let tf = typed(TimeField::new(9, 0, 0, true), "6:45:10 PM");
+        assert_eq!((tf.h, tf.m, tf.s, tf.part), (18, 45, 10, 3));
+        let tf = typed(TimeField::hm(21, 0, true), "1215 a");
+        assert_eq!((tf.h, tf.m), (0, 15), "12 AM is midnight's hour");
     }
 
     /// Blue's time field at the Date and Time sheet's 103x20: the field

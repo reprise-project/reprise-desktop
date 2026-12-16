@@ -605,6 +605,10 @@ impl Form {
                             tf.move_part(if k == Key::Left { -1 } else { 1 });
                             Event::Redraw
                         }
+                        Key::Space => {
+                            let ch = tf.char(' ');
+                            self.changed(i, ch)
+                        }
                         _ => Event::None,
                     },
                     (Control::UpDown(u), Key::Up) => {
@@ -701,7 +705,7 @@ impl Form {
                         Event::Redraw
                     };
                 }
-                Control::Time(tf) if tf.enabled && ch.is_ascii_alphanumeric() => {
+                Control::Time(tf) if tf.enabled && (ch.is_ascii_alphanumeric() || ch == ':') => {
                     let changed = tf.char(ch);
                     return self.changed(i, changed);
                 }
