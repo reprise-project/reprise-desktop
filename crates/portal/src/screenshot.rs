@@ -376,7 +376,7 @@ fn pick(
     let Some(turn) = crate::picker::turn(&cancel) else {
         return Ok(None);
     };
-    let wl = Wayland::connect()?;
+    let mut wl = Wayland::connect()?;
     let types = match wl.can_capture_toplevels() {
         true => types,
         false => types & !crate::SOURCE_WINDOW,
@@ -384,7 +384,7 @@ fn pick(
     if types == 0 {
         return Err("the compositor captures no windows".into());
     }
-    let outputs = crate::on_desk(wl.outputs(), desk.as_deref());
+    let outputs = crate::on_desk(wl.numbered_outputs(), desk.as_deref());
     let entries = crate::share_entries(types, &outputs, &wl.toplevels());
     drop(wl);
     if entries.is_empty() {

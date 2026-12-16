@@ -37,6 +37,11 @@ use wayland_protocols::xdg::xdg_output::zv1::client::{
     zxdg_output_manager_v1::ZxdgOutputManagerV1,
     zxdg_output_v1::{self, ZxdgOutputV1},
 };
+use wayland_protocols_wlr::output_management::v1::client::{
+    zwlr_output_head_v1::{self, ZwlrOutputHeadV1},
+    zwlr_output_manager_v1::{self, ZwlrOutputManagerV1},
+    zwlr_output_mode_v1::ZwlrOutputModeV1,
+};
 
 /// `wl_shm` numbers these two 0 and 1; every other shm format is its
 /// DRM fourcc.
@@ -47,10 +52,18 @@ const DRM_FORMAT_XRGB8888: u32 = 0x3432_5258;
 pub struct OutputInfo {
     pub name: String,
     pub description: String,
+    /// As `wl_output` says, "Unknown" when the display did not.
+    pub make: String,
+    pub model: String,
+    /// The logical place and size.
     pub x: i32,
     pub y: i32,
     pub width: i32,
     pub height: i32,
+    /// The current mode's size in pixels.
+    pub pixels: (i32, i32),
+    /// Its number in Settings > Display, from [`Wayland::numbered_outputs`]; 0 elsewhere.
+    pub number: usize,
     /// The current mode's refresh rate in mHz; 0 when unknown.
     pub refresh: i32,
 }
@@ -70,6 +83,8 @@ pub enum Target {
 
 struct State {
     outputs: Vec<(wl_output::WlOutput, Option<ZxdgOutputV1>, OutputInfo)>,
+    /// wlr-output-management's heads and their connectors, once [`Wayland::screen_numbers`] asked.
+    heads: Vec<(ZwlrOutputHeadV1, String)>,
     toplevels: Vec<(ExtForeignToplevelHandleV1, ToplevelInfo)>,
     toplevels_done: bool,
     synced: bool,
@@ -119,6 +134,7 @@ impl State {
     fn new() -> State {
         State {
             outputs: Vec::new(),
+            heads: Vec::new(),
             toplevels: Vec::new(),
             toplevels_done: false,
             synced: false,
@@ -139,6 +155,9 @@ impl State {
 
 pub struct Wayland {
     conn: Connection,
+    /// The registry and the name and version of `zwlr_output_manager_v1`, bound only when
+    /// [`Wayland::numbered_outputs`] asks.
+    output_manager: Option<(wl_registry::WlRegistry, u32, u32)>,
     queue: EventQueue<State>,
     qh: QueueHandle<State>,
     state: State,
@@ -228,8 +247,14 @@ impl Wayland {
         // names the formats and modifiers itself.
         let dmabuf = optional::<ZwpLinuxDmabufV1, _>(&globals, &qh, 4..=4, ());
         bind_outputs(&globals, &qh, &mut state, xdg_outputs.as_ref());
+        let output_manager = globals.contents().with_list(|list| {
+            (list.iter())
+                .find(|g| g.interface == ZwlrOutputManagerV1::interface().name)
+                .map(|g| (globals.registry().clone(), g.name, g.version.min(4)))
+        });
         let mut wl = Wayland {
             conn,
+            output_manager,
             queue,
             qh,
             state,
@@ -272,6 +297,25 @@ impl Wayland {
             .iter()
             .map(|(_, _, i)| i.clone())
             .collect()
+    }
+
+    /// [`Wayland::outputs`] with their numbers in Settings > Display ([`number_outputs`]).
+    pub fn numbered_outputs(&mut self) -> Vec<OutputInfo> {
+        let heads = self.connected();
+        let mut outputs = self.outputs();
+        number_outputs(&mut outputs, &heads);
+        outputs
+    }
+
+    /// wlr-output-management's heads in the compositor's order; empty without it.
+    fn connected(&mut self) -> Vec<String> {
+        if let Some((registry, name, version)) = self.output_manager.take() {
+            registry.bind::<ZwlrOutputManagerV1, _, _>(name, version, &self.qh, ());
+        }
+        if self.roundtrip().is_err() {
+            return Vec::new();
+        }
+        self.state.heads.iter().map(|(_, n)| n.clone()).collect()
     }
 
     /// The highest refresh rate in mHz `target` can show at: its output's, or for a window the
@@ -927,6 +971,23 @@ impl Gbm {
     }
 }
 
+/// Number each output by its place among `heads`, the connected displays, off ones too, as
+/// Settings > Display does. An output that is no head (a virtual or remote screen) follows them,
+/// in name order.
+fn number_outputs(outputs: &mut [OutputInfo], heads: &[String]) {
+    let mut others: Vec<String> = (outputs.iter())
+        .map(|o| o.name.clone())
+        .filter(|n| !heads.contains(n))
+        .collect();
+    others.sort();
+    for o in outputs {
+        o.number = match heads.iter().position(|h| *h == o.name) {
+            Some(i) => i + 1,
+            None => heads.len() + 1 + others.iter().position(|n| *n == o.name).unwrap_or(0),
+        };
+    }
+}
+
 /// The byte multiple a LINEAR capture buffer's rows start on: Intel's video engines read each
 /// row from a 64-byte boundary, and AMD pads LINEAR rows to 256.
 const LINEAR_PITCH: u32 = 256;
@@ -1155,6 +1216,9 @@ impl Dispatch<wl_output::WlOutput, ()> for State {
             wl_output::Event::Description { description } if info.description.is_empty() => {
                 info.description = description
             }
+            wl_output::Event::Geometry { make, model, .. } => {
+                (info.make, info.model) = (make, model)
+            }
             wl_output::Event::Mode {
                 width,
                 height,
@@ -1162,6 +1226,7 @@ impl Dispatch<wl_output::WlOutput, ()> for State {
                 flags: WEnum::Value(f),
             } if f.contains(wl_output::Mode::Current) => {
                 info.refresh = refresh;
+                info.pixels = (width, height);
                 // Without xdg-output the mode is the best size we have.
                 if xo.is_none() {
                     info.width = width;
@@ -1171,6 +1236,50 @@ impl Dispatch<wl_output::WlOutput, ()> for State {
             _ => {}
         }
     }
+}
+
+impl Dispatch<ZwlrOutputManagerV1, ()> for State {
+    fn event(
+        state: &mut Self,
+        _: &ZwlrOutputManagerV1,
+        event: zwlr_output_manager_v1::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let zwlr_output_manager_v1::Event::Head { head } = event {
+            state.heads.push((head, String::new()));
+        }
+    }
+
+    event_created_child!(State, ZwlrOutputManagerV1, [
+        zwlr_output_manager_v1::EVT_HEAD_OPCODE => (ZwlrOutputHeadV1, ()),
+    ]);
+}
+
+impl Dispatch<ZwlrOutputHeadV1, ()> for State {
+    fn event(
+        state: &mut Self,
+        head: &ZwlrOutputHeadV1,
+        event: zwlr_output_head_v1::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        match event {
+            zwlr_output_head_v1::Event::Name { name } => {
+                if let Some((_, n)) = state.heads.iter_mut().find(|(h, _)| h == head) {
+                    *n = name;
+                }
+            }
+            zwlr_output_head_v1::Event::Finished => state.heads.retain(|(h, _)| h != head),
+            _ => {}
+        }
+    }
+
+    event_created_child!(State, ZwlrOutputHeadV1, [
+        zwlr_output_head_v1::EVT_MODE_OPCODE => (ZwlrOutputModeV1, ()),
+    ]);
 }
 
 impl Dispatch<ZxdgOutputV1, ()> for State {
@@ -1402,6 +1511,7 @@ delegate_noop!(State: ignore wl_buffer::WlBuffer);
 delegate_noop!(State: ignore ZwpLinuxDmabufV1);
 delegate_noop!(State: ignore ZwpLinuxBufferParamsV1);
 delegate_noop!(State: ignore ZxdgOutputManagerV1);
+delegate_noop!(State: ignore ZwlrOutputModeV1);
 delegate_noop!(State: ignore ExtImageCopyCaptureManagerV1);
 delegate_noop!(State: ignore ExtOutputImageCaptureSourceManagerV1);
 delegate_noop!(State: ignore ExtForeignToplevelImageCaptureSourceManagerV1);
@@ -1420,6 +1530,7 @@ impl Wayland {
         conn.flush().expect("flush");
         Wayland {
             conn,
+            output_manager: None,
             queue,
             qh,
             state: State::new(),
@@ -1457,6 +1568,36 @@ mod tests {
             dmabuf_device: None,
             dmabuf_formats: Vec::new(),
         }
+    }
+
+    #[test]
+    fn outputs_that_are_no_head_are_numbered_after_the_heads_by_name() {
+        let output = |name: &str| OutputInfo {
+            name: name.into(),
+            ..OutputInfo::default()
+        };
+        let mut outputs = [
+            output("RDP-2"),
+            output("DP-2"),
+            output("RDP-1"),
+            output("eDP-1"),
+        ];
+        let heads = ["eDP-1", "DP-1", "DP-2"].map(String::from);
+        number_outputs(&mut outputs, &heads);
+        let numbers: Vec<(&str, usize)> = (outputs.iter())
+            .map(|o| (o.name.as_str(), o.number))
+            .collect();
+        assert_eq!(
+            numbers,
+            [("RDP-2", 5), ("DP-2", 3), ("RDP-1", 4), ("eDP-1", 1)],
+            "DP-1 is off and keeps its number"
+        );
+        number_outputs(&mut outputs, &[]);
+        assert_eq!(
+            outputs.map(|o| o.number),
+            [3, 1, 2, 4],
+            "without heads, by name"
+        );
     }
 
     #[test]

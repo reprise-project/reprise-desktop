@@ -830,20 +830,18 @@ fn scale_warning(pick: Pick) -> Option<String> {
 /// "1. Make Model on DP-1": the output's number in the well, then the make and model and the
 /// connector, or the connector alone. Plain text: a Label escapes it ([`escape_mnemonic`]).
 pub fn head_label(number: usize, h: &Head) -> String {
-    let m = format!("{} {}", h.make, h.model).trim().to_string();
-    if m.is_empty() || h.make == "Unknown" {
-        tr!(
+    match repriseapp::heads::make_model(&h.make, &h.model) {
+        None => tr!(
             "displaypage-head-name",
             number = number.to_string(),
             name = h.name.as_str()
-        )
-    } else {
-        tr!(
+        ),
+        Some(m) => tr!(
             "displaypage-head-make-name",
             number = number.to_string(),
             make = m,
             name = h.name.as_str()
-        )
+        ),
     }
 }
 
