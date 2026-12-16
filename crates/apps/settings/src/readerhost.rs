@@ -105,18 +105,30 @@ impl SettingsApp {
         self.start_reader(move || switch(on));
     }
 
-    /// Start the screen reader when I log on moved: hide or show its autostart entry now.
+    /// Start the screen reader when I log on moved: hide or show its autostart entry on home,
+    /// [`SettingsApp::reader_logon_set`] when it lands.
     pub(crate) fn reader_logon_toggled(&mut self) {
         let page = &self.sheet.pages[Page::MagnifierFilters.index()];
         let on = page.checked(magnifierpage::READER_LOGON) == Some(true);
         let dir = self.user_autostart();
-        let set = autostart::set_reader_at_logon(
-            &dir,
-            &self.entries,
-            on,
-            &self.desktops,
-            &self.autostart_config_dirs,
-        );
+        let home = self.autostart_home.clone();
+        let desktops = self.desktops.clone();
+        let config_dirs = self.autostart_config_dirs.clone();
+        // Scanned in the job: a click queued behind a write still out acts on what that wrote.
+        let set = move || {
+            let entries = reprisefs::autostart::scan(&config_dirs, &home);
+            autostart::set_reader_at_logon(&dir, &entries, on, &desktops, &config_dirs)
+        };
+        match self.ask_home("reader-logon", |l| &l.reader_logon, set) {
+            Some(set) => self.reader_logon_set(set),
+            None => self.reader_logon_due = Some(on),
+        }
+    }
+
+    /// The reader's autostart entry was hidden or shown: a failure says so, and the list is
+    /// read again.
+    pub(crate) fn reader_logon_set(&mut self, set: std::io::Result<()>) {
+        self.reader_logon_due = None;
         if let Err(e) = set {
             log::warn!("screen reader autostart: {e}");
             self.fail(&tr!("readerhost-the-autostart-entry-could-not-be"));
@@ -125,10 +137,11 @@ impl SettingsApp {
         self.show_reader();
     }
 
-    /// Put the reader as last read, and its autostart entries, on the page. True when the page
-    /// changed.
+    /// Put the reader as last read, and its autostart entries or the choice still being written,
+    /// on the page. True when the page changed.
     pub(crate) fn show_reader(&mut self) -> bool {
-        let at_logon = autostart::reader_at_logon(&self.entries, &self.desktops);
+        let at_logon = (self.reader_logon_due)
+            .unwrap_or_else(|| autostart::reader_at_logon(&self.entries, &self.desktops));
         magnifierpage::show_reader(
             &mut self.sheet.pages[Page::MagnifierFilters.index()],
             self.reader.installed,

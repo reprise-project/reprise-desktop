@@ -296,6 +296,90 @@ fn the_startup_list_read_while_home_is_stuck_lands_on_a_wake() {
     });
 }
 
+/// The app with its autostart folder in a temp dir, and Start the screen reader when I log on
+/// ticked on a home that does not answer.
+fn reader_logon_ticked_on_a_stuck_home(home: &Path) -> (SettingsApp, std::sync::mpsc::Sender<()>) {
+    let mut a = app("dead-home-reader-logon");
+    a.autostart_home = home.to_path_buf();
+    let go = stop_home(&mut a);
+    let at = Page::MagnifierFilters.index();
+    a.sheet.pages[at].set_check(magnifierpage::READER_LOGON, true);
+    let start = Instant::now();
+    a.reader_logon_toggled();
+    assert!(
+        start.elapsed() < HANG / 4,
+        "the loop waited on the autostart folder"
+    );
+    (a, go)
+}
+
+fn reader_logon_checked(a: &SettingsApp) -> Option<bool> {
+    let page = &a.sheet.pages[Page::MagnifierFilters.index()];
+    page.checked(magnifierpage::READER_LOGON)
+}
+
+#[test]
+fn start_the_reader_at_logon_writes_its_entry_on_home_and_lists_it_once_home_answers() {
+    let home = tempfile::tempdir().expect("a temp dir");
+    let (mut a, go) = reader_logon_ticked_on_a_stuck_home(home.path());
+    let file = (a.user_autostart()).join(format!("{}.desktop", autostart::READER));
+    assert!(
+        !file.exists(),
+        "the entry is written on home, not on the loop"
+    );
+    assert_eq!(reader_logon_checked(&a), Some(true), "the tick stays");
+    a.show_reader();
+    assert_eq!(
+        reader_logon_checked(&a),
+        Some(true),
+        "a reader poll keeps the tick"
+    );
+
+    go.send(()).expect("release");
+    wake_until(&mut a, "the late write never landed", |a| {
+        a.entries.iter().any(|e| e.id == autostart::READER)
+    });
+    assert!(file.exists());
+    assert_eq!(reader_logon_checked(&a), Some(true));
+    assert!(!a.error.is_shown());
+}
+
+/// The untick runs while the tick's write has landed on home but not on the sheet, which still
+/// lists no entry.
+#[test]
+fn start_the_reader_at_logon_unticked_before_its_late_write_is_taken_in_ends_unticked() {
+    let home = tempfile::tempdir().expect("a temp dir");
+    let (mut a, go) = reader_logon_ticked_on_a_stuck_home(home.path());
+    go.send(()).expect("release");
+    let until = Instant::now() + HANG;
+    while a.late.reader_logon.lock().expect("the slot").is_none() {
+        assert!(Instant::now() < until, "the tick's write never ran");
+        std::thread::yield_now();
+    }
+
+    let at = Page::MagnifierFilters.index();
+    a.sheet.pages[at].set_check(magnifierpage::READER_LOGON, false);
+    a.reader_logon_toggled();
+    wake_until(&mut a, "the untick never landed", |a| {
+        a.reader_logon_due.is_none()
+    });
+    assert!(!autostart::reader_at_logon(&a.entries, &a.desktops));
+    assert_eq!(reader_logon_checked(&a), Some(false));
+}
+
+#[test]
+fn start_the_reader_at_logon_says_a_late_failure_once_it_lands() {
+    let home = tempfile::tempdir().expect("a temp dir");
+    std::fs::write(home.path().join("autostart"), "").expect("a file where the folder goes");
+    let (mut a, go) = reader_logon_ticked_on_a_stuck_home(home.path());
+    assert!(!a.error.is_shown());
+
+    go.send(()).expect("release");
+    wake_until(&mut a, "the late failure never landed", |a| {
+        a.error.is_shown() && reader_logon_checked(a) == Some(false)
+    });
+}
+
 #[test]
 fn the_cursor_preview_is_blank_until_its_pointers_land() {
     let mut a = app("dead-home-cursor");
