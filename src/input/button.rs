@@ -31,7 +31,8 @@ impl State {
     /// A button went down or up: a press focuses what it lands on and may
     /// start a move, size or caption button press; the last release ends it.
     /// In lock mode the computer's own goes to the console's lock (`console::pointer`). A press
-    /// that woke the screen reaches nothing, nor does its release (`wake`).
+    /// that woke the screen reaches nothing, nor does its release (`wake`); one on Reprise's own
+    /// drawing reaches no client.
     pub(crate) fn handle_button(&mut self, button: u32, state: ButtonState, time: InputTime) {
         let pressed = state == ButtonState::Pressed;
         if crate::wake::swallows(self, crate::wake::Press::Button(button), pressed) {
@@ -125,7 +126,9 @@ impl State {
         if self.consent_refuses_button(button, state == ButtonState::Pressed, pos) {
             return;
         }
+        let mut shell_press = false;
         if state == ButtonState::Pressed {
+            shell_press = !matches!(self.scene_hit(pos), Hit::Surface { .. });
             if !locked && self.buttons_down == 0 && !self.over_x11(pos) {
                 crate::xwayland::menus::dismiss(self);
             }
@@ -144,6 +147,14 @@ impl State {
         let Some(pointer) = self.seat.get_pointer() else {
             return;
         };
+        // A press on Reprise's own drawing reaches no client, nor does its release: the seat
+        // hears it with no focus, which its click grab keeps until the release. The focus can
+        // still be a window's when a box opened from the keys under a resting pointer, or when
+        // the press closed the box or moved the outputs and so put a window under the pointer.
+        if shell_press && !pointer.is_grabbed() {
+            let at = self.pointer_location();
+            self.pointer_motion(None, at, time);
+        }
         // A press the seat never saw (the Alt+Tab panel's), or one already let go
         // (`release_all_buttons`), sends no release to a client either.
         let theirs = state == ButtonState::Released

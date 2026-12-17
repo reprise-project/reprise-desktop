@@ -309,4 +309,47 @@ mod tests {
         assert!(!h.state.projector.is_open());
         assert_eq!(h.state.projection(), (Projection::Only(0), 2));
     }
+
+    #[test]
+    fn a_pick_reaches_no_window_under_the_switcher() {
+        let mut h = Harness::new();
+        h.head("DP-1", 1920, 1080);
+        h.head("DP-2", 1280, 720);
+        let mut c = h.connect();
+        let a = h.map_toplevel(&mut c, "a", 1000, 600);
+        h.state.move_to(a.id, 1920 + 140, 60);
+        h.pointer_to(1920.0 + 640.0, 360.0);
+        bind(&mut h.state, keys::MOD_LOGO);
+        let s = h
+            .state
+            .projector
+            .shown
+            .as_ref()
+            .expect("the switcher opens");
+        let i = (Projection::ALL.iter())
+            .position(|&p| p == Projection::Duplicate)
+            .expect("a Duplicate tile");
+        let r = s.layout.tiles[i];
+        let (x, y) = (s.at.0 + r.x + r.width / 2, s.at.1 + r.y + r.height / 2);
+        h.pointer_to(f64::from(x), f64::from(y));
+        h.roundtrip(&mut c);
+        c.side.buttons.clear();
+        h.button(BTN_LEFT, true);
+        assert!(!h.state.projector.is_open(), "the press picks and closes");
+        assert_eq!(h.state.projection().0, Projection::Duplicate);
+        let under = h.state.scene_hit(h.state.pointer_location());
+        assert!(
+            matches!(under, crate::input::Hit::Surface { window: Some(w), .. } if w == a.id),
+            "a lies under the pointer once the switcher is gone: {under:?}"
+        );
+        h.button(BTN_LEFT, false);
+        h.roundtrip(&mut c);
+        assert_eq!(
+            c.side.buttons,
+            [],
+            "a hears neither the press nor the release"
+        );
+        let pointer = h.state.seat.get_pointer().expect("a pointer");
+        assert!(!pointer.is_grabbed(), "no click grab is left");
+    }
 }

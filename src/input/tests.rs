@@ -1234,3 +1234,54 @@ fn a_client_move_of_a_maximized_window_restores_it_under_the_pointer_where_the_r
         "the pointer holds the restored frame halfway along and as deep as the press"
     );
 }
+
+#[test]
+fn a_window_menu_opened_under_a_resting_pointer_takes_the_click_from_the_window_under_it() {
+    let mut h = crate::harness::Harness::new();
+    h.output("TEST-1", 1024, 768);
+    let mut c = h.connect();
+    let a = h.map_toplevel(&mut c, "a", 700, 500);
+    h.state.move_to(a.id, 100, 100);
+    h.dispatch();
+    let at = (200, 250);
+    h.state.open_window_menu(a.id, at, false);
+    h.dispatch();
+    let row = (h.state.menus[0].items.iter())
+        .position(|i| matches!(i, reprisekit::controls::menu::MenuItem::Entry { label, .. } if label.replace('&', "") == "Maximize"))
+        .expect("the window menu has Maximize");
+    let (x, y) = (200..900)
+        .step_by(2)
+        .flat_map(|y| {
+            (200..900)
+                .step_by(2)
+                .map(move |x| (f64::from(x), f64::from(y)))
+        })
+        .find(|&(x, y)| h.state.menu_row_at(0, x, y) == Some(row))
+        .expect("Maximize lies on TEST-1");
+    h.state.close_menu();
+    h.pointer_to(x, y);
+    h.roundtrip(&mut c);
+    assert!(
+        matches!(h.state.scene_hit(h.state.pointer_location()), Hit::Surface { window: Some(w), .. } if w == a.id),
+        "the pointer rests on a"
+    );
+    h.state.open_window_menu(a.id, at, false);
+    h.dispatch();
+    c.side.buttons.clear();
+    h.button(BTN_LEFT, true);
+    h.button(BTN_LEFT, false);
+    h.roundtrip(&mut c);
+    assert!(
+        h.state.menus.is_empty(),
+        "the press picks and closes the menu"
+    );
+    assert!(
+        h.state.win(a.id).expect("a").maximized,
+        "the press maximizes a"
+    );
+    assert_eq!(
+        c.side.buttons,
+        [],
+        "a hears neither the press nor the release"
+    );
+}
