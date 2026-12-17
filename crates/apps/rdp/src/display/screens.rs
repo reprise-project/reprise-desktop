@@ -179,7 +179,7 @@ pub(super) struct Joint {
     pub(super) desk: SharedDesk,
     /// Counts layout changes, so the other screens paint their surfaces again.
     pub(super) relaid: Arc<watch::Sender<u64>>,
-    /// Counts the client's redraw requests, which each screen answers at its own pace.
+    /// Counts the client's redraw requests, which each screen answers at once.
     pub(super) redraws: Arc<watch::Sender<u64>>,
     pub(super) seat: Arc<Mutex<Seat>>,
 }
