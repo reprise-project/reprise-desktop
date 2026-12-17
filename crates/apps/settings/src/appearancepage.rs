@@ -165,15 +165,20 @@ fn face_glass(s: &Settings, dark: bool) -> glass::Settings {
     }
 }
 
-/// The built-in wallpaper the sample's desktop shows in `s`'s `dark` face: under Glass, the
-/// pending built-in as the desktop resolves it in that face's glass. None draws the desktop
-/// colour, as a picture, a slideshow, a High Contrast scheme and the other looks do.
+/// The pending built-in wallpaper as the desktop resolves it in `s`'s `dark` face, for the
+/// sample's desktop under Blue and Glass. None draws the flat desktop colour.
 pub fn sample_desktop(s: &Settings, dark: bool) -> Option<Builtin> {
     let g = face_glass(s, dark);
-    let shown = interface(s) == Interface::Glass
-        && g.contrast.is_none()
-        && !crate::backgroundpage::slideshow(s);
-    let b = crate::backgroundpage::builtin(&s.wallpaper).filter(|_| shown)?;
+    let shown = match interface(s) {
+        Interface::Classic => false,
+        Interface::Blue => true,
+        // High Contrast keeps its desktop colour, even with an image set explicitly.
+        Interface::Glass => g.contrast.is_none(),
+    };
+    if !shown || crate::backgroundpage::slideshow(s) {
+        return None;
+    }
+    let b = crate::backgroundpage::builtin(&s.wallpaper)?;
     Some(reprisekit::interfaces::resolve_wallpaper(b, &g))
 }
 

@@ -776,9 +776,57 @@ fn a_glass_sample_lies_on_the_wallpaper_the_desktop_will_show() {
     follow(&mut s, &got);
     assert_eq!(desktop(&s), None, "a picture leaves the desktop colour");
     got.wallpaper = flow.uri();
-    got.interface = "blue".into();
+    got.color_scheme = "High Contrast Black".into();
     follow(&mut s, &got);
-    assert_eq!(desktop(&s), None, "Blue keeps its desktop colour");
+    assert_eq!(
+        desktop(&s),
+        None,
+        "High Contrast keeps its desktop colour under an image set explicitly"
+    );
+    got.color_scheme = String::new();
+    got.interface = "classic".into();
+    follow(&mut s, &got);
+    assert_eq!(desktop(&s), None, "Classic keeps its desktop colour");
+}
+
+#[test]
+fn a_blue_sample_lies_on_the_built_in_the_desktop_will_show() {
+    let p = Page::Appearance;
+    let desktop = |s: &PropSheet| match &s.pages[p.index()]
+        .item(appearancepage::SAMPLE)
+        .unwrap()
+        .control
+    {
+        Control::Sample { desktop, .. } => desktop.map(|b| b.to_string()),
+        _ => panic!("the sample"),
+    };
+    let mut got = Settings {
+        interface: "blue".into(),
+        ..Settings::for_interface("blue")
+    };
+    let mut s = with(&got);
+    assert_eq!(
+        desktop(&s).as_deref(),
+        Some("tarn/blue"),
+        "light, on Blue's own wallpaper"
+    );
+    got.mode = "dark".into();
+    appearancepage::show_mode_face(&mut s, &got);
+    assert_eq!(desktop(&s).as_deref(), Some("tarn/night"), "dark");
+    got.wallpaper = "reprise:terraces/harvest".into();
+    follow(&mut s, &got);
+    assert_eq!(
+        desktop(&s).as_deref(),
+        Some("terraces/harvest"),
+        "a picked built-in"
+    );
+    got.slideshow = "/w".into();
+    follow(&mut s, &got);
+    assert_eq!(desktop(&s), None, "a slideshow keeps the desktop colour");
+    got.slideshow = String::new();
+    got.wallpaper = "/w/a.jpg".into();
+    follow(&mut s, &got);
+    assert_eq!(desktop(&s), None, "a picture keeps the desktop colour");
 }
 
 #[test]

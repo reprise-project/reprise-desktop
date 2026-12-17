@@ -872,6 +872,35 @@ mod tests {
     }
 
     #[test]
+    fn a_blue_sample_lies_on_its_wallpaper_in_each_face() {
+        let tarn = default_wallpaper(Interface::Blue).unwrap();
+        let mut got = Vec::new();
+        let mut corners = Vec::new();
+        for mode in [glass::Mode::Light, glass::Mode::Dark] {
+            let g = glass::Settings {
+                mode,
+                ..glass::Settings::default()
+            };
+            let dark = mode == glass::Mode::Dark;
+            let desktop = resolve_wallpaper(tarn, &g);
+            let t = sample_theme(Interface::Blue, "", dark, &g, None);
+            for s in [1, 2] {
+                let text = crate::text::TextRenderer::load(&t.scaled(s).fonts);
+                let size = look::sample::APPEARANCE_SIZE;
+                let c = look::draw_sample_at(false, &t, s, &text, None, size, Some(desktop));
+                let wall =
+                    crate::wallpapers::render(desktop, c.width, c.height, crate::wallpapers::SEED);
+                let name = format!("{mode:?} @{s}");
+                assert_eq!(c.get(1, 1), wall.get(1, 1), "{name}: the desktop");
+                got.push((name, crate::pins::fnv(&c)));
+                corners.push(c.get(1, 1));
+            }
+        }
+        assert_ne!(corners[0], corners[2], "dark lies on another picture");
+        crate::pins::check("interfaces/blue_sample_desktop", &got);
+    }
+
+    #[test]
     fn the_small_bar_shrinks_a_glass_sample() {
         let g = glass::Settings::default();
         let mut t = sample_theme(Interface::Glass, "", false, &g, None);

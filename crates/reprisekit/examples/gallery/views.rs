@@ -65,7 +65,8 @@ pub fn render_backgrounds() -> Canvas {
                 &ruby,
                 None,
             )),
-            None,
+            interfaces::default_wallpaper(Interface::Blue)
+                .map(|b| interfaces::resolve_wallpaper(b, &ruby)),
         ),
         (
             "glass",
