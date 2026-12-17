@@ -2741,7 +2741,7 @@ fn services_name_the_user_sized_keeps_its_width_through_rereads_and_resizes() {
 }
 
 #[test]
-fn a_wider_window_widens_only_the_column_a_person_reads_on_every_list() {
+fn a_maximized_window_widens_only_description_and_leaves_room_past_the_other_lists() {
     let mut ctx = ctx();
     let mut t = services_mgr(&mut ctx);
     t.take(crate::netpage::tests::with_net(snapshot()), &mut ctx);
@@ -2757,34 +2757,47 @@ fn a_wider_window_widens_only_the_column_a_person_reads_on_every_list() {
         };
         cols.iter().map(|c| c.width).collect()
     };
-    let reads = [
-        (Page::Applications, 0, "Name"),
-        (Page::Processes, 0, "Image Name"),
-        (Page::Networking, 0, "Process"),
-        (Page::Services, 1, "Description"),
-        (Page::Users, 1, "Full Name"),
+    let pages = [
+        Page::Applications,
+        Page::Processes,
+        Page::Networking,
+        Page::Services,
+        Page::Users,
     ];
     let mut before = Vec::new();
-    for (page, ..) in reads {
+    for page in pages {
         open(&mut t, &mut ctx, page);
         pages::follow_form(&mut t, &ctx);
         before.push(widths(&t, page));
     }
     ctx.size = (1900, 1000);
     t.event(MAIN, Event::Resized, &mut ctx);
-    for ((page, i, title), was) in reads.into_iter().zip(before) {
+    for (page, was) in pages.into_iter().zip(before) {
         open(&mut t, &mut ctx, page);
         pages::follow_form(&mut t, &ctx);
         let now = widths(&t, page);
-        assert!(
-            now[i] >= was[i] + 1000,
-            "{page:?}: {title} takes the room: {was:?} -> {now:?}"
-        );
-        let others = |w: &[i32]| [&w[..i], &w[i + 1..]].concat();
+        if page == Page::Services {
+            assert!(
+                now[1] >= was[1] + 1000,
+                "Description takes the room: {was:?} -> {now:?}"
+            );
+            assert_eq!(
+                [&now[..1], &now[2..]],
+                [&was[..1], &was[2..]],
+                "the rest keep their widths"
+            );
+            continue;
+        }
         assert_eq!(
-            others(&now),
-            others(&was),
-            "{page:?}: the rest keep their widths"
+            now, was,
+            "{page:?} keeps the widths it has at its first size"
+        );
+        let list = pages::layout(&t, &ctx).list.unwrap();
+        let used: i32 = now.iter().map(|&w| ctx.theme.text.len(w)).sum();
+        assert!(
+            list.width - used >= 1000,
+            "{page:?} leaves the room past its last column: {used} of {}",
+            list.width
         );
     }
 }
@@ -2807,6 +2820,38 @@ pub(crate) fn pins(name: &str, got: &[(String, u64)]) {
         .join("tests/pins")
         .join(format!("{name}.txt"));
     reprisekit::pins::check_file(&path, got);
+}
+
+#[test]
+fn the_name_lists_of_a_wide_window_are_pinned_in_every_interface_at_1_and_2() {
+    reprisekit::pins::fonts();
+    let mut got = Vec::new();
+    for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
+        let mut ctx = themed_ctx(reprisekit::interfaces::theme_for(i));
+        ctx.size = (1280, 600);
+        let mut t = loaded(&mut ctx);
+        t.take(crate::netpage::tests::with_net(snapshot()), &mut ctx);
+        t.users.own = Some("2".into());
+        crate::userpage::tests::list_users(&mut t, &mut ctx, true);
+        for page in [
+            Page::Applications,
+            Page::Processes,
+            Page::Networking,
+            Page::Users,
+        ] {
+            open(&mut t, &mut ctx, page);
+            click_row(&mut t, &mut ctx, 0);
+            t.event(MAIN, Event::Pointer(PointerInput::Leave), &mut ctx);
+            for d in [1, 2] {
+                t.follow_scale(MAIN, d, &mut ctx);
+                let (w, h) = ctx.size;
+                let mut c = Canvas::with_scale(w as u32, h as u32, d);
+                ctx.at_scale(d, |ctx| t.draw(MAIN, &mut c, ctx));
+                got.push((format!("{i:?} {page:?} wide @{d}"), fnv(&c)));
+            }
+        }
+    }
+    pins("wide", &got);
 }
 
 #[test]
