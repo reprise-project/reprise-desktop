@@ -665,18 +665,16 @@ impl Logind {
         Ok((!id.is_empty()).then_some(id))
     }
 
-    /// seat0's active session and its VT, `None` when it has none or it is closing.
-    pub async fn seat_shows(&self) -> zbus::Result<Option<(String, u16)>> {
+    /// seat0's active session, its VT and whether it is closing; `None` when it has none.
+    pub async fn seat_shows(&self) -> zbus::Result<Option<(String, u16, bool)>> {
         let (id, path) = self.seat0().await?.active_session().await?;
         if id.is_empty() {
             return Ok(None);
         }
         let session = self.session(path).await?;
-        if session.state().await? == CLOSING {
-            return Ok(None);
-        }
+        let closing = session.state().await? == CLOSING;
         let vt = session.vtnr().await?;
-        Ok(Some((id, u16::try_from(vt).unwrap_or(0))))
+        Ok(Some((id, u16::try_from(vt).unwrap_or(0), closing)))
     }
 
     /// Yields each time seat0's `ActiveSession` may have changed: a signal only prompts a read.
@@ -923,7 +921,8 @@ fn job_removed(sig: &reprisebus::Signal) -> Option<(OwnedObjectPath, String, Str
     Some((job, unit, result))
 }
 
-/// Queues the session `sig` names, once; false, so a read it arrives during stands.
+/// Queues the session whose `LockedHint` `sig` changes, unless it is queued already. Always
+/// false: a queued session is read after the read in flight, which need not run again.
 fn name_locked_hint(named: &mut VecDeque<OwnedObjectPath>, sig: &reprisebus::Signal) -> bool {
     if let Some(path) = locked_hint_path(sig).filter(|p| !named.contains(p)) {
         named.push_back(path);
@@ -1151,6 +1150,8 @@ impl Inhibitor {
 
 #[cfg(test)]
 mod tests {
+    use reprisebus::Signal;
+
     use super::*;
 
     #[test]
@@ -1628,6 +1629,78 @@ mod tests {
         assert!(subscribed(Err(error_reply(NO_SUCH_UNIT))).is_err());
         assert!(subscribed(Err(error_reply("org.freedesktop.DBus.Error.AccessDenied"))).is_err());
         assert!(subscribed(Err(zbus::Error::InvalidReply)).is_err());
+    }
+
+    /// logind's `PropertiesChanged` on `path` for interface `iface`.
+    fn change(path: &str, iface: &str, changed: &[(&str, bool)], gone: &[&str]) -> Signal {
+        let changed: std::collections::HashMap<&str, zbus::Variant<'_>> =
+            changed.iter().map(|&(k, v)| (k, v.into())).collect();
+        let msg =
+            zbus::Message::signal(path, "org.freedesktop.DBus.Properties", "PropertiesChanged")
+                .build(&(iface, changed, gone.to_vec()))
+                .unwrap();
+        Signal::Message(msg)
+    }
+
+    const C3: &str = "/org/freedesktop/login1/session/c3";
+    const C4: &str = "/org/freedesktop/login1/session/c4";
+
+    #[test]
+    fn a_session_is_named_only_by_a_change_of_its_locked_hint() {
+        let path = |sig: &Signal| locked_hint_path(sig).map(|p| p.to_string());
+        assert_eq!(
+            path(&change(C3, SESSION, &[("LockedHint", true)], &[])).as_deref(),
+            Some(C3)
+        );
+        assert_eq!(
+            path(&change(C3, SESSION, &[], &["LockedHint"])).as_deref(),
+            Some(C3),
+            "invalidated"
+        );
+        assert_eq!(path(&change(C3, SESSION, &[("Active", true)], &[])), None);
+        assert_eq!(
+            path(&change(
+                C3,
+                "org.freedesktop.login1.User",
+                &[("LockedHint", true)],
+                &[]
+            )),
+            None,
+            "another interface"
+        );
+        assert_eq!(path(&Signal::OwnerChanged), None);
+    }
+
+    #[test]
+    fn sessions_named_during_a_read_are_queued_in_order_once() {
+        let mut named = VecDeque::new();
+        for (p, hint) in [(C3, true), (C4, false), (C3, false)] {
+            let stale = name_locked_hint(
+                &mut named,
+                &change(p, SESSION, &[("LockedHint", hint)], &[]),
+            );
+            assert!(!stale, "the read in flight stands");
+        }
+        name_locked_hint(&mut named, &change(C4, SESSION, &[("Active", true)], &[]));
+        let named: Vec<String> = named.iter().map(|p| p.to_string()).collect();
+        assert_eq!(named, [C3, C4]);
+    }
+
+    #[test]
+    fn a_drop_of_the_locked_hint_seen_during_an_unlock_is_kept_over_later_changes() {
+        let mut seen = None;
+        keep_hint(&mut seen, &change(C3, SESSION, &[], &["LockedHint"]));
+        assert_eq!(seen, Some(None), "invalidated: read again");
+        keep_hint(
+            &mut seen,
+            &change(C3, SESSION, &[("LockedHint", false)], &[]),
+        );
+        keep_hint(
+            &mut seen,
+            &change(C3, SESSION, &[("LockedHint", true)], &[]),
+        );
+        keep_hint(&mut seen, &change(C3, SESSION, &[("Active", true)], &[]));
+        assert_eq!(seen, Some(Some(false)));
     }
 
     #[test]

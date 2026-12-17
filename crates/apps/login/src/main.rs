@@ -514,14 +514,42 @@ async fn leader_gone(id: &str, logind: &Logind) -> bool {
     false
 }
 
+/// What [`follow_seat`] does with a read showing a session.
+#[derive(Debug, PartialEq)]
+enum SeatStep {
+    /// Nothing: a closing session followed already, or one that was closing before it showed.
+    Leave,
+    /// `SeatShows` for the session followed already.
+    Show,
+    /// `SeatShows`, then follow the session: watch its leader, or when `closed`, send
+    /// `SessionClosed` at once.
+    Follow { closed: bool },
+}
+
+/// The step for a read showing session `id`, `closing` or not, while `watched` is followed.
+/// A closing session is followed only on the follower's `first_read`: logind makes a closing
+/// session active again when its VT is switched to, which may be long after its close was
+/// handled.
+fn seat_step(watched: Option<&str>, first_read: bool, id: &str, closing: bool) -> SeatStep {
+    match (watched == Some(id), closing) {
+        (true, false) => SeatStep::Show,
+        (true, true) => SeatStep::Leave,
+        (false, false) => SeatStep::Follow { closed: false },
+        (false, true) if first_read => SeatStep::Follow { closed: true },
+        (false, true) => SeatStep::Leave,
+    }
+}
+
 /// Feeds `SeatShows` at the start and on each change of seat0's active session, and
-/// `SessionClosed` once that session's leader exits, which sends no removal while it lingers.
+/// `SessionClosed` once that session's leader exits, which sends no removal while it lingers. A
+/// session already closing at the first read is reported closed right after it shows.
 async fn follow_seat(logind: Logind, events: Events) {
     let mut changes = match logind.seat_changes().await {
         Ok(changes) => changes,
         Err(e) => return log::warn!("not following seat0's active session: {e}"),
     };
     let mut watched: Option<String> = None;
+    let mut first_read = true;
     let mut closed: Pin<Box<dyn Future<Output = String>>> = Box::pin(std::future::pending());
     loop {
         let read = reprisebus::while_reading(&mut changes, logind.seat_shows(), |_| true).await;
@@ -529,25 +557,28 @@ async fn follow_seat(logind: Logind, events: Events) {
             return log::warn!("seat0's active session changes stopped");
         };
         match shows {
-            Ok(Some((id, vt))) => {
-                if watched.as_deref() != Some(id.as_str()) {
+            Ok(Some((id, vt, closing))) => {
+                let step = seat_step(watched.as_deref(), first_read, &id, closing);
+                first_read = false;
+                if let SeatStep::Follow { closed: already } = step {
                     watched = Some(id.clone());
                     let (id, l) = (id.clone(), logind.clone());
                     closed = Box::pin(async move {
-                        if !leader_gone(&id, &l).await {
+                        if !already && !leader_gone(&id, &l).await {
                             std::future::pending::<()>().await;
                         }
                         id
                     });
                 }
-                if events
-                    .send(Event::Input(Input::SeatShows { id, vt }))
-                    .is_err()
+                if step != SeatStep::Leave
+                    && events
+                        .send(Event::Input(Input::SeatShows { id, vt }))
+                        .is_err()
                 {
                     return;
                 }
             }
-            Ok(None) => {}
+            Ok(None) => first_read = false,
             Err(e) => log::warn!("seat0's active session: {e}"),
         }
         if again {
@@ -1566,6 +1597,25 @@ mod tests {
     use tokio::sync::mpsc::UnboundedReceiver;
 
     use super::*;
+
+    #[test]
+    fn a_session_closing_before_it_shows_is_reported_closed_only_at_the_first_read() {
+        assert_eq!(
+            seat_step(None, true, "c3", true),
+            SeatStep::Follow { closed: true },
+            "closing when the daemon starts"
+        );
+        // c3 closed and was handled; a graphical session, then c4, followed; switching back to
+        // tty3 makes the closing c3 active again.
+        assert_eq!(seat_step(Some("c4"), false, "c3", true), SeatStep::Leave);
+        assert_eq!(seat_step(None, false, "c3", true), SeatStep::Leave);
+        assert_eq!(seat_step(Some("c3"), false, "c3", true), SeatStep::Leave);
+        assert_eq!(seat_step(Some("c3"), false, "c3", false), SeatStep::Show);
+        assert_eq!(
+            seat_step(Some("c3"), false, "c4", false),
+            SeatStep::Follow { closed: false }
+        );
+    }
 
     #[test]
     fn removals_signalled_during_a_read_are_queued_in_order_once() {
