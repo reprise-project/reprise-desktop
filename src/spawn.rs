@@ -251,7 +251,7 @@ pub struct SessionEnv {
     /// session's values of the published variables, put back at the end. Empty otherwise.
     pub parent: Vec<(&'static str, String)>,
     /// The logind session a display manager started Reprise as, which ends with it. None for a
-    /// TTY start or nested run.
+    /// TTY start, a nested run or a compositor outside a session scope.
     pub logind_session: Option<String>,
     /// Started by reprise-login ([`repriselogin::SOCKET_ENV`] set): with `end_processes` the end
     /// terminates the logind session. Another display manager's helper shares that session's
@@ -347,7 +347,13 @@ impl SessionEnv {
                 .into_iter()
                 .filter_map(|k| Some((k, std::env::var(k).ok().filter(|v| !v.is_empty())?)))
                 .collect(),
-            logind_session: own_session(get),
+            logind_session: own_session(
+                get,
+                &reprisebus::logind::own_cgroup(),
+                // SAFETY: getuid has no preconditions.
+                unsafe { libc::getuid() },
+                reprisebus::logind::session_record,
+            ),
             reprise_login: get(repriselogin::SOCKET_ENV).is_some(),
             refuses_programs: false,
             session_id: reprisefs::scope::launch_session(),
@@ -377,8 +383,8 @@ impl SessionEnv {
         true
     }
 
-    /// Started from a text login, not nested: a login manager's session started later takes the
-    /// user manager over.
+    /// Started from a text login or outside a session scope, not nested: a login manager's
+    /// session started later takes the user manager over.
     pub fn is_text_login(&self) -> bool {
         self.logind_session.is_none() && self.parent.is_empty()
     }
@@ -844,12 +850,27 @@ fn parent_session(get: impl Fn(&str) -> Option<String>) -> Vec<(&'static str, St
         .collect()
 }
 
-/// `XDG_SESSION_ID` when `get` describes a session a display manager started for Reprise (typed
-/// "wayland", no other display). A TTY login is typed "tty" and ends with its shell.
-fn own_session(get: impl Fn(&str) -> Option<String>) -> Option<String> {
-    let own =
-        get("XDG_SESSION_TYPE").as_deref() == Some("wayland") && parent_session(&get).is_empty();
-    own.then(|| get("XDG_SESSION_ID")).flatten()
+/// The logind session a display manager started for Reprise: the session of `cgroup` (a
+/// `/proc/<pid>/cgroup` listing) whose logind record, from `record_of`, belongs to `uid`, opened
+/// as "wayland" under a PAM service other than a text login's "login", and is local unless that
+/// service is one of reprise-login's. None when `get` describes a nested session. A text login
+/// opens as "tty" whatever its shell exports, and ends with its shell.
+fn own_session(
+    get: impl Fn(&str) -> Option<String>,
+    cgroup: &str,
+    uid: u32,
+    record_of: impl Fn(&str) -> String,
+) -> Option<String> {
+    use reprisebus::logind;
+    parent_session(&get).is_empty().then_some(())?;
+    let id = logind::session_of_cgroup(cgroup)?;
+    let record = record_of(id);
+    let service = logind::service_of_session(&record)?;
+    let own = logind::uid_of_session(&record) == Some(uid)
+        && logind::opened_type_of_session(&record) == Some("wayland")
+        && service != "login"
+        && (!logind::is_remote_session(&record) || repriselogin::USER_SERVICES.contains(&service));
+    own.then(|| id.to_string())
 }
 
 /// Reprise's portal backend unit and the portal frontend that routes to it.
@@ -2425,41 +2446,91 @@ mod tests {
         }
     }
 
+    const SESSION_3: &str = "0::/user.slice/user-1000.slice/session-3.scope\n";
+
+    /// `session_record` answering `record` for session 3.
+    fn session_3_record(record: &'static str) -> impl Fn(&str) -> String {
+        move |id| {
+            assert_eq!(id, "3", "the session of the compositor's cgroup");
+            record.to_string()
+        }
+    }
+
     /// A reprise-login session ends with its own processes after the
-    /// portals stop; a TTY login or a nested run leaves its session alone.
+    /// portals stop; a nested run leaves its session alone.
     #[test]
     fn only_a_reprise_login_session_is_terminated_at_the_end() {
-        let dm = |k: &str| match k {
-            "XDG_SESSION_TYPE" => Some("wayland".to_string()),
-            "XDG_SESSION_ID" => Some("3".into()),
-            _ => None,
-        };
-        assert_eq!(own_session(dm), Some("3".into()));
+        let none = |_: &str| None;
+        let login = session_3_record(
+            "UID=1000\nTYPE=wayland\nCLASS=user\nSEAT=seat0\nTTY=tty2\nSERVICE=reprise-login\n",
+        );
         let e = SessionEnv {
-            logind_session: own_session(dm),
+            logind_session: own_session(none, SESSION_3, 1000, &login),
             reprise_login: true,
             ..env(None)
         };
+        assert_eq!(e.logind_session.as_deref(), Some("3"));
         assert_eq!(
             end_commands(&e, true, false).last(),
             Some(&argv(&["loginctl", "terminate-session", "3"]))
         );
-        let tty = |k: &str| match k {
-            "XDG_SESSION_TYPE" => Some("tty".to_string()),
-            _ => dm(k),
-        };
-        assert_eq!(own_session(tty), None);
-        let nested = |k: &str| match k {
-            "WAYLAND_DISPLAY" => Some("wayland-0".to_string()),
-            _ => dm(k),
-        };
-        assert_eq!(own_session(nested), None);
+        let nested = |k: &str| (k == "WAYLAND_DISPLAY").then(|| "wayland-0".to_string());
+        assert_eq!(own_session(nested, SESSION_3, 1000, &login), None);
         assert!(
             !end_commands(&env(None), true, false)
                 .iter()
                 .any(|c| c[0] == "loginctl"),
             "no session, nothing terminated"
         );
+    }
+
+    #[test]
+    fn a_display_managers_session_has_its_leftovers_ended_at_log_off() {
+        let none = |_: &str| None;
+        let sddm = "UID=1000\nTYPE=wayland\nCLASS=user\nSEAT=seat0\nTTY=tty1\nSERVICE=sddm\n";
+        let e = SessionEnv {
+            logind_session: own_session(none, SESSION_3, 1000, session_3_record(sddm)),
+            ..env(None)
+        };
+        assert_eq!(leftovers_session(&e, true), Some("3"));
+        let remote = "UID=1000\nTYPE=wayland\nREMOTE=1\nSERVICE=reprise-login-remote\n";
+        let own = own_session(none, SESSION_3, 1000, session_3_record(remote));
+        assert_eq!(own.as_deref(), Some("3"), "reprise-login's remote session");
+        let app = "0::/user.slice/user-1000.slice/user@1000.service/app.slice/x.scope\n";
+        assert_eq!(
+            own_session(none, app, 1000, |_| unreachable!()),
+            None,
+            "no session"
+        );
+    }
+
+    /// A shell profile exporting `XDG_SESSION_TYPE=wayland` leaves logind's record of a text
+    /// login typed "tty" under the "login" service, even once the compositor sets its type. An
+    /// ssh login, another user's session and a record without a service or user are not ours.
+    #[test]
+    fn a_session_no_display_manager_opened_for_this_user_keeps_its_processes_at_log_off() {
+        let exported = |k: &str| match k {
+            "XDG_SESSION_TYPE" => Some("wayland".to_string()),
+            "XDG_SESSION_ID" => Some("3".to_string()),
+            _ => None,
+        };
+        for record in [
+            "UID=1000\nTYPE=tty\nCLASS=user\nSEAT=seat0\nTTY=tty2\nSERVICE=login\n",
+            "UID=1000\nTYPE=wayland\nORIGINAL_TYPE=tty\nSEAT=seat0\nTTY=tty2\nSERVICE=login\n",
+            "UID=1000\nTYPE=wayland\nCLASS=user\nSEAT=seat0\nTTY=tty2\nSERVICE=login\n",
+            "UID=1000\nTYPE=wayland\nCLASS=user\nREMOTE=1\nSERVICE=sshd\n",
+            "UID=1001\nTYPE=wayland\nCLASS=user\nSEAT=seat0\nTTY=tty1\nSERVICE=sddm\n",
+            "TYPE=wayland\nCLASS=user\nSEAT=seat0\nTTY=tty1\nSERVICE=sddm\n",
+            "UID=1000\nTYPE=wayland\nCLASS=user\nSEAT=seat0\nTTY=tty1\n",
+            "",
+        ] {
+            let e = SessionEnv {
+                logind_session: own_session(exported, SESSION_3, 1000, session_3_record(record)),
+                ..env(None)
+            };
+            assert_eq!(leftovers_session(&e, true), None, "{record:?}");
+            assert!(e.is_text_login(), "{record:?}");
+        }
     }
 
     /// Another display manager's helper sits in the session's scope and must see the
