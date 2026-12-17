@@ -358,10 +358,15 @@ impl<R: Rows + Default> List<R> {
 
     /// Give the last column what the body has left, so the columns fill it.
     pub fn fit_last(&mut self, r: Rect, ctx: &Ctx) {
-        let lay = self.layout(r, ctx);
         if let Some(last) = self.view.columns.len().checked_sub(1) {
-            self.view.fill_column(last, lay.body.width, lay.text);
+            self.fill(last, r, ctx);
         }
+    }
+
+    /// Give column `i` what the others leave of the body, so the columns fill it.
+    pub fn fill(&mut self, i: usize, r: Rect, ctx: &Ctx) {
+        let lay = self.layout(r, ctx);
+        self.view.fill_column(i, lay.body.width, lay.text);
     }
 
     pub fn follow(&mut self, r: Rect, ctx: &Ctx) {
