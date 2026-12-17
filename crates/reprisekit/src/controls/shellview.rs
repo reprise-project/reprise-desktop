@@ -66,7 +66,7 @@ pub(crate) use rename::draw_wrapped_rename;
 pub use rename::{edit_index_at, rename_rect};
 pub use scroll::{
     drag_hthumb, drag_thumb, ensure_visible, follow, hpage, hscroll, hstep, page, reveal, scroll,
-    scroll_across,
+    scroll_across, top_in,
 };
 
 pub const ROW_H: i32 = 17;
@@ -212,7 +212,8 @@ pub struct ShellView {
     pub left: i32,
     /// Vertical scroll offset: **rows** in Details (drives the transient
     /// `ListView`'s `top`), **px** in the icon modes. Unused by List. A mode
-    /// change goes through `set_mode`, which resets it.
+    /// change goes through `set_mode`, which resets it. Drawn and scrolled from
+    /// as [`top_in`] holds it.
     pub top: usize,
     /// Whether the focus rectangle shows on the focused entry.
     pub focus_ring: bool,
@@ -334,6 +335,8 @@ pub struct Layout {
     pub vscroll: Option<Rect>,
     /// The content's full width and height, in the units `left` and `top` use for this mode.
     pub content: (i32, i32),
+    /// The largest `top` that still fills the body, in `top`'s units; 0 in List.
+    pub max_top: usize,
     /// The look's control sizes it was laid out with, which Details' `listview` layout is rebuilt at.
     pub controls: ControlMetrics,
 }

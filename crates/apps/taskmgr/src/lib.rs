@@ -2435,20 +2435,15 @@ impl TaskMgr {
             let Some(r) = lay.list else {
                 return Reply::none();
             };
-            let Some((l, row, top)) = on_list!(self, |l| (
-                l.layout(r, ctx),
-                l.selected().unwrap_or(0) as i32,
-                l.view.top as i32
-            )) else {
+            let Some((x, y)) = on_list!(self, |l| l.menu_anchor(&l.layout(r, ctx))) else {
                 return Reply::none();
             };
-            let y = l.body.y + (row - top + 1) * l.row_h();
             return match self.page() {
-                Page::Applications => self.open_app_menu(l.body.x + 20, y, ctx, true),
-                Page::Services => self.open_service_menu(l.body.x + 20, y, ctx, true),
+                Page::Applications => self.open_app_menu(x, y, ctx, true),
+                Page::Services => self.open_service_menu(x, y, ctx, true),
                 Page::Users => Reply::none(),
-                Page::Networking => self.open_net_menu(l.body.x + 20, y, ctx, true),
-                _ => self.open_proc_menu(l.body.x + 20, y, ctx, true),
+                Page::Networking => self.open_net_menu(x, y, ctx, true),
+                _ => self.open_proc_menu(x, y, ctx, true),
             };
         }
         self.page_key(k, ctx)

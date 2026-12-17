@@ -174,19 +174,21 @@ fn layout_in(sv: &ShellView, r: Rect, cm: &ControlMetrics, widest: Option<Widest
                 hscroll,
                 vscroll: None,
                 content: (content_w, body.height),
+                max_top: 0,
                 controls: *cm,
             }
         }
         Mode::Details => {
             let lv = details_listview(sv);
             let lv_lay = listview::layout(&lv, frame, cm);
+            let top = lv.top_in(&lv_lay);
             // One rect per entry: a row scrolled out of view keeps its place above or below the body.
             let row_h = lv_lay.row_h();
             let cells: Vec<Rect> = (0..sv.entries.len())
                 .map(|i| {
                     Rect::new(
                         lv_lay.body.x,
-                        lv_lay.body.y + (i as i64 - sv.top as i64) as i32 * row_h,
+                        lv_lay.body.y + (i as i64 - top as i64) as i32 * row_h,
                         lv_lay.body.width,
                         row_h,
                     )
@@ -206,6 +208,7 @@ fn layout_in(sv: &ShellView, r: Rect, cm: &ControlMetrics, widest: Option<Widest
                 hscroll: lv_lay.hscroll,
                 vscroll: lv_lay.scrollbar,
                 content: (lv_lay.total_w, sv.entries.len() as i32 * row_h),
+                max_top: lv.max_top(&lv_lay),
                 controls: *cm,
             }
         }
@@ -229,8 +232,10 @@ fn layout_in(sv: &ShellView, r: Rect, cm: &ControlMetrics, widest: Option<Widest
                 content_h = h;
                 vbar |= h > body.height;
             }
+            let max_top = (content_h - body.height).max(0) as usize;
+            let top = sv.top.min(max_top);
             let (cells, headers) =
-                shellgrid::grid(&grid, body, sv.entries.len(), &sv.groups, sv.top as i32);
+                shellgrid::grid(&grid, body, sv.entries.len(), &sv.groups, top as i32);
             Layout {
                 frame,
                 body,
@@ -239,6 +244,7 @@ fn layout_in(sv: &ShellView, r: Rect, cm: &ControlMetrics, widest: Option<Widest
                 hscroll: None,
                 vscroll: vbar.then(|| Rect::new(body.right(), body.y, cm.scroll, body.height)),
                 content: ((body.width / cell.0).max(1) * cell.0, content_h),
+                max_top,
                 controls: *cm,
             }
         }
@@ -408,6 +414,17 @@ impl LayoutCache {
             };
         }
         fit.line_up(sv);
+    }
+
+    /// The offset `sv` was last shown at: `sv.top` held to the layout last handed out, or
+    /// `sv.top` when that layout was for another mode or listing.
+    pub fn shown_top(&self, sv: &ShellView) -> usize {
+        match self.last.borrow().as_ref() {
+            Some((key, lay)) if key.mode == sv.mode && key.len == sv.entries.len() => {
+                super::top_in(sv, lay)
+            }
+            _ => sv.top,
+        }
     }
 
     /// `sv`'s layout in `r`, List's columns fitted to the face the last

@@ -522,3 +522,32 @@ fn a_test_build_writes_a_dependencys_numbers_in_english_whatever_lc_numeric() {
         "the child ran the test"
     );
 }
+
+#[test]
+fn a_folder_scrolled_to_its_end_shows_its_first_file_once_the_window_is_maximized() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    for i in 0..30 {
+        std::fs::write(dir.path().join(format!("f{i:03}.txt")), "x").expect("write");
+    }
+    let mut ctx = test_ctx();
+    ctx.size = (700, 360);
+    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    ex.sv.set_mode(shellview::Mode::Details);
+    ex.focus = Focus::View;
+    ex.key(key_in(keysym::END), &mut ctx);
+    assert!(ex.sv.top > 0, "End scrolled the files");
+
+    ctx.size = (1600, 1200);
+    let view = ex.layout(&ctx).view;
+    let sl = ex.view_layout(view, &ctx);
+    assert_eq!(sl.vscroll, None, "every file fits");
+    let first = sl.cells[0];
+    assert_eq!(
+        shellview::hit(&ex.sv, &sl, first.x + 4, first.y + 4),
+        shellview::Hit::Entry(0)
+    );
+    assert!(
+        sl.body.contains(first.x + 4, first.y + 4),
+        "the first file shows"
+    );
+}

@@ -821,10 +821,8 @@ impl DiskUsage {
                 _ => Reply::none(),
             },
             keysym::MENU => {
-                let lay = self.list.layout(r, ctx);
-                let row = self.list.selected().unwrap_or(0) as i32;
-                let y = lay.body.y + (row - self.list.view.top as i32 + 1) * lay.row_h();
-                self.open_menu(lay.body.x + 20, y, ctx, true)
+                let (x, y) = self.list.menu_anchor(&self.list.layout(r, ctx));
+                self.open_menu(x, y, ctx, true)
             }
             _ if alt || !on_list => return None,
             _ => match self.list.key(k, r, ctx) {

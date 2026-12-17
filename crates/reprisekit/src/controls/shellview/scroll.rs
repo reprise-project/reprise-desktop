@@ -17,12 +17,19 @@ pub fn follow(sv: &mut ShellView, lay: &Layout) {
     }
 }
 
+/// How far down `sv` draws under `lay`: `sv.top` held to [`Layout::max_top`], so a view
+/// that grew after a scroll shows from its first row rather than leaving rows above out of reach.
+pub fn top_in(sv: &ShellView, lay: &Layout) -> usize {
+    sv.top.min(lay.max_top)
+}
+
 /// Scroll cell `i` into view: `sv.left` in List, `sv.top` in the icon modes
 /// (px) and Details (rows). Does nothing when `i` is already inside `lay.body`.
 pub fn ensure_visible(sv: &mut ShellView, i: usize, lay: &Layout) {
     let Some(&cell) = lay.cells.get(i) else {
         return;
     };
+    sv.top = top_in(sv, lay);
     match sv.mode {
         Mode::List => {
             let left = list_left(sv, lay);
@@ -49,7 +56,7 @@ pub fn ensure_visible(sv: &mut ShellView, i: usize, lay: &Layout) {
 
 /// Scroll cell `i` into view without picking it, for a reader's ScrollIntoView. True when it moved.
 pub fn reveal(sv: &mut ShellView, i: usize, lay: &Layout) -> bool {
-    let (top, left) = (sv.top, sv.left);
+    let (top, left) = (top_in(sv, lay), sv.left);
     ensure_visible(sv, i, lay);
     (sv.top, sv.left) != (top, left)
 }
@@ -66,9 +73,10 @@ pub fn scroll(sv: &mut ShellView, by: i32, lay: &Layout) -> bool {
         Mode::Details => with_details(sv, lay, |lv, lv_lay| lv.scroll(by as i64, lv_lay)),
         _ => {
             let pitch = shellgrid::Grid::of(sv.mode, lay.controls.text).cell.1;
-            let max = (lay.content.1 - lay.body.height).max(0) as i64;
-            let top = (sv.top as i64 + by as i64 * pitch as i64).clamp(0, max) as usize;
-            let changed = top != sv.top;
+            let from = top_in(sv, lay);
+            let top =
+                (from as i64 + by as i64 * pitch as i64).clamp(0, lay.max_top as i64) as usize;
+            let changed = top != from;
             sv.top = top;
             changed
         }
@@ -196,7 +204,7 @@ pub(super) fn icon_vparts(sv: &ShellView, lay: &Layout, vb: Rect) -> ScrollParts
     scrollbar_parts(
         vb,
         1,
-        sv.top,
+        top_in(sv, lay),
         lay.body.height.max(0) as usize,
         lay.content.1.max(0) as usize,
         false,
@@ -211,7 +219,7 @@ pub fn drag_thumb(sv: &mut ShellView, y: i32, grab: i32, lay: &Layout) -> bool {
         Mode::List => false,
         Mode::Details => with_details(sv, lay, |lv, lv_lay| {
             let top = lv.top_at(lv_lay, y, grab);
-            let changed = top != lv.top;
+            let changed = top != lv.top_in(lv_lay);
             lv.top = top;
             changed
         }),
@@ -222,7 +230,7 @@ pub fn drag_thumb(sv: &mut ShellView, y: i32, grab: i32, lay: &Layout) -> bool {
             let p = icon_vparts(sv, lay, vb);
             let visible = lay.body.height.max(0) as usize;
             let top = scrollbar_pos_at(&p, y - grab, visible, lay.content.1.max(0) as usize, false);
-            let changed = top != sv.top;
+            let changed = top != top_in(sv, lay);
             sv.top = top;
             changed
         }

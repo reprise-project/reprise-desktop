@@ -581,7 +581,7 @@ pub fn layout<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>>(
         full_w - if vbar { cm.scroll } else { 0 },
         full_h - if hbar { cm.scroll } else { 0 },
     );
-    let rows = lv.visible(body.height, u);
+    let rows = lv.visible(lv.top.min(lv.max_top_in(body.height, u)), body.height, u);
     Layout {
         frame: r,
         header,
@@ -642,10 +642,10 @@ impl<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>> ListView<R, C, S> {
         })
     }
 
-    /// How many slot positions `height` px hold from `top`: the slots, then empty [`ROW_H`] positions
+    /// How many slot positions `height` px hold from row `from`: the slots, then empty [`ROW_H`] positions
     /// once they run out.
-    fn visible(&self, height: i32, u: TextUnits) -> usize {
-        let mut slots = self.slots_from(self.top);
+    fn visible(&self, from: usize, height: i32, u: TextUnits) -> usize {
+        let mut slots = self.slots_from(from);
         let (mut y, mut n) = (0, 0);
         loop {
             let h = slot_h(slots.next().unwrap_or(Slot::Row(0)), u);
@@ -667,38 +667,45 @@ impl<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>> ListView<R, C, S> {
                 .count()
     }
 
-    /// How many slots lie above `top`: rows plus headers of groups starting before it. The vertical bar counts slots.
-    pub fn top_slot(&self) -> usize {
-        self.top + self.groups.iter().filter(|g| g.first < self.top).count()
+    /// How many slots lie above the first row drawn in `lay`: rows plus headers of groups starting
+    /// before it. The vertical bar counts slots.
+    pub fn top_slot(&self, lay: &Layout) -> usize {
+        let top = self.top_in(lay);
+        top + self.groups.iter().filter(|g| g.first < top).count()
     }
 
     /// Where `row` sits in the body (px, negative above its top). A group starting exactly at `top`
     /// pushes its first row down by its header.
     fn slot_y(&self, row: usize, lay: &Layout) -> i32 {
-        let (row_h, group_h) = (lay.row_h(), lay.group_h());
+        let (row_h, group_h, top) = (lay.row_h(), lay.group_h(), self.top_in(lay));
         let heads = |lo: usize, hi: usize| {
             self.groups
                 .iter()
                 .filter(|g| (lo..=hi).contains(&g.first))
                 .count() as i32
         };
-        if row >= self.top {
-            (row - self.top) as i32 * row_h + heads(self.top, row) * group_h
+        if row >= top {
+            (row - top) as i32 * row_h + heads(top, row) * group_h
         } else {
-            -((self.top - row) as i32 * row_h + heads(row + 1, self.top) * group_h)
+            -((top - row) as i32 * row_h + heads(row + 1, top) * group_h)
         }
     }
 
     /// The largest `top` that still fills the body.
-    fn max_top(&self, lay: &Layout) -> usize {
+    pub(crate) fn max_top(&self, lay: &Layout) -> usize {
+        self.max_top_in(lay.body.height, lay.text)
+    }
+
+    /// The largest `top` that still fills a body `height` px tall.
+    fn max_top_in(&self, height: i32, u: TextUnits) -> usize {
         if self.groups.is_empty() {
-            return self.rows.len().saturating_sub(lay.rows);
+            return self.rows.len().saturating_sub(self.visible(0, height, u));
         }
         (0..self.rows.len())
             .rev()
             .take_while(|&r| {
-                let h: i32 = self.slots_from(r).map(|sl| slot_h(sl, lay.text)).sum();
-                h <= lay.body.height
+                let h: i32 = self.slots_from(r).map(|sl| slot_h(sl, u)).sum();
+                h <= height
             })
             .last()
             .unwrap_or(self.rows.len().saturating_sub(1))
@@ -713,7 +720,7 @@ impl<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>> ListView<R, C, S> {
     /// Scroll row `i` into view without picking it, for a reader's ScrollIntoView, and a branch
     /// row's expander in sideways, where a reader's Expand or Collapse clicks. True when it moved.
     pub fn reveal(&mut self, i: usize, lay: &Layout) -> bool {
-        let (top, left) = (self.top, self.left_in(lay));
+        let (top, left) = (self.top_in(lay), self.left_in(lay));
         if i < self.rows.len() {
             self.show(i, lay);
         }
@@ -721,11 +728,12 @@ impl<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>> ListView<R, C, S> {
             let want = left.min(from).max(to - lay.body.width);
             self.left = scrollbar::held(want, lay.body.width, lay.total_w);
         }
-        self.top != top || self.left_in(lay) != left
+        self.top_in(lay) != top || self.left_in(lay) != left
     }
 
     fn show(&mut self, i: usize, lay: &Layout) {
-        if i < self.top {
+        let top = self.top_in(lay);
+        if i < top {
             self.top = i;
             self.rows_moved();
             return;
@@ -745,15 +753,15 @@ impl<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>> ListView<R, C, S> {
                 break;
             }
             used += need;
-            if t == self.top {
+            if t == top {
                 break;
             }
             t -= 1;
         }
-        if t != self.top {
-            self.top = t;
+        if t != top {
             self.rows_moved();
         }
+        self.top = t;
     }
 
     /// The rows moved under the pointer: none is hot until it moves again.
@@ -795,7 +803,7 @@ impl<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>> ListView<R, C, S> {
             let p = scrollbar_parts(
                 sb,
                 1,
-                self.top_slot(),
+                self.top_slot(lay),
                 lay.rows,
                 self.slots(),
                 false,
@@ -808,7 +816,7 @@ impl<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>> ListView<R, C, S> {
         }
         if lay.body.contains(x, y) {
             let dy = y - lay.body.y;
-            for (slot, at) in self.slots_at(self.top, lay.text).take(lay.rows) {
+            for (slot, at) in self.slots_at(self.top_in(lay), lay.text).take(lay.rows) {
                 if dy >= at + slot_h(slot, lay.text) {
                     continue;
                 }
@@ -937,12 +945,12 @@ impl<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>> ListView<R, C, S> {
     /// most `max_top`. The bar counts slots, so a header's slot stands for its group's first row.
     pub fn top_at(&self, lay: &Layout, y: i32, grab: i32) -> usize {
         let Some(sb) = lay.scrollbar else {
-            return self.top;
+            return self.top_in(lay);
         };
         let p = scrollbar_parts(
             sb,
             1,
-            self.top_slot(),
+            self.top_slot(lay),
             lay.rows,
             self.slots(),
             false,
@@ -958,9 +966,9 @@ impl<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>> ListView<R, C, S> {
     }
 
     pub fn scroll(&mut self, by: i64, lay: &Layout) -> bool {
-        let max = self.max_top(lay) as i64;
-        let top = (self.top as i64 + by).clamp(0, max) as usize;
-        let changed = top != self.top;
+        let (from, max) = (self.top_in(lay), self.max_top(lay));
+        let top = (from as i64 + by).clamp(0, max as i64) as usize;
+        let changed = top != from;
         self.top = top;
         if changed {
             self.rows_moved();
@@ -972,6 +980,12 @@ impl<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>> ListView<R, C, S> {
         let from = self.left_in(lay);
         self.left = scrollbar::held(from + by, lay.body.width, lay.total_w);
         self.left != from
+    }
+
+    /// `top` held to the last row that still fills the body, so a list that grew after a scroll
+    /// draws from an earlier row rather than leaving rows above out of reach.
+    pub fn top_in(&self, lay: &Layout) -> usize {
+        self.top.min(self.max_top(lay))
     }
 
     /// `left` held to what overflows the body, so after a narrowing the last column's end stays at the body's.
@@ -1531,7 +1545,7 @@ fn draw_rows<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>>(
     // A look with pane faces heads a group as a shell window's grid does; its groups never fold,
     // so the heading has no triangle.
     let panes = p.look.style().and_then(|st| st.panes);
-    for (slot, at) in lv.slots_at(lv.top, lay.text).take(lay.rows) {
+    for (slot, at) in lv.slots_at(lv.top_in(lay), lay.text).take(lay.rows) {
         let y = body.y + at * s;
         let i = match slot {
             Slot::Header(g) => {
@@ -1823,7 +1837,7 @@ pub fn draw<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>>(
             c,
             p,
             sb.scaled(s),
-            lv.top_slot(),
+            lv.top_slot(lay),
             lay.rows,
             lv.slots(),
             axis_lit(bars, Axis::Vertical),
@@ -2026,7 +2040,8 @@ impl<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>> ListView<R, C, S> {
         n.set_multiselectable();
         access::focusable(&mut n, true);
         let row_h = f64::from(lay.row_h());
-        n.set_scroll_y(self.top as f64 * row_h);
+        let top = self.top_in(lay);
+        n.set_scroll_y(top as f64 * row_h);
         n.set_scroll_y_min(0.0);
         n.set_scroll_y_max(self.max_top(lay) as f64 * row_h);
         let count = self.rows.len();
@@ -2039,7 +2054,7 @@ impl<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>> ListView<R, C, S> {
         let sel = self.selection.borrow();
         let cols = self.columns.as_ref();
         let mut focus = id;
-        let shown = self.top.min(count)..(self.top + lay.rows + 1).min(count);
+        let shown = top.min(count)..(top + lay.rows + 1).min(count);
         let off = sel.focus.filter(|f| *f < count && !shown.contains(f));
         let before = off.filter(|f| *f < shown.start);
         let after = off.filter(|f| *f >= shown.end);

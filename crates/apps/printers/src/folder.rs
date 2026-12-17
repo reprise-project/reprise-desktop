@@ -825,12 +825,8 @@ impl Folder {
     }
 
     fn menu_key(&mut self, r: Rect, s: &Snapshot, ctx: &Ctx) -> Outcome {
-        let lay = self.list.layout(r, ctx);
-        let at = self.list.selected();
-        let y = at.map_or(lay.body.y, |i| {
-            lay.body.y + i.saturating_sub(self.list.view.top) as i32 * lay.row_h()
-        });
-        self.open_menu(at, lay.body.x + 20, y + lay.row_h(), s, ctx, true);
+        let (x, y) = self.list.menu_anchor(&self.list.layout(r, ctx));
+        self.open_menu(self.list.selected(), x, y, s, ctx, true);
         Outcome::Redraw
     }
 

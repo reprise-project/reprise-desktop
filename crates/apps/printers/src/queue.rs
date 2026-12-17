@@ -414,12 +414,11 @@ impl Queue {
 
     /// Shift+F10 or the Menu key: the selected document's menu under its row, its first row picked.
     fn keyboard_menu(&mut self, ctx: &Ctx) -> Outcome {
-        let lay = self.list.layout(self.list_rect(ctx), ctx);
-        let at = self.list.selected();
-        let y = lay.body.y
-            + at.map_or(0, |i| i.saturating_sub(self.list.view.top) as i32) * lay.row_h();
+        let (x, y) = self
+            .list
+            .menu_anchor(&self.list.layout(self.list_rect(ctx), ctx));
         let rows = document_rows(self.selected_job());
-        self.popup = Popup::open(rows, lay.body.x + 20, y + lay.row_h(), ctx, true);
+        self.popup = Popup::open(rows, x, y, ctx, true);
         Outcome::Redraw
     }
 
