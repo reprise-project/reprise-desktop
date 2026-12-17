@@ -14,6 +14,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use futures_util::StreamExt;
+use futures_util::stream::BoxStream;
 use reprise_login::accountipc::{self, Replies};
 use reprise_login::atomic;
 use reprise_login::backgrounds::{self, BACKGROUNDS, VIEWED};
@@ -25,7 +26,7 @@ use reprise_login::daemon::{
 use reprise_login::frontipc::{self, Front};
 use reprise_login::intake::{self, Links};
 use reprise_login::ipc::{self, Gate, Paths, Server};
-use reprise_login::logind::{self, Ended, Inhibitor, Listing, Logind, SessionRemovedStream};
+use reprise_login::logind::{self, Ended, Inhibitor, Listing, Logind};
 use reprise_login::remembered::{Remembered, STATE_PATH};
 use reprise_login::remotepw::{self, STORE};
 use reprise_login::vt::{self, GREETER_VT};
@@ -190,8 +191,8 @@ async fn run() -> Result<(), String> {
     let logind = (Logind::connect().await).map_err(|e| format!("logind: {e}"))?;
     let (events, mut rx) = mpsc::unbounded_channel();
     // Subscribed before the sessions are listed, so no removal falls between.
-    let removed = (logind.manager().receive_session_removed().await)
-        .map_err(|e| format!("logind's SessionRemoved: {e}"))?;
+    let removed =
+        (logind.session_removals().await).map_err(|e| format!("logind's SessionRemoved: {e}"))?;
     let (found, unread) = boot_sessions(&logind).await?;
     let seat_active = seat_read(&logind).await.unwrap_or_default();
     // Registered before the first spawn, so no worker's exit goes unseen.
@@ -419,7 +420,7 @@ async fn read_unread(mut unread: Vec<Unread>, logind: Logind, events: Events) {
     }
 }
 
-async fn follow_removals(mut removed: SessionRemovedStream, logind: Logind, events: Events) {
+async fn follow_removals(mut removed: BoxStream<'static, String>, logind: Logind, events: Events) {
     // Removals signalled during a read of seat0, which drains `removed`: its queue would
     // otherwise fill and stall the connection.
     let mut later = VecDeque::new();
@@ -427,17 +428,12 @@ async fn follow_removals(mut removed: SessionRemovedStream, logind: Logind, even
         let id = match later.pop_front() {
             Some(id) => id,
             None => match removed.next().await {
-                Some(signal) => match signal.args() {
-                    Ok(args) => args.id().clone(),
-                    Err(_) => continue,
-                },
+                Some(id) => id,
                 None => break,
             },
         };
-        let read = reprisebus::while_reading(&mut removed, seat_read(&logind), |signal| {
-            if let Ok(args) = signal.args() {
-                later.push_back(args.id().clone());
-            }
+        let read = reprisebus::while_reading(&mut removed, seat_read(&logind), |id| {
+            queue_removal(&mut later, id);
             false
         });
         let Some((seat_active, _)) = read.await else {
@@ -448,6 +444,13 @@ async fn follow_removals(mut removed: SessionRemovedStream, logind: Logind, even
     let _ = events.send(Event::Lost(
         "logind's SessionRemoved signal stream ended".into(),
     ));
+}
+
+/// Queues removal `id` behind those already queued, once.
+fn queue_removal(later: &mut VecDeque<String>, id: &str) {
+    if !later.iter().any(|queued| queued == id) {
+        later.push_back(id.to_owned());
+    }
 }
 
 /// Feeds `LockedHint` for each session, so the login screen can say which are locked; without
@@ -1562,6 +1565,15 @@ mod tests {
     use tokio::sync::mpsc::UnboundedReceiver;
 
     use super::*;
+
+    #[test]
+    fn removals_signalled_during_a_read_are_queued_in_order_once() {
+        let mut later = VecDeque::new();
+        for id in ["c3", "c4", "c3", "c5", "c4"] {
+            queue_removal(&mut later, id);
+        }
+        assert_eq!(later, ["c3", "c4", "c5"]);
+    }
 
     fn script(dir: &Path, body: &str) -> PathBuf {
         let path = dir.join("worker");
