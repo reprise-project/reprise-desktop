@@ -403,14 +403,41 @@ fn paste_floats_and_grows_the_picture() {
 }
 
 #[test]
-fn undo_during_a_paste_drops_it() {
+fn undo_during_a_paste_takes_it_back_and_redo_lays_it_again() {
     let mut d = doc(2, 2);
-    d.paste(Bitmap::new(1, 1, BLACK), (0, 0));
+    d.paste(Bitmap::new(3, 1, BLACK), (0, 1));
     assert!(d.undo());
     assert!(d.sel.is_none());
-    d.finish();
     assert_eq!(rows(&d), ["..", ".."]);
     assert_eq!(d.hist.depth(), 0);
+    assert!(d.redo());
+    assert_eq!(rows(&d), ["...", "###"]);
+}
+
+#[test]
+fn a_paste_undone_leaves_redo_only_the_paste() {
+    let mut d = doc(3, 1);
+    drag(&mut d, Tool::Pencil, &[(0, 0)], Ink::Primary, NO);
+    assert!(d.undo());
+    d.paste(Bitmap::new(1, 1, RED), (2, 0));
+    assert!(d.undo());
+    assert!(d.redo());
+    assert_eq!(rows(&d), ["..r"]);
+    assert!(
+        !d.redo(),
+        "the pencil step undone before the paste stays undone"
+    );
+}
+
+#[test]
+fn undo_during_a_paste_that_changes_nothing_leaves_the_step_before_it() {
+    let mut d = doc(2, 1);
+    drag(&mut d, Tool::Pencil, &[(0, 0)], Ink::Primary, NO);
+    d.paste(d.img.clone(), (0, 0));
+    assert!(d.undo());
+    assert!(d.sel.is_none());
+    assert_eq!(rows(&d), ["#."], "the pencil step stays");
+    assert_eq!(d.hist.depth(), 1);
 }
 
 #[test]
