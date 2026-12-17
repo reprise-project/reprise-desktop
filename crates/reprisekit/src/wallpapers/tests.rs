@@ -51,6 +51,8 @@ fn hue_palettes_draw_their_pinned_pictures() {
         "flow/hue-245-dark",
         "caustic/hue-30",
         "reeded/hue-200-dark",
+        "flow/grey",
+        "panes/grey-dark",
     ]
     .map(|name| (name.to_string(), fnv(&render(b(name), 160, 90, SEED))))
     .into();
@@ -104,6 +106,7 @@ fn the_cache_name_changes_with_every_input() {
         cache_name(b("tarn/dusk"), 1920, 1081, 7),
         cache_name(b("tarn/dusk"), 1920, 1080, 8),
         cache_name(b("flow/hue-10"), 1920, 1080, 7),
+        cache_name(b("flow/grey"), 1920, 1080, 7),
     ];
     for o in &others {
         assert_ne!(*o, base);
@@ -127,6 +130,8 @@ fn uris_parse_and_print_back() {
         "reeded/hue-359-dark",
         "flow/glass",
         "flow/ember",
+        "flow/grey",
+        "caustic/grey-dark",
     ] {
         let x = Builtin::from_uri(&format!("reprise:{s}")).unwrap().unwrap();
         assert_eq!(x.to_string(), s);
@@ -145,6 +150,7 @@ fn bad_names_say_what_is_wrong() {
     // Hues only for the hue-driven designs, and only 0..359.
     assert!(err("reprise:tarn/hue-200").contains("no variant"));
     assert!(err("reprise:tarn/glass").contains("no variant"));
+    assert!(err("reprise:tarn/grey").contains("no variant"));
     assert!(err("reprise:flow/hue-360").contains("no variant"));
     assert!(err("reprise:flow/hue-x").contains("hue-<0..359>"));
     assert!(err("reprise:").contains("no built-in wallpaper"));
@@ -153,19 +159,54 @@ fn bad_names_say_what_is_wrong() {
 #[test]
 fn glass_resolves_to_the_glass_hue() {
     let g = b("caustic/glass");
-    assert_eq!(g.resolve(200, false).to_string(), "caustic/hue-200");
-    assert_eq!(g.resolve(200, true).to_string(), "caustic/hue-200-dark");
-    assert_eq!(b("flow/glass").resolve(200, true).to_string(), "flow/night");
+    assert_eq!(g.resolve(Some(200), false).to_string(), "caustic/hue-200");
     assert_eq!(
-        b("flow/glass").resolve(200, false).to_string(),
+        g.resolve(Some(200), true).to_string(),
+        "caustic/hue-200-dark"
+    );
+    assert_eq!(g.resolve(None, true).to_string(), "caustic/grey-dark");
+    assert_eq!(
+        b("flow/glass").resolve(Some(200), true).to_string(),
+        "flow/night"
+    );
+    assert_eq!(
+        b("flow/glass").resolve(Some(200), false).to_string(),
         "flow/hue-200"
+    );
+    assert_eq!(
+        b("flow/glass").resolve(None, false).to_string(),
+        "flow/grey"
     );
 }
 
 #[test]
+fn a_grey_glass_colour_has_no_hue_and_its_picture_no_chroma() {
+    for (rgb, what) in [
+        (0x535353, "Slate"),
+        (0xFCFBFC, "Frost"),
+        (0x80808C, "blue-grey"),
+    ] {
+        assert_eq!(glass_hue(rgb), None, "{what}");
+    }
+    assert_eq!(glass_hue(0x4C1D1A), Some(tone::hue_of(tone::hex(0x4C1D1A))));
+    for name in [
+        "flow/grey",
+        "caustic/grey",
+        "reeded/grey-dark",
+        "panes/grey",
+    ] {
+        let c = render(b(name), 96, 54, SEED);
+        let neutral = |p: &u32| (p >> 16) & 0xFF == p & 0xFF && (p >> 8) & 0xFF == p & 0xFF;
+        assert!(c.pixels.iter().all(neutral), "{name}");
+        let shades: std::collections::HashSet<u32> = c.pixels.iter().copied().collect();
+        assert!(shades.len() > 16, "{name}: {} shades", shades.len());
+    }
+}
+
+#[test]
 fn blues_tarn_turns_to_night_in_dark_mode_and_named_variants_stay() {
-    assert_eq!(b("tarn/blue").resolve(10, true), b("tarn/night"));
-    assert_eq!(b("tarn/blue").resolve(10, false), b("tarn/blue"));
-    assert_eq!(b("tarn/dusk").resolve(10, true), b("tarn/dusk"));
-    assert_eq!(b("ridges/blue").resolve(10, true), b("ridges/blue"));
+    assert_eq!(b("tarn/blue").resolve(Some(10), true), b("tarn/night"));
+    assert_eq!(b("tarn/blue").resolve(Some(10), false), b("tarn/blue"));
+    assert_eq!(b("tarn/dusk").resolve(Some(10), true), b("tarn/dusk"));
+    assert_eq!(b("ridges/blue").resolve(None, true), b("ridges/blue"));
 }

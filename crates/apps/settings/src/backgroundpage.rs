@@ -129,6 +129,8 @@ pub fn builtin_label(b: Builtin) -> String {
                 hue = hue.to_string()
             )
         }
+        Variant::Grey { dark: false } => tr!("backgroundpage-variant-grey", cap = cap),
+        Variant::Grey { dark: true } => tr!("backgroundpage-variant-grey-dark", cap = cap),
     }
 }
 

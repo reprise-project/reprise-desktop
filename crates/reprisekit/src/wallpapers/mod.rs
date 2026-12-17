@@ -96,6 +96,8 @@ pub enum Variant {
     Named(&'static str),
     /// OKLCH hue in degrees (0..360); hue-driven designs only.
     Hue { hue: u16, dark: bool },
+    /// The hue palette with no chroma, for a grey `[glass]` colour; hue-driven designs only.
+    Grey { dark: bool },
     /// The `[glass]` colour's hue; the host resolves it ([`Builtin::resolve`])
     /// before drawing, and drawn unresolved it is the first variant.
     Glass,
@@ -134,6 +136,16 @@ impl Builtin {
                 variant: Variant::Glass,
             });
         }
+        if let Some(dark) = [("grey", false), ("grey-dark", true)]
+            .into_iter()
+            .find_map(|(name, dark)| (v == name).then_some(dark))
+            && design.hue_driven()
+        {
+            return Ok(Builtin {
+                design,
+                variant: Variant::Grey { dark },
+            });
+        }
         if let Some(rest) = v.strip_prefix("hue-")
             && design.hue_driven()
         {
@@ -152,7 +164,7 @@ impl Builtin {
         }
         Builtin::named(design, v).ok_or_else(|| {
             let hue = if design.hue_driven() {
-                ", glass, hue-<0..359> or hue-<0..359>-dark"
+                ", glass, grey, grey-dark, hue-<0..359> or hue-<0..359>-dark"
             } else {
                 ""
             };
@@ -168,13 +180,18 @@ impl Builtin {
         s.strip_prefix(SCHEME).map(Builtin::parse)
     }
 
-    pub fn resolve(self, hue: u16, dark: bool) -> Builtin {
+    /// The picture to draw for a `[glass]` colour of `hue` ([`glass_hue`], `None` for grey), in
+    /// dark mode or not.
+    pub fn resolve(self, hue: Option<u16>, dark: bool) -> Builtin {
         let variant = match (self.variant, self.design, dark) {
             (Variant::Glass, Design::Flow, true) => Variant::Named("night"),
             (Variant::Named("blue"), Design::Tarn, true) => Variant::Named("night"),
-            (Variant::Glass, _, _) => Variant::Hue {
-                hue: hue % 360,
-                dark,
+            (Variant::Glass, _, _) => match hue {
+                Some(hue) => Variant::Hue {
+                    hue: hue % 360,
+                    dark,
+                },
+                None => Variant::Grey { dark },
             },
             (v, _, _) => v,
         };
@@ -195,6 +212,10 @@ impl fmt::Display for Builtin {
                 let dark = if dark { "-dark" } else { "" };
                 write!(f, "{}/hue-{hue}{dark}", self.design.name())
             }
+            Variant::Grey { dark } => {
+                let dark = if dark { "-dark" } else { "" };
+                write!(f, "{}/grey{dark}", self.design.name())
+            }
         }
     }
 }
@@ -212,6 +233,10 @@ pub fn render(b: Builtin, w: u32, h: u32, seed: u32) -> Canvas {
         Design::Contour => contour::render(wu, hu, b.variant, seed),
         Design::Flow => flow::render(wu, hu, b.variant, seed),
     };
+    let px = match b.variant {
+        Variant::Grey { .. } => px.into_iter().map(tone::grey_px).collect(),
+        _ => px,
+    };
     Canvas::from_pixels(wu as u32, hu as u32, px)
 }
 
@@ -219,14 +244,30 @@ pub fn cache_name(b: Builtin, w: u32, h: u32, seed: u32) -> String {
     let v = match b.variant {
         Variant::Named(v) => v.to_string(),
         Variant::Hue { hue, dark } => format!("hue{hue}{}", if dark { "d" } else { "" }),
+        Variant::Grey { dark } => format!("grey{}", if dark { "d" } else { "" }),
         Variant::Glass => "glass".into(),
     };
     format!("{}-{v}-{w}x{h}-s{seed}-v{VERSION}", b.design.name())
 }
 
+/// Below this OKLCH chroma a `[glass]` colour is grey, and so is its wallpaper.
+pub const GREY_CHROMA: f32 = 0.03;
+
+/// The hue a [`Variant::Grey`] picture is drawn in before [`render`] takes its chroma away.
+const GREY_DRAWN_IN: u16 = 0;
+
+/// The wallpaper hue of the `[glass]` colour `rgb` (0xRRGGBB): its OKLCH hue, or `None` under
+/// [`GREY_CHROMA`].
+pub fn glass_hue(rgb: u32) -> Option<u16> {
+    let c = tone::hex(rgb);
+    let [_, a, b] = tone::oklab(c);
+    (a.hypot(b) >= GREY_CHROMA).then(|| tone::hue_of(c))
+}
+
 fn hue_of(v: Variant, named: &[(&str, u16, bool)]) -> (f32, bool) {
     match v {
         Variant::Hue { hue, dark } => (hue as f32, dark),
+        Variant::Grey { dark } => (GREY_DRAWN_IN as f32, dark),
         Variant::Glass => (named[0].1 as f32, named[0].2),
         Variant::Named(n) => named
             .iter()
