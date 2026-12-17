@@ -1431,6 +1431,14 @@ fn the_paste_and_close_questions_keep_their_wording() {
         tr!("close-tab-text"),
         "A program is still running in this tab.\nClose the tab anyway?"
     );
+    assert_eq!(
+        tr!("close-window-text", count = 1),
+        "A program is still running in this window.\nClose the window anyway?"
+    );
+    assert_eq!(
+        tr!("close-window-text", count = 2),
+        "Programs are still running in this window.\nClose the window anyway?"
+    );
 }
 
 #[test]
@@ -2051,7 +2059,7 @@ fn the_shortcut_again_brings_an_open_options_or_find_forward() {
 }
 
 #[test]
-fn a_busy_window_asks_over_itself_before_closing() {
+fn in_caption_mode_a_close_request_asks_about_its_tab_over_its_window() {
     let mut ctx = test_ctx();
     let mut t = captioned(&["cat"]);
     t.event(MAIN, keys(NEW_TAB), &mut ctx);
@@ -2061,8 +2069,14 @@ fn a_busy_window_asks_over_itself_before_closing() {
     until("sleep holds the foreground", || {
         t.pane(second).unwrap().tabs.list[0].busy()
     });
+    let pid = t.pane(second).unwrap().tabs.list[0].pid();
     t.event(second, Event::CloseRequest, &mut ctx);
-    let (_, asking) = question(&t, second).expect("the close asks");
+    let (what, asking) = question(&t, second).expect("the close asks");
+    assert_eq!(
+        what,
+        Asking::Tab(pid),
+        "the question names the tab it closes"
+    );
     assert_eq!(t.parent(asking), Some(second));
     t.event(asking, key(keysym::RETURN, false, false), &mut ctx);
     assert_eq!(t.order, [MAIN], "Close closes that window alone");

@@ -795,9 +795,15 @@ impl Terminal {
         self.switched()
     }
 
+    /// A close of the window at hand from outside it. A caption tab is a window of its own, so
+    /// the compositor's close box, Alt+F4 and task button all close that one tab.
     fn close_window(&mut self, ctx: &mut Ctx) -> Reply {
-        if self.w.tabs.list.iter().any(Tab::busy) {
-            let text = tr!("close-window-text");
+        if self.w.caption {
+            return self.ask_close(self.w.tabs.strip.open, ctx);
+        }
+        let busy = self.w.tabs.list.iter().filter(|t| t.busy()).count();
+        if busy > 0 {
+            let text = tr!("close-window-text", count = busy as i64);
             self.ask(Asking::Window(self.cur), &text, &tr!("close"), ctx);
             return Reply::redraw();
         }
