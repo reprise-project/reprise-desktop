@@ -1108,7 +1108,7 @@ fn a_folders_node_delete_on_a_mount_that_stopped_answering_gives_up() {
     let closed = gate.write().expect("lock");
     ex.held = Some(gate.clone());
 
-    ex.run(Command::NodeDelete, &mut ctx);
+    ex.run(Command::NodeDelete { erase: false }, &mut ctx);
     assert!(
         ex.dialog().is_none(),
         "nothing is asked while the read is out"
@@ -1124,7 +1124,7 @@ fn a_folders_node_delete_on_a_mount_that_stopped_answering_gives_up() {
     drop(closed);
     ex.held = None;
     ex.dismiss_up(&mut ctx);
-    ex.run(Command::NodeDelete, &mut ctx);
+    ex.run(Command::NodeDelete { erase: false }, &mut ctx);
     crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());
     assert!(
         matches!(ex.dialog(), Some(Dialog::Confirm(c)) if c.paths == [sub.clone()]),

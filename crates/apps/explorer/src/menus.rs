@@ -1218,7 +1218,10 @@ pub fn tree_menu(expanded: bool, has_children: bool, bin: bool, pinned: Option<b
     m.row(row(tr!("menu-tree-cut"), false), Command::NodeCut);
     m.row(row(tr!("menu-tree-copy"), false), Command::NodeCopy);
     m.sep();
-    m.row(row(tr!("menu-tree-delete"), false), Command::NodeDelete);
+    m.row(
+        row(tr!("menu-tree-delete"), false),
+        Command::NodeDelete { erase: false },
+    );
     m.row(row(tr!("menu-tree-rename"), false), Command::Nothing);
     m.sep();
     m.row(
@@ -1276,7 +1279,7 @@ fn node_command(verb: Verb) -> Command {
         Verb::Pin(pin) => Command::NodePin(pin),
         Verb::Cut => Command::NodeCut,
         Verb::Copy => Command::NodeCopy,
-        Verb::Delete => Command::NodeDelete,
+        Verb::Delete => Command::NodeDelete { erase: false },
         Verb::Properties => Command::NodeProperties,
         Verb::OpenInNewTab
         | Verb::DiskUsage

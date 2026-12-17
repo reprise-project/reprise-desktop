@@ -122,7 +122,10 @@ pub enum Command {
     /// folder, never the view's selection.
     NodeCut,
     NodeCopy,
-    NodeDelete,
+    /// `erase`: Shift+Delete, which deletes the folder for good.
+    NodeDelete {
+        erase: bool,
+    },
     NodeProperties,
     /// The tree menu's Pin to Places (true) or Unpin from Places on the node's folder.
     NodePin(bool),
@@ -351,7 +354,7 @@ pub fn on_node(cmd: Command) -> Command {
     match cmd {
         Command::Cut => Command::NodeCut,
         Command::Copy => Command::NodeCopy,
-        Command::Delete { .. } => Command::NodeDelete,
+        Command::Delete { erase } => Command::NodeDelete { erase },
         Command::Properties => Command::NodeProperties,
         Command::Rename => Command::NodeRename,
         Command::CopyAsPath | Command::Paste | Command::PasteShortcut | Command::SelectAll => {
@@ -648,8 +651,8 @@ impl Explorer {
                 Some((path, _)) => self.clipboard_paths(cmd == Command::NodeCut, vec![path], ctx),
                 None => Reply::none(),
             },
-            Command::NodeDelete => match self.subject_folder() {
-                Some((path, name)) => self.confirm_node_delete(path, name, ctx),
+            Command::NodeDelete { erase } => match self.subject_folder() {
+                Some((path, name)) => self.confirm_node_delete(path, name, erase, ctx),
                 None => Reply::none(),
             },
             Command::NodeProperties => match self.subject_folder() {

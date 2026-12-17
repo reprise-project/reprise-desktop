@@ -26,13 +26,63 @@ fn the_tree_menus_file_rows_take_the_node() {
     let reply = ex.run(Command::NodeCopy, &mut ctx);
     assert_eq!(reply.copy_files.map(|c| c.paths), Some(vec![sub.clone()]));
 
-    ex.run(Command::NodeDelete, &mut ctx);
+    ex.run(Command::NodeDelete { erase: false }, &mut ctx);
     match ex.dialog() {
         Some(Dialog::Confirm(c)) => assert_eq!(c.paths, vec![sub.clone()]),
         other => panic!("no confirm box: {:?}", other.is_some()),
     }
     assert!(sub.exists());
     assert!(dir.join("a.txt").exists());
+}
+
+/// Shift+Delete on a Folders node asks to delete the folder for good, as it does in the list;
+/// Delete asks to send it to the Recycle Bin.
+#[test]
+fn shift_delete_on_a_folders_node_asks_to_erase_it() {
+    use reprisekit::textedit::keysym;
+    let _guard = lock(&TRASH_ENV);
+    let home = tempfile::tempdir().expect("a temp dir");
+    let _data_home = DataHome::set(home.path());
+    let dir = home.path().join("folder");
+    let sub = dir.join("Reports");
+    std::fs::create_dir_all(&sub).expect("mkdir");
+    let mut ctx = test_ctx();
+    let mut ex = crate::tests::test_explorer(Place::Folder(dir.clone()), &mut ctx);
+    ex.folders.show_hidden = true;
+    ex.build_tree(&mut ctx);
+    ex.tree_follow(&Place::Folder(sub.clone()), &mut ctx);
+    ex.tree.selected = ex.tree_path_of(&Place::Folder(sub.clone()));
+    ex.focus = crate::Focus::Tree;
+
+    let asked = |ex: &mut Explorer, ctx: &mut Ctx, shift: bool| {
+        let mods = repriseapp::Mods {
+            shift,
+            ..Default::default()
+        };
+        let k = repriseapp::KeyInput {
+            sym: keysym::DELETE,
+            utf8: None,
+            mods,
+            edit: reprisekit::textedit::key_for(keysym::DELETE, false, shift, None),
+        };
+        ex.key(k, ctx);
+        crate::tests::wake_until(ex, ctx, |ex| ex.dialog().is_some());
+        let erase = match ex.dialog() {
+            Some(Dialog::Confirm(c)) if c.paths == [sub.clone()] => c.erase,
+            _ => panic!("no confirm box for the node"),
+        };
+        ex.dismiss_up(ctx);
+        erase
+    };
+    assert!(
+        !asked(&mut ex, &mut ctx, false),
+        "Delete recycles the folder"
+    );
+    assert!(
+        asked(&mut ex, &mut ctx, true),
+        "Shift+Delete erases the folder"
+    );
+    assert!(sub.exists());
 }
 
 /// A delete prompt wears a prompt's caption (no icon, close box alone); Properties the ? box; the window its own.
@@ -217,7 +267,7 @@ fn the_tree_menus_file_rows_skip_a_drive() {
     assert_eq!(ex.node_folder(), None);
     ex.node_menu(&mut ctx);
     assert!(ex.run(Command::NodeCut, &mut ctx).copy_files.is_none());
-    ex.run(Command::NodeDelete, &mut ctx);
+    ex.run(Command::NodeDelete { erase: false }, &mut ctx);
     assert!(ex.dialog().is_none(), "Delete opens no confirm box");
     assert!(stick.join("a.txt").exists());
 }
