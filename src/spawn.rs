@@ -248,10 +248,12 @@ pub struct SessionEnv {
     /// `LANG` and the other locale variables ([`take_user_locale`] applied), so services the bus
     /// starts follow the session's language. Empty when nested or without `LANG`.
     pub locale: Vec<(&'static str, String)>,
-    /// Nested in another session (`WAYLAND_DISPLAY` or `DISPLAY` set at startup): that
-    /// session's values of the published variables, put back at the end when no other Reprise
-    /// session runs. Empty otherwise.
+    /// Nested in another session ([`parent_session`]): its values of the published variables, put
+    /// back at the end when no other Reprise session runs. Empty otherwise.
     pub parent: Vec<(&'static str, String)>,
+    /// A nested run took the user manager back after its parent ended ([`crate::takeback`]): the
+    /// session target and variables are its own from then on.
+    pub took_target: bool,
     /// The logind session a display manager started Reprise as, terminated or swept at the end
     /// unless nested. None for a TTY start or a compositor outside a session scope.
     pub logind_session: Option<String>,
@@ -310,7 +312,7 @@ impl SessionEnv {
         cursor: (String, u32),
     ) -> SessionEnv {
         let get = |k: &str| std::env::var(k).ok().filter(|v| !v.is_empty());
-        let parent = parent_session(get);
+        let parent = parent_session(get, &wayland_display, &SystemDisplays);
         let proxy = crate::proxywatch::at_start();
         SessionEnv {
             locale: match parent.is_empty() {
@@ -318,6 +320,7 @@ impl SessionEnv {
                 false => Vec::new(),
             },
             parent,
+            took_target: false,
             wayland_display,
             x11: None,
             desktop: std::env::var("XDG_CURRENT_DESKTOP")
@@ -388,6 +391,12 @@ impl SessionEnv {
     /// later takes the user manager over. Nesting is ignored, as in [`gives_way_to`]'s view.
     pub fn is_text_login(&self) -> bool {
         self.logind_session.is_none()
+    }
+
+    /// Whether `graphical-session.target` and the published variables are the parent session's:
+    /// left alone, and the variables put back at the end.
+    fn parent_owns(&self) -> bool {
+        !self.parent.is_empty() && !self.took_target
     }
 
     /// Take the look that launched programs read. Returns whether any changed, so the session
@@ -613,14 +622,14 @@ const A11Y_REGISTRY: &str = "dbus-*-org.a11y.atspi.Registry@*.service";
 
 /// The commands that open the session `env` describes, in order: publish the variables, stop the
 /// target a crashed session left active (its units hold the old display) and the registries of
-/// the accessibility bus it takes down, start the target. A nested run only publishes:
+/// the accessibility bus it takes down, start the target. A nested run only publishes while
 /// `graphical-session.target` is the parent's.
 pub fn begin_commands(env: &SessionEnv) -> Vec<Vec<String>> {
     if env.defers_user_units {
         return Vec::new();
     }
     let mut out = vec![export_argv(env)];
-    if env.parent.is_empty() {
+    if !env.parent_owns() {
         // `graphical-session.target` by name: it stops when unneeded only after the stop job,
         // so the start that follows would keep it and its units running.
         let stop = [
@@ -697,7 +706,7 @@ const PORTAL_GTK_UNIT: &str = "xdg-desktop-portal-gtk.service";
 /// Hand xdg-desktop-portal-gtk `theme` so its print dialog looks like the program. The backend
 /// reads GSettings, which Reprise leaves alone; `GTK_THEME` outranks that, via a drop-in under
 /// `$XDG_RUNTIME_DIR`. A running backend restarts to read it. No-op when the drop-in already
-/// says `theme`, on a nested run or beside another Reprise session.
+/// says `theme`, while the target is a parent session's or beside another Reprise session.
 pub fn theme_portal_gtk(env: &SessionEnv, theme: &str) {
     if portal_gtk_drop_in(env, theme) {
         let argv = vec![
@@ -721,7 +730,7 @@ pub fn theme_portal_gtk(env: &SessionEnv, theme: &str) {
 /// Write [`theme_portal_gtk`]'s drop-in, without the restart. Returns whether it changed, so the
 /// user manager needs a `daemon-reload`.
 pub(crate) fn portal_gtk_drop_in(env: &SessionEnv, theme: &str) -> bool {
-    if !env.parent.is_empty() || env.defers_user_units {
+    if env.parent_owns() || env.defers_user_units {
         return false;
     }
     let Some(runtime) = std::env::var_os("XDG_RUNTIME_DIR") else {
@@ -843,16 +852,142 @@ fn with_user_bin(
     std::env::join_paths(std::iter::once(bin.to_path_buf()).chain(dirs)).ok()
 }
 
-/// The published variables `get` has, when it describes a nested session (one with a display of
-/// its own); empty otherwise.
-fn parent_session(get: impl Fn(&str) -> Option<String>) -> Vec<(&'static str, String)> {
-    if get("WAYLAND_DISPLAY").is_none() && get("DISPLAY").is_none() {
+/// The published variables `get` has when its `WAYLAND_DISPLAY` or `DISPLAY` is another live
+/// display of the user's ([`display_live`]), less a display variable naming a gone one.
+fn parent_session(
+    get: impl Fn(&str) -> Option<String>,
+    own: &str,
+    d: &impl Displays,
+) -> Vec<(&'static str, String)> {
+    let runtime = get("XDG_RUNTIME_DIR").map(std::path::PathBuf::from);
+    let live =
+        |var: &str| get(var).is_some_and(|v| display_live(var, &v, runtime.as_deref(), own, d));
+    let (wayland, x) = (live("WAYLAND_DISPLAY"), live("DISPLAY"));
+    if !wayland && !x {
+        if let Some((var, v)) = ["WAYLAND_DISPLAY", "DISPLAY"]
+            .into_iter()
+            .find_map(|var| Some((var, get(var)?)))
+        {
+            log::info!("{var}={v} names no other live display; not nested");
+        }
         return Vec::new();
     }
     exported_names()
         .into_iter()
+        .filter(|k| wayland || *k != "WAYLAND_DISPLAY")
+        .filter(|k| x || !matches!(*k, "DISPLAY" | "XAUTHORITY"))
         .filter_map(|k| Some((k, get(k)?)))
         .collect()
+}
+
+/// Whether the nested session `env` describes still has a live parent display, other than its own
+/// X display.
+pub(crate) fn parent_live(env: &SessionEnv) -> bool {
+    let runtime = std::env::var_os("XDG_RUNTIME_DIR").map(std::path::PathBuf::from);
+    parent_live_in(env, runtime.as_deref(), &SystemDisplays)
+}
+
+fn parent_live_in(env: &SessionEnv, runtime: Option<&std::path::Path>, d: &impl Displays) -> bool {
+    let own_x = env.x11.as_ref().and_then(|x| local_x_display(&x.display));
+    env.parent.iter().any(|(k, v)| match *k {
+        "WAYLAND_DISPLAY" => display_live(k, v, runtime, &env.wayland_display, d),
+        "DISPLAY" => {
+            (own_x.is_none() || local_x_display(v) != own_x)
+                && display_live(k, v, runtime, &env.wayland_display, d)
+        }
+        _ => false,
+    })
+}
+
+/// Who listens on a display's Unix socket.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Listener {
+    /// No socket there, or nothing accepts on it.
+    Gone,
+    User,
+    Root,
+    Other,
+}
+
+/// What [`display_live`] reads of the system.
+trait Displays {
+    fn listener(&self, path: &std::path::Path) -> Listener;
+    /// Whether one of the user's online logind sessions records X display `:n`.
+    fn x_session(&self, n: u32) -> bool;
+}
+
+struct SystemDisplays;
+
+impl Displays for SystemDisplays {
+    fn listener(&self, path: &std::path::Path) -> Listener {
+        use std::os::unix::fs::{FileTypeExt, MetadataExt};
+        // Not followed: /tmp/.X11-unix is world-writable, so a link there could name any socket.
+        let Ok(m) = std::fs::symlink_metadata(path) else {
+            return Listener::Gone;
+        };
+        if !m.file_type().is_socket() || !crate::takeback::socket_accepts(path) {
+            return Listener::Gone;
+        }
+        // SAFETY: getuid has no preconditions.
+        let own = unsafe { libc::getuid() };
+        match m.uid() {
+            uid if uid == own => Listener::User,
+            0 => Listener::Root,
+            _ => Listener::Other,
+        }
+    }
+
+    fn x_session(&self, n: u32) -> bool {
+        use reprisebus::logind;
+        let record = logind::own_user_record();
+        logind::online_sessions(&record).into_iter().any(|id| {
+            let session = logind::session_record(id);
+            let display = session.lines().find_map(|l| l.strip_prefix("DISPLAY="));
+            display.and_then(local_x_display) == Some(n)
+        })
+    }
+}
+
+/// The number of a local X display (`:N`, `unix:N`, either with `.screen`).
+fn local_x_display(value: &str) -> Option<u32> {
+    let (host, rest) = value.rsplit_once(':')?;
+    (host.is_empty() || host == "unix").then_some(())?;
+    rest.split('.').next()?.parse().ok()
+}
+
+/// Whether `var`'s `value` names a live display other than `own`: the user's Wayland socket under
+/// `runtime`, or a local X server of the user's or of one of their sessions. A remote X counts.
+fn display_live(
+    var: &str,
+    value: &str,
+    runtime: Option<&std::path::Path>,
+    own: &str,
+    d: &impl Displays,
+) -> bool {
+    use std::path::{Path, PathBuf};
+    if var != "WAYLAND_DISPLAY" {
+        let remote = value
+            .rsplit_once(':')
+            .is_some_and(|(host, _)| !host.is_empty() && host != "unix");
+        let Some(n) = local_x_display(value) else {
+            return remote;
+        };
+        return match d.listener(&PathBuf::from(format!("/tmp/.X11-unix/X{n}"))) {
+            Listener::User => true,
+            Listener::Root => d.x_session(n),
+            Listener::Gone | Listener::Other => false,
+        };
+    }
+    if value == own {
+        return false;
+    }
+    let Some(runtime) = runtime else {
+        return true;
+    };
+    if Path::new(value) == runtime.join(own) {
+        return false;
+    }
+    d.listener(&runtime.join(value)) == Listener::User
 }
 
 /// Whether `record` is of a session a login manager opened: "wayland" under a PAM service but
@@ -881,28 +1016,30 @@ fn own_session(cgroup: &str, uid: u32, record_of: impl Fn(&str) -> String) -> Op
 /// Reprise's portal backend unit and the portal frontend that routes to it.
 const PORTAL_UNITS: [&str; 2] = ["reprise-portal.service", "xdg-desktop-portal.service"];
 
-/// The commands that end the session `env` published, in order: unset (or restore the parent's)
-/// variables in the systemd user manager, stop the portal backend, and the session target,
-/// [`A11Y_REGISTRY`] and frontend too unless nested (it reads `XDG_CURRENT_DESKTOP` once, so a
-/// survivor would route the next desktop's dialogs here). dbus-broker defers to systemd, so that
-/// is all to undo. With `end_processes` and not nested, the app scopes stop too, and a session of
-/// our own that reprise-login started is terminated last: logind leaves its processes running
-/// without `KillUserProcesses`, e.g. a windowless Deskflow server. Another display manager's
-/// session is left to [`end_leftovers`]. While `another_runs` (another Reprise session of the
-/// user) the variables and units stay as they are, nested or not, and only this session's app
-/// scopes stop (none when nested): the other session holds them or takes them back.
+/// The commands that end the session `env` published, in order: unset (or, while the parent owns
+/// them, restore the parent's) variables in the systemd user manager, stop the portal backend, and
+/// the session target, [`A11Y_REGISTRY`] and frontend too unless the parent owns them (it reads
+/// `XDG_CURRENT_DESKTOP` once, so a survivor would route the next desktop's dialogs here).
+/// dbus-broker defers to systemd, so that is all to undo. With `end_processes` and not nested, the
+/// app scopes stop too, and a session of our own that reprise-login started is terminated last:
+/// logind leaves its processes running without `KillUserProcesses`, e.g. a windowless Deskflow
+/// server. Another display manager's session is left to [`end_leftovers`]. While `another_runs`
+/// (another Reprise session of the user) the variables and units stay as they are, nested or not,
+/// and only this session's app scopes stop (none when nested): the other session holds them or
+/// takes them back.
 pub fn end_commands(env: &SessionEnv, end_processes: bool, another_runs: bool) -> Vec<Vec<String>> {
     let user = |verb: &str| vec!["systemctl".to_string(), "--user".into(), verb.into()];
     let nested = !env.parent.is_empty();
+    let restores = env.parent_owns();
     let mut out = Vec::new();
-    if nested && !another_runs {
+    if restores && !another_runs {
         let mut c = user("set-environment");
         c.extend(env.parent.iter().map(|(k, v)| format!("{k}={v}")));
         out.push(c);
     }
     let unset: Vec<String> = owned_names(env)
         .into_iter()
-        .filter(|k| !env.parent.iter().any(|(p, _)| p == k))
+        .filter(|k| !restores || !env.parent.iter().any(|(p, _)| p == k))
         .map(String::from)
         .collect();
     if !unset.is_empty() && !another_runs {
@@ -913,7 +1050,7 @@ pub fn end_commands(env: &SessionEnv, end_processes: bool, another_runs: bool) -
     let mut stop = user("stop");
     stop.insert(2, "--no-block".into());
     let stop_verb = stop.len();
-    match (another_runs, nested) {
+    match (another_runs, env.parent_owns()) {
         (true, _) => {}
         (false, true) => stop.push(PORTAL_UNITS[0].into()),
         (false, false) => {
@@ -2093,6 +2230,7 @@ mod tests {
             login: vec![("XDG_SEAT", "seat0".into())],
             locale: Vec::new(),
             parent: Vec::new(),
+            took_target: false,
             logind_session: None,
             reprise_login: false,
             refuses_programs: false,
@@ -3085,15 +3223,62 @@ mod tests {
         assert_eq!(stale_scopes_command(&env(None), true, ALONE, true), None);
     }
 
+    /// Sockets that accept, by owner, and the X displays the user's logind sessions record.
+    #[derive(Default)]
+    struct FakeDisplays {
+        user: Vec<&'static str>,
+        root: Vec<&'static str>,
+        other: Vec<&'static str>,
+        x_sessions: Vec<u32>,
+    }
+
+    impl Displays for FakeDisplays {
+        fn listener(&self, path: &std::path::Path) -> Listener {
+            let has = |l: &[&str]| l.iter().any(|l| path == std::path::Path::new(l));
+            match () {
+                _ if has(&self.user) => Listener::User,
+                _ if has(&self.root) => Listener::Root,
+                _ if has(&self.other) => Listener::Other,
+                _ => Listener::Gone,
+            }
+        }
+        fn x_session(&self, n: u32) -> bool {
+            self.x_sessions.contains(&n)
+        }
+    }
+
+    fn users(sockets: &[&'static str]) -> FakeDisplays {
+        FakeDisplays {
+            user: sockets.to_vec(),
+            ..FakeDisplays::default()
+        }
+    }
+
+    /// `set` and an `XDG_RUNTIME_DIR` of /run/user/1000.
+    fn vars(set: &'static [(&'static str, &'static str)]) -> impl Fn(&str) -> Option<String> {
+        move |k: &str| {
+            (k == "XDG_RUNTIME_DIR")
+                .then(|| "/run/user/1000".to_string())
+                .or_else(|| {
+                    set.iter()
+                        .find(|(n, _)| *n == k)
+                        .map(|(_, v)| v.to_string())
+                })
+        }
+    }
+
     /// A nested run puts the parent session's values back, unsets what the
     /// parent did not have, and leaves the parent's frontend running.
     #[test]
     fn a_nested_session_ends_by_restoring_its_parent() {
-        let parent = parent_session(|k| match k {
-            "WAYLAND_DISPLAY" => Some("wayland-0".into()),
-            "XDG_CURRENT_DESKTOP" => Some("KDE".into()),
-            _ => None,
-        });
+        let parent = parent_session(
+            vars(&[
+                ("WAYLAND_DISPLAY", "wayland-0"),
+                ("XDG_CURRENT_DESKTOP", "KDE"),
+            ]),
+            "wayland-1",
+            &users(&["/run/user/1000/wayland-0"]),
+        );
         assert_eq!(
             parent,
             vec![
@@ -3132,9 +3317,182 @@ mod tests {
                 "reprise-portal.service"
             ])
         );
-        // A login session has no parent to restore.
+    }
+
+    #[test]
+    fn a_session_is_nested_only_in_another_live_display_of_the_user() {
+        let nested = |set, d: FakeDisplays| !parent_session(vars(set), "wayland-1", &d).is_empty();
+        let x0 = "/tmp/.X11-unix/X0";
+        assert!(!nested(&[], users(&[])), "no display set");
         assert!(
-            parent_session(|k| (k == "XDG_CURRENT_DESKTOP").then(|| "reprise".into())).is_empty()
+            !nested(&[("DISPLAY", ":0")], users(&[])),
+            "a profile's DISPLAY with no X server on it"
+        );
+        assert!(nested(&[("DISPLAY", ":0")], users(&[x0])));
+        assert!(nested(&[("DISPLAY", "unix:0.0")], users(&[x0])));
+        assert!(
+            nested(&[("DISPLAY", "localhost:10.0")], users(&[])),
+            "a remote X display can't be told, so it counts"
+        );
+        assert!(!nested(&[("DISPLAY", "nonsense")], users(&[])));
+        assert!(
+            !nested(&[("WAYLAND_DISPLAY", "wayland-0")], users(&[])),
+            "a profile's WAYLAND_DISPLAY of a gone compositor"
+        );
+        assert!(nested(
+            &[("WAYLAND_DISPLAY", "wayland-0")],
+            users(&["/run/user/1000/wayland-0"])
+        ));
+        let own = users(&["/run/user/1000/wayland-1"]);
+        assert!(
+            !nested(&[("WAYLAND_DISPLAY", "wayland-1")], own),
+            "this compositor's own socket"
+        );
+        let own = users(&["/run/user/1000/wayland-1"]);
+        assert!(!nested(
+            &[("WAYLAND_DISPLAY", "/run/user/1000/wayland-1")],
+            own
+        ));
+        assert!(
+            nested(
+                &[("WAYLAND_DISPLAY", "wayland-0"), ("DISPLAY", ":0")],
+                users(&[x0])
+            ),
+            "either display being live is enough"
+        );
+        assert!(display_live(
+            "WAYLAND_DISPLAY",
+            "wayland-0",
+            None,
+            "wayland-1",
+            &users(&[])
+        ));
+    }
+
+    /// A display manager's X server runs as root: it is the user's session only when one of the
+    /// user's logind sessions records that display, as an X11 desktop's does.
+    #[test]
+    fn a_root_x_server_is_a_parent_only_when_a_session_of_the_user_records_it() {
+        let root = |x_sessions: &[u32]| FakeDisplays {
+            root: vec!["/tmp/.X11-unix/X0"],
+            x_sessions: x_sessions.to_vec(),
+            ..FakeDisplays::default()
+        };
+        let nested = |d: FakeDisplays| {
+            !parent_session(vars(&[("DISPLAY", ":0")]), "wayland-1", &d).is_empty()
+        };
+        assert!(nested(root(&[0])), "the user's X11 desktop on :0");
+        assert!(!nested(root(&[])), "the login screen's X server");
+        assert!(
+            !nested(root(&[1])),
+            "a session of the user's on another display"
+        );
+        let other = FakeDisplays {
+            other: vec!["/tmp/.X11-unix/X0"],
+            x_sessions: vec![0],
+            ..FakeDisplays::default()
+        };
+        assert!(!nested(other), "another user's X server");
+    }
+
+    #[test]
+    fn a_parent_keeps_only_the_display_variables_of_its_live_displays() {
+        let parent = parent_session(
+            vars(&[
+                ("WAYLAND_DISPLAY", "wayland-0"),
+                ("DISPLAY", ":0"),
+                ("XAUTHORITY", "/run/user/1000/xauth"),
+                ("XDG_CURRENT_DESKTOP", "KDE"),
+            ]),
+            "wayland-1",
+            &users(&["/tmp/.X11-unix/X0"]),
+        );
+        assert_eq!(
+            parent,
+            vec![
+                ("XDG_CURRENT_DESKTOP", "KDE".to_string()),
+                ("DISPLAY", ":0".to_string()),
+                ("XAUTHORITY", "/run/user/1000/xauth".to_string()),
+            ],
+            "a gone WAYLAND_DISPLAY is not put back"
+        );
+        let parent = parent_session(
+            vars(&[
+                ("WAYLAND_DISPLAY", "wayland-0"),
+                ("DISPLAY", ":0"),
+                ("XAUTHORITY", "/run/user/1000/xauth"),
+            ]),
+            "wayland-1",
+            &users(&["/run/user/1000/wayland-0"]),
+        );
+        assert_eq!(parent, vec![("WAYLAND_DISPLAY", "wayland-0".to_string())]);
+    }
+
+    #[test]
+    fn a_parent_is_live_only_through_its_display_variables() {
+        let runtime = Some(std::path::Path::new("/run/user/1000"));
+        let nested = |parent: Vec<(&'static str, String)>| SessionEnv {
+            parent,
+            ..env(Some(":1"))
+        };
+        let gone = nested(vec![
+            ("WAYLAND_DISPLAY", "wayland-5".into()),
+            ("XDG_CURRENT_DESKTOP", "ubuntu:GNOME".into()),
+        ]);
+        assert!(
+            !parent_live_in(&gone, runtime, &users(&[])),
+            "XDG_CURRENT_DESKTOP is no display"
+        );
+        assert!(parent_live_in(
+            &gone,
+            runtime,
+            &users(&["/run/user/1000/wayland-5"])
+        ));
+        for own in [":1", "unix:1", ":1.0"] {
+            let e = nested(vec![("DISPLAY", own.into())]);
+            assert!(
+                !parent_live_in(&e, runtime, &users(&["/tmp/.X11-unix/X1"])),
+                "{own} is this run's own Xwayland"
+            );
+        }
+        let e = nested(vec![("DISPLAY", ":0".into())]);
+        assert!(parent_live_in(&e, runtime, &users(&["/tmp/.X11-unix/X0"])));
+    }
+
+    /// Once a nested run took the user manager back from its gone parent, the target and the
+    /// variables are its own: its end stops the target and unsets the variables.
+    #[test]
+    fn a_nested_run_that_took_the_target_ends_as_a_top_level_session() {
+        let nested = SessionEnv {
+            parent: vec![("WAYLAND_DISPLAY", "wayland-5".into())],
+            ..env(None)
+        };
+        let took = SessionEnv {
+            took_target: true,
+            ..nested.clone()
+        };
+        assert_eq!(begin_commands(&took), begin_commands(&env(None)));
+        let stop = |e: &SessionEnv| {
+            end_commands(e, true, false)
+                .into_iter()
+                .find(|c| c[2] == "--no-block")
+        };
+        assert!(!stop(&nested).unwrap().contains(&SESSION_TARGET.to_string()));
+        let stopped = stop(&took).unwrap();
+        assert!(stopped.contains(&SESSION_TARGET.to_string()));
+        assert!(stopped.contains(&A11Y_REGISTRY.to_string()));
+        assert!(
+            !stopped.contains(&reprisefs::scope::PATTERN.to_string()),
+            "the app scopes stay the parent's"
+        );
+        let first = &end_commands(&took, true, false)[0];
+        assert_eq!(
+            &first[..3],
+            &argv(&["systemctl", "--user", "unset-environment"])[..]
+        );
+        assert!(
+            first.contains(&"WAYLAND_DISPLAY".to_string()),
+            "the gone parent's display is not put back"
         );
     }
 

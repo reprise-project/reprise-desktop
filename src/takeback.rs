@@ -22,8 +22,10 @@ pub enum Outcome {
     /// The names, and published again; a login manager's session started meanwhile keeps the
     /// target.
     Yields,
-    /// The names, published again and restarted the session target unless nested.
+    /// The names, published again and restarted the session target.
     Takes,
+    /// A nested run's names, published again; the target stays its parent's, which still runs.
+    Publishes,
 }
 
 /// The Reprise sessions of the user a text login leaves the user manager to.
@@ -41,9 +43,11 @@ pub trait World {
     fn gives_way(&self, to: GivesWay) -> bool;
     /// Whether the Wayland display `WAYLAND_DISPLAY` names accepts a connection.
     fn accepts(&self, display: &str) -> bool;
+    /// Whether the nested session `env` describes still has a live parent display.
+    fn parent_live(&self, env: &SessionEnv) -> bool;
     fn retake_names(&mut self);
-    /// Write the GTK portal's theme drop-in, reloading the user manager when it changed.
-    fn retheme(&mut self);
+    /// Write `owner`'s GTK portal theme drop-in, reloading the user manager when it changed.
+    fn retheme(&mut self, owner: &SessionEnv);
     fn run(&mut self, argv: &[String]);
 }
 
@@ -76,8 +80,10 @@ pub fn take_back(
     if !foreign.is_some_and(|d| holder.iter().any(|h| h == d)) {
         return Outcome::Names;
     }
+    let took_target = env.parent.is_empty() || !w.parent_live(env);
     let owner = SessionEnv {
         defers_user_units: false,
+        took_target,
         ..env.clone()
     };
     if let Some(unset) = crate::spawn::unset_unpublished(&owner) {
@@ -90,9 +96,12 @@ pub fn take_back(
         return Outcome::Yields;
     }
     // Before the stop, so the target's restart of the GTK portal reads the drop-in.
-    w.retheme();
+    w.retheme(&owner);
     cmds.for_each(|argv| w.run(&argv));
-    Outcome::Takes
+    match took_target {
+        true => Outcome::Takes,
+        false => Outcome::Publishes,
+    }
 }
 
 enum Msg {
@@ -188,8 +197,6 @@ pub fn finish() {
 
 /// The world [`take_back`] acts on in a running session.
 struct Live {
-    /// This session's, deferring to none.
-    owner: SessionEnv,
     theme: String,
     tray: Option<async_channel::Sender<crate::tray::TrayCommand>>,
 }
@@ -200,7 +207,16 @@ impl World for Live {
     }
 
     fn accepts(&self, display: &str) -> bool {
-        accepts(display)
+        let path = match std::env::var_os("XDG_RUNTIME_DIR") {
+            _ if Path::new(display).is_absolute() => PathBuf::from(display),
+            Some(runtime) => Path::new(&runtime).join(display),
+            None => return true,
+        };
+        socket_accepts(&path)
+    }
+
+    fn parent_live(&self, env: &SessionEnv) -> bool {
+        crate::spawn::parent_live(env)
     }
 
     fn retake_names(&mut self) {
@@ -209,8 +225,8 @@ impl World for Live {
         }
     }
 
-    fn retheme(&mut self) {
-        if crate::spawn::portal_gtk_drop_in(&self.owner, &self.theme) {
+    fn retheme(&mut self, owner: &SessionEnv) {
+        if crate::spawn::portal_gtk_drop_in(owner, &self.theme) {
             crate::spawn::run_to_end(&[
                 "systemctl".into(),
                 "--user".into(),
@@ -228,10 +244,6 @@ impl World for Live {
 fn start(state: &State, done: &Sender<Msg>, holder: &[String]) -> bool {
     let env = state.env.clone();
     let mut world = Live {
-        owner: SessionEnv {
-            defers_user_units: false,
-            ..env.clone()
-        },
         theme: crate::tray::settings::Appearance::live(state)
             .gtk_theme()
             .to_string(),
@@ -276,16 +288,11 @@ fn manager_display() -> std::io::Result<Option<String>> {
     Ok(display.map(String::from))
 }
 
-/// Whether `display` accepts a connection; true when that can't be told. Non-blocking, so a
-/// compositor with a full backlog counts as live.
-fn accepts(display: &str) -> bool {
+/// Whether the Unix socket at `path` accepts a connection; true when that can't be told.
+/// Non-blocking, so a server with a full backlog counts as live and nothing waits.
+pub(crate) fn socket_accepts(path: &Path) -> bool {
     use rustix::net::{AddressFamily, SocketAddrUnix, SocketFlags, SocketType};
-    let path = match std::env::var_os("XDG_RUNTIME_DIR") {
-        _ if Path::new(display).is_absolute() => PathBuf::from(display),
-        Some(runtime) => Path::new(&runtime).join(display),
-        None => return true,
-    };
-    let Ok(addr) = SocketAddrUnix::new(path.as_path()) else {
+    let Ok(addr) = SocketAddrUnix::new(path) else {
         return true;
     };
     let flags = SocketFlags::CLOEXEC | SocketFlags::NONBLOCK;
@@ -314,8 +321,13 @@ fn took(state: &mut State, outcome: Outcome) {
         Outcome::Takes => {
             log::info!(
                 "the session this one gave way to ended; its user manager setup is ours again"
-            )
+            );
+            state.env.took_target = true;
         }
+        Outcome::Publishes => log::info!(
+            "the session this one gave way to ended; published again, the target stays the \
+             parent session's"
+        ),
     }
     state.env.defers_user_units = false;
 }
@@ -460,7 +472,13 @@ mod tests {
         fn retake_names(&mut self) {
             self.did.push("names".into());
         }
-        fn retheme(&mut self) {
+        fn parent_live(&self, env: &SessionEnv) -> bool {
+            env.parent
+                .iter()
+                .any(|(_, v)| self.live.contains(&v.as_str()))
+        }
+        fn retheme(&mut self, owner: &SessionEnv) {
+            assert!(!owner.defers_user_units);
             self.did.push("theme".into());
         }
         fn run(&mut self, argv: &[String]) {
@@ -592,7 +610,8 @@ mod tests {
         }
     }
 
-    /// It publishes again but leaves the session target, which is its parent's.
+    /// With its parent gone the target held a dead display, so a nested run restarts it; a parent
+    /// that still runs keeps it.
     #[test]
     fn a_run_nested_in_a_text_login_takes_back_as_that_text_login_would() {
         let nested = SessionEnv {
@@ -606,7 +625,15 @@ mod tests {
         );
         assert_eq!(
             run(&nested, Some("wayland-1"), &mut fake(&[false], &[])),
-            (Outcome::Takes, did(&TAKES[..4]))
+            (Outcome::Takes, did(&TAKES))
+        );
+        assert_eq!(
+            run(
+                &nested,
+                Some("wayland-1"),
+                &mut fake(&[false], &["wayland-5"])
+            ),
+            (Outcome::Publishes, did(&TAKES[..4]))
         );
     }
 
@@ -637,13 +664,12 @@ mod tests {
         let socket = dir.join("wayland-7");
         let _ = std::fs::remove_file(&socket);
         let listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
-        let display = socket.to_str().unwrap();
-        assert!(accepts(display));
+        assert!(socket_accepts(&socket));
         crate::harness::hang_up(&listener);
         drop(listener);
-        assert!(!accepts(display), "a socket file nobody listens on");
+        assert!(!socket_accepts(&socket), "a socket file nobody listens on");
         std::fs::remove_file(&socket).unwrap();
-        assert!(!accepts(display), "no socket file");
+        assert!(!socket_accepts(&socket), "no socket file");
         std::fs::remove_dir(&dir).unwrap();
     }
 }
