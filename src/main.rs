@@ -606,16 +606,20 @@ fn run(
 
 /// After the loop stopped: clients go with the display, the session's variables
 /// leave the user manager, the state file lands unless [`state::flush`] gives
-/// up on it. `[session] end_processes = false` leaves the login session and the
-/// app scopes alone.
+/// up on it, and leftovers still running after their grace are killed.
+/// `[session] end_processes = false` leaves the login session and the app scopes
+/// alone.
 fn shutdown(state: State, event_loop: EventLoop<'static, State>) {
     let env = state.env.clone();
     let end_processes = state.config.session.end_processes;
     drop(state);
     drop(event_loop);
     takeback::finish();
-    spawn::end_session_env(&env, end_processes);
+    let leftovers = spawn::end_session_env(&env, end_processes);
     state::flush();
+    if let Some(leftovers) = leftovers {
+        leftovers.finish();
+    }
     log::info!("shut down");
 }
 
