@@ -288,6 +288,8 @@ pub const STAND_INS: &[(&str, &[&str])] = &[
         "polkit-gnome-authorization",
         &["dialog-password", "system-lock-screen"],
     ),
+    // Breeze's applications-graphics is a bare disc, so a paint program's palette comes first.
+    ("reprise-paint", &["kolourpaint", "applications-graphics"]),
 ];
 
 impl IconTheme {

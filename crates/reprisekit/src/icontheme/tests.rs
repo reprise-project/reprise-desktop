@@ -2119,6 +2119,33 @@ fn a_name_the_theme_lacks_wears_its_stand_in_and_an_own_icon_wins() {
 }
 
 #[test]
+fn paint_wears_a_paint_programs_palette_before_the_graphics_category() {
+    let root = fixture("test", INDEX, &[]);
+    let fallback = |theme: &str, files: &[&str]| {
+        let dir = root.join(theme).join("32x32/apps");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(root.join(theme).join("index.theme"), INDEX).unwrap();
+        for f in files {
+            fs::write(dir.join(f), b"").unwrap();
+        }
+    };
+    fallback("breeze", &["kolourpaint.png", "applications-graphics.png"]);
+    fallback("Adwaita", &["applications-graphics.png"]);
+    let t = IconTheme::load("test", std::slice::from_ref(&root));
+    assert_eq!(
+        t.lookup("reprise-paint", 32, 1),
+        Some(root.join("breeze/32x32/apps/kolourpaint.png"))
+    );
+    fs::remove_dir_all(root.join("breeze")).unwrap();
+    let t = IconTheme::load("test", std::slice::from_ref(&root));
+    assert_eq!(
+        t.lookup("reprise-paint", 32, 1),
+        Some(root.join("Adwaita/32x32/apps/applications-graphics.png"))
+    );
+    fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
 fn a_list_tries_every_name_in_the_configured_theme_before_a_fallback() {
     let root = fixture("test", INDEX, &["32x32/apps/mail-forward.png"]);
     for (theme, file) in [("breeze", "mail-send"), ("hicolor", "mail-message-new")] {

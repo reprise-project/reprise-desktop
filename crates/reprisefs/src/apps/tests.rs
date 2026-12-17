@@ -46,6 +46,21 @@ fn parses_application_and_strips_codes() {
 }
 
 #[test]
+fn an_entry_wears_its_reprise_icon_ahead_of_its_icon() {
+    let icon = |keys: &str| {
+        let text = format!("[Desktop Entry]\nType=Application\nName=G\nExec=g\n{keys}");
+        parse_desktop(&text, &"g.desktop".parse().unwrap())
+            .unwrap()
+            .icon
+    };
+    let both = "Icon=applications-graphics\nX-Reprise-Icon=reprise-paint\n";
+    assert_eq!(icon(both).as_deref(), Some("reprise-paint"));
+    let empty = "Icon=applications-graphics\nX-Reprise-Icon=\n";
+    assert_eq!(icon(empty).as_deref(), Some("applications-graphics"));
+    assert_eq!(icon("").as_deref(), None);
+}
+
+#[test]
 fn path_is_the_folder_an_entry_starts_in() {
     let entry = |path: &str| {
         let text = format!("[Desktop Entry]\nType=Application\nName=G\nExec=g\n{path}");
