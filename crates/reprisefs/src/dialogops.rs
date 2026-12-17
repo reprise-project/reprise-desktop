@@ -146,6 +146,17 @@ pub fn no_folder_text(dir: &Path) -> String {
     tr!("folder-missing", path = dir.display().to_string().as_str())
 }
 
+/// The most bytes one file or folder name may have (Linux's `NAME_MAX`).
+pub const NAME_MAX: usize = 255;
+
+/// The error box's text for a file to save at `path` when one of its names is longer than
+/// [`NAME_MAX`] bytes; none when each fits.
+pub fn too_long_text(path: &Path) -> Option<String> {
+    use std::os::unix::ffi::OsStrExt;
+    let long = (path.components()).any(|c| c.as_os_str().as_bytes().len() > NAME_MAX);
+    long.then(|| tr!("file-name-too-long"))
+}
+
 /// The error box's text for a typed file to open, `path`, that is not there.
 pub fn not_found_text(path: &Path) -> String {
     tr!("file-not-found", path = path.display().to_string().as_str())

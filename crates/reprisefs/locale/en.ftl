@@ -309,6 +309,7 @@ folder-gone = The folder is no longer available.
 not-in-recent = { $name } is not in { $place }. Type the full path to save or open it elsewhere.
 folder-missing = The folder { $path } does not exist.
 file-not-found = { $path } was not found. Check the file name and try again.
+file-name-too-long = The file name is too long. Type a shorter name.
 path-not-responding = { $path } is not responding.
 folder-unreadable = { $path } can't be read: { $why }
 shortcut-no-program = Cannot find '{ $program }'. Check the spelling, then try again.

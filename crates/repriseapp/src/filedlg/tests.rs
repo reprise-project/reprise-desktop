@@ -2990,6 +2990,37 @@ fn open_on_a_name_that_is_not_there_says_so_and_stays_up_while_save_picks_it() {
 }
 
 #[test]
+fn save_refuses_a_name_the_types_extension_takes_past_the_disks_limit() {
+    let t = tmp("accept-long");
+    let mut icons = IconCache::new(reprisekit::icontheme::IconTheme::load("test", &[]));
+    let mut h = host_in(&t);
+    let mut save = h.icons.dialog(Fields {
+        mode: DlgMode::Save,
+        filters: vec!["Text Documents (*.txt)".into()],
+        ..open_fields()
+    });
+    let keep = type_keep(&save);
+    h.ensure_listed(&mut save, &mut icons, &keep);
+    let name = "c".repeat(251);
+    assert_eq!(
+        h.accept(&mut save, &name, &mut icons, &keep),
+        Driven::Picked(t.join(format!("{name}.txt"))),
+        "255 bytes with .txt"
+    );
+    let name = "c".repeat(252);
+    assert_eq!(
+        h.accept(&mut save, &name, &mut icons, &keep),
+        Driven::Reply(Box::new(crate::Reply::redraw()))
+    );
+    let msg = h.asking().expect("a box over the dialog");
+    assert_eq!(
+        msg.fields.text,
+        "The file name is too long. Type a shorter name."
+    );
+    std::fs::remove_dir_all(&t).ok();
+}
+
+#[test]
 fn a_folder_that_cannot_be_read_says_why_and_leaves_the_one_shown() {
     use std::os::unix::fs::PermissionsExt;
     let t = tmp("unreadable");

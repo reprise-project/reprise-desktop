@@ -5,7 +5,7 @@
 use crate::choices;
 use crate::dialog;
 use crate::filechooser::{Input, Kind, Output, save_files_paths};
-use repriseapp::filedlg::{Host, Resolved, Step, taken};
+use repriseapp::filedlg::{Host, Resolved, Step, save_file, taken};
 use repriseapp::keys::armed;
 use repriseapp::oneshot::{MsgBox, Outcome};
 use repriseapp::{App, Ctx, Event, FileDrop, MAIN, Reply, WinId};
@@ -61,7 +61,10 @@ fn decide(
                     return Decision::Error(reprisefs::dialogops::not_found_text(&p));
                 }
                 paths.push(match kind {
-                    Kind::Save => dlg.with_type_ext(p),
+                    Kind::Save => match save_file(dlg, p) {
+                        Ok(p) => p,
+                        Err(why) => return Decision::Error(why),
+                    },
                     _ => p,
                 });
             }
@@ -726,6 +729,31 @@ mod tests {
             decide(Kind::Save, false, &mut h, &d, &["masodik".into()], &[]),
             Decision::Done(vec![t.join("masodik")]),
             "a filter of MIME types adds none"
+        );
+        std::fs::remove_dir_all(&t).ok();
+    }
+
+    #[test]
+    fn save_refuses_a_name_longer_than_the_disk_takes_and_stays_up() {
+        let t = tmp("save-long");
+        let mut h = host(&t);
+        let too_long = "é".repeat(128);
+        assert_eq!(
+            decide(Kind::Save, false, &mut h, &dlg(), &[too_long], &[]),
+            Decision::Error("The file name is too long. Type a shorter name.".into()),
+            "128 characters are 256 bytes"
+        );
+        let fits = "c".repeat(255);
+        assert_eq!(
+            decide(
+                Kind::Save,
+                false,
+                &mut h,
+                &dlg(),
+                std::slice::from_ref(&fits),
+                &[]
+            ),
+            Decision::Done(vec![t.join(fits)])
         );
         std::fs::remove_dir_all(&t).ok();
     }
