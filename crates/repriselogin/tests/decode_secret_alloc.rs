@@ -132,7 +132,6 @@ fn hand_over() -> HandOver {
             Step::SecurityUpgradeDone,
             Step::CredsspDone {
                 user: "anna".into(),
-                domain: None,
             },
         ],
         tls: TlsState {

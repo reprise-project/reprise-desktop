@@ -1291,8 +1291,7 @@ async fn nla_with_the_remote_desktop_password_reaches_client_info_as_that_user()
         [
             &Step::SecurityUpgradeDone,
             &Step::CredsspDone {
-                user: "anna".into(),
-                domain: None
+                user: "anna".into()
             }
         ]
     );
@@ -1576,7 +1575,35 @@ async fn spnego_clients_log_on_under_each_name_form_of_the_user() {
         client.abort();
         let pending = pending.unwrap_or_else(|e| panic!("{domain:?} {user}: {e}"));
         assert_eq!(pending.user, "anna", "{domain:?} {user}");
+        assert_eq!(
+            credssp_done(&pending.steps),
+            Some("anna"),
+            "{domain:?} {user}"
+        );
     }
+}
+
+#[tokio::test]
+async fn a_bare_ntlm_client_in_another_domain_is_recorded_as_the_account_alone() {
+    let ctx = ctx_with_anna();
+    let _daemon = Daemon::link(&ctx).await;
+    let (_tell, mut heard) = mpsc::unbounded_channel();
+    let logon = NlaLogon {
+        domain: Some("ELSEWHERE"),
+        ..hybrid("anna", "anna-rd-pass")
+    };
+    let (pending, client) = nla_log_on(&ctx, logon, &mut heard).await;
+    client.abort();
+    let pending = pending.expect("bare NTLM logs on in any domain");
+    assert_eq!(credssp_done(&pending.steps), Some("anna"));
+}
+
+/// The user the recording's `CredsspDone` step names.
+fn credssp_done(steps: &[Step]) -> Option<&str> {
+    steps.iter().find_map(|s| match s {
+        Step::CredsspDone { user } => Some(user.as_str()),
+        _ => None,
+    })
 }
 
 #[tokio::test]

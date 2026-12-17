@@ -25,9 +25,10 @@ pub enum Step {
         output: Zeroizing<Vec<u8>>,
     },
     SecurityUpgradeDone,
+    /// CredSSP delegated `user`'s listed password. The account name alone: the client's domain
+    /// is never checked, so it is not carried.
     CredsspDone {
         user: String,
-        domain: Option<String>,
     },
 }
 
@@ -40,11 +41,9 @@ impl fmt::Debug for Step {
                 .field("output_len", &output.len())
                 .finish(),
             Step::SecurityUpgradeDone => f.write_str("SecurityUpgradeDone"),
-            Step::CredsspDone { user, domain } => f
-                .debug_struct("CredsspDone")
-                .field("user", user)
-                .field("domain", domain)
-                .finish(),
+            Step::CredsspDone { user } => {
+                f.debug_struct("CredsspDone").field("user", user).finish()
+            }
         }
     }
 }
@@ -190,7 +189,6 @@ pub(crate) mod tests {
                 Step::SecurityUpgradeDone,
                 Step::CredsspDone {
                     user: "anna".into(),
-                    domain: None,
                 },
             ],
             tls: TlsState {
@@ -238,7 +236,7 @@ pub(crate) mod tests {
         assert_eq!(
             body(&sent),
             format!(
-                r#"{{"hand_over":{{"conn":9,"user":"anna","peer":"192.0.2.1:50000","security":2,"steps":[{{"pdu":{{"input":"abababab","output":"cdcdcdcd"}}}},"security_upgrade_done",{{"credssp_done":{{"user":"anna","domain":null}}}}],"tls":{{"version":"tls13","cipher":"aes256_gcm","tx":{keys},"rx":{keys},"record_limit":16777216}}}}}}"#
+                r#"{{"hand_over":{{"conn":9,"user":"anna","peer":"192.0.2.1:50000","security":2,"steps":[{{"pdu":{{"input":"abababab","output":"cdcdcdcd"}}}},"security_upgrade_done",{{"credssp_done":{{"user":"anna"}}}}],"tls":{{"version":"tls13","cipher":"aes256_gcm","tx":{keys},"rx":{keys},"record_limit":16777216}}}}}}"#
             )
         );
         assert_eq!(

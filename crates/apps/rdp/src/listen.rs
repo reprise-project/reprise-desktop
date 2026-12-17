@@ -509,9 +509,9 @@ fn replay_step(step: Step) -> ReplayStep {
             output: std::mem::take(&mut *output),
         },
         Step::SecurityUpgradeDone => ReplayStep::SecurityUpgradeDone,
-        Step::CredsspDone { user, domain } => ReplayStep::CredsspDone {
+        Step::CredsspDone { user } => ReplayStep::CredsspDone {
             username: user,
-            domain,
+            domain: None,
         },
     }
 }
