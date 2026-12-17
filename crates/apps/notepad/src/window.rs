@@ -210,6 +210,12 @@ impl Notepad {
         turned
     }
 
+    /// The scrollbars' corner while it holds the window's size grip: no status bar holds one
+    /// and the window is not maximized.
+    pub(crate) fn corner_grip(&self, el: &multiedit::Layout, ctx: &Ctx) -> Option<Rect> {
+        el.corner().filter(|_| !ctx.maximized && !self.status_bar)
+    }
+
     pub(crate) fn draw_main(&self, c: &mut Canvas, ctx: &Ctx) {
         let cs = &ctx.theme.colors;
         let paint = Paint {
@@ -230,7 +236,7 @@ impl Notepad {
             reprisekit::textedit::Caret::new(self.edit_focused(), self.focused && ctx.caret_on),
             self.drop_point(ctx),
         );
-        if let Some(corner) = el.corner().filter(|_| !ctx.maximized && !self.status_bar) {
+        if let Some(corner) = self.corner_grip(&el, ctx) {
             draw_scroll_corner(c, &paint, corner, true);
         }
         if let Some((bar, r)) = self.status(ctx) {

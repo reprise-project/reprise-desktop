@@ -152,6 +152,9 @@ impl Notepad {
                     return Reply::resize();
                 }
                 let el = self.edit_layout(ctx);
+                if self.corner_grip(&el, ctx).is_some_and(|g| g.contains(x, y)) {
+                    return Reply::resize();
+                }
                 let over = self.bar_at(&el, x, y, ctx);
                 let lit = self.view.bars.press_bar(over) && ctx.styled();
                 if el.inner.contains(x, y) {
