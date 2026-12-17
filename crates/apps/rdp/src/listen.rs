@@ -18,8 +18,9 @@ use crate::viewers::{Kick, LOGGING_IN_PER_IP, Refused, ViewerId, Viewers};
 use ironrdp_pdu::nego::SecurityProtocol;
 use ironrdp_pdu::rdp::server_error_info::ProtocolIndependentCode;
 use ironrdp_server::{
-    CliprdrServerFactory, CredentialValidator, ErrorInfo, GfxServerFactory, RdpServer,
-    RdpServerDisplay, RdpServerInputHandler, ReplayStep, Resumed, SoundServerFactory,
+    CliprdrServerFactory, CredentialValidator, DEFAULT_REDRAW_INTERVAL, ErrorInfo,
+    GfxServerFactory, RdpServer, RdpServerDisplay, RdpServerInputHandler, ReplayStep, Resumed,
+    SoundServerFactory,
 };
 use log::Level;
 use reprisebus::remote::Refusal;
@@ -437,7 +438,7 @@ where
         Some(tls) => builder.with_tls(tls),
         None => builder.with_no_security(),
     };
-    builder
+    let mut server = builder
         .with_input_handler(input)
         .with_display_handler(display)
         .with_credential_validator(Some(check))
@@ -448,7 +449,9 @@ where
         .with_connection_handler(Some(Box::new(client)))
         .with_max_dynamic_channel_message_size(MAX_DYNAMIC_MESSAGE)
         .with_negotiation_timeout(NEGOTIATION_BACKSTOP)
-        .build()
+        .build();
+    server.enable_redraw_pacing(DEFAULT_REDRAW_INTERVAL);
+    server
 }
 
 /// A connection to serve: one accepted here, under the server's TLS, or one handed over past its
