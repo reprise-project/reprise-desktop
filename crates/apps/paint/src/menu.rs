@@ -222,6 +222,7 @@ impl Paint {
                 self.doc.delete_selection();
             }
             (title::EDIT, row::COPY) => reply.copy_image = self.selection_png(),
+            (title::EDIT, row::PASTE) if Self::pastes_a_file() => reply.paste_files = true,
             (title::EDIT, row::PASTE) => reply.paste_image = true,
             (title::EDIT, row::CLEAR_SELECTION) => self.doc.delete_selection(),
             (title::EDIT, row::SELECT_ALL) => {
@@ -292,7 +293,11 @@ impl Paint {
             (title::EDIT, row::REDO, self.doc.hist.can_redo()),
             (title::EDIT, row::CUT, selected),
             (title::EDIT, row::COPY, selected),
-            (title::EDIT, row::PASTE, repriseapp::clipboard_has_image()),
+            (
+                title::EDIT,
+                row::PASTE,
+                repriseapp::clipboard_has_image() || Self::pastes_a_file(),
+            ),
             (title::EDIT, row::CLEAR_SELECTION, selected),
             (title::EDIT, row::COPY_TO, selected),
             (title::IMAGE, row::CROP, selected),
@@ -326,6 +331,11 @@ impl Paint {
 
     fn floating(&self) -> bool {
         self.doc.sel.as_ref().is_some_and(|s| s.float.is_some())
+    }
+
+    /// Paste reads a copied file as a picture when the clipboard holds files and no picture.
+    fn pastes_a_file() -> bool {
+        repriseapp::clipboard_has_files() && !repriseapp::clipboard_has_image()
     }
 
     /// The keys that reach a row without the menu.

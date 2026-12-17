@@ -551,6 +551,38 @@ fn ctrl_shift_v_asks_for_the_clipboard_s_picture_as_ctrl_v_does() {
 }
 
 #[test]
+fn paste_floats_a_copied_picture_file_when_the_clipboard_holds_no_picture() {
+    let dir = tempfile::tempdir().unwrap();
+    let copied = dir.path().join("copied.png");
+    file::save(&Bitmap::new(2, 3, BLACK), &copied, &PNG).unwrap();
+    let mut ctx = test_ctx();
+    let mut p = Paint::new(None);
+    repriseapp::fake_clipboard_files(true);
+    p.sync_menus();
+    let paste = &p.bar.menus[menu::title::EDIT][menu::row::PASTE];
+    let live = matches!(paste, MenuItem::Entry { enabled: true, .. });
+    let reply = p.event(MAIN, key(0x76, true), &mut ctx);
+    repriseapp::fake_clipboard_files(false);
+    assert!(live, "Paste is live over a copied file");
+    assert!(
+        reply.paste_files && !reply.paste_image,
+        "Ctrl+V reads the copied file"
+    );
+    let clip = reprisefs::fileclip::FileClip {
+        paths: vec![copied],
+        cut: false,
+    };
+    p.event(MAIN, Event::PastedFiles(clip, None), &mut ctx);
+    let s = p.doc.sel.as_ref().expect("the file's picture floats");
+    assert_eq!(s.rect, Rect::new(0, 0, 2, 3));
+    assert!(
+        s.float
+            .as_ref()
+            .is_some_and(|f| f.px.iter().all(|&c| c == BLACK))
+    );
+}
+
+#[test]
 fn a_floating_paste_a_polygon_or_typed_text_holds_off_a_log_off() {
     let mut ctx = test_ctx();
     let mut p = Paint::new(None);
