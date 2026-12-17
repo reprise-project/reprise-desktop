@@ -482,12 +482,13 @@ impl Sheet {
         match e {
             Entry::Device(i) => {
                 let d = &self.list(sink)[i];
+                let name = crate::device_name(d);
                 if !self.device_on(d) {
-                    (d.label.clone(), tr!("state-disabled"), true)
+                    (name, tr!("state-disabled"), true)
                 } else if self.pick(sink) == Some(i) {
-                    (d.label.clone(), tr!("state-default"), false)
+                    (name, tr!("state-default"), false)
                 } else {
-                    (d.label.clone(), tr!("state-ready"), false)
+                    (name, tr!("state-ready"), false)
                 }
             }
             Entry::Card(id) => {
@@ -1775,6 +1776,43 @@ mod tests {
         nudge(&mut recording, SOURCE.track, form::Key::Right);
         let recording = applied(recording);
         assert!(matches!(recording[..], [Change::Volume(70, v)] if v > 0.5));
+    }
+
+    #[test]
+    fn a_monitor_picked_as_the_default_input_gets_its_own_level_write() {
+        let speakers = dev(70, "speakers", "Speakers", 0.5, false, None);
+        let snap = Snapshot {
+            sources: vec![Device::monitor_of(
+                &speakers,
+                0.5,
+                false,
+                Default::default(),
+            )],
+            sinks: vec![speakers],
+            default_sink: Some("speakers".into()),
+            default_source: Some("speakers".into()),
+            ..Snapshot::default()
+        };
+        let mut s = sheet(&snap);
+        let monitor = crate::pipewire::monitor_id(70);
+        assert_eq!(
+            s.entry_text(Entry::Device(0), false),
+            ("Monitor of Speakers".into(), "Default Device".into(), false)
+        );
+        s.sheet.open_mut().focus_id(SINK.track);
+        let ev = s.sheet.key(form::Key::Left, None);
+        s.event(ev);
+        s.sheet.open_mut().focus_id(SOURCE.track);
+        let ev = s.sheet.key(form::Key::Right, None);
+        s.event(ev);
+        match s.event(propsheet::Event::Apply) {
+            Outcome::Apply(changes) => assert!(
+                matches!(changes[..], [Change::Volume(70, a), Change::Volume(m, b)]
+                    if m == monitor && a < 0.5 && b > 0.5),
+                "{changes:?}"
+            ),
+            other => panic!("not an Apply: {other:?}"),
+        }
     }
 
     #[test]

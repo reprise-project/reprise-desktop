@@ -127,7 +127,7 @@ pub fn all_lines(snap: &Snapshot, o: &Options) -> Vec<Line> {
                 .iter()
                 .map(|d| Line {
                     key: source_key(&d.name),
-                    title: d.label.clone(),
+                    title: device_name(d),
                     volume: volume_pos(d.volume),
                     balance: balance(&d.channels),
                     check: Check::Select,
@@ -163,7 +163,15 @@ pub fn status(snap: &Snapshot, o: &Options) -> String {
         View::Playback => sink(snap, o.device.as_deref()),
         View::Recording => source(snap),
     };
-    d.map(|d| d.label.clone()).unwrap_or_default()
+    d.map(device_name).unwrap_or_default()
+}
+
+/// The name a device is shown under: a sink's monitor listed as an input is "Monitor of" the sink.
+fn device_name(d: &Device) -> String {
+    match d.is_monitor() {
+        true => tr!("monitor-of", device = d.label.as_str()),
+        false => d.label.clone(),
+    }
 }
 
 pub type Recent = repriseaudio::Recent<String, (usize, usize)>;
@@ -278,6 +286,26 @@ mod tests {
         assert_eq!(ls[1].balance, Some(5), "the loudest stream's balance");
         assert!(ls[1].checked, "muted");
         assert_eq!(status(&snap(), &o), "speakers label");
+    }
+
+    #[test]
+    fn a_monitor_picked_as_the_default_input_is_a_selected_recording_line() {
+        let mut s = snap();
+        s.default_source = Some("speakers".into());
+        let monitor = Device::monitor_of(&s.sinks[1], 0.5, false, s.sinks[1].channels.clone());
+        s.sources.push(monitor);
+        let o = Options::new(View::Recording);
+        let ls = lines(&s, &o, &Recent::default());
+        let line = ls.last().unwrap();
+        assert_eq!(line.title, "Monitor of speakers label");
+        assert!(line.checked, "the default input");
+        assert_eq!(status(&s, &o), "Monitor of speakers label");
+        let ids: Vec<u32> = nodes(&s, &o, &line.key).iter().map(|n| n.0).collect();
+        assert_eq!(
+            ids,
+            [repriseaudio::monitor_id(41)],
+            "its writes go to the monitor"
+        );
     }
 
     #[test]

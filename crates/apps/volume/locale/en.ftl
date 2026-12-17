@@ -5,6 +5,8 @@ title = Volume Control
 title-recording = Recording Control
 # The output column's name while there is no output device.
 no-device = No audio device
+# A playback device's monitor, picked as the default recording device: what it plays is recorded.
+monitor-of = Monitor of { $device }
 
 ## Menus
 menu-options = &Options

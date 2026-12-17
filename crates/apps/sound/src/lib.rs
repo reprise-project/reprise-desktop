@@ -249,7 +249,7 @@ fn mix(
         live: true,
         icon: None,
     });
-    let labels = |list: &[pipewire::Device]| list.iter().map(|d| d.label.clone()).collect();
+    let labels = |list: &[pipewire::Device]| list.iter().map(device_name).collect();
     volumepopup::Mix {
         master,
         outputs: labels(&snap.sinks),
@@ -949,9 +949,22 @@ fn write(snap: &pipewire::Snapshot, changes: &[sheet::Change]) -> Result<(), &'s
 
 /// The program that writes `change`.
 fn program(change: &sheet::Change) -> &'static str {
-    match change {
+    match *change {
         sheet::Change::Target(..) | sheet::Change::Default(..) => pipewire::PW_METADATA,
+        sheet::Change::Volume(id, _) | sheet::Change::Mute(id, _)
+            if pipewire::monitored_sink(id).is_some() =>
+        {
+            pipewire::PW_CLI
+        }
         _ => pipewire::WPCTL,
+    }
+}
+
+/// The name a device is listed under: a sink's monitor listed as an input is "Monitor of" the sink.
+fn device_name(d: &pipewire::Device) -> String {
+    match d.is_monitor() {
+        true => tr!("monitor-of", device = d.label.as_str()),
+        false => d.label.clone(),
     }
 }
 
@@ -1269,6 +1282,20 @@ mod tests {
         );
         let keys: Vec<_> = m.apps.iter().map(|a| (a.key.as_str(), a.pos)).collect();
         assert_eq!(keys, [("firefox", 16), ("mpv", 10)]);
+    }
+
+    #[test]
+    fn a_monitor_picked_as_the_default_input_is_named_and_written_as_one() {
+        let mut s = snap();
+        s.default_source = Some("speakers".into());
+        let monitor = pipewire::Device::monitor_of(&s.sinks[1], 1.0, false, Default::default());
+        s.sources.push(monitor);
+        let m = mix(&s, &BTreeMap::new(), false);
+        assert_eq!(m.inputs, ["MIC", "Monitor of SPEAKERS"]);
+        assert_eq!(m.input, Some(1));
+        let id = pipewire::monitor_id(41);
+        assert_eq!(program(&sheet::Change::Mute(id, true)), "pw-cli");
+        assert_eq!(program(&sheet::Change::Volume(id, 0.5)), "pw-cli");
     }
 
     #[test]
