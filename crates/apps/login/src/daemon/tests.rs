@@ -1279,6 +1279,11 @@ fn three_greeter_exits_in_a_row_switch_to_the_text_login_vt() {
         matches!(effects.as_slice(), [Effect::SwitchTo(2), Effect::Log(..)]),
         "{effects:?}"
     );
+    assert_eq!(
+        run.removed("c3", None),
+        vec![],
+        "the last greeter's session ending leaves the text login on screen"
+    );
 }
 
 #[test]
@@ -1301,6 +1306,27 @@ fn a_session_ending_while_active_brings_the_greeter_back() {
     run.now += EARLY_END * 2;
     assert_eq!(run.removed("c4", Some("c6")), vec![]);
     assert_eq!(run.exited(4), vec![Effect::Disallocate(7)]);
+}
+
+#[test]
+fn a_session_ended_under_text_logins_brings_the_greeter_once_seat0_shows_nothing() {
+    let mut run = Run::booted();
+    run.log_in(2, "anna", 1000, "c2", 7);
+    run.exited(1);
+    assert_eq!(
+        run.removed("tty3-session", None),
+        vec![],
+        "anna's session is still this daemon's to show"
+    );
+    assert_eq!(
+        run.removed("c2", Some("tty3-session")),
+        vec![],
+        "the text login on screen keeps the console"
+    );
+    assert_eq!(run.exited(2), vec![Effect::Disallocate(7)]);
+    assert!(run.d.acts_on_removal("tty3-session"));
+    assert_eq!(run.removed("tty3-session", Some("tty4-session")), vec![]);
+    assert_eq!(run.removed("tty4-session", None), greeter_spawn(3));
 }
 
 #[test]
