@@ -47,6 +47,28 @@ pub fn type_of_session(record: &str) -> Option<&str> {
     (!kind.is_empty()).then_some(kind)
 }
 
+/// The type a session opened as: `ORIGINAL_TYPE=` of logind's record once its controller changed
+/// `TYPE=` (logind's `SetType`), else `TYPE=`. A text login stays "tty".
+pub fn opened_type_of_session(record: &str) -> Option<&str> {
+    let original = record
+        .lines()
+        .find_map(|l| l.strip_prefix("ORIGINAL_TYPE="));
+    original
+        .filter(|t| !t.is_empty())
+        .or_else(|| type_of_session(record))
+}
+
+/// `UID=` of logind's record of a session: the user it belongs to.
+pub fn uid_of_session(record: &str) -> Option<u32> {
+    let uid = record.lines().find_map(|l| l.strip_prefix("UID="))?;
+    uid.parse().ok()
+}
+
+/// Whether logind's record of a session has `REMOTE=1`: PAM gave it a remote host.
+pub fn is_remote_session(record: &str) -> bool {
+    record.lines().any(|l| l == "REMOTE=1")
+}
+
 /// Whether logind's record of a session has `CLASS=user` or a variant of it: a session a person
 /// logged on with, not a login screen's or a user manager's.
 pub fn is_person_session(record: &str) -> bool {
@@ -125,6 +147,28 @@ mod tests {
         assert_eq!(opened_of_session(record), Some(10_194_893));
         assert_eq!(type_of_session("TYPE=\n"), None);
         assert_eq!(opened_of_session("UID=1001\n"), None);
+    }
+
+    #[test]
+    fn a_session_opened_as_tty_stays_tty_after_its_type_is_set_to_wayland() {
+        let set = "TYPE=wayland\nORIGINAL_TYPE=tty\nSERVICE=login\n";
+        assert_eq!(opened_type_of_session(set), Some("tty"));
+        assert_eq!(opened_type_of_session("TYPE=wayland\n"), Some("wayland"));
+        assert_eq!(
+            opened_type_of_session("TYPE=tty\nORIGINAL_TYPE=\n"),
+            Some("tty")
+        );
+        assert_eq!(opened_type_of_session(""), None);
+    }
+
+    #[test]
+    fn a_sessions_user_and_remoteness_are_its_logind_record_keys() {
+        let ssh = "UID=1000\nREMOTE=1\nSERVICE=sshd\n";
+        assert_eq!(uid_of_session(ssh), Some(1000));
+        assert!(is_remote_session(ssh));
+        assert!(!is_remote_session("UID=1000\nREMOTE=0\n"));
+        assert_eq!(uid_of_session("UID=\n"), None);
+        assert_eq!(uid_of_session(""), None);
     }
 
     #[test]

@@ -867,8 +867,8 @@ suspend_after = 0            # run [power] standby
 #                            # Settings > Startup
 # end_processes = true       # Log Off ends every program Reprise started and, after a display
 #                            # manager login, every one left in the login session, windowless
-#                            # ones too, killing any still running 5 s later; false leaves them
-#                            # running
+#                            # ones too, killing any still running 5 s later (a text login's
+#                            # session keeps its processes); false leaves them running
 
 # [updates]
 # restart_notice = true      # Software Updates says when the system needs a restart: a kernel
