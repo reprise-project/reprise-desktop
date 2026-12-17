@@ -1478,6 +1478,8 @@ impl State {
             && let Some(focus) = keyboard.current_focus()
         {
             self.flush_motion();
+            // The enter below counts afresh against other programs' menus, as after a withhold.
+            self.keyboard_turn.forget_window();
             keyboard.set_focus(self, None, SERIAL_COUNTER.next_serial());
             keyboard.set_focus(self, Some(focus), SERIAL_COUNTER.next_serial());
         }

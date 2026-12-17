@@ -555,7 +555,9 @@ impl State {
                 .is_some_and(|f| mapfocus::serves(&lineage, f));
         if listed {
             log::info!("window {w:?} is a [focus] prompts program's box and takes the keyboard");
+            let was = self.prompt_window(w);
             self.keyring_grant.arm_window(w);
+            self.note_prompt_became(w, was);
         }
         // Minimised, the prompt would leave the connect waiting with nothing on screen.
         if keyring && let Some(win) = self.win_mut(w) {
@@ -604,9 +606,11 @@ impl State {
             })
             .flatten();
         let now = std::time::Instant::now();
+        let was = self.prompt_window(w);
         match self.keyring_grant.map(pid, w, caller, now) {
             mapfocus::KeyringMap::None => false,
             mapfocus::KeyringMap::Prompt { serial, focus } => {
+                self.note_prompt_became(w, was);
                 log::info!(
                     "window {w:?} is the keyring's armed prompt {serial}{}",
                     if focus { " and takes the keyboard" } else { "" }

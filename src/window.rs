@@ -982,6 +982,7 @@ impl State {
 
     /// Decide `w`'s [`Window::prompt`] from its process, tag and parent.
     pub(crate) fn refresh_prompt(&mut self, w: WindowId) {
+        let was = self.prompt_window(w);
         let prompt = self.prompt_pid(w).is_some_and(|pid| {
             let win = self.win(w);
             let tagged = win.is_some_and(|x| x.device_prompt);
@@ -991,6 +992,7 @@ impl State {
         if let Some(win) = self.win_mut(w) {
             win.prompt = prompt;
         }
+        self.note_prompt_became(w, was);
     }
 }
 

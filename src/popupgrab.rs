@@ -150,6 +150,10 @@ pub fn popup_gone(state: &mut State, gone: &WlSurface, root: &WlSurface) {
         let to = holding(&pointer).map_or_else(|| Some(root.clone()), |g| g.current_grab());
         let to =
             to.filter(|s| !(state.desktop_locked() || crate::layer::under_console_lock(state, s)));
+        // Smithay reports no focus change to nothing.
+        if to.is_none() {
+            state.keyboard_turn.left();
+        }
         keyboard.set_focus(state, to, SERIAL_COUNTER.next_serial());
         state.follow_frame_keys();
     }
