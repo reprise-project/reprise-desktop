@@ -31,6 +31,11 @@ impl GreeterRuns {
     pub fn reset(&mut self) {
         self.failures = 0;
     }
+
+    /// Whether the text login took over and no session has started since.
+    pub fn gave_up(&self) -> bool {
+        self.failures >= MAX_FAILURES
+    }
 }
 
 #[cfg(test)]
@@ -43,7 +48,9 @@ mod tests {
         assert_eq!(runs.ended(false), AfterGreeter::Again);
         assert_eq!(runs.ended(false), AfterGreeter::Again);
         assert_eq!(runs.ended(false), AfterGreeter::TextLogin);
+        assert!(runs.gave_up());
         runs.reset();
+        assert!(!runs.gave_up());
         assert_eq!(runs.ended(false), AfterGreeter::Again);
     }
 

@@ -635,8 +635,8 @@ impl Daemon {
     }
 
     /// Whether logind's removal of session `id` changes anything here: an orphan, a session of
-    /// the table or one logind could not describe, or any removal while a start is in flight or
-    /// a timed-out start's VT may be on screen.
+    /// the table or one logind could not describe, or any removal while a start is in flight, a
+    /// timed-out start's VT may be on screen or nothing of this daemon is on seat0.
     pub fn acts_on_removal(&self, id: &str) -> bool {
         self.orphans.iter().any(|o| o.id == id)
             || self.sessions.by_id(id).is_some()
@@ -645,6 +645,18 @@ impl Daemon {
             || self.start_in_flight()
             || self.remote_start_in_flight()
             || self.stalled.iter().any(|s| s.vt != GREETER_VT)
+            || self.seat_idle()
+    }
+
+    /// Whether seat0 holds nothing of this daemon: no login screen, login, autologin or orphaned
+    /// greeter, every table session a background one, and the text login has not taken over.
+    fn seat_idle(&self) -> bool {
+        self.greeter.is_none()
+            && !self.runs.gave_up()
+            && self.conversation.is_none()
+            && self.autologin.is_none()
+            && self.orphans.is_empty()
+            && self.sessions.iter().all(|e| e.background)
     }
 
     /// The VT of `worker` when its start timed out and it has not exited yet.
@@ -1895,11 +1907,10 @@ impl Daemon {
             if self.start_in_flight() || self.remote_start_in_flight() {
                 self.removed_early.push((id.into(), seat_active.clone()));
             }
-            if !self.start_in_flight()
-                && seat_active.is_none()
-                && self.stalled.iter().any(|s| s.vt != GREETER_VT)
-            {
-                // Likely a timed-out worker's session, leaving its VT on screen.
+            // Likely a timed-out worker's session, leaving its VT on screen; or the last other
+            // session, such as a text login, that held seat0 when this daemon's own session ended.
+            let stalled = self.stalled.iter().any(|s| s.vt != GREETER_VT);
+            if !self.start_in_flight() && seat_active.is_none() && (stalled || self.seat_idle()) {
                 self.bring_greeter(out);
             }
             return;
