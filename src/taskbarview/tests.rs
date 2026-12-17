@@ -1308,13 +1308,6 @@ fn a_task_button_released_off_itself_does_nothing_and_released_on_it_clicks() {
     let centre = |r: Rect| (f64::from(r.x + r.width / 2), f64::from(r.y + r.height / 2));
     let at = centre(h.state.task_button_rect(two).expect("two's button"));
     let other = centre(h.state.task_button_rect(one).expect("one's button"));
-    let bar = &h.state.bars[0];
-    let pager = bar.layout.pager[1];
-    let shown = h.state.bar_drawn(&bar.output).shown;
-    let pager = (
-        f64::from(shown.x + pager.x + 2),
-        f64::from(shown.y + pager.y + 2),
-    );
     let drag_off = |h: &mut crate::harness::Harness, to: (f64, f64)| {
         h.pointer_to(at.0, at.1);
         h.button(crate::harness::LEFT, true);
@@ -1322,7 +1315,7 @@ fn a_task_button_released_off_itself_does_nothing_and_released_on_it_clicks() {
         h.button(crate::harness::LEFT, false);
     };
     assert_eq!(h.state.active_task_window(), Some(two));
-    for to in [pager, other, (900.0, 600.0)] {
+    for to in [other, (900.0, 600.0)] {
         drag_off(&mut h, to);
         assert!(
             !h.state.win(two).unwrap().minimized,
@@ -1347,4 +1340,183 @@ fn a_task_button_released_off_itself_does_nothing_and_released_on_it_clicks() {
     h.click(at.0, at.1);
     assert!(!h.state.win(two).unwrap().minimized, "a click restores it");
     assert_eq!(h.state.active_task_window(), Some(two));
+}
+
+/// The centre of pager number `n` on the first bar, in screen px.
+fn pager_centre(h: &crate::harness::Harness, n: usize) -> (f64, f64) {
+    let bar = &h.state.bars[0];
+    let r = bar.layout.pager[n];
+    let shown = h.state.bar_drawn(&bar.output).shown;
+    (
+        f64::from(shown.x + r.x + r.width / 2),
+        f64::from(shown.y + r.y + r.height / 2),
+    )
+}
+
+/// `interface` with three desktops and windows one and two, their buttons drawn.
+fn pager_desk(
+    interface: &str,
+    pinned: bool,
+) -> (
+    crate::harness::Harness,
+    crate::harness::TestClient,
+    crate::harness::Toplevel,
+    crate::harness::Toplevel,
+) {
+    let text = format!("[appearance]\ninterface = \"{interface}\"\n[workspaces]\ncount = 3\n");
+    let mut config = crate::config::Config::parse(&text).unwrap();
+    config.remember_windows = false;
+    config.taskbar.pinned = pinned;
+    let mut h = crate::harness::Harness::with_config(config);
+    h.output("TEST-1", 1024, 768);
+    let mut c = h.connect();
+    let one = h.map_toplevel(&mut c, "one", 300, 200);
+    let two = h.map_toplevel(&mut c, "two", 300, 200);
+    h.state.finish_window_anims();
+    h.state.redraw_taskbars();
+    (h, c, one, two)
+}
+
+/// Presses `w`'s button, starts a drag along the bar and holds it over pager number `n`.
+fn hold_over_pager(h: &mut crate::harness::Harness, w: WindowId, n: usize) {
+    let r = h.state.task_button_rect(w).expect("its button");
+    hold_from(h, (r.x + r.width / 2, r.y + r.height / 2), n);
+}
+
+fn hold_from(h: &mut crate::harness::Harness, (x, y): (i32, i32), n: usize) {
+    let (x, y) = (f64::from(x), f64::from(y));
+    let to = pager_centre(h, n);
+    h.pointer_to(x, y);
+    h.button(crate::harness::LEFT, true);
+    h.pointer_to(x - 6.0, y);
+    h.pointer_to(to.0, to.1);
+}
+
+fn drawn_pager_hot(h: &crate::harness::Harness) -> Option<usize> {
+    h.state.bars[0].drawn.as_ref().unwrap().state.pager_hot
+}
+
+#[test]
+fn a_task_button_dropped_on_a_pager_number_moves_its_window_there_and_stays() {
+    for (interface, pinned) in [("classic", false), ("blue", false), ("glass", true)] {
+        let (mut h, _c, one, two) = pager_desk(interface, pinned);
+        hold_over_pager(&mut h, two.id, 2);
+        assert_eq!(
+            drawn_pager_hot(&h),
+            Some(2),
+            "{interface}: the number under the button lights"
+        );
+        h.button(crate::harness::LEFT, false);
+        h.state.finish_window_anims();
+        assert_eq!(
+            h.state.win(two.id).unwrap().desktop,
+            2,
+            "{interface}: moved"
+        );
+        assert_eq!(
+            h.state.win(one.id).unwrap().desktop,
+            0,
+            "{interface}: the other stays"
+        );
+        assert_eq!(h.state.desktops.current, 0, "{interface}: no switch");
+        assert!(
+            h.state.task_button_rect(two.id).is_none(),
+            "{interface}: its button leaves the row"
+        );
+        assert_eq!(h.state.active_task_window(), Some(one.id), "{interface}");
+    }
+}
+
+#[test]
+fn a_task_button_dragged_over_the_pager_and_back_lights_and_unlights_the_number() {
+    let (mut h, _c, one, two) = pager_desk("glass", true);
+    let r = h.state.task_button_rect(two.id).expect("two's button");
+    let (x, y) = (f64::from(r.x + r.width / 2), f64::from(r.y + r.height / 2));
+    hold_over_pager(&mut h, two.id, 1);
+    assert_eq!(h.state.bars[0].pager_hot, Some(1));
+    h.pointer_to(x, y);
+    assert_eq!(h.state.bars[0].pager_hot, None, "back on the row");
+    h.button(crate::harness::LEFT, false);
+    h.state.finish_window_anims();
+    assert_eq!(h.state.win(one.id).unwrap().desktop, 0);
+    assert_eq!(
+        h.state.win(two.id).unwrap().desktop,
+        0,
+        "a release on the row moves nothing"
+    );
+}
+
+#[test]
+fn a_cancelled_press_or_a_closed_window_unlights_the_pager_and_moves_nothing() {
+    let (mut h, mut c, _one, two) = pager_desk("blue", false);
+    hold_over_pager(&mut h, two.id, 1);
+    assert_eq!(drawn_pager_hot(&h), Some(1));
+    // Without the repoint that lights the number again as a plain hover.
+    h.state.abort_interaction();
+    assert_eq!(drawn_pager_hot(&h), None, "cancelled");
+    h.button(crate::harness::LEFT, false);
+    assert_eq!(h.state.win(two.id).unwrap().desktop, 0, "cancelled");
+
+    hold_over_pager(&mut h, two.id, 1);
+    assert_eq!(h.state.bars[0].pager_hot, Some(1));
+    c.destroy(two);
+    h.roundtrip(&mut c);
+    h.dispatch();
+    assert_eq!(h.state.bars[0].pager_hot, None, "its window closed");
+    assert_eq!(drawn_pager_hot(&h), None, "its window closed");
+    h.button(crate::harness::LEFT, false);
+}
+
+#[test]
+fn a_pinned_launcher_without_windows_lights_no_pager_number() {
+    let (mut h, _c, _one, _two) = pager_desk("glass", true);
+    let text = "[Desktop Entry]\nType=Application\nName=Pad\nExec=run\n";
+    let id = "pad.desktop".parse().unwrap();
+    h.state.quicklaunch = vec![crate::quicklaunch::QuickItem {
+        file: "pad.desktop".into(),
+        entry: crate::quicklaunch::parse(text, &id, "foot", false).unwrap(),
+        app: reprisefs::apps::parse_desktop(text, &id),
+    }];
+    h.state.redraw_taskbars();
+    let bar = &h.state.bars[0];
+    let i = (bar.slots.iter())
+        .position(|s| s.pin.is_some() && s.windows.is_empty())
+        .expect("the launcher's button");
+    let r = bar.layout.tasks[i];
+    let shown = h.state.bar_drawn(&bar.output).shown;
+    hold_from(
+        &mut h,
+        (shown.x + r.x + r.width / 2, shown.y + r.y + r.height / 2),
+        1,
+    );
+    assert_eq!(h.state.bars[0].pager_hot, None);
+    h.button(crate::harness::LEFT, false);
+}
+
+#[test]
+fn a_task_button_held_over_the_current_desktops_number_lights_nothing_and_stays() {
+    let (mut h, _c, _one, two) = pager_desk("classic", false);
+    hold_over_pager(&mut h, two.id, 0);
+    assert_eq!(drawn_pager_hot(&h), None);
+    h.button(crate::harness::LEFT, false);
+    assert_eq!(h.state.win(two.id).unwrap().desktop, 0);
+    assert!(!h.state.win(two.id).unwrap().minimized, "no click either");
+}
+
+#[test]
+fn a_press_that_slips_onto_the_pager_by_less_than_the_drag_distance_drops_nothing() {
+    let (mut h, _c, _one, two) = pager_desk("blue", false);
+    let r = h.state.task_button_rect(two.id).expect("two's button");
+    let to = pager_centre(&h, 1);
+    h.pointer_to(f64::from(r.x + r.width / 2), f64::from(r.y + r.height / 2));
+    h.button(crate::harness::LEFT, true);
+    // As if the button ended next to the number: the press was 2 px along from it.
+    let near = h.state.bars[0].layout.along_f(to.0, to.1) + 2.0;
+    if let crate::input::Interaction::TaskPress { along0, .. } = &mut h.state.interaction {
+        *along0 = near;
+    }
+    h.pointer_to(to.0, to.1);
+    assert_eq!(drawn_pager_hot(&h), None);
+    h.button(crate::harness::LEFT, false);
+    assert_eq!(h.state.win(two.id).unwrap().desktop, 0);
 }
