@@ -125,3 +125,33 @@ fn up_is_greyed_without_a_parent() {
     d.set_listing(folder(2, Some(1), vec![]));
     assert!(d.can_go_up());
 }
+
+#[test]
+fn recent_items_keep_the_hosts_last_used_order_and_the_next_folder_sorts_as_before() {
+    let names = |d: &FileDlg| {
+        d.entries()
+            .iter()
+            .map(|e| e.name.clone())
+            .collect::<Vec<_>>()
+    };
+    let mut d = sample();
+    d.restore(Remembered {
+        mode: Mode::Details,
+        sort: shellview::Field::Name,
+        ascending: false,
+        hidden: false,
+    });
+    d.set_listing(folder(1, None, vec![file("a.txt"), file("b.txt")]));
+    assert_eq!(names(&d), ["b.txt", "a.txt"]);
+    let used = || vec![file("m.txt"), file("z.txt"), file("a.txt")];
+    d.set_listing_by_use(folder(2, None, used()));
+    assert_eq!(names(&d), ["m.txt", "z.txt", "a.txt"], "last used first");
+    d.set_listing_by_use(folder(2, None, used()));
+    assert_eq!(names(&d), ["m.txt", "z.txt", "a.txt"], "a relist keeps it");
+    assert!(
+        !d.remembered().ascending,
+        "the next dialog sorts as the folders did"
+    );
+    d.set_listing(folder(3, None, vec![file("c.txt"), file("d.txt")]));
+    assert_eq!(names(&d), ["d.txt", "c.txt"]);
+}
