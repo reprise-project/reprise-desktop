@@ -5,6 +5,13 @@
 //! arrows move the selection and cross to the next output at a grid's
 //! edge, Enter or a click activates a window, Escape closes.
 //!
+//! With more than one desktop, a row of them runs across each output's top
+//! ([`desktops_row`]), the grid under it: each desktop a cell like a
+//! window's, its windows drawn as outlines in its picture ([`draw_map`]) and
+//! the current one selected. A click on one shows that desktop with the
+//! overview still open; a window's cell dragged onto one moves the window
+//! there ([`Overview::press`], [`Overview::motion`], [`Overview::release`]).
+//!
 //! The grid is the same in every look: [`OverviewLayout::compute`] picks
 //! the column count that gives the largest pictures for the area's shape,
 //! centres each row and the rows as a block. [`hit`] finds the cell under
@@ -37,6 +44,16 @@ pub const ICON_PX: i32 = 16;
 pub const ICON_GAP: i32 = 4;
 /// The icon centred in the box of a window with no picture.
 pub const STAND_IN_PX: i32 = 48;
+/// The desktops row's top, below the area's.
+pub const DESK_TOP: i32 = 16;
+/// A desktop's picture height at the default text size.
+pub const DESK_H: i32 = 54;
+/// The space between two desktops in the row.
+pub const DESK_GAP: i32 = 12;
+/// The least width and height of a window in a desktop's picture.
+const MAP_LEAST: i32 = 4;
+/// The title strip of a window in a desktop's picture.
+const MAP_TITLE: i32 = 2;
 /// The widest a picture box gets, in fifths of the grid's width: one
 /// window shows at two fifths, not across the screen.
 const MAX_FIFTHS: i32 = 2;
@@ -58,7 +75,7 @@ pub const ASSIST_CLOSE: i32 = 28;
 /// in reading order, and the index of each row's first cell. `scale` is
 /// device pixels per logical pixel: 1 from `compute`, `n` from
 /// `scaled(n)`.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct OverviewLayout {
     pub area: Rect,
     pub cells: Vec<Rect>,
@@ -77,12 +94,25 @@ impl OverviewLayout {
     ///
     /// [`Theme::line_growth`]: crate::theme::Theme::line_growth
     pub fn compute(count: usize, area: Rect, grow: i32) -> OverviewLayout {
+        Self::compute_under(count, area, grow, &OverviewLayout::default())
+    }
+
+    /// [`OverviewLayout::compute`] in the part of `area` under the desktops
+    /// `row` ([`desktops_row`]), `GAP` below it.
+    pub fn compute_under(
+        count: usize,
+        area: Rect,
+        grow: i32,
+        row: &OverviewLayout,
+    ) -> OverviewLayout {
+        let top = (row.cells.iter().map(|c| c.bottom() + GAP - MARGIN).max()).unwrap_or(0);
         Self::lay_out(
             count,
             area,
             (area.width, area.height),
             MAX_FIFTHS,
             TITLE_H + grow,
+            top.max(0),
         )
     }
 
@@ -90,23 +120,24 @@ impl OverviewLayout {
     /// big (snap assist's zone): every picture box the screen's shape, as
     /// large as the area allows, with no cap on its width.
     pub fn compute_in(count: usize, area: Rect, screen: (i32, i32)) -> OverviewLayout {
-        Self::lay_out(count, area, screen, 5, TITLE_H)
+        Self::lay_out(count, area, screen, 5, TITLE_H, 0)
     }
 
-    /// The grid over `area` with picture boxes of `shape`, each at most
-    /// `fifths` fifths of the grid's width.
+    /// The grid over `area` less `top` px at its top, with picture boxes
+    /// of `shape`, each at most `fifths` fifths of the grid's width.
     fn lay_out(
         count: usize,
         area: Rect,
         shape: (i32, i32),
         fifths: i32,
         title_h: i32,
+        top: i32,
     ) -> OverviewLayout {
         let inner = Rect::new(
             MARGIN,
-            MARGIN,
+            MARGIN + top,
             (area.width - 2 * MARGIN).max(1),
-            (area.height - 2 * MARGIN).max(1),
+            (area.height - 2 * MARGIN - top).max(1),
         );
         let (aw, ah) = (i64::from(shape.0.max(1)), i64::from(shape.1.max(1)));
         let chrome = (2 * PAD, PAD + title_h + BOTTOM);
@@ -265,6 +296,104 @@ impl OverviewLayout {
     }
 }
 
+/// The desktops row across an overview `area`'s top, a centred cell per desktop, each picture
+/// of the area's shape and grown with the title row; narrower when `count` overflows. Empty for one.
+pub fn desktops_row(count: usize, area: Rect, grow: i32) -> OverviewLayout {
+    let mut l = OverviewLayout {
+        area,
+        scale: 1,
+        ..OverviewLayout::default()
+    };
+    if count < 2 || area.width <= 0 || area.height <= 0 {
+        return l;
+    }
+    let n = count as i32;
+    let title_h = TITLE_H + grow;
+    let fits = (area.width - 2 * MARGIN - (n - 1) * DESK_GAP) / n - 2 * PAD;
+    let tall = DESK_H * title_h / TITLE_H;
+    let natural = tall * area.width / area.height;
+    let (bw, bh) = if fits >= natural {
+        (natural, tall)
+    } else {
+        let bw = fits.max(1);
+        (bw, (bw * area.height / area.width).max(1))
+    };
+    let (cw, ch) = (bw + 2 * PAD, PAD + bh + title_h + BOTTOM);
+    let left = (area.width - (n * cw + (n - 1) * DESK_GAP)) / 2;
+    for i in 0..n {
+        let cell = Rect::new(left + i * (cw + DESK_GAP), DESK_TOP, cw, ch);
+        l.cells.push(cell);
+        l.pictures
+            .push(Rect::new(cell.x + PAD, cell.y + PAD, bw, bh));
+        l.titles
+            .push(Rect::new(cell.x + PAD, cell.y + PAD + bh, bw, title_h));
+    }
+    l.rows.push(0);
+    l
+}
+
+/// The window or desktop under `(x, y)` over `grids` and their desktops
+/// `rows` (one per grid), in the coordinates their areas are in.
+pub fn spot(grids: &[OverviewLayout], rows: &[OverviewLayout], x: i32, y: i32) -> Option<Spot> {
+    let desk = rows
+        .iter()
+        .find_map(|r| hit(r, x - r.area.x, y - r.area.y))
+        .map(Spot::Desktop);
+    desk.or_else(|| hit_grids(grids, x, y).map(Spot::Window))
+}
+
+/// One desktop's cell in the row: its name, and the frames of the windows
+/// it shows on the row's screen, bottom to top.
+#[derive(Clone, Copy)]
+pub struct Desk<'a> {
+    pub name: &'a str,
+    pub windows: &'a [Rect],
+}
+
+/// Desktop `d`'s picture in box `r`: `screen` shrunk into it, each window an outline with a title
+/// strip, the top one's active. `s` is the scale `r` is drawn at.
+pub fn draw_map(
+    canvas: &mut Canvas,
+    colors: &crate::theme::ColorScheme,
+    r: Rect,
+    screen: Rect,
+    d: &Desk,
+    s: i32,
+) {
+    canvas.fill_rect(r, colors.window_frame);
+    canvas.fill_rect(r.inset(s), colors.background);
+    let (sw, sh) = (
+        i64::from(screen.width.max(1)),
+        i64::from(screen.height.max(1)),
+    );
+    let x = |v: i32| r.x + (i64::from(v - screen.x) * i64::from(r.width) / sw) as i32;
+    let y = |v: i32| r.y + (i64::from(v - screen.y) * i64::from(r.height) / sh) as i32;
+    let least = MAP_LEAST * s;
+    for (i, w) in d.windows.iter().enumerate() {
+        let (x0, y0) = (x(w.x), y(w.y));
+        let b = Rect::new(
+            x0,
+            y0,
+            (x(w.right()) - x0).max(least),
+            (y(w.bottom()) - y0).max(least),
+        )
+        .intersect(&r);
+        if b.width <= 0 || b.height <= 0 {
+            continue;
+        }
+        let title = if i + 1 == d.windows.len() {
+            colors.active_title
+        } else {
+            colors.inactive_title
+        };
+        canvas.fill_rect(b, colors.window_frame);
+        let inner = b.inset(s);
+        canvas.fill_rect(inner, colors.button_face);
+        let strip = (MAP_TITLE * s).min(inner.height);
+        canvas.fill_rect(Rect::new(inner.x, inner.y, inner.width, strip), title);
+    }
+}
+
 /// The column count giving the widest picture boxes for `count` windows
 /// in `inner`, cells `gap` apart, each box `chrome` (w, h) smaller than
 /// its cell and of `shape`, at most `max_w` wide: (columns, box w, box h).
@@ -404,6 +533,13 @@ pub enum Key {
     Escape,
 }
 
+/// What the pointer is on: window `i`'s cell or desktop `n`'s in the desktops row.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Spot {
+    Window(usize),
+    Desktop(usize),
+}
+
 /// What the host does after the model took an input.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Event {
@@ -412,15 +548,35 @@ pub enum Event {
     /// Activate window `i` and close.
     Activate(usize),
     Close,
+    /// Show desktop `n`, the overview staying open on its windows.
+    Switch(usize),
+    /// Put window `i` on desktop `n`.
+    MoveTo(usize, usize),
+}
+
+/// The travel that turns a press on a window's cell into a drag.
+pub const DRAG_PX: i32 = 4;
+
+/// A press on window `cell`'s cell at `from`, until its release; `moving` once it travelled
+/// [`DRAG_PX`] where a desktop can take it, `strayed` once it left the cell while moving.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Drag {
+    pub cell: usize,
+    pub from: (i32, i32),
+    pub moving: bool,
+    pub strayed: bool,
 }
 
 /// The overview's state: how many windows it shows, the selected one
-/// (the keys move it) and the one under the pointer.
+/// (the keys move it), the window and the desktop under the pointer, and
+/// the press on a window's cell.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Overview {
     pub len: usize,
     pub selected: usize,
     pub hot: Option<usize>,
+    pub hot_desk: Option<usize>,
+    pub drag: Option<Drag>,
 }
 
 impl Overview {
@@ -429,15 +585,33 @@ impl Overview {
             len,
             selected: 0,
             hot: None,
+            hot_desk: None,
+            drag: None,
         }
     }
 
-    /// The window list changed to `len` entries: the selection stays in
-    /// range and the hovered cell, whose index may now name another, goes.
-    pub fn set_len(&mut self, len: usize) {
+    /// The window list changed to `len` entries: the selection stays in range, the hovered cell
+    /// goes, and a press moves to `held`, its window's new index, or goes with its window.
+    pub fn set_len(&mut self, len: usize, held: Option<usize>) {
         self.len = len;
         self.selected = self.selected.min(len.saturating_sub(1));
         self.hot = None;
+        let held = held.filter(|&i| i < len);
+        self.drag = (self.drag.zip(held)).map(|(d, cell)| Drag { cell, ..d });
+    }
+
+    /// The press on a window's cell, dragged or not, is let go without a release: nothing
+    /// activates or moves. Redraw when a drag ended.
+    pub fn cancel(&mut self) -> Event {
+        match self.drag.take() {
+            Some(d) if d.moving => Event::Redraw,
+            _ => Event::None,
+        }
+    }
+
+    /// Window `i` is being dragged.
+    pub fn dragging(&self) -> Option<usize> {
+        self.drag.filter(|d| d.moving).map(|d| d.cell)
     }
 
     /// A key, on `grids` (one per output, in their areas' coordinates):
@@ -501,13 +675,18 @@ impl Overview {
         Event::Redraw
     }
 
-    /// The pointer is on `cell`, or off every cell.
-    pub fn hover(&mut self, cell: Option<usize>) -> Event {
-        let cell = cell.filter(|&i| i < self.len);
-        if self.hot == cell {
+    /// The pointer is on `spot`, or off every cell. A dragged window's
+    /// cell lights no other window.
+    pub fn hover(&mut self, spot: Option<Spot>) -> Event {
+        let (hot, desk) = match spot {
+            Some(Spot::Window(i)) if i < self.len && self.dragging().is_none() => (Some(i), None),
+            Some(Spot::Desktop(n)) => (None, Some(n)),
+            _ => (None, None),
+        };
+        if (self.hot, self.hot_desk) == (hot, desk) {
             return Event::None;
         }
-        self.hot = cell;
+        (self.hot, self.hot_desk) = (hot, desk);
         Event::Redraw
     }
 
@@ -522,15 +701,54 @@ impl Overview {
         Event::Redraw
     }
 
-    /// A left click on `cell` activates its window; one off every cell
-    /// closes the overview.
-    pub fn click(&mut self, cell: Option<usize>) -> Event {
-        match cell.filter(|&i| i < self.len) {
-            Some(i) => {
+    /// A left press at `at` on `spot`: a window's cell selects and holds it for
+    /// [`Overview::release`], a desktop shows, and off every cell the overview closes.
+    pub fn press(&mut self, spot: Option<Spot>, at: (i32, i32)) -> Event {
+        self.drag = None;
+        match spot {
+            Some(Spot::Window(i)) if i < self.len => {
                 self.selected = i;
-                Event::Activate(i)
+                self.drag = Some(Drag {
+                    cell: i,
+                    from: at,
+                    moving: false,
+                    strayed: false,
+                });
+                Event::Redraw
             }
-            None => Event::Close,
+            Some(Spot::Desktop(n)) => Event::Switch(n),
+            _ => Event::Close,
+        }
+    }
+
+    /// The pointer moved to `at` on `spot`: a held window starts its drag once it travelled
+    /// [`DRAG_PX`], only when `drops` (a desktop can take it).
+    pub fn motion(&mut self, at: (i32, i32), spot: Option<Spot>, drops: bool) -> Event {
+        let Some(d) = self.drag.as_mut() else {
+            return Event::None;
+        };
+        let far = (at.0 - d.from.0).abs() >= DRAG_PX || (at.1 - d.from.1).abs() >= DRAG_PX;
+        let starts = !d.moving && drops && far;
+        d.moving |= starts;
+        d.strayed |= d.moving && spot != Some(Spot::Window(d.cell));
+        if !starts {
+            return Event::None;
+        }
+        self.hot = None;
+        Event::Redraw
+    }
+
+    /// The left button came up on `spot`: a held window activates over its cell unless a drag
+    /// took it off, a dragged one dropped on a desktop moves there, and anywhere else goes back.
+    pub fn release(&mut self, spot: Option<Spot>) -> Event {
+        let Some(d) = self.drag.take() else {
+            return Event::None;
+        };
+        match spot {
+            Some(Spot::Window(i)) if i == d.cell && !d.strayed => Event::Activate(i),
+            Some(Spot::Desktop(n)) if d.moving => Event::MoveTo(d.cell, n),
+            _ if d.moving => Event::Redraw,
+            _ => Event::None,
         }
     }
 }
@@ -683,6 +901,42 @@ pub fn access<S: AsRef<str>>(
         }
     }
     focus
+}
+
+/// The desktops `row`'s `access` part, relative to `origin` as in [`access`]: a toolbar of a
+/// toggle button per desktop in `names`, the `current` one on.
+pub fn access_desktops<S: AsRef<str>>(
+    names: &[S],
+    current: usize,
+    row: &OverviewLayout,
+    origin: Rect,
+    tree: &mut Tree,
+    parent: NodeId,
+) {
+    if row.cells.is_empty() {
+        return;
+    }
+    let at = |c: Rect| {
+        Rect::new(
+            c.x + row.area.x - origin.x,
+            c.y + row.area.y - origin.y,
+            c.width,
+            c.height,
+        )
+    };
+    let all = row.cells.iter().fold(row.cells[0], |a, c| a.union(c));
+    let name = tr!("overview-desktops");
+    let bar = tree.push(
+        parent,
+        "desktops",
+        access::titled(Role::Toolbar, at(all), &name),
+    );
+    for (i, (c, name)) in row.cells.iter().zip(names).enumerate() {
+        let mut n = access::titled(Role::Button, at(*c), name.as_ref());
+        access::focusable(&mut n, true);
+        n.set_toggled((i == current).into());
+        tree.push(bar, i, n);
+    }
 }
 
 #[cfg(test)]
@@ -934,25 +1188,27 @@ mod tests {
     fn a_key_drops_the_hover_and_a_click_off_the_cells_closes() {
         let l = OverviewLayout::compute(3, SCREEN, 0);
         let mut o = Overview::new(3);
-        assert_eq!(o.hover(Some(2)), Event::Redraw);
-        assert_eq!(o.hover(Some(2)), Event::None);
-        assert_eq!(o.hover(Some(9)), Event::Redraw, "past the list is off");
+        let w = |i| Some(Spot::Window(i));
+        assert_eq!(o.hover(w(2)), Event::Redraw);
+        assert_eq!(o.hover(w(2)), Event::None);
+        assert_eq!(o.hover(w(9)), Event::Redraw, "past the list is off");
         assert_eq!(o.hot, None);
-        o.hover(Some(1));
+        o.hover(w(1));
         assert_eq!(
             o.key(std::slice::from_ref(&l), Key::Left),
             Event::Redraw,
             "the hover goes"
         );
         assert_eq!(o.hot, None);
-        assert_eq!(o.click(Some(1)), Event::Activate(1));
-        assert_eq!(o.click(None), Event::Close);
+        assert_eq!(o.press(w(1), (0, 0)), Event::Redraw);
+        assert_eq!(o.release(w(1)), Event::Activate(1));
+        assert_eq!(o.press(None, (0, 0)), Event::Close);
     }
 
     #[test]
     fn a_selected_cell_takes_the_selection_and_activates_nothing() {
         let mut o = Overview::new(3);
-        o.hover(Some(0));
+        o.hover(Some(Spot::Window(0)));
         assert_eq!(o.select(2), Event::Redraw);
         assert_eq!(
             (o.selected, o.hot),
@@ -978,7 +1234,7 @@ mod tests {
         let mut o = Overview::new(4);
         o.selected = 3;
         o.hot = Some(2);
-        o.set_len(2);
+        o.set_len(2, None);
         assert_eq!((o.selected, o.hot), (1, None));
     }
 
@@ -1165,5 +1421,204 @@ mod tests {
         let c = g[1].cells[1];
         let r = Rect::new(c.x + RIGHT.x, c.y, c.width, c.height);
         assert_eq!(t.get(focus).unwrap().bounds(), Some(access::bounds(r)));
+    }
+
+    #[test]
+    fn one_desktop_has_no_row_and_leaves_the_grid_as_it_was() {
+        let row = desktops_row(1, SCREEN, 0);
+        assert!(row.cells.is_empty());
+        assert_eq!(
+            OverviewLayout::compute_under(3, SCREEN, 0, &row),
+            OverviewLayout::compute(3, SCREEN, 0)
+        );
+    }
+
+    #[test]
+    fn the_row_centres_screen_shaped_desktops_and_the_grid_starts_under_it() {
+        let row = desktops_row(4, SCREEN, 0);
+        assert_eq!(row.cells.len(), 4);
+        let p = row.pictures[0];
+        assert_eq!((p.height, p.width), (DESK_H, DESK_H * 1920 / 1050));
+        assert_eq!(row.cells[0].y, DESK_TOP);
+        assert_eq!(row.cells[1].x - row.cells[0].right(), DESK_GAP);
+        let (l, r) = (row.cells[0].x, SCREEN.width - row.cells[3].right());
+        assert!((l - r).abs() <= 1, "centred: {l} and {r}");
+        let grid = OverviewLayout::compute_under(3, SCREEN, 0, &row);
+        let top = grid.cells.iter().map(|c| c.y).min().unwrap();
+        assert!(top >= row.cells[0].bottom() + GAP, "{top}");
+    }
+
+    #[test]
+    fn larger_text_grows_the_desktops_with_their_title_row() {
+        let row = desktops_row(4, SCREEN, 12);
+        assert_eq!(row.pictures[0].height, DESK_H * (TITLE_H + 12) / TITLE_H);
+        assert_eq!(row.titles[0].height, TITLE_H + 12);
+    }
+
+    #[test]
+    fn sixteen_desktops_shrink_to_fit_inside_the_margin() {
+        let row = desktops_row(16, SCREEN, 0);
+        assert!(row.cells[0].x >= MARGIN && row.cells[15].right() <= SCREEN.width - MARGIN);
+        let p = row.pictures[0];
+        assert!(p.height < DESK_H);
+        assert!(
+            (p.width * 1050 - p.height * 1920).abs() <= 1920,
+            "keeps the screen's shape"
+        );
+    }
+
+    #[test]
+    fn spot_finds_a_desktop_on_any_outputs_row_and_a_window_under_it() {
+        let g = two_grids();
+        let rows: Vec<OverviewLayout> = g.iter().map(|l| desktops_row(3, l.area, 0)).collect();
+        let d = rows[1].cells[2];
+        let at = (RIGHT.x + d.x + 1, d.y + 1);
+        assert_eq!(spot(&g, &rows, at.0, at.1), Some(Spot::Desktop(2)));
+        let c = g[0].cells[0];
+        assert_eq!(spot(&g, &rows, c.x + 1, c.y + 1), Some(Spot::Window(0)));
+        assert_eq!(spot(&g, &rows, 0, 0), None);
+    }
+
+    #[test]
+    fn a_click_on_a_desktop_shows_it_and_a_held_window_activates_on_release() {
+        let mut o = Overview::new(3);
+        let w = |i| Some(Spot::Window(i));
+        assert_eq!(o.press(Some(Spot::Desktop(2)), (0, 0)), Event::Switch(2));
+        o.press(w(1), (10, 10));
+        assert_eq!(o.selected, 1, "the press selects");
+        assert_eq!(
+            o.motion((12, 13), w(1), true),
+            Event::None,
+            "under the drag travel"
+        );
+        assert_eq!(o.release(w(1)), Event::Activate(1));
+        o.press(w(1), (10, 10));
+        assert_eq!(o.release(w(2)), Event::None, "released off its cell");
+    }
+
+    #[test]
+    fn with_nowhere_to_drop_a_drifting_press_drags_nothing_and_activates() {
+        let mut o = Overview::new(3);
+        let w = |i| Some(Spot::Window(i));
+        o.press(w(1), (10, 10));
+        assert_eq!(o.motion((15, 10), w(1), false), Event::None);
+        assert_eq!(o.dragging(), None);
+        assert_eq!(o.release(w(1)), Event::Activate(1));
+        o.press(w(1), (10, 10));
+        o.motion((300, 10), None, false);
+        o.motion((15, 10), w(1), false);
+        assert_eq!(o.release(w(1)), Event::Activate(1), "back over its cell");
+    }
+
+    #[test]
+    fn a_drag_that_never_left_its_cell_activates_and_one_that_came_back_does_not() {
+        let mut o = Overview::new(3);
+        let w = |i| Some(Spot::Window(i));
+        o.press(w(1), (10, 10));
+        assert_eq!(o.motion((15, 10), w(1), true), Event::Redraw);
+        assert_eq!(o.dragging(), Some(1));
+        assert_eq!(o.release(w(1)), Event::Activate(1), "a drift");
+        o.press(w(1), (10, 10));
+        o.motion((15, 10), w(1), true);
+        o.motion((300, 10), None, true);
+        o.motion((15, 10), w(1), true);
+        assert_eq!(o.release(w(1)), Event::Redraw, "put back");
+    }
+
+    #[test]
+    fn a_window_dragged_onto_a_desktop_moves_there_and_anywhere_else_goes_back() {
+        let mut o = Overview::new(3);
+        let w = |i| Some(Spot::Window(i));
+        o.press(w(2), (10, 10));
+        assert_eq!(o.motion((10, 10 + DRAG_PX), w(2), true), Event::Redraw);
+        assert_eq!(o.dragging(), Some(2));
+        assert_eq!(o.hover(w(0)), Event::None, "lights no window");
+        assert_eq!(o.hover(Some(Spot::Desktop(3))), Event::Redraw);
+        assert_eq!(o.hot_desk, Some(3));
+        assert_eq!(o.release(Some(Spot::Desktop(3))), Event::MoveTo(2, 3));
+        assert_eq!(o.dragging(), None);
+        o.press(w(2), (10, 10));
+        o.motion((40, 10), w(1), true);
+        assert_eq!(o.release(w(1)), Event::Redraw);
+        assert_eq!(
+            o.release(Some(Spot::Desktop(0))),
+            Event::None,
+            "no press held"
+        );
+    }
+
+    #[test]
+    fn a_new_window_list_moves_the_press_with_its_window_or_drops_it() {
+        let mut o = Overview::new(3);
+        let w = |i| Some(Spot::Window(i));
+        o.press(w(2), (0, 0));
+        o.motion((20, 0), w(2), true);
+        o.set_len(4, Some(0));
+        assert_eq!(o.dragging(), Some(0), "the window is first now");
+        o.set_len(2, None);
+        assert_eq!(o.drag, None, "the window left");
+        assert_eq!(o.release(w(0)), Event::None);
+    }
+
+    #[test]
+    fn a_cancelled_press_or_drag_activates_and_moves_nothing() {
+        let mut o = Overview::new(3);
+        let w = |i| Some(Spot::Window(i));
+        o.press(w(1), (10, 10));
+        assert_eq!(o.cancel(), Event::None);
+        assert_eq!(o.release(w(1)), Event::None);
+        o.press(w(1), (10, 10));
+        o.motion((10, 40), Some(Spot::Desktop(2)), true);
+        assert_eq!(o.cancel(), Event::Redraw, "the drag ends");
+        assert_eq!(o.release(Some(Spot::Desktop(2))), Event::None);
+    }
+
+    #[test]
+    fn access_lists_the_desktops_by_name_the_current_one_on() {
+        let row = desktops_row(3, Rect::new(1280, 0, 1920, 1050), 0);
+        let whole = Rect::new(0, 0, 3200, 1050);
+        let mut t = Tree::window("", (3200, 1050));
+        access_desktops(
+            &["Mail", "Desktop 2", "Code"],
+            2,
+            &row,
+            whole,
+            &mut t,
+            access::ROOT,
+        );
+        let bar = t.find(Role::Toolbar, "Desktops").expect("the row");
+        let code = t.find(Role::Button, "Code").expect("a desktop");
+        let n = t.get(code).unwrap();
+        assert_eq!(n.toggled(), Some(accesskit::Toggled::True));
+        let c = row.cells[2];
+        let r = Rect::new(c.x + 1280, c.y, c.width, c.height);
+        assert_eq!(n.bounds(), Some(access::bounds(r)));
+        let mail = t.get(t.find(Role::Button, "Mail").unwrap()).unwrap();
+        assert_eq!(mail.toggled(), Some(accesskit::Toggled::False));
+        assert!(t.get(bar).is_some());
+    }
+
+    #[test]
+    fn a_desktops_picture_outlines_its_windows_the_top_one_active() {
+        let colors = crate::theme::ColorScheme::default();
+        let mut c = Canvas::new(200, 120);
+        let r = Rect::new(10, 10, 160, 100);
+        let screen = Rect::new(0, 0, 1600, 1000);
+        let windows = [Rect::new(0, 0, 800, 500), Rect::new(800, 500, 800, 500)];
+        let d = Desk {
+            name: "Desktop 1",
+            windows: &windows,
+        };
+        draw_map(&mut c, &colors, r, screen, &d, 1);
+        assert_eq!(c.get(0, 0), 0, "nothing outside the box");
+        assert_eq!(
+            c.get(130, 30),
+            colors.background.argb(),
+            "the desktop between"
+        );
+        assert_eq!(c.get(10, 10), colors.window_frame.argb());
+        assert_eq!(c.get(15, 11), colors.inactive_title.argb());
+        assert_eq!(c.get(95, 61), colors.active_title.argb(), "the top window");
+        assert_eq!(c.get(120, 90), colors.button_face.argb());
     }
 }

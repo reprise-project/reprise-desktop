@@ -372,6 +372,7 @@ impl State {
         let key = repriseconf::key("workspaces", "names");
         crate::configwrite::save_value(&self.config_path, key, toml_edit::Value::Array(saved));
         self.redraw_taskbars();
+        self.redraw_changed(|s| s.draw_overview_rows());
     }
 
     pub fn pager_buttons(&self) -> Vec<reprisekit::taskbar::PagerButton> {

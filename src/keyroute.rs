@@ -528,6 +528,14 @@ pub fn route(modes: &Modes, k: &KeyPress, binds: &[Keybind], globals: &[GlobalBi
             && (k.mods & MOD_LOGO != 0 || snaps.iter().all(|a| matches!(a, Action::Snap(_))))
         {
             KeyRoute::Binds(snaps)
+        } else if !modes.snap_assist_open
+            && !snaps.is_empty()
+            && snaps
+                .iter()
+                .all(|a| matches!(a, Action::Desktop(_) | Action::CarryToDesktop(_)))
+        {
+            // The overview shows the desktop the bind leads to (`State::overview_step`).
+            KeyRoute::Binds(snaps)
         } else {
             KeyRoute::Overview
         });

@@ -125,7 +125,7 @@ pub fn render_snap_layouts() -> Canvas {
     c
 }
 
-/// The window overview over a dimmed desktop in each look: five windows, the second selected, the fourth hot, the third without a picture.
+/// The window overview over a dimmed desktop in each look: the desktops row (the second desktop current, the third hot) over five windows, the second selected, the fourth hot, the third without a picture.
 pub fn render_overview() -> Canvas {
     use reprisekit::overview::{self, OverviewLayout};
     let (w, h) = (960, 540);
@@ -141,7 +141,9 @@ pub fn render_overview() -> Canvas {
         let mut dim = Canvas::new(w as u32, h as u32);
         dim.fill_rect(dim.bounds(), Color::rgb(0, 0, 0));
         c.blit_over_faded(x0, 0, &dim, 153, 255);
-        let l = OverviewLayout::compute(5, Rect::new(0, 0, w, h), theme.line_growth());
+        let area = Rect::new(0, 0, w, h);
+        let row = overview::desktops_row(4, area, theme.line_growth());
+        let l = OverviewLayout::compute_under(5, area, theme.line_growth(), &row);
         let mut icon = Canvas::new(16, 16);
         icon.fill_rect(icon.bounds(), Color::rgb(0x31, 0x6A, 0xC5));
         let titles = [
@@ -163,6 +165,30 @@ pub fn render_overview() -> Canvas {
             })
             .collect();
         let mut layer = Canvas::new(w as u32, h as u32);
+        let maps = [
+            vec![Rect::new(40, 30, 500, 380)],
+            vec![
+                Rect::new(60, 40, 420, 300),
+                Rect::new(300, 120, 520, 360),
+                Rect::new(500, 260, 380, 240),
+            ],
+            vec![Rect::new(0, 0, 960, 510)],
+            vec![],
+        ];
+        let names = ["Desktop 1", "Mail", "Desktop 3", "Desktop 4"];
+        let desks: Vec<overview::Desk> = (names.iter().zip(&maps))
+            .map(|(name, windows)| overview::Desk { name, windows })
+            .collect();
+        interfaces::draw_overview_desktops(
+            &mut layer,
+            &theme,
+            &text,
+            &row,
+            &desks,
+            area,
+            1,
+            Some(2),
+        );
         interfaces::draw_overview(&mut layer, &theme, &text, &l, &cells, 1, Some(3));
         for r in pictures.iter().flatten() {
             layer.fill_rect(*r, Color::rgb(0xFF, 0xFF, 0xFF));

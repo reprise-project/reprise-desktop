@@ -790,7 +790,9 @@ fn select(state: &mut State, hit: &Hit) -> bool {
             state.select_icon(Some(i));
         }
         Hit::Switcher { cell: Some(i) } => state.switcher_select(i),
-        Hit::Overview { cell: Some(i) } => state.overview_select(i),
+        Hit::Overview {
+            spot: Some(reprisekit::overview::Spot::Window(i)),
+        } => state.overview_select(i),
         Hit::Launcher {
             hit: reprisekit::controls::launcher::Hit::Row(p),
         } => state.launcher_highlight(p),
@@ -1144,7 +1146,8 @@ mod tests {
         assert_eq!(h.state.focused, front, "no window switched");
         h.state.switcher_cancel();
         h.state.open_overview();
-        assert!(select(&mut h.state, &Hit::Overview { cell: Some(1) }));
+        let one = Some(reprisekit::overview::Spot::Window(1));
+        assert!(select(&mut h.state, &Hit::Overview { spot: one }));
         let v = h
             .state
             .overview

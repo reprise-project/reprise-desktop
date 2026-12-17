@@ -82,8 +82,9 @@ pub enum Hit {
     Switcher {
         cell: Option<usize>,
     },
+    /// The window overview and the window or desktop cell the point lands on.
     Overview {
-        cell: Option<usize>,
+        spot: Option<reprisekit::overview::Spot>,
     },
     /// The tray's hidden icons flyout and the icon the point lands on.
     TrayFlyout {

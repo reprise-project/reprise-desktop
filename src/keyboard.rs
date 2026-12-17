@@ -990,8 +990,16 @@ impl State {
             Action::NightLight => crate::nightlight::toggle_pause(self),
             Action::Snap(dir) => self.key_snap(*dir),
             Action::MoveToOutput(dir) => self.key_move_output(*dir),
-            Action::Desktop(step) => self.step_desktop(*step, false),
-            Action::CarryToDesktop(step) => self.step_desktop(*step, true),
+            Action::Desktop(step) => {
+                if !self.overview_step(*step, false) {
+                    self.step_desktop(*step, false);
+                }
+            }
+            Action::CarryToDesktop(step) => {
+                if !self.overview_step(*step, true) {
+                    self.step_desktop(*step, true);
+                }
+            }
             Action::AllDesktops => {
                 if let Some(w) = self.focused
                     && let Some(win) = self.win(w)

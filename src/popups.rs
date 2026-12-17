@@ -334,7 +334,7 @@ mod tests {
                 hit: reprisekit::controls::emojipicker::Hit::Panel,
             },
             Hit::Switcher { cell: None },
-            Hit::Overview { cell: None },
+            Hit::Overview { spot: None },
             Hit::Security { part: None },
         ];
         for (i, p) in Popup::ALL.into_iter().enumerate() {

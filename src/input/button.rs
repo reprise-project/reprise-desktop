@@ -206,6 +206,7 @@ impl State {
         if self.interaction != Interaction::Idle {
             self.cancel_interaction();
         }
+        self.overview_cancel_press();
         for button in self.seat_buttons.clone() {
             self.handle_button(button, ButtonState::Released, time);
         }
