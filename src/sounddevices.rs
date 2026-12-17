@@ -1,13 +1,18 @@
-//! The default sound devices as `repriseaudio::watch` reports them: their names on the volume and
-//! mic panels, and the volume panel when the default output moves to another device. The first
-//! default seen and a default announced again show nothing; neither does a new default input, a
-//! switch to or from the remote client's sink, or a default taken within [`SETTLE`] of PipeWire
-//! starting or going empty, while WirePlumber may pick a stand-in before the configured device is back.
+//! The default sound devices as the PipeWire watch thread reports them: their names
+//! on the volume and mic panels, and the volume panel when the default output moves to another
+//! device. The first default seen and a default announced again show nothing; neither does a new
+//! default input, a switch to or from the remote client's sink, or a default taken within
+//! [`SETTLE`] of PipeWire starting or going empty, while WirePlumber may pick a stand-in before the
+//! configured device is back.
 
+use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
-use repriseaudio::{Device, Snapshot};
-use smithay::reexports::calloop::ping::make_ping;
+use pipewire::spa::pod::{Value, ValueArray};
+use pipewire::spa::sys as spa_sys;
+use repriseaudio::{Channels, Device, Direction, Snapshot};
+use smithay::reexports::calloop::LoopHandle;
+use smithay::reexports::calloop::channel::{self, Event, Sender};
 
 use crate::compositor::State;
 use crate::media::Report;
@@ -21,7 +26,7 @@ pub struct SoundDevices {
     output: Option<String>,
     output_label: Option<String>,
     input_label: Option<String>,
-    /// The `pw-dump` run the last snapshot came from.
+    /// The PipeWire connection the last snapshot came from.
     run: Option<u32>,
     /// Until when a new default output shows no panel.
     quiet_until: Option<Instant>,
@@ -33,8 +38,8 @@ fn by_name<'a>(list: &'a [Device], name: Option<&str>) -> Option<&'a Device> {
 }
 
 impl SoundDevices {
-    /// Take `snap`, from `pw-dump` run `run`, at `now`; the volume report to show when its default
-    /// output is another device than the last one seen.
+    /// Take `snap`, from PipeWire connection `run`, at `now`; the volume report to show when its
+    /// default output is another device than the last one seen.
     pub fn take(&mut self, snap: &Snapshot, run: u32, now: Instant) -> Option<Report> {
         let sink = by_name(&snap.sinks, snap.default_sink.as_deref());
         self.output_label = sink.map(|d| d.label.clone());
@@ -80,27 +85,160 @@ impl SoundDevices {
     }
 }
 
-/// Follow PipeWire's default devices on the event loop for the life of the session.
-pub fn watch_on_loop(state: &mut State) {
-    let (ping, source) = match make_ping() {
-        Ok(p) => p,
-        Err(e) => return log::warn!("sound devices: no ping: {e}"),
-    };
-    let watch = repriseaudio::watch(move || ping.ping());
-    let added = state.handle.insert_source(source, move |_, _, state| {
-        let mut popup = None;
-        while let Ok(snap) = watch.try_recv() {
-            let devices = &mut state.key_input.media.devices;
-            popup = devices.take(&snap, watch.run(), Instant::now()).or(popup);
-        }
-        if let Some(r) = popup {
+/// A snapshot of the sound devices and the PipeWire connection it came from.
+pub(crate) type Sent = (u32, Snapshot);
+
+/// The sender a PipeWire watch thread reports the sound devices on; the event loop takes each.
+pub(crate) fn on_loop(handle: &LoopHandle<'static, State>) -> Option<Sender<Sent>> {
+    let (tx, rx) = channel::channel::<Sent>();
+    let added = handle.insert_source(rx, |event, _, state| {
+        let Event::Msg((run, snap)) = event else {
+            return;
+        };
+        let devices = &mut state.key_input.media.devices;
+        if let Some(r) = devices.take(&snap, run, Instant::now()) {
             log::debug!("sound devices: {r:?}");
             state.show_osd(&r);
         }
     });
-    if let Err(e) = added {
-        log::warn!("sound devices: {}", e.error);
+    added
+        .inspect_err(|e| log::warn!("sound devices: {}", e.error))
+        .ok()
+        .map(|_| tx)
+}
+
+/// One PipeWire connection's sinks and sources, as their node globals, info and `Props` report
+/// them, and the `default` metadata's picks.
+#[derive(Default)]
+pub(crate) struct Nodes {
+    nodes: BTreeMap<u32, Node>,
+    default_sink: Option<String>,
+    default_source: Option<String>,
+    last: Option<Snapshot>,
+}
+
+struct Node {
+    direction: Direction,
+    name: String,
+    label: String,
+    /// The shown volume and mute, once the node's `Props` arrived.
+    level: Option<(f64, bool)>,
+    /// Whether everything the node sends on subscribing arrived, so one without `Props` is listed.
+    settled: bool,
+}
+
+impl Nodes {
+    /// Node `id` of `direction` with props `get`, from its global or its info.
+    pub fn node<'a>(
+        &mut self,
+        id: u32,
+        direction: Direction,
+        get: impl Fn(&str) -> Option<&'a str>,
+    ) {
+        let node = self.nodes.entry(id).or_insert(Node {
+            direction,
+            name: String::new(),
+            label: String::new(),
+            level: None,
+            settled: false,
+        });
+        node.name = get("node.name").unwrap_or_default().to_string();
+        node.label = repriseaudio::node_label(get);
     }
+
+    /// Node `id`'s `Props` param; one without a volume or mute is skipped.
+    pub fn props(&mut self, id: u32, props: &Value) {
+        if let (Some(n), Some(level)) = (self.nodes.get_mut(&id), level_of(props)) {
+            n.level = Some(level);
+        }
+    }
+
+    /// Node `id` sent all it sends on subscribing; without `Props` it is listed at volume 0, as the
+    /// sound programs list it.
+    pub fn settled(&mut self, id: u32) {
+        if let Some(n) = self.nodes.get_mut(&id) {
+            n.settled = true;
+        }
+    }
+
+    pub fn remove(&mut self, id: u32) {
+        self.nodes.remove(&id);
+    }
+
+    /// A `default` metadata property on subject 0; no `key` clears them all.
+    pub fn metadata(&mut self, key: Option<&str>, value: Option<&str>) {
+        let name = value.and_then(repriseaudio::metadata_name);
+        match key {
+            None => (self.default_sink, self.default_source) = (None, None),
+            Some(repriseaudio::DEFAULT_SINK) => self.default_sink = name,
+            Some(repriseaudio::DEFAULT_SOURCE) => self.default_source = name,
+            Some(_) => {}
+        }
+    }
+
+    /// The snapshot to send when it differs from the last one sent.
+    pub fn changed(&mut self) -> Option<Snapshot> {
+        let now = self.snapshot();
+        (self.last.as_ref() != Some(&now)).then(|| {
+            self.last = Some(now.clone());
+            now
+        })
+    }
+
+    /// The nodes whose `Props` arrived or that settled without, so a default naming one still
+    /// without a volume waits for it.
+    fn snapshot(&self) -> Snapshot {
+        let mut snap = Snapshot {
+            default_sink: self.default_sink.clone(),
+            default_source: self.default_source.clone(),
+            ..Snapshot::default()
+        };
+        for (&id, n) in &self.nodes {
+            if n.level.is_none() && !n.settled {
+                continue;
+            }
+            let (volume, mute) = n.level.unwrap_or((0.0, false));
+            let device = Device {
+                id,
+                name: n.name.clone(),
+                serial: None,
+                label: n.label.clone(),
+                volume,
+                mute,
+                card: None,
+                channels: Channels::default(),
+                route: None,
+            };
+            match n.direction {
+                Direction::Output => snap.sinks.push(device),
+                Direction::Input => snap.sources.push(device),
+            }
+        }
+        snap
+    }
+}
+
+/// The shown volume and mute in a node's `Props` param, as `repriseaudio` reads them off `pw-dump`.
+fn level_of(props: &Value) -> Option<(f64, bool)> {
+    let Value::Object(o) = props else {
+        return None;
+    };
+    let (mut channels, mut volume, mut mute) = (None, None, None);
+    for p in &o.properties {
+        match (p.key, &p.value) {
+            (spa_sys::SPA_PROP_channelVolumes, Value::ValueArray(ValueArray::Float(v))) => {
+                channels = Some(v.iter().map(|&c| f64::from(c)).collect::<Vec<_>>());
+            }
+            (spa_sys::SPA_PROP_volume, Value::Float(v)) => volume = Some(f64::from(*v)),
+            (spa_sys::SPA_PROP_mute, Value::Bool(m)) => mute = Some(*m),
+            _ => {}
+        }
+    }
+    if channels.is_none() && volume.is_none() && mute.is_none() {
+        return None;
+    }
+    let shown = repriseaudio::shown_volume(channels.as_deref().unwrap_or_default(), volume);
+    Some((shown, mute.unwrap_or(false)))
 }
 
 #[cfg(test)]
@@ -138,7 +276,7 @@ mod tests {
         }
     }
 
-    /// [`SoundDevices`] fed snapshots of one `pw-dump` run at times counted from its start.
+    /// [`SoundDevices`] fed snapshots of one PipeWire connection at times counted from its start.
     struct Feed {
         devices: SoundDevices,
         start: Instant,
@@ -306,5 +444,135 @@ mod tests {
         assert_eq!(f.devices.named(mic(None)), mic(None));
         let kbd = Report::Kbd { level: 0.5 };
         assert_eq!(f.devices.named(kbd.clone()), kbd);
+    }
+
+    fn props_pod(channels: &[f32], volume: Option<f32>, mute: bool) -> Value {
+        use pipewire::spa::pod::{Object, Property};
+        let mut properties = vec![
+            Property::new(
+                spa_sys::SPA_PROP_channelVolumes,
+                Value::ValueArray(ValueArray::Float(channels.to_vec())),
+            ),
+            Property::new(spa_sys::SPA_PROP_mute, Value::Bool(mute)),
+        ];
+        if let Some(v) = volume {
+            properties.push(Property::new(spa_sys::SPA_PROP_volume, Value::Float(v)));
+        }
+        Value::Object(Object {
+            type_: spa_sys::SPA_TYPE_OBJECT_Props,
+            id: spa_sys::SPA_PARAM_Props,
+            properties,
+        })
+    }
+
+    /// `props` as a `pw-dump` node of `class`, with `Props` of channel volumes `channels`.
+    fn dumped(
+        id: u32,
+        class: &str,
+        props: &[(&str, &str)],
+        channels: &[f32],
+        mute: bool,
+    ) -> String {
+        let props: Vec<String> = (props.iter())
+            .map(|(k, v)| format!("{k:?}: {v:?}"))
+            .chain([format!("\"media.class\": {class:?}")])
+            .collect();
+        format!(
+            r#"{{ "id": {id}, "type": "PipeWire:Interface:Node", "info": {{
+                "props": {{ {} }},
+                "params": {{ "Props": [{{ "channelVolumes": {channels:?}, "mute": {mute} }}] }} }} }}"#,
+            props.join(", ")
+        )
+    }
+
+    #[test]
+    fn the_native_watch_names_and_levels_a_device_as_the_sound_programs_do() {
+        let long = "n".repeat(repriseaudio::NAME_MAX + 10);
+        let cases: [&[(&str, &str)]; 4] = [
+            &[
+                ("node.name", "alsa_output.pci"),
+                ("node.nick", "HDA"),
+                ("node.description", "Built-in Audio"),
+            ],
+            &[
+                ("node.name", "bluez_output.headset"),
+                ("node.nick", "WH-1000XM4"),
+                ("node.description", ""),
+            ],
+            &[
+                ("node.name", "denoised"),
+                ("node.description", "Noise\tCanceling\n"),
+            ],
+            &[("node.name", &long)],
+        ];
+        let channels = [0.125, 0.262144];
+        let mut native = Nodes::default();
+        let mut dump = Vec::new();
+        for (id, props) in (1..).zip(cases) {
+            let get = |k: &str| props.iter().find(|(key, _)| *key == k).map(|(_, v)| *v);
+            native.node(id, Direction::Output, get);
+            native.props(id, &props_pod(&channels, None, id % 2 == 0));
+            dump.push(dumped(id, "Audio/Sink", props, &channels, id % 2 == 0));
+        }
+        let mut store = repriseaudio::Store::new();
+        let dump = format!("[{}]", dump.join(","));
+        store.apply(&dump.parse().expect("the dump is JSON"));
+        let (native, dumped) = (native.snapshot().sinks, store.snapshot().sinks);
+        assert_eq!(native.len(), 4);
+        for (n, d) in native.iter().zip(&dumped) {
+            assert_eq!((&n.name, &n.label, n.mute), (&d.name, &d.label, d.mute));
+            assert!(
+                (n.volume - d.volume).abs() < 1e-6,
+                "{} against {}",
+                n.volume,
+                d.volume
+            );
+        }
+        assert_eq!(
+            native[1].label, "WH-1000XM4",
+            "an empty description gives way to the nick"
+        );
+    }
+
+    #[test]
+    fn a_node_without_channels_takes_its_overall_volume() {
+        let level = level_of(&props_pod(&[], Some(0.512), true)).unwrap();
+        assert!((level.0 - 0.8).abs() < 1e-6, "volume {}", level.0);
+        assert!(level.1);
+    }
+
+    #[test]
+    fn a_default_waits_for_its_nodes_props_and_goes_with_the_metadata() {
+        let mut nodes = Nodes::default();
+        let get = |k: &str| (k == "node.name").then_some("speakers");
+        nodes.node(5, Direction::Output, get);
+        nodes.metadata(
+            Some("default.audio.sink"),
+            Some(r#"{ "name": "speakers" }"#),
+        );
+        nodes.metadata(Some("default.audio.source"), Some(r#"{ "name": "mic" }"#));
+        let snap = nodes.changed().expect("the defaults are news");
+        assert_eq!(snap.default_sink.as_deref(), Some("speakers"));
+        assert!(snap.sinks.is_empty(), "no Props yet");
+        assert_eq!(nodes.changed(), None, "nothing new");
+        nodes.props(5, &props_pod(&[0.125], None, false));
+        assert_eq!(nodes.changed().unwrap().sinks[0].name, "speakers");
+        nodes.metadata(None, None);
+        let snap = nodes.changed().expect("cleared");
+        assert_eq!((snap.default_sink, snap.default_source), (None, None));
+        nodes.remove(5);
+        assert!(nodes.changed().unwrap().sinks.is_empty());
+    }
+
+    #[test]
+    fn a_node_that_settles_without_props_is_listed_at_volume_0() {
+        let mut nodes = Nodes::default();
+        nodes.node(7, Direction::Output, |k| {
+            (k == "node.name").then_some("filter")
+        });
+        assert!(nodes.snapshot().sinks.is_empty());
+        nodes.settled(7);
+        let sinks = nodes.snapshot().sinks;
+        assert_eq!((sinks[0].label.as_str(), sinks[0].volume), ("filter", 0.0));
     }
 }

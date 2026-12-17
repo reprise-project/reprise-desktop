@@ -57,7 +57,7 @@ pub struct Privacy {
     _mic: Option<MicMonitor>,
 }
 
-/// The PipeWire monitor thread. `stop` ends its wait between connections, `quit` a connection's
+/// The PipeWire watch thread. `stop` ends its wait between connections, `quit` a connection's
 /// loop; the stop goes first, so a connection the quit ends is not followed by another.
 struct MicMonitor {
     stop: std::sync::mpsc::Sender<()>,
@@ -512,21 +512,32 @@ fn start_mic_monitor(handle: &LoopHandle<'static, State>) -> Option<MicMonitor> 
     let (tx, rx) = channel::<Apps>();
     let (stop, stop_rx) = std::sync::mpsc::channel::<()>();
     let (quit, quit_rx) = pipewire::channel::channel::<()>();
+    let sound = crate::sounddevices::on_loop(handle);
     let thread = std::thread::Builder::new()
         .name("mic-monitor".into())
         .spawn(move || {
             pipewire::init();
             let mut quit_rx = Some(quit_rx);
+            let run = std::cell::Cell::new(0);
             let session = || {
+                run.set(run.get() + 1);
                 let quit = quit_rx
                     .take()
                     .expect("each session hands the receiver back");
-                let (quit, ended) = mic_session(&tx, quit);
+                let reports = Reports {
+                    apps: &tx,
+                    sound: sound.as_ref(),
+                    run: run.get(),
+                };
+                let (quit, ended) = mic_session(&reports, quit);
                 quit_rx = Some(quit);
                 ended
             };
             supervise(&stop_rx, session, || {
                 let _ = tx.send(Apps::default());
+                if let Some(s) = &sound {
+                    let _ = s.send((run.get(), repriseaudio::Snapshot::default()));
+                }
             });
         })
         .ok()?;
@@ -593,6 +604,23 @@ struct Graph {
     links: std::collections::HashMap<u32, (u32, u32)>,
     proxies: std::collections::HashMap<u32, (pipewire::node::Node, pipewire::node::NodeListener)>,
     last: Apps,
+    sound: crate::sounddevices::Nodes,
+    /// The sound nodes waiting for the sync after their `Props` subscription, by its seq.
+    syncs: std::collections::HashMap<i32, u32>,
+    /// The bound `default` metadata, by id.
+    defaults: Option<(
+        u32,
+        pipewire::metadata::Metadata,
+        pipewire::metadata::MetadataListener,
+    )>,
+}
+
+/// Where one connection's thread reports: the apps to the indicators, the sound devices (as
+/// connection `run`) to [`crate::sounddevices`].
+struct Reports<'a> {
+    apps: &'a Sender<Apps>,
+    sound: Option<&'a Sender<crate::sounddevices::Sent>>,
+    run: u32,
 }
 
 /// What the thread reports: who records from a microphone and who films, by `application.name`,
@@ -807,10 +835,10 @@ fn supervise<E: std::fmt::Display>(
     }
 }
 
-/// One PipeWire connection reporting to `tx` until a message on `quit` or a core error (the
+/// One PipeWire connection reporting to `to` until a message on `quit` or a core error (the
 /// daemon went away). Hands `quit` back for the next one.
 fn mic_session(
-    tx: &Sender<Apps>,
+    to: &Reports,
     quit: pipewire::channel::Receiver<()>,
 ) -> (pipewire::channel::Receiver<()>, Result<(), pipewire::Error>) {
     let main_loop = match pipewire::main_loop::MainLoopRc::new(None) {
@@ -823,13 +851,13 @@ fn mic_session(
             l.quit();
         }
     });
-    let ended = watch_graph(&main_loop, tx);
+    let ended = watch_graph(&main_loop, to);
     (attached.deattach(), ended)
 }
 
 fn watch_graph(
     main_loop: &pipewire::main_loop::MainLoopRc,
-    tx: &Sender<Apps>,
+    to: &Reports,
 ) -> Result<(), pipewire::Error> {
     use pipewire::{context::ContextRc, types::ObjectType};
     use std::cell::RefCell;
@@ -854,7 +882,7 @@ fn watch_graph(
 
     let report = {
         let graph = graph.clone();
-        let tx = tx.clone();
+        let tx = to.apps.clone();
         Rc::new(move || {
             let mut g = graph.borrow_mut();
             let now = g.report();
@@ -864,6 +892,28 @@ fn watch_graph(
             }
         })
     };
+    let report_sound: Rc<dyn Fn()> = {
+        let graph = graph.clone();
+        let (tx, run) = (to.sound.cloned(), to.run);
+        Rc::new(move || {
+            let snap = graph.borrow_mut().sound.changed();
+            if let (Some(tx), Some(snap)) = (&tx, snap) {
+                let _ = tx.send((run, snap));
+            }
+        })
+    };
+    let _done = {
+        let (graph, report) = (graph.clone(), report_sound.clone());
+        core.add_listener_local()
+            .done(move |_, seq| {
+                let id = graph.borrow_mut().syncs.remove(&seq.seq());
+                if let Some(id) = id {
+                    graph.borrow_mut().sound.settled(id);
+                    report();
+                }
+            })
+            .register()
+    };
 
     let registry_weak = registry.downgrade();
     let _listener = {
@@ -871,6 +921,8 @@ fn watch_graph(
         let report_add = report.clone();
         let graph_rm = graph.clone();
         let report_rm = report.clone();
+        let report_sound_rm = report_sound.clone();
+        let core = core.clone();
         registry
             .add_listener_local()
             .global(move |obj| {
@@ -883,6 +935,22 @@ fn watch_graph(
                         let node = NodeInfo::from_global(|k| props.get(k));
                         let class = node.class.clone();
                         graph.borrow_mut().nodes.insert(obj.id, node);
+                        if let Some(direction) = repriseaudio::Direction::of_class(&class)
+                            && let Some(registry) = registry_weak.upgrade()
+                        {
+                            graph
+                                .borrow_mut()
+                                .sound
+                                .node(obj.id, direction, |k| props.get(k));
+                            bind_sound_node(
+                                &graph,
+                                &registry,
+                                &core,
+                                obj,
+                                direction,
+                                &report_sound,
+                            );
+                        }
                         if (class.starts_with("Stream/Input/Audio")
                             || class.starts_with("Stream/Input/Video"))
                             && let Some(registry) = registry_weak.upgrade()
@@ -935,6 +1003,11 @@ fn watch_graph(
                         graph.borrow_mut().links.insert(obj.id, (out, inp));
                         report_add();
                     }
+                    ObjectType::Metadata if props.get("metadata.name") == Some("default") => {
+                        if let Some(registry) = registry_weak.upgrade() {
+                            bind_defaults(&graph, &registry, obj, &report_sound);
+                        }
+                    }
                     _ => {}
                 }
             })
@@ -945,8 +1018,14 @@ fn watch_graph(
                 g.client_proxies.remove(&id);
                 g.links.remove(&id);
                 g.proxies.remove(&id);
+                g.sound.remove(id);
+                if g.defaults.as_ref().is_some_and(|d| d.0 == id) {
+                    g.defaults = None;
+                    g.sound.metadata(None, None);
+                }
                 drop(g);
                 report_rm();
+                report_sound_rm();
             })
             .register()
     };
@@ -956,7 +1035,91 @@ fn watch_graph(
     let mut g = graph.borrow_mut();
     g.proxies.clear();
     g.client_proxies.clear();
+    g.defaults = None;
     Ok(())
+}
+
+type Shared = std::rc::Rc<std::cell::RefCell<Graph>>;
+type GlobalObject<'a> = pipewire::registry::GlobalObject<&'a pipewire::spa::utils::dict::DictRef>;
+
+/// Bind sink or source `obj` for its info and `Props`, which name it and give its volume. A sync
+/// after the subscription marks when a node without `Props` (a `pw_filter`'s) has sent all it has.
+fn bind_sound_node(
+    graph: &Shared,
+    registry: &pipewire::registry::Registry,
+    core: &pipewire::core::Core,
+    obj: &GlobalObject<'_>,
+    direction: repriseaudio::Direction,
+    report: &std::rc::Rc<dyn Fn()>,
+) {
+    use pipewire::spa::param::ParamType;
+    use pipewire::spa::pod::deserialize::PodDeserializer;
+
+    let Ok(node) = registry.bind::<pipewire::node::Node, _>(obj) else {
+        return;
+    };
+    let id = obj.id;
+    let (graph_info, report_info) = (graph.clone(), report.clone());
+    let (graph_param, report_param) = (graph.clone(), report.clone());
+    let l = node
+        .add_listener_local()
+        .info(move |info| {
+            // An info event carries the props only when they changed.
+            if info
+                .change_mask()
+                .contains(pipewire::node::NodeChangeMask::PROPS)
+                && let Some(p) = info.props()
+            {
+                graph_info
+                    .borrow_mut()
+                    .sound
+                    .node(id, direction, |k| p.get(k));
+                report_info();
+            }
+        })
+        // An adapter lists its converter's `Props` first, then its follower's; the sound
+        // programs read the first.
+        .param(move |_, kind, index, _, pod| {
+            if kind == ParamType::Props
+                && index == 0
+                && let Some(pod) = pod
+                && let Ok((_, v)) = PodDeserializer::deserialize_any_from(pod.as_bytes())
+            {
+                graph_param.borrow_mut().sound.props(id, &v);
+                report_param();
+            }
+        })
+        .register();
+    node.subscribe_params(&[ParamType::Props]);
+    let mut g = graph.borrow_mut();
+    if let Ok(seq) = core.sync(0) {
+        g.syncs.insert(seq.seq(), id);
+    }
+    g.proxies.insert(id, (node, l));
+}
+
+/// Bind the `default` metadata `obj`, whose subject 0 names the default sink and source.
+fn bind_defaults(
+    graph: &Shared,
+    registry: &pipewire::registry::Registry,
+    obj: &GlobalObject<'_>,
+    report: &std::rc::Rc<dyn Fn()>,
+) {
+    let Ok(metadata) = registry.bind::<pipewire::metadata::Metadata, _>(obj) else {
+        return;
+    };
+    let (graph2, report) = (graph.clone(), report.clone());
+    let l = metadata
+        .add_listener_local()
+        .property(move |subject, key, _, value| {
+            if subject == 0 || (subject == pipewire::constants::ID_ANY && key.is_none()) {
+                graph2.borrow_mut().sound.metadata(key, value);
+                report();
+            }
+            0
+        })
+        .register();
+    graph.borrow_mut().defaults = Some((obj.id, metadata, l));
 }
 
 #[cfg(test)]

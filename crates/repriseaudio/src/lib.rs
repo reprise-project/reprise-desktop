@@ -37,6 +37,55 @@ pub const NAME_MAX: usize = 128;
 /// The `node.name` of reprise-rdp's "Remote client" sink, the default while a remote viewer listens.
 pub const REMOTE_SINK: &str = "reprise-remote-client";
 
+/// The `default` metadata keys naming the default sink and source.
+pub const DEFAULT_SINK: &str = "default.audio.sink";
+pub const DEFAULT_SOURCE: &str = "default.audio.source";
+
+/// Which list a node goes in: [`Snapshot::sinks`] or [`Snapshot::sources`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Direction {
+    Output,
+    Input,
+}
+
+impl Direction {
+    /// The list a node of `media.class` `class` is shown in, if any. A virtual source (noise
+    /// suppression, a filter's output) can be the default input.
+    pub fn of_class(class: &str) -> Option<Direction> {
+        match class {
+            "Audio/Sink" => Some(Direction::Output),
+            "Audio/Source" | "Audio/Source/Virtual" => Some(Direction::Input),
+            _ => None,
+        }
+    }
+}
+
+/// The name the sound programs show for a sink or source with props `get`: its description, else
+/// its nick, else its `node.name`, as one shown line.
+pub fn node_label<'a>(get: impl Fn(&str) -> Option<&'a str>) -> String {
+    ["node.description", "node.nick", "node.name"]
+        .iter()
+        .filter_map(|key| get(key))
+        .map(|s| reprisefs::names::shown_line(s, NAME_MAX))
+        .find(|s| !s.is_empty())
+        .unwrap_or_default()
+}
+
+/// The volume shown for a node's raw `Props`, as `wpctl` shows it: the cube root of the loudest of
+/// `channel_volumes` (PipeWire's are cubic), or of `volume` while it has no channels.
+pub fn shown_volume(channel_volumes: &[f64], volume: Option<f64>) -> f64 {
+    match channel_volumes {
+        [] => volume.map_or(0.0, f64::cbrt),
+        levels => levels.iter().copied().map(f64::cbrt).fold(0.0, f64::max),
+    }
+}
+
+/// The node name in a `default` metadata value, `{ "name": ... }`.
+pub fn metadata_name(value: &str) -> Option<String> {
+    let v: Value = serde_json::from_str(value).ok()?;
+    v["name"].as_str().map(str::to_string)
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Device {
     pub id: u32,
@@ -335,11 +384,11 @@ impl Store {
             match object.get("type").and_then(Value::as_str) {
                 Some(NODE) => {
                     let props = &object["info"]["props"];
-                    let list = match props["media.class"].as_str() {
-                        Some("Audio/Sink") => &mut snap.sinks,
-                        // A virtual source (noise suppression, a filter's output) can be the default input.
-                        Some("Audio/Source" | "Audio/Source/Virtual") => &mut snap.sources,
-                        Some("Stream/Output/Audio") => {
+                    let class = props["media.class"].as_str().unwrap_or_default();
+                    let list = match Direction::of_class(class) {
+                        Some(Direction::Output) => &mut snap.sinks,
+                        Some(Direction::Input) => &mut snap.sources,
+                        None if class == "Stream/Output/Audio" => {
                             let client = number(&props["client.id"])
                                 .and_then(|c| self.objects.get(&c))
                                 .filter(|c| c["type"] == CLIENT);
@@ -357,8 +406,8 @@ impl Store {
                     snap.cards.push(card(id, object));
                 }
                 Some(METADATA) if object["props"]["metadata.name"] == "default" => {
-                    snap.default_sink = default_name(object, "default.audio.sink");
-                    snap.default_source = default_name(object, "default.audio.source");
+                    snap.default_sink = default_name(object, DEFAULT_SINK);
+                    snap.default_source = default_name(object, DEFAULT_SOURCE);
                     snap.configured_sink = default_name(object, "default.configured.audio.sink");
                     snap.configured_source =
                         default_name(object, "default.configured.audio.source");
@@ -526,25 +575,14 @@ fn named_or_first<'a>(list: &'a [Device], name: Option<&str>) -> Option<&'a Devi
 fn device(id: u32, object: &Value) -> Device {
     let props = &object["info"]["props"];
     let name = props["node.name"].as_str().unwrap_or_default();
-    let label = ["node.description", "node.nick", "node.name"]
-        .iter()
-        .filter_map(|key| props[*key].as_str())
-        .map(|s| reprisefs::names::shown_line(s, NAME_MAX))
-        .find(|s| !s.is_empty())
-        .unwrap_or_default();
+    let label = node_label(|key| props[key].as_str());
 
     let audio = &object["info"]["params"]["Props"][0];
-    // PipeWire's channel volumes are cubic; wpctl shows and takes the root.
-    let levels: Vec<f64> = audio["channelVolumes"]
+    let raw: Vec<f64> = audio["channelVolumes"]
         .as_array()
-        .map(|channels| {
-            channels
-                .iter()
-                .filter_map(Value::as_f64)
-                .map(f64::cbrt)
-                .collect()
-        })
+        .map(|channels| channels.iter().filter_map(Value::as_f64).collect())
         .unwrap_or_default();
+    let levels: Vec<f64> = raw.iter().copied().map(f64::cbrt).collect();
     let map: Vec<String> = audio["channelMap"]
         .as_array()
         .map(|m| {
@@ -572,11 +610,7 @@ fn device(id: u32, object: &Value) -> Device {
         serial: serial(&props["object.serial"]),
         label,
         // A stream that has not negotiated its format reports no channels; its overall volume stands in.
-        volume: if channels.levels.is_empty() {
-            audio["volume"].as_f64().map_or(0.0, f64::cbrt)
-        } else {
-            channels.volume()
-        },
+        volume: shown_volume(&raw, audio["volume"].as_f64()),
         mute: audio["mute"].as_bool().unwrap_or(false),
         card: number(&props["device.id"]),
         channels,
