@@ -540,7 +540,7 @@ mod tests {
         h.x11_settle(w);
         let id = xid(&h, w);
         // A grab under a hidden cursor locks the pointer instead.
-        define_cursor(&x, id, (6, 4));
+        define_cursor(&mut h, &x, id, (6, 4));
         let (cx, cy) = h.state.win(w).unwrap().client_origin();
         h.pointer_to(f64::from(cx + 50), f64::from(cy + 25));
         until_defined_cursor(&mut h);
@@ -570,7 +570,7 @@ mod tests {
         let w = h.map_x11(x, "test.locked", 400, 300);
         h.x11_settle(w);
         let id = xid(h, w);
-        define_cursor(x, id, (6, 4));
+        define_cursor(h, x, id, (6, 4));
         let (cx, cy) = h.state.win(w).unwrap().client_origin();
         h.pointer_to(f64::from(cx + 50), f64::from(cy + 25));
         until_defined_cursor(h);
@@ -1558,8 +1558,9 @@ mod tests {
         );
     }
 
-    /// Sets a 16x16 cursor with its hotspot at `hot` on X window `xid`.
-    fn define_cursor(x: &X11Client, xid: u32, hot: (u16, u16)) {
+    /// Sets a 16x16 cursor with its hotspot at `hot` on X window `xid`, applied when it returns:
+    /// one Xwayland takes after a pointer enter waits on a frame callback the harness never sends.
+    fn define_cursor(h: &mut Harness, x: &X11Client, xid: u32, hot: (u16, u16)) {
         use x11rb::protocol::xproto::{ChangeWindowAttributesAux, CreateGCAux, Rectangle};
         let conn = x.conn();
         let bits = conn.generate_id().unwrap();
@@ -1581,11 +1582,12 @@ mod tests {
         .unwrap();
         conn.change_window_attributes(xid, &ChangeWindowAttributesAux::new().cursor(cursor))
             .unwrap();
-        conn.flush().unwrap();
+        x_once(h, x, |c| {
+            c.get_input_focus().unwrap().reply().unwrap();
+        });
     }
 
-    /// Waits until Xwayland shows the 16x16 cursor `define_cursor` set. On enter it may first
-    /// show its default arrow, before it handles the window's cursor.
+    /// Waits until Xwayland shows the 16x16 cursor `define_cursor` set.
     fn until_defined_cursor(h: &mut Harness) {
         h.until("Xwayland sets the 16x16 cursor", |s| {
             x11_cursor(s) == Some(Size::from((16, 16)))
@@ -1641,7 +1643,8 @@ mod tests {
             };
             let w = h.map_x11(&x, "test.pointer", 400, 300);
             h.x11_settle(w);
-            define_cursor(&x, xid(&h, w), (11, 11));
+            let id = xid(&h, w);
+            define_cursor(&mut h, &x, id, (11, 11));
             let (cx, cy) = h.state.win(w).unwrap().client_origin();
             h.pointer_to(f64::from(cx + 50), f64::from(cy + 25));
             until_defined_cursor(&mut h);
