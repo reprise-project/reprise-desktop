@@ -854,6 +854,31 @@ mod tests {
         assert!(armed(&mut arm, &Event::SuperKey(f), open));
     }
 
+    #[test]
+    fn a_clicked_prompt_that_gets_the_keyboard_afresh_drops_presses_until_its_wait_passes_again() {
+        let t0 = std::time::Instant::now();
+        let mut arm = form::Arm::prompt(t0);
+        let press = Event::Pointer(PointerInput::Press {
+            x: 10,
+            y: 10,
+            button: BTN_LEFT,
+            time: 0,
+            mods: crate::Mods::default(),
+        });
+        let up = t0 + form::CONSENT_ARM;
+        assert!(armed(&mut arm, &Event::Focus(true), up));
+        assert!(armed(&mut arm, &Event::FocusClick, up));
+        assert!(
+            armed(&mut arm, &press, up),
+            "the click that gave it the keyboard"
+        );
+        let again = up + form::CONSENT_ARM * 4;
+        assert!(armed(&mut arm, &Event::Focus(false), again));
+        assert!(armed(&mut arm, &Event::Focus(true), again));
+        assert!(!armed(&mut arm, &press, again + form::CONSENT_ARM / 2));
+        assert!(armed(&mut arm, &press, again + form::CONSENT_ARM));
+    }
+
     /// Super held before the field took the focus never reaches it as a key: the field records
     /// it from a Super key and, for a wheel turn, from the seat's modifiers.
     #[test]
