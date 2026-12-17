@@ -516,7 +516,7 @@ impl State {
     /// Reprise, as a press on the target would.
     pub fn drop_drag_ended(&mut self, source: &SeatSource, dropped: bool) {
         if dropped {
-            self.turns.input_to(None);
+            self.input_to_reprise();
         }
         if self.field_drag_ended(source, dropped) {
             return;

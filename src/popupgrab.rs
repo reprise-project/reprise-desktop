@@ -518,6 +518,19 @@ mod tests {
     }
 
     #[test]
+    fn a_window_a_drag_was_dropped_on_but_never_took_opens_no_drop_menu() {
+        let untaken = [
+            crate::harness::drop_from_a_onto_b_taking(false),
+            crate::harness::drop_from_a_onto_b_declined(),
+        ];
+        for (mut h, _a, mut b, target) in untaken {
+            let menu = h.map_popup(&mut b, target, 100, 80);
+            assert_eq!(b.side.popups_done, std::slice::from_ref(&menu.popup));
+            assert_eq!(b.side.keyboard_focus, None);
+        }
+    }
+
+    #[test]
     fn a_drop_ends_its_menu_rights_once_the_user_types_into_another_window() {
         let (mut h, mut a, mut b, target) = crate::harness::drop_from_a_onto_b();
         h.key(KEY_A, true);

@@ -462,8 +462,8 @@ impl State {
 impl State {
     /// Whether the client of popup root `root` may grab under `serial`: it hears the keys (a
     /// menu opened from the keyboard, or a submenu), it heard the last press at or before
-    /// `serial` (a panel that takes no keyboard), or a drag was just dropped on it (its drop
-    /// menu, whose serial may be stale), once.
+    /// `serial` (a panel that takes no keyboard), or it just took a drop (its drop menu, whose
+    /// serial may be stale), once.
     fn popup_grab_heard(&mut self, root: &WlSurface, serial: Serial) -> bool {
         let keys = (self.client_hearing_keys()).is_some_and(|s| s.id().same_client_as(&root.id()));
         let Some(client) = root.client().map(|c| c.id()) else {
