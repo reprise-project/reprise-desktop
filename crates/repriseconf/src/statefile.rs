@@ -2,8 +2,8 @@
 
 use std::path::{Path, PathBuf};
 
-use serde::Serialize;
 use serde::de::DeserializeOwned;
+use serde::{Deserialize, Deserializer, Serialize};
 
 /// `$XDG_STATE_HOME/reprise/<name>.toml`.
 pub fn path(name: &str) -> PathBuf {
@@ -23,6 +23,14 @@ pub fn load<T: DeserializeOwned + Default>(path: &Path) -> T {
         log::warn!("{}: ignoring the state: {e}", path.display());
         T::default()
     })
+}
+
+/// For `#[serde(deserialize_with = "...")]` on a state field: a value this build can't read (a
+/// variant from a newer build, a hand edit) reads as the default, so it costs only itself.
+pub fn or_default<'de, D: Deserializer<'de>, T: DeserializeOwned + Default>(
+    d: D,
+) -> Result<T, D::Error> {
+    Ok(toml::Value::deserialize(d)?.try_into().unwrap_or_default())
 }
 
 /// Writes `state` to `path` with [`crate::write_atomic`], warning when it can't.

@@ -461,6 +461,7 @@ impl TaskMgr {
         self.net.sort = (col, ascending);
         self.net.list.view.sort = Some((i, ascending));
         self.refresh_net();
+        self.persist();
     }
 
     pub(crate) fn set_net_options(&mut self, options: Options) {

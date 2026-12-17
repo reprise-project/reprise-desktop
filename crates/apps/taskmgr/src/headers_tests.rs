@@ -301,6 +301,7 @@ fn a_kept_services_column_list_drops_unknown_keys_and_puts_name_first() {
     let mut ctx = ctx();
     let mut t = services_mgr(&mut ctx);
     t.restore(path);
+    open(&mut t, &mut ctx, Page::Services);
     assert_eq!(t.svc.cols, [SvcCol::Name, SvcCol::Status]);
     assert_eq!(titles(&t), ["Name", "Status"]);
     assert_eq!(t.svc.list.view.rows[0].cells, ["pipewire", "Running"]);
@@ -338,4 +339,45 @@ fn networking_s_optional_columns_and_check_boxes_are_kept_and_an_old_file_loads_
     old.restore(path);
     assert_eq!(old.net.cols, NetCol::defaults());
     assert_eq!(old.net.options, crate::netpage::Options::default());
+}
+
+#[test]
+fn the_open_tab_and_each_list_s_sort_come_back_at_the_next_start() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("taskmgr.toml");
+    let mut ctx = ctx();
+    let mut t = services_mgr(&mut ctx);
+    t.restore(path.clone());
+    t.sort_apps(1, &mut ctx);
+    t.sort_by(4);
+    t.sort_by(4);
+    t.sort_net(1);
+    t.sort_services(1);
+    t.sort_services(1);
+    t.sort_users(3);
+    open(&mut t, &mut ctx, Page::Users);
+    let sorts = |t: &TaskMgr| (t.app_sort, t.sort, t.net.sort, t.svc.sort, t.users.sort);
+    let (now, fresh) = (sorts(&t), sorts(&loaded(&mut ctx)));
+    assert!(
+        now.0 != fresh.0
+            && now.1 != fresh.1
+            && now.2 != fresh.2
+            && now.3 != fresh.3
+            && now.4 != fresh.4,
+        "every list sorts otherwise than at a first start: {now:?}"
+    );
+    let mut again = loaded(&mut ctx);
+    again.restore(path);
+    assert_eq!(again.page(), Page::Users, "the tab comes back");
+    assert_eq!(sorts(&again), sorts(&t), "and each list's sort");
+    let views = |t: &TaskMgr| {
+        [
+            t.apps.view.sort,
+            t.procs.view.sort,
+            t.net.list.view.sort,
+            t.svc.list.view.sort,
+            t.users.list.view.sort,
+        ]
+    };
+    assert_eq!(views(&again), views(&t), "the arrows sit where they were");
 }

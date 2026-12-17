@@ -253,6 +253,7 @@ impl TaskMgr {
         self.svc.list.view.sort = Some((col, ascending));
         let keep = self.selected_key();
         self.show_services(keep);
+        self.persist();
     }
 
     /// The Services columns after [`Svc::cols`] changed: the list's columns, then the rows' cells.

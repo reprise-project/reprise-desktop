@@ -77,7 +77,7 @@ use percents::Percents;
 use sample::{ProcRow, Snapshot};
 use scopes::Scope;
 use selectcols::PickCol;
-use state::State;
+use state::{Sort, State};
 use svcpage::SvcCol;
 
 /// Ctrl+F and Ctrl+E: the keys that put the keyboard in the Services page's filter field.
@@ -174,8 +174,10 @@ impl Speed {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum Page {
+    #[default]
     Applications,
     Processes,
     Performance,
@@ -986,28 +988,47 @@ impl TaskMgr {
         Reply::redraw()
     }
 
-    /// Takes the state kept at `path`: the Options and View menus' picks and the columns.
+    /// Takes the state kept at `path`: the Options and View menus' picks, the open tab, the
+    /// columns and each list's sort.
     pub fn restore(&mut self, path: PathBuf) {
         let s: State = repriseconf::statefile::load(&path);
         self.on_top = s.on_top;
         self.speed = s.speed;
         self.per_core = s.per_core;
+        self.tabs.open = Page::ALL.iter().position(|&p| p == s.page).unwrap_or(0);
         if let Some(keys) = &s.columns {
             self.columns = columns::shown(keys.iter().filter_map(|k| columns::by_key(k)));
         }
+        if let Some(sort) = Sort::find(&s.proc_sort, columns::by_key) {
+            self.sort = sort;
+        }
         if let Some(keys) = &s.app_columns {
             self.app_cols = TreeCol::shown(keys.iter().filter_map(|k| TreeCol::by_key(k)));
-            self.show_app_columns();
         }
+        if let Some(sort) = Sort::find(&s.app_sort, TreeCol::by_key) {
+            self.app_sort = sort;
+        }
+        self.show_app_columns();
         if let Some(keys) = &s.svc_columns {
             let picked = keys.iter().filter_map(|k| SvcCol::by_key(k));
             self.svc.cols = selectcols::first_then(SvcCol::Name, picked);
-            self.show_svc_columns();
         }
+        if let Some(sort) = Sort::find(&s.svc_sort, SvcCol::by_key) {
+            self.svc.sort = sort;
+        }
+        self.show_svc_columns();
         if let Some(keys) = &s.net_columns {
             let picked = keys.iter().filter_map(|k| netpage::Col::by_key(k));
             self.net.cols = selectcols::first_then(netpage::Col::Process, picked);
-            self.net.show_columns();
+        }
+        if let Some(sort) = Sort::find(&s.net_sort, netpage::Col::by_key) {
+            self.net.sort = sort;
+        }
+        self.net.show_columns();
+        let user_col = |k: &str| userpage::COL_KEYS.iter().position(|&u| u == k);
+        if let Some(sort) = Sort::find(&s.user_sort, user_col) {
+            self.users.sort = sort;
+            self.users.list.view.sort = Some(sort);
         }
         self.net.options = s.net_options;
         self.widths = (s.widths.iter())
@@ -1021,10 +1042,12 @@ impl TaskMgr {
 
     fn kept(&self) -> State {
         let key = |c: &ProcColumn| columns::spec(*c).key.to_string();
+        let sort = |column: &str, ascending: bool| Some(Sort::new(column, ascending));
         State {
             on_top: self.on_top,
             speed: self.speed,
             per_core: self.per_core,
+            page: self.page(),
             columns: (self.columns != columns::defaults())
                 .then(|| self.columns.iter().map(key).collect()),
             widths: self.widths.iter().map(|(c, &w)| (key(c), w)).collect(),
@@ -1035,16 +1058,22 @@ impl TaskMgr {
             net_columns: (self.net.cols != netpage::Col::defaults())
                 .then(|| self.net.cols.iter().map(|c| c.key().to_string()).collect()),
             net_options: self.net.options,
+            app_sort: sort(self.app_sort.0.key(), self.app_sort.1),
+            proc_sort: sort(columns::spec(self.sort.0).key, self.sort.1),
+            net_sort: sort(self.net.sort.0.key(), self.net.sort.1),
+            svc_sort: sort(self.svc.sort.0.key(), self.svc.sort.1),
+            user_sort: sort(userpage::COL_KEYS[self.users.sort.0], self.users.sort.1),
         }
     }
 
-    /// Writes the state when it changed since it was last kept.
+    /// Writes what changed since the state was last kept over the file, so two Task Managers
+    /// keep each other's changes.
     fn persist(&mut self) {
         let now = self.kept();
         if let Some((path, saved)) = &mut self.state
             && *saved != now
+            && repriseconf::statefile::save_changes(path, saved, &now)
         {
-            repriseconf::statefile::save(path, &now);
             *saved = now;
         }
     }
@@ -1233,6 +1262,7 @@ impl TaskMgr {
             self.refresh_net();
         }
         self.follow_hosts();
+        self.persist();
     }
 
     /// Reads what the open page shows: the Applications columns, or the Processes columns
@@ -1501,6 +1531,7 @@ impl TaskMgr {
         self.apps.view.sort = Some((col, ascending));
         let keep = self.selected_line().map(|l| l.key.clone());
         self.relines(keep, ctx);
+        self.persist();
     }
 
     /// Opens or closes the branch on Applications row `row`; a row under it that was selected
@@ -2106,6 +2137,7 @@ impl TaskMgr {
         self.refit |= was != Some(col);
         self.procs.view.sort = Some((col, ascending));
         self.refresh_procs();
+        self.persist();
     }
 
     fn form_event(&mut self, ev: form::Event, ctx: &mut Ctx) -> Reply {
@@ -2904,6 +2936,8 @@ impl App for TaskMgr {
         self.users.own = own_session();
         self.users.reader = Some(users::spawn(post.clone(), self.users.own.clone()));
         self.users.post = Some(post);
+        self.services_shown();
+        self.users_shown();
         self.net.hosts.wake = Some(waker.clone());
         if let Some(mut s) = self.sampler.take() {
             let apps = self.page() == Page::Applications;
