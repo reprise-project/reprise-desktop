@@ -337,9 +337,14 @@ pub const LABEL_DIM: Dim = Dim {
 };
 
 /// Whether `surface` lays white labels over glass that lets a bright backdrop through: the taskbar
-/// always and a frame in dark mode ([`super::caption_ink`]), but never Smoked, whose glass is dark.
+/// unless its tint takes black ones ([`super::bar_ink`]), and a frame in dark mode
+/// ([`super::caption_ink`]), but never Smoked, whose glass is dark.
 fn pale_under_white(s: &Settings, surface: Surface) -> bool {
-    s.material != Material::Smoked && (surface == Surface::Taskbar || s.mode == super::Mode::Dark)
+    s.material != Material::Smoked
+        && match surface {
+            Surface::Taskbar => super::bar_ink(s) == Color::rgb(0xFF, 0xFF, 0xFF),
+            _ => s.mode == super::Mode::Dark,
+        }
 }
 
 /// Recolours art drawn in Sky at the default intensity to a glass colour and intensity on one surface,

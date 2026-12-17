@@ -1294,22 +1294,20 @@ fn light_glass(material: Material, mode: Mode) -> bool {
     mode == Mode::Light && material != Material::Smoked
 }
 
-/// The taskbar's labels, clock and pager over an opaque bar paler than this luma (0..255): the grey
-/// where black and white labels read alike.
-const PALE_BAR_LUMA: f64 = 118.0;
-
-/// The ink of the taskbar's labels, clock, pager and arrows: white over glass and over a dark opaque
-/// bar, black over an opaque bar paler than [`PALE_BAR_LUMA`].
+/// The ink of the taskbar's labels, clock, pager and arrows: black or white, whichever contrasts
+/// more with the bar. Translucent glass is judged over black, the paleness its tint alone gives:
+/// any backdrop only lightens it, and white labels dim a light one ([`tint::LABEL_DIM`]).
 pub fn bar_ink(s: &Settings) -> Color {
+    let (black, white) = (Color::rgb(0, 0, 0), Color::rgb(0xFF, 0xFF, 0xFF));
     if s.style == Style::Onyx {
-        return Color::rgb(0xFF, 0xFF, 0xFF);
+        return white;
     }
     let bar = tint::Surface::Taskbar;
     let px = tint::Recolour::new(s, bar).px(bar.plain_px());
-    let [r, g, b] = [16, 8, 0].map(|sh| f64::from((px >> sh) & 0xFF));
-    match !s.transparency && 0.299 * r + 0.587 * g + 0.114 * b > PALE_BAR_LUMA {
-        true => Color::rgb(0, 0, 0),
-        false => Color::rgb(0xFF, 0xFF, 0xFF),
+    let face = Color::rgb((px >> 16) as u8, (px >> 8) as u8, px as u8);
+    match black.contrast(face) > white.contrast(face) {
+        true => black,
+        false => white,
     }
 }
 
@@ -1491,6 +1489,48 @@ mod tests {
                         "{} {mode:?} {material:?}: {ratio:.2} over {face:?}",
                         w.name
                     );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_translucent_bar_inks_its_labels_to_read_at_4_5_to_1_over_its_tint_alone() {
+        let white = Color::rgb(0xFF, 0xFF, 0xFF);
+        let sun = |intensity| Settings {
+            color: swatch("sun").unwrap(),
+            intensity,
+            ..Settings::default()
+        };
+        assert!(Settings::default().transparency);
+        assert_eq!(bar_ink(&sun(100)), Color::rgb(0, 0, 0), "Sun at 100");
+        assert_eq!(bar_ink(&sun(30)), white, "Sun at 30");
+        assert_eq!(bar_ink(&Settings::default()), white, "Sky");
+        let bar = tint::Surface::Taskbar;
+        assert_eq!(
+            tint::lift(&sun(100), bar).dim,
+            crate::backdrop::Dim::NONE,
+            "black labels keep the backdrop"
+        );
+        assert_eq!(
+            tint::lift(&sun(30), bar).dim,
+            tint::LABEL_DIM,
+            "white ones dim it"
+        );
+        for w in SWATCHES {
+            for intensity in (0..=100).step_by(5) {
+                for material in Material::ALL {
+                    let s = Settings {
+                        color: w.color,
+                        intensity,
+                        material,
+                        ..Settings::default()
+                    };
+                    let what = format!("{} at {intensity} {material:?}", w.name);
+                    let px = tint::Recolour::new(&s, bar).px(bar.plain_px());
+                    let over_black = Color::rgb((px >> 16) as u8, (px >> 8) as u8, px as u8);
+                    let ratio = bar_ink(&s).contrast(over_black);
+                    assert!(ratio >= 4.5, "{what}: {ratio:.2} over {over_black:?}");
                 }
             }
         }
