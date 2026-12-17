@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::thread::JoinHandle;
 
+use reprisebus::units::SESSION_TARGET;
 use smithay::reexports::calloop::channel::{self, Sender};
 use smithay::reexports::calloop::generic::Generic;
 use smithay::reexports::calloop::{Interest, Mode, PostAction};
@@ -24,7 +25,8 @@ pub enum Outcome {
     Yields,
     /// The names, published again and restarted the session target.
     Takes,
-    /// A nested run's names, published again; the target stays its parent's, which still runs.
+    /// A nested run's names, published again, and the ended session's target and units stopped
+    /// while its parent still runs.
     Publishes,
 }
 
@@ -45,6 +47,8 @@ pub trait World {
     fn accepts(&self, display: &str) -> bool;
     /// Whether the nested session `env` describes still has a live parent display.
     fn parent_live(&self, env: &SessionEnv) -> bool;
+    /// The `WAYLAND_DISPLAY` the running portal frontend started with.
+    fn frontend_display(&self) -> Option<String>;
     fn retake_names(&mut self);
     /// Write `owner`'s GTK portal theme drop-in, reloading the user manager when it changed.
     fn retheme(&mut self, owner: &SessionEnv);
@@ -52,7 +56,8 @@ pub trait World {
 }
 
 /// Takes the bus names back unless the session `env` gives way to runs or `manager` (the user
-/// manager's display) still accepts; the variables and target too when `manager` is `holder`'s.
+/// manager's display) still accepts; the variables and target too when `manager` is `holder`'s,
+/// or is this nested run's own and its parent is gone.
 pub fn take_back(
     env: &SessionEnv,
     manager: Option<&str>,
@@ -77,7 +82,11 @@ pub fn take_back(
         return Outcome::Stays;
     }
     w.retake_names();
-    if !foreign.is_some_and(|d| holder.iter().any(|h| h == d)) {
+    let held = foreign.is_some_and(|d| holder.iter().any(|h| h == d));
+    let orphaned = || {
+        manager == Some(env.wayland_display.as_str()) && env.parent_owns() && !w.parent_live(env)
+    };
+    if !held && !orphaned() {
         return Outcome::Names;
     }
     let took_target = env.parent.is_empty() || !w.parent_live(env);
@@ -95,13 +104,25 @@ pub fn take_back(
     if w.gives_way(GivesWay::LoginManager) {
         return Outcome::Yields;
     }
+    if !took_target {
+        // The parent keeps graphical-session.target; start nothing.
+        let frontend = w
+            .frontend_display()
+            .is_some_and(|d| Some(d.as_str()) == foreign);
+        w.run(&crate::spawn::stop_left_units(frontend));
+        if w.gives_way(GivesWay::LoginManager) {
+            // Its start may have been queued before the stop, which replaced it.
+            w.run(
+                &["systemctl", "--user", "--no-block", "start", SESSION_TARGET].map(String::from),
+            );
+            return Outcome::Yields;
+        }
+        return Outcome::Publishes;
+    }
     // Before the stop, so the target's restart of the GTK portal reads the drop-in.
     w.retheme(&owner);
     cmds.for_each(|argv| w.run(&argv));
-    match took_target {
-        true => Outcome::Takes,
-        false => Outcome::Publishes,
-    }
+    Outcome::Takes
 }
 
 enum Msg {
@@ -219,6 +240,18 @@ impl World for Live {
         crate::spawn::parent_live(env)
     }
 
+    fn frontend_display(&self) -> Option<String> {
+        let mut c = std::process::Command::new("systemctl");
+        c.args(["--user", "show", "-p", "MainPID", "--value"]);
+        c.arg(crate::spawn::PORTAL_UNITS[1]);
+        crate::spawn::detach(&mut c);
+        let out = c.stderr(std::process::Stdio::null()).output().ok()?;
+        let pid: u32 = String::from_utf8_lossy(&out.stdout).trim().parse().ok()?;
+        (pid != 0).then_some(())?;
+        let environ = std::fs::read(format!("/proc/{pid}/environ")).ok()?;
+        wayland_display_of(&environ)
+    }
+
     fn retake_names(&mut self) {
         if let Some(tray) = &self.tray {
             let _ = tray.try_send(crate::tray::TrayCommand::RetakeNames);
@@ -288,6 +321,12 @@ fn manager_display() -> std::io::Result<Option<String>> {
     Ok(display.map(String::from))
 }
 
+/// `WAYLAND_DISPLAY` of a process's `environ` file.
+fn wayland_display_of(environ: &[u8]) -> Option<String> {
+    let value = (environ.split(|&b| b == 0)).find_map(|v| v.strip_prefix(b"WAYLAND_DISPLAY="))?;
+    Some(String::from_utf8_lossy(value).into_owned())
+}
+
 /// Whether the Unix socket at `path` accepts a connection; true when that can't be told.
 /// Non-blocking, so a server with a full backlog counts as live and nothing waits.
 pub(crate) fn socket_accepts(path: &Path) -> bool {
@@ -325,8 +364,8 @@ fn took(state: &mut State, outcome: Outcome) {
             state.env.took_target = true;
         }
         Outcome::Publishes => log::info!(
-            "the session this one gave way to ended; published again, the target stays the \
-             parent session's"
+            "the session this one gave way to ended; published again and stopped its target, the \
+             parent session still runs"
         ),
     }
     state.env.defers_user_units = false;
@@ -443,11 +482,12 @@ mod tests {
     }
 
     /// Answers `gives_way` in turn, the last repeating; `live` displays accept a connection.
-    /// `did` lists what was done, commands by their first three words.
+    /// `did` lists what was done, commands by their first three words but whole when queued.
     struct Fake {
         gives_way: Vec<bool>,
         asked: std::cell::RefCell<Vec<GivesWay>>,
         live: Vec<&'static str>,
+        frontend: Option<&'static str>,
         did: Vec<String>,
     }
 
@@ -456,6 +496,7 @@ mod tests {
             gives_way: gives_way.to_vec(),
             asked: Default::default(),
             live: live.to_vec(),
+            frontend: None,
             did: Vec::new(),
         }
     }
@@ -477,12 +518,20 @@ mod tests {
                 .iter()
                 .any(|(_, v)| self.live.contains(&v.as_str()))
         }
+        fn frontend_display(&self) -> Option<String> {
+            self.frontend.map(String::from)
+        }
         fn retheme(&mut self, owner: &SessionEnv) {
             assert!(!owner.defers_user_units);
             self.did.push("theme".into());
         }
         fn run(&mut self, argv: &[String]) {
-            self.did.push(argv[..3].join(" "));
+            let words = if argv[2] == "--no-block" {
+                argv.len()
+            } else {
+                3
+            };
+            self.did.push(argv[..words].join(" "));
         }
     }
 
@@ -502,7 +551,7 @@ mod tests {
         "dbus-update-activation-environment --systemd WAYLAND_DISPLAY=wayland-0",
         "theme",
         "systemctl --user stop",
-        "systemctl --user --no-block",
+        "systemctl --user --no-block start reprise-session.target",
     ];
 
     #[test]
@@ -610,31 +659,122 @@ mod tests {
         }
     }
 
-    /// With its parent gone the target held a dead display, so a nested run restarts it; a parent
-    /// that still runs keeps it.
-    #[test]
-    fn a_run_nested_in_a_text_login_takes_back_as_that_text_login_would() {
-        let nested = SessionEnv {
+    fn nested() -> SessionEnv {
+        SessionEnv {
             parent: vec![("WAYLAND_DISPLAY", "wayland-5".into())],
             defers_user_units: true,
             ..tty()
-        };
+        }
+    }
+
+    /// `TAKES` up to the publish, then the stop of the ended session's target and backend.
+    fn stops(frontend: bool) -> Vec<String> {
+        let mut v = did(&TAKES[..3]);
+        let mut stop = "systemctl --user --no-block stop reprise-session.target \
+                        reprise-portal.service"
+            .to_string();
+        if frontend {
+            stop += " xdg-desktop-portal.service";
+        }
+        v.push(stop);
+        v
+    }
+
+    /// The ended session's target held a dead display: a nested run restarts it with its parent
+    /// gone, and stops it while the parent still runs.
+    #[test]
+    fn a_run_nested_in_a_text_login_takes_back_as_that_text_login_would() {
         assert_eq!(
-            run(&nested, Some("wayland-1"), &mut fake(&[true], &[])),
+            run(&nested(), Some("wayland-1"), &mut fake(&[true], &[])),
             (Outcome::Stays, vec![])
         );
         assert_eq!(
-            run(&nested, Some("wayland-1"), &mut fake(&[false], &[])),
+            run(&nested(), Some("wayland-1"), &mut fake(&[false], &[])),
             (Outcome::Takes, did(&TAKES))
         );
         assert_eq!(
             run(
-                &nested,
+                &nested(),
                 Some("wayland-1"),
                 &mut fake(&[false], &["wayland-5"])
             ),
-            (Outcome::Publishes, did(&TAKES[..4]))
+            (Outcome::Publishes, stops(false))
         );
+    }
+
+    /// The parent may hold portal sessions of its own on the frontend.
+    #[test]
+    fn a_nested_run_stops_the_portal_frontend_only_when_it_served_the_ended_session() {
+        let frontend = |display| {
+            let mut w = fake(&[false], &["wayland-5"]);
+            w.frontend = Some(display);
+            run(&nested(), Some("wayland-1"), &mut w)
+        };
+        assert_eq!(frontend("wayland-1"), (Outcome::Publishes, stops(true)));
+        assert_eq!(frontend("wayland-5"), (Outcome::Publishes, stops(false)));
+    }
+
+    #[test]
+    fn a_login_managers_session_started_during_a_nested_take_back_keeps_the_target() {
+        assert_eq!(
+            run(
+                &nested(),
+                Some("wayland-1"),
+                &mut fake(&[false, true], &["wayland-5"])
+            ),
+            (Outcome::Yields, did(&TAKES[..3])),
+            "started before the stop: nothing is stopped"
+        );
+        let mut queued = stops(false);
+        queued.push("systemctl --user --no-block start reprise-session.target".into());
+        assert_eq!(
+            run(
+                &nested(),
+                Some("wayland-1"),
+                &mut fake(&[false, false, true], &["wayland-5"])
+            ),
+            (Outcome::Yields, queued),
+            "started during the stop: its target start is queued again"
+        );
+    }
+
+    /// After a take-back that left the target to the parent, the user manager has the run's own
+    /// display; once the parent is gone too, the target is the run's.
+    #[test]
+    fn a_nested_run_takes_the_target_once_its_parent_ends() {
+        let published = SessionEnv {
+            defers_user_units: false,
+            ..nested()
+        };
+        assert_eq!(
+            run(&published, Some("wayland-0"), &mut fake(&[false], &[])),
+            (Outcome::Takes, did(&TAKES))
+        );
+        assert_eq!(
+            run(
+                &published,
+                Some("wayland-0"),
+                &mut fake(&[false], &["wayland-5"])
+            ),
+            (Outcome::Names, did(&["names"])),
+            "the parent still runs"
+        );
+        let took = SessionEnv {
+            took_target: true,
+            ..published
+        };
+        assert_eq!(
+            run(&took, Some("wayland-0"), &mut fake(&[false], &[])),
+            (Outcome::Names, did(&["names"])),
+            "the target is already the run's"
+        );
+    }
+
+    #[test]
+    fn the_frontends_display_is_read_from_its_environment() {
+        let environ = b"HOME=/home/u\0WAYLAND_DISPLAY=wayland-1\0DISPLAY=:1\0";
+        assert_eq!(wayland_display_of(environ).as_deref(), Some("wayland-1"));
+        assert_eq!(wayland_display_of(b"HOME=/home/u\0"), None);
     }
 
     #[test]

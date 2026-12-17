@@ -395,7 +395,7 @@ impl SessionEnv {
 
     /// Whether `graphical-session.target` and the published variables are the parent session's:
     /// left alone, and the variables put back at the end.
-    fn parent_owns(&self) -> bool {
+    pub(crate) fn parent_owns(&self) -> bool {
         !self.parent.is_empty() && !self.took_target
     }
 
@@ -1021,7 +1021,20 @@ fn own_session(cgroup: &str, uid: u32, record_of: impl Fn(&str) -> String) -> Op
 }
 
 /// Reprise's portal backend unit and the portal frontend that routes to it.
-const PORTAL_UNITS: [&str; 2] = ["reprise-portal.service", "xdg-desktop-portal.service"];
+pub(crate) const PORTAL_UNITS: [&str; 2] = ["reprise-portal.service", "xdg-desktop-portal.service"];
+
+/// The command that stops the session target an ended Reprise session left to a nested run whose
+/// parent still runs, and the portal backend; the `frontend` too when it serves that session.
+pub(crate) fn stop_left_units(frontend: bool) -> Vec<String> {
+    let mut c: Vec<String> = ["systemctl", "--user", "--no-block", "stop"]
+        .map(String::from)
+        .to_vec();
+    c.extend([SESSION_TARGET, PORTAL_UNITS[0]].map(String::from));
+    if frontend {
+        c.push(PORTAL_UNITS[1].into());
+    }
+    c
+}
 
 /// The commands that end the session `env` published, in order: unset (or, while the parent owns
 /// them, restore the parent's) variables in the systemd user manager, stop the portal backend, and
