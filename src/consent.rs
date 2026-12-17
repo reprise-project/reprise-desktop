@@ -8,6 +8,7 @@ use std::time::Instant;
 
 use reprisekit::controls::form::{Arm, Form};
 use smithay::desktop::{PopupKind, PopupManager};
+use smithay::reexports::wayland_server::Resource;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::utils::{Logical, Point, SERIAL_COUNTER};
 
@@ -32,6 +33,36 @@ impl State {
     pub fn prompt_window(&self, w: WindowId) -> bool {
         self.win(w).is_some_and(|x| x.consent || x.prompt)
             || self.keyring_grant.arm_ref(w).is_some()
+    }
+
+    /// Whether a focused prompt of another program holds the keyboard and `menu`'s client heard no
+    /// press since the prompt's client took it: that menu's grab never takes the keyboard.
+    pub(crate) fn prompt_bars_menu(&self, menu: &WlSurface) -> bool {
+        let Some(prompt) = self.focused.filter(|&f| self.prompt_window(f)) else {
+            return false;
+        };
+        let same = |a: Option<&crate::activation::Minter>,
+                    b: Option<&crate::activation::Minter>| {
+            a.zip(b).is_some_and(|(a, b)| a.same_program(b))
+        };
+        let holder = self.keyboard_client();
+        let held = holder.as_ref().map(|k| self.program_of(k));
+        let Some(prompt_program) = (self.win(prompt))
+            .and_then(|x| x.wl_client())
+            .map(|c| self.program_of(&c.id()))
+        else {
+            return false;
+        };
+        let menu_client = menu.client().map(|c| c.id());
+        let menu_program = menu_client.as_ref().map(|c| self.program_of(c));
+        if same(Some(&prompt_program), menu_program.as_ref()) {
+            return false;
+        }
+        let holds = same(held.as_ref(), Some(&prompt_program));
+        let since = self.keyboard_turn.since(holder.as_ref());
+        let pressed_since = (menu_client.zip(since))
+            .is_some_and(|(c, since)| self.last_press.heard_since(&c, since));
+        holds && !pressed_since
     }
 
     /// Whether the press or key routed to `route` (the client with the keyboard when
@@ -631,6 +662,124 @@ pub(crate) mod tests {
             std::slice::from_ref(&menu.popup),
             "the other menu closes"
         );
+    }
+
+    type Surface = wayland_client::protocol::wl_surface::WlSurface;
+
+    /// A consent prompt of its own client mapped with the keyboard.
+    fn map_prompt(h: &mut Harness) -> (TestClient, Surface) {
+        let mut p = h.connect_as(crate::mapfocus::TEST_PROMPT_PID);
+        let prompt = h.map_toplevel(&mut p, crate::mapfocus::CONSENT_APP_ID, 300, 150);
+        let window = p.side.shells[prompt.shell].surface.clone();
+        assert_eq!(
+            p.side.keyboard_focus,
+            Some(window.clone()),
+            "the prompt has it"
+        );
+        (p, window)
+    }
+
+    /// A password box of a `[focus] prompts` program mapped with the keyboard after input.
+    fn map_listed_box(h: &mut Harness) -> (TestClient, Surface) {
+        let mut kio = h.connect_as(crate::mapfocus::TEST_LISTED_PROMPT_PID);
+        let login = h.map_modal_of(&mut kio, "org.kde.kiod6", None, (300, 200));
+        let window = kio.side.shells[login.shell].surface.clone();
+        assert_eq!(
+            kio.side.keyboard_focus,
+            Some(window.clone()),
+            "the box has it"
+        );
+        (kio, window)
+    }
+
+    #[test]
+    fn a_consent_prompt_that_maps_while_a_drag_holds_another_clients_menu_keeps_the_keyboard() {
+        let mut h = Harness::new();
+        h.output("o", 800, 600);
+        let mut c = h.connect();
+        let app = h.map_toplevel(&mut c, "app", 300, 150);
+        drag_from(&mut h, &mut c, &app);
+        let menu = h.map_popup(&mut c, app, 80, 40);
+        assert!(h.state.dnd.holds_popup(), "the drag holds the menu's grab");
+        let (mut p, window) = map_prompt(&mut h);
+        h.button(LEFT, false);
+        h.roundtrip(&mut c);
+        h.roundtrip(&mut p);
+        assert!(!h.state.dnd.running(), "the drag ends");
+        assert_eq!(p.side.keyboard_focus, Some(window), "the prompt keeps it");
+        assert!(!crate::popupgrab::open(&h.state), "no menu holds the seat");
+        assert_eq!(
+            c.side.popups_done,
+            std::slice::from_ref(&menu.popup),
+            "the other menu closes"
+        );
+    }
+
+    /// An app's window and a panel that takes no keyboard: the app's client, the panel's and the
+    /// panel.
+    fn app_and_panel(
+        h: &mut Harness,
+    ) -> (
+        TestClient,
+        TestClient,
+        wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_surface_v1::ZwlrLayerSurfaceV1,
+    ) {
+        h.output("o", 800, 600);
+        let mut c = h.connect();
+        h.map_toplevel(&mut c, "app", 300, 150);
+        let mut bar = h.connect();
+        let panel = h.map_panel(&mut bar);
+        (c, bar, panel)
+    }
+
+    #[test]
+    fn a_menu_another_client_asks_for_on_a_press_or_drop_before_a_prompt_closes() {
+        type MapPrompt = fn(&mut Harness) -> (TestClient, Surface);
+        let prompts: [(&str, MapPrompt); 2] =
+            [("consent", map_prompt), ("listed box", map_listed_box)];
+        for (which, map) in prompts {
+            let mut h = Harness::new();
+            let (_c, mut bar, panel) = app_and_panel(&mut h);
+            h.click(20.0, 10.0);
+            h.roundtrip(&mut bar);
+            let (mut p, window) = map(&mut h);
+            let menu = h.panel_popup(&mut bar, &panel, 120, 90, true);
+            h.roundtrip(&mut p);
+            assert_eq!(
+                bar.side.popups_done,
+                std::slice::from_ref(&menu.popup),
+                "{which}: the panel's menu closes"
+            );
+            assert_eq!(p.side.keyboard_focus, Some(window), "{which}: it keeps it");
+        }
+
+        let (mut h, _a, mut b, target) = crate::harness::drop_from_a_onto_b();
+        let (mut p, window) = map_prompt(&mut h);
+        let menu = h.map_popup(&mut b, target, 100, 80);
+        h.roundtrip(&mut p);
+        assert_eq!(
+            b.side.popups_done,
+            std::slice::from_ref(&menu.popup),
+            "the drop menu closes"
+        );
+        assert_eq!(p.side.keyboard_focus, Some(window), "the prompt keeps it");
+    }
+
+    #[test]
+    fn a_panels_menu_on_a_press_after_a_prompt_took_the_keyboard_opens() {
+        let mut h = Harness::new();
+        let (_c, mut bar, panel) = app_and_panel(&mut h);
+        let (mut p, _) = map_prompt(&mut h);
+        h.click(20.0, 10.0);
+        h.roundtrip(&mut bar);
+        h.roundtrip(&mut p);
+        let menu = h.panel_popup(&mut bar, &panel, 120, 90, true);
+        assert!(
+            bar.side.popups_done.is_empty(),
+            "{:?}",
+            bar.side.popups_done
+        );
+        assert_eq!(bar.side.keyboard_focus, Some(menu.surface));
     }
 
     #[test]
