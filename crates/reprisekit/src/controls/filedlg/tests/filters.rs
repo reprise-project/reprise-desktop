@@ -221,6 +221,32 @@ fn a_pattern_gives_its_first_plain_globs_extension() {
 }
 
 #[test]
+fn a_glob_with_a_path_separator_gives_no_extension() {
+    assert_eq!(pattern_ext("*.d/x"), None);
+    assert_eq!(pattern_ext("*.d\\x"), None);
+    assert_eq!(pattern_ext("*.d/x;*.txt").as_deref(), Some("txt"));
+}
+
+#[test]
+fn save_adds_no_extension_from_a_hosts_glob_with_a_slash() {
+    use std::path::PathBuf;
+    let mut d = FileDlg::new(
+        Fields {
+            title: "Save As".into(),
+            accept_label: "Save".into(),
+            filters: vec!["Notes".into()],
+            mode: DlgMode::Save,
+            multiple: false,
+        },
+        vec![],
+    );
+    d.set_type_patterns(vec!["*.d/x".into()]);
+    let picked = PathBuf::from("/home/u/notes");
+    d.set_file_name("notes");
+    assert_eq!(d.with_type_ext(picked.clone()), picked);
+}
+
+#[test]
 fn save_adds_the_types_extension_to_a_bare_unquoted_name() {
     use std::path::PathBuf;
     let mut d = FileDlg::new(

@@ -127,6 +127,31 @@ fn up_is_greyed_without_a_parent() {
 }
 
 #[test]
+fn a_column_sorted_in_recent_items_carries_to_the_next_folder() {
+    let names = |d: &FileDlg| {
+        d.entries()
+            .iter()
+            .map(|e| e.name.clone())
+            .collect::<Vec<_>>()
+    };
+    let mut d = sample();
+    d.restore(Remembered {
+        mode: Mode::Details,
+        sort: shellview::Field::Name,
+        ascending: false,
+        hidden: false,
+    });
+    d.set_listing(folder(1, None, vec![file("a.txt"), file("b.txt")]));
+    d.set_listing_by_use(folder(2, None, vec![file("m.txt"), file("a.txt")]));
+    shellview::sort_by_column(&mut d.shell, 0);
+    assert_eq!(names(&d), ["a.txt", "m.txt"]);
+    assert!(d.remembered().ascending, "a closing dialog keeps the click");
+    d.set_listing(folder(3, None, vec![file("d.txt"), file("c.txt")]));
+    assert_eq!(names(&d), ["c.txt", "d.txt"], "Name ascending, as clicked");
+    assert!(d.remembered().ascending);
+}
+
+#[test]
 fn recent_items_keep_the_hosts_last_used_order_and_the_next_folder_sorts_as_before() {
     let names = |d: &FileDlg| {
         d.entries()
