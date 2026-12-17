@@ -1213,6 +1213,9 @@ pub fn monitor_icon(s: i32) -> Canvas {
     icon
 }
 
+/// A sound device name too long for the volume panel, which ends it in dots.
+pub const LONG_DEVICE: &str = "Bluetooth Headphones WH-1000XM4 Hands-Free Headset Unit";
+
 pub fn display_lines() -> osd::Lines {
     use osd::Level;
     let line = |icon, label: &str, level| osd::Line {
@@ -1277,6 +1280,7 @@ pub fn render_popups_text_size(pct: u32) -> Canvas {
             let volume = osd::Osd {
                 title: "Volume".into(),
                 meter: Some(osd::Meter::new(0.45, true)),
+                device: Some("Speakers".into()),
             };
             let clips = ["cargo build --release", "Image, 1920x1080", "hello world"]
                 .into_iter()
@@ -1330,15 +1334,16 @@ pub fn render_glass_popups() -> Canvas {
     icon.fill_rect(Rect::new(4, 6, 24, 20), Color::rgb(80, 193, 255));
     let meter = |fraction: f64, enabled: bool| Some(osd::Meter::new(fraction, enabled));
     let osds = [
-        ("Volume", meter(0.45, true)),
-        ("Muted", meter(0.45, false)),
-        ("Brightness", meter(1.0, true)),
-        ("Music Player: Next", None),
+        ("Volume", meter(0.45, true), Some("Speakers")),
+        ("Muted", meter(0.45, false), Some(LONG_DEVICE)),
+        ("Brightness", meter(1.0, true), None),
+        ("Music Player: Next", None, None),
     ];
-    for (i, (title, meter)) in osds.into_iter().enumerate() {
+    for (i, (title, meter, device)) in osds.into_iter().enumerate() {
         let o = osd::Osd {
             title: title.to_string(),
             meter,
+            device: device.map(str::to_string),
         };
         let panel = osd::draw(&theme, &text, &o, Some(&icon));
         let (x, y) = (30 + (i as i32 % 2) * 300, 30 + (i as i32 / 2) * 100);

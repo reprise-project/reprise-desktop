@@ -288,12 +288,7 @@ fn flyout_layout(f: &Open, ctx: &Ctx) -> volumepopup::Layout {
 
 impl Sound {
     fn default_sink(&self) -> Option<&pipewire::Device> {
-        let by_name = self
-            .snapshot
-            .default_sink
-            .as_ref()
-            .and_then(|name| self.snapshot.sinks.iter().find(|d| &d.name == name));
-        by_name.or_else(|| self.snapshot.sinks.first())
+        self.snapshot.default_output()
     }
 
     fn push_state(&mut self, now: Instant) {

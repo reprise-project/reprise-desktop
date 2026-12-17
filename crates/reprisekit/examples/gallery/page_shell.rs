@@ -2,7 +2,7 @@
 
 use super::cued;
 use super::page::swatch16;
-use super::popups::{display_lines, display_panel};
+use super::popups::{LONG_DEVICE, display_lines, display_panel};
 use reprisekit::art::signalbars;
 use reprisekit::classic::frame::{
     CaptionButton, Chrome, FrameGeometry, FrameState, Glow, draw_frame,
@@ -92,12 +92,20 @@ pub fn page_shell(mut c: Canvas, theme: &Theme, text: &TextRenderer, with_blue: 
     }
 
     let osds = [
-        ("Volume", Some(osd::Meter::new(0.45, true))),
-        ("Muted", Some(osd::Meter::new(0.45, false))),
-        ("Caps Lock On", None),
-        ("Music Player: Next", None),
+        (
+            "Volume",
+            Some(osd::Meter::new(0.45, true)),
+            Some("Speakers"),
+        ),
+        (
+            "Muted",
+            Some(osd::Meter::new(0.45, false)),
+            Some(LONG_DEVICE),
+        ),
+        ("Caps Lock On", None, None),
+        ("Music Player: Next", None, None),
     ];
-    for (i, (title, meter)) in osds.iter().enumerate() {
+    for (i, (title, meter, device)) in osds.iter().enumerate() {
         let panel = match *title {
             "Caps Lock On" => osd::draw_lock_key(theme, text, osd::LockKey::Caps, true),
             _ => osd::draw(
@@ -106,6 +114,7 @@ pub fn page_shell(mut c: Canvas, theme: &Theme, text: &TextRenderer, with_blue: 
                 &osd::Osd {
                     title: title.to_string(),
                     meter: *meter,
+                    device: device.map(str::to_string),
                 },
                 None,
             ),

@@ -39,15 +39,33 @@ pub enum Job {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Report {
-    Volume { level: f64, muted: bool },
-    Mic { muted: bool },
-    Kbd { level: f64 },
-    Player { name: String, verb: &'static str },
+    /// The default output's level; `device` names it.
+    Volume {
+        level: f64,
+        muted: bool,
+        device: Option<String>,
+    },
+    /// The default input's mute; `device` names it.
+    Mic {
+        muted: bool,
+        device: Option<String>,
+    },
+    Kbd {
+        level: f64,
+    },
+    Player {
+        name: String,
+        verb: &'static str,
+    },
     Wifi(reprisebus::airplane::WifiTurn),
     ScreenReader(crate::screenreader::Switched),
-    Touchpad { on: bool },
+    Touchpad {
+        on: bool,
+    },
     Airplane(reprisebus::airplane::Mode),
-    RotationLock { locked: bool },
+    RotationLock {
+        locked: bool,
+    },
     Display(DisplayReport),
 }
 
@@ -647,19 +665,30 @@ async fn perform(buses: &mut Buses, job: Job) -> Option<Report> {
             wpctl(&["set-volume", "@DEFAULT_AUDIO_SINK@", &arg, "-l", &limit]).await?;
             let (level, muted) =
                 parse_wpctl_volume(&wpctl(&["get-volume", "@DEFAULT_AUDIO_SINK@"]).await?)?;
-            Some(Report::Volume { level, muted })
+            Some(Report::Volume {
+                level,
+                muted,
+                device: None,
+            })
         }
         Job::Mute => {
             wpctl(&["set-mute", "@DEFAULT_AUDIO_SINK@", "toggle"]).await?;
             let (level, muted) =
                 parse_wpctl_volume(&wpctl(&["get-volume", "@DEFAULT_AUDIO_SINK@"]).await?)?;
-            Some(Report::Volume { level, muted })
+            Some(Report::Volume {
+                level,
+                muted,
+                device: None,
+            })
         }
         Job::MicMute => {
             wpctl(&["set-mute", "@DEFAULT_AUDIO_SOURCE@", "toggle"]).await?;
             let (_, muted) =
                 parse_wpctl_volume(&wpctl(&["get-volume", "@DEFAULT_AUDIO_SOURCE@"]).await?)?;
-            Some(Report::Mic { muted })
+            Some(Report::Mic {
+                muted,
+                device: None,
+            })
         }
         Job::Kbd(n) => {
             let (name, cur, max) = sysfs_device("leds", |n| n.ends_with("::kbd_backlight"))?;
@@ -905,6 +934,7 @@ pub struct MediaState {
     rfkill_key: Option<RegistrationToken>,
     repeat: Option<RegistrationToken>,
     repeating: Option<(u32, Action)>,
+    pub devices: crate::sounddevices::SoundDevices,
 }
 
 #[cfg(test)]
@@ -963,6 +993,7 @@ impl State {
                 channel::Event::Msg(Report::Display(d)) => crate::displays::report(state, d),
                 channel::Event::Msg(r) => {
                     log::debug!("media: {r:?}");
+                    let r = state.key_input.media.devices.named(r);
                     state.show_osd(&r);
                 }
                 channel::Event::Closed => {}

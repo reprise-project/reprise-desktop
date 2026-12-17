@@ -63,11 +63,7 @@ pub fn sink<'a>(snap: &'a Snapshot, device: Option<&str>) -> Option<&'a Device> 
 }
 
 pub fn source(snap: &Snapshot) -> Option<&Device> {
-    let default = snap.default_source.as_deref();
-    snap.sources
-        .iter()
-        .find(|d| Some(d.name.as_str()) == default)
-        .or_else(|| snap.sources.first())
+    snap.default_input()
 }
 
 /// The volume trackbar's positions; a playback line runs past 100 % with `boost`.
