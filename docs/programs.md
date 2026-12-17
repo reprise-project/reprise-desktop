@@ -152,7 +152,7 @@ Open with `Ctrl+Shift+Escape` or the taskbar menu (override with `task_manager`)
 
 On `Applications`, `Processes`, `Services` and `Networking`, `View > Select Columns...` picks the open page's columns and orders them with `Move Up` and `Move Down`. A right click on a column title shows or hides a column at once (one shown again goes last), offers `Size Column to Fit`, `Size All Columns to Fit` and `More...` (`Select Columns...`), and dragging a title sideways moves its column (`Esc` drops it where it was). The first column stays first. The columns and their order are kept, and so are the widths of the `Processes` columns.
 
-Updates every second (configurable under `View > Update Speed`, paused while minimized) and saves preferences in `~/.local/state/reprise/taskmgr.toml`. `Esc` closes Task Manager on its release unless a menu, a popup menu, a column drag or the `Filter:` field takes it.
+Updates every second (configurable under `View > Update Speed`, paused while minimized) and saves preferences in `~/.local/state/reprise/taskmgr.toml`, with the open tab and each list's sort column and direction, which come back at the next start. `Esc` closes Task Manager on its release unless a menu, a popup menu, a column drag or the `Filter:` field takes it.
 
 ## User Accounts
 

@@ -15,6 +15,9 @@ use reprisekit::tr;
 use crate::users::{self, Allowed, Job, May, Msg, Post, Route, Row, Verb};
 use crate::{Ask, Page, TaskMgr};
 
+/// The Users columns by their names in the state file, in table order.
+pub const COL_KEYS: [&str; 5] = ["user", "full_name", "id", "status", "session"];
+
 pub struct UsersPage {
     pub list: List,
     /// Every row read, sorted as the list shows them.
@@ -146,6 +149,7 @@ impl TaskMgr {
         self.users.list.view.sort = Some((col, ascending));
         let keep = self.selected_session().map(|r| r.session.id.clone());
         self.show_users(keep);
+        self.persist();
     }
 
     /// `verb` on the selected session: Log Off asks first, Disconnect runs at once.
