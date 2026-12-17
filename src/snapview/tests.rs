@@ -1838,6 +1838,33 @@ fn an_x11_window_drawing_its_own_shadow_dropped_above_the_work_area_shows_its_fr
     );
 }
 
+#[test]
+fn an_x11_window_drawing_its_own_shadow_dragged_out_of_maximized_keeps_its_title_bar_under_the_pointer()
+ {
+    let text = "[window_snapping]\nenabled = false\n";
+    let mut h = crate::harness::Harness::with_config(crate::config::Config::parse(text).unwrap());
+    h.output("TEST-1", 1024, 768);
+    let Some(x) = h.connect_x11() else {
+        return;
+    };
+    let t = h.map_x11_csd(&x, "test.app", (452, 352), [26, 26, 23, 29]);
+    h.state.set_maximized(t, true);
+    let top = h.state.win(t).expect("window").frame_rect().y;
+    h.pointer_to(500.0, f64::from(top + 10));
+    h.button(crate::harness::LEFT, true);
+    h.state.begin_move(t, true);
+    h.pointer_to(600.0, 400.0);
+    h.state.settle_moves();
+    h.button(crate::harness::LEFT, false);
+    let w = h.state.win(t).expect("window");
+    assert!(!w.maximized, "the drag restored it");
+    assert_eq!(
+        w.shown_frame(w.frame_rect()).y,
+        390,
+        "the title bar's top is 10 px above the pointer, as pressed"
+    );
+}
+
 /// A 600 px tall window with its top 5 px above TEST-1, drag snapping off.
 fn above_the_top() -> (
     crate::harness::Harness,
