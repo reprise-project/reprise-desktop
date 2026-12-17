@@ -118,7 +118,8 @@ pub(crate) struct Nodes {
 }
 
 struct Node {
-    direction: Direction,
+    /// The lists it is shown in: both for a duplex node.
+    directions: &'static [Direction],
     name: String,
     label: String,
     /// The shown volume and mute, once the node's `Props` arrived.
@@ -128,15 +129,15 @@ struct Node {
 }
 
 impl Nodes {
-    /// Node `id` of `direction` with props `get`, from its global or its info.
+    /// Node `id`, listed in `directions`, with props `get`, from its global or its info.
     pub fn node<'a>(
         &mut self,
         id: u32,
-        direction: Direction,
+        directions: &'static [Direction],
         get: impl Fn(&str) -> Option<&'a str>,
     ) {
         let node = self.nodes.entry(id).or_insert(Node {
-            direction,
+            directions,
             name: String::new(),
             label: String::new(),
             level: None,
@@ -209,9 +210,8 @@ impl Nodes {
                 channels: Channels::default(),
                 route: None,
             };
-            match n.direction {
-                Direction::Output => snap.sinks.push(device),
-                Direction::Input => snap.sources.push(device),
+            for &direction in n.directions {
+                snap.push(direction, device.clone());
             }
         }
         snap
@@ -510,7 +510,7 @@ mod tests {
         let mut dump = Vec::new();
         for (id, props) in (1..).zip(cases) {
             let get = |k: &str| props.iter().find(|(key, _)| *key == k).map(|(_, v)| *v);
-            native.node(id, Direction::Output, get);
+            native.node(id, &[Direction::Output], get);
             native.props(id, &props_pod(&channels, None, id % 2 == 0));
             dump.push(dumped(id, "Audio/Sink", props, &channels, id % 2 == 0));
         }
@@ -535,6 +535,45 @@ mod tests {
     }
 
     #[test]
+    fn the_native_watch_lists_each_class_where_the_sound_programs_do() {
+        let classes = [
+            "Audio/Sink",
+            "Audio/Source",
+            "Audio/Source/Virtual",
+            "Audio/Duplex",
+            "Stream/Input/Audio",
+        ];
+        let mut native = Nodes::default();
+        let mut dump = Vec::new();
+        for (id, class) in (1..).zip(classes) {
+            let name = format!("node-{id}");
+            let props = [("node.name", name.as_str())];
+            native.node(id, Direction::of_class(class), |k| {
+                (k == "node.name").then_some(name.as_str())
+            });
+            native.props(id, &props_pod(&[0.125], None, false));
+            dump.push(dumped(id, class, &props, &[0.125], false));
+        }
+        let mut store = repriseaudio::Store::new();
+        let dump = format!("[{}]", dump.join(","));
+        store.apply(&dump.parse().expect("the dump is JSON"));
+        let lists = |s: Snapshot| {
+            let names = |l: &[Device]| l.iter().map(|d| d.name.clone()).collect::<Vec<_>>();
+            (names(&s.sinks), names(&s.sources))
+        };
+        let native = lists(native.snapshot());
+        assert_eq!(
+            native,
+            (
+                vec!["node-1".to_string(), "node-4".into()],
+                vec!["node-2".to_string(), "node-3".into(), "node-4".into()]
+            ),
+            "the duplex node is an output and an input"
+        );
+        assert_eq!(native, lists(store.snapshot()));
+    }
+
+    #[test]
     fn a_node_without_channels_takes_its_overall_volume() {
         let level = level_of(&props_pod(&[], Some(0.512), true)).unwrap();
         assert!((level.0 - 0.8).abs() < 1e-6, "volume {}", level.0);
@@ -545,7 +584,7 @@ mod tests {
     fn a_default_waits_for_its_nodes_props_and_goes_with_the_metadata() {
         let mut nodes = Nodes::default();
         let get = |k: &str| (k == "node.name").then_some("speakers");
-        nodes.node(5, Direction::Output, get);
+        nodes.node(5, &[Direction::Output], get);
         nodes.metadata(
             Some("default.audio.sink"),
             Some(r#"{ "name": "speakers" }"#),
@@ -567,7 +606,7 @@ mod tests {
     #[test]
     fn a_node_that_settles_without_props_is_listed_at_volume_0() {
         let mut nodes = Nodes::default();
-        nodes.node(7, Direction::Output, |k| {
+        nodes.node(7, &[Direction::Output], |k| {
             (k == "node.name").then_some("filter")
         });
         assert!(nodes.snapshot().sinks.is_empty());

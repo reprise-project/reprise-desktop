@@ -19,7 +19,7 @@ use std::time::{Duration, Instant};
 
 use repriseconf::config::OnConnect;
 
-use crate::pipewire::{Device, Snapshot};
+use crate::pipewire::{Device, Direction, Snapshot};
 
 /// How long after a `pw-dump` run starts the cards it reports count as already there.
 pub const SETTLING: Duration = Duration::from_secs(5);
@@ -43,10 +43,10 @@ struct Arrival {
     input_set: bool,
 }
 
-/// A default to set: `id` is the node, `name` its `node.name`.
+/// A default to set: node `name` (its `node.name`) as the default of `direction`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SetDefault {
-    pub id: u32,
+    pub direction: Direction,
     pub name: String,
 }
 
@@ -121,7 +121,7 @@ impl Arrivals {
             if !a.output_set
                 && let Some(d) = of_card(&snap.sinks, a.card)
             {
-                out.push(set(d));
+                out.push(set(Direction::Output, d));
                 a.output_set = true;
             }
             if a.input_set {
@@ -132,7 +132,7 @@ impl Arrivals {
             };
             match choice {
                 OnConnect::PlaybackAndRecording => {
-                    out.push(set(d));
+                    out.push(set(Direction::Input, d));
                     a.input_set = true;
                 }
                 OnConnect::Playback => {
@@ -142,7 +142,7 @@ impl Arrivals {
                         .filter(|n| *n != d.name)
                         .and_then(|n| snap.sources.iter().find(|s| s.name == n));
                     if moved_here && let Some(back) = back {
-                        out.push(set(back));
+                        out.push(set(Direction::Input, back));
                         a.input_set = true;
                     }
                 }
@@ -157,9 +157,9 @@ fn of_card(list: &[Device], card: u32) -> Option<&Device> {
     list.iter().find(|d| d.card == Some(card))
 }
 
-fn set(d: &Device) -> SetDefault {
+fn set(direction: Direction, d: &Device) -> SetDefault {
     SetDefault {
-        id: d.id,
+        direction,
         name: d.name.clone(),
     }
 }
@@ -244,7 +244,7 @@ mod tests {
         assert_eq!(
             sets,
             [SetDefault {
-                id: 70,
+                direction: Direction::Output,
                 name: "headset_out".into()
             }]
         );
@@ -413,7 +413,7 @@ mod tests {
         assert_eq!(
             sets,
             [SetDefault {
-                id: 60,
+                direction: Direction::Input,
                 name: "mic".into()
             }]
         );

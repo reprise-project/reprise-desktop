@@ -537,10 +537,13 @@ impl Volume {
     /// Returns whether every write went out; a refusal comes back through `refused`.
     fn write_check(&mut self, key: &str, on: bool) -> bool {
         let nodes = view::nodes(&self.snapshot, &self.opts, key);
-        if key.starts_with("source:") {
-            return nodes
-                .first()
-                .is_some_and(|(id, _)| repriseaudio::set_default_then(*id, self.on_refusal()));
+        if let Some(name) = key.strip_prefix("source:") {
+            return !nodes.is_empty()
+                && repriseaudio::set_default_then(
+                    repriseaudio::Direction::Input,
+                    name,
+                    self.on_refusal(),
+                );
         }
         nodes
             .iter()

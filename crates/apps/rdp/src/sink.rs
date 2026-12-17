@@ -307,22 +307,27 @@ fn superseded(now: &Snapshot, id: u32) -> bool {
 
 /// The sink to make the default again as ours goes: `before`, while the default is still ours
 /// and `before` is still there. A default the user picked meanwhile stays.
-fn give_back(now: &Snapshot, before: Option<&str>) -> Option<u32> {
+fn give_back(now: &Snapshot, before: Option<&str>) -> Option<String> {
     if now.default_sink.as_deref() != Some(NAME) {
         return None;
     }
     let before = before.filter(|b| *b != NAME)?;
-    now.sinks.iter().find(|d| d.name == before).map(|d| d.id)
+    listed(now, before)
 }
 
 /// The sink to make the default again for a record a killed server left: `recorded`, while the
 /// configured default still names our sink or nothing.
-fn left_behind(now: &Snapshot, recorded: &str) -> Option<u32> {
+fn left_behind(now: &Snapshot, recorded: &str) -> Option<String> {
     if now.configured_sink.as_deref().is_some_and(|c| c != NAME) {
         return None;
     }
     let recorded = Some(recorded).filter(|r| *r != NAME)?;
-    now.sinks.iter().find(|d| d.name == recorded).map(|d| d.id)
+    listed(now, recorded)
+}
+
+/// `name`, while a sink of that `node.name` is up.
+fn listed(now: &Snapshot, name: &str) -> Option<String> {
+    (now.sinks.iter().any(|d| d.name == name)).then(|| name.to_string())
 }
 
 /// What a sink changed and gives back as it goes, kept in [`record_path`] meanwhile so a server
@@ -457,7 +462,7 @@ fn recover_at(path: &Path, now: fn() -> Snapshot, put: fn(&[Write]) -> bool) -> 
     }
     let mut writes = put_back(&now, &record);
     let default = (record.before.as_deref()).and_then(|b| left_behind(&now, b));
-    writes.extend(default.map(Write::Default));
+    writes.extend(default.clone().map(Write::Default));
     if !put(&writes) {
         return Owed::new();
     }
@@ -472,10 +477,10 @@ fn recover_at(path: &Path, now: fn() -> Snapshot, put: fn(&[Write]) -> bool) -> 
 }
 
 /// One PipeWire write.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 enum Write {
-    /// Make node `id` the default sink.
-    Default(u32),
+    /// Make the sink with this `node.name` the default.
+    Default(String),
     /// Move stream `id` to the sink with this serial, or back to the default.
     Target(u32, Option<u64>),
 }
@@ -489,7 +494,9 @@ fn put_wait(writes: &[Write]) -> bool {
             let _ = done.send(ok);
         };
         let queued = match *write {
-            Write::Default(id) => repriseaudio::set_default_then(id, then),
+            Write::Default(ref name) => {
+                repriseaudio::set_default_then(repriseaudio::Direction::Output, name, then)
+            }
             Write::Target(id, sink) => repriseaudio::set_target_then(id, sink, then),
         };
         if !queued {
@@ -675,12 +682,13 @@ impl Drop for GiveBack {
                 false => give_back(&now, before),
                 true => before.and_then(|b| left_behind(&now, b)),
             };
-            writes.extend(default.map(Write::Default));
+            writes.extend(default.clone().map(Write::Default));
             if (self.put)(&writes) {
                 (self.mend)(owed(&now, &record));
                 break default;
             }
-            // WirePlumber takes writes again a moment after PipeWire is back.
+            // WirePlumber takes writes again a moment after PipeWire is back; until then a write
+            // is not confirmed.
             if !gone || Instant::now() >= until {
                 return;
             }
@@ -769,7 +777,7 @@ fn run(stopped: pipewire::channel::Receiver<()>, ready: &Mutex<Ready>) -> Result
             put: put_wait,
             mend: start_mending,
         };
-        if !put_wait(&[Write::Default(id)]) {
+        if !put_wait(&[Write::Default(NAME.into())]) {
             log::warn!("sound: \"{DESCRIPTION}\" did not become the default sink");
         }
         match follow(id, record, path) {
@@ -841,7 +849,10 @@ mod tests {
 
     #[test]
     fn the_default_sink_comes_back_on_disconnect() {
-        assert_eq!(give_back(&now(NAME), Some("speakers")), Some(40));
+        assert_eq!(
+            give_back(&now(NAME), Some("speakers")),
+            Some("speakers".into())
+        );
     }
 
     #[test]
@@ -887,8 +898,14 @@ mod tests {
 
     #[test]
     fn a_killed_servers_record_restores_the_default_still_naming_its_sink() {
-        assert_eq!(left_behind(&configured(Some(NAME)), "speakers"), Some(40));
-        assert_eq!(left_behind(&configured(None), "speakers"), Some(40));
+        assert_eq!(
+            left_behind(&configured(Some(NAME)), "speakers"),
+            Some("speakers".into())
+        );
+        assert_eq!(
+            left_behind(&configured(None), "speakers"),
+            Some("speakers".into())
+        );
         assert_eq!(
             left_behind(&configured(Some("hdmi")), "speakers"),
             None,
@@ -1082,7 +1099,7 @@ mod tests {
         keep_record(&record, &before("speakers"));
         let guard = give_back_guard(&record, ours);
         assert!(capture_failing_after_the_switch(guard).is_err());
-        assert_eq!(PUT.take(), [Write::Default(40)]);
+        assert_eq!(PUT.take(), [Write::Default("speakers".into())]);
         assert!(!record.exists(), "the record goes once the default is back");
     }
 
@@ -1120,7 +1137,7 @@ mod tests {
         recover_at(&record, Snapshot::default, put);
         assert!(record.exists(), "kept while PipeWire is away");
         recover_at(&record, || configured(Some(NAME)), put);
-        assert_eq!(PUT.take(), [Write::Default(40)]);
+        assert_eq!(PUT.take(), [Write::Default("speakers".into())]);
         assert!(!record.exists());
     }
 
@@ -1262,7 +1279,10 @@ mod tests {
         );
         assert_eq!(
             PUT.take(),
-            [Write::Target(90, Some(41)), Write::Default(40)]
+            [
+                Write::Target(90, Some(41)),
+                Write::Default("speakers".into())
+            ]
         );
         assert!(!path.exists());
     }
@@ -1328,7 +1348,7 @@ mod tests {
         let mut guard = give_back_guard(&path, ours);
         guard.mend = |owed| MENDED.with_borrow_mut(|m| m.push(owed));
         drop(guard);
-        assert_eq!(PUT.take(), [Write::Default(40)]);
+        assert_eq!(PUT.take(), [Write::Default("speakers".into())]);
         assert_eq!(
             MENDED.take(),
             [Owed::from([("player".into(), "hdmi".into())])]
@@ -1345,16 +1365,17 @@ mod tests {
     }
 
     thread_local! {
-        static REFUSED: Cell<u32> = const { Cell::new(0) };
+        static UNHEARD: Cell<u32> = const { Cell::new(0) };
     }
 
-    /// [`put`] after failing as many times as [`REFUSED`] says, as WirePlumber does while it
-    /// comes back.
-    fn put_after_refusals(writes: &[Write]) -> bool {
-        match REFUSED.get() {
+    /// [`put`] as `set_default_then` reports it while WirePlumber comes back: for the next
+    /// [`UNHEARD`] writes it has no `default` metadata, so `pw-metadata` exits 0, the default never
+    /// shows and the write counts as refused.
+    fn put_once_heard(writes: &[Write]) -> bool {
+        match UNHEARD.get() {
             0 => put(writes),
             n => {
-                REFUSED.set(n - 1);
+                UNHEARD.set(n - 1);
                 false
             }
         }
@@ -1365,11 +1386,11 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let record = dir.path().join("sound-before");
         keep_record(&record, &before("speakers"));
-        REFUSED.set(2);
+        UNHEARD.set(2);
         let mut guard = give_back_guard(&record, || configured(Some(NAME)));
-        guard.put = put_after_refusals;
+        guard.put = put_once_heard;
         drop(guard);
-        assert_eq!(PUT.take(), [Write::Default(40)]);
+        assert_eq!(PUT.take(), [Write::Default("speakers".into())]);
         assert!(!record.exists(), "the record goes once the default is back");
     }
 }

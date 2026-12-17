@@ -17,7 +17,7 @@ optdepends=('ttf-tahoma: Wine'\''s Tahoma, the UI font the layouts are tuned for
             'gnome-font-viewer: font thumbnails in Explorer and the file dialogs'
             'libgsf: OpenDocument and Office document thumbnails in Explorer and the file dialogs'
             'libarchive: bsdtar, which compressed folders, Send To > Compressed (zipped) Folder and the Extract rows shell out to'
-            'wireplumber: wpctl, which reprise-sound, reprise-volume, the volume keys and Remote Desktop sound set the default device, volume and mute with'
+            'wireplumber: picks the default devices, and its wpctl sets volume and mute for reprise-sound, reprise-volume and the volume keys'
             'upower: the battery behind the reprise-power tray icon and the on-battery idle timeouts'
             'power-profiles-daemon: the power profile in Power Options and the battery icon menu'
             'xdg-desktop-portal: screen sharing, screenshots, and Deskflow through the portals (reprise-portal is the backend), and file drags into Flatpak programs'

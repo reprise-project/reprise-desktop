@@ -633,7 +633,7 @@ impl Sound {
         let run = self.snapshots.as_ref().map_or(0, pipewire::Watch::run);
         for d in (self.arrivals).update(&self.snapshot, run, self.on_connect, now) {
             log::info!("an audio device connected: {} is the default now", d.name);
-            pipewire::set_default(d.id);
+            pipewire::set_default(d.direction, &d.name);
         }
     }
 
@@ -712,12 +712,12 @@ impl Sound {
                 Reply::redraw()
             }
             E::Default(dir, i) => {
-                let list = match dir {
-                    Dir::Output => &self.snapshot.sinks,
-                    Dir::Input => &self.snapshot.sources,
+                let direction = match dir {
+                    Dir::Output => pipewire::Direction::Output,
+                    Dir::Input => pipewire::Direction::Input,
                 };
-                if let Some(d) = list.get(i) {
-                    pipewire::set_default(d.id);
+                if let Some(d) = self.snapshot.devices(direction).get(i) {
+                    pipewire::set_default(direction, &d.name);
                 }
                 Reply::redraw()
             }
@@ -934,7 +934,7 @@ fn write(snap: &pipewire::Snapshot, changes: &[sheet::Change]) -> Result<(), &'s
     for change in changes {
         let queued = match *change {
             sheet::Change::Profile(card, index) => pipewire::set_profile(card, index),
-            sheet::Change::Default(id) => pipewire::set_default(id),
+            sheet::Change::Default(direction, ref name) => pipewire::set_default(direction, name),
             sheet::Change::Volume(id, v) => pipewire::set_volume(snap, id, v),
             sheet::Change::Mute(id, on) => pipewire::set_mute(id, on),
             sheet::Change::Target(id, sink) => pipewire::set_target(id, sink),
@@ -950,7 +950,7 @@ fn write(snap: &pipewire::Snapshot, changes: &[sheet::Change]) -> Result<(), &'s
 /// The program that writes `change`.
 fn program(change: &sheet::Change) -> &'static str {
     match change {
-        sheet::Change::Target(..) => pipewire::PW_METADATA,
+        sheet::Change::Target(..) | sheet::Change::Default(..) => pipewire::PW_METADATA,
         _ => pipewire::WPCTL,
     }
 }
@@ -1191,7 +1191,8 @@ mod tests {
     fn a_failed_write_names_the_program_it_needed() {
         assert_eq!(program(&sheet::Change::Target(7, Some(40))), "pw-metadata");
         assert_eq!(program(&sheet::Change::Target(7, None)), "pw-metadata");
-        assert_eq!(program(&sheet::Change::Default(40)), "wpctl");
+        let default = sheet::Change::Default(pipewire::Direction::Input, "mic".into());
+        assert_eq!(program(&default), "pw-metadata");
         assert_eq!(program(&sheet::Change::Volume(40, 0.5)), "wpctl");
     }
 
