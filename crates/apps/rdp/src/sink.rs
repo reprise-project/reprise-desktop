@@ -18,7 +18,7 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 /// The sink's `node.name`, which the default-sink metadata names.
-const NAME: &str = "reprise-remote-client";
+const NAME: &str = repriseaudio::REMOTE_SINK;
 const DESCRIPTION: &str = "Remote client";
 /// The capture streams' application name.
 const APP: &str = "Remote Desktop";

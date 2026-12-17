@@ -1,4 +1,4 @@
-//! The on-screen panel of the media keys and the lock keys: either one icon, bold title and progress bar, or a title over one line per display; under glass the box is glass and the level is also written out.
+//! The on-screen panel of the media keys and the lock keys: either one icon, bold title, the sound device's name and progress bar, or a title over one line per display; under glass the box is glass and the level is also written out.
 
 use crate::art::icons::Icon;
 pub use crate::art::lockkey::LockKey;
@@ -20,6 +20,10 @@ const BAR_BELOW: i32 = 18;
 const ICON: i32 = 32;
 const BAR_H: i32 = 18;
 const PERCENT_GAP: i32 = 8;
+/// With a device line, the margin above the title and below the bar.
+const DEVICE_PAD: i32 = 10;
+const DEVICE_GAP: i32 = 2;
+const DEVICE_BAR_GAP: i32 = 6;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Meter {
@@ -45,28 +49,43 @@ impl Meter {
 pub struct Osd {
     pub title: String,
     pub meter: Option<Meter>,
+    /// The sound device the panel is about, on its own line under the title.
+    pub device: Option<String>,
 }
 
 pub struct Layout {
     pub icon: Rect,
     pub title: Rect,
+    pub device: Option<Rect>,
     pub bar: Rect,
 }
 
-/// The panel's size with its title row and text column grown by `u`: [`W`] x [`H`] at 100%.
-pub fn size(u: TextUnits) -> (i32, i32) {
-    let bar = layout(u).bar;
-    (bar.right() + PAD, bar.bottom() + BAR_BELOW)
+/// The panel's size with its title row and text column grown by `u`: [`W`] x [`H`] at 100%, with
+/// or without a `device` line.
+pub fn size(u: TextUnits, device: bool) -> (i32, i32) {
+    let bar = layout(u, device).bar;
+    let below = if device { DEVICE_PAD } else { BAR_BELOW };
+    (bar.right() + PAD, bar.bottom() + below)
 }
 
-pub fn layout(u: TextUnits) -> Layout {
+pub fn layout(u: TextUnits, device: bool) -> Layout {
     let text_w = u.len(W - TEXT_X - PAD);
-    let title = Rect::new(TEXT_X, TITLE_Y, text_w, u.len(TITLE_H));
-    let bar = Rect::new(TEXT_X, title.bottom() + BAR_GAP, text_w, BAR_H);
-    let h = bar.bottom() + BAR_BELOW;
+    let row = u.len(TITLE_H);
+    let (title, device, bar_y, below) = if device {
+        let title = Rect::new(TEXT_X, DEVICE_PAD, text_w, row);
+        let device = Rect::new(TEXT_X, title.bottom() + DEVICE_GAP, text_w, row);
+        let bar_y = device.bottom() + DEVICE_BAR_GAP;
+        (title, Some(device), bar_y, DEVICE_PAD)
+    } else {
+        let title = Rect::new(TEXT_X, TITLE_Y, text_w, row);
+        (title, None, title.bottom() + BAR_GAP, BAR_BELOW)
+    };
+    let bar = Rect::new(TEXT_X, bar_y, text_w, BAR_H);
+    let h = bar.bottom() + below;
     Layout {
         icon: Rect::new(PAD, (h - ICON) / 2, ICON, ICON),
         title,
+        device,
         bar,
     }
 }
@@ -84,6 +103,7 @@ pub fn lock_key(key: LockKey, on: bool) -> Osd {
             tr!("osd-lock-off", name = name.as_str())
         },
         meter: None,
+        device: None,
     }
 }
 
@@ -101,7 +121,7 @@ pub fn draw(theme: &Theme, text: &TextRenderer, osd: &Osd, icon: Option<&Canvas>
     let p = &theme.paint();
     let (cs, s) = (p.cs, p.s);
     let px = theme.fonts.size_px;
-    let (w, h) = size(theme.text);
+    let (w, h) = size(theme.text, osd.device.is_some());
     if let Some((style, spec)) = panel::glass(theme) {
         return panel::draw_inked(style, spec, w, h, s, |c| {
             body(c, p, text, px, theme.text, osd, icon, true)
@@ -114,8 +134,8 @@ pub fn draw(theme: &Theme, text: &TextRenderer, osd: &Osd, icon: Option<&Canvas>
     c
 }
 
-/// The icon, the title and the meter, in panel coordinates; `glass` sets
-/// the title in white and adds the percentage.
+/// The icon, the title, the device and the meter, in panel coordinates; `glass` sets
+/// the text in white and adds the percentage.
 #[expect(clippy::too_many_arguments)]
 fn body(
     c: &mut Canvas,
@@ -128,24 +148,29 @@ fn body(
     glass: bool,
 ) {
     let (cs, s) = (p.cs, p.s);
-    let lay = layout(u);
+    let lay = layout(u, osd.device.is_some());
     if let Some(ic) = icon {
         let at = (lay.icon.x * s, lay.icon.y * s);
         let ic = crate::icon::on_canvas_once(ic, c, at, cs.button_text, s);
         c.blit_over(at.0, at.1, &ic);
     }
-    let title_r = if osd.meter.is_some() {
-        lay.title
-    } else {
-        let h = size(u).1;
-        Rect::new(
-            lay.title.x,
-            (h - lay.title.height) / 2,
-            lay.title.width,
-            lay.title.height,
-        )
+    // With no meter the title and device lines sit centred in the panel.
+    let shift = match (osd.meter, lay.device) {
+        (Some(_), _) => 0,
+        (None, device) => {
+            let block = device.map_or(lay.title, |d| d.union(&lay.title));
+            (size(u, device.is_some()).1 - block.height) / 2 - block.y
+        }
+    };
+    let down = |r: Rect| Rect::new(r.x, r.y + shift, r.width, r.height).scaled(s);
+    let title_r = down(lay.title);
+    let ink = if glass { panel::INK } else { cs.button_text };
+    if let (Some(name), Some(r)) = (osd.device.as_deref(), lay.device) {
+        let r = down(r);
+        let name = text.ellipsize(name, r.width, false, px);
+        let pinned = text.pinned(name.lang);
+        put(c, pinned, r, &name.text, false, ink, Align::Left, px, glass);
     }
-    .scaled(s);
     let percent = osd
         .meter
         .filter(|m| glass || m.top > 1.0)
@@ -449,17 +474,19 @@ mod tests {
         let osd = Osd {
             title: "Volume".into(),
             meter: Some(Meter::new(1.0, true)),
+            device: None,
         };
         let c = draw(&theme, &text, &osd, None);
         assert_eq!(c.get(0, 0), cs.button_face.argb());
         assert_eq!(c.get(1, 1), cs.button_hilight.argb());
         assert_eq!(c.get(W - 1, H - 1), cs.button_dk_shadow.argb());
-        let bar = layout(TextUnits::ONE).bar;
+        let bar = layout(TextUnits::ONE, false).bar;
         assert_eq!(c.get(bar.x, bar.y), cs.button_shadow.argb());
         assert_eq!(c.get(bar.x + 4, bar.y + 8), cs.hilight.argb());
         let muted = Osd {
             title: "Muted".into(),
             meter: Some(Meter::new(1.0, false)),
+            device: None,
         };
         let c = draw(&theme, &text, &muted, None);
         assert_eq!(c.get(bar.x + 4, bar.y + 8), cs.gray_text.argb());
@@ -468,6 +495,7 @@ mod tests {
         let long = Osd {
             title: "A media player with an extremely long identity string".repeat(4),
             meter: None,
+            device: None,
         };
         let c = draw(&theme, &text, &long, None);
         assert_eq!((c.width, c.height), (W as u32, H as u32));
@@ -485,8 +513,9 @@ mod tests {
                 top,
                 ..Meter::new(0.75, true)
             }),
+            device: None,
         };
-        let lay = layout(TextUnits::ONE);
+        let lay = layout(TextUnits::ONE, false);
         let inked = |c: &Canvas| {
             let t = lay.title;
             (t.right() - 30..t.right())
@@ -514,11 +543,12 @@ mod tests {
             let osd = Osd {
                 title: title.into(),
                 meter,
+                device: None,
             };
             draw(&theme, &text, &osd, None)
         };
         let m = panel::margin(&theme);
-        let lay = layout(TextUnits::ONE);
+        let lay = layout(TextUnits::ONE, false);
         let meter = |enabled| Some(Meter::new(0.5, enabled));
         let c = draw_one("Volume", meter(true));
         assert_eq!(
@@ -562,7 +592,150 @@ mod tests {
         assert_eq!(lock_key(LockKey::Num, true).meter, None);
     }
 
+    const LONG_DEVICE: &str = "Bluetooth Headphones WH-1000XM4 Hands-Free Headset Unit";
+
+    fn with_device(title: &str, meter: Option<Meter>, device: &str) -> Osd {
+        Osd {
+            title: title.into(),
+            meter,
+            device: Some(device.into()),
+        }
+    }
+
+    #[test]
+    fn a_device_line_fits_between_the_title_and_the_bar_in_the_same_72_px() {
+        let lay = layout(TextUnits::ONE, true);
+        assert_eq!(lay.title, Rect::new(56, 10, 192, 13));
+        assert_eq!(lay.device, Some(Rect::new(56, 25, 192, 13)));
+        assert_eq!(lay.bar, Rect::new(56, 44, 192, BAR_H));
+        assert_eq!(size(TextUnits::ONE, true), (W, H));
+        assert_eq!(lay.icon.y, (H - ICON) / 2);
+        let u = Theme::default().with_text_size(200).text;
+        let lay = layout(u, true);
+        assert_eq!(lay.device, Some(Rect::new(56, 38, 384, 26)));
+        assert_eq!(size(u, true), (452, 98));
+    }
+
+    #[test]
+    fn the_device_name_is_written_under_the_title_and_a_long_one_ends_in_dots() {
+        let theme = Theme::default();
+        let cs = &theme.colors;
+        let text = TextRenderer::load(&FontConfig::default());
+        let ink = cs.button_text.argb();
+        let lay = layout(TextUnits::ONE, true);
+        let device = lay.device.unwrap();
+        let short = draw(
+            &theme,
+            &text,
+            &with_device("Volume", Some(Meter::new(0.5, true)), "Speakers"),
+            None,
+        );
+        assert_eq!((short.width, short.height), (W as u32, H as u32));
+        assert!(any_px(&short, device, |p| p == ink), "the device's name");
+        let right_half = Rect::new(
+            device.x + device.width / 2,
+            device.y,
+            device.width / 2,
+            device.height,
+        );
+        assert!(
+            !any_px(&short, right_half, |p| p == ink),
+            "a short name ends early"
+        );
+        let long = draw(
+            &theme,
+            &text,
+            &with_device("Volume", Some(Meter::new(0.5, true)), LONG_DEVICE),
+            None,
+        );
+        let px = theme.fonts.size_px;
+        let cut = text.ellipsize(LONG_DEVICE, device.width, false, px);
+        assert!(cut.text.ends_with("..."), "{}", cut.text);
+        let past = Rect::new(device.right(), device.y, W - device.right(), device.height);
+        assert!(
+            !any_px(&long, past, |p| p == ink),
+            "nothing past the text column"
+        );
+        assert_eq!(long.get(W - 1, H - 1), cs.button_dk_shadow.argb());
+        assert_eq!(long.get(lay.bar.x, lay.bar.y), cs.button_shadow.argb());
+    }
+
+    #[test]
+    fn without_a_meter_the_title_and_device_lines_sit_centred() {
+        let theme = Theme::default();
+        let ink = theme.colors.button_text.argb();
+        let text = TextRenderer::load(&FontConfig::default());
+        let c = draw(
+            &theme,
+            &text,
+            &with_device("Microphone muted", None, "Built-in Microphone"),
+            None,
+        );
+        let rows: Vec<i32> = (0..H)
+            .filter(|&y| (TEXT_X..W - PAD).any(|x| c.get(x, y) == ink))
+            .collect();
+        let (top, bottom) = (rows[0], *rows.last().unwrap());
+        assert!(
+            top >= 22 && bottom < 22 + 28,
+            "ink rows {top}..={bottom} in 22..50"
+        );
+        assert!(
+            (top - (H - 1 - bottom)).abs() <= 3,
+            "about as much room above as below: {top}, {bottom}"
+        );
+    }
+
+    #[test]
+    fn under_glass_the_device_name_is_white() {
+        let theme = crate::interfaces::theme_for(crate::interface::Interface::Glass);
+        let text = TextRenderer::load(&FontConfig::default());
+        let c = draw(
+            &theme,
+            &text,
+            &with_device("Volume", Some(Meter::new(0.5, true)), "Speakers"),
+            None,
+        );
+        let m = panel::margin(&theme);
+        let d = layout(TextUnits::ONE, true).device.unwrap();
+        let d = Rect::new(d.x + m.left, d.y + m.top, d.width, d.height);
+        assert!(any_px(&c, d, |p| p == 0xFFFF_FFFF));
+    }
+
     use crate::pins::fnv;
+
+    #[test]
+    fn device_panels_pin_in_every_interface_at_scale_1_and_2() {
+        use crate::interface::Interface;
+        crate::pins::fonts();
+        let panels = [
+            (
+                "volume",
+                with_device("Volume", Some(Meter::new(0.45, true)), "Speakers"),
+            ),
+            (
+                "muted",
+                with_device("Muted", Some(Meter::new(0.45, false)), LONG_DEVICE),
+            ),
+            (
+                "mic",
+                with_device("Microphone muted", None, "Built-in Microphone"),
+            ),
+        ];
+        let mut got = Vec::new();
+        for look in [Interface::Classic, Interface::Blue, Interface::Glass] {
+            for scale in [1, 2] {
+                let theme = crate::interfaces::theme_for(look).scaled(scale);
+                let text = TextRenderer::load(&theme.fonts);
+                for (name, osd) in &panels {
+                    got.push((
+                        format!("{look:?} {scale} {name}"),
+                        fnv(&draw(&theme, &text, osd, None)),
+                    ));
+                }
+            }
+        }
+        crate::pins::check("controls/osd_device", &got);
+    }
 
     #[test]
     fn lock_key_panels_pin_in_every_interface_at_scale_1_and_2() {
@@ -590,6 +763,7 @@ mod tests {
         let osd = Osd {
             title: "Volume".into(),
             meter: Some(Meter::new(0.45, true)),
+            device: None,
         };
         crate::raster::write_preview(&draw(&theme, &text, &osd, None), "osd-preview.png");
     }
@@ -641,11 +815,11 @@ mod tests {
     #[test]
     fn at_200_percent_text_the_title_rows_and_text_columns_double_and_the_bars_keep_their_size() {
         let u = Theme::default().with_text_size(200).text;
-        assert_eq!(size(TextUnits::ONE), (W, H));
-        let lay = layout(u);
+        assert_eq!(size(TextUnits::ONE, false), (W, H));
+        let lay = layout(u, false);
         assert_eq!(lay.title, Rect::new(56, 16, 384, 26));
         assert_eq!(lay.bar, Rect::new(56, 49, 384, BAR_H));
-        assert_eq!(size(u), (452, 85));
+        assert_eq!(size(u, false), (452, 85));
         assert_eq!(lay.icon.y, (85 - ICON) / 2, "the icon stays centred");
         assert_eq!(
             lines_size(2, u),
@@ -674,9 +848,22 @@ mod tests {
                     let volume = Osd {
                         title: "Volume gypsy".into(),
                         meter: Some(Meter::new(1.0, true)),
+                        device: None,
                     };
                     let ((), cuts) = crate::pins::clipped_ink(|| {
                         draw(&theme, &text, &volume, None);
+                        draw(
+                            &theme,
+                            &text,
+                            &with_device("Volume", Some(Meter::new(1.0, true)), "Speakers gypsy"),
+                            None,
+                        );
+                        draw(
+                            &theme,
+                            &text,
+                            &with_device("Microphone on", None, "Mic gypsy"),
+                            None,
+                        );
                         draw_lock_key(&theme, &text, LockKey::Caps, true);
                         draw_lines(&theme, &text, &three());
                     });
@@ -708,6 +895,7 @@ mod tests {
                 let volume = Osd {
                     title: "Volume".into(),
                     meter: Some(Meter::new(1.0, true)),
+                    device: None,
                 };
                 let key = format!("{look:?}@{scale}");
                 got.push((
@@ -828,6 +1016,7 @@ mod tests {
         let osd = Osd {
             title: "Volume".into(),
             meter: Some(Meter::new(0.5, true)),
+            device: None,
         };
         let mut got = Vec::new();
         for (name, base) in dark_themes() {

@@ -31,8 +31,11 @@ const METADATA: &str = "PipeWire:Interface:Metadata";
 const DEVICE: &str = "PipeWire:Interface:Device";
 const CLIENT: &str = "PipeWire:Interface:Client";
 
-/// The characters kept of a program's or a stream's name, which any client of the server sets.
+/// The characters kept of a program's, a stream's or a device's name, which any client of the server sets.
 pub const NAME_MAX: usize = 128;
+
+/// The `node.name` of reprise-rdp's "Remote client" sink, the default while a remote viewer listens.
+pub const REMOTE_SINK: &str = "reprise-remote-client";
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Device {
@@ -414,6 +417,16 @@ fn number(v: &Value) -> Option<u32> {
 }
 
 impl Snapshot {
+    /// The output the sound programs show as the default: the sink `default_sink` names, else the first.
+    pub fn default_output(&self) -> Option<&Device> {
+        named_or_first(&self.sinks, self.default_sink.as_deref())
+    }
+
+    /// The input the sound programs show as the default: the source `default_source` names, else the first.
+    pub fn default_input(&self) -> Option<&Device> {
+        named_or_first(&self.sources, self.default_source.as_deref())
+    }
+
     pub fn node(&self, id: u32) -> Option<(&Channels, Option<Route>)> {
         let device = self.sinks.iter().chain(&self.sources).find(|d| d.id == id);
         if let Some(d) = device {
@@ -504,13 +517,20 @@ fn merge_metadata(dst: &mut Value, src: &Value) {
     }
 }
 
+fn named_or_first<'a>(list: &'a [Device], name: Option<&str>) -> Option<&'a Device> {
+    name.and_then(|n| list.iter().find(|d| d.name == n))
+        .or_else(|| list.first())
+}
+
 fn device(id: u32, object: &Value) -> Device {
     let props = &object["info"]["props"];
     let name = props["node.name"].as_str().unwrap_or_default();
     let label = ["node.description", "node.nick", "node.name"]
         .iter()
-        .find_map(|key| props[*key].as_str().filter(|s| !s.is_empty()))
-        .unwrap_or(name);
+        .filter_map(|key| props[*key].as_str())
+        .map(|s| reprisefs::names::shown_line(s, NAME_MAX))
+        .find(|s| !s.is_empty())
+        .unwrap_or_default();
 
     let audio = &object["info"]["params"]["Props"][0];
     // PipeWire's channel volumes are cubic; wpctl shows and takes the root.
@@ -549,7 +569,7 @@ fn device(id: u32, object: &Value) -> Device {
         id,
         name: name.to_string(),
         serial: serial(&props["object.serial"]),
-        label: label.to_string(),
+        label,
         // A stream that has not negotiated its format reports no channels; its overall volume stands in.
         volume: if channels.levels.is_empty() {
             audio["volume"].as_f64().map_or(0.0, f64::cbrt)
@@ -1812,6 +1832,41 @@ mod tests {
         let snap = store.snapshot();
         assert_eq!(snap.default_source, None, "a null value removes the key");
         assert_eq!(snap.default_sink.as_deref(), Some("auto_null"));
+    }
+
+    #[test]
+    fn a_device_label_is_one_line_without_format_characters_and_capped() {
+        let description = format!("Head\u{202e}phones\n{}", "x".repeat(4 * NAME_MAX));
+        let node = serde_json::json!([{
+            "id": 7,
+            "type": "PipeWire:Interface:Node",
+            "info": { "props": {
+                "media.class": "Audio/Sink",
+                "node.name": "sink",
+                "node.description": description,
+            } }
+        }]);
+        let mut store = Store::new();
+        store.apply(&node);
+        let label = &store.snapshot().sinks[0].label;
+        assert!(label.starts_with("Headphonesxx"), "{label}");
+        assert_eq!(label.chars().count(), NAME_MAX);
+        let blank = serde_json::json!([{
+            "id": 8,
+            "type": "PipeWire:Interface:Node",
+            "info": { "props": {
+                "media.class": "Audio/Sink",
+                "node.name": "blank",
+                "node.description": "\u{200b}",
+            } }
+        }]);
+        store.apply(&blank);
+        let snap = store.snapshot();
+        let blank = snap.sinks.iter().find(|d| d.id == 8).unwrap();
+        assert_eq!(
+            blank.label, "blank",
+            "an invisible description falls back to the name"
+        );
     }
 
     #[test]

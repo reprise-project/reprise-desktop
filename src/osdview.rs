@@ -62,7 +62,11 @@ struct Panel {
 fn describe(r: &Report, boost: bool) -> Option<(Osd, &'static str)> {
     let meter = |fraction: f64, enabled: bool| Some(Meter::new(fraction, enabled));
     Some(match r {
-        Report::Volume { level, muted } => {
+        Report::Volume {
+            level,
+            muted,
+            device,
+        } => {
             let top = if boost || *level > 1.0 {
                 repriseaudio::BOOST_TOP
             } else {
@@ -89,11 +93,12 @@ fn describe(r: &Report, boost: bool) -> Option<(Osd, &'static str)> {
                         top,
                         ..Meter::new(*level, !*muted)
                     }),
+                    device: device.clone(),
                 },
                 icon,
             )
         }
-        Report::Mic { muted } => (
+        Report::Mic { muted, device } => (
             Osd {
                 title: if *muted {
                     tr!("osd-mic-muted")
@@ -101,6 +106,7 @@ fn describe(r: &Report, boost: bool) -> Option<(Osd, &'static str)> {
                     tr!("osd-mic-on")
                 },
                 meter: None,
+                device: device.clone(),
             },
             if *muted {
                 "microphone-sensitivity-muted"
@@ -112,6 +118,7 @@ fn describe(r: &Report, boost: bool) -> Option<(Osd, &'static str)> {
             Osd {
                 title: tr!("osd-keyboard-backlight"),
                 meter: meter(*level, true),
+                device: None,
             },
             "keyboard-brightness",
         ),
@@ -126,6 +133,7 @@ fn describe(r: &Report, boost: bool) -> Option<(Osd, &'static str)> {
                 Osd {
                     title: tr!("osd-player", name = name.as_str(), verb = verb),
                     meter: None,
+                    device: None,
                 },
                 "multimedia-player",
             )
@@ -138,6 +146,7 @@ fn describe(r: &Report, boost: bool) -> Option<(Osd, &'static str)> {
                     (false, _) => tr!("osd-wireless-off"),
                 },
                 meter: None,
+                device: None,
             },
             "network-wireless",
         ),
@@ -145,6 +154,7 @@ fn describe(r: &Report, boost: bool) -> Option<(Osd, &'static str)> {
             Osd {
                 title: switched.title(),
                 meter: None,
+                device: None,
             },
             "preferences-desktop-accessibility",
         ),
@@ -156,6 +166,7 @@ fn describe(r: &Report, boost: bool) -> Option<(Osd, &'static str)> {
                     tr!("osd-touchpad-off")
                 },
                 meter: None,
+                device: None,
             },
             "input-touchpad",
         ),
@@ -167,6 +178,7 @@ fn describe(r: &Report, boost: bool) -> Option<(Osd, &'static str)> {
                     Mode::Killed => reprisekit::kit_tr!("airplane-killed"),
                 },
                 meter: None,
+                device: None,
             },
             if mode.on() {
                 "airplane-mode-symbolic"
@@ -182,6 +194,7 @@ fn describe(r: &Report, boost: bool) -> Option<(Osd, &'static str)> {
                     tr!("osd-rotation-off")
                 },
                 meter: None,
+                device: None,
             },
             if *locked {
                 "rotation-locked-symbolic"
@@ -271,12 +284,12 @@ impl State {
                     .unwrap_or_else(|| reprisekit::icon::fallback(&theme, 32 * scale));
                 (
                     osd::draw(&theme, text, &osd, Some(&icon)),
-                    osd::size(theme.text),
+                    osd::size(theme.text, osd.device.is_some()),
                 )
             }
             Shown::LockKey(key, on) => (
                 osd::draw_lock_key(&theme, text, *key, *on),
-                osd::size(theme.text),
+                osd::size(theme.text, false),
             ),
             Shown::Lines(value) => {
                 let lines = self.displays.lines(*value);
@@ -391,11 +404,12 @@ mod tests {
     use reprisebus::airplane::WifiTurn;
 
     #[test]
-    fn a_muted_sink_greys_the_meter_and_says_so() {
+    fn a_muted_sink_greys_the_meter_says_so_and_names_the_device() {
         let (osd, icon) = describe(
             &Report::Volume {
                 level: 0.4,
                 muted: true,
+                device: Some("Speakers".into()),
             },
             false,
         )
@@ -403,6 +417,7 @@ mod tests {
         assert_eq!(osd.title, "Muted");
         assert_eq!(icon, "audio-volume-muted");
         assert_eq!(osd.meter, Some(Meter::new(0.4, false)));
+        assert_eq!(osd.device.as_deref(), Some("Speakers"));
     }
 
     #[test]
@@ -411,6 +426,7 @@ mod tests {
             &Report::Volume {
                 level: 1.2,
                 muted: false,
+                device: None,
             },
             true,
         )
@@ -432,6 +448,7 @@ mod tests {
                 &Report::Volume {
                     level,
                     muted: false,
+                    device: None,
                 },
                 false,
             )
@@ -459,12 +476,17 @@ mod tests {
     }
 
     #[test]
-    fn the_mic_says_which_way_it_went_and_shows_no_meter() {
-        let (osd, icon) = describe(&Report::Mic { muted: true }, false).unwrap();
+    fn the_mic_says_which_way_it_went_and_names_its_device_without_a_meter() {
+        let mic = |muted| Report::Mic {
+            muted,
+            device: Some("Built-in Microphone".into()),
+        };
+        let (osd, icon) = describe(&mic(true), false).unwrap();
         assert_eq!(osd.title, "Microphone muted");
         assert_eq!(osd.meter, None);
+        assert_eq!(osd.device.as_deref(), Some("Built-in Microphone"));
         assert_eq!(icon, "microphone-sensitivity-muted");
-        let (osd, icon) = describe(&Report::Mic { muted: false }, false).unwrap();
+        let (osd, icon) = describe(&mic(false), false).unwrap();
         assert_eq!(osd.title, "Microphone on");
         assert_eq!(osd.meter, None);
         assert_eq!(icon, "microphone-sensitivity-high");

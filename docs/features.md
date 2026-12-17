@@ -124,7 +124,7 @@ Other tools: magnifier from 1x to 8x (`Super+=` and `Super+-`; Magnifier under A
 
 Built on PipeWire, NetworkManager, BlueZ, UPower and systemd-logind:
 
-- **Audio.** Tray volume mixer per app, Volume Control (balance, bass, treble) and XDG event sounds (`[sounds] events`).
+- **Audio.** Tray volume mixer per app, Volume Control (balance, bass, treble) and XDG event sounds (`[sounds] events`). The volume and mic panels name the device, and the volume panel pops up when the default output moves to another device.
 - **Network.** Wi-Fi, wired, WireGuard, OpenVPN, hotspots, speed meter, airplane mode and manual/PAC proxy settings.
 - **Bluetooth and phone.** Pairing, device batteries, file receive and KDE Connect tray integration (battery, ring, send files).
 - **Storage.** Auto-mount (including encrypted drives), MTP/PTP portable devices, Thunderbolt/USB4 authorization, gvfs network shares (`smb://`, `\\server\share`), read-only `.iso`/`.img` mounting and [Disk Usage](programs.md#disk-usage).
