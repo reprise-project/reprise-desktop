@@ -78,12 +78,36 @@ pub fn pattern_keeps(pattern: &str, name: &str) -> bool {
         .any(|p| p == "*.*" || crate::glob::matches(p, name))
 }
 
-/// `txt` for `*.txt`: the extension of a pattern that is one `*.ext` glob. None for `*.*`, `*`
-/// and a pattern of several globs.
-pub fn pattern_ext(pattern: &str) -> Option<&str> {
-    let ext = pattern.trim().strip_prefix("*.")?;
-    let plain = !ext.is_empty() && !ext.contains(['*', '?', ';', '.', '[', ' ']);
-    plain.then_some(ext)
+/// `txt` for `*.txt`, `html` for `*.html;*.htm` or `*.[hH][tT][mM][lL]`: the extension of the
+/// pattern's first glob that is one plain `*.ext`, a letter's two cases in brackets read as the
+/// lower one. None when no glob is (`*.*`, `*`, `*.tar.gz`).
+pub fn pattern_ext(pattern: &str) -> Option<String> {
+    pattern.split(';').find_map(glob_ext)
+}
+
+fn glob_ext(glob: &str) -> Option<String> {
+    let mut rest = glob.trim().strip_prefix("*.")?;
+    let mut ext = String::new();
+    while let Some(c) = rest.chars().next() {
+        rest = &rest[c.len_utf8()..];
+        match c {
+            '[' => {
+                let (class, after) = rest.split_once(']')?;
+                let mut cs = class.chars();
+                let (Some(a), Some(b), None) = (cs.next(), cs.next(), cs.next()) else {
+                    return None;
+                };
+                if a == b || !a.to_lowercase().eq(b.to_lowercase()) {
+                    return None;
+                }
+                ext.extend(a.to_lowercase());
+                rest = after;
+            }
+            '*' | '?' | ']' | '.' | ' ' => return None,
+            c => ext.push(c),
+        }
+    }
+    (!ext.is_empty()).then_some(ext)
 }
 
 /// A Look in row above the pinned folders; the one whose `id` is the folder shown is picked.
@@ -515,6 +539,8 @@ pub struct FileDlg {
     /// Extensions a Files of type change took off File name, newest last: a row picked again
     /// puts the user's spelling back (`.jpeg` stays `.jpeg`).
     left_exts: Vec<String>,
+    /// [`FileDlg::set_type_patterns`].
+    type_patterns: Vec<String>,
     /// The client size the host's window has now, no narrower than
     /// `min_client`; see `set_size`.
     size: (i32, i32),
@@ -718,6 +744,7 @@ impl FileDlg {
             extra_types: None,
             name_seen: String::new(),
             left_exts: Vec::new(),
+            type_patterns: Vec::new(),
             size: CLIENT,
             typed: String::new(),
             wildcard: None,
@@ -1509,11 +1536,21 @@ impl FileDlg {
         self.wildcard.as_deref()
     }
 
-    /// The picked Files of type row's `type_pattern`, owned so a host's
-    /// keep can hold it while it lists into the dialog.
+    /// The picked Files of type row's pattern ([`FileDlg::set_type_patterns`], else its label's
+    /// `type_pattern`), owned so a host's keep can hold it while it lists into the dialog.
     pub fn picked_pattern(&self) -> Option<String> {
-        let label = self.fields.filters.get(self.filetype.selected)?;
+        let i = self.filetype.selected;
+        if let Some(p) = self.type_patterns.get(i) {
+            return (!p.is_empty()).then(|| p.clone());
+        }
+        let label = self.fields.filters.get(i)?;
         type_pattern(label).map(str::to_string)
+    }
+
+    /// Each Files of type row's `;`-separated globs, for rows whose labels name none (a portal
+    /// caller's filters); an empty one has no globs.
+    pub fn set_type_patterns(&mut self, patterns: Vec<String>) {
+        self.type_patterns = patterns;
     }
 
     fn crumb_icon(&self) -> Option<&Canvas> {
@@ -1596,8 +1633,7 @@ impl FileDlg {
         let Some(pattern) = self.picked_pattern() else {
             return;
         };
-        let ext = pattern.split(';').next().and_then(pattern_ext);
-        let (Some(ext), Some(_)) = (ext, self.row_naming(&name)) else {
+        let (Some(ext), Some(_)) = (pattern_ext(&pattern), self.row_naming(&name)) else {
             return;
         };
         let Some((stem, old)) = name.rsplit_once('.') else {
@@ -1612,7 +1648,7 @@ impl FileDlg {
         let old = old.to_string();
         self.left_exts.retain(|e| *e != old);
         self.left_exts.push(old);
-        let renamed = format!("{stem}.{}", back.as_deref().unwrap_or(ext));
+        let renamed = format!("{stem}.{}", back.unwrap_or(ext));
         self.filename.set_selected(&renamed);
         self.typed = renamed;
     }
@@ -1623,8 +1659,8 @@ impl FileDlg {
     }
 
     /// The path Save writes for `picked`, the file a typed name resolved to: with the picked
-    /// type's extension added when the name has none, File name is not quoted and the type has
-    /// one extension ([`pattern_ext`]).
+    /// type's extension ([`pattern_ext`]) added when the name has none and File name is not
+    /// quoted.
     pub fn with_type_ext(&self, picked: std::path::PathBuf) -> std::path::PathBuf {
         let pattern = self.picked_pattern();
         let ext = pattern.as_deref().and_then(pattern_ext);

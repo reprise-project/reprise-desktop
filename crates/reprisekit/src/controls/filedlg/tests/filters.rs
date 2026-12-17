@@ -204,12 +204,20 @@ fn picking_another_filter_says_so() {
 }
 
 #[test]
-fn a_pattern_of_one_glob_gives_its_extension() {
-    assert_eq!(pattern_ext("*.txt"), Some("txt"));
-    assert_eq!(pattern_ext("*.*"), None);
-    assert_eq!(pattern_ext("*"), None);
-    assert_eq!(pattern_ext("*.jpg;*.jpeg"), None);
-    assert_eq!(pattern_ext("*.tar.gz"), None);
+fn a_pattern_gives_its_first_plain_globs_extension() {
+    let ext = |p: &str| pattern_ext(p);
+    assert_eq!(ext("*.txt").as_deref(), Some("txt"));
+    assert_eq!(ext("*.*"), None);
+    assert_eq!(ext("*"), None);
+    assert_eq!(ext("*.tar.gz"), None);
+    assert_eq!(ext("*.html;*.htm").as_deref(), Some("html"));
+    assert_eq!(ext("*;*.*;*.htm").as_deref(), Some("htm"));
+    assert_eq!(ext("*.[hH][tT][mM][lL]").as_deref(), Some("html"));
+    assert_eq!(
+        ext("*.[ch]"),
+        None,
+        "a class of two letters names no one extension"
+    );
 }
 
 #[test]
@@ -242,6 +250,42 @@ fn save_adds_the_types_extension_to_a_bare_unquoted_name() {
         d.with_type_ext(picked("notes")),
         picked("notes"),
         "All Files adds nothing"
+    );
+}
+
+#[test]
+fn save_adds_the_first_extension_of_a_type_with_several_globs() {
+    use std::path::PathBuf;
+    let mut d = FileDlg::new(
+        Fields {
+            title: "Save As".into(),
+            accept_label: "Save".into(),
+            filters: vec![
+                "Web Page (*.html;*.htm)".into(),
+                "Web Page, complete".into(),
+            ],
+            mode: DlgMode::Save,
+            multiple: false,
+        },
+        vec![],
+    );
+    let picked = |name: &str| PathBuf::from("/home/u").join(name);
+    d.set_file_name("page");
+    assert_eq!(d.with_type_ext(picked("page")), picked("page.html"));
+    d.set_type_patterns(vec![
+        String::new(),
+        "*.[hH][tT][mM];*.[hH][tT][mM][lL]".into(),
+    ]);
+    assert_eq!(
+        d.with_type_ext(picked("page")),
+        picked("page"),
+        "a row the host gave no globs adds nothing"
+    );
+    d.set_filter(1);
+    assert_eq!(
+        d.with_type_ext(picked("page")),
+        picked("page.htm"),
+        "a host's globs stand for a label without them"
     );
 }
 
