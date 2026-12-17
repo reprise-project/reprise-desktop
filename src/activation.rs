@@ -196,7 +196,7 @@ impl KeyboardTurn {
     }
 
     /// The enter that started `client`'s turn, when the turn is its.
-    fn since(&self, client: Option<&ClientId>) -> Option<Serial> {
+    pub(crate) fn since(&self, client: Option<&ClientId>) -> Option<Serial> {
         (self.0.as_ref())
             .filter(|(held, _)| Some(held) == client)
             .map(|(_, s)| *s)
@@ -529,6 +529,12 @@ impl LastPress {
         };
         t.menu = true;
         true
+    }
+
+    /// Whether `client` heard the press still current, on `since` or a later serial.
+    pub fn heard_since(&self, client: &ClientId, since: Serial) -> bool {
+        (self.press.as_ref())
+            .is_some_and(|p| &p.client == client && p.serial.is_no_older_than(&since))
     }
 
     /// Whether `client` heard the press still current within [`PICK_GRACE`] before `now`, and
@@ -940,7 +946,7 @@ impl State {
     }
 
     /// The client whose surface has the keyboard.
-    fn keyboard_client(&self) -> Option<ClientId> {
+    pub(crate) fn keyboard_client(&self) -> Option<ClientId> {
         (self.seat.get_keyboard())
             .and_then(|k| k.current_focus())
             .and_then(|s| s.client())

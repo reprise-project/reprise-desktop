@@ -388,6 +388,11 @@ impl XdgShellHandler for State {
         if crate::layer::under_console_lock(self, &root) {
             return;
         }
+        if self.prompt_bars_menu(&root) {
+            log::debug!("popup grab refused: a prompt of another program has the keyboard");
+            surface.send_popup_done();
+            return;
+        }
         if !self.popup_grab_heard(&root, serial) {
             log::debug!("popup grab refused: its client holds no input under {serial:?}");
             surface.send_popup_done();
@@ -426,11 +431,16 @@ impl XdgShellHandler for State {
 
 impl State {
     /// Give a popup's `grab` (asked for with `serial`) the keyboard and the pointer, unless another
-    /// grab holds them, the desktop is locked or the popup is under the console's lock.
+    /// grab holds them, the desktop is locked, the popup is under the console's lock or a prompt
+    /// of another program has the keyboard ([`State::prompt_bars_menu`]).
     pub fn set_popup_grab(&mut self, mut grab: PopupGrab<State>, serial: Serial) {
-        let console =
-            (grab.current_grab()).is_some_and(|s| crate::layer::under_console_lock(self, &s));
-        if self.desktop_locked() || console {
+        let (console, prompt) = (grab.current_grab()).map_or((false, false), |s| {
+            (
+                crate::layer::under_console_lock(self, &s),
+                self.prompt_bars_menu(&s),
+            )
+        });
+        if self.desktop_locked() || console || prompt {
             grab.ungrab(PopupUngrabStrategy::All);
             return;
         }
