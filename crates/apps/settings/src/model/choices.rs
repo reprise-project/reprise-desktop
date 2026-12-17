@@ -416,6 +416,7 @@ pub const POSITIONS: &Choices = &[
     ("stretch", || tr!("choices-positions-stretch")),
     ("tile", || tr!("choices-positions-tile")),
     ("center", || tr!("choices-positions-center")),
+    ("span", || tr!("choices-positions-span")),
 ];
 
 /// Settings > Background's desktop water styles; unchecked is "off".

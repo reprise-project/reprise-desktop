@@ -54,7 +54,7 @@ The desktop shows Documents, Computer, Home, Recycle Bin and `~/Desktop` (known 
 
 File dialogs remember folder, view, sort, size and position per app, update live, support band selection and keys (`F5`, `Ctrl+H`, `Alt+arrows`, `Ctrl+Shift+N`, `F2`, `Delete`), and share GTK bookmarks via Pin to Places. Under Glass they wear Explorer's shell: Back and Forward with the recent places, the crumbs (`Alt+D` or `F4` types a path), a search that narrows the folder shown (`Ctrl+E`), Organize, New folder and Views, and a navigation pane of places, pinned folders and drives, where a dropped folder is pinned.
 
-Wallpapers support fill, fit, stretch, tile, centre, slideshows, per-desktop images, per-monitor images, water ripples and fluid styles (`ink`, `glow`, `sparks`, `neon`). Screen savers include Blank, Starfield, Mystify, Logo and Photos.
+Wallpapers support fill, fit, stretch, tile, centre, span (one picture across every screen), slideshows, per-desktop images, per-monitor images, water ripples and fluid styles (`ink`, `glow`, `sparks`, `neon`). Screen savers include Blank, Starfield, Mystify, Logo and Photos.
 
 ## Clipboard, emoji and screenshots
 

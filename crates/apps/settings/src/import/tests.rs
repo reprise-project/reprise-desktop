@@ -533,7 +533,7 @@ fn a_wallpaper_package_shows_its_largest_picture() {
 fn gnome_picture_options_map_to_the_positions_alike() {
     for (options, position) in [
         ("zoom", "fill"),
-        ("spanned", "fill"),
+        ("spanned", "span"),
         ("scaled", "fit"),
         ("stretched", "stretch"),
         ("centered", "center"),

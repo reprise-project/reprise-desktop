@@ -134,7 +134,7 @@ fn output_wallpaper(
             let parsed = reprisekit::wallpaper::Position::parse(p);
             if parsed.is_none() {
                 log::warn!(
-                    "config: outputs.{}.wallpaper_position {p:?} is not fill, fit, stretch, tile or center",
+                    "config: outputs.{}.wallpaper_position {p:?} is not fill, fit, stretch, tile, center or span",
                     o.name
                 );
             }
@@ -847,7 +847,7 @@ impl Config {
                 cfg.wallpaper.position =
                     reprisekit::wallpaper::Position::parse(&p).ok_or_else(|| {
                         format!(
-                            "wallpaper.position {p:?} is not fill, fit, stretch, tile or center"
+                            "wallpaper.position {p:?} is not fill, fit, stretch, tile, center or span"
                         )
                     })?;
             }

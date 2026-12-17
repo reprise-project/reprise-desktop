@@ -57,8 +57,8 @@ pub fn limited<R: std::io::BufRead + std::io::Seek>(
     Ok(img)
 }
 
-/// The part of a picture the outputs can show. `w` x `h` is the largest output in buffer pixels
-/// for Stretch, Fill and Fit, and in layout pixels for Center and Tile.
+/// The part of a picture the outputs can show: `w` x `h` in buffer pixels (the largest output, or
+/// for Span the box at its largest scale), in layout pixels for Center and Tile.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Cut {
     pub position: Position,
@@ -157,7 +157,7 @@ pub struct Loaded {
 }
 
 /// Decode `path` (JPEG, PNG, BMP, JPEG XL or AVIF) to a premultiplied canvas reduced to `cut`
-/// (see `reduce`), or None with a log line. Under a Stretch, Fill or Fit cut a JPEG decodes at the
+/// (see `reduce`), or None with a log line. Under a Stretch, Fill, Fit or Span cut a JPEG decodes at the
 /// smallest DCT scale covering it; Center and Tile show pixels 1:1, so they decode at full size.
 pub fn load(path: &Path, cut: Option<Cut>, wanted: Wanted) -> Option<Loaded> {
     load_with(path, cut, &Helper::INSTALLED, wanted)
@@ -181,7 +181,7 @@ fn decoded_for(path: &Path, cut: Option<Cut>, helper: &Helper, wanted: Wanted) -
         Some(c) if c.position == Position::Stretch => {
             jpeg_scaled(path, |_, _| (c.w, c.h)).or_else(full)
         }
-        Some(c) if matches!(c.position, Position::Fill | Position::Fit) => {
+        Some(c) if matches!(c.position, Position::Fill | Position::Fit | Position::Span) => {
             let cover = |sw, sh| reprisekit::wallpaper::cover_size(sw, sh, c.w, c.h);
             jpeg_scaled(path, cover).or_else(full)
         }
@@ -459,11 +459,11 @@ fn jpeg_scaled(path: &Path, cover: impl FnOnce(u32, u32) -> (u32, u32)) -> Optio
 }
 
 /// Reduce a `sw` x `sh` picture (premultiplied ARGB via `px`) to `cut`: Stretch box-downscales,
-/// Fill and Fit box-downscale evenly to cover it, Tile keeps the top-left, Center keeps the middle,
+/// Fill, Fit and Span box-downscale evenly to cover it, Tile keeps the top-left, Center keeps the middle,
 /// trimming an even count so `compose` centres alike.
 fn reduce(sw: u32, sh: u32, px: impl Fn(u32, u32) -> u32, cut: Option<Cut>) -> Loaded {
     let even = cut
-        .filter(|c| matches!(c.position, Position::Fill | Position::Fit))
+        .filter(|c| matches!(c.position, Position::Fill | Position::Fit | Position::Span))
         .map(|c| reprisekit::wallpaper::cover_size(sw, sh, c.w.max(1), c.h.max(1)))
         .filter(|&(cw, ch)| cw < sw && ch < sh);
     let dim = |size: u32, want: u32| match cut {
@@ -471,7 +471,7 @@ fn reduce(sw: u32, sh: u32, px: impl Fn(u32, u32) -> u32, cut: Option<Cut>) -> L
             let want = want.max(1);
             match c.position {
                 Position::Stretch => (0, size, want),
-                Position::Fill | Position::Fit => (0, size, size),
+                Position::Fill | Position::Fit | Position::Span => (0, size, size),
                 Position::Tile => (0, want, want),
                 Position::Center => {
                     let kept = want + (size - want) % 2;

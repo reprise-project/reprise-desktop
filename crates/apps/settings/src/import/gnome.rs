@@ -226,6 +226,7 @@ pub(super) fn settings(dump: &str) -> Vec<Setting> {
             Some("wallpaper") => "tile",
             Some("stretched") => "stretch",
             Some("scaled") => "fit",
+            Some("spanned") => "span",
             _ => "fill",
         };
         out.push(Setting::Wallpaper { path, position });
