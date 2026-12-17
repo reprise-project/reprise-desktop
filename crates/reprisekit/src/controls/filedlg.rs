@@ -104,7 +104,7 @@ fn glob_ext(glob: &str) -> Option<String> {
                 ext.extend(a.to_lowercase());
                 rest = after;
             }
-            '*' | '?' | ']' | '.' | ' ' => return None,
+            '*' | '?' | ']' | '.' | ' ' | '/' | '\\' => return None,
             c => ext.push(c),
         }
     }
@@ -775,8 +775,8 @@ impl FileDlg {
     }
 
     /// [`FileDlg::set_listing`] for a folder the host lists by last use, newest first (Recent
-    /// Items): it keeps that order until a Details column sorts it, and the next folder sorts as
-    /// the one before it did.
+    /// Items): it keeps that order until a Details column sorts it. The next folder sorts by that
+    /// column, or else as the one before it did.
     pub fn set_listing_by_use(&mut self, folder: Folder) {
         self.land(folder, true);
     }
@@ -819,7 +819,7 @@ impl FileDlg {
         self.shell.set_entries(folder.entries);
         match (by_use, self.used_aside) {
             (true, None) => self.used_aside = self.shell.sort.take(),
-            (false, Some(_)) => self.shell.sort = self.used_aside.take(),
+            (false, Some(_)) => self.shell.sort = self.shell.sort.or(self.used_aside.take()),
             _ => {}
         }
         shellview::sort(&mut self.shell);
