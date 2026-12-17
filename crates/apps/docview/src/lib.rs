@@ -126,7 +126,7 @@ struct Viewer {
     blank: Blank,
     /// Counts opens, so a reply about the last document is dropped.
     generation: u64,
-    /// The document opening came from File > Open: a failure shows in the error box too.
+    /// The document opening came from File > Open or a drop: a failure shows in the error box too.
     from_dialog: bool,
     zoom: Zoom,
     /// The page area's scroller, sized to the page column at the zoom in device px.

@@ -2062,6 +2062,72 @@ fn help_about_opens_the_about_box_and_esc_closes_it() {
     );
 }
 
+fn drop_file(v: &mut Viewer, path: &str, ctx: &mut Ctx) -> Reply {
+    let enter = Event::DragEnter {
+        x: 50,
+        y: 50,
+        offered: repriseapp::Offered {
+            files: true,
+            link: false,
+            text: true,
+        },
+        source: repriseapp::Actions::ALL,
+        action: None,
+        own: false,
+    };
+    let reply = v.event(MAIN, enter, ctx);
+    assert!(
+        matches!(reply.drag_accept, Some(Some(_))),
+        "the drag is taken"
+    );
+    let drop = Event::DragDrop {
+        x: 50,
+        y: 50,
+        data: repriseapp::Dropped::Files(vec![path.into()]),
+        action: repriseapp::DragAction::Copy,
+        source: repriseapp::Actions::ALL,
+        drop: repriseapp::DropId(1),
+    };
+    v.event(MAIN, drop, ctx)
+}
+
+#[test]
+fn a_document_dropped_on_the_window_opens_in_place_of_the_one_shown() {
+    let mut ctx = test_ctx();
+    let mut v = opened(fixture::pages(&[(612, 792); 3]));
+    settle(&mut v, &mut ctx, 1);
+    v.bar.open = Some(0);
+    drop_file(&mut v, "/docs/other.pdf", &mut ctx);
+    assert_eq!(v.bar.open, None, "the drop closes the menu");
+    assert_eq!(v.opening.as_deref(), Some(Path::new("/docs/other.pdf")));
+    let file = fixture::pages(&[(612, 792)]);
+    let out = serve(&file, &[]);
+    v.handle(Msg::Opened {
+        generation: v.generation,
+        doc: Ok(proto::read_opened(&mut out.as_slice()).unwrap().unwrap()),
+        bytes: Some(Arc::new(file)),
+    });
+    assert_eq!(v.title(), tr!("window-title", name = "other.pdf"));
+    assert_eq!(v.page_count(), 1);
+}
+
+#[test]
+fn a_dropped_file_that_is_not_a_document_says_why_in_a_box() {
+    let mut ctx = test_ctx();
+    let mut v = Viewer::new(None);
+    drop_file(&mut v, "/docs/notes.txt", &mut ctx);
+    v.handle(Msg::Opened {
+        generation: v.generation,
+        doc: Err(OpenError::Unreadable("not a PDF".into())),
+        bytes: None,
+    });
+    assert_eq!(
+        v.error.shown().map(|b| b.fields.text.clone()),
+        Some(tr!("unreadable"))
+    );
+    assert_eq!(v.blank_text(), tr!("unreadable"));
+}
+
 mod glass {
     use super::*;
     use reprisekit::controls::commandbar::Hit;
