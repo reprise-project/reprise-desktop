@@ -22,7 +22,7 @@ pub enum Outcome {
     /// The names, and published again; a login manager's session started meanwhile keeps the
     /// target.
     Yields,
-    /// The names, published again and restarted the session target.
+    /// The names, published again and restarted the session target unless nested.
     Takes,
 }
 
@@ -575,22 +575,38 @@ mod tests {
     }
 
     #[test]
-    fn a_login_managers_or_a_nested_session_takes_nothing_back() {
+    fn a_login_managers_session_takes_nothing_back_nested_or_not() {
         let dm = SessionEnv {
             logind_session: Some("7".into()),
             ..tty()
         };
-        assert_eq!(
-            run(&dm, Some("wayland-1"), &mut fake(&[false], &[])),
-            (Outcome::Stays, vec![])
-        );
+        let nested_dm = SessionEnv {
+            parent: vec![("WAYLAND_DISPLAY", "wayland-5".into())],
+            ..dm.clone()
+        };
+        for e in [dm, nested_dm] {
+            assert_eq!(
+                run(&e, Some("wayland-1"), &mut fake(&[false], &[])),
+                (Outcome::Stays, vec![])
+            );
+        }
+    }
+
+    /// It publishes again but leaves the session target, which is its parent's.
+    #[test]
+    fn a_run_nested_in_a_text_login_takes_back_as_that_text_login_would() {
         let nested = SessionEnv {
-            parent: vec![("WAYLAND_DISPLAY", "wayland-1".into())],
+            parent: vec![("WAYLAND_DISPLAY", "wayland-5".into())],
+            defers_user_units: true,
             ..tty()
         };
         assert_eq!(
-            run(&nested, Some("wayland-1"), &mut fake(&[false], &[])),
+            run(&nested, Some("wayland-1"), &mut fake(&[true], &[])),
             (Outcome::Stays, vec![])
+        );
+        assert_eq!(
+            run(&nested, Some("wayland-1"), &mut fake(&[false], &[])),
+            (Outcome::Takes, did(&TAKES[..4]))
         );
     }
 
