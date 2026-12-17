@@ -58,6 +58,13 @@ pub fn opened_type_of_session(record: &str) -> Option<&str> {
         .or_else(|| type_of_session(record))
 }
 
+/// `DESKTOP=` of logind's record of a session: the desktop its login manager started, as the
+/// session file's `DesktopNames` names it.
+pub fn desktop_of_session(record: &str) -> Option<&str> {
+    let desktop = record.lines().find_map(|l| l.strip_prefix("DESKTOP="))?;
+    (!desktop.is_empty()).then_some(desktop)
+}
+
 /// `UID=` of logind's record of a session: the user it belongs to.
 pub fn uid_of_session(record: &str) -> Option<u32> {
     let uid = record.lines().find_map(|l| l.strip_prefix("UID="))?;
@@ -147,6 +154,16 @@ mod tests {
         assert_eq!(opened_of_session(record), Some(10_194_893));
         assert_eq!(type_of_session("TYPE=\n"), None);
         assert_eq!(opened_of_session("UID=1001\n"), None);
+    }
+
+    #[test]
+    fn a_sessions_desktop_is_its_logind_record_desktop_key() {
+        assert_eq!(
+            desktop_of_session("TYPE=wayland\nDESKTOP=reprise\n"),
+            Some("reprise")
+        );
+        assert_eq!(desktop_of_session("TYPE=tty\nDESKTOP=\n"), None);
+        assert_eq!(desktop_of_session("TYPE=tty\n"), None);
     }
 
     #[test]

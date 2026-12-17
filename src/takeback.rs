@@ -52,6 +52,8 @@ pub trait World {
     fn retake_names(&mut self);
     /// Write `owner`'s GTK portal theme drop-in, reloading the user manager when it changed.
     fn retheme(&mut self, owner: &SessionEnv);
+    /// Whether another desktop of the user runs ([`crate::spawn::other_desktop_runs`]).
+    fn desktop_beside(&self) -> bool;
     fn run(&mut self, argv: &[String]);
 }
 
@@ -98,7 +100,7 @@ pub fn take_back(
     if let Some(unset) = crate::spawn::unset_unpublished(&owner) {
         w.run(&unset);
     }
-    let mut cmds = crate::spawn::begin_commands(&owner).into_iter();
+    let mut cmds = crate::spawn::begin_commands(&owner, || w.desktop_beside()).into_iter();
     // The publish comes first; a session that started since then publishes after it.
     cmds.by_ref().take(1).for_each(|argv| w.run(&argv));
     if w.gives_way(GivesWay::LoginManager) {
@@ -131,9 +133,17 @@ enum Msg {
     /// The compositor of another of the user's Reprise sessions took or holds the tray's name.
     Holder {
         pidfd: OwnedFd,
-        displays: Vec<String>,
+        holder: Holder,
     },
     Done(Outcome),
+}
+
+/// Another Reprise session whose compositor holds the tray's name.
+#[derive(Clone, Debug, Default)]
+struct Holder {
+    displays: Vec<String>,
+    /// Its logind session.
+    session: Option<String>,
 }
 
 /// The worker in flight, which [`finish`] waits for.
@@ -161,7 +171,7 @@ pub fn setup(state: &mut State) -> Begun {
     let ours = tx.clone();
     // The begin counts as the first worker.
     let (mut running, mut again) = (true, false);
-    let mut holder: Vec<String> = Vec::new();
+    let mut holder = Holder::default();
     let inserted = state.handle.insert_source(rx, move |event, _, state| {
         let channel::Event::Msg(msg) = event else {
             return;
@@ -169,9 +179,10 @@ pub fn setup(state: &mut State) -> Begun {
         match msg {
             Msg::Ended if running => again = true,
             Msg::Ended => running = start(state, &ours, &holder),
-            Msg::Holder { pidfd, displays } => {
+            Msg::Holder { pidfd, holder: h } => {
+                let displays = &h.displays;
                 log::info!("takeback: another Reprise session holds the tray on {displays:?}");
-                holder = displays;
+                holder = h;
                 let ended = ours.clone();
                 let exit = Generic::new(pidfd, Interest::READ, Mode::Level);
                 let watched = state.handle.insert_source(exit, move |_, _, _| {
@@ -220,6 +231,9 @@ pub fn finish() {
 struct Live {
     theme: String,
     tray: Option<async_channel::Sender<crate::tray::TrayCommand>>,
+    session_id: Option<String>,
+    /// The session of the holder given way to, which may not have closed yet.
+    given_way: Option<String>,
 }
 
 impl World for Live {
@@ -268,21 +282,27 @@ impl World for Live {
         }
     }
 
+    fn desktop_beside(&self) -> bool {
+        crate::spawn::other_desktop_runs(self.session_id.as_deref(), self.given_way.as_deref())
+    }
+
     fn run(&mut self, argv: &[String]) {
         crate::spawn::run_to_end(argv);
     }
 }
 
 /// Whether the worker thread started.
-fn start(state: &State, done: &Sender<Msg>, holder: &[String]) -> bool {
+fn start(state: &State, done: &Sender<Msg>, holder: &Holder) -> bool {
     let env = state.env.clone();
     let mut world = Live {
         theme: crate::tray::settings::Appearance::live(state)
             .gtk_theme()
             .to_string(),
         tray: state.tray.as_ref().map(|t| t.commands.clone()),
+        session_id: env.session_id.clone(),
+        given_way: holder.session.clone(),
     };
-    let holder = holder.to_vec();
+    let holder = holder.displays.clone();
     let done = done.clone();
     let worker = std::thread::Builder::new()
         .name("takeback".into())
@@ -452,7 +472,11 @@ fn holder_of(pid: u32) -> Option<Msg> {
         .flatten()
         .filter_map(|e| std::fs::read_link(e.path()).ok());
     let displays = displays_held(links, Path::new(&runtime));
-    Some(Msg::Holder { pidfd, displays })
+    let session = Some(session.to_string());
+    Some(Msg::Holder {
+        pidfd,
+        holder: Holder { displays, session },
+    })
 }
 
 /// The Wayland displays whose lock files are among `open` (a process's open files), named as
@@ -482,9 +506,11 @@ mod tests {
     }
 
     /// Answers `gives_way` in turn, the last repeating; `live` displays accept a connection.
-    /// `did` lists what was done, commands by their first three words but whole when queued.
+    /// `did` lists what was done, commands by their first three words but whole when queued or a
+    /// stop.
     struct Fake {
         gives_way: Vec<bool>,
+        desktop_beside: bool,
         asked: std::cell::RefCell<Vec<GivesWay>>,
         live: Vec<&'static str>,
         frontend: Option<&'static str>,
@@ -494,6 +520,7 @@ mod tests {
     fn fake(gives_way: &[bool], live: &[&'static str]) -> Fake {
         Fake {
             gives_way: gives_way.to_vec(),
+            desktop_beside: false,
             asked: Default::default(),
             live: live.to_vec(),
             frontend: None,
@@ -525,8 +552,11 @@ mod tests {
             assert!(!owner.defers_user_units);
             self.did.push("theme".into());
         }
+        fn desktop_beside(&self) -> bool {
+            self.desktop_beside
+        }
         fn run(&mut self, argv: &[String]) {
-            let words = if argv[2] == "--no-block" {
+            let words = if ["--no-block", "stop"].contains(&argv[2].as_str()) {
                 argv.len()
             } else {
                 3
@@ -550,9 +580,21 @@ mod tests {
         "systemctl --user unset-environment",
         "dbus-update-activation-environment --systemd WAYLAND_DISPLAY=wayland-0",
         "theme",
-        "systemctl --user stop",
+        "systemctl --user stop reprise-session.target graphical-session.target dbus-*-org.a11y.atspi.Registry@*.service",
         "systemctl --user --no-block start reprise-session.target",
     ];
+
+    #[test]
+    fn a_text_login_taking_back_beside_another_desktop_leaves_its_target_running() {
+        let mut w = fake(&[false], &[]);
+        w.desktop_beside = true;
+        let mut takes = TAKES;
+        takes[4] = "systemctl --user stop reprise-session.target";
+        assert_eq!(
+            run(&tty(), Some("wayland-1"), &mut w),
+            (Outcome::Takes, did(&takes))
+        );
+    }
 
     #[test]
     fn a_text_login_takes_the_user_manager_back_once_the_display_it_gave_way_to_is_gone() {
