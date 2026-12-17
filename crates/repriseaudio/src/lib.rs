@@ -19,7 +19,7 @@ use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, TryRecvError};
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use log::warn;
 use reprisebus::follow::{self, Feed, Run};
@@ -49,13 +49,22 @@ pub enum Direction {
 }
 
 impl Direction {
-    /// The list a node of `media.class` `class` is shown in, if any. A virtual source (noise
-    /// suppression, a filter's output) can be the default input.
-    pub fn of_class(class: &str) -> Option<Direction> {
+    /// The lists a node of `media.class` `class` is shown in, from the classes WirePlumber picks
+    /// defaults from. A virtual source (noise suppression) is an input; a duplex node is both.
+    pub fn of_class(class: &str) -> &'static [Direction] {
         match class {
-            "Audio/Sink" => Some(Direction::Output),
-            "Audio/Source" | "Audio/Source/Virtual" => Some(Direction::Input),
-            _ => None,
+            "Audio/Sink" => &[Direction::Output],
+            "Audio/Source" | "Audio/Source/Virtual" => &[Direction::Input],
+            "Audio/Duplex" => &[Direction::Output, Direction::Input],
+            _ => &[],
+        }
+    }
+
+    /// The `default` metadata key holding the pick [`set_default`] writes.
+    fn configured_key(self) -> &'static str {
+        match self {
+            Direction::Output => "default.configured.audio.sink",
+            Direction::Input => "default.configured.audio.source",
         }
     }
 }
@@ -228,9 +237,9 @@ pub struct Snapshot {
     pub sources: Vec<Device>,
     pub default_sink: Option<String>,
     pub default_source: Option<String>,
-    /// The sink picked with `wpctl set-default`, which WirePlumber keeps even while it is gone.
+    /// The sink picked as the default, which WirePlumber keeps even while it is gone.
     pub configured_sink: Option<String>,
-    /// The source picked with `wpctl set-default`; WirePlumber picks `default_source` itself without one.
+    /// The source picked as the default; WirePlumber picks `default_source` itself without one.
     pub configured_source: Option<String>,
     pub cards: Vec<Card>,
     pub apps: Vec<App>,
@@ -385,22 +394,23 @@ impl Store {
                 Some(NODE) => {
                     let props = &object["info"]["props"];
                     let class = props["media.class"].as_str().unwrap_or_default();
-                    let list = match Direction::of_class(class) {
-                        Some(Direction::Output) => &mut snap.sinks,
-                        Some(Direction::Input) => &mut snap.sources,
-                        None if class == "Stream/Output/Audio" => {
-                            let client = number(&props["client.id"])
-                                .and_then(|c| self.objects.get(&c))
-                                .filter(|c| c["type"] == CLIENT);
-                            add_stream(&mut snap.apps, id, object, client, self.shares(id));
-                            continue;
-                        }
-                        _ => continue,
-                    };
+                    if class == "Stream/Output/Audio" {
+                        let client = number(&props["client.id"])
+                            .and_then(|c| self.objects.get(&c))
+                            .filter(|c| c["type"] == CLIENT);
+                        add_stream(&mut snap.apps, id, object, client, self.shares(id));
+                        continue;
+                    }
+                    let directions = Direction::of_class(class);
+                    if directions.is_empty() {
+                        continue;
+                    }
                     let mut d = device(id, object);
                     d.channels.shares = self.shares(id);
                     d.route = self.route(object);
-                    list.push(d);
+                    for &direction in directions {
+                        snap.push(direction, d.clone());
+                    }
                 }
                 Some(DEVICE) if object["info"]["props"]["media.class"] == "Audio/Device" => {
                     snap.cards.push(card(id, object));
@@ -467,6 +477,22 @@ fn number(v: &Value) -> Option<u32> {
 }
 
 impl Snapshot {
+    /// [`Snapshot::sinks`] or [`Snapshot::sources`].
+    pub fn devices(&self, direction: Direction) -> &[Device] {
+        match direction {
+            Direction::Output => &self.sinks,
+            Direction::Input => &self.sources,
+        }
+    }
+
+    /// Lists `device` with the [`Snapshot::devices`] of `direction`.
+    pub fn push(&mut self, direction: Direction, device: Device) {
+        match direction {
+            Direction::Output => self.sinks.push(device),
+            Direction::Input => self.sources.push(device),
+        }
+    }
+
     /// The output the sound programs show as the default: the sink `default_sink` names, else the first.
     pub fn default_output(&self) -> Option<&Device> {
         named_or_first(&self.sinks, self.default_sink.as_deref())
@@ -1053,20 +1079,55 @@ const PW_CLI: &str = "pw-cli";
 pub const PW_METADATA: &str = "pw-metadata";
 
 /// Each setter queues its write for the [`Writer`] thread and returns whether its program is installed.
-pub fn set_default(id: u32) -> bool {
-    set_default_then(id, |_| {})
+pub fn set_default(direction: Direction, name: &str) -> bool {
+    set_default_then(direction, name, |_| {})
 }
 
-/// [`set_default`], then `done` on the writer thread with whether the write took: `false` when `wpctl`
-/// exits with an error or cannot start. `done` is not called when the write is not queued, nor for one a
-/// newer write to the same node replaces.
-pub fn set_default_then(id: u32, done: impl FnOnce(bool) + Send + 'static) -> bool {
-    writer().send_then(
-        Key::Default(id),
-        WPCTL,
-        vec!["set-default".into(), id.to_string()],
-        Box::new(done),
-    )
+/// [`set_default`], then `done` on the writer thread with whether the write took: `false` when
+/// `pw-metadata` fails, or when the `default` metadata does not name `name` within
+/// [`CONFIRM_WITHIN`] (`pw-metadata` exits 0 while WirePlumber has none). `done` is not called
+/// when the write is not queued, nor for one a newer default of the same direction replaces.
+pub fn set_default_then(
+    direction: Direction,
+    name: &str,
+    done: impl FnOnce(bool) + Send + 'static,
+) -> bool {
+    let key = direction.configured_key();
+    let want = name.to_string();
+    let check = Box::new(move || configured(key).as_deref() == Some(want.as_str()));
+    let write = (PW_METADATA, default_args(direction, name));
+    writer().send_checked(Key::Default(direction), write, check, Box::new(done))
+}
+
+/// The node `key` of the `default` metadata names, as `pw-metadata 0 KEY` lists it.
+fn configured(key: &str) -> Option<String> {
+    let mut cmd = Command::new(PW_METADATA);
+    cmd.args(["0", key])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    let ran = subprocess::run(&mut cmd, CHILD_DEADLINE).ok()?;
+    listed_name(&ran.stdout, key)
+}
+
+/// The `name` in the value `pw-metadata`'s listing `out` gives `key`.
+fn listed_name(out: &str, key: &str) -> Option<String> {
+    let prefix = format!("key:'{key}' value:'");
+    out.lines().find_map(|line| {
+        let (value, _) = line.split_once(&prefix)?.1.rsplit_once("' type:")?;
+        let value: Value = serde_json::from_str(value).ok()?;
+        value["name"].as_str().map(str::to_string)
+    })
+}
+
+/// `pw-metadata`'s arguments making node `name` the configured default of `direction`, written as
+/// WirePlumber writes it. `wpctl set-default` would refuse a duplex node or a virtual source.
+fn default_args(direction: Direction, name: &str) -> Vec<String> {
+    vec![
+        "0".into(),
+        direction.configured_key().into(),
+        serde_json::json!({ "name": name }).to_string(),
+        "Spa:String:JSON".into(),
+    ]
 }
 
 /// Set node `id` to volume `v` (linear 0..1, as [`Device::volume`]), each channel keeping its share of
@@ -1176,7 +1237,7 @@ pub fn set_mute_then(id: u32, on: bool, done: impl FnOnce(bool) + Send + 'static
 /// What a write sets; a write replaces a pending one with the same key.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Key {
-    Default(u32),
+    Default(Direction),
     Volume(u32),
     Mute(u32),
     Profile(u32),
@@ -1184,11 +1245,18 @@ enum Key {
 }
 
 type Done = Box<dyn FnOnce(bool) + Send>;
+/// Whether a write that exited cleanly shows in PipeWire yet.
+type Check = Box<dyn Fn() -> bool + Send>;
+
+/// How long a checked write has to show after its program exits before it counts as refused.
+const CONFIRM_WITHIN: Duration = Duration::from_secs(1);
+const CONFIRM_EVERY: Duration = Duration::from_millis(100);
 
 struct Job {
     key: Key,
     program: &'static str,
     args: Vec<String>,
+    check: Option<Check>,
     done: Option<Done>,
 }
 
@@ -1214,6 +1282,7 @@ impl Writer {
                 let Job {
                     program,
                     args,
+                    check,
                     done,
                     ..
                 } = {
@@ -1236,6 +1305,7 @@ impl Writer {
                         false
                     }
                 };
+                let took = took && check.is_none_or(|c| confirmed(&*c, CONFIRM_WITHIN));
                 if let Some(done) = done {
                     done(took);
                 }
@@ -1251,6 +1321,7 @@ impl Writer {
             key,
             program,
             args,
+            check: None,
             done: None,
         })
     }
@@ -1260,6 +1331,25 @@ impl Writer {
             key,
             program,
             args,
+            check: None,
+            done: Some(done),
+        })
+    }
+
+    /// [`Writer::send_then`] for a write `program` can exit 0 without making: it took only once
+    /// `check` holds, within [`CONFIRM_WITHIN`].
+    fn send_checked(
+        &self,
+        key: Key,
+        (program, args): (&'static str, Vec<String>),
+        check: Check,
+        done: Done,
+    ) -> bool {
+        self.queue(Job {
+            key,
+            program,
+            args,
+            check: Some(check),
             done: Some(done),
         })
     }
@@ -1278,6 +1368,20 @@ impl Writer {
         pending.push(job);
         self.queue.ready.notify_one();
         true
+    }
+}
+
+/// Whether `check` holds within `within`, asked every [`CONFIRM_EVERY`].
+fn confirmed(check: &dyn Fn() -> bool, within: Duration) -> bool {
+    let until = Instant::now() + within;
+    loop {
+        if check() {
+            return true;
+        }
+        if Instant::now() >= until {
+            return false;
+        }
+        std::thread::sleep(CONFIRM_EVERY);
     }
 }
 
@@ -1543,7 +1647,7 @@ mod tests {
         for (id, program) in [(1, "false"), (2, "true")] {
             let tx = tx.clone();
             assert!(w.send_then(
-                Key::Default(id),
+                Key::Volume(id),
                 program,
                 Vec::new(),
                 Box::new(move |took| tx.send((id, took)).unwrap()),
@@ -1624,7 +1728,7 @@ mod tests {
         for id in [1, 2] {
             let tx = tx.clone();
             assert!(w.send_then(
-                Key::Default(id),
+                Key::Volume(id),
                 path,
                 Vec::new(),
                 Box::new(move |took| tx.send((id, took)).unwrap()),
@@ -1677,10 +1781,52 @@ mod tests {
     fn a_missing_writer_program_is_reported() {
         let w = Writer::new(CHILD_DEADLINE);
         assert!(!w.send(
-            Key::Default(1),
-            "reprise-no-such-wpctl",
-            vec!["set-default".into(), "1".into()]
+            Key::Default(Direction::Output),
+            "reprise-no-such-pw-metadata",
+            default_args(Direction::Output, "speakers")
         ));
+    }
+
+    #[test]
+    fn a_checked_write_took_only_once_its_check_holds() {
+        let w = Writer::new(CHILD_DEADLINE);
+        let (tx, rx) = mpsc::channel();
+        let polls = Arc::new(AtomicU32::new(0));
+        let shown_late = {
+            let polls = polls.clone();
+            Box::new(move || polls.fetch_add(1, Ordering::SeqCst) >= 2)
+        };
+        for (n, check) in [(1, shown_late as Check), (2, Box::new(|| false) as Check)] {
+            let tx = tx.clone();
+            let done = Box::new(move |took| tx.send((n, took)).unwrap());
+            assert!(w.send_checked(Key::Volume(n), ("true", Vec::new()), check, done));
+        }
+        let heard: Vec<_> = (0..2)
+            .map(|_| {
+                rx.recv_timeout(Duration::from_secs(5))
+                    .expect("a write ended")
+            })
+            .collect();
+        assert_eq!(
+            heard,
+            [(1, true), (2, false)],
+            "a write that never shows counts as refused"
+        );
+        assert_eq!(polls.load(Ordering::SeqCst), 3, "asked until it showed");
+    }
+
+    #[test]
+    fn a_configured_default_is_read_off_the_metadata_listing() {
+        let key = "default.configured.audio.sink";
+        let out = "Found \"default\" metadata 38\n\
+            update: id:0 key:'default.configured.audio.sink' value:'{ \"name\": \"it's\" }' type:'Spa:String:JSON'\n";
+        assert_eq!(listed_name(out, key).as_deref(), Some("it's"));
+        assert_eq!(listed_name(out, "default.configured.audio.source"), None);
+        assert_eq!(
+            listed_name("", key),
+            None,
+            "no default metadata lists nothing"
+        );
     }
 
     #[test]
@@ -1953,6 +2099,43 @@ mod tests {
             snap.default_input().map(|d| d.label.as_str()),
             Some("Noise Canceling")
         );
+    }
+
+    #[test]
+    fn a_duplex_node_is_listed_as_an_output_and_an_input_and_can_be_either_default() {
+        let mut store = Store::new();
+        store.apply(&json(
+            r#"[{
+                "id": 6,
+                "type": "PipeWire:Interface:Node",
+                "info": { "props": { "media.class": "Audio/Sink", "node.name": "speakers" } }
+            }, {
+                "id": 7,
+                "type": "PipeWire:Interface:Node",
+                "info": { "props": { "media.class": "Audio/Source", "node.name": "mic" } }
+            }, {
+                "id": 9,
+                "type": "PipeWire:Interface:Node",
+                "info": { "props": { "media.class": "Audio/Duplex", "node.name": "interface",
+                                     "node.description": "Pro Interface" } }
+            }, {
+                "id": 39,
+                "type": "PipeWire:Interface:Metadata",
+                "props": { "metadata.name": "default" },
+                "metadata": [{ "subject": 0, "key": "default.audio.sink", "type": "Spa:String:JSON",
+                               "value": { "name": "interface" } },
+                             { "subject": 0, "key": "default.audio.source", "type": "Spa:String:JSON",
+                               "value": { "name": "interface" } }]
+            }]"#,
+        ));
+        let snap = store.snapshot();
+        let names = |list: &[Device]| list.iter().map(|d| d.name.clone()).collect::<Vec<_>>();
+        assert_eq!(names(&snap.sinks), ["speakers", "interface"]);
+        assert_eq!(names(&snap.sources), ["mic", "interface"]);
+        let shown = |d: Option<&Device>| d.map(|d| (d.id, d.label.clone()));
+        let interface = Some((9, "Pro Interface".to_string()));
+        assert_eq!(shown(snap.default_output()), interface);
+        assert_eq!(shown(snap.default_input()), interface);
     }
 
     #[test]
@@ -2574,6 +2757,26 @@ mod tests {
             ["90", "target.object", "57", "Spa:Id"]
         );
         assert_eq!(target_args(90, None), ["-d", "90", "target.object"]);
+    }
+
+    #[test]
+    fn a_default_is_configured_by_name_for_its_direction() {
+        assert_eq!(
+            default_args(Direction::Output, "duplex"),
+            [
+                "0",
+                "default.configured.audio.sink",
+                r#"{"name":"duplex"}"#,
+                "Spa:String:JSON"
+            ]
+        );
+        assert_eq!(
+            default_args(Direction::Input, r#"odd "name""#)[1..3],
+            [
+                "default.configured.audio.source",
+                r#"{"name":"odd \"name\""}"#
+            ]
+        );
     }
 
     #[test]

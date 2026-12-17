@@ -16,7 +16,7 @@ use repriseconf::config::OnConnect;
 
 use crate::appicons::AppIcon;
 use crate::pipewire::meters::Target;
-use crate::pipewire::{App, Device, Scale, Snapshot};
+use crate::pipewire::{App, Device, Direction, Scale, Snapshot};
 
 pub const CLIENT: (i32, i32) = (361, 634);
 
@@ -173,10 +173,11 @@ pub struct Pending {
     pub app_output: BTreeMap<String, Option<String>>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Change {
     Profile(u32, u32),
-    Default(u32),
+    /// Make the node with this `node.name` the default of the direction.
+    Default(Direction, String),
     Volume(u32, f64),
     Mute(u32, bool),
     /// Move a stream to the output with this serial, or back to the default.
@@ -712,7 +713,13 @@ impl Sheet {
         ] {
             let (list, default) = row_of(&self.applied, sink);
             let sel = sel.filter(|&i| list.get(i).is_some_and(|d| self.device_on(d)));
+            let direction = if sink {
+                Direction::Output
+            } else {
+                Direction::Input
+            };
             row_changes(
+                direction,
                 self.scale(sink),
                 (list, default, sel),
                 volume,
@@ -1371,8 +1378,10 @@ fn repoint(list: &[Device], name: Option<&str>) -> Option<usize> {
 }
 
 /// One row's writes. Picking the device that is already default is not a
-/// change, so a sheet whose metadata names nothing still opens clean.
+/// change, so a sheet whose metadata names nothing still opens clean. A duplex
+/// node is in both rows: the playback row's level change wins over the recording row's.
 fn row_changes(
+    direction: Direction,
     scale: Scale,
     (list, default, sel): (&[Device], Option<&str>, Option<usize>),
     volume: f64,
@@ -1383,12 +1392,18 @@ fn row_changes(
         return;
     };
     if sel != default_index(list, default) {
-        out.push(Change::Default(d.id));
+        out.push(Change::Default(direction, d.name.clone()));
     }
-    if scale.pos(volume) != scale.pos(d.volume) {
+    let volume_set = out
+        .iter()
+        .any(|c| matches!(c, Change::Volume(id, _) if *id == d.id));
+    if !volume_set && scale.pos(volume) != scale.pos(d.volume) {
         out.push(Change::Volume(d.id, quantized(scale, volume)));
     }
-    if mute != d.mute {
+    let mute_set = out
+        .iter()
+        .any(|c| matches!(c, Change::Mute(id, _) if *id == d.id));
+    if !mute_set && mute != d.mute {
         out.push(Change::Mute(d.id, mute));
     }
 }
@@ -1722,9 +1737,44 @@ mod tests {
         assert_eq!(track(&s, SINK.track).pos, 20, "Dummy Output's own volume");
         assert_eq!(
             s.event(propsheet::Event::Apply),
-            Outcome::Apply(vec![Change::Default(51)])
+            Outcome::Apply(vec![Change::Default(Direction::Output, "auto_null".into())])
         );
         assert!(!s.dirty(), "Apply greys again until PipeWire disagrees");
+    }
+
+    #[test]
+    fn a_duplex_node_in_both_rows_gets_one_level_write() {
+        let duplex = dev(70, "interface", "Studio Interface", 0.5, false, None);
+        let snap = Snapshot {
+            sinks: vec![duplex.clone()],
+            sources: vec![duplex],
+            default_sink: Some("interface".into()),
+            default_source: Some("interface".into()),
+            ..Snapshot::default()
+        };
+        let nudge = |s: &mut Sheet, track: &str, key| {
+            s.sheet.open_mut().focus_id(track);
+            let ev = s.sheet.key(key, None);
+            s.event(ev);
+        };
+        let applied = |mut s: Sheet| match s.event(propsheet::Event::Apply) {
+            Outcome::Apply(changes) => changes,
+            other => panic!("not an Apply: {other:?}"),
+        };
+        let mut playback = sheet(&snap);
+        nudge(&mut playback, SINK.track, form::Key::Left);
+        let playback = applied(playback);
+        assert!(matches!(playback[..], [Change::Volume(70, _)]));
+
+        let mut both = sheet(&snap);
+        nudge(&mut both, SINK.track, form::Key::Left);
+        nudge(&mut both, SOURCE.track, form::Key::Right);
+        assert_eq!(applied(both), playback, "the playback row's level wins");
+
+        let mut recording = sheet(&snap);
+        nudge(&mut recording, SOURCE.track, form::Key::Right);
+        let recording = applied(recording);
+        assert!(matches!(recording[..], [Change::Volume(70, v)] if v > 0.5));
     }
 
     #[test]
@@ -1754,7 +1804,10 @@ mod tests {
         assert!(!track(&s, SOURCE.track).enabled);
         assert_eq!(
             s.event(propsheet::Event::Apply),
-            Outcome::Apply(vec![Change::Profile(40, 0), Change::Default(51)])
+            Outcome::Apply(vec![
+                Change::Profile(40, 0),
+                Change::Default(Direction::Output, "auto_null".into())
+            ])
         );
     }
 
@@ -1971,7 +2024,10 @@ mod tests {
         press_button(&mut s, SINK.toggle);
         select(&mut s, SINK.list, 0);
         press_button(&mut s, SINK.set_default);
-        let want = Outcome::Apply(vec![Change::Profile(41, 2), Change::Default(51)]);
+        let want = Outcome::Apply(vec![
+            Change::Profile(41, 2),
+            Change::Default(Direction::Output, "auto_null".into()),
+        ]);
         assert_eq!(s.event(propsheet::Event::Apply), want);
         assert!(!s.dirty());
         s.unapplied(&fixture());
@@ -2054,7 +2110,7 @@ mod tests {
         );
         assert_eq!(
             s.event(propsheet::Event::Apply),
-            Outcome::Apply(vec![Change::Default(51)])
+            Outcome::Apply(vec![Change::Default(Direction::Output, "auto_null".into())])
         );
     }
 
@@ -2076,7 +2132,10 @@ mod tests {
         assert_eq!(s.pending.sink, Some(0), "the first device still on");
         assert_eq!(
             s.event(propsheet::Event::Apply),
-            Outcome::Apply(vec![Change::Profile(42, 0), Change::Default(51)])
+            Outcome::Apply(vec![
+                Change::Profile(42, 0),
+                Change::Default(Direction::Output, "auto_null".into())
+            ])
         );
     }
 

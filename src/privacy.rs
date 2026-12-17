@@ -935,19 +935,20 @@ fn watch_graph(
                         let node = NodeInfo::from_global(|k| props.get(k));
                         let class = node.class.clone();
                         graph.borrow_mut().nodes.insert(obj.id, node);
-                        if let Some(direction) = repriseaudio::Direction::of_class(&class)
+                        let directions = repriseaudio::Direction::of_class(&class);
+                        if !directions.is_empty()
                             && let Some(registry) = registry_weak.upgrade()
                         {
                             graph
                                 .borrow_mut()
                                 .sound
-                                .node(obj.id, direction, |k| props.get(k));
+                                .node(obj.id, directions, |k| props.get(k));
                             bind_sound_node(
                                 &graph,
                                 &registry,
                                 &core,
                                 obj,
-                                direction,
+                                directions,
                                 &report_sound,
                             );
                         }
@@ -1049,7 +1050,7 @@ fn bind_sound_node(
     registry: &pipewire::registry::Registry,
     core: &pipewire::core::Core,
     obj: &GlobalObject<'_>,
-    direction: repriseaudio::Direction,
+    directions: &'static [repriseaudio::Direction],
     report: &std::rc::Rc<dyn Fn()>,
 ) {
     use pipewire::spa::param::ParamType;
@@ -1073,7 +1074,7 @@ fn bind_sound_node(
                 graph_info
                     .borrow_mut()
                     .sound
-                    .node(id, direction, |k| p.get(k));
+                    .node(id, directions, |k| p.get(k));
                 report_info();
             }
         })
