@@ -565,6 +565,7 @@ pub fn draw_only(
                 themes,
                 theme,
                 icon,
+                desktop,
             } => {
                 let size = (placed.width - 4, placed.height - 4);
                 let pic = form.rendered.get(i, s, size, &it.control, || {
@@ -575,6 +576,7 @@ pub fn draw_only(
                         text,
                         icon.as_ref(),
                         size,
+                        *desktop,
                     )]
                 });
                 draw_well(c, p, r, EdgeStyle::ButtonSunken);

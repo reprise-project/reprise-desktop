@@ -158,11 +158,14 @@ pub enum Control {
     PieKey(crate::pieart::Slice),
     /// The Appearance preview or Themes sample in `theme`, with the Recycle Bin `icon` on the
     /// Themes sample. The item grows with the text; the preview fills it inside the 2 px edge,
-    /// cut to it where `theme`'s text needs more than 346x184 grown by its text size.
+    /// cut to it where `theme`'s text needs more than 346x184 grown by its text size. The
+    /// Appearance preview lies on `desktop`, a resolved built-in wallpaper, else on `theme`'s
+    /// desktop colour.
     Sample {
         themes: bool,
         theme: Theme,
         icon: Option<Canvas>,
+        desktop: Option<crate::wallpapers::Builtin>,
     },
     /// A colour button: a swatch picked reports `Changed`, Other... in its popup `Pressed`.
     Color(ColorButton),

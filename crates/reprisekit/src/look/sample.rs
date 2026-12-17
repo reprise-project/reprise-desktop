@@ -18,6 +18,8 @@ use crate::raster::{Canvas, EdgeStyle, Rect};
 use crate::style::{Part, State};
 use crate::text::{Align, TextRenderer};
 use crate::theme::{Color, TextUnits, Theme};
+use crate::wallpapers::{self, Builtin};
+use std::cell::RefCell;
 
 pub type Frames<'a> = &'a dyn Fn(&mut Canvas, Rect, &str, bool, Chrome) -> Rect;
 
@@ -263,13 +265,15 @@ pub const THEMES_SIZE: (i32, i32) = (346, 218);
 /// The Appearance sample at `size` (logical px, no lower than its grown [`APPEARANCE_SIZE`]), its
 /// message box no narrower than `message_w`: the width at which `frames` show the box's title
 /// whole, 0 for Classic's. Narrower than that size, the two windows narrow with it, down to the
-/// width that keeps the message box whole.
+/// width that keeps the message box whole. The windows lie on `desktop` drawn to the sample's
+/// size, else on the theme's desktop colour.
 pub fn draw_appearance(
     theme: &Theme,
     text: &TextRenderer,
     frames: Option<Frames>,
     size: (i32, i32),
     message_w: i32,
+    desktop: Option<Builtin>,
 ) -> Canvas {
     let (s, u) = (theme.scale.max(1), theme.text);
     let least = (u.len(APPEARANCE_SIZE.0), u.len(APPEARANCE_SIZE.1));
@@ -285,8 +289,15 @@ pub fn draw_appearance(
     let narrowest = least.0.min(message.right() + u.len(8));
     let (w, h) = (size.0.max(narrowest), size.1.max(least.1));
     let (dw, dh) = (w - least.0, h - least.1);
-    let mut c = Canvas::new((w * s) as u32, (h * s) as u32);
-    c.fill_rect(c.bounds(), theme.colors.background);
+    let (cw, ch) = ((w * s) as u32, (h * s) as u32);
+    let mut c = match desktop {
+        Some(b) => desktop_picture(b, cw, ch),
+        None => {
+            let mut c = Canvas::new(cw, ch);
+            c.fill_rect(c.bounds(), theme.colors.background);
+            c
+        }
+    };
     // The message box rises where it would run within 6 px of the bottom.
     let message_h = message.height + (message_growth(theme, text) + s - 1) / s;
     draw_window(
@@ -317,6 +328,29 @@ pub fn draw_appearance(
     };
     draw_message_box(&mut c, theme, text, message, frames);
     c
+}
+
+/// `b` drawn `w` x `h` device px. A wallpaper takes tens of ms to draw and the sample redraws on
+/// every pick, so the last two (the light and dark faces) are kept.
+fn desktop_picture(b: Builtin, w: u32, h: u32) -> Canvas {
+    type Kept = (Builtin, u32, u32);
+    thread_local! {
+        static KEPT: RefCell<Vec<(Kept, Canvas)>> = const { RefCell::new(Vec::new()) };
+    }
+    KEPT.with_borrow_mut(|kept| {
+        let key = (b, w, h);
+        let at = match kept.iter().position(|(k, _)| *k == key) {
+            Some(at) => at,
+            None => {
+                kept.truncate(1);
+                kept.push((key, wallpapers::render(b, w, h, wallpapers::SEED)));
+                kept.len() - 1
+            }
+        };
+        let hit = kept.remove(at);
+        kept.insert(0, hit);
+        kept[0].1.clone()
+    })
 }
 
 pub fn draw_themes(
@@ -357,7 +391,7 @@ mod tests {
         let theme = Theme::default();
         let text = TextRenderer::load(&FontConfig::default());
         let cs = &theme.colors;
-        let c = draw_appearance(&theme, &text, None, APPEARANCE_SIZE, 0);
+        let c = draw_appearance(&theme, &text, None, APPEARANCE_SIZE, 0, None);
         assert_eq!(c.get(5, 5), cs.background.argb());
         assert_eq!(c.get(17, 9), cs.button_hilight.argb());
         assert_eq!(c.get(20, 16), cs.inactive_title.argb());
@@ -383,7 +417,7 @@ mod tests {
         let theme = Theme::default();
         let text = TextRenderer::load(&FontConfig::default());
         let cs = &theme.colors;
-        let c = draw_appearance(&theme, &text, None, (330, APPEARANCE_SIZE.1), 0);
+        let c = draw_appearance(&theme, &text, None, (330, APPEARANCE_SIZE.1), 0, None);
         assert_eq!(c.width, 330);
         assert_eq!(
             c.get(326, 36),
@@ -391,7 +425,7 @@ mod tests {
             "the active window's right edge sits 4 px inside the sample"
         );
         assert_eq!(c.get(328, 36), cs.background.argb());
-        let least = draw_appearance(&theme, &text, None, (100, APPEARANCE_SIZE.1), 0);
+        let least = draw_appearance(&theme, &text, None, (100, APPEARANCE_SIZE.1), 0, None);
         assert_eq!(least.width, 243, "the message box stays whole");
     }
 
@@ -418,7 +452,7 @@ mod tests {
                 "glass" => cs.menu_text,
                 _ => cs.hilight_text,
             };
-            let c = draw_appearance(&theme, &text, None, APPEARANCE_SIZE, 0);
+            let c = draw_appearance(&theme, &text, None, APPEARANCE_SIZE, 0, None);
             let bar = (40..100)
                 .find(|&y| (60..100).all(|x| c.get(x, y) == cs.menu.argb()))
                 .expect("the menu bar");
@@ -479,7 +513,7 @@ mod tests {
             boxes.borrow_mut().push((title.to_string(), f));
             Rect::new(f.x + 8, f.y + 30, f.width - 16, f.height - 38)
         };
-        let c = draw_appearance(&theme, &text, Some(&frames), APPEARANCE_SIZE, 260);
+        let c = draw_appearance(&theme, &text, Some(&frames), APPEARANCE_SIZE, 260, None);
         let f = boxes
             .borrow()
             .iter()
@@ -501,7 +535,7 @@ mod tests {
         for s in [1, 2] {
             let theme = Theme::default().with_text_size(200).scaled(s);
             let cs = &theme.colors;
-            let c = draw_appearance(&theme, &text, None, APPEARANCE_SIZE, 0);
+            let c = draw_appearance(&theme, &text, None, APPEARANCE_SIZE, 0, None);
             let (_, h) = c.device_size();
             let u = theme.text;
             let caption_x = u.len(16) * s + theme.metrics.frame_width;
@@ -609,7 +643,7 @@ mod tests {
         let theme = Theme::default().scaled(2);
         let text = TextRenderer::load(&FontConfig::default());
         let cs = &theme.colors;
-        let c = draw_appearance(&theme, &text, None, APPEARANCE_SIZE, 0);
+        let c = draw_appearance(&theme, &text, None, APPEARANCE_SIZE, 0, None);
         assert_eq!(c.get(48, 70), cs.active_title.argb());
         assert_eq!(c.get(48, 105), cs.active_title.argb());
         assert_eq!(c.get(48, 106), cs.menu.argb());

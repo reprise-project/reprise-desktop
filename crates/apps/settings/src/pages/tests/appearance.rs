@@ -742,6 +742,46 @@ fn the_sample_follows_the_glass_settings() {
 }
 
 #[test]
+fn a_glass_sample_lies_on_the_wallpaper_the_desktop_will_show() {
+    let p = Page::Appearance;
+    let desktop = |s: &PropSheet| match &s.pages[p.index()]
+        .item(appearancepage::SAMPLE)
+        .unwrap()
+        .control
+    {
+        Control::Sample { desktop, .. } => desktop.map(|b| b.to_string()),
+        _ => panic!("the sample"),
+    };
+    let mut got = Settings {
+        interface: "glass".into(),
+        glass_color: "ruby".into(),
+        ..Settings::for_interface("glass")
+    };
+    let mut s = with(&got);
+    let flow = crate::backgroundpage::builtin(&got.wallpaper).expect("Glass's own wallpaper");
+    let ruby = reprisekit::interfaces::resolve_wallpaper(flow, &appearancepage::glass(&got));
+    assert_eq!(
+        desktop(&s),
+        Some(ruby.to_string()),
+        "light, in the ruby glass"
+    );
+    got.glass_color = "leaf".into();
+    follow(&mut s, &got);
+    let leaf = desktop(&s).expect("the leaf picture");
+    assert_ne!(leaf, ruby.to_string(), "a new colour, a new picture");
+    got.mode = "dark".into();
+    appearancepage::show_mode_face(&mut s, &got);
+    assert_eq!(desktop(&s).as_deref(), Some("flow/night"), "dark");
+    got.wallpaper = "/w/a.jpg".into();
+    follow(&mut s, &got);
+    assert_eq!(desktop(&s), None, "a picture leaves the desktop colour");
+    got.wallpaper = flow.uri();
+    got.interface = "blue".into();
+    follow(&mut s, &got);
+    assert_eq!(desktop(&s), None, "Blue keeps its desktop colour");
+}
+
+#[test]
 fn the_sample_draws_the_pending_scheme() {
     let text = TextRenderer::load(&FontConfig::default());
     let px = Theme::default().fonts.size_px;

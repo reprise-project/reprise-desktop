@@ -612,6 +612,7 @@ fn the_appearance_sample_grows_with_the_text_in_every_look() {
                 themes: false,
                 theme: theme.clone(),
                 icon: None,
+                desktop: None,
             },
         )]);
         for s in [1, 2] {
