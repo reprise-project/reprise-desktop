@@ -476,8 +476,6 @@ struct Layout {
     accept: Rect,
     filetype_label: Rect,
     filetype: combo::Layout,
-    /// Where the Files of type list shows unless a host put it elsewhere.
-    filetype_home: (i32, i32),
     cancel: Rect,
     views: Option<(Rect, MenuLayout)>,
     shell: Rc<shellview::Layout>,

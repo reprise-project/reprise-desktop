@@ -482,7 +482,7 @@ impl FileDlg {
         );
         let filename_label = Rect::new(r.x + u(FOOT_X), row_y + label_dy, label_w, label_h);
         let type_field = Rect::new(right - type_w, row_y, type_w, u(FILETYPE_H));
-        let (filetype, filetype_home) = self.filetype_layout(type_field, r, text, px, cm);
+        let filetype = self.filetype_layout(type_field, r, text, px, cm);
 
         let label_need = [&*self.accept_label(), &*cancel_label()]
             .map(|l| text.measure(&split_mnemonic(l).0, false, px) + u(6));
@@ -509,7 +509,6 @@ impl FileDlg {
             accept,
             filetype_label: none,
             filetype,
-            filetype_home,
             cancel,
             views: None,
             shell: self.drawn.2.get(&self.shell, parts.frame.view, cm),
