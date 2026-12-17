@@ -622,7 +622,7 @@ mod tests {
     use smithay::utils::Point;
 
     use crate::compositor::{Host, State};
-    use crate::consent::tests::{arm, open_location_prompt};
+    use crate::consent::tests::{arm, entered_afresh, open_location_prompt};
     use crate::harness::{Harness, TestClient, Toplevel};
     use crate::inputproto::InputSource;
     use crate::mapfocus::{
@@ -1496,7 +1496,7 @@ mod tests {
         let (mut c, t) = window(&mut h, Some(TEST_PROMPT_PID), "reprise.polkit");
         let _popup = h.map_popup(&mut c, t, 80, 40);
         h.roundtrip(&mut c);
-        let enters = c.side.enters;
+        c.side.focus_log.clear();
         crate::idle::screen_off(&mut h.state);
         tap(&mut h, KEY_A);
         assert!(
@@ -1506,7 +1506,11 @@ mod tests {
         present(&mut h, &o);
         h.roundtrip(&mut c);
         assert!(!crate::popupgrab::open(&h.state), "the popup closes");
-        assert_eq!(c.side.enters, enters + 1, "the keyboard enters the prompt");
+        let window = &c.side.shells[t.shell].surface;
+        assert!(
+            entered_afresh(&c.side.focus_log, window),
+            "the prompt window leaves and enters after the popup closed"
+        );
     }
 
     #[test]

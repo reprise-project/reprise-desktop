@@ -2266,6 +2266,14 @@ pub enum KeyHeard {
     Mods(u32),
 }
 
+/// A `wl_keyboard.enter` or `leave` on a surface, or an `xdg_popup.popup_done`.
+#[derive(Clone, Debug, PartialEq)]
+pub enum FocusHeard {
+    Enter(WlSurface),
+    Leave(WlSurface),
+    PopupDone(xdg_popup::XdgPopup),
+}
+
 /// A `wl_touch` event: the touch id, and a motion's surface-local point.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum TouchHeard {
@@ -2394,6 +2402,8 @@ pub struct ClientSide {
     pub idle: Vec<bool>,
     /// The popups that heard `xdg_popup.popup_done`, in order.
     pub popups_done: Vec<xdg_popup::XdgPopup>,
+    /// Each keyboard enter and leave and popup done heard, in order.
+    pub focus_log: Vec<FocusHeard>,
     lock_manager: Option<ExtSessionLockManagerV1>,
     outputs: Vec<WlOutput>,
     /// Each `wl_data_source.target` a source heard: the type a drop target accepts, or none.
@@ -2632,10 +2642,12 @@ impl wc::Dispatch<wl_keyboard::WlKeyboard, ()> for ClientSide {
                 st.enter_keys = keys;
                 st.enter_serial = serial;
                 st.enters += 1;
+                st.focus_log.push(FocusHeard::Enter(surface.clone()));
                 st.keyboard_focus = Some(surface);
             }
             wl_keyboard::Event::Leave { surface, .. } => {
                 st.leaves += 1;
+                st.focus_log.push(FocusHeard::Leave(surface.clone()));
                 st.keyboard_focus.take_if(|f| *f == surface);
             }
             wl_keyboard::Event::Keymap { fd, size, .. } => st.keymap = Some((fd, size)),
@@ -3370,6 +3382,7 @@ impl wc::Dispatch<xdg_popup::XdgPopup, ()> for ClientSide {
         _: &QueueHandle<Self>,
     ) {
         if let xdg_popup::Event::PopupDone = ev {
+            st.focus_log.push(FocusHeard::PopupDone(popup.clone()));
             st.popups_done.push(popup.clone());
         }
     }
