@@ -1,6 +1,7 @@
 //! logind and localed on the system bus: the proxies, and the reads and calls the daemon makes.
 
 use std::cell::RefCell;
+use std::collections::VecDeque;
 use std::future::Future;
 use std::io;
 use std::os::fd::OwnedFd;
@@ -716,41 +717,58 @@ impl Logind {
     ) -> zbus::Result<()> {
         // Subscribed before the reads, so a change in between is seen.
         let mut changes = reprisebus::signals(&self.conn, LOGIN1, vec![locked_hint_rule()?]).await;
-        for (id, _, _, _, path) in self.manager.list_sessions().await? {
-            let Ok(locked) = self.session(path).await?.locked_hint().await else {
-                continue;
-            };
-            if !send(id, locked) {
-                return Ok(());
+        // Sessions a change named during a read, read next: each read drains `changes`, whose
+        // queue would otherwise fill and stall the connection.
+        let mut named = VecDeque::new();
+        let listed = reprisebus::while_reading(&mut changes, self.locked_hints(), |sig| {
+            name_locked_hint(&mut named, sig)
+        });
+        if let Some((listed, _)) = listed.await {
+            for (id, locked) in listed? {
+                if !send(id, locked) {
+                    return Ok(());
+                }
             }
-        }
-        while let Some(sig) = changes.next().await {
-            let reprisebus::Signal::Message(msg) = sig else {
-                continue;
-            };
-            let Some(change) = zbus::fdo::PropertiesChanged::from_message(msg.clone()) else {
-                continue;
-            };
-            let Ok(args) = change.args() else { continue };
-            let named = args.changed_properties().contains_key("LockedHint")
-                || args.invalidated_properties().contains(&"LockedHint");
-            let path = msg
-                .header()
-                .path()
-                .map(|p| OwnedObjectPath::from(p.to_owned()));
-            let (true, Some(path)) = (named, path) else {
-                continue;
-            };
-            let s = self.session(path).await?;
-            let (Ok(id), Ok(locked)) = (s.id().await, s.locked_hint().await) else {
-                continue;
-            };
-            if !send(id, locked) {
-                return Ok(());
+            loop {
+                let path = match named.pop_front() {
+                    Some(path) => path,
+                    None => match changes.next().await {
+                        Some(sig) => match locked_hint_path(&sig) {
+                            Some(path) => path,
+                            None => continue,
+                        },
+                        None => break,
+                    },
+                };
+                let read = async {
+                    let s = self.session(path).await?;
+                    zbus::Result::Ok((s.id().await, s.locked_hint().await))
+                };
+                let read = reprisebus::while_reading(&mut changes, read, |sig| {
+                    name_locked_hint(&mut named, sig)
+                });
+                let Some((read, _)) = read.await else { break };
+                let (Ok(id), Ok(locked)) = read? else {
+                    continue;
+                };
+                if !send(id, locked) {
+                    return Ok(());
+                }
             }
         }
         log::warn!("logind's LockedHint changes stopped; the tiles keep the notes they have");
         Ok(())
+    }
+
+    /// Every session's `LockedHint`, leaving out those that fail to read.
+    async fn locked_hints(&self) -> zbus::Result<Vec<(String, bool)>> {
+        let mut hints = Vec::new();
+        for (id, _, _, _, path) in self.manager.list_sessions().await? {
+            if let Ok(locked) = self.session(path).await?.locked_hint().await {
+                hints.push((id, locked));
+            }
+        }
+        Ok(hints)
     }
 
     /// The console keyboard from localed, `us` when it names none.
@@ -781,6 +799,30 @@ fn locked_hint_rule() -> zbus::Result<zbus::OwnedMatchRule> {
         .arg(0, SESSION)
         .build()?;
     Ok(rule.into())
+}
+
+/// The session object `sig` names as changing its `LockedHint`.
+fn locked_hint_path(sig: &reprisebus::Signal) -> Option<OwnedObjectPath> {
+    let reprisebus::Signal::Message(msg) = sig else {
+        return None;
+    };
+    let change = zbus::fdo::PropertiesChanged::from_message(msg.clone())?;
+    let args = change.args().ok()?;
+    let named = args.changed_properties().contains_key("LockedHint")
+        || args.invalidated_properties().contains(&"LockedHint");
+    let path = msg
+        .header()
+        .path()
+        .map(|p| OwnedObjectPath::from(p.to_owned()))?;
+    named.then_some(path)
+}
+
+/// Queues the session `sig` names, once; false, so a read it arrives during stands.
+fn name_locked_hint(named: &mut VecDeque<OwnedObjectPath>, sig: &reprisebus::Signal) -> bool {
+    if let Some(path) = locked_hint_path(sig).filter(|p| !named.contains(p)) {
+        named.push_back(path);
+    }
+    false
 }
 
 fn seat0_rule() -> zbus::Result<zbus::OwnedMatchRule> {
