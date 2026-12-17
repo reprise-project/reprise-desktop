@@ -116,26 +116,30 @@ impl Svc {
         })
     }
 
-    /// Fits the columns to the list in `r`: Name to its widest cell, up to what leaves the filler
-    /// ([`Svc::filler`]) its own width, unless the user sized Name; the filler then takes the
-    /// rest, never under its own width.
-    pub fn fit(&mut self, r: Rect, ctx: &Ctx) {
+    /// Fits the columns to the list in `r`, which a wider window gives `room` past it: Name to its
+    /// widest cell, up to what leaves the filler ([`Svc::filler`]) its own width in `room`, unless
+    /// the user sized Name; the filler then takes the rest of `r`, never under its own width, and
+    /// widens toward its widest cell as far as `room` leaves.
+    pub fn fit(&mut self, r: Rect, room: Rect, ctx: &Ctx) {
         let (i, own) = self.filler();
         let name = self.list.view.columns[0].width;
         if self.name_fit.is_some_and(|w| w != name) {
             self.name_fit = None;
         }
+        let (px, u) = (ctx.theme.fonts.size_px, ctx.theme.controls().text);
         if i > 0 && self.name_fit.is_some() {
             let floor = SvcCol::Name.width();
             self.list.view.columns[0].width = floor;
-            self.list.fill(i, r, ctx);
+            self.list.fill(i, room, ctx);
             let max = floor + self.list.view.columns[i].width - own;
-            let (px, u) = (ctx.theme.fonts.size_px, ctx.theme.controls().text);
             (self.list.view).fit_cells(0, &ctx.text, px, u, max);
         }
+        self.list.fill(i, room, ctx);
+        let max = self.list.view.columns[i].width;
         self.list.fill(i, r, ctx);
         let fill = &mut self.list.view.columns[i];
         fill.width = fill.width.max(own);
+        (self.list.view).fit_cells(i, &ctx.text, px, u, max);
         self.keep_name_fit();
     }
 

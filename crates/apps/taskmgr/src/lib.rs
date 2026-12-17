@@ -1168,8 +1168,9 @@ impl TaskMgr {
         (lit && styled) || tiles
     }
 
-    /// Fits each list's reading column to the list area; past [`pages::CLIENT`] only Services'
-    /// Description widens, so the other lists keep a name beside its figures.
+    /// Fits each list's reading column to the list area. Past [`pages::CLIENT`] the lists fit the
+    /// list area the first size gives, Services' Name and Description widening only as far as
+    /// their widest cells, so every list keeps a name beside its figures.
     fn fit_lists(&mut self, ctx: &Ctx) {
         let lay = pages::layout(self, ctx);
         let spare = (ctx.size.0 - ctx.theme.text.size(pages::CLIENT).0).max(0);
@@ -1180,7 +1181,7 @@ impl TaskMgr {
         if let Some(name) = self.apps.view.columns.first_mut() {
             name.width = name.width.max(NAME_MIN);
         }
-        self.svc.fit(lay.svc_list, ctx);
+        self.svc.fit(near(lay.svc_list), lay.svc_list, ctx);
         self.users.list.fill(userpage::FULL_NAME, near(r), ctx);
         let fill = &mut self.users.list.view.columns[userpage::FULL_NAME];
         fill.width = fill.width.max(userpage::FULL_NAME_W);
