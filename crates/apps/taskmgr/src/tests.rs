@@ -2652,6 +2652,55 @@ fn a_services_list_whose_rows_came_after_the_window_sized_has_no_horizontal_bar(
 }
 
 #[test]
+fn a_wider_window_widens_only_the_column_a_person_reads_on_every_list() {
+    let mut ctx = ctx();
+    let mut t = services_mgr(&mut ctx);
+    t.take(crate::netpage::tests::with_net(snapshot()), &mut ctx);
+    t.users.own = Some("2".into());
+    crate::userpage::tests::list_users(&mut t, &mut ctx, true);
+    let widths = |t: &TaskMgr, page: Page| -> Vec<i32> {
+        let cols = match page {
+            Page::Applications => &t.apps.view.columns,
+            Page::Processes => &t.procs.view.columns,
+            Page::Networking => &t.net.list.view.columns,
+            Page::Services => &t.svc.list.view.columns,
+            _ => &t.users.list.view.columns,
+        };
+        cols.iter().map(|c| c.width).collect()
+    };
+    let reads = [
+        (Page::Applications, 0, "Name"),
+        (Page::Processes, 0, "Image Name"),
+        (Page::Networking, 0, "Process"),
+        (Page::Services, 1, "Description"),
+        (Page::Users, 1, "Full Name"),
+    ];
+    let mut before = Vec::new();
+    for (page, ..) in reads {
+        open(&mut t, &mut ctx, page);
+        pages::follow_form(&mut t, &ctx);
+        before.push(widths(&t, page));
+    }
+    ctx.size = (1900, 1000);
+    t.event(MAIN, Event::Resized, &mut ctx);
+    for ((page, i, title), was) in reads.into_iter().zip(before) {
+        open(&mut t, &mut ctx, page);
+        pages::follow_form(&mut t, &ctx);
+        let now = widths(&t, page);
+        assert!(
+            now[i] >= was[i] + 1000,
+            "{page:?}: {title} takes the room: {was:?} -> {now:?}"
+        );
+        let others = |w: &[i32]| [&w[..i], &w[i + 1..]].concat();
+        assert_eq!(
+            others(&now),
+            others(&was),
+            "{page:?}: the rest keep their widths"
+        );
+    }
+}
+
+#[test]
 fn per_core_graphs_wrap_past_eight() {
     let r = reprisekit::raster::Rect::new(0, 0, 200, 100);
     assert_eq!(perf::core_rects(r, 2).len(), 2);

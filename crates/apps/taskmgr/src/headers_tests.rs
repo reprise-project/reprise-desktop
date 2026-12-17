@@ -238,8 +238,7 @@ fn select_columns_names_its_list_and_greys_on_pages_without_one() {
 }
 
 #[test]
-fn a_column_keeps_its_width_through_a_move_and_a_toggle_and_the_services_fill_column_takes_its_own()
-{
+fn a_column_keeps_its_width_through_a_move_and_a_toggle() {
     let mut ctx = ctx();
     let mut t = services_mgr(&mut ctx);
     pages::follow_form(&mut t, &ctx);
@@ -263,13 +262,50 @@ fn a_column_keeps_its_width_through_a_move_and_a_toggle_and_the_services_fill_co
     assert_eq!(
         width(&t, SvcCol::Group),
         SvcCol::Group.width(),
-        "Group no longer fills the list"
+        "Group keeps its own width"
     );
     t.header_act(
         HeaderAct::Toggle(PickCol::Svc(SvcCol::Description)),
         &mut ctx,
     );
     assert_eq!(width(&t, SvcCol::Status), 111, "a toggle keeps it too");
+}
+
+#[test]
+fn description_fills_again_when_shown_and_a_dragged_last_column_keeps_its_width() {
+    let mut ctx = ctx();
+    let mut t = services_mgr(&mut ctx);
+    pages::follow_form(&mut t, &ctx);
+    let width = |t: &TaskMgr, c: SvcCol| {
+        let i = t.svc.cols.iter().position(|&k| k == c).unwrap();
+        t.svc.list.view.columns[i].width
+    };
+    assert_eq!(t.svc.cols.last(), Some(&SvcCol::Group));
+    let last = t.svc.cols.len() - 1;
+    t.svc.list.view.columns[last].width = 111;
+    t.move_list_column(Page::Services, 2, 3, &mut ctx);
+    pages::follow_form(&mut t, &ctx);
+    assert_eq!(
+        width(&t, SvcCol::Group),
+        111,
+        "a move keeps Group's dragged width"
+    );
+    let toggle = || HeaderAct::Toggle(PickCol::Svc(SvcCol::Description));
+    t.header_act(toggle(), &mut ctx);
+    pages::follow_form(&mut t, &ctx);
+    assert!(
+        width(&t, SvcCol::Name) > SvcCol::Name.width(),
+        "Name fills while Description is hidden"
+    );
+    t.header_act(toggle(), &mut ctx);
+    pages::follow_form(&mut t, &ctx);
+    assert_eq!(t.svc.cols.last(), Some(&SvcCol::Description));
+    assert_eq!(width(&t, SvcCol::Name), SvcCol::Name.width());
+    assert!(
+        width(&t, SvcCol::Description) > SvcCol::Description.width(),
+        "Description fills again"
+    );
+    assert_eq!(width(&t, SvcCol::Group), 111, "and so does a toggle");
 }
 
 #[test]

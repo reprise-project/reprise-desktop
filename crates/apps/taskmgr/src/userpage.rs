@@ -18,6 +18,10 @@ use crate::{Ask, Page, TaskMgr};
 /// The Users columns by their names in the state file, in table order.
 pub const COL_KEYS: [&str; 5] = ["user", "full_name", "id", "status", "session"];
 
+/// The column that takes the room the others leave, and its own width.
+pub const FULL_NAME: usize = 1;
+pub const FULL_NAME_W: i32 = 160;
+
 pub struct UsersPage {
     pub list: List,
     /// Every row read, sorted as the list shows them.
@@ -48,7 +52,7 @@ impl UsersPage {
         let (tx, rx) = channel();
         let mut list = List::new(vec![
             Column::new(&tr!("col-user-login"), 110),
-            Column::new(&tr!("col-user-full-name"), 160),
+            Column::new(&tr!("col-user-full-name"), FULL_NAME_W),
             Column::new(&tr!("col-session-id"), 50),
             Column::new(&tr!("column-status"), 90),
             Column::new(&tr!("col-session-client"), 160),

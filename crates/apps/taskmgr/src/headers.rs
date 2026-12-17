@@ -36,7 +36,8 @@ impl TaskMgr {
     }
 
     /// Shows `cols` on `page`'s list in their order, its first column first, and keeps them. A
-    /// column still shown keeps its width, but for the one that filled the Services list.
+    /// column still shown keeps its width, but for the one that filled the Services list
+    /// ([`crate::svcpage::Svc::filler`]).
     pub(crate) fn set_cols(&mut self, page: Page, cols: Vec<PickCol>, ctx: &mut Ctx) {
         let Some(before) = self.shown_cols(page) else {
             return;
@@ -49,7 +50,10 @@ impl TaskMgr {
             None => Vec::new(),
         };
         if page == Page::Services {
-            widths.pop();
+            let (f, _) = self.svc.filler();
+            if f < widths.len() {
+                widths.remove(f);
+            }
         }
         match page {
             Page::Applications => {
@@ -164,7 +168,7 @@ impl TaskMgr {
         if self.page() == Page::Processes {
             self.note_widths();
         }
-        // The filling column (Name, Image Name, the last on Services) takes up the change.
+        // The list's filling column ([`TaskMgr::fit_lists`]) takes up the change.
         self.refit = true;
         Reply {
             redraw: fitted == Some(true),

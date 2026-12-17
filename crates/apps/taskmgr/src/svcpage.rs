@@ -101,6 +101,15 @@ impl Svc {
         let at = self.cols.iter().position(|&c| c == self.sort.0);
         v.sort = at.map(|i| (i, self.sort.1));
     }
+
+    /// The column that takes the room the others leave, by index, and its own width:
+    /// Description, or Name while Description is hidden.
+    pub fn filler(&self) -> (usize, i32) {
+        let desc = self.cols.iter().position(|&c| c == SvcCol::Description);
+        desc.map_or((0, SvcCol::Name.width()), |i| {
+            (i, SvcCol::Description.width())
+        })
+    }
 }
 
 /// A Services column.
@@ -148,7 +157,7 @@ impl SvcCol {
         }
     }
 
-    /// 100% px; the last shown column fills what the others leave.
+    /// 100% px; [`Svc::filler`] fills what the others leave.
     pub(crate) fn width(self) -> i32 {
         match self {
             SvcCol::Name => 150,
@@ -237,7 +246,8 @@ impl TaskMgr {
         self.svc.list.view.selection.set_only(at);
         let n = self.svc.shown.len();
         self.svc.list.view.top = self.svc.list.view.top.min(n.saturating_sub(1));
-        // The last column fills what is left beside the vertical bar, which comes and goes with the rows.
+        // The filling column takes what is left beside the vertical bar, which comes and goes
+        // with the rows.
         self.refit = true;
     }
 

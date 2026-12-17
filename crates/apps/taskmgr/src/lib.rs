@@ -1168,8 +1168,9 @@ impl TaskMgr {
         (lit && styled) || tiles
     }
 
-    /// Fits each list's filling column (Name, Image Name, Process, the Services list's last) to
-    /// what the others leave of `ctx`'s list area.
+    /// Fits each list's filling column, the one a person reads (Name, Image Name, Process,
+    /// Description, Full Name), to what the others leave of `ctx`'s list area, never under its
+    /// own width. The other columns keep their widths.
     fn fit_lists(&mut self, ctx: &Ctx) {
         let lay = pages::layout(self, ctx);
         let r = lay.list_area;
@@ -1178,8 +1179,13 @@ impl TaskMgr {
         if let Some(name) = self.apps.view.columns.first_mut() {
             name.width = name.width.max(NAME_MIN);
         }
-        self.svc.list.fit_last(lay.svc_list, ctx);
-        self.users.list.fit_last(r, ctx);
+        let (i, own) = self.svc.filler();
+        self.svc.list.fill(i, lay.svc_list, ctx);
+        let fill = &mut self.svc.list.view.columns[i];
+        fill.width = fill.width.max(own);
+        self.users.list.fill(userpage::FULL_NAME, r, ctx);
+        let fill = &mut self.users.list.view.columns[userpage::FULL_NAME];
+        fill.width = fill.width.max(userpage::FULL_NAME_W);
         self.net.list.view.fill_beside_bar(0, r, &cm);
         let process = &mut self.net.list.view.columns[0];
         process.width = process.width.max(netpage::Col::Process.width());
