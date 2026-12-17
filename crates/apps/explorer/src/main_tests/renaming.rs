@@ -492,3 +492,58 @@ fn the_arrows_move_nothing_under_the_tree_rename_box() {
     }
     assert!(ex.tree.edit.is_some(), "the box stays open");
 }
+
+/// F10, Alt with a title's access key and a bare Alt each commit an open rename box, the list's
+/// or the Folders tree's, as a press on the bar does, and leave the bar idle.
+#[test]
+fn a_key_that_arms_the_menu_bar_commits_the_rename_box_instead() {
+    let events = |name: &str| match name {
+        "F10" => vec![Event::Key(key_in(keysym::F10))],
+        "Alt+F" => vec![alt('f')],
+        _ => vec![
+            Event::Key(key_in(keysym::ALT_L)),
+            Event::KeyUp(key_in(keysym::ALT_L)),
+        ],
+    };
+    let arm = |ex: &mut Explorer, name: &str, ctx: &mut Ctx| {
+        for ev in events(name) {
+            ex.event(crate::MAIN, ev, ctx);
+        }
+    };
+    for name in ["F10", "Alt+F", "Alt"] {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        std::fs::create_dir(dir.path().join("A")).expect("mkdir");
+        std::fs::write(dir.path().join("a.txt"), "a").expect("write");
+        let mut ctx = test_ctx();
+        let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+        ex.folders.show_hidden = true;
+        ex.build_tree(&mut ctx);
+
+        let i = (ex.index_of(&dir.path().join("a.txt"))).expect("a.txt is listed");
+        ex.sv.selection.set_only(Some(i));
+        ex.run(Command::Rename, &mut ctx);
+        type_text(&mut ex, "b", &mut ctx);
+        arm(&mut ex, name, &mut ctx);
+        assert!(ex.sv.edit.is_none(), "{name} ends the list's box");
+        assert!(
+            !ex.bar.is_active(),
+            "{name} leaves the bar idle over the list"
+        );
+        wake_until(&mut ex, &mut ctx, |ex| ex.acting.is_empty());
+        assert!(dir.path().join("b.txt").is_file(), "{name} commits b.txt");
+
+        ex.tree_follow(&Place::Folder(dir.path().join("A")), &mut ctx);
+        ex.focus = Focus::Tree;
+        press(&mut ex, keysym::F2, &mut ctx);
+        assert!(ex.tree.edit.is_some(), "the tree's box is open");
+        type_text(&mut ex, "B", &mut ctx);
+        arm(&mut ex, name, &mut ctx);
+        assert!(ex.tree.edit.is_none(), "{name} ends the tree's box");
+        assert!(
+            !ex.bar.is_active(),
+            "{name} leaves the bar idle over the tree"
+        );
+        wake_until(&mut ex, &mut ctx, |ex| ex.acting.is_empty());
+        assert!(dir.path().join("B").is_dir(), "{name} commits B");
+    }
+}

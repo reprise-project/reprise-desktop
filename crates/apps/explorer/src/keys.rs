@@ -46,6 +46,11 @@ impl Explorer {
             self.refresh_chrome(ctx);
             return Reply::redraw();
         }
+        // The bar never goes active over a rename box, whose keys its menus would need: a key
+        // arming it commits the box instead, as a press on the bar does.
+        if self.renaming() && self.arms_bar(&k) {
+            return self.commit_rename(ctx);
+        }
         // The rename box swallows everything while it is up: the menu
         // bar's access keys would eat the letters otherwise.
         if let Some(reply) = self.rename_key(&k, ctx) {
@@ -232,6 +237,18 @@ impl Explorer {
             }
             Action::Redraw => Some(Reply::redraw()),
             Action::Ignored | Action::Passed => None,
+        }
+    }
+
+    /// Whether `k` makes the idle bar active: F10, or Alt with a title's access key.
+    fn arms_bar(&self, k: &KeyInput) -> bool {
+        if k.mods.ctrl {
+            return false;
+        }
+        match Key::from_input(k.sym, k.utf8.as_deref(), k.mods.shift, k.mods.alt) {
+            Some(Key::Activate) => true,
+            Some(key @ Key::Char(_, true)) => self.bar.opens(key),
+            _ => false,
         }
     }
 

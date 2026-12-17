@@ -3782,6 +3782,10 @@ fn route(ex: &mut Explorer, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
                 && ex.props.is_none()
                 && ex.bin_props.is_none()
             {
+                // As F10 does ([`Explorer::key_inner`]).
+                if ex.renaming() {
+                    return ex.commit_rename(ctx);
+                }
                 let lay = ex.bar_layout(ctx);
                 let m = ctx.theme.clone();
                 ex.bar
