@@ -594,6 +594,34 @@ pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, bar: &Commandbar, l:
     }
 }
 
+/// The accessible name of `bar`'s part `h`.
+pub fn name(bar: &Commandbar, h: Hit) -> String {
+    let label = |i: usize| {
+        bar.left
+            .get(i)
+            .map_or("", |it| it.label.as_str())
+            .to_string()
+    };
+    match h {
+        Hit::Item(i) => label(i),
+        Hit::ItemDrop(i) => tr!("commandbar-more-options", command = label(i)),
+        Hit::More => tr!("commandbar-more"),
+        Hit::ViewsCycle => tr!("toolbar-views"),
+        Hit::ViewsDrop => tr!("commandbar-more-options", command = tr!("toolbar-views")),
+        Hit::PreviewPane => tr!("commandbar-preview-pane"),
+        Hit::Help => tr!("commandbar-help"),
+    }
+}
+
+/// The tip of `bar`'s part `h`, which wears only a picture: its [`name`]. A command's button and
+/// its drop, which wear its label, have none.
+pub fn tip(bar: &Commandbar, h: Hit) -> Option<String> {
+    match h {
+        Hit::Item(_) | Hit::ItemDrop(_) => None,
+        _ => Some(name(bar, h)),
+    }
+}
+
 /// The bar's `access` part: a toolbar named Commands of buttons, those that open a menu saying
 /// so. » stands in for the folded commands; the help mark is a greyed button.
 pub fn access(
@@ -618,36 +646,36 @@ pub fn access(
             tree,
             (0, i),
             slot.main,
-            &item.label,
+            &name(bar, Hit::Item(i)),
             item.enabled,
             item.drop == Drop::Menu,
         );
         if let Some(drop) = slot.drop {
-            let name = tr!("commandbar-more-options", command = item.label.as_str());
-            push(tree, (1, i), drop, &name, item.enabled, true);
+            let drop_name = name(bar, Hit::ItemDrop(i));
+            push(tree, (1, i), drop, &drop_name, item.enabled, true);
         }
     }
     if let Some(more) = l.more {
-        push(tree, (2, 0), more, &tr!("commandbar-more"), true, true);
+        push(tree, (2, 0), more, &name(bar, Hit::More), true, true);
     }
     if let Some((cycle, drop)) = l.views {
-        push(tree, (3, 0), cycle, &tr!("toolbar-views"), true, false);
-        let name = tr!("commandbar-more-options", command = tr!("toolbar-views"));
-        push(tree, (3, 1), drop, &name, true, true);
+        push(
+            tree,
+            (3, 0),
+            cycle,
+            &name(bar, Hit::ViewsCycle),
+            true,
+            false,
+        );
+        push(tree, (3, 1), drop, &name(bar, Hit::ViewsDrop), true, true);
     }
     if let Some(r) = l.pane {
         let shown = accesskit::Toggled::from(bar.pane_shown);
-        let n = access::toggle(
-            Role::Button,
-            r,
-            &tr!("commandbar-preview-pane"),
-            shown,
-            true,
-        );
+        let n = access::toggle(Role::Button, r, &name(bar, Hit::PreviewPane), shown, true);
         tree.push(id, (5, 0), n);
     }
     if let Some(help) = l.help {
-        push(tree, (4, 0), help, &tr!("commandbar-help"), false, false);
+        push(tree, (4, 0), help, &name(bar, Hit::Help), false, false);
     }
     id
 }
@@ -673,6 +701,18 @@ mod tests {
     use crate::interface::Interface;
     use crate::interfaces::{theme_for, theme_with};
     use crate::theme::{FontConfig, TextUnits, Theme};
+
+    #[test]
+    fn a_picture_only_part_has_a_tip_and_a_labelled_command_none() {
+        let bar = sample();
+        assert_eq!(tip(&bar, Hit::ViewsCycle).as_deref(), Some("Views"));
+        assert_eq!(tip(&bar, Hit::ViewsDrop).as_deref(), Some("Views options"));
+        assert_eq!(tip(&bar, Hit::PreviewPane).as_deref(), Some("Preview pane"));
+        assert_eq!(tip(&bar, Hit::Help).as_deref(), Some("Help"));
+        assert_eq!(tip(&bar, Hit::More).as_deref(), Some("More commands"));
+        assert_eq!(tip(&bar, Hit::Item(0)), None);
+        assert_eq!(tip(&bar, Hit::ItemDrop(0)), None);
+    }
 
     fn sample() -> Commandbar {
         Commandbar {

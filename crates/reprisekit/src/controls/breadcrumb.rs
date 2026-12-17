@@ -458,6 +458,17 @@ impl Hit {
     }
 }
 
+/// The tip of the part `h` that wears only a picture: Earlier Locations, Previous Locations and
+/// Refresh, as [`access`] names them.
+pub fn tip(h: Hit) -> Option<String> {
+    match h {
+        Hit::Overflow => Some(tr!("breadcrumb-overflow")),
+        Hit::History => Some(tr!("breadcrumb-history")),
+        Hit::Refresh => Some(tr!("breadcrumb-refresh")),
+        _ => None,
+    }
+}
+
 pub fn hit(b: &Breadcrumb, lay: &Layout, x: i32, y: i32) -> Hit {
     if lay.refresh.contains(x, y) && !lay.frame.contains(x, y) {
         return Hit::Refresh;

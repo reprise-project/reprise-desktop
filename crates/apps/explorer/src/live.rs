@@ -600,7 +600,7 @@ impl Explorer {
             HoverOn::Entry(i) => {
                 self.folders.tips || self.points_at(i) || self.cut_name(i, ctx).is_some()
             }
-            HoverOn::Pane(..) => true,
+            HoverOn::Pane(..) | HoverOn::Chrome(_) => true,
         }
     }
 
@@ -657,7 +657,7 @@ impl Explorer {
     }
 
     /// Writes and places the tip for what the pointer rests on: an entry's
-    /// infotip or a pane row's plain tip. A folder whose lines have not
+    /// infotip, or a pane row's or chrome button's plain tip. A folder whose lines have not
     /// arrived gets none yet. With tips off, an entry's tip is only its cut name.
     fn show_tip(&mut self, ctx: &Ctx) {
         let Some(h) = self.hover else {
@@ -699,6 +699,10 @@ impl Explorer {
             }
             HoverOn::Pane(i, j) => match self.pane_tip(i, j) {
                 Some(tip) => (vec![tip.to_string()], true),
+                None => return,
+            },
+            HoverOn::Chrome(on) => match self.chrome_tip(on) {
+                Some(tip) => (vec![tip], true),
                 None => return,
             },
         };
@@ -827,9 +831,12 @@ impl Explorer {
         });
     }
 
-    /// What a tip hangs from at `(x, y)`: a view entry ([`shellview::name_hit`])
-    /// or a task pane row with a tip.
+    /// What a tip hangs from at `(x, y)`: a chrome button ([`Explorer::chrome_tip_at`]), a view
+    /// entry ([`shellview::name_hit`]) or a task pane row with a tip.
     fn tip_target(&self, x: i32, y: i32, lay: &window::Layout, ctx: &Ctx) -> Option<HoverOn> {
+        if let Some(on) = self.chrome_tip_at(x, y, lay, ctx) {
+            return Some(HoverOn::Chrome(on));
+        }
         let px = ctx.theme.fonts.size_px;
         if lay.view.contains(x, y) {
             if self.sv.edit.is_some() {
@@ -1179,6 +1186,77 @@ pub(crate) mod tests {
             Some(vec![LONG.to_string()])
         );
         assert_eq!(tip_on_label(&mut ex, &mut ctx, "b.txt"), None);
+    }
+
+    /// The plain tip a rest at `r`'s centre shows, its lines joined; `None` when none comes up.
+    fn chrome_tip_on(
+        ex: &mut Explorer,
+        ctx: &mut Ctx,
+        r: reprisekit::raster::Rect,
+    ) -> Option<String> {
+        ex.hide_tip();
+        let lay = ex.layout(ctx);
+        ex.hover_view(r.x + r.width / 2, r.y + r.height / 2, &lay, ctx);
+        ex.hover?;
+        settle(ex, ctx);
+        let tip = ex.tip.as_ref()?;
+        assert!(tip.plain, "a plain tooltip, not an infotip");
+        Some(tip.lines.join("\n"))
+    }
+
+    /// The nav row's and command bar's picture-only buttons name themselves in a tip, Back the
+    /// folder it returns to.
+    #[test]
+    fn the_shell_layout_s_picture_buttons_show_their_tips() {
+        use reprisekit::interface::Interface;
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let sub = dir.path().join("Reports");
+        std::fs::create_dir(&sub).expect("mkdir");
+        let mut ctx = test_ctx();
+        ctx.theme = reprisekit::interfaces::theme_for(Interface::Glass);
+        let here = Place::Folder(dir.path().to_path_buf());
+        let mut ex = crate::tests::test_explorer(here.clone(), &mut ctx);
+        ex.keyboard = true;
+        ex.run(crate::commands::Command::GoTo(Place::Folder(sub)), &mut ctx);
+        let sl = ex.shell_layout(&ctx).expect("Glass takes the shell layout");
+        let (px, cm) = (ctx.theme.fonts.size_px, ctx.theme.controls());
+        let crumbs = ex.navrow.crumbs_layout(&sl.navrow(), &ctx.text, px, &cm);
+        let bar = ex.cmdbar_layout(sl.command, &ctx);
+        let (views, views_drop) = bar.views.expect("the Views button");
+        let back = format!("Back to {}", ex.title_of(&here));
+        for (r, want) in [
+            (sl.buttons.back, back.as_str()),
+            (sl.buttons.forward, "Forward"),
+            (crumbs.refresh, "Refresh"),
+            (views, "Views"),
+            (views_drop, "Views options"),
+            (bar.pane.expect("the Preview pane button"), "Preview pane"),
+        ] {
+            assert_eq!(chrome_tip_on(&mut ex, &mut ctx, r).as_deref(), Some(want));
+        }
+        let organize = bar.items[0].main;
+        assert_eq!(
+            chrome_tip_on(&mut ex, &mut ctx, organize),
+            None,
+            "a labelled command"
+        );
+    }
+
+    /// The Standard Buttons toolbar's buttons name themselves in a tip, the picture-only and
+    /// greyed ones included.
+    #[test]
+    fn the_standard_buttons_show_their_tips() {
+        let mut ctx = test_ctx();
+        let (_dir, mut ex) = explorer(&mut ctx);
+        let r = ex.layout(&ctx).toolbar.expect("the toolbar");
+        let (px, cm) = (ctx.theme.fonts.size_px, ctx.theme.controls());
+        let rects = toolbar::layout(&ex.toolbar, &ctx.text, px, r, &cm);
+        for (i, want) in [(0, "Back"), (1, "Forward"), (2, "Up"), (6, "Views")] {
+            assert_eq!(
+                chrome_tip_on(&mut ex, &mut ctx, rects[i]).as_deref(),
+                Some(want)
+            );
+        }
     }
 
     #[test]

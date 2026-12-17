@@ -476,6 +476,18 @@ fn spoken_name(id: &str) -> String {
     }
 }
 
+/// Item `i`'s name, its accessible name and tip: its label, else `names[i]` when the host gives
+/// one, else what its id stands for; `None` for a separator.
+pub fn name(tb: &ToolBar, i: usize, names: &[String]) -> Option<String> {
+    let (Item::Button { id, label, .. } | Item::DropButton { id, label, .. }) = tb.items.get(i)?
+    else {
+        return None;
+    };
+    let label =
+        (label.as_deref().filter(|l| !l.is_empty())).or_else(|| names.get(i).map(String::as_str));
+    Some(label.map_or_else(|| spoken_name(id), str::to_string))
+}
+
 /// The toolbar's `access` part over `rects` (from [`layout`]); an icon-only button is named
 /// `names[i]` when the host gives one, else by what its id stands for.
 pub fn access(
@@ -489,20 +501,12 @@ pub fn access(
 ) -> NodeId {
     let bar = tree.push(parent, key, access::node(Role::Toolbar, r));
     for (i, (item, rect)) in tb.items.iter().zip(rects).enumerate() {
-        let (id, label, enabled, drop) = match item {
-            Item::Button {
-                id, label, enabled, ..
-            } => (*id, label, *enabled, false),
-            Item::DropButton {
-                id, label, enabled, ..
-            } => (*id, label, *enabled, true),
+        let (id, enabled, drop) = match item {
+            Item::Button { id, enabled, .. } => (*id, *enabled, false),
+            Item::DropButton { id, enabled, .. } => (*id, *enabled, true),
             Item::Separator => continue,
         };
-        let label = label
-            .as_deref()
-            .filter(|l| !l.is_empty())
-            .or_else(|| names.get(i).map(String::as_str))
-            .map_or_else(|| spoken_name(id), str::to_string);
+        let label = name(tb, i, names).unwrap_or_default();
         let mut n = access::button(*rect, &label, enabled, false);
         if drop {
             n.set_has_popup(accesskit::HasPopup::Menu);
@@ -573,6 +577,20 @@ mod tests {
             latched: Some(4),
             big: true,
         }
+    }
+
+    #[test]
+    fn a_name_is_the_label_else_the_hosts_else_the_id() {
+        let tb = explorer_strip();
+        let tips: Vec<Option<String>> = (0..tb.items.len()).map(|i| name(&tb, i, &[])).collect();
+        let want = ["Back", "Forward", "Up", "", "Folders", "", "Views"];
+        let want: Vec<Option<String>> = (want.iter())
+            .map(|w| (!w.is_empty()).then(|| w.to_string()))
+            .collect();
+        assert_eq!(tips, want);
+        let names = vec![String::new(), String::new(), "Parent folder".to_string()];
+        assert_eq!(name(&tb, 2, &names).as_deref(), Some("Parent folder"));
+        assert_eq!(name(&tb, 0, &names).as_deref(), Some("Back"));
     }
 
     #[test]
