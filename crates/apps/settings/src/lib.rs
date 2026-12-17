@@ -105,6 +105,7 @@ use reprisekit::look::Paint;
 use reprisekit::raster::Canvas;
 use reprisekit::text::TextRenderer;
 use reprisekit::theme::{Color, TextUnits, Theme};
+use reprisekit::wallpapers::Builtin;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -685,10 +686,12 @@ struct SettingsApp {
     /// ([`reprisekit::controls::listbox::icon_px`]); None before the first.
     list_icon_px: Option<i32>,
     folder_icon: Option<Canvas>,
-    thumbs: Vec<Option<Canvas>>,
-    thumbing: Option<Receiver<Vec<Option<Canvas>>>>,
-    /// The glass mode `thumbs` were drawn in, None before the first.
-    thumbs_mode: Option<reprisekit::glass::Mode>,
+    /// The built-ins of the Background list's last Picture fill, from [`backgroundpage::fill`].
+    listed_builtins: Vec<Builtin>,
+    thumbs: Vec<(Builtin, Canvas)>,
+    thumbing: Option<Receiver<Vec<(Builtin, Canvas)>>>,
+    /// The glass mode and the built-ins `thumbs` were drawn for, None before the first.
+    thumbs_for: Option<(reprisekit::glass::Mode, Vec<Builtin>)>,
     /// The Advanced page's Clear, under way.
     clearing: Option<Receiver<reprisefs::thumbnails::Cleared>>,
     requests: Option<instance::Requests>,
@@ -997,7 +1000,7 @@ impl SettingsApp {
             .filter(|_| backgroundpage::builtin(&loaded.wallpaper).is_none())
             .into_iter()
             .collect();
-        backgroundpage::fill(
+        let listed_builtins = backgroundpage::fill(
             &mut sheet.pages[Page::Background.index()],
             &wallpapers,
             &loaded.wallpaper,
@@ -1160,9 +1163,10 @@ impl SettingsApp {
             wallpaper_icons: None,
             list_icon_px: None,
             folder_icon: None,
+            listed_builtins,
             thumbs: Vec::new(),
             thumbing: None,
-            thumbs_mode: None,
+            thumbs_for: None,
             clearing: None,
             requests: None,
             waker: None,

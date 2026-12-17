@@ -22,7 +22,7 @@ fn the_background_list_picks_and_writes_a_builtin() {
     let mut a = SettingsApp::open(path.clone(), "us".into());
     let at = backgroundpage::selected(&a.sheet.pages[Page::Background.index()]);
     assert_eq!(
-        at.map(backgroundpage::row),
+        at.map(|i| backgroundpage::row(i, &a.listed_builtins)),
         Some(backgroundpage::Row::Builtin(
             backgroundpage::builtin("reprise:tarn/blue").unwrap()
         ))

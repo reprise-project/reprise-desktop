@@ -68,6 +68,7 @@ fn the_picture_is_the_same_at_any_thread_count() {
         "flow/ink",
         "contour/paper",
         "panes/dark",
+        "panes/grey-dark",
     ] {
         let one = with_threads(1, || render(b(name), 211, 97, 3));
         for n in [2, 3, 7] {

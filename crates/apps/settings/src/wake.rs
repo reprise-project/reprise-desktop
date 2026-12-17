@@ -114,6 +114,7 @@ impl SettingsApp {
                 if !backgroundpage::slideshow(&self.bg()) {
                     backgroundpage::set_thumbs(
                         &mut self.sheet.pages[Page::Background.index()],
+                        &self.listed_builtins,
                         &self.thumbs,
                     );
                 }
