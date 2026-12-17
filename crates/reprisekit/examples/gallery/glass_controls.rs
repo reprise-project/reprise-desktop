@@ -383,7 +383,7 @@ pub fn render_glass_ranges(theme: &Theme) -> Canvas {
     .into_iter()
     .enumerate()
     {
-        let g = FrameGeometry::layout(&theme.metrics, 100, 2, false, Chrome::DIALOG);
+        let g = FrameGeometry::layout(&theme.metrics, 200, 2, false, Chrome::HELP_DIALOG);
         let mut f = Canvas::new(g.total.0 as u32, g.total.1 as u32);
         let st = FrameState {
             title: "Run",
@@ -394,8 +394,8 @@ pub fn render_glass_ranges(theme: &Theme) -> Canvas {
             icon: None,
             tabbed: false,
         };
-        look::draw_dialog_frame(&mut f, theme, &text, &g, &st, Some(help));
-        let (x, y) = (10 + 117 * i as i32, 125);
+        look::draw_dialog_frame(&mut f, theme, &text, &g, &st, help);
+        let (x, y) = (10 + 232 * (i % 4) as i32, 114 + 46 * (i / 4) as i32);
         c.blit_canvas(x, y, &f);
     }
     for (i, (enabled, focused, ptr)) in [

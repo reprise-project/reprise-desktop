@@ -371,18 +371,18 @@ pub fn caption_fit(theme: &Theme, title: &str, chrome: Chrome) -> i32 {
     PROBE - room + need
 }
 
-/// A dialog's frame over a client of button face: border, caption, the minimize and close boxes `geom.chrome` has, and the ? box left of close when `help` is `Some`. Classic's dialog caption has no icon and its ? box ignores the pointer; a styled look draws its usual frame and help button part, else Classic's ? box.
+/// A dialog's frame over a client of button face: border, caption, the minimize and close boxes `geom.chrome` has, and the ? box left of close when `geom.chrome.help`, lit for `help`. Classic's dialog caption has no icon and its ? box ignores the pointer; a styled look draws its usual frame and help button part, else Classic's ? box.
 pub fn draw_dialog_frame(
     c: &mut Canvas,
     theme: &Theme,
     text: &TextRenderer,
     geom: &FrameGeometry,
     state: &FrameState,
-    help: Option<Interaction>,
+    help: Interaction,
 ) {
     let cs = &theme.colors;
     let s = theme.scale.max(1);
-    let help_box = help.map(|_| (geom.help_box(), Glyph::Help));
+    let help_box = geom.chrome.help.then(|| (geom.help_box(), Glyph::Help));
     match &theme.look {
         Look::Classic => {
             let all = Rect::new(geom.origin.0, geom.origin.1, geom.total.0, geom.total.1);
@@ -417,8 +417,8 @@ pub fn draw_dialog_frame(
         Look::Styled(style) => {
             style_frame::draw_frame(c, style, theme, &caption_text(style), geom, state);
             c.fill_rect(geom.client, cs.button_face);
-            if let Some(ptr) = help {
-                draw_styled_help(c, style, theme, geom, state, ptr);
+            if geom.chrome.help {
+                draw_styled_help(c, style, theme, geom, state, help);
             }
         }
     }
@@ -1800,7 +1800,7 @@ mod tests {
             tabbed: false,
         };
         let mut c = Canvas::new(g.total.0 as u32, g.total.1 as u32);
-        draw_dialog_frame(&mut c, &theme, &text, &g, &st, None);
+        draw_dialog_frame(&mut c, &theme, &text, &g, &st, Interaction::Idle);
         (c, g)
     }
 
@@ -2498,7 +2498,11 @@ mod tests {
         hot: Option<CaptionButton>,
         pressed: Option<CaptionButton>,
     ) -> Canvas {
-        let g = FrameGeometry::layout(&theme.metrics, 240, 60, false, Chrome::DIALOG).scaled(s);
+        let chrome = Chrome {
+            help: true,
+            ..Chrome::DIALOG
+        };
+        let g = FrameGeometry::layout(&theme.metrics, 240, 60, false, chrome).scaled(s);
         let theme = theme.scaled(s);
         let text = loaded(theme.fonts.clone());
         let st = FrameState {
@@ -2511,7 +2515,7 @@ mod tests {
             tabbed: false,
         };
         let mut c = Canvas::new(g.total.0 as u32, g.total.1 as u32);
-        draw_dialog_frame(&mut c, &theme, &text, &g, &st, Some(help));
+        draw_dialog_frame(&mut c, &theme, &text, &g, &st, help);
         c
     }
 
@@ -2561,6 +2565,61 @@ mod tests {
             }
         }
         crate::pins::check("look/dark_dialog_frame", &got);
+    }
+
+    #[test]
+    fn a_styled_dialog_frame_draws_the_help_box_only_when_its_chrome_has_one() {
+        for interface in [Interface::Glass, Interface::Blue] {
+            let theme = theme_for(interface);
+            let style = theme.look.style().unwrap();
+            let (text, title) = (loaded(theme.fonts.clone()), caption_text(style));
+            let with_help = Chrome {
+                help: true,
+                ..Chrome::DIALOG
+            };
+            for chrome in [Chrome::DIALOG, with_help] {
+                let g = FrameGeometry::layout(&theme.metrics, 100, 2, false, chrome);
+                let st = FrameState {
+                    title: "Run",
+                    active: true,
+                    maximized: false,
+                    pressed: None,
+                    glow: Glow::lit(None),
+                    icon: None,
+                    tabbed: false,
+                };
+                let mut window = Canvas::new(g.total.0 as u32, g.total.1 as u32);
+                draw_frame(&mut window, &theme, &text, &title, &g, &st);
+                let mut dialog = Canvas::new(g.total.0 as u32, g.total.1 as u32);
+                draw_dialog_frame(&mut dialog, &theme, &text, &g, &st, Interaction::Hot);
+                // A lit ? box may relight its whole strip, out to the close box's right edge.
+                let h = g.help_box();
+                let strip = Rect::new(h.x, h.y, g.buttons[2].right() - h.x, h.height);
+                let mut lit = 0;
+                for y in 0..g.total.1 {
+                    for x in 0..g.total.0 {
+                        if g.client.contains(x, y) {
+                            continue;
+                        }
+                        if chrome.help && strip.contains(x, y) {
+                            lit += usize::from(dialog.get(x, y) != window.get(x, y));
+                            continue;
+                        }
+                        assert_eq!(
+                            dialog.get(x, y),
+                            window.get(x, y),
+                            "{interface:?} help {}: ({x}, {y}) is the window frame's",
+                            chrome.help
+                        );
+                    }
+                }
+                assert_eq!(
+                    lit > 0,
+                    chrome.help,
+                    "{interface:?}: the ? box lights only when the chrome has one"
+                );
+            }
+        }
     }
 
     #[test]

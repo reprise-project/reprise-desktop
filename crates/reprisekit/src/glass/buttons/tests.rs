@@ -777,7 +777,7 @@ fn a_glass_dialog_draws_the_help_strip_from_its_help_box_to_its_close_box() {
     let theme = crate::interfaces::theme_for(crate::interface::Interface::Glass);
     let style = theme.look.style().unwrap();
     let text = TextRenderer::load(&theme.fonts);
-    let g = FrameGeometry::layout(&theme.metrics, 300, 60, false, Chrome::DIALOG);
+    let g = FrameGeometry::layout(&theme.metrics, 300, 60, false, Chrome::HELP_DIALOG);
     let help = g.help_box();
     let strip = Rect::new(help.x, help.y, 78, 20);
     assert_eq!(
@@ -797,7 +797,7 @@ fn a_glass_dialog_draws_the_help_strip_from_its_help_box_to_its_close_box() {
             tabbed: false,
         };
         let mut c = Canvas::new(g.total.0 as u32, g.total.1 as u32);
-        crate::look::draw_dialog_frame(&mut c, &theme, &text, &g, &st, Some(ptr));
+        crate::look::draw_dialog_frame(&mut c, &theme, &text, &g, &st, ptr);
         c
     };
     let frame = |state: State, n: usize| {
@@ -841,7 +841,7 @@ fn a_half_glowing_close_box_mixes_the_help_strip_half_way() {
     let theme = crate::interfaces::theme_for(crate::interface::Interface::Glass);
     let style = theme.look.style().unwrap();
     let text = TextRenderer::load(&theme.fonts);
-    let g = FrameGeometry::layout(&theme.metrics, 300, 60, false, Chrome::DIALOG);
+    let g = FrameGeometry::layout(&theme.metrics, 300, 60, false, Chrome::HELP_DIALOG);
     let help = g.help_box();
     let strip = Rect::new(help.x, help.y, 78, 20);
     let st = FrameState {
@@ -854,7 +854,7 @@ fn a_half_glowing_close_box_mixes_the_help_strip_half_way() {
         tabbed: false,
     };
     let mut c = Canvas::new(g.total.0 as u32, g.total.1 as u32);
-    let idle = Some(crate::pointer::Interaction::Idle);
+    let idle = crate::pointer::Interaction::Idle;
     crate::look::draw_dialog_frame(&mut c, &theme, &text, &g, &st, idle);
     let frame = |state: State, n: usize| {
         let mut c = Canvas::new(78, 20);
@@ -884,7 +884,7 @@ fn a_glass_dialog_without_a_close_box_draws_the_help_cell_alone() {
     let text = TextRenderer::load(&theme.fonts);
     let chrome = Chrome {
         buttons: ButtonSet::None,
-        ..Chrome::DIALOG
+        ..Chrome::HELP_DIALOG
     };
     let g = FrameGeometry::layout(&theme.metrics, 300, 60, false, chrome);
     let with_close = FrameGeometry::layout(&theme.metrics, 300, 60, false, Chrome::DIALOG);
@@ -900,7 +900,7 @@ fn a_glass_dialog_without_a_close_box_draws_the_help_cell_alone() {
         tabbed: false,
     };
     let mut c = Canvas::new(g.total.0 as u32, g.total.1 as u32);
-    crate::look::draw_dialog_frame(&mut c, &theme, &text, &g, &st, Some(Interaction::Hot));
+    crate::look::draw_dialog_frame(&mut c, &theme, &text, &g, &st, Interaction::Hot);
     let mut strip = Canvas::new(78, 20);
     style.draw(
         &mut strip,
@@ -909,8 +909,13 @@ fn a_glass_dialog_without_a_close_box_draws_the_help_cell_alone() {
         State::Hot,
         1,
     );
+    let bare = Chrome {
+        help: false,
+        ..chrome
+    };
+    let bare = FrameGeometry::layout(&theme.metrics, 300, 60, false, bare);
     let mut plain = Canvas::new(g.total.0 as u32, g.total.1 as u32);
-    crate::look::draw_dialog_frame(&mut plain, &theme, &text, &g, &st, None);
+    crate::look::draw_dialog_frame(&mut plain, &theme, &text, &bare, &st, Interaction::Idle);
     for y in 0..20 {
         for x in 0..30 {
             assert_eq!(
@@ -938,7 +943,7 @@ fn a_glass_dialog_at_scale_2_draws_the_help_strip_painted_at_2() {
     let two = theme.scaled(2);
     let style = two.look.style().unwrap();
     assert_eq!(style.part(Part::HelpButton).unwrap().scale, 2);
-    let g = FrameGeometry::layout(&theme.metrics, 300, 60, false, Chrome::DIALOG).scaled(2);
+    let g = FrameGeometry::layout(&theme.metrics, 300, 60, false, Chrome::HELP_DIALOG).scaled(2);
     let help = g.help_box();
     assert_eq!(
         help.x + 156,
@@ -955,7 +960,7 @@ fn a_glass_dialog_at_scale_2_draws_the_help_strip_painted_at_2() {
         tabbed: false,
     };
     let mut c = Canvas::new(g.total.0 as u32, g.total.1 as u32);
-    crate::look::draw_dialog_frame(&mut c, &two, &text, &g, &st, Some(Interaction::Hot));
+    crate::look::draw_dialog_frame(&mut c, &two, &text, &g, &st, Interaction::Hot);
     let mut want = Canvas::new(156, 40);
     style.draw(
         &mut want,
@@ -975,12 +980,12 @@ fn a_glass_dialog_at_scale_2_draws_the_help_strip_painted_at_2() {
     }
     let chrome = Chrome {
         buttons: ButtonSet::None,
-        ..Chrome::DIALOG
+        ..Chrome::HELP_DIALOG
     };
     let g = FrameGeometry::layout(&theme.metrics, 300, 60, false, chrome).scaled(2);
     let help = g.help_box();
     let mut c = Canvas::new(g.total.0 as u32, g.total.1 as u32);
-    crate::look::draw_dialog_frame(&mut c, &two, &text, &g, &st, Some(Interaction::Hot));
+    crate::look::draw_dialog_frame(&mut c, &two, &text, &g, &st, Interaction::Hot);
     for y in 0..40 {
         for x in 0..2 * super::super::CAPTION_GROUP.widths[0] {
             assert_eq!(

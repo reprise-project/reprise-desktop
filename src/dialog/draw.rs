@@ -66,7 +66,7 @@ pub fn draw_at(
             text,
             &g.scaled(s),
             &state,
-            layout.help.map(|_| d.help_box.of(())),
+            d.help_box.of(()),
         );
     }
 
