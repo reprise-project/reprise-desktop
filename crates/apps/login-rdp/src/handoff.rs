@@ -270,7 +270,6 @@ mod tests {
             Step::SecurityUpgradeDone,
             Step::CredsspDone {
                 user: "u".repeat(crate::limits::MAX_USER),
-                domain: Some("d".repeat(255)),
             },
         ];
         assert_eq!(accept::check_recording(&steps), Ok(()));

@@ -650,13 +650,7 @@ async fn credssp(
         Some(user) => user,
         None => link.delegate(acceptor.received_credentials())?,
     };
-    let Some(ReceivedCredentials { credentials, .. }) = acceptor.received_credentials() else {
-        return Err(Refused::NoDelegation);
-    };
-    steps.push(Step::CredsspDone {
-        user: credentials.username.clone(),
-        domain: credentials.domain.clone(),
-    });
+    steps.push(Step::CredsspDone { user: user.clone() });
     Ok(user)
 }
 

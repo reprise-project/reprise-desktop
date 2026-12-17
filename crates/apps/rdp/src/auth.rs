@@ -589,8 +589,8 @@ impl Logins for HandedOverLogins {
 }
 
 /// A hand-over's login, accepted once the replayed exchange reaches its credential check. That
-/// check sees the session user (bare, `DOMAIN\user` or `user@host`) with an empty password, since
-/// the password never reaches this server.
+/// check sees the session's account name with an empty password, since the password never reaches
+/// this server. A login server from before an upgrade may still send `DOMAIN\user` or `user@host`.
 pub struct HandedOverCheck {
     peer: SocketAddr,
     user: String,
