@@ -348,7 +348,21 @@ impl Run {
     pub(super) fn removed(&mut self, id: &str, seat_active: Option<&str>) -> Vec<Effect> {
         self.on(Input::SessionRemoved {
             id: id.into(),
-            seat_active: seat_active.map(Into::into),
+            seat_active: Ok(seat_active.map(Into::into)),
+        })
+    }
+
+    /// seat0 shows session `id` on VT `vt`, and the console is on that VT.
+    pub(super) fn shows(&mut self, id: &str, vt: u16) {
+        self.world.active_vt = vt;
+        let input = Input::SeatShows { id: id.into(), vt };
+        assert_eq!(self.on(input), vec![]);
+    }
+
+    pub(super) fn closed(&mut self, id: &str, seat_active: Option<&str>) -> Vec<Effect> {
+        self.on(Input::SessionClosed {
+            id: id.into(),
+            seat_active: Ok(seat_active.map(Into::into)),
         })
     }
 
@@ -833,7 +847,7 @@ fn the_greeting_names_no_last_user_while_their_session_runs() {
     assert_eq!(run.greeting().last_user, None, "anna switched away");
     run.on(Input::SessionRemoved {
         id: "c1".into(),
-        seat_active: None,
+        seat_active: Ok(None),
     });
     assert_eq!(
         run.greeting().last_user.as_deref(),
@@ -1308,25 +1322,179 @@ fn a_session_ending_while_active_brings_the_greeter_back() {
     assert_eq!(run.exited(4), vec![Effect::Disallocate(7)]);
 }
 
-#[test]
-fn a_session_ended_under_text_logins_brings_the_greeter_once_seat0_shows_nothing() {
+/// anna's session on VT 7 ended while seat0 showed a text login on VT 3.
+fn text_login_left_on_screen() -> Run {
     let mut run = Run::booted();
     run.log_in(2, "anna", 1000, "c2", 7);
     run.exited(1);
-    assert_eq!(
-        run.removed("tty3-session", None),
-        vec![],
-        "anna's session is still this daemon's to show"
-    );
+    run.shows("tty3-session", 3);
     assert_eq!(
         run.removed("c2", Some("tty3-session")),
         vec![],
         "the text login on screen keeps the console"
     );
     assert_eq!(run.exited(2), vec![Effect::Disallocate(7)]);
+    run
+}
+
+#[test]
+fn the_text_login_seat0_shows_ending_brings_the_greeter() {
+    let mut run = text_login_left_on_screen();
     assert!(run.d.acts_on_removal("tty3-session"));
-    assert_eq!(run.removed("tty3-session", Some("tty4-session")), vec![]);
+    assert!(!run.d.acts_on_removal("ssh-session"));
+    run.shows("tty4-session", 4);
+    assert_eq!(
+        run.removed("tty3-session", Some("tty4-session")),
+        vec![],
+        "a text login seat0 no longer shows"
+    );
     assert_eq!(run.removed("tty4-session", None), greeter_spawn(3));
+}
+
+#[test]
+fn an_unrelated_session_ending_leaves_a_getty_on_screen() {
+    let mut run = text_login_left_on_screen();
+    run.world.active_vt = 4;
+    assert_eq!(
+        run.removed("ssh-session", None),
+        vec![],
+        "another user's ssh logout"
+    );
+    assert_eq!(
+        run.removed("tty3-session", None),
+        vec![],
+        "the console moved to the getty on VT 4"
+    );
+}
+
+#[test]
+fn the_text_login_seat0_shows_closing_brings_the_greeter_once() {
+    let mut run = text_login_left_on_screen();
+    assert_eq!(
+        run.closed("tty3-session", Some("tty3-session")),
+        greeter_spawn(3)
+    );
+    assert_eq!(run.removed("tty3-session", None), vec![]);
+}
+
+#[test]
+fn a_closed_session_seat0_no_longer_shows_changes_nothing() {
+    let mut run = text_login_left_on_screen();
+    assert_eq!(
+        run.closed("tty4-session", None),
+        vec![],
+        "not the session on screen"
+    );
+    assert_eq!(
+        run.closed("tty3-session", Some("tty4-session")),
+        vec![],
+        "another login took the seat"
+    );
+
+    let mut run = text_login_left_on_screen();
+    run.world.active_vt = 4;
+    assert_eq!(
+        run.closed("tty3-session", None),
+        vec![],
+        "the console moved on"
+    );
+}
+
+#[test]
+fn a_session_seat0_showed_acts_once_on_its_close_or_removal() {
+    let mut run = text_login_left_on_screen();
+    run.world.active_vt = 4;
+    assert_eq!(run.closed("tty3-session", None), vec![]);
+    run.world.active_vt = 3;
+    assert!(!run.d.acts_on_removal("tty3-session"));
+    assert_eq!(
+        run.removed("tty3-session", None),
+        vec![],
+        "a fresh getty on VT 3 keeps the console"
+    );
+}
+
+#[test]
+fn a_failed_read_of_seat0_leaves_the_console_alone() {
+    let mut run = text_login_left_on_screen();
+    let closed = Input::SessionClosed {
+        id: "tty3-session".into(),
+        seat_active: Err(SeatUnread),
+    };
+    assert_eq!(run.on(closed), vec![]);
+
+    let mut run = text_login_left_on_screen();
+    let removed = Input::SessionRemoved {
+        id: "tty3-session".into(),
+        seat_active: Err(SeatUnread),
+    };
+    assert_eq!(run.on(removed), vec![]);
+}
+
+#[test]
+fn a_session_seat0_shows_on_no_vt_never_brings_the_greeter() {
+    let mut run = text_login_left_on_screen();
+    run.shows("seat-session", 0);
+    assert_eq!(run.removed("seat-session", None), vec![]);
+    let mut run = text_login_left_on_screen();
+    run.shows("seat-session", 0);
+    assert_eq!(run.closed("seat-session", None), vec![]);
+}
+
+#[test]
+fn a_close_while_a_login_starts_brings_no_second_login_screen() {
+    let mut run = text_login_left_on_screen();
+    assert_eq!(run.on(Input::ConsoleOnGreeterVt), greeter_spawn(3));
+    run.greeter(create("bert"));
+    run.worker(4, authed("bert", 1001));
+    run.greeter(GreeterRequest::StartSession);
+    run.exited(3);
+    assert!(run.d.start_in_flight());
+    assert_eq!(run.closed("tty3-session", Some("tty3-session")), vec![]);
+}
+
+#[test]
+fn the_seat_is_not_idle_while_an_autologin_a_console_start_or_an_orphan_is_pending() {
+    let config = LoginConfig {
+        autologin_user: Some("anna".into()),
+        ..LoginConfig::default()
+    };
+    let mut run = Run::new(config, Remembered::default());
+    run.recover(vec![]);
+    run.start();
+    assert!(!run.d.seat_idle(), "autologin pending");
+
+    let mut run = Run::booted();
+    run.greeter(create("anna"));
+    run.worker(2, authed("anna", 1000));
+    run.greeter(GreeterRequest::StartSession);
+    run.exited(1);
+    assert!(!run.d.seat_idle(), "a console login starting");
+
+    let mut run = Run::new(LoginConfig::default(), Remembered::default());
+    let orphan = logind(
+        "c5",
+        GREETER_USER,
+        960,
+        1,
+        "greeter",
+        "reprise-login-greeter",
+    );
+    run.d.recover(vec![orphan], Some("tty2-session"));
+    assert_eq!(run.start(), vec![]);
+    assert!(!run.d.seat_idle(), "an orphan pending");
+    run.shows("tty2-session", 2);
+    assert_eq!(run.removed("tty2-session", None), vec![]);
+}
+
+#[test]
+fn a_table_of_background_sessions_still_brings_the_greeter() {
+    let mut run = Run::new(LoginConfig::default(), Remembered::default());
+    let remote = logind("c4", "bert", 1001, 8, "user", Mode::Remote.service());
+    run.d.recover(vec![remote], Some("tty3-session"));
+    assert_eq!(run.start(), vec![]);
+    run.shows("tty3-session", 3);
+    assert_eq!(run.removed("tty3-session", None), greeter_spawn(1));
 }
 
 #[test]

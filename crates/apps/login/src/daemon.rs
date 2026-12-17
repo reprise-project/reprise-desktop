@@ -104,6 +104,10 @@ pub enum Timer {
     GoneCheck,
 }
 
+/// logind failed to say which session seat0 shows.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SeatUnread;
+
 #[derive(Debug, PartialEq)]
 pub enum Input {
     /// A request from greeter worker `.0`'s connection; another greeter's is ignored.
@@ -123,7 +127,18 @@ pub enum Input {
     /// logind removed session `id`; `seat_active` is seat0's active session after that.
     SessionRemoved {
         id: String,
-        seat_active: Option<String>,
+        seat_active: Result<Option<String>, SeatUnread>,
+    },
+    /// The leader of session `id`, last seen on seat0, exited and the session is closing or gone;
+    /// a closing one sends no removal while any process of it runs. `seat_active` as above.
+    SessionClosed {
+        id: String,
+        seat_active: Result<Option<String>, SeatUnread>,
+    },
+    /// seat0 shows session `id` on VT `vt`, at the start and after each change.
+    SeatShows {
+        id: String,
+        vt: u16,
     },
     /// logind described a session it could not at recovery; `seat_active` is seat0's active
     /// session then.
@@ -529,6 +544,8 @@ pub struct Daemon {
     viewed_before: BTreeSet<String>,
     /// seat0 showed no session when `recover` ran.
     seat_empty: bool,
+    /// The session seat0 last showed and its VT.
+    shown: Option<(String, u16)>,
     /// Removals of unknown sessions while a start, console or remote, is in flight, with
     /// seat0's active session.
     removed_early: Vec<(String, Option<String>)>,
@@ -581,6 +598,7 @@ impl Daemon {
             background_before: None,
             viewed_before: BTreeSet::new(),
             seat_empty: false,
+            shown: None,
             removed_early: Vec::new(),
             notice: None,
             locked: BTreeSet::new(),
@@ -634,9 +652,8 @@ impl Daemon {
         self.viewed_before = ids.unwrap_or_default();
     }
 
-    /// Whether logind's removal of session `id` changes anything here: an orphan, a session of
-    /// the table or one logind could not describe, or any removal while a start is in flight, a
-    /// timed-out start's VT may be on screen or nothing of this daemon is on seat0.
+    /// Whether logind's removal of session `id` changes anything here: one this daemon tracks or
+    /// seat0 showed, or any while a start is in flight or a timed-out start's VT may be on screen.
     pub fn acts_on_removal(&self, id: &str) -> bool {
         self.orphans.iter().any(|o| o.id == id)
             || self.sessions.by_id(id).is_some()
@@ -645,7 +662,15 @@ impl Daemon {
             || self.start_in_flight()
             || self.remote_start_in_flight()
             || self.stalled.iter().any(|s| s.vt != GREETER_VT)
-            || self.seat_idle()
+            || (self.seat_idle() && self.shown.as_ref().is_some_and(|(s, _)| s == id))
+    }
+
+    /// Whether session `id`, outside the table, is the one seat0 showed on the console's VT
+    /// with nothing of this daemon on the seat: its end leaves the console on a bare getty.
+    fn shown_ended(&self, world: &World, id: &str) -> bool {
+        let shown = (self.shown.as_ref())
+            .is_some_and(|(s, vt)| s == id && *vt != 0 && *vt == world.active_vt);
+        shown && self.sessions.by_id(id).is_none() && self.seat_idle()
     }
 
     /// Whether seat0 holds nothing of this daemon: no login screen, login, autologin or orphaned
@@ -791,6 +816,10 @@ impl Daemon {
             Input::SessionRemoved { id, seat_active } => {
                 self.session_removed(now, world, &id, seat_active, &mut out)
             }
+            Input::SessionClosed { id, seat_active } => {
+                self.session_closed(world, &id, seat_active, &mut out)
+            }
+            Input::SeatShows { id, vt } => self.shown = Some((id, vt)),
             Input::SessionRead {
                 session,
                 seat_active,
@@ -1887,11 +1916,12 @@ impl Daemon {
         now: Instant,
         world: &World,
         id: &str,
-        seat_active: Option<String>,
+        seat_active: Result<Option<String>, SeatUnread>,
         out: &mut Vec<Effect>,
     ) {
+        let read = seat_active.is_ok();
         // A closing session can still be seat0's active one; nothing else is on screen then.
-        let seat_active = seat_active.filter(|a| a != id);
+        let seat_active = seat_active.unwrap_or_default().filter(|a| a != id);
         let unread = self.remote.unread.remove(id).is_some() | self.remote.left_out.remove(id);
         self.locked.remove(id);
         if self.orphans.iter().any(|o| o.id == id) {
@@ -1907,10 +1937,12 @@ impl Daemon {
             if self.start_in_flight() || self.remote_start_in_flight() {
                 self.removed_early.push((id.into(), seat_active.clone()));
             }
-            // Likely a timed-out worker's session, leaving its VT on screen; or the last other
-            // session, such as a text login, that held seat0 when this daemon's own session ended.
+            // Likely a timed-out worker's session, leaving its VT on screen; or a text login
+            // seat0 showed while this daemon had only background sessions or none.
             let stalled = self.stalled.iter().any(|s| s.vt != GREETER_VT);
-            if !self.start_in_flight() && seat_active.is_none() && (stalled || self.seat_idle()) {
+            let shown = read && self.shown_ended(world, id);
+            self.forget_shown(id);
+            if !self.start_in_flight() && seat_active.is_none() && (stalled || shown) {
                 self.bring_greeter(out);
             }
             return;
@@ -1934,6 +1966,34 @@ impl Daemon {
                 self.notice = Some(Notice::SessionEndedEarly);
             }
             self.bring_greeter(out);
+        }
+    }
+
+    /// Brings the login screen once session `id`, which seat0 showed, closes with nothing else
+    /// taking the seat; a failed read of the seat leaves the console as it is.
+    fn session_closed(
+        &mut self,
+        world: &World,
+        id: &str,
+        seat_active: Result<Option<String>, SeatUnread>,
+        out: &mut Vec<Effect>,
+    ) {
+        let shown = self.shown_ended(world, id);
+        self.forget_shown(id);
+        let Ok(seat_active) = seat_active else {
+            return;
+        };
+        let seat_free = seat_active.is_none_or(|a| a == id);
+        if !self.start_in_flight() && seat_free && shown {
+            self.bring_greeter(out);
+        }
+    }
+
+    /// Drops session `id` as the one seat0 shows once its end was handled, so its removal after
+    /// a close, or a missed close, never acts on a getty shown later.
+    fn forget_shown(&mut self, id: &str) {
+        if self.shown.as_ref().is_some_and(|(s, _)| s == id) {
+            self.shown = None;
         }
     }
 

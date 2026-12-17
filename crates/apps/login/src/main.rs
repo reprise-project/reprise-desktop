@@ -1,10 +1,12 @@
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
+use std::future::Future;
 use std::io;
 use std::os::fd::{AsFd, AsRawFd, FromRawFd};
 use std::os::unix::net::UnixStream;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
+use std::pin::Pin;
 use std::process::{Child, Command, ExitCode, Stdio};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -17,8 +19,8 @@ use reprise_login::atomic;
 use reprise_login::backgrounds::{self, BACKGROUNDS, VIEWED};
 use reprise_login::config;
 use reprise_login::daemon::{
-    Daemon, Effect, FrontUnit, HANDOVER_DEADLINE, Input, Job, LogindSession, LookUpKey, Timer,
-    UNLOCK_WAIT, Unread, WorkerId, World,
+    Daemon, Effect, FrontUnit, HANDOVER_DEADLINE, Input, Job, LogindSession, LookUpKey, SeatUnread,
+    Timer, UNLOCK_WAIT, Unread, WorkerId, World,
 };
 use reprise_login::frontipc::{self, Front};
 use reprise_login::intake::{self, Links};
@@ -191,7 +193,7 @@ async fn run() -> Result<(), String> {
     let removed = (logind.manager().receive_session_removed().await)
         .map_err(|e| format!("logind's SessionRemoved: {e}"))?;
     let (found, unread) = boot_sessions(&logind).await?;
-    let seat_active = logind.seat_active().await;
+    let seat_active = seat_read(&logind).await.unwrap_or_default();
     // Registered before the first spawn, so no worker's exit goes unseen.
     follow_signals(events.clone()).map_err(|e| format!("signals: {e}"))?;
     // Held for the daemon's life: with VT 1 busy, logind never starts autovt@tty1, which is
@@ -273,7 +275,7 @@ async fn run() -> Result<(), String> {
         }),
         seat_active: Rc::new(move || {
             let l = seat.clone();
-            Box::pin(async move { l.seat_active().await })
+            Box::pin(async move { seat_read(&l).await.unwrap_or_default() })
         }),
         modes: reprise_login::connectors::sysfs_modes,
         input,
@@ -284,6 +286,7 @@ async fn run() -> Result<(), String> {
     }
     tokio::task::spawn_local(read_unread(unread, logind.clone(), events.clone()));
     tokio::task::spawn_local(follow_locked_hints(logind.clone(), events.clone()));
+    tokio::task::spawn_local(follow_seat(logind.clone(), events.clone()));
     tokio::task::spawn_local(follow_removals(removed, logind, events));
     rt.run_effects(effects);
     rt.run_effects(rewrite);
@@ -401,7 +404,7 @@ async fn read_unread(mut unread: Vec<Unread>, logind: Logind, events: Events) {
             match logind.read(&u).await {
                 Ok(session) => {
                     log::info!("logind described session {} at last", u.id);
-                    let seat_active = logind.seat_active().await;
+                    let seat_active = seat_read(&logind).await.unwrap_or_default();
                     let read = Input::SessionRead {
                         session,
                         seat_active,
@@ -420,7 +423,7 @@ async fn follow_removals(mut removed: SessionRemovedStream, logind: Logind, even
     while let Some(signal) = removed.next().await {
         let Ok(args) = signal.args() else { continue };
         let id = args.id().clone();
-        let seat_active = logind.seat_active().await;
+        let seat_active = seat_read(&logind).await;
         let _ = events.send(Event::Input(Input::SessionRemoved { id, seat_active }));
     }
     let _ = events.send(Event::Lost(
@@ -440,30 +443,110 @@ async fn follow_locked_hints(logind: Logind, events: Events) {
     }
 }
 
+/// seat0's active session, `SeatUnread` when logind fails to say.
+async fn seat_read(logind: &Logind) -> Result<Option<String>, SeatUnread> {
+    logind.seat_active().await.map_err(|e| {
+        log::warn!("seat0's active session: {e}");
+        SeatUnread
+    })
+}
+
 /// Ends recovered session `id` once its leader exits: logind then keeps it closing, with no
 /// `SessionRemoved`, while any process of it runs.
 async fn follow_leader(id: String, logind: Logind, events: Events) {
-    let Some(pid) = logind.leader(&id).await else {
-        return;
+    if leader_gone(&id, &logind).await {
+        let seat_active = seat_read(&logind).await;
+        let _ = events.send(Event::Input(Input::SessionRemoved { id, seat_active }));
+    }
+}
+
+/// Whether session `id`'s leader exited and logind then reported it gone or closing; false
+/// when its leader could not be watched or logind kept it open for `LEADER_POLLS`.
+async fn leader_gone(id: &str, logind: &Logind) -> bool {
+    let Some(pid) = logind.leader(id).await else {
+        return false;
     };
     match reprisebus::pidfd::open(pid) {
         // The leader may have exited, and its pid gone to another process, before the open.
-        Ok(_) if logind.ended(&id).await == Ended::Yes => {}
+        Ok(_) if logind.ended(id).await == Ended::Yes => return true,
+        Ok(_) if !logind.in_session(pid, id).await => {}
         Ok(fd) => {
             if let Err(e) = pidfd::exited(fd).await {
-                return log::warn!("session {id}: watching its leader {pid}: {e}");
+                log::warn!("session {id}: watching its leader {pid}: {e}");
+                return false;
             }
         }
         Err(e) if e.raw_os_error() == Some(libc::ESRCH) => {}
-        Err(e) => return log::warn!("session {id}: watching its leader {pid}: {e}"),
+        Err(e) => {
+            log::warn!("session {id}: watching its leader {pid}: {e}");
+            return false;
+        }
     }
     for _ in 0..LEADER_POLLS {
-        if logind.ended(&id).await == Ended::Yes {
-            let seat_active = logind.seat_active().await;
-            let _ = events.send(Event::Input(Input::SessionRemoved { id, seat_active }));
-            return;
+        if logind.ended(id).await == Ended::Yes {
+            return true;
         }
         tokio::time::sleep(LEADER_POLL).await;
+    }
+    false
+}
+
+/// Feeds `SeatShows` at the start and on each change of seat0's active session, and
+/// `SessionClosed` once that session's leader exits, which sends no removal while it lingers.
+async fn follow_seat(logind: Logind, events: Events) {
+    let mut changes = match logind.seat_changes().await {
+        Ok(changes) => changes,
+        Err(e) => return log::warn!("not following seat0's active session: {e}"),
+    };
+    let mut watched: Option<String> = None;
+    let mut closed: Pin<Box<dyn Future<Output = String>>> = Box::pin(std::future::pending());
+    loop {
+        let read = reprisebus::while_reading(&mut changes, logind.seat_shows(), |_| true).await;
+        let Some((shows, again)) = read else {
+            return log::warn!("seat0's active session changes stopped");
+        };
+        match shows {
+            Ok(Some((id, vt))) => {
+                if watched.as_deref() != Some(id.as_str()) {
+                    watched = Some(id.clone());
+                    let (id, l) = (id.clone(), logind.clone());
+                    closed = Box::pin(async move {
+                        if !leader_gone(&id, &l).await {
+                            std::future::pending::<()>().await;
+                        }
+                        id
+                    });
+                }
+                if events
+                    .send(Event::Input(Input::SeatShows { id, vt }))
+                    .is_err()
+                {
+                    return;
+                }
+            }
+            Ok(None) => {}
+            Err(e) => log::warn!("seat0's active session: {e}"),
+        }
+        if again {
+            continue;
+        }
+        tokio::select! {
+            change = changes.next() => {
+                if change.is_none() {
+                    return log::warn!("seat0's active session changes stopped");
+                }
+            }
+            id = &mut closed => {
+                closed = Box::pin(std::future::pending());
+                let read = reprisebus::while_reading(&mut changes, seat_read(&logind), |_| true);
+                let Some((seat_active, _)) = read.await else {
+                    return log::warn!("seat0's active session changes stopped");
+                };
+                if events.send(Event::Input(Input::SessionClosed { id, seat_active })).is_err() {
+                    return;
+                }
+            }
+        }
     }
 }
 
@@ -567,7 +650,9 @@ impl WorldCache {
 /// entry, read nothing.
 fn reads_world(input: &Input, daemon: &Daemon) -> bool {
     match input {
-        Input::SessionRemoved { id, .. } => return daemon.acts_on_removal(id),
+        Input::SessionRemoved { id, .. } | Input::SessionClosed { id, .. } => {
+            return daemon.acts_on_removal(id);
+        }
         Input::Session {
             id,
             request: SessionRequest::Outputs { .. },
@@ -630,7 +715,7 @@ impl Runtime {
         if orphaned(exit.mode, ended) {
             self.report_orphan(id, uid).await;
         } else if ended == Ended::Yes {
-            let seat_active = self.logind.seat_active().await;
+            let seat_active = seat_read(&self.logind).await;
             self.input(Input::SessionRemoved { id, seat_active }).await;
         }
     }
@@ -650,7 +735,7 @@ impl Runtime {
                 self.input(Input::SessionOrphaned { id, uid }).await;
             }
             OrphanReport::Removed => {
-                let seat_active = self.logind.seat_active().await;
+                let seat_active = seat_read(&self.logind).await;
                 self.input(Input::SessionRemoved { id, seat_active }).await;
             }
             OrphanReport::Nothing => {}
@@ -727,7 +812,7 @@ impl Runtime {
                         } else {
                             log::warn!("terminating session {id}: {e}");
                         }
-                        let seat_active = l.seat_active().await;
+                        let seat_active = seat_read(&l).await.unwrap_or_default();
                         let failed = Input::TerminateFailed { id, seat_active };
                         let _ = events.send(Event::Input(failed));
                     }
@@ -1714,7 +1799,7 @@ mod tests {
         );
         let removed = Input::SessionRemoved {
             id: "c1".into(),
-            seat_active: None,
+            seat_active: Ok(None),
         };
         let effects = daemon.handle(Instant::now(), &world, removed);
         assert!(
@@ -1765,7 +1850,7 @@ mod tests {
         use repriselogin::machine::MachineConfig;
         let removed = |id: &str| Input::SessionRemoved {
             id: id.into(),
-            seat_active: None,
+            seat_active: Ok(None),
         };
         let anna = LogindSession {
             id: "c1".into(),
@@ -2102,7 +2187,7 @@ mod tests {
             ),
             Input::SessionRemoved {
                 id: id.clone(),
-                seat_active: None,
+                seat_active: Ok(None),
             },
             Input::TerminateFailed {
                 id: id.clone(),

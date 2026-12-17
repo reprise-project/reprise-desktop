@@ -10,6 +10,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use futures_util::StreamExt;
+use futures_util::stream::BoxStream;
 use repriselogin::greeter::{Keyboard, PowerAction};
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
@@ -27,6 +28,8 @@ const SESSIONS: &str = "/org/freedesktop/login1/session";
 const CLOSING: &str = "closing";
 /// logind's error for a session id it does not know.
 const NO_SUCH_SESSION: &str = "org.freedesktop.login1.NoSuchSession";
+/// logind's error for a process in no session.
+const NO_SESSION_FOR_PID: &str = "org.freedesktop.login1.NoSessionForPID";
 /// systemd's error for a unit or unit file that isn't installed.
 const NO_SUCH_UNIT: &str = "org.freedesktop.systemd1.NoSuchUnit";
 /// systemd's error for a second `Subscribe()` from one connection.
@@ -582,6 +585,18 @@ impl Logind {
         }
     }
 
+    /// Whether process `pid` is in session `id`; true when logind fails to say.
+    pub async fn in_session(&self, pid: u32, id: &str) -> bool {
+        let path = match self.manager.get_session_by_pid(pid).await {
+            Ok(path) => path,
+            Err(e) => return reprisebus::error::name(&e).as_deref() != Some(NO_SESSION_FOR_PID),
+        };
+        match self.session(path).await {
+            Ok(s) => !matches!(s.id().await, Ok(other) if other != id),
+            Err(_) => true,
+        }
+    }
+
     /// Whether session `id` is gone or closing; `Unknown` when logind fails to say.
     pub async fn ended(&self, id: &str) -> Ended {
         let state = match self.manager.get_session(id).await {
@@ -606,9 +621,40 @@ impl Logind {
     }
 
     /// seat0's active session, `None` when it has none.
-    pub async fn seat_active(&self) -> Option<String> {
-        let (id, _) = self.seat0().await.ok()?.active_session().await.ok()?;
-        (!id.is_empty()).then_some(id)
+    pub async fn seat_active(&self) -> zbus::Result<Option<String>> {
+        let (id, _) = self.seat0().await?.active_session().await?;
+        Ok((!id.is_empty()).then_some(id))
+    }
+
+    /// seat0's active session and its VT, `None` when it has none or it is closing.
+    pub async fn seat_shows(&self) -> zbus::Result<Option<(String, u16)>> {
+        let (id, path) = self.seat0().await?.active_session().await?;
+        if id.is_empty() {
+            return Ok(None);
+        }
+        let session = self.session(path).await?;
+        if session.state().await? == CLOSING {
+            return Ok(None);
+        }
+        let vt = session.vtnr().await?;
+        Ok(Some((id, u16::try_from(vt).unwrap_or(0))))
+    }
+
+    /// Yields each time seat0's `ActiveSession` may have changed: a signal only prompts a read.
+    pub async fn seat_changes(&self) -> zbus::Result<BoxStream<'static, ()>> {
+        let changes = reprisebus::signals(&self.conn, LOGIN1, vec![seat0_rule()?]).await;
+        Ok(changes
+            .filter_map(|sig| async move {
+                let reprisebus::Signal::Message(msg) = sig else {
+                    return Some(());
+                };
+                let change = zbus::fdo::PropertiesChanged::from_message(msg)?;
+                let args = change.args().ok()?;
+                let named = args.changed_properties().contains_key("ActiveSession")
+                    || args.invalidated_properties().contains(&"ActiveSession");
+                named.then_some(())
+            })
+            .boxed())
     }
 
     pub async fn switch_to(&self, vt: u16) -> zbus::Result<()> {
@@ -733,6 +779,17 @@ fn locked_hint_rule() -> zbus::Result<zbus::OwnedMatchRule> {
         .member("PropertiesChanged")
         .path_namespace(SESSIONS)
         .arg(0, SESSION)
+        .build()?;
+    Ok(rule.into())
+}
+
+fn seat0_rule() -> zbus::Result<zbus::OwnedMatchRule> {
+    let rule = zbus::MatchRule::builder()
+        .msg_type(zbus::message::Type::Signal)
+        .sender(LOGIN1)
+        .interface("org.freedesktop.DBus.Properties")
+        .member("PropertiesChanged")
+        .path(SEAT0)
         .build()?;
     Ok(rule.into())
 }
