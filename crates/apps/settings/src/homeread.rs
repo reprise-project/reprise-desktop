@@ -1,9 +1,9 @@
 //! Settings' worker for the files under home, which may lie on a network mount that stopped
 //! answering, the reads it hands the loop late (config.toml, the theme folders, the autostart
 //! folders, the Cursor page's pointers, the proxy file, the Quick Launch folder and the programs'
-//! desktop entries, for their names and for Startup's Add...), Startup's Add... itself, and the
-//! writes nothing waits for (the state file, Forget's removal), which a close holds for up to its
-//! wait.
+//! desktop entries, for their names and for Startup's Add...), and the writes past their wait
+//! (the state file, Forget's removal, Startup's Add..., Start the screen reader when I log on),
+//! each taken in as it lands and held by a close for up to its wait.
 
 use crate::SettingsApp;
 use crate::cursors::Pointers;
@@ -60,10 +60,6 @@ pub(crate) struct LateReads {
     pub(crate) app_names: Late<HashMap<String, String>>,
     /// The programs Startup's Add... offers, each with its desktop entry.
     pub(crate) startup_programs: Late<Vec<(Program, PathBuf)>>,
-    /// The file Startup's Add... added, and whether it was.
-    pub(crate) startup_added: Late<(PathBuf, std::io::Result<()>)>,
-    /// Whether Start the screen reader when I log on hid or showed its entry.
-    pub(crate) reader_logon: Late<std::io::Result<()>>,
 }
 
 /// Writes on home the loop did not wait for, until they land.
@@ -78,8 +74,20 @@ pub(crate) struct HomeWrites {
 struct Out {
     /// What it writes, for the log.
     what: String,
-    state: bool,
+    then: Then,
     answer: Answer<std::io::Result<()>>,
+}
+
+/// What the loop does with a write's result once it lands.
+pub(crate) enum Then {
+    /// Logs a failure.
+    Log,
+    /// A write of the state file: logs a failure, and the keys set meanwhile go out next.
+    State,
+    /// [`SettingsApp::startup_added`] for the file Startup's Add... added.
+    StartupAdded(PathBuf),
+    /// [`SettingsApp::reader_logon_set`].
+    ReaderLogon,
 }
 
 impl HomeWrites {
@@ -98,7 +106,20 @@ impl HomeWrites {
     }
 
     fn state_out(&self) -> bool {
-        self.out.iter().any(|o| o.state)
+        self.out.iter().any(|o| matches!(o.then, Then::State))
+    }
+
+    /// The Start the screen reader when I log on writes not taken in.
+    pub(crate) fn reader_logon_out(&self) -> usize {
+        (self.out.iter())
+            .filter(|o| matches!(o.then, Then::ReaderLogon))
+            .count()
+    }
+}
+
+fn log_failed(what: &str, written: std::io::Result<()>) {
+    if let Err(e) = written {
+        log::warn!("{what} not written: {e}");
     }
 }
 
@@ -250,60 +271,89 @@ impl SettingsApp {
         };
         let what = state_names(&edits);
         let answer = self.home().send(move || winstate::write(&path, &edits));
-        let state = true;
-        self.writes.out.push(Out {
-            what,
-            state,
-            answer,
-        });
+        let then = Then::State;
+        self.writes.out.push(Out { what, then, answer });
     }
 
     /// Holds `answer`, a write on [`SettingsApp::home`] that missed its wait, until it lands;
     /// `what` names it for the log.
     pub(crate) fn write_landing(&mut self, what: String, answer: Answer<std::io::Result<()>>) {
-        let state = false;
-        self.writes.out.push(Out {
-            what,
-            state,
-            answer,
-        });
+        let then = Then::Log;
+        self.writes.out.push(Out { what, then, answer });
     }
 
-    /// On a wake: logs the writes that landed failed, and sends the state file's next write.
-    /// Whether one landed.
-    pub(crate) fn take_writes(&mut self) -> bool {
-        let before = self.writes.out.len();
-        self.writes.out.retain(|o| match o.answer.try_take() {
-            Ok(Ok(())) | Err(TryRecvError::Disconnected) => false,
-            Ok(Err(e)) => {
-                log::warn!("{} not written: {e}", o.what);
-                false
-            }
-            Err(TryRecvError::Empty) => true,
-        });
-        let landed = self.writes.out.len() < before;
-        self.write_state();
+    /// `job`, a write on [`SettingsApp::home`]: its result if it lands within [`HOME_WAIT`]. Past
+    /// it, or at once while home is stuck, None, and [`SettingsApp::take_writes`] hands the
+    /// result to `then` once it lands; `what` names it for the log.
+    pub(crate) fn write_on_home(
+        &mut self,
+        what: String,
+        then: Then,
+        job: impl FnOnce() -> std::io::Result<()> + Send + 'static,
+    ) -> Option<std::io::Result<()>> {
+        let home = self.home();
+        let stuck = home.stuck();
+        let answer = home.send(job);
+        if let Some(written) = (!stuck).then(|| answer.wait(HOME_WAIT)).flatten() {
+            return Some(written);
+        }
+        self.writes.out.push(Out { what, then, answer });
+        None
+    }
+
+    /// Takes the writes that landed out of those out; a job that panicked lands failed.
+    fn landed_writes(&mut self) -> Vec<(Out, std::io::Result<()>)> {
+        let mut landed = Vec::new();
+        let mut i = 0;
+        while let Some(o) = self.writes.out.get(i) {
+            let written = match o.answer.try_take() {
+                Err(TryRecvError::Empty) => {
+                    i += 1;
+                    continue;
+                }
+                Ok(written) => written,
+                Err(TryRecvError::Disconnected) => Err(std::io::Error::other("its job panicked")),
+            };
+            landed.push((self.writes.out.remove(i), written));
+        }
         landed
     }
 
+    /// On a wake: takes in the writes that landed, each as its [`Then`] says, and sends the state
+    /// file's next write. Whether one landed.
+    pub(crate) fn take_writes(&mut self) -> bool {
+        let landed = self.landed_writes();
+        let any = !landed.is_empty();
+        for (o, written) in landed {
+            match o.then {
+                Then::StartupAdded(path) => self.startup_added(&path, written),
+                Then::ReaderLogon => self.reader_logon_set(written),
+                Then::Log | Then::State => log_failed(&o.what, written),
+            }
+        }
+        self.write_state();
+        any
+    }
+
     /// For a quit with no loop left to wake: waits for the writes out until `by`, and logs the
-    /// ones it drops.
+    /// ones that fail and the ones it drops. Nothing is shown, so a landing is only logged.
     pub(crate) fn flush_writes(&mut self, by: std::time::Instant) {
-        self.take_writes();
-        while let Some(o) = self.writes.out.first() {
+        loop {
+            for (o, written) in self.landed_writes() {
+                log_failed(&o.what, written);
+            }
+            self.write_state();
+            let Some(o) = self.writes.out.first() else {
+                break;
+            };
             let left = by.saturating_duration_since(std::time::Instant::now());
             match o.answer.wait(left) {
-                Some(written) => {
-                    let o = self.writes.out.remove(0);
-                    if let Err(e) = written {
-                        log::warn!("{} not written: {e}", o.what);
-                    }
-                }
-                // A job that panicked is taken as landed; past `by` the rest are dropped.
-                None if self.take_writes() => continue,
+                Some(written) => log_failed(&self.writes.out.remove(0).what, written),
+                // A job that panicked, or landed as the wait ran out, is taken above.
+                None if o.answer.finished() => {}
+                // Past `by` the rest are dropped.
                 None => break,
             }
-            self.take_writes();
         }
         if self.writes.pending() {
             log::error!(
@@ -399,14 +449,6 @@ impl SettingsApp {
         }
         if let Some(programs) = take(&self.late.startup_programs) {
             self.startup_programs_landed(programs);
-            changed = true;
-        }
-        if let Some((path, added)) = take(&self.late.startup_added) {
-            self.startup_added(&path, added);
-            changed = true;
-        }
-        if let Some(set) = take(&self.late.reader_logon) {
-            self.reader_logon_set(set);
             changed = true;
         }
         changed

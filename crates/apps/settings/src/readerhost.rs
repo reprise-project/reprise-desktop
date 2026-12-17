@@ -1,6 +1,7 @@
 //! The Magnifier and Filters page's screen reader check boxes. Whether Orca is installed and running
 //! is read off the loop while the page shows, again every [`POLL`]; both boxes act at once.
 
+use crate::homeread::Then;
 use crate::registry::{self, Page};
 use crate::{SettingsApp, autostart, magnifierpage, take};
 use reprisefs::screenreader;
@@ -106,7 +107,7 @@ impl SettingsApp {
     }
 
     /// Start the screen reader when I log on moved: hide or show its autostart entry on home,
-    /// [`SettingsApp::reader_logon_set`] when it lands.
+    /// a write a close holds past its wait, [`SettingsApp::reader_logon_set`] when it lands.
     pub(crate) fn reader_logon_toggled(&mut self) {
         let page = &self.sheet.pages[Page::MagnifierFilters.index()];
         let on = page.checked(magnifierpage::READER_LOGON) == Some(true);
@@ -114,25 +115,30 @@ impl SettingsApp {
         let home = self.autostart_home.clone();
         let desktops = self.desktops.clone();
         let config_dirs = self.autostart_config_dirs.clone();
+        let units = self.session_units.clone();
         // Scanned in the job: a click queued behind a write still out acts on what that wrote.
         let set = move || {
-            let entries = reprisefs::autostart::scan(&config_dirs, &home);
+            let entries = crate::apply::startup_entries(&config_dirs, &home, &units);
             autostart::set_reader_at_logon(&dir, &entries, on, &desktops, &config_dirs)
         };
-        match self.ask_home("reader-logon", |l| &l.reader_logon, set) {
-            Some(set) => self.reader_logon_set(set),
-            None => self.reader_logon_due = Some(on),
+        self.reader_logon_due = Some(on);
+        let what = "the screen reader's autostart entry".to_string();
+        if let Some(set) = self.write_on_home(what, Then::ReaderLogon, set) {
+            self.reader_logon_set(set);
         }
     }
 
-    /// The reader's autostart entry was hidden or shown: a failure says so, and the list is
-    /// read again.
+    /// A write of the reader's autostart entry landed: a failure says so. Once no other is out,
+    /// the list is read again and the page shows it.
     pub(crate) fn reader_logon_set(&mut self, set: std::io::Result<()>) {
-        self.reader_logon_due = None;
         if let Err(e) = set {
             log::warn!("screen reader autostart: {e}");
             self.fail(&tr!("readerhost-the-autostart-entry-could-not-be"));
         }
+        if self.writes.reader_logon_out() > 0 {
+            return;
+        }
+        self.reader_logon_due = None;
         self.rescan();
         self.show_reader();
     }

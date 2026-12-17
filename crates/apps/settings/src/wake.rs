@@ -168,7 +168,7 @@ impl SettingsApp {
         changed |= self.profiles_done();
         changed |= self.take_defaults();
         changed |= self.take_defaults_written();
-        self.take_writes();
+        changed |= self.take_writes();
         let mut quit = false;
         if let Some(close) = self.login_done() {
             changed = true;
