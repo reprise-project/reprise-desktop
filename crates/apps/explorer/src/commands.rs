@@ -104,6 +104,8 @@ pub enum Command {
     ToggleColumn(Field),
     /// View > Choose Details... and the header menu's More...
     ChooseDetails,
+    /// Arrange Icons By > Show in Groups.
+    ShowInGroups,
     ToggleFolders,
     ToggleStatusBar,
     /// Organize > Layout under Glass: the menu bar kept shown, the details pane, the navigation
@@ -569,6 +571,13 @@ impl Explorer {
                     self.settings_dirty = true;
                 }
                 self.resort();
+                Reply::redraw()
+            }
+            Command::ShowInGroups => {
+                self.settings.groups = !self.settings.groups;
+                self.settings_dirty = true;
+                self.resort();
+                self.sv.top = 0;
                 Reply::redraw()
             }
             Command::ToggleFolders => {

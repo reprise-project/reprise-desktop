@@ -598,6 +598,39 @@ pub fn render_drives(scale: i32) -> Canvas {
     out
 }
 
+/// A folder shown in groups: Details, Icons and Tiles down, a column per interface.
+pub fn render_grouped_views(scale: i32) -> Canvas {
+    let (w, h) = (420, 240);
+    let looks = [Interface::Classic, Interface::Blue, Interface::Glass];
+    let modes = [
+        shellview::Mode::Details,
+        shellview::Mode::Icons,
+        shellview::Mode::Tiles,
+    ];
+    let mut out = Canvas::new(
+        ((w + 8) * looks.len() as i32 * scale) as u32,
+        ((h + 8) * modes.len() as i32 * scale) as u32,
+    );
+    for (col, look) in looks.into_iter().enumerate() {
+        let base = interfaces::theme_for(look);
+        let theme = base.scaled(scale);
+        let text = TextRenderer::load(&theme.fonts);
+        for (row, mode) in modes.into_iter().enumerate() {
+            let sv = shellview::sample(mode, true);
+            let lay = shellview::layout(&sv, Rect::new(0, 0, w, h), &base.controls());
+            let mut c = Canvas::new((w * scale) as u32, (h * scale) as u32);
+            let px = theme.fonts.size_px;
+            shellview::draw(&mut c, &text, &theme.paint(), &sv, &lay, None, px);
+            out.blit_canvas(
+                col as i32 * (w + 8) * scale,
+                row as i32 * (h + 8) * scale,
+                &c,
+            );
+        }
+    }
+    out
+}
+
 /// A compressed folder's password note in List over Details, then a search miss's note with two
 /// buttons, a column per interface.
 pub fn render_view_note(scale: i32) -> Canvas {

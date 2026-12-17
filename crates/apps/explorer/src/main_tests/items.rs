@@ -227,6 +227,72 @@ fn a_sort_keeps_the_selection_when_its_index_moves() {
 }
 
 #[test]
+fn show_in_groups_heads_the_folder_by_the_sort_column_outside_list() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    std::fs::create_dir(dir.path().join("docs")).expect("mkdir");
+    std::fs::write(dir.path().join("a.txt"), "x").expect("write");
+    std::fs::write(dir.path().join("big.bin"), vec![0u8; 2 << 20]).expect("write");
+    let mut ctx = test_ctx();
+    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    ex.run(Command::Mode(shellview::Mode::Details), &mut ctx);
+    let size = (ex.sv.fields.iter())
+        .position(|f| *f == Field::Size)
+        .expect("a Size column");
+    ex.run(Command::Sort(size), &mut ctx);
+    assert!(ex.sv.groups.is_empty(), "off until asked");
+    let big = ex.index_of(&dir.path().join("big.bin")).expect("big.bin");
+    ex.sv.selection.set_only(Some(big));
+
+    ex.run(Command::ShowInGroups, &mut ctx);
+    assert!(
+        ex.settings.groups && ex.settings_dirty,
+        "kept with the view"
+    );
+    let heads = |ex: &Explorer| -> Vec<(String, Vec<String>)> {
+        let ends = (ex.sv.groups.iter().skip(1).map(|g| g.first)).chain([ex.items.len()]);
+        (ex.sv.groups.iter().zip(ends))
+            .map(|(g, end)| {
+                let names = ex.items[g.first..end].iter().map(|it| it.name.clone());
+                (g.title.clone(), names.collect())
+            })
+            .collect()
+    };
+    let want = |s: &[(&str, &[&str])]| -> Vec<(String, Vec<String>)> {
+        (s.iter())
+            .map(|(t, n)| (t.to_string(), n.iter().map(|n| n.to_string()).collect()))
+            .collect()
+    };
+    assert_eq!(
+        heads(&ex),
+        want(&[
+            ("Folders", &["docs"]),
+            ("Tiny", &["a.txt"]),
+            ("Medium", &["big.bin"])
+        ])
+    );
+    let selected: Vec<&str> = (ex.sv.selection.set.iter())
+        .map(|&i| ex.items[i].name.as_str())
+        .collect();
+    assert_eq!(selected, ["big.bin"], "the selection follows its item");
+    assert_eq!(ex.menu_state().groups, (true, true));
+    let asc = ex.sv.sort.expect("sorted by Size").1;
+    assert_eq!(
+        ex.sort_arg(),
+        Some(Field::Size.sort_arg(asc)),
+        "the Image Viewer takes the sort of a grouped view"
+    );
+
+    ex.run(Command::Mode(shellview::Mode::List), &mut ctx);
+    assert!(ex.sv.groups.is_empty(), "List draws no headers");
+    assert_eq!(ex.menu_state().groups, (false, false), "and greys the row");
+    ex.run(Command::Mode(shellview::Mode::Tiles), &mut ctx);
+    assert_eq!(heads(&ex).len(), 3, "back in Tiles");
+
+    ex.run(Command::ShowInGroups, &mut ctx);
+    assert!(ex.sv.groups.is_empty() && !ex.settings.groups);
+}
+
+#[test]
 fn the_details_section_follows_the_selection() {
     use crate::place::FolderKind;
     let file = item("notes.txt", false, 1260, "Text Document", None);

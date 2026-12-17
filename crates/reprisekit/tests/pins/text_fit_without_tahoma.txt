@@ -30,6 +30,8 @@ glass-dark ellipsized "14/09/2026 21:40" x15
 glass-popups cut "Built-in display" x1
 glass-popups cut "Night light" x1
 glass-popups cut "Settings..." x1
+grouped-views ellipsized "OpenDocument Text" x2
+grouped-views@2 ellipsized "OpenDocument Text" x2
 import-sheet ellipsized "Touchpad natural scrolling" x4  # an imported setting's name in the sheet's list
 label-ellipsis ellipsized "HP LaserJet 4250 PostScript Printer Driver" x2  # the page shows an ellipsized label
 list-sheet cut "Advanced..." x1

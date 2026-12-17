@@ -339,8 +339,13 @@ impl listview::Rows for DetailsRows<'_> {
 }
 
 /// The transient `listview::ListView` a Details arm builds over `sv`; it
-/// borrows the columns and selection, so a layout, hit or draw copies nothing large.
-type DetailsView<'a> = listview::ListView<DetailsRows<'a>, &'a [listview::Column], &'a Selection>;
+/// borrows the columns, selection and groups, so a layout, hit or draw copies nothing large.
+type DetailsView<'a> = listview::ListView<
+    DetailsRows<'a>,
+    &'a [listview::Column],
+    &'a Selection,
+    &'a [listview::Group],
+>;
 
 pub(super) fn details_listview(sv: &ShellView) -> DetailsView<'_> {
     listview::ListView {
@@ -357,7 +362,7 @@ pub(super) fn details_listview(sv: &ShellView) -> DetailsView<'_> {
         full_row: false,
         checks: None,
         held_check: Default::default(),
-        groups: Vec::new(),
+        groups: &sv.groups,
         frame: true,
         bars: sv.bars,
         header: sv.header,
@@ -407,6 +412,7 @@ pub(super) fn with_details<T>(
         header,
         reorder,
         moving,
+        groups,
         ..
     } = sv;
     let mut lv = listview::ListView {
@@ -423,7 +429,7 @@ pub(super) fn with_details<T>(
         full_row: false,
         checks: None,
         held_check: Default::default(),
-        groups: Vec::new(),
+        groups: std::mem::take(groups),
         frame: true,
         bars: *bars,
         header: *header,
@@ -443,6 +449,7 @@ pub(super) fn with_details<T>(
     let out = f(&mut lv, &lv_lay);
     *columns = lv.columns;
     *selection = lv.selection;
+    *groups = lv.groups;
     *top = lv.top;
     *left = lv.left;
     *focus_ring = lv.focus_ring;

@@ -175,11 +175,7 @@ impl Entry {
 
 /// A group header, drawn before entry `first`. The host orders the entries: a
 /// group covers `first` up to the next group's `first`; `groups` must be sorted and within `entries`.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Group {
-    pub title: String,
-    pub first: usize,
-}
+pub use crate::controls::listview::Group;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
@@ -202,7 +198,7 @@ pub struct ShellView {
     pub entries: Vec<Entry>,
     /// Which names and order `entries` holds, what List fits its columns to ([`LayoutCache`]).
     pub names: NamesRound,
-    /// Group headers, in entry order. Empty for an ungrouped view; ignored by List and Details.
+    /// Group headers, in entry order. Empty for an ungrouped view; ignored by List.
     pub groups: Vec<Group>,
     pub mode: Mode,
     pub selection: Selection,

@@ -6,7 +6,6 @@ use crate::controls::scrollbar;
 use crate::controls::shellgrid;
 use crate::pointer::{COLUMN_PX, WHEEL_ROWS};
 use crate::raster::Rect;
-use crate::selection::scroll_into_view;
 
 /// Keep the focused cell inside `lay.body`, sliding by the minimum distance
 /// (`listview::ListView::follow`'s rule) on each mode's axis. `step` calls this
@@ -40,9 +39,7 @@ pub fn ensure_visible(sv: &mut ShellView, i: usize, lay: &Layout) {
             }
         }
         Mode::Details => {
-            let row_h = lay.controls.text.len(listview::ROW_H);
-            let rows = (lay.body.height - lay.controls.list_header).max(row_h) / row_h;
-            scroll_into_view(&mut sv.top, i, rows as usize);
+            with_details(sv, lay, |lv, lv_lay| lv.reveal(i, lv_lay));
         }
         _ => {
             if cell.y < lay.body.y {

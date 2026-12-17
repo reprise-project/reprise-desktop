@@ -161,6 +161,62 @@ fn follow_brings_a_grouped_row_just_into_view() {
 }
 
 #[test]
+fn slot_rects_place_each_row_where_row_rect_does() {
+    let heads = |firsts: &[usize]| -> Vec<Group> {
+        (firsts.iter())
+            .map(|&first| Group {
+                title: "G".into(),
+                first,
+            })
+            .collect()
+    };
+    let r = Rect::new(0, 0, 200, 4 + HEADER_H + 6 * ROW_H);
+    for groups in [heads(&[]), heads(&[0, 5, 10, 11]), heads(&[3, 10])] {
+        for top in [0, 10, 12] {
+            let mut lv = view(20);
+            lv.groups = groups.clone();
+            lv.top = top;
+            let lay = layout(&lv, r, &ControlMetrics::CLASSIC);
+            assert_eq!(lv.top_in(&lay), top);
+            let (rows, headers) = lv.slot_rects(&lay);
+            let each: Vec<Rect> = (0..20).map(|i| lv.row_rect(&lay, i)).collect();
+            assert_eq!(rows, each, "groups {groups:?}, top {top}");
+            let over: Vec<Rect> = (groups.iter())
+                .map(|g| {
+                    let row = each[g.first];
+                    Rect::new(row.x, row.y - GROUP_H, row.width, GROUP_H)
+                })
+                .collect();
+            assert_eq!(headers, over, "each header sits on its first row");
+        }
+    }
+}
+
+#[test]
+fn a_row_above_a_group_starting_at_top_sits_right_above_its_header() {
+    let mut lv = view(20);
+    lv.groups = vec![
+        Group {
+            title: "A".into(),
+            first: 0,
+        },
+        Group {
+            title: "B".into(),
+            first: 10,
+        },
+    ];
+    lv.top = 10;
+    let lay = layout(
+        &lv,
+        Rect::new(0, 0, 200, 4 + HEADER_H + 6 * ROW_H),
+        &ControlMetrics::CLASSIC,
+    );
+    assert_eq!(lv.top_in(&lay), 10);
+    assert_eq!(lv.row_rect(&lay, 10).y, lay.body.y + GROUP_H);
+    assert_eq!(lv.row_rect(&lay, 9).y, lay.body.y - ROW_H);
+}
+
+#[test]
 fn a_reader_scrolls_a_row_out_of_view_in_without_picking_it() {
     use crate::access::{Published, ROOT, Tree};
     let mut lv = view(20);

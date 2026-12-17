@@ -54,6 +54,34 @@ menu-explorer-bar-tip-of-the-day = Tip of the &Day
 menu-arrange-show-in-groups = Show in &Groups
 menu-arrange-auto-arrange = Auto &Arrange
 menu-arrange-align-to-grid = A&lign to Grid
+# Show in Groups' headers. A view sorted by Name heads its items by first letter; $range is digits, a-h, i-p, q-z or other.
+group-letters = { $range ->
+    [digits] 0 - 9
+    [a-h] A - H
+    [i-p] I - P
+    [q-z] Q - Z
+   *[other] Other
+}
+# A view sorted by Size; $band is folders, tiny (under 16 KB), small (under 1 MB), medium (under 128 MB), large (under 1 GB) or huge.
+group-size = { $band ->
+    [folders] Folders
+    [tiny] Tiny
+    [small] Small
+    [medium] Medium
+    [large] Large
+   *[huge] Huge
+}
+# A view sorted by a date; $age is today, yesterday, this-week, last-week, this-month, last-month, this-year or long-ago.
+group-age = { $age ->
+    [today] Today
+    [yesterday] Yesterday
+    [this-week] Earlier this week
+    [last-week] Last week
+    [this-month] Earlier this month
+    [last-month] Last month
+    [this-year] Earlier this year
+   *[long-ago] A long time ago
+}
 menu-go-to-back = &Back
 menu-go-to-forward = &Forward
 menu-go-to-up-one-level = &Up One Level

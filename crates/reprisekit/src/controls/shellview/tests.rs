@@ -3212,3 +3212,147 @@ fn every_scrolling_mode_shows_its_first_entry_without_a_bar_once_a_scrolled_view
         );
     }
 }
+
+/// The grouped sample in Details, Icons and Tiles, per interface at scale 1 and 2.
+#[test]
+fn grouped_views_pin_in_each_interface() {
+    use crate::interface::Interface;
+    crate::pins::fonts();
+    let mut got = Vec::new();
+    for look in [Interface::Classic, Interface::Blue, Interface::Glass] {
+        let mut theme = crate::interfaces::theme_for(look);
+        let text = TextRenderer::load(&theme.fonts);
+        let px = theme.fonts.size_px;
+        let cm = theme.controls();
+        for mode in [Mode::Details, Mode::Icons, Mode::Tiles] {
+            let sv = sample(mode, true);
+            let r = Rect::new(0, 0, 420, 240);
+            let lay = layout(&sv, r, &cm);
+            for s in [1, 2] {
+                theme.scale = s;
+                let mut c = Canvas::new((r.width * s) as u32, (r.height * s) as u32);
+                draw(
+                    &mut c,
+                    &text,
+                    &theme.paint(),
+                    &sv,
+                    &lay,
+                    None,
+                    px * s as u32,
+                );
+                got.push((format!("{look:?} {mode:?} {s}"), fnv(&c)));
+            }
+        }
+    }
+    crate::pins::check("shellview/grouped", &got);
+}
+
+#[test]
+fn grouped_details_heads_each_group_and_steps_across_them() {
+    let mut sv = sample(Mode::Details, true);
+    sv.selection.set_only(Some(1));
+    let r = Rect::new(0, 0, 420, 240);
+    let lay = layout(&sv, r, &ControlMetrics::CLASSIC);
+    let area = cells_area(&sv, &lay);
+    assert_eq!(lay.cells[0].y, area.y + listview::GROUP_H, "under a header");
+    assert_eq!(
+        lay.cells[1].y,
+        lay.cells[0].bottom(),
+        "no header inside a group"
+    );
+    assert_eq!(
+        lay.cells[2].y,
+        lay.cells[1].bottom() + listview::GROUP_H,
+        "the second group's header"
+    );
+    let header_y = lay.cells[1].bottom() + 3;
+    assert_eq!(hit(&sv, &lay, area.x + 30, header_y), Hit::Background);
+    assert_eq!(
+        lay.content.1,
+        2 * listview::GROUP_H + 6 * listview::ROW_H,
+        "the rows and both headers"
+    );
+    assert!(step(&mut sv, IconMove::Down, &lay, Mods::default()));
+    assert_eq!(sv.selection.focus, Some(2), "Down crosses into Files");
+    assert!(step(&mut sv, IconMove::Up, &lay, Mods::default()));
+    assert_eq!(sv.selection.focus, Some(1), "and Up back");
+}
+
+#[test]
+fn a_grouped_details_view_scrolls_the_focused_row_and_its_header_in() {
+    let mut sv = iconed(40, Mode::Details);
+    sv.groups = (0..4)
+        .map(|g| Group {
+            title: format!("Group {g}"),
+            first: g * 10,
+        })
+        .collect();
+    let r = Rect::new(0, 0, 300, 160);
+    let lay = layout(&sv, r, &ControlMetrics::CLASSIC);
+    ensure_visible(&mut sv, 39, &lay);
+    let lay = layout(&sv, r, &ControlMetrics::CLASSIC);
+    let area = cells_area(&sv, &lay);
+    assert!(
+        lay.cells[39].bottom() <= area.bottom(),
+        "the last row shows"
+    );
+    assert!(lay.cells[39].y >= area.y);
+    ensure_visible(&mut sv, 0, &lay);
+    let lay = layout(&sv, r, &ControlMetrics::CLASSIC);
+    assert_eq!(
+        lay.cells[0].y,
+        area.y + listview::GROUP_H,
+        "back under its header"
+    );
+}
+
+#[test]
+fn a_reader_hears_each_group_by_its_title_outside_list() {
+    use crate::access::{ROOT, Tree};
+    let (text, px) = rend();
+    let r = Rect::new(0, 0, 640, 480);
+    for mode in [Mode::Details, Mode::Icons, Mode::Tiles, Mode::List] {
+        let sv = sample(mode, true);
+        let lay = layout(&sv, r, &ControlMetrics::CLASSIC);
+        let mut tree = Tree::window("", (640, 480));
+        access(&sv, &lay, &text, px, &mut tree, ROOT, "view", "Folder");
+        let list = tree.find(Role::ListBox, "Folder").unwrap();
+        let files = sv.entries[2].name.as_str();
+        let option = tree.find(Role::ListBoxOption, files).unwrap();
+        if mode == Mode::List {
+            assert_eq!(
+                tree.find(Role::Group, "Files"),
+                None,
+                "List draws no headers"
+            );
+            continue;
+        }
+        let group = tree.find(Role::Group, "Files").expect("the Files group");
+        let names = |g| {
+            (tree.get(g).unwrap().children().iter())
+                .map(|&c| tree.get(c).unwrap().label().unwrap_or_default().to_string())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            names(group),
+            ["hills.jpg", "notes.txt", "report.odt", "setup.exe"],
+            "{mode:?}"
+        );
+        let folders = tree
+            .find(Role::Group, "Folders")
+            .expect("the Folders group");
+        assert_eq!(names(list), ["Folders", "Files"], "{mode:?}");
+        assert_eq!(names(folders), ["My Music", "My Pictures"], "{mode:?}");
+        assert_eq!(
+            crate::access::heard_place(&tree, option),
+            (Some(3), Some(6)),
+            "{mode:?}: the place in the whole folder"
+        );
+        let top = tree.get(group).unwrap().bounds().expect("bounds").y0;
+        assert_eq!(
+            top,
+            f64::from(lay.headers[1].y),
+            "{mode:?}: the Files group takes in its header"
+        );
+    }
+}

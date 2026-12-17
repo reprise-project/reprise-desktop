@@ -31,6 +31,9 @@ pub struct MenuState {
     /// The column each of Arrange Icons By's rows sorts, None for a hidden one, which greys; a
     /// row past its end sorts the column at its own index.
     pub sort_cols: Vec<Option<usize>>,
+    /// Arrange Icons By's Show in Groups: whether the view shows groups, and whether the row
+    /// turns them on and off (greyed in List, and where the place brings its own groups).
+    pub groups: (bool, bool),
     pub selection: usize,
     /// How many of the selected are the Desktop's rows for the shell places, which the file rows
     /// leave out.
@@ -142,6 +145,7 @@ impl Default for MenuState {
             mode: Mode::Tiles,
             sort: (0, true),
             sort_cols: Vec::new(),
+            groups: (false, true),
             selection: 0,
             shell_rows: 0,
             sheetless: false,
@@ -440,7 +444,7 @@ fn explorer_bar_menu(state: &MenuState) -> Menu {
 }
 
 /// View's and the background menu's Arrange Icons By: the sort columns
-/// as one radio group, then the three grid rows, drawn greyed.
+/// as one radio group, then Show in Groups and the two grid rows, drawn greyed.
 fn arrange_menu(state: &MenuState) -> Menu {
     let mut m = Menu::default();
     let labels = if state.bin.is_some() {
@@ -455,9 +459,10 @@ fn arrange_menu(state: &MenuState) -> Menu {
         }
     }
     m.sep();
+    let (on, live) = state.groups;
     m.row(
-        row(tr!("menu-arrange-show-in-groups"), false),
-        Command::Nothing,
+        check(tr!("menu-arrange-show-in-groups"), live, on),
+        Command::ShowInGroups,
     );
     m.row(
         check(tr!("menu-arrange-auto-arrange"), false, false),
