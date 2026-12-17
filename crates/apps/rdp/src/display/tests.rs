@@ -258,31 +258,24 @@ async fn a_redraw_request_paints_every_screen_of_a_started_display_again() {
     assert!(redraws.has_changed().unwrap(), "the screens paint again");
 }
 
-#[test]
-fn redraw_requests_inside_the_gap_repaint_once_when_it_ends() {
-    let t0 = Instant::now();
-    let mut redraws = Redraws::default();
-    assert!(redraws.ask(t0), "the first request repaints at once");
-    assert_eq!(redraws.due_at(), None);
-    let soon = t0 + REDRAW_GAP / 3;
-    assert!(!redraws.ask(soon), "a request inside the gap waits");
-    assert!(!redraws.ask(soon + REDRAW_GAP / 3), "and so does the next");
-    assert_eq!(
-        redraws.due_at(),
-        Some(t0 + REDRAW_GAP),
-        "one repaint when the gap ends"
-    );
-    redraws.fire(t0 + REDRAW_GAP);
-    assert_eq!(redraws.due_at(), None, "both answered by it");
+#[tokio::test(start_paused = true)]
+async fn back_to_back_redraw_requests_each_repaint_within_a_frame_interval() {
+    let (mut live, _told, frames, _sizes) = live(DesktopSize {
+        width: 4,
+        height: 2,
+    });
+    frames.send(frame((4, 2), SMALL)).unwrap();
+    bitmap_size(live.next().await);
+    let start = tokio::time::Instant::now();
+    for _ in 0..2 {
+        live.joint.redraw();
+        assert_eq!(bitmap_size(live.next().await), (4, 2), "sent whole again");
+    }
     assert!(
-        !redraws.ask(t0 + REDRAW_GAP * 3 / 2),
-        "a new gap starts at that repaint"
+        start.elapsed() < live.interval * 3,
+        "the second repaint waits only for the frame interval, not {:?}",
+        start.elapsed()
     );
-    assert!(
-        redraws.ask(t0 + REDRAW_GAP * 5),
-        "a request after the gap repaints at once"
-    );
-    assert_eq!(redraws.due_at(), None, "and answers the one held");
 }
 
 #[tokio::test]
