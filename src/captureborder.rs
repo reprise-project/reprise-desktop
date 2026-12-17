@@ -335,6 +335,11 @@ pub fn wlr_filled(state: &mut State, key: &WlrKey) {
     filled(&mut state.capture_border.tracks, key, Instant::now());
 }
 
+/// The wlr captures of client `id` were stopped: they end now, without a hold.
+pub fn wlr_forget(state: &mut State, id: &ClientId) {
+    (state.capture_border.tracks).retain(|t| t.key.2.as_ref() != Some(id));
+}
+
 /// Whether the wlr capture `key` is bordered and shared now: a recording, or a damage frame of it
 /// waits.
 pub fn wlr_live(state: &State, key: &WlrKey) -> bool {
