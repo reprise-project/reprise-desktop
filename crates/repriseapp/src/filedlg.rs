@@ -2198,7 +2198,10 @@ impl Host {
         if let Some(t) = &mut self.thumbs {
             t.cancel_all(p.generation);
         }
-        dlg.set_listing(l.folder);
+        match reprisefs::places::is_recent(&read_path) {
+            true => dlg.set_listing_by_use(l.folder),
+            false => dlg.set_listing(l.folder),
+        }
         // A relist carries unchanged pictures' size lines over: Tiles asks for those no more.
         let p = &mut self.pictures;
         let sized: Vec<PathBuf> = (dlg.entries().iter())

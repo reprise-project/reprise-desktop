@@ -149,12 +149,14 @@ impl FileDlg {
         self.chrome.found.behind.is_some()
     }
 
-    /// The fields and sort the folder's own view has, behind any results shown.
+    /// The fields and sort the folder's own view has, behind any results shown and a listing by
+    /// last use.
     pub(super) fn folder_sort(&self) -> (&[Field], Option<(usize, bool)>) {
-        match &self.chrome.found.behind {
-            Some(b) => (&b.fields, b.sort),
-            None => (&self.shell.fields, self.shell.sort),
-        }
+        let (fields, sort) = match &self.chrome.found.behind {
+            Some(b) => (&b.fields[..], b.sort),
+            None => (&self.shell.fields[..], self.shell.sort),
+        };
+        (fields, sort.or(self.used_aside))
     }
 
     /// The folder's own view: the one results replaced with Details, or one picked over them.

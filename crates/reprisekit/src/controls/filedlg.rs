@@ -11,6 +11,7 @@
 //! that takes the height out of the shell view (see `set_size`).
 //! Folders list by Name ascending; a Details column click re-sorts
 //! (`shellview::sort_by_column`) and the sort carries to the next folder.
+//! Recent Items lists by last use, newest first ([`FileDlg::set_listing_by_use`]).
 //! Hosts keep the view and sort for the next dialog ([`Remembered`]).
 //! The Views popup is a [`menu`](super::menu) context menu with a radio
 //! bullet on the current mode.
@@ -541,6 +542,8 @@ pub struct FileDlg {
     left_exts: Vec<String>,
     /// [`FileDlg::set_type_patterns`].
     type_patterns: Vec<String>,
+    /// The sort a listing by last use set aside ([`FileDlg::set_listing_by_use`]).
+    used_aside: Option<(usize, bool)>,
     /// The client size the host's window has now, no narrower than
     /// `min_client`; see `set_size`.
     size: (i32, i32),
@@ -745,6 +748,7 @@ impl FileDlg {
             name_seen: String::new(),
             left_exts: Vec::new(),
             type_patterns: Vec::new(),
+            used_aside: None,
             size: CLIENT,
             typed: String::new(),
             wildcard: None,
@@ -769,6 +773,17 @@ impl FileDlg {
     /// folder shown keeps them instead, by name ([`FileDlg::kept_view`]), and while search results
     /// show it waits behind them.
     pub fn set_listing(&mut self, folder: Folder) {
+        self.land(folder, false);
+    }
+
+    /// [`FileDlg::set_listing`] for a folder the host lists by last use, newest first (Recent
+    /// Items): it keeps that order until a Details column sorts it, and the next folder sorts as
+    /// the one before it did.
+    pub fn set_listing_by_use(&mut self, folder: Folder) {
+        self.land(folder, true);
+    }
+
+    fn land(&mut self, folder: Folder, by_use: bool) {
         let same = self.folder == Some(folder.id);
         if same && self.found_shown() {
             self.chrome.unsearched = Some(folder.entries);
@@ -804,6 +819,11 @@ impl FileDlg {
         self.folder = Some(folder.id);
         self.light_place();
         self.shell.set_entries(folder.entries);
+        match (by_use, self.used_aside) {
+            (true, None) => self.used_aside = self.shell.sort.take(),
+            (false, Some(_)) => self.shell.sort = self.used_aside.take(),
+            _ => {}
+        }
         shellview::sort(&mut self.shell);
         self.narrow_listing(same);
         self.context = None;
