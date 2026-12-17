@@ -15,6 +15,7 @@ mod input;
 mod menu;
 mod outline;
 mod pages;
+mod place;
 mod print;
 pub mod proto;
 pub mod render;
@@ -227,6 +228,12 @@ struct Viewer {
     icons_scale: i32,
     about: AboutBox,
     recent: Recent,
+    /// Where each document's place is kept; None keeps none.
+    places: Option<place::Store>,
+    /// The document shown as [`place`] knows it.
+    place_key: Option<place::Key>,
+    /// The kept page the next draw goes to.
+    resume: Option<usize>,
 }
 
 impl Viewer {
@@ -301,6 +308,9 @@ impl Viewer {
             icons_scale: 0,
             about: AboutBox::default(),
             recent: Recent::at(DESKTOP, None),
+            places: None,
+            place_key: None,
+            resume: None,
         };
         v.sync_menus();
         v
@@ -330,6 +340,9 @@ impl Viewer {
 
     /// The document shown, its pictures and its place, given up for another.
     fn forget(&mut self) {
+        self.keep_place();
+        self.place_key = None;
+        self.resume = None;
         self.doc = None;
         self.cache.clear();
         self.failed.clear();
@@ -426,6 +439,7 @@ impl Viewer {
                 if let Some(path) = &self.path {
                     self.recent.record(path);
                 }
+                self.find_place(&doc);
                 let count = i32::try_from(doc.pages.len()).unwrap_or(i32::MAX);
                 self.field = UpDown::new(1, 1, count.max(1));
                 self.outline = sidebar::outline_tree(&doc.outline);
@@ -492,6 +506,25 @@ impl Viewer {
             self.app_icon = ctx.icons.get("x-office-document", 32);
         }
         self.host.icons.prime(&mut ctx.icons);
+    }
+
+    /// Takes the page and zoom kept for `doc`, just opened from `self.path`.
+    fn find_place(&mut self, doc: &Doc) {
+        let (Some(store), Some(path)) = (&self.places, &self.path) else {
+            return;
+        };
+        self.place_key = store.key(path, doc.bytes.len() as u64);
+        if let Some((page, zoom)) = (self.place_key.as_ref()).and_then(|k| store.find(k)) {
+            self.zoom = zoom;
+            self.resume = Some(page);
+        }
+    }
+
+    /// Keeps the page and zoom of the document shown for when it opens again.
+    fn keep_place(&self) {
+        if let (Some(store), Some(key), Some(_)) = (&self.places, &self.place_key, &self.doc) {
+            store.keep(key, self.resume.unwrap_or(self.current), self.zoom);
+        }
     }
 
     fn page_count(&self) -> usize {
@@ -569,6 +602,9 @@ impl App for Viewer {
             _ => self.main_event(ev, ctx),
         };
         self.sync_menus();
+        if reply.quit {
+            self.keep_place();
+        }
         Reply {
             redraw_all: reply.redraw_all || printed,
             ..reply
@@ -709,5 +745,6 @@ pub fn main(args: Vec<OsString>) {
     let mut viewer = Viewer::new(path);
     viewer.forms = repriseapp::start_forms();
     viewer.recent = Recent::new(DESKTOP);
+    viewer.places = Some(place::Store::session());
     repriseapp::run(Box::new(viewer)).unwrap_or_else(|e| e.exit());
 }

@@ -23,7 +23,8 @@ pub const CACHE_BYTES: usize = 256 << 20;
 const COLUMN_MAX: f64 = (1u64 << 30) as f64;
 
 /// How the zoom follows the window.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Zoom {
     /// The widest page as wide as the view.
     Width,

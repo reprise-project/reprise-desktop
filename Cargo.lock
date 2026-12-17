@@ -5314,11 +5314,14 @@ dependencies = [
  "log",
  "repriseapp",
  "reprisebus",
+ "repriseconf",
  "repriseconfine",
  "reprisefs",
  "reprisekit",
+ "serde",
  "skrifa 0.50.0",
  "tempfile",
+ "toml",
 ]
 
 [[package]]
