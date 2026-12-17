@@ -4,7 +4,7 @@ use crate::mutex::lock;
 use crate::takeback::GivesWay;
 use reprisebus::units::SESSION_TARGET;
 use reprisefs::apps::AppId;
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 use std::os::unix::process::CommandExt;
 use std::sync::Mutex;
 
@@ -623,8 +623,9 @@ const A11Y_REGISTRY: &str = "dbus-*-org.a11y.atspi.Registry@*.service";
 /// The commands that open the session `env` describes, in order: publish the variables, stop the
 /// target a crashed session left active (its units hold the old display) and the registries of
 /// the accessibility bus it takes down, start the target. A nested run only publishes while
-/// `graphical-session.target` is the parent's.
-pub fn begin_commands(env: &SessionEnv) -> Vec<Vec<String>> {
+/// `graphical-session.target` is the parent's. While `desktop_beside` ([`other_desktop_runs`])
+/// `graphical-session.target` and the registries are that desktop's and stay.
+pub fn begin_commands(env: &SessionEnv, desktop_beside: impl FnOnce() -> bool) -> Vec<Vec<String>> {
     if env.defers_user_units {
         return Vec::new();
     }
@@ -632,14 +633,17 @@ pub fn begin_commands(env: &SessionEnv) -> Vec<Vec<String>> {
     if !env.parent_owns() {
         // `graphical-session.target` by name: it stops when unneeded only after the stop job,
         // so the start that follows would keep it and its units running.
-        let stop = [
-            "stop",
-            SESSION_TARGET,
-            "graphical-session.target",
-            A11Y_REGISTRY,
-        ];
+        let stop: &[&str] = match desktop_beside() {
+            true => &["stop", SESSION_TARGET],
+            false => &[
+                "stop",
+                SESSION_TARGET,
+                "graphical-session.target",
+                A11Y_REGISTRY,
+            ],
+        };
         let start = ["--no-block", "start", SESSION_TARGET];
-        for args in [&stop[..], &start[..]] {
+        for args in [stop, &start[..]] {
             let mut c = vec!["systemctl".to_string(), "--user".into()];
             c.extend(args.iter().map(|a| a.to_string()));
             out.push(c);
@@ -655,9 +659,10 @@ pub fn begin_session(
     env: &SessionEnv,
     then: impl FnOnce() + Send + 'static,
 ) -> std::thread::JoinHandle<()> {
-    let cmds = begin_commands(env);
+    let env = env.clone();
     std::thread::spawn(move || {
-        for argv in cmds {
+        let beside = || other_desktop_runs(env.session_id.as_deref(), None);
+        for argv in begin_commands(&env, beside) {
             run_to_end(&argv);
         }
         then();
@@ -1122,6 +1127,83 @@ fn runs_elsewhere(
 /// app scopes are then shared with that session.
 pub fn another_session_runs_reprise() -> bool {
     reprise_runs_in_another(|_| true)
+}
+
+/// Whether another desktop runs in one of the user's sessions but this one and `given_way`: it
+/// shares the user manager, and its units bind `graphical-session.target`, which a stop by name
+/// would take down. `session_id` names this one where its cgroup names none.
+pub(crate) fn other_desktop_runs(session_id: Option<&str>, given_way: Option<&str>) -> bool {
+    use reprisebus::logind;
+    let record = logind::own_user_record();
+    let cgroup = logind::own_cgroup();
+    other_desktop(
+        own_session_id(&cgroup, session_id, logind::session_record),
+        given_way,
+        &logind::online_sessions(&record),
+        logind::session_record,
+        running_reprise,
+    )
+}
+
+/// The logind session of `cgroup` (a `/proc/<pid>/cgroup` listing), else `session_id` when its
+/// record from `record_of` is Reprise's: one inherited from another desktop would hide that one.
+fn own_session_id<'a>(
+    cgroup: &'a str,
+    session_id: Option<&'a str>,
+    record_of: impl Fn(&str) -> String,
+) -> Option<&'a str> {
+    let reprise =
+        |id: &&str| reprisebus::logind::desktop_of_session(&record_of(id)) == Some("reprise");
+    reprisebus::logind::session_of_cgroup(cgroup).or(session_id.filter(reprise))
+}
+
+/// Whether one of the `online` sessions but `own` and `given_way` is Wayland or X11 by its record
+/// and not Reprise's, by its record or by `running_reprise` (asked once, for those sessions).
+fn other_desktop(
+    own: Option<&str>,
+    given_way: Option<&str>,
+    online: &[&str],
+    record_of: impl Fn(&str) -> String,
+    running_reprise: impl FnOnce(&[&str]) -> HashSet<String>,
+) -> bool {
+    use reprisebus::logind;
+    let graphical: Vec<&str> = (online.iter().copied())
+        .filter(|&id| Some(id) != own && Some(id) != given_way)
+        .filter(|id| {
+            let record = record_of(id);
+            // A crashed Reprise session stays online a while after its compositor is gone.
+            logind::desktop_of_session(&record) != Some("reprise")
+                && matches!(logind::type_of_session(&record), Some("wayland" | "x11"))
+        })
+        .collect();
+    if graphical.is_empty() {
+        return false;
+    }
+    let reprise = running_reprise(&graphical);
+    graphical.into_iter().any(|id| !reprise.contains(id))
+}
+
+/// Which of `sessions` a Reprise compositor runs in, from one walk of /proc.
+fn running_reprise(sessions: &[&str]) -> HashSet<String> {
+    let read = |p: &str| std::fs::read_to_string(p).unwrap_or_default();
+    let own_comm = read("/proc/self/comm");
+    let me = std::process::id();
+    let Ok(dir) = std::fs::read_dir("/proc") else {
+        return HashSet::new();
+    };
+    let pids = dir
+        .flatten()
+        .filter_map(|e| e.file_name().to_str()?.parse::<u32>().ok());
+    pids.filter(|&pid| pid != me)
+        .filter_map(|pid| {
+            let cgroup = read(&format!("/proc/{pid}/cgroup"));
+            let id = reprisebus::logind::session_of_cgroup(&cgroup)?;
+            (sessions.contains(&id)
+                && read(&format!("/proc/{pid}/comm")) == own_comm
+                && !exited(pid))
+            .then(|| id.to_string())
+        })
+        .collect()
 }
 
 /// Whether Reprise runs in another of the user's sessions that a text login gives way `to`.
@@ -2452,7 +2534,7 @@ mod tests {
     /// registries first; a nested run leaves the parent's target alone.
     #[test]
     fn a_login_session_begins_by_publishing_then_restarting_the_session_target() {
-        let cmds = begin_commands(&env(None));
+        let cmds = begin_commands(&env(None), || false);
         assert_eq!(cmds.len(), 3);
         assert_eq!(
             &cmds[0][..2],
@@ -2484,7 +2566,104 @@ mod tests {
             parent: vec![("WAYLAND_DISPLAY", "wayland-0".into())],
             ..env(None)
         };
-        assert_eq!(begin_commands(&nested), vec![export_argv(&nested)]);
+        assert_eq!(
+            begin_commands(&nested, || panic!("a nested run reads no logind")),
+            vec![export_argv(&nested)]
+        );
+    }
+
+    #[test]
+    fn a_session_beside_another_desktop_leaves_graphical_session_target_running() {
+        let cmds = begin_commands(&env(None), || true);
+        assert_eq!(cmds[0], export_argv(&env(None)));
+        assert_eq!(
+            cmds[1..],
+            [
+                argv(&["systemctl", "--user", "stop", "reprise-session.target"]),
+                argv(&[
+                    "systemctl",
+                    "--user",
+                    "--no-block",
+                    "start",
+                    "reprise-session.target"
+                ]),
+            ]
+        );
+    }
+
+    #[test]
+    fn another_desktop_is_a_graphical_session_without_reprise() {
+        let record = |id: &str| {
+            match id {
+                "1" => "TYPE=wayland\n",
+                "2" => "TYPE=wayland\nDESKTOP=KDE\n",
+                "3" => "TYPE=x11\nREMOTE=1\n",
+                "4" => "TYPE=tty\nREMOTE=1\n",
+                "5" => "TYPE=tty\n",
+                "6" => "TYPE=wayland\nORIGINAL_TYPE=tty\n",
+                "7" => "TYPE=wayland\nDESKTOP=reprise\n",
+                "8" => "TYPE=wayland\nORIGINAL_TYPE=tty\nDESKTOP=sway\n",
+                _ => "",
+            }
+            .to_string()
+        };
+        let asked = std::cell::RefCell::new(Vec::new());
+        let beside = |given_way, online: &[&str]| {
+            let running_reprise = |ids: &[&str]| {
+                asked.borrow_mut().push(ids.join(" "));
+                ["6".to_string()].into_iter().collect()
+            };
+            other_desktop(Some("1"), given_way, online, record, running_reprise)
+        };
+        assert!(beside(None, &["1", "2"]), "a local Plasma session");
+        assert!(beside(None, &["1", "3"]), "a remote X11 session");
+        assert!(
+            beside(None, &["1", "8"]),
+            "a compositor that set its text login's type"
+        );
+        assert!(!beside(None, &["1"]), "its own session");
+        assert!(!beside(None, &["1", "4", "5"]), "ssh and text logins");
+        assert!(!beside(None, &["1", "6"]), "a session running Reprise");
+        assert!(
+            !beside(None, &["1", "7"]),
+            "a Reprise session whose compositor is gone"
+        );
+        assert!(!beside(Some("2"), &["1", "2"]), "the session given way to");
+        assert!(
+            !beside(None, &["1", "9"]),
+            "a session logind has no record of"
+        );
+        assert_eq!(
+            asked.into_inner(),
+            ["2", "3", "8", "6"],
+            "/proc is walked once, for the graphical sessions left"
+        );
+    }
+
+    #[test]
+    fn outside_a_session_scope_the_own_session_is_xdg_session_id_of_a_reprise_session() {
+        let record = |id: &str| {
+            match id {
+                "4" => "TYPE=wayland\nDESKTOP=reprise\n",
+                "2" => "TYPE=wayland\nDESKTOP=KDE\n",
+                _ => "",
+            }
+            .to_string()
+        };
+        let scope = "0::/user.slice/user-1000.slice/session-3.scope\n";
+        let unit = "0::/user.slice/user-1000.slice/user@1000.service/app.slice/reprise.service\n";
+        assert_eq!(own_session_id(scope, Some("4"), record), Some("3"));
+        assert_eq!(own_session_id(unit, Some("4"), record), Some("4"));
+        assert_eq!(own_session_id(unit, None, record), None);
+        let own = own_session_id(unit, Some("2"), record);
+        assert_eq!(
+            own, None,
+            "a Plasma session's id inherited from the user manager"
+        );
+        assert!(
+            other_desktop(own, None, &["2"], record, |_| HashSet::new()),
+            "so Plasma still counts as another desktop"
+        );
     }
 
     /// The session's locale reaches the user manager whole: what it sets is published, the
@@ -2498,7 +2677,7 @@ mod tests {
             ],
             ..env(None)
         };
-        let export = &begin_commands(&de)[0];
+        let export = &begin_commands(&de, || false)[0];
         for set in [
             "LANG=de_DE.UTF-8",
             "LC_TIME=C.UTF-8",
@@ -2928,7 +3107,10 @@ mod tests {
             defers_user_units: true,
             ..env(None)
         };
-        assert_eq!(begin_commands(&e), Vec::<Vec<String>>::new());
+        assert_eq!(
+            begin_commands(&e, || panic!("a deferring session reads no logind")),
+            Vec::<Vec<String>>::new()
+        );
     }
 
     #[test]
@@ -3519,7 +3701,10 @@ mod tests {
             took_target: true,
             ..nested.clone()
         };
-        assert_eq!(begin_commands(&took), begin_commands(&env(None)));
+        assert_eq!(
+            begin_commands(&took, || false),
+            begin_commands(&env(None), || false)
+        );
         let stop = |e: &SessionEnv| {
             end_commands(e, true, false)
                 .into_iter()

@@ -172,8 +172,8 @@ impl Access {
 }
 
 /// The wait for the accessibility bus that lets the first adapters be made. A session starts it
-/// once its begin commands ran: they stop `graphical-session.target`, which takes down a bus the
-/// wait had started, and a first adapter that met that bus going away never hears it again.
+/// once its begin commands ran: they may stop `graphical-session.target`, which takes down a bus
+/// the wait had started, and a first adapter that met that bus going away never hears it again.
 pub struct BusWait(channel::Sender<bool>);
 
 /// How long [`BusWait::start_by`] waits for the begin commands: a unit that hangs on stop holds
