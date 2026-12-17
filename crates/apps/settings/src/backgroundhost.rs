@@ -97,7 +97,6 @@ impl SettingsApp {
         }
     }
 
-    /// Refill the Background list from `wallpapers` with the pending one picked and scrolled into view (once, when the scan lands).
     /// The wallpaper list's icons and the built-ins' thumbnails at the list's icon size, then the
     /// list refilled with them.
     pub(crate) fn load_wallpaper_icons(&mut self, ctx: &mut Ctx) {
@@ -110,31 +109,36 @@ impl SettingsApp {
         self.draw_thumbs(ctx);
     }
 
-    /// The built-ins' thumbnails at the list's icon size, in the glass colour and mode `want`
-    /// draws in now; [`Self::thumbs_follow_mode`] draws them again when that mode turns.
+    /// The listed built-ins' thumbnails at the list's icon size, in the glass colour and mode
+    /// `want` draws in now; [`Self::thumbs_follow_mode`] draws them again when that mode turns or
+    /// the list gains a built-in.
     pub(crate) fn draw_thumbs(&mut self, ctx: &Ctx) {
         let (px, scale) = (crate::menuhost::list_icon_px(ctx), ctx.icons.scale());
         let glass = appearancepage::glass(&self.want);
-        self.thumbs_mode = Some(glass.mode);
+        let built = self.listed_builtins.clone();
+        self.thumbs_for = Some((glass.mode, built.clone()));
         self.thumbing = Some(self.spawn(move || {
-            backgroundpage::builtins()
+            built
                 .into_iter()
-                .map(|b| Some(backgroundpage::thumb(b, &glass, px, scale)))
+                .map(|b| (b, backgroundpage::thumb(b, &glass, px, scale)))
                 .collect()
         }));
     }
 
     /// Draw the thumbnails again once `want`'s mode draws otherwise than they were drawn, as a
-    /// schedule does with no event; runs before each draw.
+    /// schedule does with no event, or the list shows a built-in they were not drawn for; runs
+    /// before each draw.
     pub(crate) fn thumbs_follow_mode(&mut self, ctx: &Ctx) {
-        if self
-            .thumbs_mode
-            .is_some_and(|m| m != appearancepage::glass(&self.want).mode)
-        {
+        let mode = appearancepage::glass(&self.want).mode;
+        if self.thumbs_for.as_ref().is_some_and(|(m, drawn)| {
+            *m != mode || !self.listed_builtins.iter().all(|b| drawn.contains(b))
+        }) {
             self.draw_thumbs(ctx);
         }
     }
 
+    /// Refill the Background list from `wallpapers` with the pending one picked and scrolled into
+    /// view (once, when the scan lands).
     pub(crate) fn fill_wallpapers(&mut self) {
         self.follow_use_for();
         let folders = self.slide_folders();
@@ -150,7 +154,7 @@ impl SettingsApp {
         if slides {
             backgroundpage::fill_folders(page, &folders, &slideshow, self.folder_icon.as_ref());
         } else {
-            backgroundpage::fill(
+            self.listed_builtins = backgroundpage::fill(
                 page,
                 &self.wallpapers,
                 &wallpaper,
@@ -271,7 +275,7 @@ impl SettingsApp {
             }
             return;
         }
-        let picked = match row.map(backgroundpage::row) {
+        let picked = match row.map(|i| backgroundpage::row(i, &self.listed_builtins)) {
             Some(backgroundpage::Row::Builtin(b)) => {
                 self.set_wallpaper(b.uri());
                 return;

@@ -109,6 +109,18 @@ pub fn builtins() -> Vec<Builtin> {
         .collect()
 }
 
+/// The built-ins the list offers while the config names `picked`: the [`builtins`], then the
+/// built-in `picked` names when they lack it (a grey or hue picture written by hand).
+pub fn listed_builtins(picked: &str) -> Vec<Builtin> {
+    let mut built = builtins();
+    if let Some(b) = builtin(picked)
+        && !built.contains(&b)
+    {
+        built.push(b);
+    }
+    built
+}
+
 pub fn builtin_label(b: Builtin) -> String {
     let name = b.design.name();
     let cap = name[..1].to_uppercase() + &name[1..];
@@ -656,20 +668,19 @@ fn home_check() -> String {
     }
 }
 
-/// Fill the list: "(None)", the [`builtins`] by [`builtin_label`], then
+/// Fill the list: "(None)", the [`listed_builtins`] by [`builtin_label`], then
 /// each of `paths` by its [`row_labels`] with its path as its tip, with `picked` (the config's value: a
 /// path, `~/` opening at home, a `reprise:` built-in, or empty for none)
 /// selected and scrolled into view. `icons` are the "(None)" row's and a
-/// picture row's; `thumbs` the built-ins', parallel to [`builtins`] (none
-/// while they are drawn).
+/// picture row's; `thumbs` the built-ins' drawn so far. Returns the built-ins listed, for [`row`].
 pub fn fill(
     form: &mut Form,
     paths: &[PathBuf],
     picked: &str,
     icons: Option<&(Option<Canvas>, Option<Canvas>)>,
-    thumbs: &[Option<Canvas>],
-) {
-    let built = builtins();
+    thumbs: &[(Builtin, Canvas)],
+) -> Vec<Builtin> {
+    let built = listed_builtins(picked);
     let (names, folders): (Vec<String>, Vec<String>) = row_labels(paths).into_iter().unzip();
     let rows: Vec<String> = std::iter::once(none_row_text().to_string())
         .chain(built.iter().map(|b| builtin_label(*b)))
@@ -697,20 +708,23 @@ pub fn fill(
             .collect();
         list.select(at, LIST_ROWS);
         *icons = std::iter::once(none)
-            .chain((0..built.len()).map(|i| thumbs.get(i).cloned().flatten()))
+            .chain(built.iter().map(|b| thumb_of(thumbs, *b)))
             .chain(std::iter::repeat_n(picture, paths.len()))
             .collect();
     }
+    built
 }
 
-/// Put `thumbs` on the built-ins' rows of a list [`fill`] filled,
+fn thumb_of(thumbs: &[(Builtin, Canvas)], b: Builtin) -> Option<Canvas> {
+    thumbs.iter().find(|t| t.0 == b).map(|t| t.1.clone())
+}
+
+/// Put `thumbs` on the rows of `built`, the built-ins a list [`fill`] filled,
 /// leaving its selection and scroll as they are.
-pub fn set_thumbs(form: &mut Form, thumbs: &[Option<Canvas>]) {
+pub fn set_thumbs(form: &mut Form, built: &[Builtin], thumbs: &[(Builtin, Canvas)]) {
     if let Some(Control::ListBox { icons, .. }) = form.item_mut(WALLPAPER).map(|i| &mut i.control) {
-        for (i, t) in thumbs.iter().enumerate().take(builtins().len()) {
-            if let Some(slot) = icons.get_mut(i + 1) {
-                *slot = t.clone();
-            }
+        for (slot, b) in icons.iter_mut().skip(1).zip(built) {
+            *slot = thumb_of(thumbs, *b);
         }
     }
 }
@@ -722,10 +736,9 @@ pub enum Row {
     Picture(usize),
 }
 
-/// What list row `i` stands for: "(None)", the [`builtins`], then the
+/// What list row `i` stands for: "(None)", `built` (the built-ins [`fill`] listed), then the
 /// host's pictures.
-pub fn row(i: usize) -> Row {
-    let built = builtins();
+pub fn row(i: usize, built: &[Builtin]) -> Row {
     match i.checked_sub(1) {
         None => Row::None,
         Some(k) if k < built.len() => Row::Builtin(built[k]),
@@ -1193,8 +1206,9 @@ mod tests {
             PathBuf::from("/w/Blue Hills.jpg"),
             PathBuf::from("/p/tile.PNG"),
         ];
-        fill(&mut f, &paths, "/p/tile.PNG", None, &[]);
+        let built = fill(&mut f, &paths, "/p/tile.PNG", None, &[]);
         let n = builtins().len();
+        assert_eq!(built, builtins());
         match &f.item(WALLPAPER).unwrap().control {
             Control::ListBox { list, icons } => {
                 assert_eq!(list.items[0], "(None)");
@@ -1204,7 +1218,7 @@ mod tests {
             }
             _ => panic!("the wallpaper list is a list box"),
         }
-        assert_eq!(selected(&f).map(row), Some(Row::Picture(1)));
+        assert_eq!(selected(&f).map(|i| row(i, &built)), Some(Row::Picture(1)));
         fill(&mut f, &paths, "", None, &[]);
         assert_eq!(selected(&f), Some(0), "no wallpaper is (None)");
     }
@@ -1246,11 +1260,11 @@ mod tests {
     #[test]
     fn the_list_opens_with_the_builtins_and_picks_the_pending_one() {
         let mut f = page(Area::MIN);
-        let thumbs: Vec<Option<Canvas>> = builtins()
-            .iter()
-            .map(|_| Some(Canvas::new(16, 16)))
+        let thumbs: Vec<(Builtin, Canvas)> = builtins()
+            .into_iter()
+            .map(|b| (b, Canvas::new(16, 16)))
             .collect();
-        fill(
+        let built = fill(
             &mut f,
             &[PathBuf::from("/w/a.jpg")],
             "reprise:tarn/dusk",
@@ -1264,15 +1278,53 @@ mod tests {
         assert_eq!(list.items[at], "Tarn (dusk)");
         assert_eq!(list.detail[at], "Reprise", "a built-in says whose it is");
         assert!(icons[at].is_some(), "a built-in row shows its thumbnail");
-        assert_eq!(row(at), Row::Builtin(builtin("reprise:tarn/dusk").unwrap()));
+        assert_eq!(
+            row(at, &built),
+            Row::Builtin(builtin("reprise:tarn/dusk").unwrap())
+        );
         assert!(list.items.contains(&"Flow (glass color)".to_string()));
         assert!(list.items.contains(&"Terraces (frost)".to_string()));
         assert_eq!(builtins().len(), 42 + 4);
         // The glass-coloured row is picked for its own spelling.
-        fill(&mut f, &[], "reprise:caustic/glass", None, &[]);
+        let built = fill(&mut f, &[], "reprise:caustic/glass", None, &[]);
         assert_eq!(
-            selected(&f).map(row),
+            selected(&f).map(|i| row(i, &built)),
             Some(Row::Builtin(builtin("reprise:caustic/glass").unwrap()))
+        );
+    }
+
+    #[test]
+    fn a_grey_or_hue_builtin_the_config_names_gets_its_own_row_before_the_pictures() {
+        let mut f = page(Area::MIN);
+        let paths = [PathBuf::from("/w/a.jpg")];
+        let n = builtins().len();
+        for uri in ["reprise:flow/grey", "reprise:caustic/hue-30-dark"] {
+            let b = builtin(uri).unwrap();
+            let thumbs = [(b, Canvas::new(16, 16))];
+            let built = fill(&mut f, &paths, uri, None, &thumbs);
+            assert_eq!(
+                built.len(),
+                n + 1,
+                "{uri} is listed once, after the built-ins"
+            );
+            let Control::ListBox { list, icons } = &f.item(WALLPAPER).unwrap().control else {
+                panic!("the wallpaper list is a list box");
+            };
+            assert_eq!(list.selected, Some(n + 1), "{uri} is picked, not (None)");
+            assert_eq!(list.items[n + 1], builtin_label(b));
+            assert_eq!(list.items[n + 2], "a");
+            assert!(icons[n + 1].is_some(), "{uri} shows its thumbnail");
+            assert_eq!(row(n + 1, &built), Row::Builtin(b));
+            assert_eq!(row(n + 2, &built), Row::Picture(0));
+            set_thumbs(&mut f, &built, &[]);
+            let Control::ListBox { icons, .. } = &f.item(WALLPAPER).unwrap().control else {
+                panic!("the wallpaper list is a list box");
+            };
+            assert!(icons[n + 1].is_none(), "thumbnails are matched by built-in");
+        }
+        assert_eq!(
+            fill(&mut f, &paths, "reprise:flow/ember", None, &[]),
+            builtins()
         );
     }
 

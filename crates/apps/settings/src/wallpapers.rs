@@ -359,8 +359,8 @@ mod tests {
         let Some(home) = home else { return };
         let mut f = backgroundpage::page(crate::pages::Area::MIN);
         let paths = [PathBuf::from("/w/b.png"), home.join("Pictures/a.png")];
-        backgroundpage::fill(&mut f, &paths, "~/Pictures/a.png", None, &[]);
-        let row = backgroundpage::selected(&f).map(backgroundpage::row);
+        let built = backgroundpage::fill(&mut f, &paths, "~/Pictures/a.png", None, &[]);
+        let row = backgroundpage::selected(&f).map(|i| backgroundpage::row(i, &built));
         assert_eq!(row, Some(backgroundpage::Row::Picture(1)));
     }
 }

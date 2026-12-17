@@ -222,7 +222,7 @@ impl fmt::Display for Builtin {
 
 pub fn render(b: Builtin, w: u32, h: u32, seed: u32) -> Canvas {
     let (wu, hu) = (w.max(1) as usize, h.max(1) as usize);
-    let px = match b.design {
+    let mut px = match b.design {
         Design::Caustic => caustic::render(wu, hu, b.variant, seed),
         Design::Reeded => reeded::render(wu, hu, b.variant, seed),
         Design::Panes => panes::render(wu, hu, b.variant, seed),
@@ -233,10 +233,11 @@ pub fn render(b: Builtin, w: u32, h: u32, seed: u32) -> Canvas {
         Design::Contour => contour::render(wu, hu, b.variant, seed),
         Design::Flow => flow::render(wu, hu, b.variant, seed),
     };
-    let px = match b.variant {
-        Variant::Grey { .. } => px.into_iter().map(tone::grey_px).collect(),
-        _ => px,
-    };
+    if let Variant::Grey { .. } = b.variant {
+        par_rows(&mut px, wu, |_, row| {
+            row.iter_mut().for_each(|p| *p = tone::grey_px(*p))
+        });
+    }
     Canvas::from_pixels(wu as u32, hu as u32, px)
 }
 
