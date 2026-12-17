@@ -154,7 +154,7 @@ impl FileDlg {
             label_h,
         );
         let filetype_field = Rect::new(field_x, filetype_y, field_w, u(FILETYPE_H));
-        let (filetype, filetype_home) = self.filetype_layout(filetype_field, client, text, px, cm);
+        let filetype = self.filetype_layout(filetype_field, client, text, px, cm);
         let cancel = Rect::new(accept_x, filetype_y + CANCEL_DY, button_w, button_h);
 
         let views = self.views_open.then(|| {
@@ -178,7 +178,6 @@ impl FileDlg {
             accept,
             filetype_label,
             filetype,
-            filetype_home,
             cancel,
             views,
             shell,
@@ -187,9 +186,9 @@ impl FileDlg {
         }
     }
 
-    /// Files of type's layout in `field`, and where its list shows unless a host put it
-    /// elsewhere. The row sits near the client's bottom edge, and a list drawn past it could not
-    /// be clicked: it opens above the field instead.
+    /// Files of type's layout in `field`. Its list hangs under the field, where a host showing it
+    /// on a popup puts it ([`super::Popped`]). The row sits near the client's bottom edge, and a
+    /// list the dialog draws itself past it could not be clicked: that one opens above the field.
     pub(super) fn filetype_layout(
         &self,
         field: Rect,
@@ -197,20 +196,19 @@ impl FileDlg {
         text: &TextRenderer,
         px: u32,
         cm: &ControlMetrics,
-    ) -> (combo::Layout, (i32, i32)) {
+    ) -> combo::Layout {
         let list_right = client.right() - cm.text.len(MARGIN);
         let mut filetype = combo::layout(&self.filetype, field, cm);
         move_list(&mut filetype, (field.x, field.bottom()));
         combo::widen_list(&self.filetype, &mut filetype, text, px, list_right);
-        if filetype.list.bottom() > client.bottom() {
+        if !self.hosted && filetype.list.bottom() > client.bottom() {
             let to = (filetype.list.x, filetype.field.y - filetype.list.height);
             move_list(&mut filetype, to);
         }
-        let home = (filetype.list.x, filetype.list.y);
         if let Some(at) = self.filetype.list_at {
             move_list(&mut filetype, at);
         }
-        (filetype, home)
+        filetype
     }
 
     pub(super) fn shell_layout(&self, r: Rect, cm: &ControlMetrics) -> Rc<shellview::Layout> {

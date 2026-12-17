@@ -210,7 +210,10 @@ fn a_hosted_list_or_views_menu_draws_alone_as_in_the_dialog_and_is_hit_where_it_
             Anchor::Beside { .. } => panic!("{open:?}: a root level"),
         };
         assert_eq!((b.x, b.y), home, "{open:?}");
-        assert_eq!(b, a, "{open:?}: where the dialog showed it");
+        match open {
+            Hit::FileType(_) => assert!(b.y > a.y, "{open:?}: under the field, not over it"),
+            _ => assert_eq!(b, a, "{open:?}: where the dialog showed it"),
+        }
         p.place(0, (900, 700));
         let bare = shot(&d);
         assert!(
@@ -236,6 +239,35 @@ fn a_hosted_list_or_views_menu_draws_alone_as_in_the_dialog_and_is_hit_where_it_
         };
         assert_eq!(d.hit(&text, 11, R, at.0, at.1), Some(want), "{open:?}");
     }
+}
+
+#[test]
+fn files_of_type_hangs_its_list_under_the_field_on_a_popup_and_over_it_in_the_dialog() {
+    let text = Rc::new(text());
+    let mut d = sample();
+    d.fields.filters = vec!["Text (*.txt)".into(), "All Files (*.*)".into()];
+    d.filetype = Combo::new(&["Text (*.txt)", "All Files (*.*)"], 0, 2);
+    d.set_listing(folder(1, None, vec![file("a.txt")]));
+    d.click(R, Some(Hit::FileType(combo::Hit::Drop)), Mods::default());
+    let lay = d.layout(&text, 11, R, &ControlMetrics::CLASSIC);
+    let field = lay.filetype.field;
+    assert_eq!(
+        lay.filetype.list.bottom(),
+        field.y,
+        "the dialog's own list opens over the field, whose row is too near the bottom edge"
+    );
+    let mut p = Popped {
+        dlg: &mut d,
+        text: text.clone(),
+        px: 11,
+    };
+    p.host();
+    let spot = p.spots()[0];
+    assert_eq!(spot.anchor, Anchor::Below(field));
+    assert_eq!(
+        (spot.rect.y, spot.rect.height),
+        (field.bottom(), lay.filetype.list.height)
+    );
 }
 
 #[test]

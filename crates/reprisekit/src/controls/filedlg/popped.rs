@@ -115,10 +115,9 @@ impl Hosted for Popped<'_> {
                 rect: lay.lookin.list,
                 anchor: Anchor::Below(lay.lookin.field),
             },
-            // Where the dialog's own draw shows it: over the field when the client ends below it.
             (Open::FileType, _) => Spot {
                 rect: lay.filetype.list,
-                anchor: Anchor::Point(lay.filetype_home.0, lay.filetype_home.1),
+                anchor: Anchor::Below(lay.filetype.field),
             },
             (Open::Views, None) | (Open::Extra | Open::Context, _) => return Vec::new(),
         };
