@@ -346,6 +346,67 @@ pub async fn while_reading<S: Stream + Unpin, T>(
     }
 }
 
+/// Awaits `call` while handing each item of `items` to `take`, so no queue of theirs fills and
+/// holds the connection's reader ahead of the call's reply.
+async fn draining<T>(
+    items: &mut SelectAll<BoxStream<'static, Item>>,
+    call: impl Future<Output = T>,
+    mut take: impl FnMut(Item),
+) -> T {
+    use futures_util::future::{Either, select};
+    let mut call = std::pin::pin!(call);
+    loop {
+        match select(call.as_mut(), items.next()).await {
+            Either::Left((out, _)) => return out,
+            Either::Right((Some(item), _)) => take(item),
+            Either::Right((None, _)) => return call.await,
+        }
+    }
+}
+
+/// The signal `item` gives with `owner` the name's owner so far, following the owner through
+/// the bus's announcements; None for a signal another peer sent.
+fn accept(owner: &mut Option<String>, item: Item, name: &str, addressed: bool) -> Option<Signal> {
+    match item {
+        Item::Owner(new) => {
+            *owner = new;
+            Some(Signal::OwnerChanged)
+        }
+        Item::Message(m) => {
+            let accepted = {
+                let hdr = m.header();
+                let sender = hdr.sender().map(|s| s.as_str());
+                let accepted = from_owner(
+                    sender,
+                    hdr.destination().map(|d| d.as_str()),
+                    owner.as_deref(),
+                    addressed,
+                );
+                if !accepted {
+                    log::debug!("dropping a signal from {sender:?}, which is not {name}");
+                }
+                accepted
+            };
+            accepted.then_some(Signal::Message(m))
+        }
+    }
+}
+
+/// The owner and the signals so far once the owner `read` is known: owner changes `announced`
+/// during the read apply after it, as they would once streamed.
+fn settle(
+    read: Option<String>,
+    announced: Vec<Item>,
+    name: &str,
+    addressed: bool,
+) -> (Option<String>, Vec<Signal>) {
+    let mut owner = read;
+    let signals = (announced.into_iter())
+        .filter_map(|item| accept(&mut owner, item, name, addressed))
+        .collect();
+    (owner, signals)
+}
+
 /// The stream [`signals`] describes, and the first error of a subscription left out.
 async fn owner_stream(
     conn: &Connection,
@@ -378,10 +439,20 @@ async fn owner_stream(
             failed = Some(e);
         }
     }
-    let owner = name_owner(conn, name).await;
+    // The streams held keep draining while the owner is read and each rule is added; what
+    // arrives meanwhile is settled against the owner read and leads the stream.
+    let mut announced = Vec::new();
+    let read = draining(&mut items, name_owner(conn, name), |item| {
+        announced.push(item)
+    });
+    let (mut owner, mut early) = settle(read.await, announced, name, addressed);
     for rule in rules {
         let shown = rule.to_string();
-        match MessageStream::for_match_rule(rule, conn, None).await {
+        let added = MessageStream::for_match_rule(rule, conn, None);
+        let added = draining(&mut items, added, |item| {
+            early.extend(accept(&mut owner, item, name, addressed));
+        });
+        match added.await {
             Ok(s) => items.push(s.filter_map(|m| ready(m.ok().map(Item::Message))).boxed()),
             Err(e) => {
                 log::warn!("cannot watch {shown}: {e}");
@@ -389,35 +460,12 @@ async fn owner_stream(
             }
         }
     }
-    let signals = items
+    let later = items
         .scan(owner, move |owner, item| {
-            let out = match item {
-                Item::Owner(new) => {
-                    *owner = new;
-                    Some(Signal::OwnerChanged)
-                }
-                Item::Message(m) => {
-                    let accepted = {
-                        let hdr = m.header();
-                        let sender = hdr.sender().map(|s| s.as_str());
-                        let accepted = from_owner(
-                            sender,
-                            hdr.destination().map(|d| d.as_str()),
-                            owner.as_deref(),
-                            addressed,
-                        );
-                        if !accepted {
-                            log::debug!("dropping a signal from {sender:?}, which is not {name}");
-                        }
-                        accepted
-                    };
-                    accepted.then_some(Signal::Message(m))
-                }
-            };
-            ready(Some(out))
+            ready(Some(accept(owner, item, name, addressed)))
         })
-        .filter_map(ready)
-        .boxed();
+        .filter_map(ready);
+    let signals = futures_util::stream::iter(early).chain(later).boxed();
     (signals, failed)
 }
 
@@ -487,6 +535,50 @@ mod tests {
             owner_change(Some(DBUS), None, nm, ("org.example", "", ":1.9")),
             None,
             "another name"
+        );
+    }
+
+    #[test]
+    fn setup_takes_every_item_while_a_call_runs_and_outlives_its_streams() {
+        let mut items: SelectAll<BoxStream<'static, Item>> = SelectAll::new();
+        let owners = [Item::Owner(None), Item::Owner(Some(":1.5".into()))];
+        items.push(futures_util::stream::iter(owners).boxed());
+        let call = async {
+            for _ in 0..4 {
+                futures_lite::future::yield_now().await;
+            }
+            7
+        };
+        let mut taken = Vec::new();
+        let out = wait(draining(&mut items, call, |item| {
+            if let Item::Owner(owner) = item {
+                taken.push(owner);
+            }
+        }));
+        assert_eq!(out, 7);
+        assert_eq!(taken, [None, Some(":1.5".to_string())]);
+    }
+
+    #[test]
+    fn an_owner_change_announced_while_the_owner_is_read_applies_after_it() {
+        let signal = |sender: &str| {
+            let msg = Message::signal("/org/example", "org.example.Thing", "Changed")
+                .sender(sender)
+                .build(&())
+                .unwrap();
+            Item::Message(msg)
+        };
+        let announced = vec![Item::Owner(Some(":1.6".into()))];
+        let (mut owner, early) = settle(Some(":1.5".into()), announced, "org.example", false);
+        assert_eq!(owner.as_deref(), Some(":1.6"));
+        assert!(matches!(early[..], [Signal::OwnerChanged]));
+        let accepted = |owner: &mut Option<String>, sender| {
+            accept(owner, signal(sender), "org.example", false).is_some()
+        };
+        assert!(accepted(&mut owner, ":1.6"), "the new owner");
+        assert!(
+            !accepted(&mut owner, ":1.5"),
+            "the owner read before the change"
         );
     }
 

@@ -190,9 +190,11 @@ async fn run() -> Result<(), String> {
     };
     let logind = (Logind::connect().await).map_err(|e| format!("logind: {e}"))?;
     let (events, mut rx) = mpsc::unbounded_channel();
-    // Subscribed before the sessions are listed, so no removal falls between.
+    // Subscribed before the sessions are listed, and followed from here so the boot's reads
+    // leave no queue to stall the connection; the removals wait in `rx` until the boot is done.
     let removed =
         (logind.session_removals().await).map_err(|e| format!("logind's SessionRemoved: {e}"))?;
+    tokio::task::spawn_local(follow_removals(removed, logind.clone(), events.clone()));
     let (found, unread) = boot_sessions(&logind).await?;
     let seat_active = seat_read(&logind).await.unwrap_or_default();
     // Registered before the first spawn, so no worker's exit goes unseen.
@@ -287,8 +289,7 @@ async fn run() -> Result<(), String> {
     }
     tokio::task::spawn_local(read_unread(unread, logind.clone(), events.clone()));
     tokio::task::spawn_local(follow_locked_hints(logind.clone(), events.clone()));
-    tokio::task::spawn_local(follow_seat(logind.clone(), events.clone()));
-    tokio::task::spawn_local(follow_removals(removed, logind, events));
+    tokio::task::spawn_local(follow_seat(logind, events));
     rt.run_effects(effects);
     rt.run_effects(rewrite);
     rt.sync_gate();
