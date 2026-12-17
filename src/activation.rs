@@ -180,14 +180,15 @@ fn client_token_trusted(
 #[derive(Default)]
 pub struct KeyboardTurn {
     turn: Option<(ClientId, Serial)>,
-    /// The window whose surface the keyboard entered last and that enter, until the keyboard moves
-    /// to any other surface (the window's own menu too).
+    /// The window whose surface or popup the keyboard entered and the enter that first gave it the
+    /// keyboard, until the keyboard moves to another window, to a surface of no window, or is
+    /// withheld.
     window: Option<(crate::window::WindowId, Serial)>,
 }
 
 impl KeyboardTurn {
-    /// The keyboard entered a surface of `client`, the surface of `window` when it is a window's,
-    /// on `serial`.
+    /// The keyboard entered a surface of `client`, of `window` (its own or a popup's) when it is a
+    /// window's, on `serial`.
     pub fn entered(
         &mut self,
         client: Option<ClientId>,
@@ -199,7 +200,10 @@ impl KeyboardTurn {
             (Some(c), Some(s)) => self.turn = Some((c, s)),
             _ => self.turn = None,
         }
-        self.window = window.zip(serial);
+        match window {
+            Some(w) if self.window.is_some_and(|(held, _)| held == w) => {}
+            _ => self.window = window.zip(serial),
+        }
     }
 
     /// The keyboard left every surface.
@@ -212,6 +216,15 @@ impl KeyboardTurn {
         self.window = None;
     }
 
+    /// Window `w`'s enter counts from `serial` on, while `w` has the keyboard.
+    pub fn restart_window(&mut self, w: crate::window::WindowId, serial: Serial) {
+        if let Some((held, s)) = &mut self.window
+            && *held == w
+        {
+            *s = serial;
+        }
+    }
+
     /// The enter that started `client`'s turn, when the turn is its.
     fn since(&self, client: Option<&ClientId>) -> Option<Serial> {
         (self.turn.as_ref())
@@ -219,7 +232,7 @@ impl KeyboardTurn {
             .map(|(_, s)| *s)
     }
 
-    /// The enter that gave window `w` the keyboard, while `w`'s surface has it.
+    /// The enter that gave window `w` the keyboard, while `w`'s surface or popup has it.
     pub(crate) fn window_since(&self, w: crate::window::WindowId) -> Option<Serial> {
         (self.window).filter(|&(held, _)| held == w).map(|(_, s)| s)
     }

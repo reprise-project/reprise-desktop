@@ -27,6 +27,15 @@ impl State {
         (self.focused.and_then(|w| self.win(w))).is_some_and(|w| w.consent)
     }
 
+    /// Window `w` became a prompt unless it `was` one: while it has the keyboard, its enter counts
+    /// from now, so a press another program heard before does not count against it.
+    pub(crate) fn note_prompt_became(&mut self, w: WindowId, was: bool) {
+        if !was && self.prompt_window(w) {
+            self.keyboard_turn
+                .restart_window(w, SERIAL_COUNTER.next_serial());
+        }
+    }
+
     /// Whether window `w` may hold a prompt that arms when the keyboard enters it: a portal
     /// prompt, the keyring prompt a grant focused, or one [`crate::mapfocus::arms_on_enter`] named
     /// at map.
@@ -338,6 +347,8 @@ impl State {
             for menu in &menus {
                 let _ = PopupManager::dismiss_popup(&surface, menu);
             }
+            // The enter below counts afresh against other programs' menus, as after a withhold.
+            state.keyboard_turn.forget_window();
             for to in [Some(surface.clone()), None, Some(surface)] {
                 keyboard.set_focus(state, to, SERIAL_COUNTER.next_serial());
             }
@@ -898,6 +909,194 @@ pub(crate) mod tests {
             after != before && after.is_no_older_than(&before),
             "the enter that gave the keyboard back is newer than the prompt's first"
         );
+    }
+
+    #[test]
+    fn a_prompts_menu_closing_under_the_lock_leaves_its_enter_to_count_afresh() {
+        let mut h = Harness::new();
+        h.output("o", 800, 600);
+        let mut p = h.connect_as(crate::mapfocus::TEST_PROMPT_PID);
+        let prompt = h.map_toplevel(&mut p, crate::mapfocus::CONSENT_APP_ID, 300, 150);
+        let dropdown = h.map_popup(&mut p, prompt, 80, 40);
+        assert_eq!(p.side.keyboard_focus, Some(dropdown.surface.clone()));
+        let before = h.state.keyboard_turn.window_since(prompt.id);
+        assert!(before.is_some(), "the prompt's enter");
+        crate::lockview::lock(&mut h.state);
+        h.dispatch();
+        dropdown.popup.destroy();
+        dropdown.xdg.destroy();
+        dropdown.surface.destroy();
+        h.roundtrip(&mut p);
+        assert_eq!(
+            p.side.keyboard_focus, None,
+            "the lock leaves the prompt no keyboard"
+        );
+        crate::lockview::unlock(&mut h.state);
+        h.dispatch();
+        h.roundtrip(&mut p);
+        let window = p.side.shells[prompt.shell].surface.clone();
+        assert_eq!(
+            p.side.keyboard_focus,
+            Some(window),
+            "the prompt has it back"
+        );
+        let after = h.state.keyboard_turn.window_since(prompt.id);
+        assert!(
+            after.is_some() && after != before,
+            "the enter after the unlock counts, not the one before the lock"
+        );
+    }
+
+    #[test]
+    fn a_prompts_enter_counts_afresh_once_a_drag_out_of_it_ends_with_other_modifiers() {
+        const KEY_LEFTCTRL: u32 = 29;
+        let mut h = Harness::new();
+        let ((mut p, prompt), _) = prompt_and_window(&mut h);
+        let before = h.state.keyboard_turn.window_since(prompt.id);
+        assert!(before.is_some(), "the prompt's enter");
+        drag_from(&mut h, &mut p, &prompt);
+        h.key(KEY_LEFTCTRL, true);
+        h.button(LEFT, false);
+        h.dispatch();
+        h.roundtrip(&mut p);
+        assert!(!h.state.drag_running(), "the drag ends");
+        let after = h.state.keyboard_turn.window_since(prompt.id);
+        assert!(
+            after.is_some() && after != before,
+            "the enter that tells the prompt its modifiers counts"
+        );
+    }
+
+    #[test]
+    fn a_panels_menu_on_a_press_before_the_focused_window_became_a_prompt_closes() {
+        let mut h = Harness::new();
+        let (_c, mut bar, panel) = app_and_panel(&mut h);
+        let mut net = h.connect_as(crate::mapfocus::TEST_NETWORK_PID);
+        let main = h.map_toplevel(&mut net, "reprise.network", 300, 150);
+        let other = h.map_toplevel(&mut net, "reprise.network", 200, 100);
+        h.state.focus_window(other.id);
+        h.roundtrip(&mut net);
+        assert!(
+            !h.state.prompt_window(other.id),
+            "a main window is no prompt"
+        );
+        h.click(20.0, 10.0);
+        h.roundtrip(&mut bar);
+        let owner = net.side.shells[main.shell].toplevel.clone();
+        net.side.shells[other.shell]
+            .toplevel
+            .set_parent(Some(&owner));
+        h.roundtrip(&mut net);
+        assert!(h.state.prompt_window(other.id), "its dialog is one");
+        assert_eq!(h.state.focused, Some(other.id), "it keeps the keyboard");
+        let menu = h.panel_popup(&mut bar, &panel, 120, 90, true);
+        assert_eq!(
+            bar.side.popups_done,
+            std::slice::from_ref(&menu.popup),
+            "the panel's menu closes"
+        );
+    }
+
+    /// A panel and a consent prompt mapped with the keyboard, then a click on the panel.
+    fn panel_click_beside_a_prompt(
+        h: &mut Harness,
+    ) -> (
+        TestClient,
+        wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_surface_v1::ZwlrLayerSurfaceV1,
+        TestClient,
+        Toplevel,
+    ) {
+        let (_c, mut bar, panel) = app_and_panel(h);
+        let mut p = h.connect_as(crate::mapfocus::TEST_PROMPT_PID);
+        let prompt = h.map_toplevel(&mut p, crate::mapfocus::CONSENT_APP_ID, 300, 150);
+        assert_eq!(h.state.focused, Some(prompt.id), "the prompt has it");
+        h.click(20.0, 10.0);
+        h.roundtrip(&mut bar);
+        h.roundtrip(&mut p);
+        (bar, panel, p, prompt)
+    }
+
+    #[test]
+    fn a_panels_menu_on_a_press_before_the_prompts_own_menu_opened_and_closed_opens() {
+        let mut h = Harness::new();
+        let (mut bar, panel, mut p, prompt) = panel_click_beside_a_prompt(&mut h);
+        let window = p.side.shells[prompt.shell].surface.clone();
+        let dropdown = h.map_popup(&mut p, prompt, 80, 40);
+        assert_eq!(
+            p.side.keyboard_focus,
+            Some(dropdown.surface.clone()),
+            "the prompt's own menu has it"
+        );
+        p.hide_popup(&dropdown);
+        h.roundtrip(&mut p);
+        assert_eq!(
+            p.side.keyboard_focus,
+            Some(window),
+            "the prompt has it back"
+        );
+        let menu = h.panel_popup(&mut bar, &panel, 120, 90, true);
+        assert!(
+            bar.side.popups_done.is_empty(),
+            "the panel's menu stays open: {:?}",
+            bar.side.popups_done
+        );
+        assert_eq!(bar.side.keyboard_focus, Some(menu.surface));
+    }
+
+    #[test]
+    fn a_panels_menu_on_a_press_before_the_keyboard_left_the_prompts_window_and_came_back_closes() {
+        for programs in ["another program's", "the prompt program's"] {
+            let mut h = Harness::new();
+            let (mut bar, panel, mut p, prompt) = panel_click_beside_a_prompt(&mut h);
+            let mut c = h.connect();
+            let other = match programs {
+                "another program's" => h.map_toplevel(&mut c, "other", 200, 100),
+                _ => h.map_toplevel(&mut p, "chooser", 200, 100),
+            };
+            h.state.focus_window(other.id);
+            h.state.focus_window(prompt.id);
+            h.roundtrip(&mut p);
+            assert_eq!(
+                h.state.focused,
+                Some(prompt.id),
+                "{programs}: the prompt has it"
+            );
+            let menu = h.panel_popup(&mut bar, &panel, 120, 90, true);
+            assert_eq!(
+                bar.side.popups_done,
+                std::slice::from_ref(&menu.popup),
+                "{programs}: the panel's menu closes"
+            );
+        }
+    }
+
+    #[test]
+    fn a_panels_menu_on_a_press_before_reprise_held_or_rearmed_the_prompts_keys_closes() {
+        for how in ["a window menu", "a re-arm"] {
+            let mut h = Harness::new();
+            let (mut bar, panel, mut p, prompt) = panel_click_beside_a_prompt(&mut h);
+            let keyboard = h.state.seat.get_keyboard().expect("a keyboard");
+            if how == "a window menu" {
+                h.state.open_window_menu_below(prompt.id, false);
+                h.dispatch();
+                assert!(keyboard.is_withheld(), "the window menu takes the keys");
+                h.state.close_menu();
+                h.dispatch();
+            } else {
+                h.state.rearm_consent();
+            }
+            h.roundtrip(&mut p);
+            assert!(
+                !keyboard.is_withheld(),
+                "{how}: the prompt has the keys back"
+            );
+            let menu = h.panel_popup(&mut bar, &panel, 120, 90, true);
+            assert_eq!(
+                bar.side.popups_done,
+                std::slice::from_ref(&menu.popup),
+                "{how}: the panel's menu closes"
+            );
+        }
     }
 
     #[test]

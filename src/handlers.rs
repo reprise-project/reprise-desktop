@@ -219,7 +219,8 @@ impl SeatHandler for State {
         let client = focused.and_then(|s| self.dh.get_client(s.id()).ok());
         let enter = seat.get_keyboard().and_then(|k| k.last_enter());
         let window = focused.and_then(|s| self.window_for_surface(s));
-        (self.keyboard_turn).entered(client.as_ref().map(|c| c.id()), window, enter);
+        let turn_window = window.or_else(|| focused.and_then(|s| self.popups_window(s)));
+        (self.keyboard_turn).entered(client.as_ref().map(|c| c.id()), turn_window, enter);
         if let Some(c) = &client {
             crate::textinput::peek_text_inputs(self, c);
         }
@@ -430,6 +431,12 @@ impl XdgShellHandler for State {
 }
 
 impl State {
+    /// The window at the root of popup `s`'s chain.
+    fn popups_window(&self, s: &WlSurface) -> Option<WindowId> {
+        let root = find_popup_root_surface(&self.popups.find_popup(s)?).ok()?;
+        self.window_for_surface(&root)
+    }
+
     /// Give a popup's `grab` (asked for with `serial`) the keyboard and the pointer, unless another
     /// grab holds them, the desktop is locked, the popup is under the console's lock or a prompt
     /// of another program has the keyboard ([`State::prompt_bars_menu`]).
