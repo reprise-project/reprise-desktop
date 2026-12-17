@@ -294,7 +294,8 @@ impl State {
         });
     }
 
-    /// Empties `recently-used.xbel` on a file job, then reads it again.
+    /// Empties `recently-used.xbel` and the places programs keep for recent files on a file
+    /// job, then reads it again.
     pub fn clear_recent(&mut self) {
         let Some(xbel) = self.recent.xbel.clone() else {
             return;
@@ -302,6 +303,9 @@ impl State {
         self.spawn_fs_job(move || {
             if let Err(e) = reprisefs::recent::clear_at(&xbel) {
                 log::warn!("recent files: could not clear {}: {e}", xbel.display());
+            }
+            if let Err(e) = repriseconf::statefile::clear_recent() {
+                log::warn!("recent files: could not clear the programs' places: {e}");
             }
             Box::new(|s: &mut State| s.refresh_recent())
         });

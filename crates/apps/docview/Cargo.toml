@@ -24,6 +24,7 @@ repriseapp = { path = "../../repriseapp" }
 reprisekit = { path = "../../reprisekit" }
 reprisefs = { path = "../../reprisefs" }
 reprisebus = { path = "../../reprisebus" }
+repriseconf = { path = "../../repriseconf" }
 repriseconfine = { path = "../../repriseconfine" }
 # hayro changes its API with each minor release; the renderer is written against this one.
 hayro = "=0.10.0"
@@ -31,6 +32,8 @@ hayro = "=0.10.0"
 icu_normalizer = { version = "2", default-features = false, features = ["compiled_data"] }
 libc.workspace = true
 log.workspace = true
+serde = { workspace = true, features = ["derive"] }
+toml.workspace = true
 # The version hayro reads fonts with, for a font program's ascent and descent: moves with hayro.
 skrifa = "0.50"
 

@@ -50,7 +50,11 @@ fn serve(file: &[u8], jobs: &[Job]) -> Vec<u8> {
 
 /// The viewer on `file`, opened as the worker would answer.
 fn opened(file: Vec<u8>) -> Viewer {
-    let mut v = Viewer::new(Some("/docs/manual.pdf".into()));
+    open_in(Viewer::new(Some("/docs/manual.pdf".into())), file)
+}
+
+/// `v` opening `file` as the worker would answer.
+fn open_in(mut v: Viewer, file: Vec<u8>) -> Viewer {
     v.load();
     let out = serve(&file, &[]);
     let doc = proto::read_opened(&mut out.as_slice())
@@ -1271,6 +1275,47 @@ fn the_keys_and_the_page_field_go_from_page_to_page() {
     let top = v.pages.top;
     key(&mut v, keysym::PAGE_DOWN, false, &mut ctx);
     assert!(v.pages.top > top, "Page Down scrolls");
+}
+
+#[test]
+fn a_document_opens_again_at_the_page_and_zoom_it_was_closed_at() {
+    let dir = tempfile::tempdir().unwrap();
+    let pdf = dir.path().join("manual.pdf");
+    let start = |file: &[u8]| {
+        std::fs::write(&pdf, file).unwrap();
+        let mut v = Viewer::new(Some(pdf.clone()));
+        v.places = Some(place::tests::store(dir.path()));
+        open_in(v, file.to_vec())
+    };
+    let file = fixture::pages(&[(612, 792); 6]);
+    let mut ctx = test_ctx();
+    let mut v = start(&file);
+    settle(&mut v, &mut ctx, 1);
+    key(&mut v, u32::from(b'0'), true, &mut ctx);
+    key(&mut v, u32::from(b'='), true, &mut ctx);
+    for _ in 0..3 {
+        key(&mut v, keysym::RIGHT, false, &mut ctx);
+    }
+    assert!(v.event(MAIN, Event::CloseRequest, &mut ctx).quit);
+    let mut v = start(&file);
+    settle(&mut v, &mut ctx, 1);
+    assert_eq!(status(&mut v, &ctx), ["Page 4 of 6", "150%"]);
+    let mut v = start(&file);
+    v.event(MAIN, Event::CloseRequest, &mut ctx);
+    let mut v = start(&file);
+    settle(&mut v, &mut ctx, 1);
+    assert_eq!(
+        status(&mut v, &ctx),
+        ["Page 4 of 6", "150%"],
+        "closed before its first draw, it kept the place it opened at"
+    );
+    let mut v = start(&fixture::pages(&[(612, 792); 7]));
+    settle(&mut v, &mut ctx, 1);
+    assert_eq!(
+        (v.current, v.zoom),
+        (0, Zoom::Width),
+        "a file whose size changed opens at its first page"
+    );
 }
 
 #[test]

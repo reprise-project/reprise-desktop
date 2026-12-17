@@ -318,7 +318,7 @@ impl SettingsApp {
                     self.menu_button(id)
                 }
                 menupage::CLEAR_RECENT => {
-                    match reprisefs::recent::clear() {
+                    match clear_recent() {
                         Ok(()) => self.sheet.pages[Page::StartMenu.index()]
                             .set_enabled(menupage::CLEAR_RECENT, false),
                         Err(e) => log::warn!("recent items: {e}"),
@@ -722,4 +722,10 @@ impl SettingsApp {
             _ => Reply::none(),
         }
     }
+}
+
+/// Clear Recent Items: forgets the recently used files and the places programs keep for them.
+fn clear_recent() -> std::io::Result<()> {
+    reprisefs::recent::clear()?;
+    repriseconf::statefile::clear_recent()
 }

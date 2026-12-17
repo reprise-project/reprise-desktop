@@ -52,6 +52,9 @@ impl Viewer {
             ..ctx.theme.paint()
         };
         c.fill_rect(self.client(ctx), ctx.theme.colors.button_face);
+        if let Some(page) = self.resume.take() {
+            self.go_to(page, ctx);
+        }
         if let Some(page) = self.to_reveal.take() {
             self.reveal(page, ctx);
         }
