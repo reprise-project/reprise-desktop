@@ -299,7 +299,20 @@ pub async fn signals(
     name: &'static str,
     rules: Vec<OwnedMatchRule>,
 ) -> BoxStream<'static, Signal> {
-    owner_stream(conn, name, rules, false).await
+    owner_stream(conn, name, rules, false).await.0
+}
+
+/// [`signals`], or the error of the first rule, or of following the owner, that could not be
+/// added, for a caller that cannot run without them.
+pub async fn required_signals(
+    conn: &Connection,
+    name: &'static str,
+    rules: Vec<OwnedMatchRule>,
+) -> zbus::Result<BoxStream<'static, Signal>> {
+    match owner_stream(conn, name, rules, false).await {
+        (signals, None) => Ok(signals),
+        (_, Some(e)) => Err(e),
+    }
 }
 
 /// [`signals`], plus those the owner sent to this connection alone, as a notification server
@@ -309,7 +322,7 @@ pub async fn owner_signals(
     name: &'static str,
     rules: Vec<OwnedMatchRule>,
 ) -> BoxStream<'static, Signal> {
-    owner_stream(conn, name, rules, true).await
+    owner_stream(conn, name, rules, true).await.0
 }
 
 /// Awaits `call` while taking the items of `signals`, so their queue never fills and holds the
@@ -333,12 +346,14 @@ pub async fn while_reading<S: Stream + Unpin, T>(
     }
 }
 
+/// The stream [`signals`] describes, and the first error of a subscription left out.
 async fn owner_stream(
     conn: &Connection,
     name: &'static str,
     rules: Vec<OwnedMatchRule>,
     addressed: bool,
-) -> BoxStream<'static, Signal> {
+) -> (BoxStream<'static, Signal>, Option<zbus::Error>) {
+    let mut failed = None;
     let mut items: SelectAll<BoxStream<'static, Item>> = SelectAll::new();
     // Subscribed before the owner is read, so a change in between is seen.
     let owner_rule = zbus::MatchRule::builder()
@@ -358,17 +373,23 @@ async fn owner_stream(
             s.filter_map(move |m| ready(m.ok().and_then(|m| owner_item(m, name))))
                 .boxed(),
         ),
-        Err(e) => log::warn!("cannot follow the owner of {name}: {e}"),
+        Err(e) => {
+            log::warn!("cannot follow the owner of {name}: {e}");
+            failed = Some(e);
+        }
     }
     let owner = name_owner(conn, name).await;
     for rule in rules {
         let shown = rule.to_string();
         match MessageStream::for_match_rule(rule, conn, None).await {
             Ok(s) => items.push(s.filter_map(|m| ready(m.ok().map(Item::Message))).boxed()),
-            Err(e) => log::warn!("cannot watch {shown}: {e}"),
+            Err(e) => {
+                log::warn!("cannot watch {shown}: {e}");
+                failed.get_or_insert(e);
+            }
         }
     }
-    items
+    let signals = items
         .scan(owner, move |owner, item| {
             let out = match item {
                 Item::Owner(new) => {
@@ -396,7 +417,8 @@ async fn owner_stream(
             ready(Some(out))
         })
         .filter_map(ready)
-        .boxed()
+        .boxed();
+    (signals, failed)
 }
 
 #[cfg(test)]

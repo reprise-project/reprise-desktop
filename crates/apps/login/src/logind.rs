@@ -15,13 +15,15 @@ use futures_util::stream::BoxStream;
 use repriselogin::greeter::{Keyboard, PowerAction};
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
+use zbus::Connection;
 use zbus::OwnedObjectPath;
 use zbus::proxy::CacheProperties;
-use zbus::{Connection, names::InterfaceName};
 
 use crate::daemon::{FrontUnit, Inhibit, LogindSession, Unread};
 
 const LOGIN1: &str = "org.freedesktop.login1";
+const LOGIN1_PATH: &str = "/org/freedesktop/login1";
+const LOGIN1_MANAGER: &str = "org.freedesktop.login1.Manager";
 const SESSION: &str = "org.freedesktop.login1.Session";
 const SEAT0: &str = "/org/freedesktop/login1/seat/seat0";
 const SESSIONS: &str = "/org/freedesktop/login1/session";
@@ -31,6 +33,9 @@ const CLOSING: &str = "closing";
 const NO_SUCH_SESSION: &str = "org.freedesktop.login1.NoSuchSession";
 /// logind's error for a process in no session.
 const NO_SESSION_FOR_PID: &str = "org.freedesktop.login1.NoSessionForPID";
+const SYSTEMD1: &str = "org.freedesktop.systemd1";
+const SYSTEMD1_PATH: &str = "/org/freedesktop/systemd1";
+const SYSTEMD1_MANAGER: &str = "org.freedesktop.systemd1.Manager";
 /// systemd's error for a unit or unit file that isn't installed.
 const NO_SUCH_UNIT: &str = "org.freedesktop.systemd1.NoSuchUnit";
 /// systemd's error for a second `Subscribe()` from one connection.
@@ -71,8 +76,6 @@ pub trait Manager {
     fn unlock_session(&self, id: &str) -> zbus::Result<()>;
     fn lock_session(&self, id: &str) -> zbus::Result<()>;
     fn inhibit(&self, what: &str, who: &str, why: &str, mode: &str) -> zbus::Result<zbus::OwnedFd>;
-    #[zbus(signal)]
-    fn session_removed(&self, id: String, path: OwnedObjectPath) -> zbus::Result<()>;
 }
 
 #[zbus::proxy(
@@ -138,11 +141,6 @@ pub trait Systemd {
     fn subscribe(&self) -> zbus::Result<()>;
     fn reset_failed_unit(&self, name: &str) -> zbus::Result<()>;
     fn load_unit(&self, name: &str) -> zbus::Result<OwnedObjectPath>;
-    /// Sent with `active` false when a daemon-reload is done.
-    #[zbus(signal)]
-    fn reloading(&self, active: bool);
-    #[zbus(signal)]
-    fn job_removed(&self, id: u32, job: OwnedObjectPath, unit: String, result: String);
     fn enable_unit_files(
         &self,
         files: &[&str],
@@ -535,6 +533,36 @@ impl Logind {
             .await
     }
 
+    /// systemd's broadcasts of the manager signal `member`.
+    async fn systemd_signals(
+        &self,
+        member: &'static str,
+    ) -> zbus::Result<BoxStream<'static, reprisebus::Signal>> {
+        let rule = (zbus::MatchRule::builder())
+            .msg_type(zbus::message::Type::Signal)
+            .sender(SYSTEMD1)
+            .path(SYSTEMD1_PATH)
+            .interface(SYSTEMD1_MANAGER)
+            .member(member)
+            .build()?;
+        Ok(reprisebus::signals(&self.conn, SYSTEMD1, vec![rule.into()]).await)
+    }
+
+    /// The id of each session logind removes, from logind's own broadcasts.
+    pub async fn session_removals(&self) -> zbus::Result<BoxStream<'static, String>> {
+        let rule = (zbus::MatchRule::builder())
+            .msg_type(zbus::message::Type::Signal)
+            .sender(LOGIN1)
+            .path(LOGIN1_PATH)
+            .interface(LOGIN1_MANAGER)
+            .member("SessionRemoved")
+            .build()?;
+        let removed = reprisebus::required_signals(&self.conn, LOGIN1, vec![rule.into()]).await?;
+        Ok(removed
+            .filter_map(|sig| std::future::ready(removed_id(&sig)))
+            .boxed())
+    }
+
     /// The queue the daemon's front changes go through, applied in order by
     /// [`apply_front_units`].
     pub fn front_units(&self) -> mpsc::UnboundedSender<FrontUnit> {
@@ -547,10 +575,10 @@ impl Logind {
     async fn send_reloads(self, reloaded: mpsc::UnboundedSender<()>) {
         let followed = async {
             let systemd = self.systemd().await?;
-            let mut reloading = systemd.receive_reloading().await?;
+            let mut reloading = self.systemd_signals("Reloading").await?;
             subscribed(systemd.subscribe().await)?;
             while let Some(signal) = reloading.next().await {
-                if signal.args().is_ok_and(|a| !a.active) && reloaded.send(()).is_err() {
+                if reload_done(&signal) && reloaded.send(()).is_err() {
                     break;
                 }
             }
@@ -673,31 +701,19 @@ impl Logind {
     /// when it is still set after `wait`.
     pub async fn unlock(&self, id: &str, wait: Duration) -> zbus::Result<bool> {
         let path = self.manager.get_session(id).await?;
-        let props = zbus::fdo::PropertiesProxy::builder(&self.conn)
-            .destination(LOGIN1)
-            .path(path.clone())
-            .cache_properties(CacheProperties::No)
-            .build()
-            .await?;
+        let rule = session_changes().path(path.clone()).build()?;
         // Subscribed before the call, so a change in between is seen.
-        let mut changes = props.receive_properties_changed().await?;
+        let mut changes = reprisebus::signals(&self.conn, LOGIN1, vec![rule.into()]).await;
         self.manager.unlock_session(id).await?;
         let session = self.session(path).await?;
         if !session.locked_hint().await? {
             return Ok(true);
         }
-        let iface = InterfaceName::from_static_str_unchecked(SESSION);
         let dropped = async {
-            while let Some(change) = changes.next().await {
-                let Ok(args) = change.args() else { continue };
-                if *args.interface_name() != iface {
-                    continue;
-                }
-                let value = match args.changed_properties().get("LockedHint") {
-                    Some(v) => bool::try_from(v).ok(),
-                    None if args.invalidated_properties().contains(&"LockedHint") => {
-                        session.locked_hint().await.ok()
-                    }
+            while let Some(sig) = changes.next().await {
+                let value = match locked_hint_change(&sig) {
+                    Some(Some(locked)) => Some(locked),
+                    Some(None) => session.locked_hint().await.ok(),
                     None => continue,
                 };
                 if value == Some(false) {
@@ -788,17 +804,36 @@ impl Logind {
     }
 }
 
-/// logind's own `PropertiesChanged` on a session; the bus drops another peer's.
-fn locked_hint_rule() -> zbus::Result<zbus::OwnedMatchRule> {
-    let rule = zbus::MatchRule::builder()
+/// logind's `PropertiesChanged` on its sessions' `Session` interface, for a path to be added.
+fn session_changes() -> zbus::match_rule::Builder<'static> {
+    zbus::MatchRule::builder()
         .msg_type(zbus::message::Type::Signal)
         .sender(LOGIN1)
         .interface("org.freedesktop.DBus.Properties")
         .member("PropertiesChanged")
-        .path_namespace(SESSIONS)
         .arg(0, SESSION)
-        .build()?;
-    Ok(rule.into())
+}
+
+fn locked_hint_rule() -> zbus::Result<zbus::OwnedMatchRule> {
+    Ok(session_changes().path_namespace(SESSIONS).build()?.into())
+}
+
+/// What a session's `PropertiesChanged` says of its `LockedHint`: the new value, `Some(None)`
+/// when it is invalidated, None when it leaves it out.
+fn locked_hint_change(sig: &reprisebus::Signal) -> Option<Option<bool>> {
+    let reprisebus::Signal::Message(msg) = sig else {
+        return None;
+    };
+    let change = zbus::fdo::PropertiesChanged::from_message(msg.clone())?;
+    let args = change.args().ok()?;
+    if args.interface_name().as_str() != SESSION {
+        return None;
+    }
+    match args.changed_properties().get("LockedHint") {
+        Some(v) => Some(bool::try_from(v).ok()),
+        None if args.invalidated_properties().contains(&"LockedHint") => Some(None),
+        None => None,
+    }
 }
 
 /// The session object `sig` names as changing its `LockedHint`.
@@ -806,15 +841,36 @@ fn locked_hint_path(sig: &reprisebus::Signal) -> Option<OwnedObjectPath> {
     let reprisebus::Signal::Message(msg) = sig else {
         return None;
     };
-    let change = zbus::fdo::PropertiesChanged::from_message(msg.clone())?;
-    let args = change.args().ok()?;
-    let named = args.changed_properties().contains_key("LockedHint")
-        || args.invalidated_properties().contains(&"LockedHint");
-    let path = msg
-        .header()
-        .path()
-        .map(|p| OwnedObjectPath::from(p.to_owned()))?;
-    named.then_some(path)
+    locked_hint_change(sig)?;
+    let path = msg.header().path()?.to_owned();
+    Some(OwnedObjectPath::from(path))
+}
+
+/// The session id of a `SessionRemoved` signal.
+fn removed_id(sig: &reprisebus::Signal) -> Option<String> {
+    let reprisebus::Signal::Message(msg) = sig else {
+        return None;
+    };
+    let (id, _): (String, OwnedObjectPath) = msg.body().deserialize().ok()?;
+    Some(id)
+}
+
+/// Whether `sig` is systemd's `Reloading(false)`, sent once a daemon-reload is done.
+fn reload_done(sig: &reprisebus::Signal) -> bool {
+    let reprisebus::Signal::Message(msg) = sig else {
+        return false;
+    };
+    msg.body().deserialize::<bool>().is_ok_and(|active| !active)
+}
+
+/// The job and result of a `JobRemoved` signal.
+fn job_removed(sig: &reprisebus::Signal) -> Option<(OwnedObjectPath, String)> {
+    let reprisebus::Signal::Message(msg) = sig else {
+        return None;
+    };
+    let (_, job, _, result): (u32, OwnedObjectPath, String, String) =
+        msg.body().deserialize().ok()?;
+    Some((job, result))
 }
 
 /// Queues the session `sig` names, once; false, so a read it arrives during stands.
@@ -932,7 +988,7 @@ impl Units for Logind {
     async fn run(&self, job: UnitJob, unit: &str) -> zbus::Result<()> {
         let systemd = self.systemd().await?;
         // Taken before the job is queued, so its removal can't come first.
-        let mut removed = systemd.receive_job_removed().await?;
+        let mut removed = self.systemd_signals("JobRemoved").await?;
         subscribed(systemd.subscribe().await)?;
         let path = match job {
             UnitJob::Start => systemd.start_unit(unit, "replace").await?,
@@ -941,9 +997,9 @@ impl Units for Logind {
         };
         let ended = async {
             while let Some(signal) = removed.next().await {
-                let args = signal.args()?;
-                if *args.job() == path {
-                    return Ok(args.result().clone());
+                match job_removed(&signal) {
+                    Some((job, result)) if job == path => return Ok(result),
+                    _ => {}
                 }
             }
             Err(zbus::Error::Failure("systemd's JobRemoved ended".into()))
