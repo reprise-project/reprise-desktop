@@ -67,13 +67,15 @@ impl State {
             });
     }
 
-    /// `client` took a drop: its next window may take the keyboard ([`mapfocus::Handover`]), and
-    /// it may open a drop menu and mint a token ([`crate::activation::LastPress`]).
+    /// `client` took a drop of a drag begun in window `from.0` by a press on `from.1`: its next
+    /// window may take the keyboard ([`mapfocus::Handover`]), and it may open a drop menu and mint
+    /// a token ([`crate::activation::LastPress`]).
     pub(crate) fn note_drop_handover(
         &mut self,
         client: &smithay::reexports::wayland_server::Client,
+        from: Option<(WindowId, smithay::utils::Serial)>,
     ) {
-        self.last_press.took_drop(client.id());
+        self.last_press.took_drop(client.id(), from);
         self.drop_handover = Some(mapfocus::Handover {
             client: client_key(client),
             heir: self.focused,

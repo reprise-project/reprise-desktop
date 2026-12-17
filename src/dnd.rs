@@ -588,6 +588,8 @@ impl Dnd {
 
 struct Drag {
     source: DragSource,
+    /// The window the press that began the drag was in, and that press.
+    pressed_in: Option<(WindowId, Serial)>,
     /// The button that holds the drag; a touch drag's is the left.
     button: u32,
     touch: Option<(TouchSlot, Point<f64, Logical>)>,
@@ -702,9 +704,9 @@ impl DndGrabHandler for State {
         let target = (self.dnd.drag.as_ref())
             .filter(|d| validated && !d.source.learnt().reprise)
             .filter(|d| d.source.learnt().accepted.is_some())
-            .and_then(|d| d.focus.as_ref()?.client());
-        if let Some(c) = target {
-            self.note_drop_handover(&c);
+            .and_then(|d| Some((d.focus.as_ref()?.client()?, d.pressed_in)));
+        if let Some((c, from)) = target {
+            self.note_drop_handover(&c, from);
         }
         // A drop over Reprise's own target (the source says `reprise`) is
         // read from an idle (`dnddrop`, `dndsource`).
@@ -737,7 +739,7 @@ impl State {
             "an X11 program's drag offers {:?}",
             source.metadata().map(|m| m.mime_types)
         );
-        self.begin_drag(source.clone(), None, BTN_LEFT, None);
+        self.begin_drag(source.clone(), None, BTN_LEFT, None, None);
         self.key_input.chord.spoil();
         crate::tooltip::hide(self);
         self.handle.insert_idle(|state| state.set_drag_action());
@@ -789,8 +791,10 @@ impl State {
             let serial = popup.serial();
             self.dnd.hold_popup_grab(popup, serial);
         }
+        let on = start.focus.as_ref().and_then(|(f, _)| f.surface());
+        let pressed_in = self.drag_window(on, serial);
         let grab = DnDGrab::new_pointer(&self.dh, start, source.clone(), self.seat.clone());
-        self.begin_drag(source, icon, button, None);
+        self.begin_drag(source, icon, button, None, pressed_in);
         // The old focus leaves; the motion below enters what is under the
         // pointer.
         pointer.set_grab(self, grab, serial, Focus::Clear);
@@ -800,6 +804,13 @@ impl State {
         crate::tooltip::hide(self);
         self.set_cursor("default");
         self.set_drag_action();
+    }
+
+    /// The window whose own surface (or subsurface) `on` the press under `serial` began a drag
+    /// in, and that serial; none for a popup's.
+    fn drag_window(&self, on: Option<&WlSurface>, serial: Serial) -> Option<(WindowId, Serial)> {
+        let w = self.window_for_surface(&crate::constraint::root_of(on?))?;
+        Some((w, serial))
     }
 
     fn start_touch_drag(
@@ -815,8 +826,9 @@ impl State {
         };
         let at = self.client_finger_at(start.slot);
         let finger = (start.slot, at.unwrap_or(start.location));
+        let pressed_in = self.drag_window(start.focus.as_ref().map(|(f, _)| f), serial);
         let grab = DnDGrab::new_touch(&self.dh, start, source.clone(), self.seat.clone());
-        self.begin_drag(source, icon, BTN_LEFT, Some(finger));
+        self.begin_drag(source, icon, BTN_LEFT, Some(finger), pressed_in);
         touch.set_grab(self, grab, serial);
         self.key_input.chord.spoil();
         crate::tooltip::hide(self);
@@ -829,6 +841,7 @@ impl State {
         icon: Option<WlSurface>,
         button: u32,
         touch: Option<(TouchSlot, Point<f64, Logical>)>,
+        pressed_in: Option<(WindowId, Serial)>,
     ) {
         let mods = self
             .seat
@@ -859,6 +872,7 @@ impl State {
         let at = touch.map_or_else(|| self.pointer_location(), |(_, at)| at);
         self.dnd.drag = Some(Drag {
             source,
+            pressed_in,
             button,
             touch,
             at,

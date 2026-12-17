@@ -459,6 +459,8 @@ pub struct LastPress {
 
 struct TookDrop {
     client: ClientId,
+    /// The window the drag began in and the press that began it.
+    from: Option<(crate::window::WindowId, Serial)>,
     at: Instant,
     nth: u64,
     /// Whether its drop menu opened.
@@ -517,11 +519,12 @@ impl LastPress {
         self.took_drop = None;
     }
 
-    /// `client` took a drag dropped on it.
-    pub fn took_drop(&mut self, client: ClientId) {
+    /// `client` took a drag dropped on it, one begun by a press in window `from.0` on `from.1`.
+    pub fn took_drop(&mut self, client: ClientId, from: Option<(crate::window::WindowId, Serial)>) {
         self.drops_taken += 1;
         self.took_drop = Some(TookDrop {
             client,
+            from,
             at: Instant::now(),
             nth: self.drops_taken,
             menu: false,
@@ -532,6 +535,21 @@ impl LastPress {
     /// Whether `client` took the last drop and no input ended that since.
     pub fn drop_taken_by(&self, client: &ClientId) -> bool {
         self.took_drop.as_ref().is_some_and(|t| &t.client == client)
+    }
+
+    /// Whether `client` took the last drop, of a drag begun in window `w` by a press on `since` or
+    /// later, and no input ended that since.
+    pub fn took_drop_from(
+        &self,
+        client: &ClientId,
+        w: crate::window::WindowId,
+        since: Serial,
+    ) -> bool {
+        self.took_drop.as_ref().is_some_and(|t| {
+            &t.client == client
+                && t.from
+                    .is_some_and(|(from, s)| from == w && s.is_no_older_than(&since))
+        })
     }
 
     /// The drop a token `client` mints at `now` is trusted on: the last one, when `client` took
@@ -4575,6 +4593,38 @@ pub(crate) mod tests {
         p.heard(Some(a.clone()), Serial::from(10));
         p.heard(None, Serial::from(11));
         assert!(!p.trusts(on(10), Some(&a), now), "a press Reprise kept");
+    }
+
+    #[test]
+    fn a_drop_counts_from_a_window_only_for_a_drag_begun_there_on_a_later_press() {
+        let (a, b) = two_clients();
+        let (w, other) = (
+            crate::window::WindowId::next(),
+            crate::window::WindowId::next(),
+        );
+        let mut p = LastPress::default();
+        p.took_drop(a.clone(), Some((w, Serial::from(7))));
+        assert!(
+            p.took_drop_from(&a, w, Serial::from(7)),
+            "a press on the enter"
+        );
+        assert!(p.took_drop_from(&a, w, Serial::from(6)), "a press after it");
+        assert!(
+            !p.took_drop_from(&a, w, Serial::from(8)),
+            "a press before it"
+        );
+        assert!(
+            !p.took_drop_from(&a, other, Serial::from(6)),
+            "another window"
+        );
+        assert!(!p.took_drop_from(&b, w, Serial::from(6)), "another client");
+        p.input_to(Some(&b));
+        assert!(!p.took_drop_from(&a, w, Serial::from(6)), "input elsewhere");
+        p.took_drop(a.clone(), None);
+        assert!(
+            !p.took_drop_from(&a, w, Serial::from(6)),
+            "a drag of no window"
+        );
     }
 
     #[test]
