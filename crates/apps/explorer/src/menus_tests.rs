@@ -599,7 +599,7 @@ fn a_tree_folders_menu_holds_the_lists_folder_rows_on_the_node() {
         ("Paste", true, Command::Node(Verb::Paste)),
         ("Copy as Path", true, Command::Node(Verb::CopyAsPath)),
         ("Create Shortcut", true, Command::Node(Verb::CreateShortcut)),
-        ("Delete", true, Command::NodeDelete),
+        ("Delete", true, Command::NodeDelete { erase: false }),
         ("Rename", true, Command::NodeRename),
         ("Properties", true, Command::NodeProperties),
     ]

@@ -1650,19 +1650,21 @@ impl Explorer {
         })
     }
 
-    /// The Folders tree's Delete on the folder `path` labelled `name`, its fate read on a listing
-    /// thread as [`Explorer::confirm_delete`] reads a selection's.
+    /// The Folders tree's Delete, or Shift+Delete (`erase`), on the folder `path` labelled
+    /// `name`, its fate read on a listing thread as [`Explorer::confirm_delete`] reads a
+    /// selection's.
     pub(crate) fn confirm_node_delete(
         &mut self,
         path: PathBuf,
         name: String,
+        erase: bool,
         ctx: &mut Ctx,
     ) -> Reply {
         let read = vec![path.clone()];
         let work = move |_: &Gate| read_fates(&read);
         let action = Action::reads(delete_title());
         self.act(ctx, action, work, move |ex, (fates, confirm), ctx| {
-            let mode = reprisefs::bincap::delete_mode(confirm, &fates, false);
+            let mode = reprisefs::bincap::delete_mode(confirm, &fates, erase);
             if !mode.ask {
                 return ex.delete_now(&[path], &mode.erase, ctx);
             }
