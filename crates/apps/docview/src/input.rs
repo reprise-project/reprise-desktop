@@ -373,6 +373,18 @@ impl Viewer {
         if let Some(r) = self.command_menu_event(&ev, ctx) {
             return r;
         }
+        let modal = || self.children().iter().any(|c| c.modal);
+        if let Some((reply, path)) = repriseapp::opendrop::event(&ev, modal) {
+            return match path {
+                Some(path) => {
+                    self.bar.close();
+                    self.command_menu = None;
+                    self.commands.menu_closed();
+                    reply.and(self.open_picked(path))
+                }
+                None => reply,
+            };
+        }
         match ev {
             Event::Key(k) => {
                 let tip = self.hide_tip();

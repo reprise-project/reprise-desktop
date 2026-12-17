@@ -36,15 +36,21 @@ impl Viewer {
             Driven::Reply(r) => *r,
             Driven::Picked(path) => {
                 self.open = None;
-                self.show(path);
-                self.from_dialog = true;
-                Reply::redraw_all()
+                self.open_picked(path)
             }
             Driven::Cancelled => {
                 self.open = None;
                 Reply::redraw_all()
             }
         }
+    }
+
+    /// Opens `path`, picked in the Open dialog or dropped on the window, in place of the
+    /// document shown; a failure shows in the error box.
+    pub(crate) fn open_picked(&mut self, path: PathBuf) -> Reply {
+        self.show(path);
+        self.from_dialog = true;
+        Reply::redraw_all()
     }
 
     pub(crate) fn open_print(&mut self, ctx: &Ctx) {
