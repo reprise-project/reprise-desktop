@@ -379,6 +379,7 @@ impl KeyboardHandler for Host {
         }
         self.focus = Some(id);
         self.focus_last = Some(id);
+        self.focus_serial = serial;
         self.stir_pulse(id);
         if let Some(s) = self.slot_mut(id) {
             if let Some(a) = s.access.adapter.as_mut() {
@@ -519,6 +520,7 @@ impl PointerHandler for Host {
                 }
                 _ => {}
             }
+            let mut focus_click = false;
             let input = match event.kind {
                 PointerEventKind::Enter { .. } | PointerEventKind::Motion { .. } => {
                     PointerInput::Motion { x, y }
@@ -534,6 +536,7 @@ impl PointerHandler for Host {
                     self.input_serial = serial;
                     self.press_time = time;
                     self.key_last = false;
+                    focus_click = self.focus == Some(id) && precedes(serial, self.focus_serial);
                     PointerInput::Press {
                         x,
                         y,
@@ -590,10 +593,20 @@ impl PointerHandler for Host {
             if own && self.grip_pointer(id, &input) {
                 continue;
             }
+            if focus_click {
+                self.input(id, Event::FocusClick);
+            }
             self.pointer(id, input);
         }
         self.fine_pointer = None;
     }
+}
+
+/// Whether serial `a` was handed out before `b`, across the wrap. The compositor takes a press's
+/// serial before the keyboard focus that press moves, so the click that gave a window the
+/// keyboard reaches it after the keyboard did, with the older serial.
+fn precedes(a: u32, b: u32) -> bool {
+    (b.wrapping_sub(a) as i32) > 0
 }
 
 struct TextInputOf;
@@ -613,8 +626,17 @@ impl Dispatch2<zwp_text_input_v3::ZwpTextInputV3, Host> for TextInputOf {
 
 #[cfg(test)]
 mod tests {
-    use super::{DownSyms, pressed};
+    use super::{DownSyms, precedes, pressed};
     use crate::{Event, KeyInput, Mods};
+
+    #[test]
+    fn a_serial_precedes_the_ones_handed_out_after_it_across_the_wrap() {
+        assert!(precedes(41, 42));
+        assert!(!precedes(42, 42));
+        assert!(!precedes(43, 42));
+        assert!(precedes(u32::MAX, 1));
+        assert!(!precedes(1, u32::MAX));
+    }
 
     #[test]
     fn a_key_comes_up_as_the_keysym_it_went_down_as() {

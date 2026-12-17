@@ -174,6 +174,10 @@ pub enum Event {
     /// `Reply::paste_image`; empty when the clipboard holds no picture.
     PastedImage(Vec<u8>),
     Focus(bool),
+    /// Sent just before the press that gave the window the keyboard: its last `Focus(true)` came
+    /// with a click on it, not from the window taking the keyboard on its own
+    /// ([`crate::keys::armed`]).
+    FocusClick,
     /// The window menu, a key or a window rule put the main window on top or took it off, for a
     /// program whose [`Extended::on_top`](crate::Extended::on_top) is `Some`.
     OnTop(bool),

@@ -460,7 +460,7 @@ pub fn run_dialog() {
         forms: dialog::start_forms(),
         msg: None,
         out: out.clone(),
-        arm: Arm::default(),
+        arm: Arm::prompt(Instant::now()),
     }))
     .unwrap_or_else(|e| e.exit());
     let out = out.lock().unwrap().clone();
@@ -545,7 +545,7 @@ mod tests {
             forms,
             msg: None,
             out: Arc::new(Mutex::new(Output::default())),
-            arm: Arm::default(),
+            arm: Arm::prompt(Instant::now()),
         };
         let mut ctx = crate::dialog::test_ctx(100);
         pick.event(MAIN, Event::Focus(true), &mut ctx);
@@ -563,6 +563,73 @@ mod tests {
             pick.out.lock().unwrap().paths,
             [t.join("new.txt").as_os_str().as_bytes().to_vec()]
         );
+    }
+
+    #[test]
+    fn the_click_that_gives_the_dialog_the_keyboard_presses_cancel_once_it_has_been_up_for_its_wait()
+     {
+        use repriseapp::{Extended, Mods, PointerInput};
+        let forms = Theme::default();
+        let mut host = Host::default();
+        host.set_forms(forms.clone());
+        let fields = Fields {
+            title: "Open".into(),
+            accept_label: String::new(),
+            filters: vec!["All Files".into()],
+            mode: DlgMode::Open,
+            multiple: false,
+        };
+        let dlg = host.open(&tmp("click"), fields, forms.text);
+        let mut pick = Pick {
+            input: Input::default(),
+            kind: Kind::Open,
+            dlg,
+            host,
+            text: TextRenderer::load(&forms.fonts),
+            forms,
+            msg: None,
+            out: Arc::new(Mutex::new(Output::default())),
+            arm: Arm::prompt(Instant::now()),
+        };
+        let mut ctx = crate::dialog::test_ctx(100);
+        let (r, px) = (pick.client(), ctx.forms().fonts.size_px);
+        let (x, y) = (r.y..r.y + r.height)
+            .flat_map(|y| (r.x..r.x + r.width).map(move |x| (x, y)))
+            .find(|&(x, y)| pick.dlg.hit(&ctx.text, px, r, x, y) == Some(filedlg::Hit::Cancel))
+            .expect("Cancel is on the dialog");
+        let mods = Mods::default();
+        let left = repriseapp::BTN_LEFT;
+        let click = [
+            Event::Pointer(PointerInput::Press {
+                x,
+                y,
+                button: left,
+                time: 0,
+                mods,
+            }),
+            Event::Pointer(PointerInput::Release {
+                x,
+                y,
+                button: left,
+                mods,
+            }),
+        ];
+        let mut deliver = |pick: &mut Pick, evs: &[Event]| {
+            evs.iter()
+                .any(|ev| !pick.holds_back(MAIN, ev) && pick.event(MAIN, ev.clone(), &mut ctx).quit)
+        };
+        let focus_click = [&[Event::Focus(true), Event::FocusClick][..], &click].concat();
+        assert!(
+            !deliver(&mut pick, &[&[Event::Focus(true)][..], &click].concat()),
+            "a click right after the dialog took the keyboard on its own presses nothing"
+        );
+        pick.arm = Arm::prompt(Instant::now());
+        assert!(
+            !deliver(&mut pick, &focus_click),
+            "a click landing on the dialog as it appears presses nothing"
+        );
+        pick.arm = Arm::prompt(Instant::now() - form::CONSENT_ARM);
+        assert!(deliver(&mut pick, &focus_click));
     }
 
     #[test]
@@ -588,7 +655,7 @@ mod tests {
             forms,
             msg: None,
             out: Arc::new(Mutex::new(Output::default())),
-            arm: Arm::default(),
+            arm: Arm::prompt(Instant::now()),
         };
         let paste = Event::Key(KeyInput {
             sym: 'v' as u32,

@@ -223,6 +223,45 @@ fn a_consent_form_built_again_keeps_its_wait() {
 }
 
 #[test]
+fn an_armed_form_takes_the_click_that_gave_it_the_keyboard_and_a_consent_form_does_not() {
+    let mut armed = prompt();
+    armed.set_armed();
+    let t = Instant::now() + CONSENT_ARM;
+    let early = t + Duration::from_millis(10);
+    armed.consent_focused(t);
+    armed.arm_mut().unwrap().clicked_in(t);
+    assert!(armed.consent_press(early));
+    assert!(!armed.consent_key(0x61, early), "keys still wait");
+    let back = t + Duration::from_secs(5);
+    armed.consent_focused(back);
+    assert!(
+        !armed.consent_press(back + Duration::from_millis(10)),
+        "a keyboard that came without a click waits again"
+    );
+    let mut f = consent();
+    f.consent_focused(t);
+    f.arm_mut().unwrap().clicked_in(t);
+    assert!(!f.consent_press(early));
+}
+
+#[test]
+fn the_click_that_gives_the_keyboard_counts_only_once_the_prompt_has_been_up_for_its_wait() {
+    let t = Instant::now();
+    let mut arm = Arm::prompt(t);
+    let new = t + Duration::from_millis(100);
+    arm.focused(new);
+    arm.clicked_in(new);
+    assert!(
+        !arm.press(new),
+        "a click landing on the prompt as it appears waits"
+    );
+    let up = t + CONSENT_ARM;
+    arm.focused(up);
+    arm.clicked_in(up);
+    assert!(arm.press(up));
+}
+
+#[test]
 fn an_armed_form_waits_like_a_consent_form_and_keeps_its_keys() {
     let mut f = prompt();
     f.set_armed();
