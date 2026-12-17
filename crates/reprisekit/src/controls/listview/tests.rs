@@ -118,7 +118,7 @@ fn a_grouped_thumb_drags_to_rows_within_max_top() {
     let p = scrollbar_parts(
         sb,
         1,
-        lv.top_slot(),
+        lv.top_slot(&lay),
         lay.rows,
         lv.slots(),
         false,
@@ -627,7 +627,7 @@ fn a_blue_bar_is_drawn_where_it_is_hit() {
     let lay = layout(&lv, r, &cm);
     let sb = lay.scrollbar.expect("500 rows overflow the body");
     assert_eq!(sb.width, 17);
-    let p = scrollbar_parts(sb, 1, lv.top_slot(), lay.rows, lv.slots(), false, 10);
+    let p = scrollbar_parts(sb, 1, lv.top_slot(&lay), lay.rows, lv.slots(), false, 10);
     let thumb = p.thumb.expect("a thumb");
     assert_eq!(thumb.height, 10, "never shorter than 10 px");
     let x = sb.x + sb.width / 2;
@@ -652,7 +652,15 @@ fn a_blue_bar_is_drawn_where_it_is_hit() {
 
     let classic = layout(&lv, r, &ControlMetrics::CLASSIC);
     let sb = classic.scrollbar.expect("500 rows overflow the body");
-    let p = scrollbar_parts(sb, 1, lv.top_slot(), classic.rows, lv.slots(), false, 8);
+    let p = scrollbar_parts(
+        sb,
+        1,
+        lv.top_slot(&classic),
+        classic.rows,
+        lv.slots(),
+        false,
+        8,
+    );
     assert_eq!(p.thumb.map(|t| t.height), Some(8));
     assert_eq!(classic.thumb_min, 8);
 }
@@ -3024,4 +3032,44 @@ fn an_inactive_pick_keeps_the_highlight_where_the_face_is_the_window() {
             assert!(!has(cs.hilight), "{name}: no highlight");
         }
     }
+}
+
+#[test]
+fn a_list_scrolled_to_its_end_draws_from_the_row_that_fills_the_body_after_it_grows() {
+    let cm = ControlMetrics::CLASSIC;
+    let text = TextRenderer::load(&FontConfig::default());
+    let theme = Theme::default();
+    let paint = classic_paint(&theme.colors, 1);
+    let mut lv = view(30);
+    let small = layout(&lv, Rect::new(0, 0, 200, 120), &cm);
+    assert!(lv.scroll(100, &small));
+    assert_eq!(lv.top, 30 - small.rows, "scrolled to the last row");
+
+    let r = Rect::new(0, 0, 200, 600);
+    let tall = layout(&lv, r, &cm);
+    assert_eq!(tall.scrollbar, None, "every row fits");
+    let (x, y) = (tall.body.x + 10, tall.body.y + 3);
+    assert_eq!(
+        lv.hit(&tall, x, y),
+        Hit::Row(0),
+        "the first row tops the body"
+    );
+    let drawn = |lv: &ListView| {
+        let mut c = Canvas::new(r.width as u32, r.height as u32);
+        draw(&mut c, &text, &paint, lv, &layout(lv, r, &cm), None, 11);
+        c
+    };
+    assert!(
+        drawn(&lv) == drawn(&view(30)),
+        "drawn as a list never scrolled"
+    );
+
+    let mid = layout(&lv, Rect::new(0, 0, 200, 300), &cm);
+    assert_eq!(
+        lv.top_in(&mid),
+        30 - mid.rows,
+        "the last row still ends the body"
+    );
+    assert!(lv.scroll(-1, &mid), "the wheel moves up from there");
+    assert_eq!(lv.top, 30 - mid.rows - 1);
 }

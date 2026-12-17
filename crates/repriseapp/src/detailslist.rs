@@ -132,6 +132,13 @@ impl<R: Rows + Default> List<R> {
         self.view.selection.single()
     }
 
+    /// Where Shift+F10 or the Menu key opens a menu in `lay`: 20 px into the body, under the
+    /// selected row as drawn, or under the first row shown when none is selected.
+    pub fn menu_anchor(&self, lay: &listview::Layout) -> (i32, i32) {
+        let row = self.selected().unwrap_or_else(|| self.view.top_in(lay));
+        (lay.body.x + 20, self.view.row_rect(lay, row).bottom())
+    }
+
     /// Called after each event: holding the keyboard, the list sits on a row (the first, unselected,
     /// if none) and rings it once cues show; else no ring. Returns whether either changed.
     pub fn hold_keys(&mut self, holds: bool) -> bool {
@@ -203,10 +210,10 @@ impl<R: Rows + Default> List<R> {
                 Press::Column(n)
             }
             _ => {
-                let at = (self.view.top, self.view.left_in(&lay));
+                let at = (self.view.top_in(&lay), self.view.left_in(&lay));
                 let press = listview::Input::Press(x, y);
                 self.view.pointer(press, &lay, r, false);
-                moved((self.view.top, self.view.left_in(&lay)) != at)
+                moved((self.view.top_in(&lay), self.view.left_in(&lay)) != at)
             }
         }
     }
@@ -412,6 +419,30 @@ mod tests {
             crate::Waker::noop(),
         )
         .with_size((300, 200))
+    }
+
+    #[test]
+    fn the_keyboard_menu_of_a_scrolled_list_that_grew_opens_under_the_selected_row() {
+        let ctx = ctx();
+        let mut l: List = List::new(vec![Column::new("Name", 120)]);
+        l.view.rows = (0..40)
+            .map(|i| Row {
+                icon: None,
+                cells: vec![format!("row {i}")],
+            })
+            .collect();
+        l.view.selection.set_only(Some(39));
+        let small = l.layout(Rect::new(0, 0, 200, 100), &ctx);
+        l.view.follow(&small);
+        assert!(l.view.top > 0, "scrolled to the last row");
+
+        let tall = l.layout(Rect::new(0, 0, 200, 1000), &ctx);
+        assert_eq!(tall.scrollbar, None, "every row fits");
+        assert_eq!(
+            l.menu_anchor(&tall),
+            (tall.body.x + 20, tall.body.y + 40 * tall.row_h()),
+            "under the last row, drawn from the first"
+        );
     }
 
     #[test]

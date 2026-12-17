@@ -84,7 +84,7 @@ impl<R: Rows> ListView<R> {
                 }
                 let grab = self.thumb.grab(Axis::Vertical)?;
                 let top = self.top_at(lay, y, grab);
-                let changed = top != self.top;
+                let changed = top != self.top_in(lay);
                 self.top = top;
                 if changed {
                     self.rows_moved();

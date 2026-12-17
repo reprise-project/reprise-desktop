@@ -1989,7 +1989,7 @@ impl Explorer {
             (first, listed)
         });
         // The folder watch fires refreshes unasked; they keep the scroll position.
-        let (top, left) = (self.sv.top, self.sv.left);
+        let (top, left) = (self.sv_layout.shown_top(&self.sv), self.sv.left);
         // A rename in progress survives the re-listing, by path: the folder watch
         // fires one the instant New > Folder writes its folder.
         let editing = self

@@ -212,7 +212,7 @@ impl Explorer {
             mode: self.own_mode(),
             sort: self.sv.sort,
             selected: self.selection_paths(),
-            scroll: (self.sv.top, self.sv.left),
+            scroll: (self.sv_layout.shown_top(&self.sv), self.sv.left),
         }
     }
 

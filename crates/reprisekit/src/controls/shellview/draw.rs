@@ -126,7 +126,7 @@ pub fn draw(
                 c,
                 p,
                 vb.scaled(s),
-                sv.top,
+                super::top_in(sv, lay),
                 lay.body.height.max(0) as usize,
                 lay.content.1.max(0) as usize,
                 axis_lit(bars, Axis::Vertical),

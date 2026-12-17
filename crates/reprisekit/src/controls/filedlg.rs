@@ -937,7 +937,7 @@ impl FileDlg {
             anchor: name(sv.selection.anchor),
             placed: sv.selection.placed,
             edit: (sv.edit.as_ref()).and_then(|(i, ed)| Some((name(Some(*i))?, ed.clone()))),
-            scroll: (sv.left, sv.top),
+            scroll: (sv.left, self.drawn.2.shown_top(sv)),
             thumbs: (sv.entries.iter())
                 .filter(|e| e.thumb.is_some() || e.detail != shellview::tile_detail(e))
                 .map(|e| {

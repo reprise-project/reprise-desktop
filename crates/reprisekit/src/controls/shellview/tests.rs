@@ -2091,14 +2091,17 @@ fn a_grid_drag_image_draws_its_pixels() {
 fn a_rows_drag_image_keeps_only_the_rows_on_screen() {
     let mut sv = sample(Mode::Details, false);
     sv.top = 2;
-    let lay = layout(&sv, Rect::new(0, 0, 500, 200), &ControlMetrics::CLASSIC);
+    let cm = ControlMetrics::CLASSIC;
+    let r = Rect::new(0, 0, 500, 4 + cm.list_header + 2 * ROW_H + cm.scroll);
+    let lay = layout(&sv, r, &cm);
+    assert_eq!(lay.max_top, 4, "two of the six rows show");
     let row_h = lay.cells[2].height;
     let at = (lay.cells[2].x + 30, lay.cells[2].y + 4);
     let (img, grab) = drag_of(&sv, &lay, &[0, 1, 2, 3], at, 1).expect("an image");
     assert_eq!(img.height as i32, 2 * row_h, "rows 2 and 3");
     assert_eq!(grab.1, 4);
     sv.top = 4;
-    let lay = layout(&sv, Rect::new(0, 0, 500, 200), &ControlMetrics::CLASSIC);
+    let lay = layout(&sv, r, &cm);
     assert!(
         drag_of(&sv, &lay, &[0, 1], at, 1).is_none(),
         "both rows scrolled off"
@@ -3171,5 +3174,41 @@ fn an_inactive_view_keeps_the_highlight_where_the_face_is_the_window() {
                 assert_eq!(ring, fill.argb(), "{name}: the ring");
             }
         }
+    }
+}
+
+#[test]
+fn every_scrolling_mode_shows_its_first_entry_without_a_bar_once_a_scrolled_view_grows() {
+    let cm = ControlMetrics::CLASSIC;
+    for mode in [Mode::Details, Mode::Icons, Mode::Tiles, Mode::Thumbnails] {
+        let fresh = || {
+            let mut sv = view(12);
+            sv.set_mode(mode);
+            sv
+        };
+        let mut sv = fresh();
+        let small = layout(&sv, Rect::new(0, 0, 300, 120), &cm);
+        assert!(
+            small.vscroll.is_some(),
+            "{mode:?}: 12 entries overrun 120 px"
+        );
+        assert!(
+            scroll(&mut sv, 1000, &small),
+            "{mode:?}: scrolled to the end"
+        );
+
+        let r = Rect::new(0, 0, 1200, 1000);
+        let big = layout(&sv, r, &cm);
+        assert_eq!(big.vscroll, None, "{mode:?}: every entry fits");
+        assert_eq!(top_in(&sv, &big), 0, "{mode:?}");
+        assert_eq!(
+            big.cells,
+            layout(&fresh(), r, &cm).cells,
+            "{mode:?}: as never scrolled"
+        );
+        assert!(
+            !scroll(&mut sv, -1, &big),
+            "{mode:?}: nothing above to scroll to"
+        );
     }
 }
