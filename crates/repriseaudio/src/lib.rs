@@ -69,6 +69,20 @@ impl Direction {
     }
 }
 
+/// The bit that sets a sink's monitor id apart from the sink's own; PipeWire ids never reach it.
+const MONITOR: u32 = 1 << 31;
+
+/// The id [`Snapshot::sources`] lists the monitor of sink `sink` under. A volume or mute written
+/// to it sets the monitor's `monitorVolumes` or `monitorMute`, which a recording from it hears.
+pub fn monitor_id(sink: u32) -> u32 {
+    sink | MONITOR
+}
+
+/// The sink whose monitor `id` is, if it is a [`monitor_id`].
+pub fn monitored_sink(id: u32) -> Option<u32> {
+    (id & MONITOR != 0).then_some(id & !MONITOR)
+}
+
 /// The name the sound programs show for a sink or source with props `get`: its description, else
 /// its nick, else its `node.name`, as one shown line.
 pub fn node_label<'a>(get: impl Fn(&str) -> Option<&'a str>) -> String {
@@ -112,6 +126,28 @@ pub struct Device {
     pub channels: Channels,
     /// The card route the node plays through, which takes its channel volumes; `None` if the node takes them itself.
     pub route: Option<Route>,
+}
+
+impl Device {
+    /// Whether it is a sink's monitor listed as an input; its `label` is the sink's, which the
+    /// sound programs show as "Monitor of" it.
+    pub fn is_monitor(&self) -> bool {
+        monitored_sink(self.id).is_some()
+    }
+
+    /// The input listing `sink`'s monitor, at `volume`, `mute` and `channels`. It has no card, so
+    /// Disable and a card's arrival leave it alone.
+    pub fn monitor_of(sink: &Device, volume: f64, mute: bool, channels: Channels) -> Device {
+        Device {
+            id: monitor_id(sink.id),
+            volume,
+            mute,
+            card: None,
+            channels,
+            route: None,
+            ..sink.clone()
+        }
+    }
 }
 
 /// A sound card's active route for one of its nodes: the `Device` object's id `device`, route `index`
@@ -426,6 +462,13 @@ impl Store {
                 _ => {}
             }
         }
+        if let Some(sink) = snap.monitored_default().cloned() {
+            let audio = &self.objects[&sink.id]["info"]["params"]["Props"][0];
+            let (channels, raw) = channels_of(audio, "monitorVolumes");
+            let mute = audio["monitorMute"].as_bool().unwrap_or(false);
+            let volume = shown_volume(&raw, None);
+            (snap.sources).push(Device::monitor_of(&sink, volume, mute, channels));
+        }
         for s in snap.apps.iter_mut().flat_map(|a| &mut a.streams) {
             s.target_serial = targets.get(&s.id).copied();
             s.target = (s.target_serial)
@@ -501,6 +544,16 @@ impl Snapshot {
     /// The input the sound programs show as the default: the source `default_source` names, else the first.
     pub fn default_input(&self) -> Option<&Device> {
         named_or_first(&self.sources, self.default_source.as_deref())
+    }
+
+    /// The sink `default_source` names while no source has that name; WirePlumber records from
+    /// its monitor, which the snapshot lists as an input ([`Device::monitor_of`]).
+    pub fn monitored_default(&self) -> Option<&Device> {
+        let name = self.default_source.as_deref()?;
+        if self.sources.iter().any(|d| d.name == name) {
+            return None;
+        }
+        self.sinks.iter().find(|d| d.name == name)
     }
 
     pub fn node(&self, id: u32) -> Option<(&Channels, Option<Route>)> {
@@ -604,7 +657,25 @@ fn device(id: u32, object: &Value) -> Device {
     let label = node_label(|key| props[key].as_str());
 
     let audio = &object["info"]["params"]["Props"][0];
-    let raw: Vec<f64> = audio["channelVolumes"]
+    let (channels, raw) = channels_of(audio, "channelVolumes");
+    Device {
+        id,
+        name: name.to_string(),
+        serial: serial(&props["object.serial"]),
+        label,
+        // A stream that has not negotiated its format reports no channels; its overall volume stands in.
+        volume: shown_volume(&raw, audio["volume"].as_f64()),
+        mute: audio["mute"].as_bool().unwrap_or(false),
+        card: number(&props["device.id"]),
+        channels,
+        route: None,
+    }
+}
+
+/// The channels `Props` param `audio` holds under `key` (`channelVolumes`, or a sink's
+/// `monitorVolumes`), and their raw volumes.
+fn channels_of(audio: &Value, key: &str) -> (Channels, Vec<f64>) {
+    let raw: Vec<f64> = audio[key]
         .as_array()
         .map(|channels| channels.iter().filter_map(Value::as_f64).collect())
         .unwrap_or_default();
@@ -629,19 +700,7 @@ fn device(id: u32, object: &Value) -> Device {
         levels,
         shares: Vec::new(),
     };
-
-    Device {
-        id,
-        name: name.to_string(),
-        serial: serial(&props["object.serial"]),
-        label,
-        // A stream that has not negotiated its format reports no channels; its overall volume stands in.
-        volume: shown_volume(&raw, audio["volume"].as_f64()),
-        mute: audio["mute"].as_bool().unwrap_or(false),
-        card: number(&props["device.id"]),
-        channels,
-        route: None,
-    }
+    (channels, raw)
 }
 
 /// Fold playback stream `id` into its app. A peak meter's monitor stream is not a program and is left out.
@@ -1075,7 +1134,7 @@ fn read_object(program: &str, id: u32) -> Option<Value> {
 }
 
 pub const WPCTL: &str = "wpctl";
-const PW_CLI: &str = "pw-cli";
+pub const PW_CLI: &str = "pw-cli";
 pub const PW_METADATA: &str = "pw-metadata";
 
 /// Each setter queues its write for the [`Writer`] thread and returns whether its program is installed.
@@ -1149,8 +1208,13 @@ pub fn set_levels(snap: &Snapshot, id: u32, levels: &[f64]) -> bool {
     }
 }
 
-/// Every channel of `id` at `v` through `wpctl`, for a node whose channels are not known.
+/// Every channel of `id` at `v` through `wpctl`, for a node whose channels are not known. A
+/// monitor's are always known when it has a volume: one without has nothing to set.
 fn set_flat(id: u32, v: f64) -> bool {
+    if monitored_sink(id).is_some() {
+        warn!("monitor {id:#x} has no channel volumes to set");
+        return false;
+    }
     writer().send(
         Key::Volume(id),
         WPCTL,
@@ -1159,10 +1223,12 @@ fn set_flat(id: u32, v: f64) -> bool {
 }
 
 /// The channel volumes through `pw-cli`: on the card's route when the node has one, else on the node.
-/// Without `pw-cli` every channel gets the loudest level through `wpctl`.
+/// Without `pw-cli` every channel gets the loudest level through `wpctl`, which cannot reach a
+/// monitor's.
 fn write_levels(id: u32, route: Option<Route>, levels: &[f64]) -> bool {
     if !installed(PW_CLI) {
-        return set_flat(id, levels.iter().copied().fold(0.0, f64::max));
+        return monitored_sink(id).is_none()
+            && set_flat(id, levels.iter().copied().fold(0.0, f64::max));
     }
     writer().send(Key::Volume(id), PW_CLI, levels_args(id, route, levels))
 }
@@ -1173,6 +1239,10 @@ fn levels_args(id: u32, route: Option<Route>, levels: &[f64]) -> Vec<String> {
         .iter()
         .map(|l| format!("{:.6}", l.max(0.0).powi(3)))
         .collect();
+    if let Some(sink) = monitored_sink(id) {
+        let props = format!("{{ \"monitorVolumes\": [ {} ] }}", cubes.join(", "));
+        return vec!["set-param".into(), sink.to_string(), "Props".into(), props];
+    }
     let props = format!("{{ \"channelVolumes\": [ {} ] }}", cubes.join(", "));
     match route {
         Some(r) => vec![
@@ -1225,13 +1295,22 @@ pub fn set_mute(id: u32, on: bool) -> bool {
 }
 
 pub fn set_mute_then(id: u32, on: bool, done: impl FnOnce(bool) + Send + 'static) -> bool {
+    let (program, args) = mute_command(id, on);
+    writer().send_then(Key::Mute(id), program, args, Box::new(done))
+}
+
+/// The program and arguments muting node `id`, or unmuting it with `on` false: `wpctl`, or
+/// `pw-cli` setting `monitorMute` for a [`monitor_id`].
+pub fn mute_command(id: u32, on: bool) -> (&'static str, Vec<String>) {
+    if let Some(sink) = monitored_sink(id) {
+        let props = format!("{{ \"monitorMute\": {on} }}");
+        return (
+            PW_CLI,
+            vec!["set-param".into(), sink.to_string(), "Props".into(), props],
+        );
+    }
     let flag = if on { "1" } else { "0" };
-    writer().send_then(
-        Key::Mute(id),
-        WPCTL,
-        vec!["set-mute".into(), id.to_string(), flag.into()],
-        Box::new(done),
-    )
+    (WPCTL, vec!["set-mute".into(), id.to_string(), flag.into()])
 }
 
 /// What a write sets; a write replaces a pending one with the same key.
@@ -2136,6 +2215,90 @@ mod tests {
         let interface = Some((9, "Pro Interface".to_string()));
         assert_eq!(shown(snap.default_output()), interface);
         assert_eq!(shown(snap.default_input()), interface);
+    }
+
+    fn monitored(default_source: &str) -> Snapshot {
+        let mut store = Store::new();
+        store.apply(&json(&format!(
+            r#"[{{
+                "id": 6,
+                "type": "PipeWire:Interface:Node",
+                "info": {{
+                    "props": {{ "media.class": "Audio/Sink", "node.name": "speakers",
+                               "node.description": "Speakers", "object.serial": 60,
+                               "device.id": 40, "card.profile.device": 1 }},
+                    "params": {{ "Props": [{{ "channelVolumes": [1.0, 1.0], "mute": false,
+                                             "channelMap": ["FL", "FR"],
+                                             "monitorVolumes": [0.125, 0.015625],
+                                             "monitorMute": true }}] }}
+                }}
+            }}, {{
+                "id": 7,
+                "type": "PipeWire:Interface:Node",
+                "info": {{ "props": {{ "media.class": "Audio/Source", "node.name": "mic" }} }}
+            }}, {{
+                "id": 39,
+                "type": "PipeWire:Interface:Metadata",
+                "props": {{ "metadata.name": "default" }},
+                "metadata": [{{ "subject": 0, "key": "default.audio.source",
+                               "type": "Spa:String:JSON", "value": {{ "name": "{default_source}" }} }}]
+            }}]"#
+        )));
+        store.snapshot()
+    }
+
+    #[test]
+    fn a_sink_picked_as_the_default_source_is_listed_as_its_monitor() {
+        let snap = monitored("speakers");
+        let names: Vec<&str> = snap.sources.iter().map(|d| d.name.as_str()).collect();
+        assert_eq!(names, ["mic", "speakers"]);
+        let input = snap.default_input().unwrap();
+        assert_eq!(input.id, monitor_id(6));
+        assert!(input.is_monitor() && !snap.sinks[0].is_monitor());
+        assert_eq!(monitored_sink(input.id), Some(6));
+        assert_eq!((input.label.as_str(), input.serial), ("Speakers", Some(60)));
+        assert!(
+            (input.volume - 0.5).abs() < 1e-9,
+            "the monitor's volume, {}",
+            input.volume
+        );
+        assert!(input.mute, "the monitor's mute");
+        assert!((input.channels.levels[1] - 0.25).abs() < 1e-9);
+        assert_eq!((input.card, input.route), (None, None));
+        let sink = &snap.sinks[0];
+        assert_eq!((sink.id, sink.volume, sink.mute), (6, 1.0, false));
+        assert_eq!(snap.node(monitor_id(6)).unwrap().0, &input.channels);
+
+        let snap = monitored("mic");
+        assert_eq!(
+            snap.sources.len(),
+            1,
+            "a monitor is listed only as the default"
+        );
+        assert_eq!(snap.monitored_default(), None);
+    }
+
+    #[test]
+    fn a_monitors_volume_and_mute_go_to_its_sinks_monitor_props() {
+        assert_eq!(
+            levels_args(monitor_id(6), None, &[0.5, 0.25]),
+            [
+                "set-param",
+                "6",
+                "Props",
+                r#"{ "monitorVolumes": [ 0.125000, 0.015625 ] }"#
+            ]
+        );
+        let (program, args) = mute_command(monitor_id(6), true);
+        assert_eq!(program, PW_CLI);
+        assert_eq!(
+            args,
+            ["set-param", "6", "Props", r#"{ "monitorMute": true }"#]
+        );
+        assert_eq!(
+            mute_command(6, false),
+            (WPCTL, vec!["set-mute".into(), "6".into(), "0".into()])
+        );
     }
 
     #[test]

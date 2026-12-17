@@ -89,13 +89,17 @@ impl Target {
         Target::stream(snap, pick)
     }
 
-    /// `source` itself, when it is one of `snap`'s sources and has a serial. Recording a
-    /// microphone lights the taskbar's microphone indicator while the meter runs.
+    /// `source` itself, when it is one of `snap`'s sources and has a serial (a listed monitor as
+    /// [`Target::monitor`]). Recording a microphone lights the taskbar's microphone indicator.
     pub fn source(snap: &Snapshot, source: &Device) -> Option<Target> {
         let serial = source.serial?;
+        let kind = match source.is_monitor() {
+            true => Kind::Monitor(serial),
+            false => Kind::Source(serial),
+        };
         (snap.sources.iter())
             .any(|d| d.id == source.id && d.serial == Some(serial))
-            .then_some(Target(Kind::Source(serial)))
+            .then_some(Target(kind))
     }
 
     fn serial(self) -> u64 {
@@ -576,6 +580,14 @@ mod tests {
             Target::source(&elsewhere, source),
             None,
             "not one of its sources"
+        );
+        let mut monitored = snap.clone();
+        let monitor = Device::monitor_of(sink, 1.0, false, Default::default());
+        monitored.sources.push(monitor.clone());
+        assert_eq!(
+            Target::source(&monitored, &monitor),
+            Some(Target(Kind::Monitor(40))),
+            "a monitor listed as a source records the sink's monitor"
         );
     }
 

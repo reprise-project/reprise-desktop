@@ -553,6 +553,8 @@ osd-muted = Muted
 osd-volume = Volume
 osd-mic-muted = Microphone muted
 osd-mic-on = Microphone on
+# The mic panel's device name while a playback device's monitor is the default recording device.
+osd-monitor-of = Monitor of { $device }
 osd-keyboard-backlight = Keyboard backlight
 osd-play-pause = Play / Pause
 osd-previous = Previous

@@ -23,6 +23,8 @@ no-recording-devices = No Recording Devices
 state-default = Default Device
 state-ready = Ready
 state-disabled = Disabled
+# A playback device's monitor, picked as the default recording device: what it plays is recorded.
+monitor-of = Monitor of { $device }
 set-default = &Set Default
 disable = &Disable
 enable = &Enable

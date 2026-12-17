@@ -26,6 +26,8 @@ pub struct SoundDevices {
     output: Option<String>,
     output_label: Option<String>,
     input_label: Option<String>,
+    /// The default input's [`repriseaudio::monitor_id`] and mute, while it is a sink's monitor.
+    input_monitor: Option<(u32, bool)>,
     /// The PipeWire connection the last snapshot came from.
     run: Option<u32>,
     /// Until when a new default output shows no panel.
@@ -43,8 +45,12 @@ impl SoundDevices {
     pub fn take(&mut self, snap: &Snapshot, run: u32, now: Instant) -> Option<Report> {
         let sink = by_name(&snap.sinks, snap.default_sink.as_deref());
         self.output_label = sink.map(|d| d.label.clone());
-        self.input_label =
-            by_name(&snap.sources, snap.default_source.as_deref()).map(|d| d.label.clone());
+        let source = by_name(&snap.sources, snap.default_source.as_deref());
+        self.input_label = source.map(|d| match d.is_monitor() {
+            true => reprisekit::tr!("osd-monitor-of", device = d.label.as_str()),
+            false => d.label.clone(),
+        });
+        self.input_monitor = source.filter(|d| d.is_monitor()).map(|d| (d.id, d.mute));
         if self.run != Some(run) || snap.sinks.is_empty() {
             self.run = Some(run);
             self.quiet_until = Some(now + SETTLE);
@@ -59,6 +65,12 @@ impl SoundDevices {
             muted: sink.mute,
             device: Some(sink.label.clone()),
         })
+    }
+
+    /// The default input's monitor id and mute while it is a sink's monitor, which the mic mute key
+    /// sets instead of the sink's own mute.
+    pub fn input_monitor(&self) -> Option<(u32, bool)> {
+        self.input_monitor
     }
 
     /// `r` naming the device it is about, when it names none yet.
@@ -124,6 +136,8 @@ struct Node {
     label: String,
     /// The shown volume and mute, once the node's `Props` arrived.
     level: Option<(f64, bool)>,
+    /// A sink's monitor volume and mute, from the same `Props`.
+    monitor: Option<(f64, bool)>,
     /// Whether everything the node sends on subscribing arrived, so one without `Props` is listed.
     settled: bool,
 }
@@ -141,6 +155,7 @@ impl Nodes {
             name: String::new(),
             label: String::new(),
             level: None,
+            monitor: None,
             settled: false,
         });
         node.name = get("node.name").unwrap_or_default().to_string();
@@ -149,8 +164,15 @@ impl Nodes {
 
     /// Node `id`'s `Props` param; one without a volume or mute is skipped.
     pub fn props(&mut self, id: u32, props: &Value) {
-        if let (Some(n), Some(level)) = (self.nodes.get_mut(&id), level_of(props)) {
-            n.level = Some(level);
+        let Some(n) = self.nodes.get_mut(&id) else {
+            return;
+        };
+        let (level, monitor) = levels_of(props);
+        if level.is_some() {
+            n.level = level;
+        }
+        if monitor.is_some() {
+            n.monitor = monitor;
         }
     }
 
@@ -214,31 +236,53 @@ impl Nodes {
                 snap.push(direction, device.clone());
             }
         }
+        if let Some(sink) = snap.monitored_default().cloned() {
+            let (volume, mute) = (self.nodes.get(&sink.id))
+                .and_then(|n| n.monitor)
+                .unwrap_or((0.0, false));
+            let monitor = Device::monitor_of(&sink, volume, mute, Channels::default());
+            snap.sources.push(monitor);
+        }
         snap
     }
 }
 
-/// The shown volume and mute in a node's `Props` param, as `repriseaudio` reads them off `pw-dump`.
-fn level_of(props: &Value) -> Option<(f64, bool)> {
+/// A shown volume and mute.
+type Level = (f64, bool);
+
+/// The shown volume and mute in a node's `Props` param, and its monitor's, as `repriseaudio`
+/// reads them off `pw-dump`.
+fn levels_of(props: &Value) -> (Option<Level>, Option<Level>) {
     let Value::Object(o) = props else {
-        return None;
+        return (None, None);
     };
     let (mut channels, mut volume, mut mute) = (None, None, None);
+    let (mut monitor_channels, mut monitor_mute) = (None, None);
+    let floats = |v: &[f32]| v.iter().map(|&c| f64::from(c)).collect::<Vec<_>>();
     for p in &o.properties {
         match (p.key, &p.value) {
             (spa_sys::SPA_PROP_channelVolumes, Value::ValueArray(ValueArray::Float(v))) => {
-                channels = Some(v.iter().map(|&c| f64::from(c)).collect::<Vec<_>>());
+                channels = Some(floats(v));
             }
             (spa_sys::SPA_PROP_volume, Value::Float(v)) => volume = Some(f64::from(*v)),
             (spa_sys::SPA_PROP_mute, Value::Bool(m)) => mute = Some(*m),
+            (spa_sys::SPA_PROP_monitorVolumes, Value::ValueArray(ValueArray::Float(v))) => {
+                monitor_channels = Some(floats(v));
+            }
+            (spa_sys::SPA_PROP_monitorMute, Value::Bool(m)) => monitor_mute = Some(*m),
             _ => {}
         }
     }
-    if channels.is_none() && volume.is_none() && mute.is_none() {
-        return None;
-    }
-    let shown = repriseaudio::shown_volume(channels.as_deref().unwrap_or_default(), volume);
-    Some((shown, mute.unwrap_or(false)))
+    let level = |channels: Option<Vec<f64>>, volume: Option<f64>, mute: Option<bool>| {
+        (channels.is_some() || volume.is_some() || mute.is_some()).then(|| {
+            let shown = repriseaudio::shown_volume(channels.as_deref().unwrap_or_default(), volume);
+            (shown, mute.unwrap_or(false))
+        })
+    };
+    (
+        level(channels, volume, mute),
+        level(monitor_channels, None, monitor_mute),
+    )
 }
 
 #[cfg(test)]
@@ -574,8 +618,63 @@ mod tests {
     }
 
     #[test]
+    fn a_sink_picked_as_the_default_source_is_the_mic_panels_monitor() {
+        use pipewire::spa::pod::Property;
+        let mut nodes = Nodes::default();
+        let get = |k: &str| match k {
+            "node.name" => Some("speakers"),
+            "node.description" => Some("Speakers"),
+            _ => None,
+        };
+        nodes.node(5, &[Direction::Output], get);
+        let Value::Object(mut props) = props_pod(&[1.0, 1.0], None, false) else {
+            unreachable!()
+        };
+        props.properties.extend([
+            Property::new(
+                spa_sys::SPA_PROP_monitorVolumes,
+                Value::ValueArray(ValueArray::Float(vec![0.125, 0.125])),
+            ),
+            Property::new(spa_sys::SPA_PROP_monitorMute, Value::Bool(true)),
+        ]);
+        nodes.props(5, &Value::Object(props));
+        nodes.metadata(
+            Some("default.audio.source"),
+            Some(r#"{ "name": "speakers" }"#),
+        );
+        let snap = nodes.changed().unwrap();
+        let monitor = snap.default_input().unwrap();
+        assert_eq!(monitor.id, repriseaudio::monitor_id(5));
+        assert!(
+            (monitor.volume - 0.5).abs() < 1e-6,
+            "volume {}",
+            monitor.volume
+        );
+        assert!(monitor.mute, "the monitor's mute");
+        assert_eq!((snap.sinks[0].volume, snap.sinks[0].mute), (1.0, false));
+
+        let mut f = Feed::new();
+        f.take(0, &snap);
+        let mic = Report::Mic {
+            muted: true,
+            device: None,
+        };
+        let named = Report::Mic {
+            muted: true,
+            device: Some("Monitor of Speakers".into()),
+        };
+        assert_eq!(f.devices.named(mic), named);
+        assert_eq!(
+            f.devices.input_monitor(),
+            Some((repriseaudio::monitor_id(5), true))
+        );
+        f.take(0, &self::snap("bluez_output.headset", "mic"));
+        assert_eq!(f.devices.input_monitor(), None);
+    }
+
+    #[test]
     fn a_node_without_channels_takes_its_overall_volume() {
-        let level = level_of(&props_pod(&[], Some(0.512), true)).unwrap();
+        let level = levels_of(&props_pod(&[], Some(0.512), true)).0.unwrap();
         assert!((level.0 - 0.8).abs() < 1e-6, "volume {}", level.0);
         assert!(level.1);
     }
