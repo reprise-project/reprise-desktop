@@ -1,6 +1,7 @@
 //! Startup's Add...: the program chooser over the installed programs, by name. Its Browse...
 //! opens the file dialog for a desktop entry or a program file that no menu lists.
 
+use crate::homeread::Then;
 use crate::registry::{self, Page};
 use crate::{Chooser, Choosing, SettingsApp, autostart};
 use repriseapp::openwith::ChooserInput;
@@ -107,18 +108,17 @@ impl SettingsApp {
     }
 
     /// `path`, a desktop entry or a program file, joins the user's autostart folder under `id`,
-    /// else its file's stem, on [`SettingsApp::home`]; an add past its wait is taken in by
-    /// [`SettingsApp::startup_added`] when it lands.
+    /// else its file's stem, on [`SettingsApp::home`]; an add past its wait is a write a close
+    /// holds, taken in by [`SettingsApp::startup_added`] when it lands.
     pub(crate) fn add_startup(&mut self, path: &Path, id: Option<&DesktopId>) {
         let user = self.user_autostart();
         let config_dirs = self.autostart_config_dirs.clone();
-        let (path, id) = (path.to_path_buf(), id.cloned());
-        let add = move || {
-            let added = autostart::add(&user, &path, id.as_ref(), &config_dirs).map(drop);
-            (path, added)
-        };
-        if let Some((path, added)) = self.ask_home("startup-add", |l| &l.startup_added, add) {
-            self.startup_added(&path, added);
+        let (file, id) = (path.to_path_buf(), id.cloned());
+        let add = move || autostart::add(&user, &file, id.as_ref(), &config_dirs).map(drop);
+        let what = format!("the autostart entry for {}", path.display());
+        let then = Then::StartupAdded(path.to_path_buf());
+        if let Some(added) = self.write_on_home(what, then, add) {
+            self.startup_added(path, added);
         }
     }
 

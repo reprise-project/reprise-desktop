@@ -2525,6 +2525,21 @@ fn startup_add_on_a_stuck_home_writes_nothing_on_the_loop_and_lists_the_entry_on
 }
 
 #[test]
+fn a_close_waits_for_a_startup_add_out_on_a_stuck_home() {
+    let mut a = app("startup-add-close");
+    let dir = tmp("startup-add-close-files");
+    let apps = startup_files(&mut a, &dir);
+    let go = super::dead_home::stop_home(&mut a);
+    a.browsed_startup(&apps.join("games/foo.desktop"));
+    assert!(a.writes.pending(), "the add is a write a close waits for");
+    assert!(!a.quit_now(true), "the close waits for the add");
+
+    go.send(()).expect("release");
+    startup_wake_until(&mut a, "the close never ended", |a| a.closed());
+    assert!(dir.join("autostart/games-foo.desktop").is_file());
+}
+
+#[test]
 fn startup_add_that_fails_on_a_stuck_home_says_why_once_it_lands() {
     let mut a = app("startup-add-fails");
     let dir = tmp("startup-add-fails-files");

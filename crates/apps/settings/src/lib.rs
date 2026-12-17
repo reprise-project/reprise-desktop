@@ -573,7 +573,7 @@ struct SettingsApp {
     reader: readerhost::Reader,
     reader_job: Option<Receiver<readerhost::Reading>>,
     reader_switching: bool,
-    /// Start the screen reader when I log on as ticked, while its write is out on home.
+    /// Start the screen reader when I log on as last ticked, while its writes are out on home.
     reader_logon_due: Option<bool>,
 
     airplane: airplanehost::Airplane,

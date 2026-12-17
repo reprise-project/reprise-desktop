@@ -11,7 +11,8 @@ use crate::{
 };
 use repriseconf::Key;
 use reprisekit::controls::propsheet;
-use std::path::PathBuf;
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
 
 use repriseapp::{Ctx, Event, Reply, WinId};
 use reprisekit::tr;
@@ -55,6 +56,19 @@ pub(crate) fn restore_question(p: Page, r: &Restorable) -> String {
     )
 }
 
+/// The autostart entries under `config_dirs` and `home` that Startup lists. One a unit of the
+/// session starts (`units` holds their programs) is left out: its check could not stop the unit.
+pub(crate) fn startup_entries(
+    config_dirs: &[PathBuf],
+    home: &Path,
+    units: &HashSet<PathBuf>,
+) -> Vec<reprisefs::autostart::Entry> {
+    use reprisefs::autostart::{find_program, left_to_systemd, scan};
+    let mut entries = scan(config_dirs, home);
+    entries.retain(|e| !left_to_systemd(e, units, find_program));
+    entries
+}
+
 /// The keys the file or the sheet holds off the defaults, against the file's interface's and
 /// Classic's, worked out once per [`SettingsApp::sync_restore`].
 #[derive(Default)]
@@ -71,19 +85,7 @@ impl SettingsApp {
         let units = self.session_units.clone();
         let home = self.autostart_home.clone();
         let config_dirs = self.autostart_config_dirs.clone();
-        let scan = move || {
-            let mut entries = reprisefs::autostart::scan(&config_dirs, &home);
-            // An entry a unit of the session starts is not listed: its check could not stop the
-            // unit.
-            entries.retain(|e| {
-                !reprisefs::autostart::left_to_systemd(
-                    e,
-                    &units,
-                    reprisefs::autostart::find_program,
-                )
-            });
-            entries
-        };
+        let scan = move || startup_entries(&config_dirs, &home, &units);
         if let Some(entries) = self.ask_home("autostart", |l| &l.entries, scan) {
             self.scanned(entries);
         }

@@ -352,7 +352,7 @@ fn start_the_reader_at_logon_unticked_before_its_late_write_is_taken_in_ends_unt
     let (mut a, go) = reader_logon_ticked_on_a_stuck_home(home.path());
     go.send(()).expect("release");
     let until = Instant::now() + HANG;
-    while a.late.reader_logon.lock().expect("the slot").is_none() {
+    while !a.home().idle() {
         assert!(Instant::now() < until, "the tick's write never ran");
         std::thread::yield_now();
     }
@@ -378,6 +378,103 @@ fn start_the_reader_at_logon_says_a_late_failure_once_it_lands() {
     wake_until(&mut a, "the late failure never landed", |a| {
         a.error.is_shown() && reader_logon_checked(a) == Some(false)
     });
+}
+
+fn set_reader_logon(a: &mut SettingsApp, on: bool) {
+    let at = Page::MagnifierFilters.index();
+    a.sheet.pages[at].set_check(magnifierpage::READER_LOGON, on);
+    a.reader_logon_toggled();
+}
+
+#[test]
+fn a_close_waits_for_start_the_reader_at_logon_out_on_a_stuck_home() {
+    let home = tempfile::tempdir().expect("a temp dir");
+    let (mut a, go) = reader_logon_ticked_on_a_stuck_home(home.path());
+    assert!(a.writes.pending(), "the tick is a write a close waits for");
+    assert!(!a.quit_now(true), "the close waits for the write");
+
+    go.send(()).expect("release");
+    wake_until(&mut a, "the close never ended", |a| a.closed());
+    let file = (a.user_autostart()).join(format!("{}.desktop", autostart::READER));
+    assert!(file.exists());
+}
+
+#[test]
+fn the_first_of_two_reader_at_logon_writes_landing_together_says_it_failed() {
+    let home = tempfile::tempdir().expect("a temp dir");
+    let blocker = home.path().join("autostart");
+    std::fs::write(&blocker, "").expect("a file where the folder goes");
+    let (mut a, go) = reader_logon_ticked_on_a_stuck_home(home.path());
+    drop(a.home().send(move || std::fs::remove_file(&blocker)));
+    set_reader_logon(&mut a, false);
+
+    go.send(()).expect("release");
+    let until = Instant::now() + HANG;
+    while !a.home().idle() {
+        assert!(Instant::now() < until, "the writes never ran");
+        std::thread::yield_now();
+    }
+    a.wake();
+    assert!(a.error.is_shown(), "the tick's failure is said");
+}
+
+#[test]
+fn start_the_reader_at_logon_keeps_the_last_choice_while_a_later_write_is_out() {
+    let home = tempfile::tempdir().expect("a temp dir");
+    let mut a = app("dead-home-reader-logon-three");
+    a.autostart_home = home.path().to_path_buf();
+    set_reader_logon(&mut a, true);
+    assert!(autostart::reader_at_logon(&a.entries, &a.desktops));
+    let first = stop_home(&mut a);
+    set_reader_logon(&mut a, false);
+    let rest = stop_home(&mut a);
+    set_reader_logon(&mut a, true);
+    set_reader_logon(&mut a, false);
+
+    first.send(()).expect("release");
+    wake_until(&mut a, "the first untick was never taken in", |a| {
+        a.writes.reader_logon_out() == 2
+    });
+    a.show_reader();
+    assert_eq!(reader_logon_checked(&a), Some(false), "the last choice");
+
+    rest.send(()).expect("release");
+    wake_until(&mut a, "the later writes never landed", |a| {
+        a.reader_logon_due.is_none()
+    });
+    assert!(!autostart::reader_at_logon(&a.entries, &a.desktops));
+    assert_eq!(reader_logon_checked(&a), Some(false));
+}
+
+#[test]
+fn start_the_reader_at_logon_unticked_writes_no_override_for_an_entry_a_session_unit_starts() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let bin = dir.path().join("bin");
+    std::fs::create_dir_all(&bin).expect("mkdir");
+    let orca = bin.join(reprisefs::screenreader::PROGRAM);
+    std::fs::write(&orca, "#!/bin/sh\n").expect("write");
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(&orca, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+    let system = dir.path().join("xdg");
+    std::fs::create_dir_all(system.join("autostart")).expect("mkdir");
+    std::fs::write(
+        system.join("autostart/orca-autostart.desktop"),
+        format!(
+            "[Desktop Entry]\nType=Application\nName=Orca\nExec={}\nX-GNOME-HiddenUnderSystemd=true\n",
+            orca.display()
+        ),
+    )
+    .expect("write");
+    let mut a = app("reader-logon-session-unit");
+    a.autostart_home = dir.path().join("home");
+    a.autostart_config_dirs = vec![system];
+    let unit_program = std::fs::canonicalize(&orca).expect("canonical");
+    a.session_units = std::collections::HashSet::from([unit_program]);
+
+    set_reader_logon(&mut a, false);
+    let file = a.user_autostart().join("orca-autostart.desktop");
+    assert!(!file.exists(), "a session unit's entry gets no override");
+    assert!(!a.error.is_shown());
 }
 
 #[test]
