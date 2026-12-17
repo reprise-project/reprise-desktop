@@ -1626,3 +1626,85 @@ fn an_editable_combos_completion_reads_out_its_rows_and_draws_unless_hosted() {
     draw_completion(&c, &mut canvas, &text, &theme.paint(), &lay, 11);
     assert_eq!(canvas.get(x, y), face.argb(), "a host draws it on a popup");
 }
+
+/// Opening a combo whose pick is greyed keeps that row grey on white with a focus ring, in a
+/// plain and a shell list, in each interface at scale 1 and 2; the row reads focused and
+/// disabled, not selected.
+#[test]
+fn an_open_list_on_a_greyed_pick_rings_the_row_and_leaves_it_grey() {
+    use crate::access::{ROOT, Tree};
+    use crate::interface::Interface;
+    let plain = vec![
+        ListItem::new("Fill"),
+        ListItem {
+            greyed: true,
+            ..ListItem::new("Span")
+        },
+    ];
+    let mut shell_items = plain.clone();
+    for it in &mut shell_items {
+        it.icon = Some(Canvas::new(16, 16));
+    }
+    let mut got = Vec::new();
+    for look in [Interface::Classic, Interface::Blue, Interface::Glass] {
+        let theme = crate::interfaces::theme_for(look);
+        let cs = &theme.colors;
+        let text = TextRenderer::load(&theme.fonts);
+        let cm = theme.controls();
+        for items in [&plain, &shell_items] {
+            let mut combo = Combo::with_items(items.clone(), 1, 4);
+            assert!(combo.toggle());
+            assert_eq!(combo.open, Some(1), "{look:?}: the keys rest on the pick");
+            let field = Rect::new(0, 0, 140, COMBO_H);
+            let lay = layout(&combo, field, &cm);
+            let mut tree = Tree::window("", (200, 300));
+            let focus = access(
+                &combo, &lay, &text, 11, &mut tree, ROOT, "combo", "Position",
+            );
+            let span = tree.find(Role::ListBoxOption, "Span").unwrap();
+            assert_eq!(focus, span, "{look:?}: the greyed pick has the focus");
+            let node = tree.get(span).unwrap();
+            assert!(node.is_disabled(), "{look:?}");
+            assert_eq!(node.is_selected(), Some(false), "{look:?}");
+
+            for s in [1, 2] {
+                let p = Paint { s, ..theme.paint() };
+                let px = theme.fonts.size_px * s as u32;
+                let l = lay.list;
+                let mut c = Canvas::new((l.right() * s) as u32, (l.bottom() * s) as u32);
+                draw_list(
+                    &mut c,
+                    &text,
+                    &p,
+                    &combo.items,
+                    combo.open,
+                    0,
+                    2,
+                    l,
+                    None,
+                    None,
+                    px,
+                );
+                let row = Rect::new(l.x + 1, l.y + 1 + lay.row_h, l.width - 2, lay.row_h).scaled(s);
+                let inks: std::collections::HashSet<u32> = (row.x..row.right())
+                    .flat_map(|x| (row.y..row.bottom()).map(move |y| (x, y)))
+                    .map(|(x, y)| c.get(x, y))
+                    .collect();
+                let kind = if items[0].icon.is_some() {
+                    "shell"
+                } else {
+                    "plain"
+                };
+                let at = format!("{look:?} x{s} {kind}");
+                assert!(!inks.contains(&cs.hilight.argb()), "{at}: no highlight");
+                assert!(inks.contains(&cs.gray_text.argb()), "{at}: grey text");
+                assert!(
+                    inks.contains(&cs.window_text.argb()),
+                    "{at}: the focus ring"
+                );
+                got.push((at, crate::pins::fnv(&c)));
+            }
+        }
+    }
+    crate::pins::check("combo/greyed_pick_open", &got);
+}

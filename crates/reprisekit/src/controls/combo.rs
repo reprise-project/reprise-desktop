@@ -38,7 +38,7 @@ mod complete;
 pub use act::{Act, list_above, widen_within, widen_within_to};
 pub use complete::{access_completion, completion_hit, completion_layout, draw_completion};
 
-/// One row of the drop list: label, optional 16 px icon and indent level (levels under the root). A list with no icon anywhere is plain and ignores indents. A greyed row draws in `gray_text` and is never highlighted or picked.
+/// One row of the drop list: label, optional 16 px icon and indent level (levels under the root). A list with no icon anywhere is plain and ignores indents. A greyed row draws in `gray_text` and is never highlighted or picked: an open list whose keys rest on one (a greyed pick) only rings it in focus dots.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ListItem {
     pub text: String,
@@ -1184,7 +1184,9 @@ pub fn draw_list_rows(
     let rh = row_h * s;
     for (row, i) in (top..items.len().min(top + rows)).enumerate() {
         let r = Rect::new(inner.x, inner.y + row as i32 * rh, inner.width, rh);
-        let (bg, fg) = if highlighted == Some(i) {
+        let keyed = highlighted == Some(i);
+        let lit = keyed && !items[i].greyed;
+        let (bg, fg) = if lit {
             (cs.hilight, cs.hilight_text)
         } else if items[i].greyed {
             (cs.window, cs.gray_text)
@@ -1215,6 +1217,9 @@ pub fn draw_list_rows(
                 .ink_box(tr, &label.text, false, px, c.scale());
             text.pinned(label.lang)
                 .draw(c, tr, &label.text, false, fg, Align::Left, px);
+            if keyed && !lit {
+                draw_focus_ring_screen(c, r, s, cs.window_text, (0, 0));
+            }
             continue;
         }
         let ix = r.x + (LIST_ICON_X + items[i].indent * INDENT_STEP) * s;
@@ -1240,11 +1245,13 @@ pub fn draw_list_rows(
             px,
         );
         let tw = text.pinned(label.lang).measure(&label.text, false, px);
-        if highlighted == Some(i) {
-            let hl = Rect::new(tx - s, r.y + s, tw + 2 * s, r.height - s).intersect(&inner);
+        let hl = Rect::new(tx - s, r.y + s, tw + 2 * s, r.height - s).intersect(&inner);
+        if lit {
             c.fill_rect(hl, bg);
             // On a shell row the focus rectangle alternates the inverted highlight with the highlight itself, not with ink.
             draw_focus_ring_screen(c, hl, s, cs.hilight.inverted(), (0, 0));
+        } else if keyed {
+            draw_focus_ring_screen(c, hl, s, cs.window_text, (0, 0));
         }
         let tr = Rect::new(tx, r.y + s, (inner.right() - tx).max(0), r.height);
         let tr = text
@@ -1255,7 +1262,7 @@ pub fn draw_list_rows(
     }
 }
 
-/// The combo's `access` part: a combo box valued by its picked row's text (an editable one by its text input) over its rows (the picked one selected, the highlighted one while open), plus a text input for an editable combo. A row with a swatch, and the combo while it is picked, are described by the colour's hex. While open, the list's bounds are its rows in view and a row scrolled out lies outside them ([`Combo::reveal`]). Returns the focused node: the highlighted row while open, else the field of an editable combo, else the combo. `name` is the spoken name of the combo and of its text input.
+/// The combo's `access` part: a combo box valued by its picked row's text (an editable one by its text input) over its rows (the picked one selected, the highlighted one while open unless greyed), plus a text input for an editable combo. A row with a swatch, and the combo while it is picked, are described by the colour's hex. While open, the list's bounds are its rows in view and a row scrolled out lies outside them ([`Combo::reveal`]). Returns the focused node: the highlighted row while open, else the field of an editable combo, else the combo. `name` is the spoken name of the combo and of its text input.
 #[expect(clippy::too_many_arguments)]
 pub fn access(
     combo: &Combo,
@@ -1363,7 +1370,7 @@ fn push_access(
             let row = Rect::new(rows.x, y, rows.width, rh);
             o.set_bounds(access::row_bounds(rows, row));
         }
-        o.set_selected(i == picked);
+        o.set_selected(i == picked && (combo.open.is_none() || !item.greyed));
         if item.greyed {
             o.set_disabled();
         }
