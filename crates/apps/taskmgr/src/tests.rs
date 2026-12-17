@@ -2698,7 +2698,10 @@ fn services_name_shows_a_long_unit_whole_where_the_list_has_room() {
     pages::follow_form(&mut t, &ctx);
     let wide = svc_widths(&t);
     assert_eq!(wide[0], whole, "Name shows the long unit whole: {wide:?}");
-    assert!(wide[1] > 1000, "Description takes the rest: {wide:?}");
+    assert!(
+        wide[1] >= SvcCol::Description.width(),
+        "Description keeps at least its own width: {wide:?}"
+    );
     assert_eq!(wide[2..], narrow[2..], "the rest keep their widths");
     let r = pages::layout(&t, &ctx).svc_list;
     assert!(t.svc.list.layout(r, &ctx).hscroll.is_none());
@@ -2741,7 +2744,7 @@ fn services_name_the_user_sized_keeps_its_width_through_rereads_and_resizes() {
 }
 
 #[test]
-fn a_maximized_window_widens_only_description_and_leaves_room_past_the_other_lists() {
+fn a_maximized_window_keeps_short_cells_beside_their_figures_on_every_list() {
     let mut ctx = ctx();
     let mut t = services_mgr(&mut ctx);
     t.take(crate::netpage::tests::with_net(snapshot()), &mut ctx);
@@ -2776,18 +2779,6 @@ fn a_maximized_window_widens_only_description_and_leaves_room_past_the_other_lis
         open(&mut t, &mut ctx, page);
         pages::follow_form(&mut t, &ctx);
         let now = widths(&t, page);
-        if page == Page::Services {
-            assert!(
-                now[1] >= was[1] + 1000,
-                "Description takes the room: {was:?} -> {now:?}"
-            );
-            assert_eq!(
-                [&now[..1], &now[2..]],
-                [&was[..1], &was[2..]],
-                "the rest keep their widths"
-            );
-            continue;
-        }
         assert_eq!(
             now, was,
             "{page:?} keeps the widths it has at its first size"
@@ -2800,6 +2791,74 @@ fn a_maximized_window_widens_only_description_and_leaves_room_past_the_other_lis
             list.width
         );
     }
+}
+
+/// [`service_rows`] and a unit whose description says "Disk Manager" `times` times.
+fn long_description_rows(times: usize) -> Vec<services::Service> {
+    let mut rows = service_rows();
+    let mut long = service(
+        "udisks2.service",
+        Manager::System,
+        services::Status::Running,
+        services::Startup::Automatic,
+    );
+    long.description = vec!["Disk Manager"; times].join(" and ");
+    rows.push(long);
+    rows
+}
+
+/// Services listing [`long_description_rows`], and Description's width that shows the long one
+/// whole.
+fn long_description_mgr(ctx: &mut Ctx, times: usize) -> (TaskMgr, i32) {
+    let mut t = loaded(ctx);
+    open(&mut t, ctx, Page::Services);
+    list_services(&mut t, ctx, long_description_rows(times), true);
+    pages::follow_form(&mut t, ctx);
+    let (px, u) = (ctx.theme.fonts.size_px, ctx.theme.controls().text);
+    let whole = listview::cells_width(&t.svc.list.view.rows, 1, &ctx.text, px, u);
+    (t, whole)
+}
+
+#[test]
+fn a_maximized_services_list_widens_description_only_as_far_as_its_widest_cell() {
+    let mut ctx = ctx();
+    let (mut t, whole) = long_description_mgr(&mut ctx, 8);
+    let first = svc_widths(&t);
+    assert!(
+        first[1] < whole,
+        "the first size cuts the long description: {first:?}, {whole}"
+    );
+    ctx.size = (1900, 1000);
+    t.event(MAIN, Event::Resized, &mut ctx);
+    pages::follow_form(&mut t, &ctx);
+    let wide = svc_widths(&t);
+    assert_eq!(wide[1], whole, "Description shows it whole: {wide:?}");
+    assert_eq!(
+        [&wide[..1], &wide[2..]],
+        [&first[..1], &first[2..]],
+        "the rest keep their widths"
+    );
+    let list = pages::layout(&t, &ctx).svc_list;
+    let used: i32 = wide.iter().map(|&w| ctx.theme.text.len(w)).sum();
+    assert!(
+        list.width - used >= 500,
+        "the room past Group stays empty: {used} of {}",
+        list.width
+    );
+}
+
+#[test]
+fn a_maximized_services_list_gives_a_description_wider_than_the_room_all_of_it() {
+    let mut ctx = ctx();
+    ctx.size = (1900, 1000);
+    let (t, whole) = long_description_mgr(&mut ctx, 64);
+    let r = pages::layout(&t, &ctx).svc_list;
+    let lay = t.svc.list.layout(r, &ctx);
+    let w = svc_widths(&t);
+    assert!(w[1] < whole, "the description runs past the room: {w:?}");
+    let used: i32 = w.iter().map(|&w| lay.text.len(w)).sum();
+    assert_eq!(used, lay.body.width, "the columns fill the list: {w:?}");
+    assert!(lay.hscroll.is_none(), "no sideways bar");
 }
 
 #[test]
@@ -2823,7 +2882,7 @@ pub(crate) fn pins(name: &str, got: &[(String, u64)]) {
 }
 
 #[test]
-fn the_name_lists_of_a_wide_window_are_pinned_in_every_interface_at_1_and_2() {
+fn the_lists_of_a_wide_window_are_pinned_in_every_interface_at_1_and_2() {
     reprisekit::pins::fonts();
     let mut got = Vec::new();
     for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
@@ -2833,11 +2892,13 @@ fn the_name_lists_of_a_wide_window_are_pinned_in_every_interface_at_1_and_2() {
         t.take(crate::netpage::tests::with_net(snapshot()), &mut ctx);
         t.users.own = Some("2".into());
         crate::userpage::tests::list_users(&mut t, &mut ctx, true);
+        list_services(&mut t, &mut ctx, long_description_rows(8), true);
         for page in [
             Page::Applications,
             Page::Processes,
             Page::Networking,
             Page::Users,
+            Page::Services,
         ] {
             open(&mut t, &mut ctx, page);
             click_row(&mut t, &mut ctx, 0);
