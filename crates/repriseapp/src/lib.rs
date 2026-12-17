@@ -52,6 +52,7 @@ pub mod navrow;
 pub mod oneshot;
 mod ontop;
 mod opaque;
+pub mod opendrop;
 pub mod openwith;
 mod outputmgmt;
 mod outputtrial;

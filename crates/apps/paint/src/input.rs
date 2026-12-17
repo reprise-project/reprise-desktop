@@ -24,6 +24,17 @@ const SHIFT_R: u32 = 0xffe2;
 impl Paint {
     pub(crate) fn main_event(&mut self, ev: Event, ctx: &mut Ctx) -> Reply {
         self.focus_cue |= matches!(ev, Event::Key(_)) || repriseapp::focus_cues();
+        let modal = || self.children().iter().any(|c| c.modal);
+        if let Some((reply, path)) = repriseapp::opendrop::event(&ev, modal) {
+            return match path {
+                Some(path) => {
+                    self.bar.close();
+                    self.ribbon.close();
+                    reply.and(self.confirm(Then::Pick(path)))
+                }
+                None => reply,
+            };
+        }
         match ev {
             Event::Key(k) => self.key(k, ctx),
             Event::KeyUp(k) => self.key_up(k, ctx),
