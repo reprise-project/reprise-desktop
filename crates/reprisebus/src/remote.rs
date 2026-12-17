@@ -94,29 +94,36 @@ pub enum Refusal {
 }
 
 impl Refusal {
-    const NAMES: [(Refusal, &str); 10] = [
-        (Refusal::Nla, "nla"),
-        (Refusal::WrongPassword, "wrong-password"),
-        (Refusal::OtherUser, "other-user"),
-        (Refusal::NoPassword, "no-password"),
-        (Refusal::NotAllowed, "not-allowed"),
-        (Refusal::BackedOff, "backed-off"),
-        (Refusal::Paused, "paused"),
-        (Refusal::Full, "full"),
-        (Refusal::LoggingIn, "logging-in"),
-        (Refusal::TimedOut, "timed-out"),
-    ];
-
     pub fn name(self) -> &'static str {
-        (Refusal::NAMES.iter())
-            .find(|(r, _)| *r == self)
-            .map_or("other", |(_, n)| n)
+        match self {
+            Refusal::Nla => "nla",
+            Refusal::WrongPassword => "wrong-password",
+            Refusal::OtherUser => "other-user",
+            Refusal::NoPassword => "no-password",
+            Refusal::NotAllowed => "not-allowed",
+            Refusal::BackedOff => "backed-off",
+            Refusal::Paused => "paused",
+            Refusal::Full => "full",
+            Refusal::LoggingIn => "logging-in",
+            Refusal::TimedOut => "timed-out",
+            Refusal::Other => "other",
+        }
     }
 
     pub fn from_name(name: &str) -> Refusal {
-        (Refusal::NAMES.iter())
-            .find(|(_, n)| *n == name)
-            .map_or(Refusal::Other, |(r, _)| *r)
+        match name {
+            "nla" => Refusal::Nla,
+            "wrong-password" => Refusal::WrongPassword,
+            "other-user" => Refusal::OtherUser,
+            "no-password" => Refusal::NoPassword,
+            "not-allowed" => Refusal::NotAllowed,
+            "backed-off" => Refusal::BackedOff,
+            "paused" => Refusal::Paused,
+            "full" => Refusal::Full,
+            "logging-in" => Refusal::LoggingIn,
+            "timed-out" => Refusal::TimedOut,
+            _ => Refusal::Other,
+        }
     }
 }
 
@@ -642,9 +649,34 @@ mod tests {
         );
         assert_eq!(read("", ""), None, "none yet");
         assert_eq!(read("<b>192.0.2.7</b>", "nla"), None, "only an IP address");
-        for (r, _) in Refusal::NAMES {
+    }
+
+    #[test]
+    fn every_refusal_but_other_round_trips_through_its_name() {
+        use Refusal::*;
+        let known = [
+            Nla,
+            WrongPassword,
+            OtherUser,
+            NoPassword,
+            NotAllowed,
+            BackedOff,
+            Paused,
+            Full,
+            LoggingIn,
+            TimedOut,
+        ];
+        for r in known {
+            // A new variant fails to compile here until it joins `known`.
+            match r {
+                Nla | WrongPassword | OtherUser | NoPassword | NotAllowed | BackedOff | Paused
+                | Full | LoggingIn | TimedOut => {}
+                Other => unreachable!(),
+            }
+            assert_ne!(r.name(), Other.name(), "{r:?} has a name of its own");
             assert_eq!(Refusal::from_name(r.name()), r);
         }
+        assert_eq!(Refusal::from_name(Other.name()), Other);
     }
 
     #[test]

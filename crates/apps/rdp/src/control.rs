@@ -97,6 +97,7 @@ fn spawn_on(
                     disconnect,
                     regenerate,
                     compositor,
+                    host_only: HostOnly::default(),
                 };
                 let builder = (builder.name(NAME))
                     .allow_name_replacements(false)
@@ -176,6 +177,7 @@ struct RemoteDesktop {
     /// None on the hand-over server.
     regenerate: Option<mpsc::UnboundedSender<Regenerate>>,
     compositor: Compositor,
+    host_only: HostOnly,
 }
 
 #[zbus::interface(name = "org.reprise.RemoteDesktop")]
@@ -194,7 +196,7 @@ impl RemoteDesktop {
         #[zbus(header)] header: Option<Header<'_>>,
     ) -> zbus::fdo::Result<Vec<(String, String, u64)>> {
         let header = header.ok_or_else(|| zbus::fdo::Error::AccessDenied("no sender".into()))?;
-        HostOnly::default().check(conn, &header).await?;
+        self.host_only.check(conn, &header).await?;
         Ok((self.status.borrow().clients.iter())
             .map(|c| (c.address.clone(), c.user.clone(), c.since))
             .collect())
@@ -244,7 +246,7 @@ impl RemoteDesktop {
         #[zbus(header)] header: Option<Header<'_>>,
     ) -> zbus::fdo::Result<(String, u64, String)> {
         let header = header.ok_or_else(|| zbus::fdo::Error::AccessDenied("no sender".into()))?;
-        HostOnly::default().check(conn, &header).await?;
+        self.host_only.check(conn, &header).await?;
         Ok(self.status.borrow().last_refused.as_ref().map_or_else(
             || (String::new(), 0, String::new()),
             |r| (r.address.clone(), r.at, r.why.name().to_string()),
@@ -257,7 +259,7 @@ impl RemoteDesktop {
         #[zbus(connection)] conn: &zbus::Connection,
         #[zbus(header)] header: Header<'_>,
     ) -> zbus::fdo::Result<()> {
-        HostOnly::default().check(conn, &header).await?;
+        self.host_only.check(conn, &header).await?;
         let _ = self.disconnect.send(Request::All);
         Ok(())
     }
@@ -269,7 +271,7 @@ impl RemoteDesktop {
         #[zbus(connection)] conn: &zbus::Connection,
         #[zbus(header)] header: Header<'_>,
     ) -> zbus::fdo::Result<()> {
-        HostOnly::default().check(conn, &header).await?;
+        self.host_only.check(conn, &header).await?;
         from_compositor(conn, &header, self.compositor).await?;
         let _ = self.disconnect.send(Request::SessionEnding);
         Ok(())
@@ -282,7 +284,7 @@ impl RemoteDesktop {
         #[zbus(connection)] conn: &zbus::Connection,
         #[zbus(header)] header: Header<'_>,
     ) -> zbus::fdo::Result<()> {
-        HostOnly::default().check(conn, &header).await?;
+        self.host_only.check(conn, &header).await?;
         let _ = self.disconnect.send(Request::SessionEnding);
         Ok(())
     }
@@ -294,7 +296,7 @@ impl RemoteDesktop {
         #[zbus(header)] header: Header<'_>,
         address: String,
     ) -> Result<(), zbus::BoxDBusError> {
-        HostOnly::default().check(conn, &header).await?;
+        self.host_only.check(conn, &header).await?;
         let (tx, rx) = oneshot::channel();
         let none = || -> zbus::BoxDBusError {
             Box::new(remote::Error::NoClient(format!("no client at {address}")))
@@ -310,7 +312,7 @@ impl RemoteDesktop {
         #[zbus(connection)] conn: &zbus::Connection,
         #[zbus(header)] header: Header<'_>,
     ) -> zbus::fdo::Result<()> {
-        HostOnly::default().check(conn, &header).await?;
+        self.host_only.check(conn, &header).await?;
         let (tx, rx) = oneshot::channel();
         let gone = || zbus::fdo::Error::Failed("the server is stopping".into());
         let Some(regenerate) = &self.regenerate else {
@@ -393,6 +395,7 @@ pub(crate) mod tests {
             disconnect,
             regenerate: Some(regenerate),
             compositor: this_process,
+            host_only: HostOnly::default(),
         };
         let server = std::thread::spawn(move || {
             zbus::block_on(async move {
@@ -621,6 +624,80 @@ pub(crate) mod tests {
             "a Turn Off from that session ends every client"
         );
         drop(status);
+    }
+
+    #[test]
+    fn a_sandboxed_caller_is_refused_the_client_addresses() {
+        let Some(bus) = bus() else {
+            return;
+        };
+        // The bus reports this process as the caller; its root under `proc` says Flatpak.
+        let proc = tempfile::tempdir().unwrap();
+        let root = (proc.path())
+            .join(std::process::id().to_string())
+            .join("root");
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join(".flatpak-info"), "[Application]\nname=x\n").unwrap();
+        let (status, rx) = watch::channel(Status {
+            listening: "0.0.0.0:3389".into(),
+            clients: vec![client()],
+            last_refused: Some(remote::Refused {
+                address: "192.0.2.9".into(),
+                at: 1_762_000_100,
+                why: remote::Refusal::Nla,
+            }),
+            ..Status::default()
+        });
+        let (disconnect, mut disconnected) = mpsc::unbounded_channel();
+        let iface = RemoteDesktop {
+            status: rx.clone(),
+            disconnect,
+            regenerate: None,
+            compositor: this_process,
+            host_only: HostOnly::under(proc.path()),
+        };
+        let address = bus.1.clone();
+        let (claimed, claim) = std::sync::mpsc::sync_channel(1);
+        let server = std::thread::spawn(move || {
+            let builder = Builder::address(address.as_str()).name(NAME);
+            zbus::block_on(serve(builder, iface, rx, claimed))
+        });
+        claim.recv().expect("the claim is told").unwrap();
+        zbus::block_on(async {
+            let conn = Builder::address(bus.1.as_str()).build().await.unwrap();
+            let props = PropertiesProxy::builder(&conn)
+                .destination(NAME)
+                .path(PATH)
+                .build()
+                .await
+                .unwrap();
+            let iface = InterfaceName::try_from(NAME).unwrap();
+            for name in ["Clients", "LastRefused"] {
+                let got = props.get(iface.clone(), name).await;
+                assert!(
+                    matches!(got, Err(zbus::fdo::Error::AccessDenied(_))),
+                    "{name}: {got:?}"
+                );
+            }
+            let all = props.get_all(iface).await.unwrap();
+            assert!(all.contains_key("Listening"));
+            assert!(
+                !all.contains_key("Clients") && !all.contains_key("LastRefused"),
+                "GetAll leaves the addresses out: {:?}",
+                all.keys().collect::<Vec<_>>()
+            );
+            let refused = conn
+                .call_method(Some(NAME), PATH, Some(NAME), "Disconnect", &())
+                .await;
+            assert!(
+                matches!(&refused, Err(zbus::Error::FDO(e))
+                    if matches!(&**e, zbus::fdo::Error::AccessDenied(_))),
+                "{refused:?}"
+            );
+        });
+        assert!(disconnected.try_recv().is_err(), "no client is ended");
+        drop(status);
+        server.join().unwrap().unwrap();
     }
 
     /// The test process stands in for the compositor.
