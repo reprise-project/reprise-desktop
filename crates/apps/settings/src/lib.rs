@@ -515,7 +515,8 @@ struct SettingsApp {
     writes: homeread::HomeWrites,
     /// A press's writes under home that missed their wait, until they land.
     late_writes: Option<applyjob::Late>,
-    /// A close outlasted the wait for `late_writes` and said so; the next close quits.
+    /// A close outlasted the wait for `late_writes` or a Startup Add... or reader at logon write
+    /// and said so; the next close quits.
     late_told: bool,
     close_by: Option<std::time::Instant>,
     types: ListView<IconRows>,

@@ -133,6 +133,9 @@ impl SettingsApp {
     pub(crate) fn reader_logon_set(&mut self, set: std::io::Result<()>) {
         if let Err(e) = set {
             log::warn!("screen reader autostart: {e}");
+            // A close held for the write shows the sheet again, under its box.
+            self.closing = false;
+            self.close_by = None;
             self.fail(&tr!("readerhost-the-autostart-entry-could-not-be"));
         }
         if self.writes.reader_logon_out() > 0 {
