@@ -2496,8 +2496,8 @@ impl Host {
         dlg.stop_search();
     }
 
-    /// Accept on `name`: a file is picked (in Save, with the type's extension added), a folder
-    /// opens in `dlg` with the name field emptied,
+    /// Accept on `name`: a file is picked (in Save, as [`save_file`] has it), a folder opens in
+    /// `dlg` with the name field emptied,
     /// and a name that leads nowhere (in Open, a file that is not there) says why in a box over
     /// the dialog, titled like it. In folder mode a folder is picked and a typed file's name
     /// closes the dialog as Cancel does.
@@ -2526,7 +2526,13 @@ impl Host {
                 Driven::Reply(Box::new(crate::Reply::redraw()))
             }
             Ok((Resolved::File(path), _)) if dlg.mode() == DlgMode::Save => {
-                Driven::Picked(dlg.with_type_ext(path))
+                match save_file(dlg, path) {
+                    Ok(path) => Driven::Picked(path),
+                    Err(why) => {
+                        self.tell(dlg.title(), why);
+                        Driven::Reply(Box::new(crate::Reply::redraw()))
+                    }
+                }
             }
             Ok((Resolved::File(path), _)) => Driven::Picked(path),
             Err(msg) => {
@@ -2653,6 +2659,17 @@ fn folder_or(
     Job::spawn(None, move || {
         last.filter(|p| p.is_dir()).unwrap_or_else(fallback)
     })
+}
+
+/// The file a Save dialog writes for `path`, the file a typed name resolved to: with the picked
+/// type's extension ([`FileDlg::with_type_ext`]), or the error box's text when a name in it is
+/// longer than a file system takes.
+pub fn save_file(dlg: &FileDlg, path: PathBuf) -> Result<PathBuf, String> {
+    let path = dlg.with_type_ext(path);
+    match reprisefs::dialogops::too_long_text(&path) {
+        Some(why) => Err(why),
+        None => Ok(path),
+    }
 }
 
 pub fn taken(path: &Path) -> bool {

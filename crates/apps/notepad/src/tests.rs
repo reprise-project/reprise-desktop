@@ -2215,9 +2215,8 @@ fn a_failed_save_from_save_as_raises_the_box_over_it() {
     let mut ctx = test_ctx();
     np.edit = MultiEdit::new("new");
     np.saveas_dialog();
-    // Past NAME_MAX, so the write fails as root too.
-    let long = tmp.path().join(format!("{}.txt", "n".repeat(300)));
-    accept_typed(&mut np, SAVEAS, &long.display().to_string(), &mut ctx);
+    // /proc takes no new files, so the write fails as root too.
+    accept_typed(&mut np, SAVEAS, "/proc/notes.txt", &mut ctx);
     assert!(np.saveas.is_some(), "Save As stays up");
     assert!(matches!(np.asks.up(), Some((_, Ask::Error))));
     let win = box_win(&np);
