@@ -691,6 +691,27 @@ mod tests {
     }
 
     #[test]
+    fn a_narrow_dialogs_title_centres_over_the_cells_it_leaves_empty() {
+        let t = theme(Mode::Light);
+        let title = "Message Box";
+        let (g, c) = draw(&t, 200, 60, Chrome::DIALOG, &state(title, true, false));
+        let s = t.look.style().unwrap();
+        let text = TextRenderer::load(&s.caption_text.font());
+        let tw = text.measure(title, false, s.caption_text.size_px);
+        let mid = g.total.0 / 2;
+        assert!(
+            mid + tw - tw / 2 > g.buttons[0].x,
+            "the centred title reaches into the empty cells"
+        );
+        let cols = inked(&c, 30, g.buttons[2].x);
+        let (l, r) = (cols[0], *cols.last().unwrap());
+        assert!(
+            (mid - tw / 2 - l).abs() <= 2 && (r + 1 - (mid + tw - tw / 2)).abs() <= 2,
+            "the {tw} px title spans {l}..={r}, centred on {mid}"
+        );
+    }
+
+    #[test]
     fn a_title_too_long_to_centre_starts_after_the_icon_and_ends_in_dots_before_the_buttons() {
         let t = theme(Mode::Light);
         let long = "A title far too long to sit centred in so narrow a window";
@@ -861,7 +882,8 @@ mod tests {
     #[test]
     fn a_dialog_draws_its_lone_close_box_and_a_bare_question_mark() {
         let t = theme(Mode::Light);
-        let (g, c) = draw(&t, 240, 60, Chrome::DIALOG, &state("Open", true, false));
+        // Untitled: a centred title may run over the empty cells.
+        let (g, c) = draw(&t, 240, 60, Chrome::DIALOG, &state("", true, false));
         let r = g.buttons[2];
         assert_eq!(c.get(r.x + 1, r.y + 2), CLOSE_REST.argb(), "the close box");
         let m = g.buttons[0];

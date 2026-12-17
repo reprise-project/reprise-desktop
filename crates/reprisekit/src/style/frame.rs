@@ -127,14 +127,14 @@ pub(crate) fn draw_client_glass(
 }
 
 /// Where a title may run in `style`'s caption beside an icon `grow` px past its 100% edge: from
-/// its left edge to the first caption button the frame has (its ? box included), or to the
-/// joined button group.
+/// its left edge to the first caption button the frame has (its ? box included). In a joined
+/// group, a dialog's title runs past the empty cells to its close box.
 pub(crate) fn title_span(style: &Style, geom: &FrameGeometry, s: i32, grow: i32) -> (i32, i32) {
-    let end = match geom.group {
-        Some(_) => geom.buttons[0].x,
-        None if geom.chrome.help => geom.title_end().min(geom.help_box().x),
-        None => geom.title_end(),
-    };
+    let drawn = (CaptionButton::ALL.into_iter().zip(geom.buttons))
+        .filter(|&(b, _)| geom.chrome.buttons.has(b))
+        .map(|(_, r)| r.x);
+    let help = geom.chrome.help.then(|| geom.help_box().x);
+    let end = drawn.chain(help).min().unwrap_or(geom.caption.right());
     (geom.caption.x + style.caption_title.text_x * s + grow, end)
 }
 
