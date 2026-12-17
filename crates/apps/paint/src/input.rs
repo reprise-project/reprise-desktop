@@ -39,6 +39,13 @@ impl Paint {
                 Reply::none()
             }
             Event::PastedImage(bytes) => self.paste_image(&bytes, ctx),
+            Event::PastedFiles(clip, _) => match &clip.paths[..] {
+                [path] => self.paste_picked(path, ctx),
+                _ => {
+                    self.error(tr!("paste-failed"));
+                    Reply::redraw_all()
+                }
+            },
             Event::Tick => self.tick(ctx),
             Event::CloseRequest => self.confirm(Then::Quit),
             Event::Focus(false) => {

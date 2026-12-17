@@ -675,7 +675,7 @@ impl Paint {
         }
     }
 
-    fn paste_picked(&mut self, path: &Path, ctx: &Ctx) -> Reply {
+    pub(crate) fn paste_picked(&mut self, path: &Path, ctx: &Ctx) -> Reply {
         match file::load(path) {
             Ok(pic) => {
                 self.open = None;
