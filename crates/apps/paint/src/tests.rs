@@ -4365,3 +4365,51 @@ fn a_double_click_on_a_tool_in_a_drawer_paints_nothing() {
     click(&mut p, &mut ctx, at, BTN_LEFT);
     assert!(p.doc.img != before, "a later press there paints");
 }
+
+#[test]
+fn a_picture_dropped_on_the_window_opens_after_save_changes() {
+    let dir = tempfile::tempdir().unwrap();
+    let dropped = dir.path().join("dropped.png");
+    file::save(&Bitmap::new(3, 3, BLACK), &dropped, &PNG).unwrap();
+    let mut ctx = test_ctx();
+    let mut p = Paint::new(None);
+    let enter = Event::DragEnter {
+        x: 100,
+        y: 100,
+        offered: repriseapp::Offered {
+            files: true,
+            link: false,
+            text: true,
+        },
+        source: repriseapp::Actions::ALL,
+        action: None,
+        own: false,
+    };
+    let reply = p.event(MAIN, enter, &mut ctx);
+    assert!(
+        matches!(reply.drag_accept, Some(Some(_))),
+        "the drag is taken"
+    );
+    p.event(MAIN, Event::PastedImage(black_png()), &mut ctx);
+    let drop = Event::DragDrop {
+        x: 100,
+        y: 100,
+        data: repriseapp::Dropped::Files(vec![dropped.clone()]),
+        action: repriseapp::DragAction::Copy,
+        source: repriseapp::Actions::ALL,
+        drop: repriseapp::DropId(1),
+    };
+    p.bar.open = Some(0);
+    p.event(MAIN, drop, &mut ctx);
+    assert_eq!(p.bar.open, None, "the drop closes the menu");
+    let (what, _) = prompt_up(&p).expect("Save changes is up");
+    assert_eq!(what, Prompt::SaveChanges(Then::Pick(dropped.clone())));
+    p.prompt.close();
+    p.answered(what, Some(1));
+    assert_eq!(
+        p.path.as_deref(),
+        Some(dropped.as_path()),
+        "No opens the drop"
+    );
+    assert_eq!((p.doc.img.w, p.doc.img.h), (3, 3));
+}

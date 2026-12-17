@@ -3297,3 +3297,42 @@ fn help_about_opens_the_about_box_and_esc_closes_it() {
         "Esc closes the About box"
     );
 }
+
+#[test]
+fn a_picture_dropped_on_the_window_shows_with_its_folder() {
+    let dir = folder(&[("a.bmp", 4, 4), ("b.bmp", 4, 4)]);
+    let b = dir.path().join("b.bmp");
+    let mut ctx = test_ctx();
+    let mut v = Viewer::new(None);
+    let enter = Event::DragEnter {
+        x: 50,
+        y: 50,
+        offered: repriseapp::Offered {
+            files: true,
+            link: false,
+            text: true,
+        },
+        source: repriseapp::Actions::ALL,
+        action: None,
+        own: false,
+    };
+    let reply = v.event(MAIN, enter, &mut ctx);
+    assert!(
+        matches!(reply.drag_accept, Some(Some(_))),
+        "the drag is taken"
+    );
+    let drop = Event::DragDrop {
+        x: 50,
+        y: 50,
+        data: repriseapp::Dropped::Files(vec![b.clone()]),
+        action: repriseapp::DragAction::Copy,
+        source: repriseapp::Actions::ALL,
+        drop: repriseapp::DropId(1),
+    };
+    v.bar.open = Some(0);
+    v.event(MAIN, drop, &mut ctx);
+    assert_eq!(v.bar.open, None, "the drop closes the menu");
+    assert_eq!(v.folder.current(), Some(b.as_path()));
+    v.go(Step::Previous);
+    assert_eq!(v.folder.current(), Some(dir.path().join("a.bmp").as_path()));
+}
