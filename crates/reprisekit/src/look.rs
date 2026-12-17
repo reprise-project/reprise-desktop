@@ -612,7 +612,7 @@ mod tests {
     #[test]
     fn caption_fit_leaves_a_blue_or_glass_title_exactly_its_room() {
         fits_its_room(Interface::Blue, 133, 133);
-        fits_its_room(Interface::Glass, 201, 201);
+        fits_its_room(Interface::Glass, 145, 145);
     }
 
     /// The Appearance sample's message box leaves the Active Window's "Window Text" whole in
