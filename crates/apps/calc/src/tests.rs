@@ -171,3 +171,29 @@ fn help_about_opens_the_about_box_and_esc_closes_it() {
     assert!(reply.redraw_all, "closing the box redraws every window");
     assert!(app.children().is_empty(), "Esc closes the About box");
 }
+
+#[test]
+fn the_view_and_the_history_pane_come_back_at_the_next_start() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("reprise").join("calc.toml");
+    let (mut app, mut ctx) = (Calculator::new(), test_ctx());
+    app.restore(path.clone());
+    assert_eq!(
+        (app.calc.mode, app.history),
+        (Mode::Standard, false),
+        "no file yet"
+    );
+    app.command(title::VIEW, row::SCIENTIFIC);
+    app.event(MAIN, key(0x68, Some('h'), true), &mut ctx);
+    let mut next = Calculator::new();
+    next.restore(path.clone());
+    assert_eq!((next.calc.mode, next.history), (Mode::Scientific, true));
+    let MenuItem::Entry { checked, .. } = &next.bar.menus[title::VIEW][row::HISTORY] else {
+        panic!("History is an entry");
+    };
+    assert!(*checked, "View > History is ticked");
+    next.command(title::VIEW, row::STANDARD);
+    let mut third = Calculator::new();
+    third.restore(path);
+    assert_eq!((third.calc.mode, third.history), (Mode::Standard, true));
+}
