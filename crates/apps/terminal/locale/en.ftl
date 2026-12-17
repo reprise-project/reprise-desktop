@@ -26,8 +26,12 @@ close = &Close
 close-tab-text =
     A program is still running in this tab.
     Close the tab anyway?
+# $count is how many of the window's tabs run a program.
 close-window-text =
-    Programs are still running in this window.
+    { $count ->
+        [one] A program is still running in this window.
+       *[other] Programs are still running in this window.
+    }
     Close the window anyway?
 # Why a terminal holds off a log off, beside its window's title in the list of programs that must close.
 logout-running = A program is still running
