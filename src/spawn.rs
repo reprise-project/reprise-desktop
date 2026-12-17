@@ -912,7 +912,7 @@ enum Listener {
 /// What [`display_live`] reads of the system.
 trait Displays {
     fn listener(&self, path: &std::path::Path) -> Listener;
-    /// Whether one of the user's online logind sessions records X display `:n`.
+    /// Whether one of the user's online X11 sessions records X display `:n` ([`x11_session_on`]).
     fn x_session(&self, n: u32) -> bool;
 }
 
@@ -940,12 +940,19 @@ impl Displays for SystemDisplays {
     fn x_session(&self, n: u32) -> bool {
         use reprisebus::logind;
         let record = logind::own_user_record();
-        logind::online_sessions(&record).into_iter().any(|id| {
-            let session = logind::session_record(id);
-            let display = session.lines().find_map(|l| l.strip_prefix("DISPLAY="));
-            display.and_then(local_x_display) == Some(n)
-        })
+        x11_session_on(n, &logind::online_sessions(&record), logind::session_record)
     }
+}
+
+/// Whether one of the `online` sessions (records from `record_of`) is an X11 session on `:n`. A
+/// display manager may record `DISPLAY` for a Wayland session too.
+fn x11_session_on(n: u32, online: &[&str], record_of: impl Fn(&str) -> String) -> bool {
+    online.iter().any(|id| {
+        let record = record_of(id);
+        let display = record.lines().find_map(|l| l.strip_prefix("DISPLAY="));
+        reprisebus::logind::type_of_session(&record) == Some("x11")
+            && display.and_then(local_x_display) == Some(n)
+    })
 }
 
 /// The number of a local X display (`:N`, `unix:N`, either with `.screen`).
@@ -3393,6 +3400,34 @@ mod tests {
             ..FakeDisplays::default()
         };
         assert!(!nested(other), "another user's X server");
+    }
+
+    #[test]
+    fn only_an_x11_session_recording_the_display_makes_a_root_x_server_the_users() {
+        let records = |id: &str| {
+            match id {
+                "2" => "UID=1000\nTYPE=wayland\nDISPLAY=:0\nSERVICE=sddm\n",
+                "3" => "UID=1000\nTYPE=tty\nDISPLAY=:0\nSERVICE=login\n",
+                "4" => "UID=1000\nTYPE=x11\nDISPLAY=:1\nSERVICE=lightdm\n",
+                "5" => "UID=1000\nTYPE=x11\nDISPLAY=:0.0\nSERVICE=lightdm\n",
+                _ => "",
+            }
+            .to_string()
+        };
+        assert!(
+            !x11_session_on(0, &["2"], records),
+            "a Wayland session the display manager recorded :0 for"
+        );
+        assert!(!x11_session_on(0, &["3"], records), "a text login");
+        assert!(
+            !x11_session_on(0, &["2", "3", "4"], records),
+            "an X11 session on :1"
+        );
+        assert!(
+            x11_session_on(0, &["2", "5"], records),
+            "the X11 desktop on :0"
+        );
+        assert!(!x11_session_on(0, &["9"], records), "an unreadable record");
     }
 
     #[test]
