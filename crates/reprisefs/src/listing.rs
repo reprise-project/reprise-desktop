@@ -62,6 +62,9 @@ pub struct Item {
     /// An application `.desktop` file Allow Launching applies to
     /// ([`crate::apps::Launchable::Asks`]), read with the listing so a menu reads no file.
     pub allow_launching: bool,
+    /// A folder whose bytes `size` holds: one in the Recycle Bin with a current `directorysizes`
+    /// line ([`read_bin`]), 0 bytes for an empty one. Any other folder lists no size.
+    pub folder_sized: bool,
 }
 
 impl Item {
@@ -83,8 +86,8 @@ impl Item {
         }
     }
 
-    /// Lists as a folder: sorts among the folders, shows no size and
-    /// stands in the Folders tree. A symlink to a folder is a shortcut,
+    /// Lists as a folder: sorts among the folders, stands in the Folders tree and shows no size
+    /// unless [`Item::folder_sized`]. A symlink to a folder is a shortcut,
     /// listed among the files with its own size, though it still opens
     /// as the folder ([`Item::is_dir`]).
     pub fn is_folder(&self) -> bool {
@@ -127,8 +130,8 @@ pub fn try_read_dir(dir: &Path, globs: &MimeDb) -> std::io::Result<Vec<Item>> {
 
 /// A trash's `files/` as [`read_dir`] lists it, each item with its record
 /// ([`crate::trash::trashed`]) and a file typed by its original name, which a numbered entry
-/// stands for. An item without a record stays as listed. A folder's size is the bytes its
-/// `directorysizes` line holds ([`crate::bincap::cached_sizes`]), 0 without a current line.
+/// stands for. An item without a record stays as listed. A folder with a current
+/// `directorysizes` line ([`crate::bincap::cached_sizes`]) lists its bytes, [`Item::folder_sized`].
 pub fn read_bin(dir: &Path, globs: &MimeDb) -> Vec<Item> {
     let mut items = read_dir(dir, globs);
     let sizes = match items.iter().any(Item::is_folder) {
@@ -140,9 +143,8 @@ pub fn read_bin(dir: &Path, globs: &MimeDb) -> Vec<Item> {
     };
     for it in &mut items {
         if it.is_folder() {
-            it.size = (it.path.file_name())
-                .and_then(|n| sizes.get(n))
-                .map_or(0, |s| *s);
+            let line = (it.path.file_name()).and_then(|n| sizes.get(n));
+            (it.size, it.folder_sized) = line.map_or((0, false), |s| (*s, true));
         }
         it.trashed = crate::trash::trashed(&it.path).ok().map(Box::new);
         if let Some(t) = &it.trashed
@@ -718,6 +720,7 @@ fn item_with(
         trashed: None,
         shortcut,
         allow_launching,
+        folder_sized: false,
     }
 }
 
@@ -1208,6 +1211,13 @@ mod tests {
         assert_eq!(typed("orphan.2"), (None, "2 File"));
     }
 
+    /// `name`'s size in the trash at `root` as the Recycle Bin lists it, None while unsized.
+    fn bin_size(root: &Path, name: &str) -> Option<u64> {
+        let items = read_bin(&root.join("files"), &MimeDb::empty());
+        let it = items.iter().find(|i| i.name == name).expect(name);
+        it.folder_sized.then_some(it.size)
+    }
+
     #[test]
     fn a_trashed_folder_lists_with_the_bytes_its_cache_line_holds() {
         let t = tempfile::tempdir().unwrap();
@@ -1216,18 +1226,40 @@ mod tests {
         std::fs::create_dir_all(dir.join("inner")).unwrap();
         std::fs::write(dir.join("a"), [0u8; 100]).unwrap();
         std::fs::write(dir.join("inner/b"), [0u8; 50]).unwrap();
+        std::fs::create_dir(t.path().join("empty")).unwrap();
         crate::trash::trash_in(&root, &dir).unwrap();
-        let size = || {
-            let items = read_bin(&root.join("files"), &MimeDb::empty());
-            items.iter().find(|i| i.name == "big").expect("big").size
-        };
-        assert_eq!(size(), 0, "without a cache line the listing walks nothing");
+        crate::trash::trash_in(&root, &t.path().join("empty")).unwrap();
+        assert_eq!(
+            bin_size(&root, "big"),
+            None,
+            "without a cache line the listing walks nothing"
+        );
         assert!(
             !root.join("directorysizes").exists(),
             "the listing writes nothing"
         );
         crate::bincap::used(&root);
-        assert_eq!(size(), 150);
+        assert_eq!(bin_size(&root, "big"), Some(150));
+        assert_eq!(bin_size(&root, "empty"), Some(0));
+    }
+
+    #[test]
+    fn a_trashed_folder_whose_record_changed_since_its_cache_line_lists_unsized() {
+        let t = tempfile::tempdir().unwrap();
+        let root = t.path().join("Trash");
+        let dir = t.path().join("big");
+        std::fs::create_dir(&dir).unwrap();
+        std::fs::write(dir.join("a"), [0u8; 100]).unwrap();
+        crate::trash::trash_in(&root, &dir).unwrap();
+        crate::bincap::used(&root);
+        assert_eq!(bin_size(&root, "big"), Some(100));
+        let info = std::fs::File::options()
+            .write(true)
+            .open(root.join("info/big.trashinfo"))
+            .unwrap();
+        let later = std::time::SystemTime::now() + Duration::from_secs(10);
+        info.set_modified(later).unwrap();
+        assert_eq!(bin_size(&root, "big"), None);
     }
 
     #[test]

@@ -458,9 +458,9 @@ impl Hit {
     }
 }
 
-/// The tip of the part `h` that wears only a picture: Earlier Locations, Previous Locations and
-/// Refresh, as [`access`] names them.
-pub fn tip(h: Hit) -> Option<String> {
+/// The name of the part `h` that wears only a picture, its tip and its [`access`] name: Earlier
+/// Locations, Previous Locations and Refresh.
+pub fn name(h: Hit) -> Option<String> {
     match h {
         Hit::Overflow => Some(tr!("breadcrumb-overflow")),
         Hit::History => Some(tr!("breadcrumb-history")),
@@ -742,8 +742,8 @@ pub fn access(
         access::named(Role::Toolbar, all, &addressbar::address()),
     );
     // A crumb's label is a place name drawn as it is, so an `&` in it is no access key.
-    let button = |tree: &mut Tree, key: (&str, usize), r: Rect, name: &str| {
-        let mut n = access::titled(Role::Button, r, name);
+    let button = |tree: &mut Tree, key: (&str, usize), r: Rect, title: &str| {
+        let mut n = access::titled(Role::Button, r, title);
         access::focusable(&mut n, true);
         tree.push(bar, key, n);
     };
@@ -769,14 +769,14 @@ pub fn access(
                 tree,
                 ("overflow", 0),
                 lay.overflow,
-                &tr!("breadcrumb-overflow"),
+                &name(Hit::Overflow).unwrap_or_default(),
             );
         }
         for seg in &lay.segments {
-            let name = &b.crumbs[seg.crumb].label;
-            button(tree, ("segment", seg.crumb), seg.button, name);
+            let label = &b.crumbs[seg.crumb].label;
+            button(tree, ("segment", seg.crumb), seg.button, label);
             if seg.chevron.width > 0 {
-                let chevron = tr!("breadcrumb-chevron", name = name.as_str());
+                let chevron = tr!("breadcrumb-chevron", name = label.as_str());
                 button(tree, ("chevron", seg.crumb), seg.chevron, &chevron);
             }
         }
@@ -784,7 +784,7 @@ pub fn access(
             tree,
             ("history", 0),
             lay.history,
-            &tr!("breadcrumb-history"),
+            &name(Hit::History).unwrap_or_default(),
         );
         bar
     };
@@ -792,7 +792,7 @@ pub fn access(
         tree,
         ("refresh", 0),
         lay.refresh,
-        &tr!("breadcrumb-refresh"),
+        &name(Hit::Refresh).unwrap_or_default(),
     );
     focus
 }

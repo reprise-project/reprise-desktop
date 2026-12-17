@@ -804,7 +804,7 @@ pub fn folder_of(it: &Item) -> Option<&Path> {
 /// Whether `it`'s size shows, sorts and counts in the totals: a file's, and a Recycle Bin
 /// folder's once its bin knows it ([`reprisefs::listing::read_bin`]).
 pub fn sized(it: &Item) -> bool {
-    !it.is_folder() || (it.trashed.is_some() && it.size > 0)
+    !it.is_folder() || it.folder_sized
 }
 
 /// `items`' indices in the order a column showing `field` puts them. Ascending
@@ -876,14 +876,18 @@ pub fn bin_dirs() -> Vec<PathBuf> {
         .unwrap_or_default()
 }
 
-/// What the Recycle Bin view watches: the home trash's folders
-/// (`places::trash_watches`), so a trash made or moved back while it is shown
-/// lists, and each other drive's files folder.
+/// What the Recycle Bin view watches ([`bin_watches_of`] on the system's trashes).
 pub fn bin_watches() -> Vec<(PathBuf, Option<OsString>)> {
-    let Some(bins) = reprisefs::trash::Bins::system() else {
-        return Vec::new();
-    };
-    let roots = bins.roots();
+    reprisefs::trash::Bins::system()
+        .map(|b| bin_watches_of(&b.roots()))
+        .unwrap_or_default()
+}
+
+/// What the Recycle Bin view watches of `roots`, the home trash first: the home trash's folders
+/// (`places::trash_watches`), so a trash made or moved back while it is shown lists, each other
+/// drive's files folder, and each trash's `directorysizes`, which a folder's size is read from
+/// once its trash operation ends.
+fn bin_watches_of(roots: &[PathBuf]) -> Vec<(PathBuf, Option<OsString>)> {
     let Some((home, drives)) = roots.split_first() else {
         return Vec::new();
     };
@@ -892,9 +896,14 @@ pub fn bin_watches() -> Vec<(PathBuf, Option<OsString>)> {
         .map(|r| r.join("files"))
         .filter(|f| f.is_dir())
         .map(|f| (f, None));
+    let sizes = roots
+        .iter()
+        .filter(|r| r.is_dir())
+        .map(|r| (r.clone(), Some(OsString::from("directorysizes"))));
     reprisefs::places::trash_watches(home)
         .into_iter()
         .chain(drives)
+        .chain(sizes)
         .collect()
 }
 
@@ -1033,6 +1042,7 @@ fn row_item(place: &Place) -> Option<Item> {
         takes_writes: false,
         has_password: false,
         allow_launching: false,
+        folder_sized: false,
         trashed: None,
         shortcut: None,
     })
@@ -1150,6 +1160,7 @@ fn archive_item(
         takes_writes: false,
         has_password: false,
         allow_launching: false,
+        folder_sized: false,
         trashed: None,
         shortcut: None,
     }
@@ -1174,6 +1185,7 @@ fn drive_item(d: &Drive) -> Item {
         takes_writes: false,
         has_password: false,
         allow_launching: false,
+        folder_sized: false,
         trashed: None,
         shortcut: None,
     }
@@ -1207,6 +1219,7 @@ pub(crate) fn volume_item(volumes: &Snapshot, v: &Volume) -> Item {
         takes_writes: false,
         has_password: false,
         allow_launching: false,
+        folder_sized: false,
         trashed: None,
         shortcut: None,
     }
@@ -1243,6 +1256,7 @@ fn remote_item(name: &str, path: PathBuf, kind: DriveKind) -> Item {
         takes_writes: false,
         has_password: false,
         allow_launching: false,
+        folder_sized: false,
         trashed: None,
         shortcut: None,
     }
@@ -1295,6 +1309,7 @@ fn build_computer(
             takes_writes: false,
             has_password: false,
             allow_launching: false,
+            folder_sized: false,
             trashed: None,
             shortcut: None,
         });
@@ -1775,6 +1790,7 @@ mod tests {
             takes_writes: false,
             has_password: false,
             allow_launching: false,
+            folder_sized: false,
             trashed: None,
             shortcut: None,
         };
@@ -1818,6 +1834,24 @@ mod tests {
     }
 
     #[test]
+    fn the_bin_watches_the_directorysizes_of_each_trash() {
+        let t = tempfile::tempdir().unwrap();
+        let (home, drive) = (t.path().join("Trash"), t.path().join("stick/.Trash-1000"));
+        std::fs::create_dir_all(home.join("files")).unwrap();
+        std::fs::create_dir_all(drive.join("files")).unwrap();
+        let watches = bin_watches_of(&[home.clone(), drive.clone()]);
+        let sizes = Some(OsString::from("directorysizes"));
+        for root in [&home, &drive] {
+            assert!(
+                watches.contains(&(root.clone(), sizes.clone())),
+                "{} for directorysizes: {watches:?}",
+                root.display()
+            );
+        }
+        assert!(watches.contains(&(drive.join("files"), None)));
+    }
+
+    #[test]
     fn size_sorts_folders_by_name_whatever_their_inode_size() {
         let item = |name: &str, is_dir: bool, size: u64| Item {
             name: name.to_string(),
@@ -1837,6 +1871,7 @@ mod tests {
             takes_writes: false,
             has_password: false,
             allow_launching: false,
+            folder_sized: false,
             trashed: None,
             shortcut: None,
         };
@@ -1875,6 +1910,7 @@ mod tests {
             takes_writes: false,
             has_password: false,
             allow_launching: false,
+            folder_sized: false,
             trashed: None,
             shortcut: None,
         };
@@ -2081,6 +2117,7 @@ mod tests {
             takes_writes: false,
             has_password: false,
             allow_launching: false,
+            folder_sized: false,
             trashed: None,
             shortcut: None,
         };
