@@ -1011,16 +1011,14 @@ fn exited(pid: u32) -> bool {
 }
 
 /// Run `end_commands` as the compositor exits, then [`end_leftovers`] where they leave the
-/// session's own processes running.
-pub fn end_session_env(env: &SessionEnv, end_processes: bool) {
+/// session's own processes running. The caller finishes the returned [`Leftovers`].
+pub fn end_session_env(env: &SessionEnv, end_processes: bool) -> Option<Leftovers> {
     run_waited(end_commands(
         env,
         end_processes,
         another_session_runs_reprise(),
     ));
-    if let Some(id) = leftovers_session(env, end_processes) {
-        end_leftovers(id);
-    }
+    end_leftovers(leftovers_session(env, end_processes)?)
 }
 
 /// The logind session whose leftover processes the end signals: a display manager's other than
@@ -1030,17 +1028,18 @@ fn leftovers_session(env: &SessionEnv, end_processes: bool) -> Option<&str> {
     env.logind_session.as_deref()
 }
 
+/// How long a leftover has to exit after SIGTERM before it gets SIGKILL.
+const LEFTOVER_GRACE: std::time::Duration = std::time::Duration::from_secs(5);
+
 /// SIGTERM every process in session `id`'s scope but this one and its ancestors. The display
 /// manager's helper is an ancestor: it sees the compositor exit and ends the session itself, where
-/// terminating the session would kill it first. Nothing when this process is not in that scope.
-fn end_leftovers(id: &str) {
+/// terminating the session would kill it first. None when this process is not in that scope.
+fn end_leftovers(id: &str) -> Option<Leftovers> {
     let cgroup = reprisebus::logind::own_cgroup();
     if reprisebus::logind::session_of_cgroup(&cgroup) != Some(id) {
-        return;
+        return None;
     }
-    let Some(path) = cgroup.lines().find_map(|l| l.strip_prefix("0::")) else {
-        return;
-    };
+    let path = cgroup.lines().find_map(|l| l.strip_prefix("0::"))?;
     let procs = std::fs::read_to_string(format!("/sys/fs/cgroup{path}/cgroup.procs"));
     let pids = leftovers(
         procs
@@ -1052,16 +1051,59 @@ fn end_leftovers(id: &str) {
     );
     log::info!("session {id}: ending the processes left in it: {pids:?}");
     if cfg!(test) {
-        return;
+        return None;
     }
-    for pid in pids {
-        // SAFETY: kill only sends a signal.
-        unsafe { libc::kill(pid as libc::pid_t, libc::SIGTERM) };
+    Some(Leftovers::term(pids, path, LEFTOVER_GRACE))
+}
+
+/// The leftovers sent SIGTERM, held by pidfd so a later SIGKILL cannot reach a reused pid.
+pub struct Leftovers {
+    fds: Vec<std::os::fd::OwnedFd>,
+    deadline: std::time::Instant,
+}
+
+impl Leftovers {
+    /// SIGTERM each of `pids` whose cgroup is `scope`. The pidfd is opened before `/proc` is read
+    /// and the signal goes through it, so a pid reused in between fails the signal.
+    fn term(pids: Vec<u32>, scope: &str, grace: std::time::Duration) -> Self {
+        let fds = (pids.into_iter())
+            .filter_map(|pid| {
+                let fd = crate::hang::process_pidfd(i32::try_from(pid).ok()?).ok()?;
+                let cgroup = std::fs::read_to_string(format!("/proc/{pid}/cgroup")).ok()?;
+                (cgroup.lines().find_map(|l| l.strip_prefix("0::")) == Some(scope)).then_some(())?;
+                crate::screenrecord::signal(&fd, libc::SIGTERM).ok()?;
+                Some(fd)
+            })
+            .collect();
+        Self {
+            fds,
+            deadline: std::time::Instant::now() + grace,
+        }
+    }
+
+    /// Wait until each leftover exited or the grace passed, then SIGKILL the rest without waiting.
+    pub fn finish(mut self) {
+        loop {
+            self.fds.retain(|fd| !crate::hang::exited(fd));
+            if self.fds.is_empty() || std::time::Instant::now() >= self.deadline {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        if !self.fds.is_empty() {
+            log::warn!(
+                "killing {} leftover processes that outlived SIGTERM",
+                self.fds.len()
+            );
+        }
+        for fd in &self.fds {
+            let _ = crate::screenrecord::signal(fd, libc::SIGKILL);
+        }
     }
 }
 
 /// The pids of `scope` above 1, other than `me` and its ancestors through `parent_of`. A process
-/// outside the pid namespace reads as 0, which `kill` would take for the compositor's own group.
+/// outside the pid namespace reads as 0.
 fn leftovers(
     scope: impl IntoIterator<Item = u32>,
     me: u32,
@@ -2460,6 +2502,66 @@ mod tests {
             parent_of(std::process::id()),
             Some(std::os::unix::process::parent_id())
         );
+    }
+
+    fn sleeper(ignores_term: bool) -> std::process::Child {
+        let mut c = std::process::Command::new("sleep");
+        c.arg("600");
+        if ignores_term {
+            // SAFETY: signal is async-signal-safe; an ignored signal stays ignored across exec.
+            unsafe {
+                c.pre_exec(|| {
+                    libc::signal(libc::SIGTERM, libc::SIG_IGN);
+                    Ok(())
+                })
+            };
+        }
+        c.spawn().unwrap()
+    }
+
+    /// The signal that ended `child` within `within`; None while it runs.
+    fn ended_by(child: &mut std::process::Child, within: std::time::Duration) -> Option<i32> {
+        use std::os::unix::process::ExitStatusExt;
+        let until = std::time::Instant::now() + within;
+        while std::time::Instant::now() < until {
+            if let Some(st) = child.try_wait().unwrap() {
+                return st.signal();
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        None
+    }
+
+    fn own_scope() -> String {
+        let cgroup = std::fs::read_to_string("/proc/self/cgroup").unwrap();
+        let path = cgroup.lines().find_map(|l| l.strip_prefix("0::"));
+        path.expect("a cgroup v2 path").to_string()
+    }
+
+    #[test]
+    fn a_leftover_ends_on_sigterm_and_one_ignoring_it_is_killed_after_the_grace() {
+        let mut polite = sleeper(false);
+        let mut stubborn = sleeper(true);
+        let grace = std::time::Duration::from_millis(300);
+        Leftovers::term(vec![polite.id(), stubborn.id()], &own_scope(), grace).finish();
+        let within = std::time::Duration::from_secs(5);
+        assert_eq!(ended_by(&mut polite, within), Some(libc::SIGTERM));
+        let stubborn_end = ended_by(&mut stubborn, within);
+        if stubborn_end.is_none() {
+            let _ = stubborn.kill();
+        }
+        assert_eq!(stubborn_end, Some(libc::SIGKILL));
+    }
+
+    #[test]
+    fn a_pid_outside_the_scope_is_not_signalled() {
+        let mut other = sleeper(false);
+        let grace = std::time::Duration::ZERO;
+        Leftovers::term(vec![other.id()], "/not/the/session.scope", grace).finish();
+        let ended = ended_by(&mut other, std::time::Duration::from_millis(300));
+        let _ = other.kill();
+        let _ = other.wait();
+        assert_eq!(ended, None, "a process in another cgroup keeps running");
     }
 
     /// `end_processes = false` leaves the login session and the app scopes
