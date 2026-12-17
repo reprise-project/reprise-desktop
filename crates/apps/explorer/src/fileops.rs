@@ -1650,6 +1650,29 @@ impl Explorer {
         })
     }
 
+    /// The Folders tree's Delete on the folder `path` labelled `name`, its fate read on a listing
+    /// thread as [`Explorer::confirm_delete`] reads a selection's.
+    pub(crate) fn confirm_node_delete(
+        &mut self,
+        path: PathBuf,
+        name: String,
+        ctx: &mut Ctx,
+    ) -> Reply {
+        let read = vec![path.clone()];
+        let work = move |_: &Gate| read_fates(&read);
+        let action = Action::reads(delete_title());
+        self.act(ctx, action, work, move |ex, (fates, confirm), ctx| {
+            let mode = reprisefs::bincap::delete_mode(confirm, &fates, false);
+            if !mode.ask {
+                return ex.delete_now(&[path], &mode.erase, ctx);
+            }
+            let icon = IconSlot::chrome(&mut ctx.icons, TRASH_ICON, 32);
+            let erase = mode.erases();
+            let (kind, no_bin) = (ConfirmKind::Folder, mode.no_bin);
+            ex.confirm_box(kind, &name, vec![path], erase, no_bin, icon, None, None)
+        })
+    }
+
     /// Delete, or Shift+Delete, in a compressed folder of a zip that takes files
     /// ([`Explorer::zip_view`]): always asked, as for a drive with no Recycle Bin, worded as a
     /// plain removal that Undo takes back, led by why Undo cannot when the listing shows it cannot

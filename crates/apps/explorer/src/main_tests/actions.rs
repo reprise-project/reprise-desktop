@@ -1087,6 +1087,51 @@ fn the_tree_folder_menu_opens_at_once_and_names_its_zip_once_read() {
     crate::tests::wake_until(&mut ex, &mut ctx, compress);
 }
 
+/// The Folders tree's Delete reads where the folder would go on a listing thread, as the list's
+/// Delete does: on a mount that stopped answering it gives up with a box, and the window answers.
+#[test]
+fn a_folders_node_delete_on_a_mount_that_stopped_answering_gives_up() {
+    use crate::dialogs::Dialog;
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let sub = dir.path().join("Reports");
+    std::fs::create_dir(&sub).expect("mkdir");
+    let mut ctx = test_ctx();
+    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    ex.folders.show_hidden = true;
+    ex.build_tree(&mut ctx);
+    ex.tree_follow(&Place::Folder(sub.clone()), &mut ctx);
+    ex.tree.selected = ex.tree_path_of(&Place::Folder(sub.clone()));
+    ex.focus = Focus::Tree;
+    ex.note_node_subject();
+    ex.action_deadline = std::time::Duration::from_millis(20);
+    let gate = std::sync::Arc::new(std::sync::RwLock::new(()));
+    let closed = gate.write().expect("lock");
+    ex.held = Some(gate.clone());
+
+    ex.run(Command::NodeDelete, &mut ctx);
+    assert!(
+        ex.dialog().is_none(),
+        "nothing is asked while the read is out"
+    );
+    crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());
+    let given_up = match ex.dialog() {
+        Some(Dialog::Message { title, .. }) => title.clone(),
+        _ => String::new(),
+    };
+    assert_eq!(given_up, crate::fileops::delete_title());
+    assert!(sub.is_dir());
+
+    drop(closed);
+    ex.held = None;
+    ex.dismiss_up(&mut ctx);
+    ex.run(Command::NodeDelete, &mut ctx);
+    crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());
+    assert!(
+        matches!(ex.dialog(), Some(Dialog::Confirm(c)) if c.paths == [sub.clone()]),
+        "an answering mount asks about the folder"
+    );
+}
+
 /// The tree menu takes a node's mount point from its parent's read, never from the folder, which
 /// may sit on a mount that never answers: a mount point has no folder rows and F2 opens no box.
 #[test]

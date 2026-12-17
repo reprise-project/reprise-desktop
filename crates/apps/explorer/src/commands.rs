@@ -1,6 +1,5 @@
 //! Every input (menu bar, context menus, toolbar, task pane, keys) resolves to a [`Command`]; [`Explorer::run`] is the only place that acts on one.
 
-use crate::dialogs::ConfirmKind;
 use crate::fileops::New;
 use crate::place::Place;
 use crate::{Explorer, Focus};
@@ -650,32 +649,7 @@ impl Explorer {
                 None => Reply::none(),
             },
             Command::NodeDelete => match self.subject_folder() {
-                Some((path, name)) => {
-                    let bins = reprisefs::trash::Bins::system();
-                    let fate = bins
-                        .as_ref()
-                        .map_or(reprisefs::bincap::Fate::NoBin, |b| b.fate(&path));
-                    let confirm = bins.as_ref().is_none_or(|b| b.policy.confirm);
-                    let mode = reprisefs::bincap::delete_mode(confirm, &[fate], false);
-                    if !mode.ask {
-                        return self.delete_now(&[path], &mode.erase, ctx);
-                    }
-                    let icon = crate::icons::IconSlot::chrome(
-                        &mut ctx.icons,
-                        crate::dialogs::TRASH_ICON,
-                        32,
-                    );
-                    self.confirm_box(
-                        ConfirmKind::Folder,
-                        &name,
-                        vec![path],
-                        mode.erases(),
-                        mode.no_bin,
-                        icon,
-                        None,
-                        None,
-                    )
-                }
+                Some((path, name)) => self.confirm_node_delete(path, name, ctx),
                 None => Reply::none(),
             },
             Command::NodeProperties => match self.subject_folder() {
