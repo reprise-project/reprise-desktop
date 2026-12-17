@@ -576,7 +576,17 @@ impl Logind {
         let followed = async {
             let systemd = self.systemd().await?;
             let mut reloading = self.systemd_signals("Reloading").await?;
-            subscribed(systemd.subscribe().await)?;
+            // The call drains `reloading`, whose queue would otherwise fill and stall the
+            // connection; a reload done meanwhile is sent after it.
+            let subscribe =
+                reprisebus::while_reading(&mut reloading, systemd.subscribe(), reload_done);
+            let Some((subscribe, done)) = subscribe.await else {
+                return Ok(());
+            };
+            subscribed(subscribe)?;
+            if done && reloaded.send(()).is_err() {
+                return Ok(());
+            }
             while let Some(signal) = reloading.next().await {
                 if reload_done(&signal) && reloaded.send(()).is_err() {
                     break;
@@ -704,23 +714,52 @@ impl Logind {
         let rule = session_changes().path(path.clone()).build()?;
         // Subscribed before the call, so a change in between is seen.
         let mut changes = reprisebus::signals(&self.conn, LOGIN1, vec![rule.into()]).await;
-        self.manager.unlock_session(id).await?;
-        let session = self.session(path).await?;
-        if !session.locked_hint().await? {
+        // The change signalled during a call, which drains `changes`: its queue would otherwise
+        // fill and stall the connection.
+        let mut seen = None;
+        let call = async {
+            self.manager.unlock_session(id).await?;
+            let session = self.session(path).await?;
+            let locked = session.locked_hint().await?;
+            zbus::Result::Ok((session, locked))
+        };
+        let call = reprisebus::while_reading(&mut changes, call, |sig| keep_hint(&mut seen, sig));
+        let Some((call, _)) = call.await else {
+            return Err(zbus::Error::Failure("logind's signals ended".into()));
+        };
+        let (session, locked) = call?;
+        if !locked {
             return Ok(true);
         }
         let dropped = async {
-            while let Some(sig) = changes.next().await {
-                let value = match locked_hint_change(&sig) {
-                    Some(Some(locked)) => Some(locked),
-                    Some(None) => session.locked_hint().await.ok(),
-                    None => continue,
+            loop {
+                let change = match seen.take() {
+                    Some(change) => change,
+                    None => match changes.next().await {
+                        Some(sig) => match locked_hint_change(&sig) {
+                            Some(change) => change,
+                            None => continue,
+                        },
+                        None => return false,
+                    },
+                };
+                let value = match change {
+                    Some(locked) => Some(locked),
+                    None => {
+                        let read =
+                            reprisebus::while_reading(&mut changes, session.locked_hint(), |sig| {
+                                keep_hint(&mut seen, sig)
+                            });
+                        match read.await {
+                            Some((read, _)) => read.ok(),
+                            None => return false,
+                        }
+                    }
                 };
                 if value == Some(false) {
                     return true;
                 }
             }
-            false
         };
         Ok(tokio::time::timeout(wait, dropped).await.unwrap_or(false))
     }
@@ -836,6 +875,17 @@ fn locked_hint_change(sig: &reprisebus::Signal) -> Option<Option<bool>> {
     }
 }
 
+/// Keeps in `seen` the `LockedHint` change `sig` signals, unless `seen` already holds a drop;
+/// false, so the read it arrives during stands.
+fn keep_hint(seen: &mut Option<Option<bool>>, sig: &reprisebus::Signal) -> bool {
+    if let Some(change) = locked_hint_change(sig)
+        && *seen != Some(Some(false))
+    {
+        *seen = Some(change);
+    }
+    false
+}
+
 /// The session object `sig` names as changing its `LockedHint`.
 fn locked_hint_path(sig: &reprisebus::Signal) -> Option<OwnedObjectPath> {
     let reprisebus::Signal::Message(msg) = sig else {
@@ -863,14 +913,14 @@ fn reload_done(sig: &reprisebus::Signal) -> bool {
     msg.body().deserialize::<bool>().is_ok_and(|active| !active)
 }
 
-/// The job and result of a `JobRemoved` signal.
-fn job_removed(sig: &reprisebus::Signal) -> Option<(OwnedObjectPath, String)> {
+/// The job, unit and result of a `JobRemoved` signal.
+fn job_removed(sig: &reprisebus::Signal) -> Option<(OwnedObjectPath, String, String)> {
     let reprisebus::Signal::Message(msg) = sig else {
         return None;
     };
-    let (_, job, _, result): (u32, OwnedObjectPath, String, String) =
+    let (_, job, unit, result): (u32, OwnedObjectPath, String, String) =
         msg.body().deserialize().ok()?;
-    Some((job, result))
+    Some((job, unit, result))
 }
 
 /// Queues the session `sig` names, once; false, so a read it arrives during stands.
@@ -989,16 +1039,36 @@ impl Units for Logind {
         let systemd = self.systemd().await?;
         // Taken before the job is queued, so its removal can't come first.
         let mut removed = self.systemd_signals("JobRemoved").await?;
-        subscribed(systemd.subscribe().await)?;
-        let path = match job {
-            UnitJob::Start => systemd.start_unit(unit, "replace").await?,
-            UnitJob::Restart => systemd.restart_unit(unit, "replace").await?,
-            UnitJob::Stop => systemd.stop_unit(unit, "replace").await?,
+        let queue = async {
+            subscribed(systemd.subscribe().await)?;
+            match job {
+                UnitJob::Start => systemd.start_unit(unit, "replace").await,
+                UnitJob::Restart => systemd.restart_unit(unit, "replace").await,
+                UnitJob::Stop => systemd.stop_unit(unit, "replace").await,
+            }
         };
+        // The unit's jobs removed during the calls, which drain `removed`: its queue would
+        // otherwise fill and stall the connection.
+        let mut early = Vec::new();
+        let queued = reprisebus::while_reading(&mut removed, queue, |sig| {
+            if let Some((job, removed_unit, result)) = job_removed(sig)
+                && removed_unit == unit
+            {
+                early.push((job, result));
+            }
+            false
+        });
+        let Some((path, _)) = queued.await else {
+            return Err(zbus::Error::Failure("systemd's JobRemoved ended".into()));
+        };
+        let path = path?;
         let ended = async {
+            if let Some((_, result)) = early.into_iter().find(|(job, _)| *job == path) {
+                return Ok(result);
+            }
             while let Some(signal) = removed.next().await {
                 match job_removed(&signal) {
-                    Some((job, result)) if job == path => return Ok(result),
+                    Some((job, _, result)) if job == path => return Ok(result),
                     _ => {}
                 }
             }
