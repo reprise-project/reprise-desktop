@@ -47,7 +47,7 @@ impl Explorer {
     }
 
     /// Several items: the span of their modified dates, and the size of the files among them
-    /// (a folder's own contents are not walked).
+    /// (a folder's own contents are not walked) and of the Recycle Bin's folders.
     fn several_facts(&self, many: &[usize], is_12h: bool) -> Vec<(String, String)> {
         let chosen = || many.iter().map(|&i| &self.items[i]);
         let mut rows = Vec::new();
@@ -62,7 +62,7 @@ impl Explorer {
             rows.push((tr!("details-pane-date-modified"), span));
         }
         let bytes: u64 = chosen()
-            .filter(|it| !it.is_folder())
+            .filter(|it| crate::place::sized(it))
             .map(|it| it.size)
             .sum();
         rows.push((tr!("details-pane-size"), short_size(bytes)));
@@ -125,7 +125,7 @@ impl Explorer {
                 if let Some(secs) = it.modified.filter(|_| it.drive.is_none()) {
                     rows.push((tr!("details-pane-date-modified"), when(secs)));
                 }
-                if !it.is_folder() && it.drive.is_none() {
+                if crate::place::sized(it) && it.drive.is_none() {
                     rows.push((tr!("details-pane-size"), short_size(it.size)));
                 }
             }

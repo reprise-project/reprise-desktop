@@ -209,6 +209,44 @@ fn an_open_recycle_bin_lists_a_drives_trash_once_udisks_reports_it_mounted() {
     assert!(!listed(&ex), "its file goes once the stick unmounts");
 }
 
+/// A folder in the Recycle Bin shows the bytes it holds in the Size column, and the status bar
+/// counts them, for the folder selected and in the bin's total.
+#[test]
+fn a_recycled_folder_shows_and_counts_its_size() {
+    use reprisefs::props::short_size;
+    let _guard = lock(&TRASH_ENV);
+    let home = tempfile::tempdir().expect("a temp dir");
+    let _data_home = DataHome::set(home.path());
+    let dir = home.path().join("folder");
+    std::fs::create_dir_all(dir.join("big/inner")).expect("mkdir");
+    std::fs::write(dir.join("big/a"), [0u8; 3000]).expect("write");
+    std::fs::write(dir.join("big/inner/b"), [0u8; 2000]).expect("write");
+    std::fs::write(dir.join("c.txt"), [0u8; 200]).expect("write");
+    let mut ctx = test_ctx();
+    let mut ex = crate::tests::test_explorer(Place::Folder(dir.clone()), &mut ctx);
+    ex.delete_now(&[dir.join("big"), dir.join("c.txt")], &[], &mut ctx);
+    ex.finish_puts(&mut ctx);
+    ex.run(Command::GoTo(Place::RecycleBin), &mut ctx);
+    let big = (ex.items.iter().position(|it| it.name == "big")).expect("big");
+    let e = &ex.sv.entries[big];
+    assert!(e.sized, "the folder's Size cell shows its size");
+    assert_eq!(e.size, 5000);
+
+    ex.refresh_chrome(&mut ctx);
+    assert_eq!(
+        ex.status.panels[1].text,
+        short_size(5200),
+        "the bin's total"
+    );
+    ex.sv.selection.set_only(Some(big));
+    ex.refresh_chrome(&mut ctx);
+    assert_eq!(
+        ex.status.panels[1].text,
+        short_size(5000),
+        "the folder selected"
+    );
+}
+
 /// The Recycle Bin lists where each item came from and when it went, in its columns, status bar and
 /// sheet, whose Restore puts the item back. Delete there asks, then deletes the item and its record for
 /// good, and Undo no longer offers it, only the Restore; Copy copies nothing.

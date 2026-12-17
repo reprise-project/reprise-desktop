@@ -116,6 +116,8 @@ pub struct Entry {
     /// draws faded, as a cut entry's does.
     pub hidden: bool,
     pub size: u64,
+    /// A folder whose Size cell shows `size`, as a Recycle Bin folder's does.
+    pub sized: bool,
     pub kind: String,
     pub modified: String,
     /// `modified` as seconds since the epoch, what [`sort`] orders Date Modified by.
@@ -502,6 +504,7 @@ pub fn sample(mode: Mode, grouped: bool) -> ShellView {
                 cut: i == 4,
                 hidden: false,
                 size: 1024 * (i as u64 + 1),
+                sized: false,
                 kind: (*kind).into(),
                 modified: "14/09/2026 21:40".into(),
                 mtime: None,

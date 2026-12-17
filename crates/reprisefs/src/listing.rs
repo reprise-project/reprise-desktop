@@ -127,10 +127,23 @@ pub fn try_read_dir(dir: &Path, globs: &MimeDb) -> std::io::Result<Vec<Item>> {
 
 /// A trash's `files/` as [`read_dir`] lists it, each item with its record
 /// ([`crate::trash::trashed`]) and a file typed by its original name, which a numbered entry
-/// stands for. An item without a record stays as listed.
+/// stands for. An item without a record stays as listed. A folder's size is the bytes its
+/// `directorysizes` line holds ([`crate::bincap::cached_sizes`]), 0 without a current line.
 pub fn read_bin(dir: &Path, globs: &MimeDb) -> Vec<Item> {
     let mut items = read_dir(dir, globs);
+    let sizes = match items.iter().any(Item::is_folder) {
+        true => dir
+            .parent()
+            .map(crate::bincap::cached_sizes)
+            .unwrap_or_default(),
+        false => Default::default(),
+    };
     for it in &mut items {
+        if it.is_folder() {
+            it.size = (it.path.file_name())
+                .and_then(|n| sizes.get(n))
+                .map_or(0, |s| *s);
+        }
         it.trashed = crate::trash::trashed(&it.path).ok().map(Box::new);
         if let Some(t) = &it.trashed
             && !it.is_dir
@@ -1193,6 +1206,28 @@ mod tests {
         assert_eq!(typed("notes.2"), (None, "File"));
         assert_eq!(typed("a.2.txt"), (Some("text/plain"), text.as_str()));
         assert_eq!(typed("orphan.2"), (None, "2 File"));
+    }
+
+    #[test]
+    fn a_trashed_folder_lists_with_the_bytes_its_cache_line_holds() {
+        let t = tempfile::tempdir().unwrap();
+        let root = t.path().join("Trash");
+        let dir = t.path().join("big");
+        std::fs::create_dir_all(dir.join("inner")).unwrap();
+        std::fs::write(dir.join("a"), [0u8; 100]).unwrap();
+        std::fs::write(dir.join("inner/b"), [0u8; 50]).unwrap();
+        crate::trash::trash_in(&root, &dir).unwrap();
+        let size = || {
+            let items = read_bin(&root.join("files"), &MimeDb::empty());
+            items.iter().find(|i| i.name == "big").expect("big").size
+        };
+        assert_eq!(size(), 0, "without a cache line the listing walks nothing");
+        assert!(
+            !root.join("directorysizes").exists(),
+            "the listing writes nothing"
+        );
+        crate::bincap::used(&root);
+        assert_eq!(size(), 150);
     }
 
     #[test]
