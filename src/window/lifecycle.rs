@@ -598,8 +598,9 @@ impl State {
         let here = self.on_current_desktop(w);
         let turns = self.turns.count();
         let prompt = self.keyboard_prompt(w);
-        let asked = (self.win(w))
-            .is_some_and(|x| crate::activation::honoured_at_map(x.activate_on_map, turns, prompt));
+        let asked = (self.win(w)).is_some_and(|x| {
+            crate::activation::honoured_at_map(x.activate_on_map, turns, prompt, &self.last_press)
+        });
         // A trusted activation brings a minimized owner up with it.
         if here && !self.desktop_locked() && asked {
             self.restore_owners(w);

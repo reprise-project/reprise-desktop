@@ -130,12 +130,22 @@ pub fn drop_from_a_onto_b() -> (Harness, TestClient, TestClient, Toplevel) {
 /// [`drop_from_a_onto_b`] with a target that `takes` the drag, or binds no data device and so
 /// never answers it.
 pub fn drop_from_a_onto_b_taking(takes: bool) -> (Harness, TestClient, TestClient, Toplevel) {
+    drop_onto_b(takes, takes)
+}
+
+/// [`drop_from_a_onto_b`] with a target whose data device declines the drag (accepts no type).
+pub fn drop_from_a_onto_b_declined() -> (Harness, TestClient, TestClient, Toplevel) {
+    drop_onto_b(true, false)
+}
+
+fn drop_onto_b(bound: bool, takes: bool) -> (Harness, TestClient, TestClient, Toplevel) {
     let mut h = Harness::new();
     h.output("TEST-1", 1024, 768);
     let mut b = h.connect_sandboxed_as(i32::MAX - 720);
     let target = h.map_toplevel(&mut b, "target.app", 300, 200);
     b.side.takes_drags = takes;
-    if takes {
+    b.side.declines_drags = bound && !takes;
+    if bound {
         b.data_device();
     }
     h.roundtrip(&mut b);
@@ -2474,6 +2484,8 @@ pub struct ClientSide {
     pub primary: Option<ExtDataControlOfferV1>,
     /// Whether the data device takes each drag that enters, as `text/plain` copied.
     pub takes_drags: bool,
+    /// Whether the data device declines each drag that enters (accepts no type).
+    pub declines_drags: bool,
     /// The drops the data device heard.
     pub drops: u32,
     /// Each `ext_background_effect_manager_v1.capabilities` heard: whether it offered blur.
@@ -2846,6 +2858,11 @@ impl wc::Dispatch<wl_data_device::WlDataDevice, ()> for ClientSide {
                 let copy = wl_data_device_manager::DndAction::Copy;
                 offer.set_actions(copy, copy);
             }
+            wl_data_device::Event::Enter {
+                serial,
+                id: Some(offer),
+                ..
+            } if st.declines_drags => offer.accept(serial, None),
             wl_data_device::Event::Drop => st.drops += 1,
             _ => {}
         }

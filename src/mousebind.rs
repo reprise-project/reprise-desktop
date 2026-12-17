@@ -101,7 +101,7 @@ impl State {
     /// The bind's press or notch went to the client under the pointer; it counts as input to
     /// Reprise first (`Turns`), as a key bind does.
     fn run_mouse_binds(&mut self, mods: u32, actions: &[Action]) {
-        self.turns.input_to(None);
+        self.input_to_reprise();
         for a in actions {
             self.run_action(a, mods);
         }

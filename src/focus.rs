@@ -67,8 +67,8 @@ impl State {
             });
     }
 
-    /// Arms `client`'s next window to take the keyboard after a drop it took
-    /// ([`mapfocus::Handover`], [`crate::activation::LastPress::drop_taken_by`]).
+    /// `client` took a drop: its next window may take the keyboard ([`mapfocus::Handover`]), and
+    /// it may open a drop menu and mint a token ([`crate::activation::LastPress`]).
     pub(crate) fn note_drop_handover(
         &mut self,
         client: &smithay::reexports::wayland_server::Client,
@@ -230,6 +230,13 @@ impl State {
     /// The desktop holds the keyboard after a press on it: no window took it since.
     pub fn desktop_holds(&self) -> bool {
         self.desktop_pressed && self.focused.is_none()
+    }
+
+    /// Input went to Reprise itself (a bind, a pad button, a desktop switch, a pick): a turn,
+    /// and the end of a press or drop on any client.
+    pub fn input_to_reprise(&mut self) {
+        self.turns.input_to(None);
+        self.last_press.input_to(None);
     }
 
     /// A press, touch or tap goes to `client` (Reprise for None): a turn when it moves. One into a
@@ -1306,6 +1313,18 @@ mod tests {
             "typing on into the source",
         );
         behind(
+            &|h, a| {
+                let w = (h.state.focused)
+                    .and_then(|id| h.state.win(id))
+                    .expect("the source");
+                let c = w.geom.client;
+                let (x, y) = (w.x + c.x + c.width / 2, w.y + c.y + c.height / 2);
+                h.click(f64::from(x), f64::from(y));
+                h.roundtrip(a);
+            },
+            "a click into the source",
+        );
+        behind(
             &|h, _| {
                 if let Some(handover) = &mut h.state.drop_handover {
                     handover.at -= crate::activation::PICK_GRACE;
@@ -1317,14 +1336,22 @@ mod tests {
 
     #[test]
     fn an_unanswered_drop_or_a_note_takes_no_keyboard() {
-        let (mut h, _a, mut b, target) = crate::harness::drop_from_a_onto_b_taking(false);
-        let source = h.state.focused;
-        assert!(
-            h.state.drop_handover.is_none(),
-            "a drop the target never answered arms nothing"
-        );
-        h.map_modal(&mut b, "target.app", target, (200, 100));
-        assert_eq!(h.state.focused, source);
+        let untaken = [
+            (
+                "never answered",
+                crate::harness::drop_from_a_onto_b_taking(false),
+            ),
+            ("declined", crate::harness::drop_from_a_onto_b_declined()),
+        ];
+        for (how, (mut h, _a, mut b, target)) in untaken {
+            let source = h.state.focused;
+            assert!(
+                h.state.drop_handover.is_none(),
+                "a drop the target {how} arms nothing"
+            );
+            h.map_modal(&mut b, "target.app", target, (200, 100));
+            assert_eq!(h.state.focused, source, "{how}");
+        }
 
         let (mut h, _a, mut b, _target) = crate::harness::drop_from_a_onto_b();
         let source = h.state.focused;

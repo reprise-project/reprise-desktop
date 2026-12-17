@@ -570,7 +570,7 @@ impl State {
         if self.console_holds_input() || self.inputproto.gated() {
             return;
         }
-        self.turns.input_to(None);
+        self.input_to_reprise();
         self.run_action(a, 0);
     }
 

@@ -103,6 +103,9 @@ impl Hold {
 pub struct Ask {
     pub made: Instant,
     pub hold: Hold,
+    /// The drop a token trusted on it was minted on: it holds only while that drop is live
+    /// ([`LastPress::drop_live`]).
+    pub drop: Option<u64>,
 }
 
 /// Whether a `live` token minted with `trust` (None: untrusted or revoked) focuses a window of
@@ -154,6 +157,10 @@ fn hand_to_running(
 
 /// Set on every live token when a lock engages: trust minted before the lock is over.
 struct Revoked;
+
+/// Set on a token trusted only for the drop its client took ([`LastPress::drop_token`]): it
+/// raises a window only while that drop is live.
+struct ByDrop(u64);
 
 /// A client's new token earns trust only with an input serial on our seat from the client's
 /// [`KeyboardTurn`] and a surface of the client holding keyboard focus; a pointer enter alone
@@ -385,8 +392,8 @@ impl Turns {
     }
 }
 
-/// How long the client a drag was dropped on, or the seat's newest press went to, may raise a
-/// window: the drop or the press is the user's intent, though the keyboard is elsewhere.
+/// How long the client that took a drop, or heard the seat's newest press, may raise a window or
+/// open a menu: the drop or the press is the user's intent, though the keyboard is elsewhere.
 pub(crate) const PICK_GRACE: Duration = Duration::from_secs(3);
 
 fn picked_trusted<C: PartialEq>(
@@ -408,12 +415,28 @@ const TOKENS_PER_PRESS: u8 = 2;
 #[derive(Default)]
 pub struct LastPress {
     press: Option<Press>,
-    /// The client the last drag was dropped on, and when: it may open its drop menu once. Any
-    /// press, input to another client or to Reprise, or a lock ends it.
-    drop: Option<(ClientId, Instant)>,
-    /// The client that took the last drop: its next window may take the keyboard
-    /// (`State::note_drop_handover`). Ends as `drop` does, but no drop menu spends it.
-    took_drop: Option<ClientId>,
+    /// The last drop and the client that took it, until any press, input to another client or to
+    /// Reprise, or a lock: its window, drop menu and token rights (`State::note_drop_handover`).
+    took_drop: Option<TookDrop>,
+    /// Drops taken so far, numbering each [`TookDrop`].
+    drops_taken: u64,
+}
+
+struct TookDrop {
+    client: ClientId,
+    at: Instant,
+    nth: u64,
+    /// Whether its drop menu opened.
+    menu: bool,
+    /// Whether a token was trusted on it.
+    minted: bool,
+}
+
+impl TookDrop {
+    /// Whether `client` took it within [`PICK_GRACE`] before `now`.
+    fn fresh(&self, client: Option<&ClientId>, now: Instant) -> bool {
+        Some(&self.client) == client && now.saturating_duration_since(self.at) < PICK_GRACE
+    }
 }
 
 struct Press {
@@ -445,43 +468,67 @@ impl LastPress {
         {
             self.press = None;
         }
-        if self.drop.as_ref().is_some_and(|(c, _)| Some(c) != client) {
-            self.drop = None;
-        }
-        if self.took_drop.as_ref().is_some_and(|c| Some(c) != client) {
+        if self
+            .took_drop
+            .as_ref()
+            .is_some_and(|t| Some(&t.client) != client)
+        {
             self.took_drop = None;
         }
     }
 
     pub fn end(&mut self) {
         self.press = None;
-        self.drop = None;
         self.took_drop = None;
     }
 
     /// `client` took a drag dropped on it.
     pub fn took_drop(&mut self, client: ClientId) {
-        self.took_drop = Some(client);
+        self.drops_taken += 1;
+        self.took_drop = Some(TookDrop {
+            client,
+            at: Instant::now(),
+            nth: self.drops_taken,
+            menu: false,
+            minted: false,
+        });
     }
 
     /// Whether `client` took the last drop and no input ended that since.
     pub fn drop_taken_by(&self, client: &ClientId) -> bool {
-        self.took_drop.as_ref() == Some(client)
+        self.took_drop.as_ref().is_some_and(|t| &t.client == client)
     }
 
-    /// A drag was just dropped on `client`.
-    pub fn dropped_on(&mut self, client: ClientId) {
-        self.drop = Some((client, Instant::now()));
+    /// The drop a token `client` mints at `now` is trusted on: the last one, when `client` took
+    /// it within [`PICK_GRACE`] and no token was trusted on it yet. Spends it.
+    fn drop_token(&mut self, client: Option<&ClientId>, now: Instant) -> Option<u64> {
+        let t = (self.took_drop.as_mut()).filter(|t| !t.minted && t.fresh(client, now))?;
+        t.minted = true;
+        Some(t.nth)
     }
 
-    /// Whether `client` may open its drop menu: the last drag was dropped on it within
-    /// [`PICK_GRACE`] before `now`, and no input ended that since. Spends the drop.
-    pub fn take_drop(&mut self, client: &ClientId, now: Instant) -> bool {
-        let taken = picked_trusted(self.drop.as_ref(), Some(client), now);
-        if taken {
-            self.drop = None;
+    /// Whether drop `nth` ([`LastPress::drop_token`]) is still the last, and no input ended it.
+    pub fn drop_live(&self, nth: u64) -> bool {
+        self.took_drop.as_ref().is_some_and(|t| t.nth == nth)
+    }
+
+    /// Moves the last drop `by` into the past.
+    #[cfg(test)]
+    pub fn age_drop(&mut self, by: Duration) {
+        if let Some(t) = &mut self.took_drop {
+            t.at -= by;
         }
-        taken
+    }
+
+    /// Whether `client` may open its drop menu: it took the last drop within [`PICK_GRACE`]
+    /// before `now`, and no input ended that since. Spends the menu.
+    pub fn take_drop(&mut self, client: &ClientId, now: Instant) -> bool {
+        let Some(t) = (self.took_drop.as_mut()).filter(|t| !t.menu && t.fresh(Some(client), now))
+        else {
+            return false;
+        };
+        t.menu = true;
+        true
     }
 
     /// Whether `client` heard the press still current within [`PICK_GRACE`] before `now`, and
@@ -624,6 +671,7 @@ impl Raises {
         Some(Ask {
             made: g.at,
             hold: hold(&g)?,
+            drop: None,
         })
     }
 
@@ -664,11 +712,15 @@ impl XdgActivationHandler for State {
             .as_ref()
             .and_then(|s| s.client())
             .map(|c| c.id());
-        let dropped = picked_trusted(self.dnd.dropped_on.as_ref(), token_client.as_ref(), now);
-        if dropped {
-            self.dnd.dropped_on = None;
+        let input = pressed || client_token_trusted(serial_ok, token_client.clone(), focus_client);
+        let dropped = match input {
+            true => None,
+            false => self.last_press.drop_token(token_client.as_ref(), now),
+        };
+        if let Some(nth) = dropped {
+            data.user_data.insert_if_missing(|| ByDrop(nth));
         }
-        if dropped || pressed || client_token_trusted(serial_ok, token_client, focus_client) {
+        if input || dropped.is_some() {
             let turns = self.turns.count();
             let minter = (data.client_id.as_ref()).map(|id| self.program_of(id));
             data.user_data
@@ -686,8 +738,10 @@ impl XdgActivationHandler for State {
         surface: WlSurface,
     ) {
         let live = data.timestamp.elapsed() < TOKEN_LIFETIME;
-        let trust =
-            (data.user_data.get::<Trust>()).filter(|_| data.user_data.get::<Revoked>().is_none());
+        let drop = data.user_data.get::<ByDrop>().map(|d| d.0);
+        let trust = (data.user_data.get::<Trust>())
+            .filter(|_| data.user_data.get::<Revoked>().is_none())
+            .filter(|_| drop.is_none_or(|nth| self.last_press.drop_live(nth)));
         self.activation.remove_token(&token);
         let mut root = surface;
         while let Some(parent) = get_parent(&root) {
@@ -705,6 +759,7 @@ impl XdgActivationHandler for State {
         let by_token = token_raises(trust, live, mapped, program.as_ref(), turns).map(|hold| Ask {
             made: data.timestamp,
             hold,
+            drop,
         });
         let pid = self.client_pid(w);
         let sandboxed = crate::sandbox::resource_sandboxed(&root);
@@ -748,15 +803,20 @@ impl XdgActivationHandler for State {
 }
 
 /// Whether a trusted activation asked before its window mapped still focuses the window as it
-/// maps, when the user has turned to another program `turns` times and `prompt` is the prompt of
-/// another program that holds the keyboard: within the lifetime of the token or grant, and while
-/// its verdict holds.
+/// maps, when the user has turned to another program `turns` times, `prompt` is the prompt of
+/// another program that holds the keyboard and `press` the seat's last press and drop: within the
+/// lifetime of the token or grant, while its verdict holds and its drop is live.
 pub fn honoured_at_map(
     ask: Option<Ask>,
     turns: u64,
     prompt: Option<crate::window::WindowId>,
+    press: &LastPress,
 ) -> bool {
-    ask.is_some_and(|a| a.made.elapsed() < TOKEN_LIFETIME && a.hold.holds(turns, prompt))
+    ask.is_some_and(|a| {
+        a.made.elapsed() < TOKEN_LIFETIME
+            && a.hold.holds(turns, prompt)
+            && a.drop.is_none_or(|nth| press.drop_live(nth))
+    })
 }
 
 /// A lock engaged: no token minted before it focuses a window; each still flags its window.
@@ -1619,7 +1679,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_drop_target_or_a_tapped_client_may_raise_a_window_for_a_moment() {
+    fn a_pressed_client_is_picked_only_within_the_grace() {
         let at = Instant::now();
         let picked = Some(&(1, at));
         assert!(picked_trusted(
@@ -4977,5 +5037,131 @@ pub(crate) mod tests {
             "the nearest step there is a folder"
         );
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// `b` mints a token on no input from `t`'s surface.
+    fn drop_token(h: &mut Harness, b: &mut TestClient, t: Toplevel) -> String {
+        b.token_on(0, t);
+        h.roundtrip(b);
+        b.side.tokens.last().expect("a token").clone()
+    }
+
+    fn type_into(h: &mut Harness, c: &mut TestClient) {
+        h.key(KEY_A, true);
+        h.key(KEY_A, false);
+        h.roundtrip(c);
+        assert!(c.side.keys.ends_with(&[(KEY_A, true), (KEY_A, false)]));
+    }
+
+    /// Whether `b` raising `t` with `token` focuses it.
+    fn raised(h: &mut Harness, b: &mut TestClient, token: &str, t: Toplevel) -> bool {
+        b.activate(token, t);
+        h.roundtrip(b);
+        h.state.focused == Some(t.id)
+    }
+
+    /// A click in the middle of the focused window, the drag's source.
+    fn click_source(h: &mut Harness, a: &mut TestClient) {
+        let w = (h.state.focused)
+            .and_then(|id| h.state.win(id))
+            .expect("the source");
+        let c = w.geom.client;
+        let (x, y) = (w.x + c.x + c.width / 2, w.y + c.y + c.height / 2);
+        h.click(f64::from(x), f64::from(y));
+        h.roundtrip(a);
+    }
+
+    #[test]
+    fn a_drop_targets_token_raises_its_window_only_for_a_taken_drop_before_input_elsewhere() {
+        use crate::harness::{drop_from_a_onto_b, drop_from_a_onto_b_declined};
+        let (mut h, _a, mut b, target) = drop_from_a_onto_b();
+        let token = drop_token(&mut h, &mut b, target);
+        assert!(
+            raised(&mut h, &mut b, &token, target),
+            "right after the drop"
+        );
+
+        let (mut h, mut a, mut b, target) = drop_from_a_onto_b();
+        type_into(&mut h, &mut a);
+        let token = drop_token(&mut h, &mut b, target);
+        assert!(
+            !raised(&mut h, &mut b, &token, target),
+            "minted after a key into the source"
+        );
+
+        let (mut h, mut a, mut b, target) = drop_from_a_onto_b();
+        let token = drop_token(&mut h, &mut b, target);
+        type_into(&mut h, &mut a);
+        assert!(
+            !raised(&mut h, &mut b, &token, target),
+            "minted at the drop, used after a key into the source"
+        );
+
+        let (mut h, _a, mut b, target) = drop_from_a_onto_b();
+        h.state.last_press.age_drop(PICK_GRACE);
+        let token = drop_token(&mut h, &mut b, target);
+        assert!(
+            !raised(&mut h, &mut b, &token, target),
+            "minted past the grace"
+        );
+
+        let (mut h, _a, mut b, target) = drop_from_a_onto_b();
+        let first = drop_token(&mut h, &mut b, target);
+        let second = drop_token(&mut h, &mut b, target);
+        assert!(
+            !raised(&mut h, &mut b, &second, target),
+            "a second token on the same drop"
+        );
+        assert!(
+            raised(&mut h, &mut b, &first, target),
+            "the first still raises"
+        );
+
+        let (mut h, _a, mut b, target) = crate::harness::drop_from_a_onto_b_taking(false);
+        let token = drop_token(&mut h, &mut b, target);
+        assert!(
+            !raised(&mut h, &mut b, &token, target),
+            "a drop the target never answered"
+        );
+
+        let (mut h, _a, mut b, target) = drop_from_a_onto_b_declined();
+        let token = drop_token(&mut h, &mut b, target);
+        assert!(
+            !raised(&mut h, &mut b, &token, target),
+            "a drop the target declined"
+        );
+    }
+
+    #[test]
+    fn a_new_window_asked_up_with_a_drop_token_maps_behind_after_a_key_into_the_source() {
+        let (mut h, mut a, mut b, target) = crate::harness::drop_from_a_onto_b();
+        let source = h.state.focused;
+        let token = drop_token(&mut h, &mut b, target);
+        let new = h.open_toplevel(&mut b, "target.new", |_| {});
+        b.activate(&token, new);
+        h.roundtrip(&mut b);
+        type_into(&mut h, &mut a);
+        h.resize_self(&mut b, new, 300, 200);
+        assert_eq!(h.state.focused, source, "the source keeps the keyboard");
+    }
+
+    #[test]
+    fn another_programs_first_map_on_a_drop_token_maps_behind_after_a_click_into_the_source() {
+        for click in [false, true] {
+            let (mut h, mut a, mut b, target) = crate::harness::drop_from_a_onto_b();
+            let source = h.state.focused;
+            let token = drop_token(&mut h, &mut b, target);
+            let mut launched = h.connect_as(i32::MAX - 721);
+            let new = h.open_toplevel(&mut launched, "launched.app", |_| {});
+            launched.activate(&token, new);
+            h.roundtrip(&mut launched);
+            if click {
+                click_source(&mut h, &mut a);
+                assert_eq!(h.state.focused, source);
+            }
+            h.resize_self(&mut launched, new, 300, 200);
+            let expected = if click { source } else { Some(new.id) };
+            assert_eq!(h.state.focused, expected, "after a click: {click}");
+        }
     }
 }

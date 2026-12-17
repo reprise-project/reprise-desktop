@@ -239,7 +239,7 @@ impl State {
                 s.desktop_pressed = false;
                 s.focus_top();
                 if s.focused != before {
-                    s.turns.input_to(None);
+                    s.input_to_reprise();
                 }
             }
             shown

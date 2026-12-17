@@ -4241,6 +4241,7 @@ fn a_dialog_mapping_with_a_trusted_activation_brings_its_minimized_owner_up() {
         hs.state.win_mut(t.id).unwrap().activate_on_map = Some(crate::activation::Ask {
             made: std::time::Instant::now(),
             hold: crate::activation::Hold::Lifetime,
+            drop: None,
         });
     });
     assert!(!h.state.win(owner.id).unwrap().minimized);
