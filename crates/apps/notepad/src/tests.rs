@@ -232,6 +232,24 @@ fn the_status_bars_grip_resizes_the_window() {
 }
 
 #[test]
+fn the_scrollbars_corner_grip_resizes_the_window_without_a_status_bar() {
+    let mut ctx = test_ctx();
+    let mut np = Notepad::new(None);
+    let g = np.edit_layout(&ctx).corner().expect("both scrollbars show");
+    let (x, y) = (g.x + g.width / 2, g.y + g.height / 2);
+    let press = PointerInput::Press {
+        x,
+        y,
+        button: BTN_LEFT,
+        time: 0,
+        mods: repriseapp::Mods::default(),
+    };
+    assert!(np.pointer(press, &ctx).resize, "on the corner's grip");
+    ctx.maximized = true;
+    assert!(!np.pointer(press, &ctx).resize, "no grip while maximized");
+}
+
+#[test]
 fn a_double_click_in_the_text_selects_a_word_within_the_configured_time() {
     let mut ctx = test_ctx();
     ctx.theme.metrics.double_click_ms = 900;
