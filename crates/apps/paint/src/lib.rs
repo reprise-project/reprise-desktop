@@ -379,7 +379,7 @@ impl Paint {
     fn prime(&mut self, ctx: &mut Ctx) {
         self.follow(ctx);
         if ctx.icon_scale_moved(&mut self.icons_scale) {
-            self.app_icon = ctx.icons.get("applications-graphics", 32);
+            self.app_icon = ctx.icons.get("reprise-paint", 32);
             self.warn_icon = Some(ctx.box_icon(repriseapp::WARNING_ICON));
         }
         for (b, _) in self.prompt.iter_mut() {

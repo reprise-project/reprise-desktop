@@ -7,6 +7,7 @@ Comment=Draws and edits pictures.
 Exec=reprise-paint %f
 StartupNotify=true
 Icon=applications-graphics
+X-Reprise-Icon=reprise-paint
 Categories=Utility;Graphics;2DGraphics;RasterGraphics;
 Keywords=draw;drawing;painting;picture;
 MimeType=image/png;image/jpeg;image/bmp;

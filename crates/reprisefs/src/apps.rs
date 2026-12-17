@@ -447,6 +447,14 @@ fn desktop_actions(text: &str, list: Option<&str>, locales: &[String]) -> Vec<De
         .collect()
 }
 
+/// The icon a Reprise entry wears under Reprise, ahead of `Icon`, which other desktops read.
+pub const OWN_ICON_KEY: &str = "X-Reprise-Icon";
+
+/// The icon an entry wears from its [`OWN_ICON_KEY`] and `Icon` values: the first not empty.
+pub(crate) fn own_icon<'a>(own: Option<&'a str>, icon: Option<&'a str>) -> Option<&'a str> {
+    [own, icon].into_iter().flatten().find(|s| !s.is_empty())
+}
+
 /// [`parse_desktop_any`] on a desktop announcing `desktops`, names in `locales` ([`localized`]),
 /// `installed` saying whether a `TryExec` program is there.
 fn parse_desktop_on(
@@ -486,7 +494,7 @@ fn parse_desktop_on(
         exec_line,
         terminal: get("Terminal") == Some("true"),
         id: id.clone(),
-        icon: get("Icon").filter(|s| !s.is_empty()).map(str::to_string),
+        icon: own_icon(get(OWN_ICON_KEY), get("Icon")).map(str::to_string),
         startup_wm_class: get("StartupWMClass")
             .filter(|s| !s.is_empty())
             .map(str::to_string),

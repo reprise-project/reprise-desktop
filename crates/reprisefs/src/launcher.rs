@@ -88,7 +88,11 @@ impl Launcher {
             comment: crate::apps::localized(&kv, "Comment", locales)
                 .unwrap_or_default()
                 .to_string(),
-            icon: Some(get("Icon")).filter(|i| !i.is_empty()),
+            icon: crate::apps::own_icon(
+                kv.get(crate::apps::OWN_ICON_KEY).map(|v| v.as_ref()),
+                kv.get("Icon").map(|v| v.as_ref()),
+            )
+            .map(str::to_string),
             target_type: "Application".to_string(),
             location: String::new(),
             runs: false,
@@ -263,7 +267,8 @@ pub fn folder_name(path: &Path) -> String {
 /// Edits `text`'s `[Desktop Entry]` group; every other line stays byte for
 /// byte. An empty `Exec` or `URL` edit is dropped: a launcher without one opens
 /// nothing. A `Comment` edit drops the group's `Comment[xx]` lines, which would
-/// otherwise still show in their languages.
+/// otherwise still show in their languages, and an `Icon` edit drops the
+/// [`crate::apps::OWN_ICON_KEY`] line, which would otherwise win over it.
 pub fn with_keys<S: AsRef<str>>(text: &str, edits: &[(Key, S)]) -> String {
     let edits: Vec<(Key, &str)> = edits
         .iter()
@@ -283,6 +288,7 @@ pub fn with_keys<S: AsRef<str>>(text: &str, edits: &[(Key, S)]) -> String {
         format!("{}={value}", k.name())
     };
     let edits_comment = edits.iter().any(|(k, _)| *k == Key::Comment);
+    let edits_icon = edits.iter().any(|(k, _)| *k == Key::Icon);
     let mut out = String::with_capacity(text.len() + 64);
     let mut done = vec![false; edits.len()];
     let mut in_entry = false;
@@ -305,6 +311,9 @@ pub fn with_keys<S: AsRef<str>>(text: &str, edits: &[(Key, S)]) -> String {
         if in_entry && !trimmed.is_empty() && !trimmed.starts_with('#') {
             let key = trimmed.split_once('=').map(|(k, _)| k.trim());
             if key.is_some_and(|k| k.starts_with("Comment[")) && edits_comment {
+                continue;
+            }
+            if key == Some(crate::apps::OWN_ICON_KEY) && edits_icon {
                 continue;
             }
             if let Some(j) = edits.iter().position(|(k, _)| Some(k.name()) == key) {
@@ -522,6 +531,17 @@ Exec=firefox --new-window %u
         );
         let edited = with_keys(FIREFOX, &[(Key::Comment, "Surf")]);
         assert_eq!(Launcher::parse_in(&edited, &de).unwrap().comment, "Surf");
+    }
+
+    #[test]
+    fn change_icon_on_a_copy_with_reprises_own_icon_wears_the_picked_icon() {
+        let copy = "[Desktop Entry]\nType=Application\nName=Paint\nExec=reprise-paint %f\n\
+                    Icon=applications-graphics\nX-Reprise-Icon=reprise-paint\n";
+        let icon = |text: &str| Launcher::parse_in(text, &[]).unwrap().icon;
+        assert_eq!(icon(copy).as_deref(), Some("reprise-paint"));
+        let changed = with_keys(copy, &[(Key::Icon, "picked")]);
+        assert_eq!(icon(&changed).as_deref(), Some("picked"));
+        assert!(!changed.contains("X-Reprise-Icon"), "{changed}");
     }
 
     #[test]
