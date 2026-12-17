@@ -1052,29 +1052,56 @@ fn leftovers_session(env: &SessionEnv, end_processes: bool) -> Option<&str> {
 /// How long a leftover has to exit after SIGTERM before it gets SIGKILL.
 const LEFTOVER_GRACE: std::time::Duration = std::time::Duration::from_secs(5);
 
-/// SIGTERM every process in session `id`'s scope but this one and its ancestors. The display
-/// manager's helper is an ancestor: it sees the compositor exit and ends the session itself, where
-/// terminating the session would kill it first. None when this process is not in that scope.
+/// SIGTERM every process in session `id`'s scope, its sub-cgroups included, but this one and its
+/// ancestors. The display manager's helper is an ancestor: it sees the compositor exit and ends
+/// the session itself, where terminating the session would kill it first. None when this process
+/// is not in that scope.
 fn end_leftovers(id: &str) -> Option<Leftovers> {
     let cgroup = reprisebus::logind::own_cgroup();
     if reprisebus::logind::session_of_cgroup(&cgroup) != Some(id) {
         return None;
     }
     let path = cgroup.lines().find_map(|l| l.strip_prefix("0::"))?;
-    let procs = std::fs::read_to_string(format!("/sys/fs/cgroup{path}/cgroup.procs"));
-    let pids = leftovers(
-        procs
-            .unwrap_or_default()
-            .lines()
-            .filter_map(|l| l.parse().ok()),
-        std::process::id(),
-        parent_of,
-    );
+    let scope = session_scope(path)?;
+    let tree = std::path::PathBuf::from(format!("/sys/fs/cgroup{scope}"));
+    let pids = leftovers(cgroup_tree_procs(&tree), std::process::id(), parent_of);
     log::info!("session {id}: ending the processes left in it: {pids:?}");
     if cfg!(test) {
         return None;
     }
-    Some(Leftovers::term(pids, path, LEFTOVER_GRACE))
+    Some(Leftovers::term(pids, scope, LEFTOVER_GRACE))
+}
+
+/// The `session-<id>.scope` cgroup that cgroup `path` is or lies below, as
+/// [`reprisebus::logind::session_of_cgroup`] finds it.
+fn session_scope(path: &str) -> Option<&str> {
+    let mut end = 0;
+    for c in path.split('/') {
+        end += c.len();
+        if !c.is_empty() && !c.ends_with(".slice") {
+            return (c.starts_with("session-") && c.ends_with(".scope")).then(|| &path[..end]);
+        }
+        end += 1;
+    }
+    None
+}
+
+/// The pids in the `cgroup.procs` of cgroup directory `dir` and of every cgroup below it.
+fn cgroup_tree_procs(dir: &std::path::Path) -> Vec<u32> {
+    let procs = std::fs::read_to_string(dir.join("cgroup.procs")).unwrap_or_default();
+    let mut pids: Vec<u32> = procs.lines().filter_map(|l| l.parse().ok()).collect();
+    for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        if e.file_type().is_ok_and(|t| t.is_dir()) {
+            pids.extend(cgroup_tree_procs(&e.path()));
+        }
+    }
+    pids
+}
+
+/// Whether cgroup `path` is `scope` or lies below it.
+fn within_cgroup(path: &str, scope: &str) -> bool {
+    path.strip_prefix(scope)
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
 }
 
 /// The leftovers sent SIGTERM, held by pidfd so a later SIGKILL cannot reach a reused pid.
@@ -1084,14 +1111,15 @@ pub struct Leftovers {
 }
 
 impl Leftovers {
-    /// SIGTERM each of `pids` whose cgroup is `scope`. The pidfd is opened before `/proc` is read
+    /// SIGTERM each of `pids` whose cgroup is `scope` or below it. The pidfd is opened before `/proc` is read
     /// and the signal goes through it, so a pid reused in between fails the signal.
     fn term(pids: Vec<u32>, scope: &str, grace: std::time::Duration) -> Self {
         let fds = (pids.into_iter())
             .filter_map(|pid| {
                 let fd = crate::hang::process_pidfd(i32::try_from(pid).ok()?).ok()?;
                 let cgroup = std::fs::read_to_string(format!("/proc/{pid}/cgroup")).ok()?;
-                (cgroup.lines().find_map(|l| l.strip_prefix("0::")) == Some(scope)).then_some(())?;
+                let path = cgroup.lines().find_map(|l| l.strip_prefix("0::"))?;
+                within_cgroup(path, scope).then_some(())?;
                 crate::screenrecord::signal(&fd, libc::SIGTERM).ok()?;
                 Some(fd)
             })
@@ -2633,6 +2661,48 @@ mod tests {
         let _ = other.kill();
         let _ = other.wait();
         assert_eq!(ended, None, "a process in another cgroup keeps running");
+    }
+
+    #[test]
+    fn a_leftover_in_a_sub_cgroup_of_the_scope_is_signalled() {
+        let mut below = sleeper(false);
+        let own = own_scope();
+        let (scope, _) = own.rsplit_once('/').expect("a cgroup below the root");
+        Leftovers::term(vec![below.id()], scope, std::time::Duration::ZERO).finish();
+        let ended = ended_by(&mut below, std::time::Duration::from_secs(5));
+        let _ = below.kill();
+        let _ = below.wait();
+        assert_eq!(ended, Some(libc::SIGTERM));
+        assert!(!within_cgroup(
+            "/u.slice/session-3.scope2",
+            "/u.slice/session-3.scope"
+        ));
+    }
+
+    #[test]
+    fn the_sweep_reads_every_cgroup_below_the_session_scope() {
+        let path = "/user.slice/user-1000.slice/session-3.scope/payload";
+        assert_eq!(
+            session_scope(path),
+            Some("/user.slice/user-1000.slice/session-3.scope")
+        );
+        let app = "/user.slice/user-1000.slice/user@1000.service/app.slice/x.scope";
+        assert_eq!(session_scope(app), None);
+        let root = std::env::temp_dir().join(format!("reprise-cgroup-tree-{}", std::process::id()));
+        for (dir, procs) in [
+            ("", "10\n"),
+            ("payload", "20\n"),
+            ("sibling", "30\n31\n"),
+            ("sibling/deeper", "40\n"),
+        ] {
+            let at = root.join(dir);
+            std::fs::create_dir_all(&at).unwrap();
+            std::fs::write(at.join("cgroup.procs"), procs).unwrap();
+        }
+        let mut pids = cgroup_tree_procs(&root);
+        let _ = std::fs::remove_dir_all(&root);
+        pids.sort_unstable();
+        assert_eq!(pids, [10, 20, 30, 31, 40]);
     }
 
     /// `end_processes = false` leaves the login session and the app scopes
