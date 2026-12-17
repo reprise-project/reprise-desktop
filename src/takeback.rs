@@ -66,6 +66,8 @@ pub fn take_back(
     if w.gives_way(to) {
         return Outcome::Stays;
     }
+    // Another session keeps the user manager only through its display: with no WAYLAND_DISPLAY
+    // yet this one stops deferring, as staying could leave two deferring sessions with no owner.
     let foreign = manager.filter(|d| *d != env.wayland_display);
     if foreign.is_some_and(|d| w.accepts(d)) {
         return Outcome::Stays;
@@ -194,12 +196,7 @@ struct Live {
 
 impl World for Live {
     fn gives_way(&self, to: GivesWay) -> bool {
-        match to {
-            GivesWay::LoginManager => crate::spawn::login_manager_session_runs_reprise(),
-            GivesWay::LoginManagerOrOlder => {
-                crate::spawn::login_manager_or_older_session_runs_reprise()
-            }
-        }
+        crate::spawn::session_runs_reprise_given_way_to(to)
     }
 
     fn accepts(&self, display: &str) -> bool {
