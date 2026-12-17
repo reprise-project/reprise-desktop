@@ -1171,3 +1171,66 @@ fn a_client_move_of_a_window_the_press_missed_grabs_where_the_pointer_is() {
         "b moves only as far as the pointer did after its move began"
     );
 }
+
+#[test]
+fn a_client_move_of_a_window_its_client_moved_since_the_press_grabs_where_the_pointer_is() {
+    let mut h = crate::harness::Harness::new();
+    h.output("TEST-1", 1024, 768);
+    let mut c = h.connect();
+    let a = h.map_toplevel(&mut c, "a", 300, 200);
+    h.state.move_to(a.id, 100, 100);
+    h.dispatch();
+    h.pointer_to(250.0, 200.0);
+    h.button(BTN_LEFT, true);
+    h.state.move_to(a.id, 180, 100);
+    h.pointer_to(258.0, 200.0);
+    h.roundtrip(&mut c);
+    let seat = c.seat().clone();
+    c.side.shells[a.shell]
+        .toplevel
+        ._move(&seat, c.side.button_serial);
+    h.roundtrip(&mut c);
+    h.pointer_to(398.0, 200.0);
+    h.state.settle_moves();
+    h.button(BTN_LEFT, false);
+    let r = h.state.win(a.id).expect("window").frame_rect();
+    assert_eq!(
+        (r.x, r.y),
+        (320, 100),
+        "the window moves only as far as the pointer did after its move began"
+    );
+}
+
+#[test]
+fn a_client_move_of_a_maximized_window_restores_it_under_the_pointer_where_the_restore_grabs() {
+    let mut h = crate::harness::Harness::new();
+    let out = h.output("TEST-1", 1024, 768);
+    let mut c = h.connect();
+    let a = h.map_toplevel(&mut c, "a", 300, 200);
+    h.state.move_to(a.id, 100, 100);
+    h.state.set_maximized(a.id, true);
+    h.roundtrip(&mut c);
+    let work = h.state.usable_area(Some(&out));
+    let press = (f64::from(work.x + work.width / 2), f64::from(work.y + 40));
+    h.pointer_to(press.0, press.1);
+    h.button(BTN_LEFT, true);
+    h.pointer_to(press.0 + 8.0, press.1);
+    h.roundtrip(&mut c);
+    let seat = c.seat().clone();
+    c.side.shells[a.shell]
+        .toplevel
+        ._move(&seat, c.side.button_serial);
+    h.roundtrip(&mut c);
+    h.pointer_to(press.0 + 148.0, press.1);
+    h.state.settle_moves();
+    h.roundtrip(&mut c);
+    let w = h.state.win(a.id).expect("window");
+    assert!(!w.maximized, "the drag restored it");
+    let r = w.frame_rect();
+    h.button(BTN_LEFT, false);
+    assert_eq!(
+        (press.0 as i32 + 148 - r.x, press.1 as i32 - r.y),
+        (r.width / 2, 40),
+        "the pointer holds the restored frame halfway along and as deep as the press"
+    );
+}

@@ -153,6 +153,13 @@ impl State {
     ) -> Option<(f64, f64)> {
         let win = self.win(w)?;
         let cur = win.frame_rect();
+        // An X11 client drawing its own shadow drops it maximized or full screen: the grab is
+        // taken on the frame it shows before and after.
+        let shadow = win.client_shadow;
+        let shown = match win.maximized || win.fullscreen {
+            true => cur,
+            false => win.shown_frame(cur),
+        };
         let r = if win.maximized || win.fullscreen {
             let saved = if win.maximized {
                 win.saved
@@ -169,7 +176,9 @@ impl State {
         } else {
             self.win_mut(w)?.snapped.take()?
         };
-        let (gx, gy) = crate::snap::drag_out_grab(cur, r, press);
+        let r_shown = self.win(w)?.shown_frame(r);
+        let (gx, gy) = crate::snap::drag_out_grab(shown, r_shown, press);
+        let (gx, gy) = (gx + f64::from(shadow.left), gy + f64::from(shadow.top));
         let x = self.drawn_out_x((cx - gx) as i32, r.width, (cx, cy));
         let m = &self.config.theme.metrics;
         let chrome = self.win(w)?.chrome();
