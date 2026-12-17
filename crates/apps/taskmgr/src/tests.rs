@@ -2651,6 +2651,95 @@ fn a_services_list_whose_rows_came_after_the_window_sized_has_no_horizontal_bar(
     assert!(lay.hscroll.is_none(), "the columns fit beside the bar");
 }
 
+/// Services with one unit whose name runs past Name's own width, and Name's width that shows it
+/// whole.
+fn long_unit_mgr(ctx: &mut Ctx) -> (TaskMgr, i32) {
+    let mut t = loaded(ctx);
+    open(&mut t, ctx, Page::Services);
+    let mut rows = service_rows();
+    rows.push(service(
+        "app-org.reprise.RemoteDesktop@autostart.service",
+        Manager::User,
+        services::Status::Running,
+        services::Startup::Automatic,
+    ));
+    list_services(&mut t, ctx, rows, true);
+    pages::follow_form(&mut t, ctx);
+    let (px, u) = (ctx.theme.fonts.size_px, ctx.theme.controls().text);
+    let whole = listview::cells_width(&t.svc.list.view.rows, 0, &ctx.text, px, u);
+    assert!(
+        whole > SvcCol::Name.width(),
+        "the name runs past 150: {whole}"
+    );
+    (t, whole)
+}
+
+fn svc_widths(t: &TaskMgr) -> Vec<i32> {
+    t.svc.list.view.columns.iter().map(|c| c.width).collect()
+}
+
+#[test]
+fn services_name_shows_a_long_unit_whole_where_the_list_has_room() {
+    let mut ctx = ctx();
+    ctx.size = (640, 500);
+    let (mut t, whole) = long_unit_mgr(&mut ctx);
+    let narrow = svc_widths(&t);
+    assert_eq!(
+        narrow[1],
+        SvcCol::Description.width(),
+        "Description keeps its own width: {narrow:?}"
+    );
+    assert!(
+        narrow[0] > SvcCol::Name.width() && narrow[0] < whole,
+        "Name takes the room past it: {narrow:?}"
+    );
+    ctx.size = (1900, 1000);
+    t.event(MAIN, Event::Resized, &mut ctx);
+    pages::follow_form(&mut t, &ctx);
+    let wide = svc_widths(&t);
+    assert_eq!(wide[0], whole, "Name shows the long unit whole: {wide:?}");
+    assert!(wide[1] > 1000, "Description takes the rest: {wide:?}");
+    assert_eq!(wide[2..], narrow[2..], "the rest keep their widths");
+    let r = pages::layout(&t, &ctx).svc_list;
+    assert!(t.svc.list.layout(r, &ctx).hscroll.is_none());
+    ctx.size = (640, 500);
+    t.event(MAIN, Event::Resized, &mut ctx);
+    pages::follow_form(&mut t, &ctx);
+    assert_eq!(
+        svc_widths(&t),
+        narrow,
+        "a smaller window takes Name's room back"
+    );
+}
+
+#[test]
+fn services_name_the_user_sized_keeps_its_width_through_rereads_and_resizes() {
+    let mut ctx = ctx();
+    ctx.size = (1900, 1000);
+    let (mut t, whole) = long_unit_mgr(&mut ctx);
+    assert_eq!(svc_widths(&t)[0], whole);
+    let r = pages::layout(&t, &ctx).svc_list;
+    let l = t.svc.list.layout(r, &ctx);
+    let (edge, y) = (
+        l.header.x + l.col_w(&t.svc.list.view.columns[0]),
+        l.header.y + 4,
+    );
+    press_at(&mut t, &mut ctx, (edge, y));
+    t.event(
+        MAIN,
+        Event::Pointer(PointerInput::Motion { x: edge - 60, y }),
+        &mut ctx,
+    );
+    click_release(&mut t, &mut ctx, (edge - 60, y));
+    pages::follow_form(&mut t, &ctx);
+    let dragged = svc_widths(&t)[0];
+    assert_eq!(dragged, whole - 60, "the drag holds");
+    list_services(&mut t, &mut ctx, service_rows(), true);
+    t.event(MAIN, Event::Resized, &mut ctx);
+    pages::follow_form(&mut t, &ctx);
+    assert_eq!(svc_widths(&t)[0], dragged, "a reread and a resize keep it");
+}
+
 #[test]
 fn a_wider_window_widens_only_the_column_a_person_reads_on_every_list() {
     let mut ctx = ctx();
