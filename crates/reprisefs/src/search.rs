@@ -209,32 +209,39 @@ fn glob_of(text: &str) -> String {
     out
 }
 
-/// The scripts whose accented letters [`word_regex`] spells out: Latin, Greek and Cyrillic.
-const FOLDED_BLOCKS: [std::ops::RangeInclusive<char>; 3] = [
-    '\u{c0}'..='\u{24f}',
-    '\u{370}'..='\u{4ff}',
-    '\u{1e00}'..='\u{1fff}',
-];
+/// The chars [`word_regex`] spells out: every one past ASCII with a canonical or compatibility
+/// decomposition lies below U+30000.
+const FOLDED: std::ops::RangeInclusive<char> = '\u{80}'..='\u{2ffff}';
 
-/// For each letter [`fold`] gives, the other letters of [`FOLDED_BLOCKS`] it gives it for.
-fn variants() -> &'static rustc_hash::FxHashMap<char, String> {
-    static TABLE: std::sync::OnceLock<rustc_hash::FxHashMap<char, String>> =
-        std::sync::OnceLock::new();
-    TABLE.get_or_init(|| {
-        let mut table = rustc_hash::FxHashMap::<char, String>::default();
-        for c in FOLDED_BLOCKS.into_iter().flatten() {
-            let mut f = fold_char(c);
-            if let (Some(base), None) = (f.next(), f.next())
-                && base != c
-            {
-                table.entry(base).or_default().push(c);
+/// The chars of [`FOLDED`] by what [`fold`] gives for them.
+struct Folds {
+    /// For each char, the others folded to it alone ("２" and "₂" for "2").
+    letters: rustc_hash::FxHashMap<char, String>,
+    /// For each run of two or more chars, the chars folded to it ("ss" for ß and ẞ).
+    runs: Vec<(Vec<char>, String)>,
+}
+
+fn folds() -> &'static Folds {
+    static FOLDS: std::sync::OnceLock<Folds> = std::sync::OnceLock::new();
+    FOLDS.get_or_init(|| {
+        let mut letters = rustc_hash::FxHashMap::<char, String>::default();
+        let mut runs = std::collections::BTreeMap::<Vec<char>, String>::new();
+        let mut f = Vec::new();
+        for c in FOLDED {
+            f.clear();
+            f.extend(fold_char(c));
+            match f[..] {
+                [base] if base != c => letters.entry(base).or_default().push(c),
+                [_, _, ..] => runs.entry(f.clone()).or_default().push(c),
+                _ => {}
             }
         }
-        table
+        let runs = runs.into_iter().collect();
+        Folds { letters, runs }
     })
 }
 
-/// The accents a letter of [`FOLDED_BLOCKS`] decomposes into, as a regex. glibc refuses a range
+/// The accents a letter of [`FOLDED`] decomposes into, as a regex. glibc refuses a range
 /// of the other [`reprisekit::names::ACCENTS`] blocks in a bracket.
 const DECOMPOSED_ACCENTS: &str = "[\u{300}-\u{36f}]*";
 
@@ -266,10 +273,12 @@ fn pattern(q: &Query) -> Pattern {
         return Pattern::Glob(glob_of(&q.text));
     }
     let words = q.text.split_whitespace();
-    let table = variants();
     let plain = |w: &str| {
         let f = fold(w);
-        f == w.to_lowercase() && !f.chars().any(|c| table.contains_key(&c))
+        let letters: Vec<char> = f.chars().collect();
+        f == w.to_lowercase()
+            && !letters.iter().any(|c| folds().letters.contains_key(c))
+            && (0..letters.len()).all(|i| runs_at(&letters, i).next().is_none())
     };
     match q.filter.case_sensitive || words.clone().all(plain) {
         true => Pattern::Words(words.map(str::to_string).collect()),
@@ -277,34 +286,79 @@ fn pattern(q: &Query) -> Pattern {
     }
 }
 
-/// `word` [`fold`]ed, as a regex both fd and plocate's POSIX extended syntax read: each letter
-/// that may carry accents a class of its accented forms, then any accents a decomposed name
-/// spells apart. A Cyrillic letter of its own (й) also matches its decomposed spelling.
+/// `word` [`fold`]ed, as a regex fd and plocate's POSIX extended syntax both read, matching
+/// every name that folds to it ([`letter_regex`], [`spellings`]).
 fn word_regex(word: &str) -> String {
-    let table = variants();
-    let mut out = Vec::new();
-    let mut buf = [0; 4];
-    for c in fold(word).chars() {
-        let others = table.get(&c);
-        let parts = own_letter_parts(c);
-        if others.is_none() && parts.is_none() {
-            regex_escape(&mut out, c.encode_utf8(&mut buf).as_bytes());
-            continue;
+    let word: Vec<char> = fold(word).chars().collect();
+    let mut out = String::new();
+    let mut i = 0;
+    while i < word.len() {
+        let mut end = i + 1;
+        let mut j = i;
+        while j < end {
+            end = (runs_at(&word, j).map(|(n, _)| j + n)).fold(end, usize::max);
+            j += 1;
         }
-        if parts.is_some() {
-            out.push(b'(');
+        match &spellings(&word[i..end])[..] {
+            [one] => out.push_str(one),
+            ways => out.push_str(&format!("({})", ways.join("|"))),
         }
-        out.push(b'[');
-        out.extend_from_slice(c.encode_utf8(&mut buf).as_bytes());
-        out.extend_from_slice(others.map_or("", String::as_str).as_bytes());
-        out.push(b']');
-        if let Some((base, mark)) = parts {
-            let spelled: String = (std::iter::once(base).chain(base.to_uppercase())).collect();
-            out.extend_from_slice(format!("|[{spelled}]{mark})").as_bytes());
-        }
-        out.extend_from_slice(DECOMPOSED_ACCENTS.as_bytes());
+        i = end;
     }
-    String::from_utf8(out).expect("escaping adds only ASCII")
+    out
+}
+
+/// The most spellings [`spellings`] gives for one stretch of overlapping runs ("sss"). Past it
+/// the spellings with a run near the stretch's start are dropped, so those names go unfound.
+const MAX_SPELLINGS: usize = 16;
+
+/// The regexes for each way to spell `word`: letter by letter first, then with each run that
+/// fits as the one char folded to it (ß for "ss"). Past [`MAX_SPELLINGS`] the rest are dropped.
+fn spellings(word: &[char]) -> Vec<String> {
+    let mut from = vec![Vec::new(); word.len() + 1];
+    from[word.len()] = vec![String::new()];
+    for i in (0..word.len()).rev() {
+        let letter = letter_regex(word[i]);
+        let mut ways: Vec<String> = from[i + 1].iter().map(|r| format!("{letter}{r}")).collect();
+        for (n, letters) in runs_at(word, i) {
+            let run = format!("[{letters}]{DECOMPOSED_ACCENTS}");
+            ways.extend(from[i + n].iter().map(|r| format!("{run}{r}")));
+        }
+        ways.truncate(MAX_SPELLINGS);
+        from[i] = ways;
+    }
+    from.swap_remove(0)
+}
+
+/// The runs of [`Folds::runs`] `word` has at `i`: each run's length and the letters folded to it.
+fn runs_at(word: &[char], i: usize) -> impl Iterator<Item = (usize, &'static str)> + '_ {
+    (folds().runs.iter())
+        .filter(move |(run, _)| word[i..].starts_with(run))
+        .map(|(run, letters)| (run.len(), letters.as_str()))
+}
+
+/// A char of a [`word_regex`]: the char or any other folded to it, then any accents. A Cyrillic
+/// letter of its own (й) also matches its decomposed spelling.
+fn letter_regex(c: char) -> String {
+    let mut escaped = Vec::new();
+    regex_escape(&mut escaped, c.encode_utf8(&mut [0; 4]).as_bytes());
+    let escaped = String::from_utf8(escaped).expect("escaping adds only ASCII");
+    let others = folds().letters.get(&c).map_or("", String::as_str);
+    if let Some((base, mark)) = own_letter_parts(c) {
+        let spelled: String = (std::iter::once(base).chain(base.to_uppercase())).collect();
+        return format!("([{c}{others}]|[{spelled}]{mark}){DECOMPOSED_ACCENTS}");
+    }
+    if others.is_empty() {
+        return escaped;
+    }
+    // An ASCII mark (`^`, `]`, `\`, `-`) means something inside a bracket.
+    if c.is_ascii() && !c.is_ascii_alphanumeric() {
+        let all: Vec<String> = (std::iter::once(escaped))
+            .chain(others.chars().map(String::from))
+            .collect();
+        return format!("({}){DECOMPOSED_ACCENTS}", all.join("|"));
+    }
+    format!("[{c}{others}]{DECOMPOSED_ACCENTS}")
 }
 
 pub(crate) fn which(name: &str) -> Option<PathBuf> {
@@ -1028,11 +1082,11 @@ mod tests {
 
     #[test]
     fn fd_walks_the_root_with_a_literal_case_blind_name_match() {
-        let digits = Query {
-            text: "2024".into(),
+        let hangul = Query {
+            text: "한국".into(),
             ..q("/home/u", Some(6))
         };
-        let v = argv(&Engine::Fd("/usr/bin/fd".into()), &digits);
+        let v = argv(&Engine::Fd("/usr/bin/fd".into()), &hangul);
         assert_eq!(
             v,
             [
@@ -1046,7 +1100,7 @@ mod tests {
                 "--max-depth",
                 "6",
                 "--",
-                "2024",
+                "한국",
                 "/home/u"
             ]
             .map(OsString::from)
@@ -1418,6 +1472,76 @@ u@h:/ /home/u nfs rw 0 0
     }
 
     #[test]
+    fn a_name_search_finds_letters_folded_to_two_ligatures_and_fullwidth_letters() {
+        let found = |text: &str, name: &str| {
+            let query = Query {
+                text: text.into(),
+                ..q("/home/u", None)
+            };
+            let re = regex::Regex::new(&format!("(?i){}", patterns(text).0)).unwrap();
+            re.is_match(name) && keep(&query, &Path::new("/home/u").join(name))
+        };
+        for (texts, names) in [
+            (
+                &["strasse", "Straße", "STRASSE"][..],
+                &[
+                    "Straße.txt",
+                    "STRAẞE.txt",
+                    "Strasse.txt",
+                    "Hauptstraße 5.odt",
+                ][..],
+            ),
+            (
+                &["aeble", "æble"],
+                &["Æbleskiver.txt", "aeble.txt", "Ǽble.txt"],
+            ),
+            (&["file", "ﬁle"], &["ﬁle.txt", "File.txt", "proﬁle.txt"]),
+            (
+                &["readme"],
+                &["ＲＥＡＤＭＥ.txt", "ｒｅａｄｍｅ", "Readme.md"],
+            ),
+            (&["sss", "sß", "ßs"], &["sss", "sß", "ßs", "ẞS"]),
+        ] {
+            for text in texts {
+                for name in names {
+                    assert!(found(text, name), "{text:?} finds {name:?}");
+                }
+            }
+        }
+        assert!(!found("strase", "Straße.txt"));
+        assert!(!found("ss", "s.txt"));
+    }
+
+    #[test]
+    fn a_name_search_finds_digits_and_marks_written_as_their_compatibility_forms() {
+        let matches = |text: &str, name: &str| {
+            let re = regex::Regex::new(&format!("(?i){}", patterns(text).0)).unwrap();
+            re.is_match(name)
+        };
+        for (text, name) in [
+            ("CO₂", "CO₂ report.pdf"),
+            ("co2", "CO₂ report.pdf"),
+            ("２０２４", "２０２４年.txt"),
+            ("2024", "２０２４年.txt"),
+            ("Song™", "Song™.mp3"),
+            ("songtm", "Song™.mp3"),
+            ("a^b", "a＾b"),
+            ("a^b", "a^b"),
+            ("[x]", "［x］"),
+            ("[x]", "[x]"),
+            ("a\\b", "a＼b"),
+            ("a\\b", "a\\b"),
+            ("a-b", "a－b"),
+            ("a-b", "a-b"),
+        ] {
+            assert!(matches(text, name), "{text:?} finds {name:?}");
+        }
+        assert!(!matches("a^b", "ab"));
+        assert!(!matches("[x]", "x"));
+        assert!(!matches("a-b", "a_b"));
+    }
+
+    #[test]
     fn a_name_search_finds_accented_names_from_bare_letters_unless_it_matches_case() {
         let matches = |re: &str, name: &str| regex::Regex::new(re).unwrap().is_match(name);
         let (fd, plocate, folder) = patterns("odegaard");
@@ -1454,12 +1578,12 @@ u@h:/ /home/u nfs rw 0 0
         };
         let fd = argv(&Engine::Fd("fd".into()), &words);
         let end = fd.len();
-        assert_eq!(fd[end - 4], "--and=2");
+        assert_eq!(fd[end - 4], format!("--and={}", word_regex("2")).as_str());
         assert_eq!(fd[end - 2], word_regex("odegaard").as_str());
         let plocate = plocate_argv(Path::new("plocate"), &words, true);
         assert_eq!(
             plocate[5..],
-            [word_regex("odegaard"), "2".into()].map(OsString::from)
+            [word_regex("odegaard"), word_regex("2")].map(OsString::from)
         );
         let mut exact = Query {
             text: "Mrs 2".into(),
