@@ -421,6 +421,7 @@ mod tests {
             takes_writes: false,
             has_password: false,
             allow_launching: false,
+            folder_sized: false,
             trashed: None,
             shortcut: None,
         };
@@ -470,6 +471,7 @@ mod tests {
             takes_writes: false,
             has_password: false,
             allow_launching: false,
+            folder_sized: false,
             trashed: None,
             shortcut: None,
         };
@@ -504,6 +506,7 @@ mod tests {
             takes_writes: false,
             has_password: false,
             allow_launching: false,
+            folder_sized: false,
             trashed: None,
             shortcut: None,
         };
@@ -533,6 +536,7 @@ mod tests {
             takes_writes: false,
             has_password: false,
             allow_launching: false,
+            folder_sized: false,
             trashed: None,
             shortcut: None,
         };
@@ -565,6 +569,7 @@ mod tests {
             takes_writes: false,
             has_password: false,
             allow_launching: false,
+            folder_sized: false,
             trashed: None,
             shortcut: None,
         };

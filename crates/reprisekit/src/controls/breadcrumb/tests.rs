@@ -12,11 +12,11 @@ fn stub() -> TextRenderer {
 }
 
 #[test]
-fn the_picture_buttons_have_tips_and_a_crumb_none() {
-    assert_eq!(tip(Hit::Refresh).as_deref(), Some("Refresh"));
-    assert_eq!(tip(Hit::History).as_deref(), Some("Previous Locations"));
-    assert_eq!(tip(Hit::Overflow).as_deref(), Some("Earlier Locations"));
-    assert_eq!(tip(Hit::Segment(0)), None);
+fn the_picture_buttons_have_names_and_a_crumb_none() {
+    assert_eq!(name(Hit::Refresh).as_deref(), Some("Refresh"));
+    assert_eq!(name(Hit::History).as_deref(), Some("Previous Locations"));
+    assert_eq!(name(Hit::Overflow).as_deref(), Some("Earlier Locations"));
+    assert_eq!(name(Hit::Segment(0)), None);
 }
 
 fn crumb(label: &str, target: &str) -> Crumb {

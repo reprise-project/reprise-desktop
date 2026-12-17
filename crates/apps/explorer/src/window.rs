@@ -1078,9 +1078,8 @@ pub fn details_text(
                 let when = reprisefs::props::format_pane_time(secs, is_12h);
                 tr!("status-details-text-date-modified-when", when = when)
             });
-            // Folders are never sized.
-            let size =
-                (!it.is_folder()).then(|| tr!("status-details-size", size = short_size(it.size)));
+            let size = crate::place::sized(it)
+                .then(|| tr!("status-details-size", size = short_size(it.size)));
             let groups = match dims {
                 Some((w, h)) => [
                     Some(tr!(
@@ -1106,7 +1105,11 @@ pub fn details_text(
                 ),
                 true,
             ));
-            let bytes: u64 = many.iter().filter(|i| !i.is_folder()).map(|i| i.size).sum();
+            let bytes: u64 = many
+                .iter()
+                .filter(|i| crate::place::sized(i))
+                .map(|i| i.size)
+                .sum();
             out.push((String::new(), false));
             out.push((tr!("status-details-size", size = short_size(bytes)), false));
         }
@@ -1136,7 +1139,7 @@ pub fn infotip_lines(it: &Item, dims: Option<(u32, u32)>, is_12h: bool) -> Vec<S
             when = reprisefs::listing::date_text(secs, is_12h)
         ));
     }
-    if !it.is_folder() {
+    if crate::place::sized(it) {
         lines.push(tr!("status-infotip-size", size = short_size(it.size)));
     }
     lines
@@ -1489,6 +1492,7 @@ mod tests {
             takes_writes: false,
             has_password: false,
             allow_launching: false,
+            folder_sized: false,
             trashed: None,
             shortcut: None,
         }

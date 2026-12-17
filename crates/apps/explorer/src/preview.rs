@@ -242,7 +242,7 @@ impl Explorer {
         Some(Facts {
             name: it.label().to_string(),
             kind: e.kind.clone(),
-            size: (!e.is_folder()).then(|| reprisefs::props::format_size(it.size)),
+            size: crate::place::sized(it).then(|| reprisefs::props::format_size(it.size)),
             modified: e.modified.clone(),
         })
     }

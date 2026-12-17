@@ -209,28 +209,51 @@ fn an_open_recycle_bin_lists_a_drives_trash_once_udisks_reports_it_mounted() {
     assert!(!listed(&ex), "its file goes once the stick unmounts");
 }
 
-/// A folder in the Recycle Bin shows the bytes it holds in the Size column, and the status bar
-/// counts them, for the folder selected and in the bin's total.
+/// A folder in the Recycle Bin shows the bytes it holds in the Size column, the Details pane and
+/// the preview, an empty one 0 bytes, and the status bar counts them, for the folder selected and
+/// in the bin's total.
 #[test]
 fn a_recycled_folder_shows_and_counts_its_size() {
-    use reprisefs::props::short_size;
+    use reprisefs::props::{format_size, short_size};
     let _guard = lock(&TRASH_ENV);
     let home = tempfile::tempdir().expect("a temp dir");
     let _data_home = DataHome::set(home.path());
     let dir = home.path().join("folder");
     std::fs::create_dir_all(dir.join("big/inner")).expect("mkdir");
+    std::fs::create_dir(dir.join("empty")).expect("mkdir");
     std::fs::write(dir.join("big/a"), [0u8; 3000]).expect("write");
     std::fs::write(dir.join("big/inner/b"), [0u8; 2000]).expect("write");
     std::fs::write(dir.join("c.txt"), [0u8; 200]).expect("write");
     let mut ctx = test_ctx();
     let mut ex = crate::tests::test_explorer(Place::Folder(dir.clone()), &mut ctx);
-    ex.delete_now(&[dir.join("big"), dir.join("c.txt")], &[], &mut ctx);
+    let gone = [dir.join("big"), dir.join("empty"), dir.join("c.txt")];
+    ex.delete_now(&gone, &[], &mut ctx);
     ex.finish_puts(&mut ctx);
     ex.run(Command::GoTo(Place::RecycleBin), &mut ctx);
-    let big = (ex.items.iter().position(|it| it.name == "big")).expect("big");
+    let at = |name: &str| (ex.items.iter().position(|it| it.name == name)).expect(name);
+    let (big, empty) = (at("big"), at("empty"));
     let e = &ex.sv.entries[big];
     assert!(e.sized, "the folder's Size cell shows its size");
     assert_eq!(e.size, 5000);
+    let e = &ex.sv.entries[empty];
+    assert!(e.sized, "an empty folder's Size cell shows 0 bytes");
+    assert_eq!(e.size, 0);
+
+    let facts = |i: usize| ex.facts_of(i).expect("facts").size;
+    assert_eq!(facts(big), Some(format_size(5000)), "the preview");
+    assert_eq!(facts(empty), Some(format_size(0)));
+    let details = crate::window::details_text(
+        "Recycle Bin",
+        crate::place::FolderKind::System,
+        &[&ex.items[big]],
+        None,
+        true,
+    );
+    let pane_size = format!("Size: {}", short_size(5000));
+    assert!(
+        details.iter().any(|(line, _)| *line == pane_size),
+        "the Details pane: {details:?}"
+    );
 
     ex.refresh_chrome(&mut ctx);
     assert_eq!(

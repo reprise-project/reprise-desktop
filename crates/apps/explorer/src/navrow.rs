@@ -89,7 +89,7 @@ impl Explorer {
         let field = (self.focus == Focus::Address).then_some(&self.address);
         match navrow::hit(&self.navrow, &sl.navrow(), field, &ctx.text, px, &cm, x, y)? {
             navrow::Hit::Buttons(h) => Some(ChromeTip::Nav(h)),
-            navrow::Hit::Crumbs(h) => breadcrumb::tip(h).map(|_| ChromeTip::Crumbs(h)),
+            navrow::Hit::Crumbs(h) => breadcrumb::name(h).map(|_| ChromeTip::Crumbs(h)),
             _ => None,
         }
     }
@@ -108,7 +108,7 @@ impl Explorer {
                 };
                 Some(navbuttons::tip(h, to.as_deref()))
             }
-            ChromeTip::Crumbs(h) => breadcrumb::tip(h),
+            ChromeTip::Crumbs(h) => breadcrumb::name(h),
             ChromeTip::Command(h) => commandbar::tip(&self.cmdbar, h),
         }
     }
