@@ -430,7 +430,10 @@ pub fn page_shell(mut c: Canvas, theme: &Theme, text: &TextRenderer, with_blue: 
         c.fill_rect(g.client, bcs.window);
         for (i, active) in [true, false].into_iter().enumerate() {
             let x = 350 + i as i32 * 300;
-            let dialog = Chrome::DIALOG;
+            let dialog = Chrome {
+                help: active,
+                ..Chrome::DIALOG
+            };
             let g = FrameGeometry::layout(&blue_theme.metrics, 280, 50, false, dialog)
                 .translated(-x, -(band.y + 134));
             look::draw_dialog_frame(
@@ -447,7 +450,7 @@ pub fn page_shell(mut c: Canvas, theme: &Theme, text: &TextRenderer, with_blue: 
                     icon: None,
                     tabbed: false,
                 },
-                active.then_some(Interaction::Idle),
+                Interaction::Idle,
             );
         }
     }

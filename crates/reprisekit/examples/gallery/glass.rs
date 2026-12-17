@@ -232,7 +232,8 @@ fn render_glass_scale2_buttons(rows: &[reprisekit::glass::Settings]) -> Canvas {
             f.fill_rect(g.client, Color::rgb(0xFF, 0xFF, 0xFF));
             c.blit_over(20 + 420 * i as i32, y, &f);
         }
-        let g = FrameGeometry::layout(&theme.metrics, 180, 10, false, Chrome::DIALOG).scaled(2);
+        let g =
+            FrameGeometry::layout(&theme.metrics, 180, 10, false, Chrome::HELP_DIALOG).scaled(2);
         let mut f = Canvas::new(g.total.0 as u32, g.total.1 as u32);
         look::draw_dialog_frame(
             &mut f,
@@ -240,7 +241,7 @@ fn render_glass_scale2_buttons(rows: &[reprisekit::glass::Settings]) -> Canvas {
             &text,
             &g,
             &state(None, None),
-            Some(Interaction::Hot),
+            Interaction::Hot,
         );
         f.fill_rect(g.client, Color::rgb(0xFF, 0xFF, 0xFF));
         c.blit_over(860, y, &f);
@@ -1070,7 +1071,14 @@ fn render_glass_square_frames() -> Canvas {
             look::draw_frame(&mut f, theme, &text, &caption_text, &g, st);
             f.fill_rect(g.client, Color::rgb(0xFF, 0xFF, 0xFF));
         } else {
-            look::draw_dialog_frame(&mut f, theme, &text, &g, st, help);
+            look::draw_dialog_frame(
+                &mut f,
+                theme,
+                &text,
+                &g,
+                st,
+                help.unwrap_or(Interaction::Idle),
+            );
         }
         c.blit_over(x, y, &f);
     };

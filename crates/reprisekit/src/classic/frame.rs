@@ -372,9 +372,9 @@ mod tests {
                 &mut dlg,
                 &theme,
                 &text,
-                &FrameGeometry::layout(&theme.metrics, 390, 440, false, Chrome::DIALOG),
+                &g,
                 &state,
-                Some(crate::pointer::Interaction::Idle),
+                crate::pointer::Interaction::Idle,
             );
             for y in 0..g.total.1 {
                 for x in 0..g.total.0 {
@@ -407,7 +407,14 @@ mod tests {
             let mut c = Canvas::new(g.total.0 as u32, g.total.1 as u32);
             draw_frame(&mut c, &theme, &text, &g, &state);
             let mut dlg = Canvas::new(g.total.0 as u32, g.total.1 as u32);
-            crate::look::draw_dialog_frame(&mut dlg, &theme, &text, &g, &state, None);
+            crate::look::draw_dialog_frame(
+                &mut dlg,
+                &theme,
+                &text,
+                &g,
+                &state,
+                crate::pointer::Interaction::Idle,
+            );
             for y in 0..g.total.1 {
                 for x in 0..g.total.0 {
                     let want = if g.client.contains(x, y) {

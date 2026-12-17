@@ -857,7 +857,7 @@ pub fn page_blue(mut c: Canvas, theme: &Theme, text: &TextRenderer, with_blue: b
             .enumerate()
         {
             let x = X0 + i as i32 * 220;
-            let g = FrameGeometry::layout(&blue_theme.metrics, 180, 4, false, Chrome::DIALOG)
+            let g = FrameGeometry::layout(&blue_theme.metrics, 180, 4, false, Chrome::HELP_DIALOG)
                 .translated(-x, -y);
             look::draw_dialog_frame(
                 &mut c,
@@ -873,7 +873,7 @@ pub fn page_blue(mut c: Canvas, theme: &Theme, text: &TextRenderer, with_blue: b
                     icon: None,
                     tabbed: false,
                 },
-                Some(how),
+                how,
             );
             state_label(&mut c, x, y + g.total.1 + 2, 100, label);
             caption_h = g.total.1;

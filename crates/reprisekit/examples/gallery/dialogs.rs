@@ -894,7 +894,14 @@ pub fn render_windowed_dialog(scale: i32) -> Canvas {
                 icon: None,
                 tabbed: false,
             };
-            look::draw_dialog_frame(&mut f, &theme, &text, &g, &st, None);
+            look::draw_dialog_frame(
+                &mut f,
+                &theme,
+                &text,
+                &g,
+                &st,
+                reprisekit::pointer::Interaction::Idle,
+            );
             let (x, y) = (10 + col as i32 * cell.0, 10 + row as i32 * cell.1);
             c.blit_over(x * scale, y * scale, &f);
         }
