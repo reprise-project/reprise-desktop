@@ -171,18 +171,23 @@ impl Preview {
     }
 
     /// The preview's own keys, before the buttons get them: Page Down and Page Up turn the
-    /// page, Ctrl+Home and Ctrl+End go to the first and last, Escape closes, and the arrows,
-    /// Home and End pan a page larger than the window.
+    /// page, Home and End (with Ctrl or not) go to the top left of the first and last, End on
+    /// the last to its bottom, Escape closes, and the arrows pan a page larger than the window.
     pub fn key(&mut self, sym: u32, ctrl: bool, lay: &Layout) -> Option<Action> {
         let pan = |pv: &mut Preview, dx: i32, dy: i32| redraw(pv.view.pan(dx, dy, &lay.view));
         let line = imageview::LINE;
-        let page_h = lay.view.device_view().height;
-        if ctrl {
-            return match sym {
-                keysym::HOME | keysym::KP_HOME => Some(redraw(self.go(i32::MIN))),
-                keysym::END | keysym::KP_END => Some(redraw(self.go(i32::MAX))),
-                _ => None,
-            };
+        let (w, h) = lay.view.content;
+        let bottom = h.max(lay.view.device_view().height);
+        let end = |pv: &mut Preview, by: i32| {
+            let turned = pv.go(by);
+            let dy = if by > 0 && !turned { bottom } else { -h };
+            redraw(pv.view.pan(-w, dy, &lay.view) | turned)
+        };
+        match sym {
+            keysym::HOME | keysym::KP_HOME => return Some(end(self, i32::MIN)),
+            keysym::END | keysym::KP_END => return Some(end(self, i32::MAX)),
+            _ if ctrl => return None,
+            _ => {}
         }
         Some(match sym {
             keysym::PAGE_DOWN | keysym::KP_PAGE_DOWN => redraw(self.go(1)),
@@ -192,8 +197,6 @@ impl Preview {
             keysym::UP | keysym::KP_UP => pan(self, 0, -line),
             keysym::RIGHT | keysym::KP_RIGHT => pan(self, line, 0),
             keysym::LEFT | keysym::KP_LEFT => pan(self, -line, 0),
-            keysym::HOME | keysym::KP_HOME => pan(self, 0, -lay.view.content.1),
-            keysym::END | keysym::KP_END => pan(self, 0, lay.view.content.1.max(page_h)),
             _ => return None,
         })
     }
