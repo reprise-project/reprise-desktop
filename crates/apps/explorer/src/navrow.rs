@@ -5,15 +5,25 @@
 //! the Address field's own events.
 
 use crate::commands::{Command, Menu};
-use crate::window::Popup;
+use crate::window::{self, Popup};
 use crate::{Explorer, Focus};
 use repriseapp::{Ctx, Reply};
 use reprisekit::controls::addressbar;
 use reprisekit::controls::breadcrumb;
 use reprisekit::controls::commandbar;
 use reprisekit::controls::menu::MenuItem;
-use reprisekit::controls::{navrow, searchfield};
+use reprisekit::controls::{navbuttons, navrow, searchfield, toolbar};
 use reprisekit::pointer::Shape;
+
+/// A chrome button whose tip names it: on the Standard Buttons toolbar, the nav row or the
+/// command bar.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ChromeTip {
+    Tool(usize),
+    Nav(navbuttons::Hit),
+    Crumbs(breadcrumb::Hit),
+    Command(commandbar::Hit),
+}
 
 impl Explorer {
     /// The nav row's state for a new place: Back and Forward, the crumbs and the search cue.
@@ -53,6 +63,54 @@ impl Explorer {
             self.navrow.crumbs.open_menu,
         ) = (None, None, None);
         true
+    }
+
+    /// The chrome button at `(x, y)` that has a tip.
+    pub(crate) fn chrome_tip_at(
+        &self,
+        x: i32,
+        y: i32,
+        lay: &window::Layout,
+        ctx: &Ctx,
+    ) -> Option<ChromeTip> {
+        let (px, cm) = (ctx.theme.fonts.size_px, ctx.theme.controls());
+        if let Some(r) = lay.toolbar.filter(|r| r.contains(x, y)) {
+            let rects = toolbar::layout(&self.toolbar, &ctx.text, px, r, &cm);
+            // A greyed button names itself too, so `toolbar::hit`, which skips it, does not serve.
+            let i = rects.iter().position(|r| r.contains(x, y))?;
+            return toolbar::name(&self.toolbar, i, &[]).map(|_| ChromeTip::Tool(i));
+        }
+        let sl = self.shell_layout(ctx)?;
+        if sl.command.contains(x, y) {
+            let l = self.cmdbar_layout(sl.command, ctx);
+            let h = commandbar::hit(&self.cmdbar, &l, x, y)?;
+            return commandbar::tip(&self.cmdbar, h).map(|_| ChromeTip::Command(h));
+        }
+        let field = (self.focus == Focus::Address).then_some(&self.address);
+        match navrow::hit(&self.navrow, &sl.navrow(), field, &ctx.text, px, &cm, x, y)? {
+            navrow::Hit::Buttons(h) => Some(ChromeTip::Nav(h)),
+            navrow::Hit::Crumbs(h) => breadcrumb::tip(h).map(|_| ChromeTip::Crumbs(h)),
+            _ => None,
+        }
+    }
+
+    /// The tip of the chrome button `on`; Back and Forward name the place they go to.
+    pub(crate) fn chrome_tip(&self, on: ChromeTip) -> Option<String> {
+        match on {
+            ChromeTip::Tool(i) => toolbar::name(&self.toolbar, i, &[]),
+            ChromeTip::Nav(h) => {
+                let to = match h {
+                    navbuttons::Hit::Back => self.back_rows().into_iter().next().map(|(t, _)| t),
+                    navbuttons::Hit::Forward => {
+                        (self.history.forward_list().first()).map(|p| self.title_of(p))
+                    }
+                    navbuttons::Hit::Recent => None,
+                };
+                Some(navbuttons::tip(h, to.as_deref()))
+            }
+            ChromeTip::Crumbs(h) => breadcrumb::tip(h),
+            ChromeTip::Command(h) => commandbar::tip(&self.cmdbar, h),
+        }
     }
 
     /// A left press at `time` on the nav row or the command bar; `None` off them.

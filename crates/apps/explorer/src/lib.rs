@@ -141,9 +141,10 @@ pub type Hover = repriseapp::tip::Rest<HoverOn>;
 pub enum HoverOn {
     Entry(usize),
     Pane(usize, usize),
+    Chrome(navrow::ChromeTip),
 }
 
-/// Where its top-left goes and what it says. An entry's is the infotip's box; a pane row's the plain tooltip's.
+/// Where its top-left goes and what it says. An entry's is the infotip's box; a pane row's and a chrome button's the plain tooltip's.
 pub struct Tip {
     pub at: (i32, i32),
     pub lines: Vec<String>,

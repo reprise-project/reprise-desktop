@@ -245,6 +245,24 @@ pub fn draw_back(c: &mut Canvas, p: &Paint, r: Rect, state: State) {
     }
 }
 
+/// Button `h`'s accessible name.
+pub fn name(h: Hit) -> String {
+    match h {
+        Hit::Back => tr!("toolbar-back"),
+        Hit::Forward => tr!("toolbar-forward"),
+        Hit::Recent => tr!("navbuttons-recent"),
+    }
+}
+
+/// Button `h`'s tip: its name, or for Back and Forward the place `to` they go to.
+pub fn tip(h: Hit, to: Option<&str>) -> String {
+    match (h, to) {
+        (Hit::Back, Some(place)) => tr!("navbuttons-back-to", place = place),
+        (Hit::Forward, Some(place)) => tr!("navbuttons-forward-to", place = place),
+        _ => name(h),
+    }
+}
+
 /// Back, Forward and Recent Pages as buttons under one toolbar node, which it returns.
 pub fn access(nb: &NavButtons, lay: &Layout, tree: &mut Tree, parent: NodeId) -> NodeId {
     let bar = tree.push(
@@ -252,17 +270,12 @@ pub fn access(nb: &NavButtons, lay: &Layout, tree: &mut Tree, parent: NodeId) ->
         "navigation",
         access::named(Role::Toolbar, lay.frame(), &tr!("navbuttons-bar")),
     );
-    for (h, key, label) in [
-        (Hit::Back, "back", tr!("toolbar-back")),
-        (Hit::Forward, "forward", tr!("toolbar-forward")),
-        (Hit::Recent, "recent", tr!("navbuttons-recent")),
+    for (h, key, r) in [
+        (Hit::Back, "back", lay.back),
+        (Hit::Forward, "forward", lay.forward),
+        (Hit::Recent, "recent", lay.recent),
     ] {
-        let r = match h {
-            Hit::Back => lay.back,
-            Hit::Forward => lay.forward,
-            Hit::Recent => lay.recent,
-        };
-        tree.push(bar, key, access::button(r, &label, nb.enabled(h), false));
+        tree.push(bar, key, access::button(r, &name(h), nb.enabled(h), false));
     }
     bar
 }
@@ -274,6 +287,14 @@ mod tests {
     use crate::pins::fnv;
 
     const ROW: Rect = Rect::new(2, 0, 400, 34);
+
+    #[test]
+    fn back_and_forward_tips_name_the_place_they_go_to() {
+        assert_eq!(tip(Hit::Back, Some("Documents")), "Back to Documents");
+        assert_eq!(tip(Hit::Forward, Some("Music")), "Forward to Music");
+        assert_eq!(tip(Hit::Back, None), "Back");
+        assert_eq!(tip(Hit::Recent, Some("Music")), "Recent Pages");
+    }
 
     fn nav(back: bool, forward: bool) -> NavButtons {
         NavButtons {

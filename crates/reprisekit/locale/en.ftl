@@ -584,6 +584,10 @@ searchfield-clear = Clear
 ## navbuttons
 navbuttons-bar = Navigation
 navbuttons-recent = Recent Pages
+# $place is the folder Back goes to.
+navbuttons-back-to = Back to { $place }
+# $place is the folder Forward goes to.
+navbuttons-forward-to = Forward to { $place }
 
 ## navrow
 navrow-splitter = Resize the search box
