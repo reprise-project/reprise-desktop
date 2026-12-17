@@ -2597,6 +2597,7 @@ impl Explorer {
                     cut: false,
                     hidden: it.hidden,
                     size: it.size,
+                    sized: it.is_folder() && place::sized(it),
                     kind: it.kind.clone(),
                     modified: it
                         .modified

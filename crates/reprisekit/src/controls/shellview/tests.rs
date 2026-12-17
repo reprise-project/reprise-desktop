@@ -849,7 +849,7 @@ fn details_rows_sit_under_the_header() {
     assert_eq!(lay.cells[1].y, lay.cells[0].y + EXPECTED_ROW_H);
 }
 
-/// A folder shows no size and its type is "File Folder"; a shortcut to a folder shows its own size.
+/// A folder shows no size and its type is "File Folder"; a shortcut to a folder and a sized folder show their own size.
 #[test]
 fn a_folder_has_no_size_column() {
     let mut sv = view(0);
@@ -870,12 +870,20 @@ fn a_folder_has_no_size_column() {
             kind: "Shortcut".into(),
             ..Default::default()
         },
+        Entry {
+            name: "Old".into(),
+            is_dir: true,
+            size: 8_893,
+            sized: true,
+            ..Default::default()
+        },
     ];
     use listview::Rows;
     let rows = DetailsRows(&sv.entries, &sv.fields);
     assert_eq!(rows.cell(0, 1), "", "a folder shows no size");
     assert_eq!(rows.cell(0, 2), "File Folder");
     assert_eq!(rows.cell(1, 1), "1 KB", "a shortcut to a folder is sized");
+    assert_eq!(rows.cell(2, 1), "9 KB", "a sized folder shows its size");
 }
 
 /// The Recycle Bin's columns: Name 178, Original Location 180, Date Deleted

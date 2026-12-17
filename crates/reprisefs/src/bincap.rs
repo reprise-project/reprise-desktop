@@ -7,7 +7,7 @@ use reprisekit::tr;
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::ffi::{OsStr, OsString};
 use std::io;
-use std::os::unix::ffi::OsStrExt;
+use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::{Path, PathBuf};
 use toml_edit::{DocumentMut, Item, Table, TableLike, value};
 
@@ -348,6 +348,19 @@ fn held(root: &Path) -> Vec<Held> {
         write_dir_sizes(&bin, root, &kept);
     }
     out
+}
+
+/// The folders in the trash at `root` whose `directorysizes` line is current, with their bytes,
+/// by `files/` name. Nothing is walked or written: a trash operation fills the cache.
+pub fn cached_sizes(root: &Path) -> HashMap<OsString, u64> {
+    let Ok(bin) = BinDir::open(root) else {
+        return HashMap::new();
+    };
+    (read_dir_sizes(&bin).into_iter())
+        .map(|(name, kept)| (OsString::from_vec(name), kept))
+        .filter(|(name, (_, mtime))| info_mtime(root, name) == *mtime)
+        .map(|(name, (size, _))| (name, size))
+        .collect()
 }
 
 /// An item with its deletion date, `i64::MIN` when its record has none.

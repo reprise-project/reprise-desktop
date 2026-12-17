@@ -292,7 +292,7 @@ pub fn sort(sv: &mut ShellView) {
 }
 
 /// `sv.entries` as Details rows through `sv.fields`: a folder's size cell is
-/// empty, a file's is `size_text`.
+/// empty unless [`Entry::sized`], a file's is `size_text`.
 pub struct DetailsRows<'a>(pub &'a [Entry], pub &'a [Field]);
 
 impl listview::Rows for DetailsRows<'_> {
@@ -321,7 +321,7 @@ impl listview::Rows for DetailsRows<'_> {
         match self.1.get(col) {
             Some(Field::Name) => Cow::Borrowed(&e.name),
             Some(Field::Folder) => Cow::Borrowed(&e.folder),
-            Some(Field::Size) if e.is_folder() => Cow::Borrowed(""),
+            Some(Field::Size) if e.is_folder() && !e.sized => Cow::Borrowed(""),
             Some(Field::Size) => Cow::Owned(size_text(e.size)),
             Some(Field::Kind) => Cow::Borrowed(&e.kind),
             Some(Field::Modified) => Cow::Borrowed(&e.modified),

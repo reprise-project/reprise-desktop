@@ -801,9 +801,15 @@ pub fn folder_of(it: &Item) -> Option<&Path> {
     }
 }
 
+/// Whether `it`'s size shows, sorts and counts in the totals: a file's, and a Recycle Bin
+/// folder's once its bin knows it ([`reprisefs::listing::read_bin`]).
+pub fn sized(it: &Item) -> bool {
+    !it.is_folder() || (it.trashed.is_some() && it.size > 0)
+}
+
 /// `items`' indices in the order a column showing `field` puts them. Ascending
 /// lists folders ([`Item::is_folder`]) first, each part by the column's key (kind
-/// case-insensitively, size and dates numerically, a folder's size blank as its cell is, folder
+/// case-insensitively, size and dates numerically, a folder's size as [`sized`] has it, folder
 /// by path), then by name ([`natural_key`]); descending reverses that. The Desktop's rows
 /// ([`Place::of_row`]) lead either way, in the tree's order. Keys are built once per item; Total Size and Free Space read Computer's
 /// drives' `spaces`.
@@ -814,7 +820,7 @@ pub fn sort_order(items: &[Item], field: Field, asc: bool, spaces: &Spaces) -> V
             Field::Folder => {
                 ColumnKey::Folder(folder_of(it).map(Path::to_path_buf).unwrap_or_default())
             }
-            Field::Size => ColumnKey::Size(if it.is_folder() { 0 } else { it.size }),
+            Field::Size => ColumnKey::Size(if sized(it) { it.size } else { 0 }),
             Field::Kind => ColumnKey::Kind(it.kind.to_lowercase()),
             Field::Modified => ColumnKey::Date(it.modified),
             Field::Deleted => ColumnKey::Date(it.trashed.as_ref().and_then(|t| t.deleted)),
