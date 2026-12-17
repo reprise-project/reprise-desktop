@@ -178,28 +178,50 @@ fn client_token_trusted(
 /// the enter, so an input on the menu or the dialog still counts; a move to another client or to
 /// no surface starts a new turn.
 #[derive(Default)]
-pub struct KeyboardTurn(Option<(ClientId, Serial)>);
+pub struct KeyboardTurn {
+    turn: Option<(ClientId, Serial)>,
+    /// The window whose surface the keyboard entered last and that enter, until the keyboard moves
+    /// to any other surface (the window's own menu too).
+    window: Option<(crate::window::WindowId, Serial)>,
+}
 
 impl KeyboardTurn {
-    /// The keyboard entered a surface of `client` on `serial`.
-    pub fn entered(&mut self, client: Option<ClientId>, serial: Option<Serial>) {
+    /// The keyboard entered a surface of `client`, the surface of `window` when it is a window's,
+    /// on `serial`.
+    pub fn entered(
+        &mut self,
+        client: Option<ClientId>,
+        window: Option<crate::window::WindowId>,
+        serial: Option<Serial>,
+    ) {
         match (client, serial) {
-            (Some(c), _) if self.0.as_ref().is_some_and(|(held, _)| *held == c) => {}
-            (Some(c), Some(s)) => self.0 = Some((c, s)),
-            _ => self.0 = None,
+            (Some(c), _) if self.turn.as_ref().is_some_and(|(held, _)| *held == c) => {}
+            (Some(c), Some(s)) => self.turn = Some((c, s)),
+            _ => self.turn = None,
         }
+        self.window = window.zip(serial);
     }
 
     /// The keyboard left every surface.
     pub fn left(&mut self) {
-        self.0 = None;
+        *self = Self::default();
+    }
+
+    /// The keyboard was withheld from its surface: the window's enter no longer counts.
+    pub fn forget_window(&mut self) {
+        self.window = None;
     }
 
     /// The enter that started `client`'s turn, when the turn is its.
-    pub(crate) fn since(&self, client: Option<&ClientId>) -> Option<Serial> {
-        (self.0.as_ref())
+    fn since(&self, client: Option<&ClientId>) -> Option<Serial> {
+        (self.turn.as_ref())
             .filter(|(held, _)| Some(held) == client)
             .map(|(_, s)| *s)
+    }
+
+    /// The enter that gave window `w` the keyboard, while `w`'s surface has it.
+    pub(crate) fn window_since(&self, w: crate::window::WindowId) -> Option<Serial> {
+        (self.window).filter(|&(held, _)| held == w).map(|(_, s)| s)
     }
 }
 

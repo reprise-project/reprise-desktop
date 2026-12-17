@@ -166,7 +166,7 @@ impl State {
         };
         let modes = self.client_letter_modes();
         let withhold = withholds(&modes);
-        let closes = withhold && closes_client_popups(&modes);
+        let closes = withhold && (closes_client_popups(&modes) || self.consent_form_has_keyboard());
         let was_closing = std::mem::replace(&mut self.caret.closing, closes);
         if closes && !was_closing && keyboard.current_focus().is_some() {
             self.handle.insert_idle(crate::xwayland::menus::dismiss);
@@ -180,6 +180,8 @@ impl State {
                     self.ime.vk.im_deactivated();
                 }
                 keyboard.withhold(self, serial);
+                // The restore's enter reaches `focus_changed`; focus moves meanwhile do not.
+                self.keyboard_turn.forget_window();
             } else {
                 // The enter reaches `focus_changed`, as any enter does.
                 keyboard.restore(self, serial);

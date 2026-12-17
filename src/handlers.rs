@@ -218,7 +218,8 @@ impl SeatHandler for State {
     fn focus_changed(&mut self, seat: &Seat<Self>, focused: Option<&WlSurface>) {
         let client = focused.and_then(|s| self.dh.get_client(s.id()).ok());
         let enter = seat.get_keyboard().and_then(|k| k.last_enter());
-        (self.keyboard_turn).entered(client.as_ref().map(|c| c.id()), enter);
+        let window = focused.and_then(|s| self.window_for_surface(s));
+        (self.keyboard_turn).entered(client.as_ref().map(|c| c.id()), window, enter);
         if let Some(c) = &client {
             crate::textinput::peek_text_inputs(self, c);
         }
@@ -234,7 +235,6 @@ impl SeatHandler for State {
         self.follow_keyring_keyboard(focused);
         crate::focusproto::keys_moved(self, focused);
         crate::wake::keyboard_moved(self);
-        let window = focused.and_then(|s| self.window_for_surface(s));
         crate::wake::entered(self, window);
         // Checked once the focus change is done, outside the seat's locks.
         self.insert_idle_woken(|state| state.refresh_constraint());
