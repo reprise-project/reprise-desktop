@@ -67,6 +67,22 @@ impl State {
             });
     }
 
+    /// Arms `client`'s next window to take the keyboard after a drop it took
+    /// ([`mapfocus::Handover`], [`crate::activation::LastPress::drop_taken_by`]).
+    pub(crate) fn note_drop_handover(
+        &mut self,
+        client: &smithay::reexports::wayland_server::Client,
+    ) {
+        self.last_press.took_drop(client.id());
+        self.drop_handover = Some(mapfocus::Handover {
+            client: client_key(client),
+            heir: self.focused,
+            turns: self.turns.count(),
+            at: std::time::Instant::now(),
+            within: crate::activation::PICK_GRACE,
+        });
+    }
+
     /// Notes `w` asked to close from outside it ([`mapfocus::CLOSE_ANSWER`]): its program's answer
     /// may take the keyboard from the focused window, and brings `w` up ([`State::reveal_owners`]).
     pub(crate) fn note_close_asked(&mut self, w: WindowId) {
@@ -463,11 +479,21 @@ impl State {
             |s: &State, w: WindowId| s.win(w).and_then(|x| x.wl_client()).map(|c| client_key(&c));
         let pid = |s: &State, w: WindowId| s.client_pid(w);
         let new_pid = pid(self, w);
-        let reprise = self.dialogs.active || self.bar_shared.keys.is_some() || self.desktop_holds();
+        let typing = self.dialogs.active || self.bar_shared.keys.is_some();
+        let reprise = typing || self.desktop_holds();
         let (key, now) = (client(self, w), std::time::Instant::now());
         let turns = self.turns.count();
         let hands = |h: &mapfocus::Handover| !reprise && h.hands_to(key, self.focused, turns, now);
         let left = self.focus_handover.as_ref().is_some_and(hands);
+        // The desktop's hold does not block it (`typing`, not `reprise`). A sticky note, not a
+        // box of one, still needs a token.
+        let taken = (self.win(w))
+            .filter(|x| !x.is_note() || x.parent_handle().is_some())
+            .and_then(|x| x.wl_client())
+            .is_some_and(|c| self.last_press.drop_taken_by(&c.id()));
+        let dropped = taken
+            && (self.drop_handover.as_ref())
+                .is_some_and(|h| !typing && h.hands_to(key, self.focused, turns, now));
         let answer_key = self.answer_key(w);
         let answers =
             |h: &mapfocus::Handover| !reprise && h.hands_to(answer_key, self.focused, turns, now);
@@ -475,12 +501,15 @@ impl State {
         if left {
             self.focus_handover = None;
         }
+        if dropped {
+            self.drop_handover = None;
+        }
         (self.close_answers)
             .retain(|h| !h.lapsed(now) && !(answer && Some(h.client) == answer_key));
         if answer {
             self.close_answered = Some(w);
         }
-        let handed = left || answer;
+        let handed = left || answer || dropped;
         let (lineage, session) = new_pid.map(mapfocus::lineage).unwrap_or_default();
         let launch = mapfocus::take_recorded_launch(&lineage, session, turns);
         if let Some(win) = self.win_mut(w) {
@@ -1233,6 +1262,74 @@ mod tests {
             Some(editor.id),
             "another program's box maps behind"
         );
+    }
+
+    #[test]
+    fn the_box_a_drop_brings_up_takes_the_keyboard_and_raises_its_window() {
+        let (mut h, _a, mut b, target) = crate::harness::drop_from_a_onto_b();
+        let source = h.state.focused;
+        let mut other = h.connect_as(OTHER);
+        h.map_toplevel(&mut other, "other.app", 300, 200);
+        assert_eq!(
+            h.state.focused, source,
+            "another program's window maps behind"
+        );
+        let warning = h.map_modal(&mut b, "target.app", target, (200, 100));
+        assert_eq!(h.state.focused, Some(warning.id));
+        assert!(
+            (h.state.focus_order).ends_with(&[target.id, warning.id]),
+            "the box comes up with the window it was dropped on: {:?}",
+            h.state.focus_order
+        );
+    }
+
+    #[test]
+    fn a_drops_box_maps_behind_after_a_turn_a_key_elsewhere_or_the_grace() {
+        const KEY_A: u32 = 30;
+        let behind =
+            |moved_on: &dyn Fn(&mut crate::harness::Harness, &mut crate::harness::TestClient),
+             why: &str| {
+                let (mut h, mut a, mut b, target) = crate::harness::drop_from_a_onto_b();
+                let source = h.state.focused;
+                moved_on(&mut h, &mut a);
+                assert_eq!(h.state.focused, source, "the keyboard stays: {why}");
+                h.map_modal(&mut b, "target.app", target, (200, 100));
+                assert_eq!(h.state.focused, source, "the box maps behind: {why}");
+            };
+        behind(&|h, _| h.state.turns.input_to(None), "a turn");
+        behind(
+            &|h, a| {
+                h.key(KEY_A, true);
+                h.key(KEY_A, false);
+                h.roundtrip(a);
+            },
+            "typing on into the source",
+        );
+        behind(
+            &|h, _| {
+                if let Some(handover) = &mut h.state.drop_handover {
+                    handover.at -= crate::activation::PICK_GRACE;
+                }
+            },
+            "past the drop's grace",
+        );
+    }
+
+    #[test]
+    fn an_unanswered_drop_or_a_note_takes_no_keyboard() {
+        let (mut h, _a, mut b, target) = crate::harness::drop_from_a_onto_b_taking(false);
+        let source = h.state.focused;
+        assert!(
+            h.state.drop_handover.is_none(),
+            "a drop the target never answered arms nothing"
+        );
+        h.map_modal(&mut b, "target.app", target, (200, 100));
+        assert_eq!(h.state.focused, source);
+
+        let (mut h, _a, mut b, _target) = crate::harness::drop_from_a_onto_b();
+        let source = h.state.focused;
+        h.map_toplevel(&mut b, crate::mapfocus::NOTE_APP_ID, 200, 180);
+        assert_eq!(h.state.focused, source, "a note needs a token");
     }
 }
 

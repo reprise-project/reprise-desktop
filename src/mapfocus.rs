@@ -1,4 +1,4 @@
-//! Whether a toplevel takes the keyboard when it first maps: when it presents a trusted activation token, belongs to or is owned by the focused window's program, Reprise just started or clicked its program and the user has not turned since, follows its program's window that just left with the keyboard, is one of Reprise's own prompts (a Bluetooth device's, and the key box of a network the user is joining, included), is the prompter's first window while reprise-netagent's grant is armed (5 s at most, ended with its prompt), whichever program asked the prompter for it, and the network program or its agent holds the keyboard ([`KeyringGrant::map`]), is a modal box of a `[focus] prompts` program right after the user's input ([`runs_listed_prompt`], [`PROMPT_INPUT`]), or nothing has focus and the user did not press the desktop since. A sticky note is the exception: it takes the keyboard only with a token, so one restored at login or read late never holds it unasked. Any other window maps behind the focused one, so a background program cannot pop up mid-typing and read the keys.
+//! Whether a toplevel takes the keyboard when it first maps: when it presents a trusted activation token, belongs to or is owned by the focused window's program, Reprise just started or clicked its program and the user has not turned since, follows its program's window that just left with the keyboard, is the next window of the program that took a drop within [`crate::activation::PICK_GRACE`], before the user turned or gave input to another client (the same grace in which that program could already raise its windows with a token it minted), is one of Reprise's own prompts (a Bluetooth device's, and the key box of a network the user is joining, included), is the prompter's first window while reprise-netagent's grant is armed (5 s at most, ended with its prompt), whichever program asked the prompter for it, and the network program or its agent holds the keyboard ([`KeyringGrant::map`]), is a modal box of a `[focus] prompts` program right after the user's input ([`runs_listed_prompt`], [`PROMPT_INPUT`]), or nothing has focus and the user did not press the desktop since. A sticky note is the exception: it takes the keyboard only with a token (or a handover from its own program's window that left with the keyboard or was asked to close), never through a drop, so one restored at login or read late never holds it unasked. Any other window maps behind the focused one, so a background program cannot pop up mid-typing and read the keys.
 //!
 //! A window shown again within 0.5 s of hiding keeps the keyboard and its stacking place while the
 //! keyboard is still on the window it fell to and the user only typed into that window since
@@ -146,9 +146,10 @@ pub const HANDOVER: Duration = Duration::from_secs(1);
 /// its program maps with the keyboard: the save prompt it answers with.
 pub const CLOSE_ANSWER: Duration = Duration::from_secs(5);
 
-/// A window that left while it had the keyboard, or was asked to close from another window
-/// ([`CLOSE_ANSWER`]): its client, the window that holds the keyboard meanwhile (`heir`), the
-/// user's turn count then, when, and for how long its program's next window may take the keyboard.
+/// A program whose window left while it had the keyboard, whose window was asked to close from
+/// another window ([`CLOSE_ANSWER`]), or that took a drop: its Wayland connection (`client`), the
+/// window that holds the keyboard meanwhile (`heir`), the user's turn count then, when, and for
+/// how long its next window may take the keyboard.
 #[derive(Clone, Copy, Debug)]
 pub struct Handover {
     pub client: usize,
@@ -260,7 +261,8 @@ pub struct Arrival<'a> {
     pub launched: bool,
     /// A prompt another program or device asked for ([`is_prompt_window`], [`KeyringGrant::map`]).
     pub prompt: bool,
-    /// Its program's window left with the keyboard a moment ago ([`Handover::hands_to`]).
+    /// Its program's window left with the keyboard, or a drag was dropped on its program, a
+    /// moment ago ([`Handover::hands_to`]).
     pub handed: bool,
     /// A sticky note ([`NOTE_APP_ID`]): a launch alone does not focus it.
     pub note: bool,
