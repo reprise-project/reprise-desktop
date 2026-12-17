@@ -1170,7 +1170,8 @@ impl TaskMgr {
 
     /// Fits each list's filling column, the one a person reads (Name, Image Name, Process,
     /// Description, Full Name), to what the others leave of `ctx`'s list area, never under its
-    /// own width. The other columns keep their widths.
+    /// own width. The other columns keep their widths, but for Services' Name, which fits its
+    /// cells first ([`svcpage::Svc::fit`]).
     fn fit_lists(&mut self, ctx: &Ctx) {
         let lay = pages::layout(self, ctx);
         let r = lay.list_area;
@@ -1179,10 +1180,7 @@ impl TaskMgr {
         if let Some(name) = self.apps.view.columns.first_mut() {
             name.width = name.width.max(NAME_MIN);
         }
-        let (i, own) = self.svc.filler();
-        self.svc.list.fill(i, lay.svc_list, ctx);
-        let fill = &mut self.svc.list.view.columns[i];
-        fill.width = fill.width.max(own);
+        self.svc.fit(lay.svc_list, ctx);
         self.users.list.fill(userpage::FULL_NAME, r, ctx);
         let fill = &mut self.users.list.view.columns[userpage::FULL_NAME];
         fill.width = fill.width.max(userpage::FULL_NAME_W);

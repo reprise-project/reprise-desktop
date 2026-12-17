@@ -12,6 +12,7 @@ use reprisebus::services::{Failed, Manager, Reread, Verb};
 use reprisekit::controls::listview::{self, Column};
 use reprisekit::controls::menu::MenuItem;
 use reprisekit::controls::msgbox::Fields;
+use reprisekit::raster::Rect;
 use reprisekit::tr;
 
 use crate::servicelog::{self, Log};
@@ -49,6 +50,9 @@ pub struct Svc {
     pub post: Option<Post>,
     pub following: bool,
     pub log: Option<Log>,
+    /// Name's width as [`Svc::fit`] last left it, None once the user sized Name (a divider drag,
+    /// Size Column to Fit), which then keeps its width.
+    pub name_fit: Option<i32>,
 }
 
 impl Svc {
@@ -79,6 +83,7 @@ impl Svc {
             post: None,
             following: false,
             log: None,
+            name_fit: Some(SvcCol::Name.width()),
         };
         svc.show_columns();
         svc
@@ -109,6 +114,37 @@ impl Svc {
         desc.map_or((0, SvcCol::Name.width()), |i| {
             (i, SvcCol::Description.width())
         })
+    }
+
+    /// Fits the columns to the list in `r`: Name to its widest cell, up to what leaves the filler
+    /// ([`Svc::filler`]) its own width, unless the user sized Name; the filler then takes the
+    /// rest, never under its own width.
+    pub fn fit(&mut self, r: Rect, ctx: &Ctx) {
+        let (i, own) = self.filler();
+        let name = self.list.view.columns[0].width;
+        if self.name_fit.is_some_and(|w| w != name) {
+            self.name_fit = None;
+        }
+        if i > 0 && self.name_fit.is_some() {
+            let floor = SvcCol::Name.width();
+            self.list.view.columns[0].width = floor;
+            self.list.fill(i, r, ctx);
+            let max = floor + self.list.view.columns[i].width - own;
+            let (px, u) = (ctx.theme.fonts.size_px, ctx.theme.controls().text);
+            (self.list.view).fit_cells(0, &ctx.text, px, u, max);
+        }
+        self.list.fill(i, r, ctx);
+        let fill = &mut self.list.view.columns[i];
+        fill.width = fill.width.max(own);
+        self.keep_name_fit();
+    }
+
+    /// Takes Name's width as the fit's own while the fit still sets it, after code (not the
+    /// user) changed it.
+    pub fn keep_name_fit(&mut self) {
+        if self.name_fit.is_some() {
+            self.name_fit = Some(self.list.view.columns[0].width);
+        }
     }
 }
 
@@ -157,7 +193,8 @@ impl SvcCol {
         }
     }
 
-    /// 100% px; [`Svc::filler`] fills what the others leave.
+    /// 100% px, Name's its least while [`Svc::fit`] fits it to its cells; [`Svc::filler`] fills
+    /// what the others leave.
     pub(crate) fn width(self) -> i32 {
         match self {
             SvcCol::Name => 150,

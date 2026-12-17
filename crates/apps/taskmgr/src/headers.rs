@@ -91,6 +91,9 @@ impl TaskMgr {
                 }
             }
         }
+        if page == Page::Services {
+            self.svc.keep_name_fit();
+        }
         if page == Page::Applications {
             let keep = self.selected_line().map(|l| l.key.clone());
             self.relines(keep, ctx);
