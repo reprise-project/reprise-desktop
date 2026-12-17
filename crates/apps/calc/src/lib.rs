@@ -1,5 +1,6 @@
 //! Calculator: the window around `reprisekit::controls::calculator`, with its menu bar and
-//! the clipboard.
+//! the clipboard. The view picked and the History pane are kept between runs in
+//! `$XDG_STATE_HOME/reprise/calc.toml`.
 
 #[cfg(test)]
 reprisebus::test_session!();
@@ -22,6 +23,8 @@ use reprisekit::raster::{Canvas, Rect};
 use reprisekit::textedit::{EditKey, keysym};
 use reprisekit::theme::Theme;
 use reprisekit::tr;
+use serde::{Deserialize, Serialize};
+use std::path::PathBuf;
 
 mod title {
     pub const EDIT: usize = 0;
@@ -63,9 +66,19 @@ fn menus() -> Vec<(String, Vec<MenuItem>)> {
     ]
 }
 
+/// What Calculator keeps between runs.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+struct Kept {
+    scientific: bool,
+    history: bool,
+}
+
 struct Calculator {
     calc: Calc,
     history: bool,
+    /// The state file and what it holds, once [`Calculator::restore`] read it.
+    kept: Option<(PathBuf, Kept)>,
     form: Form,
     bar: Bar,
     alt_arm: AltArm,
@@ -84,6 +97,7 @@ impl Calculator {
             form: calculator::form(&calc, false),
             calc,
             history: false,
+            kept: None,
             bar: Bar::new(menus()),
             alt_arm: AltArm::default(),
             about: AboutBox::default(),
@@ -93,6 +107,35 @@ impl Calculator {
         };
         c.sync_menus();
         c
+    }
+
+    /// Takes the view and the History pane kept at `path`.
+    fn restore(&mut self, path: PathBuf) {
+        let k: Kept = repriseconf::statefile::load(&path);
+        let mode = if k.scientific {
+            Mode::Scientific
+        } else {
+            Mode::Standard
+        };
+        self.calc.set_mode(mode);
+        self.history = k.history;
+        self.relayout();
+        self.kept = Some((path, k));
+    }
+
+    /// Writes the view and the History pane when they changed since they were last kept: only
+    /// the one that changed, so another Calculator's change to the other stands.
+    fn persist(&mut self) {
+        let now = Kept {
+            scientific: self.calc.mode == Mode::Scientific,
+            history: self.history,
+        };
+        if let Some((path, saved)) = &mut self.kept
+            && *saved != now
+            && repriseconf::statefile::save_changes(path, saved, &now)
+        {
+            *saved = now;
+        }
     }
 
     fn sync_menus(&mut self) {
@@ -170,6 +213,7 @@ impl Calculator {
             (title::VIEW, row::HISTORY) => {
                 self.history = !self.history;
                 self.relayout();
+                self.persist();
                 Reply::redraw()
             }
             (title::HELP, row::ABOUT) => {
@@ -183,6 +227,7 @@ impl Calculator {
     fn set_mode(&mut self, mode: Mode) -> Reply {
         self.calc.set_mode(mode);
         self.relayout();
+        self.persist();
         Reply::redraw()
     }
 
@@ -430,9 +475,12 @@ impl Extended for Calculator {
 pub fn main(_args: Vec<std::ffi::OsString>) {
     reprisebus::journal::init_logger(reprisebus::journal::PROGRAM_FILTER);
     let mut calc = Calculator::new();
+    calc.restore(repriseconf::statefile::path("calc"));
     let forms = repriseapp::start_forms();
     calc.asked = {
-        let (w, h) = forms.text.size(calculator::client(Mode::Standard, false));
+        let (w, h) = forms
+            .text
+            .size(calculator::client(calc.calc.mode, calc.history));
         (w, h + menubar::bar_h(&forms.controls()))
     };
     repriseapp::run(Box::new(calc)).unwrap_or_else(|e| e.exit());

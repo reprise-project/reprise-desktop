@@ -64,7 +64,7 @@ Move selections, Cut/Copy/Paste PNG data, save the selection as its own picture 
 
 ## Calculator
 
-Switch between Standard (immediate execution: `2 + 3 * 4 = 20`) and Scientific (operator precedence and parentheses: `14`) in `View`, displaying 12 significant digits.
+Switch between Standard (immediate execution: `2 + 3 * 4 = 20`) and Scientific (operator precedence and parentheses: `14`) in `View`, displaying 12 significant digits. The view and whether the History pane shows are kept in `$XDG_STATE_HOME/reprise/calc.toml` for the next start.
 
 Keys: digits, `.`, `+ - * /`, `Enter`/`=`, `Escape` (C), `Delete` (CE), `Backspace`, Scientific keys (`^`, `!`, `s`, `n`, `p`), memory (`Ctrl+L` MC, `Ctrl+R` MR, `Ctrl+M` MS, `Ctrl+P` M+, `Ctrl+Q` M-), `Ctrl+C`/`Ctrl+V` and `Ctrl+H` history.
 

@@ -5236,7 +5236,10 @@ dependencies = [
  "log",
  "repriseapp",
  "reprisebus",
+ "repriseconf",
  "reprisekit",
+ "serde",
+ "tempfile",
 ]
 
 [[package]]
