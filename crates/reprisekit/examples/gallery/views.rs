@@ -10,12 +10,12 @@ use reprisekit::theme::{Color, FontConfig};
 use reprisekit::trayart::TrayArt;
 use reprisekit::wallpaper::{self, Position};
 
-/// One picture composed at every position on the monitor, then the Appearance sample of `sample_theme` per interface, Glass's on its own wallpaper in Ruby.
+/// One picture composed at every position on the monitor and spanned over two, then the Appearance sample of `sample_theme` per interface, Glass's on its own wallpaper in Ruby.
 pub fn render_backgrounds() -> Canvas {
     let text = TextRenderer::load(&FontConfig::default());
     let theme = cued(interfaces::classic());
     let px = theme.fonts.size_px;
-    let mut c = Canvas::new(1090, 396);
+    let mut c = Canvas::new(1487, 396);
     c.fill_rect(c.bounds(), theme.colors.button_face);
     // Red left half, white right half, a black band along the top.
     let mut pic = Canvas::new(64, 48);
@@ -37,6 +37,19 @@ pub fn render_backgrounds() -> Canvas {
         items.push(Item::new(
             id,
             Rect::new(10 + 211 * i as i32, 10, 191, 168),
+            Control::Monitor(form::Screen::Picture(screen)),
+        ));
+    }
+    let left = Rect::new(0, 0, sw, sh);
+    let right = Rect::new(sw, 0, sw, sh);
+    for (i, (id, part)) in [("span_left", left), ("span_right", right)]
+        .into_iter()
+        .enumerate()
+    {
+        let screen = wallpaper::spanned(&pic, sw as u32, sh as u32, left.union(&right), part, teal);
+        items.push(Item::new(
+            id,
+            Rect::new(10 + 211 * (5 + i as i32), 10, 191, 168),
             Control::Monitor(form::Screen::Picture(screen)),
         ));
     }

@@ -6,7 +6,8 @@
 //! An output with a picture of its own shows it on every desktop, in place of the desktop's own
 //! picture and the slideshow; the others show the current desktop's. Outputs placing the same file
 //! alike share one decode, and a change carries over the pictures and buffers of the outputs whose
-//! picture stays, so only the outputs that change fade.
+//! picture stays, so only the outputs that change fade. Under Span the outputs showing the same
+//! file share one decode covering their layout box, and each composes its own part of it.
 
 use std::borrow::Cow;
 use std::path::{Path, PathBuf};
@@ -201,14 +202,28 @@ impl Shared {
 }
 
 /// What a desktop entry's still depends on besides the wallpaper's own pictures.
-#[derive(PartialEq)]
+#[derive(Clone, PartialEq)]
 struct StillKey {
     out: Option<Output>,
     size: (u32, u32),
     layout: Rect,
+    /// The box the picture is placed over ([`State::placed_box`]): `layout` but under Span.
+    whole: Rect,
     scale: i32,
     position: Position,
     bg: Color,
+}
+
+impl StillKey {
+    /// `src` composed into the still's size as the output shows it.
+    fn compose(&self, src: &Canvas) -> Canvas {
+        let (w, h) = self.size;
+        if self.position == Position::Span && self.whole != self.layout {
+            return reprisekit::wallpaper::spanned(src, w, h, self.whole, self.layout, self.bg);
+        }
+        let ratio = w as f32 / self.layout.width as f32;
+        crate::wallpaper::compose(src, w, h, self.position, self.bg, ratio)
+    }
 }
 
 impl Wallpaper {
@@ -461,9 +476,29 @@ fn staged_size(p: &Staged) -> (u32, u32) {
 #[derive(Clone, Copy, PartialEq)]
 struct Fit {
     rect: Rect,
+    /// The box the picture is placed over ([`State::placed_box`]): `rect` but under Span.
+    whole: Rect,
     scale: i32,
     position: Position,
     bg: Color,
+}
+
+impl Fit {
+    /// `img` composed for the output's `size` device pixels; `opaque` as in `composed_known`.
+    fn compose<'a>(
+        &self,
+        img: &'a Canvas,
+        size: (u32, u32),
+        opaque: Option<bool>,
+    ) -> Cow<'a, Canvas> {
+        if self.position == Position::Span && self.whole != self.rect {
+            let (w, h) = size;
+            let c = reprisekit::wallpaper::spanned(img, w, h, self.whole, self.rect, self.bg);
+            return Cow::Owned(c);
+        }
+        let (w, h, scale) = (size.0, size.1, self.scale as f32);
+        crate::wallpaper::composed_known(img, w, h, self.position, self.bg, scale, opaque)
+    }
 }
 
 /// A picture's path and what a file is reduced for ([`placing`]).
@@ -473,6 +508,7 @@ type PictureKey = (PathBuf, Option<Position>);
 struct Shown {
     out: Output,
     rect: Rect,
+    whole: Rect,
     scale: i32,
     size: (u32, u32),
     /// Its picture in [`Wallpaper::pictures`]; None for the desktop colour alone.
@@ -959,6 +995,25 @@ impl State {
         placed(w.paths.of(name), self.config.wallpaper.position_for(name))
     }
 
+    /// The layout box `out` places its picture over: under Span the box of every output spanning
+    /// the same picture, else its own.
+    fn placed_box(&self, w: &Wallpaper, out: &Output) -> Rect {
+        let own = self.layout_box(Some(out));
+        let name = out.name();
+        if self.placement(w, &name) != Position::Span {
+            return own;
+        }
+        let path = w.paths.of(&name);
+        (self.own_outputs().iter())
+            .filter(|o| {
+                let n = o.name();
+                w.paths.of(&n) == path && self.placement(w, &n) == Position::Span
+            })
+            .map(|o| self.layout_box(Some(o)))
+            .filter(|r| r.width > 0)
+            .fold(own, |a, b| a.union(&b))
+    }
+
     /// Compose the wallpaper for every output's current size and position; an output whose fit has
     /// not changed keeps its buffer. Each picture an output shows is decoded (or a built-in drawn
     /// at each of its outputs' sizes not yet drawn) once for all of them, and pictures and sizes no
@@ -991,9 +1046,11 @@ impl State {
             let configured = self.config.wallpaper.position_for(&name);
             let key = (w.paths.of(&name)).map(|p| (p.to_path_buf(), placing(p, configured)));
             let position = placed(w.paths.of(&name), configured);
+            let whole = self.placed_box(&w, &out);
             let s = Shown {
                 out,
                 rect,
+                whole,
                 scale,
                 size,
                 picture: None,
@@ -1049,8 +1106,8 @@ impl State {
                             } else {
                                 1
                             };
-                            want.w = want.w.max((s.rect.width * scale) as u32);
-                            want.h = want.h.max((s.rect.height * scale) as u32);
+                            want.w = want.w.max((s.whole.width * scale) as u32);
+                            want.h = want.h.max((s.whole.height * scale) as u32);
                         }
                         let covered = p.image.as_ref().is_some_and(|l| Cut::covers(l.cut, want));
                         if !covered && want.w > 0 && p.loading != Some(want) {
@@ -1069,6 +1126,7 @@ impl State {
             let Shown {
                 out,
                 rect: b,
+                whole,
                 scale,
                 size,
                 picture,
@@ -1104,6 +1162,7 @@ impl State {
             };
             let fit = Fit {
                 rect: b,
+                whole,
                 scale,
                 position,
                 bg,
@@ -1155,15 +1214,7 @@ impl State {
                 continue;
             }
             self.scene.set_position(node.buffer, b.x, b.y);
-            let canvas = crate::wallpaper::composed_known(
-                source,
-                size.0,
-                size.1,
-                position,
-                bg,
-                scale as f32,
-                opaque,
-            );
+            let canvas = fit.compose(source, size, opaque);
             let texture = match staged_of(&p.staged, size) {
                 // Borrowed: the picture is shown as drawn, so what was staged is the canvas.
                 Some(st) if matches!(canvas, Cow::Borrowed(_)) => {
@@ -1219,9 +1270,7 @@ impl State {
     ) {
         let uploads = self.uploads();
         self.spawn_job(move || {
-            let (bg, position, scale) = (fit.bg, fit.position, fit.scale as f32);
-            let canvas =
-                crate::wallpaper::compose(&image.image, size.0, size.1, position, bg, scale);
+            let canvas = fit.compose(&image.image, size, None).into_owned();
             let staged = Staged::new(uploads.as_ref(), &canvas);
             Box::new(move |state: &mut State| {
                 let Some(w) = state.wallpaper.as_mut() else {
@@ -1285,6 +1334,7 @@ impl State {
         let scale = self.draw_scale_at(Some(out));
         let fit = Fit {
             rect: self.layout_box(Some(out)),
+            whole: self.placed_box(w, out),
             scale,
             position: self.placement(w, &out.name()),
             bg: self.config.theme.colors.background,
@@ -1308,16 +1358,14 @@ impl State {
         let name = out.name();
         let position = self.placement(w, &name);
         let source = w.source(&name, position, size)?;
-        (b.width > 0).then(|| {
-            crate::wallpaper::compose(
-                source,
-                size.0,
-                size.1,
-                position,
-                self.config.theme.colors.background,
-                scale as f32,
-            )
-        })
+        let fit = Fit {
+            rect: b,
+            whole: self.placed_box(w, out),
+            scale,
+            position,
+            bg: self.config.theme.colors.background,
+        };
+        (b.width > 0).then(|| fit.compose(source, size, None).into_owned())
     }
 
     /// The wallpaper as `out` shows it, composed into `w` x `h` pixels:
@@ -1335,12 +1383,10 @@ impl State {
         let Some(wp) = self.wallpaper.as_mut() else {
             return Rc::new(fill());
         };
-        let (position, width) = (key.position, key.layout.width);
         let source = wp.still_source(&key, size);
+        let shape = key.clone();
         wp.still(key, |_| match source {
-            Some(src) if width > 0 => {
-                crate::wallpaper::compose(src.canvas(), w, h, position, bg, w as f32 / width as f32)
-            }
+            Some(src) if shape.layout.width > 0 => shape.compose(src.canvas()),
             _ => fill(),
         })
     }
@@ -1358,9 +1404,7 @@ impl State {
             return;
         };
         self.spawn_job(move || {
-            let (w, h) = key.size;
-            let ratio = w as f32 / key.layout.width as f32;
-            let still = crate::wallpaper::compose(src.canvas(), w, h, key.position, key.bg, ratio);
+            let still = key.compose(src.canvas());
             Box::new(move |state: &mut State| {
                 if let Some(wp) = state.wallpaper.as_mut() {
                     wp.land_still(key, size, &src, still);
@@ -1378,10 +1422,15 @@ impl State {
             (Some(wp), None) => placed(wp.paths.all().next(), self.config.wallpaper.position),
             (None, _) => self.config.wallpaper.position,
         };
+        let whole = match (&self.wallpaper, out) {
+            (Some(wp), Some(o)) => self.placed_box(wp, o),
+            _ => b,
+        };
         let key = StillKey {
             out: out.cloned(),
             size: (w.max(1) as u32, h.max(1) as u32),
             layout: b,
+            whole,
             scale,
             position,
             bg: self.config.theme.colors.background,
@@ -1662,6 +1711,7 @@ mod tests {
         let root = scene.root();
         let fit = |width| Fit {
             rect: Rect::new(0, 0, width, 540),
+            whole: Rect::new(0, 0, width, 540),
             scale: 2,
             position: Position::Stretch,
             bg: Color::rgb(0, 0, 0),
@@ -1692,6 +1742,7 @@ mod tests {
                 out: None,
                 size: (160, 90),
                 layout: Rect::new(0, 0, width, 1080),
+                whole: Rect::new(0, 0, width, 1080),
                 scale: 1,
                 position: Position::Stretch,
                 bg: Color::rgb(0, 0, 0),
@@ -1720,6 +1771,7 @@ mod tests {
             out: None,
             size: (160, 90),
             layout: Rect::new(0, 0, 1920, 1080),
+            whole: Rect::new(0, 0, 1920, 1080),
             scale: 1,
             position: Position::Stretch,
             bg: Color::rgb(0, 0, 0),
@@ -1747,6 +1799,7 @@ mod tests {
         let root = scene.root();
         let fit = Fit {
             rect: Rect::new(0, 0, 1920, 1080),
+            whole: Rect::new(0, 0, 1920, 1080),
             scale: 1,
             position: Position::Stretch,
             bg: Color::rgb(0, 0, 0),
@@ -1779,6 +1832,7 @@ mod tests {
         let root = scene.root();
         let fit = |width| Fit {
             rect: Rect::new(0, 0, width, 1080),
+            whole: Rect::new(0, 0, width, 1080),
             scale: 1,
             position: Position::Stretch,
             bg: Color::rgb(0, 0, 0),
@@ -1823,6 +1877,7 @@ mod tests {
         let root = scene.root();
         let fit = |width| Fit {
             rect: Rect::new(0, 0, width, 1080),
+            whole: Rect::new(0, 0, width, 1080),
             scale: 1,
             position: Position::Stretch,
             bg: Color::rgb(0, 0, 0),
@@ -1934,6 +1989,70 @@ mod tests {
             [(Some(Position::Center), true), (Some(Position::Fill), true)],
             "A-1 and B-1 fill from one decode, C-1 centres from its own"
         );
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// The box output `name`'s buffer is composed (or composing) over.
+    fn whole_of(h: &crate::harness::Harness, name: &str) -> Option<Rect> {
+        let w = h.state.wallpaper.as_ref()?;
+        let (_, n) = w.nodes.iter().find(|(o, _)| o.name() == name)?;
+        n.composing.or(n.fit).map(|f| f.whole)
+    }
+
+    #[test]
+    fn span_shows_each_output_its_part_of_one_picture_at_its_own_scale() {
+        use smithay::output::Scale;
+        let dir = std::env::temp_dir().join(format!("reprise-span-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let a = dir.join("wide.png");
+        // 64x20 is the shape of the two 320x200 outputs side by side: red left, blue right.
+        image::RgbaImage::from_fn(64, 20, |x, _| match x < 32 {
+            true => image::Rgba([255, 0, 0, 255]),
+            false => image::Rgba([0, 0, 255, 255]),
+        })
+        .save(&a)
+        .unwrap();
+        let text = format!(
+            "[wallpaper]\nimage = \"{}\"\nposition = \"span\"\n",
+            a.display()
+        );
+        let mut h =
+            crate::harness::Harness::with_config(crate::config::Config::parse(&text).unwrap());
+        h.state.apply_wallpaper_config();
+        h.output("A-1", 320, 200);
+        let b = h.output("B-1", 640, 400);
+        b.change_current_state(None, None, Some(Scale::Integer(2)), None);
+        h.state.update_layout();
+        h.run_for(10);
+        let both = Rect::new(0, 0, 640, 200);
+        assert_eq!(h.state.layout_box(Some(&b)), Rect::new(320, 0, 320, 200));
+        assert_eq!(whole_of(&h, "A-1"), Some(both));
+        assert_eq!(whole_of(&h, "B-1"), Some(both));
+        let w = h.state.wallpaper.as_ref().unwrap();
+        assert_eq!(w.pictures.len(), 1, "one decode for both outputs");
+        let (red, blue) = (0xFFFF_0000, 0xFF00_00FF);
+        assert!(
+            canvas(&h, "A-1").iter().all(|&p| p == red),
+            "A-1 shows the left half"
+        );
+        let right = h.state.wallpaper_canvas(&b, 2).unwrap();
+        assert_eq!((right.width, right.height), (640, 400), "B-1 at scale 2");
+        assert!(
+            right.pixels.iter().all(|&p| p == blue),
+            "B-1 shows the right half"
+        );
+        h.state.scene.remove_output(&b);
+        h.state.output_removed(&b);
+        h.run_for(10);
+        let alone = Rect::new(0, 0, 320, 200);
+        assert_eq!(whole_of(&h, "A-1"), Some(alone), "A-1 alone spans itself");
+        let fill = canvas(&h, "A-1");
+        assert_eq!(
+            fill[100 * 320],
+            red,
+            "fill shows the middle: red on the left"
+        );
+        assert_eq!(fill[100 * 320 + 319], blue, "and blue on the right");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

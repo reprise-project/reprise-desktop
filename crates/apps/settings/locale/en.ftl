@@ -205,6 +205,7 @@ choices-positions-fit = Fit
 choices-positions-stretch = Stretch
 choices-positions-tile = Tile
 choices-positions-center = Center
+choices-positions-span = Span
 # water-styles
 choices-water-styles-calm = Calm
 choices-water-styles-lively = Lively

@@ -145,6 +145,7 @@ interface = "classic"        # classic | blue | glass; an unknown value runs cla
 #                            # flow is night in dark mode), grey, grey-dark, hue-<0..359> and hue-<0..359>-dark. A design alone ("reprise:tarn") is its first variant.
 #                            # A built-in always fills the screen; position does not apply
 # position = "fill"          # fill (cover the screen evenly, cropped) | fit (whole, on the colour) | stretch | tile | center
+#                            # | span (one fill over the box of every screen showing the same picture with span, each screen its part; on one screen, fill)
 # desktops = ["", "reprise:tarn/dusk"]   # each virtual desktop's own picture, entry 1 for desktop 1; "" shows image (or the slideshow)
 #                            # a monitor can have its own picture too: [[outputs]] wallpaper, below
 # slideshow = "~/Pictures/Wallpapers"   # a folder whose pictures take turns in place of image, each fading into the next

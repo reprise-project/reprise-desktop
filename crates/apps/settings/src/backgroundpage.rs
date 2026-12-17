@@ -849,8 +849,8 @@ pub fn follow_use_for(form: &mut Form, s: &Settings, monitors: &[Monitor]) {
     follow_target(form, s, &t);
 }
 
-/// Show for `t` Picture or Slideshow (only all of them takes a slideshow), the position, greyed
-/// while there is no picture file, and the slideshow's controls, greyed without one.
+/// Show `t`'s mode (only all monitors take a slideshow), position and slideshow controls, greying
+/// the position without a picture file, Span for one monitor, and the controls without a slideshow.
 fn follow_target(form: &mut Form, s: &Settings, t: &Target) {
     form.set_enabled(MODE, *t == Target::All);
     let shown = preview(s, t);
@@ -860,6 +860,11 @@ fn follow_target(form: &mut Form, s: &Settings, t: &Target) {
     let has = (!s.wallpaper.is_empty() && builtin(&s.wallpaper).is_none()) || slideshow(&shown);
     form.set_enabled("position_label", has);
     form.set_enabled(POSITION, has);
+    if let Some(Control::Combo(c)) = form.item_mut(POSITION).map(|i| &mut i.control) {
+        for (item, (value, _)) in c.items.iter_mut().zip(POSITIONS) {
+            item.greyed = *value == "span" && matches!(t, Target::Monitor(_));
+        }
+    }
     if let Some(i) = POSITIONS
         .iter()
         .position(|(v, _)| *v == s.wallpaper_position)
@@ -985,6 +990,33 @@ mod tests {
         );
         s.desktops = 1;
         assert_eq!(use_for_rows(&s, &[]), [all_desktops()]);
+    }
+
+    #[test]
+    fn span_is_greyed_while_use_for_picks_one_monitor() {
+        let monitors = ["DP-1", "HDMI-A-1"].map(|n| Monitor {
+            name: n.into(),
+            label: n.into(),
+        });
+        let s = Settings {
+            desktops: 1,
+            wallpaper: "~/w/a.jpg".into(),
+            wallpaper_position: "span".into(),
+            ..Settings::default()
+        };
+        let span = POSITIONS.iter().position(|(v, _)| *v == "span").unwrap();
+        let greyed = |f: &Form| match f.item(POSITION).map(|i| &i.control) {
+            Some(Control::Combo(c)) => c.items[span].greyed,
+            _ => panic!("the Position combo"),
+        };
+        let mut f = page(Area::MIN);
+        follow_use_for(&mut f, &s, &monitors);
+        assert_eq!(f.combo_selected(POSITION), Some(span));
+        assert!(!greyed(&f), "for all monitors");
+        f.set_combo(USE_FOR, 2);
+        follow_use_for(&mut f, &s, &monitors);
+        assert!(greyed(&f), "for HDMI-A-1 alone");
+        assert_eq!(f.combo_selected(POSITION), Some(span), "taken from all");
     }
 
     #[test]
