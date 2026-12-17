@@ -638,7 +638,10 @@ impl State {
             {
                 self.cancel_interaction();
             }
-            Some(Route::Pointer) => self.drag_view_cancel(),
+            Some(Route::Pointer) => {
+                self.overview_cancel_press();
+                self.drag_view_cancel();
+            }
             _ => {}
         }
         self.finger_up(slot, time);

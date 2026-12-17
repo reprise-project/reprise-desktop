@@ -1472,6 +1472,7 @@ replacebox-folder-contains =
        *[file] file
     } named '{ $name }'.
 overview-close = Close { $title }
+overview-desktops = Desktops
 notifyhistory-group = { $name } ({ NUMBER($count, useGrouping: "false") })
 
 ## Restore Defaults with an access key

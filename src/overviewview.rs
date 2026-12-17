@@ -7,6 +7,13 @@
 //! nothing to show gets its icon. While open it owns the pointer and the
 //! keyboard; typed text closes it and goes on to the launcher's search.
 //!
+//! With more than one desktop each output also shows the desktops row (`overview::desktops_row`)
+//! in a buffer of its own on the tree, above the dim and outside the grids, so it stays put while
+//! a swipe slides them. A click on a desktop shows it under the open overview; a window's cell
+//! dragged there (its icon following the pointer) moves the window with `move_to_desktop`. The
+//! desktop binds reach the open overview: `desktop-prev`/`-next` show another desktop, and
+//! `desktop-carry-prev`/`-next` take the selected window along.
+//!
 //! Snap assist is the same model in a zone: after a snap that leaves zones
 //! free (`apply_layout`, `key_into_zone`), the first free zone shows a panel 13 px in from
 //! its edges with a card per other window of the desktop. Picking one snaps
@@ -16,7 +23,7 @@
 
 use std::time::Instant;
 
-use reprisekit::controls::overview::{self, Event, Key, Overview, OverviewLayout};
+use reprisekit::controls::overview::{self, Event, Key, Overview, OverviewLayout, Spot};
 use reprisekit::interfaces;
 use reprisekit::taskpreview::fit;
 use reprisekit::textedit::EditKey;
@@ -58,6 +65,14 @@ pub struct OverviewView {
     /// one, over its zone.
     layouts: Vec<OverviewLayout>,
     grids: Vec<Grid>,
+    /// Each grid's desktops row over its output's box (none under snap assist), and the buffer
+    /// on `tree` it is drawn into.
+    rows: Vec<OverviewLayout>,
+    row_buffers: Vec<BufferId>,
+    /// The dragged window's icon at the pointer, on `tree`, and the scale it was drawn at.
+    drag_icon: Option<(BufferId, i32)>,
+    /// What `row_buffers` were last drawn from; none to draw them again.
+    rows_drawn: Option<RowsDrawn>,
     /// Snap assist: the window the picker snapped, and the zones still
     /// empty as (zone, rect), the first being the grid's.
     assist: Option<(WindowId, Vec<(usize, Rect)>)>,
@@ -67,6 +82,18 @@ pub struct OverviewView {
     tree: TreeId,
     fade: Option<FadeRun>,
     slide: Option<Slide>,
+}
+
+/// The state the desktops rows show: drawing them again from the same draws nothing new.
+#[derive(PartialEq)]
+struct RowsDrawn {
+    rows: Vec<OverviewLayout>,
+    scales: Vec<i32>,
+    names: Vec<String>,
+    /// Per row, per desktop: `overview_map`.
+    maps: Vec<Vec<Vec<Rect>>>,
+    current: usize,
+    hot: Option<usize>,
 }
 
 /// A grid set the overview can show: the fields `OverviewView` swaps with a [`Slide`]'s.
@@ -93,13 +120,19 @@ fn swap_sheet(v: &mut OverviewView, s: &mut Sheet) {
     std::mem::swap(&mut v.grids, &mut s.grids);
 }
 
-/// The cell at layout `(x, y)` of grids at rest; none while they slide, as a cell's
-/// resting place is not where it is drawn.
-fn resting_hit(layouts: &[OverviewLayout], sliding: bool, x: i32, y: i32) -> Option<usize> {
+/// The window or desktop at layout `(x, y)` of grids and rows at rest; none while the grids
+/// slide, as a cell's resting place is not where it is drawn.
+fn resting_hit(
+    layouts: &[OverviewLayout],
+    rows: &[OverviewLayout],
+    sliding: bool,
+    x: i32,
+    y: i32,
+) -> Option<Spot> {
     if sliding {
         return None;
     }
-    overview::hit_grids(layouts, x, y)
+    overview::spot(layouts, rows, x, y)
 }
 
 /// A released vertical swipe's run-on: the fade eases over `span` (opacities) in `ms`.
@@ -167,15 +200,50 @@ impl State {
         v
     }
 
-    /// The grid of `count` windows over `area`; snap assist shapes the
+    /// The grid of `count` windows over `area` under the desktops `row`; snap assist shapes the
     /// pictures like the usable area the zone is part of.
-    fn overview_grid(&self, count: usize, area: Rect, assist: bool) -> OverviewLayout {
+    fn overview_grid(
+        &self,
+        count: usize,
+        area: Rect,
+        row: Option<&OverviewLayout>,
+        assist: bool,
+    ) -> OverviewLayout {
         if !assist {
-            return OverviewLayout::compute(count, area, self.config.theme.line_growth());
+            let grow = self.config.theme.line_growth();
+            return OverviewLayout::compute_under(
+                count,
+                area,
+                grow,
+                row.unwrap_or(&Default::default()),
+            );
         }
         let (cx, cy) = (area.x + area.width / 2, area.y + area.height / 2);
         let work = self.usable_area(self.output_at(f64::from(cx), f64::from(cy)).as_ref());
         OverviewLayout::compute_assist(count, area, (work.width, work.height))
+    }
+
+    /// The desktops row over each of `boxes`.
+    fn overview_rows(&self, boxes: &[Rect]) -> Vec<OverviewLayout> {
+        let grow = self.config.theme.line_growth();
+        let n = self.desktops.count;
+        boxes
+            .iter()
+            .map(|&b| overview::desktops_row(n, b, grow))
+            .collect()
+    }
+
+    /// The frames of the windows desktop `n` shows on `screen`, in layout coordinates, the
+    /// most recently focused last.
+    fn overview_map(&self, n: usize, screen: Rect) -> Vec<Rect> {
+        (self.focus_order.iter())
+            .filter_map(|&w| {
+                let x = self.win(w)?;
+                let shown = x.mapped && !x.minimized && !x.override_redirect;
+                let here = self.desktop_of(w).is_none_or(|d| d == n);
+                Some(x.frame_rect()).filter(|r| shown && here && r.intersects(screen))
+            })
+            .collect()
     }
 
     fn overview_outputs(&self) -> Vec<(Output, Rect)> {
@@ -234,22 +302,16 @@ impl State {
         let order = self.overview_windows();
         let boxes: Vec<Rect> = outputs.iter().map(|(_, b)| *b).collect();
         let (windows, counts) = self.overview_grouped(&order, &boxes);
-        let grids: Vec<(Output, OverviewLayout)> = outputs
-            .into_iter()
-            .zip(counts)
-            .map(|((output, b), n)| {
-                (
-                    output,
-                    OverviewLayout::compute(n, b, self.config.theme.line_growth()),
-                )
-            })
+        let rows = self.overview_rows(&boxes);
+        let grids: Vec<(Output, OverviewLayout)> = (outputs.into_iter().zip(counts).zip(&rows))
+            .map(|(((output, b), n), row)| (output, self.overview_grid(n, b, Some(row), false)))
             .collect();
         let mut model = Overview::new(windows.len());
         if let Some(first) = order.first() {
             model.selected = windows.iter().position(|w| w == first).unwrap_or(0);
         }
         let all = self.layout_box(None);
-        self.show_overview(all, model, windows, grids, None);
+        self.show_overview(all, model, windows, grids, rows, None);
     }
 
     pub fn snap_assist_open(&self) -> bool {
@@ -302,20 +364,28 @@ impl State {
         if windows.is_empty() {
             return;
         }
-        let layout = self.overview_grid(windows.len(), area, true);
+        let layout = self.overview_grid(windows.len(), area, None, true);
         let model = Overview::new(windows.len());
         let grids = vec![(output, layout)];
-        self.show_overview(area, model, windows, grids, Some((leader, zones)));
+        self.show_overview(
+            area,
+            model,
+            windows,
+            grids,
+            Vec::new(),
+            Some((leader, zones)),
+        );
     }
 
-    /// Put the overview of `windows` up, a grid per `(output, layout)`
-    /// over `dim`; `assist` for snap assist, which dims nothing.
+    /// Put the overview of `windows` up, a grid per `(output, layout)` and its desktops row in
+    /// `rows` over `dim`; `assist` for snap assist, which dims nothing and has no rows.
     fn show_overview(
         &mut self,
         dim: Rect,
         model: Overview,
         windows: Vec<WindowId>,
         grids: Vec<(Output, OverviewLayout)>,
+        rows: Vec<OverviewLayout>,
         assist: Option<(WindowId, Vec<(usize, Rect)>)>,
     ) {
         self.cancel_interaction();
@@ -333,6 +403,13 @@ impl State {
             let shade = self.scene.rect_create(tree, (dim.width, dim.height), DIM);
             self.scene.set_position(shade, dim.x, dim.y);
         }
+        let row_buffers = (rows.iter())
+            .map(|r| {
+                let b = self.scene.buffer_create(tree);
+                self.scene.set_position(b, r.area.x, r.area.y);
+                b
+            })
+            .collect();
         let waiting = assist
             .as_ref()
             .map_or_else(Vec::new, |(_, z)| waiting_zones(z));
@@ -354,6 +431,10 @@ impl State {
             windows,
             layouts,
             grids,
+            rows,
+            row_buffers,
+            drag_icon: None,
+            rows_drawn: None,
             assist,
             outlines,
             tree,
@@ -404,20 +485,17 @@ impl State {
         let tree = v.tree;
         let boxes: Vec<Rect> = v.layouts.iter().map(|l| l.area).collect();
         let outputs: Vec<Output> = v.grids.iter().map(|g| g.output.clone()).collect();
+        let rows = v.rows.clone();
         self.overview_slide_drop();
         let order = self.overview_windows_on(to);
         let (windows, counts) = self.overview_grouped(&order, &boxes);
         let mut layouts = Vec::with_capacity(boxes.len());
         let mut grids = Vec::with_capacity(boxes.len());
-        for ((output, b), n) in outputs.into_iter().zip(boxes).zip(counts) {
+        for (g, ((output, b), n)) in outputs.into_iter().zip(boxes).zip(counts).enumerate() {
             let grid = self.overview_grid_nodes(tree, output, b, false);
             self.scene.set_enabled(grid.cells, false);
             grids.push(grid);
-            layouts.push(OverviewLayout::compute(
-                n,
-                b,
-                self.config.theme.line_growth(),
-            ));
+            layouts.push(self.overview_grid(n, b, rows.get(g), false));
         }
         let mut model = Overview::new(windows.len());
         if let Some(first) = order.first() {
@@ -657,7 +735,114 @@ impl State {
             Event::Redraw => self.redraw_changed(|s| s.draw_overview()),
             Event::Activate(i) => self.overview_activate(i),
             Event::Close => self.close_overview(),
+            Event::Switch(n) => self.overview_show_desktop(n, None),
+            Event::MoveTo(i, n) => {
+                self.overview_drag_icon();
+                let w = self
+                    .overview
+                    .view
+                    .as_ref()
+                    .and_then(|v| v.windows.get(i).copied());
+                if let Some(w) = w {
+                    self.move_to_desktop(&[w], n);
+                }
+                // A drop on the desktop it is on moves nothing and refreshes nothing.
+                self.redraw_overview();
+            }
         }
+    }
+
+    /// Show desktop `n` under the open overview, which goes on with its windows; `keep`, a
+    /// window carried there, stays selected.
+    fn overview_show_desktop(&mut self, n: usize, keep: Option<WindowId>) {
+        self.cancel_switch_anim();
+        self.switch_desktop_as(n, false);
+        let Some(v) = self.overview.view.as_mut() else {
+            return;
+        };
+        if let Some(i) = keep.and_then(|w| v.windows.iter().position(|&x| x == w))
+            && v.model.select(i) != Event::None
+        {
+            self.redraw_overview();
+        }
+    }
+
+    /// A desktop bind under the open overview: show the desktop `step` leads to, the selected
+    /// window carried along with `carry`. False without an overview or under snap assist.
+    pub fn overview_step(&mut self, step: crate::desktops::Step, carry: bool) -> bool {
+        let Some(v) = self.overview.view.as_ref().filter(|v| v.assist.is_none()) else {
+            return false;
+        };
+        let w = (v.windows.get(v.model.selected).copied()).filter(|_| carry);
+        let Some(n) = self.desktops.step(step) else {
+            return true;
+        };
+        if let Some(w) = w {
+            self.move_to_desktop(&[w], n);
+        }
+        self.overview_show_desktop(n, w);
+        true
+    }
+
+    /// Show the dragged window's icon at the pointer, drawn at the scale of the output under it,
+    /// and drop it once no window is dragged.
+    fn overview_drag_icon(&mut self) {
+        let p = self.pointer_location();
+        let Some(v) = self.overview.view.as_ref() else {
+            return;
+        };
+        let dragged = (v.model.dragging()).and_then(|i| v.windows.get(i).copied());
+        let (tree, had) = (v.tree, v.drag_icon);
+        if dragged.is_none() && had.is_none() {
+            return;
+        }
+        let scale = self.target_at(self.output_at(p.x, p.y).as_ref()).scale();
+        self.redraw_changed(|s| {
+            let icon = match (dragged, had) {
+                (Some(_), Some((b, at))) if at == scale => Some((b, at)),
+                (dragged, had) => {
+                    if let Some((b, _)) = had {
+                        s.scene.destroy(b);
+                    }
+                    dragged.map(|w| {
+                        let px = overview::STAND_IN_PX * scale;
+                        let picture = (s.window_icon(w, px)).unwrap_or_else(|| {
+                            reprisekit::icon::fallback(&s.config.theme.scaled(scale), px)
+                        });
+                        let b = s.scene.buffer_create(tree);
+                        upload_scaled(&mut s.scene, b, &picture, scale);
+                        (b, scale)
+                    })
+                }
+            };
+            if let Some((b, _)) = icon {
+                let half = overview::STAND_IN_PX / 2;
+                s.scene
+                    .set_position(b, p.x as i32 - half, p.y as i32 - half);
+            }
+            if let Some(v) = s.overview.view.as_mut() {
+                v.drag_icon = icon;
+            }
+        });
+    }
+
+    /// Let go of the press on a window's cell without its release, when a touch is cancelled or
+    /// the seat drops its buttons: nothing activates or moves.
+    pub fn overview_cancel_press(&mut self) {
+        let Some(v) = self.overview.view.as_mut() else {
+            return;
+        };
+        let e = v.model.cancel();
+        self.overview_drag_icon();
+        if e != Event::None {
+            self.set_cursor("default");
+        }
+        self.apply_overview(e);
+    }
+
+    /// Whether a window's cell is being dragged in the open overview.
+    pub fn overview_dragging(&self) -> bool {
+        (self.overview.view.as_ref()).is_some_and(|v| v.model.dragging().is_some())
     }
 
     /// A press the open overview took. Typed text closes it and starts
@@ -691,21 +876,25 @@ impl State {
         }
     }
 
-    pub fn overview_hit(&self, lx: f64, ly: f64) -> Option<usize> {
+    pub fn overview_hit(&self, lx: f64, ly: f64) -> Option<Spot> {
         let v = self.overview.view.as_ref()?;
-        resting_hit(&v.layouts, v.slide.is_some(), lx as i32, ly as i32)
+        resting_hit(&v.layouts, &v.rows, v.slide.is_some(), lx as i32, ly as i32)
     }
 
-    pub fn overview_hover(&mut self, cell: Option<usize>) {
+    /// The pointer is on `spot`: it lights the cell and carries a held window's drag on.
+    pub fn overview_hover(&mut self, spot: Option<Spot>) {
+        let p = self.pointer_location();
         if let Some(v) = self.overview.view.as_mut() {
-            let e = v.model.hover(cell);
-            self.apply_overview(e);
+            let drops = v.rows.iter().any(|r| !r.cells.is_empty());
+            let moved = v.model.motion((p.x as i32, p.y as i32), spot, drops);
+            let lit = v.model.hover(spot);
+            self.overview_drag_icon();
+            self.apply_overview(if moved == Event::None { lit } else { moved });
         }
     }
 
-    /// A button pressed while the overview is up: a left click on a cell
-    /// activates its window, any other press closes it. A press while the grids
-    /// slide does nothing.
+    /// A button pressed while the overview is up: a left press on a cell holds its window for
+    /// `overview_release`, any other press closes it, and none does anything while the grids slide.
     pub fn overview_press(&mut self, button: u32) {
         if !self.overview.taken.contains(&button) {
             self.overview.taken.push(button);
@@ -739,18 +928,32 @@ impl State {
             }
         }
         let p = self.pointer_location();
-        let cell = self.overview_hit(p.x, p.y).filter(|_| button == BTN_LEFT);
+        let spot = self.overview_hit(p.x, p.y).filter(|_| button == BTN_LEFT);
         if let Some(v) = self.overview.view.as_mut() {
-            let e = v.model.click(cell);
+            let e = v.model.press(spot, (p.x as i32, p.y as i32));
             self.apply_overview(e);
         }
     }
 
-    /// Whether the release of `button` belongs to a press the overview took.
+    /// Whether the release of `button` belongs to a press the overview took. The left one
+    /// activates the window pressed on, or drops the dragged one.
     pub fn overview_release(&mut self, button: u32) -> bool {
         let taken = &mut self.overview.taken;
         let had = taken.contains(&button);
         taken.retain(|&b| b != button);
+        if had && button == BTN_LEFT {
+            let p = self.pointer_location();
+            let spot = self.overview_hit(p.x, p.y);
+            if let Some(v) = self.overview.view.as_mut() {
+                let dragged = v.model.dragging().is_some();
+                let e = v.model.release(spot);
+                self.overview_drag_icon();
+                if dragged {
+                    self.set_cursor("default");
+                }
+                self.apply_overview(e);
+            }
+        }
         had
     }
 
@@ -764,6 +967,10 @@ impl State {
         let now = self.overview_windows();
         let boxes: Vec<Rect> = v.layouts.iter().map(|l| l.area).collect();
         let selected = v.windows.get(v.model.selected).copied();
+        let rows = match v.assist {
+            Some(_) => Vec::new(),
+            None => self.overview_rows(&boxes),
+        };
         let (windows, counts) = match v.assist {
             Some((leader, _)) => {
                 let Some(offer) = assist_offer(&self.wm.snap, leader, &v.windows, &now) else {
@@ -784,19 +991,22 @@ impl State {
         let Some(v) = self.overview.view.as_mut() else {
             return;
         };
-        if windows == v.windows {
+        if windows == v.windows && rows == v.rows {
+            // The desktops' pictures, or which one is current, may have changed.
+            self.redraw_changed(|s| s.draw_overview_rows());
             return;
         }
+        let held = (v.model.drag).and_then(|d| v.windows.get(d.cell).copied());
+        let held = held.and_then(|w| windows.iter().position(|&x| x == w));
+        v.rows.clone_from(&rows);
         v.windows = windows;
-        v.model.set_len(v.windows.len());
+        v.model.set_len(v.windows.len(), held);
         if let Some(i) = selected.and_then(|w| v.windows.iter().position(|&x| x == w)) {
             v.model.selected = i;
         }
         let assist = v.assist.is_some();
-        let layouts = boxes
-            .iter()
-            .zip(counts)
-            .map(|(&b, n)| self.overview_grid(n, b, assist))
+        let layouts = (boxes.iter().zip(counts).enumerate())
+            .map(|(g, (&b, n))| self.overview_grid(n, b, rows.get(g), assist))
             .collect();
         let Some(v) = self.overview.view.as_mut() else {
             return;
@@ -809,6 +1019,8 @@ impl State {
             .flatten()
             .collect();
         self.redraw_overview();
+        // The dragged window may be gone.
+        self.overview_drag_icon();
         // After the new pictures, so a minimized window is never suspended in between.
         for id in old {
             self.thumb_drop(id);
@@ -817,7 +1029,8 @@ impl State {
 
     /// Draw the open overview again.
     pub(crate) fn redraw_overview(&mut self) {
-        if self.overview.view.is_some() {
+        if let Some(v) = self.overview.view.as_mut() {
+            v.rows_drawn = None;
             self.draw_overview();
             self.redraw_all();
         }
@@ -830,6 +1043,69 @@ impl State {
         let mut first = 0;
         for g in 0..v.grids.len() {
             first += self.redraw_overview_grid(g, first);
+        }
+        self.draw_overview_rows();
+        crate::access::touch(self);
+    }
+
+    /// Draw each output's desktops row: every desktop by its name over a picture of its windows
+    /// on that output, the current one selected and the one under the pointer lit. Rows drawn from
+    /// the same state are left as they are.
+    pub(crate) fn draw_overview_rows(&mut self) {
+        let Some(v) = self.overview.view.as_ref() else {
+            return;
+        };
+        let outputs: Vec<Output> = v.grids.iter().map(|g| g.output.clone()).collect();
+        let count = v.rows.iter().map(|r| r.cells.len()).max().unwrap_or(0);
+        let maps = (v.rows.iter())
+            .map(|r| {
+                (0..r.cells.len())
+                    .map(|n| self.overview_map(n, r.area))
+                    .collect()
+            })
+            .collect();
+        let now = RowsDrawn {
+            rows: v.rows.clone(),
+            scales: (outputs.iter())
+                .map(|o| self.target_at(Some(o)).scale())
+                .collect(),
+            names: (0..count).map(|n| self.desktop_name(n)).collect(),
+            maps,
+            current: self.desktops.current,
+            hot: v.model.hot_desk,
+        };
+        if v.rows_drawn.as_ref() == Some(&now) {
+            return;
+        }
+        let buffers = v.row_buffers.clone();
+        for (g, (row, buffer)) in now.rows.iter().zip(buffers).enumerate() {
+            self.scene.set_enabled(buffer, !row.cells.is_empty());
+            if row.cells.is_empty() {
+                continue;
+            }
+            let desks: Vec<overview::Desk> = (now.names.iter().zip(&now.maps[g]))
+                .map(|(name, windows)| overview::Desk { name, windows })
+                .collect();
+            let target = self.target_at(Some(&outputs[g]));
+            let scale = now.scales[g];
+            let theme = self.config.theme.scaled(scale);
+            let layout = row.scaled(scale);
+            let bottom = layout.cells.iter().map(|c| c.bottom()).max().unwrap_or(1);
+            let mut canvas = Canvas::new(layout.area.width.max(1) as u32, bottom.max(1) as u32);
+            interfaces::draw_overview_desktops(
+                &mut canvas,
+                &theme,
+                self.text.for_target(target),
+                &layout,
+                &desks,
+                row.area,
+                now.current,
+                now.hot,
+            );
+            upload_scaled(&mut self.scene, buffer, &canvas, scale);
+        }
+        if let Some(v) = self.overview.view.as_mut() {
+            v.rows_drawn = Some(now);
         }
         crate::access::touch(self);
     }
@@ -985,6 +1261,11 @@ impl State {
             &mut tree,
             ROOT,
         );
+        if let Some(row) = v.rows.first() {
+            let names: Vec<String> = (0..row.cells.len()).map(|n| self.desktop_name(n)).collect();
+            let current = self.desktops.current;
+            overview::access_desktops(&names, current, row, bounds, &mut tree, ROOT);
+        }
         tree.set_focus(focus);
         Some(tree)
     }
@@ -1064,7 +1345,7 @@ mod tests {
         assert_eq!(v.layouts.len(), 2, "a grid per output");
         assert_eq!(v.layouts[0].cells.len(), 2, "both windows on TEST-1's grid");
         take_asked_outputs();
-        h.state.overview_hover(Some(1));
+        h.state.overview_hover(Some(Spot::Window(1)));
         assert_eq!(take_asked_outputs(), ["TEST-1"], "a cell lights on TEST-1");
         h.state.overview_hover(None);
         assert_eq!(take_asked_outputs(), ["TEST-1"], "and goes dark");
@@ -1171,8 +1452,11 @@ mod tests {
         let c = layout.cells[0];
         let (x, y) = (c.x + c.width / 2, c.y + c.height / 2);
         let layouts = [layout];
-        assert_eq!(resting_hit(&layouts, false, x, y), Some(0));
-        assert_eq!(resting_hit(&layouts, true, x, y), None);
+        assert_eq!(
+            resting_hit(&layouts, &[], false, x, y),
+            Some(Spot::Window(0))
+        );
+        assert_eq!(resting_hit(&layouts, &[], true, x, y), None);
     }
 
     #[test]
@@ -1345,5 +1629,304 @@ mod tests {
                 assert!(h.state.pointers.swipe.is_none(), "{what}: and is let go");
             }
         }
+    }
+
+    /// Four desktops, windows "one" and "two" mapped on the first and the overview open.
+    fn four_desktops() -> (
+        crate::harness::Harness,
+        crate::harness::TestClient,
+        WindowId,
+    ) {
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        h.state.set_desktop_count(4);
+        let mut c = h.connect();
+        let one = h.map_toplevel(&mut c, "one", 300, 200);
+        h.map_toplevel(&mut c, "two", 300, 200);
+        h.state.open_overview();
+        (h, c, one.id)
+    }
+
+    fn middle(r: Rect) -> (f64, f64) {
+        (f64::from(r.x + r.width / 2), f64::from(r.y + r.height / 2))
+    }
+
+    #[test]
+    fn one_desktop_shows_no_row() {
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        h.state.set_desktop_count(1);
+        h.state.open_overview();
+        let v = h.state.overview.view.as_ref().expect("the overview");
+        assert!(v.rows.iter().all(|r| r.cells.is_empty()));
+    }
+
+    #[test]
+    fn a_click_on_a_desktop_shows_it_under_the_open_overview() {
+        let (mut h, _c, _) = four_desktops();
+        let v = h.state.overview.view.as_ref().expect("the overview");
+        let row = v.rows[0].clone();
+        assert_eq!(row.cells.len(), 4, "a cell per desktop");
+        let below = row.cells[0].bottom();
+        assert!(
+            v.layouts[0].cells.iter().all(|c| c.y > below),
+            "the grid under the row"
+        );
+        let (x, y) = middle(row.cells[2]);
+        h.click(x, y);
+        assert_eq!(h.state.desktops.current, 2);
+        let v = h
+            .state
+            .overview
+            .view
+            .as_ref()
+            .expect("the overview stays open");
+        assert!(v.windows.is_empty(), "the third desktop holds no window");
+    }
+
+    #[test]
+    fn a_window_dragged_onto_a_desktop_moves_there() {
+        let (mut h, _c, one) = four_desktops();
+        let v = h.state.overview.view.as_ref().expect("the overview");
+        let i = v.windows.iter().position(|&w| w == one).unwrap();
+        let (x, y) = middle(v.layouts[0].cells[i]);
+        let (dx, dy) = middle(v.rows[0].cells[3]);
+        h.pointer_to(x, y);
+        h.button(BTN_LEFT, true);
+        h.pointer_to(x + 20.0, y);
+        assert!(h.state.overview_dragging());
+        let v = h.state.overview.view.as_ref().unwrap();
+        assert!(v.drag_icon.is_some(), "its icon follows the pointer");
+        h.pointer_to(dx, dy);
+        h.button(BTN_LEFT, false);
+        assert_eq!(h.state.desktop_of(one), Some(3));
+        assert_eq!(h.state.desktops.current, 0, "the desktop stays");
+        let v = h
+            .state
+            .overview
+            .view
+            .as_ref()
+            .expect("the overview stays open");
+        assert!(!v.windows.contains(&one), "it left this desktop's grid");
+        assert!(v.drag_icon.is_none());
+    }
+
+    fn cursor(name: &str) -> smithay::input::pointer::CursorImageStatus {
+        smithay::input::pointer::CursorImageStatus::Named(name.parse().unwrap())
+    }
+
+    /// Press the middle of window `w`'s cell on the open overview's first grid.
+    fn press_cell(h: &mut crate::harness::Harness, w: WindowId) -> (f64, f64) {
+        let v = h.state.overview.view.as_ref().expect("the overview");
+        let i = v.windows.iter().position(|&x| x == w).unwrap();
+        let l = &v.layouts[0];
+        let (x, y) = middle(l.cells[i]);
+        let (x, y) = (x + f64::from(l.area.x), y + f64::from(l.area.y));
+        h.pointer_to(x, y);
+        h.button(BTN_LEFT, true);
+        (x, y)
+    }
+
+    #[test]
+    fn a_window_dropped_off_the_desktops_stays_and_nothing_activates() {
+        let (mut h, _c, one) = four_desktops();
+        let (x, y) = press_cell(&mut h, one);
+        h.pointer_to(x, 2.0);
+        assert_eq!(h.state.cursor, cursor("move"));
+        h.button(BTN_LEFT, false);
+        assert_eq!(h.state.desktop_of(one), Some(0));
+        assert!(h.state.overview.view.is_some(), "nothing activates");
+        assert_eq!(h.state.cursor, cursor("default"), "the drag's cursor goes");
+        press_cell(&mut h, one);
+        h.pointer_to(x, 2.0);
+        h.pointer_to(x, y);
+        h.button(BTN_LEFT, false);
+        assert!(
+            h.state.overview.view.is_some(),
+            "a drag back onto its cell activates nothing"
+        );
+    }
+
+    #[test]
+    fn a_click_that_drifts_on_its_cell_activates_the_window() {
+        let (mut h, _c, one) = four_desktops();
+        let (x, y) = press_cell(&mut h, one);
+        h.pointer_to(x + 5.0, y);
+        h.button(BTN_LEFT, false);
+        assert!(h.state.overview.view.is_none(), "the overview closed");
+        assert_eq!(h.state.focused, Some(one));
+    }
+
+    #[test]
+    fn under_snap_assist_a_drifting_click_picks_the_window_without_a_drag() {
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        h.state.set_desktop_count(4);
+        let mut c = h.connect();
+        let a = h.map_toplevel(&mut c, "a", 300, 200).id;
+        let b = h.map_toplevel(&mut c, "b", 300, 200).id;
+        h.state
+            .open_snap_assist(a, vec![(1, Rect::new(512, 0, 512, 700))]);
+        assert!(h.state.snap_assist_open());
+        let (x, y) = press_cell(&mut h, b);
+        h.pointer_to(x + 5.0, y);
+        assert!(!h.state.overview_dragging(), "nowhere to drop");
+        assert_eq!(h.state.cursor, cursor("default"));
+        h.button(BTN_LEFT, false);
+        assert!(!h.state.snap_assist_open(), "b was picked");
+        let r = h.state.win(b).expect("b").frame_rect();
+        assert!(r.x >= 512, "b fills the zone: {r:?}");
+    }
+
+    #[test]
+    fn a_cancelled_touch_activates_and_moves_nothing() {
+        let (mut h, _c, one) = four_desktops();
+        h.add_touchscreen();
+        let v = h.state.overview.view.as_ref().expect("the overview");
+        let i = v.windows.iter().position(|&w| w == one).unwrap();
+        let (x, y) = middle(v.layouts[0].cells[i]);
+        let (dx, dy) = middle(v.rows[0].cells[3]);
+        h.finger_down(0, x, y);
+        h.finger_cancel(0);
+        assert!(
+            h.state.overview.view.is_some(),
+            "a cancelled tap activates nothing"
+        );
+        h.finger_down(0, x, y);
+        h.finger_to(0, x, y + 30.0);
+        h.finger_to(0, dx, dy);
+        assert!(h.state.overview_dragging());
+        h.finger_cancel(0);
+        assert_eq!(
+            h.state.desktop_of(one),
+            Some(0),
+            "a cancelled drag moves nothing"
+        );
+        let v = h.state.overview.view.as_ref().expect("the overview stays");
+        assert!(v.drag_icon.is_none());
+    }
+
+    #[test]
+    fn a_seat_letting_go_of_its_buttons_cancels_the_drag() {
+        let (mut h, _c, one) = four_desktops();
+        let (x, y) = press_cell(&mut h, one);
+        let (dx, dy) = middle(h.state.overview.view.as_ref().unwrap().rows[0].cells[3]);
+        h.pointer_to(x, y + 30.0);
+        h.pointer_to(dx, dy);
+        h.state.release_all_buttons(InputTime::now());
+        assert_eq!(h.state.desktop_of(one), Some(0));
+        assert!(!h.state.overview_dragging());
+        h.button(BTN_LEFT, false);
+        assert_eq!(
+            h.state.desktop_of(one),
+            Some(0),
+            "the late release drops nothing"
+        );
+    }
+
+    #[test]
+    fn a_window_mapping_mid_drag_keeps_it_and_the_dragged_window_closing_ends_it() {
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        h.state.set_desktop_count(4);
+        let mut c = h.connect();
+        h.map_toplevel(&mut c, "two", 300, 200);
+        let t = h.map_toplevel(&mut c, "one", 300, 200);
+        let one = t.id;
+        h.state.open_overview();
+        let (x, y) = press_cell(&mut h, one);
+        h.pointer_to(x, y + 30.0);
+        assert!(h.state.overview_dragging());
+        let three = h.map_toplevel(&mut c, "three", 300, 200).id;
+        let v = h.state.overview.view.as_ref().unwrap();
+        assert!(v.windows.contains(&three));
+        let held = v.model.dragging().map(|i| v.windows[i]);
+        assert_eq!(held, Some(one), "still dragging the same window");
+        c.destroy(t);
+        h.roundtrip(&mut c);
+        h.dispatch();
+        let v = h.state.overview.view.as_ref().unwrap();
+        assert!(!v.windows.contains(&one), "it closed");
+        assert!(v.model.drag.is_none());
+        assert!(v.drag_icon.is_none(), "its icon goes");
+    }
+
+    #[test]
+    fn switching_between_empty_desktops_redraws_the_row_for_the_reader() {
+        let (mut h, _c, _) = four_desktops();
+        h.state.switch_desktop_as(2, false);
+        h.dispatch();
+        assert!(!crate::access::sync_queued(&h.state));
+        h.state.switch_desktop_as(3, false);
+        let v = h.state.overview.view.as_ref().unwrap();
+        assert!(v.windows.is_empty());
+        assert_eq!(v.rows_drawn.as_ref().map(|d| d.current), Some(3));
+        assert!(crate::access::sync_queued(&h.state));
+    }
+
+    #[test]
+    fn renaming_a_desktop_redraws_the_open_row() {
+        let (mut h, _c, _) = four_desktops();
+        h.state.rename_desktop(1, "Mail".into());
+        let v = h.state.overview.view.as_ref().unwrap();
+        let names = v.rows_drawn.as_ref().map(|d| d.names[1].clone());
+        assert_eq!(names.as_deref(), Some("Mail"));
+    }
+
+    #[test]
+    fn hovering_one_desktop_draws_the_row_once() {
+        let (mut h, _c, _) = four_desktops();
+        let (x, y) = middle(h.state.overview.view.as_ref().unwrap().rows[0].cells[1]);
+        h.pointer_to(x, y);
+        let drawn = |h: &crate::harness::Harness| {
+            let v = h.state.overview.view.as_ref().unwrap();
+            v.rows_drawn.as_ref().map(|d| d.hot)
+        };
+        assert_eq!(drawn(&h), Some(Some(1)));
+        let v = h.state.overview.view.as_mut().unwrap();
+        v.rows_drawn.as_mut().unwrap().hot = Some(9);
+        h.pointer_to(x + 1.0, y);
+        assert_eq!(drawn(&h), Some(Some(9)), "the same state draws nothing");
+    }
+
+    #[test]
+    fn the_carry_bind_takes_the_selected_window_to_the_next_desktop() {
+        let (mut h, _c, one) = four_desktops();
+        let v = h.state.overview.view.as_ref().expect("the overview");
+        let i = v.windows.iter().position(|&w| w == one).unwrap();
+        h.state.overview_select(i);
+        const META: u32 = 125;
+        const CTRL: u32 = 29;
+        const SHIFT: u32 = 42;
+        const RIGHT: u32 = 106;
+        for m in [META, CTRL, SHIFT] {
+            h.key(m, true);
+        }
+        h.key(RIGHT, true);
+        h.key(RIGHT, false);
+        for m in [SHIFT, CTRL, META] {
+            h.key(m, false);
+        }
+        assert_eq!(h.state.desktops.current, 1);
+        assert_eq!(h.state.desktop_of(one), Some(1));
+        let v = h
+            .state
+            .overview
+            .view
+            .as_ref()
+            .expect("the overview stays open");
+        assert_eq!(v.windows, [one], "alone on the second desktop");
+        assert_eq!(v.model.selected, 0, "still selected");
+    }
+
+    #[test]
+    fn the_overview_names_the_desktops_for_a_reader() {
+        let (h, _c, _) = four_desktops();
+        let tree = h.state.overview_access().expect("a tree");
+        use reprisekit::access::accesskit::{Role, Toggled};
+        let first = tree
+            .find(Role::Button, &h.state.desktop_name(0))
+            .expect("desktop 1");
+        assert_eq!(tree.get(first).unwrap().toggled(), Some(Toggled::True));
     }
 }

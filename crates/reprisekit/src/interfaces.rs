@@ -475,6 +475,33 @@ pub fn draw_overview(
     }
 }
 
+/// The overview's desktops `row` (device pixels) into a clear `canvas` over its area, each desktop
+/// a cell with its [`overview::draw_map`] of `screen`, `current` selected and `hot` lit.
+#[expect(clippy::too_many_arguments)]
+pub fn draw_overview_desktops(
+    canvas: &mut Canvas,
+    theme: &Theme,
+    text: &TextRenderer,
+    row: &overview::OverviewLayout,
+    desks: &[overview::Desk],
+    screen: Rect,
+    current: usize,
+    hot: Option<usize>,
+) {
+    let cells: Vec<overview::Cell> = (desks.iter().zip(&row.pictures))
+        .map(|(d, &p)| overview::Cell {
+            title: d.name,
+            icon: None,
+            picture: Some(p),
+            stand_in: None,
+        })
+        .collect();
+    draw_overview(canvas, theme, text, row, &cells, current, hot);
+    for (d, &p) in desks.iter().zip(&row.pictures) {
+        overview::draw_map(canvas, &theme.colors, p, screen, d, row.scale.max(1));
+    }
+}
+
 pub fn draw_snap_assist(
     canvas: &mut Canvas,
     theme: &Theme,
@@ -685,6 +712,45 @@ mod tests {
             [opaque(cs.button_face), opaque(cs.window)].contains(&centre),
             "the panel is the scheme's face, not see-through glass: {centre:08X}"
         );
+    }
+
+    #[test]
+    fn the_overview_desktops_row_marks_the_current_desktop_and_draws_each_ones_windows() {
+        use crate::overview::{Desk, desktops_row};
+        let area = Rect::new(0, 0, 640, 360);
+        let maps = [
+            vec![Rect::new(20, 20, 300, 200)],
+            vec![Rect::new(40, 30, 280, 200), Rect::new(260, 120, 340, 220)],
+            vec![],
+        ];
+        let desks: Vec<Desk> = (["Desktop 1", "Mail", "Desktop 3"].iter().zip(&maps))
+            .map(|(name, windows)| Desk { name, windows })
+            .collect();
+        let mut got = Vec::new();
+        for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
+            for s in [1, 2] {
+                let theme = theme_for(i).scaled(s);
+                let text = TextRenderer::load(&theme.fonts);
+                let row = desktops_row(3, area, theme_for(i).line_growth()).scaled(s);
+                let mut c = Canvas::new((area.width * s) as u32, (area.height * s) as u32);
+                draw_overview_desktops(&mut c, &theme, &text, &row, &desks, area, 1, Some(2));
+                let edge =
+                    |k: usize| c.get(row.cells[k].x, row.cells[k].y + row.cells[k].height / 2);
+                assert_ne!(edge(1), edge(0), "{i:?}@{s}: the current desktop is marked");
+                assert_ne!(edge(2), edge(0), "{i:?}@{s}: the hot one is lit");
+                let p = row.pictures[2];
+                let back = theme.colors.background.argb();
+                assert_eq!(c.get(p.x + p.width / 2, p.y + p.height / 2), back);
+                let q = row.pictures[1];
+                assert_ne!(
+                    c.get(q.x + q.width / 2, q.y + q.height / 2),
+                    back,
+                    "{i:?}@{s}: a window in the picture"
+                );
+                got.push((format!("{i:?}@{s}"), crate::pins::fnv(&c)));
+            }
+        }
+        crate::pins::check("interfaces/overview_desktops", &got);
     }
 
     #[test]

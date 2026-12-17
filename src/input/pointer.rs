@@ -225,7 +225,7 @@ impl State {
             }
             Some(SceneOwner::Overview) => {
                 return Hit::Overview {
-                    cell: self.overview_hit(pos.x, pos.y),
+                    spot: self.overview_hit(pos.x, pos.y),
                 };
             }
             Some(SceneOwner::TrayFlyout) => {
@@ -742,10 +742,14 @@ impl State {
                 self.set_cursor("default");
                 self.switcher_hover(cell);
             }
-            Hit::Overview { cell } => {
+            Hit::Overview { spot } => {
                 self.pointer_motion(None, pos, time);
-                self.set_cursor("default");
-                self.overview_hover(cell);
+                self.overview_hover(spot);
+                self.set_cursor(if self.overview_dragging() {
+                    "move"
+                } else {
+                    "default"
+                });
             }
             Hit::StartPanel { spot } => {
                 self.pointer_motion(None, pos, time);
