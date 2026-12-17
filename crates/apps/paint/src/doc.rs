@@ -903,19 +903,17 @@ impl Doc {
         self.replace(pic);
     }
 
-    /// Takes back the last step; a step still in progress (a pasted or moved selection, an open
-    /// curve or polygon) is taken back instead.
+    /// Takes back the last step. A step still in progress (a pasted or moved selection, an open
+    /// curve or polygon) is recorded first, so it is the one taken back and Redo brings it back;
+    /// one that changed nothing just ends, leaving the step before it alone.
     pub fn undo(&mut self) -> bool {
-        if self.base.is_some() {
-            self.drag = None;
-            self.poly.clear();
-            self.curve = None;
-            self.sel = None;
-            self.restore();
-            self.base = None;
+        let open = self.base.is_some() || self.pending();
+        let edits = self.edits;
+        self.finish();
+        self.commit();
+        if open && self.edits == edits {
             return true;
         }
-        self.finish();
         let done = self.hist.undo(&mut self.img);
         self.changed(done);
         done
