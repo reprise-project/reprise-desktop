@@ -42,6 +42,7 @@ fn decide(
     kind: Kind,
     folder_mode: bool,
     host: &mut Host,
+    dlg: &FileDlg,
     names: &[String],
     files: &[Vec<u8>],
 ) -> Decision {
@@ -59,7 +60,10 @@ fn decide(
                 if folder_mode || (kind == Kind::Open && found == Some(false)) {
                     return Decision::Error(reprisefs::dialogops::not_found_text(&p));
                 }
-                paths.push(p);
+                paths.push(match kind {
+                    Kind::Save => dlg.with_type_ext(p),
+                    _ => p,
+                });
             }
         }
     }
@@ -173,6 +177,7 @@ impl Pick {
             self.kind,
             self.input.folder_mode,
             &mut self.host,
+            &self.dlg,
             &names,
             &self.input.files,
         );
@@ -366,6 +371,15 @@ fn type_rows(input: &Input) -> Vec<String> {
     input.filters.iter().map(|f| f.label.clone()).collect()
 }
 
+/// `f`'s globs as a Files of type row's pattern, `;`-separated.
+fn globs(f: &crate::filters::Filter) -> String {
+    let globs = f.patterns.iter().filter_map(|p| match p {
+        crate::filters::Pattern::Glob(g) => Some(g.as_str()),
+        _ => None,
+    });
+    globs.collect::<Vec<_>>().join(";")
+}
+
 /// The caller's `choices` as rows under Files of type, laid out for text at `px`, 100%.
 fn add_choices(dlg: &mut FileDlg, cs: &[choices::Choice], text: &TextRenderer, px: u32) {
     if cs.is_empty() {
@@ -430,6 +444,7 @@ pub fn run_dialog() {
     if let Some(raw) = &input.name_raw {
         host.alias(input.name.clone(), OsStr::from_bytes(raw).to_os_string());
     }
+    dlg.set_type_patterns(input.filters.iter().map(globs).collect());
     dlg.set_filter(input.filter);
     add_choices(&mut dlg, &input.choices, &text, px);
     let out = Arc::new(Mutex::new(Output::default()));
@@ -468,6 +483,21 @@ mod tests {
         let mut h = Host::default();
         h.folder = Some(h.folders.id(t));
         h
+    }
+
+    fn dlg() -> FileDlg {
+        dlg_with(vec!["All Files".into()])
+    }
+
+    fn dlg_with(filters: Vec<String>) -> FileDlg {
+        let fields = Fields {
+            title: "Save As".into(),
+            accept_label: "Save".into(),
+            filters,
+            mode: DlgMode::Save,
+            multiple: false,
+        };
+        FileDlg::new(fields, Vec::new())
     }
 
     #[test]
@@ -603,18 +633,18 @@ mod tests {
         let t = tmp("open");
         let mut h = host(&t);
         assert_eq!(
-            decide(Kind::Open, false, &mut h, &["a.txt".into()], &[]),
+            decide(Kind::Open, false, &mut h, &dlg(), &["a.txt".into()], &[]),
             Decision::Done(vec![t.join("a.txt")])
         );
         assert_eq!(
-            decide(Kind::Open, false, &mut h, &["b.txt".into()], &[]),
+            decide(Kind::Open, false, &mut h, &dlg(), &["b.txt".into()], &[]),
             Decision::Error(format!(
                 "{} was not found. Check the file name and try again.",
                 t.join("b.txt").display()
             ))
         );
         assert!(matches!(
-            decide(Kind::Open, false, &mut h, &["sub".into()], &[]),
+            decide(Kind::Open, false, &mut h, &dlg(), &["sub".into()], &[]),
             Decision::Navigate(_)
         ));
         std::fs::remove_dir_all(&t).ok();
@@ -642,7 +672,14 @@ mod tests {
         }
         let mut h = host(&t);
         assert_eq!(
-            decide(Kind::Open, false, &mut h, &["locked/a.txt".into()], &[]),
+            decide(
+                Kind::Open,
+                false,
+                &mut h,
+                &dlg(),
+                &["locked/a.txt".into()],
+                &[]
+            ),
             Decision::Done(vec![t.join("locked/a.txt")])
         );
     }
@@ -652,12 +689,43 @@ mod tests {
         let t = tmp("save");
         let mut h = host(&t);
         assert_eq!(
-            decide(Kind::Save, false, &mut h, &["new.txt".into()], &[]),
+            decide(Kind::Save, false, &mut h, &dlg(), &["new.txt".into()], &[]),
             Decision::Done(vec![t.join("new.txt")])
         );
         assert_eq!(
-            decide(Kind::Save, false, &mut h, &["a.txt".into()], &[]),
+            decide(Kind::Save, false, &mut h, &dlg(), &["a.txt".into()], &[]),
             Decision::Confirm(t.join("a.txt"))
+        );
+        std::fs::remove_dir_all(&t).ok();
+    }
+
+    #[test]
+    fn save_adds_the_first_extension_of_a_filter_with_several_globs() {
+        use crate::filters::{Filter, Pattern};
+        let t = tmp("save-ext");
+        let mut h = host(&t);
+        let page = Filter {
+            label: "Web Page, complete".into(),
+            patterns: vec![
+                Pattern::Glob("*.[hH][tT][mM][lL]".into()),
+                Pattern::Glob("*.[hH][tT][mM]".into()),
+            ],
+        };
+        let mime = Filter {
+            label: "Text".into(),
+            patterns: vec![Pattern::Mime("text/plain".into())],
+        };
+        let mut d = dlg_with(vec![page.label.clone(), mime.label.clone()]);
+        d.set_type_patterns([&page, &mime].map(globs).to_vec());
+        assert_eq!(
+            decide(Kind::Save, false, &mut h, &d, &["masodik".into()], &[]),
+            Decision::Done(vec![t.join("masodik.html")])
+        );
+        d.set_filter(1);
+        assert_eq!(
+            decide(Kind::Save, false, &mut h, &d, &["masodik".into()], &[]),
+            Decision::Done(vec![t.join("masodik")]),
+            "a filter of MIME types adds none"
         );
         std::fs::remove_dir_all(&t).ok();
     }
@@ -671,6 +739,7 @@ mod tests {
                 Kind::Save,
                 false,
                 &mut h,
+                &dlg(),
                 &["new.txt".into(), "a.txt".into()],
                 &[]
             ),
@@ -684,11 +753,11 @@ mod tests {
         let t = tmp("folder");
         let mut h = host(&t);
         assert_eq!(
-            decide(Kind::Open, true, &mut h, &[".".into()], &[]),
+            decide(Kind::Open, true, &mut h, &dlg(), &[".".into()], &[]),
             Decision::Done(vec![t.clone()])
         );
         assert_eq!(
-            decide(Kind::Open, true, &mut h, &["sub".into()], &[]),
+            decide(Kind::Open, true, &mut h, &dlg(), &["sub".into()], &[]),
             Decision::Done(vec![t.join("sub")])
         );
         std::fs::remove_dir_all(&t).ok();
@@ -700,7 +769,7 @@ mod tests {
         let mut h = host(&t);
         let files = vec![b"a.txt\0".to_vec(), b"z.txt\0".to_vec()];
         assert_eq!(
-            decide(Kind::SaveFiles, true, &mut h, &[".".into()], &files),
+            decide(Kind::SaveFiles, true, &mut h, &dlg(), &[".".into()], &files),
             Decision::Done(vec![t.join("a (2).txt"), t.join("z.txt")])
         );
         std::fs::remove_dir_all(&t).ok();

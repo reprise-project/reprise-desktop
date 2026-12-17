@@ -2496,7 +2496,8 @@ impl Host {
         dlg.stop_search();
     }
 
-    /// Accept on `name`: a file is picked, a folder opens in `dlg` with the name field emptied,
+    /// Accept on `name`: a file is picked (in Save, with the type's extension added), a folder
+    /// opens in `dlg` with the name field emptied,
     /// and a name that leads nowhere (in Open, a file that is not there) says why in a box over
     /// the dialog, titled like it. In folder mode a folder is picked and a typed file's name
     /// closes the dialog as Cancel does.
@@ -2523,6 +2524,9 @@ impl Host {
             Ok((Resolved::File(path), Some(false))) if dlg.mode() == DlgMode::Open => {
                 self.tell(dlg.title(), reprisefs::dialogops::not_found_text(&path));
                 Driven::Reply(Box::new(crate::Reply::redraw()))
+            }
+            Ok((Resolved::File(path), _)) if dlg.mode() == DlgMode::Save => {
+                Driven::Picked(dlg.with_type_ext(path))
             }
             Ok((Resolved::File(path), _)) => Driven::Picked(path),
             Err(msg) => {
