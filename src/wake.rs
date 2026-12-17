@@ -1494,7 +1494,7 @@ mod tests {
         let mut h = Harness::new();
         let o = monitor(&mut h);
         let (mut c, t) = window(&mut h, Some(TEST_PROMPT_PID), "reprise.polkit");
-        let _popup = h.map_popup(&mut c, t, 80, 40);
+        let popup = h.map_popup(&mut c, t, 80, 40);
         h.roundtrip(&mut c);
         c.side.focus_log.clear();
         crate::idle::screen_off(&mut h.state);
@@ -1506,10 +1506,15 @@ mod tests {
         present(&mut h, &o);
         h.roundtrip(&mut c);
         assert!(!crate::popupgrab::open(&h.state), "the popup closes");
-        let window = &c.side.shells[t.shell].surface;
+        let window = c.side.shells[t.shell].surface.clone();
         assert!(
-            entered_afresh(&c.side.focus_log, window),
+            entered_afresh(&c.side.focus_log, &window, &[popup.popup]),
             "the prompt window leaves and enters after the popup closed"
+        );
+        assert_eq!(
+            c.side.keyboard_focus,
+            Some(window),
+            "the prompt window keeps it"
         );
     }
 
