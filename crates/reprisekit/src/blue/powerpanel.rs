@@ -1,6 +1,7 @@
 //! The Log Off and Turn Off Computer panels in Blue: dark bands top and bottom in the scheme's
-//! hue, a lit band between them, the title in large white text beside the logo, and each big
-//! button a glossy rounded tile with a white mark. Cancel is the look's push button, drawn by
+//! hue, a lit band between them that deepens under the buttons where their white labels sit, the
+//! title in large white text beside the logo, and each big button a glossy rounded tile with a
+//! white mark. Cancel is the look's push button, drawn by
 //! `interfaces::draw_power_panel`.
 
 use std::rc::Rc;
@@ -27,8 +28,11 @@ const BLACK: Color = Color::rgb(0x00, 0x00, 0x00);
 const BAND_L: f64 = 0.30;
 const LIT_EDGE: (f64, f64) = (0.67, 0.61);
 const LIT_PEAK: (f64, f64) = (0.85, 0.79);
+/// The relative luminance the lit band deepens to under the labels, in the title's hue at the
+/// rim's saturation: white reads at over 7:1 on it in every scheme.
+const LABEL_ROW_LUMINANCE: f64 = 0.10;
 /// How far a greyed label's ink goes from the band under it towards the live labels' white.
-const GREYED_SHARE: f64 = 0.5;
+const GREYED_SHARE: f64 = 0.55;
 /// Where the lit band's brightest spot sits across and down it, and its reach as shares of the
 /// band's width and height.
 const LIT_CENTRE: (f64, f64) = (0.59, 0.38);
@@ -43,6 +47,7 @@ struct Inks {
     band: Color,
     edge: Color,
     peak: Color,
+    label_row: Color,
 }
 
 /// A greyed button's label over `label` (device px) of `back`: pale, between the band at the
@@ -59,7 +64,22 @@ fn inks(v: Tone) -> Inks {
         band: hsl(h, s, BAND_L),
         edge: hsl(h, s * LIT_EDGE.0, LIT_EDGE.1),
         peak: hsl(h, s * LIT_PEAK.0, LIT_PEAK.1),
+        label_row: at_luminance(h, s * LIT_EDGE.0, LABEL_ROW_LUMINANCE),
     }
+}
+
+/// The colour of hue `h` and saturation `s` (HSL) whose relative luminance is `lum`.
+fn at_luminance(h: f64, s: f64, lum: f64) -> Color {
+    let (mut lo, mut hi) = (0.0, 1.0);
+    for _ in 0..32 {
+        let l = (lo + hi) / 2.0;
+        if hsl(h, s, l).luminance() < lum {
+            lo = l;
+        } else {
+            hi = l;
+        }
+    }
+    hsl(h, s, hi)
 }
 
 fn hsl_of(c: Color) -> (f64, f64, f64) {
@@ -108,6 +128,7 @@ fn solid(c: Color) -> Px {
 
 /// The panel without its text, tiles and Cancel at `d` device px per logical px: a 1 px black
 /// border round the title band, the separator, the lit band, a lighter line and the bottom band.
+/// The lit band deepens from the buttons' top down to their labels' top and stays deep below.
 pub fn backdrop(v: Tone, lay: &Layout, d: i32) -> Canvas {
     let ink = inks(v);
     let (w, h) = lay.size;
@@ -121,6 +142,10 @@ pub fn backdrop(v: Tone, lay: &Layout, d: i32) -> Canvas {
     ];
     let lit = [(0.0, solid(ink.peak)), (1.0, solid(ink.edge))];
     let line = solid(mix(ink.band, ink.edge, 0.15));
+    let deepen = lay.cells.first().map(|&cell| {
+        let (at, label) = lay.cell_parts(cell);
+        (f64::from(at.y), f64::from(label.y))
+    });
     let k = f64::from(d);
     let (cx, cy) = (
         f64::from(band.x) + LIT_CENTRE.0 * f64::from(band.width),
@@ -139,7 +164,17 @@ pub fn backdrop(v: Tone, lay: &Layout, d: i32) -> Canvas {
             return Stops(&sep).at((centre(x as i32, d) + 0.5) / f64::from(w));
         }
         if row >= band.y && row < band.bottom() {
-            return radial(x, y, cx * k, cy * k, rx * k, ry * k, &Stops(&lit));
+            let lit = radial(x, y, cx * k, cy * k, rx * k, ry * k, &Stops(&lit));
+            let Some((from, to)) = deepen else {
+                return lit;
+            };
+            let a = 255.0 * shape::smooth((centre(y as i32, d) - from) / (to - from));
+            let deep = ink.label_row;
+            let top = (
+                a,
+                [deep.r, deep.g, deep.b].map(|v| f64::from(v) * a / 255.0),
+            );
+            return over(top, lit);
         }
         if row == band.bottom() {
             return line;
@@ -698,10 +733,53 @@ mod tests {
         assert_eq!((two.width, two.height), (628, 400));
         assert_eq!(rgb(two.get(1, 200)), 0, "the border is 2 device px at 2");
         assert_eq!(
-            rgb(two.get(2, 200)),
-            rgb(navy.get(1, 100)),
+            rgb(two.get(2, 280)),
+            rgb(navy.get(1, 140)),
             "inside the border"
         );
+    }
+
+    fn worst_label_contrast(v: Tone, p: &Panel, ink: impl Fn(&Canvas, Rect) -> Color) -> f64 {
+        let lay = layout(p, TextUnits::ONE);
+        let back = backdrop(v, &lay, 1);
+        let mut worst = f64::MAX;
+        for cell in &lay.cells {
+            let (_, label) = lay.cell_parts(*cell);
+            let ink = ink(&back, label);
+            for y in label.y..label.bottom() {
+                for x in label.x..label.right() {
+                    let px = back.get(x, y);
+                    let under = Color::rgb((px >> 16) as u8, (px >> 8) as u8, px as u8);
+                    worst = worst.min(ink.contrast(under));
+                }
+            }
+        }
+        worst
+    }
+
+    #[test]
+    fn labels_read_at_4_5_to_1_live_and_3_to_1_greyed_in_every_scheme() {
+        let panels = [
+            Panel::log_off(Leave::SwitchUser { live: true }),
+            Panel::turn_off(First::StandBy {
+                live: true,
+                hibernate: true,
+            }),
+        ];
+        for v in Tone::ALL {
+            for p in &panels {
+                let live = worst_label_contrast(v, p, |_, _| WHITE);
+                let greyed = worst_label_contrast(v, p, greyed_label);
+                assert!(
+                    live >= 4.5,
+                    "{v:?}: live labels read at 4.5:1, got {live:.2}"
+                );
+                assert!(
+                    greyed >= 3.0,
+                    "{v:?}: greyed labels read at 3:1, got {greyed:.2}"
+                );
+            }
+        }
     }
 
     #[test]

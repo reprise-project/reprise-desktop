@@ -1,8 +1,8 @@
-//! Log Off and Turn off panels in three Blue schemes and with Classic's Cancel: at rest, hot,
-//! pressed, Shift held, offering Disconnect, offering Restart Into... with the focus, with the
-//! Install updates check box, and with both. Writes `target/reprisekit-gallery-power@<scale>.png`.
+//! Log Off and Turn off panels in three Blue schemes, Olive's dark twin and with Classic's Cancel:
+//! at rest, hot, pressed, Shift held, offering Disconnect, offering Restart Into... with the focus,
+//! with the Install updates check box, and with both. Writes `target/reprisekit-gallery-power@<scale>.png`.
 
-use reprisekit::blue::Variant;
+use reprisekit::blue::{Tone, Variant};
 use reprisekit::cues::Cues;
 use reprisekit::interfaces::draw_power_panel;
 use reprisekit::pointer::Interaction;
@@ -76,10 +76,11 @@ pub fn render(scale: i32) -> Canvas {
     ];
     let classic = theme.paint();
     let schemes = [
-        (Variant::Blue, None),
-        (Variant::Olive, None),
-        (Variant::Silver, None),
-        (Variant::Blue, Some(&classic)),
+        (Tone::from(Variant::Blue), None),
+        (Variant::Olive.into(), None),
+        (Variant::Silver.into(), None),
+        (Tone::new(Variant::Olive, true), None),
+        (Variant::Blue.into(), Some(&classic)),
     ];
     let (w, h) = layout(&cases[0].0, theme.text).size;
     let cols = cases.len() as i32;
@@ -96,7 +97,7 @@ pub fn render(scale: i32) -> Canvas {
             draw_power_panel(
                 &mut panel,
                 text.for_output(scale),
-                v.into(),
+                v,
                 cancel,
                 p,
                 &lay,
