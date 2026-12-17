@@ -543,7 +543,7 @@ mod tests {
         define_cursor(&x, id, (6, 4));
         let (cx, cy) = h.state.win(w).unwrap().client_origin();
         h.pointer_to(f64::from(cx + 50), f64::from(cy + 25));
-        h.until("Xwayland sets its cursor", |s| x11_cursor(s).is_some());
+        until_defined_cursor(&mut h);
         x_grab(&mut h, &x, id, true);
         let main = h.state.win(w).unwrap().wl_surface().clone();
         h.until("Xwayland confines the pointer", |s| {
@@ -573,7 +573,7 @@ mod tests {
         define_cursor(x, id, (6, 4));
         let (cx, cy) = h.state.win(w).unwrap().client_origin();
         h.pointer_to(f64::from(cx + 50), f64::from(cy + 25));
-        h.until("Xwayland sets its cursor", |s| x11_cursor(s).is_some());
+        until_defined_cursor(h);
         let conn = x.conn();
         conn.xfixes_query_version(5, 0).unwrap().reply().unwrap();
         conn.xfixes_hide_cursor(id).unwrap();
@@ -1584,6 +1584,14 @@ mod tests {
         conn.flush().unwrap();
     }
 
+    /// Waits until Xwayland shows the 16x16 cursor `define_cursor` set. On enter it may first
+    /// show its default arrow, before it handles the window's cursor.
+    fn until_defined_cursor(h: &mut Harness) {
+        h.until("Xwayland sets the 16x16 cursor", |s| {
+            x11_cursor(s) == Some(Size::from((16, 16)))
+        });
+    }
+
     /// The buffer size of the cursor Xwayland set, once it has one.
     fn x11_cursor(s: &State) -> Option<Size<i32, Logical>> {
         use smithay::backend::renderer::utils::RendererSurfaceStateUserData;
@@ -1636,9 +1644,7 @@ mod tests {
             define_cursor(&x, xid(&h, w), (11, 11));
             let (cx, cy) = h.state.win(w).unwrap().client_origin();
             h.pointer_to(f64::from(cx + 50), f64::from(cy + 25));
-            h.until("Xwayland sets its cursor", |s| x11_cursor(s).is_some());
-            let size = x11_cursor(&h.state).unwrap();
-            assert_eq!((size.w, size.h), (16, 16), "native scale {on}");
+            until_defined_cursor(&mut h);
 
             let expected = (
                 vec![Rectangle::new((0, 0).into(), (32, 32).into())],
