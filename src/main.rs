@@ -483,7 +483,6 @@ fn run(
     dialogview::setup(&mut state);
     state.refresh_recent();
     state.keyboard_setup();
-    sounddevices::watch_on_loop(&mut state);
     if cli.headless {
         headless::init(&mut state);
     } else {
