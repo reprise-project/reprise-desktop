@@ -19,6 +19,7 @@ pub(super) fn render(w: usize, h: usize, v: Variant, seed: u32) -> Vec<u32> {
     let pal = match v {
         Variant::Named(n) => named(n),
         Variant::Hue { hue, dark } => from_hue(hue as f32, dark),
+        Variant::Grey { dark } => from_hue(super::GREY_DRAWN_IN as f32, dark),
         Variant::Glass => named("night"),
     };
     draw(w, h, &pal, seed)

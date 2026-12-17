@@ -62,9 +62,7 @@ pub fn default_wallpaper(i: Interface) -> Option<Builtin> {
 
 pub fn resolve_wallpaper(b: Builtin, glass: &glass::Settings) -> Builtin {
     let c = glass.color;
-    let hue = wallpapers::tone::hue_of(wallpapers::tone::hex(
-        (c.r as u32) << 16 | (c.g as u32) << 8 | c.b as u32,
-    ));
+    let hue = wallpapers::glass_hue((c.r as u32) << 16 | (c.g as u32) << 8 | c.b as u32);
     b.resolve(hue, glass.mode == glass::Mode::Dark)
 }
 
@@ -758,6 +756,26 @@ mod tests {
         );
         g.mode = glass::Mode::Dark;
         assert_eq!(resolve_wallpaper(flow, &g).to_string(), "flow/night");
+    }
+
+    #[test]
+    fn a_coloured_swatch_keeps_its_hue_wallpaper_and_slate_and_frost_turn_grey() {
+        let flow = default_wallpaper(Interface::Glass).unwrap();
+        for w in glass::SWATCHES {
+            let g = glass::Settings {
+                color: w.color,
+                ..glass::Settings::default()
+            };
+            let rgb = w.color.argb() & 0xFF_FFFF;
+            let want = match w.name {
+                "slate" | "frost" => wallpapers::Variant::Grey { dark: false },
+                _ => wallpapers::Variant::Hue {
+                    hue: wallpapers::tone::hue_of(wallpapers::tone::hex(rgb)),
+                    dark: false,
+                },
+            };
+            assert_eq!(resolve_wallpaper(flow, &g).variant, want, "{}", w.name);
+        }
     }
 
     #[test]

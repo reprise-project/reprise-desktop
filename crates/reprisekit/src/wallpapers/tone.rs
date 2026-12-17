@@ -180,6 +180,13 @@ fn argb(r: u32, g: u32, b: u32) -> u32 {
     0xFF00_0000 | r << 16 | g << 8 | b
 }
 
+/// The opaque `px` with its chroma taken away: the grey of its OKLab lightness.
+pub fn grey_px(px: u32) -> u32 {
+    let l = oklab(hex(px))[0];
+    let v = (to_srgb(l * l * l) * 255.0).round().clamp(0.0, 255.0) as u32;
+    argb(v, v, v)
+}
+
 pub fn quantise(px: &[C], w: usize, seed: u32) -> Vec<u32> {
     let mut out = vec![0u32; px.len()];
     par_rows(&mut out, w, |j, row| {
