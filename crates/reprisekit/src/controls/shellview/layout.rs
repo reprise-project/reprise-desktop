@@ -181,19 +181,8 @@ fn layout_in(sv: &ShellView, r: Rect, cm: &ControlMetrics, widest: Option<Widest
         Mode::Details => {
             let lv = details_listview(sv);
             let lv_lay = listview::layout(&lv, frame, cm);
-            let top = lv.top_in(&lv_lay);
             // One rect per entry: a row scrolled out of view keeps its place above or below the body.
-            let row_h = lv_lay.row_h();
-            let cells: Vec<Rect> = (0..sv.entries.len())
-                .map(|i| {
-                    Rect::new(
-                        lv_lay.body.x,
-                        lv_lay.body.y + (i as i64 - top as i64) as i32 * row_h,
-                        lv_lay.body.width,
-                        row_h,
-                    )
-                })
-                .collect();
+            let (cells, headers) = lv.slot_rects(&lv_lay);
             let body = Rect::new(
                 lv_lay.header.x,
                 lv_lay.header.y,
@@ -204,10 +193,10 @@ fn layout_in(sv: &ShellView, r: Rect, cm: &ControlMetrics, widest: Option<Widest
                 frame,
                 body,
                 cells,
-                headers: Vec::new(),
+                headers,
                 hscroll: lv_lay.hscroll,
                 vscroll: lv_lay.scrollbar,
-                content: (lv_lay.total_w, sv.entries.len() as i32 * row_h),
+                content: (lv_lay.total_w, lv.content_h(lv_lay.text)),
                 max_top: lv.max_top(&lv_lay),
                 controls: *cm,
             }

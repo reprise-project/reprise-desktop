@@ -26,6 +26,7 @@ mod fileops;
 mod folder_opts;
 mod foldertree;
 mod gio_mount;
+mod groups;
 #[cfg(test)]
 mod i18n_tests;
 mod icons;
@@ -318,6 +319,8 @@ pub struct Explorer {
     note_act: NoteAct,
     sv_layout: LayoutCache,
     pub items: Vec<Item>,
+    /// `sv.groups` are the listing's own (Computer's device groups), not Show in Groups'.
+    listed_groups: bool,
     /// By path, for the thumbnails the worker hands back. Rebuilt by [`Explorer::resort`].
     item_index: HashMap<PathBuf, usize>,
     pub tree: TreeView,
@@ -1037,6 +1040,7 @@ impl Explorer {
             note_act: NoteAct::None,
             sv_layout: LayoutCache::default(),
             items: Vec::new(),
+            listed_groups: false,
             item_index: HashMap::new(),
             tree: TreeView::new(Vec::new(), Style::Explorer),
             tree_places: Default::default(),
@@ -1499,6 +1503,10 @@ impl Explorer {
             mode: self.sv.mode,
             sort: (self.sv.sort).unwrap_or_else(|| self.settings.folder_sort()),
             sort_cols: self.sort_cols(),
+            groups: match self.listed_groups {
+                true => (true, false),
+                false => (self.shows_groups(), self.sv.mode != shellview::Mode::List),
+            },
             selection: self.sv.selection.len(),
             shell_rows: (self.sv.selection.set.iter())
                 .filter(|&&i| self.shell_row(i).is_some())
@@ -2506,6 +2514,7 @@ impl Explorer {
             listed: Listed {
                 items: self.items.clone(),
                 groups: (self.sv.groups.iter())
+                    .filter(|_| self.listed_groups)
                     .map(|g| (g.title.clone(), g.first))
                     .collect(),
                 drives: Vec::new(),
@@ -2658,6 +2667,7 @@ impl Explorer {
         self.dims_asked.clear();
         self.no_size.clear();
         self.selected_thumb = None;
+        self.listed_groups = !groups.is_empty();
         self.sv.groups = groups
             .into_iter()
             .map(|(title, first)| Group { title, first })
@@ -3425,9 +3435,9 @@ impl Explorer {
     }
 
     /// The Image Viewer's argument for this window's sort ([`Field::sort_arg`]), when the window
-    /// shows one (a grouped view keeps its own order).
+    /// shows one (a listing with its own groups keeps its own order).
     pub(crate) fn sort_arg(&self) -> Option<String> {
-        let (col, asc) = self.sv.sort.filter(|_| self.sv.groups.is_empty())?;
+        let (col, asc) = self.sv.sort.filter(|_| !self.listed_groups)?;
         let field = self.sv.fields.get(col).copied().unwrap_or(Field::Name);
         Some(field.sort_arg(asc))
     }
@@ -3507,16 +3517,30 @@ impl Explorer {
 
     /// Re-order by the current sort column. Every mode shows the same order, so
     /// this runs on every listing and header click. A grouped listing sorts
-    /// within each group. The selection is kept by path, and a rename box moves with its item.
+    /// within each group; Show in Groups heads the items by the sort column
+    /// ([`groups::grouped`]). The selection is kept by path, and a rename box moves with its item.
     pub fn resort(&mut self) {
+        if !self.listed_groups {
+            self.sv.groups.clear();
+        }
         let Some((col, asc)) = self.sv.sort else {
             self.index_items();
             return;
         };
         let (chosen, focused) = (self.selection_paths(), self.kept_focus());
-        let firsts: Vec<usize> = self.sv.groups.iter().map(|g| g.first).collect();
         let field = self.sv.fields.get(col).copied().unwrap_or(Field::Name);
-        let order = sort_order_grouped(&self.items, &firsts, field, asc, &self.spaces);
+        let shown = self.shows_groups().then(|| {
+            let ages = groups::Ages::now();
+            groups::grouped(&self.items, field, asc, &self.spaces, &ages)
+        });
+        let (order, heads) = match shown.flatten() {
+            Some((order, heads)) => (order, heads),
+            None => {
+                let firsts: Vec<usize> = self.sv.groups.iter().map(|g| g.first).collect();
+                let order = sort_order_grouped(&self.items, &firsts, field, asc, &self.spaces);
+                (order, Vec::new())
+            }
+        };
         let mut items: Vec<Option<Item>> = std::mem::take(&mut self.items)
             .into_iter()
             .map(Some)
@@ -3544,8 +3568,19 @@ impl Explorer {
         {
             *i = j;
         }
+        if !heads.is_empty() {
+            self.sv.groups = (heads.into_iter())
+                .map(|(title, first)| Group { title, first })
+                .collect();
+        }
         self.index_items();
         self.reselect(&chosen, focused);
+    }
+
+    /// Show in Groups is on and applies: the listing brings no groups of its own, and the view
+    /// isn't List, which draws no headers.
+    fn shows_groups(&self) -> bool {
+        self.settings.groups && !self.listed_groups && self.sv.mode != shellview::Mode::List
     }
 
     fn index_items(&mut self) {

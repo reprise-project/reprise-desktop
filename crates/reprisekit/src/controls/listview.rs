@@ -342,7 +342,7 @@ impl Rows for TreeRows {
 
 /// A run of rows under a heading. The header takes a [`GROUP_H`] slot before `first`; a list's groups
 /// are sorted by `first`.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Group {
     pub title: String,
     pub first: usize,
@@ -354,10 +354,11 @@ enum Slot {
     Row(usize),
 }
 
-/// The view's state. `C` and `S` hold the columns and selection: owned by default, borrowed by a host
-/// that only lays out, hit-tests or draws through a transient view (resizing and selecting need owned).
+/// The view's state. `C`, `S` and `G` hold the columns, selection and groups: owned by default,
+/// borrowed by a host that only lays out, hit-tests or draws through a transient view (resizing
+/// and selecting need owned).
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ListView<R: Rows = Vec<Row>, C = Vec<Column>, S = Selection> {
+pub struct ListView<R: Rows = Vec<Row>, C = Vec<Column>, S = Selection, G = Vec<Group>> {
     pub columns: C,
     pub rows: R,
     pub selection: S,
@@ -381,7 +382,7 @@ pub struct ListView<R: Rows = Vec<Row>, C = Vec<Column>, S = Selection> {
     /// The row whose check box the pointer holds: pressed while over it, toggles on release over it.
     pub held_check: Pointer<usize>,
     /// The groups, sorted by `first`; empty for an ungrouped list.
-    pub groups: Vec<Group>,
+    pub groups: G,
     /// The 2 px sunken border. On by default; Network Connections' list is borderless.
     pub frame: bool,
     /// The scrollbar part the pointer rests on or holds; the host tracks it, `draw` lights it.
@@ -552,8 +553,8 @@ impl Layout {
     }
 }
 
-pub fn layout<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>>(
-    lv: &ListView<R, C, S>,
+pub fn layout<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>, G: AsRef<[Group]>>(
+    lv: &ListView<R, C, S, G>,
     r: Rect,
     cm: &ControlMetrics,
 ) -> Layout {
@@ -562,11 +563,7 @@ pub fn layout<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>>(
     let (full_w, full_h) = (inner.width, inner.height - cm.list_header);
     let u = cm.text;
     let total_w: i32 = lv.columns.as_ref().iter().map(|c| u.len(c.width)).sum();
-    let content_h: i32 = if lv.groups.is_empty() {
-        lv.rows.len() as i32 * u.len(ROW_H)
-    } else {
-        lv.slots_from(0).map(|sl| slot_h(sl, u)).sum()
-    };
+    let content_h = lv.content_h(u);
     // Reserving one bar can make the other necessary and neither is given back: two rounds converge.
     let (mut vbar, mut hbar) = (false, false);
     for _ in 0..2 {
@@ -615,17 +612,27 @@ fn slot_h(slot: Slot, u: TextUnits) -> i32 {
     })
 }
 
-impl<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>> ListView<R, C, S> {
+impl<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>, G: AsRef<[Group]>> ListView<R, C, S, G> {
+    /// The rows' and group headers' height at the text size `u`, px.
+    pub fn content_h(&self, u: TextUnits) -> i32 {
+        if self.groups.as_ref().is_empty() {
+            self.rows.len() as i32 * u.len(ROW_H)
+        } else {
+            self.slots_from(0).map(|sl| slot_h(sl, u)).sum()
+        }
+    }
+
     /// The slots from row `from` to the last, in drawing order; a group's header precedes its first row.
     fn slots_from(&self, from: usize) -> impl Iterator<Item = Slot> + '_ {
-        let mut g = self.groups.partition_point(|g| g.first < from);
+        let mut g = self.groups.as_ref().partition_point(|g| g.first < from);
         (from..self.rows.len()).flat_map(move |i| {
             let head = self
                 .groups
+                .as_ref()
                 .get(g)
                 .is_some_and(|x| x.first == i)
                 .then_some(Slot::Header(g));
-            while self.groups.get(g).is_some_and(|x| x.first <= i) {
+            while self.groups.as_ref().get(g).is_some_and(|x| x.first <= i) {
                 g += 1;
             }
             head.into_iter().chain(std::iter::once(Slot::Row(i)))
@@ -662,6 +669,7 @@ impl<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>> ListView<R, C, S> {
         self.rows.len()
             + self
                 .groups
+                .as_ref()
                 .iter()
                 .filter(|g| g.first < self.rows.len())
                 .count()
@@ -671,24 +679,53 @@ impl<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>> ListView<R, C, S> {
     /// before it. The vertical bar counts slots.
     pub fn top_slot(&self, lay: &Layout) -> usize {
         let top = self.top_in(lay);
-        top + self.groups.iter().filter(|g| g.first < top).count()
+        top + self
+            .groups
+            .as_ref()
+            .iter()
+            .filter(|g| g.first < top)
+            .count()
     }
 
-    /// Where `row` sits in the body (px, negative above its top). A group starting exactly at `top`
-    /// pushes its first row down by its header.
+    /// Where `row` sits in the body (px, negative above its top). A group starting at `top` heads
+    /// the body, so rows above it don't count its header.
     fn slot_y(&self, row: usize, lay: &Layout) -> i32 {
-        let (row_h, group_h, top) = (lay.row_h(), lay.group_h(), self.top_in(lay));
-        let heads = |lo: usize, hi: usize| {
-            self.groups
-                .iter()
-                .filter(|g| (lo..=hi).contains(&g.first))
-                .count() as i32
-        };
-        if row >= top {
-            (row - top) as i32 * row_h + heads(top, row) * group_h
-        } else {
-            -((top - row) as i32 * row_h + heads(row + 1, top) * group_h)
+        let (row_h, group_h, groups) = (lay.row_h(), lay.group_h(), self.groups.as_ref());
+        let row_at =
+            |r: usize| r as i32 * row_h + groups.partition_point(|g| g.first <= r) as i32 * group_h;
+        let top = self.top_in(lay);
+        let top_at =
+            top as i32 * row_h + groups.partition_point(|g| g.first < top) as i32 * group_h;
+        row_at(row) - top_at
+    }
+
+    /// Every row's [`row_rect`](Self::row_rect) and every group header's rect across the body, in
+    /// one pass.
+    pub fn slot_rects(&self, lay: &Layout) -> (Vec<Rect>, Vec<Rect>) {
+        let top = self.top_in(lay);
+        let (mut rows, mut heads) = (Vec::with_capacity(self.rows.len()), Vec::new());
+        let (mut base, mut head) = (0, None);
+        for (slot, y) in self.slots_at(0, lay.text) {
+            match slot {
+                Slot::Header(_) => {
+                    heads.push(y);
+                    head = Some(y);
+                }
+                Slot::Row(i) => {
+                    if i == top {
+                        base = head.unwrap_or(y);
+                    }
+                    head = None;
+                    rows.push(y);
+                }
+            }
         }
+        let place = |ys: Vec<i32>, h: i32| -> Vec<Rect> {
+            (ys.into_iter())
+                .map(|y| Rect::new(lay.body.x, lay.body.y + y - base, lay.body.width, h))
+                .collect()
+        };
+        (place(rows, lay.row_h()), place(heads, lay.group_h()))
     }
 
     /// The largest `top` that still fills the body.
@@ -698,7 +735,7 @@ impl<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>> ListView<R, C, S> {
 
     /// The largest `top` that still fills a body `height` px tall.
     fn max_top_in(&self, height: i32, u: TextUnits) -> usize {
-        if self.groups.is_empty() {
+        if self.groups.as_ref().is_empty() {
             return self.rows.len().saturating_sub(self.visible(0, height, u));
         }
         (0..self.rows.len())
@@ -740,11 +777,11 @@ impl<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>> ListView<R, C, S> {
         }
         // Walk up from the focused row adding each row and its header until one no longer fits; the row
         // below it is the new top. The focused row always shows.
-        let mut g = self.groups.partition_point(|g| g.first <= i);
+        let mut g = self.groups.as_ref().partition_point(|g| g.first <= i);
         let (mut t, mut used) = (i, 0);
         loop {
-            let head = g > 0 && self.groups[g - 1].first == t;
-            while g > 0 && self.groups[g - 1].first >= t {
+            let head = g > 0 && self.groups.as_ref()[g - 1].first == t;
+            while g > 0 && self.groups.as_ref()[g - 1].first >= t {
                 g -= 1;
             }
             let need = lay.row_h() + if head { lay.group_h() } else { 0 };
@@ -958,7 +995,7 @@ impl<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>> ListView<R, C, S> {
         );
         let slot = scrollbar_pos_at(&p, y - grab, lay.rows, self.slots(), false);
         let row = match self.slots_from(0).nth(slot) {
-            Some(Slot::Header(g)) => self.groups[g].first,
+            Some(Slot::Header(g)) => self.groups.as_ref()[g].first,
             Some(Slot::Row(i)) => i,
             None => self.rows.len(),
         };
@@ -1080,7 +1117,7 @@ impl<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>> ListView<R, C, S> {
     }
 }
 
-impl<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>> ListView<R, C, S> {
+impl<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>, G: AsRef<[Group]>> ListView<R, C, S, G> {
     /// Holds column `i` (never the first) for a move; the host still presses
     /// [`ListView::header`] for the click.
     pub fn press_header(&mut self, i: usize, x: i32) {
@@ -1360,11 +1397,11 @@ pub fn fit_width<R: Rows>(
 
 /// The header strip, clipped to itself so a scrolled column does not spill over the frame; a
 /// moving title draws pressed in place, with its ghost and drop mark.
-fn draw_header<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>>(
+fn draw_header<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>, G: AsRef<[Group]>>(
     c: &mut Canvas,
     text: &TextRenderer,
     p: &Paint,
-    lv: &ListView<R, C, S>,
+    lv: &ListView<R, C, S, G>,
     lay: &Layout,
     header: Rect,
     px: u32,
@@ -1424,11 +1461,11 @@ fn draw_header<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>>(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn draw_title<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>>(
+fn draw_title<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>, G: AsRef<[Group]>>(
     c: &mut Canvas,
     text: &TextRenderer,
     p: &Paint,
-    lv: &ListView<R, C, S>,
+    lv: &ListView<R, C, S, G>,
     (ci, col): (usize, &Column),
     r: Rect,
     ptr: Interaction,
@@ -1489,8 +1526,8 @@ fn title_room(p: &Paint, col: &Column, t: Rect, sorted: bool) -> (Rect, Option<i
 
 /// The columns whose header title runs past its room, by index and px over, so a host's audit
 /// test catches a title the header would ellipsize.
-pub fn header_overflows<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>>(
-    lv: &ListView<R, C, S>,
+pub fn header_overflows<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>, G: AsRef<[Group]>>(
+    lv: &ListView<R, C, S, G>,
     lay: &Layout,
     text: &TextRenderer,
     p: &Paint,
@@ -1513,11 +1550,11 @@ pub fn header_overflows<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>>(
 }
 
 /// The rows, clipped to their box.
-fn draw_rows<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>>(
+fn draw_rows<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>, G: AsRef<[Group]>>(
     c: &mut Canvas,
     text: &TextRenderer,
     p: &Paint,
-    lv: &ListView<R, C, S>,
+    lv: &ListView<R, C, S, G>,
     lay: &Layout,
     body: Rect,
     px: u32,
@@ -1551,7 +1588,7 @@ fn draw_rows<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>>(
             Slot::Header(g) => {
                 let r = Rect::new(body.x, y, body.width, lay.group_h() * s);
                 let title_box = (GROUP_TEXT_DY * s, title_h * s);
-                let title = &lv.groups[g].title;
+                let title = &lv.groups.as_ref()[g].title;
                 match &panes {
                     Some(panes) => crate::controls::shellgrid::draw_heading(
                         c, text, p, panes, r, title, title_box, false, px,
@@ -1809,11 +1846,11 @@ pub(crate) fn draw_rename_box(
     }
 }
 
-pub fn draw<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>>(
+pub fn draw<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>, G: AsRef<[Group]>>(
     c: &mut Canvas,
     text: &TextRenderer,
     p: &Paint,
-    lv: &ListView<R, C, S>,
+    lv: &ListView<R, C, S, G>,
     lay: &Layout,
     bars: Lit<(Axis, ScrollHit)>,
     px: u32,
@@ -1944,7 +1981,7 @@ pub fn tree_sample() -> ListView<TreeRows> {
     lv
 }
 
-impl<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>> ListView<R, C, S> {
+impl<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>, G: AsRef<[Group]>> ListView<R, C, S, G> {
     fn shown_note(&self) -> Option<&str> {
         self.note.as_deref().filter(|_| self.rows.is_empty())
     }

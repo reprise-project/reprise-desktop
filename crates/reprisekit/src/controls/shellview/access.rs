@@ -24,9 +24,10 @@ pub(super) fn cells_area(sv: &ShellView, lay: &Layout) -> Rect {
 /// ([`listview::ListView::access_header`]) before it: a list named `name` (the folder it
 /// shows) with one option per entry in view, plus the focused entry and the one being
 /// renamed, each named by its name, described by its Details columns ("Size: 2 KB, Type: Text
-/// Document") and placed in the set by its index, the selected ones marked. The list's
-/// bounds are the cells' area, so a focused entry scrolled out lies outside them,
-/// where a reader can ask to scroll it in ([`reveal`]). A rename in progress is a text
+/// Document") and placed in the set by its index, the selected ones marked. Outside List, the
+/// entries of a group sit in a group node named by its title, so a reader says the group as the
+/// focus enters it. The list's bounds are the cells' area, so a focused entry scrolled out lies
+/// outside them, where a reader can ask to scroll it in ([`reveal`]). A rename in progress is a text
 /// input, and a [`super::Note`] its text and button. Returns the node that has the focus: the rename field, else the focused entry, else the list.
 #[allow(clippy::too_many_arguments)]
 pub fn access(
@@ -57,7 +58,20 @@ pub fn access(
             || renamed == Some(i)
             || lay.cells.get(i).is_some_and(|c| c.intersects(area))
     };
-    for (i, e) in sv.entries.iter().enumerate().filter(|&(i, _)| published(i)) {
+    let shown: Vec<usize> = (0..sv.entries.len()).filter(|&i| published(i)).collect();
+    let heads = groups_of(sv, lay, area, &shown);
+    let mut under = (usize::MAX, id);
+    for i in shown {
+        let e = &sv.entries[i];
+        let parent = match heads.iter().find(|h| h.span.contains(&i)) {
+            Some(h) if under.0 != h.span.start => {
+                let g = access::titled(Role::Group, h.bounds, &sv.groups[h.index].title);
+                under = (h.span.start, tree.push(id, ("group", h.index), g));
+                under.1
+            }
+            Some(_) => under.1,
+            None => id,
+        };
         let mut o = accesskit::Node::new(Role::ListBoxOption);
         o.set_label(e.name.as_str());
         let rest: Vec<String> = sv
@@ -78,7 +92,7 @@ pub fn access(
         if let Some(cell) = lay.cells.get(i) {
             o.set_bounds(access::row_bounds(area, *cell));
         }
-        let oid = tree.push(id, e.id, o);
+        let oid = tree.push(parent, e.id, o);
         if sv.selection.focus == Some(i) {
             focus = oid;
         }
@@ -91,4 +105,38 @@ pub fn access(
     }
     super::note::access(sv, lay, text, px, tree, id);
     focus
+}
+
+/// A group with entries published: its index in `sv.groups`, the entries it covers, and its
+/// bounds, its header and published cells within the cells' area.
+struct Head {
+    index: usize,
+    span: std::ops::Range<usize>,
+    bounds: Rect,
+}
+
+/// The groups of `shown` that the view draws headers for: none in List.
+fn groups_of(sv: &ShellView, lay: &Layout, area: Rect, shown: &[usize]) -> Vec<Head> {
+    if sv.mode == Mode::List {
+        return Vec::new();
+    }
+    let ends = (sv.groups.iter().skip(1).map(|g| g.first)).chain([sv.entries.len()]);
+    (sv.groups.iter().zip(ends).enumerate())
+        .filter_map(|(index, (g, end))| {
+            let span = g.first..end;
+            let cells = (shown.iter().filter(|i| span.contains(i)))
+                .filter_map(|&i| lay.cells.get(i))
+                .fold(Rect::default(), |a, c| a.join(c));
+            if cells.is_empty() {
+                return None;
+            }
+            let head = lay.headers.get(index).copied().unwrap_or_default();
+            let bounds = cells.join(&head.intersect(&area));
+            Some(Head {
+                index,
+                span,
+                bounds,
+            })
+        })
+        .collect()
 }

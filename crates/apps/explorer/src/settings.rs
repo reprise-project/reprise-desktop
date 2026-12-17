@@ -21,6 +21,8 @@ pub struct Settings {
     /// The folder sort by [`Field::key`], ascending when true.
     #[serde(deserialize_with = "sort_by_key")]
     pub sort: (String, bool),
+    /// View > Arrange Icons By > Show in Groups: a folder heads its items by the sort column.
+    pub groups: bool,
     /// The Folders tree holds the left column; off gives it to the task
     /// pane.
     pub folders: bool,
@@ -66,6 +68,7 @@ impl Default for Settings {
         Settings {
             mode: "tiles".to_string(),
             sort: (Field::Name.key().to_string(), true),
+            groups: false,
             folders: true,
             status_bar: true,
             toolbars: true,

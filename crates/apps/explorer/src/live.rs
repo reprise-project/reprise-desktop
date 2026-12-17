@@ -217,7 +217,11 @@ impl Explorer {
     /// The view drawn in mode `m`, its icons and thumbnails asked for at that mode's sizes. Only
     /// Thumbnails draws thumbnails: another mode keeps only the one the details pane shows.
     pub(crate) fn show_mode(&mut self, m: Mode, ctx: &mut Ctx) {
+        let regroups = (self.sv.mode == Mode::List) != (m == Mode::List);
         self.sv.set_mode(m);
+        if regroups && self.settings.groups {
+            self.resort();
+        }
         if m != Mode::Thumbnails {
             // Thumbnails leaves `selected_thumb` alone: point it at the selection first.
             self.sync_details(ctx);

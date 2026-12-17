@@ -475,6 +475,39 @@ fn the_arrange_submenu_bullets_the_sort_column() {
 }
 
 #[test]
+fn show_in_groups_checks_its_state_and_greys_where_it_cannot_change() {
+    let row = |groups| {
+        let s = MenuState {
+            groups,
+            ..Default::default()
+        };
+        let sub = arrange_menu(&s);
+        let i = (0..sub.items().len())
+            .find(|&i| label(sub.items(), i).replace('&', "") == "Show in Groups")
+            .expect("the row");
+        let MenuItem::Entry {
+            checked, enabled, ..
+        } = &sub.items()[i]
+        else {
+            panic!()
+        };
+        (*checked, *enabled, sub.command(&[i]))
+    };
+    assert_eq!(row((false, true)), (false, true, Command::ShowInGroups));
+    assert_eq!(row((true, true)), (true, true, Command::ShowInGroups));
+    assert_eq!(
+        row((true, false)),
+        (true, false, Command::ShowInGroups),
+        "Computer's own groups"
+    );
+    let bg = background_menu(&MenuState::default());
+    assert!(
+        (bg.items().iter()).any(|it| label_of(it).replace('&', "") == "Arrange Icons By"),
+        "the background menu has Arrange Icons By"
+    );
+}
+
+#[test]
 fn a_printable_file_has_print_under_open() {
     let plain = MenuState::default();
     let printable = MenuState {

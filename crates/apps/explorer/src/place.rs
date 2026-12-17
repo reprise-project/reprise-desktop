@@ -839,7 +839,7 @@ pub fn sort_order(items: &[Item], field: Field, asc: bool, spaces: &Spaces) -> V
 }
 
 /// `it`'s place among [`desktop_places`] when it is a Desktop row, else past them all.
-fn row_rank(it: &Item) -> usize {
+pub(crate) fn row_rank(it: &Item) -> usize {
     (Place::of_row(&it.path))
         .and_then(|p| desktop_places().iter().position(|d| *d == p))
         .unwrap_or(usize::MAX)
