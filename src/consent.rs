@@ -264,8 +264,8 @@ impl State {
     /// The picture came back after a wake or a return to the seat (`wake`), or the desktop
     /// unlocked: a prompt with the keyboard starts its arm delay again, so input sent blind
     /// answers nothing. A prompt window ([`State::prompt_window`]) hears it as a
-    /// `wl_keyboard.leave` and `enter` on its own surface, its xdg popups closed first; no other
-    /// window hears anything.
+    /// `wl_keyboard.leave` and `enter` on its own surface, its xdg popups and every menu grab
+    /// closed first; no other window hears a keyboard event.
     pub fn rearm_consent(&mut self) {
         crate::wake::keyboard_moved(self);
         if let Some(f) = self.consent_dialog_mut() {
@@ -287,14 +287,12 @@ impl State {
         let surface = root.filter(|_| own.is_none()).unwrap_or(focus);
         self.flush_motion();
         crate::wake::rearming(self, |state| {
-            // A program keeps a window's keyboard across a trip to its menu, so its xdg popups (not
-            // an input method's) close first, as the lock ends a menu's grab but not the menu.
+            // Every menu grab closes, so none a drag holds takes the keyboard at its end; the
+            // window's xdg popups (not an IME's) close too, as the lock ends a grab, not the menu.
             let menus: Vec<_> = (PopupManager::popups_for_surface(&surface))
                 .filter_map(|(p, _)| matches!(p, PopupKind::Xdg(_)).then_some(p))
                 .collect();
-            if !menus.is_empty() {
-                crate::popupgrab::dismiss(state);
-            }
+            crate::popupgrab::dismiss(state);
             for menu in &menus {
                 let _ = PopupManager::dismiss_popup(&surface, menu);
             }
@@ -485,17 +483,18 @@ pub(crate) mod tests {
     }
 
     /// Whether a program that keeps a window's keyboard while it moves to the window's menu and
-    /// back hears `window` get the keyboard afresh in `log`: a leave of the window once its
-    /// menu closed, then an enter.
+    /// back hears `window` get the keyboard afresh in `log`: a leave once its menu (`menu`, closed
+    /// by a done on any of its levels) is gone, then an enter.
     pub(crate) fn entered_afresh(
         log: &[FocusHeard],
         window: &wayland_client::protocol::wl_surface::WlSurface,
+        menu: &[wayland_protocols::xdg::shell::client::xdg_popup::XdgPopup],
     ) -> bool {
-        let (mut menu, mut left) = (true, false);
+        let (mut open, mut left) = (!menu.is_empty(), false);
         for e in log {
             match e {
-                FocusHeard::PopupDone(_) => menu = false,
-                FocusHeard::Leave(s) if s == window && !menu => left = true,
+                FocusHeard::PopupDone(p) if menu.contains(p) => open = false,
+                FocusHeard::Leave(s) if s == window && !open => left = true,
                 FocusHeard::Enter(s) if s == window && left => return true,
                 _ => {}
             }
@@ -533,44 +532,104 @@ pub(crate) mod tests {
             p.side.focus_log.clear();
             rearm(&mut h);
             h.roundtrip(&mut p);
-            assert_eq!(p.side.popups_done, [menu.popup], "{way}: the menu closes");
+            assert_eq!(
+                p.side.popups_done,
+                std::slice::from_ref(&menu.popup),
+                "{way}: the menu closes"
+            );
             let window = p.side.shells[prompt.shell].surface.clone();
             assert!(
-                entered_afresh(&p.side.focus_log, &window),
+                entered_afresh(&p.side.focus_log, &window, &[menu.popup]),
                 "{way}: the window leaves and enters after the menu closed: {:?}",
                 p.side.focus_log
+            );
+            assert_eq!(
+                p.side.keyboard_focus,
+                Some(window),
+                "{way}: the window keeps it"
             );
         }
     }
 
-    #[test]
-    fn a_consent_prompt_whose_menu_a_drag_holds_gets_the_keyboard_afresh_once_the_menu_closes() {
+    /// A press on `t` held, and a drag out of it started.
+    fn drag_from(h: &mut Harness, c: &mut TestClient, t: &Toplevel) {
         use crate::dnd::{DragSource, Origin};
-        let mut h = Harness::new();
-        let ((mut p, prompt), _) = prompt_and_window(&mut h);
-        let r = h.state.win(prompt.id).expect("the prompt").frame_rect();
+        let r = h.state.win(t.id).expect("the window").frame_rect();
         h.pointer_to(f64::from(r.x + r.width / 2), f64::from(r.y + r.height / 2));
         h.button(LEFT, true);
-        h.roundtrip(&mut p);
+        h.roundtrip(c);
         let pointer = h.state.seat.get_pointer().expect("pointer");
         let start = crate::popupgrab::press_start(&pointer).expect("the press");
         let on = (start.focus.as_ref())
             .and_then(|(f, _)| f.surface())
-            .expect("the press is on the prompt");
+            .expect("the press is on the window");
         let source = DragSource::new(Origin::Local(on.clone()));
         let serial = SERIAL_COUNTER.next_serial();
         h.state.start_drag(source, None, start, serial);
+    }
+
+    #[test]
+    fn a_consent_prompt_whose_menu_a_drag_holds_gets_the_keyboard_afresh_once_the_menu_closes() {
+        let mut h = Harness::new();
+        let ((mut p, prompt), _) = prompt_and_window(&mut h);
+        drag_from(&mut h, &mut p, &prompt);
         let menu = h.map_popup(&mut p, prompt, 80, 40);
         assert!(h.state.dnd.holds_popup(), "the drag holds the menu's grab");
         p.side.focus_log.clear();
         h.state.rearm_consent();
         h.roundtrip(&mut p);
-        assert_eq!(p.side.popups_done, [menu.popup], "the menu closes");
+        assert_eq!(
+            p.side.popups_done,
+            std::slice::from_ref(&menu.popup),
+            "the menu closes"
+        );
         let window = p.side.shells[prompt.shell].surface.clone();
         assert!(
-            entered_afresh(&p.side.focus_log, &window),
+            entered_afresh(&p.side.focus_log, &window, &[menu.popup]),
             "the window leaves and enters after the menu closed: {:?}",
             p.side.focus_log
+        );
+        h.button(LEFT, false);
+        h.roundtrip(&mut p);
+        assert!(!h.state.dnd.running(), "the drag ends");
+        assert_eq!(p.side.keyboard_focus, Some(window), "the window keeps it");
+    }
+
+    #[test]
+    fn a_consent_prompt_rearm_closes_another_clients_menu_a_drag_holds_and_keeps_the_keyboard() {
+        let mut h = Harness::new();
+        h.output("o", 800, 600);
+        let mut c = h.connect();
+        let app = h.map_toplevel(&mut c, "app", 300, 150);
+        drag_from(&mut h, &mut c, &app);
+        let menu = h.map_popup(&mut c, app, 80, 40);
+        assert!(h.state.dnd.holds_popup(), "the drag holds the menu's grab");
+        let mut p = h.connect_as(crate::mapfocus::TEST_PROMPT_PID);
+        let prompt = h.map_toplevel(&mut p, crate::mapfocus::CONSENT_APP_ID, 300, 150);
+        let window = p.side.shells[prompt.shell].surface.clone();
+        assert_eq!(
+            p.side.keyboard_focus,
+            Some(window.clone()),
+            "the prompt has it"
+        );
+        p.side.focus_log.clear();
+        h.state.rearm_consent();
+        h.roundtrip(&mut p);
+        assert!(
+            entered_afresh(&p.side.focus_log, &window, &[]),
+            "the window leaves and enters: {:?}",
+            p.side.focus_log
+        );
+        h.button(LEFT, false);
+        h.roundtrip(&mut c);
+        h.roundtrip(&mut p);
+        assert!(!h.state.dnd.running(), "the drag ends");
+        assert_eq!(p.side.keyboard_focus, Some(window), "the prompt keeps it");
+        assert!(!crate::popupgrab::open(&h.state), "no menu holds the seat");
+        assert_eq!(
+            c.side.popups_done,
+            std::slice::from_ref(&menu.popup),
+            "the other menu closes"
         );
     }
 
