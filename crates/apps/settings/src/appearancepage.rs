@@ -8,6 +8,7 @@ use reprisekit::raster::Rect;
 use reprisekit::schemes;
 use reprisekit::theme::{Color, ColorScheme, FontConfig, Theme};
 use reprisekit::trackbar::{self, TrackBar};
+use reprisekit::wallpapers::Builtin;
 
 use crate::model::{
     GLASS_FRAMES, GLASS_MATERIALS, GLASS_STYLES, INTERFACES, MODES, Settings, text_to_list,
@@ -153,16 +154,33 @@ fn text_pct(s: &Settings) -> u32 {
     s.text_size.clamp(100, 200) as u32
 }
 
-/// [`face_theme`] before the text size grows it.
-fn face_at_100(s: &Settings, dark: bool) -> Theme {
-    let i = interface(s);
-    let g = glass::Settings {
+/// `s`'s `[glass]` in its dark face or its light one.
+fn face_glass(s: &Settings, dark: bool) -> glass::Settings {
+    glass::Settings {
         mode: match dark {
             true => glass::Mode::Dark,
             false => glass::Mode::Light,
         },
         ..glass(s)
-    };
+    }
+}
+
+/// The built-in wallpaper the sample's desktop shows in `s`'s `dark` face: under Glass, the
+/// pending built-in as the desktop resolves it in that face's glass. None draws the desktop
+/// colour, as a picture, a slideshow, a High Contrast scheme and the other looks do.
+pub fn sample_desktop(s: &Settings, dark: bool) -> Option<Builtin> {
+    let g = face_glass(s, dark);
+    let shown = interface(s) == Interface::Glass
+        && g.contrast.is_none()
+        && !crate::backgroundpage::slideshow(s);
+    let b = crate::backgroundpage::builtin(&s.wallpaper).filter(|_| shown)?;
+    Some(reprisekit::interfaces::resolve_wallpaper(b, &g))
+}
+
+/// [`face_theme`] before the text size grows it.
+fn face_at_100(s: &Settings, dark: bool) -> Theme {
+    let i = interface(s);
+    let g = face_glass(s, dark);
     let scheme = match (i, dark) {
         (Interface::Classic, true) => classic_dark(s),
         _ => &s.color_scheme,
@@ -276,6 +294,7 @@ pub fn page(s: &Settings, a: Area) -> Form {
                 themes: false,
                 theme: theme(s),
                 icon: None,
+                desktop: sample_desktop(s, mode_dark(s)),
             },
         ),
         Item::label_at(FACE_LABEL, X, FACE_Y, 52, &tr!("appearancepage-preview")),
@@ -532,8 +551,16 @@ pub fn follow(sheet: &mut PropSheet, s: &Settings) {
     }
     let dark = face_dark(form);
     // Set every time: `Theme`'s equality cannot see the glass settings (the look compares by name).
-    if let Some(Control::Sample { theme: t, .. }) = form.item_mut(SAMPLE).map(|i| &mut i.control) {
-        *t = face_theme(s, dark);
+    show_face(form, s, dark);
+}
+
+/// Draw the sample in `s`'s look in its `dark` face, on the desktop that face shows.
+fn show_face(form: &mut Form, s: &Settings, dark: bool) {
+    if let Some(Control::Sample { theme, desktop, .. }) =
+        form.item_mut(SAMPLE).map(|i| &mut i.control)
+    {
+        *theme = face_theme(s, dark);
+        *desktop = sample_desktop(s, dark);
     }
 }
 
@@ -551,9 +578,7 @@ fn pick_face(form: &mut Form, dark: bool) {
 pub fn show_mode_face(sheet: &mut PropSheet, s: &Settings) {
     let form = &mut sheet.pages[Page::Appearance.index()];
     pick_face(form, mode_dark(s));
-    if let Some(Control::Sample { theme: t, .. }) = form.item_mut(SAMPLE).map(|i| &mut i.control) {
-        *t = theme(s);
-    }
+    show_face(form, s, mode_dark(s));
 }
 
 /// Under a schedule, show the face the session wears now ([`show_mode_face`]), which can turn

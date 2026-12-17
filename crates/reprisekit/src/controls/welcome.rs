@@ -162,6 +162,7 @@ impl Welcome {
                     themes: false,
                     theme: self.sample.clone(),
                     icon: None,
+                    desktop: None,
                 },
             )
         };

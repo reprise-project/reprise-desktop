@@ -348,6 +348,7 @@ fn a_sample_in_other_glass_art_renders_afresh() {
         themes: false,
         theme,
         icon: None,
+        desktop: None,
     };
     assert_ne!(sample(sky.clone()), sample(ruby.clone()));
     let mut f = Form::new(vec![Item::new(
@@ -398,6 +399,7 @@ fn monitor_and_sample_render_once_per_input() {
                 themes: false,
                 theme: Theme::default(),
                 icon: None,
+                desktop: None,
             },
         ),
     ]);

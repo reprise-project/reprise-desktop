@@ -9,6 +9,7 @@ use crate::style::{Style, frame as style_frame, taskbar as style_taskbar};
 use crate::taskbar::{StateDamage, TaskbarLayout, TaskbarState};
 use crate::text::TextRenderer;
 use crate::theme::{Color, FontConfig, Theme};
+use crate::wallpapers::Builtin;
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -457,10 +458,10 @@ pub fn draw_sample(
     text: &TextRenderer,
     icon: Option<&Canvas>,
 ) -> Canvas {
-    draw_sample_at(themes, theme, s, text, icon, sample::APPEARANCE_SIZE)
+    draw_sample_at(themes, theme, s, text, icon, sample::APPEARANCE_SIZE, None)
 }
 
-/// [`draw_sample`] with the Appearance sample at `size` (logical px); the Themes sample keeps its own size.
+/// [`draw_sample`] with the Appearance sample at `size` (logical px) on `desktop`; the Themes sample keeps its own size and the desktop colour.
 pub fn draw_sample_at(
     themes: bool,
     theme: &Theme,
@@ -468,6 +469,7 @@ pub fn draw_sample_at(
     text: &TextRenderer,
     icon: Option<&Canvas>,
     size: (i32, i32),
+    desktop: Option<Builtin>,
 ) -> Canvas {
     use sample::Frames;
     let s = s.max(1);
@@ -476,7 +478,7 @@ pub fn draw_sample_at(
         if themes {
             sample::draw_themes(&scaled, text, icon, frames)
         } else {
-            sample::draw_appearance(&scaled, text, frames, size, message_w)
+            sample::draw_appearance(&scaled, text, frames, size, message_w, desktop)
         }
     };
     let Some(style) = theme.look.style() else {
@@ -852,7 +854,7 @@ mod tests {
         let scaled = theme.scaled(2);
         assert_eq!(
             draw_sample(false, &theme, 2, &text, None),
-            sample::draw_appearance(&scaled, &text, None, sample::APPEARANCE_SIZE, 0)
+            sample::draw_appearance(&scaled, &text, None, sample::APPEARANCE_SIZE, 0, None)
         );
         assert_eq!(
             draw_sample(true, &theme, 1, &text, None),

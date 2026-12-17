@@ -10,7 +10,7 @@ use reprisekit::theme::{Color, FontConfig};
 use reprisekit::trayart::TrayArt;
 use reprisekit::wallpaper::{self, Position};
 
-/// One picture composed at every position on the monitor, then the Appearance sample of `sample_theme` per interface.
+/// One picture composed at every position on the monitor, then the Appearance sample of `sample_theme` per interface, Glass's on its own wallpaper in Ruby.
 pub fn render_backgrounds() -> Canvas {
     let text = TextRenderer::load(&FontConfig::default());
     let theme = cued(interfaces::classic());
@@ -54,6 +54,7 @@ pub fn render_backgrounds() -> Canvas {
                 &ruby,
                 None,
             )),
+            None,
         ),
         (
             "blue",
@@ -64,6 +65,7 @@ pub fn render_backgrounds() -> Canvas {
                 &ruby,
                 None,
             )),
+            None,
         ),
         (
             "glass",
@@ -74,9 +76,11 @@ pub fn render_backgrounds() -> Canvas {
                 &ruby,
                 Some(teal),
             )),
+            interfaces::default_wallpaper(Interface::Glass)
+                .map(|b| interfaces::resolve_wallpaper(b, &ruby)),
         ),
     ];
-    for (i, (id, t)) in samples.into_iter().enumerate() {
+    for (i, (id, t, desktop)) in samples.into_iter().enumerate() {
         items.push(Item::new(
             id,
             Rect::new(10 + 360 * i as i32, 198, 350, 188),
@@ -84,6 +88,7 @@ pub fn render_backgrounds() -> Canvas {
                 themes: false,
                 theme: t,
                 icon: None,
+                desktop,
             },
         ));
     }

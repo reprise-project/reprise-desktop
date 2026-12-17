@@ -99,6 +99,7 @@ pub fn render_glass_wells(theme: &Theme) -> Canvas {
                 themes: false,
                 theme: theme.clone(),
                 icon: None,
+                desktop: None,
             },
         ),
     ]);
