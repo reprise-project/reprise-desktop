@@ -263,10 +263,11 @@ impl SettingsApp {
             }
             self.closing = true;
         } else {
-            if self.writes_late() && !self.late_told {
-                // Past the close wait an Apply still landing brings the sheet back once, with a
-                // box; a second close quits.
-                log::warn!("settings: an Apply's writes are still landing past the close wait");
+            if (self.writes_late() || self.writes.asked_out()) && !self.late_told {
+                // Past the close wait an Apply still landing, or a Startup Add... or reader at
+                // logon write still out, brings the sheet back once, with a box; a second close
+                // quits.
+                log::warn!("settings: writes on home are still out past the close wait");
                 self.late_told = true;
                 self.closing = false;
                 self.close_by = None;

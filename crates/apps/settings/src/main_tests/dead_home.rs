@@ -1235,3 +1235,81 @@ fn a_close_past_its_wait_on_an_apply_still_landing_shows_the_sheet_and_a_second_
     assert!(a.quit_now(true), "a second close quits");
     drop(go);
 }
+
+fn says_still_saving_at_close(a: &SettingsApp) -> bool {
+    let told = reprisekit::tr!("apply-home-still-saving-at-close");
+    a.error.boxes().any(|b| b.fields.text == told)
+}
+
+/// The app with its autostart folder under `home`, and Startup's Add... of a file there sent to
+/// a home that does not answer; the sender lets home go.
+fn startup_add_on_a_stuck_home(home: &Path) -> (SettingsApp, std::sync::mpsc::Sender<()>) {
+    let mut a = app("dead-home-startup-add");
+    a.autostart_home = home.to_path_buf();
+    let go = stop_home(&mut a);
+    a.add_startup(&home.join("zed.desktop"), None);
+    assert!(a.writes.asked_out(), "the add is out");
+    (a, go)
+}
+
+/// A close held for `a`'s write still out passes its wait: the sheet shows again with a box, and
+/// a second close quits once its own wait passed.
+fn close_past_its_wait_says_so_and_a_second_close_quits(a: &mut SettingsApp) {
+    assert!(!a.quit_now(true), "the close waits for the write");
+    close_wait_passed(a);
+    wake_until(a, "the close never said so", says_still_saving_at_close);
+    assert!(!a.closing, "the sheet shows again");
+    a.error.close();
+    if !a.quit_now(true) {
+        close_wait_passed(a);
+        let until = Instant::now() + HANG;
+        while !a.wake().quit {
+            assert!(Instant::now() < until, "the second close never ended");
+            std::thread::yield_now();
+        }
+    }
+    assert!(!says_still_saving_at_close(a), "the box is said once");
+}
+
+#[test]
+fn a_close_past_its_wait_on_a_startup_add_still_out_shows_the_sheet_and_a_second_close_quits() {
+    let home = tempfile::tempdir().expect("a temp dir");
+    let (mut a, _held) = startup_add_on_a_stuck_home(home.path());
+    close_past_its_wait_says_so_and_a_second_close_quits(&mut a);
+}
+
+#[test]
+fn a_close_past_its_wait_on_a_reader_at_logon_write_out_shows_the_sheet_and_a_second_close_quits() {
+    let home = tempfile::tempdir().expect("a temp dir");
+    let (mut a, _held) = reader_logon_ticked_on_a_stuck_home(home.path());
+    close_past_its_wait_says_so_and_a_second_close_quits(&mut a);
+}
+
+/// A failure landing while a close waits for it brings the sheet back under its box.
+fn failure_during_a_held_close_shows_the_sheet(
+    a: &mut SettingsApp,
+    go: std::sync::mpsc::Sender<()>,
+) {
+    assert!(!a.quit_now(true), "the close waits for the write");
+    assert!(a.closing);
+    go.send(()).expect("release");
+    wake_until(a, "the failure never landed", |a| a.error.is_shown());
+    assert!(!a.closing, "the sheet shows again under the box");
+    assert_eq!(a.close_by, None, "no close is left waiting");
+}
+
+#[test]
+fn a_startup_add_failing_while_a_close_waits_shows_the_sheet_under_its_box() {
+    let home = tempfile::tempdir().expect("a temp dir");
+    std::fs::write(home.path().join("autostart"), "").expect("a file where the folder goes");
+    let (mut a, go) = startup_add_on_a_stuck_home(home.path());
+    failure_during_a_held_close_shows_the_sheet(&mut a, go);
+}
+
+#[test]
+fn a_reader_at_logon_write_failing_while_a_close_waits_shows_the_sheet_under_its_box() {
+    let home = tempfile::tempdir().expect("a temp dir");
+    std::fs::write(home.path().join("autostart"), "").expect("a file where the folder goes");
+    let (mut a, go) = reader_logon_ticked_on_a_stuck_home(home.path());
+    failure_during_a_held_close_shows_the_sheet(&mut a, go);
+}

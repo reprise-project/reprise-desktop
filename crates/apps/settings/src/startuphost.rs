@@ -126,6 +126,9 @@ impl SettingsApp {
     pub(crate) fn startup_added(&mut self, path: &Path, added: std::io::Result<()>) {
         if let Err(e) = added {
             log::warn!("add {}: {e}", path.display());
+            // A close held for the write shows the sheet again, under its box.
+            self.closing = false;
+            self.close_by = None;
             self.fail(&tr!(
                 "filepick-cannot-add",
                 path = path.display().to_string(),

@@ -115,6 +115,12 @@ impl HomeWrites {
             .filter(|o| matches!(o.then, Then::ReaderLogon))
             .count()
     }
+
+    /// Whether a Startup Add... or Start the screen reader when I log on write is out, which a
+    /// close past its wait says it drops.
+    pub(crate) fn asked_out(&self) -> bool {
+        (self.out.iter()).any(|o| matches!(o.then, Then::StartupAdded(_) | Then::ReaderLogon))
+    }
 }
 
 fn log_failed(what: &str, written: std::io::Result<()>) {
@@ -330,6 +336,9 @@ impl SettingsApp {
                 Then::ReaderLogon => self.reader_logon_set(written),
                 Then::Log | Then::State => log_failed(&o.what, written),
             }
+        }
+        if any && !self.writes_late() && !self.writes.asked_out() {
+            self.late_told = false;
         }
         self.write_state();
         any
