@@ -4,6 +4,7 @@
 use icu_normalizer::properties::{
     CanonicalCompositionBorrowed, CanonicalDecompositionBorrowed, Decomposed,
 };
+use icu_normalizer::{ComposingNormalizerBorrowed, Composition};
 use std::cmp::Ordering;
 use std::ops::RangeInclusive;
 
@@ -42,10 +43,12 @@ fn parts(s: &str) -> Vec<Part> {
     parts
 }
 
-/// `s` as names compare and match: lowercased, each letter without its accents ("Ärger" as
-/// "arger", "Ø" as "o"). Letters of scripts whose marks change the letter stay whole, written
-/// decomposed or not.
+/// `s` as names compare and match: lowercased, each char as [`fold_char`] has it. Letters of
+/// scripts whose marks change the letter stay whole, written decomposed or not.
 pub fn fold(s: &str) -> String {
+    if s.is_ascii() {
+        return s.to_ascii_lowercase();
+    }
     whole_letters(s).flat_map(fold_char).collect()
 }
 
@@ -71,9 +74,68 @@ pub fn own_letter_of(base: char, mark: char) -> Option<char> {
     }
 }
 
-/// `c` as [`fold`] has it: nothing for an [`accent`] on its own.
+/// `c` lowercased without its accents ("Ä" as "a", "Ø" as "o"), a compatibility form as plain
+/// letters ("ﬁ" as "fi", "Ａ" as "a"), ß, æ, œ and þ as two letters, an [`accent`] alone as none.
 pub fn fold_char(c: char) -> impl Iterator<Item = char> {
-    c.to_lowercase().filter(|&l| !accent(l)).map(bare)
+    let ascii = c.is_ascii().then(|| c.to_ascii_lowercase());
+    let other = ascii.is_none().then(|| {
+        c.to_lowercase()
+            .filter(|&l| !accent(l))
+            .map(bare)
+            .flat_map(compatible)
+            // A compatibility form may stand for capitals or accented letters (㎒ as "MHz").
+            .flat_map(char::to_lowercase)
+            .filter(|&l| !accent(l))
+            .map(bare)
+            .flat_map(spelled)
+    });
+    ascii.into_iter().chain(other.into_iter().flatten())
+}
+
+/// `c` as its compatibility mapping (NFKC) writes it: a ligature as its letters, a fullwidth
+/// letter as the plain one. A letter with a canonical decomposition [`bare`] kept stays whole.
+fn compatible(c: char) -> Compatible {
+    if c.is_ascii()
+        || !matches!(
+            CanonicalDecompositionBorrowed::new().decompose(c),
+            Decomposed::Default
+        )
+    {
+        return Compatible::Kept(Some(c));
+    }
+    Compatible::Mapped(ComposingNormalizerBorrowed::new_nfkc().normalize_iter(std::iter::once(c)))
+}
+
+#[expect(
+    clippy::large_enum_variant,
+    reason = "an iterator on the stack for one letter; boxing would allocate per letter"
+)]
+enum Compatible {
+    Kept(Option<char>),
+    Mapped(Composition<'static, std::iter::Once<char>>),
+}
+
+impl Iterator for Compatible {
+    type Item = char;
+
+    fn next(&mut self) -> Option<char> {
+        match self {
+            Compatible::Kept(c) => c.take(),
+            Compatible::Mapped(m) => m.next(),
+        }
+    }
+}
+
+/// The two letters [`fold`] spells ß, æ, œ and þ with, else `c` itself.
+fn spelled(c: char) -> impl Iterator<Item = char> {
+    let (first, second) = match c {
+        'ß' => ('s', Some('s')),
+        'æ' => ('a', Some('e')),
+        'œ' => ('o', Some('e')),
+        'þ' => ('t', Some('h')),
+        c => (c, None),
+    };
+    std::iter::once(first).chain(second)
 }
 
 /// `c` without the accents its canonical decomposition adds, or the letter a stroke crosses.
@@ -92,7 +154,7 @@ fn bare(mut c: char) -> char {
         }
     }
     match c {
-        'đ' => 'd',
+        'đ' | 'ð' => 'd',
         'ħ' => 'h',
         'ı' => 'i',
         'ł' => 'l',
@@ -249,6 +311,56 @@ mod tests {
         assert_eq!(fold("И\u{306}од"), fold("Йод"), "a decomposed й");
         assert_eq!(fold("е\u{308}ж"), fold("ёж"), "a decomposed ё");
         assert_eq!(fold("Сто́л"), "стол", "a stress mark still goes");
+    }
+
+    #[test]
+    fn ligatures_fullwidth_letters_and_two_letter_spellings_fold_to_plain_letters() {
+        assert_eq!(fold("Straße STRAẞE"), "strasse strasse");
+        assert_eq!(fold("Æble Œuvre Þing Ðað Ǽ"), "aeble oeuvre thing dad ae");
+        assert_eq!(fold("ﬁle ﬂow ﬃx ǅemal"), "file flow ffix dzemal");
+        assert_eq!(fold("ＲＥＡＤＭＥ１"), "readme1");
+        assert_eq!(fold("ẛ"), "s", "a long s under an accent");
+    }
+
+    #[test]
+    fn letters_spelled_with_two_sort_with_that_spelling_and_after_it() {
+        let sorted = [
+            "Adam",
+            "aeble",
+            "Æble",
+            "Afrika",
+            "Strase",
+            "Strassburg",
+            "Strasse 1",
+            "Straße 1",
+            "Strasse 2",
+            "Straßenbahn",
+            "abc.txt",
+            "ＡＢＣ.txt",
+        ];
+        let mut sorted = sorted.to_vec();
+        sorted.sort_by_cached_key(|n| natural_key(n));
+        for mut names in [sorted.clone(), sorted.iter().rev().copied().collect()] {
+            names.sort_by_cached_key(|n| natural_key(n));
+            assert_eq!(names, sorted, "one order from any start");
+        }
+        assert_eq!(
+            sorted,
+            [
+                "abc.txt",
+                "ＡＢＣ.txt",
+                "Adam",
+                "aeble",
+                "Æble",
+                "Afrika",
+                "Strase",
+                "Strassburg",
+                "Strasse 1",
+                "Straße 1",
+                "Strasse 2",
+                "Straßenbahn"
+            ]
+        );
     }
 
     #[test]

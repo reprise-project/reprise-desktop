@@ -26,22 +26,41 @@ pub fn is_word_start(cand: &[char], i: usize) -> bool {
             && cand.get(i + 1).is_some_and(|n| n.is_lowercase()))
 }
 
-fn char_matches(c: char, want: char) -> bool {
-    fold_char(c).eq(fold_char(want))
+/// A candidate [`fold`]ed a letter at a time, each folded char with whether it starts a word of
+/// the name ([`is_word_start`]), and the name's length in letters.
+struct Folded {
+    chars: Vec<(char, bool)>,
+    len: usize,
 }
 
-fn scan(query: &[char], cand: &[char], prefer_word_start: bool) -> Option<u32> {
+fn folded(candidate: &str) -> Folded {
+    let letters: Vec<char> = whole_letters(candidate).collect();
+    let chars = (letters.iter().enumerate())
+        .flat_map(|(i, &c)| {
+            let start = is_word_start(&letters, i);
+            fold_char(c)
+                .enumerate()
+                .map(move |(j, f)| (f, start && j == 0))
+        })
+        .collect();
+    Folded {
+        chars,
+        len: letters.len(),
+    }
+}
+
+fn scan(query: &[char], cand: &[(char, bool)], prefer_word_start: bool) -> Option<u32> {
     let mut total: u32 = 0;
     let mut search_from = 0;
     let mut prev_matched: Option<usize> = None;
     for (k, &want) in query.iter().enumerate() {
-        let word_start_at = |i: usize| is_word_start(cand, i);
+        let word_start_at = |i: usize| cand[i].1;
         let found = if prefer_word_start {
             (search_from..cand.len())
-                .find(|&i| char_matches(cand[i], want) && word_start_at(i))
-                .or_else(|| (search_from..cand.len()).find(|&i| char_matches(cand[i], want)))
+                .find(|&i| cand[i].0 == want && word_start_at(i))
+                .or_else(|| (search_from..cand.len()).find(|&i| cand[i].0 == want))
         } else {
-            (search_from..cand.len()).find(|&i| char_matches(cand[i], want))
+            (search_from..cand.len()).find(|&i| cand[i].0 == want)
         };
         let i = found?;
         total += if i == k {
@@ -74,11 +93,11 @@ fn lower(query: &str) -> Vec<char> {
 }
 
 fn score_lowered(query: &[char], candidate: &str) -> Option<u32> {
-    let cand: Vec<char> = whole_letters(candidate).collect();
-    best_scan(query, &cand).map(|total| with_length(total, &cand))
+    let cand = folded(candidate);
+    best_scan(query, &cand.chars).map(|total| with_length(total, cand.len))
 }
 
-fn best_scan(query: &[char], cand: &[char]) -> Option<u32> {
+fn best_scan(query: &[char], cand: &[(char, bool)]) -> Option<u32> {
     if query.is_empty() {
         return None;
     }
@@ -88,9 +107,9 @@ fn best_scan(query: &[char], cand: &[char]) -> Option<u32> {
         .max()
 }
 
-fn with_length(total: u32, cand: &[char]) -> u32 {
+fn with_length(total: u32, len: usize) -> u32 {
     // Shorter names first among equals: 1000 chars is longer than any name.
-    total * 1024 + 1000u32.saturating_sub(cand.len() as u32)
+    total * 1024 + 1000u32.saturating_sub(len as u32)
 }
 
 /// How well `query` matches `candidate` when its words may come in any order: None unless each
@@ -108,13 +127,13 @@ fn words(query: &str) -> Vec<Vec<char>> {
 
 fn score_words_lowered(words: &[Vec<char>], candidate: &str) -> Option<u64> {
     const IN_ORDER: u64 = 1 << 32;
-    let cand: Vec<char> = whole_letters(candidate).collect();
-    if let Some(total) = best_scan(&words.concat(), &cand) {
-        return Some(IN_ORDER | u64::from(with_length(total, &cand)));
+    let cand = folded(candidate);
+    if let Some(total) = best_scan(&words.concat(), &cand.chars) {
+        return Some(IN_ORDER | u64::from(with_length(total, cand.len)));
     }
-    let each = words.iter().map(|w| best_scan(w, &cand));
+    let each = words.iter().map(|w| best_scan(w, &cand.chars));
     let total = each.sum::<Option<u32>>()?;
-    Some(u64::from(with_length(total, &cand)))
+    Some(u64::from(with_length(total, cand.len)))
 }
 
 /// Matching indices, best first; ties keep input order.
@@ -174,6 +193,20 @@ mod tests {
     fn matching_ignores_accents_on_either_side() {
         assert_eq!(score("edit", "Éditeur"), score("edit", "editeur"));
         assert_eq!(score("ÉDIT", "editeur"), score("edit", "editeur"));
+    }
+
+    #[test]
+    fn a_letter_folded_to_two_matches_either_spelling() {
+        assert_eq!(tier("strasse", "Straße"), tier("strasse", "Strasse"));
+        assert_eq!(tier("straße", "Strasse"), tier("strasse", "Strasse"));
+        assert_eq!(tier("æble", "Aebleskiver"), tier("aeble", "Aebleskiver"));
+        assert!(score_words("file ﬁnal", "Final ﬁle").is_some());
+        assert_eq!(tier("readme", "ＲＥＡＤＭＥ"), tier("readme", "README"));
+        assert_eq!(
+            tier("se", "ße"),
+            tier("se", "sse"),
+            "ß counts as two letters"
+        );
     }
 
     #[test]

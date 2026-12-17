@@ -252,6 +252,10 @@ pub const TYPE_AHEAD_GAP: Duration = Duration::from_secs(1);
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct TypeAhead {
     typed: String,
+    /// The bytes of `typed` the first key folded to: "ss" for ß.
+    first: usize,
+    /// The keys that added to `typed`.
+    keys: usize,
     last: Option<Instant>,
 }
 
@@ -353,6 +357,7 @@ impl TypeAhead {
             self.typed.clear();
         }
         self.last = Some(now);
+        let before = self.typed.len();
         match self.typed.chars().last().and_then(|l| own_letter_of(l, ch)) {
             Some(whole) => {
                 self.typed.pop();
@@ -360,9 +365,20 @@ impl TypeAhead {
             }
             None => self.typed.extend(fold_char(ch)),
         }
-        let first = self.typed.chars().next()?;
-        let (prefix, start) = match self.typed.chars().all(|c| c == first) {
-            true => (&self.typed[..first.len_utf8()], starts.0),
+        if before == 0 {
+            (self.first, self.keys) = (self.typed.len(), 0);
+        }
+        if self.typed.len() > before {
+            self.keys += 1;
+        }
+        if self.typed.is_empty() {
+            return None;
+        }
+        let key = &self.typed.as_bytes()[..self.first];
+        let again = self.typed.len() == key.len() * self.keys
+            && self.typed.as_bytes().chunks(key.len()).all(|k| k == key);
+        let (prefix, start) = match again {
+            true => (&self.typed[..self.first], starts.0),
             false => (self.typed.as_str(), starts.1),
         };
         (0..n)
@@ -388,7 +404,7 @@ fn starts_with_folded(name: &str, prefix: &str) -> bool {
 /// nothing.
 fn starts_with_bare(name: &str, prefix: &str) -> bool {
     let word = |c: &char| !matches!(c, ' ' | '/' | '_');
-    let mut name = whole_letters(name).filter(word).flat_map(fold_char);
+    let mut name = whole_letters(name).flat_map(fold_char).filter(word);
     let mut prefix = prefix.chars().filter(word).peekable();
     prefix.peek().is_some() && prefix.all(|c| name.next() == Some(c))
 }
@@ -539,6 +555,60 @@ mod tests {
             Some(0),
             "a row of several names composes too"
         );
+    }
+
+    #[test]
+    fn a_letter_folded_to_two_finds_names_spelled_either_way() {
+        let t0 = Instant::now();
+        let ms = |m| t0 + Duration::from_millis(m);
+        let rows = ["Sand", "Straße", "Strasse 2", "Æble", "aerial", "Ｆｕｌｌ"];
+        let mut t = TypeAhead::default();
+        assert_eq!(
+            t.find_at(rows, Some(0), 'ß', ms(0)),
+            None,
+            "ß alone is \"ss\""
+        );
+        for (k, ch) in "straß".chars().enumerate() {
+            t.find_at(rows, Some(0), ch, ms(2000 + 100 * k as u64));
+        }
+        assert_eq!(t.find_at(rows, Some(0), 'e', ms(2500)), Some(1));
+        for (k, ch) in "strass".chars().enumerate() {
+            t.find_at(rows, Some(2), ch, ms(4000 + 100 * k as u64));
+        }
+        assert_eq!(
+            t.find_at(rows, Some(2), 'e', ms(4600)),
+            Some(2),
+            "\"strasse\" keeps its row"
+        );
+        assert_eq!(t.find_at(rows, Some(0), 'Æ', ms(6000)), Some(3));
+        assert_eq!(
+            t.find_at(rows, Some(3), 'Æ', ms(6200)),
+            Some(4),
+            "Æ typed again steps through the rows starting with \"ae\""
+        );
+        assert_eq!(t.find_at(rows, Some(4), 'f', ms(8000)), Some(5));
+        assert_eq!(t.find_at(rows, Some(5), 'ｕ', ms(8200)), Some(5), "\"fu\"");
+    }
+
+    #[test]
+    fn a_letter_folded_to_two_then_its_letters_looks_for_all_of_them() {
+        let t0 = Instant::now();
+        let ms = |m| t0 + Duration::from_millis(m);
+        let rows = ["sa", "ssa", "ssss"];
+        let mut t = TypeAhead::default();
+        assert_eq!(t.find_at(rows, Some(0), 'ß', ms(0)), Some(1));
+        assert_eq!(t.find_at(rows, Some(1), 's', ms(100)), Some(2));
+        assert_eq!(t.find_at(rows, Some(2), 's', ms(200)), Some(2), "\"ssss\"");
+    }
+
+    #[test]
+    fn a_word_break_written_fullwidth_is_skipped_too() {
+        let t0 = Instant::now();
+        let ms = |m| t0 + Duration::from_millis(m);
+        let mut t = TypeAhead::default();
+        let rows = [["Ａ＿Ｂ"], ["ab"]];
+        assert_eq!(t.find_any_at(rows, None, 'a', ms(0)), Some(0));
+        assert_eq!(t.find_any_at(rows, Some(0), 'b', ms(100)), Some(0));
     }
 
     #[test]
