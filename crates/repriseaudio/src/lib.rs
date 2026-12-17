@@ -337,7 +337,8 @@ impl Store {
                     let props = &object["info"]["props"];
                     let list = match props["media.class"].as_str() {
                         Some("Audio/Sink") => &mut snap.sinks,
-                        Some("Audio/Source") => &mut snap.sources,
+                        // A virtual source (noise suppression, a filter's output) can be the default input.
+                        Some("Audio/Source" | "Audio/Source/Virtual") => &mut snap.sources,
                         Some("Stream/Output/Audio") => {
                             let client = number(&props["client.id"])
                                 .and_then(|c| self.objects.get(&c))
@@ -1888,6 +1889,36 @@ mod tests {
         let src = &store.snapshot().sources[0];
         assert_eq!(src.label, "mic", "node.name is the last resort label");
         assert!((src.volume - 0.64).abs() < 1e-9, "volume {}", src.volume);
+    }
+
+    #[test]
+    fn a_virtual_source_is_listed_and_can_be_the_default_input() {
+        let mut store = Store::new();
+        store.apply(&json(
+            r#"[{
+                "id": 7,
+                "type": "PipeWire:Interface:Node",
+                "info": { "props": { "media.class": "Audio/Source", "node.name": "mic" } }
+            }, {
+                "id": 8,
+                "type": "PipeWire:Interface:Node",
+                "info": { "props": { "media.class": "Audio/Source/Virtual",
+                                     "node.name": "denoised", "node.description": "Noise Canceling" } }
+            }, {
+                "id": 39,
+                "type": "PipeWire:Interface:Metadata",
+                "props": { "metadata.name": "default" },
+                "metadata": [{ "subject": 0, "key": "default.audio.source", "type": "Spa:String:JSON",
+                               "value": { "name": "denoised" } }]
+            }]"#,
+        ));
+        let snap = store.snapshot();
+        let names: Vec<&str> = snap.sources.iter().map(|d| d.name.as_str()).collect();
+        assert_eq!(names, ["mic", "denoised"]);
+        assert_eq!(
+            snap.default_input().map(|d| d.label.as_str()),
+            Some("Noise Canceling")
+        );
     }
 
     #[test]
