@@ -263,7 +263,8 @@ impl Unlock {
     }
 
     /// Hold keys and presses back for [`form::CONSENT_ARM`] from now and each time the box gets
-    /// the keyboard ([`Form::set_armed`]): for a box no act of the user opened, such as a drive's
+    /// the keyboard, except the click that gives it the keyboard once the box has been up for
+    /// that long ([`Form::set_armed`]): for a box no act of the user opened, such as a drive's
     /// as it is plugged in, which takes the keyboard from whatever the user is typing in.
     pub fn armed(mut self) -> Unlock {
         self.form.set_armed();

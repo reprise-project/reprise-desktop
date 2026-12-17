@@ -323,7 +323,7 @@ pub fn run_dialog() {
         pending: Arc::new(Mutex::new(Vec::new())),
         input_state: ChooserInput::default(),
         out: out.clone(),
-        arm: Arm::default(),
+        arm: Arm::prompt(Instant::now()),
     };
     app.resolve_icons(grouplist::icon_px(dialog::start_forms().controls().text));
     repriseapp::run(Box::new(app)).unwrap_or_else(|e| e.exit());
@@ -371,7 +371,7 @@ mod tests {
             pending: Arc::new(Mutex::new(Vec::new())),
             input_state: ChooserInput::default(),
             out: Arc::new(Mutex::new(Output::default())),
-            arm: Arm::default(),
+            arm: Arm::prompt(Instant::now()),
         }
     }
 

@@ -522,6 +522,8 @@ struct Host {
     focus: Option<WinId>,
     /// The window the keyboard was last on, kept after it leaves.
     focus_last: Option<WinId>,
+    /// The serial of the keyboard enter that gave `focus` the keyboard.
+    focus_serial: u32,
     keyboard: Option<wl_keyboard::WlKeyboard>,
     xkb: keyboard::Xkb,
     /// The seat has a keyboard `bind_keyboard` has not bound yet.

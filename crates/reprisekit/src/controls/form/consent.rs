@@ -3,11 +3,13 @@
 //! The host reports focus, keys and presses with the time.
 //!
 //! An armed form's keys and presses count only [`ARM`] after it gets the keyboard
-//! ([`Form::consent_focused`]), keeping their meaning: hosts ask [`Form::consent_key`] and
-//! [`Form::consent_press`] before handing either on, and [`Form::consent_settle`] on a tick while
-//! [`Form::arm_waits`]. Unless it is a consent form, its edit fields and default button draw
-//! greyed during the wait, and the first Enter or default-button click after a dropped key is
-//! not taken: [`Form::take_retype`] tells the host to clear the field and say why.
+//! ([`Form::consent_focused`]), except the click that gave it the keyboard once the form has been
+//! up for [`ARM`] ([`Arm::clicked_in`]); a consent form holds that click back too. Keys keep their meaning: hosts ask
+//! [`Form::consent_key`] and [`Form::consent_press`] before handing either on, and
+//! [`Form::consent_settle`] on a tick while [`Form::arm_waits`]. Unless it is a consent form,
+//! its edit fields and default button draw greyed during the wait, and the first Enter or
+//! default-button click after a dropped key is not taken: [`Form::take_retype`] tells the host
+//! to clear the field and say why.
 
 use std::time::{Duration, Instant};
 
@@ -31,9 +33,24 @@ pub struct Arm {
     ready: bool,
     /// An Enter came after dropped keys ([`Form::take_retype`]).
     retype: bool,
+    /// When a [`Arm::prompt`] was built. The click that gives its window the keyboard counts
+    /// once it has been up for [`ARM`]; a consent prompt's (`None`) never does.
+    built: Option<Instant>,
+    /// The window's last keyboard came with a click on it, so presses count from then on.
+    clicked: bool,
 }
 
 impl Arm {
+    /// The arm of a prompt that does not grant anything, built at `now`: once it has been up for
+    /// [`ARM`], the click that gives its window the keyboard counts, since it was aimed at the
+    /// prompt. [`Arm::default`] is a consent prompt's.
+    pub fn prompt(now: Instant) -> Arm {
+        Arm {
+            built: Some(now),
+            ..Arm::default()
+        }
+    }
+
     fn open(&self, now: Instant) -> bool {
         self.since
             .is_some_and(|t| now.saturating_duration_since(t) >= ARM)
@@ -45,6 +62,15 @@ impl Arm {
         self.since = Some(now);
         self.held.clear();
         self.ready = false;
+        self.clicked = false;
+    }
+
+    /// The window's last [`Arm::focused`] came with a click on it at `now`: on a [`Arm::prompt`]
+    /// up for [`ARM`], that click and later presses count. Keys still wait.
+    pub fn clicked_in(&mut self, now: Instant) {
+        self.clicked = self
+            .built
+            .is_some_and(|t| now.saturating_duration_since(t) >= ARM);
     }
 
     /// Note whether the wait has passed at `now`; true when that changed what the prompt draws.
@@ -102,7 +128,7 @@ impl Arm {
 
     /// Whether a pointer press at `now` may reach the prompt.
     pub fn press(&self, now: Instant) -> bool {
-        self.open(now)
+        self.clicked || self.open(now)
     }
 }
 
@@ -110,15 +136,16 @@ impl Form {
     /// Make this a consent form: an access key needs Alt (a bare letter presses nothing), Enter
     /// presses the default (refusing) button wherever the focus is, Space presses no other
     /// button, arrows don't move between buttons, and neither changes a check box or radio, so
-    /// only a click or an Alt access key grants. It is armed too ([`Form::set_armed`]).
+    /// only a click or an Alt access key grants. It is armed too, and the click that gives it
+    /// the keyboard waits like any press ([`Arm::default`]).
     pub fn set_consent(&mut self) {
         self.consent = true;
-        self.set_armed();
+        self.arm = Some(Arm::default());
     }
 
-    /// Arm this form; see the module header and [`Arm`].
+    /// Arm this form; see the module header and [`Arm::prompt`].
     pub fn set_armed(&mut self) {
-        self.arm = Some(Arm::default());
+        self.arm = Some(Arm::prompt(Instant::now()));
     }
 
     /// The form's arm, for a host that gates input of its own (a menu, a paste) on it.

@@ -432,6 +432,7 @@ impl Notepad {
             | Event::DropCancelled
             | Event::Output(_)
             | Event::ShortcutsInactive
+            | Event::FocusClick
             | Event::OnTop(_)
             | Event::Suspended(_)
             | Event::Heads(_)

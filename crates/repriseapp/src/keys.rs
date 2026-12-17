@@ -420,12 +420,17 @@ pub fn hotkey_pointer(form: &mut Form, ev: &Event, logo: bool) -> Option<form::E
 }
 
 /// Whether `ev`, at `now`, may reach a prompt `arm` holds back: getting the keyboard starts the
-/// wait again, and keys, presses and pastes count only once it has passed ([`form::Arm`]). A
-/// drop is a press where it lands.
+/// wait again, and keys, presses and pastes count only once it has passed ([`form::Arm`]),
+/// except the click that gave it the keyboard ([`Event::FocusClick`]). A drop is a press where
+/// it lands.
 pub fn armed(arm: &mut form::Arm, ev: &Event, now: std::time::Instant) -> bool {
     match ev {
         Event::Focus(true) => {
             arm.focused(now);
+            true
+        }
+        Event::FocusClick => {
+            arm.clicked_in(now);
             true
         }
         Event::Key(k) | Event::SuperKey(k) if is_modifier(k.sym) => arm.modifier(k.sym, now),
