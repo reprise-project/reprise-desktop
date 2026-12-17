@@ -40,8 +40,8 @@ pub fn service_of_session(record: &str) -> Option<&str> {
     (!service.is_empty()).then_some(service)
 }
 
-/// `TYPE=` of logind's record of a session: "wayland" for a login manager's, "tty" for a text
-/// login.
+/// `TYPE=` of logind's record of a session, its current type: a text login running Reprise reads
+/// "wayland" here and "tty" in `ORIGINAL_TYPE=`.
 pub fn type_of_session(record: &str) -> Option<&str> {
     let kind = record.lines().find_map(|l| l.strip_prefix("TYPE="))?;
     (!kind.is_empty()).then_some(kind)

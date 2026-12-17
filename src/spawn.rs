@@ -850,11 +850,18 @@ fn parent_session(get: impl Fn(&str) -> Option<String>) -> Vec<(&'static str, St
         .collect()
 }
 
+/// Whether logind's `record` is of a session a login manager opened: opened as "wayland" under a
+/// PAM service other than "login", which a text login keeps after Reprise retypes it "wayland".
+fn login_manager_opened(record: &str) -> bool {
+    use reprisebus::logind;
+    logind::opened_type_of_session(record) == Some("wayland")
+        && logind::service_of_session(record).is_some_and(|s| s != "login")
+}
+
 /// The logind session a display manager started for Reprise: the session of `cgroup` (a
-/// `/proc/<pid>/cgroup` listing) whose logind record, from `record_of`, belongs to `uid`, opened
-/// as "wayland" under a PAM service other than a text login's "login", and is local unless that
-/// service is one of reprise-login's. None when `get` describes a nested session. A text login
-/// opens as "tty" whatever its shell exports, and ends with its shell.
+/// `/proc/<pid>/cgroup` listing) whose logind record, from `record_of`, belongs to `uid`, is
+/// [`login_manager_opened`], and is local unless its service is one of reprise-login's. None when
+/// `get` describes a nested session.
 fn own_session(
     get: impl Fn(&str) -> Option<String>,
     cgroup: &str,
@@ -867,8 +874,7 @@ fn own_session(
     let record = record_of(id);
     let service = logind::service_of_session(&record)?;
     let own = logind::uid_of_session(&record) == Some(uid)
-        && logind::opened_type_of_session(&record) == Some("wayland")
-        && service != "login"
+        && login_manager_opened(&record)
         && (!logind::is_remote_session(&record) || repriselogin::USER_SERVICES.contains(&service));
     own.then(|| id.to_string())
 }
@@ -960,10 +966,7 @@ pub fn another_session_runs_reprise() -> bool {
 
 /// Whether Reprise runs in another of the user's sessions that a login manager opened.
 pub(crate) fn login_manager_session_runs_reprise() -> bool {
-    reprise_runs_in_another(|id| {
-        let record = reprisebus::logind::session_record(id);
-        reprisebus::logind::type_of_session(&record) == Some("wayland")
-    })
+    reprise_runs_in_another(|id| login_manager_opened(&reprisebus::logind::session_record(id)))
 }
 
 /// Whether Reprise runs in another of the user's sessions that a login manager or an older
@@ -976,7 +979,7 @@ pub(crate) fn login_manager_or_older_session_runs_reprise() -> bool {
     });
     reprise_runs_in_another(|id| {
         let record = reprisebus::logind::session_record(id);
-        reprisebus::logind::type_of_session(&record) == Some("wayland")
+        login_manager_opened(&record)
             || opened_before((reprisebus::logind::opened_of_session(&record), id), own)
     })
 }
@@ -2937,6 +2940,26 @@ mod tests {
             "an unknown time gives way"
         );
         assert!(opened_before(t2, None), "so does an unknown own session");
+    }
+
+    #[test]
+    fn a_text_login_running_reprise_is_not_a_login_managers_session() {
+        for record in [
+            "UID=1000\nTYPE=wayland\nCLASS=user\nSEAT=seat0\nTTY=tty1\nSERVICE=sddm\n",
+            "UID=1000\nTYPE=wayland\nCLASS=user\nSEAT=seat0\nTTY=tty2\nSERVICE=reprise-login\n",
+        ] {
+            assert!(login_manager_opened(record), "{record:?}");
+        }
+        for record in [
+            "UID=1000\nTYPE=wayland\nORIGINAL_TYPE=tty\nSEAT=seat0\nTTY=tty2\nSERVICE=login\n",
+            "UID=1000\nTYPE=wayland\nORIGINAL_TYPE=tty\nSEAT=seat0\nTTY=tty2\nSERVICE=sddm\n",
+            "UID=1000\nTYPE=wayland\nCLASS=user\nSEAT=seat0\nTTY=tty2\nSERVICE=login\n",
+            "UID=1000\nTYPE=tty\nCLASS=user\nSEAT=seat0\nTTY=tty2\nSERVICE=login\n",
+            "UID=1000\nTYPE=wayland\nCLASS=user\nSEAT=seat0\nTTY=tty1\n",
+            "",
+        ] {
+            assert!(!login_manager_opened(record), "{record:?}");
+        }
     }
 
     #[test]
