@@ -66,7 +66,7 @@ use reprisekit::controls::msgbox::Fields;
 use reprisekit::controls::perfgraph::History;
 use reprisekit::controls::tabstrip::TabStrip;
 use reprisekit::pointer::Click;
-use reprisekit::raster::Canvas;
+use reprisekit::raster::{Canvas, Rect};
 use reprisekit::textedit::keysym;
 use reprisekit::tr;
 
@@ -1168,23 +1168,23 @@ impl TaskMgr {
         (lit && styled) || tiles
     }
 
-    /// Fits each list's filling column, the one a person reads (Name, Image Name, Process,
-    /// Description, Full Name), to what the others leave of `ctx`'s list area, never under its
-    /// own width. The other columns keep their widths, but for Services' Name, which fits its
-    /// cells first ([`svcpage::Svc::fit`]).
+    /// Fits each list's reading column to the list area; past [`pages::CLIENT`] only Services'
+    /// Description widens, so the other lists keep a name beside its figures.
     fn fit_lists(&mut self, ctx: &Ctx) {
         let lay = pages::layout(self, ctx);
+        let spare = (ctx.size.0 - ctx.theme.text.size(pages::CLIENT).0).max(0);
+        let near = |r: Rect| Rect::new(r.x, r.y, (r.width - spare).max(1), r.height);
         let r = lay.list_area;
         let cm = ctx.theme.controls();
-        self.apps.view.fill_beside_bar(0, lay.apps_list, &cm);
+        self.apps.view.fill_beside_bar(0, near(lay.apps_list), &cm);
         if let Some(name) = self.apps.view.columns.first_mut() {
             name.width = name.width.max(NAME_MIN);
         }
         self.svc.fit(lay.svc_list, ctx);
-        self.users.list.fill(userpage::FULL_NAME, r, ctx);
+        self.users.list.fill(userpage::FULL_NAME, near(r), ctx);
         let fill = &mut self.users.list.view.columns[userpage::FULL_NAME];
         fill.width = fill.width.max(userpage::FULL_NAME_W);
-        self.net.list.view.fill_beside_bar(0, r, &cm);
+        self.net.list.view.fill_beside_bar(0, near(r), &cm);
         let process = &mut self.net.list.view.columns[0];
         process.width = process.width.max(netpage::Col::Process.width());
         // A Processes column keeps the width a drag gave it, else its own width but at least its
@@ -1207,7 +1207,7 @@ impl TaskMgr {
             };
         }
         let floor = self.procs.view.columns.first().map_or(0, |c| c.width);
-        (self.procs.view).fill_beside_bar(0, r, &cm);
+        (self.procs.view).fill_beside_bar(0, near(r), &cm);
         if let Some(name) = self.procs.view.columns.first_mut() {
             name.width = name.width.max(floor);
         }
@@ -1560,7 +1560,7 @@ impl TaskMgr {
     }
 
     /// Left or Right on the selected Applications row.
-    fn tree_key(&mut self, right: bool, r: reprisekit::raster::Rect, ctx: &mut Ctx) -> Reply {
+    fn tree_key(&mut self, right: bool, r: Rect, ctx: &mut Ctx) -> Reply {
         let Some(row) = self.apps.selected() else {
             return Reply::none();
         };
