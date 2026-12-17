@@ -1,5 +1,5 @@
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::future::Future;
 use std::io;
 use std::os::fd::{AsFd, AsRawFd, FromRawFd};
@@ -420,10 +420,29 @@ async fn read_unread(mut unread: Vec<Unread>, logind: Logind, events: Events) {
 }
 
 async fn follow_removals(mut removed: SessionRemovedStream, logind: Logind, events: Events) {
-    while let Some(signal) = removed.next().await {
-        let Ok(args) = signal.args() else { continue };
-        let id = args.id().clone();
-        let seat_active = seat_read(&logind).await;
+    // Removals signalled during a read of seat0, which drains `removed`: its queue would
+    // otherwise fill and stall the connection.
+    let mut later = VecDeque::new();
+    loop {
+        let id = match later.pop_front() {
+            Some(id) => id,
+            None => match removed.next().await {
+                Some(signal) => match signal.args() {
+                    Ok(args) => args.id().clone(),
+                    Err(_) => continue,
+                },
+                None => break,
+            },
+        };
+        let read = reprisebus::while_reading(&mut removed, seat_read(&logind), |signal| {
+            if let Ok(args) = signal.args() {
+                later.push_back(args.id().clone());
+            }
+            false
+        });
+        let Some((seat_active, _)) = read.await else {
+            break;
+        };
         let _ = events.send(Event::Input(Input::SessionRemoved { id, seat_active }));
     }
     let _ = events.send(Event::Lost(
