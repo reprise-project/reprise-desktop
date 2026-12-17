@@ -30,6 +30,7 @@ use std::cell::RefCell;
 use std::collections::HashSet;
 use std::ops::Range;
 use std::rc::Rc;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::time::Instant;
 
@@ -53,7 +54,7 @@ use smithay::{
         },
         wayland_server::{
             Client, Resource,
-            backend::ClientId,
+            backend::{ClientData, ClientId},
             protocol::{wl_buffer::WlBuffer, wl_pointer::WlPointer, wl_shm},
         },
     },
@@ -76,7 +77,7 @@ use smithay::{
 
 use crate::{
     captureborder::{Captured, WlrKey},
-    compositor::State,
+    compositor::{ClientState, State},
     readback::{Key, Readbacks, Slot},
     render::{OutputElement, Parts, clear_color, cursor_image, output_elements},
     screencopy::{FrameInfo, Screencopy, ScreencopyBuffer, ScreencopyHandler},
@@ -251,36 +252,9 @@ impl Captures {
             .retain(|(s, _)| !stopped.iter().any(|x| x == s));
     }
 
-    /// Whom the ongoing sessions share the screen with, each once and sorted.
-    pub fn sharers(&self) -> Vec<Share> {
-        let mut out: Vec<Share> = Vec::new();
-        for s in self.sessions.iter().filter(|s| asked(s).ongoing()) {
-            let (Some(sharer), Some(shows)) = (sharer_of(s), shown(&s.source())) else {
-                continue;
-            };
-            let window = matches!(shows, Shown::Window(_));
-            let at = match out.iter().position(|x| x.sharer == sharer) {
-                Some(i) => i,
-                None => {
-                    out.push(Share {
-                        sharer,
-                        screen: false,
-                        window: false,
-                    });
-                    out.len() - 1
-                }
-            };
-            out[at].screen |= !window;
-            out[at].window |= window;
-        }
-        out.sort_by(|a, b| a.sharer.cmp(&b.sharer));
-        out
-    }
-
-    /// Stop every session and cursor session of the connections sharing with `sharer`, failing
-    /// their waiting frames; whether one shared. Another connection of the same sharer that
-    /// shares nothing (an unnamed client's one-shot capture) goes on.
-    pub fn stop_sharer(&mut self, sharer: &Sharer) -> bool {
+    /// Stop the sessions and cursor sessions of the connections sharing with `sharer`, failing
+    /// their waiting frames; whether one shared. Its other connections (one-shot captures) go on.
+    fn stop_ext_sharer(&mut self, sharer: &Sharer) -> bool {
         let sharing: Vec<ClientId> = (self.sessions.iter())
             .filter(|s| asked(s).ongoing() && sharer_of(s).as_ref() == Some(sharer))
             .filter_map(|s| s.client().map(|c| c.id()))
@@ -1551,12 +1525,11 @@ pub struct Share {
 }
 
 fn sharer_of(session: &SessionRef) -> Option<Sharer> {
-    sharer_of_client(&session.client()?)
+    sharer_of_client(session.client()?.get_data()?)
 }
 
 /// None for the screen recorder's connection, which the tray's recording cell stops.
-fn sharer_of_client(client: &Client) -> Option<Sharer> {
-    let d = client.get_data::<crate::compositor::ClientState>()?;
+fn sharer_of_client(d: &ClientState) -> Option<Sharer> {
     if d.recorder_capture.load(Ordering::Relaxed) {
         None
     } else if d.remote_capture.load(Ordering::Relaxed) {
@@ -1568,10 +1541,88 @@ fn sharer_of_client(client: &Client) -> Option<Sharer> {
     }
 }
 
+/// Whom the ongoing ext sessions and the wlr recordings share the screen with, each once and
+/// sorted.
+pub fn sharers(state: &State) -> Vec<Share> {
+    let ext = (state.captures.sessions.iter())
+        .filter(|s| asked(s).ongoing())
+        .filter_map(|s| {
+            Some((
+                sharer_of(s)?,
+                matches!(shown(&s.source())?, Shown::Window(_)),
+            ))
+        });
+    let recorders = wlr_recorders(state);
+    let wlr =
+        (recorders.iter()).filter_map(|(_, d)| Some((sharer_of_client(d.downcast_ref()?)?, false)));
+    let mut out: Vec<Share> = Vec::new();
+    for (sharer, window) in ext.chain(wlr) {
+        let at = match out.iter().position(|x| x.sharer == sharer) {
+            Some(i) => i,
+            None => {
+                out.push(Share {
+                    sharer,
+                    screen: false,
+                    window: false,
+                });
+                out.len() - 1
+            }
+        };
+        out[at].screen |= !window;
+        out[at].window |= window;
+    }
+    out.sort_by(|a, b| a.sharer.cmp(&b.sharer));
+    out
+}
+
+/// Stop sharing with `sharer`: its ext sessions, and its wlr recordings, whose waiting frames
+/// fail as every later one of their connections does; whether one shared.
+pub fn stop_sharer(state: &mut State, sharer: &Sharer) -> bool {
+    let mut stopped = state.captures.stop_ext_sharer(sharer);
+    for (id, d) in wlr_recorders(state) {
+        let Some(d) = (d.downcast_ref::<ClientState>())
+            .filter(|d| sharer_of_client(d).as_ref() == Some(sharer))
+        else {
+            continue;
+        };
+        d.screencopy_stopped.store(true, Ordering::Relaxed);
+        // Dropping a waiting screencopy fails its frame.
+        (state.captures.waiting)
+            .retain(|w| !matches!(w, Waiting::Wlr(s) if s.client().as_ref() == Some(&id)));
+        crate::captureborder::wlr_forget(state, &id);
+        stopped = true;
+    }
+    stopped
+}
+
+/// The connections of the wlr recordings live now (`captureborder::recorded_wlr`), each once.
+fn wlr_recorders(state: &State) -> Vec<(ClientId, Arc<dyn ClientData>)> {
+    let mut ids: Vec<ClientId> = Vec::new();
+    for id in crate::captureborder::recorded_wlr(state)
+        .into_iter()
+        .filter_map(|k| k.2)
+    {
+        if !ids.contains(&id) {
+            ids.push(id);
+        }
+    }
+    let handle = state.dh.backend_handle();
+    (ids.into_iter())
+        .filter_map(|id| Some((id.clone(), handle.get_client_data(id).ok()?)))
+        .collect()
+}
+
+/// Whether `client`'s wlr recording was stopped from the sharing menu.
+fn screencopy_stopped(client: &Client) -> bool {
+    client
+        .get_data::<ClientState>()
+        .is_some_and(|d| d.screencopy_stopped.load(Ordering::Relaxed))
+}
+
 /// Whether `session`'s client marked itself the remote desktop server's capture connection.
 fn for_remote_desktop(session: &SessionRef) -> bool {
     session.client().is_some_and(|c| {
-        c.get_data::<crate::compositor::ClientState>()
+        c.get_data::<ClientState>()
             .is_some_and(|d| d.remote_capture.load(Ordering::Relaxed))
     })
 }
@@ -1579,7 +1630,7 @@ fn for_remote_desktop(session: &SessionRef) -> bool {
 /// Whether `session`'s client marked itself the screen recorder's capture connection.
 fn for_recorder(session: &SessionRef) -> bool {
     session.client().is_some_and(|c| {
-        c.get_data::<crate::compositor::ClientState>()
+        c.get_data::<ClientState>()
             .is_some_and(|d| d.recorder_capture.load(Ordering::Relaxed))
     })
 }
@@ -1830,6 +1881,13 @@ fn session_damage(session: &SessionRef) -> &RefCell<SessionDamage> {
 
 impl ScreencopyHandler for State {
     fn screencopy_frame(&mut self, screencopy: Screencopy) {
+        // Dropping it fails the frame.
+        if screencopy
+            .wl_client()
+            .is_some_and(|c| screencopy_stopped(&c))
+        {
+            return;
+        }
         let key = wlr_key(&screencopy);
         let was_live = crate::captureborder::wlr_live(self, &key);
         let client = screencopy.wl_client();
@@ -3095,6 +3153,27 @@ mod tests {
             UNCAPTURED,
             "a recorder that stopped copying but keeps its manager leaves the screen at one a second"
         );
+    }
+
+    #[test]
+    fn stopping_a_wlr_recorder_fails_its_waiting_copy_and_ends_the_recording_at_once() {
+        let Some(mut h) = drawing() else { return };
+        h.output("TEST-1", 64, 48);
+        let mut client = h.connect_capture((64, 48));
+        record_twice(&mut h, &mut client);
+        let buffer = client.buffer();
+        let _latest = client.wlr_copy_with_damage_into(&mut h, &buffer);
+        land(&mut h);
+        client.roundtrip(&mut h);
+        let waiting = client.wlr_copy_with_damage_into(&mut h, &buffer);
+        assert_eq!(h.state.captures.waiting.len(), 1, "a copy waits");
+        assert!(super::stop_sharer(
+            &mut h.state,
+            &super::Sharer::App(String::new())
+        ));
+        client.roundtrip(&mut h);
+        assert!(client.wlr_failed(&waiting));
+        assert!(crate::captureborder::recorded_wlr(&h.state).is_empty());
     }
 
     #[test]

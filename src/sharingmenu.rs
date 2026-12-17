@@ -1,6 +1,6 @@
 //! The sharing indicator's menu: a row per app the screen is shared with, which stops its capture
-//! sessions (ending its portal session and stream), and one that disconnects the remote desktop
-//! server's clients. It closes when what is shared changes under it.
+//! sessions (ending its portal session and stream) and its wlr-screencopy recordings, and one that
+//! disconnects the remote desktop server's clients. It closes when what is shared changes under it.
 
 use reprisekit::text::escape_mnemonic;
 use reprisekit::tr;
@@ -41,9 +41,9 @@ fn menu(shares: Vec<Share>, name: impl Fn(&str) -> String) -> (Vec<Share>, Vec<M
     (named.into_iter().map(|(_, s)| s).collect(), items)
 }
 
-/// Opens the menu over the sharing cell at `cell`; nothing while no capture session is shared.
+/// Opens the menu over the sharing cell at `cell`; nothing while nothing is shared.
 pub fn open(state: &mut State, output: &Output, cell: Rect) {
-    let shares = state.captures.sharers();
+    let shares = crate::capture::sharers(state);
     if shares.is_empty() || state.layout_box(Some(output)).width <= 0 {
         return;
     }
@@ -74,7 +74,7 @@ pub fn open(state: &mut State, output: &Output, cell: Rect) {
 pub fn pick(state: &mut State, sharer: Sharer) {
     match sharer {
         Sharer::App(_) => {
-            if !state.captures.stop_sharer(&sharer) {
+            if !crate::capture::stop_sharer(state, &sharer) {
                 return;
             }
             log::info!("sharing with {sharer:?} stopped from the tray");
@@ -83,7 +83,7 @@ pub fn pick(state: &mut State, sharer: Sharer) {
             state.sync_grey_text();
         }
         Sharer::RemoteDesktop => {
-            if !(state.captures.sharers().iter()).any(|s| s.sharer == Sharer::RemoteDesktop) {
+            if !(crate::capture::sharers(state).iter()).any(|s| s.sharer == Sharer::RemoteDesktop) {
                 return;
             }
             log::info!("remote desktop disconnected from the tray");
@@ -103,7 +103,7 @@ pub fn captures_changed(state: &mut State) {
     let Some(MenuKind::Sharing(shown)) = state.menus.first().map(|m| &m.kind) else {
         return;
     };
-    let now = state.captures.sharers();
+    let now = crate::capture::sharers(state);
     if shown.len() != now.len() || !shown.iter().all(|s| now.contains(s)) {
         state.close_menu();
     }
@@ -294,7 +294,10 @@ mod tests {
             "both of its sessions stop"
         );
         assert!(!obs.stopped(&t), "another app's goes on");
-        assert_eq!(h.state.captures.sharers(), [share(app("obs"), true, false)]);
+        assert_eq!(
+            crate::capture::sharers(&h.state),
+            [share(app("obs"), true, false)]
+        );
         assert!(
             h.state.privacy.sharing_shown(),
             "the dot stays while obs shares"
@@ -324,7 +327,7 @@ mod tests {
         pick(&mut h.state, app("firefox"));
         firefox.ext_end(&mut h, s);
         pick(&mut h.state, app("firefox"));
-        assert!(h.state.captures.sharers().is_empty());
+        assert!(crate::capture::sharers(&h.state).is_empty());
     }
 
     #[test]
@@ -342,6 +345,43 @@ mod tests {
         assert_eq!(open_shares(&h).map(|s| s.len()), Some(2));
         firefox.ext_end(&mut h, s);
         assert_eq!(open_shares(&h), None, "closed as firefox ended");
+    }
+
+    #[test]
+    fn a_screencopy_recording_gets_a_row_whose_stop_ends_it_and_refuses_its_next_frames() {
+        let mut h = Harness::new();
+        h.output("TEST-1", SIZE.0, SIZE.1);
+        h.state.config.capture_border = true;
+        let mut rec = h.connect_capture(SIZE);
+        let record = |h: &mut Harness, rec: &mut CaptureClient| {
+            for _ in 0..2 {
+                rec.wlr_shot(h);
+                h.run_for(40);
+            }
+        };
+        record(&mut h, &mut rec);
+        assert!(h.state.privacy.sharing_shown(), "a recording");
+        click(&mut h, BTN_LEFT);
+        assert_eq!(open_shares(&h), Some(vec![share(app(""), true, false)]));
+        let label = match &h.state.menus[0].items[0] {
+            MenuItem::Entry { label, .. } => label.clone(),
+            _ => panic!("a row"),
+        };
+        assert_eq!(label, "Stop sharing your screen with An application");
+        h.state.menu_activate(0, 0);
+        rec.roundtrip(&mut h);
+        assert!(!h.state.privacy.sharing_shown(), "the dot goes at once");
+        assert!(
+            crate::captureborder::ongoing(&h.state).is_empty(),
+            "no border"
+        );
+        record(&mut h, &mut rec);
+        assert!(
+            crate::captureborder::recorded_wlr(&h.state).is_empty(),
+            "its later frames are refused"
+        );
+        assert!(crate::capture::sharers(&h.state).is_empty());
+        assert!(!h.state.privacy.sharing_shown());
     }
 
     #[test]

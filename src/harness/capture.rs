@@ -56,6 +56,8 @@ struct Side {
     wlr_ready: Vec<(ZwlrScreencopyFrameV1, Vec<Damage>)>,
     /// The damage of wlr frames not ready yet.
     wlr_damage: Vec<(ZwlrScreencopyFrameV1, Damage)>,
+    /// The wlr frames that failed.
+    wlr_failed: Vec<ZwlrScreencopyFrameV1>,
     /// The ext sessions the compositor stopped.
     stopped: Vec<ExtImageCopyCaptureSessionV1>,
 }
@@ -281,6 +283,11 @@ impl CaptureClient {
             .map(|(_, d)| d.as_slice())
     }
 
+    /// Whether `frame` failed.
+    pub fn wlr_failed(&self, frame: &ZwlrScreencopyFrameV1) -> bool {
+        self.side.wlr_failed.contains(frame)
+    }
+
     /// An ext session on the output, no frame asked yet.
     pub fn ext_session(&mut self, h: &mut Harness) -> ExtSession {
         let qh = self.queue.handle();
@@ -471,6 +478,7 @@ impl wc::Dispatch<ZwlrScreencopyFrameV1, ()> for Side {
                 let damage = ours.into_iter().map(|(_, d)| d).collect();
                 st.wlr_ready.push((frame.clone(), damage));
             }
+            zwlr_screencopy_frame_v1::Event::Failed => st.wlr_failed.push(frame.clone()),
             _ => {}
         }
     }

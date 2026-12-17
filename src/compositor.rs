@@ -1409,6 +1409,8 @@ pub struct ClientState {
     /// Set by the portal's `reprise_input_v1.app_capture`: the app id of the app this client's
     /// captures serve, empty for an app without one.
     pub capture_app: std::sync::OnceLock<String>,
+    /// Set when its wlr-screencopy recording was stopped from the sharing menu: its frames fail.
+    pub screencopy_stopped: std::sync::atomic::AtomicBool,
     /// Whether it is the installed reprise-portal, read at the first input to it
     /// (`sandbox::is_portal_client`).
     pub portal: std::sync::OnceLock<bool>,
@@ -1451,6 +1453,7 @@ impl ClientState {
             remote_capture: Default::default(),
             recorder_capture: Default::default(),
             capture_app: Default::default(),
+            screencopy_stopped: Default::default(),
             portal: Default::default(),
             place: Default::default(),
             #[cfg(test)]
