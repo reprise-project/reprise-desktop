@@ -701,6 +701,15 @@ impl DndGrabHandler for State {
         {
             d.source.land_carried();
         }
+        // Smithay validates a drop on a target that never answered; only one that accepted a type
+        // took it.
+        let target = (self.dnd.drag.as_ref())
+            .filter(|d| validated && !d.source.learnt().reprise)
+            .filter(|d| d.source.learnt().accepted.is_some())
+            .and_then(|d| d.focus.as_ref()?.client());
+        if let Some(c) = target {
+            self.note_drop_handover(&c);
+        }
         // A drop over Reprise's own target (the source says `reprise`) is
         // read from an idle (`dnddrop`, `dndsource`).
         self.drag_ended(true);

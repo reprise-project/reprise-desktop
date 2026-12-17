@@ -387,7 +387,7 @@ impl Turns {
 
 /// How long the client a drag was dropped on, or the seat's newest press went to, may raise a
 /// window: the drop or the press is the user's intent, though the keyboard is elsewhere.
-const PICK_GRACE: Duration = Duration::from_secs(3);
+pub(crate) const PICK_GRACE: Duration = Duration::from_secs(3);
 
 fn picked_trusted<C: PartialEq>(
     picked: Option<&(C, Instant)>,
@@ -411,6 +411,9 @@ pub struct LastPress {
     /// The client the last drag was dropped on, and when: it may open its drop menu once. Any
     /// press, input to another client or to Reprise, or a lock ends it.
     drop: Option<(ClientId, Instant)>,
+    /// The client that took the last drop: its next window may take the keyboard
+    /// (`State::note_drop_handover`). Ends as `drop` does, but no drop menu spends it.
+    took_drop: Option<ClientId>,
 }
 
 struct Press {
@@ -445,11 +448,25 @@ impl LastPress {
         if self.drop.as_ref().is_some_and(|(c, _)| Some(c) != client) {
             self.drop = None;
         }
+        if self.took_drop.as_ref().is_some_and(|c| Some(c) != client) {
+            self.took_drop = None;
+        }
     }
 
     pub fn end(&mut self) {
         self.press = None;
         self.drop = None;
+        self.took_drop = None;
+    }
+
+    /// `client` took a drag dropped on it.
+    pub fn took_drop(&mut self, client: ClientId) {
+        self.took_drop = Some(client);
+    }
+
+    /// Whether `client` took the last drop and no input ended that since.
+    pub fn drop_taken_by(&self, client: &ClientId) -> bool {
+        self.took_drop.as_ref() == Some(client)
     }
 
     /// A drag was just dropped on `client`.

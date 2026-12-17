@@ -505,53 +505,9 @@ mod tests {
         assert_eq!(c.side.keyboard_focus.as_ref(), Some(&window));
     }
 
-    /// Drags text from a window of `a`, which keeps the keyboard, and drops it on one of `b`.
-    fn drop_from_a_onto_b() -> (
-        crate::harness::Harness,
-        crate::harness::TestClient,
-        crate::harness::TestClient,
-        crate::harness::Toplevel,
-    ) {
-        let mut h = crate::harness::Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut b = h.connect_sandboxed();
-        let target = h.map_toplevel(&mut b, "target.app", 300, 200);
-        b.side.takes_drags = true;
-        b.data_device();
-        h.roundtrip(&mut b);
-        let mut a = h.connect();
-        let source = h.map_toplevel(&mut a, "source.app", 300, 200);
-        h.state.move_to(source.id, 40, 40);
-        h.state.move_to(target.id, 600, 400);
-        let centre = |h: &crate::harness::Harness, id| {
-            let w = h.state.win(id).expect("the window");
-            let c = w.geom.client;
-            (
-                f64::from(w.x + c.x + c.width / 2),
-                f64::from(w.y + c.y + c.height / 2),
-            )
-        };
-        let (sx, sy) = centre(&h, source.id);
-        h.pointer_to(sx, sy);
-        h.button(crate::input::BTN_LEFT, true);
-        h.roundtrip(&mut a);
-        a.start_text_drag(source.shell);
-        h.roundtrip(&mut a);
-        assert!(h.state.drag_running(), "the drag started");
-        let (tx, ty) = centre(&h, target.id);
-        h.pointer_to(tx, ty);
-        h.roundtrip(&mut b);
-        h.button(crate::input::BTN_LEFT, false);
-        h.roundtrip(&mut b);
-        assert_eq!(b.side.drops, 1, "the drop landed");
-        assert_eq!(h.state.focused, Some(source.id), "the drop takes no focus");
-        assert_eq!(b.side.keyboard_focus, None);
-        (h, a, b, target)
-    }
-
     #[test]
     fn a_window_a_drag_was_dropped_on_opens_its_drop_menu_without_the_keyboard() {
-        let (mut h, _a, mut b, target) = drop_from_a_onto_b();
+        let (mut h, _a, mut b, target) = crate::harness::drop_from_a_onto_b();
         let menu = h.map_popup(&mut b, target, 100, 80);
         assert!(
             b.side.popups_done.is_empty(),
@@ -563,7 +519,7 @@ mod tests {
 
     #[test]
     fn a_drop_ends_its_menu_rights_once_the_user_types_into_another_window() {
-        let (mut h, mut a, mut b, target) = drop_from_a_onto_b();
+        let (mut h, mut a, mut b, target) = crate::harness::drop_from_a_onto_b();
         h.key(KEY_A, true);
         h.key(KEY_A, false);
         h.roundtrip(&mut a);
