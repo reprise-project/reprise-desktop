@@ -1,6 +1,7 @@
 //! Launch child processes with the compositor's display sockets exported.
 
 use crate::mutex::lock;
+use crate::takeback::GivesWay;
 use reprisebus::units::SESSION_TARGET;
 use reprisefs::apps::AppId;
 use std::collections::BTreeSet;
@@ -534,13 +535,17 @@ const QT_FONT_DPI: &str = "QT_FONT_DPI";
 /// bus-activated services find the compositor. [`begin_session`] publishes first; this runs when
 /// `DISPLAY` is known and when colours change. Best effort.
 pub fn export_session_env(env: &SessionEnv) {
-    publish(env, export_argv(env), login_manager_session_runs_reprise);
+    publish(env, export_argv(env), || {
+        session_runs_reprise_given_way_to(GivesWay::LoginManager)
+    });
 }
 
 /// Take `DISPLAY` and `XAUTHORITY` out of the user manager once X11 programs cannot run:
 /// [`export_session_env`] only sets. Best effort, as it.
 pub fn unpublish_x11(env: &SessionEnv) {
-    publish(env, unset_x11_argv(), login_manager_session_runs_reprise);
+    publish(env, unset_x11_argv(), || {
+        session_runs_reprise_given_way_to(GivesWay::LoginManager)
+    });
 }
 
 fn unset_x11_argv() -> Vec<String> {
@@ -850,18 +855,21 @@ fn parent_session(get: impl Fn(&str) -> Option<String>) -> Vec<(&'static str, St
         .collect()
 }
 
-/// Whether logind's `record` is of a session a login manager opened: opened as "wayland" under a
-/// PAM service other than "login", which a text login keeps after Reprise retypes it "wayland".
+/// Whether `record` is of a session a login manager opened: "wayland" under a PAM service but
+/// "login", local unless reprise-login's. [`own_session`] and [`gives_way_to`] both read by it.
 fn login_manager_opened(record: &str) -> bool {
     use reprisebus::logind;
+    let Some(service) = logind::service_of_session(record) else {
+        return false;
+    };
     logind::opened_type_of_session(record) == Some("wayland")
-        && logind::service_of_session(record).is_some_and(|s| s != "login")
+        && service != "login"
+        && (!logind::is_remote_session(record) || repriselogin::USER_SERVICES.contains(&service))
 }
 
 /// The logind session a display manager started for Reprise: the session of `cgroup` (a
-/// `/proc/<pid>/cgroup` listing) whose logind record, from `record_of`, belongs to `uid`, is
-/// [`login_manager_opened`], and is local unless its service is one of reprise-login's. None when
-/// `get` describes a nested session.
+/// `/proc/<pid>/cgroup` listing) whose logind record, from `record_of`, belongs to `uid` and is
+/// [`login_manager_opened`]. None when `get` describes a nested session.
 fn own_session(
     get: impl Fn(&str) -> Option<String>,
     cgroup: &str,
@@ -872,10 +880,7 @@ fn own_session(
     parent_session(&get).is_empty().then_some(())?;
     let id = logind::session_of_cgroup(cgroup)?;
     let record = record_of(id);
-    let service = logind::service_of_session(&record)?;
-    let own = logind::uid_of_session(&record) == Some(uid)
-        && login_manager_opened(&record)
-        && (!logind::is_remote_session(&record) || repriselogin::USER_SERVICES.contains(&service));
+    let own = logind::uid_of_session(&record) == Some(uid) && login_manager_opened(&record);
     own.then(|| id.to_string())
 }
 
@@ -964,24 +969,21 @@ pub fn another_session_runs_reprise() -> bool {
     reprise_runs_in_another(|_| true)
 }
 
-/// Whether Reprise runs in another of the user's sessions that a login manager opened.
-pub(crate) fn login_manager_session_runs_reprise() -> bool {
-    reprise_runs_in_another(|id| login_manager_opened(&reprisebus::logind::session_record(id)))
+/// Whether Reprise runs in another of the user's sessions that a text login gives way `to`.
+pub(crate) fn session_runs_reprise_given_way_to(to: GivesWay) -> bool {
+    use reprisebus::logind;
+    let cgroup = logind::own_cgroup();
+    let own = logind::session_of_cgroup(&cgroup)
+        .map(|id| (logind::opened_of_session(&logind::session_record(id)), id));
+    reprise_runs_in_another(|id| gives_way_to(to, id, &logind::session_record(id), own))
 }
 
-/// Whether Reprise runs in another of the user's sessions that a login manager or an older
-/// logind session opened; a deferred text login keeps deferring to those.
-pub(crate) fn login_manager_or_older_session_runs_reprise() -> bool {
-    let cgroup = reprisebus::logind::own_cgroup();
-    let own = reprisebus::logind::session_of_cgroup(&cgroup).map(|id| {
-        let opened = reprisebus::logind::opened_of_session(&reprisebus::logind::session_record(id));
-        (opened, id)
-    });
-    reprise_runs_in_another(|id| {
-        let record = reprisebus::logind::session_record(id);
-        login_manager_opened(&record)
-            || opened_before((reprisebus::logind::opened_of_session(&record), id), own)
-    })
+/// Whether a text login gives way `to` the Reprise in session `id`, whose logind record is
+/// `record`; `own` is this session's opening time and id, as [`opened_before`] takes them.
+fn gives_way_to(to: GivesWay, id: &str, record: &str, own: Option<(Option<u64>, &str)>) -> bool {
+    login_manager_opened(record)
+        || (to == GivesWay::LoginManagerOrOlder
+            && opened_before((reprisebus::logind::opened_of_session(record), id), own))
 }
 
 /// Whether session `other` opened before `own`, each as logind's opening time and its id. An
@@ -2942,24 +2944,64 @@ mod tests {
         assert!(opened_before(t2, None), "so does an unknown own session");
     }
 
+    const LOGIN_MANAGERS: [&str; 4] = [
+        "UID=1000\nTYPE=wayland\nCLASS=user\nSEAT=seat0\nTTY=tty1\nSERVICE=sddm\n",
+        "UID=1000\nTYPE=wayland\nCLASS=user\nSEAT=seat0\nTTY=tty2\nSERVICE=reprise-login\n",
+        "UID=1000\nTYPE=wayland\nCLASS=user\nREMOTE=1\nSERVICE=reprise-login-remote\n",
+        "UID=1000\nTYPE=wayland\nCLASS=user\nSEAT=seat0\nTTY=tty1\nSERVICE=gdm-password\n",
+    ];
+
+    const OTHER_SESSIONS: [&str; 9] = [
+        "UID=1000\nTYPE=wayland\nORIGINAL_TYPE=tty\nSEAT=seat0\nTTY=tty2\nSERVICE=login\n",
+        "UID=1000\nTYPE=wayland\nORIGINAL_TYPE=tty\nSEAT=seat0\nTTY=tty2\nSERVICE=sddm\n",
+        "UID=1000\nTYPE=wayland\nCLASS=user\nSEAT=seat0\nTTY=tty2\nSERVICE=login\n",
+        "UID=1000\nTYPE=tty\nCLASS=user\nSEAT=seat0\nTTY=tty2\nSERVICE=login\n",
+        "UID=1000\nTYPE=wayland\nCLASS=user\nREMOTE=1\nSERVICE=sshd\n",
+        "UID=1000\nTYPE=wayland\nORIGINAL_TYPE=tty\nCLASS=user\nREMOTE=1\nSERVICE=sshd\n",
+        "UID=1000\nTYPE=wayland\nCLASS=user\nREMOTE=1\nSERVICE=sddm\n",
+        "UID=1000\nTYPE=wayland\nCLASS=user\nSEAT=seat0\nTTY=tty1\n",
+        "",
+    ];
+
     #[test]
     fn a_text_login_running_reprise_is_not_a_login_managers_session() {
-        for record in [
-            "UID=1000\nTYPE=wayland\nCLASS=user\nSEAT=seat0\nTTY=tty1\nSERVICE=sddm\n",
-            "UID=1000\nTYPE=wayland\nCLASS=user\nSEAT=seat0\nTTY=tty2\nSERVICE=reprise-login\n",
-        ] {
+        for record in LOGIN_MANAGERS {
             assert!(login_manager_opened(record), "{record:?}");
         }
-        for record in [
-            "UID=1000\nTYPE=wayland\nORIGINAL_TYPE=tty\nSEAT=seat0\nTTY=tty2\nSERVICE=login\n",
-            "UID=1000\nTYPE=wayland\nORIGINAL_TYPE=tty\nSEAT=seat0\nTTY=tty2\nSERVICE=sddm\n",
-            "UID=1000\nTYPE=wayland\nCLASS=user\nSEAT=seat0\nTTY=tty2\nSERVICE=login\n",
-            "UID=1000\nTYPE=tty\nCLASS=user\nSEAT=seat0\nTTY=tty2\nSERVICE=login\n",
-            "UID=1000\nTYPE=wayland\nCLASS=user\nSEAT=seat0\nTTY=tty1\n",
-            "",
-        ] {
+        for record in OTHER_SESSIONS {
             assert!(!login_manager_opened(record), "{record:?}");
         }
+    }
+
+    #[test]
+    fn a_text_login_gives_way_to_the_sessions_that_take_the_user_manager_over() {
+        let none = |_: &str| None;
+        let own = Some((Some(200), "6"));
+        for record in LOGIN_MANAGERS.into_iter().chain(OTHER_SESSIONS) {
+            let takes_over = own_session(none, SESSION_3, 1000, |_| record.into()).is_some();
+            for opened in [100, 300] {
+                let record = format!("{record}MONOTONIC={opened}\n");
+                let older = opened < 200;
+                assert_eq!(
+                    gives_way_to(GivesWay::LoginManager, "3", &record, own),
+                    takes_over,
+                    "{record:?}"
+                );
+                assert_eq!(
+                    gives_way_to(GivesWay::LoginManagerOrOlder, "3", &record, own),
+                    takes_over || older,
+                    "{record:?}"
+                );
+            }
+        }
+        let nested = |k: &str| (k == "WAYLAND_DISPLAY").then(|| "wayland-0".to_string());
+        let gdm = LOGIN_MANAGERS[3];
+        assert_eq!(own_session(nested, SESSION_3, 1000, |_| gdm.into()), None);
+        assert!(
+            gives_way_to(GivesWay::LoginManager, "3", gdm, own),
+            "a Reprise nested in another desktop's session publishes, so a text login leaves it \
+             the variables"
+        );
     }
 
     #[test]
