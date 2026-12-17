@@ -26,7 +26,7 @@ const HOLD: Duration = Duration::from_millis(500);
 #[cfg(not(test))]
 const STILL_HOLD: Duration = Duration::from_secs(3);
 #[cfg(test)]
-const STILL_HOLD: Duration = Duration::from_millis(300);
+pub(crate) const STILL_HOLD: Duration = Duration::from_millis(300);
 
 #[derive(Default)]
 pub struct Privacy {
@@ -163,6 +163,11 @@ pub fn sharing_tip(state: &State) -> String {
     lines.join("\n")
 }
 
+/// The tooltip's line for repeated screenshots while they light the dot.
+pub fn stills_line(state: &State) -> Option<String> {
+    (state.privacy.still).map(|(screen, window)| still_label(screen, window))
+}
+
 fn still_label(screen: bool, window: bool) -> String {
     match (screen, window) {
         (true, true) => tr!("privacy-captured-screen-and-window"),
@@ -244,6 +249,7 @@ fn still_fired(state: &mut State) -> TimeoutAction {
     p.still = None;
     p.still_until = None;
     p.still_timer = None;
+    crate::sharingmenu::stills_ended(state);
     state.redraw_taskbars();
     TimeoutAction::Drop
 }

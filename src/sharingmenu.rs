@@ -1,6 +1,8 @@
 //! The sharing indicator's menu: a row per app the screen is shared with, which stops its capture
 //! sessions (ending its portal session and stream) and its wlr-screencopy recordings, and one that
 //! disconnects the remote desktop server's clients. It closes when what is shared changes under it.
+//! While only repeated screenshots light the dot, it holds the tooltip's line and nothing to pick,
+//! and closes with the dot.
 
 use reprisekit::text::escape_mnemonic;
 use reprisekit::tr;
@@ -41,13 +43,21 @@ fn menu(shares: Vec<Share>, name: impl Fn(&str) -> String) -> (Vec<Share>, Vec<M
     (named.into_iter().map(|(_, s)| s).collect(), items)
 }
 
-/// Opens the menu over the sharing cell at `cell`; nothing while nothing is shared.
+/// Opens the menu over the sharing cell at `cell`; nothing while nothing is shared or repeats
+/// screenshots.
 pub fn open(state: &mut State, output: &Output, cell: Rect) {
-    let shares = crate::capture::sharers(state);
-    if shares.is_empty() || state.layout_box(Some(output)).width <= 0 {
+    if state.layout_box(Some(output)).width <= 0 {
         return;
     }
-    let (shares, items) = menu(shares, |id| crate::privacy::app_name(state, id));
+    let shares = crate::capture::sharers(state);
+    let (shares, items) = if shares.is_empty() {
+        let Some(line) = crate::privacy::stills_line(state) else {
+            return;
+        };
+        (Vec::new(), vec![MenuItem::entry(line).enabled(false)])
+    } else {
+        menu(shares, |id| crate::privacy::app_name(state, id))
+    };
     let usable = state.usable_area(Some(output));
     let layout = MenuStyle::context_for(&state.config.theme, &items)
         .at_scale(state.draw_scale_at(Some(output)))
@@ -105,6 +115,15 @@ pub fn captures_changed(state: &mut State) {
     };
     let now = crate::capture::sharers(state);
     if shown.len() != now.len() || !shown.iter().all(|s| now.contains(s)) {
+        state.close_menu();
+    }
+}
+
+/// The repeated screenshots stopped lighting the dot: an open menu showing them closes.
+pub fn stills_ended(state: &mut State) {
+    if let Some(MenuKind::Sharing(shown)) = state.menus.first().map(|m| &m.kind)
+        && shown.is_empty()
+    {
         state.close_menu();
     }
 }
@@ -395,6 +414,53 @@ mod tests {
         shot.ext_frame(&mut h, &mut one);
         click(&mut h, BTN_LEFT);
         assert_eq!(open_shares(&h), None);
+    }
+
+    /// Two screenshots from one program, which light the dot.
+    fn screenshots(h: &mut Harness) {
+        for _ in 0..2 {
+            h.connect_capture(SIZE).wlr_shot(h);
+        }
+        assert!(h.state.privacy.dot_shown());
+    }
+
+    #[test]
+    fn repeated_screenshots_open_the_tooltips_line_with_nothing_to_pick_and_close_with_the_dot() {
+        let mut h = Harness::new();
+        h.output("TEST-1", SIZE.0, SIZE.1);
+        screenshots(&mut h);
+        click(&mut h, BTN_LEFT);
+        assert_eq!(open_shares(&h), Some(Vec::new()), "no Stop row");
+        assert_eq!(
+            h.state.menus[0].items,
+            [MenuItem::entry("Your screen was captured").enabled(false)]
+        );
+        h.run_for(crate::privacy::STILL_HOLD.mul_f32(1.5).as_millis() as u64);
+        assert!(!h.state.privacy.dot_shown());
+        assert_eq!(open_shares(&h), None, "closed as the dot went");
+    }
+
+    #[test]
+    fn a_share_starting_closes_the_screenshots_menu_and_the_next_lists_only_its_stop_row() {
+        let mut h = Harness::new();
+        h.output("TEST-1", SIZE.0, SIZE.1);
+        screenshots(&mut h);
+        click(&mut h, BTN_LEFT);
+        assert_eq!(open_shares(&h), Some(Vec::new()));
+        let mut firefox = h.connect_app_capture(SIZE, "firefox");
+        let _s = sharing(&mut h, &mut firefox);
+        assert_eq!(open_shares(&h), None, "closed as firefox started");
+        screenshots(&mut h);
+        click(&mut h, BTN_LEFT);
+        assert_eq!(
+            open_shares(&h),
+            Some(vec![share(app("firefox"), true, false)])
+        );
+        assert_eq!(
+            h.state.menus[0].items.len(),
+            1,
+            "no line for the screenshots"
+        );
     }
 
     #[test]
