@@ -26,8 +26,8 @@ pub struct SoundDevices {
     output: Option<String>,
     output_label: Option<String>,
     input_label: Option<String>,
-    /// The default input's [`repriseaudio::monitor_id`] and mute, while it is a sink's monitor.
-    input_monitor: Option<(u32, bool)>,
+    /// The default input's [`repriseaudio::monitor_id`], while it is a sink's monitor.
+    input_monitor: Option<u32>,
     /// The PipeWire connection the last snapshot came from.
     run: Option<u32>,
     /// Until when a new default output shows no panel.
@@ -50,7 +50,7 @@ impl SoundDevices {
             true => reprisekit::tr!("osd-monitor-of", device = d.label.as_str()),
             false => d.label.clone(),
         });
-        self.input_monitor = source.filter(|d| d.is_monitor()).map(|d| (d.id, d.mute));
+        self.input_monitor = source.filter(|d| d.is_monitor()).map(|d| d.id);
         if self.run != Some(run) || snap.sinks.is_empty() {
             self.run = Some(run);
             self.quiet_until = Some(now + SETTLE);
@@ -67,13 +67,10 @@ impl SoundDevices {
         })
     }
 
-    /// The mic mute key's write while the default input is a sink's monitor: its id and the mute to
-    /// set instead of the sink's own. The mute flips here, so a second press before PipeWire's
-    /// `Props` echo unmutes.
-    pub fn toggle_input_monitor(&mut self) -> Option<(u32, bool)> {
-        let (id, muted) = self.input_monitor.as_mut()?;
-        *muted = !*muted;
-        Some((*id, *muted))
+    /// The default input's monitor id while it is a sink's monitor, whose mute the mic mute key
+    /// flips instead of the sink's own.
+    pub fn input_monitor(&self) -> Option<u32> {
+        self.input_monitor
     }
 
     /// `r` naming the device it is about, when it names none yet.
@@ -667,15 +664,9 @@ mod tests {
             device: Some("Monitor of Speakers".into()),
         };
         assert_eq!(f.devices.named(mic), named);
-        let monitor = repriseaudio::monitor_id(5);
-        assert_eq!(f.devices.toggle_input_monitor(), Some((monitor, false)));
-        assert_eq!(
-            f.devices.toggle_input_monitor(),
-            Some((monitor, true)),
-            "a second press before the echo mutes again"
-        );
+        assert_eq!(f.devices.input_monitor(), Some(repriseaudio::monitor_id(5)));
         f.take(0, &self::snap("bluez_output.headset", "mic"));
-        assert_eq!(f.devices.toggle_input_monitor(), None);
+        assert_eq!(f.devices.input_monitor(), None);
     }
 
     #[test]

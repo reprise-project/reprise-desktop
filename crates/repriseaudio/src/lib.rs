@@ -1194,7 +1194,7 @@ fn default_args(direction: Direction, name: &str) -> Vec<String> {
 pub fn set_volume(snap: &Snapshot, id: u32, v: f64) -> bool {
     match snap.node(id) {
         Some((ch, route)) if !ch.levels.is_empty() => write_levels(id, route, &ch.with_volume(v)),
-        _ => set_flat(id, v),
+        _ => set_flat(snap, id, v),
     }
 }
 
@@ -1204,18 +1204,32 @@ pub fn set_levels(snap: &Snapshot, id: u32, levels: &[f64]) -> bool {
         Some((ch, route)) if ch.levels.len() == levels.len() && !levels.is_empty() => {
             write_levels(id, route, levels)
         }
-        _ => set_flat(id, levels.iter().copied().fold(0.0, f64::max)),
+        _ => set_flat(snap, id, levels.iter().copied().fold(0.0, f64::max)),
     }
 }
 
-/// Every channel of `id` at `v` through `wpctl`, for a node whose channels are not known. A
-/// monitor's are always known when it has a volume: one without (its sink's `Props` lack
-/// `monitorVolumes`, or it left the snapshot) has nothing to set, which is no failure.
-fn set_flat(id: u32, v: f64) -> bool {
-    if monitored_sink(id).is_some() {
-        warn!("monitor {id:#x} has no channel volumes to set");
+/// Every channel of `id` at `v`, for a node whose channels `snap` does not know. A monitor takes one
+/// level per channel of its sink; with its sink gone it has nothing to set, which is no failure.
+fn set_flat(snap: &Snapshot, id: u32, v: f64) -> bool {
+    let Some(sink) = monitored_sink(id) else {
+        return wpctl_volume(id, v);
+    };
+    let levels = monitor_flat_levels(snap, sink, v);
+    if levels.is_empty() {
+        warn!("monitor {id:#x} has no sink to set");
         return true;
     }
+    write_levels(id, None, &levels)
+}
+
+/// `v` once per channel of sink `sink` in `snap`; none when `snap` lists no channels for it.
+fn monitor_flat_levels(snap: &Snapshot, sink: u32, v: f64) -> Vec<f64> {
+    snap.node(sink)
+        .map_or_else(Vec::new, |(ch, _)| vec![v; ch.levels.len()])
+}
+
+/// Every channel of node `id` at `v` through `wpctl`.
+fn wpctl_volume(id: u32, v: f64) -> bool {
     writer().send(
         Key::Volume(id),
         WPCTL,
@@ -1234,7 +1248,7 @@ fn write_levels(id: u32, route: Option<Route>, levels: &[f64]) -> bool {
 fn write_levels_with(pw_cli: bool, id: u32, route: Option<Route>, levels: &[f64]) -> bool {
     if !pw_cli {
         return monitored_sink(id).is_none()
-            && set_flat(id, levels.iter().copied().fold(0.0, f64::max));
+            && wpctl_volume(id, levels.iter().copied().fold(0.0, f64::max));
     }
     writer().send(Key::Volume(id), PW_CLI, levels_args(id, route, levels))
 }
@@ -1303,6 +1317,15 @@ pub fn set_mute(id: u32, on: bool) -> bool {
 pub fn set_mute_then(id: u32, on: bool, done: impl FnOnce(bool) + Send + 'static) -> bool {
     let (program, args) = mute_command(id, on);
     writer().send_then(Key::Mute(id), program, args, Box::new(done))
+}
+
+/// Sink `sink`'s `monitorMute` in the output of a one-shot `pw-dump SINK`: false while its `Props`
+/// carry none, as [`Snapshot::sources`] lists it. None when the output holds no such node.
+pub fn dumped_monitor_mute(dump: &str, sink: u32) -> Option<bool> {
+    let objects: Vec<Value> = serde_json::from_str(dump).ok()?;
+    let node = objects.iter().find(|o| number(&o["id"]) == Some(sink))?;
+    let mute = &node["info"]["params"]["Props"][0]["monitorMute"];
+    Some(mute.as_bool().unwrap_or(false))
 }
 
 /// The program and arguments muting node `id`, or unmuting it with `on` false: `wpctl`, or
@@ -2308,16 +2331,42 @@ mod tests {
     }
 
     #[test]
-    fn a_monitor_without_channels_sets_nothing_and_one_without_pw_cli_is_refused() {
+    fn a_monitor_without_channels_sets_one_per_sink_channel_or_nothing_once_the_sink_is_gone() {
+        assert_eq!(
+            monitor_flat_levels(&monitored("mic"), 6, 0.5),
+            [0.5, 0.5],
+            "the monitor left the snapshot; its sink has two channels"
+        );
+        assert_eq!(monitor_flat_levels(&Snapshot::default(), 6, 0.5), [0.0; 0]);
         let monitor = monitor_id(6);
         assert!(
             set_volume(&Snapshot::default(), monitor, 0.5),
-            "a monitor no snapshot lists has nothing to set"
+            "a monitor whose sink is gone has nothing to set"
         );
         assert!(
             !write_levels_with(false, monitor, None, &[0.5, 0.5]),
             "only pw-cli reaches a monitor's volumes"
         );
+    }
+
+    #[test]
+    fn a_sinks_monitor_mute_is_read_from_a_one_shot_dump() {
+        let dump = |props: &str| {
+            format!(
+                r#"[{{ "id": 6, "type": "PipeWire:Interface:Node",
+                       "info": {{ "params": {{ "Props": [{props}] }} }} }}]"#
+            )
+        };
+        assert_eq!(
+            dumped_monitor_mute(&dump(r#"{ "monitorMute": true }"#), 6),
+            Some(true)
+        );
+        assert_eq!(
+            dumped_monitor_mute(&dump(r#"{ "mute": true }"#), 6),
+            Some(false)
+        );
+        assert_eq!(dumped_monitor_mute(&dump("{}"), 7), None, "another node");
+        assert_eq!(dumped_monitor_mute("", 6), None, "pw-dump printed nothing");
     }
 
     #[test]
