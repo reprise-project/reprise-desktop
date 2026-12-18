@@ -2716,6 +2716,32 @@ fn services_name_shows_a_long_unit_whole_where_the_list_has_room() {
 }
 
 #[test]
+fn services_status_startup_and_group_show_every_value_whole_in_every_interface_and_font_size() {
+    let looks = [Interface::Classic, Interface::Blue, Interface::Glass];
+    for (i, bigger) in looks.into_iter().flat_map(|i| [(i, 0), (i, 4)]) {
+        let mut theme = reprisekit::interfaces::theme_for(i);
+        theme.fonts.size_px += bigger;
+        let mut ctx = themed_ctx(theme);
+        let mut t = loaded(&mut ctx);
+        open(&mut t, &mut ctx, Page::Services);
+        list_services(&mut t, &mut ctx, service_rows(), true);
+        pages::follow_form(&mut t, &ctx);
+        let (px, u) = (ctx.theme.fonts.size_px, ctx.theme.controls().text);
+        for c in [SvcCol::Status, SvcCol::Startup, SvcCol::Group] {
+            let at = t.svc.cols.iter().position(|&k| k == c).unwrap();
+            let width = t.svc.list.view.columns[at].width;
+            for v in c.values() {
+                let need = listview::cell_width(&v, &ctx.text, px, u);
+                assert!(
+                    width >= need,
+                    "{i:?} +{bigger} px {c:?} shows {v:?} whole: {width} >= {need}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn services_name_the_user_sized_keeps_its_width_through_rereads_and_resizes() {
     let mut ctx = ctx();
     ctx.size = (1900, 1000);
