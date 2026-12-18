@@ -389,9 +389,13 @@ pub async fn keeps_password(conn: &zbus::Connection, action: &str) -> bool {
 }
 
 /// polkit's `CheckAuthorization` for the owner of `conn`, without interaction. None when polkit
-/// does not answer.
+/// does not answer within [`crate::METHOD_TIMEOUT`].
 async fn check(conn: &zbus::Connection, action: &str) -> Option<Checked> {
-    match checked(conn, action, 0).await {
+    check_within(crate::METHOD_TIMEOUT, conn, action).await
+}
+
+async fn check_within(limit: Duration, conn: &zbus::Connection, action: &str) -> Option<Checked> {
+    match within(limit, checked(conn, action, 0)).await {
         Ok(c) => Some(c),
         Err(e) => {
             log::info!("polkit does not say whether {action} needs a password: {e}");
@@ -491,6 +495,43 @@ mod tests {
             zbus::block_on(within(Duration::from_secs(60), async { Ok(7) })).unwrap(),
             7
         );
+    }
+
+    /// polkit holding every `CheckAuthorization` unanswered.
+    struct Hung;
+
+    #[zbus::interface(name = "org.freedesktop.PolicyKit1.Authority")]
+    impl Hung {
+        async fn check_authorization(
+            &self,
+            _subject: (String, HashMap<String, zbus::zvariant::OwnedVariant>),
+            _action: String,
+            _details: HashMap<String, String>,
+            _flags: u32,
+            _cancel: String,
+        ) -> (bool, bool, HashMap<String, String>) {
+            futures_lite::future::pending().await
+        }
+    }
+
+    #[test]
+    fn a_polkit_that_never_answers_is_no_answer() {
+        let Some(bus) = crate::testbus::bus() else {
+            return;
+        };
+        let (polkit, caller) = zbus::block_on(async {
+            let polkit = crate::testbus::connect(&bus.1).await;
+            crate::testbus::serve(&polkit, "/org/freedesktop/PolicyKit1/Authority", Hung).await;
+            polkit
+                .request_name("org.freedesktop.PolicyKit1")
+                .await
+                .unwrap();
+            (polkit, crate::testbus::connect(&bus.1).await)
+        });
+        let limit = Duration::from_millis(100);
+        let answer = zbus::block_on(check_within(limit, &caller, "org.example.act"));
+        assert!(answer.is_none());
+        drop(polkit);
     }
 
     fn flight() -> InFlight {

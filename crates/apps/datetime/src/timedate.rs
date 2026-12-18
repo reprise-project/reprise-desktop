@@ -22,6 +22,7 @@ const TIMEZONE: &str = "Timezone";
 const READ_TIMEOUT: Duration = Duration::from_secs(2);
 
 const SET_TIMEZONE: &str = "org.freedesktop.timedate1.set-timezone";
+const SET_TIME: &str = "org.freedesktop.timedate1.set-time";
 const GEOCLUE: &str = "org.freedesktop.GeoClue2";
 
 async fn connect(timeout: Option<Duration>) -> zbus::Result<zbus::Connection> {
@@ -170,29 +171,61 @@ pub fn apply(change: &Change) -> Result<System, Failure> {
     }
     zbus::block_on(async {
         let conn = connect(None).await.map_err(text)?;
-        if change.ntp == Some(false) {
-            call(&conn, "SetNTP", &(false, true)).await?;
-        }
-        if let Some(zone) = &change.zone {
-            call(&conn, "SetTimezone", &(zone.as_str(), true)).await?;
-            reprisefs::locale::refresh_zone();
-        }
-        if let Some(t) = change.time {
-            let secs = reprisefs::locale::mktime(
-                t.year,
-                t.month as i32,
-                t.day as i32,
-                t.h as i32,
-                t.m as i32,
-                t.s as i32,
-            );
-            call(&conn, "SetTime", &(secs * 1_000_000, false, true)).await?;
-        }
-        if change.ntp == Some(true) {
-            call(&conn, "SetNTP", &(true, true)).await?;
-        }
-        read_system(&conn).await.map_err(text)
+        apply_on(&conn, change).await
     })
+}
+
+async fn apply_on(conn: &zbus::Connection, change: &Change) -> Result<System, Failure> {
+    if asks_for_time_first(change) {
+        authorize_time(conn).await?;
+    }
+    if change.ntp == Some(false) {
+        call(conn, "SetNTP", &(false, true)).await?;
+    }
+    if let Some(zone) = &change.zone {
+        call(conn, "SetTimezone", &(zone.as_str(), true)).await?;
+        reprisefs::locale::refresh_zone();
+    }
+    if let Some(t) = change.time {
+        let secs = reprisefs::locale::mktime(
+            t.year,
+            t.month as i32,
+            t.day as i32,
+            t.h as i32,
+            t.m as i32,
+            t.s as i32,
+        );
+        call(conn, "SetTime", &(secs * 1_000_000, false, true)).await?;
+    }
+    if change.ntp == Some(true) {
+        call(conn, "SetNTP", &(true, true)).await?;
+    }
+    read_system(conn).await.map_err(text)
+}
+
+/// Whether `change` sets a time after another guarded call. polkit's `set-time` implies
+/// `set-ntp` and `set-timezone`, so one kept password for it covers the calls before `SetTime`.
+fn asks_for_time_first(change: &Change) -> bool {
+    change.time.is_some() && (change.ntp == Some(false) || change.zone.is_some())
+}
+
+/// Asks polkit for `set-time` first when it would keep the password. A dismissed or refused
+/// prompt ends the change before anything moved; with no answer timedated asks on each call.
+async fn authorize_time(conn: &zbus::Connection) -> Result<(), Failure> {
+    use reprisebus::polkit::{self, Refusal};
+    if !polkit::keeps_password(conn, SET_TIME).await {
+        return Ok(());
+    }
+    match polkit::authorize(conn, SET_TIME).await {
+        Ok(None) => Ok(()),
+        Ok(Some(Refusal::Dismissed)) => Err(Failure::Dismissed),
+        Ok(Some(_)) => Err(Failure::Denied(reprisekit::kit_tr!("polkit-not-allowed"))),
+        Err(e) if polkit::gave_up(&e) => Err(Failure::TimedOut),
+        Err(e) => {
+            log::info!("polkit did not answer for {SET_TIME}: {e}");
+            Ok(())
+        }
+    }
 }
 
 /// Why [`apply`] stopped.
@@ -320,5 +353,238 @@ mod tests {
             Failure::Text("NTP is on".into()).message().as_deref(),
             Some("The clock could not be changed: NTP is on")
         );
+    }
+
+    /// A fake timedated and polkit on a private bus: the calls [`apply_on`] makes, in order.
+    mod bus {
+        use super::*;
+        use std::sync::{Arc, Mutex};
+
+        use crate::sheet::Local;
+        use zbus::zvariant::OwnedVariant;
+
+        #[derive(Clone, Copy, PartialEq)]
+        enum Prompt {
+            /// polkit keeps the password typed for `set-time` (`auth_admin_keep`).
+            Kept,
+            /// polkit asks on every call (`auth_admin`).
+            NotKept,
+            /// The prompt for `set-time` is dismissed.
+            Dismissed,
+            /// The password typed at the prompt for `set-time` is refused.
+            Refused,
+        }
+
+        struct State {
+            prompt: Prompt,
+            calls: Vec<String>,
+        }
+
+        type Shared = Arc<Mutex<State>>;
+
+        struct Authority(Shared);
+
+        #[zbus::interface(name = "org.freedesktop.PolicyKit1.Authority")]
+        impl Authority {
+            fn check_authorization(
+                &self,
+                _subject: (String, HashMap<String, OwnedVariant>),
+                action: String,
+                _details: HashMap<String, String>,
+                flags: u32,
+                _cancel: String,
+            ) -> (bool, bool, HashMap<String, String>) {
+                let mut st = self.0.lock().unwrap();
+                if action == SET_TIME {
+                    st.calls.push(format!("CheckAuthorization flags={flags}"));
+                }
+                let detail = |k: &str| HashMap::from([(k.to_string(), "1".to_string())]);
+                match (flags, st.prompt) {
+                    (0, Prompt::NotKept) => (false, true, HashMap::new()),
+                    (0, _) => (
+                        false,
+                        true,
+                        detail("polkit.retains_authorization_after_challenge"),
+                    ),
+                    (_, Prompt::Dismissed) => (false, false, detail("polkit.dismissed")),
+                    (_, Prompt::Refused) => (false, false, HashMap::new()),
+                    _ => (true, false, detail("polkit.temporary_authorization_id")),
+                }
+            }
+        }
+
+        struct Timedated(Shared);
+
+        #[zbus::interface(name = "org.freedesktop.timedate1")]
+        impl Timedated {
+            #[zbus(name = "SetNTP")]
+            fn set_ntp(&self, on: bool, _interactive: bool) {
+                self.0.lock().unwrap().calls.push(format!("SetNTP {on}"));
+            }
+
+            fn set_timezone(&self, zone: String, _interactive: bool) {
+                self.0
+                    .lock()
+                    .unwrap()
+                    .calls
+                    .push(format!("SetTimezone {zone}"));
+            }
+
+            fn set_time(&self, _usec: i64, _relative: bool, _interactive: bool) {
+                self.0.lock().unwrap().calls.push("SetTime".into());
+            }
+
+            #[zbus(property)]
+            fn timezone(&self) -> String {
+                "UTC".into()
+            }
+
+            #[zbus(property, name = "NTP")]
+            fn ntp(&self) -> bool {
+                false
+            }
+
+            #[zbus(property, name = "CanNTP")]
+            fn can_ntp(&self) -> bool {
+                true
+            }
+        }
+
+        type Applied = Option<(Result<(), Failure>, Vec<String>)>;
+
+        /// What `prompt` and `change` come to: [`apply_on`]'s answer and the calls it made.
+        fn applied(prompt: Prompt, change: &Change) -> Applied {
+            applied_with(Some(prompt), change)
+        }
+
+        /// [`applied`], with no polkit on the bus for `prompt` None.
+        fn applied_with(prompt: Option<Prompt>, change: &Change) -> Applied {
+            let bus = reprisebus::testbus::bus_with_no_services()?;
+            let state = Arc::new(Mutex::new(State {
+                prompt: prompt.unwrap_or(Prompt::Kept),
+                calls: Vec::new(),
+            }));
+            let answer = zbus::block_on(async {
+                let mut b = zbus::connection::Builder::address(bus.1.as_str())
+                    .name(DEST)
+                    .serve_at(PATH, Timedated(state.clone()));
+                if prompt.is_some() {
+                    b = b.name("org.freedesktop.PolicyKit1").serve_at(
+                        "/org/freedesktop/PolicyKit1/Authority",
+                        Authority(state.clone()),
+                    );
+                }
+                let _service = b.build().await.expect("serve");
+                let client = reprisebus::testbus::connect(&bus.1).await;
+                apply_on(&client, change).await.map(|_| ())
+            });
+            let calls = state.lock().unwrap().calls.clone();
+            Some((answer, calls))
+        }
+
+        fn off_and_set() -> Change {
+            Change {
+                ntp: Some(false),
+                time: Some(Local {
+                    year: 2026,
+                    month: 12,
+                    day: 18,
+                    h: 9,
+                    ..Local::default()
+                }),
+                ..Change::default()
+            }
+        }
+
+        #[test]
+        fn turning_network_time_off_and_setting_a_time_asks_for_one_kept_password_first() {
+            let Some((answer, calls)) = applied(Prompt::Kept, &off_and_set()) else {
+                return;
+            };
+            assert_eq!(answer, Ok(()));
+            assert_eq!(
+                calls,
+                [
+                    "CheckAuthorization flags=0",
+                    "CheckAuthorization flags=1",
+                    "SetNTP false",
+                    "SetTime",
+                ]
+            );
+            let zone_and_time = Change {
+                zone: Some("Europe/Budapest".into()),
+                ..off_and_set()
+            };
+            let Some((_, calls)) = applied(Prompt::Kept, &zone_and_time) else {
+                return;
+            };
+            assert_eq!(
+                calls,
+                [
+                    "CheckAuthorization flags=0",
+                    "CheckAuthorization flags=1",
+                    "SetNTP false",
+                    "SetTimezone Europe/Budapest",
+                    "SetTime",
+                ]
+            );
+        }
+
+        #[test]
+        fn a_dismissed_first_prompt_changes_nothing() {
+            let Some((answer, calls)) = applied(Prompt::Dismissed, &off_and_set()) else {
+                return;
+            };
+            assert_eq!(answer, Err(Failure::Dismissed));
+            assert_eq!(
+                calls,
+                ["CheckAuthorization flags=0", "CheckAuthorization flags=1"]
+            );
+        }
+
+        #[test]
+        fn a_refused_first_prompt_changes_nothing() {
+            let Some((answer, calls)) = applied(Prompt::Refused, &off_and_set()) else {
+                return;
+            };
+            assert_eq!(
+                answer,
+                Err(Failure::Denied(
+                    "You are not allowed to make this change.".into()
+                ))
+            );
+            assert_eq!(
+                calls,
+                ["CheckAuthorization flags=0", "CheckAuthorization flags=1"]
+            );
+        }
+
+        #[test]
+        fn without_polkit_on_the_bus_timedated_is_called_as_before() {
+            let Some((answer, calls)) = applied_with(None, &off_and_set()) else {
+                return;
+            };
+            assert_eq!(answer, Ok(()));
+            assert_eq!(calls, ["SetNTP false", "SetTime"]);
+        }
+
+        #[test]
+        fn no_password_is_asked_first_when_polkit_would_not_keep_it_or_one_call_is_made() {
+            let Some((_, calls)) = applied(Prompt::NotKept, &off_and_set()) else {
+                return;
+            };
+            assert_eq!(
+                calls,
+                ["CheckAuthorization flags=0", "SetNTP false", "SetTime"]
+            );
+            let time_alone = Change {
+                ntp: None,
+                ..off_and_set()
+            };
+            let Some((_, calls)) = applied(Prompt::Kept, &time_alone) else {
+                return;
+            };
+            assert_eq!(calls, ["SetTime"]);
+        }
     }
 }
