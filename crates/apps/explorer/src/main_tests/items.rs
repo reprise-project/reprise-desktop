@@ -227,7 +227,7 @@ fn a_sort_keeps_the_selection_when_its_index_moves() {
 }
 
 #[test]
-fn show_in_groups_heads_the_folder_by_the_sort_column_outside_list() {
+fn show_in_groups_heads_the_folder_by_the_sort_column() {
     let dir = tempfile::tempdir().expect("a temp dir");
     std::fs::create_dir(dir.path().join("docs")).expect("mkdir");
     std::fs::write(dir.path().join("a.txt"), "x").expect("write");
@@ -283,10 +283,8 @@ fn show_in_groups_heads_the_folder_by_the_sort_column_outside_list() {
     );
 
     ex.run(Command::Mode(shellview::Mode::List), &mut ctx);
-    assert!(ex.sv.groups.is_empty(), "List draws no headers");
-    assert_eq!(ex.menu_state().groups, (false, false), "and greys the row");
-    ex.run(Command::Mode(shellview::Mode::Tiles), &mut ctx);
-    assert_eq!(heads(&ex).len(), 3, "back in Tiles");
+    assert_eq!(heads(&ex).len(), 3, "List keeps the groups");
+    assert_eq!(ex.menu_state().groups, (true, true), "and the row");
 
     ex.run(Command::ShowInGroups, &mut ctx);
     assert!(ex.sv.groups.is_empty() && !ex.settings.groups);

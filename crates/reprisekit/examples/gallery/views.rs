@@ -599,7 +599,7 @@ pub fn render_drives(scale: i32) -> Canvas {
     out
 }
 
-/// A folder shown in groups: Details, Icons and Tiles down, a column per interface.
+/// A folder shown in groups: Details, Icons, Tiles and List down, a column per interface.
 pub fn render_grouped_views(scale: i32) -> Canvas {
     let (w, h) = (420, 240);
     let looks = [Interface::Classic, Interface::Blue, Interface::Glass];
@@ -607,6 +607,7 @@ pub fn render_grouped_views(scale: i32) -> Canvas {
         shellview::Mode::Details,
         shellview::Mode::Icons,
         shellview::Mode::Tiles,
+        shellview::Mode::List,
     ];
     let mut out = Canvas::new(
         ((w + 8) * looks.len() as i32 * scale) as u32,

@@ -3213,7 +3213,7 @@ fn every_scrolling_mode_shows_its_first_entry_without_a_bar_once_a_scrolled_view
     }
 }
 
-/// The grouped sample in Details, Icons and Tiles, per interface at scale 1 and 2.
+/// The grouped sample in Details, Icons, Tiles and List, per interface at scale 1 and 2.
 #[test]
 fn grouped_views_pin_in_each_interface() {
     use crate::interface::Interface;
@@ -3224,7 +3224,7 @@ fn grouped_views_pin_in_each_interface() {
         let text = TextRenderer::load(&theme.fonts);
         let px = theme.fonts.size_px;
         let cm = theme.controls();
-        for mode in [Mode::Details, Mode::Icons, Mode::Tiles] {
+        for mode in [Mode::Details, Mode::Icons, Mode::Tiles, Mode::List] {
             let sv = sample(mode, true);
             let r = Rect::new(0, 0, 420, 240);
             let lay = layout(&sv, r, &cm);
@@ -3306,8 +3306,164 @@ fn a_grouped_details_view_scrolls_the_focused_row_and_its_header_in() {
     );
 }
 
+/// Twenty entries in List under "A" (0-6) and "B" (7-19), in a field short enough that each
+/// group takes more than one column.
+fn grouped_list() -> (ShellView, Rect) {
+    let mut sv = iconed(20, Mode::List);
+    sv.groups = vec![
+        Group {
+            title: "A".into(),
+            first: 0,
+        },
+        Group {
+            title: "B".into(),
+            first: 7,
+        },
+    ];
+    (sv, Rect::new(0, 0, 300, 120))
+}
+
 #[test]
-fn a_reader_hears_each_group_by_its_title_outside_list() {
+fn grouped_list_starts_each_group_in_a_new_column_under_its_heading() {
+    let (mut sv, r) = grouped_list();
+    let lay = layout(&sv, r, &ControlMetrics::CLASSIC);
+    let (a, b) = (lay.headers[0], lay.headers[1]);
+    assert_eq!(a.y, lay.body.y, "the headings open the field");
+    assert_eq!(a.height, listview::GROUP_H);
+    assert_eq!(lay.cells[0].y, a.bottom(), "rows start under the heading");
+    let rows = (lay.cells.iter())
+        .take_while(|c| c.x == lay.cells[0].x)
+        .count();
+    assert!(rows < 7, "A wraps into a second column");
+    assert_eq!(
+        (a.x, a.right()),
+        (lay.cells[0].x, lay.cells[6].right()),
+        "A's heading spans its columns"
+    );
+    assert_eq!(
+        (lay.cells[7].x, lay.cells[7].y),
+        (b.x, lay.cells[0].y),
+        "B starts a new column at the top"
+    );
+    assert_eq!(b.right(), lay.cells[19].right(), "and heads all of its own");
+    assert_eq!(hit(&sv, &lay, a.x + 20, a.y + 5), Hit::Background);
+
+    sv.selection.set_only(Some(0));
+    assert!(step(&mut sv, IconMove::Right, &lay, Mods::default()));
+    assert_eq!(sv.selection.focus, Some(rows), "Right to A's next column");
+    let a_last = 6 / rows * rows;
+    sv.selection.set_only(Some(a_last));
+    assert!(step(&mut sv, IconMove::Right, &lay, Mods::default()));
+    assert_eq!(sv.selection.focus, Some(7), "from A's last column into B");
+    let lay = layout(&sv, r, &ControlMetrics::CLASSIC);
+    assert!(step(&mut sv, IconMove::Left, &lay, Mods::default()));
+    assert_eq!(sv.selection.focus, Some(a_last), "and Left back into A");
+}
+
+#[test]
+fn grouped_list_left_and_right_reach_a_short_column() {
+    let mut sv = iconed(20, Mode::List);
+    sv.groups = [("0 - 9", 0), ("A - H", 1), ("I - P", 12)]
+        .map(|(title, first)| Group {
+            title: title.into(),
+            first,
+        })
+        .to_vec();
+    let lay = layout_with(
+        &sv,
+        Rect::new(0, 0, 600, 200),
+        &ControlMetrics::CLASSIC,
+        &[20; 20],
+    );
+    assert_eq!(
+        lay.cells[10].x, lay.cells[11].x,
+        "A - H's short column holds 10 and 11"
+    );
+    assert_eq!(lay.cells[10].y, lay.cells[1].y, "9 rows a column");
+    let mut go = |from: usize, dir: IconMove| {
+        sv.selection.set_only(Some(from));
+        step(&mut sv, dir, &lay, Mods::default());
+        sv.selection.focus
+    };
+    assert_eq!(
+        go(6, IconMove::Left),
+        Some(0),
+        "row 5 into the one-entry group"
+    );
+    assert_eq!(
+        go(9, IconMove::Right),
+        Some(11),
+        "the last row to the short column's nearest"
+    );
+    assert_eq!(
+        go(11, IconMove::Right),
+        Some(13),
+        "on into I - P on the same row"
+    );
+    assert_eq!(
+        go(19, IconMove::Right),
+        Some(19),
+        "no column ahead: the focus stays"
+    );
+}
+
+#[test]
+fn grouped_list_scrolls_a_typed_entry_and_its_heading_in() {
+    let (mut sv, r) = grouped_list();
+    sv.entries[18].name = "zebra".into();
+    let lay = layout(&sv, r, &ControlMetrics::CLASSIC);
+    assert!(lay.hscroll.is_some(), "the columns overflow");
+    assert!(type_ahead(&mut sv, 'z'));
+    assert_eq!(sv.selection.focus, Some(18));
+    follow(&mut sv, &lay);
+    let lay = layout(&sv, r, &ControlMetrics::CLASSIC);
+    let (cell, b) = (lay.cells[18], lay.headers[1]);
+    assert!(cell.x >= lay.body.x && cell.right() <= lay.body.right());
+    assert!(
+        b.intersect(&lay.body).x <= cell.x,
+        "B's heading runs over the column"
+    );
+    ensure_visible(&mut sv, 0, &lay);
+    let lay = layout(&sv, r, &ControlMetrics::CLASSIC);
+    assert_eq!(lay.headers[0].x, lay.body.x, "back to A's heading");
+}
+
+#[test]
+fn a_band_in_grouped_list_picks_across_groups() {
+    let (mut sv, _) = grouped_list();
+    let lay = layout(&sv, Rect::new(0, 0, 1000, 120), &ControlMetrics::CLASSIC);
+    let (from, to) = (lay.cells[6], lay.cells[7]);
+    assert!(to.right() < lay.body.right(), "B's first column shows");
+    let mut m = MarqueeDrag::press(&sv, &lay, (from.x + 2, lay.body.y + 2), false);
+    m.motion(&mut sv, &lay, (to.x + 4, from.y + 4));
+    m.release(&mut sv);
+    assert!(
+        sv.selection.is(6) && sv.selection.is(7) && !sv.selection.is(0),
+        "from over A's heading to B: the last of A and the first of B"
+    );
+}
+
+#[test]
+fn a_group_title_widens_its_last_column_until_it_fits() {
+    let (sv, r) = grouped_list();
+    let names = vec![20; 20];
+    let plain = layout_titled(&sv, r, &ControlMetrics::CLASSIC, &names, &[]);
+    let titled = layout_titled(&sv, r, &ControlMetrics::CLASSIC, &names, &[140, 10]);
+    assert_eq!(
+        titled.headers[1].width, plain.headers[1].width,
+        "B's title fits already"
+    );
+    let need = listview::GROUP_TEXT_X + 140 + LIST_COL_GAP;
+    assert!(plain.headers[0].width < need);
+    assert_eq!(titled.headers[0].width, need, "A's columns make room");
+    assert_eq!(
+        titled.cells[0].width, plain.cells[0].width,
+        "A's first column keeps its width"
+    );
+}
+
+#[test]
+fn a_reader_hears_each_group_by_its_title() {
     use crate::access::{ROOT, Tree};
     let (text, px) = rend();
     let r = Rect::new(0, 0, 640, 480);
@@ -3319,14 +3475,6 @@ fn a_reader_hears_each_group_by_its_title_outside_list() {
         let list = tree.find(Role::ListBox, "Folder").unwrap();
         let files = sv.entries[2].name.as_str();
         let option = tree.find(Role::ListBoxOption, files).unwrap();
-        if mode == Mode::List {
-            assert_eq!(
-                tree.find(Role::Group, "Files"),
-                None,
-                "List draws no headers"
-            );
-            continue;
-        }
         let group = tree.find(Role::Group, "Files").expect("the Files group");
         let names = |g| {
             (tree.get(g).unwrap().children().iter())

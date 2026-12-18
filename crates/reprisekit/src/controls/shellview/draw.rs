@@ -135,6 +135,15 @@ pub fn draw(
         super::note::draw(c, text, p, sv, lay, px);
         return;
     }
+    let body_s = lay.body.scaled(s);
+    c.with_clip(body_s, |c| {
+        for (h, g) in lay.headers.iter().zip(&sv.groups) {
+            if h.intersects(lay.body) {
+                let u = lay.controls.text;
+                listview::draw_list_heading(c, text, p, h.scaled(s), &g.title, u, px);
+            }
+        }
+    });
     let slot = lay.controls.text.len(ICON_PX);
     for (i, (cell, entry)) in lay.cells.iter().zip(&sv.entries).enumerate() {
         let visible = cell.intersect(&lay.body);

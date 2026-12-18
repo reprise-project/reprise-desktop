@@ -32,7 +32,7 @@ pub struct MenuState {
     /// row past its end sorts the column at its own index.
     pub sort_cols: Vec<Option<usize>>,
     /// Arrange Icons By's Show in Groups: whether the view shows groups, and whether the row
-    /// turns them on and off (greyed in List, and where the place brings its own groups).
+    /// turns them on and off (greyed where the place brings its own groups).
     pub groups: (bool, bool),
     pub selection: usize,
     /// How many of the selected are the Desktop's rows for the shell places, which the file rows

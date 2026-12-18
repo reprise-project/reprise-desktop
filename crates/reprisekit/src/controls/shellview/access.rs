@@ -24,7 +24,7 @@ pub(super) fn cells_area(sv: &ShellView, lay: &Layout) -> Rect {
 /// ([`listview::ListView::access_header`]) before it: a list named `name` (the folder it
 /// shows) with one option per entry in view, plus the focused entry and the one being
 /// renamed, each named by its name, described by its Details columns ("Size: 2 KB, Type: Text
-/// Document") and placed in the set by its index, the selected ones marked. Outside List, the
+/// Document") and placed in the set by its index, the selected ones marked. The
 /// entries of a group sit in a group node named by its title, so a reader says the group as the
 /// focus enters it. The list's bounds are the cells' area, so a focused entry scrolled out lies
 /// outside them, where a reader can ask to scroll it in ([`reveal`]). A rename in progress is a text
@@ -115,11 +115,8 @@ struct Head {
     bounds: Rect,
 }
 
-/// The groups of `shown` that the view draws headers for: none in List.
+/// The groups of `shown`, each with its header.
 fn groups_of(sv: &ShellView, lay: &Layout, area: Rect, shown: &[usize]) -> Vec<Head> {
-    if sv.mode == Mode::List {
-        return Vec::new();
-    }
     let ends = (sv.groups.iter().skip(1).map(|g| g.first)).chain([sv.entries.len()]);
     (sv.groups.iter().zip(ends).enumerate())
         .filter_map(|(index, (g, end))| {
