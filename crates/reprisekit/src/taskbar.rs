@@ -208,6 +208,8 @@ pub struct TaskbarState {
     pub quick_more: PopupCell,
     pub pager: Vec<PagerButton>,
     pub pager_hot: Option<usize>,
+    /// The pager number a held task button would drop its windows on; it lights as a drop target.
+    pub pager_drop: Option<usize>,
     pub pager_mark: PagerMark,
     pub task_hot: Option<usize>,
     pub task_pressed: Option<usize>,
@@ -276,6 +278,7 @@ impl TaskbarState {
             quick_more,
             pager,
             pager_hot,
+            pager_drop,
             pager_mark,
             task_hot,
             task_pressed,
@@ -342,7 +345,8 @@ impl TaskbarState {
         }
         let pagers = (0..pager.len())
             .filter(|&i| pager[i] != other.pager[i])
-            .chain(moved(*pager_hot, other.pager_hot).into_iter().flatten());
+            .chain(moved(*pager_hot, other.pager_hot).into_iter().flatten())
+            .chain(moved(*pager_drop, other.pager_drop).into_iter().flatten());
         for i in pagers {
             add(layout.pager.get(i));
         }

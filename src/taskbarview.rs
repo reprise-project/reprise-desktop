@@ -206,6 +206,8 @@ pub struct Bar {
     quick_hot: Option<usize>,
     pub quick_pressed: Option<usize>,
     pager_hot: Option<usize>,
+    /// The pager number a held task button would drop its windows on.
+    pager_drop: Option<usize>,
     start_hot: bool,
     pub start_glow: HoverFade,
     start_mix: Option<StartMix>,
@@ -639,6 +641,7 @@ impl State {
             quick_hot: None,
             quick_pressed: None,
             pager_hot: None,
+            pager_drop: None,
             start_hot: false,
             start_glow: HoverFade::default(),
             start_mix: None,

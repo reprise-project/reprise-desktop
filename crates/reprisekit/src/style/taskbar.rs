@@ -157,10 +157,18 @@ pub(crate) fn draw_taskbar_on(
         .part(Part::PagerTile)
         .is_some_and(|p| p.states.contains(&State::Attention));
     for (i, (r, b)) in layout.pager.iter().zip(&state.pager).enumerate() {
-        let hot = state.pager_hot == Some(i);
+        let drop = state.pager_drop == Some(i);
+        let hot = state.pager_hot == Some(i) || drop;
         let asks = b.attention && !b.current;
         let label = (i + 1).to_string();
         let (ink, alpha) = match state.pager_mark {
+            // A drop target takes the hot tile: the slot edges alone are too faint to aim at.
+            PagerMark::Light if lights && drop && style.part(Part::PagerTile).is_some() => {
+                let at = pager_tile_rect(text, *r, size, s);
+                style.draw(canvas, at, Part::PagerTile, State::Hot, s);
+                ring_hovered(canvas, style, at, s);
+                (style.bar_text, 0xFF)
+            }
             PagerMark::Light if lights => {
                 if asks && tile_asks {
                     let at = pager_tile_rect(text, *r, size, s);

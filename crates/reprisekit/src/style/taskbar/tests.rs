@@ -44,6 +44,7 @@ fn state_with_tasks(titles: &[&str]) -> TaskbarState {
         quick_more: Default::default(),
         pager: vec![],
         pager_hot: None,
+        pager_drop: None,
         pager_mark: Default::default(),
         task_hot: None,
         task_pressed: None,
@@ -240,6 +241,16 @@ fn pager_bar_asking(
     hot: Option<usize>,
     asks: &[usize],
 ) -> (Canvas, Vec<Rect>, Canvas) {
+    pager_bar_with(theme, mark, asks, |st| st.pager_hot = hot)
+}
+
+/// [`pager_bar_asking`] with the state set by `set`.
+fn pager_bar_with(
+    theme: &Theme,
+    mark: crate::taskbar::PagerMark,
+    asks: &[usize],
+    set: impl FnOnce(&mut TaskbarState),
+) -> (Canvas, Vec<Rect>, Canvas) {
     let s = theme.look.style().unwrap();
     let counts = TaskbarCounts {
         pager: 4,
@@ -262,8 +273,8 @@ fn pager_bar_asking(
             occupied: false,
         })
         .collect();
-    st.pager_hot = hot;
     st.pager_mark = mark;
+    set(&mut st);
     let h = layout.height;
     let mut c = Canvas::new(800, h as u32);
     draw_taskbar(&mut c, s, theme, &text, &start, &layout, &st);

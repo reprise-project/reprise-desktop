@@ -1305,6 +1305,7 @@ pub fn page_desk(
             quick_more: Default::default(),
             pager: vec![],
             pager_hot: None,
+            pager_drop: None,
             pager_mark: Default::default(),
             task_hot: Some(1),
             task_pressed: None,

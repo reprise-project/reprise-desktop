@@ -307,7 +307,7 @@ impl State {
                     .then(|| self.pager_drop(tree, key))
                     .flatten();
                 let lit = self.bar_mut(tree).is_some_and(|b| {
-                    let was = std::mem::replace(&mut b.pager_hot, drop);
+                    let was = std::mem::replace(&mut b.pager_drop, drop);
                     was != drop
                 });
                 if !dragging && let Some(b) = self.bar(tree) {
@@ -662,7 +662,7 @@ impl State {
 
     /// Unlights the pager number a held task button was over, and returns it.
     fn end_pager_drop(&mut self, tree: TreeId) -> Option<usize> {
-        let n = self.bar_mut(tree)?.pager_hot.take()?;
+        let n = self.bar_mut(tree)?.pager_drop.take()?;
         self.redraw_taskbar(tree);
         Some(n)
     }
@@ -694,7 +694,7 @@ impl State {
         }
         self.interaction = Interaction::Idle;
         if let Some(b) = self.bar_mut(bar) {
-            b.pager_hot = None;
+            b.pager_drop = None;
         }
         if dragging {
             for b in &mut self.bars {

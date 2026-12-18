@@ -1392,8 +1392,8 @@ fn hold_from(h: &mut crate::harness::Harness, (x, y): (i32, i32), n: usize) {
     h.pointer_to(to.0, to.1);
 }
 
-fn drawn_pager_hot(h: &crate::harness::Harness) -> Option<usize> {
-    h.state.bars[0].drawn.as_ref().unwrap().state.pager_hot
+fn drawn_pager_drop(h: &crate::harness::Harness) -> Option<usize> {
+    h.state.bars[0].drawn.as_ref().unwrap().state.pager_drop
 }
 
 #[test]
@@ -1402,7 +1402,7 @@ fn a_task_button_dropped_on_a_pager_number_moves_its_window_there_and_stays() {
         let (mut h, _c, one, two) = pager_desk(interface, pinned);
         hold_over_pager(&mut h, two.id, 2);
         assert_eq!(
-            drawn_pager_hot(&h),
+            drawn_pager_drop(&h),
             Some(2),
             "{interface}: the number under the button lights"
         );
@@ -1433,9 +1433,9 @@ fn a_task_button_dragged_over_the_pager_and_back_lights_and_unlights_the_number(
     let r = h.state.task_button_rect(two.id).expect("two's button");
     let (x, y) = (f64::from(r.x + r.width / 2), f64::from(r.y + r.height / 2));
     hold_over_pager(&mut h, two.id, 1);
-    assert_eq!(h.state.bars[0].pager_hot, Some(1));
+    assert_eq!(h.state.bars[0].pager_drop, Some(1));
     h.pointer_to(x, y);
-    assert_eq!(h.state.bars[0].pager_hot, None, "back on the row");
+    assert_eq!(h.state.bars[0].pager_drop, None, "back on the row");
     h.button(crate::harness::LEFT, false);
     h.state.finish_window_anims();
     assert_eq!(h.state.win(one.id).unwrap().desktop, 0);
@@ -1450,20 +1450,20 @@ fn a_task_button_dragged_over_the_pager_and_back_lights_and_unlights_the_number(
 fn a_cancelled_press_or_a_closed_window_unlights_the_pager_and_moves_nothing() {
     let (mut h, mut c, _one, two) = pager_desk("blue", false);
     hold_over_pager(&mut h, two.id, 1);
-    assert_eq!(drawn_pager_hot(&h), Some(1));
+    assert_eq!(drawn_pager_drop(&h), Some(1));
     // Without the repoint that lights the number again as a plain hover.
     h.state.abort_interaction();
-    assert_eq!(drawn_pager_hot(&h), None, "cancelled");
+    assert_eq!(drawn_pager_drop(&h), None, "cancelled");
     h.button(crate::harness::LEFT, false);
     assert_eq!(h.state.win(two.id).unwrap().desktop, 0, "cancelled");
 
     hold_over_pager(&mut h, two.id, 1);
-    assert_eq!(h.state.bars[0].pager_hot, Some(1));
+    assert_eq!(h.state.bars[0].pager_drop, Some(1));
     c.destroy(two);
     h.roundtrip(&mut c);
     h.dispatch();
-    assert_eq!(h.state.bars[0].pager_hot, None, "its window closed");
-    assert_eq!(drawn_pager_hot(&h), None, "its window closed");
+    assert_eq!(h.state.bars[0].pager_drop, None, "its window closed");
+    assert_eq!(drawn_pager_drop(&h), None, "its window closed");
     h.button(crate::harness::LEFT, false);
 }
 
@@ -1489,7 +1489,7 @@ fn a_pinned_launcher_without_windows_lights_no_pager_number() {
         (shown.x + r.x + r.width / 2, shown.y + r.y + r.height / 2),
         1,
     );
-    assert_eq!(h.state.bars[0].pager_hot, None);
+    assert_eq!(h.state.bars[0].pager_drop, None);
     h.button(crate::harness::LEFT, false);
 }
 
@@ -1497,7 +1497,7 @@ fn a_pinned_launcher_without_windows_lights_no_pager_number() {
 fn a_task_button_held_over_the_current_desktops_number_lights_nothing_and_stays() {
     let (mut h, _c, _one, two) = pager_desk("classic", false);
     hold_over_pager(&mut h, two.id, 0);
-    assert_eq!(drawn_pager_hot(&h), None);
+    assert_eq!(drawn_pager_drop(&h), None);
     h.button(crate::harness::LEFT, false);
     assert_eq!(h.state.win(two.id).unwrap().desktop, 0);
     assert!(!h.state.win(two.id).unwrap().minimized, "no click either");
@@ -1516,7 +1516,7 @@ fn a_press_that_slips_onto_the_pager_by_less_than_the_drag_distance_drops_nothin
         *along0 = near;
     }
     h.pointer_to(to.0, to.1);
-    assert_eq!(drawn_pager_hot(&h), None);
+    assert_eq!(drawn_pager_drop(&h), None);
     h.button(crate::harness::LEFT, false);
     assert_eq!(h.state.win(two.id).unwrap().desktop, 0);
 }

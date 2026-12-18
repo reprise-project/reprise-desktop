@@ -427,6 +427,7 @@ impl State {
             },
             pager: pager.clone(),
             pager_hot: bar.pager_hot,
+            pager_drop: bar.pager_drop,
             pager_mark: self.config.pager_mark,
             start_hot: bar.start_glow.lit(),
             task_hot,

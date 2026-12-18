@@ -143,7 +143,7 @@ pub fn draw_taskbar(
         if b.current {
             canvas.dither_rect_t(inner, cs.button_hilight, cs.button_face, s);
             canvas.edge_t(*r, EdgeStyle::ThinSunken, cs, s);
-        } else if state.pager_hot == Some(i) {
+        } else if state.pager_hot == Some(i) || state.pager_drop == Some(i) {
             canvas.edge_t(*r, EdgeStyle::ThinRaised, cs, s);
         }
         if b.attention && !b.current {
