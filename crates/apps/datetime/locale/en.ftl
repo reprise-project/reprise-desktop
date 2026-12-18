@@ -11,7 +11,7 @@ group-time = Time
 month = Month
 year = Year
 ntp = Automatically &synchronize with an Internet time server
-# $locale names the LC_TIME locale dates are written in, in its own language ("magyar (Magyarország)"); $example is today's short date in it.
+# $locale names the LC_TIME locale dates are written in, in its own language ("magyar (Magyarország)"); $example is the short date of the day the sheet shows, in it.
 regional-format = Regional format: { $locale }, { $example }
 # $locale in regional-format for the C locale (C, C.UTF-8, POSIX), which names no language.
 locale-c = C

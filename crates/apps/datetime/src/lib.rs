@@ -100,6 +100,22 @@ fn regional_format(locale: &str, example: &str) -> String {
     tr!("regional-format", locale = name, example = example)
 }
 
+/// [`regional_format`] for `locale` with `day` as its example.
+fn regional_line(locale: &str, (year, month, day): sheet::Day) -> String {
+    let noon = reprisefs::locale::mktime(year, month as i32, day as i32, 12, 0, 0);
+    let tm = reprisefs::locale::localtime(noon);
+    regional_format(locale, &reprisefs::locale::short_date(&tm))
+}
+
+/// The lines the host writes into the sheet: the time in the zone shown, and the regional
+/// format line once the date shown moved to another day.
+fn write_lines(s: &mut Sheet) {
+    s.set_zone_time(&zone_time(&s.pending_zone(), jiff::Timestamp::now()));
+    if let Some(day) = s.regional_due() {
+        s.set_regional(day, &regional_line(&reprisefs::locale::time_locale(), day));
+    }
+}
+
 /// The zone panel's line for `zone` at `now`: the time there and its offset from UTC; empty when
 /// the zone does not load.
 fn zone_time(zone: &str, now: jiff::Timestamp) -> String {
@@ -155,15 +171,15 @@ fn start_ticker(waker: repriseapp::Waker) {
 impl DateTimeApp {
     fn ensure(&mut self) -> &mut Sheet {
         if self.sheet.is_none() {
-            let today = reprisefs::locale::localtime(now_secs());
-            let regional = regional_format(
+            let now = now();
+            let regional = regional_line(
                 &reprisefs::locale::time_locale(),
-                &reprisefs::locale::short_date(&today),
+                (now.year, now.month, now.day),
             );
             let s = Sheet::new(
                 &self.system,
                 &self.zones,
-                now(),
+                now,
                 reprisefs::locale::first_weekday(),
                 reprisefs::locale::date_names(),
                 reprisefs::locale::is_12h(),
@@ -270,6 +286,7 @@ impl DateTimeApp {
         }
         if let Some(s) = &mut self.sheet {
             s.tick(now());
+            write_lines(s);
         }
         Reply {
             redraw: true,
@@ -353,7 +370,7 @@ impl App for DateTimeApp {
             return;
         }
         let s = self.ensure();
-        s.set_zone_time(&zone_time(&s.pending_zone(), jiff::Timestamp::now()));
+        write_lines(s);
         c.fill_rect(c.bounds(), forms.colors.button_face);
         propsheet::draw(
             c,
@@ -404,7 +421,7 @@ impl DateTimeApp {
             return self.close();
         }
         let s = self.ensure();
-        s.set_zone_time(&zone_time(&s.pending_zone(), jiff::Timestamp::now()));
+        write_lines(s);
         let Some(ev) = sheet_input(&mut s.sheet, &ev, ctx) else {
             return Reply::none();
         };
@@ -494,6 +511,21 @@ mod tests {
                 "Regional format: English (United States), 9/24/2026"
             );
         }
+    }
+
+    #[test]
+    fn the_regional_line_writes_the_day_it_is_given() {
+        let mut feb1 = reprisefs::locale::localtime(0);
+        (feb1.tm_year, feb1.tm_mon, feb1.tm_mday) = (127, 1, 1);
+        let written = reprisefs::locale::short_date(&feb1);
+        assert_eq!(
+            regional_line("C", (2027, 2, 1)),
+            format!("Regional format: C, {written}")
+        );
+        assert_ne!(
+            regional_line("C", (2027, 2, 2)),
+            regional_line("C", (2027, 2, 1))
+        );
     }
 
     #[test]
