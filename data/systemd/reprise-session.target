@@ -1,6 +1,8 @@
 [Unit]
 Description=Reprise session
 Documentation=man:systemd.special(7)
-BindsTo=graphical-session.target
+# Wants, not BindsTo: another desktop of the same user stops graphical-session.target when it
+# logs out, and this session's units stay. Reprise's units are PartOf this target instead.
+Wants=graphical-session.target
 Wants=graphical-session-pre.target
 After=graphical-session-pre.target

@@ -1,6 +1,6 @@
 [Unit]
 Description=File manager service (Reprise Explorer)
-PartOf=graphical-session.target
+PartOf=reprise-session.target
 After=graphical-session.target
 ConditionEnvironment=WAYLAND_DISPLAY
 
