@@ -221,6 +221,16 @@ mod tests {
     }
 
     #[test]
+    fn kana_with_a_separate_voicing_mark_matches_the_voiced_letter_and_not_its_base() {
+        assert!(score("ガイド", "ガイド").is_some());
+        assert_eq!(score("ガイド", "ｶﾞｲﾄﾞ"), score("ガイド", "ガイド"));
+        assert_eq!(score("ｶﾞｲﾄﾞ", "ガイド"), score("ガイド", "ガイド"));
+        assert_eq!(score("パン", "ﾊﾟﾝ"), score("パン", "パン"));
+        assert_eq!(score("パン", "ハ\u{309a}ン"), score("パン", "パン"));
+        assert_eq!(score("カイド", "ｶﾞｲﾄﾞ"), None);
+    }
+
+    #[test]
     fn prefix_beats_word_start_beats_run_beats_scattered() {
         // Per char: prefix 8, word start 4, consecutive 2, scattered 1.
         let prefix = score("no", "Notepad").unwrap(); // 8 + 8

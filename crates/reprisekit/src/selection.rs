@@ -558,6 +558,33 @@ mod tests {
     }
 
     #[test]
+    fn typed_kana_with_a_voicing_mark_finds_its_name_written_half_width_or_whole() {
+        let t0 = Instant::now();
+        let ms = |m| t0 + Duration::from_millis(m);
+        let rows = ["ｶｲﾛ", "ｶﾞｲﾄﾞ", "パン", "ﾊﾟﾝ"];
+        let mut t = TypeAhead::default();
+        assert_eq!(t.find_at(rows, Some(0), 'ガ', ms(0)), Some(1));
+        assert_eq!(
+            t.find_at(rows, Some(1), 'ﾊ', ms(2000)),
+            None,
+            "ﾊ skips パン"
+        );
+        assert_eq!(
+            t.find_at(rows, Some(1), 'ﾟ', ms(2200)),
+            Some(2),
+            "ﾊ then ﾟ is パ"
+        );
+        assert_eq!(t.find_at(rows, Some(2), 'ﾝ', ms(2400)), Some(2), "\"パン\"");
+        assert_eq!(t.find_at(rows, Some(2), 'パ', ms(4000)), Some(3));
+        assert_eq!(
+            t.find_at(rows, Some(0), 'カ', ms(6000)),
+            Some(0),
+            "カ skips ｶﾞｲﾄﾞ"
+        );
+        assert_eq!(t.find_at(rows, Some(0), '\u{3099}', ms(6200)), Some(1));
+    }
+
+    #[test]
     fn a_letter_folded_to_two_finds_names_spelled_either_way() {
         let t0 = Instant::now();
         let ms = |m| t0 + Duration::from_millis(m);

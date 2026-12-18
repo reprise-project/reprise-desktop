@@ -53,7 +53,7 @@ pub fn fold(s: &str) -> String {
 }
 
 /// The chars of `s` with each decomposed letter of its own ([`own_letter_parts`]) composed, for
-/// a walk that folds a char at a time and must take и with U+0306 as й.
+/// a walk that folds a char at a time and must take и with U+0306 as й, and ｶﾞ as ガ.
 pub fn whole_letters(s: &str) -> impl Iterator<Item = char> + '_ {
     let mut chars = s.chars().peekable();
     std::iter::from_fn(move || {
@@ -66,13 +66,30 @@ pub fn whole_letters(s: &str) -> impl Iterator<Item = char> + '_ {
     })
 }
 
-/// The letter of its own `base` and `mark` make (й for и and U+0306), if they make one.
+/// The letter of its own `base` and `mark` make (й for и and U+0306, ガ for ｶ and ﾞ), if they
+/// make one. A half-width kana or voicing mark is taken as its full-width form.
 pub fn own_letter_of(base: char, mark: char) -> Option<char> {
+    let (base, mark) = (full_width_kana(base), full_width_kana(mark));
     match own_letter(base, mark) {
         true => CanonicalCompositionBorrowed::new().compose(base, mark),
         false => None,
     }
 }
+
+/// The full-width kana or combining voicing mark a half-width one stands for (ｶ as カ, ﾞ as
+/// U+3099), else `c`.
+fn full_width_kana(c: char) -> char {
+    if !HALF_WIDTH_KANA.contains(&c) {
+        return c;
+    }
+    let mut full = ComposingNormalizerBorrowed::new_nfkc().normalize_iter(std::iter::once(c));
+    match (full.next(), full.next()) {
+        (Some(f), None) => f,
+        _ => c,
+    }
+}
+
+const HALF_WIDTH_KANA: RangeInclusive<char> = '\u{ff65}'..='\u{ff9f}';
 
 /// `c` lowercased without its accents ("Ä" as "a", "Ø" as "o"), a compatibility form as plain
 /// letters ("ﬁ" as "fi", "Ａ" as "a"), ß, æ, œ and þ as two letters, an [`accent`] alone as none.
@@ -165,8 +182,8 @@ fn bare(mut c: char) -> char {
     }
 }
 
-/// The base and mark `c` decomposes into when they make a Cyrillic letter of its own (й as и and
-/// U+0306): the decomposed spelling [`fold`] composes.
+/// The base and mark `c` decomposes into when they make a letter of its own (й as и and U+0306,
+/// ガ as カ and U+3099): the decomposed spelling [`fold`] composes.
 pub fn own_letter_parts(c: char) -> Option<(char, char)> {
     match CanonicalDecompositionBorrowed::new().decompose(c) {
         Decomposed::Expansion(base, mark) if own_letter(base, mark) => Some((base, mark)),
@@ -174,10 +191,12 @@ pub fn own_letter_parts(c: char) -> Option<(char, char)> {
     }
 }
 
-/// Whether `mark` on `base` makes a Cyrillic letter of its own (й, ё, ў, ї) rather than an
-/// accent on it.
+/// Whether `mark` on `base` makes a letter of its own rather than an accent on it: a Cyrillic
+/// letter with a breve or diaeresis (й, ё, ў, ї), or kana with a voicing mark (が, パ).
 fn own_letter(base: char, mark: char) -> bool {
-    ('\u{400}'..='\u{4ff}').contains(&base) && matches!(mark, '\u{306}' | '\u{308}')
+    let cyrillic = ('\u{400}'..='\u{4ff}').contains(&base) && matches!(mark, '\u{306}' | '\u{308}');
+    let kana = ('\u{3040}'..='\u{30ff}').contains(&base) && matches!(mark, '\u{3099}' | '\u{309a}');
+    cyrillic || kana
 }
 
 /// The Combining Diacritical Marks blocks: the accents [`fold`] drops. Other scripts' marks (a
@@ -361,6 +380,24 @@ mod tests {
                 "Straßenbahn"
             ]
         );
+    }
+
+    #[test]
+    fn kana_with_a_separate_voicing_mark_folds_and_sorts_as_the_voiced_letter() {
+        assert_eq!(fold("ｶﾞｲﾄﾞ"), "ガイド", "half-width with a half-width mark");
+        assert_eq!(fold("ﾊﾟﾝ"), "パン", "a half-width handakuten");
+        assert_eq!(
+            fold("カ\u{3099}イト\u{3099}"),
+            "ガイド",
+            "a combining dakuten"
+        );
+        assert_eq!(fold("ﾊ\u{309a}ﾝ"), "パン");
+        assert_eq!(fold("か\u{3099}"), "が", "hiragana");
+        assert_eq!(fold("ｳﾞ"), "ヴ");
+        assert_eq!(fold("ｱﾞ"), "ア\u{3099}", "a mark that makes no letter stays");
+        let mut names = vec!["キ", "ｶﾞｲﾄﾞ", "ﾊﾟﾝ", "ガイド", "ｶｲﾛ", "ハム", "パン"];
+        names.sort_by_cached_key(|n| natural_key(n));
+        assert_eq!(names, ["ｶｲﾛ", "ガイド", "ｶﾞｲﾄﾞ", "キ", "ハム", "パン", "ﾊﾟﾝ"]);
     }
 
     #[test]
