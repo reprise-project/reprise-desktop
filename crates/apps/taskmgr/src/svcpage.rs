@@ -116,18 +116,29 @@ impl Svc {
         })
     }
 
-    /// Fits the columns to the list in `r`, which a wider window gives `room` past it: Status,
-    /// Startup and Group to at least their widest value ([`SvcCol::values`]); Name to its widest
-    /// cell, up to what leaves the filler ([`Svc::filler`]) its own width in `room`, unless the
-    /// user sized Name; the filler then takes the rest of `r`, never under its own width, and
-    /// widens toward its widest cell as far as `room` leaves.
+    /// Fits the columns to the list in `r`, which a wider window gives `room` past it: every
+    /// column to at least its title (with the arrow while sorted), Status, Startup and Group to
+    /// at least their widest value ([`SvcCol::values`]); Name to its widest cell, up to what
+    /// leaves the filler ([`Svc::filler`]) its own width in `room`, unless the user sized Name;
+    /// the filler then takes the rest of `r`, never under its own width, and widens toward its
+    /// widest cell as far as `room` leaves.
     pub fn fit(&mut self, r: Rect, room: Rect, ctx: &Ctx) {
         let (i, own) = self.filler();
         let name = self.list.view.columns[0].width;
         if self.name_fit.is_some_and(|w| w != name) {
             self.name_fit = None;
         }
-        let (px, u) = (ctx.theme.fonts.size_px, ctx.theme.controls().text);
+        let (p, px, u) = (ctx.theme.paint(), ctx.theme.fonts.size_px, ctx.theme.text);
+        let v = &self.list.view;
+        let title = |k: usize| {
+            let col = &v.columns[k];
+            let plain = listview::title_width(&col.header_text(), &ctx.text, &p, px, u);
+            let sorted = v.sort.is_some_and(|(s, _)| s == k);
+            let arrow = sorted.then(|| listview::sorted_title_width(col, &ctx.text, &p, px, u));
+            plain.max(arrow.unwrap_or(0))
+        };
+        let (own, name_floor) = (own.max(title(i)), SvcCol::Name.width().max(title(0)));
+        (self.list.view).fit_titles(&ctx.text, &p, px, u);
         for (c, col) in self.cols.iter().zip(&mut self.list.view.columns) {
             let widest = (c.values().iter())
                 .map(|v| listview::cell_width(v, &ctx.text, px, u))
@@ -135,10 +146,9 @@ impl Svc {
             col.width = col.width.max(widest.unwrap_or(0));
         }
         if i > 0 && self.name_fit.is_some() {
-            let floor = SvcCol::Name.width();
-            self.list.view.columns[0].width = floor;
+            self.list.view.columns[0].width = name_floor;
             self.list.fill(i, room, ctx);
-            let max = floor + self.list.view.columns[i].width - own;
+            let max = name_floor + self.list.view.columns[i].width - own;
             (self.list.view).fit_cells(0, &ctx.text, px, u, max);
         }
         self.list.fill(i, room, ctx);
@@ -204,8 +214,9 @@ impl SvcCol {
         }
     }
 
-    /// 100% px, the least while [`Svc::fit`] widens Name to its cells and Status, Startup and
-    /// Group to their widest value; [`Svc::filler`] fills what the others leave.
+    /// 100% px, the least while [`Svc::fit`] widens every column to its title, Name to its cells
+    /// and Status, Startup and Group to their widest value; [`Svc::filler`] fills what the
+    /// others leave.
     pub(crate) fn width(self) -> i32 {
         match self {
             SvcCol::Name => 150,
