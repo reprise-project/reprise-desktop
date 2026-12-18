@@ -21,6 +21,8 @@ pub const NAME_HELD: u8 = 75;
 /// The session server's exit when no display answers at start. [`UNIT`]'s
 /// `RestartPreventExitStatus=` fails the unit at once: a retry can wait 30 s for the display.
 pub const NO_DISPLAY: u8 = 76;
+/// systemd's reply for a unit it has not loaded.
+const NO_SUCH_UNIT: &str = "org.freedesktop.systemd1.NoSuchUnit";
 /// The dynamic loader's exit status when a library does not load.
 const LIBRARY_MISSING: i32 = 127;
 /// The summary of [`tell_failed`]'s notice.
@@ -458,44 +460,66 @@ pub fn enabled() -> bool {
 }
 
 /// Enable and start [`UNIT`], or disable and stop it, as `systemctl --user enable --now` and
-/// `disable --now` do.
+/// `disable --now` do. A start first clears the unit's failed state and start count, so turning it
+/// back on is never refused at the start limit.
 pub fn set_enabled(on: bool) -> Result<(), String> {
     let conn = session()?;
+    crate::wait(set_enabled_on(&conn, on))
+}
+
+async fn set_enabled_on(conn: &Connection, on: bool) -> Result<(), String> {
     let units = [UNIT];
     let manager = Some(MANAGER);
     let files = if on {
-        crate::wait(conn.call_method(
+        let body = &(&units[..], false, false);
+        conn.call_method(
             Some(SYSTEMD),
             SYSTEMD_PATH,
             manager,
             "EnableUnitFiles",
-            &(&units[..], false, false),
-        ))
+            body,
+        )
+        .await
     } else {
-        crate::wait(conn.call_method(
+        let body = &(&units[..], false);
+        conn.call_method(
             Some(SYSTEMD),
             SYSTEMD_PATH,
             manager,
             "DisableUnitFiles",
-            &(&units[..], false),
-        ))
+            body,
+        )
+        .await
     };
     told("the unit file", files)?;
-    told(
-        "Reload",
-        crate::wait(conn.call_method(Some(SYSTEMD), SYSTEMD_PATH, manager, "Reload", &())),
-    )?;
-    let job = if on { "StartUnit" } else { "StopUnit" };
-    told(
-        job,
-        crate::wait(conn.call_method(
+    let reload = conn.call_method(Some(SYSTEMD), SYSTEMD_PATH, manager, "Reload", &());
+    told("Reload", reload.await)?;
+    let job = |method| {
+        conn.call_method(
             Some(SYSTEMD),
             SYSTEMD_PATH,
             manager,
-            job,
+            method,
             &(UNIT, "replace"),
-        )),
-    )
+        )
+    };
+    if !on {
+        return told("StopUnit", job("StopUnit").await);
+    }
+    let reset = conn.call_method(
+        Some(SYSTEMD),
+        SYSTEMD_PATH,
+        manager,
+        "ResetFailedUnit",
+        &(UNIT,),
+    );
+    match reset.await {
+        Err(e) if crate::error::name(&e).is_none_or(|n| n != NO_SUCH_UNIT) => {
+            log::warn!("remote desktop, ResetFailedUnit: {e}");
+        }
+        _ => {}
+    }
+    told("StartUnit", job("StartUnit").await)
 }
 
 fn session() -> Result<Connection, String> {
@@ -762,6 +786,69 @@ mod tests {
             told("DisconnectClient", Err(e)),
             Err("no client at 192.0.2.8:1".into())
         );
+    }
+
+    /// systemd's manager as `set_enabled` calls it: notes each method, and has not loaded the
+    /// unit when its failed state is reset.
+    #[derive(Clone, Default)]
+    struct Manager(std::sync::Arc<std::sync::Mutex<Vec<&'static str>>>);
+
+    #[derive(Debug, zbus::DBusError)]
+    #[zbus(prefix = "org.freedesktop.systemd1")]
+    enum ManagerError {
+        NoSuchUnit(String),
+    }
+
+    #[zbus::interface(name = "org.freedesktop.systemd1.Manager")]
+    impl Manager {
+        fn enable_unit_files(&self, _units: Vec<String>, _runtime: bool, _force: bool) {
+            self.0.lock().unwrap().push("EnableUnitFiles");
+        }
+        fn disable_unit_files(&self, _units: Vec<String>, _runtime: bool) {
+            self.0.lock().unwrap().push("DisableUnitFiles");
+        }
+        fn reload(&self) {
+            self.0.lock().unwrap().push("Reload");
+        }
+        fn reset_failed_unit(&self, unit: String) -> Result<(), ManagerError> {
+            self.0.lock().unwrap().push("ResetFailedUnit");
+            Err(ManagerError::NoSuchUnit(format!("Unit {unit} not loaded.")))
+        }
+        fn start_unit(&self, _unit: String, _mode: String) {
+            self.0.lock().unwrap().push("StartUnit");
+        }
+        fn stop_unit(&self, _unit: String, _mode: String) {
+            self.0.lock().unwrap().push("StopUnit");
+        }
+    }
+
+    #[test]
+    fn turning_it_on_resets_the_units_failed_state_before_the_start() {
+        let Some(bus) = bus() else {
+            return;
+        };
+        zbus::block_on(async move {
+            let connect = || crate::testbus::connect(&bus.1);
+            let conn = connect().await;
+            let systemd = connect().await;
+            let manager = Manager::default();
+            crate::testbus::serve(&systemd, SYSTEMD_PATH, manager.clone()).await;
+            systemd.request_name(SYSTEMD).await.unwrap();
+            assert_eq!(set_enabled_on(&conn, true).await, Ok(()));
+            assert_eq!(set_enabled_on(&conn, false).await, Ok(()));
+            assert_eq!(
+                *manager.0.lock().unwrap(),
+                [
+                    "EnableUnitFiles",
+                    "Reload",
+                    "ResetFailedUnit",
+                    "StartUnit",
+                    "DisableUnitFiles",
+                    "Reload",
+                    "StopUnit"
+                ]
+            );
+        });
     }
 
     #[test]
