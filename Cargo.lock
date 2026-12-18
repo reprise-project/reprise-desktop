@@ -789,18 +789,18 @@ dependencies = [
 
 [[package]]
 name = "bon"
-version = "3.10.3"
+version = "3.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a05442cd7005532d0cfedec676b5b9333d2b4c7c3afabe2b1a9ce2742fbe2ee6"
+checksum = "7ed3b5bb051fa6dea4d3c76a53381fc77e0db320d30da832cdd1d5c1257b2206"
 dependencies = [
  "bon-macros",
 ]
 
 [[package]]
 name = "bon-macros"
-version = "3.10.3"
+version = "3.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "93833e97ac7c46ba97045afcf247238c27057538fcf2f06344662ddd5f567be6"
+checksum = "7b8a07831e6b0d9038b116b052b6534bfb96d7a2363c77dcb3a141368bec7b42"
 dependencies = [
  "darling",
  "ident_case",
@@ -3584,9 +3584,9 @@ checksum = "e2db585e1d738fc771bf08a151420d3ed193d9d895a36df7f6f8a9456b911ddc"
 
 [[package]]
 name = "kurbo"
-version = "0.13.1"
+version = "0.13.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4b60dfc32f652b926df6192e55525b16d186c69d47876c3ead4da5cc9f8450e2"
+checksum = "d81955189231c3ba88324091588384f55ff31b2b651958892675a852cc0237ed"
 dependencies = [
  "arrayvec",
  "euclid",
@@ -5148,7 +5148,7 @@ dependencies = [
  "wayland-server",
  "x11rb",
  "xcursor",
- "zbus 6.6.0",
+ "zbus 6.7.0",
  "zeroize",
  "zruntime",
 ]
@@ -5176,7 +5176,7 @@ dependencies = [
  "reprisekit",
  "repriselogin",
  "serde",
- "zbus 6.6.0",
+ "zbus 6.7.0",
  "zeroize",
 ]
 
@@ -5236,7 +5236,7 @@ dependencies = [
  "reprisekit",
  "reprisetray",
  "reprisexdg",
- "zbus 6.6.0",
+ "zbus 6.7.0",
  "zruntime",
 ]
 
@@ -5276,7 +5276,7 @@ dependencies = [
  "reprisefs",
  "reprisekit",
  "serde",
- "zbus 6.6.0",
+ "zbus 6.7.0",
 ]
 
 [[package]]
@@ -5346,7 +5346,7 @@ dependencies = [
  "reprisefs",
  "reprisekit",
  "reprisetray",
- "zbus 6.6.0",
+ "zbus 6.7.0",
  "zeroize",
 ]
 
@@ -5387,7 +5387,7 @@ dependencies = [
  "serde",
  "tempfile",
  "toml",
- "zbus 6.6.0",
+ "zbus 6.7.0",
  "zeroize",
 ]
 
@@ -5448,7 +5448,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "toml",
- "zbus 6.6.0",
+ "zbus 6.7.0",
  "zeroize",
 ]
 
@@ -5501,7 +5501,7 @@ dependencies = [
  "reprisexdg",
  "serde",
  "sha2 0.11.3",
- "zbus 6.6.0",
+ "zbus 6.7.0",
  "zeroize",
 ]
 
@@ -5519,7 +5519,7 @@ dependencies = [
  "reprisefs",
  "reprisekit",
  "reprisetray",
- "zbus 6.6.0",
+ "zbus 6.7.0",
  "zeroize",
  "zruntime",
 ]
@@ -5580,7 +5580,7 @@ dependencies = [
  "reprisefs",
  "reprisekit",
  "reprisetray",
- "zbus 6.6.0",
+ "zbus 6.7.0",
 ]
 
 [[package]]
@@ -5601,7 +5601,7 @@ dependencies = [
  "reprisexdg",
  "serde",
  "toml",
- "zbus 6.6.0",
+ "zbus 6.7.0",
  "zbus_polkit",
  "zeroize",
 ]
@@ -5637,7 +5637,7 @@ dependencies = [
  "wayland-protocols",
  "wayland-protocols-wlr",
  "wayland-scanner",
- "zbus 6.6.0",
+ "zbus 6.7.0",
  "zruntime",
 ]
 
@@ -5653,7 +5653,7 @@ dependencies = [
  "reprisekit",
  "reprisetray",
  "toml_edit",
- "zbus 6.6.0",
+ "zbus 6.7.0",
 ]
 
 [[package]]
@@ -5671,7 +5671,7 @@ dependencies = [
  "reprisetray",
  "serde",
  "tempfile",
- "zbus 6.6.0",
+ "zbus 6.7.0",
 ]
 
 [[package]]
@@ -5716,7 +5716,7 @@ dependencies = [
  "tokio-rustls",
  "wayland-client",
  "wayland-protocols",
- "zbus 6.6.0",
+ "zbus 6.7.0",
  "zeroize",
  "zruntime",
 ]
@@ -5737,7 +5737,7 @@ dependencies = [
  "serde",
  "tempfile",
  "wayland-client",
- "zbus 6.6.0",
+ "zbus 6.7.0",
 ]
 
 [[package]]
@@ -5755,7 +5755,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
- "zbus 6.6.0",
+ "zbus 6.7.0",
 ]
 
 [[package]]
@@ -5809,7 +5809,7 @@ dependencies = [
  "reprisetray",
  "reprisexdg",
  "serde_json",
- "zbus 6.6.0",
+ "zbus 6.7.0",
 ]
 
 [[package]]
@@ -5876,7 +5876,7 @@ dependencies = [
  "reprisexdg",
  "serde",
  "serde_json",
- "zbus 6.6.0",
+ "zbus 6.7.0",
 ]
 
 [[package]]
@@ -5971,7 +5971,7 @@ dependencies = [
  "wayland-protocols-wlr",
  "wayland-server",
  "xkeysym",
- "zbus 6.6.0",
+ "zbus 6.7.0",
  "zerotrie",
 ]
 
@@ -6003,7 +6003,7 @@ dependencies = [
  "serde",
  "sha2 0.11.3",
  "tempfile",
- "zbus 6.6.0",
+ "zbus 6.7.0",
  "zeroize",
  "zruntime",
 ]
@@ -6066,7 +6066,7 @@ dependencies = [
  "sha2 0.11.3",
  "tempfile",
  "toml_edit",
- "zbus 6.6.0",
+ "zbus 6.7.0",
  "zeroize",
 ]
 
@@ -6229,7 +6229,7 @@ dependencies = [
  "repriseapp-pins",
  "reprisebus",
  "reprisekit",
- "zbus 6.6.0",
+ "zbus 6.7.0",
 ]
 
 [[package]]
@@ -8660,9 +8660,9 @@ dependencies = [
 
 [[package]]
 name = "zbus"
-version = "6.6.0"
+version = "6.7.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1e0ea2f1a9da0558d47969ca08a4bb5397aa0a2d1e700e599c72f2064b2c0abe"
+checksum = "2a8c461d636f331358562cc0c05910b6d63ab7303b60924a0700519c8897b12e"
 dependencies = [
  "async-trait",
  "bitflags 2.13.2",
@@ -8671,19 +8671,18 @@ dependencies = [
  "hex",
  "libc",
  "ordered-stream",
- "rustix 1.1.6",
  "serde",
  "serde_repr",
- "socket2",
  "tokio",
  "tracing",
  "uds_windows",
  "uuid",
  "windows-sys 0.61.2",
  "winnow",
- "zbus_macros 6.6.0",
+ "zbus_macros 6.7.0",
  "zbus_utils",
  "zcheapstr",
+ "zocket",
  "zruntime",
 ]
 
@@ -8728,9 +8727,9 @@ dependencies = [
 
 [[package]]
 name = "zbus_macros"
-version = "6.6.0"
+version = "6.7.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f6101224e3a5ff01f23f19510837e30aae926060869781b79f7b230203420c26"
+checksum = "f6bc57be3bd8340a795ebb65f39c3ba2af7d154fdebb1956b3f45df9343f1810"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -8759,7 +8758,7 @@ dependencies = [
  "serde",
  "serde_repr",
  "static_assertions",
- "zbus 6.6.0",
+ "zbus 6.7.0",
  "zcheapstr",
 ]
 
