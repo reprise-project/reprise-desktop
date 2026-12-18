@@ -50,8 +50,8 @@ const APP: &str = "Remote Desktop";
 /// The most monitors a client's Display Control layout may give, as many as its Client Monitor
 /// Data holds.
 const MAX_MONITORS: u32 = 16;
-/// The largest pointer a client takes without the large pointer capability.
-const MAX_POINTER: usize = 96;
+/// The largest pointer every client takes, used until an activation gives the client's own.
+const ANY_CLIENT_POINTER: usize = 32;
 /// How long a frame the encoder cannot read waits before the stream is asked to negotiate
 /// again, and as long again before the next encoder takes over.
 const HOLD: Duration = Duration::from_secs(1);
@@ -460,7 +460,7 @@ impl RdpServerDisplay for Display {
 
     async fn updates(
         &mut self,
-        _: DisplayContext,
+        context: DisplayContext,
     ) -> ServerResult<Box<dyn RdpServerDisplayUpdates>> {
         if !self.started {
             let lock = self.join();
@@ -527,6 +527,9 @@ impl RdpServerDisplay for Display {
         }
         let mut live = (self.live.lock().unwrap().take())
             .ok_or_else(|| ServerError::reason("display", "the picture is already being sent"))?;
+        if let Some(joint) = self.published_to.lock().unwrap().as_ref() {
+            joint.set_max_pointer(context.max_pointer_size);
+        }
         live.activate();
         Ok(Box::new(Updates {
             live: Some(live),
@@ -1497,8 +1500,11 @@ impl Live {
         };
         seat.over = cursor.image.as_ref().map(|_| self.screen);
         if pointer != seat.pointer {
+            let max_pointer = self.joint.max_pointer.load(Ordering::Relaxed);
             self.queue.push_back(match &pointer {
-                Pointer::Shown(image) => DisplayUpdate::RGBAPointer(rdp_pointer(image)),
+                Pointer::Shown(image) => {
+                    DisplayUpdate::RGBAPointer(rdp_pointer(image, max_pointer))
+                }
                 _ => DisplayUpdate::HidePointer,
             });
             seat.pointer = pointer;
@@ -1611,8 +1617,8 @@ fn bounds(rects: &[stream::Rect]) -> stream::Rect {
 }
 
 /// `image` as an RDP pointer: cropped to its visible part (keeping the hotspot inside and at
-/// most [`MAX_POINTER`] square), straight alpha, rows bottom-up.
-fn rdp_pointer(image: &CursorImage) -> RGBAPointer {
+/// most `max` pixels a side), straight alpha, rows bottom-up.
+fn rdp_pointer(image: &CursorImage, max: usize) -> RGBAPointer {
     let (w, h) = (image.width as usize, image.height as usize);
     let pixel = |x: usize, y: usize| &image.bgra[(y * w + x) * 4..][..4];
     let hot = |v: i32, len: usize| (v.max(0) as usize).min(len.saturating_sub(1));
@@ -1626,7 +1632,7 @@ fn rdp_pointer(image: &CursorImage) -> RGBAPointer {
             }
         }
     }
-    let (right, bottom) = (right.min(MAX_POINTER), bottom.min(MAX_POINTER));
+    let (right, bottom) = (right.min(max), bottom.min(max));
     let mut data = Vec::with_capacity(right * bottom * 4);
     for y in (0..bottom).rev() {
         for x in 0..right {

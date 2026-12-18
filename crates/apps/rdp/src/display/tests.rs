@@ -1813,12 +1813,15 @@ fn the_pointer_is_cropped_straightened_and_bottom_up() {
     bgra[..4].copy_from_slice(&[64, 64, 64, 128]);
     bgra[16..20].copy_from_slice(&[0, 0, 255, 255]);
     bgra[20..24].copy_from_slice(&[0, 0, 255, 255]);
-    let ptr = rdp_pointer(&CursorImage {
-        width: 4,
-        height: 3,
-        hotspot: (0, 0),
-        bgra: bgra.into(),
-    });
+    let ptr = rdp_pointer(
+        &CursorImage {
+            width: 4,
+            height: 3,
+            hotspot: (0, 0),
+            bgra: bgra.into(),
+        },
+        96,
+    );
     assert_eq!((ptr.width, ptr.height, ptr.hot_x, ptr.hot_y), (2, 2, 0, 0));
     assert_eq!(
         ptr.data,
@@ -1826,5 +1829,26 @@ fn the_pointer_is_cropped_straightened_and_bottom_up() {
             0, 0, 255, 255, 0, 0, 255, 255, // the bottom row first
             128, 128, 128, 128, 0, 0, 0, 0,
         ]
+    );
+}
+
+#[test]
+fn the_pointer_is_cropped_to_the_largest_the_client_takes() {
+    let opaque = CursorImage {
+        width: 100,
+        height: 100,
+        hotspot: (50, 50),
+        bgra: vec![255u8; 100 * 100 * 4].into(),
+    };
+    let ptr = rdp_pointer(&opaque, 32);
+    assert_eq!(
+        (ptr.width, ptr.height, ptr.hot_x, ptr.hot_y),
+        (32, 32, 31, 31)
+    );
+    assert_eq!(ptr.data.len(), 32 * 32 * 4);
+    let ptr = rdp_pointer(&opaque, 384);
+    assert_eq!(
+        (ptr.width, ptr.height, ptr.hot_x, ptr.hot_y),
+        (100, 100, 50, 50)
     );
 }
