@@ -1245,6 +1245,7 @@ impl State {
                     name,
                     windows: &[],
                     live: &[],
+                    icons: &[],
                     wallpaper: wall.as_ref().and_then(|(k, _)| {
                         walls
                             .iter()
@@ -1426,7 +1427,8 @@ impl State {
                     continue;
                 }
                 let b = self.scene.buffer_create(desk.tree);
-                self.draw_desk_outline(b, shown, i + 1 == map.len(), scale);
+                let icon = self.window_icon(map[i].window, overview::ICON_PX * scale);
+                self.draw_desk_outline(b, shown, i + 1 == map.len(), icon.as_ref(), scale);
                 desk.outlines.push(b);
                 stack.push(b.into());
             }
@@ -1441,13 +1443,20 @@ impl State {
     }
 
     /// Draw outline buffer `b` of a window at `well` in its desktop's picture, `active` for the
-    /// desktop's top window, at `scale`.
-    fn draw_desk_outline(&mut self, b: BufferId, well: Rect, active: bool, scale: i32) {
+    /// desktop's top window, with its `icon`, at `scale`.
+    fn draw_desk_outline(
+        &mut self,
+        b: BufferId,
+        well: Rect,
+        active: bool,
+        icon: Option<&Canvas>,
+        scale: i32,
+    ) {
         let (w, h) = (well.width * scale, well.height * scale);
         let mut canvas = Canvas::new(w.max(1) as u32, h.max(1) as u32);
         let colors = &self.config.theme.colors;
         let all = canvas.bounds();
-        overview::draw_outline(&mut canvas, colors, all, active, scale);
+        overview::draw_outline(&mut canvas, colors, all, active, icon, scale);
         self.scene.set_position(b, well.x, well.y);
         upload_scaled(&mut self.scene, b, &canvas, scale);
     }

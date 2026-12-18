@@ -56,6 +56,9 @@ pub const DESK_GAP: i32 = 12;
 const MAP_LEAST: i32 = 4;
 /// The title strip of a window in a desktop's picture.
 const MAP_TITLE: i32 = 2;
+/// The least width and height of a window in a desktop's picture that carries its
+/// [`ICON_PX`] icon.
+pub const MAP_ICON_LEAST: i32 = 24;
 /// The widest a picture box gets, in fifths of the grid's width: one
 /// window shows at two fifths, not across the screen.
 const MAX_FIFTHS: i32 = 2;
@@ -353,6 +356,9 @@ pub struct Desk<'a> {
     /// Per window: the host lays a live picture of it over its [`map_box`], so the map leaves it
     /// out. A missing entry is false.
     pub live: &'a [bool],
+    /// Per window: its [`ICON_PX`] icon at the scale drawn, centred in its outline. A missing
+    /// entry is none.
+    pub icons: &'a [Option<&'a Canvas>],
     /// Its wallpaper shrunk to the picture box inside its 1 px frame ([`wallpaper_box`]), in
     /// place of the desktop colour.
     pub wallpaper: Option<&'a Canvas>,
@@ -406,17 +412,20 @@ pub fn draw_map(
         if b.width <= 0 || b.height <= 0 {
             continue;
         }
-        draw_outline(canvas, colors, b, i + 1 == d.windows.len(), s);
+        let icon = d.icons.get(i).copied().flatten();
+        draw_outline(canvas, colors, b, i + 1 == d.windows.len(), icon, s);
     }
 }
 
 /// One window's outline in a desktop's picture, filling `b`: a frame round the face, a title strip
-/// on top, `active` for the desktop's top window. `s` is the scale `b` is drawn at.
+/// on top, `active` for the desktop's top window, and its `icon` centred under the strip once `b`
+/// is [`MAP_ICON_LEAST`] a side. `s` is the scale `b` is drawn at.
 pub fn draw_outline(
     canvas: &mut Canvas,
     colors: &crate::theme::ColorScheme,
     b: Rect,
     active: bool,
+    icon: Option<&Canvas>,
     s: i32,
 ) {
     let title = if active {
@@ -429,6 +438,16 @@ pub fn draw_outline(
     canvas.fill_rect(inner, colors.button_face);
     let strip = (MAP_TITLE * s).min(inner.height);
     canvas.fill_rect(Rect::new(inner.x, inner.y, inner.width, strip), title);
+    let least = MAP_ICON_LEAST * s;
+    if let Some(icon) = icon.filter(|_| b.width >= least && b.height >= least) {
+        let (w, h) = (icon.width as i32, icon.height as i32);
+        let face = Rect::new(inner.x, inner.y + strip, inner.width, inner.height - strip);
+        let (x, y) = (
+            face.x + (face.width - w) / 2,
+            face.y + (face.height - h) / 2,
+        );
+        canvas.with_clip(face, |c| c.blit_canvas(x, y, icon));
+    }
 }
 
 /// The column count giving the widest picture boxes for `count` windows
@@ -1646,6 +1665,7 @@ mod tests {
             name: "Desktop 1",
             windows: &windows,
             live: &[],
+            icons: &[],
             wallpaper: None,
         };
         draw_map(&mut c, &colors, r, screen, &d, 1);
@@ -1672,6 +1692,7 @@ mod tests {
             name: "Desktop 1",
             windows: &windows,
             live: &[false, true],
+            icons: &[],
             wallpaper: None,
         };
         draw_map(&mut c, &colors, r, screen, &d, 1);

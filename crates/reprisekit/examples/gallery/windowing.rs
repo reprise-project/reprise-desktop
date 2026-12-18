@@ -125,7 +125,7 @@ pub fn render_snap_layouts() -> Canvas {
     c
 }
 
-/// The window overview over a dimmed desktop in each look: the desktops row (the first desktop over its wallpaper, the second current with its top window a live picture, the third hot) over five windows, the second selected, the fourth hot, the third without a picture.
+/// The window overview over a dimmed desktop in each look: the desktops row (the first desktop over its wallpaper, the second current with its top window a live picture, the third hot, outlines carrying their icons) over five windows, the second selected, the fourth hot, the third without a picture.
 pub fn render_overview() -> Canvas {
     use reprisekit::overview::{self, OverviewLayout};
     let (w, h) = (960, 540);
@@ -184,12 +184,14 @@ pub fn render_overview() -> Canvas {
             Color::rgb(0x4E, 0x8A, 0x3C),
         );
         let names = ["Desktop 1", "Mail", "Desktop 3", "Desktop 4"];
+        let icons = [Some(&icon); 3];
         let live = [false, false, true];
         let desks: Vec<overview::Desk> = (names.iter().zip(&maps).enumerate())
             .map(|(n, (name, windows))| overview::Desk {
                 name,
                 windows,
                 live: if n == 1 { &live } else { &[] },
+                icons: &icons,
                 wallpaper: (n == 0).then_some(&wallpaper),
             })
             .collect();
