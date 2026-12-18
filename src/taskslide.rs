@@ -479,6 +479,7 @@ mod tests {
             along0: f64::from(x),
             grab: 0,
             dragging: true,
+            listed: false,
         };
         h.state.slide_follow(tree, key, 0);
         assert!(h.state.bar(tree).unwrap().task_float.is_some(), "it floats");

@@ -216,10 +216,8 @@ pub enum Interaction {
         close: bool,
         press: (f64, f64),
     },
-    /// A task button held down (`taskbar::press_timing`): clicks on the
-    /// release over the same button unless dragged past `taskbar::press_drags`,
-    /// which moves it along the row. Held by window or pin so a relayout does
-    /// not hand the release another button.
+    /// A task button held down (`taskbar::press_timing`), by window or pin so a relayout does not
+    /// hand the release another button.
     TaskPress {
         bar: TreeId,
         key: TaskKey<WindowId>,
@@ -231,6 +229,8 @@ pub enum Interaction {
         /// the dragged button stays where it was grabbed.
         grab: i32,
         dragging: bool,
+        /// The press opened the group's window list, so the release does nothing.
+        listed: bool,
     },
     /// A Quick Launch button held down: it runs on the release over it,
     /// unless the pointer travelled far enough with the taskbar unlocked

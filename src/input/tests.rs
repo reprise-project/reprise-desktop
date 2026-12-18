@@ -141,6 +141,7 @@ fn a_second_press_ends_every_gesture_a_button_holds() {
             along0: 0.0,
             grab: 0,
             dragging: false,
+            listed: false,
         },
         Interaction::Band {
             bar,

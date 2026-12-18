@@ -1344,7 +1344,12 @@ fn a_task_button_released_off_itself_does_nothing_and_released_on_it_clicks() {
 
 /// The centre of pager number `n` on the first bar, in screen px.
 fn pager_centre(h: &crate::harness::Harness, n: usize) -> (f64, f64) {
-    let bar = &h.state.bars[0];
+    pager_centre_on(h, 0, n)
+}
+
+/// The centre of pager number `n` on bar `bar`, in screen px.
+fn pager_centre_on(h: &crate::harness::Harness, bar: usize, n: usize) -> (f64, f64) {
+    let bar = &h.state.bars[bar];
     let r = bar.layout.pager[n];
     let shown = h.state.bar_drawn(&bar.output).shown;
     (
@@ -1519,4 +1524,211 @@ fn a_press_that_slips_onto_the_pager_by_less_than_the_drag_distance_drops_nothin
     assert_eq!(drawn_pager_drop(&h), None);
     h.button(crate::harness::LEFT, false);
     assert_eq!(h.state.win(two.id).unwrap().desktop, 0);
+}
+
+/// Classic with three desktops and unpinned buttons that combine; Alpha and Beta of one program
+/// share a button, Other has its own. Returns the windows and the centre of the group's button.
+fn labelled_group() -> (
+    crate::harness::Harness,
+    crate::harness::TestClient,
+    [crate::harness::Toplevel; 3],
+    usize,
+    (f64, f64),
+) {
+    let text = "[appearance]\ninterface = \"classic\"\n[workspaces]\ncount = 3\n";
+    let mut config = crate::config::Config::parse(text).unwrap();
+    config.remember_windows = false;
+    config.taskbar.pinned = false;
+    config.taskbar.buttons = crate::config::TaskbarButtons::Combine;
+    let mut h = crate::harness::Harness::with_config(config);
+    h.output("TEST-1", 1024, 768);
+    let mut c = h.connect();
+    let a = h.map_titled(&mut c, "test.app", "Alpha", (300, 200));
+    let b = h.map_titled(&mut c, "test.app", "Beta", (300, 200));
+    let o = h.map_titled(&mut c, "test.other", "Other", (300, 200));
+    h.state.finish_window_anims();
+    h.state.redraw_taskbars();
+    let bar = &h.state.bars[0];
+    let i = (bar.slots.iter())
+        .position(|s| s.windows.len() == 2)
+        .expect("one button holds both windows");
+    let r = bar.layout.tasks[i];
+    let shown = h.state.bar_drawn(&bar.output).shown;
+    let at = (
+        f64::from(shown.x + r.x + r.width / 2),
+        f64::from(shown.y + r.y + r.height / 2),
+    );
+    (h, c, [a, b, o], i, at)
+}
+
+#[test]
+fn a_labelled_groups_button_dropped_on_a_pager_number_moves_all_its_windows_there() {
+    use crate::menuview::MenuRoot;
+    let (mut h, _c, [a, b, o], i, (x, y)) = labelled_group();
+    h.pointer_to(x, y);
+    h.button(crate::harness::LEFT, true);
+    assert_eq!(
+        h.state.menu_root(),
+        Some(MenuRoot::WindowList(i)),
+        "the press lists the group's windows"
+    );
+    h.pointer_to(x - 6.0, y);
+    let to = pager_centre(&h, 2);
+    h.pointer_to(to.0, to.1);
+    assert_eq!(
+        drawn_pager_drop(&h),
+        Some(2),
+        "the number under the group lights"
+    );
+    assert_eq!(
+        h.state.menu_root(),
+        None,
+        "the list goes once a number lights"
+    );
+    h.button(crate::harness::LEFT, false);
+    h.state.finish_window_anims();
+    for w in [a, b] {
+        assert_eq!(h.state.win(w.id).unwrap().desktop, 2, "both windows moved");
+    }
+    assert_eq!(h.state.win(o.id).unwrap().desktop, 0, "the other stays");
+    assert_eq!(h.state.desktops.current, 0, "no switch");
+}
+
+#[test]
+fn a_labelled_groups_list_opens_on_the_press_and_lights_its_rows_under_the_held_pointer() {
+    use crate::menuview::MenuRoot;
+    let (mut h, _c, _, i, (x, y)) = labelled_group();
+    h.pointer_to(x, y);
+    h.button(crate::harness::LEFT, true);
+    let m = &h.state.menus[0];
+    let r = m.layout.rows[1];
+    let (rx, ry) = (
+        f64::from(m.x + r.x + 8),
+        f64::from(m.y + r.y + r.height / 2),
+    );
+    h.pointer_to(rx, ry);
+    assert_eq!(
+        h.state.menus[0].hovered,
+        Some(1),
+        "the row under the pointer lights"
+    );
+    h.button(crate::harness::LEFT, false);
+    assert_eq!(
+        h.state.menu_root(),
+        Some(MenuRoot::WindowList(i)),
+        "the release leaves the list open"
+    );
+}
+
+#[test]
+fn a_task_button_dropped_on_another_screens_pager_moves_its_window_there() {
+    let text = "[appearance]\ninterface = \"blue\"\n[workspaces]\ncount = 3\n";
+    let mut config = crate::config::Config::parse(text).unwrap();
+    config.remember_windows = false;
+    config.taskbar.pinned = false;
+    let mut h = crate::harness::Harness::with_config(config);
+    h.output("TEST-1", 1024, 768);
+    h.output("TEST-2", 1024, 768);
+    let mut c = h.connect();
+    let one = h.map_toplevel(&mut c, "one", 300, 200);
+    let two = h.map_toplevel(&mut c, "two", 300, 200);
+    h.state.finish_window_anims();
+    h.state.redraw_taskbars();
+    let r = h.state.task_button_rect(two.id).expect("two's button");
+    let (x, y) = (f64::from(r.x + r.width / 2), f64::from(r.y + r.height / 2));
+    let other = (h.state.bars.iter())
+        .position(|b| !h.state.bar_drawn(&b.output).shown.contains(r.x, r.y))
+        .expect("a bar on the other screen");
+    let to = pager_centre_on(&h, other, 2);
+    h.pointer_to(x, y);
+    h.button(crate::harness::LEFT, true);
+    h.pointer_to(to.0, to.1);
+    let lit: Vec<_> = h.state.bars.iter().map(|b| b.pager_drop).collect();
+    let mut want = vec![None; h.state.bars.len()];
+    want[other] = Some(2);
+    assert_eq!(lit, want, "only the other screen's number lights");
+    h.button(crate::harness::LEFT, false);
+    h.state.finish_window_anims();
+    assert_eq!(h.state.win(two.id).unwrap().desktop, 2, "moved");
+    assert_eq!(h.state.win(one.id).unwrap().desktop, 0, "the other stays");
+    assert_eq!(h.state.desktops.current, 0, "no switch");
+    assert!(h.state.bars.iter().all(|b| b.pager_drop.is_none()), "unlit");
+}
+
+#[test]
+fn a_labelled_group_held_across_one_number_to_the_next_lights_only_the_drop_target() {
+    let (mut h, _c, _, _, (x, y)) = labelled_group();
+    h.pointer_to(x, y);
+    h.button(crate::harness::LEFT, true);
+    h.pointer_to(x - 6.0, y);
+    for n in [1, 2] {
+        let to = pager_centre(&h, n);
+        h.pointer_to(to.0, to.1);
+    }
+    assert_eq!(drawn_pager_drop(&h), Some(2));
+    assert_eq!(h.state.bars[0].pager_hot, None, "no number keeps a hover");
+    assert!(!h.state.tooltip.up_or_waiting(), "no tip shows or waits");
+    h.button(crate::harness::LEFT, false);
+}
+
+#[test]
+fn a_labelled_group_that_loses_a_window_while_held_does_nothing_on_release() {
+    let (mut h, mut c, [a, b, o], _, (x, y)) = labelled_group();
+    assert_eq!(h.state.active_task_window(), Some(o.id));
+    h.pointer_to(x, y);
+    h.button(crate::harness::LEFT, true);
+    c.destroy(b);
+    h.roundtrip(&mut c);
+    h.dispatch();
+    h.button(crate::harness::LEFT, false);
+    assert_eq!(h.state.active_task_window(), Some(o.id), "nothing came up");
+    assert!(!h.state.win(a.id).unwrap().minimized);
+}
+
+#[test]
+fn a_pager_under_a_fullscreen_window_takes_no_drop() {
+    let text = "[appearance]\ninterface = \"blue\"\n[workspaces]\ncount = 3\n";
+    let mut config = crate::config::Config::parse(text).unwrap();
+    config.remember_windows = false;
+    config.taskbar.pinned = false;
+    let mut h = crate::harness::Harness::with_config(config);
+    h.output("TEST-1", 1024, 768);
+    h.output("TEST-2", 1024, 768);
+    let mut c = h.connect();
+    let one = h.map_toplevel(&mut c, "one", 300, 200);
+    let full = h.map_toplevel(&mut c, "full", 300, 200);
+    h.state.set_fullscreen(full.id, true);
+    h.roundtrip(&mut c);
+    h.state.finish_window_anims();
+    h.state.redraw_taskbars();
+    let covered = (h.state.bars.iter())
+        .position(|b| h.state.window_output(full.id) == Some(&b.output))
+        .expect("the fullscreen window's bar");
+    let to = pager_centre_on(&h, covered, 2);
+    assert!(
+        !matches!(
+            h.state.scene_hit(smithay::utils::Point::from(to)),
+            crate::input::Hit::Taskbar { .. }
+        ),
+        "the window covers the bar"
+    );
+    let open = 1 - covered;
+    let bar = &h.state.bars[open];
+    let i = (bar.slots.iter())
+        .position(|s| s.windows.contains(&one.id))
+        .expect("one's button on the open bar");
+    let r = bar.layout.tasks[i];
+    let shown = h.state.bar_drawn(&bar.output).shown;
+    let (x, y) = (
+        f64::from(shown.x + r.x + r.width / 2),
+        f64::from(shown.y + r.y + r.height / 2),
+    );
+    h.pointer_to(x, y);
+    h.button(crate::harness::LEFT, true);
+    h.pointer_to(x - 6.0, y);
+    h.pointer_to(to.0, to.1);
+    assert!(h.state.bars.iter().all(|b| b.pager_drop.is_none()), "unlit");
+    h.button(crate::harness::LEFT, false);
+    h.state.finish_window_anims();
+    assert_eq!(h.state.win(one.id).unwrap().desktop, 0, "stays");
 }
