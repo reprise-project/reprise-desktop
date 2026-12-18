@@ -353,6 +353,14 @@ pub struct Desk<'a> {
     /// Per window: the host lays a live picture of it over its [`map_box`], so the map leaves it
     /// out. A missing entry is false.
     pub live: &'a [bool],
+    /// Its wallpaper shrunk to the picture box inside its 1 px frame ([`wallpaper_box`]), in
+    /// place of the desktop colour.
+    pub wallpaper: Option<&'a Canvas>,
+}
+
+/// The part of desktop picture `r` at scale `s` its wallpaper fills: inside the frame.
+pub fn wallpaper_box(r: Rect, s: i32) -> Rect {
+    r.inset(s)
 }
 
 /// Window frame `w`'s box in desktop picture `r` of `screen`, at least 4 px a side at scale `s`;
@@ -374,8 +382,8 @@ pub fn map_box(r: Rect, screen: Rect, w: Rect, s: i32) -> Rect {
     )
 }
 
-/// Desktop `d`'s picture in box `r`: `screen` shrunk into it, each window not `live` an outline
-/// with a title strip, the top one's active. `s` is the scale `r` is drawn at.
+/// Desktop `d`'s picture in box `r`: `screen` shrunk into it over its wallpaper, each window not
+/// `live` an outline with a title strip, the top one's active. `s` is the scale `r` is drawn at.
 pub fn draw_map(
     canvas: &mut Canvas,
     colors: &crate::theme::ColorScheme,
@@ -385,7 +393,11 @@ pub fn draw_map(
     s: i32,
 ) {
     canvas.fill_rect(r, colors.window_frame);
-    canvas.fill_rect(r.inset(s), colors.background);
+    let inside = wallpaper_box(r, s);
+    canvas.fill_rect(inside, colors.background);
+    if let Some(still) = d.wallpaper {
+        canvas.with_clip(inside, |c| c.blit_canvas(inside.x, inside.y, still));
+    }
     for (i, w) in d.windows.iter().enumerate() {
         if d.live.get(i).copied().unwrap_or(false) {
             continue;
@@ -1634,6 +1646,7 @@ mod tests {
             name: "Desktop 1",
             windows: &windows,
             live: &[],
+            wallpaper: None,
         };
         draw_map(&mut c, &colors, r, screen, &d, 1);
         assert_eq!(c.get(0, 0), 0, "nothing outside the box");
@@ -1659,6 +1672,7 @@ mod tests {
             name: "Desktop 1",
             windows: &windows,
             live: &[false, true],
+            wallpaper: None,
         };
         draw_map(&mut c, &colors, r, screen, &d, 1);
         assert_eq!(map_box(r, screen, windows[1], 1), Rect::new(90, 60, 80, 50));

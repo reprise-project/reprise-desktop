@@ -12,7 +12,7 @@
 use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -226,6 +226,63 @@ impl StillKey {
     }
 }
 
+/// A still of one desktop's wallpaper on one output, for the overview's desktops row: the picture
+/// and how the output places it, composed into `key.size`.
+#[derive(Clone, PartialEq)]
+pub(crate) struct DeskStill {
+    path: PathBuf,
+    /// What a file is reduced for ([`placing`]), to find it among the pictures shown.
+    picture: Option<Position>,
+    key: StillKey,
+}
+
+/// The file a [`DeskStill`] is composed from, decoded once for every still placing it alike.
+#[derive(Clone, PartialEq)]
+pub(crate) struct DeskSource {
+    path: PathBuf,
+    picture: Option<Position>,
+}
+
+impl DeskStill {
+    pub(crate) fn source(&self) -> DeskSource {
+        DeskSource {
+            path: self.path.clone(),
+            picture: self.picture,
+        }
+    }
+
+    /// What a decode of its file must cover for this still: the box the output places the
+    /// picture over, at the still's size (layout pixels for Center and Tile, shown 1:1).
+    pub(crate) fn cut(&self) -> Cut {
+        let k = &self.key;
+        let (w, h) = k.size;
+        let shrunk = |v: i32, still: u32, out: i32| {
+            (i64::from(v) * i64::from(still) / i64::from(out.max(1))).max(1) as u32
+        };
+        match k.position {
+            Position::Center | Position::Tile => Cut {
+                position: k.position,
+                w: k.whole.width.max(1) as u32,
+                h: k.whole.height.max(1) as u32,
+            },
+            _ => Cut {
+                position: k.position,
+                w: shrunk(k.whole.width, w, k.layout.width),
+                h: shrunk(k.whole.height, h, k.layout.height),
+            },
+        }
+    }
+}
+
+/// The smallest cut covering both `a` and `b`, for the same position.
+pub(crate) fn covering(a: Cut, b: Cut) -> Cut {
+    Cut {
+        position: a.position,
+        w: a.w.max(b.w),
+        h: a.h.max(b.h),
+    }
+}
+
 impl Wallpaper {
     pub fn new(paths: Paths) -> Wallpaper {
         Wallpaper {
@@ -309,6 +366,17 @@ impl Wallpaper {
         };
         match &p.builtin {
             Some((_, d)) if key.out.is_none() => d.any().cloned().map(Shared::Drawn),
+            Some((_, d)) => d.get(size).cloned().map(Shared::Drawn),
+            None => p.image.clone().map(Shared::Image),
+        }
+    }
+
+    /// The decoded or drawn picture `still` can be composed from, when the outputs show it.
+    fn resident(&self, still: &DeskStill) -> Option<Shared> {
+        let p = (self.pictures.iter()).find(|p| p.is(&still.path, still.picture))?;
+        let (w, h) = (still.key.layout.width, still.key.layout.height);
+        let size = ((w * still.key.scale) as u32, (h * still.key.scale) as u32);
+        match &p.builtin {
             Some((_, d)) => d.get(size).cloned().map(Shared::Drawn),
             None => p.image.clone().map(Shared::Image),
         }
@@ -855,11 +923,16 @@ impl State {
         self.next_slide();
     }
 
-    /// What the outputs show on the current desktop: their own pictures, and on the rest the
-    /// desktop's own, else the slideshow's pick, else `[wallpaper] image`. None while a slideshow
-    /// has picked nothing yet.
+    /// What the outputs show on the current desktop ([`State::desktop_paths`]).
     fn desktop_wallpaper(&self) -> Option<Paths> {
-        let own = self.config.wallpaper.desktop(self.desktops.current);
+        self.desktop_paths(self.desktops.current)
+    }
+
+    /// What the outputs show on desktop `n`: their own pictures, and on the rest the desktop's
+    /// own, else the slideshow's pick, else `[wallpaper] image`. None while a slideshow has picked
+    /// nothing yet.
+    fn desktop_paths(&self, n: usize) -> Option<Paths> {
+        let own = self.config.wallpaper.desktop(n);
         let shared = match (own, &self.slideshow) {
             (Some(p), _) => Some(p.to_path_buf()),
             (None, Some(show)) => Some(show.shown.clone()?),
@@ -959,6 +1032,7 @@ impl State {
             Some(p) => {
                 show.shown = Some(p);
                 self.follow_desktop_wallpaper(FADE);
+                self.overview_rows_changed();
             }
             None => log::info!("slideshow: no pictures in {}", folder.display()),
         }
@@ -990,24 +1064,24 @@ impl State {
         }
     }
 
-    /// How output `name` places its picture under `w`.
-    fn placement(&self, w: &Wallpaper, name: &str) -> Position {
-        placed(w.paths.of(name), self.config.wallpaper.position_for(name))
+    /// How output `name` places its picture of `paths`.
+    fn placement(&self, paths: &Paths, name: &str) -> Position {
+        placed(paths.of(name), self.config.wallpaper.position_for(name))
     }
 
     /// The layout box `out` places its picture over: under Span the box of every output spanning
     /// the same picture, else its own.
-    fn placed_box(&self, w: &Wallpaper, out: &Output) -> Rect {
+    fn placed_box(&self, paths: &Paths, out: &Output) -> Rect {
         let own = self.layout_box(Some(out));
         let name = out.name();
-        if self.placement(w, &name) != Position::Span {
+        if self.placement(paths, &name) != Position::Span {
             return own;
         }
-        let path = w.paths.of(&name);
+        let path = paths.of(&name);
         (self.own_outputs().iter())
             .filter(|o| {
                 let n = o.name();
-                w.paths.of(&n) == path && self.placement(w, &n) == Position::Span
+                paths.of(&n) == path && self.placement(paths, &n) == Position::Span
             })
             .map(|o| self.layout_box(Some(o)))
             .filter(|r| r.width > 0)
@@ -1046,7 +1120,7 @@ impl State {
             let configured = self.config.wallpaper.position_for(&name);
             let key = (w.paths.of(&name)).map(|p| (p.to_path_buf(), placing(p, configured)));
             let position = placed(w.paths.of(&name), configured);
-            let whole = self.placed_box(&w, &out);
+            let whole = self.placed_box(&w.paths, &out);
             let s = Shown {
                 out,
                 rect,
@@ -1323,7 +1397,7 @@ impl State {
     pub(crate) fn wallpaper_shows_nothing(&self, out: &Output) -> bool {
         self.wallpaper.as_ref().is_none_or(|w| {
             let name = out.name();
-            w.shows_nothing_on(&name, self.placement(w, &name))
+            w.shows_nothing_on(&name, self.placement(&w.paths, &name))
         })
     }
 
@@ -1336,9 +1410,9 @@ impl State {
         let scale = self.draw_scale_at(Some(out));
         let fit = Fit {
             rect: self.layout_box(Some(out)),
-            whole: self.placed_box(w, out),
+            whole: self.placed_box(&w.paths, out),
             scale,
-            position: self.placement(w, &out.name()),
+            position: self.placement(&w.paths, &out.name()),
             bg: self.config.theme.colors.background,
         };
         match w.lock_source(out, fit) {
@@ -1358,11 +1432,11 @@ impl State {
         let size = ((b.width * scale) as u32, (b.height * scale) as u32);
         let w = self.wallpaper.as_ref()?;
         let name = out.name();
-        let position = self.placement(w, &name);
+        let position = self.placement(&w.paths, &name);
         let source = w.source(&name, position, size)?;
         let fit = Fit {
             rect: b,
-            whole: self.placed_box(w, out),
+            whole: self.placed_box(&w.paths, out),
             scale,
             position,
             bg: self.config.theme.colors.background,
@@ -1415,17 +1489,116 @@ impl State {
         });
     }
 
+    /// What a still of desktop `desk`'s wallpaper on `out`, `w` x `h` device pixels, shows; None
+    /// when that desktop shows the desktop colour alone there.
+    pub(crate) fn desk_still(
+        &self,
+        out: &Output,
+        desk: usize,
+        w: i32,
+        h: i32,
+    ) -> Option<DeskStill> {
+        let paths = self.desktop_paths(desk)?;
+        let name = out.name();
+        let path = paths.of(&name)?;
+        let layout = self.layout_box(Some(out));
+        if layout.width <= 0 || layout.height <= 0 || w <= 0 || h <= 0 {
+            return None;
+        }
+        let key = StillKey {
+            out: Some(out.clone()),
+            size: (w as u32, h as u32),
+            layout,
+            whole: self.placed_box(&paths, out),
+            scale: self.draw_scale_at(Some(out)),
+            position: self.placement(&paths, &name),
+            bg: self.config.theme.colors.background,
+        };
+        Some(DeskStill {
+            path: path.to_path_buf(),
+            picture: placing(path, self.config.wallpaper.position_for(&name)),
+            key,
+        })
+    }
+
+    /// Make `still` on a job when no file needs reading: from the picture the outputs show when it
+    /// is that one, or a built-in drawn at the still's size. False when its file needs a decode
+    /// ([`State::decode_desk_source`]).
+    pub(crate) fn make_desk_still(
+        &mut self,
+        still: DeskStill,
+        land: fn(&mut State, DeskStill, Option<Canvas>),
+    ) -> bool {
+        let resident = self.wallpaper.as_ref().and_then(|w| w.resident(&still));
+        let builtin = crate::wallpaper::builtin(&still.path);
+        if resident.is_none() && builtin.is_none() {
+            return false;
+        }
+        self.spawn_job(move || {
+            let made = match (&resident, builtin) {
+                (Some(src), _) => still.key.compose(src.canvas()),
+                (None, Some(b)) => {
+                    let (w, h) = still.key.size;
+                    reprisekit::wallpapers::render(b, w, h, reprisekit::wallpapers::SEED)
+                }
+                (None, None) => unreachable!("checked above"),
+            };
+            Box::new(move |state: &mut State| land(state, still, Some(made)))
+        });
+        true
+    }
+
+    /// Decode `source`'s file reduced to `cut` on the file pool, and hand it to `land` on the loop
+    /// with `stop`: None when the file does not decode, or `stop` was set first.
+    pub(crate) fn decode_desk_source(
+        &mut self,
+        source: DeskSource,
+        cut: Cut,
+        stop: Arc<AtomicBool>,
+        land: fn(&mut State, DeskSource, &Arc<AtomicBool>, Option<Arc<Canvas>>),
+    ) {
+        self.spawn_fs_job(move || {
+            let stopped = || stop.load(Ordering::Relaxed);
+            let wanted = crate::wallpaper::Wanted {
+                deadline: reprisekit::wallpaper::DECODE_DEADLINE,
+                stop: &stopped,
+            };
+            log::info!(
+                "wallpaper {}: decoding for the overview's desktops row",
+                source.path.display()
+            );
+            let got = (!stopped())
+                .then(|| crate::wallpaper::load(&source.path, Some(cut), wanted))
+                .flatten()
+                .map(|l| Arc::new(l.image));
+            Box::new(move |state: &mut State| land(state, source, &stop, got))
+        });
+    }
+
+    /// Compose `still` from its decoded file `src` on a job, and hand it to `land` on the loop.
+    pub(crate) fn compose_desk_still(
+        &mut self,
+        still: DeskStill,
+        src: Arc<Canvas>,
+        land: fn(&mut State, DeskStill, Option<Canvas>),
+    ) {
+        self.spawn_job(move || {
+            let made = still.key.compose(&src);
+            Box::new(move |state: &mut State| land(state, still, Some(made)))
+        });
+    }
+
     /// The still key for `out`'s wallpaper at `w` x `h`, and the output's device size.
     fn still_key(&self, out: Option<&Output>, w: i32, h: i32) -> (StillKey, (u32, u32)) {
         let b = self.layout_box(out);
         let scale = self.draw_scale_at(out);
         let position = match (&self.wallpaper, out) {
-            (Some(wp), Some(o)) => self.placement(wp, &o.name()),
+            (Some(wp), Some(o)) => self.placement(&wp.paths, &o.name()),
             (Some(wp), None) => placed(wp.paths.all().next(), self.config.wallpaper.position),
             (None, _) => self.config.wallpaper.position,
         };
         let whole = match (&self.wallpaper, out) {
-            (Some(wp), Some(o)) => self.placed_box(wp, o),
+            (Some(wp), Some(o)) => self.placed_box(&wp.paths, o),
             _ => b,
         };
         let key = StillKey {

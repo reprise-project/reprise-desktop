@@ -728,6 +728,7 @@ mod tests {
                 name,
                 windows,
                 live: &[],
+                wallpaper: None,
             })
             .collect();
         let mut got = Vec::new();
@@ -767,11 +768,13 @@ mod tests {
                 name: "Desktop 1",
                 windows: &[],
                 live: &[],
+                wallpaper: None,
             },
             Desk {
                 name: "Mail",
                 windows: &mail,
                 live: &[false, true],
+                wallpaper: None,
             },
         ];
         let mut got = Vec::new();
@@ -797,6 +800,71 @@ mod tests {
             }
         }
         crate::pins::check("interfaces/overview_desktops_live", &got);
+    }
+
+    #[test]
+    fn the_overview_desktops_row_draws_a_desktops_wallpaper_inside_its_frame_under_its_windows() {
+        use crate::overview::{Desk, desktops_row, map_box, wallpaper_box};
+        let area = Rect::new(0, 0, 640, 360);
+        let mail = [Rect::new(40, 30, 280, 200)];
+        let (green, amber) = (Color::rgb(0x20, 0x60, 0x30), Color::rgb(0xC0, 0x90, 0x40));
+        let mut got = Vec::new();
+        for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
+            for s in [1, 2] {
+                let theme = theme_for(i).scaled(s);
+                let text = TextRenderer::load(&theme.fonts);
+                let row = desktops_row(2, area, theme_for(i).line_growth()).scaled(s);
+                let q = wallpaper_box(row.pictures[1], s);
+                let mut still = Canvas::new(q.width as u32, q.height as u32);
+                still.fill_rect(still.bounds(), green);
+                let half = q.width / 2;
+                still.fill_rect(Rect::new(half, 0, q.width - half, q.height), amber);
+                let desks = [
+                    Desk {
+                        name: "Desktop 1",
+                        windows: &[],
+                        live: &[],
+                        wallpaper: None,
+                    },
+                    Desk {
+                        name: "Mail",
+                        windows: &mail,
+                        live: &[],
+                        wallpaper: Some(&still),
+                    },
+                ];
+                let mut c = Canvas::new((area.width * s) as u32, (area.height * s) as u32);
+                draw_overview_desktops(&mut c, &theme, &text, &row, &desks, area, 1, None);
+                let low = q.bottom() - 1;
+                assert_eq!(
+                    c.get(q.x, low),
+                    green.argb(),
+                    "{i:?}@{s}: the wallpaper's left"
+                );
+                assert_eq!(
+                    c.get(q.right() - 1, low),
+                    amber.argb(),
+                    "{i:?}@{s}: its right"
+                );
+                let p = row.pictures[1];
+                let frame = theme.colors.window_frame.argb();
+                assert_eq!(c.get(p.x, low), frame, "{i:?}@{s}: the frame round it");
+                let w = map_box(p, area, mail[0], s);
+                assert_eq!(
+                    c.get(w.x, w.y + w.height / 2),
+                    frame,
+                    "{i:?}@{s}: the window over it"
+                );
+                let first = wallpaper_box(row.pictures[0], s);
+                assert_eq!(
+                    c.get(first.x, first.y),
+                    theme.colors.background.argb(),
+                    "{i:?}@{s}: no wallpaper, the desktop colour"
+                );
+                got.push((format!("{i:?}@{s}"), crate::pins::fnv(&c)));
+            }
+        }
+        crate::pins::check("interfaces/overview_desktops_wallpaper", &got);
     }
 
     #[test]
