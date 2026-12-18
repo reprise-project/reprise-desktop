@@ -325,6 +325,21 @@ mod tests {
     }
 
     #[test]
+    fn an_x11_program_moving_its_asking_window_leaves_the_ask_on() {
+        let Some((mut h, x)) = three_desktops() else {
+            return;
+        };
+        let w = h.map_x11(&x, "test.desk", 200, 150);
+        h.map_x11(&x, "test.other", 200, 150);
+        h.state.ask_attention(w);
+        ask(&x, xid(&h, w), "_NET_WM_DESKTOP", [2, 2, 0, 0, 0]);
+        h.until("the window moves to desktop 3", |s| {
+            s.desktop_of(w) == Some(2)
+        });
+        assert!(h.state.pager_buttons()[2].attention, "desktop 3 is marked");
+    }
+
+    #[test]
     fn an_x11_window_opens_on_the_desktop_its_program_set_before_map() {
         let Some((mut h, x)) = three_desktops() else {
             return;

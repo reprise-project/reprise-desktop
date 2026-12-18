@@ -242,7 +242,7 @@ impl State {
                 let on = !self.win(self.home(w)).is_some_and(|h| h.sticky);
                 self.set_all_desktops(w, on);
             }
-            WindowMenuRow::MoveTo(n) => self.move_to_desktop(&[w], n),
+            WindowMenuRow::MoveTo(n) => self.move_seen_to_desktop(&[w], n),
             WindowMenuRow::MoveToScreen(i) => {
                 if let Some(to) = self.scene.outputs().get(i).cloned() {
                     self.move_to_output(w, &to);

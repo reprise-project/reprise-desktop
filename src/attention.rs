@@ -48,11 +48,14 @@ impl State {
             return false;
         };
         let had = win.attention.take().is_some();
-        if let Some(x) = win.x11()
+        if let Some(x) = win.x11().cloned()
             && x.demands_attention()
-            && let Err(e) = x.set_demands_attention(false)
         {
-            log::debug!("clear demands-attention of {w:?}: {e}");
+            if let Err(e) = x.set_demands_attention(false) {
+                log::debug!("clear demands-attention of {w:?}: {e}");
+            }
+            // So the program setting it again counts as a rise (`x11_urgency`).
+            win.urgent = x.hints().is_some_and(|h| h.urgent);
         }
         had
     }
