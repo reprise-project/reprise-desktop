@@ -2768,6 +2768,41 @@ fn services_titles_of_a_longer_language_show_whole_sorted_or_not_in_every_interf
     }
 }
 
+/// A label twice as long stands in for a longer translation.
+#[test]
+fn the_services_filter_label_holds_its_text_and_the_field_follows_it_in_every_interface() {
+    reprisekit::pins::fonts();
+    for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
+        let ctx = themed_ctx(reprisekit::interfaces::theme_for(i));
+        let (p, px) = (ctx.theme.paint(), ctx.theme.fonts.size_px);
+        let english = tr!("svc-filter");
+        for label in [english.clone(), format!("{english} {english}")] {
+            let f = Form::new(pages::filter_row(Rect::new(0, 0, 420, 40), &label, "", &ctx).into());
+            let mut c = Canvas::new(440, 40);
+            reprisekit::controls::form::draw(&mut c, &ctx.text, &p, &f, false, px);
+            let (shown, _) = reprisekit::text::split_mnemonic(&label);
+            let advance = ctx.text.measure(&shown, false, px);
+            let at = f.rect(pages::FILTER_LABEL).expect("the filter label");
+            let field = f.rect(pages::FILTER).expect("the filter field");
+            assert!(
+                advance <= at.width,
+                "{i:?} {label:?}: {advance} px fit in {at:?}"
+            );
+            assert!(
+                field.x >= at.x + advance + 4,
+                "{i:?} {label:?}: field at {field:?}"
+            );
+            if label == english {
+                assert_eq!(
+                    (at.width, field.x),
+                    (40, 42),
+                    "{i:?}: English keeps its row"
+                );
+            }
+        }
+    }
+}
+
 #[test]
 fn services_name_the_user_sized_keeps_its_width_through_rereads_and_resizes() {
     let mut ctx = ctx();

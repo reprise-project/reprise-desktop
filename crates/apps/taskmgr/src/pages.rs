@@ -44,7 +44,7 @@ const MARGIN: i32 = 6;
 const PAD: i32 = 7;
 const BUTTON_W: i32 = 75;
 const GAP: i32 = 6;
-/// The Services page's filter row above its list: the label's width, the field's.
+/// The Services page's filter row above its list: the label's least width, the field's.
 const FILTER_H: i32 = 21;
 const FILTER_LABEL_W: i32 = 40;
 const FILTER_W: i32 = 200;
@@ -141,7 +141,27 @@ pub fn layout(t: &TaskMgr, ctx: &Ctx) -> Layout {
     }
 }
 
-fn build_form(t: &TaskMgr, lay: &Layout) -> Form {
+/// The Services filter row at the top of `inner` (100% px): `label`, the field holding
+/// `filter` and the failed-only check box. The label is [`FILTER_LABEL_W`] wide, or its text's
+/// advance and 2 px, so the field 2 px after it keeps the form's text gap clear of the text.
+pub(crate) fn filter_row(inner: Rect, label: &str, filter: &str, ctx: &Ctx) -> [Item; 3] {
+    let (shown, _) = reprisekit::text::split_mnemonic(label);
+    let advance = (ctx.text.lang_of(label)).measure(&shown, false, ctx.theme.fonts.size_px);
+    let label_w = FILTER_LABEL_W.max(ctx.theme.text.design(advance) + 2);
+    let field = Rect::new(inner.x + label_w + 2, inner.y, FILTER_W, FILTER_H);
+    [
+        Item::label_at(FILTER_LABEL, inner.x, inner.y + 4, label_w, label),
+        Item::edit(FILTER, field, filter, true),
+        Item::check(
+            FAILED,
+            field.right() + 12,
+            inner.y + 4,
+            &tr!("svc-failed-only"),
+        ),
+    ]
+}
+
+fn build_form(t: &TaskMgr, lay: &Layout, ctx: &Ctx) -> Form {
     let u = lay.text;
     let inner = u.within_rect(lay.inner);
     let by = u.within(lay.buttons_y);
@@ -200,28 +220,14 @@ fn build_form(t: &TaskMgr, lay: &Layout) -> Form {
                 let x = inner.right() - (3 - i) * BUTTON_W - (2 - i) * GAP;
                 Item::button_at(id, x, by, BUTTON_W, label, true)
             };
-            let field_x = inner.x + FILTER_LABEL_W + 2;
-            let field = Rect::new(field_x, inner.y, FILTER_W, FILTER_H);
-            vec![
-                Item::label_at(
-                    FILTER_LABEL,
-                    inner.x,
-                    inner.y + 4,
-                    FILTER_LABEL_W,
-                    &tr!("svc-filter"),
-                ),
-                Item::edit(FILTER, field, &t.svc.filter, true),
-                Item::check(
-                    FAILED,
-                    field.right() + 12,
-                    inner.y + 4,
-                    &tr!("svc-failed-only"),
-                ),
+            let mut items = Vec::from(filter_row(inner, &tr!("svc-filter"), &t.svc.filter, ctx));
+            items.extend([
                 Item::check(SYSTEM, inner.x, by + 5, &tr!("system-services")),
                 button(START, 0, &tr!("start")),
                 button(STOP, 1, &tr!("stop")),
                 button(RESTART, 2, &tr!("restart")),
-            ]
+            ]);
+            items
         }
         Page::Networking => {
             let labels = [
@@ -276,7 +282,7 @@ pub fn follow_form(t: &mut TaskMgr, ctx: &Ctx) {
     }
     let key = (t.page(), ctx.size);
     if t.form_for != Some(key) || t.form_perf != lay.perf {
-        let mut f = build_form(t, &lay);
+        let mut f = build_form(t, &lay, ctx);
         f.carry(&t.form);
         t.form = f;
         t.form_for = Some(key);
