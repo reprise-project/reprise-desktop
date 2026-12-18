@@ -14,7 +14,7 @@ mod target;
 mod tests;
 
 pub use encode::{to_png, write_preview};
-pub use geometry::{Fill, Insets, Rect, fit_size, nine_source};
+pub use geometry::{Fill, Insets, Rect, RectF, fit_size, nine_source};
 pub use paint::{EdgeStyle, rounded_border, rounded_fill};
 pub use target::{Lcd, Order, Subpixel, Target, Turn, draw_scale, published};
 

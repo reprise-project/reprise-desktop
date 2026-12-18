@@ -17,7 +17,7 @@ use reprisekit::controls::listbox::ListBox;
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::schemes;
 use reprisekit::theme::Color;
-use reprisekit::wallpaper::{Position, compose};
+use reprisekit::wallpaper::{Position, compose, spanned};
 use reprisekit::wallpapers::{self, Builtin, Design, Variant};
 
 use crate::model::{
@@ -388,11 +388,13 @@ pub fn slideshow(s: &Settings) -> bool {
     !s.slideshow.is_empty()
 }
 
-/// A connected monitor the Use for list offers: its connector name and its Display page label.
-#[derive(Clone, Debug, PartialEq)]
+/// A connected monitor the Use for list offers: its connector name, its Display page label and
+/// its box in the layout (empty while it is off).
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Monitor {
     pub name: String,
     pub label: String,
+    pub rect: Rect,
 }
 
 impl Monitor {
@@ -753,14 +755,94 @@ pub fn selected(form: &Form) -> Option<usize> {
     }
 }
 
+/// Under Span, the layout box of every monitor spanning the picture shown for a target, and the
+/// parts of it the monitor draws: the one monitor Use for picks, else every one spanning.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Spread {
+    pub whole: Rect,
+    pub parts: Vec<Rect>,
+}
+
+/// The monitors placing the picture `s` shows for `target` with Span (their own, or the one for
+/// all); None unless two or more do and `target` is all of them or one of them.
+pub fn spread(s: &Settings, target: &Target, monitors: &[Monitor]) -> Option<Spread> {
+    let own = |name: &str| {
+        (s.output_wallpapers.iter())
+            .find(|o| o.name == name)
+            .filter(|o| !o.wallpaper.is_empty())
+            .map(|o| expand(&o.wallpaper))
+    };
+    let position = |name: &str| {
+        (s.output_wallpapers.iter())
+            .find(|o| o.name == name && !o.position.is_empty())
+            .map_or(&s.wallpaper_position, |o| &o.position)
+    };
+    let shown = match target {
+        Target::Monitor(name) => own(name),
+        _ => None,
+    };
+    let spanning: Vec<&Monitor> = (monitors.iter())
+        .filter(|m| !m.rect.is_empty() && own(&m.name) == shown)
+        .filter(|m| Position::parse(position(&m.name)) == Some(Position::Span))
+        .collect();
+    let [first, rest @ ..] = spanning.as_slice() else {
+        return None;
+    };
+    if rest.is_empty() {
+        return None;
+    }
+    let whole = rest.iter().fold(first.rect, |a, m| a.union(&m.rect));
+    let parts = match target {
+        Target::Monitor(name) => vec![spanning.iter().find(|m| m.name == *name)?.rect],
+        _ => spanning.iter().map(|m| m.rect).collect(),
+    };
+    Some(Spread { whole, parts })
+}
+
+/// `img` spanned over `sp`'s box as its parts show it, each part in its place on a `w` x `h`
+/// screen of `bg`: one part covers the screen, several fit in it together.
+fn spread_screen(img: &Canvas, w: u32, h: u32, sp: &Spread, bg: Color) -> Canvas {
+    let mut out = Canvas::new(w, h);
+    out.fill_rect(out.bounds(), bg);
+    let Some(frame) = sp.parts.iter().copied().reduce(|a, b| a.union(&b)) else {
+        return out;
+    };
+    let (fw, fh) = (
+        f64::from(frame.width.max(1)),
+        f64::from(frame.height.max(1)),
+    );
+    let (kx, ky) = (f64::from(w) / fw, f64::from(h) / fh);
+    let k = if sp.parts.len() == 1 {
+        kx.max(ky)
+    } else {
+        kx.min(ky)
+    };
+    let (ox, oy) = ((f64::from(w) - fw * k) / 2.0, (f64::from(h) - fh * k) / 2.0);
+    let at = |v: i32, from: i32, o: f64| (o + f64::from(v - from) * k).round() as i32;
+    for p in &sp.parts {
+        let (x0, x1) = (at(p.x, frame.x, ox), at(p.right(), frame.x, ox));
+        let (y0, y1) = (at(p.y, frame.y, oy), at(p.bottom(), frame.y, oy));
+        if x1 > x0 && y1 > y0 {
+            let part = spanned(img, (x1 - x0) as u32, (y1 - y0) as u32, sp.whole, *p, bg);
+            out.blit_over(x0, y0, &part);
+        }
+    }
+    out
+}
+
 /// What the monitor shows for `s` with `want` the file it shows
 /// ([`monitor_file`]). With none, or while its decode is still running,
 /// or when it did not decode, that is the desktop colour alone (but see
 /// [`show`]). Once
 /// `picture` is `want`'s decode (the same file, however the config
 /// spells it), the picture is composed over the colour the way the
-/// desktop places it.
-pub fn screen(s: &Settings, want: &str, picture: Option<&Picture>) -> Screen {
+/// desktop places it, under Span over `spread`.
+pub fn screen(
+    s: &Settings,
+    want: &str,
+    picture: Option<&Picture>,
+    spread: Option<&Spread>,
+) -> Screen {
     let bg = crate::appearancepage::theme(s).colors.background;
     let (_, _, w, h) = MONITOR_SCREEN;
     match picture {
@@ -774,7 +856,10 @@ pub fn screen(s: &Settings, want: &str, picture: Option<&Picture>) -> Screen {
                 None => Position::parse(&s.wallpaper_position).unwrap_or_default(),
             };
             let scale = w as f32 / SCREEN_W * *source_w as f32 / c.width.max(1) as f32;
-            Screen::Picture(compose(c, w as u32, h as u32, position, bg, scale))
+            Screen::Picture(match spread.filter(|_| position == Position::Span) {
+                Some(sp) => spread_screen(c, w as u32, h as u32, sp, bg),
+                None => compose(c, w as u32, h as u32, position, bg, scale),
+            })
         }
         _ => Screen::Color(bg),
     }
@@ -793,8 +878,15 @@ pub fn next_decode(want: &str, shown: Option<&str>, busy: bool) -> Option<PathBu
 /// Put [`screen`] on the monitor, except that while a slideshow folder is
 /// listed or a picture decoded (`pending`) a picture already shown stays,
 /// so a pick goes from one picture straight to the next.
-pub fn show(form: &mut Form, s: &Settings, want: &str, picture: Option<&Picture>, pending: bool) {
-    let want = screen(s, want, picture);
+pub fn show(
+    form: &mut Form,
+    s: &Settings,
+    want: &str,
+    picture: Option<&Picture>,
+    spread: Option<&Spread>,
+    pending: bool,
+) {
+    let want = screen(s, want, picture, spread);
     if let Some(Control::Monitor(on)) = form.item_mut(MONITOR).map(|i| &mut i.control)
         && *on != want
         && !(pending && matches!(on, Screen::Picture(_)))
@@ -997,6 +1089,7 @@ mod tests {
         let monitors = ["DP-1", "HDMI-A-1"].map(|n| Monitor {
             name: n.into(),
             label: n.into(),
+            ..Monitor::default()
         });
         let s = Settings {
             desktops: 1,
@@ -1019,16 +1112,126 @@ mod tests {
         assert_eq!(f.combo_selected(POSITION), Some(span), "taken from all");
     }
 
+    /// Three 1920x1080 monitors side by side, the third off.
+    fn three_monitors() -> Vec<Monitor> {
+        ["DP-1", "DP-2", "DP-3"]
+            .into_iter()
+            .enumerate()
+            .map(|(i, n)| Monitor {
+                name: n.into(),
+                label: n.into(),
+                rect: match i {
+                    2 => Rect::default(),
+                    _ => Rect::new(1920 * i as i32, 0, 1920, 1080),
+                },
+            })
+            .collect()
+    }
+
+    #[test]
+    fn spread_takes_the_monitors_spanning_the_picture_shown() {
+        let monitors = three_monitors();
+        let mut s = Settings {
+            wallpaper: "/w/a.png".into(),
+            wallpaper_position: "span".into(),
+            ..Settings::default()
+        };
+        let (l, r) = (monitors[0].rect, monitors[1].rect);
+        let both = l.union(&r);
+        let one = |name: &str| Target::Monitor(name.into());
+        assert_eq!(
+            spread(&s, &Target::All, &monitors),
+            Some(Spread {
+                whole: both,
+                parts: vec![l, r]
+            }),
+            "every monitor on, the one off left out"
+        );
+        assert_eq!(
+            spread(&s, &one("DP-2"), &monitors),
+            Some(Spread {
+                whole: both,
+                parts: vec![r]
+            })
+        );
+        assert_eq!(spread(&s, &one("DP-3"), &monitors), None, "DP-3 is off");
+        s.output_wallpapers = vec![crate::model::OutputWallpaper {
+            name: "DP-2".into(),
+            wallpaper: "/w/b.png".into(),
+            position: String::new(),
+        }];
+        assert_eq!(
+            spread(&s, &Target::All, &monitors),
+            None,
+            "DP-1 spans alone: Fill"
+        );
+        assert_eq!(spread(&s, &one("DP-2"), &monitors), None);
+        s.output_wallpapers[0].wallpaper = String::new();
+        s.output_wallpapers[0].position = "fill".into();
+        assert_eq!(spread(&s, &one("DP-2"), &monitors), None, "DP-2 fills");
+        s.wallpaper_position = "fill".into();
+        assert_eq!(spread(&s, &Target::All, &monitors), None);
+    }
+
+    #[test]
+    fn a_spanned_picture_shows_each_monitor_its_part_and_all_of_them_together() {
+        let monitors = three_monitors();
+        let s = Settings {
+            wallpaper: "/w/a.png".into(),
+            wallpaper_position: "span".into(),
+            background: "#0000FF".into(),
+            ..Settings::default()
+        };
+        // The shape of the two monitors' box: red left, green right.
+        let mut pic = Canvas::new(64, 18);
+        pic.fill_rect(pic.bounds(), Color::rgb(0, 255, 0));
+        pic.fill_rect(Rect::new(0, 0, 32, 18), Color::rgb(255, 0, 0));
+        let pic = Picture {
+            path: "/w/a.png".into(),
+            canvas: Some(pic),
+            source_w: 64,
+        };
+        let (red, green, blue) = (0xFFFF_0000, 0xFF00_FF00, 0xFF00_00FF);
+        let shown = |t: &Target| {
+            let sp = spread(&s, t, &monitors);
+            match screen(&s, "/w/a.png", Some(&pic), sp.as_ref()) {
+                Screen::Picture(c) => c,
+                other => panic!("a picture, not {other:?}"),
+            }
+        };
+        let dp1 = shown(&Target::Monitor("DP-1".into()));
+        assert!(
+            dp1.pixels.iter().all(|&p| p == red),
+            "DP-1 shows the left half"
+        );
+        let dp2 = shown(&Target::Monitor("DP-2".into()));
+        assert!(
+            dp2.pixels.iter().all(|&p| p == green),
+            "DP-2 shows the right half"
+        );
+        // 3840x1080 fit into 152x112 is 152x42, rows 35 to 76, on the colour.
+        let all = shown(&Target::All);
+        let (_, _, w, _) = MONITOR_SCREEN;
+        assert_eq!(all.get(0, 34), blue, "the colour above the box");
+        assert_eq!(all.get(0, 35), red);
+        assert_eq!(all.get(w - 1, 76), green);
+        assert_eq!(all.get(w - 1, 77), blue, "and below it");
+        assert_eq!(all.get(75, 56), red, "the seam in the middle");
+        assert_eq!(all.get(76, 56), green);
+    }
+
     #[test]
     fn a_monitor_shows_its_own_picture_and_position_else_the_ones_for_all() {
         let monitors = vec![
             Monitor {
                 name: "DP-1".into(),
                 label: "1. DP-1".into(),
+                ..Monitor::default()
             },
             Monitor {
                 name: "HDMI-A-1".into(),
                 label: "2. Dell U2412M on HDMI-A-1".into(),
+                ..Monitor::default()
             },
         ];
         let mut s = Settings {
@@ -1131,10 +1334,12 @@ mod tests {
             Monitor {
                 name: "DP-1".into(),
                 label: "1. DP-1".into(),
+                ..Monitor::default()
             },
             Monitor {
                 name: "DP-2".into(),
                 label: "2. DP-2".into(),
+                ..Monitor::default()
             },
         ];
         let s = Settings {
