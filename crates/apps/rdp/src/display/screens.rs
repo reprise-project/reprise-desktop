@@ -182,6 +182,8 @@ pub(super) struct Joint {
     /// Counts the client's redraw requests, which each screen answers at once.
     pub(super) redraws: Arc<watch::Sender<u64>>,
     pub(super) seat: Arc<Mutex<Seat>>,
+    /// The widest and tallest pointer the client takes, set at each activation.
+    pub(super) max_pointer: Arc<AtomicUsize>,
 }
 
 impl Joint {
@@ -191,7 +193,13 @@ impl Joint {
             relaid: Arc::new(watch::Sender::new(0)),
             redraws: Arc::new(watch::Sender::new(0)),
             seat: Arc::default(),
+            max_pointer: Arc::new(AtomicUsize::new(super::ANY_CLIENT_POINTER)),
         }
+    }
+
+    /// The client takes pointers up to `size` pixels a side from this activation on.
+    pub(super) fn set_max_pointer(&self, size: u16) {
+        self.max_pointer.store(usize::from(size), Ordering::Relaxed);
     }
 
     /// The client asked for its picture again: every screen sends its last frame again, whole.
