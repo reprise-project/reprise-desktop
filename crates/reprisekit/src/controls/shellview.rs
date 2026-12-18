@@ -544,6 +544,19 @@ pub fn sample(mode: Mode, grouped: bool) -> ShellView {
     sv
 }
 
+/// The grouped [`sample`] in List and the rect it lays out in at `cm`'s text size: two rows
+/// to a column, room for a column and a half, scrolled to the end so "Files" starts half a
+/// column off the left edge. Used by `examples/gallery.rs` and the pins.
+pub fn scrolled_list_sample(cm: &ControlMetrics) -> (ShellView, Rect) {
+    let u = cm.text;
+    let pad = crate::classic::widgets::FIELD_PAD;
+    let w = 2 * pad + u.len(COL_W) * 3 / 2;
+    let h = 2 * pad + u.len(listview::GROUP_H) + 2 * list_cell(u).h + cm.scroll;
+    let mut sv = sample(Mode::List, true);
+    sv.left = i32::MAX;
+    (sv, Rect::new(0, 0, w, h))
+}
+
 /// Computer in `mode`: two hard disks and a stick with their [`Space`], then a CD drive with
 /// none, grouped as Explorer groups them, the stick selected. Used by `examples/gallery.rs` and
 /// the drive pins.

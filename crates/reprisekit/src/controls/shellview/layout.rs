@@ -205,7 +205,7 @@ pub(crate) fn layout_titled(
 /// List: a sunken field (`FIELD_PAD` inset, matching the frame `draw` puts
 /// round it) holding the columns, with a horizontal scrollbar along
 /// the bottom once they overflow, never a vertical one; a group's header spans the top of its
-/// columns. The three icon modes flow `grid` in the same field and take a vertical scrollbar
+/// columns, cut at `body`'s left edge so its title stays in view while any of them shows. The three icon modes flow `grid` in the same field and take a vertical scrollbar
 /// once the content overruns it, never a horizontal one. Details delegates to
 /// `listview::layout` and reports its rows as `cells`; `body` spans the header
 /// and rows together, so a cell's `y` sits the header height below `body.y`.
@@ -252,7 +252,8 @@ fn layout_in(sv: &ShellView, r: Rect, cm: &ControlMetrics, fitted: Option<Fitted
             let headers = (1..flow.starts.len())
                 .map(|k| {
                     let (a, b) = (flow.first_cols[k], flow.first_cols[k + 1]);
-                    Rect::new(col_x[a], body.y, col_x[b] - col_x[a], header_h)
+                    let x = col_x[a].max(body.x);
+                    Rect::new(x, body.y, (col_x[b] - x).max(0), header_h)
                 })
                 .collect();
             Layout {
