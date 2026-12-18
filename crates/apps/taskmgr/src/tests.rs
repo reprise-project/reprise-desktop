@@ -2741,6 +2741,33 @@ fn services_status_startup_and_group_show_every_value_whole_in_every_interface_a
     }
 }
 
+/// Titles twice as long stand in for a longer translation.
+#[test]
+fn services_titles_of_a_longer_language_show_whole_sorted_or_not_in_every_interface() {
+    reprisekit::pins::fonts();
+    for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
+        let mut ctx = themed_ctx(reprisekit::interfaces::theme_for(i));
+        let mut t = loaded(&mut ctx);
+        open(&mut t, &mut ctx, Page::Services);
+        list_services(&mut t, &mut ctx, service_rows(), true);
+        for col in &mut t.svc.list.view.columns {
+            col.title = format!("{0} {0}", col.title);
+        }
+        for k in 0..t.svc.cols.len() {
+            t.sort_services(k);
+            pages::follow_form(&mut t, &ctx);
+            let lay = t.svc.list.layout(pages::layout(&t, &ctx).svc_list, &ctx);
+            let (p, px) = (ctx.theme.paint(), ctx.theme.fonts.size_px);
+            let over = listview::header_overflows(&t.svc.list.view, &lay, &ctx.text, &p, px);
+            assert!(
+                over.is_empty(),
+                "{i:?} sorted by {:?}: every title fits: {over:?}",
+                t.svc.cols[k]
+            );
+        }
+    }
+}
+
 #[test]
 fn services_name_the_user_sized_keeps_its_width_through_rereads_and_resizes() {
     let mut ctx = ctx();
