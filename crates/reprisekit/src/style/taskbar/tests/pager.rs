@@ -108,6 +108,86 @@ fn glass_pager_pins() {
 }
 
 #[test]
+fn a_glass_pager_drop_target_takes_the_hot_tile_under_the_light_mark() {
+    use crate::taskbar::PagerMark;
+    for small in [false, true] {
+        let mut theme = theme_for(Interface::Glass);
+        if small {
+            theme.metrics.taskbar_height = crate::glass::SMALL_TASKBAR_HEIGHT;
+            theme.look =
+                crate::paint::Look::Styled(crate::glass::small_bar_style(&Default::default()));
+        }
+        let (drop, cells, _) =
+            pager_bar_with(&theme, PagerMark::Light, &[], |st| st.pager_drop = Some(2));
+        let (tile, _, _) = pager_bar(&theme, PagerMark::Tile, Some(2));
+        let (hover, _, _) = pager_bar(&theme, PagerMark::Light, Some(2));
+        let (rest, _, _) = pager_bar(&theme, PagerMark::Light, None);
+        let r = cells[2];
+        assert_eq!(
+            drop.copy_rect(r).pixels,
+            tile.copy_rect(r).pixels,
+            "small {small}: the drop target is the Tile mark's hot cell"
+        );
+        assert_ne!(
+            drop.copy_rect(r).pixels,
+            hover.copy_rect(r).pixels,
+            "small {small}: the drop target is not the hover look"
+        );
+        for i in [0, 1, 3] {
+            assert_eq!(
+                drop.copy_rect(cells[i]).pixels,
+                rest.copy_rect(cells[i]).pixels,
+                "small {small}: cell {i} stays at rest"
+            );
+        }
+    }
+}
+
+#[test]
+fn glass_pager_drop_pins() {
+    use crate::taskbar::PagerMark;
+    crate::pins::fonts();
+    let mut got = Vec::new();
+    for small in [false, true] {
+        for sc in [1, 2] {
+            let mut theme = theme_for(Interface::Glass);
+            if small {
+                crate::interfaces::small_bar(&mut theme, &Default::default());
+            }
+            let s = theme.look.style().unwrap();
+            let counts = TaskbarCounts {
+                pager: 4,
+                ..TaskbarCounts::default()
+            };
+            let mut layout =
+                TaskbarLayout::compute(&theme.metrics, &s.taskbar, 400, true, counts, 60);
+            layout.lay_tasks(
+                &theme.metrics,
+                &s.taskbar,
+                &[],
+                crate::taskbar::TaskRow::Icons,
+            );
+            let (theme, layout) = (theme.scaled(sc), layout.scaled(sc));
+            let text = TextRenderer::load(&theme.fonts);
+            let start = TextRenderer::load(&s.start_text.font());
+            let mut st = state_with_tasks(&[]);
+            st.pager = vec![crate::taskbar::PagerButton::default(); 4];
+            st.pager[1].current = true;
+            st.pager_drop = Some(2);
+            st.pager_mark = PagerMark::Light;
+            let mut c = Canvas::new(layout.width as u32, layout.height as u32);
+            draw_taskbar(&mut c, s, &theme, &text, &start, &layout, &st);
+            let bar = if small { 30 } else { 40 };
+            got.push((
+                format!("{bar} px bar s{sc}"),
+                crate::pins::fnv(&c.copy_rect(layout.pager[2])),
+            ));
+        }
+    }
+    crate::pins::check("glass/pager-drop", &got);
+}
+
+#[test]
 fn a_glass_pager_tile_is_short_and_centred() {
     use crate::taskbar::PagerMark;
     for (small, top, h) in [(false, 8, 24), (true, 5, 20)] {

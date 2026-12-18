@@ -76,6 +76,7 @@ pub fn draw(c: &mut Canvas, theme: &Theme, text: &TextRenderer, r: Rect) {
         quick_more: Default::default(),
         pager: vec![],
         pager_hot: None,
+        pager_drop: None,
         pager_mark: Default::default(),
         task_hot: Some(2),
         task_pressed: None,
