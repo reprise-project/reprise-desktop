@@ -277,7 +277,8 @@ fn pattern(q: &Query) -> Pattern {
         let f = fold(w);
         let letters: Vec<char> = f.chars().collect();
         f == w.to_lowercase()
-            && !letters.iter().any(|c| folds().letters.contains_key(c))
+            && !(letters.iter())
+                .any(|&c| folds().letters.contains_key(&c) || own_letter_parts(c).is_some())
             && (0..letters.len()).all(|i| runs_at(&letters, i).next().is_none())
     };
     match q.filter.case_sensitive || words.clone().all(plain) {
@@ -337,17 +338,20 @@ fn runs_at(word: &[char], i: usize) -> impl Iterator<Item = (usize, &'static str
         .map(|(run, letters)| (run.len(), letters.as_str()))
 }
 
-/// A char of a [`word_regex`]: the char or any other folded to it, then any accents. A Cyrillic
-/// letter of its own (й) also matches its decomposed spelling.
+/// A char of a [`word_regex`]: it or any char folded to it, then accents. A letter of its own
+/// (й, ガ) also matches base then mark, each as any char folded to them (ｶﾞ).
 fn letter_regex(c: char) -> String {
     let mut escaped = Vec::new();
     regex_escape(&mut escaped, c.encode_utf8(&mut [0; 4]).as_bytes());
     let escaped = String::from_utf8(escaped).expect("escaping adds only ASCII");
-    let others = folds().letters.get(&c).map_or("", String::as_str);
+    let others = |c: char| folds().letters.get(&c).map_or("", String::as_str);
     if let Some((base, mark)) = own_letter_parts(c) {
-        let spelled: String = (std::iter::once(base).chain(base.to_uppercase())).collect();
-        return format!("([{c}{others}]|[{spelled}]{mark}){DECOMPOSED_ACCENTS}");
+        let (c_others, base_others, mark_others) = (others(c), others(base), others(mark));
+        return format!(
+            "([{c}{c_others}]|[{base}{base_others}][{mark}{mark_others}]){DECOMPOSED_ACCENTS}"
+        );
     }
+    let others = others(c);
     if others.is_empty() {
         return escaped;
     }
@@ -1469,6 +1473,37 @@ u@h:/ /home/u nfs rw 0 0
         for name in ["йод.txt", "и\u{306}од.txt"] {
             assert!(!found("иод", name), "иод finds no {name:?}");
         }
+    }
+
+    #[test]
+    fn kana_with_a_voicing_mark_is_found_written_half_width_or_whole() {
+        let found = |text: &str, name: &str| {
+            let query = Query {
+                text: text.into(),
+                ..q("/home/u", None)
+            };
+            let (fd, plocate, _) = patterns(text);
+            let matches = |re: &str| regex::Regex::new(re).unwrap().is_match(name);
+            matches(&fd) && matches(&plocate) && keep(&query, &Path::new("/home/u").join(name))
+        };
+        let names = [
+            "ガイド.txt",
+            "ｶﾞｲﾄﾞ.txt",
+            "カ\u{3099}イト\u{3099}.txt",
+            "ｶ\u{3099}ｲﾄ\u{3099}.txt",
+        ];
+        for text in ["ガイド", "ｶﾞｲﾄﾞ", "カ\u{3099}イト\u{3099}"] {
+            for name in names {
+                assert!(found(text, name), "{text:?} finds {name:?}");
+            }
+        }
+        for text in ["パン", "ﾊﾟﾝ"] {
+            for name in ["パン.txt", "ﾊﾟﾝ.txt"] {
+                assert!(found(text, name), "{text:?} finds {name:?}");
+            }
+        }
+        assert!(!found("カイド", "ｶﾞｲﾄﾞ.txt"));
+        assert!(!found("ハン", "ﾊﾟﾝ.txt"));
     }
 
     #[test]
