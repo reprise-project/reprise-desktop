@@ -3213,7 +3213,8 @@ fn every_scrolling_mode_shows_its_first_entry_without_a_bar_once_a_scrolled_view
     }
 }
 
-/// The grouped sample in Details, Icons, Tiles and List, per interface at scale 1 and 2.
+/// The grouped sample in Details, Icons, Tiles and List, then scrolled sideways in List, per
+/// interface at scale 1 and 2.
 #[test]
 fn grouped_views_pin_in_each_interface() {
     use crate::interface::Interface;
@@ -3224,9 +3225,16 @@ fn grouped_views_pin_in_each_interface() {
         let text = TextRenderer::load(&theme.fonts);
         let px = theme.fonts.size_px;
         let cm = theme.controls();
-        for mode in [Mode::Details, Mode::Icons, Mode::Tiles, Mode::List] {
-            let sv = sample(mode, true);
-            let r = Rect::new(0, 0, 420, 240);
+        let views = [Mode::Details, Mode::Icons, Mode::Tiles, Mode::List].map(|mode| {
+            (
+                format!("{mode:?}"),
+                sample(mode, true),
+                Rect::new(0, 0, 420, 240),
+            )
+        });
+        let (scrolled, scrolled_r) = scrolled_list_sample(&cm);
+        let scrolled = ("List scrolled".to_string(), scrolled, scrolled_r);
+        for (name, sv, r) in views.into_iter().chain([scrolled]) {
             let lay = layout(&sv, r, &cm);
             for s in [1, 2] {
                 theme.scale = s;
@@ -3240,7 +3248,7 @@ fn grouped_views_pin_in_each_interface() {
                     None,
                     px * s as u32,
                 );
-                got.push((format!("{look:?} {mode:?} {s}"), fnv(&c)));
+                got.push((format!("{look:?} {name} {s}"), fnv(&c)));
             }
         }
     }
@@ -3459,6 +3467,49 @@ fn a_group_title_widens_its_last_column_until_it_fits() {
     assert_eq!(
         titled.cells[0].width, plain.cells[0].width,
         "A's first column keeps its width"
+    );
+}
+
+#[test]
+fn a_scrolled_list_keeps_a_group_title_at_the_left_edge() {
+    use crate::access::{ROOT, Tree};
+    let cm = ControlMetrics::CLASSIC;
+    let (sv, r) = scrolled_list_sample(&cm);
+    let lay = layout(&sv, r, &cm);
+    let (files, body) = (lay.headers[1], lay.body);
+    assert!(
+        lay.cells[2].x < body.x && lay.cells[2].right() > body.x,
+        "Files' first column is half off the left edge"
+    );
+    assert_eq!(
+        (files.x, files.right()),
+        (body.x, lay.cells[5].right()),
+        "Files' heading runs from the left edge to the end of its columns"
+    );
+    assert!(
+        lay.headers[0].is_empty(),
+        "Folders' heading leaves with its column"
+    );
+    assert_eq!(hit(&sv, &lay, body.x + 20, files.y + 5), Hit::Background);
+
+    let (text, px) = rend();
+    let cs = ColorScheme::default();
+    let mut c = Canvas::new(r.width as u32, r.height as u32);
+    draw(&mut c, &text, &classic_paint(&cs, 1), &sv, &lay, None, px);
+    let x0 = body.x + listview::GROUP_TEXT_X;
+    let ink = (x0..x0 + 8)
+        .flat_map(|x| (files.y..files.y + 16).map(move |y| (x, y)))
+        .any(|(x, y)| c.get(x, y) == cs.window_text.argb());
+    assert!(ink, "the title's first letter sits at the left edge");
+
+    let mut tree = Tree::window("", (r.width, r.height));
+    access(&sv, &lay, &text, px, &mut tree, ROOT, "view", "Folder");
+    let group = tree.find(Role::Group, "Files").expect("the Files group");
+    let top = tree.get(group).unwrap().bounds().expect("bounds").y0;
+    assert_eq!(
+        top,
+        f64::from(files.y),
+        "the Files group takes in its heading"
     );
 }
 

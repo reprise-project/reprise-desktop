@@ -599,7 +599,8 @@ pub fn render_drives(scale: i32) -> Canvas {
     out
 }
 
-/// A folder shown in groups: Details, Icons, Tiles and List down, a column per interface.
+/// A folder shown in groups: Details, Icons, Tiles and List down, then List scrolled sideways, a
+/// column per interface.
 pub fn render_grouped_views(scale: i32) -> Canvas {
     let (w, h) = (420, 240);
     let looks = [Interface::Classic, Interface::Blue, Interface::Glass];
@@ -609,18 +610,20 @@ pub fn render_grouped_views(scale: i32) -> Canvas {
         shellview::Mode::Tiles,
         shellview::Mode::List,
     ];
+    let rows = modes.len() as i32 + 1;
     let mut out = Canvas::new(
         ((w + 8) * looks.len() as i32 * scale) as u32,
-        ((h + 8) * modes.len() as i32 * scale) as u32,
+        ((h + 8) * rows * scale) as u32,
     );
     for (col, look) in looks.into_iter().enumerate() {
         let base = interfaces::theme_for(look);
         let theme = base.scaled(scale);
         let text = TextRenderer::load(&theme.fonts);
-        for (row, mode) in modes.into_iter().enumerate() {
-            let sv = shellview::sample(mode, true);
-            let lay = shellview::layout(&sv, Rect::new(0, 0, w, h), &base.controls());
-            let mut c = Canvas::new((w * scale) as u32, (h * scale) as u32);
+        let views = modes.map(|mode| (shellview::sample(mode, true), Rect::new(0, 0, w, h)));
+        let scrolled = shellview::scrolled_list_sample(&base.controls());
+        for (row, (sv, r)) in views.into_iter().chain([scrolled]).enumerate() {
+            let lay = shellview::layout(&sv, r, &base.controls());
+            let mut c = Canvas::new((r.width * scale) as u32, (r.height * scale) as u32);
             let px = theme.fonts.size_px;
             shellview::draw(&mut c, &text, &theme.paint(), &sv, &lay, None, px);
             out.blit_canvas(
