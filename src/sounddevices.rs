@@ -67,10 +67,13 @@ impl SoundDevices {
         })
     }
 
-    /// The default input's monitor id and mute while it is a sink's monitor, which the mic mute key
-    /// sets instead of the sink's own mute.
-    pub fn input_monitor(&self) -> Option<(u32, bool)> {
-        self.input_monitor
+    /// The mic mute key's write while the default input is a sink's monitor: its id and the mute to
+    /// set instead of the sink's own. The mute flips here, so a second press before PipeWire's
+    /// `Props` echo unmutes.
+    pub fn toggle_input_monitor(&mut self) -> Option<(u32, bool)> {
+        let (id, muted) = self.input_monitor.as_mut()?;
+        *muted = !*muted;
+        Some((*id, *muted))
     }
 
     /// `r` naming the device it is about, when it names none yet.
@@ -664,12 +667,15 @@ mod tests {
             device: Some("Monitor of Speakers".into()),
         };
         assert_eq!(f.devices.named(mic), named);
+        let monitor = repriseaudio::monitor_id(5);
+        assert_eq!(f.devices.toggle_input_monitor(), Some((monitor, false)));
         assert_eq!(
-            f.devices.input_monitor(),
-            Some((repriseaudio::monitor_id(5), true))
+            f.devices.toggle_input_monitor(),
+            Some((monitor, true)),
+            "a second press before the echo mutes again"
         );
         f.take(0, &self::snap("bluez_output.headset", "mic"));
-        assert_eq!(f.devices.input_monitor(), None);
+        assert_eq!(f.devices.toggle_input_monitor(), None);
     }
 
     #[test]

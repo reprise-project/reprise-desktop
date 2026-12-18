@@ -1209,11 +1209,12 @@ pub fn set_levels(snap: &Snapshot, id: u32, levels: &[f64]) -> bool {
 }
 
 /// Every channel of `id` at `v` through `wpctl`, for a node whose channels are not known. A
-/// monitor's are always known when it has a volume: one without has nothing to set.
+/// monitor's are always known when it has a volume: one without (its sink's `Props` lack
+/// `monitorVolumes`, or it left the snapshot) has nothing to set, which is no failure.
 fn set_flat(id: u32, v: f64) -> bool {
     if monitored_sink(id).is_some() {
         warn!("monitor {id:#x} has no channel volumes to set");
-        return false;
+        return true;
     }
     writer().send(
         Key::Volume(id),
@@ -1226,7 +1227,12 @@ fn set_flat(id: u32, v: f64) -> bool {
 /// Without `pw-cli` every channel gets the loudest level through `wpctl`, which cannot reach a
 /// monitor's.
 fn write_levels(id: u32, route: Option<Route>, levels: &[f64]) -> bool {
-    if !installed(PW_CLI) {
+    write_levels_with(installed(PW_CLI), id, route, levels)
+}
+
+/// [`write_levels`] with whether `pw-cli` is installed.
+fn write_levels_with(pw_cli: bool, id: u32, route: Option<Route>, levels: &[f64]) -> bool {
+    if !pw_cli {
         return monitored_sink(id).is_none()
             && set_flat(id, levels.iter().copied().fold(0.0, f64::max));
     }
@@ -2298,6 +2304,19 @@ mod tests {
         assert_eq!(
             mute_command(6, false),
             (WPCTL, vec!["set-mute".into(), "6".into(), "0".into()])
+        );
+    }
+
+    #[test]
+    fn a_monitor_without_channels_sets_nothing_and_one_without_pw_cli_is_refused() {
+        let monitor = monitor_id(6);
+        assert!(
+            set_volume(&Snapshot::default(), monitor, 0.5),
+            "a monitor no snapshot lists has nothing to set"
+        );
+        assert!(
+            !write_levels_with(false, monitor, None, &[0.5, 0.5]),
+            "only pw-cli reaches a monitor's volumes"
         );
     }
 
