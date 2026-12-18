@@ -1505,7 +1505,7 @@ impl Explorer {
             sort_cols: self.sort_cols(),
             groups: match self.listed_groups {
                 true => (true, false),
-                false => (self.shows_groups(), self.sv.mode != shellview::Mode::List),
+                false => (self.shows_groups(), true),
             },
             selection: self.sv.selection.len(),
             shell_rows: (self.sv.selection.set.iter())
@@ -3577,10 +3577,9 @@ impl Explorer {
         self.reselect(&chosen, focused);
     }
 
-    /// Show in Groups is on and applies: the listing brings no groups of its own, and the view
-    /// isn't List, which draws no headers.
+    /// Show in Groups is on and applies: the listing brings no groups of its own.
     fn shows_groups(&self) -> bool {
-        self.settings.groups && !self.listed_groups && self.sv.mode != shellview::Mode::List
+        self.settings.groups && !self.listed_groups
     }
 
     fn index_items(&mut self) {

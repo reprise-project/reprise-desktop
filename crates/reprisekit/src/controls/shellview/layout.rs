@@ -15,43 +15,98 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
-/// Each List column's widest name for a number of rows down a column.
-type Widest<'a> = &'a dyn Fn(usize) -> Rc<[i32]>;
+/// Each List column's widest name for a number of rows down a column, given where each run of
+/// columns starts ([`run_starts`]).
+type Widest<'a> = &'a dyn Fn(usize, &[usize]) -> Rc<[i32]>;
 
-/// The widest of `widths` (the entries' name widths in order) in each column of `rows`.
-fn column_widest(widths: &[i32], rows: usize) -> Rc<[i32]> {
-    (widths.chunks(rows))
+/// What List's columns are fitted to: [`Widest`], and each group title's width in bold.
+#[derive(Clone, Copy)]
+struct Fitted<'a> {
+    widest: Widest<'a>,
+    titles: &'a [i32],
+}
+
+/// Where List starts a new column: entry 0, then each group's first entry. Run `k` covers
+/// `starts[k]` up to the next start; group `k` heads run `k + 1`.
+fn run_starts(sv: &ShellView) -> Vec<usize> {
+    let n = sv.entries.len();
+    std::iter::once(0)
+        .chain(sv.groups.iter().map(|g| g.first.min(n)))
+        .collect()
+}
+
+/// Each run's entries as a range, `n` entries in all.
+fn runs(starts: &[usize], n: usize) -> impl Iterator<Item = std::ops::Range<usize>> + '_ {
+    let ends = starts.iter().skip(1).copied().chain([n]);
+    starts.iter().zip(ends).map(|(&a, b)| a..b.max(a))
+}
+
+/// The widest of `widths` (the entries' name widths in order) in each column of `rows`, each run
+/// of `starts` starting a new column.
+fn column_widest(widths: &[i32], rows: usize, starts: &[usize]) -> Rc<[i32]> {
+    (runs(starts, widths.len()))
+        .flat_map(|run| widths[run].chunks(rows))
         .map(|col| col.iter().copied().max().unwrap_or(0))
         .collect()
 }
 
-/// List's rows in `body`: the area under its top margin, the rows down a column there, and each
-/// column's width. A column is as wide as its widest name past the icon, plus [`LIST_COL_GAP`],
-/// held to half of `body` (never under [`COL_W`]); with no `widest` each column takes [`COL_W`].
-fn list_flow(
-    sv: &ShellView,
-    body: Rect,
-    u: TextUnits,
-    widest: Option<Widest>,
-) -> (Rect, usize, Vec<i32>) {
+/// List's flow in a body: where the rows go, the rows down a column there, each column's width,
+/// and each run's first column (one more, closing the last).
+struct ListFlow {
+    area: Rect,
+    rows: usize,
+    widths: Vec<i32>,
+    starts: Vec<usize>,
+    first_cols: Vec<usize>,
+}
+
+/// List's flow in `body`: each group starts a column under the [`listview::GROUP_H`] heading band,
+/// and a group's last column widens until its title fits (the module header has the widths).
+fn list_flow(sv: &ShellView, body: Rect, u: TextUnits, fitted: Option<Fitted>) -> ListFlow {
+    let head = match sv.groups.is_empty() {
+        true => LIST_TOP,
+        false => u.len(listview::GROUP_H),
+    };
     let area = Rect::new(
         body.x,
-        body.y + LIST_TOP,
+        body.y + head,
         body.width,
-        (body.height - LIST_TOP).max(0),
+        (body.height - head).max(0),
     );
     let rows = iconview::rows_per_column(list_cell(u), area);
-    let n = sv.entries.len();
+    let starts = run_starts(sv);
+    let mut first_cols = vec![0];
+    for run in runs(&starts, sv.entries.len()) {
+        first_cols.push(first_cols.last().unwrap() + run.len().div_ceil(rows));
+    }
     let fixed = u.len(COL_W);
-    let widths = match widest {
-        Some(widest) => {
+    let widths = match fitted {
+        Some(Fitted { widest, titles }) => {
             let cap = (body.width / 2).max(fixed);
-            let lead = u.len(ICON_PX) + listview::NAME_GAP + u.len(LIST_COL_GAP);
-            (widest(rows).iter()).map(|w| (lead + w).min(cap)).collect()
+            let gap = u.len(LIST_COL_GAP);
+            let lead = u.len(ICON_PX) + listview::NAME_GAP + gap;
+            let mut widths: Vec<i32> = (widest(rows, &starts).iter())
+                .map(|w| (lead + w).min(cap))
+                .collect();
+            for (g, title) in titles.iter().enumerate() {
+                let cols = first_cols[g + 1]..first_cols[g + 2];
+                let need = (listview::GROUP_TEXT_X + title + gap).min(cap);
+                let have: i32 = widths[cols.clone()].iter().sum();
+                if let Some(last) = cols.last() {
+                    widths[last] += (need - have).max(0);
+                }
+            }
+            widths
         }
-        None => vec![fixed; n.div_ceil(rows)],
+        None => vec![fixed; *first_cols.last().unwrap()],
     };
-    (area, rows, widths)
+    ListFlow {
+        area,
+        rows,
+        widths,
+        starts,
+        first_cols,
+    }
 }
 
 /// Entry `i`'s label rect, for the rename box and click tests against the
@@ -120,28 +175,52 @@ pub fn layout(sv: &ShellView, r: Rect, cm: &ControlMetrics) -> Layout {
 /// [`layout`] with List's columns fitted to `names`, the entries' name widths in order.
 #[cfg(test)]
 pub(crate) fn layout_with(sv: &ShellView, r: Rect, cm: &ControlMetrics, names: &[i32]) -> Layout {
-    layout_in(sv, r, cm, Some(&|rows| column_widest(names, rows)))
+    layout_titled(sv, r, cm, names, &[])
 }
 
-/// `sv`'s layout in `r`, List's columns fitted to `widest`. Measures nothing:
+/// [`layout_with`] with each group title `titles` wide.
+#[cfg(test)]
+pub(crate) fn layout_titled(
+    sv: &ShellView,
+    r: Rect,
+    cm: &ControlMetrics,
+    names: &[i32],
+    titles: &[i32],
+) -> Layout {
+    let widest = |rows, starts: &[usize]| column_widest(names, rows, starts);
+    layout_in(
+        sv,
+        r,
+        cm,
+        Some(Fitted {
+            widest: &widest,
+            titles,
+        }),
+    )
+}
+
+/// `sv`'s layout in `r`, List's columns fitted to `fitted`. Measures nothing:
 /// the other modes' cells are a fixed pitch at the text size, and label rects come from
 /// `label_rect` on demand.
 /// List: a sunken field (`FIELD_PAD` inset, matching the frame `draw` puts
 /// round it) holding the columns, with a horizontal scrollbar along
-/// the bottom once they overflow, never a vertical one. The three icon
-/// modes flow `grid` in the same field and take a vertical scrollbar once the
-/// content overruns it, never a horizontal one. Details delegates to
+/// the bottom once they overflow, never a vertical one; a group's header spans the top of its
+/// columns. The three icon modes flow `grid` in the same field and take a vertical scrollbar
+/// once the content overruns it, never a horizontal one. Details delegates to
 /// `listview::layout` and reports its rows as `cells`; `body` spans the header
 /// and rows together, so a cell's `y` sits the header height below `body.y`.
-fn layout_in(sv: &ShellView, r: Rect, cm: &ControlMetrics, widest: Option<Widest>) -> Layout {
+fn layout_in(sv: &ShellView, r: Rect, cm: &ControlMetrics, fitted: Option<Fitted>) -> Layout {
     #[cfg(test)]
     LAYOUTS.set(LAYOUTS.get() + 1);
     let frame = r;
     match sv.mode {
         Mode::List => {
             let sunken = frame.inset(FIELD_PAD);
-            let (_, _, widths) = list_flow(sv, sunken, cm.text, widest);
-            let overflows = widths.iter().sum::<i32>() > sunken.width;
+            let overflows = list_flow(sv, sunken, cm.text, fitted)
+                .widths
+                .iter()
+                .sum::<i32>()
+                > sunken.width;
             let (body, hscroll) = if overflows {
                 let h = (sunken.height - cm.scroll).max(0);
                 let bar = Rect::new(sunken.x, sunken.y + h, sunken.width, cm.scroll);
@@ -150,27 +229,37 @@ fn layout_in(sv: &ShellView, r: Rect, cm: &ControlMetrics, widest: Option<Widest
                 (sunken, None)
             };
             // The bar's height comes off the rows, which can push entries into another column: the range is the columns `body` holds.
-            let (area, rows, widths) = list_flow(sv, body, cm.text, widest);
-            let content_w = widths.iter().sum();
+            let flow = list_flow(sv, body, cm.text, fitted);
+            let content_w = flow.widths.iter().sum();
             let left = scrollbar::held(sv.left, body.width, content_w);
             let row_h = list_cell(cm.text).h;
-            let mut col_x = Vec::with_capacity(widths.len());
-            let mut x = area.x - left;
-            for w in &widths {
+            let mut col_x = Vec::with_capacity(flow.widths.len() + 1);
+            let mut x = flow.area.x - left;
+            for w in &flow.widths {
                 col_x.push(x);
                 x += w;
             }
-            let cells: Vec<Rect> = (0..sv.entries.len())
-                .map(|i| {
-                    let (col, row) = (i / rows, i % rows);
-                    Rect::new(col_x[col], area.y + row as i32 * row_h, widths[col], row_h)
+            col_x.push(x);
+            let mut cells = Vec::with_capacity(sv.entries.len());
+            for (k, run) in runs(&flow.starts, sv.entries.len()).enumerate() {
+                for (j, _) in run.enumerate() {
+                    let (col, row) = (flow.first_cols[k] + j / flow.rows, j % flow.rows);
+                    let y = flow.area.y + row as i32 * row_h;
+                    cells.push(Rect::new(col_x[col], y, flow.widths[col], row_h));
+                }
+            }
+            let header_h = flow.area.y - body.y;
+            let headers = (1..flow.starts.len())
+                .map(|k| {
+                    let (a, b) = (flow.first_cols[k], flow.first_cols[k + 1]);
+                    Rect::new(col_x[a], body.y, col_x[b] - col_x[a], header_h)
                 })
                 .collect();
             Layout {
                 frame,
                 body,
                 cells,
-                headers: Vec::new(),
+                headers,
                 hscroll,
                 vscroll: None,
                 content: (content_w, body.height),
@@ -273,10 +362,17 @@ struct Fit {
     order: Vec<i32>,
     /// Moves on with `order`, for the layout key.
     serial: u64,
-    /// [`column_widest`] of `order` for the last two rows per column asked: a layout asks for
-    /// the field's rows and, under a scrollbar, one fewer.
-    widest: RefCell<Vec<(usize, Rc<[i32]>)>>,
+    /// [`column_widest`] of `order` for the last two rows per column and run starts asked: a
+    /// layout asks for the field's rows and, under a scrollbar, one fewer.
+    widest: RefCell<Vec<(WidestKey, Rc<[i32]>)>>,
+    /// [`Fit::titles`]' last answer: the group titles and their bold widths.
+    titled: RefCell<Option<Titled>>,
 }
+
+/// The rows per column and run starts a [`Fit::widest`] answer was asked for.
+type WidestKey = (usize, Vec<usize>);
+/// Group titles and their widths in bold.
+type Titled = (Vec<String>, Rc<[i32]>);
 
 #[derive(Clone)]
 struct Measurer(Rc<TextRenderer>);
@@ -329,16 +425,35 @@ impl Fit {
         (sv.entries.iter().zip(&self.order)).all(|(e, w)| self.known.get(&e.name) == Some(w))
     }
 
-    fn widest(&self, rows: usize) -> Rc<[i32]> {
+    fn widest(&self, rows: usize, starts: &[usize]) -> Rc<[i32]> {
         let mut held = self.widest.borrow_mut();
-        if let Some((_, w)) = held.iter().find(|(r, _)| *r == rows) {
+        if let Some((_, w)) = (held.iter()).find(|((r, st), _)| *r == rows && st == starts) {
             return Rc::clone(w);
         }
-        let w = column_widest(&self.order, rows);
+        let w = column_widest(&self.order, rows, starts);
         if held.len() == 2 {
             held.remove(0);
         }
-        held.push((rows, Rc::clone(&w)));
+        held.push(((rows, starts.to_vec()), Rc::clone(&w)));
+        w
+    }
+
+    /// Each of `groups`' titles measured in bold under the face, or none before a face is set.
+    fn titles(&self, groups: &[Group]) -> Rc<[i32]> {
+        let (Some((_, px)), Some(Measurer(text))) = (&self.face, &self.measurer) else {
+            return Rc::from([]);
+        };
+        let mut held = self.titled.borrow_mut();
+        if let Some((titles, w)) = held.as_ref()
+            && titles.iter().eq(groups.iter().map(|g| &g.title))
+        {
+            return Rc::clone(w);
+        }
+        let w: Rc<[i32]> = (groups.iter())
+            .map(|g| text.measure(&g.title, true, *px))
+            .collect();
+        let titles = groups.iter().map(|g| g.title.clone()).collect();
+        *held = Some((titles, Rc::clone(&w)));
         w
     }
 }
@@ -431,8 +546,16 @@ impl LayoutCache {
         {
             return Rc::clone(lay);
         }
-        let widest = |rows| fit.widest(rows);
-        let lay = Rc::new(layout_in(sv, r, cm, fitted.then_some(&widest as Widest)));
+        let widest = |rows, starts: &[usize]| fit.widest(rows, starts);
+        let titles = match fitted {
+            true => fit.titles(&sv.groups),
+            false => Rc::from([]),
+        };
+        let fitted = fitted.then_some(Fitted {
+            widest: &widest,
+            titles: &titles,
+        });
+        let lay = Rc::new(layout_in(sv, r, cm, fitted));
         *slot = Some((LayoutKey::of(sv, r, cm, serial), Rc::clone(&lay)));
         lay
     }

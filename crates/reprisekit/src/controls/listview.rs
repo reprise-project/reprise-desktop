@@ -95,7 +95,7 @@ pub(crate) const EDIT_H: i32 = ROW_H;
 pub(crate) const EDIT_INSET: i32 = 2;
 
 /// A group header's title inset from the body's left edge; bold, `window_text`.
-const GROUP_TEXT_X: i32 = 14;
+pub(crate) const GROUP_TEXT_X: i32 = 14;
 /// Px the title sits below a centred line in its band.
 const GROUP_TEXT_DY: i32 = 1;
 /// The group rule's left colour outside High Contrast; fades linearly to the window colour over
@@ -1574,37 +1574,13 @@ fn draw_rows<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>, G: AsRef<[Group]
     }
     let row_h = lay.row_h() * s;
     let icon_w = lv.rows.icon_slot(lay.text);
-    let title_h = lay.text.len(GROUP_TITLE_H);
-    let rule = GroupRule {
-        y: title_h - 1,
-        ..list_rule(cs)
-    };
-    // A look with pane faces heads a group as a shell window's grid does; its groups never fold,
-    // so the heading has no triangle.
-    let panes = p.look.style().and_then(|st| st.panes);
     for (slot, at) in lv.slots_at(lv.top_in(lay), lay.text).take(lay.rows) {
         let y = body.y + at * s;
         let i = match slot {
             Slot::Header(g) => {
                 let r = Rect::new(body.x, y, body.width, lay.group_h() * s);
-                let title_box = (GROUP_TEXT_DY * s, title_h * s);
                 let title = &lv.groups.as_ref()[g].title;
-                match &panes {
-                    Some(panes) => crate::controls::shellgrid::draw_heading(
-                        c, text, p, panes, r, title, title_box, false, px,
-                    ),
-                    None => draw_group_header(
-                        c,
-                        text,
-                        cs.window_text,
-                        r,
-                        title,
-                        title_box,
-                        &rule,
-                        px,
-                        s,
-                    ),
-                }
+                draw_list_heading(c, text, p, r, title, lay.text, px);
                 continue;
             }
             Slot::Row(i) => i,
@@ -1779,6 +1755,34 @@ pub(crate) fn list_rule(cs: &ColorScheme) -> GroupRule {
         to: cs.window,
         width: GROUP_LINE_W,
         y: GROUP_RULE_Y,
+    }
+}
+
+/// A list's group heading in the already-scaled `r`: the look's pane heading without a triangle
+/// (a list's groups never fold), else the bold title over [`list_rule`].
+pub(crate) fn draw_list_heading(
+    c: &mut Canvas,
+    text: &TextRenderer,
+    p: &Paint,
+    r: Rect,
+    title: &str,
+    u: TextUnits,
+    px: u32,
+) {
+    let s = p.s;
+    let title_h = u.len(GROUP_TITLE_H);
+    let title_box = (GROUP_TEXT_DY * s, title_h * s);
+    match p.look.style().and_then(|st| st.panes) {
+        Some(panes) => crate::controls::shellgrid::draw_heading(
+            c, text, p, &panes, r, title, title_box, false, px,
+        ),
+        None => {
+            let rule = GroupRule {
+                y: title_h - 1,
+                ..list_rule(p.cs)
+            };
+            draw_group_header(c, text, p.cs.window_text, r, title, title_box, &rule, px, s);
+        }
     }
 }
 

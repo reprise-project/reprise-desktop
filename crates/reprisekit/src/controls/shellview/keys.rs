@@ -3,10 +3,12 @@ use super::scroll::ensure_visible;
 use super::{Layout, Mode, ShellView};
 use crate::controls::iconview::{self, IconMove};
 use crate::pointer::Axis;
+use crate::raster::Rect;
 use crate::selection::Mods;
 
 /// Move the focus by `dir` (`iconview::move_selection`'s rule: the nearest
-/// cell in a 90-degree cone; `iconview::move_page` over `lay.body` for Page Up/Down),
+/// cell in a 90-degree cone; List's Left/Right a column, `list_across`; `iconview::move_page`
+/// over `lay.body` for Page Up/Down),
 /// let `mods` decide the selection, then scroll it into view; `true` when the focus or
 /// the selection moved. Details uses `details_step`.
 /// With nothing selected, a plain arrow selects a focus not yet drawn or placed by the list.
@@ -39,6 +41,9 @@ pub fn step(sv: &mut ShellView, dir: IconMove, lay: &Layout, mods: Mods) -> bool
             };
             iconview::move_page(focus, &lay.cells, dir == IconMove::PageDown, page, axis)
         }
+        IconMove::Left | IconMove::Right if sv.mode == Mode::List => {
+            list_across(focus, &lay.cells, dir == IconMove::Right)
+        }
         _ => iconview::move_selection(focus, &lay.cells, dir),
     };
     // An arrow that finds no cell past an unselected focus selects the focus, as Details does.
@@ -51,6 +56,17 @@ pub fn step(sv: &mut ShellView, dir: IconMove, lay: &Layout, mods: Mods) -> bool
     sv.focus_ring = true;
     ensure_visible(sv, to, lay);
     true
+}
+
+/// List's Left and Right: the next column's nearest row, as a short last column of a group can
+/// end above the focus; the focus stays with no column that way.
+fn list_across(focus: Option<usize>, cells: &[Rect], right: bool) -> Option<usize> {
+    let from = focus.and_then(|i| cells.get(i));
+    let ahead = |c: &Rect, f: &Rect| if right { c.x > f.x } else { c.x < f.x };
+    if from.is_some_and(|f| !cells.iter().any(|c| ahead(c, f))) {
+        return focus;
+    }
+    iconview::move_page(focus, cells, right, 0, Axis::Horizontal)
 }
 
 /// Details' arm of `step`: Up/Down move a row, Page Up/Down as many rows as show, Home/End

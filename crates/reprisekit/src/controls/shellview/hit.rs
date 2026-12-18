@@ -7,8 +7,8 @@ use crate::controls::listview;
 use crate::text::TextRenderer;
 
 /// What's under `(x, y)`. Details delegates to the transient `ListView`'s
-/// `hit`, translating `Hit::Row` to `Hit::Entry`. The icon modes test the
-/// vertical scrollbar, then the cells, and report a group header as `Background`.
+/// `hit`, translating `Hit::Row` to `Hit::Entry`. The other modes test the
+/// scrollbar, then the cells, and report a group header as `Background`.
 pub fn hit(sv: &ShellView, lay: &Layout, x: i32, y: i32) -> Hit {
     if matches!(sv.mode, Mode::Details) {
         let (lv, lv_lay) = details_in(sv, lay);

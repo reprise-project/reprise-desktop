@@ -2,7 +2,8 @@
 //! folder window, in all five view modes.
 //!
 //! - **List: row pitch 17, rows from 2 px below the field's top, down the
-//!   columns.** Each column is as wide as its widest name past the icon, plus a
+//!   columns.** A grouped List starts its rows under a [`listview::GROUP_H`] band instead, each
+//!   group in a new column under a heading spanning its columns. Each column is as wide as its widest name past the icon, plus a
 //!   gap, held to half the view (never under 196 px); only a name past that is
 //!   ellipsized. A host's [`LayoutCache`] measures each name once per face and
 //!   size, and fits the columns again when [`ShellView::names_changed`]; a plain
@@ -57,7 +58,7 @@ pub use draw::draw;
 pub use hit::{hit, name_hit};
 pub use keys::{step, type_ahead};
 #[cfg(test)]
-pub(crate) use layout::{LAYOUTS, MEASURED, layout_with};
+pub(crate) use layout::{LAYOUTS, MEASURED, layout_titled, layout_with};
 pub use layout::{LayoutCache, label_rect, layout, name_cut};
 pub use marquee::{MARQUEE_SLOP, MarqueeDrag};
 pub use near::{NEAR_SCREENS, THUMB_BUDGET, near_view, thumb_bytes, trim_thumbs};
@@ -198,7 +199,7 @@ pub struct ShellView {
     pub entries: Vec<Entry>,
     /// Which names and order `entries` holds, what List fits its columns to ([`LayoutCache`]).
     pub names: NamesRound,
-    /// Group headers, in entry order. Empty for an ungrouped view; ignored by List.
+    /// Group headers, in entry order. Empty for an ungrouped view.
     pub groups: Vec<Group>,
     pub mode: Mode,
     pub selection: Selection,
