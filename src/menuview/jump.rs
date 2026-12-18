@@ -263,7 +263,7 @@ impl State {
                 self.close_from_outside(&windows);
             }
             JumpRow::MoveToMenu => {}
-            JumpRow::MoveTo(n) => self.move_to_desktop(&windows, n),
+            JumpRow::MoveTo(n) => self.move_seen_to_desktop(&windows, n),
         }
     }
 

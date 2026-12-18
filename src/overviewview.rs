@@ -16,9 +16,9 @@
 //! window on another desktop awake while the overview is open.
 //!
 //! A click on a desktop shows it under the open overview; a window's cell dragged there (its
-//! icon following the pointer) moves the window with `move_to_desktop`. The desktop binds reach
-//! the open overview: `desktop-prev`/`-next` show another desktop, and `desktop-carry-prev`/`-next`
-//! take the selected window along.
+//! icon following the pointer) moves the window with `move_seen_to_desktop`. The desktop binds
+//! reach the open overview: `desktop-prev`/`-next` show another desktop, and
+//! `desktop-carry-prev`/`-next` take the selected window along.
 //!
 //! Snap assist is the same model in a zone: after a snap that leaves zones
 //! free (`apply_layout`, `key_into_zone`), the first free zone shows a panel 13 px in from
@@ -801,7 +801,7 @@ impl State {
                     .as_ref()
                     .and_then(|v| v.windows.get(i).copied());
                 if let Some(w) = w {
-                    self.move_to_desktop(&[w], n);
+                    self.move_seen_to_desktop(&[w], n);
                 }
                 // A drop on the desktop it is on moves nothing and refreshes nothing.
                 self.redraw_overview();
@@ -835,7 +835,7 @@ impl State {
             return true;
         };
         if let Some(w) = w {
-            self.move_to_desktop(&[w], n);
+            self.move_seen_to_desktop(&[w], n);
         }
         self.overview_show_desktop(n, w);
         true

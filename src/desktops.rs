@@ -293,6 +293,17 @@ impl State {
 
     /// Put `windows` (with owners and dialogs) on desktop `n`, staying on the current one; one on every desktop stays put. The next window here takes focus if it was theirs.
     pub fn move_to_desktop(&mut self, windows: &[WindowId], n: usize) {
+        self.move_windows_to_desktop(windows, n, false);
+    }
+
+    /// [`Self::move_to_desktop`] for the user's own move (window menu, jump list, window list,
+    /// pager drop, overview): each window moved stops asking for attention, since the user has
+    /// seen it, so `n`'s pager number does not light up.
+    pub fn move_seen_to_desktop(&mut self, windows: &[WindowId], n: usize) {
+        self.move_windows_to_desktop(windows, n, true);
+    }
+
+    fn move_windows_to_desktop(&mut self, windows: &[WindowId], n: usize, seen: bool) {
         if n >= self.desktops.count {
             return;
         }
@@ -300,6 +311,11 @@ impl State {
         for w in self.with_tab_groups(windows) {
             let home = self.home(w);
             if self.win(home).is_some_and(|h| !h.sticky && h.desktop != n) {
+                if seen {
+                    for m in self.with_chain_below(home) {
+                        self.clear_attention(m);
+                    }
+                }
                 self.put_chain(home, n, false);
                 moved = true;
                 self.shown_desktops.forget(home);
@@ -634,6 +650,42 @@ mod tests {
         h.state.set_desktop_count(3);
         let c = h.connect();
         (h, c)
+    }
+
+    #[test]
+    fn a_window_the_user_moves_to_another_desktop_stops_asking_for_attention_with_its_dialogs() {
+        let (mut h, mut c) = three_desktops();
+        let asking = h.map_toplevel(&mut c, "test.asking", 300, 200);
+        let dialog = h.map_dialog(&mut c, "test.asking", Some(asking), "", (200, 100));
+        let active = h.map_toplevel(&mut c, "test.active", 300, 200);
+        h.state.focus_window(active.id);
+        h.state.ask_attention(asking.id);
+        h.state.ask_attention(dialog.id);
+        h.state.move_seen_to_desktop(&[asking.id, active.id], 2);
+        assert_eq!(h.state.desktop_of(dialog.id), Some(2));
+        assert_eq!(h.state.win(asking.id).unwrap().attention, None);
+        assert_eq!(h.state.win(dialog.id).unwrap().attention, None);
+        assert!(
+            !h.state.pager_buttons()[2].attention,
+            "desktop 3 is not marked"
+        );
+        h.state.ask_attention(asking.id);
+        assert!(
+            h.state.pager_buttons()[2].attention,
+            "an ask after the move marks desktop 3"
+        );
+    }
+
+    #[test]
+    fn a_window_moved_for_its_program_keeps_asking_for_attention() {
+        let (mut h, mut c) = three_desktops();
+        let asking = h.map_toplevel(&mut c, "test.asking", 300, 200);
+        let active = h.map_toplevel(&mut c, "test.active", 300, 200);
+        h.state.focus_window(active.id);
+        h.state.ask_attention(asking.id);
+        h.state.move_to_desktop(&[asking.id], 2);
+        assert!(h.state.win(asking.id).unwrap().attention.is_some());
+        assert!(h.state.pager_buttons()[2].attention, "desktop 3 is marked");
     }
 
     #[test]

@@ -787,7 +787,7 @@ impl State {
         }) else {
             return;
         };
-        self.move_to_desktop(&windows, n);
+        self.move_seen_to_desktop(&windows, n);
     }
 
     /// The callers redraw the bars afterwards.

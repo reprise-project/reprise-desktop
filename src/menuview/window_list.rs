@@ -227,7 +227,7 @@ impl State {
                 self.close_from_outside(&live);
             }
             WindowListRow::MoveToMenu | WindowListRow::RecentMenu => {}
-            WindowListRow::MoveTo(n) => self.move_to_desktop(&live, n),
+            WindowListRow::MoveTo(n) => self.move_seen_to_desktop(&live, n),
         }
     }
 }
