@@ -140,7 +140,12 @@ pub struct Sheet {
     offsets: HashMap<String, i32>,
     /// The user changed the date or the time since the last Apply.
     edited: bool,
+    /// The day the regional format line's example date is.
+    regional_day: Day,
 }
+
+/// A date: year, month (1..=12) and day.
+pub type Day = (i32, u32, u32);
 
 /// "America/Argentina/Buenos_Aires" as the panel shows it: the city
 /// ("Buenos Aires") and the region above it ("America, Argentina").
@@ -155,7 +160,7 @@ pub fn place(zone: &str) -> (String, String) {
 impl Sheet {
     /// `zones` is timedated's list; `now` the local time; `first_weekday` the locale's (0
     /// Sunday), `names` its month and weekday names; `twelve` whether it writes 12-hour time;
-    /// `regional` the line naming the locale dates are written in.
+    /// `regional` the line naming the locale dates are written in, with `now`'s date.
     pub fn new(
         system: &System,
         zones: &[String],
@@ -182,6 +187,7 @@ impl Sheet {
             offsets_at,
             offsets: HashMap::new(),
             edited: false,
+            regional_day: (now.year, now.month, now.day),
         };
         s.tick(now);
         s.write_zone();
@@ -226,6 +232,20 @@ impl Sheet {
             (t.h, t.m, t.s) = (tf.h, tf.m, tf.s);
         }
         t
+    }
+
+    /// The date the sheet shows, when the regional format line's example is another: the host
+    /// writes the line for it with [`Sheet::set_regional`].
+    pub fn regional_due(&self) -> Option<Day> {
+        let t = self.shown();
+        let day = (t.year, t.month, t.day);
+        (day != self.regional_day).then_some(day)
+    }
+
+    /// The regional format line, its example written for `day`.
+    pub fn set_regional(&mut self, day: Day, line: &str) {
+        self.regional_day = day;
+        self.sheet.pages[TAB_DATE].set_text("regional", line);
     }
 
     /// The zone the combo shows, applied or not.
@@ -1069,6 +1089,37 @@ mod tests {
             "11 PM stepped to 12 PM"
         );
         assert_eq!(s.change().zone, None);
+    }
+
+    #[test]
+    fn the_regional_line_follows_the_clock_past_midnight_and_the_picked_day() {
+        let mut s = sheet();
+        assert_eq!(s.regional_due(), None, "written for the opening day");
+        s.tick(Local {
+            day: 25,
+            h: 0,
+            m: 0,
+            s: 4,
+            ..now()
+        });
+        assert_eq!(s.regional_due(), Some((2026, 9, 25)));
+        s.set_regional((2026, 9, 25), "Regional format: C, 09/25/26");
+        assert_eq!(s.regional_due(), None);
+        let page = &mut s.sheet.pages[TAB_DATE];
+        if let Some(Control::Calendar(cal)) = page.item_mut("cal").map(|i| &mut i.control) {
+            cal.day = Some(3);
+        }
+        s.event(propsheet::Event::Page(
+            TAB_DATE,
+            form::Event::Changed("cal"),
+        ));
+        assert_eq!(s.regional_due(), Some((2026, 9, 3)));
+        s.set_regional((2026, 9, 3), "Regional format: C, 09/03/26");
+        let page = &s.sheet.pages[TAB_DATE];
+        assert!(matches!(
+            &page.item("regional").unwrap().control,
+            Control::Label { text, .. } if text == "Regional format: C, 09/03/26"
+        ));
     }
 
     #[test]
