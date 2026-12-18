@@ -661,7 +661,13 @@ pub fn begin_session(
 ) -> std::thread::JoinHandle<()> {
     let env = env.clone();
     std::thread::spawn(move || {
-        let beside = || other_desktop_runs(env.session_id.as_deref(), None);
+        let beside = || {
+            let beside = other_desktop_runs(env.session_id.as_deref(), None);
+            if beside {
+                *lock(&REPLACED) = manager_environment().and_then(|m| replaced(&m));
+            }
+            beside
+        };
         for argv in begin_commands(&env, beside) {
             run_to_end(&argv);
         }
@@ -1090,6 +1096,120 @@ pub(crate) fn stop_left_units(frontend: bool) -> Vec<String> {
     c
 }
 
+/// Who else uses the user manager while a session ends.
+pub enum Beside {
+    Nothing,
+    /// Another Reprise session of the user: it holds the variables and units or takes them back.
+    Reprise,
+    /// Another desktop ([`other_desktop_runs`]) and no other Reprise session.
+    Desktop(DesktopBeside),
+}
+
+/// What a session ending beside another desktop finds in the user manager.
+pub struct DesktopBeside {
+    /// The manager's variables now; None when it did not answer.
+    manager: Option<Vec<(String, String)>>,
+    /// The values the session's start published over ([`REPLACED`]).
+    replaced: Option<Vec<(String, String)>>,
+    /// Whether the portal frontend runs with this session's `WAYLAND_DISPLAY`.
+    frontend_ours: bool,
+}
+
+/// The variables Xwayland's give-up takes out of the user manager ([`unpublish_x11`]).
+const X11_VARS: [&str; 2] = ["DISPLAY", "XAUTHORITY"];
+
+/// Whether variable `k` names this session, as opposed to one another desktop on the seat shares
+/// (`XDG_SESSION_TYPE`, `XDG_SEAT`, `XCURSOR_*`, `GTK_USE_PORTAL`, `QT_*`).
+fn names_session(k: &str) -> bool {
+    [
+        "WAYLAND_DISPLAY",
+        "DISPLAY",
+        "XAUTHORITY",
+        "XDG_CURRENT_DESKTOP",
+        "XDG_SESSION_DESKTOP",
+    ]
+    .contains(&k)
+        || k.starts_with("REPRISE_")
+}
+
+impl DesktopBeside {
+    /// Of `names`, those the manager still holds `env`'s published value of (all of them when it
+    /// did not answer, and the X11 ones no longer published), as the values to set back (the ones
+    /// replaced) and the names to unset. Without [`REPLACED`] only those that [`names_session`]
+    /// are unset, and only `REPRISE_*` when the manager did not answer either.
+    fn hand_back(&self, env: &SessionEnv, names: Vec<String>) -> (Vec<String>, Vec<String>) {
+        let published = export_argv(env);
+        let ours =
+            |k: &str| (published.iter().skip(2)).find_map(|a| a.strip_prefix(k)?.strip_prefix('='));
+        fn value<'a>(list: &'a [(String, String)], k: &str) -> Option<&'a str> {
+            list.iter().find(|(n, _)| n == k).map(|(_, v)| v.as_str())
+        }
+        let x11_gone = env.x11.is_none();
+        let answered = self.manager.is_some();
+        let (mut set, mut unset) = (Vec::new(), Vec::new());
+        for k in names {
+            let (taken, held) = match self.manager.as_deref().map(|m| value(m, &k)) {
+                None => (true, true),
+                Some(Some(now)) => (Some(now) == ours(&k), true),
+                Some(None) => (x11_gone && X11_VARS.contains(&k.as_str()), false),
+            };
+            if !taken {
+                continue;
+            }
+            match self.replaced.as_deref().map(|r| value(r, &k)) {
+                Some(Some(v)) => set.push(format!("{k}={v}")),
+                Some(None) if held => unset.push(k),
+                None if held && answered && names_session(&k) => unset.push(k),
+                None if held && k.starts_with("REPRISE_") => unset.push(k),
+                _ => {}
+            }
+        }
+        (set, unset)
+    }
+}
+
+/// The user manager's values of the variables a session starting beside another desktop
+/// published over, read before it published; None when the start ran alone, the read failed, or
+/// the values were a Reprise session's.
+static REPLACED: Mutex<Option<Vec<(String, String)>>> = Mutex::new(None);
+
+/// Of `manager` (the user manager's variables), those a session can publish. None while they are
+/// a Reprise session's, crashed or still running: they are not the other desktop's to get back.
+fn replaced(manager: &[(String, String)]) -> Option<Vec<(String, String)>> {
+    if manager
+        .iter()
+        .any(|(k, _)| k == reprisefs::sysinfo::VERSION_ENV)
+    {
+        return None;
+    }
+    let exported = exported_names();
+    Some(
+        (manager.iter())
+            .filter(|(k, _)| exported.contains(&k.as_str()))
+            .cloned()
+            .collect(),
+    )
+}
+
+/// The user manager's variables; None when it does not answer, and in a test build.
+fn manager_environment() -> Option<Vec<(String, String)>> {
+    if cfg!(test) {
+        return None;
+    }
+    match reprisebus::units::user_environment() {
+        Ok(env) => Some(
+            (env.iter())
+                .filter_map(|a| a.split_once('='))
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .collect(),
+        ),
+        Err(e) => {
+            log::info!("user manager environment: {e}");
+            None
+        }
+    }
+}
+
 /// The commands that end the session `env` published, in order: unset (or, while the parent owns
 /// them, restore the parent's) variables in the systemd user manager, stop the portal backend, and
 /// the session target, [`A11Y_REGISTRY`] and frontend too unless the parent owns them (it reads
@@ -1097,37 +1217,56 @@ pub(crate) fn stop_left_units(frontend: bool) -> Vec<String> {
 /// dbus-broker defers to systemd, so that is all to undo. With `end_processes` and not nested, the
 /// app scopes stop too, and a session of our own that reprise-login started is terminated last:
 /// logind leaves its processes running without `KillUserProcesses`, e.g. a windowless Deskflow
-/// server. Another display manager's session is left to [`end_leftovers`]. While `another_runs`
-/// (another Reprise session of the user) the variables and units stay as they are, nested or not,
-/// and only this session's app scopes stop (none when nested): the other session holds them or
-/// takes them back.
-pub fn end_commands(env: &SessionEnv, end_processes: bool, another_runs: bool) -> Vec<Vec<String>> {
+/// server. Another display manager's session is left to [`end_leftovers`].
+///
+/// [`Beside::Reprise`]: the variables and units stay as they are, nested or not, and only this
+/// session's app scopes stop (none when nested). [`Beside::Desktop`] unless the parent owns them:
+/// the variables go as [`DesktopBeside::hand_back`] says, and the registries and a frontend
+/// started for that desktop stay.
+pub fn end_commands(env: &SessionEnv, end_processes: bool, beside: &Beside) -> Vec<Vec<String>> {
     let user = |verb: &str| vec!["systemctl".to_string(), "--user".into(), verb.into()];
     let nested = !env.parent.is_empty();
     let restores = env.parent_owns();
-    let mut out = Vec::new();
-    if restores && !another_runs {
-        let mut c = user("set-environment");
-        c.extend(env.parent.iter().map(|(k, v)| format!("{k}={v}")));
-        out.push(c);
-    }
-    let unset: Vec<String> = owned_names(env)
+    let another_runs = matches!(beside, Beside::Reprise);
+    let desktop = match beside {
+        Beside::Desktop(d) if !restores => Some(d),
+        _ => None,
+    };
+    let owned: Vec<String> = owned_names(env)
         .into_iter()
         .filter(|k| !restores || !env.parent.iter().any(|(p, _)| p == k))
         .map(String::from)
         .collect();
-    if !unset.is_empty() && !another_runs {
-        let mut c = user("unset-environment");
-        c.extend(unset);
-        out.push(c);
+    let (set, unset) = match desktop {
+        _ if another_runs => (Vec::new(), Vec::new()),
+        Some(d) => d.hand_back(env, owned),
+        None if restores => {
+            let parent = env.parent.iter().map(|(k, v)| format!("{k}={v}"));
+            (parent.collect(), owned)
+        }
+        None => (Vec::new(), owned),
+    };
+    let mut out = Vec::new();
+    for (verb, args) in [("set-environment", set), ("unset-environment", unset)] {
+        if !args.is_empty() {
+            let mut c = user(verb);
+            c.extend(args);
+            out.push(c);
+        }
     }
     let mut stop = user("stop");
     stop.insert(2, "--no-block".into());
     let stop_verb = stop.len();
-    match (another_runs, env.parent_owns()) {
-        (true, _) => {}
-        (false, true) => stop.push(PORTAL_UNITS[0].into()),
-        (false, false) => {
+    match (another_runs, restores, desktop) {
+        (true, _, _) => {}
+        (false, true, _) => stop.push(PORTAL_UNITS[0].into()),
+        (false, false, Some(d)) => {
+            stop.extend([SESSION_TARGET, PORTAL_UNITS[0]].map(String::from));
+            if d.frontend_ours {
+                stop.push(PORTAL_UNITS[1].into());
+            }
+        }
+        (false, false, None) => {
             stop.push(SESSION_TARGET.into());
             stop.push(A11Y_REGISTRY.into());
             stop.extend(PORTAL_UNITS.iter().map(|u| u.to_string()));
@@ -1325,12 +1464,40 @@ fn exited(pid: u32) -> bool {
 /// Run `end_commands` as the compositor exits, then [`end_leftovers`] where they leave the
 /// session's own processes running. The caller finishes the returned [`Leftovers`].
 pub fn end_session_env(env: &SessionEnv, end_processes: bool) -> Option<Leftovers> {
-    run_waited(end_commands(
-        env,
-        end_processes,
-        another_session_runs_reprise(),
-    ));
+    run_waited(end_commands(env, end_processes, &beside_at_end(env)));
     end_leftovers(leftovers_session(env, end_processes)?)
+}
+
+/// Who else uses the user manager as the session `env` ends. Another desktop is asked about
+/// only when the variables and units are this session's to end.
+fn beside_at_end(env: &SessionEnv) -> Beside {
+    if another_session_runs_reprise() {
+        return Beside::Reprise;
+    }
+    if env.parent_owns() || !other_desktop_runs(env.session_id.as_deref(), None) {
+        return Beside::Nothing;
+    }
+    // A wedged user manager must not hold the compositor's exit: past the wait, the variables
+    // count as unread and the frontend as another's.
+    const WAIT: std::time::Duration = std::time::Duration::from_secs(2);
+    let display = env.wayland_display.clone();
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let frontend = crate::takeback::frontend_display();
+        let _ = tx.send((
+            manager_environment(),
+            frontend.as_deref() == Some(display.as_str()),
+        ));
+    });
+    let (manager, frontend_ours) = rx.recv_timeout(WAIT).unwrap_or_else(|_| {
+        log::warn!("the user manager did not answer within {WAIT:?}");
+        (None, false)
+    });
+    Beside::Desktop(DesktopBeside {
+        manager,
+        replaced: lock(&REPLACED).clone(),
+        frontend_ours,
+    })
 }
 
 /// The logind session whose leftover processes the end signals: a display manager's other than
@@ -2748,7 +2915,7 @@ mod tests {
             "nothing set empty for a child"
         );
         assert!(
-            !end_commands(&de, true, false)[0].contains(&"LANG".to_string()),
+            !end_commands(&de, true, &Beside::Nothing)[0].contains(&"LANG".to_string()),
             "the user manager keeps a locale after the session"
         );
 
@@ -2841,7 +3008,7 @@ mod tests {
         let mut unset = argv(&["systemctl", "--user", "unset-environment"]);
         unset.extend(every.iter().map(|s| s.to_string()));
         assert_eq!(
-            end_commands(&env(None), true, false),
+            end_commands(&env(None), true, &Beside::Nothing),
             vec![
                 unset,
                 argv(&[
@@ -2887,7 +3054,7 @@ mod tests {
         };
         assert_eq!(e.logind_session.as_deref(), Some("3"));
         assert_eq!(
-            end_commands(&e, true, false).last(),
+            end_commands(&e, true, &Beside::Nothing).last(),
             Some(&argv(&["loginctl", "terminate-session", "3"]))
         );
         let nested = SessionEnv {
@@ -2895,14 +3062,14 @@ mod tests {
             ..e
         };
         assert!(
-            !end_commands(&nested, true, false)
+            !end_commands(&nested, true, &Beside::Nothing)
                 .iter()
                 .any(|c| c[0] == "loginctl"),
             "a nested run leaves its session's processes alone"
         );
         assert_eq!(leftovers_session(&nested, true), None);
         assert!(
-            !end_commands(&env(None), true, false)
+            !end_commands(&env(None), true, &Beside::Nothing)
                 .iter()
                 .any(|c| c[0] == "loginctl"),
             "no session, nothing terminated"
@@ -2961,7 +3128,7 @@ mod tests {
             ..env(None)
         };
         assert!(
-            !end_commands(&sddm, true, false)
+            !end_commands(&sddm, true, &Beside::Nothing)
                 .iter()
                 .any(|c| c[0] == "loginctl"),
             "the session is not terminated"
@@ -3104,7 +3271,7 @@ mod tests {
             logind_session: Some("3".into()),
             ..env(None)
         };
-        let cmds = end_commands(&e, false, false);
+        let cmds = end_commands(&e, false, &Beside::Nothing);
         assert!(!cmds.iter().any(|c| c[0] == "loginctl"));
         assert_eq!(
             cmds.last(),
@@ -3142,7 +3309,7 @@ mod tests {
         };
         assert_eq!(stale_scopes_command(&nested, true, ALONE, false), None);
         assert!(
-            !end_commands(&nested, true, false)
+            !end_commands(&nested, true, &Beside::Nothing)
                 .concat()
                 .contains(&"app-reprise-*.scope".to_string())
         );
@@ -3259,7 +3426,7 @@ mod tests {
             unset_x11_argv(),
             argv(&["systemctl", "--user", "daemon-reload"]),
         ];
-        expected.extend(end_commands(&e, false, another_session_runs_reprise()));
+        expected.extend(end_commands(&e, false, &beside_at_end(&e)));
         assert_eq!(user_manager_calls(), expected);
     }
 
@@ -3274,7 +3441,7 @@ mod tests {
             ..env(None)
         };
         assert_eq!(
-            end_commands(&dm, true, true),
+            end_commands(&dm, true, &Beside::Reprise),
             vec![
                 argv(&[
                     "systemctl",
@@ -3292,7 +3459,7 @@ mod tests {
             ..env(None)
         };
         assert_eq!(
-            end_commands(&tty, true, true),
+            end_commands(&tty, true, &Beside::Reprise),
             vec![argv(&[
                 "systemctl",
                 "--user",
@@ -3301,7 +3468,248 @@ mod tests {
                 "app-reprise-*-s9x*.scope"
             ])]
         );
-        assert_eq!(end_commands(&tty, false, true), Vec::<Vec<String>>::new());
+        assert_eq!(
+            end_commands(&tty, false, &Beside::Reprise),
+            Vec::<Vec<String>>::new()
+        );
+    }
+
+    fn owned_vars(v: &[(&str, &str)]) -> Vec<(String, String)> {
+        v.iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect()
+    }
+
+    /// A variable still holding the session's value gets the one it replaced back, or goes when
+    /// none was; one the other desktop set since stays. The target and the backend stop; the
+    /// registries stay, and the frontend too unless it runs with this session's display.
+    #[test]
+    fn a_session_ending_beside_another_desktop_hands_back_its_variables_and_leaves_its_units() {
+        let version = reprisefs::sysinfo::VERSION_ENV;
+        let desktop = |frontend_ours| {
+            Beside::Desktop(DesktopBeside {
+                manager: Some(owned_vars(&[
+                    ("WAYLAND_DISPLAY", "wayland-9"),
+                    ("XDG_CURRENT_DESKTOP", "reprise"),
+                    ("DISPLAY", ":0"),
+                    (version, crate::version()),
+                    ("PATH", "/usr/bin"),
+                ])),
+                replaced: Some(owned_vars(&[
+                    ("WAYLAND_DISPLAY", "wayland-0"),
+                    ("XDG_CURRENT_DESKTOP", "KDE"),
+                    ("DISPLAY", ":0"),
+                ])),
+                frontend_ours,
+            })
+        };
+        let e = env(Some(":1"));
+        let set = argv(&[
+            "systemctl",
+            "--user",
+            "set-environment",
+            "WAYLAND_DISPLAY=wayland-0",
+            "XDG_CURRENT_DESKTOP=KDE",
+        ]);
+        let unset = argv(&["systemctl", "--user", "unset-environment", version]);
+        let stop = ["systemctl", "--user", "--no-block", "stop"];
+        let session_units = ["reprise-session.target", "reprise-portal.service"];
+        let scopes = "app-reprise-*.scope";
+        assert_eq!(
+            end_commands(&e, true, &desktop(false)),
+            vec![
+                set.clone(),
+                unset.clone(),
+                argv(&[&stop[..], &session_units, &[scopes]].concat()),
+            ]
+        );
+        assert_eq!(
+            end_commands(&e, true, &desktop(true)),
+            vec![
+                set,
+                unset,
+                argv(
+                    &[
+                        &stop[..],
+                        &session_units,
+                        &["xdg-desktop-portal.service", scopes]
+                    ]
+                    .concat()
+                ),
+            ]
+        );
+        let nested = SessionEnv {
+            parent: vec![("WAYLAND_DISPLAY", "wayland-0".into())],
+            ..env(None)
+        };
+        assert_eq!(
+            end_commands(&nested, true, &desktop(true)),
+            end_commands(&nested, true, &Beside::Nothing),
+            "a parent's variables and target go back to it as when alone"
+        );
+    }
+
+    /// The values of a crashed or running Reprise session are not the other desktop's.
+    #[test]
+    fn a_start_beside_another_desktop_keeps_the_values_it_publishes_over_but_a_reprise_sessions() {
+        let desktop = owned_vars(&[
+            ("WAYLAND_DISPLAY", "wayland-0"),
+            ("PATH", "/usr/bin"),
+            ("XDG_CURRENT_DESKTOP", "KDE"),
+            ("QT_QPA_PLATFORMTHEME", "kde"),
+        ]);
+        assert_eq!(
+            replaced(&desktop),
+            Some(owned_vars(&[
+                ("WAYLAND_DISPLAY", "wayland-0"),
+                ("XDG_CURRENT_DESKTOP", "KDE"),
+                ("QT_QPA_PLATFORMTHEME", "kde"),
+            ]))
+        );
+        let reprise = [
+            desktop,
+            owned_vars(&[(reprisefs::sysinfo::VERSION_ENV, "1")]),
+        ]
+        .concat();
+        assert_eq!(replaced(&reprise), None);
+    }
+
+    /// The end's stop beside another desktop, with the frontend the other desktop's and no app
+    /// scopes.
+    fn stop_beside() -> Vec<String> {
+        argv(&[
+            "systemctl",
+            "--user",
+            "--no-block",
+            "stop",
+            "reprise-session.target",
+            "reprise-portal.service",
+        ])
+    }
+
+    /// The manager's variables as `env` publishes them.
+    fn as_published(env: &SessionEnv) -> Vec<(String, String)> {
+        (export_argv(env).iter().skip(2))
+            .filter_map(|a| a.split_once('='))
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect()
+    }
+
+    /// With no values read at the start (Reprise started first), the end can't tell the seat's
+    /// shared variables from the other desktop's, so it unsets only those naming the session.
+    #[test]
+    fn a_session_ending_beside_a_desktop_that_started_later_unsets_only_what_names_it() {
+        let e = env(Some(":1"));
+        let mut manager = as_published(&e);
+        manager.push(("XDG_SESSION_DESKTOP".into(), "KDE".into()));
+        let beside = Beside::Desktop(DesktopBeside {
+            manager: Some(manager),
+            replaced: None,
+            frontend_ours: false,
+        });
+        let mut unset = argv(&["systemctl", "--user", "unset-environment"]);
+        unset.extend(
+            [
+                "WAYLAND_DISPLAY",
+                "XDG_CURRENT_DESKTOP",
+                reprisekit::theme::COLORS_ENV,
+                reprisekit::interface::ENV,
+                reprisekit::blue::ENV,
+                reprisekit::interface::MODE_ENV,
+                reprisekit::glass::MATERIAL_ENV,
+                reprisekit::glass::STYLE_ENV,
+                reprisekit::glass::OPAQUE_MAX_ENV,
+                reprisekit::icontheme::ENV,
+                reprisefs::sysinfo::RENDERER_ENV,
+                reprisefs::sysinfo::GL_RENDERER_ENV,
+                reprisefs::sysinfo::VERSION_ENV,
+                reprisefs::sysinfo::EXE_ENV,
+                reprisefs::configfile::ENV,
+                "DISPLAY",
+                "XAUTHORITY",
+            ]
+            .map(String::from),
+        );
+        assert_eq!(end_commands(&e, false, &beside), vec![unset, stop_beside()]);
+    }
+
+    /// With neither the manager's answer nor values from the start, only Reprise's own variables
+    /// are unset: the others may be the other desktop's by now.
+    #[test]
+    fn a_session_ending_beside_a_silent_manager_with_nothing_saved_unsets_only_its_own() {
+        let e = env(None);
+        let beside = Beside::Desktop(DesktopBeside {
+            manager: None,
+            replaced: None,
+            frontend_ours: false,
+        });
+        let mut unset = argv(&["systemctl", "--user", "unset-environment"]);
+        unset.extend(
+            (owned_names(&e).into_iter())
+                .filter(|k| k.starts_with("REPRISE_"))
+                .map(String::from),
+        );
+        assert_eq!(end_commands(&e, false, &beside), vec![unset, stop_beside()]);
+    }
+
+    /// A manager that did not answer at the end gets every value read at the start back, and the
+    /// rest of the session's variables unset.
+    #[test]
+    fn a_session_ending_beside_another_desktop_without_the_managers_answer_hands_back_all() {
+        let e = env(None);
+        let beside = Beside::Desktop(DesktopBeside {
+            manager: None,
+            replaced: Some(owned_vars(&[
+                ("WAYLAND_DISPLAY", "wayland-0"),
+                ("XDG_CURRENT_DESKTOP", "KDE"),
+                ("XCURSOR_SIZE", "32"),
+            ])),
+            frontend_ours: false,
+        });
+        let cmds = end_commands(&e, false, &beside);
+        assert_eq!(
+            cmds[0],
+            argv(&[
+                "systemctl",
+                "--user",
+                "set-environment",
+                "WAYLAND_DISPLAY=wayland-0",
+                "XDG_CURRENT_DESKTOP=KDE",
+                "XCURSOR_SIZE=32",
+            ])
+        );
+        let mut unset = argv(&["systemctl", "--user", "unset-environment"]);
+        unset.extend(
+            owned_names(&e)
+                .into_iter()
+                .filter(|k| !["WAYLAND_DISPLAY", "XDG_CURRENT_DESKTOP", "XCURSOR_SIZE"].contains(k))
+                .map(String::from),
+        );
+        assert_eq!(cmds[1..], [unset, stop_beside()]);
+    }
+
+    /// Xwayland's give-up took `DISPLAY` and `XAUTHORITY` out; the other desktop's come back.
+    #[test]
+    fn a_session_whose_xwayland_gave_up_hands_back_the_other_desktops_display() {
+        let e = env(None);
+        let beside = Beside::Desktop(DesktopBeside {
+            manager: Some(as_published(&e)),
+            replaced: Some(owned_vars(&[
+                ("DISPLAY", ":2"),
+                ("XAUTHORITY", "/run/user/1000/xauth_k"),
+            ])),
+            frontend_ours: false,
+        });
+        assert_eq!(
+            end_commands(&e, false, &beside)[0],
+            argv(&[
+                "systemctl",
+                "--user",
+                "set-environment",
+                "DISPLAY=:2",
+                "XAUTHORITY=/run/user/1000/xauth_k",
+            ])
+        );
     }
 
     #[test]
@@ -3541,7 +3949,7 @@ mod tests {
             parent,
             ..env(None)
         };
-        let cmds = end_commands(&e, true, false);
+        let cmds = end_commands(&e, true, &Beside::Nothing);
         assert_eq!(
             cmds[0],
             argv(&[
@@ -3755,7 +4163,7 @@ mod tests {
             begin_commands(&env(None), || false)
         );
         let stop = |e: &SessionEnv| {
-            end_commands(e, true, false)
+            end_commands(e, true, &Beside::Nothing)
                 .into_iter()
                 .find(|c| c[2] == "--no-block")
         };
@@ -3767,7 +4175,7 @@ mod tests {
             !stopped.contains(&reprisefs::scope::PATTERN.to_string()),
             "the app scopes stay the parent's"
         );
-        let first = &end_commands(&took, true, false)[0];
+        let first = &end_commands(&took, true, &Beside::Nothing)[0];
         assert_eq!(
             &first[..3],
             &argv(&["systemctl", "--user", "unset-environment"])[..]
@@ -3792,7 +4200,10 @@ mod tests {
                 defers_user_units: defers,
                 ..e.clone()
             };
-            assert_eq!(end_commands(&e, true, true), Vec::<Vec<String>>::new());
+            assert_eq!(
+                end_commands(&e, true, &Beside::Reprise),
+                Vec::<Vec<String>>::new()
+            );
         }
     }
 
@@ -4112,7 +4523,8 @@ mod tests {
         };
         assert_eq!(qt(&inherited), Vec::<String>::new());
         let unsets_qt = |e: &SessionEnv| {
-            end_commands(e, false, false)[0].contains(&"QT_QPA_PLATFORMTHEME".to_string())
+            end_commands(e, false, &Beside::Nothing)[0]
+                .contains(&"QT_QPA_PLATFORMTHEME".to_string())
         };
         assert!(unsets_qt(&env(None)), "the published value goes at the end");
         assert!(
@@ -4190,8 +4602,9 @@ mod tests {
             ..env(None)
         };
         assert_eq!(dpi(&inherited), Vec::<String>::new());
-        let unsets =
-            |e: &SessionEnv| end_commands(e, false, false)[0].contains(&"QT_FONT_DPI".to_string());
+        let unsets = |e: &SessionEnv| {
+            end_commands(e, false, &Beside::Nothing)[0].contains(&"QT_FONT_DPI".to_string())
+        };
         assert!(unsets(&env(None)), "the published value goes at the end");
         assert!(
             !unsets(&inherited),
