@@ -255,15 +255,7 @@ impl World for Live {
     }
 
     fn frontend_display(&self) -> Option<String> {
-        let mut c = std::process::Command::new("systemctl");
-        c.args(["--user", "show", "-p", "MainPID", "--value"]);
-        c.arg(crate::spawn::PORTAL_UNITS[1]);
-        crate::spawn::detach(&mut c);
-        let out = c.stderr(std::process::Stdio::null()).output().ok()?;
-        let pid: u32 = String::from_utf8_lossy(&out.stdout).trim().parse().ok()?;
-        (pid != 0).then_some(())?;
-        let environ = std::fs::read(format!("/proc/{pid}/environ")).ok()?;
-        wayland_display_of(&environ)
+        frontend_display()
     }
 
     fn retake_names(&mut self) {
@@ -339,6 +331,22 @@ fn manager_display() -> std::io::Result<Option<String>> {
         .lines()
         .find_map(|l| l.strip_prefix("WAYLAND_DISPLAY="));
     Ok(display.map(String::from))
+}
+
+/// The running portal frontend's `WAYLAND_DISPLAY`; None in a test build.
+pub(crate) fn frontend_display() -> Option<String> {
+    if cfg!(test) {
+        return None;
+    }
+    let mut c = std::process::Command::new("systemctl");
+    c.args(["--user", "show", "-p", "MainPID", "--value"]);
+    c.arg(crate::spawn::PORTAL_UNITS[1]);
+    crate::spawn::detach(&mut c);
+    let out = c.stderr(std::process::Stdio::null()).output().ok()?;
+    let pid: u32 = String::from_utf8_lossy(&out.stdout).trim().parse().ok()?;
+    (pid != 0).then_some(())?;
+    let environ = std::fs::read(format!("/proc/{pid}/environ")).ok()?;
+    wayland_display_of(&environ)
 }
 
 /// `WAYLAND_DISPLAY` of a process's `environ` file.

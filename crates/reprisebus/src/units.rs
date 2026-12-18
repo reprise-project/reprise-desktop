@@ -68,6 +68,21 @@ pub fn set_user_environment(unset: &[String], set: &[String]) -> zbus::Result<()
     Ok(())
 }
 
+/// The systemd user manager's environment as `KEY=VALUE` assignments, unescaped. Blocking.
+pub fn user_environment() -> zbus::Result<Vec<String>> {
+    let conn = crate::session()?;
+    let env: zbus::OwnedVariant = crate::wait(conn.call_method(
+        Some(DEST),
+        "/org/freedesktop/systemd1",
+        Some("org.freedesktop.DBus.Properties"),
+        "Get",
+        &("org.freedesktop.systemd1.Manager", "Environment"),
+    ))?
+    .body()
+    .deserialize()?;
+    Vec::<String>::try_from(env)
+}
+
 /// [`programs_from`] the session's roots over the user manager's bus API, each program
 /// canonicalised. Empty when the manager does not answer, so every entry starts as it would
 /// without systemd. A service with a start job still queued is waited for, up to [`SETTLE`] for
