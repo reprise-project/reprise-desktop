@@ -7,10 +7,11 @@
 //!
 //! With more than one desktop, a row of them runs across each output's top
 //! ([`desktops_row`]), the grid under it: each desktop a cell like a
-//! window's, its windows drawn as outlines in its picture ([`draw_map`]) and
-//! the current one selected. A click on one shows that desktop with the
-//! overview still open; a window's cell dragged onto one moves the window
-//! there ([`Overview::press`], [`Overview::motion`], [`Overview::release`]).
+//! window's, its windows drawn as outlines in its picture ([`draw_map`]) or
+//! left to the host's live pictures, and the current one selected. A click
+//! on one shows that desktop with the overview still open; a window's cell
+//! dragged onto one moves the window there ([`Overview::press`],
+//! [`Overview::motion`], [`Overview::release`]).
 //!
 //! The grid is the same in every look: [`OverviewLayout::compute`] picks
 //! the column count that gives the largest pictures for the area's shape,
@@ -348,10 +349,32 @@ pub fn spot(grids: &[OverviewLayout], rows: &[OverviewLayout], x: i32, y: i32) -
 pub struct Desk<'a> {
     pub name: &'a str,
     pub windows: &'a [Rect],
+    /// Per window: the host lays a live picture of it over its [`map_box`], so the map leaves it
+    /// out. A missing entry is false.
+    pub live: &'a [bool],
 }
 
-/// Desktop `d`'s picture in box `r`: `screen` shrunk into it, each window an outline with a title
-/// strip, the top one's active. `s` is the scale `r` is drawn at.
+/// Window frame `w`'s box in desktop picture `r` of `screen`, at least 4 px a side at scale `s`;
+/// not clipped to `r`.
+pub fn map_box(r: Rect, screen: Rect, w: Rect, s: i32) -> Rect {
+    let (sw, sh) = (
+        i64::from(screen.width.max(1)),
+        i64::from(screen.height.max(1)),
+    );
+    let x = |v: i32| r.x + (i64::from(v - screen.x) * i64::from(r.width) / sw) as i32;
+    let y = |v: i32| r.y + (i64::from(v - screen.y) * i64::from(r.height) / sh) as i32;
+    let least = MAP_LEAST * s;
+    let (x0, y0) = (x(w.x), y(w.y));
+    Rect::new(
+        x0,
+        y0,
+        (x(w.right()) - x0).max(least),
+        (y(w.bottom()) - y0).max(least),
+    )
+}
+
+/// Desktop `d`'s picture in box `r`: `screen` shrunk into it, each window not `live` an outline
+/// with a title strip, the top one's active. `s` is the scale `r` is drawn at.
 pub fn draw_map(
     canvas: &mut Canvas,
     colors: &crate::theme::ColorScheme,
@@ -362,22 +385,11 @@ pub fn draw_map(
 ) {
     canvas.fill_rect(r, colors.window_frame);
     canvas.fill_rect(r.inset(s), colors.background);
-    let (sw, sh) = (
-        i64::from(screen.width.max(1)),
-        i64::from(screen.height.max(1)),
-    );
-    let x = |v: i32| r.x + (i64::from(v - screen.x) * i64::from(r.width) / sw) as i32;
-    let y = |v: i32| r.y + (i64::from(v - screen.y) * i64::from(r.height) / sh) as i32;
-    let least = MAP_LEAST * s;
     for (i, w) in d.windows.iter().enumerate() {
-        let (x0, y0) = (x(w.x), y(w.y));
-        let b = Rect::new(
-            x0,
-            y0,
-            (x(w.right()) - x0).max(least),
-            (y(w.bottom()) - y0).max(least),
-        )
-        .intersect(&r);
+        if d.live.get(i).copied().unwrap_or(false) {
+            continue;
+        }
+        let b = map_box(r, screen, *w, s).intersect(&r);
         if b.width <= 0 || b.height <= 0 {
             continue;
         }
@@ -1608,6 +1620,7 @@ mod tests {
         let d = Desk {
             name: "Desktop 1",
             windows: &windows,
+            live: &[],
         };
         draw_map(&mut c, &colors, r, screen, &d, 1);
         assert_eq!(c.get(0, 0), 0, "nothing outside the box");
@@ -1620,5 +1633,33 @@ mod tests {
         assert_eq!(c.get(15, 11), colors.inactive_title.argb());
         assert_eq!(c.get(95, 61), colors.active_title.argb(), "the top window");
         assert_eq!(c.get(120, 90), colors.button_face.argb());
+    }
+
+    #[test]
+    fn a_live_window_is_left_out_of_its_desktops_picture_for_the_host_to_cover() {
+        let colors = crate::theme::ColorScheme::default();
+        let mut c = Canvas::new(200, 120);
+        let r = Rect::new(10, 10, 160, 100);
+        let screen = Rect::new(0, 0, 1600, 1000);
+        let windows = [Rect::new(0, 0, 800, 500), Rect::new(800, 500, 800, 500)];
+        let d = Desk {
+            name: "Desktop 1",
+            windows: &windows,
+            live: &[false, true],
+        };
+        draw_map(&mut c, &colors, r, screen, &d, 1);
+        assert_eq!(map_box(r, screen, windows[1], 1), Rect::new(90, 60, 80, 50));
+        assert_eq!(c.get(120, 90), colors.background.argb(), "the live one");
+        assert_eq!(
+            c.get(15, 11),
+            colors.inactive_title.argb(),
+            "the outlined one"
+        );
+        let tiny = map_box(r, screen, Rect::new(1600, 0, 2, 2), 2);
+        assert_eq!(
+            (tiny.x, tiny.width, tiny.height),
+            (170, 8, 8),
+            "unclipped, 4 px a side"
+        );
     }
 }

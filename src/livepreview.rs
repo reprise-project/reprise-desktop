@@ -336,6 +336,23 @@ impl State {
         scale: i32,
         framing: Framing,
     ) -> Vec<Option<ThumbId>> {
+        let (thumbs, unused) = self.place_thumbs_keeping(old, parent, cells, scale, framing);
+        for id in unused {
+            self.thumb_drop(id);
+        }
+        thumbs
+    }
+
+    /// [`State::place_thumbs`] that returns what no cell kept instead of dropping it, for a host
+    /// placing several sets whose windows may move between them.
+    pub fn place_thumbs_keeping(
+        &mut self,
+        old: Vec<Option<ThumbId>>,
+        parent: TreeId,
+        cells: &[Option<(WindowId, Rect)>],
+        scale: i32,
+        framing: Framing,
+    ) -> (Vec<Option<ThumbId>>, Vec<ThumbId>) {
         let mut old = old;
         let mut thumbs = Vec::with_capacity(cells.len());
         let mut wants = Vec::new();
@@ -362,10 +379,7 @@ impl State {
                 thumbs[i] = id;
             }
         }
-        for id in old.into_iter().flatten() {
-            self.thumb_drop(id);
-        }
-        thumbs
+        (thumbs, old.into_iter().flatten().collect())
     }
 
     /// Show the whole of `w` live, `px` device pixels large, in `slot`,
@@ -435,6 +449,18 @@ impl State {
         }
     }
 
+    /// Stack the well pictures `ids`, which share a parent, bottom to top in that order.
+    pub fn thumbs_restack(&mut self, ids: &[ThumbId]) {
+        let buffers: Vec<NodeId> = (ids.iter())
+            .filter_map(|id| self.live_previews.thumbs.iter().find(|t| t.id == *id))
+            .filter_map(|t| match t.show {
+                Show::Well { buffer, .. } => Some(buffer.into()),
+                Show::Whole { .. } => None,
+            })
+            .collect();
+        self.scene.reorder_in_place(&buffers);
+    }
+
     pub fn thumb_shows(
         &self,
         id: ThumbId,
@@ -457,6 +483,16 @@ impl State {
         (self.live_previews.thumbs.iter())
             .find(|t| t.id == id)?
             .sheet
+    }
+
+    /// The scene buffer well picture `id` shows in.
+    #[cfg(test)]
+    pub(crate) fn thumb_buffer(&self, id: ThumbId) -> Option<BufferId> {
+        let t = self.live_previews.thumbs.iter().find(|t| t.id == id)?;
+        match t.show {
+            Show::Well { buffer, .. } => Some(buffer),
+            Show::Whole { .. } => None,
+        }
     }
 
     /// Whether picture `id` waits to draw what its window committed.

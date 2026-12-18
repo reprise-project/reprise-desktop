@@ -528,6 +528,7 @@ impl State {
                 self.window_restoring(w);
             }
         }
+        self.overview_rows_changed();
         self.redraw_taskbars();
     }
 

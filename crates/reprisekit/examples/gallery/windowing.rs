@@ -125,7 +125,7 @@ pub fn render_snap_layouts() -> Canvas {
     c
 }
 
-/// The window overview over a dimmed desktop in each look: the desktops row (the second desktop current, the third hot) over five windows, the second selected, the fourth hot, the third without a picture.
+/// The window overview over a dimmed desktop in each look: the desktops row (the second desktop current with its top window a live picture, the third hot) over five windows, the second selected, the fourth hot, the third without a picture.
 pub fn render_overview() -> Canvas {
     use reprisekit::overview::{self, OverviewLayout};
     let (w, h) = (960, 540);
@@ -176,8 +176,19 @@ pub fn render_overview() -> Canvas {
             vec![],
         ];
         let names = ["Desktop 1", "Mail", "Desktop 3", "Desktop 4"];
-        let desks: Vec<overview::Desk> = (names.iter().zip(&maps))
-            .map(|(name, windows)| overview::Desk { name, windows })
+        let live = [false, false, true];
+        let desks: Vec<overview::Desk> = (names.iter().zip(&maps).enumerate())
+            .map(|(n, (name, windows))| overview::Desk {
+                name,
+                windows,
+                live: if n == 1 { &live } else { &[] },
+            })
+            .collect();
+        let live_boxes: Vec<Rect> = (maps[1].iter().zip(live))
+            .filter(|&(_, l)| l)
+            .map(|(&w, _)| {
+                overview::map_box(row.pictures[1], area, w, 1).intersect(&row.pictures[1])
+            })
             .collect();
         interfaces::draw_overview_desktops(
             &mut layer,
@@ -195,6 +206,13 @@ pub fn render_overview() -> Canvas {
             layer.fill_rect(
                 Rect::new(r.x, r.y, r.width, 8),
                 Color::rgb(0xDD, 0xE6, 0xF2),
+            );
+        }
+        for r in &live_boxes {
+            layer.fill_rect(*r, Color::rgb(0xFF, 0xFF, 0xFF));
+            layer.fill_rect(
+                Rect::new(r.x, r.y, r.width, 2),
+                Color::rgb(0x31, 0x6A, 0xC5),
             );
         }
         c.blit_over(x0, 0, &layer);

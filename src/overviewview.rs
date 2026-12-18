@@ -9,10 +9,16 @@
 //!
 //! With more than one desktop each output also shows the desktops row (`overview::desktops_row`)
 //! in a buffer of its own on the tree, above the dim and outside the grids, so it stays put while
-//! a swipe slides them. A click on a desktop shows it under the open overview; a window's cell
-//! dragged there (its icon following the pointer) moves the window with `move_to_desktop`. The
-//! desktop binds reach the open overview: `desktop-prev`/`-next` show another desktop, and
-//! `desktop-carry-prev`/`-next` take the selected window along.
+//! a swipe slides them. Over each desktop's picture, a tree clipped to it holds a `livepreview`
+//! picture of each of its top [`DESK_LIVE`] windows in its place, the whole window framed as on
+//! screen; the rest, and a window with nothing to show yet, stay outlines (`overview::draw_map`).
+//! The pictures redraw only when their window commits, at `[previews] fps` at most, and keep a
+//! window on another desktop awake while the overview is open.
+//!
+//! A click on a desktop shows it under the open overview; a window's cell dragged there (its
+//! icon following the pointer) moves the window with `move_to_desktop`. The desktop binds reach
+//! the open overview: `desktop-prev`/`-next` show another desktop, and `desktop-carry-prev`/`-next`
+//! take the selected window along.
 //!
 //! Snap assist is the same model in a zone: after a snap that leaves zones
 //! free (`apply_layout`, `key_into_zone`), the first free zone shows a panel 13 px in from
@@ -69,9 +75,11 @@ pub struct OverviewView {
     /// on `tree` it is drawn into.
     rows: Vec<OverviewLayout>,
     row_buffers: Vec<BufferId>,
+    /// Each row's live pictures, above its buffer.
+    row_pictures: Vec<RowPictures>,
     /// The dragged window's icon at the pointer, on `tree`, and the scale it was drawn at.
     drag_icon: Option<(BufferId, i32)>,
-    /// What `row_buffers` were last drawn from; none to draw them again.
+    /// What `row_buffers` and `row_pictures` were last drawn from; none to draw them again.
     rows_drawn: Option<RowsDrawn>,
     /// Snap assist: the window the picker snapped, and the zones still
     /// empty as (zone, rect), the first being the grid's.
@@ -90,10 +98,30 @@ struct RowsDrawn {
     rows: Vec<OverviewLayout>,
     scales: Vec<i32>,
     names: Vec<String>,
-    /// Per row, per desktop: `overview_map`.
-    maps: Vec<Vec<Vec<Rect>>>,
+    /// Per row, per desktop: `overview_map`, each window marked live or not.
+    maps: Vec<Vec<Vec<Mapped>>>,
     current: usize,
     hot: Option<usize>,
+}
+
+/// The most windows of one desktop its cell in the row shows live, the top ones. Each wakes its
+/// window while the overview is open; the rest stay outlines.
+const DESK_LIVE: usize = 6;
+
+/// A window in a desktop's picture: its frame in layout coordinates, and whether a live picture
+/// shows it.
+#[derive(Clone, Copy, PartialEq)]
+struct Mapped {
+    window: WindowId,
+    frame: Rect,
+    live: bool,
+}
+
+/// A desktops row's live pictures: a tree at the row's area, and per desktop a tree clipped to
+/// its picture box and the pictures on it, one per window of its map (None for an outline).
+struct RowPictures {
+    tree: TreeId,
+    desks: Vec<(TreeId, Vec<Option<ThumbId>>)>,
 }
 
 /// A grid set the overview can show: the fields `OverviewView` swaps with a [`Slide`]'s.
@@ -233,17 +261,35 @@ impl State {
             .collect()
     }
 
-    /// The frames of the windows desktop `n` shows on `screen`, in layout coordinates, the
-    /// most recently focused last.
-    fn overview_map(&self, n: usize, screen: Rect) -> Vec<Rect> {
-        (self.focus_order.iter())
+    /// The windows desktop `n` shows on `screen`, the most recently focused last, the top
+    /// [`DESK_LIVE`] of those with something to show live. Hidden tabs and minimized owners'
+    /// dialogs are left out.
+    fn overview_map(&self, n: usize, screen: Rect) -> Vec<Mapped> {
+        let mut map: Vec<Mapped> = (self.focus_order.iter())
             .filter_map(|&w| {
                 let x = self.win(w)?;
-                let shown = x.mapped && !x.minimized && !x.override_redirect;
+                let shown = x.mapped && !x.override_redirect && !self.minimized_along_chain(w);
                 let here = self.desktop_of(w).is_none_or(|d| d == n);
-                Some(x.frame_rect()).filter(|r| shown && here && r.intersects(screen))
+                let frame = x.frame_rect();
+                (shown && here && frame.intersects(screen)).then_some(Mapped {
+                    window: w,
+                    frame,
+                    live: false,
+                })
             })
-            .collect()
+            .collect();
+        // A window on every desktop is pictured once, in the current desktop's cell.
+        let here = n == self.desktops.current;
+        let mut left = DESK_LIVE;
+        for m in map.iter_mut().rev() {
+            if left == 0 {
+                break;
+            }
+            let pictured = here || self.desktop_of(m.window).is_some();
+            m.live = pictured && self.has_picture(m.window);
+            left -= usize::from(m.live);
+        }
+        map
     }
 
     fn overview_outputs(&self) -> Vec<(Output, Rect)> {
@@ -403,13 +449,19 @@ impl State {
             let shade = self.scene.rect_create(tree, (dim.width, dim.height), DIM);
             self.scene.set_position(shade, dim.x, dim.y);
         }
-        let row_buffers = (rows.iter())
+        let (row_buffers, row_pictures) = (rows.iter())
             .map(|r| {
                 let b = self.scene.buffer_create(tree);
                 self.scene.set_position(b, r.area.x, r.area.y);
-                b
+                let pictures = self.scene.tree_create(tree);
+                self.scene.set_position(pictures, r.area.x, r.area.y);
+                let pictures = RowPictures {
+                    tree: pictures,
+                    desks: Vec::new(),
+                };
+                (b, pictures)
             })
-            .collect();
+            .unzip();
         let waiting = assist
             .as_ref()
             .map_or_else(Vec::new, |(_, z)| waiting_zones(z));
@@ -433,6 +485,7 @@ impl State {
             grids,
             rows,
             row_buffers,
+            row_pictures,
             drag_icon: None,
             rows_drawn: None,
             assist,
@@ -667,7 +720,11 @@ impl State {
         // windows they show awake for its panel (`taskpreview::hover`).
         let p = self.pointer_location();
         self.repoint(p, InputTime::now());
-        for id in v.grids.into_iter().flat_map(|g| g.thumbs).flatten() {
+        let rows = (v.row_pictures.into_iter())
+            .flat_map(|r| r.desks)
+            .flat_map(|(_, thumbs)| thumbs);
+        let grids = v.grids.into_iter().flat_map(|g| g.thumbs);
+        for id in grids.chain(rows).flatten() {
             self.thumb_drop(id);
         }
     }
@@ -1048,6 +1105,13 @@ impl State {
         crate::access::touch(self);
     }
 
+    /// A window was minimized, restored, moved or resized: the open overview's rows follow.
+    pub(crate) fn overview_rows_changed(&mut self) {
+        if self.overview.view.is_some() {
+            self.redraw_changed(|s| s.draw_overview_rows());
+        }
+    }
+
     /// Draw each output's desktops row: every desktop by its name over a picture of its windows
     /// on that output, the current one selected and the one under the pointer lit. Rows drawn from
     /// the same state are left as they are.
@@ -1074,17 +1138,45 @@ impl State {
             current: self.desktops.current,
             hot: v.model.hot_desk,
         };
-        if v.rows_drawn.as_ref() == Some(&now) {
+        let last = v.rows_drawn.as_ref();
+        if last == Some(&now) {
             return;
         }
+        let moved = last
+            .is_none_or(|d| (&d.rows, &d.scales, &d.maps) != (&now.rows, &now.scales, &now.maps));
         let buffers = v.row_buffers.clone();
+        if moved {
+            let mut unused = Vec::new();
+            for g in 0..now.rows.len() {
+                unused.extend(self.place_desk_pictures(
+                    g,
+                    &now.rows[g],
+                    &now.maps[g],
+                    now.scales[g],
+                ));
+            }
+            // After every row, so a window moving between desktops is never suspended in between.
+            for id in unused {
+                self.thumb_drop(id);
+            }
+        }
         for (g, (row, buffer)) in now.rows.iter().zip(buffers).enumerate() {
             self.scene.set_enabled(buffer, !row.cells.is_empty());
             if row.cells.is_empty() {
                 continue;
             }
-            let desks: Vec<overview::Desk> = (now.names.iter().zip(&now.maps[g]))
-                .map(|(name, windows)| overview::Desk { name, windows })
+            let frames: Vec<Vec<Rect>> = (now.maps[g].iter())
+                .map(|m| m.iter().map(|w| w.frame).collect())
+                .collect();
+            let live: Vec<Vec<bool>> = (now.maps[g].iter())
+                .map(|m| m.iter().map(|w| w.live).collect())
+                .collect();
+            let desks: Vec<overview::Desk> = (now.names.iter().zip(&frames).zip(&live))
+                .map(|((name, windows), live)| overview::Desk {
+                    name,
+                    windows,
+                    live,
+                })
                 .collect();
             let target = self.target_at(Some(&outputs[g]));
             let scale = now.scales[g];
@@ -1108,6 +1200,60 @@ impl State {
             v.rows_drawn = Some(now);
         }
         crate::access::touch(self);
+    }
+
+    /// Keep row `g`'s live pictures on `maps` at `scale`, a desktop tree per picture box of `row`;
+    /// returns the pictures no window kept, for the caller to drop once every row is placed.
+    fn place_desk_pictures(
+        &mut self,
+        g: usize,
+        row: &OverviewLayout,
+        maps: &[Vec<Mapped>],
+        scale: i32,
+    ) -> Vec<ThumbId> {
+        let Some(v) = self.overview.view.as_mut() else {
+            return Vec::new();
+        };
+        let parent = v.row_pictures[g].tree;
+        let mut desks = std::mem::take(&mut v.row_pictures[g].desks);
+        let gone = desks.split_off(row.pictures.len().min(desks.len()));
+        while desks.len() < row.pictures.len() {
+            desks.push((self.scene.tree_create(parent), Vec::new()));
+        }
+        let mut unused = Vec::new();
+        for (desk, thumbs) in gone {
+            self.scene.destroy(desk);
+            unused.extend(thumbs.into_iter().flatten());
+        }
+        for ((desk, thumbs), (&p, map)) in desks.iter_mut().zip(row.pictures.iter().zip(maps)) {
+            self.scene.set_position(*desk, p.x, p.y);
+            let size = Rect::new(0, 0, p.width, p.height);
+            let clip = Rectangle::new((0, 0).into(), (p.width, p.height).into());
+            self.scene.set_clip(*desk, Some(clip));
+            let cells: Vec<_> = (map.iter())
+                .map(|m| {
+                    let well = overview::map_box(size, row.area, m.frame, 1);
+                    m.live.then_some((m.window, well))
+                })
+                .collect();
+            let old = std::mem::take(thumbs);
+            let stacked: Vec<ThumbId> = old.iter().flatten().copied().collect();
+            let (placed, left) =
+                self.place_thumbs_keeping(old, *desk, &cells, scale, Framing::Framed);
+            *thumbs = placed;
+            unused.extend(left);
+            let shown: Vec<ThumbId> = thumbs.iter().flatten().copied().collect();
+            let was: Vec<ThumbId> = (stacked.into_iter())
+                .filter(|id| shown.contains(id))
+                .collect();
+            if was != shown {
+                self.thumbs_restack(&shown);
+            }
+        }
+        if let Some(v) = self.overview.view.as_mut() {
+            v.row_pictures[g].desks = desks;
+        }
+        unused
     }
 
     /// Draw grid `g`, whose first window is `windows[first]`; returns how
@@ -1928,5 +2074,168 @@ mod tests {
             .find(Role::Button, &h.state.desktop_name(0))
             .expect("desktop 1");
         assert_eq!(tree.get(first).unwrap().toggled(), Some(Toggled::True));
+    }
+
+    /// The live pictures of desktop `n` on the open overview's first row, bottom window first.
+    fn desk_pictures(h: &crate::harness::Harness, n: usize) -> Vec<Option<ThumbId>> {
+        let v = h.state.overview.view.as_ref().expect("the overview");
+        v.row_pictures[0].desks[n].1.clone()
+    }
+
+    #[test]
+    fn a_window_on_another_desktop_shows_live_in_the_row_and_sleeps_once_the_overview_closes() {
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        h.state.set_desktop_count(4);
+        let mut c = h.connect();
+        h.map_toplevel(&mut c, "one", 300, 200);
+        let two = h.map_toplevel(&mut c, "two", 300, 200);
+        h.state.move_to_desktop(&[two.id], 2);
+        h.roundtrip(&mut c);
+        assert!(c.heard_suspended(two), "asleep on its hidden desktop");
+        h.state.open_overview();
+        h.roundtrip(&mut c);
+        let pictures = desk_pictures(&h, 2);
+        assert!(matches!(pictures[..], [Some(_)]), "{pictures:?}");
+        assert!(!c.heard_suspended(two), "its picture wakes it");
+        assert!(desk_pictures(&h, 1).is_empty());
+        h.state.close_overview();
+        h.roundtrip(&mut c);
+        assert!(c.heard_suspended(two), "asleep again");
+        assert!(!h.state.live_previews.shows(two.id));
+    }
+
+    #[test]
+    fn a_desktop_shows_its_top_windows_live_and_outlines_the_rest() {
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        h.state.set_desktop_count(2);
+        let mut c = h.connect();
+        for i in 0..DESK_LIVE + 2 {
+            h.map_toplevel(&mut c, &format!("w{i}"), 300, 200);
+        }
+        h.state.open_overview();
+        let live: Vec<bool> = desk_pictures(&h, 0).iter().map(Option::is_some).collect();
+        let mut want = vec![false; 2];
+        want.resize(DESK_LIVE + 2, true);
+        assert_eq!(live, want);
+    }
+
+    #[test]
+    fn a_hover_and_a_desktop_switch_keep_the_same_row_pictures() {
+        let (mut h, _c, _) = four_desktops();
+        let before = desk_pictures(&h, 0);
+        assert_eq!(before.iter().flatten().count(), 2);
+        let (x, y) = middle(h.state.overview.view.as_ref().unwrap().rows[0].cells[1]);
+        h.pointer_to(x, y);
+        h.state.switch_desktop_as(2, false);
+        assert_eq!(h.state.desktops.current, 2);
+        assert_eq!(desk_pictures(&h, 0), before);
+    }
+
+    /// The windows desktop `n`'s cell on the first row shows live, bottom first.
+    fn live_on(h: &crate::harness::Harness, n: usize) -> Vec<WindowId> {
+        let v = h.state.overview.view.as_ref().expect("the overview");
+        let maps = &v.rows_drawn.as_ref().expect("a drawn row").maps[0][n];
+        maps.iter().filter(|m| m.live).map(|m| m.window).collect()
+    }
+
+    #[test]
+    fn hidden_tabs_on_a_hidden_desktop_stay_asleep_and_take_no_picture() {
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        h.state.set_desktop_count(4);
+        let mut c = h.connect();
+        let tabs: Vec<crate::harness::Toplevel> = (0..3)
+            .map(|i| h.map_toplevel(&mut c, &format!("tab{i}"), 300, 200))
+            .collect();
+        for t in &tabs[1..] {
+            h.state.join_tabs(t.id, tabs[0].id, usize::MAX, false);
+        }
+        let other = h.map_toplevel(&mut c, "other", 300, 200);
+        h.state.move_to_desktop(&[tabs[0].id, other.id], 2);
+        let shown = h.state.tabs.groups.shown_of(tabs[0].id);
+        h.state.open_overview();
+        h.roundtrip(&mut c);
+        assert_eq!(live_on(&h, 2), [shown, other.id]);
+        for t in tabs.iter().filter(|t| t.id != shown) {
+            assert!(!h.state.live_previews.shows(t.id));
+            assert!(c.heard_suspended(*t), "a hidden tab sleeps");
+        }
+    }
+
+    #[test]
+    fn a_window_minimized_under_the_overview_leaves_the_row_and_sleeps() {
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        h.state.set_desktop_count(4);
+        let mut c = h.connect();
+        h.map_toplevel(&mut c, "one", 300, 200);
+        let two = h.map_toplevel(&mut c, "two", 300, 200);
+        h.state.move_to_desktop(&[two.id], 2);
+        h.state.open_overview();
+        h.roundtrip(&mut c);
+        assert!(h.state.live_previews.shows(two.id));
+        h.state.set_minimized(two.id, true);
+        h.roundtrip(&mut c);
+        assert!(desk_pictures(&h, 2).is_empty());
+        assert!(!h.state.live_previews.shows(two.id));
+        assert!(c.heard_suspended(two));
+    }
+
+    #[test]
+    fn a_window_on_every_desktop_shows_live_only_in_the_current_desktops_cell() {
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        h.state.set_desktop_count(4);
+        let mut c = h.connect();
+        let all = h.map_toplevel(&mut c, "all", 300, 200);
+        h.state.set_all_desktops(all.id, true);
+        h.state.open_overview();
+        assert_eq!(live_on(&h, 0), [all.id]);
+        assert!(live_on(&h, 1).is_empty(), "an outline elsewhere");
+    }
+
+    #[test]
+    fn closing_the_top_window_brings_the_next_picture_in_under_the_others() {
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        h.state.set_desktop_count(2);
+        let mut c = h.connect();
+        let windows: Vec<crate::harness::Toplevel> = (0..=DESK_LIVE)
+            .map(|i| h.map_toplevel(&mut c, &format!("w{i}"), 300, 200))
+            .collect();
+        h.state.open_overview();
+        assert!(
+            desk_pictures(&h, 0)[0].is_none(),
+            "the bottom one is an outline"
+        );
+        c.destroy(*windows.last().unwrap());
+        h.roundtrip(&mut c);
+        h.dispatch();
+        let pictures: Vec<ThumbId> = desk_pictures(&h, 0).into_iter().flatten().collect();
+        assert_eq!(pictures.len(), DESK_LIVE, "the bottom one comes in");
+        let buffers: Vec<reprisescene::NodeId> = (pictures.iter())
+            .map(|&id| h.state.thumb_buffer(id).expect("a well picture").into())
+            .collect();
+        let v = h.state.overview.view.as_ref().unwrap();
+        let desk = v.row_pictures[0].desks[0].0;
+        assert_eq!(
+            h.state.scene.children(desk),
+            &buffers[..],
+            "stacked bottom to top"
+        );
+    }
+
+    #[test]
+    fn each_desktops_pictures_are_clipped_to_its_picture_box() {
+        let (h, _c, _) = four_desktops();
+        let v = h.state.overview.view.as_ref().unwrap();
+        for (&(desk, _), p) in v.row_pictures[0].desks.iter().zip(&v.rows[0].pictures) {
+            let at = h.state.scene.position(desk).map(|p| (p.x, p.y));
+            assert_eq!(at, Some((p.x, p.y)));
+            let clip = Rectangle::new((0, 0).into(), (p.width, p.height).into());
+            assert_eq!(h.state.scene.clip(desk), Some(clip));
+        }
     }
 }
