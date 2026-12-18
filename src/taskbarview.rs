@@ -722,6 +722,7 @@ impl State {
         self.handle.remove(t);
         reprisefs::locale::refresh_zone();
         self.redraw_taskbars();
+        crate::calendarview::clock_ticked(self);
         self.arm_clock();
     }
 
@@ -735,6 +736,7 @@ impl State {
                     reprisefs::locale::refresh_zone();
                     state.redraw_taskbars();
                     crate::lockview::clock_ticked(state);
+                    crate::calendarview::clock_ticked(state);
                     TimeoutAction::ToDuration(to_next_minute())
                 });
         match token {
