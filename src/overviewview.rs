@@ -215,15 +215,14 @@ fn key_of(k: &DialogKey) -> Option<Key> {
 }
 
 impl State {
-    /// Alt+Tab's windows (`switchable_windows`) without Reprise's dialogs and the tabs their
-    /// groups hide, most recently focused first, minimized last.
+    /// Alt+Tab's windows (`switchable_windows`) without Reprise's dialogs, most recently focused
+    /// first, minimized last.
     fn overview_windows(&self) -> Vec<WindowId> {
         self.overview_windows_on(self.desktops.current)
     }
 
     fn overview_windows_on(&self, n: usize) -> Vec<WindowId> {
         let mut v = self.switchable_windows_on(n);
-        v.retain(|&w| self.win(w).is_some_and(|x| !x.tab_hidden));
         v.reverse();
         v.sort_by_key(|&w| self.win(w).is_some_and(|x| x.minimized));
         v

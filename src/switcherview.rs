@@ -186,7 +186,7 @@ fn input_rect(r: Rect) -> Input {
 impl State {
     /// The windows Alt+Tab and `Action::Cycle` pick from, minimized ones
     /// included, in focus order (least recently focused first). Dialogs
-    /// are represented by their owner.
+    /// are represented by their owner, a tab group by its shown tab.
     pub fn switchable_windows(&self) -> Vec<WindowId> {
         self.switchable_windows_on(self.desktops.current)
     }
@@ -197,9 +197,9 @@ impl State {
             .iter()
             .copied()
             .filter(|&w| {
-                self.win(w)
-                    .is_some_and(|x| x.mapped && !x.override_redirect && !x.is_owned())
-                    && self.desktop_of(w).is_none_or(|d| d == n)
+                self.win(w).is_some_and(|x| {
+                    x.mapped && !x.override_redirect && !x.is_owned() && !x.tab_hidden
+                }) && self.desktop_of(w).is_none_or(|d| d == n)
             })
             .collect()
     }
@@ -1931,5 +1931,85 @@ mod tests {
         let client = super::fit_framed(x, well);
         assert_eq!(client, fit(400, 300, well, 1), "the client size");
         assert_ne!(framed, client);
+    }
+
+    /// Three windows in one tab group, then another window, on a 1024x768 output under `text`.
+    fn three_tabs_and_another(
+        text: &str,
+    ) -> (
+        Harness,
+        TestClient,
+        Vec<crate::harness::Toplevel>,
+        crate::harness::Toplevel,
+    ) {
+        let mut h = Harness::with_config(crate::config::Config::parse(text).unwrap());
+        h.output("TEST-1", 1024, 768);
+        let mut c = h.connect();
+        let tabs: Vec<crate::harness::Toplevel> = (0..3)
+            .map(|i| h.map_toplevel(&mut c, &format!("tab{i}"), 300, 200))
+            .collect();
+        for t in &tabs[1..] {
+            h.state.join_tabs(t.id, tabs[0].id, usize::MAX, false);
+        }
+        let other = h.map_toplevel(&mut c, "other", 300, 200);
+        h.roundtrip(&mut c);
+        (h, c, tabs, other)
+    }
+
+    #[test]
+    fn a_tab_group_is_one_entry_its_shown_tab_and_its_hidden_tabs_sleep() {
+        for style in ["icons", "thumbnails"] {
+            let text = format!(
+                "[switcher]\nstyle = \"{style}\"\npreview = true\npeek = false\n\
+                 [effects]\nswitcher_fade = false\n"
+            );
+            let (mut h, mut c, tabs, other) = three_tabs_and_another(&text);
+            let shown = h.state.tabs.groups.shown_of(tabs[0].id);
+            let windows = [super::Entry::Window(other.id), super::Entry::Window(shown)];
+            assert_eq!(
+                h.state.switch_entries(),
+                windows,
+                "{style}: one entry per group"
+            );
+            h.state.open_switcher(crate::keys::MOD_ALT);
+            h.roundtrip(&mut c);
+            for backwards in [false, true, true] {
+                h.state.switcher_step(backwards);
+                h.roundtrip(&mut c);
+                for t in tabs.iter().filter(|t| t.id != shown) {
+                    assert!(!h.state.live_previews.shows(t.id), "{style}: no picture");
+                    assert!(c.heard_suspended(*t), "{style}: a hidden tab sleeps");
+                }
+            }
+            h.state.switcher_cancel();
+        }
+    }
+
+    #[test]
+    fn a_tab_shown_last_takes_its_groups_place_and_the_pick_focuses_it() {
+        let text = "[switcher]\npeek = false\n[effects]\nswitcher_fade = false\n";
+        let (mut h, mut c, tabs, other) = three_tabs_and_another(text);
+        let shown = h.state.tabs.groups.shown_of(tabs[0].id);
+        h.state.focus_window(shown);
+        h.state.step_tab(false);
+        let next = h.state.tabs.groups.shown_of(tabs[0].id);
+        assert_ne!(next, shown);
+        h.state.focus_window(other.id);
+        h.roundtrip(&mut c);
+        let entries = [super::Entry::Window(other.id), super::Entry::Window(next)];
+        assert_eq!(h.state.switch_entries(), entries);
+        h.state.open_switcher(crate::keys::MOD_ALT);
+        h.state.switcher_commit();
+        h.roundtrip(&mut c);
+        assert_eq!(
+            h.state.focused,
+            Some(next),
+            "the shown tab has the keyboard"
+        );
+        assert_eq!(
+            h.state.tabs.groups.shown_of(tabs[0].id),
+            next,
+            "it still shows"
+        );
     }
 }
