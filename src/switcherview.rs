@@ -772,11 +772,16 @@ impl State {
 
     /// Drop `entry` from the open switcher's list (called as a window
     /// unmaps or leaves the desktop, and as a dialog closes), cancelling the panel
-    /// outright once fewer than two entries remain. A changed list drops
+    /// outright once fewer than two entries remain. A group's shown tab hands its place, and the
+    /// selection on it, to the tab that shows next (`switcher_heir`). A changed list drops
     /// the hovered entry, whose index may now name another. A cancel hands
     /// the pointer back on the next idle pass: the callers are
     /// mid-teardown, with the leaving window still in the scene.
     pub fn switcher_forget(&mut self, entry: Entry) {
+        if let Some(heir) = self.switcher_heir(entry) {
+            self.switcher_replace(entry, heir);
+            return;
+        }
         if self.flip_forget(entry) {
             let left = self.switcher.stack.as_ref().map_or(0, |s| s.entries.len());
             if left < 2 {
@@ -811,6 +816,36 @@ impl State {
             self.redraw_switcher();
             self.switcher_peek();
         }
+    }
+
+    /// The tab that shows once `entry`, a group's shown tab, leaves, when it stays on this desktop.
+    /// Runs before the group lets `entry` go, so the heir is still hidden.
+    fn switcher_heir(&self, entry: Entry) -> Option<Entry> {
+        let Entry::Window(w) = entry else {
+            return None;
+        };
+        let heir = self.tabs.groups.heir(w)?;
+        (self.win(heir).is_some_and(|x| x.mapped) && self.on_current_desktop(heir))
+            .then_some(Entry::Window(heir))
+    }
+
+    /// Put `heir` in `gone`'s place in the open panel or stack.
+    fn switcher_replace(&mut self, gone: Entry, heir: Entry) {
+        if self.flip_replace(gone, heir) {
+            self.flip_moved();
+            return;
+        }
+        let Some(sw) = self.switcher.panel.as_mut() else {
+            return;
+        };
+        let Some(k) = sw.entries.iter().position(|&e| e == gone) else {
+            return;
+        };
+        sw.entries[k] = heir;
+        sw.hot = None;
+        sw.glide = None;
+        self.redraw_switcher();
+        self.switcher_peek();
     }
 
     pub fn redraw_switcher(&mut self) {
@@ -2011,5 +2046,47 @@ mod tests {
             next,
             "it still shows"
         );
+    }
+
+    #[test]
+    fn a_shown_tab_closing_under_the_switcher_hands_its_entry_to_the_next_tab() {
+        let text = "[appearance]\ninterface = \"glass\"\n[switcher]\npeek = false\n\
+                    [effects]\nswitcher_fade = false\n";
+        for flip in [false, true] {
+            let (mut h, mut c, tabs, other) = three_tabs_and_another(text);
+            let shown = h.state.tabs.groups.shown_of(tabs[0].id);
+            if flip {
+                h.state.open_flip(crate::keys::MOD_LOGO);
+            } else {
+                h.state.open_switcher(crate::keys::MOD_ALT);
+            }
+            let open = |h: &Harness| match flip {
+                true => (h.state.switcher.stack.as_ref()).map(|s| (s.entries.clone(), s.selected)),
+                false => (h.state.switcher.panel.as_ref()).map(|p| (p.entries.clone(), p.selected)),
+            };
+            let (entries, _) = open(&h).expect("open");
+            let group = super::Entry::Window(shown);
+            let selected = entries.iter().position(|&e| e == group).expect("the group");
+            h.state.switcher_select(selected);
+            let gone = tabs.iter().find(|t| t.id == shown).unwrap();
+            c.destroy(*gone);
+            h.roundtrip(&mut c);
+            let heir = h.state.tabs.groups.shown_of(tabs[0].id);
+            assert_ne!(heir, shown);
+            let (entries, now) = open(&h).expect("still open");
+            let windows: Vec<_> = (entries.iter())
+                .filter(|e| matches!(e, super::Entry::Window(_)))
+                .copied()
+                .collect();
+            assert_eq!(
+                windows,
+                [super::Entry::Window(other.id), super::Entry::Window(heir)],
+                "flip {flip}: the group keeps one entry, the tab shown now"
+            );
+            assert_eq!(
+                now, selected,
+                "flip {flip}: the selection stays on the group"
+            );
+        }
     }
 }
