@@ -327,6 +327,10 @@ impl State {
         self.session.owe();
         self.redraw_changed(|s| s.retab_now(members, lead));
         self.redraw_taskbars();
+        // Idle, as a member may be mid-teardown.
+        if self.overview.view.is_some() {
+            self.handle.insert_idle(|state| state.overview_refresh());
+        }
     }
 
     fn retab_now(&mut self, members: &[WindowId], lead: Option<WindowId>) {
