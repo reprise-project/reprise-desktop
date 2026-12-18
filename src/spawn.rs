@@ -710,25 +710,74 @@ const PORTAL_GTK_UNIT: &str = "xdg-desktop-portal-gtk.service";
 
 /// Hand xdg-desktop-portal-gtk `theme` so its print dialog looks like the program. The backend
 /// reads GSettings, which Reprise leaves alone; `GTK_THEME` outranks that, via a drop-in under
-/// `$XDG_RUNTIME_DIR`. A running backend restarts to read it. No-op when the drop-in already
-/// says `theme`, while the target is a parent session's or beside another Reprise session.
+/// `$XDG_RUNTIME_DIR`. A running backend restarts to read it, through [`PORTAL_GTK_RESTART`].
+/// No-op when the drop-in already says `theme`, while the target is a parent session's or
+/// beside another Reprise session.
 pub fn theme_portal_gtk(env: &SessionEnv, theme: &str) {
-    if portal_gtk_drop_in(env, theme) {
-        let argv = vec![
-            "sh".to_string(),
-            "-c".into(),
-            format!(
-                "systemctl --user daemon-reload && systemctl --user --no-block try-restart {PORTAL_GTK_UNIT}"
-            ),
-        ];
-        if held_in_test(&argv) {
-            return;
+    if portal_gtk_drop_in(env, theme) && !held_in_test(&portal_gtk_restart()) {
+        PORTAL_GTK_RESTART.request();
+    }
+}
+
+/// Restarts the GTK portal backend one at a time, so a burst of look changes ends with one
+/// restart that reads the last drop-in.
+static PORTAL_GTK_RESTART: Rerun = Rerun::new(|| run_to_end(&portal_gtk_restart()));
+
+/// Reload the drop-in and restart a running backend, waiting for it. `reset-failed` clears the
+/// unit's start limit (5 starts in 10 s by default), which back-to-back restarts would trip.
+fn portal_gtk_restart() -> Vec<String> {
+    vec![
+        "sh".to_string(),
+        "-c".into(),
+        format!(
+            "systemctl --user daemon-reload && {{ systemctl --user reset-failed {PORTAL_GTK_UNIT} 2>/dev/null; systemctl --user try-restart {PORTAL_GTK_UNIT}; }}"
+        ),
+    ]
+}
+
+/// A job run on a thread of its own, one run at a time: requests during a run make one more run
+/// after it.
+struct Rerun {
+    job: fn(),
+    state: Mutex<RerunState>,
+}
+
+struct RerunState {
+    running: bool,
+    again: bool,
+}
+
+impl Rerun {
+    const fn new(job: fn()) -> Self {
+        Self {
+            job,
+            state: Mutex::new(RerunState {
+                running: false,
+                again: false,
+            }),
         }
-        let mut c = std::process::Command::new(&argv[0]);
-        c.args(&argv[1..]);
-        if let Err(e) = start(c, "restart xdg-desktop-portal-gtk", None, None) {
-            log::warn!("{PORTAL_GTK_UNIT}: {e}; the print dialog keeps its theme");
+    }
+
+    /// Run the job, or once more after the run in progress. Returns the thread when one started.
+    fn request(&'static self) -> Option<std::thread::JoinHandle<()>> {
+        {
+            let mut s = lock(&self.state);
+            if s.running {
+                s.again = true;
+                return None;
+            }
+            s.running = true;
         }
+        Some(std::thread::spawn(move || {
+            loop {
+                (self.job)();
+                let mut s = lock(&self.state);
+                if !std::mem::take(&mut s.again) {
+                    s.running = false;
+                    return;
+                }
+            }
+        }))
     }
 }
 
@@ -4176,6 +4225,27 @@ mod tests {
             "quotes and backslashes escaped, % doubled"
         );
         std::fs::remove_dir_all(&runtime).unwrap();
+    }
+
+    #[test]
+    fn requests_during_a_run_make_one_more_run() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static RUNS: AtomicUsize = AtomicUsize::new(0);
+        static HOLD: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        static RERUN: super::Rerun = super::Rerun::new(|| {
+            RUNS.fetch_add(1, Ordering::SeqCst);
+            drop(super::lock(&HOLD));
+        });
+        let held = super::lock(&HOLD);
+        let first = RERUN.request().expect("an idle job starts a thread");
+        for _ in 0..5 {
+            assert!(RERUN.request().is_none(), "a request during a run waits");
+        }
+        drop(held);
+        first.join().unwrap();
+        assert_eq!(RUNS.load(Ordering::SeqCst), 2);
+        RERUN.request().expect("idle again").join().unwrap();
+        assert_eq!(RUNS.load(Ordering::SeqCst), 3);
     }
 
     /// A spawned child leads a session of its own and reads stdin from
