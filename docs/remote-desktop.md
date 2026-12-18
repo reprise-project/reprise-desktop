@@ -9,7 +9,7 @@ Reprise includes an RDP server, `reprise-rdp`, built on [IronRDP](https://github
 
 Reprise opens no firewall port and sets up no port forwarding. If you run a firewall, allow the port only from trusted networks such as your LAN or `tailscale0`.
 
-To share your session, open Settings > Remote Desktop and turn on Allow remote connections to this computer. That enables and starts `app-org.reprise.RemoteDesktop.service`. Clearing it stops and disables the unit.
+To share your session, open Settings > Remote Desktop and turn on Allow remote connections to this computer. That enables and starts `app-org.reprise.RemoteDesktop.service`. Clearing it stops and disables the unit. After a logout or a crash closes its session's display, the server stops. Your next Reprise session starts it again.
 
 The lines below the check box show the listening address, port (3389 by default), and video encoder. If the server fails to start, Settings shows why ([Check the logs](#check-the-logs)).
 
