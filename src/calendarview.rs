@@ -26,7 +26,9 @@
 //! Under a look that frames its flyouts as windows the arrow under the
 //! pointer lights, and the border has the blurred backdrop under it. A look
 //! with an analog clock beside the month ticks it each second while the popup
-//! is open, and redraws the time line under it when the minute turns.
+//! is open, and redraws the time line under it when the minute turns. On the
+//! bar clock's minute an open popup follows a new day: the date line, today's
+//! mark, the month when it showed today's, and the list when it listed today's.
 //!
 //! The lock closes it as it engages; an output going away closes the one
 //! it opened.
@@ -440,7 +442,6 @@ fn arm_tick(state: &mut State) {
                 let time = Some(time_line());
                 if v.model.time != time {
                     v.model.time = time;
-                    v.model.date = date_line();
                     redraw(state);
                 } else {
                     tick(state);
@@ -455,6 +456,35 @@ fn arm_tick(state: &mut State) {
         }
         Err(e) => log::warn!("calendar clock: no timer: {}", e.error),
     }
+}
+
+/// On the bar clock's minute: an open popup whose today has passed takes the new one.
+pub fn clock_ticked(state: &mut State) {
+    let Some(v) = state.calendar.view.as_mut() else {
+        return;
+    };
+    let today = today();
+    let Some(listed) = turn_day(&mut v.model, today) else {
+        return;
+    };
+    v.model.date = date_line();
+    if listed {
+        list(state, today);
+    }
+    redraw(state);
+}
+
+/// `model` takes the new `today`; with no day focused, the month and list showing the old one
+/// follow. `None` when today is unchanged, else whether the list should list the new today.
+fn turn_day(model: &mut Calendar, today: (i32, u32, u32)) -> Option<bool> {
+    let old = model.today.replace(today).filter(|&old| old != today)?;
+    if model.day.is_some() {
+        return Some(false);
+    }
+    if (model.year, model.month) == (old.0, old.1) {
+        model.show_today();
+    }
+    Some(model.agenda.as_ref().is_some_and(|a| a.day == old))
 }
 
 pub fn close(state: &mut State) {
@@ -1197,6 +1227,62 @@ mod tests {
             v.at.1 >= usable.y && foot <= usable.bottom(),
             "the settings link ends at {foot}, inside {usable:?}"
         );
+    }
+
+    #[test]
+    fn a_new_day_moves_today_the_month_showing_the_old_one_and_the_list_of_its_events() {
+        let jan31 = (2027, 1, 31);
+        let popup = |year, month, day| {
+            let mut m = Calendar::new(year, month, day, 1);
+            m.today = Some(jan31);
+            m.agenda = Some(Agenda::new(jan31, false));
+            m
+        };
+        let mut m = popup(2027, 1, None);
+        assert_eq!(turn_day(&mut m, jan31), None, "the same day");
+        assert_eq!(turn_day(&mut m, (2027, 2, 1)), Some(true));
+        assert_eq!((m.today, m.year, m.month), (Some((2027, 2, 1)), 2027, 2));
+        let mut browsed = popup(2027, 3, None);
+        assert_eq!(turn_day(&mut browsed, (2027, 2, 1)), Some(true));
+        assert_eq!(
+            (browsed.year, browsed.month),
+            (2027, 3),
+            "a month browsed to stays"
+        );
+        let mut focused = popup(2027, 1, Some(12));
+        focused.agenda = Some(Agenda::new((2027, 1, 12), false));
+        assert_eq!(
+            turn_day(&mut focused, (2027, 2, 1)),
+            Some(false),
+            "day 12 stays listed"
+        );
+        assert_eq!(
+            (focused.month, focused.day),
+            (1, Some(12)),
+            "a focused day stays"
+        );
+        let mut on_today = popup(2027, 1, Some(31));
+        assert_eq!(
+            turn_day(&mut on_today, (2027, 2, 1)),
+            Some(false),
+            "the list stays with the focused old today"
+        );
+        assert_eq!((on_today.month, on_today.day), (1, Some(31)));
+    }
+
+    #[test]
+    fn the_bar_clocks_minute_gives_an_open_popup_a_new_day() {
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let bar = h.state.bars[0].tree;
+        open(&mut h.state, bar);
+        let v = h.state.calendar.view.as_mut().expect("the popup");
+        v.model.today = Some((2000, 1, 1));
+        v.model.date = vec!["yesterday".into()];
+        clock_ticked(&mut h.state);
+        let v = h.state.calendar.view.as_ref().expect("the popup");
+        assert_eq!(v.model.today, Some(today()));
+        assert_eq!(v.model.date, date_line());
     }
 
     #[test]
