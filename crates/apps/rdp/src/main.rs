@@ -158,12 +158,10 @@ fn main() -> ExitCode {
     shutdown::follow(shutdowns);
     let identity = identity.map(watch::channel);
     let (config, config_rx) = watch::channel(cfg);
-    let (display, probed) = match hand_over {
-        Some(_) => {
-            let (connected, display) = oneshot::channel();
-            (Some(display), spawn_probe(Some(connected)))
-        }
-        None => (None, spawn_probe(None)),
+    let (connected, display) = oneshot::channel();
+    let probed = match hand_over {
+        Some(_) => spawn_probe(connected, wayland::connect_when_ready),
+        None => spawn_probe(connected, wayland::connect),
     };
     let marker = lock::marker_path();
     let local = tokio::task::LocalSet::new();
@@ -309,7 +307,13 @@ fn main() -> ExitCode {
             None => {
                 let intake = intake::TcpIntake::new(tcp::ALL, config_rx.clone(), tcp_status);
                 let logins = auth::PasswordLogins::new(session_user);
-                listen::serve(server, intake, logins, handlers, terminated()).await;
+                let stop = async {
+                    tokio::select! {
+                        () = terminated() => {}
+                        () = display_gone(display) => {}
+                    }
+                };
+                listen::serve(server, intake, logins, handlers, stop).await;
             }
         }
         ExitCode::SUCCESS
@@ -394,13 +398,9 @@ async fn unused(mut status: watch::Receiver<control::Status>) {
     }
 }
 
-/// Ends once the session's Wayland display closes, or once it is not up in time.
-async fn display_gone(
-    display: Option<oneshot::Receiver<Result<wayland_client::Connection, String>>>,
-) {
-    let Some(display) = display else {
-        return std::future::pending().await;
-    };
+/// Ends once the session's Wayland display closes, or once it cannot be connected. The server
+/// then exits with success, so its unit neither restarts it nor reports a failure.
+async fn display_gone(display: oneshot::Receiver<Result<wayland_client::Connection, String>>) {
     match display.await {
         Ok(Ok(conn)) => {
             wayland::closed(conn).await;
@@ -490,10 +490,11 @@ async fn regenerate_on_request(
 }
 
 /// Probes the H.264 backends on a thread of their own, so the bus and the listener start at
-/// once; the returned watch holds the find once it is in. Given `display`, the thread first
-/// connects to the session's display, sends it there and probes only once it is up.
+/// once; the returned watch holds the find once it is in. The thread first `connect`s to the
+/// session's display, sends the connection to `display` and probes only once it is up.
 fn spawn_probe(
-    display: Option<oneshot::Sender<Result<wayland_client::Connection, String>>>,
+    display: oneshot::Sender<Result<wayland_client::Connection, String>>,
+    connect: fn() -> Result<wayland_client::Connection, String>,
 ) -> display::Probed {
     let (tx, rx) = watch::channel(None);
     let spawned = std::thread::Builder::new()
@@ -501,14 +502,12 @@ fn spawn_probe(
         .spawn({
             let tx = tx.clone();
             move || {
-                if let Some(display) = display {
-                    let connected = wayland::connect_when_ready();
-                    let up = connected.is_ok();
-                    let _ = display.send(connected);
-                    if !up {
-                        tx.send_replace(Some(Arc::default()));
-                        return;
-                    }
+                let connected = connect();
+                let up = connected.is_ok();
+                let _ = display.send(connected);
+                if !up {
+                    tx.send_replace(Some(Arc::default()));
+                    return;
                 }
                 probe_until_settled(
                     picture,
@@ -715,6 +714,29 @@ mod tests {
                 stop.await.unwrap();
             })
             .await;
+    }
+
+    #[tokio::test]
+    async fn the_server_stops_once_its_display_closes_or_is_not_found() {
+        use std::time::Duration;
+        let (compositor, client) = std::os::unix::net::UnixStream::pair().unwrap();
+        let conn = wayland_client::Connection::from_socket(client).unwrap();
+        let (connected, display) = tokio::sync::oneshot::channel();
+        connected.send(Ok(conn)).unwrap();
+        let mut gone = tokio::task::spawn(super::display_gone(display));
+        let wait = Duration::from_millis(200);
+        assert!(
+            tokio::time::timeout(wait, &mut gone).await.is_err(),
+            "an open display keeps it serving"
+        );
+        drop(compositor);
+        (tokio::time::timeout(Duration::from_secs(5), gone).await)
+            .expect("a closed display stops it")
+            .unwrap();
+        let (connected, display) = tokio::sync::oneshot::channel();
+        connected.send(Err("no Wayland display".into())).unwrap();
+        (tokio::time::timeout(wait, super::display_gone(display)).await)
+            .expect("no display at start stops it");
     }
 
     #[test]
