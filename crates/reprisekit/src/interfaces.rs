@@ -724,7 +724,11 @@ mod tests {
             vec![],
         ];
         let desks: Vec<Desk> = (["Desktop 1", "Mail", "Desktop 3"].iter().zip(&maps))
-            .map(|(name, windows)| Desk { name, windows })
+            .map(|(name, windows)| Desk {
+                name,
+                windows,
+                live: &[],
+            })
             .collect();
         let mut got = Vec::new();
         for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
@@ -751,6 +755,48 @@ mod tests {
             }
         }
         crate::pins::check("interfaces/overview_desktops", &got);
+    }
+
+    #[test]
+    fn the_overview_desktops_row_leaves_a_live_window_to_its_picture() {
+        use crate::overview::{Desk, desktops_row, map_box};
+        let area = Rect::new(0, 0, 640, 360);
+        let mail = [Rect::new(40, 30, 280, 200), Rect::new(260, 120, 340, 220)];
+        let desks = [
+            Desk {
+                name: "Desktop 1",
+                windows: &[],
+                live: &[],
+            },
+            Desk {
+                name: "Mail",
+                windows: &mail,
+                live: &[false, true],
+            },
+        ];
+        let mut got = Vec::new();
+        for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
+            for s in [1, 2] {
+                let theme = theme_for(i).scaled(s);
+                let text = TextRenderer::load(&theme.fonts);
+                let row = desktops_row(2, area, theme_for(i).line_growth()).scaled(s);
+                let mut c = Canvas::new((area.width * s) as u32, (area.height * s) as u32);
+                draw_overview_desktops(&mut c, &theme, &text, &row, &desks, area, 1, None);
+                let q = row.pictures[1];
+                let back = theme.colors.background.argb();
+                let top = map_box(q, area, mail[1], s);
+                let (x, y) = (top.x + top.width / 2, top.y + top.height / 2);
+                assert_eq!(c.get(x, y), back, "{i:?}@{s}: the live window is left out");
+                let low = map_box(q, area, mail[0], s);
+                assert_eq!(
+                    c.get(low.x, low.y + low.height / 2),
+                    theme.colors.window_frame.argb(),
+                    "{i:?}@{s}: the window under it is outlined"
+                );
+                got.push((format!("{i:?}@{s}"), crate::pins::fnv(&c)));
+            }
+        }
+        crate::pins::check("interfaces/overview_desktops_live", &got);
     }
 
     #[test]

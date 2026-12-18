@@ -80,6 +80,7 @@ impl State {
         if resized {
             self.switcher_window_resized(w);
         }
+        self.overview_rows_changed();
     }
 
     /// Tell an X11 client where its client rect starts, keeping the size its X window was last
@@ -148,6 +149,7 @@ impl State {
         self.place_x11(w);
         self.follow_tabs(w, false);
         self.follow_task_screen(w);
+        self.overview_rows_changed();
     }
 
     /// Finish moves `drag_to` left pending; for a dragged window, track caption and snap targets
