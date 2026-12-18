@@ -45,6 +45,8 @@ pub struct BarShared {
     pub quick_shown: bool,
     quick_moved: bool,
     quick_ghost: Option<BufferId>,
+    /// The task rows' places when the held task button began a row drag.
+    row_before: RowPlaces,
     pub(crate) outline: Option<(TreeId, Rect)>,
     /// A size drag's live `[taskbar]` (`side_width`, `rows`).
     pub(crate) size_drag: Option<(i32, i32)>,
@@ -72,6 +74,7 @@ impl BarShared {
             quick_shown: true,
             quick_moved: false,
             quick_ghost: None,
+            row_before: RowPlaces::default(),
             outline: None,
             size_drag: None,
             spot_timer: None,
@@ -390,6 +393,15 @@ pub(crate) fn app_icon_name<'a>(
         return Some(app_id);
     }
     reprisefs::apps::AppId::new(app_id).and_then(|a| reprisefs::apps::icon_for_app_id(index, &a))
+}
+
+/// What orders the task rows of every desktop: the Quick Launch items' files in order, the anchor
+/// and seq of every window and dialog (see `anchor_units`), and each window's `restored_rank`.
+#[derive(Default)]
+struct RowPlaces {
+    pins: Vec<String>,
+    windows: Vec<(WindowId, usize, u64, Option<usize>)>,
+    dialogs: Vec<(u64, usize, u64)>,
 }
 
 /// An unpinned unit of the task row to anchor: its windows, its dialog's id and its new anchor.

@@ -1451,6 +1451,136 @@ fn a_task_button_dragged_over_the_pager_and_back_lights_and_unlights_the_number(
     );
 }
 
+/// The windows of `ws` whose buttons the first bar shows, left to right.
+fn row_order(h: &crate::harness::Harness, ws: &[WindowId]) -> Vec<WindowId> {
+    let mut v: Vec<(i32, WindowId)> = (ws.iter())
+        .filter_map(|&w| Some((h.state.task_button_rect(w)?.x, w)))
+        .collect();
+    v.sort_by_key(|&(x, _)| x);
+    v.into_iter().map(|(_, w)| w).collect()
+}
+
+/// Presses the first bar's task button `i` and walks the pointer onto pager number `n`, over
+/// every button between; whether the row changed on the way, as `row` reads it.
+fn walk_to_pager<T: PartialEq>(
+    h: &mut crate::harness::Harness,
+    i: usize,
+    n: usize,
+    row: impl Fn(&crate::harness::Harness) -> T,
+) -> bool {
+    let bar = &h.state.bars[0];
+    let r = bar.layout.tasks[i];
+    let shown = h.state.bar_drawn(&bar.output).shown;
+    let x0 = f64::from(shown.x + r.x + r.width / 2);
+    let y0 = f64::from(shown.y + r.y + r.height / 2);
+    let to = pager_centre(h, n);
+    let before = row(h);
+    h.pointer_to(x0, y0);
+    h.button(crate::harness::LEFT, true);
+    let mut crossed = false;
+    for k in 1..=40 {
+        let t = f64::from(k) / 40.0;
+        h.pointer_to(x0 + (to.0 - x0) * t, y0 + (to.1 - y0) * t);
+        crossed |= row(h) != before;
+    }
+    crossed
+}
+
+/// The first bar's task button farthest from pager number `n` among `ws`.
+fn farthest_from_pager(h: &crate::harness::Harness, ws: &[WindowId], n: usize) -> WindowId {
+    let to = pager_centre(h, n).0;
+    *(ws.iter())
+        .max_by_key(|&&w| {
+            let r = h.state.task_button_rect(w).unwrap();
+            (f64::from(r.x + r.width / 2) - to).abs() as i64
+        })
+        .unwrap()
+}
+
+#[test]
+fn a_pinned_drag_dropped_on_a_pager_number_leaves_every_desktops_order_as_it_was() {
+    let (mut h, mut c, one, two) = pager_desk("glass", true);
+    let three = h.map_toplevel(&mut c, "three", 300, 200);
+    // The session end's box has a task button among the windows'.
+    use crate::dialog::{Dialog, FormDialog, Kind, Placement, Style};
+    let form = reprisekit::controls::form::Form::new(Vec::new());
+    let form = FormDialog::from_client((120, 40), form, Kind::EndSession);
+    h.state.open_dialog(Dialog::new(
+        "End",
+        Style::Form(Box::new(form)),
+        Placement::Center,
+    ));
+    h.state.finish_window_anims();
+    h.state.redraw_taskbars();
+    assert!(h.state.bars[0].slots.iter().any(|s| s.dialog.is_some()));
+    let boxed = |h: &crate::harness::Harness| {
+        let v = &h.state.dialogs.views[0];
+        (v.anchor, v.seq)
+    };
+    let box_place = boxed(&h);
+    let ws = [one.id, two.id, three.id];
+    let before = row_order(&h, &ws);
+    let away = before[1];
+    h.state.move_to_desktop(&[away], 1);
+    let row: Vec<WindowId> = before.iter().copied().filter(|&w| w != away).collect();
+    let far = farthest_from_pager(&h, &row, 2);
+    let i = h.state.bars[0]
+        .slots
+        .iter()
+        .position(|s| s.windows == [far])
+        .unwrap();
+    let crossed = walk_to_pager(&mut h, i, 2, |h| row_order(h, &ws));
+    assert!(crossed, "the row reorders while the button crosses it");
+    assert_eq!(drawn_pager_drop(&h), Some(2));
+    h.button(crate::harness::LEFT, false);
+    h.state.finish_window_anims();
+    assert_eq!(h.state.win(far).unwrap().desktop, 2, "dropped");
+    assert_eq!(boxed(&h), box_place, "the box keeps its place");
+    h.state.move_to_desktop(&[far, away], 0);
+    h.state.finish_window_anims();
+    h.state.redraw_taskbars();
+    assert_eq!(
+        row_order(&h, &ws),
+        before,
+        "it and the window on another desktop come back to their places at the press"
+    );
+}
+
+#[test]
+fn a_pinned_apps_button_dropped_on_a_pager_number_keeps_the_pins_order() {
+    let (mut h, mut c, _one, _two) = pager_desk("glass", true);
+    let pin = |name: &str| {
+        let text = format!("[Desktop Entry]\nType=Application\nName={name}\nExec={name}\n");
+        let id = format!("{name}.desktop").parse().unwrap();
+        crate::quicklaunch::QuickItem {
+            file: format!("{name}.desktop"),
+            entry: crate::quicklaunch::parse(&text, &id, "foot", false).unwrap(),
+            app: reprisefs::apps::parse_desktop(&text, &id),
+        }
+    };
+    let pad = h.map_toplevel(&mut c, "pad", 300, 200);
+    h.state.finish_window_anims();
+    h.state.quicklaunch = vec![pin("keep"), pin("pad")];
+    h.state.redraw_taskbars();
+    let pins = |h: &crate::harness::Harness| -> Vec<String> {
+        (h.state.quicklaunch.iter())
+            .map(|q| q.file.clone())
+            .collect()
+    };
+    let i = (h.state.bars[0].slots.iter())
+        .position(|s| s.windows == [pad.id])
+        .expect("pad's button");
+    // The pins lead the row, and the pager is before it.
+    assert!(pager_centre(&h, 2).0 < f64::from(h.state.task_button_rect(pad.id).unwrap().x));
+    let crossed = walk_to_pager(&mut h, i, 2, pins);
+    assert!(crossed, "pad's pin passes keep's on the way");
+    assert_eq!(drawn_pager_drop(&h), Some(2));
+    h.button(crate::harness::LEFT, false);
+    h.state.finish_window_anims();
+    assert_eq!(h.state.win(pad.id).unwrap().desktop, 2, "dropped");
+    assert_eq!(pins(&h), ["keep.desktop", "pad.desktop"]);
+}
+
 #[test]
 fn a_cancelled_press_or_a_closed_window_unlights_the_pager_and_moves_nothing() {
     let (mut h, mut c, _one, two) = pager_desk("blue", false);
