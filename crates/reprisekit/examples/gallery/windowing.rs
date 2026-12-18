@@ -125,7 +125,7 @@ pub fn render_snap_layouts() -> Canvas {
     c
 }
 
-/// The window overview over a dimmed desktop in each look: the desktops row (the second desktop current with its top window a live picture, the third hot) over five windows, the second selected, the fourth hot, the third without a picture.
+/// The window overview over a dimmed desktop in each look: the desktops row (the first desktop over its wallpaper, the second current with its top window a live picture, the third hot) over five windows, the second selected, the fourth hot, the third without a picture.
 pub fn render_overview() -> Canvas {
     use reprisekit::overview::{self, OverviewLayout};
     let (w, h) = (960, 540);
@@ -175,6 +175,14 @@ pub fn render_overview() -> Canvas {
             vec![Rect::new(0, 0, 960, 510)],
             vec![],
         ];
+        let wb = overview::wallpaper_box(row.pictures[0], 1);
+        let mut wallpaper = Canvas::new(wb.width as u32, wb.height as u32);
+        wallpaper.fill_rect(wallpaper.bounds(), Color::rgb(0x3A, 0x6E, 0xA5));
+        let ground = wb.height * 2 / 3;
+        wallpaper.fill_rect(
+            Rect::new(0, ground, wb.width, wb.height - ground),
+            Color::rgb(0x4E, 0x8A, 0x3C),
+        );
         let names = ["Desktop 1", "Mail", "Desktop 3", "Desktop 4"];
         let live = [false, false, true];
         let desks: Vec<overview::Desk> = (names.iter().zip(&maps).enumerate())
@@ -182,6 +190,7 @@ pub fn render_overview() -> Canvas {
                 name,
                 windows,
                 live: if n == 1 { &live } else { &[] },
+                wallpaper: (n == 0).then_some(&wallpaper),
             })
             .collect();
         let live_boxes: Vec<Rect> = (maps[1].iter().zip(live))

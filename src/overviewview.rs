@@ -12,7 +12,10 @@
 //! a swipe slides them. Over each desktop's picture, a tree clipped to it holds a `livepreview`
 //! picture of each of its top [`DESK_LIVE`] windows in its place, the whole window framed as on
 //! screen; the rest, and a window with nothing to show yet, stay outlines
-//! (`overview::draw_outline`), each a buffer stacked with the pictures in focus order.
+//! (`overview::draw_outline`), each a buffer stacked with the pictures in focus order. Under them
+//! the box shows a still of the desktop's wallpaper on that output (`State::desk_still`), made on
+//! a job when the row first wants it and kept until the picture, its placing or the output
+//! changes; closing the overview drops them.
 //! The pictures redraw only when their window commits, at `[previews] fps` at most, and keep a
 //! window on another desktop awake while the overview is open.
 //!
@@ -28,6 +31,8 @@
 //! outlines its target. It has no dim; under a glass look the panel is a glass sheet
 //! (`glass::Backdrop`).
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
 use reprisekit::controls::overview::{self, Event, Key, Overview, OverviewLayout, Spot};
@@ -49,6 +54,7 @@ use crate::livepreview::{Framing, ThumbId};
 use crate::output::upload_scaled;
 use crate::raster::{Canvas, Rect};
 use crate::snapview::Snapping;
+use crate::wallpaperview::{DeskSource, DeskStill, covering};
 use crate::window::WindowId;
 
 const DIM: [f32; 4] = [0.0, 0.0, 0.0, 0.6];
@@ -82,6 +88,13 @@ pub struct OverviewView {
     drag_icon: Option<(BufferId, i32)>,
     /// What `row_buffers` and `row_pictures` were last drawn from; none to draw them again.
     rows_drawn: Option<RowsDrawn>,
+    /// The wallpaper stills the rows show, one per desktop and output, made when a row first
+    /// wants one and dropped once none does: None while it is made, or when its file does not
+    /// decode.
+    walls: Vec<(DeskStill, Option<Canvas>)>,
+    /// The file decodes `walls` are composed from, one per file and placing however many
+    /// desktops and outputs show it.
+    sources: Vec<Decode>,
     /// Snap assist: the window the picker snapped, and the zones still
     /// empty as (zone, rect), the first being the grid's.
     assist: Option<(WindowId, Vec<(usize, Rect)>)>,
@@ -91,6 +104,21 @@ pub struct OverviewView {
     tree: TreeId,
     fade: Option<FadeRun>,
     slide: Option<Slide>,
+}
+
+/// One file decode the rows' wallpaper stills share: dropping it (the overview closes, or no
+/// still wants the file any more) stops the decode.
+struct Decode {
+    source: DeskSource,
+    stop: Arc<AtomicBool>,
+    /// The picture once decoded.
+    picture: Option<Arc<Canvas>>,
+}
+
+impl Drop for Decode {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+    }
 }
 
 /// The state the desktops rows show: drawing them again from the same draws nothing new.
@@ -103,6 +131,8 @@ struct RowsDrawn {
     maps: Vec<Vec<Vec<Mapped>>>,
     current: usize,
     hot: Option<usize>,
+    /// Per row, per desktop: the wallpaper still it shows, and whether it is made.
+    walls: Vec<Vec<Option<(DeskStill, bool)>>>,
 }
 
 /// The most windows of one desktop its cell in the row shows live, the top ones. Each wakes its
@@ -497,6 +527,8 @@ impl State {
             row_pictures,
             drag_icon: None,
             rows_drawn: None,
+            walls: Vec::new(),
+            sources: Vec::new(),
             assist,
             outlines,
             tree,
@@ -1137,15 +1169,43 @@ impl State {
                     .collect()
             })
             .collect();
+        let scales: Vec<i32> = (outputs.iter())
+            .map(|o| self.target_at(Some(o)).scale())
+            .collect();
+        let rows = v.rows.clone();
+        let wanted: Vec<Vec<Option<DeskStill>>> = (rows.iter().zip(&outputs).zip(&scales))
+            .map(|((r, o), &s)| {
+                (r.scaled(s).pictures.iter().enumerate())
+                    .map(|(n, &p)| {
+                        let b = overview::wallpaper_box(p, s);
+                        self.desk_still(o, n, b.width, b.height)
+                    })
+                    .collect()
+            })
+            .collect();
+        self.keep_overview_walls(&wanted);
+        let Some(v) = self.overview.view.as_ref() else {
+            return;
+        };
+        let walls = (wanted.into_iter())
+            .map(|r| {
+                (r.into_iter())
+                    .map(|k| {
+                        let made =
+                            (v.walls.iter()).any(|(w, c)| Some(w) == k.as_ref() && c.is_some());
+                        k.map(|k| (k, made))
+                    })
+                    .collect()
+            })
+            .collect();
         let now = RowsDrawn {
-            rows: v.rows.clone(),
-            scales: (outputs.iter())
-                .map(|o| self.target_at(Some(o)).scale())
-                .collect(),
+            rows,
+            scales,
             names: (0..count).map(|n| self.desktop_name(n)).collect(),
             maps,
             current: self.desktops.current,
             hot: v.model.hot_desk,
+            walls,
         };
         let last = v.rows_drawn.as_ref();
         if last == Some(&now) {
@@ -1174,12 +1234,23 @@ impl State {
             if row.cells.is_empty() {
                 continue;
             }
+            let walls = self
+                .overview
+                .view
+                .as_ref()
+                .map_or(&[][..], |v| &v.walls[..]);
             // The windows are on the desktops' trees, above this buffer.
-            let desks: Vec<overview::Desk> = (now.names.iter().take(row.cells.len()))
-                .map(|name| overview::Desk {
+            let desks: Vec<overview::Desk> = (now.names.iter().zip(&now.walls[g]))
+                .map(|(name, wall)| overview::Desk {
                     name,
                     windows: &[],
                     live: &[],
+                    wallpaper: wall.as_ref().and_then(|(k, _)| {
+                        walls
+                            .iter()
+                            .find(|(w, _)| w == k)
+                            .and_then(|(_, c)| c.as_ref())
+                    }),
                 })
                 .collect();
             let target = self.target_at(Some(&outputs[g]));
@@ -1204,6 +1275,96 @@ impl State {
             v.rows_drawn = Some(now);
         }
         crate::access::touch(self);
+    }
+
+    /// Keep the wallpaper stills `wanted` holds, dropping the rest, and start making those not
+    /// kept yet.
+    fn keep_overview_walls(&mut self, wanted: &[Vec<Option<DeskStill>>]) {
+        let Some(v) = self.overview.view.as_mut() else {
+            return;
+        };
+        let all: Vec<&DeskStill> = wanted.iter().flatten().flatten().collect();
+        v.walls.retain(|(k, _)| all.contains(&k));
+        v.sources
+            .retain(|d| all.iter().any(|k| k.source() == d.source));
+        let mut fresh = Vec::new();
+        for k in all {
+            if !v.walls.iter().any(|(w, _)| w == k) {
+                v.walls.push((k.clone(), None));
+                fresh.push(k.clone());
+            }
+        }
+        let decode: Vec<DeskStill> = (fresh.into_iter())
+            .filter(|k| !self.make_desk_still(k.clone(), State::overview_wall_made))
+            .collect();
+        for k in &decode {
+            let source = k.source();
+            let Some(v) = self.overview.view.as_mut() else {
+                return;
+            };
+            match v.sources.iter().find(|d| d.source == source) {
+                Some(Decode {
+                    picture: Some(src), ..
+                }) => {
+                    let src = src.clone();
+                    self.compose_desk_still(k.clone(), src, State::overview_wall_made);
+                }
+                Some(_) => {}
+                None => {
+                    let cut = (decode.iter())
+                        .filter(|o| o.source() == source)
+                        .fold(k.cut(), |c, o| covering(c, o.cut()));
+                    let stop = Arc::new(AtomicBool::new(false));
+                    v.sources.push(Decode {
+                        source: source.clone(),
+                        stop: stop.clone(),
+                        picture: None,
+                    });
+                    self.decode_desk_source(source, cut, stop, State::overview_source_decoded);
+                }
+            }
+        }
+    }
+
+    /// A file the rows' wallpaper stills share is decoded: each still waiting for it is composed
+    /// from it, unless the rows want it no more or a later decode replaced this one.
+    fn overview_source_decoded(
+        &mut self,
+        source: DeskSource,
+        stop: &Arc<AtomicBool>,
+        picture: Option<Arc<Canvas>>,
+    ) {
+        let Some(v) = self.overview.view.as_mut() else {
+            return;
+        };
+        let Some(d) =
+            (v.sources.iter_mut()).find(|d| d.source == source && Arc::ptr_eq(&d.stop, stop))
+        else {
+            return;
+        };
+        let Some(picture) = picture else {
+            return;
+        };
+        d.picture = Some(picture.clone());
+        let waiting: Vec<DeskStill> = (v.walls.iter())
+            .filter(|(k, c)| c.is_none() && k.source() == source)
+            .map(|(k, _)| k.clone())
+            .collect();
+        for k in waiting {
+            self.compose_desk_still(k, picture.clone(), State::overview_wall_made);
+        }
+    }
+
+    /// A wallpaper still the rows wanted is made: they show it, unless they want it no more.
+    fn overview_wall_made(&mut self, key: DeskStill, still: Option<Canvas>) {
+        let Some(v) = self.overview.view.as_mut() else {
+            return;
+        };
+        let Some((_, slot)) = v.walls.iter_mut().find(|(k, _)| *k == key) else {
+            return;
+        };
+        *slot = still;
+        self.redraw_changed(|s| s.draw_overview_rows());
     }
 
     /// Keep row `g`'s live pictures on `maps` at `scale`, a desktop tree per picture box of `row`,
@@ -2326,6 +2487,77 @@ mod tests {
         assert_eq!(desk.outlines.len(), 1, "the window on every desktop");
         let want: [reprisescene::NodeId; 2] = [picture.into(), desk.outlines[0].into()];
         assert_eq!(h.state.scene.children(desk.tree), &want[..]);
+    }
+
+    #[test]
+    fn a_desktop_with_its_own_wallpaper_shows_a_still_of_it_in_the_row() {
+        let dir = std::env::temp_dir().join(format!("reprise-row-wall-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let a = dir.join("a.png");
+        image::RgbaImage::from_pixel(64, 48, image::Rgba([40, 80, 120, 255]))
+            .save(&a)
+            .unwrap();
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        h.state.set_desktop_count(2);
+        h.state.config.wallpaper.desktops = vec![None, Some(a.clone())];
+        h.state.open_overview();
+        h.until("the still is made", |s| {
+            let v = s.overview.view.as_ref().unwrap();
+            v.walls.iter().any(|(_, c)| c.is_some())
+        });
+        let v = h.state.overview.view.as_ref().unwrap();
+        assert_eq!(
+            v.walls.len(),
+            1,
+            "the first desktop shows the desktop colour"
+        );
+        let walls = &v.rows_drawn.as_ref().expect("a drawn row").walls[0];
+        assert!(walls[0].is_none());
+        assert!(matches!(walls[1], Some((_, true))), "drawn with the still");
+        let still = v.walls[0].1.as_ref().unwrap();
+        let p = overview::wallpaper_box(v.rows[0].pictures[1], 1);
+        assert_eq!(
+            (still.width as i32, still.height as i32),
+            (p.width, p.height)
+        );
+        let mid = still.get(p.width / 2, p.height / 2);
+        assert_eq!(mid, 0xFF28_5078, "the picture, shrunk");
+        h.state.close_overview();
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn desktops_sharing_one_picture_decode_it_once() {
+        let dir = std::env::temp_dir().join(format!("reprise-row-share-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let a = dir.join("a.png");
+        image::RgbaImage::from_pixel(64, 48, image::Rgba([40, 80, 120, 255]))
+            .save(&a)
+            .unwrap();
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        h.state.set_desktop_count(4);
+        h.state.config.wallpaper.desktops = vec![None, Some(a.clone()), Some(a.clone()), Some(a)];
+        h.state.open_overview();
+        assert_eq!(h.state.overview.view.as_ref().unwrap().sources.len(), 1);
+        h.until("the still is made", |s| {
+            let v = s.overview.view.as_ref().unwrap();
+            v.walls.iter().all(|(_, c)| c.is_some())
+        });
+        let v = h.state.overview.view.as_ref().unwrap();
+        assert_eq!(v.sources.len(), 1, "one decode for the three desktops");
+        assert_eq!(
+            v.walls.len(),
+            1,
+            "alike on one output, they share one still"
+        );
+        let walls = &v.rows_drawn.as_ref().expect("a drawn row").walls[0];
+        assert!(walls[1..].iter().all(|w| matches!(w, Some((_, true)))));
+        let stop = v.sources[0].stop.clone();
+        h.state.close_overview();
+        assert!(stop.load(Ordering::Relaxed), "closing stops it");
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
