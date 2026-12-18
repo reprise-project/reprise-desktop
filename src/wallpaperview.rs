@@ -2005,8 +2005,9 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("reprise-span-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let a = dir.join("wide.png");
-        // 64x20 is the shape of the two 320x200 outputs side by side: red left, blue right.
-        image::RgbaImage::from_fn(64, 20, |x, _| match x < 32 {
+        // The shape of the two 320x200 outputs side by side, larger than B-1's scale 2 needs: red
+        // left, blue right.
+        image::RgbaImage::from_fn(1600, 500, |x, _| match x < 800 {
             true => image::Rgba([255, 0, 0, 255]),
             false => image::Rgba([0, 0, 255, 255]),
         })
@@ -2023,13 +2024,31 @@ mod tests {
         let b = h.output("B-1", 640, 400);
         b.change_current_state(None, None, Some(Scale::Integer(2)), None);
         h.state.update_layout();
-        h.run_for(10);
         let both = Rect::new(0, 0, 640, 200);
+        h.until("both outputs composed over the box", |s| {
+            s.wallpaper.as_ref().is_some_and(|w| {
+                w.nodes.len() == 2
+                    && (w.nodes.iter()).all(|(_, n)| {
+                        n.composing.is_none() && n.fit.is_some_and(|f| f.whole == both)
+                    })
+            })
+        });
         assert_eq!(h.state.layout_box(Some(&b)), Rect::new(320, 0, 320, 200));
         assert_eq!(whole_of(&h, "A-1"), Some(both));
         assert_eq!(whole_of(&h, "B-1"), Some(both));
         let w = h.state.wallpaper.as_ref().unwrap();
         assert_eq!(w.pictures.len(), 1, "one decode for both outputs");
+        let loaded = w.pictures[0].image.as_ref().expect("the decode landed");
+        assert_eq!(
+            loaded.cut,
+            Some(crate::wallpaper::Cut {
+                position: Position::Span,
+                w: 1280,
+                h: 400
+            }),
+            "cut to the box at B-1's scale 2"
+        );
+        assert_eq!((loaded.image.width, loaded.image.height), (1280, 400));
         let (red, blue) = (0xFFFF_0000, 0xFF00_00FF);
         assert!(
             canvas(&h, "A-1").iter().all(|&p| p == red),
@@ -2043,8 +2062,13 @@ mod tests {
         );
         h.state.scene.remove_output(&b);
         h.state.output_removed(&b);
-        h.run_for(10);
         let alone = Rect::new(0, 0, 320, 200);
+        h.until("A-1 composed alone", |s| {
+            s.wallpaper.as_ref().is_some_and(|w| {
+                (w.nodes.iter())
+                    .all(|(_, n)| n.composing.is_none() && n.fit.is_some_and(|f| f.whole == alone))
+            })
+        });
         assert_eq!(whole_of(&h, "A-1"), Some(alone), "A-1 alone spans itself");
         let fill = canvas(&h, "A-1");
         assert_eq!(

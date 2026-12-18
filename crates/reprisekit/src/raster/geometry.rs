@@ -272,3 +272,23 @@ pub fn fit_size(w: u32, h: u32, max: (u32, u32)) -> (u32, u32) {
         ((h as f64 * scale).round() as u32).max(1),
     )
 }
+
+/// A rectangle by its edges in fractional pixels, such as the source area a resample reads.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct RectF {
+    pub left: f64,
+    pub top: f64,
+    pub right: f64,
+    pub bottom: f64,
+}
+
+impl From<Rect> for RectF {
+    fn from(r: Rect) -> RectF {
+        RectF {
+            left: r.x.into(),
+            top: r.y.into(),
+            right: r.right().into(),
+            bottom: r.bottom().into(),
+        }
+    }
+}

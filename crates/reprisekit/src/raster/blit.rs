@@ -1,5 +1,9 @@
-use super::{Canvas, Lcd, Rect, fade_px, grey_px, over_px, screen_px};
+use super::{Canvas, Lcd, Rect, RectF, fade_px, grey_px, over_px, screen_px};
 use crate::theme::Color;
+
+/// Lifts a box edge computed a hair under a whole source pixel onto it. An edge off a whole pixel
+/// misses it by at least one over the width of the area it spans, far more than this.
+const EDGE_SLACK: f64 = 1e-9;
 
 impl Canvas {
     /// Resample to `w` x `h` logical pixels at the same scale: downscaling
@@ -28,40 +32,59 @@ impl Canvas {
         h: u32,
         px: impl Fn(u32, u32) -> u32,
     ) -> Canvas {
+        let all = Rect::new(0, 0, sw as i32, sh as i32);
+        Canvas::resample_area_from(sw, sh, all.into(), w, h, px)
+    }
+
+    /// [`Canvas::resample_box_from`] over `from`, in fractional source pixels: areas cut side by
+    /// side from one picture meet as one resample of both would.
+    pub fn resample_area_from(
+        sw: u32,
+        sh: u32,
+        from: RectF,
+        w: u32,
+        h: u32,
+        px: impl Fn(u32, u32) -> u32,
+    ) -> Canvas {
         let mut out = Canvas::new(w, h);
         if sw == 0 || sh == 0 || w == 0 || h == 0 {
             return out;
         }
-        let (sw, sh) = (sw as usize, sh as usize);
-        if w as usize >= sw && h as usize >= sh {
-            // Each box holds one source pixel.
-            for y in 0..h as usize {
-                let sy = (y * sh / h as usize) as u32;
-                for x in 0..w as usize {
-                    out.pixels[y * w as usize + x] = px((x * sw / w as usize) as u32, sy);
+        let boxes = |from: f64, to: f64, n: u32, s: u32| -> Vec<(u32, u32)> {
+            // The far edge is `to` itself, so an area ending where the next starts meets it there.
+            let edge = |i: u32| match i == n {
+                true => (to + EDGE_SLACK).floor(),
+                false => (from + f64::from(i) * (to - from) / f64::from(n) + EDGE_SLACK).floor(),
+            };
+            (0..n)
+                .map(|i| {
+                    let a = (edge(i) as u32).min(s - 1);
+                    let b = (edge(i + 1) as u32).clamp(a + 1, s);
+                    (a, b)
+                })
+                .collect()
+        };
+        let xs = boxes(from.left, from.right, w, sw);
+        let ys = boxes(from.top, from.bottom, h, sh);
+        for (row, &(y0, y1)) in out.pixels.chunks_exact_mut(w as usize).zip(&ys) {
+            for (o, &(x0, x1)) in row.iter_mut().zip(&xs) {
+                if (x1 - x0, y1 - y0) == (1, 1) {
+                    *o = px(x0, y0);
+                    continue;
                 }
-            }
-            return out;
-        }
-        for y in 0..h as usize {
-            let y0 = y * sh / h as usize;
-            let y1 = ((y + 1) * sh / h as usize).max(y0 + 1);
-            for x in 0..w as usize {
-                let x0 = x * sw / w as usize;
-                let x1 = ((x + 1) * sw / w as usize).max(x0 + 1);
                 let (mut a, mut r, mut g, mut b) = (0u32, 0u32, 0u32, 0u32);
                 for sy in y0..y1 {
                     for sx in x0..x1 {
-                        let p = px(sx as u32, sy as u32);
+                        let p = px(sx, sy);
                         a += (p >> 24) & 0xFF;
                         r += (p >> 16) & 0xFF;
                         g += (p >> 8) & 0xFF;
                         b += p & 0xFF;
                     }
                 }
-                let n = ((y1 - y0) * (x1 - x0)) as u32;
+                let n = (y1 - y0) * (x1 - x0);
                 let avg = |v: u32| (v + n / 2) / n;
-                out.pixels[y * w as usize + x] = avg(a) << 24 | avg(r) << 16 | avg(g) << 8 | avg(b);
+                *o = avg(a) << 24 | avg(r) << 16 | avg(g) << 8 | avg(b);
             }
         }
         out

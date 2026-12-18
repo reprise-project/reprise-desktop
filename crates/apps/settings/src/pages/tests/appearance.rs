@@ -1036,7 +1036,7 @@ fn the_monitor_shows_the_colour_then_the_picture_and_keeps_it_while_the_next_is_
         c.get(r.x + sx + x, r.y + sy + y)
     };
     let bg = 0xFF10_2030;
-    backgroundpage::show(&mut s.pages[at], &want, "", None, true);
+    backgroundpage::show(&mut s.pages[at], &want, "", None, None, true);
     assert_eq!(
         at_screen(&s, 76, 56),
         bg,
@@ -1052,7 +1052,14 @@ fn the_monitor_shows_the_colour_then_the_picture_and_keeps_it_while_the_next_is_
         canvas: Some(red),
         source_w: 960,
     };
-    backgroundpage::show(&mut s.pages[at], &want, "/w/red.png", Some(&pic), false);
+    backgroundpage::show(
+        &mut s.pages[at],
+        &want,
+        "/w/red.png",
+        Some(&pic),
+        None,
+        false,
+    );
     assert_eq!(
         at_screen(&s, 76, 56),
         0xFFFF_0000,
@@ -1064,19 +1071,33 @@ fn the_monitor_shows_the_colour_then_the_picture_and_keeps_it_while_the_next_is_
         "the colour round a centred picture"
     );
     want.wallpaper = "/w/blue.png".into();
-    backgroundpage::show(&mut s.pages[at], &want, "/w/blue.png", Some(&pic), true);
+    backgroundpage::show(
+        &mut s.pages[at],
+        &want,
+        "/w/blue.png",
+        Some(&pic),
+        None,
+        true,
+    );
     assert_eq!(
         at_screen(&s, 76, 56),
         0xFFFF_0000,
         "red stays while blue is decoded"
     );
-    backgroundpage::show(&mut s.pages[at], &want, "", None, true);
+    backgroundpage::show(&mut s.pages[at], &want, "", None, None, true);
     assert_eq!(
         at_screen(&s, 76, 56),
         0xFFFF_0000,
         "red stays while a slideshow folder is listed"
     );
-    backgroundpage::show(&mut s.pages[at], &want, "/w/blue.png", Some(&pic), false);
+    backgroundpage::show(
+        &mut s.pages[at],
+        &want,
+        "/w/blue.png",
+        Some(&pic),
+        None,
+        false,
+    );
     assert_eq!(at_screen(&s, 76, 56), bg, "blue did not decode: the colour");
 }
 
@@ -1837,6 +1858,7 @@ fn two_monitors(model: &str) -> Vec<backgroundpage::Monitor> {
                 "" => format!("{}. {name}", i + 1),
                 m => format!("{}. {m} on {name}", i + 1),
             },
+            ..Default::default()
         })
         .collect()
 }

@@ -1,8 +1,9 @@
 use crate::backgroundpage::{OwnKey, Target};
 use crate::registry::Page;
-use crate::{SettingsApp, appearancepage, backgroundpage, pages, wallpapers};
+use crate::{SettingsApp, appearancepage, backgroundpage, displaypage, pages, wallpapers};
 use repriseapp::Ctx;
 use repriseapp::decode::{Decoded, Decoders};
+use reprisekit::raster::Rect;
 use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
@@ -16,9 +17,16 @@ impl SettingsApp {
             return Vec::new();
         }
         (heads.iter().enumerate())
-            .map(|(i, h)| backgroundpage::Monitor {
-                name: h.name.clone(),
-                label: crate::displaypage::head_label(i + 1, h),
+            .map(|(i, h)| {
+                let (w, ht) = displaypage::logical_size(h.current_mode(), h.transform, h.scale);
+                backgroundpage::Monitor {
+                    name: h.name.clone(),
+                    label: crate::displaypage::head_label(i + 1, h),
+                    rect: match h.enabled {
+                        true => Rect::new(h.position.0, h.position.1, w, ht),
+                        false => Rect::default(),
+                    },
+                }
             })
             .collect()
     }
@@ -172,11 +180,13 @@ impl SettingsApp {
         self.follow_use_for();
         let bg = self.bg_preview().into_owned();
         let file = backgroundpage::monitor_file(&bg, self.listed(), self.live_slide());
+        let spread = backgroundpage::spread(&self.want, &self.bg_target(), &self.bg_monitors());
         backgroundpage::show(
             &mut self.sheet.pages[Page::Background.index()],
             &bg,
             &file,
             self.picture.as_ref(),
+            spread.as_ref(),
             self.listing.is_some() || self.decoding.is_some(),
         );
     }
