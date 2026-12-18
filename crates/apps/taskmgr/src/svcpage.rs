@@ -116,9 +116,10 @@ impl Svc {
         })
     }
 
-    /// Fits the columns to the list in `r`, which a wider window gives `room` past it: Name to its
-    /// widest cell, up to what leaves the filler ([`Svc::filler`]) its own width in `room`, unless
-    /// the user sized Name; the filler then takes the rest of `r`, never under its own width, and
+    /// Fits the columns to the list in `r`, which a wider window gives `room` past it: Status,
+    /// Startup and Group to at least their widest value ([`SvcCol::values`]); Name to its widest
+    /// cell, up to what leaves the filler ([`Svc::filler`]) its own width in `room`, unless the
+    /// user sized Name; the filler then takes the rest of `r`, never under its own width, and
     /// widens toward its widest cell as far as `room` leaves.
     pub fn fit(&mut self, r: Rect, room: Rect, ctx: &Ctx) {
         let (i, own) = self.filler();
@@ -127,6 +128,12 @@ impl Svc {
             self.name_fit = None;
         }
         let (px, u) = (ctx.theme.fonts.size_px, ctx.theme.controls().text);
+        for (c, col) in self.cols.iter().zip(&mut self.list.view.columns) {
+            let widest = (c.values().iter())
+                .map(|v| listview::cell_width(v, &ctx.text, px, u))
+                .max();
+            col.width = col.width.max(widest.unwrap_or(0));
+        }
         if i > 0 && self.name_fit.is_some() {
             let floor = SvcCol::Name.width();
             self.list.view.columns[0].width = floor;
@@ -197,8 +204,8 @@ impl SvcCol {
         }
     }
 
-    /// 100% px, Name's its least while [`Svc::fit`] fits it to its cells; [`Svc::filler`] fills
-    /// what the others leave.
+    /// 100% px, the least while [`Svc::fit`] widens Name to its cells and Status, Startup and
+    /// Group to their widest value; [`Svc::filler`] fills what the others leave.
     pub(crate) fn width(self) -> i32 {
         match self {
             SvcCol::Name => 150,
@@ -206,6 +213,19 @@ impl SvcCol {
             SvcCol::Status => 70,
             SvcCol::Startup => 75,
             SvcCol::Group => 60,
+        }
+    }
+
+    /// Every text a column of a fixed set of values shows, empty for the others.
+    pub(crate) fn values(self) -> Vec<String> {
+        match self {
+            SvcCol::Status => services::Status::ALL.map(services::Status::text).to_vec(),
+            SvcCol::Startup => services::Startup::ALL.map(services::Startup::text).to_vec(),
+            SvcCol::Group => vec![
+                services::group(Manager::User),
+                services::group(Manager::System),
+            ],
+            SvcCol::Name | SvcCol::Description => Vec::new(),
         }
     }
 

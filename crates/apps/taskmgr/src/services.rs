@@ -32,6 +32,15 @@ pub enum Status {
 }
 
 impl Status {
+    pub const ALL: [Status; 6] = [
+        Status::Running,
+        Status::Finished,
+        Status::Starting,
+        Status::Stopping,
+        Status::Stopped,
+        Status::Failed,
+    ];
+
     /// The status of a unit in systemd's `active` and `sub` states.
     pub fn of(active: &str, sub: &str) -> Status {
         match active {
@@ -70,6 +79,13 @@ pub enum Startup {
 }
 
 impl Startup {
+    pub const ALL: [Startup; 4] = [
+        Startup::Automatic,
+        Startup::Manual,
+        Startup::Disabled,
+        Startup::OnDemand,
+    ];
+
     /// How a unit file in systemd's unit file `state` starts.
     pub fn of(state: &str) -> Startup {
         match state {
@@ -125,10 +141,15 @@ impl Service {
     }
 
     pub fn group(&self) -> String {
-        match self.manager {
-            Manager::User => tr!("group-user"),
-            Manager::System => tr!("group-system"),
-        }
+        group(self.manager)
+    }
+}
+
+/// The Group a service of `manager` shows.
+pub fn group(manager: Manager) -> String {
+    match manager {
+        Manager::User => tr!("group-user"),
+        Manager::System => tr!("group-system"),
     }
 }
 
