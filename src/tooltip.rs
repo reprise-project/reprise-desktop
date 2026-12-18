@@ -90,6 +90,12 @@ pub struct TooltipView {
 }
 
 impl TooltipView {
+    /// Whether a tip shows or waits to.
+    #[cfg(test)]
+    pub(crate) fn up_or_waiting(&self) -> bool {
+        self.pending.is_some() || self.shown.is_some()
+    }
+
     fn note_press(&mut self) {
         self.pressed = self.resting;
     }

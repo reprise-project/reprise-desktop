@@ -473,6 +473,14 @@ impl State {
                 self.tab_press_moved(pos.x, pos.y);
                 return None;
             }
+            // The list a group's press opened lights its rows under the held pointer.
+            Interaction::TaskPress { .. } if !self.menus.is_empty() => {
+                self.pointer_motion(None, pos, time);
+                self.taskbar_press_moved();
+                if self.menus.is_empty() {
+                    return None;
+                }
+            }
             Interaction::TaskPress { .. }
             | Interaction::QuickPress { .. }
             | Interaction::ArrowPress { .. }

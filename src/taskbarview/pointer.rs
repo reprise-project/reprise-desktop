@@ -143,30 +143,31 @@ impl State {
                     .bar(tree)
                     .and_then(|b| b.slots.get(i))
                     .is_some_and(|s| s.windows.len() > 1);
-                match crate::taskbar::press_timing(pinned, group) {
-                    crate::taskbar::PressTiming::OnRelease => {
-                        let p = self.pointer_location();
-                        let held = self.bar(tree).and_then(|b| {
-                            let key = crate::taskbar::task_key(&b.slots, i)?;
-                            let slot = b.layout.tasks.get(i).map_or(0, |r| b.layout.to_along(*r).x);
-                            let grab = self.bar_along(b, f64::from(at.0), f64::from(at.1)) - slot;
-                            Some((key, grab, b.layout.along_f(p.x, p.y)))
-                        });
-                        if let Some((key, grab, along0)) = held {
-                            self.interaction = Interaction::TaskPress {
-                                bar: tree,
-                                key,
-                                along0,
-                                grab,
-                                dragging: false,
-                            };
-                            self.redraw_taskbar(tree);
-                        }
-                    }
-                    crate::taskbar::PressTiming::OnPress => {
-                        let list_was_open = closed == Some(MenuRoot::WindowList(i));
-                        self.task_button_click(tree, i, list_was_open);
-                    }
+                let listed = crate::taskbar::press_timing(pinned, group)
+                    == crate::taskbar::PressTiming::OnPress;
+                if listed {
+                    let list_was_open = closed == Some(MenuRoot::WindowList(i));
+                    self.task_button_click(tree, i, list_was_open);
+                }
+                // A group whose list opened on the press is held too, so it can be dropped on a
+                // pager number.
+                let p = self.pointer_location();
+                let held = self.bar(tree).and_then(|b| {
+                    let key = crate::taskbar::task_key(&b.slots, i)?;
+                    let slot = b.layout.tasks.get(i).map_or(0, |r| b.layout.to_along(*r).x);
+                    let grab = self.bar_along(b, f64::from(at.0), f64::from(at.1)) - slot;
+                    Some((key, grab, b.layout.along_f(p.x, p.y)))
+                });
+                if let Some((key, grab, along0)) = held {
+                    self.interaction = Interaction::TaskPress {
+                        bar: tree,
+                        key,
+                        along0,
+                        grab,
+                        dragging: false,
+                        listed,
+                    };
+                    self.redraw_taskbar(tree);
                 }
             }
             TaskbarHit::Start if button == BTN_LEFT => self.toggle_start(tree),
@@ -298,18 +299,25 @@ impl State {
                 along0,
                 grab,
                 dragging,
+                listed,
             } => {
-                // A click that slips off a button onto the pager is no drop.
+                // A click that slips off a button onto its own bar's pager is no drop.
                 let travelled = self
                     .bar(tree)
                     .is_some_and(|b| (b.layout.along_f(p.x, p.y) - along0).abs() >= DRAG_PX);
-                let drop = (dragging || travelled)
-                    .then(|| self.pager_drop(tree, key))
-                    .flatten();
-                let lit = self.bar_mut(tree).is_some_and(|b| {
-                    let was = std::mem::replace(&mut b.pager_drop, drop);
-                    was != drop
-                });
+                let drop = self
+                    .pager_drop(tree, key)
+                    .filter(|&(on, _)| dragging || travelled || on != tree);
+                if self.light_pager_drop(drop)
+                    && drop.is_some()
+                    && matches!(self.menu_root(), Some(MenuRoot::WindowList(_)))
+                {
+                    // The press moves the group now: the list it opened goes, with the hover
+                    // and tip it lit.
+                    self.close_menu();
+                    self.taskbar_hover(None, TaskbarHit::Nothing);
+                    crate::tooltip::hide(self);
+                }
                 if !dragging && let Some(b) = self.bar(tree) {
                     let held = self.held_task(b);
                     let x = held.and_then(|i| self.task_pointer_x(b, i));
@@ -317,13 +325,11 @@ impl State {
                     if let Some(b) = self.bar_mut(tree) {
                         b.task_hot_x = x;
                     }
-                    if changed || lit {
+                    if changed {
                         self.redraw_taskbar(tree);
                     } else {
                         self.spot_moved(tree);
                     }
-                } else if lit {
-                    self.redraw_taskbar(tree);
                 }
                 // Over the pager the row holds still: the drop moves the window, not its button.
                 if drop.is_some() {
@@ -350,6 +356,7 @@ impl State {
                     along0,
                     grab,
                     dragging: true,
+                    listed,
                 };
                 self.slide_follow(tree, key, grab);
                 if !dragging {
@@ -427,7 +434,7 @@ impl State {
                 dragging: true,
                 ..
             } => {
-                let drop = self.end_pager_drop(tree);
+                let drop = self.end_pager_drop();
                 self.interaction = Interaction::Idle;
                 self.slide_release(tree);
                 self.quick_store_order();
@@ -436,8 +443,13 @@ impl State {
                 }
                 crate::taskpreview::release(self);
             }
-            Interaction::TaskPress { bar: tree, key, .. } => {
-                if let Some(n) = self.end_pager_drop(tree) {
+            Interaction::TaskPress {
+                bar: tree,
+                key,
+                listed,
+                ..
+            } => {
+                if let Some(n) = self.end_pager_drop() {
                     self.interaction = Interaction::Idle;
                     self.redraw_taskbar(tree);
                     self.drop_task_on_desktop(tree, key, n);
@@ -445,8 +457,9 @@ impl State {
                     return;
                 }
                 let pinned = self.config.taskbar.pinned;
-                // A button that became a group while held does nothing on release.
-                let held = self.bar(tree).and_then(|b| {
+                // A press that listed a group, or a button that became a group while held, does
+                // nothing on release.
+                let held = (!listed).then(|| self.bar(tree)).flatten().and_then(|b| {
                     let i = self.held_task(b)?;
                     let group = b.slots.get(i).is_some_and(|s| s.windows.len() > 1);
                     let timing = crate::taskbar::press_timing(pinned, group);
@@ -503,13 +516,13 @@ impl State {
                 dragging: true,
                 ..
             } => {
-                self.end_pager_drop(tree);
+                self.end_pager_drop();
                 self.slide_release(tree);
                 self.quick_store_order();
                 crate::taskpreview::release(self);
             }
             Interaction::TaskPress { bar: tree, .. } => {
-                self.end_pager_drop(tree);
+                self.end_pager_drop();
                 self.redraw_taskbar(tree);
                 crate::taskpreview::release(self);
             }
@@ -644,27 +657,44 @@ impl State {
         }
     }
 
-    /// The pager number under the pointer on bar `tree` that button `key`, held, would drop its
-    /// windows on; None off the pager, over the current desktop's number or for a button without
-    /// windows.
-    fn pager_drop(&self, tree: TreeId, key: TaskKey<WindowId>) -> Option<usize> {
+    /// The bar and pager number under the pointer that button `key` of bar `tree`, held, would
+    /// drop its windows on; None off every pager or where something covers it, over the current
+    /// desktop's number or for a button without windows.
+    fn pager_drop(&self, tree: TreeId, key: TaskKey<WindowId>) -> Option<(TreeId, usize)> {
         let b = self.bar(tree)?;
         let i = crate::taskbar::find_task(&b.slots, &key)?;
         if b.slots[i].windows.is_empty() {
             return None;
         }
-        let p = self.pointer_location();
-        match self.bar_hit(b, p.x, p.y) {
-            TaskbarHit::Pager(n) if n != self.desktops.current => Some(n),
+        match self.scene_hit(self.pointer_location()) {
+            Hit::Taskbar {
+                bar,
+                hit: TaskbarHit::Pager(n),
+            } if n != self.desktops.current => Some((bar, n)),
             _ => None,
         }
     }
 
+    /// Lights `drop`'s pager number as a drop target and unlights any other; whether one changed.
+    fn light_pager_drop(&mut self, drop: Option<(TreeId, usize)>) -> bool {
+        let mut changed = Vec::new();
+        for b in &mut self.bars {
+            let want = drop.filter(|&(on, _)| on == b.tree).map(|(_, n)| n);
+            if std::mem::replace(&mut b.pager_drop, want) != want {
+                changed.push(b.tree);
+            }
+        }
+        for &t in &changed {
+            self.redraw_taskbar(t);
+        }
+        !changed.is_empty()
+    }
+
     /// Unlights the pager number a held task button was over, and returns it.
-    fn end_pager_drop(&mut self, tree: TreeId) -> Option<usize> {
-        let n = self.bar_mut(tree)?.pager_drop.take()?;
-        self.redraw_taskbar(tree);
-        Some(n)
+    fn end_pager_drop(&mut self) -> Option<usize> {
+        let n = self.bars.iter().find_map(|b| b.pager_drop);
+        self.light_pager_drop(None);
+        n
     }
 
     /// Moves the windows of task button `key` on bar `tree` to desktop `n`.
@@ -681,7 +711,6 @@ impl State {
     /// The callers redraw the bars afterwards.
     pub fn end_task_press_for(&mut self, w: WindowId) {
         let Interaction::TaskPress {
-            bar,
             key: TaskKey::Window(x),
             dragging,
             ..
@@ -693,7 +722,7 @@ impl State {
             return;
         }
         self.interaction = Interaction::Idle;
-        if let Some(b) = self.bar_mut(bar) {
+        for b in &mut self.bars {
             b.pager_drop = None;
         }
         if dragging {
