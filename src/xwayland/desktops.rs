@@ -31,11 +31,10 @@ fn desktop(index: u32, count: usize) -> Option<usize> {
 }
 
 /// The desktop a program set on its window before map, None on every desktop as `desktop_of`
-/// reads it; no choice for 0, which reads the same as no property, or a desktop past the last.
-fn premap(asked: SpaceAssignment, count: usize) -> Option<Option<usize>> {
-    match asked {
+/// reads it; no choice for no property or a desktop past the last.
+fn premap(asked: Option<SpaceAssignment>, count: usize) -> Option<Option<usize>> {
+    match asked? {
         SpaceAssignment::All => Some(None),
-        SpaceAssignment::Single(0) => None,
         SpaceAssignment::Single(i) => desktop(i, count).map(Some),
     }
 }
@@ -84,14 +83,14 @@ impl State {
         {
             if let Some(x) = win.x11() {
                 let want = self.x11_assignment(win.id);
-                if x.space_assignment() != want {
+                if x.space_assignment() != Some(want) {
                     write(x, want);
                 }
             }
         }
     }
 
-    /// Writes `w`'s desktop to X whatever X has: at map, where an unset property reads as desktop 0.
+    /// Writes `w`'s desktop to X whatever X has: a program learns it at map and after a refusal.
     pub(super) fn write_x11_desktop(&self, w: WindowId) {
         if let Some(x) = self.win(w).and_then(|w| w.x11()) {
             write(x, self.x11_assignment(w));
@@ -125,7 +124,7 @@ impl State {
 }
 
 fn write(x: &X11Surface, assignment: SpaceAssignment) {
-    if let Err(e) = x.set_space_assignment(assignment) {
+    if let Err(e) = x.set_space_assignment(Some(assignment)) {
         log::debug!("x11 desktop: {e}");
     }
 }
@@ -155,16 +154,14 @@ mod tests {
     }
 
     #[test]
-    fn a_desktop_set_before_map_is_no_choice_at_0_or_past_the_last() {
+    fn a_desktop_set_before_map_is_no_choice_when_unset_or_past_the_last() {
+        let premap = |a, count| premap(Some(a), count);
         assert_eq!(premap(SpaceAssignment::All, 3), Some(None));
         assert_eq!(premap(SpaceAssignment::Single(2), 3), Some(Some(2)));
-        assert_eq!(
-            premap(SpaceAssignment::Single(0), 3),
-            None,
-            "0 reads as unset"
-        );
+        assert_eq!(premap(SpaceAssignment::Single(0), 3), Some(Some(0)));
         assert_eq!(premap(SpaceAssignment::Single(3), 3), None);
         assert_eq!(premap(SpaceAssignment::Single(0xFFFF_FFFE), 3), None);
+        assert_eq!(super::premap(None, 3), None, "no property is no choice");
     }
 
     use x11rb::{
@@ -359,18 +356,48 @@ mod tests {
     }
 
     #[test]
-    fn an_x11_window_set_to_desktop_1_or_past_the_last_opens_on_the_shown_desktop() {
+    fn an_x11_window_set_to_desktop_1_opens_there_while_desktop_2_shows() {
         let Some((mut h, x)) = three_desktops() else {
             return;
         };
         h.state.switch_desktop(1);
-        for asked in [0, 3, 0xFFFF_FFFE] {
+        let w = h.map_x11_set(&x, "test.desk", (200, 150), ("_NET_WM_DESKTOP", &[0]));
+        assert_eq!(h.state.desktop_of(w), Some(0), "it opens on desktop 1");
+        assert_eq!(h.state.desktops.current, 1, "desktop 2 stays shown");
+    }
+
+    #[test]
+    fn an_x11_window_unset_or_set_past_the_last_desktop_opens_on_the_shown_desktop() {
+        let Some((mut h, x)) = three_desktops() else {
+            return;
+        };
+        h.state.switch_desktop(1);
+        let w = h.map_x11(&x, "test.desk", 200, 150);
+        assert_eq!(h.state.desktop_of(w), Some(1), "unset opens on desktop 2");
+        for asked in [3, 0xFFFF_FFFE] {
             let w = h.map_x11_set(&x, "test.desk", (200, 150), ("_NET_WM_DESKTOP", &[asked]));
             assert_eq!(h.state.desktop_of(w), Some(1), "{asked} opens on desktop 2");
             let id = xid(&h, w);
             let read = x_answer(&mut h, &x, &vec![1], |c| prop32(c, id, "_NET_WM_DESKTOP"));
             assert_eq!(read, [1], "{asked} is written over with 1");
         }
+    }
+
+    #[test]
+    fn an_x11_window_withdrawn_and_mapped_again_opens_on_the_shown_desktop() {
+        let Some((mut h, x)) = three_desktops() else {
+            return;
+        };
+        let w = h.map_x11(&x, "test.desk", 200, 150);
+        h.state.move_to_desktop(&[w], 2);
+        let id = xid(&h, w);
+        x_answer(&mut h, &x, &vec![2], |c| prop32(c, id, "_NET_WM_DESKTOP"));
+        h.hide_x11(&x, w);
+        let unset = x_answer(&mut h, &x, &vec![], |c| prop32(c, id, "_NET_WM_DESKTOP"));
+        assert_eq!(unset, Vec::<u32>::new(), "withdrawn, it has no desktop");
+        h.state.switch_desktop(1);
+        let again = h.reshow_x11(&x, id);
+        assert_eq!(h.state.desktop_of(again), Some(1), "it opens on desktop 2");
     }
 
     #[test]
