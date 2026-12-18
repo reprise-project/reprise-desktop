@@ -1114,7 +1114,9 @@ impl State {
                             p.loading = Some(want);
                             loads.push((p.path.clone(), p.position, want));
                         }
-                        covered
+                        // A Span decode holds the whole picture, so when the box grows every part
+                        // is composed from it at once and again once the larger decode lands.
+                        covered || (position == Position::Span && p.image.is_some())
                     }
                 }
             })
@@ -2025,9 +2027,10 @@ mod tests {
         b.change_current_state(None, None, Some(Scale::Integer(2)), None);
         h.state.update_layout();
         let both = Rect::new(0, 0, 640, 200);
-        h.until("both outputs composed over the box", |s| {
+        h.until("both outputs composed over the box from its decode", |s| {
             s.wallpaper.as_ref().is_some_and(|w| {
                 w.nodes.len() == 2
+                    && w.pictures.iter().all(|p| p.loading.is_none())
                     && (w.nodes.iter()).all(|(_, n)| {
                         n.composing.is_none() && n.fit.is_some_and(|f| f.whole == both)
                     })
@@ -2077,6 +2080,84 @@ mod tests {
             "fill shows the middle: red on the left"
         );
         assert_eq!(fill[100 * 320 + 319], blue, "and blue on the right");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_screen_joining_a_span_shows_every_part_of_the_new_box_before_its_decode_lands() {
+        let dir = std::env::temp_dir().join(format!("reprise-span-plug-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let a = dir.join("wide.png");
+        image::RgbaImage::from_fn(1600, 500, |x, _| match x < 800 {
+            true => image::Rgba([255, 0, 0, 255]),
+            false => image::Rgba([0, 0, 255, 255]),
+        })
+        .save(&a)
+        .unwrap();
+        let text = format!(
+            "[wallpaper]\nimage = \"{}\"\nposition = \"span\"\n",
+            a.display()
+        );
+        let mut h =
+            crate::harness::Harness::with_config(crate::config::Config::parse(&text).unwrap());
+        h.state.apply_wallpaper_config();
+        h.output("A-1", 320, 200);
+        let composed_over = |s: &State, whole: Rect, count: usize| {
+            s.wallpaper.as_ref().is_some_and(|w| {
+                w.nodes.len() == count
+                    && (w.nodes.iter()).all(|(_, n)| {
+                        n.composing.is_none() && n.fit.is_some_and(|f| f.whole == whole)
+                    })
+            })
+        };
+        let alone = Rect::new(0, 0, 320, 200);
+        h.until("A-1 composed alone", |s| composed_over(s, alone, 1));
+        let image = |h: &crate::harness::Harness| {
+            let w = h.state.wallpaper.as_ref().unwrap();
+            w.pictures[0].image.clone().expect("a decode")
+        };
+        let before = image(&h);
+        let jobs = h.state.wallpaper_jobs.clone();
+        let decodes = jobs.one.lock().unwrap();
+        let b = h.add_output("B-1", 320, 200, None);
+        let both = Rect::new(0, 0, 640, 200);
+        h.until("both outputs composed over the box", |s| {
+            composed_over(s, both, 2)
+        });
+        let w = h.state.wallpaper.as_ref().unwrap();
+        assert_eq!(
+            w.pictures[0].loading,
+            Some(crate::wallpaper::Cut {
+                position: Position::Span,
+                w: 640,
+                h: 200
+            }),
+            "the decode for the box is still in flight"
+        );
+        assert!(
+            Arc::ptr_eq(&image(&h), &before),
+            "composed from the decode before"
+        );
+        let (red, blue) = (0xFFFF_0000, 0xFF00_00FF);
+        assert!(
+            canvas(&h, "A-1").iter().all(|&p| p == red),
+            "A-1 shows the left half"
+        );
+        assert!(
+            canvas(&h, "B-1").iter().all(|&p| p == blue),
+            "B-1 shows the right half"
+        );
+        drop(decodes);
+        h.until(
+            "the decode for the box lands and both outputs compose from it",
+            |s| {
+                composed_over(s, both, 2)
+                    && (s.wallpaper.as_ref())
+                        .and_then(|w| w.pictures[0].image.as_ref())
+                        .is_some_and(|l| !Arc::ptr_eq(l, &before))
+            },
+        );
+        assert_eq!(h.state.layout_box(Some(&b)), Rect::new(320, 0, 320, 200));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
