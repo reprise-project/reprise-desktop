@@ -6,7 +6,7 @@ use reprisekit::style::SheetShape;
 use reprisekit::tr;
 use reprisekit::trayart::TrayArt;
 use std::collections::{HashMap, VecDeque};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use crate::compositor::State;
 use crate::notifylog::Suppress;
@@ -21,9 +21,9 @@ use super::motion::{Motion, destroy, drop_leaving, leave, restack};
 use super::paint::paint;
 use super::reply::collapse_idle;
 use super::{
-    BURST_AFTER, BURST_LINE_CHARS, BURST_LINES, BURST_WINDOW, Balloon, DEFAULT_MS, MAX_QUEUED,
-    NotifyView, REASON_EXPIRED, REASON_UNDEFINED, balloon_tree, cap, close_transient, droplets,
-    is_own, replying, sheets, take_down, timeout_ms,
+    BURST_AFTER, BURST_LINE_CHARS, BURST_LINES, BURST_WINDOW, Balloon, CRITICAL_YIELD_MS,
+    DEFAULT_MS, MAX_QUEUED, NotifyView, REASON_EXPIRED, REASON_UNDEFINED, balloon_tree, cap,
+    clock_ms, close_transient, droplets, hovered, is_own, replying, sheets, take_down, timeout_ms,
 };
 
 #[derive(Clone, Debug)]
@@ -409,11 +409,11 @@ pub(super) fn take_queued(
     (taken, at)
 }
 
-/// Shows the queue's next items in every free slot, nearest the tray as the queue is newer than the
-/// stack, then repaints the stack and chip. What the automatic Do Not Disturb holds leaves the
-/// queue first ([`hold_queued`]).
+/// Shows the queue's next items in every free slot, nearest the tray, then the parked critical
+/// notes once nothing queued would come up; repaints the stack and chip.
 pub(super) fn display_next(state: &mut State) {
     hold_queued(state);
+    step_aside(state);
     let cap = cap(state);
     let modal = state.focused_modal().is_some();
     loop {
@@ -423,7 +423,15 @@ pub(super) fn display_next(state: &mut State) {
             false => fill(len, cap, queue),
         };
         if came.is_empty() {
-            break;
+            let v = &mut state.notify;
+            if comes_up(&v.queue, modal) || v.parked.is_empty() || v.stack.len() >= cap {
+                break;
+            }
+            let n = v.parked.remove(0);
+            if let Some(b) = new_balloon(state, Item::Note(n)) {
+                insert(state, 0, b);
+            }
+            continue;
         }
         for item in came {
             if let Some(b) = new_balloon(state, item) {
@@ -432,6 +440,59 @@ pub(super) fn display_next(state: &mut State) {
         }
     }
     paint(state);
+}
+
+/// With a queued item waiting on a full stack of untimed critical balloons, the one up longest
+/// (20 s at least, no reply open, the pointer off the stack) parks, still open; true if one did.
+pub(super) fn step_aside(state: &mut State) -> bool {
+    let (cap, modal) = (cap(state), state.focused_modal().is_some());
+    let v = &mut state.notify;
+    if hovered(v) || !comes_up(&v.queue, modal) {
+        return false;
+    }
+    let shown: Vec<(&Item, Option<Instant>)> = (v.stack.iter())
+        .map(|b| (&b.item, b.reply.is_none().then_some(b.up_since)))
+        .collect();
+    let Some(i) = yielder(&shown, cap, Instant::now()) else {
+        return false;
+    };
+    let b = v.stack.remove(i);
+    if let Item::Note(n) = &b.item {
+        v.parked.push(n.clone());
+    }
+    leave(state, b);
+    true
+}
+
+/// Which of `shown` (each with when it came up, `None` with a reply open) steps aside at `now`:
+/// the one up longest past `CRITICAL_YIELD_MS`, when all `cap` slots hold untimed critical notes.
+pub(super) fn yielder(
+    shown: &[(&Item, Option<Instant>)],
+    cap: usize,
+    now: Instant,
+) -> Option<usize> {
+    if shown.len() < cap || !shown.iter().all(|(item, _)| untimed(item)) {
+        return None;
+    }
+    let held = Duration::from_millis(CRITICAL_YIELD_MS as u64);
+    (shown.iter().enumerate())
+        .filter_map(|(i, (_, at))| {
+            at.filter(|&at| now.duration_since(at) >= held)
+                .map(|at| (i, at))
+        })
+        .min_by_key(|&(_, at)| at)
+        .map(|(i, _)| i)
+}
+
+/// A critical note that stays until dealt with.
+pub(super) fn untimed(item: &Item) -> bool {
+    item.note().is_some_and(|n| timeout_ms(n).is_none())
+}
+
+/// Whether a queued item would come up: over a modal dialog only a critical or transient one.
+fn comes_up(queue: &VecDeque<Item>, modal: bool) -> bool {
+    let over_modal = |q: &Item| q.critical() || q.note().is_some_and(|n| n.transient);
+    queue.iter().any(|q| !modal || over_modal(q))
 }
 
 /// While the automatic Do Not Disturb is on, the queue keeps only the items that pass it, as
@@ -579,7 +640,7 @@ pub(super) fn new_balloon(state: &mut State, item: Item) -> Option<Balloon> {
     };
     let target = state.target_at(Some(&output));
     let ms = match &item {
-        Item::Note(n) => timeout_ms(n),
+        Item::Note(n) => clock_ms(n),
         Item::Burst(_) => Some(DEFAULT_MS),
     };
     let now = Instant::now();
@@ -604,6 +665,7 @@ pub(super) fn new_balloon(state: &mut State, item: Item) -> Option<Balloon> {
         backdrop: None,
         buffer,
         shown_at: now,
+        up_since: now,
         clock,
         motion,
         drawn: None,

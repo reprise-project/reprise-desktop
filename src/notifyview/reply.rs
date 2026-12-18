@@ -12,9 +12,7 @@ use super::clock::{rearm, reply_idle_ms, restart};
 use super::motion::leave;
 use super::paint::paint;
 use super::stack::{Item, insert, new_balloon, overflow};
-use super::{
-    NotifyView, REASON_DISMISSED, cap, changed, close, drop_balloon, replying, timeout_ms,
-};
+use super::{NotifyView, REASON_DISMISSED, cap, changed, clock_ms, close, drop_balloon, replying};
 
 /// A key or the pointer in the replying balloon: its reply row gets another `REPLY_IDLE`.
 pub(super) fn reply_touched(state: &mut State) {
@@ -94,7 +92,7 @@ fn collapse(state: &mut State) -> Option<ReplyField> {
     let i = replying(&state.notify)?;
     let b = &mut state.notify.stack[i];
     let field = b.reply.take()?;
-    let ms = b.item.note().and_then(timeout_ms);
+    let ms = b.item.note().and_then(clock_ms);
     restart(&mut state.notify, i, ms);
     paint(state);
     Some(field)

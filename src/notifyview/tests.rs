@@ -8,7 +8,7 @@ use super::pointer::{hold_at, icon_tip, point_at, press_target, rest_point};
 use super::reply::take_draft;
 use super::stack::{
     Arrivals, Burst, chip_count, fill, fill_over_modal, fold_from, fold_in, forget_openings,
-    join_burst, overflow, retint, shed, take_queued,
+    join_burst, overflow, retint, shed, take_queued, yielder,
 };
 use super::warm::{WarmSend, land_warm, paint_warm_jobs};
 use super::*;
@@ -581,6 +581,113 @@ fn a_note_behind_a_timed_critical_balloon_in_classic_waits_only_for_its_timeout(
         .due()
         .expect("the critical balloon times out");
     assert!(due <= Instant::now() + Duration::from_secs(30));
+}
+
+#[test]
+fn a_critical_balloon_steps_aside_only_from_a_full_stack_of_untimed_critical_ones_after_20_s() {
+    let now = Instant::now();
+    let ago = |s| Some(now - Duration::from_secs(s));
+    let (crit, old) = (critical(1, "Power"), critical(2, "Disk"));
+    let mut timed = note(3, "Grant");
+    timed.urgency = Urgency::Critical;
+    timed.expire_timeout = 30_000;
+    let (timed, mail) = (Item::Note(timed), Item::Note(note(4, "Mail")));
+    assert_eq!(yielder(&[(&crit, ago(21))], 1, now), Some(0));
+    assert_eq!(yielder(&[(&crit, ago(19))], 1, now), None, "not yet 20 s");
+    assert_eq!(yielder(&[(&crit, None)], 1, now), None, "a reply is open");
+    assert_eq!(yielder(&[(&timed, ago(21))], 1, now), None, "it times out");
+    assert_eq!(yielder(&[(&crit, ago(21))], 3, now), None, "a slot is free");
+    let glass = [(&crit, ago(25)), (&mail, ago(1)), (&old, ago(60))];
+    assert_eq!(
+        yielder(&glass, 3, now),
+        None,
+        "the normal one frees its slot"
+    );
+    let glass = [(&crit, ago(25)), (&old, ago(60)), (&crit, ago(2))];
+    assert_eq!(yielder(&glass, 3, now), Some(1), "the one shown longest");
+}
+
+#[test]
+fn a_critical_balloon_up_20_s_steps_aside_for_the_queue_and_comes_back_after_it() {
+    let mut h = crate::harness::Harness::new();
+    h.output("TEST-1", 1024, 768);
+    let mut crit = note(1, "Power");
+    crit.urgency = Urgency::Critical;
+    show(&mut h.state, crit);
+    show(&mut h.state, note(2, "Mail"));
+    assert!(
+        h.state.notify.stack[0].item.is(1),
+        "it holds the screen at first"
+    );
+    let held = Duration::from_millis(CRITICAL_YIELD_MS as u64);
+    let due = h.state.notify.stack[0].clock.due();
+    assert!(due.is_some_and(|d| d <= Instant::now() + held), "{due:?}");
+    let past = Instant::now() - held - Duration::from_secs(1);
+    h.state.notify.stack[0].up_since = past;
+    h.state.notify.stack[0].clock = Clock::start(Some(1), past);
+    clock::due(&mut h.state);
+    let v = &h.state.notify;
+    assert!(v.stack.len() == 1 && v.stack[0].item.is(2), "Mail shows");
+    assert_eq!(v.parked.iter().map(|n| n.id).collect::<Vec<_>>(), [1]);
+    assert!(v.log.get(1).is_some_and(|e| e.open), "it stays open");
+    let mut update = note(1, "Power");
+    (update.urgency, update.summary) = (Urgency::Critical, "Battery at 2%".into());
+    show(&mut h.state, update);
+    let v = &h.state.notify;
+    assert!(v.stack.len() == 1 && v.stack[0].item.is(2), "Mail stays up");
+    assert_eq!(
+        v.parked[0].summary, "Battery at 2%",
+        "the parked note takes the update"
+    );
+    h.state.notify.stack[0].clock = Clock::start(Some(1), past);
+    clock::due(&mut h.state);
+    let v = &h.state.notify;
+    assert!(v.stack.len() == 1 && v.stack[0].item.is(1), "it comes back");
+    assert!(v.parked.is_empty() && v.queue.is_empty());
+    h.state.notify.stack[0].up_since = past;
+    show(&mut h.state, note(3, "Chat"));
+    assert!(
+        h.state.notify.stack[0].item.is(3),
+        "a later one shows at once"
+    );
+    assert!(drop_balloon(&mut h.state, 1), "a parked one is its own");
+    assert!(h.state.notify.parked.is_empty());
+}
+
+/// A critical balloon on screen since `past`.
+fn critical_up_20_s(h: &mut crate::harness::Harness, past: Instant) {
+    h.output("TEST-1", 1024, 768);
+    let mut crit = note(1, "Power");
+    crit.urgency = Urgency::Critical;
+    show(&mut h.state, crit);
+    h.state.notify.stack[0].up_since = past;
+}
+
+#[test]
+fn a_critical_balloon_under_the_pointer_keeps_its_slot() {
+    let mut h = crate::harness::Harness::new();
+    critical_up_20_s(&mut h, Instant::now() - Duration::from_secs(21));
+    h.state.notify.pointer_on = true;
+    show(&mut h.state, note(2, "Mail"));
+    let v = &h.state.notify;
+    assert!(v.stack.len() == 1 && v.stack[0].item.is(1), "it stays");
+    assert!(v.queue.len() == 1 && v.parked.is_empty(), "Mail waits");
+}
+
+#[test]
+fn a_critical_balloon_replaced_often_keeps_its_time_up_and_its_clock() {
+    let mut h = crate::harness::Harness::new();
+    let past = Instant::now() - Duration::from_secs(21);
+    critical_up_20_s(&mut h, past);
+    let clock = Clock::start(Some(5000), Instant::now());
+    h.state.notify.stack[0].clock = clock;
+    let mut update = note(1, "Power");
+    update.urgency = Urgency::Critical;
+    show(&mut h.state, update);
+    let b = &h.state.notify.stack[0];
+    assert_eq!((b.up_since, b.clock), (past, clock));
+    show(&mut h.state, note(2, "Mail"));
+    assert!(h.state.notify.stack[0].item.is(2), "it still steps aside");
 }
 
 /// An open reply row collapses once idle, but not while the pointer rests in the balloon; a
@@ -1215,6 +1322,7 @@ fn balloon(scene: &mut crate::compositor::DeskScene, id: u32) -> Balloon {
         backdrop: None,
         buffer: scene.buffer_create(tree),
         shown_at: Instant::now() - Duration::from_secs(300),
+        up_since: Instant::now(),
         clock: Clock::start(Some(DEFAULT_MS), Instant::now()),
         motion: Motion::settled_at(Instant::now()),
         drawn: None,

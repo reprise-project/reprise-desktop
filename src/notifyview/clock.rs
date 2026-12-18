@@ -7,8 +7,8 @@ use crate::compositor::State;
 
 use super::motion::leave;
 use super::reply::collapse_idle;
-use super::stack::display_next;
-use super::{NotifyView, REASON_EXPIRED, REPLY_IDLE, hovered, index_of};
+use super::stack::{display_next, step_aside, untimed};
+use super::{CRITICAL_YIELD_MS, NotifyView, REASON_EXPIRED, REPLY_IDLE, hovered, index_of};
 
 /// A balloon's time on screen: running toward `due`, or paused with `left` to go.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -158,9 +158,17 @@ pub(super) fn due(state: &mut State) {
     rearm(state);
 }
 
-/// A transient notification closes with its balloon; any other stays open in the history.
+/// A transient notification closes with its balloon; any other stays open in the history. A
+/// critical one that stays until dealt with only checks whether it steps aside for the queue.
 fn expired(state: &mut State, i: usize) {
     if i >= state.notify.stack.len() {
+        return;
+    }
+    if untimed(&state.notify.stack[i].item) {
+        restart(&mut state.notify, i, Some(CRITICAL_YIELD_MS));
+        if step_aside(state) {
+            display_next(state);
+        }
         return;
     }
     let b = state.notify.stack.remove(i);

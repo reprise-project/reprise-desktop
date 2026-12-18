@@ -159,7 +159,11 @@ pub(super) fn lay_stack(state: &mut State, opening_only: bool) -> bool {
         .collect();
     let chip_target = state.target_at(Some(&output));
     let chip_scale = chip_target.scale();
-    let chip = chip_count(state.notify.queue.len(), cap(state)).map(|more| {
+    let chip = chip_count(
+        state.notify.queue.len() + state.notify.parked.len(),
+        cap(state),
+    )
+    .map(|more| {
         let theme = state.config.theme.scaled(chip_scale);
         let (w, h) = chip_layout(&theme, state.text.for_target(chip_target), more);
         (more, (w / chip_scale, h / chip_scale))
