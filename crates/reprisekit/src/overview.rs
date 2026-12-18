@@ -8,10 +8,11 @@
 //! With more than one desktop, a row of them runs across each output's top
 //! ([`desktops_row`]), the grid under it: each desktop a cell like a
 //! window's, its windows drawn as outlines in its picture ([`draw_map`]) or
-//! left to the host's live pictures, and the current one selected. A click
-//! on one shows that desktop with the overview still open; a window's cell
-//! dragged onto one moves the window there ([`Overview::press`],
-//! [`Overview::motion`], [`Overview::release`]).
+//! left to the host's live pictures, and the current one selected. A host
+//! stacking outlines with its live pictures draws each with [`draw_outline`].
+//! A click on one shows that desktop with the overview still open; a
+//! window's cell dragged onto one moves the window there
+//! ([`Overview::press`], [`Overview::motion`], [`Overview::release`]).
 //!
 //! The grid is the same in every look: [`OverviewLayout::compute`] picks
 //! the column count that gives the largest pictures for the area's shape,
@@ -393,17 +394,29 @@ pub fn draw_map(
         if b.width <= 0 || b.height <= 0 {
             continue;
         }
-        let title = if i + 1 == d.windows.len() {
-            colors.active_title
-        } else {
-            colors.inactive_title
-        };
-        canvas.fill_rect(b, colors.window_frame);
-        let inner = b.inset(s);
-        canvas.fill_rect(inner, colors.button_face);
-        let strip = (MAP_TITLE * s).min(inner.height);
-        canvas.fill_rect(Rect::new(inner.x, inner.y, inner.width, strip), title);
+        draw_outline(canvas, colors, b, i + 1 == d.windows.len(), s);
     }
+}
+
+/// One window's outline in a desktop's picture, filling `b`: a frame round the face, a title strip
+/// on top, `active` for the desktop's top window. `s` is the scale `b` is drawn at.
+pub fn draw_outline(
+    canvas: &mut Canvas,
+    colors: &crate::theme::ColorScheme,
+    b: Rect,
+    active: bool,
+    s: i32,
+) {
+    let title = if active {
+        colors.active_title
+    } else {
+        colors.inactive_title
+    };
+    canvas.fill_rect(b, colors.window_frame);
+    let inner = b.inset(s);
+    canvas.fill_rect(inner, colors.button_face);
+    let strip = (MAP_TITLE * s).min(inner.height);
+    canvas.fill_rect(Rect::new(inner.x, inner.y, inner.width, strip), title);
 }
 
 /// The column count giving the widest picture boxes for `count` windows
