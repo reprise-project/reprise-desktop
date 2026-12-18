@@ -38,7 +38,7 @@ use reprisebus::journal;
 use repriseconf::ConfigWatch;
 use repriseconf::remote::{EncoderChoice, RemoteDesktop};
 use reprisetls::{cert, tcp};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::rc::Rc;
@@ -290,7 +290,7 @@ fn main() -> ExitCode {
                 let stop = async {
                     tokio::select! {
                         () = terminated() => {}
-                        () = display_gone(display) => {}
+                        _ = display_gone(display) => {}
                         () = settled(|| idle.notified(), &owed, &viewers) => {
                             log::info!("no client is connected; stopping until the next hand-over");
                         }
@@ -303,21 +303,33 @@ fn main() -> ExitCode {
                     }
                 };
                 listen::serve(server, intake, logins, handlers, stop).await;
+                ExitCode::SUCCESS
             }
             None => {
                 let intake = intake::TcpIntake::new(tcp::ALL, config_rx.clone(), tcp_status);
                 let logins = auth::PasswordLogins::new(session_user);
-                let stop = async {
-                    tokio::select! {
-                        () = terminated() => {}
-                        () = display_gone(display) => {}
-                    }
-                };
+                let code = Cell::new(ExitCode::SUCCESS);
+                let stop = async { code.set(session_stop(terminated(), display).await) };
                 listen::serve(server, intake, logins, handlers, stop).await;
+                code.get()
             }
         }
-        ExitCode::SUCCESS
     })
+}
+
+/// The session server's stop: success on SIGTERM or a closed display,
+/// [`reprisebus::remote::NO_DISPLAY`] when no display could be connected at start.
+async fn session_stop(
+    terminated: impl Future<Output = ()>,
+    display: oneshot::Receiver<Result<wayland_client::Connection, String>>,
+) -> ExitCode {
+    tokio::select! {
+        () = terminated => ExitCode::SUCCESS,
+        gone = display_gone(display) => match gone {
+            DisplayGone::Closed => ExitCode::SUCCESS,
+            DisplayGone::Unreachable => ExitCode::from(reprisebus::remote::NO_DISPLAY),
+        },
+    }
 }
 
 /// Runs `serve` on `local` to its exit code. The connections its stop dropped on the runtime give
@@ -398,16 +410,34 @@ async fn unused(mut status: watch::Receiver<control::Status>) {
     }
 }
 
-/// Ends once the session's Wayland display closes, or once it cannot be connected. The server
-/// then exits with success, so its unit neither restarts it nor reports a failure.
-async fn display_gone(display: oneshot::Receiver<Result<wayland_client::Connection, String>>) {
+enum DisplayGone {
+    Closed,
+    /// It could not be connected at start.
+    Unreachable,
+}
+
+/// Ends once the session's Wayland display closes, or once it cannot be connected. A probe thread
+/// that ended without sending it never ends this, so the server keeps serving.
+async fn display_gone(
+    display: oneshot::Receiver<Result<wayland_client::Connection, String>>,
+) -> DisplayGone {
     match display.await {
         Ok(Ok(conn)) => {
             wayland::closed(conn).await;
             log::info!("the session's display closed; stopping");
+            DisplayGone::Closed
         }
-        Ok(Err(e)) => log::error!("{e}; stopping"),
-        Err(_) => log::error!("the probe thread ended without the display; stopping"),
+        Ok(Err(e)) => {
+            log::error!("{e}; stopping");
+            DisplayGone::Unreachable
+        }
+        Err(_) => {
+            log::warn!(
+                "the probe thread ended without the display; serving on, with no stop when it \
+                 closes"
+            );
+            std::future::pending().await
+        }
     }
 }
 
@@ -717,26 +747,66 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_server_stops_once_its_display_closes_or_is_not_found() {
+    async fn the_session_server_succeeds_once_its_display_closes_and_fails_without_one() {
+        use std::process::ExitCode;
         use std::time::Duration;
         let (compositor, client) = std::os::unix::net::UnixStream::pair().unwrap();
         let conn = wayland_client::Connection::from_socket(client).unwrap();
         let (connected, display) = tokio::sync::oneshot::channel();
         connected.send(Ok(conn)).unwrap();
-        let mut gone = tokio::task::spawn(super::display_gone(display));
+        let mut stop = tokio::task::spawn(super::session_stop(std::future::pending(), display));
         let wait = Duration::from_millis(200);
         assert!(
-            tokio::time::timeout(wait, &mut gone).await.is_err(),
+            tokio::time::timeout(wait, &mut stop).await.is_err(),
             "an open display keeps it serving"
         );
         drop(compositor);
-        (tokio::time::timeout(Duration::from_secs(5), gone).await)
+        let code = (tokio::time::timeout(Duration::from_secs(5), stop).await)
             .expect("a closed display stops it")
             .unwrap();
+        assert_eq!(code, ExitCode::SUCCESS);
         let (connected, display) = tokio::sync::oneshot::channel();
         connected.send(Err("no Wayland display".into())).unwrap();
-        (tokio::time::timeout(wait, super::display_gone(display)).await)
-            .expect("no display at start stops it");
+        let code =
+            (tokio::time::timeout(wait, super::session_stop(std::future::pending(), display)))
+                .await
+                .expect("no display at start stops it");
+        assert_eq!(code, ExitCode::from(reprisebus::remote::NO_DISPLAY));
+    }
+
+    #[tokio::test]
+    async fn the_session_server_serves_until_sigterm_when_the_probe_thread_ends_without_its_display()
+     {
+        let (connected, display) = tokio::sync::oneshot::channel();
+        drop(connected);
+        let stop = super::session_stop(std::future::pending(), display);
+        assert!(
+            tokio::time::timeout(std::time::Duration::from_millis(200), stop)
+                .await
+                .is_err(),
+            "it keeps serving"
+        );
+        let (connected, display) = tokio::sync::oneshot::channel();
+        drop(connected);
+        let code = super::session_stop(std::future::ready(()), display).await;
+        assert_eq!(
+            code,
+            std::process::ExitCode::SUCCESS,
+            "SIGTERM still stops it"
+        );
+    }
+
+    /// The exit statuses `unit` (under data/systemd) does not restart on.
+    fn restart_prevented(unit: &str) -> Vec<u8> {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../data/systemd")
+            .join(unit);
+        let text = std::fs::read_to_string(path).unwrap();
+        (text.lines())
+            .filter_map(|l| l.trim().strip_prefix("RestartPreventExitStatus="))
+            .flat_map(str::split_whitespace)
+            .filter_map(|code| code.parse().ok())
+            .collect()
     }
 
     #[test]
@@ -745,20 +815,21 @@ mod tests {
             "app-org.reprise.RemoteDesktop.service",
             "reprise-rdp-handover.service",
         ] {
-            let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("../../../data/systemd")
-                .join(unit);
-            let text = std::fs::read_to_string(path).unwrap();
-            let prevented: Vec<u8> = (text.lines())
-                .filter_map(|l| l.trim().strip_prefix("RestartPreventExitStatus="))
-                .flat_map(str::split_whitespace)
-                .filter_map(|code| code.parse().ok())
-                .collect();
+            let prevented = restart_prevented(unit);
             assert!(
                 prevented.contains(&reprisebus::remote::NAME_HELD),
                 "{unit}: {prevented:?}"
             );
         }
+    }
+
+    #[test]
+    fn the_session_unit_fails_at_once_when_no_display_answers() {
+        let prevented = restart_prevented("app-org.reprise.RemoteDesktop.service");
+        assert!(
+            prevented.contains(&reprisebus::remote::NO_DISPLAY),
+            "{prevented:?}"
+        );
     }
 
     #[test]

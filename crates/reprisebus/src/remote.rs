@@ -18,6 +18,9 @@ const UNKNOWN_METHOD: &str = "org.freedesktop.DBus.Error.UnknownMethod";
 /// The server's exit while another process holds [`NAME`]: [`UNIT`]'s `RestartPreventExitStatus=`
 /// keeps systemd from restarting it into the start limit, which would fail the hand-over socket.
 pub const NAME_HELD: u8 = 75;
+/// The session server's exit when no display answers at start. [`UNIT`]'s
+/// `RestartPreventExitStatus=` fails the unit at once: a retry can wait 30 s for the display.
+pub const NO_DISPLAY: u8 = 76;
 /// The dynamic loader's exit status when a library does not load.
 const LIBRARY_MISSING: i32 = 127;
 /// The summary of [`tell_failed`]'s notice.
