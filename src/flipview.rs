@@ -987,6 +987,47 @@ impl State {
         self.flip_moved();
     }
 
+    /// `heir` takes `gone`'s card in the open and leaving stacks, at its size with a new picture
+    /// (`switcher_forget`). False when `gone` was not one of the open stack's.
+    pub(crate) fn flip_replace(&mut self, gone: Entry, heir: Entry) -> bool {
+        let mut open = false;
+        for leaving in [false, true] {
+            let sw = &self.switcher;
+            let st = if leaving { &sw.leaving } else { &sw.stack };
+            let Some((k, area, whole)) = st.as_ref().and_then(|st| {
+                let k = st.entries.iter().position(|&x| x == gone)?;
+                Some((k, st.area, st.whole))
+            }) else {
+                continue;
+            };
+            let size = self.entry_size(heir, area);
+            let flat = self.flip_flats(&[heir], whole)[0];
+            let sw = &mut self.switcher;
+            let st = if leaving {
+                &mut sw.leaving
+            } else {
+                &mut sw.stack
+            };
+            let Some(st) = st.as_mut() else {
+                continue;
+            };
+            st.entries[k] = heir;
+            st.sizes[k] = size;
+            st.flats[k] = flat;
+            let pic = std::mem::replace(&mut st.pics[k], Pic::new());
+            let output = st.output.clone();
+            if let Some(id) = pic.thumb {
+                self.thumb_drop(id);
+            }
+            if leaving {
+                self.flip_draw(true, Instant::now());
+                crate::backend::schedule(self, &output);
+            }
+            open |= !leaving;
+        }
+        open
+    }
+
     /// `w`'s frame changed size or place (`relayout`): its card in the
     /// open or leaving stack takes the new size, with a new picture at
     /// it, and flies from or to where the window now lies.

@@ -83,6 +83,15 @@ impl<T: Copy + Eq> Groups<T> {
         })
     }
 
+    /// The member that shows once `w` leaves, when `w` is its group's shown window.
+    pub fn heir(&self, w: T) -> Option<T> {
+        let g = self.group_of(w).filter(|g| g.shown() == w)?;
+        Groups {
+            groups: vec![g.clone()],
+        }
+        .leave(w)
+    }
+
     pub fn leave(&mut self, w: T) -> Option<T> {
         let gi = self.index_of(w)?;
         let g = &mut self.groups[gi];
