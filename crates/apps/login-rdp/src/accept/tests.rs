@@ -232,6 +232,7 @@ pub(crate) fn client_config(user: &str, password: &str) -> Config {
         enable_audio_playback: false,
         audio_playback_mode: None,
         enable_audio_capture: false,
+        redirect_multiple_audio_devices: false,
         performance_flags: Default::default(),
         license_cache: None,
         timezone_info: Default::default(),
