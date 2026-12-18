@@ -11,7 +11,8 @@
 //! in a buffer of its own on the tree, above the dim and outside the grids, so it stays put while
 //! a swipe slides them. Over each desktop's picture, a tree clipped to it holds a `livepreview`
 //! picture of each of its top [`DESK_LIVE`] windows in its place, the whole window framed as on
-//! screen; the rest, and a window with nothing to show yet, stay outlines (`overview::draw_map`).
+//! screen; the rest, and a window with nothing to show yet, stay outlines
+//! (`overview::draw_outline`), each a buffer stacked with the pictures in focus order.
 //! The pictures redraw only when their window commits, at `[previews] fps` at most, and keep a
 //! window on another desktop awake while the overview is open.
 //!
@@ -34,7 +35,7 @@ use reprisekit::interfaces;
 use reprisekit::taskpreview::fit;
 use reprisekit::textedit::EditKey;
 use reprisekit::tr;
-use reprisescene::{BufferId, TreeId};
+use reprisescene::{BufferId, NodeId, TreeId};
 use smithay::backend::input::InputTime;
 use smithay::output::Output;
 use smithay::utils::Rectangle;
@@ -118,10 +119,18 @@ struct Mapped {
 }
 
 /// A desktops row's live pictures: a tree at the row's area, and per desktop a tree clipped to
-/// its picture box and the pictures on it, one per window of its map (None for an outline).
+/// its picture box.
 struct RowPictures {
     tree: TreeId,
-    desks: Vec<(TreeId, Vec<Option<ThumbId>>)>,
+    desks: Vec<DeskPictures>,
+}
+
+/// One desktop's windows on its clipped `tree`, stacked as on screen: per window of its map a
+/// live picture, or None for an outline, which is one of `outlines`.
+struct DeskPictures {
+    tree: TreeId,
+    thumbs: Vec<Option<ThumbId>>,
+    outlines: Vec<BufferId>,
 }
 
 /// A grid set the overview can show: the fields `OverviewView` swaps with a [`Slide`]'s.
@@ -722,7 +731,7 @@ impl State {
         self.repoint(p, InputTime::now());
         let rows = (v.row_pictures.into_iter())
             .flat_map(|r| r.desks)
-            .flat_map(|(_, thumbs)| thumbs);
+            .flat_map(|d| d.thumbs);
         let grids = v.grids.into_iter().flat_map(|g| g.thumbs);
         for id in grids.chain(rows).flatten() {
             self.thumb_drop(id);
@@ -1165,17 +1174,12 @@ impl State {
             if row.cells.is_empty() {
                 continue;
             }
-            let frames: Vec<Vec<Rect>> = (now.maps[g].iter())
-                .map(|m| m.iter().map(|w| w.frame).collect())
-                .collect();
-            let live: Vec<Vec<bool>> = (now.maps[g].iter())
-                .map(|m| m.iter().map(|w| w.live).collect())
-                .collect();
-            let desks: Vec<overview::Desk> = (now.names.iter().zip(&frames).zip(&live))
-                .map(|((name, windows), live)| overview::Desk {
+            // The windows are on the desktops' trees, above this buffer.
+            let desks: Vec<overview::Desk> = (now.names.iter().take(row.cells.len()))
+                .map(|name| overview::Desk {
                     name,
-                    windows,
-                    live,
+                    windows: &[],
+                    live: &[],
                 })
                 .collect();
             let target = self.target_at(Some(&outputs[g]));
@@ -1202,8 +1206,9 @@ impl State {
         crate::access::touch(self);
     }
 
-    /// Keep row `g`'s live pictures on `maps` at `scale`, a desktop tree per picture box of `row`;
-    /// returns the pictures no window kept, for the caller to drop once every row is placed.
+    /// Keep row `g`'s live pictures on `maps` at `scale`, a desktop tree per picture box of `row`,
+    /// each window a picture or an outline stacked as on screen; returns the pictures no window
+    /// kept, for the caller to drop once every row is placed.
     fn place_desk_pictures(
         &mut self,
         g: usize,
@@ -1218,42 +1223,72 @@ impl State {
         let mut desks = std::mem::take(&mut v.row_pictures[g].desks);
         let gone = desks.split_off(row.pictures.len().min(desks.len()));
         while desks.len() < row.pictures.len() {
-            desks.push((self.scene.tree_create(parent), Vec::new()));
+            desks.push(DeskPictures {
+                tree: self.scene.tree_create(parent),
+                thumbs: Vec::new(),
+                outlines: Vec::new(),
+            });
         }
         let mut unused = Vec::new();
-        for (desk, thumbs) in gone {
-            self.scene.destroy(desk);
-            unused.extend(thumbs.into_iter().flatten());
+        for d in gone {
+            self.scene.destroy(d.tree);
+            unused.extend(d.thumbs.into_iter().flatten());
         }
-        for ((desk, thumbs), (&p, map)) in desks.iter_mut().zip(row.pictures.iter().zip(maps)) {
-            self.scene.set_position(*desk, p.x, p.y);
+        for (desk, (&p, map)) in desks.iter_mut().zip(row.pictures.iter().zip(maps)) {
+            self.scene.set_position(desk.tree, p.x, p.y);
             let size = Rect::new(0, 0, p.width, p.height);
             let clip = Rectangle::new((0, 0).into(), (p.width, p.height).into());
-            self.scene.set_clip(*desk, Some(clip));
-            let cells: Vec<_> = (map.iter())
-                .map(|m| {
-                    let well = overview::map_box(size, row.area, m.frame, 1);
-                    m.live.then_some((m.window, well))
-                })
+            self.scene.set_clip(desk.tree, Some(clip));
+            let wells: Vec<Rect> = (map.iter())
+                .map(|m| overview::map_box(size, row.area, m.frame, 1))
                 .collect();
-            let old = std::mem::take(thumbs);
-            let stacked: Vec<ThumbId> = old.iter().flatten().copied().collect();
+            let cells: Vec<_> = (map.iter().zip(&wells))
+                .map(|(m, &well)| m.live.then_some((m.window, well)))
+                .collect();
+            let old = std::mem::take(&mut desk.thumbs);
             let (placed, left) =
-                self.place_thumbs_keeping(old, *desk, &cells, scale, Framing::Framed);
-            *thumbs = placed;
+                self.place_thumbs_keeping(old, desk.tree, &cells, scale, Framing::Framed);
+            desk.thumbs = placed;
             unused.extend(left);
-            let shown: Vec<ThumbId> = thumbs.iter().flatten().copied().collect();
-            let was: Vec<ThumbId> = (stacked.into_iter())
-                .filter(|id| shown.contains(id))
-                .collect();
-            if was != shown {
-                self.thumbs_restack(&shown);
+            for b in std::mem::take(&mut desk.outlines) {
+                self.scene.destroy(b);
+            }
+            let mut stack: Vec<NodeId> = Vec::with_capacity(map.len());
+            for (i, &well) in wells.iter().enumerate() {
+                if let Some(b) = desk.thumbs[i].and_then(|id| self.thumb_buffer(id)) {
+                    stack.push(b.into());
+                    continue;
+                }
+                // Framed where the picture box cuts it, as `overview::draw_map` draws it.
+                let shown = well.intersect(&size);
+                if shown.is_empty() {
+                    continue;
+                }
+                let b = self.scene.buffer_create(desk.tree);
+                self.draw_desk_outline(b, shown, i + 1 == map.len(), scale);
+                desk.outlines.push(b);
+                stack.push(b.into());
+            }
+            if self.scene.children(desk.tree) != &stack[..] {
+                self.scene.reorder_in_place(&stack);
             }
         }
         if let Some(v) = self.overview.view.as_mut() {
             v.row_pictures[g].desks = desks;
         }
         unused
+    }
+
+    /// Draw outline buffer `b` of a window at `well` in its desktop's picture, `active` for the
+    /// desktop's top window, at `scale`.
+    fn draw_desk_outline(&mut self, b: BufferId, well: Rect, active: bool, scale: i32) {
+        let (w, h) = (well.width * scale, well.height * scale);
+        let mut canvas = Canvas::new(w.max(1) as u32, h.max(1) as u32);
+        let colors = &self.config.theme.colors;
+        let all = canvas.bounds();
+        overview::draw_outline(&mut canvas, colors, all, active, scale);
+        self.scene.set_position(b, well.x, well.y);
+        upload_scaled(&mut self.scene, b, &canvas, scale);
     }
 
     /// Draw grid `g`, whose first window is `windows[first]`; returns how
@@ -2079,7 +2114,7 @@ mod tests {
     /// The live pictures of desktop `n` on the open overview's first row, bottom window first.
     fn desk_pictures(h: &crate::harness::Harness, n: usize) -> Vec<Option<ThumbId>> {
         let v = h.state.overview.view.as_ref().expect("the overview");
-        v.row_pictures[0].desks[n].1.clone()
+        v.row_pictures[0].desks[n].thumbs.clone()
     }
 
     #[test]
@@ -2272,6 +2307,28 @@ mod tests {
     }
 
     #[test]
+    fn an_outlined_window_above_a_live_one_stacks_above_its_picture() {
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        h.state.set_desktop_count(4);
+        let mut c = h.connect();
+        let low = h.map_toplevel(&mut c, "low", 300, 200);
+        h.state.move_to_desktop(&[low.id], 1);
+        let all = h.map_toplevel(&mut c, "all", 300, 200);
+        h.state.set_all_desktops(all.id, true);
+        h.roundtrip(&mut c);
+        h.state.open_overview();
+        h.roundtrip(&mut c);
+        assert_eq!(live_on(&h, 1), [low.id]);
+        let v = h.state.overview.view.as_ref().unwrap();
+        let desk = &v.row_pictures[0].desks[1];
+        let picture = (desk.thumbs[0].and_then(|id| h.state.thumb_buffer(id))).expect("live");
+        assert_eq!(desk.outlines.len(), 1, "the window on every desktop");
+        let want: [reprisescene::NodeId; 2] = [picture.into(), desk.outlines[0].into()];
+        assert_eq!(h.state.scene.children(desk.tree), &want[..]);
+    }
+
+    #[test]
     fn closing_the_top_window_brings_the_next_picture_in_under_the_others() {
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
@@ -2294,7 +2351,7 @@ mod tests {
             .map(|&id| h.state.thumb_buffer(id).expect("a well picture").into())
             .collect();
         let v = h.state.overview.view.as_ref().unwrap();
-        let desk = v.row_pictures[0].desks[0].0;
+        let desk = v.row_pictures[0].desks[0].tree;
         assert_eq!(
             h.state.scene.children(desk),
             &buffers[..],
@@ -2306,11 +2363,11 @@ mod tests {
     fn each_desktops_pictures_are_clipped_to_its_picture_box() {
         let (h, _c, _) = four_desktops();
         let v = h.state.overview.view.as_ref().unwrap();
-        for (&(desk, _), p) in v.row_pictures[0].desks.iter().zip(&v.rows[0].pictures) {
-            let at = h.state.scene.position(desk).map(|p| (p.x, p.y));
+        for (desk, p) in v.row_pictures[0].desks.iter().zip(&v.rows[0].pictures) {
+            let at = h.state.scene.position(desk.tree).map(|p| (p.x, p.y));
             assert_eq!(at, Some((p.x, p.y)));
             let clip = Rectangle::new((0, 0).into(), (p.width, p.height).into());
-            assert_eq!(h.state.scene.clip(desk), Some(clip));
+            assert_eq!(h.state.scene.clip(desk.tree), Some(clip));
         }
     }
 }

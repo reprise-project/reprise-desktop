@@ -449,18 +449,6 @@ impl State {
         }
     }
 
-    /// Stack the well pictures `ids`, which share a parent, bottom to top in that order.
-    pub fn thumbs_restack(&mut self, ids: &[ThumbId]) {
-        let buffers: Vec<NodeId> = (ids.iter())
-            .filter_map(|id| self.live_previews.thumbs.iter().find(|t| t.id == *id))
-            .filter_map(|t| match t.show {
-                Show::Well { buffer, .. } => Some(buffer.into()),
-                Show::Whole { .. } => None,
-            })
-            .collect();
-        self.scene.reorder_in_place(&buffers);
-    }
-
     pub fn thumb_shows(
         &self,
         id: ThumbId,
@@ -486,7 +474,6 @@ impl State {
     }
 
     /// The scene buffer well picture `id` shows in.
-    #[cfg(test)]
     pub(crate) fn thumb_buffer(&self, id: ThumbId) -> Option<BufferId> {
         let t = self.live_previews.thumbs.iter().find(|t| t.id == id)?;
         match t.show {
