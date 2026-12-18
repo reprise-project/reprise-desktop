@@ -62,9 +62,9 @@ Reprise also hosts `org.freedesktop.Notifications`, `StatusNotifierWatcher`, `or
 
 ## The session
 
-Reprise exports its environment to the systemd user manager and D-Bus activation environment, starts `reprise-session.target` (bound to `graphical-session.target`), and cleans up on exit. `loginctl lock-session` locks the screen.
+Reprise exports its environment to the systemd user manager and D-Bus activation environment, starts `reprise-session.target`, and cleans up on exit. The target wants `graphical-session.target`, and Reprise's own services are part of `reprise-session.target` alone: when another desktop of the same user logs out and stops `graphical-session.target`, they keep running. `loginctl lock-session` locks the screen.
 
-At its start a session stops the `graphical-session.target` a crashed session left behind, unless another desktop of the same user runs: its units bind the target, so it stays running. Another desktop is a Wayland or X11 session, local or remote, without Reprise in it. A compositor started from a text login counts once it sets its session's type, as libseat does. Text and SSH logins don't count.
+At its start a session always stops the `reprise-session.target` a crashed session left behind, which ends that session's services. It also stops the crashed session's `graphical-session.target`, unless another desktop of the same user runs: its units bind the target, so it stays running. Another desktop is a Wayland or X11 session, local or remote, without Reprise in it. A compositor started from a text login counts once it sets its session's type, as libseat does. Text and SSH logins don't count.
 
 A login-manager session owns the shared user manager, portals and D-Bus names. If you start a second Reprise session from a TTY while another Reprise session runs, the second session leaves those shared services with the primary session until the primary session exits.
 

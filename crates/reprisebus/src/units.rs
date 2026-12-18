@@ -7,8 +7,8 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 use zbus::Proxy;
 
-/// Reprise's session target (data/systemd). It binds `graphical-session.target`, so units wanted
-/// by or part of that target run with the session.
+/// Reprise's session target (data/systemd). It wants `graphical-session.target`, so units wanted
+/// by that target run with the session; Reprise's own units are part of this one.
 pub const SESSION_TARGET: &str = "reprise-session.target";
 
 /// Where the walk starts. `graphical-session.target` is named as well for a nested run, which
@@ -97,12 +97,12 @@ pub fn session_programs() -> HashSet<PathBuf> {
 
 const DEST: &str = "org.freedesktop.systemd1";
 
-/// Whether `graphical-session.target` is active with no stop job queued: false from the moment a
-/// session starts ending. Blocking; false when the manager does not answer.
+/// Whether [`SESSION_TARGET`] is active with no stop job queued: false from the moment a session
+/// starts ending. Blocking; false when the manager does not answer.
 pub fn session_running() -> bool {
     let running = || -> zbus::Result<bool> {
         let conn = crate::session()?;
-        let target = unit_interface(&conn, "graphical-session.target", "Unit")?;
+        let target = unit_interface(&conn, SESSION_TARGET, "Unit")?;
         if crate::wait(target.get_property::<String>("ActiveState"))? != "active" {
             return Ok(false);
         }
@@ -119,7 +119,7 @@ pub fn session_running() -> bool {
         Ok(crate::wait(job.get_property::<String>("JobType"))? != "stop")
     };
     running().unwrap_or_else(|e| {
-        log::info!("graphical-session.target: {e}");
+        log::info!("{SESSION_TARGET}: {e}");
         false
     })
 }
@@ -340,5 +340,35 @@ mod tests {
         ]);
         let got = programs_from(&["s.target"], |n| units.get(n).cloned());
         assert_eq!(got, HashSet::from([PathBuf::from("/usr/bin/helper")]));
+    }
+
+    fn unit_lines(path: &str) -> Vec<String> {
+        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../data/");
+        let text = std::fs::read_to_string(format!("{dir}{path}")).unwrap();
+        text.lines().map(|l| l.trim().to_string()).collect()
+    }
+
+    #[test]
+    fn another_desktop_stopping_graphical_session_target_leaves_reprises_units_running() {
+        let target = unit_lines("systemd/reprise-session.target");
+        assert!(target.contains(&"Wants=graphical-session.target".into()));
+        let binds = |l: &String| {
+            ["BindsTo=", "Requires=", "PartOf=", "Requisite="]
+                .iter()
+                .any(|k| l.starts_with(k) && l.contains("graphical-session.target"))
+        };
+        assert!(!target.iter().any(binds), "{target:?}");
+        for unit in [
+            "portal/reprise-portal.service",
+            "systemd/reprise-file-manager.service",
+            "systemd/app-org.reprise.RemoteDesktop.service",
+        ] {
+            let lines = unit_lines(unit);
+            assert!(
+                lines.contains(&format!("PartOf={SESSION_TARGET}")),
+                "{unit} stops with {SESSION_TARGET}"
+            );
+            assert!(!lines.iter().any(binds), "{unit}: {lines:?}");
+        }
     }
 }

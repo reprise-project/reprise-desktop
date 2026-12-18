@@ -185,9 +185,9 @@ fn ready<T>(
     })
 }
 
-/// The unit the portals are part of. A session's start stops it, ending an earlier session's
-/// portals, and starts it again.
-const PORTALS_TARGET: &str = "graphical-session.target";
+/// The unit the portal backend is part of. Every session's start stops it, ending an earlier
+/// session's backend, and starts it again.
+const BACKEND_TARGET: &str = reprisebus::units::SESSION_TARGET;
 
 const PORTAL_BACKEND: &str = "org.freedesktop.impl.portal.desktop.reprise";
 
@@ -217,12 +217,12 @@ pub fn portal_ready() -> Result<(), String> {
     })
 }
 
-/// Ok once [`PORTALS_TARGET`] restarted after the session `opened` (µs, `CLOCK_MONOTONIC`) and the
+/// Ok once [`BACKEND_TARGET`] restarted after the session `opened` (µs, `CLOCK_MONOTONIC`) and the
 /// backend, started if none runs, has `display` as its `WAYLAND_DISPLAY`.
 async fn backend_serves(bus: &zbus::Connection, display: &str, opened: u64) -> Result<(), String> {
     let entered = target_entered(bus)
         .await
-        .map_err(|e| format!("{PORTALS_TARGET}: {e}"))?;
+        .map_err(|e| format!("{BACKEND_TARGET}: {e}"))?;
     restarted_since(entered, opened)?;
     let owner = match reprisebus::name_owner(bus, PORTAL_BACKEND).await {
         Some(owner) => owner,
@@ -246,14 +246,14 @@ async fn backend_serves(bus: &zbus::Connection, display: &str, opened: u64) -> R
     serves(display, &environ)
 }
 
-/// When [`PORTALS_TARGET`] last became active, in µs of `CLOCK_MONOTONIC`; None while it is not.
+/// When [`BACKEND_TARGET`] last became active, in µs of `CLOCK_MONOTONIC`; None while it is not.
 async fn target_entered(bus: &zbus::Connection) -> zbus::Result<Option<u64>> {
     let path: zbus::OwnedObjectPath = (bus.call_method(
         Some("org.freedesktop.systemd1"),
         "/org/freedesktop/systemd1",
         Some("org.freedesktop.systemd1.Manager"),
         "GetUnit",
-        &(PORTALS_TARGET,),
+        &(BACKEND_TARGET,),
     ))
     .await?
     .body()
@@ -285,7 +285,7 @@ async fn start_backend(bus: &zbus::Connection) {
     }
 }
 
-/// Ok when the portals' target became active (`entered`) after the session opened: any portal
+/// Ok when the backend's target became active (`entered`) after the session opened: a backend
 /// from before then was stopped with it.
 fn restarted_since(entered: Option<u64>, opened: u64) -> Result<(), String> {
     match entered {
