@@ -25,8 +25,8 @@ pub enum Job {
     VolumeStep(i32, f64),
     Mute,
     /// Toggle the default input's mute; while it is a sink's monitor, its
-    /// [`repriseaudio::monitor_id`] and the mute to set, as `wpctl` would mute the sink.
-    MicMute(Option<(u32, bool)>),
+    /// [`repriseaudio::monitor_id`], whose mute `wpctl` cannot reach.
+    MicMute(Option<u32>),
     Kbd(i32),
     /// Call `method` on the player whose unique bus name is `bus`; `name` is what the OSD calls it.
     Player {
@@ -683,7 +683,11 @@ async fn perform(buses: &mut Buses, job: Job) -> Option<Report> {
                 device: None,
             })
         }
-        Job::MicMute(Some((monitor, muted))) => {
+        Job::MicMute(Some(monitor)) => {
+            // Jobs run one at a time, so this reads the mute the press before wrote.
+            let sink = repriseaudio::monitored_sink(monitor)?;
+            let dump = command("pw-dump", &[&sink.to_string()]).await?;
+            let muted = !repriseaudio::dumped_monitor_mute(&dump, sink)?;
             let (program, args) = repriseaudio::mute_command(monitor, muted);
             let args: Vec<&str> = args.iter().map(String::as_str).collect();
             command(program, &args).await?;
@@ -1087,7 +1091,7 @@ impl State {
             Action::VolumeUp => Job::VolumeStep(1, self.volume_top()),
             Action::VolumeDown => Job::VolumeStep(-1, self.volume_top()),
             Action::Mute => Job::Mute,
-            Action::MicMute => Job::MicMute(self.key_input.media.devices.toggle_input_monitor()),
+            Action::MicMute => Job::MicMute(self.key_input.media.devices.input_monitor()),
             Action::BrightnessUp | Action::BrightnessDown => {
                 let steps = if *a == Action::BrightnessUp { 1 } else { -1 };
                 crate::displays::step(self, None, Value::Brightness, steps);
@@ -1260,6 +1264,42 @@ Invalid display
         h.key(RFKILL, true);
         h.key(RFKILL, false);
         assert_eq!(jobs.try_iter().collect::<Vec<_>>(), [Job::Airplane]);
+    }
+
+    #[test]
+    fn the_mic_mute_key_toggles_a_monitor_picked_as_the_default_input() {
+        const MICMUTE: u32 = 248;
+        let mut h = crate::harness::Harness::with_config(crate::config::Config::default());
+        h.output("TEST-1", 1024, 768);
+        let sink = repriseaudio::Device {
+            id: 5,
+            name: "speakers".into(),
+            serial: None,
+            label: "Speakers".into(),
+            volume: 1.0,
+            mute: false,
+            card: None,
+            channels: Default::default(),
+            route: None,
+        };
+        let monitor = repriseaudio::Device::monitor_of(&sink, 0.5, true, Default::default());
+        let snap = repriseaudio::Snapshot {
+            sources: vec![monitor],
+            sinks: vec![sink],
+            default_source: Some("speakers".into()),
+            ..Default::default()
+        };
+        (h.state.key_input.media.devices).take(&snap, 1, std::time::Instant::now());
+        let jobs = h.state.key_input.media.capture();
+        for _ in 0..2 {
+            h.key(MICMUTE, true);
+            h.key(MICMUTE, false);
+        }
+        let toggle = Job::MicMute(Some(repriseaudio::monitor_id(5)));
+        assert_eq!(
+            jobs.try_iter().collect::<Vec<_>>(),
+            [toggle.clone(), toggle]
+        );
     }
 
     #[test]
