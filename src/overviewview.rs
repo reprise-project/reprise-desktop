@@ -215,14 +215,15 @@ fn key_of(k: &DialogKey) -> Option<Key> {
 }
 
 impl State {
-    /// Alt+Tab's windows (`switchable_windows`) without the dialogs, most
-    /// recently focused first, minimized last.
+    /// Alt+Tab's windows (`switchable_windows`) without Reprise's dialogs and the tabs their
+    /// groups hide, most recently focused first, minimized last.
     fn overview_windows(&self) -> Vec<WindowId> {
         self.overview_windows_on(self.desktops.current)
     }
 
     fn overview_windows_on(&self, n: usize) -> Vec<WindowId> {
         let mut v = self.switchable_windows_on(n);
+        v.retain(|&w| self.win(w).is_some_and(|x| !x.tab_hidden));
         v.reverse();
         v.sort_by_key(|&w| self.win(w).is_some_and(|x| x.minimized));
         v
@@ -2162,6 +2163,81 @@ mod tests {
             assert!(!h.state.live_previews.shows(t.id));
             assert!(c.heard_suspended(*t), "a hidden tab sleeps");
         }
+    }
+
+    /// Three windows in one tab group and one other window, on a 1024x768 output.
+    fn three_tabs_and_another() -> (
+        crate::harness::Harness,
+        crate::harness::TestClient,
+        Vec<crate::harness::Toplevel>,
+        crate::harness::Toplevel,
+    ) {
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let mut c = h.connect();
+        let tabs: Vec<crate::harness::Toplevel> = (0..3)
+            .map(|i| h.map_toplevel(&mut c, &format!("tab{i}"), 300, 200))
+            .collect();
+        for t in &tabs[1..] {
+            h.state.join_tabs(t.id, tabs[0].id, usize::MAX, false);
+        }
+        let other = h.map_toplevel(&mut c, "other", 300, 200);
+        h.roundtrip(&mut c);
+        (h, c, tabs, other)
+    }
+
+    #[test]
+    fn a_tab_group_takes_one_cell_its_shown_tab() {
+        let (mut h, mut c, tabs, other) = three_tabs_and_another();
+        let shown = h.state.tabs.groups.shown_of(tabs[0].id);
+        h.state.open_overview();
+        h.roundtrip(&mut c);
+        let v = h.state.overview.view.as_ref().expect("the overview");
+        assert_eq!(v.windows, [other.id, shown], "most recently focused first");
+        let cells: usize = v.layouts.iter().map(|l| l.cells.len()).sum();
+        assert_eq!(cells, 2, "a cell per listed window");
+        let tree = h.state.overview_access().expect("a tree");
+        let options = (tree.nodes())
+            .filter(|(_, n)| n.role() == reprisekit::access::accesskit::Role::ListBoxOption)
+            .count();
+        assert_eq!(options, 2, "a reader's option per cell");
+        for t in tabs.iter().filter(|t| t.id != shown) {
+            assert!(!h.state.live_previews.shows(t.id));
+            assert!(c.heard_suspended(*t), "a hidden tab sleeps");
+        }
+    }
+
+    #[test]
+    fn picking_a_tab_groups_cell_focuses_its_shown_tab() {
+        let (mut h, mut c, tabs, _) = three_tabs_and_another();
+        let shown = h.state.tabs.groups.shown_of(tabs[0].id);
+        h.state.open_overview();
+        let v = h.state.overview.view.as_ref().expect("the overview");
+        let i = v.windows.iter().position(|&w| w == shown).unwrap();
+        h.state.overview_activate(i);
+        h.roundtrip(&mut c);
+        assert!(h.state.overview.view.is_none(), "the overview closed");
+        assert_eq!(h.state.focused, Some(shown));
+        assert_eq!(
+            h.state.tabs.groups.shown_of(tabs[0].id),
+            shown,
+            "the same tab shows"
+        );
+    }
+
+    #[test]
+    fn a_tab_coming_to_show_under_the_overview_takes_its_groups_cell() {
+        let (mut h, _c, tabs, other) = three_tabs_and_another();
+        let shown = h.state.tabs.groups.shown_of(tabs[0].id);
+        let next = tabs.iter().map(|t| t.id).find(|&t| t != shown).unwrap();
+        h.state.open_overview();
+        h.state.select_tab(next);
+        h.dispatch();
+        let v = h.state.overview.view.as_ref().expect("the overview");
+        assert!(v.windows.contains(&next), "the tab shown now");
+        assert!(!v.windows.contains(&shown), "the tab hidden now");
+        assert!(v.windows.contains(&other.id));
+        assert_eq!(v.windows.len(), 2);
     }
 
     #[test]
