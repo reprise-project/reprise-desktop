@@ -728,6 +728,7 @@ mod tests {
                 name,
                 windows,
                 live: &[],
+                icons: &[],
                 wallpaper: None,
             })
             .collect();
@@ -768,12 +769,14 @@ mod tests {
                 name: "Desktop 1",
                 windows: &[],
                 live: &[],
+                icons: &[],
                 wallpaper: None,
             },
             Desk {
                 name: "Mail",
                 windows: &mail,
                 live: &[false, true],
+                icons: &[],
                 wallpaper: None,
             },
         ];
@@ -824,12 +827,14 @@ mod tests {
                         name: "Desktop 1",
                         windows: &[],
                         live: &[],
+                        icons: &[],
                         wallpaper: None,
                     },
                     Desk {
                         name: "Mail",
                         windows: &mail,
                         live: &[],
+                        icons: &[],
                         wallpaper: Some(&still),
                     },
                 ];
@@ -865,6 +870,59 @@ mod tests {
             }
         }
         crate::pins::check("interfaces/overview_desktops_wallpaper", &got);
+    }
+
+    #[test]
+    fn the_overview_desktops_row_centres_an_icon_in_an_outline_past_its_floor() {
+        use crate::overview::{Desk, ICON_PX, MAP_ICON_LEAST, desktops_row, map_box};
+        let area = Rect::new(0, 0, 640, 360);
+        let mail = [Rect::new(40, 30, 400, 280), Rect::new(520, 20, 60, 60)];
+        let red = Color::rgb(0xD0, 0x20, 0x20);
+        let mut got = Vec::new();
+        for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
+            for s in [1, 2] {
+                let theme = theme_for(i).scaled(s);
+                let text = TextRenderer::load(&theme.fonts);
+                let row = desktops_row(2, area, theme_for(i).line_growth()).scaled(s);
+                let mut icon = Canvas::new((ICON_PX * s) as u32, (ICON_PX * s) as u32);
+                icon.fill_rect(icon.bounds(), red);
+                let icons = [Some(&icon), Some(&icon)];
+                let desks = [
+                    Desk {
+                        name: "Desktop 1",
+                        windows: &[],
+                        live: &[],
+                        icons: &[],
+                        wallpaper: None,
+                    },
+                    Desk {
+                        name: "Mail",
+                        windows: &mail,
+                        live: &[],
+                        icons: &icons,
+                        wallpaper: None,
+                    },
+                ];
+                let mut c = Canvas::new((area.width * s) as u32, (area.height * s) as u32);
+                draw_overview_desktops(&mut c, &theme, &text, &row, &desks, area, 1, None);
+                let q = row.pictures[1];
+                let big = map_box(q, area, mail[0], s);
+                let least = MAP_ICON_LEAST * s;
+                assert!(
+                    big.width >= least && big.height >= least,
+                    "{i:?}@{s}: {big:?}"
+                );
+                let (x, y) = (big.x + big.width / 2, big.y + big.height / 2);
+                assert_eq!(c.get(x, y), red.argb(), "{i:?}@{s}: the icon in the middle");
+                let small = map_box(q, area, mail[1], s).intersect(&q);
+                assert!(small.width < least, "{i:?}@{s}: {small:?}");
+                let face = theme.colors.button_face.argb();
+                let (x, y) = (small.x + small.width / 2, small.bottom() - 2 * s);
+                assert_eq!(c.get(x, y), face, "{i:?}@{s}: too small for its icon");
+                got.push((format!("{i:?}@{s}"), crate::pins::fnv(&c)));
+            }
+        }
+        crate::pins::check("interfaces/overview_desktops_icons", &got);
     }
 
     #[test]
