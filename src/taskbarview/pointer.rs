@@ -345,6 +345,9 @@ impl State {
                 if !crate::taskbar::press_drags(self.config.taskbar.pinned, dragging, moved) {
                     return;
                 }
+                if !dragging {
+                    self.bar_shared.row_before = self.row_places();
+                }
                 let button = self.row_drag(tree, button, at);
                 let key = self
                     .bar(tree)
@@ -436,6 +439,12 @@ impl State {
             } => {
                 let drop = self.end_pager_drop();
                 self.interaction = Interaction::Idle;
+                let before = std::mem::take(&mut self.bar_shared.row_before);
+                // The drop moves the window, so the row goes back to its order before the drag.
+                let key = match drop {
+                    Some(_) => self.put_row_places(tree, key, before),
+                    None => key,
+                };
                 self.slide_release(tree);
                 self.quick_store_order();
                 if let Some(n) = drop {
@@ -582,13 +591,7 @@ impl State {
         let before = taskslide::row(bar);
         let moved = anchored(bar, &anchors);
         if order.iter().enumerate().any(|(n, &k)| n != k) {
-            let mut old: Vec<Option<QuickItem>> = std::mem::take(&mut self.quicklaunch)
-                .into_iter()
-                .map(Some)
-                .collect();
-            self.quicklaunch = order.iter().filter_map(|&k| old[k].take()).collect();
-            self.bar_shared.quick_moved = true;
-            self.pins_reordered(&order);
+            self.reorder_pins(&order);
         }
         self.anchor_units(moved);
         self.redraw_taskbars();
@@ -600,6 +603,85 @@ impl State {
         self.bar(tree)
             .and_then(|b| crate::taskbar::find_task(&b.slots, &key))
             .unwrap_or(i)
+    }
+
+    /// Puts the Quick Launch items in `order` (old indices in new order).
+    fn reorder_pins(&mut self, order: &[usize]) {
+        let mut old: Vec<Option<QuickItem>> = std::mem::take(&mut self.quicklaunch)
+            .into_iter()
+            .map(Some)
+            .collect();
+        self.quicklaunch = order.iter().filter_map(|&k| old[k].take()).collect();
+        self.bar_shared.quick_moved = true;
+        self.pins_reordered(order);
+    }
+
+    fn row_places(&self) -> super::RowPlaces {
+        super::RowPlaces {
+            pins: self.quicklaunch.iter().map(|q| q.file.clone()).collect(),
+            windows: (self.windows.iter())
+                .map(|w| (w.id, w.anchor, w.seq, w.restored_rank))
+                .collect(),
+            dialogs: (self.dialogs.views.iter())
+                .map(|v| (v.id, v.anchor, v.seq))
+                .collect(),
+        }
+    }
+
+    /// Puts back the places `p` recorded, as a held button `key` on bar `tree` drops: the pins'
+    /// order, with any pinned since after them, and each window's and dialog's place. A window or
+    /// dialog that opened since comes after them. Returns `key` named by the pins' new order.
+    fn put_row_places(
+        &mut self,
+        tree: TreeId,
+        key: TaskKey<WindowId>,
+        p: super::RowPlaces,
+    ) -> TaskKey<WindowId> {
+        let before = self.bar(tree).map(taskslide::row).unwrap_or_default();
+        let mut taken = vec![false; self.quicklaunch.len()];
+        let mut order: Vec<usize> = (p.pins.iter())
+            .filter_map(|f| {
+                let k = (0..taken.len()).find(|&k| !taken[k] && self.quicklaunch[k].file == *f)?;
+                taken[k] = true;
+                Some(k)
+            })
+            .collect();
+        order.extend((0..taken.len()).filter(|&k| !taken[k]));
+        if order.iter().enumerate().any(|(n, &k)| n != k) {
+            self.reorder_pins(&order);
+        }
+        let mut fresh = Vec::new();
+        for win in &mut self.windows {
+            match p.windows.iter().find(|e| e.0 == win.id) {
+                Some(&(_, anchor, seq, rank)) => {
+                    (win.anchor, win.seq, win.restored_rank) = (anchor, seq, rank);
+                }
+                None => fresh.push((win.seq, Some(win.id), None)),
+            }
+        }
+        for v in &mut self.dialogs.views {
+            match p.dialogs.iter().find(|e| e.0 == v.id) {
+                Some(&(_, anchor, seq)) => (v.anchor, v.seq) = (anchor, seq),
+                None => fresh.push((v.seq, None, Some(v.id))),
+            }
+        }
+        fresh.sort_by_key(|&(seq, _, _)| seq);
+        for (_, w, dialog) in fresh {
+            let seq = crate::taskbar::next_seq();
+            if let Some(win) = w.and_then(|w| self.win_mut(w)) {
+                win.seq = seq;
+            }
+            if let Some(v) =
+                dialog.and_then(|id| self.dialogs.views.iter_mut().find(|v| v.id == id))
+            {
+                v.seq = seq;
+            }
+        }
+        crate::session::rerank(self);
+        self.redraw_taskbars();
+        let key = crate::taskbar::pin_renamed(key, &order).unwrap_or(key);
+        self.slide_row_moved(tree, &before, &order, key);
+        key
     }
 
     /// Where `n` launchers dropped into `gap` on bar `tree`'s task row go: the Quick Launch slot,
