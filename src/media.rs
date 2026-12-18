@@ -25,7 +25,7 @@ pub enum Job {
     VolumeStep(i32, f64),
     Mute,
     /// Toggle the default input's mute; while it is a sink's monitor, its
-    /// [`repriseaudio::monitor_id`] and mute, as `wpctl` would mute the sink.
+    /// [`repriseaudio::monitor_id`] and the mute to set, as `wpctl` would mute the sink.
     MicMute(Option<(u32, bool)>),
     Kbd(i32),
     /// Call `method` on the player whose unique bus name is `bus`; `name` is what the OSD calls it.
@@ -684,11 +684,11 @@ async fn perform(buses: &mut Buses, job: Job) -> Option<Report> {
             })
         }
         Job::MicMute(Some((monitor, muted))) => {
-            let (program, args) = repriseaudio::mute_command(monitor, !muted);
+            let (program, args) = repriseaudio::mute_command(monitor, muted);
             let args: Vec<&str> = args.iter().map(String::as_str).collect();
             command(program, &args).await?;
             Some(Report::Mic {
-                muted: !muted,
+                muted,
                 device: None,
             })
         }
@@ -1087,7 +1087,7 @@ impl State {
             Action::VolumeUp => Job::VolumeStep(1, self.volume_top()),
             Action::VolumeDown => Job::VolumeStep(-1, self.volume_top()),
             Action::Mute => Job::Mute,
-            Action::MicMute => Job::MicMute(self.key_input.media.devices.input_monitor()),
+            Action::MicMute => Job::MicMute(self.key_input.media.devices.toggle_input_monitor()),
             Action::BrightnessUp | Action::BrightnessDown => {
                 let steps = if *a == Action::BrightnessUp { 1 } else { -1 };
                 crate::displays::step(self, None, Value::Brightness, steps);

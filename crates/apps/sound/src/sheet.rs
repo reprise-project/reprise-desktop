@@ -460,8 +460,19 @@ impl Sheet {
             .unwrap_or_else(|| self.card_was_on(id))
     }
 
+    /// Whether `d`'s card is pending on; a sink's monitor goes with its sink's card, though it has
+    /// none of its own to Disable.
     fn device_on(&self, d: &Device) -> bool {
-        d.card.is_none_or(|c| self.card_on(c))
+        let card = match crate::pipewire::monitored_sink(d.id) {
+            Some(sink) => self
+                .applied
+                .sinks
+                .iter()
+                .find(|s| s.id == sink)
+                .and_then(|s| s.card),
+            None => d.card,
+        };
+        card.is_none_or(|c| self.card_on(c))
     }
 
     /// Every row of a list: its devices, then each card that is off and
@@ -1820,6 +1831,37 @@ mod tests {
         let mut s = sheet(&fixture());
         select(&mut s, SINK.list, 0);
         assert_eq!(button_state(&s, SINK.toggle), ("&Disable".into(), false));
+    }
+
+    #[test]
+    fn disabling_the_card_of_a_sink_whose_monitor_is_the_default_input_moves_the_input() {
+        let speaker = dev(52, "speaker", "Speaker", 0.5, false, Some(40));
+        let mut snap = fixture();
+        snap.sources = vec![
+            dev(61, "usb-mic", "USB Microphone", 0.8, false, None),
+            Device::monitor_of(&speaker, 0.5, false, Default::default()),
+        ];
+        snap.default_source = Some("speaker".into());
+        let mut s = sheet(&snap);
+        select(&mut s, SOURCE.list, 1);
+        assert_eq!(button_state(&s, SOURCE.toggle), ("&Disable".into(), false));
+        select(&mut s, SINK.list, 1);
+        press_button(&mut s, SINK.toggle);
+        assert_eq!(
+            rows(&list(&s, SOURCE.list))[..2],
+            [
+                "USB Microphone (Default Device)",
+                "Monitor of Speaker (Disabled)"
+            ]
+        );
+        assert_eq!(
+            s.event(propsheet::Event::Apply),
+            Outcome::Apply(vec![
+                Change::Profile(40, 0),
+                Change::Default(Direction::Output, "auto_null".into()),
+                Change::Default(Direction::Input, "usb-mic".into())
+            ])
+        );
     }
 
     #[test]
