@@ -61,6 +61,9 @@ const DEFAULT_MS: i32 = 7000;
 const MIN_MS: i32 = 3000;
 const MAX_MS: i32 = 20000;
 const ASKED_MAX_MS: i32 = 30000;
+/// How long a critical balloon that stays until dealt with holds its slot before it steps aside
+/// for the queue ([`stack::step_aside`]); `MAX_MS`, the longest a note asking for no time stays.
+const CRITICAL_YIELD_MS: i32 = MAX_MS;
 
 /// An open reply row with no key or pointer in the balloon for this long collapses, and the balloon
 /// times out as usual so the queue behind it moves.
@@ -120,6 +123,8 @@ struct Balloon {
     backdrop: Option<Backdrop>,
     buffer: BufferId,
     shown_at: Instant,
+    /// When it took its slot, kept through a replace: a critical one steps aside by it.
+    up_since: Instant,
     clock: Clock,
     motion: Motion,
     /// As last painted; hits and the "..." menu read it.
@@ -182,6 +187,9 @@ pub struct NotifyView {
     leaving: Vec<Balloon>,
     chip: Option<Chip>,
     queue: VecDeque<Item>,
+    /// Critical notes that stepped aside for the queue, oldest first; they show again once nothing
+    /// queued would come up and a slot is free.
+    parked: Vec<Notification>,
     recent: Arrivals,
     /// Text typed into reply rows that collapsed idle, by notification id; Reply brings it back.
     drafts: Vec<(u32, ReplyField)>,
@@ -419,6 +427,11 @@ pub fn show(state: &mut State, n: Notification) {
         changed(state);
         return;
     }
+    if let Some(slot) = state.notify.parked.iter_mut().find(|p| p.id == n.id) {
+        *slot = n;
+        changed(state);
+        return;
+    }
     if in_burst(&state.notify, n.id) {
         changed(state);
         return;
@@ -443,25 +456,22 @@ pub fn show(state: &mut State, n: Notification) {
     changed(state);
 }
 
-/// Balloon `i` takes `n` in its slot: its clock starts over, with no new arrival, and a reply
-/// being typed stays when `n` still offers one.
+/// Balloon `i` takes `n` in its slot: its clock starts over (but a critical one's that stays
+/// untimed), with no new arrival, and a reply being typed stays when `n` still offers one.
 fn replace(state: &mut State, i: usize, n: Notification) {
-    let ms = timeout_ms(&n);
+    let ms = clock_ms(&n);
+    let keeps_clock = stack::untimed(&state.notify.stack[i].item) && timeout_ms(&n).is_none();
     let scale = state.notify.stack[i].target.scale();
     let tint = sheet_tint(&state.config.theme, n.app_icon(), scale);
     let v = &mut state.notify;
     v.shown += 1;
     let serial = v.shown;
     let focused = renew(&mut v.stack[i], n, serial, tint);
-    restart(
-        v,
-        i,
-        if focused.is_some() {
-            reply_idle_ms()
-        } else {
-            ms
-        },
-    );
+    match focused {
+        Some(_) => restart(v, i, reply_idle_ms()),
+        None if keeps_clock => {}
+        None => restart(v, i, ms),
+    }
     if focused == Some(true) {
         state.restart_caret();
     }
@@ -735,6 +745,11 @@ fn drop_balloon(state: &mut State, id: u32) -> bool {
         }
         return false;
     }
+    if let Some(i) = v.parked.iter().position(|n| n.id == id) {
+        v.parked.remove(i);
+        paint(state);
+        return true;
+    }
     let mut own = false;
     let before = v.queue.len();
     v.queue.retain_mut(|q| match q {
@@ -836,6 +851,9 @@ pub fn rename(state: &mut State, names: &[(String, String)]) {
         }
         for item in &mut v.queue {
             item.rename(key, app);
+        }
+        for n in v.parked.iter_mut().filter(|n| n.key == *key) {
+            n.app = app.clone();
         }
     }
     paint(state);
@@ -945,7 +963,9 @@ fn close_transient(state: &mut State, items: &[Item]) {
 /// The history opened over the balloons' corner: every balloon comes down.
 pub fn hide_balloons(state: &mut State) {
     state.notify.log.held.clear();
-    let mut gone: Vec<Item> = state.notify.queue.drain(..).collect();
+    let v = &mut state.notify;
+    let mut gone: Vec<Item> = v.queue.drain(..).collect();
+    gone.extend(v.parked.drain(..).map(Item::Note));
     gone.extend(take_down(state));
     close_transient(state, &gone);
 }
@@ -964,6 +984,12 @@ fn balloon_sound<'a>(
 ) -> Option<&'a repriseaudio::sounds::Sound> {
     let on = cfg.sound && cfg.plays_sounds(&n.key);
     n.sound.as_ref().filter(|_| on && n.urgency != Urgency::Low)
+}
+
+/// How long `n`'s balloon clock runs: [`timeout_ms`], and for a critical one that stays until
+/// dealt with, `CRITICAL_YIELD_MS` between checks whether it steps aside.
+fn clock_ms(n: &Notification) -> Option<i32> {
+    Some(timeout_ms(n).unwrap_or(CRITICAL_YIELD_MS))
 }
 
 /// `None` for a critical notification asking for no time, which stays until dealt with.

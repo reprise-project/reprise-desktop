@@ -78,7 +78,7 @@ Press `Super+Shift+C` for a colour-picker loupe (`Enter` or click copies `#rrggb
 
 ## Notifications
 
-Notifications appear as balloons near the tray with action buttons, inline chat replies and preview images. A bell icon (`Super+Shift+N`) opens the session history grouped by app. Bursts of more than three balloons in 10 s collapse into a summary balloon.
+Notifications appear as balloons near the tray with action buttons, inline chat replies and preview images. A bell icon (`Super+Shift+N`) opens the session history grouped by app. Bursts of more than three balloons in 10 s collapse into a summary balloon. A critical balloon without a timeout of its own stays until you close it; once it has been up 20 s with others waiting, it steps aside for them and comes back when nothing else waits and a balloon's place is free.
 
 Mute balloons or sounds per program in the history menu or Settings > Notifications. Do Not Disturb holds non-critical notifications manually, during `quiet_hours`, or during fullscreen windows and screen shares. The notices that a window took the keyboard shortcuts or that an accessibility aid turned on or off show through `quiet_hours`, fullscreen windows and screen shares; only Do Not Disturb set by hand holds them. A balloon arriving while a modal dialog has the focus waits until the dialog closes or loses the focus.
 
