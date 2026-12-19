@@ -467,7 +467,7 @@ impl State {
             })
             .collect();
         v.model.set_settings(settings);
-        let lines = told_apart(&matches, app_index, app_files);
+        let lines = told_apart(&matches, app_index);
         let rows: Vec<launcher::FoundRow> = (matches.iter().zip(lines))
             .map(|(&ai, detail)| {
                 let a = &app_index[ai];

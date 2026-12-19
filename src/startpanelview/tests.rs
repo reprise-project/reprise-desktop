@@ -377,10 +377,10 @@ fn the_program_search_finds_a_translated_name_by_its_plain_name_too() {
     assert_eq!(panel_matches("rech", &apps, &HashMap::new(), 8), [0]);
 }
 
-fn entry_file(subtitle: Option<&str>, keywords: &[&str]) -> reprisefs::apps::EntryFile {
+fn entry_file(keywords: &[&str]) -> reprisefs::apps::EntryFile {
     reprisefs::apps::EntryFile {
         path: "/x.desktop".into(),
-        subtitle: subtitle.map(String::from),
+        subtitle: None,
         comment: String::new(),
         keywords: keywords.iter().map(|k| k.to_string()).collect(),
         generic_names: Vec::new(),
@@ -398,11 +398,8 @@ fn the_program_search_finds_a_keyword_or_the_desktop_file_id_after_the_names() {
     apps[0].id = "org.gnome.Calculator.desktop".parse().unwrap();
     apps[1].id = "reprise-calc.desktop".parse().unwrap();
     let files = HashMap::from([
-        (
-            apps[0].id.clone(),
-            entry_file(None, &["math", "arithmetic"]),
-        ),
-        (apps[1].id.clone(), entry_file(None, &[])),
+        (apps[0].id.clone(), entry_file(&["math", "arithmetic"])),
+        (apps[1].id.clone(), entry_file(&[])),
     ]);
     assert_eq!(panel_matches("arith", &apps, &files, 8), [3, 0]);
     assert_eq!(panel_matches("gnome", &apps, &files, 8), [0]);
@@ -444,7 +441,7 @@ fn a_short_query_or_an_id_prefix_finds_no_program_by_its_id() {
 }
 
 #[test]
-fn found_programs_sharing_a_name_show_their_second_line() {
+fn found_programs_sharing_a_name_show_their_desktop_file_ids() {
     let mut apps = [
         app("Calculator", "Utility"),
         app("Calculator", "Utility"),
@@ -453,42 +450,11 @@ fn found_programs_sharing_a_name_show_their_second_line() {
     apps[0].id = "org.gnome.Calculator.desktop".parse().unwrap();
     apps[1].id = "reprise-calc.desktop".parse().unwrap();
     apps[2].id = "reprise-notepad.desktop".parse().unwrap();
-    let files = HashMap::from([
-        (
-            apps[0].id.clone(),
-            entry_file(Some("Perform calculations"), &[]),
-        ),
-        (
-            apps[1].id.clone(),
-            entry_file(Some("Basic arithmetic"), &[]),
-        ),
-        (apps[2].id.clone(), entry_file(Some("Text editor"), &[])),
-    ]);
     assert_eq!(
-        told_apart(&[0, 1, 2], &apps, &files),
-        ["Perform calculations", "Basic arithmetic", ""]
+        told_apart(&[0, 1, 2], &apps),
+        ["org.gnome.Calculator", "reprise-calc", ""]
     );
-    assert_eq!(
-        told_apart(&[1, 2], &apps, &files),
-        ["", ""],
-        "alone in the results"
-    );
-    let mut files = files;
-    files.insert(apps[0].id.clone(), entry_file(None, &[]));
-    assert_eq!(
-        told_apart(&[0, 1], &apps, &files),
-        ["org.gnome.Calculator", "Basic arithmetic"],
-        "no line of its own: the id"
-    );
-    files.insert(
-        apps[0].id.clone(),
-        entry_file(Some("Basic arithmetic"), &[]),
-    );
-    assert_eq!(
-        told_apart(&[0, 1], &apps, &files),
-        ["org.gnome.Calculator", "reprise-calc"],
-        "the same line: the ids"
-    );
+    assert_eq!(told_apart(&[1, 2], &apps), ["", ""], "alone in the results");
 }
 
 #[test]

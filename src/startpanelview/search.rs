@@ -157,7 +157,6 @@ impl State {
         let State {
             start_panel,
             app_index,
-            app_files,
             icons,
             desktop,
             ..
@@ -191,7 +190,7 @@ impl State {
         let (mut groups, kinds) =
             result_groups(calc.as_deref(), &names, &settings, found, home.as_deref());
         if let Some(k) = kinds.iter().position(|&k| k == ResultKind::Programs) {
-            let lines = told_apart(&v.result_apps, app_index, app_files);
+            let lines = told_apart(&v.result_apps, app_index);
             for (row, line) in groups[k].rows.iter_mut().zip(lines) {
                 row.detail = line;
             }
