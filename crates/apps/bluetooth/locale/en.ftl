@@ -79,6 +79,7 @@ props-battery-value = { $percent }%
 ## The Add Bluetooth Device wizard
 wizard-the-device = The device
 wizard-welcome-title = Welcome to the Add Bluetooth Device Wizard
+wizard-welcome-subtitle = Get the device ready to be found.
 wizard-intro = This wizard adds a Bluetooth device to this computer: headphones, a speaker, a keyboard, a mouse, a game controller or a phone.
 wizard-how = Turn the device on and make it discoverable. Its manual says how; many devices have a button to hold down until a light flashes.
 wizard-ready = &My device is set up and ready to be found.
@@ -100,6 +101,11 @@ wizard-added-unconnected-hint = Turn it on and connect it from the Bluetooth Dev
 wizard-failed = { $name } could not be added.
 wizard-failed-hint = Click Back to search again, or Finish to close this wizard.
 wizard-finish-title = Completing the Add Bluetooth Device Wizard
+wizard-finish-subtitle = { $outcome ->
+    [added] The device was added.
+    [unconnected] The device was added, but it is not connected.
+   *[failed] The device was not added.
+}
 wizard-adapter-removed = The Bluetooth adapter was removed.
 wizard-radio-off = Bluetooth was turned off.
 

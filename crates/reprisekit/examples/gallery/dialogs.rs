@@ -604,38 +604,36 @@ pub fn render_form_scroll(with_blue: bool) -> Canvas {
     c
 }
 
-/// A wizard in a client cut short at 150% text in each look, an interior then an exterior page:
+/// A wizard in a client cut short at 150% text in each look, a middle then a last page:
 /// the buttons kept in the client, the body scrolling between the header and the rule.
 pub fn render_wizard_cut_short(with_blue: bool) -> Canvas {
     use reprisekit::controls::form::Item;
-    use reprisekit::controls::wizard::{self, EXTERIOR_BODY, INTERIOR_BODY, Style, Wizard};
+    use reprisekit::controls::wizard::{self, Header, INTERIOR_BODY, Wizard};
     let mut themes = vec![cued(interfaces::classic())];
     if with_blue {
         themes.push(cued(interfaces::theme_for(Interface::Blue)));
         themes.push(cued(interfaces::theme_for(Interface::Glass)));
     }
-    let page = |exterior: bool| {
-        let body = if exterior {
-            EXTERIOR_BODY
-        } else {
-            INTERIOR_BODY
-        };
+    let page = |last: bool| {
+        let body = INTERIOR_BODY;
         let items = (["a", "b", "c", "d", "e", "f", "g", "h"]
             .into_iter()
             .zip(0..))
         .map(|(id, i)| Item::check(id, body.x, body.y + 28 * i, "&Share this printer"))
         .collect();
-        let style = match exterior {
-            true => Style::Exterior {
-                title: "Welcome to the Add Printer Wizard".into(),
+        let header = match last {
+            true => Header {
+                title: "Completing the Add Printer Wizard".into(),
+                subtitle: "The printer is ready.".into(),
+                icon: None,
             },
-            false => Style::Interior {
+            false => Header {
                 title: "Printer Sharing".into(),
                 subtitle: "Pick who can print to this printer.".into(),
                 icon: None,
             },
         };
-        Wizard::new(style, items, false, false)
+        Wizard::new(header, items, false, last)
     };
     let first = themes[0].with_form_text(150);
     let client = (first.text.len(wizard::CLIENT.0), 464);
@@ -648,8 +646,8 @@ pub fn render_wizard_cut_short(with_blue: bool) -> Canvas {
         let t = theme.with_form_text(150);
         let text = TextRenderer::load(&t.fonts);
         let p = look::Paint { s: 1, ..t.paint() };
-        for (col, exterior) in [false, true].into_iter().enumerate() {
-            let mut w = page(exterior);
+        for (col, last) in [false, true].into_iter().enumerate() {
+            let mut w = page(last);
             w.form.drawn_with(&p);
             w.fit.fit(&mut w.form, client, &text, t.fonts.size_px);
             let mut box_c = Canvas::new(client.0 as u32, client.1 as u32);

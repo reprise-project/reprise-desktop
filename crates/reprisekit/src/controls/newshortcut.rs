@@ -11,7 +11,7 @@ use crate::access::{ROOT, Tree};
 use crate::classic::widgets::{BUTTON_H, BUTTON_W, LINE_H};
 use crate::controls::form::{self, Control, Item};
 use crate::controls::listbox::ListBox;
-use crate::controls::wizard::{self, INTERIOR_BODY, Style, Wizard};
+use crate::controls::wizard::{self, Header, INTERIOR_BODY, Wizard};
 use crate::look::Paint;
 use crate::raster::{Canvas, Rect};
 use crate::text::TextRenderer;
@@ -86,14 +86,7 @@ impl NewShortcut {
     pub fn new(programs: Vec<String>, forms: &Theme) -> NewShortcut {
         let mut w = NewShortcut {
             page: Page::Target,
-            wizard: Wizard::new(
-                Style::Exterior {
-                    title: String::new(),
-                },
-                vec![],
-                true,
-                false,
-            ),
+            wizard: Wizard::new(Header::default(), vec![], true, false),
             programs,
             icons: Vec::new(),
             location: String::new(),
@@ -118,7 +111,7 @@ impl NewShortcut {
     fn go(&mut self, page: Page, forms: &Theme) {
         self.page = page;
         let body = INTERIOR_BODY;
-        let (style, items) = match page {
+        let (header, items) = match page {
             Page::Target => {
                 let field_w = BROWSE_X - 8 - body.x;
                 let list = ListBox::new(self.programs.clone(), self.program);
@@ -164,12 +157,12 @@ impl NewShortcut {
                         &[self.problem.as_str()],
                     ),
                 ];
-                let style = Style::Interior {
+                let header = Header {
                     title: title(),
                     subtitle: tr!("newshortcut-what-do-you-want-the-shortcut"),
                     icon: None,
                 };
-                (style, items)
+                (header, items)
             }
             Page::Name => {
                 let items = vec![
@@ -199,15 +192,15 @@ impl NewShortcut {
                         &[name_problem(&self.name).as_str()],
                     ),
                 ];
-                let style = Style::Interior {
+                let header = Header {
                     title: tr!("newshortcut-name-the-shortcut"),
                     subtitle: tr!("newshortcut-what-do-you-want-to-call"),
                     icon: None,
                 };
-                (style, items)
+                (header, items)
             }
         };
-        let mut wizard = Wizard::new(style, items, page == Page::Target, page == Page::Name);
+        let mut wizard = Wizard::new(header, items, page == Page::Target, page == Page::Name);
         let focus = match page {
             Page::Target if self.program.is_some() => PROGRAMS,
             Page::Target => LOCATION,

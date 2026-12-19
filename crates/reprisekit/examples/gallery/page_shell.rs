@@ -816,16 +816,18 @@ pub fn page_desk(
 
     // Stacked: side by side would clip the second page.
     {
-        let mut exterior = wizard::Wizard::new(
-            wizard::Style::Exterior {
+        let mut first = wizard::Wizard::new(
+            wizard::Header {
                 title: "Welcome to the Add Bluetooth Device Wizard".into(),
+                subtitle: "Get the device ready to be found.".into(),
+                icon: None,
             },
             vec![],
             true,
             false,
         );
         let mut interior = wizard::Wizard::new(
-            wizard::Style::Interior {
+            wizard::Header {
                 title: "Searching for devices".into(),
                 subtitle: "This may take a moment.".into(),
                 icon: None,
@@ -838,7 +840,7 @@ pub fn page_desk(
             s: 1,
             ..theme.paint()
         };
-        exterior.arrange(&wp);
+        first.arrange(&wp);
         interior.arrange(&wp);
         let (cw, ch) = wizard::CLIENT;
         let mut ce = Canvas::new(cw as u32, ch as u32);
@@ -849,7 +851,7 @@ pub fn page_desk(
                 s: 1,
                 ..theme.paint()
             },
-            &exterior,
+            &first,
             true,
             px,
         );
