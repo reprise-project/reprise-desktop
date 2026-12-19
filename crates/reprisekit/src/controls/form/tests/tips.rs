@@ -79,6 +79,15 @@ fn an_ellipsized_label_keeps_an_access_key_the_cut_leaves() {
 }
 
 #[test]
+fn a_cut_button_label_fits_its_button_and_keeps_its_access_key() {
+    let (text, u) = (tr(), TextUnits::ONE);
+    let cut = button_cut(&text, "&Maximum size of the Recycle Bin", 75, PX, u);
+    assert!(cut.starts_with("&M") && cut.ends_with("..."), "{cut}");
+    assert!(button_need(&text, &cut, PX, u) <= 75, "{cut} fits 75 px");
+    assert_eq!(button_cut(&text, "&Start", 75, PX, u), "&Start", "fits");
+}
+
+#[test]
 fn a_label_running_past_its_window_ends_in_an_ellipsis_at_the_edge() {
     let text = tr();
     let form = Form::new(vec![Item::label_at("wide", 10, 10, 400, LONG)]);

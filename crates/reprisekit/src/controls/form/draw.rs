@@ -662,7 +662,12 @@ pub(super) fn ellipsized<'a>(
     if !noted.contains(&(i, None)) {
         noted.push((i, None));
     }
-    let cut = text.ellipsize(&plain, width, false, px).text;
+    keyed(&text.ellipsize(&plain, width, false, px).text, key).into()
+}
+
+/// `cut`, a label's text cut to end in "...", marked again with the access key at char `key`
+/// when the cut leaves it.
+pub(super) fn keyed(cut: &str, key: Option<usize>) -> String {
     let kept = cut.chars().count().saturating_sub(3);
     let mut out = String::with_capacity(cut.len() + 2);
     for (k, ch) in cut.chars().enumerate() {
@@ -674,7 +679,7 @@ pub(super) fn ellipsized<'a>(
         }
         out.push(ch);
     }
-    out.into()
+    out
 }
 
 /// `sharp`'s device pixels read as a `w` x `h` logical picture, which the blit then stretches to
