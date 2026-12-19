@@ -52,6 +52,11 @@ impl Own {
                 Some("text-x-generic"),
                 icons::page,
             ),
+            "application-pdf" => (
+                &["gnome-mime-application-pdf"][..],
+                Some("x-office-document"),
+                icons::pdf_page,
+            ),
             "printer" => (&["gnome-dev-printer"][..], None, |dpx| {
                 icons::sized(&PRINTER, dpx)
             }),
@@ -195,6 +200,7 @@ mod tests {
     fn no_name_is_drawn_by_both_rules() {
         let seeds = [
             "text-plain",
+            "application-pdf",
             "printer",
             "printer-error",
             GLASS_PRINTER,
