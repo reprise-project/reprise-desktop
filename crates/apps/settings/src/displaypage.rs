@@ -19,7 +19,6 @@ use crate::pages::Area;
 use crate::registry::Page;
 
 use crate::model::Label;
-use repriseconf::hz_string;
 use repriseconf::projection::{self, Home, Projection, Screen};
 use reprisekit::tr;
 
@@ -848,7 +847,7 @@ pub fn head_label(number: usize, h: &Head) -> String {
 /// A Refresh row: "60 Hertz", "59.94 Hertz"; "Default" when the mode has no rate.
 pub fn refresh_label(m: &HeadMode) -> String {
     if m.refresh_mhz > 0 {
-        tr!("displaypage-hertz", hz = hz_string(m.refresh_mhz))
+        tr!("displaypage-hertz", hz = f64::from(m.refresh_mhz) / 1000.0)
     } else {
         tr!("displaypage-default")
     }
@@ -1242,6 +1241,8 @@ mod tests {
         assert_eq!((rows.len(), sel), (2, 1), "60 and 75 Hertz, 75 picked");
         assert_eq!(refresh_label(&rows[1]), "75 Hertz");
         d.pick_resolution(1);
+        assert_eq!(refresh_label(&mode(1920, 1080, 59_887)), "59.887 Hertz");
+        assert_eq!(refresh_label(&mode(1920, 1080, 59_940)), "59.94 Hertz");
         assert_eq!(d.pick().unwrap().mode, Some(mode(1280, 720, 60_000)));
         assert_eq!(d.refresh_rows().0.len(), 1);
         assert_eq!(d.mode_label(), "1280 by 720 pixels");
