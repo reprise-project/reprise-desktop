@@ -91,6 +91,8 @@ pub(crate) struct RibbonInputs {
     colors: (u32, u32, bool),
     wells: Vec<reprisekit::theme::Color>,
     rows: Vec<(bool, bool)>,
+    /// The File menu's recent files, whose rows the app menu copies.
+    recent: Vec<std::path::PathBuf>,
 }
 
 fn plain(label: &str) -> String {
@@ -202,14 +204,14 @@ impl Paint {
 
     fn app_menu(&self) -> (Vec<MenuItem>, Vec<Option<(usize, usize)>>) {
         let file = &self.bar.menus[title::FILE];
-        let mut rows: Vec<Option<(usize, usize)>> = (0..row::EXIT)
+        let mut rows: Vec<Option<(usize, usize)>> = (0..self.menu_files.exit_row())
             .map(|r| matches!(file[r], MenuItem::Entry { .. }).then_some((title::FILE, r)))
             .collect();
         rows.extend([
             Some((title::IMAGE, row::ATTRIBUTES)),
             Some((title::HELP, row::ABOUT)),
             None,
-            Some((title::FILE, row::EXIT)),
+            Some((title::FILE, self.menu_files.exit_row())),
         ]);
         let items = (rows.iter())
             .map(|at| at.map_or(MenuItem::Separator, |(t, r)| self.bar.menus[t][r].clone()))
@@ -235,6 +237,7 @@ impl Paint {
                     _ => (false, false),
                 })
                 .collect(),
+            recent: self.menu_files.files().to_vec(),
         }
     }
 

@@ -8,6 +8,11 @@ about-video = Video:  { $driver }
 about-free-space = Free space on /:  { $size }
 about-memory-label = Physical memory available to Reprise:
 
+## A program's File menu: a file it opened or saved lately, n counting from 1
+menu-recent-file = &{ $n } { $name }
+# One of two files of the same name, with the name of the folder it is in
+menu-recent-file-in = &{ $n } { $name } ({ $folder })
+
 ## A program's Help menu, ending in its About row
 menu-help = &Help
 menu-help-topics = &Help Topics

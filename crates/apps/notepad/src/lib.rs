@@ -36,7 +36,7 @@ use repriseapp::keys::AltArm;
 use repriseapp::keys::{dialog_key, form_clipboard};
 use repriseapp::oneshot::{self, MsgBox};
 use repriseapp::print::Printing;
-use repriseapp::recent::Recent;
+use repriseapp::recent::{MenuFiles, Recent};
 use repriseapp::{
     App, BTN_LEFT, BTN_MIDDLE, BTN_RIGHT, Child, Ctx, DropForm, Event, Extended, FileDrop,
     KeyInput, MAIN, PointerInput, Reply, Start, Waker, WinId,
@@ -198,6 +198,8 @@ struct Notepad {
     rescue_gate: Option<std::sync::mpsc::Receiver<()>>,
     /// Takes each file opened or saved.
     recent: Recent,
+    /// The File menu's recent files.
+    menu_files: MenuFiles,
     /// Kept here because `children(&self)` has no `Ctx`.
     dialog_text: Rc<TextRenderer>,
     /// The dialog font's px at 100%; file dialogs stay at it.
@@ -305,6 +307,7 @@ impl Notepad {
             #[cfg(test)]
             rescue_gate: None,
             recent: Recent::at(DESKTOP, None),
+            menu_files: MenuFiles::new(menu::row::RECENT),
             dialog_text: repriseapp::start_text(),
             dialog_px: repriseapp::start_px(),
             forms: Theme::default(),
@@ -418,6 +421,7 @@ impl App for Notepad {
         if self.recovering.is_some() || self.opening() || self.saving() {
             waker.wake();
         }
+        self.recent.start(waker.clone());
         self.waker = Some(waker);
         Start::Continue
     }
@@ -527,6 +531,7 @@ impl App for Notepad {
         let printed = win == MAIN && matches!(ev, Event::Wake) && self.printing.wake();
         let woke = win == MAIN && matches!(ev, Event::Wake);
         let recycled = woke && self.take_recycled();
+        let listed = woke && self.recent.wake();
         if recycled {
             self.closing = None;
         }
@@ -581,7 +586,7 @@ impl App for Notepad {
             None => reply,
         };
         let reply = Reply {
-            redraw_all: reply.redraw_all || find_focus.is_some() || printed || recycled,
+            redraw_all: reply.redraw_all || find_focus.is_some() || printed || recycled || listed,
             ..reply
         };
         let reply = [recovered, opened, written]

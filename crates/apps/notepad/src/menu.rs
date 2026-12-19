@@ -37,7 +37,8 @@ pub(crate) mod row {
     pub const PAGE_SETUP: usize = 5;
     pub const PREVIEW: usize = 6;
     pub const PRINT: usize = 7;
-    pub const EXIT: usize = 9;
+    /// The first recent file's row, and Exit's while there are none ([`MenuFiles`]).
+    pub const RECENT: usize = 9;
     pub const UNDO: usize = 0;
     pub const REDO: usize = 1;
     pub const CUT: usize = 3;
@@ -139,6 +140,12 @@ impl Notepad {
         ) {
             return Reply::none();
         }
+        if title == title::FILE
+            && let Some(path) = self.menu_files.file_at(row)
+        {
+            let path = path.to_path_buf();
+            return self.confirm_then(PendingAction::OpenRecent(path));
+        }
         let mut reply = Reply::redraw();
         match (title, row) {
             (title::FILE, row::NEW) => return self.confirm_then(PendingAction::New),
@@ -157,7 +164,9 @@ impl Notepad {
             (title::FILE, row::PAGE_SETUP) => self.printing.page_setup(ctx),
             (title::FILE, row::PREVIEW) => self.open_preview(ctx),
             (title::FILE, row::PRINT) => self.open_print(ctx),
-            (title::FILE, row::EXIT) => return self.confirm_then(PendingAction::Quit),
+            (title::FILE, r) if r == self.menu_files.exit_row() => {
+                return self.confirm_then(PendingAction::Quit);
+            }
             (title::EDIT, row::UNDO) => {
                 self.edit_key(MultiKey::Edit(EditKey::Undo), ctx);
             }
@@ -342,6 +351,8 @@ impl Notepad {
     /// Grey the rows that cannot act. A file shown a page at a time takes no edits, no Save and
     /// no printing.
     pub(crate) fn sync_menus(&mut self) {
+        self.menu_files
+            .show(&mut self.bar.menus[title::FILE], self.recent.files());
         let has_text = self.paged.is_some() || self.edit.lines().iter().any(|l| !l.is_empty());
         let selected = self.edit.has_selection();
         let editable = self.paged.is_none();

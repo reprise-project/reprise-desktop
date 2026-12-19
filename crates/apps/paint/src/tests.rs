@@ -1184,7 +1184,7 @@ fn a_draw_failure_waits_behind_save_changes_and_yes_still_quits() {
     let dir = tempfile::tempdir().unwrap();
     let mut ctx = test_ctx();
     let mut p = changed_picture(dir.path(), &mut ctx);
-    p.command(menu::title::FILE, menu::row::EXIT, &ctx);
+    p.command(menu::title::FILE, p.menu_files.exit_row(), &ctx);
     p.draw_failed("no memory");
     let (what, win) = prompt_up(&p).expect("a prompt is up");
     assert_eq!(what, Prompt::SaveChanges(Then::Quit));
@@ -1199,7 +1199,7 @@ fn save_changes_raised_behind_a_draw_failure_is_up_after_its_ok_and_yes_still_qu
     let mut ctx = test_ctx();
     let mut p = changed_picture(dir.path(), &mut ctx);
     p.draw_failed("no memory");
-    p.command(menu::title::FILE, menu::row::EXIT, &ctx);
+    p.command(menu::title::FILE, p.menu_files.exit_row(), &ctx);
     let (what, win) = prompt_up(&p).expect("a prompt is up");
     assert_eq!(what, Prompt::Error);
     assert!(!p.event(win, key(0xff0d, false), &mut ctx).quit);
@@ -2832,6 +2832,61 @@ fn opened_and_saved_pictures_go_to_the_recent_files_as_paint_s() {
 }
 
 #[test]
+fn a_recent_picture_in_the_file_menu_opens_and_exit_moves_below_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let xbel = dir.path().join("recently-used.xbel");
+    let opened = dir.path().join("opened.png");
+    file::save(&Bitmap::new(3, 3, WHITE), &opened, &PNG).unwrap();
+    let ctx = test_ctx();
+    let mut p = Paint::new(None);
+    p.recent = Recent::at(DESKTOP, Some(xbel));
+    p.open_driven(Driven::Picked(opened.clone()), &ctx);
+    p.command(menu::title::FILE, menu::row::NEW, &ctx);
+    p.recent.settle();
+    p.sync_menus();
+    let label = |p: &Paint, r: usize| match &p.bar.menus[menu::title::FILE][r] {
+        reprisekit::controls::menu::MenuItem::Entry { label, .. } => label.clone(),
+        _ => "-".into(),
+    };
+    assert_eq!(label(&p, menu::row::RECENT), "1 opened.png");
+    assert_eq!(p.menu_files.exit_row(), menu::row::RECENT + 2);
+    assert_eq!(label(&p, p.menu_files.exit_row()), "Exit");
+    assert_eq!(p.path, None);
+    p.command(menu::title::FILE, menu::row::RECENT, &ctx);
+    assert_eq!(p.path.as_deref(), Some(opened.as_path()));
+}
+
+#[test]
+fn the_ribbon_app_menu_follows_a_reorder_of_the_recent_pictures() {
+    let dir = tempfile::tempdir().unwrap();
+    let ctx = glass_ctx((1200, 600));
+    let mut p = Paint::new(None);
+    p.recent = Recent::at(DESKTOP, Some(dir.path().join("recently-used.xbel")));
+    let [a, b] = ["a.png", "b.png"].map(|n| dir.path().join(n));
+    let open = |p: &mut Paint, f: &Path| {
+        p.open_driven(Driven::Picked(f.to_path_buf()), &ctx);
+        p.recent.settle();
+        p.sync_menus();
+        p.sync_ribbon(&ctx, Some(1));
+    };
+    for f in [&a, &b] {
+        file::save(&Bitmap::new(3, 3, WHITE), f, &PNG).unwrap();
+    }
+    let row = |p: &Paint, label: &str| {
+        (p.ribbon.app_menu.iter())
+            .position(|m| matches!(m, MenuItem::Entry { label: l, .. } if l == label))
+    };
+    open(&mut p, &a);
+    open(&mut p, &b);
+    assert!(row(&p, "1 b.png").is_some() && row(&p, "2 a.png").is_some());
+    open(&mut p, &a);
+    assert_eq!(row(&p, "1 b.png"), None, "the rows follow the new order");
+    let picked = row(&p, "2 b.png").expect("b.png second");
+    p.ribbon_act(ribbon::Action::App(picked), &ctx);
+    assert_eq!(p.path.as_deref(), Some(b.as_path()));
+}
+
+#[test]
 fn page_setup_and_print_sit_above_exit_in_the_file_menu() {
     let file = &menu::menus()[menu::title::FILE].1;
     let label = |r: usize| match &file[r] {
@@ -2841,7 +2896,7 @@ fn page_setup_and_print_sit_above_exit_in_the_file_menu() {
     assert_eq!(label(menu::row::PAGE_SETUP), "Page Setup...");
     assert_eq!(label(menu::row::PREVIEW), "Print Preview...");
     assert_eq!(label(menu::row::PRINT), "Print...");
-    assert_eq!(label(menu::row::EXIT), "Exit");
+    assert_eq!(label(menu::row::RECENT), "Exit");
 }
 
 #[test]

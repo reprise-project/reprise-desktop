@@ -34,7 +34,7 @@ use repriseapp::jobbox::{JobBox, Woke};
 use repriseapp::keys::AltArm;
 use repriseapp::oneshot::{self, MsgBox};
 use repriseapp::print::Printing;
-use repriseapp::recent::Recent;
+use repriseapp::recent::{MenuFiles, Recent};
 use repriseapp::{
     App, Child, Ctx, DropForm, Event, Extended, FileDrop, MAIN, Reply, Start, Waker, WinId,
 };
@@ -183,6 +183,8 @@ struct Paint {
     claims: Vec<reprisefs::recovery::Claim>,
     /// Takes each file opened or saved.
     recent: Recent,
+    /// The File menu's recent files.
+    menu_files: MenuFiles,
     /// The picture has unsaved changes, which holds off a log off; read on the bus's thread.
     unsaved: Arc<AtomicBool>,
     edit_colors: Option<(ColorDialog, colors::Target)>,
@@ -307,6 +309,7 @@ impl Paint {
             closing: false,
             rescue_dir: None,
             recent: Recent::at(DESKTOP, None),
+            menu_files: MenuFiles::new(menu::row::RECENT),
             unsaved: Arc::default(),
             rescued: None,
             claims: Vec::new(),
@@ -429,6 +432,7 @@ impl App for Paint {
             // For a read on home that landed before the loop ran.
             waker.wake();
         }
+        self.recent.start(waker.clone());
         self.waker = Some(waker);
         Start::Continue
     }
@@ -513,6 +517,7 @@ impl App for Paint {
             self.take_custom();
         }
         let printed = win == MAIN && matches!(ev, Event::Wake) && self.printing.wake();
+        let listed = win == MAIN && matches!(ev, Event::Wake) && self.recent.wake();
         let saved = match (win, &ev) {
             (MAIN, Event::Wake) => self.zip_save.wake(),
             _ => Woke::Nothing,
@@ -564,7 +569,7 @@ impl App for Paint {
         }
         self.unsaved.store(self.unsaved_now(), Ordering::Relaxed);
         Reply {
-            redraw_all: reply.redraw_all || printed,
+            redraw_all: reply.redraw_all || printed || listed,
             ..reply
         }
     }
