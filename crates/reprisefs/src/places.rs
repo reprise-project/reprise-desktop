@@ -372,13 +372,17 @@ pub fn dialog_places_in(recent: bool, dirs: &UserDirs) -> Vec<DialogPlace> {
 }
 
 /// [`dialog_places_in`] and then a tile for each of `pins`, greyed where its folder is not there.
+/// A pin of a folder a built-in tile already shows (Ubuntu's default bookmarks name Documents and
+/// Downloads) is left out.
 pub fn dialog_places_with(
     recent: bool,
     dirs: &UserDirs,
     pins: &[crate::pins::Pin],
 ) -> Vec<DialogPlace> {
     let mut places = dialog_places_in(recent, dirs);
-    places.extend(pins.iter().map(|p| DialogPlace {
+    let built_in: Vec<PathBuf> = places.iter().filter_map(|p| p.dir.clone()).collect();
+    let new = pins.iter().filter(|p| !built_in.contains(&p.path));
+    places.extend(new.map(|p| DialogPlace {
         label: p.label.clone(),
         icon: "folder",
         dir: p.present.then(|| p.path.clone()),
@@ -1161,6 +1165,29 @@ mod tests {
         std::fs::create_dir(&pictures).expect("mkdir");
         assert_eq!(start(), pictures);
         assert_eq!(start_in(None, None), PathBuf::from("/"));
+    }
+
+    #[test]
+    fn a_pin_of_a_folder_a_tile_shows_is_listed_once() {
+        let home = PathBuf::from("/home/u");
+        let dirs = UserDirs {
+            home: Some(home.clone()),
+            text: String::new(),
+        };
+        let pin = |dir: &str, label: &str| crate::pins::Pin {
+            path: home.join(dir),
+            label: label.into(),
+            present: true,
+        };
+        let pins = [pin("Documents", "Documents"), pin("Music", "Music")];
+        let places = dialog_places_with(true, &dirs, &pins);
+        let pinned: Vec<&str> = places
+            .iter()
+            .filter(|p| p.pin.is_some())
+            .map(|p| p.label.as_str())
+            .collect();
+        assert_eq!(pinned, ["Music"]);
+        assert_eq!(places.len(), DIALOG_PLACE_ICONS.len() + 1);
     }
 
     #[test]
