@@ -433,10 +433,10 @@ impl RdpServerDisplay for Display {
         told
     }
 
-    /// Lock mode's screens follow its owner's layout; another viewer's layouts and shared physical
-    /// screens' sizes are not followed.
+    /// Offered to every viewer of a lock-mode run: the channel opens only at connection, and a
+    /// later viewer owns the screens once those before it leave. Its layouts are kept until then.
     async fn offers_display_control(&mut self) -> bool {
-        self.console.would_own(self.ending.replaces())
+        self.console.would_lock()
     }
 
     async fn monitor_count(&mut self) -> u32 {
