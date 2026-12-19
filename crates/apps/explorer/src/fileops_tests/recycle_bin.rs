@@ -98,6 +98,97 @@ fn restore_puts_the_selection_back_then_everything() {
     assert!(ex.dialog().is_none(), "no error box");
 }
 
+/// Cut in the Recycle Bin and Paste in a folder puts the item in that folder without its record;
+/// Undo sends it back to the bin.
+#[test]
+fn a_bin_item_cut_and_pasted_lands_in_the_folder_and_undo_bins_it_again() {
+    let _guard = lock(&TRASH_ENV);
+    let home = tempfile::tempdir().expect("a temp dir");
+    let _data_home = DataHome::set(home.path());
+    let (dir, letters) = (home.path().join("folder"), home.path().join("Letters"));
+    std::fs::create_dir(&dir).expect("mkdir");
+    std::fs::create_dir(&letters).expect("mkdir");
+    std::fs::write(dir.join("a.txt"), "a").expect("write");
+    let mut ctx = test_ctx();
+    let mut ex = crate::tests::test_explorer(Place::Folder(dir.clone()), &mut ctx);
+    ex.delete_now(&[dir.join("a.txt")], &[], &mut ctx);
+    ex.finish_puts(&mut ctx);
+    ex.run(Command::GoTo(Place::RecycleBin), &mut ctx);
+    ex.sv.selection.set_only(Some(0));
+    let cut = ex.run(Command::Cut, &mut ctx);
+    let clip = cut.copy_files.expect("Cut puts the item on the clipboard");
+    assert!(clip.cut);
+
+    ex.run(Command::GoTo(Place::Folder(letters.clone())), &mut ctx);
+    ex.run(Command::Paste, &mut ctx);
+    let reply = ex.pasted(clip, &mut ctx);
+    assert_eq!(reply.cut_moved.len(), 1, "the cut leaves the clipboard");
+    ex.finish_puts(&mut ctx);
+    assert_eq!(read(&letters.join("a.txt")), "a");
+    assert!(!dir.join("a.txt").exists());
+    assert!(bin_bodies(home.path()).is_empty());
+    let records = std::fs::read_dir(home.path().join("Trash/info")).expect("the records");
+    assert_eq!(records.count(), 0, "no record stays behind");
+    assert_eq!(ex.undo, Some(reprisefs::undo::Label::Restore));
+
+    ex.run(Command::Undo, &mut ctx);
+    ex.finish_puts(&mut ctx);
+    assert!(
+        !letters.join("a.txt").exists(),
+        "Undo sent it back to the bin"
+    );
+    assert_eq!(bin_bodies(home.path()), ["a"]);
+}
+
+/// A drive's bin item pasted onto another drive, or a bin item pasted into a trash's own folder of
+/// items, is refused with a box and stays in the bin.
+#[test]
+fn a_bin_item_pastes_only_onto_its_drive_and_never_into_a_bin() {
+    use std::os::unix::fs::MetadataExt;
+    let _guard = lock(&TRASH_ENV);
+    let home = tempfile::tempdir().expect("a temp dir");
+    let _data_home = DataHome::set(home.path());
+    let uid = std::fs::metadata(home.path()).expect("stat").uid();
+    let bin = home.path().join(format!("drive/.Trash-{uid}"));
+    let letters = home.path().join("Letters");
+    for d in [bin.join("files"), bin.join("info"), letters.clone()] {
+        std::fs::create_dir_all(&d).expect("mkdir");
+    }
+    let item = bin.join("files/x.txt");
+    std::fs::write(&item, "x").expect("write");
+    let record = "[Trash Info]\nPath=x.txt\nDeletionDate=2026-12-19T10:00:00\n";
+    std::fs::write(bin.join("info/x.txt.trashinfo"), record).expect("write");
+    let mut ctx = test_ctx();
+    let refused = |dir: &Path, ctx: &mut Ctx| {
+        let mut ex = crate::tests::test_explorer(Place::Folder(dir.to_path_buf()), ctx);
+        ex.run(Command::Paste, ctx);
+        let clip = FileClip {
+            cut: true,
+            paths: vec![item.clone()],
+        };
+        ex.pasted(clip, ctx);
+        ex.finish_puts(ctx);
+        match ex.dialog() {
+            Some(Dialog::Message { text, .. }) => text.clone(),
+            _ => String::new(),
+        }
+    };
+
+    let text = refused(&letters, &mut ctx);
+    assert!(
+        text.contains("can be pasted only into a folder on that drive"),
+        "another drive refuses: {text:?}"
+    );
+    assert!(!letters.join("x.txt").exists());
+    let text = refused(&bin.join("files"), &mut ctx);
+    assert!(
+        text.contains("into a folder of the Recycle Bin"),
+        "a bin's folder refuses: {text:?}"
+    );
+    assert_eq!(read(&item), "x", "it stays in the bin");
+    assert!(bin.join("info/x.txt.trashinfo").exists());
+}
+
 /// A file on another drive goes to that drive's own trash. The Recycle Bin lists it beside the home
 /// trash's items, Restore puts it back, Empty clears both.
 #[test]

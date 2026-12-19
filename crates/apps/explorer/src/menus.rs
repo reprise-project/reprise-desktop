@@ -636,12 +636,13 @@ pub(crate) fn bar_menus(state: &MenuState) -> Vec<(String, Menu)> {
     edit.row(undo_row(state), Command::Undo);
     edit.row(redo_row(state), Command::Redo);
     edit.sep();
+    // An item in the Recycle Bin is not copied out; Restore or a Cut and
+    // Paste brings it back.
+    let cuttable = writable || files && state.bin.is_some();
     edit.row(
-        keyed(tr!("menu-bar-cut"), writable, Command::Cut),
+        keyed(tr!("menu-bar-cut"), cuttable, Command::Cut),
         Command::Cut,
     );
-    // An item in the Recycle Bin is not copied out; Restore brings it
-    // back.
     let copyable = files && state.bin.is_none();
     edit.row(
         keyed(tr!("menu-bar-copy"), copyable, Command::Copy),
@@ -797,13 +798,14 @@ pub fn organize_menu(state: &MenuState, glyph: Glyphs) -> Menu {
     let files = state.selection > state.shell_rows;
     let writable = files && !state.read_only;
     let changes = writable || files && state.into_zip;
+    let cuttable = writable || files && state.bin.is_some();
     let copyable = files && state.bin.is_none();
     let pasteable = state.pasteable();
     let worn = |item: MenuItem, g: CmdGlyph| with_icon(item, glyph(g));
     let mut m = Menu::default();
     m.row(
         worn(
-            keyed(tr!("menu-bar-cut"), writable, Command::Cut),
+            keyed(tr!("menu-bar-cut"), cuttable, Command::Cut),
             CmdGlyph::Cut,
         ),
         Command::Cut,
@@ -1090,13 +1092,13 @@ fn archive_item_menu(extracts: bool, writes: bool) -> Menu {
     m
 }
 
-/// The right-click menu of an item in the Recycle Bin: Restore, Cut and Copy as Path (greyed),
+/// The right-click menu of an item in the Recycle Bin: Restore, Cut, Copy as Path (greyed),
 /// Delete for good, then Properties as the default row.
 fn bin_item_menu() -> Menu {
     let mut m = Menu::default();
     m.row(row(tr!("menu-bin-item-restore"), true), Command::Restore);
     m.sep();
-    m.row(row(tr!("menu-bin-item-cut"), false), Command::Nothing);
+    m.row(row(tr!("menu-bin-item-cut"), true), Command::Cut);
     m.row(
         row(tr!("menu-bin-item-copy-as-path"), false),
         Command::Nothing,

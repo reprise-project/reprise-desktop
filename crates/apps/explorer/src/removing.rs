@@ -126,8 +126,13 @@ impl PendingRemoval {
         }
     }
 
-    /// Restore of the bin's `items`, each over what holds its name when it has a [`Replacing`].
-    pub(crate) fn restore(items: Vec<(BinItem, Option<Replacing>)>, after_close: bool) -> Self {
+    /// Restore of the bin's `items` to where each came from, or into folder `into`, each over what
+    /// holds its name when it has a [`Replacing`].
+    pub(crate) fn restore(
+        items: Vec<(BinItem, Option<Replacing>)>,
+        into: Option<PathBuf>,
+        after_close: bool,
+    ) -> Self {
         let over = items.iter().any(|(_, over)| over.is_some());
         let (paths, items) = items
             .into_iter()
@@ -139,6 +144,7 @@ impl PendingRemoval {
                         files,
                         record,
                         over,
+                        into: into.clone(),
                     },
                 )
             })

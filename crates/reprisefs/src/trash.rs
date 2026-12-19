@@ -929,6 +929,30 @@ pub fn check_listed(files: &Path, expected: Option<&Trashed>) -> io::Result<()> 
     }
 }
 
+/// Whether `path` is named as an entry of a trash's `files/`, by the path alone: the home trash's
+/// ([`set_home_trash`] in tests), or a drive's `.Trash-$uid/files` or `.Trash/$uid/files`.
+pub fn names_bin_entry(path: &Path) -> bool {
+    let Some(root) = (path.parent())
+        .filter(|d| d.ends_with("files"))
+        .and_then(Path::parent)
+    else {
+        return false;
+    };
+    // SAFETY: getuid has no failure mode.
+    let uid = unsafe { libc::getuid() }.to_string();
+    let home = lock(&HOME_TRASH).clone().or_else(places::trash_root);
+    let name = root.file_name();
+    home.as_deref() == Some(root)
+        || name == Some(format!(".Trash-{uid}").as_ref())
+        || name == Some(uid.as_ref()) && root.parent().is_some_and(|p| p.ends_with(".Trash"))
+}
+
+/// The top of the drive whose trash holds entry `files`, which goes back only onto that drive;
+/// None for the home trash's.
+pub fn entry_drive(files: &Path) -> Option<&Path> {
+    bin_root(files).ok().and_then(topdir_of)
+}
+
 /// The `info/NAME.trashinfo` record of `files`, an entry of a trash's `files/`.
 pub(crate) fn info_path(files: &Path) -> io::Result<PathBuf> {
     let (name, root) = (item_name(files)?, bin_root(files)?);
@@ -2165,6 +2189,24 @@ mod tests {
         );
         assert!(!src.exists());
         assert_eq!(read(&put.files), "a");
+    }
+
+    #[test]
+    fn a_bin_entry_is_named_by_its_trash_files_folder() {
+        let u = uid();
+        let tmp = tempfile::tempdir().unwrap();
+        let _bin = TempBin::at(tmp.path());
+        let home = tmp.path().join("Trash");
+        assert!(names_bin_entry(&home.join("files/a.txt")));
+        assert!(!names_bin_entry(&home.join("info/a.txt.trashinfo")));
+        assert!(!names_bin_entry(&home.join("files")));
+        let drive = PathBuf::from("/run/media/u/USB");
+        assert!(names_bin_entry(&drive.join(format!(".Trash-{u}/files/a"))));
+        assert!(names_bin_entry(&drive.join(format!(".Trash/{u}/files/a"))));
+        assert!(!names_bin_entry(
+            &drive.join(format!(".Trash-{}/files/a", u + 1))
+        ));
+        assert!(!names_bin_entry(Path::new("/home/u/files/a.txt")));
     }
 
     #[test]

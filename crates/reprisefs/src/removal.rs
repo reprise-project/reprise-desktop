@@ -32,12 +32,14 @@ pub enum Removal {
         files: PathBuf,
         record: Option<Trashed>,
     },
-    /// A Recycle Bin entry back where it came from, once it is still the item `record` lists:
-    /// over what holds its name as `over` says ([`trash::restore_over`]), else beside it.
+    /// A Recycle Bin entry back where it came from, or into folder `into` (a paste of a cut bin
+    /// item), once it is still the item `record` lists: over what holds its name as `over` says
+    /// ([`trash::restore_over`]), else beside it.
     Restore {
         files: PathBuf,
         record: Option<Trashed>,
         over: Option<Replacing>,
+        into: Option<PathBuf>,
     },
     /// Everything in the trash at this root ([`trash::empty_in`]).
     Empty(PathBuf),
@@ -170,9 +172,13 @@ impl Removal {
                 files,
                 record,
                 over,
+                into,
             } => {
                 trash::check_listed(files, record.as_ref())?;
-                let t = trash::trashed(files)?;
+                let mut t = trash::trashed(files)?;
+                if let Some(into) = into {
+                    t.original = into.join(t.original.file_name().unwrap_or_default());
+                }
                 let mut back = match over {
                     Some(over) => {
                         let bins = bins.ok_or_else(trash::NoTrash::error)?;
@@ -719,6 +725,7 @@ mod tests {
                     files: kept.files.clone(),
                     record: Some(kept.clone()),
                     over: None,
+                    into: None,
                 },
                 Removal::Empty(root.clone()),
             ],
@@ -766,6 +773,7 @@ mod tests {
                 files: put.files.clone(),
                 record: Some(put.clone()),
                 over: Some(over),
+                into: None,
             }],
             Some(bins.clone()),
             move || {
@@ -804,6 +812,72 @@ mod tests {
         assert_eq!(binned, ["old"]);
     }
 
+    /// A bin item restored into another folder lands there without its record, and its undo sends
+    /// it back to the bin.
+    #[test]
+    fn a_restore_into_a_folder_lands_there_and_undoes_into_the_bin() {
+        use crate::undo::UndoStack;
+        let t = tempfile::tempdir().unwrap();
+        let root = t.path().join("Trash");
+        let (home, letters) = (t.path().join("home"), t.path().join("Letters"));
+        std::fs::create_dir_all(&home).unwrap();
+        std::fs::create_dir_all(&letters).unwrap();
+        let x = home.join("x.txt");
+        std::fs::write(&x, "x").unwrap();
+        let put = trash::trash_in(&root, &x).unwrap();
+        let bins = Bins::new(root.clone(), Vec::new());
+        let (wtx, woke) = channel();
+        let job = RemoveJob::start(
+            vec![Removal::Restore {
+                files: put.files.clone(),
+                record: Some(put.clone()),
+                over: None,
+                into: Some(letters.clone()),
+            }],
+            Some(bins.clone()),
+            move || {
+                let _ = wtx.send(());
+            },
+        );
+        let got = run(job, woke);
+        let [
+            RemoveEvent::Done {
+                removed:
+                    Removed::Restored {
+                        back,
+                        undo: Some(undo),
+                        ..
+                    },
+                ..
+            },
+            RemoveEvent::Finished,
+        ] = got.as_slice()
+        else {
+            panic!("one restore with its undo: {got:?}");
+        };
+        let moved = letters.join("x.txt");
+        assert_eq!(back.to, moved);
+        assert!(moved.exists() && !x.exists());
+        assert!(!put.info.exists(), "the record goes with the item");
+
+        let mut u = UndoStack::default();
+        u.push_all(vec![(**undo).clone()]);
+        let (done, error, _) = u.take().expect("the restore").reverse(Some(&bins), false);
+        assert!(error.is_none(), "{error:?}");
+        assert_eq!(done, 1);
+        assert!(!moved.exists());
+        let listed: Vec<Trashed> = std::fs::read_dir(root.join("files"))
+            .unwrap()
+            .flatten()
+            .map(|e| trash::trashed(&e.path()).unwrap())
+            .collect();
+        assert_eq!(listed.len(), 1);
+        assert_eq!(
+            listed[0].original, moved,
+            "back in the bin from the folder it went to"
+        );
+    }
+
     /// A restore beside the file holding its name undoes as a Restore that sends it back to the
     /// bin and leaves that file; Redo puts it back beside it again, as a Restore.
     #[test]
@@ -822,6 +896,7 @@ mod tests {
                 files: put.files.clone(),
                 record: Some(put.clone()),
                 over: None,
+                into: None,
             }],
             Some(bins.clone()),
             move || {
@@ -901,6 +976,7 @@ mod tests {
                 files: put.files.clone(),
                 record: Some(put.clone()),
                 over: Some(over),
+                into: None,
             }],
             Some(bins.clone()),
             move || {
@@ -976,6 +1052,7 @@ mod tests {
                 files: put.files.clone(),
                 record: Some(put),
                 over: Some(over),
+                into: None,
             });
         }
 
