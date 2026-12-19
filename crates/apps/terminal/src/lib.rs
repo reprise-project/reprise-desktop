@@ -945,17 +945,40 @@ impl Terminal {
                 reply.redraw_all = true;
                 continue;
             }
-            for (label, t) in self.w.tabs.strip.labels.iter_mut().zip(&self.w.tabs.list) {
-                if label != t.title() {
-                    *label = t.title().to_owned();
-                    self.w.chrome.dirty = true;
-                }
+            self.sync_labels();
+            if self.w.tabs.list.iter().any(Tab::checks_fg) {
+                reply.tick_wins.push(id);
             }
             if shown || !reaped.is_empty() || self.w.chrome.dirty {
                 reply.redraw_wins.push(id);
             }
         }
         reply
+    }
+
+    /// Bring the strip's labels up to the tabs' titles.
+    fn sync_labels(&mut self) {
+        for (label, t) in self.w.tabs.strip.labels.iter_mut().zip(&self.w.tabs.list) {
+            if label != t.title() {
+                *label = t.title().to_owned();
+                self.w.chrome.dirty = true;
+            }
+        }
+    }
+
+    /// A host tick for the foreground checks: the tabs that still check reread theirs.
+    fn fg_tick(&mut self) -> Reply {
+        let mut again = false;
+        for t in self.w.tabs.list.iter_mut().filter(|t| t.checks_fg()) {
+            t.fg_tick();
+            again |= t.checks_fg();
+        }
+        self.sync_labels();
+        Reply {
+            redraw: self.w.chrome.dirty,
+            tick: again,
+            ..Reply::none()
+        }
     }
 
     /// Close the tabs whose program exited; their programs and exit codes.
@@ -1509,7 +1532,7 @@ impl Terminal {
                 self.chrome_changed()
             }
             Event::Blink if self.w.focused && self.settings.blink => Reply::redraw(),
-            Event::Tick => self.bar_tick().and(self.tip_tick()),
+            Event::Tick => self.bar_tick().and(self.tip_tick()).and(self.fg_tick()),
             Event::CloseRequest => self.close_window(ctx),
             Event::StartFailed { title, text } => self.start_failed(title, text, ctx),
             Event::Resized => {

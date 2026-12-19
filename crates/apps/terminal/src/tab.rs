@@ -131,6 +131,18 @@ fn shown_title(t: &str) -> String {
         .collect()
 }
 
+/// How many host ticks after the PTY's last news a tab rereads its foreground, so a program
+/// that starts without printing still names the tab.
+const FG_CHECKS: u8 = 10;
+
+/// The process group holding a tab's foreground while it is not the shell: the group leader's
+/// name, and the title it set while it held the foreground.
+struct Fg {
+    pgrp: u32,
+    name: String,
+    title: Option<String>,
+}
+
 /// The shells of this process's tabs still running, read off the main thread by [`any_busy`].
 static SHELLS: Mutex<Vec<u32>> = Mutex::new(Vec::new());
 
@@ -154,9 +166,12 @@ pub struct Tab {
     term: Arc<FairMutex<Term<Proxy>>>,
     notifier: Notifier,
     inbox: Arc<Mutex<Inbox>>,
-    /// The program's own title, else its name.
+    /// The title the shell set, else its name.
     title: String,
     program: String,
+    fg: Option<Fg>,
+    /// Host ticks left in which to reread the foreground ([`FG_CHECKS`]).
+    fg_checks: u8,
     window: Cell<WindowSize>,
     exit: Option<i32>,
     pid: u32,
@@ -229,6 +244,8 @@ impl Tab {
             inbox,
             title: program.clone(),
             program,
+            fg: None,
+            fg_checks: 0,
             window: Cell::new(window),
             exit: None,
             pid,
@@ -394,8 +411,14 @@ impl Tab {
                 inbox.exited,
             )
         };
+        self.fg_checks = FG_CHECKS;
         if let Some(t) = title {
-            self.title = t.filter(|t| !t.is_empty()).unwrap_or(self.program.clone());
+            self.read_fg();
+            let t = t.filter(|t| !t.is_empty());
+            match &mut self.fg {
+                Some(fg) => fg.title = t,
+                None => self.title = t.unwrap_or(self.program.clone()),
+            }
         }
         for answer in replies {
             let text = match answer {
@@ -443,8 +466,43 @@ impl Tab {
         self.exit
     }
 
+    /// The foreground program's title, else its name, while it is not the shell; else the
+    /// shell's title.
     pub fn title(&self) -> &str {
-        &self.title
+        match &self.fg {
+            Some(fg) => fg.title.as_deref().unwrap_or(&fg.name),
+            None => &self.title,
+        }
+    }
+
+    /// Whether a host tick should still reread the foreground ([`Tab::fg_tick`]).
+    pub fn checks_fg(&self) -> bool {
+        self.fg_checks > 0
+    }
+
+    /// One of the [`FG_CHECKS`] host ticks after the PTY's news: reread the foreground.
+    pub fn fg_tick(&mut self) {
+        self.fg_checks = self.fg_checks.saturating_sub(1);
+        self.read_fg();
+    }
+
+    /// Note which process group holds the foreground and its leader's name, read each time since
+    /// the leader may exec after the fork (`nice vim`). A new group keeps no title from the
+    /// last; the same group keeps its name once its leader has exited.
+    fn read_fg(&mut self) {
+        let pgrp = (self.exit.is_none())
+            .then(|| cwd::fg_pgrp(self.pid))
+            .flatten()
+            .filter(|&g| g != self.pid);
+        let last = self.fg.take().filter(|f| Some(f.pgrp) == pgrp);
+        self.fg = pgrp.and_then(|pgrp| {
+            let name = cwd::comm(pgrp).map(|n| shown_title(&n));
+            let (name, title) = match last {
+                Some(f) => (name.unwrap_or(f.name), f.title),
+                None => (name?, None),
+            };
+            Some(Fg { pgrp, name, title })
+        });
     }
 }
 
