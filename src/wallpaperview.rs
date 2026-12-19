@@ -251,6 +251,18 @@ impl DeskStill {
         }
     }
 
+    /// Whether `other` shows the same picture placed alike on the same output, at any size.
+    pub(crate) fn same_picture(&self, other: &DeskStill) -> bool {
+        self.source() == other.source()
+            && self.key.out == other.key.out
+            && self.key.position == other.key.position
+    }
+
+    /// Its size in device pixels.
+    pub(crate) fn size(&self) -> (u32, u32) {
+        self.key.size
+    }
+
     /// What a decode of its file must cover for this still: the box the output places the
     /// picture over, at the still's size (layout pixels for Center and Tile, shown 1:1).
     pub(crate) fn cut(&self) -> Cut {
