@@ -1,0 +1,6 @@
+Classic scale 1 7dd0cd0dd7dbe12a
+Classic scale 2 402938206730a231
+Blue scale 1 d529d34788c6d9ad
+Blue scale 2 5c055a7207cb9883
+Glass scale 1 0eda2bef2f12d49e
+Glass scale 2 c4a8112861976c6c

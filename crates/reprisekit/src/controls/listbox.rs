@@ -2,7 +2,9 @@
 //! vertical scrollbar once the rows outgrow the box. A list given icons grows its 16 px icon column
 //! with the text size ([`icon_px`]); its labels keep their 100% gap past the icon. A tall list
 //! ([`ListBox::tall`]) sets a 32 px icon beside its label over its detail, and a row may carry a
-//! peak meter at its right end.
+//! peak meter at its right end. A row may span several rows ([`ListBox::spans`]): it draws a
+//! picture as tall as the row in place of its icon, the label centred down the row beside it.
+//! Scrolling stays by whole rows; a box's `visible` counts rows of the list's one-row height.
 
 use crate::access::{self, Tree, accesskit};
 use crate::classic::widgets::{BarHit, ScrollHit, ScrollParts};
@@ -33,6 +35,9 @@ const TALL_ICON: i32 = 32;
 const METER_RIGHT: i32 = 4;
 const METER_DY: i32 = 3;
 const METER_GAP: i32 = 6;
+/// A spanning row's picture: its inset from the row's top and foot, and the gap to its label.
+const PICTURE_INSET: i32 = 2;
+const PICTURE_GAP: i32 = 6;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct ListBox {
@@ -67,6 +72,9 @@ pub struct ListBox {
     /// The detail draws as a column against the rows' right end, aligned right in the row's ink
     /// (a part's size), at most half the labels' room, and the labels end short of it.
     pub detail_right: bool,
+    /// Parallel to `items`: how many rows high each row is. Empty for a list of one-row rows; a
+    /// missing or 0 entry is 1. A row spanning more draws its icon as a [`picture_px`] picture.
+    pub spans: Vec<usize>,
     /// A greyed list draws its rows in `gray_text` on the face with no selected or hot row and its
     /// scrollbar with grey arrows and no thumb, and takes no focus, pointer, keys or tips.
     pub enabled: bool,
@@ -94,6 +102,7 @@ impl ListBox {
             tall: false,
             meters: Vec::new(),
             detail_right: false,
+            spans: Vec::new(),
             enabled: true,
         }
     }
@@ -145,9 +154,45 @@ impl ListBox {
         self.top != top
     }
 
+    /// Page Down (`down`) or Page Up: the selection moves to the farthest row whose top lies at
+    /// most a box of `visible` rows less one row from the selected row's, at least one row, and
+    /// scrolls into view. With one-row rows that is a step of `visible - 1`.
+    pub fn page(&mut self, down: bool, visible: usize) -> bool {
+        let reach = visible.saturating_sub(1);
+        let (Some(from), false) = (self.selected, self.spans.is_empty()) else {
+            let d = reach as i64;
+            return self.step(if down { d } else { -d }, visible);
+        };
+        let mut to = from;
+        if down {
+            while to + 1 < self.items.len() && self.slots(from, to + 1) <= reach {
+                to += 1;
+            }
+            if to == from && from + 1 < self.items.len() {
+                to += 1;
+            }
+        } else {
+            while to > 0 && self.slots(to - 1, from) <= reach {
+                to -= 1;
+            }
+            if to == from && from > 0 {
+                to -= 1;
+            }
+        }
+        self.select(to, visible)
+    }
+
     fn show(&mut self, i: usize, visible: usize) {
         let top = self.top;
-        scroll_into_view(&mut self.top, i, visible);
+        if self.spans.is_empty() {
+            scroll_into_view(&mut self.top, i, visible);
+        } else if i < self.top {
+            self.top = i;
+        } else {
+            while self.top < i && self.slots(self.top, i + 1) > visible.max(1) {
+                self.top += 1;
+            }
+        }
         if self.top != top {
             self.hot = None;
         }
@@ -163,11 +208,56 @@ impl ListBox {
         moved
     }
 
+    /// Row `i`'s height in rows: its [`ListBox::spans`] entry, at least 1.
+    pub fn span(&self, i: usize) -> usize {
+        self.spans.get(i).copied().unwrap_or(1).max(1)
+    }
+
+    /// The height rows `from..to` take together, in rows.
+    fn slots(&self, from: usize, to: usize) -> usize {
+        match self.spans.is_empty() {
+            true => to.saturating_sub(from),
+            false => (from..to).map(|i| self.span(i)).sum(),
+        }
+    }
+
+    /// How many rows from `top` a box `visible` rows high shows whole, at least one.
+    pub fn rows_shown(&self, visible: usize) -> usize {
+        if self.spans.is_empty() {
+            return visible.max(1);
+        }
+        let (mut n, mut used) = (0, 0);
+        while used + self.span(self.top + n) <= visible {
+            used += self.span(self.top + n);
+            n += 1;
+        }
+        n.max(1)
+    }
+
+    /// The lowest top row that still fills a box `visible` rows high: the last page's.
+    fn last_top(&self, visible: usize) -> usize {
+        let n = self.items.len();
+        if self.spans.is_empty() {
+            return n.saturating_sub(visible.max(1));
+        }
+        let (mut top, mut used) = (n, 0);
+        while top > 0 && used + self.span(top - 1) <= visible {
+            used += self.span(top - 1);
+            top -= 1;
+        }
+        top.min(n.saturating_sub(1))
+    }
+
+    /// The scroll by whole rows: the bar's view is the last page's rows, so its end shows them.
     fn at(&self, visible: usize) -> RowScroll {
+        let total = self.items.len();
         RowScroll {
             top: self.top,
-            visible,
-            total: self.items.len(),
+            visible: match self.spans.is_empty() {
+                true => visible,
+                false => total - self.last_top(visible),
+            },
+            total,
         }
     }
 }
@@ -185,17 +275,34 @@ pub struct Layout {
     /// How the check column grows with the text: the box and its offsets by
     /// [`TextUnits::len`](crate::theme::TextUnits::len).
     pub text: crate::theme::TextUnits,
+    /// One row's height; a spanning row is a whole multiple of it.
     pub row_h: i32,
     /// The rows' icon edge: [`icon_px`].
     pub icon: i32,
 }
 
-impl Layout {
-    /// The rows shown whole: the strip under the last one is empty.
-    fn shown(&self) -> Rect {
-        let i = self.inner;
-        Rect::new(i.x, i.y, i.width, self.visible as i32 * self.row_h)
-    }
+/// The rows shown whole: the strip under the last one is empty.
+fn shown(lb: &ListBox, lay: &Layout) -> Rect {
+    let i = lay.inner;
+    let rows = lb.slots(lb.top, lb.top + lb.rows_shown(lay.visible));
+    Rect::new(i.x, i.y, i.width, rows.min(lay.visible) as i32 * lay.row_h)
+}
+
+/// Row `i`'s rect, logical px: above the box for a row scrolled off its top, under it for one
+/// past its foot.
+pub fn row_rect(lb: &ListBox, lay: &Layout, i: usize) -> Rect {
+    let rows = match i >= lb.top {
+        true => lb.slots(lb.top, i) as i32,
+        false => -(lb.slots(i, lb.top) as i32),
+    };
+    let i_ = lay.inner;
+    let h = lb.span(i) as i32 * lay.row_h;
+    Rect::new(i_.x, i_.y + rows * lay.row_h, i_.width, h)
+}
+
+/// Whether row `i` is shown whole.
+fn whole(lb: &ListBox, lay: &Layout, i: usize) -> bool {
+    i >= lb.top && lb.slots(lb.top, i + 1) <= lay.visible
 }
 
 pub fn layout(lb: &ListBox, frame: Rect, cm: &ControlMetrics) -> Layout {
@@ -205,7 +312,7 @@ pub fn layout(lb: &ListBox, frame: Rect, cm: &ControlMetrics) -> Layout {
         false => (cm.list_row, icon_px(cm)),
     };
     let visible = (inner.height / row_h).max(1) as usize;
-    let scrollbar = (lb.items.len() > visible).then(|| {
+    let scrollbar = (lb.slots(0, lb.items.len()) > visible).then(|| {
         let sb = Rect::new(inner.right() - cm.scroll, inner.y, cm.scroll, inner.height);
         inner.width -= cm.scroll;
         sb
@@ -234,6 +341,18 @@ pub fn tall_icon_px(cm: &ControlMetrics) -> i32 {
     cm.text.icon(TALL_ICON)
 }
 
+/// The picture a row `span` rows high draws in place of its icon in a list of one-row rows
+/// (not [`ListBox::tall`]), logical px (w, h): as tall as the row less an inset above and below,
+/// and 16:9 wide. A host loads the picture to fit it, aspect kept; the row centres it.
+pub fn picture_px(cm: &ControlMetrics, span: usize) -> (i32, i32) {
+    picture_size(cm.list_row, cm.text, span)
+}
+
+fn picture_size(row_h: i32, text: crate::theme::TextUnits, span: usize) -> (i32, i32) {
+    let h = span as i32 * row_h - 2 * text.len(PICTURE_INSET);
+    (h * 16 / 9, h)
+}
+
 /// The height of a tall row's meter light at the text size of `cm`, logical px.
 pub fn tall_meter_light(cm: &ControlMetrics) -> i32 {
     peakmeter::light(cm.text.len(TALL_ROW_H) - 2 * cm.text.len(METER_DY))
@@ -243,13 +362,18 @@ pub fn tall_meter_light(cm: &ControlMetrics) -> i32 {
 /// the row's right end.
 pub fn meter_rect(lb: &ListBox, lay: &Layout, i: usize) -> Option<Rect> {
     lb.meters.get(i)?.as_ref()?;
-    if i < lb.top || i >= lb.top + lay.visible {
+    if !whole(lb, lay, i) {
         return None;
     }
-    let y = lay.inner.y + (i - lb.top) as i32 * lay.row_h;
+    let row = row_rect(lb, lay, i);
     let x = lay.inner.right() - lay.text.len(METER_RIGHT) - peakmeter::WIDTH;
     let dy = lay.text.len(METER_DY);
-    Some(Rect::new(x, y + dy, peakmeter::WIDTH, lay.row_h - 2 * dy))
+    Some(Rect::new(
+        x,
+        row.y + dy,
+        peakmeter::WIDTH,
+        row.height - 2 * dy,
+    ))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -263,10 +387,10 @@ pub enum Hit {
 /// Row `i`'s check box, when it is in view: the look's check box side
 /// square, at the row's start.
 pub fn check_box(lb: &ListBox, lay: &Layout, i: usize) -> Option<Rect> {
-    if i >= lb.checks.len() || i < lb.top || i >= lb.top + lay.visible {
+    if i >= lb.checks.len() || !whole(lb, lay, i) {
         return None;
     }
-    let y = lay.inner.y + (i - lb.top) as i32 * lay.row_h + check_dy(lay);
+    let y = row_rect(lb, lay, i).y + check_dy(lay) + centred_dy(lb, lay, i);
     Some(Rect::new(
         lay.inner.x + lay.text.len(CHECK_X),
         y,
@@ -278,6 +402,12 @@ pub fn check_box(lb: &ListBox, lay: &Layout, i: usize) -> Option<Rect> {
 /// A check box's top from its row's: centred as at 100% however much the row and the box grew.
 fn check_dy(lay: &Layout) -> i32 {
     CHECK_Y + (lay.row_h - ROW_H) / 2 - (lay.check - lay.text.within(lay.check)) / 2
+}
+
+/// How far a one-row part (check box, label) sits down row `i` to be centred in it: 0 for a row
+/// one row high.
+fn centred_dy(lb: &ListBox, lay: &Layout, i: usize) -> i32 {
+    (lb.span(i) as i32 - 1) * lay.row_h / 2
 }
 
 pub fn scroll_parts(lb: &ListBox, lay: &Layout) -> Option<ScrollParts> {
@@ -295,7 +425,12 @@ pub fn hit(lb: &ListBox, lay: &Layout, x: i32, y: i32) -> Option<Hit> {
     if !lay.inner.contains(x, y) {
         return None;
     }
-    let row = ((y - lay.inner.y) / lay.row_h) as usize + lb.top;
+    let mut row = lb.top;
+    let mut foot = lay.inner.y + lb.span(row) as i32 * lay.row_h;
+    while y >= foot {
+        row += 1;
+        foot += lb.span(row) as i32 * lay.row_h;
+    }
     if check_box(lb, lay, row).is_some_and(|b| b.contains(x, y)) {
         return Some(Hit::Check(row));
     }
@@ -337,6 +472,14 @@ pub fn text_x(lb: &ListBox, lay: &Layout, icons: &[Option<Canvas>]) -> i32 {
         (true, false) => TEXT_X + grown,
         (false, true) => lay.text.len(CHECK_TEXT_X),
         (false, false) => lay.text.len(CHECK_TEXT_X) + TEXT_X - ICON_X + grown,
+    }
+}
+
+/// Row `i`'s label x: [`text_x`], or past its picture in a spanning row.
+fn row_text_x(lb: &ListBox, lay: &Layout, icons: &[Option<Canvas>], i: usize) -> i32 {
+    match lb.span(i) {
+        1 => text_x(lb, lay, icons),
+        n => icon_x(lb, lay) + picture_size(lay.row_h, lay.text, n).0 + PICTURE_GAP,
     }
 }
 
@@ -383,11 +526,29 @@ pub fn cut_rows(
     px: u32,
 ) -> Vec<usize> {
     let room = label_and_column(text, lb, lay, icons, s, px).0;
-    let shown = (lay.inner.height + lay.row_h - 1) / lay.row_h.max(1);
     (lb.top..lb.items.len())
-        .take(shown.max(0) as usize)
-        .filter(|&i| text.cuts(&lb.items[i], room, false, px))
+        .take_while(|&i| row_rect(lb, lay, i).y < lay.inner.bottom())
+        .filter(|&i| {
+            text.cuts(
+                &lb.items[i],
+                row_room(lb, lay, icons, i, room, s),
+                false,
+                px,
+            )
+        })
         .collect()
+}
+
+/// Row `i`'s label room at scale `s`: the list's `room`, less a spanning row's wider picture.
+fn row_room(
+    lb: &ListBox,
+    lay: &Layout,
+    icons: &[Option<Canvas>],
+    i: usize,
+    room: i32,
+    s: i32,
+) -> i32 {
+    room - (row_text_x(lb, lay, icons, i) - text_x(lb, lay, icons)) * s
 }
 
 /// Draw the box; `icons` is parallel to the items ([`icon_px`] at the scale, or None for
@@ -435,10 +596,10 @@ pub fn draw_focused(
             true => lb.items.len(),
             false => 0,
         };
-        draw_scrollbar(c, p, sb.scaled(s), lb.top, lay.visible, total, bar);
+        let view = lb.at(lay.visible).visible;
+        draw_scrollbar(c, p, sb.scaled(s), lb.top, view, total, bar);
     }
     let inner = lay.inner.scaled(s);
-    let rh = lay.row_h * s;
     // A taller row (grown text) centres its check box and icon down the row.
     let icon_dy = match lb.tall {
         true => (lay.row_h - lay.icon) / 2 * s,
@@ -452,6 +613,9 @@ pub fn draw_focused(
         if y >= inner.bottom() {
             break;
         }
+        let rh = lb.span(i) as i32 * lay.row_h * s;
+        // A spanning row's one-row parts: its check box, label and detail.
+        let ly = y + centred_dy(lb, lay, i) * s;
         let row = Rect::new(inner.x, y, inner.width, rh).intersect(&inner);
         // A look that boxes its items boxes the selected and the hot row, 1 px in from
         // either side, under its icon and its text, which stay as they are.
@@ -468,7 +632,7 @@ pub fn draw_focused(
         if let Some(&checked) = lb.checks.get(i) {
             let b = Rect::new(
                 inner.x + lay.text.len(CHECK_X) * s,
-                y + check_dy(lay) * s,
+                ly + check_dy(lay) * s,
                 lay.check * s,
                 lay.check * s,
             );
@@ -477,7 +641,13 @@ pub fn draw_focused(
             }
         }
         let icon_x = inner.x + icon_x(lb, lay) * s;
-        if let Some(Some(ic)) = icons.get(i) {
+        if let (Some(Some(pic)), n @ 2..) = (icons.get(i), lb.span(i)) {
+            let (pw, ph) = picture_size(lay.row_h, lay.text, n);
+            let x = icon_x + (pw * s - pic.width as i32) / 2;
+            let y = y + lay.text.len(PICTURE_INSET) * s + (ph * s - pic.height as i32) / 2;
+            let clip = Rect::new(x, y, pic.width as i32, pic.height as i32).intersect(&inner);
+            c.blit_over_clipped(x, y, pic, clip);
+        } else if let Some(Some(ic)) = icons.get(i) {
             let ic = &*crate::icon::on_ground(ic, fill, cs.window_text, s);
             // An icon smaller than the column (not yet loaded at the text size) sits centred in it.
             let icon_x = icon_x + ((slot - ic.width as i32) / 2).max(0);
@@ -489,9 +659,10 @@ pub fn draw_focused(
         // A tall row's label fills its top half and its detail the half under it.
         let line_h = match lb.tall && detail.is_some() {
             true => lay.row_h / 2 * s,
-            false => rh,
+            false => lay.row_h * s,
         };
-        let tx = inner.x + text_x(lb, lay, icons) * s;
+        let tx = inner.x + row_text_x(lb, lay, icons, i) * s;
+        let label_w = row_room(lb, lay, icons, i, label_w, s);
         let label = text.ellipsize(&lb.items[i], label_w, false, px);
         let tw = text.pinned(label.lang).measure(&label.text, false, px);
         let greyed = !lb.enabled || lb.greyed.get(i).copied().unwrap_or(false);
@@ -502,12 +673,12 @@ pub fn draw_focused(
         } else {
             (cs.button_text, None)
         };
-        let band = Rect::new(tx - 2 * s, y, tw + 4 * s, line_h).intersect(&row);
+        let band = Rect::new(tx - 2 * s, ly, tw + 4 * s, line_h).intersect(&row);
         if let Some(bg) = bg {
             c.fill_rect(band, bg);
         }
         // A partly shown row keeps the baseline of a whole one; only the clip shrinks.
-        let tr = Rect::new(tx, y, (inner.right() - tx).max(0), line_h);
+        let tr = Rect::new(tx, ly, (inner.right() - tx).max(0), line_h);
         text.pinned(label.lang)
             .draw_clipped(c, tr, row, &label.text, false, fg, Align::Left, px);
         if mark.ring && !boxed {
@@ -518,7 +689,7 @@ pub fn draw_focused(
                 true => cs.gray_text,
                 false => cs.button_text,
             };
-            let dr = Rect::new(inner.right() - 2 * s - column, y, column, line_h);
+            let dr = Rect::new(inner.right() - 2 * s - column, ly, column, line_h);
             let shown = text.ellipsize(d, column, false, px);
             text.pinned(shown.lang).draw_clipped(
                 c,
@@ -532,10 +703,13 @@ pub fn draw_focused(
             );
         } else if let Some(d) = detail {
             let (dx, dy, dw) = match lb.tall {
-                true => (tx, y + line_h, label_room(lb, lay, icons, s)),
+                true => {
+                    let room = label_room(lb, lay, icons, s);
+                    (tx, ly + line_h, row_room(lb, lay, icons, i, room, s))
+                }
                 false => {
                     let dx = tx + tw + DETAIL_GAP * s;
-                    (dx, y, (inner.right() - dx - 2 * s).max(0))
+                    (dx, ly, (inner.right() - dx - 2 * s).max(0))
                 }
             };
             let shown = text.ellipsize(d, dw, false, px);
@@ -575,7 +749,7 @@ pub fn access(
     parent: NodeId,
     key: impl std::hash::Hash,
 ) -> NodeId {
-    let mut n = access::node(Role::ListBox, lay.shown());
+    let mut n = access::node(Role::ListBox, shown(lb, lay));
     access::focusable(&mut n, lb.enabled);
     let id = tree.push(parent, key, n);
     let mut focus = id;
@@ -586,9 +760,7 @@ pub fn access(
         if let Some(d) = described(&lb.detail).or_else(|| described(&lb.tips)) {
             o.set_description(d);
         }
-        let y = lay.inner.y + (i as i32 - lb.top as i32) * lay.row_h;
-        let row = Rect::new(lay.inner.x, y, lay.inner.width, lay.row_h);
-        o.set_bounds(access::row_bounds(lay.shown(), row));
+        o.set_bounds(access::row_bounds(shown(lb, lay), row_rect(lb, lay, i)));
         o.set_selected(lb.selected == Some(i));
         if !lb.enabled || (lb.greyed_unavailable && lb.greyed.get(i).copied().unwrap_or(false)) {
             o.set_disabled();
@@ -1486,5 +1658,188 @@ mod tests {
         assert_eq!(at(0), vec![16; 3], "16 px at 100% in every look");
         assert_eq!(at(4), vec![32; 3], "32 px at 200%");
         crate::pins::check("controls/listbox_icons_200", &hashes);
+    }
+
+    /// Rows a, P (3 rows high), b, c, Q (3 high), d, e, f in a box six rows high.
+    fn mixed() -> (ListBox, Layout) {
+        let mut lb = ListBox::new(
+            ["a", "P", "b", "c", "Q", "d", "e", "f"]
+                .map(String::from)
+                .to_vec(),
+            Some(0),
+        );
+        lb.spans = vec![1, 3, 1, 1, 3, 1, 1, 1];
+        let lay = layout(
+            &lb,
+            Rect::new(0, 0, 200, 6 * ROW_H + 4),
+            &ControlMetrics::CLASSIC,
+        );
+        (lb, lay)
+    }
+
+    #[test]
+    fn a_row_after_a_tall_one_starts_under_it_and_takes_the_pointer_there() {
+        let (lb, lay) = mixed();
+        assert_eq!(lay.visible, 6);
+        assert!(lay.scrollbar.is_some(), "12 rows of height overflow 6");
+        assert_eq!(
+            row_rect(&lb, &lay, 1),
+            Rect::new(2, 2 + ROW_H, 180, 3 * ROW_H)
+        );
+        assert_eq!(row_rect(&lb, &lay, 2).y, 2 + 4 * ROW_H);
+        assert_eq!(hit(&lb, &lay, 50, 2 + 4 * ROW_H - 1), Some(Hit::Row(1)));
+        assert_eq!(hit(&lb, &lay, 50, 2 + ROW_H), Some(Hit::Row(1)));
+        assert_eq!(hit(&lb, &lay, 50, 2 + 4 * ROW_H), Some(Hit::Row(2)));
+        assert_eq!(hit(&lb, &lay, 50, 2 + 5 * ROW_H + 3), Some(Hit::Row(3)));
+        assert_eq!(lb.rows_shown(lay.visible), 4, "a, P, b, c");
+    }
+
+    #[test]
+    fn page_down_moves_by_the_boxs_height_past_tall_rows() {
+        let (mut lb, lay) = mixed();
+        assert!(lb.page(true, lay.visible));
+        assert_eq!(
+            (lb.selected, lb.top),
+            (Some(3), 0),
+            "c's top is 5 rows below a's"
+        );
+        assert!(lb.page(true, lay.visible));
+        assert_eq!(
+            (lb.selected, lb.top),
+            (Some(6), 3),
+            "e, scrolled to show c through e"
+        );
+        assert!(lb.page(false, lay.visible));
+        assert_eq!((lb.selected, lb.top), (Some(3), 3));
+        lb.select(1, lay.visible);
+        lb.spans[1] = 6;
+        assert!(lb.page(true, lay.visible));
+        assert_eq!(
+            lb.selected,
+            Some(2),
+            "a row taller than the reach still moves one row"
+        );
+        let mut flat = ListBox::new(names(20), Some(0));
+        flat.spans = vec![1; 20];
+        let mut plain = ListBox::new(names(20), Some(0));
+        for _ in 0..3 {
+            flat.page(true, 6);
+            plain.step(5, 6);
+            assert_eq!((flat.selected, flat.top), (plain.selected, plain.top));
+        }
+    }
+
+    #[test]
+    fn a_tall_row_scrolls_whole_into_view_and_the_list_ends_on_a_full_last_page() {
+        let (mut lb, lay) = mixed();
+        assert!(lb.select(4, lay.visible));
+        assert_eq!(lb.top, 2, "b, c and Q fill the box");
+        let q = row_rect(&lb, &lay, 4);
+        assert_eq!(q.bottom(), lay.inner.y + 5 * ROW_H);
+        lb.select(1, lay.visible);
+        assert_eq!(lb.top, 1);
+        assert!(lb.scroll(100, lay.visible));
+        assert_eq!(lb.top, 4, "Q, d, e and f are the last page");
+        assert_eq!(top_at(&lb, &lay, 999, 0), 4);
+        let mut tree = Tree::window("History", (200, 106));
+        access(&lb, &lay, &mut tree, crate::access::ROOT, "list");
+        let bounds = |name: &str| {
+            let row = tree.find(Role::ListBoxOption, name).expect("a row");
+            tree.get(row).unwrap().bounds().unwrap()
+        };
+        let q = bounds("Q");
+        assert_eq!(
+            (q.y0, q.y1),
+            (2.0, 2.0 + 3.0 * ROW_H as f64),
+            "Q's bounds are its row"
+        );
+        assert_eq!(bounds("d").y0, 2.0 + 3.0 * ROW_H as f64);
+    }
+
+    /// Draws a list of text rows and two pictures three rows high in each look at scale 1 and 2:
+    /// each picture stands whole, centred in its cell inside its row, its label in the row's middle
+    /// row past it, and the text rows keep their one-row place. Hashes each list.
+    #[test]
+    fn tall_rows_draw_their_picture_beside_a_label_centred_down_the_row() {
+        use crate::interface::Interface;
+        crate::pins::fonts();
+        const INK: u32 = 0xFF12_3456;
+        let mut lb = ListBox::new(
+            [
+                "notes.txt",
+                "Image, 1600x1200",
+                "hello world",
+                "Image, 1920x1080",
+            ]
+            .map(String::from)
+            .to_vec(),
+            Some(1),
+        );
+        lb.spans = vec![1, 3, 1, 3];
+        let mut got = Vec::new();
+        for interface in [Interface::Classic, Interface::Blue, Interface::Glass] {
+            let base = crate::interfaces::theme_for(interface);
+            let loaded = TextRenderer::load(&base.fonts);
+            let cm = base.controls();
+            let frame = Rect::new(0, 0, 300, 8 * cm.list_row + 4);
+            let lay = layout(&lb, frame, &cm);
+            assert!(lay.scrollbar.is_none());
+            let (pw, ph) = picture_px(&cm, 3);
+            assert_eq!((pw, ph), (83, 47), "{interface:?}");
+            for s in [1, 2] {
+                let at = format!("{interface:?} scale {s}");
+                let theme = base.scaled(s);
+                let text = loaded.for_output(s);
+                let px = theme.fonts.size_px;
+                let picture = |w: i32, h: i32| {
+                    let mut c = Canvas::new((w * s) as u32, (h * s) as u32);
+                    c.pixels.fill(INK);
+                    Some(c)
+                };
+                let icons = vec![None, picture(62, 47), None, picture(83, 46)];
+                let drawn = |lb: &ListBox| {
+                    let mut c = Canvas::new((frame.width * s) as u32, (frame.height * s) as u32);
+                    draw(&mut c, text, &theme.paint(), lb, &lay, &icons, None, px);
+                    c
+                };
+                let c = drawn(&lb);
+                let mut unlabelled = lb.clone();
+                unlabelled.items = vec![String::new(); 4];
+                let bare = drawn(&unlabelled);
+                for (i, (w, h)) in [(1, (62, 47)), (3, (83, 46))] {
+                    let row = row_rect(&lb, &lay, i).scaled(s);
+                    let inked: Vec<(i32, i32)> = (row.y..row.bottom())
+                        .flat_map(|y| (row.x..row.right()).map(move |x| (x, y)))
+                        .filter(|&(x, y)| c.pixels[(y * frame.width * s + x) as usize] == INK)
+                        .collect();
+                    assert_eq!(inked.len(), (w * h * s * s) as usize, "{at} row {i}: whole");
+                    let corner = (
+                        row.x + 3 * s + (pw - w) * s / 2,
+                        row.y + 2 * s + (ph - h) * s / 2,
+                    );
+                    assert_eq!(inked[0], corner, "{at} row {i}: centred in its cell");
+                    let tx = row.x + (3 + pw + PICTURE_GAP) * s;
+                    let label: Vec<i32> = (row.y..row.bottom())
+                        .filter(|&y| {
+                            (row.x..row.right()).any(|x| {
+                                let k = (y * frame.width * s + x) as usize;
+                                c.pixels[k] != bare.pixels[k] && {
+                                    assert!(x >= tx - 2 * s, "{at} row {i}: label past it");
+                                    true
+                                }
+                            })
+                        })
+                        .collect();
+                    let middle = row.y + lay.row_h * s..row.y + 2 * lay.row_h * s;
+                    assert!(
+                        label.iter().all(|y| middle.contains(y)) && !label.is_empty(),
+                        "{at} row {i}: the label in the row's middle row"
+                    );
+                }
+                assert_eq!(row_rect(&lb, &lay, 2).y, lay.inner.y + 4 * lay.row_h);
+                got.push((at, crate::pins::fnv(&c)));
+            }
+        }
+        crate::pins::check("controls/listbox_spans", &got);
     }
 }
