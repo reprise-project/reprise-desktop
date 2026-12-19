@@ -41,6 +41,28 @@ use wayland_protocols_wlr::screencopy::v1::client::{
 use super::Harness;
 use super::input_client::reprise_input_v1::RepriseInputV1;
 use crate::compositor::ClientState;
+use framed_client::reprise_framed_source_manager_v1::RepriseFramedSourceManagerV1;
+
+#[allow(
+    dead_code,
+    non_camel_case_types,
+    non_upper_case_globals,
+    unused_imports,
+    clippy::all
+)]
+pub mod framed_client {
+    pub mod __interfaces {
+        use wayland_client::backend as wayland_backend;
+        use wayland_protocols::ext::foreign_toplevel_list::v1::client::__interfaces::*;
+        use wayland_protocols::ext::image_capture_source::v1::client::__interfaces::*;
+        wayland_scanner::generate_interfaces!("protocols/reprise-framed-source-v1.xml");
+    }
+    use self::__interfaces::*;
+    use wayland_client;
+    use wayland_protocols::ext::foreign_toplevel_list::v1::client::*;
+    use wayland_protocols::ext::image_capture_source::v1::client::*;
+    wayland_scanner::generate_client_code!("protocols/reprise-framed-source-v1.xml");
+}
 
 /// A wlr `damage` rectangle: x, y, width, height.
 type Damage = (u32, u32, u32, u32);
@@ -71,6 +93,8 @@ pub struct CaptureClient {
     wlr: ZwlrScreencopyManagerV1,
     sources: ExtOutputImageCaptureSourceManagerV1,
     window_sources: ExtForeignToplevelImageCaptureSourceManagerV1,
+    /// `reprise_framed_source_manager_v1`, when the compositor offered it.
+    framed_sources: Option<RepriseFramedSourceManagerV1>,
     ext: ExtImageCopyCaptureManagerV1,
     size: (i32, i32),
 }
@@ -108,6 +132,11 @@ impl Harness {
             size,
             Some(&|i: &RepriseInputV1| i.app_capture(app_id.into())),
         )
+    }
+
+    /// A capture connection the global filter takes for the installed reprise-portal.
+    pub fn connect_portal_capture(&mut self, size: (i32, i32)) -> CaptureClient {
+        self.connect_capture_as(size, Some(&|_: &RepriseInputV1| {}))
     }
 
     /// A capture connection, marked as the portal's with `mark` when given.
@@ -154,6 +183,9 @@ impl Harness {
         let _: ExtForeignToplevelListV1 = registry.bind(n, v, &qh, ());
         let (n, v) = global("ext_foreign_toplevel_image_capture_source_manager_v1", 1);
         let window_sources = registry.bind(n, v, &qh, ());
+        let framed_sources = (side.globals.iter())
+            .find(|g| g.1 == crate::framedproto::GLOBAL)
+            .map(|&(n, _, _)| registry.bind(n, 1, &qh, ()));
         if let Some(mark) = mark {
             let (n, v) = global("reprise_input_v1", 15);
             let input: RepriseInputV1 = registry.bind(n, v, &qh, ());
@@ -169,6 +201,7 @@ impl Harness {
             wlr,
             sources,
             window_sources,
+            framed_sources,
             ext,
             size: (w, h),
         };
@@ -308,6 +341,24 @@ impl CaptureClient {
         let qh = self.queue.handle();
         let toplevel = self.side.toplevels.last().expect("a listed window");
         let source = self.window_sources.create_source(toplevel, &qh, ());
+        self.session_of(h, source, Options::empty())
+    }
+
+    /// Whether the compositor offered the framed source global to this connection.
+    pub fn offers_framed(&self) -> bool {
+        self.framed_sources.is_some()
+    }
+
+    /// An ext session on the window listed last with its frame, no frame asked yet.
+    pub fn framed_session(&mut self, h: &mut Harness) -> ExtSession {
+        self.roundtrip(h);
+        let qh = self.queue.handle();
+        let toplevel = self.side.toplevels.last().expect("a listed window");
+        let manager = self
+            .framed_sources
+            .as_ref()
+            .expect("the framed source global");
+        let source = manager.create_source(toplevel, &qh, ());
         self.session_of(h, source, Options::empty())
     }
 
@@ -453,6 +504,7 @@ wc::delegate_noop!(Side: ignore ExtImageCopyCaptureManagerV1);
 wc::delegate_noop!(Side: ignore ExtImageCopyCaptureFrameV1);
 wc::delegate_noop!(Side: ignore ExtForeignToplevelHandleV1);
 wc::delegate_noop!(Side: ignore ExtForeignToplevelImageCaptureSourceManagerV1);
+wc::delegate_noop!(Side: ignore RepriseFramedSourceManagerV1);
 
 impl wc::Dispatch<ZwlrScreencopyFrameV1, ()> for Side {
     fn event(

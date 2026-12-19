@@ -341,6 +341,7 @@ pub enum Refusal {
 }
 
 pub type OnCancel = Box<dyn FnMut(&Form, Refusal)>;
+pub type OnChange = Box<dyn FnMut(&mut Form)>;
 
 /// What a prompt's form gets once its [`Job`] is done.
 pub type Landed = Box<dyn FnOnce(&mut Form) + Send>;
@@ -377,6 +378,9 @@ pub struct Prompt {
     pub cancel: &'static str,
     pub on_accept: Box<dyn FnMut(&Form) -> bool>,
     pub on_cancel: OnCancel,
+    /// Runs on each input the form took, before [`Prompt::decide`] acts on it, to grey what the
+    /// new state rules out.
+    pub on_change: Option<OnChange>,
     pub parent: Option<String>,
     pub modal: bool,
     pub job: Option<Job>,
@@ -389,6 +393,9 @@ pub struct Prompt {
 
 impl Prompt {
     pub fn decide(&mut self, ev: form::Event) -> Reply {
+        if let Some(changed) = &mut self.on_change {
+            changed(&mut self.form);
+        }
         match ev {
             form::Event::Pressed(id) if id == self.accept => {
                 if self.answered {
@@ -621,6 +628,7 @@ mod tests {
             on_cancel: Box::new(|_, _| {}),
             parent: None,
             modal: false,
+            on_change: None,
             job: None,
             fit: None,
             answered: false,
@@ -653,6 +661,7 @@ mod tests {
             on_cancel: Box::new(|_, _| {}),
             parent: None,
             modal: false,
+            on_change: None,
             job: Some(Job::new(move || {
                 assert_ne!(std::thread::current().id(), ui, "not on the UI thread");
                 Box::new(|f: &mut Form| f.set_text("note", "done"))

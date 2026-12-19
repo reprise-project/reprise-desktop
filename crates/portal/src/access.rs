@@ -478,6 +478,7 @@ fn prompt(
         }),
         parent: input.parent.clone(),
         modal: input.modal,
+        on_change: None,
         job: None,
         fit: None,
         answered: false,

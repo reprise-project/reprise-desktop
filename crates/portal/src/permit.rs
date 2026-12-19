@@ -687,6 +687,7 @@ fn prompt(
             };
             true
         }),
+        on_change: None,
         job: None,
         fit: None,
         answered: false,

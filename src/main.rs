@@ -54,6 +54,7 @@ mod fdlimit;
 mod flipview;
 mod focus;
 mod focusproto;
+mod framedproto;
 mod framepace;
 mod gammacontrol;
 mod glass;

@@ -1179,6 +1179,26 @@ fn a_subtree_renders_alone_where_it_stands_whatever_hides_it() {
 }
 
 #[test]
+fn a_picture_without_a_leaf_draws_the_rest_of_its_subtree() {
+    let mut s = TestScene::new();
+    let root = s.root();
+    let w = s.tree_create(root);
+    let kept = s.rect_create(w, (10, 10), RED);
+    let dropped = s.rect_create(w, (10, 10), RED);
+    s.set_position(dropped, 20, 0);
+    let v = view(100, 100);
+    let els = s.render_elements_of_without(&mut TestRenderer, w, &v, &[dropped.into()]);
+    assert_eq!(els.len(), 1, "the other leaf alone");
+    assert_eq!(els[0].geometry(v.scale), prect(0, 0, 10, 10));
+    assert_eq!(
+        s.render_elements(&mut TestRenderer, &v).len(),
+        2,
+        "the screen keeps both"
+    );
+    let _ = kept;
+}
+
+#[test]
 fn a_node_left_out_of_pictures_draws_on_screen_only() {
     let mut s = TestScene::new();
     let root = s.root();
