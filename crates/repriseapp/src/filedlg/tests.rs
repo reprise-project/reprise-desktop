@@ -3297,6 +3297,22 @@ fn folders_dropped_on_the_pane_are_pinned() {
     let _ = std::fs::remove_dir_all(&t);
 }
 
+#[test]
+fn a_first_view_opens_the_dialog_until_a_view_is_kept() {
+    let t = tempfile::tempdir().unwrap();
+    let mut h = host_of(&t.path().join("filedialog.toml"), "org.example.Faces");
+    h.first_view = Some(Mode::Thumbnails);
+    let mut dlg = h.open(t.path(), open_fields(), TextUnits::ONE);
+    assert_eq!(dlg.view(), Mode::Thumbnails);
+    dlg.restore(Remembered {
+        mode: Mode::List,
+        ..Remembered::default()
+    });
+    h.remember(&dlg);
+    let dlg = h.open(t.path(), open_fields(), TextUnits::ONE);
+    assert_eq!(dlg.view(), Mode::List, "the kept view wins");
+}
+
 /// A dialog opened in a look handed over before any is published, as the portal opens one, takes
 /// the shell's layout and, with no view remembered, Details.
 #[test]

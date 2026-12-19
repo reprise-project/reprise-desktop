@@ -806,6 +806,9 @@ pub struct Host {
     pins_at: Option<PathBuf>,
     /// Every file with an execute bit wears the program icon, whatever its type.
     pub exec_icon: bool,
+    /// The view the dialog opens in until one is picked from Views and kept; None is List, or
+    /// Details in a dialog with chrome.
+    pub first_view: Option<Mode>,
     /// The drives Look in lists under Computer.
     drives: ComputerDrives,
     /// The kind of each Look in row the shown folder's listing gave, for their icons.
@@ -964,8 +967,11 @@ impl Host {
         let viewed = kept
             .lines()
             .any(|l| l.split_once('=').is_some_and(|(k, _)| k.trim() == "view"));
-        if dlg.has_chrome() && !viewed {
-            self.remembered.mode = Mode::Details;
+        match self.first_view {
+            _ if viewed => {}
+            Some(mode) => self.remembered.mode = mode,
+            None if dlg.has_chrome() => self.remembered.mode = Mode::Details,
+            None => {}
         }
         dlg.restore(self.remembered);
         dlg

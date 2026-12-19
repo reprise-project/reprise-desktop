@@ -34,6 +34,7 @@ use reprisekit::controls::fingerprints;
 use reprisekit::controls::hosted::Hosted;
 use reprisekit::controls::msgbox::Fields;
 use reprisekit::controls::remotepassword;
+use reprisekit::controls::shellview::Mode;
 use reprisekit::controls::{form, propsheet};
 use reprisekit::interface::Interface;
 use reprisekit::look::Paint;
@@ -1153,6 +1154,7 @@ impl AccountsApp {
                 tr!("accounts-browse-filter-all"),
             ],
         };
+        self.browse_host.first_view = Some(Mode::Thumbnails);
         self.browse = Some(self.browse_host.open_last(
             || reprisefs::places::dialog_start("PICTURES", "Pictures"),
             fields,
@@ -1940,6 +1942,8 @@ mod tests {
         assert_eq!(app.parent(RD_PASSWORD), Some(PROPS));
         app.open_browse(app.forms.text);
         assert_eq!(app.parent(BROWSE), Some(PROPS), "Browse covers the sheet");
+        let view = app.browse.as_ref().map(FileDlg::view);
+        assert_eq!(view, Some(Mode::Thumbnails), "Browse shows the pictures");
         app.fingers_done();
         app.fingers_action(fingerprints::Action::Add, &mut test_ctx());
         assert_eq!(app.parent(ADD_FINGER), Some(PROPS));
