@@ -1617,7 +1617,8 @@ fn bounds(rects: &[stream::Rect]) -> stream::Rect {
 }
 
 /// `image` as an RDP pointer: cropped to its visible part (keeping the hotspot inside), scaled
-/// down to at most `max` pixels a side when larger, straight alpha, rows bottom-up.
+/// down to at most `max` pixels a side when larger (see [`shrink`]), straight alpha, rows
+/// bottom-up.
 fn rdp_pointer(image: &CursorImage, max: usize) -> RGBAPointer {
     let (w, h) = (image.width as usize, image.height as usize);
     let pixel = |x: usize, y: usize| &image.bgra[(y * w + x) * 4..][..4];
@@ -1640,29 +1641,30 @@ fn rdp_pointer(image: &CursorImage, max: usize) -> RGBAPointer {
     }
     let (mut width, mut height, mut hot_x, mut hot_y) = (right, bottom, hot_x, hot_y);
     let side = right.max(bottom);
-    if side > max {
+    let straight = if side > max {
         let fit = |len: usize| ((len * max + side / 2) / side).clamp(1, max);
         (width, height) = (fit(right), fit(bottom));
         // The hotspot pixel's centre maps to the scaled pixel it falls in.
         let place = |v: usize, from: usize, to: usize| ((2 * v + 1) * to / (2 * from)).min(to - 1);
         (hot_x, hot_y) = (place(hot_x, right, width), place(hot_y, bottom, height));
-        let full = image::RgbaImage::from_raw(right as u32, bottom as u32, premultiplied)
-            .expect("the crop holds right * bottom pixels");
-        let filter = image::imageops::FilterType::Triangle;
-        premultiplied =
-            image::imageops::resize(&full, width as u32, height as u32, filter).into_raw();
-    }
-    let mut data = Vec::with_capacity(premultiplied.len());
-    for row in premultiplied.chunks_exact(width * 4).rev() {
-        for p in row.as_chunks::<4>().0 {
-            let a = u32::from(p[3]);
-            let straight = |c: u8| match a {
-                0 => 0,
-                _ => ((u32::from(c) * 255 + a / 2) / a).min(255) as u8,
-            };
-            data.extend_from_slice(&[straight(p[0]), straight(p[1]), straight(p[2]), p[3]]);
-        }
-    }
+        shrink(&premultiplied, (right, bottom), (width, height))
+    } else {
+        premultiplied
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .flat_map(|p| {
+                let s = |i: usize| straighten(u64::from(p[i]), u64::from(p[3]));
+                [s(0), s(1), s(2), p[3]]
+            })
+            .collect()
+    };
+    let data = straight
+        .chunks_exact(width * 4)
+        .rev()
+        .flatten()
+        .copied()
+        .collect();
     RGBAPointer {
         cache_index: 0,
         width: width as u16,
@@ -1671,6 +1673,58 @@ fn rdp_pointer(image: &CursorImage, max: usize) -> RGBAPointer {
         hot_y: hot_y as u16,
         data,
     }
+}
+
+/// Premultiplied channel `c` over alpha `a` as a straight channel.
+fn straighten(c: u64, a: u64) -> u8 {
+    match a {
+        0 => 0,
+        _ => ((c * 255 + a / 2) / a).min(255) as u8,
+    }
+}
+
+/// Premultiplied `from` pixels scaled down to straight `to` pixels: each target pixel averages
+/// the source area it covers, colour weighted by alpha. Past half size a one pixel stroke would
+/// fade, so there a target pixel takes the highest alpha its area touches instead.
+fn shrink(src: &[u8], from: (usize, usize), to: (usize, usize)) -> Vec<u8> {
+    let (cols, rows) = (coverage(from.0, to.0), coverage(from.1, to.1));
+    let area = (from.0 * from.1) as u64;
+    let thin = from.0 > 2 * to.0 || from.1 > 2 * to.1;
+    let mut out = Vec::with_capacity(to.0 * to.1 * 4);
+    for row in &rows {
+        for col in &cols {
+            let (mut sum, mut top) = ([0u64; 4], 0u8);
+            for &(y, wy) in row {
+                for &(x, wx) in col {
+                    let p = &src[(y * from.0 + x) * 4..][..4];
+                    for (s, &c) in sum.iter_mut().zip(p) {
+                        *s += wx * wy * u64::from(c);
+                    }
+                    top = top.max(p[3]);
+                }
+            }
+            out.extend([0, 1, 2].map(|i| straighten(sum[i], sum[3])));
+            out.push(if thin {
+                top
+            } else {
+                ((sum[3] + area / 2) / area) as u8
+            });
+        }
+    }
+    out
+}
+
+/// Per target pixel along an axis of `from` source pixels scaled to `to`: each source pixel it
+/// covers and how much of it, in 1/`to` of a pixel, so each target's weights add up to `from`.
+fn coverage(from: usize, to: usize) -> Vec<Vec<(usize, u64)>> {
+    (0..to)
+        .map(|t| {
+            let (lo, hi) = (t * from, (t + 1) * from);
+            (lo / to..hi.div_ceil(to))
+                .map(|x| (x, (hi.min((x + 1) * to) - lo.max(x * to)) as u64))
+                .collect()
+        })
+        .collect()
 }
 
 /// A display that shares nothing, for tests of the connection itself.
