@@ -7,7 +7,7 @@ use reprisekit::access::{ROOT, Tree};
 use reprisekit::classic::widgets::{BUTTON_H, LINE_H};
 use reprisekit::controls::form::{self, Control, Form, Item};
 use reprisekit::controls::listbox::ListBox;
-use reprisekit::controls::wizard::{self, INTERIOR_BODY, Style, Wizard};
+use reprisekit::controls::wizard::{self, Header, INTERIOR_BODY, Wizard};
 use reprisekit::look::Paint;
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::text::escape_mnemonic;
@@ -217,14 +217,7 @@ impl AddWizard {
         let mut w = AddWizard {
             step: Step::Choose,
             icon,
-            page: Wizard::new(
-                Style::Exterior {
-                    title: String::new(),
-                },
-                vec![],
-                true,
-                false,
-            ),
+            page: Wizard::new(Header::default(), vec![], true, false),
             local: None,
             network: Network::Browsing,
             devices: Vec::new(),
@@ -289,7 +282,7 @@ impl AddWizard {
         last: bool,
     ) -> Wizard {
         Wizard::new(
-            Style::Interior {
+            Header {
                 title: title.into(),
                 subtitle: subtitle.into(),
                 icon: self.icon.clone(),

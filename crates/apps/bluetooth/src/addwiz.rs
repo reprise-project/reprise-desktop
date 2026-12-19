@@ -7,7 +7,7 @@ use reprisekit::classic::widgets::{BUTTON_H, LINE_H};
 use reprisekit::controls::form::{self, Item};
 use reprisekit::controls::metrics::ControlMetrics;
 use reprisekit::controls::tilelist::{self, Entry, Press, TILE_H, Tile, TileList};
-use reprisekit::controls::wizard::{self, EXTERIOR_BODY, INTERIOR_BODY, Style, Wizard};
+use reprisekit::controls::wizard::{self, Header, INTERIOR_BODY, Wizard};
 use reprisekit::interface::Interface;
 use reprisekit::interfaces;
 use reprisekit::look::Paint;
@@ -96,14 +96,7 @@ impl AddWizard {
     pub fn new(text: &TextRenderer, forms: &Theme) -> AddWizard {
         let mut w = AddWizard {
             step: Step::Welcome,
-            page: Wizard::new(
-                Style::Exterior {
-                    title: String::new(),
-                },
-                vec![],
-                true,
-                false,
-            ),
+            page: Wizard::new(Header::default(), vec![], true, false),
             found: Vec::new(),
             list: TileList::new(TILE_H),
             target: None,
@@ -174,13 +167,15 @@ impl AddWizard {
         self.step = step;
         self.page = match step {
             Step::Welcome => {
-                let b = EXTERIOR_BODY;
+                let b = INTERIOR_BODY;
                 let (intro, y) = para("intro", &tr!("wizard-intro"), b, b.y, text, forms);
                 let (how, y) = para("how", &tr!("wizard-how"), b, y, text, forms);
                 let check = Item::check(READY, b.x, y, &tr!("wizard-ready")).checked(self.ready);
                 let mut w = Wizard::new(
-                    Style::Exterior {
+                    Header {
                         title: tr!("wizard-welcome-title"),
+                        subtitle: tr!("wizard-welcome-subtitle"),
+                        icon: Some(header_icon(self.interface)),
                     },
                     vec![intro, how, check],
                     true,
@@ -203,7 +198,7 @@ impl AddWizard {
                     ),
                 ];
                 Wizard::new(
-                    Style::Interior {
+                    Header {
                         title: tr!("wizard-select-title"),
                         subtitle: tr!("wizard-select-subtitle"),
                         icon: Some(header_icon(self.interface)),
@@ -233,7 +228,7 @@ impl AddWizard {
                     }
                 };
                 let mut w = Wizard::new(
-                    Style::Interior {
+                    Header {
                         title: tr!("wizard-adding-title", name = name.as_str()),
                         subtitle: tr!("wizard-adding-subtitle"),
                         icon: Some(header_icon(self.interface)),
@@ -280,7 +275,12 @@ impl AddWizard {
                     ],
                     None => vec![],
                 };
-                let b = EXTERIOR_BODY;
+                let outcome = match &self.result {
+                    Some(Ok(None)) => "added",
+                    Some(Ok(Some(_))) => "unconnected",
+                    _ => "failed",
+                };
+                let b = INTERIOR_BODY;
                 let mut items = Vec::new();
                 let mut y = b.y;
                 for (i, l) in lines.iter().enumerate() {
@@ -291,8 +291,10 @@ impl AddWizard {
                 }
                 let failed = matches!(self.result, Some(Err(_)));
                 let mut w = Wizard::new(
-                    Style::Exterior {
+                    Header {
                         title: tr!("wizard-finish-title"),
+                        subtitle: tr!("wizard-finish-subtitle", outcome = outcome),
+                        icon: Some(header_icon(self.interface)),
                     },
                     items,
                     !failed,
@@ -604,9 +606,7 @@ impl AddWizard {
             return;
         }
         self.interface = i;
-        if let Style::Interior { icon, .. } = &mut self.page.style {
-            *icon = Some(header_icon(i));
-        }
+        self.page.header.icon = Some(header_icon(i));
     }
 
     pub fn draw(&self, c: &mut Canvas, ctx: &Ctx, icons: &Icons) {
@@ -743,10 +743,7 @@ mod tests {
 
     #[test]
     fn under_glass_the_header_wears_the_notification_areas_bluetooth() {
-        let header = |w: &AddWizard| match &w.page.style {
-            Style::Interior { icon, .. } => icon.clone(),
-            Style::Exterior { .. } => panic!("the Search page has a header"),
-        };
+        let header = |w: &AddWizard| w.page.header.icon.clone();
         let glass = T {
             forms: reprisekit::interfaces::theme_for(Interface::Glass),
             ..t()

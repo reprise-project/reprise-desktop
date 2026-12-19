@@ -6,7 +6,7 @@ use crate::classic::widgets::{BUTTON_H, LINE_H};
 use crate::controls::combo::COMBO_H;
 use crate::controls::form::{self, Control, Item};
 use crate::controls::navbuttons;
-use crate::controls::wizard::{self, INTERIOR_BODY, Style, Wizard};
+use crate::controls::wizard::{self, Header, INTERIOR_BODY, Wizard};
 use crate::interface::Interface;
 use crate::keycap::shown_chord;
 use crate::look::Paint;
@@ -122,14 +122,7 @@ impl Welcome {
     ) -> Welcome {
         let mut w = Welcome {
             page: Page::Interface,
-            wizard: Wizard::new(
-                Style::Exterior {
-                    title: String::new(),
-                },
-                vec![],
-                true,
-                false,
-            ),
+            wizard: Wizard::new(Header::default(), vec![], true, false),
             picks,
             keys: ReadyKeys::default(),
             sample,
@@ -166,7 +159,7 @@ impl Welcome {
                 },
             )
         };
-        let (style, items) = match page {
+        let (header, items) = match page {
             Page::Interface => {
                 let mut items = vec![sample()];
                 for (i, (id, interface)) in INTERFACES.into_iter().enumerate() {
@@ -176,12 +169,12 @@ impl Welcome {
                             .checked(self.picks.interface == interface),
                     );
                 }
-                let style = Style::Interior {
+                let header = Header {
                     title: tr!("welcome-interface-title"),
                     subtitle: tr!("welcome-interface-subtitle"),
                     icon: None,
                 };
-                (style, items)
+                (header, items)
             }
             Page::Look => {
                 let dark = self.picks.dark;
@@ -209,15 +202,15 @@ impl Welcome {
                         refs.len(),
                     ),
                 ];
-                let style = Style::Interior {
+                let header = Header {
                     title: tr!("welcome-look-title"),
                     subtitle: tr!("welcome-look-subtitle"),
                     icon: None,
                 };
-                (style, items)
+                (header, items)
             }
             Page::Ready => (
-                Style::Interior {
+                Header {
                     title: tr!("welcome-ready-title"),
                     subtitle: tr!("welcome-ready-subtitle"),
                     icon: None,
@@ -225,7 +218,7 @@ impl Welcome {
                 self.ready_items(text, forms),
             ),
         };
-        let mut wizard = Wizard::new(style, items, page == Page::Interface, page == Page::Ready);
+        let mut wizard = Wizard::new(header, items, page == Page::Interface, page == Page::Ready);
         if let Some(Control::Button { label, .. }) =
             wizard.form.item_mut(wizard::CANCEL).map(|i| &mut i.control)
         {
@@ -574,7 +567,6 @@ mod tests {
         let mut window = Vec::new();
         for page in [Page::Interface, Page::Look, Page::Ready] {
             w.go(page, &text, &theme);
-            assert!(matches!(w.wizard.style, Style::Interior { .. }), "{page:?}");
             let mut c = Canvas::new(CLIENT.0 as u32, CLIENT.1 as u32);
             draw(&mut c, &text, &theme.paint(), &w, true, theme.fonts.size_px);
             window.push(c.get(8, 200));

@@ -1287,7 +1287,7 @@ pub fn render_glass_dialogs(n: i32) -> Canvas {
         all.fill_rect(Rect::new(0, y0, 1290, row_h), cs.background);
 
         let mut wiz = wizard::Wizard::new(
-            wizard::Style::Interior {
+            wizard::Header {
                 title: "Searching for devices".into(),
                 subtitle: "This may take a moment.".into(),
                 icon: None,
