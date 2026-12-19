@@ -1,7 +1,7 @@
 //! The clipboard history popup: a flyout panel ([`crate::flyout`]) with a
 //! filter field on top, grey "Search" while empty, and a list box of what
-//! was copied, newest first. A row is a one-line text preview or an image's size, its icon slot
-//! holding the image's thumbnail. Typing filters the rows with `fuzzy`;
+//! was copied, newest first. A row is a one-line text preview, or an image's size beside its
+//! picture in a row [`IMAGE_SPAN`] rows high. Typing filters the rows with `fuzzy`;
 //! Up, Down, Page Up and Page Down move the highlight, Enter picks it,
 //! Delete removes it, Escape closes. Pure: the host owns the history and
 //! acts on the events, which name a row by the `id` it was given.
@@ -20,7 +20,10 @@ use crate::textedit::{Caret, EditKey, Preedit, TextEdit};
 use crate::theme::Theme;
 
 pub const W: i32 = 360;
+/// The list's height in text rows.
 pub const VISIBLE: usize = 10;
+/// An image row's height in text rows.
+pub const IMAGE_SPAN: usize = 3;
 const PAD: i32 = 4;
 pub fn empty() -> String {
     tr!("cliphistory-empty")
@@ -35,8 +38,21 @@ pub struct Row {
     /// The host's name for the entry; events carry it back.
     pub id: u64,
     pub label: String,
-    /// [`listbox::icon_px`] at the drawing scale, or None for no icon.
+    /// [`listbox::icon_px`] at the drawing scale, an image's fitting [`picture_px`], or None.
     pub icon: Option<Canvas>,
+    /// An image's row, [`IMAGE_SPAN`] rows high.
+    pub image: bool,
+}
+
+impl Row {
+    fn span(&self) -> usize {
+        if self.image { IMAGE_SPAN } else { 1 }
+    }
+}
+
+/// The logical size an image row's picture fits in, aspect kept, at the text size of `cm`.
+pub fn picture_px(cm: &ControlMetrics) -> (i32, i32) {
+    listbox::picture_px(cm, IMAGE_SPAN)
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -123,6 +139,9 @@ impl ClipHistory {
             .collect();
         let selected = (!self.shown.is_empty()).then_some(0);
         self.list = ListBox::new(items, selected);
+        if self.rows.iter().any(|r| r.image) {
+            self.list.spans = self.shown.iter().map(|&i| self.rows[i].span()).collect();
+        }
         self.sync_icons();
     }
 
@@ -143,7 +162,6 @@ impl ClipHistory {
     }
 
     pub fn key(&mut self, k: Key) -> Event {
-        let page = VISIBLE as i64 - 1;
         match k {
             Key::Char(EditKey::Delete { word: false }) if self.list.selected.is_some() => {
                 self.remove_selected()
@@ -158,8 +176,14 @@ impl ClipHistory {
             }
             Key::Up => self.step(-1),
             Key::Down => self.step(1),
-            Key::PageUp => self.step(-page),
-            Key::PageDown => self.step(page),
+            Key::PageUp => {
+                self.list.page(false, VISIBLE);
+                Event::None
+            }
+            Key::PageDown => {
+                self.list.page(true, VISIBLE);
+                Event::None
+            }
             Key::Enter => self.selected().map_or(Event::Close, Event::Pick),
             Key::Escape => Event::Close,
         }
@@ -182,7 +206,8 @@ impl ClipHistory {
         self.refilter();
         let n = self.shown.len();
         if n > 0 {
-            self.list.top = top.min(n.saturating_sub(VISIBLE));
+            self.list.top = top;
+            self.list.scroll(0, VISIBLE);
             self.list.select(at.min(n - 1), VISIBLE);
         }
         Event::Remove(id)
@@ -197,7 +222,7 @@ impl ClipHistory {
 
     /// A left click on `hit`: a row picks it, the scroll arrows and track scroll.
     pub fn click(&mut self, hit: Hit) -> Event {
-        let (rows, page) = (self.list.items.len(), VISIBLE as i32);
+        let (rows, page) = (self.list.items.len(), self.list.rows_shown(VISIBLE) as i32);
         match hit {
             Hit::Row(i) if i < rows => {
                 self.list.select(i, VISIBLE);
@@ -275,14 +300,19 @@ pub fn width(cm: &ControlMetrics) -> i32 {
     cm.text.len(W) + 2 * (cm.flyout_border - flyout::EDGE)
 }
 
-/// The list box is as tall as the whole history (one row at least, at most
+/// The list box is as tall as the whole history (one text row at least, at most
 /// `VISIBLE`), so filtering never moves the panel's edges. A flyout border
 /// wider than Classic's edge moves everything in by the difference.
 pub fn layout(m: &ClipHistory, cm: &ControlMetrics) -> Layout {
     let pad = PAD + cm.flyout_border - flyout::EDGE;
     let w = width(cm);
     let field = Rect::new(pad, pad, w - 2 * pad, cm.text.len(FIELD_H));
-    let rows = m.rows.len().clamp(1, VISIBLE) as i32;
+    let rows = m
+        .rows
+        .iter()
+        .map(Row::span)
+        .sum::<usize>()
+        .clamp(1, VISIBLE) as i32;
     let list = Rect::new(
         pad,
         field.bottom() + PAD,
@@ -499,6 +529,7 @@ mod tests {
                 id: 100 + i as u64,
                 label: l.to_string(),
                 icon: None,
+                image: false,
             })
             .collect()
     }
@@ -664,6 +695,38 @@ mod tests {
         assert_eq!(m.selected(), Some(124));
         m.key(Key::PageUp);
         assert_eq!(m.selected(), Some(115));
+    }
+
+    #[test]
+    fn an_image_row_is_three_rows_high_and_page_down_counts_its_height() {
+        let mut r = rows(&[
+            "a",
+            "Image, 800x600",
+            "b",
+            "Image, 1920x1080",
+            "c",
+            "d",
+            "e",
+        ]);
+        r[1].image = true;
+        r[3].image = true;
+        let mut m = ClipHistory::new(r);
+        assert_eq!(m.list.spans, [1, IMAGE_SPAN, 1, IMAGE_SPAN, 1, 1, 1]);
+        assert_eq!(
+            layout(&m, &ControlMetrics::CLASSIC).list.height,
+            10 * 17 + 4,
+            "11 rows of height fill the list"
+        );
+        m.key(Key::PageDown);
+        assert_eq!(m.selected(), Some(105), "d's top is 9 rows under a's");
+        typed(&mut m, "Image");
+        assert_eq!(
+            m.list.spans,
+            [IMAGE_SPAN, IMAGE_SPAN],
+            "a filter keeps each row's height"
+        );
+        let three = ClipHistory::new(rows(&["a", "b", "c"]));
+        assert!(three.list.spans.is_empty());
     }
 
     #[test]

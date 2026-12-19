@@ -193,6 +193,7 @@ pub fn page_shell(mut c: Canvas, theme: &Theme, text: &TextRenderer, with_blue: 
             id: i as u64,
             label: label.into(),
             icon,
+            image: false,
         })
         .collect();
         let m = ClipHistory::new(rows);

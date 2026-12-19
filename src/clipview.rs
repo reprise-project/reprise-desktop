@@ -45,15 +45,12 @@ fn panel_size(model: &ClipHistory, theme: &reprisekit::theme::Theme) -> (i32, i3
     )
 }
 
-/// A thumbnail centred on a transparent square the list box's icon column wide at `scale`, so
-/// every row's label starts at the same x.
-fn row_icon(thumb: &Canvas, theme: &reprisekit::theme::Theme, scale: i32) -> Canvas {
-    let side = (reprisekit::controls::listbox::icon_px(&theme.controls()) * scale) as u32;
-    let (w, h) = crate::cliphistory::fit(thumb.width, thumb.height, side);
-    let small = thumb.resample_box(w, h);
-    let mut c = Canvas::new(side, side);
-    c.blit_over(((side - w) / 2) as i32, ((side - h) / 2) as i32, &small);
-    c
+/// A thumbnail shrunk to fit an image row's picture at `scale`; the row centres it.
+fn row_picture(thumb: &Canvas, theme: &reprisekit::theme::Theme, scale: i32) -> Canvas {
+    let (w, h) = cliphistory::picture_px(&theme.controls());
+    let size = ((w * scale) as u32, (h * scale) as u32);
+    let (w, h) = crate::cliphistory::fit(thumb.width, thumb.height, size);
+    thumb.resample_box(w, h)
 }
 
 /// The popup's key for a press the filter caught: Enter, Escape, the
@@ -113,7 +110,8 @@ impl State {
                 icon: e
                     .thumb
                     .as_ref()
-                    .map(|t| row_icon(t, &self.config.theme, target.scale())),
+                    .map(|t| row_picture(t, &self.config.theme, target.scale())),
+                image: matches!(e.kind, crate::cliphistory::Kind::Image { .. }),
             })
             .collect();
         let model = ClipHistory::new(rows);
@@ -141,6 +139,7 @@ impl State {
         self.panels.wheel = Default::default();
         self.restart_caret();
         self.redraw_clipview();
+        self.refresh_thumbs();
     }
 
     pub fn close_clipview(&mut self) {
@@ -265,7 +264,7 @@ impl State {
 
     pub fn clip_thumb_ready(&mut self, id: u64, thumb: &Canvas) {
         if let Some(v) = self.panels.clipview.as_mut() {
-            let icon = row_icon(thumb, &self.config.theme, v.target.scale());
+            let icon = row_picture(thumb, &self.config.theme, v.target.scale());
             v.model.set_icon(id, icon);
             self.redraw_clipview();
         }
@@ -409,17 +408,42 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_rows_thumbnail_is_centred_in_a_square_the_icon_column_wide() {
-        let mut wide = Canvas::new(128, 64);
+    fn an_image_entry_gets_a_tall_row_with_its_picture_fitted_to_it() {
+        use crate::cliphistory::Kind;
+        use reprisefs::dropdata::Mark;
+        use std::sync::Arc;
+        let mut h = crate::harness::Harness::new();
+        h.state.config.clipboard.history = true;
+        let history = &mut h.state.panels.history.history;
+        let image = Kind::Image {
+            width: 1600,
+            height: 900,
+        };
+        let id = history.push(image, Arc::from(&b"png"[..]), Vec::new(), Mark::Host);
+        let text = Kind::Text("hello".into());
+        history.push(text, Arc::from(&b"hello"[..]), Vec::new(), Mark::Host);
+        let mut wide = Canvas::new(1600, 900);
         wide.fill_rect(wide.bounds(), reprisekit::theme::Color::rgb(9, 9, 9));
+        history.get_mut(id.unwrap()).unwrap().thumb = Some(wide.clone());
+        h.state.open_clipview(Rect::new(500, 400, 1, 1));
+        let v = h.state.panels.clipview.as_ref().expect("the panel is open");
+        assert_eq!(v.model.list.spans, [1, cliphistory::IMAGE_SPAN]);
         let theme = reprisekit::theme::Theme::default();
-        let icon = row_icon(&wide, &theme, 2);
-        assert_eq!((icon.width, icon.height), (32, 32));
-        assert_eq!(icon.pixels[0] >> 24, 0, "the band above is clear");
-        assert_eq!(icon.pixels[(16 * 32) as usize] >> 24, 0xff);
-        let icon = row_icon(&wide, &theme.with_text_size(200), 2);
-        assert_eq!((icon.width, icon.height), (64, 64), "32 px at 200% text");
-        assert_eq!(icon.pixels[(32 * 64) as usize] >> 24, 0xff);
+        assert_eq!(cliphistory::picture_px(&theme.controls()), (83, 47));
+        let pic = row_picture(&wide, &theme, 2);
+        assert_eq!(
+            (pic.width, pic.height),
+            (166, 93),
+            "16:9 fills the width at scale 2"
+        );
+        let pic = row_picture(&Canvas::new(1024, 768), &theme, 2);
+        assert_eq!((pic.width, pic.height), (125, 94), "4:3 fills the height");
+        let pic = row_picture(&Canvas::new(20, 10), &theme, 2);
+        assert_eq!(
+            (pic.width, pic.height),
+            (20, 10),
+            "a small picture is not grown"
+        );
     }
 
     #[test]

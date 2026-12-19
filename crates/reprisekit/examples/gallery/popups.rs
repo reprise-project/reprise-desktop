@@ -459,6 +459,7 @@ pub fn render_glass_flyouts(theme: &Theme) -> Canvas {
         id: i as u64,
         label: label.into(),
         icon: None,
+        image: false,
     })
     .collect();
     let clip = ClipHistory::new(rows);
@@ -823,6 +824,70 @@ pub fn render_device_rows(scale: i32) -> Canvas {
             let px = theme.fonts.size_px;
             listbox::draw(&mut c, &text, &theme.paint(), list, &lay, &icons, None, px);
         }
+    }
+    c
+}
+
+/// The clipboard history in Classic, Blue and Glass at `scale` with two pictures copied between
+/// text: each picture's row is three text rows high, the picture beside its size.
+pub fn render_clip_pictures(scale: i32) -> Canvas {
+    use reprisekit::controls::cliphistory::{self, ClipHistory, Row};
+    let looks = [Interface::Classic, Interface::Blue, Interface::Glass];
+    let panels: Vec<Canvas> = looks
+        .into_iter()
+        .map(|look| {
+            let base = interfaces::theme_for(look);
+            let text = TextRenderer::load(&base.fonts);
+            let theme = base.scaled(scale);
+            let (w, h) = cliphistory::picture_px(&base.controls());
+            // A desktop with a window, 16:9 and fitted to the width; a 4:3 one with two windows.
+            let shot = |w: i32, h: i32, windows: &[(i32, i32)]| {
+                let (w, h) = (w * scale, h * scale);
+                let mut c = Canvas::new(w as u32, h as u32);
+                c.fill_rect(c.bounds(), Color::rgb(58, 110, 165));
+                for &(x, y) in windows {
+                    let r = Rect::new(w * x / 8, h * y / 8, w / 2, h / 2);
+                    c.fill_rect(r, Color::rgb(236, 233, 216));
+                    c.fill_rect(Rect::new(r.x, r.y, r.width, h / 12), Color::rgb(0, 84, 227));
+                }
+                c.fill_rect(Rect::new(0, h - h / 12, w, h / 12), Color::rgb(36, 94, 219));
+                Some(c)
+            };
+            let rows = [
+                ("cargo build --release", None),
+                ("Image, 1920x1080", shot(w, h * 9 / 10, &[(1, 1)])),
+                ("hello world", None),
+                ("Image, 1024x768", shot(h * 4 / 3, h, &[(0, 0), (3, 3)])),
+                ("git log --oneline", None),
+            ];
+            let clips = rows
+                .into_iter()
+                .enumerate()
+                .map(|(i, (label, icon))| Row {
+                    id: i as u64,
+                    label: label.into(),
+                    image: icon.is_some(),
+                    icon,
+                })
+                .collect();
+            cliphistory::draw(
+                &theme,
+                text.for_output(scale),
+                &ClipHistory::new(clips),
+                true,
+                None,
+            )
+        })
+        .collect();
+    let gap = 20 * scale;
+    let width = panels.iter().map(|p| p.width as i32 + gap).sum::<i32>() + gap;
+    let height = panels.iter().map(|p| p.height as i32).max().unwrap_or(0) + 2 * gap;
+    let mut c = Canvas::new(width as u32, height as u32);
+    c.fill_rect(c.bounds(), Color::rgb(0, 128, 128));
+    let mut x = gap;
+    for p in &panels {
+        c.blit_over(x, gap, p);
+        x += p.width as i32 + gap;
     }
     c
 }
@@ -1289,6 +1354,7 @@ pub fn render_popups_text_size(pct: u32) -> Canvas {
                     id: i as u64,
                     label: label.into(),
                     icon: None,
+                    image: false,
                 })
                 .collect();
             let recent = ["👍", "🎉"].into_iter().filter_map(Entry::get).collect();
