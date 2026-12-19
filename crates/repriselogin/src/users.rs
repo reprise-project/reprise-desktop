@@ -39,7 +39,7 @@ pub fn uid_range(login_defs: &str) -> RangeInclusive<u32> {
     min..=max
 }
 
-/// The accounts the login screen lists, sorted by name.
+/// The accounts the login screen lists, sorted by user name.
 pub fn listed(
     entries: Vec<PasswdEntry>,
     shells: &[String],
@@ -103,7 +103,7 @@ impl Source {
         }
     }
 
-    /// The accounts the login screen lists, sorted by name.
+    /// The accounts the login screen lists, sorted by user name.
     pub fn listed(self) -> Vec<PasswdEntry> {
         listed(
             normalize(self.entries),
