@@ -9,6 +9,7 @@ use smithay::{
 };
 
 use crate::compositor::State;
+use crate::window::Window;
 
 /// `BTN_LEFT` from linux/input-event-codes.h.
 const BTN_LEFT: u32 = 0x110;
@@ -34,6 +35,16 @@ fn is_menu(kind: Option<WmWindowType>) -> bool {
                 | WmWindowType::PopupMenu
         )
     )
+}
+
+/// Whether `w` is an open X11 menu: a mapped override-redirect window typed as a menu, or an
+/// untyped one that showed during an X pointer grab.
+pub fn is_open_menu(state: &State, w: &Window) -> bool {
+    w.mapped
+        && w.override_redirect
+        && w.x11().is_some_and(|x| {
+            is_menu(x.window_type()) || state.xwayland.grabbing.contains(&x.window_id())
+        })
 }
 
 /// A point of `area` that no rect of `covered` holds, bottom corners first. Every uncovered region
@@ -90,8 +101,8 @@ pub fn keyboard_move_closes(to_x11: Option<bool>) -> bool {
 }
 
 /// Press once for the open X11 menus at `press_at`, then give the pointer back to what lies under
-/// it. Not while the pointer is grabbed or the screen is locked. A menu is a typed one or an
-/// untyped override-redirect window that showed during an X pointer grab.
+/// it. Not while the pointer is grabbed or the screen is locked. A menu is one [`is_open_menu`]
+/// takes.
 pub fn dismiss(state: &mut State) {
     #[cfg(test)]
     DISMISSES.set(DISMISSES.get() + 1);
@@ -105,8 +116,7 @@ pub fn dismiss(state: &mut State) {
         if w.override_redirect {
             popups.push(x.geometry());
         }
-        let grabbing = state.xwayland.grabbing.contains(&x.window_id());
-        if w.mapped && w.override_redirect && (is_menu(x.window_type()) || grabbing) {
+        if is_open_menu(state, w) {
             menus.push(x.window_id());
             let (ox, oy) = w.surface_origin();
             target = Some((w.wl_surface().clone(), Point::from((ox as f64, oy as f64))));

@@ -108,7 +108,7 @@ pub struct Xwayland {
     /// The X11 menus `menus::dismiss` has pressed for.
     pressed: Vec<X11Window>,
     /// The untyped override-redirect windows that showed while an X client held the pointer
-    /// grab: menus to `menus::dismiss`.
+    /// grab: menus to `menus::is_open_menu`.
     grabbing: Vec<X11Window>,
     /// The wait after a scale change for programs to answer the X sizes it kept (`scale`).
     kept_wait: Option<RegistrationToken>,

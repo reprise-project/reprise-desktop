@@ -134,7 +134,7 @@ impl Proc {
     }
 }
 
-fn pidfd_ino(fd: &OwnedFd) -> u64 {
+pub(crate) fn pidfd_ino(fd: &OwnedFd) -> u64 {
     use std::os::unix::fs::MetadataExt;
     let file = fd.try_clone().map(std::fs::File::from);
     file.and_then(|f| f.metadata()).map_or(0, |m| m.ino())
