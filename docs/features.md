@@ -106,7 +106,7 @@ Features include user switching while locked sessions keep running, resuming an 
 
 Configure multiple monitors (mode, fractional scale from 1 to 4 in 0.25 steps, rotation, position, ICC calibration via `[[outputs]] icc_profile`, and VRR `off`/`on`/`fullscreen`) in Settings > Display. Unconfirmed changes revert automatically.
 
-Reprise saves layouts per connected monitor set and restores them on dock or undock. Press `Super+P` to switch between Extend, Duplicate, Only 1 and Only 2. Windows on a screen that goes move to another one, inside its work area, and come back when the screen does; a maximized window stays maximized and fills whichever screen it is on. Night light follows sunset/sunrise or a schedule and can be paused from the tray displays icon (which also adjusts brightness per display). Convertibles with `iio-sensor-proxy` support `[display] auto_rotate`. Explicit sync is enabled for drivers that need it.
+Reprise saves layouts per connected monitor set and restores them on dock or undock. Press `Super+P` to switch between Extend, Duplicate, Only 1 and Only 2. Windows on a screen that goes move to another one, inside its work area, and come back when the screen does; a maximized window stays maximized and fills whichever screen it is on. Night light follows sunset/sunrise or a schedule and can be paused from the tray displays icon (which also adjusts brightness per display). It warms the monitors only: a Remote Desktop client gets the desktop's own colours. Convertibles with `iio-sensor-proxy` support `[display] auto_rotate`. Explicit sync is enabled for drivers that need it.
 
 ## Input
 
