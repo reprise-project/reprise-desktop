@@ -28,6 +28,69 @@ fn a_thumbnail_fits_the_frame_at_the_windows_scale() {
     assert_eq!(frame_thumb(tiny, (16, 8), 3).device_size(), (48, 24));
 }
 
+#[test]
+fn a_tile_thumbnail_fits_and_centres_in_the_tile_icon_square() {
+    let pic = Canvas::from_pixels(120, 80, vec![0xff00_00ff; 120 * 80]);
+    let one = tile_thumb(&pic, (600, 400), 1);
+    assert_eq!((one.width, one.height, one.scale()), (48, 48, 1));
+    assert_eq!(
+        (
+            one.get(0, 7),
+            one.get(0, 8),
+            one.get(47, 39),
+            one.get(0, 40)
+        ),
+        (0, 0xff00_00ff, 0xff00_00ff, 0)
+    );
+    let two = tile_thumb(&pic, (600, 400), 2);
+    assert_eq!((two.width, two.device_size()), (48, (96, 96)));
+    let tiny = tile_thumb(&Canvas::from_pixels(8, 8, vec![0xff00_ff00; 64]), (8, 8), 1);
+    assert_eq!(
+        (
+            tiny.get(19, 19),
+            tiny.get(20, 20),
+            tiny.get(27, 27),
+            tiny.get(28, 28)
+        ),
+        (0, 0xff00_ff00, 0xff00_ff00, 0),
+        "never past its own size"
+    );
+}
+
+#[test]
+fn a_tile_with_a_thumbnail_draws_it_in_place_of_its_icon() {
+    crate::pins::fonts();
+    let theme = Theme::default();
+    let (text, px) = (TextRenderer::load(&theme.fonts), theme.fonts.size_px);
+    let (icon, picture) = (Color::rgb(200, 0, 0), 0xff20_6040);
+    let pic = Canvas::from_pixels(60, 40, vec![picture; 60 * 40]);
+    let mut got = Vec::new();
+    for s in [1, 2] {
+        let mut sv = view(2);
+        sv.mode = Mode::Tiles;
+        for e in &mut sv.entries {
+            e.icon48 = Some(std::rc::Rc::new(square(48, icon)));
+        }
+        sv.entries[1].tile = Some(std::rc::Rc::new(tile_thumb(&pic, (60, 40), 1)));
+        let r = Rect::new(0, 0, 500, 120);
+        let lay = layout(&sv, r, &ControlMetrics::CLASSIC);
+        let mut c = Canvas::new((r.width * s) as u32, (r.height * s) as u32);
+        let p = classic_paint(&theme.colors, s);
+        draw(&mut c, &text, &p, &sv, &lay, None, px * s as u32);
+        let count = |px: u32| c.pixels.iter().filter(|&&p| p == px).count();
+        if s == 1 {
+            assert_eq!(
+                count(icon.argb()),
+                48 * 48,
+                "only the first tile wears its icon"
+            );
+            assert_eq!(count(picture), 48 * 32, "the second its thumbnail");
+        }
+        got.push((format!("@{s}"), fnv(&c)));
+    }
+    crate::pins::check("shellview/tile_thumbnail", &got);
+}
+
 pub(crate) fn rend() -> (TextRenderer, u32) {
     (
         TextRenderer::load(&FontConfig::default()),

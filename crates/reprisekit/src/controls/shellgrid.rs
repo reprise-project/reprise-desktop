@@ -230,11 +230,12 @@ pub(crate) fn thumb_lines(
     iconview::wrap_label(text, name, u.len(THUMB_FRAME) * s, px)
 }
 
-/// The icon `mode` draws for `e`, faded to half (a copy) when the entry is cut or hidden. Thumbnails
-/// without a picture draw `thumb_icon`, else the 32 px icon.
+/// The icon `mode` draws for `e`, faded to half (a copy) when the entry is cut or hidden. Tiles
+/// draw the file's thumbnail where it has one; Thumbnails without a picture draw `thumb_icon`,
+/// else the 32 px icon.
 pub(crate) fn entry_icon(e: &Entry, mode: Mode) -> Option<Cow<'_, Canvas>> {
     let icon = match mode {
-        Mode::Tiles => e.icon48.as_deref(),
+        Mode::Tiles => e.tile.as_deref().or(e.icon48.as_deref()),
         Mode::Icons => e.icon32.as_deref(),
         Mode::Thumbnails => (e.thumb.as_deref())
             .or(e.thumb_icon.as_deref())
