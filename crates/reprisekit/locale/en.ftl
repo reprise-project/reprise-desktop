@@ -506,6 +506,7 @@ welcome-text-size = &Text size:
 welcome-look-title = Light or dark
 welcome-look-subtitle = And how large Reprise draws its text.
 welcome-ready-title = Reprise is ready
+welcome-ready-subtitle = A few keys worth knowing.
 welcome-skip = S&kip
 
 ## addressbar
