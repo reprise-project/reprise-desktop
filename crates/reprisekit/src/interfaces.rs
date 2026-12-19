@@ -476,7 +476,8 @@ pub fn draw_overview(
 }
 
 /// The overview's desktops `row` (device pixels) into a clear `canvas` over its area, each desktop
-/// a cell with its [`overview::draw_map`] of `screen`, `current` selected and `hot` lit.
+/// a cell with its [`overview::draw_map`] of `screen`, `current` selected, `hot` lit and `focus`,
+/// the one the keys are on, ringed.
 #[expect(clippy::too_many_arguments)]
 pub fn draw_overview_desktops(
     canvas: &mut Canvas,
@@ -487,6 +488,7 @@ pub fn draw_overview_desktops(
     screen: Rect,
     current: usize,
     hot: Option<usize>,
+    focus: Option<usize>,
 ) {
     let cells: Vec<overview::Cell> = (desks.iter().zip(&row.pictures))
         .map(|(d, &p)| overview::Cell {
@@ -497,8 +499,13 @@ pub fn draw_overview_desktops(
         })
         .collect();
     draw_overview(canvas, theme, text, row, &cells, current, hot);
+    let s = row.scale.max(1);
     for (d, &p) in desks.iter().zip(&row.pictures) {
-        overview::draw_map(canvas, &theme.colors, p, screen, d, row.scale.max(1));
+        overview::draw_map(canvas, &theme.colors, p, screen, d, s);
+    }
+    if let Some(&cell) = focus.and_then(|f| row.cells.get(f)) {
+        let ring = cell.inset(overview::DESK_RING * s);
+        look::widgets::draw_focus_ring(canvas, &theme.paint(), ring, theme.colors.hilight_text);
     }
 }
 
@@ -739,7 +746,7 @@ mod tests {
                 let text = TextRenderer::load(&theme.fonts);
                 let row = desktops_row(3, area, theme_for(i).line_growth()).scaled(s);
                 let mut c = Canvas::new((area.width * s) as u32, (area.height * s) as u32);
-                draw_overview_desktops(&mut c, &theme, &text, &row, &desks, area, 1, Some(2));
+                draw_overview_desktops(&mut c, &theme, &text, &row, &desks, area, 1, Some(2), None);
                 let edge =
                     |k: usize| c.get(row.cells[k].x, row.cells[k].y + row.cells[k].height / 2);
                 assert_ne!(edge(1), edge(0), "{i:?}@{s}: the current desktop is marked");
@@ -757,6 +764,62 @@ mod tests {
             }
         }
         crate::pins::check("interfaces/overview_desktops", &got);
+    }
+
+    #[test]
+    fn the_overview_desktops_row_rings_the_desktop_the_keys_are_on() {
+        use crate::overview::{DESK_RING, Desk, desktops_row};
+        let area = Rect::new(0, 0, 640, 360);
+        let desks: Vec<Desk> = ["Desktop 1", "Mail", "Desktop 3"]
+            .iter()
+            .map(|name| Desk {
+                name,
+                windows: &[],
+                live: &[],
+                icons: &[],
+                wallpaper: None,
+            })
+            .collect();
+        let mut got = Vec::new();
+        for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
+            for s in [1, 2] {
+                let theme = theme_for(i).scaled(s);
+                let text = TextRenderer::load(&theme.fonts);
+                let row = desktops_row(3, area, theme_for(i).line_growth()).scaled(s);
+                let draw = |focus| {
+                    let mut c = Canvas::new((area.width * s) as u32, (area.height * s) as u32);
+                    draw_overview_desktops(
+                        &mut c, &theme, &text, &row, &desks, area, 1, None, focus,
+                    );
+                    c
+                };
+                let plain = draw(None);
+                for f in [0, 1] {
+                    let ringed = draw(Some(f));
+                    let ring = row.cells[f].inset(DESK_RING * s);
+                    let band = ring.inset(s);
+                    let mut changed = 0;
+                    for y in 0..plain.height as i32 {
+                        for x in 0..plain.width as i32 {
+                            if plain.get(x, y) == ringed.get(x, y) {
+                                continue;
+                            }
+                            assert!(
+                                ring.contains(x, y) && !band.contains(x, y),
+                                "{i:?}@{s}: desktop {f}'s ring alone changes, not ({x}, {y})"
+                            );
+                            assert_eq!(ringed.get(x, y), theme.colors.hilight_text.argb());
+                            changed += 1;
+                        }
+                    }
+                    assert!(changed > ring.width, "{i:?}@{s}: desktop {f} is ringed");
+                    if f == 0 {
+                        got.push((format!("{i:?}@{s}"), crate::pins::fnv(&ringed)));
+                    }
+                }
+            }
+        }
+        crate::pins::check("interfaces/overview_desktops_ring", &got);
     }
 
     #[test]
@@ -787,7 +850,7 @@ mod tests {
                 let text = TextRenderer::load(&theme.fonts);
                 let row = desktops_row(2, area, theme_for(i).line_growth()).scaled(s);
                 let mut c = Canvas::new((area.width * s) as u32, (area.height * s) as u32);
-                draw_overview_desktops(&mut c, &theme, &text, &row, &desks, area, 1, None);
+                draw_overview_desktops(&mut c, &theme, &text, &row, &desks, area, 1, None, None);
                 let q = row.pictures[1];
                 let back = theme.colors.background.argb();
                 let top = map_box(q, area, mail[1], s);
@@ -839,7 +902,7 @@ mod tests {
                     },
                 ];
                 let mut c = Canvas::new((area.width * s) as u32, (area.height * s) as u32);
-                draw_overview_desktops(&mut c, &theme, &text, &row, &desks, area, 1, None);
+                draw_overview_desktops(&mut c, &theme, &text, &row, &desks, area, 1, None, None);
                 let low = q.bottom() - 1;
                 assert_eq!(
                     c.get(q.x, low),
@@ -904,7 +967,7 @@ mod tests {
                     },
                 ];
                 let mut c = Canvas::new((area.width * s) as u32, (area.height * s) as u32);
-                draw_overview_desktops(&mut c, &theme, &text, &row, &desks, area, 1, None);
+                draw_overview_desktops(&mut c, &theme, &text, &row, &desks, area, 1, None, None);
                 let q = row.pictures[1];
                 let big = map_box(q, area, mail[0], s);
                 let least = MAP_ICON_LEAST * s;

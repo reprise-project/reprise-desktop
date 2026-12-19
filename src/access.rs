@@ -780,9 +780,10 @@ fn uncover(state: &mut State, surface: Surface, act: Act, at: (f64, f64)) -> Opt
     Some(hit)
 }
 
-/// A reader's focus on a switcher, overview or launcher row, whose click switches or launches, or
-/// on a desktop icon, whose click may open it: the row or icon takes the selection (the desktop
-/// the keyboard) and nothing else happens. False for any other `hit`.
+/// A reader's focus on a switcher, overview or launcher row or an overview desktop, whose click
+/// switches or launches, or on a desktop icon, whose click may open it: the row, desktop or icon
+/// takes the selection (the desktop the keyboard) and nothing else happens. False for any other
+/// `hit`.
 fn select(state: &mut State, hit: &Hit) -> bool {
     match *hit {
         Hit::Desktop { index: Some(i) } => {
@@ -793,6 +794,9 @@ fn select(state: &mut State, hit: &Hit) -> bool {
         Hit::Overview {
             spot: Some(reprisekit::overview::Spot::Window(i)),
         } => state.overview_select(i),
+        Hit::Overview {
+            spot: Some(reprisekit::overview::Spot::Desktop(n)),
+        } => state.overview_select_desk(n),
         Hit::Launcher {
             hit: reprisekit::controls::launcher::Hit::Row(p),
         } => state.launcher_highlight(p),

@@ -125,7 +125,7 @@ pub fn render_snap_layouts() -> Canvas {
     c
 }
 
-/// The window overview over a dimmed desktop in each look: the desktops row (the first desktop over its wallpaper, the second current with its top window a live picture, the third hot, outlines carrying their icons) over five windows, the second selected, the fourth hot, the third without a picture.
+/// The window overview over a dimmed desktop in each look: the desktops row (the first desktop over its wallpaper, the second current with its top window a live picture, the third hot, the fourth ringed for the keys, outlines carrying their icons) over five windows, the second selected, the fourth hot, the third without a picture.
 pub fn render_overview() -> Canvas {
     use reprisekit::overview::{self, OverviewLayout};
     let (w, h) = (960, 540);
@@ -210,6 +210,7 @@ pub fn render_overview() -> Canvas {
             area,
             1,
             Some(2),
+            Some(3),
         );
         interfaces::draw_overview(&mut layer, &theme, &text, &l, &cells, 1, Some(3));
         for r in pictures.iter().flatten() {
