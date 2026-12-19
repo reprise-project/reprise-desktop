@@ -215,7 +215,7 @@ impl WelcomeApp {
             w.picks = self.wanted;
             w.set_sample(settings::sample(&self.text, &w.picks));
             w.keys = settings::ready_keys(&self.text);
-            w.go(w.page, &ctx.text, &ctx.forms());
+            w.lay_out_again(&ctx.text, &ctx.forms());
         }
     }
 
@@ -326,7 +326,7 @@ impl WelcomeApp {
             if let Some(w) = &mut self.welcome {
                 w.picks.dark = self.wanted.dark;
                 w.set_sample(settings::sample(&self.text, &w.picks));
-                w.go(w.page, &ctx.text, &forms);
+                w.lay_out_again(&ctx.text, &forms);
             }
         }
         let links = self.shown_links();
@@ -707,6 +707,21 @@ mod tests {
         assert!(w.picks.dark, "Dark ticks once the session is dark");
         assert!(sample_dark(w), "and the sample turns dark");
         assert!(app.wanted.dark, "the picks read dark too");
+    }
+
+    #[test]
+    fn the_session_turning_dark_after_a_pick_keeps_the_focus_on_the_picked_radio() {
+        let config = scratch("dark-focus").join("config.toml");
+        repriseapp::set_session_dark(false);
+        let mut app = WelcomeApp::new(config, home());
+        let ctx = test_ctx(100);
+        let w = app.welcome(&ctx);
+        w.go(welcome::Page::Look, &ctx.text, &ctx.forms());
+        w.wizard.form.focus_id("dark");
+        repriseapp::set_session_dark(true);
+        let form = &app.welcome(&ctx).wizard.form;
+        let focused = form.focus().map(|i| form.items[i].id);
+        assert_eq!(focused, Some("dark"), "the focus stays on Dark");
     }
 
     #[test]

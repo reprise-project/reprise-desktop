@@ -304,12 +304,18 @@ impl Welcome {
         }
         self.links = links;
         if self.page == Page::Ready {
-            let form = &self.wizard.form;
-            let focused = form.focus().map(|i| form.items[i].id);
-            self.go(Page::Ready, text, forms);
-            if let Some(id) = focused.filter(|id| self.wizard.form.item(id).is_some()) {
-                self.wizard.form.focus_id(id);
-            }
+            self.lay_out_again(text, forms);
+        }
+    }
+
+    /// Builds the shown page again from the picks; the focus stays on a control that is still
+    /// there.
+    pub fn lay_out_again(&mut self, text: &TextRenderer, forms: &Theme) {
+        let form = &self.wizard.form;
+        let focused = form.focus().map(|i| form.items[i].id);
+        self.go(self.page, text, forms);
+        if let Some(id) = focused.filter(|id| self.wizard.form.item(id).is_some()) {
+            self.wizard.form.focus_id(id);
         }
     }
 
@@ -319,16 +325,7 @@ impl Welcome {
             self.wizard.arrange(&forms.paint());
         }
         if self.wizard.form.units() != forms.text {
-            let focus = self
-                .wizard
-                .form
-                .focus()
-                .and_then(|f| self.wizard.form.items.get(f));
-            let focus = focus.map(|i| i.id);
-            self.go(self.page, text, forms);
-            if let Some(id) = focus {
-                self.wizard.form.focus_id(id);
-            }
+            self.lay_out_again(text, forms);
         }
     }
 
