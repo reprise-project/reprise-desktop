@@ -180,6 +180,9 @@ pub struct Display {
     client: ClientLayout,
     /// The size the client asked for on activation.
     client_size: Option<DesktopSize>,
+    /// The size its Client Core Data asks for, kept by [`Display::offer_whole`]: the screens' size
+    /// should this viewer come to own a lock-mode run.
+    asked: Arc<Mutex<Option<DesktopSize>>>,
     console: Console,
     /// Its place in the console's run, from the first activation on.
     joined: Option<Joined>,
@@ -223,6 +226,7 @@ impl Display {
             ending: connection.ending,
             client: connection.client,
             client_size: None,
+            asked: Arc::default(),
             console: connection.console,
             joined: None,
             layouts,
@@ -234,17 +238,21 @@ impl Display {
     /// The offer to a client whose monitors span no desktop: the size it asked for in lock mode,
     /// whose screens are made at that size, else the size last told.
     pub fn offer_whole(&self) -> impl Fn(DesktopSize) -> DesktopSize + Send + 'static {
-        let (told, console, replaces) = (
+        let (told, console, replaces, kept) = (
             self.told.clone(),
             self.console.clone(),
             self.ending.replaces(),
+            self.asked.clone(),
         );
-        move |asked| match console.would_own(replaces) {
-            true => {
-                told.offered(asked);
-                asked
+        move |asked| {
+            *kept.lock().unwrap() = Some(asked);
+            match console.would_own(replaces) {
+                true => {
+                    told.offered(asked);
+                    asked
+                }
+                false => told.get(),
             }
-            false => told.get(),
         }
     }
 
@@ -252,7 +260,8 @@ impl Display {
     /// the console. The run's owner publishes the client's monitors and Display Control layouts.
     fn join(&mut self) -> bool {
         if self.joined.is_none() {
-            let size = self.client_size.unwrap_or_else(|| self.told.get());
+            let asked = *self.asked.lock().unwrap();
+            let size = (asked.or(self.client_size)).unwrap_or_else(|| self.told.get());
             let monitors = self.client.console_layout(size);
             let joined = match self.ending.taken_over() {
                 Some(place) => {
