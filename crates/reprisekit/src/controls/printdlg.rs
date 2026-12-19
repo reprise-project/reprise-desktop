@@ -40,17 +40,48 @@ impl Dest {
     }
 }
 
-/// Why no printer can be picked.
+/// Why the list holds no printer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NoDest {
-    /// The host is still asking for the printers.
-    Looking,
-    /// The print service did not answer.
+    /// The print service could not be reached.
     NotRunning,
     /// It answered with no printers.
     NoneInstalled,
-    /// It answered with an error or a reply that does not read.
+    /// It was reached but did not list the printers: an error, a timeout or a reply that does
+    /// not read.
     Unlisted,
+}
+
+impl NoDest {
+    pub fn text(self) -> String {
+        match self {
+            NoDest::NotRunning => tr!("printdlg-not-running"),
+            NoDest::NoneInstalled => tr!("printdlg-none-installed"),
+            NoDest::Unlisted => tr!("printdlg-unlisted"),
+        }
+    }
+}
+
+/// The Name box's rows, never empty.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Dests(Vec<Dest>);
+
+impl Dests {
+    pub fn new(first: Dest) -> Dests {
+        Dests(vec![first])
+    }
+
+    pub fn push(&mut self, d: Dest) {
+        self.0.push(d);
+    }
+}
+
+impl std::ops::Deref for Dests {
+    type Target = [Dest];
+
+    fn deref(&self) -> &[Dest] {
+        &self.0
+    }
 }
 
 /// The pages to print, counted from 1.
@@ -107,23 +138,20 @@ const PRINTER_ROWS: usize = 6;
 const BUTTONS_Y: i32 = 230;
 pub const MAX_COPIES: i32 = 999;
 
-/// The dialog's form: `dests` in the Name box with `at` picked (or why there are none), and a
-/// document of `pages` pages. Pages and its boxes are greyed for a one-page document.
-pub fn form(dests: Result<&[Dest], NoDest>, at: usize, pages: u32) -> Form {
+/// The dialog's form: `dests` in the Name box with `at` picked, or greyed while the host still
+/// looks for them (`None`), and a document of `pages` pages. Pages and its boxes are greyed for a
+/// one-page document.
+pub fn form(dests: Option<&Dests>, at: usize, pages: u32) -> Form {
     let pages = pages.max(1);
     let names: Vec<String> = match dests {
-        Ok(d) if !d.is_empty() => d.iter().map(|d| d.name.clone()).collect(),
-        Ok(_) => vec![tr!("printdlg-none-installed")],
-        Err(NoDest::Looking) => vec![tr!("printdlg-looking")],
-        Err(NoDest::NoneInstalled) => vec![tr!("printdlg-none-installed")],
-        Err(NoDest::NotRunning) => vec![tr!("printdlg-not-running")],
-        Err(NoDest::Unlisted) => vec![tr!("printdlg-unlisted")],
+        Some(d) => d.iter().map(|d| d.name.clone()).collect(),
+        None => vec![tr!("printdlg-looking")],
     };
-    let live = matches!(dests, Ok(d) if !d.is_empty());
+    let live = dests.is_some();
     let names: Vec<&str> = names.iter().map(String::as_str).collect();
     let mut printer = Item::combo(PRINTER, VALUE_X, 26, VALUE_W, &names, PRINTER_ROWS);
     if let Control::Combo(c) = &mut printer.control {
-        c.selected = if live { at.min(names.len() - 1) } else { 0 };
+        c.selected = at.min(names.len() - 1);
         c.enabled = live;
     }
     let row = |id, y, label: String| Item::label_at(id, LABEL_X, y, VALUE_X - LABEL_X - 4, &label);
@@ -193,16 +221,11 @@ pub fn form(dests: Result<&[Dest], NoDest>, at: usize, pages: u32) -> Form {
     ])
     .set_in(DialogFont::ShellDlg)
     .labels_at_ink();
-    if let Ok(d) = dests {
-        follow(&mut f, d);
-    }
     // While it looks, the focus stays on the first stop (All), so Enter asks greyed Print, which
-    // the host holds until the printers are listed; Cancel takes it only once there is nothing to
-    // print on.
-    match dests {
-        _ if live => f.focus_id(PRINTER),
-        Err(NoDest::Looking) => {}
-        _ => f.focus_id(CANCEL),
+    // the host holds until the printers are listed.
+    if let Some(d) = dests {
+        follow(&mut f, d);
+        f.focus_id(PRINTER);
     }
     f
 }
