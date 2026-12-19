@@ -148,30 +148,13 @@ fn id_words(id: &DesktopId) -> &str {
 }
 
 /// The second line of each of `found`'s rows: an entry sharing its name with another found one
-/// shows its `GenericName` or `Comment` ([`EntryFile::subtitle`]), or its desktop file id when it
-/// has neither or another such entry shows the same line; the rest show none.
-pub(crate) fn told_apart(
-    found: &[usize],
-    apps: &[AppEntry],
-    files: &HashMap<DesktopId, EntryFile>,
-) -> Vec<String> {
-    let shared = |i: usize| {
-        found
-            .iter()
-            .any(|&j| j != i && apps[j].name == apps[i].name)
-    };
-    let subtitle = |i: usize| files.get(&apps[i].id)?.subtitle.as_deref();
+/// shows its desktop file id, as Choose Program does; the rest show none.
+pub(crate) fn told_apart(found: &[usize], apps: &[AppEntry]) -> Vec<String> {
+    let shared = |i: usize| (found.iter()).any(|&j| j != i && apps[j].name == apps[i].name);
     (found.iter())
-        .map(|&i| {
-            if !shared(i) {
-                return String::new();
-            }
-            let twin =
-                |j: usize| j != i && apps[j].name == apps[i].name && subtitle(j) == subtitle(i);
-            match subtitle(i) {
-                Some(line) if !found.iter().any(|&j| twin(j)) => line.to_owned(),
-                _ => apps[i].id.stem().to_owned(),
-            }
+        .map(|&i| match shared(i) {
+            true => apps[i].id.stem().to_owned(),
+            false => String::new(),
         })
         .collect()
 }
