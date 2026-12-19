@@ -9,7 +9,10 @@ pub enum PendingAction {
     Quit,
     New,
     Open,
+    /// A file dropped on the window, opened as `Missing::New` does.
     OpenFile(PathBuf),
+    /// A file picked from the File menu's recent files.
+    OpenRecent(PathBuf),
     /// A name picked in the Open dialog, with the encoding picked there (`None` detects it).
     Pick(PathBuf, Option<Encoding>),
     /// The undecodable file's Yes, with its lossy copy and the recovery file it came from.

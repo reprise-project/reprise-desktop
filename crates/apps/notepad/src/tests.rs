@@ -83,7 +83,7 @@ fn label_at(t: usize, r: usize) -> String {
 fn menu_constants_point_at_their_rows() {
     assert_eq!(label_at(title::FILE, row::NEW), "New");
     assert_eq!(label_at(title::FILE, row::SAVE), "Save");
-    assert_eq!(label_at(title::FILE, row::EXIT), "Exit");
+    assert_eq!(label_at(title::FILE, row::RECENT), "Exit");
     assert_eq!(label_at(title::FILE, row::PAGE_SETUP), "Page Setup...");
     assert_eq!(label_at(title::FILE, row::PREVIEW), "Print Preview...");
     assert_eq!(label_at(title::FILE, row::PRINT), "Print...");
@@ -1920,9 +1920,29 @@ fn a_paste_under_save_changes_for_open_survives_no_and_open_waits() {
 }
 
 #[test]
+fn a_recent_file_in_the_file_menu_opens_above_exit() {
+    let dir = tempfile::tempdir().unwrap();
+    let letter = dir.path().join("letter.txt");
+    std::fs::write(&letter, "Dear Sir").unwrap();
+    let mut np = Notepad::new(None);
+    np.recent = Recent::at(DESKTOP, Some(dir.path().join("recently-used.xbel")));
+    np.recent.record(&letter);
+    np.recent.settle();
+    np.sync_menus();
+    assert_eq!(
+        label_of(&np.bar.menus[title::FILE][row::RECENT]),
+        "1 letter.txt"
+    );
+    let exit = np.menu_files.exit_row();
+    assert_eq!(label_of(&np.bar.menus[title::FILE][exit]), "Exit");
+    np.command(title::FILE, row::RECENT, &test_ctx());
+    assert_eq!(np.edit.text(), "Dear Sir");
+}
+
+#[test]
 fn a_paste_under_save_changes_for_exit_survives_no_and_exit_waits() {
     let mut np = unsaved_mine();
-    np.command(title::FILE, row::EXIT, &test_ctx());
+    np.command(title::FILE, np.menu_files.exit_row(), &test_ctx());
     assert!(!paste_under_savechanges_then_no(&mut np).quit, "Exit waits");
     assert!(np.answer_box(Some(1)).quit, "the second No exits");
 }

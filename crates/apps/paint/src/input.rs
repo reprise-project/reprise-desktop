@@ -70,7 +70,11 @@ impl Paint {
                 self.hold_scroll(ctx);
                 Reply::redraw()
             }
-            Event::Blink | Event::Focus(_) => Reply::redraw(),
+            Event::Focus(true) => {
+                self.recent.reread();
+                Reply::redraw()
+            }
+            Event::Blink => Reply::redraw(),
             _ => Reply::none(),
         }
     }

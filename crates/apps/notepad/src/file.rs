@@ -857,6 +857,10 @@ impl Notepad {
                 self.open_file(path, None, crate::opening::Missing::New);
                 Reply::redraw_all()
             }
+            PendingAction::OpenRecent(path) => {
+                self.open_file(path, None, crate::opening::Missing::Fails);
+                Reply::redraw_all()
+            }
             PendingAction::Pick(path, read_as) => self.open_picked(path, read_as),
             PendingAction::Lossy(text, recovered) => {
                 self.show_lossy(&text);
@@ -895,7 +899,10 @@ impl Notepad {
                 // An open discards the text once a file opens: a Cancel or a failure keeps it.
                 match &action {
                     Some(
-                        PendingAction::Open | PendingAction::OpenFile(_) | PendingAction::Pick(..),
+                        PendingAction::Open
+                        | PendingAction::OpenFile(_)
+                        | PendingAction::OpenRecent(_)
+                        | PendingAction::Pick(..),
                     ) => {
                         self.discarding = Some(asked);
                     }

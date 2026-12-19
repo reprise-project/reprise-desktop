@@ -44,6 +44,13 @@ impl MenuTree {
         self.children.push(Some(child));
     }
 
+    /// Rows `range` replaced by `items`, none of which opens a submenu.
+    pub fn splice(&mut self, range: std::ops::Range<usize>, items: Vec<MenuItem>) {
+        self.children
+            .splice(range.clone(), items.iter().map(|_| None));
+        self.items.splice(range, items);
+    }
+
     pub fn items(&self) -> &[MenuItem] {
         &self.items
     }

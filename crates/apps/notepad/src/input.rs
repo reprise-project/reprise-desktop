@@ -407,6 +407,7 @@ impl Notepad {
             }
             Event::Focus(true) => {
                 self.focused = true;
+                self.recent.reread();
                 Reply::redraw()
             }
             Event::Blink if !self.focused => Reply::none(),
