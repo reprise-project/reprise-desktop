@@ -44,10 +44,15 @@ const MARGIN: i32 = 6;
 const PAD: i32 = 7;
 const BUTTON_W: i32 = 75;
 const GAP: i32 = 6;
-/// The Services page's filter row above its list: the label's least width, the field's.
+/// The Services page's filter row above its list: the label's least width, the field's width
+/// and the least it narrows to on a narrow page, the gap before the failed-only check box, and
+/// the line that check box takes under the field when the row still does not fit.
 const FILTER_H: i32 = 21;
 const FILTER_LABEL_W: i32 = 40;
 const FILTER_W: i32 = 200;
+const FILTER_MIN_W: i32 = 120;
+const FILTER_CHECK_GAP: i32 = 12;
+const FILTER_CHECK_LINE: i32 = 19;
 /// Where the Networking page's check boxes start along its bottom row.
 const NET_CHECKS: [i32; 3] = [0, 130, 260];
 
@@ -112,16 +117,27 @@ pub fn layout(t: &TaskMgr, ctx: &Ctx) -> Layout {
         inner.width,
         (buttons_y - PAD - inner.y).max(1),
     );
-    let filter_h = ctx.theme.text.len(FILTER_H) + GAP;
-    let under_row = Rect::new(
-        list_area.x,
-        list_area.y + filter_h,
-        list_area.width,
-        (list_area.height - filter_h).max(1),
+    let under = |h: i32| {
+        let h = ctx.theme.text.len(h) + GAP;
+        Rect::new(
+            list_area.x,
+            list_area.y + h,
+            list_area.width,
+            (list_area.height - h).max(1),
+        )
+    };
+    let under_row = under(FILTER_H);
+    let filter = FilterRow::new(
+        ctx.theme.text.within_rect(inner),
+        &tr!("svc-filter"),
+        &tr!("svc-failed-only"),
+        ctx,
     );
+    let svc_list = under(filter.height);
     let list = match t.page() {
         Page::Performance => None,
-        Page::Services | Page::Applications => Some(under_row),
+        Page::Applications => Some(under_row),
+        Page::Services => Some(svc_list),
         Page::Processes | Page::Users | Page::Networking => Some(list_area),
     };
     let perf = (t.page() == Page::Performance).then(|| perf::measured(t, ctx, inner));
@@ -133,7 +149,7 @@ pub fn layout(t: &TaskMgr, ctx: &Ctx) -> Layout {
         list,
         list_area,
         apps_list: under_row,
-        svc_list: under_row,
+        svc_list,
         buttons_y,
         inner,
         perf,
@@ -141,24 +157,70 @@ pub fn layout(t: &TaskMgr, ctx: &Ctx) -> Layout {
     }
 }
 
-/// The Services filter row at the top of `inner` (100% px): `label`, the field holding
-/// `filter` and the failed-only check box. The label is [`FILTER_LABEL_W`] wide, or its text's
-/// advance and 2 px, so the field 2 px after it keeps the form's text gap clear of the text.
-pub(crate) fn filter_row(inner: Rect, label: &str, filter: &str, ctx: &Ctx) -> [Item; 3] {
-    let (shown, _) = reprisekit::text::split_mnemonic(label);
-    let advance = (ctx.text.lang_of(label)).measure(&shown, false, ctx.theme.fonts.size_px);
-    let label_w = FILTER_LABEL_W.max(ctx.theme.text.design(advance) + 2);
-    let field = Rect::new(inner.x + label_w + 2, inner.y, FILTER_W, FILTER_H);
-    [
-        Item::label_at(FILTER_LABEL, inner.x, inner.y + 4, label_w, label),
-        Item::edit(FILTER, field, filter, true),
-        Item::check(
-            FAILED,
-            field.right() + 12,
-            inner.y + 4,
-            &tr!("svc-failed-only"),
-        ),
-    ]
+/// Where the Services filter row's label, field and failed-only check box sit at the top of
+/// `inner` (100% px). The label is [`FILTER_LABEL_W`] wide, or its text's advance and 2 px, so
+/// the field 2 px after it keeps the form's text gap clear of the text. When the check box's
+/// label would run past `inner`, the field narrows to [`FILTER_MIN_W`], and below that the check
+/// box takes its own line under the field.
+pub(crate) struct FilterRow {
+    pub label_w: i32,
+    pub field: Rect,
+    pub check: (i32, i32),
+    /// The 100% px the row takes above the list.
+    pub height: i32,
+}
+
+impl FilterRow {
+    pub fn new(inner: Rect, label: &str, check: &str, ctx: &Ctx) -> FilterRow {
+        let u = ctx.theme.text;
+        let advance = |s: &str| {
+            let (shown, _) = reprisekit::text::split_mnemonic(s);
+            u.design((ctx.text.lang_of(s)).measure(&shown, false, ctx.theme.fonts.size_px))
+        };
+        let label_w = FILTER_LABEL_W.max(advance(label) + 2);
+        let x = inner.x + label_w + 2;
+        let check_w = ctx.theme.look.controls_at_100().check_label + advance(check);
+        let room = inner.right() - x - FILTER_CHECK_GAP - check_w;
+        if room >= FILTER_MIN_W {
+            let field = Rect::new(x, inner.y, FILTER_W.min(room), FILTER_H);
+            return FilterRow {
+                label_w,
+                field,
+                check: (field.right() + FILTER_CHECK_GAP, inner.y + 4),
+                height: FILTER_H,
+            };
+        }
+        let field = Rect::new(x, inner.y, FILTER_W.min(inner.right() - x), FILTER_H);
+        FilterRow {
+            label_w,
+            field,
+            check: (
+                x.min(inner.right() - check_w).max(inner.x),
+                field.bottom() + 4,
+            ),
+            height: FILTER_H + FILTER_CHECK_LINE,
+        }
+    }
+
+    /// The row's items, the field holding `filter`.
+    pub fn items(&self, inner: Rect, label: &str, check: &str, filter: &str) -> [Item; 3] {
+        [
+            Item::label_at(FILTER_LABEL, inner.x, inner.y + 4, self.label_w, label),
+            Item::edit(FILTER, self.field, filter, true),
+            Item::check(FAILED, self.check.0, self.check.1, check),
+        ]
+    }
+}
+
+/// The Services filter row at the top of `inner` (100% px), laid out by [`FilterRow`].
+pub(crate) fn filter_row(
+    inner: Rect,
+    label: &str,
+    check: &str,
+    filter: &str,
+    ctx: &Ctx,
+) -> [Item; 3] {
+    FilterRow::new(inner, label, check, ctx).items(inner, label, check, filter)
 }
 
 fn build_form(t: &TaskMgr, lay: &Layout, ctx: &Ctx) -> Form {
@@ -220,7 +282,8 @@ fn build_form(t: &TaskMgr, lay: &Layout, ctx: &Ctx) -> Form {
                 let x = inner.right() - (3 - i) * BUTTON_W - (2 - i) * GAP;
                 Item::button_at(id, x, by, BUTTON_W, label, true)
             };
-            let mut items = Vec::from(filter_row(inner, &tr!("svc-filter"), &t.svc.filter, ctx));
+            let (label, check) = (tr!("svc-filter"), tr!("svc-failed-only"));
+            let mut items = Vec::from(filter_row(inner, &label, &check, &t.svc.filter, ctx));
             items.extend([
                 Item::check(SYSTEM, inner.x, by + 5, &tr!("system-services")),
                 button(START, 0, &tr!("start")),

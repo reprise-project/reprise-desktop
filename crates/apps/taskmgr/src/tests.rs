@@ -2777,7 +2777,16 @@ fn the_services_filter_label_holds_its_text_and_the_field_follows_it_in_every_in
         let (p, px) = (ctx.theme.paint(), ctx.theme.fonts.size_px);
         let english = tr!("svc-filter");
         for label in [english.clone(), format!("{english} {english}")] {
-            let f = Form::new(pages::filter_row(Rect::new(0, 0, 420, 40), &label, "", &ctx).into());
+            let f = Form::new(
+                pages::filter_row(
+                    Rect::new(0, 0, 420, 40),
+                    &label,
+                    &tr!("svc-failed-only"),
+                    "",
+                    &ctx,
+                )
+                .into(),
+            );
             let mut c = Canvas::new(440, 40);
             reprisekit::controls::form::draw(&mut c, &ctx.text, &p, &f, false, px);
             let (shown, _) = reprisekit::text::split_mnemonic(&label);
@@ -2800,6 +2809,63 @@ fn the_services_filter_label_holds_its_text_and_the_field_follows_it_in_every_in
                 );
             }
         }
+    }
+}
+
+/// Check box labels two and three times as long stand in for a longer translation.
+#[test]
+fn the_services_filter_row_stays_inside_the_page_at_the_least_size_in_every_interface() {
+    reprisekit::pins::fonts();
+    for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
+        let mut ctx = themed_ctx(reprisekit::interfaces::theme_for(i)).with_size(pages::MIN);
+        let mut t = loaded(&mut ctx);
+        open(&mut t, &mut ctx, Page::Services);
+        let lay = pages::layout(&t, &ctx);
+        let inner = ctx.theme.text.within_rect(lay.inner);
+        let (p, px) = (ctx.theme.paint(), ctx.theme.fonts.size_px);
+        let (label, english) = (tr!("svc-filter"), tr!("svc-failed-only"));
+        let longer = [
+            english.clone(),
+            format!("{english} {english}"),
+            format!("{english} {english} {english}"),
+        ];
+        for (k, check) in longer.iter().enumerate() {
+            let row = pages::FilterRow::new(inner, &label, check, &ctx);
+            let f = Form::new(row.items(inner, &label, check, "").into());
+            let mut c = Canvas::new(pages::MIN.0 as u32, pages::MIN.1 as u32);
+            reprisekit::controls::form::draw(&mut c, &ctx.text, &p, &f, false, px);
+            let inked = (0..c.height as i32)
+                .flat_map(|y| (0..c.width as i32).map(move |x| (x, y)))
+                .filter(|&(x, y)| c.get(x, y) >> 24 != 0);
+            for (x, y) in inked {
+                assert!(
+                    x < inner.right() && y < inner.y + row.height,
+                    "{i:?} {check:?}: ink at ({x}, {y}) inside the page's {inner:?} above the list"
+                );
+            }
+            let field = f.rect(pages::FILTER).expect("the filter field");
+            let boxed = f.rect(pages::FAILED).expect("the failed-only check box");
+            let one_line = boxed.y < field.bottom();
+            match k {
+                0 => assert!(
+                    one_line && field.width == 200 && row.height == 21,
+                    "{i:?}: English keeps its row, the field at {field:?}"
+                ),
+                1 => assert!(
+                    one_line && (120..200).contains(&field.width),
+                    "{i:?}: the field narrows to {field:?} and the check box stays beside it"
+                ),
+                _ => assert!(
+                    !one_line && boxed.y > field.bottom(),
+                    "{i:?}: the check box at {boxed:?} takes its own line under {field:?}"
+                ),
+            }
+        }
+        let shown = lay.svc_list.y - lay.inner.y;
+        assert_eq!(
+            shown, 27,
+            "{i:?}: in English the list starts under the one-line row"
+        );
     }
 }
 
@@ -3245,6 +3311,11 @@ fn render_pages() {
             ctx.at_scale(d, |ctx| t.draw(MAIN, &mut c, ctx));
             reprisekit::raster::write_preview(&c, &format!("taskmgr-{i:?}-filtered@{d}.png"));
         }
+        ctx.size = pages::MIN;
+        t.event(MAIN, Event::Resized, &mut ctx);
+        let mut c = Canvas::new(pages::MIN.0 as u32, pages::MIN.1 as u32);
+        t.draw(MAIN, &mut c, &ctx);
+        reprisekit::raster::write_preview(&c, &format!("taskmgr-{i:?}-services-min.png"));
         t.act(Act::SelectColumns);
         ctx.size = ctx.forms().text.size(selectcols::CLIENT);
         let (w, h) = ctx.size;
