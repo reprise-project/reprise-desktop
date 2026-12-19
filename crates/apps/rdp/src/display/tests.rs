@@ -292,7 +292,7 @@ async fn the_first_lock_mode_viewers_display_publishes_its_client_and_follows_it
     let client = crate::client::connected(crate::client::two_monitors());
     let (console, _config, status) = console::tests::configured(LaptopScreen::Lock, false);
     let mut display = on_console(client, console);
-    assert!(display.join(), "it locks the console");
+    assert!(display.join().lock(), "it locks the console");
     let published = || status.borrow().console_layout.clone();
     assert_eq!(
         published(),
@@ -309,12 +309,12 @@ async fn the_first_lock_mode_viewers_display_publishes_its_client_and_follows_it
 async fn a_display_whose_login_took_the_run_over_publishes_its_client_and_follows_its_layouts() {
     let (console, _config, status) = console::tests::configured(LaptopScreen::Lock, false);
     let mut first = on_console(crate::client::connected(vec![]), console.clone());
-    assert!(first.join());
+    assert!(first.join().lock());
     let ending = Ending::default();
     ending.took_over(console.take_over());
     let client = crate::client::connected(crate::client::two_monitors());
     let mut replacing = ending_on_console(client, console, ending);
-    assert!(replacing.join(), "it keeps the run in lock mode");
+    assert!(replacing.join().lock(), "it keeps the run in lock mode");
     let published = || status.borrow().console_layout.clone();
     assert_eq!(
         published(),
@@ -374,7 +374,7 @@ async fn a_lock_mode_client_gets_the_size_it_asks_for_and_its_screen_is_made_at_
         offered_and_confirmed(&mut display, asked).await,
         (asked, asked)
     );
-    assert!(display.join(), "it locks the console");
+    assert!(display.join().lock(), "it locks the console");
     assert_eq!(
         status.borrow().console_layout,
         [(0, 0, 1920, 1080, 100)],
@@ -397,7 +397,7 @@ async fn a_later_lock_mode_client_sees_the_screens_fitted_into_its_size_and_gets
         height: 1080,
     };
     offered_and_confirmed(&mut first, big).await;
-    assert!(first.join());
+    assert!(first.join().lock());
     let mut later = on_console(crate::client::connected(vec![]), console);
     let small = DesktopSize {
         width: 1280,
@@ -408,18 +408,20 @@ async fn a_later_lock_mode_client_sees_the_screens_fitted_into_its_size_and_gets
         (small, small),
         "a later client is told its own size"
     );
-    assert!(later.join(), "it joins the run in lock mode");
+    assert!(later.join().lock(), "it joins the run in lock mode");
     let screens = vec![ScreenRect {
         position: (0, 0),
         logical: (1920, 1080),
         pixels: (1920, 1080),
     }];
-    let viewed = later.viewed(screens, Pairing::InOrder);
+    let joint = later.publish_joint(screens, Pairing::InOrder, true);
+    let viewed = joint.desk.lock().unwrap();
     assert_eq!(
         (viewed.layout().kind, viewed.layout().desktop),
         (Kind::Paired, (1280, 800)),
         "it sees the first client's screen fitted into its own size"
     );
+    drop(viewed);
     let published = || status.borrow().console_layout.clone();
     assert_eq!(
         published(),
@@ -443,14 +445,14 @@ async fn first_and_later_viewer() -> (Display, Display, watch::Receiver<crate::c
         height: 1080,
     };
     offered_and_confirmed(&mut first, big).await;
-    assert!(first.join());
+    assert!(first.join().lock());
     let mut later = on_console(crate::client::connected(vec![]), console);
     let small = DesktopSize {
         width: 1280,
         height: 800,
     };
     offered_and_confirmed(&mut later, small).await;
-    assert!(later.join());
+    assert!(later.join().lock());
     (first, later, status)
 }
 
@@ -464,7 +466,7 @@ fn one_screen(pixels: (u32, u32)) -> Vec<ScreenRect> {
 
 #[tokio::test(start_paused = true)]
 async fn a_later_clients_layout_settled_before_its_screens_are_shared_sizes_its_picture() {
-    let (_first, later, _status) = first_and_later_viewer().await;
+    let (_first, mut later, _status) = first_and_later_viewer().await;
     later.layouts.send(vec![(0, 0, 1440, 900, 100)]).unwrap();
     tokio::time::sleep(console::SETTLE * 2).await;
     let joint = later.publish_joint(one_screen((1920, 1080)), Pairing::InOrder, true);
@@ -477,7 +479,7 @@ async fn a_later_clients_layout_settled_before_its_screens_are_shared_sizes_its_
 
 #[tokio::test(start_paused = true)]
 async fn a_later_client_that_took_the_screens_over_follows_them_like_a_first_one() {
-    let (first, later, status) = first_and_later_viewer().await;
+    let (first, mut later, status) = first_and_later_viewer().await;
     let joint = later.publish_joint(one_screen((1920, 1080)), Pairing::InOrder, true);
     let layout = || {
         let desk = joint.desk.lock().unwrap();
@@ -503,6 +505,50 @@ async fn a_later_client_that_took_the_screens_over_follows_them_like_a_first_one
     );
     joint.desk.lock().unwrap().resized(0, (1600, 900));
     assert_eq!(layout(), (Kind::Whole, (1600, 900)));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_later_client_follows_the_screens_from_when_it_takes_them_over() {
+    let (first, mut later, status) = first_and_later_viewer().await;
+    let joint = later.publish_joint(one_screen((1920, 1080)), Pairing::InOrder, true);
+    drop(first);
+    assert_eq!(status.borrow().console_layout, [(0, 0, 1280, 800, 100)]);
+    joint.desk.lock().unwrap().resized(0, (1280, 800));
+    let desk = joint.desk.lock().unwrap();
+    assert_eq!(
+        (desk.layout().kind, desk.layout().desktop),
+        (Kind::Whole, (1280, 800)),
+        "its screens at their own size, with no layout sent since"
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_owners_layout_settled_before_its_screens_are_shared_sizes_its_picture() {
+    let client = crate::client::connected(crate::client::two_monitors());
+    let (console, _config, _status) = console::tests::configured(LaptopScreen::Lock, false);
+    let mut display = on_console(client, console);
+    assert!(display.join().lock());
+    let resized = [(0, 0, 1920, 1080), (1920, 0, 1280, 1024)];
+    display.request_layout(console::tests::layout(&resized));
+    tokio::time::sleep(console::SETTLE * 2).await;
+    let screens = vec![
+        ScreenRect {
+            position: (0, 0),
+            logical: (1920, 1080),
+            pixels: (1920, 1080),
+        },
+        ScreenRect {
+            position: (1920, 0),
+            logical: (1280, 1024),
+            pixels: (1280, 1024),
+        },
+    ];
+    let joint = display.publish_joint(screens, Pairing::InOrder, true);
+    let desk = joint.desk.lock().unwrap();
+    assert_eq!(
+        (desk.layout().kind, desk.layout().desktop),
+        (Kind::Paired, (3200, 1080))
+    );
 }
 
 #[tokio::test]
