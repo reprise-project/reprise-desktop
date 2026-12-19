@@ -1,4 +1,4 @@
-//! The built-in night light: `[night_light]` warms the screen by night with a gamma ramp on every output, on top of
+//! The built-in night light: `[night_light]` warms the screen by night with a gamma ramp on every monitor, on top of
 //! the calibration curves of the output's ICC profile (`[[outputs]] icc_profile`). An output whose gamma another
 //! client holds is left to it, calibration included; one with no gamma table is tinted by a last pass (`tint`).
 
@@ -269,10 +269,10 @@ fn apply(state: &mut State, output: &Output) {
     arm(state);
 }
 
-/// Put the current temperature on `output` unless it has it already or
-/// a client holds its gamma.
+/// Put the current temperature on `output` unless it has it already or a client holds its gamma.
+/// A virtual screen gets none: its remote client warms its own picture.
 fn apply_now(state: &mut State, output: &Output) {
-    if state.night.control.held(output) {
+    if crate::backend::is_virtual(output) || state.night.control.held(output) {
         return;
     }
     let kelvin = state.night.kelvin;
@@ -901,6 +901,46 @@ mod tests {
             None,
             "unset: a straight table"
         );
+    }
+
+    #[test]
+    fn night_light_tints_a_monitor_and_no_ramp_reaches_remote_or_standby_screens() {
+        use crate::virtualout::{Kind, Spec, create, next_name};
+        let mut h = crate::harness::Harness::new();
+        let monitor = h.output("TEST-1", 800, 600);
+        let spec = Spec {
+            size: (1280, 800),
+            refresh: 60_000,
+            scale: 1.0,
+            transform: smithay::utils::Transform::Normal,
+            position: (800, 0),
+        };
+        let mut virtuals = Vec::new();
+        for kind in [Kind::Remote, Kind::Standby] {
+            let name = next_name(&h.state, kind);
+            virtuals.push(create(&mut h.state, &name, spec, kind));
+        }
+        h.state.update_layout();
+        h.dispatch();
+        h.state.night.kelvin = Some(3000);
+        outputs_changed(&mut h.state);
+        assert!(
+            tint::element(&monitor, (0, 0).into()).is_some(),
+            "the monitor is warmed"
+        );
+        for o in &virtuals {
+            assert!(
+                tint::element(o, (0, 0).into()).is_none(),
+                "{} keeps the desktop's own colours",
+                o.name()
+            );
+            assert_eq!(
+                GammaControlHandler::gamma_size(&mut h.state, o),
+                None,
+                "{} offers a gamma client no ramp",
+                o.name()
+            );
+        }
     }
 
     #[test]
