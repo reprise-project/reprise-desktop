@@ -165,9 +165,9 @@ impl FileDlg {
         self.fields.mode != DlgMode::Folder
     }
 
-    /// The default action. A selected folder whose name is all the File
-    /// name field holds opens, or, from the accept button in folder mode,
-    /// is picked. Otherwise the field's names are accepted, else the
+    /// The default action. A selected folder opens when the list has the
+    /// focus or its name is all the File name field holds, or, from the
+    /// accept button in folder mode, is picked. Otherwise the field's names are accepted, else the
     /// focused file's, else (folder mode) the open folder as `.`. A search
     /// result is accepted by its full path ([`super::found_path`]).
     pub(super) fn activate(&mut self, from_button: bool) -> Event {
@@ -182,12 +182,16 @@ impl FileDlg {
         }
         // A selected directory wins when the field holds only its name:
         // `shell_click` writes the selection into the field, so accepting
-        // the text would "open" a folder as a file. A typed name still wins.
+        // the text would "open" a folder as a file. A typed name still wins,
+        // except over Enter in Save's list: Save keeps the typed name in the
+        // field while a folder is selected.
         let folder_pick = self.fields.mode == DlgMode::Folder && from_button;
+        let in_list =
+            self.fields.mode == DlgMode::Save && self.focus == Focus::Shell && !from_button;
         let focused = self.shell.selection.picked();
         if let Some(entry) = focused.and_then(|i| self.shell.entries.get(i))
             && entry.is_dir
-            && (self.filename.text().is_empty() || self.filename.text() == entry.name)
+            && (in_list || self.filename.text().is_empty() || self.filename.text() == entry.name)
         {
             if folder_pick {
                 return Event::Accept(vec![self.pick_name(entry)]);

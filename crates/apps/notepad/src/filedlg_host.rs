@@ -110,7 +110,7 @@ impl Notepad {
                 }
                 dlg.set_file_name(&name);
             }
-            None => dlg.set_file_name("*.txt"),
+            None => dlg.set_file_name(&format!("{}.txt", tr!("untitled"))),
         }
         self.saveas = Some(dlg);
     }

@@ -1114,8 +1114,8 @@ impl FileDlg {
     }
 
     /// Puts the selection in the File name field: several files quoted
-    /// (from the focused entry, wrapping), one file or a lone folder by
-    /// name, nothing selected the typed text.
+    /// (from the focused entry, wrapping), one file by name, a lone folder
+    /// by name outside Save, anything else the typed text.
     fn sync_name_field(&mut self) {
         let set = &self.shell.selection.set;
         let from = self.shell.selection.focus.unwrap_or(0);
@@ -1134,7 +1134,9 @@ impl FileDlg {
             quoted.join(" ")
         } else if let [one] = files[..] {
             one.to_string()
-        } else if let [one] = sel[..] {
+        } else if let [one] = sel[..]
+            && self.fields.mode != DlgMode::Save
+        {
             one.name.clone()
         } else {
             self.typed.clone()

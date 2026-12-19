@@ -1578,11 +1578,8 @@ fn save_as_starts_on_the_pictures_name_and_type() {
 
     let mut p = Paint::new(None);
     p.saveas_dialog();
-    assert_eq!(
-        p.saveas.as_ref().unwrap().file_name(),
-        "",
-        "Untitled starts empty"
-    );
+    let dlg = p.saveas.as_ref().unwrap();
+    assert_eq!((dlg.file_name(), dlg.filter()), ("Untitled.png", 0));
 }
 
 #[test]
