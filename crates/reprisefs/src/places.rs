@@ -120,7 +120,17 @@ impl UserDirs {
     /// [`special_folders`] in this read.
     pub fn special_folders(&self) -> Vec<(PathBuf, &'static str)> {
         let home = self.home.clone().map(|h| (h, "user-home"));
-        home.into_iter().chain(self.document_dirs()).collect()
+        let desktop = self.dir("DESKTOP", "Desktop").map(|d| (d, "user-desktop"));
+        let shared = [
+            ("TEMPLATES", "Templates", "folder-templates"),
+            ("PUBLICSHARE", "Public", "folder-publicshare"),
+        ];
+        let shared = (shared.into_iter())
+            .filter_map(|(key, fallback, icon)| Some((self.dir(key, fallback)?, icon)));
+        (home.into_iter().chain(desktop))
+            .chain(self.document_dirs())
+            .chain(shared)
+            .collect()
     }
 }
 
@@ -179,7 +189,8 @@ pub fn parse_user_dir(text: &str, home: &Path, key: &str) -> Option<PathBuf> {
     None
 }
 
-/// The folders a listing gives their own icon: home (`user-home`) and [`document_dir_paths`].
+/// The folders a listing gives their own icon, home (`user-home`) first: every XDG user folder,
+/// [`document_dir_paths`] among them.
 /// Reads `user-dirs.dirs`, which blocks on a dead mount, so a host calls it off its loop.
 pub fn special_folders() -> Vec<(PathBuf, &'static str)> {
     UserDirs::read().special_folders()
@@ -1790,6 +1801,26 @@ gvfsd-fuse /run/user/1000/gvfs fuse.gvfsd-fuse rw 0 0
             ],
             "with no drive read, the folders hang off Computer"
         );
+    }
+
+    #[test]
+    fn special_folders_hold_every_user_folder_with_home_first() {
+        let dirs = UserDirs {
+            home: Some(PathBuf::from("/home/u")),
+            text: "XDG_DESKTOP_DIR=\"$HOME/Asztal\"\n".into(),
+        };
+        let specials = dirs.special_folders();
+        let icon = |p: &str| {
+            (specials.iter())
+                .find(|(d, _)| *d == Path::new(p))
+                .map(|(_, i)| *i)
+        };
+        assert_eq!(specials[0], (PathBuf::from("/home/u"), "user-home"));
+        assert_eq!(icon("/home/u/Asztal"), Some("user-desktop"));
+        assert_eq!(icon("/home/u/Documents"), Some("folder-documents"));
+        assert_eq!(icon("/home/u/Templates"), Some("folder-templates"));
+        assert_eq!(icon("/home/u/Public"), Some("folder-publicshare"));
+        assert_eq!(specials.len(), 9);
     }
 
     #[test]
