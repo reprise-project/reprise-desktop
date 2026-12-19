@@ -26,16 +26,26 @@ use smithay::{
 };
 
 use reprisekit::tr;
+use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
+use std::time::{Duration, Instant};
 
 use crate::compositor::State;
+
+/// How long X11 grabs hold the keyboard before a balloon shows, while the holder has no menu
+/// open. A break shorter than this does not start the wait over.
+const X11_GRAB_TOLD_AFTER: Duration = Duration::from_secs(2);
+/// How long X11 grabs hold the keyboard before a balloon shows with a menu open.
+const X11_GRAB_TOLD_CAP: Duration = Duration::from_secs(30);
 
 #[derive(Debug)]
 pub struct Inhibit {
     pub state: KeyboardShortcutsInhibitState,
     tracked: Vec<KeyboardShortcutsInhibitor>,
     /// Xwayland's keyboard grabs, each on the surface of the X11 window
-    /// that called XGrabKeyboard. Seat focus still moves freely.
-    grabs: Vec<(ZwpXwaylandKeyboardGrabV1, WlSurface)>,
+    /// that called XGrabKeyboard, and that window's program. Seat focus still moves freely.
+    grabs: Vec<(ZwpXwaylandKeyboardGrabV1, WlSurface, Option<Taker>)>,
+    /// Since when X11 grabs, of any program, have held the keyboard.
+    x11_holding: Option<X11Holding>,
     /// The surface with the keyboard, as of the last `refresh_inhibitors`.
     focus: Option<WlSurface>,
     suspended: Option<Suspended>,
@@ -44,8 +54,23 @@ pub struct Inhibit {
     /// A press went in during this turn of the loop, weighed at its end
     /// ([`State::recheck_after_press`]).
     pressed: bool,
-    /// Clients told by a balloon that they took the shortcuts.
-    told: Vec<ClientId>,
+    /// Programs told by a balloon that they took the shortcuts.
+    told: Vec<Taker>,
+}
+
+/// A program that may take the shortcuts: a connection, and for Xwayland's an X11 window's
+/// process by pid and pidfd inode (0 without a pidfd).
+#[derive(Debug, Clone, PartialEq)]
+struct Taker {
+    client: ClientId,
+    x11: Option<(i32, u64)>,
+}
+
+/// X11 grabs have held the keyboard `since`, with none holding it from `none_since`.
+#[derive(Debug)]
+struct X11Holding {
+    since: Instant,
+    none_since: Option<Instant>,
 }
 
 /// Super+Shift+Escape turned off the inhibitor or grab of `program`, with the user's input at
@@ -66,6 +91,7 @@ impl Inhibit {
             state: KeyboardShortcutsInhibitState::new::<State>(dh),
             tracked: Vec::new(),
             grabs: Vec::new(),
+            x11_holding: None,
             focus: None,
             suspended: None,
             off: false,
@@ -79,8 +105,8 @@ impl Inhibit {
     }
 
     fn grab_holds(&self) -> bool {
-        let live = (self.grabs.iter()).filter(|(g, s)| g.is_alive() && s.is_alive());
-        grab_holds(live.map(|(_, s)| s), self.focus.as_ref(), self.off)
+        let live = (self.grabs.iter()).filter(|(g, s, _)| g.is_alive() && s.is_alive());
+        grab_holds(live.map(|(_, s, _)| s), self.focus.as_ref(), self.off)
     }
 }
 
@@ -94,6 +120,14 @@ fn grab_holds<'a, S: PartialEq + 'a>(
     !off && focus.is_some_and(|f| grabbed.any(|s| s == f))
 }
 
+fn x11_taker(w: &crate::window::Window, client: ClientId) -> Taker {
+    let ino = w.x11_pidfd.as_ref().map_or(0, crate::hang::pidfd_ino);
+    Taker {
+        client,
+        x11: w.x11_pid.map(|pid| (pid, ino)),
+    }
+}
+
 impl XWaylandKeyboardGrabHandler for State {
     fn keyboard_focus_for_xsurface(&self, surface: &WlSurface) -> Option<WlSurface> {
         Some(surface.clone())
@@ -103,16 +137,11 @@ impl XWaylandKeyboardGrabHandler for State {
     /// still moves on a click or Alt+Tab once suspended.
     fn grab(&mut self, surface: WlSurface, _seat: Seat<Self>, grab: XWaylandKeyboardGrab<Self>) {
         log::debug!("xwayland keyboard grab on {surface:?}");
+        let taker = self.taker_of(&surface);
         let inhibit = &mut self.key_input.inhibit;
-        (inhibit.grabs).retain(|(g, s)| g.is_alive() && s.is_alive());
-        inhibit.grabs.push((grab.grab().clone(), surface.clone()));
-        if inhibit.grab_holds()
-            && let Some(c) = surface.client().map(|c| c.id())
-            && !inhibit.told.contains(&c)
-        {
-            inhibit.told.push(c);
-            self.insert_idle_woken(move |state| state.tell_shortcuts_taken(&surface));
-        }
+        (inhibit.grabs).retain(|(g, s, _)| g.is_alive() && s.is_alive());
+        inhibit.grabs.push((grab.grab().clone(), surface, taker));
+        self.prune_told();
     }
 }
 
@@ -122,10 +151,8 @@ impl KeyboardShortcutsInhibitHandler for State {
     }
 
     fn new_inhibitor(&mut self, inhibitor: KeyboardShortcutsInhibitor) {
-        let dh = &self.dh;
-        let inhibit = &mut self.key_input.inhibit;
-        (inhibit.told).retain(|c| dh.backend_handle().get_client_data(c.clone()).is_ok());
-        inhibit.tracked.push(inhibitor);
+        self.prune_told();
+        self.key_input.inhibit.tracked.push(inhibitor);
         let focus = self.seat.get_keyboard().and_then(|k| k.current_focus());
         self.refresh_inhibitors(focus.as_ref());
     }
@@ -149,14 +176,18 @@ impl State {
         }
         let inhibit = &mut self.key_input.inhibit;
         inhibit.off = off;
-        (inhibit.grabs).retain(|(g, s)| g.is_alive() && s.is_alive());
+        (inhibit.grabs).retain(|(g, s, _)| g.is_alive() && s.is_alive());
         let mut taken = Vec::new();
         for i in &inhibit.tracked {
             let want = Some(i.wl_surface()) == focus && !off;
             if want && !i.is_active() {
                 log::debug!("shortcuts inhibitor on {:?} active", i.wl_surface());
                 i.activate();
-                if let Some(c) = i.wl_surface().client().map(|c| c.id())
+                let taker = i.wl_surface().client().map(|c| Taker {
+                    client: c.id(),
+                    x11: None,
+                });
+                if let Some(c) = taker
                     && !inhibit.told.contains(&c)
                 {
                     inhibit.told.push(c);
@@ -224,6 +255,102 @@ impl State {
         if std::mem::take(&mut self.key_input.inhibit.pressed) {
             self.recheck_suspended_inhibitors();
         }
+    }
+
+    fn taker_of(&self, surface: &WlSurface) -> Option<Taker> {
+        let client = surface.client()?.id();
+        let window = self.window_for_surface(surface).and_then(|w| self.win(w));
+        Some(window.map_or(
+            Taker {
+                client: client.clone(),
+                x11: None,
+            },
+            |w| x11_taker(w, client),
+        ))
+    }
+
+    /// Forgets the told programs that are gone: a connection that closed, an X11 program with no
+    /// window left.
+    fn prune_told(&mut self) {
+        let mut told = std::mem::take(&mut self.key_input.inhibit.told);
+        told.retain(|t| {
+            let connected = (self.dh.backend_handle())
+                .get_client_data(t.client.clone())
+                .is_ok();
+            connected
+                && (t.x11.is_none()
+                    || (self.windows.iter()).any(|w| {
+                        matches!(w.kind, crate::window::Kind::X11(_))
+                            && x11_taker(w, t.client.clone()) == *t
+                    }))
+        });
+        self.key_input.inhibit.told = told;
+    }
+
+    /// Run at each loop turn's end: times the X11 grabs holding the keyboard and tells the holder
+    /// once due, by the rule in docs/security.md "Keyboard shortcuts".
+    pub fn weigh_x11_grabs(&mut self) {
+        let inhibit = &mut self.key_input.inhibit;
+        (inhibit.grabs).retain(|(g, s, _)| g.is_alive() && s.is_alive());
+        let inhibit = &self.key_input.inhibit;
+        if inhibit.grabs.is_empty() && inhibit.x11_holding.is_none() {
+            return;
+        }
+        let now = Instant::now();
+        let holder = (inhibit.grabs.iter())
+            .find(|(_, s, _)| grab_holds(std::iter::once(s), inhibit.focus.as_ref(), inhibit.off));
+        let Some((_, surface, taker)) = holder else {
+            if let Some(h) = &mut self.key_input.inhibit.x11_holding
+                && now - *h.none_since.get_or_insert(now) >= X11_GRAB_TOLD_AFTER
+            {
+                self.key_input.inhibit.x11_holding = None;
+            }
+            return;
+        };
+        let (surface, taker) = (surface.clone(), taker.clone());
+        let since = match &mut self.key_input.inhibit.x11_holding {
+            Some(h) => {
+                h.none_since = None;
+                h.since
+            }
+            None => {
+                self.x11_holding_started(now);
+                now
+            }
+        };
+        let Some(taker) = taker.filter(|t| !self.key_input.inhibit.told.contains(t)) else {
+            return;
+        };
+        let age = now - since;
+        let menu = || (self.windows.iter()).any(|w| self.is_menu_of(w, &taker));
+        if age < X11_GRAB_TOLD_AFTER || (age < X11_GRAB_TOLD_CAP && menu()) {
+            return;
+        }
+        self.key_input.inhibit.told.push(taker);
+        self.tell_shortcuts_taken(&surface);
+    }
+
+    /// X11 grabs started holding the keyboard at `now`: a timer wakes the loop when the wait and
+    /// the cap end.
+    fn x11_holding_started(&mut self, now: Instant) {
+        self.key_input.inhibit.x11_holding = Some(X11Holding {
+            since: now,
+            none_since: None,
+        });
+        let cap = now + X11_GRAB_TOLD_CAP;
+        let timer = Timer::from_deadline(now + X11_GRAB_TOLD_AFTER);
+        let added = (self.handle).insert_source(timer, move |at, _, _| match at < cap {
+            true => TimeoutAction::ToInstant(cap),
+            false => TimeoutAction::Drop,
+        });
+        if let Err(e) = added {
+            log::warn!("x11 grab timer: {}", e.error);
+        }
+    }
+
+    fn is_menu_of(&self, w: &crate::window::Window, taker: &Taker) -> bool {
+        crate::xwayland::menus::is_open_menu(self, w)
+            && (w.wl_surface().client()).is_some_and(|c| x11_taker(w, c.id()) == *taker)
     }
 
     fn tell_shortcuts_taken(&mut self, surface: &WlSurface) {
@@ -561,6 +688,180 @@ mod tests {
             counts_as_released(&mut h, &game, &helper),
             "the X11 helper the game started"
         );
+    }
+
+    /// An X11 program's window with the keyboard, and the X window it grabs the keyboard on.
+    fn x11_window_with_keyboard(h: &mut Harness) -> Option<(crate::harness::x11::X11Client, u32)> {
+        h.output("TEST-1", 1024, 768);
+        let x = h.connect_x11()?;
+        let w = h.map_x11(&x, "test.paint", 300, 200);
+        let held = surface(h, w);
+        h.until("the keyboard on the X11 window", |s| {
+            s.key_input.inhibit.focus.as_ref() == Some(&held)
+        });
+        let xid = (h.state.win(w))
+            .and_then(|w| w.x11())
+            .map(|s| s.window_id());
+        Some((x, xid.expect("an X window")))
+    }
+
+    fn grab_x11_keyboard(h: &mut Harness, x: &crate::harness::x11::X11Client, xid: u32) {
+        use x11rb::protocol::xproto::{ConnectionExt, GrabMode, GrabStatus};
+        let status = crate::harness::x11::x_once(h, x, |c| {
+            let mode = GrabMode::ASYNC;
+            let cookie = c.grab_keyboard(false, xid, x11rb::CURRENT_TIME, mode, mode);
+            cookie
+                .expect("grab_keyboard")
+                .reply()
+                .expect("the grab's answer")
+                .status
+        });
+        assert_eq!(status, GrabStatus::SUCCESS, "the X server grants the grab");
+        h.until("Xwayland passes the grab on", |s| {
+            s.key_input.inhibit.grab_holds()
+        });
+    }
+
+    fn ungrab_x11_keyboard(h: &mut Harness, x: &crate::harness::x11::X11Client) {
+        use x11rb::{connection::Connection, protocol::xproto::ConnectionExt};
+        x.conn()
+            .ungrab_keyboard(x11rb::CURRENT_TIME)
+            .expect("ungrab_keyboard");
+        x.conn().flush().expect("X flush");
+        h.until("Xwayland ends the grab", |s| {
+            !s.key_input.inhibit.grab_holds()
+        });
+    }
+
+    const WAIT_MS: u64 = super::X11_GRAB_TOLD_AFTER.as_millis() as u64;
+    const CAP_MS: u64 = super::X11_GRAB_TOLD_CAP.as_millis() as u64;
+    const POPUP_MENU: Option<&str> = Some("_NET_WM_WINDOW_TYPE_POPUP_MENU");
+
+    fn balloon_up(h: &Harness) -> bool {
+        crate::notifyview::balloon_up(&h.state)
+    }
+
+    /// A program maps a 1x1 override-redirect window of `kind`, not a menu, and grabs the keyboard
+    /// on it (`grab_on_it`, as an untyped one takes the focus) or its main window.
+    fn a_grab_beside_a_non_menu_shows_the_balloon(kind: Option<&str>, grab_on_it: bool) {
+        let mut h = Harness::new();
+        let Some((x, xid)) = x11_window_with_keyboard(&mut h) else {
+            return;
+        };
+        let or = h.map_x11_override(&x, 1, 1, kind);
+        let or_xid = (h.state.win(or))
+            .and_then(|w| w.x11())
+            .map(|s| s.window_id());
+        let grabbed = if grab_on_it {
+            or_xid.expect("an X window")
+        } else {
+            xid
+        };
+        grab_x11_keyboard(&mut h, &x, grabbed);
+        h.run_for(WAIT_MS / 2);
+        assert!(!balloon_up(&h), "no balloon within the wait");
+        h.run_for(WAIT_MS / 2 + 100);
+        assert!(balloon_up(&h), "the balloon after it");
+    }
+
+    #[test]
+    fn an_x11_grab_with_a_tooltip_shown_shows_the_balloon() {
+        a_grab_beside_a_non_menu_shows_the_balloon(Some("_NET_WM_WINDOW_TYPE_TOOLTIP"), false);
+    }
+
+    #[test]
+    fn an_x11_grab_on_an_untyped_override_redirect_window_shows_the_balloon() {
+        a_grab_beside_a_non_menu_shows_the_balloon(None, true);
+    }
+
+    #[test]
+    fn an_x11_grab_renewed_every_second_shows_the_balloon_after_the_wait() {
+        let mut h = Harness::new();
+        let Some((x, xid)) = x11_window_with_keyboard(&mut h) else {
+            return;
+        };
+        grab_x11_keyboard(&mut h, &x, xid);
+        h.run_for(WAIT_MS / 2);
+        ungrab_x11_keyboard(&mut h, &x);
+        grab_x11_keyboard(&mut h, &x, xid);
+        assert!(!balloon_up(&h), "no balloon within the wait");
+        h.run_for(WAIT_MS / 2);
+        ungrab_x11_keyboard(&mut h, &x);
+        grab_x11_keyboard(&mut h, &x, xid);
+        h.run_for(200);
+        assert!(balloon_up(&h), "the balloon 2 s after the first grab");
+    }
+
+    #[test]
+    fn x11_grabs_handed_from_program_to_program_show_the_balloon_after_the_wait() {
+        let mut h = Harness::new();
+        let Some((x, _)) = x11_window_with_keyboard(&mut h) else {
+            return;
+        };
+        let mut before = None;
+        for pid in [OTHER_PID, OTHER_PID + 1, OTHER_PID + 2] {
+            let w = h.map_x11_override(&x, 1, 1, None);
+            let win = h.state.win_mut(w).expect("the window");
+            (win.x11_pid, win.x11_pidfd) = (Some(pid), None);
+            let xid = win.x11().map(|s| s.window_id()).expect("an X window");
+            h.until("the new program's window takes the keyboard", |s| {
+                s.focused == Some(w)
+            });
+            grab_x11_keyboard(&mut h, &x, xid);
+            if let Some(gone) = before.replace(w) {
+                h.hide_x11(&x, gone);
+            }
+            if pid != OTHER_PID + 2 {
+                assert!(!balloon_up(&h), "no balloon within the wait");
+                h.run_for(WAIT_MS / 2 - 100);
+            }
+        }
+        h.run_for(400);
+        assert!(balloon_up(&h), "the balloon 2 s after the first grab");
+    }
+
+    #[test]
+    fn an_x11_menus_grab_ended_while_the_menu_shows_shows_no_balloon() {
+        let mut h = Harness::new();
+        let Some((x, xid)) = x11_window_with_keyboard(&mut h) else {
+            return;
+        };
+        let menu = h.map_x11_override(&x, 120, 160, POPUP_MENU);
+        grab_x11_keyboard(&mut h, &x, xid);
+        h.run_for(2 * WAIT_MS);
+        ungrab_x11_keyboard(&mut h, &x);
+        h.hide_x11(&x, menu);
+        h.run_for(2 * WAIT_MS);
+        assert!(!balloon_up(&h));
+    }
+
+    #[test]
+    fn an_x11_grab_shows_its_balloon_once_the_programs_menu_closes() {
+        let mut h = Harness::new();
+        let Some((x, xid)) = x11_window_with_keyboard(&mut h) else {
+            return;
+        };
+        let menu = h.map_x11_override(&x, 120, 160, POPUP_MENU);
+        grab_x11_keyboard(&mut h, &x, xid);
+        h.run_for(2 * WAIT_MS);
+        assert!(!balloon_up(&h), "no balloon while the menu shows");
+        h.hide_x11(&x, menu);
+        h.run_for(1);
+        assert!(balloon_up(&h), "the balloon as it closed");
+    }
+
+    #[test]
+    fn an_x11_grab_held_past_the_cap_shows_the_balloon_with_a_menu_open() {
+        let mut h = Harness::new();
+        let Some((x, xid)) = x11_window_with_keyboard(&mut h) else {
+            return;
+        };
+        h.map_x11_override(&x, 120, 160, POPUP_MENU);
+        grab_x11_keyboard(&mut h, &x, xid);
+        h.run_for(CAP_MS - 1000);
+        assert!(!balloon_up(&h), "no balloon before the cap");
+        h.run_for(1100);
+        assert!(balloon_up(&h), "the balloon at it");
     }
 
     #[test]

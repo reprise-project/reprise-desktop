@@ -1091,6 +1091,7 @@ impl State {
     /// What every turn of the event loop ends with, after its sources ran.
     pub fn turn_end(&mut self) {
         self.recheck_after_press();
+        self.weigh_x11_grabs();
         crate::console::homes::land_held(self);
         crate::configwatch::fonts_landed(self);
         self.popups.cleanup();

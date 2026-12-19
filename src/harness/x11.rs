@@ -218,6 +218,57 @@ impl Harness {
         self.show_x11(x, id, before)
     }
 
+    /// A `w`x`h` override-redirect window from `x`, its `_NET_WM_WINDOW_TYPE` the atom named
+    /// `kind` (untyped for None), mapped with its first buffer.
+    pub fn map_x11_override(
+        &mut self,
+        x: &X11Client,
+        w: u16,
+        h: u16,
+        kind: Option<&str>,
+    ) -> WindowId {
+        let before: Vec<WindowId> = self.state.windows.iter().map(|w| w.id).collect();
+        let id = x.conn.generate_id().expect("an X id");
+        let screen = &x.conn.setup().roots[0];
+        let aux = (CreateWindowAux::new())
+            .background_pixel(screen.white_pixel)
+            .override_redirect(1);
+        x.conn
+            .create_window(
+                x11rb::COPY_DEPTH_FROM_PARENT,
+                id,
+                x.root,
+                10,
+                10,
+                w,
+                h,
+                0,
+                x11rb::protocol::xproto::WindowClass::INPUT_OUTPUT,
+                x11rb::COPY_FROM_PARENT,
+                &aux,
+            )
+            .expect("create_window");
+        let atom = |name: &str| {
+            (x.conn.intern_atom(false, name.as_bytes()))
+                .expect("intern_atom")
+                .reply()
+                .expect("the atom")
+                .atom
+        };
+        if let Some(kind) = kind {
+            x.conn
+                .change_property32(
+                    PropMode::REPLACE,
+                    id,
+                    atom("_NET_WM_WINDOW_TYPE"),
+                    AtomEnum::ATOM,
+                    &[atom(kind)],
+                )
+                .expect("_NET_WM_WINDOW_TYPE");
+        }
+        self.show_x11(x, id, before)
+    }
+
     /// `x` maps its X window `xid`, and the window that shows for it, not among `before`.
     fn show_x11(&mut self, x: &X11Client, xid: u32, before: Vec<WindowId>) -> WindowId {
         x.conn.map_window(xid).expect("map_window");
