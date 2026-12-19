@@ -37,7 +37,7 @@ Sandboxed file drags and clipboard file lists work only through the document por
 
 Session restore keeps the window of a sandboxed program, Wayland or X11, only under the desktop entry of the program's own Flatpak app ID or snap `<snap>_<app>` name, and drops it from its snap group otherwise. It leaves out every other sandboxed window, and an X11 window whose process Reprise cannot place (see below).
 
-`reprise_input_v1` is exposed only to `reprise-portal` running from `/usr/bin` or `/usr/local/bin`. The portal skips consent prompts only for the enabled `app-org.reprise.RemoteDesktop.service` (or `reprise-rdp-handover.service`) running `reprise-rdp` from `/usr/bin` or `/usr/local/bin`, and for one user-initiated `reprise-record` start within 10 s. Reprise's portal clients accept replies only from the owner of `org.freedesktop.portal.Desktop`.
+`reprise_input_v1` and `reprise_framed_source_manager_v1` are exposed only to `reprise-portal` running from `/usr/bin` or `/usr/local/bin`. The portal skips consent prompts only for the enabled `app-org.reprise.RemoteDesktop.service` (or `reprise-rdp-handover.service`) running `reprise-rdp` from `/usr/bin` or `/usr/local/bin`, and for one user-initiated `reprise-record` start within 10 s. Reprise's portal clients accept replies only from the owner of `org.freedesktop.portal.Desktop`.
 
 ## X11 programs
 

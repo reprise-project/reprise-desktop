@@ -9,7 +9,7 @@
 //! that ends with the desktop locked takes nothing. PickColor opens the compositor's colour picker
 //! and needs no prompt; the click is the consent.
 
-use crate::stills::{Output, grab};
+use crate::stills::{Output, grab, grab_framed};
 use crate::wayland::{Target, Wayland};
 use reprisekit::controls::colorpick::Still;
 use reprisekit::raster::Rect;
@@ -212,8 +212,7 @@ impl Screenshot {
                 let id = app_id.to_string();
                 let desk = link.and_then(crate::inputlink::Link::lock_mode_screens);
                 let picked = request.ask(None, move |c| pick(&id, parent, c, types, delay, desk));
-                let picked = picked.await.unwrap_or(Ok(None));
-                return picked.map(|p| p.map(|(t, wait)| (Shot::Of(t), wait)));
+                return picked.await.unwrap_or(Ok(None));
             }
             Plan::Area => {
                 let id = app_id.to_string();
@@ -350,6 +349,8 @@ enum Shot {
     /// Every output in one picture.
     Desktop,
     Of(Target),
+    /// The window with this identifier, with its frame.
+    Framed(String),
     /// An area in logical layout coordinates.
     Area(Rect),
 }
@@ -362,9 +363,9 @@ fn needs_consent(options: &HashMap<String, Variant<'_>>) -> bool {
 }
 
 /// The screen ([`crate::on_desk`] for `desk`) or window, of the `types` kinds, the user picks for
-/// `app_id`, and the seconds set
+/// `app_id`, with its frame when "Include the window frame" is ticked, and the seconds set
 /// in the Delay box offered from `delay`; None on Cancel or a frontend Close, Err when no picker
-/// could be shown. Blocking.
+/// could be shown. A window picked remembers the frame box for the next one. Blocking.
 fn pick(
     app_id: &str,
     parent: Option<String>,
@@ -372,7 +373,7 @@ fn pick(
     types: u32,
     delay: Option<u8>,
     desk: Option<Vec<String>>,
-) -> Result<Option<(Target, u8)>, String> {
+) -> Result<Option<(Shot, u8)>, String> {
     let Some(turn) = crate::picker::turn(&cancel) else {
         return Ok(None);
     };
@@ -386,6 +387,8 @@ fn pick(
     }
     let outputs = crate::on_desk(wl.numbered_outputs(), desk.as_deref());
     let entries = crate::share_entries(types, &outputs, &wl.toplevels());
+    let frame =
+        (wl.can_capture_framed() && entries.iter().any(|e| !e.screen)).then(frame_remembered);
     drop(wl);
     if entries.is_empty() {
         return Err("nothing to pick from".into());
@@ -397,10 +400,48 @@ fn pick(
         entries,
         None,
         delay.map_or(crate::picker::Extra::Nothing, crate::picker::Extra::Delay),
+        frame,
         parent,
         cancel,
     );
-    Ok(picked.map(|p| (p.target, p.delay)))
+    Ok(picked.map(|p| {
+        let shot = match p.target {
+            Target::Toplevel(id) => {
+                if frame.is_some() {
+                    remember_frame(p.frame);
+                }
+                match p.frame {
+                    true => Shot::Framed(id),
+                    false => Shot::Of(Target::Toplevel(id)),
+                }
+            }
+            t => Shot::Of(t),
+        };
+        (shot, p.delay)
+    }))
+}
+
+/// Where the Screenshot box keeps "Include the window frame" ticked: present while it is.
+fn frame_path() -> Option<PathBuf> {
+    Some(reprisexdg::state_home()?.join("reprise-portal/screenshot-frame"))
+}
+
+fn frame_remembered() -> bool {
+    frame_path().is_some_and(|p| p.exists())
+}
+
+fn remember_frame(on: bool) {
+    let Some(p) = frame_path() else { return };
+    let done = match on {
+        true => reprisefs::ops::write_atomic(&p, b""),
+        false => match std::fs::remove_file(&p) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            r => r,
+        },
+    };
+    if let Err(e) = done {
+        log::warn!("screenshot frame choice: {}: {e}", p.display());
+    }
 }
 
 /// Capture `shot` from the outputs [`crate::on_desk`] for `desk` and write it out; blocking. An
@@ -408,6 +449,7 @@ fn pick(
 fn take(shot: Shot, desk: Option<&[String]>) -> Result<PathBuf, String> {
     let shot = match shot {
         Shot::Of(t) => grab(&mut Wayland::connect()?, &t, true)?,
+        Shot::Framed(id) => grab_framed(&mut Wayland::connect()?, &id)?,
         Shot::Desktop => desktop(&crate::stills::capture(true, desk)?)?,
         Shot::Area(r) => area_of(&crate::stills::capture(false, desk)?, r)?,
     };
@@ -600,17 +642,25 @@ fn blit(pixels: &mut [u32], size: (u32, u32), still: &Still, place: Rect) {
     }
 }
 
-fn write_png(file: std::fs::File, shot: &Still) -> Result<(), String> {
+/// `shot` as a PNG: RGB, or RGBA when a pixel is not opaque (a framed window's round corners).
+fn write_png(file: impl std::io::Write, shot: &Still) -> Result<(), String> {
+    let alpha = shot.pixels.iter().any(|p| p >> 24 != 0xff);
     let mut enc = png::Encoder::new(std::io::BufWriter::new(file), shot.width, shot.height);
-    enc.set_color(png::ColorType::Rgb);
+    enc.set_color(match alpha {
+        true => png::ColorType::Rgba,
+        false => png::ColorType::Rgb,
+    });
     enc.set_depth(png::BitDepth::Eight);
     let mut writer = enc.write_header().map_err(|e| e.to_string())?;
-    let mut rgb = Vec::with_capacity(shot.pixels.len() * 3);
+    let mut data = Vec::with_capacity(shot.pixels.len() * 4);
     for px in &shot.pixels {
-        let [_, r, g, b] = px.to_be_bytes();
-        rgb.extend_from_slice(&[r, g, b]);
+        let [a, r, g, b] = px.to_be_bytes();
+        data.extend_from_slice(&[r, g, b]);
+        if alpha {
+            data.push(a);
+        }
     }
-    writer.write_image_data(&rgb).map_err(|e| e.to_string())
+    writer.write_image_data(&data).map_err(|e| e.to_string())
 }
 
 #[cfg(test)]

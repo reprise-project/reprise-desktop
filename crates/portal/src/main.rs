@@ -21,6 +21,7 @@ mod email;
 mod filechooser;
 mod filepick;
 mod filters;
+mod framedproto;
 mod globalshortcuts;
 mod inhibit;
 mod inputcapture;
@@ -1353,6 +1354,7 @@ fn choose(
             entries,
             preselect,
             extra,
+            None,
             parent,
             cancel,
         )?;

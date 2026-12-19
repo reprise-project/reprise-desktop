@@ -3,6 +3,7 @@
 //! cursor session for the metadata cursor mode). One connection per thread.
 
 use crate::cast::Capturer;
+use crate::framedproto::reprise_framed_source_manager_v1::RepriseFramedSourceManagerV1;
 use crate::inputproto::reprise_input_v1::RepriseInputV1;
 use std::os::fd::{AsFd, AsRawFd, BorrowedFd, FromRawFd, OwnedFd};
 use std::time::{Duration, Instant};
@@ -145,6 +146,13 @@ impl State {
         }
     }
 
+    fn toplevel(&self, id: &str) -> Result<&ExtForeignToplevelHandleV1, String> {
+        (self.toplevels.iter())
+            .find(|(_, i)| i.identifier == id)
+            .map(|(h, _)| h)
+            .ok_or_else(|| format!("no toplevel {id}"))
+    }
+
     fn session(&mut self, which: Which) -> &mut SessionState {
         match which {
             Which::Main => &mut self.main,
@@ -167,6 +175,8 @@ pub struct Wayland {
     copy_capture: Option<ExtImageCopyCaptureManagerV1>,
     output_sources: Option<ExtOutputImageCaptureSourceManagerV1>,
     toplevel_sources: Option<ExtForeignToplevelImageCaptureSourceManagerV1>,
+    /// Offered to the installed portal alone.
+    framed_sources: Option<RepriseFramedSourceManagerV1>,
     toplevel_list: Option<ExtForeignToplevelListV1>,
 }
 
@@ -235,6 +245,7 @@ impl Wayland {
             optional::<ExtOutputImageCaptureSourceManagerV1, _>(&globals, &qh, 1..=1, ());
         let toplevel_sources =
             optional::<ExtForeignToplevelImageCaptureSourceManagerV1, _>(&globals, &qh, 1..=1, ());
+        let framed_sources = optional::<RepriseFramedSourceManagerV1, _>(&globals, &qh, 1..=1, ());
         let toplevel_list = optional::<ExtForeignToplevelListV1, _>(&globals, &qh, 1..=1, ());
         let xdg_outputs = optional::<ZxdgOutputManagerV1, _>(&globals, &qh, 3..=3, ());
         let seat = optional::<wl_seat::WlSeat, _>(&globals, &qh, 1..=1, ());
@@ -259,6 +270,7 @@ impl Wayland {
             copy_capture,
             output_sources,
             toplevel_sources,
+            framed_sources,
             toplevel_list,
         };
         // Two roundtrips: the outputs' names and geometry, then the
@@ -284,6 +296,11 @@ impl Wayland {
         self.copy_capture.is_some()
             && self.toplevel_sources.is_some()
             && self.toplevel_list.is_some()
+    }
+
+    /// Whether a window can be captured with its frame ([`Wayland::open_framed_session`]).
+    pub fn can_capture_framed(&self) -> bool {
+        self.can_capture_toplevels() && self.framed_sources.is_some()
     }
 
     pub fn outputs(&self) -> Vec<OutputInfo> {
@@ -337,10 +354,6 @@ impl Wayland {
         target: &Target,
         paint_cursor: bool,
     ) -> Result<CaptureSession, String> {
-        let manager = self
-            .copy_capture
-            .as_ref()
-            .ok_or("no ext_image_copy_capture_manager_v1")?;
         let source: ExtImageCaptureSourceV1 = match target {
             Target::Output(name) => {
                 let (out, _, _) = self
@@ -354,19 +367,34 @@ impl Wayland {
                     .ok_or("no output capture source manager")?
                     .create_source(out, &self.qh, ())
             }
-            Target::Toplevel(id) => {
-                let (handle, _) = self
-                    .state
-                    .toplevels
-                    .iter()
-                    .find(|(_, i)| &i.identifier == id)
-                    .ok_or_else(|| format!("no toplevel {id}"))?;
-                self.toplevel_sources
-                    .as_ref()
-                    .ok_or("no toplevel capture source manager")?
-                    .create_source(handle, &self.qh, ())
-            }
+            Target::Toplevel(id) => self
+                .toplevel_sources
+                .as_ref()
+                .ok_or("no toplevel capture source manager")?
+                .create_source(self.state.toplevel(id)?, &self.qh, ()),
         };
+        self.session_on(source, paint_cursor)
+    }
+
+    /// [`Wayland::open_session`] on the window `id` with its frame and title bar.
+    pub fn open_framed_session(&mut self, id: &str) -> Result<CaptureSession, String> {
+        let source = self
+            .framed_sources
+            .as_ref()
+            .ok_or("no framed capture source manager")?
+            .create_source(self.state.toplevel(id)?, &self.qh, ());
+        self.session_on(source, false)
+    }
+
+    fn session_on(
+        &mut self,
+        source: ExtImageCaptureSourceV1,
+        paint_cursor: bool,
+    ) -> Result<CaptureSession, String> {
+        let manager = self
+            .copy_capture
+            .as_ref()
+            .ok_or("no ext_image_copy_capture_manager_v1")?;
         let options = if paint_cursor {
             Options::PaintCursors
         } else {
@@ -1558,6 +1586,7 @@ delegate_noop!(State: ignore ZwlrOutputModeV1);
 delegate_noop!(State: ignore ExtImageCopyCaptureManagerV1);
 delegate_noop!(State: ignore ExtOutputImageCaptureSourceManagerV1);
 delegate_noop!(State: ignore ExtForeignToplevelImageCaptureSourceManagerV1);
+delegate_noop!(State: ignore RepriseFramedSourceManagerV1);
 delegate_noop!(State: ignore ExtImageCaptureSourceV1);
 
 #[cfg(test)]
@@ -1583,6 +1612,7 @@ impl Wayland {
             copy_capture: None,
             output_sources: None,
             toplevel_sources: None,
+            framed_sources: None,
             toplevel_list: None,
         }
     }

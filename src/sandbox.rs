@@ -26,6 +26,7 @@ use crate::compositor::{ClientState, State};
 /// the rest on the sandbox's behalf.
 pub const PRIVILEGED_GLOBALS: &[&str] = &[
     "reprise_input_v1",
+    "reprise_framed_source_manager_v1",
     "zwlr_screencopy_manager_v1",
     "ext_image_copy_capture_manager_v1",
     "ext_output_image_capture_source_manager_v1",
@@ -56,6 +57,9 @@ pub const PRIVILEGED_GLOBALS: &[&str] = &[
 pub fn is_privileged(name: &str) -> bool {
     PRIVILEGED_GLOBALS.contains(&name)
 }
+
+/// The privileged globals only the installed reprise-portal sees.
+const PORTAL_GLOBALS: &[&str] = &["reprise_input_v1", "reprise_framed_source_manager_v1"];
 
 /// The clipboard managers' globals, which `[clipboard] trusted_apps` opens
 /// to the sandboxed apps it names. A password manager in Flatpak copies
@@ -336,8 +340,8 @@ pub const TEST_PORTAL_PID: i32 = i32::MAX;
 
 /// Whether a client may see and bind the global `name`: a privileged
 /// global is hidden from a sandboxed client, except data control for the
-/// sandboxed apps in `trusted`, and `reprise_input_v1` from every client
-/// but the portal (`is_portal`, asked only then). Every other global
+/// sandboxed apps in `trusted`, and the [`PORTAL_GLOBALS`] from every
+/// client but the portal (`is_portal`, asked only then). Every other global
 /// stays visible.
 pub fn visible(
     name: &str,
@@ -364,7 +368,7 @@ pub fn visible(
         }
         return allowed;
     }
-    name != "reprise_input_v1" || is_portal()
+    !PORTAL_GLOBALS.contains(&name) || is_portal()
 }
 
 /// `[clipboard] trusted_apps`, which the filters read on every bind.
@@ -771,10 +775,12 @@ mod tests {
     }
 
     #[test]
-    fn the_input_global_is_the_portals_alone() {
+    fn the_input_and_framed_source_globals_are_the_portals_alone() {
         let host = ClientSandbox::default();
-        assert!(visible("reprise_input_v1", &host, &[], || true));
-        assert!(!visible("reprise_input_v1", &host, &[], || false));
+        for name in ["reprise_input_v1", "reprise_framed_source_manager_v1"] {
+            assert!(visible(name, &host, &[], || true), "{name} for the portal");
+            assert!(!visible(name, &host, &[], || false), "{name} for others");
+        }
         assert!(visible("zwlr_screencopy_manager_v1", &host, &[], || false));
     }
 

@@ -477,6 +477,17 @@ where
         node: impl Into<NodeId>,
         view: &View,
     ) -> Vec<SceneElement<R>> {
+        self.render_elements_of_without(renderer, node, view, &[])
+    }
+
+    /// [`Scene::render_elements_of`] with the leaves `left_out` not drawn.
+    pub fn render_elements_of_without(
+        &self,
+        renderer: &mut R,
+        node: impl Into<NodeId>,
+        view: &View,
+        left_out: &[NodeId],
+    ) -> Vec<SceneElement<R>> {
         let id = node.into();
         let mut out = Vec::new();
         if let Some(n) = self.node(id) {
@@ -495,10 +506,12 @@ where
                 false,
                 pass,
                 None,
-                &mut |_, n, pos, alpha, _, clip| {
-                    out.extend(Self::leaf_element(
-                        renderer, n, pos, alpha, view, clip, false,
-                    ))
+                &mut |leaf, n, pos, alpha, _, clip| {
+                    if !left_out.contains(&leaf) {
+                        out.extend(Self::leaf_element(
+                            renderer, n, pos, alpha, view, clip, false,
+                        ))
+                    }
                 },
             );
         }

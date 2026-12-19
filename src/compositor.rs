@@ -771,6 +771,7 @@ impl State {
         crate::reopenproto::advertise(&dh);
         crate::captionproto::advertise(&dh);
         crate::focusproto::advertise(&dh);
+        crate::framedproto::advertise(&dh);
         crate::outputtrial::advertise(&dh);
         crate::toplevelsdrag::advertise(&dh);
         let clip = crate::clipboard::Clip::new(&dh);

@@ -1,8 +1,8 @@
 //! The share dialog: a tree of screens and windows, a Remember check box or a
-//! screenshot's Delay box, Share and Cancel (the default, so Enter never shares by
-//! accident). Runs as our own child (`reprise-portal --pick`): `pick` feeds it an
-//! `Input` on stdin, reads the chosen index on stdout, and kills it when the frontend
-//! cancels.
+//! screenshot's Delay box and "Include the window frame" (greyed while a screen is picked), Share
+//! and Cancel (the default, so Enter never shares by accident). Runs as our own child
+//! (`reprise-portal --pick`): `pick` feeds it an `Input` on stdin, reads the chosen index on
+//! stdout, and kills it when the frontend cancels.
 
 use crate::dialog::{self, Prompt};
 use crate::wayland::Target;
@@ -37,6 +37,9 @@ const REMEMBER: Rect = Rect::new(9, 318, 13, 13);
 const DELAY_LABEL: Rect = Rect::new(9, 322, 44, 13);
 const DELAY: Rect = Rect::new(57, 318, updown::WIDTH, updown::HEIGHT);
 const DELAY_UNITS: Rect = Rect::new(DELAY.x + updown::WIDTH + 6, 322, 60, 13);
+/// "Include the window frame" in the Delay row, after its unit; in Remember's place without one.
+const FRAME: Rect = Rect::new(DELAY_UNITS.x + DELAY_UNITS.width + 8, 322, 182, 13);
+const FRAME_ALONE: Rect = Rect::new(REMEMBER.x, REMEMBER.y, 240, 13);
 /// The Remember or Delay row's height with its gap to the buttons.
 const ROW: i32 = BUTTON_Y - REMEMBER.y;
 /// The Sources tree's least size on a small work area: two rows tall inside its edges.
@@ -109,6 +112,8 @@ pub struct Picked {
     pub remember: bool,
     /// Seconds; 0 without a Delay box.
     pub delay: u8,
+    /// "Include the window frame" ticked with a window picked.
+    pub frame: bool,
 }
 
 /// One share or screenshot picker on screen at a time, across every program and request, given
@@ -186,8 +191,8 @@ impl Drop for Turn<'_> {
 }
 
 /// Show the dialog, modal on `parent`, holding `_turn` until it is answered; returns the chosen
-/// target, whether Remember was ticked and the delay set, or None on Cancel or a frontend
-/// `Close`. Blocks.
+/// target, whether Remember was ticked, the delay set and the frame box, offered starting at
+/// `frame`, or None on Cancel or a frontend `Close`. Blocks.
 #[allow(clippy::too_many_arguments)]
 pub fn pick(
     _turn: Turn<'static>,
@@ -196,6 +201,7 @@ pub fn pick(
     entries: Vec<Entry>,
     preselect: Option<usize>,
     extra: Extra,
+    frame: Option<bool>,
     parent: Option<String>,
     cancel: Arc<AtomicBool>,
 ) -> Option<Picked> {
@@ -209,6 +215,7 @@ pub fn pick(
             Extra::Delay(s) => Some(s),
             _ => None,
         },
+        frame,
         rows: entries
             .iter()
             .map(|e| Row {
@@ -224,24 +231,31 @@ pub fn pick(
         target: e.target,
         remember: c.remember,
         delay: c.delay,
+        frame: c.frame,
     })
 }
 
-/// The dialog's answer on stdout: the row's index, then `remember` when ticked or `delay N`.
+/// The dialog's answer on stdout: the row's index, then `remember` when ticked or `delay N`, then
+/// `frame` when a window is picked with its frame.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Choice {
     index: usize,
     remember: bool,
     delay: u8,
+    frame: bool,
 }
 
 impl Choice {
     fn line(self) -> String {
-        match self {
+        let mut line = match self {
             Choice { remember: true, .. } => format!("{} remember", self.index),
             Choice { delay: 0, .. } => self.index.to_string(),
             Choice { index, delay, .. } => format!("{index} delay {delay}"),
+        };
+        if self.frame {
+            line.push_str(" frame");
         }
+        line
     }
 }
 
@@ -252,14 +266,18 @@ fn parse_choice(out: &str) -> Option<Choice> {
         index,
         remember: false,
         delay: 0,
+        frame: false,
     };
-    match words.next() {
-        Some("remember") => c.remember = true,
-        Some("delay") => {
-            let s: u8 = words.next()?.parse().ok()?;
-            c.delay = s.min(repriseconf::config::SHOT_DELAY_MAX);
+    while let Some(word) = words.next() {
+        match word {
+            "remember" => c.remember = true,
+            "delay" => {
+                let s: u8 = words.next()?.parse().ok()?;
+                c.delay = s.min(repriseconf::config::SHOT_DELAY_MAX);
+            }
+            "frame" => c.frame = true,
+            _ => {}
         }
-        _ => {}
     }
     Some(c)
 }
@@ -282,6 +300,9 @@ struct Input {
     /// The Delay box's first value, for a screenshot that offers one.
     #[serde(default)]
     delay: Option<u8>,
+    /// Whether "Include the window frame" starts ticked, for a screenshot that offers it.
+    #[serde(default)]
+    frame: Option<bool>,
     rows: Vec<Row>,
 }
 
@@ -299,6 +320,7 @@ pub fn run_dialog() {
         preselect,
         offer_remember,
         delay,
+        frame,
         rows,
     } = input;
     let chosen: Arc<Mutex<Option<Choice>>> = Arc::new(Mutex::new(None));
@@ -310,6 +332,7 @@ pub fn run_dialog() {
         preselect,
         offer_remember,
         delay,
+        frame,
         app.trim(),
         |name| icons.get(name, px),
     );
@@ -371,12 +394,14 @@ fn build_tree(
     (tv, index)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn build_form(
     purpose: Purpose,
     rows: &[Row],
     preselect: Option<usize>,
     offer_remember: bool,
     delay: Option<u8>,
+    frame: Option<bool>,
     app: &str,
     icon_for: impl FnMut(&str) -> Option<Canvas>,
 ) -> Form {
@@ -387,6 +412,7 @@ fn build_form(
     let lay = reprisekit::controls::treeview::layout_without_text(&tree, TREE, &cm);
     let start = preselect.and_then(|i| index.get(i).copied()).unwrap_or(1);
     tree.select(start, &lay);
+    let on_window = picked_row(rows, &tree).is_some_and(|i| !rows[i].screen);
     let mut items = Vec::from(dialog::wrapping_header(
         w,
         purpose.prompt(&crate::permit::who(app)),
@@ -428,7 +454,19 @@ fn build_form(
             Item::label("delay_units", DELAY_UNITS, &tr!("picker-delay-units")),
         ]);
     }
-    let row = if offer_remember || delay.is_some() {
+    if let Some(checked) = frame {
+        items.push(Item::new(
+            "frame",
+            if delay.is_some() { FRAME } else { FRAME_ALONE },
+            Control::Check {
+                label: tr!("picker-frame"),
+                checked,
+                enabled: on_window,
+                mixed: None,
+            },
+        ));
+    }
+    let row = if offer_remember || delay.is_some() || frame.is_some() {
         0
     } else {
         ROW
@@ -445,9 +483,11 @@ fn build_form(
     f
 }
 
-/// The dialog's client at 100% text: [`CLIENT`], less [`ROW`] without Remember or Delay.
+/// The dialog's client at 100% text: [`CLIENT`], less [`ROW`] without Remember, Delay or the
+/// frame box.
 fn client(form: &Form) -> (i32, i32) {
-    match form.item("remember").is_some() || form.item("delay").is_some() {
+    let row = ["remember", "delay", "frame"];
+    match row.iter().any(|id| form.item(id).is_some()) {
         true => CLIENT,
         false => (CLIENT.0, CLIENT.1 - ROW),
     }
@@ -493,6 +533,13 @@ fn lay(form: &mut Form, room: (i32, i32)) -> (i32, i32) {
         ("delay_label", up(DELAY_LABEL)),
         ("delay", up(DELAY)),
         ("delay_units", up(DELAY_UNITS)),
+        (
+            "frame",
+            up(match form.item("delay") {
+                Some(_) => FRAME,
+                None => FRAME_ALONE,
+            }),
+        ),
     ]
     .into_iter()
     .chain(buttons.map(|b| (b.id, b.rect)));
@@ -522,6 +569,7 @@ fn prompt(
     parent: Option<String>,
     chosen: Arc<Mutex<Option<Choice>>>,
 ) -> Prompt {
+    let shown = rows.clone();
     Prompt {
         parent,
         modal: true,
@@ -543,11 +591,16 @@ fn prompt(
                     index,
                     remember: form.checked("remember").unwrap_or(false),
                     delay,
+                    frame: !rows[index].screen && form.checked("frame").unwrap_or(false),
                 });
                 true
             }
             None => false,
         }),
+        on_change: Some(Box::new(move |form| {
+            let on_window = selection(&shown, form).is_some_and(|i| !shown[i].screen);
+            form.set_enabled("frame", on_window);
+        })),
         job: None,
         fit: Some(FormScroll::new(&["share", "cancel"], lay).head(&["prompt"])),
         answered: false,
@@ -555,10 +608,14 @@ fn prompt(
 }
 
 fn selection(rows: &[Row], form: &Form) -> Option<usize> {
-    let tree = match &form.item("tree")?.control {
-        Control::Tree(tv) => tv,
-        _ => return None,
-    };
+    match &form.item("tree")?.control {
+        Control::Tree(tv) => picked_row(rows, tv),
+        _ => None,
+    }
+}
+
+/// The row of `rows` selected in `tree`; None on a branch.
+fn picked_row(rows: &[Row], tree: &TreeView) -> Option<usize> {
     let path = tree.selected.as_ref()?;
     let [branch, child] = path[..] else {
         return None;
@@ -693,6 +750,7 @@ mod tests {
             preselect: Some(1),
             offer_remember: false,
             delay: Some(4),
+            frame: Some(true),
             rows: vec![Row {
                 screen: false,
                 icon: "foot".into(),
@@ -778,6 +836,7 @@ mod tests {
                     Some(1),
                     remember,
                     delay,
+                    delay.map(|_| false),
                     "Chromium",
                     |_| None,
                 )
@@ -810,7 +869,17 @@ mod tests {
                     (Purpose::Share, true, None),
                     (Purpose::Screenshot, false, Some(3)),
                 ] {
-                    let form = build_form(purpose, &rows(), Some(2), remember, delay, "", |_| None);
+                    let frame = delay.map(|_| false);
+                    let form = build_form(
+                        purpose,
+                        &rows(),
+                        Some(2),
+                        remember,
+                        delay,
+                        frame,
+                        "",
+                        |_| None,
+                    );
                     if pct == 150 {
                         let mut p = prompt(purpose, rows(), form, None, None, Arc::default());
                         let mut ctx = crate::dialog::test_ctx(pct);
@@ -898,7 +967,8 @@ mod tests {
         }
     }
 
-    /// The screenshot dialog with its Delay box, in each interface at scale 1 and 2.
+    /// The screenshot dialog with its Delay box and the frame box ticked and greyed on a screen, in
+    /// each interface at scale 1 and 2.
     #[test]
     fn screenshot_picker_pixels() {
         use reprisekit::interface::Interface;
@@ -924,6 +994,7 @@ mod tests {
                     Some(1),
                     false,
                     Some(3),
+                    Some(true),
                     "Chromium",
                     |_| None,
                 );
@@ -971,8 +1042,8 @@ mod tests {
         reprisekit::pins::check_file(&file, &got);
     }
 
-    /// The share dialog without Remember and the screenshot dialog with its Delay box, each in a
-    /// client its full size at text 100% and 150%, in each interface at scale 1 and 2.
+    /// The share dialog without Remember and the screenshot dialog with its Delay and frame boxes,
+    /// each in a client its full size at text 100% and 150%, in each interface at scale 1 and 2.
     #[test]
     fn picker_pixels_at_full_size() {
         use reprisekit::interface::Interface;
@@ -988,7 +1059,9 @@ mod tests {
                         ..reprisekit::interfaces::theme_for(i)
                     };
                     ctx.text = TextRenderer::load(&ctx.theme.fonts).into();
-                    let form = build_form(purpose, &rows(), Some(1), false, delay, "", |_| None);
+                    let frame = delay.map(|_| false);
+                    let form =
+                        build_form(purpose, &rows(), Some(1), false, delay, frame, "", |_| None);
                     let mut p = prompt(purpose, rows(), form, None, None, Arc::default());
                     ctx.size = ctx.forms().text.size(p.size);
                     repriseapp::App::event(
@@ -1045,6 +1118,7 @@ mod tests {
             Some(1),
             true,
             None,
+            None,
             "Chromium",
             |_| None,
         );
@@ -1061,14 +1135,15 @@ mod tests {
         reprisekit::raster::write_preview(&c, "picker-preview.png");
     }
 
-    /// The share dialog with Remember and the screenshot dialog with its Delay box, each with
-    /// its accept button's access key.
+    /// The share dialog with Remember and the screenshot dialog with its Delay and frame boxes,
+    /// each with its accept button's access key.
     fn both_forms() -> [(form::Form, char); 2] {
         let share = build_form(
             Purpose::Share,
             &rows(),
             Some(1),
             true,
+            None,
             None,
             "Chromium",
             |_| None,
@@ -1079,6 +1154,7 @@ mod tests {
             Some(1),
             false,
             Some(3),
+            Some(false),
             "Chromium",
             |_| None,
         );
@@ -1097,7 +1173,7 @@ mod tests {
         use reprisekit::controls::form::{Event, Key};
         for (mut f, accept) in both_forms() {
             let delay = delay_of(&f);
-            for c in ['s', 't', 'r', 'd'] {
+            for c in ['s', 't', 'r', 'd', 'f'] {
                 assert_eq!(f.key(Key::Char(c)), Event::None, "{c} with {accept}");
             }
             assert_eq!(f.checked("remember"), (accept == 's').then_some(false));
@@ -1122,12 +1198,17 @@ mod tests {
     #[test]
     fn remember_is_offered_only_when_asked_and_starts_off() {
         assert_eq!(
-            build_form(Purpose::Share, &rows(), None, false, None, "", |_| None)
-                .checked("remember"),
+            build_form(Purpose::Share, &rows(), None, false, None, None, "", |_| {
+                None
+            })
+            .checked("remember"),
             None
         );
         assert_eq!(
-            build_form(Purpose::Share, &rows(), None, true, None, "", |_| None).checked("remember"),
+            build_form(Purpose::Share, &rows(), None, true, None, None, "", |_| {
+                None
+            })
+            .checked("remember"),
             Some(false)
         );
     }
@@ -1138,6 +1219,7 @@ mod tests {
             index,
             remember,
             delay,
+            frame: false,
         };
         assert_eq!(parse_choice("2\n"), Some(c(2, false, 0)));
         assert_eq!(parse_choice("2 remember\n"), Some(c(2, true, 0)));
@@ -1150,8 +1232,13 @@ mod tests {
             index,
             remember: false,
             delay,
+            frame: false,
         };
-        for choice in [c(1, 0), c(1, 3), c(0, 10)] {
+        let framed = |index, delay| Choice {
+            frame: true,
+            ..c(index, delay)
+        };
+        for choice in [c(1, 0), c(1, 3), c(0, 10), framed(0, 0), framed(2, 4)] {
             assert_eq!(parse_choice(&choice.line()), Some(choice));
         }
         assert_eq!(parse_choice("1 delay 99\n"), Some(c(1, 10)));
@@ -1160,7 +1247,16 @@ mod tests {
 
     #[test]
     fn a_screenshot_offers_the_delay_and_take_hands_it_back() {
-        let none = build_form(Purpose::Share, &rows(), Some(1), true, None, "", |_| None);
+        let none = build_form(
+            Purpose::Share,
+            &rows(),
+            Some(1),
+            true,
+            None,
+            None,
+            "",
+            |_| None,
+        );
         assert!(none.item("delay").is_none(), "sharing waits for nothing");
         let chosen = Arc::new(Mutex::new(None));
         let form = build_form(
@@ -1169,6 +1265,7 @@ mod tests {
             Some(1),
             false,
             Some(3),
+            None,
             "",
             |_| None,
         );
@@ -1191,9 +1288,101 @@ mod tests {
             Some(Choice {
                 index: 1,
                 remember: false,
-                delay: 5
+                delay: 5,
+                frame: false,
             })
         );
+    }
+
+    fn frame_box(f: &Form) -> (bool, bool) {
+        match f.item("frame").map(|i| &i.control) {
+            Some(Control::Check {
+                checked, enabled, ..
+            }) => (*checked, *enabled),
+            _ => panic!("the frame box"),
+        }
+    }
+
+    #[test]
+    fn the_frame_box_greys_on_a_screen_and_take_hands_it_back_for_a_window() {
+        let share = build_form(
+            Purpose::Share,
+            &rows(),
+            Some(1),
+            true,
+            None,
+            None,
+            "",
+            |_| None,
+        );
+        assert!(share.item("frame").is_none(), "sharing offers no frame");
+        let chosen = Arc::new(Mutex::new(None));
+        let form = build_form(
+            Purpose::Screenshot,
+            &rows(),
+            Some(1),
+            false,
+            Some(0),
+            Some(true),
+            "",
+            |_| None,
+        );
+        assert_eq!(
+            frame_box(&form),
+            (true, false),
+            "ticked, greyed on a screen"
+        );
+        let mut p = prompt(
+            Purpose::Screenshot,
+            rows(),
+            form,
+            None,
+            None,
+            chosen.clone(),
+        );
+        for _ in 0..2 {
+            let ev = p.form.key(form::Key::Down);
+            p.decide(ev);
+        }
+        assert_eq!(selection(&rows(), &p.form), Some(0), "the first window");
+        assert_eq!(frame_box(&p.form), (true, true), "lit on a window");
+        let ev = p.form.key(form::Key::Access('t'));
+        p.decide(ev);
+        assert_eq!(
+            *chosen.lock().unwrap(),
+            Some(Choice {
+                index: 0,
+                remember: false,
+                delay: 0,
+                frame: true,
+            })
+        );
+    }
+
+    #[test]
+    fn a_screen_taken_with_the_frame_box_ticked_comes_back_unframed() {
+        let chosen = Arc::new(Mutex::new(None));
+        let form = build_form(
+            Purpose::Screenshot,
+            &rows(),
+            Some(1),
+            false,
+            Some(0),
+            Some(true),
+            "",
+            |_| None,
+        );
+        let mut p = prompt(
+            Purpose::Screenshot,
+            rows(),
+            form,
+            None,
+            None,
+            chosen.clone(),
+        );
+        let ev = p.form.key(form::Key::Access('t'));
+        p.decide(ev);
+        assert_eq!(chosen.lock().unwrap().map(|c| c.frame), Some(false));
     }
 
     #[test]
@@ -1203,6 +1392,7 @@ mod tests {
             &rows(),
             None,
             false,
+            None,
             None,
             "Chromium",
             |_| None,
@@ -1225,6 +1415,7 @@ mod tests {
             &rows(),
             Some(1),
             false,
+            None,
             None,
             "Chromium",
             |_| None,
@@ -1291,7 +1482,16 @@ mod tests {
             Purpose::Share => (true, None),
             Purpose::Screenshot => (false, Some(3)),
         };
-        let form = build_form(purpose, rows, Some(pick), remember, delay, app, |_| None);
+        let form = build_form(
+            purpose,
+            rows,
+            Some(pick),
+            remember,
+            delay,
+            None,
+            app,
+            |_| None,
+        );
         let mut p = prompt(purpose, rows.to_vec(), form, None, None, chosen);
         ctx.theme = reprisekit::interfaces::theme_for(i);
         ctx.size = client;

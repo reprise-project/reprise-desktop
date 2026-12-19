@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<protocol name="reprise_framed_source_v1">
+  <copyright>
+    reprise private protocol: capture a window with its frame.
+  </copyright>
+
+  <interface name="reprise_framed_source_manager_v1" version="1">
+    <description summary="make capture sources of windows with their frames">
+      One global, offered only to reprise-portal. A source made here shows
+      the toplevel as the screen draws it alone: its frame, title bar,
+      client surfaces and popups, without its shadow and without what lies
+      behind it. Pixels outside the frame's shape, such as round corners,
+      stay transparent.
+    </description>
+
+    <request name="destroy" type="destructor">
+      <description summary="destroy the manager">
+        Sources made earlier stay valid.
+      </description>
+    </request>
+
+    <request name="create_source">
+      <description summary="a capture source of a window with its frame">
+        Make an image capture source for toplevel_handle with its frame.
+        The buffer size is the frame's size in pixels at the scale of the
+        output under the frame's centre. A handle the compositor no longer
+        lists gives a source whose sessions stop at once.
+      </description>
+      <arg name="source" type="new_id" interface="ext_image_capture_source_v1"/>
+      <arg name="toplevel_handle" type="object" interface="ext_foreign_toplevel_handle_v1"/>
+    </request>
+  </interface>
+</protocol>

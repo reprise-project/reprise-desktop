@@ -72,6 +72,7 @@ picker-screen-make = { $number }. { $make } on { $name } ({ $width }x{ $height }
 picker-delay = &Delay:
 picker-delay-units = seconds
 picker-delay-name = Delay
+picker-frame = Include the window &frame
 
 ## Account (GetUserInformation)
 account-title = Your account
