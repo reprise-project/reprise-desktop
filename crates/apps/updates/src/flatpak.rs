@@ -184,8 +184,25 @@ fn updates_in(install: Install, fetch: Fetch) -> Result<Vec<Update>, String> {
     Ok(parse_updates(&out, install, &installed))
 }
 
-pub fn updates(fetch: Fetch) -> Result<Vec<Update>, String> {
-    gather(&installs(), |at| updates_in(at, fetch))
+/// flatpak-system-helper's polkit action for `update --appstream` outside the user installation.
+pub const APPSTREAM_UPDATE: &str = "org.freedesktop.Flatpak.appstream-update";
+
+/// `system_appstream` is whether [`APPSTREAM_UPDATE`] may run: the helper asks polkit with a
+/// prompt whatever the flags, so when it is false a [`Fetch::Due`] check reads the system
+/// installations as [`Fetch::Read`].
+pub fn updates(fetch: Fetch, system_appstream: bool) -> Result<Vec<Update>, String> {
+    gather(&installs(), |at| {
+        updates_in(at, fetch_in(at, fetch, system_appstream))
+    })
+}
+
+fn fetch_in(install: Install, fetch: Fetch, system_appstream: bool) -> Fetch {
+    match install {
+        Install::System | Install::Added(_) if fetch == Fetch::Due && !system_appstream => {
+            Fetch::Read
+        }
+        _ => fetch,
+    }
 }
 
 /// What `read` finds in each of `installs`. The system or user installation failing fails the
@@ -933,6 +950,21 @@ fn burst_end(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_due_check_without_the_system_appstream_refresh_fetches_it_only_for_the_user() {
+        let added = Install::added(reprisefs::flatpak::Added {
+            id: "extra".into(),
+            path: "/var/lib/extra".into(),
+            display_name: None,
+        });
+        for at in [Install::System, added] {
+            assert_eq!(fetch_in(at, Fetch::Due, false), Fetch::Read);
+            assert_eq!(fetch_in(at, Fetch::Due, true), Fetch::Due);
+            assert_eq!(fetch_in(at, Fetch::All, false), Fetch::All, "Check Now");
+        }
+        assert_eq!(fetch_in(Install::User, Fetch::Due, false), Fetch::Due);
+    }
 
     #[test]
     fn a_signal_after_the_process_is_reaped_reaches_no_process() {
