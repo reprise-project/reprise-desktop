@@ -151,9 +151,10 @@ pub fn offered(state: &State, side: Side) -> bool {
     side == Side::Console && can_switch(state)
 }
 
-/// Whether the desktop offers Switch User (Log Off, Start's options): not to a lock-mode remote.
+/// Whether the desktop offers Switch User (Log Off, Start's options, the security page): not
+/// where Disconnect takes its place, so a remote never pulls the seat to the login screen.
 pub fn desk_offers(state: &State) -> bool {
-    can_switch(state) && !crate::console::remote_side(state)
+    can_switch(state) && !crate::console::disconnect_offered(state)
 }
 
 /// Whether a logind Unlock is refused: off the seat it comes from the daemon resuming the
@@ -178,8 +179,8 @@ pub fn born(state: &mut State, active: bool) {
 }
 
 /// Lock the console with its screen hidden, then ask the daemon, or the display manager's seat,
-/// for the login screen. No-op with neither, and from the desktop while a lock-mode remote holds
-/// it: only the computer's own lock switches then.
+/// for the login screen. No-op with neither, and from the desktop where Disconnect takes its
+/// place: only the computer's own lock switches then.
 pub fn switch_user(state: &mut State, origin: Origin) {
     let allowed = match origin {
         Origin::Console => can_switch(state),

@@ -139,6 +139,21 @@ fn switch_user_is_greyed_for_a_lock_mode_remote() {
 }
 
 #[test]
+fn switch_user_is_greyed_for_a_remote_driving_a_session_off_the_seat() {
+    let mut h = Harness::new();
+    h.output("TEST-1", 1024, 768);
+    crate::power::report(&mut h.state, crate::power::Report::GreeterSwitch);
+    let _peer = h.ei_remote_session();
+    crate::lockview::seat_away(&mut h.state, true);
+    ctrl_alt_end(&mut h, InputSource::Remote);
+    assert!(h.state.security.is_open(), "the unlocked session opens it");
+    assert!(model(&h).greyed.contains(&Item::SwitchUser));
+    let calls = crate::power::capture_calls(&mut h.state);
+    pick(&mut h.state, Item::SwitchUser);
+    assert!(crate::power::calls_but_hints(&calls).is_empty());
+}
+
+#[test]
 fn switch_user_is_greyed_without_reprise_login() {
     let mut h = Harness::new();
     h.output("TEST-1", 1024, 768);
