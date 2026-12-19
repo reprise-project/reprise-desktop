@@ -78,13 +78,17 @@ fn complaint(stderr: &str) -> String {
     s
 }
 
-/// What is installed, from `flatpak list --columns=ref,name,version`:
-/// a ref without its `app/` or `runtime/` to its name and version.
+/// What is installed, from `flatpak list --all --columns=ref,name,version`, or on a remote, from
+/// `remote-ls --columns=ref,name`: a ref without its `app/` or `runtime/` to its name and version.
 fn parse_list(out: &str) -> HashMap<String, (String, String)> {
     out.lines()
         .filter_map(|l| {
             let mut f = l.split('\t');
             let r = f.next()?.trim();
+            let r = r
+                .strip_prefix("app/")
+                .or(r.strip_prefix("runtime/"))
+                .unwrap_or(r);
             let name = f.next().unwrap_or("").trim();
             let version = f.next().unwrap_or("").trim();
             (!r.is_empty()).then(|| (r.to_string(), (name.to_string(), version.to_string())))
@@ -153,6 +157,7 @@ fn parse_updates(
 fn installed(install: Install) -> Result<HashMap<String, (String, String)>, String> {
     Ok(parse_list(&run(&[
         "list",
+        "--all",
         &flag(install),
         "--columns=ref,name,version",
     ])?))
@@ -308,7 +313,24 @@ fn table_ref(line: &str) -> Option<(String, String)> {
     Some((words[0].to_string(), words[at - 1].to_string()))
 }
 
-/// The operations a `flatpak update` table lists, named as `installed` has them.
+/// The name `known` gives the ref with `id` and `branch`, if any.
+fn known_name<'a>(
+    known: &'a HashMap<String, (String, String)>,
+    id: &str,
+    branch: &str,
+) -> Option<&'a str> {
+    known
+        .iter()
+        .find(|(r, _)| {
+            let mut f = r.split('/');
+            f.next() == Some(id) && f.nth(1) == Some(branch)
+        })
+        .map(|(_, (name, _))| name.as_str())
+        .filter(|n| !n.is_empty())
+}
+
+/// The operations a `flatpak update` table lists, named as `installed` has them; a ref it does
+/// not name gets an empty name, which [`name_rest`] fills.
 fn parse_plan(
     out: &str,
     install: Install,
@@ -316,25 +338,25 @@ fn parse_plan(
 ) -> Vec<Op> {
     out.lines()
         .filter_map(table_ref)
-        .map(|(id, branch)| {
-            let name = installed
-                .iter()
-                .find(|(r, _)| {
-                    let mut f = r.split('/');
-                    f.next() == Some(id.as_str()) && f.nth(1) == Some(branch.as_str())
-                })
-                .map(|(_, (name, _))| name.as_str())
-                .filter(|n| !n.is_empty())
-                .unwrap_or(&id)
-                .to_string();
-            Op {
-                install,
-                id,
-                branch,
-                name,
-            }
+        .map(|(id, branch)| Op {
+            install,
+            name: known_name(installed, &id, &branch)
+                .unwrap_or_default()
+                .to_string(),
+            id,
+            branch,
         })
         .collect()
+}
+
+/// Names each of `ops` still unnamed as `remote` has it, else by the last part of its id.
+fn name_rest(ops: &mut [Op], remote: &HashMap<String, (String, String)>) {
+    for op in ops.iter_mut().filter(|o| o.name.is_empty()) {
+        op.name = known_name(remote, &op.id, &op.branch)
+            .or(op.id.rsplit('.').next())
+            .unwrap_or(&op.id)
+            .to_string();
+    }
 }
 
 /// What updating `refs` in `install` would do, runtimes and extensions brought along included:
@@ -344,13 +366,23 @@ pub fn plan(install: Install, refs: &[String]) -> Result<Vec<Op>, String> {
     let out = plan_command(install, refs)
         .output()
         .map_err(|e| tr!("flatpak-start-failed", why = e.to_string()))?;
-    read_plan(
+    let mut ops = read_plan(
         &String::from_utf8_lossy(&out.stdout),
         &String::from_utf8_lossy(&out.stderr),
         out.status.success(),
         install,
         &installed,
-    )
+    )?;
+    if ops.iter().any(|o| o.name.is_empty()) {
+        let flag = flag(install);
+        let listed = run(&["remote-ls", &flag, "--cached", "--columns=ref,name"]);
+        let remote = listed.map(|out| parse_list(&out)).unwrap_or_else(|e| {
+            log::info!("naming what the Flatpak updates bring along: {e}");
+            HashMap::new()
+        });
+        name_rest(&mut ops, &remote);
+    }
+    Ok(ops)
 }
 
 /// With stdin closed, Flatpak's prompt reads no answer and declines the transaction.
@@ -1057,21 +1089,13 @@ mod tests {
         assert_eq!(
             got,
             [
-                (
-                    "org.gnome.Platform.Locale",
-                    "51",
-                    "org.gnome.Platform.Locale"
-                ),
+                ("org.gnome.Platform.Locale", "51", ""),
                 (
                     "org.gnome.Platform",
                     "51",
                     "GNOME Application Platform version 51"
                 ),
-                (
-                    "org.freedesktop.Platform.GL32.default",
-                    "26.08",
-                    "org.freedesktop.Platform.GL32.default"
-                ),
+                ("org.freedesktop.Platform.GL32.default", "26.08", ""),
                 ("org.telegram.desktop", "stable", "Telegram"),
             ]
         );
@@ -1083,6 +1107,28 @@ mod tests {
                 &installed
             )
             .is_empty()
+        );
+    }
+
+    #[test]
+    fn what_a_plan_brings_along_is_named_by_the_remote_else_by_the_last_part_of_its_id() {
+        let mut ops = parse_plan(PLAN_OUT, Install::System, &HashMap::new());
+        let remote = parse_list(
+            "runtime/org.freedesktop.Platform.GL32.default/x86_64/26.08\tMesa (32-bit)\n\
+             runtime/org.freedesktop.Platform.GL32.default/x86_64/25.08\tOld Mesa\n\
+             app/org.telegram.desktop/x86_64/stable\tTelegram Desktop\n",
+        );
+        ops[1].name = "GNOME Application Platform version 51".into();
+        name_rest(&mut ops, &remote);
+        let names: Vec<&str> = ops.iter().map(|o| o.name.as_str()).collect();
+        assert_eq!(
+            names,
+            [
+                "Locale",
+                "GNOME Application Platform version 51",
+                "Mesa (32-bit)",
+                "Telegram Desktop"
+            ]
         );
     }
 
