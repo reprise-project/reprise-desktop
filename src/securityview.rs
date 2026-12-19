@@ -16,6 +16,7 @@ use crate::config::Action;
 use crate::input::BTN_LEFT;
 use crate::keys;
 use crate::lockpower::LockPower;
+use crate::lockview::Origin;
 use crate::logonview::Cover;
 use crate::menuview::{MenuFrom, MenuKind};
 use crate::output::upload_scaled;
@@ -48,12 +49,12 @@ impl SecurityView {
     }
 }
 
-/// The items this machine cannot do: Switch User without reprise-login, Change a password without
-/// the accounts program or `passwd`.
+/// The items this page cannot do: Switch User without a login screen to switch to or for a
+/// lock-mode remote, Change a password without the accounts program or `passwd`.
 fn greyed(state: &State) -> Vec<Item> {
     let find = reprisefs::autostart::find_program;
     let mut greyed = Vec::new();
-    if !crate::loginlink::connected(state) {
+    if !crate::loginlink::desk_offers(state) {
         greyed.push(Item::SwitchUser);
     }
     if find(ACCOUNTS).is_none() || find("passwd").is_none() {
@@ -264,7 +265,7 @@ fn act(state: &mut State, e: Option<Event>) {
 fn pick(state: &mut State, item: Item) {
     match item {
         Item::Lock => crate::lockview::lock_desktop(state),
-        Item::SwitchUser => crate::loginlink::switch_user(state),
+        Item::SwitchUser => crate::loginlink::switch_user(state, Origin::Desktop),
         Item::LogOff => state.run_action(&Action::LogOff, 0),
         Item::Password => {
             state.run_action(&Action::Spawn(PASSWORD_COMMAND.into()), 0);

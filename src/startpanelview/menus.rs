@@ -491,9 +491,7 @@ impl State {
             }
             StartRow::SwitchUser => {
                 self.close_start_panel();
-                if crate::loginlink::desk_offers(self) {
-                    crate::loginlink::switch_user(self);
-                }
+                crate::loginlink::switch_user(self, crate::lockview::Origin::Desktop);
             }
             StartRow::Disconnect => {
                 self.close_start_panel();

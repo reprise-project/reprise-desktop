@@ -1,7 +1,10 @@
 //! The session's link to reprise-login over `REPRISE_LOGIN_SOCKET`: Hello with the interface,
 //! the outputs it runs, Switch User; the daemon tells it the login screen's High Contrast switch.
 //! While the daemon is away it calls every 2 s, until `MAX_REFUSALS` in a row.
+//! Without the link, Switch User asks the display manager's seat at `XDG_SEAT_PATH` for its
+//! login screen, when the seat answers `CanSwitch` true.
 
+use std::ffi::OsString;
 use std::io::{self, Read};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
@@ -17,6 +20,7 @@ use smithay::reexports::rustix::net::sockopt;
 
 use crate::compositor::State;
 use crate::console::Side;
+use crate::lockview::Origin;
 
 /// The uid the daemon runs as.
 const ROOT: u32 = 0;
@@ -119,14 +123,37 @@ pub fn login_high_contrast(state: &State) -> Option<bool> {
     state.login_link.as_ref().and_then(|l| l.high_contrast)
 }
 
+/// The display manager's seat Switch User asks for its login screen: `seat` (`XDG_SEAT_PATH`)
+/// unless `socket` (`REPRISE_LOGIN_SOCKET`) links the session to reprise-login.
+fn seat_path(socket: Option<OsString>, seat: Option<OsString>) -> Option<String> {
+    if socket.is_some() {
+        return None;
+    }
+    seat?.into_string().ok().filter(|p| !p.is_empty())
+}
+
+/// The display manager's seat for Switch User, from the session's environment.
+pub fn greeter_seat_path() -> Option<String> {
+    seat_path(
+        std::env::var_os(repriselogin::SOCKET_ENV),
+        std::env::var_os("XDG_SEAT_PATH"),
+    )
+}
+
+/// Whether a login screen can take the seat for Switch User: reprise-login's, or the display
+/// manager's.
+pub fn can_switch(state: &State) -> bool {
+    connected(state) || state.power.greeter_switch
+}
+
 /// Whether `side`'s lock offers Switch User: only the computer's own, never a remote viewer's.
 pub fn offered(state: &State, side: Side) -> bool {
-    side == Side::Console && connected(state)
+    side == Side::Console && can_switch(state)
 }
 
 /// Whether the desktop offers Switch User (Log Off, Start's options): not to a lock-mode remote.
 pub fn desk_offers(state: &State) -> bool {
-    connected(state) && !crate::console::remote_side(state)
+    can_switch(state) && !crate::console::remote_side(state)
 }
 
 /// Whether a logind Unlock is refused: off the seat it comes from the daemon resuming the
@@ -150,16 +177,26 @@ pub fn born(state: &mut State, active: bool) {
     crate::lockview::lock(state);
 }
 
-/// Lock the console with its screen hidden, then ask the daemon for the login screen. No-op
-/// without a link.
-pub fn switch_user(state: &mut State) {
-    if !connected(state) {
+/// Lock the console with its screen hidden, then ask the daemon, or the display manager's seat,
+/// for the login screen. No-op with neither, and from the desktop while a lock-mode remote holds
+/// it: only the computer's own lock switches then.
+pub fn switch_user(state: &mut State, origin: Origin) {
+    let allowed = match origin {
+        Origin::Console => can_switch(state),
+        Origin::Desktop => desk_offers(state),
+    };
+    if !allowed {
         return;
     }
     crate::lockview::lock(state);
     crate::lockview::hide_for_switch(state);
-    send(state, &SessionRequest::SwitchUser);
-    log::info!("reprise-login: Switch User");
+    if connected(state) {
+        send(state, &SessionRequest::SwitchUser);
+        log::info!("reprise-login: Switch User");
+    } else {
+        crate::power::switch_to_greeter(state);
+        log::info!("Switch User: the display manager's login screen");
+    }
 }
 
 /// logind reports the session `closing`: under reprise-login, its worker is gone and nothing
@@ -554,12 +591,12 @@ mod tests {
     fn switch_user_locks_then_asks_the_daemon() {
         let mut h = Harness::new();
         h.output("TEST-1", 1024, 768);
-        switch_user(&mut h.state);
+        switch_user(&mut h.state, Origin::Desktop);
         assert!(!h.state.console_locked(), "no link, no Switch User");
 
         let (mut h, mut theirs) = linked();
         SENT_LOCKED.with_borrow_mut(Vec::clear);
-        switch_user(&mut h.state);
+        switch_user(&mut h.state, Origin::Desktop);
         assert_eq!(heard(&mut theirs), SessionRequest::SwitchUser);
         assert_eq!(
             SENT_LOCKED.take(),
@@ -569,12 +606,12 @@ mod tests {
     }
 
     #[test]
-    fn log_off_offers_switch_user_only_under_reprise_login() {
+    fn log_off_offers_switch_user_only_with_a_login_screen_to_switch_to() {
         let mut h = Harness::new();
         h.output("TEST-1", 1024, 768);
         assert!(
             !log_off_offers(&mut h),
-            "Switch User is greyed without a link"
+            "Switch User is greyed with neither a link nor a display manager seat"
         );
 
         let (mut h, mut theirs) = linked();
@@ -666,7 +703,7 @@ mod tests {
         let shown = |h: &Harness| crate::lockview::desk_screen_shows(&h.state);
         let (mut h, _theirs) = linked();
         h.state.lock.helpers.switch_wait = std::time::Duration::from_millis(50);
-        switch_user(&mut h.state);
+        switch_user(&mut h.state, Origin::Desktop);
         assert!(h.state.console_locked());
         assert!(!shown(&h), "the login screen comes next, not the lock");
         crate::lockview::seat_away(&mut h.state, true);
@@ -678,7 +715,7 @@ mod tests {
 
         let (mut h, _theirs) = linked();
         h.state.lock.helpers.switch_wait = std::time::Duration::from_millis(50);
-        switch_user(&mut h.state);
+        switch_user(&mut h.state, Origin::Desktop);
         h.run_for(100);
         assert!(
             shown(&h),
@@ -846,13 +883,110 @@ mod tests {
     }
 
     #[test]
-    fn the_blue_log_off_offers_switch_user_only_under_reprise_login() {
+    fn the_blue_log_off_offers_switch_user_only_with_a_login_screen_to_switch_to() {
         let offers = |h: &mut Harness| offers_on(h, State::blue_log_off);
         let mut h = Harness::new();
         h.output("TEST-1", 1024, 768);
         assert!(!offers(&mut h), "Switch User is greyed without a link");
         let (mut h, _theirs) = linked();
         assert!(offers(&mut h));
+    }
+
+    /// A harness with one output, no link, and a display manager seat that can switch.
+    fn under_a_display_manager() -> Harness {
+        let mut h = Harness::new();
+        h.output("TEST-1", 1024, 768);
+        crate::power::report(&mut h.state, crate::power::Report::GreeterSwitch);
+        h
+    }
+
+    #[test]
+    fn switch_user_asks_the_display_managers_seat_only_without_reprise_login() {
+        const SEAT: &str = "/org/freedesktop/DisplayManager/Seat0";
+        let os = |s: &str| Some(OsString::from(s));
+        assert_eq!(seat_path(None, os(SEAT)).as_deref(), Some(SEAT));
+        assert_eq!(
+            seat_path(os("/run/reprise-login/session.sock"), os(SEAT)),
+            None,
+            "reprise-login brings its own login screen"
+        );
+        assert_eq!(seat_path(None, None), None);
+        assert_eq!(seat_path(None, os("")), None);
+    }
+
+    #[test]
+    fn a_display_manager_seat_that_can_switch_offers_switch_user() {
+        let mut h = under_a_display_manager();
+        assert!(log_off_offers(&mut h));
+        assert!(offers_on(&mut h, State::blue_log_off));
+        crate::lockview::lock(&mut h.state);
+        let l = h.state.lock.console.as_ref().unwrap();
+        assert!(
+            l.part(reprisekit::logon::Part::SwitchUser).is_some(),
+            "the lock offers it too"
+        );
+    }
+
+    #[test]
+    fn a_remote_viewer_is_never_offered_the_display_managers_switch_user() {
+        let (mut h, _portal, _lock) = crate::console::tests::in_lock_mode();
+        crate::power::report(&mut h.state, crate::power::Report::GreeterSwitch);
+        assert!(
+            !log_off_offers(&mut h),
+            "the remote's Log Off offers Disconnect instead"
+        );
+        crate::lockview::lock_remote(&mut h.state);
+        let switch_on = |side| {
+            let l = h.state.lock.on(side).expect("locked");
+            l.part(reprisekit::logon::Part::SwitchUser).is_some()
+        };
+        assert!(
+            switch_on(Side::Console),
+            "the computer's own lock offers it"
+        );
+        assert!(!switch_on(Side::Remote));
+    }
+
+    #[test]
+    fn in_lock_mode_only_the_computers_own_lock_switches_users() {
+        use crate::power::Call;
+        let (mut h, _portal, _lock) = crate::console::tests::in_lock_mode();
+        crate::power::report(&mut h.state, crate::power::Report::GreeterSwitch);
+        let calls = crate::power::capture_calls(&mut h.state);
+        switch_user(&mut h.state, Origin::Desktop);
+        assert!(
+            crate::power::calls_but_hints(&calls).is_empty(),
+            "the remote's desktop asks for nothing"
+        );
+        switch_user(&mut h.state, Origin::Console);
+        assert_eq!(
+            crate::power::calls_but_hints(&calls),
+            [Call::SwitchToGreeter]
+        );
+    }
+
+    #[test]
+    fn switch_user_under_a_display_manager_locks_then_asks_its_seat() {
+        use crate::power::{Call, Hint};
+        let shown = |h: &Harness| crate::lockview::desk_screen_shows(&h.state);
+        let mut h = under_a_display_manager();
+        h.state.lock.helpers.switch_wait = std::time::Duration::from_millis(50);
+        let calls = crate::power::capture_calls(&mut h.state);
+        while calls.try_recv().is_ok() {}
+        switch_user(&mut h.state, Origin::Desktop);
+        assert!(h.state.console_locked());
+        let sent: Vec<Call> = std::iter::from_fn(|| calls.try_recv().ok()).collect();
+        assert_eq!(
+            sent,
+            [Call::Hint(Hint::Locked(true)), Call::SwitchToGreeter],
+            "locked before the seat is asked"
+        );
+        assert!(!shown(&h), "the login screen comes next, not the lock");
+        h.run_for(100);
+        assert!(
+            shown(&h),
+            "no login screen came: the lock shows after the wait"
+        );
     }
 
     #[test]

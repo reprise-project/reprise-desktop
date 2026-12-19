@@ -1029,7 +1029,7 @@ fn handle_event(state: &mut State, ev: TrayEvent) -> bool {
                 crate::console::disconnect(state);
                 true
             } else if crate::loginlink::desk_offers(state) {
-                crate::loginlink::switch_user(state);
+                crate::loginlink::switch_user(state, crate::lockview::Origin::Desktop);
                 true
             } else {
                 log::info!("disconnect asked for with no login screen to show; ignored");
