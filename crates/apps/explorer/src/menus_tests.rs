@@ -1226,7 +1226,10 @@ fn a_recycle_bin_items_menu_is_restore_cut_delete_properties() {
     );
     assert_eq!(m.command(&[0]), Command::Restore);
     assert!(enabled(rows, 0));
-    assert!(!enabled(rows, 2), "Cut greys");
+    assert!(enabled(rows, 2), "Cut moves the item out on a paste");
+    assert_eq!(m.command(&[2]), Command::Cut);
+    let edit = bar_rows(&s, 1);
+    assert!(enabled_by_label(&edit, "Cut") && !enabled_by_label(&edit, "Copy"));
     assert!(
         !enabled(rows, 3),
         "Copy as Path greys: the item has no path of its own"
@@ -1314,7 +1317,7 @@ fn the_recycle_bin_deletes_for_good_and_copies_nothing() {
     let edit = bar_rows(&s, 1);
     assert_eq!(label(&edit, 4), "Copy");
     assert!(!enabled(&edit, 4));
-    assert!(!enabled(&edit, 3), "Cut greys");
+    assert!(enabled(&edit, 3), "Cut takes the item out of the bin");
 
     let arrange = arrange_menu(&s);
     let items = arrange.items();

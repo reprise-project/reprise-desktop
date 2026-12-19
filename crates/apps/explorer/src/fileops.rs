@@ -245,10 +245,12 @@ pub(crate) enum Pending {
     Restore(PendingRestore),
 }
 
-/// A Restore whose items asked about their taken names: each bin item and its original path.
-/// `after_close`: started from a sheet a closed window left, and asked all the same.
+/// A Restore whose items asked about their taken names: each bin item and the path it goes to.
+/// `into`: the folder a paste put them in, else where each came from. `after_close`: started
+/// from a sheet a closed window left, and asked all the same.
 pub(crate) struct PendingRestore {
     items: Vec<(BinItem, PathBuf)>,
+    into: Option<PathBuf>,
     after_close: bool,
 }
 
@@ -267,7 +269,7 @@ impl PendingRestore {
             }
         }
         items.extend(beside);
-        crate::removing::PendingRemoval::restore(items, self.after_close)
+        crate::removing::PendingRemoval::restore(items, self.into, self.after_close)
     }
 }
 
@@ -389,7 +391,8 @@ impl Explorer {
             };
         }
         let paths = self.selected_paths();
-        if paths.is_empty() || self.place == Place::RecycleBin {
+        // A Recycle Bin item is cut, never copied: its paste is a Restore into the folder.
+        if paths.is_empty() || self.place == Place::RecycleBin && !cut {
             return Reply::none();
         }
         let picked: Vec<usize> = self.picked().map(|(i, _)| i).collect();
@@ -669,8 +672,50 @@ impl Explorer {
             return Reply::none();
         }
         let cut = clip.cut;
+        if cut && (clip.paths.iter()).all(|p| reprisefs::trash::names_bin_entry(p)) {
+            return self.paste_from_bin(clip.paths, dir, read, ctx);
+        }
         let plan = |src: &Path| plan_paste(cut, shortcut, src, &dir);
         self.put_batch(&clip.paths, &dir, &plan, true, read, ctx)
+    }
+
+    /// A paste of items cut in the Recycle Bin: a Restore into `dir`, which Undo sends back to
+    /// the bin. The cut leaves the clipboard as the Restore starts. A drive's item pastes only
+    /// onto its drive, and none into a trash's own `files/`.
+    fn paste_from_bin(
+        &mut self,
+        paths: Vec<PathBuf>,
+        dir: PathBuf,
+        read: Option<CutId>,
+        ctx: &mut Ctx,
+    ) -> Reply {
+        let title = tr!("removing-poll-removal-error-restoring-file-or-folder");
+        if reprisefs::trash::names_bin_entry(&dir.join("x")) {
+            let text = tr!("fileops-bin-paste-into-bin", name = file_label(&paths[0]));
+            return self.message_box(&title, text, ctx);
+        }
+        let off_drive = (paths.iter())
+            .find(|p| reprisefs::trash::entry_drive(p).is_some_and(|top| !dir.starts_with(top)));
+        if let Some(p) = off_drive {
+            let text = tr!("fileops-bin-paste-off-drive", name = file_label(p));
+            return self.message_box(&title, text, ctx);
+        }
+        let items = (paths.iter())
+            .map(|p| BinItem {
+                path: p.clone(),
+                record: None,
+            })
+            .collect();
+        let reply = self.restore_into(items, Some(dir), ctx);
+        Reply {
+            cut_moved: (read.into_iter())
+                .map(|read| CutMoved {
+                    read,
+                    moved: paths.clone(),
+                })
+                .collect(),
+            ..reply
+        }
     }
 
     /// Copy, move or link `paths` into `dir` on a `PutJob`; `plan` picks each op (`None` skips).
@@ -1939,18 +1984,37 @@ impl Explorer {
     /// Restore of `items`. An item whose original name is taken asks first, as a paste does
     /// ([`replace::restore_clashes`]); the names are read off the loop.
     pub(crate) fn restore_items(&mut self, items: Vec<BinItem>, ctx: &mut Ctx) -> Reply {
+        self.restore_into(items, None, ctx)
+    }
+
+    /// [`Explorer::restore_items`] into folder `into` instead of where each came from: a paste of
+    /// items cut in the Recycle Bin, whose records are read here.
+    fn restore_into(
+        &mut self,
+        mut items: Vec<BinItem>,
+        into: Option<PathBuf>,
+        ctx: &mut Ctx,
+    ) -> Reply {
         if items.is_empty() {
             return Reply::none();
         }
         let after_close = self.closing;
+        let to_dir = into.clone();
         let work = move |_: &Gate| {
+            if to_dir.is_some() {
+                for it in items.iter_mut().filter(|it| it.record.is_none()) {
+                    it.record = reprisefs::trash::trashed(&it.path).ok();
+                }
+            }
             // An item no longer the one listed asks nothing: its restore fails.
             let to: Vec<Option<PathBuf>> = (items.iter())
                 .map(|it| {
                     let listed = reprisefs::trash::check_listed(&it.path, it.record.as_ref());
-                    (it.record.as_ref())
-                        .filter(|_| listed.is_ok())
-                        .map(|t| t.original.clone())
+                    let t = it.record.as_ref().filter(|_| listed.is_ok())?;
+                    Some(match &to_dir {
+                        Some(dir) => dir.join(t.original.file_name()?),
+                        None => t.original.clone(),
+                    })
                 })
                 .collect();
             let clashes = replace::restore_clashes(
@@ -1966,14 +2030,19 @@ impl Explorer {
             move |ex, (items, to, clashes), ctx| {
                 if clashes.iter().all(Option::is_none) {
                     let items = items.into_iter().map(|it| (it, None)).collect();
-                    let restore = crate::removing::PendingRemoval::restore(items, after_close);
+                    let restore =
+                        crate::removing::PendingRemoval::restore(items, into, after_close);
                     ex.remove(restore, ctx);
                     return Reply::none();
                 }
                 let items = (items.into_iter().zip(to))
                     .map(|(it, to)| (it, to.unwrap_or_default()))
                     .collect();
-                let pending = Pending::Restore(PendingRestore { items, after_close });
+                let pending = Pending::Restore(PendingRestore {
+                    items,
+                    into,
+                    after_close,
+                });
                 ex.ask_replace(pending, Asker::new(clashes), ctx)
             },
         )
