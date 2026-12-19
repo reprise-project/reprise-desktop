@@ -96,8 +96,8 @@ pub use crate::controls::shellgrid::{
 /// One file or folder. The host fills the fields its modes need: `icon`
 /// for List and Details (16 px, or [`list_icon_px`] grown with the text), `icon32` for Icons
 /// (and List and Details when it fits their icon column, [`list_icon`]),
-/// `icon48` for Tiles, `thumb` for Thumbnails, and `thumb_icon` ([`THUMB_INNER`]) where Thumbnails
-/// has no picture. `id` is the host's own handle (a `filedlg::FolderId` for a directory, whatever
+/// `icon48` for Tiles (`tile` in its place for a file with a thumbnail), `thumb` for Thumbnails,
+/// and `thumb_icon` ([`THUMB_INNER`]) where Thumbnails has no picture. `id` is the host's own handle (a `filedlg::FolderId` for a directory, whatever
 /// it keys its files by otherwise); reprisekit only carries it.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Entry {
@@ -108,6 +108,8 @@ pub struct Entry {
     pub icon48: Option<std::rc::Rc<Canvas>>,
     pub thumb_icon: Option<std::rc::Rc<Canvas>>,
     pub thumb: Option<std::rc::Rc<Canvas>>,
+    /// The file's thumbnail at Tiles' size ([`tile_thumb`]).
+    pub tile: Option<std::rc::Rc<Canvas>>,
     pub is_dir: bool,
     /// A shortcut: gets `iconview::shortcut_overlay` in the three icon modes. A
     /// shortcut to a folder lists as a file ([`Entry::is_folder`]).
@@ -403,6 +405,24 @@ pub fn frame_thumb(thumb: Canvas, dims: (u32, u32), scale: i32) -> Canvas {
     device.at_scale(scale)
 }
 
+/// `thumb` of a `dims` picture as an [`Entry::tile`]: fitted inside [`TILE_ICON`], never past the
+/// picture's own size, centred on a clear [`TILE_ICON`] square, in device pixels at `scale`.
+pub fn tile_thumb(thumb: &Canvas, dims: (u32, u32), scale: i32) -> Canvas {
+    let s = scale.max(1) as u32;
+    let side = TILE_ICON as u32;
+    let (lw, lh) = crate::raster::fit_size(dims.0, dims.1, (side, side));
+    let (w, h) = (lw.max(1) * s, lh.max(1) * s);
+    let (sw, sh) = thumb.device_size();
+    let pic = Canvas::resample_box_from(sw, sh, w, h, |x, y| thumb.pixels[(y * sw + x) as usize]);
+    let mut out = Canvas::new(side * s, side * s);
+    out.blit_over(
+        ((side * s - w) / 2) as i32,
+        ((side * s - h) / 2) as i32,
+        &pic,
+    );
+    out.at_scale(scale)
+}
+
 /// A folder's picture (`thumb` of a `dims` picture) as the folder's [`Entry::thumb`]: the
 /// picture standing in a drawn folder ([`crate::art::folderpic`]) filling [`THUMB_INNER`].
 pub fn folder_thumb(thumb: &Canvas, dims: (u32, u32), scale: i32) -> Canvas {
@@ -499,6 +519,7 @@ pub fn sample(mode: Mode, grouped: bool) -> ShellView {
                 icon48: Some(std::rc::Rc::new(square(48, tint))),
                 thumb_icon: is_dir.then(|| square(THUMB_INNER, tint).into()),
                 thumb: (!is_dir).then(|| square(80, tint).into()),
+                tile: None,
                 is_dir: *is_dir,
                 link: i == 5,
                 cut: i == 4,

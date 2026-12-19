@@ -2583,8 +2583,8 @@ impl Explorer {
         let mut kept = HashMap::new();
         if *place == self.place {
             for (it, e) in self.items.iter().zip(self.sv.entries.iter_mut()) {
-                let thumb = e.thumb.take();
-                if thumb.is_some() || self.image_dims.contains_key(&it.path) {
+                let thumb = (e.thumb.take(), e.tile.take());
+                if thumb.0.is_some() || self.image_dims.contains_key(&it.path) {
                     kept.insert(it.path.clone(), (it.size, it.modified, thumb));
                 }
             }
@@ -2611,6 +2611,7 @@ impl Explorer {
                     thumb_icon,
                     // Thumbnails arrive later from the `thumbs` worker, or are carried over below.
                     thumb: None,
+                    tile: None,
                     is_dir: it.is_dir,
                     link: it.is_link || it.shortcut.is_some(),
                     cut: false,
@@ -2647,7 +2648,7 @@ impl Explorer {
         ctx.icons.set_probe_px(probe);
         let mut dims = HashMap::new();
         for (it, e) in items.iter().zip(self.sv.entries.iter_mut()) {
-            let Some((size, modified, thumb)) = kept.remove(&it.path) else {
+            let Some((size, modified, (thumb, tile))) = kept.remove(&it.path) else {
                 continue;
             };
             if it.is_dir {
@@ -2661,7 +2662,7 @@ impl Explorer {
                 continue;
             };
             if (size, modified) == (it.size, it.modified) {
-                e.thumb = thumb;
+                (e.thumb, e.tile) = (thumb, tile);
                 e.detail = shellview::image_detail(d, &it.kind);
                 dims.insert(it.path.clone(), d);
             }

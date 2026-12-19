@@ -97,8 +97,8 @@ impl Explorer {
     /// In Thumbnails and Tiles, queues the files ([`Item::thumbnailable`]) near the view
     /// ([`shellview::near_view`]), nearest first, and in Thumbnails the folders with a picture.
     /// Thumbnails asks for those without a thumbnail at the window's scale (one made at another
-    /// shows until its replacement arrives); Tiles, which draws none, for those whose picture size
-    /// is unknown. Requests for entries that left the view are forgotten, and in another view all
+    /// shows until its replacement arrives), Tiles for those without one at its icon size.
+    /// Requests for entries that left the view are forgotten, and in another view all
     /// but the details pane's. A closed window asks for none.
     pub fn request_thumbs(&mut self, ctx: &Ctx) {
         if self.closing {
@@ -122,7 +122,8 @@ impl Explorer {
                 };
                 let needed = match thumbnails {
                     true => e.thumb.as_ref().is_none_or(|t| t.scale() != scale),
-                    false => !self.image_dims.contains_key(&path) && !self.no_size.contains(&path),
+                    false if it.is_dir => false,
+                    false => e.tile.as_ref().is_none_or(|t| t.scale() != scale),
                 };
                 needed.then_some(path)
             })
@@ -370,6 +371,10 @@ impl Explorer {
             let kind = self.items[i].kind.clone();
             let shown = thumbnails || self.selected_thumb.as_ref() == Some(&done.path);
             if let Some(e) = self.sv.entries.get_mut(i) {
+                // Kept in every view, so a switch to Tiles shows it without a decode.
+                if !self.items[i].is_dir {
+                    e.tile = Some(shellview::tile_thumb(&done.thumb, done.dims, done.scale).into());
+                }
                 if shown {
                     e.thumb =
                         Some(shellview::frame_thumb(done.thumb, done.dims, done.scale).into());
