@@ -159,6 +159,7 @@ printdlg-to = &to:
 printdlg-copies = Copies
 printdlg-number-of-copies = Number of &copies:
 printdlg-print = Print
+printdlg-printers = &Printers...
 printdlg-bad-range = Enter pages from 1 to { $pages }, the first no later than the last.
 # most is a whole number of pages.
 printdlg-too-many = Reprise prints at most { $most } pages at a time. Pick Pages and print the document in parts.

@@ -40,6 +40,9 @@ pub const PAGE_SETUP: WinId = WinId::named("pagesetup");
 pub const PRINT: WinId = WinId::named("print");
 pub const PREVIEW: WinId = WinId::named("printpreview");
 
+/// The Printers folder the Print dialog's Printers... button opens.
+const PRINTERS_PROGRAM: &str = "reprise-printers";
+
 /// Device pixels per inch the pages are drawn at.
 pub const DPI: i32 = 300;
 
@@ -364,6 +367,14 @@ impl Printing {
             }
             (PRINT, form::Event::Default | form::Event::Pressed(printdlg::PRINT)) => {
                 self.print_ok(ctx)
+            }
+            // The list is read once per dialog, so a printer added there shows at the next Print.
+            (PRINT, form::Event::Pressed(printdlg::PRINTERS)) => {
+                self.close();
+                Step::reply(Reply {
+                    spawn: vec![vec![PRINTERS_PROGRAM.into()]],
+                    ..Reply::redraw_all()
+                })
             }
             (PRINT, form::Event::Changed(id)) => {
                 if let Some(Open::Print {
@@ -896,21 +907,47 @@ mod tests {
     }
 
     fn click(p: &mut Printing, id: &str, ctx: &mut Ctx) {
-        let r = preview(p).form.item(id).expect("the button").rect;
+        click_in(p, PREVIEW, id, ctx);
+    }
+
+    /// Presses and releases on button `id` of window `win`; the release's step.
+    fn click_in(p: &mut Printing, win: WinId, id: &str, ctx: &mut Ctx) -> Step {
+        let r = p
+            .dialog(win)
+            .and_then(|f| f.item(id))
+            .expect("the button")
+            .rect;
         let (x, y) = (r.x + r.width / 2, r.y + r.height / 2);
         let (button, mods) = (crate::BTN_LEFT, Mods::default());
-        for ev in [
-            PointerInput::Press {
-                x,
-                y,
-                button,
-                time: 0,
-                mods,
-            },
-            PointerInput::Release { x, y, button, mods },
-        ] {
-            p.event(PREVIEW, &Event::Pointer(ev), ctx);
-        }
+        let press = PointerInput::Press {
+            x,
+            y,
+            button,
+            time: 0,
+            mods,
+        };
+        p.event(win, &Event::Pointer(press), ctx);
+        let release = PointerInput::Release { x, y, button, mods };
+        p.event(win, &Event::Pointer(release), ctx)
+    }
+
+    #[test]
+    fn printers_closes_the_print_dialog_and_starts_the_printers_folder() {
+        let mut ctx = ctx();
+        let mut p = Printing::new("Test");
+        p.open = Some(Open::Print {
+            form: printdlg::form(Err(NoDest::NoneInstalled), 0, 1),
+            ask: 0,
+            listed: None,
+        });
+        let Step::Reply(reply) = click_in(&mut p, PRINT, printdlg::PRINTERS, &mut ctx) else {
+            panic!("a reply");
+        };
+        assert_eq!(
+            reply.spawn,
+            [vec![std::ffi::OsString::from("reprise-printers")]]
+        );
+        assert!(p.children().is_empty(), "the Print dialog closed");
     }
 
     #[test]
