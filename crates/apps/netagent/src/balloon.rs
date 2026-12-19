@@ -92,7 +92,7 @@ impl Balloons {
             Event::Invoked { id, key } if key == DEFAULT_ACTION || key == CONNECT => {
                 self.up.remove(&id).map(|(o, _)| o)
             }
-            Event::Invoked { .. } => None,
+            Event::Invoked { .. } | Event::Token { .. } => None,
             Event::Closed(id) => {
                 self.up.remove(&id);
                 None

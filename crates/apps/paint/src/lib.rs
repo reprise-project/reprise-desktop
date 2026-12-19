@@ -478,6 +478,9 @@ impl App for Paint {
     }
 
     fn event(&mut self, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
+        if let Event::Handoff(h) = &ev {
+            self.printing.handoff(h.clone());
+        }
         let hover = matches!(ev, Event::Pointer(repriseapp::PointerInput::Motion { .. }))
             && (win, self.held, self.sizing.is_some()) == (MAIN, None, false);
         if !hover {

@@ -588,6 +588,9 @@ impl App for Viewer {
     }
 
     fn event(&mut self, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
+        if let Event::Handoff(h) = &ev {
+            self.printing.handoff(h.clone());
+        }
         self.prime(ctx);
         if win != MAIN {
             self.alt_arm.interrupt();

@@ -128,7 +128,7 @@ Built on PipeWire, NetworkManager, BlueZ, UPower and systemd-logind:
 - **Network.** Wi-Fi, wired, WireGuard, OpenVPN, hotspots, speed meter, airplane mode and manual/PAC proxy settings.
 - **Bluetooth and phone.** Pairing, device batteries, file receive and KDE Connect tray integration (battery, ring, send files).
 - **Storage.** Auto-mount (including encrypted drives), MTP/PTP portable devices, Thunderbolt/USB4 authorization, gvfs network shares (`smb://`, `\\server\share`), read-only `.iso`/`.img` mounting and [Disk Usage](programs.md#disk-usage).
-- **Printers and software.** Driverless and queued CUPS printing, Software Updates (packages, Flatpaks, firmware) and double-click installation of `.flatpakref`, `.flatpak`, `.pkg.tar.zst` and `.deb` files.
+- **Printers and software.** Driverless and queued CUPS printing, Save as PDF in every Print dialog (listed first when no printer is the default), Software Updates (packages, Flatpaks, firmware) and double-click installation of `.flatpakref`, `.flatpak`, `.pkg.tar.zst` and `.deb` files.
 
 ## Privacy and security
 
