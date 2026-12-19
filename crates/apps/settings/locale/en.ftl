@@ -536,9 +536,6 @@ pages-lists-taken = { $action } (taken by { $by })
 
 ## pages/login.rs
 pages-login-not-running = Not running
-pages-login-classic = Classic
-pages-login-blue = Blue
-pages-login-glass = Glass
 pages-login-the-last-one-used = The last one used
 pages-login-nobody = Nobody
 pages-login-default = Default
