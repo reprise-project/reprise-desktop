@@ -127,6 +127,7 @@ fn login_with(
         show_users: true,
         users,
         last_user: None,
+        recent_user: None,
         keyboard: Default::default(),
         notice: None,
         outputs: Vec::new(),
@@ -364,6 +365,7 @@ fn a_later_greeting_brings_the_tiles_notes_up_to_date() {
         show_users: true,
         users: vec![user("anna"), user("bob")],
         last_user: None,
+        recent_user: None,
         keyboard: Default::default(),
         notice: None,
         outputs: Vec::new(),
@@ -388,6 +390,7 @@ fn a_later_greeting_adds_and_removes_tiles_as_accounts_come_and_go() {
         show_users: true,
         users,
         last_user: None,
+        recent_user: None,
         keyboard: Default::default(),
         notice: None,
         outputs: Vec::new(),
@@ -428,6 +431,7 @@ fn a_list_held_back_by_a_check_reaches_the_screen_once_the_check_fails() {
             show_users: true,
             users: vec![user("bob")],
             last_user: None,
+            recent_user: None,
             keyboard: Default::default(),
             notice: None,
             outputs: Vec::new(),
@@ -454,10 +458,10 @@ fn a_list_held_back_by_a_check_reaches_the_screen_once_the_check_fails() {
 }
 
 #[test]
-fn a_greeting_brought_by_switch_user_opens_on_the_tiles_with_the_locked_tile_noted() {
+fn a_greeting_brought_by_switch_user_opens_on_the_tiles_at_the_locked_tile_it_left() {
     let mut anna = user("anna");
     anna.note = Some(Note::Locked);
-    let users = vec![anna, user("bob")];
+    let users = vec![user("bob"), anna];
     let glass = repriselogin::Interface::Glass;
     let (mut h, mut d) = login_with(glass, users.clone(), |_| {});
     assert_eq!(model(&h).screen, logon::Screen::Tile(0));
@@ -466,6 +470,7 @@ fn a_greeting_brought_by_switch_user_opens_on_the_tiles_with_the_locked_tile_not
         show_users: true,
         users,
         last_user: Some("anna".into()),
+        recent_user: Some("anna".into()),
         keyboard: Default::default(),
         notice: Some(Notice::SwitchUser),
         outputs: Vec::new(),
@@ -475,12 +480,17 @@ fn a_greeting_brought_by_switch_user_opens_on_the_tiles_with_the_locked_tile_not
         high_contrast: None,
     };
     d.says(&mut h, GreeterReply::Greeting(switched.clone()));
-    assert_eq!(model(&h).screen, logon::Screen::Tiles, "the running screen");
-    assert_eq!(model(&h).users[0].note, Some(UserNote::Locked));
+    let shown = |h: &Harness| (model(h).screen, model(h).focus);
+    assert_eq!(
+        shown(&h),
+        (logon::Screen::Tiles, Part::Tile(1)),
+        "the running screen"
+    );
+    assert_eq!(model(&h).users[1].note, Some(UserNote::Locked));
     setup(&mut h.state, switched);
     assert_eq!(
-        model(&h).screen,
-        logon::Screen::Tiles,
+        shown(&h),
+        (logon::Screen::Tiles, Part::Tile(1)),
         "a new screen, not the last user's tile"
     );
 }
@@ -639,6 +649,7 @@ fn switch_user_empties_the_classic_name_the_last_user_left() {
         show_users: true,
         users: vec![user("anna")],
         last_user: last_user.map(Into::into),
+        recent_user: None,
         keyboard: Default::default(),
         notice: Some(Notice::SwitchUser),
         outputs: Vec::new(),
@@ -1450,6 +1461,7 @@ fn a_background_that_does_not_load_gives_back_the_interfaces_own_look() {
             show_users: true,
             users: Vec::new(),
             last_user: None,
+            recent_user: None,
             keyboard: Default::default(),
             notice: None,
             outputs: Vec::new(),
@@ -1710,6 +1722,7 @@ fn glass_greeting(anna: Option<Note>, notice: Option<Notice>) -> Greeting {
         show_users: true,
         users,
         last_user: Some("anna".into()),
+        recent_user: None,
         keyboard: Default::default(),
         notice,
         outputs: Vec::new(),
@@ -1903,6 +1916,7 @@ fn greeting_in(interface: repriselogin::Interface, high_contrast: Option<bool>) 
         show_users: true,
         users: vec![user("anna")],
         last_user: None,
+        recent_user: None,
         keyboard: Default::default(),
         notice: None,
         outputs: Vec::new(),

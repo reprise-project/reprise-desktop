@@ -348,6 +348,7 @@ mod tests {
                 },
             ],
             last_user: Some("anna".into()),
+            recent_user: None,
             keyboard: Keyboard {
                 layout: "us,hu".into(),
                 variant: String::new(),

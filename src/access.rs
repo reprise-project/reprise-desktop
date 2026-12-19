@@ -1729,6 +1729,7 @@ mod tests {
             show_users: false,
             users: Vec::new(),
             last_user: Some("anna".into()),
+            recent_user: None,
             keyboard: Default::default(),
             notice: None,
             outputs: Vec::new(),

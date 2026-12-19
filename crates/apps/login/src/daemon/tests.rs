@@ -523,6 +523,7 @@ fn the_greeting_marks_users_with_a_session_logged_on() {
                 user("bert"),
             ],
             last_user: Some("bert".into()),
+            recent_user: Some("bert".into()),
             keyboard: world().keyboard,
             notice: Some(Notice::SwitchUser),
             outputs: Vec::new(),
@@ -836,7 +837,7 @@ fn switch_user_brings_a_login_screen_that_opens_on_the_users() {
 }
 
 #[test]
-fn the_greeting_names_no_last_user_while_their_session_runs() {
+fn the_greeting_names_no_last_user_while_their_session_runs_but_names_the_recent_one() {
     let anna = Remembered {
         last_user: Some("anna".into()),
         last_interface: None,
@@ -844,14 +845,19 @@ fn the_greeting_names_no_last_user_while_their_session_runs() {
         high_contrast: None,
     };
     let mut run = Run::anna_switched(anna);
-    assert_eq!(run.greeting().last_user, None, "anna switched away");
+    let named = |g: Greeting| (g.last_user, g.recent_user);
+    assert_eq!(
+        named(run.greeting()),
+        (None, Some("anna".into())),
+        "anna switched away"
+    );
     run.on(Input::SessionRemoved {
         id: "c1".into(),
         seat_active: Ok(None),
     });
     assert_eq!(
-        run.greeting().last_user.as_deref(),
-        Some("anna"),
+        named(run.greeting()),
+        (Some("anna".into()), Some("anna".into())),
         "anna logged off"
     );
 }

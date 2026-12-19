@@ -1087,7 +1087,7 @@ fn glass_contrast_logon_pins_at_scale_1_and_2() {
 fn the_badge_draws_the_focus_on_the_tiles() {
     crate::pins::fonts();
     let mut m = Logon::new(Interface::Glass, users(2), true, None);
-    m.pick_user();
+    m.pick_user(None);
     m.layout = Some("EN".into());
     let badge = |m: &Logon| {
         let (c, l) = drawn(m, 1);
