@@ -274,6 +274,8 @@ pub struct Window {
     pub map_seq: u64,
     pub maximized: bool,
     pub minimized: bool,
+    /// Rises with each minimize, so of two minimized windows the one minimized later has the higher.
+    pub minimized_seq: u64,
     /// Rolled up to its caption: the frame keeps its width, the client keeps its size and is
     /// neither drawn nor given input (`State::set_shaded`).
     pub shaded: bool,

@@ -659,6 +659,9 @@ impl Window {
             }
             Change::Minimize(on) => {
                 self.minimized = on;
+                if on {
+                    self.minimized_seq = crate::taskbar::next_seq();
+                }
                 None
             }
             Change::Reset => {

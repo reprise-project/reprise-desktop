@@ -105,6 +105,7 @@ impl State {
             map_seq: 0,
             maximized: false,
             minimized: false,
+            minimized_seq: 0,
             shaded: false,
             fullscreen: false,
             saved: None,

@@ -501,6 +501,24 @@ pub fn may_claim(win: &crate::window::Window, app: &reprisefs::apps::DesktopId) 
         .is_some_and(|id| names(&id, app))
 }
 
+/// Whether `win` is a sandboxed program's window whose own sandbox app is `app`: [`may_claim`]
+/// without the pass it gives a window from outside a sandbox.
+pub fn sandboxed_as(win: &crate::window::Window, app: &reprisefs::apps::DesktopId) -> bool {
+    let sandboxed = match win.x11() {
+        Some(_) => (win.x11_live_pid().and_then(|p| u32::try_from(p).ok())).is_some_and(|p| {
+            matches!(
+                place_pid(p, std::path::Path::new("/proc")),
+                Placement::Flatpak { .. } | Placement::Snap { .. }
+            )
+        }),
+        None => (win
+            .wl_client()
+            .and_then(|c| c.get_data::<ClientState>().map(|d| d.sandbox.sandboxed())))
+        .unwrap_or(false),
+    };
+    sandboxed && may_claim(win, app)
+}
+
 /// [`may_claim`] for an X11 window of X client `pid`, placed under `proc`.
 fn x11_claims(pid: Option<i32>, app: &reprisefs::apps::DesktopId, proc: &std::path::Path) -> bool {
     let pid = pid.and_then(|p| u32::try_from(p).ok());
