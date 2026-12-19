@@ -1782,6 +1782,48 @@ fn a_long_title_is_cut() {
     assert_eq!(t.w.tabs.list[0].title(), "x".repeat(tab::TITLE_MAX));
 }
 
+/// Tab 0's title once a wake and a foreground reread have run, until `want`.
+fn title_until(t: &mut Terminal, ctx: &mut Ctx, what: &str, want: &str) {
+    until(what, || {
+        t.event(MAIN, Event::Wake, ctx);
+        t.w.tabs.list[0].fg_tick();
+        t.w.tabs.list[0].title() == want
+    });
+}
+
+#[test]
+fn a_program_in_the_foreground_names_its_tab_and_the_shell_s_title_returns_after_it() {
+    let mut ctx = test_ctx();
+    let dir = tempfile::tempdir().unwrap();
+    let (go, fifo) = (dir.path().join("go"), dir.path().join("fifo"));
+    let made = std::process::Command::new("mkfifo").arg(&fifo).status();
+    assert!(made.is_ok_and(|s| s.success()), "mkfifo");
+    let script = format!(
+        "printf '\\033]0;shell\\007'; while [ ! -e '{}' ]; do sleep 0.05; done; \
+         set -m; cat '{}' >/dev/null; set +m; echo; exec cat",
+        go.display(),
+        fifo.display()
+    );
+    let mut t = terminal(&["/bin/sh", "-c", &script]);
+    title_until(&mut t, &mut ctx, "the shell's title", "shell");
+    std::fs::write(&go, "").unwrap();
+    title_until(&mut t, &mut ctx, "the job names the tab", "cat");
+    std::fs::write(&fifo, "").unwrap();
+    title_until(&mut t, &mut ctx, "the shell's title after the job", "shell");
+}
+
+#[test]
+fn a_title_the_foreground_program_sets_stays_while_it_runs() {
+    let mut ctx = test_ctx();
+    let child = "printf '\\033]0;own\\007'; sleep 5";
+    let mut t = terminal(&["/bin/sh", "-c", &format!("set -m; sh -c \"{child}\"")]);
+    title_until(&mut t, &mut ctx, "the program's title", "own");
+    for _ in 0..3 {
+        t.w.tabs.list[0].fg_tick();
+    }
+    assert_eq!(t.w.tabs.list[0].title(), "own");
+}
+
 #[test]
 fn a_program_s_clipboard_store_is_copied() {
     let mut ctx = test_ctx();

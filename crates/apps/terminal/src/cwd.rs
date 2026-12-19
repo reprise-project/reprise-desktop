@@ -24,6 +24,12 @@ pub fn fg_pgrp(pid: u32) -> Option<u32> {
     u32::try_from(tpgid).ok().filter(|&g| g > 0)
 }
 
+/// The name process `pid` runs under, as `ps` shows it.
+pub fn comm(pid: u32) -> Option<String> {
+    let name = std::fs::read_to_string(format!("/proc/{pid}/comm")).ok()?;
+    Some(name.trim_end_matches('\n').to_owned()).filter(|n| !n.is_empty())
+}
+
 /// Whether closing a tab asks first: something other than its shell holds the foreground.
 pub fn needs_confirm(fg_pgrp: Option<u32>, shell_pid: u32) -> bool {
     fg_pgrp.is_some_and(|g| g != shell_pid)
