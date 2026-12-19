@@ -1,8 +1,9 @@
 //! The on-screen panel of the media keys, the lock keys and the screen reader switch: one `reprisekit::controls::osd` box at
 //! the bottom centre of the desktop icons' output, showing a report or one
-//! line per display, replaced on every key and gone 1.5 s after the last. Its `layers.overlay` tree is tagged
-//! `SceneOwner::Osd`: the glass tree, then the buffer, which takes the pointer
-//! on the panel only (the shadow passes it through). A click removes the panel.
+//! line per display, replaced on every key and gone 1.5 s after the last. It fades in and out as
+//! a popup (`popupfade`); a key while it shows redraws it at the opacity it had reached. Its
+//! `layers.overlay` tree is tagged `SceneOwner::Osd`: the glass tree, then the buffer, which takes
+//! the pointer on the panel only (the shadow passes it through). A click removes the panel.
 //! Stays hidden while locked; the key still acted.
 
 use std::time::Duration;
@@ -14,6 +15,7 @@ use reprisekit::look::panel;
 use reprisekit::tr;
 use reprisescene::{BufferId, Input, TreeId};
 use smithay::input::keyboard::ModifiersState;
+use smithay::output::Output;
 use smithay::reexports::calloop::RegistrationToken;
 use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
 use smithay::utils::Rectangle;
@@ -22,6 +24,7 @@ use crate::compositor::{SceneOwner, State};
 use crate::glass::{Backdrop, Pane, PaneShape};
 use crate::media::{Report, Value};
 use crate::output::upload_scaled;
+use crate::popupfade::PopupKey;
 use crate::raster::{Canvas, Rect};
 
 const HOLD: Duration = Duration::from_millis(1500);
@@ -53,6 +56,7 @@ impl OsdView {
 
 struct Panel {
     tree: TreeId,
+    output: Output,
     glass_tree: TreeId,
     backdrop: Backdrop,
 }
@@ -314,7 +318,11 @@ impl State {
             self.hide_osd();
             return false;
         };
-        self.drop_panel();
+        // A redrawn panel, or one shown again while it fades out, goes on from the opacity it had.
+        let from = match self.drop_panel() {
+            Some(at) => at,
+            None => crate::popupfade::reclaim(self, &PopupKey::Osd(out.clone())).unwrap_or(0.0),
+        };
         let scale = self.draw_scale_at(Some(&out)).max(1);
         // The canvas reaches past the panel by the glass shadow, if any.
         let m = panel::margin(&self.config.theme);
@@ -352,9 +360,13 @@ impl State {
         upload_scaled(scene, buffer, &canvas, scale);
         self.osd.panel = Some(Panel {
             tree,
+            output: out.clone(),
             glass_tree,
             backdrop,
         });
+        if crate::popupfade::fades(self) && from < 1.0 {
+            crate::popupfade::arrive(self, tree, out, from);
+        }
         if restart_timer || self.osd.timer.is_none() {
             self.restart_osd_timer();
         }
@@ -384,17 +396,20 @@ impl State {
             self.handle.remove(t);
         }
         self.osd.showing = None;
-        self.drop_panel();
+        if let Some(p) = self.osd.panel.take() {
+            let key = PopupKey::Osd(p.output);
+            crate::popupfade::leave(self, p.tree, key, Some((p.backdrop, p.glass_tree)));
+        }
     }
 
-    /// Take the panel off the scene, leaving the timer.
-    fn drop_panel(&mut self) {
-        let Some(mut p) = self.osd.panel.take() else {
-            return;
-        };
+    /// Take the panel off the scene at once, leaving the timer; the opacity it had reached.
+    fn drop_panel(&mut self) -> Option<f32> {
+        let mut p = self.osd.panel.take()?;
+        let at = crate::popupfade::replaced(self, p.tree);
         p.backdrop
             .set(&mut self.scene, &self.glass, p.glass_tree, None);
         self.destroy_redrawn(p.tree);
+        Some(at)
     }
 }
 
@@ -626,6 +641,54 @@ mod tests {
         assert_eq!(h.state.osd.showing, Some(Shown::Report(report)));
         assert!(h.state.osd.is_up());
         h.until("the hide timer takes the panel down", |s| !s.osd.is_up());
+    }
+
+    #[test]
+    fn the_panel_fades_in_and_out_and_a_redraw_goes_on_from_where_it_got() {
+        use std::time::Instant;
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let tree = |h: &crate::harness::Harness| h.state.osd.panel.as_ref().expect("shown").tree;
+        let at = |h: &crate::harness::Harness, t| h.state.scene.opacity(t);
+        let t0 = Instant::now() + Duration::from_secs(60);
+        crate::animclock::hold_clock_at(t0);
+
+        h.state.show_osd(&Report::RotationLock { locked: true });
+        let first = tree(&h);
+        assert_eq!(at(&h, first), Some(0.0), "it starts unseen");
+        let t = t0 + Duration::from_millis(75);
+        crate::animclock::step(&mut h.state, t);
+        let half = at(&h, first).unwrap();
+        assert!((half - 0.5).abs() < 0.02, "half way in: {half}");
+
+        h.state.show_osd(&Report::RotationLock { locked: false });
+        let second = tree(&h);
+        assert_eq!(at(&h, first), None, "the redraw took its place");
+        let got = at(&h, second).unwrap();
+        assert!(
+            (got - half).abs() < 0.02,
+            "it goes on from {half}, got {got}"
+        );
+        let t = t + Duration::from_secs(1);
+        crate::animclock::step(&mut h.state, t);
+        assert_eq!(at(&h, second), Some(1.0));
+
+        crate::animclock::hold_clock_at(t);
+        h.state.hide_osd();
+        assert!(!h.state.osd.is_up());
+        assert_eq!(h.state.popup_fades.leaving(), [second]);
+        crate::animclock::step(&mut h.state, t + Duration::from_millis(50));
+        let out = at(&h, second).unwrap();
+        assert!((out - 0.5).abs() < 0.02, "half way out: {out}");
+
+        h.state.show_osd(&Report::RotationLock { locked: true });
+        let third = tree(&h);
+        assert_eq!(at(&h, second), None, "the fading panel gave way");
+        let got = at(&h, third).unwrap();
+        assert!(
+            (got - out).abs() < 0.02,
+            "it comes back from {out}, got {got}"
+        );
     }
 
     #[test]

@@ -1,5 +1,5 @@
-//! Menus, jump lists, the Start panel and the tray flyout fading out once closed, and the tray
-//! flyout fading in. A closed popup leaves its owner's state and takes no input at once; only its
+//! Menus, jump lists, the Start panel, the tray flyout and the OSD panel fading out once closed,
+//! and the tray flyout and the OSD panel fading in. A closed popup leaves its owner's state and takes no input at once; only its
 //! tree lingers, fading over [`close_ms`], then goes. Opening the same popup again during that
 //! fade takes the tree's place at the opacity it had reached ([`reclaim`]). Both fades follow
 //! `[effects] menu_animation`, which `reduce_motion` turns to "none".
@@ -22,6 +22,7 @@ pub enum PopupKey {
     },
     StartPanel(Output),
     TrayFlyout(Output),
+    Osd(Output),
 }
 
 struct Leaving {
@@ -119,6 +120,13 @@ pub fn reclaim(state: &mut State, key: &PopupKey) -> Option<f32> {
     Some(at)
 }
 
+/// Drops `tree`, which its owner destroys for a redrawn one, from the fades in; the opacity it had
+/// reached.
+pub fn replaced(state: &mut State, tree: TreeId) -> f32 {
+    state.popup_fades.arriving.retain(|a| a.tree != tree);
+    state.scene.opacity(tree).unwrap_or(1.0)
+}
+
 pub fn arrive(state: &mut State, tree: TreeId, output: Output, from: f32) {
     state.scene.set_opacity(tree, from);
     state.popup_fades.arriving.push(Arriving {
@@ -133,9 +141,10 @@ pub fn arrive(state: &mut State, tree: TreeId, output: Output, from: f32) {
 /// Ends every fade on `output`, gone: the trees on it go, those fading in show whole.
 pub fn output_gone(state: &mut State, output: &Output) {
     let on = |k: &PopupKey| match k {
-        PopupKey::Menu { output: o, .. } | PopupKey::StartPanel(o) | PopupKey::TrayFlyout(o) => {
-            o == output
-        }
+        PopupKey::Menu { output: o, .. }
+        | PopupKey::StartPanel(o)
+        | PopupKey::TrayFlyout(o)
+        | PopupKey::Osd(o) => o == output,
     };
     let (gone, kept) = std::mem::take(&mut state.popup_fades.leaving)
         .into_iter()
