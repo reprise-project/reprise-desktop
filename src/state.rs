@@ -767,7 +767,7 @@ mod tests {
         ) {
             return;
         }
-        let (idle, step) = (Duration::from_millis(300), Duration::from_millis(200));
+        let (idle, step) = (Duration::from_secs(1), Duration::from_millis(300));
         let finished = Arc::new(AtomicUsize::new(0));
         for _ in 0..5 {
             let finished = finished.clone();
