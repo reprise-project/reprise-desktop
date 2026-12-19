@@ -542,7 +542,7 @@ pub struct TaskMgr {
     /// The details sheets open, and how many windows have been numbered for them.
     details: Vec<details::Sheet>,
     windows_opened: usize,
-    /// Whether the user is an administrator to polkit ([`elevated::is_admin`]), who is offered
+    /// Whether the user is an administrator to polkit ([`reprisebus::polkit::is_admin`]), who is offered
     /// the details helper and End Process on other users' processes.
     admin: bool,
     all_details: AllDetails,
@@ -3116,7 +3116,7 @@ pub fn main(_args: Vec<std::ffi::OsString>) {
     // SAFETY: getuid has no failure case and touches no memory.
     let uid = unsafe { libc::getuid() };
     let mut app = TaskMgr::new(Some(sample::Sampler::system()), entries, uid);
-    app.admin = elevated::is_admin();
+    app.admin = reprisebus::polkit::is_admin();
     app.set_menus();
     app.restore(repriseconf::statefile::path("taskmgr"));
     app.requests = requests;

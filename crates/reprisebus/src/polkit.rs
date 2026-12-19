@@ -4,7 +4,7 @@
 //! stopped waiting for.
 //! [`allowed_without_prompt`] and [`allowed_without_password`] ask polkit itself whether an action
 //! needs a password, [`may_ask`] whether a password would allow it, [`keeps_password`] whether
-//! polkit keeps one, and [`authorize`] prompts for it.
+//! polkit keeps one, [`authorize`] prompts for it, and [`is_admin`] says whose password it asks for.
 
 use std::collections::HashMap;
 use std::time::Duration;
@@ -386,6 +386,47 @@ pub async fn keeps_password(conn: &zbus::Connection, action: &str) -> bool {
     check(conn, action).await.is_some_and(|c| {
         c.challenge && (c.details).contains_key("polkit.retains_authorization_after_challenge")
     })
+}
+
+/// The groups whose members polkit asks for their own password: `wheel` on Arch, `sudo` and the
+/// legacy `admin` on Ubuntu.
+const ADMIN_GROUPS: [&str; 3] = ["wheel", "sudo", "admin"];
+
+/// Whether the user is an administrator to polkit, which asks them for their own password where
+/// it asks anyone else for an administrator's.
+pub fn is_admin() -> bool {
+    let mut gids = vec![0 as libc::gid_t; 256];
+    // SAFETY: getgroups writes at most `gids.len()` entries into `gids`.
+    let n = unsafe { libc::getgroups(gids.len() as libc::c_int, gids.as_mut_ptr()) };
+    let Ok(n) = usize::try_from(n) else {
+        return false;
+    };
+    gids.truncate(n);
+    // SAFETY: getegid has no failure case.
+    gids.push(unsafe { libc::getegid() });
+    ADMIN_GROUPS
+        .iter()
+        .filter_map(|name| group_id(name))
+        .any(|g| gids.contains(&g))
+}
+
+fn group_id(name: &str) -> Option<libc::gid_t> {
+    let name = std::ffi::CString::new(name).ok()?;
+    let mut buf = vec![0u8; 16 << 10];
+    // SAFETY: `libc::group` is a plain C struct; all zeroes is a valid value.
+    let mut grp: libc::group = unsafe { std::mem::zeroed() };
+    let mut found: *mut libc::group = std::ptr::null_mut();
+    // SAFETY: getgrnam_r writes only through the pointers passed, which point at live locals.
+    let rc = unsafe {
+        libc::getgrnam_r(
+            name.as_ptr(),
+            &mut grp,
+            buf.as_mut_ptr().cast(),
+            buf.len(),
+            &mut found,
+        )
+    };
+    (rc == 0 && !found.is_null()).then_some(grp.gr_gid)
 }
 
 /// polkit's `CheckAuthorization` for the owner of `conn`, without interaction. None when polkit

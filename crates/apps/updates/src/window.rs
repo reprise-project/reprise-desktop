@@ -116,17 +116,40 @@ pub enum Outcome {
     Close,
 }
 
+/// The list's rows, greyed where this account cannot install the update.
+#[derive(Default)]
+struct UpdateRows {
+    rows: Vec<Row>,
+    greyed: Vec<bool>,
+}
+
+impl listview::Rows for UpdateRows {
+    fn len(&self) -> usize {
+        self.rows.len()
+    }
+    fn icon(&self, row: usize) -> Option<&Canvas> {
+        listview::Rows::icon(&self.rows, row)
+    }
+    fn cell(&self, row: usize, col: usize) -> std::borrow::Cow<'_, str> {
+        listview::Rows::cell(&self.rows, row, col)
+    }
+    fn greyed(&self, row: usize) -> bool {
+        self.greyed.get(row).copied().unwrap_or(false)
+    }
+}
+
 pub struct Window {
     pub form: Form,
-    list: ListView,
+    list: ListView<UpdateRows>,
     rows: Vec<Update>,
     unchecked: BTreeSet<String>,
     list_focus: bool,
     act: Outcome,
     /// Restart Now sits beside Install while a restart waits and there are updates to install.
     restart_beside: bool,
-    /// The last scheduled check fetched nothing on a metered connection.
-    pub skipped: bool,
+    pub skipped: model::Skipped,
+    /// What this account installs: other rows are greyed and unchecked.
+    pub rights: model::Rights,
     cut: Cut,
 }
 
@@ -177,7 +200,8 @@ impl Window {
             list_focus: true,
             act: Outcome::None,
             restart_beside: false,
-            skipped: false,
+            skipped: model::Skipped::default(),
+            rights: model::Rights::ALL,
             cut: Cut::default(),
         };
         w.place();
@@ -301,7 +325,7 @@ impl Window {
     }
 
     pub fn wanted(&self, u: &Update) -> bool {
-        !self.unchecked.contains(&u.key())
+        self.rights.covers(u) && !self.unchecked.contains(&u.key())
     }
 
     /// Check the updates with these keys.
@@ -309,11 +333,8 @@ impl Window {
         for k in keys {
             self.unchecked.remove(k);
         }
-        if let Some(checks) = &mut self.list.checks {
-            for (c, u) in checks.iter_mut().zip(&self.rows) {
-                *c = !self.unchecked.contains(&u.key());
-            }
-        }
+        let checks = self.rows.iter().map(|u| self.wanted(u)).collect();
+        self.list.checks = Some(checks);
     }
 
     #[cfg(test)]
@@ -331,20 +352,16 @@ impl Window {
         self.rows = updates.to_vec();
         let keys: BTreeSet<String> = self.rows.iter().map(Update::key).collect();
         self.unchecked.retain(|k| keys.contains(k));
-        self.list.rows = self
-            .rows
-            .iter()
-            .map(|u| Row {
-                icon: None,
-                cells: vec![u.name.clone(), u.version_cell(), u.type_cell()],
-            })
-            .collect();
-        self.list.checks = Some(
-            self.rows
-                .iter()
-                .map(|u| !self.unchecked.contains(&u.key()))
+        self.list.rows = UpdateRows {
+            rows: (self.rows.iter())
+                .map(|u| Row {
+                    icon: None,
+                    cells: vec![u.name.clone(), u.version_cell(), u.type_cell()],
+                })
                 .collect(),
-        );
+            greyed: self.rows.iter().map(|u| !self.rights.covers(u)).collect(),
+        };
+        self.list.checks = Some(self.rows.iter().map(|u| self.wanted(u)).collect());
         self.list.groups = Vec::new();
         for (i, u) in self.rows.iter().enumerate() {
             let g = u.origin.group();
@@ -373,11 +390,24 @@ impl Window {
         text: &TextRenderer,
         forms: &Theme,
     ) {
-        if self.rows != updates {
+        let greyed = |w: &Window| {
+            w.rows
+                .iter()
+                .map(|u| !w.rights.covers(u))
+                .collect::<Vec<_>>()
+        };
+        if self.rows != updates || self.list.rows.greyed != greyed(self) {
             self.fill(updates, &forms.controls());
         }
         let picked = self.rows.iter().filter(|u| self.wanted(u)).count();
-        let headline = model::headline(phase, updates, picked);
+        let headline = match phase {
+            Phase::Ready
+                if !updates.is_empty() && !updates.iter().any(|u| self.rights.covers(u)) =>
+            {
+                model::admin_headline(updates)
+            }
+            _ => model::headline(phase, updates, picked),
+        };
         let (w, px) = (forms.text.len(MSG_W - self.cut.width), forms.fonts.size_px);
         let lines = reprisekit::text::wrap(text, &headline, w, px);
         let lang = lines.first().and_then(|l| l.lang);
@@ -594,6 +624,7 @@ mod tests {
     use super::*;
     use crate::model::{Install, Kind, Origin};
     use reprisekit::controls::listview::Input as ListInput;
+    use reprisekit::controls::listview::Rows as _;
     use reprisekit::theme::FontConfig;
 
     fn update(name: &str) -> Update {
@@ -716,6 +747,17 @@ mod tests {
                 w.sync(&phase, &ups, false, text, forms);
                 (format!("{phase:?}"), w.form)
             })
+            .chain([{
+                let mut w = Window::new(None);
+                w.rights = model::Rights {
+                    packages: false,
+                    flatpak: false,
+                    snaps: false,
+                };
+                w.skipped.packages = true;
+                w.sync(&Phase::Ready, &ups[..2], false, text, forms);
+                ("Ready to an account that does not install".into(), w.form)
+            }])
             .collect()
         });
         assert!(over.is_empty(), "{}", over.join("\n"));
@@ -758,6 +800,51 @@ mod tests {
         assert!(!enabled(&w, "act"));
         assert!(!enabled(&w, "check"));
         assert_eq!(label(&w, "progress"), "Installing bash (50%)");
+    }
+
+    #[test]
+    fn rows_the_account_cannot_install_are_greyed_and_install_follows_the_rest() {
+        let env = Env::new();
+        let cm = env.theme.look.controls_at_100();
+        let mut w = Window::new(None);
+        w.rights = model::Rights {
+            packages: false,
+            flatpak: true,
+            snaps: false,
+        };
+        let runtime = Update {
+            id: "runtime/org.example.Platform/x86_64/24".into(),
+            name: "Platform".into(),
+            origin: Origin::Runtime(Install::System),
+            ..update("Platform")
+        };
+        let ups = [update("bash"), runtime.clone()];
+        env.sync(&mut w, &Phase::Ready, &ups);
+        assert_eq!(w.list.checks, Some(vec![false, true]));
+        assert!(w.list.rows.greyed(0) && !w.list.rows.greyed(1));
+        assert_eq!(w.checked(), [runtime]);
+        assert!(enabled(&w, "act"));
+        assert!(message(&w).starts_with("1 of 2 updates selected."));
+
+        w.list_key(&form::Key::Space, &cm);
+        env.sync(&mut w, &Phase::Ready, &ups);
+        assert_eq!(
+            w.list.checks,
+            Some(vec![false, true]),
+            "a greyed box does not toggle"
+        );
+        w.list_key(&form::Key::Down, &cm);
+        w.list_key(&form::Key::Space, &cm);
+        env.sync(&mut w, &Phase::Ready, &ups);
+        assert!(!enabled(&w, "act"));
+
+        env.sync(&mut w, &Phase::Ready, &ups[..1]);
+        assert!(!enabled(&w, "act"));
+        assert_eq!(w.event(form::Event::Default), Outcome::None);
+        assert_eq!(
+            message(&w),
+            "1 update is available for your computer. An administrator of this computer can install it."
+        );
     }
 
     #[test]
@@ -823,15 +910,15 @@ mod tests {
             ]
         );
         assert_eq!(
-            w.list.rows[4].cells,
+            w.list.rows.rows[4].cells,
             ["core24", "20250504 → 20261106", "Update"]
         );
         assert_eq!(
-            w.list.rows[5].cells,
+            w.list.rows.rows[5].cells,
             ["Integrated Webcam", "1.2.2 → 1.2.4", "Update"]
         );
-        assert_eq!(w.list.rows[2].cells[2], "Application (user)");
-        assert_eq!(w.list.rows[3].cells[2], "Runtime (system)");
+        assert_eq!(w.list.rows.rows[2].cells[2], "Application (user)");
+        assert_eq!(w.list.rows.rows[3].cells[2], "Runtime (system)");
 
         let lay = listview::layout(&w.list, LIST, &cm);
         let b = w.list.check_rect(&lay, 3);
