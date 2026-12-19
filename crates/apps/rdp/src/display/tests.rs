@@ -392,6 +392,41 @@ async fn a_lock_mode_client_gets_the_size_it_asks_for_and_its_screen_is_made_at_
     );
 }
 
+#[tokio::test(start_paused = true)]
+async fn a_later_lock_mode_client_gets_the_screens_at_its_size_once_the_first_leaves() {
+    let (console, _config, status) = console::tests::configured(LaptopScreen::Lock, false);
+    let mut first = on_console(crate::client::connected(vec![]), console.clone());
+    let big = DesktopSize {
+        width: 1920,
+        height: 1080,
+    };
+    offered_and_confirmed(&mut first, big).await;
+    assert!(first.join());
+    let mut later = on_console(crate::client::connected(vec![]), console);
+    let small = DesktopSize {
+        width: 1280,
+        height: 800,
+    };
+    let (offered, _) = offered_and_confirmed(&mut later, small).await;
+    assert_ne!(
+        offered, small,
+        "a later client is offered the screens as they are"
+    );
+    assert!(later.join(), "it joins the run in lock mode");
+    let published = || status.borrow().console_layout.clone();
+    assert_eq!(
+        published(),
+        [(0, 0, 1920, 1080, 100)],
+        "the first client's size"
+    );
+    drop(first);
+    assert_eq!(
+        published(),
+        [(0, 0, 1280, 800, 100)],
+        "the size the later client asked for"
+    );
+}
+
 #[tokio::test]
 async fn a_client_shown_this_computers_screens_is_offered_the_last_size() {
     let mut display = display(crate::client::connected(vec![]));

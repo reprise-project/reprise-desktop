@@ -1,10 +1,12 @@
 //! Lock mode: the run of viewers that locks this computer's screen, and the layout its owner (its
 //! first viewer, or one that replaced the others) publishes as `ConsoleLayout` for the portal.
+//! When the owner leaves, the viewer that joined next owns the run and its layout is published.
 
 use crate::control::Status;
 use ironrdp_displaycontrol::pdu::{DisplayControlCapabilities, DisplayControlMonitorLayout};
 use ironrdp_pdu::gcc;
 use repriseconf::remote::{LaptopScreen, RemoteDesktop};
+use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::sync::{mpsc, watch};
@@ -33,7 +35,9 @@ struct Shared {
 
 #[derive(Default)]
 struct Run {
-    viewers: usize,
+    /// Each viewer by id, in joining order, with the layout it would publish as owner (None
+    /// until a viewer that took the run over has its monitors).
+    viewers: BTreeMap<u64, Option<Vec<Monitor>>>,
     lock: bool,
     /// The viewer whose layouts are published.
     owner: Option<u64>,
@@ -60,9 +64,9 @@ impl Console {
     /// once it logs in when it `replaces` the others, and so have its layouts published.
     pub fn would_own(&self, replaces: bool) -> bool {
         let run = self.0.run.lock().unwrap();
-        match run.viewers {
-            0 => self.configured_lock(),
-            _ => run.lock && replaces,
+        match run.viewers.is_empty() {
+            true => self.configured_lock(),
+            false => run.lock && replaces,
         }
     }
 
@@ -77,14 +81,14 @@ impl Console {
         let mut run = self.0.run.lock().unwrap();
         let id = run.next;
         run.next += 1;
-        if run.viewers == 0 {
+        if run.viewers.is_empty() {
             run.lock = self.configured_lock();
             run.owner = run.lock.then_some(id);
             if run.lock {
-                self.publish(monitors);
+                self.publish(monitors.clone());
             }
         }
-        run.viewers += 1;
+        run.viewers.insert(id, Some(monitors));
         Joined {
             console: self.clone(),
             id,
@@ -96,12 +100,12 @@ impl Console {
     /// viewer is in a run.
     pub fn take_over(&self) -> Option<Joined> {
         let mut run = self.0.run.lock().unwrap();
-        if run.viewers == 0 {
+        if run.viewers.is_empty() {
             return None;
         }
         let id = run.next;
         run.next += 1;
-        run.viewers += 1;
+        run.viewers.insert(id, None);
         if run.lock {
             run.owner = Some(id);
         }
@@ -120,12 +124,15 @@ impl Console {
         });
     }
 
-    /// True if `id` owns the run, so `layout` was published.
+    /// Keeps `layout` as `id`'s; true if `id` owns the run, so it was published.
     fn publish_as(&self, id: u64, layout: Vec<Monitor>) -> bool {
-        let run = self.0.run.lock().unwrap();
+        let mut run = self.0.run.lock().unwrap();
         let owner = run.owner == Some(id);
         if owner {
-            self.publish(layout);
+            self.publish(layout.clone());
+        }
+        if let Some(kept) = run.viewers.get_mut(&id) {
+            *kept = Some(layout);
         }
         owner
     }
@@ -143,7 +150,7 @@ impl Joined {
         self.lock
     }
 
-    /// Publishes `monitors` if this viewer owns the run.
+    /// Keeps `monitors` as this viewer's layout, published if it owns the run.
     pub fn take_layout(&self, monitors: Vec<Monitor>) {
         self.console.publish_as(self.id, monitors);
     }
@@ -181,11 +188,19 @@ impl Joined {
 impl Drop for Joined {
     fn drop(&mut self) {
         let mut run = self.console.0.run.lock().unwrap();
-        run.viewers = run.viewers.saturating_sub(1);
+        run.viewers.remove(&self.id);
         if run.owner == Some(self.id) {
             run.owner = None;
+            let next = (run.viewers.first_key_value()).map(|(&id, layout)| (id, layout.clone()));
+            if let Some((next, layout)) = next {
+                run.owner = Some(next);
+                if let Some(layout) = layout {
+                    log::info!("the next viewer owns the screens: {}", described(&layout));
+                    self.console.publish(layout);
+                }
+            }
         }
-        if run.viewers == 0 {
+        if run.viewers.is_empty() {
             self.console.publish(Vec::new());
         }
     }
@@ -423,30 +438,54 @@ pub(crate) mod tests {
             FIRST,
             "nor are its Display Control layouts"
         );
-        drop(first);
-        assert_eq!(
-            published(&status),
-            FIRST,
-            "the layout lasts until the last viewer goes"
-        );
         drop(later);
+        assert_eq!(published(&status), FIRST, "its leaving moves nothing");
+        drop(first);
         assert!(published(&status).is_empty());
     }
 
+    #[test]
+    fn the_next_viewer_owns_the_run_and_its_monitors_are_published_when_the_owner_leaves() {
+        let (console, _config, status) = configured(LaptopScreen::Lock, false);
+        let first = console.join(FIRST.to_vec());
+        let second = console.join(SECOND.to_vec());
+        let third = console.join(vec![(0, 0, 1024, 768, 100)]);
+        assert_eq!(published(&status), FIRST);
+        drop(first);
+        assert_eq!(published(&status), SECOND, "the second viewer's monitors");
+        let last = vec![(0, 0, 1440, 900, 100)];
+        assert!(
+            console.publish_as(second.id, last.clone()),
+            "it owns the run"
+        );
+        assert_eq!(published(&status), last);
+        drop(third);
+        assert_eq!(
+            published(&status),
+            last,
+            "a later viewer leaving moves nothing"
+        );
+        drop(second);
+        assert!(
+            published(&status).is_empty(),
+            "the run ends with the last viewer"
+        );
+    }
+
     #[tokio::test(start_paused = true)]
-    async fn the_owner_leaving_mid_burst_publishes_nothing() {
+    async fn the_owner_leaving_mid_burst_publishes_nothing_of_it() {
         let (console, _config, status) = configured(LaptopScreen::Lock, false);
         let first = console.join(FIRST.to_vec());
         let later = console.join(SECOND.to_vec());
         let (layouts, rx) = mpsc::unbounded_channel();
         first.follow(rx, |_| {});
-        layouts.send(SECOND.to_vec()).unwrap();
+        layouts.send(vec![(0, 0, 1440, 900, 100)]).unwrap();
         drop(first);
         tokio::time::sleep(SETTLE * 2).await;
         assert_eq!(
             published(&status),
-            FIRST,
-            "the layout stays while a viewer does"
+            SECOND,
+            "the viewer left owns the run, with its own monitors"
         );
         drop(later);
 
@@ -466,7 +505,11 @@ pub(crate) mod tests {
         let replacing = console.take_over().expect("the run is going on");
         drop(first);
         assert!(replacing.lock(), "the run stays in lock mode");
-        assert_eq!(published(&status), FIRST, "the run goes on");
+        assert_eq!(
+            published(&status),
+            FIRST,
+            "the run goes on until its monitors come"
+        );
         assert!(console.publish_as(replacing.id, SECOND.to_vec()));
         assert_eq!(published(&status), SECOND);
         assert!(
