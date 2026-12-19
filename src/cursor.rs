@@ -398,10 +398,11 @@ mod tests {
         let (home, system) = (tmp.join("cursor-home"), tmp.join("system"));
         put(&home, "text");
         put(&system, "text");
-        let wait = Duration::from_millis(20);
         let roots = [home, system];
-        let mut cursors = Cursors::load_at(("mine".into(), 1), &roots, &READS, wait, in_home);
+        let hang = crate::harness::HANG;
+        let mut cursors = Cursors::load_at(("mine".into(), 1), &roots, &READS, hang, in_home);
         assert!(cursors.landing.is_none(), "home answered in time");
+        cursors.wait = Duration::from_millis(20);
         let release = hold(&READS);
         cursors.get("text", 1);
         let key = ("text".to_string(), 1);

@@ -2366,6 +2366,7 @@ fn a_hung_read_that_returns_gives_its_spare_back() {
     drop(hang(&decoders));
     zbus::block_on(until("the spare given back", || decoders.spares() == 0));
     let _held = hang(&decoders);
+    decoders.limits.wait = CEILING;
     assert_eq!(zbus::block_on(decoders.run("b", || 7)), Some(7));
 }
 

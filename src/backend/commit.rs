@@ -1205,7 +1205,13 @@ mod tests {
         let mut stuck = Thread::spawn("A", 0u8, Stuck(gate), None, replies.clone()).unwrap();
         let mut quick = Thread::spawn("B", 1u8, Quick, None, replies).unwrap();
         assert!(stuck.send(Job::Run(Kind::Clear, ())));
-        let handles = [stuck.exit(), quick.exit()].into_iter().flatten().collect();
+        let quick = quick.exit().expect("a running thread");
+        let until = Instant::now() + Duration::from_secs(30);
+        while !quick.is_finished() {
+            assert!(Instant::now() < until, "the quick thread exits");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        let handles = [stuck.exit(), Some(quick)].into_iter().flatten().collect();
         let start = Instant::now();
         assert_eq!(join_until(handles, Duration::from_millis(100)), 1);
         let took = start.elapsed();

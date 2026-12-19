@@ -3792,6 +3792,10 @@ pub(crate) mod tests {
         assert!(first_window_focused(&mut h, PID));
     }
 
+    const HELD_START_WAIT: Duration = Duration::from_millis(100);
+    /// The start wait while a thread is free, long enough that it takes the start first.
+    const FREE_START_WAIT: Duration = Duration::from_secs(2);
+
     /// Explorer asks for `program`, which the session refuses to run, while start threads are
     /// free or `held`; the answer's channel.
     fn explorer_asks_on_threads(
@@ -3801,7 +3805,12 @@ pub(crate) mod tests {
     ) -> async_channel::Receiver<reprisebus::tray::StartedWire> {
         crate::fsjobs::setup(&mut h.state);
         h.state.env.refuses_programs = true;
-        h.state.fsjobs.start_wait = Some(Duration::from_millis(100));
+        let wait = if held {
+            HELD_START_WAIT
+        } else {
+            FREE_START_WAIT
+        };
+        h.state.fsjobs.start_wait = Some(wait);
         h.state.fsjobs.hold_start_threads(held);
         let (reply, answer) = async_channel::bounded(2);
         let ev = crate::tray::TrayEvent::Launch {
@@ -3826,7 +3835,7 @@ pub(crate) mod tests {
         h.until("the answer", |_| !answer.is_empty());
         assert_eq!(answer.try_recv().expect("answered"), (0, String::new()));
         assert!(crate::spawn::refused(program), "the start was made");
-        h.run_for(300);
+        h.run_for(FREE_START_WAIT.as_millis() as u64 + 200);
         assert_eq!(START_TIMERS_FIRED.get(), 0, "it never timed out");
         h.state.fsjobs.hold_folder_start_threads(false);
     }
@@ -3874,7 +3883,7 @@ pub(crate) mod tests {
         h.until("the answer", |_| !answer.is_empty());
         assert_eq!(answer.try_recv().expect("answered"), (0, String::new()));
         assert!(crate::spawn::refused(program), "the start was made");
-        h.run_for(300);
+        h.run_for(FREE_START_WAIT.as_millis() as u64 + 200);
         assert!(answer.is_empty(), "answered once");
         assert_eq!(
             START_TIMERS_FIRED.get(),
