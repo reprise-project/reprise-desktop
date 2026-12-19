@@ -1210,6 +1210,41 @@ fn a_menu_fading_in_from_nothing_asks_its_first_frame_on_the_next_turn() {
 }
 
 #[test]
+fn a_row_whose_submenu_is_open_shows_no_tip() {
+    let config = crate::config::Config {
+        startmenu: vec![
+            MenuEntry::item(
+                "Folder",
+                "folder",
+                MenuTarget::Submenu(vec![MenuEntry::spawn("Inside", "folder", "true")]),
+            )
+            .tipped("Holds a program"),
+        ],
+        ..Default::default()
+    };
+    let mut h = crate::harness::Harness::with_config(config);
+    h.output("TEST-1", 800, 600);
+    let bar = h.state.bars[0].tree;
+    h.state.open_start_menu(bar);
+    h.state.menu_hover(0, Some(0));
+    assert!(
+        h.state.tooltip.up_or_waiting(),
+        "the closed folder's tip waits"
+    );
+    h.state.open_submenu(0, 0);
+    assert!(
+        !h.state.tooltip.up_or_waiting(),
+        "opening the folder takes its tip down"
+    );
+    h.state.menu_hover(1, Some(0));
+    h.state.menu_hover(0, Some(0));
+    assert!(
+        !h.state.tooltip.up_or_waiting(),
+        "back on the open folder's row: no tip"
+    );
+}
+
+#[test]
 fn a_start_folder_too_wide_for_columns_scrolls_by_keys_wheel_and_arrows() {
     let programs = (1..=60)
         .map(|i| {

@@ -221,8 +221,25 @@ pub fn hover_menu(state: &mut State, depth: usize, row: Option<usize>) {
         return;
     };
     rest_on(state, Target::Menu { depth, row }, |s| {
+        if submenu_open(s, depth, row) {
+            return None;
+        }
         s.menus.get(depth)?.kind.tip(row).map(Tip::Info)
     });
+}
+
+/// Menu `depth` opened a submenu: the tip of the row it hangs off goes, so it never covers it.
+pub fn submenu_opened(state: &mut State, depth: usize) {
+    if state.tooltip.any(
+        |t| matches!(*t, Target::Menu { depth: d, row } if d == depth && submenu_open(state, d, row)),
+    ) {
+        hide(state);
+    }
+}
+
+/// Whether row `row` of menu `depth` has its submenu open: such a row shows no tip.
+fn submenu_open(state: &State, depth: usize, row: usize) -> bool {
+    (state.menus.get(depth + 1)).is_some_and(|m| m.parent_row == Some(row))
 }
 
 pub fn hover_start_panel(state: &mut State, spot: Option<Spot>) {
@@ -870,15 +887,16 @@ mod tests {
         assert!(!up(&h), "a row the keys light gets no tip");
         h.state.menu_hover(depth, Some(row));
         h.run_for(u64::from(SHOW_MS) + 200);
-        assert!(
-            h.state.tooltip.shown.is_some(),
-            "the pointer resting on it does"
-        );
         assert_eq!(h.state.menus.len(), 3, "Control Panel's own list opened");
+        assert!(!up(&h), "a row whose list is open gets no tip");
         h.state.menu_key(crate::keys::KEY_Left);
+        let network = row + 2;
+        assert!(h.state.menus[depth].kind.tip(network).is_some());
+        h.state.menu_hover(depth, Some(network));
+        h.run_for(u64::from(SHOW_MS) + 200);
         assert!(
             h.state.tooltip.shown.is_some(),
-            "closing the list leaves it"
+            "the pointer resting on a row does"
         );
         h.state.menu_key(crate::keys::KEY_Down);
         assert!(!up(&h), "a key moving on takes it down");

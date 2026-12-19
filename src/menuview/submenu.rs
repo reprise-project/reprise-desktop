@@ -518,6 +518,7 @@ impl State {
             }
         }
         self.set_row_icons(depth + 1, waits);
+        crate::tooltip::submenu_opened(self, depth);
         self.redraw_menu(depth + 1);
     }
 
