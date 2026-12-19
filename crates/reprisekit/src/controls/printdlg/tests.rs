@@ -27,6 +27,7 @@ fn states() -> Vec<(&'static str, Form)> {
         ("one page", form(Ok(&d), 0, 1)),
         ("not running", form(Err(NoDest::NotRunning), 0, 3)),
         ("looking", form(Err(NoDest::Looking), 0, 1)),
+        ("none installed", form(Err(NoDest::NoneInstalled), 0, 3)),
     ]
 }
 
@@ -142,6 +143,16 @@ fn enter_while_looking_does_nothing_and_prints_once_a_printer_is_listed() {
     assert_eq!(f.key(Key::Enter), Event::Default);
     let f = form(Err(NoDest::NoneInstalled), 0, 1);
     assert_eq!(f.focus(), f.index_of(CANCEL), "nothing to print on");
+}
+
+#[test]
+fn with_no_printer_printers_is_one_tab_back_from_cancel_and_alt_p_presses_it() {
+    use crate::controls::form::Event;
+    let mut f = form(Err(NoDest::NoneInstalled), 0, 3);
+    assert_eq!(f.focus(), f.index_of(CANCEL));
+    f.key(Key::Tab { back: true });
+    assert_eq!(f.focus(), f.index_of(PRINTERS), "greyed Print is skipped");
+    assert_eq!(f.key(Key::Access('p')), Event::Pressed(PRINTERS));
 }
 
 #[test]

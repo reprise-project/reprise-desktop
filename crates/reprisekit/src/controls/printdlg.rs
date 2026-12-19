@@ -88,6 +88,8 @@ pub const PAGES: &str = "pages";
 pub const FROM: &str = "from";
 pub const TO: &str = "to";
 pub const COPIES: &str = "copies";
+/// Opens the Printers folder, where printers are added.
+pub const PRINTERS: &str = "printers";
 pub const PRINT: &str = "print";
 pub const CANCEL: &str = "cancel";
 
@@ -161,6 +163,13 @@ pub fn form(dests: Result<&[Dest], NoDest>, at: usize, pages: u32) -> Form {
             COPIES,
             Rect::new(cx, cy + 42, updown::WIDTH, updown::HEIGHT),
             Control::UpDown(copies),
+        ),
+        Item::button(
+            PRINTERS,
+            Rect::new(PAD, BUTTONS_Y, BUTTON_W, BUTTON_H),
+            &tr!("printdlg-printers"),
+            true,
+            false,
         ),
         Item::button(
             PRINT,
