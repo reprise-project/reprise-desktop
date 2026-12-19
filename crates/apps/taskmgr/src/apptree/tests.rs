@@ -200,6 +200,40 @@ fn rows_start_closed_and_an_open_branch_shows_its_children_sorted_under_it() {
 }
 
 #[test]
+fn a_closed_process_branch_shows_its_subtrees_cpu_and_an_open_one_its_own() {
+    let mut procs = procs();
+    procs.push(p(42, 41, "yes", UID, 50.0));
+    let windows = [window(2, "foot", 40)];
+    let f = forest_of(&procs, Some(&windows));
+    let cpu = |open: &[NodeKey]| {
+        let open = open.iter().cloned().collect();
+        let (lines, _) = lines(
+            &f,
+            &procs,
+            &open,
+            (Col::Name, true),
+            false,
+            &mut HashSet::new(),
+        );
+        (lines.iter())
+            .take_while(|l| l.program == lines[0].program)
+            .map(|l| format!("{}{} {}", "  ".repeat(l.depth), l.name, l.sums.cpu))
+            .collect::<Vec<_>>()
+    };
+    let foot = NodeKey::Program(ProgramKey::App("foot".into()));
+    let (term, shell) = (NodeKey::Process(40, 140), NodeKey::Process(41, 141));
+    assert_eq!(cpu(std::slice::from_ref(&foot)), ["foot 51", "  foot 51"]);
+    assert_eq!(
+        cpu(&[foot.clone(), term.clone()]),
+        ["foot 51", "  foot 1", "    bash 50"]
+    );
+    assert_eq!(
+        cpu(&[foot, term, shell]),
+        ["foot 51", "  foot 1", "    bash 0", "      yes 50"]
+    );
+}
+
+#[test]
 fn a_program_row_sums_what_its_processes_report_and_blanks_what_none_does() {
     let mut procs = procs();
     procs[7].swap_kb = Some(2_048);
