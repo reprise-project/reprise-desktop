@@ -60,16 +60,6 @@ impl Console {
         }))
     }
 
-    /// Whether a viewer joining now would start a lock-mode run, or take over the one going on
-    /// once it logs in when it `replaces` the others, and so have its layouts published.
-    pub fn would_own(&self, replaces: bool) -> bool {
-        let run = self.0.run.lock().unwrap();
-        match run.viewers.is_empty() {
-            true => self.configured_lock(),
-            false => run.lock && replaces,
-        }
-    }
-
     /// Whether a viewer joining now would be in a lock-mode run, whose screens it may come to own.
     pub fn would_lock(&self) -> bool {
         let run = self.0.run.lock().unwrap();
@@ -159,17 +149,23 @@ impl Joined {
         self.lock
     }
 
+    /// Whether this viewer's layout is the one published now.
+    pub fn owns(&self) -> bool {
+        self.console.0.run.lock().unwrap().owner == Some(self.id)
+    }
+
     /// Keeps `monitors` as this viewer's layout, published if it owns the run.
     pub fn take_layout(&self, monitors: Vec<Monitor>) {
         self.console.publish_as(self.id, monitors);
     }
 
-    /// Publishes the last of each burst of `layouts` once none came for [`SETTLE`], while this
-    /// viewer's layout is the published one, and passes each to `published`. Ends with the channel.
+    /// Keeps the last of each burst of `layouts` once none came for [`SETTLE`] as this viewer's
+    /// layout, published while it owns the run, and passes each to `settled`. Ends with the
+    /// channel.
     pub fn follow(
         &self,
         mut layouts: mpsc::UnboundedReceiver<Vec<Monitor>>,
-        published: impl Fn(&[Monitor]) + Send + 'static,
+        settled: impl Fn(&[Monitor]) + Send + 'static,
     ) {
         let (console, id) = (self.console.clone(), self.id);
         tokio::spawn(async move {
@@ -181,14 +177,14 @@ impl Joined {
                         Err(_) => break,
                     }
                 }
-                if console.publish_as(id, last.clone()) {
-                    log::info!("Display Control layout applied: {}", described(&last));
-                    published(&last);
-                } else {
-                    log::info!(
-                        "Display Control layout not applied: this viewer does not own the screens"
-                    );
+                match console.publish_as(id, last.clone()) {
+                    true => log::info!("Display Control layout applied: {}", described(&last)),
+                    false => log::info!(
+                        "Display Control layout kept until this viewer owns the screens: {}",
+                        described(&last)
+                    ),
                 }
+                settled(&last);
             }
         });
     }
@@ -398,7 +394,7 @@ pub(crate) mod tests {
     #[test]
     fn a_session_away_from_the_seat_runs_lock_mode_whatever_laptop_screen_says() {
         let (console, _config, status) = on_seat(LaptopScreen::Show, true, true);
-        assert!(console.would_own(false));
+        assert!(console.would_lock());
         let joined = console.join(FIRST.to_vec());
         assert!(joined.lock());
         assert_eq!(published(&status), FIRST);
@@ -432,16 +428,24 @@ pub(crate) mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn a_later_viewers_layout_is_ignored() {
+    async fn a_later_viewers_layout_is_not_published_but_passed_on() {
         let (console, _config, status) = configured(LaptopScreen::Lock, false);
         let first = console.join(FIRST.to_vec());
         let later = console.join(SECOND.to_vec());
         assert!(later.lock(), "a later viewer runs in its run's mode");
+        assert!(first.owns() && !later.owns());
         assert_eq!(published(&status), FIRST, "its monitors are not published");
         let (layouts, rx) = mpsc::unbounded_channel();
-        later.follow(rx, |_| panic!("a later viewer's layout is not passed on"));
+        let passed = Arc::new(Mutex::new(Vec::new()));
+        let to = passed.clone();
+        later.follow(rx, move |layout| to.lock().unwrap().push(layout.to_vec()));
         let _ = layouts.send(SECOND.to_vec());
         tokio::time::sleep(SETTLE * 2).await;
+        assert_eq!(
+            *passed.lock().unwrap(),
+            [SECOND],
+            "its picture is fitted to its own layout"
+        );
         assert_eq!(
             published(&status),
             FIRST,
@@ -499,6 +503,7 @@ pub(crate) mod tests {
             "the first viewer still owns the run"
         );
         drop(first);
+        assert!(later.owns());
         assert_eq!(
             published(&status),
             resized,
@@ -512,7 +517,7 @@ pub(crate) mod tests {
             wider,
             "and the layouts it sends from then on"
         );
-        assert_eq!(*passed.lock().unwrap(), [wider]);
+        assert_eq!(*passed.lock().unwrap(), [resized, wider]);
     }
 
     #[tokio::test(start_paused = true)]
@@ -567,12 +572,8 @@ pub(crate) mod tests {
         let (console, _config, status) = configured(LaptopScreen::Lock, false);
         assert!(console.take_over().is_none(), "no run to take over");
         let first = console.join(FIRST.to_vec());
-        assert!(
-            !console.would_own(false),
-            "a joining viewer does not own the run"
-        );
-        assert!(console.would_own(true), "a replacing one will");
         let replacing = console.take_over().expect("the run is going on");
+        assert!(replacing.owns() && !first.owns());
         drop(first);
         assert!(replacing.lock());
         replacing.take_layout(SECOND.to_vec());
@@ -585,8 +586,9 @@ pub(crate) mod tests {
     fn a_take_over_in_show_mode_owns_nothing() {
         let (console, _config, status) = configured(LaptopScreen::Show, false);
         let first = console.join(FIRST.to_vec());
-        assert!(!console.would_own(true), "a show-mode run has no owner");
+        assert!(!console.would_lock());
         let replacing = console.take_over().expect("the run is going on");
+        assert!(!replacing.owns(), "a show-mode run has no owner");
         drop(first);
         assert!(!replacing.lock(), "the run stays in show mode");
         replacing.take_layout(SECOND.to_vec());
@@ -616,7 +618,7 @@ pub(crate) mod tests {
         assert!(later.lock(), "the run keeps its mode");
         assert_eq!(published(&status), FIRST);
         drop((first, later));
-        assert!(!console.would_own(false), "with no run, as configured");
+        assert!(!console.would_lock(), "with no run, as configured");
         assert!(!console.join(SECOND.to_vec()).lock());
         assert!(published(&status).is_empty());
     }
