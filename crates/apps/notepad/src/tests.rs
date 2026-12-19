@@ -2326,7 +2326,7 @@ fn ctrl_shift_s_opens_save_as_and_ctrl_s_saves_over_the_file() {
 }
 
 #[test]
-fn save_as_starts_on_the_documents_name_or_the_text_pattern() {
+fn save_as_starts_on_the_documents_name_or_untitled() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let named = |name: &str| {
         let mut np = Notepad::new(None);
@@ -2343,7 +2343,7 @@ fn save_as_starts_on_the_documents_name_or_the_text_pattern() {
     );
     let mut np = Notepad::new(None);
     np.saveas_dialog();
-    assert_eq!(np.saveas.expect("Save As").file_name(), "*.txt");
+    assert_eq!(np.saveas.expect("Save As").file_name(), "Untitled.txt");
 }
 
 #[test]

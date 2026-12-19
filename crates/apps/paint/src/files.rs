@@ -89,9 +89,9 @@ impl Paint {
             filters: saveas::filters(),
         });
         saveas::add_quality_row(&mut dlg, self.quality);
-        if let Some(path) = self.path.as_deref() {
-            saveas::start_on(&mut dlg, path, self.quality);
-        }
+        let untitled = || PathBuf::from(format!("{}.png", tr!("untitled")));
+        let path = self.path.clone().unwrap_or_else(untitled);
+        saveas::start_on(&mut dlg, &path, self.quality);
         self.saveas = Some(dlg);
         self.copy_to = None;
     }

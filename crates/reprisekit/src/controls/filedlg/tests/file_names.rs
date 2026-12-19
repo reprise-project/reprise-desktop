@@ -136,18 +136,6 @@ fn a_paste_asked_in_a_rename_box_since_closed_is_dropped() {
 }
 
 #[test]
-fn entering_a_clicked_folder_puts_the_suggested_name_back() {
-    let mut d = save_dlg();
-    d.click(R, entry_hit(0), Mods::default());
-    assert_eq!(d.file_name(), "sub", "a click shows the folder");
-    assert!(matches!(
-        d.key(R, form::Key::Enter, None, Mods::default()),
-        Event::NeedListing(_)
-    ));
-    assert_eq!(d.file_name(), "report.pdf", "the suggested name is back");
-}
-
-#[test]
 fn entering_a_typed_folder_name_empties_the_field() {
     let mut d = multi(DlgMode::Open, false);
     d.shell.selection.set_only(Some(0));
@@ -357,4 +345,53 @@ fn the_listing_selects_and_scrolls_to_the_file_file_name_names() {
     d.set_listing(folder(4, Some(1), files(40)));
     assert_eq!(d.shell.selection.focus, Some(0));
     assert_eq!(d.file_name(), "other.txt");
+}
+
+#[test]
+fn a_folder_picked_in_save_leaves_the_typed_name_and_enter_in_the_list_opens_it() {
+    let mut d = save_dlg();
+    d.click(R, entry_hit(0), Mods::default());
+    assert_eq!(d.file_name(), "report.pdf");
+    assert!(matches!(
+        d.key(R, form::Key::Enter, None, Mods::default()),
+        Event::NeedListing(900)
+    ));
+    assert_eq!(d.file_name(), "report.pdf", "kept into the folder");
+    let mut open = multi(DlgMode::Open, false);
+    open.click(R, entry_hit(0), Mods::default());
+    assert_eq!(open.file_name(), "sub", "Open still names the folder");
+}
+
+#[test]
+fn save_accepts_the_typed_name_with_a_folder_selected() {
+    let mut d = save_dlg();
+    d.click(R, entry_hit(0), Mods::default());
+    match d.click(R, Some(Hit::Accept), Mods::default()) {
+        Event::Accept(names) => assert_eq!(names, vec!["report.pdf"]),
+        e => panic!("expected Accept, got {e:?}"),
+    }
+}
+
+#[test]
+fn enter_in_a_multi_select_open_list_accepts_the_files_with_a_folder_picked_last() {
+    let mut d = multi(DlgMode::Open, true);
+    d.click(R, entry_hit(1), Mods::default());
+    d.click(R, entry_hit(2), CTRL);
+    d.click(R, entry_hit(0), CTRL);
+    match d.key(R, form::Key::Enter, None, Mods::default()) {
+        Event::Accept(names) => assert_eq!(names.len(), 2, "the two files: {names:?}"),
+        e => panic!("expected Accept of the two files, got {e:?}"),
+    }
+}
+
+#[test]
+fn a_new_folder_in_save_leaves_the_typed_name() {
+    let mut d = save_dlg();
+    d.expect("New Folder", true);
+    d.set_listing(folder(1, None, vec![dir("New Folder"), dir("sub")]));
+    assert!(
+        d.shell.edit.is_some(),
+        "the new folder is in the rename box"
+    );
+    assert_eq!(d.file_name(), "report.pdf");
 }
