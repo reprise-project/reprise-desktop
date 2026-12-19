@@ -4,8 +4,8 @@ use super::appearance::{ANIM_CONTROLS, HOVER_CONTROLS, MOTION_CONTROLS, NL_CONTR
 use super::desktop::{
     DESKTOP_CONTROLS, DESKTOP_MOTION_NOTE, DRAG_SNAP_CONTROLS, DURATION_CONTROLS, FLIP_NOTE,
     FPS_CONTROLS, GLOW_CONTROLS, OVERVIEW_NOTE, REVEAL_CONTROLS, SEARCH_NOTE, SLIDE_MOTION_NOTE,
-    TASKBAR_HEIGHT_NOTE, flip_note, follow_contents, motion_note, overview_note, search_note,
-    slide_motion_text, taskbar_height_note,
+    TASKBAR_HEIGHT_CONTROLS, TASKBAR_HEIGHT_NOTE, flip_note, follow_contents, motion_note,
+    overview_note, search_note, slide_motion_text, taskbar_height_note,
 };
 use super::input::{
     BOUNCE_CONTROLS, MOUSE_KEYS_CONTROLS, SLOW_CONTROLS, STICKY_CONTROLS, TOUCHPAD_CONTROLS,
@@ -1047,6 +1047,13 @@ pub fn follow(sheet: &mut PropSheet, s: &Settings) {
         tb.set_enabled(id, glass);
     }
     tb.set_enabled("taskbar_small_icons", glass);
+    let small_bar = crate::appearancepage::small_bar_height(s);
+    if let Some(Control::UpDown(u)) = tb.item_mut("taskbar_height").map(|i| &mut i.control) {
+        u.set(small_bar.unwrap_or(s.taskbar_height as i32));
+    }
+    for id in TASKBAR_HEIGHT_CONTROLS {
+        tb.set_enabled(id, small_bar.is_none());
+    }
     for id in TERMINAL_APPS {
         sheet.pages[Page::Privacy.index()].set_enabled(id, s.clipboard_history);
     }
