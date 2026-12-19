@@ -1,5 +1,6 @@
 use super::super::desktop::{
-    CONTENTS, CONTENTS_NOTE, GLOW_CONTROLS, SNAP_PREVIEW, show_snap_preview, snap_preview,
+    CONTENTS, CONTENTS_NOTE, GLOW_CONTROLS, SNAP_PREVIEW, TASKBAR_HEIGHT_CONTROLS,
+    show_snap_preview, snap_preview,
 };
 use super::*;
 
@@ -713,6 +714,56 @@ fn the_taskbar_note_gives_the_height_the_text_size_grows_the_bar_to() {
     assert_eq!(
         note("classic", 150, Some(40)),
         ["At this text size the taskbar is 47 px tall."]
+    );
+}
+
+#[test]
+fn glass_small_icons_grey_the_height_box_at_the_small_bars_height() {
+    let p = Page::Taskbar;
+    let height = |s: &PropSheet| match &s.pages[p.index()].item("taskbar_height").unwrap().control {
+        Control::UpDown(u) => (u.value(), u.enabled),
+        _ => panic!("an up-down"),
+    };
+    let mut got = Settings::for_interface("glass");
+    got.interface = "glass".into();
+    let mut s = with(&got);
+    let (label, units) = (
+        rect(&s, p, "taskbar_height_label"),
+        rect(&s, p, "taskbar_height_units"),
+    );
+    let row = Rect::new(label.x, 44, units.right() - label.x, 20);
+    assert_eq!(height(&s), (40, true));
+    let lit = sheet_row_pins(&s, p, row);
+    tick(&mut s, &mut got, p, "taskbar_small_icons", true);
+    assert_eq!(
+        height(&s),
+        (30, false),
+        "the box shows the bar's height and greys"
+    );
+    check_rows(
+        "taskbar_height_box",
+        &["own", "small icons"],
+        &[lit, sheet_row_pins(&s, p, row)],
+    );
+    for id in TASKBAR_HEIGHT_CONTROLS {
+        assert!(!enabled_on(&s, p, id), "{id}");
+    }
+    assert_eq!(
+        lines(&s, p, "taskbar_height_note"),
+        ["At this text size the taskbar is 30 px tall."]
+    );
+    assert_eq!(
+        got.taskbar_height, 40,
+        "the stored Height stays the look's own"
+    );
+    tick(&mut s, &mut got, p, "taskbar_small_icons", false);
+    assert_eq!(height(&s), (40, true));
+    got.taskbar_height = 50;
+    got.taskbar_small_icons = true;
+    assert_eq!(
+        height(&with(&got)),
+        (50, true),
+        "a Height of its own wins over small icons"
     );
 }
 

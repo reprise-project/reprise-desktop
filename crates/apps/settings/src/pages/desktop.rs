@@ -293,6 +293,13 @@ pub(super) fn slide_motion_text() -> String {
     tr!("pages-desktop-reduce-motion")
 }
 
+/// The Taskbar page's Height, greyed at the small bar's height while Glass's small icons decide it.
+pub(super) const TASKBAR_HEIGHT_CONTROLS: [&str; 3] = [
+    "taskbar_height_label",
+    "taskbar_height",
+    "taskbar_height_units",
+];
+
 /// The Taskbar page's window picture rate, greyed while nothing shows a live picture.
 pub(super) const FPS_CONTROLS: [&str; 3] = ["fps_label", "previews_fps", "fps_units"];
 

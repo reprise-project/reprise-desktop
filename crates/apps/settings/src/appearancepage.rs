@@ -142,12 +142,24 @@ pub fn face_theme(s: &Settings, dark: bool) -> Theme {
 /// ([`repriseconf::config::own_taskbar`]).
 pub fn bar_height(s: &Settings) -> i32 {
     let mut t = face_at_100(s, false);
-    let look_bar = crate::model::defaults(&s.interface, &s.glass_style).taskbar_height;
-    if repriseconf::config::own_taskbar(Some(s.taskbar_height as i32), look_bar as i32) {
+    if own_bar(s) {
         return t.with_text_size_own_bar(text_pct(s)).metrics.taskbar_height;
     }
     t.metrics.taskbar_height = s.taskbar_height as i32;
     t.with_text_size(text_pct(s)).metrics.taskbar_height
+}
+
+/// Whether `s`'s Height is the look's own, which Glass's small icons shorten.
+fn own_bar(s: &Settings) -> bool {
+    let look_bar = crate::model::defaults(&s.interface, &s.glass_style).taskbar_height;
+    repriseconf::config::own_taskbar(Some(s.taskbar_height as i32), look_bar as i32)
+}
+
+/// The height Glass's small icons give the bar while they decide it (the Height left at the
+/// look's own), before the text size grows it; `None` while the Height decides.
+pub fn small_bar_height(s: &Settings) -> Option<i32> {
+    (s.interface == "glass" && s.taskbar_small_icons && own_bar(s))
+        .then_some(glass::SMALL_TASKBAR_HEIGHT)
 }
 
 fn text_pct(s: &Settings) -> u32 {
