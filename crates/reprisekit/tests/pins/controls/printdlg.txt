@@ -2,39 +2,31 @@ Classic two printers 1 4e8316c1ce775527
 Classic two printers 2 cab394a8240fcc92
 Classic one page 1 02cf66ac31526136
 Classic one page 2 5b13f1d3f003c667
-Classic not running 1 757e58fbca40d4f3
-Classic not running 2 b59cefb9f9d03f86
 Classic looking 1 09fddb8de14d63ef
 Classic looking 2 36353fe0bb1cc606
-Classic none installed 1 74eaf1359cfa3e96
-Classic none installed 2 3e6aebc800f6acff
+Classic save as pdf alone 1 a8af88ef97ed2b76
+Classic save as pdf alone 2 a5ff981304a5956a
 Blue two printers 1 995e479c41facde5
 Blue two printers 2 b6b0f110f05ef39e
 Blue one page 1 b6c819368618b3e0
 Blue one page 2 4738b988e6fc4c4a
-Blue not running 1 1b68261f02bc509f
-Blue not running 2 ffa7db9a6c267020
 Blue looking 1 de5c44af4accc48c
 Blue looking 2 b50fb280cc9bda9e
-Blue none installed 1 cc090ac6daf5c2a4
-Blue none installed 2 1f9f914f1447c9dc
+Blue save as pdf alone 1 1dd34257fd9306a6
+Blue save as pdf alone 2 3f12587241222ade
 Glass Light two printers 1 9b2e6af56a167b24
 Glass Light two printers 2 f311e96aa7d283bc
 Glass Light one page 1 bc201ad322475b96
 Glass Light one page 2 4d8a5a36fb6a5013
-Glass Light not running 1 cb1e912e306e6f8f
-Glass Light not running 2 d366467c64fca141
 Glass Light looking 1 310a73e7b3530aad
 Glass Light looking 2 8225b1b8b77b2b80
-Glass Light none installed 1 123308c35a30f9ca
-Glass Light none installed 2 10e8c896ab433772
+Glass Light save as pdf alone 1 eb7f808bc1fad841
+Glass Light save as pdf alone 2 fdf1707901bfe908
 Glass Dark two printers 1 c9d45d83c61b3f18
 Glass Dark two printers 2 8a479d97fc1dc842
 Glass Dark one page 1 ac1a8643d1b1cf24
 Glass Dark one page 2 8b8d9682cc7ed45a
-Glass Dark not running 1 6db8f073be78434d
-Glass Dark not running 2 e87aa24880a97a70
 Glass Dark looking 1 22ff27f1e0c9fec6
 Glass Dark looking 2 2bdc77931fe96bda
-Glass Dark none installed 1 97a3cb30c84f57d0
-Glass Dark none installed 2 e080dbe0bd135ef4
+Glass Dark save as pdf alone 1 bc457649948e8e20
+Glass Dark save as pdf alone 2 5de1d81644727c67

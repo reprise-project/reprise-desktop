@@ -24,7 +24,7 @@ use reprisebus::instance::Handoff;
 use reprisekit::access::{ROOT, Tree};
 use reprisekit::controls::form::{self, Form};
 use reprisekit::controls::pagesetup::{self, PageSetup};
-use reprisekit::controls::printdlg::{self, Dest, NoDest, Range};
+use reprisekit::controls::printdlg::{self, Dest, Dests, NoDest, Range};
 use reprisekit::controls::printpreview::{self, Action, Preview};
 use reprisekit::kit_tr;
 use reprisekit::look::Paint;
@@ -76,7 +76,8 @@ enum Open {
         /// Which listing the dialog waits for, so a late one from an earlier opening is dropped.
         ask: u64,
         listed: Option<Box<Listed>>,
-        rows: Rows,
+        /// `None` until the printers are listed.
+        rows: Option<Rows>,
         /// Enter came while the dialog looked for printers: Print goes ahead once they are listed.
         armed: bool,
     },
@@ -102,42 +103,57 @@ enum Target {
 }
 
 /// The Name box's rows: what each prints on, and how the dialog shows it.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 struct Rows {
     targets: Vec<Target>,
-    dests: Vec<Dest>,
+    dests: Dests,
 }
 
 impl Rows {
-    /// `queues`' printers and Save as PDF, which comes first when no queue is the default and
-    /// last otherwise; and the row picked at first, the default queue's or Save as PDF.
-    fn of(queues: Option<&cups::Queues>) -> (Rows, usize) {
-        let list = queues.map_or(&[][..], |q| &q.list);
-        let default = (queues.and_then(|q| q.default.as_deref()))
+    /// The listed printers and Save as PDF, which comes first when no queue is the default and
+    /// last otherwise; and the row picked at first, the default queue's or Save as PDF. With no
+    /// printer listed, Save as PDF's Comment says why.
+    fn of(queues: &Result<cups::Queues, cups::Error>) -> (Rows, usize) {
+        let list = queues.as_ref().map_or(&[][..], |q| &q.list);
+        let default = (queues.as_ref().ok().and_then(|q| q.default.as_deref()))
             .and_then(|d| list.iter().position(|p| p.name == d));
+        let why = match queues {
+            Ok(q) if q.list.is_empty() => Some(NoDest::NoneInstalled),
+            Ok(_) => None,
+            Err(cups::Error::NotRunning) => Some(NoDest::NotRunning),
+            Err(_) => Some(NoDest::Unlisted),
+        };
         let pdf = Dest {
             name: tr!("print-save-as-pdf"),
+            info: why.map(NoDest::text).unwrap_or_default(),
             ..Default::default()
         };
-        let mut rows = Rows::default();
-        let queues = list
+        let pdf = (Target::Pdf, pdf);
+        let mut queues = list
             .iter()
             .cloned()
             .enumerate()
             .map(|(i, d)| (Target::Queue(i), d));
-        let pdf = std::iter::once((Target::Pdf, pdf));
-        match default {
-            Some(_) => rows.extend(queues.chain(pdf)),
-            None => rows.extend(pdf.chain(queues)),
-        }
+        let rows = match default.and_then(|_| queues.next()) {
+            Some(first) => Rows::new(first).with(queues.chain([pdf])),
+            None => Rows::new(pdf).with(queues),
+        };
         (rows, default.unwrap_or(0))
     }
 
-    fn extend(&mut self, rows: impl Iterator<Item = (Target, Dest)>) {
+    fn new((target, dest): (Target, Dest)) -> Rows {
+        Rows {
+            targets: vec![target],
+            dests: Dests::new(dest),
+        }
+    }
+
+    fn with(mut self, rows: impl Iterator<Item = (Target, Dest)>) -> Rows {
         for (t, d) in rows {
             self.targets.push(t);
             self.dests.push(d);
         }
+        self
     }
 }
 
@@ -261,10 +277,10 @@ impl Printing {
         self.job_title = title.into();
         self.hand = None;
         self.open = Some(Open::Print {
-            form: printdlg::form(Err(NoDest::Looking), 0, 1),
+            form: printdlg::form(None, 0, 1),
             ask,
             listed: None,
-            rows: Rows::default(),
+            rows: None,
             armed: false,
         });
         let poster = self.poster(ctx);
@@ -450,7 +466,12 @@ impl Printing {
                 })
             }
             (PRINT, form::Event::Changed(id)) => {
-                if let Some(Open::Print { form, rows, .. }) = &mut self.open {
+                if let Some(Open::Print {
+                    form,
+                    rows: Some(rows),
+                    ..
+                }) = &mut self.open
+                {
                     printdlg::changed(form, &rows.dests, id);
                 }
                 Step::reply(Reply::redraw())
@@ -581,7 +602,7 @@ impl Printing {
                 return Step::reply(Reply::redraw_all());
             }
         };
-        let at = match rows.targets.get(choice.dest) {
+        let at = match rows.as_ref().and_then(|r| r.targets.get(choice.dest)) {
             Some(Target::Queue(i)) => *i,
             Some(Target::Pdf) => {
                 let laid = listed.laid.clone();
@@ -761,9 +782,9 @@ impl Printing {
         if let Err(e) = &l.queues {
             log::info!("print: no printers listed: {e:?}");
         }
-        let at;
-        (*rows, at) = Rows::of(l.queues.as_ref().ok());
-        *form = printdlg::form(Ok(&rows.dests), at, l.laid.pages());
+        let (listing, at) = Rows::of(&l.queues);
+        *form = printdlg::form(Some(&listing.dests), at, l.laid.pages());
+        *rows = Some(listing);
         *listed = Some(l);
         if *armed && let Some((poster, _)) = &self.msgs {
             let poster = poster.clone();
@@ -1085,15 +1106,39 @@ mod tests {
     #[test]
     fn save_as_pdf_comes_first_and_picked_unless_a_printer_is_the_default() {
         let q = queues(&["Laser", "Office"], Some("Office"));
-        let (rows, at) = Rows::of(Some(&q));
+        let (rows, at) = Rows::of(&Ok(q));
         let pdf = Target::Pdf;
         assert_eq!(rows.targets, [Target::Queue(0), Target::Queue(1), pdf]);
         assert_eq!(at, 1, "the default printer is picked");
-        let (rows, at) = Rows::of(Some(&queues(&["Laser"], None)));
+        let (rows, at) = Rows::of(&Ok(queues(&["Laser"], None)));
         assert_eq!((rows.targets, at), (vec![pdf, Target::Queue(0)], 0));
         assert_eq!(rows.dests[0].name, "Save as PDF");
-        let (rows, at) = Rows::of(None);
+        let (rows, at) = Rows::of(&Err(cups::Error::NotRunning));
         assert_eq!((rows.targets, at), (vec![pdf], 0), "with no print service");
+    }
+
+    /// The Comment row of the dialog opened on `queues`, with its first pick.
+    fn comment(queues: Result<cups::Queues, cups::Error>) -> String {
+        let (rows, at) = Rows::of(&queues);
+        let f = printdlg::form(Some(&rows.dests), at, 1);
+        match f.item(printdlg::COMMENT).map(|i| &i.control) {
+            Some(form::Control::Label { text, .. }) => text.clone(),
+            _ => panic!("a Comment row"),
+        }
+    }
+
+    #[test]
+    fn save_as_pdf_says_why_no_printer_is_listed_and_nothing_beside_printers() {
+        assert_eq!(
+            comment(Err(cups::Error::NotRunning)),
+            "The printing service is not running"
+        );
+        assert_eq!(comment(Ok(queues(&[], None))), "No printers are installed");
+        assert_eq!(
+            comment(Err(cups::Error::Http(500))),
+            "The printers could not be listed"
+        );
+        assert_eq!(comment(Ok(queues(&["Laser"], None))), "");
     }
 
     #[test]
@@ -1179,10 +1224,10 @@ mod tests {
         let mut ctx = ctx();
         let mut p = Printing::new("Test");
         p.open = Some(Open::Print {
-            form: printdlg::form(Err(NoDest::NoneInstalled), 0, 1),
+            form: printdlg::form(None, 0, 1),
             ask: 0,
             listed: None,
-            rows: Rows::default(),
+            rows: None,
             armed: false,
         });
         let Step::Reply(reply) = click_in(&mut p, PRINT, printdlg::PRINTERS, &mut ctx) else {

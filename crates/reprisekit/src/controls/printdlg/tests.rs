@@ -3,31 +3,41 @@ use crate::controls::fingerprints::tests::{hash_form, looks};
 use crate::controls::form::Key;
 use crate::interfaces;
 
-fn dests() -> Vec<Dest> {
-    vec![
-        Dest {
-            name: "Laser".into(),
-            info: "Office laser".into(),
-            location: "Second floor".into(),
-            state: DestState::Ready,
-        },
-        Dest {
-            name: "PDF".into(),
-            info: "Virtual PDF Printer".into(),
-            location: String::new(),
-            state: DestState::Stopped("Out of paper".into()),
-        },
-    ]
+fn dests() -> Dests {
+    let mut d = Dests::new(Dest {
+        name: "Laser".into(),
+        info: "Office laser".into(),
+        location: "Second floor".into(),
+        state: DestState::Ready,
+    });
+    d.push(Dest {
+        name: "PDF".into(),
+        info: "Virtual PDF Printer".into(),
+        location: String::new(),
+        state: DestState::Stopped("Out of paper".into()),
+    });
+    d
+}
+
+/// Save as PDF alone, its Comment saying why no printer is listed.
+fn pdf_alone(why: NoDest) -> Dests {
+    Dests::new(Dest {
+        name: "Save as PDF".into(),
+        info: why.text(),
+        ..Default::default()
+    })
 }
 
 fn states() -> Vec<(&'static str, Form)> {
     let d = dests();
     vec![
-        ("two printers", form(Ok(&d), 1, 12)),
-        ("one page", form(Ok(&d), 0, 1)),
-        ("not running", form(Err(NoDest::NotRunning), 0, 3)),
-        ("looking", form(Err(NoDest::Looking), 0, 1)),
-        ("none installed", form(Err(NoDest::NoneInstalled), 0, 3)),
+        ("two printers", form(Some(&d), 1, 12)),
+        ("one page", form(Some(&d), 0, 1)),
+        ("looking", form(None, 0, 1)),
+        (
+            "save as pdf alone",
+            form(Some(&pdf_alone(NoDest::NotRunning)), 0, 3),
+        ),
     ]
 }
 
@@ -41,9 +51,12 @@ fn label(f: &Form, id: &str) -> String {
 #[test]
 fn the_dialog_fits_its_text_under_every_interface() {
     let over = interfaces::form_overflows(|_, _, _| {
+        let reasons = [NoDest::NoneInstalled, NoDest::Unlisted]
+            .map(|why| (format!("{why:?}"), form(Some(&pdf_alone(why)), 0, 3)));
         states()
             .into_iter()
             .map(|(n, f)| (n.to_string(), f))
+            .chain(reasons)
             .collect()
     });
     assert!(over.is_empty(), "{}", over.join("\n"));
@@ -69,7 +82,7 @@ fn the_dialog_pins_its_pixels_in_every_state_and_look() {
 #[test]
 fn the_rows_under_the_name_follow_the_printer_picked() {
     let d = dests();
-    let mut f = form(Ok(&d), 0, 3);
+    let mut f = form(Some(&d), 0, 3);
     assert_eq!(label(&f, STATUS), "Ready");
     assert_eq!(label(&f, WHERE), "Second floor");
     f.set_combo(PRINTER, 1);
@@ -81,7 +94,7 @@ fn the_rows_under_the_name_follow_the_printer_picked() {
 #[test]
 fn print_reads_all_pages_and_the_copies() {
     let d = dests();
-    let mut f = form(Ok(&d), 1, 5);
+    let mut f = form(Some(&d), 1, 5);
     f.focus_id(COPIES);
     f.key(Key::Up);
     f.key(Key::Up);
@@ -99,7 +112,7 @@ fn print_reads_all_pages_and_the_copies() {
 #[test]
 fn typing_a_page_picks_pages_and_a_range_past_the_end_is_refused() {
     let d = dests();
-    let mut f = form(Ok(&d), 0, 5);
+    let mut f = form(Some(&d), 0, 5);
     f.focus_id(FROM);
     f.select_edit_text(FROM);
     f.key(Key::Char('2'));
@@ -114,51 +127,26 @@ fn typing_a_page_picks_pages_and_a_range_past_the_end_is_refused() {
     assert_eq!(read(&f, 5), Err(Refusal::BadRange { pages: 5 }));
 }
 
-#[test]
-fn with_no_printer_print_is_greyed_and_the_box_says_why() {
-    let f = form(Err(NoDest::NotRunning), 0, 3);
-    assert!(matches!(
-        f.item(PRINT).map(|i| &i.control),
-        Some(Control::Button { enabled: false, .. })
-    ));
-    assert!(matches!(
-        f.item(PRINTER).map(|i| &i.control),
-        Some(Control::Combo(c)) if !c.enabled && c.items.len() == 1
-    ));
-}
-
 /// While it looks for printers Enter asks greyed Print and never cancels: the focus is off
 /// Cancel. Once a printer is listed Enter is Print's.
 #[test]
 fn enter_while_looking_asks_greyed_print_and_prints_once_a_printer_is_listed() {
     use crate::controls::form::Event;
-    let mut f = form(Err(NoDest::Looking), 0, 1);
+    let mut f = form(None, 0, 1);
     assert_eq!(f.focus(), f.index_of(ALL), "the first stop");
     assert_eq!(f.default_button(), None, "Print is greyed");
     assert_eq!(f.key(Key::Enter), Event::Default);
     let d = dests();
-    let mut f = form(Ok(&d), 0, 1);
+    let mut f = form(Some(&d), 0, 1);
     assert_eq!(f.focus(), f.index_of(PRINTER));
     assert_eq!(f.default_button(), f.index_of(PRINT));
     assert_eq!(f.key(Key::Enter), Event::Default);
-    let f = form(Err(NoDest::NoneInstalled), 0, 1);
-    assert_eq!(f.focus(), f.index_of(CANCEL), "nothing to print on");
-}
-
-#[test]
-fn with_no_printer_printers_is_one_tab_back_from_cancel_and_alt_p_presses_it() {
-    use crate::controls::form::Event;
-    let mut f = form(Err(NoDest::NoneInstalled), 0, 3);
-    assert_eq!(f.focus(), f.index_of(CANCEL));
-    f.key(Key::Tab { back: true });
-    assert_eq!(f.focus(), f.index_of(PRINTERS), "greyed Print is skipped");
-    assert_eq!(f.key(Key::Access('p')), Event::Pressed(PRINTERS));
 }
 
 #[test]
 fn a_one_page_document_greys_pages_and_its_boxes() {
     let d = dests();
-    let f = form(Ok(&d), 0, 1);
+    let f = form(Some(&d), 0, 1);
     for id in [FROM, TO] {
         assert!(
             matches!(
@@ -178,7 +166,7 @@ fn a_one_page_document_greys_pages_and_its_boxes() {
 fn more_pages_than_one_job_prints_are_refused_and_a_range_of_them_goes() {
     let d = dests();
     let many = MAX_PAGES + 20;
-    let mut f = form(Ok(&d), 0, many);
+    let mut f = form(Some(&d), 0, many);
     assert_eq!(read(&f, many), Err(Refusal::TooMany));
     f.focus_id(FROM);
     f.select_edit_text(FROM);

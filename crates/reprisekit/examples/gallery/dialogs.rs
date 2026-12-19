@@ -1255,19 +1255,17 @@ pub fn render_print_dialogs(with_blue: bool, scale: i32) -> Canvas {
         footer: "Page &p".into(),
         ..pagesetup::PageSetup::on(&pagesetup::PAPERS[0])
     };
-    let dests = [
-        printdlg::Dest {
-            name: "Laser".into(),
-            info: "Office laser".into(),
-            location: "Second floor".into(),
-            state: printdlg::DestState::Ready,
-        },
-        printdlg::Dest {
-            name: "PDF".into(),
-            info: "Virtual PDF Printer".into(),
-            ..Default::default()
-        },
-    ];
+    let mut dests = printdlg::Dests::new(printdlg::Dest {
+        name: "Laser".into(),
+        info: "Office laser".into(),
+        location: "Second floor".into(),
+        state: printdlg::DestState::Ready,
+    });
+    dests.push(printdlg::Dest {
+        name: "PDF".into(),
+        info: "Virtual PDF Printer".into(),
+        ..Default::default()
+    });
     let (sw, sh) = pagesetup::CLIENT;
     let (sw, sh) = (sw * scale, sh * scale);
     let (pw, ph) = (printdlg::CLIENT.0 * scale, printdlg::CLIENT.1 * scale);
@@ -1294,7 +1292,7 @@ pub fn render_print_dialogs(with_blue: bool, scale: i32) -> Canvas {
         c.blit_canvas(10 + i as i32 * col, 10, &setup_c);
         let mut print_c = Canvas::new(pw as u32, ph as u32);
         print_c.fill_rect(print_c.bounds(), p.cs.button_face);
-        let f = printdlg::form(Ok(&dests), 0, 4);
+        let f = printdlg::form(Some(&dests), 0, 4);
         form::draw(&mut print_c, &text, &p, &f, true, px);
         c.blit_canvas(10 + i as i32 * col, sh + 20, &print_c);
     }
