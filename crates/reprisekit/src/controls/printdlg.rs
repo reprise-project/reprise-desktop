@@ -196,8 +196,9 @@ pub fn form(dests: Result<&[Dest], NoDest>, at: usize, pages: u32) -> Form {
     if let Ok(d) = dests {
         follow(&mut f, d);
     }
-    // While it looks, the focus stays on the first stop (All), so Enter asks greyed Print and
-    // does nothing; Cancel takes it only once there is nothing to print on.
+    // While it looks, the focus stays on the first stop (All), so Enter asks greyed Print, which
+    // the host holds until the printers are listed; Cancel takes it only once there is nothing to
+    // print on.
     match dests {
         _ if live => f.focus_id(PRINTER),
         Err(NoDest::Looking) => {}

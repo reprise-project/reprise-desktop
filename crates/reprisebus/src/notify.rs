@@ -1,5 +1,6 @@
 //! Balloons through `org.freedesktop.Notifications`, for a program with no tray item: a one-off
-//! ([`notify`]), or one with actions ([`send`]) whose clicks [`events`] follows.
+//! ([`notify`]), or one with actions ([`send`]) whose clicks [`events`] follows ([`follow`] for
+//! one balloon on a thread of its own).
 
 use std::collections::HashMap;
 
@@ -71,6 +72,11 @@ pub enum Event {
         key: String,
     },
     Closed(u32),
+    /// The activation token for the action of balloon `id` invoked next.
+    Token {
+        id: u32,
+        token: String,
+    },
     /// The server changed hands or left: the ids it gave are gone.
     ServerChanged,
 }
@@ -79,7 +85,7 @@ pub enum Event {
 /// [`crate::owner_signals`]). Poll it continuously.
 pub async fn events(conn: &zbus::Connection) -> BoxStream<'static, Event> {
     let mut rules = Vec::new();
-    for member in ["ActionInvoked", "NotificationClosed"] {
+    for member in ["ActionInvoked", "ActivationToken", "NotificationClosed"] {
         let rule = zbus::MatchRule::builder()
             .msg_type(zbus::message::Type::Signal)
             .path(PATH)
@@ -117,8 +123,33 @@ fn event(m: &zbus::Message) -> Option<Event> {
             let (id, _reason): (u32, u32) = body.deserialize().ok()?;
             Some(Event::Closed(id))
         }
+        "ActivationToken" => {
+            let (id, token): (u32, String) = body.deserialize().ok()?;
+            Some(Event::Token { id, token })
+        }
         _ => None,
     }
+}
+
+/// Shows `b` and gives `pressed` each action key invoked on it, with the activation token that
+/// came with it, until it closes or the server changes hands. Blocks, so for a thread of its own.
+pub fn follow(b: &Balloon<'_>, mut pressed: impl FnMut(&str, Option<String>)) -> zbus::Result<()> {
+    let conn = crate::session()?;
+    zbus::block_on(async {
+        let mut events = events(&conn).await;
+        let id = send(&conn, b).await?;
+        let mut token = None;
+        while let Some(ev) = events.next().await {
+            match ev {
+                Event::Token { id: i, token: t } if i == id => token = Some(t),
+                Event::Invoked { id: i, key } if i == id => pressed(&key, token.take()),
+                Event::Closed(i) if i == id => break,
+                Event::ServerChanged => break,
+                _ => {}
+            }
+        }
+        Ok(())
+    })
 }
 
 /// `s` as a body reads it literally: the spec lets a daemon read a markup subset.

@@ -1,6 +1,7 @@
 //! Printing for a program: File > Page Setup..., Print Preview... and Print... in modal child
-//! windows, and the job sent to CUPS as a PDF. A program hands its document over whole ([`Doc`]);
-//! listing the printers, cutting the document into pages, drawing them at [`DPI`] and sending
+//! windows, and the job sent to CUPS as a PDF, or written to a file through Save as PDF. A
+//! program hands its document over whole ([`Doc`]); listing the printers, cutting the document
+//! into pages, drawing them at [`DPI`] and sending
 //! them all run on threads, so the event loop never waits on cupsd or on drawing. Print Preview
 //! shows the pages the job would print, drawn one at a time as they show. A program routes the
 //! windows [`Printing::owns`] here and calls [`Printing::wake`] on `Event::Wake`.
@@ -11,6 +12,7 @@ pub mod http;
 pub mod ipp;
 pub mod pdf;
 mod spool;
+mod topdf;
 
 pub use doc::{Doc, PageDrawer, TextFont};
 
@@ -18,10 +20,11 @@ use crate::keys::form_input;
 use crate::oneshot::{self, NoticeBox};
 use crate::{Child, Ctx, DropForm, Event, PointerInput, Poster, Reply, WinId};
 use doc::Laid;
+use reprisebus::instance::Handoff;
 use reprisekit::access::{ROOT, Tree};
 use reprisekit::controls::form::{self, Form};
 use reprisekit::controls::pagesetup::{self, PageSetup};
-use reprisekit::controls::printdlg::{self, NoDest, Range};
+use reprisekit::controls::printdlg::{self, Dest, NoDest, Range};
 use reprisekit::controls::printpreview::{self, Action, Preview};
 use reprisekit::kit_tr;
 use reprisekit::look::Paint;
@@ -73,6 +76,9 @@ enum Open {
         /// Which listing the dialog waits for, so a late one from an earlier opening is dropped.
         ask: u64,
         listed: Option<Box<Listed>>,
+        rows: Rows,
+        /// Enter came while the dialog looked for printers: Print goes ahead once they are listed.
+        armed: bool,
     },
     Preview {
         preview: Box<Preview>,
@@ -86,6 +92,61 @@ enum Open {
     },
 }
 
+/// What a row of the Print dialog's Name box prints on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Target {
+    /// Save as PDF: a file the user names.
+    Pdf,
+    /// The listed queue at this index.
+    Queue(usize),
+}
+
+/// The Name box's rows: what each prints on, and how the dialog shows it.
+#[derive(Debug, Default)]
+struct Rows {
+    targets: Vec<Target>,
+    dests: Vec<Dest>,
+}
+
+impl Rows {
+    /// `queues`' printers and Save as PDF, which comes first when no queue is the default and
+    /// last otherwise; and the row picked at first, the default queue's or Save as PDF.
+    fn of(queues: Option<&cups::Queues>) -> (Rows, usize) {
+        let list = queues.map_or(&[][..], |q| &q.list);
+        let default = (queues.and_then(|q| q.default.as_deref()))
+            .and_then(|d| list.iter().position(|p| p.name == d));
+        let pdf = Dest {
+            name: tr!("print-save-as-pdf"),
+            ..Default::default()
+        };
+        let mut rows = Rows::default();
+        let queues = list
+            .iter()
+            .cloned()
+            .enumerate()
+            .map(|(i, d)| (Target::Queue(i), d));
+        let pdf = std::iter::once((Target::Pdf, pdf));
+        match default {
+            Some(_) => rows.extend(queues.chain(pdf)),
+            None => rows.extend(pdf.chain(queues)),
+        }
+        (rows, default.unwrap_or(0))
+    }
+
+    fn extend(&mut self, rows: impl Iterator<Item = (Target, Dest)>) {
+        for (t, d) in rows {
+            self.targets.push(t);
+            self.dests.push(d);
+        }
+    }
+}
+
+/// A document Save as PDF writes once the file dialog's token is in ([`Printing::handoff`]).
+struct ToPdf {
+    laid: Arc<Laid>,
+    range: Range,
+}
+
 /// What the listing thread found: the printers and the document cut into pages.
 struct Listed {
     queues: Result<cups::Queues, cups::Error>,
@@ -96,6 +157,8 @@ enum Msg {
     Listed(u64, Box<Listed>),
     /// A job sent, with the pages (from 0) it printed blank, or why it was refused.
     Sent(Result<Vec<u32>, cups::Error>),
+    /// Save as PDF wrote nothing.
+    PdfFailed(topdf::Failure),
     Laid(u64, Arc<Laid>),
     Page(u64, u32, Canvas),
 }
@@ -128,6 +191,10 @@ pub struct Printing {
     asks: u64,
     /// Jobs being drawn or sent.
     sending: Vec<Job>,
+    /// Save as PDF waiting for the token its file dialog takes the focus with.
+    to_pdf: Option<ToPdf>,
+    /// The token Print asked for, before Save as PDF needs it.
+    hand: Option<Handoff>,
     /// The forms theme and font of the last event or draw, for [`Printing::children`].
     forms: Theme,
     text: Rc<TextRenderer>,
@@ -151,6 +218,8 @@ impl Printing {
             msgs: None,
             asks: 0,
             sending: Vec::new(),
+            to_pdf: None,
+            hand: None,
             forms: crate::start_forms(),
             text: crate::start_text(),
             kind: pagesetup::Kind::Picture,
@@ -190,10 +259,13 @@ impl Printing {
         self.asks += 1;
         let ask = self.asks;
         self.job_title = title.into();
+        self.hand = None;
         self.open = Some(Open::Print {
             form: printdlg::form(Err(NoDest::Looking), 0, 1),
             ask,
             listed: None,
+            rows: Rows::default(),
+            armed: false,
         });
         let poster = self.poster(ctx);
         std::thread::spawn(move || {
@@ -366,7 +438,8 @@ impl Printing {
                 self.setup_ok()
             }
             (PRINT, form::Event::Default | form::Event::Pressed(printdlg::PRINT)) => {
-                self.print_ok(ctx)
+                let poster = self.poster(ctx);
+                self.print_ok(poster)
             }
             // The list is read once per dialog, so a printer added there shows at the next Print.
             (PRINT, form::Event::Pressed(printdlg::PRINTERS)) => {
@@ -377,14 +450,8 @@ impl Printing {
                 })
             }
             (PRINT, form::Event::Changed(id)) => {
-                if let Some(Open::Print {
-                    form,
-                    listed: Some(l),
-                    ..
-                }) = &mut self.open
-                    && let Ok(q) = &l.queues
-                {
-                    printdlg::changed(form, &q.list, id);
+                if let Some(Open::Print { form, rows, .. }) = &mut self.open {
+                    printdlg::changed(form, &rows.dests, id);
                 }
                 Step::reply(Reply::redraw())
             }
@@ -488,17 +555,23 @@ impl Printing {
         }
     }
 
-    fn print_ok(&mut self, ctx: &Ctx) -> Step {
+    /// Print on the picked printer, or Save as PDF; before the printers are listed, Print waits
+    /// for them. Each asks for a token, which Save as PDF's file dialog takes the focus with.
+    fn print_ok(&mut self, poster: Poster<Msg>) -> Step {
+        let handed = |r: Reply| Step::reply(Reply { handoffs: 1, ..r });
         let Some(Open::Print {
             form,
-            listed: Some(listed),
+            listed,
+            rows,
+            armed,
             ..
         }) = &mut self.open
         else {
             return Step::reply(Reply::none());
         };
-        let Ok(q) = &listed.queues else {
-            return Step::reply(Reply::none());
+        let Some(listed) = listed else {
+            *armed = true;
+            return handed(Reply::none());
         };
         let choice = match printdlg::read(form, listed.laid.pages()) {
             Ok(c) => c,
@@ -508,11 +581,26 @@ impl Printing {
                 return Step::reply(Reply::redraw_all());
             }
         };
-        let Some(dest) = q.list.get(choice.dest) else {
+        let at = match rows.targets.get(choice.dest) {
+            Some(Target::Queue(i)) => *i,
+            Some(Target::Pdf) => {
+                let laid = listed.laid.clone();
+                self.close();
+                self.to_pdf = Some(ToPdf {
+                    laid,
+                    range: choice.range,
+                });
+                self.save_pdf(poster);
+                return handed(Reply::redraw_all());
+            }
+            None => return Step::reply(Reply::none()),
+        };
+        let Some(dest) = listed.queues.as_ref().ok().and_then(|q| q.list.get(at)) else {
             return Step::reply(Reply::none());
         };
         let queue = dest.name.clone();
-        let driverless = q.driverless.get(&queue).cloned();
+        let driverless =
+            (listed.queues.as_ref().ok()).and_then(|q| q.driverless.get(&queue).cloned());
         let Some(Open::Print {
             listed: Some(listed),
             ..
@@ -521,7 +609,6 @@ impl Printing {
             return Step::reply(Reply::none());
         };
         self.close();
-        let poster = self.poster(ctx);
         let (title, copies) = (self.job_title.clone(), choice.copies);
         let creating = Arc::new(AtomicBool::new(false));
         let flag = creating.clone();
@@ -543,6 +630,46 @@ impl Printing {
         });
         self.sending.push(Job { handle, creating });
         Step::reply(Reply::redraw_all())
+    }
+
+    /// Takes `Event::Handoff`, the token Print asked for: Save as PDF's file dialog opens with it.
+    pub fn handoff(&mut self, h: Handoff) {
+        self.hand = Some(h);
+        if let Some((poster, _)) = &self.msgs {
+            let poster = poster.clone();
+            self.save_pdf(poster);
+        }
+    }
+
+    /// Once both the document and the token are in, asks where on a thread, writes the PDF there
+    /// and shows its balloon.
+    fn save_pdf(&mut self, poster: Poster<Msg>) {
+        if self.to_pdf.is_none() || self.hand.is_none() {
+            return;
+        }
+        let (Some(ToPdf { laid, range }), Some(hand)) = (self.to_pdf.take(), self.hand.take())
+        else {
+            return;
+        };
+        let (title, app) = (self.job_title.clone(), self.title.clone());
+        std::thread::spawn(move || {
+            let path = match topdf::ask(&topdf::input(&title), &hand) {
+                Ok(Some(path)) => path,
+                Ok(None) => return,
+                Err(e) => return poster.post(Msg::PdfFailed(e)),
+            };
+            match topdf::write(&laid, range, &path) {
+                Ok(blank) => {
+                    log::info!("print: saved {}", path.display());
+                    poster.post(Msg::Sent(Ok(blank)));
+                    topdf::announce(&app, &title, &path);
+                }
+                Err(e) => {
+                    log::warn!("print: {}: {e}", path.display());
+                    poster.post(Msg::PdfFailed(topdf::Failure::Write(e.to_string())));
+                }
+            }
+        });
     }
 
     /// On `Event::Wake`: fills an open Print dialog with the printers listed, and shows why a
@@ -587,6 +714,12 @@ impl Printing {
                     self.errors.show(&self.title, text, icon);
                     true
                 }
+                Msg::PdfFailed(why) => {
+                    let icon = self.warn_icon.clone();
+                    let text = why.text();
+                    self.errors.show(&self.title, text, icon);
+                    true
+                }
             };
         }
         changed
@@ -610,11 +743,14 @@ impl Printing {
         true
     }
 
+    /// Fills the dialog waiting for listing `ask`, and prints when Enter came while it looked.
     fn listed(&mut self, ask: u64, l: Box<Listed>) -> bool {
         let Some(Open::Print {
             form,
             ask: waiting,
             listed,
+            rows,
+            armed,
         }) = &mut self.open
         else {
             return false;
@@ -622,14 +758,17 @@ impl Printing {
         if *waiting != ask {
             return false;
         }
-        let pages = l.laid.pages();
-        *form = match &l.queues {
-            Ok(q) if q.list.is_empty() => printdlg::form(Err(NoDest::NoneInstalled), 0, pages),
-            Ok(q) => printdlg::form(Ok(&q.list), q.default_at(), pages),
-            Err(cups::Error::NotRunning) => printdlg::form(Err(NoDest::NotRunning), 0, pages),
-            Err(_) => printdlg::form(Err(NoDest::Unlisted), 0, pages),
-        };
+        if let Err(e) = &l.queues {
+            log::info!("print: no printers listed: {e:?}");
+        }
+        let at;
+        (*rows, at) = Rows::of(l.queues.as_ref().ok());
+        *form = printdlg::form(Ok(&rows.dests), at, l.laid.pages());
         *listed = Some(l);
+        if *armed && let Some((poster, _)) = &self.msgs {
+            let poster = poster.clone();
+            self.print_ok(poster);
+        }
         true
     }
 
@@ -931,6 +1070,110 @@ mod tests {
         p.event(win, &Event::Pointer(release), ctx)
     }
 
+    fn queues(names: &[&str], default: Option<&str>) -> cups::Queues {
+        let mut q = cups::Queues::default();
+        q.list = (names.iter())
+            .map(|n| Dest {
+                name: n.to_string(),
+                ..Default::default()
+            })
+            .collect();
+        q.default = default.map(Into::into);
+        q
+    }
+
+    #[test]
+    fn save_as_pdf_comes_first_and_picked_unless_a_printer_is_the_default() {
+        let q = queues(&["Laser", "Office"], Some("Office"));
+        let (rows, at) = Rows::of(Some(&q));
+        let pdf = Target::Pdf;
+        assert_eq!(rows.targets, [Target::Queue(0), Target::Queue(1), pdf]);
+        assert_eq!(at, 1, "the default printer is picked");
+        let (rows, at) = Rows::of(Some(&queues(&["Laser"], None)));
+        assert_eq!((rows.targets, at), (vec![pdf, Target::Queue(0)], 0));
+        assert_eq!(rows.dests[0].name, "Save as PDF");
+        let (rows, at) = Rows::of(None);
+        assert_eq!((rows.targets, at), (vec![pdf], 0), "with no print service");
+    }
+
+    #[test]
+    fn enter_while_looking_for_printers_prints_once_they_are_listed() {
+        let ctx = ctx();
+        let mut p = Printing::new("Test");
+        let font = TextFont {
+            family: String::new(),
+            bold: false,
+            italic: false,
+            pt: 10,
+        };
+        let doc = Doc::Text {
+            font,
+            lines: vec!["text".into()],
+        };
+        let laid = Arc::new(Laid::new(doc, p.setup.clone(), "t.txt"));
+        p.print_laid("t.txt", &ctx, {
+            let laid = laid.clone();
+            move || laid
+        });
+        let enter = Event::Key(crate::KeyInput {
+            sym: reprisekit::textedit::keysym::RETURN,
+            utf8: None,
+            mods: Mods::default(),
+            edit: None,
+        });
+        let mut ctx = ctx;
+        let Step::Reply(reply) = p.event(PRINT, &enter, &mut ctx) else {
+            panic!("a reply");
+        };
+        assert_eq!(reply.handoffs, 1, "a token for a file dialog");
+        assert_eq!(p.children().len(), 1, "the dialog waits for the printers");
+        let ask = p.asks;
+        let listed = Listed {
+            queues: Ok(queues(&[], None)),
+            laid,
+        };
+        assert!(p.listed(ask, Box::new(listed)));
+        assert!(p.children().is_empty(), "Print went ahead");
+        assert!(p.to_pdf.is_some(), "Save as PDF waits for its token");
+    }
+
+    /// The form the listing replaces offers no choice to carry over: Copies and Pages are greyed
+    /// until the printers are listed.
+    #[test]
+    fn while_looking_for_printers_copies_and_range_stay_as_they_opened() {
+        let mut ctx = ctx();
+        let mut p = Printing::new("Test");
+        p.print_laid("t.txt", &ctx, || {
+            let doc = Doc::Text {
+                font: TextFont {
+                    family: String::new(),
+                    bold: false,
+                    italic: false,
+                    pt: 10,
+                },
+                lines: vec!["text".into()],
+            };
+            Arc::new(Laid::new(doc, locale_setup(), "t.txt"))
+        });
+        let key = |sym| {
+            Event::Key(crate::KeyInput {
+                sym,
+                utf8: None,
+                mods: Mods::default(),
+                edit: None,
+            })
+        };
+        use reprisekit::textedit::keysym::{TAB, UP};
+        for sym in [TAB, UP, UP, TAB, UP, TAB, UP, TAB, UP] {
+            p.event(PRINT, &key(sym), &mut ctx);
+        }
+        let Some(Open::Print { form, .. }) = &p.open else {
+            panic!("the dialog is open");
+        };
+        let choice = printdlg::read(form, 1).expect("a choice");
+        assert_eq!((choice.copies, choice.range), (1, Range::All));
+    }
+
     #[test]
     fn printers_closes_the_print_dialog_and_starts_the_printers_folder() {
         let mut ctx = ctx();
@@ -939,6 +1182,8 @@ mod tests {
             form: printdlg::form(Err(NoDest::NoneInstalled), 0, 1),
             ask: 0,
             listed: None,
+            rows: Rows::default(),
+            armed: false,
         });
         let Step::Reply(reply) = click_in(&mut p, PRINT, printdlg::PRINTERS, &mut ctx) else {
             panic!("a reply");

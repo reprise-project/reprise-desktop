@@ -5931,6 +5931,7 @@ dependencies = [
  "smithay-client-toolkit",
  "subsetter",
  "tempfile",
+ "toml",
  "wayland-client",
  "wayland-scanner",
  "xkbcommon 0.8.0",

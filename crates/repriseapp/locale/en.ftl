@@ -103,6 +103,19 @@ print-spool-failed = The document could not be written to disk to send: { $why }
 print-network-printer = { $name } on { $host }
 # why is one of the print-* messages above.
 print-failed = The document was not printed. { $why }
+# The Print dialog's row that writes a PDF file in place of printing, and the title of the Save dialog it opens.
+print-save-as-pdf = Save as PDF
+print-pdf-files = PDF Documents (*.pdf)
+# The Save dialog's button; & marks its access key.
+print-pdf-save = &Save
+# why is the system's own message, such as "No space left on device".
+print-pdf-failed = The PDF was not written: { $why }
+print-pdf-no-dialog = The Save dialog could not be opened, so no PDF was written.
+print-pdf-saved-title = Document saved as PDF
+# name is the document's title, path where its PDF was written.
+print-pdf-saved = { $name } was saved as { $path }.
+print-pdf-open = Open
+print-pdf-show-in-folder = Show in Folder
 # pages lists the page numbers as the Print dialog's Pages box takes them ("2, 5-7"); count is how many; more is how many of them pages leaves out.
 print-pages-blank =
     { $count ->

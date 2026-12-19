@@ -36,6 +36,8 @@ flate2 = "1"
 # Subsets the fonts a printed text embeds in its PDF.
 subsetter = { version = "0.2", default-features = false }
 reprisebus = { path = "../reprisebus" }
+# The file dialog child's input and answer, for Save as PDF.
+toml.workspace = true
 repriseaudio = { path = "../repriseaudio" }
 
 [dev-dependencies]

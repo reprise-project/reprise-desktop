@@ -213,14 +213,6 @@ impl Queues {
         };
         self.driverless.insert(name, printer);
     }
-
-    /// Where the default queue is in `list`, else the first.
-    pub fn default_at(&self) -> usize {
-        self.default
-            .as_deref()
-            .and_then(|d| self.list.iter().position(|q| q.name == d))
-            .unwrap_or(0)
-    }
 }
 
 /// Whether two announcements of one service name are one printer: the same host, and the
