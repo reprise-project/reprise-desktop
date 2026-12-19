@@ -245,8 +245,12 @@ struct Slide {
     leaving: bool,
 }
 
+/// Swap the open grids with `s`'s. The keys' place and the hovered desktop in a desktops row
+/// stay, as the rows do.
 fn swap_sheet(v: &mut OverviewView, s: &mut Sheet) {
     std::mem::swap(&mut v.model, &mut s.model);
+    std::mem::swap(&mut v.model.desk_focus, &mut s.model.desk_focus);
+    std::mem::swap(&mut v.model.hot_desk, &mut s.model.hot_desk);
     std::mem::swap(&mut v.windows, &mut s.windows);
     std::mem::swap(&mut v.layouts, &mut s.layouts);
     std::mem::swap(&mut v.grids, &mut s.grids);
@@ -1136,14 +1140,16 @@ impl State {
 
     /// The window list may have changed: keep the open overview's order,
     /// drop gone windows, append new ones to their output's grid. Snap
-    /// assist keeps the windows offered at the pick (`assist_offer`).
+    /// assist keeps the windows offered at the pick (`assist_offer`). The grids stay over the
+    /// output boxes they were laid out over; `overview_outputs_changed` moves them.
     pub fn overview_refresh(&mut self) {
         self.overview_lay_out(false);
     }
 
     /// The outputs were laid out again (a scale, mode or turn changed): the open overview lays
     /// out over their new boxes and draws at their scales. Snap assist, over a zone of the old
-    /// layout, closes; a swipe under the overview ends.
+    /// layout, closes; a swipe under the overview ends, and so does a press on a window, its
+    /// start point being in the old layout.
     pub(crate) fn overview_outputs_changed(&mut self) {
         let Some(v) = self.overview.view.as_ref() else {
             return;
@@ -1165,6 +1171,7 @@ impl State {
         if v.slide.is_some() {
             self.cancel_switch_anim();
         }
+        self.overview_cancel_press();
         self.overview_lay_out(true);
         let p = self.pointer_location();
         self.repoint(p, InputTime::now());
@@ -1177,8 +1184,8 @@ impl State {
             .collect()
     }
 
-    /// [`State::overview_refresh`] over each grid's output box as it is now; `fresh` lays out
-    /// and draws again even when the windows and rows stay.
+    /// [`State::overview_refresh`] over `OverviewView::screens`; `fresh` lays out and draws again
+    /// even when the windows and rows stay.
     fn overview_lay_out(&mut self, fresh: bool) {
         let Some(v) = self.overview.view.as_ref() else {
             return;
@@ -1186,9 +1193,7 @@ impl State {
         let now = self.overview_windows();
         let boxes: Vec<Rect> = match v.assist {
             Some(_) => v.layouts.iter().map(|l| l.area).collect(),
-            None => (v.grids.iter())
-                .map(|g| self.layout_box(Some(&g.output)))
-                .collect(),
+            None => v.screens.iter().map(|&(b, _)| b).collect(),
         };
         if boxes.iter().any(|b| b.width <= 0 || b.height <= 0) {
             self.close_overview();
@@ -1469,11 +1474,32 @@ impl State {
                 k
             })
             .collect();
+        // Every still made without a new decode first, so the decode cuts below cover only the
+        // stills left waiting.
+        let mut waiting = Vec::new();
         for k in fresh {
             if self.make_desk_still(k.clone(), State::overview_wall_made) {
                 self.overview_wall_composing(&k);
                 continue;
             }
+            let Some(v) = self.overview.view.as_ref() else {
+                return;
+            };
+            let kept = (v.sources.iter())
+                .find(|d| d.source == k.source() && Cut::covers(Some(d.cut), k.cut()))
+                .and_then(|d| match &d.picture {
+                    Held::Kept(src) => Some(src.clone()),
+                    _ => None,
+                });
+            match kept {
+                Some(src) => {
+                    self.overview_wall_composing(&k);
+                    self.compose_desk_still(k, src, State::overview_wall_made);
+                }
+                None => waiting.push(k),
+            }
+        }
+        for k in waiting {
             let source = k.source();
             let Some(v) = self.overview.view.as_mut() else {
                 return;
@@ -1481,12 +1507,6 @@ impl State {
             let covered = (v.sources.iter())
                 .find(|d| d.source == source && Cut::covers(Some(d.cut), k.cut()));
             match covered.map(|d| &d.picture) {
-                Some(Held::Kept(src)) => {
-                    let src = src.clone();
-                    self.overview_wall_composing(&k);
-                    self.compose_desk_still(k, src, State::overview_wall_made);
-                    continue;
-                }
                 Some(Held::Decoding) => continue,
                 Some(Held::Failed) => {
                     if let Some(w) = v.walls.iter_mut().find(|w| w.key == k) {
@@ -1494,7 +1514,7 @@ impl State {
                     }
                     continue;
                 }
-                Some(Held::Released) | None => {}
+                Some(Held::Kept(_) | Held::Released) | None => {}
             }
             // Stills composed from the decode replaced here stay shown; those waiting for it
             // are composed from the new one.
@@ -2273,6 +2293,87 @@ mod tests {
     }
 
     #[test]
+    fn a_refresh_keeps_the_grids_over_the_boxes_they_were_laid_out_over() {
+        let mut h = crate::harness::Harness::new();
+        let o = h.output("TEST-1", 1920, 1080);
+        h.state.set_desktop_count(4);
+        let mut c = h.connect();
+        h.map_toplevel(&mut c, "one", 300, 200);
+        h.state.open_overview();
+        let old = h.state.overview.view.as_ref().unwrap().rows[0].area;
+        o.change_current_state(None, None, Some(smithay::output::Scale::Integer(2)), None);
+        h.map_toplevel(&mut c, "two", 300, 200);
+        h.state.overview_refresh();
+        let v = h.state.overview.view.as_ref().expect("the overview");
+        assert_eq!(v.windows.len(), 2, "the new window joined");
+        assert_eq!(v.rows[0].area, old, "the row stays until the layout pass");
+        h.state.update_layout();
+        let v = h.state.overview.view.as_ref().expect("the overview");
+        assert_eq!(v.rows[0].area, h.state.layout_box(Some(&o)));
+    }
+
+    #[test]
+    fn a_refresh_while_a_screen_has_no_mode_keeps_the_overview_open() {
+        let mut h = crate::harness::Harness::new();
+        let o = h.output("TEST-1", 1024, 768);
+        let mut c = h.connect();
+        h.map_toplevel(&mut c, "one", 300, 200);
+        h.state.open_overview();
+        let mode = o.current_mode().unwrap();
+        o.delete_mode(mode);
+        h.state.overview_refresh();
+        assert!(h.state.overview.view.is_some());
+        o.change_current_state(Some(mode), None, None, None);
+    }
+
+    #[test]
+    fn a_scale_change_lets_go_of_a_press_on_a_window() {
+        let mut h = crate::harness::Harness::new();
+        let o = h.output("TEST-1", 1024, 768);
+        h.state.set_desktop_count(4);
+        let mut c = h.connect();
+        let one = h.map_toplevel(&mut c, "one", 300, 200).id;
+        h.state.open_overview();
+        let (x, y) = press_cell(&mut h, one);
+        h.pointer_to(x, y + 30.0);
+        assert!(h.state.overview_dragging());
+        o.change_current_state(None, None, Some(smithay::output::Scale::Integer(2)), None);
+        h.state.update_layout();
+        let v = h
+            .state
+            .overview
+            .view
+            .as_ref()
+            .expect("the overview stays open");
+        assert!(v.model.drag.is_none());
+        assert!(v.drag_icon.is_none(), "its icon goes");
+        h.button(BTN_LEFT, false);
+        assert_eq!(
+            h.state.desktop_of(one),
+            Some(0),
+            "the release drops nothing"
+        );
+    }
+
+    #[test]
+    fn a_swipe_committing_under_the_overview_keeps_the_keys_in_the_row() {
+        let (mut h, _c, _) = four_desktops();
+        let v = h.state.overview.view.as_mut().unwrap();
+        (v.model.desk_focus, v.model.hot_desk) = (Some((0, 2)), Some(3));
+        h.state.overview_slide_target(1);
+        h.state.overview_slide_commit();
+        let v = h.state.overview.view.as_ref().expect("the overview");
+        assert!(
+            v.windows.is_empty(),
+            "the second desktop's grids are the open ones"
+        );
+        assert_eq!(
+            (v.model.desk_focus, v.model.hot_desk),
+            (Some((0, 2)), Some(3))
+        );
+    }
+
+    #[test]
     fn one_desktop_shows_no_row() {
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
@@ -3011,6 +3112,52 @@ mod tests {
         );
         h.state.close_overview();
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn a_still_composed_from_the_kept_decode_leaves_a_new_decodes_cut_alone() {
+        let (mut h, o, dir) = shared_wall("kept", (1600, 1200), Position::Fill);
+        crate::fsjobs::setup(&mut h.state);
+        let v = h.state.overview.view.as_ref().unwrap();
+        let (w, ht) = v.walls[0].key.size();
+        let (w, ht) = (w as i32, ht as i32);
+        let wide = h.state.desk_still(&o, 1, w * 2, ht / 2).unwrap();
+        let near = h.state.desk_still(&o, 1, w - 1, ht).unwrap();
+        let v = h.state.overview.view.as_ref().unwrap();
+        assert!(Cut::covers(Some(v.sources[0].cut), near.cut()));
+        assert!(!Cut::covers(Some(v.sources[0].cut), wide.cut()));
+        let wanted = [vec![Some(wide.clone()), Some(near.clone())]];
+        h.state.keep_overview_walls(&wanted);
+        let v = h.state.overview.view.as_ref().unwrap();
+        assert_eq!(v.sources[0].cut, wide.cut(), "the wide still's cut alone");
+        let near = v.walls.iter().find(|w| w.key == near).unwrap();
+        assert!(
+            matches!(near.still, Still::Making { decode: false, .. }),
+            "composed from the decode kept"
+        );
+        h.state.close_overview();
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn a_center_or_tile_desk_drops_its_old_still_when_the_colour_changes() {
+        for (name, position) in [
+            ("colour-center", Position::Center),
+            ("colour-tile", Position::Tile),
+        ] {
+            let (mut h, _, dir) = shared_wall(name, (64, 48), position);
+            crate::fsjobs::setup(&mut h.state);
+            h.state.config.theme.colors.background = crate::theme::Color::rgb(32, 64, 96);
+            h.state.draw_overview_rows();
+            let v = h.state.overview.view.as_ref().unwrap();
+            assert_eq!(v.walls.len(), 1);
+            assert!(
+                matches!(v.walls[0].still, Still::Making { stand_in: None, .. }),
+                "{name}: no still over the old colour"
+            );
+            h.state.close_overview();
+            std::fs::remove_dir_all(&dir).ok();
+        }
     }
 
     #[test]

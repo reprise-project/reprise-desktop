@@ -251,11 +251,13 @@ impl DeskStill {
         }
     }
 
-    /// Whether `other` shows the same picture placed alike on the same output, at any size.
+    /// Whether `other` shows the same picture placed alike on the same output, over the same
+    /// colour, at any size.
     pub(crate) fn same_picture(&self, other: &DeskStill) -> bool {
         self.source() == other.source()
             && self.key.out == other.key.out
             && self.key.position == other.key.position
+            && self.key.bg == other.key.bg
     }
 
     /// Its size in device pixels.
