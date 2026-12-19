@@ -94,7 +94,7 @@ const NARROW_DAYS: [(&str, [&str; 7]); 19] = [
     ("gd", ["D", "L", "M", "C", "A", "H", "S"]),
     ("gu", ["ર", "સો", "મં", "બુ", "ગુ", "શુ", "શ"]),
     ("hi", ["र", "सो", "मं", "बु", "गु", "शु", "श"]),
-    ("hu", ["V", "H", "K", "Sz", "Cs", "P", "Sz"]),
+    ("hu", ["V", "H", "K", "Sze", "Cs", "P", "Szo"]),
     ("kab", ["C", "R", "R", "H", "M", "S", "S"]),
     ("mn", ["Ня", "Да", "Мя", "Лх", "Пү", "Ба", "Бя"]),
     ("mr", ["र", "सो", "मं", "बु", "गु", "शु", "श"]),
@@ -581,7 +581,7 @@ mod tests {
             let names = date_names_in(Some(&hu), "hu_HU.UTF-8");
             assert_eq!(names.month(11), "november");
             assert_eq!(names.weekday(5), "péntek");
-            assert_eq!(names.letters.join(" "), "V H K Sz Cs P Sz");
+            assert_eq!(names.letters.join(" "), "V H K Sze Cs P Szo");
             assert_eq!(names.year_first.as_deref(), Some(". "), "2026. november");
             assert_eq!(names.order, DateOrder::Ymd);
         }
@@ -596,7 +596,7 @@ mod tests {
     fn weekday_heads_are_the_tables_narrow_names_for_its_languages_else_first_letters() {
         let c = TimeLocale::load(c"C").expect("the C locale");
         let heads = |locale| date_names_in(Some(&c), locale).letters.join(" ");
-        assert_eq!(heads("hu_HU.UTF-8"), "V H K Sz Cs P Sz");
+        assert_eq!(heads("hu_HU.UTF-8"), "V H K Sze Cs P Szo");
         assert_eq!(heads("cy_GB"), "S Ll M M I G S");
         assert_eq!(heads("ca_ES@valencia"), "Dg. Dl. Dt. Dc. Dj. Dv. Ds.");
         assert_eq!(heads("sq_AL.UTF-8"), "D H M M E P Sh", "capitalised");

@@ -428,7 +428,7 @@ impl Layout {
     }
 
     /// Weekday head `i`'s text box in the band: from its column's letter up to 2 px short of the
-    /// next one's, or the band's end, so a two-letter head ("Sz") draws whole. A band narrower
+    /// next one's, or the band's end, so a three-letter head ("Sze") draws whole. A band narrower
     /// than its columns still gives each head its own column's width.
     fn letter_box(&self, i: usize) -> Rect {
         let x = self.col_at(i, 6);
@@ -1716,10 +1716,10 @@ mod tests {
     }
 
     #[test]
-    fn two_letter_weekday_heads_fit_their_boxes_in_every_look_and_text_size() {
+    fn short_weekday_heads_fit_their_boxes_in_every_look_and_text_size() {
         use crate::interface::Interface;
         let heads = [
-            "Sz", "Cs", "Ħm", "Ġm", "Mz", "Mc", "CN", "T7", "Ня", "Мя", "Пү", "Kh", "Dg.",
+            "Sze", "Szo", "Cs", "Ħm", "Ġm", "Mz", "Mc", "CN", "T7", "Ня", "Мя", "Пү", "Kh", "Dg.",
         ];
         for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
             for pct in [100, 125, 150, 200] {
