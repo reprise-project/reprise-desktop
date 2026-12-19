@@ -370,7 +370,19 @@ async fn check(
     if flatpak::present() {
         read.insert(Group::Flatpak, Instant::now());
         // A remote whose summary was never cached fails the cached read: no news, not a failure.
-        let updates = match flatpak::updates(fetch) {
+        let system_appstream = match (fetch, conn) {
+            (Fetch::Due, Some(c)) => {
+                reprisebus::polkit::allowed_without_prompt(c, flatpak::APPSTREAM_UPDATE).await
+            }
+            (Fetch::Due, None) => false,
+            _ => true,
+        };
+        if !system_appstream {
+            log::info!(
+                "system Flatpak appstream data is not refreshed in the background: it needs a password"
+            );
+        }
+        let updates = match flatpak::updates(fetch, system_appstream) {
             Err(e) if fetch == Fetch::Nothing => {
                 log::info!("reading the cached Flatpak remotes: {e}");
                 Ok(Vec::new())
