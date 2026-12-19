@@ -19,8 +19,9 @@
 //! The pictures redraw only when their window commits, at `[previews] fps` at most, and keep a
 //! window on another desktop awake while the overview is open.
 //!
-//! A click on a desktop shows it under the open overview; a window's cell dragged there (its
-//! icon following the pointer) moves the window with `move_seen_to_desktop`. The desktop binds
+//! A click on a desktop, or Enter on the one the keys moved to, shows it under the open overview;
+//! a window's cell dragged there (its icon following the pointer) moves the window with
+//! `move_seen_to_desktop`. The desktop binds
 //! reach the open overview: `desktop-prev`/`-next` show another desktop, and
 //! `desktop-carry-prev`/`-next` take the selected window along.
 //!
@@ -143,6 +144,8 @@ struct RowsDrawn {
     maps: Vec<Vec<Vec<Mapped>>>,
     current: usize,
     hot: Option<usize>,
+    /// (row, desktop) the keys are on.
+    focus: Option<(usize, usize)>,
     /// Per row, per desktop: the wallpaper still it shows, and whether it is made.
     walls: Vec<Vec<Option<(DeskStill, bool)>>>,
 }
@@ -962,7 +965,7 @@ impl State {
             return;
         };
         if let Some(key) = key_of(k) {
-            let e = v.model.key(&v.layouts, key);
+            let e = v.model.key(&v.layouts, &v.rows, key);
             self.apply_overview(e);
             return;
         }
@@ -982,6 +985,16 @@ impl State {
     pub fn overview_select(&mut self, i: usize) {
         if let Some(v) = self.overview.view.as_mut() {
             let e = v.model.select(i);
+            self.apply_overview(e);
+        }
+    }
+
+    /// A reader's focus on desktop `n` of the row `overview_access` lists: the keys move there,
+    /// and no desktop shows.
+    pub fn overview_select_desk(&mut self, n: usize) {
+        if let Some(v) = self.overview.view.as_mut() {
+            let r = access_row(&v.model, &v.rows);
+            let e = v.model.select_desk(r, n);
             self.apply_overview(e);
         }
     }
@@ -1108,6 +1121,7 @@ impl State {
         }
         let held = (v.model.drag).and_then(|d| v.windows.get(d.cell).copied());
         let held = held.and_then(|w| windows.iter().position(|&x| x == w));
+        v.model.set_rows(&v.rows, &rows);
         v.rows.clone_from(&rows);
         v.windows = windows;
         v.model.set_len(v.windows.len(), held);
@@ -1217,6 +1231,7 @@ impl State {
             maps,
             current: self.desktops.current,
             hot: v.model.hot_desk,
+            focus: v.model.desk_focus,
             walls,
         };
         let last = v.rows_drawn.as_ref();
@@ -1281,6 +1296,7 @@ impl State {
                 row.area,
                 now.current,
                 now.hot,
+                now.focus.filter(|f| f.0 == g).map(|f| f.1),
             );
             upload_scaled(&mut self.scene, buffer, &canvas, scale);
         }
@@ -1610,7 +1626,8 @@ impl State {
         }
     }
 
-    /// The open overview's tree: windows by title, the selected one focused.
+    /// The open overview's tree: windows by title and a row's desktops, the selected window or the
+    /// desktop the keys are on focused.
     pub fn overview_access(&self) -> Option<reprisekit::access::Tree> {
         use reprisekit::access::{ROOT, accesskit::Role};
         let v = self.overview.view.as_ref()?;
@@ -1633,12 +1650,14 @@ impl State {
             &mut tree,
             ROOT,
         );
-        if let Some(row) = v.rows.first() {
+        let r = access_row(&v.model, &v.rows);
+        let desk = v.rows.get(r).and_then(|row| {
             let names: Vec<String> = (0..row.cells.len()).map(|n| self.desktop_name(n)).collect();
             let current = self.desktops.current;
-            overview::access_desktops(&names, current, row, bounds, &mut tree, ROOT);
-        }
-        tree.set_focus(focus);
+            let keys = v.model.desk_focus.filter(|f| f.0 == r).map(|f| f.1);
+            overview::access_desktops(&names, current, keys, row, bounds, &mut tree, ROOT)
+        });
+        tree.set_focus(desk.unwrap_or(focus));
         Some(tree)
     }
 
@@ -1668,6 +1687,14 @@ impl State {
         }
         self.open_overview();
     }
+}
+
+/// The desktops row the overview's tree lists: the one the keys are on, else the first.
+fn access_row(model: &Overview, rows: &[OverviewLayout]) -> usize {
+    model
+        .desk_focus
+        .map_or(0, |f| f.0)
+        .min(rows.len().saturating_sub(1))
 }
 
 /// Snap assist's cards once the window list is `now`: the `offered`
