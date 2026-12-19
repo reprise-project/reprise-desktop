@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::stream::{FrameBuffer, Rect};
-use repriseconf::remote::{LaptopScreen, SecondClient};
+use repriseconf::remote::LaptopScreen;
 
 #[test]
 fn a_screen_that_cannot_be_shared_tells_the_client_its_display_failed_to_start() {
@@ -157,35 +157,30 @@ async fn display_control_is_offered_in_lock_mode_only() {
 }
 
 #[tokio::test]
-async fn display_control_is_offered_to_the_first_viewer_of_a_run_only() {
+async fn display_control_is_offered_to_every_viewer_of_a_lock_mode_run() {
     let console = console::tests::configured(LaptopScreen::Lock, false).0;
     let mut first = on_console(ClientLayout::default(), console.clone());
     assert!(first.offers_display_control().await);
     first.join();
-    let mut later = on_console(ClientLayout::default(), console);
+    let mut later = on_console(ClientLayout::default(), console.clone());
     assert!(
-        !later.offers_display_control().await,
-        "a later viewer's layouts would be ignored"
+        later.offers_display_control().await,
+        "a later viewer, which owns the screens once the first leaves"
     );
+    let mut replacing = ending_on_console(ClientLayout::default(), console, Ending::new(true));
+    assert!(replacing.offers_display_control().await);
 }
 
 #[tokio::test]
-async fn display_control_follows_whether_the_viewer_arrived_to_replace() {
-    let (console, config, _) = console::tests::configured(LaptopScreen::Lock, false);
+async fn display_control_is_not_offered_to_a_later_viewer_of_a_show_mode_run() {
+    let (console, config, _) = console::tests::configured(LaptopScreen::Show, false);
     let mut first = on_console(ClientLayout::default(), console.clone());
     first.join();
-    config.send_modify(|c| c.second_client = SecondClient::Replace);
-    let mut joining =
-        ending_on_console(ClientLayout::default(), console.clone(), Ending::new(false));
+    config.send_modify(|c| c.laptop_screen = LaptopScreen::Lock);
+    let mut later = on_console(ClientLayout::default(), console);
     assert!(
-        !joining.offers_display_control().await,
-        "one that arrived to join"
-    );
-    config.send_modify(|c| c.second_client = SecondClient::Join);
-    let mut replacing = ending_on_console(ClientLayout::default(), console, Ending::new(true));
-    assert!(
-        replacing.offers_display_control().await,
-        "one that arrived to replace"
+        !later.offers_display_control().await,
+        "the run it joins stays in show mode"
     );
 }
 

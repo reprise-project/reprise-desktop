@@ -70,6 +70,15 @@ impl Console {
         }
     }
 
+    /// Whether a viewer joining now would be in a lock-mode run, whose screens it may come to own.
+    pub fn would_lock(&self) -> bool {
+        let run = self.0.run.lock().unwrap();
+        match run.viewers.is_empty() {
+            true => self.configured_lock(),
+            false => run.lock,
+        }
+    }
+
     fn configured_lock(&self) -> bool {
         (self.0.seat_away)()
             || self.0.config.borrow().laptop_screen == LaptopScreen::Lock && !(self.0.locker_set)()
@@ -470,6 +479,40 @@ pub(crate) mod tests {
             published(&status).is_empty(),
             "the run ends with the last viewer"
         );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_later_viewers_display_control_layout_is_published_once_it_owns_the_run() {
+        let (console, _config, status) = configured(LaptopScreen::Lock, false);
+        let first = console.join(FIRST.to_vec());
+        let later = console.join(SECOND.to_vec());
+        let (layouts, rx) = mpsc::unbounded_channel();
+        let passed = Arc::new(Mutex::new(Vec::new()));
+        let to = passed.clone();
+        later.follow(rx, move |layout| to.lock().unwrap().push(layout.to_vec()));
+        let resized = vec![(0, 0, 1440, 900, 100)];
+        layouts.send(resized.clone()).unwrap();
+        tokio::time::sleep(SETTLE * 2).await;
+        assert_eq!(
+            published(&status),
+            FIRST,
+            "the first viewer still owns the run"
+        );
+        drop(first);
+        assert_eq!(
+            published(&status),
+            resized,
+            "its last layout, not the monitors it joined with"
+        );
+        let wider = vec![(0, 0, 1600, 900, 100)];
+        layouts.send(wider.clone()).unwrap();
+        tokio::time::sleep(SETTLE * 2).await;
+        assert_eq!(
+            published(&status),
+            wider,
+            "and the layouts it sends from then on"
+        );
+        assert_eq!(*passed.lock().unwrap(), [wider]);
     }
 
     #[tokio::test(start_paused = true)]

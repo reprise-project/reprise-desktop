@@ -116,7 +116,7 @@ While connected, this computer's screen (`laptop_screen`) on Settings > Remote D
 
 Locks and fits the remote window is the default. Connecting locks this computer and moves your windows to client screens: one per client monitor at its size and scale, or one matching its window.
 
-Resizing a client window (`xfreerdp3 /dynamic-resolution`) resizes its screen without reconnecting. Changing the client's monitor count disconnects it so it can reconnect with the new layout. With several clients, the first client sets the screens. When it leaves, the client that connected next takes over, and the screens change to its size.
+Resizing a client window (`xfreerdp3 /dynamic-resolution`) resizes its screen without reconnecting. Changing the client's monitor count disconnects it so it can reconnect with the new layout. With several clients, the first client sets the screens. When it leaves, the client that connected next takes over: the screens change to its size and from then on follow its window.
 
 Local input reaches only the local lock screen. Local monitors turn off when idle, while idle suspend waits for remote clients.
 
