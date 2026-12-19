@@ -2115,6 +2115,106 @@ mod tests {
         holder_answers_late(&mut h, read);
     }
 
+    /// GTK's selection window is InputOnly: a copy too big for one property still reaches it,
+    /// a chunk each time it deletes the property.
+    #[test]
+    fn an_x11_client_reads_a_large_wayland_copy_in_chunks_on_an_input_only_window() {
+        use x11rb::connection::Connection as _;
+        use x11rb::protocol::Event;
+        use x11rb::protocol::xproto::{
+            AtomEnum, ConnectionExt as _, CreateWindowAux, EventMask, Property, WindowClass,
+        };
+
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let mut holder = h.connect();
+        h.map_toplevel(&mut holder, "test.holder", 300, 200);
+        let copied: Vec<u8> = (0..200_000u32).map(|i| (i % 251) as u8).collect();
+        holder.copy(&["image/png"], &copied);
+        h.roundtrip(&mut holder);
+        let Some(x) = h.connect_x11() else {
+            return;
+        };
+        let window = h.map_x11(&x, "test.paint", 300, 200);
+        h.state.focus_window(window);
+
+        let (display, cookie) = h.state.xwayland.display().expect("an X11 display");
+        let reading = std::thread::spawn(move || {
+            let conn = connect(display, cookie)
+                .map_err(|e| e.to_string())
+                .expect("a reader X connection");
+            let (clipboard, png, property, incr) = (
+                atom(&conn, b"CLIPBOARD"),
+                atom(&conn, b"image/png"),
+                atom(&conn, b"TEST_PASTE"),
+                atom(&conn, b"INCR"),
+            );
+            owner_of(&conn, clipboard);
+            let requestor = conn.generate_id().expect("an X id");
+            let aux = CreateWindowAux::new().event_mask(EventMask::PROPERTY_CHANGE);
+            conn.create_window(
+                0,
+                requestor,
+                conn.setup().roots[0].root,
+                -100,
+                -100,
+                10,
+                10,
+                0,
+                WindowClass::INPUT_ONLY,
+                x11rb::COPY_FROM_PARENT,
+                &aux,
+            )
+            .expect("create_window");
+            conn.convert_selection(requestor, clipboard, png, property, x11rb::CURRENT_TIME)
+                .expect("convert_selection");
+            conn.flush().expect("X flush");
+            let take = || {
+                let reply = conn
+                    .get_property(true, requestor, property, AtomEnum::ANY, 0, u32::MAX / 4)
+                    .expect("get_property")
+                    .reply()
+                    .expect("the property");
+                conn.flush().expect("X flush");
+                reply
+            };
+            loop {
+                match conn.wait_for_event().expect("an X event") {
+                    Event::SelectionNotify(n) => {
+                        assert_eq!(n.property, property, "the read is answered");
+                        break;
+                    }
+                    _ => continue,
+                }
+            }
+            let first = take();
+            assert_eq!(first.type_, incr, "a copy this big comes in chunks");
+            let mut got = Vec::new();
+            loop {
+                match conn.wait_for_event().expect("an X event") {
+                    Event::PropertyNotify(n)
+                        if n.atom == property && n.state == Property::NEW_VALUE =>
+                    {
+                        let chunk = take();
+                        if chunk.value.is_empty() {
+                            return got;
+                        }
+                        got.extend_from_slice(&chunk.value);
+                    }
+                    _ => continue,
+                }
+            }
+        });
+        let end = Instant::now() + crate::harness::CEILING;
+        while !reading.is_finished() {
+            assert!(Instant::now() < end, "every chunk comes in time");
+            h.roundtrip(&mut holder);
+            h.wait_out(5);
+        }
+        let got = reading.join().expect("the X11 reader");
+        assert!(got == copied, "the {} bytes read are the copy", got.len());
+    }
+
     /// An X11 client that owns the clipboard and answers every read of UTF8_STRING with `bytes`
     /// in one property, until `done`.
     fn x11_owner(

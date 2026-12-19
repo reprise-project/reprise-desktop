@@ -3292,9 +3292,21 @@ impl Answers {
 
     fn send(&self, mime: &str, fd: std::os::fd::OwnedFd) {
         use std::io::Write;
+        use std::os::fd::AsRawFd;
         let bytes = (self.by_type.iter())
             .find(|(m, _)| m == mime)
             .map_or(&self.rest, |(_, b)| b);
+        // The reader is this thread's compositor: an answer the pipe cannot hold would block.
+        if bytes.len() > 1 << 16 {
+            // SAFETY: fcntl only reads the descriptor and the size.
+            unsafe {
+                libc::fcntl(
+                    fd.as_raw_fd(),
+                    libc::F_SETPIPE_SZ,
+                    bytes.len() as libc::c_int,
+                )
+            };
+        }
         let _ = std::fs::File::from(fd).write_all(bytes);
     }
 }
