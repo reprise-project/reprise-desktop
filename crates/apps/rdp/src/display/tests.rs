@@ -1832,23 +1832,72 @@ fn the_pointer_is_cropped_straightened_and_bottom_up() {
     );
 }
 
+/// A 72x72 white crosshair, one pixel thick, centred on its hotspot at (36, 36).
+fn crosshair() -> CursorImage {
+    let mut bgra = vec![0u8; 72 * 72 * 4];
+    for i in 0..72 {
+        for (x, y) in [(i, 36), (36, i)] {
+            bgra[(y * 72 + x) * 4..][..4].fill(255);
+        }
+    }
+    CursorImage {
+        width: 72,
+        height: 72,
+        hotspot: (36, 36),
+        bgra: bgra.into(),
+    }
+}
+
 #[test]
-fn the_pointer_is_cropped_to_the_largest_the_client_takes() {
-    let opaque = CursorImage {
+fn a_pointer_larger_than_the_client_takes_is_scaled_down_whole() {
+    let ptr = rdp_pointer(&crosshair(), 32);
+    assert_eq!(
+        (ptr.width, ptr.height, ptr.hot_x, ptr.hot_y),
+        (32, 32, 16, 16)
+    );
+    let at = |x: usize, y: usize| &ptr.data[((31 - y) * 32 + x) * 4..][..4];
+    for (x, y) in [(0, 16), (31, 16), (16, 0), (16, 31), (16, 16)] {
+        assert!(at(x, y)[3] > 0, "the crosshair reaches ({x}, {y})");
+    }
+    assert_eq!(at(0, 0)[3], 0, "the corners stay clear");
+    for p in ptr.data.as_chunks::<4>().0.iter().filter(|p| p[3] > 0) {
+        assert_eq!(
+            &p[..3],
+            &[255, 255, 255],
+            "edge pixels stay white once straightened"
+        );
+    }
+
+    let wide = CursorImage {
         width: 100,
-        height: 100,
-        hotspot: (50, 50),
-        bgra: vec![255u8; 100 * 100 * 4].into(),
+        height: 50,
+        hotspot: (99, 49),
+        bgra: vec![255u8; 100 * 50 * 4].into(),
     };
-    let ptr = rdp_pointer(&opaque, 32);
+    let ptr = rdp_pointer(&wide, 32);
     assert_eq!(
         (ptr.width, ptr.height, ptr.hot_x, ptr.hot_y),
-        (32, 32, 31, 31)
+        (32, 16, 31, 15)
     );
-    assert_eq!(ptr.data.len(), 32 * 32 * 4);
-    let ptr = rdp_pointer(&opaque, 384);
+}
+
+#[test]
+fn a_pointer_the_client_takes_is_sent_unscaled() {
+    let ptr = rdp_pointer(&crosshair(), 384);
     assert_eq!(
         (ptr.width, ptr.height, ptr.hot_x, ptr.hot_y),
-        (100, 100, 50, 50)
+        (72, 72, 36, 36)
     );
+    assert_eq!(ptr.data[((71 - 36) * 72) * 4..][..4], [255, 255, 255, 255]);
+    assert_eq!(ptr.data[..4], [0, 0, 0, 0]);
+}
+
+#[test]
+fn a_client_limit_of_zero_still_takes_a_one_pixel_pointer() {
+    let joint = Joint::alone();
+    joint.set_max_pointer(0);
+    let max = joint.max_pointer.load(Ordering::Relaxed);
+    assert_eq!(max, 1);
+    let ptr = rdp_pointer(&crosshair(), max);
+    assert_eq!((ptr.width, ptr.height, ptr.hot_x, ptr.hot_y), (1, 1, 0, 0));
 }
