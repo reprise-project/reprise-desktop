@@ -94,7 +94,7 @@ fn show_users_off_offers_no_switch_user_but_the_lock_still_does() {
         let l = crate::interfaces::logon::logon_layout(&m, &theme, &text, output);
         assert_eq!(l.rect(Part::SwitchUser), None, "{i:?}: not drawn");
         m.click(Part::SwitchUser);
-        assert_eq!(m.pick_user(), None, "{i:?}");
+        assert_eq!(m.pick_user(None), None, "{i:?}");
         assert_eq!(m.screen, Screen::Typed, "{i:?}: the typed form stays");
         let mut lock = Logon::locked(i, users(1).remove(0), true, true);
         let l = crate::interfaces::logon::logon_layout(&lock, &theme, &text, output);
@@ -1103,12 +1103,27 @@ fn a_lock_without_power_shows_and_answers_no_power_button() {
 }
 
 #[test]
+fn switch_users_tiles_start_on_the_account_that_switched_away() {
+    for i in [Interface::Blue, Interface::Glass] {
+        let mut m = Logon::new(i, users(3), true, None);
+        m.pick_user(Some("user2"));
+        assert_eq!((m.screen, m.focus), (Screen::Tiles, Part::Tile(2)), "{i:?}");
+        m.pick_user(Some("gone"));
+        assert_eq!(
+            m.focus,
+            Part::Tile(0),
+            "{i:?}: an unlisted account picks no tile"
+        );
+    }
+}
+
+#[test]
 fn switch_users_screen_opens_on_the_tiles_or_with_an_empty_name_where_none_are_listed() {
     for i in [Interface::Blue, Interface::Glass] {
         let mut m = Logon::new(i, users(3), true, Some("user1"));
         m.click(Part::Tile(1));
         typed(&mut m, "half");
-        assert_eq!(m.pick_user(), None, "{i:?}: nothing was waiting");
+        assert_eq!(m.pick_user(None), None, "{i:?}: nothing was waiting");
         assert_eq!(m.screen, Screen::Tiles, "{i:?}");
         assert!(m.password.text().is_empty(), "{i:?}: the password is wiped");
         m.click(Part::Tile(2));
@@ -1116,13 +1131,13 @@ fn switch_users_screen_opens_on_the_tiles_or_with_an_empty_name_where_none_are_l
             text: "Code:".into(),
             echo: true,
         });
-        assert_eq!(m.pick_user(), Some(LogonAction::Cancel), "{i:?}");
+        assert_eq!(m.pick_user(None), Some(LogonAction::Cancel), "{i:?}");
         assert_eq!((m.screen, m.prompt.clone()), (Screen::Tiles, None), "{i:?}");
     }
     for (i, listed) in [(Interface::Classic, true), (Interface::Blue, false)] {
         let mut m = Logon::new(i, users(3), listed, Some("user1"));
         typed(&mut m, "half");
-        assert_eq!(m.pick_user(), None, "{i:?}: nothing was waiting");
+        assert_eq!(m.pick_user(None), None, "{i:?}: nothing was waiting");
         assert_eq!(m.screen, Screen::Typed, "{i:?}: no tiles to show");
         assert_eq!(
             (m.name.text(), m.password.text(), m.focus),
@@ -1132,10 +1147,10 @@ fn switch_users_screen_opens_on_the_tiles_or_with_an_empty_name_where_none_are_l
     }
     let mut busy = Logon::new(Interface::Glass, users(3), true, Some("user1"));
     busy.set_busy(true);
-    busy.pick_user();
+    busy.pick_user(None);
     assert_eq!(busy.screen, Screen::Tile(1), "a check in progress stays");
     let mut lock = Logon::locked(Interface::Glass, users(1).remove(0), true, true);
-    lock.pick_user();
+    lock.pick_user(None);
     assert_eq!(
         lock.screen,
         Screen::Tile(0),
@@ -1251,7 +1266,7 @@ fn the_caps_lock_notice_is_read_out_only_on_screens_with_a_password_field() {
     };
     for i in [Interface::Blue, Interface::Glass] {
         let mut tiles = Logon::new(i, users(2), true, None);
-        tiles.pick_user();
+        tiles.pick_user(None);
         tiles.caps_lock = true;
         assert_eq!(tiles.screen, Screen::Tiles, "{i:?}");
         assert!(!read_out(&tiles), "{i:?}: the tiles draw no notice");
@@ -1268,7 +1283,7 @@ fn the_caps_lock_notice_is_read_out_only_on_screens_with_a_password_field() {
 fn glass_tabs_through_the_badge_and_both_power_halves_on_every_screen() {
     use Part::*;
     let mut tiles = Logon::new(Interface::Glass, users(2), true, None);
-    tiles.pick_user();
+    tiles.pick_user(None);
     tiles.layout = Some("EN".into());
     assert_eq!(
         tiles.stops(),

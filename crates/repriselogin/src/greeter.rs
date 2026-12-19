@@ -96,6 +96,10 @@ pub struct Greeting {
     pub show_users: bool,
     pub users: Vec<UserEntry>,
     pub last_user: Option<String>,
+    /// The account that used the console last, running or not. Switch User's tiles start on
+    /// it; unlike `last_user` it is never typed in or opened.
+    #[serde(default)]
+    pub recent_user: Option<String>,
     pub keyboard: Keyboard,
     pub notice: Option<Notice>,
     /// `MACHINE_CONFIG`'s `[[outputs]]`, else the console's last session's: what the login
@@ -255,6 +259,7 @@ mod tests {
             show_users: false,
             users: vec![],
             last_user: None,
+            recent_user: None,
             keyboard: Keyboard::default(),
             notice: Some(Notice::SessionEndedEarly),
             outputs: Vec::new(),
@@ -280,6 +285,7 @@ mod tests {
             show_users: true,
             users: vec![],
             last_user: None,
+            recent_user: None,
             keyboard: Keyboard::default(),
             notice: None,
             outputs: vec![LoginOutput {

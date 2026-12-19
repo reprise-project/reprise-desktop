@@ -130,7 +130,7 @@ fn screen(g: &Greeting, interface: Interface) -> Logon {
         model.info(logon::text::session_ended_early());
     }
     if g.notice == Some(Notice::SwitchUser) {
-        model.pick_user();
+        model.pick_user(g.recent_user.as_deref());
     }
     model
 }
@@ -239,7 +239,11 @@ fn catch_up(g: &mut Greeter, fresh: &Greeting) -> Option<LogonAction> {
     }
     match fresh.notice {
         Some(Notice::SessionEndedEarly) => g.view.model.info(logon::text::session_ended_early()),
-        Some(Notice::SwitchUser) => return g.view.model.pick_user().or(cancel),
+        Some(Notice::SwitchUser) => {
+            return (g.view.model)
+                .pick_user(fresh.recent_user.as_deref())
+                .or(cancel);
+        }
         _ => {}
     }
     cancel

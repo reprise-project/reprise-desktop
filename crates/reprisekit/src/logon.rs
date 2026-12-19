@@ -941,15 +941,22 @@ impl Logon {
             .or_else(|| self.heading())
     }
 
-    /// Switch User's screen: Blue and Glass show the users to pick from, Classic and a screen
-    /// listing no one an empty name, a waiting prompt cancelled. A lock, an administrator's form
-    /// and a check in progress stay.
-    pub fn pick_user(&mut self) -> Option<LogonAction> {
+    /// Switch User's screen: Blue and Glass show the users to pick from with the focus on
+    /// `left`'s tile (the account that switched away), Classic and a screen listing no one an
+    /// empty name, a waiting prompt cancelled. A lock, an administrator's form and a check in
+    /// progress stay.
+    pub fn pick_user(&mut self, left: Option<&str>) -> Option<LogonAction> {
         if self.busy || self.purpose != Purpose::Login {
             return None;
         }
         let listed = self.interface != Interface::Classic && !self.users.is_empty();
-        self.open(if listed { Screen::Tiles } else { Screen::Typed })
+        let action = self.open(if listed { Screen::Tiles } else { Screen::Typed });
+        let tile = left.and_then(|n| self.users.iter().position(|u| u.name == n));
+        if let (Screen::Tiles, Some(i)) = (self.screen, tile) {
+            self.focus = Part::Tile(i);
+            self.scroll_to(i);
+        }
+        action
     }
 
     /// The listed users become `users`, as accounts come and go: the shown tile, the focus and

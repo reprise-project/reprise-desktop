@@ -1275,6 +1275,7 @@ impl Daemon {
     /// The configured interface and outputs, else the console's last ones; users capped to fit
     /// one frame, none while `show_users` is off. The last user is named only while they have no
     /// session: after their Switch User, the next person's password would go to their account.
+    /// The recent user only picks a listed tile, so it is named either way.
     fn greeting(&mut self, world: &World) -> Greeting {
         let notes = self.notes();
         let listed = self.listed(world);
@@ -1296,6 +1297,8 @@ impl Daemon {
                 .collect(),
             last_user: (self.remembered.last_user.clone())
                 .filter(|u| self.sessions.by_user(u).is_none()),
+            recent_user: (self.remembered.last_user.clone())
+                .filter(|u| listed.iter().any(|e| e.name == *u)),
             keyboard: world.keyboard.clone(),
             notice: None,
             outputs: if self.config.outputs.is_empty() {

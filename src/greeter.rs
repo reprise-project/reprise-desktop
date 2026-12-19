@@ -357,6 +357,7 @@ mod tests {
             show_users: true,
             users: Vec::new(),
             last_user: None,
+            recent_user: None,
             keyboard: Keyboard {
                 layout: "de".into(),
                 variant: "nodeadkeys".into(),
