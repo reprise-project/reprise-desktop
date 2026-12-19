@@ -527,7 +527,8 @@ fn landed(state: &mut State, saved: Saved) {
     state.take_kept(saved.kept);
     state.wm.file_dialog = saved.file_dialog;
     state.take_widgets(saved.widgets);
-    state.launches = crate::launches::Launches::from_saved(&p.start_pins, &p.launches);
+    state.launches =
+        crate::launches::Launches::from_saved(&p.start_pins, &p.launches, p.start_browser_unpinned);
     state.jump_pins = crate::jumppins::JumpPins::from_saved(&p.jump_pins);
     state.session.take_saved(&p);
     if p.screen_locked && !state.desktop_locked() {

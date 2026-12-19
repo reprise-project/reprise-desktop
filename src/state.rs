@@ -75,8 +75,10 @@ pub struct Persisted {
     pub session_tabs: Vec<crate::session::SavedTabs>,
     /// The snap groups open when the last session ended, snapped again at login.
     pub session_snaps: Vec<crate::sessionsnap::SavedSnap>,
-    /// The programs pinned to the Glass Start menu, by desktop file id.
+    /// The programs pinned to the Start panel, by desktop file id.
     pub start_pins: Vec<String>,
+    /// The user unpinned the default web browser from the Start panel.
+    pub start_browser_unpinned: bool,
     /// Launched programs' desktop file ids, newest first.
     pub launches: Vec<String>,
     /// The files pinned to each program's jump list, by desktop file id (`jumppins`).
@@ -342,8 +344,7 @@ fn unpatch(path: &Path, name: &str) {
     }
 }
 
-/// Queue a write of the Glass Start menu's pins and launch history, leaving every other key as it
-/// is.
+/// Queue a write of the Start panel's pins and launch history, leaving every other key as it is.
 pub fn save_start(_: Read, l: &crate::launches::Launches) {
     let path = path();
     let keys = start_keys(l);
@@ -356,6 +357,10 @@ fn start_keys(l: &crate::launches::Launches) -> toml::Table {
     };
     toml::Table::from_iter([
         ("start_pins".to_string(), list(&l.pins)),
+        (
+            "start_browser_unpinned".to_string(),
+            l.browser_unpinned.into(),
+        ),
         ("launches".to_string(), list(&l.recent)),
     ])
 }
@@ -1115,6 +1120,8 @@ desktop = 2
         let l = crate::launches::Launches {
             pins: vec!["a.desktop".parse().unwrap()],
             recent: vec!["b.desktop".parse().unwrap(), "a.desktop".parse().unwrap()],
+            browser: None,
+            browser_unpinned: true,
         };
         let p = path.clone();
         let keys = start_keys(&l);
@@ -1123,7 +1130,11 @@ desktop = 2
         let back = load_from(&path);
         assert_eq!(back.start_pins, ["a.desktop"]);
         assert_eq!(back.launches, ["b.desktop", "a.desktop"]);
-        let again = crate::launches::Launches::from_saved(&back.start_pins, &back.launches);
+        let again = crate::launches::Launches::from_saved(
+            &back.start_pins,
+            &back.launches,
+            back.start_browser_unpinned,
+        );
         assert_eq!(again, l, "the ids load back as saved");
         assert_eq!(back.run_history, ["calc"]);
         std::fs::remove_dir_all(&dir).unwrap();

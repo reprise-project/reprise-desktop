@@ -956,7 +956,11 @@ impl State {
             app_files,
             app_uninstall,
             search_providers,
-            launches: crate::launches::Launches::from_saved(&saved.start_pins, &saved.launches),
+            launches: crate::launches::Launches::from_saved(
+                &saved.start_pins,
+                &saved.launches,
+                saved.start_browser_unpinned,
+            ),
             jump_pins: crate::jumppins::JumpPins::from_saved(&saved.jump_pins),
             jump_list_at: None,
             apps_watch: crate::appindex::AppIndexWatch::new(scan_owed),

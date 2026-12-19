@@ -33,7 +33,7 @@ Glossy frames with a 26 px caption, bold shadowed white titles, a 30 px gradient
 
 ![Reprise Blue in the Blue scheme](screenshots/blue.png)
 
-Blue's two-column Start menu shows your user picture at the top, pinned/frequent apps and All Programs on the left, folders and system items on the right, and Log Off / Turn Off Computer at the bottom. Type a letter to jump to a row. The lock screen shows your user tile open for a password.
+Blue's two-column Start menu shows your user picture at the top, pinned/frequent apps and All Programs on the left, folders and system items on the right, and Log Off / Turn Off Computer at the bottom. The pinned apps start with the default web browser (the program `x-scheme-handler/http` opens in) until you unpin it; Glass and Onyx do the same. Type a letter to jump to a row. The lock screen shows your user tile open for a password.
 
 Blue has ten schemes: Blue (default), Olive Green, Silver, Slate, Sapphire, Obsidian, Ember, Cobalt, Carbon and Steel, each with a dark twin for [dark mode](#dark-mode).
 
