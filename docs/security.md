@@ -88,6 +88,8 @@ Passwords use zeroed buffers and redact in debug output. The daemon unit cannot 
 
 Losing the seat (Switch User or VT switch) locks the session. Logging in again as the same user verifies the password and unlocks the existing session via logind. Sessions refuse logind `Unlock` while off-seat if disconnected from `reprise-login`. `/run/nologin` blocks both logins and resumes.
 
+Sound cards follow the seat through the device access that logind gives the active session. An account in the `audio` group keeps that access in every session. So after Switch User, its PipeWire keeps the card open while a stream plays, and the session that has the seat finds no sound device until that stream stops. Some installers add the first user to `audio`. CachyOS's installer is one of them. `sudo gpasswd -d USER audio` removes an account from the group, and the change takes effect at the account's next logon.
+
 Under a display manager such as SDDM, Switch User locks the session before it asks the display manager's seat (`XDG_SEAT_PATH`) for its login screen with `SwitchToGreeter`. SDDM unlocks the session through logind when the same user logs in again, except a session it logged on automatically. LightDM offers the same interface.
 
 When another session is running, Shut Down and Restart on the login screen require an admin password (`reprise-login-check` for `wheel`, `sudo` or `admin`, never root), delaying refusals by 3 s.
