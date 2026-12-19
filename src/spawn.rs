@@ -2184,8 +2184,34 @@ fn start(
     }
     let out = journal.as_ref().map(|(fd, _)| fd.as_fd());
     started(what, launch, || {
-        spawn_detached(&c, out).inspect(|&pid| crate::fdlimit::restore(pid))
+        spawn_detached(&c, out).inspect(|&pid| {
+            crate::fdlimit::restore(pid);
+            nice_to_zero(pid);
+        })
     })
+}
+
+/// Whether this thread runs below nice 0, as a session wrapper can leave the compositor (CachyOS's
+/// ananicy-cpp gives `bash` -4): the programs it starts then run at 0, the compositor at its own.
+fn nice_below_zero() -> bool {
+    // SAFETY: getpriority has no memory effects; errno is cleared first, as -1 is a valid nice.
+    unsafe {
+        *libc::__errno_location() = 0;
+        let nice = libc::getpriority(libc::PRIO_PROCESS, 0);
+        nice < 0 && *libc::__errno_location() == 0
+    }
+}
+
+/// Puts `pid`, just spawned, at nice 0 when [`nice_below_zero`]. posix_spawn runs no code in the
+/// child, so this lands right after its exec, before a program has started threads of its own.
+fn nice_to_zero(pid: u32) {
+    if !nice_below_zero() {
+        return;
+    }
+    // SAFETY: setpriority has no memory effects; raising a nice value needs no privilege.
+    if unsafe { libc::setpriority(libc::PRIO_PROCESS, pid, 0) } != 0 {
+        log::debug!("nice of {pid}: {}", std::io::Error::last_os_error());
+    }
 }
 
 /// [`start`] for a `c` with a `pre_exec` of its own, which needs a fork.
@@ -2354,15 +2380,16 @@ fn spawn_detached(
 
 /// Make `c` a child of its own: new session with no controlling terminal, stdin on `/dev/null`,
 /// an empty signal mask (the `block_signals` mask survives exec), SIGINT at its default (an
-/// ignored one survives exec, as when started with `&`) and the open-file limit the compositor
-/// started with.
+/// ignored one survives exec, as when started with `&`), the open-file limit the compositor
+/// started with and nice 0 when the compositor runs below it ([`nice_below_zero`]).
 pub(crate) fn detach(c: &mut std::process::Command) {
     #[cfg(test)]
     refuse_user_manager(c);
     c.stdin(std::process::Stdio::null());
     let nofile = crate::fdlimit::original();
+    let renice = nice_below_zero();
     // SAFETY: the closure runs between fork and exec; sigemptyset,
-    // pthread_sigmask, signal, setrlimit and setsid are async-signal-safe and
+    // pthread_sigmask, signal, setrlimit, setpriority and setsid are async-signal-safe and
     // nothing allocates.
     unsafe {
         c.pre_exec(move || {
@@ -2372,6 +2399,9 @@ pub(crate) fn detach(c: &mut std::process::Command) {
             libc::signal(libc::SIGINT, libc::SIG_DFL);
             if let Some(limit) = &nofile {
                 libc::setrlimit(libc::RLIMIT_NOFILE, limit);
+            }
+            if renice {
+                libc::setpriority(libc::PRIO_PROCESS, 0, 0);
             }
             // Fails only for a process group leader.
             libc::setsid();
