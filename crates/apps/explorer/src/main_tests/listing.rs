@@ -1054,6 +1054,10 @@ fn the_search_field_narrows_the_folder_as_it_is_typed_in() {
     let (reply, ticks) = ex.follow_search_text(t0 + search::NARROW_AFTER, &mut ctx);
     assert!(reply.redraw && !ticks);
     assert_eq!(names(&ex), ["Reports", "report.txt"]);
+    assert_eq!(
+        ex.status.panels[0].text,
+        "2 objects in this folder; press Enter to search its subfolders too"
+    );
 
     std::fs::write(dir.path().join("report2.txt"), "x").expect("write");
     ex.refresh(&mut ctx);
