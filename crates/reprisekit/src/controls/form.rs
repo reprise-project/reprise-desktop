@@ -70,6 +70,29 @@ pub fn button_need(text: &crate::text::TextRenderer, label: &str, px: u32, u: Te
     u.design(w) + 2 * crate::controls::fit::BUTTON_PAD
 }
 
+/// `label` cut to end in "..." so a push button `w` 100% px wide holds it ([`button_need`] at
+/// most `w`), its access key kept while the cut leaves it.
+pub fn button_cut(
+    text: &crate::text::TextRenderer,
+    label: &str,
+    w: i32,
+    px: u32,
+    u: TextUnits,
+) -> String {
+    if button_need(text, label, px, u) <= w {
+        return label.into();
+    }
+    let (plain, key) = crate::text::split_mnemonic(label);
+    let mut room = u.len(w - 2 * crate::controls::fit::BUTTON_PAD);
+    loop {
+        let cut = draw::keyed(&text.ellipsize(&plain, room, false, px).text, key);
+        if room <= 0 || button_need(text, &cut, px, u) <= w {
+            return cut;
+        }
+        room -= 1;
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Control {
     /// One line of static text with its access key underlined; greyed

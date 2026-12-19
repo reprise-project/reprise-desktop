@@ -3029,7 +3029,7 @@ fn the_page_buttons_widen_for_their_labels_along_the_right_at_the_least_size_in_
             .clone()
             .map(|(id, least, label)| (id, least, format!("{label} xxxxx")));
         for buttons in [english.clone(), longer] {
-            let f = Form::new(pages::button_row(&ctx, inner, 300, &buttons));
+            let f = Form::new(pages::button_row(&ctx, inner, inner.x, 300, &buttons));
             f.drawn_with(&p);
             let over = f.overflows(&ctx.text, px);
             assert!(over.is_empty(), "{i:?}: every label fits: {over:?}");
@@ -3049,6 +3049,82 @@ fn the_page_buttons_widen_for_their_labels_along_the_right_at_the_least_size_in_
             if buttons[0].2 == english[0].2 {
                 let widths: Vec<i32> = rects.iter().map(|r| r.width).collect();
                 assert_eq!(widths, [90, 75, 75, 75], "{i:?}: English keeps its widths");
+            }
+        }
+    }
+}
+
+/// Labels twice as long stand in for a longer translation.
+#[test]
+fn doubled_page_button_labels_narrow_the_row_to_its_bound_at_the_least_size_in_every_interface() {
+    reprisekit::pins::fonts();
+    for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
+        let ctx = themed_ctx(reprisekit::interfaces::theme_for(i)).with_size(pages::MIN);
+        let (p, px) = (ctx.theme.paint(), ctx.theme.fonts.size_px);
+        let inner = Rect::new(13, 40, 414, 280);
+        let doubled = |s: String| format!("{s} {s}");
+        let apps = [
+            (pages::END_PROCESS, 90, tr!("apps-end-process")),
+            (pages::END_TASK, 75, tr!("end-task")),
+            (pages::SWITCH_TO, 75, tr!("switch-to")),
+            (pages::NEW_TASK, 75, tr!("new-task")),
+        ]
+        .map(|(id, least, label)| (id, least, doubled(label)));
+        let svc = pages::svc_buttons(&pages::RowLabels::shown())
+            .map(|(id, least, label)| (id, least, doubled(label)));
+        let all = doubled(tr!("all-users"));
+        let rows = [
+            (inner.x, pages::button_row(&ctx, inner, inner.x, 300, &apps)),
+            (inner.x, pages::button_row(&ctx, inner, inner.x, 300, &svc)),
+            (
+                inner.x + pages::check_w(&ctx, &all),
+                pages::processes_row(&ctx, inner, 300, &all, doubled(tr!("end-process"))),
+            ),
+        ];
+        let english = pages::button_row(
+            &ctx,
+            inner,
+            inner.x,
+            300,
+            &pages::svc_buttons(&pages::RowLabels::shown()),
+        );
+        let spans: Vec<(i32, i32)> = english
+            .iter()
+            .map(|it| (it.rect.x - inner.right(), it.rect.width))
+            .collect();
+        assert_eq!(
+            spans,
+            [(-237, 75), (-156, 75), (-75, 75)],
+            "{i:?}: English Services buttons keep their places"
+        );
+        let apps_cut = rows[0].1.iter().any(|it| {
+            matches!(&it.control, form::Control::Button { label, .. } if label.ends_with("..."))
+        });
+        assert!(apps_cut, "{i:?}: doubled Applications labels are cut");
+        for (bound, items) in rows {
+            let shown: Vec<(&str, String)> = (items.iter())
+                .filter_map(|it| match &it.control {
+                    form::Control::Button { label, .. } => Some((it.id, label.clone())),
+                    _ => None,
+                })
+                .collect();
+            let ids: Vec<&str> = shown.iter().map(|b| b.0).collect();
+            let f = Form::new(items);
+            f.drawn_with(&p);
+            let over = f.overflows(&ctx.text, px);
+            assert!(over.is_empty(), "{i:?}: every label fits: {over:?}");
+            let rects: Vec<Rect> = ids.iter().map(|id| f.rect(id).unwrap()).collect();
+            assert!(
+                rects[0].x >= bound && rects[rects.len() - 1].right() == inner.right(),
+                "{i:?}: {ids:?} at {rects:?} run from past {bound} to {}",
+                inner.right()
+            );
+            for pair in rects.windows(2) {
+                assert_eq!(pair[1].x - pair[0].right(), 6, "{i:?}: {pair:?} 6 px apart");
+            }
+            for ((id, label), r) in shown.iter().zip(&rects) {
+                let need = form::button_need(&ctx.text, label, px, ctx.theme.text);
+                assert!(need <= r.width, "{i:?}: {id} shows {label:?} within {r:?}");
             }
         }
     }
