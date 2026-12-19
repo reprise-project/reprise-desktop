@@ -279,7 +279,8 @@ fn forest(pids: &[i32], at: &HashMap<i32, usize>, procs: &[ProcRow]) -> Vec<Proc
     roots.into_iter().map(|pid| grow(pid, at, &kids)).collect()
 }
 
-/// A row's figures: a process's own, or the sum of a program's.
+/// A row's figures: a process's own, or the sum of a program's. A closed process branch's CPU
+/// is its subtree's.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Sums {
     pub cpu: f64,
@@ -549,6 +550,12 @@ fn total(r: &Proc, procs: &[ProcRow], into: &mut Sums) {
     }
 }
 
+/// The CPU of `r` and every process under it, which a closed branch shows so a busy child
+/// stays visible.
+fn subtree_cpu(r: &Proc, procs: &[ProcRow]) -> f64 {
+    procs[r.at].cpu + r.kids.iter().map(|k| subtree_cpu(k, procs)).sum::<f64>()
+}
+
 /// What [`lines`] carries down the tree.
 struct Walk<'a> {
     procs: &'a [ProcRow],
@@ -567,8 +574,13 @@ impl Walk<'_> {
             .map(|(r, name)| {
                 let p = &procs[r.at];
                 let key = NodeKey::Process(p.pid, p.start);
+                let open = (!r.kids.is_empty()).then(|| self.open.contains(&key));
+                let mut sums = Sums::of(p);
+                if open == Some(false) {
+                    sums.cpu = subtree_cpu(r, procs);
+                }
                 let line = Line {
-                    open: (!r.kids.is_empty()).then(|| self.open.contains(&key)),
+                    open,
                     key,
                     depth,
                     name,
@@ -578,7 +590,7 @@ impl Walk<'_> {
                         false => String::new(),
                     },
                     icon: icon.clone(),
-                    sums: Sums::of(p),
+                    sums,
                     program,
                 };
                 (r, line)
