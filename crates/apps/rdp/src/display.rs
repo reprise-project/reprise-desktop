@@ -1616,8 +1616,8 @@ fn bounds(rects: &[stream::Rect]) -> stream::Rect {
     }
 }
 
-/// `image` as an RDP pointer: cropped to its visible part (keeping the hotspot inside and at
-/// most `max` pixels a side), straight alpha, rows bottom-up.
+/// `image` as an RDP pointer: cropped to its visible part (keeping the hotspot inside), scaled
+/// down to at most `max` pixels a side when larger, straight alpha, rows bottom-up.
 fn rdp_pointer(image: &CursorImage, max: usize) -> RGBAPointer {
     let (w, h) = (image.width as usize, image.height as usize);
     let pixel = |x: usize, y: usize| &image.bgra[(y * w + x) * 4..][..4];
@@ -1632,11 +1632,29 @@ fn rdp_pointer(image: &CursorImage, max: usize) -> RGBAPointer {
             }
         }
     }
-    let (right, bottom) = (right.min(max), bottom.min(max));
-    let mut data = Vec::with_capacity(right * bottom * 4);
-    for y in (0..bottom).rev() {
+    let mut premultiplied = Vec::with_capacity(right * bottom * 4);
+    for y in 0..bottom {
         for x in 0..right {
-            let p = pixel(x, y);
+            premultiplied.extend_from_slice(pixel(x, y));
+        }
+    }
+    let (mut width, mut height, mut hot_x, mut hot_y) = (right, bottom, hot_x, hot_y);
+    let side = right.max(bottom);
+    if side > max {
+        let fit = |len: usize| ((len * max + side / 2) / side).clamp(1, max);
+        (width, height) = (fit(right), fit(bottom));
+        // The hotspot pixel's centre maps to the scaled pixel it falls in.
+        let place = |v: usize, from: usize, to: usize| ((2 * v + 1) * to / (2 * from)).min(to - 1);
+        (hot_x, hot_y) = (place(hot_x, right, width), place(hot_y, bottom, height));
+        let full = image::RgbaImage::from_raw(right as u32, bottom as u32, premultiplied)
+            .expect("the crop holds right * bottom pixels");
+        let filter = image::imageops::FilterType::Triangle;
+        premultiplied =
+            image::imageops::resize(&full, width as u32, height as u32, filter).into_raw();
+    }
+    let mut data = Vec::with_capacity(premultiplied.len());
+    for row in premultiplied.chunks_exact(width * 4).rev() {
+        for p in row.as_chunks::<4>().0 {
             let a = u32::from(p[3]);
             let straight = |c: u8| match a {
                 0 => 0,
@@ -1647,10 +1665,10 @@ fn rdp_pointer(image: &CursorImage, max: usize) -> RGBAPointer {
     }
     RGBAPointer {
         cache_index: 0,
-        width: right as u16,
-        height: bottom as u16,
-        hot_x: hot_x.min(right - 1) as u16,
-        hot_y: hot_y.min(bottom - 1) as u16,
+        width: width as u16,
+        height: height as u16,
+        hot_x: hot_x as u16,
+        hot_y: hot_y as u16,
         data,
     }
 }

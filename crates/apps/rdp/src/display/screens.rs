@@ -197,9 +197,11 @@ impl Joint {
         }
     }
 
-    /// The client takes pointers up to `size` pixels a side from this activation on.
+    /// The client takes pointers up to `size` pixels a side from this activation on; a pointer
+    /// is never smaller than 1 pixel.
     pub(super) fn set_max_pointer(&self, size: u16) {
-        self.max_pointer.store(usize::from(size), Ordering::Relaxed);
+        self.max_pointer
+            .store(usize::from(size.max(1)), Ordering::Relaxed);
     }
 
     /// The client asked for its picture again: every screen sends its last frame again, whole.
