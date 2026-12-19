@@ -622,8 +622,9 @@ mod tests {
     }
 
     /// At the smallest, default and a large size, in every look, each page keeps
-    /// to its column: no control covers another (check box labels included),
-    /// each sits wholly inside a group box's interior or outside it, and group boxes don't overlap.
+    /// to its column (the Display page's well alone takes the room past it): no
+    /// control covers another (check box labels included), each sits wholly inside
+    /// a group box's interior or outside it, and group boxes don't overlap.
     #[test]
     fn no_control_covers_another_or_leaves_the_page_at_any_size() {
         use reprisekit::controls::form::Control;
@@ -641,6 +642,7 @@ mod tests {
             for size in sizes {
                 let a = Area::of_size(size, pages::LIST_ADVANCE);
                 let page = Rect::new(6, 28, a.w + 28, 464 + a.dh);
+                let wide = Rect::new(6, 28, a.w + a.room + 28, 464 + a.dh);
                 for (p, f) in every_page(a) {
                     let rects: Vec<(&str, bool, Rect)> = f
                         .items
@@ -652,8 +654,10 @@ mod tests {
                         .collect();
                     for (k, &(id, group, r)) in rects.iter().enumerate() {
                         let at = format!("{i:?} {size:?} {}: {id} at {r:?}", p.label());
-                        assert!(inside(r, page), "{at} leaves the page {page:?}");
-                        if !group {
+                        let well = (p, id) == (Page::Display, crate::displaypage::ARRANGE);
+                        let bound = if well { wide } else { page };
+                        assert!(inside(r, bound), "{at} leaves the page {bound:?}");
+                        if !group && !well {
                             assert!(r.right() <= a.right(), "{at} passes the column");
                         }
                         for &(other, other_group, o) in &rects[k + 1..] {
@@ -1118,9 +1122,10 @@ mod tests {
         assert_eq!((a.w, a.dh), (760 - 198, 680 - 528));
         let wide = Area::of_size(LARGE, advance);
         assert_eq!(
-            (wide.w, wide.dh),
-            (Area::W_MAX, LARGE.1 - 528),
-            "a wide window leaves the room past the widest column empty"
+            (wide.w, wide.room, wide.dh),
+            (Area::W_MAX, LARGE.0 - 198 - Area::W_MAX, LARGE.1 - 528),
+            "a wide window keeps the rows in the widest column and gives the rest as room"
         );
+        assert_eq!(wide.sheet_size(advance), LARGE);
     }
 }

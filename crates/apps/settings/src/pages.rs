@@ -200,6 +200,9 @@ pub(crate) const TRACK_MAX: i32 = 300;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Area {
     pub w: i32,
+    /// How much wider than [`Area::W_MAX`] the page is; rows stay in the capped column, and a
+    /// page's own picture (the Display page's arrangement well) may take it.
+    pub room: i32,
     pub dh: i32,
     /// What of [`FOOT`] shows: all of it unless a window shorter than the sheet cuts it off.
     pub foot: i32,
@@ -214,6 +217,7 @@ impl Area {
     /// The smallest area, a [`CLIENT`] sized sheet's: the column runs x 20..378.
     pub const MIN: Area = Area {
         w: 358,
+        room: 0,
         dh: 0,
         foot: FOOT,
     };
@@ -227,6 +231,7 @@ impl Area {
         let w = size.0 - advance - (CLIENT.0 - Area::MIN.w);
         Area {
             w: w.clamp(Area::MIN.w, Area::W_MAX),
+            room: (w - Area::W_MAX).max(0),
             dh: (size.1 - CLIENT.1).max(0),
             foot: FOOT,
         }
@@ -254,6 +259,7 @@ impl Area {
         let w = sheet.size.0 - bar - advance - (CLIENT.0 - Area::MIN.w);
         Area {
             w: w.clamp(narrowest, Area::W_MAX),
+            room: (w - Area::W_MAX).max(0),
             foot: (FOOT - (sheet.size.1 - shown.1)).max(0),
             ..a
         }
@@ -262,7 +268,7 @@ impl Area {
     /// The list sheet whose pages fill this area beside a list taking `advance`.
     pub fn sheet_size(self, advance: i32) -> (i32, i32) {
         (
-            self.w + CLIENT.0 - Area::MIN.w + advance,
+            self.w + self.room + CLIENT.0 - Area::MIN.w + advance,
             CLIENT.1 + self.dh,
         )
     }
