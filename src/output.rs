@@ -899,6 +899,7 @@ impl State {
         }
         self.redraw_start_panel();
         self.refit_wallpaper();
+        self.overview_outputs_changed();
         crate::greeterview::refit(self);
         crate::outputmgmt::publish(self);
         let kept = pointed.and_then(|(o, was)| {

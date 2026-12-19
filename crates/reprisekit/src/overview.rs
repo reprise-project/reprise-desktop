@@ -666,12 +666,18 @@ impl Overview {
         self.drag = (self.drag.zip(held)).map(|(d, cell)| Drag { cell, ..d });
     }
 
-    /// The desktops rows changed from `old` to `rows`: the keys stay in their row on the nearest
-    /// desktop still there, and leave the rows when theirs is gone, empty or on another output.
+    /// The desktops rows changed from `old` to `rows`, a row per output in the same order: the
+    /// keys stay in their row on the nearest desktop still there, and leave the rows when theirs
+    /// is empty.
     pub fn set_rows(&mut self, old: &[OverviewLayout], rows: &[OverviewLayout]) {
+        debug_assert_eq!(
+            old.len(),
+            rows.len(),
+            "a row per output the overview opened on"
+        );
         self.desk_focus = self.desk_focus.and_then(|(r, d)| {
             let row = rows.get(r).filter(|l| !l.cells.is_empty())?;
-            (old.get(r).map(|l| l.area) == Some(row.area)).then(|| (r, d.min(row.cells.len() - 1)))
+            Some((r, d.min(row.cells.len() - 1)))
         });
     }
 
@@ -1909,13 +1915,13 @@ mod tests {
         assert_eq!(o.desk_focus, Some((1, 2)), "the last desktop left");
         o.key(&[], &three, Key::Left);
         assert_eq!(o.desk_focus, Some((1, 1)), "Left skips none");
-        o.set_rows(&three, &three[..1]);
-        assert_eq!(o.desk_focus, None, "its output left");
-        o.desk_focus = Some((0, 1));
-        o.set_rows(&three, &[three[1].clone(), three[0].clone()]);
-        assert_eq!(o.desk_focus, None, "another output's row in its place");
-        o.desk_focus = Some((0, 1));
-        o.set_rows(&three, &[desktops_row(1, SCREEN, 0)]);
+        let halved = [
+            three[0].clone(),
+            desktops_row(3, Rect::new(0, 1050, 960, 540), 0),
+        ];
+        o.set_rows(&three, &halved);
+        assert_eq!(o.desk_focus, Some((1, 1)), "its output at another scale");
+        o.set_rows(&halved, &[three[0].clone(), desktops_row(1, below, 0)]);
         assert_eq!(o.desk_focus, None, "one desktop shows no row");
     }
 
