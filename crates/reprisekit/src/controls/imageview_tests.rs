@@ -219,19 +219,38 @@ fn draw_samples_the_turned_picture_and_prefers_the_rendered_copy() {
 }
 
 #[test]
-fn a_see_through_picture_shows_the_ground_through_it() {
+fn a_see_through_picture_shows_a_checker_of_8_px_squares_through_it() {
     let theme = Theme::default();
     let p = theme.paint();
-    let v = ImageView::new((2, 2));
-    let lay = layout(&v, Rect::new(0, 0, 2, 2), 1, &cm());
-    let pic = Canvas::from_pixels(2, 2, vec![0x8080_0000; 4]);
-    let mut c = Canvas::new(2, 2);
-    let src = Source {
-        picture: &pic,
-        rendered: None,
-    };
-    draw(&mut c, &p, &v, src, &lay, Color::rgb(0, 0, 0xFF));
-    assert_eq!(c.get(0, 0), 0xFF80_007F);
+    let (light, dark) = (0xFFFF_FFFF, 0xFFCC_CCCC);
+    for s in [1, 2] {
+        let v = ImageView::new((20, 20));
+        let lay = layout(&v, Rect::new(0, 0, 24, 24), s, &cm());
+        let (ox, oy) = v.origin(&lay);
+        let mut pic = Canvas::from_pixels(20, 20, vec![0; 400]);
+        pic.pixels[0] = 0x8080_0000;
+        let mut c = Canvas::with_scale(24, 24, s);
+        let src = Source {
+            picture: &pic,
+            rendered: None,
+        };
+        draw(&mut c, &p, &v, src, &lay, Color::rgb(0, 0, 0xFF));
+        let at = |x: i32, y: i32| c.pixels[((oy + y) * 24 * s + ox + x) as usize];
+        assert_eq!(
+            at(0, 0),
+            0xFFFF_7F7F,
+            "half see-through red over the light square"
+        );
+        assert_eq!(at(s, 0), light, "@{s}");
+        assert_eq!(at(8 * s - 1, 8 * s - 1), light, "@{s}");
+        assert_eq!(at(8 * s, 0), dark, "@{s}");
+        assert_eq!(at(0, 8 * s), dark, "@{s}");
+        assert_eq!(at(8 * s, 8 * s), light, "@{s}");
+        assert_eq!(
+            c.pixels[0], 0xFF00_00FF,
+            "the ground stays outside the picture @{s}"
+        );
+    }
 }
 
 #[test]

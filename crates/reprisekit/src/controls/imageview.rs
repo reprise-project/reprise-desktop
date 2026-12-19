@@ -427,7 +427,7 @@ pub struct Source<'a> {
     pub rendered: Option<&'a Canvas>,
 }
 
-/// Draw the box on `ground` with the picture over it, then the scrollbars. A `rendered` copy of
+/// Draw the box on `ground` with the picture over a checker, then the scrollbars. A `rendered` copy of
 /// the layout's size is copied as it is; otherwise the nearest picture pixel shows.
 pub fn draw(c: &mut Canvas, p: &Paint, v: &ImageView, src: Source, lay: &Layout, ground: Color) {
     c.fill_rect(lay.view, ground);
@@ -449,7 +449,21 @@ pub fn draw_pixels(
     compose(c, v, src, lay, at);
 }
 
-/// The picture over device px `c`, whose (0, 0) is device px `at` of the layout.
+/// The squares behind the picture, so its see-through pixels show as such: [`CHECKER`] logical
+/// px each from its top-left corner, light and dark by turns.
+const CHECKER: i32 = 8;
+const CHECKER_LIGHT: Color = Color::rgb(0xFF, 0xFF, 0xFF);
+const CHECKER_DARK: Color = Color::rgb(0xCC, 0xCC, 0xCC);
+
+/// The checker's colour at device px (`x`, `y`) of the picture, its squares `side` device px.
+fn checker_at(x: i32, y: i32, side: i32) -> u32 {
+    match (x / side + y / side) % 2 {
+        0 => CHECKER_LIGHT.argb(),
+        _ => CHECKER_DARK.argb(),
+    }
+}
+
+/// The picture over the checker on device px `c`, whose (0, 0) is device px `at` of the layout.
 fn compose(c: &mut Canvas, v: &ImageView, src: Source, lay: &Layout, at: (i32, i32)) {
     let (ox, oy) = v.origin(lay);
     let (ox, oy) = (ox - at.0, oy - at.1);
@@ -460,6 +474,8 @@ fn compose(c: &mut Canvas, v: &ImageView, src: Source, lay: &Layout, at: (i32, i
     let size = (picture.width, picture.height);
     let shown = v.shown_size();
     if !pic.is_empty() && size.0 > 0 && size.1 > 0 {
+        let side = device(CHECKER, lay.d).max(1);
+        c.compose_device(pic, |x, y| checker_at(x - ox, y - oy, side));
         let rendered = src
             .rendered
             .filter(|r| (r.width as i32, r.height as i32) == lay.content && r.scale() == 1);
