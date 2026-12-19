@@ -252,33 +252,38 @@ impl Display {
         }
     }
 
-    /// Joins the console's run once, or keeps the place its login took over; true when it locks
-    /// the console. The run's owner publishes the client's monitors and Display Control layouts;
-    /// any viewer's picture follows its own.
-    fn join(&mut self) -> bool {
-        if self.joined.is_none() {
-            let monitors = self.client.console_layout(self.asked_size());
-            let joined = match self.ending.taken_over() {
-                Some(place) => {
-                    place.take_layout(monitors);
-                    place
-                }
-                None => self.console.join(monitors),
-            };
-            if let Some(layouts) = self.layouts_rx.take() {
-                let to = self.published_to.clone();
-                joined.follow(layouts, move |layout, owns| {
-                    if let Some(joint) = to.lock().unwrap().as_ref() {
-                        if owns {
-                            joint.desk.lock().unwrap().unfix();
-                        }
-                        joint.set_client(&console::client_monitors(layout));
-                    }
-                });
+    /// Joins the console's run once, or keeps the place its login took over. The run's owner
+    /// publishes the client's monitors and Display Control layouts; any viewer's picture follows
+    /// its own layouts, and the screens' size once the run passes to it.
+    fn join(&mut self) -> &Joined {
+        let joined = match self.joined.take() {
+            Some(joined) => joined,
+            None => self.first_join(),
+        };
+        self.joined.insert(joined)
+    }
+
+    fn first_join(&mut self) -> Joined {
+        let monitors = self.client.console_layout(self.asked_size());
+        let joined = match self.ending.taken_over() {
+            Some(place) => place.take_layout(monitors),
+            None => self.console.join(monitors),
+        };
+        let to = self.published_to.clone();
+        joined.on_owning(move || {
+            if let Some(joint) = to.lock().unwrap().as_ref() {
+                joint.desk.lock().unwrap().unfix();
             }
-            self.joined = Some(joined);
+        });
+        if let Some(layouts) = self.layouts_rx.take() {
+            let to = self.published_to.clone();
+            joined.follow(layouts, move |layout| {
+                if let Some(joint) = to.lock().unwrap().as_ref() {
+                    joint.set_client(&console::client_monitors(layout));
+                }
+            });
         }
-        self.joined.as_ref().is_some_and(Joined::lock)
+        joined
     }
 
     /// The size the client asked for, else the size it confirmed, else the size last told.
@@ -287,22 +292,23 @@ impl Display {
         (asked.or(self.client_size)).unwrap_or_else(|| self.told.get())
     }
 
-    /// The screens' place on a client that sees them while another owns them: fitted into its
-    /// kept layout, its last settled Display Control layout or the monitors it joined with.
-    fn viewed(&self, screens: Vec<ScreenRect>, pairing: Pairing) -> Desk {
-        let kept = (self.joined.as_ref().and_then(Joined::layout))
-            .unwrap_or_else(|| self.client.console_layout(self.asked_size()));
-        Desk::fixed(screens, &console::client_monitors(&kept), pairing)
-    }
-
     /// The joint of `screens`, which this connection's Display Control layouts go to from now on.
+    /// In lock mode its desk is on the kept layout, fixed while another viewer owns the screens.
     /// Made under that lock, so a layout settling meanwhile is either kept in it or applied to it.
-    fn publish_joint(&self, screens: Vec<ScreenRect>, pairing: Pairing, lock_mode: bool) -> Joint {
-        let mut published_to = self.published_to.lock().unwrap();
-        let viewer = lock_mode && !self.joined.as_ref().is_some_and(Joined::owns);
-        let desk = match viewer {
-            true => self.viewed(screens, pairing),
-            false => Desk::new(screens, &self.client.monitors(), pairing),
+    fn publish_joint(
+        &mut self,
+        screens: Vec<ScreenRect>,
+        pairing: Pairing,
+        lock_mode: bool,
+    ) -> Joint {
+        let to = self.published_to.clone();
+        let mut published_to = to.lock().unwrap();
+        let joined = self.join();
+        let kept = console::client_monitors(&joined.layout());
+        let desk = match (lock_mode, joined.owns()) {
+            (true, false) => Desk::fixed(screens, &kept, pairing),
+            (true, true) => Desk::new(screens, &kept, pairing),
+            (false, _) => Desk::new(screens, &self.client.monitors(), pairing),
         };
         let joint = Joint::new(desk);
         *published_to = Some(joint.clone());
@@ -498,7 +504,7 @@ impl RdpServerDisplay for Display {
         context: DisplayContext,
     ) -> ServerResult<Box<dyn RdpServerDisplayUpdates>> {
         if !self.started {
-            let lock = self.join();
+            let lock = self.join().lock();
             let picture = probed(&mut self.picture).await;
             // Watched from before the grant, so a monitor plugged in meanwhile is shared too once
             // the watch (started by the first connection) has listed the outputs.

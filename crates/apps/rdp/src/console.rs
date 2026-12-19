@@ -41,6 +41,8 @@ struct Run {
     lock: bool,
     /// The viewer whose layouts are published.
     owner: Option<u64>,
+    /// What each viewer runs when the run passes to it from a viewer leaving.
+    owning: BTreeMap<u64, Arc<dyn Fn() + Send + Sync>>,
     next: u64,
 }
 
@@ -97,7 +99,7 @@ impl Console {
 
     /// Joins the run going on in place of its other viewers, taking its layout; None when no
     /// viewer is in a run.
-    pub fn take_over(&self) -> Option<Joined> {
+    pub fn take_over(&self) -> Option<Place> {
         let mut run = self.0.run.lock().unwrap();
         if run.viewers.is_empty() {
             return None;
@@ -108,11 +110,11 @@ impl Console {
         if run.lock {
             run.owner = Some(id);
         }
-        Some(Joined {
+        Some(Place(Joined {
             console: self.clone(),
             id,
             lock: run.lock,
-        })
+        }))
     }
 
     fn publish(&self, layout: Vec<Monitor>) {
@@ -137,7 +139,19 @@ impl Console {
     }
 }
 
-/// A viewer's place in its run, left when dropped.
+/// A place in a run taken over at login, until its client's monitors are known. Left when
+/// dropped.
+pub struct Place(Joined);
+
+impl Place {
+    /// Keeps `monitors` as its layout, published if it owns the run.
+    pub fn take_layout(self, monitors: Vec<Monitor>) -> Joined {
+        self.0.console.publish_as(self.0.id, monitors);
+        self.0
+    }
+}
+
+/// A viewer's place in its run, with its layout kept; left when dropped.
 pub struct Joined {
     console: Console,
     id: u64,
@@ -154,25 +168,27 @@ impl Joined {
         self.console.0.run.lock().unwrap().owner == Some(self.id)
     }
 
-    /// Keeps `monitors` as this viewer's layout, published if it owns the run.
-    pub fn take_layout(&self, monitors: Vec<Monitor>) {
-        self.console.publish_as(self.id, monitors);
-    }
-
     /// This viewer's kept layout: its last settled Display Control layout, else the monitors it
     /// joined with.
-    pub fn layout(&self) -> Option<Vec<Monitor>> {
+    pub fn layout(&self) -> Vec<Monitor> {
         let run = self.console.0.run.lock().unwrap();
-        run.viewers.get(&self.id).cloned().flatten()
+        let kept = run.viewers[&self.id].clone();
+        kept.expect("a joined viewer's layout is kept from its joining on")
+    }
+
+    /// Runs `owning` each time the run passes to this viewer as the one owning it leaves.
+    pub fn on_owning(&self, owning: impl Fn() + Send + Sync + 'static) {
+        let mut run = self.console.0.run.lock().unwrap();
+        run.owning.insert(self.id, Arc::new(owning));
     }
 
     /// Keeps the last of each burst of `layouts` once none came for [`SETTLE`] as this viewer's
-    /// layout, published while it owns the run, and passes each to `settled` with whether it was
-    /// published. Ends with the channel.
+    /// layout, published while it owns the run, and passes each to `settled`. Ends with the
+    /// channel.
     pub fn follow(
         &self,
         mut layouts: mpsc::UnboundedReceiver<Vec<Monitor>>,
-        settled: impl Fn(&[Monitor], bool) + Send + 'static,
+        settled: impl Fn(&[Monitor]) + Send + 'static,
     ) {
         let (console, id) = (self.console.clone(), self.id);
         tokio::spawn(async move {
@@ -184,15 +200,14 @@ impl Joined {
                         Err(_) => break,
                     }
                 }
-                let published = console.publish_as(id, last.clone());
-                match published {
+                match console.publish_as(id, last.clone()) {
                     true => log::info!("Display Control layout applied: {}", described(&last)),
                     false => log::info!(
                         "Display Control layout kept until this viewer owns the screens: {}",
                         described(&last)
                     ),
                 }
-                settled(&last, published);
+                settled(&last);
             }
         });
     }
@@ -202,11 +217,14 @@ impl Drop for Joined {
     fn drop(&mut self) {
         let mut run = self.console.0.run.lock().unwrap();
         run.viewers.remove(&self.id);
+        run.owning.remove(&self.id);
+        let mut owning = None;
         if run.owner == Some(self.id) {
             run.owner = None;
             let next = (run.viewers.first_key_value()).map(|(&id, layout)| (id, layout.clone()));
             if let Some((next, layout)) = next {
                 run.owner = Some(next);
+                owning = run.owning.get(&next).cloned();
                 if let Some(layout) = layout {
                     log::info!("the next viewer owns the screens: {}", described(&layout));
                     self.console.publish(layout);
@@ -215,6 +233,11 @@ impl Drop for Joined {
         }
         if run.viewers.is_empty() {
             self.console.publish(Vec::new());
+        }
+        // Outside the run's lock: `owning` may wait on a lock whose holder takes the run's.
+        drop(run);
+        if let Some(owning) = owning {
+            owning();
         }
     }
 }
@@ -415,7 +438,7 @@ pub(crate) mod tests {
         let (layouts, rx) = mpsc::unbounded_channel();
         let passed = Arc::new(Mutex::new(Vec::new()));
         let to = passed.clone();
-        first.follow(rx, move |l, _| to.lock().unwrap().push(l.to_vec()));
+        first.follow(rx, move |l| to.lock().unwrap().push(l.to_vec()));
         layouts.send(SECOND.to_vec()).unwrap();
         tokio::time::sleep(Duration::from_millis(100)).await;
         let last = vec![(0, 0, 1440, 900, 100)];
@@ -446,9 +469,7 @@ pub(crate) mod tests {
         let (layouts, rx) = mpsc::unbounded_channel();
         let passed = Arc::new(Mutex::new(Vec::new()));
         let to = passed.clone();
-        later.follow(rx, move |layout, _| {
-            to.lock().unwrap().push(layout.to_vec())
-        });
+        later.follow(rx, move |layout| to.lock().unwrap().push(layout.to_vec()));
         let _ = layouts.send(SECOND.to_vec());
         tokio::time::sleep(SETTLE * 2).await;
         assert_eq!(
@@ -503,9 +524,7 @@ pub(crate) mod tests {
         let (layouts, rx) = mpsc::unbounded_channel();
         let passed = Arc::new(Mutex::new(Vec::new()));
         let to = passed.clone();
-        later.follow(rx, move |layout, _| {
-            to.lock().unwrap().push(layout.to_vec())
-        });
+        later.follow(rx, move |layout| to.lock().unwrap().push(layout.to_vec()));
         let resized = vec![(0, 0, 1440, 900, 100)];
         layouts.send(resized.clone()).unwrap();
         tokio::time::sleep(SETTLE * 2).await;
@@ -538,7 +557,7 @@ pub(crate) mod tests {
         let first = console.join(FIRST.to_vec());
         let later = console.join(SECOND.to_vec());
         let (layouts, rx) = mpsc::unbounded_channel();
-        first.follow(rx, |_, _| {});
+        first.follow(rx, |_| {});
         layouts.send(vec![(0, 0, 1440, 900, 100)]).unwrap();
         drop(first);
         tokio::time::sleep(SETTLE * 2).await;
@@ -551,7 +570,7 @@ pub(crate) mod tests {
 
         let first = console.join(FIRST.to_vec());
         let (layouts, rx) = mpsc::unbounded_channel();
-        first.follow(rx, |_, _| {});
+        first.follow(rx, |_| {});
         layouts.send(SECOND.to_vec()).unwrap();
         drop(first);
         tokio::time::sleep(SETTLE * 2).await;
@@ -564,13 +583,13 @@ pub(crate) mod tests {
         let first = console.join(FIRST.to_vec());
         let replacing = console.take_over().expect("the run is going on");
         drop(first);
-        assert!(replacing.lock(), "the run stays in lock mode");
+        assert!(replacing.0.lock(), "the run stays in lock mode");
         assert_eq!(
             published(&status),
             FIRST,
             "the run goes on until its monitors come"
         );
-        assert!(console.publish_as(replacing.id, SECOND.to_vec()));
+        assert!(console.publish_as(replacing.0.id, SECOND.to_vec()));
         assert_eq!(published(&status), SECOND);
         assert!(
             !console.publish_as(0, FIRST.to_vec()),
@@ -585,10 +604,10 @@ pub(crate) mod tests {
         assert!(console.take_over().is_none(), "no run to take over");
         let first = console.join(FIRST.to_vec());
         let replacing = console.take_over().expect("the run is going on");
-        assert!(replacing.owns() && !first.owns());
+        assert!(replacing.0.owns() && !first.owns());
         drop(first);
-        assert!(replacing.lock());
-        replacing.take_layout(SECOND.to_vec());
+        assert!(replacing.0.lock());
+        let replacing = replacing.take_layout(SECOND.to_vec());
         assert_eq!(published(&status), SECOND, "its monitors are published");
         drop(replacing);
         assert!(published(&status).is_empty(), "the run ends with it");
@@ -600,9 +619,9 @@ pub(crate) mod tests {
         let first = console.join(FIRST.to_vec());
         assert!(!console.would_lock());
         let replacing = console.take_over().expect("the run is going on");
-        assert!(!replacing.owns(), "a show-mode run has no owner");
+        assert!(!replacing.0.owns(), "a show-mode run has no owner");
         drop(first);
-        assert!(!replacing.lock(), "the run stays in show mode");
+        assert!(!replacing.0.lock(), "the run stays in show mode");
         replacing.take_layout(SECOND.to_vec());
         assert!(published(&status).is_empty(), "nothing is published");
     }
@@ -611,9 +630,9 @@ pub(crate) mod tests {
     async fn a_viewer_that_took_the_run_over_publishes_the_layouts_it_follows() {
         let (console, _config, status) = configured(LaptopScreen::Lock, false);
         let first = console.join(FIRST.to_vec());
-        let later = console.take_over().expect("the run is going on");
+        let later = (console.take_over().expect("the run is going on")).take_layout(FIRST.to_vec());
         let (layouts, rx) = mpsc::unbounded_channel();
-        later.follow(rx, |_, _| {});
+        later.follow(rx, |_| {});
         drop(first);
         let last = vec![(0, 0, 1440, 900, 100)];
         layouts.send(last.clone()).unwrap();

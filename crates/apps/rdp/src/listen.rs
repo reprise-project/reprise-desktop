@@ -10,7 +10,7 @@ pub(crate) mod tests;
 use crate::auth::{Login, Logins};
 use crate::client;
 use crate::clipboard::Cut;
-use crate::console::{Console, Joined};
+use crate::console::{Console, Place};
 use crate::control::{Client, Request, Status};
 use crate::intake::{Admission, Arrival, Intake};
 use crate::portal::Screen;
@@ -92,7 +92,7 @@ struct Marks {
     display_ended: Flag,
     clipboard: Cut,
     /// The place in the console's run this connection took over as it logged in.
-    taken_over: Mutex<Option<Joined>>,
+    taken_over: Mutex<Option<Place>>,
     /// Whether logging in ends every other connection, its run of viewers going on with this one;
     /// fixed as the connection arrives.
     replaces: bool,
@@ -177,12 +177,12 @@ impl Ending {
         self.0.display_ended.is_set()
     }
 
-    pub(crate) fn took_over(&self, place: Option<Joined>) {
+    pub(crate) fn took_over(&self, place: Option<Place>) {
         *self.0.taken_over.lock().unwrap() = place;
     }
 
     /// The place in the console's run this connection took over as it logged in, once.
-    pub fn taken_over(&self) -> Option<Joined> {
+    pub fn taken_over(&self) -> Option<Place> {
         self.0.taken_over.lock().unwrap().take()
     }
 
