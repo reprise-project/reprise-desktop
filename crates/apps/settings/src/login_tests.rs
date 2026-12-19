@@ -175,7 +175,7 @@ fn the_login_manager_page_reads_the_machine_settings() {
     let mut a = app(&dir);
     open_login(&mut a);
     let page = login(&a);
-    assert_eq!(combo_text(page, "login_interface"), "Blue");
+    assert_eq!(combo_text(page, "login_interface"), "Reprise Blue");
     assert_eq!(page.checked("login_show_users"), Some(false));
     assert_eq!(combo_text(page, "login_autologin"), "anna");
     assert_eq!(page.checked("login_remote"), Some(true));
@@ -491,7 +491,7 @@ fn an_edit_made_during_a_save_stays_for_the_next_apply() {
     apply_glass(&mut a);
     pick(&mut a, "login_interface", 0);
     a.wake();
-    assert_eq!(combo_text(login(&a), "login_interface"), "Classic");
+    assert_eq!(combo_text(login(&a), "login_interface"), "Reprise Classic");
     assert!(
         a.login_job.is_none(),
         "no second password prompt on its own"
@@ -562,7 +562,7 @@ fn cancel_or_a_close_during_a_save_closes_when_it_ends_saved_or_not() {
             a.sheet_event(propsheet::Event::Cancel);
             assert_eq!(
                 combo_text(login(&a), "login_interface"),
-                "Glass",
+                "Reprise Glass",
                 "{tag}: Cancel drops the edit, not the save"
             );
             settle(&mut a, &mut ctx)
@@ -822,7 +822,11 @@ fn an_unreadable_or_invalid_file_is_never_saved_over() {
             "{tag}: the fixed file reloads first"
         );
         assert_eq!(error_text(&a).as_deref(), Some(CHANGED), "{tag}");
-        assert_eq!(combo_text(login(&a), "login_interface"), "Blue", "{tag}");
+        assert_eq!(
+            combo_text(login(&a), "login_interface"),
+            "Reprise Blue",
+            "{tag}"
+        );
         assert!(!a.dirty(), "{tag}: the page holds the fixed file");
 
         a.error.close();
@@ -883,7 +887,7 @@ fn a_file_changed_since_the_page_opened_is_not_overwritten() {
     assert_eq!(SENT.with(|s| s.borrow().len()), 0, "nothing is sent");
     assert_eq!(error_text(&a).as_deref(), Some(CHANGED));
     assert_eq!(combo_text(login(&a), "login_autologin"), "zoe");
-    assert_eq!(combo_text(login(&a), "login_interface"), "Blue");
+    assert_eq!(combo_text(login(&a), "login_interface"), "Reprise Blue");
     assert!(!a.dirty(), "the page holds the file as it now reads");
 
     a.error.close();

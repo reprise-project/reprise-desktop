@@ -69,9 +69,11 @@ impl Prints {
 
 /// The interface combo's rows; `None` shows the login screen in the last one used.
 const INTERFACES: [(Option<Interface>, Label); 4] = [
-    (Some(Interface::Classic), || tr!("pages-login-classic")),
-    (Some(Interface::Blue), || tr!("pages-login-blue")),
-    (Some(Interface::Glass), || tr!("pages-login-glass")),
+    (Some(Interface::Classic), || {
+        tr!("choices-interfaces-classic")
+    }),
+    (Some(Interface::Blue), || tr!("choices-interfaces-blue")),
+    (Some(Interface::Glass), || tr!("choices-interfaces-glass")),
     (None, || tr!("pages-login-the-last-one-used")),
 ];
 
