@@ -60,8 +60,6 @@ use crate::wallpaper::{Cut, Position};
 use crate::wallpaperview::{DeskSource, DeskStill, covering};
 use crate::window::WindowId;
 
-const DIM: [f32; 4] = [0.0, 0.0, 0.0, 0.6];
-
 /// The overview's state on `State`. `taken` holds the buttons whose press
 /// the overview took, so their releases reach no client.
 #[derive(Default)]
@@ -554,7 +552,11 @@ impl State {
         crate::glass::leave_out(&mut self.scene, tree);
         self.scene.raise_to_top(tree);
         let shade = assist.is_none().then(|| {
-            let shade = self.scene.rect_create(tree, (dim.width, dim.height), DIM);
+            let colour =
+                reprisekit::interfaces::overview_dim(&self.config.theme, &self.config.glass);
+            let shade = self
+                .scene
+                .rect_create(tree, (dim.width, dim.height), colour);
             self.scene.set_position(shade, dim.x, dim.y);
             shade
         });

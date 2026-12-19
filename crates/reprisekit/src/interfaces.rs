@@ -475,6 +475,14 @@ pub fn draw_overview(
     }
 }
 
+/// The dim the overview lays over the screen (premultiplied RGBA); under Glass drawn from `glass`.
+pub fn overview_dim(theme: &Theme, glass: &glass::Settings) -> [f32; 4] {
+    match theme.look.style() {
+        Some(s) if s.glass.is_some() => glass::overview::dim(glass),
+        _ => overview::DIM,
+    }
+}
+
 /// The overview's desktops `row` (device pixels) into a clear `canvas` over its area, each desktop
 /// a cell with its [`overview::draw_map`] of `screen`, `current` selected, `hot` lit and `focus`,
 /// the one the keys are on, ringed.

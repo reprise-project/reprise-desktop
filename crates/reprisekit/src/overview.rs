@@ -49,6 +49,9 @@ pub const ICON_PX: i32 = 16;
 pub const ICON_GAP: i32 = 4;
 /// The icon centred in the box of a window with no picture.
 pub const STAND_IN_PX: i32 = 48;
+/// The dim over the screen behind the overview (premultiplied RGBA); Glass draws its own
+/// ([`crate::interfaces::overview_dim`]).
+pub const DIM: [f32; 4] = [0.0, 0.0, 0.0, 0.6];
 /// The desktops row's top, below the area's.
 pub const DESK_TOP: i32 = 16;
 /// A desktop's picture height at the default text size.
