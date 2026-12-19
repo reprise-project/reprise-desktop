@@ -1034,6 +1034,36 @@ fn under_high_contrast_switch_user_and_ok_are_push_buttons_on_the_desktop_colour
 }
 
 #[test]
+fn the_note_under_a_name_reads_on_a_pale_wallpaper() {
+    crate::pins::fonts();
+    let theme = crate::interfaces::theme_for(Interface::Glass);
+    let text = TextRenderer::load(&theme.fonts);
+    let sand = Color::rgb(0xE6, 0xD5, 0xB8);
+    let r = Rect::new(0, 0, 120, 16);
+    let mut c = Canvas::new(120, 16);
+    c.fill_rect(r, sand);
+    let words = UserNote::Locked.text();
+    label(
+        &mut c,
+        &text,
+        r,
+        &words,
+        ui_px(&theme),
+        Ink::haloed(NOTE_INK),
+        1,
+    );
+    let darkest = (0..r.height)
+        .flat_map(|y| (0..r.width).map(move |x| (x, y)))
+        .map(|(x, y)| (c.get(x, y) >> 8) & 0xFF)
+        .min()
+        .unwrap();
+    assert!(
+        darkest * 3 < u32::from(sand.g),
+        "the halo darkens the wallpaper beside the note to under a third, got {darkest}"
+    );
+}
+
+#[test]
 fn under_high_contrast_white_the_name_is_flat_text_without_a_halo() {
     use crate::glass::contrast::Contrast;
     let k = Contrast::White;
