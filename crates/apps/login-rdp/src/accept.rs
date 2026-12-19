@@ -18,9 +18,22 @@ use ironrdp_acceptor::{
 use ironrdp_connector::sspi::{NetworkRequest, Username};
 use ironrdp_connector::{ConnectorErrorKind, Sequence, ServerName};
 use ironrdp_core::WriteBuf;
-use ironrdp_pdu::mcs::SendDataRequest;
+use ironrdp_pdu::mcs::{SendDataIndication, SendDataRequest};
 use ironrdp_pdu::nego::SecurityProtocol;
 use ironrdp_pdu::rdp::ClientInfoPdu;
+use ironrdp_pdu::rdp::client_info::CompressionType;
+use ironrdp_pdu::rdp::headers::{
+    CompressionFlags, ShareControlHeader, ShareControlPdu, ShareDataHeader, ShareDataPdu,
+    StreamPriority,
+};
+use ironrdp_pdu::rdp::server_error_info::{
+    ErrorInfo, ProtocolIndependentCode, ServerSetErrorInfoPdu,
+};
+use ironrdp_pdu::rdp::session_info::{
+    InfoData, InfoType, LogonErrorNotificationData, LogonErrorNotificationDataErrorCode,
+    LogonErrorNotificationType, LogonErrorsInfo, LogonExFlags, LogonInfoExtended,
+    SaveSessionInfoPdu,
+};
 use ironrdp_pdu::x224::X224;
 use ironrdp_tokio::bytes::{Bytes, BytesMut};
 use ironrdp_tokio::{FramedWrite, LocalTokioFramed, NetworkClient, TokioFramed};
@@ -51,8 +64,12 @@ const DESKTOP: DesktopSize = DesktopSize {
     width: 1024,
     height: 768,
 };
-/// For the access-denied PDU and close_notify to leave.
+/// For the logon error PDUs and close_notify to leave.
 const FAREWELL: Duration = Duration::from_secs(2);
+/// The MCS channel a server's Share Control PDUs name as their source.
+const SERVER_CHANNEL_ID: u16 = 0x03EA;
+/// The NTSTATUS a wrong user name or password fails a logon with.
+const STATUS_LOGON_FAILURE: u32 = 0xC000_006D;
 const CLIENT_TRAFFIC: &str = "CLIENT_TRAFFIC_SECRET_0";
 const SERVER_TRAFFIC: &str = "SERVER_TRAFFIC_SECRET_0";
 const NLA_OR_RDP: &str = "the client requires NLA or RDP security; choose TLS security in the client, or set a Remote Desktop password in Settings";
@@ -911,16 +928,85 @@ pub fn blank_password(pdu: &[u8]) -> io::Result<Vec<u8>> {
     ironrdp_core::encode_vec(&X224(blanked)).map_err(|e| invalid(&e))
 }
 
-/// Tells the client its logon was refused, then closes the connection.
+/// Tells the client its logon failed, then closes the connection.
 pub async fn deny(mut pending: Pending) {
-    let mut out = WriteBuf::new();
     let farewell = async {
-        if pending.acceptor.encode_access_denied(&mut out).is_ok() && !out.filled().is_empty() {
-            pending.tls.write_all(out.filled()).await?;
+        match logon_failed(&mut pending.acceptor) {
+            Ok(told) => {
+                let _ = pending.tls.write_all(&told).await;
+            }
+            Err(e) => log::warn!("{}: the logon failure was not sent: {e}", pending.peer),
         }
         pending.tls.shutdown().await
     };
     let _ = tokio::time::timeout(FAREWELL, farewell).await;
+}
+
+/// The access-denied error info for a client that announced Set Error Info; otherwise, at
+/// Licensing, the licence, a logon error (Save Session Info) and Set Error Info.
+fn logon_failed(acceptor: &mut Acceptor) -> io::Result<Vec<u8>> {
+    let mut out = WriteBuf::new();
+    acceptor
+        .encode_access_denied(&mut out)
+        .map_err(|e| invalid(&e))?;
+    if !out.filled().is_empty() || !acceptor.is_licensing() {
+        return Ok(out.filled().to_vec());
+    }
+    unannounced_logon_failed(acceptor)
+}
+
+/// FreeRDP never announces Set Error Info yet takes it, reads only a licence at Licensing, and
+/// retries a close with no error info, so the licence goes first.
+fn unannounced_logon_failed(acceptor: &mut Acceptor) -> io::Result<Vec<u8>> {
+    let mut out = WriteBuf::new();
+    acceptor
+        .step(&[], None, &mut out)
+        .map_err(|e| invalid(&e))?;
+    let mut told = out.filled().to_vec();
+    let licence = ironrdp_core::decode::<X224<SendDataIndication<'_>>>(&told)
+        .map_err(|e| invalid(&e))?
+        .0;
+    let (initiator_id, channel_id) = (licence.initiator_id, licence.channel_id);
+    let bad_password = LogonErrorsInfo {
+        error_type: LogonErrorNotificationType::NtStatus(STATUS_LOGON_FAILURE),
+        error_data: LogonErrorNotificationData::ErrorCode(
+            LogonErrorNotificationDataErrorCode::FailedBadPassword,
+        ),
+    };
+    let session_info = SaveSessionInfoPdu {
+        info_type: InfoType::LogonExtended,
+        info_data: InfoData::LogonExtended(LogonInfoExtended {
+            present_fields_flags: LogonExFlags::LOGON_ERRORS,
+            auto_reconnect: None,
+            errors_info: Some(bad_password),
+        }),
+    };
+    let denied =
+        ErrorInfo::ProtocolIndependentCode(ProtocolIndependentCode::ServerDeniedConnection);
+    for pdu in [
+        ShareDataPdu::SaveSessionInfo(session_info),
+        ShareDataPdu::ServerSetErrorInfo(ServerSetErrorInfoPdu(denied)),
+    ] {
+        let data = ShareControlHeader {
+            share_id: 0,
+            pdu_source: SERVER_CHANNEL_ID,
+            share_control_pdu: ShareControlPdu::Data(ShareDataHeader {
+                share_data_pdu: pdu,
+                stream_priority: StreamPriority::Undefined,
+                compression_flags: CompressionFlags::empty(),
+                compression_type: CompressionType::K8,
+            }),
+        };
+        let indication = SendDataIndication {
+            initiator_id,
+            channel_id,
+            user_data: ironrdp_core::encode_vec(&data)
+                .map_err(|e| invalid(&e))?
+                .into(),
+        };
+        told.extend(ironrdp_core::encode_vec(&X224(indication)).map_err(|e| invalid(&e))?);
+    }
+    Ok(told)
 }
 
 /// Asks reprise-login to log `user` on with `secret`.

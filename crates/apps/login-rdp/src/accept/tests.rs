@@ -334,6 +334,141 @@ async fn a_tls_client_is_read_to_client_info_and_its_password_blanked() {
     );
 }
 
+/// A client that logs on over TLS, announcing Set Error Info support or not, then reads what the
+/// front sends until it closes.
+async fn refused_client(addr: SocketAddr, announces_error_info: bool) -> Vec<u8> {
+    use ironrdp_pdu::gcc::{ClientEarlyCapabilityFlags, ConferenceCreateRequest};
+    use ironrdp_pdu::mcs::ConnectInitial;
+    use ironrdp_pdu::x224::X224Data;
+    let tcp = TcpStream::connect(addr).await.unwrap();
+    let local = tcp.local_addr().unwrap();
+    let mut framed = TokioFramed::new(tcp);
+    let mut connector = ClientConnector::new(client_config("anna", "wrong"), local);
+    let upgrade = ironrdp_tokio::connect_begin(&mut framed, &mut connector)
+        .await
+        .unwrap();
+    let tcp = framed.into_inner_no_leftover();
+    let name = ServerName::try_from("localhost").unwrap();
+    let tls = client_tls(None).connect(name, tcp).await.unwrap();
+    let _ = ironrdp_tokio::mark_as_upgraded(upgrade, &mut connector);
+    let mut framed = TokioFramed::new(tls);
+    let mut buf = WriteBuf::new();
+    while !matches!(
+        connector.state().name(),
+        "ConnectTimeAutoDetection" | "LicensingExchange"
+    ) {
+        if !announces_error_info && connector.state().name() == "BasicSettingsExchangeSendInitial" {
+            buf.clear();
+            connector.step_no_input(&mut buf).unwrap();
+            let data = ironrdp_core::decode::<X224<X224Data<'_>>>(buf.filled()).unwrap();
+            let mut initial = ironrdp_core::decode::<ConnectInitial>(&data.0.data).unwrap();
+            let mut blocks = initial.conference_create_request.into_gcc_blocks();
+            let flags = blocks.core.optional_data.early_capability_flags.as_mut();
+            flags
+                .unwrap()
+                .remove(ClientEarlyCapabilityFlags::SUPPORT_ERR_INFO_PDU);
+            initial.conference_create_request = ConferenceCreateRequest::new(blocks).unwrap();
+            let data = X224Data {
+                data: ironrdp_core::encode_vec(&initial).unwrap().into(),
+            };
+            let pdu = ironrdp_core::encode_vec(&X224(data)).unwrap();
+            framed.write_all(&pdu).await.unwrap();
+            continue;
+        }
+        ironrdp_tokio::single_sequence_step(&mut framed, &mut connector, &mut buf)
+            .await
+            .unwrap();
+    }
+    let (mut tls, leftover) = framed.into_inner();
+    let mut told = leftover.to_vec();
+    let _ = tls.read_to_end(&mut told).await;
+    told
+}
+
+/// Each X.224 PDU's Send Data Indication data in `bytes`.
+fn indications(mut bytes: &[u8]) -> Vec<Vec<u8>> {
+    let mut pdus = Vec::new();
+    while let Some(info) = ironrdp_pdu::find_size(bytes).unwrap() {
+        let (pdu, rest) = bytes.split_at(info.length);
+        let indication = ironrdp_core::decode::<X224<SendDataIndication<'_>>>(pdu).unwrap();
+        pdus.push(indication.0.user_data.to_vec());
+        bytes = rest;
+    }
+    assert!(bytes.is_empty(), "nothing is left after the last PDU");
+    pdus
+}
+
+/// What a client announcing Set Error Info support or not hears when its logon is denied.
+async fn told_when_denied(announces_error_info: bool) -> Vec<Vec<u8>> {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let client = tokio::spawn(refused_client(addr, announces_error_info));
+    let (tcp, _) = listener.accept().await.unwrap();
+    let (_tell, mut heard) = mpsc::unbounded_channel();
+    let pending = to_client_info(tcp, 7, &ctx(), &mut heard).await.unwrap();
+    deny(pending).await;
+    indications(&client.await.unwrap())
+}
+
+/// The Share Data PDU in `pdu`, from the server channel.
+fn share_data(pdu: &[u8]) -> ShareDataPdu {
+    let header = ironrdp_core::decode::<ShareControlHeader>(pdu).unwrap();
+    assert_eq!(header.pdu_source, 0x03EA, "sent from the server channel");
+    match header.share_control_pdu {
+        ShareControlPdu::Data(header) => header.share_data_pdu,
+        pdu => panic!("a share data PDU: {pdu:?}"),
+    }
+}
+
+#[tokio::test]
+async fn a_refused_client_announcing_error_info_hears_access_denied_alone() {
+    let told = told_when_denied(true).await;
+    assert_eq!(told.len(), 1, "one PDU and no licence: {told:?}");
+    let denied = ironrdp_core::decode::<ShareControlHeader>(&told[0]).unwrap();
+    match denied.share_control_pdu {
+        ShareControlPdu::Data(header) => assert_eq!(
+            header.share_data_pdu,
+            ShareDataPdu::ServerSetErrorInfo(ServerSetErrorInfoPdu(
+                ErrorInfo::ProtocolIndependentCode(
+                    ProtocolIndependentCode::ServerInsufficientPrivileges
+                )
+            ))
+        ),
+        pdu => panic!("a share data PDU: {pdu:?}"),
+    }
+}
+
+#[tokio::test]
+async fn a_refused_client_not_announcing_error_info_gets_its_licence_then_a_bad_password() {
+    use ironrdp_pdu::rdp::server_license::{LicenseErrorCode, LicensePdu};
+    let told = told_when_denied(false).await;
+    assert_eq!(told.len(), 3, "a licence and two share data PDUs");
+    match ironrdp_core::decode::<LicensePdu>(&told[0]).unwrap() {
+        LicensePdu::LicensingErrorMessage(m) => {
+            assert_eq!(m.error_code, LicenseErrorCode::StatusValidClient)
+        }
+        pdu => panic!("the licence comes first: {pdu:?}"),
+    }
+    match share_data(&told[1]) {
+        ShareDataPdu::SaveSessionInfo(SaveSessionInfoPdu {
+            info_data: InfoData::LogonExtended(info),
+            ..
+        }) => assert_eq!(
+            info.errors_info.map(|e| e.error_data),
+            Some(LogonErrorNotificationData::ErrorCode(
+                LogonErrorNotificationDataErrorCode::FailedBadPassword
+            ))
+        ),
+        pdu => panic!("the logon error comes next: {pdu:?}"),
+    }
+    assert_eq!(
+        share_data(&told[2]),
+        ShareDataPdu::ServerSetErrorInfo(ServerSetErrorInfoPdu(
+            ErrorInfo::ProtocolIndependentCode(ProtocolIndependentCode::ServerDeniedConnection)
+        ))
+    );
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_connection_silent_past_the_hello_deadline_is_closed() {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
