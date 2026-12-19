@@ -29,7 +29,6 @@ const STEP_TIMEOUT: Duration = Duration::from_secs(2);
 /// out of the history.
 const HINT: &str = "x-kde-passwordManagerHint";
 const PNG: &str = "image/png";
-const THUMB: u32 = 32;
 const THUMB_MAX_SIDE: u32 = 8192;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -63,6 +62,17 @@ pub struct Entry {
 }
 
 impl Entry {
+    /// A picture with no thumbnail, or one smaller than it fits in a `size` box.
+    fn thumb_short_of(&self, size: (u32, u32)) -> bool {
+        let Kind::Image { width, height } = self.kind else {
+            return false;
+        };
+        let (w, h) = fit(width, height, size);
+        self.thumb
+            .as_ref()
+            .is_none_or(|t| t.width < w || t.height < h)
+    }
+
     fn size(&self) -> usize {
         let mut seen: Vec<*const u8> = Vec::new();
         let mut n = 0;
@@ -532,6 +542,7 @@ impl State {
     /// Starts the decode of the newest waiting picture's thumbnail unless one is running. A
     /// decode takes a while for a large picture, so it runs off the loop.
     fn next_thumb(&mut self) {
+        let size = self.thumb_size();
         let r = &mut self.panels.history;
         if r.thumbing {
             return;
@@ -541,7 +552,7 @@ impl State {
                 return;
             };
             let png = (r.history.get(id))
-                .filter(|e| matches!(e.kind, Kind::Image { .. }) && e.thumb.is_none())
+                .filter(|e| e.thumb_short_of(size))
                 .and_then(|e| e.offers.iter().find(|(m, _)| m == PNG))
                 .map(|(_, b)| b.clone());
             if let Some(png) = png {
@@ -551,7 +562,9 @@ impl State {
         r.thumbing = true;
         let started = self.spawn_job(move || {
             // Caught here, so a panic still lands and the next decode starts.
-            let thumb = crate::crash::guarded(|| thumbnail(&png)).ok().flatten();
+            let thumb = crate::crash::guarded(|| thumbnail(&png, size))
+                .ok()
+                .flatten();
             Box::new(move |state: &mut State| state.thumb_landed(id, thumb))
         });
         let r = &mut self.panels.history;
@@ -563,6 +576,34 @@ impl State {
             r.thumbs_in_flight += 1;
             r.thumbs_in_flight_peak = r.thumbs_in_flight_peak.max(r.thumbs_in_flight);
         }
+    }
+
+    /// Queues a fresh decode of each picture whose thumbnail is smaller than the outputs now
+    /// draw it, as after a scale went up; the popup shows the old one until it lands.
+    pub fn refresh_thumbs(&mut self) {
+        let size = self.thumb_size();
+        let r = &mut self.panels.history;
+        let short: Vec<u64> = (r.history.entries())
+            .filter(|e| e.thumb.is_some() && e.thumb_short_of(size))
+            .map(|e| e.id)
+            .collect();
+        for id in short {
+            if !r.thumbs_waiting.contains(&id) {
+                r.thumbs_waiting.insert(0, id);
+            }
+        }
+        self.next_thumb();
+    }
+
+    /// The box a picture's thumbnail is decoded to: an image row's picture at the largest
+    /// output scale, so no row draws it grown.
+    fn thumb_size(&self) -> (u32, u32) {
+        let scale = (self.scene.outputs().iter())
+            .map(|o| self.draw_scale_at(Some(o)))
+            .max()
+            .unwrap_or(1);
+        let (w, h) = reprisekit::controls::cliphistory::picture_px(&self.config.theme.controls());
+        ((w * scale) as u32, (h * scale) as u32)
     }
 
     fn thumb_landed(&mut self, id: u64, thumb: Option<Canvas>) {
@@ -605,21 +646,23 @@ fn read_some(mut pipe: impl std::io::Read, buf: &mut Vec<u8>, limit: usize) -> R
     }
 }
 
-fn thumbnail(png: &[u8]) -> Option<Canvas> {
-    reprisekit::icontheme::png_to_canvas_resampled(png, THUMB_MAX_SIDE, |w, h| fit(w, h, THUMB))
+fn thumbnail(png: &[u8], size: (u32, u32)) -> Option<Canvas> {
+    reprisekit::icontheme::png_to_canvas_resampled(png, THUMB_MAX_SIDE, |w, h| fit(w, h, size))
         .map_err(|e| log::debug!("clipboard history: no thumbnail: {e}"))
         .ok()
 }
 
-pub fn fit(w: u32, h: u32, side: u32) -> (u32, u32) {
-    if w <= side && h <= side {
+/// `w` x `h` shrunk to fit a `bw` x `bh` box, aspect kept; never grown.
+pub fn fit(w: u32, h: u32, (bw, bh): (u32, u32)) -> (u32, u32) {
+    if w <= bw && h <= bh {
         return (w.max(1), h.max(1));
     }
-    if w >= h {
-        (side, (h * side / w).max(1))
-    } else {
-        ((w * side / h).max(1), side)
-    }
+    let (w, h, bw, bh) = (u64::from(w), u64::from(h), u64::from(bw), u64::from(bh));
+    let (fw, fh) = match w * bh >= h * bw {
+        true => (bw, h * bw / w),
+        false => (w * bh / h, bh),
+    };
+    (fw.max(1) as u32, fh.max(1) as u32)
 }
 
 #[cfg(test)]
@@ -745,7 +788,7 @@ mod tests {
         let png = reprisekit::raster::to_png(&c);
         assert_eq!(png_size(&png), Some((7, 3)));
         assert_eq!(png_size(b"hello, this is not a png at all"), None);
-        let thumb = thumbnail(&png).unwrap();
+        let thumb = thumbnail(&png, (32, 32)).unwrap();
         assert_eq!((thumb.width, thumb.height), (7, 3));
     }
 
@@ -767,15 +810,53 @@ mod tests {
         });
         let e = h.state.panels.history.history.get(newest).unwrap();
         let thumb = e.thumb.as_ref().unwrap();
-        assert_eq!((thumb.width, thumb.height), (32, 24));
+        let (_, bh) = h.state.thumb_size();
+        assert_eq!(
+            (thumb.width, thumb.height),
+            (bh * 4 / 3, bh),
+            "decoded as tall as an image row's picture"
+        );
+    }
+
+    #[test]
+    fn opening_the_popup_decodes_again_a_thumbnail_smaller_than_it_draws() {
+        let mut h = crate::harness::Harness::new();
+        h.state.config.clipboard.history = true;
+        crate::fsjobs::setup(&mut h.state);
+        let mut c = Canvas::new(400, 300);
+        c.fill_rect(c.bounds(), reprisekit::theme::Color::rgb(1, 2, 3));
+        let png: Arc<[u8]> = reprisekit::raster::to_png(&c).into();
+        let kind = Kind::Image {
+            width: 400,
+            height: 300,
+        };
+        let offers = vec![(PNG.to_string(), png.clone())];
+        let history = &mut h.state.panels.history.history;
+        let id = history.push(kind, png, offers, Mark::Host).unwrap();
+        history.get_mut(id).unwrap().thumb = Some(Canvas::new(32, 24));
+        h.state
+            .open_clipview(reprisekit::raster::Rect::new(500, 400, 1, 1));
+        let want = fit(400, 300, h.state.thumb_size());
+        h.until("the picture is decoded at the size it draws", |s| {
+            let e = s.panels.history.history.get(id).unwrap();
+            e.thumb
+                .as_ref()
+                .is_some_and(|t| (t.width, t.height) == want)
+        });
     }
 
     #[test]
     fn fit_keeps_the_aspect_and_never_grows() {
-        assert_eq!(fit(1920, 1080, 32), (32, 18));
-        assert_eq!(fit(100, 400, 32), (8, 32));
-        assert_eq!(fit(10, 5, 32), (10, 5));
-        assert_eq!(fit(4000, 1, 32), (32, 1));
+        assert_eq!(fit(1920, 1080, (32, 32)), (32, 18));
+        assert_eq!(fit(100, 400, (32, 32)), (8, 32));
+        assert_eq!(fit(10, 5, (32, 32)), (10, 5));
+        assert_eq!(fit(4000, 1, (32, 32)), (32, 1));
+        assert_eq!(
+            fit(1920, 1080, (83, 47)),
+            (83, 46),
+            "a wide picture fills the width"
+        );
+        assert_eq!(fit(1024, 768, (83, 47)), (62, 47), "a 4:3 one the height");
     }
 
     fn strs(v: &[&str]) -> Vec<String> {
