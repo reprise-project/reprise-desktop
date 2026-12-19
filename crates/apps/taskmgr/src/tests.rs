@@ -2777,16 +2777,9 @@ fn the_services_filter_label_holds_its_text_and_the_field_follows_it_in_every_in
         let (p, px) = (ctx.theme.paint(), ctx.theme.fonts.size_px);
         let english = tr!("svc-filter");
         for label in [english.clone(), format!("{english} {english}")] {
-            let f = Form::new(
-                pages::filter_row(
-                    Rect::new(0, 0, 420, 40),
-                    &label,
-                    &tr!("svc-failed-only"),
-                    "",
-                    &ctx,
-                )
-                .into(),
-            );
+            let (inner, check) = (Rect::new(0, 0, 420, 40), tr!("svc-failed-only"));
+            let row = pages::FilterRow::new(inner, &label, &check, &ctx);
+            let f = Form::new(row.items(inner, &label, &check, "").into());
             let mut c = Canvas::new(440, 40);
             reprisekit::controls::form::draw(&mut c, &ctx.text, &p, &f, false, px);
             let (shown, _) = reprisekit::text::split_mnemonic(&label);
@@ -2839,7 +2832,7 @@ fn the_services_filter_row_stays_inside_the_page_at_the_least_size_in_every_inte
                 .filter(|&(x, y)| c.get(x, y) >> 24 != 0);
             for (x, y) in inked {
                 assert!(
-                    x < inner.right() && y < inner.y + row.height,
+                    inner.contains(x, y) && y < inner.y + row.height,
                     "{i:?} {check:?}: ink at ({x}, {y}) inside the page's {inner:?} above the list"
                 );
             }
@@ -2856,8 +2849,9 @@ fn the_services_filter_row_stays_inside_the_page_at_the_least_size_in_every_inte
                     "{i:?}: the field narrows to {field:?} and the check box stays beside it"
                 ),
                 _ => assert!(
-                    !one_line && boxed.y > field.bottom(),
-                    "{i:?}: the check box at {boxed:?} takes its own line under {field:?}"
+                    !one_line && boxed.y > field.bottom() && field.width == 200,
+                    "{i:?}: the check box at {boxed:?} takes its own line under {field:?}, \
+                     which takes its whole 200 px again"
                 ),
             }
         }
@@ -2865,6 +2859,174 @@ fn the_services_filter_row_stays_inside_the_page_at_the_least_size_in_every_inte
         assert_eq!(
             shown, 27,
             "{i:?}: in English the list starts under the one-line row"
+        );
+        let svc = pages::SvcLabels {
+            failed: longer[2].clone(),
+            ..pages::SvcLabels::shown()
+        };
+        let wrapped = pages::layout_with(&t, &ctx, &svc).svc_list;
+        assert_eq!(
+            (wrapped.y - lay.svc_list.y, wrapped.bottom()),
+            (19, lay.svc_list.bottom()),
+            "{i:?}: the list starts a 19 px line lower under the wrapped row and ends where it did"
+        );
+    }
+}
+
+/// A label twice as long stands in for a longer translation.
+#[test]
+fn the_system_services_check_box_takes_a_line_above_the_buttons_when_they_would_cut_it() {
+    reprisekit::pins::fonts();
+    for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
+        let mut ctx = themed_ctx(reprisekit::interfaces::theme_for(i)).with_size(pages::MIN);
+        let mut t = loaded(&mut ctx);
+        open(&mut t, &mut ctx, Page::Services);
+        let lay = pages::layout(&t, &ctx);
+        let (p, px) = (ctx.theme.paint(), ctx.theme.fonts.size_px);
+        let start = t.form.rect(pages::START).expect("the Start button");
+        let english = pages::SvcLabels::shown().system;
+        let longer = format!("{english} {english}");
+        for label in [&english, &longer] {
+            let svc = pages::SvcLabels {
+                system: label.clone(),
+                ..pages::SvcLabels::shown()
+            };
+            let wide = pages::layout_with(&t, &ctx, &svc);
+            let (x, y) = wide.system.check;
+            let f = Form::new(vec![form::Item::check(pages::SYSTEM, x, y, label)]);
+            let mut c = Canvas::new(pages::MIN.0 as u32, pages::MIN.1 as u32);
+            reprisekit::controls::form::draw(&mut c, &ctx.text, &p, &f, false, px);
+            let inked: Vec<_> = (0..c.height as i32)
+                .flat_map(|y| (0..c.width as i32).map(move |x| (x, y)))
+                .filter(|&(x, y)| c.get(x, y) >> 24 != 0)
+                .collect();
+            let right = inked
+                .iter()
+                .map(|&(x, _)| x)
+                .max()
+                .expect("the check box's ink");
+            let (top, bottom) = inked
+                .iter()
+                .fold((i32::MAX, 0), |(lo, hi), &(_, y)| (lo.min(y), hi.max(y)));
+            if *label == english {
+                assert_eq!(
+                    ((x, y), wide.system.lift, wide.svc_list),
+                    ((lay.inner.x, start.y + 5), 0, lay.svc_list),
+                    "{i:?}: English keeps its check box beside the buttons"
+                );
+                assert!(
+                    right < start.x,
+                    "{i:?}: the label ends at {right}, left of {start:?}"
+                );
+            } else {
+                assert!(
+                    wide.system.lift == 19
+                        && wide.svc_list.bottom() == lay.svc_list.bottom() - 19
+                        && top > wide.svc_list.bottom()
+                        && bottom < start.y
+                        && right < wide.inner.right(),
+                    "{i:?}: the check box takes the line between the list ending at {} and the \
+                     buttons at {start:?}, its ink {top}..={bottom} and to x {right}",
+                    wide.svc_list.bottom()
+                );
+            }
+        }
+    }
+}
+
+/// Status texts lengthened a letter at a time stand in for a longer translation, up to the
+/// first that no longer fits beside the count and CPU panels' widest widths.
+#[test]
+fn the_status_panels_hold_their_text_at_the_least_size_in_every_interface() {
+    use reprisekit::controls::statusbar;
+    reprisekit::pins::fonts();
+    for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
+        let mut ctx = themed_ctx(reprisekit::interfaces::theme_for(i)).with_size(pages::MIN);
+        let mut t = loaded(&mut ctx);
+        open(&mut t, &mut ctx, Page::Services);
+        let (px, u) = (ctx.theme.fonts.size_px, ctx.theme.text);
+        let r = Rect::new(0, 0, pages::MIN.0, statusbar::HEIGHT);
+        let english = pages::status_bar(&t, &ctx);
+        assert!(
+            english.panels[0].width >= 110 && english.panels[1].width >= 110,
+            "{i:?}: English keeps the count and CPU panels' widest widths: {:?}",
+            english.panels
+        );
+        let narrowed = (0..60).find_map(|n| {
+            let longer = |s: &str| format!("{s} {}", "x".repeat(n));
+            let shown = ["Your processes: 312", "CPU Usage: 7%", "Memory: 42%"].map(longer);
+            let widest = [
+                vec![
+                    longer("Your processes: 9999"),
+                    longer("All processes: 9999"),
+                ],
+                vec![longer("CPU Usage: 100%")],
+            ];
+            let wide = statusbar::fit_width(&ctx.text, &widest[1][0], px, 2, u);
+            let sb = pages::status_panels(shown, widest, &ctx);
+            (sb.panels[1].width < wide).then_some(sb)
+        });
+        let sb = narrowed.expect("a text long enough to narrow the panels");
+        for (panel, rect) in sb.panels.iter().zip(statusbar::layout(&sb, r, u)) {
+            let need = u.len(statusbar::fit_width(
+                &ctx.text,
+                &panel.text,
+                px,
+                panel.pad,
+                u,
+            ));
+            assert!(
+                need <= rect.width,
+                "{i:?}: {:?} needs {need} px of {rect:?}",
+                panel.text
+            );
+        }
+    }
+}
+
+/// Tab labels twice as long stand in for a longer translation.
+#[test]
+fn tabs_that_wrap_to_two_rows_push_the_page_under_their_lower_row_in_every_interface() {
+    reprisekit::pins::fonts();
+    for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
+        let mut ctx = themed_ctx(reprisekit::interfaces::theme_for(i)).with_size(pages::MIN);
+        let mut t = loaded(&mut ctx);
+        open(&mut t, &mut ctx, Page::Services);
+        let one_row = pages::layout(&t, &ctx);
+        for label in &mut t.tabs.labels {
+            *label = format!("{label} {label}");
+        }
+        let lay = pages::layout(&t, &ctx);
+        let rows: std::collections::BTreeSet<_> = lay.tabs.iter().map(|r| r.bottom()).collect();
+        let lowest = *rows.last().expect("tabs");
+        assert!(
+            rows.len() == 2
+                && lay.page.y == lowest
+                && lay.page.y == one_row.page.y + 18
+                && lay.page.bottom() == one_row.page.bottom(),
+            "{i:?}: the page at {:?} starts under the lower of the rows ending at {rows:?}",
+            lay.page
+        );
+        let top = lay.tabs.iter().map(|r| r.y).min().expect("tabs");
+        let upper = (0..lay.tabs.len())
+            .find(|&k| lay.tabs[k].y == top)
+            .expect("a tab on the upper row");
+        let at = lay.tabs[upper];
+        press_at(
+            &mut t,
+            &mut ctx,
+            (at.x + at.width / 2, at.y + at.height / 2),
+        );
+        let opened = pages::layout(&t, &ctx);
+        assert_eq!(
+            (t.tabs.open, opened.page.y),
+            (upper, lay.page.y),
+            "{i:?}: a press on the upper row opens its tab and the page stays put"
+        );
+        assert_eq!(
+            opened.tabs[upper].bottom(),
+            lowest,
+            "{i:?}: the open tab's row comes down to meet the page"
         );
     }
 }

@@ -45,14 +45,14 @@ const PAD: i32 = 7;
 const BUTTON_W: i32 = 75;
 const GAP: i32 = 6;
 /// The Services page's filter row above its list: the label's least width, the field's width
-/// and the least it narrows to on a narrow page, the gap before the failed-only check box, and
-/// the line that check box takes under the field when the row still does not fit.
+/// and the least it narrows to on a narrow page, and the gap before the failed-only check box.
 const FILTER_H: i32 = 21;
 const FILTER_LABEL_W: i32 = 40;
 const FILTER_W: i32 = 200;
 const FILTER_MIN_W: i32 = 120;
 const FILTER_CHECK_GAP: i32 = 12;
-const FILTER_CHECK_LINE: i32 = 19;
+/// The line a Services check box takes on its own when its row does not fit.
+const CHECK_LINE: i32 = 19;
 /// Where the Networking page's check boxes start along its bottom row.
 const NET_CHECKS: [i32; 3] = [0, 130, 260];
 
@@ -67,8 +67,10 @@ pub struct Layout {
     pub list_area: Rect,
     /// Where the Applications list sits, under its summary line.
     pub apps_list: Rect,
-    /// Where the Services list sits, under its filter row.
+    /// Where the Services list sits, between its filter row and its check box.
     pub svc_list: Rect,
+    pub filter: FilterRow,
+    pub system: SystemRow,
     /// The bottom row of buttons on the pages with a list.
     pub buttons_y: i32,
     pub inner: Rect,
@@ -78,6 +80,28 @@ pub struct Layout {
 }
 
 pub fn layout(t: &TaskMgr, ctx: &Ctx) -> Layout {
+    layout_with(t, ctx, &SvcLabels::shown())
+}
+
+/// The Services page's labels its rows are laid out from.
+pub struct SvcLabels {
+    pub filter: String,
+    pub failed: String,
+    pub system: String,
+}
+
+impl SvcLabels {
+    pub fn shown() -> SvcLabels {
+        SvcLabels {
+            filter: tr!("svc-filter"),
+            failed: tr!("svc-failed-only"),
+            system: tr!("system-services"),
+        }
+    }
+}
+
+/// [`layout`] with the Services rows measured from `svc`.
+pub(crate) fn layout_with(t: &TaskMgr, ctx: &Ctx, svc: &SvcLabels) -> Layout {
     let cm = ctx.theme.controls();
     let (w, h) = ctx.size;
     let px = ctx.theme.fonts.size_px;
@@ -97,7 +121,7 @@ pub fn layout(t: &TaskMgr, ctx: &Ctx) -> Layout {
         w - 2 * MARGIN,
         ctx.theme.text,
     );
-    let page_y = top + tab_h;
+    let page_y = tabs.iter().map(Rect::bottom).max().unwrap_or(top + tab_h);
     let page = Rect::new(
         MARGIN,
         page_y,
@@ -127,13 +151,16 @@ pub fn layout(t: &TaskMgr, ctx: &Ctx) -> Layout {
         )
     };
     let under_row = under(FILTER_H);
-    let filter = FilterRow::new(
-        ctx.theme.text.within_rect(inner),
-        &tr!("svc-filter"),
-        &tr!("svc-failed-only"),
-        ctx,
-    );
+    let (u, inner_100) = (ctx.theme.text, ctx.theme.text.within_rect(inner));
+    let filter = FilterRow::new(inner_100, &svc.filter, &svc.failed, ctx);
+    let system = SystemRow::new(inner_100, u.within(buttons_y), &svc.system, ctx);
     let svc_list = under(filter.height);
+    let svc_list = Rect::new(
+        svc_list.x,
+        svc_list.y,
+        svc_list.width,
+        (svc_list.height - u.len(system.lift)).max(1),
+    );
     let list = match t.page() {
         Page::Performance => None,
         Page::Applications => Some(under_row),
@@ -150,6 +177,8 @@ pub fn layout(t: &TaskMgr, ctx: &Ctx) -> Layout {
         list_area,
         apps_list: under_row,
         svc_list,
+        filter,
+        system,
         buttons_y,
         inner,
         perf,
@@ -157,12 +186,26 @@ pub fn layout(t: &TaskMgr, ctx: &Ctx) -> Layout {
     }
 }
 
+/// The 100% px advance of `s` without its access key marker.
+fn advance(ctx: &Ctx, s: &str) -> i32 {
+    let (shown, _) = reprisekit::text::split_mnemonic(s);
+    let px = ctx.theme.fonts.size_px;
+    ctx.theme
+        .text
+        .design(ctx.text.lang_of(s).measure(&shown, false, px))
+}
+
+/// The 100% px a check box labelled `label` takes from its box's left to its label's end.
+fn check_w(ctx: &Ctx, label: &str) -> i32 {
+    ctx.theme.look.controls_at_100().check_label + advance(ctx, label)
+}
+
 /// Where the Services filter row's label, field and failed-only check box sit at the top of
 /// `inner` (100% px). The label is [`FILTER_LABEL_W`] wide, or its text's advance and 2 px, so
 /// the field 2 px after it keeps the form's text gap clear of the text. When the check box's
-/// label would run past `inner`, the field narrows to [`FILTER_MIN_W`], and below that the check
-/// box takes its own line under the field.
-pub(crate) struct FilterRow {
+/// label would run past `inner`, the field narrows to [`FILTER_MIN_W`]; below that the check box
+/// takes its own line under the field, and the field its [`FILTER_W`] again, as `inner` allows.
+pub struct FilterRow {
     pub label_w: i32,
     pub field: Rect,
     pub check: (i32, i32),
@@ -172,14 +215,9 @@ pub(crate) struct FilterRow {
 
 impl FilterRow {
     pub fn new(inner: Rect, label: &str, check: &str, ctx: &Ctx) -> FilterRow {
-        let u = ctx.theme.text;
-        let advance = |s: &str| {
-            let (shown, _) = reprisekit::text::split_mnemonic(s);
-            u.design((ctx.text.lang_of(s)).measure(&shown, false, ctx.theme.fonts.size_px))
-        };
-        let label_w = FILTER_LABEL_W.max(advance(label) + 2);
+        let label_w = FILTER_LABEL_W.max(advance(ctx, label) + 2);
         let x = inner.x + label_w + 2;
-        let check_w = ctx.theme.look.controls_at_100().check_label + advance(check);
+        let check_w = check_w(ctx, check);
         let room = inner.right() - x - FILTER_CHECK_GAP - check_w;
         if room >= FILTER_MIN_W {
             let field = Rect::new(x, inner.y, FILTER_W.min(room), FILTER_H);
@@ -190,7 +228,8 @@ impl FilterRow {
                 height: FILTER_H,
             };
         }
-        let field = Rect::new(x, inner.y, FILTER_W.min(inner.right() - x), FILTER_H);
+        let field_w = FILTER_W.min(inner.right() - x).max(1);
+        let field = Rect::new(x, inner.y, field_w, FILTER_H);
         FilterRow {
             label_w,
             field,
@@ -198,7 +237,7 @@ impl FilterRow {
                 x.min(inner.right() - check_w).max(inner.x),
                 field.bottom() + 4,
             ),
-            height: FILTER_H + FILTER_CHECK_LINE,
+            height: FILTER_H + CHECK_LINE,
         }
     }
 
@@ -212,18 +251,35 @@ impl FilterRow {
     }
 }
 
-/// The Services filter row at the top of `inner` (100% px), laid out by [`FilterRow`].
-pub(crate) fn filter_row(
-    inner: Rect,
-    label: &str,
-    check: &str,
-    filter: &str,
-    ctx: &Ctx,
-) -> [Item; 3] {
-    FilterRow::new(inner, label, check, ctx).items(inner, label, check, filter)
+/// Where the Services page's system-services check box sits (100% px): beside the buttons at
+/// `by`, or, when its label would run into the Start button, on its own line above them.
+pub struct SystemRow {
+    pub check: (i32, i32),
+    /// How much higher the list ends for the check box's own line.
+    pub lift: i32,
 }
 
-fn build_form(t: &TaskMgr, lay: &Layout, ctx: &Ctx) -> Form {
+impl SystemRow {
+    pub fn new(inner: Rect, by: i32, label: &str, ctx: &Ctx) -> SystemRow {
+        if inner.x + check_w(ctx, label) + GAP <= svc_button_x(inner, 0) {
+            return SystemRow {
+                check: (inner.x, by + 5),
+                lift: 0,
+            };
+        }
+        SystemRow {
+            check: (inner.x, by - CHECK_LINE),
+            lift: CHECK_LINE,
+        }
+    }
+}
+
+/// The left of the Services page's `i`th button, Start, Stop and Restart along `inner`'s right.
+fn svc_button_x(inner: Rect, i: i32) -> i32 {
+    inner.right() - (3 - i) * BUTTON_W - (2 - i) * GAP
+}
+
+fn build_form(t: &TaskMgr, lay: &Layout) -> Form {
     let u = lay.text;
     let inner = u.within_rect(lay.inner);
     let by = u.within(lay.buttons_y);
@@ -279,13 +335,16 @@ fn build_form(t: &TaskMgr, lay: &Layout, ctx: &Ctx) -> Form {
         }
         Page::Services => {
             let button = |id, i: i32, label: &str| {
-                let x = inner.right() - (3 - i) * BUTTON_W - (2 - i) * GAP;
-                Item::button_at(id, x, by, BUTTON_W, label, true)
+                Item::button_at(id, svc_button_x(inner, i), by, BUTTON_W, label, true)
             };
-            let (label, check) = (tr!("svc-filter"), tr!("svc-failed-only"));
-            let mut items = Vec::from(filter_row(inner, &label, &check, &t.svc.filter, ctx));
+            let svc = SvcLabels::shown();
+            let filter = lay
+                .filter
+                .items(inner, &svc.filter, &svc.failed, &t.svc.filter);
+            let (x, y) = lay.system.check;
+            let mut items = Vec::from(filter);
             items.extend([
-                Item::check(SYSTEM, inner.x, by + 5, &tr!("system-services")),
+                Item::check(SYSTEM, x, y, &svc.system),
                 button(START, 0, &tr!("start")),
                 button(STOP, 1, &tr!("stop")),
                 button(RESTART, 2, &tr!("restart")),
@@ -345,7 +404,7 @@ pub fn follow_form(t: &mut TaskMgr, ctx: &Ctx) {
     }
     let key = (t.page(), ctx.size);
     if t.form_for != Some(key) || t.form_perf != lay.perf {
-        let mut f = build_form(t, &lay, ctx);
+        let mut f = build_form(t, &lay);
         f.carry(&t.form);
         t.form = f;
         t.form_for = Some(key);
@@ -411,55 +470,68 @@ const PROCESSES_W: i32 = 110;
 const CPU_W: i32 = 110;
 
 /// The panels under every page; the process count is the Processes page's rows, which the
-/// label says are the user's own or every user's. The count and CPU panels widen for their
-/// text at its widest (9999 processes, 100%) in `ctx`'s font.
+/// label says are the user's own or every user's.
 pub(crate) fn status_bar(t: &TaskMgr, ctx: &Ctx) -> StatusBar {
     let s = &t.snap;
     let pct = |used: u64, total: u64| (used * 100).checked_div(total).unwrap_or(0);
     let cpu = (t.cpu.latest().unwrap_or(0.0) * 100.0).round() as u64;
+    let processes =
+        |shown: &str, count: String| tr!("status-processes", shown = shown, count = count);
+    let shown = [
+        processes(
+            if t.all_users { "all" } else { "own" },
+            t.proc_rows.len().to_string(),
+        ),
+        tr!("status-cpu", percent = cpu.to_string()),
+        tr!(
+            "status-memory",
+            percent = pct(s.mem.used(), s.mem.total).to_string()
+        ),
+    ];
+    let widest = [
+        ["own", "all"]
+            .map(|shown| processes(shown, "9999".into()))
+            .into(),
+        vec![tr!("status-cpu", percent = "100")],
+    ];
+    status_panels(shown, widest, ctx)
+}
+
+/// The status bar showing `shown`, the process count, CPU and memory panels. The count and CPU
+/// panels widen for their text at its widest (`widest`) in `ctx`'s font; on a window too narrow
+/// for those widths and the memory text beside them, they take their shown text's width.
+pub(crate) fn status_panels(shown: [String; 3], widest: [Vec<String>; 2], ctx: &Ctx) -> StatusBar {
     let (px, u, pad) = (
         ctx.theme.fonts.size_px,
         ctx.theme.text,
         statusbar::EXPLORER_TEXT_PAD,
     );
-    let fit = |least: i32, widest: &[String]| {
-        (widest.iter())
+    let fit = |least: i32, texts: &[String]| {
+        (texts.iter())
             .map(|text| statusbar::fit_width(&ctx.text, text, px, pad, u))
             .fold(least, i32::max)
     };
-    let processes_w = fit(
-        PROCESSES_W,
-        &["own", "all"].map(|shown| tr!("status-processes", shown = shown, count = "9999")),
-    );
-    let cpu_w = fit(CPU_W, &[tr!("status-cpu", percent = "100")]);
-    let panel = |text: String, width: i32| Panel {
-        text,
-        width,
-        pad,
-        icon: None,
+    let bar = |processes_w: i32, cpu_w: i32| {
+        let widths = [processes_w, cpu_w, 0];
+        let panels = (shown.iter().zip(widths)).map(|(text, width)| Panel {
+            text: text.clone(),
+            width,
+            pad,
+            icon: None,
+        });
+        StatusBar {
+            panels: panels.collect(),
+            grip: true,
+            slider: None,
+        }
     };
-    StatusBar {
-        panels: vec![
-            panel(
-                tr!(
-                    "status-processes",
-                    shown = if t.all_users { "all" } else { "own" },
-                    count = t.proc_rows.len().to_string()
-                ),
-                processes_w,
-            ),
-            panel(tr!("status-cpu", percent = cpu.to_string()), cpu_w),
-            panel(
-                tr!(
-                    "status-memory",
-                    percent = pct(s.mem.used(), s.mem.total).to_string()
-                ),
-                0,
-            ),
-        ],
-        grip: true,
-        slider: None,
+    let wide = bar(fit(PROCESSES_W, &widest[0]), fit(CPU_W, &widest[1]));
+    let r = Rect::new(0, 0, ctx.size.0, statusbar::HEIGHT);
+    let memory_room = statusbar::layout(&wide, r, u).last().map_or(0, |m| m.width);
+    if memory_room >= u.len(fit(0, &shown[2..])) {
+        return wide;
     }
+    bar(fit(0, &shown[..1]), fit(0, &shown[1..2]))
 }
 
 pub fn draw(t: &mut TaskMgr, c: &mut Canvas, ctx: &Ctx) {
