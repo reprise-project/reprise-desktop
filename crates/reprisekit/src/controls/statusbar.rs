@@ -36,6 +36,8 @@ pub fn icon_px(u: TextUnits) -> i32 {
 }
 const GAP: i32 = 2;
 const GRIP: i32 = 16;
+/// How far the grip reaches in from the bar's right end over the last panel.
+pub const GRIP_ROOM: i32 = GRIP + 1;
 
 fn grip_rect(r: Rect) -> Rect {
     Rect::new(r.right() - GRIP - 1, r.y + GAP + 1, GRIP, GRIP)
@@ -100,7 +102,7 @@ fn slider_room(sb: &StatusBar, r: Rect, u: TextUnits) -> i32 {
     let Some(sl) = &sb.slider else {
         return 0;
     };
-    let grip = if sb.grip { GRIP + 1 } else { 0 };
+    let grip = if sb.grip { GRIP_ROOM } else { 0 };
     let room = GAP + u.len(sl.width) + GAP + grip;
     match fixed_width(sb, u) + room > r.width {
         true => 0,

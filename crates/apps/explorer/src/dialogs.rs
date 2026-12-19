@@ -1166,7 +1166,7 @@ impl Explorer {
                     Dialog::BatchRename(_) => u.size(reprisekit::controls::batchrename::CLIENT),
                     Dialog::NewShortcut(_) => u.size(reprisekit::controls::newshortcut::CLIENT),
                     Dialog::AddFavorite(_) => u.size(reprisekit::controls::namebox::CLIENT),
-                    Dialog::ChooseDetails(_) => u.size(crate::choosedetails::CLIENT),
+                    Dialog::ChooseDetails(p) => u.size(p.size()),
                     Dialog::Organize(_) => u.size(favorites::CLIENT),
                     Dialog::Connect(_) => u.size(reprisekit::controls::netconnect::CONNECT_CLIENT),
                     Dialog::Login(b) => u.size(reprisekit::controls::netconnect::login_client(

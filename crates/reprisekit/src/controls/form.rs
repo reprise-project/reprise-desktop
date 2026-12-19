@@ -59,6 +59,17 @@ pub const RADIO_ROW: i32 = 12;
 /// How far a dialog's button band ([`Form::band`]) starts above the top of its buttons.
 pub const BAND_ABOVE: i32 = 10;
 
+/// The 100% px a push button needs to show `label` whole as `text` sets it at `px`, `u` its
+/// growth over 100%: the wider of its ink and its advance, and a styled button's content
+/// margin each side.
+pub fn button_need(text: &crate::text::TextRenderer, label: &str, px: u32, u: TextUnits) -> i32 {
+    let (shown, _) = crate::text::split_mnemonic(label);
+    let w = text
+        .ink_width(&shown, false, px)
+        .max(text.measure(&shown, false, px));
+    u.design(w) + 2 * crate::controls::fit::BUTTON_PAD
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Control {
     /// One line of static text with its access key underlined; greyed

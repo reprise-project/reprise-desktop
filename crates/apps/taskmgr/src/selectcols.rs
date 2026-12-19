@@ -4,7 +4,7 @@
 //! the list opens on it.
 
 use repriseapp::headermenu::HeaderRow;
-use reprisekit::controls::columnpick::{self, ColumnPick, Row};
+use reprisekit::controls::columnpick::{ColumnPick, Row};
 use reprisekit::tr;
 
 use crate::Page;
@@ -14,8 +14,6 @@ use crate::netpage::Col as NetCol;
 use crate::svcpage::SvcCol;
 
 pub use reprisekit::controls::columnpick::{CANCEL, DOWN, LIST, OK, UP};
-
-pub const CLIENT: (i32, i32) = columnpick::client(false);
 
 /// A column of any page's list.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

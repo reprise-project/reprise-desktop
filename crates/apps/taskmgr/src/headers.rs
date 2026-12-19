@@ -122,7 +122,11 @@ impl TaskMgr {
             return Reply::none();
         };
         self.pick_for = page;
-        self.pick = Some(selectcols::pick(page, &shown));
+        let mut pick = selectcols::pick(page, &shown);
+        if let (Some(forms), Some(text)) = (&self.forms, &self.text) {
+            pick.fit_text(text, forms.fonts.size_px, forms.text);
+        }
+        self.pick = Some(pick);
         Reply::redraw_all()
     }
 

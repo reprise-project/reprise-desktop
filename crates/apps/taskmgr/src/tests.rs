@@ -852,7 +852,7 @@ fn select_columns_opens_on_the_processes_and_applications_pages() {
     let rows = t.pick.as_mut().unwrap().rows();
     assert_eq!(rows[0], (PickCol::Proc(ProcColumn::Name), true, None));
     assert!(rows.contains(&(PickCol::Proc(ProcColumn::CommandLine), false, None)));
-    let mut tree = Tree::window("Select Columns", selectcols::CLIENT);
+    let mut tree = Tree::window("Select Columns", t.pick.as_ref().unwrap().size());
     Extended::access(&mut t, PICK, &mut tree, &ctx);
     let option = reprisekit::access::accesskit::Role::ListBoxOption;
     let row = |label| tree.get(tree.find(option, label).unwrap()).unwrap();
@@ -2645,7 +2645,7 @@ fn a_services_list_whose_rows_came_after_the_window_sized_has_no_horizontal_bar(
         })
         .collect();
     list_services(&mut t, &mut ctx, rows, true);
-    let r = pages::layout(&t, &ctx).svc_list;
+    let r = pages::layout(&t, &ctx).svc().list;
     let lay = t.svc.list.layout(r, &ctx);
     assert!(lay.scrollbar.is_some(), "sixty services scroll");
     assert!(lay.hscroll.is_none(), "the columns fit beside the bar");
@@ -2703,7 +2703,7 @@ fn services_name_shows_a_long_unit_whole_where_the_list_has_room() {
         "Description keeps at least its own width: {wide:?}"
     );
     assert_eq!(wide[2..], narrow[2..], "the rest keep their widths");
-    let r = pages::layout(&t, &ctx).svc_list;
+    let r = pages::layout(&t, &ctx).svc().list;
     assert!(t.svc.list.layout(r, &ctx).hscroll.is_none());
     ctx.size = (640, 500);
     t.event(MAIN, Event::Resized, &mut ctx);
@@ -2756,7 +2756,7 @@ fn services_titles_of_a_longer_language_show_whole_sorted_or_not_in_every_interf
         for k in 0..t.svc.cols.len() {
             t.sort_services(k);
             pages::follow_form(&mut t, &ctx);
-            let lay = t.svc.list.layout(pages::layout(&t, &ctx).svc_list, &ctx);
+            let lay = t.svc.list.layout(pages::layout(&t, &ctx).svc().list, &ctx);
             let (p, px) = (ctx.theme.paint(), ctx.theme.fonts.size_px);
             let over = listview::header_overflows(&t.svc.list.view, &lay, &ctx.text, &p, px);
             assert!(
@@ -2809,8 +2809,10 @@ fn the_services_filter_label_holds_its_text_and_the_field_follows_it_in_every_in
 #[test]
 fn the_services_filter_row_stays_inside_the_page_at_the_least_size_in_every_interface() {
     reprisekit::pins::fonts();
-    for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
-        let mut ctx = themed_ctx(reprisekit::interfaces::theme_for(i)).with_size(pages::MIN);
+    let interfaces = [Interface::Classic, Interface::Blue, Interface::Glass];
+    for (i, size) in interfaces.into_iter().flat_map(|i| [(i, 100), (i, 150)]) {
+        let theme = reprisekit::interfaces::theme_for(i).with_text_size(size);
+        let mut ctx = themed_ctx(theme).with_size(pages::MIN);
         let mut t = loaded(&mut ctx);
         open(&mut t, &mut ctx, Page::Services);
         let lay = pages::layout(&t, &ctx);
@@ -2822,8 +2824,19 @@ fn the_services_filter_row_stays_inside_the_page_at_the_least_size_in_every_inte
             format!("{english} {english}"),
             format!("{english} {english} {english}"),
         ];
-        for (k, check) in longer.iter().enumerate() {
+        // Three times as long runs past the least size's page at 150% even on its own line.
+        let checks = if size == 100 {
+            &longer[..]
+        } else {
+            &longer[..2]
+        };
+        for (k, check) in checks.iter().enumerate() {
             let row = pages::FilterRow::new(inner, &label, check, &ctx);
+            let svc = pages::RowLabels {
+                failed: check.clone(),
+                ..pages::RowLabels::shown()
+            };
+            let list = pages::layout_with(&t, &ctx, Some(&svc)).svc().list;
             let f = Form::new(row.items(inner, &label, check, "").into());
             let mut c = Canvas::new(pages::MIN.0 as u32, pages::MIN.1 as u32);
             reprisekit::controls::form::draw(&mut c, &ctx.text, &p, &f, false, px);
@@ -2832,42 +2845,48 @@ fn the_services_filter_row_stays_inside_the_page_at_the_least_size_in_every_inte
                 .filter(|&(x, y)| c.get(x, y) >> 24 != 0);
             for (x, y) in inked {
                 assert!(
-                    inner.contains(x, y) && y < inner.y + row.height,
-                    "{i:?} {check:?}: ink at ({x}, {y}) inside the page's {inner:?} above the list"
+                    lay.inner.contains(x, y) && y < list.y,
+                    "{i:?} at {size}% {check:?}: ink at ({x}, {y}) inside the page's {:?} \
+                     above the list at {list:?}",
+                    lay.inner
                 );
             }
             let field = f.rect(pages::FILTER).expect("the filter field");
             let boxed = f.rect(pages::FAILED).expect("the failed-only check box");
             let one_line = boxed.y < field.bottom();
-            match k {
-                0 => assert!(
+            match (k, size) {
+                (0, 100) => assert!(
                     one_line && field.width == 200 && row.height == 21,
                     "{i:?}: English keeps its row, the field at {field:?}"
                 ),
-                1 => assert!(
+                (1, 100) => assert!(
                     one_line && (120..200).contains(&field.width),
                     "{i:?}: the field narrows to {field:?} and the check box stays beside it"
                 ),
-                _ => assert!(
+                (2, 100) => assert!(
                     !one_line && boxed.y > field.bottom() && field.width == 200,
                     "{i:?}: the check box at {boxed:?} takes its own line under {field:?}, \
                      which takes its whole 200 px again"
                 ),
+                _ => {}
             }
         }
-        let shown = lay.svc_list.y - lay.inner.y;
+        if size != 100 {
+            continue;
+        }
+        let shown = lay.svc().list.y - lay.inner.y;
         assert_eq!(
             shown, 27,
             "{i:?}: in English the list starts under the one-line row"
         );
-        let svc = pages::SvcLabels {
+        let svc = pages::RowLabels {
             failed: longer[2].clone(),
-            ..pages::SvcLabels::shown()
+            ..pages::RowLabels::shown()
         };
-        let wrapped = pages::layout_with(&t, &ctx, &svc).svc_list;
+        let wrapped = pages::layout_with(&t, &ctx, Some(&svc)).svc().list;
         assert_eq!(
-            (wrapped.y - lay.svc_list.y, wrapped.bottom()),
-            (19, lay.svc_list.bottom()),
+            (wrapped.y - lay.svc().list.y, wrapped.bottom()),
+            (19, lay.svc().list.bottom()),
             "{i:?}: the list starts a 19 px line lower under the wrapped row and ends where it did"
         );
     }
@@ -2884,15 +2903,15 @@ fn the_system_services_check_box_takes_a_line_above_the_buttons_when_they_would_
         let lay = pages::layout(&t, &ctx);
         let (p, px) = (ctx.theme.paint(), ctx.theme.fonts.size_px);
         let start = t.form.rect(pages::START).expect("the Start button");
-        let english = pages::SvcLabels::shown().system;
+        let english = pages::RowLabels::shown().system;
         let longer = format!("{english} {english}");
         for label in [&english, &longer] {
-            let svc = pages::SvcLabels {
+            let svc = pages::RowLabels {
                 system: label.clone(),
-                ..pages::SvcLabels::shown()
+                ..pages::RowLabels::shown()
             };
-            let wide = pages::layout_with(&t, &ctx, &svc);
-            let (x, y) = wide.system.check;
+            let wide = pages::layout_with(&t, &ctx, Some(&svc));
+            let (x, y) = wide.svc().system.check;
             let f = Form::new(vec![form::Item::check(pages::SYSTEM, x, y, label)]);
             let mut c = Canvas::new(pages::MIN.0 as u32, pages::MIN.1 as u32);
             reprisekit::controls::form::draw(&mut c, &ctx.text, &p, &f, false, px);
@@ -2910,8 +2929,8 @@ fn the_system_services_check_box_takes_a_line_above_the_buttons_when_they_would_
                 .fold((i32::MAX, 0), |(lo, hi), &(_, y)| (lo.min(y), hi.max(y)));
             if *label == english {
                 assert_eq!(
-                    ((x, y), wide.system.lift, wide.svc_list),
-                    ((lay.inner.x, start.y + 5), 0, lay.svc_list),
+                    ((x, y), wide.svc().system.lift, wide.svc().list),
+                    ((lay.inner.x, start.y + 5), 0, lay.svc().list),
                     "{i:?}: English keeps its check box beside the buttons"
                 );
                 assert!(
@@ -2920,14 +2939,14 @@ fn the_system_services_check_box_takes_a_line_above_the_buttons_when_they_would_
                 );
             } else {
                 assert!(
-                    wide.system.lift == 19
-                        && wide.svc_list.bottom() == lay.svc_list.bottom() - 19
-                        && top > wide.svc_list.bottom()
+                    wide.svc().system.lift == 19
+                        && wide.svc().list.bottom() == lay.svc().list.bottom() - 19
+                        && top > wide.svc().list.bottom()
                         && bottom < start.y
                         && right < wide.inner.right(),
                     "{i:?}: the check box takes the line between the list ending at {} and the \
                      buttons at {start:?}, its ink {top}..={bottom} and to x {right}",
-                    wide.svc_list.bottom()
+                    wide.svc().list.bottom()
                 );
             }
         }
@@ -2961,26 +2980,133 @@ fn the_status_panels_hold_their_text_at_the_least_size_in_every_interface() {
                     longer("All processes: 9999"),
                 ],
                 vec![longer("CPU Usage: 100%")],
+                vec![longer("Memory: 100%")],
             ];
-            let wide = statusbar::fit_width(&ctx.text, &widest[1][0], px, 2, u);
+            let pad = statusbar::EXPLORER_TEXT_PAD;
+            let wide = statusbar::fit_width(&ctx.text, &widest[1][0], px, pad, u);
             let sb = pages::status_panels(shown, widest, &ctx);
             (sb.panels[1].width < wide).then_some(sb)
         });
         let sb = narrowed.expect("a text long enough to narrow the panels");
-        for (panel, rect) in sb.panels.iter().zip(statusbar::layout(&sb, r, u)) {
+        let rects = statusbar::layout(&sb, r, u);
+        for (k, (panel, rect)) in sb.panels.iter().zip(&rects).enumerate() {
+            let grip = if k + 1 == rects.len() {
+                statusbar::GRIP_ROOM
+            } else {
+                0
+            };
             let need = u.len(statusbar::fit_width(
                 &ctx.text,
                 &panel.text,
                 px,
                 panel.pad,
                 u,
-            ));
+            )) + grip;
             assert!(
                 need <= rect.width,
                 "{i:?}: {:?} needs {need} px of {rect:?}",
                 panel.text
             );
         }
+    }
+}
+
+/// Labels five letters longer stand in for a longer translation.
+#[test]
+fn the_page_buttons_widen_for_their_labels_along_the_right_at_the_least_size_in_every_interface() {
+    reprisekit::pins::fonts();
+    for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
+        let ctx = themed_ctx(reprisekit::interfaces::theme_for(i)).with_size(pages::MIN);
+        let (p, px) = (ctx.theme.paint(), ctx.theme.fonts.size_px);
+        let inner = Rect::new(13, 40, 414, 280);
+        let english = [
+            (pages::END_PROCESS, 90, tr!("apps-end-process")),
+            (pages::END_TASK, 75, tr!("end-task")),
+            (pages::SWITCH_TO, 75, tr!("switch-to")),
+            (pages::NEW_TASK, 75, tr!("new-task")),
+        ];
+        let longer = english
+            .clone()
+            .map(|(id, least, label)| (id, least, format!("{label} xxxxx")));
+        for buttons in [english.clone(), longer] {
+            let f = Form::new(pages::button_row(&ctx, inner, 300, &buttons));
+            f.drawn_with(&p);
+            let over = f.overflows(&ctx.text, px);
+            assert!(over.is_empty(), "{i:?}: every label fits: {over:?}");
+            let rects: Vec<Rect> = buttons.iter().map(|b| f.rect(b.0).unwrap()).collect();
+            assert_eq!(
+                rects[3].right(),
+                inner.right(),
+                "{i:?}: the row ends at the right"
+            );
+            for pair in rects.windows(2) {
+                assert_eq!(pair[1].x - pair[0].right(), 6, "{i:?}: {pair:?} 6 px apart");
+            }
+            assert!(
+                rects[0].x > inner.x,
+                "{i:?}: the row stays inside {inner:?}"
+            );
+            if buttons[0].2 == english[0].2 {
+                let widths: Vec<i32> = rects.iter().map(|r| r.width).collect();
+                assert_eq!(widths, [90, 75, 75, 75], "{i:?}: English keeps its widths");
+            }
+        }
+    }
+}
+
+/// Labels twice as long stand in for a longer translation.
+#[test]
+fn the_networking_check_boxes_take_lines_above_the_buttons_when_their_labels_do_not_fit() {
+    reprisekit::pins::fonts();
+    for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
+        let mut ctx = themed_ctx(reprisekit::interfaces::theme_for(i));
+        let mut t = loaded(&mut ctx);
+        open(&mut t, &mut ctx, Page::Networking);
+        let (p, px) = (ctx.theme.paint(), ctx.theme.fonts.size_px);
+        let english = pages::RowLabels::shown();
+        for size in [pages::CLIENT, pages::MIN] {
+            ctx.size = size;
+            let lay = pages::layout(&t, &ctx);
+            let by = lay.buttons_y;
+            let at = lay.net().checks.at.map(|(x, y)| (x - lay.inner.x, y - by));
+            assert_eq!(
+                (at, lay.net().list),
+                ([(0, 5), (130, 5), (260, 5)], lay.list_area),
+                "{i:?} at {size:?}: English keeps its row"
+            );
+        }
+        let labels = pages::RowLabels {
+            net: english.net.clone().map(|l| format!("{l} {l}")),
+            ..pages::RowLabels::shown()
+        };
+        let lay = pages::layout_with(&t, &ctx, Some(&labels));
+        let net = lay.net();
+        let ids = [pages::HIDE_LISTENING, pages::HIDE_LOOPBACK, pages::GROUP];
+        let checks = (ids.into_iter().zip(net.checks.at.iter().zip(&labels.net)))
+            .map(|(id, (&(x, y), label))| form::Item::check(id, x, y, label));
+        let inner = lay.inner;
+        let page = form::Item::label_at("page", inner.x, inner.y, inner.width, "");
+        let f = Form::new(checks.chain([page]).collect());
+        f.drawn_with(&p);
+        let over = f.overflows(&ctx.text, px);
+        assert!(over.is_empty(), "{i:?}: every label fits: {over:?}");
+        let ys: std::collections::BTreeSet<i32> = net.checks.at.iter().map(|a| a.1).collect();
+        assert!(
+            ys.len() > 1,
+            "{i:?}: the check boxes wrap at {:?}",
+            net.checks.at
+        );
+        let lines = ys.len() as i32 - 1;
+        assert_eq!(
+            (net.checks.lift, net.list.bottom()),
+            (19 * lines, lay.list_area.bottom() - 19 * lines),
+            "{i:?}: the list ends a 19 px line higher for each line above the buttons"
+        );
+        let top = *ys.first().unwrap();
+        assert!(
+            top > net.list.bottom(),
+            "{i:?}: the top line under the list"
+        );
     }
 }
 
@@ -3037,7 +3163,7 @@ fn services_name_the_user_sized_keeps_its_width_through_rereads_and_resizes() {
     ctx.size = (1900, 1000);
     let (mut t, whole) = long_unit_mgr(&mut ctx);
     assert_eq!(svc_widths(&t)[0], whole);
-    let r = pages::layout(&t, &ctx).svc_list;
+    let r = pages::layout(&t, &ctx).svc().list;
     let l = t.svc.list.layout(r, &ctx);
     let (edge, y) = (
         l.header.x + l.col_w(&t.svc.list.view.columns[0]),
@@ -3154,7 +3280,7 @@ fn a_maximized_services_list_widens_description_only_as_far_as_its_widest_cell()
         [&first[..1], &first[2..]],
         "the rest keep their widths"
     );
-    let list = pages::layout(&t, &ctx).svc_list;
+    let list = pages::layout(&t, &ctx).svc().list;
     let used: i32 = wide.iter().map(|&w| ctx.theme.text.len(w)).sum();
     assert!(
         list.width - used >= 500,
@@ -3168,7 +3294,7 @@ fn a_maximized_services_list_gives_a_description_wider_than_the_room_all_of_it()
     let mut ctx = ctx();
     ctx.size = (1900, 1000);
     let (t, whole) = long_description_mgr(&mut ctx, 64);
-    let r = pages::layout(&t, &ctx).svc_list;
+    let r = pages::layout(&t, &ctx).svc().list;
     let lay = t.svc.list.layout(r, &ctx);
     let w = svc_widths(&t);
     assert!(w[1] < whole, "the description runs past the room: {w:?}");
@@ -3340,7 +3466,7 @@ fn the_pages_are_pinned_in_every_interface_at_1_and_2() {
         }
         t.act(Act::SelectColumns);
         let main = ctx.size;
-        ctx.size = ctx.forms().text.size(selectcols::CLIENT);
+        ctx.size = ctx.forms().text.size(t.pick.as_ref().unwrap().size());
         for d in [1, 2] {
             let (w, h) = ctx.size;
             let mut c = Canvas::with_scale(w as u32, h as u32, d);
@@ -3479,7 +3605,7 @@ fn render_pages() {
         t.draw(MAIN, &mut c, &ctx);
         reprisekit::raster::write_preview(&c, &format!("taskmgr-{i:?}-services-min.png"));
         t.act(Act::SelectColumns);
-        ctx.size = ctx.forms().text.size(selectcols::CLIENT);
+        ctx.size = ctx.forms().text.size(t.pick.as_ref().unwrap().size());
         let (w, h) = ctx.size;
         for d in [1, 2] {
             let mut c = Canvas::with_scale(w as u32, h as u32, d);
