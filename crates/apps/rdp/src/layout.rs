@@ -68,13 +68,18 @@ impl Layout {
         Layout::paired(screens, client, Pairing::ByPlace)
     }
 
-    /// Whole without usable client monitors or with one, Paired when every screen gets a
-    /// monitor, else Scaled; a Whole box past [`DESKTOP_SIDES`] is Scaled to fit.
+    #[cfg(test)]
     pub fn paired(screens: &[ScreenRect], client: &[Monitor], pairing: Pairing) -> Layout {
+        Layout::onto(screens, client, pairing, false)
+    }
+
+    /// Whole without usable client monitors or with one (unless `fixed`), Paired when every
+    /// screen gets a monitor, else Scaled; a Whole box past [`DESKTOP_SIDES`] is Scaled to fit.
+    fn onto(screens: &[ScreenRect], client: &[Monitor], pairing: Pairing, fixed: bool) -> Layout {
         let order = order(screens);
         let pixels = screens.iter().map(|s| s.pixels).collect();
         let whole = whole(screens, &order);
-        let Some((desktop, moved)) = of_client(client).ok().flatten() else {
+        let Some((desktop, moved)) = of_client(client, fixed).ok().flatten() else {
             if whole.size.0.max(whole.size.1) <= u32::from(*DESKTOP_SIDES.end()) {
                 return Layout::bitmaps(screens);
             }
@@ -319,7 +324,10 @@ fn whole(screens: &[ScreenRect], order: &[usize]) -> Whole {
 
 /// The desktop `client`'s monitors span when they give Paired or Scaled, whatever the screens.
 pub fn client_desktop(client: &[Monitor]) -> Option<(u16, u16)> {
-    of_client(client).ok().flatten().map(|(desktop, _)| desktop)
+    of_client(client, false)
+        .ok()
+        .flatten()
+        .map(|(desktop, _)| desktop)
 }
 
 /// A connection's shared screens and its client's monitors, and the layout they give now.
@@ -331,6 +339,8 @@ pub struct Desk {
     pairing: Pairing,
     /// The client is sent bitmaps: [`Layout::bitmaps`] from then on.
     bitmaps: bool,
+    /// The client's desktop keeps its size: its one monitor is fitted to as well.
+    fixed: bool,
     layout: Layout,
 }
 
@@ -340,20 +350,31 @@ pub type SharedDesk = Arc<Mutex<Desk>>;
 impl Desk {
     /// Logs why when `client`'s monitors cannot be used.
     pub fn new(screens: Vec<ScreenRect>, client: &[Monitor], pairing: Pairing) -> Desk {
-        let client = kept(client);
-        let layout = Layout::paired(&screens, &client, pairing);
+        Desk::on(screens, client, pairing, false)
+    }
+
+    /// A desk whose client keeps its desktop, the screens fitted into `client`'s monitors even
+    /// when it has one: a lock-mode viewer that does not own the screens.
+    pub fn fixed(screens: Vec<ScreenRect>, client: &[Monitor], pairing: Pairing) -> Desk {
+        Desk::on(screens, client, pairing, true)
+    }
+
+    fn on(screens: Vec<ScreenRect>, client: &[Monitor], pairing: Pairing, fixed: bool) -> Desk {
+        let client = kept(client, fixed);
+        let layout = Layout::onto(&screens, &client, pairing, fixed);
         Desk {
             screens,
             client,
             pairing,
             bitmaps: false,
+            fixed,
             layout,
         }
     }
 
     /// The client's monitors are `client` now; true if the layout changed.
     pub fn set_client(&mut self, client: &[Monitor]) -> bool {
-        self.client = kept(client);
+        self.client = kept(client, self.fixed);
         self.relayout()
     }
 
@@ -387,7 +408,7 @@ impl Desk {
     fn relayout(&mut self) -> bool {
         let layout = match self.bitmaps {
             true => Layout::bitmaps(&self.screens),
-            false => Layout::paired(&self.screens, &self.client, self.pairing),
+            false => Layout::onto(&self.screens, &self.client, self.pairing, self.fixed),
         };
         let changed = layout != self.layout;
         self.layout = layout;
@@ -396,8 +417,8 @@ impl Desk {
 }
 
 /// `client`, or none when they cannot be used, logging why.
-fn kept(client: &[Monitor]) -> Vec<Monitor> {
-    match of_client(client) {
+fn kept(client: &[Monitor], fixed: bool) -> Vec<Monitor> {
+    match of_client(client, fixed) {
         Ok(Some(_)) => client.to_vec(),
         Ok(None) => Vec::new(),
         Err(why) => {
@@ -410,10 +431,11 @@ fn kept(client: &[Monitor]) -> Vec<Monitor> {
 /// A client's desktop size and its monitors moved so their box starts at (0, 0).
 type ClientDesktop = ((u16, u16), Vec<Monitor>);
 
-/// [`usable`] for two or more client monitors; fewer give Whole.
-fn of_client(client: &[Monitor]) -> Result<Option<ClientDesktop>, &'static str> {
+/// [`usable`] for two or more client monitors, or one when `fixed`; fewer give Whole.
+fn of_client(client: &[Monitor], fixed: bool) -> Result<Option<ClientDesktop>, &'static str> {
     match client.len() {
-        0 | 1 => Ok(None),
+        0 => Ok(None),
+        1 if !fixed => Ok(None),
         _ => usable(client).map(Some),
     }
 }
@@ -486,7 +508,7 @@ fn fit(pixels: (u32, u32), m: &Monitor) -> Rect16 {
 }
 
 /// The one primary monitor ResetGraphics lists for a Whole desktop.
-fn primary((w, h): (u16, u16)) -> Monitor {
+pub fn primary((w, h): (u16, u16)) -> Monitor {
     Monitor {
         left: 0,
         top: 0,
@@ -769,6 +791,40 @@ mod tests {
             "screen 1 fills the monitor left of it 1:1"
         );
         assert_eq!(layout.to_screen((300, 600)), Some((1, (300, 600))));
+    }
+
+    #[test]
+    fn a_fixed_desk_fits_the_screens_into_its_one_monitor_and_follows_a_new_one() {
+        let one = [monitor(0, 0, 1279, 799, true)];
+        let mut desk = Desk::fixed(vec![screen(0, 0, 1920, 1080)], &one, Pairing::InOrder);
+        assert_eq!(desk.layout().kind, Kind::Paired);
+        assert_eq!(desk.layout().desktop, (1280, 800));
+        assert_eq!(desk.layout().target(0), Some(rect(0, 40, 1280, 720)));
+        assert_eq!(
+            Desk::new(vec![screen(0, 0, 1920, 1080)], &one, Pairing::InOrder)
+                .layout()
+                .kind,
+            Kind::Whole,
+            "an unfixed desk with one monitor follows the screens"
+        );
+        assert!(desk.set_client(&[monitor(0, 0, 1599, 899, true)]));
+        assert_eq!(desk.layout().desktop, (1600, 900));
+        assert_eq!(desk.layout().target(0), Some(rect(0, 0, 1600, 900)));
+        assert!(desk.whole());
+        assert_eq!(desk.layout().kind, Kind::Whole, "bitmaps stay unscaled");
+        assert_eq!(desk.layout().desktop, (1920, 1080));
+    }
+
+    #[test]
+    fn a_fixed_desk_scales_two_screens_into_its_one_monitor() {
+        let desk = Desk::fixed(
+            vec![screen(0, 0, 1920, 1080), screen(1920, 0, 1920, 1080)],
+            &[monitor(0, 0, 1279, 799, true)],
+            Pairing::InOrder,
+        );
+        assert_eq!(desk.layout().kind, Kind::Scaled);
+        assert_eq!(desk.layout().desktop, (1280, 800));
+        assert_eq!(desk.layout().target(1), Some(rect(640, 220, 640, 360)));
     }
 
     #[test]

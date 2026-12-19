@@ -15,7 +15,7 @@ use crate::encode::probe::Backend;
 use crate::encode::{Codec, Done, Encoded, Encoder, Job, Switch, Worker};
 use crate::gfx::{Gfx, Prepared, Video};
 use crate::input::{self, Feed, SharedMoves};
-use crate::layout::{Desk, Kind, Pairing, ScreenRect};
+use crate::layout::{self, Desk, Kind, Pairing, ScreenRect};
 use crate::listen::{Ending, Shown};
 use crate::portal::{self, Grant};
 use crate::stream::{self, CursorImage, DRM_FORMAT_MOD_LINEAR, Frame, Offer, SizeChange};
@@ -236,17 +236,13 @@ impl Display {
     }
 
     /// The offer to a client whose monitors span no desktop: the size it asked for in lock mode,
-    /// whose screens are made at that size, else the size last told.
+    /// where its owner's screens are made at that size and another viewer's are fitted into it,
+    /// else the size last told.
     pub fn offer_whole(&self) -> impl Fn(DesktopSize) -> DesktopSize + Send + 'static {
-        let (told, console, replaces, kept) = (
-            self.told.clone(),
-            self.console.clone(),
-            self.ending.replaces(),
-            self.asked.clone(),
-        );
+        let (told, console, kept) = (self.told.clone(), self.console.clone(), self.asked.clone());
         move |asked| {
             *kept.lock().unwrap() = Some(asked);
-            match console.would_own(replaces) {
+            match console.would_lock() {
                 true => {
                     told.offered(asked);
                     asked
@@ -257,12 +253,11 @@ impl Display {
     }
 
     /// Joins the console's run once, or keeps the place its login took over; true when it locks
-    /// the console. The run's owner publishes the client's monitors and Display Control layouts.
+    /// the console. The run's owner publishes the client's monitors and Display Control layouts;
+    /// any viewer's picture follows its own.
     fn join(&mut self) -> bool {
         if self.joined.is_none() {
-            let asked = *self.asked.lock().unwrap();
-            let size = (asked.or(self.client_size)).unwrap_or_else(|| self.told.get());
-            let monitors = self.client.console_layout(size);
+            let monitors = self.client.console_layout(self.asked_size());
             let joined = match self.ending.taken_over() {
                 Some(place) => {
                     place.take_layout(monitors);
@@ -281,6 +276,26 @@ impl Display {
             self.joined = Some(joined);
         }
         self.joined.as_ref().is_some_and(Joined::lock)
+    }
+
+    /// The size the client asked for, else the size it confirmed, else the size last told.
+    fn asked_size(&self) -> DesktopSize {
+        let asked = *self.asked.lock().unwrap();
+        (asked.or(self.client_size)).unwrap_or_else(|| self.told.get())
+    }
+
+    /// The screens' place on a client that sees them while another owns them: fitted into the
+    /// monitors it sent, else into one at the size it asked for.
+    fn viewed(&self, screens: Vec<ScreenRect>, pairing: Pairing) -> Desk {
+        let sent = self.client.monitors();
+        let monitors = match layout::usable(&sent) {
+            Ok(_) => sent,
+            Err(_) => {
+                let size = self.asked_size();
+                vec![layout::primary((size.width, size.height))]
+            }
+        };
+        Desk::fixed(screens, &monitors, pairing)
     }
 }
 
@@ -498,7 +513,12 @@ impl RdpServerDisplay for Display {
                 ending: self.ending.clone(),
             };
             let (mut session, lives) = sharing.start(grant)?;
-            let joint = Joint::new(Desk::new(screens, &self.client.monitors(), pairing));
+            let viewer = lock_mode && !self.joined.as_ref().is_some_and(Joined::owns);
+            let desk = match viewer {
+                true => self.viewed(screens, pairing),
+                false => Desk::new(screens, &self.client.monitors(), pairing),
+            };
+            let joint = Joint::new(desk);
             *self.published_to.lock().unwrap() = Some(joint.clone());
             let (grants, grants_rx) = watch::channel(session.grant.clone());
             if let Some(feed) = self.input.take() {

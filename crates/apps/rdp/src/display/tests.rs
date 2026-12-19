@@ -388,7 +388,8 @@ async fn a_lock_mode_client_gets_the_size_it_asks_for_and_its_screen_is_made_at_
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_later_lock_mode_client_gets_the_screens_at_its_size_once_the_first_leaves() {
+async fn a_later_lock_mode_client_sees_the_screens_fitted_into_its_size_and_gets_them_once_the_first_leaves()
+ {
     let (console, _config, status) = console::tests::configured(LaptopScreen::Lock, false);
     let mut first = on_console(crate::client::connected(vec![]), console.clone());
     let big = DesktopSize {
@@ -402,12 +403,23 @@ async fn a_later_lock_mode_client_gets_the_screens_at_its_size_once_the_first_le
         width: 1280,
         height: 800,
     };
-    let (offered, _) = offered_and_confirmed(&mut later, small).await;
-    assert_ne!(
-        offered, small,
-        "a later client is offered the screens as they are"
+    assert_eq!(
+        offered_and_confirmed(&mut later, small).await,
+        (small, small),
+        "a later client is told its own size"
     );
     assert!(later.join(), "it joins the run in lock mode");
+    let screens = vec![ScreenRect {
+        position: (0, 0),
+        logical: (1920, 1080),
+        pixels: (1920, 1080),
+    }];
+    let viewed = later.viewed(screens, Pairing::InOrder);
+    assert_eq!(
+        (viewed.layout().kind, viewed.layout().desktop),
+        (Kind::Paired, (1280, 800)),
+        "it sees the first client's screen fitted into its own size"
+    );
     let published = || status.borrow().console_layout.clone();
     assert_eq!(
         published(),
