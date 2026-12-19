@@ -2227,6 +2227,32 @@ fn magnifier_is_reprises_magnifying_glass_in_any_theme() {
     draws_own_sizes(MAGNIFIER_ICON, crate::art::icons::MAGNIFIER);
 }
 
+/// A PDF wears Reprise's labelled page unless the theme has an application-pdf of its own that is
+/// not the generic document's file.
+#[test]
+fn a_pdf_is_the_themes_own_else_reprises_labelled_page() {
+    use crate::art::icons::{PDF_16, PDF_32};
+    let root = fixture("test", INDEX, &[]);
+    let dir = root.join("test/16x16/apps");
+    fs::create_dir_all(&dir).unwrap();
+    write_png(&dir.join("x-office-document.png"), 1, 1, &[0, 0, 255, 255]);
+    let cache = || IconCache::new(IconTheme::load("test", std::slice::from_ref(&root)));
+    let mut c = cache();
+    assert!(c.has("application-pdf"));
+    assert_eq!(c.get("application-pdf", 16), Some(PDF_16.canvas()));
+    assert_eq!(c.get("application-pdf", 32), Some(PDF_32.canvas()));
+    std::os::unix::fs::symlink("x-office-document.png", dir.join("application-pdf.png")).unwrap();
+    assert_eq!(
+        cache().get("application-pdf", 16),
+        Some(PDF_16.canvas()),
+        "a link to the generic document"
+    );
+    fs::remove_file(dir.join("application-pdf.png")).unwrap();
+    write_png(&dir.join("application-pdf.png"), 1, 1, &[255, 0, 0, 255]);
+    let theirs = cache().get("application-pdf", 16).unwrap();
+    assert_eq!(theirs.get(0, 0), 0xFFFF_0000, "the theme's own");
+}
+
 /// A text file wears Reprise's lined page unless the configured theme has a text-plain (or the
 /// legacy gnome-mime-text-plain) of its own: one that is the generic document (through any
 /// chain of links, or a copy), or one only a fallback theme carries, does not count.

@@ -264,6 +264,14 @@ icons! {
     TEXT_48 = "text-plain-48.png";
     /// The text document at 256x256, for slots past the 48's whole pixels ([`page`]).
     TEXT_256 = "text-plain-256.png";
+    /// A PDF document: the dog-eared page with a red label under its lines, 16x16.
+    PDF_16 = "application-pdf-16.png";
+    /// The PDF document at 32x32, its label lettered PDF.
+    PDF_32 = "application-pdf-32.png";
+    /// The PDF document at 48x48.
+    PDF_48 = "application-pdf-48.png";
+    /// The PDF document at 256x256, for slots past the 48's whole pixels ([`pdf_page`]).
+    PDF_256 = "application-pdf-256.png";
     /// A desk microphone: a grilled capsule in a yoke on a stem and a round foot, 32x32.
     MICROPHONE = "microphone.png";
     /// A closed folder: the olive back with its tab behind the yellow front, 16x16.
@@ -310,6 +318,8 @@ icons! {
 
 /// The text document's drawings, smallest first, for [`sized`].
 pub static TEXT: &[&Icon] = &[&TEXT_16, &TEXT_32, &TEXT_48];
+/// The PDF document's drawings, smallest first, for [`sized`].
+pub static PDF: &[&Icon] = &[&PDF_16, &PDF_32, &PDF_48];
 /// The Run picture's drawings, smallest first, for [`sized`].
 pub static RUN: &[&Icon] = &[&RUN_32, &RUN_64];
 /// The Show Desktop picture's drawings, smallest first, for [`sized`].
@@ -341,6 +351,11 @@ pub fn sized(set: &[&'static Icon], dpx: i32) -> Canvas {
 /// slot where [`sized`] would resample the 48 up (Thumbnails' tile) takes [`TEXT_256`] resampled.
 pub fn page(dpx: i32) -> Canvas {
     drawn(TEXT, dpx, false, Some(&TEXT_256))
+}
+
+/// The PDF document for a slot `dpx` device px square, as [`page`] draws the text document.
+pub fn pdf_page(dpx: i32) -> Canvas {
+    drawn(PDF, dpx, false, Some(&PDF_256))
 }
 
 /// [`sized`] for a picture whose drawings leave a gap: a fill under 3/4 of the slot takes the
@@ -416,6 +431,9 @@ mod tests {
             out.push((format!("text 32 at {s}"), TEXT_32.canvas_at(s)));
             out.push((format!("text 48 at {s}"), TEXT_48.canvas_at(s)));
             out.push((format!("text 256 at {s}"), TEXT_256.canvas_at(s)));
+            for (px, icon) in [(16, &PDF_16), (32, &PDF_32), (48, &PDF_48), (256, &PDF_256)] {
+                out.push((format!("pdf {px} at {s}"), icon.canvas_at(s)));
+            }
             for icon in [
                 &MICROPHONE,
                 &FOLDER_16,
