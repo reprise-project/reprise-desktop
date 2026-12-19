@@ -1,26 +1,26 @@
-tile @1 41dc785c9ddbf259
-tile @2 5ee815f4d0360bc4
-tile hot @1 897fbb1b4d389481
-tile hot @2 0fc8f897bee90614
-arrow hot @1 7821721d34562d01
-arrow hot @2 dab658dea5538c9e
-typed @1 825e1784bbed3653
-typed @2 2caeb93d1ab7d678
-tiles @1 438e8404b87e6940
-tiles @2 6f0f7f88256bcd20
-message @1 751fb857888eee85
-message @2 77e7067d240203e4
-busy @1 b775174ee7663857
-busy @2 7f1cd19de88396a6
-power hot @1 304646bfeb58c5de
-power hot @2 62a2877c0aa21167
-admin shut down @1 b41a016e70ba869b
-admin shut down @2 4a4429bd1e4811ff
-admin restart filled @1 34273be4a5021873
-admin restart filled @2 cebfc35879b2855c
-shutting down @1 6547576e27e1db67
-shutting down @2 f285a34099ec90bd
-remote note @1 8aba411fab696491
-remote note @2 eb90d3a1f6fd06a8
-tile after ok @1 41dc785c9ddbf259
-tile after ok @2 5ee815f4d0360bc4
+tile @1 6b0f2c777182098c
+tile @2 0d07463fe2f1e74f
+tile hot @1 676bfadbd030f4e4
+tile hot @2 83928be3c31d0f7f
+arrow hot @1 4f5f39228f4af9f0
+arrow hot @2 bbea858e57fb0cb5
+typed @1 60e6f3b848a13deb
+typed @2 659ea2e995f0eb64
+tiles @1 6bbf05ac359c7584
+tiles @2 74928e8018dc5b75
+message @1 1758d54207d5bb10
+message @2 e3ae6552df12900f
+busy @1 2c465431a11dc1f2
+busy @2 a86ce46fe1296347
+power hot @1 38389645ecab8997
+power hot @2 f9edc7e3a753114c
+admin shut down @1 0fb377e6de1d7daa
+admin shut down @2 3c9dd2f499c3a104
+admin restart filled @1 184d55587209d3c8
+admin restart filled @2 68fcbf67b83e44f0
+shutting down @1 38e0685bd8b8bef2
+shutting down @2 5adf214084f38e12
+remote note @1 bd26ea09a255953a
+remote note @2 f0d0fcc2017b8492
+tile after ok @1 6b0f2c777182098c
+tile after ok @2 0d07463fe2f1e74f

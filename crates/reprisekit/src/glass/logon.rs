@@ -80,9 +80,11 @@ const LIFT: i32 = 24;
 const MEDIA_GAP: i32 = 16;
 /// The wordmark beside the mark: the product's name, never translated.
 const WORD: &str = "Reprise";
-/// The dark glow under white text on the wallpaper: its reach and its peak alpha.
-const HALO: i32 = 3;
-const HALO_ALPHA: f64 = 150.0;
+/// The dark glow under white text on the wallpaper: its reach, its strength over the blurred ink
+/// and its peak alpha, dark enough that thin text reads on a pale wallpaper.
+const HALO: i32 = 4;
+const HALO_GAIN: f64 = 4.0;
+const HALO_ALPHA: f64 = 200.0;
 const HALO_INK: Color = Color::rgb(0x00, 0x00, 0x00);
 /// The white glow round a lit picture frame: its reach and its alpha at the frame.
 const GLOW: i32 = 8;
@@ -1612,7 +1614,7 @@ fn halo_and_ink(c: &mut Canvas, area: Rect, cov: &[u8], ink: Ink, level: Contras
         let reach = (HALO * s / 2).max(1) as usize;
         let halo: Vec<u8> = blur(&blur(cov, w, h, reach), w, h, reach)
             .iter()
-            .map(|&v| (2.0 * f64::from(v) * HALO_ALPHA / 255.0).min(HALO_ALPHA) as u8)
+            .map(|&v| (HALO_GAIN * f64::from(v) * HALO_ALPHA / 255.0).min(HALO_ALPHA) as u8)
             .collect();
         c.blit_mask(area.x, area.y, w, h, &halo, HALO_INK, true, all);
     }
