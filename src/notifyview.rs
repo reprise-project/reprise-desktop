@@ -43,6 +43,7 @@ use crate::theme::Color;
 use crate::tray::notify::{DEFAULT_ACTION, INLINE_REPLY, Picture, Urgency};
 use crate::tray::{Notification, TrayCommand};
 
+pub use clock::input;
 use clock::{Clock, reply_idle_ms, restart};
 use layout::{Drawn, Painted, sheet_tint};
 use motion::{Motion, destroy, drop_leaving, leave};
@@ -202,6 +203,9 @@ pub struct NotifyView {
     /// The latest balloon of each kind that keeps its entries, which the next one replaces.
     own_shown: Vec<(Own, u32)>,
     timer: Option<RegistrationToken>,
+    /// The user's last input while a balloon with buttons showed ([`clock::input`]).
+    last_input: Option<Instant>,
+    input_timer: Option<RegistrationToken>,
     age_timer: Option<RegistrationToken>,
     /// Wakes at each minute boundary while `[notifications] quiet_hours` is set.
     minute_timer: Option<RegistrationToken>,

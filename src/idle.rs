@@ -361,7 +361,8 @@ fn dark(state: &State) -> bool {
 }
 
 /// Called from every input path before the input is handled: lifts the blank and the dim, powers
-/// the outputs back on, restarts the countdown, and tells `wake` whether it lifted the dark. In
+/// the outputs back on, runs the clocks of balloons with buttons, restarts the countdown, and
+/// tells `wake` whether it lifted the dark. In
 /// lock mode the computer's own input restarts only the Console side's clock, and the rest wakes
 /// only the Remote outputs.
 pub fn notify_activity(state: &mut State) {
@@ -371,6 +372,7 @@ pub fn notify_activity(state: &mut State) {
         return;
     }
     notify_clients(state);
+    crate::notifyview::input(state);
     restart(state);
 }
 
