@@ -327,6 +327,14 @@ impl Explorer {
                 free = window::short_size(free)
             );
         }
+        if chosen.is_empty()
+            && !self.items.is_empty()
+            && self.search.shown().is_none()
+            && !self.narrow.applied.is_empty()
+            && crate::search::Search::searches(&self.place)
+        {
+            self.status.panels[0].text = tr!("status-narrowed", objects = self.items.len());
+        }
         if self.unread.is_some() {
             self.status.panels[0].text.clear();
         }

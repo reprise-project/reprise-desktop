@@ -493,6 +493,12 @@ status-panels-objects =
         [one] { NUMBER($objects, useGrouping: "false") } object
        *[other] { NUMBER($objects, useGrouping: "false") } objects
     }
+# The count while typing in the Search field narrows the folder; Enter searches the subfolders too.
+status-narrowed =
+    { $objects ->
+        [one] { NUMBER($objects, useGrouping: "false") } object in this folder; press Enter to search its subfolders too
+       *[other] { NUMBER($objects, useGrouping: "false") } objects in this folder; press Enter to search its subfolders too
+    }
 status-objects-free =
     { $objects ->
         [one] { NUMBER($objects, useGrouping: "false") } object (Disk free space: { $free })
