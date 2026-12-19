@@ -1433,7 +1433,7 @@ action = "terminal"
 #separator = true
 #[[startmenu.items]]           # network-connections
 #label = "&Network Connections"
-#icon = "network-workgroup"
+#icon = "preferences-system-network"
 #command = "reprise-network"
 #tip = "Displays existing network connections on this computer and helps you create new ones"
 #[[startmenu.items]]           # printers

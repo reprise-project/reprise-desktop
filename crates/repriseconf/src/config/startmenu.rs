@@ -85,7 +85,7 @@ pub fn default_startmenu_entries() -> Vec<FileMenuEntry> {
                     command(
                         "network-connections",
                         "&Network Connections",
-                        "network-workgroup",
+                        "preferences-system-network",
                         "reprise-network",
                     ),
                     "Displays existing network connections on this computer and helps you \
