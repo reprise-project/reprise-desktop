@@ -1,5 +1,5 @@
-//! The Glass Start menu's pinned programs and recent launches (desktop file ids),
-//! persisted in `state.toml`.
+//! The Start panel's pinned programs and recent launches (desktop file ids),
+//! persisted in `state.toml`. The default web browser is pinned first until the user unpins it.
 
 use reprisefs::apps::{AppEntry, DesktopId};
 use std::collections::HashMap;
@@ -10,11 +10,15 @@ pub const HISTORY: usize = 100;
 pub struct Launches {
     pub pins: Vec<DesktopId>,
     pub recent: Vec<DesktopId>,
+    /// The default web browser, which the host sets before it lists the pins.
+    pub browser: Option<DesktopId>,
+    /// The user unpinned the default browser: it shows only as one of `pins`.
+    pub browser_unpinned: bool,
 }
 
 impl Launches {
     /// The lists `state.toml` holds; a name no desktop file can have is dropped.
-    pub fn from_saved(pins: &[String], recent: &[String]) -> Launches {
+    pub fn from_saved(pins: &[String], recent: &[String], browser_unpinned: bool) -> Launches {
         let ids = |v: &[String]| {
             v.iter()
                 .filter_map(|s| DesktopId::from_file_name(s))
@@ -23,7 +27,16 @@ impl Launches {
         Launches {
             pins: ids(pins),
             recent: ids(recent),
+            browser: None,
+            browser_unpinned,
         }
+    }
+
+    /// The pins in their order: the default browser first, unless unpinned or among `pins`.
+    fn shown_pins(&self) -> impl Iterator<Item = &DesktopId> {
+        let browser =
+            (self.browser.as_ref()).filter(|b| !self.browser_unpinned && !self.pins.contains(b));
+        browser.into_iter().chain(&self.pins)
     }
 
     pub fn record(&mut self, id: &DesktopId) {
@@ -65,8 +78,7 @@ impl Launches {
     }
 
     pub fn pinned(&self, apps: &[AppEntry]) -> Vec<usize> {
-        self.pins
-            .iter()
+        self.shown_pins()
             .filter_map(|id| apps.iter().position(|a| &a.id == id))
             .collect()
     }
@@ -79,6 +91,9 @@ impl Launches {
 
     pub fn unpin(&mut self, id: &DesktopId) {
         self.pins.retain(|p| p != id);
+        if self.browser.as_ref() == Some(id) {
+            self.browser_unpinned = true;
+        }
     }
 
     /// Drops the launches of `id` and of every program in `apps` sharing its name, which
@@ -91,7 +106,7 @@ impl Launches {
     }
 
     pub fn is_pinned(&self, id: &DesktopId) -> bool {
-        self.pins.iter().any(|p| p == id)
+        self.shown_pins().any(|p| p == id)
     }
 }
 
@@ -266,11 +281,32 @@ mod tests {
     }
 
     #[test]
+    fn the_default_browser_is_pinned_first_until_unpinned() {
+        let apps = [app("a.desktop"), app("firefox.desktop")];
+        let firefox: DesktopId = "firefox.desktop".parse().unwrap();
+        let mut l = Launches::default();
+        l.pin(&"a.desktop".parse().unwrap());
+        l.record(&firefox);
+        l.browser = Some(firefox.clone());
+        assert_eq!(l.pinned(&apps), [1, 0], "the browser above the pins");
+        assert!(l.is_pinned(&firefox));
+        assert_eq!(l.frequent(&apps, 10), [] as [usize; 0], "not also frequent");
+        l.unpin(&firefox);
+        assert_eq!(l.pinned(&apps), [0]);
+        assert!(l.browser_unpinned, "remembered");
+        l.pin(&firefox);
+        assert_eq!(l.pinned(&apps), [0, 1], "pinned again, it goes last");
+        l.browser_unpinned = false;
+        assert_eq!(l.pinned(&apps), [0, 1], "a pin of its own shows once");
+    }
+
+    #[test]
     fn a_saved_name_no_desktop_file_can_have_is_dropped() {
         let saved = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
         let l = Launches::from_saved(
             &saved(&["a.desktop", "a"]),
             &saved(&[".x.desktop", "b.desktop"]),
+            false,
         );
         assert_eq!(l.pins, ["a.desktop"]);
         assert_eq!(l.recent, ["b.desktop"]);

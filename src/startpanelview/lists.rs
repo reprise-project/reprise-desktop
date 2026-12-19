@@ -14,6 +14,9 @@ use crate::raster::Canvas;
 
 use super::PICTURE;
 
+/// The type whose default program is the web browser the pinned rows start with.
+const BROWSER_TYPE: &str = "x-scheme-handler/http";
+
 pub(super) fn tree_rows(apps: &[AppEntry], groups: &[Group]) -> (Vec<TreeRow>, Vec<Option<usize>>) {
     let mut rows = Vec::new();
     let mut map = Vec::new();
@@ -258,6 +261,11 @@ impl State {
         let Some(scale) = self.start_panel_scale() else {
             return;
         };
+        let browser = (self.mime_lists.get()).default_app(BROWSER_TYPE, &self.app_index);
+        self.launches.browser = browser
+            .map(|i| &self.app_index[i])
+            .filter(|a| a.shown)
+            .map(|a| a.id.clone());
         let State {
             start_panel,
             launches,

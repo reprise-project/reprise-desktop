@@ -3056,6 +3056,7 @@ fn program_rows_never_wait_on_a_stopped_applications_folder() {
     let config = crate::config::Config::parse("[appearance]\ninterface = \"blue\"\n").unwrap();
     let mut h = crate::harness::Harness::with_config(config);
     h.output("TEST-1", 1024, 768);
+    h.state.mime_lists.wait = std::time::Duration::from_millis(50);
     crate::desktopview::create(&mut h.state, desk, Default::default(), None);
     (h.state.app_index, h.state.app_files) =
         reprisefs::apps::scan_files(std::slice::from_ref(&apps));
