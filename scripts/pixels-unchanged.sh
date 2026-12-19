@@ -163,7 +163,10 @@ render() {
         REPRISE_SCHEME=all REPRISE_GALLERY_LOOK=classic \
             cargo run -q -p reprisekit --example gallery >"$glog" 2>&1 ||
             { echo "gallery render failed in $tree"; tail -n 60 "$glog"; exit 1; }
-        cargo test -q --workspace --lib --bins --tests -- --ignored "${skips[@]}" "${tskips[@]}" \
+        # rustc takes about 6 GB for each of these two test harnesses; one after the other
+        # they peak near 7 GB, where building both at once needs about 12.
+        { cargo test -q --no-run -p reprisekit --lib && cargo test -q --no-run -p reprise --bins &&
+            cargo test -q --workspace --lib --bins --tests -- --ignored "${skips[@]}" "${tskips[@]}"; } \
             >"$tlog" 2>&1 ||
             { echo "preview tests failed in $tree"; tail -n 60 "$tlog"; exit 1; }
         find target -maxdepth 1 -name '*.png' -newer "$stamp" -exec cp -t "$out" {} +
@@ -206,8 +209,10 @@ else
     # The tree only ever builds this one commit: incremental state is never reused. A config
     # file, not CARGO_INCREMENTAL: sccache keys on the variable and misses every other tree's entries.
     # Appended to the tracked file, which the checkout above restored.
+    # Without incremental, rustc runs thin local LTO over an optimised crate's codegen units:
+    # reprisekit's test harness then passes 8.5 GB, and with lto = "off" it peaks at 7 GB.
     mkdir -p "$basewt/.cargo"
-    printf '[build]\nincremental = false\n' >>"$basewt/.cargo/config.toml"
+    printf '[build]\nincremental = false\n[profile.dev]\nlto = "off"\n' >>"$basewt/.cargo/config.toml"
     render "$basewt" "$work/a"
 
     rm -rf "$kept"
