@@ -41,7 +41,7 @@ use reprisekit::interfaces;
 use reprisekit::taskpreview::fit;
 use reprisekit::textedit::EditKey;
 use reprisekit::tr;
-use reprisescene::{BufferId, NodeId, TreeId};
+use reprisescene::{BufferId, NodeId, RectId, TreeId};
 use smithay::backend::input::InputTime;
 use smithay::output::Output;
 use smithay::utils::Rectangle;
@@ -80,6 +80,8 @@ pub struct OverviewView {
     /// one, over its zone.
     layouts: Vec<OverviewLayout>,
     grids: Vec<Grid>,
+    /// Each grid's output box and draw scale when the overview was last laid out over them.
+    screens: Vec<(Rect, i32)>,
     /// Each grid's desktops row over its output's box (none under snap assist), and the buffer
     /// on `tree` it is drawn into.
     rows: Vec<OverviewLayout>,
@@ -104,6 +106,7 @@ pub struct OverviewView {
     outlines: Vec<TreeId>,
     /// The dim over every output (none under snap assist) and each grid's `cells`.
     tree: TreeId,
+    shade: Option<RectId>,
     fade: Option<FadeRun>,
     slide: Option<Slide>,
 }
@@ -499,10 +502,11 @@ impl State {
         self.scene.set_data(tree, Some(SceneOwner::Overview));
         crate::glass::leave_out(&mut self.scene, tree);
         self.scene.raise_to_top(tree);
-        if assist.is_none() {
+        let shade = assist.is_none().then(|| {
             let shade = self.scene.rect_create(tree, (dim.width, dim.height), DIM);
             self.scene.set_position(shade, dim.x, dim.y);
-        }
+            shade
+        });
         let (row_buffers, row_pictures) = (rows.iter())
             .map(|r| {
                 let b = self.scene.buffer_create(tree);
@@ -524,6 +528,7 @@ impl State {
             .filter_map(|r| self.outline_tree(r, reprisekit::classic::snapframe::BAND))
             .collect();
         let mut layouts = Vec::with_capacity(grids.len());
+        let screens = self.overview_screens(grids.iter().map(|(o, _)| o));
         let grids = grids
             .into_iter()
             .map(|(output, layout)| {
@@ -537,6 +542,7 @@ impl State {
             windows,
             layouts,
             grids,
+            screens,
             rows,
             row_buffers,
             row_pictures,
@@ -547,6 +553,7 @@ impl State {
             assist,
             outlines,
             tree,
+            shade,
             fade: None,
             slide: None,
         });
@@ -1084,11 +1091,62 @@ impl State {
     /// drop gone windows, append new ones to their output's grid. Snap
     /// assist keeps the windows offered at the pick (`assist_offer`).
     pub fn overview_refresh(&mut self) {
+        self.overview_lay_out(false);
+    }
+
+    /// The outputs were laid out again (a scale, mode or turn changed): the open overview lays
+    /// out over their new boxes and draws at their scales. Snap assist, over a zone of the old
+    /// layout, closes; a swipe under the overview ends.
+    pub(crate) fn overview_outputs_changed(&mut self) {
+        let Some(v) = self.overview.view.as_ref() else {
+            return;
+        };
+        let screens = self.overview_screens(v.grids.iter().map(|g| &g.output));
+        if screens == v.screens {
+            return;
+        }
+        if let Some(v) = self.overview.view.as_mut() {
+            v.screens = screens;
+        }
+        let Some(v) = self.overview.view.as_ref() else {
+            return;
+        };
+        if v.assist.is_some() {
+            self.close_overview();
+            return;
+        }
+        if v.slide.is_some() {
+            self.cancel_switch_anim();
+        }
+        self.overview_lay_out(true);
+        let p = self.pointer_location();
+        self.repoint(p, InputTime::now());
+    }
+
+    /// Each of `outputs`' box in the layout and draw scale.
+    fn overview_screens<'a>(&self, outputs: impl Iterator<Item = &'a Output>) -> Vec<(Rect, i32)> {
+        outputs
+            .map(|o| (self.layout_box(Some(o)), self.target_at(Some(o)).scale()))
+            .collect()
+    }
+
+    /// [`State::overview_refresh`] over each grid's output box as it is now; `fresh` lays out
+    /// and draws again even when the windows and rows stay.
+    fn overview_lay_out(&mut self, fresh: bool) {
         let Some(v) = self.overview.view.as_ref() else {
             return;
         };
         let now = self.overview_windows();
-        let boxes: Vec<Rect> = v.layouts.iter().map(|l| l.area).collect();
+        let boxes: Vec<Rect> = match v.assist {
+            Some(_) => v.layouts.iter().map(|l| l.area).collect(),
+            None => (v.grids.iter())
+                .map(|g| self.layout_box(Some(&g.output)))
+                .collect(),
+        };
+        if boxes.iter().any(|b| b.width <= 0 || b.height <= 0) {
+            self.close_overview();
+            return;
+        }
         let selected = v.windows.get(v.model.selected).copied();
         let rows = match v.assist {
             Some(_) => Vec::new(),
@@ -1114,7 +1172,7 @@ impl State {
         let Some(v) = self.overview.view.as_mut() else {
             return;
         };
-        if windows == v.windows && rows == v.rows {
+        if !fresh && windows == v.windows && rows == v.rows {
             // The desktops' pictures, or which one is current, may have changed.
             self.redraw_changed(|s| s.draw_overview_rows());
             return;
@@ -1136,6 +1194,26 @@ impl State {
             return;
         };
         v.layouts = layouts;
+        let dim = self.layout_box(None);
+        let Some(v) = self.overview.view.as_ref() else {
+            return;
+        };
+        let mut places: Vec<(NodeId, Rect)> = (v.grids.iter().zip(&v.layouts))
+            .map(|(g, l)| (g.cells.into(), l.area))
+            .collect();
+        for ((&b, p), r) in v.row_buffers.iter().zip(&v.row_pictures).zip(&v.rows) {
+            places.extend([(b.into(), r.area), (p.tree.into(), r.area)]);
+        }
+        if let Some(shade) = v.shade {
+            self.scene.rect_set_size(shade, (dim.width, dim.height));
+            places.push((shade.into(), dim));
+        }
+        for (node, at) in places {
+            self.scene.set_position(node, at.x, at.y);
+        }
+        let Some(v) = self.overview.view.as_mut() else {
+            return;
+        };
         let old: Vec<ThumbId> = v
             .grids
             .iter_mut()
@@ -2051,6 +2129,50 @@ mod tests {
     }
 
     #[test]
+    fn a_scale_change_lays_the_open_overview_out_over_the_outputs_new_box() {
+        let mut h = crate::harness::Harness::new();
+        let o = h.output("TEST-1", 1920, 1080);
+        h.state.set_desktop_count(4);
+        let mut c = h.connect();
+        h.map_toplevel(&mut c, "one", 300, 200);
+        h.state.open_overview();
+        h.state.overview.view.as_mut().unwrap().model.desk_focus = Some((0, 3));
+        o.change_current_state(None, None, Some(smithay::output::Scale::Integer(2)), None);
+        h.state.update_layout();
+        let screen = h.state.layout_box(Some(&o));
+        assert_eq!((screen.width, screen.height), (960, 540));
+        let v = h
+            .state
+            .overview
+            .view
+            .as_ref()
+            .expect("the overview stays open");
+        let (row, grid) = (&v.rows[0], &v.layouts[0]);
+        assert_eq!(row.area, screen);
+        assert!(
+            (row.cells.iter()).all(|c| c.x >= 0 && c.right() <= screen.width),
+            "every desktop on the screen"
+        );
+        assert!(grid.area.width <= screen.width && grid.area.height <= screen.height);
+        assert!((grid.cells.iter()).all(|c| c.right() <= grid.area.width));
+        let at = h.state.scene.position(v.row_buffers[0]).unwrap();
+        assert_eq!(
+            (at.x, at.y),
+            (screen.x, screen.y),
+            "the row's buffer moves with it"
+        );
+        let at = h.state.scene.position(v.grids[0].cells).unwrap();
+        assert_eq!((at.x, at.y), (grid.area.x, grid.area.y));
+        let shade = h.state.scene.rect_size(v.shade.unwrap()).unwrap();
+        assert_eq!((shade.w, shade.h), (960, 540), "the dim covers the screen");
+        assert_eq!(
+            v.model.desk_focus,
+            Some((0, 3)),
+            "the keys stay on the last desktop"
+        );
+    }
+
+    #[test]
     fn one_desktop_shows_no_row() {
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
@@ -2154,6 +2276,28 @@ mod tests {
         h.button(BTN_LEFT, false);
         assert!(h.state.overview.view.is_none(), "the overview closed");
         assert_eq!(h.state.focused, Some(one));
+    }
+
+    #[test]
+    fn a_layout_pass_that_moves_no_screen_leaves_snap_assist_open() {
+        let mut h = crate::harness::Harness::new();
+        let o = h.output("TEST-1", 1024, 768);
+        let mut c = h.connect();
+        let a = h.map_toplevel(&mut c, "a", 300, 200).id;
+        h.map_toplevel(&mut c, "b", 300, 200);
+        h.state
+            .open_snap_assist(a, vec![(1, Rect::new(512, 0, 512, 700))]);
+        let thumbs = |h: &crate::harness::Harness| {
+            let v = h.state.overview.view.as_ref().expect("snap assist");
+            v.grids[0].thumbs.clone()
+        };
+        let before = thumbs(&h);
+        h.state.update_layout();
+        assert!(h.state.snap_assist_open());
+        assert_eq!(thumbs(&h), before, "the pictures kept");
+        o.change_current_state(None, None, Some(smithay::output::Scale::Integer(2)), None);
+        h.state.update_layout();
+        assert!(!h.state.snap_assist_open(), "a new scale closes it");
     }
 
     #[test]
