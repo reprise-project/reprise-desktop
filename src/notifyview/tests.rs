@@ -1,4 +1,4 @@
-use super::clock::{Due, due_step};
+use super::clock::{Due, INPUT_RUNS, due_step};
 use super::layout::{droplet_ends, lay_out, lay_out_open, sheet_glass};
 use super::motion::{
     Band, aim_stack, band, follow_slot, keeps_stepping, open_target, restack, still,
@@ -240,6 +240,61 @@ fn note(id: u32, app: &str) -> Notification {
     n.app = app.into();
     n.key = app.into();
     n
+}
+
+#[test]
+fn a_balloon_with_buttons_counts_down_only_while_the_user_gives_input_after_it_showed() {
+    let mut h = crate::harness::Harness::new();
+    h.output("TEST-1", 1024, 768);
+    h.state.notify.last_input = Some(Instant::now() - Duration::from_millis(10));
+    let mut n = note(1, "Printers");
+    n.actions = vec![("button0".into(), "Open".into())];
+    show(&mut h.state, n);
+    let b = &h.state.notify.stack[0];
+    assert_eq!(
+        b.clock.due(),
+        None,
+        "input before it showed leaves it waiting"
+    );
+    assert_eq!(
+        b.clock.left(Instant::now()),
+        Some(Duration::from_millis(DEFAULT_MS as u64))
+    );
+    input(&mut h.state);
+    assert!(
+        h.state.notify.stack[0].clock.due().is_some(),
+        "input runs it"
+    );
+    let idle = Instant::now() - INPUT_RUNS - Duration::from_millis(1);
+    h.state.notify.last_input = Some(idle);
+    h.state.notify.stack[0].shown_at = idle;
+    assert!(clock::hold_clocks(&mut h.state));
+    assert_eq!(
+        h.state.notify.stack[0].clock.due(),
+        None,
+        "{INPUT_RUNS:?} with no input stops it again"
+    );
+}
+
+#[test]
+fn a_balloon_with_buttons_and_a_time_of_its_own_counts_down_while_the_user_is_idle() {
+    let mut h = crate::harness::Harness::new();
+    h.output("TEST-1", 1024, 768);
+    let mut n = note(1, "Phone");
+    n.actions = vec![("answer".into(), "Answer".into())];
+    n.expire_timeout = 30000;
+    show(&mut h.state, n);
+    assert!(h.state.notify.stack[0].clock.due().is_some());
+}
+
+#[test]
+fn a_balloon_without_buttons_counts_down_while_the_user_is_idle() {
+    let mut h = crate::harness::Harness::new();
+    h.output("TEST-1", 1024, 768);
+    let mut n = note(1, "Mail");
+    n.actions = vec![(DEFAULT_ACTION.into(), String::new())];
+    show(&mut h.state, n);
+    assert!(h.state.notify.stack[0].clock.due().is_some());
 }
 
 #[test]

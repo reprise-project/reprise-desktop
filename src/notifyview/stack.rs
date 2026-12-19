@@ -15,7 +15,7 @@ use crate::theme::Theme;
 use crate::tray::notify::Urgency;
 use crate::tray::{NoticeIcon, Notification};
 
-use super::clock::{held_clock, restart};
+use super::clock::{Clock, held, restart};
 use super::layout::sheet_tint;
 use super::motion::{Motion, destroy, drop_leaving, leave, restack};
 use super::paint::paint;
@@ -628,7 +628,7 @@ pub(super) fn close_dropped(state: &mut State, ids: Vec<u32>) {
     }
 }
 
-/// A balloon for `item`, its clock started (and held if the pointer is on the stack); `None`
+/// A balloon for `item`, its clock started unless [`held`]; `None`
 /// with no output to place it on, where a transient notification closes.
 pub(super) fn new_balloon(state: &mut State, item: Item) -> Option<Balloon> {
     let Some(output) = state.first_output() else {
@@ -644,7 +644,6 @@ pub(super) fn new_balloon(state: &mut State, item: Item) -> Option<Balloon> {
         Item::Burst(_) => Some(DEFAULT_MS),
     };
     let now = Instant::now();
-    let clock = held_clock(&state.notify, ms, now);
     let e = &state.config.effects;
     let motion = match (sheets(state), state.config.glass.notification.shape()) {
         (false, _) => Motion::settled_at(now),
@@ -656,7 +655,7 @@ pub(super) fn new_balloon(state: &mut State, item: Item) -> Option<Balloon> {
     let glass_tree = state.scene.tree_create(tree);
     let buffer = state.scene.buffer_create(tree);
     state.notify.shown += 1;
-    Some(Balloon {
+    let mut b = Balloon {
         item,
         at: (0, 0),
         target,
@@ -666,7 +665,7 @@ pub(super) fn new_balloon(state: &mut State, item: Item) -> Option<Balloon> {
         buffer,
         shown_at: now,
         up_since: now,
-        clock,
+        clock: Clock::start(ms, now),
         motion,
         drawn: None,
         open_drawn: 0.0,
@@ -682,7 +681,11 @@ pub(super) fn new_balloon(state: &mut State, item: Item) -> Option<Balloon> {
         warm_gen: 0,
         glass: SheetGlass::default(),
         painted: None,
-    })
+    };
+    if held(&state.notify, &b, now) {
+        b.clock.pause(now);
+    }
+    Some(b)
 }
 
 pub(super) fn insert(state: &mut State, at: usize, b: Balloon) {
