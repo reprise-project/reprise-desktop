@@ -91,9 +91,10 @@ impl PropSheet {
         }
     }
 
-    /// The line under a resting link's heading saying Enter starts its program: its rect, a line
-    /// under the heading row `title` and in where the page's groups start, and its lines wrapped
-    /// at the canvas scale `s` with `px` the text size there.
+    /// The line under a resting link's heading saying Enter starts its program, or that it
+    /// started once a press or Enter opened it: its rect, a line under the heading row `title`
+    /// and in where the page's groups start, and its lines wrapped at the canvas scale `s` with
+    /// `px` the text size there.
     pub(super) fn link_hint(
         &self,
         text: &TextRenderer,
@@ -104,7 +105,10 @@ impl PropSheet {
         let u = self.units();
         let (dx, line_h) = (u.len(super::draw::HEADING_IN), u.len(LINE_H));
         let w = title.width - 2 * dx;
-        let hint = tr!("propsheet-link-hint", enter = shown_chord("Enter"));
+        let hint = match self.opened_link.is_some() && self.opened_link == self.resting_link() {
+            true => tr!("propsheet-link-opened"),
+            false => tr!("propsheet-link-hint", enter = shown_chord("Enter")),
+        };
         let lines: Vec<String> = (crate::text::wrap(text, &hint, w * s, px).into_iter())
             .map(|l| l.text.into_owned())
             .collect();
@@ -359,6 +363,7 @@ impl PropSheet {
     /// is lit or that is [`unapplied`](PropSheet::unapplied): there it only empties a focused
     /// search field or closes a list, so unapplied edits are never lost.
     pub fn key(&mut self, key: form::Key, ctrl_tab: Option<bool>) -> Event {
+        self.opened_link = None;
         let escape = ctrl_tab.is_none() && key == form::Key::Escape;
         match self.routed_key(key, ctrl_tab) {
             Event::Cancel if escape && self.is_list() && (self.apply_lit() || self.unapplied) => {
@@ -405,6 +410,7 @@ impl PropSheet {
             && self.tabs.focused
             && let Some(k) = self.resting_link()
         {
+            self.opened_link = Some(k);
             return Event::Link(k);
         }
         match self.strip_key(&key, ctrl_tab) {
@@ -742,6 +748,7 @@ impl PropSheet {
             return Event::None;
         }
         self.land(Pick::Link(k));
+        self.opened_link = Some(k);
         Event::Link(k)
     }
 

@@ -163,6 +163,9 @@ pub struct PropSheet {
     best_found: Option<Pick>,
     /// The field has the keyboard: neither the list (`tabs.focused`) nor the page does.
     pub search_focused: bool,
+    /// The link a press or Enter opened, until the next key: the hint then says its program
+    /// opened instead of asking for Enter.
+    opened_link: Option<usize>,
     /// Where the last paste key was pressed ([`PropSheet::paste`]).
     paste_to: Option<PasteTo>,
     /// Edits wait for Apply even while it is greyed (a write still out): Escape then leaves a
@@ -294,6 +297,7 @@ impl PropSheet {
             found: None,
             best_found: None,
             search_focused: false,
+            opened_link: None,
             paste_to: None,
             unapplied: false,
         };
@@ -342,6 +346,7 @@ impl PropSheet {
             found: None,
             best_found: None,
             search_focused: false,
+            opened_link: None,
             paste_to: None,
             unapplied: false,
         };

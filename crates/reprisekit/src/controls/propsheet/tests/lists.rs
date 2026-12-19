@@ -224,6 +224,41 @@ fn resting_on_a_link_the_page_says_enter_opens_it() {
 }
 
 #[test]
+fn a_link_a_press_or_enter_opened_says_its_program_opened_until_the_next_key() {
+    let theme = Theme::default();
+    let text = TextRenderer::load(&theme.fonts);
+    let px = theme.fonts.size_px;
+    let mut s = link_sheet();
+    let hint = |s: &PropSheet| {
+        let (_, lines) = s.link_hint(text.dialog(s.font), s.layout(&text, px).title, 1, px);
+        lines.join(" ")
+    };
+    let opened = tr!("propsheet-link-opened");
+    let press_enter = tr!(
+        "propsheet-link-hint",
+        enter = crate::keycap::shown_chord("Enter")
+    );
+    assert_eq!(s.click(Some(Hit::Link(0))), Event::Link(0));
+    assert_eq!(hint(&s), opened);
+    let after_click = drawn(&s, &theme);
+    s.key(form::Key::Up, None);
+    s.key(form::Key::Down, None);
+    assert_eq!(cursor(&s), Some(0));
+    assert_eq!(
+        hint(&s),
+        press_enter,
+        "resting on it by keyboard asks for Enter"
+    );
+    assert_ne!(
+        drawn(&s, &theme).differing_rect(&after_click),
+        Rect::default(),
+        "the drawn line follows"
+    );
+    assert_eq!(s.key(form::Key::Enter, None), Event::Link(0));
+    assert_eq!(hint(&s), opened);
+}
+
+#[test]
 fn a_page_cleared_under_a_link_is_named_after_the_link() {
     use crate::access::{ROOT, Tree};
     let text = TextRenderer::load(&FontConfig::default());

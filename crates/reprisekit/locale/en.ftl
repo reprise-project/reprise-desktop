@@ -1067,6 +1067,8 @@ pagelist-no-match = No items match your search.
 ## propsheet
 # Under the name of a page list row that starts a program of its own, while the keyboard rests on it.
 propsheet-link-hint = Press { $enter } to open this program.
+# In place of propsheet-link-hint once a click or Enter on the row started the program.
+propsheet-link-opened = This program opened in its own window.
 
 ## palette
 palette-colors = Colors
