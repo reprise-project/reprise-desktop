@@ -8,9 +8,10 @@ pub use repriselogin::users::{PasswdEntry, Source, by_uid, lookup};
 /// Holds each account's picture as a file named after the account.
 pub const PICTURES: &str = "/var/lib/AccountsService/icons";
 
-/// The login screen's entries for `listed`, each with its picture when `pictures` holds one.
+/// The login screen's entries for `listed`, each with its picture when `pictures` holds one,
+/// in the order of the names they show (as User Accounts lists them), case ignored.
 pub fn screen_entries(listed: Vec<PasswdEntry>, pictures: &Path) -> Vec<UserEntry> {
-    listed
+    let mut entries: Vec<UserEntry> = listed
         .into_iter()
         .map(|e| {
             let picture =
@@ -22,7 +23,9 @@ pub fn screen_entries(listed: Vec<PasswdEntry>, pictures: &Path) -> Vec<UserEntr
                 note: None,
             }
         })
-        .collect()
+        .collect();
+    entries.sort_by_cached_key(|u| (u.real_name.to_lowercase(), u.name.clone()));
+    entries
 }
 
 /// The accounts the login screen lists, read now from NSS, the shells and login.defs, and
@@ -158,6 +161,23 @@ mod tests {
             .map(|u| u.name)
             .collect();
         assert_eq!(names, ["anna", "old", "zoe"]);
+    }
+
+    #[test]
+    fn the_login_screen_orders_accounts_by_the_name_they_show_case_ignored() {
+        let dir = tempfile::tempdir().unwrap();
+        let listed = vec![
+            entry("e3a", 1000, "Emma Child", "/bin/bash"),
+            entry("e3b", 1001, "Bob Parent,,,", "/bin/bash"),
+            entry("rpb", 1002, "", "/bin/bash"),
+            entry("user", 1003, "alice", "/bin/bash"),
+            entry("zed", 1004, "Bob Parent", "/bin/bash"),
+        ];
+        let names: Vec<_> = screen_entries(listed, dir.path())
+            .into_iter()
+            .map(|u| u.name)
+            .collect();
+        assert_eq!(names, ["user", "e3b", "zed", "e3a", "rpb"]);
     }
 
     #[test]
