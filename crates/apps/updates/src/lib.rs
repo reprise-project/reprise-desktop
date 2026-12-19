@@ -52,6 +52,9 @@ struct UpdatesApp {
     /// The restart or log off an earlier install asked for: a later install, dismissed or failed,
     /// leaves it owed.
     owed: Restart,
+    /// What this account installs: the others' updates are only shown, and leave the ready
+    /// balloon out.
+    rights: model::Rights,
     /// Flatpak operations a stopped install named that are not in the list: the next Install
     /// may bring them along.
     allowed: Vec<model::Op>,
@@ -94,6 +97,7 @@ impl UpdatesApp {
             news_security: None,
             hold: false,
             owed: Restart::None,
+            rights: model::Rights::ALL,
             allowed: Vec::new(),
             tray_state: None,
             restart_due: None,
@@ -269,8 +273,10 @@ impl UpdatesApp {
                 let keep = std::mem::take(&mut self.hold)
                     || self.waits_on_restart()
                     || matches!(self.phase, Phase::Installing { .. } | Phase::Needs(_));
-                // Only a background find balloons: with the window up, the list says it.
-                let news = self.announced.news(&updates) && self.hidden;
+                // Only a background find of updates this account installs balloons: with the
+                // window up, the list says it.
+                let mine = self.rights.mine(&updates);
+                let news = self.announced.news(&mine) && self.hidden;
                 self.updates = updates;
                 if let Some(why) = &failed {
                     log::warn!("checking for updates: {why}");
@@ -283,9 +289,9 @@ impl UpdatesApp {
                 }
                 // A newer ready balloon replaces the open one, and one whose headline no longer
                 // holds is taken back.
-                let security = model::has_security(&self.updates);
+                let security = model::has_security(&mine);
                 if let Some(said) = self.news_security
-                    && (news || self.updates.is_empty() || (said && !security))
+                    && (news || mine.is_empty() || (said && !security))
                 {
                     self.news_security = None;
                     if let Some(t) = &self.tray {
@@ -293,7 +299,7 @@ impl UpdatesApp {
                     }
                 }
                 if news {
-                    self.notify(model::news_balloon(&self.updates), tray::NEWS_BALLOON);
+                    self.notify(model::news_balloon(&mine), tray::NEWS_BALLOON);
                     self.news_security = Some(security);
                 }
             }
@@ -362,7 +368,12 @@ impl UpdatesApp {
                 }
             }
             worker::Msg::RestartDue(due) => self.restart_due = due,
-            worker::Msg::Skipped(skipped) => self.window.skipped = skipped,
+            worker::Msg::Skipped(skipped) => self.window.skipped.metered = skipped,
+            worker::Msg::NoPackageKit(missing) => self.window.skipped.packages = missing,
+            worker::Msg::Rights(rights) => {
+                self.rights = rights;
+                self.window.rights = rights;
+            }
         }
         self.settle_restart();
     }
@@ -1125,6 +1136,37 @@ mod tests {
         assert_eq!(balloons(&sent), [Seen::Withdrawn(tray::NEWS_BALLOON)]);
         app.worker_msg(found(Ok(Vec::new())));
         assert_eq!(balloons(&sent), [], "withdrawn once");
+    }
+
+    #[test]
+    fn the_ready_balloon_counts_only_the_updates_the_account_installs() {
+        use reprisetray::Seen;
+        let (tray, sent) = reprisetray::TrayHandle::recording();
+        let mut app = UpdatesApp {
+            tray: Some(tray),
+            ..UpdatesApp::new(true)
+        };
+        app.worker_msg(worker::Msg::Rights(model::Rights {
+            packages: false,
+            ..model::Rights::ALL
+        }));
+        let balloons = |sent: &reprisetray::Sent| -> Vec<Seen> {
+            (sent.stream().into_iter())
+                .filter(|s| !matches!(s, Seen::State(_)))
+                .collect()
+        };
+        app.worker_msg(found(Ok(vec![update("a")])));
+        assert_eq!(balloons(&sent), [], "a package needs an administrator");
+        app.install();
+        assert_eq!(app.phase, Phase::Ready);
+
+        let runtime = Update {
+            id: "runtime/org.example.Platform/x86_64/24".into(),
+            origin: Origin::Runtime(model::Install::System),
+            ..update("Platform")
+        };
+        app.worker_msg(found(Ok(vec![update("a"), runtime.clone()])));
+        assert_eq!(balloons(&sent), [Seen::Resident(tr!("balloon-news"))]);
     }
 
     /// A wake that shows no window leaves a second instance's handoff for the wake whose raise does.

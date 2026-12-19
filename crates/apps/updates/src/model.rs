@@ -352,9 +352,60 @@ pub fn headline(phase: &Phase, updates: &[Update], picked: usize) -> String {
     }
 }
 
-/// The line under the list: an install's progress, else, after a scheduled check `skipped` on a
-/// metered connection, that it was.
-pub fn progress_line(phase: &Phase, skipped: bool) -> String {
+/// What the last check left out, which the line under the list says while nothing runs.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Skipped {
+    /// A scheduled check fetched nothing on a metered connection.
+    pub metered: bool,
+    /// PackageKit is not installed, so system packages were not checked.
+    pub packages: bool,
+}
+
+/// The sources whose updates this account installs with no other person's password: polkit lets
+/// it, or it is an administrator, whom polkit asks for their own. Firmware is left to fwupd, which
+/// installs signed firmware for anyone.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Rights {
+    pub packages: bool,
+    pub flatpak: bool,
+    pub snaps: bool,
+}
+
+impl Rights {
+    pub const ALL: Rights = Rights {
+        packages: true,
+        flatpak: true,
+        snaps: true,
+    };
+
+    /// Whether this account installs `u`. The user's own Flatpak installation asks nobody.
+    pub fn covers(self, u: &Update) -> bool {
+        match u.origin {
+            Origin::Package => self.packages,
+            Origin::App(Install::User) | Origin::Runtime(Install::User) => true,
+            Origin::App(_) | Origin::Runtime(_) => self.flatpak,
+            Origin::Snap => self.snaps,
+            Origin::Firmware => true,
+        }
+    }
+
+    /// The ones of `updates` this account installs.
+    pub fn mine(self, updates: &[Update]) -> Vec<Update> {
+        updates.iter().filter(|u| self.covers(u)).cloned().collect()
+    }
+}
+
+/// The headline over `updates` none of which this account can install: an administrator does.
+pub fn admin_headline(updates: &[Update]) -> String {
+    tr!(
+        "headline-available-admin",
+        updates = count(updates.len()),
+        count = updates.len()
+    )
+}
+
+/// The line under the list: an install's progress, else what the last check `skipped`.
+pub fn progress_line(phase: &Phase, skipped: Skipped) -> String {
     match phase {
         Phase::Installing {
             fraction, doing, ..
@@ -367,7 +418,8 @@ pub fn progress_line(phase: &Phase, skipped: bool) -> String {
             None => doing.clone(),
         },
         Phase::Checking => String::new(),
-        _ if skipped => tr!("check-skipped-metered"),
+        _ if skipped.metered => tr!("check-skipped-metered"),
+        _ if skipped.packages => tr!("check-skipped-packages"),
         _ => String::new(),
     }
 }
@@ -710,14 +762,60 @@ mod tests {
 
     #[test]
     fn a_skipped_check_says_so_until_a_check_runs() {
-        let said = progress_line(&Phase::Ready, true);
+        let metered = Skipped {
+            metered: true,
+            packages: true,
+        };
+        let said = progress_line(&Phase::Ready, metered);
         assert_eq!(
             said,
             "Reprise skips scheduled checks on a metered connection. Click Check Now to check."
         );
-        assert_eq!(progress_line(&Phase::Unchecked, true), said);
-        assert_eq!(progress_line(&Phase::Checking, true), "");
-        assert_eq!(progress_line(&Phase::Ready, false), "");
+        assert_eq!(progress_line(&Phase::Unchecked, metered), said);
+        assert_eq!(progress_line(&Phase::Checking, metered), "");
+        assert_eq!(progress_line(&Phase::Ready, Skipped::default()), "");
+    }
+
+    #[test]
+    fn without_packagekit_the_line_says_system_packages_are_not_checked() {
+        let packages = Skipped {
+            metered: false,
+            packages: true,
+        };
+        assert_eq!(
+            progress_line(&Phase::Ready, packages),
+            "System packages are not checked because PackageKit is not installed."
+        );
+        assert_eq!(progress_line(&Phase::Checking, packages), "");
+    }
+
+    #[test]
+    fn an_account_installs_only_what_its_rights_cover() {
+        let system = from("Platform", Origin::Runtime(Install::System));
+        let own = from("Editor", Origin::App(Install::User));
+        let bash = pkg("bash", Kind::Normal);
+        let cam = from("webcam", Origin::Firmware);
+        let standard = Rights {
+            packages: false,
+            flatpak: false,
+            snaps: false,
+        };
+        assert!(Rights::ALL.covers(&bash) && Rights::ALL.covers(&system));
+        assert!(!standard.covers(&system) && !standard.covers(&bash));
+        assert!(standard.covers(&own), "the user's own installation");
+        assert!(standard.covers(&cam), "fwupd decides on firmware");
+        let flatpak = Rights {
+            flatpak: true,
+            ..standard
+        };
+        assert_eq!(
+            flatpak.mine(&[bash, system.clone(), own.clone()]),
+            [system, own]
+        );
+        assert_eq!(
+            admin_headline(&[pkg("bash", Kind::Normal)]),
+            "1 update is available for your computer. An administrator of this computer can install it."
+        );
     }
 
     #[test]
@@ -727,7 +825,10 @@ mod tests {
             doing: "Downloading firefox".into(),
             request: None,
         };
-        assert_eq!(progress_line(&p, true), "Downloading firefox (43%)");
+        assert_eq!(
+            progress_line(&p, Skipped::default()),
+            "Downloading firefox (43%)"
+        );
         assert_eq!(tray_look(&p, &[]).tip, "Installing updates (43%)");
         assert!(p.busy());
         assert!(!Phase::Ready.busy());

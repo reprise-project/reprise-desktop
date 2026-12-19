@@ -40,10 +40,6 @@ const STOP_WAIT: Duration = Duration::from_secs(2);
 const REPLY_WAIT: Duration =
     Duration::from_secs(reprise_taskmgr_helper::serve::REQUEST_LIMIT.as_secs() + 2);
 
-/// The groups whose members polkit asks for their own password: `wheel` on Arch, `sudo` and the
-/// legacy `admin` on Ubuntu.
-const ADMIN_GROUPS: [&str; 3] = ["wheel", "sudo", "admin"];
-
 /// Why the helper did not start.
 #[derive(Debug)]
 pub enum Failure {
@@ -960,42 +956,6 @@ fn outcome(ends: &Ends, came: Result<Vec<io::Result<Ended>>, Failure>) -> Option
         }
     });
     Some(told.collect())
-}
-
-/// Whether the user is an administrator to polkit, which offers them the helper.
-pub fn is_admin() -> bool {
-    let mut gids = vec![0 as libc::gid_t; 256];
-    // SAFETY: getgroups writes at most `gids.len()` entries into `gids`.
-    let n = unsafe { libc::getgroups(gids.len() as libc::c_int, gids.as_mut_ptr()) };
-    let Ok(n) = usize::try_from(n) else {
-        return false;
-    };
-    gids.truncate(n);
-    // SAFETY: getegid has no failure case.
-    gids.push(unsafe { libc::getegid() });
-    ADMIN_GROUPS
-        .iter()
-        .filter_map(|name| group_id(name))
-        .any(|g| gids.contains(&g))
-}
-
-fn group_id(name: &str) -> Option<libc::gid_t> {
-    let name = std::ffi::CString::new(name).ok()?;
-    let mut buf = vec![0u8; 16 << 10];
-    // SAFETY: `libc::group` is a plain C struct; all zeroes is a valid value.
-    let mut grp: libc::group = unsafe { std::mem::zeroed() };
-    let mut found: *mut libc::group = std::ptr::null_mut();
-    // SAFETY: getgrnam_r writes only through the pointers passed, which point at live locals.
-    let rc = unsafe {
-        libc::getgrnam_r(
-            name.as_ptr(),
-            &mut grp,
-            buf.as_mut_ptr().cast(),
-            buf.len(),
-            &mut found,
-        )
-    };
-    (rc == 0 && !found.is_null()).then_some(grp.gr_gid)
 }
 
 #[cfg(test)]

@@ -48,6 +48,10 @@ pub enum Job {
 pub enum Msg {
     /// Whether the last scheduled check fetched nothing because the connection is metered.
     Skipped(bool),
+    /// Whether the last check found no PackageKit, so it did not check the system packages.
+    NoPackageKit(bool),
+    /// What this account installs, once at start.
+    Rights(model::Rights),
     Checking,
     Checked(Found),
     Progress {
@@ -203,6 +207,7 @@ fn run_jobs(rx: Receiver<Job>, jobs: Jobs, poster: Poster, first: Duration) {
     let mut checked = false;
     let mut skipping = false;
     let metered = || conn.as_ref().is_some_and(|c| zbus::block_on(metered(c)));
+    poster.post(Msg::Rights(zbus::block_on(rights(conn.as_ref()))));
     loop {
         let job = match wait_for_check(next_check, boot_clock()) {
             Some(wait) => match rx.recv_timeout(wait) {
@@ -230,7 +235,8 @@ fn run_jobs(rx: Receiver<Job>, jobs: Jobs, poster: Poster, first: Duration) {
                     let Some(fetch) = step.run else { continue };
                     checked = true;
                     poster.post(Msg::Checking);
-                    let found = zbus::block_on(check(conn.as_ref(), fetch, &mut read, &mut snaps));
+                    let found =
+                        zbus::block_on(check(conn.as_ref(), fetch, &mut read, &mut snaps, &poster));
                     poster.post(Msg::Checked(found));
                 }
                 Job::Changed(group, at) => {
@@ -245,6 +251,7 @@ fn run_jobs(rx: Receiver<Job>, jobs: Jobs, poster: Poster, first: Duration) {
                         reread(metered()),
                         &mut read,
                         &mut snaps,
+                        &poster,
                     ));
                     poster.post(Msg::Checked(found));
                 }
@@ -270,6 +277,7 @@ fn run_jobs(rx: Receiver<Job>, jobs: Jobs, poster: Poster, first: Duration) {
                         reread(metered()),
                         &mut read,
                         &mut snaps,
+                        &poster,
                     ));
                     poster.post(Msg::Checked(found));
                 }
@@ -345,18 +353,53 @@ async fn ask_metered(conn: &Connection) -> bool {
         .is_some_and(is_metered)
 }
 
+/// The polkit actions that let an account install each source's updates without a password,
+/// for one that is not an administrator.
+const PACKAGES_ACTIONS: &[&str] = &["org.freedesktop.packagekit.system-update"];
+const FLATPAK_ACTIONS: &[&str] = &[
+    "org.freedesktop.Flatpak.app-update",
+    "org.freedesktop.Flatpak.runtime-update",
+];
+const SNAP_ACTIONS: &[&str] = &["io.snapcraft.snapd.manage"];
+
+/// What this account installs: everything for an administrator or with no system bus, else each
+/// source whose actions polkit allows outright. Another person's password does not count.
+async fn rights(conn: Option<&Connection>) -> model::Rights {
+    let Some(c) = conn.filter(|_| !reprisebus::polkit::is_admin()) else {
+        return model::Rights::ALL;
+    };
+    model::Rights {
+        packages: allowed(c, PACKAGES_ACTIONS).await,
+        flatpak: allowed(c, FLATPAK_ACTIONS).await,
+        snaps: allowed(c, SNAP_ACTIONS).await,
+    }
+}
+
+async fn allowed(conn: &Connection, actions: &[&str]) -> bool {
+    for a in actions {
+        if reprisebus::polkit::verdict(conn, a).await != reprisebus::polkit::Verdict::Allowed {
+            return false;
+        }
+    }
+    true
+}
+
 /// `snaps` is the refresh list snapd gave last, None before the first or after a snap install.
 async fn check(
     conn: Option<&Connection>,
     fetch: Fetch,
     read: &mut Read,
     snaps: &mut Option<Vec<Update>>,
+    poster: &Poster,
 ) -> Found {
     let refresh = fetch >= Fetch::Due;
     let mut found = Found::new();
     if let Some(c) = conn {
         read.insert(Group::Packages, Instant::now());
-        match packagekit::updates(c, refresh).await {
+        let found_packagekit = packagekit::updates(c, refresh).await;
+        let missing = matches!(found_packagekit, Err(packagekit::Error::Unavailable));
+        poster.post(Msg::NoPackageKit(missing));
+        match found_packagekit {
             Ok(u) => found.push((Group::Packages, Ok(u))),
             Err(packagekit::Error::Unavailable) => {
                 log::info!("PackageKit is not installed; no package updates");

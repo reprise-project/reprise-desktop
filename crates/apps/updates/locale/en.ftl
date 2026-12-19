@@ -56,6 +56,14 @@ needs-name-branch = { $name } ({ $branch })
 needs-name-branch-install = { $name } ({ $branch }, { $install })
 progress-line = { $doing } ({ $percent }%)
 check-skipped-metered = Reprise skips scheduled checks on a metered connection. Click Check Now to check.
+check-skipped-packages = System packages are not checked because PackageKit is not installed.
+headline-available-admin = { $updates } { $count ->
+        [one] is
+       *[other] are
+    } available for your computer. An administrator of this computer can install { $count ->
+        [one] it
+       *[other] them
+    }.
 
 ## Tray tips
 tip-installing-percent = Installing updates ({ $percent }%)
