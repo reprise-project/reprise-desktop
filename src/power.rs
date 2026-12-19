@@ -34,6 +34,9 @@ const SYSTEMD_NAME: &str = "org.freedesktop.systemd1";
 const SYSTEMD_PATH: &str = "/org/freedesktop/systemd1";
 const SYSTEMD_MANAGER: &str = "org.freedesktop.systemd1.Manager";
 const PROPERTIES: &str = "org.freedesktop.DBus.Properties";
+/// The display manager's seat at the session's `XDG_SEAT_PATH`.
+const DM_NAME: &str = "org.freedesktop.DisplayManager";
+const DM_SEAT: &str = "org.freedesktop.DisplayManager.Seat";
 /// Well under logind's `InhibitDelayMaxSec` (5 s by default).
 const COVER_WAIT: Duration = Duration::from_millis(2000);
 /// How long after a refused sleep delay inhibitor it is asked for again.
@@ -88,6 +91,8 @@ pub(crate) enum Report {
     Unlock,
     /// The session's `State` read `closing`: its leader is gone.
     Closing,
+    /// The display manager's seat answers `CanSwitch` true.
+    GreeterSwitch,
     /// `org.freedesktop.login1` changed hands: a restarted logind keeps no hints.
     LogindRestarted,
 }
@@ -106,6 +111,8 @@ pub enum Call {
     State,
     /// Take logind's lid switch for the login screen, answered by `Report::LidHold`.
     HoldLid,
+    /// Ask the display manager's seat for its login screen (`SwitchToGreeter`).
+    SwitchToGreeter,
 }
 
 /// The hints logind heard, or hears once the loop starts, so each goes out only on change.
@@ -155,6 +162,8 @@ pub struct PowerState {
     pub remote_elsewhere: bool,
     /// The login screen's hold on logind's lid switch while `remote_elsewhere`.
     lid_hold: Option<OwnedFd>,
+    /// The display manager's seat can bring its login screen for Switch User.
+    pub greeter_switch: bool,
 }
 
 /// One of logind's `ListInhibitors`: what, who, why, mode, uid, pid.
@@ -206,13 +215,21 @@ fn remote_held(state: &State) -> bool {
 }
 
 /// Runs on the D-Bus thread until the bus goes away.
-async fn run(reports: Sender<Report>, calls: async_channel::Receiver<Call>) {
+async fn run(
+    reports: Sender<Report>,
+    calls: async_channel::Receiver<Call>,
+    seat_path: Option<String>,
+) {
     let conn = match system_bus().await {
         Ok(c) => c,
         Err(e) => {
             log::info!("power: no system bus ({e}); always plugged in");
             return;
         }
+    };
+    let seat = match seat_path {
+        Some(path) => greeter_seat(&conn, &path).await,
+        None => None,
     };
     if let Ok(login1) = Proxy::new(&conn, LOGIN1_NAME, LOGIN1_PATH, LOGIN1_MANAGER).await {
         let what = "handle-lid-switch:handle-power-key:handle-suspend-key";
@@ -242,8 +259,14 @@ async fn run(reports: Sender<Report>, calls: async_channel::Receiver<Call>) {
             // Uncached: logind sends no change signal for `State`.
             Ok(path) => match session_proxy(&conn, path).await {
                 Ok(session) => {
-                    let watch =
-                        watch_session(conn.clone(), session, calls, reports.clone(), HINT_RETRY);
+                    let watch = watch_session(
+                        conn.clone(),
+                        session,
+                        seat,
+                        calls,
+                        reports.clone(),
+                        HINT_RETRY,
+                    );
                     std::thread::Builder::new()
                         .name("power-session".into())
                         .spawn(move || zbus::block_on(watch))
@@ -396,16 +419,50 @@ pub(crate) async fn session_proxy(
         .await
 }
 
+/// The display manager's seat at `path` when it answers `CanSwitch` true.
+async fn greeter_seat(conn: &Connection, path: &str) -> Option<Proxy<'static>> {
+    let read = async {
+        let seat: Proxy<'static> = zbus::proxy::Builder::new(conn)
+            .destination(DM_NAME)
+            .path(path.to_owned())
+            .interface(DM_SEAT)
+            .cache_properties(zbus::proxy::CacheProperties::No)
+            .build()
+            .await?;
+        let can = seat.get_property::<bool>("CanSwitch").await?;
+        zbus::Result::Ok(can.then_some(seat))
+    };
+    match read.await {
+        Ok(Some(seat)) => {
+            log::info!("power: the display manager's seat {path} can switch users");
+            Some(seat)
+        }
+        Ok(None) => {
+            log::info!("power: the display manager's seat {path} cannot switch users");
+            None
+        }
+        Err(e) => {
+            log::info!("power: the display manager's seat {path}: {e}; no Switch User");
+            None
+        }
+    }
+}
+
 /// Only logind's own broadcasts get through (see `reprisebus::signals`), so a
-/// spoofed `Unlock` cannot end the lock.
+/// spoofed `Unlock` cannot end the lock. `seat` takes `Call::SwitchToGreeter`, and is reported
+/// as `Report::GreeterSwitch` once this loop is there to take it.
 async fn watch_session(
     conn: Connection,
     session: Proxy<'static>,
+    seat: Option<Proxy<'static>>,
     calls: async_channel::Receiver<Call>,
     reports: Sender<Report>,
     retry: Duration,
 ) {
     use futures_util::stream::StreamExt;
+    if seat.is_some() {
+        let _ = reports.send(Report::GreeterSwitch);
+    }
     let signals = async {
         let path = session.path().to_string();
         let mut rules = Vec::new();
@@ -468,6 +525,17 @@ async fn watch_session(
                     continue;
                 }
                 Some(Ok(Call::HoldLid)) => continue,
+                Some(Ok(Call::SwitchToGreeter)) => {
+                    match &seat {
+                        Some(seat) => {
+                            if let Err(e) = seat.call_method("SwitchToGreeter", &()).await {
+                                log::warn!("power: SwitchToGreeter failed: {e}");
+                            }
+                        }
+                        None => log::warn!("power: Switch User with no display manager seat"),
+                    }
+                    continue;
+                }
             };
             for h in hints {
                 let (method, v) = match h {
@@ -695,6 +763,10 @@ pub(crate) fn report(state: &mut State, r: Report) {
             crate::lockview::unlock(state);
         }
         Report::Closing => crate::loginlink::session_closing(state),
+        Report::GreeterSwitch => {
+            state.power.greeter_switch = true;
+            crate::lockview::update(state);
+        }
         Report::LogindRestarted => {
             log::info!("power: logind changed hands; the hints go out again");
             send_hints(state);
@@ -788,6 +860,13 @@ pub fn hint(state: &mut State, h: Hint) {
         && let Some(tx) = &p.calls
     {
         let _ = tx.try_send(Call::Hint(h));
+    }
+}
+
+/// Asks the display manager's seat for its login screen.
+pub fn switch_to_greeter(state: &mut State) {
+    if let Some(tx) = &state.power.calls {
+        let _ = tx.try_send(Call::SwitchToGreeter);
     }
 }
 
@@ -908,9 +987,10 @@ pub fn setup(state: &mut State) {
         return;
     }
     let (calls_tx, calls_rx) = async_channel::unbounded::<Call>();
+    let seat = crate::loginlink::greeter_seat_path();
     let thread = std::thread::Builder::new()
         .name("power-dbus".into())
-        .spawn(move || zbus::block_on(run(tx, calls_rx)));
+        .spawn(move || zbus::block_on(run(tx, calls_rx, seat)));
     if thread.is_ok() {
         attach(state, calls_tx);
     }
@@ -1397,8 +1477,9 @@ mod tests {
         use std::time::{Duration, Instant};
 
         use super::super::{
-            Call, Hint, LOGIN1_MANAGER, LOGIN1_NAME, LOGIN1_PATH, Report, SYSTEMD_NAME,
-            SYSTEMD_PATH, preparing, session_proxy, shutdown_queued, watch_session, watch_sleep,
+            Call, DM_NAME, Hint, LOGIN1_MANAGER, LOGIN1_NAME, LOGIN1_PATH, Report, SYSTEMD_NAME,
+            SYSTEMD_PATH, greeter_seat, preparing, session_proxy, shutdown_queued, watch_session,
+            watch_sleep,
         };
 
         /// Says `PreparingForShutdown` is what `preparing` holds.
@@ -1636,7 +1717,7 @@ mod tests {
                         .expect("connect");
                     let path = zbus::OwnedObjectPath::try_from(SESSION).expect("path");
                     let session = session_proxy(&ours, path).await.expect("proxy");
-                    watch_session(ours, session, calls, tx, Duration::from_millis(20)).await;
+                    watch_session(ours, session, None, calls, tx, Duration::from_millis(20)).await;
                     drop(logind);
                 });
             });
@@ -1658,6 +1739,85 @@ mod tests {
                 "two refusals, then the hint"
             );
             assert_eq!(*heard.lock().expect("heard"), [true]);
+        }
+
+        /// A display manager's seat answering `CanSwitch` with `can`, counting `SwitchToGreeter`.
+        struct FakeSeat {
+            can: bool,
+            switched: Arc<AtomicU32>,
+        }
+
+        #[zbus::interface(name = "org.freedesktop.DisplayManager.Seat")]
+        impl FakeSeat {
+            #[zbus(property)]
+            fn can_switch(&self) -> bool {
+                self.can
+            }
+
+            fn switch_to_greeter(&self) {
+                self.switched.fetch_add(1, Ordering::SeqCst);
+            }
+        }
+
+        #[test]
+        fn a_seat_that_can_switch_takes_switch_to_greeter_and_one_that_cannot_is_left_alone() {
+            let Some(bus) = bus() else {
+                return;
+            };
+            const CAN: &str = "/org/freedesktop/DisplayManager/Seat0";
+            const CANNOT: &str = "/org/freedesktop/DisplayManager/Seat1";
+            let switched = Arc::new(AtomicU32::new(0));
+            let can = FakeSeat {
+                can: true,
+                switched: switched.clone(),
+            };
+            let cannot = FakeSeat {
+                can: false,
+                switched: switched.clone(),
+            };
+            let (calls_tx, calls) = async_channel::unbounded();
+            let (tx, rx) = smithay::reexports::calloop::channel::channel::<Report>();
+            let address = bus.1.clone();
+            std::thread::spawn(move || {
+                zbus::block_on(async move {
+                    let dm = zbus::connection::Builder::address(address.as_str())
+                        .name(DM_NAME)
+                        .serve_at(CAN, can)
+                        .serve_at(CANNOT, cannot)
+                        .build()
+                        .await
+                        .expect("the fake display manager");
+                    let ours = zbus::connection::Builder::address(address.as_str())
+                        .build()
+                        .await
+                        .expect("connect");
+                    assert!(greeter_seat(&ours, CANNOT).await.is_none());
+                    let seat = greeter_seat(&ours, CAN).await;
+                    assert!(seat.is_some(), "CanSwitch is true");
+                    let path =
+                        zbus::OwnedObjectPath::try_from("/org/freedesktop/login1/session/_31")
+                            .expect("path");
+                    let session = session_proxy(&ours, path).await.expect("proxy");
+                    watch_session(ours, session, seat, calls, tx, Duration::from_millis(20)).await;
+                    drop(dm);
+                });
+            });
+            let end = Instant::now() + Duration::from_secs(5);
+            while !matches!(rx.try_recv(), Ok(Report::GreeterSwitch)) {
+                assert!(Instant::now() < end, "no GreeterSwitch report");
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            calls_tx
+                .try_send(Call::SwitchToGreeter)
+                .expect("the loop's calls");
+            while switched.load(Ordering::SeqCst) == 0 {
+                assert!(Instant::now() < end, "no SwitchToGreeter");
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            assert!(
+                rx.try_recv().is_err(),
+                "one report, for the seat that can switch"
+            );
         }
     }
 

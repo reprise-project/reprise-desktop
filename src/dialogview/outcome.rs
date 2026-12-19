@@ -43,9 +43,7 @@ impl State {
             }
             Outcome::SwitchUser => {
                 self.close_dialog();
-                if crate::loginlink::desk_offers(self) {
-                    crate::loginlink::switch_user(self);
-                }
+                crate::loginlink::switch_user(self, crate::lockview::Origin::Desktop);
             }
             Outcome::Disconnect => {
                 self.close_dialog();

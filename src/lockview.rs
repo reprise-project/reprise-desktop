@@ -1424,7 +1424,9 @@ fn act(state: &mut State, side: Side, action: LogonAction) {
                 l.pending = None;
             }
         }
-        LogonAction::SwitchUser if side == Side::Console => crate::loginlink::switch_user(state),
+        LogonAction::SwitchUser if side == Side::Console => {
+            crate::loginlink::switch_user(state, Origin::Console)
+        }
         LogonAction::SwitchUser | LogonAction::EaseOfAccess => {}
         LogonAction::Power | LogonAction::PowerMenu => crate::lockpower::open(state, side),
         LogonAction::NextLayout => state.next_layout(),
