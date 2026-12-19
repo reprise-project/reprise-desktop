@@ -372,6 +372,12 @@ impl Desk {
         }
     }
 
+    /// The client owns the screens from now on: a lone monitor gives Whole again from the next
+    /// change on, as on a [`Desk::new`].
+    pub fn unfix(&mut self) {
+        self.fixed = false;
+    }
+
     /// The client's monitors are `client` now; true if the layout changed.
     pub fn set_client(&mut self, client: &[Monitor]) -> bool {
         self.client = kept(client, self.fixed);
@@ -508,7 +514,7 @@ fn fit(pixels: (u32, u32), m: &Monitor) -> Rect16 {
 }
 
 /// The one primary monitor ResetGraphics lists for a Whole desktop.
-pub fn primary((w, h): (u16, u16)) -> Monitor {
+fn primary((w, h): (u16, u16)) -> Monitor {
     Monitor {
         left: 0,
         top: 0,

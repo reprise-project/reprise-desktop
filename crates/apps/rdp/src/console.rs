@@ -159,13 +159,20 @@ impl Joined {
         self.console.publish_as(self.id, monitors);
     }
 
+    /// This viewer's kept layout: its last settled Display Control layout, else the monitors it
+    /// joined with.
+    pub fn layout(&self) -> Option<Vec<Monitor>> {
+        let run = self.console.0.run.lock().unwrap();
+        run.viewers.get(&self.id).cloned().flatten()
+    }
+
     /// Keeps the last of each burst of `layouts` once none came for [`SETTLE`] as this viewer's
-    /// layout, published while it owns the run, and passes each to `settled`. Ends with the
-    /// channel.
+    /// layout, published while it owns the run, and passes each to `settled` with whether it was
+    /// published. Ends with the channel.
     pub fn follow(
         &self,
         mut layouts: mpsc::UnboundedReceiver<Vec<Monitor>>,
-        settled: impl Fn(&[Monitor]) + Send + 'static,
+        settled: impl Fn(&[Monitor], bool) + Send + 'static,
     ) {
         let (console, id) = (self.console.clone(), self.id);
         tokio::spawn(async move {
@@ -177,14 +184,15 @@ impl Joined {
                         Err(_) => break,
                     }
                 }
-                match console.publish_as(id, last.clone()) {
+                let published = console.publish_as(id, last.clone());
+                match published {
                     true => log::info!("Display Control layout applied: {}", described(&last)),
                     false => log::info!(
                         "Display Control layout kept until this viewer owns the screens: {}",
                         described(&last)
                     ),
                 }
-                settled(&last);
+                settled(&last, published);
             }
         });
     }
@@ -407,7 +415,7 @@ pub(crate) mod tests {
         let (layouts, rx) = mpsc::unbounded_channel();
         let passed = Arc::new(Mutex::new(Vec::new()));
         let to = passed.clone();
-        first.follow(rx, move |l| to.lock().unwrap().push(l.to_vec()));
+        first.follow(rx, move |l, _| to.lock().unwrap().push(l.to_vec()));
         layouts.send(SECOND.to_vec()).unwrap();
         tokio::time::sleep(Duration::from_millis(100)).await;
         let last = vec![(0, 0, 1440, 900, 100)];
@@ -438,7 +446,9 @@ pub(crate) mod tests {
         let (layouts, rx) = mpsc::unbounded_channel();
         let passed = Arc::new(Mutex::new(Vec::new()));
         let to = passed.clone();
-        later.follow(rx, move |layout| to.lock().unwrap().push(layout.to_vec()));
+        later.follow(rx, move |layout, _| {
+            to.lock().unwrap().push(layout.to_vec())
+        });
         let _ = layouts.send(SECOND.to_vec());
         tokio::time::sleep(SETTLE * 2).await;
         assert_eq!(
@@ -493,7 +503,9 @@ pub(crate) mod tests {
         let (layouts, rx) = mpsc::unbounded_channel();
         let passed = Arc::new(Mutex::new(Vec::new()));
         let to = passed.clone();
-        later.follow(rx, move |layout| to.lock().unwrap().push(layout.to_vec()));
+        later.follow(rx, move |layout, _| {
+            to.lock().unwrap().push(layout.to_vec())
+        });
         let resized = vec![(0, 0, 1440, 900, 100)];
         layouts.send(resized.clone()).unwrap();
         tokio::time::sleep(SETTLE * 2).await;
@@ -526,7 +538,7 @@ pub(crate) mod tests {
         let first = console.join(FIRST.to_vec());
         let later = console.join(SECOND.to_vec());
         let (layouts, rx) = mpsc::unbounded_channel();
-        first.follow(rx, |_| {});
+        first.follow(rx, |_, _| {});
         layouts.send(vec![(0, 0, 1440, 900, 100)]).unwrap();
         drop(first);
         tokio::time::sleep(SETTLE * 2).await;
@@ -539,7 +551,7 @@ pub(crate) mod tests {
 
         let first = console.join(FIRST.to_vec());
         let (layouts, rx) = mpsc::unbounded_channel();
-        first.follow(rx, |_| {});
+        first.follow(rx, |_, _| {});
         layouts.send(SECOND.to_vec()).unwrap();
         drop(first);
         tokio::time::sleep(SETTLE * 2).await;
@@ -601,7 +613,7 @@ pub(crate) mod tests {
         let first = console.join(FIRST.to_vec());
         let later = console.take_over().expect("the run is going on");
         let (layouts, rx) = mpsc::unbounded_channel();
-        later.follow(rx, |_| {});
+        later.follow(rx, |_, _| {});
         drop(first);
         let last = vec![(0, 0, 1440, 900, 100)];
         layouts.send(last.clone()).unwrap();

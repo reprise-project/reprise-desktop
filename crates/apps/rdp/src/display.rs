@@ -15,7 +15,7 @@ use crate::encode::probe::Backend;
 use crate::encode::{Codec, Done, Encoded, Encoder, Job, Switch, Worker};
 use crate::gfx::{Gfx, Prepared, Video};
 use crate::input::{self, Feed, SharedMoves};
-use crate::layout::{self, Desk, Kind, Pairing, ScreenRect};
+use crate::layout::{Desk, Kind, Pairing, ScreenRect};
 use crate::listen::{Ending, Shown};
 use crate::portal::{self, Grant};
 use crate::stream::{self, CursorImage, DRM_FORMAT_MOD_LINEAR, Frame, Offer, SizeChange};
@@ -267,8 +267,11 @@ impl Display {
             };
             if let Some(layouts) = self.layouts_rx.take() {
                 let to = self.published_to.clone();
-                joined.follow(layouts, move |layout| {
+                joined.follow(layouts, move |layout, owns| {
                     if let Some(joint) = to.lock().unwrap().as_ref() {
+                        if owns {
+                            joint.desk.lock().unwrap().unfix();
+                        }
                         joint.set_client(&console::client_monitors(layout));
                     }
                 });
@@ -284,18 +287,26 @@ impl Display {
         (asked.or(self.client_size)).unwrap_or_else(|| self.told.get())
     }
 
-    /// The screens' place on a client that sees them while another owns them: fitted into the
-    /// monitors it sent, else into one at the size it asked for.
+    /// The screens' place on a client that sees them while another owns them: fitted into its
+    /// kept layout, its last settled Display Control layout or the monitors it joined with.
     fn viewed(&self, screens: Vec<ScreenRect>, pairing: Pairing) -> Desk {
-        let sent = self.client.monitors();
-        let monitors = match layout::usable(&sent) {
-            Ok(_) => sent,
-            Err(_) => {
-                let size = self.asked_size();
-                vec![layout::primary((size.width, size.height))]
-            }
+        let kept = (self.joined.as_ref().and_then(Joined::layout))
+            .unwrap_or_else(|| self.client.console_layout(self.asked_size()));
+        Desk::fixed(screens, &console::client_monitors(&kept), pairing)
+    }
+
+    /// The joint of `screens`, which this connection's Display Control layouts go to from now on.
+    /// Made under that lock, so a layout settling meanwhile is either kept in it or applied to it.
+    fn publish_joint(&self, screens: Vec<ScreenRect>, pairing: Pairing, lock_mode: bool) -> Joint {
+        let mut published_to = self.published_to.lock().unwrap();
+        let viewer = lock_mode && !self.joined.as_ref().is_some_and(Joined::owns);
+        let desk = match viewer {
+            true => self.viewed(screens, pairing),
+            false => Desk::new(screens, &self.client.monitors(), pairing),
         };
-        Desk::fixed(screens, &monitors, pairing)
+        let joint = Joint::new(desk);
+        *published_to = Some(joint.clone());
+        joint
     }
 }
 
@@ -448,8 +459,8 @@ impl RdpServerDisplay for Display {
         told
     }
 
-    /// Offered to every viewer of a lock-mode run: the channel opens only at connection, and a
-    /// later viewer owns the screens once those before it leave. Its layouts are kept until then.
+    /// Offered to every viewer of a lock-mode run, as the channel opens only at connection: a
+    /// non-owner's layouts refit its own picture, and are published once it owns the screens.
     async fn offers_display_control(&mut self) -> bool {
         self.console.would_lock()
     }
@@ -513,13 +524,7 @@ impl RdpServerDisplay for Display {
                 ending: self.ending.clone(),
             };
             let (mut session, lives) = sharing.start(grant)?;
-            let viewer = lock_mode && !self.joined.as_ref().is_some_and(Joined::owns);
-            let desk = match viewer {
-                true => self.viewed(screens, pairing),
-                false => Desk::new(screens, &self.client.monitors(), pairing),
-            };
-            let joint = Joint::new(desk);
-            *self.published_to.lock().unwrap() = Some(joint.clone());
+            let joint = self.publish_joint(screens, pairing, lock_mode);
             let (grants, grants_rx) = watch::channel(session.grant.clone());
             if let Some(feed) = self.input.take() {
                 tokio::task::spawn_local(input::serve(grants_rx, feed.events, joint.desk.clone()));
