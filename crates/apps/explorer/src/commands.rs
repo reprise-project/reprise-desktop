@@ -568,14 +568,14 @@ impl Explorer {
                 // the user saved stays as it was.
                 if self.folder_columns() {
                     self.settings.keep_sort(&self.sv.fields, (col, asc));
-                    self.settings_dirty = true;
+                    self.keep_folder_sort();
                 }
                 self.resort();
                 Reply::redraw()
             }
             Command::ShowInGroups => {
                 self.settings.groups = !self.settings.groups;
-                self.settings_dirty = true;
+                self.keep_folder_sort();
                 self.resort();
                 self.sv.top = 0;
                 Reply::redraw()

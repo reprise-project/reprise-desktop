@@ -1014,7 +1014,7 @@ impl Explorer {
     /// The window's state before [`Explorer::first_show`] scans the drives and lists `start`.
     fn unopened(
         start: Place,
-        settings: Settings,
+        mut settings: Settings,
         app_index: AppIndex,
         udisks: Option<reprisefs::udisks::Udisks>,
         ctx: &mut Ctx,
@@ -1025,6 +1025,7 @@ impl Explorer {
         // Asked before the reads are taken, so a read landing between them is taken again.
         let (specials_landed, globs_landed) = (place::user_dirs_landed(), place::globs_landed());
         let specials = place::user_dirs().special_folders();
+        settings.follow_folder(start.sort_key().as_deref());
         let sv = ShellView {
             mode: commands::mode_from_name(&settings.mode),
             sort: Some(settings.folder_sort()),
@@ -2343,8 +2344,16 @@ impl Explorer {
             self.wear_new_icons(ctx);
         }
         self.search_view();
+        // A folder opens on its own sort and Show in Groups.
+        let moved = place != self.place;
+        if moved {
+            self.settings.follow_folder(place.sort_key().as_deref());
+        }
         // A place, a kind of listing or a folder seen empty opens afresh; a re-listing keeps Name.
-        let fresh = self.set_columns(&place) || place != self.place || seen_empty;
+        let fresh = self.set_columns(&place) || moved || seen_empty;
+        if moved && self.search.shown().is_none() && self.folder_columns() {
+            self.sv.sort = Some(self.settings.folder_sort());
+        }
         self.unread = error.clone();
         self.put_items(&place, items, groups, read_icons, sizes, ctx);
         if matches!(error, Some(place::Unread::Locked | place::Unread::Why(_))) {
@@ -3575,6 +3584,16 @@ impl Explorer {
         }
         self.index_items();
         self.reselect(&chosen, focused);
+    }
+
+    /// Keeps the sort and Show in Groups as the folder on view's own; search results keep none.
+    pub(crate) fn keep_folder_sort(&mut self) {
+        if self.search.shown().is_none()
+            && let Some(key) = self.place.sort_key()
+        {
+            self.settings.keep_folder(&key);
+        }
+        self.settings_dirty = true;
     }
 
     /// Show in Groups is on and applies: the listing brings no groups of its own.

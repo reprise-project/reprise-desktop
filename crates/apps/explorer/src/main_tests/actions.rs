@@ -359,6 +359,16 @@ fn search_results_open_in_details_and_a_view_picked_over_them_is_not_saved() {
 }
 
 #[test]
+fn show_in_groups_over_search_results_keeps_no_sort_for_the_folder_searched() {
+    let mut ctx = test_ctx();
+    let (dir, mut ex) = thumbnails_with_twins(&mut ctx);
+    search_for(&mut ex, "f1", &mut ctx);
+    ex.run(Command::ShowInGroups, &mut ctx);
+    let key = dir.path().to_string_lossy().into_owned();
+    assert!(!ex.settings.sorts.contains_key(&key));
+}
+
+#[test]
 fn a_navigation_or_a_tab_out_of_search_results_keeps_the_folders_view() {
     let mut ctx = test_ctx();
     let (dir, mut ex) = thumbnails_with_twins(&mut ctx);

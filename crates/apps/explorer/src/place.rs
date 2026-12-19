@@ -282,6 +282,13 @@ impl Place {
         }
     }
 
+    /// The key a folder's own sort is kept under ([`crate::settings::Settings::sorts`]): its
+    /// path. None for the Recycle Bin and places without a folder.
+    pub fn sort_key(&self) -> Option<String> {
+        let path = self.path().filter(|_| *self != Place::RecycleBin)?;
+        Some(path.to_string_lossy().into_owned())
+    }
+
     pub fn path(&self) -> Option<PathBuf> {
         match self {
             Place::Folder(p) => Some(p.clone()),

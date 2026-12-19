@@ -14,15 +14,35 @@ pub const PREVIEW_W: i32 = 260;
 /// The widest a state file may set Glass's panes, in 100% px.
 pub const MAX_PANE_W: i32 = 2000;
 
+/// The folders whose own sort [`Settings::sorts`] keeps; past it the least recently set goes.
+pub const MAX_SORTS: usize = 500;
+
+/// A folder's own sort and Show in Groups.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct FolderSort {
+    /// The sort's [`Field::key`].
+    pub by: String,
+    pub ascending: bool,
+    pub groups: bool,
+    /// When it was last set, counted across the folders: the lowest goes first past [`MAX_SORTS`].
+    pub set: u64,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
     pub mode: String,
-    /// The folder sort by [`Field::key`], ascending when true.
-    #[serde(deserialize_with = "sort_by_key")]
+    /// The sort of the folder on view by [`Field::key`], ascending when true: its entry in
+    /// [`Settings::sorts`], else Name ascending.
+    #[serde(skip)]
     pub sort: (String, bool),
-    /// View > Arrange Icons By > Show in Groups: a folder heads its items by the sort column.
+    /// View > Arrange Icons By > Show in Groups for the folder on view: a folder heads its items
+    /// by the sort column.
+    #[serde(skip)]
     pub groups: bool,
+    /// Each folder's own sort and Show in Groups, by path, at most [`MAX_SORTS`]. A folder with
+    /// none starts on Name ascending without groups.
+    pub sorts: BTreeMap<String, FolderSort>,
     /// The Folders tree holds the left column; off gives it to the task
     /// pane.
     pub folders: bool,
@@ -69,6 +89,7 @@ impl Default for Settings {
             mode: "tiles".to_string(),
             sort: (Field::Name.key().to_string(), true),
             groups: false,
+            sorts: BTreeMap::new(),
             folders: true,
             status_bar: true,
             toolbars: true,
@@ -261,6 +282,37 @@ impl Settings {
         }
     }
 
+    /// Takes up folder `key`'s own sort and Show in Groups, or the defaults for a folder without
+    /// and a place with no key.
+    pub fn follow_folder(&mut self, key: Option<&str>) {
+        let default = Settings::default();
+        (self.sort, self.groups) = match key.and_then(|k| self.sorts.get(k)) {
+            Some(f) => ((f.by.clone(), f.ascending), f.groups),
+            None => (default.sort, default.groups),
+        };
+    }
+
+    /// Keeps the sort and Show in Groups as folder `key`'s own, dropping the least recently set
+    /// folders past [`MAX_SORTS`].
+    pub fn keep_folder(&mut self, key: &str) {
+        let set = self.sorts.values().map(|f| f.set).max().unwrap_or(0) + 1;
+        let own = FolderSort {
+            by: self.sort.0.clone(),
+            ascending: self.sort.1,
+            groups: self.groups,
+            set,
+        };
+        self.sorts.insert(key.to_string(), own);
+        while self.sorts.len() > MAX_SORTS {
+            let oldest = (self.sorts.iter())
+                .min_by_key(|(_, f)| f.set)
+                .map(|(k, _)| k.clone());
+            if let Some(k) = oldest {
+                self.sorts.remove(&k);
+            }
+        }
+    }
+
     /// Queues on [`IO`] a write of the keys changed since `base` over the file's, so other folder
     /// windows keep theirs; the answer is false when the write failed ([`Unsaved`]).
     pub fn save(&self, base: &Settings, unsaved: &Unsaved) -> reprisexdg::worker::Answer<bool> {
@@ -317,26 +369,6 @@ fn lock(unsaved: &Unsaved) -> std::sync::MutexGuard<'_, Option<Settings>> {
 /// The state file's reads and writes, in order, off the loop, as it lies under home.
 static IO: std::sync::LazyLock<reprisexdg::worker::Worker> =
     std::sync::LazyLock::new(|| reprisexdg::worker::Worker::new("explorer-settings"));
-
-/// `sort` as a field key, or as a file's older column index in the built-in order.
-fn sort_by_key<'de, D: Deserializer<'de>>(d: D) -> Result<(String, bool), D::Error> {
-    #[derive(Deserialize)]
-    #[serde(untagged)]
-    enum Sort {
-        Key(String, bool),
-        Index(usize, bool),
-    }
-    Ok(match Sort::deserialize(d)? {
-        Sort::Key(key, asc) => (key, asc),
-        Sort::Index(i, asc) => {
-            let f = shellview::details_fields()
-                .get(i)
-                .copied()
-                .unwrap_or(Field::Name);
-            (f.key().to_string(), asc)
-        }
-    })
-}
 
 /// `columns` by field key, or as a file's older list in the built-in order.
 fn widths_by_key<'de, D: Deserializer<'de>>(d: D) -> Result<BTreeMap<String, i32>, D::Error> {
@@ -531,7 +563,7 @@ mod tests {
 
     #[test]
     fn round_trips_through_toml_and_tolerates_a_partial_file() {
-        let s = Settings {
+        let mut s = Settings {
             mode: "details".to_string(),
             sort: ("type".to_string(), false),
             columns: [("name", 200), ("type", 100)]
@@ -539,13 +571,15 @@ mod tests {
                 .into(),
             ..Settings::default()
         };
-        let text = toml::to_string(&s).unwrap();
-        assert_eq!(toml::from_str::<Settings>(&text).unwrap(), s);
+        s.keep_folder("/home/u/Letters");
+        let mut back = toml::from_str::<Settings>(&toml::to_string(&s).unwrap()).unwrap();
+        back.follow_folder(Some("/home/u/Letters"));
+        assert_eq!(back, s);
         let older = toml::from_str::<Settings>("sort = [2, false]\ncolumns = [200, 80]\n").unwrap();
         assert_eq!(
             older.sort,
-            ("type".to_string(), false),
-            "an index in the built-in order"
+            Settings::default().sort,
+            "a sort for every folder is let go"
         );
         assert_eq!(
             (older.width(Field::Name), older.width(Field::Size)),
@@ -567,10 +601,12 @@ mod tests {
         let s = toml::from_str::<Settings>(
             "order = [\"name\", \"type\", \"size\", \"modified\"]\n\
              columns = { name = 200, type = 90, size = 70, modified = 110 }\n\
-             sort = [\"size\", true]\n",
+             sorts.\"/f\" = { by = \"size\", ascending = true, groups = false, set = 1 }\n",
         )
         .unwrap()
         .clamped();
+        let mut s = s;
+        s.follow_folder(Some("/f"));
         assert_eq!(
             s.folder_fields(),
             [Field::Name, Field::Kind, Field::Size, Field::Modified]
@@ -645,6 +681,41 @@ mod tests {
     }
 
     #[test]
+    fn each_folder_keeps_its_own_sort_and_a_new_one_starts_on_the_defaults() {
+        let fields = shellview::details_fields();
+        let mut s = Settings::default();
+        s.follow_folder(Some("/a"));
+        s.keep_sort(&fields, (2, false));
+        s.groups = true;
+        s.keep_folder("/a");
+        s.follow_folder(Some("/b"));
+        assert_eq!(
+            (s.folder_sort(), s.groups),
+            ((0, true), false),
+            "Name, no groups"
+        );
+        s.keep_sort(&fields, (1, true));
+        s.keep_folder("/b");
+        s.follow_folder(Some("/a"));
+        assert_eq!((s.folder_sort(), s.groups), ((2, false), true));
+        s.follow_folder(Some("/b"));
+        assert_eq!((s.folder_sort(), s.groups), ((1, true), false));
+    }
+
+    #[test]
+    fn past_the_cap_the_least_recently_set_folder_goes() {
+        let mut s = Settings::default();
+        for i in 0..MAX_SORTS {
+            s.keep_folder(&format!("/f{i}"));
+        }
+        s.keep_folder("/f0");
+        s.keep_folder("/new");
+        assert_eq!(s.sorts.len(), MAX_SORTS);
+        assert!(s.sorts.contains_key("/f0") && s.sorts.contains_key("/new"));
+        assert!(!s.sorts.contains_key("/f1"), "set longest ago");
+    }
+
+    #[test]
     fn hiding_the_sort_column_sorts_by_name_and_name_never_hides() {
         let mut s = Settings {
             sort: (Field::Size.key().to_string(), false),
@@ -678,6 +749,7 @@ mod tests {
         cols[1].width = 130;
         a.keep_widths(&moved, &cols);
         a.keep_sort(&moved, (1, false));
+        a.keep_folder("/f");
         assert!(statefile::save_changes(&path, &base, &a));
 
         let mut b = base.clone();
@@ -687,9 +759,11 @@ mod tests {
         assert!(statefile::save_changes(&path, &base, &b));
         let b_base = b.clone();
         b.keep_sort(&built_in, (1, true));
+        b.keep_folder("/f");
         assert!(statefile::save_changes(&path, &b_base, &b));
 
-        let back = statefile::load::<Settings>(&path).clamped();
+        let mut back = statefile::load::<Settings>(&path).clamped();
+        back.follow_folder(Some("/f"));
         let got: Vec<(String, i32)> = (back.folder_columns().into_iter())
             .map(|c| (c.title, c.width))
             .collect();
