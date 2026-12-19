@@ -267,6 +267,11 @@ def render(out):
     skips = [a for s in preview_skips() for a in ("--skip", s)]
     test_log = out / "tests.log"
     with open(test_log, "w") as f:
+        # rustc takes about 6 GB for each of these two test harnesses; one after the other
+        # they peak near 7 GB, where building both at once needs about 12.
+        for harness in (["-p", "reprisekit", "--lib"], ["-p", "reprise", "--bins"]):
+            subprocess.run(["cargo", "test", "-q", "--no-run", *harness],
+                           cwd=TREE, env=env, stdout=f, stderr=subprocess.STDOUT)
         subprocess.run(["cargo", "test", "-q", "--workspace", "--lib", "--bins", "--tests",
                         "--no-fail-fast", "--", "--ignored", *skips],
                        cwd=TREE, env=env, stdout=f, stderr=subprocess.STDOUT)
