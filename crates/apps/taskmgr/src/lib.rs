@@ -1172,7 +1172,8 @@ impl TaskMgr {
     /// list area the first size gives, Services' Name and Description widening only as far as
     /// their widest cells, so every list keeps a name beside its figures.
     fn fit_lists(&mut self, ctx: &Ctx) {
-        let lay = pages::layout(self, ctx);
+        let lay = pages::layout_with(self, ctx, Some(&pages::RowLabels::shown()));
+        let (svc_list, net_list) = (lay.svc().list, lay.net().list);
         let spare = (ctx.size.0 - ctx.theme.text.size(pages::CLIENT).0).max(0);
         let near = |r: Rect| Rect::new(r.x, r.y, (r.width - spare).max(1), r.height);
         let r = lay.list_area;
@@ -1181,11 +1182,11 @@ impl TaskMgr {
         if let Some(name) = self.apps.view.columns.first_mut() {
             name.width = name.width.max(NAME_MIN);
         }
-        self.svc.fit(near(lay.svc_list), lay.svc_list, ctx);
+        self.svc.fit(near(svc_list), svc_list, ctx);
         self.users.list.fill(userpage::FULL_NAME, near(r), ctx);
         let fill = &mut self.users.list.view.columns[userpage::FULL_NAME];
         fill.width = fill.width.max(userpage::FULL_NAME_W);
-        self.net.list.view.fill_beside_bar(0, near(r), &cm);
+        self.net.list.view.fill_beside_bar(0, near(net_list), &cm);
         let process = &mut self.net.list.view.columns[0];
         process.width = process.width.max(netpage::Col::Process.width());
         // A Processes column keeps the width a drag gave it, else its own width but at least its
@@ -1215,9 +1216,9 @@ impl TaskMgr {
         self.fitted = self.procs.view.columns.iter().map(|c| c.width).collect();
         self.apps.follow(lay.apps_list, ctx);
         self.procs.follow(r, ctx);
-        self.svc.list.follow(lay.svc_list, ctx);
+        self.svc.list.follow(svc_list, ctx);
         self.users.list.follow(r, ctx);
-        self.net.list.follow(r, ctx);
+        self.net.list.follow(net_list, ctx);
         self.refit = false;
     }
 
@@ -2888,12 +2889,11 @@ impl App for TaskMgr {
 
     fn children(&self) -> Vec<Child> {
         let mut kids = Vec::new();
-        if self.pick.is_some() {
+        if let Some(pick) = &self.pick {
             kids.push(Child {
                 id: PICK,
                 title: selectcols::title(self.pick_for),
-                size: (self.forms.as_ref())
-                    .map_or(selectcols::CLIENT, |t| t.text.size(selectcols::CLIENT)),
+                size: (self.forms.as_ref()).map_or(pick.size(), |t| t.text.size(pick.size())),
                 fixed: true,
                 modal: true,
             });

@@ -51,10 +51,12 @@ const FILTER_LABEL_W: i32 = 40;
 const FILTER_W: i32 = 200;
 const FILTER_MIN_W: i32 = 120;
 const FILTER_CHECK_GAP: i32 = 12;
-/// The line a Services check box takes on its own when its row does not fit.
+/// The line a Services or Networking check box takes on its own when its row does not fit.
 const CHECK_LINE: i32 = 19;
-/// Where the Networking page's check boxes start along its bottom row.
+/// Where the Networking page's check boxes start along a line, and the least gap after a label
+/// that reaches past the next one's start.
 const NET_CHECKS: [i32; 3] = [0, 130, 260];
+const NET_CHECK_GAP: i32 = 12;
 
 pub struct Layout {
     pub bar: menubar::Layout,
@@ -67,10 +69,9 @@ pub struct Layout {
     pub list_area: Rect,
     /// Where the Applications list sits, under its summary line.
     pub apps_list: Rect,
-    /// Where the Services list sits, between its filter row and its check box.
-    pub svc_list: Rect,
-    pub filter: FilterRow,
-    pub system: SystemRow,
+    /// The Services and Networking pages' rows, measured only when asked for.
+    pub svc: Option<SvcRows>,
+    pub net: Option<NetRows>,
     /// The bottom row of buttons on the pages with a list.
     pub buttons_y: i32,
     pub inner: Rect,
@@ -79,29 +80,63 @@ pub struct Layout {
     pub text: TextUnits,
 }
 
-pub fn layout(t: &TaskMgr, ctx: &Ctx) -> Layout {
-    layout_with(t, ctx, &SvcLabels::shown())
+impl Layout {
+    /// The Services rows, which a layout with [`RowLabels`] has.
+    pub fn svc(&self) -> &SvcRows {
+        self.svc.as_ref().expect("the Services rows")
+    }
+
+    /// The Networking rows, which a layout with [`RowLabels`] has.
+    pub fn net(&self) -> &NetRows {
+        self.net.as_ref().expect("the Networking rows")
+    }
 }
 
-/// The Services page's labels its rows are laid out from.
-pub struct SvcLabels {
+pub fn layout(t: &TaskMgr, ctx: &Ctx) -> Layout {
+    let measured = matches!(t.page(), Page::Services | Page::Networking);
+    let labels = measured.then(RowLabels::shown);
+    layout_with(t, ctx, labels.as_ref())
+}
+
+/// The Services page's list between its filter row and its system-services check box.
+pub struct SvcRows {
+    pub list: Rect,
+    pub filter: FilterRow,
+    pub system: SystemRow,
+}
+
+/// The Networking page's list above its check boxes.
+pub struct NetRows {
+    pub list: Rect,
+    pub checks: NetChecks,
+}
+
+/// The Services and Networking pages' labels their rows are laid out from.
+pub struct RowLabels {
     pub filter: String,
     pub failed: String,
     pub system: String,
+    pub net: [String; 3],
 }
 
-impl SvcLabels {
-    pub fn shown() -> SvcLabels {
-        SvcLabels {
+impl RowLabels {
+    pub fn shown() -> RowLabels {
+        RowLabels {
             filter: tr!("svc-filter"),
             failed: tr!("svc-failed-only"),
             system: tr!("system-services"),
+            net: [
+                tr!("net-hide-listening"),
+                tr!("net-hide-loopback"),
+                tr!("net-group-by-process"),
+            ],
         }
     }
 }
 
-/// [`layout`] with the Services rows measured from `svc`.
-pub(crate) fn layout_with(t: &TaskMgr, ctx: &Ctx, svc: &SvcLabels) -> Layout {
+/// [`layout`] with the Services and Networking rows measured from `labels`, on any page; none
+/// without them.
+pub(crate) fn layout_with(t: &TaskMgr, ctx: &Ctx, labels: Option<&RowLabels>) -> Layout {
     let cm = ctx.theme.controls();
     let (w, h) = ctx.size;
     let px = ctx.theme.fonts.size_px;
@@ -141,6 +176,8 @@ pub(crate) fn layout_with(t: &TaskMgr, ctx: &Ctx, svc: &SvcLabels) -> Layout {
         inner.width,
         (buttons_y - PAD - inner.y).max(1),
     );
+    let (u, inner_100) = (ctx.theme.text, ctx.theme.text.within_rect(inner));
+    let lifted = |r: Rect, lift: i32| Rect::new(r.x, r.y, r.width, (r.height - u.len(lift)).max(1));
     let under = |h: i32| {
         let h = ctx.theme.text.len(h) + GAP;
         Rect::new(
@@ -151,21 +188,28 @@ pub(crate) fn layout_with(t: &TaskMgr, ctx: &Ctx, svc: &SvcLabels) -> Layout {
         )
     };
     let under_row = under(FILTER_H);
-    let (u, inner_100) = (ctx.theme.text, ctx.theme.text.within_rect(inner));
-    let filter = FilterRow::new(inner_100, &svc.filter, &svc.failed, ctx);
-    let system = SystemRow::new(inner_100, u.within(buttons_y), &svc.system, ctx);
-    let svc_list = under(filter.height);
-    let svc_list = Rect::new(
-        svc_list.x,
-        svc_list.y,
-        svc_list.width,
-        (svc_list.height - u.len(system.lift)).max(1),
-    );
+    let svc = labels.map(|l| {
+        let filter = FilterRow::new(inner_100, &l.filter, &l.failed, ctx);
+        let system = SystemRow::new(inner_100, u.within(buttons_y), &l.system, ctx);
+        SvcRows {
+            list: lifted(under(filter.height), system.lift),
+            filter,
+            system,
+        }
+    });
+    let net = labels.map(|l| {
+        let checks = NetChecks::new(inner_100, u.within(buttons_y), &l.net, ctx);
+        NetRows {
+            list: lifted(list_area, checks.lift),
+            checks,
+        }
+    });
     let list = match t.page() {
         Page::Performance => None,
         Page::Applications => Some(under_row),
-        Page::Services => Some(svc_list),
-        Page::Processes | Page::Users | Page::Networking => Some(list_area),
+        Page::Services => svc.as_ref().map(|s| s.list),
+        Page::Networking => net.as_ref().map(|n| n.list),
+        Page::Processes | Page::Users => Some(list_area),
     };
     let perf = (t.page() == Page::Performance).then(|| perf::measured(t, ctx, inner));
     Layout {
@@ -176,9 +220,8 @@ pub(crate) fn layout_with(t: &TaskMgr, ctx: &Ctx, svc: &SvcLabels) -> Layout {
         list,
         list_area,
         apps_list: under_row,
-        svc_list,
-        filter,
-        system,
+        svc,
+        net,
         buttons_y,
         inner,
         perf,
@@ -274,62 +317,102 @@ impl SystemRow {
     }
 }
 
+/// Where the Networking page's check boxes sit (100% px): each at its [`NET_CHECKS`] place on
+/// the buttons' row at `by`, or [`NET_CHECK_GAP`] past the label before it. One that would run
+/// past `inner` starts a line under the ones before it, the list ending a line higher for each.
+pub struct NetChecks {
+    pub at: [(i32, i32); 3],
+    /// How much higher the list ends for the lines above the buttons' row.
+    pub lift: i32,
+}
+
+impl NetChecks {
+    pub fn new(inner: Rect, by: i32, labels: &[String; 3], ctx: &Ctx) -> NetChecks {
+        let (mut line, mut slot, mut end) = (0, 0, inner.x);
+        let mut placed = [(inner.x, 0); 3];
+        for (k, label) in labels.iter().enumerate() {
+            let w = check_w(ctx, label);
+            let mut x = inner.x + NET_CHECKS[slot];
+            if slot > 0 {
+                x = x.max(end + NET_CHECK_GAP);
+                if x + w > inner.right() {
+                    (line, slot, x) = (line + 1, 0, inner.x);
+                }
+            }
+            placed[k] = (x, line);
+            (slot, end) = (slot + 1, x + w);
+        }
+        NetChecks {
+            at: placed.map(|(x, l)| (x, by + 5 - (line - l) * CHECK_LINE)),
+            lift: line * CHECK_LINE,
+        }
+    }
+}
+
 /// The left of the Services page's `i`th button, Start, Stop and Restart along `inner`'s right.
 fn svc_button_x(inner: Rect, i: i32) -> i32 {
     inner.right() - (3 - i) * BUTTON_W - (2 - i) * GAP
 }
 
-fn build_form(t: &TaskMgr, lay: &Layout) -> Form {
+/// Push buttons along `inner`'s right at `by`, [`GAP`] apart, each `(id, least width, label)`
+/// as wide as its label needs and at least its least width (100% px).
+pub(crate) fn button_row(
+    ctx: &Ctx,
+    inner: Rect,
+    by: i32,
+    buttons: &[(&'static str, i32, String)],
+) -> Vec<Item> {
+    let (px, u) = (ctx.theme.fonts.size_px, ctx.theme.text);
+    let mut right = inner.right();
+    let mut row: Vec<Item> = (buttons.iter().rev())
+        .map(|(id, least, label)| {
+            let w = form::button_need(&ctx.text, label, px, u).max(*least);
+            right -= w;
+            let item = Item::button_at(id, right, by, w, label, true);
+            right -= GAP;
+            item
+        })
+        .collect();
+    row.reverse();
+    row
+}
+
+fn build_form(t: &TaskMgr, lay: &Layout, ctx: &Ctx) -> Form {
     let u = lay.text;
     let inner = u.within_rect(lay.inner);
     let by = u.within(lay.buttons_y);
     let items = match t.page() {
-        Page::Applications => vec![
-            Item::label_at(SUMMARY, inner.x, inner.y + 4, inner.width, ""),
-            Item::button_at(
-                END_PROCESS,
-                inner.right() - 4 * BUTTON_W - 3 * GAP - 15,
+        Page::Applications => {
+            let mut items = vec![Item::label_at(
+                SUMMARY,
+                inner.x,
+                inner.y + 4,
+                inner.width,
+                "",
+            )];
+            items.extend(button_row(
+                ctx,
+                inner,
                 by,
-                BUTTON_W + 15,
-                &tr!("apps-end-process"),
-                true,
-            ),
-            Item::button_at(
-                END_TASK,
-                inner.right() - 3 * BUTTON_W - 2 * GAP,
+                &[
+                    (END_PROCESS, BUTTON_W + 15, tr!("apps-end-process")),
+                    (END_TASK, BUTTON_W, tr!("end-task")),
+                    (SWITCH_TO, BUTTON_W, tr!("switch-to")),
+                    (NEW_TASK, BUTTON_W, tr!("new-task")),
+                ],
+            ));
+            items
+        }
+        Page::Processes => {
+            let mut items = vec![Item::check(ALL_USERS, inner.x, by + 5, &tr!("all-users"))];
+            items.extend(button_row(
+                ctx,
+                inner,
                 by,
-                BUTTON_W,
-                &tr!("end-task"),
-                true,
-            ),
-            Item::button_at(
-                SWITCH_TO,
-                inner.right() - 2 * BUTTON_W - GAP,
-                by,
-                BUTTON_W,
-                &tr!("switch-to"),
-                true,
-            ),
-            Item::button_at(
-                NEW_TASK,
-                inner.right() - BUTTON_W,
-                by,
-                BUTTON_W,
-                &tr!("new-task"),
-                true,
-            ),
-        ],
-        Page::Processes => vec![
-            Item::check(ALL_USERS, inner.x, by + 5, &tr!("all-users")),
-            Item::button_at(
-                END_PROCESS,
-                inner.right() - BUTTON_W - 15,
-                by,
-                BUTTON_W + 15,
-                &tr!("end-process"),
-                true,
-            ),
-        ],
+                &[(END_PROCESS, BUTTON_W + 15, tr!("end-process"))],
+            ));
+            items
+        }
         Page::Performance => {
             perf::form_items(lay.perf.as_ref().expect("the Performance layout"), u)
         }
@@ -337,11 +420,12 @@ fn build_form(t: &TaskMgr, lay: &Layout) -> Form {
             let button = |id, i: i32, label: &str| {
                 Item::button_at(id, svc_button_x(inner, i), by, BUTTON_W, label, true)
             };
-            let svc = SvcLabels::shown();
-            let filter = lay
+            let svc = RowLabels::shown();
+            let rows = lay.svc();
+            let filter = rows
                 .filter
                 .items(inner, &svc.filter, &svc.failed, &t.svc.filter);
-            let (x, y) = lay.system.check;
+            let (x, y) = rows.system.check;
             let mut items = Vec::from(filter);
             items.extend([
                 Item::check(SYSTEM, x, y, &svc.system),
@@ -352,33 +436,21 @@ fn build_form(t: &TaskMgr, lay: &Layout) -> Form {
             items
         }
         Page::Networking => {
-            let labels = [
-                (HIDE_LISTENING, tr!("net-hide-listening")),
-                (HIDE_LOOPBACK, tr!("net-hide-loopback")),
-                (GROUP, tr!("net-group-by-process")),
-            ];
-            (labels.iter().zip(NET_CHECKS))
-                .map(|((id, label), x)| Item::check(id, inner.x + x, by + 5, label))
+            let labels = RowLabels::shown().net;
+            let ids = [HIDE_LISTENING, HIDE_LOOPBACK, GROUP];
+            (ids.into_iter().zip(&labels).zip(lay.net().checks.at))
+                .map(|((id, label), (x, y))| Item::check(id, x, y, label))
                 .collect()
         }
-        Page::Users => vec![
-            Item::button_at(
-                DISCONNECT,
-                inner.right() - 2 * BUTTON_W - GAP,
-                by,
-                BUTTON_W,
-                &tr!("users-disconnect"),
-                true,
-            ),
-            Item::button_at(
-                LOG_OFF,
-                inner.right() - BUTTON_W,
-                by,
-                BUTTON_W,
-                &tr!("users-log-off"),
-                true,
-            ),
-        ],
+        Page::Users => button_row(
+            ctx,
+            inner,
+            by,
+            &[
+                (DISCONNECT, BUTTON_W, tr!("users-disconnect")),
+                (LOG_OFF, BUTTON_W, tr!("users-log-off")),
+            ],
+        ),
     };
     let mut f = Form::new(items);
     if let Some(perf) = &lay.perf {
@@ -404,7 +476,7 @@ pub fn follow_form(t: &mut TaskMgr, ctx: &Ctx) {
     }
     let key = (t.page(), ctx.size);
     if t.form_for != Some(key) || t.form_perf != lay.perf {
-        let mut f = build_form(t, &lay);
+        let mut f = build_form(t, &lay, ctx);
         f.carry(&t.form);
         t.form = f;
         t.form_for = Some(key);
@@ -493,14 +565,16 @@ pub(crate) fn status_bar(t: &TaskMgr, ctx: &Ctx) -> StatusBar {
             .map(|shown| processes(shown, "9999".into()))
             .into(),
         vec![tr!("status-cpu", percent = "100")],
+        vec![tr!("status-memory", percent = "100")],
     ];
     status_panels(shown, widest, ctx)
 }
 
 /// The status bar showing `shown`, the process count, CPU and memory panels. The count and CPU
 /// panels widen for their text at its widest (`widest`) in `ctx`'s font; on a window too narrow
-/// for those widths and the memory text beside them, they take their shown text's width.
-pub(crate) fn status_panels(shown: [String; 3], widest: [Vec<String>; 2], ctx: &Ctx) -> StatusBar {
+/// for those widths and the memory text at its widest clear of the grip, they take their shown
+/// text's width.
+pub(crate) fn status_panels(shown: [String; 3], widest: [Vec<String>; 3], ctx: &Ctx) -> StatusBar {
     let (px, u, pad) = (
         ctx.theme.fonts.size_px,
         ctx.theme.text,
@@ -528,7 +602,7 @@ pub(crate) fn status_panels(shown: [String; 3], widest: [Vec<String>; 2], ctx: &
     let wide = bar(fit(PROCESSES_W, &widest[0]), fit(CPU_W, &widest[1]));
     let r = Rect::new(0, 0, ctx.size.0, statusbar::HEIGHT);
     let memory_room = statusbar::layout(&wide, r, u).last().map_or(0, |m| m.width);
-    if memory_room >= u.len(fit(0, &shown[2..])) {
+    if memory_room >= u.len(fit(0, &widest[2])) + statusbar::GRIP_ROOM {
         return wide;
     }
     bar(fit(0, &shown[..1]), fit(0, &shown[1..2]))

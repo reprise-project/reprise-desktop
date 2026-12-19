@@ -6,18 +6,16 @@ use crate::Explorer;
 use crate::dialogs::Dialog;
 use crate::settings;
 use repriseapp::{Ctx, Reply};
-use reprisekit::controls::columnpick::{self, CANCEL, ColumnPick, DOWN, OK, Row, UP};
+use reprisekit::controls::columnpick::{CANCEL, ColumnPick, DOWN, OK, Row, UP};
 use reprisekit::controls::form;
 use reprisekit::controls::shellview::Field;
 use reprisekit::tr;
 
 pub type Pick = ColumnPick<Field>;
 
-pub const CLIENT: (i32, i32) = columnpick::client(true);
-
 impl Explorer {
     /// Opens Choose Details over a folder's listing.
-    pub(crate) fn choose_details(&mut self, _ctx: &mut Ctx) -> Reply {
+    pub(crate) fn choose_details(&mut self, ctx: &mut Ctx) -> Reply {
         if !self.folder_columns() {
             return Reply::none();
         }
@@ -35,6 +33,8 @@ impl Explorer {
             })
             .collect();
         let mut pick = ColumnPick::new(&tr!("choose-details-intro"), rows);
+        let forms = ctx.forms();
+        pick.fit_text(&ctx.text, forms.fonts.size_px, forms.text);
         pick.form = self.built(pick.form);
         self.raise(Dialog::ChooseDetails(Box::new(pick)))
     }
@@ -90,7 +90,7 @@ mod tests {
     use crate::commands::Command;
     use crate::place::Place;
     use crate::tests::{test_ctx, test_explorer};
-    use reprisekit::controls::shellview;
+    use reprisekit::controls::{columnpick, shellview};
 
     fn pick(ex: &mut Explorer) -> &mut Pick {
         match ex.dialogs.up_mut() {

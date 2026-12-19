@@ -4,12 +4,14 @@
 
 use crate::access::Tree;
 use crate::access::accesskit::Role;
-use crate::classic::widgets::{BUTTON_H, BUTTON_W};
-use crate::controls::form::{Control, Form, Item};
+use crate::classic::widgets::{BUTTON_H, BUTTON_W, LINE_H};
+use crate::controls::form::{self, Control, Form, Item};
 use crate::controls::listbox::{self, ListBox};
 use crate::controls::listview::MIN_COL_W;
 use crate::controls::updown::{self, UpDown};
 use crate::raster::Rect;
+use crate::text::TextRenderer;
+use crate::theme::TextUnits;
 
 pub const LIST: &str = "columns";
 pub const UP: &str = "up";
@@ -31,7 +33,8 @@ const WIDTH_Y: i32 = LIST_Y + LIST_H + 8;
 const WIDTH_LABEL_W: i32 = 205;
 const CLIENT_W: i32 = BUTTONS_X + BUTTON_W + EDGE;
 
-/// The dialog's client size, taller by the width row when it has one.
+/// The dialog's client size before [`ColumnPick::fit_text`], taller by the width row when it
+/// has one.
 pub const fn client(widths: bool) -> (i32, i32) {
     let below = LIST_Y + LIST_H + 12 + BUTTON_H + 8;
     match widths {
@@ -56,6 +59,8 @@ pub struct ColumnPick<T> {
     widths: Option<Vec<i32>>,
     /// The row the width field shows.
     sizing: usize,
+    /// The client size at 100%.
+    size: (i32, i32),
 }
 
 impl<T: Copy + PartialEq> ColumnPick<T> {
@@ -71,11 +76,61 @@ impl<T: Copy + PartialEq> ColumnPick<T> {
         let mut p = ColumnPick {
             form: form(intro, list, width),
             rows: rows.into_iter().map(|r| r.id).collect(),
+            size: client(width.is_some()),
             widths,
             sizing: 0,
         };
         p.follow();
         p
+    }
+
+    /// The client size at 100%, the host's window for the dialog.
+    pub fn size(&self) -> (i32, i32) {
+        self.size
+    }
+
+    /// Grows the dialog for its text as `text` sets it at `px`, `u` its growth over 100%: Move Up
+    /// and Move Down widen to their labels, the client with them, and the intro wraps to as
+    /// many lines as it takes, moving everything under it down.
+    pub fn fit_text(&mut self, text: &TextRenderer, px: u32, u: TextUnits) {
+        let text = text.dialog(self.form.font);
+        let base = client(self.widths.is_some());
+        let need = |id| match self.form.item(id).map(|it| &it.control) {
+            Some(Control::Button { label, .. }) => form::button_need(text, label, px, u),
+            _ => 0,
+        };
+        let button_w = BUTTON_W.max(need(UP)).max(need(DOWN));
+        let w = base.0 + button_w - BUTTON_W;
+        let intro = match self.form.item("intro").map(|it| &it.control) {
+            Some(Control::Label { text: t, .. }) => t.clone(),
+            Some(Control::Lines(lines)) => lines.join(" "),
+            _ => String::new(),
+        };
+        let lines = crate::text::wrap(text, &intro, u.len(w - 2 * EDGE), px)
+            .len()
+            .max(1) as i32;
+        let (dx, dy) = (w - self.size.0, base.1 + (lines - 1) * LINE_H - self.size.1);
+        self.size = (self.size.0 + dx, self.size.1 + dy);
+        for it in &mut self.form.items {
+            match it.id {
+                "intro" => {
+                    it.rect.width += dx;
+                    it.rect.height = lines * LINE_H;
+                    if lines > 1 {
+                        it.control = Control::Lines(vec![intro.clone()]);
+                    }
+                }
+                UP | DOWN => {
+                    it.rect.width = button_w;
+                    it.rect.y += dy;
+                }
+                OK | CANCEL => {
+                    it.rect.x += dx;
+                    it.rect.y += dy;
+                }
+                _ => it.rect.y += dy,
+            }
+        }
     }
 
     fn list(&self) -> &ListBox {
@@ -286,7 +341,7 @@ mod tests {
     use crate::pins::fnv;
     use crate::raster::Canvas;
     use crate::text::TextRenderer;
-    use crate::theme::Theme;
+    use crate::theme::{TextUnits, Theme};
 
     fn rows(widths: bool) -> Vec<Row<usize>> {
         ["Name", "Size", "Type", "Date Modified"]
@@ -439,6 +494,59 @@ mod tests {
             )]
         });
         assert!(over.is_empty(), "{}", over.join("\n"));
+    }
+
+    /// An intro and Move Down label three times as long stand in for a longer translation.
+    #[test]
+    fn a_longer_intro_and_button_label_grow_the_dialog_in_every_interface() {
+        crate::pins::fonts();
+        for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
+            let theme = interfaces::theme_for(i);
+            let (text, px) = (TextRenderer::load(&theme.fonts), theme.fonts.size_px);
+            for widths in [false, true] {
+                let intro = "Pick the details this folder shows.";
+                let mut english = ColumnPick::new(intro, rows(widths));
+                let before: Vec<Rect> = english.form.items.iter().map(|it| it.rect).collect();
+                english.fit_text(&text, px, TextUnits::ONE);
+                let after: Vec<Rect> = english.form.items.iter().map(|it| it.rect).collect();
+                assert_eq!(
+                    (english.size(), after),
+                    (client(widths), before),
+                    "{i:?}: English keeps its layout"
+                );
+                let mut p = ColumnPick::new(&[intro; 3].join(" "), rows(widths));
+                if let Some(Control::Button { label, .. }) =
+                    p.form.item_mut(DOWN).map(|it| &mut it.control)
+                {
+                    *label = [label.as_str(); 3].join(" ");
+                }
+                p.fit_text(&text, px, TextUnits::ONE);
+                p.form.drawn_with(&theme.paint());
+                let over = p.form.overflows(&text, px);
+                assert!(over.is_empty(), "{i:?}: every text fits: {over:?}");
+                let (w, h) = p.size();
+                let base = client(widths);
+                assert!(w > base.0 && h > base.1, "{i:?}: {:?} grows", p.size());
+                let (up, down) = (p.form.rect(UP).unwrap(), p.form.rect(DOWN).unwrap());
+                assert_eq!(up.width, down.width, "{i:?}: Move Up and Move Down match");
+                let ok = p.form.rect(OK).unwrap();
+                let list = p.form.rect(LIST).unwrap();
+                let intro = p.form.rect("intro").unwrap();
+                assert!(intro.bottom() <= list.y, "{i:?}: {intro:?} above {list:?}");
+                for it in &p.form.items {
+                    let r = it.rect;
+                    assert!(
+                        r.x >= 0 && r.y >= 0 && r.right() <= w && r.bottom() <= h,
+                        "{i:?}: {} at {r:?} inside {:?}",
+                        it.id,
+                        p.size()
+                    );
+                    if ![OK, CANCEL].contains(&it.id) {
+                        assert!(r.bottom() < ok.y, "{i:?}: {}: {r:?} above {ok:?}", it.id);
+                    }
+                }
+            }
+        }
     }
 
     #[test]
