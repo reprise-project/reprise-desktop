@@ -201,11 +201,13 @@ fn computer_row() -> MenuEntry {
     .tipped(&reprisefs::places::ShellPlace::Computer.tip())
 }
 
+/// Control Panel opens Settings at the top of its list, not on the page it was last left on.
 fn control_panel_row() -> MenuEntry {
+    let first = repriseconf::pages::Page::Appearance.slug();
     MenuEntry::spawn(
         &tr!("start-control-panel"),
         "preferences-system",
-        "reprise-settings",
+        &format!("reprise-settings --page {first}"),
     )
     .tipped(crate::config::CONTROL_PANEL_TIP)
 }
@@ -814,6 +816,7 @@ mod preview {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::config::{Action, MenuTarget};
 
     /// The rows of `places`, the folders left out (which exist depends on
     /// the machine), a rule as "-".
@@ -1374,6 +1377,20 @@ mod tests {
             ]
         );
         assert!(!labels(false).iter().any(|r| r == "Recent Items"));
+    }
+
+    #[test]
+    fn control_panel_opens_settings_on_its_first_page() {
+        let rows = blue_places(false, &[], &StartPlace::ALL);
+        let command = rows.iter().find_map(|e| match e {
+            MenuEntry::Item {
+                label,
+                target: MenuTarget::Action(Action::Spawn(cmd)),
+                ..
+            } if label == "Control Panel" => Some(cmd.as_str()),
+            _ => None,
+        });
+        assert_eq!(command, Some("reprise-settings --page appearance"));
     }
 
     #[test]
