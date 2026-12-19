@@ -6823,7 +6823,7 @@ checksum = "3244542535d5de959d90ec55d1b5ff0fd2bb7b1310223907d5f11932847f7b59"
 [[package]]
 name = "smithay"
 version = "0.7.0"
-source = "git+https://github.com/reprise-project/smithay.git?rev=3f676292dee736f7dea974705935a9046d409866#3f676292dee736f7dea974705935a9046d409866"
+source = "git+https://github.com/reprise-project/smithay.git?rev=f904cbd046af1020b457b5be03263947b49d199e#f904cbd046af1020b457b5be03263947b49d199e"
 dependencies = [
  "appendlist",
  "bitflags 2.13.2",
@@ -6897,7 +6897,7 @@ dependencies = [
 [[package]]
 name = "smithay-drm-extras"
 version = "0.1.0"
-source = "git+https://github.com/reprise-project/smithay.git?rev=3f676292dee736f7dea974705935a9046d409866#3f676292dee736f7dea974705935a9046d409866"
+source = "git+https://github.com/reprise-project/smithay.git?rev=f904cbd046af1020b457b5be03263947b49d199e#f904cbd046af1020b457b5be03263947b49d199e"
 dependencies = [
  "drm 0.14.1",
  "libdisplay-info",
