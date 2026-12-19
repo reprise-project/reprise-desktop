@@ -291,6 +291,43 @@ fn show_in_groups_heads_the_folder_by_the_sort_column() {
 }
 
 #[test]
+fn each_folder_opens_on_its_own_sort_and_groups() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let (a, b) = (dir.path().join("a"), dir.path().join("b"));
+    for d in [&a, &b] {
+        std::fs::create_dir(d).expect("mkdir");
+        std::fs::write(d.join("x.txt"), "x").expect("write");
+    }
+    let mut ctx = test_ctx();
+    let mut ex = test_explorer(Place::Folder(a.clone()), &mut ctx);
+    ex.run(Command::Mode(shellview::Mode::Details), &mut ctx);
+    let size = (ex.sv.fields.iter())
+        .position(|f| *f == Field::Size)
+        .expect("a Size column");
+    ex.run(Command::Sort(size), &mut ctx);
+    ex.run(Command::ShowInGroups, &mut ctx);
+    assert_eq!((ex.sv.sort, ex.settings.groups), (Some((size, true)), true));
+
+    ex.run(Command::GoTo(Place::Folder(b.clone())), &mut ctx);
+    assert_eq!(
+        (ex.sv.sort, ex.settings.groups),
+        (Some((0, true)), false),
+        "a folder never sorted opens on Name without groups"
+    );
+    assert!(ex.sv.groups.is_empty());
+
+    ex.run(Command::GoTo(Place::Folder(a)), &mut ctx);
+    assert_eq!((ex.sv.sort, ex.settings.groups), (Some((size, true)), true));
+    assert!(!ex.sv.groups.is_empty(), "its groups come back");
+
+    ex.run(Command::GoTo(Place::Computer), &mut ctx);
+    assert!(
+        !ex.settings.groups,
+        "a place without a folder opens without groups"
+    );
+}
+
+#[test]
 fn the_details_section_follows_the_selection() {
     use crate::place::FolderKind;
     let file = item("notes.txt", false, 1260, "Text Document", None);
