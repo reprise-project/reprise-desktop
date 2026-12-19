@@ -1834,16 +1834,22 @@ fn the_pointer_is_cropped_straightened_and_bottom_up() {
 
 /// A 72x72 white crosshair, one pixel thick, centred on its hotspot at (36, 36).
 fn crosshair() -> CursorImage {
-    let mut bgra = vec![0u8; 72 * 72 * 4];
-    for i in 0..72 {
-        for (x, y) in [(i, 36), (36, i)] {
-            bgra[(y * 72 + x) * 4..][..4].fill(255);
+    crosshair_of(72)
+}
+
+/// A `side` x `side` white crosshair, one pixel thick, centred on its hotspot.
+fn crosshair_of(side: usize) -> CursorImage {
+    let mid = side / 2;
+    let mut bgra = vec![0u8; side * side * 4];
+    for i in 0..side {
+        for (x, y) in [(i, mid), (mid, i)] {
+            bgra[(y * side + x) * 4..][..4].fill(255);
         }
     }
     CursorImage {
-        width: 72,
-        height: 72,
-        hotspot: (36, 36),
+        width: side as u32,
+        height: side as u32,
+        hotspot: (mid as i32, mid as i32),
         bgra: bgra.into(),
     }
 }
@@ -1878,6 +1884,98 @@ fn a_pointer_larger_than_the_client_takes_is_scaled_down_whole() {
     assert_eq!(
         (ptr.width, ptr.height, ptr.hot_x, ptr.hot_y),
         (32, 16, 31, 15)
+    );
+}
+
+#[test]
+fn a_one_pixel_stroke_of_a_scaled_down_pointer_stays_opaque() {
+    let ptr = rdp_pointer(&crosshair_of(384), 32);
+    assert_eq!(
+        (ptr.width, ptr.height, ptr.hot_x, ptr.hot_y),
+        (32, 32, 16, 16)
+    );
+    let at = |x: usize, y: usize| &ptr.data[((31 - y) * 32 + x) * 4..][..4];
+    for i in 0..32 {
+        assert_eq!(
+            at(i, 16),
+            [255, 255, 255, 255],
+            "row 16 is opaque white at {i}"
+        );
+        assert_eq!(
+            at(16, i),
+            [255, 255, 255, 255],
+            "column 16 is opaque white at {i}"
+        );
+    }
+    assert_eq!(at(15, 15)[3], 0, "beside the arms stays clear");
+}
+
+#[test]
+fn a_scaled_pointer_weighs_colour_by_alpha() {
+    // 4x2, premultiplied: the left 2x2 holds opaque blue on one diagonal and half-transparent
+    // red on the other; the right 2x2 holds one half-transparent red pixel.
+    let (blue, red) = ([255, 0, 0, 255], [0, 0, 128, 128]);
+    let mut bgra = vec![0u8; 4 * 2 * 4];
+    for (i, p) in [(0, blue), (1, red), (3, red), (4, red), (5, blue)] {
+        bgra[i * 4..][..4].copy_from_slice(&p);
+    }
+    let ptr = rdp_pointer(
+        &CursorImage {
+            width: 4,
+            height: 2,
+            hotspot: (0, 0),
+            bgra: bgra.into(),
+        },
+        2,
+    );
+    assert_eq!((ptr.width, ptr.height, ptr.hot_x, ptr.hot_y), (2, 1, 0, 0));
+    assert_eq!(
+        ptr.data,
+        vec![
+            170, 0, 85, 192, // blue and red weighed by their alpha
+            0, 0, 255, 32, // straight red, a quarter of the half-transparent pixel's alpha
+        ]
+    );
+}
+
+#[test]
+fn a_pointer_scaled_down_a_little_keeps_soft_edges_and_one_pixel_strokes_thin() {
+    // 48x48 to 32, hotspot in the far corner: opaque white left of x 25, and a one pixel
+    // column at x 32, which lies inside target column 21.
+    let mut bgra = vec![0u8; 48 * 48 * 4];
+    for y in 0..48 {
+        for x in (0..25).chain([32]) {
+            bgra[(y * 48 + x) * 4..][..4].fill(255);
+        }
+    }
+    let ptr = rdp_pointer(
+        &CursorImage {
+            width: 48,
+            height: 48,
+            hotspot: (47, 47),
+            bgra: bgra.into(),
+        },
+        32,
+    );
+    assert_eq!(
+        (ptr.width, ptr.height, ptr.hot_x, ptr.hot_y),
+        (32, 32, 31, 31)
+    );
+    let alpha: Vec<u8> = ptr.data[..32 * 4]
+        .iter()
+        .skip(3)
+        .step_by(4)
+        .copied()
+        .collect();
+    assert_eq!(
+        alpha[15..23],
+        [255, 170, 0, 0, 0, 0, 170, 0],
+        "the edge's covering pixel and the stroke's one pixel take two thirds"
+    );
+    assert_eq!(
+        &ptr.data[16 * 4..][..3],
+        [255, 255, 255],
+        "white once straightened"
     );
 }
 
