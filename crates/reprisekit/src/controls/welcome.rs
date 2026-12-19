@@ -6,7 +6,7 @@ use crate::classic::widgets::{BUTTON_H, LINE_H};
 use crate::controls::combo::COMBO_H;
 use crate::controls::form::{self, Control, Item};
 use crate::controls::navbuttons;
-use crate::controls::wizard::{self, EXTERIOR_BODY, Style, Wizard};
+use crate::controls::wizard::{self, INTERIOR_BODY, Style, Wizard};
 use crate::interface::Interface;
 use crate::keycap::shown_chord;
 use crate::look::Paint;
@@ -217,8 +217,10 @@ impl Welcome {
                 (style, items)
             }
             Page::Ready => (
-                Style::Exterior {
+                Style::Interior {
                     title: tr!("welcome-ready-title"),
+                    subtitle: tr!("welcome-ready-subtitle"),
+                    icon: None,
                 },
                 self.ready_items(text, forms),
             ),
@@ -241,7 +243,7 @@ impl Welcome {
     }
 
     fn ready_items(&self, text: &TextRenderer, forms: &Theme) -> Vec<Item> {
-        let body = EXTERIOR_BODY;
+        let body = INTERIOR_BODY;
         let px = forms.fonts.size_px;
         let k = &self.keys;
         let paragraphs = [
@@ -562,6 +564,24 @@ mod tests {
         assert_eq!(
             w.event(form::Event::Pressed("settings"), &text, &theme),
             Outcome::Open("settings")
+        );
+    }
+
+    #[test]
+    fn the_last_page_has_a_header_band_and_no_side_panel_as_the_others() {
+        let theme = interfaces::theme_for(Interface::Classic);
+        let (mut w, text) = welcome(&theme);
+        let mut window = Vec::new();
+        for page in [Page::Interface, Page::Look, Page::Ready] {
+            w.go(page, &text, &theme);
+            assert!(matches!(w.wizard.style, Style::Interior { .. }), "{page:?}");
+            let mut c = Canvas::new(CLIENT.0 as u32, CLIENT.1 as u32);
+            draw(&mut c, &text, &theme.paint(), &w, true, theme.fonts.size_px);
+            window.push(c.get(8, 200));
+        }
+        assert_eq!(
+            window[2], window[0],
+            "the left of the body is the window colour"
         );
     }
 
