@@ -54,6 +54,7 @@ use crate::livepreview::{Framing, ThumbId};
 use crate::output::upload_scaled;
 use crate::raster::{Canvas, Rect};
 use crate::snapview::Snapping;
+use crate::wallpaper::{Cut, Position};
 use crate::wallpaperview::{DeskSource, DeskStill, covering};
 use crate::window::WindowId;
 
@@ -106,13 +107,24 @@ pub struct OverviewView {
     slide: Option<Slide>,
 }
 
-/// One file decode the rows' wallpaper stills share: dropping it (the overview closes, or no
-/// still wants the file any more) stops the decode.
+/// One file decode the rows' wallpaper stills share: dropping it (the overview closes, no still
+/// wants the file any more, or a still wants more than `cut`) stops the decode.
 struct Decode {
     source: DeskSource,
+    /// What the file is reduced to; a still it does not cover starts a new decode.
+    cut: Cut,
     stop: Arc<AtomicBool>,
-    /// The picture once decoded.
-    picture: Option<Arc<Canvas>>,
+    picture: Held,
+}
+
+/// What a [`Decode`] holds of its picture.
+enum Held {
+    Decoding,
+    /// Decoded, for stills added later.
+    Kept(Arc<Canvas>),
+    /// Decoded and held only by the stills composing from it: Center and Tile cut the whole
+    /// output box, too large to keep while the overview is open.
+    Released,
 }
 
 impl Drop for Decode {
@@ -1298,32 +1310,37 @@ impl State {
         let decode: Vec<DeskStill> = (fresh.into_iter())
             .filter(|k| !self.make_desk_still(k.clone(), State::overview_wall_made))
             .collect();
-        for k in &decode {
+        for k in decode {
             let source = k.source();
             let Some(v) = self.overview.view.as_mut() else {
                 return;
             };
-            match v.sources.iter().find(|d| d.source == source) {
-                Some(Decode {
-                    picture: Some(src), ..
-                }) => {
+            let covered = (v.sources.iter())
+                .find(|d| d.source == source && Cut::covers(Some(d.cut), k.cut()));
+            match covered.map(|d| &d.picture) {
+                Some(Held::Kept(src)) => {
                     let src = src.clone();
-                    self.compose_desk_still(k.clone(), src, State::overview_wall_made);
+                    self.compose_desk_still(k, src, State::overview_wall_made);
+                    continue;
                 }
-                Some(_) => {}
-                None => {
-                    let cut = (decode.iter())
-                        .filter(|o| o.source() == source)
-                        .fold(k.cut(), |c, o| covering(c, o.cut()));
-                    let stop = Arc::new(AtomicBool::new(false));
-                    v.sources.push(Decode {
-                        source: source.clone(),
-                        stop: stop.clone(),
-                        picture: None,
-                    });
-                    self.decode_desk_source(source, cut, stop, State::overview_source_decoded);
-                }
+                Some(Held::Decoding) => continue,
+                Some(Held::Released) | None => {}
             }
+            // Stills composed from the decode replaced here stay shown; those still waiting
+            // are composed from the new one.
+            let cut = (v.walls.iter())
+                .filter(|(o, c)| c.is_none() && o.source() == source)
+                .fold(k.cut(), |c, (o, _)| covering(c, o.cut()));
+            let stop = Arc::new(AtomicBool::new(false));
+            let d = Decode {
+                source: source.clone(),
+                cut,
+                stop: stop.clone(),
+                picture: Held::Decoding,
+            };
+            v.sources.retain(|d| d.source != source);
+            v.sources.push(d);
+            self.decode_desk_source(source, cut, stop, State::overview_source_decoded);
         }
     }
 
@@ -1346,7 +1363,11 @@ impl State {
         let Some(picture) = picture else {
             return;
         };
-        d.picture = Some(picture.clone());
+        d.picture = if matches!(d.cut.position, Position::Center | Position::Tile) {
+            Held::Released
+        } else {
+            Held::Kept(picture.clone())
+        };
         let waiting: Vec<DeskStill> = (v.walls.iter())
             .filter(|(k, c)| c.is_none() && k.source() == source)
             .map(|(k, _)| k.clone())
@@ -2567,6 +2588,79 @@ mod tests {
         h.state.close_overview();
         assert!(stop.load(Ordering::Relaxed), "closing stops it");
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// An overview over three desktops on a 1024x768 output, the last two showing one `size`
+    /// picture placed by `position`, its stills made.
+    fn shared_wall(
+        name: &str,
+        size: (u32, u32),
+        position: Position,
+    ) -> (crate::harness::Harness, Output, std::path::PathBuf) {
+        let dir = std::env::temp_dir().join(format!("reprise-row-{name}-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let a = dir.join("a.png");
+        image::RgbaImage::from_pixel(size.0, size.1, image::Rgba([40, 80, 120, 255]))
+            .save(&a)
+            .unwrap();
+        let mut h = crate::harness::Harness::new();
+        let o = h.output("TEST-1", 1024, 768);
+        h.state.set_desktop_count(3);
+        h.state.config.wallpaper.position = position;
+        h.state.config.wallpaper.desktops = vec![None, Some(a.clone()), Some(a)];
+        h.state.open_overview();
+        h.until("the stills are made", |s| {
+            let v = s.overview.view.as_ref().unwrap();
+            !v.walls.is_empty() && v.walls.iter().all(|(_, c)| c.is_some())
+        });
+        (h, o, dir)
+    }
+
+    #[test]
+    fn a_still_wanting_more_than_the_decode_holds_is_composed_from_a_new_decode() {
+        let (mut h, o, dir) = shared_wall("grow", (1600, 1200), Position::Fill);
+        let v = h.state.overview.view.as_ref().unwrap();
+        let (old_cut, old_stop) = (v.sources[0].cut, v.sources[0].stop.clone());
+        o.change_current_state(None, None, Some(smithay::output::Scale::Integer(2)), None);
+        h.state.update_layout();
+        h.state.draw_overview_rows();
+        h.until("the stills at scale 2 are made", |s| {
+            let v = s.overview.view.as_ref().unwrap();
+            v.walls.iter().all(|(_, c)| c.is_some())
+        });
+        let v = h.state.overview.view.as_ref().unwrap();
+        assert!(
+            old_stop.load(Ordering::Relaxed),
+            "the smaller decode is stopped"
+        );
+        assert_eq!(v.sources.len(), 1);
+        let want = v.walls[0].0.cut();
+        assert!(!Cut::covers(Some(old_cut), want), "scale 2 wants more");
+        assert_eq!(v.sources[0].cut, want);
+        let Held::Kept(picture) = &v.sources[0].picture else {
+            panic!("a Fill decode is kept");
+        };
+        assert!(
+            picture.width >= want.w && picture.height >= want.h,
+            "composed from a picture covering {want:?}"
+        );
+        h.state.close_overview();
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn a_center_or_tile_decode_lets_its_picture_go_once_its_stills_are_composed() {
+        for (name, position) in [("center", Position::Center), ("tile", Position::Tile)] {
+            let (mut h, _, dir) = shared_wall(name, (64, 48), position);
+            let v = h.state.overview.view.as_ref().unwrap();
+            assert_eq!(v.sources.len(), 1);
+            assert!(
+                matches!(v.sources[0].picture, Held::Released),
+                "{name}: no picture held"
+            );
+            h.state.close_overview();
+            std::fs::remove_dir_all(&dir).ok();
+        }
     }
 
     #[test]
