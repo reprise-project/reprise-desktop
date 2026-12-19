@@ -875,9 +875,10 @@ const X: i32 = crate::pages::X;
 /// gives each column half its extra width, so the resolution slider grows with it.
 const LW: i32 = 173;
 const RX: i32 = 203;
-/// The arrangement well across the top of the column: it takes the page's extra width and height.
+/// The arrangement well across the top of the page: it takes the page's extra width, past the
+/// rows' widest column too, and its extra height.
 pub fn well(a: Area) -> Rect {
-    Rect::new(X, 44, a.w, 98 + a.dh)
+    Rect::new(X, 44, a.w + a.room, 98 + a.dh)
 }
 /// How far the mode controls sit below where they would without the well at [`Area::MIN`]: the
 /// well, then the Identify row.
@@ -1240,9 +1241,9 @@ mod tests {
         let (rows, sel) = d.refresh_rows();
         assert_eq!((rows.len(), sel), (2, 1), "60 and 75 Hertz, 75 picked");
         assert_eq!(refresh_label(&rows[1]), "75 Hertz");
-        d.pick_resolution(1);
         assert_eq!(refresh_label(&mode(1920, 1080, 59_887)), "59.887 Hertz");
         assert_eq!(refresh_label(&mode(1920, 1080, 59_940)), "59.94 Hertz");
+        d.pick_resolution(1);
         assert_eq!(d.pick().unwrap().mode, Some(mode(1280, 720, 60_000)));
         assert_eq!(d.refresh_rows().0.len(), 1);
         assert_eq!(d.mode_label(), "1280 by 720 pixels");
@@ -1815,6 +1816,42 @@ mod tests {
         assert_eq!(at(&wide, ORIENTATION), Rect::new(20, 289, 273, 21));
         assert_eq!(at(&wide, REFRESH), Rect::new(303, 220, 275, 21));
         assert_eq!(at(&wide, "vrr_label"), Rect::new(20, 326, 283, 13));
+    }
+
+    #[test]
+    fn past_the_widest_column_the_well_stretches_and_the_rows_keep_their_width() {
+        let widest = Area {
+            w: Area::W_MAX,
+            dh: 200,
+            ..Area::MIN
+        };
+        let wider = Area {
+            room: 400,
+            ..widest
+        };
+        let (f, g) = (page(&pair(), widest), page(&pair(), wider));
+        assert_eq!(at(&g, ARRANGE), Rect::new(20, 44, 1120, 298));
+        for it in f.items.iter().filter(|it| it.id != ARRANGE) {
+            assert_eq!(at(&g, it.id), at(&f, it.id), "{}", it.id);
+        }
+        reprisekit::pins::fonts();
+        let theme = reprisekit::theme::Theme::default();
+        let text = TextRenderer::load(&theme.fonts);
+        let r = well(wider);
+        let mut c = Canvas::new(r.right() as u32 + 20, r.bottom() as u32 + 20);
+        form::draw(
+            &mut c,
+            &text,
+            &theme.paint(),
+            &g,
+            false,
+            theme.fonts.size_px,
+        );
+        let dir = reprisekit::crate_dir!().join("tests/pins");
+        reprisekit::pins::check_file(
+            &dir.join("display_wide_well.txt"),
+            &[("two screens".into(), reprisekit::pins::fnv_in(&c, r))],
+        );
     }
 
     #[test]
