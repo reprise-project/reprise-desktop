@@ -9,6 +9,7 @@ mod menu;
 pub mod notify;
 mod place;
 mod pointer;
+pub mod restore;
 pub mod screensaver;
 pub mod settings;
 #[cfg(test)]
@@ -537,6 +538,8 @@ pub struct Tray {
     locked: Option<bool>,
     /// The session's view as last sent, `None` before the first.
     view: Option<reprisebus::view::View>,
+    /// The last primary click on an icon, waiting to see whether its program shows a window.
+    restore: Option<restore::Pending>,
 }
 
 impl Tray {
@@ -749,6 +752,7 @@ fn install(
     commands: async_channel::Sender<TrayCommand>,
     thread: Option<JoinHandle<()>>,
 ) {
+    restore::cancel(state);
     let source = Generic::new(eventfd, Interest::READ, Mode::Level);
     let token = state.handle.insert_source(source, |_, fd, state| {
         tray_readable(state, fd.as_fd());
@@ -792,6 +796,7 @@ fn install(
         icon_sizes: drawn_sizes(state),
         locked: None,
         view: None,
+        restore: None,
     });
 }
 
@@ -816,6 +821,7 @@ pub(crate) fn take_saved(state: &mut State, p: &crate::state::Persisted) {
 
 pub fn shutdown(state: &mut State) {
     crate::trayflyout::close(state);
+    restore::cancel(state);
     let Some(mut tray) = state.tray.take() else {
         return;
     };
@@ -849,7 +855,8 @@ pub(crate) fn publish_lock(state: &mut State) {
 /// menu row is the user acting on the item, so the window it opens takes
 /// focus until the user turns (`mapfocus::grant`), and its process may raise a window it has
 /// though it answers with a token of its own ([`crate::activation::Raises`]); for a sandboxed
-/// item its app may, since a sandboxed window takes no raise by process.
+/// item its app may, since a sandboxed window takes no raise by process. A primary click also
+/// starts [`restore`]'s grace.
 pub(crate) fn send(state: &mut State, cmd: TrayCommand) {
     let Some(tray) = state.tray.as_ref() else {
         return;
@@ -858,11 +865,22 @@ pub(crate) fn send(state: &mut State, cmd: TrayCommand) {
         && let Some(item) = tray.item(id)
     {
         let (pid, app) = (item.pid, item.app_id.clone().filter(|_| item.sandboxed));
+        let primary = matches!(
+            &cmd,
+            TrayCommand::Click {
+                kind: ClickKind::Activate,
+                ..
+            }
+        );
+        let owner = primary.then(|| restore::owner(state, item)).flatten();
         if let Some(pid) = pid {
             crate::mapfocus::grant(pid, state.turns.at_act());
         }
         let app = app.and_then(|a| state.desktop_id_of(&a));
         state.grant_raise(app, pid);
+        if let Some(owner) = owner {
+            restore::clicked(state, owner);
+        }
     }
     if let Some(tray) = state.tray.as_mut() {
         tray.send(cmd);

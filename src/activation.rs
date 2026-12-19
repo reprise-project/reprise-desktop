@@ -809,6 +809,7 @@ impl XdgActivationHandler for State {
         let Some(w) = self.window_for_surface(&root) else {
             return;
         };
+        crate::tray::restore::asked(self, w);
         let app = (self.win(w)).and_then(|win| {
             (self.desktop_id_of(&win.app_id())).filter(|id| crate::sandbox::may_claim(win, id))
         });
