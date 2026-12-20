@@ -7,7 +7,8 @@
 //! - On its home: the user's place, translated with the home, each edge sticking out of the work
 //!   area no further than it did at the user's place; the right and top edges win when the frame
 //!   is too large, and a frame whose caption buttons were on an output keeps them on one. A
-//!   window that grew past its work area on its own, with no way a layout change made
+//!   window that grew past its work area on its own, with no way a layout change made, or that
+//!   was larger than the area at its left edge with its caption buttons on no output
 //!   ([`Way::grown`]), keeps its left and top edges on the area instead, so its title bar's left
 //!   end stays reachable.
 //! - Home gone: centred on the output the pointer was on when it went (`lodged`), kept there
@@ -82,8 +83,9 @@ pub struct Way {
     pub spanned: bool,
     /// It was made as the program resized itself (`State::place_one`), not by a layout change.
     pub own: bool,
-    /// It is `own` and the program grew past its work area: [`held`] keeps its left edge, and
-    /// its caption buttons need not stay on an output.
+    /// The frame is larger than its work area, as the program grew it (`own`), or as it was when
+    /// the way was made, its left edge on the area's and its caption buttons on no output:
+    /// [`held`] keeps its left edge, and its caption buttons need not stay on an output.
     pub grown: bool,
     /// Reprise asked it for another size while a pass met it under the user's hand
     /// (`State::request_size`): the user sized it.
@@ -124,6 +126,9 @@ impl Way {
         let (home_box, over) =
             home.map_or((Rect::default(), [0; 4]), |l| (l.b, overhang(r, l.area)));
         let chrome = (r.width - client.0, r.height - client.1);
+        let outgrown = home.is_some_and(|l| {
+            (r.width > l.area.width || r.height > l.area.height) && r.x == l.area.x
+        });
         Way {
             home: home.map(|l| l.screen.clone()),
             home_box,
@@ -140,7 +145,7 @@ impl Way {
             cut: false,
             spanned: false,
             own: false,
-            grown: false,
+            grown: outgrown && !reach,
             sized: false,
             taken: None,
         }
