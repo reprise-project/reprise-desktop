@@ -180,7 +180,12 @@ impl Removal {
                     t.original = into.join(t.original.file_name().unwrap_or_default());
                 }
                 let folder = t.original.parent().unwrap_or(&t.original).to_path_buf();
-                let worded = |e: io::Error| refused_by(&folder, e);
+                // Read before the restore, which may leave part of a folder there. A merge that
+                // falls back to a restore beside the folder keeps the system's text.
+                let is_dir =
+                    |p: &std::path::Path| std::fs::symlink_metadata(p).is_ok_and(|m| m.is_dir());
+                let merges = over.is_some() && is_dir(files) && is_dir(&t.original);
+                let worded = |e: io::Error| if merges { e } else { refused_by(&folder, e) };
                 let mut back = match over {
                     Some(over) => {
                         let bins = bins.ok_or_else(trash::NoTrash::error)?;
@@ -222,8 +227,9 @@ impl Removal {
 }
 
 /// A restore's system error `e` worded as its folder `folder` refusing new entries, when that
-/// folder is there and does refuse them. While the folder accepts entries, a failure elsewhere
-/// (inside a merge, on the bin's side) keeps its own text.
+/// folder is there and does refuse them. Only for a restore that adds an entry to `folder`: a
+/// merge into a folder already there adds none, so its failure keeps its own text, as does one on
+/// the bin's side while `folder` accepts entries.
 fn refused_by(folder: &std::path::Path, e: io::Error) -> io::Error {
     if e.raw_os_error().is_none() || !folder.is_dir() || crate::ops::can_write(folder) {
         return e;
@@ -857,8 +863,10 @@ mod tests {
         }
     }
 
-    /// A restore into a folder that refuses new entries blames that folder; one that fails inside
-    /// a merge, in a subfolder that refuses them, keeps the system's text.
+    /// A restore into a folder that refuses new entries blames that folder, also for a file that
+    /// lands beside a folder of its name there; one that fails inside a merge, in a subfolder that
+    /// refuses them, keeps the system's text, even when the folder holding the merged one refuses
+    /// new entries too.
     #[test]
     fn a_restore_blames_its_folder_only_when_the_folder_refuses_it() {
         use std::os::unix::fs::PermissionsExt;
@@ -871,35 +879,47 @@ mod tests {
         std::fs::create_dir_all(home.join("d/sub")).unwrap();
         std::fs::create_dir_all(&shut).unwrap();
         std::fs::write(home.join("d/sub/f.txt"), "f").unwrap();
+        std::fs::write(home.join("report"), "r").unwrap();
         let put = trash::trash_in(&root, &home.join("d")).unwrap();
+        let report = trash::trash_in(&root, &home.join("report")).unwrap();
+        std::fs::create_dir_all(shut.join("report")).unwrap();
 
         mode(&shut, 0o555);
         let e = restore_error(&put, None, Some(shut.clone()));
+        let beside = restore_error(&report, None, Some(shut.clone()));
         mode(&shut, 0o755);
+        let blamed = format!(
+            "you do not have permission to add files to {}",
+            shut.display()
+        );
+        assert_eq!(e.to_string(), blamed);
         assert_eq!(
-            e.to_string(),
-            format!(
-                "you do not have permission to add files to {}",
-                shut.display()
-            )
+            beside.to_string(),
+            blamed,
+            "a file beside a folder of its name"
         );
 
         let d = home.join("d");
         std::fs::create_dir_all(d.join("sub")).unwrap();
         let inside = crate::ops::merge_clashes(&put.files, &d, true);
-        let over = Replacing {
+        let over = || Replacing {
             seen: crate::replace::Seen::of(&d).unwrap(),
-            files: inside.into_iter().collect(),
+            files: inside.iter().cloned().collect(),
             beside: Default::default(),
         };
         mode(&d.join("sub"), 0o500);
-        let e = restore_error(&put, Some(over), None);
+        let e = restore_error(&put, Some(over()), None);
+        mode(&home, 0o555);
+        let shut_home = restore_error(&put, Some(over()), None);
+        mode(&home, 0o755);
         mode(&d.join("sub"), 0o755);
-        assert_eq!(e.kind(), io::ErrorKind::PermissionDenied);
-        assert!(
-            !e.to_string().contains("add files to"),
-            "the writable home is not blamed: {e}"
-        );
+        for (e, home) in [(e, "writable"), (shut_home, "read-only")] {
+            assert_eq!(e.kind(), io::ErrorKind::PermissionDenied);
+            assert!(
+                !e.to_string().contains("add files to"),
+                "the {home} home is not blamed: {e}"
+            );
+        }
     }
 
     /// A bin item restored into another folder lands there without its record, and its undo sends
