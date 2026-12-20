@@ -725,8 +725,12 @@ fn only_the_running_greeter_switches_high_contrast() {
 }
 
 #[test]
-fn a_huge_user_list_still_encodes() {
-    let mut run = Run::booted();
+fn a_huge_user_list_still_encodes_and_names_no_recent_user_cut_from_it() {
+    let last = Remembered {
+        last_user: Some(format!("user{}", MAX_USERS - 1)),
+        ..Remembered::default()
+    };
+    let mut run = Run::up(LoginConfig::default(), last);
     run.world.users = (0..5000)
         .map(|n| UserEntry {
             real_name: "\u{1}".repeat(400),
@@ -741,6 +745,12 @@ fn a_huge_user_list_still_encodes() {
         "{}",
         greeting.users.len()
     );
+    let last = format!("user{}", MAX_USERS - 1);
+    assert!(
+        !greeting.users.iter().any(|u| u.name == last),
+        "{last} is cut"
+    );
+    assert_eq!(greeting.recent_user, None, "{last} has no tile");
     let frame = encode(&GreeterReply::Greeting(greeting)).expect("the greeting fits one frame");
     assert!(frame.len() <= 4 + MAX_FRAME);
 }
