@@ -41,6 +41,8 @@ serde = { workspace = true, features = ["derive"] }
 serde_json.workspace = true
 # The trust marker, and Properties' Checksums tab.
 sha2 = "0.11"
+# The file dialog child's input and answer.
+toml.workspace = true
 # `[recycle_bin]` in config.toml, which every host's Delete reads.
 toml_edit.workspace = true
 zbus.workspace = true

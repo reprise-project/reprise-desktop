@@ -1,8 +1,10 @@
 //! The file dialog child's contract (`reprise-portal --file`): the [`Input`] it reads as TOML on
-//! stdin and the [`Output`] it prints as TOML on stdout when it closes. The portal's FileChooser
-//! and the compositor's Browse... buttons both start it.
+//! stdin and the [`Output`] it prints as TOML on stdout when it closes. The portal's FileChooser,
+//! the compositor's Browse... buttons and Save as PDF start it.
 
 use serde::{Deserialize, Serialize};
+use std::io::{Read, Write};
+use std::process::Child;
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
@@ -63,11 +65,110 @@ pub struct Input {
     pub exec_icon: bool,
 }
 
-/// What the dialog child answers. The default (nothing picked) is a
-/// cancel, which is also what a killed or failed child reads as.
+/// What the dialog child answers. The default (nothing picked) is a cancel.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, Default)]
 pub struct Output {
     pub paths: Vec<Vec<u8>>,
     pub filter: Option<usize>,
     pub choices: Vec<(String, String)>,
+}
+
+/// How the file dialog child closed.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Answer {
+    /// Something was picked: `paths` is not empty.
+    Picked(Output),
+    Cancelled,
+    /// The child failed, was killed or could not be talked to: why, for the log.
+    Failed(String),
+}
+
+/// Hands `input` to `child`, spawned with piped stdin and stdout, and reads its answer. Blocks
+/// until the child exits, and reaps it.
+pub fn exchange(child: &mut Child, input: &Input) -> Answer {
+    let text = match toml::to_string(input) {
+        Ok(t) => t,
+        Err(e) => {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Answer::Failed(format!("input: {e}"));
+        }
+    };
+    let wrote = match child.stdin.take() {
+        Some(mut stdin) => stdin.write_all(text.as_bytes()),
+        None => Err(std::io::ErrorKind::BrokenPipe.into()),
+    };
+    let mut answer = String::new();
+    let read = match child.stdout.take() {
+        Some(mut out) => out.read_to_string(&mut answer).map(drop),
+        None => Err(std::io::ErrorKind::BrokenPipe.into()),
+    };
+    match child.wait() {
+        Ok(status) if !status.success() => return Answer::Failed(status.to_string()),
+        Ok(_) => {}
+        Err(e) => return Answer::Failed(e.to_string()),
+    }
+    if let Err(e) = wrote {
+        return Answer::Failed(format!("writing the input: {e}"));
+    }
+    if let Err(e) = read {
+        return Answer::Failed(format!("reading the answer: {e}"));
+    }
+    if answer.trim().is_empty() {
+        return Answer::Cancelled;
+    }
+    match toml::from_str::<Output>(&answer) {
+        Ok(out) if out.paths.is_empty() => Answer::Cancelled,
+        Ok(out) => Answer::Picked(out),
+        Err(e) => Answer::Failed(format!("answer: {e}")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::process::{Command, Stdio};
+
+    fn run(script: &str, answer: &str) -> Answer {
+        let mut child = Command::new("sh")
+            .args(["-c", script, "sh", answer])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .expect("sh starts");
+        exchange(&mut child, &Input::default())
+    }
+
+    #[test]
+    fn an_answer_printed_on_a_clean_exit_is_a_pick() {
+        let out = Output {
+            paths: vec![b"/tmp/a.pdf".to_vec()],
+            filter: Some(1),
+            choices: vec![],
+        };
+        let text = toml::to_string(&out).unwrap();
+        assert_eq!(
+            run("cat >/dev/null; printf %s \"$1\"", &text),
+            Answer::Picked(out)
+        );
+    }
+
+    #[test]
+    fn a_clean_exit_with_nothing_picked_is_a_cancel() {
+        assert_eq!(run("cat >/dev/null", ""), Answer::Cancelled);
+        let none = toml::to_string(&Output::default()).unwrap();
+        assert_eq!(
+            run("cat >/dev/null; printf %s \"$1\"", &none),
+            Answer::Cancelled
+        );
+    }
+
+    #[test]
+    fn a_failed_or_killed_child_is_a_failure_not_a_cancel() {
+        assert!(matches!(
+            run("cat >/dev/null; exit 3", ""),
+            Answer::Failed(_)
+        ));
+        assert!(matches!(run("kill -9 $$", ""), Answer::Failed(_)));
+    }
 }

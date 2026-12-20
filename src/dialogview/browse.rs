@@ -2,13 +2,12 @@
 //! filling Run's field.
 
 use std::ffi::OsStr;
-use std::io::{Read, Write};
 use std::os::fd::OwnedFd;
 use std::os::unix::ffi::OsStrExt;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use reprisefs::filechild::{Filter, Input, Kind, Output, Pattern};
+use reprisefs::filechild::{self, Answer, Filter, Input, Kind, Output, Pattern};
 use reprisekit::tr;
 
 use crate::compositor::State;
@@ -54,13 +53,6 @@ fn run_child(
     turns: u64,
     started: impl FnOnce(i32),
 ) -> Output {
-    let text = match toml::to_string(input) {
-        Ok(t) => t,
-        Err(e) => {
-            log::warn!("browse: input: {e}");
-            return Output::default();
-        }
-    };
     let mut child = match crate::spawn::spawn_piped(&["reprise-portal", "--file"], env, turns) {
         Ok(Some(c)) => c,
         Ok(None) => return Output::default(),
@@ -70,26 +62,14 @@ fn run_child(
         }
     };
     started(child.id() as i32);
-    if let Some(mut stdin) = child.stdin.take()
-        && let Err(e) = stdin.write_all(text.as_bytes())
-    {
-        log::warn!("browse: writing the input: {e}");
+    match filechild::exchange(&mut child, input) {
+        Answer::Picked(out) => out,
+        Answer::Cancelled => Output::default(),
+        Answer::Failed(why) => {
+            log::warn!("browse: the file dialog failed: {why}");
+            Output::default()
+        }
     }
-    let mut answer = String::new();
-    if let Some(mut out) = child.stdout.take()
-        && let Err(e) = out.read_to_string(&mut answer)
-    {
-        log::warn!("browse: reading the answer: {e}");
-    }
-    if let Err(e) = child.wait() {
-        log::warn!("browse: {e}");
-    }
-    if answer.is_empty() {
-        return Output::default();
-    }
-    toml::from_str(&answer)
-        .map_err(|e| log::warn!("browse: answer: {e}"))
-        .unwrap_or_default()
 }
 
 /// Ends the child of `b`, whose dialog left.
