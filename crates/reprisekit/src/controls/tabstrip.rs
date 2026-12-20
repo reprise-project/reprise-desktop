@@ -268,6 +268,25 @@ impl TabStrip {
         true
     }
 
+    /// Scroll so tab `i` shows whole, for a reader's reveal; `lay` lays the strip out as it is
+    /// drawn. True when the strip moved.
+    pub fn reveal(&mut self, i: usize, lay: impl Fn(&TabStrip) -> DocLayout) -> bool {
+        let from = lay(self).first;
+        if i < from {
+            self.first.set(i);
+            return true;
+        }
+        loop {
+            let l = lay(self);
+            let lift = if i == self.open { 2 } else { 0 };
+            let whole =
+                (l.tabs.get(i)).is_some_and(|r| !r.is_empty() && r.right() - lift <= l.add.x);
+            if whole || !self.scroll_tabs(&l, true) {
+                return l.first != from;
+            }
+        }
+    }
+
     /// The pointer is over tab `over`; only a closed tab lights. True when the lit tab changed.
     pub fn hover(&mut self, over: Option<usize>) -> bool {
         let hot = over.filter(|&i| i != self.open);
@@ -738,7 +757,11 @@ pub fn doc_draw(
 
 /// The document strip's `access` part: a tab list holding a tab per label (the open one
 /// selected), each with its close button, then the new-tab button, its menu button and, while
-/// not every tab fits, the two scroll arrows.
+/// not every tab fits, the two scroll arrows. A tab cut short is boxed where it shows; one
+/// scrolled off is an empty box at the strip's end it left by. A close button out of sight has
+/// no box.
+/// While the strip scrolls, the tab list publishes its first tab as `scroll_x`, so a reader's
+/// action on a tab scrolled off reveals it ([`TabStrip::reveal`]) before it lands.
 pub fn doc_access(
     strip: &TabStrip,
     l: &DocLayout,
@@ -746,21 +769,33 @@ pub fn doc_access(
     parent: NodeId,
     key: impl std::hash::Hash,
 ) -> Vec<NodeId> {
-    let list = tree.push(parent, key, access::node(Role::TabList, l.area));
+    let mut list = access::node(Role::TabList, l.area);
+    if l.arrows.is_some() {
+        list.set_scroll_x(l.first as f64);
+    }
+    let list = tree.push(parent, key, list);
+    let row = Rect::new(l.area.x, l.area.y, l.add.x - l.area.x, l.area.height);
     let tabs = strip
         .labels
         .iter()
         .zip(l.tabs.iter().zip(&l.closes))
         .enumerate()
         .map(|(i, (label, (r, close)))| {
-            let mut n = access::titled(Role::Tab, *r, label);
+            let shown = r.intersect(&row);
+            let r = match (shown.is_empty(), i < l.first) {
+                (false, _) => shown,
+                (true, true) => Rect::new(l.area.x, l.area.y, 0, 0),
+                (true, false) => Rect::new(l.area.right(), l.area.y, 0, 0),
+            };
+            let mut n = access::titled(Role::Tab, r, label);
             n.set_selected(i == strip.open);
             let id = tree.push(list, i, n);
-            tree.push(
-                id,
-                "close",
-                access::named(Role::Button, *close, &tr!("tabstrip-close-tab")),
-            );
+            let close_shown = close.intersect(&row);
+            let mut close = access::named(Role::Button, close_shown, &tr!("tabstrip-close-tab"));
+            if shown.is_empty() || close_shown.is_empty() {
+                close.clear_bounds();
+            }
+            tree.push(id, "close", close);
             id
         })
         .collect();
@@ -1379,6 +1414,86 @@ mod tests {
         assert!(forward.supports_action(accesskit::Action::Click));
         let back = arrow(&tr!("tabstrip-scroll-back"));
         assert!(back.is_disabled(), "back cannot move from the first tab");
+    }
+
+    #[test]
+    fn a_tab_out_of_sight_has_no_box_over_the_buttons_and_a_readers_click_reveals_it() {
+        use crate::access::{Act, Published, Request, Route};
+        let (text, px) = doc_text();
+        let area = Rect::new(0, 0, 640, doc_height(TextUnits::ONE));
+        let mut strip = TabStrip::document(labels(12), 0);
+        let lay = |s: &TabStrip| doc_layout(&text, px, s, area, TextUnits::ONE);
+        let publish = |s: &TabStrip| {
+            let l = lay(s);
+            let mut tree = Tree::new(access::node(Role::Window, area));
+            let tabs = doc_access(s, &l, &mut tree, access::ROOT, "tabs");
+            let boxes: Vec<_> = (tabs.iter())
+                .map(|&t| {
+                    let tab = tree.get(t).unwrap();
+                    let close = tree.get(tab.children()[0]).unwrap();
+                    (tab.bounds().unwrap(), close.bounds())
+                })
+                .collect();
+            let mut p = Published::default();
+            p.update(tree);
+            (l, tabs, boxes, p)
+        };
+        let click = |p: &Published, node| {
+            p.route(Request {
+                node,
+                act: Act::Click,
+            })
+        };
+
+        let (l, tabs, boxes, p) = publish(&strip);
+        let row_end = f64::from(l.add.x);
+        let cut = (l.tabs.iter()).position(|r| r.x < l.add.x && r.right() > l.add.x);
+        let cut = cut.expect("a tab cut short by the adder");
+        let hidden = cut + 1;
+        assert!(
+            l.tabs[hidden].x >= l.add.x,
+            "tab {hidden} lies past the adder"
+        );
+        for (i, (b, close)) in boxes.iter().enumerate() {
+            match i <= cut {
+                true => assert!(
+                    b.x1 <= row_end && b.area() > 0.0,
+                    "tab {i} boxed where it shows"
+                ),
+                false => {
+                    assert_eq!(b.area(), 0.0, "tab {i} has no box");
+                    assert_eq!(b.x0, f64::from(area.right()), "tab {i} sits at the end");
+                    assert_eq!(*close, None, "tab {i}'s close button has no box");
+                }
+            }
+        }
+        let Route::Act(t) = click(&p, tabs[cut]) else {
+            panic!("the cut tab is clicked where it shows");
+        };
+        let at = (t.at.0 as i32, t.at.1 as i32);
+        assert_eq!(doc_hit(&l, at.0, at.1), DocHit::Tab(cut));
+
+        let Route::Reveal { reveal, then: true } = click(&p, tabs[hidden]) else {
+            panic!("a click on a tab out of sight reveals it first");
+        };
+        assert_eq!(reveal.row, hidden);
+        assert!(strip.reveal(reveal.row, lay));
+        let (l, tabs, _, p) = publish(&strip);
+        let Route::Act(t) = click(&p, tabs[hidden]) else {
+            panic!("the revealed tab is clicked");
+        };
+        assert_eq!(
+            doc_hit(&l, t.at.0 as i32, t.at.1 as i32),
+            DocHit::Tab(hidden)
+        );
+
+        assert!(l.first > 0, "tab 0 is off the start");
+        let Route::Reveal { reveal, .. } = click(&p, tabs[0]) else {
+            panic!("a tab off the start reveals too");
+        };
+        assert_eq!(reveal.row, 0);
+        assert!(strip.reveal(0, lay));
+        assert_eq!(lay(&strip).first, 0);
     }
 
     #[test]

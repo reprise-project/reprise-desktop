@@ -1415,6 +1415,18 @@ impl repriseapp::Extended for Terminal {
         }
     }
 
+    fn reader(&mut self, win: WinId, act: repriseapp::Reader, ctx: &Ctx) -> bool {
+        if let repriseapp::Reader::Reveal {
+            at: (x, y), row, ..
+        } = act
+            && self.enter(win)
+            && self.reveal_tab(x, y, row, ctx)
+        {
+            return true;
+        }
+        repriseapp::reader_forms(self, win, act, ctx)
+    }
+
     fn tab_with(&self, win: WinId) -> Option<WinId> {
         self.pane(win).and_then(|p| p.leader)
     }

@@ -136,7 +136,7 @@ impl Tree {
                     _ => b,
                 };
             }
-            let list = if is_list(n.role()) { b } else { list };
+            let list = if is_list(n) { b } else { list };
             n.children()
                 .iter()
                 .find_map(|&c| down(t, c, want, at, list))
@@ -496,7 +496,7 @@ impl Published {
             if drops(parent, self.nodes.get(&at)?) {
                 return None;
             }
-            if is_list(parent.role()) {
+            if is_list(parent) {
                 return Some(up);
             }
             at = up;
@@ -692,17 +692,18 @@ impl<K: Copy, P: Fn(Msg<K>)> accesskit::ActionHandler for Handler<K, P> {
     }
 }
 
-/// A role whose rows scroll inside it.
-fn is_list(role: Role) -> bool {
+/// A node whose rows scroll inside it: a list's role, or a tab list that publishes how far it
+/// scrolled.
+fn is_list(n: &Node) -> bool {
     matches!(
-        role,
+        n.role(),
         Role::ListBox
             | Role::Tree
             | Role::List
             | Role::ListGrid
             | Role::TreeGrid
             | Role::ScrollView
-    )
+    ) || (n.role() == Role::TabList && n.scroll_x().is_some())
 }
 
 /// Whether `child` is the drop list of `parent`, an open combo.
