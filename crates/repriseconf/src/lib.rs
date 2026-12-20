@@ -618,6 +618,7 @@ pub mod filedialog;
 pub mod glob;
 pub mod keybind;
 pub mod location;
+pub mod outputs;
 pub mod pages;
 pub mod projection;
 pub mod recording;

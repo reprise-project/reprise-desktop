@@ -306,6 +306,9 @@ pub(crate) enum Leave {
 pub(crate) enum Question {
     Replace(PathBuf, Still),
     Leave(Leave, Over),
+    /// Set as Desktop Background's choice of screens for the picture: the window's screen and
+    /// every connected one.
+    Background(PathBuf, String, Vec<String>),
 }
 
 /// Save As's dialog and the picture it was opened on.
@@ -889,6 +892,12 @@ impl Viewer {
                 Reply::redraw_all()
             }
             Answer::Closed(Question::Leave(to, _), Some(1)) => self.go_to(to),
+            Answer::Closed(Question::Background(path, _, screens), Some(0)) => self
+                .background_on(&path, &Screens::All(screens))
+                .and(Reply::redraw_all()),
+            Answer::Closed(Question::Background(path, screen, _), Some(1)) => self
+                .background_on(&path, &Screens::One(screen))
+                .and(Reply::redraw_all()),
             Answer::Closed(..) => Reply::redraw_all(),
             Answer::Redraw => Reply::redraw(),
             Answer::None => Reply::none(),

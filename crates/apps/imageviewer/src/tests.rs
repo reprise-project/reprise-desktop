@@ -741,6 +741,54 @@ fn set_as_desktop_background_points_the_wallpaper_at_the_picture() {
 }
 
 #[test]
+fn on_two_screens_set_as_background_asks_for_every_screen_or_only_the_windows_screen() {
+    let dir = folder(&[("dunes.bmp", 4, 4)]);
+    let picture = dir.path().join("dunes.bmp");
+    let mut v = opened(picture.clone());
+    v.config = dir.path().join("config.toml");
+    let before = "[wallpaper]\nimage = \"/old.png\"\n\n[[outputs]]\nname = \"DP-1\"\nwallpaper = \"/a.png\"\n";
+    let mut ctx = test_ctx();
+    ctx.screens = vec!["DP-1".into(), "Virtual-2".into()];
+    ctx.screen = Some("Virtual-2".into());
+    let own = |v: &Viewer| {
+        let text = std::fs::read_to_string(&v.config).unwrap();
+        let cfg = repriseconf::config::Config::parse(&text).unwrap();
+        let outputs = (cfg.wallpaper.outputs.iter())
+            .map(|o| (o.name.clone(), o.image.clone().unwrap()))
+            .collect::<Vec<_>>();
+        (cfg.wallpaper.image.unwrap(), outputs)
+    };
+    for (tabs, image, outputs) in [
+        (0, picture.clone(), vec![]),
+        (
+            1,
+            PathBuf::from("/old.png"),
+            vec![
+                ("DP-1".to_string(), PathBuf::from("/a.png")),
+                ("Virtual-2".to_string(), picture.clone()),
+            ],
+        ),
+    ] {
+        std::fs::write(&v.config, before).unwrap();
+        v.command(menu::title::FILE, menu::row::BACKGROUND, &ctx);
+        let (b, _) = v.questions.up().expect("the box asks first");
+        assert_eq!(
+            b.fields.text,
+            "Do you want this picture as the background of every screen, or only of this screen?"
+        );
+        assert_eq!(b.fields.default, 0, "Enter is All Screens");
+        assert_eq!(std::fs::read_to_string(&v.config).unwrap(), before);
+        let win = v.questions.win().expect("its window");
+        for _ in 0..tabs {
+            v.event(win, key(keysym::TAB, Mods::default()), &mut ctx);
+        }
+        v.event(win, key(keysym::RETURN, Mods::default()), &mut ctx);
+        assert!(v.questions.is_empty());
+        assert_eq!(own(&v), (image, outputs), "after {tabs} tabs");
+    }
+}
+
+#[test]
 fn a_format_the_desktop_cannot_show_greys_set_as_background() {
     let dir = tempfile::tempdir().unwrap();
     let p = dir.path().join("a.webp");

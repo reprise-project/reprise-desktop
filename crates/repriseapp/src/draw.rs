@@ -109,12 +109,21 @@ impl Host {
     /// Keeps [`Ctx::output_size`](crate::Ctx::output_size) on the largest output but `gone`, which
     /// the output state still lists while it is being destroyed.
     fn outputs_changed(&mut self, gone: Option<&wl_output::WlOutput>) {
-        self.ctx.output_size = self
-            .output_state
-            .outputs()
+        let infos: Vec<_> = (self.output_state.outputs())
             .filter(|o| Some(o) != gone)
-            .filter_map(|o| self.output_state.info(&o)?.logical_size)
+            .filter_map(|o| self.output_state.info(&o))
+            .collect();
+        self.ctx.output_size = (infos.iter())
+            .filter_map(|i| i.logical_size)
             .max_by_key(|&(w, h)| i64::from(w) * i64::from(h));
+        self.ctx.screens = infos.into_iter().filter_map(|i| i.name).collect();
+    }
+
+    /// Keeps [`Ctx::screen`](crate::Ctx::screen) on the main window's first output.
+    fn follow_screen(&mut self) {
+        let on = (self.slots.iter().find(|s| s.id == MAIN)).and_then(|s| s.outputs.first());
+        let name = on.and_then(|o| self.output_state.info(o)?.name);
+        self.ctx.screen = name;
     }
 
     /// Set slot `i`'s blur region to `rects` (logical px) for the commit that follows; none when
@@ -752,6 +761,7 @@ impl CompositorHandler for Host {
         {
             self.slots[i].outputs.push(output.clone());
             self.retarget(i);
+            self.follow_screen();
         }
         let info = self.output_state.info(output);
         if let Some(size) = info.as_ref().and_then(|i| i.logical_size)
@@ -785,6 +795,7 @@ impl CompositorHandler for Host {
         if let Some(i) = (self.slots.iter()).position(|s| s.window.wl_surface() == surface) {
             self.slots[i].outputs.retain(|o| o != output);
             self.retarget(i);
+            self.follow_screen();
         }
     }
 }
@@ -798,6 +809,7 @@ impl OutputHandler for Host {
     }
     fn update_output(&mut self, _: &Connection, _: &QueueHandle<Self>, o: wl_output::WlOutput) {
         self.outputs_changed(None);
+        self.follow_screen();
         // A turn may lay the panel's subpixels another way across the windows on it.
         for i in 0..self.slots.len() {
             if self.slots[i].outputs.contains(&o) {
@@ -813,6 +825,7 @@ impl OutputHandler for Host {
                 self.retarget(i);
             }
         }
+        self.follow_screen();
     }
 }
 

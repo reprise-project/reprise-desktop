@@ -514,6 +514,7 @@ impl Paint {
         if let Err(e) = repriseconf::wallpaper::set_background(
             &repriseconf::config_path(),
             &path,
+            &repriseconf::wallpaper::Screens::Desktop,
             &Default::default(),
         ) {
             log::warn!("background {}: {e}", path.display());

@@ -718,7 +718,8 @@ impl State {
         let title = tr!("desk-background-failed-title");
         let action = crate::fsjobs::Action::changes(title.clone(), |_| {});
         let spawned = self.spawn_fs_action(action, move |gate| -> crate::fsjobs::OnLoop {
-            match repriseconf::wallpaper::set_background(&config, &path, gate) {
+            let desktop = &repriseconf::wallpaper::Screens::Desktop;
+            match repriseconf::wallpaper::set_background(&config, &path, desktop, gate) {
                 Ok(()) => Box::new(|_| {}),
                 Err(e) => {
                     log::warn!("set {} as the background: {e}", path.display());

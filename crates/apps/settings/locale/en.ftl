@@ -1293,8 +1293,6 @@ monitordlg-reverting = Reverting in { $left } { $left ->
     }
 
 ## outputwrite.rs
-outputwrite-outputs-holds-something-that-is-not = `outputs` holds something that is not a table
-outputwrite-outputs-is-not-an-array-of = `outputs` is not an array of tables
 outputwrite-config-toml-does-not-parse-the = config.toml does not parse; the display setting was not saved.
 outputwrite-config-toml-could-not-be-written = config.toml could not be written.
 outputwrite-mode-out-of-range = mode { $w }x{ $h }@{ $mhz }mHz is out of range
