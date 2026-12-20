@@ -177,6 +177,12 @@ pub trait Rows {
     fn file_names(&self) -> bool {
         false
     }
+    /// The last bytes of cell `col` of row `row` that stay whole when it is cut, the "..." going
+    /// before them ([`TextRenderer::ellipsize_keeping`]); 0 (the default) cuts it at its end.
+    fn keep(&self, row: usize, col: usize) -> usize {
+        let _ = (row, col);
+        0
+    }
     /// A share from 0 to 1 that cell `col` of row `row` shows as a bar in place of its text.
     fn bar(&self, row: usize, col: usize) -> Option<f64> {
         let _ = (row, col);
@@ -901,7 +907,7 @@ impl<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>, G: AsRef<[Group]>> ListV
             _ => {
                 let cell = self.rows.cell(row, col);
                 let room = lay.col_w(&cols[col]) - 2 * CELL_X;
-                text.ellipsize(&cell, room.max(0), false, px).text != cell
+                self.cut_cell(&cell, (row, col), room.max(0), text, px).text != cell
             }
         };
         cut.then_some((row, col))
@@ -1029,6 +1035,18 @@ impl<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>, G: AsRef<[Group]>> ListV
             true => text.ellipsize_name(name, room, false, px),
             false => text.ellipsize(name, room, false, px),
         }
+    }
+
+    /// Cell `col` of row `row`, past the first column, fitted to `room` as `draw` shows it.
+    fn cut_cell<'t>(
+        &self,
+        cell: &'t str,
+        (row, col): (usize, usize),
+        room: i32,
+        text: &TextRenderer,
+        px: u32,
+    ) -> Cut<'t> {
+        text.ellipsize_keeping(cell, self.rows.keep(row, col), room, false, px)
     }
 
     /// Row `row`'s name's left edge and the px the Name column leaves it, at 1x.
@@ -1783,7 +1801,7 @@ fn draw_rows<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>, G: AsRef<[Group]
             let tr = Rect::new(tx, y, tw.max(0), row_h);
             let shown = match ci {
                 0 => lv.cut_name(&cell, tr.width, text, px),
-                _ => text.ellipsize(&cell, tr.width, false, px),
+                _ => lv.cut_cell(&cell, (i, ci), tr.width, text, px),
             };
             if let Some(tip) = lv.tip.filter(|t| (t.row, t.col) == (i, ci))
                 && shown.text != cell

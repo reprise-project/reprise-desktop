@@ -317,6 +317,15 @@ impl listview::Rows for DetailsRows<'_> {
     fn file_names(&self) -> bool {
         true
     }
+    /// A path column keeps its last folder whole and gives way in its middle.
+    fn keep(&self, row: usize, col: usize) -> usize {
+        match (self.0.get(row), self.1.get(col)) {
+            (Some(e), Some(Field::Folder)) => (e.folder.trim_end_matches('/'))
+                .rfind('/')
+                .map_or(0, |i| e.folder.len() - i),
+            _ => 0,
+        }
+    }
     fn cell(&self, row: usize, col: usize) -> Cow<'_, str> {
         let Some(e) = self.0.get(row) else {
             return Cow::Borrowed("");
