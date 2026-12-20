@@ -133,9 +133,18 @@ pub fn parse_xbel(text: &str) -> Vec<Bookmark> {
         }
         rest = &tag_start[body_end..];
     }
-    // ISO 8601 timestamps sort as strings.
-    found.sort_by(|a, b| b.0.cmp(&a.0));
+    found.sort_by(|a, b| stamp_order(&b.0).cmp(&stamp_order(&a.0)));
     found.into_iter().map(|(_, b)| b).collect()
+}
+
+/// An xbel ISO 8601 stamp as a key that sorts by time: its whole seconds, then its fraction in
+/// nanoseconds, none for a stamp written without one.
+fn stamp_order(stamp: &str) -> (&str, String) {
+    let end = stamp.find(['.', 'Z']).unwrap_or(stamp.len());
+    let digits = (stamp[end..].strip_prefix('.')).map_or("", |f| {
+        &f[..f.find(|c: char| !c.is_ascii_digit()).unwrap_or(f.len())]
+    });
+    (&stamp[..end], format!("{digits:0<9}"))
 }
 
 fn xml_unescape(v: &str) -> String {
@@ -863,7 +872,7 @@ pub fn recorded(
         });
     if kept.len() >= MAX_BOOKMARKS {
         let mut newest: Vec<usize> = (0..kept.len()).collect();
-        newest.sort_by(|&a, &b| kept[b].0.cmp(&kept[a].0));
+        newest.sort_by(|&a, &b| stamp_order(&kept[b].0).cmp(&stamp_order(&kept[a].0)));
         let mut keep = vec![false; kept.len()];
         for &i in &newest[..MAX_BOOKMARKS - 1] {
             keep[i] = true;
@@ -917,6 +926,22 @@ mod tests {
         std::fs::remove_file(&xbel).unwrap();
         assert!(recent.current(10).is_empty());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_stamp_without_a_fraction_sorts_before_one_later_in_its_second() {
+        let mark =
+            |name: &str, t: &str| format!(r#"<bookmark href="file:///{name}" modified="{t}"/>"#);
+        let xbel = [
+            mark("whole", "2026-10-26T09:05:00Z"),
+            mark("quarter", "2026-10-26T09:05:00.250000Z"),
+            mark("half", "2026-10-26T09:05:00.5Z"),
+            mark("next", "2026-10-26T09:05:01Z"),
+        ]
+        .concat();
+        let order: Vec<_> = (parse_xbel(&xbel).into_iter()).map(|b| b.path).collect();
+        let want = ["/next", "/half", "/quarter", "/whole"].map(PathBuf::from);
+        assert_eq!(order, want);
     }
 
     #[test]
