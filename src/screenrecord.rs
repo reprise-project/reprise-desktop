@@ -842,6 +842,28 @@ mod tests {
         }
     }
 
+    /// Waits until shell `pid` sleeps past starting its `sleep`, so it uses no CPU from then on.
+    fn waiting_on_sleep(pid: u32) {
+        let read = |name: &str| std::fs::read_to_string(format!("/proc/{pid}/{name}"));
+        let waiting = || {
+            let stat = read("stat").unwrap_or_default();
+            let asleep = stat
+                .rsplit_once(") ")
+                .is_some_and(|(_, rest)| rest.starts_with('S'));
+            let children = read(&format!("task/{pid}/children")).unwrap_or_default();
+            let exec = read("comm").unwrap_or_default().trim() == "sleep";
+            asleep && (!children.trim().is_empty() || exec)
+        };
+        let until = Instant::now() + Duration::from_secs(10);
+        while !waiting() {
+            assert!(
+                Instant::now() < until,
+                "the shell waits on its sleep within 10 s"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
     #[test]
     fn a_recorder_deaf_to_stop_is_killed_and_forgotten_after_the_grace() {
         use std::os::unix::process::ExitStatusExt;
@@ -858,8 +880,7 @@ mod tests {
         let killed = r.killed.clone();
         h.state.recording = Some(r);
         ignoring_int(pid);
-        // Past starting `sleep`, so the shell uses no CPU from here on.
-        std::thread::sleep(Duration::from_millis(100));
+        waiting_on_sleep(pid);
         h.state.stop_recording();
         assert!(h.state.recording.is_some(), "it has time to finish");
         h.state.stop_overdue(pid);

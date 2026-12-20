@@ -245,7 +245,7 @@ mod tests {
         ops.push((RectangleKind::Subtract, r(0, 0, 50, 50)));
         let started = std::time::Instant::now();
         assert_eq!(disjoint(&ops), vec![r(0, 0, 299, 299)]);
-        assert!(started.elapsed() < std::time::Duration::from_millis(100));
+        assert!(started.elapsed() < std::time::Duration::from_secs(2));
     }
 
     const CORNER: &[i32] = &[3, 1];

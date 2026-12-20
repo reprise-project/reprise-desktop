@@ -1212,7 +1212,7 @@ fn attempt(state: &mut State, act: Act, cmd: String, aim: Aim, how: Run) {
             let power = || match logind_verb(&cmd) {
                 _ if !ticket.still() => Some(Failed::Dismissed),
                 Some(verb) => zbus::block_on(call(verb, how.override_inhibitors, interactive)),
-                None => run(&cmd, &env).map(Failed::Refused),
+                None => run(&cmd, &env, STDERR_AFTER_EXIT).map(Failed::Refused),
             };
             let still = || ticket.still();
             let go = || updating(&*bus, &made, id, how.updates, interactive, &still, power);
@@ -1973,8 +1973,9 @@ fn failure(e: &zbus::Error, dismissed: impl FnOnce() -> bool) -> Option<Refused>
 }
 
 /// Run a custom `[power]` command and wait for it. Only the command is waited for: a child it
-/// leaves running (a locker started with `-f`) may hold its stderr open for as long as it runs.
-fn run(cmd: &str, env: &crate::spawn::SessionEnv) -> Option<Refused> {
+/// leaves running (a locker started with `-f`) may hold its stderr open for as long as it runs,
+/// so its stderr is read for at most `after_exit` once it exits.
+fn run(cmd: &str, env: &crate::spawn::SessionEnv, after_exit: Duration) -> Option<Refused> {
     let Some(mut c) = crate::spawn::command(cmd, env, None) else {
         return Some(Refused::NotAllowed);
     };
@@ -1995,7 +1996,7 @@ fn run(cmd: &str, env: &crate::spawn::SessionEnv) -> Option<Refused> {
         });
     }
     let status = child.wait();
-    let _ = on_close.recv_timeout(STDERR_AFTER_EXIT);
+    let _ = on_close.recv_timeout(after_exit);
     let said = said.lock().unwrap_or_else(|e| e.into_inner()).clone();
     match status {
         Ok(s) if s.success() => None,
@@ -6255,9 +6256,10 @@ mod tests {
     fn a_command_is_done_when_it_exits_while_a_child_it_left_holds_stderr() {
         let env = crate::spawn::SessionEnv::default();
         let started = std::time::Instant::now();
-        assert_eq!(run("sleep 20 & exit 0", &env), None);
+        assert_eq!(run("sleep 20 & exit 0", &env, STDERR_AFTER_EXIT), None);
+        let said = "sleep 20 & echo 'no suspend' >&2; exit 1";
         assert_eq!(
-            run("sleep 20 & echo 'no suspend' >&2; exit 1", &env),
+            run(said, &env, Duration::from_secs(2)),
             Some(Refused::Failed("no suspend".into()))
         );
         assert!(
