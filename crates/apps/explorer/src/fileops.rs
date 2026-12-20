@@ -562,8 +562,8 @@ impl Explorer {
 
     /// Play all: the folder's songs by name in the first one's default program, started once. A
     /// program that opens one file at a time gets them as a playlist ([`write_playlist`]) when it
-    /// takes playlists, else the first song; with no program set, the first song's Open With
-    /// chooser asks for one.
+    /// takes playlists, else the first song; one whose command takes no file starts bare, as Open
+    /// starts it. With no program set, the first song's Open With chooser asks for one.
     pub(crate) fn play_all(&mut self, ctx: &mut Ctx) -> Reply {
         let mut songs: Vec<_> = self.songs().collect();
         songs.sort_by_cached_key(|it| reprisekit::names::natural_key(&it.name));
@@ -582,7 +582,10 @@ impl Explorer {
             Ok(plan) => plan,
             Err(refused) => return self.exec_refused(&refused, ctx),
         };
-        let mut argvs = plan.open_argvs(&paths);
+        let mut argvs = match plan.open_argvs(&paths) {
+            argvs if argvs.is_empty() => vec![plan.argv()],
+            argvs => argvs,
+        };
         let takes_lists = (app.mime_types.iter()).any(|m| PLAYLIST_TYPES.contains(&m.as_str()));
         if argvs.len() > 1 && !takes_lists {
             log::info!(
@@ -602,9 +605,6 @@ impl Explorer {
                     argvs.truncate(1);
                 }
             }
-        }
-        if argvs.is_empty() {
-            return Reply::none();
         }
         self.start_app(argvs, Some(plan.app_id()), plan.dir.clone(), &app.name)
     }
