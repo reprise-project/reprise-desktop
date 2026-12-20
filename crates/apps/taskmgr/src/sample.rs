@@ -189,6 +189,8 @@ pub struct Sampler {
     /// Asks the compositor for its windows ([`reprisebus::tray::windows_by_app`]); None asks
     /// nothing.
     ask_windows: Option<fn() -> WindowList>,
+    /// How long a sample waits for the answer ([`WINDOWS_WAIT`]).
+    windows_wait: Duration,
     /// The answer to the ask still out, and when it went out.
     asked: Option<(Instant, Receiver<WindowList>)>,
     /// The compositor's last list; None when it can't give one.
@@ -236,6 +238,7 @@ impl Sampler {
             users,
             lookup: |_| None,
             ask_windows: None,
+            windows_wait: WINDOWS_WAIT,
             asked: None,
             windows: None,
             listed: None,
@@ -543,7 +546,7 @@ impl Sampler {
             (at, rx)
         });
         let at = *at;
-        match asked.recv_timeout(WINDOWS_WAIT) {
+        match asked.recv_timeout(self.windows_wait) {
             Err(RecvTimeoutError::Timeout) => return (self.windows.clone(), self.listed),
             Err(RecvTimeoutError::Disconnected) | Ok(Err(NoList::Late)) => {}
             Ok(Ok(w)) => (self.windows, self.listed) = (Some(w), Some(at)),
@@ -1221,6 +1224,7 @@ mod tests {
                     crate::tests::window("unknown", 0),
                 ])
             }),
+            windows_wait: ANSWER_WAIT,
             sandboxed: |pid| {
                 assert!(pid == 50 || pid == 60, "pid {pid} is looked up");
                 pid == 50
@@ -1229,6 +1233,9 @@ mod tests {
         };
         assert_eq!(s.sample().sandboxed, HashSet::from([50]));
     }
+
+    /// A window list wait that an ask answered on a free thread cannot miss.
+    const ANSWER_WAIT: Duration = Duration::from_secs(30);
 
     /// What each window list ask answers in turn, after how many milliseconds.
     static ANSWERS: std::sync::Mutex<VecDeque<(u64, WindowList)>> =
@@ -1254,6 +1261,7 @@ mod tests {
                 std::thread::sleep(Duration::from_millis(ms));
                 got
             }),
+            windows_wait: ANSWER_WAIT,
             ..Sampler::new(root.path(), None, HashMap::new())
         };
         let first_asked = Instant::now();
@@ -1262,7 +1270,9 @@ mod tests {
         let listed = got.listed.expect("a list says when it was asked");
         assert!(listed >= first_asked);
         let asked = Instant::now();
+        s.windows_wait = WINDOWS_WAIT;
         let got = s.sample();
+        s.windows_wait = ANSWER_WAIT;
         assert_eq!(
             (got.windows, got.listed),
             (Some(first.clone()), Some(listed)),
