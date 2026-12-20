@@ -2460,11 +2460,33 @@ fn start(
     }
     let out = journal.as_ref().map(|(fd, _)| fd.as_fd());
     started(what, launch, || {
-        spawn_detached(&c, out).inspect(|&pid| {
-            crate::fdlimit::restore(pid);
-            nice_to_zero(pid);
-        })
+        let spawn = || spawn_detached(&c, out);
+        let pid = if nice_below_zero() {
+            std::thread::scope(|s| {
+                match std::thread::Builder::new().spawn_scoped(s, || at_nice_zero(spawn)) {
+                    Ok(t) => t.join().unwrap_or_else(|p| std::panic::resume_unwind(p)),
+                    Err(e) => {
+                        log::debug!("no thread at nice 0 ({e}); starting at the compositor's");
+                        spawn()
+                    }
+                }
+            })
+        } else {
+            spawn()
+        }?;
+        crate::fdlimit::restore(pid);
+        Ok(pid)
     })
+}
+
+/// Runs `f` with this thread at nice 0, so a child it creates starts there: a nice is per thread
+/// and a child inherits its creator's.
+fn at_nice_zero<T>(f: impl FnOnce() -> T) -> T {
+    // SAFETY: setpriority has no memory effects; raising a nice value needs no privilege.
+    if unsafe { libc::setpriority(libc::PRIO_PROCESS, libc::gettid() as libc::id_t, 0) } != 0 {
+        log::debug!("thread nice: {}", std::io::Error::last_os_error());
+    }
+    f()
 }
 
 /// Whether this thread runs below nice 0, as a session wrapper can leave the compositor (CachyOS's
@@ -2475,18 +2497,6 @@ fn nice_below_zero() -> bool {
         *libc::__errno_location() = 0;
         let nice = libc::getpriority(libc::PRIO_PROCESS, 0);
         nice < 0 && *libc::__errno_location() == 0
-    }
-}
-
-/// Puts `pid`, just spawned, at nice 0 when [`nice_below_zero`]. posix_spawn runs no code in the
-/// child, so this lands right after its exec, before a program has started threads of its own.
-fn nice_to_zero(pid: u32) {
-    if !nice_below_zero() {
-        return;
-    }
-    // SAFETY: setpriority has no memory effects; raising a nice value needs no privilege.
-    if unsafe { libc::setpriority(libc::PRIO_PROCESS, pid, 0) } != 0 {
-        log::debug!("nice of {pid}: {}", std::io::Error::last_os_error());
     }
 }
 
