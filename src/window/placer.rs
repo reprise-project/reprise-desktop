@@ -469,7 +469,7 @@ impl State {
         if let Some(h) = home {
             way.home_box = h.b;
         }
-        let over = if home.is_some() { way.over } else { [0; 4] };
+        let mut over = if home.is_some() { way.over } else { [0; 4] };
         let cur = win.unshaded_frame();
         let own = (win.client_w, win.client_h);
         let pending = win.pending_size().unwrap_or(own);
@@ -513,6 +513,16 @@ impl State {
         let frame = |at: (i32, i32), size: (i32, i32)| Rect::new(at.0, at.1, size.0, size.1);
         // The frame derived from the user's place.
         let mut at = way::held(base, size, room, way.grown);
+        let title = |r: Rect| way::title_end(r, self.buttons(win, r));
+        // The left overhang drops first, then the top one.
+        for edge in [0, 1] {
+            if home.is_some() && way.title && !on_screen(title(frame(at, size))) {
+                over[edge] = 0;
+                room = way::room(on.area, over);
+                (size, ask) = sized(room);
+                at = way::held(base, size, room, way.grown);
+            }
+        }
         let reach = way.reach && !way.grown;
         if home.is_some() && reach && !on_screen(self.buttons(win, frame(at, size))) {
             room = way::room(on.area, [over[0], 0, 0, over[3]]);
@@ -737,7 +747,7 @@ impl State {
                 continue;
             };
             let start = home.map(|h| (h.b.x + way.at.0, h.b.y + way.at.1));
-            let to = match (home, start) {
+            let (to, left_over) = match (home, start) {
                 (Some(h), Some(start)) => {
                     way.home_box = h.b;
                     let put = |over| {
@@ -746,17 +756,26 @@ impl State {
                         let at = way::held(start, size, room, false);
                         Rect::new(at.0, at.1, size.0, size.1)
                     };
-                    let to = put(way.over);
-                    let (bx, by) = self.buttons(win, to);
-                    match way.reach && !now.iter().any(|l| l.b.contains(bx, by)) {
-                        true => put([way.over[0], 0, 0, way.over[3]]),
-                        false => to,
+                    let on_screen = |(x, y): (i32, i32)| now.iter().any(|l| l.b.contains(x, y));
+                    let mut over = way.over;
+                    let mut to = put(over);
+                    for edge in [0, 1] {
+                        if way.title && !on_screen(way::title_end(to, self.buttons(win, to))) {
+                            over[edge] = 0;
+                            to = put(over);
+                        }
                     }
+                    let to = match way.reach && !on_screen(self.buttons(win, to)) {
+                        true => put([over[0], 0, 0, over[3]]),
+                        false => to,
+                    };
+                    (to, over[0])
                 }
                 _ => {
                     let (fw, fh) = way::fitted(way.size, on.area, true);
                     let a = on.area;
-                    Rect::new(a.x + (a.width - fw) / 2, a.y + (a.height - fh) / 2, fw, fh)
+                    let to = Rect::new(a.x + (a.width - fw) / 2, a.y + (a.height - fh) / 2, fw, fh);
+                    (to, 0)
                 }
             };
             way.put = Some((to, on.area));
@@ -765,7 +784,7 @@ impl State {
             way.under = Some((on.area, chrome));
             // Recorded as a pass records a derived frame, so the first pass after the restore
             // keeps it.
-            let room_x = on.area.x - if home.is_some() { way.over[0] } else { 0 };
+            let room_x = on.area.x - left_over;
             let left = way::at_rows(&way::left_of(now, &on.screen, room_x), to);
             way.spot = (start != Some((to.x, to.y))).then_some(way::Spot {
                 at: (to.x, to.y),
