@@ -544,17 +544,15 @@ const QT_FONT_DPI: &str = "QT_FONT_DPI";
 /// bus-activated services find the compositor. [`begin_session`] publishes first; this runs when
 /// `DISPLAY` is known and when colours change. Best effort.
 pub fn export_session_env(env: &SessionEnv) {
-    publish(env, export_argv(env), || {
-        session_runs_reprise_given_way_to(GivesWay::LoginManager)
-    });
+    *lock(&LIVE) = Some(env.clone());
+    publish(env, export_argv(env), session_runs_reprise_given_way_to);
 }
 
 /// Take `DISPLAY` and `XAUTHORITY` out of the user manager once X11 programs cannot run:
 /// [`export_session_env`] only sets. Best effort, as it.
 pub fn unpublish_x11(env: &SessionEnv) {
-    publish(env, unset_x11_argv(), || {
-        session_runs_reprise_given_way_to(GivesWay::LoginManager)
-    });
+    *lock(&LIVE) = Some(env.clone());
+    publish(env, unset_x11_argv(), session_runs_reprise_given_way_to);
 }
 
 fn unset_x11_argv() -> Vec<String> {
@@ -569,14 +567,27 @@ fn unset_x11_argv() -> Vec<String> {
     .to_vec()
 }
 
-/// Run `argv`, unless this session defers or is a text-login session and `taken_over` says a
-/// login manager's Reprise session has since taken the user manager over.
-fn publish(env: &SessionEnv, argv: Vec<String>, taken_over: impl FnOnce() -> bool) {
+/// Whether this session owns the user manager's setup now: sets its variables and starts its
+/// units. Not while it defers; a text login gives way to a login manager's Reprise session, and a
+/// login manager's session to one opened since. `given_way` says whether such a session runs.
+fn owns_user_manager(env: &SessionEnv, given_way: impl FnOnce(GivesWay) -> bool) -> bool {
+    if env.defers_user_units {
+        return false;
+    }
+    let to = match env.is_text_login() {
+        true => GivesWay::LoginManager,
+        false => GivesWay::NewerLoginManager,
+    };
+    !given_way(to)
+}
+
+/// Run `argv` when this session [`owns_user_manager`].
+fn publish(env: &SessionEnv, argv: Vec<String>, given_way: impl FnOnce(GivesWay) -> bool) {
     if env.defers_user_units {
         return;
     }
-    if env.is_text_login() && taken_over() {
-        log::info!("a login manager's Reprise session runs; its user manager variables stay");
+    if !owns_user_manager(env, given_way) {
+        log::info!("another Reprise session owns the user manager; its variables stay");
         return;
     }
     if held_in_test(&argv) {
@@ -660,6 +671,7 @@ pub fn begin_session(
     then: impl FnOnce() + Send + 'static,
 ) -> std::thread::JoinHandle<()> {
     let env = env.clone();
+    *lock(&LIVE) = Some(env.clone());
     std::thread::spawn(move || {
         let beside = || {
             let beside = other_desktop_runs(env.session_id.as_deref(), None);
@@ -671,8 +683,47 @@ pub fn begin_session(
         for argv in begin_commands(&env, beside) {
             run_to_end(&argv);
         }
+        if !env.defers_user_units && !env.parent_owns() {
+            reprisebus::units::keep_graphical_session(republish);
+        }
         then();
     })
+}
+
+/// The session's current variables, for [`republish`]; none once the session ends.
+static LIVE: Mutex<Option<SessionEnv>> = Mutex::new(None);
+
+/// Held through a republish, so the session's end unsets the variables after it.
+static REPUBLISHING: Mutex<()> = Mutex::new(());
+
+/// Bring `graphical-session.target` back when another desktop of the same user stops it, with
+/// `env`'s variables published again first. For a session that took its target over later.
+pub(crate) fn keep_graphical_session(env: &SessionEnv) {
+    *lock(&LIVE) = Some(env.clone());
+    reprisebus::units::keep_graphical_session(republish);
+}
+
+/// When this session [`owns_user_manager`], publish its variables again and wait for it (another
+/// desktop's start overwrote them, and its end leaves its own values there). Returns whether it
+/// owns it.
+fn republish() -> bool {
+    let _held = lock(&REPUBLISHING);
+    let Some(env) = lock(&LIVE).clone() else {
+        return false;
+    };
+    if !owns_user_manager(&env, session_runs_reprise_given_way_to) {
+        return false;
+    }
+    for argv in republish_commands(&env) {
+        run_to_end(&argv);
+    }
+    true
+}
+
+fn republish_commands(env: &SessionEnv) -> Vec<Vec<String>> {
+    let mut out: Vec<_> = unset_unpublished(env).into_iter().collect();
+    out.push(export_argv(env));
+    out
 }
 
 /// The command that unsets the variables another session published that `env` doesn't, e.g. its
@@ -1394,7 +1445,7 @@ fn running_reprise(sessions: &[&str]) -> HashSet<String> {
         .collect()
 }
 
-/// Whether Reprise runs in another of the user's sessions that a text login gives way `to`.
+/// Whether Reprise runs in another of the user's sessions that this one gives way `to`.
 pub(crate) fn session_runs_reprise_given_way_to(to: GivesWay) -> bool {
     use reprisebus::logind;
     let cgroup = logind::own_cgroup();
@@ -1403,12 +1454,15 @@ pub(crate) fn session_runs_reprise_given_way_to(to: GivesWay) -> bool {
     reprise_runs_in_another(|id| gives_way_to(to, id, &logind::session_record(id), own))
 }
 
-/// Whether a text login gives way `to` the Reprise in session `id`, whose logind record is
+/// Whether this session gives way `to` the Reprise in session `id`, whose logind record is
 /// `record`; `own` is this session's opening time and id, as [`opened_before`] takes them.
 fn gives_way_to(to: GivesWay, id: &str, record: &str, own: Option<(Option<u64>, &str)>) -> bool {
-    login_manager_opened(record)
-        || (to == GivesWay::LoginManagerOrOlder
-            && opened_before((reprisebus::logind::opened_of_session(record), id), own))
+    let older = || opened_before((reprisebus::logind::opened_of_session(record), id), own);
+    match to {
+        GivesWay::LoginManager => login_manager_opened(record),
+        GivesWay::LoginManagerOrOlder => login_manager_opened(record) || older(),
+        GivesWay::NewerLoginManager => login_manager_opened(record) && !older(),
+    }
 }
 
 /// Whether session `other` opened before `own`, each as logind's opening time and its id. An
@@ -1464,6 +1518,10 @@ fn exited(pid: u32) -> bool {
 /// Run `end_commands` as the compositor exits, then [`end_leftovers`] where they leave the
 /// session's own processes running. The caller finishes the returned [`Leftovers`].
 pub fn end_session_env(env: &SessionEnv, end_processes: bool) -> Option<Leftovers> {
+    {
+        let _held = lock(&REPUBLISHING);
+        *lock(&LIVE) = None;
+    }
     run_waited(end_commands(env, end_processes, &beside_at_end(env)));
     end_leftovers(leftovers_session(env, end_processes)?)
 }
@@ -3363,7 +3421,9 @@ mod tests {
     fn a_text_login_stops_publishing_once_a_login_managers_reprise_session_runs() {
         user_manager_calls();
         let publishes = |e: &SessionEnv, taken_over: bool| {
-            publish(e, export_argv(e), || taken_over);
+            publish(e, export_argv(e), |to| {
+                taken_over && to == GivesWay::LoginManager
+            });
             user_manager_calls() == [export_argv(e)]
         };
         let tty = env(None);
@@ -3378,7 +3438,14 @@ mod tests {
         };
         assert!(
             publishes(&dm, true),
-            "a login manager's session always publishes"
+            "a login manager's session publishes beside an older one"
+        );
+        publish(&dm, export_argv(&dm), |to| {
+            to == GivesWay::NewerLoginManager
+        });
+        assert!(
+            user_manager_calls().is_empty(),
+            "a newer login manager's session owns the variables"
         );
         let parent = vec![("WAYLAND_DISPLAY", "wayland-0".into())];
         let nested_tty = SessionEnv {
@@ -3836,6 +3903,11 @@ mod tests {
                         takes_over || older,
                         "{record:?}"
                     );
+                    assert_eq!(
+                        gives_way_to(GivesWay::NewerLoginManager, "3", &record, own),
+                        takes_over && !older,
+                        "{record:?}"
+                    );
                 }
             }
         }
@@ -3868,6 +3940,26 @@ mod tests {
             ..SessionEnv::default()
         };
         assert_eq!(unset_unpublished(&every), None);
+    }
+
+    #[test]
+    fn republishing_unsets_another_desktops_display_and_sets_this_sessions_variables() {
+        let env = SessionEnv {
+            wayland_display: "wayland-1".into(),
+            desktop: "Reprise".into(),
+            ..SessionEnv::default()
+        };
+        let cmds = republish_commands(&env);
+        assert_eq!(cmds.len(), 2, "{cmds:?}");
+        assert!(cmds[0].iter().any(|a| a == "DISPLAY"), "{:?}", cmds[0]);
+        assert_eq!(cmds[1], export_argv(&env));
+        assert_eq!(
+            cmds[1][..2],
+            argv(&["dbus-update-activation-environment", "--systemd"])[..]
+        );
+        for set in ["WAYLAND_DISPLAY=wayland-1", "XDG_CURRENT_DESKTOP=Reprise"] {
+            assert!(cmds[1].iter().any(|a| a == set), "{set}: {:?}", cmds[1]);
+        }
     }
 
     #[test]

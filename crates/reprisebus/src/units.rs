@@ -4,6 +4,7 @@
 
 use std::collections::HashSet;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 use zbus::Proxy;
 
@@ -13,7 +14,7 @@ pub const SESSION_TARGET: &str = "reprise-session.target";
 
 /// Where the walk starts. `graphical-session.target` is named as well for a nested run, which
 /// does not start [`SESSION_TARGET`].
-const ROOTS: [&str; 2] = [SESSION_TARGET, "graphical-session.target"];
+const ROOTS: [&str; 2] = [SESSION_TARGET, GRAPHICAL_SESSION];
 
 /// The dependencies that start a unit along with the one naming them.
 const PULLS: [&str; 4] = ["Wants", "Requires", "BindsTo", "Upholds"];
@@ -136,6 +137,207 @@ pub fn session_running() -> bool {
     running().unwrap_or_else(|e| {
         log::info!("{SESSION_TARGET}: {e}");
         false
+    })
+}
+
+const GRAPHICAL_SESSION: &str = "graphical-session.target";
+
+/// Binds `graphical-session.target` (data/systemd), which refuses a manual start, so starting it
+/// brings that target back.
+pub const GRAPHICAL_TARGET: &str = "reprise-graphical.target";
+
+/// A target that falls again this soon after [`GRAPHICAL_TARGET`] brought it back is left down
+/// until a job ends later, so a desktop that keeps stopping it is not fought in a loop.
+const AGAIN_AFTER: Duration = Duration::from_secs(30);
+
+/// `graphical-session.target`'s state when a job of the user manager ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Graphical {
+    Up,
+    /// A job is queued on it, or it is between states.
+    Moving,
+    Down,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum Step {
+    Leave,
+    Start,
+    TooSoon,
+}
+
+/// What `StartUnit` answered.
+#[derive(Debug, PartialEq, Eq)]
+enum Started {
+    Queued,
+    /// A job the other desktop still has queued conflicts with the start (job mode `fail`): tried
+    /// again after the next job ends.
+    Busy,
+    /// Refused for good (the target masked, the unit missing): counts as a start for
+    /// [`AGAIN_AFTER`], so it is not retried after every job.
+    Refused,
+}
+
+/// systemd's answer to a start in job mode `fail` that would reverse a queued job.
+const TRANSACTION_IS_DESTRUCTIVE: &str = "org.freedesktop.systemd1.TransactionIsDestructive";
+
+/// Brings `graphical-session.target` back after another desktop of the same user stopped it while
+/// this session runs. Each look comes after a job ended, so a stop the other desktop still has
+/// queued is waited out.
+#[derive(Default)]
+struct Restore {
+    last_start: Option<Instant>,
+    /// [`Step::TooSoon`] was logged since the last start.
+    told: bool,
+}
+
+impl Restore {
+    fn step(&self, graphical: Graphical, session_running: bool, now: Instant) -> Step {
+        if graphical != Graphical::Down || !session_running {
+            return Step::Leave;
+        }
+        match self.last_start {
+            Some(at) if now.duration_since(at) < AGAIN_AFTER => Step::TooSoon,
+            _ => Step::Start,
+        }
+    }
+
+    /// Take [`Restore::step`]: for a start, `publish` the session's variables again (the other
+    /// desktop may have overwritten them in the user manager), then `start` [`GRAPHICAL_TARGET`].
+    /// `publish` answers false when this session does not own the user manager's setup now, and
+    /// then nothing starts.
+    fn look(
+        &mut self,
+        graphical: Graphical,
+        session_running: bool,
+        now: Instant,
+        publish: &mut dyn FnMut() -> bool,
+        start: impl FnOnce() -> Started,
+    ) {
+        match self.step(graphical, session_running, now) {
+            Step::Leave => {}
+            Step::TooSoon if !self.told => {
+                log::info!("{GRAPHICAL_SESSION} stopped again; left down");
+                self.told = true;
+            }
+            Step::TooSoon => {}
+            Step::Start => {
+                if !publish() {
+                    return;
+                }
+                if start() != Started::Busy {
+                    self.last_start = Some(now);
+                    self.told = false;
+                }
+            }
+        }
+    }
+}
+
+/// Follow the user manager's jobs on a thread of its own for the rest of the process, starting
+/// [`GRAPHICAL_TARGET`] when [`Restore`] says so, after `publish` put the session's variables
+/// back in the user manager and answered that this session owns its setup. For a session that
+/// started [`SESSION_TARGET`]; a second call does nothing.
+pub fn keep_graphical_session(mut publish: impl FnMut() -> bool + Send + 'static) {
+    static FOLLOWING: AtomicBool = AtomicBool::new(false);
+    if FOLLOWING.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let spawned = std::thread::Builder::new()
+        .name("graphical-session".into())
+        .spawn(move || {
+            let mut back = Restore::default();
+            let mut pause = Duration::ZERO;
+            loop {
+                let began = Instant::now();
+                if let Err(e) = follow_jobs(&mut back, &mut publish) {
+                    log::info!("{GRAPHICAL_SESSION} watch: {e}");
+                }
+                pause = crate::reconnect_pause(pause, began.elapsed());
+                std::thread::sleep(pause);
+            }
+        });
+    if let Err(e) = spawned {
+        log::warn!("{GRAPHICAL_SESSION} watch: {e}");
+    }
+}
+
+/// Look at `graphical-session.target` after each job the user manager ends, until the
+/// connection closes.
+fn follow_jobs(back: &mut Restore, publish: &mut dyn FnMut() -> bool) -> zbus::Result<()> {
+    let manager_of = |conn| {
+        crate::wait(Proxy::new(
+            conn,
+            DEST,
+            "/org/freedesktop/systemd1",
+            "org.freedesktop.systemd1.Manager",
+        ))
+    };
+    // The signals on a connection of their own: a full signal queue stalls its reader, and with
+    // it every reply on that connection.
+    let signals =
+        crate::connect(zbus::connection::Builder::session().method_timeout(crate::METHOD_TIMEOUT))?;
+    let signals = manager_of(&signals)?;
+    let jobs = crate::wait(signals.receive_signal("JobRemoved"))?;
+    let conn = crate::session()?;
+    let manager = manager_of(&conn)?;
+    match crate::wait(signals.call_method("Subscribe", &())) {
+        Err(e) if crate::error::name(&e).is_some_and(|n| n == ALREADY_SUBSCRIBED) => {}
+        r => drop(r?),
+    }
+    let start = || match crate::wait(manager.call_method("StartUnit", &(GRAPHICAL_TARGET, "fail")))
+    {
+        Ok(_) => {
+            log::info!(
+                "{GRAPHICAL_SESSION} stopped while the session runs; starting {GRAPHICAL_TARGET}"
+            );
+            Started::Queued
+        }
+        Err(e) if crate::error::name(&e).is_some_and(|n| n == TRANSACTION_IS_DESTRUCTIVE) => {
+            log::debug!("{GRAPHICAL_TARGET}: {e}");
+            Started::Busy
+        }
+        Err(e) => {
+            log::info!("{GRAPHICAL_TARGET}: {e}");
+            Started::Refused
+        }
+    };
+    for _ in crate::blocking_iter(jobs) {
+        let graphical = match graphical(&conn) {
+            Ok(g) => g,
+            Err(e) => {
+                log::info!("{GRAPHICAL_SESSION}: {e}");
+                continue;
+            }
+        };
+        if graphical != Graphical::Down {
+            continue;
+        }
+        back.look(graphical, session_running(), Instant::now(), publish, start);
+    }
+    Ok(())
+}
+
+/// systemd's error for a second `Subscribe()` from one connection.
+const ALREADY_SUBSCRIBED: &str = "org.freedesktop.systemd1.AlreadySubscribed";
+
+/// An inactive unit nothing loaded names is unloaded, and `GetUnit` answers this.
+const NO_SUCH_UNIT: &str = "org.freedesktop.systemd1.NoSuchUnit";
+
+fn graphical(conn: &zbus::Connection) -> zbus::Result<Graphical> {
+    let unit = match unit_interface(conn, GRAPHICAL_SESSION, "Unit") {
+        Err(e) if crate::error::name(&e).is_some_and(|n| n == NO_SUCH_UNIT) => {
+            return Ok(Graphical::Down);
+        }
+        r => r?,
+    };
+    let state = crate::wait(unit.get_property::<String>("ActiveState"))?;
+    let (job, _) = crate::wait(unit.get_property::<(u32, zbus::OwnedObjectPath)>("Job"))?;
+    Ok(match state.as_str() {
+        _ if job != 0 => Graphical::Moving,
+        "active" | "reloading" => Graphical::Up,
+        "inactive" | "failed" => Graphical::Down,
+        _ => Graphical::Moving,
     })
 }
 
@@ -385,5 +587,109 @@ mod tests {
             );
             assert!(!lines.iter().any(binds), "{unit}: {lines:?}");
         }
+    }
+
+    #[test]
+    fn graphical_target_brings_graphical_session_back_and_ends_with_the_session() {
+        let lines = unit_lines(&format!("systemd/{GRAPHICAL_TARGET}"));
+        for want in [
+            format!("BindsTo={GRAPHICAL_SESSION}"),
+            format!("PartOf={SESSION_TARGET}"),
+            format!("Requisite={SESSION_TARGET}"),
+            format!("After={SESSION_TARGET}"),
+        ] {
+            assert!(lines.contains(&want), "{want}: {lines:?}");
+        }
+        assert!(!lines.iter().any(|l| l.starts_with("RefuseManualStart")));
+    }
+
+    /// Runs [`Restore::look`] on a down target while the session runs at `at`, with `answer` as
+    /// `StartUnit`'s; returns the calls in order.
+    fn look_at(back: &mut Restore, at: Instant, answer: Started) -> Vec<&'static str> {
+        let calls = std::cell::RefCell::new(Vec::new());
+        back.look(
+            Graphical::Down,
+            true,
+            at,
+            &mut || {
+                calls.borrow_mut().push("publish");
+                true
+            },
+            || {
+                calls.borrow_mut().push("start");
+                answer
+            },
+        );
+        calls.into_inner()
+    }
+
+    #[test]
+    fn graphical_session_stopped_while_the_session_runs_is_started_once() {
+        let t0 = Instant::now();
+        let mut back = Restore::default();
+        assert_eq!(
+            look_at(&mut back, t0, Started::Queued),
+            ["publish", "start"],
+            "the variables are back before the units start"
+        );
+        assert!(
+            look_at(&mut back, t0 + Duration::from_secs(1), Started::Queued).is_empty(),
+            "stopped again right after the start"
+        );
+        assert_eq!(
+            look_at(&mut back, t0 + AGAIN_AFTER, Started::Queued),
+            ["publish", "start"],
+            "a later logout of the other desktop"
+        );
+    }
+
+    #[test]
+    fn a_session_that_does_not_own_the_user_manager_neither_publishes_nor_starts() {
+        let t0 = Instant::now();
+        let mut back = Restore::default();
+        let mut started = false;
+        back.look(Graphical::Down, true, t0, &mut || false, || {
+            started = true;
+            Started::Queued
+        });
+        assert!(!started);
+        assert_eq!(back.last_start, None, "the owner's start is not held up");
+        assert_eq!(
+            look_at(&mut back, t0, Started::Queued),
+            ["publish", "start"]
+        );
+    }
+
+    #[test]
+    fn a_refused_start_waits_like_a_start_and_a_busy_one_is_retried() {
+        let t0 = Instant::now();
+        let mut back = Restore::default();
+        assert_eq!(look_at(&mut back, t0, Started::Busy).len(), 2);
+        assert_eq!(
+            look_at(&mut back, t0, Started::Refused).len(),
+            2,
+            "a stop still queued: tried again after the next job"
+        );
+        assert!(
+            look_at(&mut back, t0 + Duration::from_secs(1), Started::Refused).is_empty(),
+            "a masked target is not retried after every job"
+        );
+    }
+
+    #[test]
+    fn graphical_session_is_left_while_up_moving_or_the_session_ends() {
+        let back = Restore::default();
+        let now = Instant::now();
+        assert_eq!(back.step(Graphical::Up, true, now), Step::Leave);
+        assert_eq!(
+            back.step(Graphical::Moving, true, now),
+            Step::Leave,
+            "a job still queued on it"
+        );
+        assert_eq!(
+            back.step(Graphical::Down, false, now),
+            Step::Leave,
+            "this session is ending"
+        );
     }
 }

@@ -1,0 +1,12 @@
+[Unit]
+Description=Reprise graphical session
+Documentation=man:systemd.special(7)
+# Started by the compositor when another desktop of the same user stopped graphical-session.target,
+# which refuses a manual start, while this session runs.
+BindsTo=graphical-session.target
+After=graphical-session.target
+Wants=graphical-session-pre.target
+After=graphical-session-pre.target
+PartOf=reprise-session.target
+Requisite=reprise-session.target
+After=reprise-session.target
