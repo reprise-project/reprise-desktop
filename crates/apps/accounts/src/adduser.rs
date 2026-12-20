@@ -2,7 +2,7 @@
 
 use std::cell::Cell;
 
-use reprisekit::classic::widgets::{BUTTON_H, BUTTON_W, LINE_H};
+use reprisekit::classic::widgets::{BUTTON_H, BUTTON_W};
 use reprisekit::controls::form::{self, Control, Form, Item};
 use reprisekit::controls::formscroll::FormScroll;
 use reprisekit::raster::Rect;
@@ -30,6 +30,10 @@ const FIELD_W: i32 = CLIENT.0 - X - FIELD_X;
 const CANCEL_X: i32 = CLIENT.0 - X - BUTTON_W;
 const CREATE_X: i32 = CANCEL_X - 6 - BUTTON_W;
 const FIELD_H: i32 = 21;
+/// The hint's line, kept whether or not it shows: tall enough for its ink in every look, and
+/// ending where the view above Create and Cancel ends.
+const HINT_Y: i32 = 272;
+const HINT_H: i32 = 16;
 /// The most [`lay`] narrows the form by; past it the view scrolls across too.
 const NARROW_MAX: i32 = 60;
 
@@ -191,7 +195,7 @@ impl AddUser {
                 },
             ),
             Item::check(AT_LOGIN, X + 12, py + 72, &tr!("add-account-at-login")),
-            Item::label(HINT, Rect::new(X, py + 98, CLIENT.0 - 2 * X, LINE_H), ""),
+            Item::label(HINT, Rect::new(X, HINT_Y, CLIENT.0 - 2 * X, HINT_H), ""),
             Item::button(
                 CREATE,
                 Rect::new(CREATE_X, by, BUTTON_W, BUTTON_H),
@@ -323,6 +327,7 @@ impl Drop for AddUser {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use reprisekit::theme::Theme;
 
     fn type_into(d: &mut AddUser, id: &str, s: &str) {
         d.form.focus_id(id);
@@ -353,7 +358,7 @@ mod tests {
     fn render_dialog() {
         use reprisekit::raster::Canvas;
         use reprisekit::text::TextRenderer;
-        use reprisekit::theme::{FontConfig, Theme};
+        use reprisekit::theme::FontConfig;
         let theme = Theme {
             access_keys: true,
             ..Theme::default()
@@ -372,7 +377,6 @@ mod tests {
     fn a_client_cut_short_scrolls_the_fields_above_create_and_cancel() {
         use reprisekit::look::Paint;
         use reprisekit::text::TextRenderer;
-        use reprisekit::theme::Theme;
         let theme = Theme::default().with_form_text(150);
         let text = TextRenderer::load(&theme.fonts);
         let (u, px) = (theme.text, theme.fonts.size_px);
@@ -404,6 +408,82 @@ mod tests {
                 "{id} {r:?} under {bar:?}"
             );
         }
+    }
+
+    /// The form fitted to the whole client at `size`% text under `look`, the hint shown.
+    fn fitted_with_hint(
+        look: reprisekit::interface::Interface,
+        size: u32,
+    ) -> (AddUser, Theme, reprisekit::text::TextRenderer) {
+        use reprisekit::look::Paint;
+        use reprisekit::text::TextRenderer;
+        let theme = Theme {
+            access_keys: true,
+            ..reprisekit::interfaces::theme_for(look).with_form_text(size)
+        };
+        let text = TextRenderer::load(&theme.fonts);
+        let mut d = AddUser::new(Vec::new());
+        d.form.drawn_with(&Paint {
+            s: 1,
+            ..theme.paint()
+        });
+        let client = theme.text.size(CLIENT);
+        d.fit.fit(&mut d.form, client, &text, theme.fonts.size_px);
+        type_into(&mut d, FULL, "Bob");
+        assert_eq!(
+            d.problem().as_deref(),
+            Some("Type a password for the account.")
+        );
+        (d, theme, text)
+    }
+
+    #[test]
+    fn the_hint_keeps_its_line_and_the_full_client_never_scrolls() {
+        use reprisekit::interface::Interface;
+        for look in [Interface::Classic, Interface::Blue, Interface::Glass] {
+            for size in [100, 125, 150] {
+                let case = format!("{look:?} at {size}%");
+                let (mut d, theme, text) = fitted_with_hint(look, size);
+                let hint = d.form.index_of(HINT).unwrap();
+                d.form.lay_out_notes(&text, 1, theme.fonts.size_px);
+                assert_eq!(
+                    d.form.ink_below(hint),
+                    0,
+                    "{case}: the hint's line holds it"
+                );
+                assert!(!d.fit.scrolls(&d.form), "{case}: shown, nothing scrolls");
+                assert_eq!(d.fit.offset(), (0, 0), "{case}");
+                type_into(&mut d, PASSWORD, "pw12345!");
+                type_into(&mut d, CONFIRM, "pw12345!");
+                assert_eq!(d.problem(), None);
+                assert!(!d.fit.scrolls(&d.form), "{case}: cleared, nothing scrolls");
+                assert_eq!(d.fit.offset(), (0, 0), "{case}: the intro shows whole");
+            }
+        }
+    }
+
+    #[test]
+    fn the_form_with_its_hint_pins_its_pixels_in_every_look() {
+        use reprisekit::interface::Interface;
+        use reprisekit::raster::Canvas;
+        reprisekit::pins::fonts();
+        let mut got = Vec::new();
+        for (name, look) in [
+            ("Classic", Interface::Classic),
+            ("Blue", Interface::Blue),
+            ("Glass", Interface::Glass),
+        ] {
+            let (d, theme, text) = fitted_with_hint(look, 100);
+            let (w, h) = theme.text.size(CLIENT);
+            let mut c = Canvas::new(w as u32, h as u32);
+            c.fill_rect(c.bounds(), theme.colors.button_face);
+            let paint = theme.paint();
+            form::draw(&mut c, &text, &paint, &d.form, true, theme.fonts.size_px);
+            d.fit.draw(&mut c, &paint, &d.form);
+            got.push((format!("hint {name}"), reprisekit::pins::fnv(&c)));
+        }
+        let file = reprisekit::crate_dir!().join("tests/pins/add_account.txt");
+        reprisekit::pins::check_file(&file, &got);
     }
 
     #[test]
