@@ -2437,12 +2437,13 @@ impl Explorer {
         };
         let apps = self.open_with_apps.clone();
         let px = menu_icon_px(&ctx.theme);
-        apps.iter()
-            .filter_map(|&a| self.app_index.get(a).cloned())
-            .map(|app| {
-                let name = app.icon.as_deref();
-                let icon = name.and_then(|n| waits.first(&mut ctx.icons, &[n], px));
-                (app.name.clone(), icon)
+        let names = reprisefs::apps::listed_names(&self.app_index, &apps);
+        (apps.iter().zip(names))
+            .filter_map(|(&a, name)| Some((self.app_index.get(a)?.clone(), name)))
+            .map(|(app, name)| {
+                let icon = app.icon.as_deref();
+                let icon = icon.and_then(|n| waits.first(&mut ctx.icons, &[n], px));
+                (name, icon)
             })
             .collect()
     }

@@ -60,8 +60,7 @@ pub fn rank_apps(
 
 /// The shown entries of `by_names`, then those `query` word-starts a keyword or the desktop file
 /// id of ([`terms`]), then those of `after`, each once, at most `max`. Of entries sharing a name,
-/// the one the menus list ([`reprisefs::apps::one_per_name`]) leads, so Enter starts the menus'
-/// program.
+/// the one the menus list first ([`reprisefs::apps::one_per_name`]) leads, so Enter starts it.
 pub(crate) fn with_terms(
     by_names: impl Iterator<Item = usize>,
     after: impl Iterator<Item = usize>,
@@ -79,13 +78,13 @@ pub(crate) fn with_terms(
     let found = (by_names.chain(by_terms).chain(after))
         .filter(|&i| apps[i].shown && !std::mem::replace(&mut seen[i], true))
         .collect();
-    // Reordered before the cap, so a pair across it keeps the menus' one.
+    // Reordered before the cap, so a pair across it keeps the menus' first.
     let mut found = listed_first(found, apps);
     found.truncate(max);
     found
 }
 
-/// `found` with each entry the menus list moved before the others of its name.
+/// `found` with each entry the menus list first moved before the others of its name.
 fn listed_first(found: Vec<usize>, apps: &[AppEntry]) -> Vec<usize> {
     let listed = reprisefs::apps::one_per_name(apps);
     let leads: HashMap<&str, usize> = (found.iter())

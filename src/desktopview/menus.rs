@@ -604,9 +604,10 @@ impl State {
         let lists = self.mime_lists.get();
         let index = &self.app_index;
         let default = lists.default_app(&mime, index);
-        apps::open_with_in(index, &lists.tree(), &mime, default)
-            .into_iter()
-            .map(|i| (index[i].id.clone(), index[i].name.clone()))
+        let picks = apps::open_with_in(index, &lists.tree(), &mime, default);
+        let names = apps::listed_names(index, &picks);
+        (picks.iter().zip(names))
+            .map(|(&i, name)| (index[i].id.clone(), name))
             .collect()
     }
 }

@@ -51,6 +51,8 @@ use crate::startmenu::MenuStyle;
 pub struct AppRows {
     apps: Rc<[AppEntry]>,
     rows: Vec<usize>,
+    /// The name each row shows ([`reprisefs::apps::listed_names`]).
+    names: Vec<String>,
     /// How many of `apps` are the index's programs; the rest are Settings pages Control Panel
     /// lists, which have no program menu and no file to drag.
     programs: usize,
@@ -77,8 +79,10 @@ impl AppRows {
             .map(String::as_str)
     }
 
-    fn iter(&self) -> impl Iterator<Item = &AppEntry> {
-        self.rows.iter().filter_map(|&i| self.apps.get(i))
+    /// Each row's entry with the name it shows.
+    fn iter(&self) -> impl Iterator<Item = (&AppEntry, &str)> {
+        (self.rows.iter().zip(&self.names))
+            .filter_map(|(&i, n)| Some((self.apps.get(i)?, n.as_str())))
     }
 }
 

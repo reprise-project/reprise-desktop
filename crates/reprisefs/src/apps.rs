@@ -1518,8 +1518,8 @@ pub fn open_with(apps: &[AppEntry], mime: &str) -> Vec<usize> {
     open_with_in(apps, &MimeTree::shared(), mime, default)
 }
 
-/// The programs a right-click Open With submenu lists for `mime`, by name: [`declares_in`]'s,
-/// one per name: `default` when it is among them, else Reprise's own program, else the lowest id.
+/// The programs a right-click Open With submenu lists for `mime`: [`declares_in`]'s by name, and
+/// of a name `default` first, then Reprise's own program, then by id.
 pub fn open_with_in(
     apps: &[AppEntry],
     tree: &MimeTree,
@@ -1529,7 +1529,6 @@ pub fn open_with_in(
     let rank = |i: usize| (Some(i) != default, !is_own(&apps[i]), apps[i].id.clone());
     let mut picks = declares_in(apps, tree, mime);
     picks.sort_by_key(|&i| (apps[i].name.to_lowercase(), apps[i].name.clone(), rank(i)));
-    picks.dedup_by(|a, b| apps[*a].name == apps[*b].name);
     picks
 }
 
@@ -1540,6 +1539,18 @@ pub fn shown_names(apps: &[AppEntry], picks: &[usize]) -> Vec<String> {
     (picks.iter())
         .map(|&i| {
             reprisekit::controls::openwith::told_apart(&apps[i].name, apps[i].id.stem(), &names)
+        })
+        .collect()
+}
+
+/// The names a menu of `picks` shows: as [`shown_names`], except that Reprise's own program keeps
+/// its bare name.
+pub fn listed_names(apps: &[AppEntry], picks: &[usize]) -> Vec<String> {
+    let shown = shown_names(apps, picks);
+    (picks.iter().zip(shown))
+        .map(|(&i, name)| match is_own(&apps[i]) {
+            true => apps[i].name.clone(),
+            false => name,
         })
         .collect()
 }
@@ -1953,9 +1964,8 @@ pub fn scan_files(dirs: &[PathBuf]) -> (Vec<AppEntry>, HashMap<DesktopId, EntryF
             (app, (id, file))
         })
         .unzip();
-    // Apps sharing a name break on their id: HashMap order changes from
-    // run to run.
-    list.sort_by_cached_key(|a| (a.name.to_lowercase(), a.id.clone()));
+    // Of a name Reprise's own program first, then by id: HashMap order changes from run to run.
+    list.sort_by_cached_key(|a| (a.name.to_lowercase(), listing_rank(a)));
     (list, files)
 }
 
@@ -1963,6 +1973,9 @@ pub fn scan_files(dirs: &[PathBuf]) -> (Vec<AppEntry>, HashMap<DesktopId, EntryF
 pub struct Group {
     pub name: String,
     pub apps: Vec<usize>,
+    /// The name each of `apps` shows, told apart from the others of the menus
+    /// ([`listed_names`]).
+    pub names: Vec<String>,
 }
 
 /// Freedesktop main categories in filing priority, with their folder names.
@@ -1992,10 +2005,21 @@ pub fn is_own(a: &AppEntry) -> bool {
     crate::multicall::PROGRAMS.contains(&a.id.stem())
 }
 
-/// Which of `apps` the menus and search list: the shown entries, one per name. Of entries that
-/// share a name, Reprise's own program is listed, else the one with the lowest id.
+/// Which of `apps` lead their names: the shown entries, one per name. Of entries that share a
+/// name, Reprise's own program leads, else the one with the lowest id. The menus list it first of
+/// its name, search puts it first and Run starts it.
 pub fn one_per_name(apps: &[AppEntry]) -> Vec<bool> {
-    one_per_name_of(apps, |a| a.shown)
+    let rank = listing_rank;
+    let mut first: HashMap<&str, usize> = HashMap::new();
+    for (i, a) in apps.iter().enumerate().filter(|(_, a)| a.shown) {
+        let k = first.entry(a.name.as_str()).or_insert(i);
+        if rank(a) < rank(&apps[*k]) {
+            *k = i;
+        }
+    }
+    (0..apps.len())
+        .map(|i| first.get(apps[i].name.as_str()) == Some(&i))
+        .collect()
 }
 
 /// The listed entry ([`one_per_name`]) whose whole name is `typed`, both
@@ -2018,24 +2042,9 @@ pub fn named(apps: &[AppEntry], typed: &str) -> Option<usize> {
         .or_else(|| pick(&|a| a.plain_name.as_deref().is_some_and(|n| folded(n) == typed)))
 }
 
-/// Of entries sharing a name, the lowest is listed: Reprise's own program, else the lowest id.
+/// Of entries sharing a name, the lowest leads: Reprise's own program, else the lowest id.
 fn listing_rank(a: &AppEntry) -> (bool, DesktopId) {
     (!is_own(a), a.id.clone())
-}
-
-/// [`one_per_name`] among the entries `keep` takes.
-fn one_per_name_of(apps: &[AppEntry], keep: impl Fn(&AppEntry) -> bool) -> Vec<bool> {
-    let rank = listing_rank;
-    let mut first: HashMap<&str, usize> = HashMap::new();
-    for (i, a) in apps.iter().enumerate().filter(|(_, a)| keep(a)) {
-        let k = first.entry(a.name.as_str()).or_insert(i);
-        if rank(a) < rank(&apps[*k]) {
-            *k = i;
-        }
-    }
-    (0..apps.len())
-        .map(|i| first.get(apps[i].name.as_str()) == Some(&i))
-        .collect()
 }
 
 /// Additional categories that say what a program is built with, not what it does.
@@ -2065,15 +2074,16 @@ fn jobs(a: &AppEntry) -> Vec<&str> {
         .collect()
 }
 
-/// The Control Panel's rows of `apps`: the shown `Settings` entries, one per name as in
-/// [`one_per_name`], less another program's entry that Reprise's program for its job stands in
-/// for. That entry has a job ([`jobs`]) other than a [`BROAD`] one, and every job it has is one
-/// of a Reprise program listed there: Volume Control (`Mixer`) stands in for another mixer,
-/// Printers (`HardwareSettings;Printing`) for a printer manager. A program that does more
-/// (`Printing;Scanning`, `Mixer;HardwareSettings`) or only a broad job stays.
+/// The Control Panel's rows of `apps`: the shown `Settings` entries, less another program's entry
+/// that Reprise's program for its job stands in for. That entry has a job ([`jobs`]) other than a
+/// [`BROAD`] one, and every job it has is one of a Reprise program listed there: Volume Control
+/// (`Mixer`) stands in for another mixer, Printers (`HardwareSettings;Printing`) for a printer
+/// manager. A program that does more (`Printing;Scanning`, `Mixer;HardwareSettings`) or only a
+/// broad job stays.
 pub fn control_panel(apps: &[AppEntry]) -> Vec<usize> {
-    let listed = one_per_name_of(apps, |a| a.shown && a.in_category("Settings"));
-    let rows: Vec<usize> = (0..apps.len()).filter(|&i| listed[i]).collect();
+    let rows: Vec<usize> = (0..apps.len())
+        .filter(|&i| apps[i].shown && apps[i].in_category("Settings"))
+        .collect();
     let own_jobs: Vec<Vec<&str>> = (rows.iter().map(|&i| &apps[i]))
         .filter(|a| is_own(a))
         .map(jobs)
@@ -2107,17 +2117,22 @@ fn folder_of(app: &AppEntry) -> &'static str {
     found.map(|(_, name)| *name).unwrap_or(OTHER)
 }
 
-/// The program folders of the menus, each with the entries [`one_per_name`] lists in it.
+/// The program folders of the menus, each with the shown entries filed in it in `apps`' order.
 pub fn group(apps: &[AppEntry]) -> Vec<Group> {
-    let listed = one_per_name(apps);
+    let shown: Vec<usize> = (0..apps.len()).filter(|&i| apps[i].shown).collect();
+    let names = listed_names(apps, &shown);
     let mut folders: Vec<Group> = Vec::new();
-    for (i, app) in apps.iter().enumerate().filter(|&(i, _)| listed[i]) {
-        let name = folder_of(app);
-        match folders.iter_mut().find(|g| g.name == name) {
-            Some(g) => g.apps.push(i),
+    for (i, name) in shown.into_iter().zip(names) {
+        let folder = folder_of(&apps[i]);
+        match folders.iter_mut().find(|g| g.name == folder) {
+            Some(g) => {
+                g.apps.push(i);
+                g.names.push(name);
+            }
             None => folders.push(Group {
-                name: name.into(),
+                name: folder.into(),
                 apps: vec![i],
+                names: vec![name],
             }),
         }
     }

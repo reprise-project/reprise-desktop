@@ -841,33 +841,77 @@ fn reprise_s_own_paint_files_in_accessories_and_a_third_party_graphics_utility_a
 }
 
 #[test]
-fn entries_of_one_name_list_once_reprise_s_own_first_then_by_the_lower_id() {
-    let app = |name: &str, id: &str| AppEntry {
-        plain_name: None,
-        name: name.into(),
-        exec_line: name.to_lowercase(),
-        terminal: false,
-        id: id.parse().unwrap(),
-        icon: None,
-        startup_wm_class: None,
-        categories: vec!["Utility".into()],
-        mime_types: Vec::new(),
-        shown: true,
-        path: None,
-        actions: Vec::new(),
-        dbus_activatable: false,
-    };
-    let apps = [
-        app("Calculator", "org.gnome.Calculator.desktop"),
-        app("Calculator", "reprise-calc.desktop"),
-        app("Paint", "z-paint.desktop"),
-        app("Paint", "a-paint.desktop"),
-    ];
-    assert_eq!(one_per_name(&apps), [false, true, false, true]);
+fn entries_of_one_name_all_list_reprise_s_own_first_and_the_others_with_their_ids() {
+    let dir = tempfile::tempdir().unwrap();
+    for (id, name) in [
+        ("org.gnome.Calculator", "Calculator"),
+        ("reprise-calc", "Calculator"),
+        ("z-paint", "Paint"),
+        ("a-paint", "Paint"),
+        ("notes", "Notes"),
+    ] {
+        let text = format!(
+            "[Desktop Entry]\nType=Application\nName={name}\nExec={id}\nCategories=Utility;\n"
+        );
+        std::fs::write(dir.path().join(format!("{id}.desktop")), text).unwrap();
+    }
+    let apps = scan(&[dir.path().to_path_buf()]);
+    let stems: Vec<&str> = apps.iter().map(|a| a.id.stem()).collect();
     assert_eq!(
-        group(&apps)[0].apps,
-        [1, 3],
-        "Accessories lists each name once"
+        stems,
+        [
+            "reprise-calc",
+            "org.gnome.Calculator",
+            "notes",
+            "a-paint",
+            "z-paint"
+        ],
+        "of a name Reprise's own first, then by id"
+    );
+    assert_eq!(one_per_name(&apps), [true, false, true, true, false]);
+    let groups = group(&apps);
+    assert_eq!(
+        groups[0].apps,
+        [0, 1, 2, 3, 4],
+        "Accessories lists every entry"
+    );
+    assert_eq!(
+        groups[0].names,
+        [
+            "Calculator",
+            "Calculator (org.gnome.Calculator)",
+            "Notes",
+            "Paint (a-paint)",
+            "Paint (z-paint)"
+        ]
+    );
+}
+
+#[test]
+fn a_menu_tells_apart_a_name_its_folders_share() {
+    let apps = [
+        AppEntry {
+            categories: vec!["Utility".into()],
+            ..typed_entry("reprise-imageviewer.desktop", "Image Viewer", &[])
+        },
+        AppEntry {
+            categories: vec!["Graphics".into()],
+            ..typed_entry("org.gnome.Loupe.desktop", "Image Viewer", &[])
+        },
+    ];
+    let groups = group(&apps);
+    let names: Vec<(&str, &[String])> = (groups.iter())
+        .map(|g| (g.name.as_str(), g.names.as_slice()))
+        .collect();
+    assert_eq!(
+        names,
+        [
+            ("Accessories", &["Image Viewer".to_string()][..]),
+            (
+                "Graphics",
+                &["Image Viewer (org.gnome.Loupe)".to_string()][..]
+            ),
+        ]
     );
 }
 
@@ -963,11 +1007,21 @@ fn control_panel_keeps_a_program_with_only_a_broad_settings_category() {
 }
 
 #[test]
-fn control_panel_names_compare_among_settings_entries_only() {
-    let apps = control_panel_apps();
+fn control_panel_lists_settings_entries_only_and_every_one_of_a_name() {
+    let mut apps = control_panel_apps();
     let stems = control_panel_stems(&apps);
     assert!(stems.contains(&"b-displays"), "{stems:?}");
     assert!(!stems.contains(&"a-displays"), "not a Settings entry");
+    apps.push(AppEntry {
+        id: "org.example.Printers.desktop".parse().unwrap(),
+        categories: split_list(Some("Settings;HardwareSettings;Printing;Scanning;")),
+        ..apps[8].clone()
+    });
+    let stems = control_panel_stems(&apps);
+    assert!(
+        stems.contains(&"reprise-printers") && stems.contains(&"org.example.Printers"),
+        "another Printers with a job of its own stays: {stems:?}"
+    );
 }
 
 /// Control Panel candidates, sorted by name as the index is.
@@ -1308,6 +1362,24 @@ fn typed_entry(id: &str, name: &str, mimes: &[&str]) -> AppEntry {
 }
 
 #[test]
+fn open_with_lists_another_program_of_reprise_s_name_after_it_with_its_id() {
+    let png = &["image/png"];
+    let apps = vec![
+        typed_entry("org.gnome.Loupe.desktop", "Image Viewer", png),
+        typed_entry("paint.desktop", "Paint", png),
+        typed_entry("reprise-imageviewer.desktop", "Image Viewer", png),
+    ];
+    let picks = open_with_in(&apps, &MimeTree::default(), "image/png", None);
+    assert_eq!(picks, [2, 0, 1]);
+    assert_eq!(
+        listed_names(&apps, &picks),
+        ["Image Viewer", "Image Viewer (org.gnome.Loupe)", "Paint"]
+    );
+    let picks = open_with_in(&apps, &MimeTree::default(), "image/png", Some(0));
+    assert_eq!(picks, [0, 2, 1], "the default first");
+}
+
+#[test]
 fn shown_names_give_each_program_of_a_shared_name_its_id() {
     let png = &["image/png"];
     let apps = vec![
@@ -1374,7 +1446,7 @@ fn recommended_programs_declare_the_type_or_an_alias_and_parent_types_lead_the_o
 }
 
 #[test]
-fn submenus_list_a_name_once_as_the_default_and_the_chooser_lists_both() {
+fn submenus_list_every_program_of_a_name_the_default_first_as_the_chooser_does() {
     let tree = MimeTree::default();
     let apps = vec![
         typed_entry("org.gnome.Calculator.desktop", "Calculator", &[]),
@@ -1384,8 +1456,8 @@ fn submenus_list_a_name_once_as_the_default_and_the_chooser_lists_both() {
         typed_entry("notes.desktop", "Notes", &[]),
     ];
     let submenu = |default| open_with_in(&apps, &tree, "text/html", default);
-    assert_eq!(submenu(None), [2], "the lowest id");
-    assert_eq!(submenu(Some(3)), [3], "the default stands for its name");
+    assert_eq!(submenu(None), [2, 3], "by id");
+    assert_eq!(submenu(Some(3)), [3, 2], "the default first");
     assert_eq!(
         chooser_groups_in(&apps, &tree, Some("text/html"), Some(3)),
         (vec![2, 3], vec![0, 1, 4]),
@@ -1478,7 +1550,8 @@ fn an_unshown_entry_is_left_out_of_the_lists_unless_it_is_the_default() {
         group(&apps),
         [Group {
             name: "Accessories".into(),
-            apps: vec![0]
+            apps: vec![0],
+            names: vec!["Loud".into()],
         }]
     );
     quiet.shown = true;

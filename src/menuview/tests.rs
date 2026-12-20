@@ -2197,7 +2197,7 @@ fn control_panel_lists_settings_pages_among_the_programs_while_settings_is_insta
         app("reprise-settings.desktop", "Reprise Settings"),
     ];
     let menu = super::submenu::control_panel_rows(&index, None);
-    let names: Vec<&str> = menu.iter().map(|a| a.name.as_str()).collect();
+    let names: Vec<&str> = menu.iter().map(|(_, name)| name).collect();
     assert_eq!(
         names,
         [
@@ -2238,12 +2238,12 @@ fn control_panel_lists_settings_pages_among_the_programs_while_settings_is_insta
     assert_eq!(menu.page(2), None, "a program is no page");
 
     let without = super::submenu::control_panel_rows(&index[..2], None);
-    let names: Vec<&str> = without.iter().map(|a| a.name.as_str()).collect();
+    let names: Vec<&str> = without.iter().map(|(_, name)| name).collect();
     assert_eq!(names, ["Date and Time", "Mouse"], "no Settings, no pages");
 
     let shown = ["control-panel-display".to_string()];
     let menu = super::submenu::control_panel_rows(&index, Some(&shown));
-    let names: Vec<&str> = menu.iter().map(|a| a.name.as_str()).collect();
+    let names: Vec<&str> = menu.iter().map(|(_, name)| name).collect();
     assert_eq!(
         names,
         ["Date and Time", "Display", "Reprise Settings"],
@@ -2251,6 +2251,28 @@ fn control_panel_lists_settings_pages_among_the_programs_while_settings_is_insta
     );
     assert_eq!(menu.page(1), Some("control-panel-display"));
     assert_eq!(menu.page(2), None, "a program");
+}
+
+#[test]
+fn control_panel_lists_another_program_of_a_reprise_name_after_it_with_its_id() {
+    let app = |file: &str| {
+        let id = reprisefs::apps::DesktopId::from_file_name(file).unwrap();
+        let text = format!(
+            "[Desktop Entry]\nType=Application\nName=Date and Time\nExec={}\nCategories=Settings;\n",
+            id.stem()
+        );
+        reprisefs::apps::parse_desktop(&text, &id).unwrap()
+    };
+    let index = [
+        app("reprise-datetime.desktop"),
+        app("org.example.Clock.desktop"),
+    ];
+    let menu = super::submenu::control_panel_rows(&index, None);
+    let names: Vec<&str> = menu.iter().map(|(_, name)| name).collect();
+    assert_eq!(
+        names,
+        ["Date and Time", "Date and Time (org.example.Clock)"]
+    );
 }
 
 const KEY_E: u32 = 18;

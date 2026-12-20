@@ -314,7 +314,7 @@ fn the_tree_lists_folders_with_their_apps_under_them() {
         app("Calculator", "Utility"),
         app("Gimp", "Graphics"),
     ];
-    let (rows, map) = tree_rows(&apps, &reprisefs::apps::group(&apps));
+    let (rows, map) = tree_rows(&reprisefs::apps::group(&apps));
     let names: Vec<&str> = rows
         .iter()
         .map(|r| match r {
@@ -333,7 +333,7 @@ fn the_tree_lists_folders_with_their_apps_under_them() {
 }
 
 #[test]
-fn two_entries_of_one_name_list_once_in_the_tree_by_the_lower_id_and_both_in_search() {
+fn two_entries_of_one_name_both_list_in_the_tree_with_their_ids_and_in_search() {
     let mut apps = vec![
         app("Paint", "Graphics"),
         app("Notepad", "Utility"),
@@ -345,9 +345,23 @@ fn two_entries_of_one_name_list_once_in_the_tree_by_the_lower_id_and_both_in_sea
     apps[3].shown = false;
     let kept = one_per_name(&apps);
     assert_eq!(kept, [false, true, true, false]);
-    let (rows, map) = tree_rows(&apps, &reprisefs::apps::group(&apps));
-    assert_eq!(map, [None, Some(1), Some(2)], "Graphics is left empty");
-    assert!(matches!(&rows[0], TreeRow::Folder { name, .. } if name == "Accessories"));
+    let (rows, map) = tree_rows(&reprisefs::apps::group(&apps));
+    let names: Vec<&str> = (rows.iter())
+        .map(|r| match r {
+            TreeRow::Folder { name, .. } | TreeRow::App { name, .. } => name.as_str(),
+        })
+        .collect();
+    assert_eq!(
+        names,
+        [
+            "Accessories",
+            "Notepad",
+            "Paint (a-paint)",
+            "Graphics",
+            "Paint (z-paint)"
+        ]
+    );
+    assert_eq!(map, [None, Some(1), Some(2), None, Some(0)]);
     let mut found = panel_matches("pa", &apps, &HashMap::new(), 8);
     found.sort_unstable();
     assert_eq!(found, [0, 2]);
@@ -462,7 +476,7 @@ fn a_rebuilt_tree_drops_the_scroll_and_the_lit_row() {
     let apps: Vec<AppEntry> = (0..30)
         .map(|k| app(&format!("App {k}"), "Utility"))
         .collect();
-    let (rows, _) = tree_rows(&apps, &reprisefs::apps::group(&apps));
+    let (rows, _) = tree_rows(&reprisefs::apps::group(&apps));
     let mut p = StartPanel::new();
     replace_tree(&mut p, rows.clone());
     p.set_mode(Mode::Programs);
