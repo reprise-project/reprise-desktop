@@ -190,6 +190,8 @@ struct Viewer {
     tools: toolbar::Tools,
     /// The page number field, in the toolbar or the command bar.
     field: UpDown,
+    /// The last layout had room for the page field; a narrow command bar leaves it out.
+    field_shown: bool,
     focus: Focus,
     side: Option<Side>,
     /// What the sidebar shows when it opens again.
@@ -279,6 +281,7 @@ impl Viewer {
             command_menu: None,
             tools: toolbar::Tools::new(),
             field: UpDown::new(1, 1, 1),
+            field_shown: true,
             focus: Focus::Pages,
             side: None,
             last_side: Side::Thumbnails,
@@ -592,6 +595,9 @@ impl App for Viewer {
             self.printing.handoff(h.clone());
         }
         self.prime(ctx);
+        if win == MAIN {
+            self.fit_field(ctx);
+        }
         if win != MAIN {
             self.alt_arm.interrupt();
         }
