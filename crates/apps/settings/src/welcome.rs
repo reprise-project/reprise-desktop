@@ -126,9 +126,28 @@ pub fn write(path: &Path, wanted: &Picks, touched: Touched) -> Result<String, St
     }
 }
 
-/// `[login] interface` in [`repriselogin::machine::MACHINE_CONFIG`], when it is set.
-pub fn login_interface() -> Option<Interface> {
-    login_interface_in(Path::new(repriselogin::machine::MACHINE_CONFIG))
+/// The interface a first login opens Welcome on: the one the login screen wore, which
+/// reprise-login names in [`repriselogin::INTERFACE_ENV`], else `[login] interface` in
+/// [`repriselogin::machine::MACHINE_CONFIG`] (another login manager names none).
+pub fn first_login_interface() -> Option<Interface> {
+    let worn = std::env::var(repriselogin::INTERFACE_ENV).ok();
+    worn_else_login(
+        worn.as_deref(),
+        Path::new(repriselogin::machine::MACHINE_CONFIG),
+    )
+}
+
+fn worn_else_login(worn: Option<&str>, login: &Path) -> Option<Interface> {
+    if let Some(name) = worn {
+        match Interface::parse(name) {
+            Some(i) => return Some(i),
+            None => log::warn!(
+                "{}: no interface is named {name:?}",
+                repriselogin::INTERFACE_ENV
+            ),
+        }
+    }
+    login_interface_in(login)
 }
 
 fn login_interface_in(login: &Path) -> Option<Interface> {
@@ -347,5 +366,24 @@ mod tests {
         let fresh = dir.path().join("fresh.toml");
         assert_eq!(adopt_interface(&fresh, Interface::Classic), None);
         assert!(!fresh.exists(), "Classic, the default, writes nothing");
+    }
+
+    #[test]
+    fn a_first_login_prefers_the_login_screens_interface_to_login_tomls() {
+        let dir = tempfile::tempdir().unwrap();
+        let login = dir.path().join("login.toml");
+        std::fs::write(&login, "[login]\ninterface = \"glass\"\n").unwrap();
+        assert_eq!(worn_else_login(Some("blue"), &login), Some(Interface::Blue));
+        assert_eq!(
+            worn_else_login(Some("purple"), &login),
+            Some(Interface::Glass)
+        );
+        assert_eq!(worn_else_login(None, &login), Some(Interface::Glass));
+        let none = dir.path().join("none.toml");
+        assert_eq!(
+            worn_else_login(Some("classic"), &none),
+            Some(Interface::Classic)
+        );
+        assert_eq!(worn_else_login(None, &none), None);
     }
 }
