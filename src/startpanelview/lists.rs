@@ -305,23 +305,21 @@ impl State {
             })
             .collect();
         let px = v.model.icon_px(PROGRAM_ICON, scale);
-        let mut rows = programs
-            .iter()
-            .zip(&v.jumps)
-            .enumerate()
-            .map(|(k, (&i, jumps))| {
-                let a = &app_index[i];
-                let pin = k < pinned.len();
-                ProgramRow {
-                    name: a.name.clone(),
-                    icon: app_icon(icons, a, px),
-                    jump: has_jump(v.model.shape, a, &jumps.0),
-                    new_pin: pin && v.new_pins.contains(&a.id),
-                    detail: (subtitled && pin)
-                        .then(|| app_files.get(&a.id)?.subtitle.clone())
-                        .flatten(),
-                }
-            });
+        let names = reprisefs::apps::listed_names(app_index, &programs);
+        let rows = programs.iter().zip(&v.jumps).zip(names);
+        let mut rows = rows.enumerate().map(|(k, ((&i, jumps), name))| {
+            let a = &app_index[i];
+            let pin = k < pinned.len();
+            ProgramRow {
+                name,
+                icon: app_icon(icons, a, px),
+                jump: has_jump(v.model.shape, a, &jumps.0),
+                new_pin: pin && v.new_pins.contains(&a.id),
+                detail: (subtitled && pin)
+                    .then(|| app_files.get(&a.id)?.subtitle.clone())
+                    .flatten(),
+            }
+        });
         v.model.pinned = rows.by_ref().take(pinned.len()).collect();
         v.model.frequent = rows.collect();
         v.programs = programs;

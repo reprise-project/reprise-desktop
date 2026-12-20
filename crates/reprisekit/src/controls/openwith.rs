@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use crate::access::{
     self, Tree,
     accesskit::{NodeId, Role},
@@ -181,17 +183,35 @@ pub struct OpenWith {
 /// A program's name in a list of programs named `names`: with `tell` (what tells it apart, such
 /// as its desktop-file id's stem) after it when another listed program has the name.
 pub fn told_apart<S: AsRef<str>>(name: &str, tell: &str, names: &[S]) -> String {
-    if names.iter().filter(|n| n.as_ref() == name).count() < 2 {
-        return name.to_string();
+    let shared = names.iter().filter(|n| n.as_ref() == name).count() >= 2;
+    with_tell(name, tell, shared)
+}
+
+/// The names a list of `programs`, each `(name, tell)`, shows: [`told_apart`] for each, counting
+/// the names once.
+pub fn told_apart_each(programs: &[(&str, &str)]) -> Vec<String> {
+    let mut counts: HashMap<&str, usize> = HashMap::new();
+    for &(name, _) in programs {
+        *counts.entry(name).or_default() += 1;
     }
-    tr!("openwith-same-name", name = name, id = tell)
+    (programs.iter())
+        .map(|&(name, tell)| with_tell(name, tell, counts[name] >= 2))
+        .collect()
+}
+
+fn with_tell(name: &str, tell: &str, shared: bool) -> String {
+    match shared {
+        true => tr!("openwith-same-name", name = name, id = tell),
+        false => name.to_string(),
+    }
 }
 
 fn rows(recommended_programs: Vec<Program>, other_programs: Vec<Program>) -> Vec<Row<Program>> {
-    let names: Vec<String> = (recommended_programs.iter())
+    let listed: Vec<(&str, &str)> = (recommended_programs.iter())
         .chain(&other_programs)
-        .map(|p| p.name.clone())
+        .map(|p| (p.name.as_str(), p.tell.as_str()))
         .collect();
+    let mut names = told_apart_each(&listed).into_iter();
     let mut rows = Vec::new();
     for (label, programs) in [
         (recommended(), recommended_programs),
@@ -202,7 +222,7 @@ fn rows(recommended_programs: Vec<Program>, other_programs: Vec<Program>) -> Vec
         }
         rows.push(Row::Group(label));
         rows.extend(programs.into_iter().map(|p| Row::Item {
-            name: told_apart(&p.name, &p.tell, &names),
+            name: names.next().unwrap_or_default(),
             data: p,
         }));
     }
@@ -1185,6 +1205,28 @@ mod tests {
         assert!(o.ok_enabled());
         o.set_programs(vec![], vec![p("c", "C")]);
         assert_eq!(o.list.selected, None, "a list without A picks nothing");
+    }
+
+    #[test]
+    fn each_program_of_a_name_listed_more_than_once_shows_its_tell() {
+        let listed = [
+            ("Firefox", "firefox"),
+            ("Vim", "vim"),
+            ("Firefox", "org.mozilla.firefox"),
+            ("Paint", "paint"),
+            ("Firefox", "/opt/firefox/firefox"),
+        ];
+        assert_eq!(
+            told_apart_each(&listed),
+            [
+                "Firefox (firefox)",
+                "Vim",
+                "Firefox (org.mozilla.firefox)",
+                "Paint",
+                "Firefox (/opt/firefox/firefox)",
+            ]
+        );
+        assert!(told_apart_each(&[]).is_empty());
     }
 
     #[test]

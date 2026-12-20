@@ -1533,14 +1533,12 @@ pub fn open_with_in(
 }
 
 /// The names a list of `picks` (indices into `apps`) shows: a name two of them share carries each
-/// one's desktop-file id stem ([`reprisekit::controls::openwith::told_apart`]).
+/// one's desktop-file id stem ([`reprisekit::controls::openwith::told_apart_each`]).
 pub fn shown_names(apps: &[AppEntry], picks: &[usize]) -> Vec<String> {
-    let names: Vec<&str> = picks.iter().map(|&i| apps[i].name.as_str()).collect();
-    (picks.iter())
-        .map(|&i| {
-            reprisekit::controls::openwith::told_apart(&apps[i].name, apps[i].id.stem(), &names)
-        })
-        .collect()
+    let listed: Vec<(&str, &str)> = (picks.iter())
+        .map(|&i| (apps[i].name.as_str(), apps[i].id.stem()))
+        .collect();
+    reprisekit::controls::openwith::told_apart_each(&listed)
 }
 
 /// The names a menu of `picks` shows: as [`shown_names`], except that Reprise's own program keeps
