@@ -3,6 +3,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::future::Future;
 use std::io;
 use std::os::fd::{AsFd, AsRawFd, FromRawFd};
+use std::os::unix::ffi::OsStrExt;
 use std::os::unix::net::UnixStream;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -53,6 +54,9 @@ Reprise's login manager. It runs as root from reprise-login.service.
 
 /// The worker socket the daemon passes to `--worker`.
 const WORKER_FD: i32 = 3;
+/// A worker's argv[0] and comm, which the kernel cuts to 15 bytes; Task Manager shows the whole
+/// name from argv[0], where re-executing `/proc/self/exe` alone would leave "exe".
+const WORKER_NAME: &std::ffi::CStr = c"reprise-login-session";
 /// How long a worker's socket may stay open after the worker exited, held by a child of it.
 const EOF_GRACE: Duration = Duration::from_secs(1);
 /// How long remembered state waits before it is written, so a burst of changes is one write.
@@ -96,6 +100,7 @@ fn main() -> ExitCode {
 }
 
 fn worker(mode: &str) -> i32 {
+    name_worker();
     // SAFETY: F_SETFD only changes the flags of fd LOG_FD, which nothing else here owns.
     match unsafe { libc::fcntl(LOG_FD, libc::F_SETFD, libc::FD_CLOEXEC) } {
         0 => reprisebus::journal::init_logger_to(
@@ -125,6 +130,12 @@ fn worker(mode: &str) -> i32 {
     // SAFETY: fd 3 is an open socket nothing else in this process owns.
     let sock = unsafe { UnixStream::from_raw_fd(WORKER_FD) };
     worker_main(mode, sock)
+}
+
+/// Sets the calling thread's comm to [`WORKER_NAME`]; on the main thread it is the process's.
+fn name_worker() {
+    // SAFETY: PR_SET_NAME reads a NUL-terminated string and changes only this thread's name.
+    unsafe { libc::prctl(libc::PR_SET_NAME, WORKER_NAME.as_ptr()) };
 }
 
 fn daemon() -> ExitCode {
@@ -1511,7 +1522,8 @@ fn start(program: &Path, job: &Job) -> io::Result<(Child, UnixStream)> {
     let log_stream = io::stderr().as_fd().try_clone_to_owned()?;
     let (sock, log) = (theirs.as_raw_fd(), log_stream.as_raw_fd());
     let mut cmd = Command::new(program);
-    cmd.arg("--worker")
+    cmd.arg0(std::ffi::OsStr::from_bytes(WORKER_NAME.to_bytes()))
+        .arg("--worker")
         .arg(job.mode.as_arg())
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -1750,6 +1762,15 @@ mod tests {
                 assert_eq!(got, want, "argv names no user; Begin comes before Start");
             })
             .await;
+    }
+
+    #[test]
+    fn a_workers_comm_is_its_name_cut_to_fifteen_bytes() {
+        let comm = std::thread::spawn(|| {
+            name_worker();
+            std::fs::read_to_string("/proc/thread-self/comm").unwrap()
+        });
+        assert_eq!(comm.join().unwrap(), "reprise-login-s\n");
     }
 
     #[tokio::test]
