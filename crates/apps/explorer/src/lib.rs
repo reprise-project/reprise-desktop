@@ -1245,6 +1245,8 @@ impl Explorer {
                 pressed: None,
                 latched: None,
                 big: true,
+                more_hot: false,
+                more_held: false,
             },
             cmdbar: chrome::command_bar(),
             cmdbar_acts: Vec::new(),

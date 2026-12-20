@@ -65,17 +65,24 @@ impl Thumbs {
     }
 }
 
+/// The widest the sidebar goes in a window `width` wide: half of it.
+fn side_most(width: i32) -> i32 {
+    (width / 2).max(explorerbar::MIN_W)
+}
+
 /// The scale page `size` is drawn at to fit a `side` px box.
 fn thumb_scale(size: (f32, f32), side: i32) -> f32 {
     side as f32 / size.0.max(size.1).max(1.0)
 }
 
 impl Viewer {
-    /// The sidebar's frame left of the pages, while it is open on a document.
+    /// The sidebar's frame left of the pages, while it is open on a document: at its width, but
+    /// never over half the window, so a narrow window keeps room for the pages.
     pub(crate) fn side_layout(&self, ctx: &Ctx) -> Option<BarLayout> {
         self.side.filter(|_| self.doc.is_some())?;
         let r = self.middle(ctx);
-        let w = (self.side_bar.width + explorerbar::SPLITTER_W).min(r.width);
+        let w = self.side_bar.width.min(side_most(self.client(ctx).width));
+        let w = (w + explorerbar::SPLITTER_W).min(r.width);
         let frame = Rect::new(r.x, r.y, w, r.height);
         Some(explorerbar::layout(
             &self.side_bar,
@@ -240,7 +247,7 @@ impl Viewer {
                 self.side = None;
                 self.focus = Focus::Pages;
             }
-            explorerbar::Hit::Splitter => self.side_drag = Some((x, self.side_bar.width)),
+            explorerbar::Hit::Splitter => self.side_drag = Some((x, bl.header.width)),
             explorerbar::Hit::Body => {
                 self.focus = Focus::Side;
                 if let Some(tl) = self.outline_layout(ctx) {
@@ -304,8 +311,7 @@ impl Viewer {
     /// True when something moved.
     pub(crate) fn side_motion(&mut self, x: i32, y: i32, ctx: &Ctx) -> bool {
         if let Some((x0, w0)) = self.side_drag {
-            let most = (self.client(ctx).width / 2).max(explorerbar::MIN_W);
-            let w = (w0 + x - x0).clamp(explorerbar::MIN_W, most);
+            let w = (w0 + x - x0).clamp(explorerbar::MIN_W, side_most(self.client(ctx).width));
             return std::mem::replace(&mut self.side_bar.width, w) != w;
         }
         if let Some(tl) = self.outline_layout(ctx) {

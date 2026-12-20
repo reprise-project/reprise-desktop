@@ -724,6 +724,8 @@ fn page_explorer(mut c: Canvas, theme: &Theme, text: &TextRenderer) -> Canvas {
         pressed: Some(1),
         latched: None,
         big: false,
+        more_hot: false,
+        more_held: false,
     };
     let tb_r = Rect::new(10, 1100, 200, toolbar::HEIGHT);
     let cm = theme.look.controls_at_100();
@@ -790,6 +792,8 @@ fn page_explorer(mut c: Canvas, theme: &Theme, text: &TextRenderer) -> Canvas {
         pressed: None,
         latched: Some(4),
         big: true,
+        more_hot: false,
+        more_held: false,
     };
     let big_rects = toolbar::layout(&big, text, px, bands[1], &cm);
     toolbar::draw(

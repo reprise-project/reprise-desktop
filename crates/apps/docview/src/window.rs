@@ -73,6 +73,8 @@ impl Viewer {
         // draw them.
         self.fit_field(ctx);
         self.sync_menus();
+        // A menu the compositor dismissed empties `command_menu` without an event here.
+        self.tools.bar.more_held = self.command_menu.is_some();
         let jobs: Vec<Job> = (wants.into_iter().map(Job::Draw))
             .chain(self.text_jobs())
             .collect();

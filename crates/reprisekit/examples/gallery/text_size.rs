@@ -254,6 +254,8 @@ fn text_size_views(theme: &Theme, text: &TextRenderer) -> Canvas {
         pressed: None,
         latched: Some(2),
         big: true,
+        more_hot: false,
+        more_held: false,
     };
     let strip = Rect::new(0, 0, w, toolbar::height(true, &cm));
     let rects = toolbar::layout(&tb, text, px, strip, &cm);
@@ -950,6 +952,8 @@ pub fn render_views_chevrons(pct: u32) -> Canvas {
                 pressed: None,
                 latched: None,
                 big: true,
+                more_hot: false,
+                more_held: false,
             };
             let strip = Rect::new(0, 0, w, toolbar::height(true, &cm));
             let rects = toolbar::layout(&tb, text, px, strip, &cm);

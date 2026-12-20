@@ -845,6 +845,8 @@ fn render_glass_toolbar_on_glass(theme: &Theme) -> Canvas {
         pressed: None,
         latched: None,
         big: true,
+        more_hot: false,
+        more_held: false,
     };
     let mut c = blurred_stripes(950, 50);
     c.fill_rect(Rect::new(475, 0, 475, 50), Color::rgb(0xF4, 0xF6, 0xF8));

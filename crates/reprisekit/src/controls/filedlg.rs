@@ -709,6 +709,8 @@ impl FileDlg {
                 pressed: None,
                 latched: None,
                 big: false,
+                more_hot: false,
+                more_held: false,
             },
             lookin: Combo::new(&[], 0, 8),
             shell: ShellView {

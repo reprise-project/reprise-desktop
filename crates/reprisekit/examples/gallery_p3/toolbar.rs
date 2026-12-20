@@ -1,5 +1,6 @@
 //! Explorer's labelled toolbar strip twice on a one-band rebar (Views hovered with Folders latched,
-//! then Up held), plus the file dialog's small strip.
+//! then Up held), then too narrow for it with the rest folded under a hot », plus the file
+//! dialog's small strip.
 
 use reprisekit::art::viewsicon;
 use reprisekit::controls::rebar;
@@ -8,7 +9,7 @@ use reprisekit::raster::{Canvas, Rect};
 use reprisekit::text::TextRenderer;
 use reprisekit::theme::Theme;
 
-pub const HEIGHT: i32 = 126;
+pub const HEIGHT: i32 = 170;
 
 fn big(hot: usize, pressed: Option<usize>) -> ToolBar {
     let button = |id, label: Option<&str>, enabled| Item::Button {
@@ -46,6 +47,8 @@ fn big(hot: usize, pressed: Option<usize>) -> ToolBar {
         pressed,
         latched: Some(4),
         big: true,
+        more_hot: false,
+        more_held: false,
     }
 }
 
@@ -77,6 +80,8 @@ fn small() -> ToolBar {
         pressed: Some(1),
         latched: None,
         big: false,
+        more_hot: false,
+        more_held: false,
     }
 }
 
@@ -97,8 +102,22 @@ pub fn draw(c: &mut Canvas, theme: &Theme, text: &TextRenderer, r: Rect) {
         let rects = toolbar::layout(tb, text, px, band, &cm);
         toolbar::draw(c, text, &p, tb, band, &rects, px);
     }
+    let tb = ToolBar {
+        more_hot: true,
+        ..big(0, None)
+    };
+    let rr = Rect::new(r.x, r.y + 4 + 2 * (band_h + 4), 180, band_h);
+    rebar::draw(c, &p, &one_band, rr);
+    let band = rebar::layout(&one_band, rr, &cm.rebar)[0];
+    let mut rects = toolbar::layout(&tb, text, px, band, &cm);
+    let (shown, more) = toolbar::fold(&tb, &rects, band);
+    rects.truncate(shown);
+    toolbar::draw(c, text, &p, &tb, band, &rects, px);
+    if let Some(more) = more {
+        toolbar::draw_more(c, &p, &tb, more);
+    }
     let tb = small();
-    let strip = Rect::new(r.x + 10, r.y + 12 + 2 * (band_h + 4), 200, toolbar::HEIGHT);
+    let strip = Rect::new(r.x + 10, r.y + 12 + 3 * (band_h + 4), 200, toolbar::HEIGHT);
     let rects = toolbar::layout(&tb, text, px, strip, &cm);
     toolbar::draw(c, text, &p, &tb, strip, &rects, px);
 }

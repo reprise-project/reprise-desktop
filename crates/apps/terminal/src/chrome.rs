@@ -55,6 +55,8 @@ impl Chrome {
                 pressed: None,
                 latched: None,
                 big: true,
+                more_hot: false,
+                more_held: false,
             },
             press: None,
             menu: None,
