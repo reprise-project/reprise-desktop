@@ -816,7 +816,7 @@ impl Terminal {
         if !matches!(self.w.chrome.press, Some(chrome::Press::Button(_))) {
             self.w.chrome.press = None;
         }
-        self.w.tabs.strip.held = false;
+        self.w.tabs.strip.held = None;
         self.w.tabs.strip.hot_adder = None;
     }
 

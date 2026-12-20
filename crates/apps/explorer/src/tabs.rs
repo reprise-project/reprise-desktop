@@ -9,7 +9,7 @@ use repriseapp::{Ctx, Reply};
 use reprisefs::history::History;
 use reprisekit::access::Tree;
 use reprisekit::controls::shellview::{self, Mode};
-use reprisekit::controls::tabstrip::{self, AdderPart, DocHit, DocLayout, Drag};
+use reprisekit::controls::tabstrip::{self, DocHit, DocLayout, Drag};
 use reprisekit::look::Paint;
 use reprisekit::raster::Canvas;
 use std::ffi::{OsStr, OsString};
@@ -116,6 +116,7 @@ pub(crate) enum TabPress {
     },
     Close(usize),
     Add,
+    Arrow,
 }
 
 impl Explorer {
@@ -391,22 +392,19 @@ impl Explorer {
                 }
             }
             (BTN_LEFT, DocHit::Close(i)) => {
-                let strip = &mut self.tabs.strip;
-                (strip.hot_close, strip.held) = (Some(i), true);
+                self.tabs.strip.press(DocHit::Close(i));
                 self.tab_press = Some(TabPress::Close(i));
                 Reply::redraw()
             }
             (BTN_LEFT, DocHit::Add) => {
-                let strip = &mut self.tabs.strip;
-                (strip.hot_adder, strip.held) = (Some(AdderPart::Add), true);
+                self.tabs.strip.press(DocHit::Add);
                 self.tab_press = Some(TabPress::Add);
                 Reply::redraw()
             }
             (BTN_LEFT, DocHit::Back | DocHit::Forward) => {
-                match self.tabs.strip.scroll_tabs(&l, hit == DocHit::Forward) {
-                    true => Reply::redraw(),
-                    false => Reply::none(),
-                }
+                (self.tabs.strip).press_arrow(&l, hit == DocHit::Forward);
+                self.tab_press = Some(TabPress::Arrow);
+                Reply::redraw()
             }
             _ => Reply::none(),
         })
@@ -463,7 +461,7 @@ impl Explorer {
     pub(crate) fn tab_strip_let_go(&mut self) -> Option<TabPress> {
         let press = self.tab_press.take()?;
         let strip = &mut self.tabs.strip;
-        strip.held = false;
+        strip.held = None;
         strip.dragging = None;
         strip.hot_close = None;
         strip.hot_adder = None;

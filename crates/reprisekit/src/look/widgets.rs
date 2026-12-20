@@ -1158,6 +1158,45 @@ pub fn draw_doc_adder(
     });
 }
 
+/// A document strip's scroll arrow in `r` (scaled), `Left` towards the first tab: Classic's arrow
+/// button; off the glass a style's scrollbar arrow; on it (`glass`) the new-tab part's wash and
+/// a glowing glyph, faded when greyed. Greyed outranks the pointer.
+#[expect(clippy::too_many_arguments)]
+pub fn draw_doc_arrow(
+    c: &mut Canvas,
+    p: &Paint,
+    r: Rect,
+    arrow: Arrow,
+    enabled: bool,
+    ptr: Interaction,
+    glyph: i32,
+    glass: bool,
+) {
+    let (part, g) = match arrow {
+        Arrow::Left => (Part::ScrollArrowLeft, shape::Glyph::ArrowLeft),
+        _ => (Part::ScrollArrowRight, shape::Glyph::ArrowRight),
+    };
+    if glass {
+        let ink = doc_ink(p, glass, false);
+        let ptr = if enabled { ptr } else { Interaction::Idle };
+        draw_lit(c, p, r, ptr, ink);
+        inked(c, p, glass, r, |c, o| {
+            let at = Rect::new(r.x - o.0, r.y - o.1, r.width, r.height);
+            styled::doctab::draw_glyph(c, at, g, 7, ink, p.s * glyph);
+            if !enabled {
+                c.fade(1, 2);
+            }
+        });
+        return;
+    }
+    let look = p.small_look(c);
+    let small = &p.small(&look);
+    match small.look.style().filter(|st| st.part(part).is_some()) {
+        Some(st) => st.draw(c, r, part, styled::state(enabled, ptr), small.s),
+        None => classic::widgets::draw_arrow_button(c, p, r, arrow, enabled),
+    }
+}
+
 /// The rect a sheet tab laid out at `r` centres its label in.
 fn tab_label_rect(p: &Paint, r: Rect, open: bool) -> Rect {
     match p.look.style() {
