@@ -2364,6 +2364,24 @@ mod glass {
     }
 
     #[test]
+    fn a_narrow_window_leaves_the_page_field_out_of_its_command_bar() {
+        let mut v = opened(fixture::pages(&[(612, 792); 5]));
+        let mut ctx = glass_ctx(Style::Glass);
+        ctx.size = (120, 480);
+        settle(&mut v, &mut ctx, 1);
+        let l = v.cmdbar_layout(&ctx).expect("a command bar");
+        let more = l.more.expect("the commands fold into »");
+        assert!(
+            more.x >= 0 && more.right() <= l.help.unwrap().x,
+            "» {more:?} shows"
+        );
+        assert_eq!((l.room, v.page_field(&ctx)), (None, None), "no page field");
+        key(&mut v, keysym::TAB, false, &mut ctx);
+        key(&mut v, keysym::TAB, false, &mut ctx);
+        assert_eq!(v.focus, Focus::Pages, "Tab skips the hidden field");
+    }
+
+    #[test]
     fn a_click_on_the_page_arrow_takes_the_keyboard_from_the_command_bar() {
         let mut v = opened(fixture::pages(&[(612, 792); 5]));
         let mut ctx = glass_ctx(Style::Glass);

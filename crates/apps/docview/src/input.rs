@@ -57,7 +57,7 @@ impl Viewer {
         }
         let on_part = match self.focus {
             Focus::Commands => self.command_key(&k, ctx),
-            Focus::Field => self.field_key(&k, ctx),
+            Focus::Field if self.page_field(ctx).is_some() => self.field_key(&k, ctx),
             Focus::Side if !k.mods.ctrl => self.side_key(k.sym, ctx),
             _ => None,
         };
@@ -115,7 +115,9 @@ impl Viewer {
             parts.push(Focus::Commands);
         }
         if self.doc.is_some() {
-            parts.push(Focus::Field);
+            if self.page_field(ctx).is_some() {
+                parts.push(Focus::Field);
+            }
             if self.side.is_some() {
                 parts.push(Focus::Side);
             }

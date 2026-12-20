@@ -164,7 +164,7 @@ impl Viewer {
             (title::VIEW, row::NEXT) => self.go_to(self.current + 1, ctx),
             (title::VIEW, row::FIRST) => self.go_to(0, ctx),
             (title::VIEW, row::LAST) => self.go_to(n.saturating_sub(1), ctx),
-            (title::VIEW, row::GO_TO) => self.focus_field(),
+            (title::VIEW, row::GO_TO) if self.page_field(ctx).is_some() => self.focus_field(),
             (title::VIEW, row::ZOOM_IN) => self.zoom_step(true, None, ctx),
             (title::VIEW, row::ZOOM_OUT) => self.zoom_step(false, None, ctx),
             (title::VIEW, row::ACTUAL) => self.set_zoom(Zoom::Ratio(1.0), None),
