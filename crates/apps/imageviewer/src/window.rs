@@ -352,6 +352,8 @@ impl Viewer {
             }
         }
         let strip = self.access_strip(tree, ctx);
-        tree.set_focus(menus.or(command).or(strip).unwrap_or(picture));
+        let popup = self.context.as_ref().map(|p| p.access(tree, ROOT));
+        let focus = popup.or(menus).or(command).or(strip);
+        tree.set_focus(focus.unwrap_or(picture));
     }
 }
