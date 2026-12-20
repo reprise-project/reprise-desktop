@@ -46,6 +46,9 @@ impl std::ops::DerefMut for Face {
 /// Fewest characters (grapheme clusters) of a cut label [`TextRenderer::ellipsize_showing`] keeps.
 pub const LEAST_SHOWN: usize = 2;
 
+/// Longest extension, its dot included, [`TextRenderer::ellipsize_name`] keeps whole.
+const NAME_EXT_MAX: usize = 8;
+
 /// Whether `c` is a format character (Unicode's Cf) or a line or paragraph separator.
 pub fn invisible(c: char) -> bool {
     matches!(
@@ -2304,6 +2307,48 @@ impl TextRenderer {
             size_px,
         );
         format!("...{end}").into()
+    }
+
+    /// File name `name` cut to fit `width` in its middle: the extension and as much of the end as
+    /// half the room holds stay after the "...", so names that differ at their end (a time) stay
+    /// told apart.
+    pub fn ellipsize_name<'t>(
+        &self,
+        name: &'t str,
+        width: i32,
+        bold: bool,
+        size_px: u32,
+    ) -> Cut<'t> {
+        if !self.cuts(name, width, bold, size_px) {
+            return self.ellipsize(name, width, bold, size_px);
+        }
+        let r = self.pinned(self.lang_for(name));
+        let half = (width - r.measure("...", bold, size_px)) / 2;
+        let (mut used, mut from) = (0, name.len());
+        let pieces: Vec<_> = r.pieces(name, bold).collect();
+        for &(at, _, piece) in pieces.iter().rev() {
+            used += r.piece_advance(piece, bold, size_px);
+            if used > half {
+                break;
+            }
+            from = at;
+        }
+        // A piece may start inside a grapheme (a combining mark after its letter).
+        let from = (name.grapheme_indices(true))
+            .map(|(i, _)| i)
+            .find(|&i| i >= from)
+            .unwrap_or(name.len());
+        let ext = (name.rfind('.'))
+            .filter(|&i| i > 0 && name.len() - i <= NAME_EXT_MAX && !name[i..].contains(' '))
+            .unwrap_or(name.len());
+        // A tail of the extension alone would follow the dots with its own dot.
+        let stem_end = name[..ext]
+            .grapheme_indices(true)
+            .next_back()
+            .map_or(ext, |(i, _)| i);
+        let from = from.min(if ext < name.len() { stem_end } else { ext });
+        let from = from + (name[from..].len() - name[from..].trim_start().len());
+        self.ellipsize_keeping(name, name.len() - from, width, bold, size_px)
     }
 
     /// Each of `labels`, a text and its width, cut as [`TextRenderer::ellipsize`] cuts it unless

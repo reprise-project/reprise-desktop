@@ -227,7 +227,7 @@ pub(crate) fn thumb_lines(
     u: TextUnits,
     s: i32,
 ) -> Vec<String> {
-    iconview::wrap_label(text, name, u.len(THUMB_FRAME) * s, px)
+    iconview::wrap_file_name(text, name, u.len(THUMB_FRAME) * s, px)
 }
 
 /// The icon `mode` draws for `e`, faded to half (a copy) when the entry is cut or hidden. Tiles

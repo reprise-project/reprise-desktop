@@ -485,16 +485,24 @@ pub fn layout_around(
 /// A first word too wide for the line breaks inside it ([`word_break`]) and goes on on the
 /// second line.
 pub fn wrap_label(text: &TextRenderer, name: &str, max_w: i32, size_px: u32) -> Vec<String> {
-    wrap_label_within(text, name, max_w, max_w, size_px)
+    wrap_label_within(text, name, max_w, max_w, size_px, false)
 }
 
-/// [`wrap_label`] with a line it cuts short ellipsized inside `cut_w` instead.
+/// [`wrap_label`] for a file name: the last line is cut in its middle
+/// ([`TextRenderer::ellipsize_name`]), so names that differ at their end stay told apart.
+pub fn wrap_file_name(text: &TextRenderer, name: &str, max_w: i32, size_px: u32) -> Vec<String> {
+    wrap_label_within(text, name, max_w, max_w, size_px, true)
+}
+
+/// [`wrap_label`] with a line it cuts short ellipsized inside `cut_w` instead, the last line in
+/// its middle when `file`.
 fn wrap_label_within(
     text: &TextRenderer,
     name: &str,
     max_w: i32,
     cut_w: i32,
     size_px: u32,
+    file: bool,
 ) -> Vec<String> {
     if name.trim().is_empty() {
         return Vec::new();
@@ -515,16 +523,19 @@ fn wrap_label_within(
         Some(at) => (words[0][..at].to_string(), Some(&shown[at..])),
         None => (first, rest),
     };
-    let fit = |s: &str| {
+    let fit = |s: &str, last: bool| {
         let w = if text.cuts(s, max_w, false, size_px) {
             cut_w
         } else {
             max_w
         };
-        String::from(text.ellipsize(s, w, false, size_px))
+        match file && last {
+            true => String::from(text.ellipsize_name(s, w, false, size_px)),
+            false => String::from(text.ellipsize(s, w, false, size_px)),
+        }
     };
-    let mut lines = vec![fit(&first)];
-    lines.extend(rest.map(fit));
+    let mut lines = vec![fit(&first, rest.is_none())];
+    lines.extend(rest.map(|r| fit(r, true)));
     lines
 }
 
@@ -1183,7 +1194,7 @@ pub fn label_layout(
     let step = px as i32 + u.len(2) * s;
     let room = |gap: i32| size - gap * s;
     let lines: Vec<LabelLine> =
-        wrap_label_within(text, name, room(LABEL_GAP), room(cell.cut_gap), px)
+        wrap_label_within(text, name, room(LABEL_GAP), room(cell.cut_gap), px, false)
             .into_iter()
             .map(|l| {
                 let width = text.measure(&l, false, px);
@@ -1863,6 +1874,29 @@ mod tests {
         assert!(t.measure(&lines[0], false, size) <= max_w);
         assert!(t.measure(&name[..=n], false, size) > max_w);
         assert_eq!(lines[1], t.ellipsize(&name[n..], max_w, false, size).text);
+    }
+
+    #[test]
+    fn a_file_name_past_two_lines_keeps_its_end_after_the_dots() {
+        let t = text();
+        let size = 11;
+        let shots = [
+            "Screenshot 2026-12-20 03-04-05.png",
+            "Screenshot 2026-12-20 03-04-17.png",
+        ];
+        let max_w = t.measure("Screenshot 2026", false, size);
+        let [a, b] = shots.map(|n| wrap_file_name(&t, n, max_w, size));
+        assert_ne!(a, b, "the seconds tell the names apart");
+        let (head, tail) = a[1].split_once("...").expect("the second line is cut");
+        assert!(shots[0].contains(head) && tail.ends_with("05.png"), "{a:?}");
+        assert!(t.measure(&a[1], false, size) <= max_w);
+        assert!(label_cut(shots[0], &a));
+        let max_w = t.measure("budget-20", false, size);
+        let lines = wrap_file_name(&t, "imemods-menuentry-and-many-more-words.py", max_w, size);
+        assert!(
+            lines[1].ends_with("s.py"),
+            "no dot runs into the dots: {lines:?}"
+        );
     }
 
     #[test]

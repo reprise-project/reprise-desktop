@@ -35,7 +35,7 @@ use crate::look::widgets::{
 use crate::pointer::{Click, DoubleClick, Interaction, Lit, Pointer, Shape};
 use crate::raster::{Canvas, Rect};
 use crate::selection::{Mods, Selection, TypeAhead, step_index};
-use crate::text::{Align, TextRenderer};
+use crate::text::{Align, Cut, TextRenderer};
 use crate::textedit::{Caret, TextEdit, TextSpot};
 use crate::theme::{Color, ColorScheme, TextUnits};
 use accesskit::{Node, NodeId, Role};
@@ -171,6 +171,11 @@ pub trait Rows {
     fn icon_in(&self, row: usize, slot: i32, s: i32) -> Option<&Canvas> {
         let _ = (slot, s);
         self.icon(row)
+    }
+    /// The first column holds file names, cut in their middle
+    /// ([`TextRenderer::ellipsize_name`]) so their ends show.
+    fn file_names(&self) -> bool {
+        false
     }
     /// A share from 0 to 1 that cell `col` of row `row` shows as a bar in place of its text.
     fn bar(&self, row: usize, col: usize) -> Option<f64> {
@@ -922,7 +927,7 @@ impl<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>, G: AsRef<[Group]>> ListV
         let y = lay.body.y + self.slot_y(row, lay);
         let (tx, room) = self.name_room(lay, row);
         let name = self.rows.cell(row, 0);
-        let shown = text.ellipsize(&name, room.max(0), false, px);
+        let shown = self.cut_name(&name, room.max(0), text, px);
         let right =
             (tx + text.pinned(shown.lang).measure(&shown.text, false, px) + 2).min(tx + room + 2);
         Rect::new(tx - 2, y, (right - tx + 2).max(0), lay.row_h())
@@ -931,9 +936,17 @@ impl<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>, G: AsRef<[Group]>> ListV
     /// Whether the Name column cuts row `row`'s name short.
     pub fn name_cut(&self, lay: &Layout, row: usize, text: &TextRenderer, px: u32) -> bool {
         let name = self.rows.cell(row, 0);
-        text.ellipsize(&name, self.name_room(lay, row).1.max(0), false, px)
+        self.cut_name(&name, self.name_room(lay, row).1.max(0), text, px)
             .text
             != name
+    }
+
+    /// A first-column `name` fitted to `room` as `draw` shows it.
+    fn cut_name<'t>(&self, name: &'t str, room: i32, text: &TextRenderer, px: u32) -> Cut<'t> {
+        match self.rows.file_names() {
+            true => text.ellipsize_name(name, room, false, px),
+            false => text.ellipsize(name, room, false, px),
+        }
     }
 
     /// Row `row`'s name's left edge and the px the Name column leaves it, at 1x.
@@ -1668,7 +1681,10 @@ fn draw_rows<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>, G: AsRef<[Group]
                 continue;
             }
             let tr = Rect::new(tx, y, tw.max(0), row_h);
-            let shown = text.ellipsize(&cell, tr.width, false, px);
+            let shown = match ci {
+                0 => lv.cut_name(&cell, tr.width, text, px),
+                _ => text.ellipsize(&cell, tr.width, false, px),
+            };
             let align = if col.right { Align::Right } else { Align::Left };
             if ci == 0 && (selected || ring) && !boxed {
                 let end = match lv.full_row {

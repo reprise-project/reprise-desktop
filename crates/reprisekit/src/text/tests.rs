@@ -184,6 +184,58 @@ fn ellipsize_apart_keeps_the_plain_cut_where_no_letter_after_the_shared_start_fi
 }
 
 #[test]
+fn ellipsize_name_keeps_the_extension_and_the_end_that_tells_names_apart() {
+    let r = TextRenderer::load(&FontConfig::default());
+    let w = |s: &str| r.measure(s, false, 11);
+    let names = [
+        "Screenshot 2026-12-20 03-04-05.png",
+        "Screenshot 2026-12-20 03-04-17.png",
+    ];
+    let width = w("Screenshot 2026...");
+    let cuts: Vec<String> = (names.iter())
+        .map(|n| r.ellipsize_name(n, width, false, 11).text.into_owned())
+        .collect();
+    for (name, cut) in names.iter().zip(&cuts) {
+        assert!(
+            cut.ends_with(".png") && cut.contains("..."),
+            "{name}: {cut}"
+        );
+        assert!(w(cut) <= width, "{cut} fits {width}");
+        let (head, tail) = cut.split_once("...").unwrap();
+        assert!(
+            name.starts_with(head) && name.ends_with(tail),
+            "{name}: {cut}"
+        );
+    }
+    assert_ne!(cuts[0], cuts[1], "the seconds stay");
+    assert_eq!(r.ellipsize_name(names[0], w(names[0]), false, 11), names[0]);
+    let long_ext = "notes.a-very-long-extension";
+    let cut = r.ellipsize_name(long_ext, w(long_ext) - 20, false, 11);
+    assert!(cut.text.ends_with("extension"), "{cut:?}");
+    for width in w("...") + 1..w(names[0]) {
+        let cut = r.ellipsize_name(names[0], width, false, 11);
+        assert!(w(&cut.text) <= width, "{width}: {cut:?}");
+    }
+}
+
+#[test]
+fn ellipsize_name_keeps_a_combining_mark_with_its_letter() {
+    let r = TextRenderer::load(&FontConfig::default());
+    let w = |s: &str| r.measure(s, false, 11);
+    let name = format!("Cafe\u{301} {}.txt", "e\u{301}".repeat(12));
+    for width in w("...") + 1..w(&name) {
+        let cut = r.ellipsize_name(&name, width, false, 11);
+        let Some((_, tail)) = cut.text.split_once("...") else {
+            continue;
+        };
+        assert!(
+            !tail.starts_with('\u{301}'),
+            "{width}: the end starts with its letter: {cut:?}"
+        );
+    }
+}
+
+#[test]
 fn ellipsize_keeping_cuts_before_the_kept_end_then_from_the_start() {
     let r = TextRenderer::load(&FontConfig::default());
     let w = |s: &str| r.measure(s, false, 11);
