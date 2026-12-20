@@ -485,7 +485,11 @@ impl SettingsApp {
                 pages::read_login(page, id, &mut l.want);
             }
         }
-        pages::follow_login(page);
+        let show_users = match &self.login {
+            Some(l) => l.want.login.show_users,
+            None => page.checked(pages::LOGIN_SHOW_USERS) == Some(true),
+        };
+        pages::follow_login(page, show_users);
         if [
             pages::LOGIN_BACKGROUND,
             pages::LOGIN_INTERFACE,

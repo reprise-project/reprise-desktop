@@ -1640,12 +1640,14 @@ fn pick_by_pointer(a: &mut SettingsApp, ctx: &mut Ctx, id: &str, slot: Option<us
         Some(form::Control::Combo(c)) => c.open,
         _ => None,
     };
-    // A Mode pick turns the preview radios to its face.
+    // A Mode pick turns the preview radios to its face, and a login Interface pick ticks or
+    // unticks Show users.
     let moved: &[&str] = match id {
         crate::appearancepage::MODE => &[
             crate::appearancepage::FACE_LIGHT,
             crate::appearancepage::FACE_DARK,
         ],
+        crate::pages::LOGIN_INTERFACE => &[crate::pages::LOGIN_SHOW_USERS],
         _ => &[],
     };
     let before = checks(a, moved);

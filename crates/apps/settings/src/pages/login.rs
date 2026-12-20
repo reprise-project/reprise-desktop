@@ -455,7 +455,6 @@ pub fn show_login(
         .position(|i| i.0 == c.login.interface)
         .unwrap_or(INTERFACES.len() - 1);
     page.set_combo(LOGIN_INTERFACE, interface);
-    page.set_check(LOGIN_SHOW_USERS, c.login.show_users);
     page.set_check(LOGIN_ANIMATION, c.login.animation);
     let schemes = scheme_rows(c);
     let scheme = (schemes.iter())
@@ -499,17 +498,18 @@ pub fn show_login(
     let prints = prints.cloned().unwrap_or_else(Prints::not_running);
     page.show_edit_text(LOGIN_FINGERPRINT, &prints.fingerprint);
     page.show_edit_text(LOGIN_THUMBPRINT, &prints.thumbprint);
-    follow_login(page);
+    follow_login(page, c.login.show_users);
 }
 
-/// Grey the remote login controls unless the box is ticked, and Show users while the Classic
-/// login screen, which always asks for a typed name, is picked.
-pub fn follow_login(page: &mut Form) {
+/// Grey the remote login controls unless the box is ticked, and Show users, unticked, while the
+/// Classic login screen (always a typed name) is picked; else it shows the saved `show_users`.
+pub fn follow_login(page: &mut Form, show_users: bool) {
     let classic = page
         .combo_selected(LOGIN_INTERFACE)
         .and_then(|row| INTERFACES.get(row))
         .is_some_and(|i| i.0 == Some(Interface::Classic));
     page.set_enabled(LOGIN_SHOW_USERS, !classic);
+    page.set_check(LOGIN_SHOW_USERS, show_users && !classic);
     let on = page.checked(LOGIN_REMOTE) == Some(true);
     for id in REMOTE_CONTROLS {
         page.set_enabled(id, on);
