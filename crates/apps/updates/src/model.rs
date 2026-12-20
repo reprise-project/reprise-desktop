@@ -184,8 +184,8 @@ impl Op {
     }
 }
 
-/// What the headline calls each of `ops`: its name, with its branch when another of `ops` has its
-/// id, and with its installation too when that one has its branch as well.
+/// What the list calls each of `ops`: its name, with its branch when another of `ops` has its id,
+/// and with its installation too when that one has its branch as well.
 pub fn needs_names(ops: &[Op]) -> Vec<String> {
     let alike =
         |op: &Op, same: fn(&Op, &Op) -> bool| ops.iter().filter(|o| same(o, op)).count() > 1;
@@ -207,6 +207,20 @@ pub fn needs_names(ops: &[Op]) -> Vec<String> {
             }
         })
         .collect()
+}
+
+/// The row for `op`, which a picked update brings along and no check listed, called `name`, with
+/// its branch for a version: [`Op::is`] knows it as `op`'s.
+pub fn brought_row(op: &Op, name: String) -> Update {
+    Update {
+        id: format!("runtime/{}//{}", op.id, op.branch),
+        name,
+        current: String::new(),
+        version: op.branch.clone(),
+        summary: String::new(),
+        kind: Kind::Normal,
+        origin: Origin::Runtime(op.install),
+    }
 }
 
 /// The operations in `ops`, the plan for `picked`, that are none of `picked` and not in `allowed`:
@@ -277,8 +291,9 @@ pub enum Phase {
         request: Option<String>,
     },
     Installed(Restart),
-    /// Install stopped before it began: the picked updates bring along these, by name.
-    Needs(Vec<String>),
+    /// Install stopped before it began: the picked updates bring along this many more, now
+    /// checked in the list.
+    Needs(usize),
     /// The system was updated outside an install here and needs a restart (see `restart`).
     RestartDue(crate::restart::Due),
     Failed(String),
@@ -343,11 +358,7 @@ pub fn headline(phase: &Phase, updates: &[Update], picked: usize) -> String {
         Phase::Installed(Restart::None) => tr!("headline-installed"),
         Phase::RestartDue(Due::System) => tr!("headline-due-system"),
         Phase::RestartDue(Due::Reprise) => tr!("headline-due-reprise"),
-        Phase::Needs(names) => tr!(
-            "headline-needs",
-            count = names.len(),
-            names = names.join(&tr!("list-separator"))
-        ),
+        Phase::Needs(count) => tr!("headline-needs", count = *count),
         Phase::Failed(message) => message.clone(),
     }
 }
@@ -939,18 +950,27 @@ mod tests {
     }
 
     #[test]
-    fn the_headline_names_what_the_picked_updates_bring_along() {
-        let one = Phase::Needs(vec!["Freedesktop Platform".into()]);
+    fn the_headline_counts_what_the_picked_updates_bring_along() {
         assert_eq!(
-            headline(&one, &[], 0),
-            "Click Install again to go ahead. What you picked also needs this update: Freedesktop Platform."
+            headline(&Phase::Needs(1), &[], 0),
+            "What you picked needs 1 more update, now checked in the list. Click Install again to go ahead."
         );
-        let two = Phase::Needs(vec!["Mesa".into(), "Mesa (Extra)".into()]);
+        let two = Phase::Needs(2);
         assert_eq!(
             headline(&two, &[], 0),
-            "Click Install again to go ahead. What you picked also needs these updates: Mesa, Mesa (Extra)."
+            "What you picked needs 2 more updates, now checked in the list. Click Install again to go ahead."
         );
         assert!(!two.busy(), "Install stays enabled");
+    }
+
+    #[test]
+    fn a_brought_row_is_its_operation_s() {
+        let gl = op("org.freedesktop.Platform.GL.default", "26.08", "Mesa");
+        let row = brought_row(&gl, "Mesa".into());
+        assert!(gl.is(&row));
+        let extra = op("org.freedesktop.Platform.GL.default", "26.08-extra", "Mesa");
+        assert!(!extra.is(&row), "another branch is another row");
+        assert_eq!(row.origin, Origin::Runtime(Install::System));
     }
 
     #[test]
