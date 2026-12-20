@@ -474,16 +474,21 @@ impl State {
         let on_screen = |p: (i32, i32)| now.iter().any(|l| l.b.contains(p.0, p.1));
         let frame = |at: (i32, i32), size: (i32, i32)| Rect::new(at.0, at.1, size.0, size.1);
         // The frame derived from the user's place.
-        let mut at = way::held(base, size, room);
-        if home.is_some() && way.reach && !on_screen(self.buttons(win, frame(at, size))) {
+        let mut at = way::held(base, size, room, way.grown);
+        let reach = way.reach && !way.grown;
+        if home.is_some() && reach && !on_screen(self.buttons(win, frame(at, size))) {
             room = way::room(on.area, [over[0], 0, 0, over[3]]);
             (size, ask) = sized(room);
-            at = way::held(base, size, room);
+            at = way::held(base, size, room, way.grown);
         }
         let from = frame(at, size);
+        // A grown frame's caption buttons lie past the room's right edge, and stay there.
+        if way.grown {
+            room.width = room.width.max(from.right() - room.x);
+        }
         let bounds = way::Bounds {
             room,
-            screens: match home.is_some() && way.reach {
+            screens: match home.is_some() && reach {
                 true => now.iter().map(|l| l.b).collect(),
                 false => Vec::new(),
             },
@@ -499,14 +504,14 @@ impl State {
             Some(_) => fresh && s.from == from,
             None => {
                 let size = (s.from.width, s.from.height);
-                (s.from.x, s.from.y) == way::held(centred(size), size, room)
+                (s.from.x, s.from.y) == way::held(centred(size), size, room, way.grown)
             }
         };
         let kept = (way.spot.as_ref())
             .filter(|s| derived(s) && s.left == left)
             .map(|s| match fresh {
                 true => s.at,
-                false => way::held(s.at, size, room),
+                false => way::held(s.at, size, room, way.grown),
             })
             .filter(|&s| {
                 let r = frame(s, size);
@@ -700,7 +705,7 @@ impl State {
                     let put = |over| {
                         let room = way::room(h.area, over);
                         let size = way::fitted(way.size, room, true);
-                        let at = way::held(start, size, room);
+                        let at = way::held(start, size, room, false);
                         Rect::new(at.0, at.1, size.0, size.1)
                     };
                     let to = put(way.over);
@@ -838,8 +843,15 @@ impl State {
         let was_text = sized_at
             .filter(|(s, _)| *s == client)
             .map_or(laid_text, |(_, t)| t);
-        let mut way = (win.way.as_ref().filter(at).cloned())
-            .unwrap_or_else(|| Way::of(was, client, was_text, &now, self.buttons(win, was)));
+        let mut way = (win.way.as_ref().filter(at).cloned()).unwrap_or_else(|| Way {
+            own: true,
+            ..Way::of(was, client, was_text, &now, self.buttons(win, was))
+        });
+        let grown = (was.width - client.0 + own.0, was.height - client.1 + own.1);
+        way.grown |= way.own
+            && (way.home.as_ref())
+                .and_then(|h| way::find(&now, h))
+                .is_some_and(|l| grown.0 > l.area.width || grown.1 > l.area.height);
         // At the way's text size the program's new size is its own; a cut one keeps the larger
         // of the two.
         if way.text == text {
