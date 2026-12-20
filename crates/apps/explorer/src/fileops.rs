@@ -3135,8 +3135,8 @@ const PLAYLISTS_KEPT: usize = 4;
 
 /// The playlist Play all hands a program that opens one file at a time and takes playlists: an
 /// M3U list of `paths` in `dir` (`$XDG_RUNTIME_DIR`), under a name of its own, so a second Play
-/// all cannot change the list a first player has yet to open; all but the [`PLAYLISTS_KEPT`]
-/// newest are removed. A path that is not UTF-8 or holds a line break is left out, as it cannot
+/// all cannot change the list a first player has yet to open; older lists are pruned
+/// ([`prune_playlists`]). A path that is not UTF-8 or holds a line break is left out, as it cannot
 /// be one line of the list; with none left, nothing is written.
 pub(crate) fn write_playlist(dir: &Path, paths: &[PathBuf]) -> std::io::Result<PathBuf> {
     use std::io::Write;
@@ -3166,13 +3166,15 @@ pub(crate) fn write_playlist(dir: &Path, paths: &[PathBuf]) -> std::io::Result<P
         let _ = std::fs::remove_file(&list);
         return Err(e);
     }
-    prune_playlists(dir);
+    prune_playlists(dir, &list);
     Ok(list)
 }
 
 /// Removes all but the [`PLAYLISTS_KEPT`] newest of [`write_playlist`]'s lists in `dir`, by their
-/// names, which lead with the time they were written.
-fn prune_playlists(dir: &Path) {
+/// names, which lead with the time they were written, and the single list of an older build.
+/// `new`, the list just written, always stays: a clock stepped back sorts it among the oldest.
+fn prune_playlists(dir: &Path, new: &Path) {
+    let _ = std::fs::remove_file(dir.join("reprise-play-all.m3u8"));
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
     };
@@ -3184,9 +3186,10 @@ fn prune_playlists(dir: &Path) {
             name.starts_with("reprise-play-all-") && name.ends_with(".m3u8")
         })
         .map(|e| e.path())
+        .filter(|p| p != new)
         .collect();
     lists.sort_unstable_by(|a, b| b.cmp(a));
-    for old in lists.into_iter().skip(PLAYLISTS_KEPT) {
+    for old in lists.into_iter().skip(PLAYLISTS_KEPT - 1) {
         let _ = std::fs::remove_file(old);
     }
 }
