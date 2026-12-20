@@ -1,6 +1,7 @@
 //! Save as PDF, the Print dialog's target with no printer: the file dialog child (`reprise-portal
 //! --file`) asks where, the pages are drawn into that file as a job's are, and a balloon names it
-//! with Open and Show in Folder.
+//! with Open and Show in Folder. The balloon is followed by `reprise-portal --saved-pdf`, so its
+//! buttons outlive the program that printed.
 
 use super::doc::Laid;
 use super::spool;
@@ -9,8 +10,10 @@ use reprisebus::notify::{self, Balloon};
 use reprisefs::filechild::{self, Answer, Filter, Input, Kind, Pattern};
 use reprisekit::controls::printdlg::Range;
 use reprisekit::tr;
-use std::io::{self, BufWriter};
+use serde::{Deserialize, Serialize};
+use std::io::{self, BufWriter, Write};
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
+use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
@@ -22,6 +25,8 @@ const FOLDER: &str = "folder";
 pub enum Failure {
     /// The Save dialog did not start.
     NoDialog,
+    /// The Save dialog started and then failed or was killed.
+    DialogFailed,
     /// Writing the file failed, with the system's message.
     Write(String),
 }
@@ -30,19 +35,29 @@ impl Failure {
     pub fn text(&self) -> String {
         match self {
             Failure::NoDialog => tr!("print-pdf-no-dialog"),
+            Failure::DialogFailed => tr!("print-pdf-dialog-failed"),
             Failure::Write(why) => tr!("print-pdf-failed", why = why.as_str()),
         }
     }
 }
 
-/// The name Save offers for document `title`: its name with `.pdf` in place of its extension.
+/// The name Save offers for document `title`: its name with `.pdf` in place of its extension,
+/// and for a PDF a name of its own, so accepting it never replaces the document printed.
 pub fn file_name(title: &str) -> String {
-    let stem = Path::new(title)
-        .file_stem()
+    let path = Path::new(title);
+    let stem = (path.file_stem())
         .map(|s| s.to_string_lossy().into_owned())
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| title.to_string());
-    format!("{stem}.pdf")
+    let pdf = (path.extension()).is_some_and(|e| e.eq_ignore_ascii_case("pdf"));
+    if pdf {
+        format!(
+            "{}.pdf",
+            tr!("print-pdf-printed-name", name = stem.as_str())
+        )
+    } else {
+        format!("{stem}.pdf")
+    }
 }
 
 /// The file dialog child's input: Save, on [`file_name`] in Documents, PDF files listed.
@@ -65,7 +80,7 @@ pub fn input(title: &str) -> Input {
 }
 
 /// Runs the file dialog child on `input`, its window handed `handoff`; the file picked, or None
-/// on a cancel or a child that failed after it started. Blocks until the dialog closes.
+/// on a cancel. Blocks until the dialog closes.
 pub fn ask(input: &Input, handoff: &Handoff) -> Result<Option<PathBuf>, Failure> {
     let mut cmd = Command::new("reprise-portal");
     cmd.arg("--file")
@@ -84,7 +99,7 @@ pub fn ask(input: &Input, handoff: &Handoff) -> Result<Option<PathBuf>, Failure>
         Answer::Cancelled => Ok(None),
         Answer::Failed(why) => {
             log::warn!("save as pdf: the Save dialog failed: {why}");
-            Ok(None)
+            Err(Failure::DialogFailed)
         }
     }
 }
@@ -129,9 +144,49 @@ pub fn write(laid: &Laid, range: Range, path: &Path) -> io::Result<Vec<u32>> {
     written
 }
 
-/// Shows the balloon for document `name` saved at `path` as program `app`, and runs its buttons
-/// until it closes. Blocks, so for a thread of its own.
+/// What `reprise-portal --saved-pdf` reads as TOML on stdin: the balloon's program, document and
+/// file.
+#[derive(Serialize, Deserialize, Debug, PartialEq, Eq)]
+pub struct Saved {
+    pub app: String,
+    pub name: String,
+    pub path: Vec<u8>,
+}
+
+/// Starts `reprise-portal --saved-pdf` for document `name` saved at `path` as program `app`, and
+/// returns: the helper shows the balloon and runs its buttons until it closes.
 pub fn announce(app: &str, name: &str, path: &Path) {
+    let saved = Saved {
+        app: app.into(),
+        name: name.into(),
+        path: path.as_os_str().as_bytes().to_vec(),
+    };
+    let text = match toml::to_string(&saved) {
+        Ok(t) => t,
+        Err(e) => return log::warn!("save as pdf: balloon input: {e}"),
+    };
+    let child = Command::new("reprise-portal")
+        .arg("--saved-pdf")
+        .process_group(0)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn();
+    let mut child = match child {
+        Ok(c) => c,
+        Err(e) => return log::warn!("save as pdf: reprise-portal --saved-pdf: {e}"),
+    };
+    if let Some(mut stdin) = child.stdin.take()
+        && let Err(e) = stdin.write_all(text.as_bytes())
+    {
+        log::warn!("save as pdf: balloon input: {e}");
+    }
+    std::thread::spawn(move || child.wait());
+}
+
+/// Shows the balloon for document `name` saved at `path` as program `app`, and runs its buttons
+/// until it closes. Blocks.
+pub fn follow_saved(app: &str, name: &str, path: &Path) {
     let open = tr!("print-pdf-open");
     let folder = tr!("print-pdf-show-in-folder");
     let body = tr!(
@@ -232,6 +287,21 @@ mod tests {
         assert!(written.starts_with(b"%PDF"), "the link's file is replaced");
         let mode = std::fs::metadata(&target).unwrap().permissions().mode();
         assert_eq!(mode & 0o777, 0o600);
+    }
+
+    #[test]
+    fn save_offers_a_printed_pdf_a_name_of_its_own() {
+        assert_eq!(file_name("report.pdf"), "report (printed).pdf");
+        assert_eq!(file_name("Report.PDF"), "Report (printed).pdf");
+        assert_eq!(file_name("notes.txt"), "notes.pdf");
+    }
+
+    #[test]
+    fn a_save_dialog_that_failed_says_no_pdf_was_written() {
+        assert_eq!(
+            Failure::DialogFailed.text(),
+            "The Save dialog closed unexpectedly, so no PDF was written."
+        );
     }
 
     #[test]

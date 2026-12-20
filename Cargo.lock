@@ -5928,6 +5928,7 @@ dependencies = [
  "reprisefs",
  "reprisekit",
  "reprisexdg",
+ "serde",
  "smithay-client-toolkit",
  "subsetter",
  "tempfile",
