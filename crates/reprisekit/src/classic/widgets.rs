@@ -1008,12 +1008,18 @@ pub fn draw_doc_plus(c: &mut Canvas, b: Rect, s: i32, ink: Color) {
     c.fill_rect(Rect::new(x0 + 3 * s, y0, 2 * s, 8 * s), ink);
 }
 
-/// A tree's expander: a 9x9 `button_shadow` ring on `window` round device point `(cx, mid)`, a
-/// 5 px `button_text` minus through it and a plus while closed; `g` is device px per box px.
+/// A tree's expander: a 9x9 `button_shadow` ring (`window_text` under High Contrast) on `window`
+/// round device point `(cx, mid)`, a 5 px `button_text` minus through it and a plus while closed;
+/// `g` is device px per box px.
 pub fn draw_tree_box(c: &mut Canvas, cs: &ColorScheme, (cx, mid): (i32, i32), g: i32, open: bool) {
     let b = Rect::new(cx - 4 * g, mid - 4 * g, 9 * g, 9 * g);
+    let ring = if crate::schemes::is_high_contrast(cs) {
+        cs.window_text
+    } else {
+        cs.button_shadow
+    };
     c.fill_rect(b, cs.window);
-    c.ring_t(b, cs.button_shadow, cs.button_shadow, g);
+    c.ring_t(b, ring, ring, g);
     c.fill_rect(Rect::new(b.x + 2 * g, mid, 5 * g, g), cs.button_text);
     if !open {
         c.fill_rect(Rect::new(cx, b.y + 2 * g, g, 5 * g), cs.button_text);

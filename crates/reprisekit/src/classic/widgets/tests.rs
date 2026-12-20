@@ -1982,6 +1982,30 @@ fn every_high_contrast_control_shows_all_four_sides_and_a_scrollbar_track() {
 }
 
 #[test]
+fn a_tree_box_ring_stands_off_the_window_in_every_scheme() {
+    let mut lost = Vec::new();
+    let mut got = Vec::new();
+    for (name, cs) in crate::schemes::SCHEMES {
+        for s in [1, 2] {
+            let mut c = Canvas::new(24 * s as u32, 12 * s as u32);
+            c.fill_rect(c.bounds(), cs.window);
+            draw_tree_box(&mut c, cs, (5 * s, 5 * s), s, false);
+            draw_tree_box(&mut c, cs, (17 * s, 5 * s), s, true);
+            let ring = (0..9 * s).all(|i| c.get(s + i, s) != cs.window.argb());
+            if !ring {
+                lost.push(format!("{name} @{s}"));
+            }
+            got.push((format!("{name} @{s}"), fnv(&c)));
+        }
+    }
+    assert!(
+        lost.is_empty(),
+        "the box's top edge differs from the window: {lost:?}"
+    );
+    crate::pins::check("classic/tree_box", &got);
+}
+
+#[test]
 fn calendar_weekday_letters_read_at_4_5_to_1_on_the_band_in_every_scheme() {
     let mut faint = Vec::new();
     for (name, cs) in crate::schemes::SCHEMES {
