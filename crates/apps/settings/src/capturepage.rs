@@ -21,6 +21,7 @@ use repriseconf::remote::EncoderChoice;
 
 pub const SAVE: &str = "screenshot_save";
 pub const DELAY: &str = "screenshot_delay";
+pub const SCREEN: &str = "screenshot_screen";
 pub const FORMAT: &str = "screenshot_format";
 pub const PNG_COMPRESSION: &str = "screenshot_png_compression";
 pub const JPG_QUALITY: &str = "screenshot_jpg_quality";
@@ -51,7 +52,7 @@ const NOTE_LINES: usize = 2;
 /// The gap between the Audio group and the note.
 const NOTE_GAP: i32 = 8;
 /// The Audio group's top and height.
-const AUDIO_Y: i32 = 344;
+const AUDIO_Y: i32 = 364;
 const AUDIO_H: i32 = 92;
 
 /// Each quality trackbar's label (JPEG XL's Lossless check box stands in), trackbar and the
@@ -156,7 +157,7 @@ pub fn page(s: &Settings, a: Area) -> Form {
             a,
             "screenshots_group",
             44,
-            96,
+            116,
             &tr!("capturepage-screenshots"),
         ),
         Item::check(
@@ -238,13 +239,19 @@ pub fn page(s: &Settings, a: Area) -> Form {
             &tr!("capturepage-png-compression"),
         )),
     }
+    items.push(Item::check(
+        SCREEN,
+        GX,
+        138,
+        &tr!("capturepage-grab-only-the-screen-under-the-pointer"),
+    ));
 
-    items.push(group(a, "video_group", 150, 184, &tr!("capturepage-video")));
+    items.push(group(a, "video_group", 170, 184, &tr!("capturepage-video")));
     items.extend(row(
         a,
         "codec_label",
         CODEC,
-        172,
+        192,
         VIDEO_COMBO_W,
         &tr!("capturepage-codec"),
         VIDEO_CODECS,
@@ -253,7 +260,7 @@ pub fn page(s: &Settings, a: Area) -> Form {
         a,
         "encoder_label",
         ENCODER,
-        196,
+        216,
         VIDEO_COMBO_W,
         &tr!("capturepage-encoder"),
         ENCODERS,
@@ -261,7 +268,7 @@ pub fn page(s: &Settings, a: Area) -> Form {
     items.push(Item::label_at(
         STATUS,
         CONTROL_X,
-        218,
+        238,
         a.gright() - CONTROL_X,
         "",
     ));
@@ -269,7 +276,7 @@ pub fn page(s: &Settings, a: Area) -> Form {
         a,
         "rate_label",
         RATE,
-        238,
+        258,
         VIDEO_COMBO_W,
         &tr!("capturepage-rate-control"),
         RATE_MODES,
@@ -280,18 +287,18 @@ pub fn page(s: &Settings, a: Area) -> Form {
                 "bitrate_label",
                 BITRATE,
                 GX,
-                262,
+                282,
                 LABEL_W,
                 &tr!("capturepage-bitrate"),
                 (500, 100_000),
             ));
-            items.push(units("bitrate_units", 262, &tr!("units-kbit-s")));
+            items.push(units("bitrate_units", 282, &tr!("units-kbit-s")));
         }
         _ => items.extend(level(
             a,
             VIDEO_LEVEL,
             &tr!("capturepage-recording-quality"),
-            262,
+            282,
             &tr!("capturepage-quality-2"),
         )),
     }
@@ -299,14 +306,14 @@ pub fn page(s: &Settings, a: Area) -> Form {
         Item::label_at(
             "frame_rate_label",
             GX,
-            288,
+            308,
             LABEL_W,
             &tr!("capturepage-frame-rate"),
         ),
         combo_of(
             FRAME_RATE,
             CONTROL_X,
-            284,
+            304,
             a.combo(VIDEO_COMBO_W),
             RECORD_FRAME_RATES,
         ),
@@ -315,12 +322,12 @@ pub fn page(s: &Settings, a: Area) -> Form {
         "keyframe_label",
         KEYFRAME,
         GX,
-        312,
+        332,
         LABEL_W,
         &tr!("capturepage-keyframe-after"),
         (1, 60),
     ));
-    items.push(units("keyframe_units", 312, &tr!("units-seconds")));
+    items.push(units("keyframe_units", 332, &tr!("units-seconds")));
 
     items.extend([
         group(
@@ -330,11 +337,11 @@ pub fn page(s: &Settings, a: Area) -> Form {
             AUDIO_H,
             &tr!("capturepage-audio"),
         ),
-        Item::check(RECORD_SOUND, GX, 366, &tr!("capturepage-record-what-plays")),
+        Item::check(RECORD_SOUND, GX, 386, &tr!("capturepage-record-what-plays")),
         Item::check(
             RECORD_MICROPHONE,
             MICROPHONE_X,
-            366,
+            386,
             &tr!("capturepage-record-the-microphone"),
         ),
     ]);
@@ -343,7 +350,7 @@ pub fn page(s: &Settings, a: Area) -> Form {
             a,
             "audio_codec_label",
             AUDIO_CODEC,
-            390,
+            410,
             VIDEO_COMBO_W,
             &tr!("capturepage-codec-2"),
             AUDIO_CODECS,
@@ -356,7 +363,7 @@ pub fn page(s: &Settings, a: Area) -> Form {
                 "flac_compression_label",
                 FLAC_COMPRESSION,
                 GX,
-                414,
+                434,
                 LABEL_W,
                 &tr!("capturepage-compression-2"),
                 (0, 12),
@@ -369,18 +376,18 @@ pub fn page(s: &Settings, a: Area) -> Form {
                 "audio_bitrate_label",
                 AUDIO_BITRATE,
                 GX,
-                414,
+                434,
                 LABEL_W,
                 &tr!("capturepage-bitrate-2"),
                 (32, 512),
             ),
             &tr!("capturepage-audio-bitrate"),
         ));
-        items.push(units("audio_bitrate_units", 414, &tr!("units-kbit-s")));
+        items.push(units("audio_bitrate_units", 434, &tr!("units-kbit-s")));
         items.push(Item::check(
             AUDIO_VBR,
             RIGHT_X,
-            414,
+            434,
             &tr!("capturepage-variable-bitrate"),
         ));
     }

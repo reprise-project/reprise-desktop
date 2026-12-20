@@ -844,6 +844,7 @@ fn save_round_trips_every_field() {
         screenshot_jxl_quality: 80,
         screenshot_jxl_effort: 3,
         screenshot_delay: 5,
+        screenshot_screen: "pointer".into(),
         recording_codec: "av1".into(),
         recording_encoder: "vaapi".into(),
         recording_rate: "constant".into(),
@@ -2059,6 +2060,24 @@ fn the_capture_settings_read_and_write_their_keys() {
     );
     let saved = save("", &s, &d).unwrap();
     assert_eq!(load(&saved), s, "{saved}");
+}
+
+#[test]
+fn the_screenshot_screen_reads_both_values_and_is_written_only_for_pointer() {
+    assert_eq!(load("").screenshot_screen, "all");
+    let pointer = load("[screenshot]\nscreen = \"pointer\"\n");
+    assert_eq!(pointer.screenshot_screen, "pointer");
+    let out = save("", &pointer, &Settings::default()).unwrap();
+    assert!(out.contains("screen = \"pointer\""), "{out}");
+    let all = Settings {
+        screenshot_screen: "all".into(),
+        ..pointer
+    };
+    let back = saved(&out, &all);
+    assert!(
+        !back.contains("screen ="),
+        "the default leaves the key out: {back}"
+    );
 }
 
 #[test]

@@ -92,6 +92,8 @@ pub struct Settings {
     pub screenshot_save: bool,
     /// `[screenshot] delay`: seconds, 0 to [`repriseconf::config::SHOT_DELAY_MAX`].
     pub screenshot_delay: i64,
+    /// `[screenshot] screen`: "all" or "pointer".
+    pub screenshot_screen: String,
     pub screenshot_record_sound: bool,
     pub screenshot_record_microphone: bool,
     /// `[screenshot] format`, `png_compression` (as [`SHOT_FORMATS`] and [`PNG_COMPRESSIONS`]
@@ -619,6 +621,7 @@ impl Settings {
             hot_corner: c.hot_corner.name().into(),
             screenshot_save: c.screenshot.save,
             screenshot_delay: shot.delay.into(),
+            screenshot_screen: shot.screen.name().into(),
             screenshot_record_sound: c.screenshot.record_sound,
             screenshot_record_microphone: c.screenshot.record_microphone,
             screenshot_format: shot.format.extension().into(),
