@@ -1331,6 +1331,27 @@ fn a_scroll_names_the_page_filling_most_of_the_view() {
 }
 
 #[test]
+fn fit_page_shows_the_current_page_whole_from_its_top() {
+    let mut v = opened(fixture::pages(&[(612, 792); 6]));
+    let mut ctx = test_ctx();
+    settle(&mut v, &mut ctx, 1);
+    let f = v.frame(&ctx).unwrap();
+    v.pages.top = f.col.rects[3].y + f.col.rects[3].height / 3;
+    v.pages.pan(0, 0, &f.lay);
+    v.scrolled(&ctx);
+    assert_eq!(v.current, 3);
+    key(&mut v, u32::from(b'1'), true, &mut ctx);
+    let f = v.frame(&ctx).unwrap();
+    let (b, page) = (f.lay.device_view(), f.page(3));
+    assert_eq!(v.current, 3, "the same page");
+    assert!(
+        page.y >= b.y && page.bottom() <= b.bottom(),
+        "page 4 whole in the view: {page:?} in {b:?}"
+    );
+    assert!(f.page(2).bottom() <= b.y, "nothing of page 3 shows");
+}
+
+#[test]
 fn the_zoom_steps_fits_and_keeps_the_page_in_view() {
     let mut v = opened(fixture::pages(&[(612, 792); 3]));
     let mut ctx = test_ctx();
