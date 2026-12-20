@@ -1322,16 +1322,16 @@ fn end_now(pid: i32, fd: &OwnedFd, claims: Vec<Option<i32>>) -> Ended {
     }
 }
 
-/// Whether the process a pidfd holds has exited: the pidfd reads ready then.
-pub(crate) fn exited(fd: &OwnedFd) -> bool {
+/// Whether the process a pidfd holds has exited: the pidfd reads ready then, or the poll fails.
+pub(crate) fn exited(fd: impl std::os::fd::AsFd) -> bool {
     use std::os::fd::AsRawFd;
     let mut p = libc::pollfd {
-        fd: fd.as_raw_fd(),
+        fd: fd.as_fd().as_raw_fd(),
         events: libc::POLLIN,
         revents: 0,
     };
     // SAFETY: one valid pollfd, no wait.
-    unsafe { libc::poll(&mut p, 1, 0) == 1 }
+    unsafe { libc::poll(&mut p, 1, 0) != 0 }
 }
 
 /// [`signalled`] for `pid`, whose windows claim `claims` ([`State::pid_claims`]), with its

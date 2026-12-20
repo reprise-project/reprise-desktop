@@ -569,7 +569,8 @@ fn unset_x11_argv() -> Vec<String> {
 
 /// Whether this session owns the user manager's setup now: sets its variables and starts its
 /// units. Not while it defers; a text login gives way to a login manager's Reprise session, and a
-/// login manager's session to one opened since. `given_way` says whether such a session runs.
+/// login manager's session to one whose compositor started since. `given_way` says whether such a
+/// session runs.
 fn owns_user_manager(env: &SessionEnv, given_way: impl FnOnce(GivesWay) -> bool) -> bool {
     if env.defers_user_units {
         return false;
@@ -1347,25 +1348,238 @@ pub fn end_commands(env: &SessionEnv, end_processes: bool, beside: &Beside) -> V
     out
 }
 
-/// Whether a process named `comm`, as this compositor is, runs in one of the `online` logind
-/// sessions of the user other than `own`; `procs` are each process's `comm` and `cgroup` files.
-fn runs_elsewhere(
-    comm: &str,
-    own: Option<&str>,
-    online: &[&str],
-    procs: impl IntoIterator<Item = (String, String)>,
-) -> bool {
-    procs.into_iter().any(|(c, cgroup)| {
-        c.trim_end() == comm
-            && reprisebus::logind::session_of_cgroup(&cgroup)
-                .is_some_and(|s| Some(s) != own && online.contains(&s))
+/// A process as /proc shows it, read by [`Proc::read`].
+#[derive(Clone, Debug)]
+pub(crate) struct Proc {
+    pub pid: u32,
+    pub comm: String,
+    /// The owner of `/proc/<pid>`.
+    pub uid: u32,
+    pub cgroup: String,
+    pub stat: String,
+    pub open: Vec<Open>,
+}
+
+/// One of a process's open files: the path its descriptor names, and for a display lock in the
+/// runtime directory the file's identity.
+#[derive(Clone, Debug)]
+pub(crate) struct Open {
+    pub path: std::path::PathBuf,
+    pub id: Option<FileId>,
+}
+
+/// A file's device and inode.
+pub(crate) type FileId = (u64, u64);
+
+impl Proc {
+    /// Process `pid`, which `pidfd` names, under `proc` (`/proc` outside tests), when it runs
+    /// `own`'s program and placement puts it on the host; None if it exited during the reads.
+    pub(crate) fn read(
+        proc: &std::path::Path,
+        pid: u32,
+        pidfd: std::os::fd::BorrowedFd<'_>,
+        own: &Own,
+    ) -> Option<Proc> {
+        use std::os::unix::fs::MetadataExt;
+        let dir = proc.join(pid.to_string());
+        let read = |f: &str| std::fs::read_to_string(dir.join(f)).ok();
+        let comm = read("comm")?;
+        (comm == own.comm).then_some(())?;
+        let uid = std::fs::metadata(&dir).ok()?.uid();
+        let cgroup = read("cgroup")?;
+        let stat = read("stat")?;
+        let placement = reprisebus::peer::placement(pidfd, i32::try_from(pid).ok()?, proc);
+        matches!(placement, reprisebus::peer::Placement::Host { .. }).then_some(())?;
+        // Stat only a display lock's descriptor: a stat reaches the file system, which may hang.
+        let lock = |path: &std::path::Path| {
+            own.runtime.as_deref() == path.parent()
+                && (path.file_name().and_then(|n| n.to_str()))
+                    .and_then(|n| n.strip_suffix(".lock"))
+                    .is_some_and(is_wayland_socket)
+        };
+        let open = std::fs::read_dir(dir.join("fd"))
+            .map(|d| {
+                d.flatten().filter_map(|e| {
+                    let path = std::fs::read_link(e.path()).ok()?;
+                    let id = (lock(&path))
+                        .then(|| std::fs::metadata(e.path()).ok())
+                        .flatten()
+                        .map(|m| (m.dev(), m.ino()));
+                    Some(Open { path, id })
+                })
+            })
+            .into_iter()
+            .flatten()
+            .collect();
+        (!crate::hang::exited(pidfd)).then_some(())?;
+        Some(Proc {
+            pid,
+            comm,
+            uid,
+            cgroup,
+            stat,
+            open,
+        })
+    }
+}
+
+/// When a compositor started: `/proc/<pid>/stat`'s start time in clock ticks since boot, then
+/// its pid, so two that started in the same tick still order one way.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) struct Started {
+    ticks: u64,
+    pid: u32,
+}
+
+/// When process `pid` with the `/proc/<pid>/stat` listing `stat` started; None when it does not
+/// parse.
+fn start_of(pid: u32, stat: &str) -> Option<Started> {
+    let (_, rest) = stat.rsplit_once(')')?;
+    // Field 22 of the listing; the state, field 3, follows the `)`.
+    let ticks = rest.split_whitespace().nth(19)?.parse().ok()?;
+    Some(Started { ticks, pid })
+}
+
+/// The parent pid in the `/proc/<pid>/stat` listing `stat`, field 4.
+fn parent_in_stat(stat: &str) -> Option<u32> {
+    let (_, rest) = stat.rsplit_once(')')?;
+    rest.split_whitespace().nth(1)?.parse().ok()
+}
+
+/// Whether the `/proc/<pid>/stat` listing `stat` is of a process that exited and waits to be
+/// reaped: state Z or X.
+fn stat_exited(stat: &str) -> bool {
+    let state = stat
+        .rsplit_once(')')
+        .and_then(|(_, rest)| rest.split_whitespace().next());
+    matches!(state, Some("Z" | "X"))
+}
+
+/// The compositor that asks about the user's other runs.
+#[derive(Clone, Debug)]
+pub(crate) struct Own {
+    pub pid: u32,
+    pub comm: String,
+    pub uid: u32,
+    /// Its logind session, by its cgroup.
+    pub session: Option<String>,
+    /// The logind session its launches name in their app scopes
+    /// ([`reprisefs::scope::session_pattern`]).
+    pub launches: Option<String>,
+    /// `XDG_RUNTIME_DIR`.
+    pub runtime: Option<std::path::PathBuf>,
+    /// The `wayland-N.lock` files in `runtime`.
+    pub locks: Vec<FileId>,
+    pub started: Option<Started>,
+}
+
+impl Own {
+    pub(crate) fn read() -> Own {
+        let pid = std::process::id();
+        let cgroup = reprisebus::logind::own_cgroup();
+        let stat = std::fs::read_to_string("/proc/self/stat").unwrap_or_default();
+        let runtime = std::env::var_os("XDG_RUNTIME_DIR").map(std::path::PathBuf::from);
+        Own {
+            pid,
+            comm: std::fs::read_to_string("/proc/self/comm").unwrap_or_default(),
+            // SAFETY: getuid cannot fail and touches no memory.
+            uid: unsafe { libc::getuid() },
+            session: reprisebus::logind::session_of_cgroup(&cgroup).map(String::from),
+            launches: reprisefs::scope::launch_session(),
+            locks: runtime.as_deref().map_or_else(Vec::new, display_locks),
+            runtime,
+            started: start_of(pid, &stat),
+        }
+    }
+}
+
+/// Another compositor of the user, as [`run_of`] finds it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Run<'a> {
+    /// In logind session `id`; `started` is None when its listing does not parse.
+    Session {
+        id: &'a str,
+        started: Option<Started>,
+    },
+    /// Outside every session scope ([`unscoped_reprise`]).
+    Unscoped(Started),
+}
+
+/// The identities of the `wayland-N.lock` files in `runtime`.
+fn display_locks(runtime: &std::path::Path) -> Vec<FileId> {
+    use std::os::unix::fs::MetadataExt;
+    let Ok(dir) = std::fs::read_dir(runtime) else {
+        return Vec::new();
+    };
+    (dir.flatten())
+        .filter(|e| {
+            (e.file_name().to_str())
+                .and_then(|n| n.strip_suffix(".lock"))
+                .is_some_and(is_wayland_socket)
+        })
+        .filter_map(|e| e.metadata().ok())
+        .map(|m| (m.dev(), m.ino()))
+        .collect()
+}
+
+/// Whether `p`, outside every logind session scope, is another run of `own`'s program and user
+/// that serves one of `own.locks`.
+pub(crate) fn unscoped_reprise(p: &Proc, own: &Own) -> bool {
+    use reprisefs::scope::launch_session_of_cgroup;
+    let own_launch =
+        own.launches.is_some() && launch_session_of_cgroup(&p.cgroup) == own.launches.as_deref();
+    p.pid != own.pid
+        // A fork of `own` before its exec, still holding the lock.
+        && parent_in_stat(&p.stat) != Some(own.pid)
+        && p.comm == own.comm
+        && p.uid == own.uid
+        && reprisebus::logind::session_of_cgroup(&p.cgroup).is_none()
+        && !stat_exited(&p.stat)
+        && start_of(p.pid, &p.stat).is_some()
+        && !own_launch
+        && (p.open.iter()).any(|o| o.id.is_some_and(|id| own.locks.contains(&id)))
+}
+
+/// Whether `name` is `wayland-N`, as the compositor names its display.
+fn is_wayland_socket(name: &str) -> bool {
+    name.strip_prefix("wayland-")
+        .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+}
+
+/// What `p` is to `own`: a run in one of the `online` logind sessions of the user but `own`'s,
+/// or an [`unscoped_reprise`] one.
+fn run_of<'a>(p: &'a Proc, own: &Own, online: &[&str]) -> Option<Run<'a>> {
+    let Some(id) = reprisebus::logind::session_of_cgroup(&p.cgroup) else {
+        return unscoped_reprise(p, own)
+            .then(|| start_of(p.pid, &p.stat).map(Run::Unscoped))
+            .flatten();
+    };
+    // A compositor that exited but isn't reaped yet runs no session.
+    let counts = p.pid != own.pid
+        && p.comm == own.comm
+        && !stat_exited(&p.stat)
+        && Some(id) != own.session.as_deref()
+        && online.contains(&id);
+    counts.then(|| Run::Session {
+        id,
+        started: start_of(p.pid, &p.stat),
     })
 }
 
-/// Whether another of the user's logind sessions runs Reprise: its user manager, portals and
-/// app scopes are then shared with that session.
+/// Whether one of `procs` is a run of the user's but `own` ([`run_of`]) that `counts`.
+fn runs_elsewhere(
+    own: &Own,
+    online: &[&str],
+    procs: &[Proc],
+    counts: impl Fn(&Run) -> bool,
+) -> bool {
+    (procs.iter()).any(|p| run_of(p, own, online).is_some_and(|r| counts(&r)))
+}
+
+/// Whether Reprise runs in another of the user's logind sessions, or outside every session
+/// ([`unscoped_reprise`]): its user manager, portals and app scopes are then shared with it.
 pub fn another_session_runs_reprise() -> bool {
-    reprise_runs_in_another(|_| true)
+    reprise_runs_in_another(&Own::read(), |_| true)
 }
 
 /// Whether another desktop runs in one of the user's sessions but this one and `given_way`: it
@@ -1445,74 +1659,78 @@ fn running_reprise(sessions: &[&str]) -> HashSet<String> {
         .collect()
 }
 
-/// Whether Reprise runs in another of the user's sessions that this one gives way `to`.
+/// Whether Reprise runs in another of the user's sessions, or outside every session, that
+/// this one gives way `to`.
 pub(crate) fn session_runs_reprise_given_way_to(to: GivesWay) -> bool {
-    use reprisebus::logind;
-    let cgroup = logind::own_cgroup();
-    let own = logind::session_of_cgroup(&cgroup)
-        .map(|id| (logind::opened_of_session(&logind::session_record(id)), id));
-    reprise_runs_in_another(|id| gives_way_to(to, id, &logind::session_record(id), own))
+    let own = Own::read();
+    reprise_runs_in_another(&own, |run| {
+        gives_way_to(to, run, reprisebus::logind::session_record, own.started)
+    })
 }
 
-/// Whether this session gives way `to` the Reprise in session `id`, whose logind record is
-/// `record`; `own` is this session's opening time and id, as [`opened_before`] takes them.
-fn gives_way_to(to: GivesWay, id: &str, record: &str, own: Option<(Option<u64>, &str)>) -> bool {
-    let older = || opened_before((reprisebus::logind::opened_of_session(record), id), own);
+/// Whether this compositor, started at `own`, gives way `to` the compositor `run`; `record_of`
+/// reads a session's logind record. Only a session's record can say a login manager opened it.
+fn gives_way_to(
+    to: GivesWay,
+    run: &Run,
+    record_of: impl Fn(&str) -> String,
+    own: Option<Started>,
+) -> bool {
+    let (login_manager, started) = match *run {
+        Run::Session { id, started } => (login_manager_opened(&record_of(id)), started),
+        Run::Unscoped(started) => (false, Some(started)),
+    };
+    let older = || started_before(started, own);
     match to {
-        GivesWay::LoginManager => login_manager_opened(record),
-        GivesWay::LoginManagerOrOlder => login_manager_opened(record) || older(),
-        GivesWay::NewerLoginManager => login_manager_opened(record) && !older(),
+        GivesWay::LoginManager => login_manager,
+        GivesWay::LoginManagerOrOlder => login_manager || older(),
+        GivesWay::NewerLoginManager => login_manager && !older(),
     }
 }
 
-/// Whether session `other` opened before `own`, each as logind's opening time and its id. An
-/// unknown time, or an unknown own session, counts as opened before.
-fn opened_before(other: (Option<u64>, &str), own: Option<(Option<u64>, &str)>) -> bool {
+/// Whether a compositor that started at `other` started before `own`; an unknown start, of
+/// either, counts as before.
+fn started_before(other: Option<Started>, own: Option<Started>) -> bool {
     match (other, own) {
-        ((Some(at), id), Some((Some(own_at), own_id))) => (at, id) < (own_at, own_id),
+        (Some(other), Some(own)) => other < own,
         _ => true,
     }
 }
 
-/// Whether Reprise runs in another of the user's online sessions that `counts`.
-fn reprise_runs_in_another(counts: impl Fn(&str) -> bool) -> bool {
-    let read = |p: &str| std::fs::read_to_string(p).unwrap_or_default();
-    let own_comm = read("/proc/self/comm");
-    let own = reprisebus::logind::own_cgroup();
+/// Whether Reprise runs in another of the user's online sessions, or outside every session, that
+/// `counts`; `own` is the compositor asking.
+fn reprise_runs_in_another(own: &Own, counts: impl Fn(&Run) -> bool) -> bool {
     let record = reprisebus::logind::own_user_record();
-    let me = std::process::id();
-    let Ok(dir) = std::fs::read_dir("/proc") else {
-        return false;
-    };
-    let procs = dir.filter_map(|e| {
-        let pid: u32 = e.ok()?.file_name().to_str()?.parse().ok()?;
-        (pid != me).then_some(())?;
-        let comm = std::fs::read_to_string(format!("/proc/{pid}/comm")).ok()?;
-        // A compositor that exited but isn't reaped yet runs no session.
-        (comm != own_comm || !exited(pid)).then_some(())?;
-        let cgroup = std::fs::read_to_string(format!("/proc/{pid}/cgroup")).ok()?;
-        Some((comm, cgroup))
-    });
-    let mut online = reprisebus::logind::online_sessions(&record);
-    online.retain(|id| counts(id));
-    if online.is_empty() {
-        return false;
-    }
+    let procs = procs_like(std::path::Path::new("/proc"), own);
     runs_elsewhere(
-        own_comm.trim_end(),
-        reprisebus::logind::session_of_cgroup(&own),
-        &online,
-        procs,
+        own,
+        &reprisebus::logind::online_sessions(&record),
+        &procs,
+        counts,
     )
+}
+
+/// The processes under `proc` but `own` that run `own`'s program, by their `comm`.
+fn procs_like(proc: &std::path::Path, own: &Own) -> Vec<Proc> {
+    let Ok(dir) = std::fs::read_dir(proc) else {
+        return Vec::new();
+    };
+    (dir.flatten())
+        .filter_map(|e| e.file_name().to_str()?.parse().ok())
+        .filter(|&pid| pid != own.pid)
+        .filter(|pid| {
+            std::fs::read_to_string(proc.join(format!("{pid}/comm"))).is_ok_and(|c| c == own.comm)
+        })
+        .filter_map(|pid| {
+            let pidfd = reprisebus::pidfd::open(pid).ok()?;
+            Proc::read(proc, pid, std::os::fd::AsFd::as_fd(&pidfd), own)
+        })
+        .collect()
 }
 
 /// Whether process `pid` exited and waits to be reaped: its `/proc/<pid>/stat` state is Z or X.
 fn exited(pid: u32) -> bool {
-    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap_or_default();
-    let state = stat
-        .rsplit_once(')')
-        .and_then(|(_, rest)| rest.split_whitespace().next());
-    matches!(state, Some("Z" | "X"))
+    stat_exited(&std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap_or_default())
 }
 
 /// Run `end_commands` as the compositor exits, then [`end_leftovers`] where they leave the
@@ -3809,43 +4027,444 @@ mod tests {
         );
     }
 
-    #[test]
-    fn another_reprise_session_is_the_compositor_in_another_online_session_of_the_user() {
-        let cg = |id: &str| format!("0::/user.slice/user-1000.slice/session-{id}.scope\n");
-        let runs = |comm: &str, cgroup: String| {
-            runs_elsewhere(
-                "reprise",
-                Some("8"),
-                &["3", "8"],
-                [(format!("{comm}\n"), cgroup)],
-            )
-        };
-        assert!(runs("reprise", cg("3")));
-        assert!(!runs("reprise", cg("8")), "its own session");
-        assert!(!runs("reprise", cg("5")), "a session that is closing");
-        assert!(!runs("reprise-portal", cg("3")), "another program");
-        let app =
-            "0::/user.slice/user-1000.slice/user@1000.service/app.slice/app-reprise-x-1.scope";
-        assert!(!runs("reprise", app.into()), "outside every session");
-        assert!(runs_elsewhere(
-            "reprise",
-            None,
-            &["3"],
-            [("reprise".into(), cg("3"))]
-        ));
+    const RUNTIME: &str = "/run/user/1000";
+    const ONLINE: [&str; 3] = ["2", "3", "5"];
+    /// A terminal another desktop's menu started, in session 2.
+    const KONSOLE: &str = "0::/user.slice/user-1000.slice/user@1000.service/app.slice/app-org.kde.konsole-1234.scope\n";
+
+    fn in_session(id: &str) -> String {
+        format!("0::/user.slice/user-1000.slice/session-{id}.scope\n")
+    }
+
+    /// The app scope of a program launched from Reprise session `id`.
+    fn launched_from(id: &str) -> String {
+        format!(
+            "0::/user.slice/user-1000.slice/user@1000.service/app.slice/app-reprise-reprise\\x2dterminal-s{id}x4d2x1f4x0.scope\n"
+        )
+    }
+
+    fn stat(pid: u32, state: &str, ticks: u64) -> String {
+        format!(
+            "{pid} (reprise) {state} 9999 {pid} {pid} 0 -1 4194560 100 0 0 0 10 5 0 0 20 0 12 0 {ticks} 1234 99"
+        )
+    }
+
+    /// A compositor of uid 1000 in `cgroup`, started at `ticks`, serving `wayland-<pid>`.
+    fn compositor(pid: u32, cgroup: &str, ticks: u64) -> Proc {
+        Proc {
+            pid,
+            comm: "reprise\n".into(),
+            uid: 1000,
+            cgroup: cgroup.into(),
+            stat: stat(pid, "S", ticks),
+            open: vec![
+                Open {
+                    path: "/dev/dri/card0".into(),
+                    id: None,
+                },
+                display_lock(pid, lock_id(pid)),
+            ],
+        }
+    }
+
+    /// The identity of the runtime directory's `wayland-<n>.lock`.
+    fn lock_id(n: u32) -> FileId {
+        (40, n.into())
+    }
+
+    /// An open `wayland-<n>.lock` in the runtime directory's path, whose file is `id`.
+    fn display_lock(n: u32, id: FileId) -> Open {
+        Open {
+            path: format!("{RUNTIME}/wayland-{n}.lock").into(),
+            id: Some(id),
+        }
+    }
+
+    /// The compositor `p` describes, asking; outside a session it launches into session 2's
+    /// scopes, whose `XDG_SESSION_ID` it inherited.
+    fn own_of(p: &Proc) -> Own {
+        let session = reprisebus::logind::session_of_cgroup(&p.cgroup).map(String::from);
+        Own {
+            pid: p.pid,
+            comm: p.comm.clone(),
+            uid: p.uid,
+            launches: session.clone().or(Some("2".into())),
+            session,
+            runtime: Some(RUNTIME.into()),
+            locks: [1, 2, 100, 200].map(lock_id).to_vec(),
+            started: start_of(p.pid, &p.stat),
+        }
+    }
+
+    fn record_of(id: &str) -> String {
+        match id {
+            "3" => LOGIN_MANAGERS[0].into(),
+            "5" => OTHER_SESSIONS[0].into(),
+            _ => String::new(),
+        }
+    }
+
+    /// Whether `a` sees `others` as another Reprise run.
+    fn sees(a: &Proc, others: &[Proc]) -> bool {
+        runs_elsewhere(&own_of(a), &ONLINE, others, |_| true)
+    }
+
+    /// Whether `a` gives way to `b` while both run: a login manager's session never does.
+    fn gives_way(a: &Proc, b: &Proc) -> bool {
+        let own = own_of(a);
+        let to = GivesWay::LoginManagerOrOlder;
+        own.session.as_deref() != Some("3")
+            && runs_elsewhere(&own, &ONLINE, std::slice::from_ref(b), |r| {
+                gives_way_to(to, r, record_of, own.started)
+            })
     }
 
     #[test]
-    fn of_two_sessions_that_deferred_only_the_one_logind_opened_later_goes_on_deferring() {
-        let t1 = (Some(100), "4");
-        let t2 = (Some(200), "6");
-        assert!(opened_before(t1, Some(t2)), "the later one gives way");
-        assert!(!opened_before(t2, Some(t1)), "the older one takes back");
+    fn another_reprise_run_is_the_compositor_in_another_online_session_of_the_user() {
+        let own = own_of(&compositor(1, &in_session("8"), 10));
+        let runs = |p: Proc| runs_elsewhere(&own, &["3", "8"], &[p], |_| true);
+        assert!(runs(compositor(2, &in_session("3"), 10)));
         assert!(
-            opened_before((None, "4"), Some(t2)),
-            "an unknown time gives way"
+            !runs(compositor(2, &in_session("8"), 10)),
+            "its own session"
         );
-        assert!(opened_before(t2, None), "so does an unknown own session");
+        assert!(
+            !runs(compositor(2, &in_session("5"), 10)),
+            "a session that is closing"
+        );
+        let portal = Proc {
+            comm: "reprise-portal\n".into(),
+            ..compositor(2, &in_session("3"), 10)
+        };
+        assert!(!runs(portal), "another program");
+        let zombie = Proc {
+            stat: stat(2, "Z", 10),
+            ..compositor(2, &in_session("3"), 10)
+        };
+        assert!(!runs(zombie), "a compositor that exited");
+    }
+
+    #[test]
+    fn a_compositor_outside_every_session_counts_only_when_it_serves_a_display_of_the_user() {
+        let own = own_of(&compositor(1, &in_session("3"), 10));
+        let runs = |p: Proc| runs_elsewhere(&own, &ONLINE, &[p], |_| true);
+        let unscoped = || compositor(2, KONSOLE, 10);
+        assert!(runs(unscoped()));
+        assert!(
+            runs(compositor(2, &launched_from("5"), 10)),
+            "launched from another session"
+        );
+        assert!(
+            !runs(compositor(2, &launched_from("3"), 10)),
+            "launched from this session, whose end stops it"
+        );
+        let greeter = Proc {
+            uid: 967,
+            open: vec![Open {
+                path: "/run/user/967/wayland-2.lock".into(),
+                id: Some((40, 9672)),
+            }],
+            ..unscoped()
+        };
+        assert!(!runs(greeter), "the login screen's compositor");
+        let fork = Proc {
+            stat: stat(2, "S", 10).replacen(" 9999 ", " 1 ", 1),
+            ..compositor(2, KONSOLE, 10)
+        };
+        let own_unscoped = Own {
+            session: None,
+            ..own.clone()
+        };
+        assert_eq!(parent_in_stat(&fork.stat), Some(1));
+        assert!(
+            !runs_elsewhere(&own_unscoped, &ONLINE, &[fork], |_| true),
+            "a fork of this compositor before its exec"
+        );
+        for open in [
+            Vec::new(),
+            vec![display_lock(2, (41, 2))],
+            vec![Open {
+                path: format!("{RUNTIME}/wayland-2.lock").into(),
+                id: None,
+            }],
+        ] {
+            let test = Proc {
+                open: open.clone(),
+                ..unscoped()
+            };
+            assert!(!runs(test), "no display lock of the user: {open:?}");
+        }
+        let other_name = Proc {
+            open: vec![display_lock(9, lock_id(2))],
+            ..unscoped()
+        };
+        assert!(runs(other_name), "the lock is told by its identity");
+        let zombie = Proc {
+            stat: stat(2, "Z", 10),
+            ..unscoped()
+        };
+        assert!(!runs(zombie), "a compositor that exited");
+        let renamed = Proc {
+            comm: "reprise-test\n".into(),
+            ..unscoped()
+        };
+        assert!(!runs(renamed), "another program");
+        let unparsed = Proc {
+            stat: "2 (reprise) S".into(),
+            ..unscoped()
+        };
+        assert!(!runs(unparsed), "a start time that does not parse");
+        assert!(
+            !runs_elsewhere(&own_of(&unscoped()), &ONLINE, &[unscoped()], |_| true),
+            "itself"
+        );
+        let no_locks = Own {
+            locks: Vec::new(),
+            ..own.clone()
+        };
+        assert!(!runs_elsewhere(&no_locks, &ONLINE, &[unscoped()], |_| {
+            true
+        }));
+    }
+
+    #[test]
+    fn the_display_locks_are_the_wayland_n_lock_files_of_the_runtime_directory() {
+        use std::os::unix::fs::MetadataExt;
+        let dir = crate::harness::scratch().join("display-locks");
+        std::fs::create_dir_all(&dir).unwrap();
+        for f in [
+            "wayland-1.lock",
+            "wayland-1",
+            "wayland-x.lock",
+            "settings.lock",
+        ] {
+            std::fs::write(dir.join(f), "").unwrap();
+        }
+        let m = std::fs::metadata(dir.join("wayland-1.lock")).unwrap();
+        assert_eq!(display_locks(&dir), [(m.dev(), m.ino())]);
+    }
+
+    /// A `/proc` under the harness scratch whose entry for this process shows it as `reprise`
+    /// in user-manager unit `unit`, holding `lock` open as fd 3.
+    fn fake_proc(name: &str, unit: &str, lock: &std::path::Path) -> std::path::PathBuf {
+        let proc = crate::harness::scratch().join(name);
+        let dir = proc.join(std::process::id().to_string());
+        std::fs::create_dir_all(dir.join("fd")).unwrap();
+        std::fs::create_dir_all(dir.join("root")).unwrap();
+        let pid = std::process::id();
+        std::fs::write(dir.join("comm"), "reprise\n").unwrap();
+        std::fs::write(dir.join("stat"), stat(pid, "S", 10)).unwrap();
+        let slice = "/user.slice/user-1000.slice/user@1000.service/app.slice";
+        std::fs::write(dir.join("cgroup"), format!("0::{slice}/{unit}\n")).unwrap();
+        std::fs::write(dir.join("status"), format!("NSpid:\t{pid}\n")).unwrap();
+        std::os::unix::fs::symlink(lock, dir.join("fd/3")).unwrap();
+        proc
+    }
+
+    #[test]
+    fn the_walk_finds_a_host_run_that_holds_the_real_lock_and_no_sandboxed_one() {
+        let runtime = crate::harness::scratch().join("walk-runtime");
+        let private = crate::harness::scratch().join("walk-private");
+        for d in [&runtime, &private] {
+            std::fs::create_dir_all(d).unwrap();
+            std::fs::write(d.join("wayland-1.lock"), "").unwrap();
+        }
+        let real = runtime.join("wayland-1.lock");
+        let own = Own {
+            pid: 1,
+            comm: "reprise\n".into(),
+            // SAFETY: getuid cannot fail and touches no memory.
+            uid: unsafe { libc::getuid() },
+            session: Some("3".into()),
+            launches: Some("3".into()),
+            locks: display_locks(&runtime),
+            runtime: Some(runtime.clone()),
+            started: Some(Started { ticks: 5, pid: 1 }),
+        };
+        let found = |proc: &std::path::Path| {
+            let procs = procs_like(proc, &own);
+            runs_elsewhere(&own, &ONLINE, &procs, |_| true)
+        };
+        let unit = "reprise-headless.service";
+        assert!(found(&fake_proc("walk-host", unit, &real)));
+        let copy = private.join("wayland-1.lock");
+        assert!(
+            !found(&fake_proc("walk-copy", unit, &copy)),
+            "a private copy of the lock's path"
+        );
+        let flatpak = "app-flatpak-org.example.App-4242.scope";
+        let sandboxed = fake_proc("walk-flatpak", flatpak, &real);
+        let pid = std::process::id();
+        let pidfd = reprisebus::pidfd::open(pid).unwrap();
+        assert!(
+            Proc::read(&sandboxed, pid, std::os::fd::AsFd::as_fd(&pidfd), &own).is_none(),
+            "a Flatpak app is dropped before its descriptors are read"
+        );
+    }
+
+    #[test]
+    fn a_start_time_is_field_22_of_the_stat_listing() {
+        let listing = stat(7, "S", 4242).replace("(reprise)", "(a) S (b)");
+        assert_eq!(
+            start_of(7, &listing),
+            Some(Started {
+                ticks: 4242,
+                pid: 7
+            })
+        );
+        assert!(!stat_exited(&listing));
+        assert!(stat_exited(&stat(7, "X", 1)));
+        assert_eq!(start_of(7, "7 (reprise) S 1"), None);
+    }
+
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    enum Kind {
+        Unscoped,
+        TextLogin,
+        LoginManager,
+    }
+
+    /// A run of `kind`: outside every session from another desktop's terminal, nested in it;
+    /// in text login 5; or in session 3, which sddm opened.
+    fn run_of_kind(kind: Kind, pid: u32, ticks: u64) -> (Proc, SessionEnv) {
+        let (cgroup, env) = match kind {
+            Kind::Unscoped => (
+                KONSOLE.to_string(),
+                SessionEnv {
+                    parent: vec![("WAYLAND_DISPLAY", "wayland-0".into())],
+                    session_id: Some("2".into()),
+                    ..env(None)
+                },
+            ),
+            Kind::TextLogin => (
+                in_session("5"),
+                SessionEnv {
+                    session_id: Some("5".into()),
+                    ..env(None)
+                },
+            ),
+            Kind::LoginManager => (
+                in_session("3"),
+                SessionEnv {
+                    logind_session: Some("3".into()),
+                    session_id: Some("3".into()),
+                    ..env(None)
+                },
+            ),
+        };
+        (compositor(pid, &cgroup, ticks), env)
+    }
+
+    /// The end of the run `env` describes, with another Reprise run beside it or none.
+    fn end_of(env: &SessionEnv, beside_reprise: bool) -> Vec<String> {
+        let beside = if beside_reprise {
+            Beside::Reprise
+        } else {
+            Beside::Nothing
+        };
+        end_commands(env, true, &beside).concat()
+    }
+
+    #[test]
+    fn a_run_outside_every_session_shares_the_user_manager_with_each_kind_of_run() {
+        // The other kind, whether the unscoped run starts first; then who publishes at its
+        // start, and who owns the user manager while both run.
+        let rows = [
+            (Kind::Unscoped, true, ["unscoped"; 2]),
+            (Kind::Unscoped, false, ["other"; 2]),
+            (Kind::TextLogin, true, ["unscoped"; 2]),
+            (Kind::TextLogin, false, ["other"; 2]),
+            (Kind::LoginManager, true, ["both", "other"]),
+            (Kind::LoginManager, false, ["other"; 2]),
+        ];
+        for (kind, unscoped_first, [publishes, owner]) in rows {
+            let (u_ticks, o_ticks) = if unscoped_first { (10, 20) } else { (20, 10) };
+            let (u, u_env) = run_of_kind(Kind::Unscoped, 100, u_ticks);
+            let (o, o_env) = run_of_kind(kind, 200, o_ticks);
+            let defers = |p: &Proc, env: &SessionEnv, first: bool| {
+                env.is_text_login()
+                    && !first
+                    && sees(p, std::slice::from_ref(if p.pid == 100 { &o } else { &u }))
+            };
+            let published = match (
+                defers(&u, &u_env, unscoped_first),
+                defers(&o, &o_env, !unscoped_first),
+            ) {
+                (false, false) => "both",
+                (false, true) => "unscoped",
+                (true, false) => "other",
+                (true, true) => "neither",
+            };
+            assert_eq!(
+                published, publishes,
+                "{kind:?} unscoped first: {unscoped_first}"
+            );
+            let owns = match (gives_way(&u, &o), gives_way(&o, &u)) {
+                (false, true) => "unscoped",
+                (true, false) => "other",
+                (false, false) => "both",
+                (true, true) => "neither",
+            };
+            assert_eq!(owns, owner, "{kind:?} unscoped first: {unscoped_first}");
+            for unscoped_ends_first in [true, false] {
+                let [(first, first_env), (last, last_env)] = if unscoped_ends_first {
+                    [(&u, &u_env), (&o, &o_env)]
+                } else {
+                    [(&o, &o_env), (&u, &u_env)]
+                };
+                let case = format!("{kind:?} unscoped ends first: {unscoped_ends_first}");
+                assert!(sees(first, std::slice::from_ref(last)), "{case}");
+                let end = end_of(first_env, true);
+                for left in [SESSION_TARGET, "unset-environment", "set-environment"] {
+                    assert!(!end.iter().any(|a| a == left), "{case}: {end:?}");
+                }
+                assert!(!sees(last, &[]), "{case}");
+                let end = end_of(last_env, false);
+                let undone = if last_env.parent.is_empty() {
+                    SESSION_TARGET
+                } else {
+                    "set-environment"
+                };
+                assert!(end.iter().any(|a| a == undone), "{case}: {end:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn of_two_text_logins_that_see_each_other_exactly_one_gives_way() {
+        let kinds = [Kind::Unscoped, Kind::TextLogin];
+        for a_kind in kinds {
+            for b_kind in kinds {
+                for (a_ticks, b_ticks) in [(10, 20), (20, 10), (15, 15)] {
+                    for (a_pid, b_pid) in [(100, 200), (200, 100)] {
+                        let (a, _) = run_of_kind(a_kind, a_pid, a_ticks);
+                        let b = if b_kind == a_kind && b_kind == Kind::TextLogin {
+                            compositor(b_pid, &in_session("2"), b_ticks)
+                        } else {
+                            run_of_kind(b_kind, b_pid, b_ticks).0
+                        };
+                        let case = format!(
+                            "{a_kind:?} at {a_ticks} pid {a_pid}, {b_kind:?} at {b_ticks} pid {b_pid}"
+                        );
+                        assert!(
+                            sees(&a, std::slice::from_ref(&b))
+                                && sees(&b, std::slice::from_ref(&a)),
+                            "{case}"
+                        );
+                        assert!(gives_way(&a, &b) != gives_way(&b, &a), "{case}");
+                        let older = (a_ticks, a_pid) < (b_ticks, b_pid);
+                        assert_eq!(gives_way(&b, &a), older, "the later one gives way: {case}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn an_unknown_start_counts_as_before() {
+        let at = Some(Started { ticks: 10, pid: 1 });
+        assert!(started_before(None, at), "an unknown start gives way");
+        assert!(started_before(at, None), "so does an unknown own start");
     }
 
     const LOGIN_MANAGERS: [&str; 4] = [
@@ -3879,7 +4498,7 @@ mod tests {
 
     #[test]
     fn a_text_login_gives_way_to_the_sessions_that_take_the_user_manager_over() {
-        let own = Some((Some(200), "6"));
+        let own = Some(Started { ticks: 200, pid: 6 });
         let nested = vec![("WAYLAND_DISPLAY", "wayland-0".to_string())];
         for record in LOGIN_MANAGERS.into_iter().chain(OTHER_SESSIONS) {
             for parent in [Vec::new(), nested.clone()] {
@@ -3889,28 +4508,52 @@ mod tests {
                     ..env(None)
                 };
                 let takes_over = !theirs.is_text_login();
-                for opened in [100, 300] {
-                    let record = format!("{record}MONOTONIC={opened}\n");
-                    let older = opened < 200;
+                for ticks in [100, 300] {
+                    let run = Run::Session {
+                        id: "3",
+                        started: Some(Started { ticks, pid: 3 }),
+                    };
+                    let older = ticks < 200;
+                    let record_of = |_: &str| record.to_string();
                     assert_eq!(
-                        gives_way_to(GivesWay::LoginManager, "3", &record, own),
+                        gives_way_to(GivesWay::LoginManager, &run, record_of, own),
                         takes_over,
                         "{record:?} nested: {}",
                         !theirs.parent.is_empty()
                     );
                     assert_eq!(
-                        gives_way_to(GivesWay::LoginManagerOrOlder, "3", &record, own),
+                        gives_way_to(GivesWay::LoginManagerOrOlder, &run, record_of, own),
                         takes_over || older,
                         "{record:?}"
                     );
                     assert_eq!(
-                        gives_way_to(GivesWay::NewerLoginManager, "3", &record, own),
+                        gives_way_to(GivesWay::NewerLoginManager, &run, record_of, own),
                         takes_over && !older,
                         "{record:?}"
                     );
                 }
             }
         }
+        let unscoped = Run::Unscoped(Started { ticks: 100, pid: 3 });
+        let no_record = |_: &str| unreachable!("an unscoped run has no session record");
+        assert!(!gives_way_to(
+            GivesWay::LoginManager,
+            &unscoped,
+            no_record,
+            own
+        ));
+        assert!(gives_way_to(
+            GivesWay::LoginManagerOrOlder,
+            &unscoped,
+            no_record,
+            own
+        ));
+        assert!(!gives_way_to(
+            GivesWay::NewerLoginManager,
+            &unscoped,
+            no_record,
+            own
+        ));
     }
 
     #[test]
