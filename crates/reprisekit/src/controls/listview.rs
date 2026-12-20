@@ -33,7 +33,7 @@ use crate::look::widgets::{
     draw_scrollbar, draw_share_bar,
 };
 use crate::pointer::{Click, DoubleClick, Interaction, Lit, Pointer, Shape};
-use crate::raster::{Canvas, Rect};
+use crate::raster::{Canvas, Rect, ReportedTip};
 use crate::selection::{Mods, Selection, TypeAhead, step_index};
 use crate::text::{Align, Cut, TextRenderer};
 use crate::textedit::{Caret, TextEdit, TextSpot};
@@ -421,6 +421,19 @@ pub struct ListView<R: Rows = Vec<Row>, C = Vec<Column>, S = Selection, G = Vec<
     /// The column whose right divider [`ListView::pointer`] drags: its index, the press's x and
     /// its 100% width at the press.
     pub resizing: Option<(usize, i32, i32)>,
+    /// The cut cell the pointer rests on ([`ListView::rest_at`]): [`draw`] offers its whole text
+    /// as a tip.
+    pub tip: Option<CellTip>,
+    /// Cut cells tip their whole text; off for a host that tips its rows itself.
+    pub cell_tips: bool,
+}
+
+/// A cell whose column cuts its text short, and where the pointer came to rest on it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CellTip {
+    pub row: usize,
+    pub col: usize,
+    pub at: (i32, i32),
 }
 
 /// A column title held for a move: `live` once the pointer has gone past [`MOVE_PX`], `gap` the
@@ -481,6 +494,8 @@ impl<R: Rows + Default> Default for ListView<R> {
             moving: None,
             arrow_room: None,
             resizing: None,
+            tip: None,
+            cell_tips: true,
         }
     }
 }
@@ -769,6 +784,7 @@ impl<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>, G: AsRef<[Group]>> ListV
         if let Some((from, to)) = self.expander_span(i, lay) {
             let want = left.min(from).max(to - lay.body.width);
             self.left = scrollbar::held(want, lay.body.width, lay.total_w);
+            self.columns_moved(left);
         }
         self.top_in(lay) != top || self.left_in(lay) != left
     }
@@ -809,6 +825,7 @@ impl<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>, G: AsRef<[Group]>> ListV
     /// The rows moved under the pointer: none is hot until it moves again.
     fn rows_moved(&mut self) {
         self.hot = None;
+        self.tip = None;
     }
 
     /// The pointer moved to (`x`, `y`): the row under it turns hot. True when a boxing look's drawing changed.
@@ -823,6 +840,71 @@ impl<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>, G: AsRef<[Group]>> ListV
     /// The pointer left the rows: none is hot. True when one was.
     pub fn unhover(&mut self) -> bool {
         self.hot.take().is_some()
+    }
+
+    /// The pointer moved to (`x`, `y`): a cell there that its column cuts short offers its whole
+    /// text as a tip from the next [`draw`]. True when the offered cell changed.
+    pub fn rest_at(&mut self, lay: &Layout, x: i32, y: i32, text: &TextRenderer, px: u32) -> bool {
+        let on = match self.cell_tips {
+            true => self.cut_cell_at(lay, x, y, text, px),
+            false => None,
+        };
+        let was = self.tip.map(|t| (t.row, t.col));
+        if on == was {
+            return false;
+        }
+        self.tip = on.map(|(row, col)| CellTip {
+            row,
+            col,
+            at: (x, y),
+        });
+        true
+    }
+
+    /// The whole text of the cell at (`x`, `y`) when its column cuts it short as [`draw`] shows it.
+    pub fn cell_tip(
+        &self,
+        lay: &Layout,
+        x: i32,
+        y: i32,
+        text: &TextRenderer,
+        px: u32,
+    ) -> Option<String> {
+        let (row, col) = self.cut_cell_at(lay, x, y, text, px)?;
+        Some(self.rows.cell(row, col).into_owned())
+    }
+
+    /// The row and column of the text cell at (`x`, `y`), if its column cuts it short.
+    fn cut_cell_at(
+        &self,
+        lay: &Layout,
+        x: i32,
+        y: i32,
+        text: &TextRenderer,
+        px: u32,
+    ) -> Option<(usize, usize)> {
+        let Hit::Row(row) = self.hit(lay, x, y) else {
+            return None;
+        };
+        let mut right = lay.body.x - self.left_in(lay);
+        let cols = self.columns.as_ref();
+        let col = cols.iter().position(|c| {
+            right += lay.col_w(c);
+            x < right
+        })?;
+        let cut = match col {
+            0 => {
+                !matches!(&self.edit, Some((e, _)) if *e == row)
+                    && self.name_cut(lay, row, text, px)
+            }
+            _ if self.rows.bar(row, col).is_some() => false,
+            _ => {
+                let cell = self.rows.cell(row, col);
+                let room = lay.col_w(&cols[col]) - 2 * CELL_X;
+                text.ellipsize(&cell, room.max(0), false, px).text != cell
+            }
+        };
+        cut.then_some((row, col))
     }
 
     /// What (`x`, `y`) lands on. A divider wins over the header buttons it borders, inside the header strip only.
@@ -1029,7 +1111,25 @@ impl<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>, G: AsRef<[Group]>> ListV
     pub fn hscroll(&mut self, by: i32, lay: &Layout) -> bool {
         let from = self.left_in(lay);
         self.left = scrollbar::held(from + by, lay.body.width, lay.total_w);
-        self.left != from
+        self.columns_moved(from)
+    }
+
+    /// `left` may have moved from `from`: the columns slid under the pointer and the cut cell
+    /// it rested on is gone. True when it moved.
+    fn columns_moved(&mut self, from: i32) -> bool {
+        let moved = self.left != from;
+        if moved {
+            self.tip = None;
+        }
+        moved
+    }
+
+    /// Holds `top` at or above row `last`, for a host whose rows shrank under it.
+    pub fn clamp_top(&mut self, last: usize) {
+        if self.top > last {
+            self.top = last;
+            self.rows_moved();
+        }
     }
 
     /// `top` held to the last row that still fills the body, so a list that grew after a scroll
@@ -1685,6 +1785,14 @@ fn draw_rows<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>, G: AsRef<[Group]
                 0 => lv.cut_name(&cell, tr.width, text, px),
                 _ => text.ellipsize(&cell, tr.width, false, px),
             };
+            if let Some(tip) = lv.tip.filter(|t| (t.row, t.col) == (i, ci))
+                && shown.text != cell
+            {
+                c.offer_tip(ReportedTip {
+                    text: cell.to_string(),
+                    at: tip.at,
+                });
+            }
             let align = if col.right { Align::Right } else { Align::Left };
             if ci == 0 && (selected || ring) && !boxed {
                 let end = match lv.full_row {

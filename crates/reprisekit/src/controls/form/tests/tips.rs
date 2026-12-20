@@ -529,3 +529,29 @@ fn a_drop_down_list_opened_and_closed_between_two_blinks_still_waits_a_blink_to_
     form.tip_tick();
     assert_eq!(tip(&form).as_deref(), Some(LONG));
 }
+
+#[test]
+fn an_offered_tip_shows_from_the_next_blink_and_another_offer_starts_again() {
+    let at = |x| crate::raster::ReportedTip {
+        text: LONG.into(),
+        at: (x, 5),
+    };
+    let mut o = OfferedTip::follow(None, Some(at(10))).unwrap();
+    assert_eq!(o.shown(), None, "no tip before a blink");
+    let ups: Vec<bool> = (0..=TIP_TICKS).map(|_| o.tick()).collect();
+    let mut want = vec![false; TIP_TICKS as usize + 1];
+    (want[0], want[TIP_TICKS as usize]) = (true, true);
+    assert_eq!(ups, want, "up on the first blink, down after TIP_TICKS");
+    assert!(!o.waiting());
+    let mut o = OfferedTip::follow(None, Some(at(10))).unwrap();
+    o.tick();
+    let same = OfferedTip::follow(Some(o.clone()), Some(at(10))).unwrap();
+    assert_eq!(
+        same.shown(),
+        Some(&at(10)),
+        "the same offer keeps its count"
+    );
+    let other = OfferedTip::follow(Some(o), Some(at(40))).unwrap();
+    assert_eq!(other.shown(), None, "another offer waits a blink again");
+    assert_eq!(OfferedTip::follow(Some(other), None), None);
+}

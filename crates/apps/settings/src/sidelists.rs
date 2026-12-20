@@ -348,7 +348,11 @@ impl SettingsApp {
             true => list.hover(&lay, x, y),
             false => list.unhover(),
         };
-        (list.header.motion(column) && styled) | row
+        let tip = match over {
+            true => list.rest_at(&lay, x, y, &ctx.text, ctx.forms().fonts.size_px),
+            false => list.tip.take().is_some(),
+        };
+        (list.header.motion(column) && styled) | row | tip
     }
 
     /// The pointer left or let go: the header column goes back to rest; true when that changed what draws.
@@ -362,6 +366,7 @@ impl SettingsApp {
             list.header.release();
             held
         } else {
+            list.tip = None;
             list.header.leave()
         };
         let row = list.unhover();

@@ -293,6 +293,7 @@ impl Host {
             spot: None,
             tip: None,
             tip_waits: false,
+            offered: None,
             reopen: None,
             bare: false,
             icon: self.app.window_icon(id),

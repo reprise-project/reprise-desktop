@@ -338,7 +338,7 @@ impl Host {
 impl Host {
     /// Has the program draw slot `i` into `canvas` at `scale`, laid out for a layer at `fraction`
     /// ([`Extended::follow_fraction`](crate::Extended::follow_fraction)), with the edit menu and
-    /// a form's tip over it. Returns the text spot the draw left.
+    /// a form's or a list cell's tip over it. Returns the text spot the draw left.
     fn draw_app(
         &mut self,
         i: usize,
@@ -371,11 +371,19 @@ impl Host {
         let box_owner = crate::filebox::owner(&self.file_box, id);
         let app = &mut self.app;
         let menu = &mut self.edit_menu;
-        let last_tip = &mut self.slots[i].tip;
+        let slot = &mut self.slots[i];
+        let (last_tip, offered) = (&mut slot.tip, &mut slot.offered);
+        let pointer_here = self.pointer_in == Some(id);
         let spot = self.ctx.at_scale(scale, |ctx| {
             match box_owner {
                 Some(owner) => Host::draw_file_box(&mut **app, owner, canvas, ctx),
                 None => app.draw(id, canvas, ctx),
+            }
+            let offer = canvas.take_offer().filter(|_| pointer_here);
+            *offered = form::OfferedTip::follow(offered.take(), offer);
+            let cell = || offered.as_ref().and_then(|o| o.shown()).cloned();
+            if let Some(tip) = canvas.take_tip().or_else(cell) {
+                canvas.report_tip(tip);
             }
             // A form's label tip goes over everything; a kept canvas would keep its pixels.
             if app.keeps_canvas(id) {
@@ -397,6 +405,7 @@ impl Host {
             menu.drawn(id, spot.as_ref(), paste, &cx);
             spot
         });
+        self.arm_blink();
         self.ctx.theme.active = true;
         self.ctx.theme.access_keys = false;
         self.ctx.theme.maximized = false;

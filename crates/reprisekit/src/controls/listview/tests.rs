@@ -3129,3 +3129,69 @@ fn a_list_scrolled_to_its_end_draws_from_the_row_that_fills_the_body_after_it_gr
     assert!(lv.scroll(-1, &mid), "the wheel moves up from there");
     assert_eq!(lv.top, 30 - mid.rows - 1);
 }
+
+#[test]
+fn a_cut_cell_tips_its_whole_text_and_an_uncut_one_none() {
+    const NAME: &str = "a file name far too long for its column.txt";
+    const VERSION: &str = "3.24.41-4ubuntu1.2 to 3.24.41-4ubuntu1.3";
+    let text = TextRenderer::load(&FontConfig::default());
+    let px = Theme::default().fonts.size_px;
+    let mut lv = view(2);
+    lv.rows[0].cells = vec![NAME.into(), VERSION.into()];
+    let r = Rect::new(0, 0, 220, 100);
+    let lay = layout(&lv, r, &ControlMetrics::CLASSIC);
+    let (cut, short) = (lv.row_rect(&lay, 0), lv.row_rect(&lay, 1));
+    let name_x = lay.body.x + 30;
+    let size_x = lay.body.x + lay.col_w(&lv.columns[0]) + 10;
+    let tip = |x, y| lv.cell_tip(&lay, x, y, &text, px);
+    assert_eq!(tip(name_x, cut.y + 2).as_deref(), Some(NAME));
+    assert_eq!(tip(size_x, cut.y + 2).as_deref(), Some(VERSION));
+    assert_eq!(tip(name_x, short.y + 2), None, "file1.txt fits");
+    assert_eq!(tip(size_x, short.y + 2), None, "1 KB fits");
+
+    assert!(lv.rest_at(&lay, size_x, cut.y + 2, &text, px));
+    assert!(
+        !lv.rest_at(&lay, size_x + 3, cut.y + 4, &text, px),
+        "the same cell keeps its rest"
+    );
+    let offered = |lv: &ListView| render(lv, r).0.take_offer();
+    let whole = ReportedTip {
+        text: VERSION.into(),
+        at: (size_x, cut.y + 2),
+    };
+    assert_eq!(offered(&lv), Some(whole));
+    assert!(lv.rest_at(&lay, size_x, short.y + 2, &text, px));
+    assert_eq!(offered(&lv), None);
+}
+
+#[test]
+fn a_list_with_cell_tips_off_never_rests_on_a_cut_cell() {
+    let text = TextRenderer::load(&FontConfig::default());
+    let px = Theme::default().fonts.size_px;
+    let mut lv = view(1);
+    lv.rows[0].cells[0] = "a file name far too long for its column.txt".into();
+    lv.cell_tips = false;
+    let r = Rect::new(0, 0, 220, 100);
+    let lay = layout(&lv, r, &ControlMetrics::CLASSIC);
+    let y = lv.row_rect(&lay, 0).y + 2;
+    for x in [lay.body.x + 30, lay.body.x + 40] {
+        assert!(!lv.rest_at(&lay, x, y, &text, px), "no change at x {x}");
+    }
+    assert_eq!(lv.tip, None);
+    assert_eq!(render(&lv, r).0.take_offer(), None);
+}
+
+#[test]
+fn scrolling_sideways_drops_the_cell_tip() {
+    let text = TextRenderer::load(&FontConfig::default());
+    let px = Theme::default().fonts.size_px;
+    let mut lv = view(1);
+    lv.rows[0].cells[0] = "a file name far too long for its column.txt".into();
+    let lay = layout(&lv, Rect::new(0, 0, 150, 100), &ControlMetrics::CLASSIC);
+    let (x, y) = (lay.body.x + 30, lv.row_rect(&lay, 0).y + 2);
+    assert!(lv.rest_at(&lay, x, y, &text, px));
+    assert!(!lv.hscroll(-10, &lay), "already at the left edge");
+    assert!(lv.tip.is_some(), "a scroll that goes nowhere keeps the tip");
+    assert!(lv.hscroll(10, &lay));
+    assert_eq!(lv.tip, None);
+}

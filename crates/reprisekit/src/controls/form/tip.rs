@@ -1,10 +1,11 @@
 //! The tip an ellipsized label, a list box row or a drop-down list's picked value cut short shows
-//! of its whole text, and the tip a list box row has of its own.
+//! of its whole text, the tip a list box row has of its own, and the tip a list view offers for
+//! a cut cell ([`OfferedTip`]).
 
 use super::item::Item;
 use super::{Control, Event, Form};
 use crate::controls::listbox;
-use crate::raster::Rect;
+use crate::raster::{Rect, ReportedTip};
 
 /// What a tip shows: an item's label, or a row of a list box item.
 pub(super) type TipOn = (usize, Option<usize>);
@@ -25,6 +26,41 @@ impl LabelTip {
 
 /// The blinks an ellipsized label's tip stays up for (about 5 s at the host's 530 ms blink).
 pub(super) const TIP_TICKS: u8 = 10;
+
+/// A tip a drawing offered ([`Canvas::offer_tip`](crate::raster::Canvas::offer_tip)) and the
+/// caret blinks it has stayed on offer: it shows as an ellipsized label's does, from the next
+/// blink on, for [`TIP_TICKS`] blinks. The host keeps it between frames.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OfferedTip {
+    tip: ReportedTip,
+    ticks: u8,
+}
+
+impl OfferedTip {
+    /// The offer a frame made, after `was`: the same tip keeps its count, another starts again.
+    pub fn follow(was: Option<OfferedTip>, offered: Option<ReportedTip>) -> Option<OfferedTip> {
+        let tip = offered?;
+        let ticks = was.filter(|w| w.tip == tip).map_or(0, |w| w.ticks);
+        Some(OfferedTip { tip, ticks })
+    }
+
+    /// One caret blink went by. Whether the tip came or went.
+    pub fn tick(&mut self) -> bool {
+        let before = self.shown().is_some();
+        self.ticks = self.ticks.saturating_add(1);
+        before != self.shown().is_some()
+    }
+
+    /// The tip is still to come or up: the host keeps counting blinks.
+    pub fn waiting(&self) -> bool {
+        self.ticks <= TIP_TICKS
+    }
+
+    /// The tip, while it is up.
+    pub fn shown(&self) -> Option<&ReportedTip> {
+        (1..=TIP_TICKS).contains(&self.ticks).then_some(&self.tip)
+    }
+}
 
 impl Form {
     /// The label or drop-down list, else the check box or radio, else the live list box row under

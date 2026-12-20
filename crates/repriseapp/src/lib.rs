@@ -298,6 +298,8 @@ struct Slot {
     tip: Option<reprisekit::raster::Rect>,
     /// A form in the window waits to show a label tip, which counts caret blinks.
     tip_waits: bool,
+    /// The tip a list view's cut cell offered on the last frame, which counts caret blinks too.
+    offered: Option<reprisekit::controls::form::OfferedTip>,
     /// The [`Extended::reopen`] argument last sent for it.
     reopen: Option<String>,
     /// The [`Extended::bare_caption`] last asked for it.
@@ -310,7 +312,8 @@ impl Slot {
     /// Whether the window takes caret blinks while `focus` holds the keyboard
     /// ([`deliver::takes_blinks`]).
     fn blinks(&self, focus: Option<WinId>) -> bool {
-        deliver::takes_blinks(self.id, self.spot.is_some(), self.tip_waits, focus)
+        let offer = self.offered.as_ref().is_some_and(|o| o.waiting());
+        deliver::takes_blinks(self.id, self.spot.is_some(), self.tip_waits || offer, focus)
     }
 
     fn fit(&self) -> sizing::Fit {

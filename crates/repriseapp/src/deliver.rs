@@ -127,6 +127,7 @@ impl Host {
             return;
         }
         let blink = ev == Event::Blink;
+        let left = matches!(ev, Event::Pointer(crate::PointerInput::Leave));
         if self.edit_menu_event(win, &ev) {
             return;
         }
@@ -181,6 +182,12 @@ impl Host {
         if let Some(s) = self.slot_mut(win) {
             // A program answers a blink by ticking its forms itself, past this note.
             s.tip_waits = tip || (blink && s.tip_waits);
+            if blink && let Some(o) = s.offered.as_mut().filter(|o| o.waiting()) {
+                reply.redraw |= o.tick();
+            }
+            if left && let Some(o) = s.offered.take() {
+                reply.redraw |= o.shown().is_some();
+            }
         }
         self.arm_blink();
         if !blink {
@@ -633,10 +640,17 @@ pub(crate) fn input_blocked(ev: &Event, modal: Option<WinId>, win: WinId, flyout
     gated && !flyout && modal.is_some_and(|m| m != win)
 }
 
-/// The keyboard's window, else the pointer's (a hover tip ticks on the blink), else none; the
-/// host sends the blink only to a window that takes it ([`takes_blinks`]).
-pub(crate) fn blink_target(focus: Option<WinId>, pointer_in: Option<WinId>) -> Option<WinId> {
-    focus.or(pointer_in)
+/// The keyboard's window if it `blinks` ([`takes_blinks`]), else the pointer's (a hover tip
+/// ticks on the blink), else none.
+pub(crate) fn blink_target(
+    focus: Option<WinId>,
+    pointer_in: Option<WinId>,
+    blinks: impl Fn(WinId) -> bool,
+) -> Option<WinId> {
+    [focus, pointer_in]
+        .into_iter()
+        .flatten()
+        .find(|&w| blinks(w))
 }
 
 /// Whether window `id` takes caret blinks: it holds the keyboard and its last frame drew a

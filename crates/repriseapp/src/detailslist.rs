@@ -243,11 +243,10 @@ impl<R: Rows + Default> List<R> {
         let lit = (self.view.bars.motion(over) && ctx.styled())
             | (self.view.header.motion(column) && (held || ctx.styled()));
         if !self.view.thumb.holding() {
-            let row = !held && item::boxed(&ctx.theme.paint()) && {
-                let lay = self.layout(r, ctx);
-                self.view.hover(&lay, x, y)
-            };
-            return lit | row;
+            let lay = self.layout(r, ctx);
+            let row = !held && item::boxed(&ctx.theme.paint()) && self.view.hover(&lay, x, y);
+            let tip = (self.view).rest_at(&lay, x, y, &ctx.text, ctx.theme.fonts.size_px);
+            return lit | row | tip;
         }
         let lay = self.layout(r, ctx);
         let drag = listview::Input::Motion(x, y);
@@ -288,6 +287,7 @@ impl<R: Rows + Default> List<R> {
     pub fn leave(&mut self, ctx: &Ctx) -> bool {
         let moving = self.view.cancel_move();
         let row = self.view.unhover();
+        self.view.tip = None;
         ((self.view.bars.leave() | self.view.header.leave()) && ctx.styled()) || moving || row
     }
 

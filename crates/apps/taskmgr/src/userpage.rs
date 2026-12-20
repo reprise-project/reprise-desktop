@@ -141,7 +141,7 @@ impl TaskMgr {
         let at = keep.and_then(|id| rows.iter().position(|r| r.session.id == id));
         self.users.list.view.selection.set_only(at);
         let n = rows.len();
-        self.users.list.view.top = self.users.list.view.top.min(n.saturating_sub(1));
+        self.users.list.view.clamp_top(n.saturating_sub(1));
     }
 
     pub(crate) fn sort_users(&mut self, col: usize) {

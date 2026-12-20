@@ -669,6 +669,8 @@ impl TaskMgr {
         t.apps.view.reorder = true;
         t.apps.view.full_row = true;
         t.procs.view.full_row = true;
+        // A process row's command line tip stands in for its cut cells'.
+        t.procs.view.cell_tips = false;
         t.set_menus();
         t
     }

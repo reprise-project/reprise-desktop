@@ -77,10 +77,9 @@ impl<R: Rows> ListView<R> {
                     return Some(moved(self.columns.get(i).map(|c| c.width) != before));
                 }
                 if let Some(grab) = self.thumb.grab(Axis::Horizontal) {
-                    let left = self.left_at(lay, x, grab);
-                    let changed = left != self.left_in(lay);
-                    self.left = left;
-                    return Some(moved(changed));
+                    let from = self.left_in(lay);
+                    self.left = self.left_at(lay, x, grab);
+                    return Some(moved(self.columns_moved(from)));
                 }
                 let grab = self.thumb.grab(Axis::Vertical)?;
                 let top = self.top_at(lay, y, grab);
