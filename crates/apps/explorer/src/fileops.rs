@@ -348,6 +348,23 @@ pub(crate) fn file_label(path: &Path) -> String {
         .unwrap_or_else(|| path.display().to_string())
 }
 
+/// Why a paste of bin `items` into `dir` is refused: `dir` lies in a trash, or an item is in a
+/// drive's trash and `dir` is off that drive. Reads the disk.
+fn bin_paste_refused(items: &[BinItem], dir: &Path) -> Option<String> {
+    let shown = |p: &Path| reprisefs::trash::trashed(p).map_or_else(|_| file_label(p), |t| t.name);
+    if reprisefs::trash::within_bin(dir) {
+        let name = shown(&items.first()?.path);
+        return Some(tr!("fileops-bin-paste-into-bin", name = name));
+    }
+    let off_drive = (items.iter()).find(|it| {
+        reprisefs::trash::entry_drive(&it.path).is_some_and(|top| !dir.starts_with(top))
+    })?;
+    Some(tr!(
+        "fileops-bin-paste-off-drive",
+        name = shown(&off_drive.path)
+    ))
+}
+
 /// The title of a delete's error boxes.
 pub(crate) fn delete_title() -> String {
     tr!("fileops-delete-title-error-deleting-file-or-folder")
@@ -701,19 +718,6 @@ impl Explorer {
         read: Option<CutId>,
         ctx: &mut Ctx,
     ) -> Reply {
-        let title = tr!("removing-poll-removal-error-restoring-file-or-folder");
-        let shown =
-            |p: &Path| reprisefs::trash::trashed(p).map_or_else(|_| file_label(p), |t| t.name);
-        if reprisefs::trash::within_bin(&dir) {
-            let text = tr!("fileops-bin-paste-into-bin", name = shown(&paths[0]));
-            return self.message_box(&title, text, ctx);
-        }
-        let off_drive = (paths.iter())
-            .find(|p| reprisefs::trash::entry_drive(p).is_some_and(|top| !dir.starts_with(top)));
-        if let Some(p) = off_drive {
-            let text = tr!("fileops-bin-paste-off-drive", name = shown(p));
-            return self.message_box(&title, text, ctx);
-        }
         if !repriseapp::clipboard_files_offered_here() {
             self.bin_cut.clear();
         }
@@ -1999,7 +2003,8 @@ impl Explorer {
     }
 
     /// [`Explorer::restore_items`] into folder `into` instead of where each came from: a paste of
-    /// items cut in the Recycle Bin as `read`, the records it lacks read here.
+    /// items cut in the Recycle Bin as `read`, the records it lacks read here. A paste
+    /// [`bin_paste_refused`] is told in a box. The check and the record reads run off the loop.
     fn restore_into(
         &mut self,
         mut items: Vec<BinItem>,
@@ -2013,7 +2018,10 @@ impl Explorer {
         let after_close = self.closing;
         let to_dir = into.clone();
         let work = move |_: &Gate| {
-            if to_dir.is_some() {
+            if let Some(dir) = &to_dir {
+                if let Some(refused) = bin_paste_refused(&items, dir) {
+                    return Err(refused);
+                }
                 for it in items.iter_mut().filter(|it| it.record.is_none()) {
                     it.record = reprisefs::trash::trashed(&it.path).ok();
                 }
@@ -2032,14 +2040,18 @@ impl Explorer {
             let clashes = replace::restore_clashes(
                 (items.iter().zip(&to)).map(|(it, to)| (it.path.as_path(), to.as_deref())),
             );
-            (items, to, clashes)
+            Ok((items, to, clashes))
         };
         let title = tr!("removing-poll-removal-error-restoring-file-or-folder");
         self.act(
             ctx,
-            Action::reads(title),
+            Action::reads(title.clone()),
             work,
-            move |ex, (items, to, clashes), ctx| {
+            move |ex, done, ctx| {
+                let (items, to, clashes) = match done {
+                    Ok(done) => done,
+                    Err(text) => return ex.message_box(&title, text, ctx),
+                };
                 if clashes.iter().all(Option::is_none) {
                     let items = items.into_iter().map(|it| (it, None)).collect();
                     let restore =
