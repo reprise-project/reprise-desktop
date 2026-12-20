@@ -1,6 +1,6 @@
 //! A text-login Reprise takes the user manager back once the Reprise session it gave way to ends.
 
-use std::os::fd::OwnedFd;
+use std::os::fd::{AsFd, OwnedFd};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::thread::JoinHandle;
@@ -133,7 +133,7 @@ pub fn take_back(
 enum Msg {
     /// logind removed a session or changed hands, or the session given way to exited.
     Ended,
-    /// The compositor of another of the user's Reprise sessions took or holds the tray's name.
+    /// Another Reprise compositor of the user took or holds the tray's name.
     Holder {
         pidfd: OwnedFd,
         holder: Holder,
@@ -141,11 +141,11 @@ enum Msg {
     Done(Outcome),
 }
 
-/// Another Reprise session whose compositor holds the tray's name.
+/// Another Reprise compositor of the user that holds the tray's name.
 #[derive(Clone, Debug, Default)]
 struct Holder {
     displays: Vec<String>,
-    /// Its logind session.
+    /// Its logind session; None for a run outside every session.
     session: Option<String>,
 }
 
@@ -463,34 +463,54 @@ async fn holders(
             let dbus = dbus.clone();
             async move {
                 let name = zbus::names::BusName::try_from(owner.as_str()).ok()?;
-                holder_of(dbus.get_connection_unix_process_id(name).await.ok()?)
+                let (pid, pidfd) = owner_process(&dbus, name).await?;
+                let own = crate::spawn::Own::read();
+                let proc = Path::new("/proc");
+                let p = crate::spawn::Proc::read(proc, pid, pidfd.as_fd(), &own)?;
+                let holder = holder_from(&p, &own)?;
+                Some(Msg::Holder { pidfd, holder })
             }
         })
         .boxed())
 }
 
-/// [`Msg::Holder`] when `pid` is this compositor's program in another of the user's sessions.
-fn holder_of(pid: u32) -> Option<Msg> {
-    let pid = i32::try_from(pid).ok()?;
-    // Before the reads, so they are of the process the pidfd watches.
-    let pidfd = crate::hang::process_pidfd(pid).ok()?;
-    let read = |f: &str| std::fs::read_to_string(format!("/proc/{pid}/{f}")).ok();
-    (read("comm")? == std::fs::read_to_string("/proc/self/comm").ok()?).then_some(())?;
-    let cgroup = read("cgroup")?;
-    let own = reprisebus::logind::own_cgroup();
-    let session = reprisebus::logind::session_of_cgroup(&cgroup)?;
-    (Some(session) != reprisebus::logind::session_of_cgroup(&own)).then_some(())?;
-    let runtime = std::env::var_os("XDG_RUNTIME_DIR")?;
-    let links = std::fs::read_dir(format!("/proc/{pid}/fd"))
-        .ok()?
-        .flatten()
-        .filter_map(|e| std::fs::read_link(e.path()).ok());
-    let displays = displays_held(links, Path::new(&runtime));
-    let session = Some(session.to_string());
-    Some(Msg::Holder {
-        pidfd,
-        holder: Holder { displays, session },
-    })
+/// The pid and a pidfd of the process behind connection `name`: the bus's `ProcessFD`, else (an
+/// older dbus-daemon) a pidfd opened for its pid, which a pid reused meanwhile fools.
+async fn owner_process(
+    dbus: &zbus::fdo::DBusProxy<'_>,
+    name: zbus::names::BusName<'_>,
+) -> Option<(u32, OwnedFd)> {
+    let creds = dbus.get_connection_credentials(name.clone()).await.ok();
+    if let Some(fd) = creds.as_ref().and_then(|c| c.process_fd()) {
+        let pid = reprisebus::pidfd::pid_of(fd).ok()??;
+        return Some((pid, fd.as_fd().try_clone_to_owned().ok()?));
+    }
+    let pid = match creds.and_then(|c| c.process_id()) {
+        Some(pid) => pid,
+        None => dbus.get_connection_unix_process_id(name).await.ok()?,
+    };
+    Some((
+        pid,
+        crate::hang::process_pidfd(i32::try_from(pid).ok()?).ok()?,
+    ))
+}
+
+/// The tray's holder when `p` is this compositor's program in another of the user's sessions, or
+/// outside every session ([`crate::spawn::unscoped_reprise`]); `own` is this compositor.
+fn holder_from(p: &crate::spawn::Proc, own: &crate::spawn::Own) -> Option<Holder> {
+    let session = match reprisebus::logind::session_of_cgroup(&p.cgroup) {
+        Some(s) => {
+            let other = p.comm == own.comm && Some(s) != own.session.as_deref();
+            Some(other.then(|| s.to_string())?)
+        }
+        None => {
+            crate::spawn::unscoped_reprise(p, own).then_some(())?;
+            None
+        }
+    };
+    let runtime = own.runtime.as_deref()?;
+    let displays = displays_held(p.open.iter().map(|o| o.path.clone()), runtime);
+    Some(Holder { displays, session })
 }
 
 /// The Wayland displays whose lock files are among `open` (a process's open files), named as
@@ -851,6 +871,54 @@ mod tests {
                 "/run/user/1000/sub/x"
             ]
         );
+    }
+
+    #[test]
+    fn the_tray_holder_is_another_sessions_compositor_or_a_run_outside_every_session() {
+        use crate::spawn::{Open, Own, Proc};
+        let own = Own {
+            pid: 1,
+            comm: "reprise\n".into(),
+            uid: 1000,
+            session: Some("3".into()),
+            launches: Some("3".into()),
+            runtime: Some("/run/user/1000".into()),
+            locks: vec![(40, 2)],
+            started: None,
+        };
+        let holder = |cgroup: &str| Proc {
+            pid: 2,
+            comm: "reprise\n".into(),
+            uid: 1000,
+            cgroup: format!("0::/user.slice/user-1000.slice/{cgroup}\n"),
+            stat: "2 (reprise) S 9999 2 2 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 77 0".into(),
+            open: vec![Open {
+                path: "/run/user/1000/wayland-2.lock".into(),
+                id: Some((40, 2)),
+            }],
+        };
+        let of = |p: Proc| holder_from(&p, &own).map(|h| (h.displays, h.session));
+        let displays = vec!["wayland-2".to_string()];
+        assert_eq!(
+            of(holder("session-5.scope")),
+            Some((displays.clone(), Some("5".into())))
+        );
+        assert_eq!(of(holder("session-3.scope")), None, "this session");
+        let unit = "user@1000.service/app.slice/reprise-headless.service";
+        assert_eq!(of(holder(unit)), Some((displays, None)));
+        let private = Proc {
+            open: vec![Open {
+                path: "/run/user/1000/wayland-2.lock".into(),
+                id: Some((41, 2)),
+            }],
+            ..holder(unit)
+        };
+        assert_eq!(of(private), None, "a private copy of the lock's path");
+        let renamed = Proc {
+            comm: "reprise-portal\n".into(),
+            ..holder("session-5.scope")
+        };
+        assert_eq!(of(renamed), None, "another program");
     }
 
     #[test]
