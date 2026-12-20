@@ -1033,15 +1033,15 @@ fn keep(state: &mut State, slot: Slot) {
     }
 }
 
-/// The scale `w` is captured at: its output's, where its frame's centre
-/// lies.
+/// The output under `w`'s frame's centre, which its captures take their scale and glass from.
+fn window_output(state: &State, w: WindowId) -> Option<smithay::output::Output> {
+    let r = state.win(w).map(crate::window::Window::frame_rect)?;
+    state.output_at((r.x + r.width / 2) as f64, (r.y + r.height / 2) as f64)
+}
+
+/// The scale `w` is captured at: its [`window_output`]'s.
 fn window_scale(state: &State, w: WindowId) -> f64 {
-    let Some(r) = state.win(w).map(crate::window::Window::frame_rect) else {
-        return 1.0;
-    };
-    state
-        .output_at((r.x + r.width / 2) as f64, (r.y + r.height / 2) as f64)
-        .map_or(1.0, |o| o.current_scale().fractional_scale())
+    window_output(state, w).map_or(1.0, |o| o.current_scale().fractional_scale())
 }
 
 /// `w`'s frame as it shows, without a shadow its client draws inside it: what a framed capture
@@ -1111,16 +1111,15 @@ fn render_window(state: &mut State, w: WindowId, target: Target<'_>) -> Result<D
 
 /// Render `w`'s scene tree over its [`frame_shown`], as the screen draws it alone with the glass
 /// opaque: frame, client and popups, the shadow left out and the frame's round corners clear.
-/// Blank under its side's lock, as [`render_window`].
+/// Blank under its side's lock, as [`render_window`], and with no output to draw its glass for.
 fn render_framed(state: &mut State, w: WindowId, target: Target<'_>) -> Result<Drawn, String> {
     let size = window_size(state, w, true).ok_or("the window is not mapped")?;
     let scale = window_scale(state, w);
     let locked = state.window_locked(w);
+    let output = window_output(state, w).or_else(|| state.scene.outputs().first().cloned());
     let win = state.win(w).ok_or("the window is gone")?;
     let (tree, frame) = (win.tree, frame_shown(win));
     let shadow = win.shadow.map(reprisescene::NodeId::from);
-    let centre = (frame.x + frame.width / 2, frame.y + frame.height / 2);
-    let output = state.output_at(centre.0 as f64, centre.1 as f64);
     let State {
         backend,
         captures,
@@ -1131,22 +1130,18 @@ fn render_framed(state: &mut State, w: WindowId, target: Target<'_>) -> Result<D
     } = state;
     let (renderer, readbacks) = capture_renderer(backend, captures)?;
     crate::gpufence::ready(renderer)?;
-    let elements: Vec<OutputElement> = if locked {
-        Vec::new()
-    } else {
+    let elements: Vec<OutputElement> = if let Some(o) = output.filter(|_| !locked) {
         // Opaque glass: a blur of what lies behind would show what the window covers.
-        if let Some(o) = &output {
-            let settings = reprisekit::glass::Settings {
-                transparency: false,
-                ..config.glass
-            };
-            glass.begin(
-                o,
-                settings,
-                reprisefx::Quality::default(),
-                crate::glass::Hold::No,
-            );
-        }
+        let settings = reprisekit::glass::Settings {
+            transparency: false,
+            ..config.glass
+        };
+        glass.begin(
+            &o,
+            settings,
+            reprisefx::Quality::default(),
+            crate::glass::Hold::No,
+        );
         let view = reprisescene::View::new(
             Rectangle::new(
                 (frame.x, frame.y).into(),
@@ -1164,6 +1159,8 @@ fn render_framed(state: &mut State, w: WindowId, target: Target<'_>) -> Result<D
                 ))
             })
             .collect()
+    } else {
+        Vec::new()
     };
     let at = (size, scale, Transform::Normal);
     draw(
@@ -2105,7 +2102,8 @@ impl ImageCopyCaptureHandler for State {
         match shows {
             None => frame.fail(CaptureFailureReason::Stopped),
             Some(Shown::Output(o)) if changed => fill_ext(self, &o, session, frame),
-            // A framed capture is a screenshot's one frame: a frame redraw commits nothing.
+            // A framed source is for single frames: each frame request renders at once, with no
+            // wait for a commit.
             Some(Shown::Window(w)) if changed || framed(&session.source()) => {
                 fill_window(self, w, session, frame)
             }
