@@ -298,6 +298,60 @@ fn a_failed_restore_keeps_the_bin_item_cut() {
     assert_eq!(read(&letters.join("a.txt")), "a");
 }
 
+/// A `--put` move of a bin item, the desktop's paste of a bin cut, restores it under its own name
+/// and takes its record; one into the bin is refused and the item stays.
+#[test]
+fn a_put_move_of_a_bin_item_restores_it() {
+    use reprisefs::ops::DropOp;
+    let _guard = lock(&TRASH_ENV);
+    let home = tempfile::tempdir().expect("a temp dir");
+    let _data_home = DataHome::set(home.path());
+    let desk = home.path().join("Desktop");
+    std::fs::create_dir(&desk).expect("mkdir");
+    let mut ctx = test_ctx();
+    let files = [("a.txt", "old"), ("a.txt", "new")];
+    let (_, mut ex) = bin_under_new_files(home.path(), &files, &mut ctx);
+    let bin = home.path().join("Trash");
+    let numbered = bin.join("files/a.2.txt");
+    assert!(numbered.exists(), "the second sits in the bin numbered");
+
+    ex.put_paths(
+        DropOp::Move,
+        &[bin.join("files/a.txt")],
+        &bin.join("files"),
+        &mut ctx,
+    );
+    ex.finish_puts(&mut ctx);
+    let text = match ex.dialog() {
+        Some(Dialog::Message { text, .. }) => text.clone(),
+        _ => String::new(),
+    };
+    assert!(
+        text.contains("Cannot paste a.txt into a folder of the Recycle Bin"),
+        "{text:?}"
+    );
+    assert!(
+        bin.join("info/a.txt.trashinfo").exists(),
+        "it stays in the bin"
+    );
+
+    let mut ex = crate::tests::test_explorer(Place::Folder(desk.clone()), &mut ctx);
+    ex.put_paths(
+        DropOp::Move,
+        std::slice::from_ref(&numbered),
+        &desk,
+        &mut ctx,
+    );
+    ex.finish_puts(&mut ctx);
+    assert_eq!(read(&desk.join("a.txt")), "new");
+    assert!(!numbered.exists() && !desk.join("a.2.txt").exists());
+    assert!(
+        !bin.join("info/a.2.txt.trashinfo").exists(),
+        "no record stays behind"
+    );
+    assert_eq!(ex.undo, Some(reprisefs::undo::Label::Restore));
+}
+
 /// A drive's bin item pasted onto another drive, or a bin item pasted into a trash, is refused
 /// with a box naming it as the bin shows it, and stays in the bin.
 #[test]
