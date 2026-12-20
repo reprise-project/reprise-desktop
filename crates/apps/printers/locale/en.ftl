@@ -123,10 +123,6 @@ props-connection = Connection:
 props-examples-title = Examples:
 props-reading-settings = Reading the printer's settings...
 props-device-about = Documents print with these settings unless they ask for others.
-props-paper-size = &Paper size:
-props-two-sided = T&wo-sided:
-props-color = C&olor:
-props-quality = &Quality:
 props-not-offered = Not offered by this printer
 props-settings-unreadable = The settings could not be read. { $why }
 
@@ -221,18 +217,6 @@ device-network-driverless = network, no driver needed
 device-network = network
 device-local = connected to this computer
 device-label = { $name } ({ $how })
-paper-size = { $name } ({ $w } x { $h } { $unit })
-sides-off = Off
-sides-long-edge = Long edge (standard)
-sides-short-edge = Short edge (flip up)
-color-mono = Black and white
-color-color = Color
-color-auto = Automatic
-color-auto-mono = Automatic black and white
-color-process-mono = Black and white (process)
-quality-draft = Draft
-quality-normal = Normal
-quality-high = High
 
 ## Print queue
 # What a screen reader calls the list of a printer's documents.

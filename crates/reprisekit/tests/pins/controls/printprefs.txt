@@ -1,0 +1,24 @@
+Classic every choice 1 0873e8d05d49f57a
+Classic every choice 2 4c61146cbf53351c
+Classic two kinds 1 735f33c946248b43
+Classic two kinds 2 753f8611a1176c85
+Classic picked 1 231335246062e55e
+Classic picked 2 74e111089731c0a5
+Blue every choice 1 e6fae9f4d838af4f
+Blue every choice 2 dbf7215396248bf7
+Blue two kinds 1 93f0afffa1bd7d2e
+Blue two kinds 2 f89e7396b1720a95
+Blue picked 1 d2a704c78369f3d5
+Blue picked 2 00d4059ce666ace6
+Glass Light every choice 1 a3d510d59a210378
+Glass Light every choice 2 5d3c88583602a253
+Glass Light two kinds 1 eeba9ff539d4ed51
+Glass Light two kinds 2 0783a30204d80dff
+Glass Light picked 1 2c6b53505d7e2f30
+Glass Light picked 2 81505f5987e240f5
+Glass Dark every choice 1 1036e62f41c353ad
+Glass Dark every choice 2 1ce83d3da3752ef9
+Glass Dark two kinds 1 4d5b96955339b1db
+Glass Dark two kinds 2 439f1df211314934
+Glass Dark picked 1 52ab496f85943fc1
+Glass Dark picked 2 597005ad8fce9187

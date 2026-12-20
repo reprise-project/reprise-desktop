@@ -11,6 +11,7 @@ use super::http::{self, Server};
 use super::ipp::{self, JOB, PRINTER, Request, Value};
 use reprisebus::avahi::{self, IPP_TYPES, PRINTER_TYPES, Service};
 use reprisekit::controls::printdlg::{Dest, DestState};
+use reprisekit::controls::printprefs::{Kind, Options, Setting};
 use reprisekit::tr;
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
@@ -44,6 +45,18 @@ const QUEUE_ATTRS: [&str; 8] = [
     "printer-is-accepting-jobs",
     "printer-type",
     "device-uri",
+];
+
+/// The attributes [`options_of`] reads.
+pub const OPTION_ATTRS: [&str; 8] = [
+    "media-supported",
+    "media-default",
+    "sides-supported",
+    "sides-default",
+    "print-color-mode-supported",
+    "print-color-mode-default",
+    "print-quality-supported",
+    "print-quality-default",
 ];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -204,7 +217,7 @@ impl Queues {
             name: name.clone(),
             info,
             location: s.get("note").unwrap_or_default().into(),
-            state: DestState::Ready,
+            ..Default::default()
         });
         self.taken.push(name.to_lowercase());
         let printer = Driverless {
@@ -233,6 +246,8 @@ pub struct Job {
     pub copies: u32,
     /// The paper as a PWG media name (`iso_a4_210x297mm`).
     pub media: String,
+    /// The two-sided, colour and quality choices made for this job alone.
+    pub asks: Vec<(Kind, String)>,
 }
 
 /// Send `req` with `data` after it, each read or write allowed `timeout`; an IPP error status
@@ -294,7 +309,7 @@ pub fn ipp_name(s: &str) -> String {
 /// The printers cupsd has, classes left out, and the default: the user's own lpoptions
 /// default when cupsd has that queue, else cupsd's.
 pub fn queues(server: &Server, user: &str) -> Result<Queues, Error> {
-    let list = Request::new(CUPS_GET_PRINTERS).requested(&QUEUE_ATTRS);
+    let list = Request::new(CUPS_GET_PRINTERS).requested(&[QUEUE_ATTRS, OPTION_ATTRS].concat());
     let resp = match call(server, user, "/", list, &[], LIST_TIMEOUT) {
         Ok(r) => r,
         Err(
@@ -479,21 +494,54 @@ fn dest(g: &ipp::Group) -> Dest {
             Some(5) => DestState::Stopped(message),
             _ => DestState::Ready,
         },
+        options: options_of(g),
+    }
+}
+
+/// The IPP attribute a job sets choice `k` with; the printer reports it as `-supported` and
+/// `-default`.
+pub fn ipp_attr(k: Kind) -> &'static str {
+    match k {
+        Kind::Media => "media",
+        Kind::Sides => "sides",
+        Kind::Color => "print-color-mode",
+        Kind::Quality => "print-quality",
+    }
+}
+
+/// A queue's choices from its [`OPTION_ATTRS`].
+pub fn options_of(g: &ipp::Group) -> Options {
+    let setting = |k: Kind| {
+        let text = |v: &Value| match v {
+            Value::Int(i) | Value::Enum(i) => Some(i.to_string()),
+            Value::Str(_, s) => Some(s.clone()),
+            _ => None,
+        };
+        let name = ipp_attr(k);
+        let default = format!("{name}-default");
+        Setting {
+            choices: (g.get(&format!("{name}-supported")).unwrap_or_default())
+                .iter()
+                .filter_map(text)
+                .collect(),
+            // cupsd lists a queue option before the PPD's default of the same name; the PPD's is
+            // the one print dialogs start on.
+            default: (g.attrs.iter().rfind(|a| a.name == default))
+                .and_then(|a| a.values.first())
+                .and_then(text),
+        }
+    };
+    Options {
+        media: setting(Kind::Media),
+        sides: setting(Kind::Sides),
+        color: setting(Kind::Color),
+        quality: setting(Kind::Quality),
     }
 }
 
 /// Send `job` to queue `queue`; the job id cupsd gave it.
 pub fn print(server: &Server, user: &str, queue: &str, mut job: Job) -> Result<i32, Error> {
-    let req = Request::new(PRINT_JOB)
-        .op_attr("printer-uri", Value::uri(&printer_uri(queue)))
-        .op_attr("job-name", Value::name(&ipp_name(&job.title)))
-        .op_attr("document-format", Value::mime("application/pdf"))
-        .add(
-            JOB,
-            "copies",
-            vec![Value::Int(job.copies.clamp(1, i32::MAX as u32) as i32)],
-        )
-        .add(JOB, "media", vec![Value::keyword(&job.media)]);
+    let req = print_request(queue, &job);
     let resource = format!("/printers/{}", escape(queue));
     let len = spooled(&mut job.pdf).map_err(|e| Error::Spool(e.to_string()))?;
     let r = call_read(
@@ -506,6 +554,30 @@ pub fn print(server: &Server, user: &str, queue: &str, mut job: Job) -> Result<i
         http::TIMEOUT,
     )?;
     Ok(r.first(JOB).and_then(|g| g.int("job-id")).unwrap_or(0))
+}
+
+fn print_request(queue: &str, job: &Job) -> Request {
+    let mut req = Request::new(PRINT_JOB)
+        .op_attr("printer-uri", Value::uri(&printer_uri(queue)))
+        .op_attr("job-name", Value::name(&ipp_name(&job.title)))
+        .op_attr("document-format", Value::mime("application/pdf"))
+        .add(
+            JOB,
+            "copies",
+            vec![Value::Int(job.copies.clamp(1, i32::MAX as u32) as i32)],
+        )
+        .add(JOB, "media", vec![Value::keyword(&job.media)]);
+    for (k, v) in &job.asks {
+        let value = match k {
+            Kind::Quality => match v.parse() {
+                Ok(n) => Value::Enum(n),
+                Err(_) => continue,
+            },
+            _ => Value::keyword(v),
+        };
+        req = req.add(JOB, ipp_attr(*k), vec![value]);
+    }
+    req
 }
 
 /// The length of `f`, rewound to be read from its start.
@@ -757,6 +829,51 @@ pub fn lpoptions_text() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The job attributes of a job asking `asks` on A4.
+    fn job_attrs(asks: Vec<(Kind, String)>) -> Vec<(String, Value)> {
+        let pdf = tempfile::tempfile().expect("a temporary file");
+        let job = Job {
+            title: "t".into(),
+            pdf,
+            copies: 2,
+            media: "iso_a4_210x297mm".into(),
+            asks,
+        };
+        let req = print_request("Laser", &job);
+        let g = req
+            .groups
+            .iter()
+            .find(|g| g.tag == JOB)
+            .expect("a job group");
+        (g.attrs.iter())
+            .map(|a| (a.name.clone(), a.values[0].clone()))
+            .collect()
+    }
+
+    #[test]
+    fn a_job_carries_the_documents_paper_and_only_the_choices_made_for_it() {
+        let plain = [
+            ("copies".to_string(), Value::Int(2)),
+            ("media".to_string(), Value::keyword("iso_a4_210x297mm")),
+        ];
+        assert_eq!(job_attrs(Vec::new()), plain);
+        let asks = vec![
+            (Kind::Sides, "two-sided-long-edge".to_string()),
+            (Kind::Color, "monochrome".to_string()),
+            (Kind::Quality, "5".to_string()),
+        ];
+        assert_eq!(
+            job_attrs(asks),
+            [
+                ("copies".to_string(), Value::Int(2)),
+                ("media".to_string(), Value::keyword("iso_a4_210x297mm")),
+                ("sides".to_string(), Value::keyword("two-sided-long-edge")),
+                ("print-color-mode".to_string(), Value::keyword("monochrome")),
+                ("print-quality".to_string(), Value::Enum(5)),
+            ]
+        );
+    }
 
     #[test]
     fn a_refusal_names_the_file_and_one_title_counts_several() {

@@ -1,7 +1,18 @@
 use super::*;
 use crate::controls::fingerprints::tests::{hash_form, looks};
 use crate::controls::form::Key;
+use crate::controls::printprefs::Setting;
 use crate::interfaces;
+
+fn sided() -> Options {
+    Options {
+        sides: Setting {
+            choices: vec!["one-sided".into(), "two-sided-long-edge".into()],
+            default: Some("one-sided".into()),
+        },
+        ..Default::default()
+    }
+}
 
 fn dests() -> Dests {
     let mut d = Dests::new(Dest {
@@ -9,12 +20,14 @@ fn dests() -> Dests {
         info: "Office laser".into(),
         location: "Second floor".into(),
         state: DestState::Ready,
+        options: sided(),
     });
     d.push(Dest {
         name: "PDF".into(),
         info: "Virtual PDF Printer".into(),
         location: String::new(),
         state: DestState::Stopped("Out of paper".into()),
+        ..Default::default()
     });
     d
 }
@@ -89,6 +102,26 @@ fn the_rows_under_the_name_follow_the_printer_picked() {
     follow(&mut f, &d);
     assert_eq!(label(&f, STATUS), "Paused: Out of paper");
     assert_eq!(label(&f, COMMENT), "Virtual PDF Printer");
+}
+
+fn enabled(f: &Form, id: &str) -> bool {
+    matches!(
+        f.item(id).map(|i| &i.control),
+        Some(Control::Button { enabled: true, .. })
+    )
+}
+
+#[test]
+fn preferences_lights_for_a_printer_that_reports_a_choice() {
+    let d = dests();
+    let mut f = form(Some(&d), 0, 3);
+    assert!(enabled(&f, PREFS), "Laser reports two-sided");
+    f.set_combo(PRINTER, 1);
+    follow(&mut f, &d);
+    assert!(!enabled(&f, PREFS), "PDF reports none");
+    assert!(!enabled(&form(None, 0, 1), PREFS), "greyed while looking");
+    let pdf = pdf_alone(NoDest::NotRunning);
+    assert!(!enabled(&form(Some(&pdf), 0, 3), PREFS), "Save as PDF");
 }
 
 #[test]

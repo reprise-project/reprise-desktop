@@ -4,7 +4,7 @@ use reprisekit::classic::frame::{CaptionButton, Chrome, FrameGeometry, FrameStat
 use reprisekit::controls::form::{self};
 use reprisekit::controls::{
     aboutbox, columnpick, endsession, favorites, filedlg, fontdlg, importsheet, installsheet,
-    locationprompt, namebox, pagesetup, powerbox, printdlg, printpreview, shellview,
+    locationprompt, namebox, pagesetup, powerbox, printdlg, printprefs, printpreview, shellview,
 };
 use reprisekit::interface::Interface;
 use reprisekit::look;
@@ -1241,8 +1241,8 @@ pub fn render_font_dialog(with_blue: bool, scale: i32) -> Canvas {
     c
 }
 
-/// Page Setup on Letter landscape with a header and footer over Print with two printers, at `scale`; Classic then Blue and
-/// Glass.
+/// Page Setup on Letter landscape with a header and footer over Print with two printers and
+/// Printing Preferences picking two-sided, at `scale`; Classic then Blue and Glass.
 pub fn render_print_dialogs(with_blue: bool, scale: i32) -> Canvas {
     let mut themes = vec![cued(interfaces::classic())];
     if with_blue {
@@ -1255,11 +1255,26 @@ pub fn render_print_dialogs(with_blue: bool, scale: i32) -> Canvas {
         footer: "Page &p".into(),
         ..pagesetup::PageSetup::on(&pagesetup::PAPERS[0])
     };
+    let setting = |choices: &[&str]| printprefs::Setting {
+        choices: choices.iter().map(|c| c.to_string()).collect(),
+        default: choices.first().map(|c| c.to_string()),
+    };
+    let options = printprefs::Options {
+        media: setting(&["na_letter_8.5x11in", "iso_a4_210x297mm"]),
+        sides: setting(&["one-sided", "two-sided-long-edge", "two-sided-short-edge"]),
+        color: setting(&["color", "monochrome"]),
+        quality: setting(&["3", "4", "5"]),
+    };
+    let mut prefs = printprefs::Prefs::new(options.clone());
+    let mut picked = prefs.form();
+    picked.set_combo(printprefs::SIDES, 1);
+    prefs.ok(&picked);
     let mut dests = printdlg::Dests::new(printdlg::Dest {
         name: "Laser".into(),
         info: "Office laser".into(),
         location: "Second floor".into(),
         state: printdlg::DestState::Ready,
+        options: options.clone(),
     });
     dests.push(printdlg::Dest {
         name: "PDF".into(),
@@ -1269,10 +1284,11 @@ pub fn render_print_dialogs(with_blue: bool, scale: i32) -> Canvas {
     let (sw, sh) = pagesetup::CLIENT;
     let (sw, sh) = (sw * scale, sh * scale);
     let (pw, ph) = (printdlg::CLIENT.0 * scale, printdlg::CLIENT.1 * scale);
-    let col = sw.max(pw) + 10;
+    let (fw, fh) = (printprefs::CLIENT.0 * scale, printprefs::CLIENT.1 * scale);
+    let col = sw.max(pw).max(fw) + 10;
     let mut c = Canvas::new(
         (themes.len() as i32 * col + 10) as u32,
-        (sh + ph + 30) as u32,
+        (sh + ph + fh + 40) as u32,
     );
     c.fill_rect(c.bounds(), Color::rgb(58, 110, 165));
     for (i, theme) in themes.iter().enumerate() {
@@ -1295,6 +1311,10 @@ pub fn render_print_dialogs(with_blue: bool, scale: i32) -> Canvas {
         let f = printdlg::form(Some(&dests), 0, 4);
         form::draw(&mut print_c, &text, &p, &f, true, px);
         c.blit_canvas(10 + i as i32 * col, sh + 20, &print_c);
+        let mut prefs_c = Canvas::new(fw as u32, fh as u32);
+        prefs_c.fill_rect(prefs_c.bounds(), p.cs.button_face);
+        form::draw(&mut prefs_c, &text, &p, &prefs.form(), true, px);
+        c.blit_canvas(10 + i as i32 * col, sh + ph + 30, &prefs_c);
     }
     c
 }

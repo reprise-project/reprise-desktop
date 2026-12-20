@@ -1,8 +1,10 @@
 //! The Print dialog: the printer, which pages and how many copies. The host lists the printers
-//! ([`Dest`]); [`follow`] keeps the Status, Where and Comment rows on the one picked.
+//! ([`Dest`]); [`follow`] keeps the Status, Where and Comment rows and Preferences... on the one
+//! picked. Preferences... opens [`printprefs`](crate::controls::printprefs) for the job.
 
 use crate::classic::widgets::{BUTTON_H, BUTTON_W};
 use crate::controls::form::{Control, Form, Item};
+use crate::controls::printprefs::Options;
 use crate::controls::updown::{self, UpDown};
 use crate::raster::Rect;
 use crate::text::DialogFont;
@@ -19,13 +21,15 @@ pub enum DestState {
     Refusing,
 }
 
-/// A printer the dialog offers: its queue name, description and location.
+/// A printer the dialog offers: its queue name, description and location, and the choices a job
+/// may make on it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Dest {
     pub name: String,
     pub info: String,
     pub location: String,
     pub state: DestState,
+    pub options: Options,
 }
 
 impl Dest {
@@ -121,6 +125,8 @@ pub const TO: &str = "to";
 pub const COPIES: &str = "copies";
 /// Opens the Printers folder, where printers are added.
 pub const PRINTERS: &str = "printers";
+/// Opens Printing Preferences, greyed for a printer that reports no choice.
+pub const PREFS: &str = "prefs";
 pub const PRINT: &str = "print";
 pub const CANCEL: &str = "cancel";
 
@@ -132,6 +138,8 @@ const COPIES_GROUP: Rect = Rect::new(252, 128, CLIENT.0 - 252 - PAD, 92);
 const LABEL_X: i32 = 20;
 const VALUE_X: i32 = 84;
 const VALUE_W: i32 = CLIENT.0 - VALUE_X - 20;
+const PREFS_W: i32 = 88;
+const NAME_W: i32 = VALUE_W - PREFS_W - 6;
 const PAGE_W: i32 = 40;
 const EDIT_H: i32 = 20;
 const PRINTER_ROWS: usize = 6;
@@ -149,7 +157,7 @@ pub fn form(dests: Option<&Dests>, at: usize, pages: u32) -> Form {
     };
     let live = dests.is_some();
     let names: Vec<&str> = names.iter().map(String::as_str).collect();
-    let mut printer = Item::combo(PRINTER, VALUE_X, 26, VALUE_W, &names, PRINTER_ROWS);
+    let mut printer = Item::combo(PRINTER, VALUE_X, 26, NAME_W, &names, PRINTER_ROWS);
     if let Control::Combo(c) = &mut printer.control {
         c.selected = at.min(names.len() - 1);
         c.enabled = live;
@@ -166,6 +174,13 @@ pub fn form(dests: Option<&Dests>, at: usize, pages: u32) -> Form {
         Item::group("printergroup", PRINTER_GROUP, &tr!("printdlg-printer")),
         row("namelabel", 30, tr!("printdlg-name")),
         printer,
+        Item::button(
+            PREFS,
+            Rect::new(VALUE_X + VALUE_W - PREFS_W, 25, PREFS_W, BUTTON_H),
+            &tr!("printdlg-preferences"),
+            false,
+            false,
+        ),
         row("statuslabel", 58, tr!("printdlg-status")),
         value(STATUS, 58),
         row("wherelabel", 78, tr!("printdlg-where")),
@@ -230,13 +245,15 @@ pub fn form(dests: Option<&Dests>, at: usize, pages: u32) -> Form {
     f
 }
 
-/// Show the picked printer's status, location and description.
+/// Show the picked printer's status, location and description, and light Preferences... when it
+/// reports a choice.
 pub fn follow(f: &mut Form, dests: &[Dest]) {
     if let Some(d) = f.combo_selected(PRINTER).and_then(|i| dests.get(i)) {
         let (status, location, info) = (d.status(), d.location.clone(), d.info.clone());
         f.set_text(STATUS, &status);
         f.set_text(WHERE, &location);
         f.set_text(COMMENT, &info);
+        f.set_enabled(PREFS, d.options.offered());
     }
 }
 

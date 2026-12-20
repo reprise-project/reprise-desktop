@@ -89,6 +89,7 @@ pub mod placesbar;
 pub mod powerbox;
 pub mod printdlg;
 pub mod printpage;
+pub mod printprefs;
 pub mod printpreview;
 pub mod projector;
 pub mod propsheet;

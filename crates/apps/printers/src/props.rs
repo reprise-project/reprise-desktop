@@ -3,6 +3,7 @@
 
 use reprisekit::classic::widgets::LINE_H;
 use reprisekit::controls::form::{self, Control, Form, Item};
+use reprisekit::controls::printprefs::{COLOR, Kind, MEDIA, QUALITY, SIDES};
 use reprisekit::controls::propsheet::{self, PropSheet};
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::text::escape_mnemonic;
@@ -37,10 +38,6 @@ const NOSHARE: &str = "noshare";
 const SHARE: &str = "share";
 const URI: &str = "uri";
 const CONNECTION: &str = "connection";
-const MEDIA: &str = "media";
-const SIDES: &str = "sides";
-const COLOR: &str = "color";
-const QUALITY: &str = "quality";
 const READING: &str = "reading";
 
 const LABEL_X: i32 = 18;
@@ -235,16 +232,6 @@ fn ports() -> Form {
     ])
 }
 
-fn choices(s: &Setting, label: fn(&str) -> String) -> (Vec<String>, usize) {
-    let labels: Vec<String> = s.choices.iter().map(|k| label(k)).collect();
-    let at = s
-        .default
-        .as_ref()
-        .and_then(|d| s.choices.iter().position(|c| c == d))
-        .unwrap_or(0);
-    (labels, at)
-}
-
 fn device(o: Option<&Options>) -> Form {
     let Some(o) = o else {
         return Form::new(vec![Item::label_at(
@@ -262,28 +249,11 @@ fn device(o: Option<&Options>) -> Form {
         FULL_W,
         &tr!("props-device-about"),
     )];
-    let (paper, sided, color, quality) = (
-        tr!("props-paper-size"),
-        tr!("props-two-sided"),
-        tr!("props-color"),
-        tr!("props-quality"),
-    );
-    let rows: [SettingRow<'_>; 4] = [
-        ("media_label", &paper, MEDIA, &o.media, cups::media_label),
-        ("sides_label", &sided, SIDES, &o.sides, cups::sides_label),
-        ("color_label", &color, COLOR, &o.color, cups::color_label),
-        (
-            "quality_label",
-            &quality,
-            QUALITY,
-            &o.quality,
-            cups::quality_label,
-        ),
-    ];
-    for (i, (lid, label, id, setting, words)) in rows.into_iter().enumerate() {
-        let y = 92 + i as i32 * 34;
-        items.push(Item::label_at(lid, LABEL_X, y + 4, 80, label));
-        let (labels, at) = choices(setting, words);
+    let label_ids = ["media_label", "sides_label", "color_label", "quality_label"];
+    for (i, (k, lid)) in Kind::ALL.into_iter().zip(label_ids).enumerate() {
+        let (y, id) = (92 + i as i32 * 34, k.id());
+        items.push(Item::label_at(lid, LABEL_X, y + 4, 80, &k.caption()));
+        let (labels, at) = k.choices(o.get(k));
         if labels.is_empty() {
             items.push(
                 Item::label_at(id, VALUE_X, y + 4, VALUE_W, &tr!("props-not-offered"))
@@ -309,14 +279,6 @@ fn sync(first: bool, was: &str, now: &str, pending: &mut String, page: &mut Form
         set_edit(page, id, now);
     }
 }
-
-type SettingRow<'a> = (
-    &'static str,
-    &'a str,
-    &'static str,
-    &'a Setting,
-    fn(&str) -> String,
-);
 
 fn picked(form: &Form, id: &str, s: &Setting) -> Option<String> {
     let i = form.combo_selected(id)?;
