@@ -1609,6 +1609,27 @@ fn the_remote_sides_shutdown_options_list_disconnect_first() {
 }
 
 #[test]
+fn two_pinned_programs_of_one_name_show_their_ids() {
+    let config = crate::config::Config::parse("[appearance]\ninterface = \"blue\"\n").unwrap();
+    let mut h = crate::harness::Harness::with_config(config);
+    h.output("TEST-1", 1024, 768);
+    let mut apps = vec![
+        app("Image Viewer", "Graphics"),
+        app("Image Viewer", "Graphics"),
+    ];
+    apps[0].id = "reprise-imageviewer.desktop".parse().unwrap();
+    apps[1].id = "org.gnome.Loupe.desktop".parse().unwrap();
+    h.state.app_index = apps;
+    h.state.launches.pin(&h.state.app_index[1].id);
+    h.state.launches.pin(&h.state.app_index[0].id);
+    let bar = h.state.bars[0].tree;
+    h.state.toggle_start(bar);
+    let m = &h.state.start_panel.as_ref().expect("the menu opened").model;
+    let names: Vec<&str> = m.pinned.iter().map(|r| r.name.as_str()).collect();
+    assert_eq!(names, ["Image Viewer (org.gnome.Loupe)", "Image Viewer"]);
+}
+
+#[test]
 fn a_program_menu_acts_on_its_program_after_a_rescan_moves_it() {
     let mut h = crate::harness::Harness::new();
     h.state.app_index = vec![app("Zoom", "Network")];
