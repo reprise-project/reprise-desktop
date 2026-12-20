@@ -185,6 +185,7 @@ package() {
   install -Dm644 data/portal/org.freedesktop.impl.portal.desktop.reprise.service "$pkgdir/usr/share/dbus-1/services/org.freedesktop.impl.portal.desktop.reprise.service"
   install -Dm644 data/portal/reprise-portal.service "$pkgdir/usr/lib/systemd/user/reprise-portal.service"
   install -Dm644 data/systemd/reprise-session.target "$pkgdir/usr/lib/systemd/user/reprise-session.target"
+  install -Dm644 data/systemd/reprise-graphical.target "$pkgdir/usr/lib/systemd/user/reprise-graphical.target"
   install -Dm644 data/dbus-1/services/org.reprise.Explorer.FileManager1.service "$pkgdir/usr/share/dbus-1/services/org.reprise.Explorer.FileManager1.service"
   install -Dm644 data/systemd/reprise-file-manager.service "$pkgdir/usr/lib/systemd/user/reprise-file-manager.service"
   # Started with the session, so Reprise owns the name even beside another file manager's activation file.

@@ -30,13 +30,16 @@ pub enum Outcome {
     Publishes,
 }
 
-/// The Reprise sessions of the user a text login leaves the user manager to.
+/// The Reprise sessions of the user a session leaves the user manager to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GivesWay {
+    /// A login manager's: what a text login gives way to.
     LoginManager,
     /// A login manager's, or one logind opened before this one's: what a session that deferred
     /// at its start goes on deferring to.
     LoginManagerOrOlder,
+    /// A login manager's opened after this one: what a login manager's session gives way to.
+    NewerLoginManager,
 }
 
 /// What [`take_back`] reads and does.
@@ -397,6 +400,9 @@ fn took(state: &mut State, outcome: Outcome) {
         ),
     }
     state.env.defers_user_units = false;
+    if matches!(outcome, Outcome::Takes) {
+        crate::spawn::keep_graphical_session(&state.env);
+    }
 }
 
 /// Sends [`Msg::Ended`] for each session logind removes (once more up front if `defers`), and
