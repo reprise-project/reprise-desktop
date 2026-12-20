@@ -400,6 +400,44 @@ impl State {
         plan.frame = spot;
     }
 
+    /// Where `w`, opening at `at` with frame `size` on the output with box `output` and work area
+    /// `area`, goes: a frame larger than the area, held at its top left, steps down clear of the
+    /// other windows' caption buttons as spacing steps one ([`way::spaced`]).
+    pub(crate) fn opened_clear(
+        &self,
+        w: WindowId,
+        at: (i32, i32),
+        size: (i32, i32),
+        output: Rect,
+        area: Rect,
+    ) -> (i32, i32) {
+        let Some(win) = self.win(w) else {
+            return at;
+        };
+        if size.0 <= area.width && size.1 <= area.height {
+            return at;
+        }
+        let frame = Rect::new(at.0, at.1, size.0, size.1);
+        let bounds = way::Bounds {
+            room: Rect {
+                width: area.width.max(frame.right() - area.x),
+                ..area
+            },
+            screens: Vec::new(),
+            output,
+            left: (self.laid_now().iter())
+                .filter(|l| l.b != output && l.b.x < area.x)
+                .map(|l| l.b)
+                .collect(),
+        };
+        let step = self.config.theme.metrics.cascade_step;
+        let held = self.held_buttons(&[w]);
+        let r = way::spaced(frame, (false, true), &bounds, step, &held, |r| {
+            self.buttons(win, r)
+        });
+        (r.x, r.y)
+    }
+
     /// Where a frame goes for `way` on `now` (`cuts`: may a change of its room cut it).
     fn plan(
         &self,

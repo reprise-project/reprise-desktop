@@ -510,7 +510,8 @@ impl State {
                             Some(p) => cascade_from((p.x, p.y), s, area, &m),
                             None => cascade_position(0, area, &m),
                         };
-                        keep_inside(at, s, area)
+                        let b = self.layout_box(out.as_ref());
+                        self.opened_clear(w, keep_inside(at, s, area), s, b, area)
                     }
                 }
             }
@@ -530,7 +531,8 @@ impl State {
                     .filter(|x| x.mapped && !x.override_redirect)
                     .count()
                     .saturating_sub(1);
-                keep_inside(cascade_position(index, area, &m), total, area)
+                let at = keep_inside(cascade_position(index, area, &m), total, area);
+                self.opened_clear(w, at, total, self.layout_box(out.as_ref()), area)
             }
         };
         // An X11 client that placed itself away from the origin keeps that place unless a rule

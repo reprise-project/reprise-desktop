@@ -1929,3 +1929,61 @@ fn a_window_gathered_by_only_1_onto_a_taken_spot_stays_inside_the_work_area() {
     assert_eq!(frame(&h, t), area, "inside V-1's work area");
     assert_settled(&mut h, &mut c);
 }
+
+/// A window opened on V-2 at 150% whose client draws 1300x800 at least, larger than the work
+/// area.
+fn opened_large(h: &mut Harness, c: &mut TestClient) -> Toplevel {
+    let t = h.open_toplevel(c, "test.app", |t| t.set_min_size(1300, 800));
+    h.roundtrip(c);
+    h.resize_self(c, t, 1300, 800);
+    c.side.shells[t.shell].floor = (1300, 800);
+    h.roundtrip(c);
+    t
+}
+
+#[test]
+fn a_window_that_opened_larger_than_its_work_area_keeps_its_top_left_corner_at_a_scale_change() {
+    let (mut h, mut c) = glass_two();
+    reload(&mut h, &mut c, &v2_scale("1.5"));
+    h.pointer_to(2400.0, 300.0);
+    let t = opened_large(&mut h, &mut c);
+    let opened = frame(&h, t);
+    let area = h.state.usable_area(Some(&output(&h, "V-2")));
+    assert_eq!(
+        (opened.x, opened.y),
+        (area.x, area.y),
+        "opened at its top left"
+    );
+    reload(&mut h, &mut c, &v2_scale("2"));
+    let r = frame(&h, t);
+    let area = h.state.usable_area(Some(&output(&h, "V-2")));
+    assert!(r.width > area.width, "{r:?} is wider than {area:?}");
+    assert_eq!((r.x, r.y), (area.x, area.y), "its top-left corner stays");
+    reload(&mut h, &mut c, &v2_scale("1.5"));
+    assert_eq!(frame(&h, t), opened, "back where it opened");
+}
+
+#[test]
+fn two_windows_that_opened_larger_than_their_work_area_stay_a_step_apart_at_a_scale_change() {
+    let (mut h, mut c) = glass_two();
+    reload(&mut h, &mut c, &v2_scale("1.5"));
+    h.pointer_to(2400.0, 300.0);
+    let ts = [0, 1].map(|_| opened_large(&mut h, &mut c));
+    let step = h.state.config.theme.metrics.cascade_step;
+    let opened = ts.map(|t| frame(&h, t));
+    let area = h.state.usable_area(Some(&output(&h, "V-2")));
+    assert_eq!(
+        opened.map(|r| (r.x, r.y)),
+        [(area.x, area.y), (area.x, area.y + step)],
+        "the second opened a step down"
+    );
+    reload(&mut h, &mut c, &v2_scale("2"));
+    let area = h.state.usable_area(Some(&output(&h, "V-2")));
+    assert_eq!(
+        ts.map(|t| (frame(&h, t).x, frame(&h, t).y)),
+        [(area.x, area.y), (area.x, area.y + step)],
+        "each keeps its left edge on V-2, a step apart"
+    );
+    reload(&mut h, &mut c, &v2_scale("1.5"));
+    assert_eq!(ts.map(|t| frame(&h, t)), opened, "back where they opened");
+}
