@@ -789,6 +789,68 @@ fn on_two_screens_set_as_background_asks_for_every_screen_or_only_the_windows_sc
 }
 
 #[test]
+fn the_screens_set_as_background_gives_the_picture_are_read_when_the_box_is_answered() {
+    let dir = folder(&[("dunes.bmp", 4, 4)]);
+    let picture = dir.path().join("dunes.bmp");
+    let mut v = opened(picture.clone());
+    v.config = dir.path().join("config.toml");
+    let before = "[wallpaper]\nimage = \"/old.png\"\n\n[[outputs]]\nname = \"DP-1\"\nwallpaper = \"/a.png\"\n\n[[outputs]]\nname = \"HDMI-A-1\"\nwallpaper = \"/tv.png\"\n";
+    let ask = |v: &mut Viewer, ctx: &mut Ctx| {
+        ctx.screens = vec!["DP-1".into(), "Virtual-2".into()];
+        ctx.screen = Some("Virtual-2".into());
+        v.command(menu::title::FILE, menu::row::BACKGROUND, ctx);
+        v.questions.win().expect("the box asks first")
+    };
+    let answer = |v: &mut Viewer, ctx: &mut Ctx, win, tabs| {
+        for _ in 0..tabs {
+            v.event(win, key(keysym::TAB, Mods::default()), ctx);
+        }
+        v.event(win, key(keysym::RETURN, Mods::default()), ctx);
+        assert!(v.questions.is_empty());
+        let text = std::fs::read_to_string(&v.config).unwrap();
+        let cfg = repriseconf::config::Config::parse(&text).unwrap();
+        let own: Vec<_> = (cfg.wallpaper.outputs.iter())
+            .map(|o| (o.name.clone(), o.image.clone().unwrap()))
+            .collect();
+        (cfg.wallpaper.image.unwrap(), own)
+    };
+    let own = |name: &str, p: &Path| (name.to_string(), p.to_path_buf());
+    let tv = own("HDMI-A-1", Path::new("/tv.png"));
+    let mut ctx = test_ctx();
+
+    std::fs::write(&v.config, before).unwrap();
+    let win = ask(&mut v, &mut ctx);
+    ctx.screen = Some("DP-1".into());
+    assert_eq!(
+        answer(&mut v, &mut ctx, win, 1),
+        (
+            PathBuf::from("/old.png"),
+            vec![own("DP-1", &picture), tv.clone()]
+        ),
+        "This Screen is the screen the window moved to"
+    );
+
+    std::fs::write(&v.config, before).unwrap();
+    let win = ask(&mut v, &mut ctx);
+    ctx.screens = vec!["DP-1".into(), "HDMI-A-1".into()];
+    ctx.screen = None;
+    assert_eq!(
+        answer(&mut v, &mut ctx, win, 1),
+        (picture.clone(), vec![]),
+        "with the window on no screen, This Screen gives every connected screen the picture"
+    );
+
+    std::fs::write(&v.config, before).unwrap();
+    let win = ask(&mut v, &mut ctx);
+    ctx.screens = vec!["DP-1".into()];
+    assert_eq!(
+        answer(&mut v, &mut ctx, win, 0),
+        (picture.clone(), vec![tv]),
+        "All Screens is the screens connected at the answer"
+    );
+}
+
+#[test]
 fn a_format_the_desktop_cannot_show_greys_set_as_background() {
     let dir = tempfile::tempdir().unwrap();
     let p = dir.path().join("a.webp");

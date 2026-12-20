@@ -39,14 +39,9 @@ impl Viewer {
             .show_over(parent, &tr!("name"), text.into(), icon);
     }
 
-    /// Asks whether every screen in `screens` takes `path` as its background or only `screen`,
-    /// the window's; Enter keeps every screen.
-    pub(crate) fn ask_screens(
-        &mut self,
-        path: PathBuf,
-        screen: String,
-        screens: Vec<String>,
-    ) -> Reply {
+    /// Asks whether every screen takes `path` as its background or only the window's; Enter
+    /// keeps every screen.
+    pub(crate) fn ask_screens(&mut self, path: PathBuf) -> Reply {
         let fields = msgbox::Fields {
             text: tr!("background-which-screens"),
             icon: self.question_icon.clone(),
@@ -61,8 +56,7 @@ impl Viewer {
             max_w: 0,
         };
         let b = MsgBox::on_template(tr!("name"), Template::MessageBox, fields);
-        self.questions
-            .ask(b, save::Question::Background(path, screen, screens));
+        self.questions.ask(b, save::Question::Background(path));
         Reply::redraw_all()
     }
 
