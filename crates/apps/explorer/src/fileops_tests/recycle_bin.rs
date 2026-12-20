@@ -140,8 +140,8 @@ fn a_bin_item_cut_and_pasted_lands_in_the_folder_and_undo_bins_it_again() {
     assert_eq!(bin_bodies(home.path()), ["a"]);
 }
 
-/// A drive's bin item pasted onto another drive, or a bin item pasted into a trash's own folder of
-/// items, is refused with a box and stays in the bin.
+/// A drive's bin item pasted onto another drive, or a bin item pasted into a trash, is refused
+/// with a box naming it as the bin shows it, and stays in the bin.
 #[test]
 fn a_bin_item_pastes_only_onto_its_drive_and_never_into_a_bin() {
     use std::os::unix::fs::MetadataExt;
@@ -151,13 +151,14 @@ fn a_bin_item_pastes_only_onto_its_drive_and_never_into_a_bin() {
     let uid = std::fs::metadata(home.path()).expect("stat").uid();
     let bin = home.path().join(format!("drive/.Trash-{uid}"));
     let letters = home.path().join("Letters");
-    for d in [bin.join("files"), bin.join("info"), letters.clone()] {
+    let trashed_folder = bin.join("files/folder/sub");
+    for d in [trashed_folder.clone(), bin.join("info"), letters.clone()] {
         std::fs::create_dir_all(&d).expect("mkdir");
     }
-    let item = bin.join("files/x.txt");
+    let item = bin.join("files/x.2.txt");
     std::fs::write(&item, "x").expect("write");
     let record = "[Trash Info]\nPath=x.txt\nDeletionDate=2026-12-19T10:00:00\n";
-    std::fs::write(bin.join("info/x.txt.trashinfo"), record).expect("write");
+    std::fs::write(bin.join("info/x.2.txt.trashinfo"), record).expect("write");
     let mut ctx = test_ctx();
     let refused = |dir: &Path, ctx: &mut Ctx| {
         let mut ex = crate::tests::test_explorer(Place::Folder(dir.to_path_buf()), ctx);
@@ -176,17 +177,21 @@ fn a_bin_item_pastes_only_onto_its_drive_and_never_into_a_bin() {
 
     let text = refused(&letters, &mut ctx);
     assert!(
-        text.contains("can be pasted only into a folder on that drive"),
-        "another drive refuses: {text:?}"
+        text.contains("Cannot paste x.txt here")
+            && text.contains("can be pasted only into a folder on that drive"),
+        "another drive refuses x.txt: {text:?}"
     );
     assert!(!letters.join("x.txt").exists());
-    let text = refused(&bin.join("files"), &mut ctx);
-    assert!(
-        text.contains("into a folder of the Recycle Bin"),
-        "a bin's folder refuses: {text:?}"
-    );
+    for dir in [bin.join("files"), bin.join("info"), trashed_folder] {
+        let text = refused(&dir, &mut ctx);
+        assert!(
+            text.contains("Cannot paste x.txt into a folder of the Recycle Bin"),
+            "{} refuses x.txt: {text:?}",
+            dir.display()
+        );
+    }
     assert_eq!(read(&item), "x", "it stays in the bin");
-    assert!(bin.join("info/x.txt.trashinfo").exists());
+    assert!(bin.join("info/x.2.txt.trashinfo").exists());
 }
 
 /// A file on another drive goes to that drive's own trash. The Recycle Bin lists it beside the home
