@@ -192,18 +192,24 @@ fn the_login_manager_page_reads_the_machine_settings() {
 }
 
 #[test]
-fn show_users_greys_with_the_classic_login_screen_and_keeps_its_value() {
-    let dir = tmp("classic-users");
-    std::fs::write(dir.join("login.toml"), "[login]\ninterface = \"classic\"\n").unwrap();
-    let mut a = app(&dir);
-    open_login(&mut a);
-    assert!(!lit(login(&a), "login_show_users"));
-    assert_eq!(login(&a).checked("login_show_users"), Some(true));
-    pick(&mut a, "login_interface", 1);
-    assert!(lit(login(&a), "login_show_users"), "Blue lists the users");
-    pick(&mut a, "login_interface", 0);
-    assert!(!lit(login(&a), "login_show_users"));
-    assert_eq!(login(&a).checked("login_show_users"), Some(true));
+fn show_users_greys_unticked_with_the_classic_login_screen_and_keeps_its_value() {
+    for saved in [true, false] {
+        let dir = tmp(&format!("classic-users-{saved}"));
+        let toml = format!("[login]\ninterface = \"classic\"\nshow_users = {saved}\n");
+        std::fs::write(dir.join("login.toml"), toml).unwrap();
+        let mut a = app(&dir);
+        open_login(&mut a);
+        assert!(!lit(login(&a), "login_show_users"));
+        assert_eq!(login(&a).checked("login_show_users"), Some(false));
+        pick(&mut a, "login_interface", 1);
+        assert!(lit(login(&a), "login_show_users"), "Blue lists the users");
+        assert_eq!(login(&a).checked("login_show_users"), Some(saved));
+        pick(&mut a, "login_interface", 0);
+        assert!(!lit(login(&a), "login_show_users"));
+        assert_eq!(login(&a).checked("login_show_users"), Some(false));
+        let want = &a.login.as_ref().unwrap().want;
+        assert_eq!(want.login.show_users, saved, "the saved value is kept");
+    }
 }
 
 #[test]
@@ -390,7 +396,7 @@ fn the_print_fields_draw_greyed_while_remote_logins_are_off() {
         );
     }
     page.set_check("login_remote", true);
-    pages::follow_login(&mut page);
+    pages::follow_login(&mut page, true);
     for id in ["login_fingerprint", "login_thumbprint"] {
         assert_eq!(
             ground(&page, id),
