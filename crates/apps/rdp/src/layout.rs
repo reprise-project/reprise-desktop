@@ -472,8 +472,17 @@ pub fn usable(client: &[Monitor]) -> Result<ClientDesktop, &'static str> {
     if pairs.any(|(i, j)| overlap(&client[i], &client[j])) {
         return Err("two monitors overlap");
     }
-    // The acceptor echoes the client's monitors only under the same rules: exactly one
-    // primary, at (0, 0) (MS-RDPBCGR 2.2.1.3.6.1).
+    // The acceptor announces the client's monitors only under the same rules: each monitor
+    // touches another, a corner is enough (MS-RDPEDISP 3.1.5.2), and exactly one primary, at
+    // (0, 0) (MS-RDPBCGR 2.2.1.3.6.1).
+    let gap = |a0: i32, a1: i32, b0: i32, b1: i32| i64::from(a0.max(b0)) - i64::from(a1.min(b1));
+    let touch = |a: &Monitor, b: &Monitor| {
+        gap(a.left, a.right, b.left, b.right) <= 1 && gap(a.top, a.bottom, b.top, b.bottom) <= 1
+    };
+    let alone = |i: usize| (0..client.len()).all(|j| j == i || !touch(&client[i], &client[j]));
+    if client.len() > 1 && (0..client.len()).any(alone) {
+        return Err("a monitor touches no other");
+    }
     let mut primaries = client
         .iter()
         .filter(|m| m.flags.contains(MonitorFlags::PRIMARY));
@@ -1001,6 +1010,10 @@ mod tests {
             monitor(0, 0, 1919, 1079, true),
             monitor(1919, 0, 3838, 1079, false),
         ];
+        let apart = [
+            monitor(0, 0, 1919, 1079, true),
+            monitor(1921, 0, 3840, 1079, false),
+        ];
         for client in [
             &zero_size[..],
             &inverted,
@@ -1009,11 +1022,24 @@ mod tests {
             &two_primaries,
             &primary_off_origin,
             &overlapping,
+            &apart,
         ] {
             let layout = Layout::new(&screens, client);
             assert_eq!(layout.kind, Kind::Whole, "{client:?} is ignored");
             assert_eq!(layout.desktop, (3200, 1080));
         }
+    }
+
+    #[test]
+    fn client_monitors_touching_at_a_corner_are_used() {
+        let corner = [
+            monitor(0, 0, 1919, 1079, true),
+            monitor(1920, 1080, 3839, 2159, false),
+        ];
+        assert_eq!(
+            usable(&corner).map(|(desktop, _)| desktop),
+            Ok((3840, 2160))
+        );
     }
 
     #[test]
