@@ -95,7 +95,8 @@ impl FileJobs {
 }
 
 /// The name Explorer's put of `src` lands under in the desktop folder, numbered past `existing`;
-/// None for a copy or move from elsewhere onto a taken name, which asks to replace it.
+/// None for a copy or move from elsewhere onto a taken name, which asks to replace it, and for a
+/// move of a Recycle Bin item, which is restored under the name its record holds.
 pub(crate) fn landing_name(
     src: &Path,
     op: DropOp,
@@ -104,6 +105,7 @@ pub(crate) fn landing_name(
 ) -> Option<String> {
     let file = src.file_name()?.to_string_lossy().into_owned();
     match op {
+        DropOp::Move if reprisefs::trash::names_bin_entry(src) => None,
         DropOp::Shortcut => Some(format!(
             "{}.desktop",
             reprisefs::names::shortcut_name(&file, existing)
@@ -466,6 +468,14 @@ mod tests {
             landing_name(src, DropOp::Copy, false, &["a.txt".into()]),
             None,
             "a copy onto a taken name asks to replace it"
+        );
+        // SAFETY: getuid has no failure mode.
+        let uid = unsafe { libc::getuid() };
+        let binned = PathBuf::from(format!("/media/stick/.Trash-{uid}/files/a.2.txt"));
+        assert_eq!(
+            landing_name(&binned, DropOp::Move, false, &[]),
+            None,
+            "a bin item is restored under its record's name"
         );
         let link = Path::new("/home/u/Desktop/notes.desktop");
         assert_eq!(

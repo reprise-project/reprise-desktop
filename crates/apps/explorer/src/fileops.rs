@@ -348,6 +348,11 @@ pub(crate) fn file_label(path: &Path) -> String {
         .unwrap_or_else(|| path.display().to_string())
 }
 
+/// Whether `paths` are all Recycle Bin items, which a move restores.
+fn all_bin_entries(paths: &[PathBuf]) -> bool {
+    paths.iter().all(|p| reprisefs::trash::names_bin_entry(p))
+}
+
 /// Why a paste of bin `items` into `dir` is refused: `dir` lies in a trash, or an item is in a
 /// drive's trash and `dir` is off that drive. Reads the disk.
 fn bin_paste_refused(items: &[BinItem], dir: &Path) -> Option<String> {
@@ -700,7 +705,7 @@ impl Explorer {
             return Reply::none();
         }
         let cut = clip.cut;
-        if cut && (clip.paths.iter()).all(|p| reprisefs::trash::names_bin_entry(p)) {
+        if cut && all_bin_entries(&clip.paths) {
             return self.paste_from_bin(clip.paths, dir, read, ctx);
         }
         let plan = |src: &Path| plan_paste(cut, shortcut, src, &dir);
@@ -708,9 +713,10 @@ impl Explorer {
     }
 
     /// A paste of items cut in the Recycle Bin: a Restore into `dir`, which Undo sends back to
-    /// the bin. The restored items leave the clipboard when the Restore ends. While the clipboard
-    /// holds this window's cut, an item restores only while it holds the record it was cut with
-    /// ([`Explorer::bin_cut`]). A drive's item pastes only onto its drive, and none into a trash.
+    /// the bin. The restored items of cut `read` leave the clipboard when the Restore ends. While
+    /// the clipboard holds this window's cut, an item restores only while it holds the record it
+    /// was cut with ([`Explorer::bin_cut`]). A drive's item pastes only onto its drive, and none
+    /// into a trash.
     fn paste_from_bin(
         &mut self,
         paths: Vec<PathBuf>,
@@ -1954,7 +1960,8 @@ impl Explorer {
     }
 
     /// `--put`: `sources` copied, moved or linked into `dir` as a paste puts them, with no folder
-    /// window; a source moved into the folder that holds it stays.
+    /// window; a source moved into the folder that holds it stays. A move of Recycle Bin items
+    /// restores them as a paste of a bin cut does.
     pub(crate) fn put_paths(
         &mut self,
         op: DropOp,
@@ -1962,6 +1969,9 @@ impl Explorer {
         dir: &Path,
         ctx: &mut Ctx,
     ) -> Reply {
+        if op == DropOp::Move && all_bin_entries(sources) {
+            return self.paste_from_bin(sources.to_vec(), dir.to_path_buf(), None, ctx);
+        }
         let (cut, shortcut) = (op == DropOp::Move, op == DropOp::Shortcut);
         let plan = |src: &Path| plan_paste(cut, shortcut, src, dir);
         self.put_all(sources, dir, &plan, false, ctx)
