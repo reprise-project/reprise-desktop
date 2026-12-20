@@ -525,9 +525,7 @@ impl Viewer {
             return Reply::none();
         };
         match &ctx.screen {
-            Some(screen) if ctx.screens.len() > 1 => {
-                self.ask_screens(path, screen.clone(), ctx.screens.clone())
-            }
+            Some(_) if ctx.screens.len() > 1 => self.ask_screens(path),
             _ => self.background_on(&path, &Screens::Desktop),
         }
     }
@@ -672,7 +670,7 @@ impl App for Viewer {
             w if self.printing.owns(w) => self.print_event(w, ev, ctx),
             w if self.delete.owns(w) => self.delete_event(w, ev),
             w if self.error.owns(w) => self.error.event(w, &ev, &self.dialog_text, &self.forms),
-            w if self.questions.owns(w) => self.question_event(w, ev),
+            w if self.questions.owns(w) => self.question_event(w, ev, ctx),
             w if self.about.owns(w) => self.about.event(&ev, &self.dialog_text, &self.forms),
             OPEN => self.open_event(ev, ctx),
             save::SAVE_AS => self.saveas_event(ev, ctx),

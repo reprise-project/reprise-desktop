@@ -306,9 +306,18 @@ pub(crate) enum Leave {
 pub(crate) enum Question {
     Replace(PathBuf, Still),
     Leave(Leave, Over),
-    /// Set as Desktop Background's choice of screens for the picture: the window's screen and
-    /// every connected one.
-    Background(PathBuf, String, Vec<String>),
+    /// Set as Desktop Background's choice of screens for the picture, named by
+    /// [`answered_screens`] when the answer comes.
+    Background(PathBuf),
+}
+
+/// The screens a Set as Desktop Background answer gives the picture, read when it comes; This
+/// Screen with the window on no screen gives every connected screen the picture.
+pub(crate) fn answered_screens(this_screen: bool, ctx: &Ctx) -> Screens {
+    match &ctx.screen {
+        Some(screen) if this_screen => Screens::One(screen.clone()),
+        _ => Screens::All(ctx.screens.clone()),
+    }
 }
 
 /// Save As's dialog and the picture it was opened on.
@@ -867,7 +876,7 @@ impl Viewer {
         }
     }
 
-    pub(crate) fn question_event(&mut self, win: WinId, ev: Event) -> Reply {
+    pub(crate) fn question_event(&mut self, win: WinId, ev: Event, ctx: &Ctx) -> Reply {
         match self
             .questions
             .event(win, &ev, &self.dialog_text, &self.forms)
@@ -892,11 +901,8 @@ impl Viewer {
                 Reply::redraw_all()
             }
             Answer::Closed(Question::Leave(to, _), Some(1)) => self.go_to(to),
-            Answer::Closed(Question::Background(path, _, screens), Some(0)) => self
-                .background_on(&path, &Screens::All(screens))
-                .and(Reply::redraw_all()),
-            Answer::Closed(Question::Background(path, screen, _), Some(1)) => self
-                .background_on(&path, &Screens::One(screen))
+            Answer::Closed(Question::Background(path), Some(b @ (0 | 1))) => self
+                .background_on(&path, &answered_screens(b == 1, ctx))
                 .and(Reply::redraw_all()),
             Answer::Closed(..) => Reply::redraw_all(),
             Answer::Redraw => Reply::redraw(),
