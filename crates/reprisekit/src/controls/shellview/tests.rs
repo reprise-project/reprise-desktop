@@ -1017,6 +1017,62 @@ fn search_columns_show_the_folder_each_result_is_in() {
     assert_eq!(rows.cell(0, 2), "4 KB");
 }
 
+#[test]
+fn a_folder_path_ending_in_a_slash_keeps_its_last_folder() {
+    use listview::Rows;
+    let at = |folder: &str| Entry {
+        folder: folder.into(),
+        ..Default::default()
+    };
+    let (entries, fields) = ([at("/home/u/Week 3/"), at("/")], search_fields());
+    let rows = DetailsRows(&entries, &fields);
+    assert_eq!(rows.keep(0, 1), "/Week 3/".len());
+    assert_eq!(rows.keep(1, 1), 0, "the root is cut at its end");
+}
+
+/// A long In Folder path is cut in its middle, its start and last folder kept, so results from
+/// two folders under one parent read apart; pinned at scale 1 and 2.
+#[test]
+fn a_long_in_folder_path_keeps_its_start_and_last_folder() {
+    crate::pins::fonts();
+    let theme = Theme::default();
+    let (text, px) = (TextRenderer::load(&theme.fonts), theme.fonts.size_px);
+    let at = |week: &str| Entry {
+        name: "lecture-03.txt".into(),
+        folder: format!("/home/u/Documents/explore/courses/Semester 1/{week}"),
+        size: 4096,
+        ..Default::default()
+    };
+    let sv = ShellView {
+        entries: vec![at("Week 3"), at("Week 4")],
+        columns: search_columns(),
+        fields: search_fields(),
+        mode: Mode::Details,
+        ..Default::default()
+    };
+    use listview::Rows;
+    let rows = DetailsRows(&sv.entries, &sv.fields);
+    assert_eq!(rows.keep(0, 1), "/Week 3".len());
+    assert_eq!(rows.keep(0, 2), 0, "a size is cut at its end");
+    let folder = rows.cell(0, 1);
+    let cut = text.ellipsize_keeping(&folder, rows.keep(0, 1), 168, false, px);
+    assert!(
+        cut.text.starts_with("/home/u/") && cut.text.ends_with(".../Week 3"),
+        "{}",
+        cut.text
+    );
+    let r = Rect::new(0, 0, 420, 60);
+    let lay = layout(&sv, r, &ControlMetrics::CLASSIC);
+    let mut got = Vec::new();
+    for s in [1, 2] {
+        let mut c = Canvas::new((r.width * s) as u32, (r.height * s) as u32);
+        let p = classic_paint(&theme.colors, s);
+        draw(&mut c, &text, &p, &sv, &lay, None, px * s as u32);
+        got.push((format!("@{s}"), fnv(&c)));
+    }
+    crate::pins::check("shellview/in_folder_middle_cut", &got);
+}
+
 /// straight off the transient `ListView`; stepping Down moves the selection as `listview::ListView::step` would.
 #[test]
 fn details_hit_and_step_delegate_to_listview() {
