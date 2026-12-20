@@ -517,7 +517,7 @@ pub fn reload_hook() {
 mod tests {
     use super::*;
     use smithay::reexports::calloop::EventLoop;
-    use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
+    use smithay::reexports::calloop::ping::make_ping;
     use std::sync::mpsc;
 
     const S: u64 = 1_000_000_000;
@@ -588,19 +588,18 @@ mod tests {
             .insert_source(Beacon(beacon.clone()), |_, _, _| {})
             .unwrap();
         let seen = beacon.clone();
+        let (wake, woken) = make_ping().unwrap();
         lp.handle()
-            .insert_source(
-                Timer::from_duration(Duration::from_millis(300)),
-                move |_, _, d| {
-                    *d = Some(seen.turn.load(Ordering::Relaxed));
-                    TimeoutAction::Drop
-                },
-            )
+            .insert_source(woken, move |_, _, d| {
+                *d = Some(seen.turn.load(Ordering::Relaxed));
+            })
             .unwrap();
         let reader = beacon.clone();
         let sleeping = std::thread::spawn(move || {
             std::thread::sleep(Duration::from_millis(150));
-            reader.turn.load(Ordering::Relaxed)
+            let turn = reader.turn.load(Ordering::Relaxed);
+            wake.ping();
+            turn
         });
         let mut in_turn = None;
         lp.dispatch(None, &mut in_turn).unwrap();
@@ -687,15 +686,32 @@ mod tests {
         assert!(stalled >= ran, "the turn outlasts its report: {ended}");
     }
 
-    /// Waits up to 2 s for the watcher to be parked (`true`) or woken.
+    /// Waits up to 10 s for the watcher to be parked (`true`) or woken.
     fn parked(b: &Shared, want: bool) {
-        let until = std::time::Instant::now() + Duration::from_secs(2);
+        let until = std::time::Instant::now() + Duration::from_secs(10);
         while b.parked.load(Ordering::SeqCst) != want {
             assert!(
                 std::time::Instant::now() < until,
-                "parked {want} within 2 s"
+                "parked {want} within 10 s"
             );
             std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    /// Waits up to 10 s for thread `tid` to be asleep.
+    fn asleep(tid: libc::pid_t) {
+        let until = std::time::Instant::now() + Duration::from_secs(10);
+        loop {
+            let stat = std::fs::read_to_string(format!("/proc/self/task/{tid}/stat")).unwrap();
+            // The state follows the command name, which may hold spaces and parentheses.
+            if stat
+                .rsplit_once(") ")
+                .is_some_and(|(_, rest)| rest.starts_with('S'))
+            {
+                return;
+            }
+            assert!(std::time::Instant::now() < until, "asleep within 10 s");
+            std::thread::sleep(Duration::from_millis(1));
         }
     }
 
@@ -721,7 +737,7 @@ mod tests {
         let tid = tid.recv().unwrap();
         for _ in 0..2 {
             parked(&beacon.0, true);
-            std::thread::sleep(Duration::from_millis(50));
+            asleep(tid);
             let before = switches(tid);
             std::thread::sleep(POLL * 3);
             assert_eq!(switches(tid), before, "no wakeup in {:?}", POLL * 3);
