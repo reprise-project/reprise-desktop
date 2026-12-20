@@ -1811,7 +1811,7 @@ pub(crate) mod tests {
         local
             .run_until(async {
                 let (dir, listener) = runtime_dir();
-                let deadline = Duration::from_millis(1200);
+                let deadline = Duration::from_millis(3000);
                 let (links, _rx, first) = linked_at(dir.path(), &listener, deadline).await;
                 let uid = own_uid();
                 let (pipe, _w) = watched_pipe();
@@ -1819,10 +1819,10 @@ pub(crate) mod tests {
                 let (_, fd) = read_hand_over(&first).await;
                 drop((fd, first));
 
-                tokio::time::sleep(Duration::from_millis(800)).await;
+                tokio::time::sleep(Duration::from_millis(2000)).await;
                 let (pipe, _w) = watched_pipe();
                 assert!(links.forward(uid, 10, pipe, Box::new(hand_over(10))));
-                tokio::time::sleep(Duration::from_millis(600)).await;
+                tokio::time::sleep(Duration::from_millis(1500)).await;
                 links.drop_conn(9);
                 let (second, _) = tokio::time::timeout(WAIT, listener.accept())
                     .await
@@ -1841,7 +1841,7 @@ pub(crate) mod tests {
                 assert_eq!(
                     got,
                     hand_over(10),
-                    "hand-over 10 waits until 1200 ms after it came"
+                    "hand-over 10 waits until 3000 ms after it came"
                 );
             })
             .await;

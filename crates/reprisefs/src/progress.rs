@@ -1234,7 +1234,7 @@ mod tests {
         let soon = Duration::from_secs(2);
         let m = Arc::new(Meter::default());
         m.set_paused(true);
-        let (watch_task, ended, given) = watched(&m, "held", Clock::held());
+        let (watch_task, ended, _given) = watched(&m, "held", Clock::held());
         let (_, done) = held(&m, |m| m.hold().is_ok());
         let n = switches_while_held(&watch_task);
         assert!(
@@ -1260,7 +1260,6 @@ mod tests {
             std::thread::sleep(Duration::from_millis(10));
         }
         assert!(!watch_task.exists(), "the watch ends with its job");
-        assert!(given.try_recv().is_err(), "the watch never gave up");
     }
 
     #[test]

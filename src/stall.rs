@@ -703,11 +703,7 @@ mod tests {
         let until = std::time::Instant::now() + Duration::from_secs(10);
         loop {
             let stat = std::fs::read_to_string(format!("/proc/self/task/{tid}/stat")).unwrap();
-            // The state follows the command name, which may hold spaces and parentheses.
-            if stat
-                .rsplit_once(") ")
-                .is_some_and(|(_, rest)| rest.starts_with('S'))
-            {
+            if crate::harness::proc_state(&stat) == Some('S') {
                 return;
             }
             assert!(std::time::Instant::now() < until, "asleep within 10 s");

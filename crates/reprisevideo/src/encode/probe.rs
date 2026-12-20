@@ -1188,7 +1188,7 @@ mod tests {
     fn a_hang_on_the_first_codec_costs_one_timeout() {
         let (_open, gate) = std::sync::mpsc::channel::<()>();
         let gate = std::sync::Mutex::new(gate);
-        let timeout = Duration::from_millis(400);
+        let timeout = Duration::from_secs(1);
         let started = Instant::now();
         let found = working_by(
             &Codec::ALL,

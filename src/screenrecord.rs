@@ -847,9 +847,7 @@ mod tests {
         let read = |name: &str| std::fs::read_to_string(format!("/proc/{pid}/{name}"));
         let waiting = || {
             let stat = read("stat").unwrap_or_default();
-            let asleep = stat
-                .rsplit_once(") ")
-                .is_some_and(|(_, rest)| rest.starts_with('S'));
+            let asleep = crate::harness::proc_state(&stat) == Some('S');
             let children = read(&format!("task/{pid}/children")).unwrap_or_default();
             let exec = read("comm").unwrap_or_default().trim() == "sleep";
             asleep && (!children.trim().is_empty() || exec)
