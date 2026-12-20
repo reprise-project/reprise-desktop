@@ -126,6 +126,51 @@ pub fn write(path: &Path, wanted: &Picks, touched: Touched) -> Result<String, St
     }
 }
 
+/// `[login] interface` in [`repriselogin::machine::MACHINE_CONFIG`], when it is set.
+pub fn login_interface() -> Option<Interface> {
+    login_interface_in(Path::new(repriselogin::machine::MACHINE_CONFIG))
+}
+
+fn login_interface_in(login: &Path) -> Option<Interface> {
+    let text = std::fs::read_to_string(login).ok()?;
+    let named = repriselogin::machine::MachineConfig::parse(&text)
+        .0
+        .login
+        .interface?;
+    Interface::parse(named.as_str())
+}
+
+/// `look` written into the config file at `path` as the interface pick, as at a first login, when
+/// the file names no interface yet: the file's text after. None when it names one, already shows
+/// `look`, or cannot be written.
+pub fn adopt_interface(path: &Path, look: Interface) -> Option<String> {
+    const INTERFACE: repriseconf::Key = repriseconf::key("appearance", "interface");
+    let written = repriseconf::edit(path, |text| {
+        let doc: toml_edit::DocumentMut = text.parse().map_err(|_| None)?;
+        if repriseconf::get(&doc, &INTERFACE).is_some() || read(text).interface == look {
+            return Err(None);
+        }
+        let picks = Picks {
+            interface: look,
+            ..read(text)
+        };
+        let (base, want) = with(text, &picks);
+        model::save(text, &want, &base).map_err(Some)
+    });
+    match written {
+        Ok(Ok(text)) => Some(text),
+        Ok(Err(None)) => None,
+        Ok(Err(Some(e))) => {
+            log::warn!("{}: {e}", path.display());
+            None
+        }
+        Err(e) => {
+            log::warn!("{}: {e}", path.display());
+            None
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -276,5 +321,31 @@ mod tests {
         );
         let dark = sample("", &picks(Interface::Classic, true, 100));
         assert!(dark.colors.is_dark(), "Classic's dark scheme is dark");
+    }
+
+    #[test]
+    fn a_first_login_takes_login_tomls_interface_only_while_none_is_named() {
+        let dir = tempfile::tempdir().unwrap();
+        let login = dir.path().join("login.toml");
+        assert_eq!(login_interface_in(&login), None, "no login.toml");
+        std::fs::write(&login, "[login]\ninterface = \"glass\"\n").unwrap();
+        assert_eq!(login_interface_in(&login), Some(Interface::Glass));
+
+        let config = dir.path().join("config.toml");
+        let text = adopt_interface(&config, Interface::Glass).expect("a new file takes it");
+        assert_eq!(read(&text).interface, Interface::Glass);
+        assert_eq!(std::fs::read_to_string(&config).unwrap(), text);
+
+        std::fs::write(&config, "[appearance]\ninterface = \"blue\"\n").unwrap();
+        assert_eq!(adopt_interface(&config, Interface::Glass), None);
+        assert_eq!(
+            std::fs::read_to_string(&config).unwrap(),
+            "[appearance]\ninterface = \"blue\"\n",
+            "a named interface stays"
+        );
+
+        let fresh = dir.path().join("fresh.toml");
+        assert_eq!(adopt_interface(&fresh, Interface::Classic), None);
+        assert!(!fresh.exists(), "Classic, the default, writes nothing");
     }
 }
