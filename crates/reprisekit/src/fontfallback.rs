@@ -1,7 +1,7 @@
 //! The faces UI text falls back to for a char its own face lacks (e.g.
 //! CJK), found through fontconfig and kept per block of code points.
 
-use reprisexdg::worker::{WAIT, Worker};
+use reprisexdg::worker::{Answer, WAIT, Worker};
 use std::collections::HashMap;
 use std::ffi::CStr;
 use std::path::PathBuf;
@@ -213,6 +213,9 @@ thread_local! {
 #[derive(Debug, PartialEq)]
 pub(crate) struct NoAnswer;
 
+/// The worker fontconfig is asked on, so a hung ask never stalls a host's loop.
+static ASKS: LazyLock<Worker> = LazyLock::new(|| Worker::new("fontconfig"));
+
 /// A face of a font file: the file and the face's index in it.
 pub type FaceFile = (PathBuf, u32);
 
@@ -230,7 +233,6 @@ pub(crate) fn fontconfig_face_for(
     bitmap: bool,
     lang: Option<Lang>,
 ) -> Result<Option<FaceFile>, NoAnswer> {
-    static ASKS: LazyLock<Worker> = LazyLock::new(|| Worker::new("fontconfig"));
     #[cfg(test)]
     FONTCONFIG_ASKS.set(FONTCONFIG_ASKS.get() + 1);
     let q = fallback_query(ch, bold, lang);
@@ -261,6 +263,29 @@ pub struct FaceQuery<'a> {
     pub ch: char,
     pub bold: bool,
     pub italic: Option<bool>,
+}
+
+/// Queues on the fontconfig worker a match of regular upright `family`, as Pango asks for a
+/// family in a font name, then runs `then` there with the matched file (`None` when no face
+/// matches or fontconfig cannot start).
+pub fn with_family_file<T: Send + 'static>(
+    family: &str,
+    then: impl FnOnce(Option<PathBuf>) -> T + Send + 'static,
+) -> Answer<T> {
+    let family = std::ffi::CString::new(family).ok();
+    ASKS.send(move || {
+        let file = family.and_then(|family| {
+            let q = FaceQuery {
+                family: &family,
+                lang: None,
+                ch: 'a',
+                bold: false,
+                italic: Some(false),
+            };
+            sorted_face(&q, false).map(|(path, _)| path)
+        });
+        then(file)
+    })
 }
 
 /// The file and face index of the outline face fontconfig ranks first for `q`, as the user's

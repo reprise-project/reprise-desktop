@@ -6,7 +6,9 @@ use crate::mutex::lock;
 use reprisebus::appearance as look;
 use reprisekit::blue::Variant;
 use reprisekit::interface::Interface;
+use reprisexdg::worker::{Answer, WAIT};
 use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use zbus::OwnedVariant;
 use zbus::object_server::SignalEmitter;
@@ -57,7 +59,8 @@ pub struct Appearance {
     /// `[cursor] size` in pixels, else `XCURSOR_SIZE`, else 24.
     pub cursor_size: i32,
     /// GTK's font name (family list and size in points) at the text size of
-    /// 100%: GTK scales it by `text-scaling-factor`.
+    /// 100%: GTK scales it by `text-scaling-factor`. [`Appearance::live`] leaves out the
+    /// families a Flatpak sandbox cannot open ([`family_opens_in_sandbox`]).
     pub font_name: String,
     /// GTK's font name at the text size in force, for X11, where GTK reads no
     /// `text-scaling-factor`.
@@ -113,8 +116,8 @@ impl Appearance {
             glass_contrast: cfg.glass.contrast,
             cursor_theme,
             cursor_size: cursor_size as i32,
-            font_name: font_name(&cfg.theme.fonts, cfg.accessibility.text_factor()),
-            x11_font_name: font_name(&cfg.theme.fonts, 1.0),
+            font_name: font_name(&cfg.theme.fonts, cfg.accessibility.text_factor(), |_| true),
+            x11_font_name: font_name(&cfg.theme.fonts, 1.0, |_| true),
             text_size: cfg.accessibility.text_size,
             double_click_ms: cfg.theme.metrics.double_click_ms,
             gtk_theme: cfg.toolkits.gtk_theme.clone(),
@@ -131,7 +134,13 @@ impl Appearance {
     }
 
     pub fn live(state: &crate::compositor::State) -> Appearance {
+        let (fonts, factor) = (
+            &state.config.theme.fonts,
+            state.config.accessibility.text_factor(),
+        );
         Appearance {
+            font_name: font_name(fonts, factor, family_opens_in_sandbox),
+            x11_font_name: font_name(fonts, 1.0, family_opens_in_sandbox),
             gtk_generated: state.toolkits.gtk_theme(),
             toolkit_icon_theme: state.icons.theme().toolkit_theme().to_string(),
             rgba_order: state.toolkit_rgba_order(),
@@ -345,20 +354,129 @@ impl Appearance {
     }
 }
 
-/// GTK's font name for `f`, a Pango description: every family,
-/// comma-separated, at its size in points (px · 3/4 at 96 dpi), so Pango
-/// falls to the next family when one is missing ("<UI face>, DejaVu Sans
-/// 8.25" for both at 11 px); "Sans" when the list is empty. `f` is at the
+/// GTK's font name for `f`, a Pango description: every family `keep`
+/// passes, comma-separated, at its size in points (px · 3/4 at 96 dpi), so
+/// Pango falls to the next family when one is missing ("<UI face>, DejaVu
+/// Sans 8.25" for both at 11 px); "Sans" when none is left. `f` is at the
 /// text size `factor`, which GTK applies itself, so the name gives the
 /// size before it, to a hundredth of a point.
-fn font_name(f: &reprisekit::theme::FontConfig, factor: f64) -> String {
-    let families = if f.family.is_empty() {
+fn font_name(
+    f: &reprisekit::theme::FontConfig,
+    factor: f64,
+    keep: impl Fn(&str) -> bool,
+) -> String {
+    let kept: Vec<&str> = f
+        .family
+        .iter()
+        .map(String::as_str)
+        .filter(|f| keep(f))
+        .collect();
+    let families = if kept.is_empty() {
         "Sans".to_string()
     } else {
-        f.family.join(", ")
+        kept.join(", ")
     };
     let pt = (f64::from(f.size_px) * 0.75 / factor * 100.0).round() / 100.0;
     format!("{families} {pt}")
+}
+
+/// The font folders Flatpak binds into every sandbox (`add_font_path_args` in flatpak-run.c),
+/// canonical; those missing are left out. Flatpak 1.16 binds `~/.fonts` only without
+/// `$XDG_DATA_HOME/fonts`.
+fn flatpak_font_dirs() -> Vec<PathBuf> {
+    let xdg = reprisexdg::data_home().map(|d| d.join("fonts"));
+    let user = match xdg.filter(|d| d.exists()) {
+        Some(xdg) => Some(xdg),
+        None => std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".fonts")),
+    };
+    ["/usr/share/fonts", "/usr/local/share/fonts"]
+        .into_iter()
+        .map(PathBuf::from)
+        .chain(user)
+        .filter_map(|d| std::fs::canonicalize(d).ok())
+        .collect()
+}
+
+/// Whether a sandboxed program can open `file`: its target lies under one of `dirs`, the
+/// folders [`flatpak_font_dirs`] lists. A link out of them dangles in the sandbox, though
+/// the host's font cache still lists it.
+fn opens_in_sandbox(file: &Path, dirs: &[PathBuf]) -> bool {
+    std::fs::canonicalize(file).is_ok_and(|f| dirs.iter().any(|d| f.starts_with(d)))
+}
+
+/// Whether a sandbox opens a family's face, as the fontconfig worker answers it.
+enum SandboxCheck {
+    /// Queued; `waited` once the loop has waited for it, after which it only takes the answer.
+    Asked {
+        answer: Answer<bool>,
+        waited: bool,
+    },
+    Known(bool),
+}
+
+static SANDBOX_CHECKS: Mutex<Option<HashMap<String, SandboxCheck>>> = Mutex::new(None);
+
+/// Queues the sandbox check of each of `families` not asked yet, so the first
+/// [`Appearance::live`] finds it answered.
+pub fn warm_sandbox_fonts(families: &[String]) {
+    let mut checks = lock(&SANDBOX_CHECKS);
+    let checks = checks.get_or_insert_default();
+    for family in families {
+        if !checks.contains_key(family) {
+            checks.insert(family.clone(), ask_sandbox(family));
+        }
+    }
+}
+
+/// Queues the match of `family` and the check of its file, all of it on the fontconfig worker:
+/// the file and the folders may sit on a mount that stopped answering.
+fn ask_sandbox(family: &str) -> SandboxCheck {
+    let name = family.to_string();
+    let answer = reprisekit::text::with_family_file(family, move |file| match file {
+        Some(file) if !opens_in_sandbox(&file, &flatpak_font_dirs()) => {
+            log::info!(
+                "portal: {name} is left out of GTK's font name: a sandbox cannot open {}",
+                file.display()
+            );
+            false
+        }
+        _ => true,
+    });
+    SandboxCheck::Asked {
+        answer,
+        waited: false,
+    }
+}
+
+/// Whether a sandboxed GTK program can open the face fontconfig matches for `family`. The loop
+/// waits [`WAIT`] once for the worker's answer, and takes one that comes later at a later call;
+/// until then, and when fontconfig has no face for it, the family is kept.
+fn family_opens_in_sandbox(family: &str) -> bool {
+    let check = lock(&SANDBOX_CHECKS).get_or_insert_default().remove(family);
+    let (opens, check) = match check.unwrap_or_else(|| ask_sandbox(family)) {
+        SandboxCheck::Known(opens) => (opens, SandboxCheck::Known(opens)),
+        SandboxCheck::Asked { answer, waited } => {
+            let got = if waited {
+                answer.take()
+            } else {
+                answer.wait(WAIT)
+            };
+            match got {
+                Some(opens) => (opens, SandboxCheck::Known(opens)),
+                None => (
+                    true,
+                    SandboxCheck::Asked {
+                        answer,
+                        waited: true,
+                    },
+                ),
+            }
+        }
+    };
+    lock(&SANDBOX_CHECKS)
+        .get_or_insert_default()
+        .insert(family.to_string(), check);
+    opens
 }
 
 #[derive(zbus::DBusError, Debug)]
@@ -755,6 +873,61 @@ mod tests {
             .map(|(_, k, _)| k)
             .collect();
         assert_eq!(moved, ["gtk-theme"]);
+    }
+
+    /// A scratch tree: `shared/` stands for a folder Flatpak maps, holding `in.ttf` and
+    /// `link.ttf`, a link to `elsewhere/out.ttf`.
+    fn font_tree(tag: &str) -> (PathBuf, Vec<PathBuf>) {
+        let root = std::env::temp_dir().join(format!(
+            "reprise-sandbox-fonts-{tag}-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        for d in ["shared", "elsewhere"] {
+            std::fs::create_dir_all(root.join(d)).unwrap();
+        }
+        std::fs::write(root.join("shared/in.ttf"), b"").unwrap();
+        std::fs::write(root.join("elsewhere/out.ttf"), b"").unwrap();
+        std::os::unix::fs::symlink("../elsewhere/out.ttf", root.join("shared/link.ttf")).unwrap();
+        let dirs = vec![std::fs::canonicalize(root.join("shared")).unwrap()];
+        (root, dirs)
+    }
+
+    #[test]
+    fn a_face_opens_in_a_sandbox_only_when_its_file_lies_in_a_shared_folder() {
+        let (root, dirs) = font_tree("check");
+        assert!(opens_in_sandbox(&root.join("shared/in.ttf"), &dirs));
+        assert!(!opens_in_sandbox(&root.join("elsewhere/out.ttf"), &dirs));
+        assert!(
+            !opens_in_sandbox(&root.join("shared/link.ttf"), &dirs),
+            "a link out of the shared folder dangles in the sandbox"
+        );
+        assert!(!opens_in_sandbox(&root.join("shared/gone.ttf"), &dirs));
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn gtks_font_name_leaves_out_a_face_a_sandbox_cannot_open() {
+        let (root, dirs) = font_tree("name");
+        let file = |family: &str| match family {
+            "Tahoma" => root.join("shared/link.ttf"),
+            "DejaVu Sans" => root.join("shared/in.ttf"),
+            _ => root.join("elsewhere/out.ttf"),
+        };
+        let opens = |family: &str| opens_in_sandbox(&file(family), &dirs);
+        let mut fonts = reprisekit::theme::FontConfig {
+            family: vec!["Tahoma".into(), "DejaVu Sans".into()],
+            size_px: 11,
+            ..Default::default()
+        };
+        assert_eq!(font_name(&fonts, 1.0, opens), "DejaVu Sans 8.25");
+        fonts.family = vec!["Tahoma".into(), "Wine Only".into()];
+        assert_eq!(
+            font_name(&fonts, 1.0, opens),
+            "Sans 8.25",
+            "none left gives Sans"
+        );
+        let _ = std::fs::remove_dir_all(root);
     }
 
     #[test]

@@ -451,6 +451,7 @@ fn run(
         spawn::adopt_orphans();
     }
     let config = darkmode::apply(&mut Default::default(), config, &config_file);
+    tray::settings::warm_sandbox_fonts(&config.theme.fonts.family);
     let mut event_loop: EventLoop<'static, State> = EventLoop::try_new()?;
     stall::start(&event_loop.handle());
     let mut state = State::new(
