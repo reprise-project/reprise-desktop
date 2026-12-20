@@ -465,7 +465,8 @@ pub struct Sections {
 /// processes, then the other processes, each level sorted by `sort` (equal rows by name, then
 /// pid, ascending) and a branch's rows under it while it is in `open`. A process's command line
 /// is filled in only with `commands`. `hinted` holds the processes that showed a hint, which keep
-/// it while they run ([`shown_names`]).
+/// it while they run ([`shown_names`]). A program is named as [`program_name`] says, and a
+/// process with a window in the program shows that window's title in place of its role or hint.
 pub fn lines(
     f: &Forest,
     procs: &[ProcRow],
@@ -480,6 +481,7 @@ pub fn lines(
     hinted.retain(|k| live.contains(k));
     let mut w = Walk {
         procs,
+        programs: &f.programs,
         open,
         sort,
         commands,
@@ -493,9 +495,10 @@ pub fn lines(
             for r in &p.procs {
                 total(r, procs, &mut sums);
             }
+            let name = program_name(f, i);
             let name = match p.hung {
-                true => tr!("program-not-responding", name = p.name.as_str()),
-                false => p.name.clone(),
+                true => tr!("program-not-responding", name = name.as_str()),
+                false => name,
             };
             let line = Line {
                 open: (!p.procs.is_empty()).then(|| open.contains(&key)),
@@ -559,6 +562,7 @@ fn subtree_cpu(r: &Proc, procs: &[ProcRow]) -> f64 {
 /// What [`lines`] carries down the tree.
 struct Walk<'a> {
     procs: &'a [ProcRow],
+    programs: &'a [Program],
     open: &'a HashSet<NodeKey>,
     sort: (Col, bool),
     commands: bool,
@@ -569,6 +573,7 @@ struct Walk<'a> {
 impl Walk<'_> {
     fn push(&mut self, rows: &[Proc], depth: usize, program: Option<usize>, icon: &Option<String>) {
         let procs = self.procs;
+        let windows = program.map_or(&[][..], |i| &self.programs[i].windows);
         let names = shown_names(rows, procs, self.hinted);
         let mut lines: Vec<(&Proc, Line)> = (rows.iter().zip(names))
             .map(|(r, name)| {
@@ -579,11 +584,12 @@ impl Walk<'_> {
                 if open == Some(false) {
                     sums.cpu = subtree_cpu(r, procs);
                 }
+                let window = (windows.iter()).find(|w| i32::try_from(w.pid) == Ok(p.pid));
                 let line = Line {
                     open,
                     key,
                     depth,
-                    name,
+                    name: titled(&p.name, window).unwrap_or(name),
                     pid: Some(p.pid),
                     command: match self.commands {
                         true => crate::columns::command_line(p),
@@ -605,6 +611,28 @@ impl Walk<'_> {
             }
         }
     }
+}
+
+/// Program `i`'s name, or its first window's title, as its task button shows, while another
+/// program with a window shares its name.
+pub fn program_name(f: &Forest, i: usize) -> String {
+    let p = &f.programs[i];
+    let windowed = |q: &&Program| !q.windows.is_empty() && q.name == p.name;
+    let twin = f.programs.iter().filter(windowed).count() > 1;
+    match p.windows.first().filter(|w| twin && !w.title.is_empty()) {
+        Some(w) => w.title.clone(),
+        None => p.name.clone(),
+    }
+}
+
+/// `name` with `w`'s title after it; None for no window or a title that is empty or `name`.
+fn titled(name: &str, w: Option<&AppWindow>) -> Option<String> {
+    let w = w.filter(|w| !w.title.is_empty() && w.title != name)?;
+    Some(tr!(
+        "with-window-title",
+        name = name,
+        title = w.title.as_str()
+    ))
 }
 
 /// `p`'s name with `role` after it: "brave: renderer".

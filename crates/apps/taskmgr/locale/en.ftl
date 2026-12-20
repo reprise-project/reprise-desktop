@@ -29,6 +29,8 @@ list-sensors = Sensors
 column-status = Status
 task-untitled = Untitled window
 program-not-responding = { $name } (Not Responding)
+# A process name and the title of its window: "reprise-notepad: notes.txt - Notepad".
+with-window-title = { $name }: { $title }
 # A process's name and what it is for: one of the role- messages below, or a word from its command line.
 process-role = { $name }: { $role }
 role-renderer = renderer

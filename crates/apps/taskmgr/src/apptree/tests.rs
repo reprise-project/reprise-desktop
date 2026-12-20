@@ -175,7 +175,7 @@ fn rows_start_closed_and_an_open_branch_shows_its_children_sorted_under_it() {
         shown(&lines),
         [
             "reprise.notepad",
-            "  notepad",
+            "  notepad: reprise.notepad",
             "    spell",
             "foot",
             "reprise",
@@ -197,6 +197,62 @@ fn rows_start_closed_and_an_open_branch_shows_its_children_sorted_under_it() {
     assert_eq!(lines[0].sums.cpu, 6.0, "a program sums its processes");
     assert_eq!(lines[0].cell(Col::Pid), "");
     assert_eq!(lines[1].cell(Col::Pid), "30");
+}
+
+#[test]
+fn same_named_programs_show_their_window_titles_and_a_process_its_windows_over_its_hint() {
+    let mut procs = procs();
+    for (pid, hint) in [(50, "b.txt"), (51, "c.txt")] {
+        procs.push(ProcRow {
+            hint: Some(hint.into()),
+            ..p(pid, 20, "notepad", UID, 0.0)
+        });
+    }
+    let titled = |id, pid, title: &str| AppWindow {
+        title: title.into(),
+        ..window(id, "reprise.notepad", pid)
+    };
+    let windows = [
+        titled(1, 30, "a.txt - Notepad"),
+        titled(2, 50, "b.txt - Notepad"),
+        titled(3, 51, "c.txt - Notepad"),
+        window(4, "foot", 40),
+    ];
+    let scopes = [
+        scope("app-reprise-notepad-1.scope", "reprise.notepad", &[30, 31]),
+        scope("app-reprise-notepad-2.scope", "reprise.notepad", &[50, 51]),
+    ];
+    let f = build(&Session {
+        procs: &procs,
+        uid: UID,
+        scopes: &scopes,
+        windows: Some(&windows),
+        sandboxed: &HashSet::new(),
+        entries: &[],
+        hung: &[],
+    });
+    let open = HashSet::from([NodeKey::Program(ProgramKey::Scope(
+        "app-reprise-notepad-2.scope".into(),
+    ))]);
+    let (lines, at) = lines(
+        &f,
+        &procs,
+        &open,
+        (Col::Name, true),
+        false,
+        &mut HashSet::new(),
+    );
+    assert_eq!(
+        shown(&lines[..at.background]),
+        [
+            "a.txt - Notepad",
+            "b.txt - Notepad",
+            "  notepad: b.txt - Notepad",
+            "  notepad: c.txt - Notepad",
+            "foot",
+        ],
+        "a program with a name of its own shows no title"
+    );
 }
 
 #[test]
