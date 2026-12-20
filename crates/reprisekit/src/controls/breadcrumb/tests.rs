@@ -236,6 +236,42 @@ fn a_lit_chevron_greys_its_segment_and_a_lit_segment_lights_its_chevron() {
     assert_eq!(lit(&b, Part::Segment(1)), None);
 }
 
+/// A crumb with no target is part of the field: never lit or pressed, read as text, while its
+/// chevron still opens its menu.
+#[test]
+fn a_crumb_without_a_target_is_inert_but_keeps_its_chevron() {
+    let mut b = Breadcrumb::new();
+    b.set_place(
+        vec![crumb("Control Panel", ""), crumb("Sound", "sound")],
+        None,
+        "sound",
+    );
+    let l = lay(&b, FIELD);
+    let (x, y) = mid(l.segments[0].button);
+    let h = hit(&b, &l, x, y);
+    assert_eq!(h, Hit::Empty);
+    b.hover(h);
+    assert_eq!(lit(&b, Part::Segment(0)), None);
+    let (x, y) = mid(l.segments[0].chevron);
+    let h = hit(&b, &l, x, y);
+    assert_eq!(h, Hit::Chevron(0));
+    b.hover(h);
+    assert_eq!(lit(&b, Part::Segment(0)), None, "no grey partner");
+    assert_eq!(b.press(h, x, &l, &stub(), PX, 1), Event::OpenChevron(0));
+    assert_eq!(lit(&b, Part::Segment(0)), None, "not held with its menu");
+    let mut tree = Tree::window("Settings", (420, 30));
+    access(&b, &l, &stub(), PX, &mut tree, access::ROOT);
+    assert!(tree.find(Role::Button, "Control Panel").is_none());
+    let text = tree
+        .nodes()
+        .find(|(_, n)| n.value() == Some("Control Panel"));
+    assert_eq!(text.map(|(_, n)| n.role()), Some(Role::Label));
+    assert!(
+        tree.find(Role::Button, "Folders in Control Panel")
+            .is_some()
+    );
+}
+
 #[test]
 fn a_click_on_empty_field_starts_edit_with_text_selected() {
     for spot in [Hit::Empty, Hit::Icon] {

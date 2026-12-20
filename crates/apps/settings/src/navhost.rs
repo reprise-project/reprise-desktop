@@ -1,8 +1,9 @@
 //! Settings' nav row: the crumbs Control Panel ▸ the open page's heading ▸ the page (or the
 //! program whose link the list's keys rest on), and what a crumb, a chevron's row, the recent
-//! places drop or a typed address opens. Control Panel opens the first page, a heading its first
-//! page; a page opens in place and a program starts as its list row starts it. Typed text that
-//! names no page, heading or program is searched for.
+//! places drop or a typed address opens. The Control Panel crumb opens nothing, as Settings has
+//! no overview page; typed, Control Panel opens the first page. A heading opens its first page, a
+//! page opens in place and a program starts as its list row starts it. Typed text that names no
+//! page, heading or program is searched for.
 
 use crate::SettingsApp;
 use crate::registry::{self, Entry, GROUPS, Heading, Page};
@@ -74,19 +75,23 @@ impl SettingsApp {
         }
     }
 
-    /// The crumbs follow the open page, or the program link the list's keys rest on.
+    /// The crumbs follow the open page, or the program link the list's keys rest on; the Control
+    /// Panel crumb opens nothing.
     pub(crate) fn sync_trail(&mut self) {
         let shown = registry::shown(&self.sheet);
         if self.nav.trail_for == Some(shown) || self.sheet.editing_address() {
             return;
         }
-        let (crumbs, text) = match shown {
+        let (mut crumbs, text) = match shown {
             Entry::Page(page) => crumbs(page),
             Entry::Program(id) => match panel::crumbs(id) {
                 Some((crumbs, text, _)) => (crumbs, text),
                 None => return,
             },
         };
+        if let Some(root) = crumbs.first_mut() {
+            root.target.clear();
+        }
         self.nav.trail_for = Some(shown);
         let icon = self.nav.icon.icon().cloned();
         (self.sheet).set_trail(crumbs, &text, &panel::root(), icon);

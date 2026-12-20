@@ -37,7 +37,15 @@ pub fn height(u: TextUnits) -> i32 {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Crumb {
     pub label: String,
+    /// Empty for a segment that opens nothing: its label is part of the field, never lit or
+    /// pressed, and a reader hears it as text. Its chevron still opens its menu.
     pub target: String,
+}
+
+impl Crumb {
+    fn inert(&self) -> bool {
+        self.target.is_empty()
+    }
 }
 
 /// A part the pointer lights or presses.
@@ -503,7 +511,7 @@ pub fn hit(b: &Breadcrumb, lay: &Layout, x: i32, y: i32) -> Hit {
         if seg.chevron.contains(x, y) {
             return Hit::Chevron(seg.crumb);
         }
-        if seg.button.contains(x, y) {
+        if seg.button.contains(x, y) && !b.crumbs[seg.crumb].inert() {
             return Hit::Segment(seg.crumb);
         }
     }
@@ -649,6 +657,11 @@ pub fn draw(
 /// How the box behind `part` draws, if at all: a segment and its chevron light together, the
 /// one under the pointer blue and its partner grey when the chevron is the one lit.
 fn lit(b: &Breadcrumb, part: Part) -> Option<State> {
+    if let Part::Segment(i) = part
+        && b.crumbs.get(i).is_some_and(Crumb::inert)
+    {
+        return None;
+    }
     let partner = match part {
         Part::Segment(i) => Some(Part::Chevron(i)),
         Part::Chevron(i) => Some(Part::Segment(i)),
@@ -773,8 +786,15 @@ pub fn access(
             );
         }
         for seg in &lay.segments {
-            let label = &b.crumbs[seg.crumb].label;
-            button(tree, ("segment", seg.crumb), seg.button, label);
+            let crumb = &b.crumbs[seg.crumb];
+            let label = &crumb.label;
+            match crumb.inert() {
+                true => {
+                    let n = access::static_text(seg.button, label, true);
+                    tree.push(bar, ("segment", seg.crumb), n);
+                }
+                false => button(tree, ("segment", seg.crumb), seg.button, label),
+            }
             if seg.chevron.width > 0 {
                 let chevron = tr!("breadcrumb-chevron", name = label.as_str());
                 button(tree, ("chevron", seg.crumb), seg.chevron, &chevron);
