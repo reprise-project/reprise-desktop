@@ -3129,33 +3129,64 @@ pub(crate) fn editor_of(it: &reprisefs::listing::Item) -> Option<Editor> {
 /// The types a program declares to take [`write_playlist`]'s list.
 const PLAYLIST_TYPES: &[&str] = &["audio/x-mpegurl", "audio/mpegurl"];
 
+/// How many of Play all's playlists stay in the runtime dir, the newest: a player started a moment
+/// ago may not have opened its list yet.
+const PLAYLISTS_KEPT: usize = 4;
+
 /// The playlist Play all hands a program that opens one file at a time and takes playlists: an
-/// M3U list of `paths` at `dir/reprise-play-all.m3u8` (`dir` is `$XDG_RUNTIME_DIR`), replaced on
-/// each Play all by a rename. A path that is not UTF-8 or holds a line break is left out, as it
-/// cannot be one line of the list.
+/// M3U list of `paths` in `dir` (`$XDG_RUNTIME_DIR`), under a name of its own, so a second Play
+/// all cannot change the list a first player has yet to open; all but the [`PLAYLISTS_KEPT`]
+/// newest are removed. A path that is not UTF-8 or holds a line break is left out, as it cannot
+/// be one line of the list; with none left, nothing is written.
 pub(crate) fn write_playlist(dir: &Path, paths: &[PathBuf]) -> std::io::Result<PathBuf> {
     use std::io::Write;
     use std::os::unix::fs::OpenOptionsExt;
     static WRITES: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-    let mut text = String::from("#EXTM3U\n");
-    for path in paths.iter().filter_map(|p| p.to_str()) {
-        if !path.contains(['\n', '\r']) {
-            text.push_str(path);
-            text.push('\n');
-        }
+    let lines: Vec<&str> = (paths.iter().filter_map(|p| p.to_str()))
+        .filter(|p| !p.contains(['\n', '\r']))
+        .collect();
+    if lines.is_empty() {
+        return Err(std::io::Error::other("no path fits on a playlist line"));
     }
+    let text = format!("#EXTM3U\n{}\n", lines.join("\n"));
     let n = WRITES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let new = dir.join(format!(".reprise-play-all-{}-{n}.m3u8", std::process::id()));
-    let list = dir.join("reprise-play-all.m3u8");
-    let written = (std::fs::File::options()
+    let now = (std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH))
+        .unwrap_or_default()
+        .as_nanos();
+    let list = dir.join(format!(
+        "reprise-play-all-{now}-{}-{n}.m3u8",
+        std::process::id()
+    ));
+    let mut file = (std::fs::File::options()
         .write(true)
         .create_new(true)
         .mode(0o600))
-    .open(&new)
-    .and_then(|mut f| f.write_all(text.as_bytes()))
-    .and_then(|()| std::fs::rename(&new, &list));
-    if written.is_err() {
-        let _ = std::fs::remove_file(&new);
+    .open(&list)?;
+    if let Err(e) = file.write_all(text.as_bytes()) {
+        let _ = std::fs::remove_file(&list);
+        return Err(e);
     }
-    written.map(|()| list)
+    prune_playlists(dir);
+    Ok(list)
+}
+
+/// Removes all but the [`PLAYLISTS_KEPT`] newest of [`write_playlist`]'s lists in `dir`, by their
+/// names, which lead with the time they were written.
+fn prune_playlists(dir: &Path) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    let mut lists: Vec<PathBuf> = (entries.flatten())
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
+        .filter(|e| {
+            let name = e.file_name();
+            let name = name.to_string_lossy();
+            name.starts_with("reprise-play-all-") && name.ends_with(".m3u8")
+        })
+        .map(|e| e.path())
+        .collect();
+    lists.sort_unstable_by(|a, b| b.cmp(a));
+    for old in lists.into_iter().skip(PLAYLISTS_KEPT) {
+        let _ = std::fs::remove_file(old);
+    }
 }

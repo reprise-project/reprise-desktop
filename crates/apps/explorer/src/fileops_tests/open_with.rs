@@ -663,32 +663,53 @@ fn a_player_that_takes_no_playlist_plays_only_the_first_song() {
 }
 
 #[test]
-fn a_playlist_lists_each_song_on_a_line_of_its_own_and_replaces_the_last() {
+fn a_playlist_lists_each_song_on_a_line_of_its_own() {
     use std::os::unix::ffi::OsStrExt;
+    use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::tempdir().expect("a temp dir");
-    let elsewhere = dir.path().join("elsewhere");
-    std::fs::write(&elsewhere, "kept").expect("write");
-    let list = dir.path().join("reprise-play-all.m3u8");
-    std::os::unix::fs::symlink(&elsewhere, &list).expect("symlink");
     let not_utf8 = PathBuf::from(std::ffi::OsStr::from_bytes(b"/m/\xff.ogg"));
     let paths = [
         PathBuf::from("/m/a.ogg"),
         PathBuf::from("/m/odd\nname.ogg"),
-        not_utf8,
+        not_utf8.clone(),
         PathBuf::from("/m/b c.mp3"),
     ];
-    assert_eq!(
-        crate::fileops::write_playlist(dir.path(), &paths).expect("written"),
-        list
-    );
+    let list = crate::fileops::write_playlist(dir.path(), &paths).expect("written");
+    assert_eq!(list.parent(), Some(dir.path()));
     assert_eq!(
         std::fs::read_to_string(&list).expect("read"),
         "#EXTM3U\n/m/a.ogg\n/m/b c.mp3\n"
     );
-    assert!(!list.is_symlink(), "the link is replaced");
-    assert_eq!(std::fs::read_to_string(&elsewhere).expect("read"), "kept");
-    let left: Vec<_> = (std::fs::read_dir(dir.path()).expect("list"))
-        .map(|e| e.expect("entry").file_name())
+    let mode = std::fs::metadata(&list).expect("stat").permissions().mode();
+    assert_eq!(mode & 0o777, 0o600);
+    let unlisted = [PathBuf::from("/m/odd\nname.ogg"), not_utf8];
+    assert!(crate::fileops::write_playlist(dir.path(), &unlisted).is_err());
+    let left = std::fs::read_dir(dir.path()).expect("list").count();
+    assert_eq!(left, 1, "no list for songs no line can hold");
+}
+
+#[test]
+fn each_playlist_has_a_name_of_its_own_and_only_the_newest_four_stay() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let other = dir.path().join("other.m3u8");
+    std::fs::write(&other, "#EXTM3U\n").expect("write");
+    let lists: Vec<PathBuf> = (0..6)
+        .map(|i| {
+            let song = PathBuf::from(format!("/m/{i}.ogg"));
+            crate::fileops::write_playlist(dir.path(), &[song]).expect("written")
+        })
         .collect();
-    assert_eq!(left.len(), 2, "no temporary file stays: {left:?}");
+    assert_eq!(
+        std::fs::read_to_string(&lists[4]).expect("read"),
+        "#EXTM3U\n/m/4.ogg\n",
+        "a later list leaves an earlier one alone"
+    );
+    let mut left: Vec<PathBuf> = (std::fs::read_dir(dir.path()).expect("list"))
+        .map(|e| e.expect("entry").path())
+        .collect();
+    left.sort();
+    let mut kept = lists[2..].to_vec();
+    kept.push(other);
+    kept.sort();
+    assert_eq!(left, kept, "the two oldest lists are gone");
 }
