@@ -58,6 +58,7 @@ props-at-next-login = As&k for a new password at the next login
 props-need-current = Type your current password first.
 props-need-new = Type a new password.
 props-new-differ = The new passwords do not match. Type them again.
+props-new-same = The new password is the same as the current one.
 props-name-chars = A full name cannot hold a colon or a comma.
 
 ## Account list

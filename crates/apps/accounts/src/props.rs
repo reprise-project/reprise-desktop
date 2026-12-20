@@ -450,6 +450,9 @@ impl Props {
             if new != confirm {
                 return Err(tr!("props-new-differ"));
             }
+            if self.new_is_current() {
+                return Err(tr!("props-new-same"));
+            }
         }
         let name = self.pending_name();
         if name != self.user.real_name.trim() {
@@ -518,8 +521,24 @@ impl Props {
                 self.sheet.set_apply_enabled(false);
                 Outcome::Apply(ops)
             }
-            Err(why) => Outcome::Refuse(why),
+            Err(why) => {
+                if self.new_is_current() {
+                    let page = &mut self.sheet.pages[TAB_PASSWORD];
+                    wipe(page, NEW);
+                    wipe(page, CONFIRM);
+                    page.focus_id(NEW);
+                    self.sync();
+                }
+                Outcome::Refuse(why)
+            }
         }
+    }
+
+    /// Your own new password, typed, is the current one.
+    fn new_is_current(&self) -> bool {
+        let page = &self.sheet.pages[TAB_PASSWORD];
+        let new = page.edit_text(NEW);
+        self.user.you && !new.is_empty() && new == page.edit_text(CURRENT)
     }
 
     pub fn event(
@@ -1172,6 +1191,22 @@ mod tests {
         p.unapplied();
         assert_eq!(p.sheet.pages[TAB_PASSWORD].edit_text(CURRENT), "");
         assert!(!p.dirty());
+    }
+
+    #[test]
+    fn your_current_password_as_the_new_one_is_refused_and_only_the_new_boxes_empty() {
+        let mut p = Props::new(user(true, false), silhouette(), false, TextUnits::ONE);
+        type_into(&mut p, TAB_PASSWORD, CURRENT, "same-pw1");
+        type_into(&mut p, TAB_PASSWORD, NEW, "same-pw1");
+        type_into(&mut p, TAB_PASSWORD, CONFIRM, "same-pw1");
+        assert_eq!(
+            p.event(propsheet::Event::Ok, no_file),
+            Outcome::Refuse("The new password is the same as the current one.".into())
+        );
+        let page = &p.sheet.pages[TAB_PASSWORD];
+        assert_eq!(page.edit_text(CURRENT), "same-pw1");
+        assert_eq!((page.edit_text(NEW), page.edit_text(CONFIRM)), ("", ""));
+        assert_eq!(page.focus(), page.index_of(NEW));
     }
 
     #[test]
