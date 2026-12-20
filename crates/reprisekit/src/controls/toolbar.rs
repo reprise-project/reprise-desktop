@@ -118,6 +118,10 @@ impl ToolBar {
         )
     }
 
+    pub fn first_live(&self) -> Option<usize> {
+        (0..self.items.len()).find(|&i| self.live(i))
+    }
+
     /// The next live item past `from`, or before it when `back`, without wrapping.
     pub fn step(&self, from: usize, back: bool) -> Option<usize> {
         match back {

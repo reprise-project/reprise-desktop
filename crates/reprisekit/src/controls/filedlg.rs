@@ -1309,10 +1309,9 @@ impl FileDlg {
     /// The toolbar button with the keyboard: the one it last stood on while live, else the
     /// first live one.
     fn toolbar_stop(&self) -> Option<usize> {
-        let live = |i: &usize| self.toolbar.live(*i);
         Some(self.toolbar_at)
-            .filter(live)
-            .or_else(|| (0..self.toolbar.items.len()).find(live))
+            .filter(|&i| self.toolbar.live(i))
+            .or_else(|| self.toolbar.first_live())
     }
 
     fn sync_toolbar(&mut self) {
