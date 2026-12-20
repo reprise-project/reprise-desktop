@@ -1150,6 +1150,20 @@ fn mime_globs_match_dotless_suffixes_and_break_ties_by_line_order() {
 }
 
 #[test]
+fn mime_globs_prefer_a_case_exact_match_over_a_folded_one() {
+    let globs = "50:text/x-c++src:*.C:cs\n50:text/x-c++src:*.C\n\
+                 50:text/x-csrc:*.c:cs\n50:text/x-csrc:*.c\n";
+    let cases = [
+        ("main.c", Some("text/x-csrc")),
+        ("main.C", Some("text/x-c++src")),
+        ("MAIN.c", Some("text/x-csrc")),
+    ];
+    for (name, mime) in cases {
+        assert_eq!(mime_from_globs(globs, name).as_deref(), mime, "{name}");
+    }
+}
+
+#[test]
 fn mime_globs_fold_mixed_case_patterns_and_prefer_longer_dotted_suffixes() {
     let user = "50:text/x-user:*.Notes\n";
     let system = "50:text/x-notes:*.notes\n50:application/x-compressed-tar:*.tar.GZ\n\
