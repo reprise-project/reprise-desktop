@@ -158,6 +158,7 @@ impl Host {
         };
         let transfers = reprisebus::filetransfer::Transfers::for_drag();
         let (mut mimes, actions) = match out.staged {
+            None if out.moves_only => (vec![dnd::BIN_FILES], DndAction::Move),
             None => (dnd::source_mimes(transfers.offered()), DndAction::all()),
             Some(_) => {
                 let mimes = [dnd::STAGED].into_iter().chain(dnd::source_mimes(false));

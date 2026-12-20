@@ -444,8 +444,9 @@ impl Bins {
     /// undos that would put those back ([`crate::undo::UndoStack::forget_gone`]).
     /// Refused with nothing moved or erased: on a drive with no Recycle
     /// Bin with `CrossesDevices`, on one set to remove files immediately
-    /// with `Unsupported`, and an item bigger than the whole cap with
-    /// `FileTooLarge`.
+    /// with `Unsupported`, an item bigger than the whole cap with
+    /// `FileTooLarge`, and one in a trash already ([`within_bin`]) with
+    /// `InvalidInput`.
     pub fn trash(&self, path: &Path) -> io::Result<(Trashed, Vec<PathBuf>)> {
         self.trash_measured(path, None)
     }
@@ -521,6 +522,13 @@ impl Bins {
         path: &Path,
         known: Option<bincap::Measured>,
     ) -> io::Result<(Trashed, Vec<PathBuf>)> {
+        // Trashed again, an item would lose its record and the place it came from.
+        if within_bin(path) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                tr!("trash-in-bin"),
+            ));
+        }
         let root = self
             .bin_for(path, true)
             .ok_or_else(|| io::Error::new(io::ErrorKind::CrossesDevices, tr!("trash-no-bin")))?;
@@ -2095,6 +2103,22 @@ mod tests {
         assert_eq!(found.original, src);
         restore_free(&found).unwrap();
         assert_eq!(fs::read_to_string(&src).unwrap(), "x");
+    }
+
+    #[test]
+    fn an_item_in_a_trash_is_never_trashed_again() {
+        let (_t, bins, drive) = drives();
+        fs::create_dir_all(drive.join("docs/inner")).unwrap();
+        let (put, _) = bins.trash(&drive.join("docs")).unwrap();
+        let record = fs::read_to_string(&put.info).unwrap();
+        for item in [put.files.clone(), put.files.join("inner")] {
+            let refused = bins.trash(&item).unwrap_err();
+            assert_eq!(refused.kind(), io::ErrorKind::InvalidInput, "{item:?}");
+            assert_eq!(refused.to_string(), "it is in the Recycle Bin already");
+        }
+        assert!(put.files.join("inner").is_dir());
+        assert_eq!(fs::read_to_string(&put.info).unwrap(), record);
+        assert_eq!(names(put.info.parent().unwrap()).len(), 1);
     }
 
     #[test]

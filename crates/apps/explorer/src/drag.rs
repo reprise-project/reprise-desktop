@@ -337,12 +337,13 @@ impl Explorer {
         Reply::redraw()
     }
 
-    /// A read-only place arms nothing but a compressed folder, whose entries copy out: the
-    /// drives under Computer and the bin's contents are not files to move, and every operation
-    /// behind a drop ([`Explorer::put_all`]) refuses them anyway. The Desktop's rows stay
-    /// behind for the same reason. Returns the drag it armed.
+    /// A read-only place arms nothing but a compressed folder, whose entries copy out, and the
+    /// Recycle Bin, whose items move out as a Restore into the folder they land in: the drives
+    /// under Computer are not files to move, and every operation behind a drop
+    /// ([`Explorer::put_all`]) refuses them anyway. The Desktop's rows stay behind for the same
+    /// reason. Returns the drag it armed.
     pub(crate) fn arm_drag(&mut self, i: usize, button: u32, x: i32, y: i32) -> Option<&mut Drag> {
-        if self.place.read_only() && !matches!(self.place, Place::Archive(..)) {
+        if self.place.read_only() && !matches!(self.place, Place::Archive(..) | Place::RecycleBin) {
             return None;
         }
         let items: Vec<usize> = self.sv.selection.set.iter().copied().collect();
@@ -400,6 +401,7 @@ impl Explorer {
             image,
             grab,
             staged,
+            moves_only: self.place == Place::RecycleBin,
         })
     }
 
@@ -911,6 +913,13 @@ impl Explorer {
         let over = drop_kind(offered)
             .and_then(|_| self.drag_target(x, y, paths.as_deref().unwrap_or(&[]), ctx));
         let accept = match over {
+            Some(Target::TreeBin(_))
+                if paths
+                    .as_deref()
+                    .is_some_and(crate::fileops::all_bin_entries) =>
+            {
+                None
+            }
             Some(Target::TreeBin(_)) => bin_accept(offered),
             _ => self.folder_accept(over, offered, paths.as_deref(), ctx),
         };
@@ -1033,10 +1042,11 @@ impl Explorer {
         self.land(paths, links, &dir, op, ctx)
     }
 
-    /// Files dropped on the Recycle Bin go there through Delete's Confirm box.
+    /// Files dropped on the Recycle Bin go there through Delete's Confirm box; its own items
+    /// stay.
     fn bin_drop(&mut self, data: Dropped, asks: bool, ctx: &mut Ctx) -> Reply {
         let (paths, _) = split_drop(data);
-        if paths.is_empty() {
+        if paths.is_empty() || crate::fileops::all_bin_entries(&paths) {
             return nothing(asks);
         }
         let reply = self.confirm_delete_paths(paths, false, ctx);
@@ -1164,6 +1174,7 @@ impl Explorer {
         }
     }
 
+    /// `paths` put into `dir` by `op`; Recycle Bin items move out only, as a Restore there.
     pub(crate) fn drop_into(
         &mut self,
         paths: &[PathBuf],
@@ -1171,6 +1182,12 @@ impl Explorer {
         op: DropOp,
         ctx: &mut Ctx,
     ) -> Reply {
+        if !paths.is_empty() && crate::fileops::all_bin_entries(paths) {
+            return match op {
+                DropOp::Move => self.put_paths(op, paths, dir, ctx),
+                DropOp::Copy | DropOp::Shortcut => Reply::none(),
+            };
+        }
         let select = self.place.path().as_deref() == Some(dir);
         self.put_all(paths, dir, &|_| Some(op), select, ctx)
     }

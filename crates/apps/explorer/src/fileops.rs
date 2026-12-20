@@ -349,7 +349,7 @@ pub(crate) fn file_label(path: &Path) -> String {
 }
 
 /// Whether `paths` are all Recycle Bin items, which a move restores.
-fn all_bin_entries(paths: &[PathBuf]) -> bool {
+pub(crate) fn all_bin_entries(paths: &[PathBuf]) -> bool {
     paths.iter().all(|p| reprisefs::trash::names_bin_entry(p))
 }
 

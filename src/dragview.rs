@@ -94,17 +94,19 @@ enum BinDrop {
     Files(Vec<PathBuf>),
 }
 
-/// The Recycle Bin's part of a drop of `sources`, the grabbed one first. A Start menu program is never deleted.
+/// The Recycle Bin's part of a drop of `sources`, the grabbed one first. A Start menu program is
+/// never deleted, nor an item already in a Recycle Bin.
 fn bin_drop(sources: &[DragSource]) -> Option<BinDrop> {
     match sources.first()? {
         DragSource::Icon { id, .. } => Some(BinDrop::Icons(id.clone())),
-        DragSource::File { .. } => Some(BinDrop::Files(
-            sources
-                .iter()
+        DragSource::File { .. } => {
+            let files: Vec<PathBuf> = (sources.iter())
                 .filter(|s| matches!(s, DragSource::File { .. }))
                 .map(|s| s.path().to_path_buf())
-                .collect(),
-        )),
+                .filter(|p| !reprisefs::trash::names_bin_entry(p))
+                .collect();
+            (!files.is_empty()).then_some(BinDrop::Files(files))
+        }
         DragSource::App { .. } => None,
     }
 }
@@ -1678,6 +1680,16 @@ mod tests {
             ]))
         );
         assert_eq!(bin_drop(&[]), None);
+        // SAFETY: getuid has no failure mode.
+        let uid = unsafe { libc::getuid() };
+        let binned = PathBuf::from(format!("/m/.Trash-{uid}/files/b.txt"));
+        let with_binned = [DragSource::file(binned.clone()), files[1].clone()];
+        assert_eq!(
+            bin_drop(&with_binned),
+            Some(BinDrop::Files(vec![PathBuf::from("/x/c.txt")])),
+            "an item in a Recycle Bin stays there"
+        );
+        assert_eq!(bin_drop(&[DragSource::file(binned)]), None);
     }
 
     #[test]

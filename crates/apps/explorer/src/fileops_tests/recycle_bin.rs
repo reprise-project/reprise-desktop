@@ -352,6 +352,44 @@ fn a_put_move_of_a_bin_item_restores_it() {
     assert_eq!(ex.undo, Some(reprisefs::undo::Label::Restore));
 }
 
+/// A drag out of the bin offers a move alone, and its drop on a folder restores the item there
+/// under its own name, taking its record; a copy drop leaves it in the bin.
+#[test]
+fn a_bin_item_dragged_onto_a_folder_is_restored_there() {
+    use reprisefs::ops::DropOp;
+    let _guard = lock(&TRASH_ENV);
+    let home = tempfile::tempdir().expect("a temp dir");
+    let _data_home = DataHome::set(home.path());
+    let desk = home.path().join("Desktop");
+    std::fs::create_dir(&desk).expect("mkdir");
+    let mut ctx = test_ctx();
+    let (_, mut ex) = bin_under_new_files(home.path(), &[("a.txt", "old")], &mut ctx);
+    let entry = home.path().join("Trash/files/a.txt");
+    assert!(
+        ex.arm_drag(0, crate::BTN_LEFT, 0, 0).is_some(),
+        "the bin arms a drag"
+    );
+    let reply = ex.drag_motion(40, 40, &mut ctx);
+    let out = reply.start_drag.expect("the drag started");
+    assert_eq!(out.paths, std::slice::from_ref(&entry));
+    assert!(out.moves_only, "a bin item is never copied");
+
+    ex.drop_into(std::slice::from_ref(&entry), &desk, DropOp::Copy, &mut ctx);
+    ex.finish_puts(&mut ctx);
+    assert!(entry.exists(), "a copy drop restores nothing");
+    assert!(!desk.join("a.txt").exists());
+
+    ex.drop_into(std::slice::from_ref(&entry), &desk, DropOp::Move, &mut ctx);
+    ex.finish_puts(&mut ctx);
+    assert_eq!(read(&desk.join("a.txt")), "old");
+    assert!(!entry.exists(), "it left the bin");
+    assert!(
+        !home.path().join("Trash/info/a.txt.trashinfo").exists(),
+        "no record stays behind"
+    );
+    assert_eq!(ex.undo, Some(reprisefs::undo::Label::Restore));
+}
+
 /// A drive's bin item pasted onto another drive, or a bin item pasted into a trash, is refused
 /// with a box naming it as the bin shows it, and stays in the bin.
 #[test]
