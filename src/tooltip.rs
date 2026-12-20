@@ -654,7 +654,7 @@ fn chevron_tip(arrow: bool, open: bool) -> String {
 pub(crate) fn label_for(state: &State, bar: TreeId, hit: TaskbarHit) -> Option<String> {
     match hit {
         TaskbarHit::Start => Some(tr!("bar-tip-start")),
-        TaskbarHit::Quick(i) => state.quicklaunch.get(i).map(|q| q.entry.label.clone()),
+        TaskbarHit::Quick(i) => state.quicklaunch.get(i).map(|q| q.name(&state.app_index)),
         TaskbarHit::Clock => Some(crate::taskbar::date_text()),
         TaskbarHit::Pager(i) => Some(state.pager_tip(i)),
         // The peek starts as the tip would show, and the tip would cover the clock.

@@ -2548,7 +2548,7 @@ impl Explorer {
         };
         let apps = self.open_with_apps.clone();
         let px = menu_icon_px(&ctx.theme);
-        let names = reprisefs::apps::listed_names(&self.app_index, &apps);
+        let names = reprisefs::apps::shown_names(&self.app_index, &apps);
         (apps.iter().zip(names))
             .filter_map(|(&a, name)| Some((self.app_index.get(a)?.clone(), name)))
             .map(|(app, name)| {
@@ -2759,9 +2759,13 @@ impl Explorer {
         let default = mime.as_deref().and_then(|m| d.default_app(m, apps));
         let (recommended, others) =
             reprisefs::apps::chooser_groups_in(apps, &d.tree(), mime.as_deref(), default);
+        let listed: Vec<usize> = recommended.iter().chain(&others).copied().collect();
+        let names: std::collections::HashMap<usize, String> = (listed.iter().copied())
+            .zip(reprisefs::apps::shown_names(apps, &listed))
+            .collect();
         let program = |i: usize| Program {
             id: apps[i].id.to_string(),
-            name: apps[i].name.clone(),
+            name: names[&i].clone(),
             icon: apps[i].icon.clone(),
             tell: apps[i].id.stem().into(),
         };

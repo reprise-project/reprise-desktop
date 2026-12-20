@@ -23,7 +23,6 @@ use super::menus::shutdown_options_at;
 use super::picture::{UserPictures, decode_picture, picture_at, picture_paths, read_pictures};
 use super::search::{ResultKind, panel_matches, result_groups};
 use super::*;
-use crate::search::told_apart;
 
 #[test]
 fn a_blink_back_to_the_canvas_before_compares_only_the_box_they_differ_in() {
@@ -454,23 +453,6 @@ fn a_short_query_or_an_id_prefix_finds_no_program_by_its_id() {
     assert_eq!(panel_matches("example", &apps, &files, 8), [2]);
     assert_eq!(panel_matches("tasks", &apps, &files, 8), [3]);
     assert_eq!(panel_matches("python", &apps, &files, 8), [4]);
-}
-
-#[test]
-fn found_programs_sharing_a_name_show_their_desktop_file_ids() {
-    let mut apps = [
-        app("Calculator", "Utility"),
-        app("Calculator", "Utility"),
-        app("Notepad", "Utility"),
-    ];
-    apps[0].id = "org.gnome.Calculator.desktop".parse().unwrap();
-    apps[1].id = "reprise-calc.desktop".parse().unwrap();
-    apps[2].id = "reprise-notepad.desktop".parse().unwrap();
-    assert_eq!(
-        told_apart(&[0, 1, 2], &apps),
-        ["org.gnome.Calculator", "reprise-calc", ""]
-    );
-    assert_eq!(told_apart(&[1, 2], &apps), ["", ""], "alone in the results");
 }
 
 #[test]
@@ -1611,7 +1593,7 @@ fn the_remote_sides_shutdown_options_list_disconnect_first() {
 }
 
 #[test]
-fn two_pinned_programs_of_one_name_show_their_ids() {
+fn pinned_programs_of_a_shared_name_show_their_makers_together_and_alone() {
     let config = crate::config::Config::parse("[appearance]\ninterface = \"blue\"\n").unwrap();
     let mut h = crate::harness::Harness::with_config(config);
     h.output("TEST-1", 1024, 768);
@@ -1626,9 +1608,18 @@ fn two_pinned_programs_of_one_name_show_their_ids() {
     h.state.launches.pin(&h.state.app_index[0].id);
     let bar = h.state.bars[0].tree;
     h.state.toggle_start(bar);
-    let m = &h.state.start_panel.as_ref().expect("the menu opened").model;
-    let names: Vec<&str> = m.pinned.iter().map(|r| r.name.as_str()).collect();
-    assert_eq!(names, ["Image Viewer (org.gnome.Loupe)", "Image Viewer"]);
+    let names = |h: &crate::harness::Harness| -> Vec<String> {
+        let m = &h.state.start_panel.as_ref().expect("the menu opened").model;
+        m.pinned.iter().map(|r| r.name.clone()).collect()
+    };
+    assert_eq!(
+        names(&h),
+        ["Image Viewer (GNOME)", "Image Viewer (Reprise)"]
+    );
+    let own = h.state.app_index[0].id.clone();
+    h.state.launches.unpin(&own);
+    h.state.list_start_programs();
+    assert_eq!(names(&h), ["Image Viewer (GNOME)"], "alone in the list");
 }
 
 #[test]

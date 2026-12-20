@@ -20,7 +20,7 @@ pub(crate) fn installed_in(dirs: &[PathBuf]) -> Vec<(Program, PathBuf)> {
             let a = &apps[i];
             let program = Program {
                 id: a.id.to_string(),
-                name: a.name.clone(),
+                name: reprisefs::apps::shown_name(&apps, a),
                 icon: a.icon.clone(),
                 tell: a.id.stem().into(),
             };

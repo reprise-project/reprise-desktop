@@ -30,7 +30,7 @@ impl State {
                 let k = bar.slots.get(i).and_then(|s| s.pin)?;
                 self.quicklaunch
                     .get(k)
-                    .map(|q| (q.entry.label.clone(), false))
+                    .map(|q| (q.name(&self.app_index), false))
             }
             [w] => Some((crate::taskbar::task_title(&self.app_index, w), live(w))),
             many => {
@@ -102,7 +102,9 @@ impl State {
         let names = crate::taskbar::TaskbarNames {
             start_open: bar.start_pressed,
             quick: (0..l.quick.len())
-                .map(|i| (self.quicklaunch.get(i)).map_or(String::new(), |q| q.entry.label.clone()))
+                .map(|i| {
+                    (self.quicklaunch.get(i)).map_or(String::new(), |q| q.name(&self.app_index))
+                })
                 .collect(),
             desktop: self.desktops.current,
             pager: (0..l.pager.len()).map(|i| self.desktop_name(i)).collect(),

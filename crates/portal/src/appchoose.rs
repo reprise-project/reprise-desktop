@@ -36,13 +36,20 @@ pub fn group(
         .map(|m| reprisefs::apps::declares(apps, m))
         .unwrap_or_default();
     let (mut rec, mut oth) = (Vec::new(), Vec::new());
-    for id in choices {
-        let full = DesktopId::named(id);
-        let at = apps.iter().position(|a| Some(&a.id) == full.as_ref());
+    let ats: Vec<(&String, Option<DesktopId>, Option<usize>)> = (choices.iter())
+        .map(|id| {
+            let full = DesktopId::named(id);
+            let at = apps.iter().position(|a| Some(&a.id) == full.as_ref());
+            (id, full, at)
+        })
+        .collect();
+    let picks: Vec<usize> = ats.iter().filter_map(|&(_, _, at)| at).collect();
+    let mut names = reprisefs::apps::shown_names(apps, &picks).into_iter();
+    for (id, full, at) in ats {
         let p = match at {
             Some(i) => Program {
                 id: id.clone(),
-                name: apps[i].name.clone(),
+                name: names.next().unwrap_or_default(),
                 icon: apps[i].icon.clone(),
                 tell: apps[i].id.stem().into(),
             },

@@ -72,7 +72,7 @@ impl Explorer {
             .cloned()
             .collect();
         apps.sort_by_key(|a| a.name.to_lowercase());
-        let labels = apps.iter().map(|a| a.name.clone()).collect();
+        let labels = reprisefs::apps::shown_names(&apps, &(0..apps.len()).collect::<Vec<_>>());
         let mut w = ShortcutWizard {
             dir,
             wizard: NewShortcut::new(labels, &self.forms),

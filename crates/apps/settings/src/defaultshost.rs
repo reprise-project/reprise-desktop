@@ -221,9 +221,13 @@ impl SettingsApp {
         let apps = &d.apps;
         let default = d.current(&t.mime);
         let (recommended, others) = reprisefs::apps::chooser_groups(apps, Some(&t.mime), default);
+        let listed: Vec<usize> = recommended.iter().chain(&others).copied().collect();
+        let names: std::collections::HashMap<usize, String> = (listed.iter().copied())
+            .zip(reprisefs::apps::shown_names(apps, &listed))
+            .collect();
         let program = |i: usize| Program {
             id: apps[i].id.to_string(),
-            name: apps[i].name.clone(),
+            name: names[&i].clone(),
             icon: apps[i].icon.clone(),
             tell: apps[i].id.stem().into(),
         };

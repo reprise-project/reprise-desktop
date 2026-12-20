@@ -1,7 +1,5 @@
 //! The Add Item dialog the Start Menu page's Add... opens: pick a program or type a command.
 
-use std::collections::HashMap;
-
 use reprisefs::apps::{self, AppEntry};
 use reprisekit::controls::form::{self, Control, Form, Item};
 use reprisekit::controls::listbox::{self, ListBox};
@@ -74,35 +72,6 @@ fn program(command: &str) -> String {
     base(&program).to_string()
 }
 
-/// Each program's row in the list: its name, and after a name another row shares, the program
-/// it runs, or its desktop entry's id when that is shared too.
-fn row_labels(apps: &[AppEntry]) -> Vec<String> {
-    let runs: Vec<String> = apps.iter().map(|a| program(&a.exec_line)).collect();
-    let mut names: HashMap<&str, usize> = HashMap::new();
-    let mut named_runs: HashMap<(&str, &str), usize> = HashMap::new();
-    for (a, run) in apps.iter().zip(&runs) {
-        *names.entry(&a.name).or_default() += 1;
-        *named_runs.entry((&a.name, run)).or_default() += 1;
-    }
-    (apps.iter().zip(&runs))
-        .map(|(a, run)| {
-            if names[a.name.as_str()] < 2 {
-                return a.name.clone();
-            }
-            let source = if named_runs[&(a.name.as_str(), run.as_str())] < 2 {
-                run.clone()
-            } else {
-                a.id.stem().to_string()
-            };
-            tr!(
-                "additem-name-and-source",
-                name = a.name.as_str(),
-                source = source
-            )
-        })
-        .collect()
-}
-
 /// The listed program `command` runs, for its icon. The program whose command line (field
 /// codes dropped, or as its terminal runs it) starts the most of `command`'s arguments wins;
 /// a launcher alone ([`apps::wraps`], a terminal) matches only itself. With none, the one program
@@ -163,7 +132,7 @@ impl AddItemDialog {
     /// files but are not started on their own.
     pub fn new(mut apps: Vec<AppEntry>, terminal: &str) -> AddItemDialog {
         apps.retain(|a| a.shown);
-        let rows = row_labels(&apps);
+        let rows = apps::shown_names(&apps, &(0..apps.len()).collect::<Vec<_>>());
         let mut items = vec![
             Item::label(
                 "intro",
@@ -450,13 +419,10 @@ mod tests {
         flatpak.id = "org.gnome.Calculator.desktop".parse().unwrap();
         let mut kalk = app("Calculator", "flatpak run org.kde.kalk", false);
         kalk.id = "org.kde.kalk.desktop".parse().unwrap();
+        let mut own = app("Calculator", "/usr/bin/reprise-calc", false);
+        own.id = "reprise-calc.desktop".parse().unwrap();
         let d = AddItemDialog::new(
-            vec![
-                app("Calculator", "/usr/bin/reprise-calc", false),
-                flatpak,
-                kalk,
-                app("Editor", "gedit %U", false),
-            ],
+            vec![own, flatpak, kalk, app("Editor", "gedit %U", false)],
             "foot",
         );
         let Some(Control::ListBox { list, .. }) = d.form.item(PROGRAMS).map(|i| &i.control) else {
@@ -465,9 +431,9 @@ mod tests {
         assert_eq!(
             list.items,
             [
-                "Calculator (reprise-calc)",
-                "Calculator (org.gnome.Calculator)",
-                "Calculator (org.kde.kalk)",
+                "Calculator (Reprise)",
+                "Calculator (GNOME)",
+                "Calculator (KDE)",
                 "Editor",
             ]
         );

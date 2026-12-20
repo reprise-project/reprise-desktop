@@ -305,7 +305,7 @@ impl State {
             })
             .collect();
         let px = v.model.icon_px(PROGRAM_ICON, scale);
-        let names = reprisefs::apps::listed_names(app_index, &programs);
+        let names = reprisefs::apps::shown_names(app_index, &programs);
         let rows = programs.iter().zip(&v.jumps).zip(names);
         let mut rows = rows.enumerate().map(|(k, ((&i, jumps), name))| {
             let a = &app_index[i];

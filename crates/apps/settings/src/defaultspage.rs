@@ -524,7 +524,7 @@ impl Defaults {
     }
 
     /// The combo's rows for kind `k` and the picked one: "(None)" first
-    /// while its type has no program. Two programs of a name show their ids.
+    /// while its type has no program.
     pub fn kind_rows(&self, k: &Kind) -> (Vec<String>, usize) {
         let (offer, at) = self.offer(k);
         let names = reprisefs::apps::shown_names(&self.apps, &offer).into_iter();
@@ -618,18 +618,12 @@ impl Defaults {
             .collect();
     }
 
-    /// The name of `mime`'s default program, with its id when another program that opens the type
-    /// has the name.
+    /// The [`reprisefs::apps::shown_name`] of `mime`'s default program.
     pub fn program_name(&self, mime: &str) -> String {
         let Some(c) = self.current(mime) else {
             return String::new();
         };
-        let app = &self.apps[c];
-        let names: Vec<&str> = (self.apps.iter().enumerate())
-            .filter(|&(i, a)| i == c || (a.shown && a.mime_types.iter().any(|m| m == mime)))
-            .map(|(_, a)| a.name.as_str())
-            .collect();
-        reprisekit::controls::openwith::told_apart(&app.name, app.id.stem(), &names)
+        reprisefs::apps::shown_name(&self.apps, &self.apps[c])
     }
 
     pub fn type_at(&self, row: usize) -> Option<&FileType> {
@@ -1071,7 +1065,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn two_programs_of_a_name_show_their_ids_in_the_combo_and_the_type_list() {
+    fn two_programs_of_a_name_show_their_makers_in_the_combo_and_the_type_list() {
         let pdf = &["application/pdf"];
         let apps = vec![
             app(
@@ -1105,15 +1099,12 @@ pub(crate) mod tests {
             rows,
             [
                 "Browser",
-                "Document Viewer (reprise-docview)",
-                "Document Viewer (org.gnome.Papers)"
+                "Document Viewer (Reprise)",
+                "Document Viewer (GNOME)"
             ]
         );
         assert_eq!(at, 2);
-        assert_eq!(
-            d.program_name("application/pdf"),
-            "Document Viewer (org.gnome.Papers)"
-        );
+        assert_eq!(d.program_name("application/pdf"), "Document Viewer (GNOME)");
         assert!(d.pick(kind("dp_documents"), 1));
         assert_eq!(
             id_of(&d, "application/pdf").as_deref(),

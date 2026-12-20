@@ -9,8 +9,7 @@ use std::collections::HashMap;
 use crate::compositor::State;
 use crate::raster::Canvas;
 use crate::search::{
-    Found, Picked, SearchOwner, calc_icon, calc_row, rank_settings, settings_first, told_apart,
-    with_terms,
+    Found, Picked, SearchOwner, calc_icon, calc_row, rank_settings, settings_first, with_terms,
 };
 
 use super::lists::{app_icon, unread};
@@ -176,11 +175,7 @@ impl State {
             return;
         };
         let px = v.model.icon_px(SMALL_ICON, scale);
-        let names: Vec<String> = v
-            .result_apps
-            .iter()
-            .map(|&i| app_index[i].name.clone())
-            .collect();
+        let names = reprisefs::apps::shown_names(app_index, &v.result_apps);
         let query = v.model.query();
         let settings: Vec<(String, String)> = (v.result_settings.iter())
             .map(|s| {
@@ -206,12 +201,6 @@ impl State {
             found,
             home.as_deref(),
         );
-        if let Some(k) = kinds.iter().position(|&k| k == ResultKind::Programs) {
-            let lines = told_apart(&v.result_apps, app_index);
-            for (row, line) in groups[k].rows.iter_mut().zip(lines) {
-                row.detail = line;
-            }
-        }
         v.result_kinds = kinds;
         let mut icon_rows: Vec<Option<Canvas>> = Vec::new();
         if calc.is_some() {

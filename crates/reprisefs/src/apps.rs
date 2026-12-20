@@ -1532,23 +1532,107 @@ pub fn open_with_in(
     picks
 }
 
-/// The names a list of `picks` (indices into `apps`) shows: a name two of them share carries each
-/// one's desktop-file id stem ([`reprisekit::controls::openwith::told_apart_each`]).
-pub fn shown_names(apps: &[AppEntry], picks: &[usize]) -> Vec<String> {
-    let listed: Vec<(&str, &str)> = (picks.iter())
-        .map(|&i| (apps[i].name.as_str(), apps[i].id.stem()))
-        .collect();
-    reprisekit::controls::openwith::told_apart_each(&listed)
+/// Makers whose reverse-DNS ids' second part is not their name capitalised.
+const MAKERS: [(&str, &str); 2] = [("gnome", "GNOME"), ("kde", "KDE")];
+
+/// Reverse-DNS prefixes of code hosts: the host is not the program's maker.
+const HOSTS: [&str; 8] = [
+    "io.github",
+    "com.github",
+    "io.gitlab",
+    "com.gitlab",
+    "net.sourceforge",
+    "io.sourceforge",
+    "org.codeberg",
+    "page.codeberg",
+];
+
+/// Who made the program of `id`: Reprise for `reprise-*`, GNOME for `org.gnome.*`, KDE for
+/// `org.kde.*`, else a reverse-DNS id's second part capitalised (`org.mozilla.firefox`: Mozilla).
+/// None for an id of fewer than three parts, a code host's id or a Browse pick.
+pub fn maker(id: &DesktopId) -> Option<String> {
+    let stem = id.stem();
+    if stem.starts_with(BROWSED_PREFIX) {
+        return None;
+    }
+    if stem.starts_with("reprise-") {
+        return Some("Reprise".into());
+    }
+    let parts: Vec<&str> = stem.split('.').collect();
+    let second = *parts.get(1).filter(|p| parts.len() >= 3 && !p.is_empty())?;
+    let host = format!("{}.{second}", parts[0]);
+    if HOSTS.iter().any(|h| h.eq_ignore_ascii_case(&host)) {
+        return None;
+    }
+    let known = MAKERS.iter().find(|(m, _)| second.eq_ignore_ascii_case(m));
+    Some(match known {
+        Some((_, name)) => (*name).into(),
+        None => {
+            let mut chars = second.chars();
+            chars
+                .next()
+                .into_iter()
+                .flat_map(char::to_uppercase)
+                .chain(chars)
+                .collect()
+        }
+    })
 }
 
-/// The names a menu of `picks` shows: as [`shown_names`], except that Reprise's own program keeps
-/// its bare name.
-pub fn listed_names(apps: &[AppEntry], picks: &[usize]) -> Vec<String> {
-    let shown = shown_names(apps, picks);
-    (picks.iter().zip(shown))
-        .map(|(&i, name)| match is_own(&apps[i]) {
-            true => apps[i].name.clone(),
-            false => name,
+/// Whether a list of programs can show `a`.
+fn listable(a: &AppEntry) -> bool {
+    a.shown || a.is_browsed()
+}
+
+/// `app`'s name, tagged when one of `peers` (the other programs of its name it is listed against)
+/// exists: with its [`maker`], or with its id's stem when a peer has that maker too or the id
+/// names none.
+fn named_among<'a>(app: &AppEntry, peers: impl Iterator<Item = &'a AppEntry>) -> String {
+    let peers: Vec<&AppEntry> = peers.filter(|a| a.id != app.id).collect();
+    if peers.is_empty() {
+        return app.name.clone();
+    }
+    let made = maker(&app.id);
+    let shared = peers.iter().any(|p| maker(&p.id) == made);
+    let tell = match made {
+        Some(m) if !shared => m,
+        _ => app.id.stem().to_owned(),
+    };
+    reprisekit::controls::openwith::tagged(&app.name, &tell)
+}
+
+/// The name `app` shows wherever programs are listed: tagged when another program in `apps` that
+/// a list can show has the name, else its own. One no list shows (a `NoDisplay` default) keeps its
+/// own name: its twins are listed without it.
+pub fn shown_name(apps: &[AppEntry], app: &AppEntry) -> String {
+    match listable(app) {
+        true => named_among(
+            app,
+            apps.iter().filter(|a| listable(a) && a.name == app.name),
+        ),
+        false => app.name.clone(),
+    }
+}
+
+/// The names a list of `picks` (indices into `apps`) shows: [`shown_name`], except that a pick
+/// is also tagged against the other picks of its name, so a listed `NoDisplay` default and its
+/// shown twin are both tagged.
+pub fn shown_names(apps: &[AppEntry], picks: &[usize]) -> Vec<String> {
+    let mut by_name: HashMap<&str, Vec<&AppEntry>> = HashMap::new();
+    for a in apps.iter().filter(|a| listable(a)) {
+        by_name.entry(a.name.as_str()).or_default().push(a);
+    }
+    (picks.iter())
+        .map(|&i| {
+            let app = &apps[i];
+            let picked = (picks.iter().map(|&j| &apps[j])).filter(|a| a.name == app.name);
+            match listable(app) {
+                true => {
+                    let listed = by_name.get(app.name.as_str()).into_iter().flatten();
+                    named_among(app, listed.copied().chain(picked))
+                }
+                false => named_among(app, picked),
+            }
         })
         .collect()
 }
@@ -1971,8 +2055,7 @@ pub fn scan_files(dirs: &[PathBuf]) -> (Vec<AppEntry>, HashMap<DesktopId, EntryF
 pub struct Group {
     pub name: String,
     pub apps: Vec<usize>,
-    /// The name each of `apps` shows, told apart from the others of the menus
-    /// ([`listed_names`]).
+    /// The name each of `apps` shows ([`shown_names`]).
     pub names: Vec<String>,
 }
 
@@ -2118,7 +2201,7 @@ fn folder_of(app: &AppEntry) -> &'static str {
 /// The program folders of the menus, each with the shown entries filed in it in `apps`' order.
 pub fn group(apps: &[AppEntry]) -> Vec<Group> {
     let shown: Vec<usize> = (0..apps.len()).filter(|&i| apps[i].shown).collect();
-    let names = listed_names(apps, &shown);
+    let names = shown_names(apps, &shown);
     let mut folders: Vec<Group> = Vec::new();
     for (i, name) in shown.into_iter().zip(names) {
         let folder = folder_of(&apps[i]);
