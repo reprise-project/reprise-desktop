@@ -147,7 +147,11 @@ pub fn write_wallpapers(
         }
         if table.iter().all(|(k, _)| k == "name") {
             let outputs = outputs_mut(doc);
-            outputs.retain(|t| t.get("name").and_then(Item::as_str) != Some(&w.name));
+            // entry_mut edits the first entry with the name; a second one keeps its keys.
+            let first = (outputs.iter())
+                .position(|t| t.get("name").and_then(Item::as_str) == Some(&w.name))
+                .expect("the entry just edited");
+            outputs.remove(first);
         }
     }
     Ok(())
@@ -372,6 +376,17 @@ mod tests {
 
     fn keys() -> OutputKeys {
         OutputKeys::default()
+    }
+
+    #[test]
+    fn an_emptied_entry_goes_and_a_second_with_its_name_stays() {
+        let mut doc: DocumentMut = "[[outputs]]\nname = \"DP-1\"\nwallpaper = \"/a.png\"\n\n[[outputs]]\nname = \"DP-1\"\nscale = 2\n".parse().unwrap();
+        let base = read_wallpapers(&doc);
+        write_wallpapers(&mut doc, &[], &base).unwrap();
+        assert_eq!(
+            doc.to_string().trim_start(),
+            "[[outputs]]\nname = \"DP-1\"\nscale = 2\n"
+        );
     }
 
     #[test]
