@@ -110,21 +110,33 @@ impl Viewer {
             .collect()
     }
 
-    /// The » menu: each folded command's row, or its menu's rows for File.
-    fn folded_rows(&self, l: &commandbar::Layout) -> Vec<(MenuItem, Option<(usize, usize)>)> {
-        let mut rows = Vec::new();
+    /// The » menu: File's rows, a separator, the folded commands' rows, then File's separator and
+    /// Exit last.
+    pub(crate) fn folded_rows(
+        &self,
+        l: &commandbar::Layout,
+    ) -> Vec<(MenuItem, Option<(usize, usize)>)> {
+        let (mut menu, mut exit, mut commands) = (Vec::new(), Vec::new(), Vec::new());
         for i in self.commands.bar.folded(l) {
             let (_, runs, _) = COMMANDS[i];
             match runs {
                 Some((t, r)) => {
                     let item = self.bar.menus[t][r].clone();
                     let live = matches!(item, MenuItem::Entry { enabled: true, .. });
-                    rows.push((item, live.then_some((t, r))));
+                    commands.push((item, live.then_some((t, r))));
                 }
-                None => rows.extend(self.command_rows(i as u32)),
+                None => {
+                    menu = self.command_rows(i as u32);
+                    exit = menu.split_off(menu.len().saturating_sub(2));
+                }
             }
         }
-        rows
+        if !menu.is_empty() && !commands.is_empty() {
+            menu.push((MenuItem::Separator, None));
+        }
+        menu.extend(commands);
+        menu.extend(exit);
+        menu
     }
 
     /// What the bar asked for: a command runs its row, a menu opens under its box with the part
