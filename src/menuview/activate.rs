@@ -98,7 +98,10 @@ impl State {
             } => self.file_command(command, path, &facts),
             MenuPick::WindowList { windows, row } => self.window_list_activate(&windows, row),
             MenuPick::Jump { row, target } => self.jump_activate(row, &target),
-            MenuPick::NotifyAction { id, key } => crate::notifyview::invoke(self, id, &key),
+            MenuPick::NotifyAction { id, key } => {
+                crate::notifyview::invoke(self, id, &key);
+                crate::notifycenter::close(self);
+            }
             MenuPick::NotifyProgram { key, row } => {
                 crate::notifycenter::pick_program(self, &key, row)
             }
