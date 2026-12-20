@@ -520,6 +520,61 @@ fn a_window_pulled_in_for_its_buttons_goes_back_to_its_place_when_their_screen_r
     assert_settled(&mut h, &mut c);
 }
 
+/// V-2 left of V-1, V-1 a little lower.
+const SWAPPED: &str = "[[outputs]]\nname = \"V-2\"\nposition = [0, 0]\n\
+                       [[outputs]]\nname = \"V-1\"\nposition = [1440, 55]\n";
+
+#[test]
+fn a_window_straddling_the_seam_keeps_its_title_bar_on_a_screen_when_the_screens_swap_sides() {
+    let (mut h, mut c) = glass_two();
+    let t = open(&mut h, &mut c, 968, 860, (1920 - 483, 20));
+    let user = frame(&h, t);
+    assert!(centred_on(&h, t, "V-2"), "its centre is on V-2");
+    reload(&mut h, &mut c, SWAPPED);
+    let v2 = h.state.layout_box(Some(&output(&h, "V-2")));
+    let r = frame(&h, t);
+    let (x, y) = crate::window::way::title_end(r, buttons(&h, t));
+    assert!(
+        v2.contains(x, y),
+        "its title bar's left end ({x}, {y}) is on V-2 {v2:?}"
+    );
+    assert_eq!(
+        (r.x, r.y, r.width),
+        (v2.x, user.y, user.width),
+        "it moves whole onto V-2's left edge"
+    );
+    reload(&mut h, &mut c, "");
+    assert_eq!(
+        frame(&h, t),
+        user,
+        "back at its place once the screens swap back"
+    );
+}
+
+#[test]
+fn a_maximized_window_straddling_the_seam_restores_with_its_title_bar_on_a_screen_after_a_swap() {
+    let (mut h, mut c) = glass_two();
+    let t = open(&mut h, &mut c, 968, 860, (1920 - 483, 20));
+    let user = frame(&h, t);
+    h.state.set_maximized(t.id, true);
+    h.roundtrip(&mut c);
+    reload(&mut h, &mut c, SWAPPED);
+    h.state.set_maximized(t.id, false);
+    h.roundtrip(&mut c);
+    let v2 = h.state.layout_box(Some(&output(&h, "V-2")));
+    let r = frame(&h, t);
+    let (x, y) = crate::window::way::title_end(r, buttons(&h, t));
+    assert!(
+        v2.contains(x, y),
+        "its title bar's left end ({x}, {y}) is on V-2 {v2:?}"
+    );
+    assert_eq!(
+        (r.x, r.y, r.width),
+        (v2.x, user.y, user.width),
+        "restored whole onto V-2's left edge"
+    );
+}
+
 #[test]
 fn a_window_whose_buttons_hang_on_a_short_screen_stays_on_its_spot_rather_than_step_them_off_it() {
     let mut h = Harness::with_config(crate::config::Config::parse(GLASS).unwrap());

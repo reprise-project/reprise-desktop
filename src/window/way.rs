@@ -6,8 +6,9 @@
 //! own (`State::place_one`), moved but never cut. The rule for a window's frame:
 //! - On its home: the user's place, translated with the home, each edge sticking out of the work
 //!   area no further than it did at the user's place; the right and top edges win when the frame
-//!   is too large, and a frame whose caption buttons were on an output keeps them on one. A
-//!   window that grew past its work area on its own, with no way a layout change made, or that
+//!   is too large. A frame whose title bar's left end was on an output keeps it on one, its left
+//!   overhang dropped, and one whose caption buttons were keeps them, its top and right dropped.
+//!   A window that grew past its work area on its own, with no way a layout change made, or that
 //!   was larger than the area at its left edge with its caption buttons on no output
 //!   ([`Way::grown`]), keeps its left and top edges on the area instead, so its title bar's left
 //!   end stays reachable.
@@ -71,6 +72,8 @@ pub struct Way {
     pub over: [i32; 4],
     /// Its caption buttons were on an output at the user's place.
     pub reach: bool,
+    /// Its title bar's left end ([`title_end`]) was on an output at the user's place.
+    pub title: bool,
     /// The frame the last pass put it at, and the work area it put it in.
     pub put: Option<(Rect, Rect)>,
     /// The work area and the frame chrome (frame size less client size) it was last laid out
@@ -127,7 +130,8 @@ impl Way {
             let at_left = |l: &&Laid| r.x == l.area.x && l.area.contains(r.x, r.y);
             laid.iter().filter(at_left).find(|l| larger(l))
         });
-        let reach = laid.iter().any(|l| l.b.contains(buttons.0, buttons.1));
+        let on = |(x, y): (i32, i32)| laid.iter().any(|l| l.b.contains(x, y));
+        let reach = on(buttons);
         let (home_box, over) =
             home.map_or((Rect::default(), [0; 4]), |l| (l.b, overhang(r, l.area)));
         let chrome = (r.width - client.0, r.height - client.1);
@@ -142,6 +146,7 @@ impl Way {
             text,
             over,
             reach,
+            title: on(title_end(r, buttons)),
             put: None,
             under: home.map(|l| (l.area, chrome)),
             spot: None,
@@ -181,6 +186,12 @@ pub fn find<'a>(laid: &'a [Laid], s: &Screen) -> Option<&'a Laid> {
             |l: &&Laid| l.screen.connector == s.connector && l.screen.monitor() == s.monitor();
         laid.iter().find(same)
     })
+}
+
+/// The left end of frame `r`'s title bar: as far in from its left edge as its caption-button
+/// point `buttons` is from its right.
+pub fn title_end(r: Rect, buttons: (i32, i32)) -> (i32, i32) {
+    (r.x + r.right() - buttons.0, buttons.1)
 }
 
 /// How far `r` sticks out of `area` past its left, top, right and bottom edges, 0 where inside.
