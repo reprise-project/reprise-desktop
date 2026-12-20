@@ -200,7 +200,7 @@ impl State {
     }
 
     /// A screenshot of `area`, in layout coordinates, as the screens show
-    /// it: what no output covers is black.
+    /// it: what no output covers is clear.
     fn screenshot_area(&mut self, area: Rect) {
         let area = area.intersect(&self.layout_box(None));
         if area.is_empty() {
@@ -305,7 +305,7 @@ impl State {
         let saving = shot.save.then(|| self.shots.saves.hold());
         self.spawn_job(move || -> crate::fsjobs::OnLoop {
             let still = picture();
-            let png: Arc<[u8]> = Arc::from(crate::raster::to_png(&still));
+            let png: Arc<[u8]> = Arc::from(crate::raster::to_png_with_alpha(&still));
             Box::new(move |state| {
                 state.clip_offer(&["image/png"], Arc::clone(&png));
                 let Some(saving) = saving else {
@@ -596,12 +596,12 @@ fn file_name(tm: &libc::tm, ext: &str) -> String {
 /// `area` of the layout from the outputs' stills, at the largest scale
 /// among them: each pixel of the picture takes the still pixel under the
 /// logical point at its centre, so an output at a smaller scale is
-/// enlarged. A part of `area` no output covers is black.
+/// enlarged. A part of `area` no output covers is clear.
 pub fn compose(area: Rect, shots: &[Shot]) -> Canvas {
     let s = shots.iter().map(|s| s.scale).fold(1.0, f32::max);
     let px = |l: i32| (l as f32 * s).round() as i32;
     let (w, h) = (px(area.width.max(0)), px(area.height.max(0)));
-    let mut out = Canvas::from_pixels(w as u32, h as u32, vec![0xff00_0000; (w * h) as usize]);
+    let mut out = Canvas::from_pixels(w as u32, h as u32, vec![0; (w * h) as usize]);
     for shot in shots {
         let (bw, bh) = (shot.still.width as i32, shot.still.height as i32);
         let r = shot.layout.intersect(&area);
@@ -638,14 +638,14 @@ mod tests {
     }
 
     #[test]
-    fn compose_places_outputs_by_layout_and_fills_gaps_black() {
+    fn compose_places_outputs_by_layout_and_leaves_gaps_clear() {
         // A 2x2 output with a 1x1 one to its right, top-aligned.
         let a = shot(Rect::new(0, 0, 2, 2), 1.0, 2, 2, &[1, 2, 3, 4]);
         let b = shot(Rect::new(2, 0, 1, 1), 1.0, 1, 1, &[5]);
         let c = compose(Rect::new(0, 0, 3, 2), &[a, b]);
         assert_eq!((c.width, c.height), (3, 2));
         let k = 0xff00_0000;
-        assert_eq!(c.pixels, [k | 1, k | 2, k | 5, k | 3, k | 4, k]);
+        assert_eq!(c.pixels, [k | 1, k | 2, k | 5, k | 3, k | 4, 0]);
     }
 
     #[test]
