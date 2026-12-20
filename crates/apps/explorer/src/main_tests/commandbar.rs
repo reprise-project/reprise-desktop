@@ -19,6 +19,7 @@ fn facts(place: BarPlace, picked: Picked) -> BarFacts {
         can_extract: true,
         slide_show: false,
         play_all: false,
+        play_selection: false,
     }
 }
 

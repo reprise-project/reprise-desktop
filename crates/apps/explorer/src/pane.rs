@@ -59,6 +59,15 @@ const BACKGROUND: &[&str] = &["preferences-desktop-wallpaper", "user-desktop"];
 const EDIT_PICTURE: &[&str] = &["image-x-generic"];
 const PLAY_ALL: &[&str] = &["media-playback-start", "audio-x-generic"];
 
+/// What a music folder's Music Tasks offer ([`music_tasks`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Music {
+    /// The folder holds a song: Play all is live.
+    pub any: bool,
+    /// Two or more songs are picked: Play selection shows.
+    pub picked: bool,
+}
+
 /// What a pictures folder's Picture Tasks offer ([`picture_tasks`]).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Pictures {
@@ -193,16 +202,26 @@ pub fn picture_tasks(p: Pictures) -> PaneSection {
     }
 }
 
-/// A music folder's group: Play all, greyed without a song.
-pub fn music_tasks(any: bool) -> PaneSection {
+/// A music folder's group: Play all, greyed without a song, and Play selection while two or
+/// more songs are picked.
+pub fn music_tasks(m: Music) -> PaneSection {
+    let mut rows = vec![row(
+        &tr!("pane-music-tasks-play-all"),
+        PLAY_ALL,
+        Command::PlayAll,
+        m.any,
+    )];
+    if m.picked {
+        rows.push(row(
+            &tr!("pane-music-tasks-play-selection"),
+            PLAY_ALL,
+            Command::PlaySelection,
+            true,
+        ));
+    }
     PaneSection {
         title: tr!("pane-music-tasks"),
-        rows: vec![row(
-            &tr!("pane-music-tasks-play-all"),
-            PLAY_ALL,
-            Command::PlayAll,
-            any,
-        )],
+        rows,
     }
 }
 
@@ -427,8 +446,7 @@ pub fn pinned(pins: &[Pin]) -> PaneSection {
 }
 
 /// The pane's link groups: Pinned when anything is pinned, Picture Tasks in a pictures folder,
-/// Music Tasks in a music folder (`music` holds whether it has a song), the place's tasks, Other
-/// Places.
+/// Music Tasks in a music folder, the place's tasks, Other Places.
 #[allow(clippy::too_many_arguments)]
 pub fn sections(
     place: &Place,
@@ -436,7 +454,7 @@ pub fn sections(
     sel: Sel,
     count: usize,
     pictures: Option<Pictures>,
-    music: Option<bool>,
+    music: Option<Music>,
     pins: &[Pin],
     shares: &[Share],
 ) -> Vec<PaneSection> {
@@ -460,7 +478,7 @@ pub type PaneKey = (
     Sel,
     usize,
     Option<Pictures>,
-    Option<bool>,
+    Option<Music>,
     i32,
 );
 
@@ -556,12 +574,15 @@ impl Explorer {
         })
     }
 
-    /// In a folder [`in_roots`] of Music, whether it holds a song Play all plays; None elsewhere.
-    pub(crate) fn pane_music(&self) -> Option<bool> {
+    /// Music Tasks' rows in a folder [`in_roots`] of Music; None elsewhere.
+    pub(crate) fn pane_music(&self) -> Option<Music> {
         let Place::Folder(dir) = &self.place else {
             return None;
         };
-        in_roots(&self.roots.music, dir).then(|| self.songs().next().is_some())
+        in_roots(&self.roots.music, dir).then(|| Music {
+            any: self.songs().next().is_some(),
+            picked: self.picked_songs().nth(1).is_some(),
+        })
     }
 
     fn pane_open(&self, title: &str) -> bool {
