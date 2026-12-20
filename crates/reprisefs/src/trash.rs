@@ -929,8 +929,9 @@ pub fn check_listed(files: &Path, expected: Option<&Trashed>) -> io::Result<()> 
     }
 }
 
-/// Whether `path` is named as an entry of a trash's `files/`, by the path alone: the home trash's
-/// ([`set_home_trash`] in tests), or a drive's `.Trash-$uid/files` or `.Trash/$uid/files`.
+/// Whether `path` is named as an entry of a trash's `files/`: the home trash's ([`set_home_trash`]
+/// in tests) as configured or canonicalized, or a drive's `.Trash-$uid/files` or
+/// `.Trash/$uid/files`.
 pub fn names_bin_entry(path: &Path) -> bool {
     let Some(root) = (path.parent())
         .filter(|d| d.ends_with("files"))
@@ -945,17 +946,19 @@ pub fn names_bin_entry(path: &Path) -> bool {
     home.as_deref() == Some(root)
         || name == Some(format!(".Trash-{uid}").as_ref())
         || name == Some(uid.as_ref()) && root.parent().is_some_and(|p| p.ends_with(".Trash"))
+        || home.is_some_and(|h| h.canonicalize().is_ok_and(|h| h == root))
 }
 
-/// Whether `dir` lies inside a trash: its `files/` or `info/`, or a folder in a trashed one.
+/// Whether `dir`, as given or canonicalized, lies inside a trash: its `files/`, `info/` or
+/// `expunged/`, or a folder in a trashed one.
 pub fn within_bin(dir: &Path) -> bool {
     let trash_folder = |a: &Path| {
-        (a.ends_with("files") || a.ends_with("info"))
+        ["files", "info", "expunged"].iter().any(|f| a.ends_with(f))
             && a.parent()
                 .is_some_and(|root| names_bin_entry(&root.join("files/x")))
     };
-    dir.ancestors()
-        .any(|a| names_bin_entry(a) || trash_folder(a))
+    let inside = |d: &Path| d.ancestors().any(|a| names_bin_entry(a) || trash_folder(a));
+    inside(dir) || dir.canonicalize().is_ok_and(|c| inside(&c))
 }
 
 /// The top of the drive whose trash holds entry `files`, which goes back only onto that drive;
@@ -2235,6 +2238,27 @@ mod tests {
         assert!(!within_bin(&home), "the trash's own folder holds no items");
         assert!(!within_bin(&drive));
         assert!(!within_bin(Path::new("/home/u/files/a")));
+    }
+
+    #[test]
+    fn a_trash_folder_reached_by_another_path_is_within_it() {
+        let tmp = tempfile::tempdir().unwrap();
+        let real = tmp.path().join("real");
+        std::os::unix::fs::symlink(&real, tmp.path().join("alias")).unwrap();
+        let _bin = TempBin::at(&tmp.path().join("alias"));
+        let trash = real.join("Trash");
+        for dir in ["Trash/files", "Trash/expunged/a", "Documents"] {
+            fs::create_dir_all(real.join(dir)).unwrap();
+        }
+        let link = tmp.path().join("binlink");
+        std::os::unix::fs::symlink(trash.join("files"), &link).unwrap();
+        assert!(within_bin(&trash.join("files")), "the trash's real path");
+        assert!(within_bin(&link), "a symlink to files/");
+        assert!(within_bin(&trash.join("../Trash/files")));
+        assert!(within_bin(&trash.join("expunged")));
+        assert!(within_bin(&trash.join("expunged/a")));
+        assert!(!within_bin(&real.join("Documents")));
+        assert!(!within_bin(&real));
     }
 
     #[test]
