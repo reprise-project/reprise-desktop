@@ -26,7 +26,9 @@ pub fn access_row(item: &MenuItem, r: Rect, open: bool) -> Option<Node> {
     else {
         return None;
     };
-    let role = if *radio {
+    let role = if *submenu {
+        Role::Menu
+    } else if *radio {
         Role::MenuItemRadio
     } else if *checked || *toggle {
         Role::MenuItemCheckBox
@@ -35,7 +37,7 @@ pub fn access_row(item: &MenuItem, r: Rect, open: bool) -> Option<Node> {
     };
     let mut n = access::node(role, r);
     n.set_label(label.as_str());
-    if role != Role::MenuItem {
+    if matches!(role, Role::MenuItemRadio | Role::MenuItemCheckBox) {
         n.set_toggled((*checked).into());
     }
     if *submenu {
@@ -52,8 +54,10 @@ pub fn access_row(item: &MenuItem, r: Rect, open: bool) -> Option<Node> {
     Some(n)
 }
 
-/// Adds a menu level under `parent`, named after it when `parent` is the title or row that opens
-/// it. Returns the menu's id, the id each row got (the menu's own for a separator, so a submenu hung there has a parent), and the highlighted row's id.
+/// Adds a menu level under `parent`, named after it when `parent` is the title that opens it.
+/// A submenu row is itself a `Menu` and takes the level's rows as its children, so a reader
+/// hears a row that opens one as a menu. Returns the menu's id, the id each row got (the menu's
+/// own for a separator, so a submenu hung there has a parent), and the highlighted row's id.
 #[allow(clippy::too_many_arguments)]
 pub fn access_menu(
     tree: &mut Tree,
@@ -65,14 +69,21 @@ pub fn access_menu(
     hovered: Option<usize>,
     open: Option<usize>,
 ) -> (NodeId, Vec<NodeId>, Option<NodeId>) {
-    let mut n = access::node(Role::Menu, rect);
-    if let Some(name) = (tree.get(parent))
-        .filter(|p| p.role() == Role::MenuItem)
-        .and_then(|p| p.label())
-    {
-        n.set_label(name.to_owned());
-    }
-    let menu = tree.push(parent, key, n);
+    let menu = match tree.get(parent) {
+        Some(p) if p.role() == Role::Menu && p.has_popup() == Some(accesskit::HasPopup::Menu) => {
+            parent
+        }
+        p => {
+            let mut n = access::node(Role::Menu, rect);
+            if let Some(name) = p
+                .filter(|p| p.role() == Role::MenuItem)
+                .and_then(|p| p.label())
+            {
+                n.set_label(name.to_owned());
+            }
+            tree.push(parent, key, n)
+        }
+    };
     let mut rows = Vec::with_capacity(items.len());
     let mut focus = None;
     for (i, item) in items.iter().enumerate() {
