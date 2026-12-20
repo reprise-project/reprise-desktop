@@ -620,7 +620,7 @@ fn a_slideshow_shows_a_slow_picture_for_three_seconds_once_it_opens() {
 }
 
 #[test]
-fn a_slideshow_steps_on_three_seconds_after_a_picture_fails_to_open() {
+fn a_slideshow_steps_on_one_second_after_a_picture_fails_to_open() {
     let mut ctx = test_ctx();
     let (_dir, mut v, start, _jobs) = slow_slideshow(&mut ctx);
     let failed_at = start + Duration::from_secs(5);
@@ -630,8 +630,9 @@ fn a_slideshow_steps_on_three_seconds_after_a_picture_fails_to_open() {
         picture: Err("broken".into()),
         copied: None,
     });
-    assert_eq!(v.slide_due, Some(failed_at + SLIDE));
-    due_at(&mut v, failed_at + SLIDE);
+    let second = Duration::from_secs(1);
+    assert_eq!(v.slide_due, Some(failed_at + second));
+    due_at(&mut v, failed_at + second);
     assert_eq!(name(&v), "3.bmp");
 }
 
