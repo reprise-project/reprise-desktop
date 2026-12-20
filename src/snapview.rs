@@ -303,7 +303,7 @@ impl State {
                 win.restore_ways[2] = win.way.take();
             }
         }
-        self.move_to(w, x, y);
+        self.move_for_ask(w, (x, y), size);
         // An anchor left from a drag-resize would move the window off the zone on commit.
         if let Some(win) = self.win_mut(w) {
             win.resize_anchor = None;
@@ -631,7 +631,7 @@ impl State {
         let (x, y) = crate::window::keep_inside(origin, (n.width, n.height), tw);
         let m = &self.config.theme.metrics;
         let (cw, ch) = FrameGeometry::client_size_for_total(m, n.width, n.height, false, chrome);
-        self.move_to(w, x, y);
+        self.move_for_ask(w, (x, y), (n.width, n.height));
         if let Some(win) = self.win_mut(w) {
             win.resize_anchor = None;
         }
@@ -1113,8 +1113,12 @@ impl State {
             was: Rect::new(r.x - sw.x, r.y - sw.y, r.width, r.height),
             to: (n.x, n.y),
         });
-        self.move_to(w, n.x, n.y);
-        if (n.width, n.height) != (r.width, r.height) {
+        let resized = (n.width, n.height) != (r.width, r.height);
+        match resized {
+            true => self.move_for_ask(w, (n.x, n.y), (n.width, n.height)),
+            false => self.move_to(w, n.x, n.y),
+        }
+        if resized {
             let m = &self.config.theme.metrics;
             let (cw, ch) =
                 FrameGeometry::client_size_for_total(m, n.width, n.height, false, chrome);
@@ -1180,7 +1184,7 @@ impl State {
             win.resize_anchor = None;
             win.way = win.restore_ways[2].take();
         }
-        self.move_to(w, prev.x, prev.y);
+        self.move_for_ask(w, (prev.x, prev.y), (prev.width, prev.height));
         let sent = self.request_size_kept(w, cw, ch);
         self.hold_restored(w, sent);
     }

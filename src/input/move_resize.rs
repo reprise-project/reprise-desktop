@@ -183,7 +183,7 @@ impl State {
         let m = &self.config.theme.metrics;
         let chrome = self.win(w)?.chrome();
         let (cw, ch) = FrameGeometry::client_size_for_total(m, r.width, r.height, false, chrome);
-        self.move_to(w, x, (cy - gy) as i32);
+        self.move_for_ask(w, (x, (cy - gy) as i32), (r.width, r.height));
         // A stale anchor from an earlier drag-resize would re-derive the
         // position from the old edges on the client's commit.
         self.win_mut(w)?.resize_anchor = None;

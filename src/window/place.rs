@@ -276,22 +276,38 @@ impl State {
         }
     }
 
+    /// Move `w` to `(x, y)` ahead of a size ask for frame size `size` there. The move sends no
+    /// bounds of its own, which would come from its old size at the new place: the ask carries
+    /// those of the output under the asked frame's centre.
+    pub fn move_for_ask(&mut self, w: WindowId, (x, y): (i32, i32), size: (i32, i32)) {
+        let was = std::mem::replace(&mut self.placing, true);
+        self.move_to(w, x, y);
+        self.placing = was;
+        self.set_bounds_at(w, Some(Rect::new(x, y, size.0, size.1)));
+    }
+
     /// Put the bounds `refresh_bounds` sends into `w`'s pending state; true when they changed.
     /// They come from the output a maximized or fullscreen window fills, else the one its way
     /// puts it on, else the one under its centre.
     pub(super) fn set_bounds(&mut self, w: WindowId) -> bool {
+        self.set_bounds_at(w, None)
+    }
+
+    /// [`State::set_bounds`], or with `to`, the frame `w` is about to have, the bounds of the
+    /// output under its centre.
+    fn set_bounds_at(&mut self, w: WindowId, to: Option<Rect>) -> bool {
         let Some(win) = self.win(w).filter(|w| w.mapped) else {
             return false;
         };
         let Some(t) = win.xdg() else {
             return false;
         };
-        let r = win.frame_rect();
-        let out = match win.maximized || win.fullscreen {
-            true => self.fit_output(w),
-            false => (self.way_output(w)).or_else(|| {
-                self.output_at((r.x + r.width / 2) as f64, (r.y + r.height / 2) as f64)
-            }),
+        let centre =
+            |r: Rect| self.output_at((r.x + r.width / 2) as f64, (r.y + r.height / 2) as f64);
+        let out = match (to, win.maximized || win.fullscreen) {
+            (Some(r), _) => centre(r),
+            (None, true) => self.fit_output(w),
+            (None, false) => (self.way_output(w)).or_else(|| centre(win.frame_rect())),
         };
         let area = self.usable_area(out.as_ref());
         if out.is_none() || area.width <= 0 || area.height <= 0 {

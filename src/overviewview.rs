@@ -847,7 +847,7 @@ impl State {
 
     /// Close the overview and bring up window `i`. Under snap assist it
     /// fills the zone instead and the next empty zone offers the rest.
-    fn overview_activate(&mut self, i: usize) {
+    pub(crate) fn overview_activate(&mut self, i: usize) {
         let Some(v) = self.overview.view.as_mut() else {
             return;
         };

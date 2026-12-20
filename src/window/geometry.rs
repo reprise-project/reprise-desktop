@@ -259,7 +259,12 @@ impl State {
         if let Some(win) = self.win(w)
             && let Some(t) = win.xdg()
         {
-            t.with_pending_state(|s| s.size = Some((cw.max(1), ch.max(1)).into()));
+            t.with_pending_state(|s| {
+                s.size = Some((cw.max(1), ch.max(1)).into());
+                if let Some(m) = most {
+                    s.bounds = Some(m.into());
+                }
+            });
             let sent = (t.is_initial_configure_sent())
                 .then(|| t.send_pending_configure())
                 .flatten();
