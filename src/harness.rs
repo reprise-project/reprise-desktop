@@ -3299,13 +3299,19 @@ impl Answers {
         // The reader is this thread's compositor: an answer the pipe cannot hold would block.
         if bytes.len() > 1 << 16 {
             // SAFETY: fcntl only reads the descriptor and the size.
-            unsafe {
+            let set = unsafe {
                 libc::fcntl(
                     fd.as_raw_fd(),
                     libc::F_SETPIPE_SZ,
                     bytes.len() as libc::c_int,
                 )
             };
+            assert!(
+                set >= 0,
+                "the pipe holds the {} byte answer: {}",
+                bytes.len(),
+                std::io::Error::last_os_error()
+            );
         }
         let _ = std::fs::File::from(fd).write_all(bytes);
     }

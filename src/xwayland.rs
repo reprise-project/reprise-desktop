@@ -2189,7 +2189,7 @@ mod tests {
             }
             let first = take();
             assert_eq!(first.type_, incr, "a copy this big comes in chunks");
-            let mut got = Vec::new();
+            let (mut got, mut chunks) = (Vec::new(), 0);
             loop {
                 match conn.wait_for_event().expect("an X event") {
                     Event::PropertyNotify(n)
@@ -2197,9 +2197,11 @@ mod tests {
                     {
                         let chunk = take();
                         if chunk.value.is_empty() {
+                            assert!(chunks > 1, "the copy came in {chunks} chunks, not several");
                             return got;
                         }
                         got.extend_from_slice(&chunk.value);
+                        chunks += 1;
                     }
                     _ => continue,
                 }
