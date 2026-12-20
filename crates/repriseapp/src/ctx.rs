@@ -43,6 +43,10 @@ pub struct Ctx {
     pub(crate) want_tick: std::cell::Cell<bool>,
     /// The largest output's logical size; `None` until the compositor names one.
     pub output_size: Option<(i32, i32)>,
+    /// Every output's connector name ("DP-1"), as `[[outputs]] name` matches it.
+    pub screens: Vec<String>,
+    /// The connector name of the output the main window entered first of those it is on.
+    pub screen: Option<String>,
     /// Each tool window's frame the compositor reported ([`Ctx::child_over`]).
     pub tool_frames: Vec<(WinId, Rect)>,
     /// Super is held, as the last wl_keyboard.modifiers said: a hot-key field reads it, since
@@ -75,6 +79,8 @@ impl Ctx {
             heads: Default::default(),
             want_tick: Default::default(),
             output_size: None,
+            screens: Vec::new(),
+            screen: None,
             tool_frames: Vec::new(),
             logo_held: false,
             blur_offered: false,

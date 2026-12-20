@@ -39,6 +39,33 @@ impl Viewer {
             .show_over(parent, &tr!("name"), text.into(), icon);
     }
 
+    /// Asks whether every screen in `screens` takes `path` as its background or only `screen`,
+    /// the window's; Enter keeps every screen.
+    pub(crate) fn ask_screens(
+        &mut self,
+        path: PathBuf,
+        screen: String,
+        screens: Vec<String>,
+    ) -> Reply {
+        let fields = msgbox::Fields {
+            text: tr!("background-which-screens"),
+            icon: self.question_icon.clone(),
+            buttons: vec![
+                tr!("background-all-screens"),
+                tr!("background-this-screen"),
+                reprisekit::kit_tr!("cancel"),
+            ],
+            default: 0,
+            min_text_h: None,
+            min_w: 0,
+            max_w: 0,
+        };
+        let b = MsgBox::on_template(tr!("name"), Template::MessageBox, fields);
+        self.questions
+            .ask(b, save::Question::Background(path, screen, screens));
+        Reply::redraw_all()
+    }
+
     /// Delete, or Shift+Delete (`erase`): the drive and the Recycle Bin settings say whether it
     /// asks first and whether the file can be recycled, read on the worker.
     pub(crate) fn ask_delete(&mut self, erase: bool) -> Reply {

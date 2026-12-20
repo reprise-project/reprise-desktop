@@ -36,6 +36,7 @@ use repriseapp::recent::Recent;
 use repriseapp::{
     App, Child, Ctx, DropForm, Event, Extended, FileDrop, MAIN, Poster, Reply, WinId,
 };
+use repriseconf::wallpaper::Screens;
 use reprisekit::access::Tree;
 use reprisekit::controls::filedlg::{CLIENT, FileDlg};
 use reprisekit::controls::hosted::Hosted;
@@ -159,6 +160,7 @@ struct Viewer {
     config: PathBuf,
     trash_icon: Option<Canvas>,
     warn_icon: Option<Canvas>,
+    question_icon: Option<Canvas>,
     app_icon: Option<Canvas>,
     /// The icon scale the pictures above were fetched at.
     icons_scale: i32,
@@ -243,6 +245,7 @@ impl Viewer {
             config: repriseconf::config_path(),
             trash_icon: None,
             warn_icon: None,
+            question_icon: None,
             app_icon: None,
             icons_scale: 0,
             about: AboutBox::default(),
@@ -515,13 +518,24 @@ impl Viewer {
         }
     }
 
-    /// Set as Desktop Background on the current picture ([`repriseconf::wallpaper::set_background`]).
-    fn set_background(&mut self) -> Reply {
+    /// Set as Desktop Background on the current picture: on two or more screens a box first asks
+    /// whether every screen takes it or only the one the window is on.
+    fn set_background(&mut self, ctx: &Ctx) -> Reply {
         let Some(path) = self.folder.current().map(Path::to_path_buf) else {
             return Reply::none();
         };
+        match &ctx.screen {
+            Some(screen) if ctx.screens.len() > 1 => {
+                self.ask_screens(path, screen.clone(), ctx.screens.clone())
+            }
+            _ => self.background_on(&path, &Screens::Desktop),
+        }
+    }
+
+    /// [`repriseconf::wallpaper::set_background`] of `path` on the screens `on`.
+    pub(crate) fn background_on(&mut self, path: &Path, on: &Screens) -> Reply {
         if let Err(e) =
-            repriseconf::wallpaper::set_background(&self.config, &path, &Default::default())
+            repriseconf::wallpaper::set_background(&self.config, path, on, &Default::default())
         {
             log::warn!("set {} as the background: {e}", path.display());
             self.fail(&tr!("background-failed", error = e));
@@ -543,6 +557,7 @@ impl Viewer {
         if ctx.icon_scale_moved(&mut self.icons_scale) {
             self.trash_icon = Some(ctx.box_icon(&["user-trash-full"]));
             self.warn_icon = Some(ctx.box_icon(repriseapp::WARNING_ICON));
+            self.question_icon = Some(ctx.box_icon(repriseapp::QUESTION_ICON));
             self.app_icon = ctx.icons.get("image-x-generic", 32);
         }
         self.host.icons.prime(&mut ctx.icons);

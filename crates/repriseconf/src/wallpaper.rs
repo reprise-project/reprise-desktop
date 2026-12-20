@@ -1,19 +1,39 @@
 //! Set as Desktop Background, as Image Viewer, Paint and Explorer's item menu run it.
 
+use crate::outputs::{check_outputs, entry_mut, outputs_mut};
 use crate::{Key, key};
 use reprisefs::deadline::Gate;
 use reprisekit::tr;
 use std::path::Path;
+use toml_edit::{DocumentMut, Item, value};
 
 const IMAGE: Key = key("wallpaper", "image");
 const SLIDESHOW: Key = key("wallpaper", "slideshow");
 
+/// The screens [`set_background`] gives the picture.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Screens {
+    /// `[wallpaper] image`: a screen with a picture of its own keeps it.
+    Desktop,
+    /// `[wallpaper] image`, each output named here (the connected ones) giving up a picture of
+    /// its own; a monitor not connected keeps its own.
+    All(Vec<String>),
+    /// Only the output with this connector name, as its `[[outputs]] wallpaper`.
+    One(String),
+}
+
 /// Points `[wallpaper] image` in the config at `config` at `picture`, ending a slideshow that
-/// would show in its place; a copy out of a compressed folder is kept elsewhere first
-/// ([`reprisefs::archivecopy::lasting_background`]). The config is written only once `gate`
-/// passes [`Gate::change`]; an action that gave up during the copy leaves it alone. The compositor
-/// picks the change up from the file. The error is the reason, worded for a box.
-pub fn set_background(config: &Path, picture: &Path, gate: &Gate) -> Result<(), String> {
+/// would show in its place, or for [`Screens::One`] that output's own picture; a copy out of a
+/// compressed folder is kept elsewhere first ([`reprisefs::archivecopy::lasting_background`]).
+/// The config is written only once `gate` passes [`Gate::change`]; an action that gave up during
+/// the copy leaves it alone. The compositor picks the change up from the file. The error is the
+/// reason, worded for a box.
+pub fn set_background(
+    config: &Path,
+    picture: &Path,
+    on: &Screens,
+    gate: &Gate,
+) -> Result<(), String> {
     let kept = reprisefs::archivecopy::lasting_background(picture).map_err(|e| e.to_string())?;
     let image = kept
         .to_str()
@@ -22,13 +42,45 @@ pub fn set_background(config: &Path, picture: &Path, gate: &Gate) -> Result<(), 
         return Ok(());
     }
     crate::edit(config, |text| {
-        let mut doc: toml_edit::DocumentMut = text.parse().map_err(|e| format!("{e}"))?;
-        crate::set(&mut doc, &IMAGE, toml_edit::Value::from(image)).map_err(|e| e.to_string())?;
-        crate::remove(&mut doc, &SLIDESHOW);
+        let mut doc: DocumentMut = text.parse().map_err(|e| format!("{e}"))?;
+        point(&mut doc, image, on)?;
         Ok::<_, String>(doc.to_string())
     })
     .map_err(|e| e.to_string())?
     .map(drop)
+}
+
+fn point(doc: &mut DocumentMut, image: &str, on: &Screens) -> Result<(), String> {
+    if let Screens::One(name) = on {
+        check_outputs(doc)?;
+        entry_mut(doc, name)["wallpaper"] = value(image);
+        return Ok(());
+    }
+    crate::set(doc, &IMAGE, toml_edit::Value::from(image)).map_err(|e| e.to_string())?;
+    crate::remove(doc, &SLIDESHOW);
+    if let Screens::All(names) = on
+        && doc.get("outputs").is_some()
+    {
+        check_outputs(doc)?;
+        let outputs = outputs_mut(doc);
+        let mut emptied = Vec::new();
+        for t in outputs.iter_mut() {
+            let Some(name) = t.get("name").and_then(Item::as_str).map(str::to_owned) else {
+                continue;
+            };
+            if names.contains(&name)
+                && t.remove("wallpaper").is_some()
+                && t.iter().all(|(k, _)| k == "name")
+            {
+                emptied.push(name);
+            }
+        }
+        outputs.retain(|t| {
+            let name = t.get("name").and_then(Item::as_str);
+            !name.is_some_and(|n| emptied.iter().any(|e| e == n))
+        });
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -46,6 +98,7 @@ mod tests {
         set_background(
             &config,
             Path::new("/home/u/Pictures/cat.png"),
+            &Screens::Desktop,
             &Gate::default(),
         )
         .unwrap();
@@ -67,9 +120,59 @@ mod tests {
         std::fs::write(&config, "[wallpaper]\nimage = \"/old.png\"\n").unwrap();
         let gate = Gate::default();
         assert_eq!(gate.give_up(), Some(false));
-        set_background(&config, Path::new("/home/u/Pictures/cat.png"), &gate).unwrap();
+        set_background(
+            &config,
+            Path::new("/home/u/Pictures/cat.png"),
+            &Screens::Desktop,
+            &gate,
+        )
+        .unwrap();
         let text = std::fs::read_to_string(&config).unwrap();
         std::fs::remove_dir_all(&dir).ok();
         assert_eq!(text, "[wallpaper]\nimage = \"/old.png\"\n");
+    }
+
+    fn pointed(text: &str, on: &Screens) -> String {
+        let mut doc: DocumentMut = text.parse().unwrap();
+        point(&mut doc, "/p/cat.png", on).unwrap();
+        doc.to_string()
+    }
+
+    #[test]
+    fn one_screen_takes_the_picture_as_its_own_and_the_desktop_keeps_its_image() {
+        let before =
+            "[wallpaper]\nimage = \"/old.png\"\n\n[[outputs]]\nname = \"DP-1\"\nscale = 2\n";
+        let text = pointed(before, &Screens::One("Virtual-2".into()));
+        let cfg = crate::config::Config::parse(&text).unwrap();
+        assert_eq!(cfg.wallpaper.image.as_deref(), Some(Path::new("/old.png")));
+        let own: Vec<_> = (cfg.wallpaper.outputs.iter())
+            .map(|o| (o.name.as_str(), o.image.as_deref()))
+            .collect();
+        assert_eq!(own, [("Virtual-2", Some(Path::new("/p/cat.png")))]);
+        assert!(text.contains("name = \"DP-1\"\nscale = 2\n"), "{text}");
+    }
+
+    #[test]
+    fn all_screens_give_up_their_own_pictures_and_keep_their_other_keys() {
+        let before = "[wallpaper]\nimage = \"/old.png\"\n\n[[outputs]]\nname = \"DP-1\"\nscale = 2\nwallpaper = \"/a.png\"\n\n[[outputs]]\nname = \"Virtual-2\"\nwallpaper = \"/b.png\"\n";
+        let both = Screens::All(vec!["DP-1".into(), "Virtual-2".into()]);
+        let text = pointed(before, &both);
+        assert_eq!(
+            text,
+            "[wallpaper]\nimage = \"/p/cat.png\"\n\n[[outputs]]\nname = \"DP-1\"\nscale = 2\n"
+        );
+        let desktop = pointed(before, &Screens::Desktop);
+        assert!(desktop.contains("wallpaper = \"/a.png\"") && desktop.contains("/b.png"));
+    }
+
+    #[test]
+    fn all_screens_leave_a_monitor_not_connected_and_entries_they_did_not_empty() {
+        let before = "[wallpaper]\nimage = \"/old.png\"\n\n# the dock\n[[outputs]]\nname = \"DP-2\"\n\n[[outputs]]\nname = \"HDMI-A-1\"\nwallpaper = \"/tv.png\"\n\n[[outputs]]\nname = \"Virtual-2\"\nwallpaper = \"/b.png\"\n";
+        let connected = Screens::All(vec!["DP-2".into(), "Virtual-2".into()]);
+        let text = pointed(before, &connected);
+        assert_eq!(
+            text,
+            "[wallpaper]\nimage = \"/p/cat.png\"\n\n# the dock\n[[outputs]]\nname = \"DP-2\"\n\n[[outputs]]\nname = \"HDMI-A-1\"\nwallpaper = \"/tv.png\"\n"
+        );
     }
 }

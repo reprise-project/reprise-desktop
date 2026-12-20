@@ -229,3 +229,7 @@ program-updates-keywords = upgrade, packages, flatpak, firmware
 
 # Set as Desktop Background, from Image Viewer, Paint or Explorer
 background-path-not-utf8 = The picture's path is not UTF-8.
+
+# config.toml's [[outputs]] list, edited by Reprise Settings or Set as Desktop Background
+outputs-holds-something-that-is-not = `outputs` holds something that is not a table
+outputs-is-not-an-array-of = `outputs` is not an array of tables
