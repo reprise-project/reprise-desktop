@@ -259,6 +259,7 @@ pub struct FileScreenshot {
     pub jxl_quality: Option<i64>,
     pub jxl_effort: Option<i64>,
     pub delay: Option<i64>,
+    pub screen: Option<String>,
 }
 
 #[derive(Deserialize, Default)]

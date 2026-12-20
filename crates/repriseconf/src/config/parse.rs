@@ -1038,6 +1038,9 @@ impl Config {
             if let Some(c) = s.png_compression {
                 shot.png_compression = c.parse()?;
             }
+            if let Some(v) = s.screen {
+                shot.screen = v.parse()?;
+            }
             if let Some(v) = s.jxl_lossless {
                 shot.jxl_lossless = v;
             }

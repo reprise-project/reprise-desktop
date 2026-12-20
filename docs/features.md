@@ -64,7 +64,7 @@ Wallpapers support fill, fit, stretch, tile, centre, span (one picture across ev
 
 Screenshots save to the clipboard and optionally `Pictures/Screenshots` as PNG, JPG or JPEG XL (`[screenshot] format`), with an optional 0 to 10 s delay (`[screenshot] delay`) that a tray cell counts down (click it, or press the key again, to cancel):
 
-- `PrtSc`: all screens in one picture; in a PNG the area no screen covers is transparent, in a JPG or JPEG XL black
+- `PrtSc`: all screens in one picture; in a PNG the area no screen covers is transparent, in a JPG or JPEG XL black. With `[screenshot] screen = "pointer"` it takes only the screen under the pointer
 - `Alt+PrtSc`: focused window
 - `Ctrl+Alt+PrtSc`: focused window content
 - `Shift+PrtSc`, `Super+Shift+S` or Accessories > Screenshot in Start: interactive region or window

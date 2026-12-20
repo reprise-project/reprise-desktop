@@ -487,6 +487,15 @@ fn screenshot_save_defaults_on_and_is_configurable() {
 }
 
 #[test]
+fn prtsc_takes_every_screen_unless_the_screen_under_the_pointer_is_set() {
+    use super::ShotScreen;
+    assert_eq!(Config::default().screenshot.screen, ShotScreen::All);
+    let c = Config::parse("[screenshot]\nscreen = \"pointer\"\n").unwrap();
+    assert_eq!(c.screenshot.screen, ShotScreen::Pointer);
+    assert!(Config::parse("[screenshot]\nscreen = \"focused\"\n").is_err());
+}
+
+#[test]
 fn the_screenshot_file_format_defaults_to_png_at_default_compression() {
     let s = Config::default().screenshot;
     assert_eq!(
