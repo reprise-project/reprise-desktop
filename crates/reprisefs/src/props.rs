@@ -1317,7 +1317,7 @@ impl MimeList {
     }
 }
 
-/// [`default_app`] over `lists` (in precedence order) for a file of type `mime`. Walks the type's [`MimeTree::lineage`]: per type, first the `[Default Applications]` ids, then `[Added Associations]`, then the programs in `mimeinfo.cache`'s `[MIME Cache]` order, NoDisplay ones too, as GIO picks, then the first by name of those whose `MimeType=` names it; the last two skip a program a list's `[Removed Associations]` takes off the type. Only a type with none goes on to its parent.
+/// [`default_app`] over `lists` (in precedence order) for a file of type `mime`. Walks the type's [`MimeTree::lineage`]: per type, first the `[Default Applications]` ids, then `[Added Associations]`, then the programs in `mimeinfo.cache`'s `[MIME Cache]` order, NoDisplay ones too, as GIO picks, then the first by name of those whose `MimeType=` names it. Every step skips a program a list's `[Removed Associations]` takes off the type, unless that list or one above it names it as added or default. Only a type with none goes on to its parent.
 pub fn default_in_lists(
     lists: &[MimeList],
     tree: &MimeTree,
@@ -1343,25 +1343,20 @@ pub fn default_in_lists(
 /// `mimeinfo.cache` lists, else the first by name of the shown programs declaring one.
 fn default_of_names(lists: &[MimeList], names: &[String], apps: &[AppEntry]) -> Option<usize> {
     let installed = |id: &str| apps.iter().position(|a| a.id == id);
-    let ids = |group: &'static str| {
-        (lists.iter()).flat_map(move |l| names.iter().flat_map(move |m| l.ids(group, m)))
+    let removed = |id: &str| removed_in(lists, names, id);
+    let listed = |group| listed_in(lists, group, names, apps);
+    let cached = || {
+        (lists.iter())
+            .flat_map(|l| names.iter().flat_map(move |m| l.ids("MIME Cache", m)))
+            .filter(|id| !removed(id))
+            .find_map(|id| installed(id))
     };
-    let removed: Vec<&String> = ids("Removed Associations").collect();
-    let kept = |id: &&String| !removed.contains(id);
-    let listed = |group: &'static str| {
-        lists.iter().find_map(|l| {
-            (names.iter())
-                .flat_map(|m| l.ids(group, m))
-                .find_map(|id| installed(id))
-        })
-    };
-    let cached = || ids("MIME Cache").filter(kept).find_map(|id| installed(id));
     let declared = || {
         apps.iter()
             .enumerate()
             .filter(|(_, a)| {
                 a.shown
-                    && !removed.iter().any(|r| a.id == r.as_str())
+                    && !removed(a.id.as_str())
                     && a.mime_types
                         .iter()
                         .any(|m| names.contains(&m.to_ascii_lowercase()))
@@ -1373,6 +1368,38 @@ fn default_of_names(lists: &[MimeList], names: &[String], apps: &[AppEntry]) -> 
         .or_else(|| listed("Added Associations"))
         .or_else(cached)
         .or_else(declared)
+}
+
+/// Whether a list takes `id` off one of `names` under `[Removed Associations]` with no list at or
+/// above it naming it back under `[Added Associations]` or `[Default Applications]`. A removal
+/// reaches every program, whichever data dir holds its desktop file: a simpler reach than the
+/// spec's per-directory one.
+fn removed_in(lists: &[MimeList], names: &[String], id: &str) -> bool {
+    let names_it = |l: &MimeList, group| {
+        names
+            .iter()
+            .any(|m| l.ids(group, m).iter().any(|i| i == id))
+    };
+    (lists.iter().enumerate()).any(|(at, l)| {
+        names_it(l, "Removed Associations")
+            && !lists[..=at]
+                .iter()
+                .any(|h| names_it(h, "Added Associations") || names_it(h, "Default Applications"))
+    })
+}
+
+/// The first installed program a list's `group` names for one of `names`, in list order, that
+/// [`removed_in`] does not take off.
+fn listed_in(
+    lists: &[MimeList],
+    group: &str,
+    names: &[String],
+    apps: &[AppEntry],
+) -> Option<usize> {
+    (lists.iter())
+        .flat_map(|l| names.iter().flat_map(move |m| l.ids(group, m)))
+        .filter(|id| !removed_in(lists, names, id))
+        .find_map(|id| apps.iter().position(|a| a.id == *id))
 }
 
 /// [`Defaults::own_default_app`] over `lists`, as [`default_in_lists`] is to [`default_app`].
@@ -1407,12 +1434,7 @@ pub fn chosen_in_lists(
     mime: &str,
     apps: &[AppEntry],
 ) -> Option<usize> {
-    let names = tree.names(mime);
-    lists.iter().find_map(|l| {
-        (names.iter())
-            .flat_map(|m| l.ids("Default Applications", m))
-            .find_map(|id| apps.iter().position(|a| a.id == *id))
-    })
+    listed_in(lists, "Default Applications", &tree.names(mime), apps)
 }
 
 /// Whether a file of `mime` gets Print: text, images and PDFs, when `lp` is installed.

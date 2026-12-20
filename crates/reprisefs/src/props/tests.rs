@@ -372,6 +372,69 @@ fn a_mime_cache_picks_the_default_before_name_order_unless_a_list_removes_it() {
 }
 
 #[test]
+fn a_removal_hides_a_lower_list_s_default_but_not_one_at_or_above_it() {
+    let tree = MimeTree::default();
+    let text = "text/plain";
+    let apps = vec![
+        app("gedit.desktop", &[text]),
+        app("micro.desktop", &[text]),
+        app("zed.desktop", &[text]),
+    ];
+    let removed = "[Removed Associations]\ntext/plain=gedit.desktop\n";
+    let chosen = "[Default Applications]\ntext/plain=gedit.desktop\n";
+    let system = format!("{chosen}[Added Associations]\ntext/plain=gedit.desktop;zed.desktop;\n");
+    assert_eq!(
+        pick(&[removed, &system], &tree, text, &apps),
+        Some("zed.desktop"),
+        "neither the lower default nor its added line brings gedit back"
+    );
+    assert_eq!(
+        pick(&[&format!("{removed}{chosen}")], &tree, text, &apps),
+        Some("gedit.desktop"),
+        "a default in the removing list brings it back"
+    );
+    assert_eq!(
+        pick(&[chosen, removed], &tree, text, &apps),
+        Some("gedit.desktop"),
+        "a default above the removal brings it back"
+    );
+    let added = "[Added Associations]\ntext/plain=gedit.desktop;\n";
+    assert_eq!(
+        pick(&[added, removed], &tree, text, &apps),
+        Some("gedit.desktop"),
+        "an add above the removal brings it back"
+    );
+    assert_eq!(
+        pick(&[removed, added], &tree, text, &apps),
+        Some("micro.desktop"),
+        "an add below the removal does not"
+    );
+    let lists = [MimeList::parse(removed), MimeList::parse(chosen)];
+    assert_eq!(chosen_in_lists(&lists, &tree, text, &apps), None);
+}
+
+#[test]
+fn a_removed_program_made_the_default_wins_until_the_default_is_restored() {
+    let tree = MimeTree::default();
+    let text = "text/plain";
+    let apps = vec![app("gedit.desktop", &[text]), app("micro.desktop", &[text])];
+    let removing = "[Removed Associations]\ntext/plain=gedit.desktop;\n";
+    let cache = "[MIME Cache]\ntext/plain=gedit.desktop;micro.desktop;\n";
+    let chosen = with_default(removing, text, "gedit.desktop");
+    assert_eq!(
+        pick(&[&chosen, cache], &tree, text, &apps),
+        Some("gedit.desktop"),
+        "the Default line alone brings it back"
+    );
+    let restored = without_default(&chosen, text);
+    assert_eq!(
+        pick(&[&restored, cache], &tree, text, &apps),
+        Some("micro.desktop"),
+        "restored, the cache's next program"
+    );
+}
+
+#[test]
 fn a_type_s_own_default_never_falls_back_to_a_parent() {
     let tree = MimeTree::parse([""], ["text/calendar text/plain\n"]);
     let apps = vec![
