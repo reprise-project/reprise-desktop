@@ -30,7 +30,8 @@ const MSG_X: i32 = 56;
 const MSG_W: i32 = CLIENT.0 - MSG_X - MARGIN;
 const MSG_LINES: usize = 3;
 pub const LIST: Rect = Rect::new(MARGIN, 60, CLIENT.0 - 2 * MARGIN, 228);
-const COLUMN_W: [i32; 3] = [214, 132, 128];
+/// Version holds a dotted version and the one it replaces ("159.0.8154.58 → 159.0.8154.80").
+const COLUMN_W: [i32; 3] = [178, 176, 120];
 /// The columns' widths in a list `cut` px narrower than [`LIST`], each giving up its share.
 fn column_widths(cut: i32) -> [i32; 3] {
     let total: i32 = COLUMN_W.iter().sum();
@@ -989,7 +990,7 @@ mod tests {
         assert_eq!(w.list_rect(), grown);
         let lay = listview::layout(&w.list, grown, &cm);
         let widths: Vec<i32> = w.list.columns.iter().map(|c| lay.col_w(c)).collect();
-        assert_eq!(widths, [331, 204, 198], "the columns grow with the text");
+        assert_eq!(widths, [275, 272, 185], "the columns grow with the text");
         let b = w.list.check_rect(&lay, 1);
         let (x, y) = (b.x + b.width / 2, b.y + b.height / 2);
         w.list_pointer(ListInput::Press(x, y), &cm);
@@ -999,6 +1000,41 @@ mod tests {
             1,
             "the second row's box sits in the grown list"
         );
+    }
+
+    #[test]
+    fn the_version_column_holds_a_dotted_version_and_the_one_it_replaces() {
+        use reprisekit::interface::Interface;
+        reprisekit::pins::fonts();
+        for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
+            let forms = reprisekit::interfaces::theme_for(i);
+            let text = TextRenderer::load(&forms.fonts);
+            let cm = forms.controls();
+            let snap = Update {
+                id: "firefox".into(),
+                name: "firefox".into(),
+                current: "159.0.8154.58".into(),
+                version: "159.0.8154.80".into(),
+                origin: Origin::Snap,
+                ..update("firefox")
+            };
+            let flatpak = Update {
+                id: "app/org.example.Editor/x86_64/stable".into(),
+                name: "Editor".into(),
+                origin: Origin::App(Install::System),
+                ..update("Editor")
+            };
+            let mut w = Window::new(None);
+            let asked = forms.text.size(CLIENT);
+            w.fit(asked, forms.text, &cm);
+            w.sync(&Phase::Ready, &[snap, flatpak], false, &text, &forms);
+            let mut c = Canvas::new(asked.0 as u32, asked.1 as u32);
+            let ((), short) = reprisekit::pins::shortened_text(|| {
+                w.draw(&mut c, &text, &forms, &forms, &Phase::Ready);
+            });
+            let short: Vec<_> = short.iter().map(|s| s.text.as_str()).collect();
+            assert!(short.is_empty(), "{i:?}: nothing is cut, not {short:?}");
+        }
     }
 
     /// A 960x540 output at scale 2 leaves the window about 944x420 under Glass and 466 px of
@@ -1082,8 +1118,8 @@ mod tests {
         assert_eq!(w.list_shape(edge, y, &cm), Shape::ColResize);
         for ev in [
             ListInput::Press(edge, y),
-            ListInput::Motion(edge + 86, y),
-            ListInput::Release(edge + 86, y),
+            ListInput::Motion(edge + 122, y),
+            ListInput::Release(edge + 122, y),
         ] {
             w.list_pointer(ev, &cm);
         }
