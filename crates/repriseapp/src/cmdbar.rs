@@ -29,6 +29,56 @@ pub fn menu_shown(theme: &Theme, menus: &menubar::Bar, kept: bool) -> bool {
     !shown(theme) || kept || menus.is_active()
 }
 
+/// A menu row and what it runs, `None` for a separator or a greyed row.
+pub type MenuRow<A> = (MenuItem, Option<A>);
+
+/// A folded command's part of the » menu.
+pub enum Fold<A> {
+    /// The row its press runs.
+    Row(MenuRow<A>),
+    /// Its menu's rows.
+    Menu(Vec<MenuRow<A>>),
+}
+
+/// The » menu from the folded commands in bar order: neighbouring command rows run on, a
+/// separator sets each menu apart, and `last` (File's Exit) closes it behind one. No separator
+/// leads, trails or doubles.
+pub fn more_menu<A>(
+    parts: impl IntoIterator<Item = Fold<A>>,
+    last: Vec<MenuRow<A>>,
+) -> Vec<MenuRow<A>> {
+    fn push<A>(rows: &mut Vec<MenuRow<A>>, row: MenuRow<A>) {
+        let gap = matches!(rows.last(), None | Some((MenuItem::Separator, _)));
+        if !(gap && matches!(row.0, MenuItem::Separator)) {
+            rows.push(row);
+        }
+    }
+    let mut rows = Vec::new();
+    let mut after_row = false;
+    for part in parts {
+        if matches!(&part, Fold::Menu(menu) if menu.is_empty()) {
+            continue;
+        }
+        let row = matches!(part, Fold::Row(_));
+        if !(row && after_row) {
+            push(&mut rows, (MenuItem::Separator, None));
+        }
+        match part {
+            Fold::Row(r) => push(&mut rows, r),
+            Fold::Menu(menu) => menu.into_iter().for_each(|r| push(&mut rows, r)),
+        }
+        after_row = row;
+    }
+    if !last.is_empty() {
+        push(&mut rows, (MenuItem::Separator, None));
+    }
+    last.into_iter().for_each(|r| push(&mut rows, r));
+    if matches!(rows.last(), Some((MenuItem::Separator, _))) {
+        rows.pop();
+    }
+    rows
+}
+
 /// The bar's height in `forms`, the theme a program's forms draw with.
 pub fn height(forms: &Theme) -> i32 {
     commandbar::height(&forms.controls())

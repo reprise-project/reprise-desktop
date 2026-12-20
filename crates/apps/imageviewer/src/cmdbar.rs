@@ -5,7 +5,7 @@
 
 use super::*;
 use menu::{row, title};
-use repriseapp::cmdbar::{Bar, Out};
+use repriseapp::cmdbar::{self, Bar, Fold, MenuRow, Out};
 use repriseapp::{KeyInput, PointerInput};
 use reprisekit::controls::commandbar::{self, Drop, Item, RightItem};
 use reprisekit::textedit::keysym;
@@ -28,6 +28,9 @@ fn print() -> String {
 fn edit() -> String {
     tr!("command-edit")
 }
+
+/// File's Exit, which the » menu keeps last.
+const FILE_EXIT: Option<(usize, usize)> = Some((title::FILE, row::EXIT));
 
 const COMMANDS: [Command; 3] = [
     (
@@ -110,33 +113,28 @@ impl Viewer {
             .collect()
     }
 
-    /// The » menu: File's rows, a separator, the folded commands' rows, then File's separator and
-    /// Exit last.
-    pub(crate) fn folded_rows(
-        &self,
-        l: &commandbar::Layout,
-    ) -> Vec<(MenuItem, Option<(usize, usize)>)> {
-        let (mut menu, mut exit, mut commands) = (Vec::new(), Vec::new(), Vec::new());
-        for i in self.commands.bar.folded(l) {
-            let (_, runs, _) = COMMANDS[i];
-            match runs {
+    /// The » menu: the folded commands' rows in bar order, as [`cmdbar::more_menu`] sets them
+    /// apart, with File's Exit last.
+    pub(crate) fn folded_rows(&self, l: &commandbar::Layout) -> Vec<MenuRow<(usize, usize)>> {
+        let mut exit = Vec::new();
+        let parts: Vec<_> = (self.commands.bar.folded(l))
+            .map(|i| match COMMANDS[i].1 {
                 Some((t, r)) => {
                     let item = self.bar.menus[t][r].clone();
                     let live = matches!(item, MenuItem::Entry { enabled: true, .. });
-                    commands.push((item, live.then_some((t, r))));
+                    Fold::Row((item, live.then_some((t, r))))
                 }
                 None => {
-                    menu = self.command_rows(i as u32);
-                    exit = menu.split_off(menu.len().saturating_sub(2));
+                    let mut menu = self.command_rows(i as u32);
+                    let exit_at = COMMANDS[i].2.iter().position(|at| *at == FILE_EXIT);
+                    if let Some(at) = exit_at {
+                        exit = menu.split_off(at);
+                    }
+                    Fold::Menu(menu)
                 }
-            }
-        }
-        if !menu.is_empty() && !commands.is_empty() {
-            menu.push((MenuItem::Separator, None));
-        }
-        menu.extend(commands);
-        menu.extend(exit);
-        menu
+            })
+            .collect();
+        cmdbar::more_menu(parts, exit)
     }
 
     /// What the bar asked for: a command runs its row, a menu opens under its box with the part

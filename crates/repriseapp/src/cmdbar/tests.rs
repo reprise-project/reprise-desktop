@@ -273,3 +273,41 @@ fn alt_and_a_menu_command_s_letter_opens_its_menu() {
         Some(Out::Menu(0, l.items[0].main))
     );
 }
+
+fn labels(rows: Vec<MenuRow<u32>>) -> Vec<String> {
+    (rows.into_iter())
+        .map(|(item, _)| match item {
+            MenuItem::Entry { label, .. } => label,
+            _ => "-".into(),
+        })
+        .collect()
+}
+
+fn entries(labels: &[&str]) -> Vec<MenuRow<u32>> {
+    (labels.iter())
+        .map(|&l| match l {
+            "-" => (MenuItem::Separator, None),
+            l => (MenuItem::item(l), Some(0)),
+        })
+        .collect()
+}
+
+#[test]
+fn the_more_menu_runs_command_rows_on_and_sets_each_menu_apart() {
+    let row = |l: &str| Fold::Row(entries(&[l]).remove(0));
+    let rows = more_menu([row("Print"), row("Edit")], Vec::new());
+    assert_eq!(labels(rows), ["Print", "Edit"]);
+    let parts = [
+        Fold::Menu(entries(&["Open", "-"])),
+        Fold::Menu(Vec::new()),
+        row("Print"),
+        Fold::Menu(entries(&["-", "Zoom In", "Zoom Out"])),
+    ];
+    let rows = more_menu(parts, entries(&["Exit"]));
+    assert_eq!(
+        labels(rows),
+        [
+            "Open", "-", "Print", "-", "Zoom In", "Zoom Out", "-", "Exit"
+        ]
+    );
+}
