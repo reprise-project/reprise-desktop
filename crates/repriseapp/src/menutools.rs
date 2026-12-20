@@ -39,6 +39,8 @@ impl Tools {
                 pressed: None,
                 latched: None,
                 big: true,
+                more_hot: false,
+                more_held: false,
             },
             held: None,
             rest: None,
@@ -58,6 +60,15 @@ impl Tools {
             lit || (up && !self.tip_up),
             self.rest.is_some() && !self.tip_up,
         )
+    }
+
+    /// [`Tools::motion`] on a strip [`toolbar::fold`] may have folded, `on` from
+    /// [`toolbar::hit_folded`]: the » lights while the pointer is on it.
+    pub fn motion_folded(&mut self, on: Option<toolbar::Hit>, at: (i32, i32)) -> (bool, bool) {
+        let more = on == Some(toolbar::Hit::More);
+        let relit = std::mem::replace(&mut self.bar.more_hot, more) != more;
+        let (changed, tick) = self.motion(on.and_then(toolbar::Hit::item), at);
+        (changed || relit, tick)
     }
 
     /// A left press on the chrome over button `hit`, held until its release; `tip_was_up` from
@@ -85,7 +96,8 @@ impl Tools {
     /// the toolbar changed.
     pub fn leave(&mut self) -> bool {
         let hot = self.bar.hot.take().is_some();
-        self.hide_tip() || hot
+        let more = std::mem::take(&mut self.bar.more_hot);
+        self.hide_tip() || hot || more
     }
 
     /// Drops the tip and its rest; `true` when it was up.

@@ -1,7 +1,9 @@
 //! The toolbar under the menu bar: the sidebar button, Previous and Next with the page number
 //! field after them, and the zoom buttons. Each button but the sidebar's runs a menu row, greys
-//! with it and names it in its tip and to a screen reader. Where the look draws a command bar
-//! ([`crate::cmdbar`]) there is no toolbar and the page field sits in the command bar.
+//! with it and names it in its tip and to a screen reader. Buttons a narrow window has no room
+//! for fold into a » menu of their rows at the strip's right end. Where the look draws a
+//! command bar ([`crate::cmdbar`]) there is no toolbar and the page field sits in the command
+//! bar.
 
 use super::*;
 use menu::{row, title};
@@ -94,10 +96,11 @@ const COUNT_ROOM: &str = "999";
 pub(crate) struct Chrome {
     pub(crate) rebar: Rect,
     pub(crate) band: Rect,
+    /// The buttons shown, left to right; those past them fold into `more`.
     pub(crate) buttons: Vec<Rect>,
-    /// The page field, and the "of N" label right of it.
-    pub(crate) field: updown::Layout,
-    pub(crate) count: Rect,
+    pub(crate) more: Option<Rect>,
+    /// The page field, and the "of N" label right of it; none when the » has taken their room.
+    pub(crate) field: Option<(updown::Layout, Rect)>,
     pub(crate) etch_y: i32,
     /// The first row under the chrome.
     pub(crate) bottom: i32,
@@ -182,12 +185,15 @@ impl Viewer {
         for b in buttons.iter_mut().skip(FIELD_AFTER + 1) {
             b.x += shift;
         }
+        let (shown, more) = toolbar::fold(&self.tools.bar, &buttons, band);
+        buttons.truncate(shown);
+        let cut = more.is_some_and(|m| shown <= FIELD_AFTER || count.right() > m.x);
         Some(Chrome {
             rebar: r,
             band,
             buttons,
-            field,
-            count,
+            more,
+            field: (!cut).then_some((field, count)),
             etch_y: r.bottom(),
             bottom: r.bottom() + cm.rebar.closing,
         })
@@ -226,7 +232,7 @@ impl Viewer {
     /// The page field and its "of N" label: in the toolbar, or in the command bar's room.
     pub(crate) fn page_field(&self, ctx: &Ctx) -> Option<(updown::Layout, Rect)> {
         if let Some(ch) = self.chrome(ctx) {
-            return Some((ch.field, ch.count));
+            return ch.field;
         }
         let room = self.cmdbar_layout(ctx)?.room?;
         Some(self.place_field(room.x + FIELD_PAD, room, ctx))
@@ -237,6 +243,9 @@ impl Viewer {
             let (bar, px, band) = (&self.tools.bar, ctx.theme.fonts.size_px, ch.band);
             rebar::draw(c, paint, &rebar_of(&ctx.theme.controls()), ch.rebar);
             toolbar::draw(c, &ctx.text, paint, bar, band, &ch.buttons, px);
+            if let Some(m) = ch.more {
+                toolbar::draw_more(c, paint, bar, m);
+            }
             rebar::draw_closing_line(c, paint, 0, ctx.size.0, ch.etch_y);
         }
         let commands = self.cmdbar_layout(ctx);
@@ -303,6 +312,9 @@ impl Viewer {
                     ROOT,
                     "toolbar",
                 );
+                if let Some(m) = ch.more {
+                    toolbar::access_more(m, tree, bar);
+                }
                 (bar, None)
             }
             (None, Some(l)) => (ROOT, self.commands.access(&l, tree, ROOT)),
@@ -322,8 +334,27 @@ impl Viewer {
     /// The pointer moved to `(x, y)`: the hot button and the tip's rest follow it. Whether the
     /// toolbar changed and whether a tip waits on ticks.
     pub(crate) fn toolbar_motion(&mut self, x: i32, y: i32, ctx: &Ctx) -> (bool, bool) {
-        let on = (self.chrome(ctx)).and_then(|ch| toolbar::hit(&self.tools.bar, &ch.buttons, x, y));
-        self.tools.motion(on, (x, y))
+        let on = (self.chrome(ctx))
+            .and_then(|ch| toolbar::hit_folded(&self.tools.bar, &ch.buttons, ch.more, x, y));
+        self.tools.motion_folded(on, (x, y))
+    }
+
+    /// The » menu's rows: those of the buttons past the `shown` first, greyed and checked as
+    /// the menu bar's.
+    pub(crate) fn more_rows(&self, shown: usize) -> Vec<(MenuItem, Option<(usize, usize)>)> {
+        (toolbar::folded(&self.tools.bar, shown))
+            .filter_map(|i| match BUTTONS[i]?.1 {
+                Action::Row(t, r) => Some(self.row_item(t, r)),
+                Action::Sidebar => Some(self.row_item(title::VIEW, row::THUMBNAILS)),
+            })
+            .collect()
+    }
+
+    /// The » menu under `more`, of [`Viewer::more_rows`].
+    fn open_more(&mut self, more: Rect, shown: usize, ctx: &Ctx) -> Reply {
+        let rows = self.more_rows(shown);
+        self.command_menu = Popup::open(rows, more.x, more.bottom(), ctx, false);
+        Reply::redraw()
     }
 
     /// A left press on the toolbar or the page field: a button held until its release, or the
@@ -346,8 +377,11 @@ impl Viewer {
                 None => {}
             }
         }
-        let hit = toolbar::hit(&self.tools.bar, &ch?.buttons, x, y);
-        Some(self.tools.press(hit, up))
+        let ch = ch?;
+        match toolbar::hit_folded(&self.tools.bar, &ch.buttons, ch.more, x, y) {
+            Some(toolbar::Hit::More) => Some(self.open_more(ch.more?, ch.buttons.len(), ctx)),
+            hit => Some(self.tools.press(hit.and_then(toolbar::Hit::item), up)),
+        }
     }
 
     /// The left button let go: a held button acts when the pointer is still on it.

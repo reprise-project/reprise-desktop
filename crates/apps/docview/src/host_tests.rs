@@ -231,6 +231,121 @@ fn previous_and_next_draw_reprise_s_page_glyphs_and_grey_apart_from_live() {
 }
 
 #[test]
+fn a_narrow_window_folds_the_toolbar_into_a_more_menu_and_halves_the_sidebar() {
+    reprisekit::pins::fonts();
+    let mut got = Vec::new();
+    for i in [Interface::Classic, Interface::Blue] {
+        for s in [1, 2] {
+            let mut v = opened(fixture::pages(&[(612, 792); 3]));
+            let mut ctx = test_ctx().with_size((300, 400));
+            ctx.theme = reprisekit::interfaces::theme_for(i);
+            v.toggle_side(Side::Thumbnails, &ctx);
+            settle(&mut v, &mut ctx, s);
+            let ch = v.chrome(&ctx).unwrap();
+            let more = ch.more.expect("the buttons past the room fold");
+            assert!(
+                ch.buttons.len() < v.tools.bar.items.len(),
+                "{i:?}: some fold"
+            );
+            assert!(
+                ch.buttons.last().unwrap().right() <= more.x,
+                "{i:?}: none under »"
+            );
+            assert!(more.right() <= 300, "{i:?}: » in the window");
+            let side = v.side_layout(&ctx).unwrap();
+            assert!(
+                side.header.width <= 150,
+                "{i:?}: the sidebar takes half the window at most"
+            );
+            let (x, y) = (more.x + more.width / 2, more.y + more.height / 2);
+            pointer(&mut v, PointerInput::Motion { x, y }, &mut ctx);
+            let c = settle(&mut v, &mut ctx, s);
+            got.push((format!("{i:?}@{s}"), fnv(&c)));
+            click(&mut v, (x, y), 0, &mut ctx);
+            assert!(v.popup(MAIN, &ctx).is_some(), "{i:?}: » opens its menu");
+            let c = settle(&mut v, &mut ctx, s);
+            got.push((format!("{i:?}@{s} open"), fnv(&c)));
+            v.event(
+                MAIN,
+                Event::Key(KeyInput {
+                    sym: u32::from('a'),
+                    utf8: Some("a".into()),
+                    mods: Mods::default(),
+                    edit: None,
+                }),
+                &mut ctx,
+            );
+            assert!(
+                v.popup(MAIN, &ctx).is_none(),
+                "{i:?}: a row closes the menu"
+            );
+            assert_eq!(
+                v.zoom,
+                Zoom::Ratio(1.0),
+                "{i:?}: Actual Size from the » menu"
+            );
+        }
+    }
+    let file = reprisekit::crate_dir!().join("tests/pins/narrow_window.txt");
+    reprisekit::pins::check_file(&file, &got);
+}
+
+#[test]
+fn a_toolbar_too_narrow_for_the_page_field_hides_it_left_of_the_more_button() {
+    let mut v = opened(fixture::pages(&[(612, 792); 3]));
+    for i in [Interface::Classic, Interface::Blue] {
+        for w in (120..=420).step_by(10) {
+            let mut ctx = test_ctx().with_size((w, 400));
+            ctx.theme = reprisekit::interfaces::theme_for(i);
+            settle(&mut v, &mut ctx, 1);
+            let ch = v.chrome(&ctx).unwrap();
+            if let (Some(more), Some((_, count))) = (ch.more, ch.field) {
+                assert!(
+                    count.right() <= more.x,
+                    "{i:?} at {w} px: the page count ends left of the »"
+                );
+            }
+            assert_eq!(v.page_field(&ctx), ch.field, "{i:?} at {w} px");
+        }
+        let mut ctx = test_ctx().with_size((180, 400));
+        ctx.theme = reprisekit::interfaces::theme_for(i);
+        settle(&mut v, &mut ctx, 1);
+        assert!(
+            v.chrome(&ctx).unwrap().field.is_none(),
+            "{i:?}: at 180 px the » takes the page field's room"
+        );
+    }
+}
+
+#[test]
+fn the_more_menu_greys_and_checks_its_rows_as_the_menu_bar_does() {
+    let mut v = opened(fixture::pages(&[(612, 792); 3]));
+    let mut ctx = test_ctx();
+    v.toggle_side(Side::Thumbnails, &ctx);
+    settle(&mut v, &mut ctx, 1);
+    let rows: Vec<_> = (v.more_rows(0).into_iter())
+        .map(|(item, act)| match item {
+            MenuItem::Entry {
+                enabled, checked, ..
+            } => (enabled, checked, act.is_some()),
+            _ => panic!("a separator in the » menu"),
+        })
+        .collect();
+    assert_eq!(rows.len(), 8, "every button folds into the » menu");
+    assert_eq!(
+        rows[0],
+        (true, true, true),
+        "Thumbnails is checked while its pane is open"
+    );
+    assert_eq!(
+        rows[1],
+        (false, false, false),
+        "Previous Page is greyed on the first page and runs nothing"
+    );
+    assert_eq!(rows[2], (true, false, true), "Next Page runs");
+}
+
+#[test]
 fn the_main_window_is_pinned_per_interface_and_scale() {
     reprisekit::pins::fonts();
     let mut got = Vec::new();
@@ -2292,7 +2407,7 @@ mod glass {
             assert!(v.chrome(&ctx).is_some(), "{i:?} keeps its toolbar");
             assert!(v.cmdbar_layout(&ctx).is_none() && v.menu_shown(&ctx));
             let ch = v.chrome(&ctx).unwrap();
-            assert_eq!(v.page_field(&ctx), Some((ch.field, ch.count)));
+            assert!(ch.field.is_some() && v.page_field(&ctx) == ch.field);
         }
     }
 

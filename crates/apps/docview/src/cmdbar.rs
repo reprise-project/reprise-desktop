@@ -157,7 +157,7 @@ impl Viewer {
             .collect()
     }
 
-    fn row_item(&self, t: usize, r: usize) -> (MenuItem, Option<(usize, usize)>) {
+    pub(crate) fn row_item(&self, t: usize, r: usize) -> (MenuItem, Option<(usize, usize)>) {
         let item = self.bar.menus[t][r].clone();
         let live = matches!(item, MenuItem::Entry { enabled: true, .. });
         (item, live.then_some((t, r)))

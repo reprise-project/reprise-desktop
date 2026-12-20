@@ -107,6 +107,10 @@ pub struct ToolBar {
     pub pressed: Option<usize>,
     pub latched: Option<usize>,
     pub big: bool,
+    /// The » button [`fold`] puts at the strip's end: under the pointer, and held while its
+    /// menu is open.
+    pub more_hot: bool,
+    pub more_held: bool,
 }
 
 impl ToolBar {
@@ -242,6 +246,70 @@ pub fn layout(
             rect
         })
         .collect()
+}
+
+/// The » button's width, where a strip folds the items it has no room for.
+pub const MORE_W: i32 = 14;
+
+/// How many of `rects` (from [`layout`]) show in `r`, and the » button at `r`'s right end when
+/// some do not fit: those past the last that fits fold into its menu, and a separator left
+/// last goes with them.
+pub fn fold(tb: &ToolBar, rects: &[Rect], r: Rect) -> (usize, Option<Rect>) {
+    if rects.last().is_none_or(|l| l.right() <= r.right()) {
+        return (rects.len(), None);
+    }
+    let more = Rect::new(r.right() - MORE_W, r.y, MORE_W, r.height);
+    let mut shown = rects.iter().take_while(|b| b.right() <= more.x).count();
+    while shown > 0 && matches!(tb.items.get(shown - 1), Some(Item::Separator)) {
+        shown -= 1;
+    }
+    (shown, Some(more))
+}
+
+/// The buttons [`fold`] put in the » menu, by index, in strip order.
+pub fn folded(tb: &ToolBar, shown: usize) -> impl Iterator<Item = usize> + '_ {
+    (shown..tb.items.len()).filter(|&i| !matches!(tb.items[i], Item::Separator))
+}
+
+/// The » button in `r` (logical px), hot and held as `tb` has it.
+pub fn draw_more(c: &mut Canvas, p: &Paint, tb: &ToolBar, r: Rect) {
+    let state = look::state(true, tb.more_hot, tb.more_held, false);
+    let sr = r.scaled(p.s);
+    look::draw_button(c, p, sr, None, state);
+    let off = look::content_shift(p, state);
+    let at = Rect::new(sr.x + off, sr.y + off, sr.width, sr.height);
+    crate::taskbar::draw_more(c, at, look::arrow_ink(p, state), p.s);
+}
+
+/// The » button's `access` part: a button with a menu, under the strip's node `bar`.
+pub fn access_more(r: Rect, tree: &mut Tree, bar: NodeId) {
+    let mut n = access::button(r, &tr!("commandbar-more"), true, false);
+    n.set_has_popup(accesskit::HasPopup::Menu);
+    tree.push(bar, "more", n);
+}
+
+/// What the pointer is on in a strip [`fold`] may have folded.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Hit {
+    Item(usize),
+    More,
+}
+
+impl Hit {
+    pub fn item(self) -> Option<usize> {
+        match self {
+            Hit::Item(i) => Some(i),
+            Hit::More => None,
+        }
+    }
+}
+
+/// [`hit`] on a strip [`fold`] cut to `rects`, with its » button at `more`.
+pub fn hit_folded(tb: &ToolBar, rects: &[Rect], more: Option<Rect>, x: i32, y: i32) -> Option<Hit> {
+    if more.is_some_and(|m| m.contains(x, y)) {
+        return Some(Hit::More);
+    }
+    hit(tb, rects, x, y).map(Hit::Item)
 }
 
 /// The item under `(x, y)`, or `None` over a separator, a disabled item or empty space.
@@ -562,6 +630,8 @@ mod tests {
             pressed: None,
             latched: None,
             big: false,
+            more_hot: false,
+            more_held: false,
         }
     }
 
@@ -580,6 +650,8 @@ mod tests {
             pressed: None,
             latched: Some(4),
             big: true,
+            more_hot: false,
+            more_held: false,
         }
     }
 
@@ -761,6 +833,8 @@ mod tests {
                 pressed: None,
                 latched: None,
                 big: true,
+                more_hot: false,
+                more_held: false,
             };
             layout(&tb, &text, 11, r, &ControlMetrics::CLASSIC)[0].width
         };
@@ -797,6 +871,8 @@ mod tests {
             pressed: None,
             latched: None,
             big: true,
+            more_hot: false,
+            more_held: false,
         };
         let r = Rect::new(FRAME, 0, VIEWS_W, BIG_HEIGHT);
         let mut c = Canvas::new((FRAME + 60) as u32, BIG_HEIGHT as u32);
@@ -890,6 +966,8 @@ mod tests {
             pressed: None,
             latched: None,
             big: true,
+            more_hot: false,
+            more_held: false,
         };
         let r = Rect::new(0, 0, 200, BIG_HEIGHT);
         let rects = layout(&tb, &text, 11, r, &ControlMetrics::CLASSIC);
@@ -922,6 +1000,78 @@ mod tests {
             hit_part(&tb, &rects, rects[1].x + 2, 4, &ControlMetrics::CLASSIC),
             Some((1, Part::Main))
         );
+    }
+
+    #[test]
+    fn a_strip_too_narrow_folds_from_the_first_button_past_the_room_into_more() {
+        let text = renderer();
+        let tb = small(vec![
+            button(UP, None, true),
+            Item::Separator,
+            button(NEW_FOLDER, None, true),
+            button(FOLDERS, None, true),
+        ]);
+        let cm = ControlMetrics::CLASSIC;
+        let wide = Rect::new(0, 0, 400, HEIGHT);
+        let rects = layout(&tb, &text, 11, wide, &cm);
+        assert_eq!(fold(&tb, &rects, wide), (4, None), "everything fits");
+        let narrow = Rect::new(0, 0, rects[2].right() + MORE_W - 1, HEIGHT);
+        let (shown, more) = fold(&tb, &rects, narrow);
+        assert_eq!(shown, 1, "the separator left last folds too");
+        assert_eq!(
+            more,
+            Some(Rect::new(narrow.right() - MORE_W, 0, MORE_W, HEIGHT))
+        );
+        assert_eq!(folded(&tb, shown).collect::<Vec<_>>(), [2, 3]);
+        let m = more.unwrap();
+        let shown_rects = &rects[..shown];
+        assert_eq!(
+            hit_folded(&tb, shown_rects, more, m.x + 2, 4),
+            Some(Hit::More)
+        );
+        assert_eq!(
+            hit_folded(&tb, shown_rects, more, rects[0].x + 2, 4),
+            Some(Hit::Item(0))
+        );
+        assert_eq!(
+            hit_folded(&tb, shown_rects, more, rects[2].x + 2, 4),
+            None,
+            "a folded button is not hit"
+        );
+    }
+
+    #[test]
+    fn the_more_button_is_pinned_at_rest_hot_and_held_per_interface_and_scale() {
+        crate::pins::fonts();
+        let r = Rect::new(0, 0, MORE_W, HEIGHT);
+        let mut got = Vec::new();
+        for i in [
+            crate::interface::Interface::Classic,
+            crate::interface::Interface::Blue,
+        ] {
+            let theme = crate::interfaces::theme_for(i);
+            for s in [1, 2] {
+                let p = Paint { s, ..theme.paint() };
+                for (name, hot, held) in [
+                    ("rest", false, false),
+                    ("hot", true, false),
+                    ("held", true, true),
+                ] {
+                    let tb = ToolBar {
+                        more_hot: hot,
+                        more_held: held,
+                        ..small(Vec::new())
+                    };
+                    let mut c = Canvas::new((r.width * s) as u32, (r.height * s) as u32);
+                    c.fill_rect(c.bounds(), p.cs.button_face);
+                    draw_more(&mut c, &p, &tb, r);
+                    got.push((format!("{i:?}@{s} {name}"), crate::pins::fnv(&c)));
+                }
+            }
+        }
+        let distinct: std::collections::HashSet<_> = got.iter().map(|g| g.1).collect();
+        assert_eq!(distinct.len(), got.len(), "each state draws apart");
+        crate::pins::check("toolbar_more", &got);
     }
 
     #[test]
@@ -1040,6 +1190,8 @@ mod tests {
             pressed: None,
             latched: Some(0),
             big: true,
+            more_hot: false,
+            more_held: false,
         };
         let r = Rect::new(0, 0, FOLDERS_W, BIG_HEIGHT);
         let mut c = Canvas::new(FOLDERS_W as u32, BIG_HEIGHT as u32);
@@ -1069,6 +1221,8 @@ mod tests {
                 pressed,
                 latched: None,
                 big: true,
+                more_hot: false,
+                more_held: false,
             };
             let r = Rect::new(0, 0, FOLDERS_W, BIG_HEIGHT);
             let mut c = Canvas::new(FOLDERS_W as u32, BIG_HEIGHT as u32);
@@ -1114,6 +1268,8 @@ mod tests {
             pressed: None,
             latched: None,
             big: true,
+            more_hot: false,
+            more_held: false,
         };
         let r = Rect::new(0, 0, BIG_SEP_W, BIG_HEIGHT);
         let mut c = Canvas::new(BIG_SEP_W as u32, BIG_HEIGHT as u32);
@@ -1142,6 +1298,8 @@ mod tests {
             pressed: None,
             latched: None,
             big: true,
+            more_hot: false,
+            more_held: false,
         };
         let r = Rect::new(0, 0, BIG_SEP_W, BIG_HEIGHT);
         for mode in [crate::glass::Mode::Light, crate::glass::Mode::Dark] {
@@ -1198,6 +1356,8 @@ mod tests {
             pressed: None,
             latched: None,
             big: true,
+            more_hot: false,
+            more_held: false,
         };
         let mut c = Canvas::new(FOLDERS_W as u32, BIG_HEIGHT as u32);
         draw_over_glass(&mut c, &text, &theme.paint(), &tb, r, &[r], ink, px);
@@ -1228,6 +1388,8 @@ mod tests {
                 pressed: None,
                 latched: None,
                 big: true,
+                more_hot: false,
+                more_held: false,
             };
             let mut c = Canvas::new(FOLDERS_W as u32, BIG_HEIGHT as u32);
             draw_over_glass(&mut c, &text, &theme.paint(), &tb, r, &[r], ink, 11);
@@ -1263,6 +1425,8 @@ mod tests {
             pressed: None,
             latched: None,
             big: true,
+            more_hot: false,
+            more_held: false,
         };
         let r = Rect::new(0, 0, 80, BIG_HEIGHT);
         let rects = layout(&tb, &text, 11, r, &theme.controls());
@@ -1302,6 +1466,8 @@ mod tests {
                 pressed: None,
                 latched: None,
                 big: true,
+                more_hot: false,
+                more_held: false,
             };
             let r = Rect::new(0, 0, FOLDERS_W, BIG_HEIGHT);
             let mut c = Canvas::new(FOLDERS_W as u32, BIG_HEIGHT as u32);
@@ -1346,6 +1512,8 @@ mod tests {
             pressed: pressed.then_some(0),
             latched: latched.then_some(0),
             big: true,
+            more_hot: false,
+            more_held: false,
         };
         let r = Rect::new(0, 0, FOLDERS_W, BIG_HEIGHT);
         let mut c = Canvas::new(FOLDERS_W as u32, BIG_HEIGHT as u32);
@@ -1426,6 +1594,8 @@ mod tests {
             pressed: None,
             latched: None,
             big: true,
+            more_hot: false,
+            more_held: false,
         };
         let r = Rect::new(0, 0, VIEWS_W, BIG_HEIGHT);
         let mut c = Canvas::new(VIEWS_W as u32, BIG_HEIGHT as u32);

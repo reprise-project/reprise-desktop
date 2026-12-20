@@ -251,6 +251,8 @@ pub fn render_glass_toolbars(theme: &Theme) -> Canvas {
             pressed,
             latched,
             big: true,
+            more_hot: false,
+            more_held: false,
         }
     };
     let one_band = rebar::Rebar {
@@ -303,6 +305,8 @@ pub fn render_glass_toolbars(theme: &Theme) -> Canvas {
         pressed: Some(1),
         latched: None,
         big: false,
+        more_hot: false,
+        more_held: false,
     };
     let strip = Rect::new(460, 14, 200, toolbar::HEIGHT);
     let rects = toolbar::layout(&small, &text, px, strip, &cm);
