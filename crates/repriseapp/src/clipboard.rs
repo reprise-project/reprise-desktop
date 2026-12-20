@@ -553,6 +553,9 @@ thread_local! {
     pub(crate) static CLIPBOARD_FILES: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// Set alongside `CLIPBOARD_TEXT`.
     pub(crate) static CLIPBOARD_IMAGE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// Set alongside `CLIPBOARD_TEXT`.
+    pub(crate) static CLIPBOARD_OWN_FILES: std::cell::Cell<bool> =
+        const { std::cell::Cell::new(false) };
 }
 
 /// Whether the clipboard holds text a paste ([`Reply::paste`]) would read, as of the event being
@@ -577,6 +580,18 @@ pub fn clipboard_has_files() -> bool {
 #[doc(hidden)]
 pub fn fake_clipboard_files(on: bool) {
     CLIPBOARD_FILES.set(on);
+}
+
+/// Whether the clipboard holds files this program offered ([`Reply::copy_files`] or the rest of
+/// a cut it trimmed), as of the event being handled.
+pub fn clipboard_files_offered_here() -> bool {
+    CLIPBOARD_OWN_FILES.get()
+}
+
+/// Stands in for the compositor's offer in a program's tests, on the calling thread.
+#[doc(hidden)]
+pub fn fake_clipboard_files_offered_here(on: bool) {
+    CLIPBOARD_OWN_FILES.set(on);
 }
 
 /// Whether the clipboard holds a picture a [`Reply::paste_image`] would read, as of the event
@@ -652,7 +667,7 @@ fn own_files_mime() -> &'static str {
 }
 
 /// Whether this process offered the files `offer` holds ([`own_files_mime`]).
-fn offered_here(offer: &SelectionOffer) -> bool {
+pub(crate) fn offered_here(offer: &SelectionOffer) -> bool {
     offer.with_mime_types(|types| types.iter().any(|t| t == own_files_mime()))
 }
 
