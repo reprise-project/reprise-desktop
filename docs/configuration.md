@@ -42,7 +42,7 @@ If the file is broken when you log in, Reprise starts with the defaults.
 | `[night_light]` | Night light schedule and colour warmth |
 | `[launcher]` | File, window and content search (content off by default) |
 | `[clipboard]` | In-memory clipboard history and `trusted_apps` ([security.md](security.md#the-clipboard-history)) |
-| `[screenshot]` | Folder, `format` (`png`, `jpg`, `jxl`), quality, `delay` (0 to 10 s), `record_sound`, `record_microphone` |
+| `[screenshot]` | Folder, `format` (`png`, `jpg`, `jxl`), quality, `delay` (0 to 10 s), `screen` (`all`, or `pointer` for the screen under the pointer), `record_sound`, `record_microphone` |
 | `[previews]` | Live taskbar previews |
 | `[notifications]` | Balloon sounds, quiet hours, Do Not Disturb and per-app overrides |
 | `[sounds]` | Sound theme, bell, `events`, `allow_boost` (up to 150%) and `on_connect` |

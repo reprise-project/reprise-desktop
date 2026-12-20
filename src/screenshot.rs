@@ -1,10 +1,10 @@
 //! Print Screen. Every screenshot goes to the clipboard as a PNG and,
 //! with `[screenshot] save` on, to `Screenshots` under Pictures in
-//! `[screenshot] format` (`shotfile`). PrtSc
-//! takes the whole layout, Alt+PrtSc the focused window's frame as drawn,
-//! Shift+PrtSc a rectangle dragged out on `regionview`'s overlay (or the
-//! window a click lands on), Ctrl+Alt+PrtSc the focused window's client
-//! content alone.
+//! `[screenshot] format` (`shotfile`). PrtSc takes the whole layout (or,
+//! with `[screenshot] screen = "pointer"`, the screen under the pointer),
+//! Alt+PrtSc the focused window's frame as drawn, Shift+PrtSc a rectangle
+//! dragged out on `regionview`'s overlay (or the window a click lands on),
+//! Ctrl+Alt+PrtSc the focused window's client content alone.
 //!
 //! With `[screenshot] delay` set, a key's shot ([`Take`]) is taken that many seconds after the
 //! press, of what shows then; Shift+PrtSc's waits after the pick. Meanwhile a tray cell counts the
@@ -27,7 +27,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
-use repriseconf::config::ShotFormat;
+use repriseconf::config::{ShotFormat, ShotScreen};
 use reprisekit::tr;
 use reprisescene::View;
 use smithay::reexports::calloop::RegistrationToken;
@@ -52,7 +52,7 @@ pub struct Shot {
 /// What a screenshot takes once its delay is over.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Take {
-    /// PrtSc: the whole layout.
+    /// PrtSc: the whole layout, or the screen under the pointer.
     Screen,
     /// Alt+PrtSc: the focused window's frame.
     Window,
@@ -157,8 +157,8 @@ impl State {
         }
     }
 
-    /// A screenshot of the whole layout, or of the focused window's frame
-    /// when `window`. No-op for `window` with nothing focused.
+    /// A screenshot of what `PrtSc` takes ([`State::screen_area`]), or of the focused window's
+    /// frame when `window`. No-op for `window` with nothing focused.
     fn screenshot(&mut self, window: bool) {
         let area = if window {
             let Some(r) = self
@@ -170,9 +170,19 @@ impl State {
             };
             r
         } else {
-            self.layout_box(None)
+            self.screen_area()
         };
         self.screenshot_area(area);
+    }
+
+    /// `PrtSc`'s area in layout coordinates: the whole layout, or with `[screenshot] screen =
+    /// "pointer"` the screen under the pointer.
+    fn screen_area(&self) -> Rect {
+        let p = self.pointer_location();
+        let pointed = (self.config.screenshot.screen == ShotScreen::Pointer)
+            .then(|| self.output_at(p.x, p.y))
+            .flatten();
+        self.layout_box(pointed.as_ref())
     }
 
     /// The window Alt+PrtSc and Ctrl+Alt+PrtSc take: the focused one, or
@@ -901,6 +911,19 @@ mod tests {
         );
         h.until("the delay ends", |s| s.shots.waiting.is_none());
         assert_eq!(h.state.shots.taken, [], "nothing is taken under the lock");
+    }
+
+    #[test]
+    fn prtsc_takes_every_screen_or_with_the_pointer_setting_the_screen_under_it() {
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        h.output("TEST-2", 800, 600);
+        h.pointer_to(1100.0, 300.0);
+        assert_eq!(h.state.screen_area(), Rect::new(0, 0, 1824, 768));
+        h.state.config.screenshot.screen = ShotScreen::Pointer;
+        assert_eq!(h.state.screen_area(), Rect::new(1024, 0, 800, 600));
+        h.pointer_to(10.0, 700.0);
+        assert_eq!(h.state.screen_area(), Rect::new(0, 0, 1024, 768));
     }
 
     #[test]

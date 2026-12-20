@@ -102,6 +102,29 @@ impl FromStr for PngCompression {
     }
 }
 
+/// `[screenshot] screen`: what `PrtSc` takes.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ShotScreen {
+    /// Every screen in one picture.
+    #[default]
+    All,
+    /// The screen under the pointer.
+    Pointer,
+}
+
+impl FromStr for ShotScreen {
+    type Err = String;
+    fn from_str(s: &str) -> Result<Self, String> {
+        match s {
+            "all" => Ok(ShotScreen::All),
+            "pointer" => Ok(ShotScreen::Pointer),
+            _ => Err(format!(
+                "screenshot.screen {s:?} is not \"all\" or \"pointer\""
+            )),
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ScreenshotConfig {
     pub save: bool,
@@ -120,6 +143,7 @@ pub struct ScreenshotConfig {
     pub jxl_effort: u8,
     /// Seconds from a screenshot press to the picture, 0 ..= [`SHOT_DELAY_MAX`].
     pub delay: u8,
+    pub screen: ShotScreen,
 }
 
 impl ScreenshotConfig {
@@ -158,6 +182,7 @@ impl Default for ScreenshotConfig {
             jxl_quality: 90,
             jxl_effort: 7,
             delay: 0,
+            screen: ShotScreen::All,
         }
     }
 }

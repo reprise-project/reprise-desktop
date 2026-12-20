@@ -435,6 +435,8 @@ suspend_after = 0            # run [power] standby
 #                            # picture; a screenshot key pressed meanwhile, or a lock, cancels it. An
 #                            # app's interactive screenshot dialog starts at it; an app's other shots
 #                            # never wait
+# screen = "all"             # what PrtSc takes: "all" screens in one picture, or "pointer" for
+#                            # the screen under the pointer when the picture is taken
 # record_sound = false       # screen recordings (Videos/Screencasts) also carry what plays
 # record_microphone = false  # with record_sound, the default microphone is mixed into that sound; the taskbar's
 #                            # microphone shows while a recording hears it. With no microphone the recording has
