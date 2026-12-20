@@ -140,6 +140,8 @@ enum Choosing {
 
 struct Chooser {
     purpose: Choosing,
+    /// The row listed for the type's `NoDisplay` default: OK on it keeps the default.
+    stand_in: Option<reprisefs::apps::StandIn>,
     ow: OpenWith,
     input: ChooserInput,
     icon: Option<Canvas>,

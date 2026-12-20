@@ -785,6 +785,7 @@ fn the_start_menu_tree_permission_rows_and_chooser_rows_load_their_icons_at_the_
     };
     a.chooser = Some(Chooser {
         purpose: Choosing::Default("text/plain".into()),
+        stand_in: None,
         ow: reprisekit::controls::openwith::OpenWith::new("notes.txt", vec![program], vec![]),
         input: ChooserInput::opened(false),
         icon: None,

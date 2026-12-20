@@ -414,6 +414,16 @@ impl Defaults {
         props::default_in_lists(&self.parsed, &self.tree, mime, &self.apps)
     }
 
+    /// [`Defaults::current`] as the lists were loaded, before the edits: the program a shown twin
+    /// picked in a combo or the chooser stands for ([`reprisefs::apps::listed_as`]).
+    pub fn loaded_current(&self, mime: &str) -> Option<usize> {
+        let mut lists = self.parsed.clone();
+        if let Some(user) = lists.get_mut(self.user) {
+            *user = props::MimeList::parse(&self.loaded);
+        }
+        props::default_in_lists(&lists, &self.tree, mime, &self.apps)
+    }
+
     /// The program id for chooser row `id`. A program file Browse... picked
     /// (its path) gets a desktop entry for `mime` in applications folder
     /// `dir` (`None`: no home) and joins the programs.
@@ -507,17 +517,19 @@ impl Defaults {
         (offer, at)
     }
 
-    /// The programs that open `mime`, by name: the shown ones that declare it, and its default;
-    /// with the default.
+    /// The programs that open `mime`, by name: the shown ones that declare it, and its default
+    /// unless a shown twin stands for it ([`reprisefs::apps::listed_as`]); with the pick that
+    /// stands for the default.
     fn openers(&self, mime: &str) -> (Vec<usize>, Option<usize>) {
-        let current = self.current(mime);
         let mut offer: Vec<usize> = (0..self.apps.len())
             .filter(|&i| {
                 let a = &self.apps[i];
-                (a.shown || Some(i) == current) && a.mime_types.iter().any(|m| m == mime)
+                a.shown && a.mime_types.iter().any(|m| m == mime)
             })
-            .chain(current)
             .collect();
+        let current =
+            (self.current(mime)).map(|c| reprisefs::apps::listed_as(&self.apps, &offer, c));
+        offer.extend(current);
         offer.sort_by_key(|&i| (self.apps[i].name.to_lowercase(), i));
         offer.dedup();
         (offer, current)
@@ -540,7 +552,8 @@ impl Defaults {
     }
 
     /// Row `row` of kind `k`'s combo picked: its program becomes the
-    /// default of the kind's types. False for "(None)" or no change.
+    /// default of the kind's types, the loaded default where the row is its
+    /// shown twin. False for "(None)" or no change.
     pub fn pick(&mut self, k: &Kind, row: usize) -> bool {
         let (offer, at) = self.offer(k);
         let Some(&app) = (match at {
@@ -552,6 +565,10 @@ impl Defaults {
         if at.map(|a| offer[a]) == Some(app) {
             return false;
         }
+        let app = match self.loaded_current(k.types[0]) {
+            Some(l) if reprisefs::apps::listed_as(&self.apps, &offer, l) == app => l,
+            _ => app,
+        };
         let entry = &self.apps[app];
         let id = entry.id.clone();
         let declares = |m: &str| entry.mime_types.iter().any(|t| t == m);
@@ -1111,6 +1128,54 @@ pub(crate) mod tests {
             Some("reprise-docview.desktop")
         );
         assert_eq!(d.program_name("text/plain"), "");
+    }
+
+    #[test]
+    fn a_nodisplay_mail_default_shows_as_its_shown_twin_s_one_row() {
+        let mail = &["x-scheme-handler/mailto"];
+        let mut apps = vec![
+            app(
+                "thunderbird.desktop",
+                "Thunderbird Mail",
+                "tb %u",
+                mail,
+                &[],
+            ),
+            app(
+                "thunderbird_thunderbird.desktop",
+                "Thunderbird Mail",
+                "snap %u",
+                mail,
+                &[],
+            ),
+            app("mutt.desktop", "Mutt", "mutt %u", mail, &[]),
+        ];
+        apps[0].shown = false;
+        let desktop = "[Default Applications]\nx-scheme-handler/mailto=thunderbird.desktop\n";
+        let lists = vec![String::new(), String::new(), desktop.into()];
+        let mut d = Defaults::new(
+            apps,
+            MimeTree::default(),
+            lists,
+            1,
+            &MimeDb::empty(),
+            &|_| None,
+        );
+        let (rows, at) = d.kind_rows(kind("dp_mail"));
+        assert_eq!(rows, ["Mutt", "Thunderbird Mail"]);
+        assert_eq!(at, 1, "the twin's row is picked");
+        assert!(!d.pick(kind("dp_mail"), 1), "picking it changes nothing");
+        assert_eq!(
+            id_of(&d, "x-scheme-handler/mailto").as_deref(),
+            Some("thunderbird.desktop")
+        );
+        assert!(d.pick(kind("dp_mail"), 0));
+        assert!(d.pick(kind("dp_mail"), 1));
+        assert_eq!(
+            id_of(&d, "x-scheme-handler/mailto").as_deref(),
+            Some("thunderbird.desktop"),
+            "Mutt then the twin stages the hidden default back"
+        );
     }
 
     #[test]

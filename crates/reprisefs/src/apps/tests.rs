@@ -1469,6 +1469,53 @@ fn a_listed_nodisplay_program_is_tagged_only_against_the_programs_listed_with_it
     );
 }
 
+#[test]
+fn a_nodisplay_default_is_listed_as_its_shown_twin() {
+    let tree = MimeTree::default();
+    let mail = "x-scheme-handler/mailto";
+    let mut apps = vec![
+        typed_entry("thunderbird.desktop", "Thunderbird Mail", &[mail]),
+        typed_entry("thunderbird_thunderbird.desktop", "Thunderbird Mail", &[]),
+        typed_entry("mutt.desktop", "Mutt", &[mail]),
+        typed_entry("hidden-mutt.desktop", "Old Mutt", &[mail]),
+    ];
+    apps[0].shown = false;
+    apps[3].shown = false;
+    assert_eq!(listed_as(&apps, &[1, 2], 0), 1);
+    assert_eq!(listed_as(&apps, &[2], 0), 0, "no twin among the picks");
+    assert_eq!(listed_as(&apps, &[0, 1], 1), 1, "a shown program is itself");
+    let stand_in = StandIn::new(&apps, Some(0), Some(1)).expect("the twin stands in");
+    assert_eq!(
+        stand_in
+            .picked("thunderbird_thunderbird.desktop")
+            .map(DesktopId::as_str),
+        Some("thunderbird.desktop")
+    );
+    assert_eq!(stand_in.picked("mutt.desktop"), None);
+    assert_eq!(StandIn::new(&apps, Some(2), Some(2)), None);
+    assert_eq!(
+        chooser_groups_in(&apps, &tree, Some(mail), Some(0)),
+        (vec![2, 1], vec![], Some(1)),
+        "the twin is recommended in its place, even if it does not declare the type"
+    );
+    assert_eq!(
+        chooser_groups_in(&apps, &tree, Some(mail), Some(3)),
+        (vec![2, 3], vec![1], Some(3)),
+        "one without a twin keeps its row"
+    );
+    apps[1].mime_types = vec![mail.into()];
+    apps.push(typed_entry(
+        "org.mozilla.Thunderbird.desktop",
+        "Thunderbird Mail",
+        &[mail],
+    ));
+    assert_eq!(
+        open_with_in(&apps, &tree, mail, Some(0)),
+        [2, 1, 4],
+        "the submenu puts the twin first of its name"
+    );
+}
+
 const DOCX: &str = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 
 #[test]
@@ -1489,22 +1536,22 @@ fn recommended_programs_declare_the_type_or_an_alias_and_parent_types_lead_the_o
     let groups = |mime, default| chooser_groups_in(&apps, &tree, Some(mime), default);
     assert_eq!(
         groups("audio/mpeg", None),
-        (vec![0], vec![1, 6, 3, 4, 2, 5]),
+        (vec![0], vec![1, 6, 3, 4, 2, 5], None),
         "an alias recommends; the major leads the others"
     );
     assert_eq!(
         groups("audio/x-vorbis+ogg", None),
-        (vec![], vec![2, 1, 6, 3, 4, 0, 5]),
+        (vec![], vec![2, 1, 6, 3, 4, 0, 5], None),
         "a parent type and the major lead the others"
     );
     assert_eq!(
         groups(DOCX, None),
-        (vec![5], vec![3, 6, 4, 0, 2, 1]),
+        (vec![5], vec![3, 6, 4, 0, 2, 1], None),
         "an archive manager is no recommendation for a document"
     );
     assert_eq!(
         groups("audio/x-vorbis+ogg", Some(1)),
-        (vec![], vec![1, 2, 6, 3, 4, 0, 5]),
+        (vec![], vec![1, 2, 6, 3, 4, 0, 5], Some(1)),
         "a default found through a parent type leads the others"
     );
     assert_eq!(groups("application/octet-stream", None).0, [4]);
@@ -1527,7 +1574,7 @@ fn submenus_list_every_program_of_a_name_the_default_first_as_the_chooser_does()
     assert_eq!(submenu(Some(3)), [3, 2], "the default first");
     assert_eq!(
         chooser_groups_in(&apps, &tree, Some("text/html"), Some(3)),
-        (vec![2, 3], vec![0, 1, 4]),
+        (vec![2, 3], vec![0, 1, 4], Some(3)),
         "the chooser keeps every entry"
     );
 }
@@ -1602,15 +1649,15 @@ fn an_unshown_entry_is_left_out_of_the_lists_unless_it_is_the_default() {
     );
     assert_eq!(
         chooser_groups_in(&apps, &MimeTree::default(), Some("text/plain"), None),
-        (vec![0], vec![])
+        (vec![0], vec![], None)
     );
     assert_eq!(
         chooser_groups_in(&apps, &MimeTree::default(), None, None),
-        (vec![], vec![0])
+        (vec![], vec![0], None)
     );
     assert_eq!(
         chooser_groups_in(&apps, &MimeTree::default(), Some("text/plain"), Some(1)),
-        (vec![0, 1], vec![]),
+        (vec![0, 1], vec![], Some(1)),
         "the default is listed however it is marked"
     );
     assert_eq!(
@@ -1652,12 +1699,12 @@ fn open_with_lists_a_browsed_program_for_its_types_only() {
     assert!(open_with_in(&apps, &MimeTree::default(), "image/jpeg", None).is_empty());
     assert_eq!(
         chooser_groups_in(&apps, &MimeTree::default(), Some("image/png"), None),
-        (vec![1, 2], vec![]),
+        (vec![1, 2], vec![], None),
         "the chooser recommends it for its type"
     );
     assert_eq!(
         chooser_groups_in(&apps, &MimeTree::default(), Some("image/jpeg"), None),
-        (vec![], vec![1]),
+        (vec![], vec![1], None),
         "and leaves it out for any other"
     );
 }
@@ -1686,20 +1733,20 @@ fn chooser_groups_put_the_type_s_programs_and_default_first_and_the_rest_by_name
     ];
     assert_eq!(
         chooser_groups_in(&apps, &MimeTree::default(), Some("text/plain"), None),
-        (vec![1], vec![2, 0])
+        (vec![1], vec![2, 0], None)
     );
     assert_eq!(
         chooser_groups_in(&apps, &MimeTree::default(), None, None),
-        (vec![], vec![2, 1, 0])
+        (vec![], vec![2, 1, 0], None)
     );
     assert_eq!(
         chooser_groups_in(&apps, &MimeTree::default(), Some("text/plain"), Some(0)),
-        (vec![1, 0], vec![2]),
+        (vec![1, 0], vec![2], Some(0)),
         "the default is recommended even when it does not declare the type"
     );
     assert_eq!(
         chooser_groups_in(&apps, &MimeTree::default(), Some("text/plain"), Some(1)),
-        (vec![1], vec![2, 0])
+        (vec![1], vec![2, 0], Some(1))
     );
 }
 
