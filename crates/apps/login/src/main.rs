@@ -1739,6 +1739,7 @@ mod tests {
                 let start = ToWorker::Start {
                     vt: 7,
                     background: false,
+                    interface: None,
                 };
                 let start = frame::encode(&start).unwrap();
                 let body = format!(
@@ -1754,6 +1755,7 @@ mod tests {
                     &ToWorker::Start {
                         vt: 7,
                         background: false,
+                        interface: None,
                     },
                 );
                 until_exited(&mut w, &mut rx, WorkerId(2)).await;

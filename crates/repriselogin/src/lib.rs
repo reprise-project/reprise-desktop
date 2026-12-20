@@ -20,6 +20,8 @@ pub const SESSION_SOCKET: &str = "/run/reprise-login/session.sock";
 pub const SOCKET_ENV: &str = "REPRISE_LOGIN_SOCKET";
 /// Set to `1` in a session started on a VT nobody shows: its compositor starts locked.
 pub const BACKGROUND_ENV: &str = "REPRISE_LOGIN_BACKGROUND";
+/// The interface the login screen wore when a session was logged into from it, by its name.
+pub const INTERFACE_ENV: &str = "REPRISE_LOGIN_INTERFACE";
 pub const GREETER_USER: &str = "reprise-greeter";
 /// The PAM services of the user sessions reprise-login opens, as logind records them (`SERVICE=`).
 /// A user has at most one such session, the one remote logins are handed over to.

@@ -186,6 +186,7 @@ fn worker_messages_round_trip() {
         ToWorker::Start {
             vt: 7,
             background: true,
+            interface: None,
         },
         ToWorker::Cancel,
     ];
@@ -295,10 +296,11 @@ fn debug_of_an_answer_never_shows_it() {
             "{:?}",
             ToWorker::Start {
                 vt: 7,
-                background: true
+                background: true,
+                interface: None,
             }
         ),
-        "Start { vt: 7, background: true }"
+        "Start { vt: 7, background: true, interface: None }"
     );
 }
 
@@ -409,13 +411,39 @@ fn every_session_gets_the_system_locale() {
         Mode::Remote,
         Mode::RemoteNla,
     ] {
-        let vars = pam_vars(mode, 7, false, conf);
+        let start = Start {
+            vt: 7,
+            background: false,
+            interface: None,
+        };
+        let vars = pam_vars(mode, start, conf);
         for want in [("LANG", "de_DE.UTF-8"), ("LC_TIME", "en_GB.UTF-8")] {
             assert!(
                 vars.contains(&(want.0.into(), want.1.into())),
                 "{mode:?} gets {want:?}: {vars:?}"
             );
         }
+    }
+}
+
+#[test]
+fn a_login_screens_interface_is_named_in_the_pam_environment() {
+    for (interface, name) in [
+        (Some(Interface::Classic), Some("classic")),
+        (Some(Interface::Blue), Some("blue")),
+        (Some(Interface::Glass), Some("glass")),
+        (None, None),
+    ] {
+        let start = Start {
+            vt: 7,
+            background: false,
+            interface,
+        };
+        let vars = pam_vars(Mode::Login, start, "");
+        let named = (vars.iter())
+            .find(|(k, _)| k == "REPRISE_LOGIN_INTERFACE")
+            .map(|(_, v)| v.as_str());
+        assert_eq!(named, name, "{interface:?}");
     }
 }
 
@@ -799,6 +827,7 @@ fn rhost_is_set_for_authentication_and_cleared_before_the_session_opens() {
     let start = ToWorker::Start {
         vt: 7,
         background: true,
+        interface: None,
     };
     let queued = vec![begin(Some("192.0.2.7")), answer("pw"), start];
     let ran = run_login(Mode::Remote, queued, PASSWORD);
@@ -834,7 +863,11 @@ fn rhost_is_set_for_authentication_and_cleared_before_the_session_opens() {
 
 #[test]
 fn a_background_start_never_activates_the_vt() {
-    let start = |background| ToWorker::Start { vt: 7, background };
+    let start = |background| ToWorker::Start {
+        vt: 7,
+        background,
+        interface: None,
+    };
     let queued = vec![begin(Some("192.0.2.7")), answer("pw"), start(true)];
     let ran = run_login(Mode::Remote, queued, PASSWORD);
     assert_eq!(ran.status, None);
@@ -874,6 +907,7 @@ fn the_worker_owns_the_vt_once_the_session_opened() {
     let start = ToWorker::Start {
         vt: 7,
         background: false,
+        interface: None,
     };
     let ran = run_login(
         Mode::Login,
@@ -899,6 +933,7 @@ fn a_vt_the_worker_cannot_own_closes_the_session() {
     let start = ToWorker::Start {
         vt: 7,
         background: true,
+        interface: None,
     };
     let queued = vec![begin(Some("192.0.2.7")), answer("pw"), start];
     let ran = run_login_with(Mode::Remote, queued, PASSWORD, true);
@@ -942,6 +977,7 @@ fn a_check_worker_ends_after_authenticated_and_opens_nothing() {
     let start = ToWorker::Start {
         vt: 7,
         background: false,
+        interface: None,
     };
     let ran = run_login(
         Mode::Check,

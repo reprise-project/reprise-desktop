@@ -121,6 +121,17 @@ pub struct Greeting {
     pub high_contrast: Option<bool>,
 }
 
+impl Greeting {
+    /// The interface the login screen wears: `interface`, but Blue, which has no High Contrast
+    /// scheme, gives way to Classic while the High Contrast switch is on.
+    pub fn worn_interface(&self) -> Interface {
+        match (self.interface, self.high_contrast) {
+            (Interface::Blue, Some(true)) => Interface::Classic,
+            (i, _) => i,
+        }
+    }
+}
+
 fn on() -> bool {
     true
 }

@@ -16,7 +16,9 @@ use std::time::Duration;
 
 use repriselogin::frame::{FrameError, read_msg, write_msg};
 use repriselogin::greeter::{AuthKind, ErrorKind};
-use repriselogin::{BACKGROUND_ENV, GREETER_USER, SESSION_SOCKET, SOCKET_ENV};
+use repriselogin::{
+    BACKGROUND_ENV, GREETER_USER, INTERFACE_ENV, Interface, SESSION_SOCKET, SOCKET_ENV,
+};
 use reprisepam::ffi;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -130,6 +132,8 @@ pub enum ToWorker {
         vt: u16,
         /// Opens the session without taking the console to its VT.
         background: bool,
+        /// The interface of the login screen the session was logged into from.
+        interface: Option<Interface>,
     },
     Cancel,
 }
@@ -140,9 +144,14 @@ impl fmt::Debug for ToWorker {
             ToWorker::Begin { .. } => f.write_str("Begin { <redacted> }"),
             ToWorker::Answer(Some(_)) => f.write_str("Answer(<redacted>)"),
             ToWorker::Answer(None) => f.write_str("Answer(None)"),
-            ToWorker::Start { vt, background } => (f.debug_struct("Start"))
+            ToWorker::Start {
+                vt,
+                background,
+                interface,
+            } => (f.debug_struct("Start"))
                 .field("vt", vt)
                 .field("background", background)
+                .field("interface", interface)
                 .finish(),
             ToWorker::Cancel => f.write_str("Cancel"),
         }
@@ -467,17 +476,23 @@ fn login<P: LoginPam, V: Vts>(
     if !mode.opens_session() {
         return Login::Done(0);
     }
-    let (vt, background) = match read_until_stopped(sock, stop) {
-        Ok(ToWorker::Start { vt, background }) if (1..=vt::LAST_VT).contains(&vt) => {
-            (vt, background)
-        }
+    let start = match read_until_stopped(sock, stop) {
+        Ok(ToWorker::Start {
+            vt,
+            background,
+            interface,
+        }) if (1..=vt::LAST_VT).contains(&vt) => Start {
+            vt,
+            background,
+            interface,
+        },
         Ok(ToWorker::Start { vt, .. }) => {
             let text = format!("VT {vt} is out of range");
             return Login::Done(fail(sock, ErrorKind::Failed, &text));
         }
         _ => return Login::Done(1),
     };
-    match open(&mut pam, vts, mode, &account, vt, background, &stopped) {
+    match open(&mut pam, vts, mode, &account, start, &stopped) {
         Ok((tty, groups)) => Login::Opened(Opened {
             pam,
             account,
@@ -571,10 +586,23 @@ fn fail(sock: &mut UnixStream, kind: ErrorKind, text: &str) -> i32 {
     1
 }
 
+/// How `ToWorker::Start` asks the session to open.
+#[derive(Clone, Copy)]
+struct Start {
+    vt: u16,
+    background: bool,
+    interface: Option<Interface>,
+}
+
 /// What `open` puts into the PAM environment: the session's seat, VT and kind, the background
-/// marker, and the system locale from `locale_conf`, which PAM's modules, the login profile and
-/// the user's own locale.conf may override.
-fn pam_vars(mode: Mode, vt: u16, background: bool, locale_conf: &str) -> Vec<(String, String)> {
+/// marker, the login screen's interface, and the system locale from `locale_conf`, which PAM's
+/// modules, the login profile and the user's own locale.conf may override.
+fn pam_vars(mode: Mode, start: Start, locale_conf: &str) -> Vec<(String, String)> {
+    let Start {
+        vt,
+        background,
+        interface,
+    } = start;
     let class = if mode == Mode::Greeter {
         "greeter"
     } else {
@@ -593,6 +621,9 @@ fn pam_vars(mode: Mode, vt: u16, background: bool, locale_conf: &str) -> Vec<(St
     if background {
         vars.push((BACKGROUND_ENV.to_owned(), "1".to_owned()));
     }
+    if let Some(i) = interface {
+        vars.push((INTERFACE_ENV.to_owned(), i.as_str().to_owned()));
+    }
     vars.extend(locale_env(locale_conf));
     vars
 }
@@ -605,14 +636,14 @@ fn open<V: Vts>(
     vts: &mut V,
     mode: Mode,
     account: &PasswdEntry,
-    vt: u16,
-    background: bool,
+    start: Start,
     stopped: &dyn Fn() -> bool,
 ) -> Result<(V::Held, Vec<libc::gid_t>), String> {
+    let Start { vt, background, .. } = start;
     let pam_err = |e: PamError| e.to_string();
     pam.set_tty(&format!("tty{vt}")).map_err(pam_err)?;
     let conf = std::fs::read_to_string(LOCALE_CONF).unwrap_or_default();
-    for (key, value) in pam_vars(mode, vt, background, &conf) {
+    for (key, value) in pam_vars(mode, start, &conf) {
         pam.putenv(&key, &value).map_err(pam_err)?;
     }
     let tty = vts.hold(vt).map_err(|e| format!("/dev/tty{vt}: {e}"))?;
