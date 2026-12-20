@@ -555,6 +555,7 @@ fn a_recycled_folder_shows_and_counts_its_size() {
         crate::place::FolderKind::System,
         &[&ex.items[big]],
         None,
+        None,
         true,
     );
     let pane_size = format!("Size: {}", short_size(5000));

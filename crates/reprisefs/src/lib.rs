@@ -48,6 +48,7 @@ pub mod journal;
 pub mod launcher;
 pub mod listing;
 pub mod locale;
+pub mod media;
 pub mod meta;
 pub mod mimetree;
 pub mod multicall;

@@ -320,7 +320,9 @@ fn ask(args: &[&str]) -> Result<String, Error> {
         Ok(ran) => Err(Error::Failed(last_line(&ran.stderr))),
         Err(subprocess::Error::Spawn(e)) => Err(spawn_error(e)),
         Err(subprocess::Error::Timeout) => Err(Error::Timeout),
-        Err(subprocess::Error::Wait(e)) => Err(Error::Failed(e.to_string())),
+        Err(e @ (subprocess::Error::Wait(_) | subprocess::Error::TooMuch)) => {
+            Err(Error::Failed(e.to_string()))
+        }
     }
 }
 

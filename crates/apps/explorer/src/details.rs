@@ -100,6 +100,12 @@ impl Explorer {
     fn item_facts(&self, it: &Item, is_12h: bool) -> Facts {
         let mut rows = Vec::new();
         let when = |secs| reprisefs::props::format_pane_time(secs, is_12h);
+        if let Some(m) = self.media.of(it) {
+            rows.extend((m.title.clone()).map(|t| (tr!("details-pane-title"), t)));
+            rows.extend((m.artist.clone()).map(|a| (tr!("details-pane-artist"), a)));
+            let length = m.length.map(reprisefs::media::clock);
+            rows.extend(length.map(|l| (tr!("details-pane-length"), l)));
+        }
         if let Some(t) = &it.trashed {
             if let Some(dir) = t.original.parent() {
                 rows.push((
@@ -273,6 +279,36 @@ mod tests {
         assert_eq!(f.rows[1].1, reprisefs::props::short_size(4300));
         let when = reprisefs::props::format_pane_time(1_790_000_000, reprisefs::locale::is_12h());
         assert_eq!(f.rows[0].1, when);
+    }
+
+    #[test]
+    fn a_probed_song_leads_with_its_title_artist_and_length() {
+        let mut ctx = test_ctx();
+        let mut ex = test_explorer(Place::Folder("/tmp".into()), &mut ctx);
+        let song = item("a.ogg", false, 4300, Some(1_790_000_000));
+        ex.media.put(
+            &song,
+            reprisefs::media::Media {
+                length: Some(std::time::Duration::from_secs(3723)),
+                title: Some("Song A".into()),
+                artist: Some("The Band".into()),
+            },
+        );
+        ex.items = vec![song];
+        ex.sv.selection.set_only(Some(0));
+        let f = ex.facts_for(&mut ctx.icons, ctx.theme.text);
+        let rows: Vec<(&str, &str)> = (f.rows.iter())
+            .map(|(n, v)| (n.as_str(), v.as_str()))
+            .collect();
+        assert_eq!(
+            rows[..3],
+            [
+                ("Title:", "Song A"),
+                ("Artist:", "The Band"),
+                ("Length:", "1:02:03")
+            ]
+        );
+        assert_eq!(rows.len(), 5, "then the date and size: {rows:?}");
     }
 
     #[test]

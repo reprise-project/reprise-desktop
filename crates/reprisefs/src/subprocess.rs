@@ -4,6 +4,8 @@
 use std::io::Read;
 use std::os::unix::process::CommandExt;
 use std::process::{Command, ExitStatus};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
@@ -26,6 +28,8 @@ pub enum Error {
     /// It, or a process it left holding its pipes, ran past the deadline; its group is killed.
     Timeout,
     Wait(std::io::Error),
+    /// It wrote more than [`run_capped`] allows to a pipe; its group is killed.
+    TooMuch,
 }
 
 impl std::fmt::Display for Error {
@@ -33,6 +37,7 @@ impl std::fmt::Display for Error {
         match self {
             Error::Spawn(e) | Error::Wait(e) => e.fmt(f),
             Error::Timeout => f.write_str("it did not end in time"),
+            Error::TooMuch => f.write_str("it wrote too much"),
         }
     }
 }
@@ -60,16 +65,28 @@ pub fn die_with_thread(cmd: &mut Command) {
 /// leaves running in its group is killed once it ends. The program's death signal follows the
 /// calling thread, which waits here until it ends.
 pub fn run(cmd: &mut Command, within: Duration) -> Result<Ran, Error> {
+    run_capped(cmd, within, u64::MAX)
+}
+
+/// [`run`] that keeps at most `max` bytes of each pipe: past that it kills the group and fails
+/// with [`Error::TooMuch`].
+pub fn run_capped(cmd: &mut Command, within: Duration, max: u64) -> Result<Ran, Error> {
     let end = Instant::now() + within;
     cmd.process_group(0);
     die_with_thread(cmd);
     let mut child = cmd.spawn().map_err(Error::Spawn)?;
     let group = child.id() as libc::pid_t;
     // Each pipe drains on a thread of its own, so a full one cannot hold the program up.
-    let stdout = read(child.stdout.take());
-    let stderr = read(child.stderr.take());
+    let over = Arc::new(AtomicBool::new(false));
+    let stdout = read(child.stdout.take(), max, &over);
+    let stderr = read(child.stderr.take(), max, &over);
     let mut ours = true;
     loop {
+        if over.load(Ordering::Relaxed) {
+            kill_group(group);
+            std::thread::spawn(move || child.wait());
+            return Err(Error::TooMuch);
+        }
         match ended(group) {
             Some(false) => {}
             Some(true) => break,
@@ -96,25 +113,38 @@ pub fn run(cmd: &mut Command, within: Duration) -> Result<Ran, Error> {
         rx.recv_timeout(end.saturating_duration_since(Instant::now()).max(DRAIN))
             .map_err(|_| Error::Timeout)
     };
-    Ok(Ran {
+    let ran = Ran {
         status,
         stdout: left(stdout)?,
         stderr: left(stderr)?,
-    })
+    };
+    match over.load(Ordering::Relaxed) {
+        true => Err(Error::TooMuch),
+        false => Ok(ran),
+    }
 }
 
-/// `pipe` read to its end on a thread; empty text at once when the caller did not pipe it.
-fn read(pipe: Option<impl Read + Send + 'static>) -> mpsc::Receiver<String> {
+/// `pipe` read to its end on a thread, or until it passes `max` bytes, which sets `over` and
+/// closes it; empty text at once when the caller did not pipe it, or when it is not UTF-8.
+fn read(
+    pipe: Option<impl Read + Send + 'static>,
+    max: u64,
+    over: &Arc<AtomicBool>,
+) -> mpsc::Receiver<String> {
     let (tx, rx) = mpsc::channel();
     match pipe {
         None => {
             let _ = tx.send(String::new());
         }
-        Some(mut pipe) => {
+        Some(pipe) => {
+            let over = over.clone();
             std::thread::spawn(move || {
-                let mut text = String::new();
-                let _ = pipe.read_to_string(&mut text);
-                let _ = tx.send(text);
+                let mut bytes = Vec::new();
+                let _ = pipe.take(max.saturating_add(1)).read_to_end(&mut bytes);
+                if bytes.len() as u64 > max {
+                    over.store(true, Ordering::Relaxed);
+                }
+                let _ = tx.send(String::from_utf8(bytes).unwrap_or_default());
             });
         }
     }
@@ -259,5 +289,18 @@ mod tests {
         let mut missing = Command::new("/nonexistent/program");
         let ran = run(&mut missing, Duration::from_secs(5));
         assert!(matches!(ran, Err(Error::Spawn(_))), "{ran:?}");
+    }
+
+    #[test]
+    fn a_program_that_writes_past_the_cap_is_killed_at_once() {
+        let started = Instant::now();
+        let ran = run_capped(&mut sh("yes; sleep 60"), Duration::from_secs(30), 64 * 1024);
+        assert!(matches!(ran, Err(Error::TooMuch)), "{ran:?}");
+        assert!(started.elapsed() < Duration::from_secs(5));
+        let ran = run_capped(&mut sh("printf 1234"), Duration::from_secs(30), 4).unwrap();
+        assert_eq!(
+            ran.stdout, "1234",
+            "a program that writes just the cap is read"
+        );
     }
 }

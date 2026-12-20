@@ -426,6 +426,7 @@ impl Explorer {
         if let Some(i) = self.sv.selection.single() {
             self.read_dims(i, ctx);
         }
+        self.read_media(self.sv.selection.single(), ctx);
         let sel = self.pane_selection();
         let parent = self.place.up_in(&self.drive_mounts);
         let icon_px = reprisekit::controls::taskpane::icon_px(ctx.theme.text);
@@ -533,15 +534,16 @@ impl Explorer {
             .iter()
             .filter_map(|&i| self.items.get(i))
             .collect();
-        let dims = match chosen[..] {
-            [it] => self.image_dims.get(&it.path).copied(),
-            _ => None,
+        let (dims, media) = match chosen[..] {
+            [it] => (self.image_dims.get(&it.path).copied(), self.media.of(it)),
+            _ => (None, None),
         };
         crate::window::details_text(
             &self.title_of(&self.place),
             self.place.folder_kind(),
             &chosen,
             dims,
+            media,
             reprisefs::locale::is_12h(),
         )
     }

@@ -335,32 +335,32 @@ fn the_details_section_follows_the_selection() {
 
     let none: Vec<&Item> = vec![];
     assert_eq!(
-        window::details_text("Documents", FolderKind::System, &none, None, true),
+        window::details_text("Documents", FolderKind::System, &none, None, None, true),
         [
             ("Documents".to_string(), true),
             ("System Folder".to_string(), false)
         ]
     );
     assert_eq!(
-        window::details_text("Reports", FolderKind::File, &none, None, true)[1],
+        window::details_text("Reports", FolderKind::File, &none, None, None, true)[1],
         ("File Folder".to_string(), false)
     );
     assert_eq!(
-        window::details_text("test.zip", FolderKind::Compressed, &none, None, true)[1],
+        window::details_text("test.zip", FolderKind::Compressed, &none, None, None, true)[1],
         ("Compressed (zipped) Folder".to_string(), false)
     );
 
-    let one = window::details_text("Documents", FolderKind::File, &[&file], None, true);
+    let one = window::details_text("Documents", FolderKind::File, &[&file], None, None, true);
     let gap = (String::new(), false);
     assert_eq!(one[0], gap);
     assert_eq!(one[1], ("notes.txt".to_string(), true));
     assert_eq!(one[2], ("Text Document".to_string(), false));
     assert_eq!(one[3], gap);
     assert_eq!(one[4], ("Size: 1.23 KB".to_string(), false));
-    let one = window::details_text("Documents", FolderKind::File, &[&folder], None, true);
+    let one = window::details_text("Documents", FolderKind::File, &[&folder], None, None, true);
     assert_eq!(one.len(), 3);
     let dated = item("a.txt", false, 0, "Text Document", Some(1_757_795_100));
-    let one = window::details_text("Documents", FolderKind::File, &[&dated], None, true);
+    let one = window::details_text("Documents", FolderKind::File, &[&dated], None, None, true);
     assert!(one[4].0.starts_with("Date Modified: "), "{:?}", one[4]);
 
     let pic = item("a.png", false, 1260, "PNG Image", Some(1_757_795_100));
@@ -369,6 +369,7 @@ fn the_details_section_follows_the_selection() {
         FolderKind::File,
         &[&pic],
         Some((800, 600)),
+        None,
         true,
     );
     assert_eq!(
@@ -378,10 +379,32 @@ fn the_details_section_follows_the_selection() {
     assert_eq!(one[6], ("Size: 1.23 KB".to_string(), false));
     assert!(one[8].0.starts_with("Date Modified: "), "{:?}", one[8]);
 
+    let song = item("a.ogg", false, 1260, "Ogg Audio", Some(1_757_795_100));
+    let media = reprisefs::media::Media {
+        length: Some(std::time::Duration::from_secs(205)),
+        title: Some("Song A".into()),
+        artist: None,
+    };
+    let one = window::details_text(
+        "Music",
+        FolderKind::File,
+        &[&song],
+        None,
+        Some(&media),
+        true,
+    );
+    let lines: Vec<&str> = (one.iter().skip(4).step_by(2))
+        .map(|(l, _)| l.as_str())
+        .collect();
+    assert_eq!(lines[..2], ["Title: Song A", "Length: 3:25"]);
+    assert!(lines[2].starts_with("Date Modified: "), "{lines:?}");
+    assert_eq!(lines[3], "Size: 1.23 KB");
+
     let many = window::details_text(
         "Documents",
         FolderKind::File,
         &[&file, &folder, &file],
+        None,
         None,
         true,
     );
