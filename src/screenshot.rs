@@ -222,12 +222,7 @@ impl State {
             .filter(|o| !self.layout_box(Some(o)).intersect(&area).is_empty())
             .cloned()
             .collect();
-        let shown = self.config.debug.overlay_in_captures;
-        let stills: Vec<_> = crate::notifyview::without_balloons(self, |s| {
-            s.without_debug_panels(shown, |s| {
-                outputs.iter().map(|o| s.output_still(o)).collect()
-            })
-        });
+        let stills = self.own_stills(&outputs);
         let mut shots = Vec::new();
         for (o, still) in outputs.iter().zip(stills) {
             let Some(still) = still else {

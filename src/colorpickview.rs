@@ -151,9 +151,8 @@ impl State {
         }
         let outputs = self.scene.outputs().to_vec();
         let mut stills = Vec::new();
-        for o in &outputs {
-            let shown = self.config.debug.overlay_in_captures;
-            let Some(c) = self.without_debug_panels(shown, |s| s.output_still(o)) else {
+        for (o, c) in outputs.iter().zip(self.own_stills(&outputs)) {
+            let Some(c) = c else {
                 log::warn!("colour picker: could not take a still of {}", o.name());
                 return asker.cancel();
             };

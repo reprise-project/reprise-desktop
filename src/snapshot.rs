@@ -58,6 +58,17 @@ impl State {
         rendered.map_err(|e| log::warn!("snapshot: {e}")).ok()
     }
 
+    /// A still of each of `outputs` for Reprise's own screenshots and colour picker: no
+    /// notification balloons, and debug panels only with `[debug] overlay_in_captures`.
+    pub fn own_stills(&mut self, outputs: &[Output]) -> Vec<Option<Canvas>> {
+        let shown = self.config.debug.overlay_in_captures;
+        crate::notifyview::without_balloons(self, |s| {
+            s.without_debug_panels(shown, |s| {
+                outputs.iter().map(|o| s.output_still(o)).collect()
+            })
+        })
+    }
+
     pub fn output_still(&mut self, output: &Output) -> Option<Canvas> {
         let area = self.layout_box(Some(output));
         let scale = output.current_scale().fractional_scale();
