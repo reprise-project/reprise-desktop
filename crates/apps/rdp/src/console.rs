@@ -97,8 +97,8 @@ impl Console {
         }
     }
 
-    /// Joins the run going on in place of its other viewers, taking its layout; None when no
-    /// viewer is in a run.
+    /// Joins the run going on in place of its other viewers, its layout kept once
+    /// [`Place::take_layout`] gives it; None when no viewer is in a run.
     pub fn take_over(&self) -> Option<Place> {
         let mut run = self.0.run.lock().unwrap();
         if run.viewers.is_empty() {
@@ -638,6 +638,52 @@ pub(crate) mod tests {
         layouts.send(last.clone()).unwrap();
         tokio::time::sleep(SETTLE * 2).await;
         assert_eq!(published(&status), last);
+    }
+
+    #[test]
+    fn the_owning_hook_runs_once_for_the_next_viewer_when_the_owner_leaves() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let counted = |joined: &Joined| {
+            let n = Arc::new(AtomicUsize::new(0));
+            let counter = n.clone();
+            joined.on_owning(move || {
+                counter.fetch_add(1, Ordering::Relaxed);
+            });
+            move || n.load(Ordering::Relaxed)
+        };
+        let (console, _config, _status) = configured(LaptopScreen::Lock, false);
+        let first = console.join(FIRST.to_vec());
+        let second = console.join(SECOND.to_vec());
+        let third = console.join(SECOND.to_vec());
+        let fourth = console.join(SECOND.to_vec());
+        let (second_ran, third_ran) = (counted(&second), counted(&third));
+        drop(fourth);
+        assert_eq!(
+            (second_ran(), third_ran()),
+            (0, 0),
+            "a viewer that does not own leaves"
+        );
+        drop(first);
+        assert_eq!(
+            (second_ran(), third_ran()),
+            (1, 0),
+            "the next viewer owns the run"
+        );
+
+        let replacing = console.take_over().expect("the run is going on");
+        drop(second);
+        assert_eq!(
+            (second_ran(), third_ran()),
+            (1, 0),
+            "the viewer a take-over replaced leaves owning nothing"
+        );
+        drop(replacing);
+        assert_eq!(
+            (second_ran(), third_ran()),
+            (1, 1),
+            "the run passes on when the take-over's place leaves, never to a viewer that left"
+        );
+        drop(third);
     }
 
     #[test]
