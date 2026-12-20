@@ -708,6 +708,7 @@ pub fn setup(state: &mut State) {
     let sizes = drawn_sizes(state);
     let names = dbus::Names {
         defers: state.env.defers_user_units,
+        keeps_tray: state.env.is_text_login(),
         view: (state.env.logind_session.as_deref()).and_then(reprisebus::view::name),
     };
     let started = dbus::start(tx, thread_fd, appearance, icon_theme, pads, sizes, names);
