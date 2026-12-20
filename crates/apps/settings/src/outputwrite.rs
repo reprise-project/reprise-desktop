@@ -96,10 +96,20 @@ pub fn read_wallpapers(doc: &DocumentMut) -> Vec<OutputWallpaper> {
         .collect()
 }
 
-/// Write the outputs' own wallpaper keys that moved from `base` to `want`, entry by entry: an
-/// emptied key is removed, an entry left holding only its name goes, and an output without an
-/// entry gets one only for a key it sets. Err (and `doc` unchanged) when `outputs` is not a list
-/// of tables.
+/// Whether `t` sets `wallpaper` or `wallpaper_position`; the desktop takes an output's picture
+/// from the first entry of its name that does.
+fn sets_wallpaper(t: &dyn TableLike) -> bool {
+    ["wallpaper", "wallpaper_position"].iter().any(|k| {
+        t.get(k)
+            .and_then(Item::as_str)
+            .is_some_and(|v| !v.is_empty())
+    })
+}
+
+/// Write the outputs' own wallpaper keys that moved from `base` to `want`, into the entry the
+/// desktop reads them from (else the first entry of the name): an emptied key is removed, an
+/// entry left holding only its name goes, and an output without an entry gets one only for a key
+/// it sets. Err (and `doc` unchanged) when `outputs` is not a list of tables.
 pub fn write_wallpapers(
     doc: &mut DocumentMut,
     want: &[OutputWallpaper],
@@ -134,7 +144,16 @@ pub fn write_wallpapers(
         if !listed && keys.iter().all(|(_, v, _)| v.is_empty()) {
             continue;
         }
-        let table = entry_mut(doc, &w.name);
+        let named = |t: &dyn TableLike| t.get("name").and_then(Item::as_str) == Some(&w.name);
+        let shown = (entries(doc).iter()).position(|t| named(*t) && sets_wallpaper(*t));
+        let at = shown.unwrap_or_else(|| {
+            entry_mut(doc, &w.name);
+            (entries(doc).iter())
+                .position(|t| named(*t))
+                .expect("entry_mut found or added the entry")
+        });
+        let outputs = outputs_mut(doc);
+        let table = outputs.get_mut(at).expect("an entry of outputs");
         for (k, v, was) in keys {
             if v == was {
                 continue;
@@ -146,12 +165,7 @@ pub fn write_wallpapers(
             }
         }
         if table.iter().all(|(k, _)| k == "name") {
-            let outputs = outputs_mut(doc);
-            // entry_mut edits the first entry with the name; a second one keeps its keys.
-            let first = (outputs.iter())
-                .position(|t| t.get("name").and_then(Item::as_str) == Some(&w.name))
-                .expect("the entry just edited");
-            outputs.remove(first);
+            outputs.remove(at);
         }
     }
     Ok(())
@@ -387,6 +401,20 @@ mod tests {
             doc.to_string().trim_start(),
             "[[outputs]]\nname = \"DP-1\"\nscale = 2\n"
         );
+    }
+
+    #[test]
+    fn a_picture_on_a_second_entry_of_a_name_is_shown_and_emptied_there() {
+        let mut doc: DocumentMut = "[[outputs]]\nname = \"DP-1\"\nscale = 2\n\n[[outputs]]\nname = \"DP-1\"\nwallpaper = \"/a.png\"\n".parse().unwrap();
+        let base = read_wallpapers(&doc);
+        assert_eq!(
+            (base.iter())
+                .map(|o| (o.name.as_str(), o.wallpaper.as_str()))
+                .collect::<Vec<_>>(),
+            [("DP-1", "/a.png")]
+        );
+        write_wallpapers(&mut doc, &[], &base).unwrap();
+        assert_eq!(doc.to_string(), "[[outputs]]\nname = \"DP-1\"\nscale = 2\n");
     }
 
     #[test]
