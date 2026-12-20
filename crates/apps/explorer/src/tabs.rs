@@ -402,6 +402,12 @@ impl Explorer {
                 self.tab_press = Some(TabPress::Add);
                 Reply::redraw()
             }
+            (BTN_LEFT, DocHit::Back | DocHit::Forward) => {
+                match self.tabs.strip.scroll_tabs(&l, hit == DocHit::Forward) {
+                    true => Reply::redraw(),
+                    false => Reply::none(),
+                }
+            }
             _ => Reply::none(),
         })
     }

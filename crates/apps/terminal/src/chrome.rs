@@ -366,6 +366,12 @@ impl Terminal {
                 self.w.tabs.select(i);
                 self.switched()
             }
+            DocHit::Back | DocHit::Forward => {
+                match strip.scroll_tabs(&lay.strip, hit == DocHit::Forward) {
+                    true => self.chrome_changed(),
+                    false => Reply::none(),
+                }
+            }
             DocHit::Menu | DocHit::Empty => Reply::none(),
         }
     }

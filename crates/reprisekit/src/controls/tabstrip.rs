@@ -17,9 +17,11 @@
 //! trailing + with a menu part, and reorders by dragging ([`doc_layout`]).
 
 use crate::access::{self, Tree, accesskit};
+use crate::classic::widgets::Arrow;
 use crate::look::Paint;
 use crate::look::widgets::{
-    DocTab, draw_doc_adder, draw_doc_tab, draw_page, draw_tab, draw_tab_focus, glass_tabs,
+    DocTab, draw_arrow_button, draw_doc_adder, draw_doc_tab, draw_page, draw_tab, draw_tab_focus,
+    glass_tabs,
 };
 use crate::pointer::Interaction;
 use crate::raster::{Canvas, Rect};
@@ -27,6 +29,7 @@ use crate::style::{Part, State};
 use crate::text::TextRenderer;
 use crate::theme::TextUnits;
 use accesskit::{NodeId, Role};
+use std::cell::Cell;
 
 pub const TAB_H: i32 = 18;
 pub const ROW_H: i32 = 18;
@@ -42,6 +45,8 @@ const CLOSE: i32 = 13;
 pub const DOC_ICON: i32 = 16;
 const ADD_W: i32 = 22;
 const MENU_W: i32 = 14;
+/// A document strip's scroll arrow button, square.
+const ARROW: i32 = 16;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Mode {
@@ -64,6 +69,9 @@ pub enum DocHit {
     Close(usize),
     Add,
     Menu,
+    /// A scroll arrow: towards the first tab, or the last.
+    Back,
+    Forward,
     Empty,
 }
 
@@ -92,6 +100,12 @@ pub struct TabStrip {
     pub dragging: Option<Drag>,
     /// A document strip's new-tab button has its menu part.
     pub adder_menu: bool,
+    /// The first tab a document strip shows. The arrows move it; [`doc_layout`] moves it only as
+    /// far as the open tab needs to show whole, and keeps the result.
+    first: Cell<usize>,
+    /// The open tab, tab count and strip width [`TabStrip::first`] was last fitted to: while they
+    /// hold, the arrows may leave the open tab off the strip.
+    fitted: Cell<Option<(usize, usize, i32)>>,
 }
 
 impl TabStrip {
@@ -120,6 +134,8 @@ impl TabStrip {
             held: false,
             dragging: None,
             adder_menu: true,
+            first: Cell::new(0),
+            fitted: Cell::new(None),
         }
     }
 
@@ -157,7 +173,7 @@ impl TabStrip {
             DocHit::Close(i) => (Some(i), Some(i), None),
             DocHit::Add => (None, None, Some(AdderPart::Add)),
             DocHit::Menu => (None, None, Some(AdderPart::Menu)),
-            DocHit::Empty => (None, None, None),
+            DocHit::Back | DocHit::Forward | DocHit::Empty => (None, None, None),
         };
         let tab = tab.filter(|&i| i != self.open);
         let changed = (tab, close, adder) != (self.hot, self.hot_close, self.hot_adder);
@@ -187,6 +203,21 @@ impl TabStrip {
         }
         self.dragging = Some(d);
         moved
+    }
+
+    /// A scroll arrow pressed: the strip shows from one tab nearer the first, or the last. True
+    /// when it moved.
+    pub fn scroll_tabs(&mut self, l: &DocLayout, forward: bool) -> bool {
+        let Some([(_, back), (_, on)]) = l.arrows else {
+            return false;
+        };
+        let first = match forward {
+            true if on => l.first + 1,
+            false if back => l.first - 1,
+            _ => return false,
+        };
+        self.first.set(first);
+        true
     }
 
     /// The pointer is over tab `over`; only a closed tab lights. True when the lit tab changed.
@@ -426,6 +457,11 @@ pub struct DocLayout {
     pub closes: Vec<Rect>,
     pub add: Rect,
     pub menu: Rect,
+    /// The first tab shown; those before it have empty rects.
+    pub first: usize,
+    /// While not every tab fits: the back and forward scroll arrows at the strip's end, each with
+    /// whether it can move.
+    pub arrows: Option<[(Rect, bool); 2]>,
     /// The close cross, + and arrow's multiple of their 100% size.
     pub glyph: i32,
 }
@@ -437,7 +473,9 @@ pub fn doc_height(u: TextUnits) -> i32 {
 }
 
 /// Lay a document strip out on one row across `area`: equal tabs between [`DOC_MIN`] and
-/// [`DOC_MAX`]; leading tabs scroll off (empty rects) until the open one ends left of the button.
+/// [`DOC_MAX`]. The strip shows from its kept first tab (leading tabs get empty rects): after the
+/// open tab, the tab count or the width changed, moved just far enough to show the open tab whole,
+/// and never so far that room is left after the last tab.
 pub fn doc_layout(
     _text: &TextRenderer,
     _px: u32,
@@ -450,7 +488,8 @@ pub fn doc_layout(
     let (close, add_w) = (u.len(CLOSE), u.len(ADD_W));
     let menu_w = if strip.adder_menu { u.len(MENU_W) } else { 0 };
     let adder_w = add_w + menu_w;
-    let room = area.width - 4 - adder_w;
+    // The open tab grows 2 px past its slot on the right.
+    let room = area.width - 4 - 2 - adder_w;
     let n = strip.labels.len() as i32;
     let (w, odd) = match n {
         0 => (0, 0),
@@ -460,13 +499,28 @@ pub fn doc_layout(
     };
     let top = area.y + 2;
     let width = |i: i32| w + i32::from(i < odd);
-    let limit = area.right() - 2 - adder_w;
+    let arrow = u.len(ARROW);
+    let arrows_w = if (0..n).map(width).sum::<i32>() > room {
+        2 * arrow
+    } else {
+        0
+    };
+    let limit = area.right() - 2 - adder_w - arrows_w;
+    let fits = |from: i32, to: i32| area.x + 2 + (from..to).map(width).sum::<i32>() + 2 <= limit;
     let open = (strip.open as i32).min(n - 1);
-    // Leading tabs scroll off until the open one (2 px wider grown) ends left of the button.
-    let mut first = 0;
-    while first < open && area.x + 2 + (first..=open).map(width).sum::<i32>() + 2 > limit {
-        first += 1;
+    let last_first = (0..n).find(|&f| fits(f, n)).unwrap_or(n - 1).max(0);
+    let mut first = strip.first.get() as i32;
+    let key = (strip.open, strip.labels.len(), area.width);
+    if strip.fitted.get() != Some(key) {
+        if open < first {
+            first = open;
+        } else if !fits(first, open + 1) {
+            first = (first..open).find(|&f| fits(f, open + 1)).unwrap_or(open);
+        }
+        strip.fitted.set(Some(key));
     }
+    let first = first.min(last_first).max(0);
+    strip.first.set(first as usize);
     let mut x = area.x + 2;
     let mut tabs = vec![Rect::new(0, 0, 0, 0); first as usize];
     let mut closes = tabs.clone();
@@ -489,19 +543,40 @@ pub fn doc_layout(
         x += w;
     }
     let ax = x.min(limit);
+    let arrows = (arrows_w > 0).then(|| {
+        let r = |i: i32| {
+            Rect::new(
+                limit + adder_w + i * arrow,
+                top + (tab_h - arrow) / 2,
+                arrow,
+                arrow,
+            )
+        };
+        [(r(0), first > 0), (r(1), first < last_first)]
+    });
     DocLayout {
         area,
         tabs,
         closes,
         add: Rect::new(ax, top, add_w, tab_h),
         menu: Rect::new(ax + add_w, top, menu_w, tab_h),
+        first: first.max(0) as usize,
+        arrows,
         glyph: u.small(),
     }
 }
 
-/// What the point `x`, `y` is over: the new-tab button's parts, then a close box, then a tab
-/// (the taller open one where it overlaps a neighbour).
+/// What the point `x`, `y` is over: a scroll arrow, the new-tab button's parts, then a close box,
+/// then a tab (the taller open one where it overlaps a neighbour).
 pub fn doc_hit(l: &DocLayout, x: i32, y: i32) -> DocHit {
+    if let Some([(back, _), (on, _)]) = l.arrows {
+        if back.contains(x, y) {
+            return DocHit::Back;
+        }
+        if on.contains(x, y) {
+            return DocHit::Forward;
+        }
+    }
     if l.add.contains(x, y) {
         return DocHit::Add;
     }
@@ -601,7 +676,14 @@ pub fn doc_draw(
         glass,
         px,
     );
-    if strip.open < l.tabs.len().min(strip.labels.len()) && Some(strip.open) != dragged {
+    if let Some([(back, b), (on, f)]) = l.arrows {
+        draw_arrow_button(c, p, back.scaled(s), Arrow::Left, b);
+        draw_arrow_button(c, p, on.scaled(s), Arrow::Right, f);
+    }
+    if strip.open < l.tabs.len().min(strip.labels.len())
+        && Some(strip.open) != dragged
+        && !l.tabs[strip.open].is_empty()
+    {
         tab(c, strip.open, 0);
     }
     if let (Some(i), Some(d)) = (dragged, strip.dragging) {
@@ -612,7 +694,8 @@ pub fn doc_draw(
 }
 
 /// The document strip's `access` part: a tab list holding a tab per label (the open one
-/// selected), each with its close button, then the new-tab button and its menu button.
+/// selected), each with its close button, then the new-tab button, its menu button and, while
+/// not every tab fits, the two scroll arrows.
 pub fn doc_access(
     strip: &TabStrip,
     l: &DocLayout,
@@ -649,6 +732,14 @@ pub fn doc_access(
             "menu",
             access::named(Role::Button, l.menu, &tr!("tabstrip-new-tab-menu")),
         );
+    }
+    if let Some([(back, b), (on, f)]) = l.arrows {
+        for (key, r, can, name) in [
+            ("back", back, b, tr!("tabstrip-scroll-back")),
+            ("forward", on, f, tr!("tabstrip-scroll-forward")),
+        ] {
+            tree.push(list, key, access::button(r, &name, can, false));
+        }
     }
     tabs
 }
@@ -1084,6 +1175,170 @@ mod tests {
     }
 
     #[test]
+    fn tabs_that_fit_all_show_whichever_is_open() {
+        let (text, px) = doc_text();
+        for width in 300..=720 {
+            let area = Rect::new(0, 0, width, 22);
+            for n in 1..=8 {
+                let mut strip = TabStrip::document(labels(n), 0);
+                let fit = doc_layout(&text, px, &strip, area, TextUnits::ONE);
+                if fit.arrows.is_some() {
+                    continue;
+                }
+                for open in 0..n {
+                    strip.open = open;
+                    let l = doc_layout(&text, px, &strip, area, TextUnits::ONE);
+                    assert_eq!(l.first, 0, "{n} tabs in {width} px, tab {open} open");
+                    let open_r = l.tabs[open];
+                    assert!(open_r.right() - 2 <= l.add.x, "{n} in {width}: {open_r:?}");
+                }
+            }
+        }
+        let strip = TabStrip::document(labels(7), 6);
+        let l = doc_layout(&text, px, &strip, Rect::new(0, 0, 664, 22), TextUnits::ONE);
+        assert!(l.tabs.iter().all(|r| !r.is_empty()), "{:?}", l.tabs);
+        assert_eq!(l.arrows, None);
+    }
+
+    #[test]
+    fn tabs_that_do_not_fit_get_scroll_arrows_at_the_strip_s_end() {
+        let (text, px) = doc_text();
+        let area = Rect::new(0, 0, 664, 22);
+        let mut strip = TabStrip::document(labels(12), 0);
+        let l = doc_layout(&text, px, &strip, area, TextUnits::ONE);
+        let [(back, b), (on, f)] = l.arrows.expect("12 tabs overflow 664 px");
+        assert_eq!((back.width, back.height), (ARROW, ARROW));
+        assert_eq!(on.right(), area.right() - 2, "the arrows end the strip");
+        assert_eq!(on.x, back.right());
+        assert!(
+            l.menu.right() <= back.x,
+            "the adder stays left of the arrows"
+        );
+        assert!(!b && f, "only forward moves from the first tab");
+        assert_eq!(doc_hit(&l, back.x + 4, back.y + 4), DocHit::Back);
+        assert_eq!(doc_hit(&l, on.x + 4, on.y + 4), DocHit::Forward);
+        assert!(!strip.scroll_tabs(&l, false), "back cannot move");
+        let mut l = l;
+        while strip.scroll_tabs(&l, true) {
+            l = doc_layout(&text, px, &strip, area, TextUnits::ONE);
+        }
+        assert!(
+            l.first > 0 && l.tabs[0].is_empty(),
+            "the arrows may scroll the open tab off"
+        );
+        assert!(
+            l.tabs[11].right() <= l.add.x,
+            "forward stops once the last tab shows"
+        );
+        assert_eq!(l.arrows.map(|a| (a[0].1, a[1].1)), Some((true, false)));
+        strip.open = 1;
+        let off = doc_layout(&text, px, &strip, area, TextUnits::ONE);
+        assert_eq!(off.first, 1, "a tab opened left of the strip leads it");
+    }
+
+    /// `strip` in `area` with its arrows pressed forward until it shows from `first` or the end.
+    fn scrolled(text: &TextRenderer, px: u32, strip: &mut TabStrip, area: Rect, first: usize) {
+        let mut l = doc_layout(text, px, strip, area, TextUnits::ONE);
+        while l.first < first && strip.scroll_tabs(&l, true) {
+            l = doc_layout(text, px, strip, area, TextUnits::ONE);
+        }
+    }
+
+    #[test]
+    fn a_tab_opened_by_key_after_scrolling_brings_the_strip_back_to_it() {
+        let (text, px) = doc_text();
+        let area = Rect::new(0, 0, 664, 22);
+        let lay = |s: &TabStrip| doc_layout(&text, px, s, area, TextUnits::ONE);
+        let mut strip = TabStrip::document(labels(20), 0);
+        scrolled(&text, px, &mut strip, area, 5);
+        assert_eq!(lay(&strip).first, 5);
+        assert!(strip.cycle(false));
+        assert_eq!(lay(&strip).first, 1, "Ctrl+Tab to tab 1 shows it first");
+        assert!(strip.cycle(true));
+        let l = lay(&strip);
+        assert_eq!(l.first, 0, "Ctrl+Shift+Tab back to tab 0 shows it");
+        assert!(!l.tabs[0].is_empty());
+    }
+
+    #[test]
+    fn opening_a_tab_in_view_keeps_the_strip_and_one_cut_short_moves_it_just_enough() {
+        let (text, px) = doc_text();
+        let area = Rect::new(0, 0, 664, 22);
+        let lay = |s: &TabStrip| doc_layout(&text, px, s, area, TextUnits::ONE);
+        let mut strip = TabStrip::document(labels(20), 0);
+        scrolled(&text, px, &mut strip, area, 5);
+        strip.open = 7;
+        assert_eq!(lay(&strip).first, 5, "tab 7 shows from 5");
+        let l = lay(&strip);
+        let cut = (5..20).find(|&i| l.tabs[i].right() + 2 > l.add.x).unwrap();
+        strip.open = cut;
+        let l = lay(&strip);
+        assert_eq!(l.first, 6, "tab {cut} shows whole one tab on");
+        assert!(l.tabs[cut].right() - 2 <= l.add.x, "{:?}", l.tabs[cut]);
+    }
+
+    #[test]
+    fn a_tab_dragged_while_scrolled_leaves_the_strip_where_it_is() {
+        let (text, px) = doc_text();
+        let area = Rect::new(0, 0, 664, 22);
+        let lay = |s: &TabStrip| doc_layout(&text, px, s, area, TextUnits::ONE);
+        let mut strip = TabStrip::document(labels(20), 0);
+        scrolled(&text, px, &mut strip, area, 5);
+        strip.open = 7;
+        let l = lay(&strip);
+        let r = l.tabs[7];
+        strip.dragging = Some(Drag {
+            tab: 7,
+            grab: 5,
+            x: r.x + 5,
+        });
+        assert!(strip.drag_to(&l, r.x + 5 - DOC_MIN - 4));
+        assert_eq!(strip.open, 6);
+        assert_eq!(lay(&strip).first, 5);
+    }
+
+    #[test]
+    fn an_open_tab_scrolled_off_draws_nothing() {
+        let (text, px) = doc_text();
+        let area = Rect::new(0, 0, 300, doc_height(TextUnits::ONE));
+        let mut strip = TabStrip::document(vec![String::new(); 6], 0);
+        scrolled(&text, px, &mut strip, area, 2);
+        let l = doc_layout(&text, px, &strip, area, TextUnits::ONE);
+        assert!(l.first > 0 && l.tabs[0].is_empty());
+        let theme = Theme::default();
+        let draw = |s: &TabStrip| {
+            let p = theme.paint();
+            let mut c = Canvas::new(300, area.height as u32);
+            c.fill_rect(c.bounds(), p.cs.button_face);
+            doc_draw(&mut c, &text, &p, s, &l, false, px);
+            c
+        };
+        let unopened = TabStrip {
+            open: 6,
+            ..strip.clone()
+        };
+        assert!(diff(&draw(&strip), &draw(&unopened)).is_empty());
+    }
+
+    #[test]
+    fn the_scroll_arrows_are_buttons_a_reader_can_press() {
+        let (text, px) = doc_text();
+        let area = Rect::new(0, 0, 664, 22);
+        let strip = TabStrip::document(labels(12), 0);
+        let l = doc_layout(&text, px, &strip, area, TextUnits::ONE);
+        let mut tree = Tree::new(access::node(Role::Window, area));
+        doc_access(&strip, &l, &mut tree, access::ROOT, "tabs");
+        let arrow = |name: &str| {
+            let id = tree.find(Role::Button, name).expect(name);
+            tree.get(id).unwrap().clone()
+        };
+        let forward = arrow(&tr!("tabstrip-scroll-forward"));
+        assert!(forward.supports_action(accesskit::Action::Click));
+        let back = arrow(&tr!("tabstrip-scroll-back"));
+        assert!(back.is_disabled(), "back cannot move from the first tab");
+    }
+
+    #[test]
     fn tabs_past_the_adder_are_cut_and_never_hit() {
         let (text, px) = doc_text();
         let strip = TabStrip::document(labels(30), 0);
@@ -1268,6 +1523,17 @@ mod tests {
                     s.hot_adder = Some(AdderPart::Add);
                 }),
             ),
+            ("scrolled", {
+                let s = TabStrip::document(vec![String::new(); 6], 3);
+                s.first.set(1);
+                s
+            }),
+            ("open scrolled off", {
+                let s = TabStrip::document(vec![String::new(); 6], 0);
+                s.first.set(2);
+                s.fitted.set(Some((0, 6, 300)));
+                s
+            }),
         ]
     }
 

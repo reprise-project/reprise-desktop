@@ -1112,6 +1112,8 @@ switcher-windows = Windows
 tabstrip-close-tab = Close Tab
 tabstrip-new-tab = New Tab
 tabstrip-new-tab-menu = New Tab Menu
+tabstrip-scroll-back = Scroll Tabs Left
+tabstrip-scroll-forward = Scroll Tabs Right
 
 ## toolbox
 toolbox-tools = Tools
