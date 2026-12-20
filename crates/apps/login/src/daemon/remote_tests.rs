@@ -182,6 +182,7 @@ fn background_start(w: u32, vt: u16) -> Vec<Effect> {
             ToWorker::Start {
                 vt,
                 background: true,
+                interface: None,
             },
         ),
         Effect::Arm {

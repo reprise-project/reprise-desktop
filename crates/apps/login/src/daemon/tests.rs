@@ -123,12 +123,18 @@ pub(super) fn authed(user: &str, uid: u32) -> FromWorker {
 }
 
 fn start_on(w: u32, vt: u16) -> Vec<Effect> {
+    start_in(w, vt, None)
+}
+
+/// Worker `w`'s start on `vt` from a greeter last greeted in `interface`.
+fn start_in(w: u32, vt: u16, interface: Option<Interface>) -> Vec<Effect> {
     vec![
         Effect::ToWorker {
             worker: WorkerId(w),
             msg: ToWorker::Start {
                 vt,
                 background: false,
+                interface,
             },
         },
         Effect::Arm {
@@ -449,6 +455,7 @@ fn boot_with_autologin_starts_that_user_on_vt_7_without_a_greeter() {
                 msg: ToWorker::Start {
                     vt: 7,
                     background: false,
+                    interface: None,
                 },
             },
             Effect::Arm {
@@ -499,6 +506,45 @@ fn hello_greets_with_the_configured_interface_else_the_last_one() {
 
     let mut run = Run::booted();
     assert_eq!(run.greeting().interface, Interface::Classic);
+}
+
+#[test]
+fn a_login_starts_its_session_with_the_interface_the_greeter_was_greeted_in() {
+    let remembered = Remembered {
+        last_interface: Some(Interface::Glass),
+        ..Remembered::default()
+    };
+    let mut run = Run::up(LoginConfig::default(), remembered);
+    assert_eq!(run.greeting().interface, Interface::Glass);
+    assert_eq!(run.greeter(create("anna")), spawn(2, Mode::Login, "anna"));
+    assert_eq!(
+        run.worker(2, authed("anna", 1000)),
+        reply(GreeterReply::Success)
+    );
+    assert_eq!(
+        run.greeter(GreeterRequest::StartSession),
+        start_in(2, 7, Some(Interface::Glass))
+    );
+}
+
+#[test]
+fn a_login_from_a_blue_login_screen_in_high_contrast_starts_its_session_in_classic() {
+    let remembered = Remembered {
+        last_interface: Some(Interface::Blue),
+        high_contrast: Some(true),
+        ..Remembered::default()
+    };
+    let mut run = Run::up(LoginConfig::default(), remembered);
+    assert_eq!(run.greeting().interface, Interface::Blue);
+    assert_eq!(run.greeter(create("anna")), spawn(2, Mode::Login, "anna"));
+    assert_eq!(
+        run.worker(2, authed("anna", 1000)),
+        reply(GreeterReply::Success)
+    );
+    assert_eq!(
+        run.greeter(GreeterRequest::StartSession),
+        start_in(2, 7, Some(Interface::Classic))
+    );
 }
 
 #[test]
@@ -2241,7 +2287,7 @@ fn a_start_never_takes_the_vt_of_a_timed_out_start_still_running() {
     run.worker(3, authed("bob", 1001));
     assert_eq!(
         run.greeter(GreeterRequest::StartSession),
-        start_on(3, 8),
+        start_in(3, 8, Some(Interface::Classic)),
         "VT 7 is the stalled worker's until it exits"
     );
 }

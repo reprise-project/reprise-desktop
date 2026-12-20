@@ -229,15 +229,12 @@ fn wear(base: &mut repriseconf::config::Config, name: &str) -> bool {
 /// The scheme the login screen's High Contrast switch puts on.
 const SWITCHED_ON: Contrast = Contrast::Black;
 
-/// The interface and scheme name the login screen wears for `g`. The High Contrast switch
-/// outranks `color_scheme`: on, Classic and Glass wear High Contrast Black, and Blue, which has no
-/// High Contrast scheme, gives way to Classic in it; off, a High Contrast `color_scheme` gives
-/// way to the default.
+/// The interface ([`Greeting::worn_interface`]) and scheme name the login screen wears for `g`.
+/// The High Contrast switch outranks `color_scheme`: on, the login screen wears High Contrast
+/// Black; off, a High Contrast `color_scheme` gives way to the default.
 pub fn worn(g: &Greeting) -> (reprisekit::interface::Interface, Option<&str>) {
-    use reprisekit::interface::Interface as Kit;
-    let i = interface(g.interface);
+    let i = interface(g.worn_interface());
     match g.high_contrast {
-        Some(true) if i == Kit::Blue => (Kit::Classic, Some(SWITCHED_ON.name())),
         Some(true) => (i, Some(SWITCHED_ON.name())),
         Some(false) => (
             i,

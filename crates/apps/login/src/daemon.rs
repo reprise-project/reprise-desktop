@@ -406,6 +406,8 @@ struct Greeter {
     notes: Option<HashMap<String, Note>>,
     /// The accounts its last Greeting listed, before notes and the frame's cap.
     users: Vec<UserEntry>,
+    /// The interface its last Greeting had it wear, which a session logged into from it is told.
+    interface: Option<Interface>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -755,7 +757,7 @@ impl Daemon {
                             job: self.job(Mode::Autologin, &user),
                         });
                         out.extend(ends);
-                        send_start(worker, vt, out);
+                        send_start(worker, vt, None, out);
                         self.autologin = Some(Autologin { worker, user, vt });
                         return;
                     }
@@ -1250,6 +1252,9 @@ impl Daemon {
     /// monitors on them changed.
     fn greet(&mut self, world: &World, out: &mut Vec<Effect>) {
         let greeting = self.greeting(world);
+        if let Some(g) = self.greeter.as_mut() {
+            g.interface = Some(greeting.worn_interface());
+        }
         let first = self.first_layout(&greeting.outputs);
         if self.first_written != first {
             self.first_written = first.clone();
@@ -1367,8 +1372,9 @@ impl Daemon {
                 else {
                     return self.fail_conversation(ErrorKind::Failed, NO_VT.into(), out);
                 };
+                let interface = self.greeter.as_ref().and_then(|g| g.interface);
                 self.conversation.as_mut().expect("conversation").phase = Phase::Starting { vt };
-                send_start(worker, vt, out);
+                send_start(worker, vt, interface, out);
             }
         }
     }
@@ -2216,7 +2222,7 @@ impl Daemon {
             worker,
             job: self.job(Mode::Greeter, GREETER_USER),
         });
-        send_start(worker, GREETER_VT, out);
+        send_start(worker, GREETER_VT, None, out);
         self.greeter = Some(Greeter {
             worker,
             started: false,
@@ -2225,6 +2231,7 @@ impl Daemon {
             relaunch: false,
             notes: None,
             users: Vec::new(),
+            interface: None,
         });
     }
 }
@@ -2273,12 +2280,13 @@ fn remote_service(service: &str) -> bool {
         .any(|m| m.service() == service)
 }
 
-fn send_start(worker: WorkerId, vt: u16, out: &mut Vec<Effect>) {
+fn send_start(worker: WorkerId, vt: u16, interface: Option<Interface>, out: &mut Vec<Effect>) {
     out.push(Effect::ToWorker {
         worker,
         msg: ToWorker::Start {
             vt,
             background: false,
+            interface,
         },
     });
     out.push(Effect::Arm {

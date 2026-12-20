@@ -1045,6 +1045,7 @@ impl Daemon {
             msg: ToWorker::Start {
                 vt,
                 background: true,
+                interface: None,
             },
         });
         out.push(Effect::Arm {
