@@ -827,6 +827,17 @@ fn toolkits_default_to_auto_and_resolve_against_the_look() {
         None,
         "the session's own platform theme stands"
     );
+    assert_eq!(
+        resolve_qt(&auto.qt_platform_theme, Some("qt6ct"), false),
+        Some("qt6ct"),
+        "a generated palette under auto is the tool's"
+    );
+    assert_eq!(
+        resolve_qt(&auto.qt_platform_theme, Some("qt6ct"), true),
+        None,
+        "the session's own platform theme stands over auto's palette"
+    );
+    assert_eq!(resolve_qt("reprise", Some("qt6ct"), true), Some("qt6ct"));
     let c =
         Config::parse("[toolkits]\ngtk_theme = \"Arc\"\nqt_platform_theme = \"qt6ct\"\n").unwrap();
     assert_eq!(resolve_gtk_theme(&c.toolkits.gtk_theme, true, None), "Arc");

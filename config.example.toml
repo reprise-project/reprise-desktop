@@ -95,7 +95,10 @@ theme = "hicolor"            # freedesktop icon theme for menus, taskbar, captio
 #                            # one Reprise itself started with (one set only in
 #                            # environment.d does not count), else xdgdesktopportal
 #                            # (Reprise's file dialog and dark scheme; a running Qt
-#                            # program keeps the light or dark it started in);
+#                            # program keeps the light or dark it started in), but
+#                            # under a High Contrast scheme with qt6ct or qt5ct
+#                            # installed "auto" takes the "reprise" palette below,
+#                            # for Qt programs started after the switch;
 #                            # "reprise" is qt6ct or qt5ct with Fusion in the look's
 #                            # colours, which running programs follow, the icon
 #                            # theme GTK gets and Reprise's file dialog through the portal

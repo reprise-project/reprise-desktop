@@ -5370,14 +5370,19 @@ mod tests {
         assert!(e.set_qt("reprise", Some("qt6ct"), 100));
         assert_eq!(e.qt_published(), Some("qt6ct"));
         assert!(!e.set_qt("reprise", Some("qt6ct"), 100));
-        assert!(e.set_qt("auto", Some("qt6ct"), 100));
+        assert!(e.set_qt("auto", None, 100));
         assert_eq!(e.qt_published(), Some("xdgdesktopportal"));
-        assert!(e.set_qt("auto", Some("qt6ct"), 150), "the text size moves");
-        assert!(!e.set_qt("auto", Some("qt6ct"), 150));
+        assert!(e.set_qt("auto", None, 150), "the text size moves");
+        assert!(!e.set_qt("auto", None, 150));
         assert!(
             e.set_qt("reprise", Some("qt6ct"), 150),
             "the generated conf takes the size over"
         );
+        assert!(
+            !e.set_qt("auto", Some("qt6ct"), 150),
+            "a palette written under auto is the same tool"
+        );
+        assert_eq!(e.qt_published(), Some("qt6ct"));
     }
 
     #[test]

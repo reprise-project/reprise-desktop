@@ -129,9 +129,10 @@ pub fn resolve_gtk_theme<'a>(
     }
 }
 
-/// `QT_QPA_PLATFORMTHEME` for `configured`: "reprise" is the `generated` tool,
-/// "auto" (or "reprise" with no tool) is the portal's, or None to keep the value
-/// the session `inherited`; else the named platform theme.
+/// `QT_QPA_PLATFORMTHEME` for `configured`: the `generated` tool under "reprise", and under
+/// "auto" while one holds the palette (High Contrast); else for either the portal's, or None
+/// to keep the value the session `inherited`, which only "reprise" with a tool overrides.
+/// Any other value is the named platform theme.
 pub fn resolve_qt<'a>(
     configured: &'a str,
     generated: Option<&'static str>,
@@ -140,6 +141,7 @@ pub fn resolve_qt<'a>(
     match (configured, generated) {
         (TOOLKIT_REPRISE, Some(g)) => Some(g),
         (TOOLKIT_AUTO | TOOLKIT_REPRISE, _) if inherited => None,
+        (TOOLKIT_AUTO, Some(g)) => Some(g),
         (TOOLKIT_AUTO | TOOLKIT_REPRISE, _) => Some("xdgdesktopportal"),
         (t, _) => Some(t),
     }
