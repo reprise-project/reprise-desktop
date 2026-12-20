@@ -2,7 +2,8 @@
 //! host runs [`apply`] off its event loop. Reading also says whether the zone may follow the location: geoclue
 //! installed, `[privacy] location` on and polkit setting the zone with no password.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::path::Path;
 use std::sync::mpsc::Sender;
 use std::time::Duration;
 
@@ -18,6 +19,8 @@ const IFACE: &str = "org.freedesktop.timedate1";
 
 const PROPERTIES: &str = "org.freedesktop.DBus.Properties";
 const TIMEZONE: &str = "Timezone";
+
+const ZONEINFO: &str = "/usr/share/zoneinfo";
 
 const READ_TIMEOUT: Duration = Duration::from_secs(2);
 
@@ -73,9 +76,8 @@ async fn activatable(conn: &zbus::Connection, name: &str) -> bool {
     .is_ok_and(|names| names.iter().any(|n| n == name))
 }
 
-/// timedated's settings and its list of zones. The list is empty when
-/// the call is missing (an old systemd); the sheet then offers only the
-/// current zone.
+/// timedated's settings and its list of zones as [`listed`] keeps them. The list is empty when
+/// the call is missing (an old systemd); the sheet then offers only the current zone.
 pub fn read() -> zbus::Result<(System, Vec<String>)> {
     zbus::block_on(async {
         let conn = connect(Some(READ_TIMEOUT)).await?;
@@ -90,8 +92,35 @@ pub fn read() -> zbus::Result<(System, Vec<String>)> {
                 Vec::new()
             }
         };
-        Ok((system, zones))
+        Ok((system, listed(zones, &zone_table())))
     })
+}
+
+/// tzdata's table of zones a person picks from, one or more per country; empty when unreadable.
+fn zone_table() -> String {
+    ["zone.tab", "zone1970.tab"]
+        .iter()
+        .find_map(|f| std::fs::read_to_string(Path::new(ZONEINFO).join(f)).ok())
+        .unwrap_or_default()
+}
+
+/// The zones of `all` (timedated's list, aliases and `Etc/` included) that `table` names, and
+/// UTC, sorted; all of `all` when the table names none of them.
+pub fn listed(all: Vec<String>, table: &str) -> Vec<String> {
+    let named: HashSet<&str> = (table.lines())
+        .filter(|l| !l.starts_with('#'))
+        .filter_map(|l| l.split('\t').nth(2))
+        .collect();
+    let mut zones: Vec<String> = (all.iter())
+        .filter(|z| named.contains(z.as_str()))
+        .cloned()
+        .collect();
+    if zones.is_empty() {
+        return all;
+    }
+    zones.extend(all.into_iter().filter(|z| z == "UTC"));
+    zones.sort();
+    zones
 }
 
 /// Send timedated's zone each time its `Timezone` changes, until `zones` is dropped, waking the
@@ -306,6 +335,34 @@ fn message(e: zbus::Error) -> String {
 mod tests {
     use super::*;
     use reprisebus::error::reply as error;
+
+    #[test]
+    fn the_zone_list_holds_the_tables_zones_and_utc_without_aliases() {
+        let all = [
+            "Etc/UTC",
+            "Etc/Zulu",
+            "Europe/Belfast",
+            "Europe/Budapest",
+            "Europe/Kiev",
+            "Europe/Kyiv",
+            "UTC",
+            "America/New_York",
+        ]
+        .map(String::from)
+        .to_vec();
+        let table = "# tzdb\nHU\t+4730+01905\tEurope/Budapest\n\
+                     UA\t+5026+03031\tEurope/Kyiv\tmost of Ukraine\n\
+                     US\t+404251-0740023\tAmerica/New_York\tEastern (most areas)\n";
+        assert_eq!(
+            listed(all.clone(), table),
+            ["America/New_York", "Europe/Budapest", "Europe/Kyiv", "UTC"]
+        );
+        assert_eq!(
+            listed(all.clone(), ""),
+            all,
+            "no table keeps the whole list"
+        );
+    }
 
     #[test]
     fn access_denied_is_a_dismissal_or_a_refusal() {
