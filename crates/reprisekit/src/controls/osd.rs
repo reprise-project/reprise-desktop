@@ -637,6 +637,84 @@ mod tests {
         );
     }
 
+    /// A near-black speaker at scale `s`; `muted` crosses it with a red slash whose edge blends
+    /// into the speaker, leaving the grey under three quarters of the icon. Its left and right
+    /// edges fade at alpha 10, where premultiplied rounding gives the grey a blue or a red cast.
+    fn speaker(s: i32, muted: bool) -> Canvas {
+        let (grey, red, blend) = (0xFF23_2629, 0xFFDA_4453, 0xFF7E_353E);
+        let (faint_blue, faint_red) = (0x0A01_0102, 0x0A02_0101);
+        let side = ICON * s;
+        let mut c = Canvas::new(side as u32, side as u32);
+        for y in 0..side {
+            for x in 0..side {
+                let (u, v) = (x / s, y / s);
+                let body = (2..24).contains(&u) && (6..26).contains(&v);
+                c.pixels[(y * side + x) as usize] = match (u - v).abs() {
+                    d if muted && d <= 2 => red,
+                    3 if muted && body => blend,
+                    _ if body => grey,
+                    _ if u == 1 && (6..26).contains(&v) => faint_blue,
+                    _ if u == 24 && (6..26).contains(&v) => faint_red,
+                    _ => 0,
+                };
+            }
+        }
+        c
+    }
+
+    #[test]
+    fn under_onyx_the_speaker_turns_light_with_and_without_its_mute_slash() {
+        use crate::interface::Interface;
+        crate::pins::fonts();
+        let onyx = crate::glass::Settings {
+            style: crate::glass::Style::Onyx,
+            ..crate::glass::Settings::default()
+        };
+        let osd = |muted: bool| Osd {
+            title: if muted { "Muted" } else { "Volume" }.into(),
+            meter: Some(Meter::new(0.5, !muted)),
+            device: None,
+        };
+        let mut got = Vec::new();
+        for scale in [1, 2] {
+            let theme =
+                crate::interfaces::theme_with(Interface::Glass, Default::default(), false, &onyx)
+                    .scaled(scale);
+            let text = TextRenderer::load(&theme.fonts);
+            for muted in [false, true] {
+                let c = draw(&theme, &text, &osd(muted), Some(&speaker(scale, muted)));
+                got.push((format!("{scale} muted={muted}"), fnv(&c)));
+            }
+        }
+        crate::pins::check("controls/osd_onyx_speaker", &got);
+
+        let theme =
+            crate::interfaces::theme_with(Interface::Glass, Default::default(), false, &onyx);
+        let text = TextRenderer::load(&theme.fonts);
+        let ink = panel::glass(&theme).and_then(|(_, p)| p.glyph_ink).unwrap();
+        let (m, r) = (panel::margin(&theme), layout(TextUnits::ONE, false).icon);
+        let px = |muted: bool, icon: &Canvas, x: i32, y: i32| {
+            let c = draw(&theme, &text, &osd(muted), Some(icon));
+            c.get(m.left + r.x + x, m.top + r.y + y) | 0xFF00_0000
+        };
+        let ink = ink.argb() | 0xFF00_0000;
+        assert_eq!(px(false, &speaker(1, false), 20, 8), ink, "Volume: light");
+        let muted = speaker(1, true);
+        assert_eq!(px(true, &muted, 20, 8), ink, "Muted: light");
+        assert_eq!(
+            px(true, &muted, 16, 16),
+            0xFFDA_4453,
+            "Muted: its slash red"
+        );
+        let mut two_hues = muted.clone();
+        two_hues.fill_rect(Rect::new(4, 20, 4, 4), Color::rgb(0x30, 0x60, 0xC0));
+        assert_eq!(
+            px(true, &two_hues, 20, 8),
+            0xFF23_2629,
+            "a mark of two hues is drawn as it is"
+        );
+    }
+
     #[test]
     fn a_lock_key_says_which_key_and_which_way() {
         assert_eq!(lock_key(LockKey::Caps, true).title, "Caps Lock On");
