@@ -318,8 +318,57 @@ fn app(id: &str, mimes: &[&str]) -> AppEntry {
 }
 
 fn pick<'a>(lists: &[&str], tree: &MimeTree, mime: &str, apps: &'a [AppEntry]) -> Option<&'a str> {
-    let lists: Vec<String> = lists.iter().map(|s| s.to_string()).collect();
+    let lists: Vec<MimeList> = lists.iter().map(|s| MimeList::parse(s)).collect();
     default_in_lists(&lists, tree, mime, apps).map(|i| apps[i].id.as_str())
+}
+
+#[test]
+fn a_mime_cache_picks_the_default_before_name_order_unless_a_list_removes_it() {
+    let tree = MimeTree::default();
+    let mailto = "x-scheme-handler/mailto";
+    let mut apps = vec![
+        app("firefox_firefox.desktop", &[mailto]),
+        app("thunderbird.desktop", &[mailto]),
+        app("thunderbird_thunderbird.desktop", &[mailto]),
+    ];
+    apps[1].shown = false;
+    let user = "[Added Associations]\ntext/plain=firefox_firefox.desktop\n";
+    let system = "[MIME Cache]\nx-scheme-handler/mailto=gone.desktop;thunderbird.desktop;\n";
+    let snaps = "[MIME Cache]\nx-scheme-handler/mailto=thunderbird_thunderbird.desktop;firefox_firefox.desktop;\n";
+    assert_eq!(
+        pick(&[user, system, snaps], &tree, mailto, &apps),
+        Some("thunderbird.desktop"),
+        "the first folder's cache, a NoDisplay entry too"
+    );
+    let snapped = [apps[0].clone(), apps[2].clone()];
+    assert_eq!(
+        pick(&[user, system, snaps], &tree, mailto, &snapped),
+        Some("thunderbird_thunderbird.desktop"),
+        "the first installed program the caches list, over the first by name"
+    );
+    let removed =
+        "[Removed Associations]\nx-scheme-handler/mailto=thunderbird_thunderbird.desktop\n";
+    assert_eq!(
+        pick(&[removed, snaps], &tree, mailto, &snapped),
+        Some("firefox_firefox.desktop"),
+        "a removed program is not picked from a cache"
+    );
+    assert_eq!(
+        pick(&[removed], &tree, mailto, &snapped[1..]),
+        None,
+        "nor by name"
+    );
+    assert_eq!(
+        pick(&[user], &tree, mailto, &apps),
+        Some("firefox_firefox.desktop"),
+        "without a cache, the first shown by name"
+    );
+    let chosen = "[Default Applications]\nx-scheme-handler/mailto=firefox_firefox.desktop\n";
+    assert_eq!(
+        pick(&[chosen, system], &tree, mailto, &apps),
+        Some("firefox_firefox.desktop"),
+        "a chosen default wins"
+    );
 }
 
 #[test]
@@ -329,14 +378,15 @@ fn a_type_s_own_default_never_falls_back_to_a_parent() {
         app("notepad.desktop", &["text/plain"]),
         app("calendar.desktop", &["text/calendar"]),
     ];
-    let lists = ["[Default Applications]\ntext/plain=notepad.desktop\n".to_string()];
+    let text = "[Default Applications]\ntext/plain=notepad.desktop\n";
+    let lists = [MimeList::parse(text)];
     let own = |apps: &[AppEntry]| {
         own_default_in_lists(&lists, &tree, "text/calendar", apps).map(|i| apps[i].id.to_string())
     };
     assert_eq!(own(&apps).as_deref(), Some("calendar.desktop"));
     assert_eq!(own(&apps[..1]), None, "not the text editor");
     assert_eq!(
-        pick(&[&lists[0]], &tree, "text/calendar", &apps[..1]),
+        pick(&[text], &tree, "text/calendar", &apps[..1]),
         Some("notepad.desktop")
     );
 }
@@ -349,7 +399,7 @@ fn a_chosen_default_is_only_one_a_default_applications_line_names() {
         app("ark.desktop", &["application/zip"]),
     ];
     let chosen = |list: &str| {
-        let lists = [list.to_string()];
+        let lists = [MimeList::parse(list)];
         chosen_in_lists(&lists, &tree, "application/zip", &apps).map(|i| apps[i].id.to_string())
     };
     assert_eq!(chosen(""), None, "declaring the type is no choice");
