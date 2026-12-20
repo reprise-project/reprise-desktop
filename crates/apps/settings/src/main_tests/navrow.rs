@@ -150,6 +150,23 @@ fn the_chevrons_list_the_headings_and_the_open_pages_heading_and_the_page_has_no
 }
 
 #[test]
+fn the_control_panel_crumb_opens_nothing_on_a_page_or_a_program_link() {
+    let mut a = app("nav-root-inert");
+    a.open_page(Page::Mouse, None);
+    a.sync_trail();
+    let root = |a: &SettingsApp| a.sheet.row.crumbs.crumbs[0].clone();
+    assert_eq!(root(&a).label, "Control Panel");
+    assert_eq!(root(&a).target, "");
+    let printers = (repriseconf::pages::links())
+        .position(|p| p.id == "reprise-printers.desktop")
+        .expect("a Printers link");
+    a.sheet.list_mut().expect("the page list").cursor = Some(printers);
+    a.sync_trail();
+    assert_eq!(crumbs(&a).last(), Some(&"Printers"));
+    assert_eq!(root(&a).target, "");
+}
+
+#[test]
 fn the_crumbs_name_the_program_whose_link_the_list_rests_on() {
     let mut a = app("nav-link");
     a.open_page(Page::Mouse, None);
