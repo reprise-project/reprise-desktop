@@ -35,7 +35,7 @@ use std::collections::VecDeque;
 use std::num::NonZeroU16;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use tokio::sync::watch;
@@ -271,8 +271,8 @@ impl Display {
         };
         let to = self.published_to.clone();
         joined.on_owning(move || {
-            if let Some(joint) = to.lock().unwrap().as_ref() {
-                joint.desk.lock().unwrap().unfix();
+            if let Some(joint) = to.lock().unwrap_or_else(PoisonError::into_inner).as_ref() {
+                joint.unfix();
             }
         });
         if let Some(layouts) = self.layouts_rx.take() {
