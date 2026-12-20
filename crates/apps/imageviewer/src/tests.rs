@@ -1629,6 +1629,28 @@ mod glass {
     }
 
     #[test]
+    fn the_more_menu_lists_file_then_print_and_edit_and_keeps_exit_last() {
+        let dir = folder(&[("dunes.bmp", 4, 4)]);
+        let mut ctx = glass_ctx();
+        let v = tooled(dir.path().join("dunes.bmp"), &mut ctx);
+        ctx.size = (90, 480);
+        let l = v.cmdbar_layout(&ctx).unwrap();
+        assert_eq!(v.commands.bar.folded(&l).count(), 3, "all three fold");
+        let rows: Vec<String> = (v.folded_rows(&l).into_iter())
+            .map(|(item, _)| match item {
+                MenuItem::Entry { label, .. } => label,
+                _ => "-".into(),
+            })
+            .collect();
+        assert_eq!(rows.first().map(String::as_str), Some("Open..."));
+        assert_eq!(
+            rows[rows.len() - 5..],
+            ["-", "Print...", "Edit", "-", "Exit"],
+            "{rows:?}"
+        );
+    }
+
+    #[test]
     fn print_and_edit_grey_without_a_picture() {
         let mut v = Viewer::new(None);
         v.sync_menus();
