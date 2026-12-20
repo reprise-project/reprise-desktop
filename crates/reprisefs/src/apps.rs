@@ -1235,6 +1235,16 @@ struct Span {
     len: u32,
 }
 
+impl GlobRule {
+    fn matches(&self, pattern: &str, subject: &str) -> bool {
+        if self.suffix {
+            subject.ends_with(pattern)
+        } else {
+            subject == pattern
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 struct GlobRule {
     weight: u32,
@@ -1243,6 +1253,8 @@ struct GlobRule {
     mime: Span,
     /// Lower-cased unless case-sensitive.
     pattern: Span,
+    /// The pattern as its line writes it.
+    written: Span,
     suffix: bool,
     case_sensitive: bool,
 }
@@ -1329,6 +1341,7 @@ impl GlobTable {
                 order: order as u32,
                 mime: span(mime),
                 pattern,
+                written: span(body),
                 suffix,
                 case_sensitive,
             });
@@ -1359,12 +1372,12 @@ impl GlobTable {
 
     fn hits(&self, r: &GlobRule, name: &str, lower: &str) -> bool {
         let subject = if r.case_sensitive { name } else { lower };
-        let pattern = self.str(r.pattern);
-        if r.suffix {
-            subject.ends_with(pattern)
-        } else {
-            subject == pattern
-        }
+        r.matches(self.str(r.pattern), subject)
+    }
+
+    /// Whether `name` matches the pattern as written, without folding either.
+    fn hits_exactly(&self, r: &GlobRule, name: &str) -> bool {
+        r.matches(self.str(r.written), name)
     }
 
     fn candidates(&self, subject: &str) -> impl Iterator<Item = &GlobRule> {
@@ -1411,7 +1424,9 @@ impl MimeDb {
     }
 
     /// The type of a file called `name`: the highest weight wins, among
-    /// equal weights the longest pattern, and then the earlier line.
+    /// equal weights the longest pattern, then a pattern matching without
+    /// case folding (a `main.c` is `*.c`, not a plain `*.C` line folded to
+    /// it), and then the earlier line.
     pub fn mime_of_name(&self, name: &str) -> Option<String> {
         let lower = name.to_lowercase();
         self.tables.iter().find_map(|table| {
@@ -1421,7 +1436,10 @@ impl MimeDb {
                 .chain(cased.into_iter().flatten())
                 .chain(table.other.iter().map(|&i| &table.rules[i as usize]))
                 .filter(|r| table.hits(r, name, &lower))
-                .max_by_key(|r| (r.weight, r.pattern.len, std::cmp::Reverse(r.order)))
+                .max_by_key(|r| {
+                    let exact = table.hits_exactly(r, name);
+                    (r.weight, r.pattern.len, exact, std::cmp::Reverse(r.order))
+                })
                 .map(|r| table.str(r.mime).to_string())
         })
     }
