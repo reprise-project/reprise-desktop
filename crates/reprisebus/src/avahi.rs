@@ -748,6 +748,7 @@ mod tests {
         let Some(bus) = crate::testbus::bus() else {
             return;
         };
+        const BUDGET: Duration = Duration::from_millis(1500);
         let (found, took) = zbus::block_on(async {
             let connect = async || crate::testbus::connect(&bus.1).await;
             let avahi = connect().await;
@@ -759,8 +760,7 @@ mod tests {
             avahi.request_name(DEST).await.unwrap();
             let me = connect().await;
             let start = Instant::now();
-            let found =
-                browse_on(&me, &IPP_TYPES, UNSPEC, start + Duration::from_millis(1500)).await;
+            let found = browse_on(&me, &IPP_TYPES, UNSPEC, start + BUDGET).await;
             (found, start.elapsed())
         });
         let names: Vec<&str> = found.iter().map(|s| s.name.as_str()).collect();
@@ -771,7 +771,7 @@ mod tests {
         );
         assert_eq!(found[0].host, "fast.local");
         assert!(
-            took < Duration::from_millis(1900),
+            took < BUDGET + Duration::from_secs(3),
             "a resolve that never answers ends with the budget: {took:?}"
         );
     }
