@@ -1744,7 +1744,7 @@ fn open_reads_the_encoding_picked_and_starts_on_auto_detect() {
 }
 
 #[test]
-fn saving_a_cp1252_document_it_cannot_hold_asks_before_utf8_and_no_writes_nothing() {
+fn saving_a_cp1252_document_it_cannot_hold_asks_before_utf8_and_no_says_it_was_not_saved() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let path = tmp.path().join("l.txt");
     std::fs::write(&path, b"caf\xe9").expect("write");
@@ -1759,6 +1759,10 @@ fn saving_a_cp1252_document_it_cannot_hold_asks_before_utf8_and_no_writes_nothin
     assert_eq!(std::fs::read(&path).expect("read"), b"caf\xe9", "No");
     assert!(np.dirty());
     assert_eq!(np.format.encoding, Encoding::Cp1252);
+    let (b, ask) = np.asks.up().expect("a box says the file was not saved");
+    assert!(matches!(ask, Ask::Error));
+    assert_eq!(b.fields.text, "l.txt was not saved.");
+    np.answer_box(Some(0));
 
     np.confirm_then(PendingAction::Quit);
     np.answer_box(Some(0));
@@ -1772,6 +1776,28 @@ fn saving_a_cp1252_document_it_cannot_hold_asks_before_utf8_and_no_writes_nothin
     assert_eq!(std::fs::read(&path).expect("read"), "\u{151}".as_bytes());
     assert_eq!(np.format.encoding, Encoding::Utf8);
     assert!(!np.dirty());
+}
+
+#[test]
+fn no_to_utf8_during_exit_says_the_file_was_not_saved_and_stays_open() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let path = tmp.path().join("l.txt");
+    std::fs::write(&path, b"caf\xe9").expect("write");
+    let mut np = Notepad::new(Some(path.clone()));
+    np.edit = MultiEdit::new("\u{151}");
+    np.edit.mark_unsaved();
+
+    np.confirm_then(PendingAction::Quit);
+    np.answer_box(Some(0));
+    assert!(matches!(np.asks.up(), Some((_, Ask::Unheld(None)))));
+    let reply = np.answer_box(Some(1));
+    assert!(!reply.quit);
+    assert!(!np.pending.is_waiting(), "Exit is dropped");
+    assert_eq!(
+        np.asks.up().map(|(b, _)| b.fields.text.as_str()),
+        Some("l.txt was not saved.")
+    );
+    assert!(np.dirty());
 }
 
 #[test]

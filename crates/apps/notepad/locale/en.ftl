@@ -104,6 +104,7 @@ undecodable =
 cannot-hold =
     { $name } has characters that { $encoding } cannot hold.
     Do you want to save it as UTF-8 instead?
+not-saved = { $name } was not saved.
 # $name is the document's name, or recovered-untitled. The counter's no-break spaces keep it on one line.
 recovered =
     { $count ->
