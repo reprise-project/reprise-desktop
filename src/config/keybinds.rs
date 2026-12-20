@@ -130,6 +130,17 @@ impl Action {
         })
     }
 
+    /// The command that starts the program this action opens, `terminal` being the configured
+    /// terminal's: a pinned action's slot takes that program's windows. None for the rest.
+    pub fn program_command<'a>(&self, terminal: &'a str) -> Option<&'a str> {
+        match self {
+            Action::Terminal => Some(terminal),
+            Action::Explorer => Some("reprise-explorer"),
+            Action::Settings => Some("reprise-settings"),
+            _ => None,
+        }
+    }
+
     pub fn from_parts(action: &str, command: Option<&str>) -> Result<Action, String> {
         if action == "spawn" {
             return Ok(Action::Spawn(

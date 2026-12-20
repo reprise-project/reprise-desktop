@@ -187,12 +187,19 @@ impl State {
             if pinned {
                 let pins: &[QuickItem] = &self.quicklaunch;
                 let index = &self.app_index;
+                let terminal = &self.config.terminal;
+                let runs: Vec<_> = (pins.iter())
+                    .map(|p| p.entry.action.program_command(terminal))
+                    .map(|c| c.and_then(|c| crate::spawn::command_app(c, index)))
+                    .collect();
                 let pin_of = apps
                     .iter()
                     .map(|a| {
                         let id = reprisefs::apps::AppId::new(a)
                             .and_then(|a| reprisefs::apps::entry_for_app_id(index, &a, |_| true));
-                        crate::taskbar::pin_for(pins, a, id.map(|e| e.id.as_str()))
+                        let file = id.map(|e| e.id.as_str());
+                        crate::taskbar::pin_for(pins, a, file)
+                            .or_else(|| crate::taskbar::action_pin_for(&runs, a, file))
                     })
                     .collect();
                 let icons = pins.iter().map(|q| q.entry.icon.clone()).collect();
