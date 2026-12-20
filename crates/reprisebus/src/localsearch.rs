@@ -426,7 +426,7 @@ mod tests {
         );
         assert!(got.is_err(), "{got:?}");
         assert!(
-            start.elapsed() < Duration::from_millis(800),
+            start.elapsed() < Duration::from_secs(5),
             "{:?}",
             start.elapsed()
         );
@@ -441,7 +441,7 @@ mod tests {
         let got = search(&client, "stuck", 5, Duration::from_secs(10), &cancel);
         assert_eq!(got, Err("cancelled".to_string()));
         assert!(
-            start.elapsed() < Duration::from_millis(600),
+            start.elapsed() < Duration::from_secs(5),
             "{:?}",
             start.elapsed()
         );

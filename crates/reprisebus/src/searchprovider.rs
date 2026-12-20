@@ -213,7 +213,11 @@ mod tests {
         let client = crate::connect(
             zbus::connection::Builder::unix_stream(b)
                 .p2p()
-                .method_timeout(Duration::from_millis(500)),
+                .method_timeout(if hang {
+                    Duration::from_millis(500)
+                } else {
+                    Duration::from_secs(30)
+                }),
         )
         .unwrap();
         (server.join().unwrap().unwrap(), client, seen)

@@ -483,7 +483,7 @@ mod tests {
         let Some(session) = bus_with_no_services() else {
             return;
         };
-        let wait = start_wait(&session.1);
+        let wait = start_wait_past_first_read(&session.1);
         std::thread::sleep(SETTLE);
         let before = sleeps(wait.tid);
         std::thread::sleep(Duration::from_secs(3));

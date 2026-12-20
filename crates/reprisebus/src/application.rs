@@ -421,6 +421,7 @@ mod tests {
                 let short = Duration::from_millis(50);
                 let got = activate_under(&conn, NAME, &[], &handoff("t"), proc.path(), short).await;
                 assert_eq!(got, Outcome::Handed, "the app may still act on it");
+                crate::testbus::until("the app got the call", || !calls.lock().unwrap().is_empty());
                 assert_eq!(calls.lock().unwrap().len(), 1);
             },
         );
