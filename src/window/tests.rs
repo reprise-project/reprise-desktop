@@ -4724,3 +4724,55 @@ fn the_save_box_of_a_minimized_window_on_another_desktop_brings_it_up_there() {
         "the box asks"
     );
 }
+
+#[test]
+fn a_window_mapping_taller_than_the_work_area_is_asked_to_fit_it_and_keeps_its_width() {
+    let mut h = crate::harness::Harness::new();
+    let out = h.output("TEST-1", 1920, 1080);
+    let mut c = h.connect();
+    let t = h.map_toplevel(&mut c, "test.app", 868, 1300);
+    h.roundtrip(&mut c);
+    let area = h.state.usable_area(Some(&out));
+    let win = h.state.win(t.id).expect("window");
+    let r = win.frame_rect();
+    assert_eq!(win.client_w, 868, "the width it asked for");
+    assert_eq!(r.height, area.height, "as tall as the work area");
+    assert!(
+        r.y >= area.y && r.bottom() <= area.bottom(),
+        "{r:?} inside the work area {area:?}"
+    );
+}
+
+#[test]
+fn a_second_window_of_an_app_mapping_taller_than_the_work_area_fits_inside_it() {
+    let mut h = crate::harness::Harness::new();
+    let out = h.output("TEST-1", 1920, 1080);
+    let mut c = h.connect();
+    let area = h.state.usable_area(Some(&out));
+    for _ in 0..2 {
+        let t = h.map_toplevel(&mut c, "test.app", 868, 1300);
+        h.roundtrip(&mut c);
+        let r = h.state.win(t.id).expect("window").frame_rect();
+        assert!(
+            r.y >= area.y && r.bottom() <= area.bottom(),
+            "{r:?} inside the work area {area:?}"
+        );
+    }
+}
+
+#[test]
+fn a_window_asking_to_open_maximized_and_drawing_taller_than_the_work_area_hears_only_maximized_sizes()
+ {
+    let mut h = forgetful();
+    let mut c = h.connect();
+    let t = h.open_toplevel(&mut c, "asker", |t| t.set_maximized());
+    let first = c.side.shells[t.shell].asked();
+    h.resize_self(&mut c, t, 1024, 1300);
+    h.roundtrip(&mut c);
+    let asks = &c.side.shells[t.shell].asks;
+    assert!(
+        asks.iter().all(|&a| a == first),
+        "every ask is the maximized {first:?}: {asks:?}"
+    );
+    assert!(h.state.win(t.id).is_some_and(|w| w.maximized));
+}

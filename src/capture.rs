@@ -2755,7 +2755,10 @@ mod tests {
         let mut h = Harness::new();
         h.output("TEST-1", 64, 64);
         let mut c = h.connect();
-        let t = h.map_toplevel(&mut c, "test.app", 64, 64);
+        // It draws 64x64 at least, whatever fit of the work area it is asked.
+        let t = h.map_toplevel_after(&mut c, "test.app", 64, 64, |_, c, t| {
+            c.side.shells[t.shell].floor = (64, 64);
+        });
         let size = super::window_size(&h.state, t.id, false).expect("mapped");
         assert_eq!((size.w, size.h), (64, 64), "a window the output's size");
         let mut client = h.connect_capture((64, 64));
