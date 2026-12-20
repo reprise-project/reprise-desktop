@@ -579,10 +579,10 @@ async fn run(conn: &zbus::Connection, op: &Op) -> Result<(), Failure> {
             // A new account is locked until SetPassword gives it one.
             let path = path.as_str().to_string();
             let unset = |why| {
-                Failure::Text(format!(
-                    "The account {login} was made, but its password was not set. Set one on \
-                     the Password tab of its Properties.{}",
-                    and_why(why)
+                Failure::Text(tr!(
+                    "account-made-password-unset",
+                    login = login.as_str(),
+                    why = and_why(why)
                 ))
             };
             let hash = passwd::crypt(password).map_err(|e| unset(e.into()))?;
@@ -591,11 +591,10 @@ async fn run(conn: &zbus::Connection, op: &Op) -> Result<(), Failure> {
                 .map_err(unset)?;
             if *then_expire {
                 expire(login).map_err(|why| {
-                    Failure::Text(format!(
-                        "The account {login} was made with its password, but it will not ask \
-                         for a new one at the first login. Tick Ask for a new password at the \
-                         next login on its Password tab.{}",
-                        and_why(why)
+                    Failure::Text(tr!(
+                        "account-made-not-expired",
+                        login = login.as_str(),
+                        why = and_why(why)
                     ))
                 })?;
             }

@@ -3,7 +3,7 @@
 ## Add Account
 add-account-intro =
     Type the person's name. The user name is what they
-    log in with; it cannot be changed later.
+    log on with; it cannot be changed later.
 add-account-full-name = &Full name:
 add-account-user-name = &User name:
 add-account-type = Account type
@@ -12,7 +12,7 @@ add-account-admin = &Administrator
 add-account-password-group = Password
 add-account-password = &Password:
 add-account-confirm = C&onfirm:
-add-account-at-login = As&k for a new password at the first login
+add-account-at-login = As&k for a new password at the first log on
 add-account-create = Create
 add-account-type-name = Type a user name.
 add-account-name-too-long = The user name is longer than 32 characters.
@@ -29,7 +29,7 @@ props-tab-password = Password
 props-tab-fingerprints = Fingerprints
 props-title = { $name } Properties
 props-no-password = This account has no password. Type a new one for it.
-props-may-have-no-password = This account already has to pick a new password at its next login, and may have none until then. Type a new one for it.
+props-may-have-no-password = This account already has to pick a new password at its next log on, and may have none until then. Type a new one for it.
 props-full-name = &Full name:
 props-user-name = User name:
 props-account-type = Account type
@@ -54,7 +54,7 @@ props-password-intro-other =
     Set a new password for this account. Anything its old
     password unlocked, such as saved keyring passwords,
     stays locked until it is unlocked with the old one.
-props-at-next-login = As&k for a new password at the next login
+props-at-next-login = As&k for a new password at the next log on
 props-need-current = Type your current password first.
 props-need-new = Type a new password.
 props-new-differ = The new passwords do not match. Type them again.
@@ -159,7 +159,9 @@ account-linger-not-restored =
        *[failed] The account was not deleted, and it no longer starts its programs with the computer. { $why }
     }
 account-name-unreadable = The account was not deleted, because its user name could not be read. { $why }
-account-password-kept = The new password was set, but the account will not be asked for a new one at the next login.
+account-password-kept = The new password was set, but the account will not be asked for a new one at the next log on.
 account-unreadable = The accounts could not be read, so nothing was changed.
 account-passwd-stopped = passwd stopped unexpectedly
 account-expire-failed = The account { $login } could not be set to ask for a new password.{ $why }
+account-made-password-unset = The account { $login } was made, but its password was not set. Set one on the Password tab of its Properties.{ $why }
+account-made-not-expired = The account { $login } was made with its password, but it will not ask for a new one at the first log on. On its Password tab, tick Ask for a new password at the next log on.{ $why }
