@@ -820,7 +820,7 @@ pub fn page_desk(
         let mut first = wizard::Wizard::new(
             wizard::Header {
                 title: "Welcome to the Add Bluetooth Device Wizard".into(),
-                subtitle: "Get the device ready to be found.".into(),
+                subtitle: Some("Get the device ready to be found.".into()),
                 icon: None,
             },
             vec![],
@@ -830,7 +830,7 @@ pub fn page_desk(
         let mut interior = wizard::Wizard::new(
             wizard::Header {
                 title: "Searching for devices".into(),
-                subtitle: "This may take a moment.".into(),
+                subtitle: Some("This may take a moment.".into()),
                 icon: None,
             },
             vec![],

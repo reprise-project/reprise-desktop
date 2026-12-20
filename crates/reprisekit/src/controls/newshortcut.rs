@@ -159,7 +159,7 @@ impl NewShortcut {
                 ];
                 let header = Header {
                     title: title(),
-                    subtitle: tr!("newshortcut-what-do-you-want-the-shortcut"),
+                    subtitle: Some(tr!("newshortcut-what-do-you-want-the-shortcut")),
                     icon: None,
                 };
                 (header, items)
@@ -194,7 +194,7 @@ impl NewShortcut {
                 ];
                 let header = Header {
                     title: tr!("newshortcut-name-the-shortcut"),
-                    subtitle: tr!("newshortcut-what-do-you-want-to-call"),
+                    subtitle: Some(tr!("newshortcut-what-do-you-want-to-call")),
                     icon: None,
                 };
                 (header, items)

@@ -624,12 +624,12 @@ pub fn render_wizard_cut_short(with_blue: bool) -> Canvas {
         let header = match last {
             true => Header {
                 title: "Completing the Add Printer Wizard".into(),
-                subtitle: "The printer is ready.".into(),
+                subtitle: Some("The printer is ready.".into()),
                 icon: None,
             },
             false => Header {
                 title: "Printer Sharing".into(),
-                subtitle: "Pick who can print to this printer.".into(),
+                subtitle: Some("Pick who can print to this printer.".into()),
                 icon: None,
             },
         };

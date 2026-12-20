@@ -174,7 +174,7 @@ impl AddWizard {
                 let mut w = Wizard::new(
                     Header {
                         title: tr!("wizard-welcome-title"),
-                        subtitle: tr!("wizard-welcome-subtitle"),
+                        subtitle: Some(tr!("wizard-welcome-subtitle")),
                         icon: Some(header_icon(self.interface)),
                     },
                     vec![intro, how, check],
@@ -200,7 +200,7 @@ impl AddWizard {
                 Wizard::new(
                     Header {
                         title: tr!("wizard-select-title"),
-                        subtitle: tr!("wizard-select-subtitle"),
+                        subtitle: Some(tr!("wizard-select-subtitle")),
                         icon: Some(header_icon(self.interface)),
                     },
                     items,
@@ -230,7 +230,7 @@ impl AddWizard {
                 let mut w = Wizard::new(
                     Header {
                         title: tr!("wizard-adding-title", name = name.as_str()),
-                        subtitle: tr!("wizard-adding-subtitle"),
+                        subtitle: Some(tr!("wizard-adding-subtitle")),
                         icon: Some(header_icon(self.interface)),
                     },
                     items,
@@ -275,11 +275,6 @@ impl AddWizard {
                     ],
                     None => vec![],
                 };
-                let outcome = match &self.result {
-                    Some(Ok(None)) => "added",
-                    Some(Ok(Some(_))) => "unconnected",
-                    _ => "failed",
-                };
                 let b = INTERIOR_BODY;
                 let mut items = Vec::new();
                 let mut y = b.y;
@@ -293,7 +288,7 @@ impl AddWizard {
                 let mut w = Wizard::new(
                     Header {
                         title: tr!("wizard-finish-title"),
-                        subtitle: tr!("wizard-finish-subtitle", outcome = outcome),
+                        subtitle: None,
                         icon: Some(header_icon(self.interface)),
                     },
                     items,
@@ -1186,6 +1181,10 @@ mod tests {
         w.event(form::Event::Default, &t.text, &t.forms);
         w.paired("/a/pad", None, &t.text, &t.forms);
         assert_eq!(w.step, Step::Finish);
+        assert_eq!(
+            w.page.header.subtitle, None,
+            "the band shows only the title"
+        );
         assert_eq!(
             w.event(form::Event::Default, &t.text, &t.forms),
             Outcome::Close
