@@ -224,7 +224,7 @@ Missing packages disable only their feature.
 - xdg-desktop-portal-gtk, for GTK3 printing.
 - gnome-themes-extra, for the GTK3 dark theme.
 - Qt's desktop portal platform theme, for Reprise's file dialog and dark scheme in Qt programs (`[toolkits] qt_platform_theme = "auto"`). `qt6-base` and `qt5-base` carry it on Arch. On Ubuntu it is `qt6-xdgdesktopportal-platformtheme`, which the `.deb` recommends, and `qt5-xdgdesktopportal-platformtheme`.
-- qt6ct or qt5ct, for Qt colours (`[toolkits] qt_platform_theme = "reprise"`). Their file dialog is still Reprise's, through Qt's desktop portal platform theme above.
+- qt6ct or qt5ct, for Qt colours (`[toolkits] qt_platform_theme = "reprise"`, and under `"auto"` while a High Contrast scheme is on). Their file dialog is still Reprise's, through Qt's desktop portal platform theme above.
 
 **Input, text and files**
 

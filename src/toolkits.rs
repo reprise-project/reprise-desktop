@@ -5,7 +5,8 @@
 //! [`GTK_SLOTS`] directory GTK is not reading and the portal then names that one. A Qt tool's conf
 //! is written only when absent or carrying `toolkit::QT_CONF_MARKER`; a user's own is left alone.
 
-use crate::config::{Config, TOOLKIT_REPRISE};
+use crate::config::{Config, TOOLKIT_AUTO, TOOLKIT_REPRISE};
+use reprisekit::theme::ColorScheme;
 use reprisekit::toolkit;
 use std::path::{Path, PathBuf};
 
@@ -125,8 +126,8 @@ pub fn update(generated: &mut Generated, cfg: &Config, icon_theme: &str, dirs: &
         && generated.gtk.is_some();
     gtk4::update(&mut generated.gtk4, cfg, &dirs.config_home, classic_theme);
     generated.qt = None;
-    if cfg.toolkits.qt_platform_theme == TOOLKIT_REPRISE {
-        if dirs.qt_tools.is_empty() {
+    if writes_qt_palette(&cfg.toolkits.qt_platform_theme, colors) {
+        if cfg.toolkits.qt_platform_theme == TOOLKIT_REPRISE && dirs.qt_tools.is_empty() {
             log::warn!(
                 "[toolkits] qt_platform_theme = \"reprise\" needs qt6ct or qt5ct; Qt takes \"auto\""
             );
@@ -147,6 +148,14 @@ pub fn update(generated: &mut Generated, cfg: &Config, icon_theme: &str, dirs: &
             }
         }
     }
+}
+
+/// Whether `[toolkits] qt_platform_theme` = `configured` has Qt read the generated palette in
+/// `colors`: under "reprise", and under "auto" while a High Contrast scheme is on, since Qt's
+/// portal theme takes only light or dark from the portal and builds its own palette.
+fn writes_qt_palette(configured: &str, colors: &ColorScheme) -> bool {
+    configured == TOOLKIT_REPRISE
+        || (configured == TOOLKIT_AUTO && reprisekit::schemes::is_high_contrast(colors))
 }
 
 /// Write `palette` to `dir/colors/Reprise.conf` and `dir/<tool>.conf` pointing at it, unless that
@@ -338,6 +347,38 @@ mod tests {
         assert_eq!((g.gtk_theme(), g.qt()), (None, None));
         assert!(!tmp.path().join("data").exists());
         assert!(!tmp.path().join("config").exists());
+    }
+
+    #[test]
+    fn auto_takes_the_qt_palette_only_under_high_contrast() {
+        let standard = Config::default().theme.colors.clone();
+        for name in ["High Contrast #1", "High Contrast White"] {
+            let hc = reprisekit::schemes::scheme(name).unwrap();
+            assert!(writes_qt_palette("auto", &hc), "{name}");
+            assert!(
+                !writes_qt_palette("qt6ct", &hc),
+                "{name}: a named theme stands"
+            );
+        }
+        assert!(!writes_qt_palette("auto", &standard));
+        assert!(writes_qt_palette("reprise", &standard));
+    }
+
+    #[test]
+    fn auto_under_high_contrast_writes_the_qt_palette_for_an_installed_tool() {
+        let tmp = Scratch::new("auto-hc");
+        let cfg = Config::parse("[appearance]\ncolor_scheme = \"High Contrast #1\"\n").unwrap();
+        assert!(reprisekit::schemes::is_high_contrast(&cfg.theme.colors));
+        let mut g = Generated::default();
+        update(&mut g, &cfg, "hicolor", &dirs(tmp.path(), &["qt6ct"]));
+        assert_eq!(g.qt(), Some("qt6ct"));
+        let colors = tmp.path().join("config/qt6ct/colors/Reprise.conf");
+        assert_eq!(
+            std::fs::read_to_string(colors).unwrap(),
+            toolkit::qt_colors(&cfg.theme.colors)
+        );
+        update(&mut g, &cfg, "hicolor", &dirs(tmp.path(), &[]));
+        assert_eq!(g.qt(), None, "without a tool Qt keeps the portal's theme");
     }
 
     #[test]
