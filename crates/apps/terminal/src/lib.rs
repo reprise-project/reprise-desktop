@@ -606,7 +606,7 @@ impl Terminal {
         match Tab::spawn(launch, cwd, size, cell, waker) {
             Ok(tab) => {
                 tab.configure(&self.settings);
-                let label = tab.title().to_owned();
+                let label = tab.label();
                 self.w.tabs.open(tab, label);
             }
             Err(e) => log::error!("cannot start {:?}: {e}", launch.argv),
@@ -959,8 +959,9 @@ impl Terminal {
     /// Bring the strip's labels up to the tabs' titles.
     fn sync_labels(&mut self) {
         for (label, t) in self.w.tabs.strip.labels.iter_mut().zip(&self.w.tabs.list) {
-            if label != t.title() {
-                *label = t.title().to_owned();
+            let now = t.label();
+            if *label != now {
+                *label = now;
                 self.w.chrome.dirty = true;
             }
         }

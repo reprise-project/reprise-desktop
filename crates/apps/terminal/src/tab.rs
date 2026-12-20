@@ -131,6 +131,24 @@ fn shown_title(t: &str) -> String {
         .collect()
 }
 
+/// Whether `program` is a login shell `shells` (`/etc/shells`) lists, by its file name.
+fn is_shell(program: &str, shells: &str) -> bool {
+    let name = |p: &str| Path::new(p).file_name().map(|n| n.to_owned());
+    let Some(program) = name(program) else {
+        return false;
+    };
+    (shells.lines())
+        .map(str::trim)
+        .filter(|l| !l.is_empty() && !l.starts_with('#'))
+        .any(|l| name(l).as_ref() == Some(&program))
+}
+
+/// Folder `dir`'s name as a tab label; `/` for the root.
+fn folder_label(dir: &Path) -> String {
+    dir.file_name()
+        .map_or_else(|| "/".to_owned(), |n| shown_title(&n.to_string_lossy()))
+}
+
 /// How many host ticks after the PTY's last news a tab rereads its foreground, so a program
 /// that starts without printing still names the tab.
 const FG_CHECKS: u8 = 10;
@@ -169,6 +187,8 @@ pub struct Tab {
     /// The title the shell set, else its name.
     title: String,
     program: String,
+    /// The tab runs a shell ([`is_shell`]), which [`Tab::label`] names by its folder when idle.
+    shell: bool,
     fg: Option<Fg>,
     /// Host ticks left in which to reread the foreground ([`FG_CHECKS`]).
     fg_checks: u8,
@@ -201,6 +221,10 @@ impl Tab {
             program = words.next().unwrap_or_default();
             Shell::new(program.clone(), words.collect())
         });
+        let shell_tab = is_shell(
+            &program,
+            &std::fs::read_to_string("/etc/shells").unwrap_or_default(),
+        );
         let program = launch.name.clone().unwrap_or_else(|| {
             Path::new(&program)
                 .file_name()
@@ -244,6 +268,7 @@ impl Tab {
             inbox,
             title: program.clone(),
             program,
+            shell: shell_tab,
             fg: None,
             fg_checks: 0,
             window: Cell::new(window),
@@ -475,6 +500,16 @@ impl Tab {
         }
     }
 
+    /// What the tab strip calls the tab: the folder's name while its shell holds the
+    /// foreground, else [`Tab::title`].
+    pub fn label(&self) -> String {
+        let idle = self.shell && self.fg.is_none();
+        match idle.then(|| self.dir()).flatten() {
+            Some(dir) => folder_label(&dir),
+            None => self.title().to_owned(),
+        }
+    }
+
     /// Whether a host tick should still reread the foreground ([`Tab::fg_tick`]).
     pub fn checks_fg(&self) -> bool {
         self.fg_checks > 0
@@ -582,6 +617,21 @@ fn window_size(size: (usize, usize), cell: (i32, i32)) -> WindowSize {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_shell_is_known_by_its_file_name_in_the_shells_list() {
+        let shells = "# /etc/shells\n/bin/sh\n/usr/bin/bash\n/usr/bin/fish\n";
+        assert!(is_shell("/bin/bash", shells));
+        assert!(is_shell("fish", shells));
+        assert!(!is_shell("/usr/bin/htop", shells));
+        assert!(!is_shell("", shells));
+    }
+
+    #[test]
+    fn an_idle_tab_is_labelled_by_its_folder_s_name() {
+        assert_eq!(folder_label(Path::new("/srv/projects")), "projects");
+        assert_eq!(folder_label(Path::new("/")), "/");
+    }
 
     #[test]
     fn a_title_loses_its_control_characters() {
