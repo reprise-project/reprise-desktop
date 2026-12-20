@@ -1116,3 +1116,29 @@ fn the_path_and_status_lines_end_inside_the_window_at_every_text_size() {
         );
     }
 }
+
+#[test]
+fn the_size_column_shows_another_drive_whole_in_every_font_and_text_size() {
+    let t = tempfile::tempdir().unwrap();
+    files(t.path());
+    let classic = reprisekit::interfaces::theme_for(reprisekit::interface::Interface::Classic);
+    let glass = |size| glass(reprisekit::glass::Mode::Light).with_text_size(size);
+    let mut d = counted(t.path());
+    for (look, theme) in [
+        ("Classic", classic),
+        ("Glass", glass(100)),
+        ("Glass 150%", glass(150)),
+    ] {
+        let mut ctx = test_ctx(theme);
+        ctx.text = reprisekit::text::TextRenderer::load(&ctx.theme.fonts).into();
+        ctx.size = ctx.theme.text.size(CLIENT);
+        d.event(MAIN, Event::Wake, &mut ctx);
+        let (px, u) = (ctx.theme.fonts.size_px, ctx.theme.text);
+        let need = listview::cell_width(&tr!("another-drive"), &ctx.text, px, u);
+        let width = d.list.view.columns[model::SIZE].width;
+        assert!(
+            width >= need,
+            "{look}: Size is {width}, the text takes {need}"
+        );
+    }
+}

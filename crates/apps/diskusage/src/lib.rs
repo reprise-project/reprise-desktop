@@ -195,6 +195,8 @@ struct DiskUsage {
     info_icon: Option<Canvas>,
     /// The icon scale `trash_icon`, `warning_icon` and `info_icon` were fetched at.
     icons_scale: i32,
+    /// The font and text growth the Size column was last widened for.
+    size_fit: Option<(reprisekit::theme::FontConfig, TextUnits)>,
     cleanup: Option<Cleanup>,
     /// The confirm box over Clean Up, with the parts it would remove.
     clean_ask: Asks<Vec<(Part, Found)>>,
@@ -271,6 +273,7 @@ impl DiskUsage {
             warning_icon: None,
             info_icon: None,
             icons_scale: 0,
+            size_fit: None,
             cleanup: None,
             clean_ask: Asks::new(CLEAN_CONFIRM).over(CLEANUP),
             cleaned: None,
@@ -421,13 +424,22 @@ impl DiskUsage {
         self.sync();
     }
 
-    /// Stretches the path and status lines across the client area, inside the margins.
+    /// Stretches the path and status lines across the client area, inside the margins, and
+    /// widens the Size column to show "Another drive" whole once per font and text size.
     fn flow(&mut self, ctx: &Ctx) {
         let w = (ctx.forms().text.within(ctx.size.0) - 2 * MARGIN).max(0);
         for id in ["path", "status"] {
             if let Some(it) = self.form.item_mut(id) {
                 it.rect.width = w;
             }
+        }
+        let (fonts, u) = (&ctx.theme.fonts, ctx.theme.text);
+        if !matches!(&self.size_fit, Some((f, v)) if f == fonts && *v == u) {
+            self.size_fit = Some((fonts.clone(), u));
+            let px = fonts.size_px;
+            let need = listview::cell_width(&tr!("another-drive"), &ctx.text, px, u);
+            let col = &mut self.list.view.columns[model::SIZE];
+            col.width = col.width.max(need);
         }
     }
 
