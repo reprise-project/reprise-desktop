@@ -34,6 +34,7 @@ use reprisekit::raster::{Canvas, Rect};
 use reprisekit::text::TextRenderer;
 use reprisekit::theme::Theme;
 use reprisekit::tr;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -185,6 +186,8 @@ enum Msg {
     Sent(Result<Vec<u32>, cups::Error>),
     /// Save as PDF wrote nothing.
     PdfFailed(topdf::Failure),
+    /// Save as PDF wrote a file into this folder.
+    PdfSaved(PathBuf),
     Laid(u64, Arc<Laid>),
     Page(u64, u32, Canvas),
 }
@@ -221,6 +224,13 @@ pub struct Printing {
     to_pdf: Option<ToPdf>,
     /// The token Print asked for, before Save as PDF needs it.
     hand: Option<Handoff>,
+    /// The folder of the document printed ([`Printing::from_file`]), where Save as PDF opens
+    /// before a PDF was saved.
+    folder: Option<PathBuf>,
+    /// The folder Save as PDF last wrote a file into, kept while the program runs.
+    last_pdf: Option<PathBuf>,
+    /// The main window's xdg-foreign handle, which Save as PDF's dialog opens modal to.
+    main_handle: Option<String>,
     /// The forms theme and font of the last event or draw, for [`Printing::children`].
     forms: Theme,
     text: Rc<TextRenderer>,
@@ -246,6 +256,9 @@ impl Printing {
             sending: Vec::new(),
             to_pdf: None,
             hand: None,
+            folder: None,
+            last_pdf: None,
+            main_handle: None,
             forms: crate::start_forms(),
             text: crate::start_text(),
             kind: pagesetup::Kind::Picture,
@@ -264,6 +277,15 @@ impl Printing {
     pub fn page_setup(&mut self, ctx: &Ctx) {
         self.follow_forms(ctx);
         self.open = Some(Open::Setup(pagesetup::form(&self.setup, self.kind)));
+    }
+
+    /// The document printed is the file at `path`: Save as PDF opens in its folder.
+    pub fn from_file(&mut self, path: Option<&Path>) {
+        let path = path.and_then(|p| std::path::absolute(p).ok());
+        self.folder = path
+            .as_deref()
+            .and_then(Path::parent)
+            .map(Path::to_path_buf);
     }
 
     /// Open Print for `doc`, titled `title` in the print queue. The dialog looks for printers
@@ -286,6 +308,7 @@ impl Printing {
         let ask = self.asks;
         self.job_title = title.into();
         self.hand = None;
+        ctx.export_main();
         self.open = Some(Open::Print {
             form: printdlg::form(None, 0, 1),
             ask,
@@ -435,6 +458,7 @@ impl Printing {
     }
 
     fn follow_forms(&mut self, ctx: &Ctx) {
+        self.main_handle.clone_from(&ctx.main_handle);
         self.forms = ctx.forms();
         self.text = ctx.text.clone();
     }
@@ -743,8 +767,16 @@ impl Printing {
             return;
         };
         let (title, app) = (self.job_title.clone(), self.title.clone());
+        let (last, folder, parent) = (
+            self.last_pdf.clone(),
+            self.folder.clone(),
+            self.main_handle.clone(),
+        );
+        // start_folder stats the folders, which blocks on a stalled network mount.
         std::thread::spawn(move || {
-            let path = match topdf::ask(&topdf::input(&title), &hand) {
+            let start = topdf::start_folder(last.as_deref(), folder.as_deref());
+            let input = topdf::input(&title, start, parent);
+            let path = match topdf::ask(&input, &hand) {
                 Ok(Some(path)) => path,
                 Ok(None) => return,
                 Err(e) => return poster.post(Msg::PdfFailed(e)),
@@ -752,6 +784,9 @@ impl Printing {
             match topdf::write(&laid, range, &path) {
                 Ok(blank) => {
                     log::info!("print: saved {}", path.display());
+                    if let Some(dir) = path.parent() {
+                        poster.post(Msg::PdfSaved(dir.to_path_buf()));
+                    }
                     poster.post(Msg::Sent(Ok(blank)));
                     topdf::announce(&app, &title, &path);
                 }
@@ -804,6 +839,10 @@ impl Printing {
                     let text = tr!("print-failed", why = e.text());
                     self.errors.show(&self.title, text, icon);
                     true
+                }
+                Msg::PdfSaved(dir) => {
+                    self.last_pdf = Some(dir);
+                    false
                 }
                 Msg::PdfFailed(why) => {
                     let icon = self.warn_icon.clone();

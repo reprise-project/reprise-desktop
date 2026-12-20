@@ -41,6 +41,10 @@ pub struct Ctx {
     /// scrollbar arrow, [`keys::sheet_input`](crate::keys::sheet_input)): the host sends the window
     /// an `Event::Tick`.
     pub(crate) want_tick: std::cell::Cell<bool>,
+    /// The main window's xdg-foreign handle once [`Ctx::export_main`] asked for it and the
+    /// compositor answered: a child process's window passed it opens owned by the main window.
+    pub main_handle: Option<String>,
+    pub(crate) want_export: std::cell::Cell<bool>,
     /// The largest output's logical size; `None` until the compositor names one.
     pub output_size: Option<(i32, i32)>,
     /// Every output's connector name ("DP-1"), as `[[outputs]] name` matches it.
@@ -78,6 +82,8 @@ impl Ctx {
             wake,
             heads: Default::default(),
             want_tick: Default::default(),
+            main_handle: None,
+            want_export: Default::default(),
             output_size: None,
             screens: Vec::new(),
             screen: None,
@@ -94,6 +100,11 @@ impl Ctx {
             true => reprisekit::flyout::Backdrop::Blurred,
             false => reprisekit::flyout::Backdrop::None,
         }
+    }
+
+    /// Asks the host to export the main window, once, for [`Ctx::main_handle`].
+    pub fn export_main(&self) {
+        self.want_export.set(true);
     }
 
     /// The window's client size, logical px.

@@ -8,12 +8,14 @@ impl Viewer {
     /// Open Print for the picture shown; its first frame for an animation.
     pub(crate) fn open_print(&mut self, ctx: &Ctx) {
         if let Some((doc, title)) = self.print_doc() {
+            self.printing.from_file(self.folder.current());
             self.printing.print(doc, &title, ctx);
         }
     }
 
     pub(crate) fn open_preview(&mut self, ctx: &Ctx) {
         if let Some((doc, title)) = self.print_doc() {
+            self.printing.from_file(self.folder.current());
             self.printing.preview(doc, &title, ctx);
         }
     }
