@@ -1,8 +1,12 @@
 //! What takes a folder's space: [`Scan`] counts it on a pool of threads into a [`Tree`] of on-disk
-//! sizes. A mount point is never looked at, so a dead mount under the folder holds nothing up.
+//! sizes. A mount point of another device is never looked at, so a dead mount under the folder
+//! holds nothing up. The folder's own file system is counted whole: mounts of its device's root
+//! or of a subvolume, and on btrfs subvolumes of the same file system, are entered, each once. A
+//! bind mount of a folder inside the file system and a read-only subvolume (a snapshot) are left
+//! as another drive, so nothing is counted twice.
 
 use reprisebus::mutex::lock;
-use std::collections::{HashSet, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::ffi::OsString;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
@@ -22,7 +26,8 @@ pub enum Kind {
     Dir,
     File,
     Link,
-    /// Another file system mounted here: not entered, counted as nothing.
+    /// Another file system mounted here, or a folder counted elsewhere already: not entered,
+    /// counted as nothing.
     Mount,
     /// A device, socket or pipe.
     Other,
@@ -182,17 +187,80 @@ struct Work {
     queue: Mutex<Queue>,
     more: Condvar,
     cancel: AtomicBool,
+    /// `(st_dev, st_ino)` of hard-linked files and of folders entered across a device change.
     seen: Mutex<HashSet<(u64, u64)>>,
-    mounts: HashSet<PathBuf>,
-    dev: Mutex<Option<u64>>,
+    mounts: Mounts,
+    probe: Probe,
+    root: Mutex<Option<Root>>,
     notified: Mutex<Instant>,
     notify: Box<dyn Fn() + Send + Sync>,
 }
 
+/// A folder to list, with its `st_dev`.
+type Job = (NodeId, PathBuf, u64);
+
 #[derive(Default)]
 struct Queue {
-    jobs: VecDeque<(NodeId, PathBuf)>,
+    jobs: VecDeque<Job>,
     busy: usize,
+}
+
+/// The mount points under a scan, by whether they hold the folder's own device.
+#[derive(Debug, Default, PartialEq, Eq)]
+struct Mounts {
+    other: HashSet<PathBuf>,
+    /// Each with whether it mounts its file system's root folder (mountinfo's root field `/`).
+    own: HashMap<PathBuf, bool>,
+}
+
+impl Mounts {
+    /// Groups `mountinfo`'s (`/proc/self/mountinfo`) points by source: those of the block device
+    /// `root` lies on are `own`. A source that is no device path (`tmpfs`, `proc`) is never shared.
+    fn grouped(mountinfo: &[u8], root: &Path) -> Mounts {
+        let mounts: HashMap<PathBuf, (Vec<u8>, bool)> = (mountinfo.split(|&b| b == b'\n'))
+            .filter_map(|line| {
+                let mut fields = line.split(|&b| b == b' ');
+                let fs_root = fields.nth(3)?;
+                let point = crate::places::mount_path(fields.next()?);
+                // The file system type and source follow the ` - ` that ends the optional fields.
+                let at = line.windows(3).position(|w| w == b" - ")?;
+                let source = line[at + 3..].split(|&b| b == b' ').nth(1)?;
+                let source = crate::places::unescape_mount(source);
+                Some((point, (source, fs_root == b"/")))
+            })
+            .collect();
+        let points: Vec<PathBuf> = mounts.keys().cloned().collect();
+        let home = crate::places::mount_point_of(&points, root);
+        let device = (mounts.get(&home).map(|(d, _)| d.clone())).filter(|d| d.starts_with(b"/"));
+        let mut m = Mounts::default();
+        for (point, (d, whole)) in mounts {
+            if Some(&d) == device.as_ref() {
+                m.own.insert(point, whole);
+            } else {
+                m.other.insert(point);
+            }
+        }
+        m
+    }
+}
+
+/// A btrfs subvolume's root folder.
+#[derive(Clone, Copy, Debug)]
+struct Subvolume {
+    fsid: [u8; 16],
+    /// A snapshot, as snapper and btrbk take them.
+    read_only: bool,
+}
+
+/// The subvolume whose root folder a path is: None for any other folder, an error when the
+/// folder cannot be opened. [`subvolume`] asks btrfs; tests pass their own.
+type Probe = fn(&Path) -> std::io::Result<Option<Subvolume>>;
+
+#[derive(Clone, Copy)]
+struct Root {
+    dev: u64,
+    /// The btrfs file system's uuid, when the folder is on btrfs.
+    fsid: Option<[u8; 16]>,
 }
 
 /// A running scan, cancelled when dropped.
@@ -201,33 +269,33 @@ pub struct Scan {
 }
 
 impl Scan {
-    /// Starts counting `root` on `threads` threads (the system's mount points left out),
+    /// Starts counting `root` on `threads` threads (mount points of other devices left out),
     /// calling `notify` from them as sizes come in and once when the scan ends.
     pub fn start(root: &Path, threads: usize, notify: impl Fn() + Send + Sync + 'static) -> Scan {
-        let table = std::fs::read("/proc/self/mounts").unwrap_or_default();
-        let mounts = crate::places::mount_table(&table)
-            .into_iter()
-            .map(|(m, _)| m);
-        Scan::start_with(root, threads, mounts.collect(), Box::new(notify))
+        let table = std::fs::read("/proc/self/mountinfo").unwrap_or_default();
+        let mounts = Mounts::grouped(&table, root);
+        Scan::start_with(root, threads, mounts, subvolume, Box::new(notify))
     }
 
     fn start_with(
         root: &Path,
         threads: usize,
-        mounts: HashSet<PathBuf>,
+        mounts: Mounts,
+        probe: Probe,
         notify: Box<dyn Fn() + Send + Sync>,
     ) -> Scan {
         let work = Arc::new(Work {
             tree: Mutex::new(Tree::new(root.to_path_buf())),
             queue: Mutex::new(Queue {
-                jobs: VecDeque::from([(ROOT, root.to_path_buf())]),
+                jobs: VecDeque::from([(ROOT, root.to_path_buf(), 0)]),
                 busy: 0,
             }),
             more: Condvar::new(),
             cancel: AtomicBool::new(false),
             seen: Mutex::new(HashSet::new()),
             mounts,
-            dev: Mutex::new(None),
+            probe,
+            root: Mutex::new(None),
             notified: Mutex::new(Instant::now()),
             notify,
         });
@@ -254,7 +322,7 @@ impl Scan {
 
     /// Whether the folder itself has been looked at: false while it does not answer.
     pub fn answered(&self) -> bool {
-        lock(&self.work.dev).is_some() || self.done()
+        lock(&self.work.root).is_some() || self.done()
     }
 }
 
@@ -270,7 +338,7 @@ impl Drop for Scan {
 /// folder is queued or being listed.
 fn run(w: &Work) {
     loop {
-        let (id, path) = {
+        let (id, path, dev) = {
             let mut q = lock(&w.queue);
             loop {
                 if w.cancel.load(Ordering::Acquire) {
@@ -287,7 +355,7 @@ fn run(w: &Work) {
                 q = w.more.wait(q).unwrap_or_else(|e| e.into_inner());
             }
         };
-        let subdirs = list(w, id, &path);
+        let subdirs = list(w, id, &path, dev);
         let mut q = lock(&w.queue);
         q.jobs.extend(subdirs);
         q.busy -= 1;
@@ -303,11 +371,18 @@ fn run(w: &Work) {
     }
 }
 
-/// Lists folder `id` at `path` into the tree, returning its subfolders to list.
-fn list(w: &Work, id: NodeId, path: &Path) -> Vec<(NodeId, PathBuf)> {
+/// Lists folder `id` at `path` on device `dev` into the tree, returning its subfolders to list.
+fn list(w: &Work, id: NodeId, path: &Path, mut dev: u64) -> Vec<Job> {
     if id == ROOT {
         match std::fs::metadata(path) {
-            Ok(m) => *lock(&w.dev) = Some(m.dev()),
+            Ok(m) => {
+                dev = m.dev();
+                lock(&w.seen).insert((m.dev(), m.ino()));
+                *lock(&w.root) = Some(Root {
+                    dev,
+                    fsid: btrfs_fsid(path).ok().flatten(),
+                });
+            }
             Err(_) => {
                 let mut t = lock(&w.tree);
                 t.nodes[ROOT].unreadable = true;
@@ -316,7 +391,6 @@ fn list(w: &Work, id: NodeId, path: &Path) -> Vec<(NodeId, PathBuf)> {
             }
         }
     }
-    let dev = lock(&w.dev).unwrap_or(0);
     let mut found = Vec::new();
     let mut unreadable = false;
     match std::fs::read_dir(path) {
@@ -335,18 +409,19 @@ fn list(w: &Work, id: NodeId, path: &Path) -> Vec<(NodeId, PathBuf)> {
     let mut subdirs = Vec::new();
     for (name, kind, size, sub) in found {
         let child = t.add(id, Node::new(name, Some(id), kind, size));
-        if let Some(sub) = sub {
-            subdirs.push((child, sub));
+        if let Some((sub, dev)) = sub {
+            subdirs.push((child, sub, dev));
         }
     }
     t.listed(id, subdirs.len() as u32);
     subdirs
 }
 
-type Found = (OsString, Kind, u64, Option<PathBuf>);
+type Found = (OsString, Kind, u64, Option<(PathBuf, u64)>);
 
+/// An entry of a folder on device `dev`.
 fn entry(w: &Work, path: &Path, name: OsString, dev: u64) -> Found {
-    if w.mounts.contains(path) {
+    if w.mounts.other.contains(path) {
         return (name, Kind::Mount, 0, None);
     }
     let Ok(m) = std::fs::symlink_metadata(path) else {
@@ -355,10 +430,11 @@ fn entry(w: &Work, path: &Path, name: OsString, dev: u64) -> Found {
     let ft = m.file_type();
     let size = m.blocks() * 512;
     if ft.is_dir() {
-        if m.dev() != dev {
+        let own = w.mounts.own.get(path).copied();
+        if (own.is_some() || m.dev() != dev) && !joins(w, path, &m, own) {
             return (name, Kind::Mount, 0, None);
         }
-        return (name, Kind::Dir, size, Some(path.to_path_buf()));
+        return (name, Kind::Dir, size, Some((path.to_path_buf(), m.dev())));
     }
     let size = match m.nlink() > 1 && !lock(&w.seen).insert((m.dev(), m.ino())) {
         true => 0,
@@ -372,6 +448,66 @@ fn entry(w: &Work, path: &Path, name: OsString, dev: u64) -> Found {
     (name, kind, size, None)
 }
 
+/// Whether folder `path`, a mount point of the root's device (`mount` holds whether it mounts
+/// the file system's root folder) or on a device its parent is not on, is part of the root's file
+/// system, no snapshot and not entered yet. One that cannot be opened is not entered.
+fn joins(w: &Work, path: &Path, m: &std::fs::Metadata, mount: Option<bool>) -> bool {
+    let Some(root) = *lock(&w.root) else {
+        return false;
+    };
+    let joins = match (w.probe)(path) {
+        Ok(Some(s)) => !s.read_only && (mount.is_some() || Some(s.fsid) == root.fsid),
+        Ok(None) => mount.unwrap_or(m.dev() == root.dev),
+        Err(_) => false,
+    };
+    joins && lock(&w.seen).insert((m.dev(), m.ino()))
+}
+
+fn open_dir(path: &Path) -> std::io::Result<std::fs::File> {
+    use std::os::unix::fs::OpenOptionsExt;
+    std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
+        .open(path)
+}
+
+/// The uuid of the btrfs file system `dir` is on; None on another file system.
+fn fs_info(dir: &std::fs::File) -> Option<[u8; 16]> {
+    use std::os::unix::io::AsRawFd;
+    /// `_IOR(0x94, 31, struct btrfs_ioctl_fs_info_args)`, a 1024-byte struct with `fsid` at 16.
+    const BTRFS_IOC_FS_INFO: libc::c_ulong = 0x8400_941f;
+    let mut args = [0u8; 1024];
+    // SAFETY: `args` is the ioctl's 1024-byte argument, zeroed so no optional fields are asked
+    // for, and outlives the call.
+    let r = unsafe { libc::ioctl(dir.as_raw_fd(), BTRFS_IOC_FS_INFO as _, args.as_mut_ptr()) };
+    (r == 0).then(|| args[16..32].try_into().unwrap_or_default())
+}
+
+/// The [`Probe`] of a running scan.
+fn subvolume(path: &Path) -> std::io::Result<Option<Subvolume>> {
+    use std::os::unix::io::AsRawFd;
+    /// `_IOR(0x94, 25, __u64)`; fails off a subvolume's root folder and off btrfs.
+    const BTRFS_IOC_SUBVOL_GETFLAGS: libc::c_ulong = 0x8008_9419;
+    const BTRFS_SUBVOL_RDONLY: u64 = 1 << 1;
+    let dir = open_dir(path)?;
+    let mut flags = 0u64;
+    // SAFETY: `flags` is the ioctl's u64 argument and outlives the call.
+    let r = unsafe { libc::ioctl(dir.as_raw_fd(), BTRFS_IOC_SUBVOL_GETFLAGS as _, &mut flags) };
+    if r != 0 {
+        return Ok(None);
+    }
+    Ok(fs_info(&dir).map(|fsid| Subvolume {
+        fsid,
+        read_only: flags & BTRFS_SUBVOL_RDONLY != 0,
+    }))
+}
+
+/// The uuid of the btrfs file system folder `path` is on; None on another file system, an error
+/// when the folder cannot be opened.
+fn btrfs_fsid(path: &Path) -> std::io::Result<Option<[u8; 16]>> {
+    Ok(fs_info(&open_dir(path)?))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -379,12 +515,29 @@ mod tests {
     use std::sync::mpsc;
 
     fn scan(root: &Path, mounts: &[PathBuf]) -> Tree {
+        let other = mounts.iter().cloned().collect();
+        scan_with(
+            root,
+            Mounts {
+                other,
+                own: HashMap::new(),
+            },
+            no_subvolumes,
+        )
+    }
+
+    fn no_subvolumes(_: &Path) -> std::io::Result<Option<Subvolume>> {
+        Ok(None)
+    }
+
+    fn scan_with(root: &Path, mounts: Mounts, probe: Probe) -> Tree {
         let (tx, rx) = mpsc::channel();
         let tx = Mutex::new(tx);
         let s = Scan::start_with(
             root,
             3,
-            mounts.iter().cloned().collect(),
+            mounts,
+            probe,
             Box::new(move || {
                 let _ = lock(&tx).send(());
             }),
@@ -475,6 +628,114 @@ mod tests {
     }
 
     #[test]
+    fn mounts_of_the_folder_s_device_are_its_own_and_the_rest_another_drive() {
+        let table = b"26 1 0:24 /@ / rw shared:1 - btrfs /dev/sda3 rw,subvol=/@\n\
+            22 26 0:21 / /proc rw shared:5 - proc proc rw\n\
+            30 26 0:27 / /tmp rw shared:14 - tmpfs tmpfs rw\n\
+            24 26 0:23 / /run rw shared:6 - tmpfs tmpfs rw\n\
+            31 26 0:24 /@home /home rw shared:15 - btrfs /dev/sda3 rw,subvol=/@home\n\
+            32 26 0:24 /@snapshots /.snapshots rw shared:16 - btrfs /dev/sda3 rw\n\
+            33 26 0:24 /@/var/www /srv/www rw shared:1 - btrfs /dev/sda3 rw,subvol=/@\n\
+            34 26 0:24 / /mnt/top rw shared:17 - btrfs /dev/sda3 rw,subvolid=5\n\
+            35 26 8:1 / /boot rw shared:18 - vfat /dev/sda1 rw\n\
+            36 26 8:17 / /mnt/my\\040back rw shared:19 - ext4 /dev/sdb1 rw\n";
+        let set = |ps: &[&str]| ps.iter().map(PathBuf::from).collect::<HashSet<_>>();
+        let root = Mounts::grouped(table, Path::new("/"));
+        let own = |ps: &[(&str, bool)]| ps.iter().map(|&(p, w)| (PathBuf::from(p), w)).collect();
+        assert_eq!(
+            root.own,
+            own(&[
+                ("/", false),
+                ("/home", false),
+                ("/.snapshots", false),
+                ("/srv/www", false),
+                ("/mnt/top", true),
+            ])
+        );
+        assert_eq!(
+            root.other,
+            set(&["/proc", "/tmp", "/run", "/boot", "/mnt/my back"])
+        );
+        let tmp = Mounts::grouped(table, Path::new("/tmp/x"));
+        assert!(tmp.own.is_empty(), "tmpfs shares no device: {:?}", tmp.own);
+    }
+
+    #[test]
+    fn a_mount_of_the_folder_s_own_device_is_counted_in_it() {
+        let d = tempfile::tempdir().unwrap();
+        let r = d.path();
+        fs::create_dir_all(r.join("home/me")).unwrap();
+        fs::write(r.join("home/me/f"), vec![1u8; 9000]).unwrap();
+        let t = scan_with(
+            r,
+            Mounts {
+                other: HashSet::new(),
+                own: [(r.join("home"), true)].into(),
+            },
+            no_subvolumes,
+        );
+        let home = named(&t, "home");
+        assert_eq!(t.node(home).kind, Kind::Dir);
+        assert_eq!(t.node(home).files, 1);
+        assert!(t.node(home).size >= blocks(&r.join("home/me/f")));
+    }
+
+    #[test]
+    fn a_bind_mount_of_a_folder_on_the_drive_is_another_drive() {
+        let d = tempfile::tempdir().unwrap();
+        let r = d.path();
+        fs::create_dir_all(r.join("var/www")).unwrap();
+        fs::create_dir_all(r.join("srv/www")).unwrap();
+        fs::write(r.join("srv/www/f"), vec![1u8; 9000]).unwrap();
+        let t = scan_with(
+            r,
+            Mounts {
+                other: HashSet::new(),
+                own: [(r.join("srv/www"), false)].into(),
+            },
+            no_subvolumes,
+        );
+        let www = named(&t, "srv/www");
+        assert_eq!(t.node(www).kind, Kind::Mount);
+        assert_eq!(t.node(ROOT).files, 0);
+    }
+
+    #[test]
+    fn a_writable_subvolume_is_counted_and_a_snapshot_or_a_closed_one_is_another_drive() {
+        fn probe(p: &Path) -> std::io::Result<Option<Subvolume>> {
+            let read_only = match p.file_name().and_then(|n| n.to_str()) {
+                Some("home") => false,
+                Some("snapshot") => true,
+                Some("closed") => return Err(std::io::ErrorKind::PermissionDenied.into()),
+                _ => return Ok(None),
+            };
+            Ok(Some(Subvolume {
+                fsid: [7; 16],
+                read_only,
+            }))
+        }
+        let d = tempfile::tempdir().unwrap();
+        let r = d.path();
+        for sub in ["home", "snapshot", "closed"] {
+            fs::create_dir(r.join(sub)).unwrap();
+            fs::write(r.join(sub).join("f"), vec![1u8; 9000]).unwrap();
+        }
+        let own = ["home", "snapshot", "closed"].map(|s| (r.join(s), false));
+        let t = scan_with(
+            r,
+            Mounts {
+                other: HashSet::new(),
+                own: own.into(),
+            },
+            probe,
+        );
+        assert_eq!(t.node(named(&t, "home")).kind, Kind::Dir);
+        assert_eq!(t.node(named(&t, "snapshot")).kind, Kind::Mount);
+        assert_eq!(t.node(named(&t, "closed")).kind, Kind::Mount);
+        assert_eq!(t.node(ROOT).files, 1);
+    }
+
+    #[test]
     fn entries_sort_by_size_files_or_name_with_ties_by_name() {
         let d = tempfile::tempdir().unwrap();
         let r = d.path();
@@ -536,7 +797,13 @@ mod tests {
         for i in 0..50 {
             fs::create_dir_all(d.path().join(format!("{i}/x/y"))).unwrap();
         }
-        let s = Scan::start_with(d.path(), 2, HashSet::new(), Box::new(|| {}));
+        let s = Scan::start_with(
+            d.path(),
+            2,
+            Mounts::default(),
+            no_subvolumes,
+            Box::new(|| {}),
+        );
         let work = Arc::downgrade(&s.work);
         drop(s);
         let until = Instant::now() + Duration::from_secs(5);
