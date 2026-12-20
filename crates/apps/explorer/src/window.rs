@@ -44,6 +44,7 @@ use reprisekit::classic::widgets::FIELD_PAD;
 use reprisekit::controls::droplist;
 use reprisekit::controls::hosted::Chain;
 use reprisekit::controls::metrics::ControlMetrics;
+use reprisekit::controls::tabstrip::{self, TabStrip};
 use reprisekit::icontheme::IconCache;
 use reprisekit::look::Paint;
 use reprisekit::raster::{Canvas, Rect};
@@ -792,8 +793,8 @@ fn access_shell(ex: &Explorer, tree: &mut Tree, ctx: &Ctx, sl: &ShellLayout) {
     tree.set_focus(focus);
 }
 
-/// A reader's ScrollIntoView, or Focus on a row out of view: the view's entry or the Folders
-/// tree's row at `act`'s list scrolls in. True when one moved.
+/// A reader's ScrollIntoView, or Focus on a row out of view: the view's entry, the Folders
+/// tree's row or the tab at `act`'s list scrolls in. True when one moved.
 pub fn reader(ex: &mut Explorer, act: repriseapp::Reader, ctx: &Ctx) -> bool {
     let repriseapp::Reader::Reveal {
         at: (x, y), row, ..
@@ -805,6 +806,11 @@ pub fn reader(ex: &mut Explorer, act: repriseapp::Reader, ctx: &Ctx) -> bool {
     if lay.view.contains(x, y) {
         let sl = ex.view_layout(lay.view, ctx);
         return shellview::reveal(&mut ex.sv, row, &sl);
+    }
+    if let Some(area) = lay.tabs.filter(|r| r.contains(x, y)) {
+        let (px, u) = (ctx.theme.fonts.size_px, ctx.theme.text);
+        let at = |s: &TabStrip| tabstrip::doc_layout(&ctx.text, px, s, area, u);
+        return ex.tabs.strip.reveal(row, at);
     }
     match lay.tree.filter(|r| r.contains(x, y)) {
         Some(r) => {

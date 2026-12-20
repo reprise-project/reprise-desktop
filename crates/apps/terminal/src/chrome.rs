@@ -455,6 +455,19 @@ impl Terminal {
         Some(press)
     }
 
+    /// A reader's reveal of tab `row` of the strip at (`x`, `y`): it scrolls the tab into view.
+    /// True when the strip moved.
+    pub(crate) fn reveal_tab(&mut self, x: i32, y: i32, row: usize, ctx: &Ctx) -> bool {
+        let caption = self.w.caption;
+        if caption || !self.chrome_layout(ctx).strip.area.contains(x, y) {
+            return false;
+        }
+        let bar = &self.w.chrome.bar;
+        let moved = (self.w.tabs.strip).reveal(row, |s| layout(bar, s, caption, ctx).strip);
+        self.w.chrome.dirty |= moved;
+        moved
+    }
+
     pub(crate) fn chrome_changed(&mut self) -> Reply {
         self.w.chrome.dirty = true;
         Reply::redraw()
