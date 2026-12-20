@@ -168,7 +168,10 @@ impl Viewer {
             (title::VIEW, row::ZOOM_IN) => self.zoom_step(true, None, ctx),
             (title::VIEW, row::ZOOM_OUT) => self.zoom_step(false, None, ctx),
             (title::VIEW, row::ACTUAL) => self.set_zoom(Zoom::Ratio(1.0), None),
-            (title::VIEW, row::FIT_PAGE) => self.set_zoom(Zoom::Page, None),
+            (title::VIEW, row::FIT_PAGE) => {
+                self.set_zoom(Zoom::Page, None);
+                self.go_to(self.current, ctx);
+            }
             (title::VIEW, row::FIT_WIDTH) => self.set_zoom(Zoom::Width, None),
             (title::VIEW, row::STATUS_BAR) => self.status_bar = !self.status_bar,
             (title::HELP, row::ABOUT) => {
