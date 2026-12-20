@@ -1182,8 +1182,10 @@ mod tests {
         let dir = scratch("stop");
         let sock = dir.join("agent-helper.socket");
         let listener = std::os::unix::net::UnixListener::bind(&sock).unwrap();
+        let (accepted_tx, accepted) = mpsc::channel();
         let server = std::thread::spawn(move || {
             let (conn, _) = listener.accept().unwrap();
+            let _ = accepted_tx.send(());
             let mut r = BufReader::new(conn);
             let mut rest = Vec::new();
             // Returns once the agent hangs up.
@@ -1201,8 +1203,9 @@ mod tests {
             Box::new(|| {}),
         )
         .expect("the thread starts");
-        // Let the thread connect and block in its read, then drop.
-        std::thread::sleep(Duration::from_millis(100));
+        accepted
+            .recv_timeout(Duration::from_secs(5))
+            .expect("the thread connects");
         drop(session);
         assert_eq!(
             rx.recv_timeout(Duration::from_secs(5)),
@@ -1703,6 +1706,11 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 
+    /// A spawned helper's deadline its own replies cannot miss.
+    const HELPER_WAIT: Duration = Duration::from_secs(2);
+    /// A wait on the user or the reader longer than [`HELPER_WAIT`].
+    const PAST_HELPER_WAIT: Duration = Duration::from_millis(2400);
+
     /// The deadline is for the helper, not the user: a slow typist past
     /// it still gets the password through.
     #[test]
@@ -1722,14 +1730,14 @@ mod tests {
         };
         let mut reports = Vec::new();
         let mut slow = || {
-            std::thread::sleep(Duration::from_millis(400));
+            std::thread::sleep(PAST_HELPER_WAIT);
             Some(Zeroizing::new("hunter2".to_string()))
         };
         converse_child(
             child,
             "bob",
             &mut slow,
-            Duration::from_millis(200),
+            HELPER_WAIT,
             &Stop::default(),
             &mut |r| reports.push(r),
         );
@@ -1752,12 +1760,12 @@ mod tests {
         use std::os::unix::fs::PermissionsExt;
         let dir = scratch("finger");
         let helper = dir.join("helper");
-        std::fs::write(
-            &helper,
+        let script = format!(
             "#!/bin/sh\nread c\necho 'PAM_TEXT_INFO Place your finger on the reader'\n\
-             sleep 0.6\necho SUCCESS\n",
-        )
-        .unwrap();
+             sleep {}\necho SUCCESS\n",
+            PAST_HELPER_WAIT.as_secs_f64()
+        );
+        std::fs::write(&helper, script).unwrap();
         std::fs::set_permissions(&helper, std::fs::Permissions::from_mode(0o755)).unwrap();
         let Transport::Child(child) = spawn_helper(&dir, &helper, "bob", "c-9").unwrap() else {
             panic!("expected the spawned helper");
@@ -1767,7 +1775,7 @@ mod tests {
             child,
             "bob",
             &mut || None,
-            Duration::from_millis(200),
+            HELPER_WAIT,
             &Stop::default(),
             &mut |r| reports.push(r),
         );
