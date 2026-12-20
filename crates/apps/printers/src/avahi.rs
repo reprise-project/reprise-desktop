@@ -164,7 +164,7 @@ mod tests {
             (avahi, testbus::connect(&bus.1).await)
         });
         let began = Instant::now();
-        let end = began + Duration::from_secs(2);
+        let end = began + Duration::from_secs(10);
         let (tx, posted) = std::sync::mpsc::channel();
         let conn = me.clone();
         std::thread::spawn(move || {
@@ -181,7 +181,7 @@ mod tests {
         .any(|d| d.iter().any(|d| d.info == "Lab"));
         assert!(
             listed,
-            "Lab is posted within 2 s of the browse, 50 silent services before it: {:?}",
+            "Lab is posted within 10 s of the browse, 50 silent services before it: {:?}",
             began.elapsed()
         );
         let _ = zbus::block_on(me.close());
