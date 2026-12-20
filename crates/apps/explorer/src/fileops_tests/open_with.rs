@@ -728,3 +728,28 @@ fn each_playlist_has_a_name_of_its_own_and_only_the_newest_four_stay() {
     kept.sort();
     assert_eq!(left, kept, "the two oldest lists are gone");
 }
+
+#[test]
+fn a_list_written_after_the_clock_stepped_back_stays_and_the_old_single_list_goes() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let later: Vec<PathBuf> = (0..4)
+        .map(|i| {
+            dir.path()
+                .join(format!("reprise-play-all-9{i:018}-1-{i}.m3u8"))
+        })
+        .collect();
+    let single = dir.path().join("reprise-play-all.m3u8");
+    for list in later.iter().chain([&single]) {
+        std::fs::write(list, "#EXTM3U\n").expect("write");
+    }
+    let song = PathBuf::from("/m/a.ogg");
+    let new = crate::fileops::write_playlist(dir.path(), &[song]).expect("written");
+    let mut left: Vec<PathBuf> = (std::fs::read_dir(dir.path()).expect("list"))
+        .map(|e| e.expect("entry").path())
+        .collect();
+    left.sort();
+    let mut kept = later[1..].to_vec();
+    kept.push(new);
+    kept.sort();
+    assert_eq!(left, kept, "the new list and the three newest stay");
+}
