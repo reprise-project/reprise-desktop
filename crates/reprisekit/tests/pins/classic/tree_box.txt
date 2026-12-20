@@ -1,0 +1,64 @@
+Ayu Dark @1 752e6995212ab6ec
+Ayu Dark @2 a66ebcd24097421c
+Brick @1 1e63c6b951051d78
+Brick @2 d31bf75246ab746c
+Catppuccin Mocha @1 fe583fd56a270520
+Catppuccin Mocha @2 fce1c9851505c9dc
+Desert @1 2036256a97dc0d98
+Desert @2 5fa6af1f6283516c
+Dracula @1 1c93e48cec13f518
+Dracula @2 e4710c9b2f170a2c
+Eggplant @1 5ec93edac2f88ad0
+Eggplant @2 8a0db312207431ec
+GitHub Dark @1 8e17b544bcdd11b0
+GitHub Dark @2 3f24c9e5f0f7d91c
+Gruvbox Dark @1 99c5dcd5c9b4b728
+Gruvbox Dark @2 35551371d14500ec
+High Contrast #1 @1 d697948df93fd830
+High Contrast #1 @2 a0a2c428749fed2c
+High Contrast #2 @1 3e6b3543e3242130
+High Contrast #2 @2 9815cb4d7d475c4c
+High Contrast Black @1 d697948df93fd830
+High Contrast Black @2 a0a2c428749fed2c
+High Contrast White @1 343d88ebd6145e10
+High Contrast White @2 5b2b388e94be2d6c
+Lilac @1 305cc29ae68d4b38
+Lilac @2 4e854d65f4731b6c
+Maple @1 a19918a5a008d310
+Maple @2 514bbc9d48ce5aec
+Marine @1 0b059f4d8205d9b0
+Marine @2 d520c40efd18ca0c
+Monokai @1 d0d61730d1653c00
+Monokai @2 86feeb1954e772dc
+Night Owl @1 72da4b346210b338
+Night Owl @2 d0bfc9d766031e0c
+Nord @1 01e45f1fb4a9341c
+Nord @2 ded85a8dec8378bc
+One Dark @1 99d8621f8df5d3d4
+One Dark @2 5ce70b747d143bcc
+Plum @1 8520461f2a95a610
+Plum @2 22c6fb170b89190c
+Pumpkin @1 59435a420e9c2fb0
+Pumpkin @2 0f870b60338d716c
+Rainy Day @1 c3c65afcb72c6c78
+Rainy Day @2 14613aabab980e6c
+Red, White, and Blue @1 952528dbe1a40c10
+Red, White, and Blue @2 7be7fe7779f9c16c
+Rose @1 7e4e129f35c2df28
+Rose @2 cb8860d51c2990ec
+Slate @1 cd98df519e8df568
+Slate @2 f20112b39b2e8e6c
+Spruce @1 97c58fc0a3c8d110
+Spruce @2 102f52417cc0a36c
+Storm @1 952528dbe1a40c10
+Storm @2 7be7fe7779f9c16c
+Teal @1 952528dbe1a40c10
+Teal @2 7be7fe7779f9c16c
+Tokyo Night @1 d1a117d2b443e0dc
+Tokyo Night @2 b3e84b60ef729edc
+Wheat @1 443c52d3c2684a10
+Wheat @2 dda8921ade15236c
+Reprise Classic @1 952528dbe1a40c10
+Reprise Classic @2 7be7fe7779f9c16c
+Reprise Standard @1 952528dbe1a40c10
+Reprise Standard @2 7be7fe7779f9c16c
