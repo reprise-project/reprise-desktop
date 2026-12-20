@@ -647,3 +647,69 @@ fn restore_defaults_names_each_setting_as_the_page_labels_it() {
          Documents\n    Computer\n    Home"
     );
 }
+
+/// A picture of the user's in the list gets a row icon made from its thumbnail once its row is in
+/// view on the open Background page: a green picture shows a green square where the picture icon
+/// was. Nothing is asked while another page is open or the row is scrolled away.
+#[test]
+fn a_users_picture_in_view_shows_its_thumbnail() {
+    let dir = tmp("picture-thumbs");
+    let green = dir.join("green.png");
+    let rgba: Vec<u8> = [0u8, 200, 0, 255].repeat(40 * 20);
+    let thumb = reprisefs::thumbnails::Rgba {
+        width: 40,
+        height: 20,
+        pixels: &rgba,
+    };
+    std::fs::write(&green, reprisefs::thumbnails::encode(&thumb, &[]).unwrap()).unwrap();
+    let mut a = app("picture-thumbs-app");
+    let mut ctx = test_ctx();
+    a.want.thumbnail_cache = false;
+    a.waker = Some(repriseapp::Waker::noop());
+    a.wallpapers = vec![green.clone()];
+    a.load_wallpaper_icons(&mut ctx);
+    a.open_page(Page::Mouse, None);
+    a.ask_picture_thumbs(&ctx);
+    assert!(a.picture_thumbs.is_none(), "Background is closed");
+    a.open_page(Page::Background, None);
+    let row = 1 + a.listed_builtins.len();
+    let list = |a: &mut SettingsApp| match a.sheet.pages[Page::Background.index()]
+        .item_mut(backgroundpage::WALLPAPER)
+        .map(|i| &mut i.control)
+    {
+        Some(form::Control::ListBox { list, icons }) => (list.clone(), icons[row].clone()),
+        _ => panic!("the picture list"),
+    };
+    let scroll = |a: &mut SettingsApp, top: usize| {
+        if let Some(form::Control::ListBox { list, .. }) = a.sheet.pages[Page::Background.index()]
+            .item_mut(backgroundpage::WALLPAPER)
+            .map(|i| &mut i.control)
+        {
+            list.top = top;
+        }
+    };
+    scroll(&mut a, 0);
+    a.ask_picture_thumbs(&ctx);
+    assert!(
+        a.picture_thumbs.is_none(),
+        "the picture's row is out of view"
+    );
+    scroll(&mut a, row);
+    a.ask_picture_thumbs(&ctx);
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    while !a.picture_icons.contains_key(&green) {
+        assert!(std::time::Instant::now() < until, "no thumbnail came");
+        a.wake();
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    let shown = list(&mut a).1.expect("a row icon");
+    let px = crate::menuhost::list_icon_px(&ctx) as u32;
+    assert_eq!((shown.width, shown.height), (px, px));
+    assert!(
+        shown.pixels.iter().all(|&p| p == 0xFF00_C800),
+        "the picture's green fills the square"
+    );
+    a.wallpapers.clear();
+    a.fill_wallpapers();
+    assert!(a.picture_icons.is_empty(), "a picture gone from the list");
+}

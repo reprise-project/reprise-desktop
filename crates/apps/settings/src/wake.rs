@@ -121,6 +121,7 @@ impl SettingsApp {
                 changed = true;
             }
         }
+        changed |= self.take_picture_thumbs();
         if let Some(rx) = &self.reading_permissions {
             let found = match take(rx) {
                 Ok(found) => found,
