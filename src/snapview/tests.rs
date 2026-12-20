@@ -1472,6 +1472,8 @@ fn super_shift_arrow_round_trips_put_a_window_too_tall_for_the_other_output_back
     let tall = h.add_output("TEST-2", 1440, 900, Some((1536, 0)));
     h.dispatch();
     let mut c = h.connect();
+    // Opened on TEST-2, where it fits.
+    h.pointer_to(2200.0, 400.0);
     let w = h.map_toplevel(&mut c, "test.app", 944, 850).id;
     h.state.move_to(w, 2005, 196);
     h.roundtrip(&mut c);
@@ -2030,6 +2032,8 @@ fn a_window_dropped_on_a_smaller_output_it_does_not_fit_fills_its_work_area() {
     h.add_output("TEST-2", 2048, 1536, Some((1024, 0)));
     h.dispatch();
     let mut c = h.connect();
+    // Opened on TEST-2, where it fits.
+    h.pointer_to(2000.0, 700.0);
     let w = h.map_toplevel(&mut c, "test.app", 1500, 1000).id;
     h.state.move_to(w, 1100, 100);
     h.roundtrip(&mut c);

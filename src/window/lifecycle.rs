@@ -435,6 +435,13 @@ impl State {
             return;
         };
         let m = self.config.theme.metrics.clone();
+        // A first frame past the work area that no rule sized or maximizes is asked to fit the
+        // area, and placed at the size it is asked for.
+        let sized = want.as_ref().is_some_and(|x| x.size.is_some()) || rescaled.is_some();
+        let cut = (last.is_none() && !sized && !self.maps_filling(w, want.as_ref()))
+            .then(|| self.first_fit(w, total, area))
+            .flatten();
+        let total = cut.map_or(total, |(_, frame)| frame);
         // The wanted frame size, so a window that maps maximized keeps it to restore to.
         let mut size = None;
         // A remap keeps its size, and goes back where the window was while that is on an output,
@@ -593,6 +600,9 @@ impl State {
             && let Some(chrome) = self.win(w).map(Window::chrome)
         {
             let (cw, ch) = FrameGeometry::client_size_for_total(&m, fw, fh, false, chrome);
+            self.request_size(w, cw, ch);
+        }
+        if let Some(((cw, ch), _)) = cut {
             self.request_size(w, cw, ch);
         }
         // A dialog whose owner is on another desktop, minimized or a hidden tab, or a window on a
@@ -929,6 +939,50 @@ impl State {
             self.departed(d, heir);
         }
         self.redraw_taskbars();
+    }
+
+    /// The client size xdg toplevel `w`, mapping with frame `total` larger than `area` (the
+    /// configure bounds it may pass over), is asked down to within its limits, and the frame it
+    /// is placed at: the ask's, held to the minimum the client declared. None when it fits, is
+    /// maximized, full screen, fixed or X11 (which keeps the size and hints it set itself), or
+    /// its limits keep its size.
+    fn first_fit(
+        &self,
+        w: WindowId,
+        total: (i32, i32),
+        area: Rect,
+    ) -> Option<((i32, i32), (i32, i32))> {
+        let win = (self.win(w))
+            .filter(|x| x.xdg().is_some() && !x.maximized && !x.fullscreen && x.is_resizable())?;
+        let fit = fit_size(total, area);
+        if fit == total {
+            return None;
+        }
+        let m = &self.config.theme.metrics;
+        let chrome = win.chrome();
+        let client = FrameGeometry::client_size_for_total(m, fit.0, fit.1, false, chrome);
+        let most = super::area_client(m, area, chrome);
+        let client = crate::snap::commit_size(client, win.limits_within(most));
+        let held = crate::snap::commit_size(client, win.size_limits());
+        let frame = (
+            total.0 - win.client_w + held.0,
+            total.1 - win.client_h + held.1,
+        );
+        (client != (win.client_w, win.client_h)).then_some((client, frame))
+    }
+
+    /// Whether `w` maps maximized or full screen: `want`'s state, else the client's pre-map ask.
+    fn maps_filling(&self, w: WindowId, want: Option<&Want>) -> bool {
+        if let Some(s) = want.and_then(|x| x.state) {
+            return matches!(s, WindowState::Maximized | WindowState::Fullscreen);
+        }
+        self.win(w).is_some_and(|x| match &x.kind {
+            Kind::Xdg(t) => t.with_pending_state(|s| {
+                s.states.contains(xdg_toplevel::State::Maximized)
+                    || s.states.contains(xdg_toplevel::State::Fullscreen)
+            }),
+            Kind::X11(x) => x.is_maximized() || x.is_fullscreen(),
+        })
     }
 
     /// How `w` leaves now: its frame, whether it has the keyboard, and the user's turns.
