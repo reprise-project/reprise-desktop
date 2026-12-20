@@ -737,7 +737,7 @@ mod tests {
             let (tx, rx) = async_channel::unbounded();
             let _pump = pump(&conn, tx.clone()).await;
             let drive = async {
-                pause(300).await;
+                until("the first read", || reads.load(Ordering::Relaxed) == 1).await;
                 for i in 0..50_i16 {
                     changed(&bluez, DEVICE, DEVICE_IFACE, "RSSI", Variant::from(-40 - i)).await;
                     changed(
@@ -773,6 +773,10 @@ mod tests {
                     .await;
                 }
                 pause(500).await;
+                until("the read after the device connects", || {
+                    reads.load(Ordering::Relaxed) >= 2
+                })
+                .await;
                 tx.send(Wake::Quit).await.unwrap();
                 quiet
             };
@@ -992,7 +996,11 @@ mod tests {
         let (calls_tx, calls) = std::sync::mpsc::channel();
         let (poster, posted) = Poster::channel(repriseapp::Waker::noop());
         const OTHER: &str = "/org/bluez/hci0/dev_BB";
-        zbus::block_on(async {
+        let paired_of = |m: BzMsg| match m {
+            BzMsg::Paired { device, .. } => Some(device),
+            _ => None,
+        };
+        let (mut seen, mut paired) = zbus::block_on(async {
             let bluez = connect(&bus.1).await;
             let server = bluez.object_server();
             let adapter = FakeAdapter {
@@ -1025,23 +1033,29 @@ mod tests {
             connecting.await.expect("Connect called");
             cmds_tx.send(Cmd::CancelPair(DEVICE.into())).await.unwrap();
             cmds_tx.send(Cmd::Pair(OTHER.into())).await.unwrap();
-            pause(500).await;
+            let (mut seen, mut paired) = (Vec::new(), Vec::new());
+            let settled = rt.timeout(Duration::from_secs(5), async {
+                while seen.len() < 2 || paired.is_empty() {
+                    seen.extend(calls.try_iter());
+                    paired.extend(
+                        std::iter::from_fn(|| posted.try_recv().ok()).filter_map(paired_of),
+                    );
+                    pause(20).await;
+                }
+            });
+            settled.await.expect("the removal and the other pairing");
             let other = server.interface::<_, FakeDevice>(OTHER).await.unwrap();
             assert!(other.get().await.trusted, "the paired device is trusted");
+            (seen, paired)
         });
-        let mut seen: Vec<String> = calls.try_iter().collect();
+        seen.extend(calls.try_iter());
         seen.sort();
         assert_eq!(
             seen,
             [format!("Connect {OTHER}"), format!("RemoveDevice {DEVICE}")],
             "the cancelled device goes and the other stays"
         );
-        let paired: Vec<String> = std::iter::from_fn(|| posted.try_recv().ok())
-            .filter_map(|m| match m {
-                BzMsg::Paired { device, .. } => Some(device),
-                _ => None,
-            })
-            .collect();
+        paired.extend(std::iter::from_fn(|| posted.try_recv().ok()).filter_map(paired_of));
         assert_eq!(
             paired,
             [OTHER],
@@ -1056,7 +1070,7 @@ mod tests {
         };
         let (calls_tx, calls) = std::sync::mpsc::channel();
         let (poster, posted) = Poster::channel(repriseapp::Waker::noop());
-        zbus::block_on(async {
+        let mut seen = zbus::block_on(async {
             let bluez = connect(&bus.1).await;
             let adapter = FakeAdapter {
                 calls: calls_tx.clone(),
@@ -1084,9 +1098,17 @@ mod tests {
             });
             reported.await.expect("Paired reported");
             cmds_tx.send(Cmd::CancelPair(DEVICE.into())).await.unwrap();
-            pause(500).await;
+            let mut seen = Vec::new();
+            let removed = rt.timeout(Duration::from_secs(5), async {
+                while seen.len() < 2 {
+                    seen.extend(calls.try_iter());
+                    pause(20).await;
+                }
+            });
+            removed.await.expect("the device is removed");
+            seen
         });
-        let seen: Vec<String> = calls.try_iter().collect();
+        seen.extend(calls.try_iter());
         assert_eq!(
             seen,
             [
