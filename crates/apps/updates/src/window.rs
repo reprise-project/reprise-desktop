@@ -377,7 +377,7 @@ impl Window {
             .and_then(|k| self.rows.iter().position(|u| u.key() == k))
             .or((!self.rows.is_empty()).then_some(0));
         let lay = listview::layout(&self.list, self.list_rect(), cm);
-        self.list.top = self.list.top.min(self.list.slots().saturating_sub(1));
+        self.list.clamp_top(self.list.slots().saturating_sub(1));
         self.list.select(at, &lay);
     }
 
@@ -503,6 +503,18 @@ impl Window {
         let list = self.list_rect();
         self.list
             .shape(&listview::layout(&self.list, list, cm), x, y)
+    }
+
+    /// The pointer moved to (`x`, `y`): a cut cell under it tips its whole text. Whether to draw
+    /// again.
+    pub fn list_rest(&mut self, x: i32, y: i32, text: &TextRenderer, theme: &Theme) -> bool {
+        let lay = listview::layout(&self.list, self.list_rect(), &theme.controls());
+        self.list.rest_at(&lay, x, y, text, theme.fonts.size_px)
+    }
+
+    /// The pointer left the window: the cut cell it rested on tips again when it comes back.
+    pub fn list_leave(&mut self) {
+        self.list.tip = None;
     }
 
     /// A key, if the list takes it.

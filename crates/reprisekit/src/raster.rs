@@ -25,6 +25,13 @@ pub struct ReportedTip {
     pub at: (i32, i32),
 }
 
+/// A tip for the host to show now, or once the pointer has rested on what offered it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Pending {
+    Reported(ReportedTip),
+    Offered(ReportedTip),
+}
+
 /// A canvas has a logical size, which drawing calls measure in, and a
 /// scale: each logical pixel is `scale` x `scale` device pixels of
 /// `pixels`.
@@ -42,8 +49,9 @@ pub struct Canvas {
     /// Boxed like `spot`: canvases are held by value and rarely carry either.
     preedit: Option<Box<Preedit>>,
     spot: Option<Box<TextSpot>>,
-    /// A form's label tip waiting for the host to draw it over everything ([`Canvas::report_tip`]).
-    tip: Option<Box<ReportedTip>>,
+    /// A tip waiting for the host to draw it over everything ([`Canvas::report_tip`],
+    /// [`Canvas::offer_tip`]).
+    tip: Option<Box<Pending>>,
     /// Rows at the top drawn clear for the frame's glass ([`Canvas::report_glass_top`]).
     glass_top: i32,
     /// What the frame changed ([`Canvas::report_damage`]); `None` is the whole canvas.
@@ -298,11 +306,35 @@ impl Canvas {
     /// A form reports the tip of the ellipsized label the pointer rests on; the host draws it
     /// last, over the form's popups ([`crate::controls::form::draw_tip`]).
     pub fn report_tip(&mut self, tip: ReportedTip) {
-        self.tip = Some(Box::new(tip));
+        self.tip = Some(Box::new(Pending::Reported(tip)));
     }
 
     pub fn take_tip(&mut self) -> Option<ReportedTip> {
-        self.tip.take().map(|t| *t)
+        match self.tip.take().map(|t| *t) {
+            Some(Pending::Reported(tip)) => Some(tip),
+            offer => {
+                self.tip = offer.map(Box::new);
+                None
+            }
+        }
+    }
+
+    /// A list view offers the whole text of the cut cell the pointer is on; the host shows it as
+    /// a reported tip once the pointer has rested there. A reported tip wins over it.
+    pub fn offer_tip(&mut self, tip: ReportedTip) {
+        if self.tip.is_none() {
+            self.tip = Some(Box::new(Pending::Offered(tip)));
+        }
+    }
+
+    pub fn take_offer(&mut self) -> Option<ReportedTip> {
+        match self.tip.take().map(|t| *t) {
+            Some(Pending::Offered(tip)) => Some(tip),
+            report => {
+                self.tip = report.map(Box::new);
+                None
+            }
+        }
     }
 
     /// The top `rows` of a window's canvas are drawn clear for the frame's glass to show

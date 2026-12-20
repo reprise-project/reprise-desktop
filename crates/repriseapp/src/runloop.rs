@@ -74,7 +74,7 @@ impl Host {
         }
     }
 
-    /// One blink: the caret flips and the keyboard's window (else the pointer's) hears it. A
+    /// One blink: the caret flips and [`blink_target`] hears it. A
     /// window that was clean redraws at once as a blink-only frame, whose damage is the caret.
     fn blink(&mut self) -> TimeoutAction {
         if !self.slots.iter().any(|s| s.blinks(self.focus)) {
@@ -82,9 +82,10 @@ impl Host {
             return TimeoutAction::Drop;
         }
         self.ctx.caret_on = !self.ctx.caret_on;
-        let target = blink_target(self.focus, self.pointer_in)
-            .and_then(|win| self.slots.iter().find(|s| s.id == win))
-            .filter(|s| s.blinks(self.focus))
+        let slot = |win| self.slots.iter().find(|s| s.id == win);
+        let blinks = |win| slot(win).is_some_and(|s| s.blinks(self.focus));
+        let target = blink_target(self.focus, self.pointer_in, blinks)
+            .and_then(slot)
             .map(|s| (s.id, !s.dirty && !s.frame_pending && s.configured));
         if let Some((win, clean)) = target {
             let quiet = clean && self.menu_popups.is_none();

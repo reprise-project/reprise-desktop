@@ -37,6 +37,7 @@ pub use field::{FieldLanding, FocusedEdit};
 pub use item::{Indent, Item, Screen};
 pub use keys::{Key, ctrl_key, flat_key, shove_dir, special_key};
 use tip::LabelTip;
+pub use tip::OfferedTip;
 
 mod access_tree;
 mod complete;

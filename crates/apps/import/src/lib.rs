@@ -159,10 +159,14 @@ impl App for ImportApp {
             Event::Pointer(PointerInput::Motion { x, y }) => Some((x, y)),
             _ => None,
         };
+        if let (Event::Pointer(PointerInput::Leave), Some(s)) = (&ev, self.sheet.as_mut()) {
+            s.list.tip = None;
+        }
         let mut reply = self.dispatch(ev, ctx);
         if let Some((x, y)) = motion {
             let shape = self.sheet(ctx).list_shape(x, y, &ctx.forms());
             reply.pointer = reply.pointer.or(shape);
+            reply.redraw |= self.sheet(ctx).list_rest(x, y, &ctx.text, &ctx.forms());
         }
         let size = Sheet::size(ctx.forms().text);
         reply.ask_size(&mut self.asked, size);

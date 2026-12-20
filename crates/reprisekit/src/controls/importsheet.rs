@@ -391,6 +391,14 @@ impl Sheet {
         self.list.shape(&lay, x, y)
     }
 
+    /// The pointer moved to (`x`, `y`): a cut cell under it tips its whole text. Whether to draw
+    /// again.
+    pub fn list_rest(&mut self, x: i32, y: i32, text: &TextRenderer, forms: &Theme) -> bool {
+        let cm = forms.controls();
+        let lay = listview::layout(&self.list, self.list_rect(&cm), &cm);
+        self.list.rest_at(&lay, x, y, text, forms.fonts.size_px)
+    }
+
     /// A key, if the list takes it: Tab moves between the list and the form, and in the list the
     /// arrows move the selection, Space flips its check and Esc ends a divider drag.
     pub fn list_key(

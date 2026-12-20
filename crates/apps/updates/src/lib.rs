@@ -515,9 +515,14 @@ impl App for UpdatesApp {
             Event::Pointer(PointerInput::Motion { x, y }) => Some((x, y)),
             _ => None,
         };
+        let left = matches!(ev, Event::Pointer(PointerInput::Leave));
         let mut reply = self.dispatch(win, ev, ctx);
         if let Some((x, y)) = motion {
             reply.pointer = self.window.list_shape(x, y, &ctx.theme.controls());
+            reply.redraw |= self.window.list_rest(x, y, &ctx.text, &ctx.theme);
+        }
+        if left {
+            self.window.list_leave();
         }
         let size = self.units.size(window::CLIENT);
         reply.ask_size(&mut self.asked, size);

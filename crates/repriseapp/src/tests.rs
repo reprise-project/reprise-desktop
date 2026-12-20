@@ -2047,12 +2047,18 @@ fn a_run_of_missing_shm_buffers_is_logged_once_and_told_once() {
 
 #[test]
 fn the_blink_goes_to_the_keyboard_then_the_pointer_then_nowhere() {
+    let find = WinId::named("find");
+    let all = |_| true;
+    assert_eq!(blink_target(Some(find), Some(MAIN), all), Some(find));
+    assert_eq!(blink_target(None, Some(MAIN), all), Some(MAIN));
+    assert_eq!(blink_target(None, None, all), None);
+    let main_only = |w| w == MAIN;
     assert_eq!(
-        blink_target(Some(WinId::named("find")), Some(MAIN)),
-        Some(WinId::named("find"))
+        blink_target(Some(find), Some(MAIN), main_only),
+        Some(MAIN),
+        "a keyboard window without a caret leaves the blink to the pointer's tip"
     );
-    assert_eq!(blink_target(None, Some(MAIN)), Some(MAIN));
-    assert_eq!(blink_target(None, None), None);
+    assert_eq!(blink_target(Some(MAIN), Some(find), |_| false), None);
 }
 
 #[test]

@@ -380,6 +380,8 @@ pub(super) fn details_listview(sv: &ShellView) -> DetailsView<'_> {
         moving: sv.moving,
         arrow_room: None,
         resizing: None,
+        tip: None,
+        cell_tips: true,
     }
 }
 
@@ -447,6 +449,8 @@ pub(super) fn with_details<T>(
         moving: *moving,
         arrow_room: None,
         resizing: None,
+        tip: None,
+        cell_tips: true,
     };
     let lv_lay = listview::layout(&lv, lay.frame, &lay.controls);
     let out = f(&mut lv, &lv_lay);
