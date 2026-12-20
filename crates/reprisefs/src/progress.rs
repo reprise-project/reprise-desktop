@@ -1191,11 +1191,12 @@ mod tests {
         assert!(ended.load(Ordering::Acquire), "the watch ended the job");
     }
 
-    /// Starts a [`watch`] on `m` with a 200 ms deadline, its thread named for `job`: its `/proc`
-    /// task folder, the job's end flag, and when the watch gave up, if it does.
+    /// Starts a [`watch`] on `m` with a 200 ms deadline of `clock`, its thread named for `job`:
+    /// its `/proc` task folder, the job's end flag, and when the watch gave up, if it does.
     fn watched(
         m: &Arc<Meter>,
         job: &'static str,
+        clock: Clock,
     ) -> (PathBuf, Arc<AtomicBool>, std::sync::mpsc::Receiver<Instant>) {
         let ended = Arc::new(AtomicBool::new(false));
         let (gave_up, given) = std::sync::mpsc::channel();
@@ -1203,7 +1204,7 @@ mod tests {
             m,
             &ended,
             Duration::from_millis(200),
-            Clock::Real,
+            clock,
             job,
             move |_| {
                 let _ = gave_up.send(Instant::now());
@@ -1232,8 +1233,8 @@ mod tests {
     fn a_held_jobs_watch_sleeps_until_the_hold_ends_and_ends_with_the_job() {
         let soon = Duration::from_secs(2);
         let m = Arc::new(Meter::default());
-        let (watch_task, ended, given) = watched(&m, "held");
         m.set_paused(true);
+        let (watch_task, ended, given) = watched(&m, "held", Clock::held());
         let (_, done) = held(&m, |m| m.hold().is_ok());
         let n = switches_while_held(&watch_task);
         assert!(
@@ -1265,8 +1266,8 @@ mod tests {
     #[test]
     fn the_time_a_job_is_held_counts_nothing_towards_its_give_up() {
         let m = Arc::new(Meter::default());
-        let (_, _, given) = watched(&m, "rest");
         m.set_paused(true);
+        let (_, _, given) = watched(&m, "rest", Clock::Real);
         let (_, done) = held(&m, |m| m.hold().is_ok());
         assert!(
             given.recv_timeout(Duration::from_millis(600)).is_err(),

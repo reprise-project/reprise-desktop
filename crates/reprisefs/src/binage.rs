@@ -54,12 +54,12 @@ pub fn purge_in(root: &Path, days: u16, now: i64) -> usize {
 /// answer within `within` (a dead mount) left out.
 pub fn live_roots(bins: &Bins, within: Duration) -> Vec<PathBuf> {
     let b = bins.clone();
-    live_roots_with(bins, within, move |top| b.drive_roots(top))
+    live_roots_with(bins, |_| within, move |top| b.drive_roots(top))
 }
 
 fn live_roots_with(
     bins: &Bins,
-    within: Duration,
+    within: impl Fn(&Path) -> Duration,
     probe: impl Fn(&Path) -> Vec<PathBuf> + Clone + Send + 'static,
 ) -> Vec<PathBuf> {
     let mut out = vec![bins.home.clone()];
@@ -74,7 +74,7 @@ fn live_roots_with(
         if spawned.is_err() {
             continue;
         }
-        match rx.recv_timeout(within) {
+        match rx.recv_timeout(within(top)) {
             Ok(roots) => {
                 for r in roots {
                     if !out.contains(&r) {
@@ -319,7 +319,14 @@ mod tests {
         );
         let (_hold, wait) = mpsc::channel::<()>();
         let wait = std::sync::Arc::new(std::sync::Mutex::new(wait));
-        let roots = live_roots_with(&bins, Duration::from_millis(200), move |top: &Path| {
+        let within = |top: &Path| {
+            if top.ends_with("DEAD") {
+                Duration::from_millis(200)
+            } else {
+                Duration::from_secs(30)
+            }
+        };
+        let roots = live_roots_with(&bins, within, move |top: &Path| {
             if top.ends_with("DEAD") {
                 let _ = lock(&wait).recv();
             }

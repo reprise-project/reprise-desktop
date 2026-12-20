@@ -2526,21 +2526,26 @@ mod tests {
 
     #[test]
     fn a_wait_on_a_held_lock_is_no_stall() {
-        use std::sync::atomic::{AtomicBool, Ordering};
+        use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
         let (_t, zip) = zip_of(&[("a.txt", "a")], &[]);
         let m = meter();
         let ended = Arc::new(AtomicBool::new(false));
         let (gave_up, given) = std::sync::mpsc::channel();
-        crate::progress::watch(
-            &m,
-            &ended,
-            Duration::from_millis(100),
-            crate::progress::Clock::Real,
-            "lockwait",
-            move |_| {
-                let _ = gave_up.send(());
-            },
-        );
+        let (clock, deadline) = (crate::progress::Clock::held(), Duration::from_millis(100));
+        crate::progress::watch(&m, &ended, deadline, clock.clone(), "lockwait", move |_| {
+            let _ = gave_up.send(());
+        });
+        // Each refused try moves the watch's clock a quarter deadline on.
+        let tries = Arc::new(AtomicUsize::new(0));
+        let _hook = hook(&zip, {
+            let tries = tries.clone();
+            move |at| {
+                if matches!(at, Hook::Waiting) {
+                    clock.advance(deadline / 4);
+                    tries.fetch_add(1, Ordering::SeqCst);
+                }
+            }
+        });
         REFUSED
             .lock()
             .unwrap()
@@ -2552,7 +2557,14 @@ mod tests {
                 take_lock(lock, &zip, &m).map(|l| l.is_some())
             }
         });
-        std::thread::sleep(Duration::from_millis(600));
+        let until = Instant::now() + Duration::from_secs(30);
+        while tries.load(Ordering::SeqCst) < 24 {
+            assert!(
+                Instant::now() < until,
+                "the wait goes on past six deadlines"
+            );
+            std::thread::sleep(Duration::from_millis(5));
+        }
         REFUSED.lock().unwrap().retain(|(z, _)| *z != zip);
         let got = waiter.join().unwrap();
         ended.store(true, Ordering::Release);
