@@ -3410,3 +3410,21 @@ fn a_timed_out_balloon_leaves_its_notification_open_and_a_button_on_its_row_runs
     assert_eq!(signals_to(&heard, 1), ["later", "closed 2"]);
     assert!(!crate::notifycenter::is_open(&h.state));
 }
+
+#[test]
+fn a_screenshot_still_leaves_the_balloons_out_and_puts_them_back() {
+    let mut h = crate::harness::Harness::new();
+    h.output("TEST-1", 1024, 768);
+    notice(&mut h.state, Own::Screenshot, "Screenshot saved", "x");
+    let tree = h.state.notify.stack[0].tree;
+    let shown = |s: &State| s.scene.coords(tree).is_some_and(|(_, on)| on);
+    assert!(shown(&h.state), "the balloon is on screen");
+    assert!(
+        !without_balloons(&mut h.state, |s| shown(s)),
+        "the still has no balloon"
+    );
+    assert!(
+        shown(&h.state),
+        "the balloon is back on screen after the still"
+    );
+}

@@ -272,6 +272,15 @@ fn balloon_tree(state: &mut State) -> TreeId {
     tree
 }
 
+/// Run `f` with every balloon and the chip out of the scene, for a screenshot's stills.
+pub fn without_balloons<T>(state: &mut State, f: impl FnOnce(&mut State) -> T) -> T {
+    let layer = state.layers.balloons;
+    state.scene.set_enabled(layer, false);
+    let out = f(state);
+    state.scene.set_enabled(layer, true);
+    out
+}
+
 /// The balloon with the reply row open; at most one has it.
 fn replying(v: &NotifyView) -> Option<usize> {
     v.stack.iter().position(|b| b.reply.is_some())

@@ -12,13 +12,12 @@
 //! click on the cell, cancels it and takes nothing, so two never stack. A lock cancels it too, and
 //! a delay that ends with the desktop locked takes nothing.
 //!
-//! The first three take a still of each output under the area as it shows
-//! now (`snapshot`) and put them together in layout order. The content
-//! is the window's client tree rendered alone, so a window partly covered
-//! or off screen comes out whole. Encoding and writing the file run off
-//! the loop (`fsjobs`); the PNG is offered as `image/png` on the seat's
-//! selection (`State::clip_offer`) once encoded, and a balloon says where
-//! the file went once written.
+//! The first three take a still of each output under the area as it shows now (`snapshot`),
+//! notification balloons left out, and put them together in layout order. The content is the
+//! window's client tree rendered alone, so a window partly covered or off screen comes out whole.
+//! Encoding and writing the file run off the loop (`fsjobs`); the PNG is offered as `image/png` on
+//! the seat's selection (`State::clip_offer`) once encoded, and a balloon says where the file went
+//! once written.
 
 use std::cell::Cell;
 use std::path::PathBuf;
@@ -210,7 +209,7 @@ impl State {
     }
 
     /// A screenshot of `area`, in layout coordinates, as the screens show
-    /// it: what no output covers is clear.
+    /// it, without the notification balloons: what no output covers is clear.
     fn screenshot_area(&mut self, area: Rect) {
         let area = area.intersect(&self.layout_box(None));
         if area.is_empty() {
@@ -223,10 +222,14 @@ impl State {
             .filter(|o| !self.layout_box(Some(o)).intersect(&area).is_empty())
             .cloned()
             .collect();
+        let shown = self.config.debug.overlay_in_captures;
+        let stills: Vec<_> = crate::notifyview::without_balloons(self, |s| {
+            s.without_debug_panels(shown, |s| {
+                outputs.iter().map(|o| s.output_still(o)).collect()
+            })
+        });
         let mut shots = Vec::new();
-        for o in &outputs {
-            let shown = self.config.debug.overlay_in_captures;
-            let still = self.without_debug_panels(shown, |s| s.output_still(o));
+        for (o, still) in outputs.iter().zip(stills) {
             let Some(still) = still else {
                 log::warn!(
                     "screenshot: could not take a still of {}; nothing saved",
