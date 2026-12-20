@@ -1483,7 +1483,7 @@ mod tests {
         assert_eq!(p[1].text, "109 MB");
         let p = status_panels(5, 3, Some(1260), "Computer", None);
         assert_eq!(p[0].text, "3 objects selected");
-        assert_eq!(p[1].text, "1.23 KB");
+        assert_eq!(p[1].text, "1.24 KB");
         let p = status_panels(5, 1, Some(1260), "Computer", None);
         assert_eq!(p[0].text, "1 object selected");
     }
@@ -1527,7 +1527,7 @@ mod tests {
                 names(&["budget.ods", "0.log", "Beach 16.bmp", "clip.mkv"]),
             ),
             [
-                "Size: 2.23 GB",
+                "Size: 2.24 GB",
                 "Folders: admin, Albums, archive, ...",
                 "Files: 0.log, Beach 16.bmp, budget.ods, ...",
             ]
@@ -1558,7 +1558,7 @@ mod tests {
         };
         assert_eq!(
             folder_tip_text(cut, names(&["a"]), Vec::new()),
-            ["Size: at least 2.23 GB", "Folders: a"]
+            ["Size: at least 2.24 GB", "Folders: a"]
         );
     }
 
@@ -1601,13 +1601,13 @@ mod tests {
         let img = item("sample.jpg", false, "JPEG Image", 28_500);
         assert_eq!(
             infotip_lines(&img, Some((800, 600)), true),
-            ["Dimensions: 800 x 600", "Type: JPEG Image", "Size: 27.8 KB"]
+            ["Dimensions: 800 x 600", "Type: JPEG Image", "Size: 27.9 KB"]
         );
         // Before the worker answers, the date takes the dimensions' place.
         let lines = infotip_lines(&img, None, true);
         assert_eq!(lines[0], "Type: JPEG Image");
         assert!(lines[1].starts_with("Date Modified: "));
-        assert_eq!(lines[2], "Size: 27.8 KB");
+        assert_eq!(lines[2], "Size: 27.9 KB");
         let dir = item("Stuff", true, "File Folder", 4096);
         let lines = infotip_lines(&dir, None, true);
         assert_eq!(lines[0], "Type: File Folder");

@@ -514,7 +514,7 @@ pub fn format_kb(bytes: u64) -> String {
     tr!("size-kb", kb = bytes / 1024)
 }
 
-/// Gigabytes to one decimal, cut not rounded, as Explorer's sizes are.
+/// Gigabytes to one decimal, cut not rounded.
 pub fn format_gb(bytes: u64) -> String {
     let tenths = u128::from(bytes) * 10 / (1 << 30);
     tr!("size-gb", gb = tenths as f64 / 10.0)

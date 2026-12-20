@@ -3,7 +3,7 @@
 use crate::apps::{self, AppEntry, MimeDb};
 use crate::mimetree::MimeTree;
 use crate::stillfile::StillKind;
-pub use reprisekit::i18n::short_size;
+pub use reprisekit::i18n::{short_size, short_size_floor};
 use reprisekit::tr;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -1543,12 +1543,24 @@ pub fn default_in_list(text: &str, mime: &str) -> Option<String> {
     list.ids("Default Applications", mime).first().cloned()
 }
 
-/// The size text: "0 bytes" under a kilobyte, else three significant digits of KB / MB / GB, cut not rounded, then the byte count: "1.23 KB (1,260 bytes)".
+/// The size text: "0 bytes" under a kilobyte, else three significant digits of KB / MB / GB, rounded up, then the byte count: "1.24 KB (1,260 bytes)".
 pub fn format_size(bytes: u64) -> String {
     if bytes < 1024 {
         return short_size(bytes);
     }
     tr!("size-with-bytes", size = short_size(bytes), bytes = bytes)
+}
+
+/// [`format_size`] for a free space, cut as [`short_size_floor`] cuts.
+pub fn format_size_floor(bytes: u64) -> String {
+    if bytes < 1024 {
+        return short_size_floor(bytes);
+    }
+    tr!(
+        "size-with-bytes",
+        size = short_size_floor(bytes),
+        bytes = bytes
+    )
 }
 
 /// `n` with its digits grouped as the locale groups them: "13,207,024,435".

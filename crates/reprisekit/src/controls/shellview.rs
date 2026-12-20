@@ -434,7 +434,7 @@ pub fn folder_thumb(thumb: &Canvas, dims: (u32, u32), scale: i32) -> Canvas {
 /// A file's size in Explorer's Size column and under a tile's name: bytes
 /// rounded up to whole KB, grouped in threes with the locale's separator (0
 /// reads "0 KB", 1 and 1024 "1 KB", 1025 "2 KB", 12,345,678 "12,057 KB"). The
-/// status bar, Details pane and infotip give three figures instead.
+/// status bar, Details pane and infotip give three figures, also rounded up ([`crate::i18n::short_size`]).
 pub fn size_text(bytes: u64) -> String {
     tr!("shellview-size-kb", kb = bytes.div_ceil(1024))
 }

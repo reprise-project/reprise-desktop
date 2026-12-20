@@ -5,7 +5,7 @@
 use repriseapp::WinId;
 use reprisefs::props::{
     AttrMoves, FileInfo, FolderTotals, SetInfo, at_least_size, format_contains, format_size,
-    format_time,
+    format_size_floor, format_time,
 };
 use reprisefs::trash::Trashed;
 use reprisekit::classic::widgets::CheckState;
@@ -165,18 +165,18 @@ pub fn bin_facts(
 
 /// What a mounted drive's page says, its space as its file system reports it; blank when it
 /// reports none. Used and Free need not add up to the capacity: a reserve for the root user is
-/// in neither.
+/// in neither. Free is cut ([`format_size_floor`]) so it never reads as more room than there is.
 pub fn drive_facts(d: &reprisefs::places::Drive) -> filesheet::DriveFacts {
-    let size = |n: u64| match d.total {
+    let size = |n: u64, format: fn(u64) -> String| match d.total {
         0 => String::new(),
-        _ => reprisefs::props::format_size(n),
+        _ => format(n),
     };
     filesheet::DriveFacts {
         type_name: d.kind().label(),
         file_system: reprisefs::places::fs_name(&d.fs).to_string(),
-        used: size(d.used),
-        free: size(d.free),
-        capacity: size(d.total),
+        used: size(d.used, format_size),
+        free: size(d.free, format_size_floor),
+        capacity: size(d.total, format_size),
         space: (d.used, d.total),
         device: d.device.clone(),
         eject: false,

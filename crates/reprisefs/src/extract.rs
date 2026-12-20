@@ -183,7 +183,7 @@ impl Limits {
             return Err(Failure::Refused(tr!(
                 "extract-no-room",
                 size = crate::props::short_size(l.bytes),
-                room = crate::props::short_size(self.bytes)
+                room = crate::props::short_size_floor(self.bytes)
             )));
         }
         Ok(())

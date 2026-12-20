@@ -240,7 +240,7 @@ impl BinSheet {
             Item::label(
                 "reserved",
                 Rect::new(153, 63, 160, 13),
-                &short_size(reserved),
+                &crate::i18n::short_size_floor(reserved),
             ),
         ];
         items.extend(size_controls(

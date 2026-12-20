@@ -847,7 +847,7 @@ const PLAIN: Writes<'static> = Writes::Adds { keep_modes: false };
 fn too_large(bytes: u64, most: u64) -> String {
     let (size, most) = (
         crate::props::short_size(bytes),
-        crate::props::short_size(most),
+        crate::props::short_size_floor(most),
     );
     tr!("archive-update-too-large", size = size, most = most)
 }

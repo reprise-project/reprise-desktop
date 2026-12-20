@@ -1591,10 +1591,10 @@ mod tests {
         }));
         app.choose(Choice::Go);
         app.worker_msg(Msg::Download(30_400_000));
-        assert_eq!(app.sheet.facts[1].1, "Up to 28.9 MB to download");
+        assert_eq!(app.sheet.facts[1].1, "Up to 29.0 MB to download");
         app.worker_msg(Msg::Download(1_000_000));
         assert_eq!(
-            app.sheet.facts[1].1, "Up to 28.9 MB to download",
+            app.sheet.facts[1].1, "Up to 29.0 MB to download",
             "the first size stays"
         );
 

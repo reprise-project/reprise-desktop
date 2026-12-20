@@ -570,7 +570,7 @@ mod tests {
             vec![fat("sdc1", "d", false), bare.clone()],
         );
         assert_eq!(arrival_name(&s, "sdc1"), "KINGSTON");
-        assert_eq!(arrival_name(&s, "sdb1"), "7.45 GB Kingston DataTraveler");
+        assert_eq!(arrival_name(&s, "sdb1"), "7.46 GB Kingston DataTraveler");
         bare.size = 0;
         let s = snap(vec![disk("d", true)], vec![bare]);
         assert_eq!(arrival_name(&s, "sdb1"), "Kingston DataTraveler");

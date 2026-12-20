@@ -72,7 +72,7 @@ pub(crate) fn space((total, free): Totals) -> Space {
         total,
         free,
         total_text: reprisefs::props::short_size(total),
-        free_text: reprisefs::props::short_size(free),
+        free_text: reprisefs::props::short_size_floor(free),
     }
 }
 

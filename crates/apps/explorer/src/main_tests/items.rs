@@ -356,7 +356,7 @@ fn the_details_section_follows_the_selection() {
     assert_eq!(one[1], ("notes.txt".to_string(), true));
     assert_eq!(one[2], ("Text Document".to_string(), false));
     assert_eq!(one[3], gap);
-    assert_eq!(one[4], ("Size: 1.23 KB".to_string(), false));
+    assert_eq!(one[4], ("Size: 1.24 KB".to_string(), false));
     let one = window::details_text("Documents", FolderKind::File, &[&folder], None, None, true);
     assert_eq!(one.len(), 3);
     let dated = item("a.txt", false, 0, "Text Document", Some(1_757_795_100));
@@ -376,7 +376,7 @@ fn the_details_section_follows_the_selection() {
         one[3..5],
         [gap.clone(), ("Dimensions: 800 x 600".to_string(), false)]
     );
-    assert_eq!(one[6], ("Size: 1.23 KB".to_string(), false));
+    assert_eq!(one[6], ("Size: 1.24 KB".to_string(), false));
     assert!(one[8].0.starts_with("Date Modified: "), "{:?}", one[8]);
 
     let song = item("a.ogg", false, 1260, "Ogg Audio", Some(1_757_795_100));
@@ -398,7 +398,7 @@ fn the_details_section_follows_the_selection() {
         .collect();
     assert_eq!(lines[..2], ["Title: Song A", "Length: 3:25"]);
     assert!(lines[2].starts_with("Date Modified: "), "{lines:?}");
-    assert_eq!(lines[3], "Size: 1.23 KB");
+    assert_eq!(lines[3], "Size: 1.24 KB");
 
     let many = window::details_text(
         "Documents",
@@ -409,7 +409,7 @@ fn the_details_section_follows_the_selection() {
         true,
     );
     assert_eq!(many[0], ("3 items selected".to_string(), true));
-    assert_eq!(many[2], ("Size: 2.46 KB".to_string(), false));
+    assert_eq!(many[2], ("Size: 2.47 KB".to_string(), false));
 }
 
 #[test]

@@ -497,7 +497,7 @@ fn at_200_percent_the_glass_nav_row_and_command_bar_grow_with_the_text() {
 #[test]
 fn a_test_build_writes_a_dependencys_numbers_in_english_whatever_lc_numeric() {
     if std::env::var_os("EXPLORER_NUMBERS_CHILD").is_some() {
-        assert_eq!(reprisefs::props::short_size(1260), "1.23 KB");
+        assert_eq!(reprisefs::props::short_size(1260), "1.24 KB");
         assert_eq!(reprisefs::props::thousands(1_234_567), "1,234,567");
         return;
     }
