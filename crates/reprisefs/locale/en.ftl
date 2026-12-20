@@ -409,6 +409,9 @@ restore-record-unreadable = the Recycle Bin's record of where it came from is un
 restore-changed-since-listed = it has changed since the Recycle Bin was listed
 restore-not-in-bin = not an item in the Recycle Bin
 restore-no-original = it has no original location
+# The same, when the folder it goes back into ($folder) refuses new entries.
+restore-folder-denied = you do not have permission to add files to { $folder }
+restore-folder-read-only = { $folder } is on a read-only drive
 # Why a move, a copy, an Undo or a restore failed, ending a sentence after "Cannot move NAME: " or the like.
 move-other-drive = it is on another drive
 # The same; $path is the full path of the item already holding the name.

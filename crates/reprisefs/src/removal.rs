@@ -179,15 +179,19 @@ impl Removal {
                 if let Some(into) = into {
                     t.original = into.join(t.original.file_name().unwrap_or_default());
                 }
+                let folder = t.original.parent().unwrap_or(&t.original).to_path_buf();
+                let worded = |e: io::Error| refused_by(&folder, e);
                 let mut back = match over {
                     Some(over) => {
                         let bins = bins.ok_or_else(trash::NoTrash::error)?;
-                        trash::restore_over(&t, over, bins, &m.cancel)?
+                        trash::restore_over(&t, over, bins, &m.cancel).map_err(worded)?
                     }
-                    None => trash::restore_free(&t).map(|(to, left)| trash::RestoredOver {
-                        to,
-                        left,
-                        ..Default::default()
+                    None => (trash::restore_free(&t).map_err(worded)).map(|(to, left)| {
+                        trash::RestoredOver {
+                            to,
+                            left,
+                            ..Default::default()
+                        }
                     })?,
                 };
                 // Undo takes the restored item back to the bin first, freeing the name for the
@@ -215,6 +219,22 @@ impl Removal {
             }
         }
     }
+}
+
+/// A restore's system error `e` worded as its folder `folder` refusing new entries, when that
+/// folder is there and does refuse them. While the folder accepts entries, a failure elsewhere
+/// (inside a merge, on the bin's side) keeps its own text.
+fn refused_by(folder: &std::path::Path, e: io::Error) -> io::Error {
+    if e.raw_os_error().is_none() || !folder.is_dir() || crate::ops::can_write(folder) {
+        return e;
+    }
+    let folder = folder.display().to_string();
+    let why = match e.kind() {
+        io::ErrorKind::PermissionDenied => tr!("restore-folder-denied", folder = folder),
+        io::ErrorKind::ReadOnlyFilesystem => tr!("restore-folder-read-only", folder = folder),
+        _ => return e,
+    };
+    io::Error::new(e.kind(), why)
 }
 
 /// The error a removal fails with once it made no headway for [`ACTION_DEADLINE`].
@@ -810,6 +830,76 @@ mod tests {
             .map(|e| read(&e.path()))
             .collect();
         assert_eq!(binned, ["old"]);
+    }
+
+    /// The error of one Restore of the bin item `put`, as `over` and `into` say.
+    fn restore_error(put: &Trashed, over: Option<Replacing>, into: Option<PathBuf>) -> io::Error {
+        let (wtx, woke) = channel();
+        let job = RemoveJob::start(
+            vec![Removal::Restore {
+                files: put.files.clone(),
+                record: Some(put.clone()),
+                over,
+                into,
+            }],
+            Some(Bins::new(
+                put.files.parent().unwrap().parent().unwrap().into(),
+                Vec::new(),
+            )),
+            move || {
+                let _ = wtx.send(());
+            },
+        );
+        let mut got = run(job, woke).into_iter();
+        match got.next() {
+            Some(RemoveEvent::Failed { error, .. }) => error,
+            other => panic!("the restore fails: {other:?}"),
+        }
+    }
+
+    /// A restore into a folder that refuses new entries blames that folder; one that fails inside
+    /// a merge, in a subfolder that refuses them, keeps the system's text.
+    #[test]
+    fn a_restore_blames_its_folder_only_when_the_folder_refuses_it() {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = |p: &Path, m: u32| {
+            std::fs::set_permissions(p, std::fs::Permissions::from_mode(m)).unwrap()
+        };
+        let t = tempfile::tempdir().unwrap();
+        let root = t.path().join("Trash");
+        let (home, shut) = (t.path().join("home"), t.path().join("shut"));
+        std::fs::create_dir_all(home.join("d/sub")).unwrap();
+        std::fs::create_dir_all(&shut).unwrap();
+        std::fs::write(home.join("d/sub/f.txt"), "f").unwrap();
+        let put = trash::trash_in(&root, &home.join("d")).unwrap();
+
+        mode(&shut, 0o555);
+        let e = restore_error(&put, None, Some(shut.clone()));
+        mode(&shut, 0o755);
+        assert_eq!(
+            e.to_string(),
+            format!(
+                "you do not have permission to add files to {}",
+                shut.display()
+            )
+        );
+
+        let d = home.join("d");
+        std::fs::create_dir_all(d.join("sub")).unwrap();
+        let inside = crate::ops::merge_clashes(&put.files, &d, true);
+        let over = Replacing {
+            seen: crate::replace::Seen::of(&d).unwrap(),
+            files: inside.into_iter().collect(),
+            beside: Default::default(),
+        };
+        mode(&d.join("sub"), 0o500);
+        let e = restore_error(&put, Some(over), None);
+        mode(&d.join("sub"), 0o755);
+        assert_eq!(e.kind(), io::ErrorKind::PermissionDenied);
+        assert!(
+            !e.to_string().contains("add files to"),
+            "the writable home is not blamed: {e}"
+        );
     }
 
     /// A bin item restored into another folder lands there without its record, and its undo sends
