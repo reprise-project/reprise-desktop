@@ -344,8 +344,11 @@ pub struct Defaults {
     pub apps: Vec<AppEntry>,
     tree: MimeTree,
     /// Every mime-apps list in lookup order, the user's as it will be
-    /// once `edits` are written.
+    /// once `edits` are written, then each applications folder's
+    /// `mimeinfo.cache` ([`props::mimeapps_paths`]).
     lists: Vec<String>,
+    /// `lists`, parsed.
+    parsed: Vec<props::MimeList>,
     user: usize,
     loaded: String,
     /// The changes waiting for Apply, in order, one per type: a program
@@ -394,6 +397,7 @@ impl Defaults {
             loaded: lists.get(user).cloned().unwrap_or_default(),
             apps,
             tree,
+            parsed: lists.iter().map(|t| props::MimeList::parse(t)).collect(),
             lists,
             user,
             edits: Vec::new(),
@@ -407,7 +411,7 @@ impl Defaults {
     }
 
     pub fn current(&self, mime: &str) -> Option<usize> {
-        props::default_in_lists(&self.lists, &self.tree, mime, &self.apps)
+        props::default_in_lists(&self.parsed, &self.tree, mime, &self.apps)
     }
 
     /// The program id for chooser row `id`. A program file Browse... picked
@@ -431,9 +435,9 @@ impl Defaults {
     /// Whether the user's list names a program for `mime` or a type folded into its row, edits
     /// included: what Restore Default takes away.
     pub fn user_set(&self, mime: &str) -> bool {
-        let list = self.lists.get(self.user);
+        let list = self.parsed.get(self.user);
         (self.row_mimes(mime).iter())
-            .any(|m| list.is_some_and(|t| props::default_in_list(t, m).is_some()))
+            .any(|m| list.is_some_and(|l| !l.ids("Default Applications", m).is_empty()))
     }
 
     /// `mime` and the types folded into its row.
@@ -465,9 +469,16 @@ impl Defaults {
 
     fn rebuild_user(&mut self) {
         let text = props::with_edits(&self.loaded, &self.edits);
+        let parsed = props::MimeList::parse(&text);
         match self.lists.get_mut(self.user) {
-            Some(t) => *t = text,
-            None => self.lists.push(text),
+            Some(t) => {
+                *t = text;
+                self.parsed[self.user] = parsed;
+            }
+            None => {
+                self.lists.push(text);
+                self.parsed.push(parsed);
+            }
         }
     }
 

@@ -5,6 +5,7 @@ use crate::mimetree::MimeTree;
 use crate::stillfile::StillKind;
 pub use reprisekit::i18n::short_size;
 use reprisekit::tr;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::UNIX_EPOCH;
@@ -1177,7 +1178,7 @@ pub fn default_app(mime: &str, apps: &[AppEntry]) -> Option<usize> {
 /// and looks up on it; the read starts the tree's own, so a lookup does not wait on it.
 #[derive(Clone, Debug, Default)]
 pub struct Defaults {
-    lists: Vec<String>,
+    lists: Vec<MimeList>,
 }
 
 impl Defaults {
@@ -1186,6 +1187,7 @@ impl Defaults {
         MimeTree::shared();
         let lists = (mimeapps_paths().iter())
             .filter_map(|p| std::fs::read_to_string(p).ok())
+            .map(|t| MimeList::parse(&t))
             .collect();
         Defaults { lists }
     }
@@ -1195,6 +1197,7 @@ impl Defaults {
     pub fn try_read() -> Option<Defaults> {
         MimeTree::shared();
         let lists = lists_unless_broken(&mimeapps_paths(), |p| std::fs::read_to_string(p))?;
+        let lists = lists.iter().map(|t| MimeList::parse(t)).collect();
         Some(Defaults { lists })
     }
 
@@ -1219,7 +1222,8 @@ impl Defaults {
     }
 }
 
-/// Every mime-apps list a default is looked up in, in the spec's order, whether it exists or not.
+/// Every mime-apps list a default is looked up in, in the spec's order, then each applications
+/// folder's `mimeinfo.cache`, whether it exists or not.
 pub fn mimeapps_paths() -> Vec<PathBuf> {
     let names: Vec<String> = std::env::var("XDG_CURRENT_DESKTOP")
         .unwrap_or_default()
@@ -1232,8 +1236,12 @@ pub fn mimeapps_paths() -> Vec<PathBuf> {
         .into_iter()
         .chain(apps::default_dirs())
         .collect();
-    dirs.iter()
+    let caches = apps::default_dirs()
+        .into_iter()
+        .map(|d| d.join("mimeinfo.cache"));
+    (dirs.iter())
         .flat_map(|d| names.iter().map(move |n| d.join(n)))
+        .chain(caches)
         .collect()
 }
 
@@ -1277,9 +1285,41 @@ pub fn user_mimeapps() -> std::io::Result<PathBuf> {
         .ok_or_else(|| std::io::Error::other("no home directory"))
 }
 
-/// [`default_app`] over `lists` (in precedence order) for a file of type `mime`. Walks the type's [`MimeTree::lineage`]: per type, first the `[Default Applications]` ids, then `[Added Associations]`, then the first program whose `MimeType=` names it; only a type with none goes on to its parent.
+/// One mime-apps list or `mimeinfo.cache`, parsed: the ids each group's line names per type.
+#[derive(Clone, Debug, Default)]
+pub struct MimeList {
+    /// Keyed by group and lowercased type; the first line of a type in a group counts.
+    ids: HashMap<(String, String), Vec<String>>,
+}
+
+impl MimeList {
+    pub fn parse(text: &str) -> MimeList {
+        let mut ids: HashMap<(String, String), Vec<String>> = HashMap::new();
+        let mut group = None;
+        for line in text.lines().map(str::trim) {
+            if let Some(name) = line.strip_prefix('[') {
+                group = name.strip_suffix(']').map(String::from);
+                continue;
+            }
+            let (Some(g), Some((k, v))) = (&group, line.split_once('=')) else {
+                continue;
+            };
+            let key = (g.clone(), k.trim().to_ascii_lowercase());
+            ids.entry(key).or_insert_with(|| apps::split_list(Some(v)));
+        }
+        MimeList { ids }
+    }
+
+    /// The ids `group`'s line for `mime` names, in its order.
+    pub fn ids(&self, group: &str, mime: &str) -> &[String] {
+        let key = (group.to_string(), mime.to_ascii_lowercase());
+        self.ids.get(&key).map_or(&[], Vec::as_slice)
+    }
+}
+
+/// [`default_app`] over `lists` (in precedence order) for a file of type `mime`. Walks the type's [`MimeTree::lineage`]: per type, first the `[Default Applications]` ids, then `[Added Associations]`, then the programs in `mimeinfo.cache`'s `[MIME Cache]` order, NoDisplay ones too, as GIO picks, then the first by name of those whose `MimeType=` names it; the last two skip a program a list's `[Removed Associations]` takes off the type. Only a type with none goes on to its parent.
 pub fn default_in_lists(
-    lists: &[String],
+    lists: &[MimeList],
     tree: &MimeTree,
     mime: &str,
     apps: &[AppEntry],
@@ -1299,23 +1339,29 @@ pub fn default_in_lists(
     None
 }
 
-/// The program the lists name for one of `names` (a type and its aliases), else the first by name
-/// of the shown programs declaring one.
-fn default_of_names(lists: &[String], names: &[String], apps: &[AppEntry]) -> Option<usize> {
+/// The program the lists name for one of `names` (a type and its aliases), else the first one a
+/// `mimeinfo.cache` lists, else the first by name of the shown programs declaring one.
+fn default_of_names(lists: &[MimeList], names: &[String], apps: &[AppEntry]) -> Option<usize> {
     let installed = |id: &str| apps.iter().position(|a| a.id == id);
-    let listed = |group: &str| {
-        lists.iter().find_map(|text| {
-            names
-                .iter()
-                .flat_map(|m| ids_in_list(text, group, m))
-                .find_map(|id| installed(&id))
+    let ids = |group: &'static str| {
+        (lists.iter()).flat_map(move |l| names.iter().flat_map(move |m| l.ids(group, m)))
+    };
+    let removed: Vec<&String> = ids("Removed Associations").collect();
+    let kept = |id: &&String| !removed.contains(id);
+    let listed = |group: &'static str| {
+        lists.iter().find_map(|l| {
+            (names.iter())
+                .flat_map(|m| l.ids(group, m))
+                .find_map(|id| installed(id))
         })
     };
+    let cached = || ids("MIME Cache").filter(kept).find_map(|id| installed(id));
     let declared = || {
         apps.iter()
             .enumerate()
             .filter(|(_, a)| {
                 a.shown
+                    && !removed.iter().any(|r| a.id == r.as_str())
                     && a.mime_types
                         .iter()
                         .any(|m| names.contains(&m.to_ascii_lowercase()))
@@ -1325,12 +1371,13 @@ fn default_of_names(lists: &[String], names: &[String], apps: &[AppEntry]) -> Op
     };
     listed("Default Applications")
         .or_else(|| listed("Added Associations"))
+        .or_else(cached)
         .or_else(declared)
 }
 
 /// [`Defaults::own_default_app`] over `lists`, as [`default_in_lists`] is to [`default_app`].
 pub fn own_default_in_lists(
-    lists: &[String],
+    lists: &[MimeList],
     tree: &MimeTree,
     mime: &str,
     apps: &[AppEntry],
@@ -1345,25 +1392,26 @@ pub fn chosen_default(mime: &str, apps: &[AppEntry]) -> Option<usize> {
     if apps.is_empty() {
         return None;
     }
-    let lists: Vec<String> = mimeapps_paths()
+    let lists: Vec<MimeList> = mimeapps_paths()
         .iter()
         .filter_map(|p| std::fs::read_to_string(p).ok())
+        .map(|t| MimeList::parse(&t))
         .collect();
     chosen_in_lists(&lists, &MimeTree::shared(), mime, apps)
 }
 
 /// [`chosen_default`] over `lists`, as [`default_in_lists`] is to [`default_app`].
 pub fn chosen_in_lists(
-    lists: &[String],
+    lists: &[MimeList],
     tree: &MimeTree,
     mime: &str,
     apps: &[AppEntry],
 ) -> Option<usize> {
     let names = tree.names(mime);
-    lists.iter().find_map(|text| {
+    lists.iter().find_map(|l| {
         (names.iter())
-            .flat_map(|m| ids_in_list(text, "Default Applications", m))
-            .find_map(|id| apps.iter().position(|a| a.id == id))
+            .flat_map(|m| l.ids("Default Applications", m))
+            .find_map(|id| apps.iter().position(|a| a.id == *id))
     })
 }
 
@@ -1491,29 +1539,8 @@ pub fn with_default(text: &str, mime: &str, id: &str) -> String {
 }
 
 pub fn default_in_list(text: &str, mime: &str) -> Option<String> {
-    ids_in_list(text, "Default Applications", mime)
-        .into_iter()
-        .next()
-}
-
-fn ids_in_list(text: &str, group: &str, mime: &str) -> Vec<String> {
-    let mut in_group = false;
-    for line in text.lines() {
-        let line = line.trim();
-        if let Some(name) = line.strip_prefix('[') {
-            in_group = name.strip_suffix(']') == Some(group);
-            continue;
-        }
-        if !in_group {
-            continue;
-        }
-        if let Some((k, v)) = line.split_once('=')
-            && k.trim().eq_ignore_ascii_case(mime)
-        {
-            return apps::split_list(Some(v));
-        }
-    }
-    Vec::new()
+    let list = MimeList::parse(text);
+    list.ids("Default Applications", mime).first().cloned()
 }
 
 /// The size text: "0 bytes" under a kilobyte, else three significant digits of KB / MB / GB, cut not rounded, then the byte count: "1.23 KB (1,260 bytes)".
