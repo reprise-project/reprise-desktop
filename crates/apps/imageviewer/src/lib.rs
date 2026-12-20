@@ -63,6 +63,9 @@ const OPEN: WinId = WinId::named("open");
 /// How long each picture of a slideshow shows at Medium pace, counted from when it opened.
 const SLIDE: Duration = Duration::from_secs(3);
 
+/// How long a slideshow holds on a picture it cannot show, at most its pace.
+const SLIDE_FAILED: Duration = Duration::from_secs(1);
+
 /// What the box shows while no picture is decoded.
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Blank {
@@ -361,7 +364,12 @@ impl Viewer {
                     Err(e) => self.blank = Blank::Failed(e),
                 }
                 if self.slide_due.is_some() {
-                    self.slide_due = Some(self.now() + self.slides.pace.every());
+                    let every = self.slides.pace.every();
+                    let hold = match self.picture {
+                        Some(_) => every,
+                        None => every.min(SLIDE_FAILED),
+                    };
+                    self.slide_due = Some(self.now() + hold);
                 }
                 self.arm();
             }
