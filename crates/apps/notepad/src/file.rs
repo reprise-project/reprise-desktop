@@ -11,10 +11,7 @@ impl Notepad {
     }
 
     fn changed_box(&self, path: &Path) -> MsgBox {
-        let name = path
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_default();
+        let name = file_label(path);
         MsgBox::new(
             tr!("name"),
             msgbox::Fields {
@@ -160,19 +157,14 @@ impl Notepad {
     }
 
     fn update_box(&self, path: &Path) -> MsgBox {
-        let name = |p: &Path| {
-            (p.file_name())
-                .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_default()
-        };
         let zip = self
             .zip_entry
             .as_ref()
-            .map_or_else(String::new, |(z, _, _)| name(z));
+            .map_or_else(String::new, |(z, _, _)| file_label(z));
         MsgBox::new(
             tr!("name"),
             msgbox::Fields {
-                text: tr!("update-archive", name = name(path), archive = zip),
+                text: tr!("update-archive", name = file_label(path), archive = zip),
                 icon: self.warn_icon.clone(),
                 buttons: vec![
                     reprisekit::kit_tr!("yes"),
@@ -226,13 +218,7 @@ impl Notepad {
         let Some(bytes) = encode(self.edit.lines(), self.format) else {
             return false;
         };
-        let name = |p: &Path| {
-            p.file_name()
-                .unwrap_or_default()
-                .to_string_lossy()
-                .into_owned()
-        };
-        let names = (name(&p), name(&zip));
+        let names = (file_label(&p), file_label(&zip));
         let wake = self.waker.clone();
         let undo = match cfg!(test) {
             true => reprisefs::undo::SharedUndo::default(),
@@ -282,36 +268,27 @@ impl Notepad {
     }
 
     pub(crate) fn read_only_box(&self, path: &Path) -> MsgBox {
-        let name = path
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_default();
+        let name = file_label(path);
         ok_box(tr!("read-only", name = name), self.warn_icon.clone())
             .sounding(repriseapp::sound::Event::Warning)
     }
 
     /// The read-only box of a copy out of the password-protected zip `zip`.
     fn locked_box(&self, path: &Path, zip: &Path) -> MsgBox {
-        let name = |p: &Path| {
-            (p.file_name())
-                .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_default()
-        };
-        let text = tr!("locked-archive", name = name(path), archive = name(zip));
+        let text = tr!(
+            "locked-archive",
+            name = file_label(path),
+            archive = file_label(zip)
+        );
         ok_box(text, self.warn_icon.clone()).sounding(repriseapp::sound::Event::Warning)
     }
 
     /// Save's box while [`crate::read_origin`] still reads the zip the copy came out of.
     fn still_reading_box(&self, path: &Path, zip: &Path) -> MsgBox {
-        let name = |p: &Path| {
-            (p.file_name())
-                .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_default()
-        };
         let text = tr!(
             "archive-still-reading",
-            name = name(path),
-            archive = name(zip)
+            name = file_label(path),
+            archive = file_label(zip)
         );
         ok_box(text, self.warn_icon.clone()).sounding(repriseapp::sound::Event::Warning)
     }
@@ -327,10 +304,7 @@ impl Notepad {
     }
 
     pub(crate) fn unheld_box(&self, path: &Path, format: Format) -> MsgBox {
-        let name = path
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_default();
+        let name = file_label(path);
         let encoding = encoding_name(format.encoding);
         MsgBox::new(
             tr!("name"),
@@ -348,7 +322,8 @@ impl Notepad {
     }
 
     /// Yes saves in UTF-8 instead, to `save_as` (Save As's pick) or else over the document's
-    /// file. No writes nothing: Save As stays up, and a Save drops the action waiting on it.
+    /// file. No writes nothing: Save As stays up, and a Save says the file was not saved and drops
+    /// the action waiting on it.
     pub(crate) fn unheld_answered(
         &mut self,
         save_as: Option<PathBuf>,
@@ -364,6 +339,8 @@ impl Notepad {
             (Some(_), _) => Reply::redraw_all(),
             (None, _) => {
                 self.pending.cancelled();
+                let name = self.path.as_deref().map(file_label).unwrap_or_default();
+                self.fail(&tr!("not-saved", name = name));
                 Reply::redraw_all()
             }
         }
@@ -1019,4 +996,11 @@ const RECOVERY_WAIT: std::time::Duration = if cfg!(test) {
 fn recycled_name(file: &Path) -> String {
     let name = reprisefs::recovery::binned_name(file, &tr!("untitled"));
     tr!("recycled-name", name = name)
+}
+
+/// `p`'s file name as the boxes show it; empty for a path with none.
+fn file_label(p: &Path) -> String {
+    (p.file_name())
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default()
 }
