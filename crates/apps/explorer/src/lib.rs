@@ -681,6 +681,9 @@ pub struct Explorer {
     /// The copies a compressed folder's Copy put on the clipboard, held while they are on it and
     /// handed over when the window closes, as the clipboard history may paste them later.
     pub(crate) clip_scratch: extracting::ClipCopies,
+    /// The bin records of the Recycle Bin items this window cut and has not restored, as they
+    /// were listed: a paste of its own cut restores only an item still holding its record.
+    pub(crate) bin_cut: Vec<(PathBuf, reprisefs::trash::Trashed)>,
     /// The scale the main window last drew at ([`Explorer::follow_scale`]).
     drawn_scale: i32,
     /// The size the toolbar's icons were last fetched at
@@ -1262,6 +1265,7 @@ impl Explorer {
             drag_most: drag::DRAG_MOST,
             put_holds: Vec::new(),
             clip_scratch: Default::default(),
+            bin_cut: Vec::new(),
             drawn_scale: 0,
             toolbar_px: 0,
             drawn_theme: None,

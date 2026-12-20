@@ -121,9 +121,23 @@ fn a_bin_item_cut_and_pasted_lands_in_the_folder_and_undo_bins_it_again() {
 
     ex.run(Command::GoTo(Place::Folder(letters.clone())), &mut ctx);
     ex.run(Command::Paste, &mut ctx);
-    let reply = ex.pasted(clip, &mut ctx);
-    assert_eq!(reply.cut_moved.len(), 1, "the cut leaves the clipboard");
-    ex.finish_puts(&mut ctx);
+    repriseapp::fake_clipboard_files_offered_here(true);
+    let reply = ex.pasted(clip.clone(), &mut ctx);
+    assert!(
+        reply.cut_moved.is_empty(),
+        "the cut stays while it restores"
+    );
+    let end = ex.finish_puts(&mut ctx);
+    let moved = CutMoved {
+        read: CutId(1),
+        moved: clip.paths,
+    };
+    assert_eq!(
+        end.cut_moved,
+        [moved],
+        "the restored cut leaves the clipboard"
+    );
+    assert!(ex.bin_cut.is_empty(), "its record goes with it");
     assert_eq!(read(&letters.join("a.txt")), "a");
     assert!(!dir.join("a.txt").exists());
     assert!(bin_bodies(home.path()).is_empty());
@@ -138,6 +152,150 @@ fn a_bin_item_cut_and_pasted_lands_in_the_folder_and_undo_bins_it_again() {
         "Undo sent it back to the bin"
     );
     assert_eq!(bin_bodies(home.path()), ["a"]);
+}
+
+/// The bin item cut in this window was emptied and another file of its name trashed since: the
+/// paste restores nothing and the other file stays in the bin.
+#[test]
+fn a_cut_bin_item_whose_slot_was_refilled_is_not_restored() {
+    let _guard = lock(&TRASH_ENV);
+    let home = tempfile::tempdir().expect("a temp dir");
+    let _data_home = DataHome::set(home.path());
+    let (dir, other, letters) = (
+        home.path().join("folder"),
+        home.path().join("other"),
+        home.path().join("Letters"),
+    );
+    for d in [&dir, &other, &letters] {
+        std::fs::create_dir(d).expect("mkdir");
+    }
+    std::fs::write(dir.join("a.txt"), "cut").expect("write");
+    std::fs::write(other.join("a.txt"), "other").expect("write");
+    let mut ctx = test_ctx();
+    let mut ex = crate::tests::test_explorer(Place::Folder(dir.clone()), &mut ctx);
+    ex.delete_now(&[dir.join("a.txt")], &[], &mut ctx);
+    ex.finish_puts(&mut ctx);
+    ex.run(Command::GoTo(Place::RecycleBin), &mut ctx);
+    ex.sv.selection.set_only(Some(0));
+    let clip = (ex.run(Command::Cut, &mut ctx).copy_files).expect("the cut");
+
+    let trash = home.path().join("Trash");
+    std::fs::remove_file(trash.join("files/a.txt")).expect("empty");
+    std::fs::remove_file(trash.join("info/a.txt.trashinfo")).expect("empty");
+    ex.delete_now(&[other.join("a.txt")], &[], &mut ctx);
+    ex.finish_puts(&mut ctx);
+    assert!(
+        trash.join("files/a.txt").exists(),
+        "the other file took the slot"
+    );
+
+    ex.run(Command::GoTo(Place::Folder(letters.clone())), &mut ctx);
+    ex.run(Command::Paste, &mut ctx);
+    repriseapp::fake_clipboard_files_offered_here(true);
+    ex.pasted(clip, &mut ctx);
+    ex.finish_puts(&mut ctx);
+    let (_, text) =
+        (ex.answer_failed(reprisefs::progress::Decision::Abort, &mut ctx)).expect("a failure box");
+    assert!(text.starts_with("Cannot restore a.txt"), "{text:?}");
+    assert!(!letters.join("a.txt").exists(), "nothing restored");
+    assert_eq!(bin_bodies(home.path()), ["other"]);
+}
+
+/// The window's cut item was restored and trashed again since, and the clipboard now holds
+/// another window's cut of it: the paste restores what the bin holds now.
+#[test]
+fn a_bin_item_cut_elsewhere_restores_its_record_at_paste_time() {
+    let _guard = lock(&TRASH_ENV);
+    let home = tempfile::tempdir().expect("a temp dir");
+    let _data_home = DataHome::set(home.path());
+    let (dir, other, letters) = (
+        home.path().join("folder"),
+        home.path().join("other"),
+        home.path().join("Letters"),
+    );
+    for d in [&dir, &other, &letters] {
+        std::fs::create_dir(d).expect("mkdir");
+    }
+    std::fs::write(dir.join("a.txt"), "a").expect("write");
+    let mut ctx = test_ctx();
+    let mut ex = crate::tests::test_explorer(Place::Folder(dir.clone()), &mut ctx);
+    ex.delete_now(&[dir.join("a.txt")], &[], &mut ctx);
+    ex.finish_puts(&mut ctx);
+    ex.run(Command::GoTo(Place::RecycleBin), &mut ctx);
+    ex.sv.selection.set_only(Some(0));
+    let clip = (ex.run(Command::Cut, &mut ctx).copy_files).expect("the cut");
+    ex.restore_items(vec![ex.bin_item(0).expect("a.txt")], &mut ctx);
+    ex.finish_puts(&mut ctx);
+    std::fs::rename(dir.join("a.txt"), other.join("a.txt")).expect("move");
+    ex.delete_now(&[other.join("a.txt")], &[], &mut ctx);
+    ex.finish_puts(&mut ctx);
+    assert_eq!(
+        ex.bin_cut.len(),
+        1,
+        "the window still holds its cut's record"
+    );
+
+    ex.run(Command::GoTo(Place::Folder(letters.clone())), &mut ctx);
+    ex.run(Command::Paste, &mut ctx);
+    repriseapp::fake_clipboard_files_offered_here(false);
+    ex.pasted(clip, &mut ctx);
+    ex.finish_puts(&mut ctx);
+    assert!(ex.dialog().is_none(), "no failure box");
+    assert_eq!(read(&letters.join("a.txt")), "a");
+    assert!(bin_bodies(home.path()).is_empty());
+}
+
+/// A restore of a cut bin item into a read-only folder fails: the item stays in the bin and on
+/// the clipboard, and a later paste into a writable folder restores it.
+#[test]
+fn a_failed_restore_keeps_the_bin_item_cut() {
+    use std::os::unix::fs::PermissionsExt;
+    let _guard = lock(&TRASH_ENV);
+    let home = tempfile::tempdir().expect("a temp dir");
+    let _data_home = DataHome::set(home.path());
+    let (dir, shut, letters) = (
+        home.path().join("folder"),
+        home.path().join("shut"),
+        home.path().join("Letters"),
+    );
+    for d in [&dir, &shut, &letters] {
+        std::fs::create_dir(d).expect("mkdir");
+    }
+    std::fs::write(dir.join("a.txt"), "a").expect("write");
+    let mut ctx = test_ctx();
+    let mut ex = crate::tests::test_explorer(Place::Folder(dir.clone()), &mut ctx);
+    ex.delete_now(&[dir.join("a.txt")], &[], &mut ctx);
+    ex.finish_puts(&mut ctx);
+    ex.run(Command::GoTo(Place::RecycleBin), &mut ctx);
+    ex.sv.selection.set_only(Some(0));
+    let clip = (ex.run(Command::Cut, &mut ctx).copy_files).expect("the cut");
+
+    ex.run(Command::GoTo(Place::Folder(shut.clone())), &mut ctx);
+    std::fs::set_permissions(&shut, PermissionsExt::from_mode(0o555)).expect("chmod");
+    ex.run(Command::Paste, &mut ctx);
+    ex.pasted(clip.clone(), &mut ctx);
+    ex.finish_puts(&mut ctx);
+    assert!(
+        matches!(ex.dialog(), Some(Dialog::Confirm(c)) if c.job.is_some()),
+        "the failure asks"
+    );
+    let abort = reprisekit::controls::dlgtemplate::BUTTON_IDS[2];
+    let end = ex.dialog_outcome(reprisekit::controls::form::Event::Pressed(abort), &mut ctx);
+    let end = end.and(ex.finish_puts(&mut ctx));
+    std::fs::set_permissions(&shut, PermissionsExt::from_mode(0o755)).expect("chmod back");
+    assert!(end.cut_moved.is_empty(), "the cut stays on the clipboard");
+    assert_eq!(bin_bodies(home.path()), ["a"]);
+
+    ex.run(Command::GoTo(Place::Folder(letters.clone())), &mut ctx);
+    ex.run(Command::Paste, &mut ctx);
+    ex.pasted(clip, &mut ctx);
+    let end = ex.finish_puts(&mut ctx);
+    assert_eq!(
+        end.cut_moved.len(),
+        1,
+        "the restored cut leaves the clipboard"
+    );
+    assert_eq!(read(&letters.join("a.txt")), "a");
 }
 
 /// A drive's bin item pasted onto another drive, or a bin item pasted into a trash, is refused

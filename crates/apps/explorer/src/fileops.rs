@@ -246,11 +246,12 @@ pub(crate) enum Pending {
 }
 
 /// A Restore whose items asked about their taken names: each bin item and the path it goes to.
-/// `into`: the folder a paste put them in, else where each came from. `after_close`: started
-/// from a sheet a closed window left, and asked all the same.
+/// `into`: the folder a paste put them in, else where each came from; `read`: the paste's cut.
+/// `after_close`: started from a sheet a closed window left, and asked all the same.
 pub(crate) struct PendingRestore {
     items: Vec<(BinItem, PathBuf)>,
     into: Option<PathBuf>,
+    read: Option<CutId>,
     after_close: bool,
 }
 
@@ -269,7 +270,7 @@ impl PendingRestore {
             }
         }
         items.extend(beside);
-        crate::removing::PendingRemoval::restore(items, self.into, self.after_close)
+        crate::removing::PendingRemoval::restore(items, self.into, self.read, self.after_close)
     }
 }
 
@@ -399,7 +400,16 @@ impl Explorer {
         for (i, e) in self.sv.entries.iter_mut().enumerate() {
             e.cut = cut && picked.contains(&i);
         }
-        self.clipboard_paths(cut, paths, ctx)
+        let bin_cut = if self.place == Place::RecycleBin {
+            (self.picked())
+                .filter_map(|(_, it)| Some((it.path.clone(), (**it.trashed.as_ref()?).clone())))
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let reply = self.clipboard_paths(cut, paths, ctx);
+        self.bin_cut = bin_cut;
+        reply
     }
 
     /// Copy as Path: the selection's paths as text, when every one is a local path.
@@ -529,6 +539,7 @@ impl Explorer {
     pub fn clipboard_paths(&mut self, cut: bool, paths: Vec<PathBuf>, ctx: &mut Ctx) -> Reply {
         // The copies a compressed folder's Copy put on the clipboard are let go with it.
         self.clip_scratch.0 = None;
+        self.bin_cut.clear();
         self.refresh_chrome(ctx);
         Reply {
             redraw: true,
@@ -680,8 +691,9 @@ impl Explorer {
     }
 
     /// A paste of items cut in the Recycle Bin: a Restore into `dir`, which Undo sends back to
-    /// the bin. The cut leaves the clipboard as the Restore starts. A drive's item pastes only
-    /// onto its drive, and none into a trash.
+    /// the bin. The restored items leave the clipboard when the Restore ends. While the clipboard
+    /// holds this window's cut, an item restores only while it holds the record it was cut with
+    /// ([`Explorer::bin_cut`]). A drive's item pastes only onto its drive, and none into a trash.
     fn paste_from_bin(
         &mut self,
         paths: Vec<PathBuf>,
@@ -702,22 +714,19 @@ impl Explorer {
             let text = tr!("fileops-bin-paste-off-drive", name = shown(p));
             return self.message_box(&title, text, ctx);
         }
-        let items = (paths.iter())
-            .map(|p| BinItem {
-                path: p.clone(),
-                record: None,
+        if !repriseapp::clipboard_files_offered_here() {
+            self.bin_cut.clear();
+        }
+        let items = (paths.into_iter())
+            .map(|path| {
+                let cut = self.bin_cut.iter().find(|(p, _)| *p == path);
+                BinItem {
+                    record: cut.map(|(_, t)| t.clone()),
+                    path,
+                }
             })
             .collect();
-        let reply = self.restore_into(items, Some(dir), ctx);
-        Reply {
-            cut_moved: (read.into_iter())
-                .map(|read| CutMoved {
-                    read,
-                    moved: paths.clone(),
-                })
-                .collect(),
-            ..reply
-        }
+        self.restore_into(items, Some(dir), read, ctx)
     }
 
     /// Copy, move or link `paths` into `dir` on a `PutJob`; `plan` picks each op (`None` skips).
@@ -1986,15 +1995,16 @@ impl Explorer {
     /// Restore of `items`. An item whose original name is taken asks first, as a paste does
     /// ([`replace::restore_clashes`]); the names are read off the loop.
     pub(crate) fn restore_items(&mut self, items: Vec<BinItem>, ctx: &mut Ctx) -> Reply {
-        self.restore_into(items, None, ctx)
+        self.restore_into(items, None, None, ctx)
     }
 
     /// [`Explorer::restore_items`] into folder `into` instead of where each came from: a paste of
-    /// items cut in the Recycle Bin, whose records are read here.
+    /// items cut in the Recycle Bin as `read`, the records it lacks read here.
     fn restore_into(
         &mut self,
         mut items: Vec<BinItem>,
         into: Option<PathBuf>,
+        read: Option<CutId>,
         ctx: &mut Ctx,
     ) -> Reply {
         if items.is_empty() {
@@ -2033,7 +2043,7 @@ impl Explorer {
                 if clashes.iter().all(Option::is_none) {
                     let items = items.into_iter().map(|it| (it, None)).collect();
                     let restore =
-                        crate::removing::PendingRemoval::restore(items, into, after_close);
+                        crate::removing::PendingRemoval::restore(items, into, read, after_close);
                     ex.remove(restore, ctx);
                     return Reply::none();
                 }
@@ -2043,6 +2053,7 @@ impl Explorer {
                 let pending = Pending::Restore(PendingRestore {
                     items,
                     into,
+                    read,
                     after_close,
                 });
                 ex.ask_replace(pending, Asker::new(clashes), ctx)

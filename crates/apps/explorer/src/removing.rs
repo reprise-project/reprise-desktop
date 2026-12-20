@@ -5,7 +5,7 @@ use crate::Explorer;
 use crate::copydlg::Progress;
 use crate::fileops::BinItem;
 use crate::place::Place;
-use repriseapp::{Ctx, Reply};
+use repriseapp::{Ctx, CutId, CutMoved, Reply};
 use reprisefs::bincap::Plan;
 use reprisefs::netshare::Share;
 use reprisefs::ops::DropOp;
@@ -56,6 +56,8 @@ pub(crate) struct PendingRemoval {
     undo: Option<Undoing>,
     /// A Restore started after the folder window closed ([`crate::fileops::PendingRestore`]).
     after_close: bool,
+    /// The cut a paste restores from the bin, which loses each item once restored.
+    cut: Option<CutId>,
 }
 
 pub(crate) struct Removing {
@@ -81,6 +83,8 @@ pub(crate) struct Removing {
     left_out: Option<(String, Vec<String>)>,
     undo: Option<Undoing>,
     after_close: bool,
+    /// The paste's cut and the bin paths restored so far.
+    cut: Option<(CutId, Vec<PathBuf>)>,
 }
 
 impl PendingRemoval {
@@ -101,6 +105,7 @@ impl PendingRemoval {
             to: String::new(),
             undo: None,
             after_close: false,
+            cut: None,
         }
     }
 
@@ -123,14 +128,16 @@ impl PendingRemoval {
             to: String::new(),
             undo: None,
             after_close: false,
+            cut: None,
         }
     }
 
-    /// Restore of the bin's `items` to where each came from, or into folder `into`, each over what
-    /// holds its name when it has a [`Replacing`].
+    /// Restore of the bin's `items` to where each came from, or into folder `into` by a paste of
+    /// cut `read`, each over what holds its name when it has a [`Replacing`].
     pub(crate) fn restore(
         items: Vec<(BinItem, Option<Replacing>)>,
         into: Option<PathBuf>,
+        read: Option<CutId>,
         after_close: bool,
     ) -> Self {
         let over = items.iter().any(|(_, over)| over.is_some());
@@ -160,6 +167,7 @@ impl PendingRemoval {
             to: String::new(),
             undo: None,
             after_close,
+            cut: read,
         }
     }
 
@@ -176,6 +184,7 @@ impl PendingRemoval {
             to: String::new(),
             undo: None,
             after_close: false,
+            cut: None,
         }
     }
 
@@ -258,6 +267,7 @@ impl PendingRemoval {
                 running,
             }),
             after_close: false,
+            cut: None,
         }
     }
 }
@@ -329,6 +339,7 @@ impl Explorer {
             left_out: None,
             undo: p.undo,
             after_close: p.after_close,
+            cut: p.cut.map(|read| (read, Vec::new())),
         });
     }
 
@@ -360,6 +371,9 @@ impl Explorer {
                             r.batch.extend(undo.map(|u| *u));
                             // A folder whose merge left files in the bin keeps its Undo Delete.
                             if !stays {
+                                if let Some((_, moved)) = r.cut.as_mut() {
+                                    moved.push(path.clone());
+                                }
                                 r.gone.push(path);
                             }
                             if !back.left.is_empty() {
@@ -536,6 +550,15 @@ impl Explorer {
         if let Some(next) = self.remove_queue.pop_front() {
             self.remove(next, ctx);
         }
-        Some(reply)
+        if let Some((_, moved)) = &r.cut {
+            self.bin_cut.retain(|(p, _)| !moved.contains(p));
+        }
+        let cut_moved = (r.cut)
+            .filter(|(_, moved)| !moved.is_empty())
+            .map(|(read, moved)| CutMoved { read, moved });
+        Some(Reply {
+            cut_moved: cut_moved.into_iter().collect(),
+            ..reply
+        })
     }
 }
