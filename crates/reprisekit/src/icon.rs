@@ -184,6 +184,35 @@ fn symbolic_grey(icon: &Canvas) -> Option<u32> {
     (range.0 != u32::MAX && range.1 - range.0 <= SYMBOLIC_SPREAD).then(|| (range.0 + range.1) / 2)
 }
 
+/// How far apart, out of 255, a pixel's channels may be for [`inked_greys`] to count it grey.
+const GREY_SPREAD: u32 = 24;
+/// The share of an icon's coverage, out of 255, that must be grey for [`inked_greys`] to ink it.
+const GREY_SHARE: u32 = 192;
+
+/// [`inked`] for the grey pixels of an icon drawn in grey apart from a coloured mark (a red
+/// slash, say), which keeps its colour; None for a colourful icon, which is drawn as it is.
+pub fn inked_greys(icon: &Canvas, ink: Color) -> Option<Canvas> {
+    let grey = |p: u32| {
+        let a = p >> 24;
+        let [r, g, b] = [(p >> 16) & 0xFF, (p >> 8) & 0xFF, p & 0xFF];
+        a != 0 && (r.max(g).max(b) - r.min(g).min(b)) * 255 <= GREY_SPREAD * a
+    };
+    let (all, greys) = (icon.pixels.iter()).fold((0u64, 0u64), |(all, greys), &p| {
+        let a = u64::from(p >> 24);
+        (all + a, greys + if grey(p) { a } else { 0 })
+    });
+    if all == 0 || greys * 255 < all * u64::from(GREY_SHARE) {
+        return None;
+    }
+    let mut out = icon.clone();
+    for p in &mut out.pixels {
+        if grey(*p) {
+            *p = premultiply((*p & 0xFF00_0000) | (ink.argb() & 0x00FF_FFFF));
+        }
+    }
+    Some(out)
+}
+
 /// `icon` with every pixel's colour replaced by `ink`, its coverage kept.
 pub fn inked(icon: &Canvas, ink: Color) -> Canvas {
     let mut out = icon.clone();
