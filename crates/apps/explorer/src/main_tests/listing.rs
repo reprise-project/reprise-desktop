@@ -1276,6 +1276,40 @@ fn typed(c: char, ctrl: bool) -> repriseapp::KeyInput {
     }
 }
 
+/// An Enter pressed right after the last letter, before the folder narrows to the text, still
+/// searches the subfolders, and the narrowing due for the letters never lands over the results.
+#[test]
+fn enter_right_after_typing_searches_the_subfolders() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    std::fs::create_dir(dir.path().join("week 1")).expect("mkdir");
+    std::fs::write(dir.path().join("week 1/lecture-01.txt"), "x").expect("write");
+    let mut ctx = test_ctx();
+    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    ex.search_run = |q, _| Some(vec![q.root.join("week 1/lecture-01.txt")]);
+    ex.search_focus();
+    for c in "lecture-0".chars() {
+        ex.event(MAIN, Event::Key(typed(c, false)), &mut ctx);
+    }
+    let enter = repriseapp::KeyInput {
+        sym: keysym::RETURN,
+        utf8: None,
+        mods: repriseapp::Mods::default(),
+        edit: reprisekit::textedit::key_for(keysym::RETURN, false, false, None),
+    };
+    ex.event(MAIN, Event::Key(enter), &mut ctx);
+    wake_until(&mut ex, &mut ctx, |ex| ex.search.shown().is_some());
+    drop(ex.follow_search_text(
+        std::time::Instant::now() + search::NARROW_AFTER * 2,
+        &mut ctx,
+    ));
+    assert_eq!(shown(&ex), ["lecture-01.txt"], "the results stay");
+    assert!(
+        ex.narrow.applied.is_empty(),
+        "no narrowing over the results"
+    );
+    assert!(ex.sv.note.is_none(), "no note over the results");
+}
+
 /// A search below the folder that finds nothing says so, and what it looks at.
 #[test]
 fn a_search_that_finds_nothing_says_it_looks_at_names_only() {
