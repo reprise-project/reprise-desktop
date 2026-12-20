@@ -19,12 +19,18 @@ impl SettingsApp {
         if heads.len() < 2 {
             return Vec::new();
         }
-        (heads.iter().enumerate())
-            .map(|(i, h)| {
+        let names = displaypage::head_names(heads);
+        (heads.iter().zip(&names).enumerate())
+            .map(|(i, (h, name))| {
                 let (w, ht) = displaypage::logical_size(h.current_mode(), h.transform, h.scale);
+                let label = displaypage::head_label(i + 1, name);
                 backgroundpage::Monitor {
                     name: h.name.clone(),
-                    label: crate::displaypage::head_label(i + 1, h),
+                    keep: match label.ends_with(name.as_str()) {
+                        true => displaypage::head_telling_end(h, name),
+                        false => 0,
+                    },
+                    label,
                     rect: match h.enabled {
                         true => Rect::new(h.position.0, h.position.1, w, ht),
                         false => Rect::default(),

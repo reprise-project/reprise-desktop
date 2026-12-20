@@ -34,37 +34,17 @@ impl Head {
     }
 }
 
-/// Each head's label: "Built-in display" for a laptop panel, else the model, the make or the connector; a label two heads share gets each one's connector.
+/// Each head's label ([`repriseconf::displays::names`]).
 pub fn labels(heads: &[Head]) -> Vec<String> {
-    let known = |s: &str| !s.is_empty() && s != "Unknown";
-    let base: Vec<String> = heads
-        .iter()
-        .map(|h| {
-            if is_internal(&h.connector) {
-                tr!("desk-display-built-in")
-            } else if known(&h.model) {
-                h.model.clone()
-            } else if known(&h.make) {
-                h.make.clone()
-            } else {
-                h.connector.clone()
-            }
+    let monitors: Vec<_> = (heads.iter())
+        .map(|h| repriseconf::displays::Monitor {
+            connector: &h.connector,
+            make: &h.make,
+            model: &h.model,
+            serial: "",
         })
         .collect();
-    base.iter()
-        .zip(heads)
-        .map(|(l, h)| {
-            if base.iter().filter(|b| *b == l).count() > 1 {
-                tr!(
-                    "desk-display-label-connector",
-                    label = l.as_str(),
-                    connector = h.connector.as_str()
-                )
-            } else {
-                l.clone()
-            }
-        })
-        .collect()
+    repriseconf::displays::names(&monitors)
 }
 
 pub struct Display {
@@ -131,10 +111,14 @@ impl Displays {
     }
 
     /// Follow `heads` (in layout order): known displays keep their levels, gone ones drop, new ones start unread with a read each.
-    pub fn sync(&mut self, heads: &[Head]) -> Vec<DisplayJob> {
+    /// Each is labelled among `connected`, the connected heads with off ones, as Display settings labels it.
+    pub fn sync(&mut self, heads: &[Head], connected: &[Head]) -> Vec<DisplayJob> {
         let mut old = std::mem::take(&mut self.list);
         let mut jobs = Vec::new();
-        for (h, label) in heads.iter().zip(labels(heads)) {
+        let among = labels(connected);
+        for (h, own) in heads.iter().zip(labels(heads)) {
+            let label = (connected.iter().position(|c| c.connector == h.connector))
+                .map_or(own, |i| among[i].clone());
             let display = match old.iter().position(|d| d.connector == h.connector) {
                 Some(i) => Display {
                     label,
@@ -358,7 +342,10 @@ pub fn outputs_changed(state: &mut State) {
         .collect();
     placed.sort_by_key(|(at, _)| *at);
     let heads: Vec<Head> = placed.into_iter().map(|(_, h)| h).collect();
-    let jobs = state.displays.sync(&heads);
+    let connected: Vec<Head> = (crate::backend::heads(state).iter())
+        .map(|h| Head::of(&h.output))
+        .collect();
+    let jobs = state.displays.sync(&heads, &connected);
     send(state, jobs);
     changed(state, before);
 }
@@ -463,6 +450,19 @@ mod tests {
         }
     }
 
+    fn sync(d: &mut Displays, heads: &[Head]) -> Vec<DisplayJob> {
+        d.sync(heads, heads)
+    }
+
+    #[test]
+    fn a_display_is_labelled_among_the_connected_heads_with_off_ones() {
+        let mut d = Displays::default();
+        let on = head("Virtual-1", "Red Hat, Inc.", "QEMU Monitor");
+        let off = head("Virtual-2", "Red Hat, Inc.", "QEMU Monitor");
+        d.sync(std::slice::from_ref(&on), &[on.clone(), off]);
+        assert_eq!(d.list[0].label, "QEMU Monitor (Virtual-1)");
+    }
+
     /// Answer a fresh read of `connector` with `level` (None: no answer).
     fn read(d: &mut Displays, connector: &str, level: Option<u8>, floor: u8) {
         let seq = d
@@ -509,7 +509,7 @@ mod tests {
     fn at(list: &[(&str, u8)]) -> Displays {
         let mut d = Displays::default();
         let heads: Vec<Head> = list.iter().map(|(c, _)| head(c, "", "")).collect();
-        d.sync(&heads);
+        sync(&mut d, &heads);
         for (c, l) in list {
             read(&mut d, c, Some(*l), 1);
         }
@@ -534,47 +534,18 @@ mod tests {
     }
 
     #[test]
-    fn labels_name_the_built_in_panel_then_the_model_then_the_make_then_the_connector() {
-        assert_eq!(
-            labels(&[
-                head("eDP-1", "BOE", "0x095F"),
-                head("DP-2", "Dell Inc.", "DELL U2720Q"),
-                head("HDMI-A-1", "GSM", "Unknown"),
-                head("DP-3", "Unknown", "")
-            ]),
-            ["Built-in display", "DELL U2720Q", "GSM", "DP-3"]
-        );
-    }
-
-    #[test]
-    fn two_monitors_with_one_label_get_their_connectors() {
-        assert_eq!(
-            labels(&[
-                head("DP-1", "Dell Inc.", "DELL U2720Q"),
-                head("DP-2", "Dell Inc.", "DELL U2720Q"),
-                head("eDP-1", "", "")
-            ]),
-            [
-                "DELL U2720Q (DP-1)",
-                "DELL U2720Q (DP-2)",
-                "Built-in display"
-            ]
-        );
-    }
-
-    #[test]
     fn sync_keeps_known_displays_and_reads_new_ones() {
         let mut d = Displays::default();
         let edp = head("eDP-1", "BOE", "0x095F");
         let dp = head("DP-2", "Dell Inc.", "DELL U2720Q");
-        let jobs = d.sync(std::slice::from_ref(&edp));
+        let jobs = sync(&mut d, std::slice::from_ref(&edp));
         assert!(
             matches!(&jobs[..], [DisplayJob::Read { display, .. }] if display == "eDP-1"),
             "one read for eDP-1: {jobs:?}"
         );
         read(&mut d, "eDP-1", Some(60), 1);
 
-        let jobs = d.sync(&[edp.clone(), dp.clone()]);
+        let jobs = sync(&mut d, &[edp.clone(), dp.clone()]);
         assert!(
             matches!(&jobs[..], [DisplayJob::Read { display, .. }] if display == "DP-2"),
             "one read for DP-2: {jobs:?}"
@@ -583,10 +554,10 @@ mod tests {
         assert_eq!(d.list[0].label, "Built-in display");
         assert!(d.list[0].internal && !d.list[1].internal);
 
-        assert_eq!(d.sync(std::slice::from_ref(&dp)), []);
+        assert_eq!(sync(&mut d, std::slice::from_ref(&dp)), []);
         assert_eq!(connectors(&d), ["DP-2"]);
 
-        let jobs = d.sync(&[dp, edp]);
+        let jobs = sync(&mut d, &[dp, edp]);
         assert!(
             matches!(&jobs[..], [DisplayJob::Read { display, .. }] if display == "eDP-1"),
             "a read for eDP-1 again: {jobs:?}"
@@ -598,12 +569,15 @@ mod tests {
     #[test]
     fn a_step_moves_each_display_from_its_own_level() {
         let mut d = Displays::default();
-        d.sync(&[
-            head("A", "", ""),
-            head("B", "", ""),
-            head("C", "", ""),
-            head("D", "", ""),
-        ]);
+        sync(
+            &mut d,
+            &[
+                head("A", "", ""),
+                head("B", "", ""),
+                head("C", "", ""),
+                head("D", "", ""),
+            ],
+        );
         read(&mut d, "A", Some(60), 1);
         read(&mut d, "B", Some(40), 0);
         read(&mut d, "D", None, 0);
@@ -626,7 +600,10 @@ mod tests {
     #[test]
     fn a_set_moves_only_an_adjustable_display_and_only_when_the_level_changes() {
         let mut d = at(&[("A", 60)]);
-        d.sync(&[head("A", "", ""), head("C", "", ""), head("D", "", "")]);
+        sync(
+            &mut d,
+            &[head("A", "", ""), head("C", "", ""), head("D", "", "")],
+        );
         read(&mut d, "D", None, 0);
 
         let job = d.set("A", B, 30).expect("a set for A");
@@ -781,11 +758,14 @@ mod tests {
     #[test]
     fn the_tip_and_the_osd_lines_say_each_displays_level() {
         let mut d = Displays::default();
-        d.sync(&[
-            head("eDP-1", "BOE", "0x095F"),
-            head("DP-2", "Dell Inc.", "DELL U2720Q"),
-            head("DP-3", "Unknown", "Unknown"),
-        ]);
+        sync(
+            &mut d,
+            &[
+                head("eDP-1", "BOE", "0x095F"),
+                head("DP-2", "Dell Inc.", "DELL U2720Q"),
+                head("DP-3", "Unknown", "Unknown"),
+            ],
+        );
         read(&mut d, "eDP-1", Some(60), 1);
         read(&mut d, "DP-2", None, 0);
         assert_eq!(

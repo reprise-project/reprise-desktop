@@ -65,6 +65,8 @@ pub struct OutputInfo {
     pub pixels: (i32, i32),
     /// Its number in Settings > Display, from [`Wayland::numbered_outputs`]; 0 elsewhere.
     pub number: usize,
+    /// Its name in every list of screens, from [`Wayland::numbered_outputs`]; empty elsewhere.
+    pub label: String,
     /// The current mode's refresh rate in mHz; 0 when unknown.
     pub refresh: i32,
 }
@@ -84,8 +86,8 @@ pub enum Target {
 
 struct State {
     outputs: Vec<(wl_output::WlOutput, Option<ZxdgOutputV1>, OutputInfo)>,
-    /// wlr-output-management's heads and their connectors, once [`Wayland::screen_numbers`] asked.
-    heads: Vec<(ZwlrOutputHeadV1, String)>,
+    /// wlr-output-management's heads, once [`Wayland::numbered_outputs`] asked.
+    heads: Vec<(ZwlrOutputHeadV1, Head)>,
     toplevels: Vec<(ExtForeignToplevelHandleV1, ToplevelInfo)>,
     toplevels_done: bool,
     synced: bool,
@@ -311,7 +313,7 @@ impl Wayland {
             .collect()
     }
 
-    /// [`Wayland::outputs`] with their numbers in Settings > Display ([`number_outputs`]).
+    /// [`Wayland::outputs`] with their numbers and names in Settings > Display ([`number_outputs`]).
     pub fn numbered_outputs(&mut self) -> Vec<OutputInfo> {
         let heads = self.connected();
         let mut outputs = self.outputs();
@@ -320,14 +322,14 @@ impl Wayland {
     }
 
     /// wlr-output-management's heads in the compositor's order; empty without it.
-    fn connected(&mut self) -> Vec<String> {
+    fn connected(&mut self) -> Vec<Head> {
         if let Some((registry, name, version)) = self.output_manager.take() {
             registry.bind::<ZwlrOutputManagerV1, _, _>(name, version, &self.qh, ());
         }
         if self.roundtrip().is_err() {
             return Vec::new();
         }
-        self.state.heads.iter().map(|(_, n)| n.clone()).collect()
+        self.state.heads.iter().map(|(_, h)| h.clone()).collect()
     }
 
     /// The highest refresh rate in mHz `target` can show at: its output's, or for a window the
@@ -1025,20 +1027,37 @@ impl Gbm {
     }
 }
 
-/// Number each output by its place among `heads`, the connected displays, off ones too, as
-/// Settings > Display does. An output that is no head (a virtual or remote screen) follows them,
-/// in name order.
-fn number_outputs(outputs: &mut [OutputInfo], heads: &[String]) {
-    let mut others: Vec<String> = (outputs.iter())
-        .map(|o| o.name.clone())
-        .filter(|n| !heads.contains(n))
+/// A wlr-output-management head: its connector, make and model.
+#[derive(Clone, Debug, Default)]
+pub struct Head {
+    pub name: String,
+    pub make: String,
+    pub model: String,
+}
+
+/// Number and name each output by its place among `heads`, the connected displays, off ones
+/// too, as Settings > Display does. An output that is no head (a virtual or remote screen)
+/// follows them, in name order.
+fn number_outputs(outputs: &mut [OutputInfo], heads: &[Head]) {
+    let mut others: Vec<&OutputInfo> = (outputs.iter())
+        .filter(|o| !heads.iter().any(|h| h.name == o.name))
         .collect();
-    others.sort();
+    others.sort_by(|a, b| a.name.cmp(&b.name));
+    let monitors: Vec<_> = (heads.iter().map(|h| (&h.name, &h.make, &h.model)))
+        .chain(others.iter().map(|o| (&o.name, &o.make, &o.model)))
+        .map(|(connector, make, model)| repriseconf::displays::Monitor {
+            connector,
+            make,
+            model,
+            serial: "",
+        })
+        .collect();
+    let names = repriseconf::displays::names(&monitors);
+    let order: Vec<String> = monitors.iter().map(|m| m.connector.to_owned()).collect();
     for o in outputs {
-        o.number = match heads.iter().position(|h| *h == o.name) {
-            Some(i) => i + 1,
-            None => heads.len() + 1 + others.iter().position(|n| *n == o.name).unwrap_or(0),
-        };
+        let i = order.iter().position(|n| *n == o.name).unwrap_or(0);
+        o.number = i + 1;
+        o.label = names[i].clone();
     }
 }
 
@@ -1319,7 +1338,7 @@ impl Dispatch<ZwlrOutputManagerV1, ()> for State {
         _: &QueueHandle<Self>,
     ) {
         if let zwlr_output_manager_v1::Event::Head { head } = event {
-            state.heads.push((head, String::new()));
+            state.heads.push((head, Head::default()));
         }
     }
 
@@ -1339,8 +1358,18 @@ impl Dispatch<ZwlrOutputHeadV1, ()> for State {
     ) {
         match event {
             zwlr_output_head_v1::Event::Name { name } => {
-                if let Some((_, n)) = state.heads.iter_mut().find(|(h, _)| h == head) {
-                    *n = name;
+                if let Some((_, h)) = state.heads.iter_mut().find(|(h, _)| h == head) {
+                    h.name = name;
+                }
+            }
+            zwlr_output_head_v1::Event::Make { make } => {
+                if let Some((_, h)) = state.heads.iter_mut().find(|(h, _)| h == head) {
+                    h.make = make;
+                }
+            }
+            zwlr_output_head_v1::Event::Model { model } => {
+                if let Some((_, h)) = state.heads.iter_mut().find(|(h, _)| h == head) {
+                    h.model = model;
                 }
             }
             zwlr_output_head_v1::Event::Finished => state.heads.retain(|(h, _)| h != head),
@@ -1655,7 +1684,10 @@ mod tests {
             output("RDP-1"),
             output("eDP-1"),
         ];
-        let heads = ["eDP-1", "DP-1", "DP-2"].map(String::from);
+        let heads = ["eDP-1", "DP-1", "DP-2"].map(|name| Head {
+            name: name.into(),
+            ..Head::default()
+        });
         number_outputs(&mut outputs, &heads);
         let numbers: Vec<(&str, usize)> = (outputs.iter())
             .map(|o| (o.name.as_str(), o.number))
@@ -1670,6 +1702,31 @@ mod tests {
             outputs.map(|o| o.number),
             [3, 1, 2, 4],
             "without heads, by name"
+        );
+    }
+
+    #[test]
+    fn outputs_are_named_among_the_heads_with_off_ones() {
+        let qemu = |name: &str| Head {
+            name: name.into(),
+            make: "Red Hat, Inc.".into(),
+            model: "QEMU Monitor".into(),
+        };
+        let mut outputs = [OutputInfo {
+            name: "Virtual-1".into(),
+            make: "Red Hat, Inc.".into(),
+            model: "QEMU Monitor".into(),
+            ..OutputInfo::default()
+        }];
+        number_outputs(&mut outputs, &[qemu("Virtual-1"), qemu("Virtual-2")]);
+        assert_eq!(
+            outputs[0].label, "QEMU Monitor (Virtual-1)",
+            "Virtual-2 is off"
+        );
+        number_outputs(&mut outputs, &[]);
+        assert_eq!(
+            outputs[0].label, "QEMU Monitor",
+            "without heads, among the outputs"
         );
     }
 

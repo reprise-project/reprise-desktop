@@ -93,13 +93,6 @@ impl Head {
     }
 }
 
-/// A display's make and model as one name, "Dell Inc. DELL U2412M"; None when the compositor
-/// knows neither: both are empty, or its make is "Unknown".
-pub fn make_model(make: &str, model: &str) -> Option<String> {
-    let m = format!("{make} {model}").trim().to_string();
-    (!m.is_empty() && make != "Unknown").then_some(m)
-}
-
 /// What to set on a head; a None keeps what it runs.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct HeadConfig {

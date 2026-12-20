@@ -150,9 +150,6 @@ desk-tip-videos = Contains movies and other video files.
 desk-tip-downloads = Contains files downloaded from the Internet.
 
 ## Displays
-desk-display-built-in = Built-in display
-# A display label two heads share, with each one's connector.
-desk-display-label-connector = { $label } ({ $connector })
 desk-display-brightness = { $label }: { $percent }%
 desk-display-not-adjustable = { $label }: not adjustable
 desk-displays-window = Displays

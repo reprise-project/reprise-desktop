@@ -1856,7 +1856,11 @@ fn two_monitors(model: &str) -> Vec<backgroundpage::Monitor> {
             name: name.into(),
             label: match model {
                 "" => format!("{}. {name}", i + 1),
-                m => format!("{}. {m} on {name}", i + 1),
+                m => format!("{}. {m} ({name})", i + 1),
+            },
+            keep: match model {
+                "" => name.len(),
+                _ => name.len() + " ()".len(),
             },
             ..Default::default()
         })
@@ -1886,7 +1890,7 @@ fn the_use_for_row_with_monitors_pins_its_pixels_at_scale_1_and_2() {
     match cut.item(USE_FOR).map(|i| &i.control) {
         Some(Control::Combo(c)) => assert_eq!(
             c.items.iter().map(|i| i.keep).collect::<Vec<_>>(),
-            [0, " on Virtual-1".len(), " on Virtual-2".len()],
+            [0, " (Virtual-1)".len(), " (Virtual-2)".len()],
             "a monitor row keeps its connector"
         ),
         _ => panic!("Use for is a combo"),

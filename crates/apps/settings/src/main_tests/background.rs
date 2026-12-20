@@ -263,19 +263,21 @@ fn a_picture_picked_for_one_monitor_is_written_to_its_outputs_entry() {
     ];
     a.event(MAIN, Event::Heads(heads), &mut ctx);
     let bg = Page::Background.index();
-    let rows = match a.sheet.pages[bg]
+    let (rows, keeps): (Vec<_>, Vec<_>) = match a.sheet.pages[bg]
         .item(backgroundpage::USE_FOR)
         .map(|i| &i.control)
     {
-        Some(form::Control::Combo(c)) => c.items.iter().map(|i| i.text.clone()).collect::<Vec<_>>(),
+        Some(form::Control::Combo(c)) => c.items.iter().map(|i| (i.text.clone(), i.keep)).unzip(),
         _ => panic!("Use for is a combo"),
     };
     assert_eq!(
         rows[rows.len() - 2..],
-        [
-            "1. Dell Inc. DELL U2412M on DP-1",
-            "2. Dell Inc. DELL U2412M on HDMI-A-1"
-        ]
+        ["1. DELL U2412M (DP-1)", "2. DELL U2412M (HDMI-A-1)"]
+    );
+    assert_eq!(
+        keeps[keeps.len() - 2..],
+        [" (DP-1)".len(), " (HDMI-A-1)".len()],
+        "a cut row keeps the connector part"
     );
     let use_for = |a: &mut SettingsApp, i: usize| {
         a.sheet.pages[bg].set_combo(backgroundpage::USE_FOR, i);

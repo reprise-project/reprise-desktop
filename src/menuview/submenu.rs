@@ -91,16 +91,21 @@ impl State {
                     let r = self.layout_box(Some(o));
                     (r.x, r.y)
                 });
-                let heads: Vec<_> = outs.iter().map(crate::displays::Head::of).collect();
                 let all = self.scene.outputs();
                 let connected = crate::backend::heads(self);
-                let number = |o: &smithay::output::Output| {
-                    (connected.iter().position(|h| h.output == *o)).map(|n| n + 1)
-                };
-                let screens = (outs.iter().zip(crate::displays::labels(&heads)))
-                    .filter(|(o, _)| Some(*o) != own.as_ref())
-                    .filter_map(|(o, label)| {
-                        Some((all.iter().position(|a| a == o)?, number(o), label))
+                // Named among the connected heads, as Display settings names them.
+                let heads: Vec<_> = (connected.iter())
+                    .map(|h| crate::displays::Head::of(&h.output))
+                    .collect();
+                let names = crate::displays::labels(&heads);
+                let at =
+                    |o: &smithay::output::Output| connected.iter().position(|h| h.output == *o);
+                let screens = (outs.iter())
+                    .filter(|o| Some(*o) != own.as_ref())
+                    .filter_map(|o| {
+                        let n = at(o);
+                        let label = n.map_or_else(|| o.name(), |n| names[n].clone());
+                        Some((all.iter().position(|a| a == o)?, n.map(|n| n + 1), label))
                     })
                     .collect();
                 let (items, rows) = crate::winmenu::move_to_screen_menu(screens);

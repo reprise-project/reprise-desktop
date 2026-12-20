@@ -406,6 +406,14 @@ impl Display {
             .map_or(0, |i| i as u32 + 1)
     }
 
+    /// Output `name`'s label: its [`Display::number`] and its name among the connected displays.
+    pub fn label(&self, name: &str) -> String {
+        let at = self.connected.iter().position(|h| h.name == name);
+        let names = head_names(&self.connected);
+        let shown = at.and_then(|i| names.get(i)).map_or(name, String::as_str);
+        head_label(self.number(name) as usize, shown)
+    }
+
     pub fn monitor(&self) -> usize {
         self.monitor
     }
@@ -826,21 +834,33 @@ fn scale_warning(pick: Pick) -> Option<String> {
     })
 }
 
-/// "1. Make Model on DP-1": the output's number in the well, then the make and model and the
-/// connector, or the connector alone. Plain text: a Label escapes it ([`escape_mnemonic`]).
-pub fn head_label(number: usize, h: &Head) -> String {
-    match repriseapp::heads::make_model(&h.make, &h.model) {
-        None => tr!(
-            "displaypage-head-name",
-            number = number.to_string(),
-            name = h.name.as_str()
-        ),
-        Some(m) => tr!(
-            "displaypage-head-make-name",
-            number = number.to_string(),
-            make = m,
-            name = h.name.as_str()
-        ),
+/// "1. DELL U2412M": the output's number in the well, then its name ([`head_names`]). Plain
+/// text: a Label escapes it ([`escape_mnemonic`]).
+pub fn head_label(number: usize, name: &str) -> String {
+    tr!(
+        "displaypage-head-name",
+        number = number.to_string(),
+        name = name
+    )
+}
+
+/// Each of `heads`' names as every list of screens shows it, the window menu's too.
+pub fn head_names(heads: &[Head]) -> Vec<String> {
+    let monitors: Vec<_> = heads.iter().map(monitor).collect();
+    repriseconf::displays::names(&monitors)
+}
+
+/// The bytes at the end of `name`, `h`'s entry in [`head_names`], that tell it from other heads.
+pub fn head_telling_end(h: &Head, name: &str) -> usize {
+    repriseconf::displays::telling_end(&monitor(h), name)
+}
+
+fn monitor(h: &Head) -> repriseconf::displays::Monitor<'_> {
+    repriseconf::displays::Monitor {
+        connector: &h.name,
+        make: &h.make,
+        model: &h.model,
+        serial: &h.serial,
     }
 }
 
@@ -948,7 +968,7 @@ pub fn page(d: &Display, a: Area) -> Form {
         X,
         180 + a.dh,
         a.w,
-        &escape_mnemonic(&head_label(d.number(&head.name) as usize, head)),
+        &escape_mnemonic(&d.label(&head.name)),
     ));
     items.push(Item::group(
         "res_group",
@@ -1404,26 +1424,24 @@ mod tests {
     }
 
     #[test]
-    fn a_head_is_labelled_by_number_make_model_and_connector() {
-        let mut h = test_head("DP-1");
-        assert_eq!(head_label(1, &h), "1. Dell Inc. DELL U2412M on DP-1");
-        h.make = "Unknown".into();
-        assert_eq!(head_label(2, &h), "2. DP-1");
-        (h.make, h.model) = (String::new(), String::new());
-        assert_eq!(head_label(1, &h), "1. DP-1");
+    fn a_head_is_labelled_by_number_and_the_name_every_screen_list_gives_it() {
+        let mut bare = test_head("DP-2");
+        (bare.make, bare.model) = ("Unknown".into(), String::new());
+        let mut d = Display::with_heads(vec![test_head("DP-1"), bare]);
+        assert_eq!(d.label("DP-1"), "1. DELL U2412M");
+        assert_eq!(d.label("DP-2"), "2. DP-2");
+        d.set_heads(vec![test_head("DP-1"), test_head("DP-2")]);
+        assert_eq!(d.label("DP-2"), "2. DELL U2412M (DP-2)");
     }
 
     #[test]
-    fn an_ampersand_in_a_make_or_model_gives_the_head_label_no_access_key() {
+    fn an_ampersand_in_a_model_gives_the_head_label_no_access_key() {
         let mut h = test_head("DP-1");
-        (h.make, h.model) = ("A&B".into(), "View&Go".into());
-        assert_eq!(
-            head_label(1, &h),
-            "1. A&B View&Go on DP-1",
-            "plain for a combo row"
-        );
-        let shown = label(&page(&Display::with_heads(vec![h]), Area::MIN), HEAD).unwrap();
-        assert_eq!(shown, "1. A&&B View&&Go on DP-1");
+        h.model = "View&Go".into();
+        let d = Display::with_heads(vec![h]);
+        assert_eq!(d.label("DP-1"), "1. View&Go", "plain for a combo row");
+        let shown = label(&page(&d, Area::MIN), HEAD).unwrap();
+        assert_eq!(shown, "1. View&&Go");
         assert_eq!(reprisekit::text::access_key(&shown), None);
     }
 
@@ -2277,7 +2295,7 @@ mod tests {
         let Some(Control::Label { text, .. }) = f.item(HEAD).map(|it| &it.control) else {
             panic!("the head's label");
         };
-        assert_eq!(text, "2. Dell Inc. DELL U2412M on HDMI-A-1");
+        assert_eq!(text, "2. DELL U2412M (HDMI-A-1)");
         assert_eq!(
             d.connected_names(),
             ["DP-1", "HDMI-A-1"],
