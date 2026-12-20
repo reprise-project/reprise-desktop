@@ -24,6 +24,11 @@ impl Setting {
             .and_then(|d| self.choices.iter().position(|c| c == d))
             .unwrap_or(0)
     }
+
+    /// Whether a job has something to pick: the printer reports more than one choice.
+    pub fn choosable(&self) -> bool {
+        self.choices.len() > 1
+    }
 }
 
 /// A printer's choices.
@@ -47,7 +52,7 @@ impl Options {
 
     /// Whether the printer reports a choice one job may make.
     pub fn offered(&self) -> bool {
-        Kind::JOB.iter().any(|&k| !self.get(k).choices.is_empty())
+        Kind::JOB.iter().any(|&k| self.get(k).choosable())
     }
 }
 
@@ -217,7 +222,8 @@ impl Prefs {
         self.options.offered()
     }
 
-    /// The sheet on the choices picked so far: a box for each choice the printer reports.
+    /// The sheet on the choices picked so far: a box for each choice the printer reports more
+    /// than one value for.
     pub fn form(&self) -> Form {
         let mut items = vec![Item::lines(
             "about",
@@ -227,7 +233,7 @@ impl Prefs {
         let offered = Kind::JOB
             .into_iter()
             .zip(self.picked)
-            .filter(|(k, _)| !self.options.get(*k).choices.is_empty());
+            .filter(|(k, _)| self.options.get(*k).choosable());
         for (row, (k, at)) in offered.enumerate() {
             let y = ROWS_Y + row as i32 * ROW_STEP;
             items.push(Item::label_at(
@@ -265,7 +271,7 @@ impl Prefs {
             .labels_at_ink();
         if let Some(k) = Kind::JOB
             .into_iter()
-            .find(|k| !self.options.get(*k).choices.is_empty())
+            .find(|k| self.options.get(*k).choosable())
         {
             f.focus_id(k.id());
         }
