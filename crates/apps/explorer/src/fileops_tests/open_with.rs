@@ -663,6 +663,21 @@ fn a_player_that_takes_no_playlist_plays_only_the_first_song() {
 }
 
 #[test]
+fn a_player_whose_command_takes_no_file_starts_bare() {
+    let mut ctx = test_ctx();
+    let (_dir, mut ex) = music_folder(&mut ctx);
+    let mut player = app("Player", "player", &["audio/ogg", "audio/mpeg"]);
+    player.exec_line = "/bin/sh --library".into();
+    ex.app_index = vec![player].into();
+    let reply = ex.run(Command::PlayAll, &mut ctx);
+    assert_eq!(reply.spawn.len(), 1, "one start");
+    let argv: Vec<String> = (reply.spawn[0].iter())
+        .map(|a| a.to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(argv[1..], ["--library"]);
+}
+
+#[test]
 fn a_playlist_lists_each_song_on_a_line_of_its_own() {
     use std::os::unix::ffi::OsStrExt;
     use std::os::unix::fs::PermissionsExt;
