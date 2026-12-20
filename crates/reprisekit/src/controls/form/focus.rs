@@ -248,6 +248,25 @@ impl Form {
         }
     }
 
+    /// The form opens on `id` rather than on its first Tab stop; Tab still runs in item order.
+    pub fn opening_on(mut self, id: &'static str) -> Form {
+        self.start = Some(id);
+        self.focus_start();
+        self
+    }
+
+    /// Focus the stop the form opens on: its [`Form::opening_on`] control while it takes Tab,
+    /// else its first stop. Whether any took the focus.
+    pub fn focus_start(&mut self) -> bool {
+        match self.start.and_then(|id| self.index_of(id)) {
+            Some(i) if self.tab_stop(i) => {
+                self.focus_by_key(i);
+                true
+            }
+            _ => self.focus_edge(false),
+        }
+    }
+
     /// Focus the form's first or last tab stop, for a host handing focus back. `false` if there is none.
     pub fn focus_edge(&mut self, last: bool) -> bool {
         let n = self.items.len();

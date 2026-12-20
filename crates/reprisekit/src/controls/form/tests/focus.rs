@@ -516,3 +516,25 @@ fn a_form_built_again_keeps_a_parked_focus() {
     g.set_enabled("reset", true);
     assert_eq!(g.focus, g.index_of("reset"));
 }
+
+#[test]
+fn a_form_opens_on_its_opening_stop_while_tab_keeps_item_order() {
+    let mut f = Form::new(vec![
+        Item::check("left", 10, 10, "&Left"),
+        Item::check("right", 200, 10, "&Right"),
+    ])
+    .opening_on("right");
+    assert_eq!(f.focus, f.index_of("right"));
+    f.set_focus(None);
+    assert!(f.focus_start());
+    assert_eq!(f.focus, f.index_of("right"));
+    assert!(f.focus_edge(false));
+    assert_eq!(f.focus, f.index_of("left"), "Tab arriving takes the first");
+    f.set_enabled("right", false);
+    assert!(f.focus_start());
+    assert_eq!(
+        f.focus,
+        f.index_of("left"),
+        "a greyed opening stop gives way"
+    );
+}

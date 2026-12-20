@@ -227,8 +227,9 @@ fn row_labels(paths: &[PathBuf]) -> Vec<(String, String)> {
 /// list ([`fill`] or [`fill_folders`]) and the screen ([`show`]). The
 /// list takes the page's extra height; the controls under it in the
 /// right column, the slideshow row and the water row move down, and the
-/// Desktop icons group stays under the monitor. Tab takes that group before
-/// Position, the column level with it.
+/// Desktop icons group stays under the monitor. Tab runs down the left
+/// column, then the right, then the rows under both; the page opens on the
+/// Background combo.
 pub fn page(a: Area) -> Form {
     let right = a.right() - BUTTON_W;
     // A column narrowed for the page's scrollbar takes the width from the colour button.
@@ -236,6 +237,28 @@ pub fn page(a: Area) -> Form {
     let dh = a.dh;
     Form::new(vec![
         Item::new(MONITOR, MONITOR_RECT, Control::Monitor(Screen::Black)),
+        Item::group(
+            "icons_group",
+            Rect::new(X, 222, 191, 160),
+            &tr!("backgroundpage-desktop-icons"),
+        ),
+        Item::check("documents", GX, 244, &tr!("backgroundpage-documents")),
+        Item::check("computer", GX, 266, &tr!("backgroundpage-computer")),
+        Item::check("home", GX, 288, &home_check()),
+        Item::check(
+            "desktop_icons",
+            GX,
+            310,
+            &tr!("backgroundpage-show-the-files-in-desktop"),
+        ),
+        Item::label_at(
+            EXTENSIONS_LABEL,
+            GX,
+            334,
+            167,
+            &tr!("backgroundpage-file-name-extensions"),
+        ),
+        choice(EXTENSIONS, GX, 350, 167, EXTENSION_CHOICES),
         Item::label_at(
             "wallpaper_label",
             RX,
@@ -260,28 +283,6 @@ pub fn page(a: Area) -> Form {
         )
         .named(tr!("backgroundpage-pictures")),
         button(BROWSE, right, 196 + dh, &tr!("backgroundpage-browse")),
-        Item::group(
-            "icons_group",
-            Rect::new(X, 222, 191, 160),
-            &tr!("backgroundpage-desktop-icons"),
-        ),
-        Item::check("documents", GX, 244, &tr!("backgroundpage-documents")),
-        Item::check("computer", GX, 266, &tr!("backgroundpage-computer")),
-        Item::check("home", GX, 288, &home_check()),
-        Item::check(
-            "desktop_icons",
-            GX,
-            310,
-            &tr!("backgroundpage-show-the-files-in-desktop"),
-        ),
-        Item::label_at(
-            EXTENSIONS_LABEL,
-            GX,
-            334,
-            167,
-            &tr!("backgroundpage-file-name-extensions"),
-        ),
-        choice(EXTENSIONS, GX, 350, 167, EXTENSION_CHOICES),
         Item::label_at(
             "position_label",
             RX,
@@ -366,6 +367,7 @@ pub fn page(a: Area) -> Form {
             &tr!("backgroundpage-drag-on-the-desktop-to-stir"),
         ),
     ])
+    .opening_on(MODE)
 }
 
 /// The Use for combo, whose monitor rows are named by their make and model, any length.
