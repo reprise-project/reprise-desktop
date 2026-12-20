@@ -136,6 +136,8 @@ struct WelcomeApp {
     /// While the first login's flag is not read: the window is hidden, shows once the flag
     /// lands set, and Welcome ends if it lands unset.
     login: Option<Flag>,
+    /// Reads `[login] interface` for a first login whose flag lands set past the wait.
+    late_look: Option<fn() -> Option<Interface>>,
 }
 
 /// A worker for the files under home, with the cell it takes the loop's waker from.
@@ -197,15 +199,9 @@ impl WelcomeApp {
             late: Arc::default(),
             closing: false,
             login: None,
+            late_look: None,
         };
-        let path = app.config.clone();
-        let late = app.late.clone();
-        let land = move |text: Option<String>| lock(&late).config = text;
-        let read = move || match login_look.and_then(|i| settings::adopt_interface(&path, i)) {
-            Some(text) => Some(text),
-            None => read_text(&path),
-        };
-        match app.home.ask_or_leave("config", HOME_WAIT, read, land) {
+        match app.read_config(move || login_look) {
             Some(Some(text)) => {
                 app.wanted = settings::read(&text);
                 app.text = text;
@@ -214,6 +210,23 @@ impl WelcomeApp {
             None => log::warn!("the config file does not answer; Welcome opens on the defaults"),
         }
         app
+    }
+
+    /// Reads the config file on `home`, writing the interface `look` names first when the file
+    /// names none; past [`HOME_WAIT`] the text lands on a wake. A later call replaces a read
+    /// still left behind a stuck job.
+    fn read_config(
+        &self,
+        look: impl FnOnce() -> Option<Interface> + Send + 'static,
+    ) -> Option<Option<String>> {
+        let path = self.config.clone();
+        let late = self.late.clone();
+        let land = move |text: Option<String>| lock(&late).config = text;
+        let read = move || match look().and_then(|i| settings::adopt_interface(&path, i)) {
+            Some(text) => Some(text),
+            None => read_text(&path),
+        };
+        self.home.ask_or_leave("config", HOME_WAIT, read, land)
     }
 
     /// The config file's text, read past the wait: the pages take the file's value of each pick
@@ -303,6 +316,15 @@ impl WelcomeApp {
             if let Some(w) = &mut self.welcome {
                 w.set_links(links, &ctx.text, &ctx.forms());
             }
+        }
+        // The window shows on this wake, so no pick is touched yet.
+        if shown
+            && let Some(look) = self.late_look.take()
+            && let Some(Some(text)) = self.read_config(look)
+        {
+            // An older read left behind the flag landed while this one ran; home is serial.
+            lock(&self.late).config = None;
+            self.took_config(text, ctx);
         }
         Reply::redraw()
     }
@@ -636,7 +658,6 @@ pub fn main(args: Vec<OsString>) {
         true => first_login(&home.0, repriseconf::state_path()),
         false => Login::Show,
     };
-    // A first login whose flag is read past the wait opens on the file's interface.
     let login_look = match (first, &login) {
         (true, Login::Show) => settings::login_interface(),
         _ => None,
@@ -647,6 +668,9 @@ pub fn main(args: Vec<OsString>) {
         Login::Waiting(flag) => Some(flag),
     };
     let mut app = WelcomeApp::new(repriseconf::config_path(), home, login_look);
+    app.late_look = waiting
+        .is_some()
+        .then_some(settings::login_interface as fn() -> _);
     app.login = waiting;
     app.find_entries(settings::entry);
     repriseapp::run(Box::new(app)).unwrap_or_else(|e| e.exit());
@@ -942,6 +966,36 @@ mod tests {
             !repriseconf::welcome::pending(&state),
             "the flag is cleared"
         );
+    }
+
+    #[test]
+    fn a_first_login_whose_flag_lands_past_the_wait_opens_on_login_tomls_interface() {
+        let dir = scratch("late-look");
+        let (home, woke) = signalled();
+        let go = stop(&home.0);
+        let flag = Flag::default();
+        // Holds the first config read, left behind the stuck job, until the wake that shows
+        // Welcome has taken what landed: it then lands while the adopting read is answered.
+        let taken = flag.clone();
+        home.0.send(move || {
+            while lock(&taken).is_some() {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        });
+        let mut app = WelcomeApp::new(dir.join("config.toml"), home, None);
+        app.late_look = Some(|| Some(Interface::Glass));
+        *lock(&flag) = Some(true);
+        app.login = Some(flag);
+        go.send(()).unwrap();
+        woke.recv_timeout(Duration::from_secs(30))
+            .expect("the stuck job ends");
+        let mut ctx = test_ctx(100);
+        app.event(repriseapp::MAIN, Event::Wake, &mut ctx);
+        assert!(!repriseapp::Extended::hidden(&app), "it shows");
+        app.event(repriseapp::MAIN, Event::Wake, &mut ctx);
+        assert_eq!(app.wanted.interface, Interface::Glass);
+        let text = std::fs::read_to_string(&app.config).unwrap();
+        assert_eq!(settings::read(&text).interface, Interface::Glass, "{text}");
     }
 
     #[test]
