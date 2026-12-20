@@ -1072,7 +1072,8 @@ pub(crate) mod tests {
         (*got, fd)
     }
 
-    /// Links on `dir` and the server end of `uid`'s first link, opened with no viewers.
+    /// Links on `dir` and the server end of `uid`'s first link, opened with no viewers. The
+    /// open has [`WAIT`] and `deadline` holds from then on.
     async fn linked_at(
         dir: &Path,
         listener: &UnixListener,
@@ -1080,10 +1081,20 @@ pub(crate) mod tests {
     ) -> (Links, Receiver<Input>, UnixStream) {
         let (links, mut rx) = links_at(dir, deadline);
         let uid = own_uid();
-        links.open(uid);
+        links.open_with(
+            uid,
+            Retry {
+                every: RETRY,
+                within: WAIT,
+            },
+        );
         let (rdp, _) = listener.accept().await.unwrap();
         report(&rdp, 0).await;
         opened(&mut rx, uid).await;
+        links.state.borrow().links[&uid]
+            .pace
+            .until
+            .set(Instant::now());
         (links, rx, rdp)
     }
 
@@ -1800,7 +1811,7 @@ pub(crate) mod tests {
         local
             .run_until(async {
                 let (dir, listener) = runtime_dir();
-                let deadline = Duration::from_millis(600);
+                let deadline = Duration::from_millis(1200);
                 let (links, _rx, first) = linked_at(dir.path(), &listener, deadline).await;
                 let uid = own_uid();
                 let (pipe, _w) = watched_pipe();
@@ -1808,10 +1819,10 @@ pub(crate) mod tests {
                 let (_, fd) = read_hand_over(&first).await;
                 drop((fd, first));
 
-                tokio::time::sleep(Duration::from_millis(400)).await;
+                tokio::time::sleep(Duration::from_millis(800)).await;
                 let (pipe, _w) = watched_pipe();
                 assert!(links.forward(uid, 10, pipe, Box::new(hand_over(10))));
-                tokio::time::sleep(Duration::from_millis(300)).await;
+                tokio::time::sleep(Duration::from_millis(600)).await;
                 links.drop_conn(9);
                 let (second, _) = tokio::time::timeout(WAIT, listener.accept())
                     .await
@@ -1820,7 +1831,7 @@ pub(crate) mod tests {
                 report(&second, 0).await;
                 drop(second);
 
-                tokio::time::sleep(Duration::from_millis(150)).await;
+                tokio::time::sleep(Duration::from_millis(300)).await;
                 let (third, _) = tokio::time::timeout(WAIT, listener.accept())
                     .await
                     .unwrap()
@@ -1830,7 +1841,7 @@ pub(crate) mod tests {
                 assert_eq!(
                     got,
                     hand_over(10),
-                    "hand-over 10 waits until 600 ms after it came"
+                    "hand-over 10 waits until 1200 ms after it came"
                 );
             })
             .await;
