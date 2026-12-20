@@ -1370,7 +1370,13 @@ fn push_access(
             let row = Rect::new(rows.x, y, rows.width, rh);
             o.set_bounds(access::row_bounds(rows, row));
         }
-        o.set_selected(i == picked && (combo.open.is_none() || !item.greyed));
+        // A closed editable combo's field holds its value, so its rows stay unselected: a
+        // selection there would pull a reader's focus to the list whenever the items change.
+        let selected = match combo.open {
+            Some(_) => !item.greyed,
+            None => combo.edit.is_none(),
+        };
+        o.set_selected(i == picked && selected);
         if item.greyed {
             o.set_disabled();
         }

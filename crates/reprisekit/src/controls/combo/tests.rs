@@ -1708,3 +1708,31 @@ fn an_open_list_on_a_greyed_pick_rings_the_row_and_leaves_it_grey() {
     }
     crate::pins::check("combo/greyed_pick_open", &got);
 }
+
+#[test]
+fn a_closed_editable_combo_selects_no_row_for_a_reader() {
+    use crate::access::{ROOT, Tree};
+    let theme = Theme::default();
+    let text = TextRenderer::load(&theme.fonts);
+    let selected = |c: &Combo| {
+        let lay = layout(c, Rect::new(0, 0, 140, COMBO_H), &theme.controls());
+        let mut tree = Tree::window("", (200, 300));
+        access(c, &lay, &text, 11, &mut tree, ROOT, "combo", "Address");
+        let slate = tree.find(Role::ListBoxOption, "Slate").unwrap();
+        tree.get(slate).unwrap().is_selected()
+    };
+    let mut c = Combo::new(&["Reprise Classic", "Slate", "Harbor"], 1, 8);
+    assert_eq!(
+        selected(&c),
+        Some(true),
+        "a closed drop-down list shows its pick"
+    );
+    c.edit = Some(TextEdit::new("Slate", false));
+    assert_eq!(
+        selected(&c),
+        Some(false),
+        "closed, the field holds the value"
+    );
+    assert!(c.toggle());
+    assert_eq!(selected(&c), Some(true), "open, the pick is selected");
+}
