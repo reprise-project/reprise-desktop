@@ -1318,6 +1318,9 @@ impl Daemon {
         {
             greeting.users.truncate(greeting.users.len() / 2);
         }
+        let users = &greeting.users;
+        greeting.recent_user =
+            (greeting.recent_user.take()).filter(|u| users.iter().any(|e| e.name == *u));
         greeting.notice = self.notice.take();
         greeting
     }
