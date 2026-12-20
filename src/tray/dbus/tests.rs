@@ -739,6 +739,7 @@ fn test_loop(conn: Connection, events: Sender<TrayEvent>, eventfd: RawFd) -> Loo
         identities: Arc::default(),
         apps: Arc::new(Mutex::new(Arc::from([]))),
         taken: HashMap::new(),
+        keeps_tray: true,
     }
 }
 
@@ -1701,6 +1702,31 @@ async fn owner_of(conn: &Connection, name: &str) -> Option<String> {
         .await
         .ok()?;
     reply.body().deserialize().ok()
+}
+
+#[test]
+fn a_login_managers_session_taking_its_names_back_leaves_the_tray_to_a_later_one() {
+    let Some(bus) = reprisebus::testbus::bus() else {
+        return;
+    };
+    zbus::block_on(async {
+        let connect = || reprisebus::testbus::connect(&bus.1);
+        let ours = connect().await;
+        let (tx, _events) = std::sync::mpsc::channel();
+        let mut lp = test_loop(ours.clone(), tx, -1);
+        lp.keeps_tray = false;
+        lp.retake_names().await;
+        let tray = reprisebus::tray::NAME;
+        let us = ours.unique_name().map(|n| n.to_string());
+        assert_eq!(owner_of(&ours, tray).await, us);
+        let later = connect().await;
+        own(&later, tray, name_flags(false)).await.unwrap();
+        assert_eq!(
+            owner_of(&ours, tray).await,
+            later.unique_name().map(|n| n.to_string()),
+            "a later session replaces {tray}"
+        );
+    });
 }
 
 #[test]
@@ -2878,6 +2904,7 @@ impl Relayed {
             view_name: None,
             next_id: Arc::new(AtomicU32::new(1)),
             defers: false,
+            keeps_tray: true,
         };
         let address = relay.address.clone();
         // A cut before setup ends fails the first connection, which serve never retries, and a

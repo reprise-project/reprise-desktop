@@ -783,6 +783,7 @@ struct Loop {
     apps: Apps,
     /// Our names another connection took: the connection, by name.
     taken: HashMap<String, String>,
+    keeps_tray: bool,
 }
 
 impl Loop {
@@ -1180,16 +1181,20 @@ impl Loop {
     }
 
     /// Ask again for every name not ours, without replacing a holder, so a session started
-    /// meanwhile keeps its own; a later one still replaces ours, except the tray's own name.
+    /// meanwhile keeps its own; a later one still replaces ours, the tray's own name only unless
+    /// [`Names::keeps_tray`].
     async fn retake_names(&mut self) {
         use zbus::fdo::{RequestNameFlags, RequestNameReply};
         let flags = retake_flags();
         let queued = flags.difference(RequestNameFlags::DO_NOT_QUEUE);
-        let kept = flags.difference(RequestNameFlags::ALLOW_REPLACEMENT);
+        let tray = match self.keeps_tray {
+            true => flags.difference(RequestNameFlags::ALLOW_REPLACEMENT),
+            false => flags,
+        };
         for (name, flags) in [
             (NOTIFY_NAME, flags),
             (SETTINGS_NAME, flags),
-            (reprisebus::tray::NAME, kept),
+            (reprisebus::tray::NAME, tray),
             (SCREENSAVER_NAME, queued),
         ] {
             match self.conn.request_name_with_flags(name, flags).await {
@@ -1493,6 +1498,7 @@ struct Kept {
     /// So a notification's id is never reused by a later connection.
     next_id: Arc<AtomicU32>,
     defers: bool,
+    keeps_tray: bool,
 }
 
 /// Connect to the session bus, or the bus at `address`, and serve the tray's services on it.
@@ -1694,6 +1700,7 @@ async fn setup(kept: &Kept, address: Option<&str>) -> Result<Loop, String> {
         identities,
         apps: kept.apps.clone(),
         taken: HashMap::new(),
+        keeps_tray: kept.keeps_tray,
     })
 }
 
@@ -1739,6 +1746,9 @@ async fn serve(kept: &Kept, address: Option<&str>) {
 pub struct Names {
     /// The session defers to another Reprise session (`name_flags`).
     pub defers: bool,
+    /// Once asked for again, the tray's name stays with this session: a later Reprise session
+    /// replaces it only when false.
+    pub keeps_tray: bool,
     /// The session's [`reprisebus::view::name`]; None outside a session of our own.
     pub view: Option<String>,
 }
@@ -1779,6 +1789,7 @@ pub fn start(
                 view_name: names.view,
                 next_id: Arc::new(AtomicU32::new(1)),
                 defers: names.defers,
+                keeps_tray: names.keeps_tray,
             };
             zbus::block_on(serve(&kept, None));
             drop(eventfd);

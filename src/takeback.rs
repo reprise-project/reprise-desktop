@@ -1,4 +1,5 @@
-//! A text-login Reprise takes the user manager back once the Reprise session it gave way to ends.
+//! A Reprise session takes the user manager back once the Reprise session it gave way to ends: a
+//! text login after a login manager's, a login manager's after a newer login manager's.
 
 use std::os::fd::{AsFd, OwnedFd};
 use std::path::{Path, PathBuf};
@@ -20,8 +21,8 @@ pub enum Outcome {
     Stays,
     /// Nothing else holds it: asked for the bus names again, and left the variables and units.
     Names,
-    /// The names, and published again; a login manager's session started meanwhile keeps the
-    /// target.
+    /// The names, and published again; a session started meanwhile that this one gives way to
+    /// keeps the target.
     Yields,
     /// The names, published again and restarted the session target.
     Takes,
@@ -69,13 +70,16 @@ pub fn take_back(
     holder: &[String],
     w: &mut impl World,
 ) -> Outcome {
-    if !env.is_text_login() {
-        return Outcome::Stays;
-    }
+    // What a session started during the take-back must be to keep the target from this one.
+    let meanwhile = if env.is_text_login() {
+        GivesWay::LoginManager
+    } else {
+        GivesWay::NewerLoginManager
+    };
     let to = if env.defers_user_units {
         GivesWay::LoginManagerOrOlder
     } else {
-        GivesWay::LoginManager
+        meanwhile
     };
     if w.gives_way(to) {
         return Outcome::Stays;
@@ -86,12 +90,17 @@ pub fn take_back(
     if foreign.is_some_and(|d| w.accepts(d)) {
         return Outcome::Stays;
     }
-    w.retake_names();
     let held = foreign.is_some_and(|d| holder.iter().any(|h| h == d));
-    let orphaned = || {
-        manager == Some(env.wayland_display.as_str()) && env.parent_owns() && !w.parent_live(env)
-    };
-    if !held && !orphaned() {
+    let takes = held
+        || (manager == Some(env.wayland_display.as_str())
+            && env.parent_owns()
+            && !w.parent_live(env));
+    // A login manager's session has nothing to take back until another one's display is named.
+    if !env.is_text_login() && foreign.is_none() && !takes {
+        return Outcome::Stays;
+    }
+    w.retake_names();
+    if !takes {
         return Outcome::Names;
     }
     let took_target = env.parent.is_empty() || !w.parent_live(env);
@@ -106,7 +115,7 @@ pub fn take_back(
     let mut cmds = crate::spawn::begin_commands(&owner, || w.desktop_beside()).into_iter();
     // The publish comes first; a session that started since then publishes after it.
     cmds.by_ref().take(1).for_each(|argv| w.run(&argv));
-    if w.gives_way(GivesWay::LoginManager) {
+    if w.gives_way(meanwhile) {
         return Outcome::Yields;
     }
     if !took_target {
@@ -115,7 +124,7 @@ pub fn take_back(
             .frontend_display()
             .is_some_and(|d| Some(d.as_str()) == foreign);
         w.run(&crate::spawn::stop_left_units(frontend));
-        if w.gives_way(GivesWay::LoginManager) {
+        if w.gives_way(meanwhile) {
             // Its start may have been queued before the stop, which replaced it.
             w.run(
                 &["systemctl", "--user", "--no-block", "start", SESSION_TARGET].map(String::from),
@@ -164,12 +173,9 @@ impl Begun {
     }
 }
 
-/// In a text-login session, run [`take_back`] on a thread of its own, one at a time, whenever
+/// Run [`take_back`] on a thread of its own, one at a time, whenever
 /// logind removes a session or the session this one gave way to exits.
 pub fn setup(state: &mut State) -> Begun {
-    if !state.env.is_text_login() {
-        return Begun(None);
-    }
     let (tx, rx) = channel::channel::<Msg>();
     let ours = tx.clone();
     // The begin counts as the first worker.
@@ -544,6 +550,8 @@ mod tests {
     /// stop.
     struct Fake {
         gives_way: Vec<bool>,
+        /// An older login manager's session runs: `gives_way` answers by what it is asked.
+        older_login_manager: bool,
         desktop_beside: bool,
         asked: std::cell::RefCell<Vec<GivesWay>>,
         live: Vec<&'static str>,
@@ -554,6 +562,7 @@ mod tests {
     fn fake(gives_way: &[bool], live: &[&'static str]) -> Fake {
         Fake {
             gives_way: gives_way.to_vec(),
+            older_login_manager: false,
             desktop_beside: false,
             asked: Default::default(),
             live: live.to_vec(),
@@ -566,6 +575,9 @@ mod tests {
         fn gives_way(&self, to: GivesWay) -> bool {
             let mut asked = self.asked.borrow_mut();
             asked.push(to);
+            if self.older_login_manager {
+                return to != GivesWay::NewerLoginManager;
+            }
             self.gives_way[(asked.len() - 1).min(self.gives_way.len() - 1)]
         }
         fn accepts(&self, display: &str) -> bool {
@@ -717,22 +729,78 @@ mod tests {
         );
     }
 
-    #[test]
-    fn a_login_managers_session_takes_nothing_back_nested_or_not() {
-        let dm = SessionEnv {
+    fn dm() -> SessionEnv {
+        SessionEnv {
             logind_session: Some("7".into()),
             ..tty()
-        };
-        let nested_dm = SessionEnv {
-            parent: vec![("WAYLAND_DISPLAY", "wayland-5".into())],
-            ..dm.clone()
-        };
-        for e in [dm, nested_dm] {
+        }
+    }
+
+    #[test]
+    fn a_login_managers_session_takes_the_user_manager_back_once_the_newer_one_ends() {
+        let mut w = fake(&[true], &[]);
+        assert_eq!(
+            run(&dm(), Some("wayland-1"), &mut w),
+            (Outcome::Stays, vec![]),
+            "while the newer session runs"
+        );
+        assert_eq!(w.asked.into_inner(), [GivesWay::NewerLoginManager]);
+        let mut w = fake(&[false], &[]);
+        assert_eq!(
+            run(&dm(), Some("wayland-1"), &mut w),
+            (Outcome::Takes, did(&TAKES))
+        );
+        assert_eq!(
+            w.asked.into_inner(),
+            [GivesWay::NewerLoginManager, GivesWay::NewerLoginManager]
+        );
+    }
+
+    #[test]
+    fn a_login_managers_session_asks_for_no_names_while_the_user_manager_names_no_other_display() {
+        for manager in [None, Some("wayland-0")] {
             assert_eq!(
-                run(&e, Some("wayland-1"), &mut fake(&[false], &[])),
-                (Outcome::Stays, vec![])
+                run(&dm(), manager, &mut fake(&[false], &[])),
+                (Outcome::Stays, vec![]),
+                "{manager:?}"
             );
         }
+    }
+
+    #[test]
+    fn a_login_managers_session_between_an_older_and_an_ended_newer_one_keeps_the_target() {
+        let mut w = fake(&[], &[]);
+        w.older_login_manager = true;
+        assert_eq!(
+            run(&dm(), Some("wayland-1"), &mut w),
+            (Outcome::Takes, did(&TAKES))
+        );
+    }
+
+    #[test]
+    fn a_run_nested_in_a_login_managers_session_takes_back_once_the_newer_one_ends() {
+        let nested_dm = SessionEnv {
+            parent: vec![("WAYLAND_DISPLAY", "wayland-5".into())],
+            ..dm()
+        };
+        assert_eq!(
+            run(&nested_dm, Some("wayland-1"), &mut fake(&[true], &[])),
+            (Outcome::Stays, vec![])
+        );
+        assert_eq!(
+            run(
+                &nested_dm,
+                Some("wayland-1"),
+                &mut fake(&[false], &["wayland-5"])
+            ),
+            (Outcome::Publishes, stops(false)),
+            "the parent still runs"
+        );
+        assert_eq!(
+            run(&nested_dm, Some("wayland-1"), &mut fake(&[false], &[])),
+            (Outcome::Takes, did(&TAKES)),
+            "the parent is gone"
+        );
     }
 
     fn nested() -> SessionEnv {

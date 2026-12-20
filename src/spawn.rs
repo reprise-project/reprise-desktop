@@ -1663,8 +1663,32 @@ fn running_reprise(sessions: &[&str]) -> HashSet<String> {
 /// this one gives way `to`.
 pub(crate) fn session_runs_reprise_given_way_to(to: GivesWay) -> bool {
     let own = Own::read();
-    reprise_runs_in_another(&own, |run| {
-        gives_way_to(to, run, reprisebus::logind::session_record, own.started)
+    let record = reprisebus::logind::own_user_record();
+    runs_given_way_to(
+        to,
+        &own,
+        &reprisebus::logind::online_sessions(&record),
+        reprisebus::logind::session_record,
+        |own| procs_like(std::path::Path::new("/proc"), own),
+    )
+}
+
+/// [`session_runs_reprise_given_way_to`] over the user's `online` sessions, with `procs` walking
+/// /proc. Only a session's run can count for a login manager's, so with no `online` session but
+/// `own`'s nothing is walked.
+fn runs_given_way_to(
+    to: GivesWay,
+    own: &Own,
+    online: &[&str],
+    record_of: impl Fn(&str) -> String,
+    procs: impl FnOnce(&Own) -> Vec<Proc>,
+) -> bool {
+    let only_own = (online.iter()).all(|&id| Some(id) == own.session.as_deref());
+    if only_own && to != GivesWay::LoginManagerOrOlder {
+        return false;
+    }
+    runs_elsewhere(own, online, &procs(own), |run| {
+        gives_way_to(to, run, &record_of, own.started)
     })
 }
 
@@ -4564,6 +4588,33 @@ mod tests {
             no_record,
             own
         ));
+    }
+
+    #[test]
+    fn with_only_its_own_session_online_a_session_walks_proc_only_for_an_older_run() {
+        let own = own_of(&compositor(3, &in_session("3"), 200));
+        let newer = compositor(4, &in_session("4"), 300);
+        let walks = std::cell::Cell::new(0);
+        let runs = |to, online: &[&str]| {
+            runs_given_way_to(
+                to,
+                &own,
+                online,
+                |_| LOGIN_MANAGERS[0].into(),
+                |_| {
+                    walks.set(walks.get() + 1);
+                    vec![newer.clone()]
+                },
+            )
+        };
+        for to in [GivesWay::LoginManager, GivesWay::NewerLoginManager] {
+            assert!(!runs(to, &["3"]), "{to:?}");
+            assert_eq!(walks.get(), 0, "{to:?} walked /proc");
+            assert!(runs(to, &["3", "4"]), "{to:?}");
+            assert_eq!(walks.replace(0), 1, "{to:?}");
+        }
+        runs(GivesWay::LoginManagerOrOlder, &["3"]);
+        assert_eq!(walks.get(), 1);
     }
 
     #[test]
