@@ -2,18 +2,18 @@ backgrounds cut "Message Text" x1
 calendar-events ellipsized "Team offsite planning" x2  # an event title in the calendar's column
 calendar-events@2 ellipsized "Team offsite planning" x2  # an event title in the calendar's column
 caption-tabs ellipsized "user@host: ~" x1  # a window title on a caption tab
-doc-tabs@1 ellipsized "shell 0" x11  # thirteen tabs share the strip
-doc-tabs@1 ellipsized "shell 1" x11  # thirteen tabs share the strip
-doc-tabs@1 ellipsized "shell 10" x11  # thirteen tabs share the strip
-doc-tabs@1 ellipsized "shell 11" x11  # thirteen tabs share the strip
-doc-tabs@1 ellipsized "shell 2" x11  # thirteen tabs share the strip
-doc-tabs@1 ellipsized "shell 3" x11  # thirteen tabs share the strip
-doc-tabs@1 ellipsized "shell 4" x11  # thirteen tabs share the strip
-doc-tabs@1 ellipsized "shell 5" x11  # thirteen tabs share the strip
-doc-tabs@1 ellipsized "shell 6" x11  # thirteen tabs share the strip
-doc-tabs@1 ellipsized "shell 7" x11  # thirteen tabs share the strip
-doc-tabs@1 ellipsized "shell 8" x11  # thirteen tabs share the strip
-doc-tabs@1 ellipsized "shell 9" x11  # thirteen tabs share the strip
+doc-tabs@1 ellipsized "shell 0" x33  # twelve tabs share the strip
+doc-tabs@1 ellipsized "shell 1" x33  # twelve tabs share the strip
+doc-tabs@1 ellipsized "shell 10" x33  # twelve tabs share the strip
+doc-tabs@1 ellipsized "shell 11" x33  # twelve tabs share the strip
+doc-tabs@1 ellipsized "shell 2" x33  # twelve tabs share the strip
+doc-tabs@1 ellipsized "shell 3" x33  # twelve tabs share the strip
+doc-tabs@1 ellipsized "shell 4" x33  # twelve tabs share the strip
+doc-tabs@1 ellipsized "shell 5" x33  # twelve tabs share the strip
+doc-tabs@1 ellipsized "shell 6" x33  # twelve tabs share the strip
+doc-tabs@1 ellipsized "shell 7" x33  # twelve tabs share the strip
+doc-tabs@1 ellipsized "shell 8" x33  # twelve tabs share the strip
+doc-tabs@1 ellipsized "shell 9" x33  # twelve tabs share the strip
 doc-tabs@1 ellipsized "~/projects" x11  # an icon shares each narrow tab in the icons column
 file-dialog ellipsized "9/12/2026 10:13 AM" x5  # a date in a Details column the user can widen
 file-dialog-blue-dark ellipsized "9/12/2026 10:13 AM" x5

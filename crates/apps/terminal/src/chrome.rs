@@ -6,7 +6,7 @@ use repriseapp::ctxmenu::{self, Popup, Step};
 use repriseapp::{BTN_LEFT, BTN_RIGHT, Ctx, KeyInput, PointerInput, Reply};
 use reprisekit::controls::menu::MenuItem;
 use reprisekit::controls::rebar;
-use reprisekit::controls::tabstrip::{self, AdderPart, DocHit, DocLayout, Drag, TabStrip};
+use reprisekit::controls::tabstrip::{self, DocHit, DocLayout, Drag, TabStrip};
 use reprisekit::controls::termgrid;
 use reprisekit::controls::toolbar::{self, Item, Part, ToolBar};
 use reprisekit::look::{self, Paint};
@@ -88,6 +88,7 @@ pub enum Press {
     },
     Close(usize),
     Add,
+    Arrow,
     Button(usize),
 }
 
@@ -348,12 +349,12 @@ impl Terminal {
         let strip = &mut self.w.tabs.strip;
         match hit {
             DocHit::Close(i) => {
-                (strip.hot_close, strip.held) = (Some(i), true);
+                strip.press(DocHit::Close(i));
                 self.w.chrome.press = Some(Press::Close(i));
                 self.chrome_changed()
             }
             DocHit::Add => {
-                (strip.hot_adder, strip.held) = (Some(AdderPart::Add), true);
+                strip.press(DocHit::Add);
                 self.w.chrome.press = Some(Press::Add);
                 self.chrome_changed()
             }
@@ -367,10 +368,9 @@ impl Terminal {
                 self.switched()
             }
             DocHit::Back | DocHit::Forward => {
-                match strip.scroll_tabs(&lay.strip, hit == DocHit::Forward) {
-                    true => self.chrome_changed(),
-                    false => Reply::none(),
-                }
+                strip.press_arrow(&lay.strip, hit == DocHit::Forward);
+                self.w.chrome.press = Some(Press::Arrow);
+                self.chrome_changed()
             }
             DocHit::Menu | DocHit::Empty => Reply::none(),
         }
@@ -449,7 +449,7 @@ impl Terminal {
     /// press it ended.
     pub(crate) fn chrome_let_go(&mut self) -> Option<Press> {
         let press = self.w.chrome.press.take()?;
-        self.w.tabs.strip.held = false;
+        self.w.tabs.strip.held = None;
         self.w.tabs.strip.dragging = None;
         self.w.chrome.bar.pressed = None;
         Some(press)

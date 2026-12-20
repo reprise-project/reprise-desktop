@@ -2,7 +2,7 @@
 //! `target/reprisekit-gallery-doc-tabs@<scale>.png`.
 
 use crate::interfaces;
-use reprisekit::controls::tabstrip::{self, AdderPart, Drag, TabStrip};
+use reprisekit::controls::tabstrip::{self, AdderPart, ArrowPart, DocHit, Drag, TabStrip};
 use reprisekit::interface::Interface;
 use reprisekit::look;
 use reprisekit::raster::{Canvas, Rect};
@@ -34,7 +34,7 @@ fn states() -> Vec<(&'static str, TabStrip)> {
             "held close",
             with(&|s| {
                 s.hot_close = Some(0);
-                s.held = true;
+                s.held = Some(DocHit::Close(0));
             }),
         ),
         ("+ hot", with(&|s| s.hot_adder = Some(AdderPart::Add))),
@@ -42,7 +42,7 @@ fn states() -> Vec<(&'static str, TabStrip)> {
             "menu held",
             with(&|s| {
                 s.hot_adder = Some(AdderPart::Menu);
-                s.held = true;
+                s.held = Some(DocHit::Menu);
             }),
         ),
         (
@@ -63,11 +63,18 @@ fn states() -> Vec<(&'static str, TabStrip)> {
             }),
         ),
         ("icons", with(&|s| s.icons = vec![Some(folder(1)); 3])),
-        (
-            "many",
-            TabStrip::document((0..12).map(|i| format!("shell {i}")).collect(), 3),
-        ),
+        ("many", many(None, false)),
+        ("arrow hot", many(Some(ArrowPart::Forward), false)),
+        ("arrow held", many(Some(ArrowPart::Forward), true)),
     ]
+}
+
+/// Twelve tabs, more than fit, the fourth open, scroll arrow `hot` lit and `held`.
+fn many(hot: Option<ArrowPart>, held: bool) -> TabStrip {
+    let mut s = TabStrip::document((0..12).map(|i| format!("shell {i}")).collect(), 3);
+    s.hot_arrow = hot;
+    s.held = held.then_some(DocHit::Forward);
+    s
 }
 
 /// A folder icon 16 px square at scale `s`, on a canvas at scale 1 as the strips' device px are.

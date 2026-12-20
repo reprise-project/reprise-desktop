@@ -22,6 +22,10 @@ Classic scrolled 1 130f898d200d94e4
 Classic scrolled 2 06109e45a8f415be
 Classic open scrolled off 1 20e9df66fc337840
 Classic open scrolled off 2 80541015ff5e350e
+Classic back arrow hot 1 130f898d200d94e4
+Classic back arrow hot 2 06109e45a8f415be
+Classic forward arrow held 1 130f898d200d94e4
+Classic forward arrow held 2 06109e45a8f415be
 Blue Blue open and closed 1 e7fd8ad8f7440e91
 Blue Blue open and closed 2 8052d3ed39f7fe53
 Blue Blue hot 1 14a38b2c137f9c14
@@ -42,10 +46,14 @@ Blue Blue icons 1 83743f075e080da1
 Blue Blue icons 2 071ffdf5acb78bb3
 Blue Blue plain adder hot 1 9c7412d7b31b16bc
 Blue Blue plain adder hot 2 203c88cf535b08e5
-Blue Blue scrolled 1 2da874eb0a4a542f
-Blue Blue scrolled 2 666286178ff7ff56
-Blue Blue open scrolled off 1 29e2ba417208997c
-Blue Blue open scrolled off 2 5566d2e733166a5b
+Blue Blue scrolled 1 7f2b343c3c1ae513
+Blue Blue scrolled 2 0681ea1c2a9cc6c9
+Blue Blue open scrolled off 1 8624238bf5ac4ab4
+Blue Blue open scrolled off 2 7d37c378e978e528
+Blue Blue back arrow hot 1 b4d871b9301f6bd2
+Blue Blue back arrow hot 2 a63a7aed6dab3b3f
+Blue Blue forward arrow held 1 31e89ef50ca4d092
+Blue Blue forward arrow held 2 be15e7cc494cf4a4
 Blue Olive open and closed 1 87327e32deb79cad
 Blue Olive open and closed 2 36ed1af3d7d40fc6
 Blue Olive hot 1 4a1a29eb5f83b8ab
@@ -66,10 +74,14 @@ Blue Olive icons 1 fa4e79ccce27cd9d
 Blue Olive icons 2 862f036364fe9ce6
 Blue Olive plain adder hot 1 2bfcb54013611f55
 Blue Olive plain adder hot 2 abeee38c625c5d88
-Blue Olive scrolled 1 df2cae662cbbcaab
-Blue Olive scrolled 2 4d7a340007dc3781
-Blue Olive open scrolled off 1 fd0d0b3955c9ec08
-Blue Olive open scrolled off 2 f2fef6f15ec4ecd5
+Blue Olive scrolled 1 00a6a667985ab457
+Blue Olive scrolled 2 af107ab10ed7286d
+Blue Olive open scrolled off 1 a99f12ca3663f45c
+Blue Olive open scrolled off 2 c89ffff59d3c0481
+Blue Olive back arrow hot 1 890da6b2eb3ca75c
+Blue Olive back arrow hot 2 19e880f1bc65ac82
+Blue Olive forward arrow held 1 7c2765da03992256
+Blue Olive forward arrow held 2 c8d53a43b82e2553
 Blue Silver open and closed 1 efdb553c956738ac
 Blue Silver open and closed 2 1c21d126d5a5a08d
 Blue Silver hot 1 354392cbdeb80540
@@ -90,10 +102,14 @@ Blue Silver icons 1 72192799087777fc
 Blue Silver icons 2 5056f9ac3a9a588d
 Blue Silver plain adder hot 1 59b5f0eb5f5b8eee
 Blue Silver plain adder hot 2 1f64e01d1842219e
-Blue Silver scrolled 1 7c8f7810637f8f54
-Blue Silver scrolled 2 33d6908479e66bd8
-Blue Silver open scrolled off 1 7992f134793cd50c
-Blue Silver open scrolled off 2 bebb4cb735b96dfd
+Blue Silver scrolled 1 f4a1f060af74b2b8
+Blue Silver scrolled 2 52e04d5e7fb86d24
+Blue Silver open scrolled off 1 fa249b6dcbb71748
+Blue Silver open scrolled off 2 9b0192dfe3199121
+Blue Silver back arrow hot 1 f6fd19824745f7cb
+Blue Silver back arrow hot 2 3aa805655833c6ea
+Blue Silver forward arrow held 1 2d380b82e6e6b0e9
+Blue Silver forward arrow held 2 2b567b27c74a7325
 Blue Slate open and closed 1 e73c459c8ecc90f1
 Blue Slate open and closed 2 5be36ea3fe4ac580
 Blue Slate hot 1 f83a262ae8b4e5d0
@@ -114,10 +130,14 @@ Blue Slate icons 1 040737175743c4d1
 Blue Slate icons 2 b59fee96510e4b80
 Blue Slate plain adder hot 1 c0a051c57ecfff62
 Blue Slate plain adder hot 2 2d59b41ca78dbdd0
-Blue Slate scrolled 1 f9c49b9e9fe7ca62
-Blue Slate scrolled 2 a0853cfa50ec1066
-Blue Slate open scrolled off 1 5586248606999e6c
-Blue Slate open scrolled off 2 d5798796f0501406
+Blue Slate scrolled 1 4e044d55ee6d052a
+Blue Slate scrolled 2 a60e19b7721f914a
+Blue Slate open scrolled off 1 405905da223d570c
+Blue Slate open scrolled off 2 ee48e997cf306a6a
+Blue Slate back arrow hot 1 2bf176c4dff24050
+Blue Slate back arrow hot 2 1d4b1f0bb9eada75
+Blue Slate forward arrow held 1 39002d17c14c1b2e
+Blue Slate forward arrow held 2 09fc81cd2ed16b17
 Blue Sapphire open and closed 1 b60965d7677345a0
 Blue Sapphire open and closed 2 8b945aedddc87f6b
 Blue Sapphire hot 1 4135aa2c236b6701
@@ -138,10 +158,14 @@ Blue Sapphire icons 1 f0604227d18987d0
 Blue Sapphire icons 2 ab8afdf1c4deb76b
 Blue Sapphire plain adder hot 1 cd8382fcc45ec343
 Blue Sapphire plain adder hot 2 2ec59642930b9a54
-Blue Sapphire scrolled 1 0bffd395172242aa
-Blue Sapphire scrolled 2 67955ac689a0a948
-Blue Sapphire open scrolled off 1 8aba9eb0da32ee21
-Blue Sapphire open scrolled off 2 d2286eefebc8842f
+Blue Sapphire scrolled 1 cb182e38dd8b5172
+Blue Sapphire scrolled 2 13e4ff53e7c6a2b0
+Blue Sapphire open scrolled off 1 cfd96df56d2acbd1
+Blue Sapphire open scrolled off 2 3bbeee1843c11bf7
+Blue Sapphire back arrow hot 1 113a7a29fd22d68a
+Blue Sapphire back arrow hot 2 036d8942515606e5
+Blue Sapphire forward arrow held 1 dd381eb933b5f346
+Blue Sapphire forward arrow held 2 773eda320304c0e5
 Blue Obsidian open and closed 1 b60965d7677345a0
 Blue Obsidian open and closed 2 8b945aedddc87f6b
 Blue Obsidian hot 1 4135aa2c236b6701
@@ -162,10 +186,14 @@ Blue Obsidian icons 1 f0604227d18987d0
 Blue Obsidian icons 2 ab8afdf1c4deb76b
 Blue Obsidian plain adder hot 1 cd8382fcc45ec343
 Blue Obsidian plain adder hot 2 2ec59642930b9a54
-Blue Obsidian scrolled 1 0bffd395172242aa
-Blue Obsidian scrolled 2 67955ac689a0a948
-Blue Obsidian open scrolled off 1 8aba9eb0da32ee21
-Blue Obsidian open scrolled off 2 d2286eefebc8842f
+Blue Obsidian scrolled 1 cb182e38dd8b5172
+Blue Obsidian scrolled 2 13e4ff53e7c6a2b0
+Blue Obsidian open scrolled off 1 cfd96df56d2acbd1
+Blue Obsidian open scrolled off 2 3bbeee1843c11bf7
+Blue Obsidian back arrow hot 1 113a7a29fd22d68a
+Blue Obsidian back arrow hot 2 036d8942515606e5
+Blue Obsidian forward arrow held 1 dd381eb933b5f346
+Blue Obsidian forward arrow held 2 773eda320304c0e5
 Blue Ember open and closed 1 7ab0077c46498f5e
 Blue Ember open and closed 2 92f96c8bf5eabd4f
 Blue Ember hot 1 a3675dd730a12fd6
@@ -186,10 +214,14 @@ Blue Ember icons 1 653da91bbb7d845e
 Blue Ember icons 2 4547aab1ab12254f
 Blue Ember plain adder hot 1 16f6168110cd0fc1
 Blue Ember plain adder hot 2 6db9011936c8c857
-Blue Ember scrolled 1 beb503386ad73355
-Blue Ember scrolled 2 08fe8abec0f7bdab
-Blue Ember open scrolled off 1 5444658364d180a9
-Blue Ember open scrolled off 2 77352cca3ad1fc24
+Blue Ember scrolled 1 d1e9fef727c597a9
+Blue Ember scrolled 2 db29c0e2fc0905bf
+Blue Ember open scrolled off 1 afb3b6922ef681f5
+Blue Ember open scrolled off 2 e77d865a081e8ef0
+Blue Ember back arrow hot 1 e541de06575b2257
+Blue Ember back arrow hot 2 1f79cf6dc5ef1738
+Blue Ember forward arrow held 1 7ea53fb9b2206eb5
+Blue Ember forward arrow held 2 bd01e709795fbe42
 Blue Cobalt open and closed 1 b60965d7677345a0
 Blue Cobalt open and closed 2 8b945aedddc87f6b
 Blue Cobalt hot 1 4135aa2c236b6701
@@ -210,10 +242,14 @@ Blue Cobalt icons 1 f0604227d18987d0
 Blue Cobalt icons 2 ab8afdf1c4deb76b
 Blue Cobalt plain adder hot 1 cd8382fcc45ec343
 Blue Cobalt plain adder hot 2 2ec59642930b9a54
-Blue Cobalt scrolled 1 0bffd395172242aa
-Blue Cobalt scrolled 2 67955ac689a0a948
-Blue Cobalt open scrolled off 1 8aba9eb0da32ee21
-Blue Cobalt open scrolled off 2 d2286eefebc8842f
+Blue Cobalt scrolled 1 cb182e38dd8b5172
+Blue Cobalt scrolled 2 13e4ff53e7c6a2b0
+Blue Cobalt open scrolled off 1 cfd96df56d2acbd1
+Blue Cobalt open scrolled off 2 3bbeee1843c11bf7
+Blue Cobalt back arrow hot 1 113a7a29fd22d68a
+Blue Cobalt back arrow hot 2 036d8942515606e5
+Blue Cobalt forward arrow held 1 dd381eb933b5f346
+Blue Cobalt forward arrow held 2 773eda320304c0e5
 Blue Carbon open and closed 1 b60965d7677345a0
 Blue Carbon open and closed 2 8b945aedddc87f6b
 Blue Carbon hot 1 4135aa2c236b6701
@@ -234,10 +270,14 @@ Blue Carbon icons 1 f0604227d18987d0
 Blue Carbon icons 2 ab8afdf1c4deb76b
 Blue Carbon plain adder hot 1 cd8382fcc45ec343
 Blue Carbon plain adder hot 2 2ec59642930b9a54
-Blue Carbon scrolled 1 0bffd395172242aa
-Blue Carbon scrolled 2 67955ac689a0a948
-Blue Carbon open scrolled off 1 8aba9eb0da32ee21
-Blue Carbon open scrolled off 2 d2286eefebc8842f
+Blue Carbon scrolled 1 cb182e38dd8b5172
+Blue Carbon scrolled 2 13e4ff53e7c6a2b0
+Blue Carbon open scrolled off 1 cfd96df56d2acbd1
+Blue Carbon open scrolled off 2 3bbeee1843c11bf7
+Blue Carbon back arrow hot 1 113a7a29fd22d68a
+Blue Carbon back arrow hot 2 036d8942515606e5
+Blue Carbon forward arrow held 1 dd381eb933b5f346
+Blue Carbon forward arrow held 2 773eda320304c0e5
 Blue Steel open and closed 1 3e8c2dd7520993fb
 Blue Steel open and closed 2 c5ab7d121a1e2300
 Blue Steel hot 1 a8d7a0310f436bec
@@ -258,10 +298,14 @@ Blue Steel icons 1 8355cbe9ab33f77b
 Blue Steel icons 2 43bb1a420f32a700
 Blue Steel plain adder hot 1 5e29ca42eac0ffa3
 Blue Steel plain adder hot 2 514ed1e08a817ac2
-Blue Steel scrolled 1 8f68ee98e4ed634d
-Blue Steel scrolled 2 2416d0e87f24bf7a
-Blue Steel open scrolled off 1 051391f1d276ebf4
-Blue Steel open scrolled off 2 af294e87995d2381
+Blue Steel scrolled 1 7a2248042cc4d3f1
+Blue Steel scrolled 2 0bb5a91ece1c279e
+Blue Steel open scrolled off 1 7028e82d68fb7730
+Blue Steel open scrolled off 2 5792c9082ba4577d
+Blue Steel back arrow hot 1 5b5c14d294334b4c
+Blue Steel back arrow hot 2 05003de01f783faf
+Blue Steel forward arrow held 1 cbd064da1ba49d81
+Blue Steel forward arrow held 2 60742c83aaea8256
 Glass Light on glass open and closed 1 367c15ae0f62bcec
 Glass Light on glass open and closed 2 3ff4bfa2bc7fe422
 Glass Light on glass hot 1 7fc45c2321a2785b
@@ -282,10 +326,14 @@ Glass Light on glass icons 1 f01bbc4168d70864
 Glass Light on glass icons 2 53e81b945e5dad92
 Glass Light on glass plain adder hot 1 d46ef84dfc65853b
 Glass Light on glass plain adder hot 2 888d702dc17e47e0
-Glass Light on glass scrolled 1 680dcbda37102252
-Glass Light on glass scrolled 2 8f5d859b4428a64b
-Glass Light on glass open scrolled off 1 74f5c98ae7e965e2
-Glass Light on glass open scrolled off 2 5eb80259b36f9fd1
+Glass Light on glass scrolled 1 7208bd368c99d91e
+Glass Light on glass scrolled 2 d0af0130673ffc73
+Glass Light on glass open scrolled off 1 405a9ee57e835a3a
+Glass Light on glass open scrolled off 2 38604f423972dff1
+Glass Light on glass back arrow hot 1 1292ae0ff570695c
+Glass Light on glass back arrow hot 2 fedf894ec76672bf
+Glass Light on glass forward arrow held 1 45155e7564000dbd
+Glass Light on glass forward arrow held 2 45abef4cb6b4947b
 Glass Light on face open and closed 1 c92d319bed3f3ce9
 Glass Light on face open and closed 2 87d9da27aeb1593a
 Glass Light on face hot 1 9ce974b3ec735fbf
@@ -306,10 +354,14 @@ Glass Light on face icons 1 e40f3943082fc871
 Glass Light on face icons 2 1e4a025a1064e27a
 Glass Light on face plain adder hot 1 006cb4f422d4df74
 Glass Light on face plain adder hot 2 455cdbb2674f60e7
-Glass Light on face scrolled 1 ac8156b75e16ad38
-Glass Light on face scrolled 2 0effb6764bdffbf6
-Glass Light on face open scrolled off 1 98b7f4abbf8ccd96
-Glass Light on face open scrolled off 2 480a688fe665c016
+Glass Light on face scrolled 1 78ee8a7f0a98895f
+Glass Light on face scrolled 2 99562b0334e79d0b
+Glass Light on face open scrolled off 1 62b4cb4268a5aead
+Glass Light on face open scrolled off 2 35502cccb085240b
+Glass Light on face back arrow hot 1 9bf510b65a1d027a
+Glass Light on face back arrow hot 2 cac185392121d4aa
+Glass Light on face forward arrow held 1 2d3eeb74e46382f2
+Glass Light on face forward arrow held 2 9f2b42d1dcb5bbea
 Onyx Light on face open and closed 1 e3bb7444ce312f06
 Onyx Light on face open and closed 2 f02c08dae9ae22b0
 Onyx Light on face hot 1 955677e9a60df950
@@ -330,10 +382,14 @@ Onyx Light on face icons 1 0456c80d314ced5e
 Onyx Light on face icons 2 464d90694477e470
 Onyx Light on face plain adder hot 1 5cf2e14b7f763a71
 Onyx Light on face plain adder hot 2 93e8783685f12d7c
-Onyx Light on face scrolled 1 24b6a719e0536a23
-Onyx Light on face scrolled 2 5e50ebca64269d00
-Onyx Light on face open scrolled off 1 50aabf7f78663816
-Onyx Light on face open scrolled off 2 5cddc5ccba339df8
+Onyx Light on face scrolled 1 c1a52c19496d7a5c
+Onyx Light on face scrolled 2 cdf2425886155bd1
+Onyx Light on face open scrolled off 1 e0f8586e22e0c829
+Onyx Light on face open scrolled off 2 5903e2d1b58716e1
+Onyx Light on face back arrow hot 1 abad86e01fd76911
+Onyx Light on face back arrow hot 2 7a11a5ad3adb46e4
+Onyx Light on face forward arrow held 1 5bcc630b0f70269d
+Onyx Light on face forward arrow held 2 d97daf21f2fe8654
 Glass Dark on glass open and closed 1 7b53c23e058e73f8
 Glass Dark on glass open and closed 2 863f74e29d5def34
 Glass Dark on glass hot 1 d660730b5827c585
@@ -354,10 +410,14 @@ Glass Dark on glass icons 1 af9acf0972202320
 Glass Dark on glass icons 2 e78988d5d90c028c
 Glass Dark on glass plain adder hot 1 0cade69a531f3700
 Glass Dark on glass plain adder hot 2 f3cb3ab2c1bd481c
-Glass Dark on glass scrolled 1 df9ac8991bb4322d
-Glass Dark on glass scrolled 2 66bb819f7b68724f
-Glass Dark on glass open scrolled off 1 968a48532863992f
-Glass Dark on glass open scrolled off 2 ab61cb580af7b481
+Glass Dark on glass scrolled 1 781d9f835a34da77
+Glass Dark on glass scrolled 2 2ce4becadb59cb4b
+Glass Dark on glass open scrolled off 1 3db0a4f0d78512fd
+Glass Dark on glass open scrolled off 2 342bb218f6b810fd
+Glass Dark on glass back arrow hot 1 c1f4628c23542a9b
+Glass Dark on glass back arrow hot 2 792943b3f59b6a9b
+Glass Dark on glass forward arrow held 1 fed730901dee0f9b
+Glass Dark on glass forward arrow held 2 ba8a8503d0bcc993
 Glass Dark on face open and closed 1 a2f023abe61aa1a7
 Glass Dark on face open and closed 2 4301891483f1fdfb
 Glass Dark on face hot 1 6383444028ef8b55
@@ -378,10 +438,14 @@ Glass Dark on face icons 1 d5560ea37f7fa77f
 Glass Dark on face icons 2 72a3115aa8b7669b
 Glass Dark on face plain adder hot 1 b691309240d15df1
 Glass Dark on face plain adder hot 2 47626641860c778b
-Glass Dark on face scrolled 1 9e0b4af30783606f
-Glass Dark on face scrolled 2 674dc06bac1e7586
-Glass Dark on face open scrolled off 1 60bc7b1092ebf2f0
-Glass Dark on face open scrolled off 2 721959b473817a2a
+Glass Dark on face scrolled 1 0e250d4070efca4a
+Glass Dark on face scrolled 2 31c31cf88b939d06
+Glass Dark on face open scrolled off 1 4702ed6ff57fe785
+Glass Dark on face open scrolled off 2 781840f608429902
+Glass Dark on face back arrow hot 1 7627743382bcb218
+Glass Dark on face back arrow hot 2 042fb7584b997731
+Glass Dark on face forward arrow held 1 c141698849c0c8f1
+Glass Dark on face forward arrow held 2 e0436bf9ca2d11ad
 Onyx Dark on face open and closed 1 678a5ef0f94bfc8e
 Onyx Dark on face open and closed 2 e81780eaf54c02e7
 Onyx Dark on face hot 1 756b2b818080b86c
@@ -402,7 +466,11 @@ Onyx Dark on face icons 1 992d19c45c6cb2ae
 Onyx Dark on face icons 2 fe36e428ab24d247
 Onyx Dark on face plain adder hot 1 934a8a32a4b0873a
 Onyx Dark on face plain adder hot 2 33cc17acef3cffd5
-Onyx Dark on face scrolled 1 f43d4659a1be1687
-Onyx Dark on face scrolled 2 4a22bfefa59569a6
-Onyx Dark on face open scrolled off 1 80b905f67cdb8fc1
-Onyx Dark on face open scrolled off 2 582f2ae443f8f2ce
+Onyx Dark on face scrolled 1 7eea4a08a608141a
+Onyx Dark on face scrolled 2 c711f34513a9f802
+Onyx Dark on face open scrolled off 1 094de1cfbc03a528
+Onyx Dark on face open scrolled off 2 0970f048e8acb3aa
+Onyx Dark on face back arrow hot 1 549de0ff898a2990
+Onyx Dark on face back arrow hot 2 52072678fc06d96d
+Onyx Dark on face forward arrow held 1 da9bfaf86596783d
+Onyx Dark on face forward arrow held 2 b8b211403c9d130d
