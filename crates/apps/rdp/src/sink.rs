@@ -977,8 +977,9 @@ mod tests {
     async fn dropping_a_sink_on_the_runtime_does_not_wait_for_its_thread() {
         let (stop, _stopped) = pipewire::channel::channel();
         let (ending, ended) = mpsc::channel::<()>();
+        let (release, held) = mpsc::channel::<()>();
         let thread = std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_millis(500));
+            let _ = held.recv();
             drop(ending);
         });
         let started = Instant::now();
@@ -986,7 +987,8 @@ mod tests {
             stop,
             thread: Some((thread, ended)),
         });
-        assert!(started.elapsed() < Duration::from_millis(100));
+        assert!(started.elapsed() < JOIN / 2);
+        drop(release);
     }
 
     #[test]
