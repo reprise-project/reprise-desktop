@@ -279,7 +279,9 @@ fn admin_operations_go_to_the_helper_only_when_cupsd_says_no() {
         Err(Error::NeedsHelper)
     );
     assert!(h.calls().is_empty());
-    assert!(Error::NeedsHelper.text().contains("Install cups-pk-helper"));
+    let text = Error::NeedsHelper.text();
+    assert!(text.contains("administrator"), "{text}");
+    assert!(!text.contains("cups"), "no config file or package: {text}");
 
     let h = Arc::new(pkhelper::fake::Fake {
         answer: Some(Error::NotAuthorized),

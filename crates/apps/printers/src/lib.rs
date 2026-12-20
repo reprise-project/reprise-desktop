@@ -139,6 +139,7 @@ struct PrintersApp {
     note: NoticeBox,
     warn_icon: Option<Canvas>,
     info_icon: Option<Canvas>,
+    question_icon: Option<Canvas>,
     /// The folder's rows' icon, at [`listview::icon_px`] for the text size.
     row_icon: Option<Canvas>,
     icon32: Option<Canvas>,
@@ -483,6 +484,7 @@ impl PrintersApp {
                         }
                     }
                 }
+                Msg::AskDelete(p) => self.ask_delete(p),
                 Msg::Devices(r) => {
                     let out = self.wizard.as_mut().map(|w| w.devices_in(r));
                     self.search(out);
@@ -693,12 +695,13 @@ impl PrintersApp {
         self.renaming.insert(new);
     }
 
-    fn ask_delete(&mut self, printer: String, ctx: &mut Ctx) {
+    /// Are you sure, once the worker found the account may change printers.
+    fn ask_delete(&mut self, printer: String) {
         let b = MsgBox::new(
             tr!("delete-title"),
             Fields {
                 text: tr!("delete-text", printer = printer.as_str()),
-                icon: Some(ctx.box_icon(repriseapp::QUESTION_ICON)),
+                icon: self.question_icon.clone(),
                 buttons: vec![kit_tr!("yes"), kit_tr!("no")],
                 default: 0,
                 min_text_h: None,
@@ -746,6 +749,7 @@ impl PrintersApp {
             self.icon32 = ctx.icons.get(printer, 32);
             self.warn_icon = Some(ctx.box_icon(repriseapp::WARNING_ICON));
             self.info_icon = Some(ctx.box_icon(repriseapp::INFO_ICON));
+            self.question_icon = Some(ctx.box_icon(repriseapp::QUESTION_ICON));
             self.doc_icon = ctx
                 .icons
                 .get("text-x-generic", 16)
@@ -814,8 +818,8 @@ impl PrintersApp {
                 Reply::redraw_all()
             }
             O::Delete(p) => {
-                self.ask_delete(p, ctx);
-                Reply::redraw_all()
+                self.send(Cmd::AskDelete(p));
+                Reply::none()
             }
             O::Rename { old, new } => {
                 self.start_rename(old, new, None, MAIN, ctx);
@@ -2177,6 +2181,15 @@ mod tests {
         let mut ctx = test_ctx(folder::CLIENT);
         let sheet = app.open_props("Inkjet", props::GENERAL).unwrap().id();
         app.folder_outcome(folder::Outcome::Delete("Laser".into()), &mut ctx);
+        assert!(question(&app).is_none(), "the worker checks first");
+        let sent = move || sent.try_iter().collect::<Vec<Cmd>>();
+        assert!(
+            sent()
+                .iter()
+                .any(|c| matches!(c, Cmd::AskDelete(p) if p == "Laser")),
+            "Delete asks the worker whether the account may change printers"
+        );
+        worker_says(&mut app, [Msg::AskDelete("Laser".into())]);
         app.start_rename("Inkjet".into(), "Office".into(), None, sheet, &mut ctx);
         let enter = || {
             Event::Key(repriseapp::KeyInput {
@@ -2190,7 +2203,6 @@ mod tests {
         let (ask, win) = question(&app).expect("Delete is up");
         assert!(matches!(ask, Ask::Delete(p) if p == "Laser"));
         assert_eq!(app.parent(win), Some(repriseapp::MAIN));
-        let sent = move || sent.try_iter().collect::<Vec<Cmd>>();
         sent();
         app.event(win, enter(), &mut ctx);
         assert!(
@@ -2216,9 +2228,13 @@ mod tests {
     #[test]
     fn a_question_about_a_printer_that_is_gone_is_withdrawn() {
         let mut app = two_printers();
-        let mut ctx = test_ctx(folder::CLIENT);
-        app.folder_outcome(folder::Outcome::Delete("Laser".into()), &mut ctx);
-        app.folder_outcome(folder::Outcome::Delete("Inkjet".into()), &mut ctx);
+        worker_says(
+            &mut app,
+            [
+                Msg::AskDelete("Laser".into()),
+                Msg::AskDelete("Inkjet".into()),
+            ],
+        );
         let mut s = app.snapshot.clone();
         s.printers.retain(|p| p.name != "Laser");
         app.snapshot_in(s);

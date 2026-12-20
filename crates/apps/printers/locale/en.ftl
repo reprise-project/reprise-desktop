@@ -168,10 +168,10 @@ wizard-denied-subtitle = Only an administrator can add a printer to this compute
 ## CUPS errors
 cups-not-running = The printing service (CUPS) is not running.
 cups-timed-out = The printing service (CUPS) did not answer in time.
-cups-denied = You are not allowed to change printers. CUPS lets the members of its admin group do this: SystemGroup in /etc/cups/cups-files.conf, wheel on most systems.
+cups-denied = You are not allowed to change printers. Only an administrator can.
 cups-print-denied = You are not allowed to print on this printer. An administrator decides who may print on it.
-cups-job-denied = You are not allowed to change this document. CUPS lets the account that printed it and the members of its admin group do this: SystemGroup in /etc/cups/cups-files.conf, wheel on most systems.
-cups-needs-helper = { $denied } Install cups-pk-helper to make changes with an administrator's password.
+cups-job-denied = You are not allowed to change this document. Only the account that printed it or an administrator can.
+cups-needs-helper = { $denied } Ask an administrator to make the change for you.
 cups-not-authorized = Nothing was changed: this needs an administrator's password.
 cups-add-unfinished =
     { $dismissed ->
