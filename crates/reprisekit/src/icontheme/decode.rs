@@ -378,6 +378,12 @@ fn decode_svg(path: &Path, bytes: &[u8], sizes: &[u32], images: bool) -> Vec<Opt
             .next()
             .unwrap_or_else(|| Err("no picture drawn".into()));
         match pixels {
+            // The decoder draws no text, so an icon drawn only in text comes out blank: it
+            // counts as no icon, and the next name or the program glyph stands in.
+            Ok(pixels) if pixels.iter().all(|p| p >> 24 == 0) => {
+                log::debug!("icon {}: nothing drawn at {px} px", path.display());
+                None
+            }
             Ok(pixels) if pixels.len() == px as usize * px as usize => {
                 let mut c = Canvas::new(px, px);
                 c.pixels = pixels;

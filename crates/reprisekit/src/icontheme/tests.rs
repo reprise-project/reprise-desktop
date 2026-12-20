@@ -424,7 +424,7 @@ fn an_extra_tree_walk_stops_at_its_caps() {
 
 #[test]
 fn a_peer_svg_embedding_a_raster_image_is_refused() {
-    const DOT: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
+    const DOT: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==";
     let svg = format!(
         r##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><image width="16" height="16" href="data:image/png;base64,{DOT}"/></svg>"##
     );
@@ -632,6 +632,28 @@ fn decodes_svg_at_requested_size() {
     assert_eq!((c.width, c.height), (4, 4));
     assert_eq!(c.get(2, 2), 0xFFFF_0000);
     fs::remove_file(&p).unwrap();
+}
+
+#[test]
+fn an_svg_icon_drawn_only_in_text_is_no_icon() {
+    const LETTERED: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48"><text x="2" y="46" style="font-size:52px;fill:#ff5e00">X</text></svg>"##;
+    let root = fixture("test", INDEX, &[]);
+    put(
+        &root,
+        "test/scalable/apps/lettered.svg",
+        LETTERED.as_bytes(),
+    );
+    assert_eq!(
+        decode(&root.join("test/scalable/apps/lettered.svg"), 32),
+        None
+    );
+    let cache = IconCache::new(IconTheme::load("test", std::slice::from_ref(&root)));
+    assert_eq!(
+        load_icon(&cache.theme(), "lettered", 32, cache.scale()),
+        None
+    );
+    assert!(!cache.has("lettered"), "a caller moves on to its next name");
+    fs::remove_dir_all(&root).unwrap();
 }
 
 /// Icons a job loaded from the cache's theme answer `get` without a lookup; ones loaded
