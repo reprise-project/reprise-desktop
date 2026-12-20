@@ -136,7 +136,8 @@ struct WelcomeApp {
     /// While the first login's flag is not read: the window is hidden, shows once the flag
     /// lands set, and Welcome ends if it lands unset.
     login: Option<Flag>,
-    /// Reads `[login] interface` for a first login whose flag lands set past the wait.
+    /// Reads [`settings::first_login_interface`] for a first login whose flag lands set past the
+    /// wait.
     late_look: Option<fn() -> Option<Interface>>,
 }
 
@@ -170,8 +171,8 @@ fn read_text(path: &std::path::Path) -> Option<String> {
 
 impl WelcomeApp {
     /// Reads the picks in `config` on `home`; past [`HOME_WAIT`] the pages open on the defaults
-    /// and take the file's picks on the wake its read lands on. A first login's `login_look`,
-    /// `[login] interface` in login.toml, is written first when the file names none
+    /// and take the file's picks on the wake its read lands on. A first login's `login_look`
+    /// ([`settings::first_login_interface`]) is written first when the file names none
     /// ([`settings::adopt_interface`]).
     fn new(
         config: PathBuf,
@@ -659,7 +660,7 @@ pub fn main(args: Vec<OsString>) {
         false => Login::Show,
     };
     let login_look = match (first, &login) {
-        (true, Login::Show) => settings::login_interface(),
+        (true, Login::Show) => settings::first_login_interface(),
         _ => None,
     };
     let waiting = match login {
@@ -670,7 +671,7 @@ pub fn main(args: Vec<OsString>) {
     let mut app = WelcomeApp::new(repriseconf::config_path(), home, login_look);
     app.late_look = waiting
         .is_some()
-        .then_some(settings::login_interface as fn() -> _);
+        .then_some(settings::first_login_interface as fn() -> _);
     app.login = waiting;
     app.find_entries(settings::entry);
     repriseapp::run(Box::new(app)).unwrap_or_else(|e| e.exit());
