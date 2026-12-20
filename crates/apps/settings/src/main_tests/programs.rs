@@ -51,6 +51,64 @@ fn picking_a_terminal_keeps_its_arguments_and_typed_arguments_follow_the_program
 }
 
 #[test]
+fn ok_on_the_twin_of_a_hidden_default_keeps_or_restores_the_default() {
+    use defaultspage::tests::app as entry;
+    let mut a = app("types-stand-in");
+    let mut ctx = test_ctx();
+    a.open_page(Page::DefaultPrograms, None);
+    let mut hidden = entry("notepad.desktop", "Notepad", "np %f", &["text/plain"], &[]);
+    hidden.shown = false;
+    let apps = vec![
+        hidden,
+        entry(
+            "notepad_notepad.desktop",
+            "Notepad",
+            "snap %f",
+            &["text/plain"],
+            &[],
+        ),
+        entry("zed.desktop", "Zed", "zed %F", &["text/plain"], &[]),
+    ];
+    let desktop = "[Default Applications]\ntext/plain=notepad.desktop\n";
+    a.defaults = Some(defaultspage::Defaults::new(
+        apps,
+        reprisefs::mimetree::MimeTree::default(),
+        vec![String::new(), String::new(), desktop.into()],
+        1,
+        &reprisefs::apps::MimeDb::parse(["50:text/plain:*.txt\n"]),
+        &|_| None,
+    ));
+    a.refill_defaults();
+    let d = a.defaults.as_ref().expect("the defaults");
+    let row = (d.shown.iter())
+        .position(|&i| d.types[i].mime == "text/plain")
+        .expect("the text row");
+    press_side_row(&mut a, &mut ctx, row, 1000);
+    plain_key(&mut a, &ctx, keysym::RETURN);
+    let chosen = (a.chooser.as_ref()).and_then(|c| c.ow.chosen().map(|p| p.id.clone()));
+    assert_eq!(chosen.as_deref(), Some("notepad_notepad.desktop"));
+    let enter = Event::Key(key_input(keysym::RETURN, Mods::default(), None));
+    a.event(CHOOSER_WIN, enter.clone(), &mut ctx);
+    assert!(a.chooser.is_none(), "OK closes the chooser");
+    let d = a.defaults.as_mut().expect("the defaults");
+    assert!(d.edits.is_empty() && !d.dirty(), "{:?}", d.edits);
+
+    d.set_row("text/plain", Some("zed.desktop"));
+    a.refill_defaults();
+    plain_key(&mut a, &ctx, keysym::RETURN);
+    let c = a.chooser.as_mut().expect("the chooser");
+    assert!(c.ow.select_id("notepad_notepad.desktop"));
+    a.event(CHOOSER_WIN, enter, &mut ctx);
+    let d = a.defaults.as_ref().expect("the defaults");
+    let now = d.current("text/plain").map(|i| d.apps[i].id.to_string());
+    assert_eq!(
+        now.as_deref(),
+        Some("notepad.desktop"),
+        "Zed then the twin stages the hidden default back"
+    );
+}
+
+#[test]
 fn the_add_dialog_opens_at_the_text_size() {
     let mut a = app("add-grown");
     let mut ctx = test_ctx();

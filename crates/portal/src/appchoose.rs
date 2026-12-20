@@ -24,8 +24,9 @@ use std::time::Instant;
 /// The caller's ids as chooser rows: those whose desktop entry opens
 /// `content_type` or is its `default` (a desktop-file id) are recommended,
 /// the rest follow; each group by name. An id matches an entry with or
-/// without its `.desktop`; one with no entry is listed by its id. Without a
-/// type every choice is recommended.
+/// without its `.desktop`; one with no entry is listed by its id. A
+/// `NoDisplay` entry with a shown twin among the choices gets no row
+/// ([`reprisefs::apps::listed_as`]). Without a type every choice is recommended.
 pub fn group(
     choices: &[String],
     apps: &[AppEntry],
@@ -35,16 +36,15 @@ pub fn group(
     let opens: Vec<usize> = content_type
         .map(|m| reprisefs::apps::declares(apps, m))
         .unwrap_or_default();
+    let default = listed_id(choices, apps, default);
+    let picks = picks(choices, apps);
     let (mut rec, mut oth) = (Vec::new(), Vec::new());
     let ats: Vec<(&String, Option<DesktopId>, Option<usize>)> = (choices.iter())
-        .map(|id| {
-            let full = DesktopId::named(id);
-            let at = apps.iter().position(|a| Some(&a.id) == full.as_ref());
-            (id, full, at)
-        })
+        .map(|id| (id, DesktopId::named(id), entry_of(apps, id)))
+        .filter(|&(_, _, at)| at.is_none_or(|i| reprisefs::apps::listed_as(apps, &picks, i) == i))
         .collect();
-    let picks: Vec<usize> = ats.iter().filter_map(|&(_, _, at)| at).collect();
-    let mut names = reprisefs::apps::shown_names(apps, &picks).into_iter();
+    let listed: Vec<usize> = ats.iter().filter_map(|&(_, _, at)| at).collect();
+    let mut names = reprisefs::apps::shown_names(apps, &listed).into_iter();
     for (id, full, at) in ats {
         let p = match at {
             Some(i) => Program {
@@ -62,7 +62,7 @@ pub fn group(
         };
         let recommended = content_type.is_none()
             || at.is_some_and(|i| opens.contains(&i))
-            || default.is_some_and(|d| Some(d) == full.as_ref());
+            || default.as_ref().is_some_and(|d| Some(d) == full.as_ref());
         if recommended {
             rec.push(p)
         } else {
@@ -74,6 +74,35 @@ pub fn group(
     (rec, oth)
 }
 
+/// The index in `apps` of choice `id`'s entry.
+fn entry_of(apps: &[AppEntry], id: &str) -> Option<usize> {
+    let full = DesktopId::named(id)?;
+    apps.iter().position(|a| a.id == full)
+}
+
+fn picks(choices: &[String], apps: &[AppEntry]) -> Vec<usize> {
+    choices.iter().filter_map(|id| entry_of(apps, id)).collect()
+}
+
+/// The id the chooser lists `id` under: a `NoDisplay` entry's shown twin among `choices`
+/// ([`reprisefs::apps::listed_as`]), else `id`.
+fn listed_id(choices: &[String], apps: &[AppEntry], id: Option<&DesktopId>) -> Option<DesktopId> {
+    let id = id?;
+    let Some(at) = apps.iter().position(|a| a.id == *id) else {
+        return Some(id.clone());
+    };
+    let twin = reprisefs::apps::listed_as(apps, &picks(choices, apps), at);
+    Some(apps[twin].id.clone())
+}
+
+/// The choice whose row stands for `id` ([`listed_id`]).
+fn row_for<'a>(choices: &'a [String], apps: &[AppEntry], id: &DesktopId) -> Option<&'a String> {
+    let listed = listed_id(choices, apps, Some(id))?;
+    choices
+        .iter()
+        .find(|c| DesktopId::named(c).as_ref() == Some(&listed))
+}
+
 /// The control for `input`: Browse... greyed (the answer must be one of
 /// the caller's ids), the box greyed without a type, `last_choice`
 /// picked when it is offered, else the type's `default` when offered.
@@ -83,12 +112,7 @@ fn chooser(input: &Input, apps: &[AppEntry], default: Option<&DesktopId>) -> Ope
     if input.link {
         ow.target = openwith::Target::Link;
     }
-    if let Some(d) = default
-        && let Some(id) = input
-            .choices
-            .iter()
-            .find(|c| DesktopId::named(c).as_ref() == Some(d))
-    {
+    if let Some(id) = default.and_then(|d| row_for(&input.choices, apps, d)) {
         ow.select_id(id);
     }
     ow.browse_enabled = false;
@@ -96,8 +120,9 @@ fn chooser(input: &Input, apps: &[AppEntry], default: Option<&DesktopId>) -> Ope
         on: false,
         enabled: input.content_type.is_some(),
     };
-    if let Some(id) = &input.last_choice {
-        ow.select_id(id);
+    if let Some(last) = &input.last_choice {
+        let row = DesktopId::named(last).and_then(|d| row_for(&input.choices, apps, &d));
+        ow.select_id(row.unwrap_or(last));
     }
     ow
 }
@@ -485,6 +510,46 @@ mod tests {
             ow.chosen().map(|p| p.id.as_str()),
             Some("vim"),
             "an unoffered default leaves the first pick"
+        );
+    }
+
+    #[test]
+    fn a_nodisplay_default_with_a_shown_twin_is_offered_as_the_twin() {
+        let mail = "x-scheme-handler/mailto";
+        let mut apps = vec![
+            e("thunderbird.desktop", "Thunderbird Mail", &[mail]),
+            e("thunderbird_thunderbird.desktop", "Thunderbird Mail", &[]),
+            e("mutt.desktop", "Mutt", &[mail]),
+        ];
+        apps[0].shown = false;
+        let input = Input {
+            content_type: Some(mail.into()),
+            choices: vec![
+                "thunderbird".into(),
+                "thunderbird_thunderbird".into(),
+                "mutt".into(),
+            ],
+            ..Default::default()
+        };
+        let ow = chooser(&input, &apps, Some(&"thunderbird.desktop".parse().unwrap()));
+        let names: Vec<&str> = ow.list.rows.iter().map(|r| r.label()).collect();
+        assert_eq!(
+            names,
+            [&openwith::recommended(), "Mutt", "Thunderbird Mail"]
+        );
+        assert_eq!(
+            ow.chosen().map(|p| p.id.as_str()),
+            Some("thunderbird_thunderbird")
+        );
+        let last = Input {
+            last_choice: Some("thunderbird".into()),
+            ..input.clone()
+        };
+        let ow = chooser(&last, &apps, Some(&"mutt.desktop".parse().unwrap()));
+        assert_eq!(
+            ow.chosen().map(|p| p.id.as_str()),
+            Some("thunderbird_thunderbird"),
+            "a last choice of the hidden entry picks its twin"
         );
     }
 

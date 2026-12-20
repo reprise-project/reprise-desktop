@@ -190,6 +190,8 @@ pub struct ChooseProgram {
     /// The Properties sheet whose Change... raised it: OK writes the default
     /// and puts the program on that sheet instead of running it.
     pub sheet: Option<SheetId>,
+    /// The row listed for the type's `NoDisplay` default: OK on it keeps the default.
+    pub stand_in: Option<reprisefs::apps::StandIn>,
     pub icon: Option<Canvas>,
     pub row_icons: Vec<Option<Canvas>>,
     /// The icons `icon` and `row_icons` wear stand-ins for ([`ChooseProgram::wear_icons`]).

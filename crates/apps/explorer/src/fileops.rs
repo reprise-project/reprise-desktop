@@ -2764,9 +2764,10 @@ impl Explorer {
         self.app_index.ready();
         let d = self.defaults(ctx);
         let apps = &self.app_index;
-        let default = mime.as_deref().and_then(|m| d.default_app(m, apps));
-        let (recommended, others) =
-            reprisefs::apps::chooser_groups_in(apps, &d.tree(), mime.as_deref(), default);
+        let program_default = mime.as_deref().and_then(|m| d.default_app(m, apps));
+        let (recommended, others, default) =
+            reprisefs::apps::chooser_groups_in(apps, &d.tree(), mime.as_deref(), program_default);
+        let stand_in = reprisefs::apps::StandIn::new(apps, program_default, default);
         let listed: Vec<usize> = recommended.iter().chain(&others).copied().collect();
         let names: std::collections::HashMap<usize, String> = (listed.iter().copied())
             .zip(reprisefs::apps::shown_names(apps, &listed))
@@ -2796,6 +2797,7 @@ impl Explorer {
             mime,
             ow,
             sheet,
+            stand_in,
             icon: None,
             row_icons: Vec::new(),
             waits: IconWaits::default(),
@@ -2813,8 +2815,15 @@ impl Explorer {
         always: bool,
         ctx: &mut Ctx,
     ) -> Reply {
-        let found = self.app_index.iter().find(|a| a.id == id).cloned();
-        let Some(app) = found.or_else(|| self.browsed_entry(&id, &c, always)) else {
+        let kept = (c.stand_in.as_ref())
+            .and_then(|s| s.picked(&id))
+            .and_then(|default| self.app_index.iter().find(|a| a.id == *default));
+        let keeps_default = kept.is_some();
+        let found = kept.or_else(|| self.app_index.iter().find(|a| a.id == id));
+        let Some(app) = found
+            .cloned()
+            .or_else(|| self.browsed_entry(&id, &c, always))
+        else {
             if c.sheet.is_some() || !Path::new(&id).is_absolute() {
                 return Reply::redraw_all();
             }
@@ -2824,7 +2833,10 @@ impl Explorer {
                 ..Default::default()
             };
         };
-        if always && let Some(mime) = c.mime.clone() {
+        if always
+            && !keeps_default
+            && let Some(mime) = c.mime.clone()
+        {
             let id = app.id.clone();
             let shown = id.to_string();
             let written =

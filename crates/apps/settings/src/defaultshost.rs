@@ -219,9 +219,13 @@ impl SettingsApp {
             return Reply::none();
         };
         let apps = &d.apps;
-        let default = d.current(&t.mime);
-        let (recommended, others) = reprisefs::apps::chooser_groups(apps, Some(&t.mime), default);
+        let current = d.current(&t.mime);
+        let (recommended, others, default) =
+            reprisefs::apps::chooser_groups(apps, Some(&t.mime), current);
         let listed: Vec<usize> = recommended.iter().chain(&others).copied().collect();
+        let loaded = d.loaded_current(&t.mime);
+        let twin = loaded.map(|l| reprisefs::apps::listed_as(apps, &listed, l));
+        let stand_in = reprisefs::apps::StandIn::new(apps, loaded, twin);
         let names: std::collections::HashMap<usize, String> = (listed.iter().copied())
             .zip(reprisefs::apps::shown_names(apps, &listed))
             .collect();
@@ -249,6 +253,7 @@ impl SettingsApp {
         };
         self.chooser = Some(Chooser {
             purpose: Choosing::Default(t.mime.clone()),
+            stand_in,
             ow,
             input: ChooserInput::opened(false),
             icon: None,
@@ -308,6 +313,9 @@ impl SettingsApp {
                         return Reply::redraw_all();
                     }
                 };
+                let id = (c.stand_in.as_ref())
+                    .and_then(|s| s.picked(&id))
+                    .map_or(id, |default| default.to_string());
                 self.close_chooser();
                 let dir = reprisefs::apps::user_applications_dir();
                 let chosen = match self.defaults.as_mut() {

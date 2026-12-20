@@ -253,7 +253,9 @@ fn chooser_ok_runs_the_program_on_release() {
 
 #[test]
 fn ok_on_a_browsed_program_runs_it_on_the_file() {
+    let _guard = lock(&TRASH_ENV);
     let dir = tempfile::tempdir().expect("a temp dir");
+    let _data_home = DataHome::set(dir.path());
     std::fs::write(dir.path().join("b.txt"), "").unwrap();
     let mut ctx = test_ctx();
     let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
@@ -266,6 +268,16 @@ fn ok_on_a_browsed_program_runs_it_on_the_file() {
     let argv = reply.spawn.first().expect("one command");
     assert_eq!(argv[0], std::ffi::OsString::from("/usr/bin/nano"));
     assert_eq!(argv[1], dir.path().join("b.txt").into_os_string());
+    // The default goes out off the loop; it lands under this test's home before the lock drops.
+    let list = dir.path().join("config/mimeapps.list");
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    while !std::fs::read_to_string(&list).is_ok_and(|t| t.contains("=reprise-userapp-nano")) {
+        assert!(
+            std::time::Instant::now() < until,
+            "the default never landed"
+        );
+        std::thread::yield_now();
+    }
 }
 
 #[test]
@@ -1121,4 +1133,56 @@ fn a_list_written_after_the_clock_stepped_back_stays_and_the_old_single_list_goe
     kept.push(new);
     kept.sort();
     assert_eq!(left, kept, "the new list and the three newest stay");
+}
+
+#[test]
+fn ok_on_the_twin_of_a_hidden_default_runs_the_default_or_the_twin_once_it_is_gone() {
+    let _guard = lock(&TRASH_ENV);
+    let home = tempfile::tempdir().expect("a temp dir");
+    let _data_home = DataHome::set(home.path());
+    let list = home.path().join("config/mimeapps.list");
+    let text = "[Default Applications]\ntext/plain=mail.desktop\n";
+    std::fs::write(&list, text).expect("write the list");
+    let mut ctx = test_ctx();
+    let mut ex = crate::tests::test_explorer(Place::Folder(home.path().to_path_buf()), &mut ctx);
+    let mut hidden = app("Mail", "mail", &["text/plain"]);
+    hidden.shown = false;
+    ex.app_index = vec![hidden, app("Mail", "mail_snap", &[])].into();
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    while !ex.defaults_landed {
+        assert!(
+            std::time::Instant::now() < until,
+            "the lists were never read"
+        );
+        ex.defaults(&ctx);
+        std::thread::yield_now();
+    }
+    let default = ex.defaults(&ctx).default_app("text/plain", &ex.app_index);
+    assert_eq!(default, Some(0), "the hidden program is the default");
+    let file = home.path().join("a.txt");
+    ex.open_chooser(file.clone(), Some("text/plain".into()), None, &mut ctx);
+    let Some(Dialog::ChooseProgram(c)) = ex.take_up() else {
+        panic!("expected the chooser");
+    };
+    let row = c.ow.chosen().map(|p| p.id.clone());
+    assert_eq!(row.as_deref(), Some("mail_snap.desktop"));
+    let jobs = ex.jobs_pending;
+    let reply = ex.choose_program_ok(*c, row.unwrap_or_default(), true, &mut ctx);
+    let argv = reply.spawn.first().expect("the program runs");
+    assert_eq!(argv[0], std::ffi::OsString::from("/usr/bin/mail"));
+    assert_eq!(ex.jobs_pending, jobs, "no default is written");
+    assert_eq!(std::fs::read_to_string(&list).ok().as_deref(), Some(text));
+
+    ex.open_chooser(file, Some("text/plain".into()), None, &mut ctx);
+    let Some(Dialog::ChooseProgram(c)) = ex.take_up() else {
+        panic!("expected the chooser");
+    };
+    ex.app_index = vec![app("Mail", "mail_snap", &[])].into();
+    let reply = ex.choose_program_ok(*c, "mail_snap.desktop".into(), false, &mut ctx);
+    let argv = reply.spawn.first().expect("the twin runs");
+    assert_eq!(
+        argv[0],
+        std::ffi::OsString::from("/usr/bin/mail_snap"),
+        "with the default uninstalled, the row's own program"
+    );
 }

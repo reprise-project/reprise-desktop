@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 /// under `dirs`, as the Start menu lists them.
 pub(crate) fn installed_in(dirs: &[PathBuf]) -> Vec<(Program, PathBuf)> {
     let (apps, files) = reprisefs::apps::scan_files(dirs);
-    let (_, others) = reprisefs::apps::chooser_groups(&apps, None, None);
+    let (_, others, _) = reprisefs::apps::chooser_groups(&apps, None, None);
     (others.into_iter())
         .filter_map(|i| {
             let a = &apps[i];
@@ -93,6 +93,7 @@ impl SettingsApp {
         ow.target = Target::Startup;
         self.chooser = Some(Chooser {
             purpose: Choosing::Startup(files),
+            stand_in: None,
             ow,
             input: ChooserInput::opened(false),
             icon: None,
