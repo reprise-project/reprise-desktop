@@ -82,6 +82,10 @@ pub struct Inhibits {
     restarted: Mutex<std::time::Instant>,
     /// The frontend's owner as last heard ([`Inhibits::frontend_owner`]).
     frontend: Mutex<Option<String>>,
+    /// [`MONITORS_BACK`] outside tests.
+    monitors_back: std::time::Duration,
+    /// [`QUERY_END_ANSWER`] outside tests.
+    query_end_answer: std::time::Duration,
 }
 
 /// Who is ending the session, and how far it came.
@@ -132,6 +136,8 @@ pub fn shared() -> (Shared, async_channel::Receiver<IdleMsg>) {
         ender: Mutex::default(),
         restarted: Mutex::new(std::time::Instant::now()),
         frontend: Mutex::default(),
+        monitors_back: MONITORS_BACK,
+        query_end_answer: QUERY_END_ANSWER,
     };
     (Arc::new(shared), rx)
 }
@@ -213,7 +219,7 @@ impl Inhibits {
 
     /// Wait until [`MONITORS_BACK`] after the last restart, so the monitors it lost are back.
     async fn monitors_back(&self) {
-        let at = *self.restarted.lock().unwrap() + MONITORS_BACK;
+        let at = *self.restarted.lock().unwrap() + self.monitors_back;
         if std::time::Instant::now() < at {
             log::info!("Inhibit monitor: a session end waits for the monitors after a restart");
             async_io::Timer::at(at).await;
@@ -658,7 +664,7 @@ impl SessionEnd {
             self.shared.frontend_owner(frontend.as_deref());
             self.shared.monitors_back().await;
             // Counted from before the monitors move, so the bus round trips come out of it.
-            let deadline = std::time::Instant::now() + QUERY_END_ANSWER;
+            let deadline = std::time::Instant::now() + self.shared.query_end_answer;
             let to = Some((sender, Phase::QueryEnd));
             let (took, asks) = self.shared.end_by(conn, to).await;
             if took {
@@ -2160,7 +2166,12 @@ mod tests {
     /// then answers. What the query lists.
     async fn first_query(bus: &Bus, late: bool) -> Vec<(String, String, u32)> {
         use futures_lite::StreamExt;
-        let (shared, _rx) = super::shared();
+        let (mut shared, _rx) = super::shared();
+        let waits = Arc::get_mut(&mut shared).unwrap();
+        waits.query_end_answer = std::time::Duration::from_secs(30);
+        if late {
+            waits.monitors_back = std::time::Duration::from_secs(2);
+        }
         let app = connect(bus).await;
         let frontend = crate::Frontend::default();
         frontend.set(app.unique_name().map(|n| n.to_string()));
