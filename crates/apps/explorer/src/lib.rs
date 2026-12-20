@@ -3917,11 +3917,13 @@ fn route(ex: &mut Explorer, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
         // A maximized window's size is the screen's: a hand size still pending is saved.
         Event::Resized if ctx.maximized => {
             ex.leave_folded_pane(ctx);
+            ex.read_media(ex.sv.selection.single(), ctx);
             Reply::redraw()
         }
         // Only a size the user gives is kept: the opening configure leaves the file alone.
         Event::Resized => {
             ex.leave_folded_pane(ctx);
+            ex.read_media(ex.sv.selection.single(), ctx);
             ex.window_px = (!ctx.at_pick).then_some(ctx.size);
             ex.settings_dirty |= ex.window_px.is_some();
             Reply::redraw()

@@ -17,6 +17,10 @@ use crate::Explorer;
 /// folder probes only the row it stops on.
 const SETTLE: Duration = Duration::from_millis(300);
 
+/// How long a probe that found the thumbnailers' slots busy, or ran out of time, waits before it
+/// asks once more.
+const RETRY: Duration = Duration::from_secs(2);
+
 /// A file's size and modification time: an answer holds while both stay.
 type Stamp = (u64, Option<i64>);
 
@@ -41,7 +45,11 @@ pub(crate) struct MediaProbes {
     generation: Arc<AtomicU64>,
     /// A probe job is out.
     running: bool,
+    /// `wanted` was asked again after a busy slot or a timeout; a second one stops asking until the
+    /// selection asks anew.
+    retried: bool,
     settle: Duration,
+    retry: Duration,
     probe: Arc<ProbeFn>,
 }
 
@@ -55,7 +63,9 @@ impl Default for MediaProbes {
             wanted: None,
             generation: Arc::default(),
             running: false,
+            retried: false,
             settle: SETTLE,
+            retry: RETRY,
             probe: Arc::new(reprisefs::media::probe),
         }
     }
@@ -123,18 +133,19 @@ impl Explorer {
         }
         self.media.generation.fetch_add(1, Ordering::Relaxed);
         self.media.wanted = want.clone();
+        self.media.retried = false;
         if let Some(want) = want
             && !self.media.running
         {
-            self.start_probe(want, ctx);
+            self.start_probe(want, self.media.settle, ctx);
         }
     }
 
-    fn start_probe(&mut self, want: Want, ctx: &Ctx) {
+    fn start_probe(&mut self, want: Want, settle: Duration, ctx: &Ctx) {
         self.media.running = true;
         let generation = self.media.generation.clone();
         let asked = generation.load(Ordering::Relaxed);
-        let (settle, probe) = (self.media.settle, self.media.probe.clone());
+        let probe = self.media.probe.clone();
         self.spawn_read_job(ctx, move || {
             std::thread::sleep(settle);
             let got = (generation.load(Ordering::Relaxed) == asked)
@@ -144,7 +155,9 @@ impl Explorer {
     }
 
     /// `want`'s answer, None when the selection moved on before it was probed. An answer for a
-    /// file since changed or gone is dropped; then the probe the selection wants now starts.
+    /// file since changed or gone is dropped; then the probe the selection wants now starts. A
+    /// busy slot or a timeout asks once more after [`RETRY`]; a second one forgets `wanted`, so
+    /// the next rebuild of the panes (a selection, a resize or a refresh) asks again.
     fn media_landed(&mut self, want: Want, got: Option<Probe>, ctx: &mut Ctx) -> Reply {
         self.media.running = false;
         let read = match &got {
@@ -158,11 +171,17 @@ impl Explorer {
             (self.media.known).insert(want.path.clone(), (want.stamp, media));
             shows
         });
+        let later = matches!(got, Some(Probe::Later));
         if let Some(next) = self.media.wanted.clone()
             && !self.media.knows(&next)
-            && (got.is_none() || next != want)
         {
-            self.start_probe(next, ctx);
+            if got.is_none() || next != want {
+                self.start_probe(next, self.media.settle, ctx);
+            } else if later && !std::mem::replace(&mut self.media.retried, true) {
+                self.start_probe(next, self.media.retry, ctx);
+            } else if later {
+                self.media.wanted = None;
+            }
         }
         match stored {
             Some(true) => {
@@ -242,6 +261,46 @@ mod tests {
         select(&mut ex, &mut ctx, "a.mp3");
         ex.finish_puts(&mut ctx);
         assert!(probed.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn widening_the_window_until_the_task_pane_shows_probes_the_selection() {
+        let (_dir, mut ex, mut ctx, probed) = explorer(&["a.mp3"]);
+        ctx.size = (300, 573);
+        select(&mut ex, &mut ctx, "a.mp3");
+        ex.finish_puts(&mut ctx);
+        assert!(probed.lock().unwrap().is_empty(), "no task pane at 300 px");
+        ctx.size = (792, 573);
+        let _ = ex.event(repriseapp::MAIN, repriseapp::Event::Resized, &mut ctx);
+        ex.finish_puts(&mut ctx);
+        assert_eq!(*probed.lock().unwrap(), ["a.mp3"]);
+        assert_eq!(details_of(&ex, "a.mp3"), Some(song()));
+    }
+
+    #[test]
+    fn a_busy_probe_is_asked_once_more_then_again_only_when_the_selection_asks() {
+        let (_dir, mut ex, mut ctx, _probed) = explorer(&["a.mp3"]);
+        let asked = Arc::new(AtomicU64::new(0));
+        let count = asked.clone();
+        ex.media.retry = Duration::from_millis(100);
+        ex.media.probe = Arc::new(
+            move |_: &Path, _| match count.fetch_add(1, Ordering::Relaxed) {
+                0..3 => Probe::Later,
+                _ => Probe::Read(song()),
+            },
+        );
+        select(&mut ex, &mut ctx, "a.mp3");
+        ex.finish_puts(&mut ctx);
+        assert_eq!(
+            asked.load(Ordering::Relaxed),
+            2,
+            "the first ask and one retry"
+        );
+        assert_eq!(details_of(&ex, "a.mp3"), None);
+        ex.build_taskpane(&mut ctx);
+        ex.finish_puts(&mut ctx);
+        assert_eq!(asked.load(Ordering::Relaxed), 4);
+        assert_eq!(details_of(&ex, "a.mp3"), Some(song()));
     }
 
     #[test]
