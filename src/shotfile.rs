@@ -37,8 +37,8 @@ pub fn plan(s: &ScreenshotConfig, encodes: usize) -> Plan {
 /// both taking the cores at once.
 static ENCODING: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
-/// `still`'s opaque RGB in `s.format`, one encode at a time, on a thread at nice 10. Blocking: a
-/// JPEG XL at high effort takes seconds.
+/// `still` in `s.format`, its clear parts kept in a PNG and black in any other format, one
+/// encode at a time, on a thread at nice 10. Blocking: a JPEG XL at high effort takes seconds.
 pub fn encode(still: &Canvas, s: &ScreenshotConfig) -> Result<Vec<u8>, Failed> {
     let _one = ENCODING.lock().unwrap_or_else(|e| e.into_inner());
     std::thread::scope(|scope| {
@@ -70,9 +70,11 @@ fn lower_priority() {
 }
 fn encode_at(still: &Canvas, s: &ScreenshotConfig) -> Result<Vec<u8>, Failed> {
     let (w, h) = still.device_size();
-    let rgb: Vec<u8> = (still.pixels.iter())
-        .flat_map(|p| [(p >> 16) as u8, (p >> 8) as u8, *p as u8])
-        .collect();
+    if s.format == ShotFormat::Png && !crate::raster::is_opaque(still) {
+        let rgba = crate::raster::straight_rgba(still);
+        return reprisefs::stillfile::encode(Pixels::Rgba(&rgba), w, h, &s.still());
+    }
+    let rgb = crate::raster::opaque_rgb(still);
     reprisefs::stillfile::encode(Pixels::Rgb(&rgb), w, h, &s.still())
 }
 
@@ -124,6 +126,39 @@ mod tests {
             assert_eq!(back.color(), image::ColorType::Rgb8, "no alpha channel");
             assert_eq!(back.to_rgb8().into_raw(), want, "{png_compression:?}");
         }
+    }
+
+    #[test]
+    fn a_clear_gap_stays_clear_in_a_png_and_turns_black_in_a_jpeg() {
+        let mut still = test_canvas(16, 8);
+        still.pixels[0] = 0;
+        let clear = |png: &[u8]| {
+            let back = image::load_from_memory(png).unwrap().to_rgba8();
+            (back.get_pixel(0, 0).0, back.get_pixel(1, 0).0[3])
+        };
+        assert_eq!(
+            clear(&crate::raster::to_png_with_alpha(&still)),
+            ([0, 0, 0, 0], 0xFF),
+            "the clipboard PNG"
+        );
+        for png_compression in PngCompression::ALL {
+            let s = ScreenshotConfig {
+                png_compression,
+                ..Default::default()
+            };
+            let file = encode(&still, &s).unwrap();
+            assert_eq!(clear(&file), ([0, 0, 0, 0], 0xFF), "{png_compression:?}");
+        }
+        let jpg = ScreenshotConfig {
+            format: ShotFormat::Jpg,
+            ..Default::default()
+        };
+        let back = image::load_from_memory(&encode(&still, &jpg).unwrap()).unwrap();
+        assert_eq!(back.color(), image::ColorType::Rgb8);
+        assert!(
+            back.to_rgb8().get_pixel(0, 0).0.iter().all(|&c| c < 24),
+            "black"
+        );
     }
 
     #[test]
