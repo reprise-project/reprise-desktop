@@ -861,7 +861,13 @@ fn a_numbered_duplicate_is_shown_under_its_original_name() {
     ex.restore_items(vec![ex.bin_item(at(&ex)).expect("d.2")], &mut ctx);
     ex.finish_puts(&mut ctx);
     let (_, text) = ex.answer_failed(Decision::Abort, &mut ctx).expect("a box");
-    assert_eq!(text, "Cannot restore d: Permission denied (os error 13)");
+    assert_eq!(
+        text,
+        format!(
+            "Cannot restore d: you do not have permission to add files to {}",
+            two.display()
+        )
+    );
     shut(&two, 0o700);
 
     shut(&numbered.join("sub"), 0o500);
