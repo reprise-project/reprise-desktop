@@ -70,6 +70,7 @@ fn the_moved_check_boxes_live_on_screen_capture() {
             "screenshot.record_microphone",
             "screenshot.record_sound",
             "screenshot.save",
+            "screenshot.screen",
         ],
         "Restore Defaults takes the rows the page does not show too"
     );
@@ -132,6 +133,19 @@ fn the_format_rate_and_audio_rows_swap_their_controls() {
     let f = capture(&sheet);
     assert!(f.item(cap::FLAC_COMPRESSION).is_some());
     assert!(f.item(cap::AUDIO_BITRATE).is_none() && f.item(cap::AUDIO_VBR).is_none());
+}
+
+#[test]
+fn the_screen_check_box_picks_the_screen_under_the_pointer() {
+    let mut sheet = built();
+    let mut got = Settings::default();
+    let p = Page::ScreenCapture;
+    assert_eq!(got.screenshot_screen, "all");
+    assert_eq!(capture(&sheet).checked(cap::SCREEN), Some(false));
+    tick(&mut sheet, &mut got, p, cap::SCREEN, true);
+    assert_eq!(got.screenshot_screen, "pointer");
+    tick(&mut sheet, &mut got, p, cap::SCREEN, false);
+    assert_eq!(got.screenshot_screen, "all");
 }
 
 #[test]
@@ -291,9 +305,10 @@ fn the_status_line_names_sound_that_cannot_be_recorded_and_a_stand_in_encoder() 
 
 #[test]
 fn the_screen_capture_page_pins_its_pixels_in_every_look() {
-    let row = Rect::new(20, 44, 358, 428);
+    let row = Rect::new(20, 44, 358, 446);
     let default = with(&Settings::default());
     let s = Settings {
+        screenshot_screen: "pointer".into(),
         screenshot_format: "jxl".into(),
         screenshot_jxl_lossless: false,
         recording_rate: "average".into(),
@@ -329,8 +344,8 @@ fn the_screen_capture_page_pins_its_pixels_in_every_look() {
         &[
             "defaults x1",
             "defaults x2",
-            "JPEG XL lossy after a probe x1",
-            "JPEG XL lossy after a probe x2",
+            "JPEG XL lossy, pointer screen, after a probe x1",
+            "JPEG XL lossy, pointer screen, after a probe x2",
             "JPG after a failed probe x1",
             "JPG after a failed probe x2",
             "JPEG XL lossless while checking x1",

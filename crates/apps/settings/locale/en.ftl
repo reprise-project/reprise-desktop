@@ -766,6 +766,7 @@ capturepage-screenshots = Screenshots
 capturepage-save-in-pictures-screenshots = Save in &Pictures/Screenshots
 capturepage-delay = Dela&y:
 capturepage-screenshot-delay = Screenshot delay
+capturepage-grab-only-the-screen-under-the-pointer = &Grab only the screen under the pointer
 capturepage-format = &Format:
 capturepage-jpg-quality = JPG quality
 capturepage-quality = &Quality:

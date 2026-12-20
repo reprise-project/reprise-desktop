@@ -112,6 +112,15 @@ pub enum ShotScreen {
     Pointer,
 }
 
+impl ShotScreen {
+    pub fn name(self) -> &'static str {
+        match self {
+            ShotScreen::All => "all",
+            ShotScreen::Pointer => "pointer",
+        }
+    }
+}
+
 impl FromStr for ShotScreen {
     type Err = String;
     fn from_str(s: &str) -> Result<Self, String> {

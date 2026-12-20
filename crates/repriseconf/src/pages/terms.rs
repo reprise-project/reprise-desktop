@@ -514,6 +514,10 @@ pub(super) fn ids(p: Page) -> &'static [(&'static str, &'static str)] {
                 "capturepage-save-in-pictures-screenshots",
             ),
             ("screenshot_delay", "capturepage-screenshot-delay"),
+            (
+                "screenshot_screen",
+                "capturepage-grab-only-the-screen-under-the-pointer",
+            ),
             ("screenshot_format", "capturepage-format"),
             ("screenshot_png_compression", "capturepage-png-compression"),
             ("screenshot_jpg_quality", "capturepage-jpg-quality"),

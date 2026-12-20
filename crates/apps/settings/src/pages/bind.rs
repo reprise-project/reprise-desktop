@@ -151,6 +151,7 @@ pub(super) fn binds() -> Vec<Bind> {
         Bind::Named("hot_corner", lens!(hot_corner), HOT_CORNERS),
         Bind::Flag(cap::SAVE, lens!(screenshot_save)),
         Bind::Num(cap::DELAY, lens!(screenshot_delay)),
+        Bind::Switch(cap::SCREEN, lens!(screenshot_screen), "pointer", "all"),
         Bind::Named(cap::FORMAT, lens!(screenshot_format), SHOT_FORMATS),
         Bind::Named(
             cap::PNG_COMPRESSION,
