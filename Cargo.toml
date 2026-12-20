@@ -133,6 +133,13 @@ zbus = "6.1"
 zruntime = { version = "0.2", default-features = false, features = ["helper"] }
 zeroize = "1"
 
+# libdisplay-info 0.3.0 on crates.io takes only the C library below 0.4.
+# Our fork's `patches` branch adds 0.4 bindings and still builds against 0.3.
+[patch.crates-io]
+libdisplay-info = { git = "https://github.com/reprise-project/libdisplay-info-rs.git", rev = "a2890463af474e4ec3f0037d54d53caba2b9f38b" }
+libdisplay-info-derive = { git = "https://github.com/reprise-project/libdisplay-info-rs.git", rev = "a2890463af474e4ec3f0037d54d53caba2b9f38b" }
+libdisplay-info-sys = { git = "https://github.com/reprise-project/libdisplay-info-rs.git", rev = "a2890463af474e4ec3f0037d54d53caba2b9f38b" }
+
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "deny"
 
