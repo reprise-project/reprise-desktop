@@ -1743,6 +1743,57 @@ fn blue_tips_and_balloons_pin_light_and_dark() {
     crate::pins::check("controls/blue_tips", &got);
 }
 
+/// Each High Contrast scheme's notification balloon wears its window colours, at scale 1 and 2.
+#[test]
+fn high_contrast_notify_balloons_take_the_window_colours() {
+    crate::pins::fonts();
+    let mut got = Vec::new();
+    for (name, cs) in crate::schemes::SCHEMES
+        .iter()
+        .filter(|(n, _)| n.starts_with("High Contrast"))
+    {
+        for s in [1, 2] {
+            let theme = Theme {
+                colors: cs.clone(),
+                ..Theme::default()
+            }
+            .scaled(s);
+            let t = TextRenderer::load(&theme.fonts);
+            let lay = notify_layout(
+                &theme,
+                &t,
+                "StickyKeys",
+                "StickyKeys is off.",
+                &[],
+                &[],
+                None,
+                false,
+            );
+            let c = draw_notify_balloon(&theme, &t, &lay, None, &[], None, None, None);
+            let at = format!("{name} x{s}");
+            let top = lay.bubble_y;
+            assert_eq!(
+                c.get(lay.bubble_w / 2, top + s),
+                cs.window.argb(),
+                "{at}: ground"
+            );
+            assert_eq!(
+                c.get(lay.bubble_w / 2, top),
+                cs.window_text.argb(),
+                "{at}: border"
+            );
+            let ink = cs.window_text.argb();
+            let tb = lay.title_box;
+            let inked = (tb.y..tb.bottom())
+                .flat_map(|y| (tb.x..tb.right()).map(move |x| (x, y)))
+                .any(|(x, y)| c.get(x, top + y) == ink);
+            assert!(inked, "{at}: the title is drawn in window text");
+            got.push((at, fnv(&c)));
+        }
+    }
+    crate::pins::check("controls/balloon_high_contrast", &got);
+}
+
 /// The lowest and highest rows with a drawn pixel in column `x`.
 fn inked_rows(c: &Canvas, x: i32) -> (i32, i32) {
     let rows: Vec<i32> = (0..c.height as i32).filter(|&y| c.get(x, y) != 0).collect();
