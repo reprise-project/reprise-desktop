@@ -446,6 +446,7 @@ where
         .with_cliprdr_factory(clipboard)
         .with_sound_factory(sound)
         .with_honor_client_desktop_size(Some(client::LARGEST))
+        .with_honor_client_monitor_layout(true)
         .with_connection_handler(Some(Box::new(client)))
         .with_max_dynamic_channel_message_size(MAX_DYNAMIC_MESSAGE)
         .with_negotiation_timeout(NEGOTIATION_BACKSTOP)

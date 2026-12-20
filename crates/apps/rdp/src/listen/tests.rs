@@ -1953,6 +1953,51 @@ async fn a_handed_over_connection_runs_to_the_session_at_the_size_its_client_ask
         .await;
 }
 
+#[tokio::test]
+async fn a_handed_over_two_monitor_client_is_told_its_monitors() {
+    use ironrdp_pdu::gcc::{ClientMonitorData, Monitor, MonitorFlags};
+    let monitors = vec![
+        Monitor {
+            left: 0,
+            top: 0,
+            right: 1279,
+            bottom: 799,
+            flags: MonitorFlags::PRIMARY,
+        },
+        Monitor {
+            left: 1280,
+            top: 0,
+            right: 2559,
+            bottom: 799,
+            flags: MonitorFlags::empty(),
+        },
+    ];
+    LocalSet::new()
+        .run_until(async {
+            let session = handed_over_session(|peer| {
+                let mut client = handed_over_client(peer);
+                client.config.desktop_size.width = 2560;
+                client.config.monitor_layout = Some(ClientMonitorData {
+                    monitors: monitors.clone(),
+                });
+                client
+            })
+            .await;
+            let ironrdp_connector::ClientConnectorState::Connected { result } =
+                &session.client.state
+            else {
+                unreachable!("connect_over leaves it connected");
+            };
+            assert_eq!(
+                (result.desktop_size.width, result.desktop_size.height),
+                (2560, 800)
+            );
+            let told = result.monitor_layout.as_ref().map(|l| l.monitors.clone());
+            assert_eq!(told, Some(monitors.clone()), "the Monitor Layout PDU");
+        })
+        .await;
+}
+
 /// The client's end of the server's ECHO channel, which answers nothing.
 struct EchoChannel;
 
