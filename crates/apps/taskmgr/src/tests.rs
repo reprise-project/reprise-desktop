@@ -2411,6 +2411,33 @@ fn end_task_on_a_program_listed_for_a_sandboxed_window_closes_it_and_spares_the_
 }
 
 #[test]
+fn end_now_on_one_of_two_same_named_programs_names_it_by_its_window_title() {
+    let mut ctx = ctx();
+    let mut t = mgr();
+    t.end_task = record_end;
+    let mut s = snapshot();
+    s.procs.push(proc(43, "notepad", UID, 0.0, 40_960));
+    s.scopes.push(Scope {
+        unit: "app-reprise-reprise\\x2dnotepad-4ax1x0.scope".into(),
+        app: AppId::from_static("reprise-notepad"),
+        pids: vec![43],
+    });
+    s.windows = Some(vec![
+        titled(1, "reprise.notepad", 40, "a.txt - Notepad"),
+        titled(2, "reprise.notepad", 43, "b.txt - Notepad"),
+    ]);
+    t.take(s, &mut ctx);
+    t.event(MAIN, Event::Resized, &mut ctx);
+    t.set_hung(vec![("reprise.notepad".into(), 43)], &mut ctx);
+    select_app(&mut t, &mut ctx, "b.txt - Notepad (Not Responding)");
+    t.event(MAIN, key(keysym::DELETE), &mut ctx);
+    assert_eq!(
+        t.asks.up().map(|(b, _)| b.title.as_str()),
+        Some("End Program - b.txt - Notepad")
+    );
+}
+
+#[test]
 fn end_task_on_a_sandboxed_program_not_responding_offers_end_now_for_its_client() {
     let mut ctx = ctx();
     let mut t = mgr();

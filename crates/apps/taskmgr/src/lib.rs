@@ -1726,7 +1726,11 @@ impl TaskMgr {
         let Some(prog) = self.selected_app().filter(|p| p.may_end_task()).cloned() else {
             return Reply::none();
         };
-        let task = prog.name.clone();
+        let at = self.selected_line().and_then(|l| l.program);
+        let task = at.map_or_else(
+            || prog.name.clone(),
+            |i| apptree::program_name(&self.forest, i),
+        );
         let Some(unit) = prog.unit else {
             return self.end_lone(prog.windows, task, prog.hung);
         };
