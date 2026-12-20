@@ -2185,6 +2185,58 @@ mod glass {
     }
 
     #[test]
+    fn the_more_menu_sets_each_menu_apart_and_keeps_exit_last() {
+        let mut v = opened(fixture::pages(&[(612, 792); 3]));
+        let mut ctx = glass_ctx(Style::ALL[0]);
+        settle(&mut v, &mut ctx, 1);
+        ctx.size = (60, 480);
+        let l = v.cmdbar_layout(&ctx).unwrap();
+        assert_eq!(v.commands.bar.folded(&l).count(), 6, "all six fold");
+        let rows: Vec<String> = (v.folded_rows(&l).into_iter())
+            .map(|(item, _)| match item {
+                MenuItem::Entry { label, .. } => label,
+                _ => "-".into(),
+            })
+            .collect();
+        assert_eq!(
+            rows,
+            [
+                "Open...",
+                "-",
+                "Copy",
+                "Select All",
+                "-",
+                "Find...",
+                "Find Next",
+                "-",
+                "Menu Bar",
+                "-",
+                "Print...",
+                "Previous Page",
+                "Next Page",
+                "-",
+                "Zoom In",
+                "Zoom Out",
+                "-",
+                "Actual Size",
+                "Fit Page",
+                "Fit Width",
+                "-",
+                "Thumbnails",
+                "Bookmarks",
+                "-",
+                "First Page",
+                "Last Page",
+                "Go to Page",
+                "-",
+                "Status Bar",
+                "-",
+                "Exit",
+            ]
+        );
+    }
+
+    #[test]
     fn the_command_bar_and_its_page_field_stand_in_for_the_toolbar_under_glass_and_onyx() {
         for style in Style::ALL {
             let mut v = opened(fixture::pages(&[(612, 792); 3]));
