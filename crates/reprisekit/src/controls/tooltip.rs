@@ -14,7 +14,7 @@ use crate::style::{BalloonLook, BalloonShadow};
 use crate::taskbar::Edge;
 use crate::text::{Align, Cut, TextRenderer, wrap, wrap_capped};
 use crate::textedit::{Caret, EditKey, Preedit, TextEdit, field_index_at};
-use crate::theme::Theme;
+use crate::theme::{Color, ColorScheme, Theme};
 
 /// The pitch of a tip's lines in device px: [`INFO_LINE_H`], grown as the text outgrows its
 /// 100% line ([`Theme::line_growth`]).
@@ -1014,6 +1014,16 @@ pub fn parts_hit(p: &NotifyParts, x: i32, y: i32) -> NotifyHit {
     NotifyHit::Body
 }
 
+/// The Classic balloon's ground and ink: the tooltip pair, or under High Contrast the window
+/// pair, as menus and dialogs wear it.
+fn balloon_inks(cs: &ColorScheme) -> (Color, Color) {
+    if crate::schemes::is_high_contrast(cs) {
+        (cs.window, cs.window_text)
+    } else {
+        (cs.info_bk, cs.info_text)
+    }
+}
+
 /// Draw the notification balloon laid out as `lay`: a rounded bubble with a
 /// tail near its right end (under it, or over it after [`NotifyLayout::on_edge`]),
 /// `icon`, title, close cross, wrapped body and action buttons, `pushed` held
@@ -1057,7 +1067,7 @@ pub fn draw_notify_balloon(
             (b.title, b.text)
         }
         _ => {
-            let (bg, ink) = (cs.info_bk, cs.info_text);
+            let (bg, ink) = balloon_inks(cs);
             rounded_fill(&mut c, bubble, NOTIFY_RADIUS * s, bg);
             rounded_border(&mut c, bubble, NOTIFY_RADIUS * s, ink, s);
             // The tail: row r away from the body narrows from
