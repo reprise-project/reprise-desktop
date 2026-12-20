@@ -185,6 +185,15 @@ impl Holders {
         self.next
     }
 
+    /// Adds `holder` and has `watch` follow its exit under the id it got. A holder `watch` cannot
+    /// follow (false) counts as exited at once: only logind's report hands back from it.
+    fn follow(&mut self, holder: Holder, watch: impl FnOnce(u64) -> bool) {
+        let id = self.add(holder);
+        if !watch(id) {
+            self.exited(id);
+        }
+    }
+
     fn exited(&mut self, id: u64) {
         if let Some((_, _, life)) = self.seen.iter_mut().find(|(i, ..)| *i == id) {
             *life = Life::Exited;
@@ -258,16 +267,18 @@ pub fn setup(state: &mut State) -> Begun {
             Msg::Holder { pidfd, holder } => {
                 let displays = &holder.displays;
                 log::info!("takeback: another Reprise session runs on {displays:?}");
-                let id = holders.add(holder);
-                let ended = ours.clone();
-                let exit = Generic::new(pidfd, Interest::READ, Mode::Level);
-                let watched = state.handle.insert_source(exit, move |_, _, _| {
-                    let _ = ended.send(Msg::Exited(id));
-                    Ok(PostAction::Remove)
+                holders.follow(holder, |id| {
+                    let ended = ours.clone();
+                    let exit = Generic::new(pidfd, Interest::READ, Mode::Level);
+                    let watched = state.handle.insert_source(exit, move |_, _, _| {
+                        let _ = ended.send(Msg::Exited(id));
+                        Ok(PostAction::Remove)
+                    });
+                    if let Err(e) = &watched {
+                        log::warn!("takeback: {}; only logind's report hands back", e.error);
+                    }
+                    watched.is_ok()
                 });
-                if let Err(e) = watched {
-                    log::warn!("takeback: {}; only logind's report hands back", e.error);
-                }
             }
             Msg::Done(outcome) => {
                 took(state, outcome);
@@ -566,13 +577,8 @@ async fn owners(
     let changes = futures_util::stream::select(tray, views)
         .filter_map(|s| async move { Some(s.args().ok()?.new_owner().as_ref()?.to_string()) });
     // After both subscriptions, so an owner that comes meanwhile is still seen.
-    let views = format!("{}.", reprisebus::view::NAMESPACE);
-    let listed = (dbus.list_names().await?)
-        .into_iter()
-        .map(|n| n.to_string());
-    let names = std::iter::once(name.to_string()).chain(listed.filter(|n| n.starts_with(&views)));
     let mut now = Vec::new();
-    for n in names {
+    for n in first_names(dbus.list_names().await) {
         let Ok(n) = zbus::names::BusName::try_from(n.as_str()) else {
             continue;
         };
@@ -581,6 +587,22 @@ async fn owners(
         }
     }
     Ok(futures_util::stream::iter(now).chain(changes).boxed())
+}
+
+/// The names whose owners [`owners`] reads first: the tray's, then each view name in `listed`
+/// (ListNames' reply). A failed ListNames leaves the tray's.
+fn first_names(listed: zbus::fdo::Result<Vec<zbus::names::OwnedBusName>>) -> Vec<String> {
+    let listed = listed.unwrap_or_else(|e| {
+        log::warn!("takeback: {e}; of the view names only new owners are followed");
+        Vec::new()
+    });
+    let prefix = format!("{}.", reprisebus::view::NAMESPACE);
+    let views = (listed.into_iter())
+        .map(|n| n.to_string())
+        .filter(|n| n.starts_with(&prefix));
+    std::iter::once(reprisebus::tray::NAME.to_string())
+        .chain(views)
+        .collect()
 }
 
 /// The pid and a pidfd of the process behind connection `name`: the bus's `ProcessFD`, else (an
@@ -1129,6 +1151,17 @@ mod tests {
     }
 
     #[test]
+    fn a_failed_list_of_names_still_reads_the_trays_owner() {
+        let tray = reprisebus::tray::NAME;
+        let view = reprisebus::view::name("6").unwrap();
+        let listed = [tray, view.as_str(), "org.freedesktop.Notifications", ":1.4"]
+            .map(|n| zbus::names::OwnedBusName::try_from(n).unwrap());
+        assert_eq!(first_names(Ok(listed.to_vec())), [tray, view.as_str()]);
+        let failed = zbus::fdo::Error::Failed("no reply".into());
+        assert_eq!(first_names(Err(failed)), [tray]);
+    }
+
+    #[test]
     fn a_text_login_takes_back_from_the_older_of_two_sessions_once_both_ended() {
         let holder = |display: &str, session: &str| Holder {
             displays: vec![display.into()],
@@ -1169,6 +1202,16 @@ mod tests {
         );
         holders.done(Outcome::Names);
         assert!(holders.start().is_empty());
+    }
+
+    #[test]
+    fn a_holder_whose_exit_cannot_be_followed_is_forgotten_once_a_take_back_did_more_than_stay() {
+        let mut holders = Holders::default();
+        holders.follow(Holder::default(), |_| true);
+        holders.follow(Holder::default(), |_| false);
+        assert_eq!(holders.start().len(), 2, "both read by the next take-back");
+        holders.done(Outcome::Names);
+        assert_eq!(holders.start().len(), 1, "the followed one still runs");
     }
 
     #[test]
