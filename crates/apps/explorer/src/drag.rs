@@ -82,7 +82,8 @@ pub enum LandedOn {
 /// pointer staying off the window closes it.
 pub(crate) const DROP_MENU_GRACE: std::time::Duration = std::time::Duration::from_secs(1);
 
-/// How long a drag rests on a closed tab before the tab opens.
+/// How long a drag rests on a closed tab before the tab opens, or on a collapsed Folders node
+/// before it expands.
 pub(crate) const TAB_OPENS_AFTER: std::time::Duration = std::time::Duration::from_millis(500);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -787,7 +788,7 @@ impl Explorer {
         self.sv.drop_target = None;
         self.tree.drop_hilight = None;
         self.light_crumb(None);
-        self.drop_tab = None;
+        (self.drop_tab, self.drop_node) = (None, None);
         if self.tab_press.is_none() {
             self.tabs.strip.hover(None);
         }
@@ -886,11 +887,67 @@ impl Explorer {
         opened.and(self.drag_answer(x, y, ctx))
     }
 
+    /// The drag rests on Folders row `row`: a collapsed node with folders under it waits to
+    /// expand ([`Explorer::drop_node_tick`]). Whether one waits.
+    fn rest_on_node(&mut self, row: Option<usize>) -> bool {
+        let path = row
+            .and_then(|i| self.tree.visible().get(i).map(|r| r.path.clone()))
+            .filter(|p| (self.tree.node(p)).is_some_and(|n| n.has_children && !n.expanded));
+        if self.drop_node.as_ref().map(|(p, _)| p) != path.as_ref() {
+            self.drop_node = path.map(|p| (p, std::time::Instant::now()));
+        }
+        self.drop_node.is_some()
+    }
+
+    /// A tick at `now` while a drag rests on a collapsed Folders node: past [`TAB_OPENS_AFTER`]
+    /// the node expands and the drag is answered for the rows it shows.
+    pub(crate) fn drop_node_tick(&mut self, now: std::time::Instant, ctx: &mut Ctx) -> Reply {
+        let Some((path, since)) = self.drop_node.clone() else {
+            return Reply::none();
+        };
+        let (Some((x, y)), Some(tl)) =
+            (self.incoming.as_ref().map(|i| i.at), self.tree_layout(ctx))
+        else {
+            self.drop_node = None;
+            return Reply::none();
+        };
+        if now.saturating_duration_since(since) < TAB_OPENS_AFTER {
+            return Reply {
+                tick: true,
+                ..Reply::none()
+            };
+        }
+        self.drop_node = None;
+        let Some(i) = self.tree.visible().iter().position(|r| r.path == path) else {
+            return Reply::none();
+        };
+        if self.tree.node(&path).is_none_or(|n| n.expanded) {
+            return Reply::none();
+        }
+        if let Some(p) = self.tree.toggle(i, &tl).fill {
+            self.fill_node(p, ctx);
+        }
+        Reply::redraw().and(self.drag_answer(x, y, ctx))
+    }
+
+    /// The Folders row under (`x`, `y`), its expander included.
+    fn tree_row_at(&self, x: i32, y: i32, ctx: &Ctx) -> Option<usize> {
+        let lay = self.layout(ctx);
+        if !lay.bar.is_some_and(|bl| bl.body.contains(x, y)) {
+            return None;
+        }
+        match self.tree.hit(&self.tree_layout(ctx)?, x, y) {
+            treeview::Hit::Row(i) | treeview::Hit::Expander(i) => Some(i),
+            _ => None,
+        }
+    }
+
     fn drag_answer(&mut self, x: i32, y: i32, ctx: &Ctx) -> Reply {
         let Some(offered) = self.incoming.as_ref().map(|i| i.offered) else {
             return Reply::none();
         };
         let (tab_lit, tab_waits) = self.rest_on_tab(self.tab_at(x, y, ctx));
+        let node_waits = self.rest_on_node(self.tree_row_at(x, y, ctx));
         // A crumb takes the drop as a folder, so the field's caret from a pass over it goes.
         let on_crumb = self.crumb_at(x, y, ctx).is_some();
         if on_crumb {
@@ -905,7 +962,7 @@ impl Explorer {
             self.light_crumb(None);
             return Reply {
                 redraw: true,
-                tick: self.address_scroll(ctx).is_some() || tab_waits,
+                tick: self.address_scroll(ctx).is_some() || tab_waits || node_waits,
                 ..Reply::drag_accept(Some(fielddrop::accept_as(kind, Actions::default())))
             };
         }
@@ -935,7 +992,7 @@ impl Explorer {
         self.tree.drop_hilight = row;
         Reply {
             redraw,
-            tick: tab_waits,
+            tick: tab_waits || node_waits,
             ..Reply::drag_accept(accept)
         }
     }

@@ -2876,6 +2876,53 @@ fn tree_point(ex: &mut Explorer, ctx: &Ctx, place: &Place) -> ((i32, i32), usize
     ((x + 2, y), i)
 }
 
+/// A drag resting on a collapsed Folders node expands it once it has rested as long as a closed
+/// tab waits to open; a drag moving on before then expands nothing.
+#[test]
+fn a_drag_resting_on_a_collapsed_folders_node_expands_it() {
+    let mut ctx = test_ctx();
+    let (dir, mut ex) = explorer(&mut ctx);
+    std::fs::create_dir(dir.path().join("Box/inner")).expect("mkdir");
+    // The temp dir's name starts with a dot.
+    ex.folders.show_hidden = true;
+    ex.build_tree(&mut ctx);
+    ex.tree_follow(&Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let boxed = Place::Folder(dir.path().join("Box"));
+    let (at, _) = tree_point(&mut ex, &ctx, &boxed);
+    let node = ex.tree_path_of(&boxed).expect("Box's node");
+    let expanded = |ex: &Explorer| ex.tree.node(&node).expect("Box's node").expanded;
+    assert!(!expanded(&ex), "Box starts collapsed");
+
+    ex.drag_enter(at.0, at.1, FILES, false, &ctx);
+    let (_, since) = ex.drop_node.clone().expect("resting on Box");
+    ex.drag_leave();
+    ex.drop_node_tick(since + TAB_OPENS_AFTER, &mut ctx);
+    assert!(!expanded(&ex), "a drag that left expands nothing");
+
+    ex.drag_enter(at.0, at.1, FILES, false, &ctx);
+    let (_, since) = ex.drop_node.clone().expect("resting on Box");
+    ex.tree.node_mut(&node).expect("Box's node").expanded = true;
+    ex.drop_node_tick(since + TAB_OPENS_AFTER, &mut ctx);
+    assert!(
+        expanded(&ex),
+        "a node opened while the drag rested stays open"
+    );
+    ex.tree.node_mut(&node).expect("Box's node").expanded = false;
+    ex.drag_leave();
+
+    let r = ex.drag_enter(at.0, at.1, FILES, false, &ctx);
+    assert!(r.tick, "a collapsed node waits to expand");
+    let (_, since) = ex.drop_node.clone().expect("resting on Box");
+    let r = ex.drop_node_tick(since + TAB_OPENS_AFTER / 2, &mut ctx);
+    assert!(r.tick && !expanded(&ex), "still waiting");
+    let r = ex.drop_node_tick(since + TAB_OPENS_AFTER, &mut ctx);
+    assert!(expanded(&ex), "Box expanded");
+    assert!(r.redraw, "the pane shows Box's folders");
+    let (at, _) = tree_point(&mut ex, &ctx, &boxed);
+    ex.drag_over(at.0, at.1, &ctx);
+    assert!(ex.drop_node.is_none(), "an expanded node waits for nothing");
+}
+
 /// The tree's Recycle Bin node lights under a drag of files and takes them as a move; the drop
 /// asks Delete's question about them. A browser's link it refuses.
 #[test]
