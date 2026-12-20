@@ -265,6 +265,26 @@ fn the_toolbar_takes_tab_and_its_buttons_answer_the_arrows_enter_and_space() {
 }
 
 #[test]
+fn tab_lands_on_the_toolbars_first_button_and_home_and_end_reach_its_ends() {
+    let mut d = sample();
+    d.set_listing(folder(2, Some(1), vec![file("b.txt")]));
+    let key = |d: &mut FileDlg, k| d.key(R, k, None, Mods::default());
+    key(&mut d, form::Key::Tab { back: true });
+    assert_eq!(d.toolbar_stop(), Some(TOOLBAR_UP), "Back is greyed");
+    assert!(matches!(key(&mut d, form::Key::End), Event::Redraw));
+    assert_eq!(d.toolbar_stop(), Some(TOOLBAR_VIEWS));
+    assert!(matches!(key(&mut d, form::Key::End), Event::None));
+    key(&mut d, form::Key::Home);
+    assert_eq!(d.toolbar_stop(), Some(TOOLBAR_UP));
+    key(&mut d, form::Key::Right);
+    assert_eq!(d.toolbar_stop(), Some(TOOLBAR_NEW_FOLDER));
+    key(&mut d, form::Key::Tab { back: false });
+    key(&mut d, form::Key::Tab { back: true });
+    assert_eq!(d.focus, Focus::ToolBar);
+    assert_eq!(d.toolbar_stop(), Some(TOOLBAR_UP), "Tab enters on Up");
+}
+
+#[test]
 fn new_folder_from_the_keyboard_hands_the_keyboard_to_the_list() {
     let mut d = sample();
     let key = |d: &mut FileDlg, k| d.key(R, k, None, Mods::default());

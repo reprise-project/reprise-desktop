@@ -70,22 +70,27 @@ impl FileDlg {
         Event::Redraw
     }
 
-    /// A key on the toolbar: Left and Right walk its live buttons, Enter or Space clicks one, and
-    /// Down drops the Views menu. Backspace goes up before it gets here.
+    /// A key on the toolbar: Left and Right walk its live buttons, Home and End jump to the first
+    /// and last, Enter or Space clicks one, and Down drops the Views menu. Backspace goes up
+    /// before it gets here.
     fn toolbar_key(&mut self, key: form::Key, space: bool) -> Event {
         let Some(at) = self.toolbar_stop() else {
             return Event::None;
         };
+        let to = match key {
+            form::Key::Left | form::Key::Right => self.toolbar.step(at, key == form::Key::Left),
+            form::Key::Home => self.toolbar.first_live(),
+            form::Key::End => self.toolbar.step(self.toolbar.items.len(), true),
+            _ => None,
+        };
         match key {
-            form::Key::Left | form::Key::Right => {
-                match self.toolbar.step(at, key == form::Key::Left) {
-                    Some(i) => {
-                        self.toolbar_at = i;
-                        Event::Redraw
-                    }
-                    None => Event::None,
+            form::Key::Left | form::Key::Right | form::Key::Home | form::Key::End => match to {
+                Some(i) if i != at => {
+                    self.toolbar_at = i;
+                    Event::Redraw
                 }
-            }
+                _ => Event::None,
+            },
             form::Key::Down if at == TOOLBAR_VIEWS => self.toolbar_click(at),
             form::Key::Enter => self.toolbar_key_click(at),
             _ if space => self.toolbar_key_click(at),
@@ -152,6 +157,7 @@ impl FileDlg {
         match self.focus {
             Focus::Address => self.chrome.nav.crumbs.start_edit(),
             Focus::Search => self.chrome.nav.search.focus(),
+            Focus::ToolBar => self.toolbar_at = self.toolbar.first_live().unwrap_or(0),
             Focus::Commands if self.chrome.bar.focus.is_none() => {
                 self.chrome.bar.focus = Some(crate::controls::commandbar::Hit::Item(0));
             }
