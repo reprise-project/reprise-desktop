@@ -940,6 +940,41 @@ fn a_displaced_window_dragged_by_its_title_stays_where_it_was_dropped() {
 }
 
 #[test]
+fn a_window_growing_past_its_work_area_on_its_own_keeps_its_top_left_corner_in_it() {
+    let (mut h, mut c) = glass_two();
+    reload(&mut h, &mut c, &v2_scale("2"));
+    let t = open(&mut h, &mut c, 300, 200, (2000, 100));
+    h.resize_self(&mut c, t, 900, 600);
+    let area = h.state.usable_area(Some(&output(&h, "V-2")));
+    let grown = frame(&h, t);
+    assert!(
+        grown.width > area.width && grown.height > area.height,
+        "{grown:?} outgrew V-2's work area {area:?}"
+    );
+    assert_eq!((grown.x, grown.y), (area.x, area.y), "its top-left corner");
+    reload(&mut h, &mut c, &format!("{}{WALLPAPER}", v2_scale("2")));
+    assert_eq!(frame(&h, t), grown, "another setting leaves it there");
+}
+
+#[test]
+fn a_window_moved_in_by_its_first_growth_keeps_its_top_left_corner_when_it_outgrows_the_area() {
+    let (mut h, mut c) = glass_two();
+    reload(&mut h, &mut c, &v2_scale("2"));
+    let t = open(&mut h, &mut c, 300, 200, (2000, 100));
+    let area = h.state.usable_area(Some(&output(&h, "V-2")));
+    h.resize_self(&mut c, t, 600, 330);
+    let moved = frame(&h, t);
+    assert!(
+        moved.width <= area.width && moved.bottom() == area.bottom(),
+        "{moved:?} was moved up inside {area:?}"
+    );
+    h.resize_self(&mut c, t, 900, 600);
+    let grown = frame(&h, t);
+    assert!(grown.width > area.width, "{grown:?} outgrew {area:?}");
+    assert_eq!((grown.x, grown.y), (area.x, area.y), "its top-left corner");
+}
+
+#[test]
 fn a_program_that_grew_past_the_work_area_is_not_cut_by_another_setting() {
     let (mut h, mut c) = glass_two();
     h.pointer_to(500.0, 500.0);
@@ -1388,24 +1423,29 @@ fn a_lodged_window_that_resizes_itself_keeps_its_spot() {
 }
 
 #[test]
-fn a_frame_keeps_its_overhang_and_one_too_large_meets_the_right_and_top_edges() {
+fn a_frame_keeps_its_overhang_and_one_too_large_meets_the_right_or_left_and_top_edges() {
     use super::way::{held, room};
     let area = Rect::new(0, 0, 720, 410);
     assert_eq!(
-        held((600, 300), (300, 200), area),
+        held((600, 300), (300, 200), area, false),
         (420, 210),
         "moved inside by as little as it takes"
     );
     let parked = room(area, [0, 0, 0, 100]);
     assert_eq!(
-        held((100, 300), (300, 200), parked),
+        held((100, 300), (300, 200), parked, false),
         (100, 300),
         "the bottom overhang it had stays"
     );
     assert_eq!(
-        held((100, 50), (800, 500), area),
+        held((100, 50), (800, 500), area, false),
         (-80, 0),
         "right and top edges win"
+    );
+    assert_eq!(
+        held((100, 50), (800, 500), area, true),
+        (0, 0),
+        "grown on its own, the left and top edges win"
     );
 }
 

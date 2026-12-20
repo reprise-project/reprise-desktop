@@ -6,7 +6,10 @@
 //! own (`State::place_one`), moved but never cut. The rule for a window's frame:
 //! - On its home: the user's place, translated with the home, each edge sticking out of the work
 //!   area no further than it did at the user's place; the right and top edges win when the frame
-//!   is too large, and a frame whose caption buttons were on an output keeps them on one.
+//!   is too large, and a frame whose caption buttons were on an output keeps them on one. A
+//!   window that grew past its work area on its own, with no way a layout change made
+//!   ([`Way::grown`]), keeps its left and top edges on the area instead, so its title bar's left
+//!   end stays reachable.
 //! - Home gone: centred on the output the pointer was on when it went (`lodged`), kept there
 //!   until the home comes back or that output goes too.
 //! - Maximized or fullscreen: its home is the output at its frame's origin; it stays in that
@@ -77,6 +80,11 @@ pub struct Way {
     pub cut: bool,
     /// A pass met it under the user's hand (`State::user_placed` settles it).
     pub spanned: bool,
+    /// It was made as the program resized itself (`State::place_one`), not by a layout change.
+    pub own: bool,
+    /// It is `own` and the program grew past its work area: [`held`] keeps its left edge, and
+    /// its caption buttons need not stay on an output.
+    pub grown: bool,
     /// Reprise asked it for another size while a pass met it under the user's hand
     /// (`State::request_size`): the user sized it.
     pub sized: bool,
@@ -131,6 +139,8 @@ impl Way {
             spot: None,
             cut: false,
             spanned: false,
+            own: false,
+            grown: false,
             sized: false,
             taken: None,
         }
@@ -188,8 +198,9 @@ pub fn room(area: Rect, over: [i32; 4]) -> Rect {
 }
 
 /// A `size` frame wanted at `at` held inside `room` on each axis; on an axis where it is
-/// longer than the room, its right or top edge meets the room's.
-pub fn held(at: (i32, i32), size: (i32, i32), room: Rect) -> (i32, i32) {
+/// longer than the room, its top edge meets the room's, and its right edge, or its left one when
+/// `grown`.
+pub fn held(at: (i32, i32), size: (i32, i32), room: Rect, grown: bool) -> (i32, i32) {
     let axis = |v: i32, len: i32, lo: i32, span: i32, far: bool| {
         if len > span {
             if far { lo + span - len } else { lo }
@@ -198,7 +209,7 @@ pub fn held(at: (i32, i32), size: (i32, i32), room: Rect) -> (i32, i32) {
         }
     };
     (
-        axis(at.0, size.0, room.x, room.width, true),
+        axis(at.0, size.0, room.x, room.width, !grown),
         axis(at.1, size.1, room.y, room.height, false),
     )
 }
