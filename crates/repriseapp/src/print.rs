@@ -15,6 +15,7 @@ mod spool;
 mod topdf;
 
 pub use doc::{Doc, PageDrawer, TextFont};
+pub use topdf::{Saved, follow_saved};
 
 use crate::keys::form_input;
 use crate::oneshot::{self, NoticeBox};
@@ -1266,6 +1267,46 @@ mod tests {
         assert!(p.listed(ask, Box::new(listed)));
         assert!(p.children().is_empty(), "Print went ahead");
         assert!(p.to_pdf.is_some(), "Save as PDF waits for its token");
+    }
+
+    #[test]
+    fn print_on_a_listed_printer_asks_no_token() {
+        let ctx = ctx();
+        let mut p = Printing::new("Test");
+        let doc = Doc::Text {
+            font: TextFont {
+                family: String::new(),
+                bold: false,
+                italic: false,
+                pt: 10,
+            },
+            lines: vec!["text".into()],
+        };
+        let laid = Arc::new(Laid::new(doc, p.setup.clone(), "t.txt"));
+        p.print_laid("t.txt", &ctx, {
+            let laid = laid.clone();
+            move || laid
+        });
+        let queue = "reprise-test-no-such-queue";
+        let ask = p.asks;
+        let listed = Listed {
+            queues: Ok(queues(&[queue], Some(queue))),
+            laid,
+        };
+        assert!(p.listed(ask, Box::new(listed)));
+        let enter = Event::Key(crate::KeyInput {
+            sym: reprisekit::textedit::keysym::RETURN,
+            utf8: None,
+            mods: Mods::default(),
+            edit: None,
+        });
+        let mut ctx = ctx;
+        let Step::Reply(reply) = p.event(PRINT, &enter, &mut ctx) else {
+            panic!("a reply");
+        };
+        assert_eq!(reply.handoffs, 0, "no file dialog to hand a token to");
+        assert!(p.children().is_empty(), "Print went ahead");
+        assert!(p.to_pdf.is_none(), "the job went to the printer");
     }
 
     /// The form the listing replaces offers no choice to carry over: Copies and Pages are greyed

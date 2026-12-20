@@ -116,6 +116,9 @@ print-pdf-save = &Save
 # why is the system's own message, such as "No space left on device".
 print-pdf-failed = The PDF was not written: { $why }
 print-pdf-no-dialog = The Save dialog could not be opened, so no PDF was written.
+print-pdf-dialog-failed = The Save dialog closed unexpectedly, so no PDF was written.
+# The name the Save dialog offers when the document printed is itself a PDF; name is its name without ".pdf".
+print-pdf-printed-name = { $name } (printed)
 print-pdf-saved-title = Document saved as PDF
 # name is the document's title, path where its PDF was written.
 print-pdf-saved = { $name } was saved as { $path }.
