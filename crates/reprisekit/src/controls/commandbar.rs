@@ -97,7 +97,8 @@ pub enum RightItem {
     /// Shows or hides the preview pane; held down while it shows ([`Commandbar::pane_shown`]).
     PreviewPane,
     Help,
-    /// A gap this many px wide that the host draws its own control into ([`Layout::room`]).
+    /// A gap this many px wide that the host draws its own control into ([`Layout::room`]),
+    /// left out when it leaves no room for » before it.
     Room(i32),
 }
 
@@ -159,7 +160,7 @@ pub struct Layout {
     pub views: Option<(Rect, Rect)>,
     pub pane: Option<Rect>,
     pub help: Option<Rect>,
-    /// The [`RightItem::Room`] gap, the bar's full height.
+    /// The [`RightItem::Room`] gap, the bar's full height; None when the bar is too narrow for it.
     pub room: Option<Rect>,
 }
 
@@ -272,6 +273,7 @@ pub fn layout(
     let u = cm.text;
     let box_h = u.len(BOX_H).min(r.height);
     let y = r.y + u.len(BOX_TOP).min(r.height - box_h);
+    let lead = r.x + u.len(LEAD);
     let mut right = r.right() - u.len(TRAIL);
     let (mut views, mut pane, mut help, mut room) = (None, None, None, None);
     for item in bar.right.iter().rev() {
@@ -291,6 +293,14 @@ pub fn layout(
                 views = Some((Rect::new(right, y, u.len(VIEWS_W), box_h), drop));
             }
             RightItem::Room(w) => {
+                let more = if bar.left.is_empty() {
+                    0
+                } else {
+                    u.len(MORE_W)
+                };
+                if right - w - u.len(CLEAR) < lead + more {
+                    continue;
+                }
                 right -= w;
                 room = Some(Rect::new(right, r.y, *w, r.height));
             }
@@ -300,7 +310,6 @@ pub fn layout(
     let widths: Vec<(i32, i32)> = (bar.left.iter())
         .map(|item| item_width(item, text, px, cm))
         .collect();
-    let lead = r.x + u.len(LEAD);
     let end_of = |n: usize| lead + widths[..n].iter().map(|(m, d)| m + d).sum::<i32>();
     let all = widths.len();
     let shown = if end_of(all) <= right {
@@ -1102,6 +1111,27 @@ mod tests {
         let narrow = laid(&bar, need + 700 - room.x + CLEAR, &ControlMetrics::CLASSIC);
         assert_eq!(narrow.items.len(), 2, "New folder folds before the room");
         assert_eq!(narrow.more.unwrap().right() + CLEAR, narrow.room.unwrap().x);
+    }
+
+    #[test]
+    fn a_room_with_no_space_for_more_before_it_is_left_out() {
+        let mut bar = sample();
+        bar.right = vec![RightItem::Room(120), RightItem::Help];
+        let help = laid(&bar, 700, &ControlMetrics::CLASSIC).help.unwrap();
+        let least = LEAD + MORE_W + CLEAR + 120 + CLEAR + (700 - help.x);
+        let l = laid(&bar, least, &ControlMetrics::CLASSIC);
+        assert_eq!(
+            l.more.unwrap().right() + CLEAR,
+            l.room.unwrap().x,
+            "» meets the room"
+        );
+        let l = laid(&bar, least - 1, &ControlMetrics::CLASSIC);
+        assert_eq!(l.room, None, "a pixel narrower, the room goes");
+        let (more, help) = (l.more.expect("»"), l.help.unwrap());
+        assert!(
+            more.x >= LEAD && more.right() + CLEAR <= help.x,
+            "» {more:?} before help {help:?}"
+        );
     }
 
     #[test]
