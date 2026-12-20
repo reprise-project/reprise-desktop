@@ -3651,7 +3651,7 @@ fn a_drop_of_files_runs_in_explorer_and_an_icon_put_on_a_cell_lands_there() {
     std::fs::create_dir_all(&desk).unwrap();
     create(&mut h.state, desk.clone(), Default::default(), None);
     let report = PathBuf::from("/srv/report.txt");
-    let none = HashSet::new();
+    let none = crate::dragview::Found::default();
     let file = [DragSource::file(report.clone())];
     let folder = DropTarget::Folder(PathBuf::from("/srv/Reports"));
     h.state.put_all(&file, &folder, DropOp::Move, &none);
@@ -3888,7 +3888,10 @@ fn a_paste_beside_its_source_selects_the_copy_once_the_desktop_lists_it() {
 
     let view = h.state.desktop.as_ref().unwrap();
     let sources = crate::iconedit::clip_sources(&view.entries, std::slice::from_ref(&a));
-    let here = HashSet::from([a.clone()]);
+    let here = crate::dragview::Found {
+        here: HashSet::from([a.clone()]),
+        ..Default::default()
+    };
     h.state.put_all(
         &sources,
         &DropTarget::Desktop((0, 3).into()),
@@ -3915,7 +3918,10 @@ fn two_pastes_landing_in_one_scan_select_both_and_a_changed_selection_stays() {
         let src = desk.join(name);
         let view = h.state.desktop.as_ref().unwrap();
         let sources = crate::iconedit::clip_sources(&view.entries, std::slice::from_ref(&src));
-        let here = HashSet::from([src]);
+        let here = crate::dragview::Found {
+            here: HashSet::from([src]),
+            ..Default::default()
+        };
         h.state.put_all(
             &sources,
             &DropTarget::Desktop((0, 3).into()),
@@ -3974,7 +3980,10 @@ fn a_pasted_launcher_beside_its_source_is_selected_once_the_desktop_lists_it() {
         .set_only(Some(i));
     let view = h.state.desktop.as_ref().unwrap();
     let sources = crate::iconedit::clip_sources(&view.entries, std::slice::from_ref(&src));
-    let here = HashSet::from([src.clone()]);
+    let here = crate::dragview::Found {
+        here: HashSet::from([src.clone()]),
+        ..Default::default()
+    };
     h.state.put_all(
         &sources,
         &DropTarget::Desktop((0, 3).into()),
@@ -4015,7 +4024,7 @@ fn a_cut_file_leaves_the_clipboard_once_its_move_has_ended_and_only_if_it_moved(
     ];
     let folder = DropTarget::Folder(root.join("dest"));
     h.state
-        .put_all(&files, &folder, DropOp::Move, &HashSet::new());
+        .put_all(&files, &folder, DropOp::Move, &Default::default());
     assert_eq!(job_args(&h).len(), 1, "one move in Explorer");
     assert_eq!(
         h.state.own_file_clip(),
@@ -4054,7 +4063,7 @@ fn a_start_menu_program_dropped_on_the_desktop_is_copied_there_without_explorer(
     };
     let target = DropTarget::Desktop((0, 0).into());
     h.state
-        .put_all(&[app], &target, DropOp::Copy, &HashSet::new());
+        .put_all(&[app], &target, DropOp::Copy, &Default::default());
     h.until("the launcher lands", |_| desk.join("vim.desktop").exists());
     assert!(h.state.filejobs.jobs.is_empty(), "no Explorer job");
 }

@@ -13,7 +13,7 @@
 //! selection alone once the user changed it since the put started. A move's cut files leave the
 //! clipboard once its process has ended, those it moved only.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -94,18 +94,38 @@ impl FileJobs {
     }
 }
 
-/// The name Explorer's put of `src` lands under in the desktop folder, numbered past `existing`;
-/// None for a copy or move from elsewhere onto a taken name, which asks to replace it, and for a
-/// move of a Recycle Bin item, which is restored under the name its record holds.
-pub(crate) fn landing_name(
-    src: &Path,
+/// The names Explorer's put of `sources` lands them under in the desktop folder, numbered past
+/// `existing` and each other; None where it asks to replace, and for a bin item whose record is
+/// missing or unreadable, whose restore fails. A move of Recycle Bin items alone restores each
+/// under the name `binned` holds for it; a move with any other file moves every one plainly.
+/// `same_dir` tells a source in the desktop folder.
+pub(crate) fn landing_names(
+    sources: &[&Path],
     op: DropOp,
-    same_dir: bool,
+    same_dir: impl Fn(&Path) -> bool,
     existing: &[String],
-) -> Option<String> {
+    binned: &HashMap<PathBuf, Option<String>>,
+) -> Vec<Option<String>> {
+    let restores = op == DropOp::Move && sources.iter().all(|s| binned.contains_key(*s));
+    let mut taken = existing.to_vec();
+    (sources.iter())
+        .map(|src| {
+            let name = if restores {
+                binned[*src].clone().filter(|n| !taken.contains(n))
+            } else {
+                landing_name(src, op, same_dir(src), &taken)
+            };
+            taken.extend(name.clone());
+            name
+        })
+        .collect()
+}
+
+/// The name Explorer's put of `src` lands under in the desktop folder, numbered past `existing`;
+/// None for a copy or move from elsewhere onto a taken name, which asks to replace it.
+fn landing_name(src: &Path, op: DropOp, same_dir: bool, existing: &[String]) -> Option<String> {
     let file = src.file_name()?.to_string_lossy().into_owned();
     match op {
-        DropOp::Move if reprisefs::trash::names_bin_entry(src) => None,
         DropOp::Shortcut => Some(format!(
             "{}.desktop",
             reprisefs::names::shortcut_name(&file, existing)
@@ -469,18 +489,42 @@ mod tests {
             None,
             "a copy onto a taken name asks to replace it"
         );
-        // SAFETY: getuid has no failure mode.
-        let uid = unsafe { libc::getuid() };
-        let binned = PathBuf::from(format!("/media/stick/.Trash-{uid}/files/a.2.txt"));
-        assert_eq!(
-            landing_name(&binned, DropOp::Move, false, &[]),
-            None,
-            "a bin item is restored under its record's name"
-        );
         let link = Path::new("/home/u/Desktop/notes.desktop");
         assert_eq!(
             landing_name(link, DropOp::Shortcut, true, &[]).as_deref(),
             Some("Shortcut to notes.desktop")
+        );
+        let a2 = Path::new("/home/u/.local/share/Trash/files/a.2.txt");
+        let b = Path::new("/home/u/.local/share/Trash/files/b.txt");
+        let lost = Path::new("/home/u/.local/share/Trash/files/c.txt");
+        let plain = Path::new("/home/u/Documents/d.txt");
+        let binned = HashMap::from([
+            (a2.to_path_buf(), Some("a.txt".to_string())),
+            (b.to_path_buf(), Some("b.txt".to_string())),
+            (lost.to_path_buf(), None),
+        ]);
+        let names = |sources: &[&Path], op, existing: &[String]| {
+            landing_names(sources, op, |_| false, existing, &binned)
+        };
+        assert_eq!(
+            names(&[a2, lost], DropOp::Move, &[]),
+            [Some("a.txt".into()), None],
+            "a restore lands under the record's name, and one of an unreadable record fails"
+        );
+        assert_eq!(
+            names(&[a2, b], DropOp::Move, &["b.txt".into()]),
+            [Some("a.txt".into()), None],
+            "a restore onto a taken name asks to replace it"
+        );
+        assert_eq!(
+            names(&[a2, plain], DropOp::Move, &[]),
+            [Some("a.2.txt".into()), Some("d.txt".into())],
+            "a bin item moved with a plain file keeps its name in the bin"
+        );
+        assert_eq!(
+            names(&[a2], DropOp::Copy, &[]),
+            [Some("a.2.txt".into())],
+            "a copy of a bin item keeps its name in the bin"
         );
     }
 }
