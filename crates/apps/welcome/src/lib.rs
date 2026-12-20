@@ -20,6 +20,7 @@ use reprisefs::apps::AppEntry;
 use reprisekit::access::Tree;
 
 use reprisekit::controls::welcome::{self, Link, Outcome, Picks, Welcome};
+use reprisekit::interface::Interface;
 use reprisekit::look::Paint;
 use reprisekit::raster::Canvas;
 use reprisekit::text::TextRenderer;
@@ -167,8 +168,14 @@ fn read_text(path: &std::path::Path) -> Option<String> {
 
 impl WelcomeApp {
     /// Reads the picks in `config` on `home`; past [`HOME_WAIT`] the pages open on the defaults
-    /// and take the file's picks on the wake its read lands on.
-    fn new(config: PathBuf, (home, home_wake): (Worker, Arc<OnceLock<Waker>>)) -> Self {
+    /// and take the file's picks on the wake its read lands on. A first login's `login_look`,
+    /// `[login] interface` in login.toml, is written first when the file names none
+    /// ([`settings::adopt_interface`]).
+    fn new(
+        config: PathBuf,
+        (home, home_wake): (Worker, Arc<OnceLock<Waker>>),
+        login_look: Option<Interface>,
+    ) -> Self {
         let mut app = WelcomeApp {
             config,
             text: String::new(),
@@ -194,7 +201,10 @@ impl WelcomeApp {
         let path = app.config.clone();
         let late = app.late.clone();
         let land = move |text: Option<String>| lock(&late).config = text;
-        let read = move || read_text(&path);
+        let read = move || match login_look.and_then(|i| settings::adopt_interface(&path, i)) {
+            Some(text) => Some(text),
+            None => read_text(&path),
+        };
         match app.home.ask_or_leave("config", HOME_WAIT, read, land) {
             Some(Some(text)) => {
                 app.wanted = settings::read(&text);
@@ -621,16 +631,22 @@ fn first_login(home: &Worker, state: PathBuf) -> Login {
 pub fn main(args: Vec<OsString>) {
     reprisebus::journal::init_logger(reprisebus::journal::PROGRAM_FILTER);
     let home = home();
-    let login = match args.iter().any(|a| a == "--first-login") {
+    let first = args.iter().any(|a| a == "--first-login");
+    let login = match first {
         true => first_login(&home.0, repriseconf::state_path()),
         false => Login::Show,
+    };
+    // A first login whose flag is read past the wait opens on the file's interface.
+    let login_look = match (first, &login) {
+        (true, Login::Show) => settings::login_interface(),
+        _ => None,
     };
     let waiting = match login {
         Login::Show => None,
         Login::Skip => return,
         Login::Waiting(flag) => Some(flag),
     };
-    let mut app = WelcomeApp::new(repriseconf::config_path(), home);
+    let mut app = WelcomeApp::new(repriseconf::config_path(), home, login_look);
     app.login = waiting;
     app.find_entries(settings::entry);
     repriseapp::run(Box::new(app)).unwrap_or_else(|e| e.exit());
@@ -639,7 +655,6 @@ pub fn main(args: Vec<OsString>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use reprisekit::interface::Interface;
     use std::sync::mpsc::Receiver;
 
     fn test_ctx(text_size: u32) -> Ctx {
@@ -670,10 +685,28 @@ mod tests {
     }
 
     #[test]
+    fn a_first_login_opens_on_login_tomls_interface_and_writes_it() {
+        let config = scratch("login-look").join("config.toml");
+        let mut app = WelcomeApp::new(config.clone(), home(), Some(Interface::Glass));
+        let ctx = test_ctx(100);
+        assert_eq!(app.welcome(&ctx).picks.interface, Interface::Glass);
+        let text = std::fs::read_to_string(&config).unwrap();
+        assert_eq!(settings::read(&text).interface, Interface::Glass, "{text}");
+
+        std::fs::write(&config, "[appearance]\ninterface = \"blue\"\n").unwrap();
+        let mut app = WelcomeApp::new(config.clone(), home(), Some(Interface::Glass));
+        assert_eq!(
+            app.welcome(&ctx).picks.interface,
+            Interface::Blue,
+            "a named one stays"
+        );
+    }
+
+    #[test]
     fn a_pick_lands_in_the_config_file_and_keeps_its_comments() {
         let config = scratch("pick").join("config.toml");
         std::fs::write(&config, "# mine\nterminal = \"foot\"\n").unwrap();
-        let mut app = WelcomeApp::new(config.clone(), home());
+        let mut app = WelcomeApp::new(config.clone(), home(), None);
         let ctx = test_ctx(100);
         app.welcome(&ctx).picks.interface = Interface::Glass;
         app.picked(&ctx);
@@ -694,7 +727,7 @@ mod tests {
         )
         .unwrap();
         repriseapp::set_session_dark(false);
-        let mut app = WelcomeApp::new(config, home());
+        let mut app = WelcomeApp::new(config, home(), None);
         let ctx = test_ctx(100);
         let sample_dark = |w: &Welcome| match &w.wizard.form.item("sample").unwrap().control {
             reprisekit::controls::form::Control::Sample { theme, .. } => theme.colors.is_dark(),
@@ -713,7 +746,7 @@ mod tests {
     fn the_session_turning_dark_after_a_pick_keeps_the_focus_on_the_picked_radio() {
         let config = scratch("dark-focus").join("config.toml");
         repriseapp::set_session_dark(false);
-        let mut app = WelcomeApp::new(config, home());
+        let mut app = WelcomeApp::new(config, home(), None);
         let ctx = test_ctx(100);
         let w = app.welcome(&ctx);
         w.go(welcome::Page::Look, &ctx.text, &ctx.forms());
@@ -730,7 +763,7 @@ mod tests {
         let blocker = dir.join("reprise");
         std::fs::write(&blocker, "").unwrap();
         let config = blocker.join("config.toml");
-        let mut app = WelcomeApp::new(config.clone(), home());
+        let mut app = WelcomeApp::new(config.clone(), home(), None);
         let ctx = test_ctx(100);
         app.welcome(&ctx).picks.interface = Interface::Glass;
         app.picked(&ctx);
@@ -749,7 +782,7 @@ mod tests {
     #[test]
     fn a_pick_after_settings_wrote_the_file_keeps_what_settings_wrote() {
         let config = scratch("settings-between").join("config.toml");
-        let mut app = WelcomeApp::new(config.clone(), home());
+        let mut app = WelcomeApp::new(config.clone(), home(), None);
         let ctx = test_ctx(100);
         app.welcome(&ctx).picks.interface = Interface::Glass;
         app.picked(&ctx);
@@ -766,8 +799,8 @@ mod tests {
     fn two_welcomes_on_one_file_keep_each_others_picks() {
         let config = scratch("two").join("config.toml");
         let (mut a, mut b) = (
-            WelcomeApp::new(config.clone(), home()),
-            WelcomeApp::new(config.clone(), home()),
+            WelcomeApp::new(config.clone(), home(), None),
+            WelcomeApp::new(config.clone(), home(), None),
         );
         let ctx = test_ctx(100);
         a.welcome(&ctx).picks.interface = Interface::Glass;
@@ -781,7 +814,7 @@ mod tests {
 
     #[test]
     fn the_window_follows_the_text_size() {
-        let mut app = WelcomeApp::new(scratch("size").join("config.toml"), home());
+        let mut app = WelcomeApp::new(scratch("size").join("config.toml"), home(), None);
         let mut ctx = test_ctx(100);
         ctx.size = ctx.forms().text.size(welcome::CLIENT);
         let reply = app.event(repriseapp::MAIN, Event::Resized, &mut ctx);
@@ -802,7 +835,7 @@ mod tests {
     fn a_client_the_work_area_holds_short_keeps_next_and_skip_inside_it() {
         use reprisekit::controls::wizard;
         for look in [Interface::Classic, Interface::Glass] {
-            let mut app = WelcomeApp::new(scratch("short").join("config.toml"), home());
+            let mut app = WelcomeApp::new(scratch("short").join("config.toml"), home(), None);
             let mut ctx = test_ctx(200);
             ctx.theme = reprisekit::interfaces::theme_for(look);
             let full = ctx.forms().text.size(welcome::CLIENT);
@@ -886,7 +919,7 @@ mod tests {
         let state = dir.join("state.toml");
         repriseconf::welcome::set(&state, set).unwrap();
         let (home, woke) = signalled();
-        let mut app = WelcomeApp::new(dir.join("config.toml"), home);
+        let mut app = WelcomeApp::new(dir.join("config.toml"), home, None);
         let go = stop(&app.home);
         let Login::Waiting(flag) = first_login(&app.home, state.clone()) else {
             panic!("the read is held past the wait");
@@ -927,7 +960,7 @@ mod tests {
         std::fs::write(&config, "[appearance]\ninterface = \"glass\"\n").unwrap();
         let (home, woke) = signalled();
         let go = stop(&home.0);
-        let mut app = WelcomeApp::new(config, home);
+        let mut app = WelcomeApp::new(config, home, None);
         let ctx = test_ctx(100);
         assert_eq!(app.welcome(&ctx).picks.interface, Interface::Classic);
         go.send(()).unwrap();
@@ -944,7 +977,7 @@ mod tests {
         std::fs::write(&config, file).unwrap();
         let (home, woke) = signalled();
         let go = stop(&home.0);
-        let mut app = WelcomeApp::new(config.clone(), home);
+        let mut app = WelcomeApp::new(config.clone(), home, None);
         let ctx = test_ctx(100);
         app.welcome(&ctx).picks.dark = true;
         app.picked(&ctx);
@@ -969,7 +1002,7 @@ mod tests {
     fn a_pick_past_the_wait_stays_on_the_pages_and_is_written_once_home_answers() {
         let config = scratch("late-pick").join("config.toml");
         let (home, woke) = signalled();
-        let mut app = WelcomeApp::new(config.clone(), home);
+        let mut app = WelcomeApp::new(config.clone(), home, None);
         let go = stop(&app.home);
         let ctx = test_ctx(100);
         app.welcome(&ctx).picks.interface = Interface::Glass;
@@ -992,7 +1025,7 @@ mod tests {
     fn a_pick_undoing_one_still_being_written_is_written_after_it() {
         let config = scratch("undo-pick").join("config.toml");
         let (home, woke) = signalled();
-        let mut app = WelcomeApp::new(config.clone(), home);
+        let mut app = WelcomeApp::new(config.clone(), home, None);
         let ctx = test_ctx(100);
         let (go, gate) = std::sync::mpsc::channel();
         app.pick_gate = Some(gate);
@@ -1017,7 +1050,7 @@ mod tests {
     fn a_slow_writes_answer_after_a_newer_one_is_dropped() {
         let config = scratch("slow-pick").join("config.toml");
         let (home, woke) = signalled();
-        let mut app = WelcomeApp::new(config.clone(), home);
+        let mut app = WelcomeApp::new(config.clone(), home, None);
         let ctx = test_ctx(100);
         while woke.try_recv().is_ok() {}
         let (go, gate) = std::sync::mpsc::channel();
@@ -1043,7 +1076,7 @@ mod tests {
         let blocker = dir.join("reprise");
         std::fs::write(&blocker, "").unwrap();
         let (home, woke) = signalled();
-        let mut app = WelcomeApp::new(blocker.join("config.toml"), home);
+        let mut app = WelcomeApp::new(blocker.join("config.toml"), home, None);
         let mut ctx = test_ctx(100);
         let (go, gate) = std::sync::mpsc::channel();
         app.pick_gate = Some(gate);
@@ -1070,7 +1103,7 @@ mod tests {
         .unwrap();
         repriseapp::set_session_dark(false);
         let (home, woke) = signalled();
-        let mut app = WelcomeApp::new(config, home);
+        let mut app = WelcomeApp::new(config, home, None);
         let ctx = test_ctx(100);
         let (go, gate) = std::sync::mpsc::channel();
         app.pick_gate = Some(gate);
@@ -1096,7 +1129,7 @@ mod tests {
         )
         .unwrap();
         repriseapp::set_session_dark(false);
-        let mut app = WelcomeApp::new(config.clone(), home());
+        let mut app = WelcomeApp::new(config.clone(), home(), None);
         let ctx = test_ctx(100);
         repriseapp::set_session_dark(true);
         assert!(app.welcome(&ctx).picks.dark, "the turn ticks Dark");
@@ -1110,7 +1143,7 @@ mod tests {
     #[test]
     fn a_close_while_the_entries_are_out_hides_welcome_and_ends_once_they_land() {
         let (home, woke) = signalled();
-        let mut app = WelcomeApp::new(scratch("close").join("config.toml"), home);
+        let mut app = WelcomeApp::new(scratch("close").join("config.toml"), home, None);
         let go = stop(&app.home);
         app.find_entries(settings_entry);
         let mut ctx = test_ctx(100);
@@ -1124,7 +1157,7 @@ mod tests {
     #[test]
     fn a_link_starts_nothing_until_the_entries_land_and_one_without_an_entry_goes() {
         let (home, woke) = signalled();
-        let mut app = WelcomeApp::new(scratch("entries").join("config.toml"), home);
+        let mut app = WelcomeApp::new(scratch("entries").join("config.toml"), home, None);
         let go = stop(&app.home);
         app.find_entries(settings_entry);
         let ids = |app: &WelcomeApp| app.shown_links().iter().map(|l| l.id).collect::<Vec<_>>();

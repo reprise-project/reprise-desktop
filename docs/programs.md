@@ -190,7 +190,7 @@ Double-click the clock for calendar, clock, time zone and NTP settings. The cale
 
 ## Welcome
 
-Runs on first login (`Start > Programs > Accessories > Welcome`) to pick interface, light/dark mode, text size and review active `[[keybinds]]`.
+Runs on first login (`Start > Programs > Accessories > Welcome`) to pick interface, light/dark mode, text size and review active `[[keybinds]]`. At a first login whose `config.toml` names no interface, the interface `[login] interface` in `/etc/reprise/login.toml` names, when it is set, is the first pick and is written at once, so the session takes it too.
 
 ## Import from Another Desktop
 
