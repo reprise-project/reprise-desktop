@@ -64,21 +64,20 @@ fn point(doc: &mut DocumentMut, image: &str, on: &Screens) -> Result<(), String>
         check_outputs(doc)?;
         let outputs = outputs_mut(doc);
         let mut emptied = Vec::new();
-        for t in outputs.iter_mut() {
-            let Some(name) = t.get("name").and_then(Item::as_str).map(str::to_owned) else {
+        for (i, t) in outputs.iter_mut().enumerate() {
+            let Some(name) = t.get("name").and_then(Item::as_str) else {
                 continue;
             };
-            if names.contains(&name)
+            if names.iter().any(|n| n == name)
                 && t.remove("wallpaper").is_some()
                 && t.iter().all(|(k, _)| k == "name")
             {
-                emptied.push(name);
+                emptied.push(i);
             }
         }
-        outputs.retain(|t| {
-            let name = t.get("name").and_then(Item::as_str);
-            !name.is_some_and(|n| emptied.iter().any(|e| e == n))
-        });
+        for i in emptied.into_iter().rev() {
+            outputs.remove(i);
+        }
     }
     Ok(())
 }
@@ -173,6 +172,16 @@ mod tests {
         assert_eq!(
             text,
             "[wallpaper]\nimage = \"/p/cat.png\"\n\n# the dock\n[[outputs]]\nname = \"DP-2\"\n\n[[outputs]]\nname = \"HDMI-A-1\"\nwallpaper = \"/tv.png\"\n"
+        );
+    }
+
+    #[test]
+    fn all_screens_drop_only_the_emptied_entry_of_two_with_one_name() {
+        let before = "[wallpaper]\nimage = \"/old.png\"\n\n[[outputs]]\nname = \"DP-1\"\nwallpaper = \"/a.png\"\n\n[[outputs]]\nname = \"DP-1\"\nscale = 2\n";
+        let text = pointed(before, &Screens::All(vec!["DP-1".into()]));
+        assert_eq!(
+            text,
+            "[wallpaper]\nimage = \"/p/cat.png\"\n\n[[outputs]]\nname = \"DP-1\"\nscale = 2\n"
         );
     }
 }
