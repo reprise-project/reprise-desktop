@@ -624,6 +624,7 @@ fn build_at(s: &Settings, scale: i32) -> crate::style::Style {
         panel: PanelSpec {
             shadow: preview::GRID.shadow,
             corner: preview::GRID.corner,
+            glyph_ink: (s.style == Style::Onyx).then_some(onyxshell::COMMAND_GLYPH_INK),
         },
         lift: [
             tint::lift(s, tint::Surface::Active),

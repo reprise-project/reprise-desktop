@@ -110,14 +110,23 @@ pub fn lock_key(key: LockKey, on: bool) -> Osd {
 /// [`draw`] for [`lock_key`] with its [`lockkey`](crate::art::lockkey) icon.
 pub fn draw_lock_key(theme: &Theme, text: &TextRenderer, key: LockKey, on: bool) -> Canvas {
     let icon = crate::art::lockkey::draw(key, on, theme.paint().s);
-    draw(theme, text, &lock_key(key, on), Some(&icon))
+    panel_with(theme, text, &lock_key(key, on), Some(&icon))
 }
 
 /// The panel for `osd` with `icon` (32 px at the theme's scale). Under a look
 /// with glass it is a piece of glass with its shadow (the canvas reaches
 /// [`panel::margin`] past the panel), the title white and the meter's level
-/// written as a percentage at the title line's right.
+/// written as a percentage at the title line's right. The grey of a grey `icon` takes the panel's
+/// [`glyph_ink`](crate::style::PanelSpec::glyph_ink); a colourful one is drawn as it is.
 pub fn draw(theme: &Theme, text: &TextRenderer, osd: &Osd, icon: Option<&Canvas>) -> Canvas {
+    let ink = panel::glass(theme).and_then(|(_, spec)| spec.glyph_ink);
+    let inked = icon
+        .zip(ink)
+        .and_then(|(i, ink)| crate::icon::inked_greys(i, ink));
+    panel_with(theme, text, osd, inked.as_ref().or(icon))
+}
+
+fn panel_with(theme: &Theme, text: &TextRenderer, osd: &Osd, icon: Option<&Canvas>) -> Canvas {
     let p = &theme.paint();
     let (cs, s) = (p.cs, p.s);
     let px = theme.fonts.size_px;
@@ -581,6 +590,51 @@ mod tests {
         assert!(g > r + 80 && g > b + 80, "green: {:?}", [r, g, b]);
         let [r, g, b] = rgb(at(&draw_one("Muted", meter(false)), bx, by));
         assert!(r == g && g == b, "grey: {:?}", [r, g, b]);
+    }
+
+    #[test]
+    fn under_onyx_a_grey_icon_turns_light_its_red_stays_and_a_colourful_one_is_kept() {
+        use crate::interface::Interface;
+        let onyx = crate::glass::Settings {
+            style: crate::glass::Style::Onyx,
+            ..crate::glass::Settings::default()
+        };
+        let text = TextRenderer::load(&FontConfig::default());
+        let osd = Osd {
+            title: "Muted".into(),
+            meter: Some(Meter::new(0.5, false)),
+            device: None,
+        };
+        let (grey, red) = (Color::rgb(0x40, 0x40, 0x40), Color::rgb(0xE0, 0x20, 0x20));
+        let mut icon = Canvas::new(ICON as u32, ICON as u32);
+        icon.fill_rect(Rect::new(0, 0, ICON, ICON), grey);
+        icon.fill_rect(Rect::new(0, 0, 8, 8), red);
+        let icon_of = |theme: &crate::theme::Theme, icon: &Canvas, x: i32, y: i32| {
+            let c = draw(theme, &text, &osd, Some(icon));
+            let (m, r) = (panel::margin(theme), layout(TextUnits::ONE, false).icon);
+            c.get(m.left + r.x + x, m.top + r.y + y) | 0xFF00_0000
+        };
+        let icon_px = |theme: &crate::theme::Theme, x: i32, y: i32| icon_of(theme, &icon, x, y);
+        let theme =
+            crate::interfaces::theme_with(Interface::Glass, Default::default(), false, &onyx);
+        let ink = panel::glass(&theme).and_then(|(_, p)| p.glyph_ink).unwrap();
+        assert!(ink.luminance() > 0.8, "a light ink");
+        assert_eq!(icon_px(&theme, 20, 20), ink.argb() | 0xFF00_0000);
+        assert_eq!(icon_px(&theme, 2, 2), red.argb() | 0xFF00_0000);
+        let glass = crate::interfaces::theme_for(Interface::Glass);
+        assert_eq!(
+            icon_px(&glass, 20, 20),
+            grey.argb() | 0xFF00_0000,
+            "Glass keeps it"
+        );
+        let blue = Color::rgb(0x30, 0x60, 0xC0);
+        let mut colourful = icon.clone();
+        colourful.fill_rect(Rect::new(0, 16, ICON, 16), blue);
+        assert_eq!(
+            icon_of(&theme, &colourful, 20, 4),
+            grey.argb() | 0xFF00_0000,
+            "a colourful icon is drawn as it is"
+        );
     }
 
     #[test]

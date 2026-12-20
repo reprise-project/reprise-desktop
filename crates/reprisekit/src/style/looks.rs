@@ -22,6 +22,8 @@ pub struct GlassSpec {
 pub struct PanelSpec {
     pub shadow: Insets,
     pub corner: &'static [i32],
+    /// The colour the grey of an icon on the panel takes; None keeps the icon's own.
+    pub glyph_ink: Option<Color>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
