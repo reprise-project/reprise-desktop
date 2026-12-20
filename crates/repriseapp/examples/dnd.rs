@@ -126,6 +126,7 @@ impl App for Demo {
                         image: self.image(ctx),
                         grab: (24, 24),
                         staged: None,
+                        moves_only: false,
                     })
                 }
                 _ => Reply::none(),

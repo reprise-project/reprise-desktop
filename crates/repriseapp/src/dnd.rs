@@ -12,7 +12,8 @@
 //! A sandboxed program's drag that offers a portal key has its files read
 //! through the portal in place of its URI list, which names paths inside
 //! the sandbox. Its URI list is taken only for documents the portal lends
-//! it ([`held_drop`]), and its files are only ever copied.
+//! it ([`held_drop`]), and its files are only ever copied. A drag of
+//! Recycle Bin items offers [`BIN_FILES`] alone, read as a URI list.
 
 use crate::URI_LIST;
 use reprisekit::raster::Canvas;
@@ -23,8 +24,8 @@ use wayland_client::protocol::wl_data_device_manager::DndAction;
 /// `FILE_MIMES` is what a drag of files offers after the portal key;
 /// `TEXT_UTF8` is also the text mime a drop prefers.
 pub use reprisefs::dropdata::{
-    Dropped as Uri, FILE_MIMES, FILE_TRANSFER, HOST_FILES, MOZ_URL, SANDBOXED, STAGED, TEXT_UTF8,
-    encode_files,
+    BIN_FILES, Dropped as Uri, FILE_MIMES, FILE_TRANSFER, HOST_FILES, MOZ_URL, SANDBOXED, STAGED,
+    TEXT_UTF8, encode_files,
 };
 
 /// What a drag of files offers, best first: the portal key and the mark
@@ -187,8 +188,8 @@ impl Offered {
 /// The mime a drop of `kind` receives from an offer of `mimes`, if any.
 pub fn mime_for(mimes: &[String], kind: DropKind) -> Option<&'static str> {
     let want: &[&'static str] = match kind {
-        DropKind::Files => &[URI_LIST],
-        DropKind::Uris => &[MOZ_URL, URI_LIST],
+        DropKind::Files => &[URI_LIST, BIN_FILES],
+        DropKind::Uris => &[MOZ_URL, URI_LIST, BIN_FILES],
         DropKind::Text => &TEXT_MIMES,
     };
     want.iter().copied().find(|w| mimes.iter().any(|m| m == w))
@@ -207,7 +208,7 @@ pub fn peek_mime(mimes: &[String], portal: bool) -> Option<&'static str> {
     } else if has(mimes, STAGED) {
         Some(STAGED)
     } else {
-        has(mimes, URI_LIST).then_some(URI_LIST)
+        mime_for(mimes, DropKind::Files)
     }
 }
 
@@ -222,11 +223,10 @@ pub fn drop_mime(
     files: bool,
     portal: bool,
 ) -> Option<&'static str> {
-    let mime = if kind == DropKind::Uris && files && has(mimes, URI_LIST) {
-        Some(URI_LIST)
-    } else {
-        mime_for(mimes, kind)
-    };
+    let listed = (kind == DropKind::Uris && files)
+        .then(|| mime_for(mimes, DropKind::Files))
+        .flatten();
+    let mime = listed.or_else(|| mime_for(mimes, kind));
     let portal = kind != DropKind::Text && portal;
     match mime {
         Some(URI_LIST) | None if portal => Some(FILE_TRANSFER),
@@ -311,6 +311,8 @@ pub struct DragOut {
     /// Set when the files are written after the drag starts: the drag offers only Copy, no
     /// portal key and [`reprisefs::dropdata::STAGED`].
     pub staged: Option<Staged>,
+    /// Recycle Bin items: the drag offers only Move, and only as [`BIN_FILES`].
+    pub moves_only: bool,
 }
 
 /// Files a drag names before they are written. Each request for them, before the drop or at it
@@ -601,6 +603,23 @@ mod tests {
         let m = mimes(&[STAGED, URI_LIST, TEXT_UTF8]);
         assert_eq!(peek_mime(&m, false), Some(STAGED));
         assert_eq!(drop_mime(&m, DropKind::Uris, true, false), Some(URI_LIST));
+    }
+
+    #[test]
+    fn a_bin_drag_is_read_as_its_own_list_and_never_as_text() {
+        let m = mimes(&[BIN_FILES]);
+        let offered = Offered::from_mimes(&m);
+        assert!(offered.files && !offered.text);
+        assert_eq!(peek_mime(&m, false), Some(BIN_FILES));
+        for kind in [DropKind::Files, DropKind::Uris] {
+            assert_eq!(drop_mime(&m, kind, true, false), Some(BIN_FILES));
+        }
+        let paths = [PathBuf::from("/h/Trash/files/a")];
+        let bytes = encode_files(&paths, BIN_FILES).unwrap();
+        assert_eq!(
+            decode_drop(&bytes, DropKind::Files, BIN_FILES),
+            Dropped::Files(paths.to_vec())
+        );
     }
 
     #[test]

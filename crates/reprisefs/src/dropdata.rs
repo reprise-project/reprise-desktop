@@ -32,6 +32,9 @@ pub const TASK_BUTTON_POINT: (i32, i32) = (-1, -1);
 /// folder: read as this, its URI list comes at once, while its [`URI_LIST`] waits until the files
 /// are there. A Reprise target reads such a drop for up to [`STAGED_WAIT`].
 pub const STAGED: &str = "application/x-reprise-staged";
+/// A drag of Recycle Bin items: their `files/` paths as a URI list, offered alone and as a move
+/// only, so no program but Reprise, whose move restores them, takes them as a plain rename.
+pub const BIN_FILES: &str = "application/x-reprise-bin-files";
 /// How long a Reprise target waits for the files of a [`STAGED`] drag.
 pub const STAGED_WAIT: std::time::Duration = std::time::Duration::from_secs(300);
 
@@ -43,8 +46,9 @@ pub const FILE_MIMES: [&str; 3] = [URI_LIST, GNOME_FILES, TEXT_UTF8];
 
 /// The types a target reads files or links from, never text, and the marker that says whether
 /// it moves them: what [`SANDBOXED`] holds to the sandbox rules.
-pub const FILE_TYPES: [&str; 6] = [
+pub const FILE_TYPES: [&str; 7] = [
     URI_LIST,
+    BIN_FILES,
     GNOME_FILES,
     MOZ_URL,
     FILE_TRANSFER,
@@ -271,8 +275,10 @@ pub fn pick_mime<S: AsRef<str>>(offered: &[S]) -> Option<&'static str> {
         Some(MOZ_URL)
     } else if through_portal(offered) {
         Some(FILE_TRANSFER)
+    } else if has(URI_LIST) {
+        Some(URI_LIST)
     } else {
-        has(URI_LIST).then_some(URI_LIST)
+        has(BIN_FILES).then_some(BIN_FILES)
     }
 }
 
@@ -317,7 +323,7 @@ pub fn encode_files(paths: &[PathBuf], mime: &str) -> Option<Vec<u8>> {
             .map(|p| format!("file://{}", crate::trash::percent_encode(p)))
     };
     match mime {
-        URI_LIST => Some(uris().map(|u| u + "\r\n").collect::<String>().into_bytes()),
+        URI_LIST | BIN_FILES => Some(uris().map(|u| u + "\r\n").collect::<String>().into_bytes()),
         GNOME_FILES => Some(
             std::iter::once("copy".to_string())
                 .chain(uris())
@@ -618,6 +624,16 @@ mod tests {
             None
         );
         assert!(is_link_mime(MOZ_URL) && !is_link_mime(URI_LIST));
+    }
+
+    #[test]
+    fn a_bin_drag_is_read_as_its_own_uri_list() {
+        assert_eq!(pick_mime(&[BIN_FILES, "text/plain"]), Some(BIN_FILES));
+        let paths = [PathBuf::from("/h/.local/share/Trash/files/a b")];
+        let bytes = encode_files(&paths, BIN_FILES).unwrap();
+        assert_eq!(bytes, encode_files(&paths, URI_LIST).unwrap());
+        assert_eq!(decode(BIN_FILES, &bytes), [Dropped::File(paths[0].clone())]);
+        assert!(names_files(&[BIN_FILES]), "held to the sandbox rules");
     }
 
     #[test]

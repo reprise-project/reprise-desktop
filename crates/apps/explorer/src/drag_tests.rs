@@ -1409,18 +1409,17 @@ fn a_right_click_in_a_read_only_place_opens_the_menu_past_a_stale_drag() {
     assert!(ex.drag.is_none(), "the stale drag is gone");
 }
 
-/// A place that takes no writes (Computer's drives, the bin's contents) has nothing to drag.
+/// Computer's drives take no writes and have nothing to drag.
 #[test]
 fn a_press_in_a_read_only_place_arms_nothing() {
     let mut ctx = test_ctx();
-    for place in [Place::Computer, Place::RecycleBin] {
-        let mut ex = crate::tests::test_explorer(place.clone(), &mut ctx);
-        ex.sv.mode = Mode::Icons;
+    let mut ex = crate::tests::test_explorer(Place::Computer, &mut ctx);
+    ex.sv.mode = Mode::Icons;
+    assert!(!ex.items.is_empty(), "Computer lists something");
 
-        ex.arm_drag(0, BTN_LEFT, 10, 10);
+    ex.arm_drag(0, BTN_LEFT, 10, 10);
 
-        assert!(ex.drag.is_none(), "{place:?} armed a drag");
-    }
+    assert!(ex.drag.is_none(), "Computer armed a drag");
     // The same call in a folder arms one, so the guard stopped it above, not an empty listing.
     let (_dir, mut ex) = explorer(&mut ctx);
     ex.arm_drag(index_of(&ex, "a.txt"), BTN_LEFT, 10, 10);
@@ -1433,7 +1432,6 @@ fn a_press_in_a_read_only_place_arms_nothing() {
 #[test]
 fn a_press_that_arms_no_drag_applies_its_click_at_once() {
     let places = [
-        Place::RecycleBin,
         Place::Computer,
         Place::network(),
         Place::Device {
@@ -2917,4 +2915,25 @@ fn files_dropped_on_the_trees_recycle_bin_get_deletes_question() {
         other => panic!("no confirm box: {:?}", other.is_some()),
     }
     assert!(file.exists(), "nothing goes before the answer");
+}
+
+/// The bin's own items dragged back onto its node in the tree are refused: the node stays dark
+/// and the drop asks nothing.
+#[test]
+fn bin_items_dropped_on_the_trees_recycle_bin_are_refused() {
+    let _guard = reprisebus::mutex::lock(&crate::tests::TRASH_ENV);
+    let mut ctx = test_ctx();
+    let (_dir, mut ex) = explorer(&mut ctx);
+    ex.build_tree(&mut ctx);
+    let (at, _) = tree_point(&mut ex, &ctx, &Place::RecycleBin);
+    let bin = reprisefs::trash::Bins::system().expect("a bin").home;
+    let entry = bin.join("files/a.txt");
+
+    ex.drag_enter(at.0, at.1, FILES, false, &ctx);
+    let r = ex.drag_files(vec![entry.clone()], &ctx);
+    assert_eq!(r.drag_accept, Some(None), "the bin takes none of its own");
+    assert_eq!(ex.tree.drop_hilight, None);
+
+    drop_at(&mut ex, &mut ctx, at, vec![entry], DragAction::Move);
+    assert!(ex.dialog().is_none(), "no delete question");
 }

@@ -105,14 +105,19 @@ fn allows(allowed: WlDndAction, action: DndAction) -> bool {
 /// with no modifier the natural op decides at the drop. A link becomes a link
 /// file, a copy. The Recycle Bin only moves (Ctrl or Alt refuses), Quick
 /// Launch only copies (Shift refuses); neither takes a link. A zip takes a
-/// copy of files whatever is held, and no link.
+/// copy of files whatever is held, and no link. The Recycle Bin refuses its
+/// own items (`dropdata::BIN_FILES`), which are in it already.
 pub fn answer(
-    links: bool,
+    mime: &str,
     spot: Spot,
     left: bool,
     (ctrl, shift, alt): (bool, bool, bool),
     allowed: WlDndAction,
 ) -> Option<Answer> {
+    let links = dropdata::is_link_mime(mime);
+    if mime == dropdata::BIN_FILES && spot == Spot::Trash {
+        return None;
+    }
     let first = |wanted: &[DndAction]| wanted.iter().copied().find(|a| allows(allowed, *a));
     let forced = if left {
         reprisefs::ops::modifier_op(ctrl, shift, alt)
@@ -465,7 +470,7 @@ impl State {
         let left = self.drag_button() == Some(BTN_LEFT);
         let answer = mime.and_then(|mime| {
             answer(
-                dropdata::is_link_mime(mime),
+                mime,
                 Spot::of(&target),
                 left,
                 (
@@ -786,6 +791,7 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use dropdata::{BIN_FILES, MOZ_URL, URI_LIST};
 
     const ALL: WlDndAction = WlDndAction::Copy
         .union(WlDndAction::Move)
@@ -827,7 +833,7 @@ mod tests {
 
     #[test]
     fn modifiers_pick_what_a_drop_on_the_desktop_does() {
-        let left = |mods| plan(answer(false, Spot::Place, true, mods, ALL));
+        let left = |mods| plan(answer(URI_LIST, Spot::Place, true, mods, ALL));
         assert_eq!(left(NO_MODS), Some((MOVE, Plan::Put(None))));
         assert_eq!(
             left((true, false, false)),
@@ -850,13 +856,16 @@ mod tests {
             (false, NO_MODS),
         ] {
             assert_eq!(
-                plan(answer(false, Spot::Zip, left, mods, ALL)),
+                plan(answer(URI_LIST, Spot::Zip, left, mods, ALL)),
                 Some((COPY, Plan::Put(Some(DropOp::Copy)))),
                 "left {left}, {mods:?}"
             );
         }
-        assert_eq!(plan(answer(false, Spot::Zip, true, NO_MODS, W_MOVE)), None);
-        assert_eq!(plan(answer(true, Spot::Zip, true, NO_MODS, ALL)), None);
+        assert_eq!(
+            plan(answer(URI_LIST, Spot::Zip, true, NO_MODS, W_MOVE)),
+            None
+        );
+        assert_eq!(plan(answer(MOZ_URL, Spot::Zip, true, NO_MODS, ALL)), None);
         assert_eq!(Spot::of(&DropTarget::Zip("/d/a.zip".into())), Spot::Zip);
     }
 
@@ -880,12 +889,12 @@ mod tests {
     fn the_right_button_asks_with_the_natural_default() {
         for mods in [NO_MODS, (true, false, false), (false, false, true)] {
             assert_eq!(
-                plan(answer(false, Spot::Place, false, mods, ALL)),
+                plan(answer(URI_LIST, Spot::Place, false, mods, ALL)),
                 Some((ASK, Plan::Ask(None)))
             );
         }
         assert_eq!(
-            plan(answer(false, Spot::Place, false, NO_MODS, W_COPY)),
+            plan(answer(URI_LIST, Spot::Place, false, NO_MODS, W_COPY)),
             Some((COPY, Plan::Ask(None)))
         );
     }
@@ -893,16 +902,16 @@ mod tests {
     #[test]
     fn a_drop_the_source_does_not_allow_is_refused() {
         assert_eq!(
-            answer(false, Spot::Place, true, (false, true, false), W_COPY),
+            answer(URI_LIST, Spot::Place, true, (false, true, false), W_COPY),
             None
         );
         assert_eq!(
-            answer(false, Spot::Place, true, (true, false, false), W_MOVE),
+            answer(URI_LIST, Spot::Place, true, (true, false, false), W_MOVE),
             None
         );
-        assert_eq!(answer(false, Spot::Place, true, NO_MODS, W_NONE), None);
+        assert_eq!(answer(URI_LIST, Spot::Place, true, NO_MODS, W_NONE), None);
         assert_eq!(
-            plan(answer(false, Spot::Place, true, NO_MODS, W_COPY)),
+            plan(answer(URI_LIST, Spot::Place, true, NO_MODS, W_COPY)),
             Some((COPY, Plan::Put(None)))
         );
     }
@@ -915,16 +924,16 @@ mod tests {
             (false, NO_MODS),
         ] {
             assert_eq!(
-                plan(answer(true, Spot::Place, left, mods, ALL)),
+                plan(answer(MOZ_URL, Spot::Place, left, mods, ALL)),
                 Some((COPY, Plan::Link))
             );
         }
-        assert_eq!(answer(true, Spot::Place, true, NO_MODS, W_ASK), None);
+        assert_eq!(answer(MOZ_URL, Spot::Place, true, NO_MODS, W_ASK), None);
     }
 
     #[test]
     fn the_recycle_bin_only_moves_and_quick_launch_only_copies() {
-        let at = |spot, left, mods, allowed| plan(answer(false, spot, left, mods, allowed));
+        let at = |spot, left, mods, allowed| plan(answer(URI_LIST, spot, left, mods, allowed));
         let trash = Some((MOVE, Plan::Put(Some(DropOp::Move))));
         assert_eq!(at(Spot::Trash, true, NO_MODS, ALL), trash);
         assert_eq!(at(Spot::Trash, false, NO_MODS, ALL), trash);
@@ -937,8 +946,19 @@ mod tests {
         assert_eq!(at(Spot::Quick, true, (false, false, true), ALL), quick);
         assert_eq!(at(Spot::Quick, true, (false, true, false), ALL), None);
         assert_eq!(at(Spot::Quick, true, NO_MODS, W_MOVE), None);
-        assert_eq!(answer(true, Spot::Trash, true, NO_MODS, ALL), None);
-        assert_eq!(answer(true, Spot::Quick, true, NO_MODS, ALL), None);
+        assert_eq!(answer(MOZ_URL, Spot::Trash, true, NO_MODS, ALL), None);
+        assert_eq!(answer(MOZ_URL, Spot::Quick, true, NO_MODS, ALL), None);
+    }
+
+    #[test]
+    fn the_recycle_bin_refuses_its_own_items_and_a_folder_takes_them_as_a_move() {
+        assert_eq!(answer(BIN_FILES, Spot::Trash, true, NO_MODS, W_MOVE), None);
+        assert_eq!(answer(BIN_FILES, Spot::Trash, false, NO_MODS, W_MOVE), None);
+        assert_eq!(
+            plan(answer(BIN_FILES, Spot::Place, true, NO_MODS, W_MOVE)),
+            Some((MOVE, Plan::Put(None)))
+        );
+        assert_eq!(answer(BIN_FILES, Spot::Quick, true, NO_MODS, W_MOVE), None);
     }
 
     #[test]
@@ -1058,7 +1078,7 @@ mod tests {
         assert_eq!(portal, W_COPY | W_ASK);
         assert_eq!(read_as(ALL, Some(dropdata::URI_LIST), false), ALL);
         assert_eq!(
-            plan(answer(false, Spot::Place, true, NO_MODS, portal)),
+            plan(answer(URI_LIST, Spot::Place, true, NO_MODS, portal)),
             Some((COPY, Plan::Put(None)))
         );
         assert_eq!(
@@ -1066,10 +1086,10 @@ mod tests {
             Settle::Put(DropOp::Copy)
         );
         assert_eq!(
-            answer(false, Spot::Place, true, (false, true, false), portal),
+            answer(URI_LIST, Spot::Place, true, (false, true, false), portal),
             None
         );
-        assert_eq!(answer(false, Spot::Trash, true, NO_MODS, portal), None);
+        assert_eq!(answer(URI_LIST, Spot::Trash, true, NO_MODS, portal), None);
         assert!(!menu_rows(portal).moves);
     }
 
@@ -1079,14 +1099,14 @@ mod tests {
         let shift = (false, true, false);
         let only_move = read_as(W_MOVE, uris, true);
         assert_eq!(
-            answer(false, Spot::Place, true, NO_MODS, only_move),
+            answer(URI_LIST, Spot::Place, true, NO_MODS, only_move),
             None,
             "a source allowing only a move"
         );
         let allowed = read_as(W_COPY | W_MOVE, uris, true);
         assert_eq!(allowed, W_COPY);
-        assert_eq!(answer(false, Spot::Place, true, shift, allowed), None);
-        assert_eq!(answer(false, Spot::Trash, true, NO_MODS, allowed), None);
+        assert_eq!(answer(URI_LIST, Spot::Place, true, shift, allowed), None);
+        assert_eq!(answer(URI_LIST, Spot::Trash, true, NO_MODS, allowed), None);
         assert_eq!(
             settle(Plan::Put(None), true, allowed),
             Settle::Put(DropOp::Copy)
@@ -1117,9 +1137,15 @@ mod tests {
     #[test]
     fn the_cursor_names_what_the_drop_does() {
         let cursor = |links, left, mods| {
-            answer(links, Spot::Place, left, mods, ALL)
-                .unwrap()
-                .cursor()[0]
+            answer(
+                if links { MOZ_URL } else { URI_LIST },
+                Spot::Place,
+                left,
+                mods,
+                ALL,
+            )
+            .unwrap()
+            .cursor()[0]
         };
         assert_eq!(cursor(false, true, NO_MODS), "dnd-move");
         assert_eq!(cursor(false, true, (true, false, false)), "dnd-copy");

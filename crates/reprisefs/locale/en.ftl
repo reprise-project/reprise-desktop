@@ -424,6 +424,7 @@ template-not-a-file = the template is not a file
 trash-no-bin = it is on a drive without a Recycle Bin
 trash-removes-immediately = its drive removes files immediately when deleted
 trash-too-big = it is too big for the Recycle Bin
+trash-in-bin = it is in the Recycle Bin already
 drive-bin-not-sticky = the drive's shared Recycle Bin is not sticky
 drive-bin-not-yours = the drive's Recycle Bin is not yours
 drive-bin-not-a-folder = the drive's Recycle Bin is a link or a file
