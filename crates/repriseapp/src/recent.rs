@@ -81,9 +81,12 @@ impl Recent {
     }
 
     /// Wake the program's loop with each read from now on, read, and read again whenever the
-    /// session's file changes.
+    /// session's file changes. Nothing without a file.
     pub fn start(&mut self, waker: Waker) {
         let _ = self.waker.set(waker);
+        if self.xbel.is_none() {
+            return;
+        }
         let wake = self.waker.clone();
         let watch = Watch::new(move || {
             if let Some(w) = wake.get() {
