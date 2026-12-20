@@ -84,6 +84,15 @@ pub fn set_default(c: &Client, name: &str) -> Result<()> {
     server
 }
 
+/// [`Error::NeedsHelper`] when this account can never change printers: cupsd's admin limit covers
+/// CUPS-Get-Devices as it does Delete, and one that includes no backend searches nothing.
+pub fn may_change(c: &Client) -> Result<()> {
+    let req = Request::new(CUPS_GET_DEVICES)
+        .op_attr("timeout", Value::Int(1))
+        .add(OPERATION, "include-schemes", vec![Value::name("none")]);
+    c.admin(c.call("/admin/", req).map(drop), Vec::new)
+}
+
 pub fn delete(c: &Client, name: &str) -> Result<()> {
     c.admin(printer_op(c, CUPS_DELETE_PRINTER, name), || {
         vec![Call::PrinterDelete(name.into())]

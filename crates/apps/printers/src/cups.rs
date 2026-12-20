@@ -84,6 +84,16 @@ impl Error {
     }
 }
 
+/// [`Error::NeedsHelper`], with what an administrator would change in the log: the box only
+/// says to ask one.
+fn needs_helper() -> Error {
+    log::warn!(
+        "cupsd refused an admin operation and cups-pk-helper is not installed: only the \
+         SystemGroup of /etc/cups/cups-files.conf may change printers"
+    );
+    Error::NeedsHelper
+}
+
 impl From<http::Error> for Error {
     fn from(e: http::Error) -> Error {
         match e {
@@ -125,7 +135,7 @@ impl Client {
             Err(Error::Denied) if self.helper.installed() => {
                 pkhelper::run(self.helper.as_ref(), &calls())
             }
-            Err(Error::Denied) => Err(Error::NeedsHelper),
+            Err(Error::Denied) => Err(needs_helper()),
             r => r,
         }
     }
