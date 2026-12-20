@@ -392,6 +392,13 @@ pub fn close_inherited_fds(keep: &[i32]) {
     };
 }
 
+/// The state letter of a `/proc/<pid>/stat` line ('S' asleep, 'R' running, ...).
+pub fn proc_state(stat: &str) -> Option<char> {
+    // The state follows the command name, which may hold spaces and parentheses.
+    let (_, rest) = stat.rsplit_once(") ")?;
+    rest.chars().next()
+}
+
 /// How long [`Harness::until`] waits: a built-in wallpaper drawn on a thread or a few child
 /// processes can take tens of seconds on a loaded machine.
 pub const CEILING: Duration = Duration::from_secs(30);

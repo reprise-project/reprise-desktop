@@ -144,7 +144,7 @@ mod tests {
     fn a_printer_is_listed_while_silent_services_still_resolve() {
         use reprisebus::avahi::fake::{Announced, Daemon};
         use reprisebus::testbus;
-        use std::time::{Duration, Instant};
+        use std::time::Instant;
         let Some(bus) = testbus::bus() else {
             return;
         };
@@ -164,7 +164,7 @@ mod tests {
             (avahi, testbus::connect(&bus.1).await)
         });
         let began = Instant::now();
-        let end = began + Duration::from_secs(10);
+        let end = began + testbus::REPLY / 2;
         let (tx, posted) = std::sync::mpsc::channel();
         let conn = me.clone();
         std::thread::spawn(move || {
@@ -181,7 +181,8 @@ mod tests {
         .any(|d| d.iter().any(|d| d.info == "Lab"));
         assert!(
             listed,
-            "Lab is posted within 10 s of the browse, 50 silent services before it: {:?}",
+            "Lab is posted within {:?} of the browse, 50 silent services before it: {:?}",
+            testbus::REPLY / 2,
             began.elapsed()
         );
         let _ = zbus::block_on(me.close());

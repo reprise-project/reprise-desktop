@@ -2103,6 +2103,21 @@ mod tests {
     }
 
     #[test]
+    fn a_take_facing_a_held_run_file_gives_up_after_its_patience() {
+        let (t, a, _) = two_windows();
+        assert_eq!(a.take_patience, TAKE_PATIENCE);
+        a.push(copied("/x"));
+        let _run = hold(&t.path().join("reprise-undo.run"), None).unwrap();
+        let start = Instant::now();
+        assert!(a.take().is_none(), "no Undo while another holds the run");
+        let waited = start.elapsed();
+        assert!(
+            (TAKE_PATIENCE..Duration::from_secs(5)).contains(&waited),
+            "the take waits {TAKE_PATIENCE:?} and returns, not {waited:?}"
+        );
+    }
+
+    #[test]
     fn a_clear_the_lock_keeps_out_holds_undo_off_from_the_moment_a_running_undo_ends() {
         let (t, a, b) = two_windows();
         a.push(copied("/x"));
