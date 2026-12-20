@@ -952,7 +952,7 @@ pub fn remote_desktop(
             "quality_sharp",
             QUALITY_VALUE,
         ],
-        &tr!("pages-system-picture-quality-2"),
+        Some(&tr!("pages-system-picture-quality-2")),
         174 + dy,
         27,
         (&left, &right),

@@ -314,6 +314,53 @@ fn every_control_on_every_page_has_a_name() {
 }
 
 #[test]
+fn text_and_keys_hangs_each_control_in_its_group_and_names_sliders_by_caption() {
+    use reprisekit::access::accesskit::Role;
+    let (mut a, mut ctx) = (app("text-keys-groups"), test_ctx());
+    ctx.size = a.sheet.size;
+    a.open_page(Page::TextKeys, None);
+    let mut tree = reprisekit::access::Tree::window("Settings", ctx.size);
+    a.describe(MAIN, &mut tree, &ctx);
+    let shown = |text: String| reprisekit::text::split_mnemonic(&text).0;
+    let children = |group: &str, role: Role| -> Vec<String> {
+        let g = tree
+            .find(Role::Group, group)
+            .unwrap_or_else(|| panic!("{group}"));
+        (tree.get(g).unwrap().children().iter())
+            .filter_map(|&c| tree.get(c))
+            .filter(|n| n.role() == role)
+            .filter_map(|n| tree.name_of(n))
+            .collect()
+    };
+    for (group, check, caption) in [
+        (
+            tr!("pages-input-stickykeys"),
+            tr!("pages-input-use-stickykeys"),
+            None,
+        ),
+        (
+            tr!("pages-input-slowkeys"),
+            tr!("pages-input-use-slowkeys"),
+            Some(tr!("pages-input-keys-must-be-held-down-for")),
+        ),
+        (
+            tr!("pages-input-bouncekeys"),
+            tr!("pages-input-use-bouncekeys"),
+            Some(tr!("pages-input-ignore-a-key-pressed-again-within")),
+        ),
+    ] {
+        let check = shown(check);
+        assert!(
+            children(&group, Role::CheckBox).contains(&check),
+            "{check} in {group}"
+        );
+        if let Some(caption) = caption {
+            assert_eq!(children(&group, Role::Slider), [shown(caption)], "{group}");
+        }
+    }
+}
+
+#[test]
 fn the_shortcut_list_hangs_in_its_group_box_under_its_title() {
     use reprisekit::access::accesskit::Role;
     let (mut a, mut ctx) = (app("shortcut-group"), test_ctx());
