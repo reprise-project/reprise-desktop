@@ -205,6 +205,7 @@ fn rescan(state: &mut State) {
 /// A scan's `apps` landed: show them, and start the session restore that waited for them.
 pub(crate) fn indexed(state: &mut State, apps: Vec<reprisefs::apps::AppEntry>) {
     state.app_index = apps;
+    state.bar_shared.pin_apps.clear();
     crate::sessionend::apps_indexed(state);
     crate::tray::send_apps(state);
     state.session.owe();
@@ -328,5 +329,22 @@ mod tests {
             watch.drain(),
             "the directory is watched once the sync lands"
         );
+    }
+
+    #[test]
+    fn a_new_app_index_resolves_the_pinned_actions_again() {
+        let mut h = crate::harness::Harness::new();
+        let resolved = std::cell::Cell::new(0);
+        let draw = |state: &mut State| {
+            (state.bar_shared.pin_apps).of([Some("foot")].into_iter(), |c| {
+                resolved.set(resolved.get() + 1);
+                reprisefs::apps::AppId::new(c)
+            });
+        };
+        draw(&mut h.state);
+        draw(&mut h.state);
+        indexed(&mut h.state, Vec::new());
+        draw(&mut h.state);
+        assert_eq!(resolved.get(), 2);
     }
 }

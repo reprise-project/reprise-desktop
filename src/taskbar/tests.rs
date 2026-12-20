@@ -560,6 +560,30 @@ fn a_pinned_action_takes_the_windows_of_the_program_it_starts() {
     assert_eq!(action_pin_for(&runs, "", None), None);
 }
 
+#[test]
+fn pinned_actions_resolve_their_programs_again_only_for_new_commands_or_a_cleared_index() {
+    let resolved = std::cell::Cell::new(0);
+    let resolve = |c: &str| {
+        resolved.set(resolved.get() + 1);
+        reprisefs::apps::AppId::new(c)
+    };
+    let mut cache = PinApps::default();
+    let pins = [None, Some("foot")];
+    let foot = vec![None, reprisefs::apps::AppId::new("foot")];
+    assert_eq!(cache.of(pins.into_iter(), resolve), foot);
+    assert_eq!(cache.of(pins.into_iter(), resolve), foot);
+    assert_eq!(resolved.replace(0), 1, "a second draw resolves nothing");
+    let kitty = [None, Some("kitty")];
+    assert_eq!(
+        cache.of(kitty.into_iter(), resolve),
+        [None, reprisefs::apps::AppId::new("kitty")]
+    );
+    assert_eq!(resolved.replace(0), 1, "a new terminal resolves");
+    cache.clear();
+    cache.of(kitty.into_iter(), resolve);
+    assert_eq!(resolved.get(), 1, "a new app index resolves");
+}
+
 fn ends(n: usize) -> Vec<Place> {
     (0..n).map(|i| Place::end(i as u64)).collect()
 }

@@ -64,6 +64,7 @@ pub struct BarShared {
         i32,
         Arc<reprisekit::icon::TrayIcon>,
     )>,
+    pub(crate) pin_apps: crate::taskbar::PinApps,
 }
 
 impl BarShared {
@@ -84,6 +85,7 @@ impl BarShared {
             held: 0,
             owed: false,
             builtin_icons: Vec::new(),
+            pin_apps: Default::default(),
         };
         shared.take_saved(p);
         shared
