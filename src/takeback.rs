@@ -62,8 +62,9 @@ pub trait World {
 }
 
 /// Takes the bus names back unless the session `env` gives way to runs or `manager` (the user
-/// manager's display) still accepts; the variables and target too when `manager` is `holder`'s,
-/// or is this nested run's own and its parent is gone.
+/// manager's display) still accepts; the variables and target too when `manager` is among
+/// `holder` (the displays of other Reprise sessions seen), or is this nested run's own and its
+/// parent is gone.
 pub fn take_back(
     env: &SessionEnv,
     manager: Option<&str>,
@@ -140,9 +141,11 @@ pub fn take_back(
 }
 
 enum Msg {
-    /// logind removed a session or changed hands, or the session given way to exited.
+    /// logind removed a session or changed hands.
     Ended,
-    /// Another Reprise compositor of the user took or holds the tray's name.
+    /// The holder [`Holders::add`] numbered exited.
+    Exited(u64),
+    /// Another Reprise compositor of the user took a view name, or took or holds the tray's name.
     Holder {
         pidfd: OwnedFd,
         holder: Holder,
@@ -150,12 +153,72 @@ enum Msg {
     Done(Outcome),
 }
 
-/// Another Reprise compositor of the user that holds the tray's name.
+/// Another Reprise compositor of the user seen on the bus ([`owners`]).
 #[derive(Clone, Debug, Default)]
 struct Holder {
     displays: Vec<String>,
     /// Its logind session; None for a run outside every session.
     session: Option<String>,
+}
+
+/// Every [`Holder`] seen, oldest first, each kept until a take-back that started after it exited
+/// did more than stay: the session that last held the user manager may be any of them, and one
+/// that just exited may still count as running.
+#[derive(Default)]
+struct Holders {
+    next: u64,
+    seen: Vec<(u64, Holder, Life)>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Life {
+    Runs,
+    Exited,
+    /// Exited before the take-back in flight started.
+    Handled,
+}
+
+impl Holders {
+    fn add(&mut self, holder: Holder) -> u64 {
+        self.next += 1;
+        self.seen.push((self.next, holder, Life::Runs));
+        self.next
+    }
+
+    fn exited(&mut self, id: u64) {
+        if let Some((_, _, life)) = self.seen.iter_mut().find(|(i, ..)| *i == id) {
+            *life = Life::Exited;
+        }
+    }
+
+    /// The holders a take-back starting now reads.
+    fn start(&mut self) -> Vec<Holder> {
+        for (_, _, life) in &mut self.seen {
+            if *life == Life::Exited {
+                *life = Life::Handled;
+            }
+        }
+        self.seen.iter().map(|(_, h, _)| h.clone()).collect()
+    }
+
+    /// The take-back in flight ended with `outcome`.
+    fn done(&mut self, outcome: Outcome) {
+        if outcome != Outcome::Stays {
+            self.seen.retain(|(_, _, life)| *life != Life::Handled);
+        }
+    }
+}
+
+/// Every display `holders` hold.
+fn displays(holders: &[Holder]) -> Vec<String> {
+    holders.iter().flat_map(|h| h.displays.clone()).collect()
+}
+
+/// The session of the newest of `holders` on `manager`, else of the newest one.
+fn given_way(holders: &[Holder], manager: Option<&str>) -> Option<String> {
+    let on = |h: &&Holder| h.displays.iter().any(|d| Some(d.as_str()) == manager);
+    let newest = holders.iter().rev();
+    (newest.clone().find(on).or(newest.clone().next())).and_then(|h| h.session.clone())
 }
 
 /// The worker in flight, which [`finish`] waits for.
@@ -180,22 +243,26 @@ pub fn setup(state: &mut State) -> Begun {
     let ours = tx.clone();
     // The begin counts as the first worker.
     let (mut running, mut again) = (true, false);
-    let mut holder = Holder::default();
+    let mut holders = Holders::default();
     let inserted = state.handle.insert_source(rx, move |event, _, state| {
         let channel::Event::Msg(msg) = event else {
             return;
         };
         match msg {
+            Msg::Exited(id) => {
+                holders.exited(id);
+                let _ = ours.send(Msg::Ended);
+            }
             Msg::Ended if running => again = true,
-            Msg::Ended => running = start(state, &ours, &holder),
-            Msg::Holder { pidfd, holder: h } => {
-                let displays = &h.displays;
-                log::info!("takeback: another Reprise session holds the tray on {displays:?}");
-                holder = h;
+            Msg::Ended => running = start(state, &ours, &mut holders),
+            Msg::Holder { pidfd, holder } => {
+                let displays = &holder.displays;
+                log::info!("takeback: another Reprise session runs on {displays:?}");
+                let id = holders.add(holder);
                 let ended = ours.clone();
                 let exit = Generic::new(pidfd, Interest::READ, Mode::Level);
                 let watched = state.handle.insert_source(exit, move |_, _, _| {
-                    let _ = ended.send(Msg::Ended);
+                    let _ = ended.send(Msg::Exited(id));
                     Ok(PostAction::Remove)
                 });
                 if let Err(e) = watched {
@@ -204,7 +271,8 @@ pub fn setup(state: &mut State) -> Begun {
             }
             Msg::Done(outcome) => {
                 took(state, outcome);
-                running = std::mem::take(&mut again) && start(state, &ours, &holder);
+                holders.done(outcome);
+                running = std::mem::take(&mut again) && start(state, &ours, &mut holders);
             }
         }
     });
@@ -293,7 +361,7 @@ impl World for Live {
 }
 
 /// Whether the worker thread started.
-fn start(state: &State, done: &Sender<Msg>, holder: &Holder) -> bool {
+fn start(state: &State, done: &Sender<Msg>, holders: &mut Holders) -> bool {
     let env = state.env.clone();
     let mut world = Live {
         theme: crate::tray::settings::Appearance::live(state)
@@ -301,15 +369,18 @@ fn start(state: &State, done: &Sender<Msg>, holder: &Holder) -> bool {
             .to_string(),
         tray: state.tray.as_ref().map(|t| t.commands.clone()),
         session_id: env.session_id.clone(),
-        given_way: holder.session.clone(),
+        given_way: None,
     };
-    let holder = holder.displays.clone();
+    let holders = holders.start();
     let done = done.clone();
     let worker = std::thread::Builder::new()
         .name("takeback".into())
         .spawn(move || {
             let outcome = match manager_display() {
-                Ok(manager) => take_back(&env, manager.as_deref(), &holder, &mut world),
+                Ok(manager) => {
+                    world.given_way = given_way(&holders, manager.as_deref());
+                    take_back(&env, manager.as_deref(), &displays(&holders), &mut world)
+                }
                 Err(e) => {
                     log::warn!("takeback: the user manager's environment: {e}");
                     Outcome::Stays
@@ -412,7 +483,7 @@ fn took(state: &mut State, outcome: Outcome) {
 }
 
 /// Sends [`Msg::Ended`] for each session logind removes (once more up front if `defers`), and
-/// [`Msg::Holder`] for each other Reprise session's compositor holding the tray's name.
+/// [`Msg::Holder`] for each other Reprise session's compositor that [`owners`] names.
 async fn watch(ended: Sender<Msg>, defers: bool) {
     use crate::power::{LOGIN1_MANAGER, LOGIN1_NAME, LOGIN1_PATH, signal_rule};
     use futures_util::stream::{BoxStream, SelectAll, StreamExt};
@@ -433,7 +504,7 @@ async fn watch(ended: Sender<Msg>, defers: bool) {
     match &session {
         Ok(conn) => match holders(conn).await {
             Ok(h) => wakes.push(h),
-            Err(e) => log::info!("takeback: the tray's owner: {e}"),
+            Err(e) => log::info!("takeback: the other sessions' names: {e}"),
         },
         Err(e) => log::info!("takeback: no session bus ({e}); no holder is watched"),
     }
@@ -447,24 +518,14 @@ async fn watch(ended: Sender<Msg>, defers: bool) {
     }
 }
 
-/// [`Msg::Holder`] for the tray name's owner now and each one after.
+/// [`Msg::Holder`] for each of [`owners`] that is another Reprise session's compositor.
 async fn holders(
     conn: &zbus::Connection,
 ) -> zbus::Result<futures_util::stream::BoxStream<'static, Msg>> {
     use futures_util::stream::StreamExt;
     let dbus = zbus::fdo::DBusProxy::new(conn).await?;
-    let name = reprisebus::tray::NAME;
-    let changes = (dbus
-        .receive_name_owner_changed_with_args(&[(0, name)])
-        .await?)
-        .filter_map(|s| async move { Some(s.args().ok()?.new_owner().as_ref()?.to_string()) });
-    let now = dbus
-        .get_name_owner(zbus::names::BusName::try_from(name)?)
-        .await
-        .ok()
-        .map(|o| o.to_string());
-    let owners = futures_util::stream::iter(now).chain(changes);
-    Ok(owners
+    Ok(owners(conn, &dbus)
+        .await?
         .filter_map(move |owner| {
             let dbus = dbus.clone();
             async move {
@@ -478,6 +539,48 @@ async fn holders(
             }
         })
         .boxed())
+}
+
+/// The owners of the tray's name and of each session's view name now, then each new owner of one:
+/// a text login keeps the tray's name, so a login manager's session started after it holds only
+/// its view name.
+async fn owners(
+    conn: &zbus::Connection,
+    dbus: &zbus::fdo::DBusProxy<'_>,
+) -> zbus::Result<futures_util::stream::BoxStream<'static, String>> {
+    use futures_util::stream::StreamExt;
+    let name = reprisebus::tray::NAME;
+    let tray = dbus
+        .receive_name_owner_changed_with_args(&[(0, name)])
+        .await?;
+    let rule = zbus::MatchRule::builder()
+        .msg_type(zbus::message::Type::Signal)
+        .sender("org.freedesktop.DBus")
+        .interface("org.freedesktop.DBus")
+        .member("NameOwnerChanged")
+        .arg0ns(reprisebus::view::NAMESPACE)
+        .build()?;
+    let views = (zbus::MessageStream::for_match_rule(rule, conn, None).await?).filter_map(|m| {
+        std::future::ready(m.ok().and_then(zbus::fdo::NameOwnerChanged::from_message))
+    });
+    let changes = futures_util::stream::select(tray, views)
+        .filter_map(|s| async move { Some(s.args().ok()?.new_owner().as_ref()?.to_string()) });
+    // After both subscriptions, so an owner that comes meanwhile is still seen.
+    let views = format!("{}.", reprisebus::view::NAMESPACE);
+    let listed = (dbus.list_names().await?)
+        .into_iter()
+        .map(|n| n.to_string());
+    let names = std::iter::once(name.to_string()).chain(listed.filter(|n| n.starts_with(&views)));
+    let mut now = Vec::new();
+    for n in names {
+        let Ok(n) = zbus::names::BusName::try_from(n.as_str()) else {
+            continue;
+        };
+        if let Ok(owner) = dbus.get_name_owner(n).await {
+            now.push(owner.to_string());
+        }
+    }
+    Ok(futures_util::stream::iter(now).chain(changes).boxed())
 }
 
 /// The pid and a pidfd of the process behind connection `name`: the bus's `ProcessFD`, else (an
@@ -501,7 +604,7 @@ async fn owner_process(
     ))
 }
 
-/// The tray's holder when `p` is this compositor's program in another of the user's sessions, or
+/// A [`Holder`] when `p` is this compositor's program in another of the user's sessions, or
 /// outside every session ([`crate::spawn::unscoped_reprise`]); `own` is this compositor.
 fn holder_from(p: &crate::spawn::Proc, own: &crate::spawn::Own) -> Option<Holder> {
     let session = match reprisebus::logind::session_of_cgroup(&p.cgroup) {
@@ -987,6 +1090,101 @@ mod tests {
             ..holder("session-5.scope")
         };
         assert_eq!(of(renamed), None, "another program");
+    }
+
+    #[test]
+    fn sessions_holding_only_a_view_name_are_followed_from_before_and_after_the_watch_starts() {
+        use futures_util::stream::StreamExt;
+        let Some(bus) = reprisebus::testbus::bus() else {
+            return;
+        };
+        zbus::block_on(async {
+            let connect = || reprisebus::testbus::connect(&bus.1);
+            let tray = reprisebus::tray::NAME;
+            let keeping = connect().await;
+            let kept = zbus::fdo::RequestNameFlags::DO_NOT_QUEUE;
+            keeping.request_name_with_flags(tray, kept).await.unwrap();
+            let earlier = connect().await;
+            let held = reprisebus::view::name("6").unwrap();
+            earlier.request_name(held.as_str()).await.unwrap();
+            let watching = connect().await;
+            let dbus = zbus::fdo::DBusProxy::new(&watching).await.unwrap();
+            let mut owners = owners(&watching, &dbus).await.unwrap();
+            let next = async |owners: &mut futures_util::stream::BoxStream<'static, String>| {
+                let late = async {
+                    async_io::Timer::after(reprisebus::testbus::CEILING).await;
+                    None
+                };
+                futures_lite::future::or(owners.next(), late).await
+            };
+            let unique = |c: &zbus::Connection| c.unique_name().map(|n| n.to_string());
+            assert_eq!(next(&mut owners).await, unique(&keeping), "{tray}'s owner");
+            assert_eq!(next(&mut owners).await, unique(&earlier), "{held}'s owner");
+            let newer = connect().await;
+            assert!(newer.request_name(tray).await.is_err(), "{tray} is kept");
+            let view = reprisebus::view::name("7").unwrap();
+            newer.request_name(view.as_str()).await.unwrap();
+            assert_eq!(next(&mut owners).await, unique(&newer), "{view}'s owner");
+        });
+    }
+
+    #[test]
+    fn a_text_login_takes_back_from_the_older_of_two_sessions_once_both_ended() {
+        let holder = |display: &str, session: &str| Holder {
+            displays: vec![display.into()],
+            session: Some(session.into()),
+        };
+        let mut holders = Holders::default();
+        let first = holders.add(holder("wayland-2", "5"));
+        let second = holders.add(holder("wayland-3", "6"));
+        holders.exited(second);
+        let seen = holders.start();
+        let mut w = fake(&[true], &[]);
+        let outcome = take_back(&tty(), Some("wayland-3"), &displays(&seen), &mut w);
+        assert_eq!(outcome, Outcome::Stays, "the first session still runs");
+        holders.done(outcome);
+        // The first session took the user manager back before it ended.
+        holders.exited(first);
+        let seen = holders.start();
+        let mut w = fake(&[false], &[]);
+        let outcome = take_back(&tty(), Some("wayland-2"), &displays(&seen), &mut w);
+        assert_eq!(outcome, Outcome::Takes);
+        holders.done(outcome);
+        assert!(holders.start().is_empty(), "both exits handled");
+    }
+
+    #[test]
+    fn a_holder_is_forgotten_only_once_a_take_back_after_its_exit_did_more_than_stay() {
+        let mut holders = Holders::default();
+        let id = holders.add(Holder::default());
+        assert_eq!(holders.start().len(), 1);
+        holders.exited(id);
+        holders.done(Outcome::Names);
+        assert_eq!(holders.start().len(), 1, "it exited during that take-back");
+        holders.done(Outcome::Stays);
+        assert_eq!(
+            holders.start().len(),
+            1,
+            "it may still have counted as running"
+        );
+        holders.done(Outcome::Names);
+        assert!(holders.start().is_empty());
+    }
+
+    #[test]
+    fn the_session_given_way_to_is_the_newest_on_the_managers_display() {
+        let holder = |display: &str, session: &str| Holder {
+            displays: vec![display.into()],
+            session: Some(session.into()),
+        };
+        let seen = [holder("wayland-2", "5"), holder("wayland-3", "6")];
+        assert_eq!(given_way(&seen, Some("wayland-2")).as_deref(), Some("5"));
+        assert_eq!(
+            given_way(&seen, None).as_deref(),
+            Some("6"),
+            "else the newest"
+        );
+        assert_eq!(given_way(&[], None), None);
     }
 
     #[test]

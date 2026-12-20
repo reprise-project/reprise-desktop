@@ -9,6 +9,8 @@ use crate::bounded;
 
 pub const PATH: &str = "/reprise/View";
 pub const INTERFACE: &str = "reprise.View";
+/// The bus name namespace every session's [`name`] is in.
+pub const NAMESPACE: &str = "reprise.view";
 
 /// What the compositor publishes: properties `Viewed` and `Locked`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -27,7 +29,7 @@ impl View {
 /// The session bus name of the compositor serving logind session `session`. None for an id with a
 /// byte other than a letter or digit, which logind never gives.
 pub fn name(session: &str) -> Option<String> {
-    crate::polkit::session_id(session).then(|| format!("reprise.view.session{session}"))
+    crate::polkit::session_id(session).then(|| format!("{NAMESPACE}.session{session}"))
 }
 
 /// The unique name holding view name `name`, when that connection is process `pid`'s, the
