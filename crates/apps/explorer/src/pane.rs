@@ -62,7 +62,7 @@ const PLAY_ALL: &[&str] = &["media-playback-start", "audio-x-generic"];
 /// What a music folder's Music Tasks offer ([`music_tasks`]).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Music {
-    /// The folder holds a song: Play all is live.
+    /// The folder, or one below it, holds a song: Play all is live.
     pub any: bool,
     /// Two or more songs are picked: Play selection shows.
     pub picked: bool,
@@ -580,7 +580,7 @@ impl Explorer {
             return None;
         };
         in_roots(&self.roots.music, dir).then(|| Music {
-            any: self.songs().next().is_some(),
+            any: self.songs().next().is_some() || self.songs_below_here().is_some(),
             picked: self.picked_songs().nth(1).is_some(),
         })
     }

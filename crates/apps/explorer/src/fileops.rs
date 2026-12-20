@@ -564,12 +564,70 @@ impl Explorer {
         self.picked().map(|(_, it)| it).filter(|it| is_song(it))
     }
 
-    /// Play all: the folder's songs, through [`Explorer::play`].
+    /// Play all: the folder's songs, else those in its subfolders, through [`Explorer::play`].
     pub(crate) fn play_all(&mut self, ctx: &mut Ctx) -> Reply {
-        match by_name(self.songs()) {
+        let below = self
+            .songs_below_here()
+            .map(|(mime, paths)| (mime.to_string(), paths.to_vec()));
+        match by_name(self.songs()).or(below) {
             Some((mime, paths)) => self.play(&mime, &paths, ctx),
             None => Reply::none(),
         }
+    }
+
+    /// The first song's type and the songs of [`Explorer::read_songs_below`] while its folder is
+    /// shown.
+    pub(crate) fn songs_below_here(&self) -> Option<(&str, &[PathBuf])> {
+        let below = &self.songs_below;
+        let ((dir, _), (mime, paths)) = (below.walked.as_ref()?, below.found.as_ref()?);
+        (self.place.path().as_ref() == Some(dir)).then_some((mime.as_str(), paths.as_slice()))
+    }
+
+    /// The Music folder shown and its subfolders, when it holds subfolders and no song.
+    fn songs_below_wanted(&self) -> Option<SongsWalk> {
+        let Place::Folder(dir) = &self.place else {
+            return None;
+        };
+        let mut subfolders: Vec<_> = (self.items.iter().filter(|it| it.is_folder()))
+            .map(|it| (it.path.clone(), it.modified))
+            .collect();
+        subfolders.sort();
+        (crate::pane::in_roots(&self.roots.music, dir)
+            && self.songs().next().is_none()
+            && !subfolders.is_empty())
+        .then(|| (dir.clone(), subfolders))
+    }
+
+    /// At each listing: reads the songs below the Music folder shown when it holds subfolders and
+    /// no song, so Play all plays them ([`songs_below`]); the pane and command bar follow once
+    /// they land. A listing with the same subfolders as the last walk's (the folder watch relists
+    /// unasked) keeps that walk; any other drops its songs and stops it.
+    pub(crate) fn read_songs_below(&mut self, ctx: &mut Ctx) {
+        use std::sync::atomic::Ordering::SeqCst;
+        let want = self.songs_below_wanted();
+        let below = &mut self.songs_below;
+        if want.is_some() && want == below.walked {
+            return;
+        }
+        let generation = below.generation.fetch_add(1, SeqCst) + 1;
+        below.found = None;
+        below.walked = want.clone();
+        let Some((dir, _)) = want else {
+            return;
+        };
+        let (globs, now) = (self.globs.clone(), below.generation.clone());
+        self.spawn_read_job(ctx, move || {
+            let found = songs_below(&dir, &globs, &|| now.load(SeqCst) != generation);
+            Box::new(move |ex: &mut Explorer, ctx: &mut Ctx| {
+                if ex.songs_below.generation.load(SeqCst) != generation {
+                    return Reply::none();
+                }
+                ex.songs_below.found = found;
+                ex.pane_key = None;
+                ex.refresh_chrome(ctx);
+                Reply::redraw_all()
+            })
+        });
     }
 
     /// Play selection: the picked songs, through [`Explorer::play`], while Music Tasks offer it.
@@ -583,10 +641,8 @@ impl Explorer {
         }
     }
 
-    /// `paths`, songs in name order, in the first one's default program for `mime`, started once.
-    /// A program that opens one file at a time gets them as a playlist ([`write_playlist`]) when
-    /// it takes playlists, else the first song; one whose command takes no file starts bare, as
-    /// Open starts it. With no program set, the first song's Open With chooser asks for one.
+    /// `paths`, songs in name order, in the first one's default program for `mime`, started once
+    /// ([`play_argvs`]). With no program set, the first song's Open With chooser asks for one.
     fn play(&mut self, mime: &str, paths: &[PathBuf], ctx: &mut Ctx) -> Reply {
         self.app_index.ready();
         let defaults = self.defaults(ctx);
@@ -599,30 +655,12 @@ impl Explorer {
             Ok(plan) => plan,
             Err(refused) => return self.exec_refused(&refused, ctx),
         };
-        let mut argvs = match plan.open_argvs(paths) {
-            argvs if argvs.is_empty() => vec![plan.argv()],
-            argvs => argvs,
-        };
-        let takes_lists = (app.mime_types.iter()).any(|m| PLAYLIST_TYPES.contains(&m.as_str()));
-        if argvs.len() > 1 && !takes_lists {
-            log::info!(
-                "explorer: {} opens one file and no playlist: playing the first song",
-                app.name
-            );
-            argvs.truncate(1);
-        }
-        if argvs.len() > 1 {
+        let argvs = play_argvs(&app, &plan, paths, || {
             let runtime = (std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from))
                 .filter(|d| d.is_absolute())
-                .ok_or_else(|| std::io::Error::other("no XDG_RUNTIME_DIR"));
-            match runtime.and_then(|dir| write_playlist(&dir, paths)) {
-                Ok(list) => argvs = vec![plan.open_argv(&list)],
-                Err(e) => {
-                    log::warn!("explorer: no playlist to play, playing the first song: {e}");
-                    argvs.truncate(1);
-                }
-            }
-        }
+                .ok_or_else(|| std::io::Error::other("no XDG_RUNTIME_DIR"))?;
+            write_playlist(&runtime, paths)
+        });
         self.start_app(argvs, Some(plan.app_id()), plan.dir.clone(), &app.name)
     }
 
@@ -3148,6 +3186,88 @@ fn is_song(it: &reprisefs::listing::Item) -> bool {
     !it.is_dir && (it.mime.as_deref()).is_some_and(reprisefs::media::is_audio)
 }
 
+/// A folder and its subfolders as listed, by path with their modified times.
+type SongsWalk = (PathBuf, Vec<(PathBuf, Option<i64>)>);
+
+/// What Play all plays in a Music folder whose songs are all in its subfolders.
+#[derive(Default)]
+pub(crate) struct SongsBelow {
+    /// What the last walk was started for.
+    walked: Option<SongsWalk>,
+    /// Bumped as each walk starts: an older walk stops at its next folder and its songs are
+    /// dropped.
+    generation: std::sync::Arc<std::sync::atomic::AtomicU64>,
+    /// The last walk's first song type and songs, once it landed with any.
+    found: Option<(String, Vec<PathBuf>)>,
+}
+
+/// How many songs Play all takes from below a folder.
+pub(crate) const SONGS_BELOW: usize = 1000;
+/// How many entries below a folder Play all reads finding them.
+pub(crate) const ENTRIES_BELOW: usize = 20_000;
+
+/// The songs in `dir`'s subfolders, by path with each name in natural order, as `globs` types
+/// their names: the first one's type and their paths, the first [`SONGS_BELOW`] of the first
+/// [`ENTRIES_BELOW`] entries. Hidden entries and links to folders are left out. The walk ends
+/// early once `stop` says so. None without a song.
+pub(crate) fn songs_below(
+    dir: &Path,
+    globs: &reprisefs::apps::MimeDb,
+    stop: &dyn Fn() -> bool,
+) -> Option<(String, Vec<PathBuf>)> {
+    struct Walk<'a> {
+        globs: &'a reprisefs::apps::MimeDb,
+        stop: &'a dyn Fn() -> bool,
+        read: usize,
+        found: Vec<(PathBuf, String)>,
+    }
+    fn walk(w: &mut Walk, dir: &Path) {
+        if (w.stop)() {
+            return;
+        }
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return;
+        };
+        let mut entries: Vec<_> = (entries.flatten())
+            .filter(|e| !e.file_name().as_encoded_bytes().starts_with(b"."))
+            .map(|e| {
+                (
+                    reprisekit::names::natural_key(&e.file_name().to_string_lossy()),
+                    e,
+                )
+            })
+            .collect();
+        entries.sort_by(|a, b| a.0.cmp(&b.0));
+        entries.truncate(ENTRIES_BELOW.saturating_sub(w.read));
+        w.read += entries.len();
+        for (_, e) in entries {
+            if w.found.len() >= SONGS_BELOW {
+                return;
+            }
+            let Ok(kind) = e.file_type() else {
+                continue;
+            };
+            if kind.is_dir() {
+                walk(w, &e.path());
+                continue;
+            }
+            let mime = w.globs.mime_of_name(&e.file_name().to_string_lossy());
+            if let Some(mime) = mime.filter(|m| reprisefs::media::is_audio(m)) {
+                w.found.push((e.path(), mime));
+            }
+        }
+    }
+    let mut w = Walk {
+        globs,
+        stop,
+        read: 0,
+        found: Vec::new(),
+    };
+    walk(&mut w, dir);
+    let mime = w.found.first()?.1.clone();
+    Some((mime, w.found.into_iter().map(|(path, _)| path).collect()))
+}
+
 /// `songs` sorted by name: the first one's type and their paths. None without a song.
 fn by_name<'a>(
     songs: impl Iterator<Item = &'a reprisefs::listing::Item>,
@@ -3156,6 +3276,53 @@ fn by_name<'a>(
     songs.sort_by_cached_key(|it| reprisekit::names::natural_key(&it.name));
     let mime = songs.first()?.mime.clone()?;
     Some((mime, songs.iter().map(|it| it.path.clone()).collect()))
+}
+
+/// The command lines Play starts `app` (planned as `plan`) with on `paths`, songs in name order.
+/// One that opens many files gets them all ([`plays_last_handed`] last first), one that opens one
+/// file at a time gets them as one list written by `list` when it takes playlists, else the first
+/// song, and one whose command takes no file starts bare, as Open starts it.
+pub(crate) fn play_argvs(
+    app: &reprisefs::apps::AppEntry,
+    plan: &reprisefs::apps::LaunchPlan,
+    paths: &[PathBuf],
+    list: impl FnOnce() -> std::io::Result<PathBuf>,
+) -> Vec<Vec<std::ffi::OsString>> {
+    let mut argvs = match plan.open_argvs(paths) {
+        argvs if argvs.is_empty() => return vec![plan.argv()],
+        argvs => argvs,
+    };
+    if argvs.len() == 1 && plays_last_handed(app) {
+        let last_first: Vec<PathBuf> = paths.iter().rev().cloned().collect();
+        return plan.open_argvs(&last_first);
+    }
+    let takes_lists = (app.mime_types.iter()).any(|m| PLAYLIST_TYPES.contains(&m.as_str()));
+    if argvs.len() > 1 && !takes_lists {
+        log::info!(
+            "explorer: {} opens one file and no playlist: playing the first song",
+            app.name
+        );
+        argvs.truncate(1);
+    }
+    if argvs.len() > 1 {
+        match list() {
+            Ok(list) => argvs = vec![plan.open_argv(&list)],
+            Err(e) => {
+                log::warn!("explorer: no playlist to play, playing the first song: {e}");
+                argvs.truncate(1);
+            }
+        }
+    }
+    argvs
+}
+
+/// Rhythmbox, by its desktop id or its program: handed many files it plays the last, so it gets
+/// them last first and starts at the first. After that song it plays on in its own library order,
+/// not the folder's. Handed a playlist it saves it and plays nothing.
+fn plays_last_handed(app: &reprisefs::apps::AppEntry) -> bool {
+    let program = reprisefs::apps::exec_program_and_rest(&app.exec_line).0;
+    app.id.stem() == "org.gnome.Rhythmbox3"
+        || Path::new(&program).file_name() == Some("rhythmbox".as_ref())
 }
 
 /// The types a program declares to take [`write_playlist`]'s list.

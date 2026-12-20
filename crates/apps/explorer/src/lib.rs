@@ -339,6 +339,9 @@ pub struct Explorer {
     pub(crate) spaces: space::Spaces,
     pub(crate) statvfs: space::Statvfs,
     pub(crate) folder_free: space::FolderFree,
+    /// What Play all plays in a Music folder that holds only subfolders
+    /// ([`Explorer::read_songs_below`]).
+    pub(crate) songs_below: fileops::SongsBelow,
     /// A drive scan still being read, with the `/proc/mounts` it was started for.
     pub(crate) scanning: Option<(String, Job<Vec<reprisefs::places::Drive>>)>,
     pub(crate) udisks: Option<reprisefs::udisks::Udisks>,
@@ -1215,6 +1218,7 @@ impl Explorer {
                 reprisefs::places::statvfs_totals
             },
             folder_free: Default::default(),
+            songs_below: Default::default(),
             scanning: None,
             volumes: reprisefs::udisks::Snapshot::default(),
             volume_changes: None,
@@ -2551,6 +2555,7 @@ impl Explorer {
             self.read_space(ctx);
         }
         self.read_folder_free(ctx);
+        self.read_songs_below(ctx);
 
         let icon = chrome::address_icon(
             &mut self.chrome_waits,
