@@ -1184,8 +1184,8 @@ regionselect-shot-for = Screenshot for { $app }: drag an area.
 regionselect-shot = Screenshot: drag an area or click a window. Press { $v } to record instead.
 regionselect-record = Record: drag an area or click a window. Press { $v } for a screenshot instead.
 # The mode tip's second line, under the one above.
-regionselect-keys = Or press { $tab } or the arrow keys to pick a window, or hold { $shift } and press the arrow keys to mark an area, then press { $enter }.
-regionselect-keys-area = Or hold { $shift } and press the arrow keys to mark an area, then press { $enter }.
+regionselect-keys = Or press { $tab } or the arrow keys to pick a window, { $s } to pick a screen, or hold { $shift } and press the arrow keys to mark an area, then press { $enter }.
+regionselect-keys-area = Or press { $s } to pick a screen, or hold { $shift } and press the arrow keys to mark an area, then press { $enter }.
 replacebox-title-file = Confirm File Replace
 replacebox-title-folder = Confirm Folder Replace
 replacebox-keep-both = &Keep both

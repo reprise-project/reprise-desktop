@@ -68,7 +68,7 @@ Screenshots save to the clipboard and optionally `Pictures/Screenshots` as PNG, 
 - `Alt+PrtSc`: focused window
 - `Ctrl+Alt+PrtSc`: focused window content
 - `Shift+PrtSc`, `Super+Shift+S` or Accessories > Screenshot in Start: interactive region or window
-  (by keyboard, `Tab` or the arrows step through the windows and `Shift`+arrows mark an area from the screen's middle, which the arrows then move; `Enter` takes it)
+  (by keyboard, `Tab` or the arrows step through the windows and `Shift`+arrows mark an area from the screen's middle, which the arrows then move; `S` marks the screen, and each `S` after it the next; `Enter` takes it)
 
 Click the saved screenshot notification to open it, or use Edit (Paint) and Show in Folder.
 
