@@ -217,6 +217,7 @@ fn search_groups_the_answer_programs_settings_then_each_found_section_with_count
             ("Advanced".into(), "low disk space".into()),
             ("Mouse".into(), String::new()),
         ],
+        false,
         [
             ("Files", &notes[..]),
             ("Contents", &minutes[..]),
@@ -278,7 +279,7 @@ fn search_groups_the_answer_programs_settings_then_each_found_section_with_count
         [("Advanced", "low disk space"), ("Mouse", "")],
         "a setting says the keyword it was found by"
     );
-    let (groups, kinds) = result_groups(None, &[], &[], found.into_iter(), None);
+    let (groups, kinds) = result_groups(None, &[], &[], false, found.into_iter(), None);
     assert_eq!(
         (groups.len(), kinds),
         (1, vec![ResultKind::Found(1)]),
@@ -288,12 +289,13 @@ fn search_groups_the_answer_programs_settings_then_each_found_section_with_count
         None,
         &[],
         &[("Mouse".into(), String::new())],
+        false,
         std::iter::empty(),
         None,
     );
     assert_eq!((groups.len(), kinds), (1, vec![ResultKind::Settings]));
     assert!(
-        result_groups(None, &[], &[], std::iter::empty(), None)
+        result_groups(None, &[], &[], false, std::iter::empty(), None)
             .0
             .is_empty()
     );
@@ -302,7 +304,7 @@ fn search_groups_the_answer_programs_settings_then_each_found_section_with_count
 #[test]
 fn a_group_shows_at_most_eight_rows_and_counts_them() {
     let names: Vec<String> = (0..12).map(|i| format!("App {i}")).collect();
-    let (groups, _) = result_groups(None, &names, &[], std::iter::empty(), None);
+    let (groups, _) = result_groups(None, &names, &[], false, std::iter::empty(), None);
     assert_eq!(groups[0].title, "Programs (8)");
     assert_eq!(groups[0].rows.len(), 8);
 }
@@ -2991,6 +2993,50 @@ fn see_more_results_hands_explorer_the_query_without_control_characters_and_capp
     );
     let long = "x".repeat(5000);
     assert_eq!(see_more_argv(&long)[3].len(), 1024);
+}
+
+#[test]
+fn a_settings_page_found_by_its_name_goes_above_programs_found_only_by_a_keyword() {
+    let mut config = crate::config::Config::parse("[appearance]\ninterface = \"glass\"\n").unwrap();
+    config.launcher_files = false;
+    let mut h = crate::harness::Harness::with_config(config);
+    h.output("TEST-1", 1024, 768);
+    let mut gammastep = app("Gammastep Indicator", "Utility");
+    gammastep.id = "gammastep-indicator.desktop".parse().unwrap();
+    let files = HashMap::from([(gammastep.id.clone(), entry_file(&["display", "resolution"]))]);
+    (h.state.app_index, h.state.app_files) = (vec![gammastep], files);
+    let first = |h: &mut crate::harness::Harness, query: &str| {
+        h.state.toggle_start(h.state.bars[0].tree);
+        h.state.start_panel_paste(query);
+        let v = h.state.start_panel.as_ref().expect("Start opened");
+        let first = (
+            v.result_kinds.first().copied(),
+            v.result_settings.first().copied(),
+        );
+        h.state.close_start_panel();
+        first
+    };
+    assert_eq!(
+        first(&mut h, "display"),
+        (
+            Some(ResultKind::Settings),
+            Some(Setting::Page(repriseconf::pages::Page::Display))
+        ),
+        "the Display page leads a program with Display only as a keyword"
+    );
+    assert_eq!(
+        first(&mut h, "resolution").0,
+        Some(ResultKind::Programs),
+        "a page found by a keyword stays under the programs"
+    );
+    let mut calibrator = app("Display Calibrator", "Utility");
+    calibrator.id = "calibrator.desktop".parse().unwrap();
+    h.state.app_index.push(calibrator);
+    assert_eq!(
+        first(&mut h, "display").0,
+        Some(ResultKind::Programs),
+        "a program found by its name stays first"
+    );
 }
 
 #[test]

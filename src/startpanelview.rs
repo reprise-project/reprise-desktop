@@ -47,6 +47,8 @@ pub struct StartPanelView {
     /// The answer row's text and what Enter copies, from `search::calc_row`.
     answer: Option<(String, String)>,
     result_settings: Vec<Setting>,
+    /// The settings group goes above the programs ([`crate::search::settings_first`]).
+    settings_first: bool,
     result_kinds: Vec<ResultKind>,
     pub search: FileSearch,
     wheel: reprisekit::pointer::WheelCarry,
@@ -202,6 +204,7 @@ impl State {
             result_apps: Vec::new(),
             answer: None,
             result_settings: Vec::new(),
+            settings_first: false,
             result_kinds: Vec::new(),
             search: self.new_search(),
             wheel: Default::default(),

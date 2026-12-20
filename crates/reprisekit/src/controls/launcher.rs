@@ -6,7 +6,8 @@
 //! answer ("= 14"). Open windows hang under a "Windows" heading, above the app
 //! rows (then headed "Programs") when the host ranks them first, else under them.
 //! Then a greyed "Settings" heading with an etched rule
-//! over the settings rows, and each section of found rows the host fills (files by name,
+//! over the settings rows (above the app rows, then headed "Programs", when the host ranks them
+//! first), and each section of found rows the host fills (files by name,
 //! by contents, a program's results) under its own heading the same way. An app, settings or
 //! found row's detail draws dimmed after its name. Arrows step over headings. A query nothing
 //! matches shows the Start menu search's greyed [`NO_RESULTS`] line, which takes no highlight.
@@ -135,6 +136,7 @@ pub struct Launcher {
     /// The window rows go above the app rows.
     windows_first: bool,
     apps: Vec<FoundRow>,
+    settings_first: bool,
     settings: Vec<FoundRow>,
     found: Vec<Section>,
     /// The top match's tail shown in `edit`.
@@ -204,6 +206,7 @@ impl Launcher {
             windows: Vec::new(),
             windows_first: false,
             apps: Vec::new(),
+            settings_first: false,
             settings: Vec::new(),
             found: Vec::new(),
             inline: Inline::default(),
@@ -247,20 +250,28 @@ impl Launcher {
                 v.extend((0..self.windows.len()).map(|i| Line::Row(Pick::Window(i))));
             }
         };
-        let lead = self.windows_lead();
+        let settings = |v: &mut Vec<Line>| {
+            if !self.settings.is_empty() {
+                v.push(Line::Heading(Group::Settings));
+                v.extend((0..self.settings.len()).map(|i| Line::Row(Pick::Setting(i))));
+            }
+        };
+        let (lead, settings_lead) = (self.windows_lead(), self.settings_lead());
         if lead {
             windows(&mut v);
-            if !self.apps.is_empty() {
-                v.push(Line::Heading(Group::Programs));
-            }
+        }
+        if settings_lead {
+            settings(&mut v);
+        }
+        if (lead || settings_lead) && !self.apps.is_empty() {
+            v.push(Line::Heading(Group::Programs));
         }
         v.extend((0..self.apps.len()).map(|i| Line::Row(Pick::App(i))));
         if !lead {
             windows(&mut v);
         }
-        if !self.settings.is_empty() {
-            v.push(Line::Heading(Group::Settings));
-            v.extend((0..self.settings.len()).map(|i| Line::Row(Pick::Setting(i))));
+        if !settings_lead {
+            settings(&mut v);
         }
         for (s, section) in self.found.iter().enumerate() {
             if !section.rows.is_empty() {
@@ -308,6 +319,10 @@ impl Launcher {
 
     fn windows_lead(&self) -> bool {
         self.windows_first && !self.windows.is_empty()
+    }
+
+    fn settings_lead(&self) -> bool {
+        self.settings_first && !self.settings.is_empty()
     }
 
     pub fn pick(&self, i: usize) -> Option<Pick> {
@@ -396,8 +411,11 @@ impl Launcher {
         self.rebuild(None);
     }
 
-    pub fn set_settings(&mut self, rows: Vec<FoundRow>) {
+    /// The settings rows; `first` puts them above the app rows, where they take the highlight and
+    /// the field is not completed. Call before `set_rows`.
+    pub fn set_settings(&mut self, rows: Vec<FoundRow>, first: bool) {
         self.settings = rows.into_iter().take(MAX_SETTINGS).collect();
+        self.settings_first = first;
         self.rebuild(None);
     }
 
@@ -559,6 +577,7 @@ impl Launcher {
         let completes = self.inline.completing()
             && self.calc.is_none()
             && !self.windows_lead()
+            && !self.settings_lead()
             && !query.is_empty()
             && top.as_deref().is_some_and(|t| {
                 t.to_lowercase().starts_with(&query.to_lowercase()) && t.len() > query.len()
@@ -1569,7 +1588,7 @@ mod tests {
         let mut l = Launcher::new();
         typed(&mut l, "x");
         l.set_calc(rows(&["= 1"]).pop());
-        l.set_settings(settings(&["Display"]));
+        l.set_settings(settings(&["Display"]), false);
         l.set_rows(apps(&["Xa", "Xb"]));
         l.key(Key::Down);
         let selected = l.list.selected;
@@ -1683,7 +1702,7 @@ mod tests {
     fn nothing_found(l: &mut Launcher) {
         l.set_calc(None);
         l.set_windows(Vec::new(), false);
-        l.set_settings(Vec::new());
+        l.set_settings(Vec::new(), false);
         l.set_rows(Vec::new());
         l.set_found(Vec::new());
     }
@@ -2282,7 +2301,10 @@ mod tests {
         let mut l = Launcher::new();
         typed(&mut l, "no");
         let names: Vec<String> = (1..=8).map(|i| format!("Notes {i}")).collect();
-        l.set_settings(settings(&["Notifications", "Network", "Mouse", "Sounds"]));
+        l.set_settings(
+            settings(&["Notifications", "Network", "Mouse", "Sounds"]),
+            false,
+        );
         l.set_rows(apps(&names.iter().map(String::as_str).collect::<Vec<_>>()));
         let names: Vec<String> = (1..=8).map(|i| format!("note{i}.txt")).collect();
         let found: Vec<(&str, &str)> = names.iter().map(|n| (n.as_str(), "~")).collect();
@@ -2536,7 +2558,7 @@ mod tests {
         let mut l = Launcher::new();
         typed(&mut l, "2+3*4");
         l.set_calc(rows(&["= 14"]).pop());
-        l.set_settings(settings(&["Mouse"]));
+        l.set_settings(settings(&["Mouse"]), false);
         l.set_rows(apps(&["2048"]));
         set_files(&mut l, files(&[("2+3*4.txt", "~")]));
         l
@@ -2581,7 +2603,7 @@ mod tests {
         typed(&mut l, "fire");
         l.set_calc(None);
         l.set_windows(rows(&["Mozilla Firefox"]), true);
-        l.set_settings(Vec::new());
+        l.set_settings(Vec::new(), false);
         l.set_rows(apps(&["Firefox"]));
         assert_eq!(
             l.list.items,
@@ -2605,12 +2627,34 @@ mod tests {
     }
 
     #[test]
+    fn settings_ranked_first_lead_under_their_heading_and_programs_get_one() {
+        let mut l = Launcher::new();
+        typed(&mut l, "dis");
+        l.set_calc(None);
+        l.set_windows(Vec::new(), false);
+        l.set_settings(settings(&["Display"]), true);
+        l.set_rows(apps(&["Display Tool"]));
+        assert_eq!(
+            l.list.items,
+            [
+                &settings_heading(),
+                "Display",
+                &programs_heading(),
+                "Display Tool"
+            ]
+        );
+        assert_eq!(l.picked(), Some(Pick::Setting(0)));
+        assert_eq!(l.edit.text(), "dis", "no completion while a setting leads");
+        assert_eq!(l.key(Key::Enter), Event::Launch(Pick::Setting(0)));
+    }
+
+    #[test]
     fn windows_ranked_after_the_programs_hang_under_them_and_the_field_completes() {
         let mut l = Launcher::new();
         typed(&mut l, "te");
         l.set_calc(None);
         l.set_windows(rows(&["notes.txt - Editor"]), false);
-        l.set_settings(settings(&["Keyboard"]));
+        l.set_settings(settings(&["Keyboard"]), false);
         l.set_rows(apps(&["Terminal"]));
         assert_eq!(
             l.list.items,
@@ -2688,7 +2732,7 @@ mod tests {
         let mut l = Launcher::new();
         typed(&mut l, "wifi");
         l.set_calc(None);
-        l.set_settings(settings(&["Network Connections"]));
+        l.set_settings(settings(&["Network Connections"]), false);
         l.set_rows(Vec::new());
         assert_eq!(l.list.items, [&settings_heading(), "Network Connections"]);
         assert_eq!(l.picked(), Some(Pick::Setting(0)));
@@ -2704,7 +2748,7 @@ mod tests {
         l.set_calc(None);
         let mut rows = settings(&["Advanced", "Keyboard"]);
         rows[0].detail = "low disk space".into();
-        l.set_settings(rows);
+        l.set_settings(rows, false);
         l.set_rows(Vec::new());
         assert_eq!(l.list.items, [&settings_heading(), "Advanced", "Keyboard"]);
         assert_eq!(l.list.detail, ["", "low disk space", ""]);
@@ -2715,7 +2759,7 @@ mod tests {
         let mut l = Launcher::new();
         typed(&mut l, "calc");
         l.set_calc(None);
-        l.set_settings(Vec::new());
+        l.set_settings(Vec::new(), false);
         let mut rows = apps(&["Calculator", "Calculator"]);
         rows[0].detail = "Arithmetic".into();
         rows[1].detail = "org.gnome.Calculator".into();
