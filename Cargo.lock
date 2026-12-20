@@ -6066,6 +6066,7 @@ dependencies = [
  "serde_json",
  "sha2 0.11.3",
  "tempfile",
+ "toml",
  "toml_edit",
  "zbus 6.7.0",
  "zeroize",

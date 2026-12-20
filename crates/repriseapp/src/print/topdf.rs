@@ -6,10 +6,10 @@ use super::doc::Laid;
 use super::spool;
 use reprisebus::instance::Handoff;
 use reprisebus::notify::{self, Balloon};
-use reprisefs::filechild::{Filter, Input, Kind, Output, Pattern};
+use reprisefs::filechild::{self, Answer, Filter, Input, Kind, Pattern};
 use reprisekit::controls::printdlg::Range;
 use reprisekit::tr;
-use std::io::{self, BufWriter, Read, Write};
+use std::io::{self, BufWriter};
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -67,9 +67,6 @@ pub fn input(title: &str) -> Input {
 /// Runs the file dialog child on `input`, its window handed `handoff`; the file picked, or None
 /// on a cancel or a child that failed after it started. Blocks until the dialog closes.
 pub fn ask(input: &Input, handoff: &Handoff) -> Result<Option<PathBuf>, Failure> {
-    let Ok(text) = toml::to_string(input).map_err(|e| log::warn!("save as pdf: input: {e}")) else {
-        return Err(Failure::NoDialog);
-    };
     let mut cmd = Command::new("reprise-portal");
     cmd.arg("--file")
         .stdin(Stdio::piped())
@@ -79,25 +76,17 @@ pub fn ask(input: &Input, handoff: &Handoff) -> Result<Option<PathBuf>, Failure>
         log::error!("save as pdf: reprise-portal --file: {e}");
         Failure::NoDialog
     })?;
-    if let Some(mut stdin) = child.stdin.take()
-        && let Err(e) = stdin.write_all(text.as_bytes())
-    {
-        log::warn!("save as pdf: writing the input: {e}");
+    match filechild::exchange(&mut child, input) {
+        Answer::Picked(out) => {
+            Ok((out.paths.into_iter().next())
+                .map(|p| PathBuf::from(std::ffi::OsStr::from_bytes(&p))))
+        }
+        Answer::Cancelled => Ok(None),
+        Answer::Failed(why) => {
+            log::warn!("save as pdf: the Save dialog failed: {why}");
+            Ok(None)
+        }
     }
-    let mut answer = String::new();
-    if let Some(mut out) = child.stdout.take()
-        && let Err(e) = out.read_to_string(&mut answer)
-    {
-        log::warn!("save as pdf: reading the answer: {e}");
-    }
-    match child.wait() {
-        Ok(status) if !status.success() => log::warn!("save as pdf: the Save dialog {status}"),
-        Ok(_) => {}
-        Err(e) => log::warn!("save as pdf: {e}"),
-    }
-    let out: Output = toml::from_str(&answer).unwrap_or_default();
-    let path = out.paths.into_iter().next();
-    Ok(path.map(|p| PathBuf::from(std::ffi::OsStr::from_bytes(&p))))
 }
 
 /// `laid`'s pages in `range` drawn into a PDF at `path`, and the pages (from 0) that came out
