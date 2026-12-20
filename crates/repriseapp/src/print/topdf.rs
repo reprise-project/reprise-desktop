@@ -1,6 +1,6 @@
-//! Save as PDF, the Print dialog's target with no printer: the file dialog child
-//! (`reprise-portal --file`) asks where, the pages are drawn into that file as a job's are, and a
-//! balloon names it with Open and Show in Folder.
+//! Save as PDF, the Print dialog's target with no printer: the file dialog child (`reprise-portal
+//! --file`) asks where, the pages are drawn into that file as a job's are, and a balloon names it
+//! with Open and Show in Folder.
 
 use super::doc::Laid;
 use super::spool;
@@ -90,8 +90,10 @@ pub fn ask(input: &Input, handoff: &Handoff) -> Result<Option<PathBuf>, Failure>
     {
         log::warn!("save as pdf: reading the answer: {e}");
     }
-    if let Err(e) = child.wait() {
-        log::warn!("save as pdf: {e}");
+    match child.wait() {
+        Ok(status) if !status.success() => log::warn!("save as pdf: the Save dialog {status}"),
+        Ok(_) => {}
+        Err(e) => log::warn!("save as pdf: {e}"),
     }
     let out: Output = toml::from_str(&answer).unwrap_or_default();
     let path = out.paths.into_iter().next();
@@ -100,8 +102,12 @@ pub fn ask(input: &Input, handoff: &Handoff) -> Result<Option<PathBuf>, Failure>
 
 /// `laid`'s pages in `range` drawn into a PDF at `path`, and the pages (from 0) that came out
 /// blank. The pages go to a new file beside `path` that replaces it once written whole, so a
-/// failed write leaves a file already at `path` as it was.
+/// failed write leaves a file already at `path` as it was. A replaced file keeps its permissions
+/// where the folder allows them, and a symlink at `path` to an existing file keeps pointing at the
+/// file written.
 pub fn write(laid: &Laid, range: Range, path: &Path) -> io::Result<Vec<u32>> {
+    let resolved = std::fs::canonicalize(path).ok();
+    let path = resolved.as_deref().unwrap_or(path);
     let name = path.file_name().ok_or(io::ErrorKind::InvalidInput)?;
     let dir = path.parent().filter(|d| !d.as_os_str().is_empty());
     let mut partial = std::ffi::OsString::from(".");
@@ -114,8 +120,18 @@ pub fn write(laid: &Laid, range: Range, path: &Path) -> io::Result<Vec<u32>> {
         .open(&partial)?;
     let written = spool::spool(laid, range, BufWriter::new(file)).and_then(|(out, blank)| {
         let file = out.into_inner().map_err(io::IntoInnerError::into_error)?;
+        if let Ok(old) = std::fs::metadata(path)
+            && let Err(e) = file.set_permissions(old.permissions())
+        {
+            log::warn!("save as pdf: keeping the replaced file's permissions: {e}");
+        }
         file.sync_all()?;
         std::fs::rename(&partial, path)?;
+        if let Err(e) =
+            std::fs::File::open(dir.unwrap_or(Path::new("."))).and_then(|d| d.sync_all())
+        {
+            log::warn!("save as pdf: syncing the folder: {e}");
+        }
         Ok(blank)
     });
     if written.is_err() {
@@ -178,14 +194,8 @@ fn run(key: &str, path: &Path, handoff: &Handoff) {
 mod tests {
     use super::*;
 
-    #[test]
-    fn a_failed_write_leaves_the_file_it_would_replace_as_it_was() {
-        use std::os::unix::fs::PermissionsExt;
-        let dir = tempfile::tempdir().unwrap();
-        let target = dir.path().join("report.pdf");
-        std::fs::write(&target, b"old").unwrap();
-        std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o555)).unwrap();
-        let doc = crate::print::Doc::Text {
+    fn text_doc() -> crate::print::Doc {
+        crate::print::Doc::Text {
             font: crate::print::TextFont {
                 family: String::new(),
                 bold: false,
@@ -193,8 +203,17 @@ mod tests {
                 pt: 10,
             },
             lines: vec!["text".into()],
-        };
-        let laid = Laid::new(doc, crate::print::locale_setup(), "report.txt");
+        }
+    }
+
+    #[test]
+    fn a_failed_write_leaves_the_file_it_would_replace_as_it_was() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("report.pdf");
+        std::fs::write(&target, b"old").unwrap();
+        std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o555)).unwrap();
+        let laid = Laid::new(text_doc(), crate::print::locale_setup(), "report.txt");
         assert!(write(&laid, Range::All, &target).is_err());
         std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o755)).unwrap();
         assert_eq!(std::fs::read(&target).unwrap(), b"old");
@@ -203,6 +222,27 @@ mod tests {
             1,
             "nothing left beside it"
         );
+    }
+
+    #[test]
+    fn a_replaced_pdf_keeps_its_permissions_and_the_symlink_to_it() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("report.pdf");
+        let link = dir.path().join("latest.pdf");
+        std::fs::write(&target, b"old").unwrap();
+        std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o600)).unwrap();
+        std::os::unix::fs::symlink("report.pdf", &link).unwrap();
+        let laid = Laid::new(text_doc(), crate::print::locale_setup(), "report.txt");
+        write(&laid, Range::All, &link).expect("the PDF is written");
+        assert!(
+            link.symlink_metadata().unwrap().is_symlink(),
+            "the link stays"
+        );
+        let written = std::fs::read(&target).unwrap();
+        assert!(written.starts_with(b"%PDF"), "the link's file is replaced");
+        let mode = std::fs::metadata(&target).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
     }
 
     #[test]
