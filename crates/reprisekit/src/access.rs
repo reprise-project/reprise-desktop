@@ -364,8 +364,13 @@ impl Published {
         }
         let b = n.bounds()?;
         let list = self.list_of(id).and_then(|l| self.nodes.get(&l)?.bounds());
+        // A row that opens a submenu is published as a menu; a reader's Focus hovers it as a row.
+        let role = match n.role() {
+            Role::Menu if n.has_popup() == Some(accesskit::HasPopup::Menu) => Role::MenuItem,
+            r => r,
+        };
         Some(Target {
-            role: n.role(),
+            role,
             at: self.place(list.map_or(b, |f| in_view(b, f))),
         })
     }
@@ -1421,6 +1426,20 @@ mod tests {
             })
         );
         assert_eq!(p.target(NodeId(9)), None, "a node not published");
+    }
+
+    #[test]
+    fn a_readers_focus_hovers_a_submenu_row_but_not_its_menu() {
+        let mut t = Tree::window("w", (200, 100));
+        let menu = t.push(ROOT, "menu", node(Role::Menu, Rect::new(0, 0, 100, 40)));
+        let mut row = node(Role::Menu, Rect::new(0, 0, 100, 20));
+        row.set_has_popup(accesskit::HasPopup::Menu);
+        let row = t.push(menu, 0, row);
+        let mut p = Published::default();
+        p.update(t);
+        let focus = |id| gesture(Act::Focus, p.target(id).unwrap());
+        assert_eq!(focus(row), Some(Gesture::Hover((50.0, 10.0))));
+        assert_eq!(focus(menu), Some(Gesture::Focus((50.0, 20.0))));
     }
 
     #[test]

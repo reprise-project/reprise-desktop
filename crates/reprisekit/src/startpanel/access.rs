@@ -75,6 +75,14 @@ fn item(r: Rect, label: &str) -> Node {
     n
 }
 
+/// A row that opens a submenu, a `Menu` as a menu's submenu row is.
+fn cascade(r: Rect, label: &str) -> Node {
+    let mut n = item(r, label);
+    n.set_role(Role::Menu);
+    n.set_has_popup(HasPopup::Menu);
+    n
+}
+
 /// The node for spot `s` at `r`.
 fn spot_node(p: &StartPanel, s: Spot, r: Rect) -> Option<Node> {
     let n = match s {
@@ -87,11 +95,7 @@ fn spot_node(p: &StartPanel, s: Spot, r: Rect) -> Option<Node> {
             }
             n
         }
-        Spot::AllPrograms if p.shape == Shape::Blue => {
-            let mut n = item(r, &all_programs());
-            n.set_has_popup(HasPopup::Menu);
-            n
-        }
+        Spot::AllPrograms if p.shape == Shape::Blue => cascade(r, &all_programs()),
         Spot::AllPrograms => item(
             r,
             &if p.mode() == Mode::Programs {
@@ -119,11 +123,10 @@ fn spot_node(p: &StartPanel, s: Spot, r: Rect) -> Option<Node> {
         Spot::Jump(k) => item(r, &p.jump_row(k)?.name),
         Spot::Place(i) => {
             let place = p.places.get(i)?;
-            let mut n = item(r, &place.label);
-            if place.submenu {
-                n.set_has_popup(HasPopup::Menu);
+            match place.submenu {
+                true => cascade(r, &place.label),
+                false => item(r, &place.label),
             }
-            n
         }
         Spot::Picture => access::button(r, &user_accounts(), true, false),
         Spot::Search => {
@@ -285,7 +288,9 @@ mod tests {
             !t.nodes().any(|(_, n)| n.role() == Role::SearchInput),
             "no search field"
         );
-        let all = t.find(Role::MenuItem, &all_programs()).unwrap();
+        let all = t
+            .find(Role::Menu, &all_programs())
+            .expect("the cascade row is a menu");
         assert_eq!(t.get(all).unwrap().has_popup(), Some(HasPopup::Menu));
         assert!(t.find(Role::Button, &log_off()).is_some());
         assert!(t.find(Role::Button, &turn_off()).is_some());

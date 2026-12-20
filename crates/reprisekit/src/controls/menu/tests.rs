@@ -131,6 +131,26 @@ fn a_menu_level_names_its_rows_and_focuses_the_highlighted_one() {
 }
 
 #[test]
+fn a_row_that_opens_a_submenu_is_a_menu_holding_the_submenus_rows() {
+    use access::accesskit::Role;
+    let items = vec![MenuItem::entry("Programs").submenu(true)];
+    let sub = vec![MenuItem::entry("Notepad")];
+    let lay = MenuLayout::compute(&wide_metrics(), &items);
+    let sub_lay = MenuLayout::compute(&wide_metrics(), &sub);
+    let rect = Rect::new(0, 0, lay.width, lay.height);
+    let mut t = Tree::window("", (400, 300));
+    let (_, rows, _) = access_menu(&mut t, access::ROOT, 0, &items, &lay, rect, None, Some(0));
+    let (menu, sub_rows, hot) =
+        access_menu(&mut t, rows[0], 1, &sub, &sub_lay, rect, Some(0), None);
+    let programs = t.get(rows[0]).unwrap();
+    assert_eq!(programs.role(), Role::Menu);
+    assert_eq!(menu, rows[0], "the row stands for its submenu");
+    assert_eq!(programs.children(), [sub_rows[0]]);
+    assert_eq!(hot, Some(sub_rows[0]));
+    assert_eq!(t.get(sub_rows[0]).unwrap().role(), Role::MenuItem);
+}
+
+#[test]
 fn access_key_is_the_mnemonic_or_first_letter() {
     let (label, mnemonic) = split_mnemonic("Sear&ch");
     let searched = MenuItem::entry(label).mnemonic(mnemonic);

@@ -1778,14 +1778,11 @@ mod bar_tests {
             .expect("the menus hold the focus");
         let row = tree.get(focus).unwrap();
         assert_eq!((row.role(), row.label()), (Role::MenuItem, Some("Folder")));
-        let new = tree.find(Role::MenuItem, "New").expect("the New row");
+        let new = tree.find(Role::Menu, "New").expect("the New row is a menu");
         assert_eq!(tree.get(new).unwrap().is_expanded(), Some(true));
-        let sub = tree.get(new).unwrap().children()[0];
-        assert!(tree.get(sub).unwrap().children().contains(&focus));
-        assert_eq!(
-            tree.get(sub).unwrap().label(),
-            Some("New"),
-            "named by its row"
+        assert!(
+            tree.get(new).unwrap().children().contains(&focus),
+            "the submenu's rows hang under its row"
         );
         let file = tree.find(Role::MenuItem, "File").expect("the File title");
         assert_eq!(tree.get(file).unwrap().is_expanded(), Some(true));
