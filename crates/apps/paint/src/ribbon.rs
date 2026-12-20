@@ -658,7 +658,7 @@ impl Paint {
     fn ribbon_pick(&mut self, id: u32, r: usize, ctx: &Ctx) -> Reply {
         match id {
             SIZE | SHAPE_FILL => {
-                self.pick_option(r);
+                self.pick_option(r, ctx);
                 Reply::redraw()
             }
             EFFECTS => match EFFECT_ROWS.get(r) {
