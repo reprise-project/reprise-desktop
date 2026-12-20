@@ -677,6 +677,62 @@ fn a_player_whose_command_takes_no_file_starts_bare() {
     assert_eq!(argv[1..], ["--library"]);
 }
 
+/// Picks `names` in `ex` and rebuilds the pane and the command bar.
+fn pick_names(ex: &mut Explorer, names: &[&str], ctx: &mut Ctx) {
+    ex.sv.selection.set = (ex.items.iter().enumerate())
+        .filter(|(_, it)| names.contains(&it.name.as_str()))
+        .map(|(i, _)| i)
+        .collect();
+    ex.refresh_chrome(ctx);
+}
+
+#[test]
+fn play_selection_shows_only_while_two_songs_are_picked() {
+    let mut ctx = test_ctx();
+    let (_dir, mut ex) = music_folder(&mut ctx);
+    let on_bar = |ex: &Explorer| (ex.cmdbar_acts.iter()).any(|a| a.run == Command::PlaySelection);
+    for picked in [&[][..], &["a9.mp3"], &["a9.mp3", "notes.txt", "list.m3u"]] {
+        pick_names(&mut ex, picked, &mut ctx);
+        assert_eq!(ex.pane_cmds[0], [Command::PlayAll], "{picked:?} hides it");
+        assert!(!on_bar(&ex), "{picked:?} leaves it off the command bar");
+    }
+    pick_names(&mut ex, &["a9.mp3", "b.ogg"], &mut ctx);
+    assert_eq!(ex.pane_cmds[0], [Command::PlayAll, Command::PlaySelection]);
+    let reprisekit::controls::taskpane::Body::Links(rows) = &ex.taskpane.sections[0].body else {
+        panic!("links");
+    };
+    assert_eq!(rows[1].text, "Play selection");
+    assert!(rows[1].enabled, "live");
+    assert!(on_bar(&ex), "on the command bar");
+}
+
+#[test]
+fn play_selection_plays_only_the_picked_songs_by_name() {
+    let mut ctx = test_ctx();
+    let (dir, mut ex) = music_folder(&mut ctx);
+    let mut player = app("Player", "player", &["audio/ogg", "audio/mpeg"]);
+    player.exec_line = "/bin/sh --enqueue %U".into();
+    ex.app_index = vec![player].into();
+    pick_names(
+        &mut ex,
+        &["notes.txt", "b.ogg", "list.m3u", "a10.mp3"],
+        &mut ctx,
+    );
+    let reply = ex.run(Command::PlaySelection, &mut ctx);
+    assert_eq!(reply.spawn.len(), 1, "one start");
+    let uri = |name: &str| format!("file://{}", dir.path().join(name).display());
+    let argv: Vec<String> = (reply.spawn[0].iter())
+        .map(|a| a.to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(
+        argv[1..],
+        std::iter::once("--enqueue".to_string())
+            .chain(["a10.mp3", "b.ogg"].map(uri))
+            .collect::<Vec<_>>()
+    );
+    assert_eq!(reply.spawn_app.as_ref().map(|a| a.as_str()), Some("player"));
+}
+
 #[test]
 fn a_playlist_lists_each_song_on_a_line_of_its_own() {
     use std::os::unix::ffi::OsStrExt;

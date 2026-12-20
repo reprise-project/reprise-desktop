@@ -556,24 +556,41 @@ impl Explorer {
 
     /// The listed files of a sound type, playlists left out: what Play all plays.
     pub(crate) fn songs(&self) -> impl Iterator<Item = &reprisefs::listing::Item> {
-        (self.items.iter())
-            .filter(|it| !it.is_dir && (it.mime.as_deref()).is_some_and(reprisefs::media::is_audio))
+        self.items.iter().filter(|it| is_song(it))
     }
 
-    /// Play all: the folder's songs by name in the first one's default program, started once. A
-    /// program that opens one file at a time gets them as a playlist ([`write_playlist`]) when it
-    /// takes playlists, else the first song; one whose command takes no file starts bare, as Open
-    /// starts it. With no program set, the first song's Open With chooser asks for one.
+    /// The picked songs: what Play selection plays.
+    pub(crate) fn picked_songs(&self) -> impl Iterator<Item = &reprisefs::listing::Item> {
+        self.picked().map(|(_, it)| it).filter(|it| is_song(it))
+    }
+
+    /// Play all: the folder's songs, through [`Explorer::play`].
     pub(crate) fn play_all(&mut self, ctx: &mut Ctx) -> Reply {
-        let mut songs: Vec<_> = self.songs().collect();
-        songs.sort_by_cached_key(|it| reprisekit::names::natural_key(&it.name));
-        let Some(mime) = songs.first().and_then(|it| it.mime.clone()) else {
+        match by_name(self.songs()) {
+            Some((mime, paths)) => self.play(&mime, &paths, ctx),
+            None => Reply::none(),
+        }
+    }
+
+    /// Play selection: the picked songs, through [`Explorer::play`], while Music Tasks offer it.
+    pub(crate) fn play_selection(&mut self, ctx: &mut Ctx) -> Reply {
+        if !self.pane_music().is_some_and(|m| m.picked) {
             return Reply::none();
-        };
-        let paths: Vec<PathBuf> = songs.iter().map(|it| it.path.clone()).collect();
+        }
+        match by_name(self.picked_songs()) {
+            Some((mime, paths)) => self.play(&mime, &paths, ctx),
+            None => Reply::none(),
+        }
+    }
+
+    /// `paths`, songs in name order, in the first one's default program for `mime`, started once.
+    /// A program that opens one file at a time gets them as a playlist ([`write_playlist`]) when
+    /// it takes playlists, else the first song; one whose command takes no file starts bare, as
+    /// Open starts it. With no program set, the first song's Open With chooser asks for one.
+    fn play(&mut self, mime: &str, paths: &[PathBuf], ctx: &mut Ctx) -> Reply {
         self.app_index.ready();
         let defaults = self.defaults(ctx);
-        let found = defaults.default_app(&mime, &self.app_index);
+        let found = defaults.default_app(mime, &self.app_index);
         let Some(app) = found.map(|i| self.app_index[i].clone()) else {
             return self.choose_program_for(&paths[0], None, ctx);
         };
@@ -582,7 +599,7 @@ impl Explorer {
             Ok(plan) => plan,
             Err(refused) => return self.exec_refused(&refused, ctx),
         };
-        let mut argvs = match plan.open_argvs(&paths) {
+        let mut argvs = match plan.open_argvs(paths) {
             argvs if argvs.is_empty() => vec![plan.argv()],
             argvs => argvs,
         };
@@ -598,10 +615,10 @@ impl Explorer {
             let runtime = (std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from))
                 .filter(|d| d.is_absolute())
                 .ok_or_else(|| std::io::Error::other("no XDG_RUNTIME_DIR"));
-            match runtime.and_then(|dir| write_playlist(&dir, &paths)) {
+            match runtime.and_then(|dir| write_playlist(&dir, paths)) {
                 Ok(list) => argvs = vec![plan.open_argv(&list)],
                 Err(e) => {
-                    log::warn!("explorer: no playlist for Play all, playing the first song: {e}");
+                    log::warn!("explorer: no playlist to play, playing the first song: {e}");
                     argvs.truncate(1);
                 }
             }
@@ -3124,6 +3141,21 @@ pub(crate) fn editor_of(it: &reprisefs::listing::Item) -> Option<Editor> {
         return None;
     }
     reprisefs::props::editor(&it.path, it.mime.as_deref())
+}
+
+/// A listed file of a sound type, a playlist left out.
+fn is_song(it: &reprisefs::listing::Item) -> bool {
+    !it.is_dir && (it.mime.as_deref()).is_some_and(reprisefs::media::is_audio)
+}
+
+/// `songs` sorted by name: the first one's type and their paths. None without a song.
+fn by_name<'a>(
+    songs: impl Iterator<Item = &'a reprisefs::listing::Item>,
+) -> Option<(String, Vec<PathBuf>)> {
+    let mut songs: Vec<_> = songs.collect();
+    songs.sort_by_cached_key(|it| reprisekit::names::natural_key(&it.name));
+    let mime = songs.first()?.mime.clone()?;
+    Some((mime, songs.iter().map(|it| it.path.clone()).collect()))
 }
 
 /// The types a program declares to take [`write_playlist`]'s list.

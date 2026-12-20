@@ -419,7 +419,8 @@ impl Explorer {
             can_connect: self.shares.gio,
             can_extract: reprisefs::archive::has_bsdtar(),
             slide_show: self.pane_pictures().is_some_and(|p| p.any),
-            play_all: self.pane_music() == Some(true),
+            play_all: self.pane_music().is_some_and(|m| m.any),
+            play_selection: self.pane_music().is_some_and(|m| m.picked),
         }
     }
 
@@ -914,8 +915,11 @@ pub(crate) struct BarFacts {
     pub can_extract: bool,
     /// A pictures folder holding a picture ([`crate::pane::Pictures::any`]): Slide show.
     pub slide_show: bool,
-    /// A music folder holding a song ([`crate::Explorer::pane_music`]): Play all.
+    /// A music folder holding a song ([`crate::pane::Music::any`]): Play all.
     pub play_all: bool,
+    /// Two or more songs picked in a music folder ([`crate::pane::Music::picked`]): Play
+    /// selection.
+    pub play_selection: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1027,6 +1031,12 @@ pub(crate) fn commands_for(f: &BarFacts) -> Vec<(commandbar::Item, BarAct)> {
             }
             if f.slide_show {
                 rows.push(plain(tr!("commandbar-slide-show"), Command::SlideShow));
+            }
+            if f.play_selection {
+                rows.push(plain(
+                    tr!("commandbar-play-selection"),
+                    Command::PlaySelection,
+                ));
             }
             if f.play_all {
                 rows.push(plain(tr!("commandbar-play-all"), Command::PlayAll));
