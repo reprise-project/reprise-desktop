@@ -113,7 +113,9 @@ pub enum ShotScreen {
 }
 
 impl ShotScreen {
-    pub fn name(self) -> &'static str {
+    pub const ALL: [ShotScreen; 2] = [ShotScreen::All, ShotScreen::Pointer];
+
+    pub const fn name(self) -> &'static str {
         match self {
             ShotScreen::All => "all",
             ShotScreen::Pointer => "pointer",
@@ -124,13 +126,9 @@ impl ShotScreen {
 impl FromStr for ShotScreen {
     type Err = String;
     fn from_str(s: &str) -> Result<Self, String> {
-        match s {
-            "all" => Ok(ShotScreen::All),
-            "pointer" => Ok(ShotScreen::Pointer),
-            _ => Err(format!(
-                "screenshot.screen {s:?} is not \"all\" or \"pointer\""
-            )),
-        }
+        (ShotScreen::ALL.into_iter())
+            .find(|c| c.name() == s)
+            .ok_or_else(|| format!("screenshot.screen {s:?} is not \"all\" or \"pointer\""))
     }
 }
 
