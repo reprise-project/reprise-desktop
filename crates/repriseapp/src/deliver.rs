@@ -172,6 +172,9 @@ impl Host {
             .event(win, ev, &mut self.ctx)
             .with_clipboard(keys::take_clipboard());
         reply.tick |= self.ctx.want_tick.take() || filedlg::marquee_scrolls(&mut *self.app, win);
+        if self.ctx.want_export.take() {
+            self.export_main();
+        }
         let sheet = keys::take_sheet_size();
         if let Some(size) = sheet
             && win == MAIN

@@ -60,10 +60,22 @@ pub fn file_name(title: &str) -> String {
     }
 }
 
-/// The file dialog child's input: Save, on [`file_name`] in Documents, PDF files listed.
-pub fn input(title: &str) -> Input {
+/// The folder Save opens in: the last PDF's folder, else the document's, else Documents; the
+/// first of them still a folder.
+pub fn start_folder(last: Option<&Path>, document: Option<&Path>) -> Option<PathBuf> {
     let documents = reprisefs::places::user_dir("DOCUMENTS", "Documents");
+    (last.map(Path::to_path_buf).into_iter())
+        .chain(document.map(Path::to_path_buf))
+        .chain(documents)
+        .find(|d| d.is_dir())
+}
+
+/// The file dialog child's input: Save, on [`file_name`] in `start`, PDF files listed, modal to
+/// the window exported as `parent`.
+pub fn input(title: &str, start: Option<PathBuf>, parent: Option<String>) -> Input {
     Input {
+        modal: parent.is_some(),
+        parent,
         kind: Some(Kind::Save),
         title: tr!("print-save-as-pdf"),
         accept_label: tr!("print-pdf-save"),
@@ -71,7 +83,7 @@ pub fn input(title: &str) -> Input {
             label: tr!("print-pdf-files"),
             patterns: vec![Pattern::Glob("*.pdf".into())],
         }],
-        start: documents
+        start: start
             .map(|d| d.into_os_string().into_vec())
             .unwrap_or_default(),
         name: file_name(title),
@@ -287,6 +299,34 @@ mod tests {
         assert!(written.starts_with(b"%PDF"), "the link's file is replaced");
         let mode = std::fs::metadata(&target).unwrap().permissions().mode();
         assert_eq!(mode & 0o777, 0o600);
+    }
+
+    #[test]
+    fn save_opens_in_the_last_pdf_folder_else_the_document_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let (last, doc) = (dir.path().join("last"), dir.path().join("doc"));
+        std::fs::create_dir(&last).unwrap();
+        std::fs::create_dir(&doc).unwrap();
+        let start = |l: Option<&Path>, d: Option<&Path>| start_folder(l, d);
+        assert_eq!(start(Some(&last), Some(&doc)), Some(last.clone()));
+        assert_eq!(start(None, Some(&doc)), Some(doc.clone()));
+        let gone = dir.path().join("gone");
+        assert_eq!(
+            start(Some(&gone), Some(&doc)),
+            Some(doc),
+            "a removed folder is passed over"
+        );
+    }
+
+    #[test]
+    fn save_is_modal_to_the_window_it_opens_over() {
+        let input = input("a.txt", None, Some("h".into()));
+        assert_eq!(input.parent.as_deref(), Some("h"));
+        assert!(input.modal);
+        assert!(
+            !super::input("a.txt", None, None).modal,
+            "no owner, nothing to block"
+        );
     }
 
     #[test]

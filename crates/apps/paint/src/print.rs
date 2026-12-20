@@ -9,11 +9,13 @@ impl Paint {
     /// for printers.
     pub(crate) fn open_print(&mut self, ctx: &Ctx) {
         let (doc, title) = self.print_doc();
+        self.printing.from_file(self.path.as_deref());
         self.printing.print(doc, &title, ctx);
     }
 
     pub(crate) fn open_preview(&mut self, ctx: &Ctx) {
         let (doc, title) = self.print_doc();
+        self.printing.from_file(self.path.as_deref());
         self.printing.preview(doc, &title, ctx);
     }
 

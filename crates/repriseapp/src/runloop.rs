@@ -24,7 +24,10 @@ use smithay_client_toolkit::reexports::protocols::wp::{
 };
 use smithay_client_toolkit::reexports::protocols::xdg::{
     dialog::v1::client::{xdg_dialog_v1, xdg_wm_dialog_v1},
-    foreign::{zv1::client::zxdg_importer_v1, zv2::client::zxdg_importer_v2},
+    foreign::{
+        zv1::client::zxdg_importer_v1,
+        zv2::client::{zxdg_exporter_v2, zxdg_importer_v2},
+    },
     system_bell::v1::client::xdg_system_bell_v1,
     toplevel_icon::v1::client::{xdg_toplevel_icon_manager_v1, xdg_toplevel_icon_v1},
     toplevel_tag::v1::client::xdg_toplevel_tag_manager_v1,
@@ -177,6 +180,9 @@ pub fn run(app: Box<dyn App>) -> Result<(), RunError> {
     let importer_v1 = globals
         .bind::<zxdg_importer_v1::ZxdgImporterV1, _, _>(&qh, 1..=1, NoEvents)
         .ok();
+    let exporter_v2 = globals
+        .bind::<zxdg_exporter_v2::ZxdgExporterV2, _, _>(&qh, 1..=1, NoEvents)
+        .ok();
     let wm_dialog = globals
         .bind::<xdg_wm_dialog_v1::XdgWmDialogV1, _, _>(&qh, 1..=1, NoEvents)
         .ok();
@@ -299,6 +305,8 @@ pub fn run(app: Box<dyn App>) -> Result<(), RunError> {
         text_input: None,
         importer_v2,
         importer_v1,
+        exporter_v2,
+        main_export: None,
         wm_dialog,
         tag_manager,
         icon_manager,
@@ -594,6 +602,7 @@ no_events!(
     ext_background_effect_surface_v1::ExtBackgroundEffectSurfaceV1,
     zxdg_importer_v2::ZxdgImporterV2,
     zxdg_importer_v1::ZxdgImporterV1,
+    zxdg_exporter_v2::ZxdgExporterV2,
     xdg_wm_dialog_v1::XdgWmDialogV1,
     xdg_dialog_v1::XdgDialogV1,
     xdg_toplevel_tag_manager_v1::XdgToplevelTagManagerV1,

@@ -18,7 +18,10 @@ use smithay_client_toolkit::reexports::csd_frame::WindowState;
 use smithay_client_toolkit::reexports::protocols::wp::keyboard_shortcuts_inhibit::zv1::client::zwp_keyboard_shortcuts_inhibitor_v1;
 use smithay_client_toolkit::reexports::protocols::xdg::{
     dialog::v1::client::{xdg_dialog_v1, xdg_wm_dialog_v1},
-    foreign::{zv1::client::zxdg_imported_v1, zv2::client::zxdg_imported_v2},
+    foreign::{
+        zv1::client::zxdg_imported_v1,
+        zv2::client::{zxdg_exported_v2, zxdg_imported_v2},
+    },
     shell::client::xdg_toplevel,
     toplevel_icon::v1::client::xdg_toplevel_icon_manager_v1,
     toplevel_tag::v1::client::xdg_toplevel_tag_manager_v1,
@@ -147,6 +150,20 @@ impl Host {
         while let Some(handoff) = self.hands.pop() {
             self.deliver(MAIN, Event::Handoff(handoff));
         }
+    }
+
+    /// Exports the main window through xdg-foreign once, for a child process to open over; the
+    /// handle lands in [`Ctx::main_handle`](crate::Ctx::main_handle).
+    pub(crate) fn export_main(&mut self) {
+        if self.main_export.is_some() {
+            return;
+        }
+        let main = self.slots.iter().find(|s| s.id == MAIN);
+        let (Some(exporter), Some(main)) = (&self.exporter_v2, main) else {
+            return;
+        };
+        let surface = main.window.wl_surface();
+        self.main_export = Some(exporter.export_toplevel(surface, &self.qh, MainExport));
     }
 
     fn request_token(&self, id: WinId, udata: TokenFor) {
@@ -355,6 +372,10 @@ impl Host {
                     self.focus = None;
                 }
                 self.foreign = None;
+                if let Some(export) = self.main_export.take() {
+                    export.destroy();
+                }
+                self.ctx.main_handle = None;
                 self.drop_menus(|w| w != MAIN);
                 self.slots.retain(|s| s.id != MAIN);
             }
@@ -1135,6 +1156,23 @@ impl Dispatch2<zxdg_imported_v1::ZxdgImportedV1, Host> for ForeignParent {
     ) {
         if let zxdg_imported_v1::Event::Destroyed = event {
             log::info!("the foreign parent is gone; the window stays, ownerless");
+        }
+    }
+}
+
+struct MainExport;
+
+impl Dispatch2<zxdg_exported_v2::ZxdgExportedV2, Host> for MainExport {
+    fn event(
+        &self,
+        host: &mut Host,
+        _: &zxdg_exported_v2::ZxdgExportedV2,
+        event: zxdg_exported_v2::Event,
+        _: &Connection,
+        _: &QueueHandle<Host>,
+    ) {
+        if let zxdg_exported_v2::Event::Handle { handle } = event {
+            host.ctx.main_handle = Some(handle);
         }
     }
 }
