@@ -1890,7 +1890,7 @@ mod tests {
         );
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn re_arming_a_disconnected_timer_drops_the_one_it_replaces() {
         let local = tokio::task::LocalSet::new();
         local
