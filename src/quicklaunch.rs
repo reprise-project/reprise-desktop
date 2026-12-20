@@ -22,6 +22,18 @@ pub struct QuickItem {
     pub app: Option<apps::AppEntry>,
 }
 
+impl QuickItem {
+    /// The name the button goes by: an indexed program's [`apps::shown_name`] among `index` while
+    /// its label is the program's name, else its label.
+    pub fn name(&self, index: &[apps::AppEntry]) -> String {
+        let indexed = (self.app.as_ref()).and_then(|a| index.iter().find(|i| i.id == a.id));
+        match indexed {
+            Some(a) if a.name == self.entry.label => apps::shown_name(index, a),
+            _ => self.entry.label.clone(),
+        }
+    }
+}
+
 /// Create `dir` from `entries` if it does not exist yet. Returns the file names written, in `entries`
 /// order; an existing folder returns None and is left alone.
 pub fn seed(dir: &Path, entries: &[QuickLaunchEntry]) -> Option<Vec<String>> {
@@ -364,6 +376,43 @@ mod tests {
             icon: Some("x".into()),
             action,
         }
+    }
+
+    #[test]
+    fn a_pinned_program_goes_by_its_shown_name_and_a_launcher_or_renamed_pin_by_its_label() {
+        let calc = |id: &str| {
+            let text = "[Desktop Entry]\nType=Application\nName=Calculator\nExec=calc\n";
+            apps::parse_desktop(text, &id.parse().unwrap()).unwrap()
+        };
+        let index = [
+            calc("org.gnome.Calculator.desktop"),
+            calc("reprise-calc.desktop"),
+        ];
+        let item = |app: Option<apps::AppEntry>| QuickItem {
+            file: "a.desktop".into(),
+            entry: entry("Calculator", exec(&["calc"], "a.desktop")),
+            app,
+        };
+        assert_eq!(
+            item(Some(index[0].clone())).name(&index),
+            "Calculator (GNOME)"
+        );
+        assert_eq!(
+            item(Some(index[1].clone())).name(&index),
+            "Calculator (Reprise)"
+        );
+        let launcher = Some(calc("calculator.desktop"));
+        assert_eq!(
+            item(launcher).name(&index),
+            "Calculator",
+            "not in the index"
+        );
+        assert_eq!(item(None).name(&index), "Calculator");
+        let renamed = QuickItem {
+            entry: entry("Sums", exec(&["calc"], "a.desktop")),
+            ..item(Some(index[0].clone()))
+        };
+        assert_eq!(renamed.name(&index), "Sums", "an edited label stays");
     }
 
     /// A file dropped in lands after the listed ones and leaves the order file alone, so an order

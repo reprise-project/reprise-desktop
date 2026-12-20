@@ -2254,7 +2254,7 @@ fn control_panel_lists_settings_pages_among_the_programs_while_settings_is_insta
 }
 
 #[test]
-fn control_panel_lists_another_program_of_a_reprise_name_after_it_with_its_id() {
+fn control_panel_lists_another_program_of_a_reprise_name_after_it_with_their_makers() {
     let app = |file: &str| {
         let id = reprisefs::apps::DesktopId::from_file_name(file).unwrap();
         let text = format!(
@@ -2271,7 +2271,7 @@ fn control_panel_lists_another_program_of_a_reprise_name_after_it_with_its_id() 
     let names: Vec<&str> = menu.iter().map(|(_, name)| name).collect();
     assert_eq!(
         names,
-        ["Date and Time", "Date and Time (org.example.Clock)"]
+        ["Date and Time (Reprise)", "Date and Time (Example)"]
     );
 }
 

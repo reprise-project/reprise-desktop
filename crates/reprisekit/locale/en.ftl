@@ -655,8 +655,9 @@ openwith-prompt = { $target ->
     }
 openwith-recommended = Recommended Programs:
 openwith-others = Other Programs:
-# A program whose name another listed program shares, told apart by its desktop entry's id.
-openwith-same-name = { $name } ({ $id })
+# A program whose name another program shares, told apart by $tell: its maker (GNOME, Reprise)
+# or, when no maker can be read, its desktop entry's id.
+openwith-same-name = { $name } ({ $tell })
 openwith-group = &Programs
 # $target is what is being opened: link (a web address) or file.
 openwith-always = { $target ->

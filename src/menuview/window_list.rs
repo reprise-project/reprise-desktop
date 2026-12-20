@@ -142,7 +142,13 @@ impl State {
         let hidden: Vec<(String, String, Option<String>)> = (self.quicklaunch)
             .iter()
             .skip(b.layout.quick.len())
-            .map(|q| (q.file.clone(), q.entry.label.clone(), q.entry.icon.clone()))
+            .map(|q| {
+                (
+                    q.file.clone(),
+                    q.name(&self.app_index),
+                    q.entry.icon.clone(),
+                )
+            })
             .collect();
         if hidden.is_empty() {
             return;

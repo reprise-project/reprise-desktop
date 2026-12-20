@@ -841,7 +841,7 @@ fn reprise_s_own_paint_files_in_accessories_and_a_third_party_graphics_utility_a
 }
 
 #[test]
-fn entries_of_one_name_all_list_reprise_s_own_first_and_the_others_with_their_ids() {
+fn entries_of_one_name_all_list_reprise_s_own_first_and_each_with_its_maker() {
     let dir = tempfile::tempdir().unwrap();
     for (id, name) in [
         ("org.gnome.Calculator", "Calculator"),
@@ -878,8 +878,8 @@ fn entries_of_one_name_all_list_reprise_s_own_first_and_the_others_with_their_id
     assert_eq!(
         groups[0].names,
         [
-            "Calculator",
-            "Calculator (org.gnome.Calculator)",
+            "Calculator (Reprise)",
+            "Calculator (GNOME)",
             "Notes",
             "Paint (a-paint)",
             "Paint (z-paint)"
@@ -906,11 +906,8 @@ fn a_menu_tells_apart_a_name_its_folders_share() {
     assert_eq!(
         names,
         [
-            ("Accessories", &["Image Viewer".to_string()][..]),
-            (
-                "Graphics",
-                &["Image Viewer (org.gnome.Loupe)".to_string()][..]
-            ),
+            ("Accessories", &["Image Viewer (Reprise)".to_string()][..]),
+            ("Graphics", &["Image Viewer (GNOME)".to_string()][..]),
         ]
     );
 }
@@ -1362,7 +1359,7 @@ fn typed_entry(id: &str, name: &str, mimes: &[&str]) -> AppEntry {
 }
 
 #[test]
-fn open_with_lists_another_program_of_reprise_s_name_after_it_with_its_id() {
+fn open_with_lists_another_program_of_reprise_s_name_after_it() {
     let png = &["image/png"];
     let apps = vec![
         typed_entry("org.gnome.Loupe.desktop", "Image Viewer", png),
@@ -1371,34 +1368,104 @@ fn open_with_lists_another_program_of_reprise_s_name_after_it_with_its_id() {
     ];
     let picks = open_with_in(&apps, &MimeTree::default(), "image/png", None);
     assert_eq!(picks, [2, 0, 1]);
-    assert_eq!(
-        listed_names(&apps, &picks),
-        ["Image Viewer", "Image Viewer (org.gnome.Loupe)", "Paint"]
-    );
     let picks = open_with_in(&apps, &MimeTree::default(), "image/png", Some(0));
     assert_eq!(picks, [0, 2, 1], "the default first");
 }
 
 #[test]
-fn shown_names_give_each_program_of_a_shared_name_its_id() {
+fn a_program_sharing_its_name_with_any_listable_program_shows_its_maker() {
     let png = &["image/png"];
-    let apps = vec![
+    let mut apps = vec![
         typed_entry("org.gnome.Loupe.desktop", "Image Viewer", png),
         typed_entry("paint.desktop", "Paint", png),
         typed_entry("reprise-imageviewer.desktop", "Image Viewer", png),
+        typed_entry("org.kde.gwenview.desktop", "Image Viewer", png),
+        typed_entry("org.mozilla.firefox.desktop", "Paint", png),
+        typed_entry("hidden.desktop", "Notes", png),
+        typed_entry("org.example.Notes.desktop", "Notes", png),
     ];
+    apps[5].shown = false;
     assert_eq!(
-        shown_names(&apps, &[2, 0, 1]),
+        shown_names(&apps, &[2, 0, 3, 4, 1]),
         [
-            "Image Viewer (reprise-imageviewer)",
-            "Image Viewer (org.gnome.Loupe)",
-            "Paint"
+            "Image Viewer (Reprise)",
+            "Image Viewer (GNOME)",
+            "Image Viewer (KDE)",
+            "Paint (Mozilla)",
+            "Paint (paint)",
         ]
     );
     assert_eq!(
-        shown_names(&apps, &[2, 1]),
-        ["Image Viewer", "Paint"],
-        "a name listed once stays bare"
+        shown_names(&apps, &[0]),
+        ["Image Viewer (GNOME)"],
+        "tagged alone in a list"
+    );
+    assert_eq!(shown_name(&apps, &apps[2]), "Image Viewer (Reprise)");
+    assert_eq!(
+        shown_names(&apps, &[6]),
+        ["Notes"],
+        "a hidden program of the name tells nothing apart"
+    );
+}
+
+#[test]
+fn programs_of_one_name_and_maker_show_their_ids() {
+    let apps = vec![
+        typed_entry("org.gnome.Calculator.desktop", "Calculator", &[]),
+        typed_entry("org.gnome.Calculator.Devel.desktop", "Calculator", &[]),
+        typed_entry("calc.desktop", "Calculator", &[]),
+    ];
+    assert_eq!(
+        shown_names(&apps, &[0, 1, 2]),
+        [
+            "Calculator (org.gnome.Calculator)",
+            "Calculator (org.gnome.Calculator.Devel)",
+            "Calculator (calc)",
+        ]
+    );
+}
+
+#[test]
+fn a_maker_comes_from_the_id() {
+    let maker = |id: &str| maker(&id.parse().unwrap());
+    assert_eq!(maker("reprise-calc.desktop").as_deref(), Some("Reprise"));
+    assert_eq!(maker("org.gnome.Papers.desktop").as_deref(), Some("GNOME"));
+    assert_eq!(maker("org.kde.kcalc.desktop").as_deref(), Some("KDE"));
+    assert_eq!(
+        maker("com.obsproject.Studio.desktop").as_deref(),
+        Some("Obsproject")
+    );
+    assert_eq!(maker("firefox_firefox.desktop"), None);
+    assert_eq!(maker("python3.12.desktop"), None);
+    assert_eq!(
+        maker("io.github.someone.Tool.desktop"),
+        None,
+        "a code host makes nothing"
+    );
+    assert_eq!(maker("reprise-userapp-tool.desktop"), None);
+}
+
+#[test]
+fn a_listed_nodisplay_program_is_tagged_only_against_the_programs_listed_with_it() {
+    let mail = &["x-scheme-handler/mailto"];
+    let mut apps = vec![
+        typed_entry("thunderbird.desktop", "Thunderbird Mail", mail),
+        typed_entry("thunderbird_thunderbird.desktop", "Thunderbird Mail", mail),
+    ];
+    apps[0].shown = false;
+    assert_eq!(shown_names(&apps, &[0]), ["Thunderbird Mail"]);
+    assert_eq!(shown_name(&apps, &apps[0]), "Thunderbird Mail");
+    assert_eq!(
+        shown_name(&apps, &apps[1]),
+        "Thunderbird Mail",
+        "its shown twin is listed without it"
+    );
+    assert_eq!(
+        shown_names(&apps, &[0, 1]),
+        [
+            "Thunderbird Mail (thunderbird)",
+            "Thunderbird Mail (thunderbird_thunderbird)",
+        ]
     );
 }
 

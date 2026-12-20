@@ -584,7 +584,8 @@ impl State {
 /// programs and, while Settings is one of them, a row per page of
 /// [`repriseconf::pages::CONTROL_PANEL`] (those with a row id in `shown`, when given) running
 /// Settings on that page. Another's program named like a page gives way to it, even while the
-/// page is hidden; one named like another program shows its desktop file id after the name.
+/// page is hidden. A row is told apart only from the other rows of its name
+/// ([`reprisefs::apps::shown_names`] over the listed rows).
 pub(super) fn control_panel_rows(index: &[AppEntry], shown: Option<&[String]>) -> AppRows {
     let mut rows = reprisefs::apps::control_panel(index);
     let mut apps = index.to_vec();
@@ -616,7 +617,8 @@ pub(super) fn control_panel_rows(index: &[AppEntry], shown: Option<&[String]>) -
         rows.extend(index.len()..apps.len());
     }
     rows.sort_by_cached_key(|&i| apps[i].name.to_lowercase());
-    let names = reprisefs::apps::listed_names(&apps, &rows);
+    let listed: Vec<AppEntry> = rows.iter().map(|&i| apps[i].clone()).collect();
+    let names = reprisefs::apps::shown_names(&listed, &(0..listed.len()).collect::<Vec<_>>());
     AppRows {
         apps: Rc::from(apps),
         rows,

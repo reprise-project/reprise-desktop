@@ -37,8 +37,8 @@ fn next_generation() -> u64 {
 
 /// The shown entries `query` finds, best first, at most `max`: those it word-starts a name of,
 /// then those it finds by a keyword or their desktop file id ([`with_terms`]), then the rest whose
-/// names hold its letters in order. Entries sharing a name all show, told apart by
-/// [`told_apart`]; a NoDisplay entry opens files but is not offered to launch.
+/// names hold its letters in order. Entries sharing a name all show; a NoDisplay entry opens files
+/// but is not offered to launch.
 pub fn rank_apps(
     query: &str,
     apps: &[AppEntry],
@@ -144,18 +144,6 @@ fn id_words(id: &DesktopId) -> &str {
     };
     let at: usize = parts[..skip].iter().map(|p| p.len() + 1).sum();
     &stem[at..]
-}
-
-/// The second line of each of `found`'s rows: an entry sharing its name with another found one
-/// shows its desktop file id, as Choose Program does; the rest show none.
-pub(crate) fn told_apart(found: &[usize], apps: &[AppEntry]) -> Vec<String> {
-    let shared = |i: usize| (found.iter()).any(|&j| j != i && apps[j].name == apps[i].name);
-    (found.iter())
-        .map(|&i| match shared(i) {
-            true => apps[i].id.stem().to_owned(),
-            false => String::new(),
-        })
-        .collect()
 }
 
 /// An open window as the launcher finds it: its title and its program's name.

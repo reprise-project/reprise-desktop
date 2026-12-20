@@ -180,32 +180,29 @@ pub struct OpenWith {
     pub room: Option<i32>,
 }
 
-/// A program's name in a list of programs named `names`: with `tell` (what tells it apart, such
-/// as its desktop-file id's stem) after it when another listed program has the name.
-pub fn told_apart<S: AsRef<str>>(name: &str, tell: &str, names: &[S]) -> String {
-    let shared = names.iter().filter(|n| n.as_ref() == name).count() >= 2;
-    with_tell(name, tell, shared)
+/// A program's name with `tell` (what tells it from another program of its name, such as its
+/// maker or its desktop-file id's stem) after it.
+pub fn tagged(name: &str, tell: &str) -> String {
+    tr!("openwith-same-name", name = name, tell = tell)
 }
 
-/// The names a list of `programs`, each `(name, tell)`, shows: [`told_apart`] for each, counting
-/// the names once.
+/// The names a list of `programs`, each `(name, tell)`, shows: a name listed more than once
+/// [`tagged`] with each one's tell.
 pub fn told_apart_each(programs: &[(&str, &str)]) -> Vec<String> {
     let mut counts: HashMap<&str, usize> = HashMap::new();
     for &(name, _) in programs {
         *counts.entry(name).or_default() += 1;
     }
     (programs.iter())
-        .map(|&(name, tell)| with_tell(name, tell, counts[name] >= 2))
+        .map(|&(name, tell)| match counts[name] >= 2 {
+            true => tagged(name, tell),
+            false => name.to_string(),
+        })
         .collect()
 }
 
-fn with_tell(name: &str, tell: &str, shared: bool) -> String {
-    match shared {
-        true => tr!("openwith-same-name", name = name, id = tell),
-        false => name.to_string(),
-    }
-}
-
+/// The list's rows. Hosts name indexed programs already told apart; [`told_apart_each`] still
+/// tells apart a Browse pick by path that shares a listed program's name.
 fn rows(recommended_programs: Vec<Program>, other_programs: Vec<Program>) -> Vec<Row<Program>> {
     let listed: Vec<(&str, &str)> = (recommended_programs.iter())
         .chain(&other_programs)

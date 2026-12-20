@@ -44,8 +44,8 @@ impl State {
         });
         let terminal = &self.config.terminal;
         let name = match (pin, &entry) {
-            (Some(q), _) => q.entry.label.clone(),
-            (None, Some(e)) => e.name.clone(),
+            (Some(q), _) => q.name(&self.app_index),
+            (None, Some(e)) => reprisefs::apps::shown_name(&self.app_index, e),
             (None, None) => crate::taskbar::group_name(&[], app_id.as_deref().unwrap_or("")),
         };
         let launch = match (pin, &entry) {
