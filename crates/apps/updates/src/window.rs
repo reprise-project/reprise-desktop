@@ -30,12 +30,21 @@ const MSG_X: i32 = 56;
 const MSG_W: i32 = CLIENT.0 - MSG_X - MARGIN;
 const MSG_LINES: usize = 3;
 pub const LIST: Rect = Rect::new(MARGIN, 60, CLIENT.0 - 2 * MARGIN, 228);
-/// Version holds a dotted version and the one it replaces ("159.0.8154.58 → 159.0.8154.80").
+/// Name, Version and Type in the full list; Version widens into Name to show its widest cell.
 const COLUMN_W: [i32; 3] = [178, 176, 120];
-/// The columns' widths in a list `cut` px narrower than [`LIST`], each giving up its share.
-fn column_widths(cut: i32) -> [i32; 3] {
-    let total: i32 = COLUMN_W.iter().sum();
-    COLUMN_W.map(|w| w - (cut * w + total - 1) / total)
+/// The least Name keeps in the full list when Version widens.
+const NAME_MIN: i32 = 120;
+/// The columns' widths in a list `cut` px narrower than [`LIST`], each giving up its share of
+/// `full`.
+fn column_widths(full: [i32; 3], cut: i32) -> [i32; 3] {
+    let total: i32 = full.iter().sum();
+    full.map(|w| w - (cut * w + total - 1) / total)
+}
+/// The full list's widths for a Version column whose widest cell is `version` px at 100%.
+fn full_widths(version: i32) -> [i32; 3] {
+    let [name, floor, kind] = COLUMN_W;
+    let v = version.clamp(floor, name + floor - NAME_MIN);
+    [name + floor - v, v, kind]
 }
 fn columns() -> [String; 3] {
     [
@@ -152,6 +161,8 @@ pub struct Window {
     /// What this account installs: other rows are greyed and unchecked.
     pub rights: model::Rights,
     cut: Cut,
+    /// The columns' widths in the full list, from [`full_widths`].
+    full: [i32; 3],
 }
 
 fn button(label: &str, enabled: bool, default: bool) -> Control {
@@ -204,6 +215,7 @@ impl Window {
             skipped: model::Skipped::default(),
             rights: model::Rights::ALL,
             cut: Cut::default(),
+            full: COLUMN_W,
         };
         w.place();
         w
@@ -282,15 +294,31 @@ impl Window {
     /// cut's shares, and widths the user dragged scale with the list.
     fn refit_columns(&mut self, was: i32) {
         let widths: Vec<i32> = self.list.columns.iter().map(|c| c.width).collect();
-        let fresh = column_widths(self.cut.width);
+        let fresh = column_widths(self.full, self.cut.width);
         let (old_w, new_w) = (LIST.width - was, LIST.width - self.cut.width);
-        let dragged = widths != column_widths(was);
+        let dragged = widths != column_widths(self.full, was);
         for (i, col) in self.list.columns.iter_mut().enumerate() {
             col.width = match dragged {
                 true => (col.width * new_w + old_w / 2) / old_w,
                 false => fresh[i],
             };
         }
+    }
+
+    /// Take `full` as the full list's widths; columns the user has not dragged follow it. Waits
+    /// while a divider is held, so the drag keeps the widths it started from.
+    fn widen_version(&mut self, full: [i32; 3]) {
+        if full == self.full || self.list.resizing.is_some() {
+            return;
+        }
+        let widths: Vec<i32> = self.list.columns.iter().map(|c| c.width).collect();
+        if widths == column_widths(self.full, self.cut.width) {
+            let fresh = column_widths(full, self.cut.width);
+            for (col, w) in self.list.columns.iter_mut().zip(fresh) {
+                col.width = w;
+            }
+        }
+        self.full = full;
     }
 
     pub fn set_icon(&mut self, icon: Canvas) {
@@ -400,6 +428,9 @@ impl Window {
         if self.rows != updates || self.list.rows.greyed != greyed(self) {
             self.fill(updates, &forms.controls());
         }
+        let px = forms.fonts.size_px;
+        let version = listview::cells_width(&self.list.rows, 1, text, px, forms.text);
+        self.widen_version(full_widths(version));
         let picked = self.rows.iter().filter(|u| self.wanted(u)).count();
         let headline = match phase {
             Phase::Ready
@@ -1015,20 +1046,28 @@ mod tests {
     }
 
     #[test]
-    fn the_version_column_holds_a_dotted_version_and_the_one_it_replaces() {
+    fn the_version_column_widens_to_its_widest_version_and_name_keeps_its_least() {
         use reprisekit::interface::Interface;
         reprisekit::pins::fonts();
-        for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
+        let pairs = [
+            ("159.0.8154.58", "159.0.8154.80"),
+            ("159.0.8154.58", "159.0.8154.107"),
+            ("3.24.41-4ubuntu1.2", "3.24.41-4ubuntu1.3"),
+        ];
+        for (i, (current, version)) in [Interface::Classic, Interface::Blue, Interface::Glass]
+            .into_iter()
+            .flat_map(|i| pairs.map(|p| (i, p)))
+        {
             let forms = reprisekit::interfaces::theme_for(i);
             let text = TextRenderer::load(&forms.fonts);
             let cm = forms.controls();
             let snap = Update {
-                id: "firefox".into(),
-                name: "firefox".into(),
-                current: "159.0.8154.58".into(),
-                version: "159.0.8154.80".into(),
+                id: "chromium".into(),
+                name: "chromium".into(),
+                current: current.into(),
+                version: version.into(),
                 origin: Origin::Snap,
-                ..update("firefox")
+                ..update("chromium")
             };
             let flatpak = Update {
                 id: "app/org.example.Editor/x86_64/stable".into(),
@@ -1045,8 +1084,79 @@ mod tests {
                 w.draw(&mut c, &text, &forms, &forms, &Phase::Ready);
             });
             let short: Vec<_> = short.iter().map(|s| s.text.as_str()).collect();
-            assert!(short.is_empty(), "{i:?}: nothing is cut, not {short:?}");
+            assert!(
+                short.is_empty(),
+                "{i:?} {version}: nothing is cut, not {short:?}"
+            );
+            let widths: Vec<i32> = w.list.columns.iter().map(|c| c.width).collect();
+            assert!(
+                widths[0] >= NAME_MIN,
+                "{i:?} {version}: Name keeps {NAME_MIN}, not {widths:?}"
+            );
+            assert_eq!(widths.iter().sum::<i32>(), COLUMN_W.iter().sum::<i32>());
         }
+    }
+
+    fn long_version() -> Update {
+        Update {
+            id: "libgtk-3-0".into(),
+            name: "libgtk-3-0".into(),
+            current: "3.24.41-4ubuntu1.2".into(),
+            version: "3.24.41-4ubuntu1.3".into(),
+            origin: Origin::Package,
+            ..update("libgtk-3-0")
+        }
+    }
+
+    #[test]
+    fn the_version_column_follows_a_switch_of_look_and_text_size() {
+        use reprisekit::interface::Interface;
+        reprisekit::pins::fonts();
+        let rows = [long_version()];
+        let mut w = Window::new(None);
+        for (i, pct) in [
+            (Interface::Classic, 100),
+            (Interface::Glass, 200),
+            (Interface::Blue, 150),
+        ] {
+            let forms = reprisekit::interfaces::theme_for(i).with_text_size(pct);
+            let text = TextRenderer::load(&forms.fonts);
+            let asked = forms.text.size(CLIENT);
+            w.fit(asked, forms.text, &forms.controls());
+            w.sync(&Phase::Ready, &rows, false, &text, &forms);
+            let mut c = Canvas::new(asked.0 as u32, asked.1 as u32);
+            let ((), short) = reprisekit::pins::shortened_text(|| {
+                w.draw(&mut c, &text, &forms, &forms, &Phase::Ready);
+            });
+            let short: Vec<_> = short.iter().map(|s| s.text.as_str()).collect();
+            assert!(
+                short.is_empty(),
+                "{i:?} at {pct}%: nothing is cut, not {short:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_dragged_column_keeps_its_width_when_the_rows_change() {
+        reprisekit::pins::fonts();
+        let forms = reprisekit::interfaces::theme_for(reprisekit::interface::Interface::Classic);
+        let (text, cm) = (TextRenderer::load(&forms.fonts), forms.controls());
+        let mut w = Window::new(None);
+        w.fit(forms.text.size(CLIENT), forms.text, &cm);
+        let lay = listview::layout(&w.list, w.list_rect(), &cm);
+        let edge = lay.header.x + lay.col_w(&w.list.columns[0]);
+        let y = lay.header.y + lay.header.height / 2;
+        for ev in [
+            ListInput::Press(edge, y),
+            ListInput::Motion(edge - 40, y),
+            ListInput::Release(edge - 40, y),
+        ] {
+            w.list_pointer(ev, &cm);
+        }
+        let dragged: Vec<i32> = w.list.columns.iter().map(|c| c.width).collect();
+        w.sync(&Phase::Ready, &[long_version()], false, &text, &forms);
+        let after: Vec<i32> = w.list.columns.iter().map(|c| c.width).collect();
+        assert_eq!(after, dragged, "the dragged widths stay");
     }
 
     /// A 960x540 output at scale 2 leaves the window about 944x420 under Glass and 466 px of
