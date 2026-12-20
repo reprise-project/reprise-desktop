@@ -136,6 +136,15 @@ pub fn working<T: Send + 'static>(
     works: impl Fn(Codec, Backend) -> Option<T> + Send + Sync + 'static,
     timeout: Duration,
 ) -> Vec<(Codec, Backend, T)> {
+    working_by(codecs, works, |_, _| timeout)
+}
+
+/// [`working`] with a group's timeout for a codec as `timeout(codec, its first backend)`.
+fn working_by<T: Send + 'static>(
+    codecs: &[Codec],
+    works: impl Fn(Codec, Backend) -> Option<T> + Send + Sync + 'static,
+    timeout: impl Fn(Codec, Backend) -> Duration,
+) -> Vec<(Codec, Backend, T)> {
     let Some(&first) = codecs.first() else {
         return Vec::new();
     };
@@ -169,7 +178,11 @@ pub fn working<T: Send + 'static>(
                     }
                 }
             });
-        due.push(spawned.is_ok().then(|| Instant::now() + timeout));
+        due.push(
+            spawned
+                .is_ok()
+                .then(|| Instant::now() + timeout(first, groups[index][0])),
+        );
         if let Err(e) = spawned {
             log::warn!("{}: no probe thread: {e}", groups[index][0].label(first));
         }
@@ -182,7 +195,10 @@ pub fn working<T: Send + 'static>(
         match rx.recv_timeout(next.saturating_duration_since(Instant::now())) {
             Ok((index, at, found)) if due[index].is_some() => {
                 answers[index][at] = Some(found);
-                due[index] = (at + 1 < codecs.len()).then(|| Instant::now() + timeout);
+                let group = groups[index][0];
+                due[index] = codecs
+                    .get(at + 1)
+                    .map(|&c| Instant::now() + timeout(c, group));
             }
             Ok(_) => {}
             Err(RecvTimeoutError::Timeout) => {
@@ -192,10 +208,11 @@ pub fn working<T: Send + 'static>(
                         *due = None;
                         stop[index].store(true, Ordering::Relaxed);
                         let at = answers[index].iter().position(Option::is_none);
+                        let (codec, backend) = (codecs[at.unwrap_or_default()], groups[index][0]);
                         log::warn!(
                             "{} did not finish its test in {} s and is left out",
-                            groups[index][0].label(codecs[at.unwrap_or_default()]),
-                            timeout.as_secs_f32()
+                            backend.label(codec),
+                            timeout(codec, backend).as_secs_f32()
                         );
                     }
                 }
@@ -953,6 +970,21 @@ mod tests {
         found.into_iter().map(|(_, b, ())| b).collect()
     }
 
+    /// A timeout of `short` for `backend`'s group on `codec`, and one no test reaches elsewhere.
+    fn short_on(
+        codec: Codec,
+        backend: Backend,
+        short: Duration,
+    ) -> impl Fn(Codec, Backend) -> Duration {
+        move |c, b| {
+            if (c, b) == (codec, backend) {
+                short
+            } else {
+                Duration::from_secs(60)
+            }
+        }
+    }
+
     #[test]
     fn the_probe_keeps_vaapi_then_nvenc_then_vulkan_then_x264() {
         let tried = Arc::new(std::sync::Mutex::new(Vec::new()));
@@ -1014,7 +1046,7 @@ mod tests {
         let (_open, gate) = std::sync::mpsc::channel::<()>();
         let gate = std::sync::Mutex::new(gate);
         let started = Instant::now();
-        let found = working(
+        let found = working_by(
             &[Codec::H264],
             move |c, b| {
                 if b == Backend::Nvenc {
@@ -1022,7 +1054,7 @@ mod tests {
                 }
                 Some(b.label(c))
             },
-            Duration::from_millis(200),
+            short_on(Codec::H264, Backend::Nvenc, Duration::from_millis(200)),
         );
         assert!(
             started.elapsed() < Duration::from_secs(2),
@@ -1067,7 +1099,7 @@ mod tests {
         let (_open, gate) = std::sync::mpsc::channel::<()>();
         let gate = std::sync::Mutex::new(gate);
         let started = Instant::now();
-        let found = working(
+        let found = working_by(
             &[Codec::H264, Codec::H265],
             move |c, b| {
                 if (c, b) == (Codec::H265, Backend::Nvenc) {
@@ -1075,7 +1107,7 @@ mod tests {
                 }
                 Some(())
             },
-            Duration::from_millis(200),
+            short_on(Codec::H265, Backend::Nvenc, Duration::from_millis(200)),
         );
         assert!(
             started.elapsed() < Duration::from_secs(2),
@@ -1131,19 +1163,19 @@ mod tests {
         let timeout = Duration::from_millis(500);
         let tried = Arc::new(Mutex::new(Vec::new()));
         let log = tried.clone();
-        working(
+        working_by(
             &Codec::ALL,
             move |c, b| {
                 log.lock().unwrap().push((c, b));
                 match (c, b) {
                     // Answers past its deadline while the probe still waits for Vulkan.
-                    (Codec::H264, Backend::Nvenc) => std::thread::sleep(timeout * 3 / 2),
-                    (_, Backend::Vulkan) => std::thread::sleep(timeout * 7 / 10),
+                    (Codec::H264, Backend::Nvenc) => std::thread::sleep(timeout * 2),
+                    (_, Backend::Vulkan) => std::thread::sleep(timeout),
                     _ => {}
                 }
                 Some(())
             },
-            timeout,
+            short_on(Codec::H264, Backend::Nvenc, timeout),
         );
         let nvenc: Vec<_> = (tried.lock().unwrap().iter())
             .filter(|(_, b)| *b == Backend::Nvenc)
@@ -1158,7 +1190,7 @@ mod tests {
         let gate = std::sync::Mutex::new(gate);
         let timeout = Duration::from_millis(400);
         let started = Instant::now();
-        let found = working(
+        let found = working_by(
             &Codec::ALL,
             move |c, b| {
                 if (c, b) == (Codec::H264, Backend::Nvenc) {
@@ -1166,7 +1198,7 @@ mod tests {
                 }
                 Some(())
             },
-            timeout,
+            short_on(Codec::H264, Backend::Nvenc, timeout),
         );
         assert!(
             started.elapsed() < timeout * 2,
