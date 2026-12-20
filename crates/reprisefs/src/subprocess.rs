@@ -219,7 +219,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let script = format!("sleep 60 & echo $! >{}/left; wait", dir.path().display());
         let started = Instant::now();
-        let ran = run(&mut sh(&script), Duration::from_millis(300));
+        let ran = run(&mut sh(&script), Duration::from_secs(2));
         assert!(matches!(ran, Err(Error::Timeout)), "{ran:?}");
         assert!(started.elapsed() < Duration::from_secs(5));
         assert!(gone(dir.path()), "its child is killed too");

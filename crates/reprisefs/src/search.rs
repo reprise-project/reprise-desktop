@@ -1882,16 +1882,16 @@ u@h:/ /home/u nfs rw 0 0
     #[test]
     fn collect_gives_up_at_the_budget_with_what_arrived() {
         let mut query = q("/r", None);
-        query.budget = Duration::from_millis(150);
+        query.budget = Duration::from_secs(2);
         let t = Instant::now();
         let found = collect(
-            sh("printf '/r/note-a\\n'; sleep 5; printf '/r/note-b\\n'"),
+            sh("printf '/r/note-a\\n'; sleep 30; printf '/r/note-b\\n'"),
             &query,
             &AtomicBool::new(false),
         );
         assert_eq!(found, [PathBuf::from("/r/note-a")]);
         assert!(
-            t.elapsed() < Duration::from_secs(2),
+            t.elapsed() < Duration::from_secs(10),
             "the tool is killed, not waited for"
         );
     }

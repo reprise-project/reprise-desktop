@@ -2408,7 +2408,7 @@ mod tests {
             Vec::new(),
             Arc::default(),
             Duration::from_millis(300),
-            Clock::Real,
+            Clock::held(),
             move || {
                 let _ = wtx.send(());
             },
@@ -2436,6 +2436,8 @@ mod tests {
         let (wtx, woke) = channel();
         let meter = Arc::new(Meter::default());
         meter.set_paused(true);
+        let clock = Clock::held();
+        let deadline = Duration::from_millis(500);
         let job = PutJob::start_until(
             vec![
                 stuck(t.path().join("a.txt"), gate),
@@ -2444,14 +2446,23 @@ mod tests {
             dest.clone(),
             Vec::new(),
             meter,
-            Duration::from_millis(500),
-            Clock::Real,
+            deadline,
+            clock.clone(),
             move || {
                 let _ = wtx.send(());
             },
         );
         release.send(()).unwrap();
-        std::thread::sleep(Duration::from_millis(1500));
+        let until = std::time::Instant::now() + Duration::from_secs(30);
+        while !job.meter().parked() {
+            assert!(
+                std::time::Instant::now() < until,
+                "the job parks in the pause"
+            );
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        clock.advance(deadline * 3);
+        std::thread::sleep(deadline * 3);
         job.set_paused(false);
         let got = run(job, woke);
         assert!(

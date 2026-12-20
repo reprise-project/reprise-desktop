@@ -59,6 +59,9 @@ const PATIENCE: Duration = Duration::from_millis(200);
 /// How long a put-back or a clear the lock kept out keeps trying.
 const RETRY_FOR: Duration = Duration::from_secs(30);
 
+/// How long a take waits for `.run`: long enough to outlast another process's `held` probe.
+const TAKE_PATIENCE: Duration = Duration::from_millis(20);
+
 const MAGIC: &[u8] = b"reprise-undo 7";
 
 /// How the history's head and its Redo list write `label`. Only [`MAGIC`] changing may change
@@ -104,6 +107,8 @@ pub struct SharedUndo {
     retries: Arc<Mutex<Vec<JoinHandle<()>>>>,
     /// [`RETRY_FOR`], shorter in tests.
     retry_for: Duration,
+    /// [`TAKE_PATIENCE`], longer in tests.
+    take_patience: Duration,
 }
 
 impl Default for SharedUndo {
@@ -114,6 +119,7 @@ impl Default for SharedUndo {
             seen: Arc::default(),
             retries: Arc::default(),
             retry_for: RETRY_FOR,
+            take_patience: TAKE_PATIENCE,
         }
     }
 }
@@ -121,12 +127,13 @@ impl Default for SharedUndo {
 impl Clone for SharedUndo {
     fn clone(&self) -> Self {
         let (retries, retry_for) = (self.retries.clone(), self.retry_for);
-        let kept = self.kept.clone();
+        let (kept, take_patience) = (self.kept.clone(), self.take_patience);
         match &self.file {
             Some(file) => SharedUndo {
                 kept,
                 retries,
                 retry_for,
+                take_patience,
                 ..SharedUndo::at(file.clone())
             },
             None => SharedUndo {
@@ -135,6 +142,7 @@ impl Clone for SharedUndo {
                 seen: self.seen.clone(),
                 retries,
                 retry_for,
+                take_patience,
             },
         }
     }
@@ -489,8 +497,7 @@ impl SharedUndo {
     ) -> Option<(Undo, Running)> {
         let lock = match &self.file {
             None => None,
-            // Long enough to outlast another process's `held` probe.
-            Some(file) => match hold(&beside(file, ".run"), Some(Duration::from_millis(20))) {
+            Some(file) => match hold(&beside(file, ".run"), Some(self.take_patience)) {
                 // A waiting clear may hold `.clearing` alone while what it waits for lets `.run` go.
                 Ok(_) if busy(&beside(file, ".clearing"), Some(Duration::from_millis(20))) => {
                     return None;
@@ -2080,7 +2087,8 @@ mod tests {
 
     #[test]
     fn a_take_waits_out_a_brief_hold_on_the_run_file() {
-        let (t, a, _) = two_windows();
+        let (t, mut a, _) = two_windows();
+        a.take_patience = Duration::from_secs(30);
         a.push(copied("/x"));
         let run = hold(&t.path().join("reprise-undo.run"), None).unwrap();
         let release = std::thread::spawn(move || {

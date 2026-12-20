@@ -272,6 +272,24 @@ fn watch(
 mod tests {
     use super::*;
     use std::sync::mpsc;
+    use std::time::Instant;
+
+    /// Waits until an inotify watch of this process is on `dir`.
+    fn armed(dir: &Path) {
+        use std::os::unix::fs::MetadataExt;
+        let ino = format!(" ino:{:x} ", std::fs::metadata(dir).unwrap().ino());
+        let on_dir = |fd: std::fs::DirEntry| {
+            std::fs::read_to_string(fd.path()).is_ok_and(|info| {
+                info.lines()
+                    .any(|l| l.starts_with("inotify ") && l.contains(&ino))
+            })
+        };
+        let until = Instant::now() + Duration::from_secs(30);
+        while !(std::fs::read_dir("/proc/self/fdinfo").unwrap().flatten()).any(on_dir) {
+            assert!(Instant::now() < until, "{} is watched", dir.display());
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
 
     #[test]
     fn a_file_made_in_a_watched_directory_ends_the_wait() {
@@ -351,8 +369,7 @@ mod tests {
             let read = Some((ended, || false));
             tx.send(wait_or_read(&dirs, Duration::from_millis(300), &stopped, read).unwrap())
         });
-        // Give the thread time to watch.
-        std::thread::sleep(Duration::from_millis(200));
+        armed(dir.path());
         std::fs::write(dir.path().join("a.png"), b"").unwrap();
         drop(read);
         assert_eq!(rx.recv_timeout(Duration::from_secs(5)), Ok(Woke::Changed));
