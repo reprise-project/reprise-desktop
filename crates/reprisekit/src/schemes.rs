@@ -322,8 +322,8 @@ pub static SCHEMES: &[(&str, ColorScheme)] = &[
             gradient_menu_band: Color::rgb(0, 0, 255),
             menu_band_text: Color::rgb(255, 255, 255),
             desktop_text: Color::rgb(255, 255, 255),
-            info_bk: Color::rgb(255, 255, 225),
-            info_text: Color::rgb(0, 0, 0),
+            info_bk: Color::rgb(0, 0, 0),
+            info_text: Color::rgb(255, 255, 255),
             hot_light: Color::rgb(216, 112, 216),
             menu_hilight: Color::rgb(0, 0, 255),
             menu_bar: Color::rgb(0, 0, 0),
@@ -358,8 +358,8 @@ pub static SCHEMES: &[(&str, ColorScheme)] = &[
             gradient_menu_band: Color::rgb(0, 0, 255),
             menu_band_text: Color::rgb(255, 255, 255),
             desktop_text: Color::rgb(255, 255, 255),
-            info_bk: Color::rgb(255, 255, 225),
-            info_text: Color::rgb(0, 0, 0),
+            info_bk: Color::rgb(0, 0, 0),
+            info_text: Color::rgb(0, 255, 0),
             hot_light: Color::rgb(216, 112, 216),
             menu_hilight: Color::rgb(0, 255, 255),
             menu_bar: Color::rgb(0, 0, 0),
@@ -394,8 +394,8 @@ pub static SCHEMES: &[(&str, ColorScheme)] = &[
             gradient_menu_band: Color::rgb(0, 0, 255),
             menu_band_text: Color::rgb(255, 255, 255),
             desktop_text: Color::rgb(255, 255, 255),
-            info_bk: Color::rgb(255, 255, 225),
-            info_text: Color::rgb(0, 0, 0),
+            info_bk: Color::rgb(0, 0, 0),
+            info_text: Color::rgb(255, 255, 255),
             hot_light: Color::rgb(216, 112, 216),
             menu_hilight: Color::rgb(128, 0, 128),
             menu_bar: Color::rgb(0, 0, 0),
@@ -430,7 +430,7 @@ pub static SCHEMES: &[(&str, ColorScheme)] = &[
             gradient_menu_band: Color::rgb(0, 0, 255),
             menu_band_text: Color::rgb(255, 255, 255),
             desktop_text: Color::rgb(0, 0, 0),
-            info_bk: Color::rgb(255, 255, 225),
+            info_bk: Color::rgb(255, 255, 255),
             info_text: Color::rgb(0, 0, 0),
             hot_light: Color::rgb(0, 0, 0),
             menu_hilight: Color::rgb(0, 0, 0),
@@ -1335,6 +1335,20 @@ mod tests {
             ("button_text", cs.button_text.contrast(cs.button_face)),
             ("title_text", cs.title_text.contrast(cs.active_title)),
         ]
+    }
+
+    #[test]
+    fn high_contrast_tips_wear_the_window_pair() {
+        for (name, cs) in SCHEMES
+            .iter()
+            .filter(|(n, _)| n.starts_with("High Contrast"))
+        {
+            assert_eq!(
+                (cs.info_bk, cs.info_text),
+                (cs.window, cs.window_text),
+                "{name}: the info pair is the window pair"
+            );
+        }
     }
 
     #[test]
