@@ -446,9 +446,12 @@ pub(super) fn ids(p: Page) -> &'static [(&'static str, &'static str)] {
                 "pages-input-turn-stickykeys-off-when-two-keys",
             ),
             ("slow_keys", "pages-input-use-slowkeys"),
-            ("slow_keys_delay", "pages-input-slowkeys-delay"),
+            ("slow_keys_delay", "pages-input-keys-must-be-held-down-for"),
             ("bounce_keys", "pages-input-use-bouncekeys"),
-            ("bounce_keys_delay", "pages-input-bouncekeys-delay"),
+            (
+                "bounce_keys_delay",
+                "pages-input-ignore-a-key-pressed-again-within",
+            ),
             ("key_shortcuts", "pages-input-use-the-keyboard-shortcuts"),
             (
                 "high_contrast_shortcut",

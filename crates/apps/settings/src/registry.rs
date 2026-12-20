@@ -956,8 +956,16 @@ mod tests {
             (Page::Mouse, "double_click_ms", "Double-click speed"),
             (Page::Mouse, "mouse_scroll_speed", "Scroll speed"),
             (Page::Touchpad, "touchpad_scroll_speed", "Scroll speed"),
-            (Page::TextKeys, "slow_keys_delay", "SlowKeys delay"),
-            (Page::TextKeys, "bounce_keys_delay", "BounceKeys delay"),
+            (
+                Page::TextKeys,
+                "slow_keys_delay",
+                "Keys must be held down for:",
+            ),
+            (
+                Page::TextKeys,
+                "bounce_keys_delay",
+                "Ignore a key pressed again within:",
+            ),
             (Page::PointerAlerts, "mouse_keys_speed", "MouseKeys speed"),
             (
                 Page::PointerAlerts,

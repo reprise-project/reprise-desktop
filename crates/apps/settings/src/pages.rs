@@ -571,11 +571,12 @@ pub fn time_edit(id: &'static str, x: i32, y: i32, w: i32) -> Item {
 /// A trackbar `name` between 44 px `ends` labels on row `y`, across a column from `x` ([`GX`] in a
 /// group, [`X`] on the page) to as far in from the right, growing up to [`TRACK_MAX`]; its value
 /// sits right-aligned `value_dy` above. Returns the value, left label, trackbar and right label.
+/// Without a name, the caller puts the trackbar right after the caption that names it.
 #[allow(clippy::too_many_arguments)]
 fn ends_track(
     a: Area,
     ids: [&'static str; 4],
-    name: &str,
+    name: Option<&str>,
     y: i32,
     value_dy: i32,
     ends: (&str, &str),
@@ -588,12 +589,12 @@ fn ends_track(
     let w = a.track(Area::MIN.right() - (x - X) - 50 - track_x);
     let track = Rect::new(track_x, y - 6, w, trackbar::HEIGHT);
     let right = track.right() + 6;
+    let mut bar = Item::new(track_id, track, Control::TrackBar(bar)).valued_by(value_id);
+    bar.name = name.map(str::to_owned);
     [
         Item::value_at(value_id, right + 44 - 80, y - value_dy, 80, ""),
         Item::label_at(left_id, x, y, 44, ends.0),
-        Item::new(track_id, track, Control::TrackBar(bar))
-            .named(name)
-            .valued_by(value_id),
+        bar,
         Item::label_at(right_id, right, y, 44, ends.1),
     ]
 }

@@ -289,7 +289,7 @@ fn motion(a: Area, y: i32, ids: [&'static str; 6], name: &str) -> Vec<Item> {
     items.extend(ends_track(
         a,
         [slow_id, track_id, fast_id, value_id],
-        name,
+        Some(name),
         y + 21,
         21,
         (&tr!("pages-input-slow"), &tr!("pages-input-fast")),
@@ -319,7 +319,7 @@ fn scroll_speed(a: Area, y: i32, ids: [&'static str; 5]) -> Vec<Item> {
     items.extend(ends_track(
         a,
         [slow_id, track_id, fast_id, value_id],
-        &tr!("pages-input-scroll-speed"),
+        Some(&tr!("pages-input-scroll-speed")),
         y + 27,
         27,
         (&tr!("pages-input-slow"), &tr!("pages-input-fast")),
@@ -437,7 +437,7 @@ pub fn mouse(a: Area) -> Form {
             "double_click_fast",
             "double_click_value",
         ],
-        &tr!("pages-input-double-click-speed-2"),
+        Some(&tr!("pages-input-double-click-speed-2")),
         95,
         27,
         (&tr!("pages-input-slow"), &tr!("pages-input-fast")),
@@ -849,7 +849,6 @@ pub fn text_and_keys(a: Area) -> Form {
             "slow_long",
             "slow_delay_value",
         ],
-        &tr!("pages-input-slowkeys-delay"),
         TrackBar::new(0, DELAY_STEPS),
     ));
     items.extend(delay_group(
@@ -868,7 +867,6 @@ pub fn text_and_keys(a: Area) -> Form {
             "bounce_long",
             "bounce_delay_value",
         ],
-        &tr!("pages-input-bouncekeys-delay"),
         TrackBar::new(0, BOUNCE_DELAY.count),
     ));
     items.push(group(
@@ -910,10 +908,9 @@ pub fn text_and_keys(a: Area) -> Form {
 }
 
 /// A group at `y` for a key aid with a delay: its note (id and text) if any, its check box, the
-/// delay's label and a Shorter-Longer trackbar `name` to a reader; 89 px tall, 110 with a note.
+/// delay's label and a Shorter-Longer trackbar that label names; 89 px tall, 110 with a note.
 /// `ids` and `texts` are the group, check box and label; `track` are the trackbar row's ids as
 /// [`ends_track`] takes them.
-#[allow(clippy::too_many_arguments)]
 fn delay_group(
     a: Area,
     y: i32,
@@ -921,7 +918,6 @@ fn delay_group(
     texts: [&str; 3],
     note: Option<(&'static str, &str)>,
     track: [&'static str; 4],
-    name: &str,
     bar: TrackBar,
 ) -> Vec<Item> {
     let [group_id, check_id, label_id] = ids;
@@ -933,16 +929,17 @@ fn delay_group(
     }
     items.push(Item::check(check_id, GX, y + 18 + dy, check));
     items.push(Item::label_at(label_id, GX, y + 40 + dy, 200, label));
-    items.extend(ends_track(
+    let [value, shorter, bar, longer] = ends_track(
         a,
         track,
-        name,
+        None,
         y + 62 + dy,
         22,
         (&tr!("pages-input-shorter"), &tr!("pages-input-longer")),
         GX,
         bar,
-    ));
+    );
+    items.extend([bar, value, shorter, longer]);
     items
 }
 
