@@ -323,7 +323,7 @@ fileops-write-pasted-the-pasted-picture = the pasted picture
 fileops-asking-landed-paste = Paste
 # A cut Recycle Bin item from a drive's own Recycle Bin, pasted into a folder on another drive.
 fileops-bin-paste-off-drive = Cannot paste { $name } here: an item from a drive's Recycle Bin can be pasted only into a folder on that drive.
-# A cut Recycle Bin item pasted into a Recycle Bin's own folder of items, opened as a folder.
+# A cut Recycle Bin item pasted into a folder inside a Recycle Bin, opened as a folder.
 fileops-bin-paste-into-bin = Cannot paste { $name } into a folder of the Recycle Bin.
 fileops-empty-bin-now-error-deleting-file-or-folder = Error Deleting File or Folder
 fileops-empty-bin-now-cannot-find-the-recycle-bin = Cannot find the Recycle Bin.

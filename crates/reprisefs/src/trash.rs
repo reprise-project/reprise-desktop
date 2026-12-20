@@ -947,6 +947,17 @@ pub fn names_bin_entry(path: &Path) -> bool {
         || name == Some(uid.as_ref()) && root.parent().is_some_and(|p| p.ends_with(".Trash"))
 }
 
+/// Whether `dir` lies inside a trash: its `files/` or `info/`, or a folder in a trashed one.
+pub fn within_bin(dir: &Path) -> bool {
+    let trash_folder = |a: &Path| {
+        (a.ends_with("files") || a.ends_with("info"))
+            && a.parent()
+                .is_some_and(|root| names_bin_entry(&root.join("files/x")))
+    };
+    dir.ancestors()
+        .any(|a| names_bin_entry(a) || trash_folder(a))
+}
+
 /// The top of the drive whose trash holds entry `files`, which goes back only onto that drive;
 /// None for the home trash's.
 pub fn entry_drive(files: &Path) -> Option<&Path> {
@@ -2207,6 +2218,23 @@ mod tests {
             &drive.join(format!(".Trash-{}/files/a", u + 1))
         ));
         assert!(!names_bin_entry(Path::new("/home/u/files/a.txt")));
+    }
+
+    #[test]
+    fn a_folder_within_a_trash_is_any_below_its_files_or_info() {
+        let u = uid();
+        let tmp = tempfile::tempdir().unwrap();
+        let _bin = TempBin::at(tmp.path());
+        let home = tmp.path().join("Trash");
+        for inside in ["files", "info", "files/a", "files/a/b/c"] {
+            assert!(within_bin(&home.join(inside)), "{inside} is in the trash");
+        }
+        let drive = PathBuf::from("/run/media/u/USB");
+        assert!(within_bin(&drive.join(format!(".Trash-{u}/info"))));
+        assert!(within_bin(&drive.join(format!(".Trash/{u}/files/a/b"))));
+        assert!(!within_bin(&home), "the trash's own folder holds no items");
+        assert!(!within_bin(&drive));
+        assert!(!within_bin(Path::new("/home/u/files/a")));
     }
 
     #[test]

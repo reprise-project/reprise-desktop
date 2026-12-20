@@ -681,7 +681,7 @@ impl Explorer {
 
     /// A paste of items cut in the Recycle Bin: a Restore into `dir`, which Undo sends back to
     /// the bin. The cut leaves the clipboard as the Restore starts. A drive's item pastes only
-    /// onto its drive, and none into a trash's own `files/`.
+    /// onto its drive, and none into a trash.
     fn paste_from_bin(
         &mut self,
         paths: Vec<PathBuf>,
@@ -690,14 +690,16 @@ impl Explorer {
         ctx: &mut Ctx,
     ) -> Reply {
         let title = tr!("removing-poll-removal-error-restoring-file-or-folder");
-        if reprisefs::trash::names_bin_entry(&dir.join("x")) {
-            let text = tr!("fileops-bin-paste-into-bin", name = file_label(&paths[0]));
+        let shown =
+            |p: &Path| reprisefs::trash::trashed(p).map_or_else(|_| file_label(p), |t| t.name);
+        if reprisefs::trash::within_bin(&dir) {
+            let text = tr!("fileops-bin-paste-into-bin", name = shown(&paths[0]));
             return self.message_box(&title, text, ctx);
         }
         let off_drive = (paths.iter())
             .find(|p| reprisefs::trash::entry_drive(p).is_some_and(|top| !dir.starts_with(top)));
         if let Some(p) = off_drive {
-            let text = tr!("fileops-bin-paste-off-drive", name = file_label(p));
+            let text = tr!("fileops-bin-paste-off-drive", name = shown(p));
             return self.message_box(&title, text, ctx);
         }
         let items = (paths.iter())
