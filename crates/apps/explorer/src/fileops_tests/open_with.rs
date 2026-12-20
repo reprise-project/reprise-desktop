@@ -677,6 +677,73 @@ fn a_player_whose_command_takes_no_file_starts_bare() {
     assert_eq!(argv[1..], ["--library"]);
 }
 
+/// A window on a text file whose programs come from an [`crate::AppsWatch`] on `apps_dirs`.
+fn watching_apps(apps_dirs: Vec<PathBuf>, ctx: &mut Ctx) -> (tempfile::TempDir, Explorer) {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    std::fs::write(dir.path().join("a.txt"), "1").expect("write");
+    let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), ctx);
+    for it in &mut ex.items {
+        it.mime = Some("text/plain".into());
+    }
+    let watch = crate::AppsWatch::new(apps_dirs, reprisefs::apps::scan).expect("inotify");
+    watch.arm();
+    ex.app_index = crate::AppIndex::watching(&ctx.wake, watch);
+    (dir, ex)
+}
+
+/// Waits up to 30 s for the text file's Open With to offer `want` programs.
+fn offers(ex: &mut Explorer, ctx: &mut Ctx, want: usize) {
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    loop {
+        let n = ex.build_open_with(0, &mut Default::default(), ctx).len();
+        if n == want {
+            return;
+        }
+        assert!(
+            std::time::Instant::now() < until,
+            "{n} programs offered, not {want}"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+}
+
+fn install_editor(dir: &Path, name: &str) {
+    std::fs::create_dir_all(dir).expect("mkdir");
+    std::fs::write(
+        dir.join(format!("{name}.desktop")),
+        format!("[Desktop Entry]\nType=Application\nName={name}\nExec=/bin/sh %f\nMimeType=text/plain;\n"),
+    )
+    .expect("write");
+}
+
+#[test]
+fn a_program_installed_while_the_window_is_open_is_offered_by_open_with() {
+    let apps = tempfile::tempdir().expect("a temp dir");
+    std::fs::create_dir(apps.path().join("wine")).expect("mkdir");
+    let mut ctx = test_ctx();
+    let (_dir, mut ex) = watching_apps(vec![apps.path().to_path_buf()], &mut ctx);
+    offers(&mut ex, &mut ctx, 0);
+    install_editor(apps.path(), "Editor");
+    offers(&mut ex, &mut ctx, 1);
+    install_editor(&apps.path().join("wine"), "Notes");
+    offers(&mut ex, &mut ctx, 2);
+}
+
+#[test]
+fn an_applications_folder_made_after_the_window_opened_is_watched() {
+    let root = tempfile::tempdir().expect("a temp dir");
+    let apps = root.path().join("share/applications");
+    let mut ctx = test_ctx();
+    let (_dir, mut ex) = watching_apps(vec![apps.clone()], &mut ctx);
+    offers(&mut ex, &mut ctx, 0);
+    install_editor(&apps, "Editor");
+    offers(&mut ex, &mut ctx, 1);
+    install_editor(&apps, "Writer");
+    offers(&mut ex, &mut ctx, 2);
+    install_editor(&apps.join("wine/Programs"), "Notes");
+    offers(&mut ex, &mut ctx, 3);
+}
+
 /// Picks `names` in `ex` and rebuilds the pane and the command bar.
 fn pick_names(ex: &mut Explorer, names: &[&str], ctx: &mut Ctx) {
     ex.sv.selection.set = (ex.items.iter().enumerate())
