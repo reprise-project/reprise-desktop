@@ -69,7 +69,9 @@ impl Viewer {
         self.shown = shown.start as u32..shown.end as u32;
         self.in_view = in_view;
         self.reader = ctx.reader;
-        // A fitted zoom's room to step comes from this layout; the bars below draw it.
+        // Go to Page and a fitted zoom's room to step come from this layout; the bars below
+        // draw them.
+        self.fit_field(ctx);
         self.sync_menus();
         let jobs: Vec<Job> = (wants.into_iter().map(Job::Draw))
             .chain(self.text_jobs())

@@ -377,6 +377,23 @@ impl Viewer {
         Reply::redraw()
     }
 
+    /// Follows the layout's room for the page field: a field the window narrowed away drops its
+    /// edit and hands the keyboard to the pages.
+    pub(crate) fn fit_field(&mut self, ctx: &Ctx) {
+        self.field_shown = self.page_field(ctx).is_some();
+        if !self.field_shown && self.focus == Focus::Field {
+            self.drop_field();
+        }
+    }
+
+    /// The field lets go of the keyboard and puts the current page back.
+    fn drop_field(&mut self) {
+        self.field.leave();
+        self.field
+            .set(i32::try_from(self.current + 1).unwrap_or(i32::MAX));
+        self.focus = Focus::Pages;
+    }
+
     /// View > Go to Page: the field takes the keyboard with its number selected.
     pub(crate) fn focus_field(&mut self) {
         self.focus = Focus::Field;
@@ -398,10 +415,7 @@ impl Viewer {
                 return Some(Reply::redraw());
             }
             keysym::ESCAPE => {
-                self.field.leave();
-                self.field
-                    .set(i32::try_from(self.current + 1).unwrap_or(i32::MAX));
-                self.focus = Focus::Pages;
+                self.drop_field();
                 return Some(Reply::redraw());
             }
             keysym::UP | keysym::KP_UP => return Some(self.field_step(1, ctx)),

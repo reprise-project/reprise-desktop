@@ -2382,6 +2382,48 @@ mod glass {
     }
 
     #[test]
+    fn go_to_page_greys_while_a_narrow_window_hides_the_page_field() {
+        let mut v = opened(fixture::pages(&[(612, 792); 5]));
+        let mut ctx = glass_ctx(Style::Glass);
+        ctx.size = (120, 480);
+        settle(&mut v, &mut ctx, 1);
+        assert!(!v.row_live(title::VIEW, row::GO_TO), "greyed while hidden");
+        key(&mut v, 0x67, true, &mut ctx);
+        assert_eq!(v.focus, Focus::Pages, "Ctrl+G leaves the keyboard be");
+        ctx.size = (800, 480);
+        settle(&mut v, &mut ctx, 1);
+        assert!(
+            v.row_live(title::VIEW, row::GO_TO),
+            "live once the field shows"
+        );
+        key(&mut v, 0x67, true, &mut ctx);
+        assert_eq!(v.focus, Focus::Field, "Ctrl+G reaches the field");
+    }
+
+    #[test]
+    fn a_narrow_window_drops_the_page_fields_keyboard_and_its_edit() {
+        let mut v = opened(fixture::pages(&[(612, 792); 5]));
+        let mut ctx = glass_ctx(Style::Glass);
+        settle(&mut v, &mut ctx, 1);
+        key(&mut v, 0x67, true, &mut ctx);
+        typed(&mut v, "4", &mut ctx);
+        assert!(v.field.editing());
+        ctx.size = (120, 480);
+        settle(&mut v, &mut ctx, 1);
+        assert_eq!(v.focus, Focus::Pages, "the pages take the keyboard");
+        assert!(!v.field.editing(), "the half-typed number is dropped");
+        ctx.size = (800, 480);
+        settle(&mut v, &mut ctx, 1);
+        key(&mut v, keysym::RETURN, false, &mut ctx);
+        assert_eq!(
+            (v.focus, v.current),
+            (Focus::Pages, 0),
+            "Enter goes nowhere"
+        );
+        assert_eq!(v.field.value(), 1, "the field shows the current page");
+    }
+
+    #[test]
     fn a_click_on_the_page_arrow_takes_the_keyboard_from_the_command_bar() {
         let mut v = opened(fixture::pages(&[(612, 792); 5]));
         let mut ctx = glass_ctx(Style::Glass);
