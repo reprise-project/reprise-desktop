@@ -705,6 +705,41 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_window_whose_icon_is_drawn_only_in_text_shows_the_program_glyph() {
+        let root = super::svg_theme(&[], &[]);
+        std::fs::write(
+            root.join("test/scalable/apps/lettered.svg"),
+            r##"<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48"><text x="2" y="46" style="font-size:52px">X</text></svg>"##,
+        )
+        .unwrap();
+        let mut h = two_outputs("classic", &root);
+        let mut c = h.connect();
+        let t = h.map_toplevel(&mut c, "lettered", 200, 100);
+        let px = h.state.config.theme.icon_size();
+        let icon = |h: &mut crate::harness::Harness| {
+            let State {
+                windows,
+                icons,
+                app_index,
+                ..
+            } = &mut h.state;
+            let win = windows.iter().find(|w| w.id == t.id).unwrap();
+            window_icon_waiting(icons, app_index, win, px)
+        };
+        // The decode may land during the map's roundtrips: wait on its answer, not on a job.
+        let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while icon(&mut h).1.is_some() {
+            assert!(std::time::Instant::now() < end, "the icon never landed");
+            h.run_for(5);
+        }
+        assert!(
+            icon(&mut h) == (None, None),
+            "no icon: the title bar and task button draw the program glyph"
+        );
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
     fn a_cached_menu_icon_draws_when_the_menu_opens() {
         let root = super::svg_theme(&["help-browser"], &[]);
         let mut h = two_outputs("classic", &root);
