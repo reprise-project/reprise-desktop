@@ -53,7 +53,8 @@ pub struct Laid {
 /// The place the user gave a frame, kept while the layout keeps it from there.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Way {
-    /// The output under the frame's centre at the user's place; None when it was on none.
+    /// The output under the frame's centre at the user's place, or for a frame larger than a work
+    /// area with its top-left corner on that area's left edge, that output; None when on none.
     pub home: Option<Screen>,
     /// The home's box when last laid out.
     pub home_box: Rect,
@@ -121,14 +122,16 @@ impl Way {
     /// `buttons` is the frame's caption-button point.
     pub fn of(r: Rect, client: (i32, i32), text: u32, laid: &[Laid], buttons: (i32, i32)) -> Way {
         let (cx, cy) = (r.x + r.width / 2, r.y + r.height / 2);
-        let home = laid.iter().find(|l| l.b.contains(cx, cy));
+        let larger = |l: &Laid| r.width > l.area.width || r.height > l.area.height;
+        let home = (laid.iter().find(|l| l.b.contains(cx, cy))).or_else(|| {
+            let at_left = |l: &&Laid| r.x == l.area.x && l.area.contains(r.x, r.y);
+            laid.iter().filter(at_left).find(|l| larger(l))
+        });
         let reach = laid.iter().any(|l| l.b.contains(buttons.0, buttons.1));
         let (home_box, over) =
             home.map_or((Rect::default(), [0; 4]), |l| (l.b, overhang(r, l.area)));
         let chrome = (r.width - client.0, r.height - client.1);
-        let outgrown = home.is_some_and(|l| {
-            (r.width > l.area.width || r.height > l.area.height) && r.x == l.area.x
-        });
+        let outgrown = home.is_some_and(|l| larger(l) && r.x == l.area.x);
         Way {
             home: home.map(|l| l.screen.clone()),
             home_box,
@@ -238,7 +241,8 @@ pub struct Bounds {
     /// The output boxes one of which keeps its caption buttons, when the room reaches past its
     /// output; empty when anywhere in the room will do.
     pub screens: Vec<Rect>,
-    /// The box of the output it is placed on: its centre stays inside.
+    /// The box of the output it is placed on: its centre stays inside, or no further off it
+    /// than the frame a step leaves from.
     pub output: Rect,
     /// The boxes of the other outputs past the room's left edge: a step takes the frame further
     /// past that edge only at rows none of them holds, unless none is free elsewhere.
@@ -260,14 +264,20 @@ impl Bounds {
     }
 
     /// Whether spacing may put frame `r`, stepped from `from`, with its caption buttons at
-    /// `buttons`: they lie in the room and on `screens`, its centre on the output, and further past
-    /// the left edge than `from` it goes only at rows no output in `left` holds, unless one holds
-    /// `from`'s rows.
+    /// `buttons`: they lie in the room and on `screens`, its centre on the output (on an axis
+    /// where `from`'s is off it, no further off), and further past the left edge than `from` it
+    /// goes only at rows no output in `left` holds, unless one holds `from`'s rows.
     pub fn takes(&self, r: Rect, from: Rect, (bx, by): (i32, i32)) -> bool {
         let further_left = r.x < from.x.min(self.room.x);
+        let off = |v: i32, lo: i32, len: i32| (lo - v).max(v - (lo + len - 1)).max(0);
+        let o = self.output;
+        let centred = off(r.x + r.width / 2, o.x, o.width)
+            <= off(from.x + from.width / 2, o.x, o.width)
+            && off(r.y + r.height / 2, o.y, o.height)
+                <= off(from.y + from.height / 2, o.y, o.height);
         self.room.contains(bx, by)
             && (self.screens.is_empty() || self.screens.iter().any(|s| s.contains(bx, by)))
-            && self.output.contains(r.x + r.width / 2, r.y + r.height / 2)
+            && centred
             && !(further_left && self.left_at(r) && !self.left_at(from))
     }
 }

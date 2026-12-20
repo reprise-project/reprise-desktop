@@ -1933,10 +1933,15 @@ fn a_window_gathered_by_only_1_onto_a_taken_spot_stays_inside_the_work_area() {
 /// A window opened on V-2 at 150% whose client draws 1300x800 at least, larger than the work
 /// area.
 fn opened_large(h: &mut Harness, c: &mut TestClient) -> Toplevel {
-    let t = h.open_toplevel(c, "test.app", |t| t.set_min_size(1300, 800));
+    opened_at_least(h, c, (1300, 800))
+}
+
+/// A window whose client draws `size` at least, from its first commit.
+fn opened_at_least(h: &mut Harness, c: &mut TestClient, size: (i32, i32)) -> Toplevel {
+    let t = h.open_toplevel(c, "test.app", |t| t.set_min_size(size.0, size.1));
     h.roundtrip(c);
-    h.resize_self(c, t, 1300, 800);
-    c.side.shells[t.shell].floor = (1300, 800);
+    h.resize_self(c, t, size.0, size.1);
+    c.side.shells[t.shell].floor = size;
     h.roundtrip(c);
     t
 }
@@ -1986,4 +1991,40 @@ fn two_windows_that_opened_larger_than_their_work_area_stay_a_step_apart_at_a_sc
     );
     reload(&mut h, &mut c, &v2_scale("1.5"));
     assert_eq!(ts.map(|t| frame(&h, t)), opened, "back where they opened");
+}
+
+/// Two windows opened on V-2 at 150% with clients of at least `size`, a step apart at their
+/// area's top left, keep those places at 200% and back at 150%.
+fn two_opened_at_least_stay_a_step_apart(size: (i32, i32)) {
+    let (mut h, mut c) = glass_two();
+    reload(&mut h, &mut c, &v2_scale("1.5"));
+    h.pointer_to(2400.0, 300.0);
+    let ts = [0, 1].map(|_| opened_at_least(&mut h, &mut c, size));
+    let step = h.state.config.theme.metrics.cascade_step;
+    let opened = ts.map(|t| frame(&h, t));
+    let area = h.state.usable_area(Some(&output(&h, "V-2")));
+    assert_eq!(
+        opened.map(|r| (r.x, r.y)),
+        [(area.x, area.y), (area.x, area.y + step)],
+        "the second opened a step down"
+    );
+    reload(&mut h, &mut c, &v2_scale("2"));
+    let area = h.state.usable_area(Some(&output(&h, "V-2")));
+    assert_eq!(
+        ts.map(|t| (frame(&h, t).x, frame(&h, t).y)),
+        [(area.x, area.y), (area.x, area.y + step)],
+        "each keeps its left edge on V-2, a step apart"
+    );
+    reload(&mut h, &mut c, &v2_scale("1.5"));
+    assert_eq!(ts.map(|t| frame(&h, t)), opened, "back where they opened");
+}
+
+#[test]
+fn two_windows_whose_centres_leave_the_screen_at_a_scale_change_stay_a_step_apart() {
+    two_opened_at_least_stay_a_step_apart((1500, 800));
+}
+
+#[test]
+fn two_windows_that_opened_with_their_centres_off_the_screen_stay_a_step_apart() {
+    two_opened_at_least_stay_a_step_apart((2000, 800));
 }
