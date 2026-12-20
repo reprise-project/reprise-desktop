@@ -20,9 +20,9 @@
 //!   balloon. The group with the newest notification comes first. A
 //!   notification its row cuts short shows whole in an info tip under its row
 //!   (over it near the list's foot) while the pointer rests on the row or the
-//!   tip, its message and body wrapped, at most [`WHOLE_LINES`] lines. The
-//!   keyboard's selection shows no tip, so the rows below stay in view; a
-//!   reader hears the whole text as the row's name.
+//!   tip, or while the keyboard holds the list and selected it last, its
+//!   message and body wrapped, at most [`WHOLE_LINES`] lines. A reader hears
+//!   the message as the row's name and the whole body in its description.
 //! - **Action buttons**: the selected notification, and the one the pointer
 //!   rests on, show the buttons of the actions it can still run in place of
 //!   its time: at most [`ROW_BUTTONS`], each 88x23 (narrower so the
@@ -162,8 +162,10 @@ pub struct History {
     page: usize,
     /// The notification row the pointer rests on, shown whole in a tip when its row cuts it.
     pointed: Option<Pointed>,
-    /// The pointed notification's tip as last drawn, logical px: a click on it lands on its row.
-    tip: Cell<Option<Rect>>,
+    /// The tipped row and its tip as last drawn, logical px: a click on the tip lands on its row.
+    tip: Cell<Option<(usize, Rect)>>,
+    /// The pointer came onto a row after the last key: its row's tip wins over the selection's.
+    pointer_last: bool,
     focus: Stop,
     /// Opened by key it rings the list's row at once; opened by the pointer, from the first key.
     pub cues: Cues,
@@ -387,6 +389,7 @@ impl History {
             page: ROWS as usize,
             pointed: None,
             tip: Cell::new(None),
+            pointer_last: false,
             focus: Stop::List,
             cues: Cues::NONE,
         }
@@ -703,6 +706,7 @@ impl History {
 
     pub fn key(&mut self, key: Key) -> Event {
         self.cues.key(false);
+        self.pointer_last = false;
         self.keep_focus();
         match (key, self.focus()) {
             (Key::Escape, _) => return Event::Close,
@@ -919,9 +923,24 @@ impl History {
         if self.pointed == pointed {
             return false;
         }
+        self.pointer_last |= pointed.is_some();
         self.pointed = pointed;
         self.tip.set(None);
         true
+    }
+
+    /// The notification row whose tip shows when its row cuts it: the selection while the
+    /// keyboard holds the list and moved after the pointer, else the pointed row unless the
+    /// pointer rests on one of its buttons.
+    fn tipped(&self) -> Option<usize> {
+        let keyed = self.cues.focus && !self.pointer_last && self.focus() == Stop::List;
+        match keyed {
+            true => self.list.selected.filter(|&i| self.note_at(i).is_some()),
+            false => self
+                .pointed_part()
+                .filter(|p| p.button.is_none())
+                .map(|p| p.row),
+        }
     }
 
     /// The pointed row and button, while the list has not scrolled since by any path (wheel,
@@ -1007,7 +1026,7 @@ pub fn hit(h: &History, x: i32, y: i32, cm: &ControlMetrics) -> Hit {
             return Hit::Action(i, k);
         }
     }
-    if let (Some(i), Some(tip)) = (h.pointed(), h.tip.get())
+    if let Some((i, tip)) = h.tip.get()
         && tip.contains(x, y)
     {
         return Hit::List(grouplist::Hit::Row(i));
@@ -1182,9 +1201,9 @@ pub fn draw(theme: &Theme, text: &TextRenderer, h: &History) -> Canvas {
     flyout::shadowed(theme, c)
 }
 
-/// The pointed notification's message and body, wrapped in an info tip under its row, over it
-/// where the list's foot is nearer, when the row cuts them short; the tip keeps inside the list.
-/// Returns the tip's rect, logical px.
+/// The tipped notification's ([`History::tipped`]) message and body, wrapped in an info tip
+/// under its row, over it where the list's foot is nearer, when the row cuts them short; the tip
+/// keeps inside the list. Returns its row and the tip's rect, logical px.
 fn draw_whole(
     c: &mut Canvas,
     theme: &Theme,
@@ -1193,9 +1212,9 @@ fn draw_whole(
     list: &GroupList<u32>,
     ll: &grouplist::Layout,
     icons: &[Option<&Canvas>],
-) -> Option<Rect> {
+) -> Option<(usize, Rect)> {
     let (s, px) = (theme.scale.max(1), theme.fonts.size_px);
-    let i = h.pointed_part().filter(|p| p.button.is_none())?.row;
+    let i = h.tipped()?;
     let e = (h.note_at(i)).and_then(|id| h.entries.iter().find(|e| e.id == id))?;
     let label = grouplist::label_rect(list, ll, icons, i)?;
     if grouplist::shows_whole(list, ll, icons, text, i, s, px) {
@@ -1216,12 +1235,8 @@ fn draw_whole(
     let y = tip_y(label.scaled(s), tip_h, inner);
     let tip = infotip::draw(theme, text, &lines, s);
     c.blit_over(x, y, &tip.copy_rect(Rect::new(0, 0, w, tip_h)));
-    Some(Rect::new(
-        x / s,
-        y / s,
-        (w + s - 1) / s,
-        (tip_h + s - 1) / s,
-    ))
+    let r = Rect::new(x / s, y / s, (w + s - 1) / s, (tip_h + s - 1) / s);
+    Some((i, r))
 }
 
 /// `whole`, the label the pointed action button at `button` cuts, in an info tip under it, over
@@ -1510,7 +1525,7 @@ mod tests {
     }
 
     #[test]
-    fn the_keyboards_selection_shows_no_tip_over_the_rows_below() {
+    fn a_selection_made_before_any_key_shows_no_tip_over_the_rows_below() {
         let theme = Theme::default();
         let text = TextRenderer::load(&theme.fonts);
         let cm = theme.controls();
@@ -1523,6 +1538,39 @@ mod tests {
             moved.bottom() <= h.row_rect(1, &cm).unwrap().bottom(),
             "only the two rows' highlight moves: {moved:?}"
         );
+    }
+
+    #[test]
+    fn a_notification_the_keys_select_shows_whole_under_its_row_until_the_pointer_moves() {
+        let theme = Theme::default();
+        let text = TextRenderer::load(&theme.fonts);
+        let cm = theme.controls();
+        let mut h = long_body();
+        h.hover(Some(Hit::List(grouplist::Hit::Row(3))));
+        h.list.select(0, ROWS as usize);
+        assert_eq!(h.key(Key::Down), Event::Redraw);
+        assert_eq!(h.list.selected, Some(1));
+        draw(&theme, &text, &h);
+        let (row, tip) = h.tip.get().expect("the selection's tip");
+        assert_eq!(row, 1);
+        let r = h.row_rect(1, &cm).unwrap();
+        assert!(
+            tip.y > r.y && tip.bottom() > r.bottom() + r.height,
+            "the whole text under the row: {tip:?} under {r:?}"
+        );
+        h.hover(Some(Hit::List(grouplist::Hit::Row(4))));
+        draw(&theme, &text, &h);
+        assert_eq!(h.tip.get(), None, "the pointed row shows whole: no tip");
+        h.hover(None);
+        draw(&theme, &text, &h);
+        assert_eq!(h.tip.get(), None, "the pointer had the last word");
+        h.key(Key::Up);
+        h.key(Key::Down);
+        draw(&theme, &text, &h);
+        assert_eq!(h.tip.get().map(|t| t.0), Some(1), "a key gives it back");
+        h.key(Key::Tab { back: false });
+        draw(&theme, &text, &h);
+        assert_eq!(h.tip.get(), None, "the list gave up the keyboard");
     }
 
     #[test]
@@ -1557,7 +1605,7 @@ mod tests {
         let (x, y) = (b.x + b.width / 2, b.y + b.height / 2);
         let tipped = draw(&theme, &text, &h);
         assert!(
-            h.tip.get().is_some_and(|t| t.contains(x, y)),
+            h.tip.get().is_some_and(|(_, t)| t.contains(x, y)),
             "the tip reaches over the button"
         );
         assert_eq!(hit(&h, x, y, &cm), Hit::Action(3, 0));
@@ -1668,9 +1716,9 @@ mod tests {
         }
         draw(&theme, &text, &h);
         assert_eq!(
-            h.tip.get(),
-            None,
-            "the keys scrolled the row off the pointer"
+            h.tip.get().map(|t| t.0),
+            h.list.selected,
+            "the keys scrolled the row off the pointer: the selection shows its tip"
         );
 
         h.hover(Some(Hit::List(grouplist::Hit::Row(5))));
