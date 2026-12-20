@@ -272,7 +272,7 @@ fn balloon_tree(state: &mut State) -> TreeId {
     tree
 }
 
-/// Run `f` with every balloon and the chip out of the scene, for a screenshot's stills.
+/// Run `f` with every balloon and the chip out of the scene, for `State::own_stills`.
 pub fn without_balloons<T>(state: &mut State, f: impl FnOnce(&mut State) -> T) -> T {
     let layer = state.layers.balloons;
     state.scene.set_enabled(layer, false);
