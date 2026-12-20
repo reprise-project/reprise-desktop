@@ -55,9 +55,9 @@ struct UpdatesApp {
     /// What this account installs: the others' updates are only shown, and leave the ready
     /// balloon out.
     rights: model::Rights,
-    /// Flatpak operations a stopped install named that are not in the list: the next Install
-    /// may bring them along.
-    allowed: Vec<model::Op>,
+    /// Flatpak operations a stopped install named that no check listed, each with its row: the
+    /// next Install brings along the ones still checked.
+    brought: Vec<(model::Op, Update)>,
     tray_state: Option<model::TrayLook>,
     /// What the restart watch last said, and `[updates] restart_notice`, reread on each config change.
     restart_due: Option<restart::Due>,
@@ -98,7 +98,7 @@ impl UpdatesApp {
             hold: false,
             owed: Restart::None,
             rights: model::Rights::ALL,
-            allowed: Vec::new(),
+            brought: Vec::new(),
             tray_state: None,
             restart_due: None,
             notice_on: repriseconf::current().restart_notice,
@@ -232,13 +232,22 @@ impl UpdatesApp {
         }
     }
 
-    fn install(&mut self) {
-        let picked: Vec<Update> = self
-            .updates
-            .iter()
+    /// What Install sends: the checked updates, and the checked rows they bring along, which
+    /// Flatpak installs with them.
+    fn picked(&self) -> (Vec<Update>, Vec<model::Op>) {
+        let picked = (self.updates.iter())
             .filter(|u| self.window.wanted(u))
             .cloned()
             .collect();
+        let allowed = (self.brought.iter())
+            .filter(|(_, row)| self.window.wanted(row))
+            .map(|(op, _)| op.clone())
+            .collect();
+        (picked, allowed)
+    }
+
+    fn install(&mut self) {
+        let (picked, allowed) = self.picked();
         if self.phase.busy() || self.hold || picked.is_empty() {
             return;
         }
@@ -248,7 +257,7 @@ impl UpdatesApp {
             request: None,
         };
         if let Some(j) = &self.jobs {
-            j.send(worker::Job::Install(picked, self.allowed.clone()));
+            j.send(worker::Job::Install(picked, allowed));
         }
     }
 
@@ -266,7 +275,7 @@ impl UpdatesApp {
                 // changes.
                 if matches!(self.phase, Phase::Needs(_)) && updates != self.updates {
                     self.phase = Phase::Ready;
-                    self.allowed.clear();
+                    self.brought.clear();
                 }
                 // A check already running when Install was pressed ends before the install starts:
                 // the phase stays Installing, so its progress keeps showing.
@@ -333,10 +342,22 @@ impl UpdatesApp {
                     .filter(|u| ops.iter().any(|o| o.is(u)))
                     .map(Update::key)
                     .collect();
-                self.window.pick(&listed);
-                let unlisted = ops.iter().filter(|o| !self.updates.iter().any(|u| o.is(u)));
-                self.allowed.extend(unlisted.cloned());
-                self.phase = Phase::Needs(model::needs_names(&ops));
+                let unlisted: Vec<model::Op> = (ops.iter())
+                    .filter(|o| !self.updates.iter().any(|u| o.is(u)))
+                    .filter(|o| !self.brought.iter().any(|(b, _)| b == *o))
+                    .cloned()
+                    .collect();
+                let names = model::needs_names(&unlisted);
+                for (op, name) in unlisted.into_iter().zip(names) {
+                    let row = model::brought_row(&op, name);
+                    self.brought.push((op, row));
+                }
+                let brought = (self.brought.iter())
+                    .filter(|(b, _)| ops.contains(b))
+                    .map(|(_, row)| row.key());
+                let picked: Vec<String> = listed.into_iter().chain(brought).collect();
+                self.window.pick(&picked);
+                self.phase = Phase::Needs(ops.len());
                 if self.hidden {
                     let why = model::headline(&self.phase, &self.updates, 0);
                     self.notify((tr!("install-needs-title"), why), 0);
@@ -344,7 +365,7 @@ impl UpdatesApp {
             }
             worker::Msg::Installed(result) => {
                 self.hold = true;
-                self.allowed.clear();
+                self.brought.clear();
                 match result {
                     Ok(restart) => {
                         self.owed = self.owed.max(restart);
@@ -430,12 +451,23 @@ impl UpdatesApp {
         }
     }
 
+    /// The list's rows: the updates a check found and the ones they bring along.
+    fn rows(&self) -> Vec<Update> {
+        if self.brought.is_empty() {
+            return self.updates.clone();
+        }
+        let mut rows = self.updates.clone();
+        rows.extend(self.brought.iter().map(|(_, row)| row.clone()));
+        model::sort(&mut rows);
+        rows
+    }
+
     fn sync_window(&mut self, ctx: &Ctx) {
         self.window
             .fit(ctx.size, ctx.forms().text, &ctx.theme.controls());
         self.window.sync(
             &self.phase,
-            &self.updates,
+            &self.rows(),
             self.hold,
             &ctx.text,
             &ctx.forms(),
@@ -851,7 +883,7 @@ mod tests {
     }
 
     #[test]
-    fn an_install_that_brings_along_more_stops_names_them_and_allows_the_unlisted() {
+    fn an_install_that_brings_along_more_stops_and_checks_each_as_a_row() {
         let (mut app, dir) = restart_app("needs", true);
         app.worker_msg(worker::Msg::RestartDue(Some(restart::Due::Reprise)));
         let system = model::Install::System;
@@ -867,12 +899,15 @@ mod tests {
         };
         app.worker_msg(worker::Msg::Checked(vec![(
             Group::Flatpak,
-            Ok(vec![telegram, platform.clone()]),
+            Ok(vec![telegram.clone(), platform.clone()]),
         )]));
         let (text, theme) = window_env();
         let cm = theme.controls();
-        app.window
-            .sync(&app.phase, &app.updates, app.hold, &text, &theme);
+        let sync = |app: &mut UpdatesApp| {
+            let rows = app.rows();
+            app.window.sync(&app.phase, &rows, app.hold, &text, &theme);
+        };
+        sync(&mut app);
         app.window
             .list_key(&reprisekit::controls::form::Key::Down, &cm);
         app.window
@@ -887,54 +922,79 @@ mod tests {
             name: name.into(),
         };
         let locale = op("org.gnome.Platform.Locale", "org.gnome.Platform.Locale");
-        app.worker_msg(worker::Msg::Needs(vec![
+        let needs = worker::Msg::Needs(vec![
             locale.clone(),
             op("org.gnome.Platform", "GNOME Platform"),
-        ]));
+        ]);
+        app.worker_msg(needs);
+        assert_eq!(app.phase, Phase::Needs(2));
+        sync(&mut app);
+        let names: Vec<String> = app.rows().into_iter().map(|u| u.name).collect();
         assert_eq!(
-            app.phase,
-            Phase::Needs(vec![
-                "org.gnome.Platform.Locale".into(),
-                "GNOME Platform".into()
-            ])
+            names,
+            ["Telegram", "GNOME Platform", "org.gnome.Platform.Locale"],
+            "the unlisted one is a row of its own, the listed one is not repeated"
         );
+        let locale_row = app.brought[0].1.clone();
         assert!(
             app.window.wanted(&platform),
             "the runtime's row is checked again"
         );
+        assert!(app.window.wanted(&locale_row), "the brought row is checked");
+        let (picked, allowed) = app.picked();
+        assert_eq!(picked, [telegram.clone(), platform.clone()]);
         assert_eq!(
-            app.allowed,
+            allowed,
             std::slice::from_ref(&locale),
-            "only the unlisted one rides along unchecked"
+            "Install brings it along"
         );
+
         app.worker_msg(worker::Msg::RestartDue(Some(restart::Due::Reprise)));
         assert!(
             matches!(app.phase, Phase::Needs(_)),
-            "a restart waiting leaves the names up"
+            "a restart waiting leaves the headline up"
         );
         let same = app.updates.clone();
         app.worker_msg(worker::Msg::Checking);
         app.worker_msg(worker::Msg::Checked(vec![(Group::Flatpak, Ok(same))]));
         assert!(
             matches!(app.phase, Phase::Needs(_)),
-            "a check finding the same updates leaves the names up"
+            "a check finding the same updates leaves the headline up"
         );
-        assert_eq!(app.allowed, std::slice::from_ref(&locale));
+        assert_eq!(app.brought.len(), 1, "and the brought row");
+
+        sync(&mut app);
         app.window
-            .sync(&app.phase, &app.updates, app.hold, &text, &theme);
+            .list_key(&reprisekit::controls::form::Key::Down, &cm);
+        app.window
+            .list_key(&reprisekit::controls::form::Key::Space, &cm);
+        assert!(!app.window.wanted(&locale_row));
+        assert!(
+            app.picked().1.is_empty(),
+            "an unchecked brought row stays behind"
+        );
+        app.worker_msg(worker::Msg::Needs(vec![locale.clone()]));
+        assert_eq!(
+            app.brought.len(),
+            1,
+            "asking again does not add a second row"
+        );
+        assert!(app.window.wanted(&locale_row), "and checks the row again");
+
+        sync(&mut app);
         assert_eq!(app.window.event(Pressed("act")), window::Outcome::Install);
         app.install();
         app.worker_msg(worker::Msg::Installed(Ok(Restart::None)));
-        assert!(app.allowed.is_empty());
+        assert!(app.brought.is_empty());
 
-        app.phase = Phase::Needs(vec!["GNOME Platform".into()]);
-        app.allowed = vec![locale];
+        app.phase = Phase::Needs(1);
+        app.brought = vec![(locale.clone(), model::brought_row(&locale, "Locale".into()))];
         app.worker_msg(worker::Msg::Checked(vec![(Group::Flatpak, Ok(Vec::new()))]));
         assert!(
             !matches!(app.phase, Phase::Needs(_)),
-            "a changed list drops the names"
+            "a changed list drops the headline"
         );
-        assert!(app.allowed.is_empty());
+        assert!(app.brought.is_empty(), "and the brought rows");
         let _ = std::fs::remove_dir_all(dir);
     }
 

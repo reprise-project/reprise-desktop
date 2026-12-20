@@ -47,11 +47,10 @@ headline-installed-logoff = The updates were installed. Log off and back on to f
 headline-installed = The updates were installed.
 headline-due-system = The system was updated. Some devices may not work until you restart your computer.
 headline-due-reprise = Reprise was updated. Log off and back on, or restart your computer, to use the new version.
-headline-needs = Click Install again to go ahead. What you picked also needs { $count ->
-        [one] this update
-       *[other] these updates
-    }: { $names }.
-list-separator = {", "}
+headline-needs = What you picked needs { $count ->
+        [one] 1 more update
+       *[other] { NUMBER($count, useGrouping: "false") } more updates
+    }, now checked in the list. Click Install again to go ahead.
 needs-name-branch = { $name } ({ $branch })
 needs-name-branch-install = { $name } ({ $branch }, { $install })
 progress-line = { $doing } ({ $percent }%)
