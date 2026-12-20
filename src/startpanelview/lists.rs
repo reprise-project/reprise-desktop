@@ -17,7 +17,7 @@ use super::PICTURE;
 /// The type whose default program is the web browser the pinned rows start with.
 const BROWSER_TYPE: &str = "x-scheme-handler/http";
 
-pub(super) fn tree_rows(apps: &[AppEntry], groups: &[Group]) -> (Vec<TreeRow>, Vec<Option<usize>>) {
+pub(super) fn tree_rows(groups: &[Group]) -> (Vec<TreeRow>, Vec<Option<usize>>) {
     let mut rows = Vec::new();
     let mut map = Vec::new();
     for g in groups {
@@ -27,9 +27,9 @@ pub(super) fn tree_rows(apps: &[AppEntry], groups: &[Group]) -> (Vec<TreeRow>, V
             icon: None,
         });
         map.push(None);
-        for &i in &g.apps {
+        for (&i, name) in g.apps.iter().zip(&g.names) {
             rows.push(TreeRow::App {
-                name: apps[i].name.clone(),
+                name: name.clone(),
                 icon: None,
                 depth: 1,
             });
@@ -368,7 +368,7 @@ impl State {
         let Some(v) = start_panel.as_mut() else {
             return;
         };
-        let (mut rows, map) = tree_rows(app_index, &reprisefs::apps::group(app_index));
+        let (mut rows, map) = tree_rows(&reprisefs::apps::group(app_index));
         let px = v.model.icon_px(SMALL_ICON, scale);
         let folder = unread(icons, "folder", px);
         for row in &mut rows {

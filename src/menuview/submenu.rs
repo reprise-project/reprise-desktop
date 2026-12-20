@@ -240,6 +240,7 @@ impl State {
                     Some(AppRows {
                         apps: apps.clone(),
                         rows: g.apps.clone(),
+                        names: g.names.clone(),
                         programs: apps.len(),
                         pages: Vec::new(),
                     }),
@@ -252,8 +253,8 @@ impl State {
         let mut waits = RowIcons::default();
         let mut app_items = |s: &mut State, apps: &AppRows| -> Vec<MenuItem> {
             (apps.iter().enumerate())
-                .map(|(row, a)| {
-                    MenuItem::entry(a.name.clone())
+                .map(|(row, (a, name))| {
+                    MenuItem::entry(name.to_owned())
                         .icon((a.icon.as_deref()).and_then(|n| s.menu_icon(row, n, px, &mut waits)))
                 })
                 .collect()
@@ -582,8 +583,8 @@ impl State {
 /// The Control Panel menu's rows out of the app index `index`, sorted by name: the settings
 /// programs and, while Settings is one of them, a row per page of
 /// [`repriseconf::pages::CONTROL_PANEL`] (those with a row id in `shown`, when given) running
-/// Settings on that page. As with programs, one row per name: another's program named like a
-/// page gives way to it, even while the page is hidden.
+/// Settings on that page. Another's program named like a page gives way to it, even while the
+/// page is hidden; one named like another program shows its desktop file id after the name.
 pub(super) fn control_panel_rows(index: &[AppEntry], shown: Option<&[String]>) -> AppRows {
     let mut rows = reprisefs::apps::control_panel(index);
     let mut apps = index.to_vec();
@@ -615,9 +616,11 @@ pub(super) fn control_panel_rows(index: &[AppEntry], shown: Option<&[String]>) -
         rows.extend(index.len()..apps.len());
     }
     rows.sort_by_cached_key(|&i| apps[i].name.to_lowercase());
+    let names = reprisefs::apps::listed_names(&apps, &rows);
     AppRows {
         apps: Rc::from(apps),
         rows,
+        names,
         programs: index.len(),
         pages,
     }
