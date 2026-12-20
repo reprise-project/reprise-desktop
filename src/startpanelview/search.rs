@@ -9,7 +9,8 @@ use std::collections::HashMap;
 use crate::compositor::State;
 use crate::raster::Canvas;
 use crate::search::{
-    Found, Picked, SearchOwner, calc_icon, calc_row, rank_settings, told_apart, with_terms,
+    Found, Picked, SearchOwner, calc_icon, calc_row, rank_settings, settings_first, told_apart,
+    with_terms,
 };
 
 use super::lists::{app_icon, unread};
@@ -50,14 +51,15 @@ pub(super) enum ResultKind {
     Found(usize),
 }
 
-/// The search's groups and what each holds: the answer, programs, settings, then each found
-/// section under its heading, every group but the answer counted. A setting is (name, detail),
-/// the detail [`crate::search::Setting::detail`]'s or empty. A found row's detail is its folder
-/// (`~` for `home`) or its search provider's description.
+/// The search's groups and what each holds: the answer, programs, settings (above the programs
+/// with `settings_first`), then each found section under its heading, every group but the answer
+/// counted. A setting is (name, detail), the detail [`crate::search::Setting::detail`]'s or empty.
+/// A found row's detail is its folder (`~` for `home`) or its search provider's description.
 pub(super) fn result_groups<'a>(
     calc: Option<&str>,
     apps: &[String],
     settings: &[(String, String)],
+    settings_first: bool,
     found: impl Iterator<Item = (&'a str, &'a [Found])>,
     home: Option<&Path>,
 ) -> (Vec<ResultGroup>, Vec<ResultKind>) {
@@ -84,12 +86,12 @@ pub(super) fn result_groups<'a>(
         named(&calc),
     );
     let apps = &apps[..apps.len().min(SEARCH_ROWS)];
-    group(
+    let programs = (
         ResultKind::Programs,
         tr!("start-search-programs", count = apps.len().to_string()),
         named(apps),
     );
-    group(
+    let settings = (
         ResultKind::Settings,
         tr!("start-search-settings", count = settings.len().to_string()),
         (settings.iter())
@@ -100,6 +102,13 @@ pub(super) fn result_groups<'a>(
             })
             .collect(),
     );
+    let (first, second) = match settings_first {
+        true => (settings, programs),
+        false => (programs, settings),
+    };
+    for (kind, title, rows) in [first, second] {
+        group(kind, title, rows);
+    }
     for (s, (heading, rows)) in found.enumerate() {
         let rows = &rows[..rows.len().min(SEARCH_ROWS)];
         let rows: Vec<ResultRow> = (rows.iter())
@@ -139,6 +148,8 @@ impl State {
             // Entries sharing a name all show here, told apart by their second line.
             v.result_apps = panel_matches(&query, app_index, app_files, SEARCH_ROWS);
             v.result_settings = rank_settings(&query, app_index, &v.result_apps, SEARCH_SETTINGS);
+            v.settings_first =
+                settings_first(&query, app_index, &v.result_apps, &v.result_settings);
             v.answer = calc_row(&query);
         }
         self.start_panel_show_results();
@@ -187,8 +198,14 @@ impl State {
             .zip(&sections)
             .map(|(heading, (_, rows))| (&**heading, *rows));
         let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
-        let (mut groups, kinds) =
-            result_groups(calc.as_deref(), &names, &settings, found, home.as_deref());
+        let (mut groups, kinds) = result_groups(
+            calc.as_deref(),
+            &names,
+            &settings,
+            v.settings_first,
+            found,
+            home.as_deref(),
+        );
         if let Some(k) = kinds.iter().position(|&k| k == ResultKind::Programs) {
             let lines = told_apart(&v.result_apps, app_index);
             for (row, line) in groups[k].rows.iter_mut().zip(lines) {
@@ -200,16 +217,17 @@ impl State {
         if calc.is_some() {
             icon_rows.push(calc_icon(icons, px));
         }
-        icon_rows.extend(
-            v.result_apps
-                .iter()
-                .map(|&i| app_icon(icons, &app_index[i], px)),
-        );
-        icon_rows.extend(
-            v.result_settings
-                .iter()
-                .map(|s| s.icon(app_index).and_then(|n| unread(icons, &n, px))),
-        );
+        let app_icons: Vec<Option<Canvas>> = (v.result_apps.iter())
+            .map(|&i| app_icon(icons, &app_index[i], px))
+            .collect();
+        let setting_icons: Vec<Option<Canvas>> = (v.result_settings.iter())
+            .map(|s| s.icon(app_index).and_then(|n| unread(icons, &n, px)))
+            .collect();
+        let (first, second) = match v.settings_first {
+            true => (setting_icons, app_icons),
+            false => (app_icons, setting_icons),
+        };
+        icon_rows.extend(first.into_iter().chain(second));
         with_mime(desktop.as_ref(), |mime| {
             for (source, rows) in v.search.sections() {
                 let rows = &rows[..rows.len().min(SEARCH_ROWS)];

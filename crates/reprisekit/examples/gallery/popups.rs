@@ -1443,11 +1443,14 @@ fn launcher_sample() -> launcher::Launcher {
         name: "= 14".to_string(),
         icon: Some(small.clone()),
     }));
-    l.set_settings(vec![launcher::FoundRow {
-        name: "Notifications".to_string(),
-        detail: "notes".to_string(),
-        icon: Some(small.clone()),
-    }]);
+    l.set_settings(
+        vec![launcher::FoundRow {
+            name: "Notifications".to_string(),
+            detail: "notes".to_string(),
+            icon: Some(small.clone()),
+        }],
+        false,
+    );
     l.set_rows(vec![
         launcher::FoundRow {
             name: "Notepad".to_string(),

@@ -187,6 +187,23 @@ pub fn windows_first(best_window: Option<u32>, best_app: Option<u32>) -> bool {
     }
 }
 
+/// Whether the settings rows go above the program rows: `query` finds the first of `settings` by
+/// its own name, and finds none of `programs` by name, only by a keyword, generic name or id.
+pub fn settings_first(
+    query: &str,
+    apps: &[AppEntry],
+    programs: &[usize],
+    settings: &[Setting],
+) -> bool {
+    let named = match settings.first() {
+        Some(Setting::Page(p)) => p.find(query) == Some(Hit::Label),
+        Some(&Setting::App(i)) => repriseconf::pages::program(apps[i].id.as_str())
+            .is_some_and(|p| p.find(query, &apps[i].name) == Some(Hit::Label)),
+        _ => false,
+    };
+    named && !(programs.iter()).any(|&i| apps[i].search_names().any(|n| word_starts(query, n)))
+}
+
 const SETTINGS_MIN_CHARS: usize = 2;
 pub(crate) const SETTINGS_PROGRAM: &str = "reprise-settings";
 pub const CALC_ICONS: [&str; 2] = ["accessories-calculator", "applications-accessories"];
