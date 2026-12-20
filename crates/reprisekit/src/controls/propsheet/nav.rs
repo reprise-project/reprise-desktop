@@ -193,8 +193,8 @@ pub(super) fn page_clicked(tabs: &mut TabStrip, page: &Form) {
 }
 
 /// The open tab changed from `was`: the page left behind releases the pointer,
-/// the new tab is no longer lit, and the new page's first tab stop takes the
-/// focus unless the strip holds it.
+/// the new tab is no longer lit, and the new page's opening stop
+/// ([`Form::focus_start`]) takes the focus unless the strip holds it.
 pub(super) fn turned(tabs: &mut TabStrip, pages: &mut [Form], was: usize) {
     if let Some(old) = pages.get_mut(was) {
         old.cancel_pointer();
@@ -204,7 +204,7 @@ pub(super) fn turned(tabs: &mut TabStrip, pages: &mut [Form], was: usize) {
         if tabs.focused {
             page.set_focus(None);
         } else {
-            page.focus_edge(false);
+            page.focus_start();
         }
     }
 }

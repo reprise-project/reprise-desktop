@@ -310,6 +310,8 @@ pub struct Form {
     /// The control greying took the focus from, while no other took it since: it gets the focus
     /// back when it lights again ([`Form::set_enabled`]).
     parked: Option<&'static str>,
+    /// The stop the form opens on when it is not the first in Tab order ([`Form::opening_on`]).
+    start: Option<&'static str>,
     pub drag: Option<Drag>,
     /// The part the pointer rests on or holds. A held push button draws
     /// pushed only while the pointer is on it, and acts only if the
@@ -692,6 +694,7 @@ impl Form {
             arm: None,
             paste_to: None,
             clicks: DoubleClick::default(),
+            start: None,
         };
         let first = (0..form.items.len()).find(|&i| form.tab_stop(i));
         form.set_focus(first);

@@ -1357,24 +1357,23 @@ fn the_window_rules_page_and_dialog_pin_their_pixels_in_every_look_at_both_scale
     );
 }
 
-/// Background's Tab runs the top of the right column, then the Desktop icons group under the
-/// monitor, then the column level with it (Position greyed with no picture), then the rows under
-/// both.
+/// Background's Tab runs down the left column (the Desktop icons group under the monitor), then
+/// down the right (Position greyed with no picture), then the rows under both.
 #[test]
-fn background_tabs_the_desktop_icons_before_the_column_beside_them() {
+fn background_tabs_down_the_left_column_then_the_right() {
     use crate::backgroundpage::{BROWSE, EXTENSIONS, MODE, USE_FOR, WALLPAPER};
     let mut s = with(&Settings::default());
     assert_eq!(
         tab_order(&mut s, Page::Background),
         [
-            MODE,
-            WALLPAPER,
-            BROWSE,
             "documents",
             "computer",
             "home",
             "desktop_icons",
             EXTENSIONS,
+            MODE,
+            WALLPAPER,
+            BROWSE,
             "background",
             USE_FOR,
             "widget_clock",
@@ -1383,4 +1382,17 @@ fn background_tabs_the_desktop_icons_before_the_column_beside_them() {
             WATER,
         ]
     );
+}
+
+/// Background opens on the Background combo, built or turned to, though Tab starts on the left.
+#[test]
+fn background_opens_on_the_background_combo() {
+    use crate::backgroundpage::MODE;
+    let mut s = with(&Settings::default());
+    let bg = Page::Background.index();
+    let at = |s: &PropSheet| s.pages[bg].focus().map(|i| s.pages[bg].items[i].id);
+    assert_eq!(at(&s), Some(MODE));
+    s.set_open(Page::Mouse.index());
+    s.set_open(bg);
+    assert_eq!(at(&s), Some(MODE));
 }
