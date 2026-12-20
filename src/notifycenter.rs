@@ -477,14 +477,24 @@ fn apply(state: &mut State, event: Event) {
         Event::Menu(id) => {
             if let Some(at) = menu_point(state) {
                 open_row_menu(state, id, at);
+                light_keyed_menu(state);
             }
         }
         Event::GroupMenu(key) => {
             if let Some(at) = menu_point(state) {
                 open_program_menu(state, key, at);
+                light_keyed_menu(state);
             }
         }
         Event::Close => close(state),
+    }
+}
+
+/// A menu the Menu key opened takes the keys with its first row lit, so Enter picks it.
+fn light_keyed_menu(state: &mut State) {
+    if !state.menus.is_empty() {
+        state.enter_menu_keys();
+        state.light_first_row(0);
     }
 }
 
@@ -996,6 +1006,29 @@ mod tests {
             })
             .collect();
         assert_eq!(said, ["later", "closed 2"]);
+        assert!(!is_open(&h.state), "the history closed after it");
+    }
+
+    #[test]
+    fn the_menu_key_lights_the_first_action_and_enter_runs_it_and_closes_the_history() {
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let (_tx, _wake, heard) = crate::tray::headless(&mut h.state);
+        crate::notifyview::show(&mut h.state, backup(1, ":1.40"));
+        toggle_answering(&mut h.state);
+        key(&mut h.state, KEY_F10, MOD_SHIFT);
+        let menu = h.state.menus.first().expect("the row's menu");
+        assert_eq!(menu.hovered, Some(0), "Open is lit");
+        assert!(h.state.menu_keys, "the menu takes the keys");
+        h.state.menu_key(KEY_Return);
+        let said: Vec<String> = std::iter::from_fn(|| heard.try_recv().ok())
+            .filter_map(|cmd| match cmd {
+                crate::tray::TrayCommand::ActionInvoked { id: 1, key, .. } => Some(key),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(said, ["ok"]);
+        assert!(h.state.menus.is_empty());
         assert!(!is_open(&h.state), "the history closed after it");
     }
 
