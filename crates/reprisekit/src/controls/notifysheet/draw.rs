@@ -39,15 +39,15 @@ fn opaque_bounds(c: &Canvas) -> Rect {
     Rect::new(x0, y0, x1 - x0, y1 - y0)
 }
 
-/// `src` scaled down to fit `w` x `h`, or covering it and cut to it with `cover`.
-fn fitted(src: &Canvas, w: i32, h: i32, cover: bool) -> Canvas {
+/// `src` scaled to fit inside `w` x `h` with its shape kept; only `grow` enlarges it.
+fn fitted(src: &Canvas, w: i32, h: i32, grow: bool) -> Canvas {
     let (sw, sh) = (src.width as i32, src.height as i32);
     if (sw, sh) == (w, h) || sw <= 0 || sh <= 0 {
         return src.clone();
     }
     let (kx, ky) = (f64::from(w) / f64::from(sw), f64::from(h) / f64::from(sh));
-    let k = if cover {
-        kx.max(ky)
+    let k = if grow {
+        kx.min(ky)
     } else {
         kx.min(ky).min(1.0)
     };
@@ -55,11 +55,19 @@ fn fitted(src: &Canvas, w: i32, h: i32, cover: bool) -> Canvas {
         (f64::from(sw) * k).round() as i32,
         (f64::from(sh) * k).round() as i32,
     );
-    let out = src.resample_box(nw.max(1) as u32, nh.max(1) as u32);
-    if !cover {
-        return out;
+    src.resample_box(nw.clamp(1, w.max(1)) as u32, nh.clamp(1, h.max(1)) as u32)
+}
+
+/// `pic` fitted whole into a `w` x `h` slot and centred, the slot's rest clear.
+fn letterboxed(pic: &Canvas, w: i32, h: i32) -> Canvas {
+    let fit = fitted(pic, w, h, true);
+    if (fit.width as i32, fit.height as i32) == (w, h) {
+        return fit;
     }
-    out.copy_rect(Rect::new((nw - w) / 2, (nh - h) / 2, w, h))
+    let mut out = Canvas::new(w.max(0) as u32, h.max(0) as u32);
+    let (fw, fh) = (fit.width as i32, fit.height as i32);
+    out.blit_over((w - fw) / 2, (h - fh) / 2, &fit);
+    out
 }
 
 fn round_corners(mut c: Canvas, r: f64) -> Canvas {
@@ -134,7 +142,7 @@ pub(super) fn draw_parts(
     let in_slot = picture.is_some_and(|(r, _)| r == lay.icon);
     if let Some((r, pic)) = picture {
         let pic = pic.copy_rect(opaque_bounds(pic));
-        let pic = fitted(&pic, r.width, r.height, true);
+        let pic = letterboxed(&pic, r.width, r.height);
         let round = match lay.shape {
             SheetShape::Lozenge => SQUIRCLE_ROUND,
             SheetShape::Halo => {

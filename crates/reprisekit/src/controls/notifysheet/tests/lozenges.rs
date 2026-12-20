@@ -227,21 +227,24 @@ fn picture_sheet(pic: &Canvas, app: Option<&Canvas>, with_pic: bool) -> (SheetLa
 }
 
 #[test]
-fn a_letterboxed_wide_picture_fills_the_slot() {
+fn a_wide_picture_shows_whole_in_the_slot_between_bands_of_the_well() {
     let mut pic = Canvas::new(96, 96);
-    pic.fill_rect(Rect::new(0, 21, 96, 54), Color::rgb(0xE0, 0x6A, 0x2E));
+    pic.fill_rect(Rect::new(0, 21, 48, 54), Color::rgb(0xE0, 0x6A, 0x2E));
+    pic.fill_rect(Rect::new(48, 21, 48, 54), Color::rgb(0x2E, 0x7D, 0xE0));
     let (lay, c) = picture_sheet(&pic, None, true);
+    let (_, well) = picture_sheet(&pic, None, false);
     let i = lay.icon;
+    let mid = i.y + i.height / 2;
+    assert_eq!(c.get(i.x + 3, mid), 0xFFE0_6A2E, "its left end shows");
     assert_eq!(
-        c.get(i.x + 23, i.y + 1),
-        0xFFE0_6A2E,
-        "the top edge is picture"
+        c.get(i.right() - 4, mid),
+        0xFF2E_7DE0,
+        "so does its right end"
     );
-    assert_eq!(
-        c.get(i.x + 23, i.bottom() - 2),
-        0xFFE0_6A2E,
-        "so is the foot"
-    );
+    for y in [i.y + 2, i.bottom() - 3] {
+        let x = i.x + i.width / 2;
+        assert_eq!(c.get(x, y), well.get(x, y), "the well shows at y {y}");
+    }
     assert!(c.get(i.x, i.y) >> 24 < 0xFF, "its corners are rounded");
 }
 
