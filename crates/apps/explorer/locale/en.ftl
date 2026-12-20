@@ -407,6 +407,9 @@ status-details-text-file-folder = File Folder
 status-details-text-compressed-folder = Compressed (zipped) Folder
 status-details-text-date-modified-when = Date Modified: { $when }
 status-details-text-dimensions-w-x-h = Dimensions: { $w } x { $h }
+status-details-title = Title: { $title }
+status-details-artist = Artist: { $artist }
+status-details-length = Length: { $length }
 status-infotip-lines-dimensions-w-x-h = Dimensions: { $w } x { $h }
 status-folder-tip-text-folder-is-empty = Folder is Empty
 status-folder-tip-text-folders = Folders
@@ -646,6 +649,9 @@ details-pane-total-size = Total size:
 details-pane-original-location = Original location:
 details-pane-date-deleted = Date deleted:
 details-pane-dimensions = Dimensions:
+details-pane-title = Title:
+details-pane-artist = Artist:
+details-pane-length = Length:
 details-pane-dimensions-value = { NUMBER($w, useGrouping: "false") } x { NUMBER($h, useGrouping: "false") }
 
 ## The preview pane right of the view

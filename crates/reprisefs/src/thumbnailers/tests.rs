@@ -560,3 +560,33 @@ fn a_stopped_home_leaves_the_system_thumbnailers_until_it_answers() {
         std::thread::sleep(Duration::from_millis(20));
     }
 }
+
+#[test]
+fn stdout_returns_what_the_program_wrote_and_a_failure_or_a_flood_as_failed() {
+    let dir = tempfile::tempdir().unwrap();
+    let said = script(dir.path(), "say.sh", "echo \"read $1\"");
+    let failing = script(dir.path(), "fail.sh", "echo partial; exit 3");
+    let flood = script(dir.path(), "flood.sh", "yes; sleep 60");
+    let r = runner(dir.path(), Duration::from_secs(30));
+    let input = Path::new("/home/u/a.ogg");
+    assert_eq!(
+        r.stdout(vec![said.into(), input.into()], input),
+        Ok("read /home/u/a.ogg\n".to_string())
+    );
+    assert!(
+        matches!(
+            r.stdout(vec![failing.into()], input),
+            Err(RunError::Failed(_))
+        ),
+        "a non-zero exit"
+    );
+    let started = std::time::Instant::now();
+    assert!(
+        matches!(
+            r.stdout(vec![flood.into()], input),
+            Err(RunError::Failed(_))
+        ),
+        "output past STDOUT_MAX"
+    );
+    assert!(started.elapsed() < Duration::from_secs(5), "killed at once");
+}

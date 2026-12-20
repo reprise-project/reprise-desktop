@@ -33,6 +33,7 @@ mod icons;
 mod intozip;
 mod keys;
 mod live;
+mod mediaprobe;
 mod menus;
 mod navrow;
 mod newshortcut;
@@ -730,6 +731,8 @@ pub struct Explorer {
     picture_folders: HashMap<PathBuf, Vec<PathBuf>>,
     /// Images whose header was sent to a job in this listing, so a file that states no size is read once.
     dims_asked: HashSet<PathBuf>,
+    /// Sound and video files' details for the details panes ([`Explorer::read_media`]).
+    media: mediaprobe::MediaProbes,
     /// Files whose thumbnail arrived without the picture's size in this listing: Tiles, which
     /// asks only for the size, asks for them no more.
     no_size: HashSet<PathBuf>,
@@ -1286,6 +1289,7 @@ impl Explorer {
             pictures: HashMap::new(),
             picture_folders: HashMap::new(),
             dims_asked: HashSet::new(),
+            media: mediaprobe::MediaProbes::default(),
             no_size: HashSet::new(),
             checking: None,
             going: None,
@@ -2585,6 +2589,7 @@ impl Explorer {
         // A re-listing of the same place keeps the thumbnails and sizes of unchanged images,
         // so a download finishing in a picture folder doesn't redecode the rest.
         let mut kept = HashMap::new();
+        self.media.relisted(*place == self.place, &items);
         if *place == self.place {
             for (it, e) in self.items.iter().zip(self.sv.entries.iter_mut()) {
                 let thumb = (e.thumb.take(), e.tile.take());

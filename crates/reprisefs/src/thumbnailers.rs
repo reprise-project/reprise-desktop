@@ -23,6 +23,9 @@ pub const MEMORY_MAX: u64 = 512 << 20;
 
 /// The largest PNG a thumbnailer may leave, in bytes and on either side.
 const MAX_PNG_BYTES: u64 = 16 << 20;
+
+/// The most [`Runner::stdout`] reads of a program's output, in bytes.
+pub const STDOUT_MAX: u64 = 64 << 10;
 pub const MAX_SIDE: u32 = 4096;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -504,6 +507,25 @@ impl Runner {
         Ok(png)
     }
 
+    /// What `argv`, a program reading only `input`, writes to stdout, run in the jail and a slot
+    /// as a thumbnailer runs. Past [`STDOUT_MAX`] bytes it is killed and Failed.
+    pub fn stdout(&self, argv: Vec<OsString>, input: &Path) -> Result<String, RunError> {
+        let _slot = self.slot().ok_or(RunError::Busy)?;
+        let scratch = Scratch::new(&self.scratch).map_err(|e| fail("no scratch folder", e))?;
+        self.jail_starts(&scratch.0)?;
+        let name = argv.first().map(|p| p.to_string_lossy().into_owned());
+        let name = name.unwrap_or_default();
+        let argv = (self.jail)
+            .wrap(argv, &[], input, &scratch.0)
+            .ok_or_else(|| RunError::Failed(format!("{name}: no program to run")))?;
+        let ran = (self.wait_for(&argv, &scratch.0, Stdio::piped(), STDOUT_MAX))
+            .map_err(|e| e.of(&name))?;
+        match ran.status.success() {
+            true => Ok(ran.stdout),
+            false => Err(RunError::Failed(format!("{name}: {}", ran.status))),
+        }
+    }
+
     /// [`Runner::jail_runs_true`] in `scratch`, kept for the process unless it timed out.
     fn jail_starts(&self, scratch: &Path) -> Result<(), RunError> {
         let mut known = reprisebus::mutex::lock(&self.starts);
@@ -539,6 +561,18 @@ impl Runner {
 
     /// Run `argv` in `dir` at idle priority through [`crate::subprocess::run`].
     fn wait(&self, argv: &[OsString], dir: &Path) -> Result<std::process::ExitStatus, Waited> {
+        self.wait_for(argv, dir, Stdio::null(), u64::MAX)
+            .map(|ran| ran.status)
+    }
+
+    /// [`Runner::wait`] with its stdout sent to `stdout`, read up to `max` bytes.
+    fn wait_for(
+        &self,
+        argv: &[OsString],
+        dir: &Path,
+        stdout: Stdio,
+        max: u64,
+    ) -> Result<crate::subprocess::Ran, Waited> {
         let (program, args) = argv
             .split_first()
             .ok_or_else(|| Waited::Failed("no Exec".into()))?;
@@ -546,7 +580,7 @@ impl Runner {
         cmd.args(args)
             .current_dir(dir)
             .stdin(Stdio::null())
-            .stdout(Stdio::null())
+            .stdout(stdout)
             .stderr(Stdio::null());
         // SAFETY: runs between fork and exec; setpriority and ioprio_set are plain system calls,
         // async-signal-safe, and nothing allocates.
@@ -557,8 +591,8 @@ impl Runner {
                 Ok(())
             });
         }
-        match crate::subprocess::run(&mut cmd, self.deadline) {
-            Ok(ran) => Ok(ran.status),
+        match crate::subprocess::run_capped(&mut cmd, self.deadline, max) {
+            Ok(ran) => Ok(ran),
             Err(crate::subprocess::Error::Timeout) => Err(Waited::TimedOut),
             Err(e) => Err(Waited::Failed(e.to_string())),
         }

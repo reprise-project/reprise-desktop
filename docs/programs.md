@@ -30,7 +30,7 @@ Copy, move, delete, `F2` rename (including bulk find-and-replace or numbering), 
 
 Press `Space` to select the focused item and, once it is selected, to preview pictures, text, fonts or thumbnails (arrows step, `Enter` opens); the preview follows the selection and closes when no one item is selected. Drag-and-drop works with the desktop and Flatpaks (right-drag picks copy, move or shortcut). Recycle Bin uses freedesktop trash with per-drive size and age limits. `Alt+Enter` (`Properties`) shows permissions, Summary, `SHA-256`/`MD5` Checksums and Shortcut tabs. A folder's Customize tab sets its icon and its picture, which `Space` shows, and which Thumbnails view, the file dialog's Thumbnails view and the desktop show standing in an open folder. Both are kept in the folder's `.directory` (`Icon=`, `X-Reprise-Picture=`, a path relative to the folder when the picture is inside it), so they move with the folder; an icon or picture set through GNOME's metadata (`metadata::custom-icon`, `metadata::reprise-folder-picture`) shows where the `.directory` names none.
 
-Explorer serves `org.freedesktop.FileManager1`, updates folders live, uses the freedesktop thumbnail cache and runs thumbnailers inside `bubblewrap`: Document Viewer's for PDFs, installed ones for videos and fonts.
+Explorer serves `org.freedesktop.FileManager1`, updates folders live, uses the freedesktop thumbnail cache and runs thumbnailers inside `bubblewrap`: Document Viewer's for PDFs, installed ones for videos and fonts. Picking a song or a video shows its length in the details panes, and a song's title and artist, read by `ffprobe` inside `bubblewrap`.
 
 ## Notepad
 

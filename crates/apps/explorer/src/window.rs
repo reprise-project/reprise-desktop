@@ -1061,6 +1061,7 @@ pub fn details_text(
     kind: crate::place::FolderKind,
     chosen: &[&Item],
     dims: Option<(u32, u32)>,
+    media: Option<&reprisefs::media::Media>,
     is_12h: bool,
 ) -> Vec<(String, bool)> {
     let mut out: Vec<(String, bool)> = Vec::new();
@@ -1098,7 +1099,15 @@ pub fn details_text(
                 ],
                 None => [modified, size, None],
             };
-            for line in groups.into_iter().flatten() {
+            let media = media.map_or([None, None, None], |m| {
+                [
+                    (m.title.as_ref()).map(|t| tr!("status-details-title", title = t.as_str())),
+                    (m.artist.as_ref()).map(|a| tr!("status-details-artist", artist = a.as_str())),
+                    (m.length)
+                        .map(|l| tr!("status-details-length", length = reprisefs::media::clock(l))),
+                ]
+            });
+            for line in media.into_iter().chain(groups).flatten() {
                 out.push((String::new(), false));
                 out.push((line, false));
             }

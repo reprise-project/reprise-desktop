@@ -1,0 +1,189 @@
+//! Sound and video files: which types count as each, and their length, title and artist as
+//! `ffprobe` reads them inside the thumbnailers' [`Jail`](crate::thumbnailers::Jail).
+
+use crate::thumbnailers::{RunError, Runner};
+use std::path::Path;
+use std::sync::LazyLock;
+use std::time::Duration;
+
+/// How long `ffprobe` may read one file before it is killed.
+const PROBE_DEADLINE: Duration = Duration::from_secs(5);
+
+/// The most of a title or artist kept, in characters.
+const TAG_MAX: usize = 200;
+
+/// Playlist types filed under `audio/`: lists of files, not sound.
+const PLAYLISTS: &[&str] = &[
+    "audio/x-mpegurl",
+    "audio/mpegurl",
+    "audio/x-scpls",
+    "audio/x-ms-asx",
+    "audio/x-ms-wax",
+];
+
+/// Whether files of `mime` hold sound, playlists left out.
+pub fn is_audio(mime: &str) -> bool {
+    mime.starts_with("audio/") && !PLAYLISTS.contains(&mime)
+}
+
+pub fn is_video(mime: &str) -> bool {
+    mime.starts_with("video/")
+}
+
+/// What `ffprobe` tells of a sound or video file. Title and artist are read for sound only.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Media {
+    pub length: Option<Duration>,
+    pub title: Option<String>,
+    pub artist: Option<String>,
+}
+
+/// What [`probe`] made of a file.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Probe {
+    Read(Media),
+    /// Bubblewrap or `ffprobe` is missing, or `ffprobe` cannot read the file.
+    Nothing,
+    /// Every thumbnailer slot stayed taken, or `ffprobe` ran out of time: ask again later.
+    Later,
+}
+
+/// `path`'s [`Media`], read in a thumbnailer slot. Blocks for up to twice [`PROBE_DEADLINE`]:
+/// once waiting for the slot, once for `ffprobe`.
+pub fn probe(path: &Path, audio: bool) -> Probe {
+    static RUNNER: LazyLock<Option<Runner>> = LazyLock::new(|| {
+        let mut runner = Runner::jailed()?;
+        runner.deadline = PROBE_DEADLINE;
+        Some(runner)
+    });
+    let Some(runner) = RUNNER.as_ref() else {
+        return Probe::Nothing;
+    };
+    let argv = [
+        "ffprobe",
+        "-v",
+        "quiet",
+        "-of",
+        "json",
+        "-show_entries",
+        "format=duration:format_tags=title,artist:stream_tags=title,artist",
+    ]
+    .map(Into::into)
+    .into_iter()
+    .chain([path.into()])
+    .collect();
+    match runner.stdout(argv, path) {
+        Ok(json) => parse(&json, audio).map_or(Probe::Nothing, Probe::Read),
+        Err(e @ (RunError::Busy | RunError::TimedOut)) => {
+            log::debug!("media: {} not read yet: {e:?}", path.display());
+            Probe::Later
+        }
+        Err(e) => {
+            log::debug!("media: no details for {}: {e:?}", path.display());
+            Probe::Nothing
+        }
+    }
+}
+
+/// [`Media`] from `ffprobe -of json` output: the container's duration, and a title or artist
+/// from its tags, else the first stream's that has one (Ogg keeps them on the stream).
+fn parse(json: &str, audio: bool) -> Option<Media> {
+    let v: serde_json::Value = serde_json::from_str(json).ok()?;
+    let format = &v["format"];
+    let length = (format["duration"].as_str())
+        .and_then(|d| d.parse::<f64>().ok())
+        .filter(|s| s.is_finite() && *s > 0.0)
+        .and_then(|s| Duration::try_from_secs_f64(s).ok());
+    let streams = v["streams"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default();
+    let tag = |key: &str| {
+        std::iter::once(&format["tags"][key])
+            .chain(streams.iter().map(|s| &s["tags"][key]))
+            .filter_map(|t| t.as_str())
+            .map(|t| crate::names::shown_line(t, TAG_MAX).trim().to_string())
+            .find(|t| !t.is_empty())
+    };
+    let (title, artist) = match audio {
+        true => (tag("title"), tag("artist")),
+        false => (None, None),
+    };
+    Some(Media {
+        length,
+        title,
+        artist,
+    })
+}
+
+/// `length` as the details pane shows it: `m:ss`, or `h:mm:ss` from an hour.
+pub fn clock(length: Duration) -> String {
+    let secs = length.as_secs();
+    let (h, m, s) = (secs / 3600, secs / 60 % 60, secs % 60);
+    match h {
+        0 => format!("{m}:{s:02}"),
+        h => format!("{h}:{m:02}:{s:02}"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sound_takes_its_tags_from_the_container_or_the_first_stream_that_has_them() {
+        let mp3 = r#"{"streams":[{}],"format":{"duration":"205.48","tags":{"title":"Song B","artist":"Other"}}}"#;
+        assert_eq!(
+            parse(mp3, true),
+            Some(Media {
+                length: Some(Duration::from_secs_f64(205.48)),
+                title: Some("Song B".into()),
+                artist: Some("Other".into()),
+            })
+        );
+        let ogg = r#"{"streams":[{"tags":{}},{"tags":{"title":"Song A","artist":"The Band"}}],"format":{"duration":"3.000000"}}"#;
+        let ogg = parse(ogg, true).expect("parsed");
+        assert_eq!(ogg.title.as_deref(), Some("Song A"));
+        assert_eq!(ogg.artist.as_deref(), Some("The Band"));
+    }
+
+    #[test]
+    fn video_keeps_only_its_length() {
+        let mp4 = r#"{"streams":[{"tags":{"title":"x"}}],"format":{"duration":"2.0","tags":{"title":"Clip"}}}"#;
+        assert_eq!(
+            parse(mp4, false),
+            Some(Media {
+                length: Some(Duration::from_secs(2)),
+                ..Media::default()
+            })
+        );
+    }
+
+    #[test]
+    fn a_missing_or_unusable_duration_and_blank_tags_read_as_none() {
+        let odd = r#"{"format":{"duration":"N/A","tags":{"title":"  ","artist":"a\nb"}}}"#;
+        assert_eq!(
+            parse(odd, true),
+            Some(Media {
+                artist: Some("ab".into()),
+                ..Media::default()
+            })
+        );
+        assert_eq!(parse("not json", true), None);
+    }
+
+    #[test]
+    fn clock_shows_hours_only_from_an_hour() {
+        assert_eq!(clock(Duration::from_secs_f64(65.9)), "1:05");
+        assert_eq!(clock(Duration::from_secs(3)), "0:03");
+        assert_eq!(clock(Duration::from_secs(3723)), "1:02:03");
+    }
+
+    #[test]
+    fn playlists_are_not_sound() {
+        assert!(is_audio("audio/ogg"));
+        assert!(!is_audio("audio/x-mpegurl"));
+        assert!(!is_audio("video/mp4"));
+        assert!(is_video("video/mp4"));
+    }
+}
