@@ -351,6 +351,39 @@ pub fn action_pin_for(
     })
 }
 
+/// The `runs` of [`action_pin_for`], kept while the pins' commands stay the same and until
+/// [`PinApps::clear`] (a new app index).
+#[derive(Debug, Default)]
+pub struct PinApps {
+    commands: Option<Vec<Option<String>>>,
+    apps: Vec<Option<reprisefs::apps::AppId>>,
+}
+
+impl PinApps {
+    /// The app each of `commands` starts, by `resolve` when they differ from the last call's.
+    pub fn of<'a>(
+        &mut self,
+        commands: impl Iterator<Item = Option<&'a str>> + Clone,
+        resolve: impl Fn(&str) -> Option<reprisefs::apps::AppId>,
+    ) -> &[Option<reprisefs::apps::AppId>] {
+        let mut now = commands.clone();
+        let kept = self.commands.as_ref().is_some_and(|k| {
+            k.iter()
+                .all(|c| now.next().is_some_and(|n| n == c.as_deref()))
+                && now.next().is_none()
+        });
+        if !kept {
+            self.apps = commands.clone().map(|c| c.and_then(&resolve)).collect();
+            self.commands = Some(commands.map(|c| c.map(String::from)).collect());
+        }
+        &self.apps
+    }
+
+    pub fn clear(&mut self) {
+        self.commands = None;
+    }
+}
+
 /// Which of `screens` shows the task button of a window framed `r` under per-monitor buttons: the
 /// one holding its centre, else the nearest. None without a screen.
 pub fn screen_of(screens: &[Rect], r: Rect) -> Option<usize> {

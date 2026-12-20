@@ -868,8 +868,11 @@ impl State {
                 let cmd = self.config.terminal.clone();
                 self.spawn_command_activated(&cmd);
             }
-            Action::Explorer => self.spawn_argv_activated(&["reprise-explorer"]),
-            Action::Settings => self.spawn_argv_activated(&["reprise-settings"]),
+            Action::Explorer | Action::Settings => {
+                if let Some(program) = a.program_command("") {
+                    self.spawn_argv_activated(&[program]);
+                }
+            }
             Action::Exit => crate::sessionend::begin(
                 self,
                 reprisekit::controls::endsession::Goal::LogOff,
@@ -1490,13 +1493,19 @@ mod tests {
     }
 
     #[test]
-    fn the_settings_action_starts_reprise_settings() {
+    fn the_explorer_and_settings_actions_start_the_program_their_pins_take_windows_of() {
+        use crate::config::Action;
         crate::spawn::record();
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
-        h.state
-            .run_action(&crate::config::Action::Settings, keys::MOD_LOGO);
-        assert_eq!(crate::spawn::recorded(), ["reprise-settings"]);
+        for (action, program) in [
+            (Action::Explorer, "reprise-explorer"),
+            (Action::Settings, "reprise-settings"),
+        ] {
+            h.state.run_action(&action, keys::MOD_LOGO);
+            assert_eq!(action.program_command(""), Some(program));
+            assert_eq!(crate::spawn::recorded().last().unwrap(), program);
+        }
     }
 
     #[test]
