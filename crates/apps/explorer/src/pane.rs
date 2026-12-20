@@ -57,6 +57,7 @@ const EXTRACT: &[&str] = &["archive-extract", "package-x-generic"];
 const SLIDE_SHOW: &[&str] = &["view-presentation", "media-playback-start"];
 const BACKGROUND: &[&str] = &["preferences-desktop-wallpaper", "user-desktop"];
 const EDIT_PICTURE: &[&str] = &["image-x-generic"];
+const PLAY_ALL: &[&str] = &["media-playback-start", "audio-x-generic"];
 
 /// What a pictures folder's Picture Tasks offer ([`picture_tasks`]).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -192,31 +193,61 @@ pub fn picture_tasks(p: Pictures) -> PaneSection {
     }
 }
 
-/// The user's Pictures folder, the one among `specials` that wears `folder-pictures`, as listed
-/// and as `canon` resolves it, since a symlinked folder opens at its target. None when it is
-/// home itself, as when Pictures is turned off.
-pub fn pictures_roots(
+/// A music folder's group: Play all, greyed without a song.
+pub fn music_tasks(any: bool) -> PaneSection {
+    PaneSection {
+        title: tr!("pane-music-tasks"),
+        rows: vec![row(
+            &tr!("pane-music-tasks-play-all"),
+            PLAY_ALL,
+            Command::PlayAll,
+            any,
+        )],
+    }
+}
+
+/// The user's Pictures and Music folders ([`special_roots`]).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Roots {
+    pub pictures: Vec<PathBuf>,
+    pub music: Vec<PathBuf>,
+}
+
+impl Roots {
+    pub fn of(specials: &[(PathBuf, &str)], canon: impl Fn(&Path) -> Option<PathBuf>) -> Roots {
+        Roots {
+            pictures: special_roots(specials, "folder-pictures", &canon),
+            music: special_roots(specials, "folder-music", &canon),
+        }
+    }
+}
+
+/// The special folder among `specials` that wears `icon` (`folder-pictures`), as listed and as
+/// `canon` resolves it, since a symlinked folder opens at its target. None when it is home
+/// itself, as when the folder is turned off.
+pub fn special_roots(
     specials: &[(PathBuf, &str)],
+    icon: &str,
     canon: impl Fn(&Path) -> Option<PathBuf>,
 ) -> Vec<PathBuf> {
     let find = |icon: &str| (specials.iter()).find(|(_, i)| *i == icon).map(|(p, _)| p);
-    let Some(pictures) = find("folder-pictures") else {
+    let Some(folder) = find(icon) else {
         return Vec::new();
     };
     let resolved = |p: &PathBuf| canon(p).unwrap_or_else(|| p.clone());
-    let real = resolved(pictures);
-    if find("user-home").is_some_and(|h| h == pictures || resolved(h) == real) {
+    let real = resolved(folder);
+    if find("user-home").is_some_and(|h| h == folder || resolved(h) == real) {
         return Vec::new();
     }
-    let mut roots = vec![pictures.clone()];
-    if real != *pictures {
+    let mut roots = vec![folder.clone()];
+    if real != *folder {
         roots.push(real);
     }
     roots
 }
 
-/// Whether `dir` is one of [`pictures_roots`] or below one.
-pub fn in_pictures(roots: &[PathBuf], dir: &Path) -> bool {
+/// Whether `dir` is one of [`special_roots`] or below one.
+pub fn in_roots(roots: &[PathBuf], dir: &Path) -> bool {
     roots.iter().any(|r| dir.starts_with(r))
 }
 
@@ -396,13 +427,16 @@ pub fn pinned(pins: &[Pin]) -> PaneSection {
 }
 
 /// The pane's link groups: Pinned when anything is pinned, Picture Tasks in a pictures folder,
-/// the place's tasks, Other Places.
+/// Music Tasks in a music folder (`music` holds whether it has a song), the place's tasks, Other
+/// Places.
+#[allow(clippy::too_many_arguments)]
 pub fn sections(
     place: &Place,
     parent: Option<Place>,
     sel: Sel,
     count: usize,
     pictures: Option<Pictures>,
+    music: Option<bool>,
     pins: &[Pin],
     shares: &[Share],
 ) -> Vec<PaneSection> {
@@ -411,6 +445,7 @@ pub fn sections(
         out.push(pinned(pins));
     }
     out.extend(pictures.map(picture_tasks));
+    out.extend(music.map(music_tasks));
     out.extend([
         tasks(place, sel, count),
         other_places(place, parent, shares),
@@ -419,7 +454,15 @@ pub fn sections(
 }
 
 /// Everything `sections` reads, and the rows' icon size: while it holds, only Details can differ.
-pub type PaneKey = (Place, Option<Place>, Sel, usize, Option<Pictures>, i32);
+pub type PaneKey = (
+    Place,
+    Option<Place>,
+    Sel,
+    usize,
+    Option<Pictures>,
+    Option<bool>,
+    i32,
+);
 
 impl Explorer {
     pub fn build_taskpane(&mut self, ctx: &mut Ctx) {
@@ -431,12 +474,14 @@ impl Explorer {
         let parent = self.place.up_in(&self.drive_mounts);
         let icon_px = reprisekit::controls::taskpane::icon_px(ctx.theme.text);
         let pictures = self.pane_pictures();
+        let music = self.pane_music();
         let key = (
             self.place.clone(),
             parent.clone(),
             sel,
             self.items.len(),
             pictures,
+            music,
             icon_px,
         );
         let mut details = Section::lines(tr!("pane-build-taskpane-details"), self.details_lines());
@@ -453,6 +498,7 @@ impl Explorer {
             sel,
             self.items.len(),
             pictures,
+            music,
             &self.pinned(),
             &self.shares.shares,
         );
@@ -492,12 +538,12 @@ impl Explorer {
         self.pane_key = Some(key);
     }
 
-    /// Picture Tasks' rows in a folder [`in_pictures`]; None elsewhere.
+    /// Picture Tasks' rows in a folder [`in_roots`]; None elsewhere.
     pub(crate) fn pane_pictures(&self) -> Option<Pictures> {
         let Place::Folder(dir) = &self.place else {
             return None;
         };
-        if !in_pictures(&self.pictures_roots, dir) {
+        if !in_roots(&self.roots.pictures, dir) {
             return None;
         }
         let one = self.sv.selection.single();
@@ -508,6 +554,14 @@ impl Explorer {
             background: one.is_some_and(|i| self.offers_background(i)),
             edit: one.is_some_and(|i| paints(i) && self.offers_edit(i)),
         })
+    }
+
+    /// In a folder [`in_roots`] of Music, whether it holds a song Play all plays; None elsewhere.
+    pub(crate) fn pane_music(&self) -> Option<bool> {
+        let Place::Folder(dir) = &self.place else {
+            return None;
+        };
+        in_roots(&self.roots.music, dir).then(|| self.songs().next().is_some())
     }
 
     fn pane_open(&self, title: &str) -> bool {
@@ -651,6 +705,7 @@ mod tests {
             Some(Place::Desktop),
             Sel::None,
             4,
+            None,
             None,
             &[],
             &[],
@@ -854,7 +909,7 @@ mod tests {
             present,
         };
         let pins = [pin("/home/u/Work", true), pin("/run/media/u/Stick", false)];
-        let s = sections(&folder(), None, Sel::None, 0, None, &pins, &[]);
+        let s = sections(&folder(), None, Sel::None, 0, None, None, &pins, &[]);
         assert_eq!(
             table(&s[0]),
             (
@@ -869,7 +924,7 @@ mod tests {
         assert_eq!(s[0].rows[1].cmd, Command::Nothing);
         assert_eq!(s[1].title, "File and Folder Tasks");
         assert_eq!(
-            sections(&folder(), None, Sel::None, 0, None, &[], &[]).len(),
+            sections(&folder(), None, Sel::None, 0, None, None, &[], &[]).len(),
             2
         );
     }
@@ -936,8 +991,8 @@ mod tests {
             (PathBuf::from("/home/u/Pictures"), "folder-pictures"),
             (PathBuf::from("/home/u/Music"), "folder-music"),
         ];
-        let roots = pictures_roots(&specials, |_| None);
-        let at = |p: &str| in_pictures(&roots, Path::new(p));
+        let roots = special_roots(&specials, "folder-pictures", |_| None);
+        let at = |p: &str| in_roots(&roots, Path::new(p));
         assert!(at("/home/u/Pictures"));
         assert!(at("/home/u/Pictures/2026/Trip"));
         assert!(!at("/home/u/Pictures2"));
@@ -947,7 +1002,7 @@ mod tests {
             (PathBuf::from("/home/u"), "user-home"),
             (PathBuf::from("/home/u"), "folder-pictures"),
         ];
-        assert!(pictures_roots(&off, |_| None).is_empty());
+        assert!(special_roots(&off, "folder-pictures", |_| None).is_empty());
     }
 
     #[test]
@@ -962,11 +1017,11 @@ mod tests {
             (home.clone(), "user-home"),
             (home.join("Pictures"), "folder-pictures"),
         ];
-        let roots = pictures_roots(&specials, canon);
+        let roots = special_roots(&specials, "folder-pictures", canon);
         let target = canon(&pics).expect("the target");
-        assert!(in_pictures(&roots, &target.join("Trip")), "{roots:?}");
-        assert!(in_pictures(&roots, &home.join("Pictures/Trip")));
-        assert!(!in_pictures(&roots, &home.join("Work")));
+        assert!(in_roots(&roots, &target.join("Trip")), "{roots:?}");
+        assert!(in_roots(&roots, &home.join("Pictures/Trip")));
+        assert!(!in_roots(&roots, &home.join("Work")));
 
         std::os::unix::fs::symlink(&home, dir.path().join("homelink")).expect("link");
         let to_home = [
@@ -974,7 +1029,7 @@ mod tests {
             (dir.path().join("homelink"), "folder-pictures"),
         ];
         assert!(
-            pictures_roots(&to_home, canon).is_empty(),
+            special_roots(&to_home, "folder-pictures", canon).is_empty(),
             "a link to home is home"
         );
     }
@@ -988,7 +1043,7 @@ mod tests {
         let mut ctx = crate::tests::test_ctx();
         let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
         assert_eq!(ex.taskpane.sections[0].title, "File and Folder Tasks");
-        ex.pictures_roots = vec![dir.path().to_path_buf()];
+        ex.roots.pictures = vec![dir.path().to_path_buf()];
         ex.pane_key = None;
         ex.refresh_chrome(&mut ctx);
         let at = |ex: &Explorer, name: &str| {

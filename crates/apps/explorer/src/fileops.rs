@@ -554,6 +554,61 @@ impl Explorer {
         }
     }
 
+    /// The listed files of a sound type, playlists left out: what Play all plays.
+    pub(crate) fn songs(&self) -> impl Iterator<Item = &reprisefs::listing::Item> {
+        (self.items.iter())
+            .filter(|it| !it.is_dir && (it.mime.as_deref()).is_some_and(reprisefs::media::is_audio))
+    }
+
+    /// Play all: the folder's songs by name in the first one's default program, started once. A
+    /// program that opens one file at a time gets them as a playlist ([`write_playlist`]) when it
+    /// takes playlists, else the first song; with no program set, the first song's Open With
+    /// chooser asks for one.
+    pub(crate) fn play_all(&mut self, ctx: &mut Ctx) -> Reply {
+        let mut songs: Vec<_> = self.songs().collect();
+        songs.sort_by_cached_key(|it| reprisekit::names::natural_key(&it.name));
+        let Some(mime) = songs.first().and_then(|it| it.mime.clone()) else {
+            return Reply::none();
+        };
+        let paths: Vec<PathBuf> = songs.iter().map(|it| it.path.clone()).collect();
+        self.app_index.ready();
+        let defaults = self.defaults(ctx);
+        let found = defaults.default_app(&mime, &self.app_index);
+        let Some(app) = found.map(|i| self.app_index[i].clone()) else {
+            return self.choose_program_for(&paths[0], None, ctx);
+        };
+        let terminal = repriseconf::current().terminal.clone();
+        let plan = match apps::launch_plan(&app, &terminal) {
+            Ok(plan) => plan,
+            Err(refused) => return self.exec_refused(&refused, ctx),
+        };
+        let mut argvs = plan.open_argvs(&paths);
+        let takes_lists = (app.mime_types.iter()).any(|m| PLAYLIST_TYPES.contains(&m.as_str()));
+        if argvs.len() > 1 && !takes_lists {
+            log::info!(
+                "explorer: {} opens one file and no playlist: playing the first song",
+                app.name
+            );
+            argvs.truncate(1);
+        }
+        if argvs.len() > 1 {
+            let runtime = (std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from))
+                .filter(|d| d.is_absolute())
+                .ok_or_else(|| std::io::Error::other("no XDG_RUNTIME_DIR"));
+            match runtime.and_then(|dir| write_playlist(&dir, &paths)) {
+                Ok(list) => argvs = vec![plan.open_argv(&list)],
+                Err(e) => {
+                    log::warn!("explorer: no playlist for Play all, playing the first song: {e}");
+                    argvs.truncate(1);
+                }
+            }
+        }
+        if argvs.is_empty() {
+            return Reply::none();
+        }
+        self.start_app(argvs, Some(plan.app_id()), plan.dir.clone(), &app.name)
+    }
+
     /// Whether item `i` is an application launcher Allow Launching applies to, as its listing read.
     pub(crate) fn offers_allow_launching(&self, i: usize) -> bool {
         self.items.get(i).is_some_and(|it| it.allow_launching) && self.selected_local().is_some()
@@ -3069,4 +3124,38 @@ pub(crate) fn editor_of(it: &reprisefs::listing::Item) -> Option<Editor> {
         return None;
     }
     reprisefs::props::editor(&it.path, it.mime.as_deref())
+}
+
+/// The types a program declares to take [`write_playlist`]'s list.
+const PLAYLIST_TYPES: &[&str] = &["audio/x-mpegurl", "audio/mpegurl"];
+
+/// The playlist Play all hands a program that opens one file at a time and takes playlists: an
+/// M3U list of `paths` at `dir/reprise-play-all.m3u8` (`dir` is `$XDG_RUNTIME_DIR`), replaced on
+/// each Play all by a rename. A path that is not UTF-8 or holds a line break is left out, as it
+/// cannot be one line of the list.
+pub(crate) fn write_playlist(dir: &Path, paths: &[PathBuf]) -> std::io::Result<PathBuf> {
+    use std::io::Write;
+    use std::os::unix::fs::OpenOptionsExt;
+    static WRITES: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let mut text = String::from("#EXTM3U\n");
+    for path in paths.iter().filter_map(|p| p.to_str()) {
+        if !path.contains(['\n', '\r']) {
+            text.push_str(path);
+            text.push('\n');
+        }
+    }
+    let n = WRITES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let new = dir.join(format!(".reprise-play-all-{}-{n}.m3u8", std::process::id()));
+    let list = dir.join("reprise-play-all.m3u8");
+    let written = (std::fs::File::options()
+        .write(true)
+        .create_new(true)
+        .mode(0o600))
+    .open(&new)
+    .and_then(|mut f| f.write_all(text.as_bytes()))
+    .and_then(|()| std::fs::rename(&new, &list));
+    if written.is_err() {
+        let _ = std::fs::remove_file(&new);
+    }
+    written.map(|()| list)
 }

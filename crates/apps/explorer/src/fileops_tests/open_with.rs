@@ -579,3 +579,116 @@ fn a_chooser_held_short_by_the_work_area_keeps_ok_and_cancel_inside() {
         assert!(r.bottom() <= h - 41, "{what} ends inside the client: {r:?}");
     }
 }
+
+/// A music folder of three songs, a playlist and a text file, with each one's type set.
+fn music_folder(ctx: &mut Ctx) -> (tempfile::TempDir, Explorer) {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    for name in ["b.ogg", "a10.mp3", "a9.mp3", "list.m3u", "notes.txt"] {
+        std::fs::write(dir.path().join(name), "x").expect("write");
+    }
+    let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), ctx);
+    for it in &mut ex.items {
+        let mime = match it.name.rsplit('.').next() {
+            Some("ogg") => "audio/ogg",
+            Some("mp3") => "audio/mpeg",
+            Some("m3u") => "audio/x-mpegurl",
+            _ => "text/plain",
+        };
+        it.mime = Some(mime.into());
+    }
+    ex.roots.music = vec![dir.path().to_path_buf()];
+    ex.pane_key = None;
+    ex.refresh_chrome(ctx);
+    (dir, ex)
+}
+
+#[test]
+fn play_all_starts_the_player_once_on_the_folders_songs_by_name() {
+    let mut ctx = test_ctx();
+    let (dir, mut ex) = music_folder(&mut ctx);
+    assert_eq!(ex.taskpane.sections[0].title, "Music Tasks");
+    assert_eq!(ex.pane_cmds[0], [Command::PlayAll]);
+    assert!(
+        (ex.cmdbar_acts.iter()).any(|a| a.run == Command::PlayAll),
+        "the command bar's Play all"
+    );
+    let mut player = app("Player", "player", &["audio/ogg", "audio/mpeg"]);
+    player.exec_line = "/bin/sh --enqueue %U".into();
+    ex.app_index = vec![player].into();
+    let reply = ex.run(Command::PlayAll, &mut ctx);
+    assert_eq!(reply.spawn.len(), 1, "one start");
+    let uri = |name: &str| format!("file://{}", dir.path().join(name).display());
+    let argv: Vec<String> = (reply.spawn[0].iter())
+        .map(|a| a.to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(
+        argv[1..],
+        std::iter::once("--enqueue".to_string())
+            .chain(["a9.mp3", "a10.mp3", "b.ogg"].map(uri))
+            .collect::<Vec<_>>()
+    );
+    assert_eq!(reply.spawn_app.as_ref().map(|a| a.as_str()), Some("player"));
+}
+
+#[test]
+fn a_music_folder_without_songs_greys_play_all_and_leaves_it_off_the_command_bar() {
+    let mut ctx = test_ctx();
+    let (_dir, mut ex) = music_folder(&mut ctx);
+    ex.items
+        .retain(|it| !it.name.ends_with(".ogg") && !it.name.ends_with(".mp3"));
+    ex.pane_key = None;
+    ex.refresh_chrome(&mut ctx);
+    assert_eq!(ex.taskpane.sections[0].title, "Music Tasks");
+    let reprisekit::controls::taskpane::Body::Links(rows) = &ex.taskpane.sections[0].body else {
+        panic!("links");
+    };
+    assert!(!rows[0].enabled, "greyed");
+    assert!(!(ex.cmdbar_acts.iter()).any(|a| a.run == Command::PlayAll));
+    assert!(ex.run(Command::PlayAll, &mut ctx).spawn.is_empty());
+}
+
+#[test]
+fn a_player_that_takes_no_playlist_plays_only_the_first_song() {
+    let mut ctx = test_ctx();
+    let (dir, mut ex) = music_folder(&mut ctx);
+    let mut player = app("Player", "player", &["audio/ogg", "audio/mpeg"]);
+    player.exec_line = "/bin/sh %f".into();
+    ex.app_index = vec![player].into();
+    let reply = ex.run(Command::PlayAll, &mut ctx);
+    assert_eq!(reply.spawn.len(), 1, "one start");
+    assert_eq!(
+        reply.spawn[0].last().map(PathBuf::from),
+        Some(dir.path().join("a9.mp3"))
+    );
+}
+
+#[test]
+fn a_playlist_lists_each_song_on_a_line_of_its_own_and_replaces_the_last() {
+    use std::os::unix::ffi::OsStrExt;
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let elsewhere = dir.path().join("elsewhere");
+    std::fs::write(&elsewhere, "kept").expect("write");
+    let list = dir.path().join("reprise-play-all.m3u8");
+    std::os::unix::fs::symlink(&elsewhere, &list).expect("symlink");
+    let not_utf8 = PathBuf::from(std::ffi::OsStr::from_bytes(b"/m/\xff.ogg"));
+    let paths = [
+        PathBuf::from("/m/a.ogg"),
+        PathBuf::from("/m/odd\nname.ogg"),
+        not_utf8,
+        PathBuf::from("/m/b c.mp3"),
+    ];
+    assert_eq!(
+        crate::fileops::write_playlist(dir.path(), &paths).expect("written"),
+        list
+    );
+    assert_eq!(
+        std::fs::read_to_string(&list).expect("read"),
+        "#EXTM3U\n/m/a.ogg\n/m/b c.mp3\n"
+    );
+    assert!(!list.is_symlink(), "the link is replaced");
+    assert_eq!(std::fs::read_to_string(&elsewhere).expect("read"), "kept");
+    let left: Vec<_> = (std::fs::read_dir(dir.path()).expect("list"))
+        .map(|e| e.expect("entry").file_name())
+        .collect();
+    assert_eq!(left.len(), 2, "no temporary file stays: {left:?}");
+}
