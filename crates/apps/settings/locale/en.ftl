@@ -962,7 +962,6 @@ displaypage-scale-percent = { $percent }%
 displaypage-scale-size = { $percent }% ({ $w } x { $h })
 displaypage-scale-warning = At { $percent }% the desktop is { $w } x { $h }, too small for many windows.
 displaypage-head-name = { $number }. { $name }
-displaypage-head-make-name = { $number }. { $make } on { $name }
 displaypage-hertz = { NUMBER($hz, maximumFractionDigits: 3, useGrouping: "false") } Hertz
 
 ## magnifierpage.rs

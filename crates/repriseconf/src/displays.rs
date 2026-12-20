@@ -9,6 +9,7 @@
 
 use std::path::PathBuf;
 
+use reprisekit::tr;
 use serde::{Deserialize, Serialize};
 
 use crate::config::{OutputConfig, OutputMode, Transform, VrrPolicy};
@@ -40,6 +41,47 @@ pub struct Monitor<'a> {
 fn known(s: &str) -> bool {
     let s = s.trim();
     !s.is_empty() && s != "Unknown"
+}
+
+/// Each monitor's name, in `monitors`' order, as every list of screens shows it: its own name
+/// ([`own_name`]); a name two monitors share gets each one's connector.
+pub fn names(monitors: &[Monitor]) -> Vec<String> {
+    let base: Vec<String> = monitors.iter().map(own_name).collect();
+    base.iter()
+        .zip(monitors)
+        .map(|(n, m)| match base.iter().filter(|b| *b == n).count() > 1 {
+            true => tr!(
+                "display-name-connector",
+                name = n.as_str(),
+                connector = m.connector
+            ),
+            false => n.clone(),
+        })
+        .collect()
+}
+
+/// "Built-in display" for a laptop's own panel, else the model, the make or the connector.
+fn own_name(m: &Monitor) -> String {
+    if is_built_in(m.connector) {
+        tr!("display-built-in")
+    } else if known(m.model) {
+        m.model.trim().to_string()
+    } else if known(m.make) {
+        m.make.trim().to_string()
+    } else {
+        m.connector.to_string()
+    }
+}
+
+/// The bytes at the end of `name`, `m`'s entry in [`names`], that tell it from other monitors:
+/// what follows its own name, or the whole name when that is the connector.
+pub fn telling_end(m: &Monitor, name: &str) -> usize {
+    let own = own_name(m);
+    match name.strip_prefix(own.as_str()) {
+        Some("") if own == m.connector => name.len(),
+        Some(rest) => rest.len(),
+        None => 0,
+    }
 }
 
 /// Each monitor's id, in `monitors`' order: make, model and serial from the EDID, else the
@@ -342,6 +384,46 @@ mod tests {
             model,
             serial,
         }
+    }
+
+    #[test]
+    fn names_are_the_built_in_panel_then_the_model_then_the_make_then_the_connector() {
+        let names = names(&[
+            mon("eDP-1", "BOE", "0x095F", ""),
+            mon("DP-2", "Dell Inc.", "DELL U2720Q", ""),
+            mon("HDMI-A-1", "GSM", "Unknown", ""),
+            mon("DP-3", "Unknown", "", ""),
+        ]);
+        assert_eq!(names, ["Built-in display", "DELL U2720Q", "GSM", "DP-3"]);
+    }
+
+    #[test]
+    fn the_telling_end_of_a_name_is_its_connector_part() {
+        let twin = mon("Virtual-1", "Red Hat, Inc.", "QEMU Monitor", "");
+        let bare = mon("DP-3", "Unknown", "", "");
+        assert_eq!(
+            telling_end(&twin, "QEMU Monitor (Virtual-1)"),
+            " (Virtual-1)".len()
+        );
+        assert_eq!(telling_end(&twin, "QEMU Monitor"), 0);
+        assert_eq!(telling_end(&bare, "DP-3"), "DP-3".len());
+    }
+
+    #[test]
+    fn two_monitors_with_one_name_get_their_connectors() {
+        let names = names(&[
+            mon("Virtual-1", "Red Hat, Inc.", "QEMU Monitor", ""),
+            mon("Virtual-2", "Red Hat, Inc.", "QEMU Monitor", ""),
+            mon("eDP-1", "", "", ""),
+        ]);
+        assert_eq!(
+            names,
+            [
+                "QEMU Monitor (Virtual-1)",
+                "QEMU Monitor (Virtual-2)",
+                "Built-in display"
+            ]
+        );
     }
 
     fn on(x: i32, primary: bool) -> MonitorLayout {

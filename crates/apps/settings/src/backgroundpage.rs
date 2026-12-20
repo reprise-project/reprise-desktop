@@ -399,18 +399,10 @@ pub fn slideshow(s: &Settings) -> bool {
 pub struct Monitor {
     pub name: String,
     pub label: String,
+    /// The bytes at the end of `label` a row cut to an ellipsis keeps, the part telling it
+    /// from the other monitors.
+    pub keep: usize,
     pub rect: Rect,
-}
-
-impl Monitor {
-    /// The end of `label` a row cut to an ellipsis keeps: " on " and the connector, or the
-    /// connector alone.
-    fn keep(&self) -> usize {
-        let Some(head) = self.label.strip_suffix(&self.name) else {
-            return 0;
-        };
-        self.name.len() + if head.ends_with(" on ") { 4 } else { 0 }
-    }
 }
 
 /// What a pick on the page is for.
@@ -989,7 +981,7 @@ pub fn follow_use_for(form: &mut Form, s: &Settings, monitors: &[Monitor]) {
         let firsts = rows.len() - monitors.len();
         c.items = (rows.iter().enumerate())
             .map(|(i, r)| ListItem {
-                keep: i.checked_sub(firsts).map_or(0, |m| monitors[m].keep()),
+                keep: i.checked_sub(firsts).map_or(0, |m| monitors[m].keep),
                 ..ListItem::new(r.as_str())
             })
             .collect();
@@ -1210,6 +1202,7 @@ mod tests {
             .map(|(i, n)| Monitor {
                 name: n.into(),
                 label: n.into(),
+                keep: n.len(),
                 rect: match i {
                     2 => Rect::default(),
                     _ => Rect::new(1920 * i as i32, 0, 1920, 1080),
