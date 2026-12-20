@@ -9,8 +9,9 @@
 //!
 //! By keys, Tab, Shift+Tab or the arrows step through the windows the host listed, and
 //! Shift+arrows mark an area from the middle of the screen, sizing its right and bottom edges
-//! `KEY_STEP` px a press, after which the arrows alone move it. Enter takes what is marked. An
-//! app's screenshot takes only an area by keys, as it takes no click.
+//! `KEY_STEP` px a press, after which the arrows alone move it. S marks the whole screen the tips
+//! are on, and each S after it the next screen, left to right. Enter takes what is marked. An app's
+//! screenshot takes only an area or a screen by keys, as it takes no click.
 
 use crate::access::{self, Tree, accesskit};
 use crate::controls::tooltip::{draw_tip, tip_size};
@@ -54,6 +55,8 @@ pub struct RegionSelect {
     app: Option<String>,
     /// The windows Tab steps through, topmost first.
     windows: Vec<Rect>,
+    /// The screens S steps through, left to right.
+    screens: Vec<Rect>,
     /// What the keys marked, while no drag is going.
     keyed: Option<Keyed>,
     /// The last layout put the mode tip at the screen bottom ([`keep_mode`](Self::keep_mode)).
@@ -65,6 +68,7 @@ enum Keyed {
     /// An index into `windows`.
     Window(usize),
     Area(Rect),
+    Screen(Rect),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -97,6 +101,13 @@ impl RegionSelect {
     /// The windows Tab steps through, topmost first, each the area it takes.
     pub fn with_windows(self, windows: Vec<Rect>) -> RegionSelect {
         RegionSelect { windows, ..self }
+    }
+
+    /// The screens S steps through, each its layout box.
+    pub fn with_screens(self, mut screens: Vec<Rect>) -> RegionSelect {
+        screens.sort_by_key(|r| (r.x, r.y));
+        screens.dedup();
+        RegionSelect { screens, ..self }
     }
 
     pub fn app(&self) -> Option<&str> {
@@ -164,6 +175,7 @@ impl RegionSelect {
         let (dx, dy) = match sym {
             keysym::ESCAPE => return self.escape(),
             V | V_UPPER => return self.toggle_record(),
+            S | S_UPPER => return self.step_screen(screen),
             keysym::RETURN | keysym::KP_ENTER => return self.take(),
             keysym::TAB => return self.step_window(if shift { -1 } else { 1 }),
             keysym::ISO_LEFT_TAB => return self.step_window(-1),
@@ -214,6 +226,23 @@ impl RegionSelect {
         Event::Redraw
     }
 
+    /// Marks `screen`, the one the tips are on, or after a marked screen the next one, round the
+    /// list. A `screen` not in the list (the tips in a gap between screens) marks the first.
+    fn step_screen(&mut self, screen: Rect) -> Event {
+        let at = |r: Rect| self.screens.iter().position(|s| *s == r);
+        let i = match self.keyed {
+            Some(Keyed::Screen(r)) => at(r).map_or(0, |i| (i + 1) % self.screens.len()),
+            _ => at(screen).unwrap_or(0),
+        };
+        match self.screens.get(i) {
+            Some(&r) if self.anchor.is_none() => {
+                self.keyed = Some(Keyed::Screen(r));
+                Event::Redraw
+            }
+            _ => Event::None,
+        }
+    }
+
     /// Enter: what the keys marked, if it has an area.
     fn take(&mut self) -> Event {
         match self.selection() {
@@ -235,7 +264,7 @@ impl RegionSelect {
         let Some((ax, ay)) = self.anchor.filter(|_| self.dragging) else {
             return match self.keyed? {
                 Keyed::Window(i) => self.windows.get(i).copied(),
-                Keyed::Area(r) => Some(r),
+                Keyed::Area(r) | Keyed::Screen(r) => Some(r),
             };
         };
         let (px, py) = self.pointer;
@@ -266,6 +295,8 @@ impl RegionSelect {
 
 const V: u32 = b'v' as u32;
 const V_UPPER: u32 = b'V' as u32;
+const S: u32 = b's' as u32;
+const S_UPPER: u32 = b'S' as u32;
 
 /// Where everything goes, in the coordinates of `area`.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -359,7 +390,7 @@ pub fn layout(
 /// What the mode tip says: what a pick does now and that V switches, or who the screenshot is for,
 /// then a line naming the keys that pick.
 pub fn mode_text(m: &RegionSelect) -> String {
-    let v = shown_chord("V");
+    let (v, s) = (shown_chord("V"), shown_chord("S"));
     let (tab, shift, enter) = (
         shown_chord("Tab"),
         shown_chord("Shift"),
@@ -372,8 +403,19 @@ pub fn mode_text(m: &RegionSelect) -> String {
         (None, true) => (tr!("regionselect-record", v = v), Some(tab)),
     };
     let keys = match keys {
-        Some(tab) => tr!("regionselect-keys", tab = tab, shift = shift, enter = enter),
-        None => tr!("regionselect-keys-area", shift = shift, enter = enter),
+        Some(tab) => tr!(
+            "regionselect-keys",
+            tab = tab,
+            s = s,
+            shift = shift,
+            enter = enter
+        ),
+        None => tr!(
+            "regionselect-keys-area",
+            s = s,
+            shift = shift,
+            enter = enter
+        ),
     };
     format!("{mode}\n{keys}")
 }
@@ -664,7 +706,8 @@ mod tests {
         assert_eq!(
             mode_text(&m),
             "Screenshot for Paint: drag an area.\n\
-             Or hold Shift and press the arrow keys to mark an area, then press Enter."
+             Or press S to pick a screen, or hold Shift and press the arrow keys to mark an area, \
+             then press Enter."
         );
         let m = RegionSelect::for_app((0, 0), "");
         assert!(mode_text(&m).starts_with("Screenshot for an app:"));
@@ -791,6 +834,55 @@ mod tests {
     }
 
     #[test]
+    fn s_marks_the_tips_screen_then_steps_round_the_screens_left_to_right() {
+        let (left, right) = (Rect::new(0, 0, 800, 600), Rect::new(800, 0, 1024, 768));
+        let area = Rect::new(0, 0, 1824, 768);
+        let mut m = RegionSelect::new((900, 100), false).with_screens(vec![right, left]);
+        assert_eq!(m.key(S, false, right, area), Event::Redraw);
+        assert_eq!(m.selection(), Some(right));
+        assert_eq!(
+            m.spot(&[left, right]),
+            (1823, 767),
+            "the tips follow the mark"
+        );
+        m.key(S_UPPER, true, right, area);
+        assert_eq!(m.selection(), Some(left), "the next one wraps round");
+        m.key(S, false, left, area);
+        assert_eq!(
+            m.key(keysym::RETURN, false, right, area),
+            Event::Region(right)
+        );
+        let mut m = RegionSelect::for_app((0, 0), "Paint").with_screens(vec![left]);
+        m.key(S, false, left, area);
+        assert_eq!(
+            m.key(keysym::RETURN, false, left, area),
+            Event::Region(left),
+            "an app's screenshot takes a screen too"
+        );
+    }
+
+    #[test]
+    fn s_steps_over_a_mirrored_screen_and_marks_the_first_from_a_gap() {
+        let (a, b) = (Rect::new(0, 0, 800, 600), Rect::new(800, 0, 800, 600));
+        let area = Rect::new(0, 0, 1600, 600);
+        let mut m = RegionSelect::new((0, 0), false).with_screens(vec![a, b, a]);
+        m.key(S, false, a, area);
+        m.key(S, false, a, area);
+        assert_eq!(m.selection(), Some(b), "the mirror of a is not a stop");
+        m.key(S, false, b, area);
+        assert_eq!(m.selection(), Some(a));
+        let mut m = RegionSelect::new((0, 0), false).with_screens(vec![b, a]);
+        m.key(S, false, area, area);
+        assert_eq!(
+            m.selection(),
+            Some(a),
+            "tips off every screen mark the first"
+        );
+        let mut m = RegionSelect::new((0, 0), false);
+        assert_eq!(m.key(S, false, area, area), Event::None, "no screens");
+    }
+
+    #[test]
     fn an_apps_screenshot_steps_through_no_window_by_keys_but_takes_an_area() {
         let mut m = RegionSelect::for_app((0, 0), "Paint").with_windows(WINDOWS.to_vec());
         assert_eq!(keyed(&mut m, keysym::TAB, false), Event::None);
@@ -813,6 +905,7 @@ mod tests {
         m.press((5, 5));
         assert_eq!(m.selection(), None);
         assert_eq!(keyed(&mut m, keysym::TAB, false), Event::None, "while held");
+        assert_eq!(keyed(&mut m, S, false), Event::None, "while held");
         assert_eq!(keyed(&mut m, keysym::ESCAPE, false), Event::Cancel);
     }
 

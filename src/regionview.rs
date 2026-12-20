@@ -3,10 +3,11 @@
 //! solid scene rects, its size and mode tips a buffer each. While it is open
 //! it takes the pointer (`repoint`, `handle_button`, the wheel) and every key
 //! press (`keyroute`), and the pointer shows a crosshair. Tab steps through
-//! the windows shown when it opened, topmost first. On release the
-//! overlay goes first, so the still `screenshot` renders is clean; in Record
-//! mode the pick starts a recording (`screenrecord`) instead. Opened for the
-//! Screenshot portal's Area target, the pick goes to its `reprise_area_pick_v1`.
+//! the windows shown when it opened, topmost first, and S through the
+//! screens. On release the overlay goes first, so the still `screenshot`
+//! renders is clean; in Record mode the pick starts a recording
+//! (`screenrecord`) instead. Opened for the Screenshot portal's Area target,
+//! the pick goes to its `reprise_area_pick_v1`.
 
 use reprisekit::controls::form::CONSENT_ARM;
 use reprisekit::controls::regionselect::{self, BORDER, DIM, Event, RegionSelect};
@@ -70,8 +71,10 @@ impl State {
         if !record && self.cancel_waiting_shot() {
             return;
         }
-        let model = RegionSelect::new(self.region_start(), record);
-        self.show_region(model.with_windows(self.shown_frames()), None);
+        let model = RegionSelect::new(self.region_start(), record)
+            .with_windows(self.shown_frames())
+            .with_screens(self.screen_boxes());
+        self.show_region(model, None);
     }
 
     /// Where the overlay's tips start: the pointer, unless a key opened it on another screen
@@ -131,7 +134,8 @@ impl State {
         if open || self.desktop_locked() {
             return asker.cancelled();
         }
-        let model = RegionSelect::for_app(self.region_start(), &app);
+        let model =
+            RegionSelect::for_app(self.region_start(), &app).with_screens(self.screen_boxes());
         self.show_region(model, Some(asker));
     }
 
@@ -290,11 +294,15 @@ impl State {
     /// The output the tips sit on: the one under the pointer, or under the corner of what the
     /// keys marked.
     fn region_output(&self, m: &RegionSelect) -> Option<Output> {
-        let screens: Vec<Rect> = (self.scene.outputs().iter())
-            .map(|o| self.layout_box(Some(o)))
-            .collect();
-        let (x, y) = m.spot(&screens);
+        let (x, y) = m.spot(&self.screen_boxes());
         self.output_at(f64::from(x), f64::from(y))
+    }
+
+    /// The boxes of the screens S steps through and the tips sit on: [`State::carry_outputs`].
+    fn screen_boxes(&self) -> Vec<Rect> {
+        (self.carry_outputs().iter())
+            .map(|o| self.layout_box(Some(o)))
+            .collect()
     }
 
     pub(crate) fn redraw_region(&mut self) {
@@ -387,6 +395,7 @@ mod tests {
     use super::*;
     use crate::harness::screenshot::Heard;
     use crate::harness::{Harness, LEFT};
+    use crate::screenshot::Take;
 
     const KEY_ESC: u32 = 1;
     const KEY_V: u32 = 47;
@@ -559,6 +568,53 @@ mod tests {
             (b.x + 700, 500),
             "after a click, the tips start under the pointer"
         );
+    }
+
+    #[test]
+    fn s_then_enter_takes_the_screen_under_the_pointer_and_s_again_the_other() {
+        const KEY_S: u32 = 31;
+        let mut h = Harness::new();
+        let one = h.output("TEST-1", 1024, 768);
+        let two = h.output("TEST-2", 800, 600);
+        let (a, b) = (
+            h.state.layout_box(Some(&one)),
+            h.state.layout_box(Some(&two)),
+        );
+        h.pointer_to(f64::from(b.x + 100), 100.0);
+        h.state.open_region(false);
+        tap(&mut h, KEY_S);
+        tap(&mut h, KEY_ENTER);
+        h.state.open_region(false);
+        tap(&mut h, KEY_S);
+        tap(&mut h, KEY_S);
+        tap(&mut h, KEY_ENTER);
+        assert_eq!(
+            h.state.shots.taken,
+            [Take::Area(b), Take::Area(a)],
+            "the pointer's screen, then the other one"
+        );
+    }
+
+    #[test]
+    fn s_marks_the_screen_holding_the_window_tab_marked() {
+        const KEY_S: u32 = 31;
+        let mut h = Harness::new();
+        let one = h.output("TEST-1", 1024, 768);
+        let two = h.output("TEST-2", 800, 600);
+        let (a, b) = (
+            h.state.layout_box(Some(&one)),
+            h.state.layout_box(Some(&two)),
+        );
+        h.pointer_to(f64::from(b.x + 100), 100.0);
+        let mut c = h.connect();
+        h.map_toplevel(&mut c, "test.app", 300, 200);
+        h.roundtrip(&mut c);
+        h.pointer_to(f64::from(a.x + 100), 100.0);
+        h.state.open_region(false);
+        tap(&mut h, KEY_TAB);
+        tap(&mut h, KEY_S);
+        tap(&mut h, KEY_ENTER);
+        assert_eq!(h.state.shots.taken, [Take::Area(b)]);
     }
 
     #[test]
