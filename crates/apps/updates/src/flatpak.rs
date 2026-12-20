@@ -349,11 +349,16 @@ fn parse_plan(
         .collect()
 }
 
-/// Names each of `ops` still unnamed as `remote` has it, else by the last part of its id.
+/// Last parts of an extension's id that say what kind it is, not whose: such an id is shown whole.
+const KIND_PARTS: [&str; 4] = ["default", "Locale", "Debug", "Sources"];
+
+/// Names each of `ops` still unnamed as `remote` has it, else by the last part of its id, or the
+/// whole id when that part is one of [`KIND_PARTS`].
 fn name_rest(ops: &mut [Op], remote: &HashMap<String, (String, String)>) {
     for op in ops.iter_mut().filter(|o| o.name.is_empty()) {
+        let last = (op.id.rsplit('.').next()).filter(|p| !KIND_PARTS.contains(p));
         op.name = known_name(remote, &op.id, &op.branch)
-            .or(op.id.rsplit('.').next())
+            .or(last)
             .unwrap_or(&op.id)
             .to_string();
     }
@@ -1111,12 +1116,11 @@ mod tests {
     }
 
     #[test]
-    fn what_a_plan_brings_along_is_named_by_the_remote_else_by_the_last_part_of_its_id() {
+    fn what_a_plan_brings_along_is_named_by_the_remote_else_by_its_id() {
         let mut ops = parse_plan(PLAN_OUT, Install::System, &HashMap::new());
         let remote = parse_list(
             "runtime/org.freedesktop.Platform.GL32.default/x86_64/26.08\tMesa (32-bit)\n\
-             runtime/org.freedesktop.Platform.GL32.default/x86_64/25.08\tOld Mesa\n\
-             app/org.telegram.desktop/x86_64/stable\tTelegram Desktop\n",
+             runtime/org.freedesktop.Platform.GL32.default/x86_64/25.08\tOld Mesa\n",
         );
         ops[1].name = "GNOME Application Platform version 51".into();
         name_rest(&mut ops, &remote);
@@ -1124,11 +1128,12 @@ mod tests {
         assert_eq!(
             names,
             [
-                "Locale",
+                "org.gnome.Platform.Locale",
                 "GNOME Application Platform version 51",
                 "Mesa (32-bit)",
-                "Telegram Desktop"
-            ]
+                "desktop"
+            ],
+            "an id ending in a kind shows whole; any other unnamed id falls back to its last part"
         );
     }
 
