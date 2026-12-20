@@ -221,9 +221,10 @@ impl Laid {
                     let Some(&size) = sizes.get(i as usize) else {
                         continue;
                     };
-                    let at = sheet_place(&self.setup, size);
+                    let (at, turns) = sheet_place(&self.setup, size);
                     let px = |v: i32| pagesetup::px(v, DPI).max(1) as u32;
-                    let picture = draw(i, (px(at.width), px(at.height)));
+                    let asked = imageview::turned((px(at.width), px(at.height)), turns);
+                    let picture = draw(i, asked).map(|c| turned_page(c, turns));
                     let raw = Raw::new(picture.unwrap_or_else(|| {
                         blank.push(i);
                         let mut c = Canvas::new(1, 1);
@@ -376,10 +377,39 @@ fn picture_place(s: &PageSetup, size: (u32, u32), turns: u8, dpi: u32) -> Rect {
     printpage::place(shown, dpi, s.body(), s.scaling)
 }
 
-/// Where a page `size` points goes on a sheet of `s`.
-fn sheet_place(s: &PageSetup, (w, h): (f32, f32)) -> Rect {
+/// Where a page `size` points goes on a sheet of `s`, and the quarter turns clockwise it takes
+/// there. A landscape page on a portrait sheet turns counter-clockwise, its top at the sheet's
+/// left edge; a portrait page on a landscape sheet turns clockwise. A square page or body stays.
+fn sheet_place(s: &PageSetup, (w, h): (f32, f32)) -> (Rect, u8) {
     let pt = |v: f32| v.max(1.0).ceil() as u32;
-    printpage::place((pt(w), pt(h)), 72, s.body(), s.scaling)
+    let size = (pt(w), pt(h));
+    let room = s.body();
+    let turns = if size.0 > size.1 && room.width < room.height {
+        3
+    } else if size.0 < size.1 && room.width > room.height {
+        1
+    } else {
+        0
+    };
+    let shown = imageview::turned(size, turns);
+    (printpage::place(shown, 72, room, s.scaling), turns)
+}
+
+/// `c` turned `turns` quarter turns clockwise.
+fn turned_page(c: Canvas, turns: u8) -> Canvas {
+    if turns.is_multiple_of(4) {
+        return c;
+    }
+    let size = (c.width, c.height);
+    let (w, h) = imageview::turned(size, turns);
+    let mut out = Canvas::new(w, h);
+    for y in 0..h {
+        for x in 0..w {
+            let (sx, sy) = imageview::source_of(x, y, size, turns);
+            out.pixels[(y * w + x) as usize] = c.pixels[(sy * size.0 + sx) as usize];
+        }
+    }
+    out
 }
 
 /// `picture` shrunk to the size it prints at in `at` when it is larger, unturned.

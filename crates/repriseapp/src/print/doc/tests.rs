@@ -468,8 +468,67 @@ fn a_document_prints_each_page_on_its_own_sheet_drawn_at_300_dpi_of_its_place() 
     assert_eq!((w, h), (1, 1), "a page not drawn prints blank");
     let [_, _, pw, ph] = picture(&got[0]).1;
     assert!(
-        (pw - 144.0).abs() < 0.5 && (ph - 72.0).abs() < 0.5,
-        "at its own size"
+        (pw - 72.0).abs() < 0.5 && (ph - 144.0).abs() < 0.5,
+        "at its own size, turned onto the portrait sheet"
+    );
+    let image = picture(&got[0]).0;
+    assert_eq!((image.width, image.height), (300, 600), "drawn turned");
+}
+
+#[test]
+fn a_page_turns_when_its_shape_differs_from_the_sheet() {
+    let portrait = a4(10 * MM);
+    let landscape = PageSetup {
+        landscape: true,
+        ..portrait.clone()
+    };
+    let body_w = portrait.body().width;
+    let (at, turns) = sheet_place(&portrait, (842.0, 595.0));
+    assert_eq!(turns, 3, "a landscape page turns counter-clockwise");
+    assert!(
+        at.width <= body_w && at.width >= body_w - 1,
+        "fills the sheet's width"
+    );
+    assert!(at.height > at.width, "standing up");
+    assert_eq!(
+        sheet_place(&portrait, (595.0, 842.0)).1,
+        0,
+        "a portrait page stays"
+    );
+    assert_eq!(
+        sheet_place(&portrait, (72.0, 72.0)).1,
+        0,
+        "a square page stays"
+    );
+    let (at, turns) = sheet_place(&landscape, (595.0, 842.0));
+    assert_eq!(
+        turns, 1,
+        "a portrait page on a landscape sheet turns clockwise"
+    );
+    assert!(at.width > at.height, "lying down");
+    assert_eq!(sheet_place(&landscape, (842.0, 595.0)).1, 0);
+    let square = PageSetup {
+        margins: [10 * MM, 10 * MM, 10 * MM, 97 * MM],
+        ..portrait.clone()
+    };
+    assert_eq!(square.body().width, square.body().height);
+    assert_eq!(
+        sheet_place(&square, (842.0, 595.0)).1,
+        0,
+        "a landscape page on a square body stays"
+    );
+}
+
+#[test]
+fn a_turned_page_keeps_its_top_at_the_left() {
+    let mut c = Canvas::new(3, 2);
+    c.pixels[0] = 7;
+    let t = turned_page(c, 3);
+    assert_eq!((t.width, t.height), (2, 3));
+    assert_eq!(
+        t.pixels[(2 * 2) as usize],
+        7,
+        "the top-left corner turns to the bottom-left"
     );
 }
 
