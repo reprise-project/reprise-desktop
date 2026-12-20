@@ -1289,7 +1289,7 @@ pub fn render_glass_dialogs(n: i32) -> Canvas {
         let mut wiz = wizard::Wizard::new(
             wizard::Header {
                 title: "Searching for devices".into(),
-                subtitle: "This may take a moment.".into(),
+                subtitle: Some("This may take a moment.".into()),
                 icon: None,
             },
             vec![],

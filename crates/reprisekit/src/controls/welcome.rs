@@ -171,7 +171,7 @@ impl Welcome {
                 }
                 let header = Header {
                     title: tr!("welcome-interface-title"),
-                    subtitle: tr!("welcome-interface-subtitle"),
+                    subtitle: Some(tr!("welcome-interface-subtitle")),
                     icon: None,
                 };
                 (header, items)
@@ -204,7 +204,7 @@ impl Welcome {
                 ];
                 let header = Header {
                     title: tr!("welcome-look-title"),
-                    subtitle: tr!("welcome-look-subtitle"),
+                    subtitle: Some(tr!("welcome-look-subtitle")),
                     icon: None,
                 };
                 (header, items)
@@ -212,7 +212,7 @@ impl Welcome {
             Page::Ready => (
                 Header {
                     title: tr!("welcome-ready-title"),
-                    subtitle: tr!("welcome-ready-subtitle"),
+                    subtitle: Some(tr!("welcome-ready-subtitle")),
                     icon: None,
                 },
                 self.ready_items(text, forms),

@@ -284,7 +284,7 @@ impl AddWizard {
         Wizard::new(
             Header {
                 title: title.into(),
-                subtitle: subtitle.into(),
+                subtitle: Some(subtitle.into()),
                 icon: self.icon.clone(),
             },
             items,

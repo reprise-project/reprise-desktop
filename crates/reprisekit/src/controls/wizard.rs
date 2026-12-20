@@ -60,7 +60,8 @@ const BUTTONS: [&str; 3] = [BACK, NEXT, CANCEL];
 #[derive(Default)]
 pub struct Header {
     pub title: String,
-    pub subtitle: String,
+    /// None on a page whose band shows only its title.
+    pub subtitle: Option<String>,
     pub icon: Option<Canvas>,
 }
 
@@ -259,8 +260,10 @@ pub fn draw<'a>(
         text.draw(c, r, title, true, cs.window_text, Align::Left, px);
         (subtitle_r, header_h)
     };
-    for (r, line) in subtitle_lines(text, subtitle, subtitle_r.scaled(s), subtitle_end, px) {
-        text.draw(c, r, &line, false, cs.window_text, Align::Left, px);
+    if let Some(subtitle) = subtitle {
+        for (r, line) in subtitle_lines(text, subtitle, subtitle_r.scaled(s), subtitle_end, px) {
+            text.draw(c, r, &line, false, cs.window_text, Align::Left, px);
+        }
     }
     if let Some(icon) = icon {
         let at = (len(ICON_AT.0), len(ICON_AT.1));
@@ -369,8 +372,10 @@ impl Wizard {
             false => (interior_text(u), u.len(HEADER_H)),
         };
         tree.push(parent, "title", access::heading(title_r, title));
-        let r = subtitle_span(text, subtitle, subtitle_r, end, px);
-        tree.push(parent, "subtitle", access::static_text(r, subtitle, true));
+        if let Some(subtitle) = subtitle {
+            let r = subtitle_span(text, subtitle, subtitle_r, end, px);
+            tree.push(parent, "subtitle", access::static_text(r, subtitle, true));
+        }
         self.fit.access_view(&self.form, tree, parent, text, px)
     }
 }
@@ -386,7 +391,7 @@ mod tests {
     fn header() -> Header {
         Header {
             title: "Title".into(),
-            subtitle: "Subtitle".into(),
+            subtitle: Some("Subtitle".into()),
             icon: None,
         }
     }
@@ -654,6 +659,62 @@ mod tests {
         crate::pins::check("wizard_first_last", &got);
     }
 
+    #[test]
+    fn a_page_without_a_subtitle_draws_only_its_title_and_pins_at_scale_1_and_2() {
+        use crate::access::accesskit::Role;
+        use crate::interface::Interface;
+        crate::pins::fonts();
+        let page = |subtitle: Option<&str>| {
+            let header = Header {
+                subtitle: subtitle.map(Into::into),
+                ..header()
+            };
+            Wizard::new(header, vec![], false, true)
+        };
+        let mut got = Vec::new();
+        for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
+            for s in [1, 2] {
+                let t = crate::interfaces::theme_for(i).scaled(s);
+                let text = TextRenderer::load(&t.fonts);
+                let px = t.fonts.size_px;
+                let drawn = |mut w: Wizard| {
+                    w.arrange(&t.paint());
+                    let mut c = Canvas::new((CLIENT.0 * s) as u32, (CLIENT.1 * s) as u32);
+                    draw(&mut c, &text, &t.paint(), &w, true, px);
+                    let mut tree = Tree::window("wizard", CLIENT);
+                    w.access(&mut tree, access::ROOT, &text, px);
+                    let texts = (tree.nodes())
+                        .filter(|(_, n)| n.role() == Role::Label)
+                        .count();
+                    (w.back_orb(), c, texts)
+                };
+                let (orb, mut bare, bare_texts) = drawn(page(None));
+                let (_, mut with, with_texts) = drawn(page(Some("Subtitle")));
+                assert_eq!(bare_texts + 1, with_texts, "{i:?} x{s}: no subtitle node");
+                let (_, subtitle_r) = if orb {
+                    head_text(TextUnits::ONE)
+                } else {
+                    interior_text(TextUnits::ONE)
+                };
+                let line = text.line_box(subtitle_r.scaled(s), false, px);
+                assert!(
+                    fnv_in(&bare, line) != fnv_in(&with, line),
+                    "{i:?} x{s}: the subtitle's line is left blank"
+                );
+                got.push((format!("{} {s}", i.as_str()), fnv(&bare)));
+                let blank = crate::theme::Color::rgb(255, 0, 255);
+                bare.fill_rect(line, blank);
+                with.fill_rect(line, blank);
+                assert_eq!(
+                    fnv(&bare),
+                    fnv(&with),
+                    "{i:?} x{s}: the rest of the page is the subtitled page's"
+                );
+            }
+        }
+        crate::pins::check("wizard_title_only", &got);
+    }
+
     /// Glass, or Onyx, light or `dark`.
     fn orb_theme(onyx: bool, dark: bool) -> Theme {
         let g = crate::glass::Settings {
@@ -838,7 +899,7 @@ mod tests {
         let mut w = fitted(&theme, short_client());
         let long =
             "If it is not listed, make sure it is on and discoverable, then click Search Again.";
-        w.header.subtitle = long.into();
+        w.header.subtitle = Some(long.into());
         let t = theme.with_form_text(150);
         let (u, px) = (t.text, t.fonts.size_px);
         let text = TextRenderer::load(&t.fonts);
@@ -948,7 +1009,7 @@ mod tests {
         let first = Wizard::new(
             Header {
                 title: "Welcome to the Add Bluetooth Device Wizard".into(),
-                subtitle: "Get the device ready to be found.".into(),
+                subtitle: Some("Get the device ready to be found.".into()),
                 icon: None,
             },
             vec![],
@@ -962,7 +1023,7 @@ mod tests {
         let interior = Wizard::new(
             Header {
                 title: "Searching for devices".into(),
-                subtitle: "This may take a moment.".into(),
+                subtitle: Some("This may take a moment.".into()),
                 icon: None,
             },
             vec![],
