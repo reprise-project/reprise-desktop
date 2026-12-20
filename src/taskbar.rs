@@ -333,6 +333,24 @@ pub fn pin_for(pins: &[QuickItem], app_id: &str, desktop_id: Option<&str>) -> Op
     by_file().or_else(by_class).or_else(by_stem)
 }
 
+/// The pinned action a window of `app_id` (its `.desktop` file `desktop_id`) belongs to when
+/// [`pin_for`] finds no pin: the first whose program, `runs[i]` (`spawn::command_app` of
+/// [`crate::config::Action::program_command`]), is the window's app id or its desktop file's.
+pub fn action_pin_for(
+    runs: &[Option<reprisefs::apps::AppId>],
+    app_id: &str,
+    desktop_id: Option<&str>,
+) -> Option<usize> {
+    let file = desktop_id.and_then(reprisefs::apps::DesktopId::from_file_name);
+    let file = file.map(|f| f.app_id());
+    runs.iter().position(|r| {
+        r.as_ref().is_some_and(|r| {
+            !app_id.is_empty()
+                && (r.is_like(app_id) || file.as_ref().is_some_and(|f| r.is_like(f.as_str())))
+        })
+    })
+}
+
 /// Which of `screens` shows the task button of a window framed `r` under per-monitor buttons: the
 /// one holding its centre, else the nearest. None without a screen.
 pub fn screen_of(screens: &[Rect], r: Rect) -> Option<usize> {

@@ -539,6 +539,27 @@ fn a_window_finds_its_pin_by_desktop_id_then_class_then_file_name() {
     assert_eq!(pin_for(&pins, "", Some("foot.desktop")), None);
 }
 
+#[test]
+fn a_pinned_action_takes_the_windows_of_the_program_it_starts() {
+    let app = |s: &str| reprisefs::apps::AppId::new(s);
+    let runs = [None, app("reprise-terminal"), app("foot")];
+    assert_eq!(
+        action_pin_for(&runs, "reprise.terminal", Some("reprise-terminal.desktop")),
+        Some(1),
+        "by the desktop file"
+    );
+    assert_eq!(
+        action_pin_for(&runs, "FOOT", None),
+        Some(2),
+        "by the app id"
+    );
+    assert_eq!(
+        action_pin_for(&runs, "reprise.notepad", Some("reprise-notepad.desktop")),
+        None
+    );
+    assert_eq!(action_pin_for(&runs, "", None), None);
+}
+
 fn ends(n: usize) -> Vec<Place> {
     (0..n).map(|i| Place::end(i as u64)).collect()
 }

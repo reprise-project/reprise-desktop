@@ -1582,6 +1582,30 @@ fn a_pinned_apps_button_dropped_on_a_pager_number_keeps_the_pins_order() {
 }
 
 #[test]
+fn a_terminal_started_from_its_pinned_action_takes_the_pins_button() {
+    let (mut h, mut c, _one, _two) = pager_desk("glass", true);
+    h.state.config.terminal = "foot".into();
+    let text = "[Desktop Entry]\nType=Application\nName=Terminal\nX-Reprise-Action=terminal\n";
+    let id = "terminal.desktop".parse().unwrap();
+    h.state.quicklaunch = vec![crate::quicklaunch::QuickItem {
+        file: "terminal.desktop".into(),
+        entry: crate::quicklaunch::parse(text, &id, "foot", false).unwrap(),
+        app: None,
+    }];
+    let term = h.map_toplevel(&mut c, "foot", 300, 200);
+    h.state.finish_window_anims();
+    h.state.redraw_taskbars();
+    let slots = &h.state.bars[0].slots;
+    let held = (slots.iter()).filter(|s| s.windows.contains(&term.id));
+    assert_eq!(held.map(|s| s.pin).collect::<Vec<_>>(), [Some(0)]);
+    assert_eq!(
+        slots.iter().filter(|s| s.pin == Some(0)).count(),
+        1,
+        "one button"
+    );
+}
+
+#[test]
 fn a_cancelled_press_or_a_closed_window_unlights_the_pager_and_moves_nothing() {
     let (mut h, mut c, _one, two) = pager_desk("blue", false);
     hold_over_pager(&mut h, two.id, 1);
