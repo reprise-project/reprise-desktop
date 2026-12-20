@@ -677,6 +677,233 @@ fn a_player_whose_command_takes_no_file_starts_bare() {
     assert_eq!(argv[1..], ["--library"]);
 }
 
+/// The arguments after the program of `argv`.
+fn args(argv: &[std::ffi::OsString]) -> Vec<String> {
+    (argv.iter().skip(1))
+        .map(|a| a.to_string_lossy().into_owned())
+        .collect()
+}
+
+#[test]
+fn a_player_that_takes_many_files_gets_the_songs_themselves_though_it_takes_playlists() {
+    let mut player = app("Player", "player", &["audio/mpeg", "audio/x-mpegurl"]);
+    player.exec_line = "/bin/sh --enqueue %U".into();
+    let plan = apps::launch_plan(&player, &repriseconf::current().terminal).expect("a plan");
+    let songs = [PathBuf::from("/m/01 a.mp3"), PathBuf::from("/m/02 b.mp3")];
+    let argvs = crate::fileops::play_argvs(&player, &plan, &songs, || panic!("no playlist"));
+    let [argv] = &argvs[..] else {
+        panic!("one start: {argvs:?}");
+    };
+    assert_eq!(
+        args(argv),
+        ["--enqueue", "file:///m/01%20a.mp3", "file:///m/02%20b.mp3"]
+    );
+}
+
+#[test]
+fn rhythmbox_by_its_id_or_its_program_gets_the_songs_last_first() {
+    let mut player = app("Player", "player", &["audio/mpeg", "audio/x-mpegurl"]);
+    player.exec_line = "/bin/sh %U".into();
+    let plan = apps::launch_plan(&player, &repriseconf::current().terminal).expect("a plan");
+    let songs = [PathBuf::from("/m/01 a.mp3"), PathBuf::from("/m/02 b.mp3")];
+    let mut by_id = player.clone();
+    by_id.id =
+        reprisefs::apps::DesktopId::from_file_name("org.gnome.Rhythmbox3.desktop").expect("an id");
+    let mut by_program = player.clone();
+    by_program.exec_line = "/usr/bin/rhythmbox %U".into();
+    for rhythmbox in [by_id, by_program] {
+        let argvs = crate::fileops::play_argvs(&rhythmbox, &plan, &songs, || panic!("no list"));
+        assert_eq!(
+            args(&argvs[0]),
+            ["file:///m/02%20b.mp3", "file:///m/01%20a.mp3"],
+            "{}: last first, so it plays the first",
+            rhythmbox.exec_line
+        );
+    }
+}
+
+/// A Music folder of albums: each folder's songs in natural order, a folder's subfolders where
+/// their names fall, hidden folders and other files left out.
+fn albums(ctx: &mut Ctx, files: &[&str]) -> (tempfile::TempDir, Explorer) {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    for name in files {
+        let path = dir.path().join(name);
+        std::fs::create_dir_all(path.parent().expect("a parent")).expect("mkdir");
+        std::fs::write(path, "x").expect("write");
+    }
+    let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), ctx);
+    ex.globs = std::sync::Arc::new(reprisefs::apps::MimeDb::parse([
+        "50:audio/mpeg:*.mp3\n50:audio/ogg:*.ogg\n50:text/plain:*.txt\n",
+    ]));
+    ex.roots.music = vec![dir.path().to_path_buf()];
+    ex.read_songs_below(ctx);
+    read_below(&mut ex, ctx);
+    (dir, ex)
+}
+
+/// Lands every read [`Explorer::read_songs_below`] started.
+fn read_below(ex: &mut Explorer, ctx: &mut Ctx) {
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while !ex.reads.is_empty() && std::time::Instant::now() < until {
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        ex.take_reads(ctx);
+    }
+    assert!(ex.reads.is_empty(), "the songs below were read");
+}
+
+#[test]
+fn play_all_in_a_music_folder_of_albums_plays_the_songs_below_by_path() {
+    let mut ctx = test_ctx();
+    let (dir, mut ex) = albums(
+        &mut ctx,
+        &[
+            "Album 10/01 Last.mp3",
+            "Album 2/02 Second.mp3",
+            "Album 2/01 First.mp3",
+            "Album 2/notes.txt",
+            "Album 2/Disc 1/01 Third.ogg",
+            "Album 2/.hidden/01 Hidden.mp3",
+            ".cache/01 Cached.mp3",
+        ],
+    );
+    let reprisekit::controls::taskpane::Body::Links(rows) = &ex.taskpane.sections[0].body else {
+        panic!("links");
+    };
+    assert!(rows[0].enabled, "Play all is live");
+    assert!(
+        (ex.cmdbar_acts.iter()).any(|a| a.run == Command::PlayAll),
+        "the command bar's Play all"
+    );
+    let mut player = app("Player", "player", &["audio/ogg", "audio/mpeg"]);
+    player.exec_line = "/bin/sh %F".into();
+    ex.app_index = vec![player].into();
+    let reply = ex.run(Command::PlayAll, &mut ctx);
+    let played: Vec<_> = (reply.spawn.iter().flatten().skip(1))
+        .map(PathBuf::from)
+        .collect();
+    let expected = [
+        "Album 2/01 First.mp3",
+        "Album 2/02 Second.mp3",
+        "Album 2/Disc 1/01 Third.ogg",
+        "Album 10/01 Last.mp3",
+    ]
+    .map(|name| dir.path().join(name));
+    assert_eq!(played, expected);
+}
+
+#[test]
+fn a_music_folder_with_no_songs_below_either_greys_play_all() {
+    let mut ctx = test_ctx();
+    let (_dir, mut ex) = albums(
+        &mut ctx,
+        &["Album/notes.txt", "Album/.hidden/01 Hidden.mp3"],
+    );
+    let reprisekit::controls::taskpane::Body::Links(rows) = &ex.taskpane.sections[0].body else {
+        panic!("links");
+    };
+    assert!(!rows[0].enabled, "greyed");
+    assert!(ex.run(Command::PlayAll, &mut ctx).spawn.is_empty());
+}
+
+#[test]
+fn a_relist_keeps_the_songs_below_only_while_the_subfolders_stand() {
+    let mut ctx = test_ctx();
+    let (dir, mut ex) = albums(&mut ctx, &["Album/01 First.mp3"]);
+    assert!(ex.songs_below_here().is_some(), "the album's song");
+    ex.read_songs_below(&mut ctx);
+    assert!(
+        ex.reads.is_empty(),
+        "the same subfolders are not walked again"
+    );
+    assert!(ex.songs_below_here().is_some(), "and keep their songs");
+
+    std::fs::remove_dir_all(dir.path().join("Album")).expect("rm");
+    ex.items.retain(|it| !it.is_folder());
+    ex.read_songs_below(&mut ctx);
+    assert_eq!(ex.songs_below_here(), None, "the removed album's song");
+    assert!(ex.run(Command::PlayAll, &mut ctx).spawn.is_empty());
+}
+
+#[test]
+fn a_walk_a_newer_listing_superseded_lands_nothing() {
+    let mut ctx = test_ctx();
+    let (first, mut ex) = albums(&mut ctx, &["Album/01 First.mp3"]);
+    let (second, other) = albums(&mut ctx, &["Album/02 Second.mp3"]);
+    ex.songs_below = Default::default();
+    ex.read_songs_below(&mut ctx);
+    ex.place = other.place.clone();
+    ex.items = other.items.clone();
+    ex.roots.music = vec![first.path().to_path_buf(), second.path().to_path_buf()];
+    ex.read_songs_below(&mut ctx);
+    let reads = std::mem::take(&mut ex.reads);
+    assert_eq!(reads.len(), 2, "two walks");
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    let mut done: Vec<_> = reads.iter().map(|_| None).collect();
+    while done.iter().any(Option::is_none) {
+        assert!(std::time::Instant::now() < until, "the walks end");
+        for (read, slot) in reads.iter().zip(&mut done) {
+            if slot.is_none() {
+                *slot = read.take();
+            }
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    for land in done.into_iter().rev().flatten() {
+        land(&mut ex, &mut ctx);
+    }
+    let expected = [second.path().join("Album/02 Second.mp3")];
+    assert_eq!(
+        ex.songs_below_here(),
+        Some(("audio/mpeg", &expected[..])),
+        "the second folder's song, though the first walk landed last"
+    );
+}
+
+#[test]
+fn songs_below_leave_out_links_to_folders() {
+    let (dir, elsewhere) = (
+        tempfile::tempdir().expect("a temp dir"),
+        tempfile::tempdir().expect("a temp dir"),
+    );
+    std::fs::create_dir(dir.path().join("Album")).expect("mkdir");
+    std::fs::write(dir.path().join("Album/01.mp3"), "x").expect("write");
+    std::fs::write(elsewhere.path().join("02.mp3"), "x").expect("write");
+    std::os::unix::fs::symlink(elsewhere.path(), dir.path().join("Linked")).expect("link");
+    let globs = reprisefs::apps::MimeDb::parse(["50:audio/mpeg:*.mp3\n"]);
+    let (_, songs) = crate::fileops::songs_below(dir.path(), &globs, &|| false).expect("songs");
+    assert_eq!(songs, [dir.path().join("Album/01.mp3")]);
+}
+
+#[test]
+fn songs_below_stop_at_their_caps_keeping_the_first_by_name() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let album = dir.path().join("Album");
+    std::fs::create_dir(&album).expect("mkdir");
+    for n in 0..crate::fileops::SONGS_BELOW + 5 {
+        std::fs::write(album.join(format!("{n}.mp3")), "x").expect("write");
+    }
+    let globs = reprisefs::apps::MimeDb::parse(["50:audio/mpeg:*.mp3\n"]);
+    let (mime, songs) = crate::fileops::songs_below(dir.path(), &globs, &|| false).expect("songs");
+    assert_eq!(mime, "audio/mpeg");
+    assert_eq!(songs.len(), crate::fileops::SONGS_BELOW);
+    assert_eq!(songs.last(), Some(&album.join("999.mp3")));
+
+    let notes = dir.path().join("Notes");
+    std::fs::remove_dir_all(&album).expect("rm");
+    std::fs::create_dir(&notes).expect("mkdir");
+    std::fs::write(notes.join("0.mp3"), "x").expect("write");
+    std::fs::write(notes.join("z.mp3"), "x").expect("write");
+    for n in 0..crate::fileops::ENTRIES_BELOW {
+        std::fs::File::create(notes.join(format!("n{n}.txt"))).expect("write");
+    }
+    let (_, songs) = crate::fileops::songs_below(dir.path(), &globs, &|| false).expect("songs");
+    assert_eq!(
+        songs,
+        [notes.join("0.mp3")],
+        "the entries read stop before z.mp3"
+    );
+}
+
 /// A window on a text file whose programs come from an [`crate::AppsWatch`] on `apps_dirs`.
 fn watching_apps(apps_dirs: Vec<PathBuf>, ctx: &mut Ctx) -> (tempfile::TempDir, Explorer) {
     let dir = tempfile::tempdir().expect("a temp dir");
