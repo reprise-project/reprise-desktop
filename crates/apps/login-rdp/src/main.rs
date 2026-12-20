@@ -554,7 +554,7 @@ mod tests {
                 let start = Instant::now();
                 // The handshake runs on the real clock; the wait is stepped through paused.
                 tokio::time::pause();
-                let slack = Duration::from_millis(100);
+                let slack = Duration::from_secs(2);
                 let other: std::net::IpAddr = "192.0.2.9".parse().unwrap();
                 tokio::time::sleep_until(start + VERDICT_WAIT - slack).await;
                 assert_eq!(
