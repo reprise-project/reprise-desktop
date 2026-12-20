@@ -1773,10 +1773,16 @@ mod tests {
     #[test]
     fn writes_run_in_order_and_the_latest_value_wins() {
         let log = std::env::temp_dir().join(format!("repriseaudio-wlog-{}", std::process::id()));
+        let gate = std::env::temp_dir().join(format!("repriseaudio-wgate-{}", std::process::id()));
         let _ = std::fs::remove_file(&log);
+        let _ = std::fs::remove_file(&gate);
         let script = script(
             "wpctl",
-            &format!(r#"echo "$*" >> {}; sleep 0.3"#, log.display()),
+            &format!(
+                r#"echo "$*" >> {}; while [ ! -e {} ]; do sleep 0.01; done"#,
+                log.display(),
+                gate.display()
+            ),
         );
         let path: &'static str = Box::leak(script.to_string_lossy().into_owned().into_boxed_str());
         let w = Writer::new(CHILD_DEADLINE);
@@ -1809,6 +1815,7 @@ mod tests {
             vec!["set-mute".into(), "51".into(), "1".into()]
         ));
         assert!(w.send(Key::Volume(51), path, volume("0.65")));
+        std::fs::write(&gate, "").unwrap();
         wait_for(3);
         std::thread::sleep(Duration::from_millis(400));
         assert_eq!(
@@ -1817,6 +1824,7 @@ mod tests {
         );
         let _ = std::fs::remove_file(&script);
         let _ = std::fs::remove_file(&log);
+        let _ = std::fs::remove_file(&gate);
     }
 
     #[test]
