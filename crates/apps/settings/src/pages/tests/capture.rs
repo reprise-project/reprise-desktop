@@ -412,3 +412,18 @@ fn two_record_keys_join_as_a_list_in_both_wordings() {
         )
     );
 }
+
+#[test]
+fn the_screen_switch_writes_values_the_config_parses() {
+    use crate::pages::bind::Bind;
+    use repriseconf::config::ShotScreen;
+    let (on, off) = binds()
+        .iter()
+        .find_map(|b| match b {
+            Bind::Switch(cap::SCREEN, _, on, off) => Some((*on, *off)),
+            _ => None,
+        })
+        .expect("the screen row is a switch");
+    assert_eq!(on.parse::<ShotScreen>(), Ok(ShotScreen::Pointer));
+    assert_eq!(off.parse::<ShotScreen>(), Ok(ShotScreen::All));
+}

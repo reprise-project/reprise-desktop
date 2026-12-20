@@ -28,6 +28,7 @@ use super::{
 use crate::capturepage as cap;
 use crate::notifypage::{AUTO_DND, QUIET, QUIET_DEFAULT, QUIET_TIMES};
 use crate::registry::Page;
+use repriseconf::config::ShotScreen;
 use repriseconf::{Key, Lens, lens};
 use reprisefs::xkb::{Layout, MAX_LAYOUTS};
 use reprisekit::controls::combo;
@@ -151,7 +152,12 @@ pub(super) fn binds() -> Vec<Bind> {
         Bind::Named("hot_corner", lens!(hot_corner), HOT_CORNERS),
         Bind::Flag(cap::SAVE, lens!(screenshot_save)),
         Bind::Num(cap::DELAY, lens!(screenshot_delay)),
-        Bind::Switch(cap::SCREEN, lens!(screenshot_screen), "pointer", "all"),
+        Bind::Switch(
+            cap::SCREEN,
+            lens!(screenshot_screen),
+            ShotScreen::Pointer.name(),
+            ShotScreen::All.name(),
+        ),
         Bind::Named(cap::FORMAT, lens!(screenshot_format), SHOT_FORMATS),
         Bind::Named(
             cap::PNG_COMPRESSION,
