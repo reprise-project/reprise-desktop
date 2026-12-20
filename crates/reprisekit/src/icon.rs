@@ -187,21 +187,37 @@ fn symbolic_grey(icon: &Canvas) -> Option<u32> {
 /// How far apart, out of 255, a pixel's channels may be for [`inked_greys`] to count it grey.
 const GREY_SPREAD: u32 = 24;
 /// The share of an icon's coverage, out of 255, that must be grey for [`inked_greys`] to ink it.
-const GREY_SHARE: u32 = 192;
+const GREY_SHARE: u32 = 128;
+/// How far, in degrees, a mark pixel's hue may lie from the mark's mean hue.
+const MARK_HUES: f64 = 30.0;
+/// The least alpha of a pixel whose hue counts for the mark: a fainter edge's premultiplied
+/// channels round to an arbitrary hue.
+const MARK_MIN_ALPHA: u32 = SYMBOLIC_MIN_ALPHA;
 
-/// [`inked`] for the grey pixels of an icon drawn in grey apart from a coloured mark (a red
-/// slash, say), which keeps its colour; None for a colourful icon, which is drawn as it is.
+/// [`inked`] for the grey pixels of an icon drawn at least half in grey apart from a mark of one
+/// hue (a red slash, say), which keeps its colour; None for a colourful icon, which is drawn as it
+/// is.
 pub fn inked_greys(icon: &Canvas, ink: Color) -> Option<Canvas> {
     let grey = |p: u32| {
         let a = p >> 24;
         let [r, g, b] = [(p >> 16) & 0xFF, (p >> 8) & 0xFF, p & 0xFF];
         a != 0 && (r.max(g).max(b) - r.min(g).min(b)) * 255 <= GREY_SPREAD * a
     };
+    let marks = || (icon.pixels.iter()).filter(|&&p| p >> 24 >= MARK_MIN_ALPHA && !grey(p));
     let (all, greys) = (icon.pixels.iter()).fold((0u64, 0u64), |(all, greys), &p| {
         let a = u64::from(p >> 24);
         (all + a, greys + if grey(p) { a } else { 0 })
     });
     if all == 0 || greys * 255 < all * u64::from(GREY_SHARE) {
+        return None;
+    }
+    let (x, y) = marks().fold((0.0, 0.0), |(x, y), &p| {
+        let (h, a) = (hue(p).to_radians(), f64::from(p >> 24));
+        (x + a * h.cos(), y + a * h.sin())
+    });
+    let mean = y.atan2(x).to_degrees();
+    let off = |p: u32| (hue(p) - mean).rem_euclid(360.0);
+    if marks().any(|&p| off(p).min(360.0 - off(p)) > MARK_HUES) {
         return None;
     }
     let mut out = icon.clone();
@@ -211,6 +227,20 @@ pub fn inked_greys(icon: &Canvas, ink: Color) -> Option<Canvas> {
         }
     }
     Some(out)
+}
+
+/// The hue of premultiplied pixel `p`, in degrees; 0 for a grey.
+fn hue(p: u32) -> f64 {
+    let [r, g, b] = [16, 8, 0].map(|s| f64::from((p >> s) & 0xFF));
+    let (hi, lo) = (r.max(g).max(b), r.min(g).min(b));
+    let d = hi - lo;
+    let h = match () {
+        _ if d == 0.0 => 0.0,
+        _ if hi == r => (g - b) / d,
+        _ if hi == g => 2.0 + (b - r) / d,
+        _ => 4.0 + (r - g) / d,
+    };
+    (60.0 * h).rem_euclid(360.0)
 }
 
 /// `icon` with every pixel's colour replaced by `ink`, its coverage kept.
