@@ -487,9 +487,8 @@ impl State {
                     && was_default
                     && let Ok(after) = cups::snapshot(c)
                     && let Some(h) = heir(&after, p)
-                    && let Err(e) = cups::set_default(c, h)
                 {
-                    log::warn!("setting {h} as the default: {e:?}");
+                    self.hand_default(h);
                 }
                 r
             }
@@ -560,8 +559,8 @@ impl State {
             } => {
                 let r = cups::add(c, printer);
                 if r == Ok(cups::Added::Done) {
-                    if *default && let Err(e) = cups::set_default(c, &printer.name) {
-                        log::warn!("setting {} as the default: {e:?}", printer.name);
+                    if *default {
+                        self.hand_default(&printer.name);
                     }
                     if *test_page {
                         match cups::test_page(c, &printer.name) {
@@ -623,6 +622,17 @@ impl State {
 }
 
 impl State {
+    /// Makes `printer` the default after another change asked for it; a refusal gets the box Set
+    /// as Default would show.
+    fn hand_default(&self, printer: &str) {
+        if let Err(e) = cups::set_default(&self.client, printer) {
+            log::warn!("setting {printer} as the default: {e:?}");
+            if let Some(m) = handoff_failed(printer, &e) {
+                self.poster.post(m);
+            }
+        }
+    }
+
     /// Prints each of `paths` on `printer` as [`print::document`] reads it. A file cupsd refuses
     /// gets a box of its own; the files that do not read share one ([`Msg::DropRefused`]).
     fn print_files(&self, printer: &str, paths: &[PathBuf]) {
@@ -672,6 +682,11 @@ fn heir<'a>(after: &'a Snapshot, deleted: &str) -> Option<&'a str> {
         [p] if p.name != deleted => Some(&p.name),
         _ => None,
     }
+}
+
+/// The box for `printer` refusing to become the default in [`State::hand_default`].
+fn handoff_failed(printer: &str, e: &cups::Error) -> Option<Msg> {
+    failed(&Cmd::SetDefault(printer.to_owned()), Some(printer), e)
 }
 
 /// The message box for a failed request about printer `about`; a dismissed password prompt has
@@ -1196,6 +1211,20 @@ mod tests {
             heir(&snap(&["CUPS-PDF"]), "CUPS-PDF"),
             None,
             "a read where the delete has not landed"
+        );
+    }
+
+    #[test]
+    fn a_refused_default_hand_off_gets_set_as_defaults_box_and_a_dismissed_one_none() {
+        assert!(handoff_failed("PDF", &cups::Error::Dismissed).is_none());
+        let Some(Msg::Failed { title, printer, .. }) =
+            handoff_failed("PDF", &cups::Error::NotAuthorized)
+        else {
+            panic!("a refused hand-off is told");
+        };
+        assert_eq!(
+            (title.as_str(), printer.as_deref()),
+            ("Could not set the default printer", Some("PDF"))
         );
     }
 
