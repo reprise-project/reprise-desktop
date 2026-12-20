@@ -1808,7 +1808,17 @@ fn a_program_in_the_foreground_names_its_tab_and_the_shell_s_title_returns_after
     title_until(&mut t, &mut ctx, "the shell's title", "shell");
     std::fs::write(&go, "").unwrap();
     title_until(&mut t, &mut ctx, "the job names the tab", "cat");
-    std::fs::write(&fifo, "").unwrap();
+    until("the job opens the fifo", || {
+        use std::os::unix::fs::OpenOptionsExt;
+        let opened = (std::fs::OpenOptions::new().write(true))
+            .custom_flags(libc::O_NONBLOCK)
+            .open(&fifo);
+        match opened {
+            Ok(_) => true,
+            Err(e) if e.raw_os_error() == Some(libc::ENXIO) => false,
+            Err(e) => panic!("opening {}: {e}", fifo.display()),
+        }
+    });
     title_until(&mut t, &mut ctx, "the shell's title after the job", "shell");
 }
 
