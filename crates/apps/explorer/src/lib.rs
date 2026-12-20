@@ -378,8 +378,8 @@ pub struct Explorer {
     specials: Vec<(PathBuf, &'static str)>,
     /// Whether `specials` came from the `user-dirs.dirs` read rather than its fallback.
     specials_landed: bool,
-    /// [`place::pictures_roots`], taken with `specials`.
-    pictures_roots: Vec<PathBuf>,
+    /// [`place::roots`], taken with `specials`.
+    pub(crate) roots: pane::Roots,
     pub bar: Bar,
     pub toolbar: ToolBar,
     /// Glass's command bar, and what each of its commands does ([`chrome::commands_for`]).
@@ -901,7 +901,7 @@ impl Explorer {
             return false;
         }
         self.specials = place::user_dirs().special_folders();
-        self.pictures_roots = place::pictures_roots();
+        self.roots = place::roots();
         self.specials_landed = true;
         true
     }
@@ -1079,7 +1079,7 @@ impl Explorer {
             rename_balloon: None,
             globs: place::globs(),
             globs_landed,
-            pictures_roots: place::pictures_roots(),
+            roots: place::roots(),
             specials,
             specials_landed,
             bar: menus::menu_bar(&MenuState::default()),

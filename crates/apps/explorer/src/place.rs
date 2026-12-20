@@ -100,13 +100,12 @@ impl<T: Send + Sync + 'static> HomeRead<T> {
     }
 }
 
-/// `user-dirs.dirs` with the [`crate::pane::pictures_roots`] it names, resolved.
-static USER_DIRS: HomeRead<(reprisefs::places::UserDirs, Vec<PathBuf>)> = HomeRead::new();
+/// `user-dirs.dirs` with the [`crate::pane::Roots`] it names, resolved.
+static USER_DIRS: HomeRead<(reprisefs::places::UserDirs, crate::pane::Roots)> = HomeRead::new();
 
-fn read_user_dirs() -> (reprisefs::places::UserDirs, Vec<PathBuf>) {
+fn read_user_dirs() -> (reprisefs::places::UserDirs, crate::pane::Roots) {
     let dirs = reprisefs::places::UserDirs::read();
-    let roots =
-        crate::pane::pictures_roots(&dirs.special_folders(), |p| std::fs::canonicalize(p).ok());
+    let roots = crate::pane::Roots::of(&dirs.special_folders(), |p| std::fs::canonicalize(p).ok());
     (dirs, roots)
 }
 
@@ -120,12 +119,12 @@ pub(crate) fn user_dirs() -> &'static reprisefs::places::UserDirs {
         .map_or(&FALLBACK_DIRS, |(d, _)| d)
 }
 
-/// The Pictures folder as listed and as resolved ([`crate::pane::pictures_roots`]), read with
-/// [`user_dirs`]; until that read lands, the fallback's, unresolved.
-pub(crate) fn pictures_roots() -> Vec<PathBuf> {
+/// The Pictures and Music folders as listed and as resolved ([`crate::pane::Roots`]), read
+/// with [`user_dirs`]; until that read lands, the fallback's, unresolved.
+pub(crate) fn roots() -> crate::pane::Roots {
     match USER_DIRS.get(read_user_dirs) {
         Some((_, roots)) => roots.clone(),
-        None => crate::pane::pictures_roots(&FALLBACK_DIRS.special_folders(), |_| None),
+        None => crate::pane::Roots::of(&FALLBACK_DIRS.special_folders(), |_| None),
     }
 }
 
