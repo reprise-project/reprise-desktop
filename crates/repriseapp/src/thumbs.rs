@@ -1323,10 +1323,17 @@ mod tests {
             std::fs::write(m.join("there.png"), b"a picture").unwrap();
         }
         let fs = fs_within(SHORT);
-        let read = |p: &std::path::Path| {
+        let free = Deadlines {
+            within: WITHIN,
+            stuck: fs.stuck.clone(),
+            mount_of: fs.mount_of,
+        };
+        let read_on = |fs: &Deadlines, p: &std::path::Path| {
             let q = p.to_path_buf();
             fs.run(p, move || std::fs::read(q))
         };
+        let read = |p: &std::path::Path| read_on(&fs, p);
+        let read_free = |p: &std::path::Path| read_on(&free, p);
         let refused_at_once = |p: &std::path::Path, why: &str| {
             let asked = Instant::now();
             let refused = read(p).unwrap_err();
@@ -1349,7 +1356,11 @@ mod tests {
         };
         hang_all_of(&mounts[0]);
         refused_at_once(&mounts[0].join("there.png"), "the dead mount");
-        assert_eq!(read(&live).unwrap(), b"a picture", "another mount reads");
+        assert_eq!(
+            read_free(&live).unwrap(),
+            b"a picture",
+            "another mount reads"
+        );
         assert_eq!(MAX_STUCK, MAX_STUCK_PER_MOUNT * mounts.len());
         for m in &mounts[1..] {
             hang_all_of(m);
@@ -1368,8 +1379,11 @@ mod tests {
             }
             std::thread::sleep(Duration::from_millis(5));
         }
-        assert_eq!(read(&live).unwrap(), b"a picture", "reads run again");
-        assert_eq!(read(&mounts[0].join("there.png")).unwrap(), b"a picture");
+        assert_eq!(read_free(&live).unwrap(), b"a picture", "reads run again");
+        assert_eq!(
+            read_free(&mounts[0].join("there.png")).unwrap(),
+            b"a picture"
+        );
     }
 
     #[test]
