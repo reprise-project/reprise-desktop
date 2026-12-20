@@ -561,9 +561,10 @@ pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, tp: &TaskPane, lay: 
                     for line in wrapped {
                         let lr = Rect::new(tx * s, ly * s, tw * s, lay.line_h * s);
                         let ink_r = text.line_box(lr, false, px);
-                        text.pinned(line.lang).draw(
+                        text.pinned(line.lang).draw_tall(
                             c,
                             ink_r,
+                            body.scaled(s),
                             &line.text,
                             false,
                             ink,
@@ -585,9 +586,10 @@ pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, tp: &TaskPane, lay: 
                 for (line, bold) in lay.lines.get(i).into_iter().flatten() {
                     let lr = Rect::new(tx * s, ly * s, tw * s, lay.line_h * s);
                     let lr = text.line_box(lr, *bold, px);
-                    text.pinned(line.lang).draw(
+                    text.pinned(line.lang).draw_tall(
                         c,
                         lr,
+                        body.scaled(s),
                         &line.text,
                         *bold,
                         cs.window_text,
@@ -1644,6 +1646,57 @@ mod tests {
                 &format!("taskpane-blue-{}-details-preview.png", v.as_str()),
             );
         }
+    }
+
+    /// A Details line and a link whose capitals carry accents keep the accents' ink, which stands
+    /// above the line box ("Ő" at 125%), in every look at 100-200% text, scale 1 and 2. Hashes each
+    /// pane at 100%.
+    #[test]
+    fn accents_over_capitals_keep_their_ink_in_lines_and_links() {
+        use crate::interface::Interface;
+        crate::pins::fonts();
+        let tp = TaskPane {
+            sections: vec![
+                Section::links("Other Places", vec![Row::new("Ünnepek", None)]),
+                Section::lines(
+                    "Details",
+                    vec![
+                        ("Ünnepi dal.m4a".into(), true),
+                        ("Artist: Kovács Éva".into(), false),
+                        ("Title: Őszi Ária".into(), false),
+                    ],
+                ),
+            ],
+            ..Default::default()
+        };
+        let (mut cut, mut hashes) = (Vec::new(), Vec::new());
+        for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
+            for pct in [100, 125, 150, 175, 200] {
+                let base = crate::interfaces::theme_for(i).with_text_size(pct);
+                let (px, cm) = (base.fonts.size_px, base.controls());
+                let text = TextRenderer::load(&base.fonts);
+                let r = Rect::new(0, 0, base.text.len(200), base.text.len(200));
+                let lay = layout(&tp, &text, px, r, &cm);
+                for s in [1, 2] {
+                    let theme = base.scaled(s);
+                    let mut c = Canvas::new((r.width * s) as u32, (r.height * s) as u32);
+                    let ((), cuts) = crate::pins::clipped_ink(|| {
+                        let text = text.for_output(s);
+                        draw(&mut c, text, &theme.paint(), &tp, &lay, px * s as u32);
+                    });
+                    cut.extend(
+                        (cuts.into_iter())
+                            .filter(|c| c.rows > 0 || c.cols > 0)
+                            .map(|c| (i, pct, s, c.text)),
+                    );
+                    if pct == 100 {
+                        hashes.push((format!("{i:?} {s}"), crate::pins::fnv(&c)));
+                    }
+                }
+            }
+        }
+        assert_eq!(cut, Vec::new(), "(look, text size, scale, line)");
+        crate::pins::check("controls/taskpane_accents", &hashes);
     }
 
     #[test]
