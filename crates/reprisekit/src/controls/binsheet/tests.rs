@@ -323,7 +323,7 @@ fn pages_sit_on_their_pixels() {
     assert_eq!(rect("apply"), Rect::new(257, 346, 75, 23));
     // The drive's page: sizes at x 153, every control greyed while one setting serves every drive.
     let d = &pages[1];
-    assert_eq!(label(d, "size_of"), "19.8 GB");
+    assert_eq!(label(d, "size_of"), "19.9 GB");
     assert_eq!(label(d, "reserved"), "1.98 GB");
     assert!(matches!(
         d.item("no_bin").unwrap().control,

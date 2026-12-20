@@ -58,7 +58,7 @@ impl NoUndo {
             why = why,
             reason = reason,
             most = MOST_ROOTS,
-            size = crate::props::short_size(KEPT_MOST)
+            size = crate::props::short_size_floor(KEPT_MOST)
         )
     }
 }

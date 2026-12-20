@@ -101,12 +101,36 @@ fn number_placeables_use_reprisekits_english_separators() {
 }
 
 #[test]
-fn sizes_keep_three_figures_cut_not_rounded() {
+fn sizes_keep_three_figures_rounded_up() {
     assert_eq!(short_size(1), "1 byte");
     assert_eq!(short_size(512), "512 bytes");
-    assert_eq!(short_size(1260), "1.23 KB");
-    assert_eq!(short_size(12_900_000), "12.3 MB");
-    assert_eq!(short_size(1_280_000_000), "1.19 GB");
+    assert_eq!(short_size(1024), "1.00 KB");
+    assert_eq!(short_size(1260), "1.24 KB");
+    assert_eq!(short_size(12_900_000), "12.4 MB");
+    assert_eq!(short_size(1_280_000_000), "1.20 GB");
+    assert_eq!(short_size(1_048_064), "1.00 MB", "1023.5 KB goes up a unit");
+}
+
+#[test]
+fn floor_sizes_keep_three_figures_cut() {
+    assert_eq!(short_size_floor(512), "512 bytes");
+    assert_eq!(short_size_floor(1260), "1.23 KB");
+    assert_eq!(short_size_floor(12_900_000), "12.3 MB");
+    assert_eq!(short_size_floor(1_280_000_000), "1.19 GB");
+    let free = 1_073_322_393;
+    assert_eq!(short_size_floor(free), "0.99 GB", "1023.6 MB free");
+    assert_eq!(short_size(free), "1.00 GB", "1023.6 MB as an item's size");
+}
+
+#[test]
+fn short_sizes_in_whole_kb_read_as_the_size_column() {
+    for bytes in [102_400, 760_320, 760_321, 1_022_976] {
+        assert_eq!(
+            short_size(bytes),
+            crate::controls::shellview::size_text(bytes),
+            "{bytes} bytes"
+        );
+    }
 }
 
 #[test]

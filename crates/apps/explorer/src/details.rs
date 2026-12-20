@@ -5,7 +5,7 @@
 use crate::Explorer;
 use crate::place::Place;
 use reprisefs::listing::Item;
-use reprisefs::props::short_size;
+use reprisefs::props::{short_size, short_size_floor};
 use reprisekit::controls::detailspane::{self, Facts};
 use reprisekit::controls::shellview::Mode;
 use reprisekit::icontheme::IconCache;
@@ -83,7 +83,7 @@ impl Explorer {
         let mut rows = Vec::new();
         let free = (self.place.path()).and_then(|dir| self.folder_free.of(&dir));
         if let Some(free) = free.filter(|_| self.place != Place::RecycleBin) {
-            rows.push((tr!("details-pane-space-free"), short_size(free)));
+            rows.push((tr!("details-pane-space-free"), short_size_floor(free)));
         }
         Facts {
             icon: icon.map(|ic| (*ic).clone()),
@@ -124,7 +124,7 @@ impl Explorer {
             .filter(|_| it.drive.is_some())
         {
             Some(&(total, free)) => {
-                rows.push((tr!("details-pane-space-free"), short_size(free)));
+                rows.push((tr!("details-pane-space-free"), short_size_floor(free)));
                 rows.push((tr!("details-pane-total-size"), short_size(total)));
             }
             None => {

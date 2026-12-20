@@ -929,7 +929,7 @@ fn clear_greys_while_it_runs_then_says_what_went() {
     let done = |files, bytes| Clearing::Done(Cleared { files, bytes });
     show_clearing(page, done(214, 1_384_448));
     assert!(clear_lit(page));
-    assert_eq!(line(page), "Removed 214 files, 1.32 MB.");
+    assert_eq!(line(page), "Removed 214 files, 1.33 MB.");
     show_clearing(page, done(1, 900));
     assert_eq!(line(page), "Removed 1 file, 900 bytes.");
     show_clearing(page, done(0, 0));

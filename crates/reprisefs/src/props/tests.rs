@@ -15,8 +15,8 @@ fn a_stopped_walk_gives_up() {
 
 #[test]
 fn short_sizes_drop_the_byte_count() {
-    assert_eq!(short_size(21_365_735_424), "19.8 GB");
-    assert_eq!(short_size(1260), "1.23 KB");
+    assert_eq!(short_size(21_365_735_424), "19.9 GB");
+    assert_eq!(short_size(1260), "1.24 KB");
     assert_eq!(short_size(512), "512 bytes");
 }
 
@@ -35,16 +35,16 @@ fn sizes_and_counts_read_as_byte_counts() {
     assert_eq!(format_size(0), "0 bytes");
     assert_eq!(format_size(1), "1 byte");
     assert_eq!(format_size(1023), "1023 bytes");
-    assert_eq!(format_size(1260), "1.23 KB (1,260 bytes)");
+    assert_eq!(format_size(1260), "1.24 KB (1,260 bytes)");
     assert_eq!(format_size(12_800), "12.5 KB (12,800 bytes)");
     assert_eq!(format_size(512_000), "500 KB (512,000 bytes)");
     assert_eq!(format_size(1_572_864), "1.50 MB (1,572,864 bytes)");
     assert_eq!(format_size(3 << 30), "3.00 GB (3,221,225,472 bytes)");
-    assert_eq!(format_size(6_500), "6.34 KB (6,500 bytes)");
-    assert_eq!(format_size(150_000), "146 KB (150,000 bytes)");
-    assert_eq!(format_size(1_234_567), "1.17 MB (1,234,567 bytes)");
-    assert_eq!(format_size(12_345_678), "11.7 MB (12,345,678 bytes)");
-    assert_eq!(format_size(13_738_771), "13.1 MB (13,738,771 bytes)");
+    assert_eq!(format_size(6_500), "6.35 KB (6,500 bytes)");
+    assert_eq!(format_size(150_000), "147 KB (150,000 bytes)");
+    assert_eq!(format_size(1_234_567), "1.18 MB (1,234,567 bytes)");
+    assert_eq!(format_size(12_345_678), "11.8 MB (12,345,678 bytes)");
+    assert_eq!(format_size(13_738_771), "13.2 MB (13,738,771 bytes)");
 }
 
 #[test]

@@ -811,6 +811,6 @@ mod tests {
     #[test]
     fn the_size_line_is_short() {
         assert_eq!(size_text(512), "512 bytes");
-        assert_eq!(size_text(1260), "1.23 KB");
+        assert_eq!(size_text(1260), "1.24 KB");
     }
 }

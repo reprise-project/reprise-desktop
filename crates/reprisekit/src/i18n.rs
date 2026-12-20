@@ -414,27 +414,39 @@ pub fn format_number(value: f64, opts: &FluentNumberOptions, seps: &Separators) 
     out
 }
 
-/// A size in bytes, three significant digits past a kilobyte, cut not rounded: "512 bytes",
-/// "1.23 KB", "12.3 MB", "123 GB".
+/// A size in bytes, three significant digits past a kilobyte, rounded up as the file list's Size
+/// column rounds ([`crate::controls::shellview::size_text`]): "512 bytes", "1.24 KB", "12.4 MB",
+/// "123 GB". Free space, room and limits read as [`short_size_floor`].
 pub fn short_size(bytes: u64) -> String {
+    sized(bytes, u128::div_ceil)
+}
+
+/// [`short_size`] cut, not rounded up, so a free space, room or limit never reads as more than it
+/// is: 1023.6 MB free reads "0.99 GB", never "1.00 GB".
+pub fn short_size_floor(bytes: u64) -> String {
+    sized(bytes, |a, b| a / b)
+}
+
+/// [`short_size`] with each division rounded by `div`.
+fn sized(bytes: u64, div: fn(u128, u128) -> u128) -> String {
     if bytes < 1024 {
         return tr!("size-bytes", bytes = bytes);
     }
     let units = ["kb", "mb", "gb", "tb"];
     let b = u128::from(bytes);
-    let mut div: u128 = 1024;
+    let mut unit_bytes: u128 = 1024;
     let mut unit = 0;
-    while b / div >= 1000 && unit + 1 < units.len() {
-        div *= 1024;
+    while div(b, unit_bytes) >= 1000 && unit + 1 < units.len() {
+        unit_bytes *= 1024;
         unit += 1;
     }
-    let h = b * 100 / div;
+    let (h, t) = (div(b * 100, unit_bytes), div(b * 10, unit_bytes));
     let (n, places) = if h < 1_000 {
         (h as f64 / 100.0, "hundredths")
-    } else if h < 10_000 {
-        ((h / 10) as f64 / 10.0, "tenths")
+    } else if t < 1_000 {
+        (t as f64 / 10.0, "tenths")
     } else {
-        ((h / 100) as f64, "whole")
+        (div(b, unit_bytes) as f64, "whole")
     };
     tr!("size-short", n = n, places = places, unit = units[unit])
 }

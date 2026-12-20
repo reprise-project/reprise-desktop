@@ -1036,7 +1036,7 @@ mod tests {
         assert_eq!(u[0].name, "Editor");
         assert_eq!(u[0].version_cell(), "2.1.0 → 2.2.0");
         assert_eq!(
-            u[0].summary, "from flathub, 1.14 MB to download",
+            u[0].summary, "from flathub, 1.15 MB to download",
             "Flatpak's 1.2 MB in Reprise's own size format"
         );
         assert_eq!(u[1].origin, Origin::Runtime(Install::System));

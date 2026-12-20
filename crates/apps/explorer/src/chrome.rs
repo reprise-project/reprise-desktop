@@ -324,7 +324,7 @@ impl Explorer {
             self.status.panels[0].text = tr!(
                 "status-objects-free",
                 objects = self.items.len(),
-                free = window::short_size(free)
+                free = reprisefs::props::short_size_floor(free)
             );
         }
         if chosen.is_empty()

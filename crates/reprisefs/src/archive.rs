@@ -500,7 +500,7 @@ fn list_within(
         return Err(tr!("archive-too-many", most = MAX_ENTRIES));
     }
     if names > most_names {
-        let most = crate::props::short_size(most_names as u64);
+        let most = crate::props::short_size_floor(most_names as u64);
         return Err(tr!("archive-names-too-long", most = most));
     }
     match status? {
@@ -2374,7 +2374,7 @@ fn copy_tree_within(
         return Err(tr!(
             "archive-drag-too-large",
             size = crate::props::short_size(bytes),
-            most = crate::props::short_size(most)
+            most = crate::props::short_size_floor(most)
         ));
     }
     let items = (nodes.len() - 1) as u64;

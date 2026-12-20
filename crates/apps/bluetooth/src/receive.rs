@@ -309,7 +309,7 @@ mod tests {
         assert_eq!(
             prompt(&o),
             "Pixel (AA:BB:CC:DD:EE:01) wants to send you a file.\n\nFile: holiday.jpg\n\
-             Size: 2.38 MB\n\nAccepted files are saved in your Downloads folder."
+             Size: 2.39 MB\n\nAccepted files are saved in your Downloads folder."
         );
         let no_size = Offer { size: None, ..o };
         assert!(!prompt(&no_size).contains("Size"));

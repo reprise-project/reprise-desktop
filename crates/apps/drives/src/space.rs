@@ -65,7 +65,7 @@ pub fn balloon(r: &Reading) -> (String, String) {
         tr!(
             "low-space-body",
             mount = r.mount.display().to_string(),
-            free = reprisefs::props::short_size(r.free),
+            free = reprisefs::props::short_size_floor(r.free),
             total = reprisefs::props::short_size(r.total),
         ),
     )
