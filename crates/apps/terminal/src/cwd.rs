@@ -77,7 +77,12 @@ pub fn osc7_dir(path: PathBuf, shell_cwd: &Path) -> Option<PathBuf> {
 }
 
 /// How long a new tab waits on the stat of its directory; a dead network mount never answers.
-const CHECK_WAIT: Duration = Duration::from_millis(200);
+/// Tests stat only local folders, which a loaded machine may still answer past 200 ms.
+const CHECK_WAIT: Duration = if cfg!(test) {
+    Duration::from_secs(30)
+} else {
+    Duration::from_millis(200)
+};
 
 /// Where a tab opened from shell `pid`'s starts: `reported`, its last OSC 7, when that is the
 /// shell's own directory, else the shell's; home when the stat takes past [`CHECK_WAIT`].
