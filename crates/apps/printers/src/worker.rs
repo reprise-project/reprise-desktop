@@ -479,7 +479,20 @@ impl State {
             Cmd::Resume(p) => cups::resume(c, p),
             Cmd::CancelAll(p) => cups::cancel_all(c, p),
             Cmd::SetDefault(p) => cups::set_default(c, p),
-            Cmd::Delete(p) => cups::delete(c, p),
+            Cmd::Delete(p) => {
+                let was_default =
+                    (self.last.as_ref()).is_some_and(|s| s.default.as_ref() == Some(p));
+                let r = cups::delete(c, p);
+                if r.is_ok()
+                    && was_default
+                    && let Ok(after) = cups::snapshot(c)
+                    && let Some(h) = heir(&after, p)
+                    && let Err(e) = cups::set_default(c, h)
+                {
+                    log::warn!("setting {h} as the default: {e:?}");
+                }
+                r
+            }
             Cmd::Rename {
                 old,
                 new,
@@ -649,6 +662,15 @@ impl State {
         }
         let body = lines.join("\n");
         self.poster.post(Msg::DropRefused { title, body });
+    }
+}
+
+/// The printer that becomes the default once the default `deleted` is gone: the one printer
+/// `after`, a read taken after the delete, lists, if it lists exactly one.
+fn heir<'a>(after: &'a Snapshot, deleted: &str) -> Option<&'a str> {
+    match after.printers.as_slice() {
+        [p] if p.name != deleted => Some(&p.name),
+        _ => None,
     }
 }
 
@@ -1150,6 +1172,31 @@ mod tests {
                 "default {default}, test page {test_page}"
             );
         }
+    }
+
+    #[test]
+    fn deleting_the_default_passes_it_on_only_to_a_lone_printer_left() {
+        let snap = |names: &[&str]| Snapshot {
+            printers: (names.iter())
+                .map(|n| cups::Printer {
+                    name: (*n).into(),
+                    ..Default::default()
+                })
+                .collect(),
+            ..Snapshot::default()
+        };
+        assert_eq!(heir(&snap(&["PDF"]), "CUPS-PDF"), Some("PDF"));
+        assert_eq!(
+            heir(&snap(&["PDF", "Office"]), "CUPS-PDF"),
+            None,
+            "two left"
+        );
+        assert_eq!(heir(&snap(&[]), "CUPS-PDF"), None);
+        assert_eq!(
+            heir(&snap(&["CUPS-PDF"]), "CUPS-PDF"),
+            None,
+            "a read where the delete has not landed"
+        );
     }
 
     #[test]
