@@ -308,12 +308,14 @@ impl State {
             return;
         };
         let (surface, taker) = (surface.clone(), taker.clone());
+        // A break seen only now, with no turn in it to end the holding, still ends it.
+        let ended = |h: &X11Holding| (h.none_since).is_some_and(|t| now - t >= X11_GRAB_TOLD_AFTER);
         let since = match &mut self.key_input.inhibit.x11_holding {
-            Some(h) => {
+            Some(h) if !ended(h) => {
                 h.none_since = None;
                 h.since
             }
-            None => {
+            _ => {
                 self.x11_holding_started(now);
                 now
             }
@@ -848,6 +850,23 @@ mod tests {
         h.hide_x11(&x, menu);
         h.run_for(1);
         assert!(balloon_up(&h), "the balloon as it closed");
+    }
+
+    #[test]
+    fn an_x11_menus_grab_after_a_break_starts_a_new_wait() {
+        let mut h = Harness::new();
+        let Some((x, xid)) = x11_window_with_keyboard(&mut h) else {
+            return;
+        };
+        h.map_x11_override(&x, 120, 160, POPUP_MENU);
+        grab_x11_keyboard(&mut h, &x, xid);
+        let now = std::time::Instant::now();
+        h.state.key_input.inhibit.x11_holding = Some(super::X11Holding {
+            since: now - super::X11_GRAB_TOLD_CAP - std::time::Duration::from_secs(30),
+            none_since: Some(now - super::X11_GRAB_TOLD_AFTER),
+        });
+        h.run_for(1);
+        assert!(!balloon_up(&h), "no balloon while the menu shows");
     }
 
     #[test]
