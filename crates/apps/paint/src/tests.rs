@@ -494,6 +494,37 @@ fn the_magnifier_zooms_in_on_the_point_and_back_out() {
 }
 
 #[test]
+fn a_zoom_picked_in_the_magnifiers_box_applies_at_once_about_the_middle() {
+    let mut ctx = test_ctx();
+    let mut p = Paint::new(None);
+    pick(&mut p, &mut ctx, Tool::Magnifier);
+    drag(&mut p, &mut ctx, (300, 200), (300, 200), BTN_LEFT);
+    assert_eq!(p.zoom, 4);
+    let middle = |p: &Paint, ctx: &Ctx| {
+        let l = p.lay(ctx);
+        p.to_picture(
+            &l,
+            l.view.x + l.view.width / 2,
+            l.view.y + l.view.height / 2,
+        )
+    };
+    let option = |p: &mut Paint, ctx: &mut Ctx, i: usize| {
+        let lay = toolbox::layout(&p.toolbox(1, ctx), p.lay(ctx).tools);
+        let r = lay.options[i];
+        p.event(MAIN, press(r.x + 1, r.y + 1, BTN_LEFT), ctx);
+    };
+    option(&mut p, &mut ctx, 1);
+    assert_eq!((p.zoom, p.toolbox(1, &ctx).option), (2, Some(1)));
+    let (x, y) = middle(&p, &ctx);
+    assert!(
+        (x - 300).abs() <= 1 && (y - 200).abs() <= 1,
+        "{x},{y} stays in the middle"
+    );
+    option(&mut p, &mut ctx, 0);
+    assert_eq!(p.zoom, 1);
+}
+
+#[test]
 fn the_grid_shows_from_four_times() {
     let ctx = test_ctx();
     let mut p = Paint::new(None);

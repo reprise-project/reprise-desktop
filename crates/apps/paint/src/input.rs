@@ -314,13 +314,17 @@ impl Paint {
         self.text.clear();
     }
 
-    pub(crate) fn pick_option(&mut self, i: usize) {
+    /// Picks row `i` of the tool's option box; a magnifier zoom applies at once.
+    pub(crate) fn pick_option(&mut self, i: usize, ctx: &Ctx) {
         let o = &mut self.doc.opts;
         match options_of(self.tool) {
             Options::None => {}
             Options::Opaque => o.opaque = i == 0,
             Options::Eraser => o.eraser = view::ERASERS[i],
-            Options::Zoom => self.magnify = view::MAGNIFY[i],
+            Options::Zoom => {
+                self.magnify = view::MAGNIFY[i];
+                self.zoom_to(self.magnify, None, ctx);
+            }
             Options::Tips => {
                 let (tip, size) = view::TIPS[i];
                 o.brush = crate::shapes::Brush { tip, size };
@@ -557,7 +561,7 @@ impl Paint {
                             self.tool_pressed = Some(i);
                             self.pick_tool(doc::TOOLS[i]);
                         }
-                        Some(Hit::Option(i)) => self.pick_option(i),
+                        Some(Hit::Option(i)) => self.pick_option(i, ctx),
                         None => return Reply::none(),
                     }
                     return Reply::redraw();
