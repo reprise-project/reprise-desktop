@@ -6,6 +6,7 @@
 //! monitor's screen.
 
 use std::borrow::Cow;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use reprisekit::classic::assets::MONITOR_SCREEN;
@@ -13,8 +14,9 @@ use reprisekit::classic::widgets::BUTTON_W;
 use reprisekit::controls::colorbutton::ColorButton;
 use reprisekit::controls::combo::ListItem;
 use reprisekit::controls::form::{Control, Form, Item, Screen};
-use reprisekit::controls::listbox::ListBox;
-use reprisekit::raster::{Canvas, Rect};
+use reprisekit::controls::listbox::{self, ListBox};
+use reprisekit::controls::metrics::ControlMetrics;
+use reprisekit::raster::{Canvas, Rect, RectF};
 use reprisekit::schemes;
 use reprisekit::theme::Color;
 use reprisekit::wallpaper::{Position, compose, spanned};
@@ -370,13 +372,14 @@ pub fn page(a: Area) -> Form {
     .opening_on(MODE)
 }
 
-/// The Use for combo, whose monitor rows are named by their make and model, any length.
+/// The Use for combo, whose monitor rows are named by their make and model, any length; it grows
+/// with the column as other combos do, and a row too long for it keeps its connector.
 fn use_for(a: Area) -> Item {
     let mut item = Item::combo(
         USE_FOR,
         RX + 48,
         272 + a.dh,
-        rw(Area::MIN) - 48 - a.under_min(),
+        a.combo(rw(Area::MIN) - 48),
         &[&all_desktops()],
         1,
     );
@@ -733,6 +736,62 @@ pub fn set_thumbs(form: &mut Form, built: &[Builtin], thumbs: &[(Builtin, Canvas
     }
 }
 
+/// Put `pictures`' row icons on the rows of `paths`, the pictures a list [`fill`] filled after
+/// `built`; a path without one keeps the picture icon.
+pub fn set_pictures(
+    form: &mut Form,
+    built: &[Builtin],
+    paths: &[PathBuf],
+    pictures: &HashMap<PathBuf, Canvas>,
+) {
+    if let Some(Control::ListBox { icons, .. }) = form.item_mut(WALLPAPER).map(|i| &mut i.control) {
+        for (slot, p) in icons.iter_mut().skip(1 + built.len()).zip(paths) {
+            if let Some(t) = pictures.get(p) {
+                *slot = Some(t.clone());
+            }
+        }
+    }
+}
+
+/// The pictures of `paths` whose rows the list shows, the list [`fill`] filled after `built`
+/// laid out with `cm`.
+pub fn pictures_in_view<'a>(
+    form: &Form,
+    built: &[Builtin],
+    paths: &'a [PathBuf],
+    cm: &ControlMetrics,
+) -> Vec<&'a PathBuf> {
+    let (Some(rect), Some(Control::ListBox { list, .. })) = (
+        form.rect(WALLPAPER),
+        form.item(WALLPAPER).map(|i| &i.control),
+    ) else {
+        return Vec::new();
+    };
+    let shown = list.rows_shown(listbox::layout(list, rect, cm).visible);
+    (list.top..list.top + shown)
+        .filter_map(|r| r.checked_sub(1 + built.len()))
+        .filter_map(|i| paths.get(i))
+        .collect()
+}
+
+/// A picture's row icon at `scale` from its thumbnail `t`: the middle square of it filling the
+/// list's `px` square, as a built-in's picture fills it.
+pub fn picture_icon(t: &Canvas, px: i32, scale: i32) -> Canvas {
+    let (w, h) = t.device_size();
+    let side = w.min(h);
+    let from = RectF {
+        left: f64::from((w - side) / 2),
+        top: f64::from((h - side) / 2),
+        right: f64::from((w - side) / 2 + side),
+        bottom: f64::from((h - side) / 2 + side),
+    };
+    let n = (px * scale.max(1)) as u32;
+    let mut icon = Canvas::with_scale(px as u32, px as u32, scale);
+    icon.pixels =
+        Canvas::resample_area_from(w, h, from, n, n, |x, y| t.pixels[(y * w + x) as usize]).pixels;
+    icon
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Row {
     None,
@@ -1084,6 +1143,35 @@ mod tests {
         );
         s.desktops = 1;
         assert_eq!(use_for_rows(&s, &[]), [all_desktops()]);
+    }
+
+    #[test]
+    fn a_pictures_row_icon_is_the_middle_square_of_its_thumbnail() {
+        let (r, g, b) = (0xFFFF_0000, 0xFF00_FF00, 0xFF00_00FF);
+        let mut t = Canvas::new(4, 2);
+        t.pixels = vec![r, g, g, b, r, g, g, b];
+        let icon = picture_icon(&t, 2, 1);
+        assert_eq!((icon.width, icon.height, icon.scale()), (2, 2, 1));
+        assert_eq!(icon.pixels, [g; 4]);
+        let icon = picture_icon(&t, 1, 2);
+        assert_eq!((icon.width, icon.height, icon.scale()), (1, 1, 2));
+        assert_eq!(icon.pixels, [g; 4]);
+    }
+
+    #[test]
+    fn use_for_grows_with_the_column_up_to_the_widest_combo() {
+        let width = |a: Area| page(a).item(USE_FOR).expect("Use for").rect.width;
+        let at_min = width(Area::MIN);
+        let wider = Area {
+            w: Area::MIN.w + 100,
+            ..Area::MIN
+        };
+        assert_eq!(width(wider), at_min + 100);
+        let widest = Area {
+            w: Area::W_MAX,
+            ..Area::MIN
+        };
+        assert_eq!(width(widest), crate::pages::COMBO_MAX);
     }
 
     #[test]

@@ -1,11 +1,14 @@
 use crate::backgroundpage::{OwnKey, Target};
-use crate::registry::Page;
+use crate::registry::{self, Page};
 use crate::{SettingsApp, appearancepage, backgroundpage, displaypage, pages, wallpapers};
 use repriseapp::Ctx;
 use repriseapp::decode::{Decoded, Decoders};
+use repriseapp::thumbs::{self, Thumbs};
 use reprisekit::raster::Rect;
 use std::borrow::Cow;
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
 impl SettingsApp {
@@ -113,8 +116,87 @@ impl SettingsApp {
             (ctx.icons.get("process-stop", px)).or_else(|| ctx.icons.get("dialog-cancel", px));
         self.wallpaper_icons = Some((none, ctx.icons.get("image-x-generic", px)));
         self.folder_icon = ctx.icons.get("folder", px);
+        let at = (px, ctx.icons.scale());
+        if self.picture_icons_at != at {
+            self.picture_icons.clear();
+            self.picture_icons_at = at;
+        }
         self.fill_wallpapers();
         self.draw_thumbs(ctx);
+    }
+
+    /// Asks for the thumbnails of the user's pictures the Background list shows without a row
+    /// icon, through the shared thumbnail cache; asks for rows that left the view, or made while
+    /// the page is closed, are forgotten. Runs before each draw.
+    pub(crate) fn ask_picture_thumbs(&mut self, ctx: &Ctx) {
+        let (px, scale) = self.picture_icons_at;
+        let shown = px != 0
+            && registry::open(&self.sheet) == Page::Background
+            && !backgroundpage::slideshow(&self.bg());
+        let wanted: Vec<PathBuf> = match shown {
+            true => backgroundpage::pictures_in_view(
+                &self.sheet.pages[Page::Background.index()],
+                &self.listed_builtins,
+                &self.wallpapers,
+                &ctx.forms().controls(),
+            )
+            .into_iter()
+            .filter(|p| !self.picture_icons.contains_key(*p))
+            .cloned()
+            .collect(),
+            false => Vec::new(),
+        };
+        if self.picture_thumbs.is_none() && !wanted.is_empty() {
+            let Some(wake) = self.waker.clone() else {
+                return;
+            };
+            let w = &self.want;
+            let setting = repriseconf::ThumbnailCache {
+                enabled: w.thumbnail_cache,
+                max_mb: u32::try_from(w.thumbnail_max_mb).unwrap_or(0),
+                external_thumbnailers: w.external_thumbnailers,
+            };
+            self.picture_thumbs = Some(Thumbs::new(
+                Arc::new(Decoders::default_set()),
+                thumbs::cache_for(setting),
+                setting.external_thumbnailers,
+                wake,
+            ));
+        }
+        let Some(t) = self.picture_thumbs.as_mut() else {
+            return;
+        };
+        let keep: HashSet<&Path> = wanted.iter().map(PathBuf::as_path).collect();
+        t.retain(|p, s| s == scale && keep.contains(p));
+        for p in wanted {
+            t.request(p, 0, scale);
+        }
+        t.follow_thumbnailers();
+    }
+
+    /// The pictures' thumbnails that arrived, made row icons and put on the list. Returns whether
+    /// any arrived.
+    pub(crate) fn take_picture_thumbs(&mut self) -> bool {
+        let Some(t) = self.picture_thumbs.as_mut() else {
+            return false;
+        };
+        let (px, scale) = self.picture_icons_at;
+        // Home's thumbnailers landed late: the next draw asks again for what got none.
+        let mut any = t.take_thumbnailers_landed();
+        for done in t.drain().into_iter().filter(|d| d.scale == scale) {
+            let icon = backgroundpage::picture_icon(&done.thumb, px, scale);
+            self.picture_icons.insert(done.path, icon);
+            any = true;
+        }
+        if any && !backgroundpage::slideshow(&self.bg()) {
+            backgroundpage::set_pictures(
+                &mut self.sheet.pages[Page::Background.index()],
+                &self.listed_builtins,
+                &self.wallpapers,
+                &self.picture_icons,
+            );
+        }
+        any
     }
 
     /// The listed built-ins' thumbnails at the list's icon size, in the glass colour and mode
@@ -169,6 +251,10 @@ impl SettingsApp {
                 self.wallpaper_icons.as_ref(),
                 &self.thumbs,
             );
+            let listed: HashSet<&PathBuf> = self.wallpapers.iter().collect();
+            self.picture_icons.retain(|p, _| listed.contains(p));
+            let pictures = &self.picture_icons;
+            backgroundpage::set_pictures(page, &self.listed_builtins, &self.wallpapers, pictures);
         }
     }
 

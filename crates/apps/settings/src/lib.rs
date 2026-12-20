@@ -692,6 +692,11 @@ struct SettingsApp {
     thumbing: Option<Receiver<Vec<(Builtin, Canvas)>>>,
     /// The glass mode and the built-ins `thumbs` were drawn for, None before the first.
     thumbs_for: Option<(reprisekit::glass::Mode, Vec<Builtin>)>,
+    /// The thumbnail worker for the Background list's own pictures, started with the first ask.
+    picture_thumbs: Option<repriseapp::thumbs::Thumbs>,
+    /// Those pictures' row icons, at `picture_icons_at`'s list icon size and scale.
+    picture_icons: HashMap<PathBuf, Canvas>,
+    picture_icons_at: (i32, i32),
     /// The Advanced page's Clear, under way.
     clearing: Option<Receiver<reprisefs::thumbnails::Cleared>>,
     requests: Option<instance::Requests>,
@@ -1167,6 +1172,9 @@ impl SettingsApp {
             thumbs: Vec::new(),
             thumbing: None,
             thumbs_for: None,
+            picture_thumbs: None,
+            picture_icons: HashMap::new(),
+            picture_icons_at: (0, 0),
             clearing: None,
             requests: None,
             waker: None,
@@ -1524,6 +1532,7 @@ impl App for SettingsApp {
         self.thumbs_follow_mode(ctx);
         if win == repriseapp::MAIN {
             let moved = self.fit_window(ctx.size);
+            self.ask_picture_thumbs(ctx);
             self.take_pending_focus(moved);
             self.show_found_row(ctx);
         }
