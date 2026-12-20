@@ -7,7 +7,7 @@ use crate::listen::Ending;
 use crate::stream::CursorImage;
 use ironrdp_server::DisplayUpdate;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, PoisonError};
 use tokio::sync::watch;
 
 /// Runs once every one of `screens` streams went, so the connection ends as its screens gone, and
@@ -212,6 +212,18 @@ impl Joint {
     /// The client's monitors are `client` now; the screens lay out again when that moved them.
     pub(super) fn set_client(&self, client: &[ironrdp_pdu::gcc::Monitor]) {
         if self.desk.lock().unwrap().set_client(client) {
+            self.relaid.send_modify(|n| *n += 1);
+        }
+    }
+
+    /// The client owns the screens from now on; the screens lay out again when that moved them.
+    pub(super) fn unfix(&self) {
+        if self
+            .desk
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .unfix()
+        {
             self.relaid.send_modify(|n| *n += 1);
         }
     }

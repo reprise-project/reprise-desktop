@@ -372,10 +372,21 @@ impl Desk {
         }
     }
 
-    /// The client owns the screens from now on: a lone monitor gives Whole again from the next
-    /// change on, as on a [`Desk::new`].
-    pub fn unfix(&mut self) {
+    /// The client owns the screens from now on: a lone monitor gives Whole again, as on a
+    /// [`Desk::new`]. Lays out at once only when the screens already span that monitor, since
+    /// no screen change will follow; else the screens' resize lays out in one step. True if the
+    /// layout changed.
+    pub fn unfix(&mut self) -> bool {
         self.fixed = false;
+        let spanned = match self.client.as_slice() {
+            [m] => {
+                let size = |from: i32, to: i32| u32::try_from(i64::from(to) - i64::from(from) + 1);
+                let whole = whole(&self.screens, &order(&self.screens)).size;
+                (size(m.left, m.right), size(m.top, m.bottom)) == (Ok(whole.0), Ok(whole.1))
+            }
+            _ => false,
+        };
+        spanned && self.relayout()
     }
 
     /// The client's monitors are `client` now; true if the layout changed.
@@ -819,6 +830,34 @@ mod tests {
         assert!(desk.whole());
         assert_eq!(desk.layout().kind, Kind::Whole, "bitmaps stay unscaled");
         assert_eq!(desk.layout().desktop, (1920, 1080));
+    }
+
+    #[test]
+    fn an_unfixed_desk_whose_screens_span_its_monitor_follows_them_at_once() {
+        let one = [monitor(0, 0, 1919, 1079, true)];
+        let mut desk = Desk::fixed(vec![screen(0, 0, 1920, 1080)], &one, Pairing::InOrder);
+        assert_eq!(desk.layout().kind, Kind::Paired);
+        assert!(desk.unfix(), "the layout changed");
+        assert_eq!(
+            (desk.layout().kind, desk.layout().desktop),
+            (Kind::Whole, (1920, 1080))
+        );
+    }
+
+    #[test]
+    fn an_unfixed_desk_of_another_size_waits_for_the_screens() {
+        let one = [monitor(0, 0, 1279, 799, true)];
+        let mut desk = Desk::fixed(vec![screen(0, 0, 1920, 1080)], &one, Pairing::InOrder);
+        assert!(!desk.unfix(), "the layout stays");
+        assert_eq!(
+            (desk.layout().kind, desk.layout().desktop),
+            (Kind::Paired, (1280, 800))
+        );
+        assert!(desk.resized(0, (1280, 800)));
+        assert_eq!(
+            (desk.layout().kind, desk.layout().desktop),
+            (Kind::Whole, (1280, 800))
+        );
     }
 
     #[test]

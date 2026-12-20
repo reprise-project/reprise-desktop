@@ -438,6 +438,17 @@ async fn a_later_lock_mode_client_sees_the_screens_fitted_into_its_size_and_gets
 
 /// A lock-mode run of a 1920x1080 first client and a 1280x800 later one, both joined.
 async fn first_and_later_viewer() -> (Display, Display, watch::Receiver<crate::control::Status>) {
+    first_and_later_viewer_at(DesktopSize {
+        width: 1280,
+        height: 800,
+    })
+    .await
+}
+
+/// A lock-mode run of a 1920x1080 first client and a later one of `later_size`, both joined.
+async fn first_and_later_viewer_at(
+    later_size: DesktopSize,
+) -> (Display, Display, watch::Receiver<crate::control::Status>) {
     let (console, _config, status) = console::tests::configured(LaptopScreen::Lock, false);
     let mut first = on_console(crate::client::connected(vec![]), console.clone());
     let big = DesktopSize {
@@ -447,11 +458,7 @@ async fn first_and_later_viewer() -> (Display, Display, watch::Receiver<crate::c
     offered_and_confirmed(&mut first, big).await;
     assert!(first.join().lock());
     let mut later = on_console(crate::client::connected(vec![]), console);
-    let small = DesktopSize {
-        width: 1280,
-        height: 800,
-    };
-    offered_and_confirmed(&mut later, small).await;
+    offered_and_confirmed(&mut later, later_size).await;
     assert!(later.join().lock());
     (first, later, status)
 }
@@ -511,13 +518,39 @@ async fn a_later_client_that_took_the_screens_over_follows_them_like_a_first_one
 async fn a_later_client_follows_the_screens_from_when_it_takes_them_over() {
     let (first, mut later, status) = first_and_later_viewer().await;
     let joint = later.publish_joint(one_screen((1920, 1080)), Pairing::InOrder, true);
+    let relaid = joint.relaid.subscribe();
     drop(first);
     assert_eq!(status.borrow().console_layout, [(0, 0, 1280, 800, 100)]);
+    assert!(
+        !relaid.has_changed().unwrap(),
+        "laid out once, when the screens resize"
+    );
     joint.desk.lock().unwrap().resized(0, (1280, 800));
     let desk = joint.desk.lock().unwrap();
     assert_eq!(
         (desk.layout().kind, desk.layout().desktop),
         (Kind::Whole, (1280, 800)),
+        "its screens at their own size, with no layout sent since"
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_later_client_of_the_screens_size_follows_them_as_soon_as_it_takes_them_over() {
+    let (first, mut later, status) = first_and_later_viewer_at(DesktopSize {
+        width: 1920,
+        height: 1080,
+    })
+    .await;
+    let joint = later.publish_joint(one_screen((1920, 1080)), Pairing::InOrder, true);
+    let relaid = joint.relaid.subscribe();
+    assert_eq!(joint.desk.lock().unwrap().layout().kind, Kind::Paired);
+    drop(first);
+    assert_eq!(status.borrow().console_layout, [(0, 0, 1920, 1080, 100)]);
+    assert!(relaid.has_changed().unwrap(), "its screens lay out again");
+    let desk = joint.desk.lock().unwrap();
+    assert_eq!(
+        (desk.layout().kind, desk.layout().desktop),
+        (Kind::Whole, (1920, 1080)),
         "its screens at their own size, with no layout sent since"
     );
 }
