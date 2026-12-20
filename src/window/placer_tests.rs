@@ -2083,3 +2083,45 @@ fn two_windows_whose_centres_leave_the_screen_at_a_scale_change_stay_a_step_apar
 fn two_windows_that_opened_with_their_centres_off_the_screen_stay_a_step_apart() {
     two_opened_at_least_stay_a_step_apart((2000, 800));
 }
+
+#[test]
+fn a_window_snap_assist_fills_from_across_the_seam_hears_its_own_screens_bounds() {
+    let pin = "[[outputs]]\nname = \"V-1\"\nposition = [0, 0]\nscale = 1.5\n\
+               [[outputs]]\nname = \"V-2\"\nposition = [1280, 0]\n";
+    let (mut h, mut c) = glass_two();
+    reload(&mut h, &mut c, pin);
+    // As wide as V-1, so its old size at the right half's origin is centred on V-2.
+    let b = open(&mut h, &mut c, 1264, 480, (0, 56));
+    let a = open(&mut h, &mut c, 400, 300, (100, 200));
+    h.state.focus_window(a.id);
+    h.state.key_snap(crate::snap::Dir::Left);
+    h.roundtrip(&mut c);
+    assert!(h.state.snap_assist_open(), "snap assist offers b");
+    let v = h.state.overview.view.as_ref().unwrap();
+    let i = v.windows.iter().position(|&w| w == b.id).unwrap();
+    let heard = c.side.shells[b.shell].heard.len();
+    h.state.overview_activate(i);
+    h.roundtrip(&mut c);
+    h.roundtrip(&mut c);
+    let zone = frame(&h, b);
+    let area = h.state.usable_area(Some(&output(&h, "V-1")));
+    assert_eq!(
+        (zone.x, zone.y, zone.height),
+        (area.x + area.width / 2, area.y, area.height),
+        "b fills V-1's right half"
+    );
+    let m = &h.state.config.theme.metrics;
+    let chrome = h.state.win(b.id).unwrap().chrome();
+    let bounds = crate::window::area_client(m, area, chrome);
+    let shell = &c.side.shells[b.shell];
+    assert_eq!(shell.bounds, bounds, "b's bounds are V-1's");
+    assert!(
+        shell.heard[heard..].iter().all(|&h| h == bounds),
+        "b hears no other screen's bounds on its way to the zone: {:?}",
+        &shell.heard[heard..]
+    );
+    for scale in ["1.25", "1"] {
+        reload(&mut h, &mut c, &format!("{pin}scale = {scale}\n"));
+        assert_eq!(frame(&h, b), zone, "b keeps its zone with V-2 at {scale}");
+    }
+}
