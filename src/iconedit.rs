@@ -286,29 +286,29 @@ impl State {
         // A clipboard file may sit on a mount that never answers.
         self.spawn_fs_action(Action::reads(tr!("dlg-edit-paste")), move |_| {
             let paths: Vec<PathBuf> = clip.paths.iter().filter(|p| p.exists()).cloned().collect();
-            let here = match &dir {
+            let found = match &dir {
                 Some(dir) => crate::dragview::in_folder(paths.clone(), dir),
                 None => Default::default(),
             };
             Box::new(move |state: &mut State| {
-                state.paste_found(paths, clip.cut, &here, &target, shortcut, keep_here)
+                state.paste_found(paths, clip.cut, &found, &target, shortcut, keep_here)
             })
         });
     }
 
-    /// [`Self::paste_clip`] once `paths` holds the clipboard's files that still exist and `here`
-    /// those of them in the desktop folder.
+    /// [`Self::paste_clip`] once `paths` holds the clipboard's files that still exist and `found`
+    /// what they are on disk against the desktop folder.
     fn paste_found(
         &mut self,
         paths: Vec<PathBuf>,
         cut: bool,
-        here: &std::collections::HashSet<PathBuf>,
+        found: &crate::dragview::Found,
         target: &DropTarget,
         shortcut: bool,
         keep_here: bool,
     ) {
-        let (kept, paths): (Vec<PathBuf>, Vec<PathBuf>) =
-            (paths.into_iter()).partition(|p| keep_here && cut && !shortcut && here.contains(p));
+        let (kept, paths): (Vec<PathBuf>, Vec<PathBuf>) = (paths.into_iter())
+            .partition(|p| keep_here && cut && !shortcut && found.here.contains(p));
         self.cut_moved(&kept);
         if paths.is_empty() {
             return;
@@ -322,9 +322,12 @@ impl State {
             (_, true) => DropOp::Move,
             (_, false) => DropOp::Copy,
         };
-        self.put_all(&sources, target, op, here);
+        self.put_all(&sources, target, op, found);
         if op == DropOp::Move && matches!(target, DropTarget::Desktop(_)) {
-            let in_place: Vec<PathBuf> = paths.into_iter().filter(|p| here.contains(p)).collect();
+            let in_place: Vec<PathBuf> = paths
+                .into_iter()
+                .filter(|p| found.here.contains(p))
+                .collect();
             self.cut_moved(&in_place);
         }
     }

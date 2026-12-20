@@ -298,8 +298,8 @@ struct Sorted {
     same: bool,
     /// Every file sits in the target folder already.
     in_place: bool,
-    /// The files that sit in the target folder.
-    here: std::collections::HashSet<std::path::PathBuf>,
+    /// What the files are on disk against the target folder.
+    found: crate::dragview::Found,
 }
 
 /// `items` dropped on `target`, whose folder is `dir`.
@@ -309,17 +309,17 @@ fn sort(items: Vec<Dropped>, target: &DropTarget, dir: Option<&std::path::Path>)
         .first()
         .is_none_or(|f| dir.is_none_or(|d| reprisefs::ops::same_device(f.path(), d)));
     let paths: Vec<std::path::PathBuf> = files.iter().map(|f| f.path().to_path_buf()).collect();
-    let here = match dir {
+    let found = match dir {
         Some(d) => crate::dragview::in_folder(paths.clone(), d),
         None => Default::default(),
     };
-    let in_place = !paths.is_empty() && paths.iter().all(|p| here.contains(p));
+    let in_place = !paths.is_empty() && paths.iter().all(|p| found.here.contains(p));
     Sorted {
         files,
         links,
         same,
         in_place,
-        here,
+        found,
     }
 }
 
@@ -678,7 +678,7 @@ impl State {
             links,
             same,
             in_place,
-            here,
+            found,
         } = sorted;
         let allowed = r.allowed;
         let plan = if files.is_empty() {
@@ -699,7 +699,7 @@ impl State {
                 if action.is_some() {
                     self.put_links(links, &target);
                     if !files.is_empty() {
-                        self.put_all(&files, &target, op, &here);
+                        self.put_all(&files, &target, op, &found);
                     }
                 }
             }
@@ -1039,7 +1039,7 @@ mod tests {
         let one = sort(vec![Dropped::File(inside.clone())], &target, Some(&dir));
         assert!(one.in_place && one.same);
         assert_eq!(
-            one.here.into_iter().collect::<Vec<_>>(),
+            one.found.here.into_iter().collect::<Vec<_>>(),
             std::slice::from_ref(&inside)
         );
         let two = sort(
@@ -1048,7 +1048,7 @@ mod tests {
             Some(&dir),
         );
         assert!(!two.in_place);
-        assert_eq!(two.here.into_iter().collect::<Vec<_>>(), [inside]);
+        assert_eq!(two.found.here.into_iter().collect::<Vec<_>>(), [inside]);
         std::fs::remove_dir_all(&t).unwrap();
     }
 

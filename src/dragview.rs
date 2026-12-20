@@ -12,7 +12,7 @@
 //! why a drop failed. The launchers a drop makes of what is no file (a Start menu program's copy, a shortcut to
 //! a system icon) are written here.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use reprisefs::apps::AppEntry;
@@ -228,13 +228,32 @@ fn takes_cell(show_files: bool, sources: &[DragSource]) -> bool {
     show_files || (!sources.is_empty() && sources.iter().all(DragSource::is_system))
 }
 
-/// The `files` that sit directly in `dir`, through links alike. Resolves each file's folder, so a
-/// host runs it off its event loop.
-pub(crate) fn in_folder(files: Vec<PathBuf>, dir: &Path) -> HashSet<PathBuf> {
-    files
+/// A put's files as [`in_folder`] reads them off the event loop.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Found {
+    /// The files that sit directly in the target folder, through links alike.
+    pub here: HashSet<PathBuf>,
+    /// The Recycle Bin items, each with the name its record restores it under (None when the
+    /// record is missing or unreadable).
+    pub binned: HashMap<PathBuf, Option<String>>,
+}
+
+/// `files` read against folder `dir` ([`Found`]). Resolves each file's folder and reads the bin
+/// items' records, so a host runs it off its event loop.
+pub(crate) fn in_folder(files: Vec<PathBuf>, dir: &Path) -> Found {
+    let binned = (files.iter())
+        .filter(|p| reprisefs::trash::names_bin_entry(p))
+        .map(|p| {
+            let record = reprisefs::trash::trashed(p).ok();
+            let name = record.and_then(|t| Some(t.original.file_name()?.to_string_lossy().into()));
+            (p.clone(), name)
+        })
+        .collect();
+    let here = files
         .into_iter()
         .filter(|p| reprisefs::ops::same_folder(p, dir))
-        .collect()
+        .collect();
+    Found { here, binned }
 }
 
 fn desktop_entry_named(entries: &[desktop::DesktopEntry], name: &str) -> Option<usize> {
@@ -880,22 +899,21 @@ impl State {
                 let dir = view.dir.clone();
                 let (sources, target) = (sources.to_vec(), target.clone());
                 self.spawn_fs_action(Action::reads(op.failure_title()), move |_| {
-                    let here = in_folder(files, &dir);
-                    Box::new(move |state: &mut State| state.put_all(&sources, &target, op, &here))
+                    let found = in_folder(files, &dir);
+                    Box::new(move |state: &mut State| state.put_all(&sources, &target, op, &found))
                 });
             }
-            _ => self.put_all(sources, target, op, &HashSet::new()),
+            _ => self.put_all(sources, target, op, &Found::default()),
         }
     }
 
-    /// [`Self::perform_all`] once `here` holds the files of `sources` that sit in the desktop
-    /// folder.
+    /// [`Self::perform_all`] once `found` holds what `sources` are on disk.
     pub(crate) fn put_all(
         &mut self,
         sources: &[DragSource],
         target: &DropTarget,
         op: DropOp,
-        here: &HashSet<PathBuf>,
+        found: &Found,
     ) {
         if self.desktop_locked() {
             log::info!("desktop: a drop under the lock is refused");
@@ -927,7 +945,7 @@ impl State {
             },
             DropTarget::Folder(dir) => {
                 let puts = sources.iter().map(|s| (s.clone(), None, None)).collect();
-                self.put_into(dir.clone(), op, puts, Vec::new(), here);
+                self.put_into(dir.clone(), op, puts, Vec::new(), found);
             }
             DropTarget::Zip(zip) => {
                 let files = (sources.iter())
@@ -956,7 +974,7 @@ impl State {
                 let index_of = |s: &DragSource| match s {
                     DragSource::Icon { id, .. } => desktop::find(&view.entries, id),
                     // Another program's file already on the desktop is one of its icons, found by name.
-                    DragSource::File { path, name } if here.contains(path) => {
+                    DragSource::File { path, name } if found.here.contains(path) => {
                         desktop_entry_named(&view.entries, name)
                     }
                     DragSource::App { .. } | DragSource::File { .. } => None,
@@ -1012,7 +1030,9 @@ impl State {
                             }
                         }
                         // Another program's file already on the desktop moves to the drop cell as its icon would.
-                        (DragSource::File { path, name }, DropOp::Move) if here.contains(path) => {
+                        (DragSource::File { path, name }, DropOp::Move)
+                            if found.here.contains(path) =>
+                        {
                             places.push((name.clone(), cell));
                         }
                         _ => {
@@ -1033,7 +1053,7 @@ impl State {
                 if puts.is_empty() {
                     return;
                 }
-                self.put_into(dir, op, puts, existing, here);
+                self.put_into(dir, op, puts, existing, found);
             }
         }
     }
@@ -1041,31 +1061,31 @@ impl State {
     /// Carry out `puts` into `dir`: files and folders go to Explorer, and launchers of what is no
     /// file ([`Self::write_launchers`]) are written here, all named past `existing`, the desktop's
     /// names. A put onto the desktop selects its icons once the desktop shows them, and one with a
-    /// cell lands there; `here` holds the sources that sit in the desktop folder.
+    /// cell lands there; `found` holds what the sources are on disk.
     fn put_into(
         &mut self,
         dir: PathBuf,
         op: DropOp,
         puts: Vec<Put>,
         existing: Vec<String>,
-        here: &HashSet<PathBuf>,
+        found: &Found,
     ) {
         let (launchers, files): (Vec<Put>, Vec<Put>) = puts
             .into_iter()
             .partition(|(s, _, link)| link.is_some() || matches!(s, DragSource::App { .. }));
         if !files.is_empty() {
-            let same_dir = |p: &Path| here.contains(p) || p.parent() == Some(dir.as_path());
+            let same_dir = |p: &Path| found.here.contains(p) || p.parent() == Some(dir.as_path());
             let on_desktop = self.desktop.as_ref().is_some_and(|v| v.dir == dir);
-            let mut taken = existing.clone();
-            let landings = (files.iter())
-                .filter(|_| on_desktop)
-                .filter_map(|(s, cell, _)| {
-                    let name =
-                        crate::filejobs::landing_name(s.path(), op, same_dir(s.path()), &taken)?;
-                    taken.push(name.clone());
-                    Some((name, cell.clone()))
-                })
-                .collect();
+            let landings = if on_desktop {
+                let paths: Vec<&Path> = files.iter().map(|(s, ..)| s.path()).collect();
+                let names =
+                    crate::filejobs::landing_names(&paths, op, same_dir, &existing, &found.binned);
+                (names.into_iter().zip(&files))
+                    .filter_map(|(name, (_, cell, _))| Some((name?, cell.clone())))
+                    .collect()
+            } else {
+                Vec::new()
+            };
             let sources: Vec<PathBuf> = files
                 .into_iter()
                 .map(|(s, ..)| s.path().to_path_buf())
@@ -1272,6 +1292,38 @@ fn quick_drop(layout: &TaskbarLayout, hit: TaskbarHit, x: i32, y: i32) -> Option
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_bin_item_is_found_with_the_name_its_record_restores() {
+        let t = crate::harness::scratch().join("bin-found");
+        // SAFETY: getuid has no failure mode.
+        let uid = unsafe { libc::getuid() };
+        let (bin, desk) = (t.join(format!(".Trash-{uid}")), t.join("Desktop"));
+        std::fs::create_dir_all(&desk).unwrap();
+        let mut put = Vec::new();
+        for _ in 0..2 {
+            std::fs::write(desk.join("a.txt"), "a").unwrap();
+            put.push(
+                reprisefs::trash::trash_in(&bin, &desk.join("a.txt"))
+                    .unwrap()
+                    .files,
+            );
+        }
+        std::fs::remove_file(bin.join("info/a.txt.trashinfo")).unwrap();
+        let plain = desk.join("b.txt");
+        std::fs::write(&plain, "b").unwrap();
+        let found = in_folder(vec![put[0].clone(), put[1].clone(), plain.clone()], &desk);
+        assert_ne!(put[1].file_name(), Some("a.txt".as_ref()));
+        assert_eq!(
+            found.binned,
+            HashMap::from([
+                (put[0].clone(), None),
+                (put[1].clone(), Some("a.txt".into()))
+            ]),
+            "the second a.txt sits in the bin numbered; the first lost its record"
+        );
+        assert_eq!(found.here, HashSet::from([plain]));
+    }
 
     #[test]
     fn a_drop_on_the_quick_launch_more_cell_adds_past_the_shown_buttons() {
