@@ -135,6 +135,27 @@ fn a_choice_the_printer_does_not_report_has_no_box() {
 }
 
 #[test]
+fn a_choice_with_one_value_has_no_box() {
+    let pdf = Options {
+        sides: setting(&["one-sided"], "one-sided"),
+        quality: setting(&["4"], "4"),
+        ..laser()
+    };
+    let f = Prefs::new(pdf.clone()).form();
+    assert!(f.item(SIDES).is_none() && f.item(QUALITY).is_none());
+    assert!(f.item(COLOR).is_some(), "colour offers two values");
+    assert_eq!(f.focus(), f.index_of(COLOR), "the only box has the focus");
+    let fixed = Options {
+        color: setting(&["color"], "color"),
+        ..pdf
+    };
+    assert!(
+        !fixed.offered(),
+        "a printer with one value per choice greys Preferences..."
+    );
+}
+
+#[test]
 fn choices_read_as_words() {
     assert_eq!(media_label(A4), "A4 (210 x 297 mm)");
     assert_eq!(media_label(LETTER), "Letter (8.5 x 11 in)");
