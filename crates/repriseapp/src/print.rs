@@ -25,6 +25,7 @@ use reprisekit::access::{ROOT, Tree};
 use reprisekit::controls::form::{self, Form};
 use reprisekit::controls::pagesetup::{self, PageSetup};
 use reprisekit::controls::printdlg::{self, Dest, Dests, NoDest, Range};
+use reprisekit::controls::printprefs::{self, Kind, Prefs};
 use reprisekit::controls::printpreview::{self, Action, Preview};
 use reprisekit::kit_tr;
 use reprisekit::look::Paint;
@@ -42,6 +43,8 @@ use std::time::{Duration, Instant};
 pub const PAGE_SETUP: WinId = WinId::named("pagesetup");
 pub const PRINT: WinId = WinId::named("print");
 pub const PREVIEW: WinId = WinId::named("printpreview");
+/// Printing Preferences, over Print.
+pub const PREFS: WinId = WinId::named("printprefs");
 
 /// The Printers folder the Print dialog's Printers... button opens.
 const PRINTERS_PROGRAM: &str = "reprise-printers";
@@ -80,6 +83,12 @@ enum Open {
         rows: Option<Rows>,
         /// Enter came while the dialog looked for printers: Print goes ahead once they are listed.
         armed: bool,
+        /// The job's choices on the printer picked; picking another starts them over.
+        prefs: Box<Prefs>,
+        /// The Name row `prefs` belong to.
+        prefs_at: usize,
+        /// Printing Preferences while it is open.
+        sheet: Option<Box<Form>>,
     },
     Preview {
         preview: Box<Preview>,
@@ -282,6 +291,9 @@ impl Printing {
             listed: None,
             rows: None,
             armed: false,
+            prefs: Box::default(),
+            prefs_at: 0,
+            sheet: None,
         });
         let poster = self.poster(ctx);
         std::thread::spawn(move || {
@@ -347,9 +359,12 @@ impl Printing {
         self.errors.owns(win) || self.dialog(win).is_some()
     }
 
-    /// The window `win` covers: a box covers the dialog it was raised over, a dialog the main
-    /// window.
+    /// The window `win` covers: a box covers the dialog it was raised over, Printing Preferences
+    /// covers Print, a dialog the main window.
     pub fn parent(&self, win: WinId) -> Option<WinId> {
+        if win == PREFS {
+            return Some(PRINT);
+        }
         match self.errors.parent(win) {
             Some(p) if self.dialog(p).is_some() => Some(p),
             _ => Some(crate::MAIN),
@@ -360,6 +375,7 @@ impl Printing {
         match (&self.open, win) {
             (Some(Open::Setup(f)), PAGE_SETUP) => Some(f),
             (Some(Open::Print { form, .. }), PRINT) => Some(form),
+            (Some(Open::Print { sheet: Some(s), .. }), PREFS) => Some(&**s),
             (Some(Open::Preview { preview, .. }), PREVIEW) => Some(&preview.form),
             _ => None,
         }
@@ -369,6 +385,7 @@ impl Printing {
         match (&mut self.open, win) {
             (Some(Open::Setup(f)), PAGE_SETUP) => Some(f),
             (Some(Open::Print { form, .. }), PRINT) => Some(form),
+            (Some(Open::Print { sheet: Some(s), .. }), PREFS) => Some(&mut **s),
             (Some(Open::Preview { preview, .. }), PREVIEW) => Some(&mut preview.form),
             _ => None,
         }
@@ -384,13 +401,25 @@ impl Printing {
                 fixed: true,
                 modal: true,
             }],
-            Some(Open::Print { .. }) => vec![Child {
-                id: PRINT,
-                title: kit_tr!("printdlg-title"),
-                size: units.size(printdlg::CLIENT),
-                fixed: true,
-                modal: true,
-            }],
+            Some(Open::Print { sheet, .. }) => {
+                let mut kids = vec![Child {
+                    id: PRINT,
+                    title: kit_tr!("printdlg-title"),
+                    size: units.size(printdlg::CLIENT),
+                    fixed: true,
+                    modal: true,
+                }];
+                if sheet.is_some() {
+                    kids.push(Child {
+                        id: PREFS,
+                        title: kit_tr!("printprefs-title"),
+                        size: units.size(printprefs::CLIENT),
+                        fixed: true,
+                        modal: true,
+                    });
+                }
+                kids
+            }
             Some(Open::Preview { size, .. }) => vec![Child {
                 id: PREVIEW,
                 title: kit_tr!("printpreview-title"),
@@ -419,7 +448,7 @@ impl Printing {
     fn close(&mut self) {
         self.open = None;
         self.errors
-            .withdraw(|w| w == PAGE_SETUP || w == PRINT || w == PREVIEW);
+            .withdraw(|w| w == PAGE_SETUP || w == PRINT || w == PREVIEW || w == PREFS);
     }
 
     fn refuse(&mut self, over: WinId, text: String) {
@@ -431,6 +460,9 @@ impl Printing {
         self.follow(ctx);
         if self.errors.owns(win) {
             return Step::reply(self.errors.event(win, ev, &self.text, &self.forms));
+        }
+        if win == PREFS && matches!(ev, Event::CloseRequest) {
+            return self.prefs_closed(None);
         }
         if matches!(ev, Event::CloseRequest) {
             self.close();
@@ -446,6 +478,13 @@ impl Printing {
             return Step::reply(Reply::none());
         };
         match (win, out) {
+            (PREFS, form::Event::Cancel | form::Event::Pressed(printprefs::CANCEL)) => {
+                self.prefs_closed(None)
+            }
+            (PREFS, form::Event::Default | form::Event::Pressed(printprefs::OK)) => {
+                let sheet = self.dialog(PREFS).cloned();
+                self.prefs_closed(sheet.as_ref())
+            }
             (_, form::Event::Cancel | form::Event::Pressed(pagesetup::CANCEL)) => {
                 self.close();
                 Step::reply(Reply::redraw_all())
@@ -465,20 +504,44 @@ impl Printing {
                     ..Reply::redraw_all()
                 })
             }
+            (PRINT, form::Event::Pressed(printdlg::PREFS)) => {
+                if let Some(Open::Print { prefs, sheet, .. }) = &mut self.open {
+                    *sheet = Some(Box::new(prefs.form()));
+                }
+                Step::reply(Reply::redraw_all())
+            }
             (PRINT, form::Event::Changed(id)) => {
                 if let Some(Open::Print {
                     form,
                     rows: Some(rows),
+                    prefs,
+                    prefs_at,
                     ..
                 }) = &mut self.open
                 {
                     printdlg::changed(form, &rows.dests, id);
+                    let at = form.combo_selected(printdlg::PRINTER).unwrap_or(0);
+                    if at != *prefs_at {
+                        **prefs = prefs_on(&rows.dests, at);
+                        *prefs_at = at;
+                    }
                 }
                 Step::reply(Reply::redraw())
             }
             (_, form::Event::None) => Step::reply(Reply::none()),
             _ => Step::reply(Reply::redraw()),
         }
+    }
+
+    /// Printing Preferences closed, keeping the choices on `ok`'s sheet.
+    fn prefs_closed(&mut self, ok: Option<&Form>) -> Step {
+        if let Some(Open::Print { prefs, sheet, .. }) = &mut self.open {
+            if let Some(f) = ok {
+                prefs.ok(f);
+            }
+            *sheet = None;
+        }
+        Step::reply(Reply::redraw_all())
     }
 
     /// The preview's own keys and its page's box first, then its buttons.
@@ -585,11 +648,13 @@ impl Printing {
             listed,
             rows,
             armed,
+            prefs,
             ..
         }) = &mut self.open
         else {
             return Step::reply(Reply::none());
         };
+        let asks = prefs.changes();
         let Some(listed) = listed else {
             *armed = true;
             return handed(Reply::none());
@@ -630,7 +695,11 @@ impl Printing {
             return Step::reply(Reply::none());
         };
         self.close();
-        let (title, copies) = (self.job_title.clone(), choice.copies);
+        let title = self.job_title.clone();
+        let job = JobAsks {
+            copies: choice.copies,
+            asks,
+        };
         let creating = Arc::new(AtomicBool::new(false));
         let flag = creating.clone();
         let handle = std::thread::spawn(move || {
@@ -640,7 +709,7 @@ impl Printing {
                 &queue,
                 driverless,
                 &title,
-                copies,
+                job,
                 &flag,
             );
             match &sent {
@@ -772,6 +841,9 @@ impl Printing {
             listed,
             rows,
             armed,
+            prefs,
+            prefs_at,
+            ..
         }) = &mut self.open
         else {
             return false;
@@ -784,6 +856,8 @@ impl Printing {
         }
         let (listing, at) = Rows::of(&l.queues);
         *form = printdlg::form(Some(&listing.dests), at, l.laid.pages());
+        **prefs = prefs_on(&listing.dests, at);
+        *prefs_at = at;
         *rows = Some(listing);
         *listed = Some(l);
         if *armed && let Some((poster, _)) = &self.msgs {
@@ -931,6 +1005,17 @@ fn redraw(changed: bool) -> Action {
     }
 }
 
+/// The choices of `dests[at]` at its defaults.
+fn prefs_on(dests: &[Dest], at: usize) -> Prefs {
+    Prefs::new(dests.get(at).map(|d| d.options.clone()).unwrap_or_default())
+}
+
+/// What Print asks of the printer for one job.
+struct JobAsks {
+    copies: u32,
+    asks: Vec<(Kind, String)>,
+}
+
 /// Draw `laid`'s pages in `range` one at a time into a PDF and send it to `queue`; for a
 /// `driverless` printer, to the temporary queue cupsd makes for it first. The job's id and the
 /// pages (from 0) that printed blank.
@@ -940,7 +1025,7 @@ fn send(
     queue: &str,
     driverless: Option<cups::Driverless>,
     title: &str,
-    copies: u32,
+    job: JobAsks,
     creating: &AtomicBool,
 ) -> Result<(i32, Vec<u32>), cups::Error> {
     let (server, user) = (http::Server::find(), login_name());
@@ -960,8 +1045,9 @@ fn send(
     let job = cups::Job {
         title: title.into(),
         pdf,
-        copies,
+        copies: job.copies,
         media: laid.setup().paper().media.to_string(),
+        asks: job.asks,
     };
     cups::print(&server, &user, &queue, job).map(|id| (id, blank))
 }
@@ -1219,6 +1305,88 @@ mod tests {
         assert_eq!((choice.copies, choice.range), (1, Range::All));
     }
 
+    fn prefs(p: &Printing) -> &Prefs {
+        match &p.open {
+            Some(Open::Print { prefs, .. }) => prefs,
+            _ => panic!("Print is open"),
+        }
+    }
+
+    #[test]
+    fn preferences_last_until_another_printer_is_picked_and_cancel_drops_them() {
+        use reprisekit::controls::printprefs::{Options, SIDES, Setting};
+        let mut ctx = ctx();
+        let mut p = Printing::new("Test");
+        let doc = Doc::Text {
+            font: TextFont {
+                family: String::new(),
+                bold: false,
+                italic: false,
+                pt: 10,
+            },
+            lines: vec!["text".into()],
+        };
+        let laid = Arc::new(Laid::new(doc, p.setup.clone(), "t.txt"));
+        p.print_laid("t.txt", &ctx, {
+            let laid = laid.clone();
+            move || laid
+        });
+        let mut q = queues(&["Laser", "Office"], Some("Laser"));
+        q.list[0].options = Options {
+            sides: Setting {
+                choices: vec!["one-sided".into(), "two-sided-long-edge".into()],
+                default: Some("one-sided".into()),
+            },
+            ..Default::default()
+        };
+        let ask = p.asks;
+        p.listed(
+            ask,
+            Box::new(Listed {
+                queues: Ok(q),
+                laid,
+            }),
+        );
+        let two_sided = vec![(Kind::Sides, "two-sided-long-edge".to_string())];
+
+        click_in(&mut p, PRINT, printdlg::PREFS, &mut ctx);
+        assert_eq!(p.children()[1].id, PREFS);
+        assert_eq!(p.parent(PREFS), Some(PRINT));
+        p.dialog_mut(PREFS).expect("the sheet").set_combo(SIDES, 1);
+        click_in(&mut p, PREFS, printprefs::OK, &mut ctx);
+        assert_eq!(p.children().len(), 1, "OK closes the sheet alone");
+        assert_eq!(prefs(&p).changes(), two_sided);
+
+        click_in(&mut p, PRINT, printdlg::PREFS, &mut ctx);
+        let sheet = p.dialog_mut(PREFS).expect("the sheet");
+        assert_eq!(
+            sheet.combo_selected(SIDES),
+            Some(1),
+            "it reopens on the pick"
+        );
+        sheet.set_combo(SIDES, 0);
+        click_in(&mut p, PREFS, printprefs::CANCEL, &mut ctx);
+        assert_eq!(prefs(&p).changes(), two_sided, "Cancel keeps the last OK");
+
+        let key = |sym| {
+            Event::Key(crate::KeyInput {
+                sym,
+                utf8: None,
+                mods: Mods::default(),
+                edit: None,
+            })
+        };
+        use reprisekit::textedit::keysym::{DOWN, UP};
+        p.dialog_mut(PRINT)
+            .expect("Print")
+            .focus_id(printdlg::PRINTER);
+        p.event(PRINT, &key(DOWN), &mut ctx);
+        assert!(!prefs(&p).offered(), "Office reports no choice");
+        p.event(PRINT, &key(UP), &mut ctx);
+        assert!(prefs(&p).offered());
+        assert_eq!(prefs(&p).changes(), [], "back on Laser at its defaults");
+    }
+
     #[test]
     fn printers_closes_the_print_dialog_and_starts_the_printers_folder() {
         let mut ctx = ctx();
@@ -1229,6 +1397,9 @@ mod tests {
             listed: None,
             rows: None,
             armed: false,
+            prefs: Box::default(),
+            prefs_at: 0,
+            sheet: None,
         });
         let Step::Reply(reply) = click_in(&mut p, PRINT, printdlg::PRINTERS, &mut ctx) else {
             panic!("a reply");

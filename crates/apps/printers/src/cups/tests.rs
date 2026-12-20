@@ -179,18 +179,6 @@ fn devices_are_driverless_over_ipp() {
 }
 
 #[test]
-fn choices_read_as_words() {
-    assert_eq!(media_label("iso_a4_210x297mm"), "A4 (210 x 297 mm)");
-    assert_eq!(media_label("na_letter_8.5x11in"), "Letter (8.5 x 11 in)");
-    assert_eq!(media_label("na_index-4x6_4x6in"), "Index 4x6 (4 x 6 in)");
-    assert_eq!(media_label("custom"), "custom");
-    assert_eq!(media_label("iso_dl_110x220mm"), "DL (110 x 220 mm)");
-    assert_eq!(sides_label("two-sided-long-edge"), "Long edge (standard)");
-    assert_eq!(color_label("monochrome"), "Black and white");
-    assert_eq!(quality_label("5"), "High");
-}
-
-#[test]
 fn options_read_supported_and_default() {
     let g = group(vec![
         (
@@ -207,7 +195,7 @@ fn options_read_supported_and_default() {
         ),
         ("print-quality-default", vec![Value::Enum(4)]),
     ]);
-    let o = Options::from_group(&g);
+    let o = options_of(&g);
     assert_eq!(o.media.choices.len(), 2);
     assert_eq!(o.media.default.as_deref(), Some("iso_a4_210x297mm"));
     assert_eq!(o.quality.choices, ["3", "4"]);
@@ -605,7 +593,7 @@ fn a_default_reported_twice_reads_as_the_ppds_and_the_next_change_deletes_the_qu
         ("media-default", vec![Value::keyword("na_letter_8.5x11in")]),
         ("sides-default", vec![Value::keyword("one-sided")]),
     ]);
-    let o = Options::from_group(&g);
+    let o = options_of(&g);
     assert_eq!(o.media.default.as_deref(), Some("na_letter_8.5x11in"));
     assert_eq!(o.sides.default.as_deref(), Some("one-sided"));
     let stale = stale_in(&g);

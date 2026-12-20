@@ -160,9 +160,30 @@ printdlg-copies = Copies
 printdlg-number-of-copies = Number of &copies:
 printdlg-print = Print
 printdlg-printers = &Printers...
+printdlg-preferences = P&references...
 printdlg-bad-range = Enter pages from 1 to { $pages }, the first no later than the last.
 # most is a whole number of pages.
 printdlg-too-many = Reprise prints at most { $most } pages at a time. Pick Pages and print the document in parts.
+
+## Printing Preferences
+printprefs-title = Printing Preferences
+printprefs-about = These settings are for this document only.
+printprefs-paper-size = &Paper size:
+printprefs-two-sided = T&wo-sided:
+printprefs-color = C&olor:
+printprefs-quality = &Quality:
+printprefs-paper = { $name } ({ $w } x { $h } { $unit })
+printprefs-sides-off = Off
+printprefs-sides-long-edge = Long edge (standard)
+printprefs-sides-short-edge = Short edge (flip up)
+printprefs-color-mono = Black and white
+printprefs-color-color = Color
+printprefs-color-auto = Automatic
+printprefs-color-auto-mono = Automatic black and white
+printprefs-color-process-mono = Black and white (process)
+printprefs-quality-draft = Draft
+printprefs-quality-normal = Normal
+printprefs-quality-high = High
 
 ## Print Preview
 printpreview-title = Print Preview
