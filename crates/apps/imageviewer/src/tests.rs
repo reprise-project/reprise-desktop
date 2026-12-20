@@ -1602,6 +1602,32 @@ mod glass {
     }
 
     #[test]
+    fn a_menu_the_command_bar_opens_is_in_the_tree_with_its_rows() {
+        use reprisekit::access::accesskit::Role;
+        let dir = folder(&[("dunes.bmp", 4, 4)]);
+        let mut ctx = glass_ctx();
+        let mut v = tooled(dir.path().join("dunes.bmp"), &mut ctx);
+        let at = command_at(&v, 0, &ctx);
+        left(&mut v, at, &mut ctx);
+        let mut tree = Tree::window("Image Viewer", (640, 480));
+        v.access(MAIN, &mut tree, &ctx);
+        let rows: Vec<String> = (tree.nodes())
+            .filter(|(_, n)| n.role() == Role::MenuItem)
+            .filter_map(|(_, n)| n.label().map(str::to_owned))
+            .collect();
+        assert!(
+            rows.iter().any(|l| l.contains("Open")) && rows.iter().any(|l| l.contains("xit")),
+            "File's rows are read: {rows:?}"
+        );
+        assert!(tree.nodes().any(|(_, n)| n.role() == Role::Menu));
+        let focus = tree.get(tree.focus()).map(|n| n.role());
+        assert!(
+            matches!(focus, Some(Role::Menu | Role::MenuItem)),
+            "the open menu has the keyboard, not {focus:?}"
+        );
+    }
+
+    #[test]
     fn print_and_edit_grey_without_a_picture() {
         let mut v = Viewer::new(None);
         v.sync_menus();
