@@ -106,6 +106,8 @@ pub struct Drawn {
     /// Shared with the jobs composing Alt+Tab's desktop still.
     pictures: Vec<Arc<Canvas>>,
     drawing: Vec<(u32, u32)>,
+    /// Sizes drawn and let go once their outputs showed them; [`Drawn::redraw`] brings one back.
+    released: Vec<(u32, u32)>,
 }
 
 impl Drawn {
@@ -115,9 +117,10 @@ impl Drawn {
         self.pictures
             .retain(|p| sizes.contains(&(p.width, p.height)));
         self.drawing.retain(|s| sizes.contains(s));
+        self.released.retain(|s| sizes.contains(s));
         let mut new = Vec::new();
         for &s in sizes {
-            if self.get(s).is_none() && !self.drawing.contains(&s) {
+            if !self.has(s) && !self.drawing.contains(&s) {
                 self.drawing.push(s);
                 new.push(s);
             }
@@ -142,6 +145,46 @@ impl Drawn {
 
     pub fn any(&self) -> Option<&Arc<Canvas>> {
         self.pictures.first()
+    }
+
+    /// Whether `size` was drawn, held or let go.
+    pub fn has(&self, size: (u32, u32)) -> bool {
+        self.get(size).is_some() || self.released.contains(&size)
+    }
+
+    /// Whether any size was drawn, held or let go.
+    pub fn drew_any(&self) -> bool {
+        !self.pictures.is_empty() || !self.released.is_empty()
+    }
+
+    /// Let go of every picture, keeping its size as drawn; the bytes let go.
+    pub fn release(&mut self) -> usize {
+        let mut bytes = 0;
+        for p in self.pictures.drain(..) {
+            bytes += p.pixels.len() * 4;
+            self.released.push((p.width, p.height));
+        }
+        bytes
+    }
+
+    /// Whether a size is being drawn.
+    pub fn busy(&self) -> bool {
+        !self.drawing.is_empty()
+    }
+
+    /// Whether any picture was let go.
+    pub fn any_released(&self) -> bool {
+        !self.released.is_empty()
+    }
+
+    /// Draw `size` again when it was let go; false when it is held, being drawn or not wanted.
+    pub fn redraw(&mut self, size: (u32, u32)) -> bool {
+        let Some(i) = self.released.iter().position(|&s| s == size) else {
+            return false;
+        };
+        self.released.swap_remove(i);
+        self.drawing.push(size);
+        true
     }
 
     /// No size counts as being drawn any more: the drawings under way were for a wallpaper since
@@ -717,6 +760,27 @@ mod tests {
         assert!(d.get((8, 8)).is_none());
         assert!(d.land(Canvas::new(16, 9)));
         assert!(d.want(&[(16, 9)]).is_empty());
+    }
+
+    #[test]
+    fn a_released_size_counts_as_drawn_until_redrawn() {
+        let mut d = Drawn::default();
+        let s = (16, 9);
+        draw_wanted(&mut d, &[s]);
+        d.release();
+        assert!(d.get(s).is_none(), "its pixels are let go");
+        assert!(d.has(s) && d.drew_any(), "the size still counts as drawn");
+        assert!(
+            d.want(&[s]).is_empty(),
+            "a refit does not draw it again by itself"
+        );
+        assert!(d.redraw(s), "a fit that needs its pixels draws it again");
+        assert!(!d.redraw(s), "once");
+        assert!(d.land(Canvas::new(16, 9)));
+        assert!(d.get(s).is_some());
+        d.release();
+        d.want(&[(8, 8)]);
+        assert!(!d.has(s), "a size no output shows any more is forgotten");
     }
 
     fn written(name: &str, format: image::ImageFormat) -> std::path::PathBuf {
