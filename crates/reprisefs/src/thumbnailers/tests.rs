@@ -801,3 +801,111 @@ fn the_jails_scope_is_described_by_its_program_alone() {
         "{args:?}"
     );
 }
+
+/// A scratch folder of a process that is not running (past the kernel's highest pid), with a file
+/// in it.
+fn dead_scratch(parent: &Path, n: u32) -> PathBuf {
+    let dir = parent.join(format!("{SCRATCH_PREFIX}{}-{n}", u32::MAX - 1));
+    std::fs::create_dir(&dir).unwrap();
+    std::fs::write(dir.join("batch.sh"), b"x").unwrap();
+    dir
+}
+
+/// The user who owns what the test makes.
+fn me(dir: &Path) -> u32 {
+    std::os::unix::fs::MetadataExt::uid(&std::fs::metadata(dir).unwrap())
+}
+
+#[test]
+fn only_an_exact_scratch_folder_name_has_a_pid() {
+    assert_eq!(scratch_pid("reprise-thumbnailer-41-7"), Some(41));
+    for other in [
+        "reprise-thumbnailer-0.lock",
+        "reprise-thumbnailer-41",
+        "reprise-thumbnailer-41-",
+        "reprise-thumbnailer--7",
+        "reprise-thumbnailer-41-7.lock",
+        "reprise-thumbnailer-41-7-1",
+        "reprise-thumbnailer-+41-7",
+        "reprise-thumbnailer-041-7",
+        "reprise-thumbnailer-41-07",
+        "reprise-thumbnailer-99999999999-7",
+        "reprise-preview-41-7",
+        "my-reprise-thumbnailer-41-7",
+    ] {
+        assert_eq!(scratch_pid(other), None, "{other}");
+    }
+}
+
+#[test]
+fn the_sweep_takes_only_folders_of_this_user_whose_process_is_gone() {
+    let dir = tempfile::tempdir().unwrap();
+    let at = |name: String| dir.path().join(name);
+    let dead = [dead_scratch(dir.path(), 0), dead_scratch(dir.path(), 1)];
+    let live = [
+        at(format!("{SCRATCH_PREFIX}{}-0", std::process::id())),
+        at(format!("{SCRATCH_PREFIX}1-0")),
+        at(format!("{SCRATCH_PREFIX}{}-0.old", u32::MAX - 1)),
+    ];
+    for d in &live {
+        std::fs::create_dir(d).unwrap();
+    }
+    let file = at(format!("{SCRATCH_PREFIX}{}-9", u32::MAX - 1));
+    std::fs::write(&file, b"x").unwrap();
+
+    sweep(dir.path(), me(dir.path()) + 1);
+    assert!(dead.iter().all(|d| d.join("batch.sh").exists()));
+
+    sweep(dir.path(), me(dir.path()));
+    assert!(dead.iter().all(|d| !d.exists()));
+    assert!(live.iter().all(|d| d.exists()) && file.exists());
+}
+
+#[test]
+fn the_sweep_removes_folders_a_run_closed_to_its_owner() {
+    let dir = tempfile::tempdir().unwrap();
+    let dead = dead_scratch(dir.path(), 0);
+    let inner = dead.join("a/b");
+    std::fs::create_dir_all(&inner).unwrap();
+    std::fs::write(inner.join("f"), b"x").unwrap();
+    for closed in [&inner, &dead.join("a"), &dead] {
+        std::fs::set_permissions(closed, std::fs::Permissions::from_mode(0o000)).unwrap();
+    }
+    sweep(dir.path(), me(dir.path()));
+    assert!(!dead.exists());
+}
+
+#[test]
+fn a_removal_never_follows_a_link_even_one_swapped_in_for_an_open_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    let outside = dir.path().join("outside");
+    std::fs::create_dir(&outside).unwrap();
+    std::fs::write(outside.join("keep"), b"x").unwrap();
+    std::fs::set_permissions(&outside, std::fs::Permissions::from_mode(0o750)).unwrap();
+    let link = |at: &Path| std::os::unix::fs::symlink(&outside, at).unwrap();
+    let untouched = || {
+        let mode = std::fs::metadata(&outside).unwrap().permissions().mode();
+        outside.join("keep").exists() && mode & 0o777 == 0o750
+    };
+
+    let named = dir
+        .path()
+        .join(format!("{SCRATCH_PREFIX}{}-0", u32::MAX - 1));
+    link(&named);
+    let holds = dead_scratch(dir.path(), 1);
+    link(&holds.join("inside"));
+    sweep(dir.path(), me(dir.path()));
+    assert!(untouched() && named.is_symlink() && !holds.exists());
+
+    let swapped = dead_scratch(dir.path(), 2);
+    let open = open_folder(at::cwd(), &swapped).unwrap();
+    let moved = dir.path().join("moved");
+    std::fs::rename(&swapped, &moved).unwrap();
+    link(&swapped);
+    remove(&swapped, &open);
+    assert!(untouched() && swapped.is_symlink());
+    assert!(
+        !moved.join("batch.sh").exists(),
+        "the open folder is emptied"
+    );
+}

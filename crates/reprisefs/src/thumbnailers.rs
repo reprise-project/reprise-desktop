@@ -2,9 +2,11 @@
 //! a [`Jail`], its process group killed past [`DEADLINE`].
 
 use crate::flock::Locked;
+use crate::ops::at;
 use reprisexdg::under_home;
 use reprisexdg::worker::{WAIT, Worker};
 use std::ffi::OsString;
+use std::os::fd::{AsFd, AsRawFd, BorrowedFd, OwnedFd};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
 use std::os::unix::process::CommandExt;
@@ -877,15 +879,33 @@ fn fail(what: &str, e: impl std::fmt::Display) -> RunError {
     RunError::Failed(format!("{what}: {e}"))
 }
 
+const SCRATCH_PREFIX: &str = "reprise-thumbnailer-";
+
+/// The most folders one [`sweep`] removes.
+const SWEEP_MAX: usize = 256;
+
+/// How many folders deep [`empty`] goes: each level holds an open folder.
+const EMPTY_DEPTH: usize = 128;
+
 /// A private folder for one run, removed with what the thumbnailer left in it.
 struct Scratch(PathBuf);
 
 impl Scratch {
+    /// The first one a process makes also starts a [`sweep`] of `parent` on a thread.
     fn new(parent: &Path) -> std::io::Result<Scratch> {
         use std::sync::atomic::AtomicU64;
         static SEQ: AtomicU64 = AtomicU64::new(0);
+        static SWEEP: std::sync::Once = std::sync::Once::new();
+        SWEEP.call_once(|| {
+            let parent = parent.to_path_buf();
+            // SAFETY: geteuid has no preconditions and cannot fail.
+            let me = unsafe { libc::geteuid() };
+            let _ = std::thread::Builder::new()
+                .name("thumbnailer-sweep".into())
+                .spawn(move || sweep(&parent, me));
+        });
         let n = SEQ.fetch_add(1, Ordering::Relaxed);
-        let dir = parent.join(format!("reprise-thumbnailer-{}-{n}", std::process::id()));
+        let dir = parent.join(format!("{SCRATCH_PREFIX}{}-{n}", std::process::id()));
         std::fs::DirBuilder::new().mode(0o700).create(&dir)?;
         Ok(Scratch(dir))
     }
@@ -893,20 +913,72 @@ impl Scratch {
 
 impl Drop for Scratch {
     fn drop(&mut self) {
-        if std::fs::remove_dir_all(&self.0).is_err() {
-            // A jailed run may have taken its own write or search bit off a folder.
-            open_up(&self.0);
-            let _ = std::fs::remove_dir_all(&self.0);
+        if let Ok(dir) = open_folder(at::cwd(), &self.0) {
+            remove(&self.0, &dir);
         }
     }
 }
 
-/// Gives the owner read, write and search on `dir` and every folder below it, links not followed.
-fn open_up(dir: &Path) {
-    let _ = std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700));
-    for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
-        if entry.file_type().is_ok_and(|t| t.is_dir()) {
-            open_up(&entry.path());
+/// The process that made the scratch folder `name`; None for any other name.
+fn scratch_pid(name: &str) -> Option<u32> {
+    let (pid, n) = name.strip_prefix(SCRATCH_PREFIX)?.split_once('-')?;
+    let (pid, n) = (pid.parse::<u32>().ok()?, n.parse::<u64>().ok()?);
+    // `parse` also takes a leading `+` or zero, which no scratch folder's name has.
+    (name == format!("{SCRATCH_PREFIX}{pid}-{n}")).then_some(pid)
+}
+
+/// Removes the scratch folders in `parent` that belong to the user `owner` and whose process no
+/// longer runs. A folder whose pid another process has taken since stays.
+fn sweep(parent: &Path, owner: u32) {
+    let left = std::fs::read_dir(parent)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| {
+            (e.file_name().to_str().and_then(scratch_pid)).is_some_and(|pid| {
+                pid != std::process::id() && !Path::new(&format!("/proc/{pid}")).exists()
+            })
+        });
+    for path in left.map(|e| e.path()).take(SWEEP_MAX) {
+        let Ok(dir) = open_folder(at::cwd(), &path) else {
+            continue;
+        };
+        if at::stat_fd(dir.as_fd()).is_ok_and(|st| st.st_uid == owner) {
+            remove(&path, &dir);
+        }
+    }
+}
+
+/// Opens the folder `path` from `at`, never through a link and whatever its permissions.
+fn open_folder(at: BorrowedFd, path: &Path) -> std::io::Result<OwnedFd> {
+    let flags = libc::O_PATH | libc::O_DIRECTORY | libc::O_NOFOLLOW;
+    at::open_at(at, &at::c_path(path)?, flags)
+}
+
+/// Empties the open folder `dir`, then removes `path`, its name. A name that has come to mean
+/// something else keeps it: only an empty folder goes, and a link is not one.
+fn remove(path: &Path, dir: &OwnedFd) {
+    empty(dir, EMPTY_DEPTH);
+    let _ = std::fs::remove_dir(path);
+}
+
+/// Removes what the open folder `dir` holds. A jailed run may have taken its own read, write or
+/// search bit off a folder, so each one gets them back first.
+fn empty(dir: &OwnedFd, depth: usize) {
+    // An `O_PATH` fd takes no fchmod; its /proc link leads to the open folder itself.
+    let open = PathBuf::from(format!("/proc/self/fd/{}", dir.as_raw_fd()));
+    let _ = std::fs::set_permissions(&open, std::fs::Permissions::from_mode(0o700));
+    for entry in std::fs::read_dir(&open).into_iter().flatten().flatten() {
+        let name = entry.file_name();
+        let Ok(c_name) = at::c_name(&name) else {
+            continue;
+        };
+        if crate::ops::unlink_at(dir.as_fd(), &c_name, 0).is_ok() || depth == 0 {
+            continue;
+        }
+        if let Ok(inner) = open_folder(dir.as_fd(), Path::new(&name)) {
+            empty(&inner, depth - 1);
+            let _ = crate::ops::unlink_at(dir.as_fd(), &c_name, libc::AT_REMOVEDIR);
         }
     }
 }
