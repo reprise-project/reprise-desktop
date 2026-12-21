@@ -461,7 +461,11 @@ pub fn draw_only(
                 task,
             } => {
                 let r = match it.shield {
-                    true => shield_before(c, r, *enabled, s),
+                    // The text stays on the line an unshielded link's takes.
+                    true => Rect {
+                        height: grow.rect(it.rect).height * s,
+                        ..shield_before(c, r, *enabled, s)
+                    },
                     false => r,
                 };
                 let r = at_ink(r);
