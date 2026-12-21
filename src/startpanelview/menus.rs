@@ -461,7 +461,7 @@ impl State {
                 };
                 let dir = view.dir.clone();
                 let taken = view.entries.iter().map(|e| e.name.clone()).collect();
-                let app = move || Some(vec![(DragSource::App { entry, file }, None, None)]);
+                let app = vec![(DragSource::App { entry, file }, None, None)];
                 self.write_launchers(dir, DropOp::Copy, app, taken);
             }
             StartRow::Properties(a) => {

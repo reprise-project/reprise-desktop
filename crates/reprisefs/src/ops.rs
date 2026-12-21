@@ -39,7 +39,9 @@ pub(crate) use put::{
     merge_restoring, put_in_until, refuse_stuck_move, remove_moved, rename2, sync_landed,
     unsupported,
 };
-pub use put::{PutError, into_own_tree, put_in, put_in_with, same_device, same_folder};
+pub use put::{
+    PutError, into_own_tree, put_in, put_in_with, put_program_in, same_device, same_folder,
+};
 
 use reprisekit::tr;
 use std::ffi::{OsStr, OsString};

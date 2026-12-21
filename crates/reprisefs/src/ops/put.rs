@@ -2158,6 +2158,31 @@ pub fn put_in_with(
     .map_err(|u| u.error)
 }
 
+/// Program file `src` written into `dir` as a launcher ([`crate::apps::write_launcher`]) under
+/// its file name, numbered past a taken one, and named `name` when given
+/// ([`crate::apps::with_name`]). Returns the file name it landed under.
+pub fn put_program_in(src: &Path, dir: &Path, name: Option<&str>) -> Result<OsString, PutError> {
+    let file_name = (src.file_name())
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "no file name"))?;
+    Ok(write_program(src, dir, file_name, name)?)
+}
+
+fn write_program(
+    src: &Path,
+    dir: &Path,
+    file_name: &OsStr,
+    name: Option<&str>,
+) -> io::Result<OsString> {
+    let text = crate::apps::read_desktop_file(src)?;
+    let text = match name {
+        Some(name) => crate::apps::with_name(&text, name),
+        None => text,
+    };
+    at_free_name(dir, file_name, false, |dest| {
+        crate::apps::write_launcher(dest, &text)
+    })
+}
+
 /// Where [`put_in_until`] put an item.
 #[derive(Debug)]
 pub(crate) struct Landing {
@@ -2311,11 +2336,8 @@ pub(crate) fn put_in_until(
                 return Ok(landing(swap, name).leaving(left));
             }
             if is_app {
-                let text = crate::apps::read_desktop_file(src)?;
                 go_on(stop)?;
-                let name = at_free_name(dir, &name, false, |dest| {
-                    crate::apps::write_launcher(dest, &text)
-                })?;
+                let name = write_program(src, dir, &name, None)?;
                 return Ok(Landing::new((name, false)));
             }
             let (dest, left) = copy_numbered(src, dir, &name, stop)?;
