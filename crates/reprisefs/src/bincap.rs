@@ -745,13 +745,18 @@ pub enum Fate {
     InBin,
 }
 
-/// What a Delete's box says ahead of its question about items that cannot go to a Recycle Bin.
+/// What a Delete's box says ahead of its question about the items it erases.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BinLack {
     /// Nothing: every item is recycled, or every one is erased as asked or as its drive is set.
     None,
-    /// This many items cannot go to a Recycle Bin and are erased; the others are recycled.
-    Some(usize),
+    /// `kept` items are recycled and the rest erased: `lacking` because they cannot go to a
+    /// Recycle Bin, `in_bin` because they are already in one.
+    Some {
+        lacking: usize,
+        in_bin: usize,
+        kept: usize,
+    },
     /// Every item is erased, and at least one has no Recycle Bin.
     All,
 }
@@ -790,14 +795,21 @@ pub fn delete_mode(confirm: bool, fates: &[Fate], shift: bool) -> DeleteMode {
         };
     }
     let erase: Vec<bool> = fates.iter().map(|f| *f != Fate::Recycle).collect();
-    let erased = erase.iter().filter(|e| **e).count();
+    let kept = erase.iter().filter(|e| !**e).count();
     let lacking = fates.contains(&Fate::NoBin);
     let in_bin = fates.contains(&Fate::InBin);
-    let no_bin = match erased {
+    let no_bin = match kept {
+        k if k == fates.len() => BinLack::None,
+        0 if lacking => BinLack::All,
         0 => BinLack::None,
-        n if n < fates.len() => BinLack::Some(n),
-        _ if lacking => BinLack::All,
-        _ => BinLack::None,
+        kept => {
+            let in_bin = fates.iter().filter(|f| **f == Fate::InBin).count();
+            BinLack::Some {
+                lacking: fates.len() - kept - in_bin,
+                in_bin,
+                kept,
+            }
+        }
     };
     DeleteMode {
         erase,
@@ -866,7 +878,7 @@ fn delete_question(kind: ConfirmKind, name: &str, count: usize, wording: Wording
 /// The caption and question of a delete prompt over `count` items of
 /// `kind`, `name` being the lone item's. `erase` removes rather than
 /// recycles; unless some items still go to a Recycle Bin the question says
-/// "permanently". `no_bin` leads with which items cannot go to a Recycle Bin.
+/// "permanently". `no_bin` leads with which items are erased and why.
 pub fn delete_prompt(
     kind: ConfirmKind,
     name: &str,
@@ -877,7 +889,7 @@ pub fn delete_prompt(
     let wording = match (erase, no_bin) {
         (_, BinLack::All) => Wording::ForGood,
         (false, _) => Wording::Recycle,
-        (true, BinLack::Some(_)) => Wording::Remove,
+        (true, BinLack::Some { .. }) => Wording::Remove,
         (true, BinLack::None) => Wording::ForGood,
     };
     let (title, question) = (
@@ -886,11 +898,27 @@ pub fn delete_prompt(
     );
     let lead = match (no_bin, kind) {
         (BinLack::None, _) => return (title, question),
-        (BinLack::Some(erased), _) => tr!(
-            "delete-no-bin-some",
-            erased = erased,
-            kept = count.saturating_sub(erased)
-        ),
+        (
+            BinLack::Some {
+                lacking,
+                in_bin,
+                kept,
+            },
+            _,
+        ) => {
+            let lacking = (lacking > 0).then(|| tr!("delete-no-bin-some", erased = lacking));
+            let in_bin = (in_bin > 0).then(|| tr!("delete-in-bin-some", erased = in_bin));
+            let kept = tr!("delete-kept-some", kept = kept);
+            (lacking.into_iter().chain(in_bin))
+                .rev()
+                .fold(kept, |then, first| {
+                    tr!(
+                        "delete-lead-join",
+                        first = first.as_str(),
+                        then = then.as_str()
+                    )
+                })
+        }
         (BinLack::All, ConfirmKind::File | ConfirmKind::Folder) => tr!("delete-no-bin-one"),
         (BinLack::All, ConfirmKind::Multiple) => tr!("delete-no-bin-all"),
     };
@@ -1252,6 +1280,11 @@ mod tests {
     fn the_delete_prompts_read_as_expected() {
         use ConfirmKind::*;
         let p = |kind, name, count, erase, no_bin| delete_prompt(kind, name, count, erase, no_bin);
+        let some = |lacking, in_bin, kept| BinLack::Some {
+            lacking,
+            in_bin,
+            kept,
+        };
         let same = |(title, text): (String, String), want: (&str, &str)| {
             assert_eq!((title.as_str(), text.as_str()), want);
         };
@@ -1324,7 +1357,7 @@ mod tests {
             ),
         );
         same(
-            p(Multiple, "", 3, true, BinLack::Some(1)),
+            p(Multiple, "", 3, true, some(1, 0, 2)),
             (
                 "Confirm Multiple File Delete",
                 "1 of these items cannot go to the Recycle Bin and will be deleted permanently. \
@@ -1333,7 +1366,26 @@ mod tests {
             ),
         );
         same(
-            p(Multiple, "", 1235, true, BinLack::Some(1234)),
+            p(Multiple, "", 2, true, some(0, 1, 1)),
+            (
+                "Confirm Multiple File Delete",
+                "1 of these items is already in the Recycle Bin and will be deleted permanently. \
+                 The other one goes to the Recycle Bin. Are you sure you want to delete these 2 \
+                 items?",
+            ),
+        );
+        same(
+            p(Multiple, "", 4, true, some(1, 1, 2)),
+            (
+                "Confirm Multiple File Delete",
+                "1 of these items cannot go to the Recycle Bin and will be deleted permanently. \
+                 1 of these items is already in the Recycle Bin and will be deleted permanently. \
+                 The other 2 go to the Recycle Bin. Are you sure you want to delete these 4 \
+                 items?",
+            ),
+        );
+        same(
+            p(Multiple, "", 1235, true, some(1234, 0, 1)),
             (
                 "Confirm Multiple File Delete",
                 "1234 of these items cannot go to the Recycle Bin and will be deleted \
@@ -1372,14 +1424,28 @@ mod tests {
             m(&[true], false, BinLack::None),
             "a drive set to remove immediately erases without the lead"
         );
+        let some = |lacking, in_bin, kept| BinLack::Some {
+            lacking,
+            in_bin,
+            kept,
+        };
         assert_eq!(
             delete_mode(false, &[Recycle, RemoveImmediately], false),
-            m(&[false, true], false, BinLack::Some(1)),
+            m(&[false, true], false, some(1, 0, 1)),
         );
         assert_eq!(
             delete_mode(false, &[Recycle, NoBin, Recycle], false),
-            m(&[false, true, false], true, BinLack::Some(1)),
+            m(&[false, true, false], true, some(1, 0, 2)),
             "an erase the settings did not choose asks even with the prompt off"
+        );
+        assert_eq!(
+            delete_mode(false, &[Recycle, Recycle, InBin, NoBin], false),
+            m(&[false, false, true, true], true, some(1, 1, 2)),
+            "an item already in a bin is counted apart from one that cannot go to one"
+        );
+        assert_eq!(
+            delete_mode(false, &[Recycle, InBin], false),
+            m(&[false, true], true, some(0, 1, 1)),
         );
         assert_eq!(
             delete_mode(false, &[NoBin, RemoveImmediately], false),
