@@ -41,6 +41,9 @@ pub struct Item {
     /// A push button drawn as the look's round Back button, its label only its name: Alt+Left and
     /// Backspace outside an edit field press it, and a scrolling form leaves it where it was laid.
     pub nav_back: bool,
+    /// A push button with the administrator shield before its label, for an action that asks for
+    /// an administrator ([`Item::shielded`]).
+    pub shield: bool,
     /// The label whose text a reader hears as this control's value ([`Item::valued_by`]).
     pub value: Option<&'static str>,
     /// The whole text of a label its host cut short ([`Item::tip`]).
@@ -83,6 +86,7 @@ impl Item {
             live: false,
             calc_key: None,
             nav_back: false,
+            shield: false,
             value: None,
             tip: None,
             tops: None,
@@ -162,6 +166,14 @@ impl Item {
     pub fn on_window(self) -> Item {
         Item {
             on_window: true,
+            ..self
+        }
+    }
+
+    /// A push button with the administrator shield before its label.
+    pub fn shielded(self) -> Item {
+        Item {
+            shield: true,
             ..self
         }
     }

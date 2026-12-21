@@ -192,6 +192,36 @@ fn the_login_manager_page_reads_the_machine_settings() {
 }
 
 #[test]
+fn apply_on_the_login_page_carries_the_shield_only_for_a_standard_account() {
+    let shielded = |a: &SettingsApp, p: Page| {
+        let apply = a.sheet.pages[p.index()].item(propsheet::APPLY);
+        apply.expect("Apply").shield
+    };
+    let dir = tmp("shield");
+    std::fs::write(dir.join("login.toml"), "[login]\nshow_users = true\n").unwrap();
+    let mut a = app(&dir);
+    assert!(!shielded(&a, Page::LoginManager), "no shield until asked");
+    a.shield_login_apply(false);
+    open_login(&mut a);
+    a.sheet.pages[Page::LoginManager.index()].set_check("login_show_users", false);
+    changed(&mut a, Page::LoginManager, "login_show_users");
+    assert!(a.dirty() && lit(login(&a), propsheet::APPLY));
+    assert!(
+        shielded(&a, Page::LoginManager),
+        "a Standard account's Apply"
+    );
+    assert!(
+        !shielded(&a, Page::Appearance),
+        "only the Login Manager page's"
+    );
+    a.shield_login_apply(true);
+    assert!(
+        !shielded(&a, Page::LoginManager),
+        "an administrator's Apply"
+    );
+}
+
+#[test]
 fn show_users_greys_unticked_with_the_classic_login_screen_and_keeps_its_value() {
     for saved in [true, false] {
         let dir = tmp(&format!("classic-users-{saved}"));

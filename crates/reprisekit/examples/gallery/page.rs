@@ -469,6 +469,7 @@ fn page_dialogs(mut c: Canvas, theme: &Theme, text: &TextRenderer, mono: &TextRe
         Item::radio("here", 370, 200, "&This folder only", "scope"),
         Item::radio("deep", 370, 223, "&Subfolders too", "scope").checked(true),
         Item::radio("none", 370, 246, "&Nowhere (disabled)", "scope").enabled(false),
+        Item::button("save", Rect::new(715, 455, 75, 23), "Sa&ve", true, false).shielded(),
         Item::new(
             "apply",
             Rect::new(800, 455, 75, 23),

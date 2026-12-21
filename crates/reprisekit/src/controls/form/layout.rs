@@ -1,4 +1,4 @@
-use crate::classic::widgets::LINE_H;
+use crate::classic::widgets::{LINE_H, SHIELD_LEAD};
 use crate::controls::combo;
 use crate::controls::fit;
 use crate::controls::iconlist;
@@ -316,7 +316,9 @@ impl Form {
                     | Control::TrackBar(_)
                     | Control::Memo(_) => fit::Kind::Stretch { need: 0 },
                     Control::Button { label, .. } if !it.nav_back => fit::Kind::Button {
-                        need: measure(label) + 2 * fit::BUTTON_PAD,
+                        need: measure(label)
+                            + 2 * fit::BUTTON_PAD
+                            + i32::from(it.shield) * SHIELD_LEAD,
                     },
                     Control::Group { .. } => fit::Kind::Group,
                     Control::GroupTitle(_)

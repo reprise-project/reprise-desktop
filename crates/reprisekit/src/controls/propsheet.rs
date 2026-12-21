@@ -430,10 +430,10 @@ impl PropSheet {
         page
     }
 
-    /// Replace page `i` with `page`, built in client coordinates: it gains the
-    /// sheet's buttons, Apply as it stood on the page it replaces, and the field a paste was
-    /// asked in there. The focus is `page`'s own, none while the strip or the search field holds
-    /// the keyboard.
+    /// Replace page `i` with `page`, built in client coordinates: it gains the sheet's buttons,
+    /// Apply lit and shielded as it stood on the page it replaces, and the field a paste was asked
+    /// in there. The focus is `page`'s own, none while the strip or the search field holds the
+    /// keyboard.
     pub fn set_page(&mut self, i: usize, page: Form) {
         let Some(old) = self.pages.get(i) else {
             return;
@@ -445,7 +445,9 @@ impl PropSheet {
             )
         };
         let (apply, restore) = (lit(APPLY), old.item(RESTORE).map(|_| lit(RESTORE)));
+        let shield = old.item(APPLY).is_some_and(|it| it.shield);
         let mut page = self.dress(page, apply);
+        page.set_shield(APPLY, shield);
         page.carry_paste(old);
         self.pages[i] = page;
         if let Some(on) = restore {

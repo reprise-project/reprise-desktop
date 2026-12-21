@@ -1513,6 +1513,9 @@ polkit-timed-out = The password prompt was open too long, so nothing was changed
 polkit-not-allowed = You are not allowed to make this change.
 thunderbolt-device = Thunderbolt device
 
+## What a reader adds to a push button with the administrator shield
+shield-button-description = Needs an administrator's password
+
 ## addfinger
 addfinger-title = Add a Fingerprint
 addfinger-pick = Pick the finger to add. The fingers you've already added are greyed.

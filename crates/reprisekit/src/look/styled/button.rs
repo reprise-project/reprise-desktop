@@ -6,7 +6,7 @@
 //! first that holds: the pointer outranks the default and focus rings
 //! only while it is on the button.
 
-use crate::classic::widgets::{RingInk, draw_focus_ring_screen, draw_label};
+use crate::classic::widgets::{RingInk, draw_button_label, draw_focus_ring_screen, draw_label};
 use crate::look::Paint;
 use crate::pointer::Interaction;
 use crate::raster::{Canvas, Rect};
@@ -20,6 +20,7 @@ const CONTRAST_DEFAULT_FOCUS_INSET: i32 = 4;
 /// Relative luminance above which a label is light, the face under it dark: mid-grey's.
 const LIGHT_INK: f64 = 0.18;
 
+/// The push button, the administrator shield before its label while `shield`.
 #[expect(clippy::too_many_arguments)]
 pub fn draw_button(
     st: &Style,
@@ -28,25 +29,16 @@ pub fn draw_button(
     p: &Paint,
     r: Rect,
     label: &str,
+    shield: bool,
     default: bool,
     ptr: Interaction,
     enabled: bool,
     focus: bool,
     px: u32,
 ) -> bool {
-    draw_part_button(
-        st,
-        Part::PushButton,
-        c,
-        text,
-        p,
-        r,
-        label,
-        default,
-        ptr,
-        enabled,
-        focus,
-        px,
+    let part = Part::PushButton;
+    draw_part_button_with_shield(
+        st, part, c, text, p, r, label, shield, default, ptr, enabled, focus, px,
     )
 }
 
@@ -62,6 +54,27 @@ pub fn draw_part_button(
     p: &Paint,
     r: Rect,
     label: &str,
+    default: bool,
+    ptr: Interaction,
+    enabled: bool,
+    focus: bool,
+    px: u32,
+) -> bool {
+    draw_part_button_with_shield(
+        st, part, c, text, p, r, label, false, default, ptr, enabled, focus, px,
+    )
+}
+
+#[expect(clippy::too_many_arguments)]
+fn draw_part_button_with_shield(
+    st: &Style,
+    part: Part,
+    c: &mut Canvas,
+    text: &TextRenderer,
+    p: &Paint,
+    r: Rect,
+    label: &str,
+    shield: bool,
     default: bool,
     ptr: Interaction,
     enabled: bool,
@@ -98,7 +111,11 @@ pub fn draw_part_button(
             .unwrap_or(p.cs.gray_text)
     };
     let content = st.content_rect(part, r, p.s);
-    draw_label(c, text, content, label, false, ink, Align::Center, px, p.s);
+    if shield {
+        draw_button_label(c, text, p, content, label, Some(ink), true, enabled, px);
+    } else {
+        draw_label(c, text, content, label, false, ink, Align::Center, px, p.s);
+    }
     let inset = match st.high_contrast && state == State::Default && part == Part::PushButton {
         true => CONTRAST_DEFAULT_FOCUS_INSET,
         false => FOCUS_INSET,

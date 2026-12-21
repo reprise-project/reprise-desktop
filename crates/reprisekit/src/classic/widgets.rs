@@ -216,6 +216,27 @@ pub fn draw_button(
     focus: bool,
     px: u32,
 ) {
+    draw_button_with_shield(
+        c, text, p, r, label, false, default, pushed, enabled, focus, px,
+    );
+}
+
+/// [`draw_button`], the administrator shield before the label while `shield`
+/// ([`draw_button_label`]).
+#[expect(clippy::too_many_arguments)]
+pub fn draw_button_with_shield(
+    c: &mut Canvas,
+    text: &TextRenderer,
+    p: &Paint,
+    r: Rect,
+    label: &str,
+    shield: bool,
+    default: bool,
+    pushed: bool,
+    enabled: bool,
+    focus: bool,
+    px: u32,
+) {
     let Paint { cs, s, .. } = *p;
     c.fill_rect(r, cs.button_face);
     let face = if default {
@@ -238,21 +259,8 @@ pub fn draw_button(
         c.edge_t(face, EdgeStyle::ButtonRaised, cs, s);
         face
     };
-    if enabled {
-        draw_label(
-            c,
-            text,
-            content,
-            label,
-            false,
-            cs.button_text,
-            Align::Center,
-            px,
-            s,
-        );
-    } else {
-        draw_disabled_label(c, text, p, content, label, Align::Center, px);
-    }
+    let ink = enabled.then_some(cs.button_text);
+    draw_button_label(c, text, p, content, label, ink, shield, enabled, px);
     if focus && enabled {
         draw_focus_ring_screen(
             c,
@@ -261,6 +269,48 @@ pub fn draw_button(
             cs.button_text,
             (-(r.x / s), -(r.y / s)),
         );
+    }
+}
+
+/// The design px the administrator shield and its gap take before a push button's label.
+pub const SHIELD_LEAD: i32 = crate::art::shield::W + 4;
+
+/// A push button's label centred in `content`, inked in `ink`, etched for None. With `shield`, the
+/// administrator shield ([`crate::art::shield`]) goes before it, grey unless `enabled`, and the two
+/// are centred together.
+#[expect(clippy::too_many_arguments)]
+pub fn draw_button_label(
+    c: &mut Canvas,
+    text: &TextRenderer,
+    p: &Paint,
+    content: Rect,
+    label: &str,
+    ink: Option<Color>,
+    shield: bool,
+    enabled: bool,
+    px: u32,
+) {
+    let s = p.s;
+    let mut at = content;
+    let mut align = Align::Center;
+    if shield {
+        use crate::art::shield;
+        let lead = SHIELD_LEAD * s;
+        let (plain, _) = crate::text::split_mnemonic(label);
+        let x = Align::Center.pen(content, lead + text.measure(&plain, false, px));
+        let y = content.y + (content.height - shield::H * s) / 2;
+        c.blit_over(x, y, &shield::draw(enabled, s));
+        at = Rect::new(
+            x + lead,
+            content.y,
+            content.right() - x - lead,
+            content.height,
+        );
+        align = Align::Left;
+    }
+    match ink {
+        Some(ink) => draw_label(c, text, at, label, false, ink, align, px, s),
+        None => draw_disabled_label(c, text, p, at, label, align, px),
     }
 }
 
