@@ -59,6 +59,8 @@ pub(crate) struct Subject {
     /// An X11 window that drops its frame and gives its own position, as a splash screen does:
     /// [`crate::xwayland::own_place`].
     pub own_place: bool,
+    /// The size an X11 window's program gave as the user's: [`State::x11_user_size`].
+    pub user_size: Option<(i32, i32)>,
     /// See [`Window::client_shadow`]: a placement names the frame it shows.
     pub shadow: crate::raster::Insets,
 }
@@ -165,6 +167,7 @@ impl State {
                 .x11()
                 .map(|x| (x.geometry().size.w, x.geometry().size.h)),
             own_place: win.x11().is_some_and(crate::xwayland::own_place),
+            user_size: win.x11().and_then(|x| self.x11_user_size(x)),
             shadow: win.client_shadow,
         };
         self.plan_for(&subject, Some(w), restored)
@@ -193,7 +196,10 @@ impl State {
             && !fixed
             && let Some(m) = self.wm.kept.get(&self.output_set(), &s.key)
         {
-            let m = &m.with_frame(frame_added(&self.config.theme.metrics, s.chrome));
+            let m = &Remembered {
+                picked: m.picked || s.user_size.is_some_and(|a| m.asked != Some(a)),
+                ..m.with_frame(frame_added(&self.config.theme.metrics, s.chrome))
+            };
             base = match self.kept_on_screen(m) {
                 Some(m) => m.want(first, self.config.accessibility.text_size),
                 None => Want {
@@ -591,6 +597,7 @@ impl State {
                 text_size,
                 client: false,
                 picked: false,
+                asked: None,
             });
         }
         self.frame_here(w)
@@ -618,6 +625,7 @@ impl State {
             text_size: win.sized_text_size(self.config.accessibility.text_size),
             client: false,
             picked: false,
+            asked: None,
         })
     }
 
@@ -701,6 +709,7 @@ impl State {
             return;
         };
         entry.picked = picked;
+        entry.asked = win.asked_size;
         let set = self.output_set();
         if self.wm.kept.store(&set, &app_id, entry.clone()) {
             log::info!("window {app_id:?}: remembered {entry:?} for {set:?}");

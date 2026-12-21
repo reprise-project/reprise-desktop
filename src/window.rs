@@ -289,6 +289,12 @@ pub struct Window {
     /// Opened maximized or fullscreen with no normal size known: leaving that state lets the
     /// client pick its size.
     pub own_size: bool,
+    /// The size its X11 program gave as the user's: [`State::x11_user_size`], kept as
+    /// [`Remembered::asked`].
+    ///
+    /// [`State::x11_user_size`]: crate::compositor::State::x11_user_size
+    /// [`Remembered::asked`]: crate::windowrules::Remembered::asked
+    pub asked_size: Option<(i32, i32)>,
     /// Reprise asked it for its client size (a kept frame, a rule, the user's resize or snap) and
     /// it has not taken one of its own since. A program's own size is left out of its kept frame.
     pub sized: bool,

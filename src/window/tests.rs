@@ -532,6 +532,7 @@ fn a_remembered_frame_reopens_at_the_same_size() {
         text_size: 100,
         client: false,
         picked: false,
+        asked: None,
     }
     .want(true, 100);
     for decorated in [false, true] {
@@ -572,6 +573,7 @@ fn a_remembered_frame_under_the_minimum_reopens_at_the_minimum() {
             text_size: 100,
             client: false,
             picked: false,
+            asked: None,
         }
         .want(true, 100)
     };
@@ -4915,6 +4917,27 @@ fn an_x11_window_placing_itself_far_above_every_output_stays_there() {
     x11_drawn(&mut h, w, &out);
     let win = h.state.win(w).expect("window");
     assert_eq!(win.y + win.geom.client.y, -5000);
+}
+
+#[test]
+fn an_x11_window_is_kept_with_the_user_size_its_program_asked() {
+    let mut h = crate::harness::Harness::new();
+    let out = h.output("TEST-1", 1920, 1080);
+    let Some(x) = h.connect_x11() else {
+        return;
+    };
+    let mut hints = x11rb::properties::WmSizeHints::new();
+    hints.size = Some((
+        x11rb::properties::WmSizeHintsSpecification::UserSpecified,
+        400,
+        300,
+    ));
+    let w = h.map_x11_hinted(&x, "test.asked", (400, 300), (0, 0), &hints);
+    x11_drawn(&mut h, w, &out);
+    h.state.remember_window(w, false);
+    let set = h.state.output_set();
+    let kept = h.state.wm.kept.get(&set, "test.asked").expect("kept");
+    assert_eq!(kept.asked, Some((400, 300)));
 }
 
 #[test]

@@ -930,6 +930,7 @@ mod tests {
             text_size: 100,
             client: false,
             picked: false,
+            asked: None,
         };
         kept.store("DP-1", "org.example.A", frame);
         let queued = crate::state::QUEUED.get();

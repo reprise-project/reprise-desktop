@@ -930,6 +930,7 @@ mod tests {
             text_size: 100,
             client: false,
             picked: false,
+            asked: None,
         };
         let apps = vec![crate::session::SavedApp {
             app_id: "foot".into(),

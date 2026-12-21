@@ -423,6 +423,7 @@ mod tests {
             text_size: 100,
             client: false,
             picked: false,
+            asked: None,
         };
         let mine = |x: i32, maximized: bool| {
             WindowRule::open_here(
