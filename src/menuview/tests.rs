@@ -2504,6 +2504,24 @@ fn a_word_typed_into_start_reaches_the_launcher_whole() {
 }
 
 #[test]
+fn start_opened_over_the_launcher_closes_it_and_the_next_search_starts_empty() {
+    for mut h in [classic_start_from_keys(), blue_start_from_keys()] {
+        tap(&mut h, KEY_Z);
+        tap(&mut h, KEY_Z);
+        assert_eq!(launcher_query(&h).as_deref(), Some("zz"));
+        h.state.toggle_start_from_keys();
+        h.dispatch();
+        assert!(
+            !h.state.menus.is_empty() || h.state.start_panel.is_some(),
+            "Start is open"
+        );
+        assert_eq!(launcher_query(&h), None, "the launcher closed under Start");
+        tap(&mut h, KEY_Z);
+        assert_eq!(launcher_query(&h).as_deref(), Some("z"));
+    }
+}
+
+#[test]
 fn a_letter_typed_into_a_start_rows_menu_stays_out_of_the_search() {
     let mut h = accessories_cascade();
     h.state.menu_row_press(2, Some(0), crate::input::BTN_RIGHT);
