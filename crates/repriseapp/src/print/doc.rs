@@ -6,6 +6,7 @@
 //! is laid out, so the job does not keep it whole.
 
 use super::{DPI, pdf};
+use crate::decode::Budget;
 use reprisekit::controls::imageview;
 use reprisekit::controls::multiedit::{Metrics, Row};
 use reprisekit::controls::pagesetup::{self, PageSetup, points};
@@ -16,6 +17,7 @@ use reprisekit::text::TextRenderer;
 use reprisekit::theme::FontConfig;
 use std::collections::BTreeMap;
 use std::io::Write;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 /// The largest text size printed, in points.
@@ -69,12 +71,12 @@ pub enum Doc {
     },
     /// A picture turned `turns` quarter turns clockwise, made at `dpi` dots per inch. A program
     /// hands over its own pixels at full size; laying it out shrinks it. A job holds `jpeg`, the
-    /// file `picture` was decoded from, as it is instead, when it is the same size.
+    /// file `picture` was decoded from, as it is instead when it still holds the picture.
     Picture {
         picture: Arc<Canvas>,
         turns: u8,
         dpi: u32,
-        jpeg: Option<pdf::Jpeg>,
+        jpeg: Option<JpegFile>,
     },
     /// A document's pages, page `i` `sizes[i]` points, each on a sheet of its own placed as Page
     /// Setup's scaling says. `copy` copies the pages a job prints into it as they are, so their
@@ -85,6 +87,27 @@ pub enum Doc {
         draw: PageDrawer,
         copy: Option<PageCopier>,
     },
+}
+
+/// The file a [`Doc::Picture`] was decoded from, read as a job is written: the job holds it as it
+/// is when it is a [`pdf::Jpeg`] of the picture's size and `same` says it still holds the picture.
+#[derive(Clone)]
+pub struct JpegFile {
+    pub path: PathBuf,
+    pub same: SameFile,
+}
+
+/// Whether a file's bytes still hold the picture shown, called on the print thread.
+pub type SameFile = Arc<dyn Fn(&[u8]) -> bool + Send + Sync>;
+
+impl JpegFile {
+    fn read(&self, size: (u32, u32)) -> Option<pdf::Jpeg> {
+        let bytes = reprisefs::ops::read_regular(&self.path, Budget::viewer().file).ok()?;
+        if !(self.same)(&bytes) {
+            return None;
+        }
+        pdf::Jpeg::of(Arc::new(bytes)).filter(|j| j.size() == size)
+    }
 }
 
 /// Draws page `i` of a [`Doc::Pages`] at `(width, height)` px, called on the print thread.
@@ -107,12 +130,14 @@ pub struct Laid {
     rows: Vec<Vec<Row>>,
     /// Where a picture goes on its page, hundredths of a millimetre.
     picture_at: Rect,
+    /// A picture's size before it was shrunk, which its JPEG file must have.
+    picture_size: (u32, u32),
 }
 
 impl Laid {
     /// `doc`, titled `title`, cut into pages of `setup`.
     pub fn new(doc: Doc, setup: PageSetup, title: &str) -> Laid {
-        let mut picture_at = Rect::default();
+        let (mut picture_at, mut picture_size) = (Rect::default(), (0, 0));
         let (doc, rows) = match doc {
             Doc::Text { font, lines } => {
                 let face = font.load();
@@ -127,8 +152,8 @@ impl Laid {
                 dpi,
                 jpeg,
             } => {
-                picture_at = picture_place(&setup, (picture.width, picture.height), turns, dpi);
-                let jpeg = jpeg.filter(|j| j.size() == (picture.width, picture.height));
+                picture_size = (picture.width, picture.height);
+                picture_at = picture_place(&setup, picture_size, turns, dpi);
                 let picture = shrunk(picture, turns, picture_at);
                 (
                     Doc::Picture {
@@ -151,6 +176,7 @@ impl Laid {
             title: title.into(),
             rows,
             picture_at,
+            picture_size,
         }
     }
 
@@ -222,16 +248,17 @@ impl Laid {
             return blank;
         }
         if let Doc::Picture {
-            jpeg: Some(jpeg),
+            jpeg: Some(file),
             turns,
             ..
         } = &self.doc
+            && let Some(jpeg) = file.read(self.picture_size)
         {
             let at = self.picture_at;
             out(pdf::Page {
                 size: paper(&self.setup),
                 content: pdf::Content::Jpeg {
-                    jpeg: jpeg.clone(),
+                    jpeg,
                     at: [at.x, at.y, at.width, at.height].map(points),
                     turns: *turns,
                 },
@@ -328,9 +355,7 @@ impl Laid {
         let picture = draw(i, asked).map(|c| turned_page(c, turns));
         let raw = Raw::new(picture.unwrap_or_else(|| {
             blank.push(i);
-            let mut c = Canvas::new(1, 1);
-            c.pixels[0] = 0xFFFF_FFFF;
-            c
+            white()
         }));
         Some((raw, at))
     }
@@ -490,6 +515,13 @@ fn sheet_place(s: &PageSetup, (w, h): (f32, f32)) -> (Rect, u8) {
     };
     let shown = imageview::turned(size, turns);
     (printpage::place(shown, 72, room, s.scaling), turns)
+}
+
+/// A white pixel, a page that printed blank.
+fn white() -> Canvas {
+    let mut c = Canvas::new(1, 1);
+    c.pixels[0] = 0xFFFF_FFFF;
+    c
 }
 
 /// `c` turned `turns` quarter turns clockwise.

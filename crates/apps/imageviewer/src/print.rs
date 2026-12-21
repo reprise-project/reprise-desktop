@@ -4,8 +4,8 @@
 
 use super::*;
 use crate::save::{Rewrite, Why, fingerprint};
-use repriseapp::decode::Budget;
-use repriseapp::print::{Doc, Step, pdf::Jpeg};
+use repriseapp::print::{Doc, JpegFile, Step};
+use std::sync::Arc;
 
 impl Viewer {
     /// Open Print for the picture shown; its first frame for an animation.
@@ -40,16 +40,17 @@ impl Viewer {
         Some((doc, title))
     }
 
-    /// The open file as a [`Jpeg`] when it is one and has not changed since `p` was read from it.
-    fn print_jpeg(&self, p: &Picture) -> Option<Jpeg> {
+    /// The open file, which a job holds as it is when it is a JPEG that has not changed since
+    /// `p` was read from it.
+    fn print_jpeg(&self, p: &Picture) -> Option<JpegFile> {
         if p.animated_file || p.rewrite == Rewrite::ScreenOnly(Why::Type) {
             return None;
         }
-        let path = self.folder.current()?;
-        let file = reprisefs::ops::read_regular(path, Budget::viewer().file).ok()?;
-        (fingerprint(&file) == p.fingerprint)
-            .then(|| Jpeg::of(&file))
-            .flatten()
+        let read = p.fingerprint;
+        Some(JpegFile {
+            path: self.folder.current()?.to_path_buf(),
+            same: Arc::new(move |bytes| fingerprint(bytes) == read),
+        })
     }
 
     pub(crate) fn print_event(&mut self, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {

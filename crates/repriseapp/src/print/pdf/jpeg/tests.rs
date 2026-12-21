@@ -24,6 +24,10 @@ fn jpeg(w: u32, h: u32, gray: bool, exif: Option<u8>) -> Vec<u8> {
     bytes
 }
 
+fn of(b: &[u8]) -> Option<Jpeg> {
+    Jpeg::of(Arc::new(b.to_vec()))
+}
+
 /// The offset of the first segment with `marker`.
 fn segment(b: &[u8], marker: u8) -> usize {
     b.windows(2).position(|w| w == [0xFF, marker]).unwrap()
@@ -43,15 +47,15 @@ fn with_segment(b: &[u8], marker: u8, payload: &[u8]) -> Vec<u8> {
 #[test]
 fn a_colour_jpeg_is_held_byte_for_byte() {
     let b = jpeg(5, 3, false, None);
-    let j = Jpeg::of(&b).expect("a baseline colour JPEG");
-    assert_eq!(&*j.data, &b[..]);
+    let j = of(&b).expect("a baseline colour JPEG");
+    assert_eq!(j.data[..], b[..]);
     assert_eq!((j.width, j.height, j.gray), (5, 3, false));
     assert_eq!((j.mirror, j.turns, j.size()), (false, 0, (5, 3)));
 }
 
 #[test]
 fn a_grey_jpeg_is_one_component() {
-    let j = Jpeg::of(&jpeg(4, 4, true, None)).unwrap();
+    let j = of(&jpeg(4, 4, true, None)).unwrap();
     assert!(j.gray);
 }
 
@@ -68,7 +72,7 @@ fn an_exif_facing_is_read_as_the_decoder_reads_it() {
         (8, false, 3),
     ];
     for (exif, mirror, turns) in want {
-        let j = Jpeg::of(&jpeg(6, 2, false, Some(exif))).unwrap();
+        let j = of(&jpeg(6, 2, false, Some(exif))).unwrap();
         assert_eq!((j.mirror, j.turns), (mirror, turns), "Orientation {exif}");
         let size = if turns % 2 == 1 { (2, 6) } else { (6, 2) };
         assert_eq!(j.size(), size, "Orientation {exif}");
@@ -101,8 +105,8 @@ fn coding_a_pdf_reader_may_not_decode_is_left_to_the_decoder() {
 fn colour_stored_as_rgb_is_left_to_the_decoder() {
     let b = jpeg(4, 4, false, None);
     let adobe = |transform| [b"Adobe".as_slice(), &[0, 100, 0, 0, 0, 0, transform]].concat();
-    assert!(Jpeg::of(&with_segment(&b, 0xEE, &adobe(0))).is_none());
-    assert!(Jpeg::of(&with_segment(&b, 0xEE, &adobe(1))).is_some());
+    assert!(of(&with_segment(&b, 0xEE, &adobe(0))).is_none());
+    assert!(of(&with_segment(&b, 0xEE, &adobe(1))).is_some());
     let mut named = b.clone();
     let ids = segment(&b, 0xC0) + 4 + 6;
     for (k, id) in b"RGB".iter().enumerate() {
@@ -114,6 +118,40 @@ fn colour_stored_as_rgb_is_left_to_the_decoder() {
 #[test]
 fn other_files_and_cut_jpegs_are_none() {
     let b = jpeg(4, 4, false, None);
-    assert!(Jpeg::of(b"\x89PNG\r\n\x1a\n").is_none());
-    assert!(Jpeg::of(&b[..segment(&b, 0xC0) + 6]).is_none());
+    assert!(of(b"\x89PNG\r\n\x1a\n").is_none());
+    assert!(of(&b[..segment(&b, 0xC0) + 6]).is_none());
+}
+
+#[test]
+fn a_jpeg_cut_short_of_its_end_of_image_is_none() {
+    let b = jpeg(16, 16, false, None);
+    assert!(of(&b[..b.len() - 2]).is_none(), "no end of image");
+    let sos = segment(&b, 0xDA);
+    assert!(
+        of(&b[..(sos + b.len()) / 2]).is_none(),
+        "cut inside its scan"
+    );
+    let padded = [b.as_slice(), &[0; 7]].concat();
+    assert!(of(&padded).is_some(), "zero bytes past the end of image");
+}
+
+#[test]
+fn the_last_exif_segment_gives_the_facing() {
+    let b = jpeg(6, 2, false, Some(6));
+    let tiff = [
+        b"Exif\0\0".as_slice(),
+        &[
+            b'M', b'M', 0, 42, 0, 0, 0, 8, 0, 1, 0x01, 0x12, 0, 3, 0, 0, 0, 1, 0, 8, 0, 0, 0, 0, 0,
+            0,
+        ],
+    ]
+    .concat();
+    let app1 = segment(&b, 0xE1);
+    let len = u16::from_be_bytes([b[app1 + 2], b[app1 + 3]]) as usize;
+    let mut twice = b[..app1 + 2 + len].to_vec();
+    twice.extend([0xFF, 0xE1]);
+    twice.extend(((tiff.len() + 2) as u16).to_be_bytes());
+    twice.extend(&tiff);
+    twice.extend(&b[app1 + 2 + len..]);
+    assert_eq!(of(&twice).map(|j| j.turns), Some(3));
 }

@@ -1,15 +1,14 @@
 //! A JPEG file held in a PDF as it is (DCTDecode), so printing a photo stores no second coding
 //! of it.
 
-use image::ImageDecoder as _;
-use image::codecs::jpeg::JpegDecoder;
+use image::metadata::Orientation;
 use std::sync::Arc;
 
 /// A JPEG a PDF reader draws as the picture decoder does: baseline or progressive, 8 bits a
-/// sample, grey or YCbCr colour.
+/// sample, grey or YCbCr colour, whole to its end of image.
 #[derive(Clone)]
 pub struct Jpeg {
-    pub(super) data: Arc<[u8]>,
+    pub(super) data: Arc<Vec<u8>>,
     pub(super) width: u32,
     pub(super) height: u32,
     pub(super) gray: bool,
@@ -21,16 +20,16 @@ pub struct Jpeg {
 
 impl Jpeg {
     /// `bytes` when they are such a JPEG, facing as the picture decoder reads its Exif.
-    pub fn of(bytes: &[u8]) -> Option<Jpeg> {
+    pub fn of(bytes: Arc<Vec<u8>>) -> Option<Jpeg> {
         let Frame {
             width,
             height,
             gray,
-        } = frame(bytes)?;
-        let mut decoder = JpegDecoder::new(std::io::Cursor::new(bytes)).ok()?;
-        let (mirror, turns) = facing(decoder.orientation().ok()?.to_exif());
+            exif,
+        } = frame(&bytes)?;
+        let (mirror, turns) = facing(exif);
         Some(Jpeg {
-            data: bytes.into(),
+            data: bytes,
             width,
             height,
             gray,
@@ -67,16 +66,19 @@ struct Frame {
     width: u32,
     height: u32,
     gray: bool,
+    /// The Exif Orientation, 1 when it has none.
+    exif: u8,
 }
 
-/// The frame header of `b` when a PDF reader decodes it as the picture decoder does. Three
-/// components stored as RGB (an Adobe segment saying so, or components named R, G and B) are
-/// left to the decoder.
+/// The frame header of `b` when a PDF reader decodes it as the picture decoder does and `b`
+/// ends in an end of image, past any zero bytes padding it. Three components stored as RGB (an
+/// Adobe segment saying so, or components named R, G and B) are left to the decoder, and the
+/// last Exif segment gives the orientation, as the decoder reads them.
 fn frame(b: &[u8]) -> Option<Frame> {
     if !b.starts_with(&[0xFF, 0xD8]) {
         return None;
     }
-    let (mut at, mut sof, mut rgb) = (2, None, false);
+    let (mut at, mut sof, mut rgb, mut exif) = (2, None, false, None);
     loop {
         if *b.get(at)? != 0xFF {
             return None;
@@ -96,9 +98,14 @@ fn frame(b: &[u8]) -> Option<Frame> {
             0xC0..=0xC2 => sof = Some(seg),
             0xC3 | 0xC5..=0xC7 | 0xC9..=0xCB | 0xCD..=0xCF | 0xD9 => return None,
             0xEE if seg.starts_with(b"Adobe") => rgb |= seg.get(11) == Some(&0),
+            0xE1 if seg.len() > 6 && seg.starts_with(b"Exif\0\0") => exif = Some(&seg[6..]),
             _ => {}
         }
         at += len;
+    }
+    let end = b.iter().rposition(|&x| x != 0)?;
+    if end <= at || b[end - 1..=end] != [0xFF, 0xD9] {
+        return None;
     }
     let (&[precision, h0, h1, w0, w1, n], comps) = sof?.split_first_chunk::<6>()?;
     let (width, height) = (u16::from_be_bytes([w0, w1]), u16::from_be_bytes([h0, h1]));
@@ -108,10 +115,12 @@ fn frame(b: &[u8]) -> Option<Frame> {
         3 if !rgb && ids != b"RGB" => false,
         _ => return None,
     };
+    let exif = exif.and_then(Orientation::from_exif_chunk);
     (precision == 8 && width > 0 && height > 0 && ids.len() == n as usize).then_some(Frame {
         width: width.into(),
         height: height.into(),
         gray,
+        exif: exif.map_or(1, Orientation::to_exif),
     })
 }
 
