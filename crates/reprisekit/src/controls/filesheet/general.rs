@@ -73,25 +73,29 @@ pub fn rows(facts: &Facts) -> Vec<Row> {
             has.clone(),
         ));
     }
-    rows.push(Row::Separator);
+    let mut dates = Vec::new();
     if let Some(created) = &facts.created {
-        rows.push(date(
+        dates.push(date(
             ("l_made", "v_made"),
             tr!("filesheet-general-created"),
             created.clone(),
         ));
     }
     if !facts.is_dir {
-        rows.push(date(
+        dates.push(date(
             ("l_mod", "v_mod"),
             tr!("filesheet-general-modified"),
             facts.modified.clone(),
         ));
-        rows.push(date(
+        dates.push(date(
             ("l_acc", "v_acc"),
             tr!("filesheet-general-accessed"),
             facts.accessed.clone(),
         ));
+    }
+    if !dates.is_empty() {
+        rows.push(Row::Separator);
+        rows.extend(dates);
     }
     rows.push(Row::Separator);
     rows.push(Row::Attributes {

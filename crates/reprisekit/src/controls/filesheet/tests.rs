@@ -137,6 +137,35 @@ fn page(is_dir: bool) -> (Form, i32) {
 }
 
 #[test]
+fn a_folder_without_a_created_date_draws_one_separator_before_its_attributes() {
+    let undated = Facts {
+        created: None,
+        ..facts(true)
+    };
+    let undated = rows(&undated);
+    let has = undated.iter().position(|r| {
+        matches!(
+            r,
+            Row::Pair {
+                ids: ("l_has", _),
+                ..
+            }
+        )
+    });
+    let has = has.expect("a Contains row");
+    assert_eq!(undated[has + 1], Row::Separator);
+    assert!(matches!(undated[has + 2], Row::Attributes { .. }));
+    let dated = rows(&facts(true));
+    assert!(matches!(
+        &dated[has + 2],
+        Row::Pair {
+            ids: ("l_made", _),
+            ..
+        }
+    ));
+}
+
+#[test]
 fn the_general_labels_keep_a_gap_before_their_values() {
     let common = [
         ("l_type", "v_type"),
