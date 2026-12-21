@@ -156,9 +156,10 @@ impl State {
         self.overview_rows_changed();
     }
 
-    /// Finish moves `drag_to` left pending; for a dragged window, track caption and snap targets
-    /// and untile clients that left a zone.
+    /// Send the size a resize owes and finish moves `drag_to` left pending; for a dragged window,
+    /// track caption and snap targets and untile clients that left a zone.
     pub fn settle_moves(&mut self) {
+        self.settle_resize();
         let dragged = match self.interaction {
             Interaction::Move { window, .. }
                 if self.win(window).is_some_and(|w| w.move_pending) =>

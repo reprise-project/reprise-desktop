@@ -2776,6 +2776,46 @@ fn carried_right(
 }
 
 #[test]
+fn a_split_dragged_between_frames_sizes_both_windows_once() {
+    let mut h = crate::harness::Harness::new();
+    let o = crate::input::tests::captured_screen(&mut h);
+    let mut c = h.connect();
+    let [a, b] = ["a.app", "b.app"].map(|id| h.map_toplevel(&mut c, id, 300, 200));
+    for (t, key) in [(a, KEY_LEFT), (b, KEY_RIGHT)] {
+        h.state.focus_window(t.id);
+        super_arrow(&mut h, &mut c, key);
+        h.state.close_overview();
+    }
+    assert!(h.state.wm.snap.shares_group(a.id, b.id));
+    let split = h.state.win(a.id).expect("a").frame_rect().right();
+    h.pointer_to(f64::from(split - 1), 300.0);
+    h.state.begin_resize(a.id, Edges::RIGHT);
+    h.roundtrip(&mut c);
+    let was = [a, b].map(|t| c.side.shells[t.shell].asked());
+    for t in [a, b] {
+        c.side.shells[t.shell].asks.clear();
+    }
+    for i in 0..30 {
+        h.pointer_to(f64::from(split + i), 300.0);
+    }
+    crate::virtualout::tick_now(&mut h.state, &o);
+    h.roundtrip(&mut c);
+    // Leaving its zone untiles a window, in a configure of its own.
+    c.side.shells[a.shell].asks.dedup();
+    c.side.shells[b.shell].asks.dedup();
+    assert_eq!(
+        c.side.shells[a.shell].asks,
+        [(was[0].0 + 30, was[0].1)],
+        "the dragged one"
+    );
+    assert_eq!(
+        c.side.shells[b.shell].asks,
+        [(was[1].0 - 30, was[1].1)],
+        "its neighbour"
+    );
+}
+
+#[test]
 fn a_carry_back_after_an_edge_resize_keeps_the_new_size() {
     let (mut h, mut c, w, first) = carried_right((32, 32));
     let there = h.state.win(w).expect("window").frame_rect();

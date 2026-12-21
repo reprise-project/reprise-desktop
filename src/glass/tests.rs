@@ -62,6 +62,7 @@ fn a_resize_blurs_coarse_too() {
         cx: 0.0,
         cy: 0.0,
         keyboard: None,
+        owed: None,
     };
     assert_eq!(quality(&resize, &fast(true)), Quality::Coarse);
 }
