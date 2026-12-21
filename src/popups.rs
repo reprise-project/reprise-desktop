@@ -516,14 +516,14 @@ mod tests {
             if p != Popup::Switcher {
                 let area = h.state.usable_area(Some(&one));
                 let origin = match p {
-                    Popup::ClipView => h.state.panels.clipview.as_ref().map(|v| v.origin),
-                    Popup::EmojiView => h.state.panels.emojiview.as_ref().map(|v| v.origin),
+                    Popup::ClipView => Some(h.state.panels.clipview.as_ref().map(|v| v.origin)),
+                    Popup::EmojiView => Some(h.state.panels.emojiview.as_ref().map(|v| v.origin)),
                     _ => None,
                 };
-                assert!(
-                    origin.is_none_or(|(x, y)| area.contains(x, y)),
-                    "{p:?} sits in TEST-1's work area"
-                );
+                if let Some(origin) = origin {
+                    let (x, y) = origin.unwrap_or_else(|| panic!("{p:?} is open"));
+                    assert!(area.contains(x, y), "{p:?} sits in TEST-1's work area");
+                }
             }
             h.key(held, false);
             h.dispatch();

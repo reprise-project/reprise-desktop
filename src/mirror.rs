@@ -254,6 +254,18 @@ mod tests {
     }
 
     #[test]
+    fn a_picker_the_keys_open_on_a_copy_opens_at_the_pointer_on_its_source() {
+        let (mut h, _, b) = copied((1920, 1080));
+        h.pointer_to(500.0, 400.0);
+        h.state.key_input.last_key_input = true;
+        h.state.key_input.menu_output = Some(b);
+        assert_eq!(
+            h.state.panel_anchor(),
+            Some(crate::raster::Rect::new(500, 400, 1, 1))
+        );
+    }
+
+    #[test]
     fn a_copy_of_another_size_takes_the_copied_box_and_draws_it_fitted() {
         let (h, a, b) = copied((1280, 1024));
         assert_eq!(

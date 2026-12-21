@@ -344,7 +344,7 @@ impl State {
     /// of the window a window bind acts on ([`State::bind_window`]), else of the dialog with the
     /// keyboard, else the pointer's. Only a live output answers.
     pub(crate) fn keys_output(&self) -> Option<Output> {
-        let live = |o: Output| self.scene.outputs().contains(&o).then_some(o);
+        let live = |o| self.live_output(o);
         let bar = || (self.bar_shared.keys).and_then(|k| self.bar(k.bar).map(|b| b.output.clone()));
         let dialog = || {
             (self.dialogs.views.last())
@@ -367,13 +367,19 @@ impl State {
     /// panel it was typed into, even one it closed, else [`State::keys_output`]; after a click,
     /// the pointer's.
     pub(crate) fn input_output(&self) -> Option<Output> {
-        let live = |o: Output| self.scene.outputs().contains(&o).then_some(o);
+        let live = |o| self.live_output(o);
         match self.key_input.last_key_input {
             true => {
                 (self.key_input.menu_output.clone().and_then(live)).or_else(|| self.keys_output())
             }
             false => self.pointer_output(),
         }
+    }
+
+    /// `o` while it is in the scene with a non-empty box.
+    fn live_output(&self, o: Output) -> Option<Output> {
+        let laid_out = self.layout_box(Some(&o)).width > 0;
+        (laid_out && self.scene.outputs().contains(&o)).then_some(o)
     }
 
     fn pointer_output(&self) -> Option<Output> {

@@ -53,8 +53,10 @@ impl State {
         }
         let p = self.pointer_location();
         let keys = self.input_output();
-        (keys.is_none() || self.output_at(p.x, p.y) == keys)
-            .then(|| Rect::new(p.x as i32, p.y as i32, 1, 1))
+        // A copy has its source's box, so a mirrored pair counts as one screen.
+        let shared = (self.output_at(p.x, p.y))
+            .is_some_and(|o| self.layout_box(Some(&o)) == self.layout_box(keys.as_ref()));
+        (keys.is_none() || shared).then(|| Rect::new(p.x as i32, p.y as i32, 1, 1))
     }
 
     /// The output a picker at `anchor` ([`Self::panel_anchor`]) opens on.
@@ -76,8 +78,8 @@ impl State {
         match anchor {
             Some(a) => crate::textinput::popup_origin(a, size, area),
             None => (
-                area.x + (area.width - size.0) / 2,
-                area.y + (area.height - size.1) / 2,
+                (area.x + (area.width - size.0) / 2).max(area.x),
+                (area.y + (area.height - size.1) / 2).max(area.y),
             ),
         }
     }
@@ -254,6 +256,17 @@ mod tests {
             .state
             .usable_area(h.state.output_at(500.0, 400.0).as_ref());
         crate::textinput::popup_origin(anchor, size, usable)
+    }
+
+    #[test]
+    fn a_centred_picker_taller_and_wider_than_the_work_area_keeps_its_top_left_in_it() {
+        let mut h = Harness::new();
+        let o = h.output("TEST-1", 400, 300);
+        let area = h.state.usable_area(Some(&o));
+        let at = h
+            .state
+            .picker_origin(None, (area.width + 200, area.height + 100), Some(&o));
+        assert_eq!(at, (area.x, area.y));
     }
 
     #[test]

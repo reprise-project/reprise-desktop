@@ -92,7 +92,9 @@ impl State {
             self.close_launcher();
             return;
         }
-        let out = (self.input_output()).or_else(|| self.scene.outputs().first().cloned());
+        let out = self
+            .input_output()
+            .or_else(|| self.scene.outputs().first().cloned());
         let area = self.usable_area(out.as_ref());
         if area.width <= 0 {
             return;
