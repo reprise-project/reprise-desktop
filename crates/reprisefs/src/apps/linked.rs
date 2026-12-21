@@ -18,7 +18,7 @@ use std::any::Any;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
@@ -67,6 +67,9 @@ struct Held {
 }
 
 static HELD: Mutex<BTreeMap<Key, Held>> = Mutex::new(BTreeMap::new());
+/// Whether the thread that polls runs; read and set under [`HELD`]'s lock, so a folder listed as
+/// the thread ends starts another.
+static POLLING: AtomicBool = AtomicBool::new(false);
 /// The number of the last listing started, of any link, so a link dropped and listed again never
 /// takes a number still out.
 static STARTED: AtomicU64 = AtomicU64::new(0);
@@ -114,7 +117,7 @@ impl Hooks {
 
 /// Calls `hook` with the folder, on another thread, each time a linked folder answers with what
 /// no walk took, and once for such an answer that came before any hook.
-/// The folders below links are listed again every [`POLL`] from then on.
+/// The folders below links are listed again every [`POLL`] from then on, while there are any.
 pub fn when_linked_folder_answers(hook: impl Fn(&Path) + Send + Sync + 'static) {
     let hook: Hook = Arc::new(hook);
     if let Some(path) = lock(&HOOKS).add(hook.clone()) {
@@ -125,7 +128,7 @@ pub fn when_linked_folder_answers(hook: impl Fn(&Path) + Send + Sync + 'static) 
             log::warn!("apps: no thread to call a new hook: {e}");
         }
     }
-    poll_from_now();
+    poll_while_any(&lock(&HELD));
 }
 
 /// `job`, the listing of link `path`, if it answers within [`WAIT`]; else, and at once while an
@@ -159,6 +162,10 @@ where
     let entry = held.entry(key.clone()).or_default();
     entry.polled = polled;
     entry.unreached = false;
+    if polled {
+        poll_while_any(&held);
+    }
+    let entry = held.get_mut(&key)?;
     if entry.out.is_some() {
         entry.owed = true;
         return last(entry);
@@ -340,15 +347,9 @@ fn ended<T: PartialEq + Send + 'static>(key: &Key, n: u64, found: Option<T>) {
     }
 }
 
-/// Lists again each folder with no listing out, skipping more polls the longer its answer stays
-/// the same.
-fn poll() {
-    poll_where(|_| true);
-}
-
-/// [`poll`] over the links `listed` picks.
-fn poll_where(listed: impl Fn(&Path) -> bool) {
-    let mut held = lock(&HELD);
+/// Lists again each folder `listed` picks with no listing out, skipping more polls the longer its
+/// answer stays the same.
+fn poll(held: &mut BTreeMap<Key, Held>, listed: impl Fn(&Path) -> bool) {
     for (key, entry) in held.iter_mut().filter(|(key, _)| listed(&key.0)) {
         if !entry.polled || entry.out.is_some() {
             continue;
@@ -361,26 +362,43 @@ fn poll_where(listed: impl Fn(&Path) -> bool) {
     }
 }
 
-/// Starts the thread that runs [`poll`] every [`POLL`], once.
-fn poll_from_now() {
-    static STARTED: std::sync::Once = std::sync::Once::new();
-    if cfg!(test) {
-        // Tests call poll themselves.
+/// Starts the thread that polls `held` every [`POLL`] if a hook hears of an answer and none runs;
+/// it ends once no folder is polled.
+fn poll_while_any(held: &BTreeMap<Key, Held>) {
+    // Tests call poll themselves.
+    if cfg!(test) || !starts(held, !lock(&HOOKS).hooks.is_empty(), &POLLING) {
         return;
     }
-    STARTED.call_once(|| {
-        let spawned = std::thread::Builder::new()
-            .name("linked-apps-poll".into())
-            .spawn(|| {
-                loop {
-                    std::thread::sleep(POLL);
-                    poll();
+    let spawned = std::thread::Builder::new()
+        .name("linked-apps-poll".into())
+        .spawn(|| {
+            loop {
+                std::thread::sleep(POLL);
+                let mut held = lock(&HELD);
+                if ends(&held, &POLLING) {
+                    return;
                 }
-            });
-        if let Err(e) = spawned {
-            log::warn!("apps: linked folders are not listed again: {e}");
-        }
-    });
+                poll(&mut held, |_| true);
+            }
+        });
+    if let Err(e) = spawned {
+        POLLING.store(false, Ordering::SeqCst);
+        log::warn!("apps: linked folders are not listed again: {e}");
+    }
+}
+
+/// Whether a poll thread is to start for `held`, marking it as running in `polling`.
+fn starts(held: &BTreeMap<Key, Held>, hooked: bool, polling: &AtomicBool) -> bool {
+    hooked && held.values().any(|h| h.polled) && !polling.swap(true, Ordering::SeqCst)
+}
+
+/// Whether the poll thread is to end, as nothing in `held` is polled, marking it as gone.
+fn ends(held: &BTreeMap<Key, Held>, polling: &AtomicBool) -> bool {
+    let none = !held.values().any(|h| h.polled);
+    if none {
+        polling.store(false, Ordering::SeqCst);
+    }
+    none
 }
 
 /// Waits for the listing of link `path` out to end.
@@ -399,6 +417,10 @@ mod tests {
     use super::*;
     use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
     use std::time::Instant;
+
+    fn poll_where(listed: impl Fn(&Path) -> bool) {
+        poll(&mut lock(&HELD), listed);
+    }
 
     /// Counts the hooks' calls for `path`.
     fn hooked(path: &'static Path) -> Arc<AtomicUsize> {
@@ -424,6 +446,31 @@ mod tests {
     fn past_the_wait<T>(found: T) -> T {
         std::thread::sleep(WAIT + Duration::from_millis(300));
         found
+    }
+
+    #[test]
+    fn the_poll_thread_runs_only_while_a_folder_is_polled_and_a_hook_hears() {
+        let entry = |path: &str, polled| {
+            let held = Held {
+                polled,
+                ..Held::default()
+            };
+            ((PathBuf::from(path), None), held)
+        };
+        let polling = AtomicBool::new(false);
+        let mut held = BTreeMap::new();
+        assert!(!starts(&held, true, &polling), "no link");
+        held.extend([entry("/a.desktop", false)]);
+        assert!(!starts(&held, true, &polling), "a linked file");
+        held.extend([entry("/folder", true)]);
+        assert!(!starts(&held, false, &polling), "nobody hears");
+        assert!(starts(&held, true, &polling));
+        assert!(!starts(&held, true, &polling), "one thread");
+        assert!(!ends(&held, &polling));
+        held.retain(|_, h| !h.polled);
+        assert!(ends(&held, &polling), "the folder is gone");
+        held.extend([entry("/folder", true)]);
+        assert!(starts(&held, true, &polling), "another one starts it again");
     }
 
     #[test]
