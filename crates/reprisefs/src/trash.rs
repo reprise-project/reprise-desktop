@@ -2526,7 +2526,14 @@ mod tests {
         let mode = bincap::delete_mode(true, &fates, false);
         assert_eq!(mode.erase, [false, true], "only the share's item is erased");
         assert!(mode.ask);
-        assert_eq!(mode.no_bin, bincap::BinLack::Some(1));
+        assert_eq!(
+            mode.no_bin,
+            bincap::BinLack::Some {
+                lacking: 1,
+                in_bin: 0,
+                kept: 1
+            }
+        );
     }
 
     #[test]

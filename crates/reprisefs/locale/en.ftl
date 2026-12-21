@@ -269,15 +269,24 @@ delete-no-bin-all = None of these items can go to the Recycle Bin.
 delete-file-erase-for-good = Are you sure you want to permanently delete '{ $name }'?
 delete-folder-erase-for-good = Are you sure you want to permanently remove the folder '{ $name }' and all its contents?
 delete-multiple-erase-for-good = Are you sure you want to permanently delete these { NUMBER($count, useGrouping: "false") } items?
-# $erased items are deleted for good, the other $kept go to the Recycle Bin.
+# Leads a Delete's box when some of the items are recycled and others deleted permanently, one sentence per group.
 delete-no-bin-some =
     { $erased ->
         [one] 1 of these items cannot go to the Recycle Bin and will be deleted permanently.
        *[other] { NUMBER($erased, useGrouping: "false") } of these items cannot go to the Recycle Bin and will be deleted permanently.
-    } { $kept ->
+    }
+delete-in-bin-some =
+    { $erased ->
+        [one] 1 of these items is already in the Recycle Bin and will be deleted permanently.
+       *[other] { NUMBER($erased, useGrouping: "false") } of these items are already in the Recycle Bin and will be deleted permanently.
+    }
+delete-kept-some =
+    { $kept ->
         [one] The other one goes to the Recycle Bin.
        *[other] The other { NUMBER($kept, useGrouping: "false") } go to the Recycle Bin.
     }
+# Two sentences of a lead, one after the other.
+delete-lead-join = { $first } { $then }
 # The lead sentence and the question, one after the other.
 delete-prompt-lead = { $lead } { $question }
 # Why a Delete inside a compressed folder cannot be undone.
