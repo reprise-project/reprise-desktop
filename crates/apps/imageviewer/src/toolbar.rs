@@ -225,11 +225,7 @@ impl Viewer {
     pub(crate) fn more_rows(&self, fit: &toolbar::Fit) -> Vec<(MenuItem, Option<(usize, usize)>)> {
         (fit.folded(&self.tools.bar))
             .filter_map(Viewer::button_row)
-            .map(|(t, r)| {
-                let item = self.bar.menus[t][r].clone();
-                let live = matches!(item, MenuItem::Entry { enabled: true, .. });
-                (item, live.then_some((t, r)))
-            })
+            .map(|(t, r)| self.bar.row(t, r))
             .collect()
     }
 

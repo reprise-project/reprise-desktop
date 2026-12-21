@@ -355,8 +355,8 @@ impl Viewer {
     pub(crate) fn more_rows(&self, fit: &toolbar::Fit) -> Vec<(MenuItem, Option<(usize, usize)>)> {
         (fit.folded(&self.tools.bar))
             .filter_map(|i| match BUTTONS[i]?.1 {
-                Action::Row(t, r) => Some(self.row_item(t, r)),
-                Action::Sidebar => Some(self.row_item(title::VIEW, row::THUMBNAILS)),
+                Action::Row(t, r) => Some(self.bar.row(t, r)),
+                Action::Sidebar => Some(self.bar.row(title::VIEW, row::THUMBNAILS)),
             })
             .collect()
     }
