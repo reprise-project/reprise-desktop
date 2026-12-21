@@ -285,6 +285,28 @@ mod tests {
     }
 
     #[test]
+    fn pictures_none_of_which_read_write_no_pdf_and_leave_the_file_there_as_it_was() {
+        let dir = tempfile::tempdir().unwrap();
+        let fake = dir.path().join("fake.jpg");
+        std::fs::write(&fake, b"not a picture").unwrap();
+        let doc = crate::print::Doc::Files(vec![fake]);
+        let laid = Laid::new(doc, crate::print::locale_setup(), "fake.jpg");
+        let (kept, fresh) = (dir.path().join("kept.pdf"), dir.path().join("fresh.pdf"));
+        std::fs::write(&kept, b"old").unwrap();
+        for target in [&kept, &fresh] {
+            let missed = write(&laid, Range::All, target).expect("nothing fails");
+            assert!(missed.nothing, "no page to save");
+        }
+        assert_eq!(std::fs::read(&kept).unwrap(), b"old");
+        assert!(!fresh.exists(), "no file where none was");
+        assert_eq!(
+            std::fs::read_dir(dir.path()).unwrap().count(),
+            2,
+            "nothing left beside them"
+        );
+    }
+
+    #[test]
     fn a_replaced_pdf_keeps_its_permissions_and_the_symlink_to_it() {
         use std::os::unix::fs::PermissionsExt;
         let dir = tempfile::tempdir().unwrap();

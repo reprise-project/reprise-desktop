@@ -720,8 +720,8 @@ impl Printing {
             return Step::reply(Reply::none());
         };
         self.close();
-        let title = self.job_title.clone();
         let job = JobAsks {
+            title: self.job_title.clone(),
             copies: choice.copies,
             asks,
         };
@@ -729,11 +729,11 @@ impl Printing {
         let flag = creating.clone();
         let handle = std::thread::spawn(move || {
             let sent = send(
+                &http::Server::find(),
                 &listed.laid,
                 choice.range,
                 &queue,
                 driverless,
-                &title,
                 job,
                 &flag,
             );
@@ -993,11 +993,13 @@ impl Job {
 
 /// A program quitting while a job is still being drawn or sent waits for it, up to
 /// [`QUIT_WAIT`]: the app is dropped after its windows are gone. A job whose driverless
-/// printer cupsd is still setting up has sent nothing yet and is dropped, not waited out.
+/// printer cupsd is still setting up has sent nothing yet and is dropped, not waited out; one
+/// still being drawn is waited for through that setup too.
 impl Drop for Printing {
     fn drop(&mut self) {
         let until = Instant::now() + QUIT_WAIT;
-        while self.sending.iter().any(Job::waited_for) {
+        let waited: Vec<&Job> = self.sending.iter().filter(|j| j.waited_for()).collect();
+        while waited.iter().any(|j| !j.handle.is_finished()) {
             if Instant::now() >= until {
                 log::warn!("print: quit with a job still being sent; it was cut off");
                 return;
@@ -1048,27 +1050,35 @@ fn prefs_on(dests: &[Dest], at: usize) -> Prefs {
 
 /// What Print asks of the printer for one job.
 struct JobAsks {
+    /// The job's name in the print queue.
+    title: String,
     copies: u32,
     asks: Vec<(Kind, String)>,
 }
 
 /// Draw `laid`'s pages in `range` one at a time into a PDF and send it to `queue`; for a
-/// `driverless` printer, to the temporary queue cupsd makes for it first. The job's id, none when
-/// no page was drawn and nothing was sent, and what printed blank or was left out.
+/// `driverless` printer, to the temporary queue cupsd makes for it once there is a page to send.
+/// The job's id, none when no page was drawn and nothing was sent, and what printed blank or was
+/// left out.
 fn send(
+    server: &http::Server,
     laid: &Laid,
     range: Range,
     queue: &str,
     driverless: Option<cups::Driverless>,
-    title: &str,
     job: JobAsks,
     creating: &AtomicBool,
 ) -> Result<(Option<i32>, Missed), cups::Error> {
-    let (server, user) = (http::Server::find(), login_name());
+    let (pdf, missed) =
+        spool::to_file(laid, range).map_err(|e| cups::Error::Spool(e.to_string()))?;
+    if missed.nothing {
+        return Ok((None, missed));
+    }
+    let user = login_name();
     let queue = match driverless {
         Some(printer) => {
             creating.store(true, Ordering::Relaxed);
-            let made = cups::create_local(&server, &user, queue, &printer);
+            let made = cups::create_local(server, &user, queue, &printer);
             creating.store(false, Ordering::Relaxed);
             let made = made?;
             log::info!("print: temporary queue {made} for {}", printer.uri);
@@ -1076,19 +1086,14 @@ fn send(
         }
         None => queue.to_string(),
     };
-    let (pdf, missed) =
-        spool::to_file(laid, range).map_err(|e| cups::Error::Spool(e.to_string()))?;
-    if missed.nothing {
-        return Ok((None, missed));
-    }
     let job = cups::Job {
-        title: title.into(),
+        title: job.title,
         pdf,
         copies: job.copies,
         media: laid.setup().paper().media.to_string(),
         asks: job.asks,
     };
-    cups::print(&server, &user, &queue, job).map(|id| (Some(id), missed))
+    cups::print(server, &user, &queue, job).map(|id| (Some(id), missed))
 }
 
 /// The runs of blank pages, or the files left out, a box names before it counts the rest.
@@ -1416,6 +1421,58 @@ mod tests {
         assert_eq!(reply.handoffs, 0, "no file dialog to hand a token to");
         assert!(p.children().is_empty(), "Print went ahead");
         assert!(p.to_pdf.is_none(), "the job went to the printer");
+    }
+
+    #[test]
+    fn a_job_with_nothing_to_print_asks_for_no_driverless_queue() {
+        let dir = tempfile::tempdir().unwrap();
+        let fake = dir.path().join("fake.jpg");
+        std::fs::write(&fake, b"not a picture").unwrap();
+        let laid = Laid::new(Doc::Files(vec![fake]), locale_setup(), "fake.jpg");
+        let no_cupsd = http::Server::Tcp("127.0.0.1:1".into());
+        let printer = cups::Driverless {
+            uri: "dnssd://Printer._ipp._tcp.local/".into(),
+            info: "Printer".into(),
+        };
+        let job = JobAsks {
+            title: "fake.jpg".into(),
+            copies: 1,
+            asks: Vec::new(),
+        };
+        let creating = AtomicBool::new(false);
+        let sent = send(
+            &no_cupsd,
+            &laid,
+            Range::All,
+            "Printer",
+            Some(printer),
+            job,
+            &creating,
+        );
+        let (id, missed) = sent.expect("cupsd is never asked");
+        assert_eq!(id, None);
+        assert!(missed.nothing);
+    }
+
+    #[test]
+    fn a_quit_while_a_job_is_drawn_waits_for_it_through_its_queue_setup() {
+        let mut p = Printing::new("Test");
+        let creating = Arc::new(AtomicBool::new(false));
+        let sent = Arc::new(AtomicBool::new(false));
+        let (flag, done) = (creating.clone(), sent.clone());
+        let handle = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(50));
+            flag.store(true, Ordering::Relaxed);
+            std::thread::sleep(Duration::from_millis(50));
+            flag.store(false, Ordering::Relaxed);
+            done.store(true, Ordering::Relaxed);
+        });
+        p.sending.push(Job { handle, creating });
+        drop(p);
+        assert!(
+            sent.load(Ordering::Relaxed),
+            "the job was sent before the quit"
+        );
     }
 
     /// The form the listing replaces offers no choice to carry over: Copies and Pages are greyed
