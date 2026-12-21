@@ -322,8 +322,14 @@ impl TraySet {
         }
     }
 
+    /// Drops the strips' decoded pictures; the next draw decodes the ones it needs.
+    pub(crate) fn forget(&'static self) {
+        for s in self.strips() {
+            s.forget();
+        }
+    }
+
     /// Every strip in the set.
-    #[cfg(test)]
     fn strips(&'static self) -> Vec<&'static Strip> {
         let mut all = vec![
             &self.net_wired,
@@ -395,6 +401,21 @@ mod tests {
 
     fn hard(c: &Canvas) -> bool {
         c.pixels.iter().all(|p| matches!(p >> 24, 0 | 255))
+    }
+
+    #[test]
+    fn a_forgotten_set_holds_no_decoded_picture_and_draws_the_same_again() {
+        static OWN: TraySet = tray_set!("art/icons/glass/", lock_aside: (-6, 0));
+        let decoded = || OWN.strips().iter().filter(|s| s.is_decoded()).count();
+        let bell = TrayArt::Bell {
+            unseen: 3,
+            dnd: true,
+        };
+        let first = OWN.draw(bell, 16);
+        assert_eq!(decoded(), 3, "the bell, the moon and the count");
+        OWN.forget();
+        assert_eq!(decoded(), 0);
+        assert_eq!(OWN.draw(bell, 16), first);
     }
 
     #[test]

@@ -587,6 +587,15 @@ impl PartialEq for BackKey {
 /// Backgrounds kept per thread, one per bar size and look.
 const BACKGROUNDS: usize = 4;
 
+thread_local! {
+    static KEPT: RefCell<Vec<(BackKey, Rc<Canvas>)>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Drops this thread's bar backgrounds and the art they hold.
+pub(crate) fn forget_backgrounds() {
+    KEPT.take();
+}
+
 /// [`draw_background`] on a clear canvas the size and scale of `canvas`, painted once per
 /// [`BackKey`].
 fn background(
@@ -596,9 +605,6 @@ fn background(
     labelled: bool,
     s: i32,
 ) -> Rc<Canvas> {
-    thread_local! {
-        static KEPT: RefCell<Vec<(BackKey, Rc<Canvas>)>> = const { RefCell::new(Vec::new()) };
-    }
     let key = BackKey {
         art: [Part::Taskbar, Part::LabelRow, Part::TrayArea].map(|p| style.part_art(p)),
         scale: (s, canvas.scale()),

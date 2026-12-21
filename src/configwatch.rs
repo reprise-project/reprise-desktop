@@ -650,6 +650,7 @@ pub fn reload(state: &mut State, cfg: Config) {
         // `retheme` redrew the balloons; these keep pictures drawn for the old interface.
         crate::tray::customize_interface_changed(state);
         crate::notifycenter::refresh(state);
+        reprisekit::interfaces::forget(old.interface);
     }
     state.rehover_bars();
     if let Some(open) = start.filter(|_| !state.menus.is_empty()) {
@@ -1165,6 +1166,29 @@ mod tests {
         let a = Config::parse("").unwrap();
         let b = Config::parse("[appearance]\ninterface = \"blue\"\n").unwrap();
         assert!(diff(&a, &b).fonts);
+    }
+
+    #[test]
+    fn a_switch_drops_the_style_only_the_old_interface_drew_with() {
+        // Schemes no other test wears: the styles are kept per process.
+        let looks = [
+            "interface = \"blue\"\ncolor_scheme = \"Carbon\"\nmode = \"dark\"\n",
+            "interface = \"glass\"\n[glass]\ncolor = \"#13579B\"\n",
+        ];
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1280, 768);
+        for look in looks {
+            let cfg = Config::parse(&format!("[appearance]\n{look}")).unwrap();
+            reload(&mut h.state, cfg);
+            h.dispatch();
+            let style = match &h.state.config.theme.look {
+                reprisekit::look::Look::Styled(s) => std::sync::Arc::downgrade(s),
+                reprisekit::look::Look::Classic => panic!("{look} is Classic"),
+            };
+            reload(&mut h.state, Config::parse("").unwrap());
+            h.dispatch();
+            assert!(style.upgrade().is_none(), "{look}");
+        }
     }
 
     #[test]

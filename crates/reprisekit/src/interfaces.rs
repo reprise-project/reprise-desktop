@@ -31,6 +31,19 @@ pub fn forget_clock_faces() {
     glass::clock::forget();
 }
 
+/// Drops the art and fonts this process and thread keep from drawing in `old`; a host calls it once
+/// a switch has drawn the new interface. Asked for again, they are made again.
+pub fn forget(old: Interface) {
+    match old {
+        Interface::Classic => classic::trayart::SET.forget(),
+        Interface::Blue => blue::forget(),
+        Interface::Glass => glass::forget(),
+    }
+    crate::style::taskbar::forget_backgrounds();
+    look::forget_text();
+    startpanel::search::forget_text();
+}
+
 /// `art` as interface `i` draws it in the notification area, `px` square.
 pub fn tray_art(i: Interface, art: TrayArt, px: i32) -> Canvas {
     match i {

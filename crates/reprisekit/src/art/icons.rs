@@ -1,13 +1,14 @@
 //! Reprise's small icons, kept as PNG files under `icons/` and compiled in.
-//! Each file decodes once, on first use, and stays for the process.
+//! Each file decodes once, on first use, and stays for the process; a [`Strip`] can be forgotten.
 //!
 //! An [`Icon`]'s pixels are opaque or clear. A few files are masks whose inks
 //! the draw code swaps at paint time (see [`Icon::paint_inked`]), so one file
 //! serves every state of its icon. A [`Strip`] holds one soft-edged picture
 //! at several sizes.
 
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock};
 
+use crate::mutex::lock;
 use crate::raster::{Canvas, Rect};
 use crate::theme::Color;
 
@@ -128,7 +129,8 @@ pub const STRIP_PX: [u32; 9] = [16, 20, 24, 32, 40, 48, 64, 96, 128];
 pub struct Strip {
     name: &'static str,
     png: &'static [u8],
-    decoded: OnceLock<Vec<Canvas>>,
+    /// Empty until the first [`Strip::at`].
+    decoded: Mutex<Vec<Canvas>>,
 }
 
 impl Strip {
@@ -136,7 +138,7 @@ impl Strip {
         Strip {
             name,
             png,
-            decoded: OnceLock::new(),
+            decoded: Mutex::new(Vec::new()),
         }
     }
 
@@ -144,11 +146,24 @@ impl Strip {
     /// to fit; past the largest, that one enlarged nearest-neighbour.
     pub fn at(&'static self, px: i32) -> Canvas {
         let px = px.max(1) as u32;
-        let cells = self.decoded.get_or_init(|| self.decode());
+        let mut cells = lock(&self.decoded);
+        if cells.is_empty() {
+            *cells = self.decode();
+        }
         let i = (STRIP_PX.iter())
             .position(|&side| side >= px)
             .unwrap_or(STRIP_PX.len() - 1);
         cells[i].resample_box(px, px)
+    }
+
+    /// Drops the decoded pictures; the next [`Strip::at`] decodes them again.
+    pub fn forget(&self) {
+        *lock(&self.decoded) = Vec::new();
+    }
+
+    #[cfg(test)]
+    pub(crate) fn is_decoded(&self) -> bool {
+        !lock(&self.decoded).is_empty()
     }
 
     /// Panics with the file's name on a file that is not a strip: the bytes are compiled in.

@@ -834,3 +834,17 @@ fn blue_start_pill_grown_pins() {
     }
     crate::pins::check("blue/start_grown", &got);
 }
+
+#[test]
+fn a_forgotten_background_is_painted_again() {
+    let theme = theme_for(Interface::Glass);
+    let s = theme.look.style().unwrap();
+    let (bar, l) = draw_glass(s, 40, &state_with_tasks(&[]));
+    let first = background(&bar, s, &l, false, 1);
+    let kept = background(&bar, s, &l, false, 1);
+    assert!(Rc::ptr_eq(&first, &kept), "kept between draws");
+    forget_backgrounds();
+    let again = background(&bar, s, &l, false, 1);
+    assert!(!Rc::ptr_eq(&first, &again));
+    assert_eq!(first, again);
+}
