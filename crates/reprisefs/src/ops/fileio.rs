@@ -930,12 +930,14 @@ fn restore(mut f: &std::fs::File, backup: &Backup) -> io::Result<()> {
 /// of the open file or folder `from`; xattrs first, as the mode may drop the write bit. Only a
 /// file's mode must succeed, unless the file system keeps none (`EOPNOTSUPP`: gvfs's FUSE folder
 /// of a phone). A file's set-user-ID and set-group-ID bits stay behind, as the copy belongs to
-/// whoever copies.
+/// whoever copies. A copy off a phone or camera (`gadget`, [`on_a_gadget`]) gets a new file's or
+/// folder's mode under the umask, and no time gvfs gives as 0.
 pub(crate) fn copy_meta(
     from: &std::fs::File,
     from_meta: &std::fs::Metadata,
     to: &std::fs::File,
     trust: bool,
+    gadget: bool,
 ) -> io::Result<()> {
     use std::os::fd::AsFd;
     use std::os::unix::fs::{MetadataExt, PermissionsExt};
@@ -943,7 +945,10 @@ pub(crate) fn copy_meta(
         copy_xattrs_from(XattrSource::Open(from.as_fd()), to, trust.then_some(from));
     }
     let mut mode = from_meta.permissions();
-    if !from_meta.is_dir() {
+    if gadget {
+        let new = if from_meta.is_dir() { 0o777 } else { 0o666 };
+        mode.set_mode(new & !umask());
+    } else if !from_meta.is_dir() {
         mode.set_mode(mode.mode() & 0o1777);
     }
     match set_mode(to, mode) {
@@ -952,15 +957,57 @@ pub(crate) fn copy_meta(
         }
         _ => {}
     }
+    let known = |t: io::Result<std::time::SystemTime>| {
+        t.ok().filter(|&t| !gadget || t != std::time::UNIX_EPOCH)
+    };
     let mut times = std::fs::FileTimes::new();
-    if let Ok(t) = from_meta.accessed() {
+    if let Some(t) = known(from_meta.accessed()) {
         times = times.set_accessed(t);
     }
-    if let Ok(t) = from_meta.modified() {
+    if let Some(t) = known(from_meta.modified()) {
         times = times.set_modified(t);
     }
     let _ = to.set_times(times);
     Ok(())
+}
+
+/// Whether `path` is on a phone or camera in gvfs's FUSE folder ([`gadget_folder`]). Their
+/// backends give no modes, so gvfs makes owner-only ones from what the device allows, and a
+/// folder they give no date reads as dated 0.
+pub(crate) fn on_a_gadget(path: &Path) -> bool {
+    #[cfg(test)]
+    if GADGET.get() {
+        return true;
+    }
+    path.iter().any(gadget_share) && gvfs_root(path).is_some_and(|root| gadget_folder(path, &root))
+}
+
+/// Whether `dir` is inside a phone's or camera's folder of gvfs's FUSE mount at `root`, named
+/// `mtp:host=...` or `gphoto2:host=...`.
+pub(crate) fn gadget_folder(dir: &Path, root: &Path) -> bool {
+    (dir.strip_prefix(root).ok())
+        .and_then(|d| d.iter().next())
+        .is_some_and(gadget_share)
+}
+
+fn gadget_share(name: &std::ffi::OsStr) -> bool {
+    (name.to_str())
+        .and_then(|s| s.split_once(':'))
+        .is_some_and(|(scheme, _)| crate::portable::SCHEMES.contains(&scheme))
+}
+
+/// The process's umask, read from /proc so no thread sees it changed; 077 when unreadable.
+pub fn umask() -> u32 {
+    std::fs::read_to_string("/proc/self/status")
+        .ok()
+        .and_then(|s| umask_in(&s))
+        .unwrap_or(0o077)
+}
+
+/// The `Umask:` line of /proc/<pid>/status text.
+pub(super) fn umask_in(status: &str) -> Option<u32> {
+    let v = status.lines().find_map(|l| l.strip_prefix("Umask:"))?;
+    u32::from_str_radix(v.trim(), 8).ok()
 }
 
 fn set_mode(to: &std::fs::File, mode: std::fs::Permissions) -> io::Result<()> {
@@ -975,6 +1022,8 @@ fn set_mode(to: &std::fs::File, mode: std::fs::Permissions) -> io::Result<()> {
 thread_local! {
     /// Tests: the errno every [`copy_meta`] mode change on this thread fails with.
     pub(crate) static MODE_FAILS: std::cell::Cell<Option<i32>> = const { std::cell::Cell::new(None) };
+    /// Tests: whether [`on_a_gadget`] takes every path on this thread to be on a phone or camera.
+    pub(crate) static GADGET: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// Tests: the uid [`write_document`] takes this thread to run as.
     pub(crate) static EUID: std::cell::Cell<Option<u32>> = const { std::cell::Cell::new(None) };
     /// Tests: what [`write_document_with`] runs on the path once it has looked at the file.

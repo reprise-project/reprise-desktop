@@ -216,7 +216,7 @@ impl Ident {
 
 /// [`copy_dir_until`] built straight at `to`, which a failure removes whole. Returns what it
 /// made, which is all of `src` unless the host skipped entries. Each folder is made private and
-/// takes its source's mode once its own entries have landed. Fails when the folder opened at `to`
+/// takes its source's mode ([`super::fileio::copy_meta`]) once its own entries have landed. Fails when the folder opened at `to`
 /// cannot be the one made there ([`own_made`]), or `to` no longer names it once they have.
 pub(crate) fn build_dir(
     src: &Path,
@@ -248,7 +248,7 @@ pub(crate) fn build_dir(
     );
     copy_entries(held_from, held_to, entries, 0, stop, &mut made)
         .and_then(|()| still_at(parent.as_fd(), &name, here))
-        .and_then(|()| copy_dir_meta(&from, &made_here))
+        .and_then(|()| copy_dir_meta(&from, src, &made_here))
         .map(|()| made)
         .inspect_err(|_| {
             let _ = super::erase::remove_built(dest, Some(here));
@@ -277,10 +277,11 @@ pub(crate) fn still_at(dir: BorrowedFd, name: &CStr, id: FileId) -> io::Result<(
     }
 }
 
-/// Give the folder `to` the mode, xattrs and times of `from`, once its
-/// entries have landed: each one landing moves the folder's mtime.
-fn copy_dir_meta(from: &File, to: &File) -> io::Result<()> {
-    super::fileio::copy_meta(from, &from.metadata()?, to, false)
+/// Give the folder `to` the mode, xattrs and times of `from` ([`super::fileio::copy_meta`]), open
+/// from `path`, once its entries have landed: each one landing moves the folder's mtime.
+fn copy_dir_meta(from: &File, path: &Path, to: &File) -> io::Result<()> {
+    let gadget = super::fileio::on_a_gadget(path);
+    super::fileio::copy_meta(from, &from.metadata()?, to, false, gadget)
 }
 
 /// Opens `path` for a copy to read, beneath the document portal's root following no link when it
@@ -432,7 +433,7 @@ fn copy_entry(
                 },
             );
             copy_entries(from, to, entries, depth + 1, stop, &mut made)?;
-            copy_dir_meta(&src, &dst)?;
+            copy_dir_meta(&src, from.path, &dst)?;
             Ok(Some(Entry::Folder(made)))
         }
         libc::S_IFREG => {
@@ -555,7 +556,8 @@ fn twin_name(e: io::Error, to: &Path) -> io::Error {
 
 /// `fs::copy`, except that an existing `to` is an `AlreadyExists` error
 /// instead of being overwritten: the name was picked as free a moment
-/// ago and nothing else may have taken it since. Keeps `from`'s mode, less its set-ID bits, where the
+/// ago and nothing else may have taken it since. Keeps `from`'s mode, less its set-ID bits (a new
+/// file's off a phone or camera), where the
 /// file system keeps modes ([`super::fileio::copy_meta`]), xattrs (the launcher trust marker re-made for the copy) and
 /// times; until then the copy has no group or other bits. A copy that fails after `to` was
 /// created removes it; one whose process dies leaves it, so puts copy into a part
@@ -606,7 +608,8 @@ fn copy_file(
             }
             None => io::copy(&mut src, &mut dst)?,
         };
-        super::fileio::copy_meta(&src, &src.metadata()?, &dst, true)?;
+        let gadget = super::fileio::on_a_gadget(from);
+        super::fileio::copy_meta(&src, &src.metadata()?, &dst, true, gadget)?;
         Ok(Ident {
             size,
             ..Ident::of(&opened)
