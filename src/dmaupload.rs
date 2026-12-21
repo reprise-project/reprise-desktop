@@ -152,7 +152,7 @@ impl Uploads {
             self.pad_rows,
             fill_rows,
         );
-        made.map_err(|e| match e {
+        made.map(|p| p.dmabuf).map_err(|e| match e {
             LinearFailed::Alloc(e) => {
                 let why = format!("no {w}x{h} buffer: {e}");
                 match alloc.create_buffer(PROBE, PROBE, Fourcc::Argb8888, &[Modifier::Linear]) {
