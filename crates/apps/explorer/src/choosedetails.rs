@@ -49,6 +49,7 @@ impl Explorer {
                 let rows = p.rows();
                 self.take_up();
                 self.apply_details(&rows);
+                self.read_song_cells(ctx);
                 Reply::redraw_all()
             }
             form::Event::Pressed(id @ (UP | DOWN)) => {
@@ -70,7 +71,8 @@ impl Explorer {
         if !self.folder_columns() {
             return;
         }
-        self.settings.order = rows.iter().map(|(f, ..)| f.key().to_string()).collect();
+        let order: Vec<Field> = rows.iter().map(|&(f, ..)| f).collect();
+        self.settings.keep_order(&order);
         let mut widths = Vec::new();
         for &(f, on, w) in rows {
             self.settings.set_hidden(f, !on);

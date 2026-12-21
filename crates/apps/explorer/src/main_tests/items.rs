@@ -14,6 +14,7 @@ fn ascending_puts_folders_first_and_descending_reverses_it_all() {
             shellview::details_fields()[col],
             asc,
             &Default::default(),
+            &Default::default(),
         )
         .into_iter()
         .map(|i| items[i].name.clone())
@@ -45,6 +46,7 @@ fn a_symlink_to_a_folder_sorts_among_the_files() {
             &items,
             shellview::details_fields()[col],
             true,
+            &Default::default(),
             &Default::default(),
         )
         .into_iter()
@@ -383,7 +385,9 @@ fn the_details_section_follows_the_selection() {
     let media = reprisefs::media::Media {
         length: Some(std::time::Duration::from_secs(205)),
         title: Some("Song A".into()),
-        artist: None,
+        album: Some("First Light".into()),
+        track: Some(3),
+        ..Default::default()
     };
     let one = window::details_text(
         "Music",
@@ -396,9 +400,17 @@ fn the_details_section_follows_the_selection() {
     let lines: Vec<&str> = (one.iter().skip(4).step_by(2))
         .map(|(l, _)| l.as_str())
         .collect();
-    assert_eq!(lines[..2], ["Title: Song A", "Length: 3:25"]);
-    assert!(lines[2].starts_with("Date Modified: "), "{lines:?}");
-    assert_eq!(lines[3], "Size: 1.24 KB");
+    assert_eq!(
+        lines[..4],
+        [
+            "Title: Song A",
+            "Album: First Light",
+            "Track: 3",
+            "Length: 3:25"
+        ]
+    );
+    assert!(lines[4].starts_with("Date Modified: "), "{lines:?}");
+    assert_eq!(lines[5], "Size: 1.24 KB");
 
     let many = window::details_text(
         "Documents",

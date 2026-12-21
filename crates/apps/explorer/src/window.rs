@@ -1099,10 +1099,12 @@ pub fn details_text(
                 ],
                 None => [modified, size, None],
             };
-            let media = media.map_or([None, None, None], |m| {
+            let media = media.map_or([None, None, None, None, None], |m| {
                 [
                     (m.title.as_ref()).map(|t| tr!("status-details-title", title = t.as_str())),
                     (m.artist.as_ref()).map(|a| tr!("status-details-artist", artist = a.as_str())),
+                    (m.album.as_ref()).map(|a| tr!("status-details-album", album = a.as_str())),
+                    (m.track).map(|n| tr!("status-details-track", track = n)),
                     (m.length)
                         .map(|l| tr!("status-details-length", length = reprisefs::media::clock(l))),
                 ]

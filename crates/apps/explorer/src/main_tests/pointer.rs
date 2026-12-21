@@ -950,7 +950,13 @@ fn a_dragged_details_title_moves_its_column_and_the_folder_keeps_the_order() {
         "Size stays sorted"
     );
     assert_eq!(ex.sv.moving, None);
-    assert_eq!(ex.settings.order, ["name", "type", "size", "modified"]);
+    assert_eq!(
+        ex.settings.order,
+        [
+            "name", "artist", "album", "length", "type", "size", "modified"
+        ],
+        "the song columns keep their place"
+    );
     assert_eq!(
         ex.settings.width(Field::Kind),
         Some(130),

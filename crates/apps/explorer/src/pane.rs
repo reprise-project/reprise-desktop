@@ -270,6 +270,11 @@ pub fn in_roots(roots: &[PathBuf], dir: &Path) -> bool {
     roots.iter().any(|r| dir.starts_with(r))
 }
 
+/// Whether `place` is a folder [`in_roots`] of Music.
+pub fn is_music(roots: &Roots, place: &Place) -> bool {
+    matches!(place, Place::Folder(dir) if in_roots(&roots.music, dir))
+}
+
 fn folder_tasks(sel: Sel) -> Vec<PaneRow> {
     match sel {
         Sel::None => vec![
@@ -574,12 +579,9 @@ impl Explorer {
         })
     }
 
-    /// Music Tasks' rows in a folder [`in_roots`] of Music; None elsewhere.
+    /// Music Tasks' rows in a Music folder ([`is_music`]); None elsewhere.
     pub(crate) fn pane_music(&self) -> Option<Music> {
-        let Place::Folder(dir) = &self.place else {
-            return None;
-        };
-        in_roots(&self.roots.music, dir).then(|| Music {
+        is_music(&self.roots, &self.place).then(|| Music {
             any: self.songs().next().is_some() || self.songs_below_here().is_some(),
             picked: self.picked_songs().nth(1).is_some(),
         })
