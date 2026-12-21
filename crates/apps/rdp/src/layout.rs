@@ -469,6 +469,9 @@ pub fn usable(client: &[Monitor]) -> Result<ClientDesktop, &'static str> {
     if client.iter().any(|m| m.right < m.left || m.bottom < m.top) {
         return Err("a monitor has no size");
     }
+    // The acceptor announces the client's monitors only under these rules too: sides of 200 to
+    // 8192 pixels (MS-RDPEDISP 2.2.2.2.1), no overlap, each monitor touches another, a corner is
+    // enough (MS-RDPEDISP 3.1.5.2), and exactly one primary, at (0, 0) (MS-RDPBCGR 2.2.1.3.6.1).
     let length = |min: i32, max: i32| i64::from(max) - i64::from(min) + 1;
     let fits = |m: &Monitor| {
         MONITOR_SIDES.contains(&length(m.left, m.right))
@@ -484,9 +487,6 @@ pub fn usable(client: &[Monitor]) -> Result<ClientDesktop, &'static str> {
     if pairs.any(|(i, j)| overlap(&client[i], &client[j])) {
         return Err("two monitors overlap");
     }
-    // The acceptor announces the client's monitors only under the same rules: each monitor
-    // touches another, a corner is enough (MS-RDPEDISP 3.1.5.2), and exactly one primary, at
-    // (0, 0) (MS-RDPBCGR 2.2.1.3.6.1).
     let gap = |a0: i32, a1: i32, b0: i32, b1: i32| i64::from(a0.max(b0)) - i64::from(a1.min(b1));
     let touch = |a: &Monitor, b: &Monitor| {
         gap(a.left, a.right, b.left, b.right) <= 1 && gap(a.top, a.bottom, b.top, b.bottom) <= 1
@@ -744,11 +744,15 @@ mod tests {
             monitor(0, 0, 1919, 1079, true),
             monitor(1920, 0, 3839, 149, false),
         ];
+        let one_short = [
+            monitor(0, 0, 1919, 1079, true),
+            monitor(1920, 0, 2118, 199, false),
+        ];
         let smallest = [
             monitor(0, 0, 1919, 1079, true),
             monitor(1920, 0, 2119, 199, false),
         ];
-        for client in [&narrow, &short] {
+        for client in [&narrow, &short, &one_short] {
             let layout = Layout::new(&screens, client);
             assert_eq!(layout.kind, Kind::Whole, "{client:?} has a side under 200");
             assert_eq!(client_desktop(client), None);
