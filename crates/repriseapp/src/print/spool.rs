@@ -2,7 +2,7 @@
 //! its pages are drawn, so a long job holds no page in memory once it is written. The file is
 //! gone when its handle closes.
 
-use super::doc::Laid;
+use super::doc::{Laid, Missed};
 use super::pdf;
 use reprisekit::controls::printdlg::Range;
 use std::cell::Cell;
@@ -11,13 +11,13 @@ use std::io::{self, BufWriter, Write};
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
 use std::path::Path;
 
-/// `laid`'s pages in `range` drawn one at a time into a PDF written to `out`, and the pages
-/// (from 0) that printed blank. The first failed write ends the drawing.
-pub fn spool<W: Write>(laid: &Laid, range: Range, out: W) -> io::Result<(W, Vec<u32>)> {
+/// `laid`'s pages in `range` drawn one at a time into a PDF written to `out`, and what printed
+/// blank or was left out. The first failed write ends the drawing.
+pub fn spool<W: Write>(laid: &Laid, range: Range, out: W) -> io::Result<(W, Missed)> {
     let mut pdf = pdf::Writer::to(out);
     let copies = laid.copy(range, &mut pdf);
     let failed = Cell::new(pdf.failed());
-    let blank = laid.render(
+    let missed = laid.render(
         range,
         &copies,
         || !failed.get(),
@@ -27,18 +27,18 @@ pub fn spool<W: Write>(laid: &Laid, range: Range, out: W) -> io::Result<(W, Vec<
             shown
         },
     );
-    Ok((pdf.finish()?, blank))
+    Ok((pdf.finish()?, missed))
 }
 
 /// [`spool`] into a new file of its own, which reads from where the writing ended.
-pub fn to_file(laid: &Laid, range: Range) -> io::Result<(File, Vec<u32>)> {
+pub fn to_file(laid: &Laid, range: Range) -> io::Result<(File, Missed)> {
     let dir = reprisexdg::cache_home()
         .ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))?
         .join("reprise/print");
-    let (out, blank) = spool(laid, range, BufWriter::new(unnamed_in(&dir)?))?;
+    let (out, missed) = spool(laid, range, BufWriter::new(unnamed_in(&dir)?))?;
     Ok((
         out.into_inner().map_err(io::IntoInnerError::into_error)?,
-        blank,
+        missed,
     ))
 }
 
@@ -141,8 +141,8 @@ mod tests {
             PageSetup::on(&PAPERS[4]),
             "noise.pdf",
         );
-        let (_, blank) = spool(&laid, Range::All, Counted(written.clone())).unwrap();
-        assert!(blank.is_empty());
+        let (_, missed) = spool(&laid, Range::All, Counted(written.clone())).unwrap();
+        assert!(missed.blank.is_empty());
         let at_draw = at_draw.lock().unwrap();
         assert_eq!(at_draw.len(), PAGES);
         let mut before = 0;

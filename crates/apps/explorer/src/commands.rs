@@ -18,7 +18,7 @@ pub enum Command {
     Run(reprisefs::program::ScriptOpen),
     OpenWith(usize),
     ChooseProgram,
-    /// The selected files on the default printer ([`crate::print::print`]).
+    /// The selected files printed ([`Explorer::print_selected`]).
     Print,
     /// The selected files in their editor: Paint for a picture it saves, else the text editor.
     Edit,

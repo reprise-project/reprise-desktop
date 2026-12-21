@@ -156,6 +156,7 @@ menu-item-open = &Open
 print-no-default = There is no default printer. Set one in Printers.
 print-no-printer = There is no printer. Add one in Printers.
 print-why-cups = { $file } did not print: { $why }
+print-errors-title = Explorer
 menu-item-extract-all = Extract A&ll...
 menu-item-extract = E&xtract
 menu-item-copy = &Copy

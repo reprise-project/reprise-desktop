@@ -20,7 +20,7 @@ pub use topdf::{Saved, follow_saved};
 use crate::keys::form_input;
 use crate::oneshot::{self, NoticeBox};
 use crate::{Child, Ctx, DropForm, Event, PointerInput, Poster, Reply, WinId};
-use doc::Laid;
+use doc::{Laid, Missed};
 use reprisebus::instance::Handoff;
 use reprisekit::access::{ROOT, Tree};
 use reprisekit::controls::form::{self, Form};
@@ -182,8 +182,8 @@ struct Listed {
 
 enum Msg {
     Listed(u64, Box<Listed>),
-    /// A job sent, with the pages (from 0) it printed blank, or why it was refused.
-    Sent(Result<Vec<u32>, cups::Error>),
+    /// A job sent or saved, with what it printed blank or left out, or why it was refused.
+    Sent(Result<Missed, cups::Error>),
     /// Save as PDF wrote nothing.
     PdfFailed(topdf::Failure),
     /// Save as PDF wrote a file into this folder.
@@ -738,10 +738,11 @@ impl Printing {
                 &flag,
             );
             match &sent {
-                Ok((id, _)) => log::info!("print: job {id} on {queue}"),
+                Ok((Some(id), _)) => log::info!("print: job {id} on {queue}"),
+                Ok((None, _)) => log::info!("print: nothing to send to {queue}"),
                 Err(e) => log::warn!("print: {queue} refused the job: {e:?}"),
             }
-            poster.post(Msg::Sent(sent.map(|(_, blank)| blank)));
+            poster.post(Msg::Sent(sent.map(|(_, missed)| missed)));
         });
         self.sending.push(Job { handle, creating });
         Step::reply(Reply::redraw_all())
@@ -782,12 +783,13 @@ impl Printing {
                 Err(e) => return poster.post(Msg::PdfFailed(e)),
             };
             match topdf::write(&laid, range, &path) {
-                Ok(blank) => {
+                Ok(missed) if missed.nothing => poster.post(Msg::Sent(Ok(missed))),
+                Ok(missed) => {
                     log::info!("print: saved {}", path.display());
                     if let Some(dir) = path.parent() {
                         poster.post(Msg::PdfSaved(dir.to_path_buf()));
                     }
-                    poster.post(Msg::Sent(Ok(blank)));
+                    poster.post(Msg::Sent(Ok(missed)));
                     topdf::announce(&app, &title, &path);
                 }
                 Err(e) => {
@@ -821,16 +823,10 @@ impl Printing {
                     }
                     _ => false,
                 },
-                Msg::Sent(Ok(blank)) if blank.is_empty() => false,
-                Msg::Sent(Ok(blank)) => {
+                Msg::Sent(Ok(missed)) if missed == Missed::default() => false,
+                Msg::Sent(Ok(missed)) => {
                     let icon = self.warn_icon.clone();
-                    let (pages, more) = page_list(&blank);
-                    let text = tr!(
-                        "print-pages-blank",
-                        count = blank.len(),
-                        pages = pages,
-                        more = more
-                    );
+                    let text = missed_text(&missed);
                     self.errors.show(&self.title, text, icon);
                     true
                 }
@@ -1057,8 +1053,8 @@ struct JobAsks {
 }
 
 /// Draw `laid`'s pages in `range` one at a time into a PDF and send it to `queue`; for a
-/// `driverless` printer, to the temporary queue cupsd makes for it first. The job's id and the
-/// pages (from 0) that printed blank.
+/// `driverless` printer, to the temporary queue cupsd makes for it first. The job's id, none when
+/// no page was drawn and nothing was sent, and what printed blank or was left out.
 fn send(
     laid: &Laid,
     range: Range,
@@ -1067,7 +1063,7 @@ fn send(
     title: &str,
     job: JobAsks,
     creating: &AtomicBool,
-) -> Result<(i32, Vec<u32>), cups::Error> {
+) -> Result<(Option<i32>, Missed), cups::Error> {
     let (server, user) = (http::Server::find(), login_name());
     let queue = match driverless {
         Some(printer) => {
@@ -1080,8 +1076,11 @@ fn send(
         }
         None => queue.to_string(),
     };
-    let (pdf, blank) =
+    let (pdf, missed) =
         spool::to_file(laid, range).map_err(|e| cups::Error::Spool(e.to_string()))?;
+    if missed.nothing {
+        return Ok((None, missed));
+    }
     let job = cups::Job {
         title: title.into(),
         pdf,
@@ -1089,11 +1088,42 @@ fn send(
         media: laid.setup().paper().media.to_string(),
         asks: job.asks,
     };
-    cups::print(&server, &user, &queue, job).map(|id| (id, blank))
+    cups::print(&server, &user, &queue, job).map(|id| (Some(id), missed))
 }
 
-/// The runs of blank pages a box names before it counts the rest.
+/// The runs of blank pages, or the files left out, a box names before it counts the rest.
 const LISTED_RUNS: usize = 8;
+
+/// What the box after a job says of `missed`: the files it left out, else its blank pages.
+fn missed_text(missed: &Missed) -> String {
+    if missed.left_out.is_empty() {
+        let (pages, more) = page_list(&missed.blank);
+        return tr!(
+            "print-pages-blank",
+            count = missed.blank.len(),
+            pages = pages,
+            more = more
+        );
+    }
+    let names = &missed.left_out;
+    let files = names[..names.len().min(LISTED_RUNS)].join(", ");
+    let more = names.len().saturating_sub(LISTED_RUNS);
+    let count = names.len();
+    match missed.nothing {
+        true => tr!(
+            "print-files-none",
+            count = count,
+            files = files,
+            more = more
+        ),
+        false => tr!(
+            "print-files-left-out",
+            count = count,
+            files = files,
+            more = more
+        ),
+    }
+}
 
 /// Pages (from 0) as the Print dialog's Pages box takes them, from 1: runs of three or more as
 /// ranges ("2, 5-7"), the first [`LISTED_RUNS`] of them, and how many pages are left out.
@@ -1156,10 +1186,11 @@ mod tests {
     fn a_job_with_pages_printed_blank_names_them_in_a_box() {
         let ctx = ctx();
         let mut p = Printing::new("Document Viewer");
-        p.poster(&ctx).post(Msg::Sent(Ok(Vec::new())));
+        p.poster(&ctx).post(Msg::Sent(Ok(Missed::default())));
         assert!(!p.wake(), "a whole job says nothing");
         assert!(!p.errors.is_shown());
-        p.poster(&ctx).post(Msg::Sent(Ok(vec![1, 4, 5, 6, 8, 9])));
+        p.poster(&ctx)
+            .post(Msg::Sent(Ok(blank(vec![1, 4, 5, 6, 8, 9]))));
         assert!(p.wake());
         let shown = p.errors.shown().expect("a box over the blank pages");
         assert_eq!(
@@ -1167,7 +1198,7 @@ mod tests {
             "The document was sent to the printer, but pages 2, 5-7, 9, 10 could not be drawn and print blank."
         );
         p.errors.close();
-        p.poster(&ctx).post(Msg::Sent(Ok(vec![0])));
+        p.poster(&ctx).post(Msg::Sent(Ok(blank(vec![0]))));
         p.wake();
         let shown = p.errors.shown().expect("a box over the blank page");
         assert_eq!(
@@ -1176,12 +1207,51 @@ mod tests {
         );
         p.errors.close();
         let every_other: Vec<u32> = (0..1000).step_by(2).collect();
-        p.poster(&ctx).post(Msg::Sent(Ok(every_other)));
+        p.poster(&ctx).post(Msg::Sent(Ok(blank(every_other))));
         p.wake();
         let shown = p.errors.shown().expect("a box over the blank pages");
         assert_eq!(
             shown.fields.text,
             "The document was sent to the printer, but pages 1, 3, 5, 7, 9, 11, 13, 15 and 492 more could not be drawn and print blank."
+        );
+    }
+
+    fn blank(pages: Vec<u32>) -> Missed {
+        Missed {
+            blank: pages,
+            ..Missed::default()
+        }
+    }
+
+    #[test]
+    fn a_job_that_left_files_out_names_them_in_a_box() {
+        let ctx = ctx();
+        let mut p = Printing::new("Explorer");
+        let mut box_over = |names: &[&str], nothing| {
+            let missed = Missed {
+                blank: Vec::new(),
+                left_out: names.iter().map(|n| n.to_string()).collect(),
+                nothing,
+            };
+            p.poster(&ctx).post(Msg::Sent(Ok(missed)));
+            assert!(p.wake());
+            let text = p.errors.shown().expect("a box").fields.text.clone();
+            p.errors.close();
+            text
+        };
+        assert_eq!(
+            box_over(&["fake.jpg"], false),
+            "fake.jpg could not be printed and was left out of the document."
+        );
+        assert_eq!(
+            box_over(&["a.jpg", "b.png"], true),
+            "a.jpg, b.png could not be printed."
+        );
+        let many: Vec<String> = (1..=10).map(|i| format!("{i}.png")).collect();
+        let many: Vec<&str> = many.iter().map(String::as_str).collect();
+        assert_eq!(
+            box_over(&many, false),
+            "1.png, 2.png, 3.png, 4.png, 5.png, 6.png, 7.png, 8.png and 2 more could not be printed and were left out of the document."
         );
     }
 
