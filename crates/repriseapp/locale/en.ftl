@@ -133,6 +133,24 @@ print-pages-blank =
            *[other] { $pages } and { $more } more
         } could not be drawn and print blank.
     }
+# files lists the names of the pictures that did not read ("a.jpg, b.png"); count is how many; more is how many of them files leaves out.
+print-files-left-out =
+    { $count ->
+        [one] { $files } could not be printed and was left out of the document.
+       *[other] { $more ->
+            [0] { $files }
+           *[other] { $files } and { $more } more
+        } could not be printed and were left out of the document.
+    }
+# As print-files-left-out, when none of the pictures read, so nothing was printed.
+print-files-none =
+    { $count ->
+        [one] { $files } could not be printed.
+       *[other] { $more ->
+            [0] { $files }
+           *[other] { $files } and { $more } more
+        } could not be printed.
+    }
 # The title of the box over files that did not print; file is the first one's name.
 print-files-failed =
     { $count ->

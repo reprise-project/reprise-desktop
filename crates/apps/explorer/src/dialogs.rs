@@ -1156,7 +1156,7 @@ impl Explorer {
     }
 
     pub fn children(&self) -> Vec<Child> {
-        let mut out = Vec::new();
+        let mut out = self.printing.children();
         let (text, px, u) = (&self.dialog_text, self.forms.fonts.size_px, self.forms.text);
         if let Some(d) = self.dialog() {
             let size = match self.box_fields() {

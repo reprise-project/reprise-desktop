@@ -2703,12 +2703,20 @@ impl Explorer {
         }
     }
 
-    /// Prints the selected files on the default printer; one warning box tells what did not print.
+    /// Opens Print on a selection of pictures ([`Explorer::print_pictures`]). Other files go to the
+    /// default printer; one warning box tells what did not print.
     pub(crate) fn print_selected(&mut self, ctx: &mut Ctx) -> Reply {
         let Some(items) = self.selected_local() else {
             return Reply::none();
         };
         let paths: Vec<PathBuf> = items.iter().map(|it| it.path.clone()).collect();
+        if items
+            .iter()
+            .all(|it| !it.is_dir && repriseapp::decode::is_image(&it.path))
+        {
+            self.print_pictures(paths, ctx);
+            return Reply::redraw();
+        }
         self.spawn_job(ctx, move || {
             let printed = crate::print::print(&paths);
             Box::new(move |ex: &mut Explorer, ctx: &mut Ctx| match printed {

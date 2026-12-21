@@ -476,7 +476,7 @@ fn a_document_prints_each_page_on_its_own_sheet_drawn_at_300_dpi_of_its_place() 
             true
         },
     );
-    assert_eq!(blank, [1], "the page not drawn is named");
+    assert_eq!(blank.blank, [1], "the page not drawn is named");
     assert_eq!(LIVE.with(Cell::get), (0, 1), "one raw page at most");
     let asked = asked.lock().unwrap().clone();
     assert_eq!(asked[0], (0, (600, 300)), "2 by 1 inches at 300 dpi");
@@ -819,4 +819,101 @@ fn a_jpeg_file_of_another_size_or_changed_since_is_not_printed() {
         let laid = Laid::new(doc(jpeg_at(&dir, &bytes, same)), a4(25 * MM), "a.jpg");
         picture(&rendered(&laid)[0]);
     }
+}
+
+/// A `w` x `h` PNG of grey.
+fn png_file(w: u32, h: u32) -> Vec<u8> {
+    use image::ImageEncoder as _;
+    let mut bytes = Vec::new();
+    image::codecs::png::PngEncoder::new(&mut bytes)
+        .write_image(
+            &vec![90; (w * h * 3) as usize],
+            w,
+            h,
+            image::ExtendedColorType::Rgb8,
+        )
+        .unwrap();
+    bytes
+}
+
+#[test]
+fn picture_files_print_one_to_a_sheet_turned_to_their_shape_and_filling_the_margins() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = |name: &str, bytes: Vec<u8>| {
+        let path = dir.path().join(name);
+        std::fs::write(&path, bytes).unwrap();
+        path
+    };
+    let files = vec![
+        file("wide.jpg", jpeg_file(400, 300)),
+        file("fake.jpg", b"not a picture".to_vec()),
+        file("tall.png", png_file(30, 40)),
+    ];
+    let setup = a4(25 * MM);
+    let laid = Laid::new(Doc::Files(files), setup.clone(), "pictures");
+    assert_eq!(laid.pages(), 3);
+    let mut pages = Vec::new();
+    let missed = laid.render(
+        Range::All,
+        &Copies::new(),
+        || true,
+        |p| {
+            pages.push(p);
+            true
+        },
+    );
+    assert_eq!(
+        missed,
+        Missed {
+            blank: Vec::new(),
+            left_out: vec!["fake.jpg".into()],
+            nothing: false,
+        },
+        "the file that is no picture is left out and named"
+    );
+    assert_eq!(pages.len(), 2);
+    let (w, h) = paper(&setup);
+    let body = |landscape| {
+        let b = PageSetup {
+            landscape,
+            ..setup.clone()
+        }
+        .body();
+        [b.x, b.y, b.width, b.height].map(points)
+    };
+    assert_eq!(pages[0].size, (h, w), "a landscape sheet");
+    match &pages[0].content {
+        pdf::Content::Jpeg { at, turns, .. } => {
+            assert_eq!(*turns, 0);
+            let room = body(true);
+            assert_eq!(at[3], room[3], "as tall as the margins leave");
+            assert!(at[2] < room[2]);
+        }
+        _ => panic!("the JPEG as its file is"),
+    }
+    assert_eq!(pages[1].size, (w, h), "a portrait sheet");
+    let (image, at) = picture(&pages[1]);
+    assert_eq!(
+        (image.width, image.height),
+        (30, 40),
+        "never drawn larger than its file"
+    );
+    let room = body(false);
+    assert_eq!(at[2], room[2], "as wide as the margins leave");
+}
+
+#[test]
+fn picture_files_none_of_which_read_hand_over_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("fake.jpg");
+    std::fs::write(&path, b"not a picture").unwrap();
+    let laid = Laid::new(Doc::Files(vec![path]), a4(25 * MM), "fake.jpg");
+    let missed = laid.render(
+        Range::All,
+        &Copies::new(),
+        || true,
+        |_| panic!("no page is handed over"),
+    );
+    assert!(missed.nothing);
+    assert_eq!(missed.left_out, ["fake.jpg"]);
 }

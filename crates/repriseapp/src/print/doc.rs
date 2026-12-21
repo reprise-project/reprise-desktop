@@ -1,12 +1,12 @@
 //! What a program prints, cut into pages away from its event loop: a text wrapped between the
-//! margins, a picture placed between them as Page Setup's scaling says, or a document's pages,
-//! each drawn by the program at the size its place asks. A text prints as glyphs in the fonts it
-//! is drawn in. Other pages are drawn one at a time and deflated before the next is drawn, so a
-//! long document holds one raw page at once, and a picture larger than it prints is shrunk as it
-//! is laid out, so the job does not keep it whole.
+//! margins, a picture placed between them as Page Setup's scaling says, a document's pages,
+//! each drawn by the program at the size its place asks, or picture files, one to a sheet. A
+//! text prints as glyphs in the fonts it is drawn in. Other pages are drawn one at a time and
+//! deflated before the next is drawn, so a long document holds one raw page at once, and a
+//! picture larger than it prints is shrunk as it is laid out, so the job does not keep it whole.
 
 use super::{DPI, pdf};
-use crate::decode::Budget;
+use crate::decode::{Budget, Decoders};
 use reprisekit::controls::imageview;
 use reprisekit::controls::multiedit::{Metrics, Row};
 use reprisekit::controls::pagesetup::{self, PageSetup, points};
@@ -17,7 +17,7 @@ use reprisekit::text::TextRenderer;
 use reprisekit::theme::FontConfig;
 use std::collections::BTreeMap;
 use std::io::Write;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 /// The largest text size printed, in points.
@@ -87,6 +87,11 @@ pub enum Doc {
         draw: PageDrawer,
         copy: Option<PageCopier>,
     },
+    /// Picture files, each read as its sheet prints and turned upright as its Exif says. A job
+    /// turns each sheet of Page Setup's paper to its picture's shape and fills the margins with
+    /// the picture, a JPEG as its file is. A file that does not read or decode is left out.
+    /// Print Preview shows none of them.
+    Files(Vec<PathBuf>),
 }
 
 /// The file a [`Doc::Picture`] was decoded from, read as a job is written: the job holds it as it
@@ -119,6 +124,17 @@ pub type PageCopier = Arc<dyn Fn(std::ops::Range<u32>, usize) -> Option<pdf::Cop
 
 /// The pages [`Laid::copy`] copied into a job, by page (from 0).
 pub type Copies = BTreeMap<u32, pdf::Form>;
+
+/// What a job did not print as asked.
+#[derive(Debug, Default, PartialEq)]
+pub struct Missed {
+    /// A document's pages (from 0) its drawer could not draw, handed over blank.
+    pub blank: Vec<u32>,
+    /// The names of the picture files that did not read or decode, left out of the job.
+    pub left_out: Vec<String>,
+    /// No page was handed over, so there is nothing to send or save.
+    pub nothing: bool,
+}
 
 /// A [`Doc`] cut into pages at a page setup.
 pub struct Laid {
@@ -169,6 +185,10 @@ impl Laid {
                 let rows = vec![Vec::new(); sizes.len()];
                 (Doc::Pages { sizes, draw, copy }, rows)
             }
+            Doc::Files(files) => {
+                let rows = vec![Vec::new(); files.len()];
+                (Doc::Files(files), rows)
+            }
         };
         Laid {
             doc,
@@ -218,15 +238,14 @@ impl Laid {
     /// `copies` as its form, a picture with its JPEG as that, else drawn and deflated one after
     /// the other. A text page with a glyph drawn from a bitmap (a colour emoji), or a page `out`
     /// refuses (returns `false` for) as its fonts do not embed, is handed over again drawn. No
-    /// further page is drawn once `go` is false. Returns the pages (from 0) handed over blank, as
-    /// [`Laid::draw`] does.
+    /// further page is drawn once `go` is false. Returns what was handed over blank or left out.
     pub fn render(
         &self,
         range: Range,
         copies: &Copies,
         go: impl Fn() -> bool,
         mut out: impl FnMut(pdf::Page) -> bool,
-    ) -> Vec<u32> {
+    ) -> Missed {
         if let Doc::Pages { sizes, draw, .. } = &self.doc {
             let mut blank = Vec::new();
             for i in range.of(self.pages()).take_while(|_| go()) {
@@ -245,7 +264,30 @@ impl Laid {
                     out(page(&self.setup, &raw.0, at));
                 }
             }
-            return blank;
+            return Missed {
+                blank,
+                ..Missed::default()
+            };
+        }
+        if let Doc::Files(files) = &self.doc {
+            let (mut left_out, mut handed) = (Vec::new(), false);
+            for i in range.of(self.pages()).take_while(|_| go()) {
+                let Some(path) = files.get(i as usize) else {
+                    continue;
+                };
+                match self.file_page(path) {
+                    Some(p) => {
+                        out(p);
+                        handed = true;
+                    }
+                    None => left_out.push(file_name(path)),
+                }
+            }
+            return Missed {
+                blank: Vec::new(),
+                left_out,
+                nothing: !handed,
+            };
         }
         if let Doc::Picture {
             jpeg: Some(file),
@@ -263,12 +305,16 @@ impl Laid {
                     turns: *turns,
                 },
             });
-            return Vec::new();
+            return Missed::default();
         }
         let Doc::Text { font, lines } = &self.doc else {
-            return self.draw_while(range, &go, |_, c, at| {
+            let blank = self.draw_while(range, &go, |_, c, at| {
                 out(page(&self.setup, c, at));
             });
+            return Missed {
+                blank,
+                ..Missed::default()
+            };
         };
         let face = font.load();
         let face = face_of(&face, font);
@@ -288,13 +334,13 @@ impl Laid {
             let raw = Raw::new(printpage::draw_page(face, &m, &runs, size));
             out(page(&self.setup, &raw.0, at));
         }
-        Vec::new()
+        Missed::default()
     }
 
     /// The pages `range` covers, drawn one after the other at [`DPI`]: each page's number from
     /// 0, its drawing and where that goes on the page (hundredths of a millimetre) handed to
     /// `out`, then dropped. Print Preview draws its pages here. Returns the pages (from 0) of a
-    /// [`Doc::Pages`] its drawer could not draw, handed over blank.
+    /// [`Doc::Pages`] its drawer could not draw, handed over blank. A [`Doc::Files`] draws none.
     pub fn draw(&self, range: Range, out: impl FnMut(u32, &Canvas, Rect)) -> Vec<u32> {
         self.draw_while(range, &|| true, out)
     }
@@ -335,8 +381,44 @@ impl Laid {
                     }
                 }
             }
+            Doc::Files(_) => {}
         }
         blank
+    }
+
+    /// The sheet the picture file at `path` prints on: its JPEG as it is, else its picture
+    /// decoded and shrunk to the px it prints at.
+    fn file_page(&self, path: &Path) -> Option<pdf::Page> {
+        let bytes = Arc::new(reprisefs::ops::read_regular(path, Budget::viewer().file).ok()?);
+        if let Some(jpeg) = pdf::Jpeg::of(bytes.clone()) {
+            let (sheet, at) = file_sheet(&self.setup, jpeg.size());
+            return Some(pdf::Page {
+                size: paper(&sheet),
+                content: pdf::Content::Jpeg {
+                    jpeg,
+                    at: [at.x, at.y, at.width, at.height].map(points),
+                    turns: 0,
+                },
+            });
+        }
+        let (sheet, raw, at) = self.decoded_file(&bytes)?;
+        Some(page(&sheet, &raw.0, at))
+    }
+
+    /// The picture in `bytes` upright and shrunk to the px it prints at, the sheet it goes on,
+    /// turned to its shape, and where it goes there.
+    fn decoded_file(&self, bytes: &[u8]) -> Option<(PageSetup, Raw, Rect)> {
+        let (w, h) = body_px(&self.setup);
+        let long = w.max(h).max(1) as u32;
+        let budget = Budget::viewer();
+        let decoded = Decoders::default_set()
+            .decode(bytes, (long, long), budget)
+            .ok()?;
+        let size = (decoded.canvas.width, decoded.canvas.height);
+        let (sheet, at) = file_sheet(&self.setup, size);
+        let picture = shrunk(Arc::new(decoded.canvas), 0, at);
+        let picture = Arc::try_unwrap(picture).unwrap_or_else(|p| (*p).clone());
+        Some((sheet, Raw::new(picture), at))
     }
 
     /// Page `i` of a [`Doc::Pages`] drawn, and where it goes on the page (hundredths of a
@@ -515,6 +597,28 @@ fn sheet_place(s: &PageSetup, (w, h): (f32, f32)) -> (Rect, u8) {
     };
     let shown = imageview::turned(size, turns);
     (printpage::place(shown, 72, room, s.scaling), turns)
+}
+
+/// A picture file's sheet of `s`'s paper, turned to the picture's `size` when it is not square,
+/// and where the picture goes on it, filling the margins.
+fn file_sheet(s: &PageSetup, size: (u32, u32)) -> (PageSetup, Rect) {
+    let mut sheet = PageSetup {
+        scaling: pagesetup::Scaling::Fit,
+        ..s.clone()
+    };
+    if size.0 != size.1 {
+        sheet.landscape = size.0 > size.1;
+    }
+    let at = printpage::place(size, DPI as u32, sheet.body(), sheet.scaling);
+    (sheet, at)
+}
+
+/// The name a box shows for the file at `path`.
+fn file_name(path: &Path) -> String {
+    path.file_name()
+        .unwrap_or(path.as_os_str())
+        .to_string_lossy()
+        .into_owned()
 }
 
 /// A white pixel, a page that printed blank.

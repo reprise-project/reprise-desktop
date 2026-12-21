@@ -72,6 +72,7 @@ use repriseapp::decode::Decoders;
 use repriseapp::keys::AltArm;
 use repriseapp::listicons::{ListIcons, ReadIcons};
 use repriseapp::listjob::Job;
+use repriseapp::print::Printing;
 use repriseapp::thumbs::{self, Thumbs};
 use repriseapp::{
     App, BTN_LEFT, BTN_RIGHT, Child, Ctx, DropForm, Event, FileDrop, MAIN, PointerInput, Reply,
@@ -179,6 +180,8 @@ pub(crate) enum Launch {
         name: String,
         bus: Option<std::sync::Arc<(reprisefs::apps::AppEntry, String)>>,
     },
+    /// Save as PDF's file dialog, which takes the focus with the token ([`Printing::handoff`]).
+    Print,
 }
 
 /// Where [`Explorer::open_folder`] opens a folder.
@@ -753,6 +756,8 @@ pub struct Explorer {
     opening: Vec<(PathBuf, Job<Opened>)>,
     /// Starts waiting on their tokens, in the order asked ([`Explorer::launch`]).
     launches: std::collections::VecDeque<Launch>,
+    /// Print on pictures ([`Explorer::print_pictures`]).
+    pub(crate) printing: Printing,
     watch: Option<Watch>,
     /// The watch on the Folders tree's expanded folders, made once one is expanded, and the
     /// folders it was last set to ([`Explorer::sync_tree_watch`]).
@@ -1599,6 +1604,7 @@ impl Explorer {
             following: None,
             opening: Vec::new(),
             launches: Default::default(),
+            printing: Printing::new(&tr!("print-errors-title")),
             pins: (!cfg!(test)).then(|| {
                 let wake = ctx.wake.clone();
                 reprisefs::pins::Pins::start(move || wake.wake())
@@ -3502,6 +3508,10 @@ impl Explorer {
     pub(crate) fn launch(&mut self, handoff: Handoff, ctx: &mut Ctx) -> Reply {
         match self.launches.pop_front() {
             None => Reply::none(),
+            Some(Launch::Print) => {
+                self.printing.handoff(handoff);
+                Reply::none()
+            }
             Some(Launch::Terminal(argv, dir, app, name)) => {
                 let at = dir.clone();
                 let run = move || match repriseapp::start_handed(
@@ -4139,6 +4149,9 @@ fn route(ex: &mut Explorer, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
     if win != MAIN {
         ex.alt_arm.interrupt();
     }
+    if ex.printing.owns(win) {
+        return ex.print_event(win, ev, ctx);
+    }
     if is_dialog(win) {
         // An event for a box that closed, such as a held Enter's repeat, is not the next box's.
         if win != ex.dialog_win() {
@@ -4207,7 +4220,14 @@ fn route(ex: &mut Explorer, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
         Event::PastedFiles(clip, read) => ex.pasted_read(clip, read, ctx),
         Event::PastedImage(bytes) => ex.pasted_image(bytes, ctx),
         Event::Pasted(text) | Event::PastedPrimary(text) => ex.paste_text(&text),
-        Event::Wake => ex.wake(ctx),
+        Event::Wake => {
+            let printed = ex.printing.wake();
+            let woke = ex.wake(ctx);
+            Reply {
+                redraw_all: woke.redraw_all || printed,
+                ..woke
+            }
+        }
         Event::Handoff(handoff) => ex.launch(handoff, ctx),
         Event::Blink => {
             // The Address and Search fields' carets are the only things in the window that blink.
@@ -4401,6 +4421,10 @@ impl App for Lazy {
         };
         ex.follow_forms(ctx);
         ex.follow_look(ctx);
+        if ex.printing.owns(win) {
+            ex.printing.draw(win, c, ctx);
+            return;
+        }
         if is_dialog(win) {
             ex.shortcut_page(ctx);
             ex.fit_chooser(ctx);
@@ -4485,7 +4509,11 @@ impl repriseapp::Extended for Lazy {
     }
 
     fn parent(&self, win: WinId) -> Option<WinId> {
-        Some(self.inner.as_ref().map_or(MAIN, |ex| ex.parent_of(win)))
+        match &self.inner {
+            Some(ex) if ex.printing.owns(win) => ex.printing.parent(win),
+            Some(ex) => Some(ex.parent_of(win)),
+            None => Some(MAIN),
+        }
     }
 
     fn caption(&self, win: WinId) -> repriseapp::Caption {
@@ -4570,7 +4598,7 @@ impl repriseapp::Extended for Lazy {
                 .sheet
                 .sheet
                 .open_mut(),
-            _ => return None,
+            _ => return self.inner.as_mut()?.printing.drop_form(win),
         };
         Some(DropForm { form, px: None })
     }
@@ -4624,6 +4652,7 @@ impl repriseapp::Extended for Lazy {
         };
         ex.follow_forms(ctx);
         match win {
+            w if ex.printing.owns(w) => ex.printing.access(w, tree, ctx),
             w if is_dialog(w) => {
                 ex.shortcut_page(ctx);
                 ex.fit_chooser(ctx);

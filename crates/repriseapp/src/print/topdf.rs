@@ -3,7 +3,7 @@
 //! with Open and Show in Folder. The balloon is followed by `reprise-portal --saved-pdf`, so its
 //! buttons outlive the program that printed.
 
-use super::doc::Laid;
+use super::doc::{Laid, Missed};
 use super::spool;
 use reprisebus::instance::Handoff;
 use reprisebus::notify::{self, Balloon};
@@ -117,12 +117,12 @@ pub fn ask(input: &Input, handoff: &Handoff) -> Result<Option<PathBuf>, Failure>
     }
 }
 
-/// `laid`'s pages in `range` drawn into a PDF at `path`, and the pages (from 0) that came out
-/// blank. The pages go to a new file beside `path` that replaces it once written whole, so a
-/// failed write leaves a file already at `path` as it was. A replaced file keeps its permissions
-/// where the folder allows them, and a symlink at `path` to an existing file keeps pointing at the
-/// file written.
-pub fn write(laid: &Laid, range: Range, path: &Path) -> io::Result<Vec<u32>> {
+/// `laid`'s pages in `range` drawn into a PDF at `path`, and what came out blank or was left out.
+/// The pages go to a new file beside `path` that replaces it once written whole, so a failed
+/// write, or one with no page, leaves a file already at `path` as it was. A replaced file keeps
+/// its permissions where the folder allows them, and a symlink at `path` to an existing file
+/// keeps pointing at the file written.
+pub fn write(laid: &Laid, range: Range, path: &Path) -> io::Result<Missed> {
     let resolved = std::fs::canonicalize(path).ok();
     let path = resolved.as_deref().unwrap_or(path);
     let name = path.file_name().ok_or(io::ErrorKind::InvalidInput)?;
@@ -135,7 +135,10 @@ pub fn write(laid: &Laid, range: Range, path: &Path) -> io::Result<Vec<u32>> {
         .write(true)
         .create_new(true)
         .open(&partial)?;
-    let written = spool::spool(laid, range, BufWriter::new(file)).and_then(|(out, blank)| {
+    let written = spool::spool(laid, range, BufWriter::new(file)).and_then(|(out, missed)| {
+        if missed.nothing {
+            return Ok(missed);
+        }
         let file = out.into_inner().map_err(io::IntoInnerError::into_error)?;
         if let Ok(old) = std::fs::metadata(path)
             && let Err(e) = file.set_permissions(old.permissions())
@@ -149,9 +152,9 @@ pub fn write(laid: &Laid, range: Range, path: &Path) -> io::Result<Vec<u32>> {
         {
             log::warn!("save as pdf: syncing the folder: {e}");
         }
-        Ok(blank)
+        Ok(missed)
     });
-    if written.is_err() {
+    if !written.as_ref().is_ok_and(|m| !m.nothing) {
         let _ = std::fs::remove_file(&partial);
     }
     written

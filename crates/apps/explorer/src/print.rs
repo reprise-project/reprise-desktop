@@ -1,11 +1,45 @@
-//! Print on a file's menu: each selected file goes to the default printer, else the only printer
-//! there is ([`cups::target`]), as its own job through repriseapp's CUPS client. A folder, a FIFO
-//! or a device among them is skipped, and the box that names it says what went to the printer.
+//! Print on a file's menu. Pictures open the Print dialog for one job, a sheet each
+//! ([`Doc::Files`]). Other files each go to the default printer, else the only printer there is
+//! ([`cups::target`]), as their own job through repriseapp's CUPS client. A folder, a FIFO or a
+//! device among them is skipped, and the box that names it says what went to the printer.
 
 use std::path::{Path, PathBuf};
 
-use repriseapp::print::{cups, http::Server, login_name};
+use crate::{Explorer, Launch};
+use repriseapp::print::{Doc, Step, cups, http::Server, login_name};
+use repriseapp::{Ctx, Event, Reply, WinId};
 use reprisekit::tr;
+
+impl Explorer {
+    /// The Print dialog for `paths`, all pictures, titled in the print queue by the one picture's
+    /// name or the folder of several.
+    pub(crate) fn print_pictures(&mut self, paths: Vec<PathBuf>, ctx: &Ctx) {
+        let first = paths.first().map(PathBuf::as_path);
+        let file = first.and_then(Path::file_name);
+        let title = match paths.len() {
+            1 => file,
+            _ => first
+                .and_then(Path::parent)
+                .and_then(Path::file_name)
+                .or(file),
+        };
+        let title = title.unwrap_or_default().to_string_lossy().into_owned();
+        self.printing.from_file(first);
+        self.printing.print(Doc::Files(paths), &title, ctx);
+    }
+
+    /// An event on one of Print's windows. A Print asks for a token Save as PDF's file dialog
+    /// may take the focus with ([`Explorer::launch`]).
+    pub(crate) fn print_event(&mut self, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
+        match self.printing.event(win, &ev, ctx) {
+            Step::Reply(r) => {
+                self.launches.extend((0..r.handoffs).map(|_| Launch::Print));
+                *r
+            }
+            Step::SetupChanged => Reply::redraw_all(),
+        }
+    }
+}
 
 /// Why the files of a Print did not all print.
 #[derive(Debug, PartialEq)]
@@ -214,6 +248,36 @@ mod tests {
             }
             _ => panic!("a message box is up"),
         }
+    }
+
+    #[test]
+    fn print_on_pictures_opens_the_print_dialog_and_hands_it_its_token() {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        for name in ["a.jpg", "b.png"] {
+            std::fs::write(dir.path().join(name), b"picture").expect("write");
+        }
+        let mut ctx = crate::tests::test_ctx();
+        let place = crate::Place::Folder(dir.path().to_path_buf());
+        let mut ex = crate::tests::test_explorer(place, &mut ctx);
+        crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.items.len() == 2);
+        ex.sv.selection.select_all(2);
+        ex.print_selected(&mut ctx);
+        let print = repriseapp::print::PRINT;
+        assert!(
+            ex.children().iter().any(|c| c.id == print),
+            "the Print dialog is up"
+        );
+        let enter = Event::Key(repriseapp::KeyInput {
+            sym: reprisekit::textedit::keysym::RETURN,
+            utf8: None,
+            mods: Default::default(),
+            edit: None,
+        });
+        let reply = ex.event(print, enter, &mut ctx);
+        assert_eq!(reply.handoffs, 1, "a token for Save as PDF's file dialog");
+        let reply = crate::tests::hand(&mut ex, None, &mut ctx);
+        assert!(reply.spawn.is_empty(), "the token starts no program");
+        assert!(ex.launches.is_empty(), "the token went to Print");
     }
 
     #[test]
