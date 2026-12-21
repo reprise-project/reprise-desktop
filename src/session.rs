@@ -10,7 +10,7 @@
 //! windows are asked to close (`sessionend`), as a signal or a lost GPU ends the session
 //! (`sessionend::quit`), or as a window leaves while that signal still waits for the loop, before
 //! the programs the same signal reaches close their windows, and `SAVE_EVERY` after a change
-//! while the session runs, so a crash leaves a fresh one. It lives in the state file.
+//! (`TITLES_EVERY` when only titles changed) while the session runs, so a crash leaves a fresh one. It lives in the state file.
 //!
 //! Tab groups come back too: each saved group's windows, matched by app id
 //! (and title, when a window maps with the one it had) as they map, join in their old tab order on the group's desktop and in
@@ -66,6 +66,14 @@ pub const SAVE_EVERY: Duration = if cfg!(test) {
     Duration::from_millis(20)
 } else {
     Duration::from_secs(5)
+};
+
+/// How long after a new title the list is taken again when nothing else changed: a spinner or an
+/// elapsed time in a title would else have the state file written every `SAVE_EVERY`.
+const TITLES_EVERY: Duration = if cfg!(test) {
+    Duration::from_millis(200)
+} else {
+    Duration::from_secs(60)
 };
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -1060,17 +1068,26 @@ pub struct Session {
     pub restore_turns: u64,
     /// The save `settle` armed.
     pub save_timer: Option<RegistrationToken>,
+    /// Whether `save_timer` runs for `owed`, not for `titles_owed` alone.
+    save_soon: bool,
     /// Something the list is taken from changed since the last save.
     pub owed: bool,
+    /// A window's title changed since the last save.
+    titles_owed: bool,
     #[cfg(test)]
     pub passes: usize,
 }
 
 impl Session {
-    /// A window mapped, unmapped, moved, resized, retitled or changed app id, desktop, owner, tab
-    /// group or snap group, or the outputs or the app index changed: `settle` arms a save.
+    /// A window mapped, unmapped, moved, resized or changed app id, desktop, owner, tab group or
+    /// snap group, or the outputs or the app index changed: `settle` arms a save.
     pub fn owe(&mut self) {
         self.owed = true;
+    }
+
+    /// A window has another title: `settle` arms a save `TITLES_EVERY` away.
+    pub fn owe_titles(&mut self) {
+        self.titles_owed = true;
     }
 
     pub fn from_persisted(p: &crate::state::Persisted) -> Session {
@@ -1107,6 +1124,7 @@ impl Session {
 /// ([`crate::sandbox::may_claim`]).
 pub fn save(state: &mut State) {
     state.session.owed = false;
+    state.session.titles_owed = false;
     #[cfg(test)]
     {
         state.session.passes += 1;
@@ -1251,17 +1269,24 @@ pub fn end(state: &mut State) {
     crate::state::flush();
 }
 
-/// A turn's end: arm one save `SAVE_EVERY` after a change, while the session runs and
-/// `[session] restore` is on. Its tick passes while restored apps' first windows are still
+/// A turn's end: arm one save `SAVE_EVERY` after a change, `TITLES_EVERY` after one of titles
+/// alone, while the session runs and `[session] restore` is on. Its tick passes while restored apps' first windows are still
 /// awaited, which would drop them; the first tick past the wait clears `session_restoring`.
 pub fn settle(state: &mut State) {
-    let s = &state.session;
-    if !s.owed || s.save_timer.is_some() || !s.started || s.kept || !state.config.session.restore {
+    let s = &mut state.session;
+    let armed = s.save_timer.is_some() && (s.save_soon || !s.owed);
+    if !(s.owed || s.titles_owed) || armed || !s.started || s.kept || !state.config.session.restore
+    {
         return;
     }
+    if let Some(token) = s.save_timer.take() {
+        state.handle.remove(token);
+    }
+    s.save_soon = s.owed;
+    let wait = if s.owed { SAVE_EVERY } else { TITLES_EVERY };
     let armed = state
         .handle
-        .insert_source(Timer::from_duration(SAVE_EVERY), |_, _, state| {
+        .insert_source(Timer::from_duration(wait), |_, _, state| {
             if state.session.restoring.waiting(Instant::now()) {
                 return TimeoutAction::ToDuration(SAVE_EVERY);
             }
@@ -1278,6 +1303,7 @@ pub fn settle(state: &mut State) {
         Ok(token) => state.session.save_timer = Some(token),
         Err(e) => {
             state.session.owed = false;
+            state.session.titles_owed = false;
             log::warn!("session: no save timer: {e}; the list is taken at the session's end only")
         }
     }
@@ -2927,6 +2953,48 @@ mod tests {
         let passes = h.state.session.passes;
         h.run_for(200);
         assert_eq!(h.state.session.passes, passes, "idle again after the save");
+    }
+
+    #[test]
+    fn a_changing_title_saves_the_list_seldom_and_a_repeated_one_not_at_all() {
+        let mut h = crate::harness::Harness::new();
+        h.state.app_index = vec![app("foot", "foot", None)];
+        h.output("TEST-1", 1024, 768);
+        restore(&mut h.state, &[]);
+        let mut c = h.connect();
+        let t = h.map_titled(&mut c, "foot", "one", (300, 200));
+        h.map_titled(&mut c, "foot", "other", (300, 200));
+        h.run_for(100);
+        let passes = h.state.session.passes;
+        let title_to = |c: &crate::harness::TestClient, title: &str| {
+            c.side.shells[t.shell].toplevel.set_title(title.into());
+        };
+        let title = |h: &crate::harness::Harness| h.state.session.apps[0].windows[0].title.clone();
+
+        title_to(&c, "one");
+        h.roundtrip(&mut c);
+        h.dispatch();
+        assert!(h.state.session.save_timer.is_none(), "the same title");
+
+        for n in 0..5 {
+            title_to(&c, &format!("spin {n}"));
+            h.roundtrip(&mut c);
+            h.run_for(25);
+        }
+        assert_eq!(h.state.session.passes, passes, "titles wait");
+        assert_eq!(title(&h), "one");
+        h.run_for(200);
+        assert_eq!(h.state.session.passes, passes + 1, "then one pass");
+        assert_eq!(title(&h), "spin 4");
+
+        title_to(&c, "last");
+        h.roundtrip(&mut c);
+        h.dispatch();
+        h.state.session.owe();
+        h.run_for(60);
+        assert_eq!(title(&h), "last", "another change saves soon, titles too");
+        h.run_for(300);
+        assert_eq!(h.state.session.passes, passes + 2, "and once");
     }
 
     #[test]

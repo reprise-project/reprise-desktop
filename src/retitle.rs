@@ -160,8 +160,11 @@ impl State {
         let (title, app_id) = (win.title(), win.app_id());
         let changes = win.titles.seen.note(&title, &app_id);
         self.toplevels.dirty = true;
-        self.session.owe();
+        if changes.app_id {
+            self.session.owe();
+        }
         if changes.title {
+            self.session.owe_titles();
             self.tab_retitled(w);
         }
         self.retitled(w, changes);
