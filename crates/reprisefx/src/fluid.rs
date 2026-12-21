@@ -95,6 +95,9 @@ struct Shown {
     bloom: bool,
 }
 
+/// The fastest a force or the field moves, in sim cells/s; the shaders cap the field at it too.
+pub(crate) const FASTEST_CELLS_PER_S: f32 = 10_000.0;
+
 /// Neon's tile side, logical px.
 const TILE: f32 = 24.0;
 /// Display light past which it blooms.
@@ -400,9 +403,11 @@ impl Grids {
                         a.1.max(b.1),
                         r,
                     ));
+                    let (vx, vy) = (vel.0 * per_cell, vel.1 * per_cell);
+                    let k = (FASTEST_CELLS_PER_S / vx.hypot(vy)).min(1.0);
                     [
                         [b.0, b.1, r, 0.0],
-                        [vel.0 * per_cell, vel.1 * per_cell, 0.0, 0.0],
+                        [vx * k, vy * k, 0.0, 0.0],
                         [cr, cg, cb, 0.0],
                         [a.0, a.1, 0.0, 0.0],
                     ]
@@ -414,9 +419,11 @@ impl Grids {
                 } => {
                     let (c, r) = ((centre.0 * scale, centre.1 * scale), radius * scale);
                     reach.push(Reach::Swirl(c.0 - r, c.1 - r, c.0 + r, c.1 + r));
+                    // Its rim turns at spin * r / SIM_DIV cells/s.
+                    let most = FASTEST_CELLS_PER_S * SIM_DIV as f32 / r.max(1.0);
                     [
                         [c.0, c.1, r, 1.0],
-                        [0.0, 0.0, spin, 0.0],
+                        [0.0, 0.0, spin.clamp(-most, most), 0.0],
                         [0.0; 4],
                         [0.0; 4],
                     ]

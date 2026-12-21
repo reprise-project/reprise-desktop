@@ -844,3 +844,62 @@ fn ten_fingers_stirring_leave_dark_ink_and_neon_coloured_not_white() {
         );
     }
 }
+
+#[test]
+fn a_flick_or_twist_too_fast_for_half_floats_leaves_the_field_stirrable() {
+    let Some((mut r, fx)) = rig() else { return };
+    for (w, h) in [(640, 360), (3840, 2160)] {
+        let k = h as f32 / 360.0;
+        let centre = (w as f32 / 2.0, h as f32 / 2.0);
+        let twist = Force::Swirl {
+            centre,
+            radius: 100.0 * k,
+            spin: 1.0e6,
+        };
+        let flick = splat(centre, (3.0e6 * k, 0.0), 1.0);
+        let back = splat(centre, (-3.0e6 * k, 0.0), 1.0);
+        let runs: [(&str, Vec<Vec<Force>>); 3] = [
+            ("a flick", vec![vec![flick]]),
+            ("a twist", vec![vec![twist]]),
+            (
+                "twists and flicks every frame",
+                (0..60)
+                    .map(|i| match i % 3 {
+                        0 => vec![twist; 8],
+                        1 => vec![flick],
+                        _ => vec![back],
+                    })
+                    .collect(),
+            ),
+        ];
+        for (what, frames) in runs {
+            let mut p = pool(&mut r, &fx, w, h);
+            for forces in frames {
+                p.step(&mut r, &fx, &forces, 1.0, look(), DT).unwrap();
+            }
+            for _ in 0..10 {
+                p.step(&mut r, &fx, &[], 1.0, look(), DT).unwrap();
+            }
+            p.step(
+                &mut r,
+                &fx,
+                &[splat((100.0, 100.0), (0.0, 0.0), 3.0)],
+                1.0,
+                look(),
+                DT,
+            )
+            .unwrap();
+            let dye = p.dye(&mut r).unwrap();
+            assert!(
+                dye.iter().flatten().all(|c| c.is_finite()),
+                "{what} at {w}x{h}: every dye texel stays finite"
+            );
+            let row = (w / DYE_DIV) as usize;
+            let at = dye[(100 / DYE_DIV) as usize * row + (100 / DYE_DIV) as usize];
+            assert!(
+                max_channel(at) > 0.5,
+                "{what} at {w}x{h}: a later splat lays dye: {at:?}"
+            );
+        }
+    }
+}
