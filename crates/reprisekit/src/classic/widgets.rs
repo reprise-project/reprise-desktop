@@ -47,11 +47,28 @@ pub fn draw_disabled_label(
     align: Align,
     px: u32,
 ) {
+    draw_disabled_label_tall(c, text, p, r, r, label, align, px);
+}
+
+/// [`draw_disabled_label`] with the ink cut at `clip` above and below instead of at `r`
+/// ([`TextRenderer::draw_marked_tall`]).
+#[expect(clippy::too_many_arguments)]
+pub fn draw_disabled_label_tall(
+    c: &mut Canvas,
+    text: &TextRenderer,
+    p: &Paint,
+    r: Rect,
+    clip: Rect,
+    label: &str,
+    align: Align,
+    px: u32,
+) {
     let Paint { cs, s, .. } = *p;
     let text = text.inked();
     for (d, ink) in greyed_passes(cs, s) {
         let r = Rect::new(r.x + d, r.y + d, r.width, r.height);
-        draw_label(c, text, r, label, false, ink, align, px, s);
+        let clip = Rect::new(clip.x + d, clip.y + d, clip.width, clip.height);
+        text.draw_marked_tall(c, r, clip, label, false, ink, align, px, s);
     }
 }
 

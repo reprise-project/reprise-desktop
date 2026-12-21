@@ -4,8 +4,8 @@ use crate::controls::peakmeter::{self, Ballistics};
 use crate::flyout;
 use crate::look::Paint;
 use crate::look::widgets::{
-    draw_disabled_label, draw_focus_ring, draw_glyph_button, draw_hscrollbar, draw_label,
-    draw_link, draw_media_button, draw_vertical_trackbar,
+    draw_disabled_label, draw_disabled_label_tall, draw_focus_ring, draw_glyph_button,
+    draw_hscrollbar, draw_label, draw_link, draw_media_button, draw_vertical_trackbar,
 };
 use crate::pointer::Interaction;
 use crate::raster::{Canvas, Rect};
@@ -211,8 +211,10 @@ pub(super) fn draw_column(
         text.line_box(cl.label, false, px),
         text.line_box(cl.level, false, px),
     );
+    let top = cl.icon.map_or(cl.rect.y, |r| r.bottom());
+    let room = Rect::new(label.x, top, label.width, label.bottom() - top);
     if !live {
-        draw_disabled_label(c, text, p, label, &col.label, Align::Center, px, None);
+        draw_disabled_label_tall(c, text, p, label, room, &col.label, Align::Center, px, None);
     } else if col.key.is_none() {
         draw_label(
             c,
@@ -227,9 +229,10 @@ pub(super) fn draw_column(
     } else {
         // A program's name is plain text: an `&` in it is no access key.
         let name = name.unwrap_or_else(|| text.ellipsize(&col.label, name_room(label), false, px));
-        text.pinned(name.lang).draw(
+        text.pinned(name.lang).draw_tall(
             c,
             label,
+            room,
             &name.text,
             false,
             cs.button_text,
@@ -335,8 +338,16 @@ pub(super) fn draw_strip(
     for (r, line) in lines {
         let r = text.line_box(r, false, px);
         let cut = text.ellipsize(line, r.width, false, px);
-        text.pinned(cut.lang)
-            .draw(c, r, &cut.text, false, cs.button_text, Align::Left, px);
+        text.pinned(cut.lang).draw_tall(
+            c,
+            r,
+            st.rect,
+            &cut.text,
+            false,
+            cs.button_text,
+            Align::Left,
+            px,
+        );
     }
     for t in Transport::ALL {
         let (glyph, _) = np.glyph(t);

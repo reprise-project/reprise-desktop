@@ -257,12 +257,14 @@ pub fn draw<'a>(
         c.fill_rect(Rect::new(0, 0, cw, header_h), cs.window);
         let (title_r, subtitle_r) = interior_text(u);
         let r = text.line_box(title_r.scaled(s), true, px);
-        text.draw(c, r, title, true, cs.window_text, Align::Left, px);
+        let band = Rect::new(0, 0, cw, header_h);
+        text.draw_tall(c, r, band, title, true, cs.window_text, Align::Left, px);
         (subtitle_r, header_h)
     };
     if let Some(subtitle) = subtitle {
+        let band = Rect::new(0, 0, cw, subtitle_end);
         for (r, line) in subtitle_lines(text, subtitle, subtitle_r.scaled(s), subtitle_end, px) {
-            text.draw(c, r, &line, false, cs.window_text, Align::Left, px);
+            text.draw_tall(c, r, band, &line, false, cs.window_text, Align::Left, px);
         }
     }
     if let Some(icon) = icon {
@@ -1058,5 +1060,34 @@ mod tests {
             }
         }
         crate::pins::check("controls/wizard_dark_icon", &got);
+    }
+
+    #[test]
+    fn accented_capitals_keep_their_ink_in_the_title_subtitle_and_body() {
+        use crate::interface::Interface;
+        let header = || Header {
+            title: "Ünnepi Őr".into(),
+            subtitle: Some("Őszi Éva".into()),
+            icon: None,
+        };
+        let (x, y) = (INTERIOR_BODY.x, INTERIOR_BODY.y);
+        let items = vec![
+            Item::label_at("l", x, y, 200, "Őszi Éva"),
+            Item::check("c", x, y + 20, "Őszi Ária"),
+            Item::radio("r", x, y + 40, "Ünnepi Őr", "g"),
+        ];
+        let looks = [Interface::Classic, Interface::Blue, Interface::Glass]
+            .map(|i| (i, crate::interfaces::theme_for(i)));
+        let got = crate::pins::keeps_tall_ink(&looks, |theme, s| {
+            let mut w = Wizard::new(header(), items.clone(), false, false);
+            w.arrange(&theme.paint());
+            let t = theme.scaled(s);
+            let text = TextRenderer::load(&t.fonts);
+            let (cw, ch) = (theme.text.len(CLIENT.0), theme.text.len(CLIENT.1));
+            let mut c = Canvas::new((cw * s) as u32, (ch * s) as u32);
+            draw(&mut c, &text, &t.paint(), &w, true, t.fonts.size_px);
+            c
+        });
+        crate::pins::check("controls/wizard_accents", &got);
     }
 }

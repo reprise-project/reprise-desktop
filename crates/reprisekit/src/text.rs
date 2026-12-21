@@ -2532,9 +2532,27 @@ impl TextRenderer {
         px: u32,
         s: i32,
     ) {
+        self.draw_marked_tall(c, r, r, label, bold, color, align, px, s);
+    }
+
+    /// [`TextRenderer::draw_marked`] with the text's ink cut at `clip` above and below instead of
+    /// at `r`, as [`TextRenderer::draw_tall`] cuts it. The underline stays inside `r`.
+    #[expect(clippy::too_many_arguments)]
+    pub fn draw_marked_tall(
+        &self,
+        c: &mut Canvas,
+        r: Rect,
+        clip: Rect,
+        label: &str,
+        bold: bool,
+        color: Color,
+        align: Align,
+        px: u32,
+        s: i32,
+    ) {
         let (plain, mnemonic) = split_mnemonic(label);
         let Some(m) = mnemonic else {
-            self.draw(c, r, &plain, bold, color, align, px);
+            self.draw_tall(c, r, clip, &plain, bold, color, align, px);
             return;
         };
         let Some(baseline) = self.baseline(r, bold, px) else {
@@ -2542,13 +2560,15 @@ impl TextRenderer {
         };
         let (_, w, total) = self.span_and_measure(&plain, m, bold, px);
         let start = self.pen(r, &plain, bold, align, px);
-        self.draw_run(c, start, baseline, r, &plain, bold, color, px);
+        let line = Rect::new(r.x, clip.y, r.width, clip.height);
+        let ink_clip = line.intersect(&clip);
+        self.draw_line(c, start, baseline, ink_clip, line, &plain, bold, color, px);
         let cs = c.scale();
         let byte = plain.char_indices().nth(m).map(|(b, _)| b);
         let placed = self.pens(&plain, bold, px, cs, start);
         let marked = byte.and_then(|b| placed.iter().find(|g| g.holds(b)));
         let x = match marked {
-            Some(g) if cs > 1 => g.dx + self.nudge(g.piece, bold, px, cs, g.pen, g.dx, r),
+            Some(g) if cs > 1 => g.dx + self.nudge(g.piece, bold, px, cs, g.pen, g.dx, line),
             Some(g) => g.dx,
             None => cs * (start + total),
         };

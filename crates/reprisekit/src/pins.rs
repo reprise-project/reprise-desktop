@@ -99,6 +99,32 @@ pub fn clipped_ink<T>(f: impl FnOnce() -> T) -> (T, Vec<Cut>) {
     (r, cuts)
 }
 
+/// Draws with each look's theme at 100-200% text and scale 1 and 2, `draw` scaling the theme as
+/// its control does, and fails on any line whose ink its rect cut above or below (an accent over
+/// a capital). Returns the hashes of the canvases drawn at 100%, named "<look> <scale>".
+pub fn keeps_tall_ink(
+    looks: &[(crate::interface::Interface, crate::theme::Theme)],
+    draw: impl Fn(&crate::theme::Theme, i32) -> crate::raster::Canvas,
+) -> Vec<(String, u64)> {
+    fonts();
+    let (mut cut, mut hashes) = (Vec::new(), Vec::new());
+    for (i, base) in looks {
+        for pct in [100, 125, 150, 175, 200] {
+            let theme = base.with_text_size(pct);
+            for s in [1, 2] {
+                let (c, cuts) = clipped_ink(|| draw(&theme, s));
+                let cuts = cuts.into_iter().filter(|c| c.rows > 0);
+                cut.extend(cuts.map(|c| (*i, pct, s, c.text, c.rows)));
+                if pct == 100 {
+                    hashes.push((format!("{i:?} {s}"), fnv(&c)));
+                }
+            }
+        }
+    }
+    assert_eq!(cut, Vec::new(), "(look, text size, scale, line, rows cut)");
+    hashes
+}
+
 /// The lines [`clipped_ink`] has noted so far in the `f` it is running, handed over and forgotten,
 /// so a caller can tell which part of `f` cut them.
 pub fn take_clipped() -> Vec<Cut> {
