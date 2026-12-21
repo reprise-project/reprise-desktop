@@ -175,8 +175,9 @@ fn watch_xbel(state: &mut State, xbel: PathBuf) {
     let source = Generic::new(fd, Interest::READ, Mode::Level);
     let file = xbel.clone();
     let added = state.handle.insert_source(source, move |_, _, state| {
-        state.recent.xbel_watch.drain();
-        sync_xbel(state, file.clone());
+        if state.recent.xbel_watch.drain() {
+            sync_xbel(state, file.clone());
+        }
         Ok(PostAction::Continue)
     });
     if let Err(e) = added {

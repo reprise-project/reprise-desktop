@@ -414,6 +414,7 @@ fn restart(state: &mut State) {
         arm(state);
     }
     state.ping_focused();
+    crate::netspeed::sync(state);
     crate::wake::activity(state, dark && !crate::saverview::running(state));
     let idle = state.idle.steps.is_idle();
     crate::power::hint(state, crate::power::Hint::Idle(idle));
@@ -798,6 +799,7 @@ fn set_output_powered(state: &mut State, output: &Output, on: bool) {
         return;
     }
     if on {
+        crate::netspeed::sync(state);
         crate::nightlight::output_on(state, output);
         if state
             .dialogs

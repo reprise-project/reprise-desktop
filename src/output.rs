@@ -872,6 +872,7 @@ impl State {
         crate::tray::sync_icon_sizes(self);
         crate::popups::Popup::close_off_scene(self);
         crate::displays::outputs_changed(self);
+        crate::netspeed::sync(self);
         crate::screenrecord::outputs_changed(self);
         crate::tooltip::output_gone(self);
         crate::miniview::output_gone(self);

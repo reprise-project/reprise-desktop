@@ -193,9 +193,10 @@ pub fn setup(state: &mut State, startup: Stamp) {
     };
     let source = Generic::new(fd, Interest::READ, Mode::Level);
     let added = state.handle.insert_source(source, |_, _, state| {
-        state.config_watch.drain();
-        crate::stall::reload_hook();
-        sync(state);
+        if state.config_watch.drain() {
+            crate::stall::reload_hook();
+            sync(state);
+        }
         Ok(PostAction::Continue)
     });
     if let Err(e) = added {
