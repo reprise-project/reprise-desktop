@@ -751,6 +751,23 @@ impl Snapping {
         }
     }
 
+    /// The tiled sides of `w`'s zone: on its group's area edge or facing the zone of a member
+    /// `live` holds. None out of every group.
+    pub fn tiled_sides(&self, w: WindowId, live: &dyn Fn(WindowId) -> bool) -> Option<Edges> {
+        let g = &self.groups[self.group_index(w)?];
+        let zones = g.splits.current();
+        let own = g.members.iter().find(|m| m.1 == w)?.0;
+        let others: Vec<Rect> = (g.members.iter())
+            .filter(|&&(_, m)| m != w && live(m))
+            .filter_map(|&(z, _)| zones.get(z).copied())
+            .collect();
+        Some(crate::snap::tiled_sides(
+            *zones.get(own)?,
+            g.splits.work(),
+            &others,
+        ))
+    }
+
     fn group_index(&self, w: WindowId) -> Option<usize> {
         (self.groups.iter()).position(|g| g.members.iter().any(|&(_, m)| m == w))
     }
