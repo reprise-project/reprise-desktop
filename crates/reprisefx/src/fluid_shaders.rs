@@ -5,10 +5,12 @@ use smithay::backend::renderer::gles::{
     GlesError, GlesRenderer, GlesTexProgram, UniformName, UniformType,
 };
 
+use crate::fluid::FASTEST_CELLS_PER_S;
 use crate::fluid_gl::{self, Prog};
 
 const HEAD: &str = r#"#version 100
 //_DEFINES_
+//_SAMPLERS_
 #if defined(EXTERNAL)
 #extension GL_OES_EGL_image_external : require
 #endif
@@ -25,6 +27,22 @@ uniform float tint;
 #endif
 uniform vec2 size;
 "#;
+
+/// Caps on what the sim passes write. `MOST` sits just inside the half floats' range: a value
+/// past that range is stored infinite, and a field holding one stays dead to every later force. `capped` holds the velocity to `FASTEST` sim cells/s
+/// (`fluid::FASTEST_CELLS_PER_S`), and also heals one that swirls added past the half range.
+const CAP: &str = r#"
+const float MOST = 60000.0;
+vec2 capped(vec2 v) {
+    v = clamp(v, -MOST, MOST);
+    float s = length(v);
+    return s > FASTEST ? v * (FASTEST / s) : v;
+}
+"#;
+
+/// The sim passes' lookups: a lowp sampler's lookups are mediump, and a driver may then add or
+/// scale velocity and pressure in half floats, which a 4K pool's pressure overflows.
+const SIM_SAMPLERS: &str = "precision highp sampler2D;";
 
 /// Bilinear lookup of sampler `NAME` with `n` texels, in full float precision.
 const BILERP: &str = r#"
@@ -82,17 +100,19 @@ void main() {
 "#;
 
 const CURL: &str = r#"
+//_CAP_
 void main() {
     vec2 dx = vec2(1.0 / size.x, 0.0);
     vec2 dy = vec2(0.0, 1.0 / size.y);
     float dvdx = texture2D(tex, v_coords + dx).y - texture2D(tex, v_coords - dx).y;
     float dudy = texture2D(tex, v_coords + dy).x - texture2D(tex, v_coords - dy).x;
-    gl_FragColor = vec4(0.5 * (dvdx - dudy), 0.0, 0.0, 1.0);
+    gl_FragColor = vec4(clamp(0.5 * (dvdx - dudy), -MOST, MOST), 0.0, 0.0, 1.0);
 }
 "#;
 
 /// Vorticity confinement: pushes along N x curl, N the unit gradient of |curl|.
 const VORTICITY: &str = r#"
+//_CAP_
 uniform sampler2D curl;
 uniform float strength;
 uniform float dt;
@@ -105,7 +125,7 @@ void main() {
     n /= length(n) + 0.0001;
     float w = texture2D(curl, v_coords).x;
     vec4 v = texture2D(tex, v_coords);
-    v.xy += strength * w * vec2(n.y, -n.x) * dt;
+    v.xy = capped(v.xy + strength * w * vec2(n.y, -n.x) * dt);
     gl_FragColor = v;
 }
 "#;
@@ -127,6 +147,7 @@ void main() {
 /// Damped Jacobi on pressure (`tex`) with a two-texel Laplacian, the one `DIVERGENCE` after
 /// `GRADIENT` makes; undamped, the mode alternating every two texels never decays.
 const JACOBI: &str = r#"
+//_CAP_
 uniform sampler2D divergence;
 
 void main() {
@@ -135,12 +156,13 @@ void main() {
     float sum = texture2D(tex, v_coords - dx).x + texture2D(tex, v_coords + dx).x
               + texture2D(tex, v_coords - dy).x + texture2D(tex, v_coords + dy).x;
     float p = 0.25 * (sum - 4.0 * texture2D(divergence, v_coords).x);
-    p = mix(texture2D(tex, v_coords).x, p, 0.8);
+    p = clamp(mix(texture2D(tex, v_coords).x, p, 0.8), -MOST, MOST);
     gl_FragColor = vec4(p, 0.0, 0.0, 1.0);
 }
 "#;
 
 const GRADIENT: &str = r#"
+//_CAP_
 uniform sampler2D pressure;
 
 void main() {
@@ -149,7 +171,7 @@ void main() {
     vec2 g = 0.5 * vec2(texture2D(pressure, v_coords + dx).x - texture2D(pressure, v_coords - dx).x,
                         texture2D(pressure, v_coords + dy).x - texture2D(pressure, v_coords - dy).x);
     vec4 v = texture2D(tex, v_coords);
-    v.xy -= g;
+    v.xy = capped(v.xy - g);
     gl_FragColor = v;
 }
 "#;
@@ -466,12 +488,19 @@ pub(crate) struct Programs {
 }
 
 pub(crate) fn compile(r: &mut GlesRenderer) -> Result<Programs, GlesError> {
-    let source = |body: &str| {
+    let shader = |body: &str, samplers: &str| {
         format!("{HEAD}{body}")
             .replace("//_DEFINES_", "")
+            .replace("//_SAMPLERS_", samplers)
             .replace("//_BILERP_tex_", &BILERP.replace("NAME", "tex"))
             .replace("//_HASH_", HASH)
+            .replace(
+                "//_CAP_",
+                &format!("const float FASTEST = {FASTEST_CELLS_PER_S:.1};{CAP}"),
+            )
     };
+    let source = |body: &str| shader(body, "");
+    let sim = |body: &str| shader(body, SIM_SAMPLERS);
     let u = UniformName::new;
     let draw = r.compile_custom_texture_shader(
         format!("{HEAD}{DRAW}"),
@@ -489,14 +518,15 @@ pub(crate) fn compile(r: &mut GlesRenderer) -> Result<Programs, GlesError> {
     )?;
     r.with_context(|gl| -> Result<_, GlesError> {
         let link = |body: &str| fluid_gl::link(gl, &source(body));
+        let link_sim = |body: &str| fluid_gl::link(gl, &sim(body));
         Ok(Programs {
             splat: link(SPLAT)?,
-            curl: link(CURL)?,
-            vorticity: link(VORTICITY)?,
-            divergence: link(DIVERGENCE)?,
-            jacobi: link(JACOBI)?,
-            gradient: link(GRADIENT)?,
-            advect: link(ADVECT)?,
+            curl: link_sim(CURL)?,
+            vorticity: link_sim(VORTICITY)?,
+            divergence: link_sim(DIVERGENCE)?,
+            jacobi: link_sim(JACOBI)?,
+            gradient: link_sim(GRADIENT)?,
+            advect: link_sim(ADVECT)?,
             advect_dye: link(ADVECT_DYE)?,
             ink: link(&format!("{LOOK}{INK}"))?,
             glow: link(&format!("{LOOK}{GLOW}"))?,
