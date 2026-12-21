@@ -741,6 +741,8 @@ pub enum Fate {
     Recycle,
     NoBin,
     RemoveImmediately,
+    /// Already inside a Recycle Bin, browsed as a plain folder: Delete erases it.
+    InBin,
 }
 
 /// What a Delete's box says ahead of its question about items that cannot go to a Recycle Bin.
@@ -778,7 +780,7 @@ impl DeleteMode {
 /// `fates`, with the confirmation `confirm` on or off. Shift+Delete
 /// erases, asking unless the prompt is off. Delete recycles each item that
 /// can be and erases the rest; it asks unless the prompt is off, and
-/// always when an item has no Recycle Bin.
+/// always when an item has no Recycle Bin or is already in one.
 pub fn delete_mode(confirm: bool, fates: &[Fate], shift: bool) -> DeleteMode {
     if shift {
         return DeleteMode {
@@ -790,6 +792,7 @@ pub fn delete_mode(confirm: bool, fates: &[Fate], shift: bool) -> DeleteMode {
     let erase: Vec<bool> = fates.iter().map(|f| *f != Fate::Recycle).collect();
     let erased = erase.iter().filter(|e| **e).count();
     let lacking = fates.contains(&Fate::NoBin);
+    let in_bin = fates.contains(&Fate::InBin);
     let no_bin = match erased {
         0 => BinLack::None,
         n if n < fates.len() => BinLack::Some(n),
@@ -798,7 +801,7 @@ pub fn delete_mode(confirm: bool, fates: &[Fate], shift: bool) -> DeleteMode {
     };
     DeleteMode {
         erase,
-        ask: confirm || lacking,
+        ask: confirm || lacking || in_bin,
         no_bin,
     }
 }
@@ -1381,6 +1384,11 @@ mod tests {
         assert_eq!(
             delete_mode(false, &[NoBin, RemoveImmediately], false),
             m(&[true, true], true, BinLack::All)
+        );
+        assert_eq!(
+            delete_mode(false, &[InBin], false),
+            m(&[true], true, BinLack::None),
+            "an item already in a bin is erased with a plain question, even with the prompt off"
         );
         assert_eq!(
             delete_mode(true, &[Recycle], true),

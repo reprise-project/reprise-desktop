@@ -297,12 +297,12 @@ pub(crate) fn members(paths: &[PathBuf]) -> (&Path, Vec<OsString>) {
 }
 
 /// Delete `path`: into its drive's trash ([`crate::trash::trash`]), or
-/// for good through [`erase`], as `plan` says. A path already gone is not an error when
+/// for good through [`crate::trash::erase_with_record`], as `plan` says. A path already gone is not an error when
 /// trashing. One on a drive without a Recycle Bin is refused with
 /// `CrossesDevices`; the caller asks to erase it instead.
 pub fn delete(path: &Path, plan: crate::bincap::Plan) -> io::Result<()> {
     match plan {
-        crate::bincap::Plan::Erase => self::erase(path),
+        crate::bincap::Plan::Erase => crate::trash::erase_with_record(path, None),
         crate::bincap::Plan::Trash(known) => {
             gone_is_done(crate::trash::trash(path, known).map(|(t, _)| t), path)
         }

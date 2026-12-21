@@ -374,7 +374,10 @@ impl Bins {
     }
 
     pub fn fate(&self, path: &Path) -> Fate {
-        if within_bin(path) || !self.recyclable(path) {
+        if within_bin(path) {
+            return Fate::InBin;
+        }
+        if !self.recyclable(path) {
             return Fate::NoBin;
         }
         match self.bin_for(path, false) {
@@ -1026,6 +1029,30 @@ pub(crate) fn erase_trashed_with(
     }
     bincap::gone(files);
     Ok(())
+}
+
+/// `path` as an entry of a trash's `files/`, its folder canonicalized so a trash reached through
+/// a link counts too; None for a path outside one.
+pub fn bin_entry(path: &Path) -> Option<PathBuf> {
+    if names_bin_entry(path) {
+        return Some(path.to_path_buf());
+    }
+    let real = path.parent()?.canonicalize().ok()?.join(path.file_name()?);
+    names_bin_entry(&real).then_some(real)
+}
+
+/// Erase `path` for good: an entry of a trash's `files/` ([`bin_entry`]) with its record, as
+/// [`erase_trashed`], anything else as [`crate::ops::erase`]. Each file counts on `meter` when
+/// given.
+pub(crate) fn erase_with_record(path: &Path, meter: Option<&Meter>) -> io::Result<()> {
+    let Some(files) = bin_entry(path) else {
+        return match meter {
+            Some(m) => crate::ops::erase_counted(path, m),
+            None => crate::ops::erase(path),
+        };
+    };
+    let record = trashed(&files).ok();
+    erase_trashed_with(&files, record.as_ref(), meter)
 }
 
 /// Move `t` back to its original path, making gone folders and numbering a taken name, and
@@ -2390,7 +2417,22 @@ mod tests {
     }
 
     #[test]
-    fn an_item_inside_a_trash_has_no_bin_to_go_to() {
+    fn erasing_an_entry_through_a_link_to_its_trash_takes_its_record_too() {
+        let t = tempfile::tempdir().unwrap();
+        let root = t.path().join(format!(".Trash-{}", uid()));
+        fs::write(t.path().join("x.txt"), "x").unwrap();
+        trash_in(&root, &t.path().join("x.txt")).unwrap();
+        let link = t.path().join("link");
+        std::os::unix::fs::symlink(&root, &link).unwrap();
+
+        erase_with_record(&link.join("files/x.txt"), None).unwrap();
+
+        assert!(!root.join("files/x.txt").exists());
+        assert!(!root.join("info/x.txt.trashinfo").exists());
+    }
+
+    #[test]
+    fn an_item_inside_a_trash_is_already_in_its_bin() {
         let t = tempfile::tempdir().unwrap();
         let item = t.path().join(format!(".Trash-{}/files/x.txt", uid()));
         fs::create_dir_all(item.parent().unwrap()).unwrap();
@@ -2398,7 +2440,7 @@ mod tests {
         let table = format!("/dev/a {} ext4 rw 0 0\n", t.path().display());
         let bins = Bins::from_table(t.path().join("home/Trash"), table.as_bytes());
 
-        assert_eq!(bins.fate(&item), Fate::NoBin);
+        assert_eq!(bins.fate(&item), Fate::InBin);
     }
 
     #[test]
