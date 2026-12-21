@@ -490,3 +490,124 @@ fn a_to_unicode_map_of_more_than_a_hundred_glyphs_reads_back_whole() {
     let doc = read::Pdf::parse(&pdf);
     assert_eq!(doc.runs(doc.pages()[0]), vec![text]);
 }
+
+/// A form object and a stream it draws from, numbered from `first`, as a copier hands them over.
+fn copied(first: usize) -> Copied {
+    let form = format!(
+        "{first} 0 obj\n<< /Type /XObject /Subtype /Form /BBox [0 0 72 36] \
+         /Resources << /XObject << /X {} 0 R >> >> /Length 7 >>\nstream\n/X Do  \nendstream\nendobj\n",
+        first + 1
+    );
+    let image = format!(
+        "{} 0 obj\n<< /Length 0 >>\nstream\n\nendstream\nendobj\n",
+        first + 1
+    );
+    Copied {
+        offsets: vec![0, form.len()],
+        bytes: [form, image].concat().into_bytes(),
+        forms: vec![
+            None,
+            Some(Form {
+                id: first,
+                size: (72.0, 36.0),
+            }),
+        ],
+    }
+}
+
+fn form_page(form: Form, turns: u8) -> Page {
+    Page {
+        size: (595.28, 841.89),
+        content: Content::Form {
+            form,
+            at: [100.0, 50.0, 144.0, 72.0],
+            turns,
+        },
+    }
+}
+
+#[test]
+fn copied_objects_sit_where_the_table_says_and_a_page_draws_its_form() {
+    let mut w = Writer::new();
+    let mut given = 0;
+    let forms = w.copy(|first| {
+        given = first;
+        Some(copied(first))
+    });
+    assert_eq!(given, 3, "numbered after the catalog and the page tree");
+    let form = Form {
+        id: 3,
+        size: (72.0, 36.0),
+    };
+    assert_eq!(forms, [None, Some(form)]);
+    assert!(w.page(&form_page(form, 0)));
+    let pdf = w.finish().unwrap();
+    let text = String::from_utf8_lossy(&pdf).into_owned();
+    let xref: usize = text
+        .rsplit("startxref\n")
+        .next()
+        .unwrap()
+        .lines()
+        .next()
+        .unwrap()
+        .parse()
+        .unwrap();
+    let table = std::str::from_utf8(&pdf[xref..]).expect("the table is text");
+    for (n, line) in table.lines().skip(3).take(6).enumerate() {
+        let at: usize = line[..10].parse().unwrap();
+        assert!(
+            pdf[at..].starts_with(format!("{} 0 obj", n + 1).as_bytes()),
+            "object {}",
+            n + 1
+        );
+    }
+    let read = read::Pdf::parse(&pdf);
+    let page = read.pages()[0];
+    assert!(
+        read.dict(page).contains("/XObject << /Fm0 3 0 R >>"),
+        "{}",
+        read.dict(page)
+    );
+    assert_eq!(
+        read.content(page),
+        "q 100 719.89 144 72 re W n 2 0 0 2 100 719.89 cm /Fm0 Do Q",
+        "clipped to its place, drawn twice its size there"
+    );
+}
+
+#[test]
+fn copied_objects_not_where_they_say_write_nothing_and_their_form_is_refused() {
+    let mut w = Writer::new();
+    let at = w.at;
+    let forms = w.copy(|first| {
+        let mut c = copied(first);
+        c.offsets[1] -= 1;
+        Some(c)
+    });
+    assert!(forms.is_empty());
+    assert_eq!(w.at, at, "nothing written");
+    let form = Form {
+        id: 3,
+        size: (72.0, 36.0),
+    };
+    assert!(!w.page(&form_page(form, 0)), "a form never copied");
+}
+
+#[test]
+fn a_turned_form_puts_its_top_left_where_the_turn_takes_it() {
+    let at = [10.0, 20.0, 40.0, 80.0];
+    let maps =
+        |m: [f64; 6], (u, v): (f64, f64)| (m[0] * u + m[2] * v + m[4], m[1] * u + m[3] * v + m[5]);
+    let (top_left, bottom_right) = ((0.0, 200.0), (100.0, 0.0));
+    let cases = [
+        (0, (10.0, 100.0), (50.0, 20.0)),
+        (1, (50.0, 100.0), (10.0, 20.0)),
+        (2, (50.0, 20.0), (10.0, 100.0)),
+        (3, (10.0, 20.0), (50.0, 100.0)),
+    ];
+    for (turns, tl, br) in cases {
+        let m = placed((100.0, 200.0), at, turns);
+        assert_eq!(maps(m, top_left), tl, "turns {turns}: top left");
+        assert_eq!(maps(m, bottom_right), br, "turns {turns}: bottom right");
+    }
+}

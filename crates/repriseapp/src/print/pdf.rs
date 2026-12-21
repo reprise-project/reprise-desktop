@@ -67,6 +67,52 @@ pub enum Content {
         at: [f64; 4],
     },
     Text(Vec<TextRun>),
+    /// A page [`Writer::copy`] copied, turned `turns` quarter turns clockwise and drawn into
+    /// `at` (as [`Content::Picture`]'s).
+    Form {
+        form: Form,
+        at: [f64; 4],
+        turns: u8,
+    },
+}
+
+/// Pages of another PDF copied as form objects, numbered from the id [`Writer::copy`] gives:
+/// `bytes` holds the objects back to back, object `first + k` at `offsets[k]`. `forms` holds,
+/// for each page asked, its form, or none when the page did not copy.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Copied {
+    pub bytes: Vec<u8>,
+    pub offsets: Vec<usize>,
+    pub forms: Vec<Option<Form>>,
+}
+
+impl Copied {
+    /// Whether the objects are numbered from `first` in the order they sit, each at its offset,
+    /// and every form is one of them with a size to draw.
+    fn holds(&self, first: usize) -> bool {
+        let objects = first..first + self.offsets.len();
+        let ascending = self.offsets.windows(2).all(|w| w[0] < w[1]);
+        let headed = self.offsets.iter().enumerate().all(|(k, &at)| {
+            let head = format!("{} 0 obj", first + k);
+            self.bytes
+                .get(at..)
+                .is_some_and(|b| b.starts_with(head.as_bytes()))
+        });
+        let forms = self.forms.iter().flatten().all(|f| {
+            objects.contains(&f.id)
+                && [f.size.0, f.size.1]
+                    .iter()
+                    .all(|v| v.is_finite() && *v > 0.0)
+        });
+        ascending && headed && forms && self.bytes.last().is_none_or(|&b| b == b'\n')
+    }
+}
+
+/// A copied page: its form object, drawing over `size` points from its origin.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Form {
+    pub id: usize,
+    pub size: (f64, f64),
 }
 
 /// Glyphs on one baseline at one size, their ink cut at `clip` (x and y from the page's top
@@ -107,6 +153,8 @@ pub struct Writer<W: Write = Vec<u8>> {
     fonts: Vec<Font>,
     /// Faces that cannot be embedded.
     refused: Vec<FaceFile>,
+    /// The form objects [`Writer::copy`] wrote.
+    forms: BTreeSet<usize>,
 }
 
 const CATALOG: usize = 1;
@@ -136,6 +184,7 @@ impl<W: Write> Writer<W> {
             pages: Vec::new(),
             fonts: Vec::new(),
             refused: Vec::new(),
+            forms: BTreeSet::new(),
         };
         w.put(b"%PDF-1.5\n%\xe2\xe3\xcf\xd3\n");
         let (catalog, tree) = (w.reserve(), w.reserve());
@@ -181,13 +230,34 @@ impl<W: Write> Writer<W> {
         self.put(b"\nendobj\n");
     }
 
+    /// The objects `make` copies, numbered from the id it is given, written whole; their forms,
+    /// one for each page `make` was asked for, or none when it copied nothing or its objects do
+    /// not sit where it says.
+    pub fn copy(&mut self, make: impl FnOnce(usize) -> Option<Copied>) -> Vec<Option<Form>> {
+        let first = self.offsets.len() + 1;
+        let Some(copied) = make(first) else {
+            return Vec::new();
+        };
+        if !copied.holds(first) {
+            log::warn!("print: the copied pages' objects are not where they say");
+            return Vec::new();
+        }
+        let at = self.at;
+        self.offsets.extend(copied.offsets.iter().map(|o| at + o));
+        self.put(&copied.bytes);
+        self.forms
+            .extend(copied.forms.iter().flatten().map(|f| f.id));
+        copied.forms
+    }
+
     /// `p` added as the next page; `false`, adding nothing, for a text page whose glyphs a font
-    /// cannot embed, which the caller then sends as a picture.
+    /// cannot embed or a form this writer did not copy, which the caller then sends as a
+    /// picture.
     pub fn page(&mut self, p: &Page) -> bool {
-        if let Content::Text(runs) = &p.content
-            && !self.admit(runs)
-        {
-            return false;
+        match &p.content {
+            Content::Text(runs) if !self.admit(runs) => return false,
+            Content::Form { form, .. } if !self.forms.contains(&form.id) => return false,
+            _ => {}
         }
         let (id, contents) = (self.reserve(), self.reserve());
         self.pages.push(id);
@@ -227,6 +297,21 @@ impl<W: Write> Writer<W> {
                     .collect();
                 let draw = stream("/Filter /FlateDecode ", &deflate(draw.as_bytes()));
                 (format!("/Font << {fonts}>>"), draw)
+            }
+            Content::Form { form, at, turns } => {
+                let [x, y, aw, ah] = *at;
+                // A scale rounded to two places would move a page's far edge by points.
+                let m = placed(form.size, [x, h - y - ah, aw, ah], *turns).map(|v| decimals(v, 5));
+                let draw = format!(
+                    "q {} {} {} {} re W n {} cm /Fm0 Do Q",
+                    num(x),
+                    num(h - y - ah),
+                    num(aw),
+                    num(ah),
+                    m.join(" ")
+                );
+                let resources = format!("/XObject << /Fm0 {} 0 R >>", form.id);
+                (resources, stream("", draw.as_bytes()))
             }
         };
         let page = format!(
@@ -579,6 +664,17 @@ fn deflate(data: &[u8]) -> Vec<u8> {
     z.finish().expect("writing to a Vec cannot fail")
 }
 
+/// The matrix that draws a form over `size` points from its origin, turned `turns` quarter
+/// turns clockwise, onto `at`: x and y of its bottom left, width and height, in points.
+fn placed((fw, fh): (f64, f64), [x, y, w, h]: [f64; 4], turns: u8) -> [f64; 6] {
+    match turns % 4 {
+        0 => [w / fw, 0.0, 0.0, h / fh, x, y],
+        1 => [0.0, -h / fw, w / fh, 0.0, x, y + h],
+        2 => [-w / fw, 0.0, 0.0, -h / fh, x + w, y + h],
+        _ => [0.0, h / fw, -w / fh, 0.0, x + w, y],
+    }
+}
+
 /// The document of `pages` in one go; every page must be taken.
 #[cfg(test)]
 pub fn write(pages: &[Page]) -> Vec<u8> {
@@ -604,7 +700,12 @@ const STREAM_END: &[u8] = b"\nendstream";
 
 /// `v` with at most two decimals, as PDF numbers are written.
 fn num(v: f64) -> String {
-    let s = format!("{v:.2}");
+    decimals(v, 2)
+}
+
+/// `v` with at most `places` decimals.
+fn decimals(v: f64, places: usize) -> String {
+    let s = format!("{v:.places$}");
     let s = s.trim_end_matches('0').trim_end_matches('.');
     match s {
         "-0" => "0".into(),

@@ -15,9 +15,11 @@ use std::path::Path;
 /// (from 0) that printed blank. The first failed write ends the drawing.
 pub fn spool<W: Write>(laid: &Laid, range: Range, out: W) -> io::Result<(W, Vec<u32>)> {
     let mut pdf = pdf::Writer::to(out);
+    let copies = laid.copy(range, &mut pdf);
     let failed = Cell::new(pdf.failed());
     let blank = laid.render(
         range,
+        &copies,
         || !failed.get(),
         |p| {
             let shown = pdf.page(&p);
@@ -134,6 +136,7 @@ mod tests {
             Doc::Pages {
                 sizes: one_inch,
                 draw,
+                copy: None,
             },
             PageSetup::on(&PAPERS[4]),
             "noise.pdf",
@@ -187,6 +190,7 @@ mod tests {
             Doc::Pages {
                 sizes: vec![(72.0, 72.0); 20],
                 draw,
+                copy: None,
             },
             PageSetup::on(&PAPERS[4]),
             "noise.pdf",

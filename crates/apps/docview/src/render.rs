@@ -22,6 +22,7 @@ use crate::fonts::{Face, Mapped};
 use crate::proto::{self, Ask, NotOpened, Opened, Request};
 
 pub mod confine;
+mod copy;
 mod glyphs;
 
 /// What the viewer allows the renderer, fixed on its command line.
@@ -196,6 +197,17 @@ pub fn serve(
                 }
                 continue;
             }
+            Request::Copy { from, to, first } => {
+                let count = doc.pages.len();
+                match catch_unwind(AssertUnwindSafe(|| {
+                    copy::copy(&pdf, from..to, count, first)
+                })) {
+                    Ok(Ok(copied)) => proto::write_copied(output, &copied)?,
+                    Ok(Err(why)) => proto::write_failed(output, &why)?,
+                    Err(_) => proto::write_failed(output, "copying the pages panicked")?,
+                }
+                continue;
+            }
         };
         let Some(&size) = doc.pages.get(ask.page as usize) else {
             proto::write_failed(output, "no such page")?;
@@ -343,6 +355,54 @@ mod tests {
         assert_eq!(text, "Page 2");
         assert!(proto::read_glyphs(&mut r, (1.0, 1.0)).unwrap().is_err());
         assert!(r.is_empty());
+    }
+
+    #[test]
+    fn a_copy_ask_copies_its_pages_into_a_job_that_reads_their_text() {
+        use repriseapp::print::pdf::{Content, Page, Writer};
+        let file = fixture::annotated(&[(200, 100), (100, 300), (50, 50)], 2);
+        let mut input = Vec::new();
+        proto::write_hello(&mut input, file.len() as u64).unwrap();
+        input.extend_from_slice(&file);
+        let copy = Request::Copy {
+            from: 1,
+            to: 4,
+            first: 3,
+        };
+        input.extend(copy.to_bytes());
+        let mut out = Vec::new();
+        serve(&mut input.as_slice(), &mut out, LIMITS, Mapped::default()).unwrap();
+        let mut r = out.as_slice();
+        proto::read_opened(&mut r).unwrap().unwrap();
+        let copied = proto::read_copied(&mut r, 3).unwrap().unwrap();
+        assert!(r.is_empty());
+        let forms: Vec<_> = copied.forms.iter().map(|f| f.map(|f| f.size)).collect();
+        assert_eq!(
+            forms,
+            [Some((100.0, 300.0)), None, None],
+            "the annotated page and the one past the last are left to draw"
+        );
+
+        let mut job = Writer::new();
+        let forms = job.copy(|first| (first == 3).then_some(copied));
+        let form = forms[0].expect("the copied page's form");
+        let page = Page {
+            size: (595.0, 842.0),
+            content: Content::Form {
+                form,
+                at: [10.0, 10.0, 100.0, 300.0],
+                turns: 0,
+            },
+        };
+        assert!(job.page(&page));
+        let job = Pdf::new(job.finish().unwrap()).expect("the job reads");
+        let pages = job.pages();
+        let glyphs = glyphs::glyphs(&pages[0], &InterpreterSettings::default());
+        let text: String = glyphs.iter().map(|g| g.text.as_str()).collect();
+        assert_eq!(
+            text, "Page 2",
+            "the job's page holds the text, not a picture of it"
+        );
     }
 
     #[test]

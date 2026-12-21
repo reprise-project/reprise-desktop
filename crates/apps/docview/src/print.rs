@@ -1,13 +1,15 @@
-//! Printing: the document's pages handed to the shared print path ([`Doc::Pages`]), each drawn
-//! at 300 dpi of the place Page Setup gives it. A renderer dies with the thread that started
-//! it, and Print Preview and Print draw on threads of their own, so each thread that draws
-//! starts its own renderer. A renderer lost to its CPU time over its life is started again for
-//! the page, once; one the page itself brought down is not.
+//! Printing: the document's pages handed to the shared print path ([`Doc::Pages`]), copied into
+//! the job as they are, or, for a page that does not copy and in Print Preview, each drawn at
+//! 300 dpi of the place Page Setup gives it. A renderer dies with the thread that started it,
+//! and Print Preview and Print draw on threads of their own, so each thread that draws starts
+//! its own renderer. A renderer lost to its CPU time over its life is started again for the
+//! page, once; one the page itself brought down is not.
 
+use std::ops::Range;
 use std::sync::{Arc, Mutex};
 use std::thread::ThreadId;
 
-use repriseapp::print::{Doc, PageDrawer};
+use repriseapp::print::{Doc, PageCopier, PageDrawer};
 
 use crate::client::{Deadlines, PageError, Program, Session};
 use crate::proto::{self, Ask, MAX_AREA, MAX_SIDE};
@@ -20,16 +22,47 @@ pub fn doc(
     sizes: Vec<(f32, f32)>,
 ) -> Doc {
     let page_sizes = sizes.clone();
-    let session: Mutex<Option<(ThreadId, Session)>> = Mutex::new(None);
+    let renderer = Arc::new(Renderer {
+        program,
+        deadlines,
+        bytes,
+        session: Mutex::new(None),
+    });
+    let drawing = renderer.clone();
     let draw: PageDrawer = Arc::new(move |i, px| {
         let size = *page_sizes.get(i as usize)?;
         let ask = ask_for(i, size, px);
-        let mut s = session.lock().ok()?;
+        let pixels = drawing.run(&format!("page {}", i + 1), |s| s.render(&ask))?;
+        Some(crate::view::canvas((ask.rect[2], ask.rect[3]), pixels))
+    });
+    let copy: PageCopier = Arc::new(move |pages: Range<u32>, first| {
+        let first = u32::try_from(first).ok()?;
+        renderer.run("the pages' copy", |s| s.copy(pages.clone(), first))
+    });
+    Doc::Pages {
+        sizes,
+        draw,
+        copy: Some(copy),
+    }
+}
+
+/// The renderer of the thread that last asked, started again for a thread of another.
+struct Renderer {
+    program: Program,
+    deadlines: Deadlines,
+    bytes: Arc<Vec<u8>>,
+    session: Mutex<Option<(ThreadId, Session)>>,
+}
+
+impl Renderer {
+    /// `ask` answered by this thread's renderer; `what` names it in the log.
+    fn run<T>(&self, what: &str, ask: impl Fn(&mut Session) -> Result<T, PageError>) -> Option<T> {
+        let mut s = self.session.lock().ok()?;
         let here = std::thread::current().id();
         for attempt in 0..2 {
             if s.as_ref().is_none_or(|(t, _)| *t != here) {
-                let args = crate::worker::args(bytes.len() as u64);
-                match Session::open(&program, &args, &bytes, deadlines) {
+                let args = crate::worker::args(self.bytes.len() as u64);
+                match Session::open(&self.program, &args, &self.bytes, self.deadlines) {
                     Ok(opened) => *s = Some((here, opened)),
                     Err(e) => {
                         log::warn!("print: the renderer did not start: {e:?}");
@@ -39,17 +72,11 @@ pub fn doc(
                 }
             }
             let (_, session) = s.as_mut()?;
-            let e = match session.render(&ask) {
-                Ok(pixels) => {
-                    return Some(crate::view::canvas((ask.rect[2], ask.rect[3]), pixels));
-                }
+            let e = match ask(session) {
+                Ok(answer) => return Some(answer),
                 Err(e) => e,
             };
-            log::warn!(
-                "print: page {} not drawn, try {}: {e:?}",
-                i + 1,
-                attempt + 1
-            );
+            log::warn!("print: {what} failed, try {}: {e:?}", attempt + 1);
             if session.is_lost() {
                 *s = None;
             }
@@ -58,8 +85,7 @@ pub fn doc(
             }
         }
         None
-    });
-    Doc::Pages { sizes, draw }
+    }
 }
 
 /// The whole of page `page`, `size` points, drawn to fill `px` with its shape kept, held to
