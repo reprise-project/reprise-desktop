@@ -1461,9 +1461,13 @@ fn find_opens_beside_the_window_and_closes_with_it() {
 fn a_miss_says_so() {
     let mut ctx = test_ctx();
     let mut t = terminal(&["cat"]);
+    t.last_find.text = "zzqq-not-there".into();
     t.event(MAIN, key(0x46, true, true), &mut ctx);
-    t.event(FIND, Event::Pasted("zzqq-not-there".into()), &mut ctx);
     t.event(FIND, key(0xff0d, false, false), &mut ctx);
+    assert_eq!(
+        t.last_find.text, "zzqq-not-there",
+        "Find Next searched for the seeded query"
+    );
     assert_eq!(question(&t, MAIN).map(|(w, _)| w), Some(Asking::NotFound));
     let notfound = box_win(&t);
     assert!(t.children().iter().any(|c| c.id == notfound));
