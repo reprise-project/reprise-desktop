@@ -341,6 +341,9 @@ impl Explorer {
         if self.search.no_tool() {
             self.status.panels[0].text = reprisefs::search::no_tool();
         }
+        if chosen.is_empty() && self.search.running() {
+            self.status.panels[0].text = tr!("search-running");
+        }
         // One item picked in the Recycle Bin says where it came from, a search hit the folder it is
         // in, one shortcut elsewhere where it points.
         if let [i] = chosen[..]
