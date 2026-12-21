@@ -1,30 +1,40 @@
-//! Welcome: [`reprisekit::controls::welcome`]'s pages, each pick written through Settings' model.
+//! Welcome: [`reprisekit::controls::welcome`]'s pages, each pick written through Settings' model
+//! and the account picture set as User Accounts sets it.
 //! `--first-login` (its autostart entry) shows them only while `repriseconf::welcome` says so.
 //! config.toml, the state file and the links' desktop entries lie under home, which may be a
 //! network mount that stopped answering: they are read and written on a worker. Past its wait a
 //! first-login start stays hidden until the flag's read lands, the pages open on the default
 //! picks until config.toml's read lands, a pick shows on the pages and is written once home
-//! answers, and the links start nothing until the entries land.
+//! answers, and the links start nothing until the entries land. The account's picture is read
+//! and set on the worker too; a browsed picture is read on the loop, as User Accounts reads it,
+//! since the dialog has just listed it. The background's thumbnails and monitor are drawn on
+//! threads of their own.
 
 #[cfg(test)]
 reprisebus::test_session!();
 
 reprisekit::strings!("welcome");
 
+use reprise_accounts::welcome as accounts;
 use reprise_settings::welcome as settings;
+use repriseapp::filedlg::{Driven, Host};
 use repriseapp::formscroll;
 use repriseapp::keys::form_input;
 use repriseapp::oneshot::NoticeBox;
-use repriseapp::{App, Caption, Child, Ctx, Event, Reply, Start, Waker, WinId};
+use repriseapp::{App, Caption, Child, Ctx, Event, FileDrop, MAIN, Reply, Start, Waker, WinId};
 use reprisefs::apps::AppEntry;
 use reprisekit::access::Tree;
 
-use reprisekit::controls::welcome::{self, Link, Outcome, Picks, Welcome};
+use reprisekit::controls::filedlg::{DlgMode, Fields, FileDlg};
+use reprisekit::controls::listbox;
+use reprisekit::controls::shellview::Mode;
+use reprisekit::controls::welcome::{self, Face, Link, Outcome, Page, Picks, Wallpapers, Welcome};
 use reprisekit::interface::Interface;
 use reprisekit::look::Paint;
-use reprisekit::raster::Canvas;
+use reprisekit::raster::{Canvas, Rect};
 use reprisekit::text::TextRenderer;
 use reprisekit::theme::Theme;
+use reprisekit::wallpapers::Builtin;
 use reprisexdg::worker::Worker;
 use std::ffi::OsString;
 use std::path::PathBuf;
@@ -40,24 +50,50 @@ const HOME_WAIT: Duration = if cfg!(test) {
     reprisexdg::worker::WAIT
 };
 
+const BROWSE: WinId = WinId::named("browse");
+/// The account's picture and a browsed one are read at twice the preview's size, the largest the
+/// page draws them.
+const FACE_PX: u32 = 2 * reprisekit::controls::userpicture::PREVIEW_PX;
+
 /// Each link with an installed and shown desktop entry, by link id.
 type Entries = Vec<(&'static str, AppEntry)>;
 
 /// A pick's number and what writing it into config.toml gave: the file's text, or why it failed.
 type Written = (u64, Result<String, String>);
 
-/// What `home` answered past the loop's wait, taken on a wake.
+/// What the background's row icons were drawn for: the glass colour and mode, the icon size and
+/// the scale.
+type ThumbsFor = (reprisekit::glass::Settings, i32, i32);
+
+/// What `home` answered past the loop's wait, and the background's drawings, taken on a wake.
 #[derive(Default)]
 struct Landed {
     config: Option<String>,
     pick: Option<Written>,
     entries: Option<Entries>,
+    face: Option<Option<Canvas>>,
+    /// Setting the account's picture: Err holds why it failed, None for a dismissed prompt.
+    picture: Option<Result<(), Option<String>>>,
+    thumbs: Option<(ThumbsFor, Vec<(Builtin, Canvas)>)>,
+    monitor: Option<settings::MonitorPicture>,
 }
 
 impl Landed {
     fn any(&self) -> bool {
-        self.config.is_some() || self.pick.is_some() || self.entries.is_some()
+        self.config.is_some()
+            || self.pick.is_some()
+            || self.entries.is_some()
+            || self.face.is_some()
+            || self.picture.is_some()
+            || self.thumbs.is_some()
+            || self.monitor.is_some()
     }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum BrowseFor {
+    Picture,
+    Wallpaper,
 }
 
 /// Whether the first login's flag was set, once its read lands.
@@ -139,6 +175,21 @@ struct WelcomeApp {
     /// Reads [`settings::first_login_interface`] for a first login whose flag lands set past the
     /// wait.
     late_look: Option<fn() -> Option<Interface>>,
+    browse: Option<(BrowseFor, FileDlg)>,
+    browse_host: Host,
+    primed: bool,
+    /// The account's own picture was asked for, once the picture page first shows.
+    face_asked: bool,
+    /// A picture was picked or browsed, so the account's own landing late stays behind it.
+    face_picked: bool,
+    /// Pictures browsed for the background, listed after the built-ins.
+    wallpaper_paths: Vec<PathBuf>,
+    thumbs: Vec<(Builtin, Canvas)>,
+    /// What the thumbnails drawn or being drawn are for.
+    thumbs_for: Option<ThumbsFor>,
+    /// The monitor's last picture, and the file being drawn or decoded for it.
+    monitor: Option<settings::MonitorPicture>,
+    decoding: Option<String>,
 }
 
 /// A worker for the files under home, with the cell it takes the loop's waker from.
@@ -201,6 +252,16 @@ impl WelcomeApp {
             closing: false,
             login: None,
             late_look: None,
+            browse: None,
+            browse_host: Host::default(),
+            primed: false,
+            face_asked: false,
+            face_picked: false,
+            wallpaper_paths: Vec::new(),
+            thumbs: Vec::new(),
+            thumbs_for: None,
+            monitor: None,
+            decoding: None,
         };
         match app.read_config(move || login_look) {
             Some(Some(text)) => {
@@ -236,11 +297,12 @@ impl WelcomeApp {
         self.wanted = settings::Touched::over(self.touched, settings::read(&text), &self.wanted);
         self.text = text;
         if let Some(w) = &mut self.welcome {
-            w.picks = self.wanted;
+            w.picks = self.wanted.clone();
             w.set_sample(settings::sample(&self.text, &w.picks));
             w.keys = settings::ready_keys(&self.text);
             w.lay_out_again(&ctx.text, &ctx.forms());
         }
+        self.follow_background(ctx);
     }
 
     /// Looks up the links' desktop entries with `find` on `home`; past [`HOME_WAIT`] they land
@@ -318,6 +380,25 @@ impl WelcomeApp {
                 w.set_links(links, &ctx.text, &ctx.forms());
             }
         }
+        if let Some(face) = landed.face {
+            self.took_face(face, ctx);
+        }
+        if let Some(set) = landed.picture {
+            self.took_picture(set);
+        }
+        let drawn = landed.thumbs.is_some() || landed.monitor.is_some();
+        if let Some((key, thumbs)) = landed.thumbs
+            && self.thumbs_for.as_ref() == Some(&key)
+        {
+            self.thumbs = thumbs;
+        }
+        if let Some(m) = landed.monitor {
+            self.decoding = None;
+            self.monitor = Some(m);
+        }
+        if drawn {
+            self.follow_background(ctx);
+        }
         // The window shows on this wake, so no pick is touched yet.
         if shown
             && let Some(look) = self.late_look.take()
@@ -332,6 +413,7 @@ impl WelcomeApp {
 
     /// Quits once `home` is done; until then the window is hidden.
     fn close(&mut self) -> Reply {
+        self.browse = None;
         if self.home.idle() {
             return Reply {
                 quit: true,
@@ -350,40 +432,51 @@ impl WelcomeApp {
     fn welcome(&mut self, ctx: &Ctx) -> &mut Welcome {
         let forms = ctx.forms();
         let dark = repriseapp::session_dark();
-        if dark != self.session_dark {
+        let turned = dark != self.session_dark;
+        if turned {
             self.session_dark = dark;
             // A Dark the user picked stays, written or not.
             if !self.touched.dark {
                 self.wanted.dark = settings::read(&self.text).dark;
             }
+            let dark = self.wanted.dark;
             if let Some(w) = &mut self.welcome {
-                w.picks.dark = self.wanted.dark;
+                w.picks.dark = dark;
                 w.set_sample(settings::sample(&self.text, &w.picks));
                 w.lay_out_again(&ctx.text, &forms);
             }
         }
         let links = self.shown_links();
-        let w = self.welcome.get_or_insert_with(|| {
+        let mut w = self.welcome.take().unwrap_or_else(|| {
             let sample = settings::sample(&self.text, &self.wanted);
-            let mut w = Welcome::new(self.wanted, sample, links, &ctx.text, &forms);
+            let mut w = Welcome::new(self.wanted.clone(), sample, links, &ctx.text, &forms);
             w.keys = settings::ready_keys(&self.text);
             w
         });
+        let units = w.wizard.form.units();
         w.follow(&ctx.text, &forms);
         formscroll::follow(&mut w.wizard.fit, &mut w.wizard.form, ctx);
-        w
+        if turned || w.wizard.form.units() != units {
+            self.fill_background(&mut w, ctx);
+        }
+        self.welcome.insert(w)
     }
 
     fn dispatch(&mut self, ev: Event, ctx: &Ctx) -> Reply {
         let forms = ctx.forms();
         let w = self.welcome(ctx);
+        let was = w.page;
         let out = match ev {
             Event::CloseRequest => Outcome::Close,
             Event::Blink => {
                 w.wizard.form.blink(ctx.caret_on);
                 return Reply::redraw();
             }
-            Event::Resized | Event::Focus(_) => return Reply::redraw(),
+            Event::Resized => {
+                self.follow_background(ctx);
+                return Reply::redraw();
+            }
+            Event::Focus(_) => return Reply::redraw(),
             ev => {
                 let (fit, form) = (&mut w.wizard.fit, &mut w.wizard.form);
                 if let Some(r) = formscroll::bar_input(fit, form, &ev) {
@@ -405,16 +498,221 @@ impl WelcomeApp {
                 out
             }
         };
-        match out {
+        let reply = match out {
             Outcome::None => Reply::none(),
             Outcome::Redraw => Reply::redraw(),
             Outcome::Picked => {
                 self.picked(ctx);
                 Reply::redraw()
             }
+            Outcome::Picture(p) => {
+                self.face_picked = true;
+                self.set_picture(accounts::Source::Stock(p));
+                Reply::redraw()
+            }
+            Outcome::Browse => self.open_browse(ctx),
             Outcome::Open(id) => self.open(id),
             Outcome::Close => self.close(),
+        };
+        self.follow_page(was, ctx);
+        reply
+    }
+
+    /// A page entered from `was`: the picture page asks for the account's picture the first
+    /// time, and the background page fills its list and monitor.
+    fn follow_page(&mut self, was: Page, ctx: &Ctx) {
+        let Some(page) = self.welcome.as_ref().map(|w| w.page).filter(|p| *p != was) else {
+            return;
+        };
+        if page == Page::Picture && !std::mem::replace(&mut self.face_asked, true) {
+            self.ask_face(ctx);
         }
+        self.follow_background(ctx);
+    }
+
+    /// Reads the account's picture on `home`; past [`HOME_WAIT`] it lands on a wake.
+    fn ask_face(&mut self, ctx: &Ctx) {
+        let interface = self.wanted.interface;
+        let late = self.late.clone();
+        let read = move || accounts::face(interface, FACE_PX);
+        let land = move |face| lock(&late).face = Some(face);
+        if let Some(face) = self.home.ask_or_leave("face", HOME_WAIT, read, land) {
+            self.took_face(face, ctx);
+        }
+    }
+
+    /// The account's picture as the system has it, unless one was picked since.
+    fn took_face(&mut self, face: Option<Canvas>, ctx: &Ctx) {
+        if self.face_picked {
+            return;
+        }
+        let face = face.map_or(Face::Silhouette, Face::Image);
+        let forms = ctx.forms();
+        self.welcome(ctx).set_face(face, &forms);
+    }
+
+    /// Makes `src` the account's picture on `home`; past [`HOME_WAIT`] the answer lands on a
+    /// wake.
+    fn set_picture(&mut self, src: accounts::Source) {
+        let late = self.late.clone();
+        let set = move || accounts::set(&src);
+        let land = move |set| lock(&late).picture = Some(set);
+        if let Some(set) = self.home.ask_or_leave("picture", HOME_WAIT, set, land) {
+            self.took_picture(set);
+        }
+    }
+
+    fn took_picture(&mut self, set: Result<(), Option<String>>) {
+        if let Err(Some(e)) = set {
+            log::warn!("setting the account's picture: {e}");
+            self.failed(reprisekit::tr!("picture-failed", error = e));
+        }
+    }
+
+    /// Runs `job` on a thread of its own and lands its answer with `land` on a wake.
+    fn off_loop<T: Send + 'static>(
+        &self,
+        job: impl FnOnce() -> T + Send + 'static,
+        land: impl FnOnce(&mut Landed, T) + Send + 'static,
+    ) {
+        let (late, wake) = (self.late.clone(), self.home_wake.clone());
+        let spawned = std::thread::Builder::new()
+            .name("welcome-draw".into())
+            .spawn(move || {
+                let got = job();
+                land(&mut lock(&late), got);
+                if let Some(w) = wake.get() {
+                    w.wake();
+                }
+            });
+        if let Err(e) = spawned {
+            log::warn!("no thread to draw on: {e}");
+        }
+    }
+
+    /// [`Self::fill_background`] on the pages.
+    fn follow_background(&mut self, ctx: &Ctx) {
+        if let Some(mut w) = self.welcome.take() {
+            self.fill_background(&mut w, ctx);
+            self.welcome = Some(w);
+        }
+    }
+
+    /// While the background page shows: its list and monitor for the picks as the window's
+    /// screen wears them, with the built-ins' thumbnails and the monitor's picture drawn off the
+    /// loop when missing. Called when the page is entered or laid out again, the picks, the
+    /// file's text or the listed pictures move, or a drawing lands.
+    fn fill_background(&mut self, w: &mut Welcome, ctx: &Ctx) {
+        if w.page != Page::Background {
+            return;
+        }
+        let picks = w.picks.clone();
+        let on = (ctx.screen.clone()).or_else(|| ctx.screens.first().cloned());
+        let (list, icons, values) = settings::wallpapers(
+            &self.text,
+            &picks,
+            on.as_deref(),
+            &self.wallpaper_paths,
+            &self.thumbs,
+        );
+        w.set_wallpapers(Wallpapers {
+            list,
+            icons,
+            values,
+        });
+        let want = settings::monitor_file(&self.text, &picks, on.as_deref());
+        let shown = self.monitor.as_ref().filter(|m| m.path == want);
+        w.set_screen(settings::screen(&self.text, &picks, on.as_deref(), shown));
+        if shown.is_none() && self.decoding.is_none() && !want.is_empty() {
+            self.decoding = Some(want.clone());
+            self.off_loop(move || settings::decode(&want), |l, m| l.monitor = Some(m));
+        }
+        let px = listbox::icon_px(&ctx.forms().controls());
+        let scale = ctx.icons.scale();
+        let key = (settings::glass(&self.text, &picks), px, scale);
+        if self.thumbs_for.as_ref() != Some(&key) {
+            self.thumbs_for = Some(key);
+            let text = self.text.clone();
+            let draw = move || {
+                let thumbs = settings::thumbs(&text, &picks, on.as_deref(), px, scale);
+                (key, thumbs)
+            };
+            self.off_loop(draw, |l, t| l.thumbs = Some(t));
+        }
+    }
+
+    fn open_browse(&mut self, ctx: &Ctx) -> Reply {
+        let for_ = match self.welcome.as_ref().map(|w| w.page) {
+            Some(Page::Background) => BrowseFor::Wallpaper,
+            _ => BrowseFor::Picture,
+        };
+        let pictures = match for_ {
+            BrowseFor::Picture => reprisekit::tr!("browse-filter-pictures"),
+            BrowseFor::Wallpaper => settings::filter(),
+        };
+        let fields = Fields {
+            title: reprisekit::tr!("browse-title"),
+            accept_label: reprisekit::tr!("browse-open"),
+            mode: DlgMode::Open,
+            multiple: false,
+            filters: vec![pictures, reprisekit::tr!("browse-filter-all")],
+        };
+        self.browse_host.first_view = Some(Mode::Thumbnails);
+        let dlg = self.browse_host.open_last(
+            || reprisefs::places::dialog_start("PICTURES", "Pictures"),
+            fields,
+            ctx.forms().text,
+        );
+        self.browse = Some((for_, dlg));
+        Reply::redraw_all()
+    }
+
+    fn browse_event(&mut self, ev: Event, ctx: &mut Ctx) -> Reply {
+        let Some((for_, d)) = &mut self.browse else {
+            return Reply::none();
+        };
+        let for_ = *for_;
+        let (text, forms) = (ctx.text.clone(), ctx.forms());
+        let path = match self.browse_host.drive(d, &ev, &text, &forms, ctx) {
+            Driven::Reply(r) => return *r,
+            Driven::Cancelled => None,
+            Driven::Picked(path) => Some(path),
+        };
+        self.browse = None;
+        if let Some(path) = path {
+            match for_ {
+                BrowseFor::Picture => self.browsed_picture(path, ctx),
+                BrowseFor::Wallpaper => self.browsed_wallpaper(path, ctx),
+            }
+        }
+        Reply::redraw_all()
+    }
+
+    /// Browse... on the picture page picked `path`: it shows and becomes the account's, or the
+    /// box says it is no picture.
+    fn browsed_picture(&mut self, path: PathBuf, ctx: &Ctx) {
+        let Some(face) = accounts::load_file(&path, FACE_PX) else {
+            self.failed(accounts::not_a_picture(&path));
+            return;
+        };
+        self.face_picked = true;
+        let forms = ctx.forms();
+        self.welcome(ctx).browsed(face, &forms);
+        self.set_picture(accounts::Source::File(path));
+    }
+
+    /// Browse... on the background page picked `path`: it joins the list and is picked, or the
+    /// box says why not.
+    fn browsed_wallpaper(&mut self, path: PathBuf, ctx: &Ctx) {
+        if let Some(why) = settings::refusal(&path) {
+            self.failed(why);
+            return;
+        }
+        if !self.wallpaper_paths.contains(&path) {
+            self.wallpaper_paths.push(path.clone());
+        }
+        self.welcome(ctx).picks.wallpaper = Some(path.to_string_lossy().into_owned());
+        self.picked(ctx);
     }
 
     /// Write the pages' unwritten picks into the config file on `home` and show the sample of
@@ -422,12 +720,13 @@ impl WelcomeApp {
     /// lands on a wake; behind a write still out only the last pick waits, and it carries every
     /// unwritten pick.
     fn picked(&mut self, ctx: &Ctx) {
-        let picks = self.welcome(ctx).picks;
+        let picks = self.welcome(ctx).picks.clone();
         self.touched = self.touched.and_moved(&self.wanted, &picks);
         self.unwritten = self.unwritten.and_moved(&self.wanted, &picks);
-        self.wanted = picks;
+        self.wanted = picks.clone();
         self.sent += 1;
         let (n, path, unwritten) = (self.sent, self.config.clone(), self.unwritten);
+        let screens = ctx.screens.clone();
         // The session's dark is per thread, and only the loop follows a schedule turning.
         let dark = repriseapp::session_dark();
         #[cfg(test)]
@@ -441,13 +740,14 @@ impl WelcomeApp {
         };
         #[cfg(not(test))]
         let wait = HOME_WAIT;
+        let written = picks.clone();
         let write = move || {
             #[cfg(test)]
             if let Some(gate) = &gate {
                 let _ = gate.recv();
             }
             repriseapp::set_session_dark(dark);
-            (n, settings::write(&path, &picks, unwritten))
+            (n, settings::write(&path, &written, unwritten, &screens))
         };
         let late = self.late.clone();
         let land = move |written| lock(&late).pick = Some(written);
@@ -457,6 +757,7 @@ impl WelcomeApp {
                 log::warn!("the config file does not answer; the pick is written once it does");
                 let sample = settings::sample(&self.text, &picks);
                 self.welcome(ctx).set_sample(sample);
+                self.follow_background(ctx);
             }
         }
     }
@@ -484,9 +785,10 @@ impl WelcomeApp {
                 ));
             }
         }
-        let picks = self.welcome(ctx).picks;
+        let picks = self.welcome(ctx).picks.clone();
         let sample = settings::sample(&self.text, &picks);
         self.welcome(ctx).set_sample(sample);
+        self.follow_background(ctx);
     }
 
     fn failed(&mut self, text: String) {
@@ -527,10 +829,21 @@ impl App for WelcomeApp {
     }
 
     fn children(&self) -> Vec<Child> {
-        (self.dialog.as_ref().filter(|_| !self.closing))
-            .and_then(|(text, forms)| self.error.child(text, forms))
-            .into_iter()
-            .collect()
+        let mut out = Vec::new();
+        if let Some((_, d)) = self.browse.as_ref().filter(|_| !self.closing) {
+            out.push(Child {
+                id: BROWSE,
+                title: reprisekit::tr!("browse-title"),
+                size: d.client(),
+                fixed: false,
+                modal: true,
+            });
+        }
+        out.extend(
+            (self.dialog.as_ref().filter(|_| !self.closing))
+                .and_then(|(text, forms)| self.error.child(text, forms)),
+        );
+        out
     }
 
     fn start(&mut self, waker: Waker) -> Start {
@@ -553,6 +866,12 @@ impl App for WelcomeApp {
         if self.error.owns(win) {
             return self.error.event(win, &ev, &ctx.text, &ctx.forms());
         }
+        if !std::mem::replace(&mut self.primed, true) {
+            self.browse_host.icons.prime(&mut ctx.icons);
+        }
+        if win == BROWSE {
+            return self.browse_event(ev, ctx);
+        }
         if let Event::StartFailed { title, text } = ev {
             self.error.show(&title, text, None);
             return Reply::redraw();
@@ -567,6 +886,13 @@ impl App for WelcomeApp {
         let forms = ctx.forms();
         if self.error.owns(win) {
             self.error.draw(c, &forms, &ctx.text);
+            return;
+        }
+        if win == BROWSE {
+            if let Some((_, d)) = &self.browse {
+                let r = Rect::new(0, 0, d.client().0, d.client().1);
+                d.draw(c, &ctx.text, &forms.paint(), r, forms.fonts.size_px);
+            }
             return;
         }
         let p = Paint {
@@ -591,8 +917,27 @@ impl repriseapp::Extended for WelcomeApp {
         Caption::Fixed
     }
 
+    fn parent(&self, win: WinId) -> Option<WinId> {
+        (win == BROWSE).then_some(MAIN)
+    }
+
+    fn min_size(&self, win: WinId) -> Option<(i32, i32)> {
+        match &self.browse {
+            Some((_, d)) if win == BROWSE => Some(d.min_client()),
+            _ => None,
+        }
+    }
+
+    fn drop_file_dialog(&mut self, win: WinId) -> Option<FileDrop<'_>> {
+        let (_, dlg) = self.browse.as_mut().filter(|_| win == BROWSE)?;
+        Some(FileDrop {
+            dlg,
+            host: &mut self.browse_host,
+        })
+    }
+
     fn reader_form(&mut self, win: WinId) -> Option<repriseapp::ReaderForm<'_>> {
-        let w = self.welcome.as_mut().filter(|_| !self.error.owns(win))?;
+        let w = (self.welcome.as_mut()).filter(|_| !self.error.owns(win) && win != BROWSE)?;
         let form = repriseapp::DropForm {
             form: &mut w.wizard.form,
             px: None,
@@ -606,12 +951,19 @@ impl repriseapp::Extended for WelcomeApp {
             self.error.access(tree, &ctx.text, &forms);
             return;
         }
+        if win == BROWSE {
+            if let Some((_, d)) = &self.browse {
+                let r = Rect::new(0, 0, d.client().0, d.client().1);
+                d.access(tree, r, &ctx.text, forms.fonts.size_px);
+            }
+            return;
+        }
         self.welcome(ctx)
             .access(tree, &ctx.text, forms.fonts.size_px);
     }
 
     fn reader(&mut self, win: WinId, act: repriseapp::Reader, ctx: &Ctx) -> bool {
-        if self.error.owns(win) {
+        if self.error.owns(win) || win == BROWSE {
             return repriseapp::reader_forms(self, win, act, ctx);
         }
         let w = self.welcome(ctx);
@@ -724,6 +1076,62 @@ mod tests {
             app.welcome(&ctx).picks.interface,
             Interface::Blue,
             "a named one stays"
+        );
+    }
+
+    fn key(ch: char) -> Event {
+        let utf8 = Some(ch.to_string());
+        Event::Key(repriseapp::KeyInput {
+            sym: ch as u32,
+            edit: reprisekit::textedit::key_for(ch as u32, false, false, utf8.as_deref()),
+            utf8,
+            mods: Default::default(),
+        })
+    }
+
+    #[test]
+    fn letters_typed_on_the_background_list_find_the_row_by_their_prefix() {
+        let config = scratch("typed").join("config.toml");
+        let mut app = WelcomeApp::new(config, home(), None);
+        let mut ctx = test_ctx(100);
+        let forms = ctx.forms();
+        app.welcome(&ctx).go(Page::Background, &ctx.text, &forms);
+        app.follow_background(&ctx);
+        app.welcome(&ctx).wizard.form.focus_id(welcome::WALLPAPER);
+        for ch in ['f', 'o'] {
+            app.event(MAIN, key(ch), &mut ctx);
+        }
+        let form = &app.welcome(&ctx).wizard.form;
+        let Some(reprisekit::controls::form::Control::ListBox { list, .. }) =
+            form.item(welcome::WALLPAPER).map(|i| &i.control)
+        else {
+            panic!("the list");
+        };
+        let row = &list.items[list.selected.unwrap()];
+        assert!(
+            row.starts_with("Fold"),
+            "'fo' lands on a Fold row, not {row}"
+        );
+    }
+
+    #[test]
+    fn a_new_text_size_on_the_background_page_draws_the_icons_at_its_size() {
+        let mut app = WelcomeApp::new(scratch("icons").join("config.toml"), home(), None);
+        let mut ctx = test_ctx(100);
+        let forms = ctx.forms();
+        app.welcome(&ctx).go(Page::Background, &ctx.text, &forms);
+        app.follow_background(&ctx);
+        let px = |ctx: &Ctx| listbox::icon_px(&ctx.forms().controls());
+        let keyed = |app: &WelcomeApp| app.thumbs_for.as_ref().map(|k| k.1);
+        let small = px(&ctx);
+        assert_eq!(keyed(&app), Some(small));
+        ctx.text_size = 200;
+        assert_ne!(px(&ctx), small);
+        app.welcome(&ctx);
+        assert_eq!(
+            keyed(&app),
+            Some(px(&ctx)),
+            "the icons are drawn again at 200%"
         );
     }
 
@@ -1047,6 +1455,7 @@ mod tests {
             interface: Interface::Glass,
             dark: true,
             text_size: 125,
+            wallpaper: None,
         };
         assert_eq!(app.welcome(&ctx).picks, shown, "the pages");
         let text = std::fs::read_to_string(&config).unwrap();

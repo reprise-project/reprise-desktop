@@ -526,6 +526,13 @@ welcome-dark = &Dark
 welcome-text-size = &Text size:
 welcome-look-title = Light or dark
 welcome-look-subtitle = And how large Reprise draws its text.
+welcome-picture-title = Your picture
+welcome-picture-subtitle = Pick a picture. User Accounts changes it later.
+welcome-background-title = Desktop background
+welcome-background-subtitle = Pick a picture. Settings > Background changes it later.
+welcome-background-pictures = Pictures
+# Its access key differs from Back's.
+welcome-browse = B&rowse...
 welcome-ready-title = Reprise is ready
 welcome-ready-subtitle = A few keys worth knowing.
 welcome-skip = S&kip

@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 repository.workspace = true
-description = "Welcome: the interface, light or dark and the text size at a new user's first login"
+description = "Welcome: the interface, light or dark, the text size, the account picture and the desktop background at a new user's first login"
 
 [lints]
 workspace = true
@@ -17,6 +17,7 @@ reprisekit = { path = "../../reprisekit" }
 reprisebus = { path = "../../reprisebus" }
 repriseconf = { path = "../../repriseconf" }
 reprisefs = { path = "../../reprisefs" }
+reprise-accounts = { path = "../accounts" }
 reprise-settings = { path = "../settings" }
 reprisexdg = { path = "../../reprisexdg" }
 log.workspace = true

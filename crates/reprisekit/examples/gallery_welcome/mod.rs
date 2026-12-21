@@ -1,8 +1,10 @@
-//! Welcome's three pages under Classic, Blue and Glass, written to
+//! Welcome's pages under Classic, Blue and Glass, written to
 //! `target/reprisekit-gallery-welcome@<scale>.png`.
 
 use crate::interfaces;
-use reprisekit::controls::welcome::{self, Link, Page, Picks, Welcome};
+use reprisekit::art::userpic;
+use reprisekit::controls::listbox::ListBox;
+use reprisekit::controls::welcome::{self, Face, Link, Page, Picks, Wallpapers, Welcome};
 use reprisekit::interface::Interface;
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::text::{Align, TextRenderer};
@@ -17,7 +19,7 @@ pub fn render(s: i32) -> Canvas {
     let grown = looks.map(|(_, i)| interfaces::theme_for(i).text.size(welcome::CLIENT));
     let cw = grown.iter().map(|g| g.0).max().unwrap_or(welcome::CLIENT.0);
     let ch = grown.iter().map(|g| g.1).max().unwrap_or(welcome::CLIENT.1);
-    let pages = [Page::Interface, Page::Look, Page::Ready];
+    let pages = Page::ALL;
     let label_w = 70;
     let (w, h) = (
         label_w + pages.len() as i32 * (cw + 10),
@@ -43,6 +45,7 @@ pub fn render(s: i32) -> Canvas {
             interface,
             dark: false,
             text_size: 100,
+            wallpaper: None,
         };
         let links = vec![Link {
             id: "settings",
@@ -50,6 +53,13 @@ pub fn render(s: i32) -> Canvas {
         }];
         let sample = super::cued(reprisekit::interfaces::theme_for(interface));
         let mut wiz = Welcome::new(picks, sample, links, &text, &theme);
+        let rows = ["(None)", "Tarn (blue)", "Flow (glass color)"];
+        wiz.set_wallpapers(Wallpapers {
+            list: ListBox::new(rows.iter().map(|r| r.to_string()).collect(), Some(1)),
+            icons: vec![None; rows.len()],
+            values: vec![String::new(); rows.len()],
+        });
+        wiz.set_face(Face::Stock(userpic::ALL[1]), &theme);
         for (j, page) in pages.into_iter().enumerate() {
             wiz.go(page, &text, &theme);
             let (dw, dh) = base.text.size(welcome::CLIENT);

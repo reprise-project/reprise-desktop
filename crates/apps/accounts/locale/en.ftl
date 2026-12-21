@@ -121,6 +121,7 @@ accounts-browse-open = Open
 accounts-browse-filter-pictures = Pictures (*.png;*.jpg;*.jpeg;*.bmp;*.jxl;*.avif)
 accounts-browse-filter-all = All Files (*.*)
 accounts-not-a-picture = '{ $name }' is not a picture Reprise can read.
+accounts-own-unreadable = Your account could not be read.
 accounts-delete-title = Delete Account
 accounts-delete-text =
     Delete the account { $name }?
