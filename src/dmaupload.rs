@@ -30,7 +30,8 @@ use crate::{compositor::DeskScene, output::upload_scaled, raster::Canvas};
 /// Fills dma-bufs off the loop on a GBM device of its own, opened on the render node at first
 /// use. The first failure to map, export or import, or to make even a small buffer, stops
 /// further tries (a driver may refuse linear buffers); a picture that alone cannot be made (a
-/// size the driver refuses, padded rows that cannot be narrowed) fails for that picture alone.
+/// size the driver refuses, padded rows that cannot be narrowed, an export at the fd limit) fails
+/// for that picture alone.
 #[derive(Clone)]
 pub struct Uploads {
     node: PathBuf,
@@ -47,7 +48,8 @@ const PROBE: u32 = 64;
 /// Why a fill failed.
 #[derive(Debug)]
 enum Failed {
-    /// The driver makes linear buffers, but not this picture's: a refused size or a failed narrow.
+    /// The driver makes linear buffers, but not this picture's: a refused size, a failed narrow or
+    /// an export at the fd limit.
     Size(String),
     /// Anything else: no device, no linear buffer at all, the map, the stride or the export.
     Fill(String),
@@ -159,7 +161,7 @@ impl Uploads {
                 }
             }
             LinearFailed::Fill(e) => Failed::Fill(e),
-            LinearFailed::Narrow(e) => Failed::Size(e),
+            LinearFailed::Picture(e) => Failed::Size(e),
         })
     }
 }
