@@ -81,8 +81,8 @@ impl SettingsApp {
                 backgroundpage::set_for_monitor(&mut self.want, &name, OwnKey::Wallpaper, picked)
             }
             Target::All => {
-                self.want.wallpaper = picked;
-                self.for_all_monitors(OwnKey::Wallpaper);
+                let names = self.connected_names();
+                backgroundpage::set_for_all(&mut self.want, &names, picked);
             }
         }
     }

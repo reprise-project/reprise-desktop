@@ -190,7 +190,7 @@ Double-click the clock for calendar, clock, time zone and NTP settings. The cale
 
 ## Welcome
 
-Runs on first login (`Start > Programs > Accessories > Welcome`) to pick interface, light/dark mode, text size and review active `[[keybinds]]`. At a first login whose `config.toml` names no interface, the interface the Reprise login screen wore is the first pick and is written at once, so the session takes it too. When the session was not logged into from the login screen (autologin, remote logins, another login manager), `[login] interface` in `/etc/reprise/login.toml` is the first pick when it is set.
+Runs on first login (`Start > Programs > Accessories > Welcome`) to pick interface, light/dark mode, text size, the account picture and the desktop background, and review active `[[keybinds]]`. The picture page is User Accounts' picker and sets the picture through AccountsService at once; the background page lists Settings' built-in wallpapers and a picture browsed for, and writes `[wallpaper] image`. Next leaves a page's setting as it is. At a first login whose `config.toml` names no interface, the interface the Reprise login screen wore is the first pick and is written at once, so the session takes it too. When the session was not logged into from the login screen (autologin, remote logins, another login manager), `[login] interface` in `/etc/reprise/login.toml` is the first pick when it is set.
 
 ## Import from Another Desktop
 

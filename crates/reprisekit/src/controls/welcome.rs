@@ -1,11 +1,16 @@
-//! Welcome's wizard pages: the interface, light or dark with the text size, then the keys worth
-//! knowing. The host writes each pick ([`Outcome::Picked`]) and hands back the sample's theme.
+//! Welcome's wizard pages: the interface, light or dark with the text size, the account picture,
+//! the desktop background, then the keys worth knowing. The host writes each pick
+//! ([`Outcome::Picked`], [`Outcome::Picture`]) and hands back the sample's theme, the account's
+//! picture and the background list and monitor.
 
 use crate::access::{ROOT, Tree};
-use crate::classic::widgets::{BUTTON_H, LINE_H};
+use crate::art::userpic::{self, Picture};
+use crate::classic::widgets::{BUTTON_H, BUTTON_W, LINE_H};
 use crate::controls::combo::COMBO_H;
-use crate::controls::form::{self, Control, Item};
+use crate::controls::form::{self, Control, Item, Screen};
+use crate::controls::listbox::ListBox;
 use crate::controls::navbuttons;
+use crate::controls::userpicture;
 use crate::controls::wizard::{self, Header, INTERIOR_BODY, Wizard};
 use crate::interface::Interface;
 use crate::keycap::shown_chord;
@@ -44,21 +49,80 @@ const TEXT_SIZE_W: i32 = 80;
 const TEXT_LABEL_W: i32 = 62;
 const KEYS: &str = "keys";
 const LINK_W: i32 = 170;
+/// The picture page's picker, centred under the header band.
+const PICKER_Y: i32 = 74;
+const MONITOR: &str = "monitor";
+/// The background page's list of wallpapers.
+pub const WALLPAPER: &str = "wallpaper";
+const BROWSE: &str = userpicture::BROWSE;
+const MONITOR_SIZE: (i32, i32) = (191, 168);
+/// The background page's monitor and the list beside it, centred under the header band.
+const BACKGROUND_Y: i32 = 70;
+const LIST_GAP: i32 = 12;
+const LIST_W: i32 = 159;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Page {
     Interface,
     Look,
+    Picture,
+    Background,
     Ready,
 }
 
+impl Page {
+    pub const ALL: [Page; 5] = [
+        Page::Interface,
+        Page::Look,
+        Page::Picture,
+        Page::Background,
+        Page::Ready,
+    ];
+
+    fn at(self, step: isize) -> Page {
+        let i = Page::ALL.iter().position(|p| *p == self).unwrap_or(0) as isize + step;
+        Page::ALL[i.clamp(0, Page::ALL.len() as isize - 1) as usize]
+    }
+}
+
 /// What the pages show picked: the config's values when Welcome opened, then the user's.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Picks {
     pub interface: Interface,
     pub dark: bool,
     /// One of [`TEXT_SIZES`], or the config's size off them, which the Look page lists too.
     pub text_size: u32,
+    /// The wallpaper picked on the background page, as the config spells it; `None` until one
+    /// is picked, leaving the file's or the interface's own.
+    pub wallpaper: Option<String>,
+}
+
+/// The account's picture the picture page shows.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Face {
+    Silhouette,
+    Stock(Picture),
+    /// A square picture, drawn at the page's size from this one.
+    Image(Canvas),
+}
+
+impl Face {
+    fn draw(&self, px: u32) -> Canvas {
+        match self {
+            Face::Silhouette => userpic::silhouette(px),
+            Face::Stock(p) => userpic::draw(*p, px),
+            Face::Image(c) => c.resample_box(px, px),
+        }
+    }
+}
+
+/// The background page's list as the host fills it: its rows, each row's icon and the
+/// wallpaper each row picks.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Wallpapers {
+    pub list: ListBox,
+    pub icons: Vec<Option<Canvas>>,
+    pub values: Vec<String>,
 }
 
 /// A program the last page offers as a button; `id` comes back in [`Outcome::Open`].
@@ -75,6 +139,10 @@ pub enum Outcome {
     /// [`Welcome::picks`] moved: write them and [`Welcome::set_sample`] the new look.
     Picked,
     Open(&'static str),
+    /// A stock picture was picked on the picture page: save it as the account's.
+    Picture(Picture),
+    /// Browse... on the picture page or the background page ([`Welcome::page`]).
+    Browse,
     /// Finish or Skip.
     Close,
 }
@@ -108,6 +176,11 @@ pub struct Welcome {
     links: Vec<Link>,
     /// The Look page's text size rows: [`TEXT_SIZES`] and the picked size off them.
     sizes: Vec<u32>,
+    face: Face,
+    /// The stock picture picked in the grid; none until one is, and for a browsed file.
+    stock: Option<Picture>,
+    wallpapers: Wallpapers,
+    screen: Screen,
 }
 
 impl Welcome {
@@ -128,6 +201,10 @@ impl Welcome {
             sample,
             links,
             sizes: TEXT_SIZES.to_vec(),
+            face: Face::Silhouette,
+            stock: None,
+            wallpapers: Wallpapers::default(),
+            screen: Screen::Black,
         };
         w.go(Page::Interface, text, forms);
         w
@@ -209,6 +286,42 @@ impl Welcome {
                 };
                 (header, items)
             }
+            Page::Picture => {
+                let x = (CLIENT.0 - userpicture::width()) / 2;
+                let u = forms.text;
+                let face = self.face.draw(u.px(userpicture::PREVIEW_PX));
+                let mut items = userpicture::items(x, PICKER_Y, face, u);
+                // Back holds the B.
+                if let Some(Control::Button { label, .. }) = (items.iter_mut())
+                    .find(|i| i.id == BROWSE)
+                    .map(|i| &mut i.control)
+                {
+                    *label = tr!("welcome-browse");
+                }
+                let header = Header {
+                    title: tr!("welcome-picture-title"),
+                    subtitle: Some(tr!("welcome-picture-subtitle")),
+                    icon: None,
+                };
+                if let Some(Control::IconList(l)) = items
+                    .iter_mut()
+                    .find(|i| i.id == userpicture::STOCK)
+                    .map(|i| &mut i.control)
+                {
+                    l.selected = self
+                        .stock
+                        .and_then(|p| userpic::ALL.iter().position(|q| *q == p));
+                }
+                (header, items)
+            }
+            Page::Background => {
+                let header = Header {
+                    title: tr!("welcome-background-title"),
+                    subtitle: Some(tr!("welcome-background-subtitle")),
+                    icon: None,
+                };
+                (header, self.background_items())
+            }
             Page::Ready => (
                 Header {
                     title: tr!("welcome-ready-title"),
@@ -231,8 +344,44 @@ impl Welcome {
             let picked = INTERFACES.iter().find(|i| i.1 == self.picks.interface);
             wizard.form.focus_id(picked.map_or(wizard::NEXT, |i| i.0));
         }
+        if matches!(page, Page::Picture | Page::Background) {
+            wizard.form.focus_id(wizard::NEXT);
+        }
         wizard.arrange(&forms.paint());
         self.wizard = wizard;
+    }
+
+    fn background_items(&self) -> Vec<Item> {
+        let (mw, mh) = MONITOR_SIZE;
+        let x = (CLIENT.0 - (mw + LIST_GAP + LIST_W)) / 2;
+        let lx = x + mw + LIST_GAP;
+        let browse_y = BACKGROUND_Y + mh - BUTTON_H;
+        let list_h = browse_y - 8 - BACKGROUND_Y;
+        let w = &self.wallpapers;
+        vec![
+            Item::new(
+                MONITOR,
+                Rect::new(x, BACKGROUND_Y, mw, mh),
+                Control::Monitor(self.screen.clone()),
+            ),
+            Item::new(
+                WALLPAPER,
+                Rect::new(lx, BACKGROUND_Y, LIST_W, list_h),
+                Control::ListBox {
+                    list: w.list.clone(),
+                    icons: w.icons.clone(),
+                },
+            )
+            .named(tr!("welcome-background-pictures")),
+            Item::button_at(
+                BROWSE,
+                lx + LIST_W - BUTTON_W,
+                browse_y,
+                BUTTON_W,
+                &tr!("welcome-browse"),
+                true,
+            ),
+        ]
     }
 
     fn ready_items(&self, text: &TextRenderer, forms: &Theme) -> Vec<Item> {
@@ -291,6 +440,60 @@ impl Welcome {
         }
     }
 
+    /// The account's picture as the system has it, shown until one is picked.
+    pub fn set_face(&mut self, face: Face, forms: &Theme) {
+        self.face = face;
+        self.show_face(forms);
+    }
+
+    /// Browse... came back with `face`, a square picture: it shows and the stock pick is let go.
+    pub fn browsed(&mut self, face: Canvas, forms: &Theme) {
+        self.stock = None;
+        if self.page == Page::Picture {
+            userpicture::select(&mut self.wizard.form, None);
+        }
+        self.set_face(Face::Image(face), forms);
+    }
+
+    fn show_face(&mut self, forms: &Theme) {
+        if self.page == Page::Picture {
+            let px = forms.text.px(userpicture::PREVIEW_PX);
+            let face = self.face.draw(px);
+            self.wizard.form.set_picture(userpicture::PREVIEW, face);
+        }
+    }
+
+    /// The background list as the host filled it, its picked row scrolled into view; the page
+    /// shows it at once. Rows and pick as they were leave the shown list as it is: its scroll,
+    /// the row under the pointer and the letters typed.
+    pub fn set_wallpapers(&mut self, w: Wallpapers) {
+        let same = |a: &ListBox, b: &ListBox| a.items == b.items && a.selected == b.selected;
+        let kept = same(&self.wallpapers.list, &w.list).then_some(self.wallpapers.list.top);
+        self.wallpapers = w;
+        if let Some(top) = kept {
+            self.wallpapers.list.top = top;
+        }
+        if let Some(Control::ListBox { list, icons }) =
+            self.wizard.form.item_mut(WALLPAPER).map(|i| &mut i.control)
+        {
+            if !same(list, &self.wallpapers.list) {
+                *list = self.wallpapers.list.clone();
+            }
+            if *icons != self.wallpapers.icons {
+                icons.clone_from(&self.wallpapers.icons);
+            }
+        }
+    }
+
+    pub fn set_screen(&mut self, screen: Screen) {
+        if let Some(Control::Monitor(on)) =
+            self.wizard.form.item_mut(MONITOR).map(|i| &mut i.control)
+        {
+            on.clone_from(&screen);
+        }
+        self.screen = screen;
+    }
+
     /// Replaces the last page's buttons, laying that page out again while it shows; the focus
     /// stays on a control that is still there.
     pub fn set_links(&mut self, links: Vec<Link>, text: &TextRenderer, forms: &Theme) {
@@ -329,25 +532,44 @@ impl Welcome {
             wizard::Event::None => Outcome::None,
             wizard::Event::Redraw => Outcome::Redraw,
             wizard::Event::Back => {
-                let back = match self.page {
-                    Page::Ready => Page::Look,
-                    _ => Page::Interface,
-                };
-                self.go(back, text, forms);
+                self.go(self.page.at(-1), text, forms);
                 Outcome::Redraw
             }
             wizard::Event::Next => {
-                let next = match self.page {
-                    Page::Interface => Page::Look,
-                    _ => Page::Ready,
-                };
-                self.go(next, text, forms);
+                self.go(self.page.at(1), text, forms);
                 Outcome::Redraw
             }
+            wizard::Event::Page(form::Event::Changed(userpicture::STOCK)) => {
+                match userpicture::picked(&self.wizard.form) {
+                    Some(p) if self.stock != Some(p) => {
+                        self.stock = Some(p);
+                        self.set_face(Face::Stock(p), forms);
+                        Outcome::Picture(p)
+                    }
+                    _ => Outcome::Redraw,
+                }
+            }
+            wizard::Event::Page(form::Event::Changed(WALLPAPER)) => {
+                let Some(Control::ListBox { list, .. }) =
+                    self.wizard.form.item(WALLPAPER).map(|i| &i.control)
+                else {
+                    return Outcome::Redraw;
+                };
+                self.wallpapers.list = list.clone();
+                let picked = list.selected.and_then(|i| self.wallpapers.values.get(i));
+                match picked {
+                    Some(v) if self.picks.wallpaper.as_ref() != Some(v) => {
+                        self.picks.wallpaper = Some(v.clone());
+                        Outcome::Picked
+                    }
+                    _ => Outcome::Redraw,
+                }
+            }
+            wizard::Event::Page(form::Event::Pressed(BROWSE)) => Outcome::Browse,
             wizard::Event::Finish | wizard::Event::Cancel => Outcome::Close,
             wizard::Event::Page(form::Event::Changed(id)) => {
                 let form = &self.wizard.form;
-                let mut picks = self.picks;
+                let mut picks = self.picks.clone();
                 if let Some((_, i)) = INTERFACES.iter().find(|i| i.0 == id) {
                     picks.interface = *i;
                 } else if id == LIGHT || id == DARK {
@@ -395,6 +617,21 @@ mod tests {
             interface: Interface::Classic,
             dark: false,
             text_size: 100,
+            wallpaper: None,
+        }
+    }
+
+    /// A list as the host fills it, its second row picked.
+    fn wallpapers() -> Wallpapers {
+        let rows = ["(None)", "Tarn (blue)", "Flow (glass color)"];
+        Wallpapers {
+            list: ListBox::new(rows.iter().map(|r| r.to_string()).collect(), Some(1)),
+            icons: vec![None; 3],
+            values: vec![
+                String::new(),
+                "reprise:tarn/blue".into(),
+                "reprise:flow".into(),
+            ],
         }
     }
 
@@ -413,23 +650,147 @@ mod tests {
 
     fn welcome(theme: &Theme) -> (Welcome, TextRenderer) {
         let text = TextRenderer::load(&theme.fonts);
-        let w = Welcome::new(picks(), theme.clone(), links(), &text, theme);
+        let mut w = Welcome::new(picks(), theme.clone(), links(), &text, theme);
+        w.set_wallpapers(wallpapers());
         (w, text)
     }
 
     #[test]
-    fn next_walks_three_pages_and_finish_closes() {
+    fn next_walks_every_page_picking_nothing_and_finish_closes() {
         let theme = Theme::default();
         let (mut w, text) = welcome(&theme);
         assert_eq!(w.page, Page::Interface);
         let next = form::Event::Pressed(wizard::NEXT);
-        assert_eq!(w.event(next, &text, &theme), Outcome::Redraw);
-        assert_eq!(w.page, Page::Look);
-        w.event(next, &text, &theme);
-        assert_eq!(w.page, Page::Ready);
+        for page in &Page::ALL[1..] {
+            assert_eq!(w.event(next, &text, &theme), Outcome::Redraw);
+            assert_eq!(w.page, *page);
+        }
         assert_eq!(w.event(next, &text, &theme), Outcome::Close, "Finish");
+        assert_eq!(w.picks, picks(), "a page passed with Next picks nothing");
         w.event(form::Event::Pressed(wizard::BACK), &text, &theme);
-        assert_eq!(w.page, Page::Look);
+        assert_eq!(w.page, Page::Background);
+    }
+
+    #[test]
+    fn a_stock_picture_is_picked_shown_and_let_go_for_a_browsed_one() {
+        let theme = Theme::default();
+        let (mut w, text) = welcome(&theme);
+        w.go(Page::Picture, &text, &theme);
+        let p = userpic::ALL[5];
+        userpicture::select(&mut w.wizard.form, Some(p));
+        let changed = form::Event::Changed(userpicture::STOCK);
+        assert_eq!(w.event(changed, &text, &theme), Outcome::Picture(p));
+        let preview =
+            |w: &Welcome| match w.wizard.form.item(userpicture::PREVIEW).map(|i| &i.control) {
+                Some(Control::Picture { canvas, .. }) => canvas.clone(),
+                _ => None,
+            };
+        assert_eq!(preview(&w), Some(userpic::draw(p, userpicture::PREVIEW_PX)));
+        assert_eq!(
+            w.event(changed, &text, &theme),
+            Outcome::Redraw,
+            "picked already"
+        );
+        let browsed = userpic::draw(userpic::ALL[0], userpicture::PREVIEW_PX);
+        w.browsed(browsed.clone(), &theme);
+        assert_eq!(userpicture::picked(&w.wizard.form), None);
+        assert_eq!(preview(&w), Some(browsed));
+        let browse = form::Event::Pressed(userpicture::BROWSE);
+        assert_eq!(w.event(browse, &text, &theme), Outcome::Browse);
+    }
+
+    #[test]
+    fn a_new_list_scrolls_to_its_pick_and_an_unchanged_one_keeps_the_scroll() {
+        let theme = Theme::default();
+        let (mut w, text) = welcome(&theme);
+        w.go(Page::Background, &text, &theme);
+        let rows: Vec<String> = (0..30).map(|i| format!("row {i}")).collect();
+        let mut list = ListBox::new(rows, None);
+        list.select(25, 7);
+        let filled = Wallpapers {
+            icons: vec![None; 30],
+            values: vec![String::new(); 30],
+            list,
+        };
+        w.set_wallpapers(filled.clone());
+        let top = |w: &Welcome| match w.wizard.form.item(WALLPAPER).map(|i| &i.control) {
+            Some(Control::ListBox { list, .. }) => list.top,
+            _ => usize::MAX,
+        };
+        assert_eq!(top(&w), filled.list.top, "the picked row shows");
+        assert!(top(&w) > 0);
+        if let Some(Control::ListBox { list, .. }) =
+            w.wizard.form.item_mut(WALLPAPER).map(|i| &mut i.control)
+        {
+            list.top = 3;
+        }
+        w.set_wallpapers(filled);
+        assert_eq!(top(&w), 3, "the same rows keep the scroll");
+    }
+
+    #[test]
+    fn a_refill_with_the_rows_and_pick_unchanged_keeps_the_hot_row_and_typed_letters() {
+        let theme = Theme::default();
+        let (mut w, text) = welcome(&theme);
+        w.go(Page::Background, &text, &theme);
+        let rows = ["(None)", "Field", "Flow", "Lake"];
+        let filled = |selected| Wallpapers {
+            list: ListBox::new(rows.iter().map(|r| r.to_string()).collect(), selected),
+            icons: vec![None; 4],
+            values: vec![String::new(); 4],
+        };
+        w.set_wallpapers(filled(Some(0)));
+        let list = |w: &mut Welcome| match w.wizard.form.item_mut(WALLPAPER).map(|i| &mut i.control)
+        {
+            Some(Control::ListBox { list, .. }) => std::mem::take(list),
+            _ => panic!("the list"),
+        };
+        let put = |w: &mut Welcome, l: ListBox| {
+            if let Some(Control::ListBox { list, .. }) =
+                w.wizard.form.item_mut(WALLPAPER).map(|i| &mut i.control)
+            {
+                *list = l;
+            }
+        };
+        let mut l = list(&mut w);
+        l.hot = Some(3);
+        l.jump('f', 4);
+        assert_eq!(l.selected, Some(1));
+        put(&mut w, l);
+        let mut refill = filled(Some(1));
+        refill.icons[2] = Some(Canvas::new(4, 4));
+        w.set_wallpapers(refill.clone());
+        let icons = match w.wizard.form.item(WALLPAPER).map(|i| &i.control) {
+            Some(Control::ListBox { icons, .. }) => icons.clone(),
+            _ => panic!("the list"),
+        };
+        assert_eq!(icons, refill.icons, "the new icons show");
+        let mut l = list(&mut w);
+        assert_eq!(l.hot, Some(3), "the row under the pointer stays lit");
+        l.jump('l', 4);
+        assert_eq!(l.selected, Some(2), "'fl' lands on Flow");
+    }
+
+    #[test]
+    fn a_background_row_picks_its_wallpaper_and_stays_picked_across_pages() {
+        let theme = Theme::default();
+        let (mut w, text) = welcome(&theme);
+        w.go(Page::Background, &text, &theme);
+        if let Some(Control::ListBox { list, .. }) =
+            w.wizard.form.item_mut(WALLPAPER).map(|i| &mut i.control)
+        {
+            list.selected = Some(2);
+        }
+        let changed = form::Event::Changed(WALLPAPER);
+        assert_eq!(w.event(changed, &text, &theme), Outcome::Picked);
+        assert_eq!(w.picks.wallpaper.as_deref(), Some("reprise:flow"));
+        w.go(Page::Ready, &text, &theme);
+        w.go(Page::Background, &text, &theme);
+        let Some(Control::ListBox { list, .. }) = w.wizard.form.item(WALLPAPER).map(|i| &i.control)
+        else {
+            panic!("the list");
+        };
+        assert_eq!(list.selected, Some(2));
     }
 
     #[test]
@@ -565,14 +926,14 @@ mod tests {
         let theme = interfaces::theme_for(Interface::Classic);
         let (mut w, text) = welcome(&theme);
         let mut window = Vec::new();
-        for page in [Page::Interface, Page::Look, Page::Ready] {
+        for page in Page::ALL {
             w.go(page, &text, &theme);
             let mut c = Canvas::new(CLIENT.0 as u32, CLIENT.1 as u32);
             draw(&mut c, &text, &theme.paint(), &w, true, theme.fonts.size_px);
             window.push(c.get(8, 200));
         }
         assert_eq!(
-            window[2], window[0],
+            window[4], window[0],
             "the left of the body is the window colour"
         );
     }
@@ -581,8 +942,9 @@ mod tests {
     fn every_page_fits_its_text_under_every_interface() {
         let over = interfaces::form_overflows(|_, theme, text| {
             let mut w = Welcome::new(picks(), theme.clone(), links(), text, theme);
+            w.set_wallpapers(wallpapers());
             let mut out = Vec::new();
-            for page in [Page::Interface, Page::Look, Page::Ready] {
+            for page in Page::ALL {
                 w.go(page, text, theme);
                 out.push((format!("{page:?}"), w.wizard.form.clone()));
             }
@@ -610,7 +972,9 @@ mod tests {
                     ..picks()
                 };
                 let mut w = Welcome::new(picks, interfaces::theme_for(i), links(), &text, &theme);
-                for page in [Page::Interface, Page::Look, Page::Ready] {
+                w.set_wallpapers(wallpapers());
+                w.set_face(Face::Stock(userpic::ALL[1]), &theme);
+                for page in Page::ALL {
                     w.go(page, &text, &theme);
                     let mut c = Canvas::new((CLIENT.0 * s) as u32, (CLIENT.1 * s) as u32);
                     draw(&mut c, &text, &theme.paint(), &w, true, theme.fonts.size_px);
@@ -636,7 +1000,8 @@ mod tests {
                     };
                     let sample = interfaces::theme_for(i);
                     let mut w = Welcome::new(picks, sample, links(), &text, &theme);
-                    for page in [Page::Interface, Page::Look, Page::Ready] {
+                    w.set_wallpapers(wallpapers());
+                    for page in Page::ALL {
                         w.go(page, &text, &theme);
                         let (cw, ch) = theme.text.size(CLIENT);
                         let mut c = Canvas::new((cw * s) as u32, (ch * s) as u32);

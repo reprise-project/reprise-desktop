@@ -5908,6 +5908,7 @@ name = "reprise-welcome"
 version = "0.1.0"
 dependencies = [
  "log",
+ "reprise-accounts",
  "reprise-settings",
  "repriseapp",
  "reprisebus",

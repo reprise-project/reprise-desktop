@@ -573,6 +573,14 @@ pub fn clear_for_monitors(s: &mut Settings, connected: &[String], key: OwnKey) {
     }
 }
 
+/// Make `picked` the picture of every monitor, as a Picture row picked for All Screens: no
+/// slideshow runs, and each of `connected` gives up a picture of its own.
+pub fn set_for_all(s: &mut Settings, connected: &[String], picked: String) {
+    s.slideshow.clear();
+    s.wallpaper = picked;
+    clear_for_monitors(s, connected, OwnKey::Wallpaper);
+}
+
 /// The folders the slideshow list offers: each folder holding one of
 /// `pictures`, and `extra` (the pending folder, which may hold none the
 /// scan found), sorted by row name.
@@ -667,11 +675,7 @@ fn home_check() -> String {
     }
 }
 
-/// Fill the list: "(None)", the [`listed_builtins`] by [`builtin_label`], then
-/// each of `paths` by its [`row_labels`] with its path as its tip, with `picked` (the config's value: a
-/// path, `~/` opening at home, a `reprise:` built-in, or empty for none)
-/// selected and scrolled into view. `icons` are the "(None)" row's and a
-/// picture row's; `thumbs` the built-ins' drawn so far. Returns the built-ins listed, for [`row`].
+/// Fill the list with [`rows`]. Returns the built-ins listed, for [`row`].
 pub fn fill(
     form: &mut Form,
     paths: &[PathBuf],
@@ -679,6 +683,26 @@ pub fn fill(
     icons: Option<&(Option<Canvas>, Option<Canvas>)>,
     thumbs: &[(Builtin, Canvas)],
 ) -> Vec<Builtin> {
+    let (rows, row_icons, built) = rows(paths, picked, icons, thumbs);
+    if let Some(Control::ListBox { list, icons }) = form.item_mut(WALLPAPER).map(|i| &mut i.control)
+    {
+        *list = rows;
+        *icons = row_icons;
+    }
+    built
+}
+
+/// The list's rows: "(None)", the [`listed_builtins`] by [`builtin_label`], then each of `paths`
+/// by its [`row_labels`] with its path as its tip, with `picked` (the config's value: a path,
+/// `~/` opening at home, a `reprise:` built-in, or empty for none) selected and scrolled into
+/// view; each row's icon; and the built-ins listed, for [`row`]. `icons` are the "(None)" row's
+/// and a picture row's; `thumbs` the built-ins' drawn so far.
+pub fn rows(
+    paths: &[PathBuf],
+    picked: &str,
+    icons: Option<&(Option<Canvas>, Option<Canvas>)>,
+    thumbs: &[(Builtin, Canvas)],
+) -> (ListBox, Vec<Option<Canvas>>, Vec<Builtin>) {
     let built = listed_builtins(picked);
     let (names, folders): (Vec<String>, Vec<String>) = row_labels(paths).into_iter().unzip();
     let rows: Vec<String> = std::iter::once(none_row_text().to_string())
@@ -692,26 +716,23 @@ pub fn fill(
             .map_or(0, |i| i + 1 + built.len()),
     };
     let (none, picture) = icons.cloned().unwrap_or_default();
-    if let Some(Control::ListBox { list, icons }) = form.item_mut(WALLPAPER).map(|i| &mut i.control)
-    {
-        *list = ListBox::new(rows, None);
-        list.detail = std::iter::once(String::new())
-            .chain(std::iter::repeat_n(
-                builtin_detail().to_string(),
-                built.len(),
-            ))
-            .chain(folders)
-            .collect();
-        list.tips = std::iter::repeat_n(String::new(), 1 + built.len())
-            .chain(paths.iter().map(|p| p.display().to_string()))
-            .collect();
-        list.select(at, LIST_ROWS);
-        *icons = std::iter::once(none)
-            .chain(built.iter().map(|b| thumb_of(thumbs, *b)))
-            .chain(std::iter::repeat_n(picture, paths.len()))
-            .collect();
-    }
-    built
+    let mut list = ListBox::new(rows, None);
+    list.detail = std::iter::once(String::new())
+        .chain(std::iter::repeat_n(
+            builtin_detail().to_string(),
+            built.len(),
+        ))
+        .chain(folders)
+        .collect();
+    list.tips = std::iter::repeat_n(String::new(), 1 + built.len())
+        .chain(paths.iter().map(|p| p.display().to_string()))
+        .collect();
+    list.select(at, LIST_ROWS);
+    let icons = std::iter::once(none)
+        .chain(built.iter().map(|b| thumb_of(thumbs, *b)))
+        .chain(std::iter::repeat_n(picture, paths.len()))
+        .collect();
+    (list, icons, built)
 }
 
 fn thumb_of(thumbs: &[(Builtin, Canvas)], b: Builtin) -> Option<Canvas> {

@@ -225,6 +225,37 @@ pub fn sort(users: &mut [User]) {
     });
 }
 
+/// Your own account, without its sessions and password mode.
+pub fn own() -> zbus::Result<User> {
+    // SAFETY: getuid cannot fail and touches no memory.
+    let me = unsafe { libc::getuid() };
+    zbus::block_on(async {
+        let conn = connect(READ_TIMEOUT).await?;
+        let found = conn
+            .call_method(
+                Some(DEST),
+                PATH,
+                Some(IFACE),
+                "FindUserById",
+                &(i64::from(me),),
+            )
+            .await?;
+        let path: OwnedObjectPath = found.body().deserialize()?;
+        let props = conn
+            .call_method(
+                Some(DEST),
+                path.as_str(),
+                Some("org.freedesktop.DBus.Properties"),
+                "GetAll",
+                &(USER_IFACE,),
+            )
+            .await?;
+        let m: HashMap<String, OwnedVariant> = props.body().deserialize()?;
+        user_of(path.as_str(), &m, me)
+            .ok_or_else(|| zbus::Error::Failure("a system account has no picture".into()))
+    })
+}
+
 /// Every person's account. AccountsService lists the ones it has seen;
 /// the rest of passwd's people are looked up by name, which makes it
 /// know them too.

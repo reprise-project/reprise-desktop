@@ -13,6 +13,7 @@ mod props;
 mod rdpassword;
 mod remote;
 mod users;
+pub mod welcome;
 
 use std::path::Path;
 use std::rc::Rc;
