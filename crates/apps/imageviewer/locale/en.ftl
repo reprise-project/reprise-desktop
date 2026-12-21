@@ -76,8 +76,11 @@ replace = { $path } already exists.
 replace-shown =
     { $why ->
         [animated] { $name } is the picture shown. Saving over it keeps only the frame shown.
+        [animated-exif] { $name } is the picture shown. Saving over it keeps only the frame shown and drops its Exif.
         [jpeg] { $name } is the picture shown. Saving it again as a JPEG lowers its quality.
+        [jpeg-exif] { $name } is the picture shown. Saving it again as a JPEG lowers its quality and drops its Exif.
         [white] { $name } is the picture shown. Saving over it as a BMP draws its transparency on white.
+        [white-exif] { $name } is the picture shown. Saving over it as a BMP draws its transparency on white and drops its Exif.
         [other-exif] { $name } is the picture shown. Saving over it keeps 8 bits a channel and drops its color profile, its Exif and details such as text.
        *[other] { $name } is the picture shown. Saving over it keeps 8 bits a channel and drops its color profile and details such as text.
     }

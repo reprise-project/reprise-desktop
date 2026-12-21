@@ -106,8 +106,8 @@ pub enum Over {
 pub struct Losses {
     pub deep: bool,
     pub profile: bool,
-    /// An eXIf chunk that cannot be carried: after IDAT, seen twice, with a wrong CRC, or whose
-    /// IFD0 or Orientation does not parse.
+    /// An eXIf chunk the copy cannot carry as the screen shows it: the first comes after IDAT
+    /// ([`exif_shown`]), or cannot be read ([`ExifFate::Lost`]).
     pub exif: bool,
     pub details: bool,
     pub animated: bool,
@@ -224,7 +224,7 @@ fn crc32(bytes: &[u8]) -> u32 {
 }
 
 /// `kind`'s chunk holding `data`, from length to CRC.
-fn chunk(kind: [u8; 4], data: &[u8]) -> Option<Vec<u8>> {
+pub(crate) fn chunk(kind: [u8; 4], data: &[u8]) -> Option<Vec<u8>> {
     let len = u32::try_from(data.len()).ok()?;
     let mut b = [&len.to_be_bytes()[..], &kind, data].concat();
     b.extend(crc32(&b[4..]).to_be_bytes());
@@ -267,6 +267,15 @@ fn exif_in(file: &[u8]) -> Option<Result<&[u8], ()>> {
 
 fn exif_of(file: &[u8]) -> Option<&[u8]> {
     exif_in(file)?.ok()
+}
+
+/// Whether PNG `file`'s first eXIf comes before its first IDAT: decoders read the facing the
+/// screen shows only from there.
+fn exif_shown(file: &[u8]) -> bool {
+    (Chunks::of(file).into_iter().flatten())
+        .map(|c| c.kind)
+        .find(|k| k == b"eXIf" || k == b"IDAT")
+        == Some(*b"eXIf")
 }
 
 /// `bytes`, coded `how`, holding Exif `tiff`: in a JPEG's APP1 segment, a PNG's eXIf chunk after
@@ -327,19 +336,18 @@ fn with_chunks(png: &[u8], chunks: &[Vec<u8>]) -> Option<Vec<u8>> {
 }
 
 impl Over {
-    /// Reads the chunks of the file's `bytes`. Only the pixels' chunks, [`CARRIED`] ones and an
-    /// eXIf ([`Losses::exif`]) are kept by coding the picture again; every other chunk is lost,
-    /// as is a carried one out of
-    /// its place (sRGB, gAMA or cHRM after PLTE, any after IDAT), seen twice or with a wrong
-    /// CRC, which decoders ignore and the copy would move or make whole. An unreadable or unknown
-    /// critical chunk, or bytes after the end, mean the file is never written over.
+    /// Reads the chunks of the file's `bytes`. Only the pixels' chunks, [`CARRIED`] ones and the
+    /// first eXIf ([`Losses::exif`]) are kept by coding the picture again; every other chunk is
+    /// lost, as is a carried one out of its place (sRGB, gAMA or cHRM after PLTE, any after
+    /// IDAT), seen twice or with a wrong CRC, which decoders ignore and the copy would move or
+    /// make whole. An unreadable or unknown critical chunk, or bytes after the end, mean the file
+    /// is never written over.
     pub fn of(bytes: &[u8]) -> Over {
         let Some(mut all) = Chunks::of(bytes) else {
             return Over::Never;
         };
         let mut lost = Losses::default();
         let (mut plte, mut idat, mut seen) = (false, false, [false; CARRIED.len()]);
-        let mut exif = false;
         for (i, c) in all.by_ref().enumerate() {
             if (i == 0) != (c.kind == *b"IHDR") {
                 return Over::Never;
@@ -353,13 +361,7 @@ impl Over {
                 b"IHDR" if c.data.len() == 13 => lost.deep = c.data[8] == 16,
                 b"PLTE" => plte = true,
                 b"IDAT" => idat = true,
-                b"tRNS" | b"IEND" => {}
-                b"eXIf" => {
-                    lost.exif |= idat
-                        || !c.sound()
-                        || std::mem::replace(&mut exif, true)
-                        || orient::exif_facing(c.data).is_none();
-                }
+                b"tRNS" | b"IEND" | b"eXIf" => {}
                 b"acTL" | b"fcTL" | b"fdAT" => lost.animated = true,
                 b"iCCP" | b"cICP" | b"mDCV" | b"cLLI" => lost.profile = true,
                 k if k[0].is_ascii_lowercase() => lost.details = true,
@@ -369,6 +371,11 @@ impl Over {
         if !all.whole() {
             return Over::Never;
         }
+        lost.exif = match ExifFate::of(bytes) {
+            ExifFate::None => false,
+            ExifFate::Kept => !exif_shown(bytes),
+            ExifFate::Lost => true,
+        };
         match lost == Losses::default() {
             true => Over::Whole,
             false => Over::Loses(lost),
@@ -591,7 +598,8 @@ fn turn_png(from: &Shown, encode: Encoder) -> Result<Saved, String> {
     };
     let img = decode(&file).map_err(|_| tr!("turn-unreadable"))?;
     let exif = exif_of(&file).map(<[u8]>::to_vec);
-    let by = (exif.as_deref().and_then(orient::exif_facing))
+    let by = (exif.as_deref().filter(|_| exif_shown(&file)))
+        .and_then(orient::exif_facing)
         .unwrap_or(Orient::UPRIGHT)
         .then(from.by);
     let mut carry = carried(&file, by.size((0, 1)) == (1, 0));
@@ -702,12 +710,11 @@ impl Viewer {
                     ExifFate::Lost => true,
                 };
                 let why = match how {
-                    _ if s.from.animated => "animated",
-                    Still::Jpg(_) => "jpeg",
-                    Still::Bmp if alpha => "white",
-                    _ if exif_lost => "other-exif",
-                    _ => "other",
-                };
+                    _ if s.from.animated => ["animated", "animated-exif"],
+                    Still::Jpg(_) => ["jpeg", "jpeg-exif"],
+                    Still::Bmp if alpha => ["white", "white-exif"],
+                    _ => ["other", "other-exif"],
+                }[usize::from(exif_lost)];
                 tr!(
                     "replace-shown",
                     name = reprisefs::bincap::label(&path),
@@ -1183,12 +1190,51 @@ mod tests {
             exif: true,
             ..Losses::default()
         });
-        let twice = with_chunks(&png, &[exif.clone(), exif.clone()]).unwrap();
-        assert_eq!(Over::of(&twice), exif_lost, "twice");
-        assert_eq!(lost(&[b"eXIf"]), exif_lost, "an IFD0 that does not parse");
+        let mut bad_crc = exif.clone();
+        *bad_crc.last_mut().unwrap() ^= 1;
+        let long = b"MM\0*\0\0\0\x08\0\x01\x01\x12\0\x04\0\0\0\x01\0\0\0\x06\0\0\0\0";
         let end = png.len() - 12;
-        let after_idat = [&png[..end], &exif, &png[end..]].concat();
-        assert_eq!(Over::of(&after_idat), exif_lost, "after IDAT");
+        let (kept, unread) = (ExifFate::Kept, ExifFate::Lost);
+        for (file, want, fate, why) in [
+            (
+                with_chunks(&png, &[exif.clone(), exif.clone()]),
+                Over::Whole,
+                kept,
+                "twice",
+            ),
+            (
+                with_chunks(&png, &[chunk(*b"eXIf", long).unwrap()]),
+                Over::Whole,
+                kept,
+                "a LONG Orientation",
+            ),
+            (
+                Some([&png[..end], &exif, &png[end..]].concat()),
+                exif_lost,
+                kept,
+                "after IDAT, where the screen shows no facing from it",
+            ),
+            (
+                with_chunks(&png, &[bad_crc]),
+                exif_lost,
+                unread,
+                "a wrong CRC",
+            ),
+            (
+                with_chunks(&png, &[chunk(*b"eXIf", b"").unwrap()]),
+                exif_lost,
+                unread,
+                "an IFD0 that does not parse",
+            ),
+        ] {
+            let file = file.unwrap();
+            assert_eq!(Over::of(&file), want, "{why}");
+            assert_eq!(
+                ExifFate::of(&file),
+                fate,
+                "{why}: what Save As does with it"
+            );
+        }
         let details = Over::Loses(Losses {
             details: true,
             ..Losses::default()
