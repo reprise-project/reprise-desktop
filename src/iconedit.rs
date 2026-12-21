@@ -259,20 +259,25 @@ impl State {
         if self.desktop_locked() {
             return;
         }
-        self.clip_files(move |state, clip| {
-            let terminal = state.config.terminal.clone();
-            let paths = clip.paths.clone();
-            state.spawn_job(move || {
-                let plan = reprisefs::apps::launch_plan(&app, &terminal);
-                Box::new(move |state: &mut State| match plan {
-                    Ok(plan) => {
-                        for argv in plan.open_argvs(&paths) {
-                            state.spawn_app_activated(&argv, &plan.app_id(), plan.dir.as_deref());
-                        }
+        self.clip_files(move |state, clip| state.open_files_in(app, clip.paths.clone()));
+    }
+
+    /// `paths` open in launcher `app`'s program, as Open With would open them.
+    pub fn open_files_in(&mut self, app: reprisefs::apps::AppEntry, paths: Vec<PathBuf>) {
+        if paths.is_empty() {
+            return;
+        }
+        let terminal = self.config.terminal.clone();
+        self.spawn_job(move || {
+            let plan = reprisefs::apps::launch_plan(&app, &terminal);
+            Box::new(move |state: &mut State| match plan {
+                Ok(plan) => {
+                    for argv in plan.open_argvs(&paths) {
+                        state.spawn_app_activated(&argv, &plan.app_id(), plan.dir.as_deref());
                     }
-                    Err(refused) => state.exec_refused(&refused),
-                })
-            });
+                }
+                Err(refused) => state.exec_refused(&refused),
+            })
         });
     }
 

@@ -3754,6 +3754,79 @@ fn files_dropped_on_a_zip_icon_go_into_it_in_explorer_and_a_read_only_zip_takes_
     );
 }
 
+/// Files dropped on a launcher icon whose command takes files open in its program; a launcher
+/// that takes none is no target, and the drop takes the cell under it.
+#[test]
+fn files_dropped_on_a_launcher_icon_open_in_its_program() {
+    use crate::dragview::{DragSource, DropOp, DropTarget};
+    use std::os::unix::fs::PermissionsExt;
+    crate::spawn::record();
+    let bin = crate::harness::scratch().join("launcher-drop");
+    std::fs::create_dir_all(&bin).unwrap();
+    let editor = bin.join("editor");
+    std::fs::write(&editor, "#!/bin/sh\n").unwrap();
+    std::fs::set_permissions(&editor, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let mut h = crate::harness::Harness::new();
+    h.output("TEST-1", 1024, 768);
+    create(&mut h.state, "/d".into(), Default::default(), None);
+    let launcher = |name: &str, exec: String| DesktopEntry {
+        target: Target::Launch(
+            apps::parse_desktop(
+                &format!("[Desktop Entry]\nType=Application\nName={name}\nExec={exec}\n"),
+                &format!("{name}.desktop").parse().unwrap(),
+            )
+            .unwrap()
+            .into(),
+        ),
+        shortcut: true,
+        ..file(&format!("{name}.desktop"))
+    };
+    h.state.desktop.as_mut().unwrap().entries = vec![
+        launcher("editor", format!("{} %f", editor.display())),
+        launcher("clock", "clock".into()),
+        file("a.txt"),
+    ];
+    h.state.relayout_desktop();
+    let on = |h: &crate::harness::Harness, i: usize| {
+        let c = h.state.desktop.as_ref().unwrap().cells[i];
+        smithay::utils::Point::from((f64::from(c.x + c.width / 2), f64::from(c.y + c.height / 2)))
+    };
+    let path = PathBuf::from("/d/a.txt");
+    let files = [DragSource::Icon {
+        id: desktop::IconId::File(path.clone()),
+        path,
+        name: "a.txt".into(),
+    }];
+
+    let target = h.state.drop_target_at(&files, on(&h, 0));
+    let Some(DropTarget::Launch(app)) = &target else {
+        panic!("the launcher takes files: {target:?}");
+    };
+    assert_eq!(app.name, "editor");
+    assert_eq!(
+        h.state.drop_target_at(&[], on(&h, 0)),
+        target,
+        "another program's drag"
+    );
+    assert!(
+        matches!(
+            h.state.drop_target_at(&files, on(&h, 1)),
+            Some(DropTarget::Desktop(_))
+        ),
+        "a launcher that takes no files is a cell"
+    );
+    let target = target.unwrap();
+    h.state.drop_hilite(Some(&target));
+    assert_eq!(h.state.desktop.as_ref().unwrap().drop_hilite, Some(0));
+    h.state.drop_hilite(None);
+
+    h.state.perform_all(&files, &target, DropOp::Copy);
+    let started = crate::spawn::recorded();
+    assert_eq!(started.len(), 1, "{started:?}");
+    assert!(started[0].contains("editor"), "{started:?}");
+    assert!(job_args(&h).is_empty(), "no file job");
+}
+
 #[test]
 fn paste_on_a_zip_icon_puts_the_clipboard_files_into_it_and_greys_on_a_read_only_zip() {
     crate::spawn::record();

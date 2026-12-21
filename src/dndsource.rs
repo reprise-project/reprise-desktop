@@ -117,14 +117,15 @@ pub fn mimes(offers: &[Offer], portal: bool) -> Vec<String> {
 }
 
 /// Reprise's answer to its own drag of `grabbed` (and what rides with it) over `target`, held with
-/// `button` and the given modifiers; None refuses the drop there. A zip takes a copy whatever is held.
+/// `button` and the given modifiers; None refuses the drop there. A zip or a launcher takes a copy
+/// whatever is held.
 pub fn answer(
     grabbed: &DragSource,
     target: &DropTarget,
     button: u32,
     (ctrl, shift, alt): (bool, bool, bool),
 ) -> Option<Answer> {
-    if let DropTarget::Zip(_) = target {
+    if let DropTarget::Zip(_) | DropTarget::Launch(_) = target {
         return Some(Answer {
             action: COPY,
             plan: Plan::Put(Some(DropOp::Copy)),
