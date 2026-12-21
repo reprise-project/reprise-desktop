@@ -870,6 +870,7 @@ impl State {
     /// The one place that clears a `WindowId` from every holder outside `State::windows`.
     pub fn forget_window(&mut self, w: WindowId) {
         self.session.owe();
+        self.toplevels.dirty = true;
         self.renew_close_marks(w);
         let was_focused = self.focused == Some(w);
         self.cancel_interaction_for(w);
@@ -879,7 +880,6 @@ impl State {
         if self.focused == Some(w) {
             self.note_handover(w);
             self.focused = None;
-            self.toplevels.dirty = true;
             if let Some(l) = launch {
                 crate::mapfocus::give_back(l, self.turns.count());
             }

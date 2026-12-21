@@ -46,11 +46,16 @@ pub struct Toplevels {
     unresolved: HashMap<WindowId, u8>,
     /// The portal's `reprise_sandboxed_v1` objects, told each change of `sandboxed_apps`.
     pub sandbox_watchers: Vec<RepriseSandboxedV1>,
-    /// A window's title, app id, state, focus or output may have changed since the last
-    /// `refresh_toplevels`; set by every scene redraw ask, focus change and retitle.
+    /// A window's title, app id, state, focus, place, desktop or owner, an output, a work area or
+    /// the config may have changed since the last turn's end, which then refreshes the toplevel
+    /// handles, what X11 programs read of windows and desktops, and the bars' opaque state. Set by
+    /// every scene redraw ask, and by each change that may ask none.
     pub dirty: bool,
     #[cfg(test)]
     refreshes: u32,
+    /// Turn ends that found `dirty` set.
+    #[cfg(test)]
+    pub dirty_turns: u32,
 }
 
 impl Toplevels {
@@ -72,6 +77,8 @@ impl Toplevels {
             dirty: true,
             #[cfg(test)]
             refreshes: 0,
+            #[cfg(test)]
+            dirty_turns: 0,
         }
     }
 
@@ -354,6 +361,7 @@ impl State {
     /// are announced, gone ones closed, changes sent. The focused window
     /// goes last, so a client sees the old one deactivated first.
     pub fn refresh_toplevels(&mut self) {
+        let dirty = std::mem::take(&mut self.toplevels.dirty);
         let wlr = &mut self.toplevels.wlr;
         // With no manager and no handle left, nobody hears of a window: forget them all, and a
         // manager bound later announces each anew.
@@ -361,7 +369,7 @@ impl State {
             wlr.windows.clear();
             return;
         }
-        if !std::mem::take(&mut self.toplevels.dirty) {
+        if !dirty {
             return;
         }
         #[cfg(test)]

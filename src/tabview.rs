@@ -325,6 +325,7 @@ impl State {
     /// went into hiding to the window shown in its place.
     pub(crate) fn retab(&mut self, members: &[WindowId], lead: Option<WindowId>) {
         self.session.owe();
+        self.toplevels.dirty = true;
         self.redraw_changed(|s| s.retab_now(members, lead));
         self.redraw_taskbars();
         // Idle, as a member may be mid-teardown.

@@ -677,10 +677,12 @@ fn configure(state: &mut State, output: &Output) -> bool {
         Some(entry) => {
             let changed = entry.2 != usable || entry.1 != full;
             *entry = (output.clone(), full, usable);
+            state.toplevels.dirty |= changed;
             changed
         }
         None => {
             shell.usable.push((output.clone(), full, usable));
+            state.toplevels.dirty = true;
             true
         }
     }

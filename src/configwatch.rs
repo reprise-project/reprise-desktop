@@ -463,6 +463,7 @@ pub fn reload(state: &mut State, cfg: Config) {
     }
     // The old config says which output keys changed.
     let old = std::mem::replace(&mut state.config, cfg);
+    state.toplevels.dirty = true;
     crate::popupfade::end_all(state);
     if old.subpixel != state.config.subpixel {
         crate::output::republish_subpixel(state);
