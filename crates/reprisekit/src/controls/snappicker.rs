@@ -52,10 +52,9 @@ impl SnapPicker {
     }
 
     /// Right and Left step through the free tiles in reading order, round
-    /// from the last to the first; Down and Up go to the first free tile
-    /// of the next or previous cell that has one. With nothing lit, any
-    /// arrow lights the first free tile. Enter picks the lit tile, Escape
-    /// closes.
+    /// from the last to the first; Down and Up go to the cell below or
+    /// above ([`vertical`]). With nothing lit, any arrow lights the first
+    /// free tile. Enter picks the lit tile, Escape closes.
     pub fn key(&mut self, layout: &PickerLayout, key: Key) -> Event {
         let order = layout.order();
         if order.is_empty() {
@@ -65,8 +64,6 @@ impl SnapPicker {
                 Event::None
             };
         }
-        let n = layout.tiles.len();
-        let first_in = |l: usize| order.iter().copied().find(|&(c, _)| c == l);
         let next = match (key, self.hot) {
             (Key::Escape, _) => return Event::Close,
             (Key::Enter, hot) => return hot.map_or(Event::None, Event::Pick),
@@ -80,18 +77,36 @@ impl SnapPicker {
                 };
                 order[(i + step) % order.len()]
             }
-            (Key::Down, Some((l, _))) => (1..=n)
-                .map(|k| (l + k) % n)
-                .find_map(first_in)
-                .unwrap_or(order[0]),
-            (Key::Up, Some((l, _))) => (1..=n)
-                .map(|k| (l + n - k) % n)
-                .find_map(first_in)
-                .unwrap_or(order[0]),
+            (Key::Down | Key::Up, Some(h)) => match vertical(layout, &order, h, key == Key::Down) {
+                Some(z) => z,
+                None => return Event::None,
+            },
         };
         self.hot = Some(next);
         Event::Redraw
     }
+}
+
+/// The free tile Down (`down`) or Up goes to from lit tile `hot`: in the
+/// nearest row of cells below (above) that has one, round to the top
+/// (bottom) row past the last; there the cell nearest `hot`'s centre
+/// across, and in it the tile nearest across, then the one on the side
+/// it is entered from. None with no other row.
+fn vertical(layout: &PickerLayout, order: &[Zone], hot: Zone, down: bool) -> Option<Zone> {
+    let row = layout.cells.get(hot.0)?.y;
+    let at = *layout.tiles.get(hot.0)?.get(hot.1)?;
+    let x = at.x + at.width / 2;
+    let across = |v0: i32, v1: i32| (v0 - x).max(x - v1).max(0);
+    (order.iter().copied())
+        .filter(|&(l, _)| layout.cells[l].y != row)
+        .min_by_key(|&(l, z)| {
+            let (c, t) = (layout.cells[l], layout.tiles[l][z]);
+            let ahead = (c.y > row) == down;
+            let rank = if down { c.y } else { -c.y };
+            let side = if down { t.y } else { -t.bottom() };
+            let mid = t.x + t.width / 2;
+            (!ahead, rank, across(c.x, c.right()), (mid - x).abs(), side)
+        })
 }
 
 /// Classic's and Blue's panel, `layout` in device pixels at
@@ -228,11 +243,60 @@ mod tests {
         p.key(&l, Key::Left);
         assert_eq!(p.hot, Some((6, 2)), "round to the last zone");
         p.key(&l, Key::Down);
-        assert_eq!(p.hot, Some((0, 1)), "the next cell's first free zone");
+        assert_eq!(p.hot, Some((0, 1)), "round to the top row's free zone");
         p.key(&l, Key::Up);
-        assert_eq!(p.hot, Some((6, 0)));
-        assert_eq!(p.key(&l, Key::Enter), Event::Pick((6, 0)));
+        assert_eq!(p.hot, Some((6, 2)), "round to the bottom row");
+        assert_eq!(p.key(&l, Key::Enter), Event::Pick((6, 2)));
         assert_eq!(p.key(&l, Key::Escape), Event::Close);
+    }
+
+    #[test]
+    fn up_and_down_go_to_the_cell_above_or_below_and_its_tile_nearest_across() {
+        let l = PickerLayout::compute(Shape::Grid, WORK, &sample_cells());
+        let mut p = SnapPicker { hot: Some((1, 0)) };
+        let mut walk = |key, to: Zone, why: &str| {
+            assert_eq!(p.key(&l, key), Event::Redraw, "{why}");
+            assert_eq!(p.hot, Some(to), "{why}");
+        };
+        walk(Key::Down, (4, 0), "the tall left zone below the left half");
+        walk(
+            Key::Down,
+            (6, 2),
+            "the last row's one cell, its column nearest across",
+        );
+        walk(Key::Down, (0, 1), "round to the top row's free zone");
+        walk(Key::Right, (1, 0), "Right steps along the row");
+        walk(Key::Right, (1, 1), "into the right half");
+        walk(
+            Key::Down,
+            (4, 1),
+            "the top right quarter below the right half",
+        );
+        walk(Key::Up, (1, 1), "back up to the right half");
+        walk(Key::Right, (2, 0), "on to the next cell in the row");
+        walk(Key::Right, (2, 1), "its narrow right zone");
+        walk(Key::Down, (5, 2), "the top right quarter below it");
+        walk(
+            Key::Down,
+            (6, 2),
+            "the last row's one cell, its right column",
+        );
+        walk(
+            Key::Up,
+            (3, 2),
+            "the cell above in its own column, its right third",
+        );
+        walk(Key::Up, (0, 1), "the free half above that");
+        walk(Key::Up, (6, 2), "round to the bottom row");
+    }
+
+    #[test]
+    fn up_and_down_in_a_single_row_change_nothing() {
+        let l = PickerLayout::compute(Shape::Row, WORK, &sample_cells()[..3]);
+        let mut p = SnapPicker { hot: Some((1, 0)) };
+        assert_eq!(p.key(&l, Key::Down), Event::None);
+        assert_eq!(p.key(&l, Key::Up), Event::None);
+        assert_eq!(p.hot, Some((1, 0)));
     }
 
     #[test]
