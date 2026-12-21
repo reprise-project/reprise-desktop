@@ -1203,6 +1203,34 @@ fn paste_on_a_launcher_opens_the_clipboards_files_in_its_program() {
     );
 }
 
+#[test]
+fn paste_on_a_launcher_leaves_the_launcher_itself_out() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let bin = tempfile::tempdir().expect("a temp dir");
+    let editor = crate::tests::program_in(bin.path(), "editor");
+    let own = dir.path().join("editor.desktop");
+    let text = format!(
+        "[Desktop Entry]\nType=Application\nName=Editor\nExec={} %f\n",
+        editor.display()
+    );
+    reprisefs::apps::write_launcher(&own, &text).expect("write");
+    let mut ctx = test_ctx();
+    let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let launcher = (ex.items.iter())
+        .position(|it| it.shortcut.is_some())
+        .expect("the launcher is listed");
+
+    ex.entry_menu_at(launcher, (0, 0), &mut ctx, false);
+    ex.run(Command::PasteOnItem, &mut ctx);
+    let paths = vec![own, PathBuf::from("/srv/b.txt")];
+    let reply = ex.pasted(FileClip { cut: false, paths }, &mut ctx);
+    let reply = reply.and(ex.finish_puts(&mut ctx));
+    assert_eq!(
+        reply.spawn,
+        [vec![editor.into(), OsString::from("/srv/b.txt")]]
+    );
+}
+
 /// The `Exec=` line `exec` (with `{prog}` for a test program) pasted on with `a.txt` and `b.txt`:
 /// what starts, and the program's path.
 fn paste_on_launcher(exec: &str) -> (Vec<Vec<OsString>>, PathBuf, tempfile::TempDir) {

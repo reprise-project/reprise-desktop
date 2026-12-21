@@ -40,7 +40,8 @@ pub(crate) use put::{
     unsupported,
 };
 pub use put::{
-    PutError, into_own_tree, put_in, put_in_with, put_program_in, same_device, same_folder,
+    PutError, into_own_tree, put_in, put_in_with, put_program_in, same_device, same_file,
+    same_folder,
 };
 
 use reprisekit::tr;

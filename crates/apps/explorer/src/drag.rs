@@ -698,13 +698,16 @@ impl Explorer {
         self.menu_paste = item.and_then(|it| match it.shortcut.as_deref() {
             _ if it.is_dir => Some(PasteTo::Folder(it.path.clone())),
             _ if self.takes_into_zip(it) => Some(PasteTo::Zip(it.path.clone())),
-            Some(reprisefs::apps::Shortcut::App(app)) => Some(PasteTo::App(Box::new(app.clone()))),
+            Some(reprisefs::apps::Shortcut::App(app)) => Some(PasteTo::App {
+                app: Box::new(app.clone()),
+                launcher: it.path.clone(),
+            }),
             _ => None,
         });
         let has_password = item.is_some_and(|it| it.has_password);
         let kind = match (&self.menu_paste, item.and_then(|it| it.program)) {
             (Some(PasteTo::Folder(_)), _) => ItemKind::Folder,
-            (Some(PasteTo::App(app)), _) => ItemKind::Launcher {
+            (Some(PasteTo::App { app, .. }), _) => ItemKind::Launcher {
                 takes_files: app.takes_files(),
             },
             (_, Some(Program::Script)) => ItemKind::Script(repriseconf::current().script_open),
@@ -1162,7 +1165,7 @@ impl Explorer {
         ctx: &mut Ctx,
     ) -> Reply {
         let (mut paths, _) = split_drop(data);
-        paths.retain(|p| p != launcher);
+        paths.retain(|p| !reprisefs::ops::same_file(p, launcher));
         if paths.is_empty() {
             return nothing(asks);
         }
@@ -1490,8 +1493,11 @@ impl Explorer {
                 return self.takes_drop(paths, &here).then_some(Target::Background);
             };
             if self.file_launcher(i).is_some() {
-                let own = self.items.get(i).is_some_and(|it| paths.contains(&it.path));
-                return (!own).then_some(Target::Launcher(i));
+                let only_own = self.items.get(i).is_some_and(|it| {
+                    let own = |p: &PathBuf| reprisefs::ops::same_file(p, &it.path);
+                    !paths.is_empty() && paths.iter().all(own)
+                });
+                return (!only_own).then_some(Target::Launcher(i));
             }
             if self.fileless_launcher(i) {
                 return None;

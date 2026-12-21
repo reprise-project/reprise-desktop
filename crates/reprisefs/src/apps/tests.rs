@@ -133,6 +133,8 @@ fn a_launcher_to_a_program_keeps_its_file_code_and_drops_the_others() {
             "\"my app\" -p 50%% --icon %F",
         ),
         ("reprise-notepad", "reprise-notepad"),
+        ("app --open=%u", "app --open=%u"),
+        ("app --open=%u%% %k", "app --open=%u%%"),
     ] {
         let app = parse_desktop(
             &format!("[Desktop Entry]\nType=Application\nName=P\nExec={exec}\n"),

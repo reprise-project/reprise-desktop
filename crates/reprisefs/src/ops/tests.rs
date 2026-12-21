@@ -5676,3 +5676,26 @@ fn a_merge_names_a_failed_entry_of_a_folder_it_copies_whole_by_its_own_path() {
     assert!(put.is_ok(), "{put:?}");
     assert_eq!(*asked.borrow(), [locked]);
 }
+
+#[test]
+fn same_file_follows_symbolic_and_hard_links_under_other_names() {
+    let t = tempfile::tempdir().unwrap();
+    let own = t.path().join("editor.desktop");
+    fs::write(&own, "x").unwrap();
+    let elsewhere = t.path().join("elsewhere");
+    fs::create_dir(&elsewhere).unwrap();
+    let soft = elsewhere.join("soft.desktop");
+    std::os::unix::fs::symlink(&own, &soft).unwrap();
+    let hard = elsewhere.join("hard.desktop");
+    fs::hard_link(&own, &hard).unwrap();
+    let copy = elsewhere.join("editor.desktop");
+    fs::copy(&own, &copy).unwrap();
+
+    assert!(same_file(&soft, &own), "a symbolic link under another name");
+    assert!(same_file(&hard, &own), "a hard link under another name");
+    assert!(
+        !same_file(&copy, &own),
+        "a copy of the same name is another file"
+    );
+    assert!(!same_file(&elsewhere.join("gone"), &own), "a missing file");
+}

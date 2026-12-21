@@ -53,8 +53,11 @@ pub enum PasteTo {
     Place { dir: PathBuf, shortcut: bool },
     /// A folder entry's Paste.
     Folder(PathBuf),
-    /// A launcher's Paste: its program opens the clipboard's files.
-    App(Box<apps::AppEntry>),
+    /// A launcher's Paste: its program opens the clipboard's files, the launcher itself left out.
+    App {
+        app: Box<apps::AppEntry>,
+        launcher: PathBuf,
+    },
     /// A zip's Paste, or a Paste in a compressed folder of one: the clipboard's files go into the
     /// zip or that folder of it ([`Explorer::zip_into`]).
     Zip(PathBuf),
@@ -812,7 +815,14 @@ impl Explorer {
     pub fn pasted_read(&mut self, clip: FileClip, read: Option<CutId>, ctx: &mut Ctx) -> Reply {
         let (dir, shortcut) = match self.paste.take() {
             None => return Reply::none(),
-            Some(PasteTo::App(app)) => return self.open_in_app(&app, &clip.paths, ctx),
+            Some(PasteTo::App { app, launcher }) => {
+                let mut paths = clip.paths;
+                paths.retain(|p| !reprisefs::ops::same_file(p, &launcher));
+                return match paths.is_empty() {
+                    true => Reply::none(),
+                    false => self.open_in_app(&app, &paths, ctx),
+                };
+            }
             Some(PasteTo::Folder(dir)) => (dir, false),
             Some(PasteTo::Zip(dir)) => {
                 return match self.zip_into(&dir) {
