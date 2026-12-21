@@ -2033,6 +2033,13 @@ mod saving {
         out
     }
 
+    /// [`apng`] with `tiff` in an eXIf chunk.
+    fn apng_with_exif(tiff: &[u8]) -> Vec<u8> {
+        let png = apng();
+        let exif = crate::save::chunk(*b"eXIf", tiff).unwrap();
+        [&png[..33], &exif, &png[33..]].concat()
+    }
+
     #[test]
     fn save_as_writes_png_with_its_alpha_and_jpeg_and_bmp_on_white() {
         let dir = tempfile::tempdir().unwrap();
@@ -2469,7 +2476,7 @@ mod saving {
     fn a_turned_png_with_exif_is_written_over_whole_upright_with_its_exif() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("tagged.png");
-        std::fs::write(&path, exif_png(&orientation_tiff(6))).unwrap();
+        std::fs::write(&path, exif_png(&orientation_tiff(5))).unwrap();
         let mut ctx = test_ctx();
         let mut v = opened(path.clone());
         ctrl(&mut v, u32::from(b'r'), &mut ctx);
@@ -2480,12 +2487,15 @@ mod saving {
         );
         press_button(&mut v, &mut ctx, 0);
         assert!(land(&mut v, &mut ctx).quit, "written over its file");
-        let raw = see_through_png_pixels();
-        let by = Orient::from_exif(6).unwrap().then(Orient::CW);
-        let want = by.apply(raw.as_raw().as_chunks::<4>().0, (4, 2));
+        let mut want = image::DynamicImage::ImageRgba8(see_through_png_pixels());
+        want.apply_orientation(image::metadata::Orientation::from_exif(5).unwrap());
+        let want = want.rotate90().to_rgba8();
         let got = rgba(&path);
         assert_eq!(got.dimensions(), (4, 2), "turned by its tag and the view");
-        assert!(got.as_raw().as_chunks::<4>().0 == want.as_slice());
+        assert!(
+            got == want,
+            "its tag's mirror and turn first, then the view's turn"
+        );
         let file = std::fs::read(&path).unwrap();
         let r = png::Decoder::new(std::io::Cursor::new(file))
             .read_info()
@@ -2494,6 +2504,43 @@ mod saving {
             r.info().exif_metadata.as_deref(),
             Some(&orientation_tiff(1)[..]),
             "the Exif upright"
+        );
+    }
+
+    #[test]
+    fn a_png_whose_exif_follows_its_pixels_turns_and_saves_as_the_screen_shows_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("late.png");
+        let png = see_through_png();
+        let end = png.len() - 12;
+        let exif = crate::save::chunk(*b"eXIf", &orientation_tiff(6)).unwrap();
+        std::fs::write(&path, [&png[..end], &exif, &png[end..]].concat()).unwrap();
+        let mut ctx = test_ctx();
+        let mut v = opened(path.clone());
+        let shown = &v.picture.as_ref().unwrap().frames[0].0;
+        assert_eq!(
+            (shown.width, shown.height),
+            (4, 2),
+            "a facing after the pixels is not shown"
+        );
+        ctrl(&mut v, u32::from(b'r'), &mut ctx);
+        v.event(MAIN, Event::CloseRequest, &mut ctx);
+        assert!(
+            question(&v).is_some_and(|q| q.contains("Its Exif would be dropped.")),
+            "got {:?}",
+            question(&v)
+        );
+        let r = press_button(&mut v, &mut ctx, 0);
+        assert!(!r.quit && v.saveas.is_some(), "Yes opens Save As");
+        let copy = dir.path().join("copy.png");
+        v.saveas_picked(copy.clone());
+        land(&mut v, &mut ctx);
+        let want = image::DynamicImage::ImageRgba8(see_through_png_pixels())
+            .rotate90()
+            .to_rgba8();
+        assert!(
+            rgba(&copy) == want,
+            "the copy is turned once, as the view is"
         );
     }
 
@@ -2517,6 +2564,45 @@ mod saving {
                 "{name}.png is the picture shown. Saving over it keeps 8 bits a channel and drops \
                  {drops}.\nDo you want to replace it?"
             );
+            assert_eq!(question(&v), Some(want), "{name}");
+            answer(&mut v, &mut ctx, false);
+        }
+    }
+
+    #[test]
+    fn save_as_over_the_picture_shown_names_the_exif_loss_beside_quality_and_transparency() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut ctx = test_ctx();
+        let unreadable = b"MM\0*\0\0\0\x08\0\0".to_vec();
+        for (name, bytes, filter, said) in [
+            (
+                "photo.jpg",
+                jpeg(Some(unreadable.clone())),
+                1,
+                "Saving it again as a JPEG lowers its quality and drops its Exif.",
+            ),
+            (
+                "sheet",
+                png_with(false, "eXIf"),
+                3,
+                "Saving over it as a BMP draws its transparency on white and drops its Exif.",
+            ),
+            (
+                "spin.png",
+                apng_with_exif(&unreadable),
+                0,
+                "Saving over it keeps only the frame shown and drops its Exif.",
+            ),
+        ] {
+            let path = dir.path().join(name);
+            std::fs::write(&path, &bytes).unwrap();
+            let mut v = opened(path.clone());
+            v.saveas_dialog();
+            let dlg = &mut v.saveas.as_mut().unwrap().dlg;
+            dlg.set_filter(filter);
+            dlg.set_file_name(&format!("\"{name}\""));
+            v.saveas_picked(path.clone());
+            let want = format!("{name} is the picture shown. {said}\nDo you want to replace it?");
             assert_eq!(question(&v), Some(want), "{name}");
             answer(&mut v, &mut ctx, false);
         }
