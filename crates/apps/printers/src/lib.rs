@@ -695,8 +695,11 @@ impl PrintersApp {
         self.renaming.insert(new);
     }
 
-    /// Are you sure, once the worker found the account may change printers.
+    /// Asks whether to delete `printer`, unless its question is already up or waiting.
     fn ask_delete(&mut self, printer: String) {
+        if (self.confirm.iter()).any(|(_, k)| matches!(k, Ask::Delete(p) if *p == printer)) {
+            return;
+        }
         let b = MsgBox::new(
             tr!("delete-title"),
             Fields {
@@ -2241,6 +2244,18 @@ mod tests {
         let (ask, _) = question(&app).expect("Inkjet's question");
         assert!(matches!(ask, Ask::Delete(p) if p == "Inkjet"));
         assert_eq!(app.confirm.len(), 1);
+    }
+
+    #[test]
+    fn a_second_delete_question_about_a_printer_already_asked_is_dropped() {
+        let mut app = two_printers();
+        let laser = || Msg::AskDelete("Laser".into());
+        worker_says(
+            &mut app,
+            [laser(), laser(), Msg::AskDelete("Inkjet".into())],
+        );
+        let asked: Vec<&str> = (app.confirm.iter()).map(|(_, k)| k.printer()).collect();
+        assert_eq!(asked, ["Laser", "Inkjet"]);
     }
 
     /// Hands the program the worker's `msgs` in one wake.

@@ -719,7 +719,7 @@ fn gone(c: &Client, id: i32) -> bool {
     let req = Request::new(GET_JOB_ATTRIBUTES)
         .op_attr("job-uri", Value::uri(&job_uri(id)))
         .requested(&["job-state"]);
-    match c.send("/", req) {
+    match c.send("/", req, http::TIMEOUT) {
         Ok(r) if r.status == NOT_FOUND => true,
         Ok(r) if r.ok() => r
             .first(JOB)

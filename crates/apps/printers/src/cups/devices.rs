@@ -110,7 +110,10 @@ pub(super) fn devices_after(
 ) -> Result<Vec<Device>> {
     let found = match peer {
         Ok(found) => found,
-        Err(Error::Denied) if !c.helper.installed() => return Err(needs_helper()),
+        Err(Error::Denied) if !c.helper.installed() => {
+            log_needs_helper();
+            return Err(Error::NeedsHelper);
+        }
         Err(Error::Denied) if !prompt => return Err(Error::Denied),
         Err(Error::Denied) => {
             let found = c.helper.devices(secs, &EXCLUDED_SCHEMES)?;

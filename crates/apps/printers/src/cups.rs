@@ -3,6 +3,7 @@
 //! (pkhelper.rs), else [`Error::NeedsHelper`].
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use reprisekit::tr;
 
@@ -84,14 +85,13 @@ impl Error {
     }
 }
 
-/// [`Error::NeedsHelper`], with what an administrator would change in the log: the box only
-/// says to ask one.
-fn needs_helper() -> Error {
+/// Logs what an administrator would change for an [`Error::NeedsHelper`] refusal shown: the box
+/// only says to ask one.
+pub fn log_needs_helper() {
     log::warn!(
         "cupsd refused an admin operation and cups-pk-helper is not installed: only the \
          SystemGroup of /etc/cups/cups-files.conf may change printers"
     );
-    Error::NeedsHelper
 }
 
 impl From<http::Error> for Error {
@@ -135,7 +135,7 @@ impl Client {
             Err(Error::Denied) if self.helper.installed() => {
                 pkhelper::run(self.helper.as_ref(), &calls())
             }
-            Err(Error::Denied) => Err(needs_helper()),
+            Err(Error::Denied) => Err(Error::NeedsHelper),
             r => r,
         }
     }
@@ -143,7 +143,12 @@ impl Client {
     /// Send `req` to `resource` and read the answer; an IPP error status
     /// is an [`Error`].
     pub(crate) fn call(&self, resource: &str, req: Request) -> Result<Response> {
-        let resp = self.send(resource, req)?;
+        self.call_within(resource, req, http::TIMEOUT)
+    }
+
+    /// [`Client::call`], given up after `timeout`.
+    fn call_within(&self, resource: &str, req: Request, timeout: Duration) -> Result<Response> {
+        let resp = self.send(resource, req, timeout)?;
         if resp.ok() {
             return Ok(resp);
         }
@@ -158,11 +163,11 @@ impl Client {
     }
 
     /// Send `req` to `resource` and read the answer, whatever its IPP status.
-    fn send(&self, resource: &str, req: Request) -> Result<Response> {
+    fn send(&self, resource: &str, req: Request, timeout: Duration) -> Result<Response> {
         let req = req.op_attr("requesting-user-name", Value::name(&self.user));
         let head = req.encode_head();
         let parts: [&[u8]; 2] = [&head, &req.data];
-        let reply = http::post_parts(&self.server, resource, &parts, &self.user, http::TIMEOUT)?;
+        let reply = http::post_parts(&self.server, resource, &parts, &self.user, timeout)?;
         ipp::parse(&reply.body)
             .map_err(|e| Error::Refused(tr!("cups-unreadable-reply", why = e.0.to_string())))
     }

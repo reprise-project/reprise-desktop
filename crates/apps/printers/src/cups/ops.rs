@@ -84,13 +84,17 @@ pub fn set_default(c: &Client, name: &str) -> Result<()> {
     server
 }
 
-/// [`Error::NeedsHelper`] when this account can never change printers: cupsd's admin limit covers
-/// CUPS-Get-Devices as it does Delete, and one that includes no backend searches nothing.
+/// [`Error::NeedsHelper`] when this account can never change printers, answered within
+/// [`print::LIST_TIMEOUT`]. It takes cupsd's admin limit on CUPS-Get-Devices for the one on
+/// Delete, as the stock cupsd.conf sets both in one `<Limit>`; a cupsd.conf that lets a group
+/// delete printers but keeps CUPS-Get-Devices to the admins is refused here without
+/// cups-pk-helper. One that includes no backend searches nothing.
 pub fn may_change(c: &Client) -> Result<()> {
     let req = Request::new(CUPS_GET_DEVICES)
         .op_attr("timeout", Value::Int(1))
         .add(OPERATION, "include-schemes", vec![Value::name("none")]);
-    c.admin(c.call("/admin/", req).map(drop), Vec::new)
+    let peer = c.call_within("/admin/", req, print::LIST_TIMEOUT);
+    c.admin(peer.map(drop), Vec::new)
 }
 
 pub fn delete(c: &Client, name: &str) -> Result<()> {
