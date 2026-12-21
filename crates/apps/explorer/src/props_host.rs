@@ -915,14 +915,15 @@ impl Explorer {
         landed
     }
 
-    /// Whether a process started for one box (`--properties`, `--open-with`, `--bin-properties`)
-    /// is done: its sheet is closed and no box or work is left.
+    /// Whether a process started for one box (`--properties`, `--open-with`, `--print`, ...) is
+    /// done: its sheet or Print is closed and no box or work is left.
     pub(crate) fn sheet_closed(&self) -> bool {
         self.props.is_none()
             && self.bin_props.is_none()
             && self.props_due.is_none()
             && self.dialogs.is_empty()
             && !self.busy()
+            && self.printing.idle()
     }
 
     /// Whether a Properties sheet is up or on its way. It outlives the folder window

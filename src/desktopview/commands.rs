@@ -671,43 +671,38 @@ impl State {
         self.record_recent(paths, Some(app));
     }
 
-    /// Print each of `paths` (files, not folders) with `lp`, or open each in its editor
-    /// ([`reprisefs::props::editor`]): a picture Paint saves in Paint, text in the text/plain
-    /// default, without one Open With asking for a program; a file with no editor is left out.
+    /// Print `paths` (files, not folders) through Explorer ([`State::print_files`]), or open each
+    /// in its editor ([`reprisefs::props::editor`]): a picture Paint saves in Paint, text in the
+    /// text/plain default, without one Open With asking for a program; a file with no editor is
+    /// left out.
     pub(crate) fn print_or_edit(&mut self, paths: Vec<PathBuf>, print: bool) {
-        use reprisefs::props::{Editor, Opening};
+        use reprisefs::props::Editor;
+        if print {
+            return self.print_files(&paths);
+        }
         let mut text_editor = None;
         for path in paths {
-            let open = if print {
-                Opening {
-                    argv: vec!["lp".into(), path.into_os_string()],
-                    app: None,
-                    dir: None,
-                }
-            } else {
-                let name = path.file_name().unwrap_or_default().to_string_lossy();
-                let mime = self.with_mime(|db| db.mime_of_name(&name));
-                match reprisefs::props::editor(&path, mime.as_deref()) {
-                    Some(Editor::Paint) => {
-                        let paint = apps::AppId::from_static("reprise-paint");
-                        let argv = reprisefs::program::paint_argv(&path);
-                        self.spawn_app_activated(&argv, &paint, None);
-                        continue;
-                    }
-                    Some(Editor::Text) => {}
-                    None => continue,
-                }
-                let editor = text_editor.get_or_insert_with(|| self.default_program("text/plain"));
-                let Some(editor) = editor else {
-                    self.choose_program(&path);
+            let name = path.file_name().unwrap_or_default().to_string_lossy();
+            let mime = self.with_mime(|db| db.mime_of_name(&name));
+            match reprisefs::props::editor(&path, mime.as_deref()) {
+                Some(Editor::Paint) => {
+                    let paint = apps::AppId::from_static("reprise-paint");
+                    let argv = reprisefs::program::paint_argv(&path);
+                    self.spawn_app_activated(&argv, &paint, None);
                     continue;
-                };
-                match reprisefs::props::open_file(&path, editor, &self.config.terminal) {
-                    Ok(open) => open,
-                    Err(refused) => return self.exec_refused(&refused),
                 }
+                Some(Editor::Text) => {}
+                None => continue,
+            }
+            let editor = text_editor.get_or_insert_with(|| self.default_program("text/plain"));
+            let Some(editor) = editor else {
+                self.choose_program(&path);
+                continue;
             };
-            self.spawn_opening_activated(&open);
+            match reprisefs::props::open_file(&path, editor, &self.config.terminal) {
+                Ok(open) => self.spawn_opening_activated(&open),
+                Err(refused) => return self.exec_refused(&refused),
+            }
         }
     }
 

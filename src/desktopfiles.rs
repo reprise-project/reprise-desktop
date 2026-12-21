@@ -1,4 +1,4 @@
-//! The desktop's Delete, Shift+Delete and Empty Recycle Bin: a place icon asks here whether to leave the desktop, and files go to Explorer, which asks and deletes them (`filejobs`). An icon's Properties and Open With and Recycle Bin Properties are Explorer's too, in a process of their own ([`State::show_properties`]).
+//! The desktop's Delete, Shift+Delete and Empty Recycle Bin: a place icon asks here whether to leave the desktop, and files go to Explorer, which asks and deletes them (`filejobs`). An icon's Properties, Open With and Print and Recycle Bin Properties are Explorer's too, in a process of their own ([`State::show_properties`]).
 
 use std::path::{Path, PathBuf};
 
@@ -28,6 +28,14 @@ impl State {
     /// Explorer's Open With chooser for the file `path` alone.
     pub fn choose_program(&mut self, path: &Path) {
         self.explorer_box("--open-with", &[path.to_path_buf()]);
+    }
+
+    /// Explorer's Print on the files `paths` alone: the Print dialog for pictures, else the
+    /// default printer.
+    pub fn print_files(&mut self, paths: &[PathBuf]) {
+        if !paths.is_empty() {
+            self.explorer_box("--print", paths);
+        }
     }
 
     /// An Explorer window on the archive `path` as a compressed folder.
