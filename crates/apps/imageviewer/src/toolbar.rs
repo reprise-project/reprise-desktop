@@ -1,6 +1,7 @@
 //! The toolbar under the menu bar: each button runs a menu row, greys with it and names it in
 //! its tip and to a screen reader. A look with a picture strip shows the buttons there instead
-//! (`strip`), through the same press, release and tip code.
+//! (`strip`), through the same press, release and tip code. Buttons a narrow window has no room
+//! for fold into a » menu of their rows at the strip's right end.
 
 use super::*;
 use menu::{row, title};
@@ -52,7 +53,8 @@ pub(crate) struct Chrome {
     /// The rebar behind the toolbar, under the menu bar, and its band.
     pub(crate) rebar: Rect,
     pub(crate) band: Rect,
-    pub(crate) buttons: Vec<Rect>,
+    /// The buttons shown, left to right, and the » the rest fold into.
+    pub(crate) fit: toolbar::Fit,
     /// Where the line closing the rebar off runs.
     pub(crate) etch_y: i32,
     /// The first row under the chrome.
@@ -106,11 +108,11 @@ impl Viewer {
         let r = Rect::new(0, top, ctx.size.0, rebar::height(&rb, &cm.rebar));
         let band = rebar::layout(&rb, r, &cm.rebar)[0];
         let px = ctx.theme.fonts.size_px;
-        let buttons = toolbar::layout(&self.tools.bar, &ctx.text, px, band, &cm);
+        let fit = toolbar::fit(&self.tools.bar, &ctx.text, px, band, &cm);
         Some(Chrome {
             rebar: r,
             band,
-            buttons,
+            fit,
             etch_y: r.bottom(),
             bottom: r.bottom() + cm.rebar.closing,
         })
@@ -119,7 +121,7 @@ impl Viewer {
     pub(crate) fn draw_toolbar(&self, c: &mut Canvas, ctx: &Ctx, ch: &Chrome, paint: &Paint) {
         let (bar, px, band) = (&self.tools.bar, ctx.theme.fonts.size_px, ch.band);
         rebar::draw(c, paint, &rebar_of(&ctx.theme.controls()), ch.rebar);
-        toolbar::draw(c, &ctx.text, paint, bar, band, &ch.buttons, px);
+        toolbar::draw_fit(c, &ctx.text, paint, bar, band, &ch.fit, None, px);
         rebar::draw_closing_line(c, paint, 0, ctx.size.0, ch.etch_y);
     }
 
@@ -167,10 +169,10 @@ impl Viewer {
             })
             .collect();
         let bar = &self.tools.bar;
-        toolbar::access(
+        toolbar::access_fit(
             bar,
             ch.rebar,
-            &ch.buttons,
+            &ch.fit,
             &names,
             tree,
             reprisekit::access::ROOT,
@@ -181,8 +183,12 @@ impl Viewer {
     /// The pointer moved to `(x, y)`: the hot button and the tip's rest follow it. Whether the
     /// toolbar changed and whether a tip waits on ticks.
     pub(crate) fn toolbar_motion(&mut self, x: i32, y: i32, ctx: &Ctx) -> (bool, bool) {
-        let on = self.tool_at(x, y, ctx);
-        self.tools.motion(on, (x, y))
+        if let Some(l) = self.strip_layout(ctx) {
+            let on = self.strip_at(&l, x, y);
+            return self.tools.motion(on, (x, y));
+        }
+        let on = (self.chrome(ctx)).and_then(|ch| ch.fit.hit(&self.tools.bar, x, y));
+        self.tools.motion_folded(on, (x, y))
     }
 
     /// A left press on the toolbar: a button held until its release. `None` when the press is not
@@ -192,8 +198,29 @@ impl Viewer {
             return None;
         }
         let up = self.hide_tip();
+        if self.strip_layout(ctx).is_none()
+            && let Some(ch) = self.chrome(ctx)
+            && let Some(more) = ch.fit.more.filter(|m| m.contains(x, y))
+        {
+            let rows = self.more_rows(&ch.fit);
+            self.context = Popup::open(rows, more.x, more.bottom(), ctx, false);
+            self.tools.bar.more_held = self.context.is_some();
+            return Some(Reply::redraw());
+        }
         let hit = self.tool_at(x, y, ctx);
         Some(self.tools.press(hit, up))
+    }
+
+    /// The » menu's rows: those of the buttons `fit` folded, greyed as the menu bar's.
+    pub(crate) fn more_rows(&self, fit: &toolbar::Fit) -> Vec<(MenuItem, Option<(usize, usize)>)> {
+        (fit.folded(&self.tools.bar))
+            .filter_map(Viewer::button_row)
+            .map(|(t, r)| {
+                let item = self.bar.menus[t][r].clone();
+                let live = matches!(item, MenuItem::Entry { enabled: true, .. });
+                (item, live.then_some((t, r)))
+            })
+            .collect()
     }
 
     /// Where the buttons lie: the rebar under the menu bar, or the strip.
@@ -215,7 +242,7 @@ impl Viewer {
         if let Some(l) = self.strip_layout(ctx) {
             return self.strip_at(&l, x, y);
         }
-        (self.chrome(ctx)).and_then(|ch| toolbar::hit(&self.tools.bar, &ch.buttons, x, y))
+        (self.chrome(ctx)).and_then(|ch| toolbar::hit(&self.tools.bar, &ch.fit.rects, x, y))
     }
 
     /// The left button let go: a held button runs its row when the pointer is still on it.

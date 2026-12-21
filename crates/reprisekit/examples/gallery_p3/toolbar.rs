@@ -109,13 +109,8 @@ pub fn draw(c: &mut Canvas, theme: &Theme, text: &TextRenderer, r: Rect) {
     let rr = Rect::new(r.x, r.y + 4 + 2 * (band_h + 4), 180, band_h);
     rebar::draw(c, &p, &one_band, rr);
     let band = rebar::layout(&one_band, rr, &cm.rebar)[0];
-    let mut rects = toolbar::layout(&tb, text, px, band, &cm);
-    let (shown, more) = toolbar::fold(&tb, &rects, band);
-    rects.truncate(shown);
-    toolbar::draw(c, text, &p, &tb, band, &rects, px);
-    if let Some(more) = more {
-        toolbar::draw_more(c, &p, &tb, more);
-    }
+    let fit = toolbar::fit(&tb, text, px, band, &cm);
+    toolbar::draw_fit(c, text, &p, &tb, band, &fit, None, px);
     let tb = small();
     let strip = Rect::new(r.x + 10, r.y + 12 + 3 * (band_h + 4), 200, toolbar::HEIGHT);
     let rects = toolbar::layout(&tb, text, px, strip, &cm);

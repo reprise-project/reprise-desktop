@@ -212,7 +212,7 @@ fn previous_and_next_draw_reprise_s_page_glyphs_and_grey_apart_from_live() {
             .count()
     };
     let c = settle(&mut v, &mut ctx, 1);
-    let b = v.chrome(&ctx).unwrap().buttons;
+    let b = v.chrome(&ctx).unwrap().fit.rects;
     let live_next = tinted(&c, b[3]);
     assert_eq!(tinted(&c, b[2]), 0, "a greyed Previous draws in greys");
     assert!(
@@ -242,13 +242,13 @@ fn a_narrow_window_folds_the_toolbar_into_a_more_menu_and_halves_the_sidebar() {
             v.toggle_side(Side::Thumbnails, &ctx);
             settle(&mut v, &mut ctx, s);
             let ch = v.chrome(&ctx).unwrap();
-            let more = ch.more.expect("the buttons past the room fold");
+            let more = ch.fit.more.expect("the buttons past the room fold");
             assert!(
-                ch.buttons.len() < v.tools.bar.items.len(),
+                ch.fit.rects.len() < v.tools.bar.items.len(),
                 "{i:?}: some fold"
             );
             assert!(
-                ch.buttons.last().unwrap().right() <= more.x,
+                ch.fit.rects.last().unwrap().right() <= more.x,
                 "{i:?}: none under »"
             );
             assert!(more.right() <= 300, "{i:?}: » in the window");
@@ -299,7 +299,7 @@ fn a_toolbar_too_narrow_for_the_page_field_hides_it_left_of_the_more_button() {
             ctx.theme = reprisekit::interfaces::theme_for(i);
             settle(&mut v, &mut ctx, 1);
             let ch = v.chrome(&ctx).unwrap();
-            if let (Some(more), Some((_, count))) = (ch.more, ch.field) {
+            if let (Some(more), Some((_, count))) = (ch.fit.more, ch.field) {
                 assert!(
                     count.right() <= more.x,
                     "{i:?} at {w} px: the page count ends left of the »"
@@ -323,14 +323,16 @@ fn the_more_menu_greys_and_checks_its_rows_as_the_menu_bar_does() {
     let mut ctx = test_ctx();
     v.toggle_side(Side::Thumbnails, &ctx);
     settle(&mut v, &mut ctx, 1);
-    let rows: Vec<_> = (v.more_rows(0).into_iter())
-        .map(|(item, act)| match item {
-            MenuItem::Entry {
-                enabled, checked, ..
-            } => (enabled, checked, act.is_some()),
-            _ => panic!("a separator in the » menu"),
-        })
-        .collect();
+    let rows: Vec<_> = (v
+        .more_rows(&reprisekit::controls::toolbar::Fit::default())
+        .into_iter())
+    .map(|(item, act)| match item {
+        MenuItem::Entry {
+            enabled, checked, ..
+        } => (enabled, checked, act.is_some()),
+        _ => panic!("a separator in the » menu"),
+    })
+    .collect();
     assert_eq!(rows.len(), 8, "every button folds into the » menu");
     assert_eq!(
         rows[0],
@@ -1757,10 +1759,10 @@ fn the_toolbar_buttons_stay_put_when_a_document_opens() {
     let mut ctx = test_ctx();
     let mut v = unopened();
     settle(&mut v, &mut ctx, 1);
-    let before = v.chrome(&ctx).unwrap().buttons;
+    let before = v.chrome(&ctx).unwrap().fit.rects;
     let mut v = opened(fixture::pages(&[(612, 792); 3]));
     settle(&mut v, &mut ctx, 1);
-    assert_eq!(v.chrome(&ctx).unwrap().buttons, before);
+    assert_eq!(v.chrome(&ctx).unwrap().fit.rects, before);
 }
 
 #[test]

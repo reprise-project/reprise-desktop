@@ -1054,7 +1054,7 @@ const SLIDESHOW: usize = 11;
 const DELETE_BUTTON: usize = 13;
 
 fn button_at(v: &Viewer, i: usize, ctx: &Ctx) -> (i32, i32) {
-    let r = v.chrome(ctx).expect("a toolbar").buttons[i];
+    let r = v.chrome(ctx).expect("a toolbar").fit.rects[i];
     (r.x + r.width / 2, r.y + r.height / 2)
 }
 
@@ -1088,7 +1088,7 @@ fn tooled(path: PathBuf, ctx: &mut Ctx) -> Viewer {
 #[test]
 fn the_toolbar_buttons_run_their_menu_rows() {
     let dir = folder(&[("a.bmp", 60, 20), ("b.bmp", 4, 4)]);
-    let mut ctx = test_ctx();
+    let mut ctx = test_ctx().with_size((480, 240));
     let mut v = tooled(dir.path().join("a.bmp"), &mut ctx);
     click(&mut v, NEXT, &mut ctx);
     assert_eq!(name(&v), "b.bmp");
@@ -3494,4 +3494,48 @@ fn a_picture_dropped_on_the_window_shows_with_its_folder() {
     assert_eq!(v.folder.current(), Some(b.as_path()));
     v.go(Step::Previous);
     assert_eq!(v.folder.current(), Some(dir.path().join("a.bmp").as_path()));
+}
+
+#[test]
+fn a_narrow_window_folds_the_toolbar_into_a_more_menu_of_their_rows() {
+    let dir = folder(&[("a.bmp", 60, 20), ("b.bmp", 4, 4)]);
+    let mut ctx = test_ctx().with_size((200, 240));
+    let mut v = tooled(dir.path().join("a.bmp"), &mut ctx);
+    let ch = v.chrome(&ctx).expect("a toolbar");
+    let more = ch.fit.more.expect("the buttons past the room fold");
+    assert!(more.right() <= 200, "» {more:?} in the window");
+    assert!(ch.fit.rects.last().is_some_and(|r| r.right() <= more.x));
+    let (x, y) = (more.x + more.width / 2, more.y + more.height / 2);
+    motion(&mut v, (x, y), &mut ctx);
+    assert!(v.tools.bar.more_hot, "the » lights under the pointer");
+    let (button, mods) = (repriseapp::BTN_LEFT, Mods::default());
+    let down = PointerInput::Press {
+        x,
+        y,
+        button,
+        time: 0,
+        mods,
+    };
+    v.event(MAIN, Event::Pointer(down), &mut ctx);
+    assert!(v.context.is_some(), "the » menu is up");
+    assert!(
+        v.tools.bar.more_held,
+        "the » shows held while its menu is open"
+    );
+    let rows: Vec<_> = (v.more_rows(&ch.fit).into_iter())
+        .map(|(_, at)| at)
+        .collect();
+    let want: Vec<_> = (ch.fit.folded(&v.tools.bar))
+        .map(|i| Viewer::button_row(i).filter(|&(t, r)| v.row_live(t, r)))
+        .collect();
+    assert_eq!(
+        rows, want,
+        "a row for each folded button, live as its menu row"
+    );
+    assert!(
+        want.contains(&Some((menu::title::EDIT, menu::row::DELETE))),
+        "Delete folds"
+    );
+    v.event(MAIN, Event::Focus(false), &mut ctx);
+    assert!(!v.tools.bar.more_held, "closed, the » is up again");
 }

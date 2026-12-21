@@ -1299,3 +1299,73 @@ fn ctrl_wheel_over_the_view_steps_the_view_mode_and_eats_its_scroll() {
     turn(&mut ex, &mut ctx, 120, ctrl);
     assert_eq!(ex.sv.mode, Mode::Thumbnails, "a held thumb: the mode stays");
 }
+
+#[test]
+fn a_narrow_window_folds_the_toolbar_under_a_more_button_whose_menu_runs_the_rest() {
+    use reprisekit::controls::menu::MenuItem;
+    use reprisekit::controls::toolbar;
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let mut ctx = test_ctx().with_size((160, 300));
+    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let band = ex.layout(&ctx).toolbar.expect("the toolbar");
+    let fit = crate::window::toolbar_fit(&ex, band, &ctx);
+    let more = fit.more.expect("the buttons past the room fold");
+    assert!(more.right() <= 160, "» {more:?} in the window");
+    assert!(
+        fit.rects.last().is_none_or(|r| r.right() <= more.x),
+        "the shown buttons end before the »"
+    );
+    assert_eq!(
+        crate::window::search_field(&ex, &ctx),
+        None,
+        "no Search field past the »"
+    );
+
+    let (x, y) = (more.x + more.width / 2, more.y + more.height / 2);
+    ex.pointer(repriseapp::PointerInput::Motion { x, y }, &mut ctx);
+    assert!(ex.toolbar.more_hot, "the » lights under the pointer");
+    let Event::Pointer(press) = press_at(x, y, 5000) else {
+        unreachable!()
+    };
+    ex.pointer(press, &mut ctx);
+    assert!(
+        ex.toolbar.more_held,
+        "the » shows held while the button is down"
+    );
+    let folded: Vec<usize> = fit.folded(&ex.toolbar).collect();
+    let m = ex.popup.as_ref().expect("the » menu is up").menu();
+    let rows: Vec<(String, bool)> = (m.items().iter())
+        .map(|item| match item {
+            MenuItem::Entry { label, checked, .. } => (label.clone(), *checked),
+            _ => panic!("a separator in the » menu"),
+        })
+        .collect();
+    let names: Vec<(String, bool)> = (folded.iter())
+        .map(|&i| {
+            (
+                toolbar::name(&ex.toolbar, i, &[]).unwrap(),
+                ex.toolbar.latched == Some(i),
+            )
+        })
+        .collect();
+    assert_eq!(
+        rows, names,
+        "a row for each folded button, Folders checked while it is open"
+    );
+    let at = |id| {
+        folded.iter().position(|&i| matches!(&ex.toolbar.items[i], toolbar::Item::Button { id: b, .. } | toolbar::Item::DropButton { id: b, .. } if *b == id))
+    };
+    let folders = at(toolbar::FOLDERS).expect("Folders folds");
+    assert_eq!(m.command(&[folders]), Command::ToggleFolders);
+    let views = at(toolbar::VIEWS).expect("Views folds");
+    let modes: Vec<Command> = (0..5).map(|k| m.command(&[views, k])).collect();
+    assert!(
+        modes.iter().all(|c| matches!(c, Command::Mode(_))),
+        "Views opens the modes: {modes:?}"
+    );
+    let Event::Pointer(release) = release_at(x, y) else {
+        unreachable!()
+    };
+    ex.pointer(release, &mut ctx);
+    assert!(!ex.toolbar.more_held, "let go, the » is up again");
+}

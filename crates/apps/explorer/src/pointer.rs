@@ -11,7 +11,7 @@ use repriseapp::{Ctx, PointerInput, Reply};
 use reprisekit::classic::widgets::{Axis, ScrollHit};
 use reprisekit::controls::addressbar;
 use reprisekit::controls::explorerbar;
-use reprisekit::controls::menu::MenuAction;
+use reprisekit::controls::menu::{MenuAction, MenuItem};
 use reprisekit::controls::menubar::Action;
 use reprisekit::controls::pathcomplete;
 use reprisekit::controls::scrollbar::Press;
@@ -99,6 +99,7 @@ impl Explorer {
         self.rename_drag = false;
         self.sv.marquee = None;
         self.toolbar.pressed = None;
+        self.toolbar.more_held = false;
     }
 
     /// A modal child covers the window, which will not see the release: an armed item drag ends
@@ -217,7 +218,7 @@ impl Explorer {
                 shellview::cancel_move(&mut self.sv);
                 let waits = self.drop_menu_left();
                 self.tab_strip_leave();
-                self.toolbar.hot = None;
+                (self.toolbar.hot, self.toolbar.more_hot) = (None, false);
                 self.nav_row_leave();
                 self.bar.leave();
                 self.explorer_bar.hot_close = false;
@@ -350,11 +351,14 @@ impl Explorer {
         }
 
         if let Some(r) = lay.toolbar {
-            let rects = toolbar::layout(&self.toolbar, &ctx.text, px, r, &ctx.theme.controls());
+            let fit = crate::window::toolbar_fit(self, r, ctx);
+            if let Some(more) = fit.more.filter(|m| m.contains(x, y)) {
+                return self.toolbar_more(&fit, more, ctx);
+            }
             if let Some((i, part)) =
-                toolbar::hit_part(&self.toolbar, &rects, x, y, &ctx.theme.controls())
+                toolbar::hit_part(&self.toolbar, &fit.rects, x, y, &ctx.theme.controls())
             {
-                return self.toolbar_press(i, part, rects[i], ctx);
+                return self.toolbar_press(i, part, fit.rects[i], ctx);
             }
             if r.contains(x, y) {
                 return Reply::none();
@@ -561,17 +565,51 @@ impl Explorer {
             self.popup = Some(Popup::new(at, menu, ctx, false));
             return Reply::redraw();
         }
-        let cmd = match id {
+        let mut reply = self.run(self.button_command(id), ctx);
+        reply.redraw = true;
+        reply
+    }
+
+    /// What a click on the toolbar button `id` runs.
+    fn button_command(&self, id: &str) -> Command {
+        match id {
             toolbar::BACK => Command::Back,
             toolbar::FORWARD => Command::Forward,
             toolbar::UP => Command::Up,
             toolbar::FOLDERS => Command::ToggleFolders,
             toolbar::VIEWS => Command::Mode(next_mode(self.sv.mode)),
             _ => Command::Nothing,
-        };
-        let mut reply = self.run(cmd, ctx);
-        reply.redraw = true;
-        reply
+        }
+    }
+
+    /// A press on the toolbar's » at `more`: it shows held while the button is down, and drops
+    /// [`Explorer::toolbar_more_menu`] under it.
+    fn toolbar_more(&mut self, fit: &toolbar::Fit, more: Rect, ctx: &mut Ctx) -> Reply {
+        self.toolbar.more_held = true;
+        let menu = self.toolbar_more_menu(fit);
+        self.popup = Some(Popup::new((more.x, more.bottom()), menu, ctx, false));
+        Reply::redraw()
+    }
+
+    /// The » drop: a row for each button `fit` folded, live as the button is, Folders checked
+    /// while its pane is open and Views the modes' submenu.
+    pub(crate) fn toolbar_more_menu(&self, fit: &toolbar::Fit) -> Menu {
+        let tb = &self.toolbar;
+        let mut m = Menu::default();
+        for i in fit.folded(tb) {
+            let (toolbar::Item::Button { id, enabled, .. }
+            | toolbar::Item::DropButton { id, enabled, .. }) = &tb.items[i]
+            else {
+                continue;
+            };
+            let name = toolbar::name(tb, i, &[]).unwrap_or_default();
+            let item = MenuItem::item(&reprisekit::text::escape_mnemonic(&name)).enabled(*enabled);
+            match *id {
+                toolbar::VIEWS => m.sub(item, menus::views_menu(self.sv.mode, &menus::no_glyphs)),
+                _ => m.row(item.checked(tb.latched == Some(i)), self.button_command(id)),
+            }
+        }
+        m
     }
 
     /// A click in the task pane: a chevron collapses its section (remembered by
@@ -1084,10 +1122,13 @@ impl Explorer {
         dirty |= self.bar_shown(ctx) && self.bar.hover(x, y, &ml) && ctx.styled();
         dirty |= self.hover_view(x, y, &lay, ctx);
         if let Some(r) = lay.toolbar {
-            let rects = toolbar::layout(&self.toolbar, &ctx.text, px, r, &ctx.theme.controls());
-            let hot = toolbar::hit(&self.toolbar, &rects, x, y);
-            if self.toolbar.hot != hot {
-                self.toolbar.hot = hot;
+            let on = crate::window::toolbar_fit(self, r, ctx).hit(&self.toolbar, x, y);
+            let hot = (
+                on.and_then(toolbar::Hit::item),
+                on == Some(toolbar::Hit::More),
+            );
+            if (self.toolbar.hot, self.toolbar.more_hot) != hot {
+                (self.toolbar.hot, self.toolbar.more_hot) = hot;
                 dirty = true;
             }
         }

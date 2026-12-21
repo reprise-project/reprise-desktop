@@ -75,7 +75,7 @@ impl Explorer {
     ) -> Option<ChromeTip> {
         let (px, cm) = (ctx.theme.fonts.size_px, ctx.theme.controls());
         if let Some(r) = lay.toolbar.filter(|r| r.contains(x, y)) {
-            let rects = toolbar::layout(&self.toolbar, &ctx.text, px, r, &cm);
+            let rects = crate::window::toolbar_fit(self, r, ctx).rects;
             // A greyed button names itself too, so `toolbar::hit`, which skips it, does not serve.
             let i = rects.iter().position(|r| r.contains(x, y))?;
             return toolbar::name(&self.toolbar, i, &[]).map(|_| ChromeTip::Tool(i));

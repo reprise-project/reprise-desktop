@@ -96,9 +96,8 @@ const COUNT_ROOM: &str = "999";
 pub(crate) struct Chrome {
     pub(crate) rebar: Rect,
     pub(crate) band: Rect,
-    /// The buttons shown, left to right; those past them fold into `more`.
-    pub(crate) buttons: Vec<Rect>,
-    pub(crate) more: Option<Rect>,
+    /// The buttons shown, left to right, and the » the rest fold into.
+    pub(crate) fit: toolbar::Fit,
     /// The page field, and the "of N" label right of it; none when the » has taken their room.
     pub(crate) field: Option<(updown::Layout, Rect)>,
     pub(crate) etch_y: i32,
@@ -185,14 +184,12 @@ impl Viewer {
         for b in buttons.iter_mut().skip(FIELD_AFTER + 1) {
             b.x += shift;
         }
-        let (shown, more) = toolbar::fold(&self.tools.bar, &buttons, band);
-        buttons.truncate(shown);
-        let cut = more.is_some_and(|m| shown <= FIELD_AFTER || count.right() > m.x);
+        let fit = toolbar::Fit::new(&self.tools.bar, buttons, band);
+        let cut = (fit.more).is_some_and(|m| fit.rects.len() <= FIELD_AFTER || count.right() > m.x);
         Some(Chrome {
             rebar: r,
             band,
-            buttons,
-            more,
+            fit,
             field: (!cut).then_some((field, count)),
             etch_y: r.bottom(),
             bottom: r.bottom() + cm.rebar.closing,
@@ -242,10 +239,7 @@ impl Viewer {
         if let Some(ch) = self.chrome(ctx) {
             let (bar, px, band) = (&self.tools.bar, ctx.theme.fonts.size_px, ch.band);
             rebar::draw(c, paint, &rebar_of(&ctx.theme.controls()), ch.rebar);
-            toolbar::draw(c, &ctx.text, paint, bar, band, &ch.buttons, px);
-            if let Some(m) = ch.more {
-                toolbar::draw_more(c, paint, bar, m);
-            }
+            toolbar::draw_fit(c, &ctx.text, paint, bar, band, &ch.fit, None, px);
             rebar::draw_closing_line(c, paint, 0, ctx.size.0, ch.etch_y);
         }
         let commands = self.cmdbar_layout(ctx);
@@ -303,18 +297,15 @@ impl Viewer {
                 let names: Vec<String> = (0..BUTTONS.len())
                     .map(|i| self.button_name(i).map(|(n, _)| n).unwrap_or_default())
                     .collect();
-                let bar = toolbar::access(
+                let bar = toolbar::access_fit(
                     &self.tools.bar,
                     ch.rebar,
-                    &ch.buttons,
+                    &ch.fit,
                     &names,
                     tree,
                     ROOT,
                     "toolbar",
                 );
-                if let Some(m) = ch.more {
-                    toolbar::access_more(m, tree, bar);
-                }
                 (bar, None)
             }
             (None, Some(l)) => (ROOT, self.commands.access(&l, tree, ROOT)),
@@ -334,15 +325,14 @@ impl Viewer {
     /// The pointer moved to `(x, y)`: the hot button and the tip's rest follow it. Whether the
     /// toolbar changed and whether a tip waits on ticks.
     pub(crate) fn toolbar_motion(&mut self, x: i32, y: i32, ctx: &Ctx) -> (bool, bool) {
-        let on = (self.chrome(ctx))
-            .and_then(|ch| toolbar::hit_folded(&self.tools.bar, &ch.buttons, ch.more, x, y));
+        let on = (self.chrome(ctx)).and_then(|ch| ch.fit.hit(&self.tools.bar, x, y));
         self.tools.motion_folded(on, (x, y))
     }
 
-    /// The » menu's rows: those of the buttons past the `shown` first, greyed and checked as
-    /// the menu bar's.
-    pub(crate) fn more_rows(&self, shown: usize) -> Vec<(MenuItem, Option<(usize, usize)>)> {
-        (toolbar::folded(&self.tools.bar, shown))
+    /// The » menu's rows: those of the buttons `fit` folded, greyed and checked as the menu
+    /// bar's.
+    pub(crate) fn more_rows(&self, fit: &toolbar::Fit) -> Vec<(MenuItem, Option<(usize, usize)>)> {
+        (fit.folded(&self.tools.bar))
             .filter_map(|i| match BUTTONS[i]?.1 {
                 Action::Row(t, r) => Some(self.row_item(t, r)),
                 Action::Sidebar => Some(self.row_item(title::VIEW, row::THUMBNAILS)),
@@ -351,8 +341,8 @@ impl Viewer {
     }
 
     /// The » menu under `more`, of [`Viewer::more_rows`].
-    fn open_more(&mut self, more: Rect, shown: usize, ctx: &Ctx) -> Reply {
-        let rows = self.more_rows(shown);
+    fn open_more(&mut self, more: Rect, fit: &toolbar::Fit, ctx: &Ctx) -> Reply {
+        let rows = self.more_rows(fit);
         self.command_menu = Popup::open(rows, more.x, more.bottom(), ctx, false);
         Reply::redraw()
     }
@@ -378,8 +368,8 @@ impl Viewer {
             }
         }
         let ch = ch?;
-        match toolbar::hit_folded(&self.tools.bar, &ch.buttons, ch.more, x, y) {
-            Some(toolbar::Hit::More) => Some(self.open_more(ch.more?, ch.buttons.len(), ctx)),
+        match ch.fit.hit(&self.tools.bar, x, y) {
+            Some(toolbar::Hit::More) => Some(self.open_more(ch.fit.more?, &ch.fit, ctx)),
             hit => Some(self.tools.press(hit.and_then(toolbar::Hit::item), up)),
         }
     }
@@ -387,7 +377,8 @@ impl Viewer {
     /// The left button let go: a held button acts when the pointer is still on it.
     pub(crate) fn toolbar_release(&mut self, x: i32, y: i32, ctx: &Ctx) -> Option<Reply> {
         let held = self.tools.release()?;
-        let on = (self.chrome(ctx)).and_then(|ch| toolbar::hit(&self.tools.bar, &ch.buttons, x, y));
+        let on =
+            (self.chrome(ctx)).and_then(|ch| toolbar::hit(&self.tools.bar, &ch.fit.rects, x, y));
         let action = BUTTONS.get(held).copied().flatten().map(|(_, a, _)| a);
         Some(match (on == Some(held), action) {
             (true, Some(Action::Row(t, r))) => Reply {
