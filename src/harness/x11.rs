@@ -6,6 +6,7 @@ use std::os::fd::{AsRawFd, OwnedFd};
 
 use x11rb::{
     connection::Connection,
+    properties::WmSizeHints,
     protocol::xproto::{AtomEnum, ConnectionExt, CreateWindowAux, PropMode},
     rust_connection::RustConnection,
     wrapper::ConnectionExt as _,
@@ -106,7 +107,7 @@ impl Harness {
     /// A `w`x`h` window of class `class` from `x`, mapped with its first buffer. The server
     /// paints its background into each size it is configured to.
     pub fn map_x11(&mut self, x: &X11Client, class: &str, w: i32, h: i32) -> WindowId {
-        self.map_x11_with(x, class, (w, h), None, &[])
+        self.map_x11_with(x, class, (w, h), None, &[], None)
     }
 
     /// [`Harness::map_x11`] for a window its program draws its own frame in, as GTK does: no
@@ -123,7 +124,7 @@ impl Harness {
             ("_MOTIF_WM_HINTS", &[2, 0, 0, 0, 0]),
             ("_GTK_FRAME_EXTENTS", &shadow),
         ];
-        self.map_x11_with(x, class, (w, h), None, &props)
+        self.map_x11_with(x, class, (w, h), None, &props, None)
     }
 
     /// [`Harness::map_x11`] for a window whose program sets its 32-bit property `name` to `value`
@@ -135,7 +136,7 @@ impl Harness {
         (w, h): (i32, i32),
         (name, value): (&str, &[u32]),
     ) -> WindowId {
-        self.map_x11_with(x, class, (w, h), None, &[(name, value)])
+        self.map_x11_with(x, class, (w, h), None, &[(name, value)], None)
     }
 
     /// [`Harness::map_x11_set`] for a dialog transient for X window `owner`.
@@ -147,13 +148,26 @@ impl Harness {
         owner: u32,
         (name, value): (&str, &[u32]),
     ) -> WindowId {
-        self.map_x11_with(x, class, (w, h), Some(owner), &[(name, value)])
+        self.map_x11_with(x, class, (w, h), Some(owner), &[(name, value)], None)
     }
 
     /// [`Harness::map_x11`] for a window transient for the root window, as a program marks a main
     /// window of a window group: it has a parent handle and no owner.
     pub fn map_x11_for_root(&mut self, x: &X11Client, class: &str, w: i32, h: i32) -> WindowId {
-        self.map_x11_with(x, class, (w, h), Some(x.root), &[])
+        self.map_x11_with(x, class, (w, h), Some(x.root), &[], None)
+    }
+
+    /// [`Harness::map_x11`] for a window created at `at` whose program sets its
+    /// WM_NORMAL_HINTS to `hints` before mapping it.
+    pub fn map_x11_hinted(
+        &mut self,
+        x: &X11Client,
+        class: &str,
+        (w, h): (i32, i32),
+        at: (i16, i16),
+        hints: &WmSizeHints,
+    ) -> WindowId {
+        self.map_x11_with(x, class, (w, h), None, &[], Some((at, hints)))
     }
 
     fn map_x11_with(
@@ -163,19 +177,21 @@ impl Harness {
         (w, h): (i32, i32),
         transient_for: Option<u32>,
         props: &[(&str, &[u32])],
+        hinted: Option<((i16, i16), &WmSizeHints)>,
     ) -> WindowId {
         let before: Vec<WindowId> = self.state.windows.iter().map(|w| w.id).collect();
         let id = x.conn.generate_id().expect("an X id");
         let screen = &x.conn.setup().roots[0];
         let aux = CreateWindowAux::new().background_pixel(screen.white_pixel);
         let size = |v: i32| u16::try_from(v).expect("a size in range");
+        let at = hinted.map_or((0, 0), |(at, _)| at);
         x.conn
             .create_window(
                 x11rb::COPY_DEPTH_FROM_PARENT,
                 id,
                 x.root,
-                0,
-                0,
+                at.0,
+                at.1,
                 size(w),
                 size(h),
                 0,
@@ -204,6 +220,9 @@ impl Harness {
                     &[owner],
                 )
                 .expect("WM_TRANSIENT_FOR");
+        }
+        if let Some((_, hints)) = hinted {
+            (hints.set(&x.conn, id, AtomEnum::WM_NORMAL_HINTS)).expect("WM_NORMAL_HINTS");
         }
         for &(name, value) in props {
             let atom = (x.conn.intern_atom(false, name.as_bytes()))

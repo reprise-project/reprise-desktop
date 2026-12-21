@@ -4786,6 +4786,148 @@ fn a_window_whose_minimum_passes_the_work_area_is_asked_down_to_its_minimum_and_
     );
 }
 
+/// Answer Xwayland's last frame on `out`, so it draws the size X11 window `w` was given, and
+/// wait for it.
+fn x11_drawn(h: &mut crate::harness::Harness, w: super::WindowId, out: &smithay::output::Output) {
+    h.show_frames();
+    crate::backend::send_frame_callbacks(&mut h.state, out);
+    h.x11_settle(w);
+}
+
+/// X11 window `w`'s frame lies inside `out`'s work area and is as tall as it.
+fn assert_fits_x11(h: &crate::harness::Harness, w: super::WindowId, out: &smithay::output::Output) {
+    let area = h.state.usable_area(Some(out));
+    let r = h.state.win(w).expect("window").frame_rect();
+    assert_eq!(r.height, area.height, "as tall as the work area");
+    assert!(
+        area.contains(r.x, r.y) && r.bottom() <= area.bottom(),
+        "{r:?} inside the work area {area:?}"
+    );
+}
+
+#[test]
+fn an_x11_window_with_size_hints_mapping_taller_than_the_work_area_fits_it() {
+    let mut h = crate::harness::Harness::new();
+    let out = h.output("TEST-1", 1920, 1080);
+    let Some(x) = h.connect_x11() else {
+        return;
+    };
+    let hints = x11rb::properties::WmSizeHints::new();
+    let w = h.map_x11_hinted(&x, "test.tall", (868, 1300), (0, 0), &hints);
+    x11_drawn(&mut h, w, &out);
+    assert_eq!(h.state.win(w).expect("window").client_w, 868);
+    assert_fits_x11(&h, w, &out);
+}
+
+#[test]
+fn an_x11_window_placing_itself_taller_than_the_work_area_fits_it_where_it_placed_itself() {
+    let mut h = crate::harness::Harness::new();
+    let out = h.output("TEST-1", 1920, 1080);
+    let Some(x) = h.connect_x11() else {
+        return;
+    };
+    let hints = x11rb::properties::WmSizeHints::new();
+    let w = h.map_x11_hinted(&x, "test.tall", (868, 1300), (300, 400), &hints);
+    x11_drawn(&mut h, w, &out);
+    let win = h.state.win(w).expect("window");
+    assert_eq!(win.x + win.geom.client.x, 300, "at the left it set");
+    assert_fits_x11(&h, w, &out);
+}
+
+/// The program of X11 window `w` sets WM_NORMAL_HINTS with minimum `min`, which Reprise takes.
+fn x11_sets_minimum(
+    h: &mut crate::harness::Harness,
+    x: &crate::harness::x11::X11Client,
+    w: super::WindowId,
+    min: (i32, i32),
+) {
+    let xid = (h.state.win(w).and_then(super::Window::x11))
+        .expect("an X11 window")
+        .window_id();
+    let mut hints = x11rb::properties::WmSizeHints::new();
+    hints.min_size = Some(min);
+    (hints.set(
+        x.conn(),
+        xid,
+        x11rb::protocol::xproto::AtomEnum::WM_NORMAL_HINTS,
+    ))
+    .unwrap();
+    x11rb::connection::Connection::flush(x.conn()).unwrap();
+    h.until("the window takes its hints", |s| {
+        s.win(w).is_some_and(|x| x.size_limits().min == min)
+    });
+}
+
+#[test]
+fn an_x11_window_mapping_taller_than_the_work_area_before_its_size_hints_fits_it_once_they_come() {
+    let mut h = crate::harness::Harness::new();
+    let out = h.output("TEST-1", 1920, 1080);
+    let Some(x) = h.connect_x11() else {
+        return;
+    };
+    let w = h.map_x11(&x, "test.tall", 868, 1300);
+    h.x11_settle(w);
+    let area = h.state.usable_area(Some(&out));
+    let r = h.state.win(w).expect("window").frame_rect();
+    assert!(
+        r.height > area.height,
+        "it keeps its size until it sets hints"
+    );
+    x11_sets_minimum(&mut h, &x, w, (400, 300));
+    x11_drawn(&mut h, w, &out);
+    assert_fits_x11(&h, w, &out);
+}
+
+#[test]
+fn an_x11_window_placing_itself_on_a_second_output_keeps_its_place_and_size_there() {
+    let mut h = crate::harness::Harness::new();
+    h.output("TEST-1", 1920, 1080);
+    let large = h.output("TEST-2", 2560, 1440);
+    let Some(x) = h.connect_x11() else {
+        return;
+    };
+    let b = h.state.layout_box(Some(&large));
+    let at = (b.x + 80, b.y + 60);
+    let to = |v: i32| i16::try_from(v).expect("a place in range");
+    let hints = x11rb::properties::WmSizeHints::new();
+    let w = h.map_x11_hinted(&x, "test.tall", (868, 1300), (to(at.0), to(at.1)), &hints);
+    x11_drawn(&mut h, w, &large);
+    let win = h.state.win(w).expect("window");
+    assert_eq!(
+        (win.x + win.geom.client.x, win.client_h),
+        (at.0, 1300),
+        "at the left it set, as tall as it opened"
+    );
+    let r = win.frame_rect();
+    let area = h.state.usable_area(Some(&large));
+    assert!(
+        area.contains(r.x, r.y) && r.bottom() <= area.bottom(),
+        "{r:?} inside the second output's work area {area:?}"
+    );
+}
+
+#[test]
+fn an_x11_window_the_user_moved_before_its_size_hints_stays_where_it_was_put() {
+    let mut h = crate::harness::Harness::new();
+    let out = h.output("TEST-1", 1920, 1080);
+    let Some(x) = h.connect_x11() else {
+        return;
+    };
+    let w = h.map_x11(&x, "test.tall", 868, 1300);
+    h.x11_settle(w);
+    let area = h.state.usable_area(Some(&out));
+    h.state.move_to(w, area.x + 100, area.y + 50);
+    h.state.user_placed(w);
+    let before = h.state.win(w).expect("window").frame_rect();
+    x11_sets_minimum(&mut h, &x, w, (400, 300));
+    x11_drawn(&mut h, w, &out);
+    assert_eq!(
+        h.state.win(w).expect("window").frame_rect(),
+        before,
+        "where and as big as the user left it"
+    );
+}
+
 #[test]
 fn a_window_asking_to_open_maximized_and_drawing_taller_than_the_work_area_hears_only_maximized_sizes()
  {

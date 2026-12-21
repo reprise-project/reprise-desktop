@@ -537,6 +537,7 @@ fn carry(state: &mut State, w: WindowId, from: Rect, to: &Output, home: Option<&
     let Some(win) = state.win_mut(w) else {
         return;
     };
+    win.fit_on_hints = false;
     let moved =
         |r: Rect, kept: Option<RelRect>| kept.map_or(carried(r, from, area), |k| k.at(area));
     win.saved = (win.saved).map(|r| moved(r, home.and_then(|h| h.saved_rel)));
