@@ -8,7 +8,7 @@ use crate::art::userpic::{self, Picture};
 use crate::classic::widgets::{BUTTON_H, BUTTON_W, LINE_H};
 use crate::controls::combo::COMBO_H;
 use crate::controls::form::{self, Control, Item, Screen};
-use crate::controls::listbox::ListBox;
+use crate::controls::listbox::{self, ListBox};
 use crate::controls::navbuttons;
 use crate::controls::userpicture;
 use crate::controls::wizard::{self, Header, INTERIOR_BODY, Wizard};
@@ -501,6 +501,23 @@ impl Welcome {
                 icons.clone_from(&self.wallpapers.icons);
             }
         }
+    }
+
+    /// The wallpapers of the background list's rows in view, laid out with `cm`; none off the
+    /// background page.
+    pub fn wallpapers_in_view(&self, cm: &crate::metrics::ControlMetrics) -> &[String] {
+        let form = &self.wizard.form;
+        let (Page::Background, Some(rect), Some(Control::ListBox { list, .. })) = (
+            self.page,
+            form.rect(WALLPAPER),
+            form.item(WALLPAPER).map(|i| &i.control),
+        ) else {
+            return &[];
+        };
+        let values = &self.wallpapers.values;
+        let shown = list.rows_shown(listbox::layout(list, rect, cm).visible);
+        let top = list.top.min(values.len());
+        &values[top..(top + shown).min(values.len())]
     }
 
     /// The wallpaper the background list's picked row picks.

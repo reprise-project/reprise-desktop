@@ -15,6 +15,7 @@ use reprisekit::raster::Canvas;
 use reprisekit::schemes;
 use reprisekit::theme::Theme;
 use reprisekit::wallpapers::Builtin;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 /// Whether `s`'s look is dark: its mode ([`appearancepage::mode_dark`]), or a dark Classic scheme.
@@ -100,7 +101,8 @@ pub fn wallpaper(text: &str, picks: &Picks, on: Option<&str>) -> String {
 /// The Background page's rows for `text` with `picks` written: the list with the shown
 /// [`wallpaper`] picked, each row's icon and the wallpaper each row picks. `paths` are the
 /// pictures listed after the built-ins, and the shown one when it is a picture; `icons` the
-/// "(None)" row's and a picture row's ([`row_icons`]); `thumbs` the built-ins drawn so far.
+/// "(None)" row's and a picture row's ([`row_icons`]); `thumbs` the built-ins drawn so far and
+/// `pictures` the pictures' ([`picture_icon`]), which a picture row wears in place of its icon.
 pub fn wallpapers(
     text: &str,
     picks: &Picks,
@@ -108,6 +110,7 @@ pub fn wallpapers(
     paths: &[PathBuf],
     icons: Option<&RowIcons>,
     thumbs: &[(Builtin, Canvas)],
+    pictures: &HashMap<PathBuf, Canvas>,
 ) -> (ListBox, Vec<Option<Canvas>>, Vec<String>) {
     let shown = wallpaper(text, picks, on);
     let mut paths = paths.to_vec();
@@ -116,7 +119,12 @@ pub fn wallpapers(
     {
         paths.push(p);
     }
-    let (list, icons, built) = backgroundpage::rows(&paths, &shown, icons, thumbs);
+    let (list, mut icons, built) = backgroundpage::rows(&paths, &shown, icons, thumbs);
+    for (slot, p) in icons.iter_mut().skip(1 + built.len()).zip(&paths) {
+        if let Some(t) = pictures.get(p) {
+            *slot = Some(t.clone());
+        }
+    }
     let values = (0..list.items.len())
         .map(|i| match backgroundpage::row(i, &built) {
             Row::None => String::new(),
@@ -125,6 +133,19 @@ pub fn wallpapers(
         })
         .collect();
     (list, icons, values)
+}
+
+/// The pictures among `values`, the wallpapers of list rows.
+pub fn pictures(values: &[String]) -> Vec<PathBuf> {
+    values.iter().filter_map(|v| picture(v)).collect()
+}
+
+/// A picture's row icon from its thumbnail.
+pub use backgroundpage::picture_icon;
+
+/// The thumbnail cache settings in `text`, which the pictures' thumbnails are made through.
+pub fn thumbnail_cache(text: &str) -> repriseconf::ThumbnailCache {
+    model::load(text).thumbnail_setting()
 }
 
 /// The file the shown [`wallpaper`] is; None for a built-in or none.
@@ -522,7 +543,7 @@ mod tests {
         let glass = picks(Interface::Glass, false, 100);
         assert_eq!(wallpaper("", &classic, None), "", "Classic has none");
         assert_ne!(wallpaper("", &glass, None), "", "Glass has its own");
-        let (list, _, values) = wallpapers("", &glass, None, &[], None, &[]);
+        let (list, _, values) = wallpapers("", &glass, None, &[], None, &[], &HashMap::new());
         assert_eq!(values.len(), list.items.len());
         assert_eq!(values[list.selected.unwrap()], wallpaper("", &glass, None));
         let other = values[2].clone();

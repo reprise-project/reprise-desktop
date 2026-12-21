@@ -154,12 +154,7 @@ impl SettingsApp {
             let Some(wake) = self.waker.clone() else {
                 return;
             };
-            let w = &self.want;
-            let setting = repriseconf::ThumbnailCache {
-                enabled: w.thumbnail_cache,
-                max_mb: u32::try_from(w.thumbnail_max_mb).unwrap_or(0),
-                external_thumbnailers: w.external_thumbnailers,
-            };
+            let setting = self.want.thumbnail_setting();
             self.picture_thumbs = Some(Thumbs::new(
                 Arc::new(Decoders::default_set()),
                 thumbs::cache_for(setting),
