@@ -79,6 +79,31 @@ pub fn with_blank(sizes: &[(u32, u32)], blank: usize) -> Vec<u8> {
     file(&o, 1, "")
 }
 
+/// Pages of `sizes` points, page `shown` with an annotation whose appearance shows.
+pub fn annotated(sizes: &[(u32, u32)], shown: usize) -> Vec<u8> {
+    let mut o = document(sizes, "");
+    o.push(stream("0 0 10 10 re f"));
+    let ap = o.len();
+    let page = &mut o[3 + 2 * shown];
+    page.truncate(page.len() - 2);
+    page.extend(
+        format!("/Annots [<< /Subtype /Square /Rect [0 0 10 10] /AP << /N {ap} 0 R >> >>] >>")
+            .bytes(),
+    );
+    file(&o, 1, "")
+}
+
+/// Pages of `sizes` points under a catalog with an optional content group that starts off.
+pub fn layered(sizes: &[(u32, u32)]) -> Vec<u8> {
+    let ocg = 4 + 2 * sizes.len();
+    let mut o = document(
+        sizes,
+        &format!("/OCProperties << /OCGs [{ocg} 0 R] /D << /OFF [{ocg} 0 R] >> >>"),
+    );
+    o.push(obj("<< /Type /OCG /Name (Hidden) >>"));
+    file(&o, 1, "")
+}
+
 /// One letter page that draws `content`, its font /F1 Helvetica.
 pub fn drawing(content: &str) -> Vec<u8> {
     let mut o = document(&[(612, 792)], "");

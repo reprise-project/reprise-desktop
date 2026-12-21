@@ -27,14 +27,14 @@ fn mono(pt: u32) -> TextFont {
 fn picture(p: &pdf::Page) -> (&pdf::Image, [f64; 4]) {
     match &p.content {
         pdf::Content::Picture { image, at } => (image, *at),
-        pdf::Content::Text(_) => panic!("a text page"),
+        _ => panic!("a picture page"),
     }
 }
 
 fn text(p: &pdf::Page) -> &[pdf::TextRun] {
     match &p.content {
         pdf::Content::Text(runs) => runs,
-        pdf::Content::Picture { .. } => panic!("a picture page"),
+        _ => panic!("a text page"),
     }
 }
 
@@ -72,6 +72,7 @@ fn a_long_text_prints_as_glyphs_and_draws_no_page() {
     let mut n = 0;
     laid.render(
         Range::All,
+        &Copies::new(),
         || true,
         |p| {
             n += 1;
@@ -107,6 +108,7 @@ fn a_printed_text_reads_back_page_by_page_as_its_rows_header_and_footer() {
     let mut pages = Vec::new();
     laid.render(
         Range::All,
+        &Copies::new(),
         || true,
         |p| {
             pages.push(p);
@@ -144,6 +146,7 @@ fn a_page_with_a_colour_emoji_prints_as_a_picture_and_the_others_as_glyphs() {
     let mut pages = Vec::new();
     laid.render(
         Range::All,
+        &Copies::new(),
         || true,
         |p| {
             pages.push(p);
@@ -174,6 +177,7 @@ fn a_text_wraps_between_the_margins_and_a_range_draws_only_its_pages() {
     let mut pages = Vec::new();
     laid.render(
         Range::Pages(2, 2),
+        &Copies::new(),
         || true,
         |p| {
             pages.push(p);
@@ -224,6 +228,7 @@ fn a_header_or_footer_prints_the_strip_between_the_side_margins_top_to_bottom() 
     let mut pages = Vec::new();
     laid.render(
         Range::All,
+        &Copies::new(),
         || true,
         |p| {
             pages.push(p);
@@ -263,6 +268,7 @@ fn a_large_picture_is_drawn_at_300_dpi_of_its_place_and_a_small_one_at_its_own_s
     let mut got = Vec::new();
     laid.render(
         Range::All,
+        &Copies::new(),
         || true,
         |p| {
             got.push(p);
@@ -343,6 +349,7 @@ fn an_icon_prints_at_its_own_size_unless_page_setup_fits_it() {
         let mut got = Vec::new();
         laid.render(
             Range::All,
+            &Copies::new(),
             || true,
             |p| {
                 got.push(p);
@@ -385,6 +392,7 @@ fn print_preview_inks_every_glyph_print_sets_where_print_sets_it() {
     let mut printed = Vec::new();
     laid.render(
         Range::All,
+        &Copies::new(),
         || true,
         |p| {
             printed.push(p);
@@ -443,12 +451,21 @@ fn a_document_prints_each_page_on_its_own_sheet_drawn_at_300_dpi_of_its_place() 
         (i != 1).then(|| Canvas::new(size.0, size.1))
     });
     let sizes = vec![(144.0, 72.0), (595.0, 842.0), (72.0, 72.0)];
-    let laid = Laid::new(Doc::Pages { sizes, draw }, s, "a.pdf");
+    let laid = Laid::new(
+        Doc::Pages {
+            sizes,
+            draw,
+            copy: None,
+        },
+        s,
+        "a.pdf",
+    );
     assert_eq!(laid.pages(), 3);
     let mut got = Vec::new();
     LIVE.with(|l| l.set((0, 0)));
     let blank = laid.render(
         Range::Pages(1, 3),
+        &Copies::new(),
         || true,
         |p| {
             got.push(p);
@@ -473,6 +490,157 @@ fn a_document_prints_each_page_on_its_own_sheet_drawn_at_300_dpi_of_its_place() 
     );
     let image = picture(&got[0]).0;
     assert_eq!((image.width, image.height), (300, 600), "drawn turned");
+}
+
+#[test]
+fn a_copied_page_prints_as_its_form_where_its_picture_would_go_and_the_rest_are_drawn() {
+    let s = a4(10 * MM);
+    let drawn = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let seen = drawn.clone();
+    let draw: PageDrawer = Arc::new(move |i, size| {
+        seen.lock().unwrap().push(i);
+        Some(Canvas::new(size.0, size.1))
+    });
+    let sizes = vec![(144.0, 72.0), (595.0, 842.0), (72.0, 72.0)];
+    let laid = Laid::new(
+        Doc::Pages {
+            sizes,
+            draw,
+            copy: None,
+        },
+        s.clone(),
+        "a.pdf",
+    );
+    let form = |id, size| pdf::Form { id, size };
+    let copies = Copies::from([(0, form(9, (144.0, 72.0))), (2, form(10, (72.0, 72.0)))]);
+    let mut got = Vec::new();
+    laid.render(
+        Range::All,
+        &copies,
+        || true,
+        |p| {
+            let refused = matches!(p.content, pdf::Content::Form { form, .. } if form.id == 10);
+            got.push(p);
+            !refused
+        },
+    );
+    assert_eq!(
+        *drawn.lock().unwrap(),
+        [1, 2],
+        "the page not copied and the one refused"
+    );
+    let pdf::Content::Form { form, at, turns } = &got[0].content else {
+        panic!("page 1 as its form")
+    };
+    let (place, turned) = sheet_place(&s, (144.0, 72.0));
+    assert_eq!((form.id, *turns), (9, turned));
+    assert_eq!(
+        *at,
+        [place.x, place.y, place.width, place.height].map(points)
+    );
+    assert_eq!(got.len(), 4, "the refused form handed over again drawn");
+    let (place, _) = sheet_place(&s, (72.0, 72.0));
+    assert_eq!(
+        picture(&got[3]).1,
+        [place.x, place.y, place.width, place.height].map(points)
+    );
+}
+
+#[test]
+fn the_pages_in_range_are_copied_once_numbered_from_the_writers_next_object() {
+    let asked = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let seen = asked.clone();
+    let copy: PageCopier = Arc::new(move |pages: std::ops::Range<u32>, first| {
+        seen.lock().unwrap().push((pages.clone(), first));
+        Some(pdf::Copied {
+            bytes: format!("{first} 0 obj\n<< >>\nendobj\n").into_bytes(),
+            offsets: vec![0],
+            forms: pages
+                .map(|i| {
+                    (i == 2).then_some(pdf::Form {
+                        id: first,
+                        size: (72.0, 72.0),
+                    })
+                })
+                .collect(),
+        })
+    });
+    let draw: PageDrawer = Arc::new(|_, _| None);
+    let laid = Laid::new(
+        Doc::Pages {
+            sizes: vec![(72.0, 72.0); 4],
+            draw,
+            copy: Some(copy),
+        },
+        a4(10 * MM),
+        "a.pdf",
+    );
+    let copies = laid.copy(Range::Pages(2, 3), &mut pdf::Writer::new());
+    assert_eq!(*asked.lock().unwrap(), [(1..3, 3)]);
+    let form = pdf::Form {
+        id: 3,
+        size: (72.0, 72.0),
+    };
+    assert_eq!(copies, Copies::from([(2, form)]));
+}
+
+/// Each copy ask's first page and first object id.
+type Asked = Arc<std::sync::Mutex<Vec<(u32, usize)>>>;
+
+/// A copier of one object per page, numbered from the id it is given, that records each ask's
+/// first page and id, and refuses the asks (from 0) in `refused`.
+fn copier(refused: &'static [usize]) -> (PageCopier, Asked) {
+    let asked = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let seen = asked.clone();
+    let copy: PageCopier = Arc::new(move |pages: std::ops::Range<u32>, first| {
+        let mut seen = seen.lock().unwrap();
+        seen.push((pages.start, first));
+        if refused.contains(&(seen.len() - 1)) {
+            return None;
+        }
+        let mut copied = pdf::Copied::default();
+        for k in 0..pages.len() {
+            copied.offsets.push(copied.bytes.len());
+            (copied.bytes).extend(format!("{} 0 obj\n<< >>\nendobj\n", first + k).bytes());
+            copied.forms.push(Some(pdf::Form {
+                id: first + k,
+                size: (72.0, 72.0),
+            }));
+        }
+        Some(copied)
+    });
+    (copy, asked)
+}
+
+fn copied_doc(pages: usize, copy: PageCopier) -> Laid {
+    let draw: PageDrawer = Arc::new(|_, _| None);
+    let doc = Doc::Pages {
+        sizes: vec![(72.0, 72.0); pages],
+        draw,
+        copy: Some(copy),
+    };
+    Laid::new(doc, a4(10 * MM), "a.pdf")
+}
+
+#[test]
+fn a_long_job_is_copied_in_batches_and_every_page_keeps_its_form() {
+    let (copy, asked) = copier(&[]);
+    let copies = copied_doc(120, copy).copy(Range::All, &mut pdf::Writer::new());
+    assert_eq!(*asked.lock().unwrap(), [(0, 3), (50, 53), (100, 103)]);
+    assert_eq!(copies.len(), 120, "every page copied");
+    assert!((copies.iter()).all(|(&i, f)| f.id == 3 + i as usize));
+}
+
+#[test]
+fn a_refused_batch_ends_the_asks_and_keeps_the_pages_before_it() {
+    let (copy, asked) = copier(&[1]);
+    let copies = copied_doc(120, copy).copy(Range::All, &mut pdf::Writer::new());
+    assert_eq!(
+        asked.lock().unwrap().len(),
+        2,
+        "no ask after the refused one"
+    );
+    assert!(copies.keys().copied().eq(0..50));
 }
 
 #[test]
@@ -548,6 +716,7 @@ fn a_text_page_the_pdf_refuses_is_handed_over_again_drawn() {
     LIVE.with(|l| l.set((0, 0)));
     laid.render(
         Range::All,
+        &Copies::new(),
         || true,
         |p| {
             let picture = matches!(p.content, pdf::Content::Picture { .. });

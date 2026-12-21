@@ -14,7 +14,7 @@ pub mod pdf;
 mod spool;
 mod topdf;
 
-pub use doc::{Doc, PageDrawer, TextFont};
+pub use doc::{Doc, PageCopier, PageDrawer, TextFont};
 pub use topdf::{Saved, follow_saved};
 
 use crate::keys::form_input;

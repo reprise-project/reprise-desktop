@@ -2,15 +2,18 @@
 //!
 //! The viewer starts the renderer ([`crate::render`]), writes [`PROTOCOL`], the file's length
 //! (a little-endian u64) and the file, and reads an [`Opened`] reply or why the file did not
-//! open. Then each [`Ask`] gets a picture of exactly the size asked, and each text ask a page's
-//! [`Glyph`]s, or why the page was not drawn or read. Every reply is read under the caps here,
+//! open. Then each [`Ask`] gets a picture of exactly the size asked, each text ask a page's
+//! [`Glyph`]s, and each copy ask the pages copied for a print job, or why the page was not
+//! drawn, read or copied. Every reply is read under the caps here,
 //! and a reply past one is a [`Bad`] reply: the viewer kills the renderer rather than trust the
 //! rest of its stdout.
 
 use std::io::{self, Read, Write};
 
+use repriseapp::print::pdf::{Copied, Form};
+
 /// The first byte the viewer writes; a renderer of another build refuses it.
-pub const PROTOCOL: u8 = 3;
+pub const PROTOCOL: u8 = 4;
 
 /// The most pages a document may have.
 pub const MAX_PAGES: u32 = 100_000;
@@ -32,6 +35,10 @@ pub const MAX_POINTS: f32 = 14_400.0;
 pub const MAX_GLYPHS: usize = 200_000;
 /// The longest text one glyph stands for, in bytes of UTF-8.
 pub const MAX_GLYPH_TEXT: usize = 32;
+/// The most bytes of objects the pages of one copy ask take.
+pub const MAX_COPY: u64 = 512 << 20;
+/// The fewest bytes an object takes: `1 0 obj\n` and `\nendobj\n`.
+const MIN_OBJECT: usize = 16;
 
 const REPLY_OPENED: u8 = 0;
 const REPLY_ENCRYPTED: u8 = 1;
@@ -39,10 +46,12 @@ const REPLY_UNREADABLE: u8 = 2;
 const REPLY_PICTURE: u8 = 3;
 const REPLY_FAILED: u8 = 4;
 const REPLY_GLYPHS: u8 = 5;
+const REPLY_COPIED: u8 = 6;
 
 const ASK_RENDER: u8 = b'R';
 const ASK_LEN: usize = 25;
 const ASK_TEXT: u8 = b'T';
+const ASK_COPY: u8 = b'C';
 
 /// A document the renderer opened.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -87,6 +96,12 @@ pub enum Request {
     Draw(Ask),
     /// The glyphs of a page.
     Text(u32),
+    /// Pages `from..to` copied into a print job, their objects numbered from `first`.
+    Copy {
+        from: u32,
+        to: u32,
+        first: u32,
+    },
 }
 
 impl Request {
@@ -96,6 +111,13 @@ impl Request {
             Request::Text(page) => {
                 let mut b = vec![ASK_TEXT];
                 b.extend(page.to_le_bytes());
+                b
+            }
+            Request::Copy { from, to, first } => {
+                let mut b = vec![ASK_COPY];
+                for v in [from, to, first] {
+                    b.extend(v.to_le_bytes());
+                }
                 b
             }
         }
@@ -116,6 +138,11 @@ impl Request {
                 Ok(Ask::read(&mut b.as_slice())?.map(Request::Draw))
             }
             ASK_TEXT => Ok(Some(Request::Text(word(r)?))),
+            ASK_COPY => Ok(Some(Request::Copy {
+                from: word(r)?,
+                to: word(r)?,
+                first: word(r)?,
+            })),
             _ => Err(io::Error::new(io::ErrorKind::InvalidData, "not an ask")),
         }
     }
@@ -412,6 +439,82 @@ fn is_format(c: char) -> bool {
     )
 }
 
+/// Writes the copy reply: the objects' bytes, each object's offset, then each page's form
+/// object (0 for a page not copied) and size in points.
+pub fn write_copied(out: &mut impl Write, copied: &Copied) -> io::Result<()> {
+    out.write_all(&[REPLY_COPIED])?;
+    out.write_all(&(copied.bytes.len() as u64).to_le_bytes())?;
+    out.write_all(&copied.bytes)?;
+    let mut b = Vec::new();
+    b.extend((copied.offsets.len() as u32).to_le_bytes());
+    for &o in &copied.offsets {
+        b.extend((o as u64).to_le_bytes());
+    }
+    b.extend((copied.forms.len() as u32).to_le_bytes());
+    for f in &copied.forms {
+        let (id, (w, h)) = f.map_or((0, (0.0, 0.0)), |f| (f.id, f.size));
+        b.extend((id as u32).to_le_bytes());
+        b.extend((w as f32).to_le_bytes());
+        b.extend((h as f32).to_le_bytes());
+    }
+    out.write_all(&b)?;
+    out.flush()
+}
+
+/// The reply to a copy ask of `pages` pages: the objects under [`MAX_COPY`] with an offset each
+/// inside them, and a form or none for each page, or why nothing was copied. Whether the
+/// objects sit where they say is for the job's writer to check.
+pub fn read_copied(r: &mut impl Read, pages: usize) -> Result<Result<Copied, String>, Bad> {
+    match byte(r)? {
+        REPLY_COPIED => {}
+        REPLY_FAILED => return Ok(Err(read_text(r)?)),
+        t => return Err(Bad::Tag(t)),
+    }
+    let mut len = [0; 8];
+    r.read_exact(&mut len)?;
+    let len = u64::from_le_bytes(len);
+    if len > MAX_COPY {
+        return Err(Bad::Cap("the copied bytes"));
+    }
+    let mut bytes = vec![0; len as usize];
+    r.read_exact(&mut bytes)?;
+    let n = word(r)? as usize;
+    if n > bytes.len() / MIN_OBJECT {
+        return Err(Bad::Cap("the copied objects"));
+    }
+    let mut offsets = Vec::with_capacity(n);
+    for _ in 0..n {
+        let mut o = [0; 8];
+        r.read_exact(&mut o)?;
+        match usize::try_from(u64::from_le_bytes(o)) {
+            Ok(o) if o < bytes.len() => offsets.push(o),
+            _ => return Err(Bad::Cap("an object's offset")),
+        }
+    }
+    if word(r)? as usize != pages {
+        return Err(Bad::Cap("the copied pages"));
+    }
+    let mut forms = Vec::with_capacity(pages);
+    for _ in 0..pages {
+        let id = word(r)? as usize;
+        let (w, h) = (f32::from_bits(word(r)?), f32::from_bits(word(r)?));
+        let size = |v: f32| v.is_finite() && (1.0..=MAX_POINTS).contains(&v);
+        forms.push(match id {
+            0 => None,
+            _ if size(w) && size(h) => Some(Form {
+                id,
+                size: (f64::from(w), f64::from(h)),
+            }),
+            _ => return Err(Bad::Cap("a copied page's size")),
+        });
+    }
+    Ok(Ok(Copied {
+        bytes,
+        offsets,
+        forms,
+    }))
+}
+
 pub fn write_failed(out: &mut impl Write, why: &str) -> io::Result<()> {
     write_text(out, REPLY_FAILED, why)?;
     out.flush()
@@ -689,6 +792,41 @@ mod tests {
         write_glyphs(&mut nan, &[bad]).unwrap();
         assert!(matches!(
             read_glyphs(&mut nan.as_slice(), (612.0, 792.0)),
+            Err(Bad::Cap(_))
+        ));
+    }
+
+    #[test]
+    fn a_copy_reply_reads_back_as_written_and_an_offset_past_its_bytes_is_refused() {
+        let copied = Copied {
+            bytes: b"3 0 obj\n<< >>\nendobj\n4 0 obj\n<< >>\nendobj\n".to_vec(),
+            offsets: vec![0, 21],
+            forms: vec![
+                None,
+                Some(Form {
+                    id: 4,
+                    size: (612.0, 792.0),
+                }),
+            ],
+        };
+        let mut b = Vec::new();
+        write_copied(&mut b, &copied).unwrap();
+        assert_eq!(
+            read_copied(&mut b.as_slice(), 2).unwrap(),
+            Ok(copied.clone())
+        );
+        assert!(matches!(
+            read_copied(&mut b.as_slice(), 3),
+            Err(Bad::Cap(_))
+        ));
+        let past = Copied {
+            offsets: vec![0, copied.bytes.len()],
+            ..copied
+        };
+        let mut b = Vec::new();
+        write_copied(&mut b, &past).unwrap();
+        assert!(matches!(
+            read_copied(&mut b.as_slice(), 2),
             Err(Bad::Cap(_))
         ));
     }

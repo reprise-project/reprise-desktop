@@ -14,10 +14,16 @@ use reprisekit::controls::printpage::{self, Frame, Run, Stamp, band};
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::text::TextRenderer;
 use reprisekit::theme::FontConfig;
+use std::collections::BTreeMap;
+use std::io::Write;
 use std::sync::Arc;
 
 /// The largest text size printed, in points.
 const MAX_PT: u32 = 1000;
+
+/// The most pages one [`PageCopier`] call is asked for, so each answers within a page's time
+/// and its objects stay small; a shared font is copied again in each.
+const COPY_BATCH: u32 = 50;
 
 /// The face a text prints in: `family` empty is the fixed-pitch face plain text is set in.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -69,16 +75,25 @@ pub enum Doc {
         dpi: u32,
     },
     /// A document's pages, page `i` `sizes[i]` points, each on a sheet of its own placed as Page
-    /// Setup's scaling says. `draw` draws a page into a picture of the px asked; a page it
-    /// cannot draw prints blank.
+    /// Setup's scaling says. `copy` copies the pages a job prints into it as they are, so their
+    /// text stays text; a page it does not copy, and every page Print Preview shows, `draw`
+    /// draws into a picture of the px asked. A page neither gives prints blank.
     Pages {
         sizes: Vec<(f32, f32)>,
         draw: PageDrawer,
+        copy: Option<PageCopier>,
     },
 }
 
 /// Draws page `i` of a [`Doc::Pages`] at `(width, height)` px, called on the print thread.
 pub type PageDrawer = Arc<dyn Fn(u32, (u32, u32)) -> Option<Canvas> + Send + Sync>;
+
+/// Copies the pages (from 0) of a [`Doc::Pages`] in the range given into a job's PDF, their
+/// objects numbered from the id given, called on the print thread.
+pub type PageCopier = Arc<dyn Fn(std::ops::Range<u32>, usize) -> Option<pdf::Copied> + Send + Sync>;
+
+/// The pages [`Laid::copy`] copied into a job, by page (from 0).
+pub type Copies = BTreeMap<u32, pdf::Form>;
 
 /// A [`Doc`] cut into pages at a page setup.
 pub struct Laid {
@@ -120,9 +135,9 @@ impl Laid {
                     vec![Vec::new()],
                 )
             }
-            Doc::Pages { sizes, draw } => {
+            Doc::Pages { sizes, draw, copy } => {
                 let rows = vec![Vec::new(); sizes.len()];
-                (Doc::Pages { sizes, draw }, rows)
+                (Doc::Pages { sizes, draw, copy }, rows)
             }
         };
         Laid {
@@ -142,17 +157,64 @@ impl Laid {
         &self.setup
     }
 
-    /// The pages `range` covers, each handed to `out`: a text page as its glyphs, else drawn and
-    /// deflated one after the other. A text page with a glyph drawn from a bitmap (a colour
-    /// emoji), or one `out` refuses (returns `false` for) as its fonts do not embed, is handed
-    /// over again drawn. No further page is drawn once `go` is false. Returns the pages (from 0)
-    /// handed over blank, as [`Laid::draw`] does.
+    /// The pages of a [`Doc::Pages`] in `range` its copier copied into `pdf`, asked
+    /// [`COPY_BATCH`] at a time until one ask copies nothing or `pdf` fails; none for any other
+    /// document.
+    pub fn copy<W: Write>(&self, range: Range, pdf: &mut pdf::Writer<W>) -> Copies {
+        let Doc::Pages {
+            copy: Some(copy), ..
+        } = &self.doc
+        else {
+            return Copies::new();
+        };
+        let pages = range.of(self.pages());
+        let mut copies = Copies::new();
+        for from in pages.clone().step_by(COPY_BATCH as usize) {
+            if pdf.failed() {
+                break;
+            }
+            let batch = from..pages.end.min(from.saturating_add(COPY_BATCH));
+            let forms = pdf.copy(|first| copy(batch.clone(), first));
+            if forms.is_empty() {
+                break;
+            }
+            copies.extend(batch.zip(forms).filter_map(|(i, f)| Some((i, f?))));
+        }
+        copies
+    }
+
+    /// The pages `range` covers, each handed to `out`: a text page as its glyphs, a page in
+    /// `copies` as its form, else drawn and deflated one after the other. A text page with a
+    /// glyph drawn from a bitmap (a colour emoji), or a page `out` refuses (returns `false` for)
+    /// as its fonts do not embed, is handed over again drawn. No further page is drawn once `go`
+    /// is false. Returns the pages (from 0) handed over blank, as [`Laid::draw`] does.
     pub fn render(
         &self,
         range: Range,
+        copies: &Copies,
         go: impl Fn() -> bool,
         mut out: impl FnMut(pdf::Page) -> bool,
     ) -> Vec<u32> {
+        if let Doc::Pages { sizes, draw, .. } = &self.doc {
+            let mut blank = Vec::new();
+            for i in range.of(self.pages()).take_while(|_| go()) {
+                if let (Some(&form), Some(&size)) = (copies.get(&i), sizes.get(i as usize)) {
+                    let (at, turns) = sheet_place(&self.setup, size);
+                    let at = [at.x, at.y, at.width, at.height].map(points);
+                    let content = pdf::Content::Form { form, at, turns };
+                    if out(pdf::Page {
+                        size: paper(&self.setup),
+                        content,
+                    }) {
+                        continue;
+                    }
+                }
+                if let Some((raw, at)) = self.drawn_page(sizes, draw, i, &mut blank) {
+                    out(page(&self.setup, &raw.0, at));
+                }
+            }
+            return blank;
+        }
         let Doc::Text { font, lines } = &self.doc else {
             return self.draw_while(range, &go, |_, c, at| {
                 out(page(&self.setup, c, at));
@@ -216,26 +278,38 @@ impl Laid {
                 let raw = Raw::new(imageview::render(picture, *turns, drawn));
                 out(0, &raw.0, at);
             }
-            Doc::Pages { sizes, draw } => {
+            Doc::Pages { sizes, draw, .. } => {
                 for i in range.of(self.pages()).take_while(|_| go()) {
-                    let Some(&size) = sizes.get(i as usize) else {
-                        continue;
-                    };
-                    let (at, turns) = sheet_place(&self.setup, size);
-                    let px = |v: i32| pagesetup::px(v, DPI).max(1) as u32;
-                    let asked = imageview::turned((px(at.width), px(at.height)), turns);
-                    let picture = draw(i, asked).map(|c| turned_page(c, turns));
-                    let raw = Raw::new(picture.unwrap_or_else(|| {
-                        blank.push(i);
-                        let mut c = Canvas::new(1, 1);
-                        c.pixels[0] = 0xFFFF_FFFF;
-                        c
-                    }));
-                    out(i, &raw.0, at);
+                    if let Some((raw, at)) = self.drawn_page(sizes, draw, i, &mut blank) {
+                        out(i, &raw.0, at);
+                    }
                 }
             }
         }
         blank
+    }
+
+    /// Page `i` of a [`Doc::Pages`] drawn, and where it goes on the page (hundredths of a
+    /// millimetre). A page `draw` cannot draw is a blank one, its number pushed to `blank`.
+    fn drawn_page(
+        &self,
+        sizes: &[(f32, f32)],
+        draw: &PageDrawer,
+        i: u32,
+        blank: &mut Vec<u32>,
+    ) -> Option<(Raw, Rect)> {
+        let &size = sizes.get(i as usize)?;
+        let (at, turns) = sheet_place(&self.setup, size);
+        let px = |v: i32| pagesetup::px(v, DPI).max(1) as u32;
+        let asked = imageview::turned((px(at.width), px(at.height)), turns);
+        let picture = draw(i, asked).map(|c| turned_page(c, turns));
+        let raw = Raw::new(picture.unwrap_or_else(|| {
+            blank.push(i);
+            let mut c = Canvas::new(1, 1);
+            c.pixels[0] = 0xFFFF_FFFF;
+            c
+        }));
+        Some((raw, at))
     }
 
     /// The date and time a header's `&d` and `&t` print, when the page has a header or footer.

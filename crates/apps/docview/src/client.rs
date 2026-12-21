@@ -6,6 +6,7 @@
 
 use std::ffi::OsString;
 use std::io::{self, Read, Write};
+use std::ops::Range;
 use std::os::fd::{AsRawFd, RawFd};
 use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::path::PathBuf;
@@ -14,6 +15,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
+use repriseapp::print::pdf::Copied;
 use repriseconfine::helper;
 
 use crate::proto::{self, Ask, Bad, Glyph, NotOpened, Opened, Request};
@@ -196,6 +198,19 @@ impl Session {
             return Err(PageError::Failed("no such page".into()));
         };
         self.exchange(Request::Text(page), stop, |r| proto::read_glyphs(r, size))
+    }
+
+    /// Pages `pages` copied into a print job, their objects numbered from `first`.
+    pub fn copy(&mut self, pages: Range<u32>, first: u32) -> Result<Copied, PageError> {
+        let n = pages.len();
+        let request = Request::Copy {
+            from: pages.start,
+            to: pages.end,
+            first,
+        };
+        self.exchange(request, &AtomicBool::new(false), |r| {
+            proto::read_copied(r, n)
+        })
     }
 
     /// `request` written and its reply read within the page deadline.
