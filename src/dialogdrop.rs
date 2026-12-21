@@ -105,9 +105,10 @@ impl State {
     pub fn field_over(
         &mut self,
         source: &SeatSource,
+        hit: &Hit,
         pos: Point<f64, Logical>,
     ) -> Option<&'static [&'static str]> {
-        let taken = self.field_under(source, pos);
+        let taken = self.field_under(source, hit, pos);
         let Some(over) = taken else {
             self.field_left();
             return None;
@@ -126,7 +127,12 @@ impl State {
         Some(crate::dnd::cursor_for(true, DndAction::Copy, false))
     }
 
-    fn field_under(&mut self, source: &SeatSource, pos: Point<f64, Logical>) -> Option<FieldOver> {
+    fn field_under(
+        &mut self,
+        source: &SeatSource,
+        hit: &Hit,
+        pos: Point<f64, Logical>,
+    ) -> Option<FieldOver> {
         if self.desktop_locked() {
             return None;
         }
@@ -136,7 +142,7 @@ impl State {
         if !allowed.contains(WlDndAction::Copy) {
             return None;
         }
-        let field = match self.scene_hit(pos) {
+        let field = match *hit {
             Hit::Dialog { index, .. } => self.dialog_field_under(index, pos)?,
             Hit::Launcher {
                 hit: reprisekit::controls::launcher::Hit::Field,

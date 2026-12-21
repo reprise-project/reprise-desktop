@@ -11,7 +11,7 @@ use std::{
     time::Duration,
 };
 
-use reprisescene::{Scene, SceneElement, View};
+use reprisescene::{Scene, SceneElement, View, tree_walks};
 use smithay::{
     backend::renderer::{
         element::{Element, Id, RenderElementStates},
@@ -1491,6 +1491,51 @@ fn a_surface_that_takes_the_point_keeps_it_from_a_subsurface_below() {
     );
     let hit = scene.node_at(root, pt(20.0, 18.0)).unwrap();
     assert_eq!(hit.surface, Some(parent), "the parent is drawn over it");
+}
+
+#[test]
+fn the_pixels_nested_subsurfaces_round_past_their_box_take_the_point() {
+    let mut w = World::new();
+    let (mut parent, root_surface) = w.sized((10, 10), None);
+    let mut last = root_surface.clone();
+    for _ in 0..6 {
+        (parent, last) = w.sized((10, 10), Some((&parent, (1, 1), false)));
+    }
+    let left = w.left.clone();
+    let scale = smithay::output::Scale::Fractional(1.5);
+    left.change_current_state(None, None, Some(scale), None);
+    let mut scene = Scene::<DummyRenderer>::new();
+    scene.add_output(&left);
+    let root = scene.root();
+    let s = scene.surface_create(root, root_surface);
+    scene.set_position(s, 10, 10);
+    let view = View::of(&left).unwrap();
+    let drawn = geometry_of(&scene, &view, &last);
+    assert_eq!(
+        (drawn.loc.x, drawn.size.w),
+        (27, 15),
+        "each level's 1.5 px rounds to 2"
+    );
+    let pixel = |i: i32| pt((f64::from(i) + 0.5) / 1.5, (f64::from(i) + 0.5) / 1.5);
+    let hit = |i: i32| scene.node_at(root, pixel(i)).and_then(|h| h.surface);
+    assert_eq!(hit(41), Some(last), "3 px past the box, which ends at 39");
+    assert_eq!(hit(42), None);
+}
+
+#[test]
+fn a_point_away_from_every_surface_reads_each_tree_once() {
+    let mut w = World::new();
+    let mut scene = Scene::<DummyRenderer>::new();
+    scene.add_output(&w.left);
+    let root = scene.root();
+    for i in 0..20 {
+        let (_, surface) = w.sized((5, 5), None);
+        let s = scene.surface_create(root, surface);
+        scene.set_position(s, i, 0);
+    }
+    let was = tree_walks();
+    assert_eq!(scene.node_at(root, pt(50.0, 80.0)), None);
+    assert_eq!(tree_walks() - was, 20);
 }
 
 #[test]
