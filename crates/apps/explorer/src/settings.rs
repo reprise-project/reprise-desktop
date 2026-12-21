@@ -4,6 +4,7 @@
 use reprisekit::controls::shellview::{self, Field};
 use reprisekit::controls::{explorerbar, listview, navrow, searchfield};
 use reprisekit::theme::TextUnits;
+use reprisekit::tr;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::collections::BTreeMap;
 
@@ -78,6 +79,9 @@ pub struct Settings {
     /// a table of keys, so two windows that hide different columns merge.
     #[serde(serialize_with = "keys_as_table", deserialize_with = "hidden_keys")]
     pub hidden: Vec<String>,
+    /// The folder on view is a Music folder: its Details offer [`SONG_FIELDS`] too.
+    #[serde(skip)]
+    pub music: bool,
     /// Which task pane sections the user has collapsed, by title. A
     /// title that is not here is open, so a new section needs no entry.
     pub pane_open: BTreeMap<String, bool>,
@@ -109,6 +113,7 @@ impl Default for Settings {
             columns: BTreeMap::new(),
             order: Vec::new(),
             hidden: Vec::new(),
+            music: false,
             pane_open: BTreeMap::new(),
         }
     }
@@ -143,9 +148,8 @@ impl Settings {
             self.window.0.max(repriseapp::MIN_SIZE.0),
             self.window.1.max(repriseapp::MIN_SIZE.1),
         );
-        self.columns.retain(|k, _| {
-            Field::from_key(k).is_some_and(|f| shellview::details_fields().contains(&f))
-        });
+        self.columns
+            .retain(|k, _| Field::from_key(k).is_some_and(|f| all_fields().contains(&f)));
         for w in self.columns.values_mut() {
             *w = (*w).max(listview::MIN_COL_W);
         }
@@ -156,7 +160,7 @@ impl Settings {
         self.hidden.sort();
         self.hidden.retain(|k| {
             let keep = Field::from_key(k)
-                .is_some_and(|f| f != Field::Name && shellview::details_fields().contains(&f))
+                .is_some_and(|f| f != Field::Name && all_fields().contains(&f))
                 && !seen.contains(k);
             seen.push(k.clone());
             keep
@@ -164,24 +168,35 @@ impl Settings {
         self
     }
 
-    /// [`Settings::order`] as fields when it holds each folder field once, Name first.
+    /// [`Settings::order`] as fields when it holds each of [`all_fields`] once, Name first. An
+    /// order saved without [`SONG_FIELDS`] takes them after Name.
     fn order_fields(&self) -> Option<Vec<Field>> {
         if self.order.is_empty() {
             return None;
         }
-        let fields: Vec<Field> = self
+        let mut fields: Vec<Field> = self
             .order
             .iter()
             .map(|k| Field::from_key(k))
             .collect::<Option<_>>()?;
-        let whole = same_fields(&fields, &shellview::details_fields());
+        if same_fields(&fields, &shellview::details_fields()) {
+            fields.splice(1..1, SONG_FIELDS);
+        }
+        let whole = same_fields(&fields, &all_fields());
         (whole && fields.first() == Some(&Field::Name)).then_some(fields)
     }
 
-    /// Every folder Details field in the saved order, hidden ones too.
+    /// Every field of [`all_fields`] in the saved order.
+    fn full_order(&self) -> Vec<Field> {
+        self.order_fields().unwrap_or_else(all_fields)
+    }
+
+    /// Every Details field the folder on view offers in the saved order, hidden ones too:
+    /// [`SONG_FIELDS`] only in a Music folder.
     pub fn folder_order(&self) -> Vec<Field> {
-        self.order_fields()
-            .unwrap_or_else(shellview::details_fields)
+        let mut fields = self.full_order();
+        fields.retain(|f| self.music || !SONG_FIELDS.contains(f));
+        fields
     }
 
     /// A folder's shown Details fields in the saved order.
@@ -213,14 +228,14 @@ impl Settings {
         }
     }
 
-    /// Keeps `shown`, the shown folder fields in a new order, as the order; each hidden field
-    /// keeps its place among them.
-    pub fn keep_shown_order(&mut self, shown: &[Field]) {
-        let mut next = shown.iter();
-        self.order = (self.folder_order().into_iter())
-            .map(|f| match self.is_hidden(f) {
-                true => f,
-                false => next.next().copied().unwrap_or(f),
+    /// Keeps `listed`, folder fields in a new order, as the order; every field not listed (a
+    /// hidden one, or a song's outside a Music folder) keeps its place among them.
+    pub fn keep_order(&mut self, listed: &[Field]) {
+        let mut next = listed.iter();
+        self.order = (self.full_order().into_iter())
+            .map(|f| match listed.contains(&f) {
+                true => next.next().copied().unwrap_or(f),
+                false => f,
             })
             .map(|f| f.key().to_string())
             .collect();
@@ -250,10 +265,7 @@ impl Settings {
 
     /// Keeps folder column `field`'s width `w` when it differs from the built-in one.
     pub fn keep_width(&mut self, field: Field, w: i32) {
-        let all = shellview::details_fields();
-        let Some(built_in) = (all.iter().position(|&g| g == field))
-            .and_then(|i| shellview::details_columns().get(i).map(|c| c.width))
-        else {
+        let Some(built_in) = columns_for(&[field]).first().map(|c| c.width) else {
             return;
         };
         match w != built_in {
@@ -432,11 +444,41 @@ pub fn same_fields(a: &[Field], b: &[Field]) -> bool {
     a.len() == b.len() && b.iter().all(|f| a.contains(f))
 }
 
+/// The fields a Music folder's Details offers past every folder's.
+pub const SONG_FIELDS: [Field; 3] = [Field::Artist, Field::Album, Field::Length];
+
+/// Every folder Details field in the built-in order: Name, a Music folder's [`SONG_FIELDS`],
+/// then Size, Type and Date Modified.
+pub fn all_fields() -> Vec<Field> {
+    let mut fields = shellview::details_fields();
+    fields.splice(1..1, SONG_FIELDS);
+    fields
+}
+
+/// [`SONG_FIELDS`]' columns, Length aligned right.
+fn song_columns() -> [listview::Column; 3] {
+    [
+        listview::Column::new(&tr!("song-column-artist"), 140),
+        listview::Column::new(&tr!("song-column-album"), 140),
+        listview::Column {
+            title: tr!("song-column-length"),
+            width: 60,
+            right: true,
+            figure: None,
+        },
+    ]
+}
+
 /// The folder Details column of each of `fields`, at its built-in width.
 pub fn columns_for(fields: &[Field]) -> Vec<listview::Column> {
-    let (cols, all) = (shellview::details_columns(), shellview::details_fields());
+    let all = shellview::details_fields()
+        .into_iter()
+        .zip(shellview::details_columns());
+    let all: Vec<(Field, listview::Column)> = all
+        .chain(SONG_FIELDS.into_iter().zip(song_columns()))
+        .collect();
     (fields.iter())
-        .filter_map(|f| all.iter().position(|g| g == f).map(|i| cols[i].clone()))
+        .filter_map(|f| all.iter().find(|(g, _)| g == f).map(|(_, c)| c.clone()))
         .collect()
 }
 
@@ -644,6 +686,47 @@ mod tests {
                 "{broken}: Type keeps its width"
             );
         }
+    }
+
+    #[test]
+    fn song_columns_show_only_in_a_music_folder_and_an_older_order_takes_them_after_name() {
+        let mut s =
+            toml::from_str::<Settings>("order = [\"name\", \"type\", \"size\", \"modified\"]\n")
+                .unwrap()
+                .clamped();
+        let others = [Field::Kind, Field::Size, Field::Modified];
+        assert_eq!(s.folder_fields()[1..], others);
+        s.music = true;
+        assert_eq!(s.folder_fields()[1..4], SONG_FIELDS);
+        assert_eq!(s.folder_fields()[4..], others);
+        let got: Vec<(String, i32, bool)> = (s.folder_columns()[1..4].iter())
+            .map(|c| (c.title.clone(), c.width, c.right))
+            .collect();
+        assert_eq!(
+            got,
+            [
+                ("Artist", 140, false),
+                ("Album", 140, false),
+                ("Length", 60, true)
+            ]
+            .map(|(t, w, r)| (t.to_string(), w, r))
+        );
+        s.music = false;
+        s.keep_order(&[Field::Name, Field::Modified, Field::Kind, Field::Size]);
+        s.music = true;
+        assert_eq!(
+            s.folder_fields(),
+            [
+                Field::Name,
+                Field::Artist,
+                Field::Album,
+                Field::Length,
+                Field::Modified,
+                Field::Kind,
+                Field::Size
+            ],
+            "a move outside a Music folder leaves the song columns in place"
+        );
     }
 
     #[test]

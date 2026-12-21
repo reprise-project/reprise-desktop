@@ -88,10 +88,14 @@ pub enum Field {
     /// A drive's [`super::Space`] total, and its free space.
     Total,
     Free,
+    /// A song's tags, which a host shows in its Music folders.
+    Artist,
+    Album,
+    Length,
 }
 
 impl Field {
-    const ALL: [Field; 8] = [
+    const ALL: [Field; 11] = [
         Field::Name,
         Field::Folder,
         Field::Size,
@@ -100,6 +104,9 @@ impl Field {
         Field::Deleted,
         Field::Total,
         Field::Free,
+        Field::Artist,
+        Field::Album,
+        Field::Length,
     ];
 
     /// The name a host saves the field under, as in a saved column order.
@@ -113,6 +120,9 @@ impl Field {
             Field::Deleted => "deleted",
             Field::Total => "total",
             Field::Free => "free",
+            Field::Artist => "artist",
+            Field::Album => "album",
+            Field::Length => "length",
         }
     }
 
@@ -345,6 +355,9 @@ impl listview::Rows for DetailsRows<'_> {
                 .space
                 .as_ref()
                 .map_or(Cow::Borrowed(""), |sp| Cow::Borrowed(sp.free_text.as_str())),
+            Some(Field::Artist) => Cow::Borrowed(&e.artist),
+            Some(Field::Album) => Cow::Borrowed(&e.album),
+            Some(Field::Length) => Cow::Borrowed(&e.length),
             None => Cow::Borrowed(""),
         }
     }

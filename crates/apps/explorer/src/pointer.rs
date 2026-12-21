@@ -35,7 +35,7 @@ const HSCROLL_STEP: i32 = 16;
 impl Explorer {
     /// A button holds a marquee, an item drag, a splitter, a column's width or place, or a
     /// scrollbar's thumb or part.
-    fn holds_pointer(&self) -> bool {
+    pub(crate) fn holds_pointer(&self) -> bool {
         self.thumb.holding()
             || self.tree_thumb.holding()
             || self.sv.bars.holding()
@@ -100,6 +100,7 @@ impl Explorer {
         self.sv.marquee = None;
         self.toolbar.pressed = None;
         self.toolbar.more_held = false;
+        self.take_held_resort();
     }
 
     /// A modal child covers the window, which will not see the release: an armed item drag ends
