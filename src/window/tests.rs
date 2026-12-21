@@ -4879,6 +4879,45 @@ fn an_x11_window_mapping_taller_than_the_work_area_before_its_size_hints_fits_it
 }
 
 #[test]
+fn an_x11_window_placing_its_client_at_the_screen_top_gets_its_title_bar_on_screen() {
+    let mut h = crate::harness::Harness::new();
+    let out = h.output("TEST-1", 1920, 1080);
+    let Some(x) = h.connect_x11() else {
+        return;
+    };
+    let mut hints = x11rb::properties::WmSizeHints::new();
+    hints.position = Some((
+        x11rb::properties::WmSizeHintsSpecification::UserSpecified,
+        113,
+        14,
+    ));
+    let w = h.map_x11_hinted(&x, "test.top", (400, 300), (113, 14), &hints);
+    x11_drawn(&mut h, w, &out);
+    let win = h.state.win(w).expect("window");
+    assert!(win.geom.client.y > 14, "a title bar taller than the gap");
+    let area = h.state.usable_area(Some(&out));
+    assert_eq!(
+        (win.x + win.geom.client.x, win.y),
+        (113, area.y),
+        "at the left it set, its frame's top on the work area's"
+    );
+}
+
+#[test]
+fn an_x11_window_placing_itself_far_above_every_output_stays_there() {
+    let mut h = crate::harness::Harness::new();
+    let out = h.output("TEST-1", 1920, 1080);
+    let Some(x) = h.connect_x11() else {
+        return;
+    };
+    let hints = x11rb::properties::WmSizeHints::new();
+    let w = h.map_x11_hinted(&x, "test.parked", (400, 300), (100, -5000), &hints);
+    x11_drawn(&mut h, w, &out);
+    let win = h.state.win(w).expect("window");
+    assert_eq!(win.y + win.geom.client.y, -5000);
+}
+
+#[test]
 fn an_x11_window_placing_itself_on_a_second_output_keeps_its_place_and_size_there() {
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1920, 1080);

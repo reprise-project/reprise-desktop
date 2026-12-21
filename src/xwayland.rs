@@ -6,6 +6,7 @@ mod bridge;
 pub mod census;
 mod claims;
 mod desktops;
+mod frames;
 mod helper;
 pub mod menus;
 mod scale;
@@ -114,6 +115,8 @@ pub struct Xwayland {
     kept_wait: Option<RegistrationToken>,
     /// What the running window manager last wrote to the root window's desktops.
     told_desktops: Option<desktops::Told>,
+    /// What the running window manager last wrote of the frames and the work area.
+    told_frames: frames::Told,
 }
 
 /// How long an X server must have run for its death not to count as a failed start.
@@ -163,6 +166,7 @@ impl Xwayland {
             grabbing: Vec::new(),
             kept_wait: None,
             told_desktops: None,
+            told_frames: frames::Told::default(),
         }
     }
 
@@ -362,6 +366,7 @@ fn spawn(state: &mut State) {
                         state.xwayland.helper = start_helper(state, display_number);
                         state.xwayland.look = None;
                         state.xwayland.told_desktops = None;
+                        state.xwayland.told_frames = frames::Told::default();
                         let look = crate::tray::settings::Appearance::live(state);
                         state.sync_x11_look(&look);
                         state.xwayland.told = None;
