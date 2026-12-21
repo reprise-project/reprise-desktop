@@ -177,6 +177,25 @@ fn log_off_wears_the_shield_for_a_standard_account_on_another_user_s_session_onl
 }
 
 #[test]
+fn another_user_s_session_shields_disconnect_and_log_off_for_a_standard_account() {
+    let mut ctx = ctx();
+    let mut t = users_mgr(&mut ctx, true);
+    for (id, admin, want) in [
+        ("5", false, true),
+        ("5", true, false),
+        ("12", false, false),
+        ("2", false, false),
+    ] {
+        t.admin = admin;
+        select(&mut t, &ctx, id);
+        for button in [pages::DISCONNECT, pages::LOG_OFF] {
+            let shield = t.form.item(button).unwrap().shield;
+            assert_eq!(shield, want, "{button} on session {id}, admin: {admin}");
+        }
+    }
+}
+
+#[test]
 fn the_user_s_other_session_logs_off_through_logind_and_is_named_as_theirs() {
     let mut ctx = ctx();
     let mut t = users_mgr(&mut ctx, false);

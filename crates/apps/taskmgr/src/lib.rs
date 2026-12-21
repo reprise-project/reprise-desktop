@@ -403,6 +403,16 @@ enum AllDetails {
     On,
 }
 
+/// What an action reaches, for [`TaskMgr::asks_admin`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Reach {
+    Service(reprisebus::services::Manager),
+    /// A logind session of user `uid`.
+    Session {
+        uid: u32,
+    },
+}
+
 type Started = Result<elevated::Helper, elevated::Failure>;
 
 /// Signals other users' processes, each a pid and start time, through the helper
@@ -1902,6 +1912,17 @@ impl TaskMgr {
     fn may_end(&self, p: &ProcRow) -> bool {
         let kernel = p.pid == 2 || p.ppid == 2;
         p.uid == self.uid || (self.admin && p.pid != 1 && !kernel)
+    }
+
+    /// Whether an action on `reach` asks for an administrator's password, which its button, menu
+    /// row and question show with the shield. An action polkit refuses outright is greyed instead
+    /// ([`TaskMgr::service_may`], [`TaskMgr::session_allowed`]).
+    pub(crate) fn asks_admin(&self, reach: Reach) -> bool {
+        !self.admin
+            && match reach {
+                Reach::Service(m) => m == reprisebus::services::Manager::System,
+                Reach::Session { uid } => uid != self.users.uid,
+            }
     }
 
     fn ask_end_process(&mut self, ctx: &mut Ctx) -> Reply {
