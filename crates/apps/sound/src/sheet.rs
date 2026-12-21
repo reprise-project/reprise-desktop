@@ -2,6 +2,7 @@
 //! and the meters' levels, and applies the [`Change`]s it hands back. Every change waits for Apply.
 
 use std::collections::{BTreeMap, HashMap};
+use std::rc::Rc;
 
 use reprisekit::controls::form::{self, Control, Form, Item};
 use reprisekit::controls::listbox::{self, ListBox};
@@ -1076,7 +1077,7 @@ impl Sheet {
             None => (tr!("disable"), false),
         };
         let has_device = !self.list(ids.sink).is_empty();
-        let icon = Some(self.icons[k].clone());
+        let icon = Some(Rc::new(self.icons[k].clone()));
         let meters = self.row_meters(ids.sink);
         let scale = self.scale(ids.sink);
         let page = &mut self.sheet.pages[AUDIO];
@@ -1207,7 +1208,7 @@ impl Sheet {
                 for (label, d, icon) in rows {
                     items.push(label);
                     detail.push(d);
-                    icons.push(icon);
+                    icons.push(icon.map(Rc::new));
                 }
                 let mut l = ListBox::new(items, None);
                 l.detail = detail;

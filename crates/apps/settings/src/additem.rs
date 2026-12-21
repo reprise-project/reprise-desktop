@@ -1,5 +1,7 @@
 //! The Add Item dialog the Start Menu page's Add... opens: pick a program or type a command.
 
+use std::rc::Rc;
+
 use reprisefs::apps::{self, AppEntry};
 use reprisekit::controls::form::{self, Control, Form, Item};
 use reprisekit::controls::listbox::{self, ListBox};
@@ -167,7 +169,7 @@ impl AddItemDialog {
         let icons = self
             .apps
             .iter()
-            .map(|a| get(a.icon.as_deref().unwrap_or(GENERIC_ICON)))
+            .map(|a| get(a.icon.as_deref().unwrap_or(GENERIC_ICON)).map(Rc::new))
             .collect();
         if let Some(Control::ListBox { icons: at, .. }) =
             self.form.item_mut(PROGRAMS).map(|i| &mut i.control)

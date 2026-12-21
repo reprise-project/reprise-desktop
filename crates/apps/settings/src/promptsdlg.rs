@@ -3,6 +3,7 @@
 //! Remove and Restore Defaults. OK hands the list back; Apply then writes it.
 
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 
 use crate::SettingsApp;
 use crate::filepick::Pick;
@@ -225,6 +226,7 @@ impl PromptsDialog {
                 (r.icon.as_deref())
                     .and_then(&mut *get)
                     .or_else(|| get(PROGRAM_ICON))
+                    .map(Rc::new)
             })
             .collect();
         if let Some(Control::ListBox { icons: at, .. }) =

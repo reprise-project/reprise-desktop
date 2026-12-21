@@ -8,6 +8,7 @@
 use std::borrow::Cow;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 
 use reprisekit::classic::assets::MONITOR_SCREEN;
 use reprisekit::classic::widgets::BUTTON_W;
@@ -611,7 +612,7 @@ pub fn fill_folders(form: &mut Form, folders: &[PathBuf], picked: &str, icon: Op
         if let Some(at) = at {
             list.select(at, LIST_ROWS);
         }
-        *icons = vec![icon.cloned(); folders.len()];
+        *icons = vec![icon.cloned().map(Rc::new); folders.len()];
     }
 }
 
@@ -680,8 +681,8 @@ pub fn fill(
     form: &mut Form,
     paths: &[PathBuf],
     picked: &str,
-    icons: Option<&(Option<Canvas>, Option<Canvas>)>,
-    thumbs: &[(Builtin, Canvas)],
+    icons: Option<&RowIcons>,
+    thumbs: &[(Builtin, Rc<Canvas>)],
 ) -> Vec<Builtin> {
     let (rows, row_icons, built) = rows(paths, picked, icons, thumbs);
     if let Some(Control::ListBox { list, icons }) = form.item_mut(WALLPAPER).map(|i| &mut i.control)
@@ -692,6 +693,9 @@ pub fn fill(
     built
 }
 
+/// The "(None)" row's icon and a picture row's, each shared by the rows that wear it.
+pub type RowIcons = (Option<Rc<Canvas>>, Option<Rc<Canvas>>);
+
 /// The list's rows: "(None)", the [`listed_builtins`] by [`builtin_label`], then each of `paths`
 /// by its [`row_labels`] with its path as its tip, with `picked` (the config's value: a path,
 /// `~/` opening at home, a `reprise:` built-in, or empty for none) selected and scrolled into
@@ -700,9 +704,9 @@ pub fn fill(
 pub fn rows(
     paths: &[PathBuf],
     picked: &str,
-    icons: Option<&(Option<Canvas>, Option<Canvas>)>,
-    thumbs: &[(Builtin, Canvas)],
-) -> (ListBox, Vec<Option<Canvas>>, Vec<Builtin>) {
+    icons: Option<&RowIcons>,
+    thumbs: &[(Builtin, Rc<Canvas>)],
+) -> (ListBox, Vec<Option<Rc<Canvas>>>, Vec<Builtin>) {
     let built = listed_builtins(picked);
     let (names, folders): (Vec<String>, Vec<String>) = row_labels(paths).into_iter().unzip();
     let rows: Vec<String> = std::iter::once(none_row_text().to_string())
@@ -735,13 +739,13 @@ pub fn rows(
     (list, icons, built)
 }
 
-fn thumb_of(thumbs: &[(Builtin, Canvas)], b: Builtin) -> Option<Canvas> {
+fn thumb_of(thumbs: &[(Builtin, Rc<Canvas>)], b: Builtin) -> Option<Rc<Canvas>> {
     thumbs.iter().find(|t| t.0 == b).map(|t| t.1.clone())
 }
 
 /// Put `thumbs` on the rows of `built`, the built-ins a list [`fill`] filled,
 /// leaving its selection and scroll as they are.
-pub fn set_thumbs(form: &mut Form, built: &[Builtin], thumbs: &[(Builtin, Canvas)]) {
+pub fn set_thumbs(form: &mut Form, built: &[Builtin], thumbs: &[(Builtin, Rc<Canvas>)]) {
     if let Some(Control::ListBox { icons, .. }) = form.item_mut(WALLPAPER).map(|i| &mut i.control) {
         for (slot, b) in icons.iter_mut().skip(1).zip(built) {
             *slot = thumb_of(thumbs, *b);
@@ -755,7 +759,7 @@ pub fn set_pictures(
     form: &mut Form,
     built: &[Builtin],
     paths: &[PathBuf],
-    pictures: &HashMap<PathBuf, Canvas>,
+    pictures: &HashMap<PathBuf, Rc<Canvas>>,
 ) {
     if let Some(Control::ListBox { icons, .. }) = form.item_mut(WALLPAPER).map(|i| &mut i.control) {
         for (slot, p) in icons.iter_mut().skip(1 + built.len()).zip(paths) {
@@ -1565,6 +1569,23 @@ mod tests {
     }
 
     #[test]
+    fn every_picture_row_shares_the_one_picture_icon() {
+        let picture = Rc::new(Canvas::new(16, 16));
+        let icons = (None, Some(picture.clone()));
+        let paths: Vec<PathBuf> = (0..50).map(|i| format!("/p/{i}.png").into()).collect();
+        let (_, row_icons, built) = rows(&paths, "", Some(&icons), &[]);
+        let pictures = &row_icons[1 + built.len()..];
+        assert_eq!(pictures.len(), paths.len());
+        for icon in pictures {
+            assert!(
+                Rc::ptr_eq(icon.as_ref().unwrap(), &picture),
+                "each row holds the one icon"
+            );
+        }
+        assert_eq!(Rc::strong_count(&picture), 2 + paths.len());
+    }
+
+    #[test]
     fn pictures_sharing_a_name_show_their_extensions_or_folders_and_every_picture_tips_its_path() {
         let mut f = page(Area::MIN);
         let paths = [
@@ -1601,9 +1622,9 @@ mod tests {
     #[test]
     fn the_list_opens_with_the_builtins_and_picks_the_pending_one() {
         let mut f = page(Area::MIN);
-        let thumbs: Vec<(Builtin, Canvas)> = builtins()
+        let thumbs: Vec<(Builtin, Rc<Canvas>)> = builtins()
             .into_iter()
-            .map(|b| (b, Canvas::new(16, 16)))
+            .map(|b| (b, Rc::new(Canvas::new(16, 16))))
             .collect();
         let built = fill(
             &mut f,
@@ -1641,7 +1662,7 @@ mod tests {
         let n = builtins().len();
         for uri in ["reprise:flow/grey", "reprise:caustic/hue-30-dark"] {
             let b = builtin(uri).unwrap();
-            let thumbs = [(b, Canvas::new(16, 16))];
+            let thumbs = [(b, Rc::new(Canvas::new(16, 16)))];
             let built = fill(&mut f, &paths, uri, None, &thumbs);
             assert_eq!(
                 built.len(),

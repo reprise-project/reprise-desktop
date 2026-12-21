@@ -10,6 +10,7 @@ use reprisekit::controls::openwith;
 use reprisekit::raster::Canvas;
 use reprisekit::tr;
 use std::path::PathBuf;
+use std::rc::Rc;
 
 pub const LIST: &str = "clipboard_apps";
 /// The list's rows at [`Area::MIN`](crate::pages::Area::MIN).
@@ -84,7 +85,7 @@ pub fn rows(installed: &[Installed], listed: &[String]) -> Vec<Row> {
     out
 }
 
-fn list_mut(form: &mut Form) -> Option<(&mut ListBox, &mut Vec<Option<Canvas>>)> {
+fn list_mut(form: &mut Form) -> Option<(&mut ListBox, &mut Vec<Option<Rc<Canvas>>>)> {
     match form.item_mut(LIST).map(|i| &mut i.control) {
         Some(Control::ListBox { list, icons }) => Some((list, icons)),
         _ => None,
@@ -201,6 +202,7 @@ impl SettingsApp {
                     .as_deref()
                     .and_then(&mut *get)
                     .or_else(|| get(openwith::PROGRAM_ICON))
+                    .map(Rc::new)
             })
             .collect();
         if let Some((_, icons)) = list_mut(&mut self.sheet.pages[Page::Privacy.index()]) {

@@ -3,6 +3,7 @@
 //! reads back `Event`s.
 
 use std::cell::{Cell, Ref, RefCell};
+use std::rc::Rc;
 
 use crate::art::clockface;
 use crate::classic::widgets::{self, Arrow, LINE_H, ScrollHit};
@@ -150,7 +151,7 @@ pub enum Control {
     ListBox {
         list: ListBox,
         /// Parallel to the items, 16 px.
-        icons: Vec<Option<Canvas>>,
+        icons: Vec<Option<Rc<Canvas>>>,
     },
     Tree(TreeView),
     UpDown(UpDown),

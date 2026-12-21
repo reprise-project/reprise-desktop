@@ -20,6 +20,7 @@ use crate::raster::{Canvas, Rect};
 use crate::selection::{TypeAhead, scroll_into_view, step_index};
 use crate::text::{Align, TextRenderer};
 use accesskit::{Node, NodeId, Role};
+use std::borrow::Borrow;
 
 pub const ROW_H: i32 = 17;
 const ICON_X: i32 = 3;
@@ -465,7 +466,7 @@ fn icon_x(lb: &ListBox, lay: &Layout) -> i32 {
 
 /// A row's label x: a list leaves room for icons only when it is given some, and only a list
 /// given icons widens its icon column with the text.
-pub fn text_x(lb: &ListBox, lay: &Layout, icons: &[Option<Canvas>]) -> i32 {
+pub fn text_x<I: Borrow<Canvas>>(lb: &ListBox, lay: &Layout, icons: &[Option<I>]) -> i32 {
     let grown = lay.icon - ICON_SIZE;
     match (lb.checks.is_empty(), icons.is_empty()) {
         (true, true) => ICON_X,
@@ -475,8 +476,12 @@ pub fn text_x(lb: &ListBox, lay: &Layout, icons: &[Option<Canvas>]) -> i32 {
     }
 }
 
+fn row_icon<I: Borrow<Canvas>>(icons: &[Option<I>], i: usize) -> Option<&Canvas> {
+    icons.get(i)?.as_ref().map(Borrow::borrow)
+}
+
 /// Row `i`'s label x: [`text_x`], or past its picture in a spanning row.
-fn row_text_x(lb: &ListBox, lay: &Layout, icons: &[Option<Canvas>], i: usize) -> i32 {
+fn row_text_x<I: Borrow<Canvas>>(lb: &ListBox, lay: &Layout, icons: &[Option<I>], i: usize) -> i32 {
     match lb.span(i) {
         1 => text_x(lb, lay, icons),
         n => icon_x(lb, lay) + picture_size(lay.row_h, lay.text, n).0 + PICTURE_GAP,
@@ -485,7 +490,7 @@ fn row_text_x(lb: &ListBox, lay: &Layout, icons: &[Option<Canvas>], i: usize) ->
 
 /// The width a row's label is cut to at scale `s`, in device px: from its label x to 2 px
 /// short of the rows' right edge, or of the meters' gap in a list with meters.
-fn label_room(lb: &ListBox, lay: &Layout, icons: &[Option<Canvas>], s: i32) -> i32 {
+fn label_room<I: Borrow<Canvas>>(lb: &ListBox, lay: &Layout, icons: &[Option<I>], s: i32) -> i32 {
     let meter = match lb.meters.is_empty() {
         true => 0,
         false => lay.text.len(METER_RIGHT + METER_GAP) + peakmeter::WIDTH - 2,
@@ -496,11 +501,11 @@ fn label_room(lb: &ListBox, lay: &Layout, icons: &[Option<Canvas>], s: i32) -> i
 /// The width a row's label is cut to at scale `s` in device px, and a
 /// [`ListBox::detail_right`] column's (0 for another list): its widest entry, at most half the
 /// label's room, the label ending a gap short of it.
-fn label_and_column(
+fn label_and_column<I: Borrow<Canvas>>(
     text: &TextRenderer,
     lb: &ListBox,
     lay: &Layout,
-    icons: &[Option<Canvas>],
+    icons: &[Option<I>],
     s: i32,
     px: u32,
 ) -> (i32, i32) {
@@ -517,11 +522,11 @@ fn label_and_column(
 
 /// The rows [`draw`] shows (a partly shown last one included) whose labels it cuts to end in
 /// "...": a host shows such a label whole in a tip. `px` and `s` are as [`draw`] takes them.
-pub fn cut_rows(
+pub fn cut_rows<I: Borrow<Canvas>>(
     text: &TextRenderer,
     lb: &ListBox,
     lay: &Layout,
-    icons: &[Option<Canvas>],
+    icons: &[Option<I>],
     s: i32,
     px: u32,
 ) -> Vec<usize> {
@@ -540,10 +545,10 @@ pub fn cut_rows(
 }
 
 /// Row `i`'s label room at scale `s`: the list's `room`, less a spanning row's wider picture.
-fn row_room(
+fn row_room<I: Borrow<Canvas>>(
     lb: &ListBox,
     lay: &Layout,
-    icons: &[Option<Canvas>],
+    icons: &[Option<I>],
     i: usize,
     room: i32,
     s: i32,
@@ -555,13 +560,13 @@ fn row_room(
 /// no icon), drawn after the check boxes in a checked list. A label too long for its row ends in
 /// "...", and a partly visible last row is clipped.
 #[expect(clippy::too_many_arguments)]
-pub fn draw(
+pub fn draw<I: Borrow<Canvas>>(
     c: &mut Canvas,
     text: &TextRenderer,
     p: &Paint,
     lb: &ListBox,
     lay: &Layout,
-    icons: &[Option<Canvas>],
+    icons: &[Option<I>],
     bar: Lit<ScrollHit>,
     px: u32,
 ) {
@@ -571,13 +576,13 @@ pub fn draw(
 /// [`draw`] for a list that may hold the keyboard: with `ring`, the row the keys move from (the
 /// selected one, else the first) carries the focus mark.
 #[expect(clippy::too_many_arguments)]
-pub fn draw_focused(
+pub fn draw_focused<I: Borrow<Canvas>>(
     c: &mut Canvas,
     text: &TextRenderer,
     p: &Paint,
     lb: &ListBox,
     lay: &Layout,
-    icons: &[Option<Canvas>],
+    icons: &[Option<I>],
     bar: Lit<ScrollHit>,
     ring: bool,
     px: u32,
@@ -641,13 +646,13 @@ pub fn draw_focused(
             }
         }
         let icon_x = inner.x + icon_x(lb, lay) * s;
-        if let (Some(Some(pic)), n @ 2..) = (icons.get(i), lb.span(i)) {
+        if let (Some(pic), n @ 2..) = (row_icon(icons, i), lb.span(i)) {
             let (pw, ph) = picture_size(lay.row_h, lay.text, n);
             let x = icon_x + (pw * s - pic.width as i32) / 2;
             let y = y + lay.text.len(PICTURE_INSET) * s + (ph * s - pic.height as i32) / 2;
             let clip = Rect::new(x, y, pic.width as i32, pic.height as i32).intersect(&inner);
             c.blit_over_clipped(x, y, pic, clip);
-        } else if let Some(Some(ic)) = icons.get(i) {
+        } else if let Some(ic) = row_icon(icons, i) {
             let ic = &*crate::icon::on_ground(ic, fill, cs.window_text, s);
             // An icon smaller than the column (not yet loaded at the text size) sits centred in it.
             let icon_x = icon_x + ((slot - ic.width as i32) / 2).max(0);
@@ -823,6 +828,8 @@ mod tests {
     use crate::look::classic_paint;
     use crate::theme::{Color, FontConfig, Theme};
 
+    const NO_ICONS: &[Option<Canvas>] = &[];
+
     fn names(n: usize) -> Vec<String> {
         (0..n).map(|i| format!("Item {i}")).collect()
     }
@@ -982,7 +989,7 @@ mod tests {
             &classic_paint(cs, 1),
             &lb,
             &l,
-            &[None, None],
+            &[None::<Canvas>, None],
             None,
             11,
         );
@@ -1010,7 +1017,7 @@ mod tests {
         let drawn = |height: i32| {
             let l = layout(&lb, Rect::new(0, 0, 200, height), &ControlMetrics::CLASSIC);
             let mut c = Canvas::new(200, 60);
-            draw(&mut c, &text, &paint, &lb, &l, &[], None, 11);
+            draw(&mut c, &text, &paint, &lb, &l, NO_ICONS, None, 11);
             (c, l.inner)
         };
         let (whole, _) = drawn(4 + 2 * 17);
@@ -1047,7 +1054,16 @@ mod tests {
         assert_eq!(hit(&lb, &l, 11, 25), Some(Hit::Check(1)));
         assert_eq!(hit(&lb, &l, 60, 25), Some(Hit::Row(1)));
         let mut c = Canvas::new(150, 60);
-        draw(&mut c, &text, &classic_paint(cs, 1), &lb, &l, &[], None, 11);
+        draw(
+            &mut c,
+            &text,
+            &classic_paint(cs, 1),
+            &lb,
+            &l,
+            NO_ICONS,
+            None,
+            11,
+        );
         let ink = cs.window_text.argb();
         for (x, y) in [(8, 4), (9, 5), (20, 16), (19, 15)] {
             assert_eq!(c.get(x, y), ink, "({x}, {y}): the 2 px frame");
@@ -1120,7 +1136,7 @@ mod tests {
         let long = "MesloLGL Nerd Font Propo";
         let lb = ListBox::new(vec![long.into(), "Tahoma".into()], None);
         let l = layout(&lb, Rect::new(0, 0, 100, 40), &ControlMetrics::CLASSIC);
-        assert_eq!(text_x(&lb, &l, &[]), ICON_X, "no room kept for icons");
+        assert_eq!(text_x(&lb, &l, NO_ICONS), ICON_X, "no room kept for icons");
         let mut c = Canvas::new(100, 40);
         let ((), cut) = crate::pins::shortened_text(|| {
             draw(
@@ -1129,7 +1145,7 @@ mod tests {
                 &classic_paint(&theme.colors, 1),
                 &lb,
                 &l,
-                &[],
+                NO_ICONS,
                 None,
                 11,
             )
@@ -1147,8 +1163,17 @@ mod tests {
         lb.greyed = vec![false, true];
         let l = layout(&lb, Rect::new(0, 0, 120, 40), &ControlMetrics::CLASSIC);
         let mut c = Canvas::new(120, 40);
-        draw(&mut c, &text, &classic_paint(cs, 1), &lb, &l, &[], None, 11);
-        let x = l.inner.x + text_x(&lb, &l, &[]);
+        draw(
+            &mut c,
+            &text,
+            &classic_paint(cs, 1),
+            &lb,
+            &l,
+            NO_ICONS,
+            None,
+            11,
+        );
+        let x = l.inner.x + text_x(&lb, &l, NO_ICONS);
         let row = |i: i32| Rect::new(x, l.inner.y + i * ROW_H, 60, ROW_H);
         let inks = |r: Rect, col: Color| {
             (r.y..r.bottom()).any(|y| (r.x..r.right()).any(|x| c.get(x, y) == col.argb()))
@@ -1176,8 +1201,17 @@ mod tests {
         };
         let l = layout(&lb, Rect::new(0, 0, 120, 40), &ControlMetrics::CLASSIC);
         let mut c = Canvas::new(120, 40);
-        draw(&mut c, &text, &classic_paint(cs, 1), &lb, &l, &[], None, 11);
-        let x = l.inner.x + text_x(&lb, &l, &[]);
+        draw(
+            &mut c,
+            &text,
+            &classic_paint(cs, 1),
+            &lb,
+            &l,
+            NO_ICONS,
+            None,
+            11,
+        );
+        let x = l.inner.x + text_x(&lb, &l, NO_ICONS);
         let row = |i: i32| Rect::new(x - 2, l.inner.y + i * ROW_H, 60, ROW_H);
         let inks = |r: Rect, col: Color| {
             (r.y..r.bottom()).any(|y| (r.x..r.right()).any(|x| c.get(x, y) == col.argb()))
@@ -1215,7 +1249,16 @@ mod tests {
             };
             let l = layout(&lb, Rect::new(0, 0, 120, 60), &ControlMetrics::CLASSIC);
             let mut c = Canvas::new(120, 60);
-            draw(&mut c, &text, &classic_paint(cs, 1), &lb, &l, &[], None, 11);
+            draw(
+                &mut c,
+                &text,
+                &classic_paint(cs, 1),
+                &lb,
+                &l,
+                NO_ICONS,
+                None,
+                11,
+            );
             let sb = l.scrollbar.expect("ten rows overflow the list");
             // The up arrow's glyph, inside its button's edges.
             let up = Rect::new(sb.x + 3, sb.y + 3, sb.width - 6, sb.width - 6);
@@ -1250,9 +1293,18 @@ mod tests {
         lb.detail = vec!["~/Documents".into()];
         let l = layout(&lb, Rect::new(0, 0, 300, 21), &ControlMetrics::CLASSIC);
         let mut c = Canvas::new(300, 21);
-        draw(&mut c, &text, &classic_paint(cs, 1), &lb, &l, &[], None, 11);
+        draw(
+            &mut c,
+            &text,
+            &classic_paint(cs, 1),
+            &lb,
+            &l,
+            NO_ICONS,
+            None,
+            11,
+        );
         let tw = text.measure("notes.txt", false, 11);
-        let dx = l.inner.x + text_x(&lb, &l, &[]) + tw + DETAIL_GAP;
+        let dx = l.inner.x + text_x(&lb, &l, NO_ICONS) + tw + DETAIL_GAP;
         let r = Rect::new(dx, l.inner.y, 80, ROW_H);
         let inks = |col: Color| {
             (r.y..r.bottom()).any(|y| (r.x..r.right()).any(|x| c.get(x, y) == col.argb()))
@@ -1295,10 +1347,19 @@ mod tests {
                     ..theme.paint()
                 };
                 let mut c = Canvas::new(300 * s as u32, 40 * s as u32);
-                draw(&mut c, &text, &p, &lb, &l, &[], None, theme.fonts.size_px);
+                draw(
+                    &mut c,
+                    &text,
+                    &p,
+                    &lb,
+                    &l,
+                    NO_ICONS,
+                    None,
+                    theme.fonts.size_px,
+                );
                 let at = format!("{mode:?} active {active} scale {s}");
                 got.push((at.clone(), crate::pins::fnv(&c)));
-                let dx = l.inner.x + text_x(&lb, &l, &[]) + DETAIL_GAP;
+                let dx = l.inner.x + text_x(&lb, &l, NO_ICONS) + DETAIL_GAP;
                 let detail = |i: usize| {
                     let x = dx * s + text.measure(&lb.items[i], false, theme.fonts.size_px);
                     let y = (l.inner.y + i as i32 * l.row_h) * s;
@@ -1438,11 +1499,11 @@ mod tests {
             &classic_paint(cs, 1),
             &lb,
             &lay,
-            &[],
+            NO_ICONS,
             None,
             11,
         );
-        let tx = lay.inner.x + text_x(&lb, &lay, &[]);
+        let tx = lay.inner.x + text_x(&lb, &lay, NO_ICONS);
         let half = tx + (lay.inner.right() - 2 - tx) / 2;
         let inked = |xs: std::ops::Range<i32>| {
             xs.into_iter().any(|x| {
@@ -1451,7 +1512,7 @@ mod tests {
         };
         assert!(inked(half..lay.inner.right()), "the detail, cut short");
         assert!(!inked(0..tx), "nothing left of the label");
-        let (label, column) = label_and_column(&text, &lb, &lay, &[], 1, 11);
+        let (label, column) = label_and_column(&text, &lb, &lay, NO_ICONS, 1, 11);
         assert!(label >= 0 && column <= (lay.inner.right() - 2 - tx) / 2);
     }
 

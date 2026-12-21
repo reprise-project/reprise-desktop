@@ -201,11 +201,11 @@ struct WelcomeApp {
     /// The background list's "(None)" and picture row icons, and the icon size and scale they
     /// were loaded at.
     row_icons: Option<((i32, i32), settings::RowIcons)>,
-    thumbs: Vec<(Builtin, Canvas)>,
+    thumbs: Vec<(Builtin, Rc<Canvas>)>,
     /// Makes the listed pictures' thumbnails, once a picture row shows.
     picture_thumbs: Option<Thumbs>,
     /// The pictures' row icons made of their thumbnails, at `row_icons`' size and scale.
-    picture_icons: HashMap<PathBuf, Canvas>,
+    picture_icons: HashMap<PathBuf, Rc<Canvas>>,
     /// The background list holds `wallpaper_paths`, `row_icons` and `thumbs` as they are: a
     /// pick of a listed row leaves its rows alone.
     listed: bool,
@@ -430,7 +430,7 @@ impl WelcomeApp {
         if let Some((key, thumbs)) = landed.thumbs
             && self.thumbs_for.as_ref() == Some(&key)
         {
-            self.thumbs = thumbs;
+            self.thumbs = thumbs.into_iter().map(|(b, c)| (b, Rc::new(c))).collect();
             self.listed = false;
         }
         if let Some(m) = landed.monitor {
@@ -768,7 +768,7 @@ impl WelcomeApp {
         let mut any = t.take_thumbnailers_landed();
         for done in t.drain().into_iter().filter(|d| d.scale == scale) {
             let icon = settings::picture_icon(&done.thumb, px, scale);
-            self.picture_icons.insert(done.path, icon);
+            self.picture_icons.insert(done.path, Rc::new(icon));
             any = true;
         }
         if any {
@@ -1280,7 +1280,7 @@ mod tests {
         let forms = ctx.forms();
         app.welcome(&ctx).go(Page::Background, &ctx.text, &forms);
         let picture = Canvas::new(16, 16);
-        app.row_icons = Some(((16, 1), (None, Some(picture.clone()))));
+        app.row_icons = Some(((16, 1), (None, Some(Rc::new(picture.clone())))));
         lock(&app.late).scanned = Some(vec![PathBuf::from("/pictures/Night sky.jpg")]);
         app.woke(&ctx);
         let form = &app.welcome(&ctx).wizard.form;
@@ -1295,7 +1295,7 @@ mod tests {
             "the scanned picture is listed: {:?}",
             list.items
         );
-        assert_eq!(icons[row.unwrap()], Some(picture));
+        assert_eq!(icons[row.unwrap()], Some(Rc::new(picture)));
     }
 
     #[test]
@@ -1306,14 +1306,14 @@ mod tests {
         let ctx = test_ctx(100);
         let forms = ctx.forms();
         app.welcome(&ctx).go(Page::Background, &ctx.text, &forms);
-        app.row_icons = Some(((16, 1), (None, Some(Canvas::new(16, 16)))));
+        app.row_icons = Some(((16, 1), (None, Some(Rc::new(Canvas::new(16, 16))))));
         let night = PathBuf::from("/pictures/Night sky.jpg");
         lock(&app.late).scanned = Some(vec![night.clone()]);
         app.woke(&ctx);
         fn row<'a>(
             app: &'a mut WelcomeApp,
             ctx: &Ctx,
-        ) -> (&'a mut ListBox, &'a mut Vec<Option<Canvas>>, usize) {
+        ) -> (&'a mut ListBox, &'a mut Vec<Option<Rc<Canvas>>>, usize) {
             let w = app.welcome(ctx);
             match w
                 .wizard
@@ -1352,12 +1352,15 @@ mod tests {
         });
         app.woke(&ctx);
         let (_, icons, at) = row(&mut app, &ctx);
-        assert_eq!(icons[at], Some(settings::picture_icon(&thumb, 16, 1)));
+        assert_eq!(
+            icons[at],
+            Some(Rc::new(settings::picture_icon(&thumb, 16, 1)))
+        );
     }
 
     #[test]
     fn a_pick_of_a_listed_row_leaves_the_background_rows_alone_until_they_move() {
-        fn first_icon(w: &mut Welcome) -> &mut Option<Canvas> {
+        fn first_icon(w: &mut Welcome) -> &mut Option<Rc<Canvas>> {
             match w
                 .wizard
                 .form
@@ -1373,7 +1376,7 @@ mod tests {
         let forms = ctx.forms();
         app.welcome(&ctx).go(Page::Background, &ctx.text, &forms);
         app.follow_background(&ctx);
-        let mark = Some(Canvas::new(3, 3));
+        let mark = Some(Rc::new(Canvas::new(3, 3)));
         *first_icon(app.welcome(&ctx)) = mark.clone();
         let w = app.welcome(&ctx);
         if let Some(reprisekit::controls::form::Control::ListBox { list, .. }) = w

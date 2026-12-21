@@ -398,8 +398,8 @@ fn page_dialogs(mut c: Canvas, theme: &Theme, text: &TextRenderer, mono: &TextRe
                     )
                 },
                 icons: vec![
-                    Some(swatch16(Color::rgb(0, 128, 0))),
-                    Some(swatch16(Color::rgb(0, 0, 160))),
+                    Some(std::rc::Rc::new(swatch16(Color::rgb(0, 128, 0)))),
+                    Some(std::rc::Rc::new(swatch16(Color::rgb(0, 0, 160)))),
                     None,
                 ],
             },
