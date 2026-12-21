@@ -601,12 +601,14 @@ impl Explorer {
     /// At each listing: reads the songs below the Music folder shown when it holds subfolders and
     /// no song, so Play all plays them ([`songs_below`]); the pane and command bar follow once
     /// they land. A listing with the same subfolders as the last walk's (the folder watch relists
-    /// unasked) keeps that walk; any other drops its songs and stops it.
+    /// unasked) keeps that walk, unless [`SongsBelow::rewalk`] asked for another; any other drops
+    /// its songs and stops it.
     pub(crate) fn read_songs_below(&mut self, ctx: &mut Ctx) {
         use std::sync::atomic::Ordering::SeqCst;
         let want = self.songs_below_wanted();
         let below = &mut self.songs_below;
-        if want.is_some() && want == below.walked {
+        let rewalk = std::mem::take(&mut below.rewalk);
+        if !rewalk && want.is_some() && want == below.walked {
             return;
         }
         let generation = below.generation.fetch_add(1, SeqCst) + 1;
@@ -3203,6 +3205,16 @@ pub(crate) struct SongsBelow {
     generation: std::sync::Arc<std::sync::atomic::AtomicU64>,
     /// The last walk's first song type and songs, once it landed with any.
     found: Option<(String, Vec<PathBuf>)>,
+    /// Set by a refresh the user asked for: the next listing walks again, since a song added or
+    /// removed two folders down leaves the subfolders' modified times alone.
+    rewalk: bool,
+}
+
+impl SongsBelow {
+    /// The next [`Explorer::read_songs_below`] walks again whatever the subfolders.
+    pub(crate) fn rewalk(&mut self) {
+        self.rewalk = true;
+    }
 }
 
 /// How many songs Play all takes from below a folder.
