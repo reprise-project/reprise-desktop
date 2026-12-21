@@ -655,36 +655,41 @@ mod tests {
 
     #[test]
     fn the_document_menus_shield_another_accounts_document() {
+        use reprisekit::access::accesskit::Role;
         let ctx = ctx();
         let mut s = snap();
         s.jobs[1].owner = "bob".into();
         let mut q = Queue::new("Laser");
         q.user = "ann".into();
         q.refresh(&s);
-        let shields = |rows: &[MenuItem]| -> Vec<bool> {
-            (rows.iter())
-                .map(|r| matches!(r, MenuItem::Entry { shield: true, .. }))
+        let popup = |q: &mut Queue| -> Vec<bool> {
+            let mut tree = Tree::window("queue", CLIENT);
+            q.popup.as_ref().expect("a menu").access(&mut tree, ROOT);
+            assert_eq!(q.key(&key(keysym::ESCAPE), &s, &ctx), Outcome::Redraw);
+            (tree.nodes())
+                .filter(|(_, n)| n.role() == Role::MenuItem)
+                .map(|(_, n)| n.description() == Some("Needs an administrator's password"))
                 .collect()
         };
         let menus = |q: &mut Queue, i: usize| {
             let (x, y) = row_point(q, &ctx, i);
-            q.press(one(x, y), BTN_LEFT, &s, &ctx);
-            let context: Vec<MenuItem> = (q.rows_of(q.selected_job()).into_iter())
-                .map(|(row, _)| row)
+            q.press(one(x, y), BTN_RIGHT, &s, &ctx);
+            let pointer = popup(q);
+            q.key(&key(keysym::MENU), &s, &ctx);
+            let keyboard = popup(q);
+            let bar = (q.bar.menus[DOCUMENT_MENU].items().iter())
+                .map(|r| matches!(r, MenuItem::Entry { shield: true, .. }))
                 .collect();
-            [
-                shields(q.bar.menus[DOCUMENT_MENU].items()),
-                shields(&context),
-            ]
+            [bar, pointer, keyboard]
         };
-        assert_eq!(menus(&mut q, 1), [[false; 4]; 2], "no shield until asked");
+        assert_eq!(menus(&mut q, 1), [[false; 4]; 3], "no shield until asked");
         let asks = cups::Prompts {
             any: true,
             ..Default::default()
         };
         q.shield(asks, &s);
-        assert_eq!(menus(&mut q, 1), [[true; 4]; 2], "bob's");
-        assert_eq!(menus(&mut q, 0), [[false; 4]; 2], "the account's own");
+        assert_eq!(menus(&mut q, 1), [[true; 4]; 3], "bob's");
+        assert_eq!(menus(&mut q, 0), [[false; 4]; 3], "the account's own");
     }
 
     #[test]

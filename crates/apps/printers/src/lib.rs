@@ -704,8 +704,8 @@ impl PrintersApp {
         self.renaming.insert(new);
     }
 
-    /// The folder's tasks, commands and menus, each queue's Printer menu, the wizard's Finish and
-    /// Search Again and every sheet's Apply wear the administrator shield where `on` says they ask.
+    /// The folder's tasks, commands and menus, each queue's menus, the wizard's Finish and Search
+    /// Again and every sheet's Apply wear the administrator shield where `on` says they ask.
     fn shield(&mut self, on: cups::Prompts) {
         self.admin_prompts = on;
         self.folder.shield(on, &self.snapshot);

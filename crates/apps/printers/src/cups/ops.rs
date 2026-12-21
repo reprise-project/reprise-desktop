@@ -93,7 +93,8 @@ pub fn may_change(c: &Client) -> Result<()> {
 /// Which changes go through a password prompt for this account.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Prompts {
-    /// Adding, deleting, pausing, resuming and renaming a printer and a Properties sheet's changes.
+    /// Adding, deleting, pausing, resuming and renaming a printer, a Properties sheet's changes and
+    /// changing another account's document ([`Prompts::for_job`]).
     pub any: bool,
     /// The server's default printer: pkexec does not set it, so the account sets its own instead.
     pub set_default: bool,
