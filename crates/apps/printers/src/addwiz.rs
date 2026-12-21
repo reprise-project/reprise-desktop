@@ -310,6 +310,9 @@ impl AddWizard {
 
     fn status(&self) -> String {
         let (n, network_only) = (self.devices.len(), self.local_pending());
+        if network_only && self.shield && self.network == Network::Off {
+            return tr!("wizard-search-asks");
+        }
         let searching = match &self.local {
             None => true,
             Some(Err(e)) if !network_only => return e.text(),
@@ -320,7 +323,7 @@ impl AddWizard {
             0 => tr!("wizard-none-found"),
             n => tr!("wizard-found", count = n),
         };
-        if network_only {
+        if network_only && self.network != Network::Off {
             tr!("wizard-found-network", found = found)
         } else {
             tr!("wizard-found-local", found = found)
@@ -634,7 +637,8 @@ impl AddWizard {
     }
 
     /// Rebuild the found list, keeping the pick. With no avahi-daemon an account cupsd refused
-    /// gets the search with the password prompt right away.
+    /// gets the search through the helper right away, unless that asks for a password: then
+    /// only the shielded Search Again asks.
     fn found_changed(&mut self) -> Outcome {
         let network = match &self.network {
             Network::Found(d) => d.as_slice(),
@@ -654,7 +658,7 @@ impl AddWizard {
             None => None,
         };
         self.devices = found;
-        let fallback = self.local_pending() && self.network == Network::Off;
+        let fallback = self.local_pending() && self.network == Network::Off && !self.shield;
         if fallback {
             self.local = None;
         }
@@ -1478,6 +1482,31 @@ mod tests {
         assert_eq!(w.page.form.focus(), w.page.form.index_of(wizard::CANCEL));
         let enter = w.page.form.key(form::Key::Enter);
         assert_eq!(w.event(enter, &s), Outcome::Close, "Enter presses Cancel");
+    }
+
+    #[test]
+    fn without_avahi_a_shielded_wizard_asks_for_the_password_only_from_search_again() {
+        let s = snap();
+        for devices_first in [true, false] {
+            let mut w = AddWizard::new(&s, None);
+            w.shield_admin(true);
+            let outcomes = if devices_first {
+                [w.devices_in(Err(cups::Error::Denied)), w.network_in(None)]
+            } else {
+                [w.network_in(None), w.devices_in(Err(cups::Error::Denied))]
+            };
+            assert_eq!(
+                outcomes,
+                [Outcome::Redraw, Outcome::Redraw],
+                "no search on open"
+            );
+            assert_eq!(status(&w), "Press Search Again to look for printers.");
+            assert!(w.page.form.item(AGAIN).expect("Search Again").shield);
+            assert_eq!(
+                w.event(form::Event::Pressed(AGAIN), &s),
+                Outcome::Search { prompt: true }
+            );
+        }
     }
 
     #[test]

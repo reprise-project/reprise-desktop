@@ -129,6 +129,7 @@ props-settings-unreadable = The settings could not be read. { $why }
 ## Add Printer wizard
 wizard-searching = Searching for printers...
 wizard-none-found = No printers were found
+wizard-search-asks = Press Search Again to look for printers.
 wizard-found =
     { $count ->
         [one] 1 printer was found
