@@ -652,6 +652,7 @@ impl State {
         win.last_ask = Some((size, area));
         win.x11_kept = None;
         win.x11_unkept = None;
+        win.fit_on_hints = false;
         if win.x11().is_some() {
             self.configure_x11(w, size.0, size.1);
             return false;
@@ -946,6 +947,7 @@ impl State {
             win.x11_kept = None;
         }
         win.x11_unkept = None;
+        win.fit_on_hints = false;
         let Some(mut old) = win.way.take() else {
             return;
         };

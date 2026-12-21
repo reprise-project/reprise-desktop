@@ -1285,7 +1285,10 @@ impl XwmHandler for State {
             // follows.
             WmWindowProperty::NormalHints => {
                 if self.win(w).is_some_and(|w| w.mapped) {
-                    self.redraw_changed(|s| s.relayout(w));
+                    self.redraw_changed(|s| {
+                        s.relayout(w);
+                        s.fit_hinted(w);
+                    });
                 }
             }
             WmWindowProperty::Hints => self.x11_urgency(w, urgent(&window)),

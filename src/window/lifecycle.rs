@@ -120,6 +120,7 @@ impl State {
             ask_open: false,
             x11_kept: None,
             x11_unkept: None,
+            fit_on_hints: false,
             asked_maximized: false,
             carried: None,
             snapped: None,
@@ -435,12 +436,28 @@ impl State {
             return;
         };
         let m = self.config.theme.metrics.clone();
+        // An X11 window placing itself on an output, unless a rule places it, opens in that
+        // output's work area.
+        let own = (position.is_none() && last.is_none())
+            .then_some(x11_at)
+            .flatten()
+            .and_then(|at| {
+                let c = self.win(w)?.geom.client;
+                self.work_area_under(w, Rect::new(at.x - c.x, at.y - c.y, total.0, total.1))
+            });
+        let area = own.unwrap_or(area);
         // A first frame past the work area that no rule sized or maximizes is asked to fit the
-        // area, and placed at the size it is asked for.
+        // area, and placed at the size it is asked for. An X11 window with no size hints yet is
+        // fitted once they come, as its minimum may come with them.
         let sized = want.as_ref().is_some_and(|x| x.size.is_some()) || rescaled.is_some();
-        let cut = (last.is_none() && !sized && !self.maps_filling(w, want.as_ref()))
+        let fits = last.is_none() && !sized && !self.maps_filling(w, want.as_ref());
+        let hinted = (self.win(w).and_then(Window::x11)).is_none_or(|x| x.size_hints().is_some());
+        let cut = (fits && hinted)
             .then(|| self.first_fit(w, total, area))
             .flatten();
+        if let Some(win) = self.win_mut(w) {
+            win.fit_on_hints = fits && !hinted;
+        }
         let total = cut.map_or(total, |(_, frame)| frame);
         // The wanted frame size, so a window that maps maximized keeps it to restore to.
         let mut size = None;
@@ -543,7 +560,8 @@ impl State {
             }
         };
         // An X11 client that placed itself away from the origin keeps that place unless a rule
-        // places it, or lock mode finds it off the Remote outputs.
+        // places it, or lock mode finds it off the Remote outputs. Asked to fit the work area,
+        // it is held inside it.
         if position.is_none()
             && remap.is_none()
             && let Some(at) = x11_at
@@ -557,7 +575,10 @@ impl State {
             );
             let frame = self.caption_clear(frame);
             if !crate::console::remote_side(self) || self.centre_on_an_output(frame) {
-                (x, y) = (frame.x, frame.y);
+                (x, y) = match cut {
+                    Some(_) => keep_inside((frame.x, frame.y), total, area),
+                    None => (frame.x, frame.y),
+                };
             }
         }
         if let Some(at) = self.carried_frame_at(w, self.drag_point()) {
@@ -941,19 +962,17 @@ impl State {
         self.redraw_taskbars();
     }
 
-    /// The client size xdg toplevel `w`, mapping with frame `total` larger than `area` (the
+    /// The client size window `w`, mapping with frame `total` larger than `area` (for xdg, the
     /// configure bounds it may pass over), is asked down to within its limits, and the frame it
     /// is placed at: the ask's, held to the minimum the client declared. None when it fits, is
-    /// maximized, full screen, fixed or X11 (which keeps the size and hints it set itself), or
-    /// its limits keep its size.
+    /// maximized, full screen or fixed, or its limits keep its size.
     fn first_fit(
         &self,
         w: WindowId,
         total: (i32, i32),
         area: Rect,
     ) -> Option<((i32, i32), (i32, i32))> {
-        let win = (self.win(w))
-            .filter(|x| x.xdg().is_some() && !x.maximized && !x.fullscreen && x.is_resizable())?;
+        let win = (self.win(w)).filter(|x| !x.maximized && !x.fullscreen && x.is_resizable())?;
         let fit = fit_size(total, area);
         if fit == total {
             return None;
@@ -969,6 +988,44 @@ impl State {
             total.1 - win.client_h + held.1,
         );
         (client != (win.client_w, win.client_h)).then_some((client, frame))
+    }
+
+    /// The work area, less `w`'s own shadow, of the output under the centre of frame `r`; None
+    /// when the centre is on no output.
+    fn work_area_under(&self, w: WindowId, r: Rect) -> Option<Rect> {
+        if !self.centre_on_an_output(r) {
+            return None;
+        }
+        let under = self.output_at(f64::from(r.x + r.width / 2), f64::from(r.y + r.height / 2));
+        let area = self.usable_area(under.as_ref());
+        Some(self.win(w).map_or(area, |x| x.with_shadow(area)))
+    }
+
+    /// Ask X11 window `w`, which mapped past its work area before its program set its size
+    /// hints, to fit the work area under it now that they came, as [`State::first_fit`] does at
+    /// map, and hold it inside the area. A snapped window, or one the user is moving, is left.
+    pub(crate) fn fit_hinted(&mut self, w: WindowId) {
+        let Some(win) = self.win_mut(w) else {
+            return;
+        };
+        if !std::mem::take(&mut win.fit_on_hints) || win.snapped.is_some() {
+            return;
+        }
+        let r = win.frame_rect();
+        if self.interaction.acts_on(w) {
+            return;
+        }
+        let Some(area) = self.work_area_under(w, r) else {
+            return;
+        };
+        let Some(((cw, ch), frame)) = self.first_fit(w, (r.width, r.height), area) else {
+            return;
+        };
+        let (x, y) = keep_inside((r.x, r.y), frame, area);
+        if (x, y) != (r.x, r.y) {
+            self.move_to(w, x, y);
+        }
+        self.request_size(w, cw, ch);
     }
 
     /// Whether `w` maps maximized or full screen: `want`'s state, else the client's pre-map ask.

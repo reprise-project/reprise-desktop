@@ -315,6 +315,10 @@ pub struct Window {
     /// commit against: the kept size was no size of its own. Taken by its next placement or
     /// `State::cut_kept`; a size Reprise asks or the end of a move or size clears it.
     pub x11_unkept: Option<(Rect, (i32, i32))>,
+    /// An X11 window mapped before its program set its size hints: `State::fit_hinted` fits it
+    /// once they come, unless it is snapped then. A size Reprise asks or the end of a move or size
+    /// clears it.
+    pub fit_on_hints: bool,
     /// Its client asked to open maximized before it mapped; the pending state also holds a plan's.
     pub asked_maximized: bool,
     /// Where its last carry to another output took it from ([`place::Carried`]).
