@@ -46,24 +46,37 @@ fn default_dir() -> PathBuf {
 
 impl Paint {
     fn dialog_at(&mut self, fields: Fields) -> FileDlg {
-        let u = self.forms.text;
         let start = (self.path.as_deref()).and_then(reprisefs::archivecopy::dialog_folder);
-        (self.host).open_at(start.as_deref(), default_dir, fields, u)
+        self.dialog_in(start.as_deref(), fields)
+    }
+
+    fn dialog_in(&mut self, start: Option<&Path>, fields: Fields) -> FileDlg {
+        let u = self.forms.text;
+        (self.host).open_at(start, default_dir, fields, u)
     }
 
     pub(crate) fn open_dialog_files(&mut self) {
-        self.open = Some(self.picture_dialog(tr!("title-open")));
+        let fields = self.picture_fields(tr!("title-open"));
+        self.open = Some(self.dialog_at(fields));
+        self.paste_from = false;
+    }
+
+    /// File > Open's dialog, in `dir`.
+    pub(crate) fn open_dialog_in(&mut self, dir: &Path) {
+        let fields = self.picture_fields(tr!("title-open"));
+        self.open = Some(self.dialog_in(Some(dir), fields));
         self.paste_from = false;
     }
 
     /// Edit > Paste From: Open's dialog, whose pick floats on the picture as a paste does.
     pub(crate) fn paste_from_dialog(&mut self) {
-        self.open = Some(self.picture_dialog(tr!("title-paste-from")));
+        let fields = self.picture_fields(tr!("title-paste-from"));
+        self.open = Some(self.dialog_at(fields));
         self.paste_from = true;
     }
 
-    fn picture_dialog(&mut self, title: String) -> FileDlg {
-        self.dialog_at(Fields {
+    fn picture_fields(&self, title: String) -> Fields {
+        Fields {
             title,
             accept_label: tr!("open-button"),
             mode: DlgMode::Open,
@@ -75,7 +88,7 @@ impl Paint {
                 saveas::filter(&Still::Bmp),
                 tr!("filter-all"),
             ],
-        })
+        }
     }
 
     pub(crate) fn saveas_dialog(&mut self) {

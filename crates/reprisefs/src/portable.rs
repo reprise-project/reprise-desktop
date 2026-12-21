@@ -108,8 +108,21 @@ pub fn with_mounts(devices: &[Device], shares: &[Share]) -> Vec<Device> {
 
 /// Mounts the device at `uri` and gives its FUSE folder. Runs `gio` and waits on it.
 pub fn mount(uri: &str) -> Result<PathBuf, Problem> {
-    netshare::run_gio(&["mount", "--", uri], MOUNT_WAIT)?;
-    netshare::local_path(uri).ok_or(Problem::NoFolder)
+    let ran = netshare::run_gio(&["mount", "--", uri], MOUNT_WAIT).map(|_| ());
+    mounted(ran, || netshare::local_path(uri))
+}
+
+/// The folder `folder` reads after a `gio mount` that ended with `ran`. gio refuses a device
+/// already mounted in the session's language, so a failure whose folder is there counts as mounted.
+fn mounted(
+    ran: Result<(), Problem>,
+    folder: impl FnOnce() -> Option<PathBuf>,
+) -> Result<PathBuf, Problem> {
+    match ran {
+        Ok(()) => folder().ok_or(Problem::NoFolder),
+        Err(Problem::Other(why)) => folder().filter(|p| p.is_dir()).ok_or(Problem::Other(why)),
+        Err(e) => Err(e),
+    }
 }
 
 /// `(id, name, gicon, symbolic_gicon, uuid, activation_uri, can_mount, should_automount,
@@ -243,6 +256,15 @@ async fn run(mut post: impl FnMut(Vec<Device>)) {
     }
 }
 
+/// The cameras plugged in now, as gvfs-gphoto2 lists them; none without a session bus or the
+/// monitor. Waits on the bus.
+pub fn cameras() -> Vec<Device> {
+    let Ok(conn) = reprisebus::session() else {
+        return Vec::new();
+    };
+    zbus::block_on(read(&conn, MONITORS[1])).unwrap_or_default()
+}
+
 /// The devices monitor `name` lists; None when it does not answer (restarting, or not
 /// installed), so a monitor's last list stands and its devices do not read as plugged in again.
 async fn read(conn: &zbus::Connection, name: &str) -> Option<Vec<Device>> {
@@ -264,6 +286,22 @@ async fn read(conn: &zbus::Connection, name: &str) -> Option<Vec<Device>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_device_already_mounted_opens_its_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let at = || Some(dir.path().to_path_buf());
+        let refused = || Err(Problem::Other("Location is already mounted".into()));
+        assert_eq!(mounted(refused(), at), Ok(dir.path().to_path_buf()));
+        assert_eq!(mounted(Ok(()), at), Ok(dir.path().to_path_buf()));
+        let gone = || Some(dir.path().join("gone"));
+        assert_eq!(
+            mounted(refused(), gone),
+            Err(Problem::Other("Location is already mounted".into()))
+        );
+        assert_eq!(mounted(Ok(()), || None), Err(Problem::NoFolder));
+        assert_eq!(mounted(Err(Problem::NoGio), at), Err(Problem::NoGio));
+    }
 
     fn volume(name: &str, icon: &str, uri: &str, sort: &str) -> Volume {
         (
