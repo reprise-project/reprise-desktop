@@ -489,6 +489,14 @@ fn helper_dismissed(input: &[u8], _: &Withdraw) -> io::Result<Output> {
     Ok(exited(126, ""))
 }
 
+fn helper_refused(input: &[u8], _: &Withdraw) -> io::Result<Output> {
+    record(input);
+    Ok(exited(
+        127,
+        "Error executing command as another user: Not authorized\n",
+    ))
+}
+
 fn sent_interfaces() -> Vec<Option<Interface>> {
     SENT.with(|s| s.borrow().clone())
         .iter()
@@ -571,7 +579,7 @@ fn ok_during_a_save_closes_once_the_edits_after_it_are_saved() {
 
 #[test]
 fn ok_during_a_failed_save_keeps_the_sheet_open_with_why() {
-    let mut a = saving_app("ok-fails", helper_dismissed);
+    let mut a = saving_app("ok-fails", helper_refused);
     let mut ctx = crate::tests::test_ctx();
     apply_glass(&mut a);
     a.sheet_event(propsheet::Event::Ok);
@@ -581,6 +589,23 @@ fn ok_during_a_failed_save_keeps_the_sheet_open_with_why() {
     assert_eq!(text.as_deref(), Some("The change was not authorized."));
     assert!(a.dirty(), "the change stays to apply");
     assert!(!a.wake().quit, "the close it waited on is spent");
+}
+
+#[test]
+fn a_dismissed_prompt_tells_nothing_and_keeps_the_change_to_apply() {
+    for ok in [false, true] {
+        let mut a = saving_app("dismissed", helper_dismissed);
+        let mut ctx = crate::tests::test_ctx();
+        apply_glass(&mut a);
+        if ok {
+            a.sheet_event(propsheet::Event::Ok);
+            assert!(!settle(&mut a, &mut ctx).quit);
+        }
+        assert!(!a.wake().quit, "ok {ok}: the sheet stays open");
+        assert!(!a.error.is_shown(), "ok {ok}: no box");
+        assert_eq!(combo_text(login(&a), "login_interface"), "Reprise Glass");
+        assert!(a.dirty() && lit(login(&a), propsheet::APPLY), "ok {ok}");
+    }
 }
 
 #[test]
@@ -707,7 +732,7 @@ fn each_helper_exit_tells_its_own_message() {
     let told = |code: i32, stderr: &'static str| {
         exits(code, stderr).map_err(|e| match e {
             Unsaved::Failed(why) => why,
-            Unsaved::Changed => panic!("exit {code} is no changed file"),
+            e => panic!("exit {code} is no {e:?}"),
         })
     };
     assert_eq!(told(0, ""), Ok(()));
@@ -734,11 +759,11 @@ fn each_helper_exit_tells_its_own_message() {
             .into())
     );
     assert_eq!(
-        told(
+        exits(
             126,
             "Error executing command as another user: Request dismissed\n"
         ),
-        Err("The change was not authorized.".into()),
+        Err(Unsaved::Dismissed),
         "the prompt dismissed"
     );
     assert_eq!(

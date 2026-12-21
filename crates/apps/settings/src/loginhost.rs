@@ -95,10 +95,12 @@ impl Login {
     }
 }
 
-/// How a save ended; each but `Failed` carries the file as it reads after.
+/// How a save ended; each but `Failed` and `Dismissed` carries the file as it reads after.
 enum Ended {
     Saved(Read),
     Failed(String),
+    /// The password prompt was dismissed: nothing was saved and nothing is told.
+    Dismissed,
     /// The file no longer read as the page loaded it, so nothing was saved.
     Changed(Read),
 }
@@ -163,6 +165,8 @@ fn changed() -> String {
 pub(crate) enum Unsaved {
     /// The file is no longer the one tagged `tag`.
     Changed,
+    /// The password prompt was dismissed.
+    Dismissed,
     /// The message to show.
     Failed(String),
 }
@@ -188,7 +192,7 @@ pub(crate) fn apply(
         Some(0) => return Ok(()),
         Some(3) => return Err(Unsaved::Changed),
         Some(2) => with_why(&tr!("loginhost-the-login-manager-refused-the-settings")),
-        Some(126) => not_authorized(),
+        Some(126) => return Err(Unsaved::Dismissed),
         Some(127) if why.contains("Not authorized") => not_authorized(),
         Some(127) => with_why(&not_authorized()),
         _ => with_why(&not_saved()),
@@ -618,6 +622,7 @@ impl SettingsApp {
                     match apply(&cfg, picture.as_deref(), &tag, &|input| run(input, &w)) {
                         Ok(()) => Ended::Saved(read(&path)),
                         Err(Unsaved::Changed) => Ended::Changed(read(&path)),
+                        Err(Unsaved::Dismissed) => Ended::Dismissed,
                         Err(Unsaved::Failed(why)) => Ended::Failed(why),
                     }
                 }
@@ -679,6 +684,7 @@ impl SettingsApp {
                 (true, None)
             }
             Ended::Failed(why) => (false, Some(why)),
+            Ended::Dismissed => (false, None),
             Ended::Changed(now) => {
                 let why = now.as_ref().err().cloned().unwrap_or(changed());
                 self.login_reread(now, true);
