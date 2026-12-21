@@ -579,6 +579,7 @@ impl Explorer {
                     self.keep_folder_sort();
                 }
                 self.resort();
+                self.read_song_cells(ctx);
                 Reply::redraw()
             }
             Command::ShowInGroups => {

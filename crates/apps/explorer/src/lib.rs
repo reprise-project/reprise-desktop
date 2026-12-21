@@ -1801,10 +1801,13 @@ impl Explorer {
 
     /// The column each of Arrange Icons By's rows sorts, wherever a drag has moved it, None for
     /// a folder's (or its search's) hidden column; empty for another listing without each row's
-    /// column.
+    /// column. A Music folder's rows end in its [`settings::SONG_FIELDS`].
     fn sort_cols(&self) -> Vec<Option<usize>> {
         let rows = match self.place == Place::RecycleBin {
             true => shellview::bin_fields(),
+            false if self.settings.music => {
+                [shellview::details_fields(), settings::SONG_FIELDS.into()].concat()
+            }
             false => shellview::details_fields(),
         };
         let at = |f: &shellview::Field| self.sv.fields.iter().position(|g| g == f);
@@ -1822,6 +1825,7 @@ impl Explorer {
             mode: self.sv.mode,
             sort: (self.sv.sort).unwrap_or_else(|| self.settings.folder_sort()),
             sort_cols: self.sort_cols(),
+            songs: self.place != Place::RecycleBin && self.settings.music,
             groups: match self.listed_groups {
                 true => (true, false),
                 false => (self.shows_groups(), true),
