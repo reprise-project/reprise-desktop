@@ -4323,6 +4323,30 @@ fn start_and_restart_run_at_once_and_stop_asks_first() {
 }
 
 #[test]
+fn stop_wears_the_shield_for_a_standard_account_on_a_system_service_only() {
+    let mut ctx = ctx();
+    let mut t = services_mgr(&mut ctx);
+    let mut rows = service_rows();
+    for r in &mut rows {
+        r.status = services::Status::Running;
+    }
+    list_services(&mut t, &mut ctx, rows, true);
+    for (row, admin, want) in [
+        (1, false, [true, false, false]),
+        (1, true, [false; 3]),
+        (0, false, [false; 3]),
+    ] {
+        t.admin = admin;
+        click_row(&mut t, &mut ctx, row);
+        let manager = t.selected_service().unwrap().manager;
+        t.form_event(form::Event::Pressed(pages::STOP), &mut ctx);
+        let (b, _) = t.asks.up().expect("Stop asks first");
+        assert_eq!(b.fields.shield, want, "{manager:?}, admin: {admin}");
+        t.asks.close();
+    }
+}
+
+#[test]
 fn a_system_service_takes_no_job_polkit_refuses() {
     let mut ctx = ctx();
     let mut t = services_mgr(&mut ctx);

@@ -426,6 +426,8 @@ impl TaskMgr {
             self.run_service_job(job, ctx);
             return Reply::redraw();
         }
+        // Offered only where polkit does not refuse, so a Standard account is asked.
+        let asks_admin = job.manager == Manager::System && !self.admin;
         let b = MsgBox::new(
             tr!("warning-title"),
             Fields {
@@ -436,7 +438,7 @@ impl TaskMgr {
                 min_text_h: None,
                 min_w: 0,
                 max_w: repriseapp::dialog_max_w(),
-                shield: [false; 3],
+                shield: [asks_admin, false, false],
             },
         )
         .sounding(repriseapp::sound::Event::Warning);
