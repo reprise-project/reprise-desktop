@@ -179,6 +179,11 @@ struct ConsoleIdle {
 }
 
 impl IdleState {
+    /// Whether the last input came `d` ago or longer.
+    pub fn quiet_for(&self, d: Duration) -> bool {
+        self.since_activity.elapsed() >= d
+    }
+
     pub fn new(
         dh: &DisplayHandle,
         handle: smithay::reexports::calloop::LoopHandle<'static, State>,
@@ -408,6 +413,7 @@ fn restart(state: &mut State) {
     if changed || !state.idle.deadline_current {
         arm(state);
     }
+    state.ping_focused();
     crate::wake::activity(state, dark && !crate::saverview::running(state));
     let idle = state.idle.steps.is_idle();
     crate::power::hint(state, crate::power::Hint::Idle(idle));

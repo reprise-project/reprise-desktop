@@ -38,6 +38,10 @@ pub const PING_TIMEOUT: Duration = Duration::from_secs(5);
 /// without input.
 pub const FOCUSED_EVERY: Duration = Duration::from_secs(5);
 
+/// How long after the last input the focused window's pings stop: a hang then shows once someone
+/// is back.
+const FOCUSED_FOR: Duration = Duration::from_secs(30);
+
 /// How often programs with a window are checked for [`dying`] while a kill is suspected (a
 /// thread left, a ping timed out, End Now), for one whose kill nothing else reports.
 const DYING_EVERY: Duration = Duration::from_secs(2);
@@ -439,15 +443,17 @@ impl State {
     }
 
     /// A window took the focus, or input or an unlock showed it again: ping the focused window
-    /// every `FOCUSED_EVERY` until none has it or nobody can see it ([`State::unseen`]).
+    /// every `FOCUSED_EVERY` until none has it, nobody can see it ([`State::unseen`]) or no input
+    /// came for `FOCUSED_FOR`.
     pub fn ping_focused(&mut self) {
-        if self.hang.focused.is_some() {
+        if self.hang.focused.is_some() || self.focused.is_none() {
             return;
         }
         let timer =
             self.handle
                 .insert_source(Timer::from_duration(FOCUSED_EVERY), |_, _, state| {
-                    let Some(w) = state.focused.filter(|&w| !state.unseen(w)) else {
+                    let watched = !state.idle.quiet_for(FOCUSED_FOR);
+                    let Some(w) = state.focused.filter(|&w| watched && !state.unseen(w)) else {
                         state.hang.focused = None;
                         return TimeoutAction::Drop;
                     };
@@ -1834,6 +1840,34 @@ mod tests {
         h.state.lock.seat_away = false;
         h.state.ping_focused();
         assert!(h.state.hang.focused.is_some(), "and starts again on return");
+    }
+
+    #[test]
+    fn the_focused_windows_pings_stop_with_no_input_and_go_on_at_the_next() {
+        let (mut h, mut c, w) = hung_notes();
+        h.state.focus_window(w);
+        let round = FOCUSED_EVERY.as_millis() as u64 + 200;
+        h.run_for(round);
+        let target = h.state.ping_target(w).expect("ping target");
+        assert!(h.state.hang.pings.contains_key(&target), "someone is there");
+        h.roundtrip(&mut c);
+        crate::idle::idle_for(&mut h.state, FOCUSED_FOR);
+        h.run_for(round);
+        assert!(h.state.hang.pings.is_empty(), "no ping with nobody there");
+        assert!(h.state.hang.focused.is_none(), "and no timer");
+        assert!(!marked(&h, w));
+        h.state.watch_responding(true);
+        h.dispatch();
+        assert!(
+            h.state.hang.pings.contains_key(&target),
+            "a Task Manager still learns which windows answer"
+        );
+        h.state.watch_responding(false);
+        h.roundtrip(&mut c);
+
+        crate::idle::notify_activity(&mut h.state);
+        h.run_for(round + PING_TIMEOUT.as_millis() as u64);
+        assert!(marked(&h, w), "hung as the user is back: marked");
     }
 
     #[test]
