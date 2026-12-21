@@ -160,6 +160,9 @@ pub struct Window {
     pub skipped: model::Skipped,
     /// What this account installs: other rows are greyed and unchecked.
     pub rights: model::Rights,
+    /// The keys of the rows Install brings along with the updates picked: checking one alone
+    /// leaves Install greyed.
+    pub brought: BTreeSet<String>,
     cut: Cut,
     /// The columns' widths in the full list, from [`full_widths`].
     full: [i32; 3],
@@ -209,6 +212,7 @@ impl Window {
             },
             rows: Vec::new(),
             unchecked: BTreeSet::new(),
+            brought: BTreeSet::new(),
             list_focus: true,
             act: Outcome::None,
             restart_beside: false,
@@ -464,7 +468,9 @@ impl Window {
             phase,
             Phase::Installed(Restart::System) | Phase::RestartDue(_)
         );
-        let install = !busy && !held && picked > 0;
+        let installs =
+            (self.rows.iter()).any(|u| self.wanted(u) && !self.brought.contains(&u.key()));
+        let install = !busy && !held && installs;
         let (label, act, enabled) = if restart && !install {
             (tr!("restart-now"), Outcome::Restart, true)
         } else {
@@ -805,6 +811,20 @@ mod tests {
             .collect()
         });
         assert!(over.is_empty(), "{}", over.join("\n"));
+    }
+
+    #[test]
+    fn a_brought_row_checked_alone_leaves_install_greyed() {
+        let env = Env::new();
+        let cm = env.theme.look.controls_at_100();
+        let mut w = Window::new(None);
+        let ups = [update("bash"), update("zlib")];
+        w.brought = BTreeSet::from([ups[1].key()]);
+        env.sync(&mut w, &Phase::Ready, &ups);
+        assert!(enabled(&w, "act"));
+        w.list_key(&form::Key::Space, &cm);
+        env.sync(&mut w, &Phase::Ready, &ups);
+        assert!(!enabled(&w, "act"), "only the brought row is checked");
     }
 
     #[test]
