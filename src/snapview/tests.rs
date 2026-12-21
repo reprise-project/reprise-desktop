@@ -701,10 +701,11 @@ fn a_size_takes_its_window_off_its_zone_only_by_a_side_no_member_followed() {
     let mut s = Snapping::default();
     s.new_group(a, "DP-1", &halves(), Splits::new(&halves(), WORK), 0);
     s.join_group(a, b, 1);
-    let size = |s: &mut Snapping, edges: Edges, last: Rect, followed: bool| {
-        s.resize = Some((a, left, edges));
+    // `follows`: None while b is hidden, else whether b, shown, follows the right side.
+    let size = |s: &mut Snapping, w: WindowId, edges: Edges, last: Rect, follows: Option<bool>| {
+        s.resize = Some((w, left, edges));
         s.last = Some(last);
-        s.partners = (followed.then_some(Partner {
+        s.partners = (follows.is_some_and(|f| f).then_some(Partner {
             window: b,
             side: Edges::RIGHT,
             edge: Edges::LEFT,
@@ -712,10 +713,13 @@ fn a_size_takes_its_window_off_its_zone_only_by_a_side_no_member_followed() {
         }))
         .into_iter()
         .collect();
+        s.open = (follows.is_none().then_some((Edges::RIGHT, 1760)))
+            .into_iter()
+            .collect();
         s.end_resize()
     };
     let wider = Rect::new(0, 0, 1040, 1032);
-    let (followers, end) = size(&mut s, Edges::RIGHT, wider, true);
+    let (followers, end) = size(&mut s, a, Edges::RIGHT, wider, Some(true));
     assert_eq!(followers, vec![b]);
     let end = end.expect("the size moved its window");
     assert_eq!(end.moves, vec![(true, 960, 1040)]);
@@ -724,20 +728,35 @@ fn a_size_takes_its_window_off_its_zone_only_by_a_side_no_member_followed() {
         "the shared side moved: both stay in their zones"
     );
     assert_eq!(
-        (s.resize, s.last, s.partners.len()),
-        (None, None, 0),
+        (s.resize, s.last, s.partners.len(), s.open.len()),
+        (None, None, 0, 0),
         "nothing of the size is left"
     );
     let shorter = Rect::new(0, 100, 1040, 932);
-    let end = size(&mut s, Edges::RIGHT | Edges::TOP, shorter, true).1;
-    assert!(end.expect("moved").off_zone, "the top side had no follower");
-    let end = size(&mut s, Edges::RIGHT, wider, false).1;
+    let end = size(&mut s, a, Edges::RIGHT | Edges::TOP, shorter, Some(true)).1;
+    let end = end.expect("moved");
+    assert!(end.off_zone, "the top side had no follower");
+    assert_eq!(
+        end.moves,
+        vec![(true, 960, 1040)],
+        "only the followed split"
+    );
+    let end = size(&mut s, a, Edges::RIGHT, wider, Some(false)).1;
+    assert!(end.expect("moved").off_zone, "b beside it did not follow");
+    let end = size(&mut s, a, Edges::RIGHT, wider, None).1;
+    let end = end.expect("moved");
+    assert!(!end.off_zone, "the side faces only b's zone, b hidden");
+    assert_eq!(end.moves, vec![(true, 960, 1040)], "its split moved");
+    let end = size(&mut s, a, Edges::RIGHT, left, None).1;
+    let end = end.expect("sized");
+    assert!(!end.off_zone, "a size that moved nothing");
+    assert_eq!(end.moves, Vec::new());
+    let c = WindowId::next();
+    let end = size(&mut s, c, Edges::RIGHT, wider, Some(false)).1;
     assert!(
         end.expect("moved").off_zone,
         "an ungrouped window's side moved"
     );
-    let end = size(&mut s, Edges::RIGHT, left, false).1;
-    assert!(!end.expect("sized").off_zone, "a size that moved nothing");
     s.resize = None;
     assert_eq!(s.end_resize(), (Vec::new(), None), "no side picked yet");
 }
@@ -1134,6 +1153,162 @@ fn a_keyboard_size_of_a_snapped_windows_outer_edge_takes_it_out_of_its_group() {
         h.state.wm.snap.group_of(t.id).is_none(),
         "out of its group, as a pointer size of that edge"
     );
+}
+
+#[test]
+fn a_lone_snapped_window_sized_from_its_inner_edge_stays_snapped() {
+    const KEY_ENTER: u32 = 28;
+    let mut h = crate::harness::Harness::new();
+    h.output("TEST-1", 1024, 768);
+    let mut c = h.connect();
+    let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+    let before = h.state.win(t.id).expect("window").frame_rect();
+    super_arrow(&mut h, &mut c, KEY_LEFT);
+    let half = h.state.win(t.id).expect("window").frame_rect();
+    h.state.begin_key_size(t.id);
+    for key in [KEY_RIGHT, KEY_LEFT, KEY_ENTER] {
+        h.key(key, true);
+        h.key(key, false);
+        h.roundtrip(&mut c);
+    }
+    let w = h.state.win(t.id).expect("window");
+    let r = w.frame_rect();
+    assert!(r.width < half.width, "the right edge moved in");
+    assert_eq!((r.x, r.y, r.height), (half.x, half.y, half.height));
+    assert!(w.snapped.is_some(), "still snapped");
+    let work = h.state.usable_area(None);
+    assert_eq!(
+        h.state.wm.snap.member_rect(t.id, work),
+        Some(r),
+        "its zone took the moved split"
+    );
+    super_arrow(&mut h, &mut c, KEY_DOWN);
+    let w = h.state.win(t.id).expect("window");
+    assert!(w.snapped.is_none(), "Super+Down unsnaps it");
+    assert_eq!(
+        (w.frame_rect().width, w.frame_rect().height),
+        (before.width, before.height),
+        "the size from before the snap"
+    );
+}
+
+#[test]
+fn a_lone_snapped_windows_inner_edge_stops_short_of_the_screen_and_its_next_zone_starts_over() {
+    use crate::harness::LEFT;
+    let mut h = crate::harness::Harness::new();
+    h.output("TEST-1", 1024, 768);
+    let mut c = h.connect();
+    let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+    super_arrow(&mut h, &mut c, KEY_LEFT);
+    let r = h.state.win(t.id).expect("window").frame_rect();
+    let mid = f64::from(r.y + r.height / 2);
+    h.pointer_to(f64::from(r.right()) - 1.0, mid);
+    h.button(LEFT, true);
+    for x in [700.0, 1000.0] {
+        h.pointer_to(x, mid);
+        h.roundtrip(&mut c);
+    }
+    h.button(LEFT, false);
+    h.roundtrip(&mut c);
+    let w = h.state.win(t.id).expect("window");
+    assert_eq!(
+        w.frame_rect().right(),
+        1024 - crate::snap::OPEN_ZONE_MIN,
+        "the empty right zone keeps its floor"
+    );
+    assert!(w.snapped.is_some(), "still snapped");
+    super_arrow(&mut h, &mut c, KEY_RIGHT);
+    let r = h.state.win(t.id).expect("window").frame_rect();
+    assert_eq!(
+        (r.x, r.width),
+        (512, 512),
+        "the right half, not what the drag left"
+    );
+}
+
+/// Press at `from`, drag to `to` and let go.
+fn drag_frame(
+    h: &mut crate::harness::Harness,
+    c: &mut crate::harness::TestClient,
+    from: (i32, i32),
+    to: (i32, i32),
+) {
+    h.pointer_to(f64::from(from.0), f64::from(from.1));
+    h.button(crate::harness::LEFT, true);
+    h.pointer_to(f64::from(to.0), f64::from(to.1));
+    h.roundtrip(c);
+    h.button(crate::harness::LEFT, false);
+    h.roundtrip(c);
+}
+
+#[test]
+fn a_quarters_inner_edge_sized_past_a_shown_members_split_leaves_that_members_zone() {
+    for zone in [3, 1] {
+        let mut h = crate::harness::Harness::new();
+        let o = h.output("TEST-1", 1024, 768);
+        let mut c = h.connect();
+        let a = h.map_toplevel(&mut c, "test.a", 300, 200);
+        let b = h.map_toplevel(&mut c, "test.b", 300, 200);
+        h.state
+            .apply_layout(&o, crate::snap::quarters(), true, a.id, 0);
+        h.state
+            .apply_layout(&o, crate::snap::quarters(), true, b.id, zone);
+        h.state.close_overview();
+        h.roundtrip(&mut c);
+        let work = h.state.usable_area(None);
+        let b_zone = h.state.wm.snap.member_rect(b.id, work);
+        let r = h.state.win(a.id).expect("window").frame_rect();
+        assert_eq!((r.x, r.right()), (0, 512), "the top left quarter");
+        let mid = r.y + r.height / 2;
+        drag_frame(&mut h, &mut c, (r.right() - 1, mid), (700, mid));
+        assert_eq!(
+            h.state.wm.snap.member_rect(b.id, work),
+            b_zone,
+            "zone {zone} keeps its split"
+        );
+        assert!(
+            h.state.wm.snap.group_of(a.id).is_none(),
+            "a side whose split bounds a shown member takes the window off its zone"
+        );
+        assert!(
+            h.state.win(a.id).expect("window").frame_rect().right() > 512,
+            "with no wall"
+        );
+    }
+}
+
+#[test]
+fn an_inner_edge_facing_a_zone_narrower_than_its_floor_stays_put() {
+    let mut h = crate::harness::Harness::new();
+    h.output("TEST-1", 300, 768);
+    let mut c = h.connect();
+    let t = h.map_toplevel(&mut c, "test.app", 100, 100);
+    super_arrow(&mut h, &mut c, KEY_LEFT);
+    let r = h.state.win(t.id).expect("window").frame_rect();
+    assert_eq!(r.right(), 150, "the left half");
+    let mid = r.y + r.height / 2;
+    drag_frame(&mut h, &mut c, (r.right() - 1, mid), (250, mid));
+    let w = h.state.win(t.id).expect("window");
+    assert_eq!(w.frame_rect().right(), 150, "held at its own zone's side");
+    assert!(w.snapped.is_some(), "still snapped");
+}
+
+#[test]
+fn a_corner_drag_off_the_screen_edge_unsnaps_with_its_inner_edge_unheld() {
+    let mut h = crate::harness::Harness::new();
+    h.output("TEST-1", 1024, 768);
+    let mut c = h.connect();
+    let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+    super_arrow(&mut h, &mut c, KEY_LEFT);
+    let r = h.state.win(t.id).expect("window").frame_rect();
+    drag_frame(&mut h, &mut c, (r.right() - 1, r.bottom() - 1), (1000, 600));
+    let w = h.state.win(t.id).expect("window");
+    assert!(
+        w.frame_rect().right() > 1024 - crate::snap::OPEN_ZONE_MIN,
+        "the right side goes past the open zone's floor: {:?}",
+        w.frame_rect()
+    );
+    assert!(h.state.wm.snap.group_of(t.id).is_none(), "out of its group");
 }
 
 #[test]
