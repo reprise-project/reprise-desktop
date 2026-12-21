@@ -291,6 +291,7 @@ impl State {
     /// Frames, capabilities and the session follow a change of `w`'s parent or dialog tag.
     pub(crate) fn ownership_changed(&mut self, w: WindowId) {
         self.session.owe();
+        self.toplevels.dirty = true;
         if !self.refresh_owned().contains(&w) {
             self.resend_capabilities(w);
         }

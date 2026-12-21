@@ -6,6 +6,7 @@
 use std::collections::HashMap;
 
 use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel::XdgToplevel;
+use smithay::reexports::wayland_server::backend::ClientId;
 use smithay::reexports::wayland_server::{Client, DataInit, DisplayHandle, New, Resource};
 use smithay::wayland::{Dispatch2, GlobalDispatch2};
 
@@ -52,6 +53,9 @@ pub fn advertise(dh: &DisplayHandle) {
 #[derive(Default)]
 pub struct ToolWindows {
     bound: Vec<(RepriseToolWindowV1, HashMap<WindowId, Rect>)>,
+    /// Managers `refresh_tool_frames` looked up the client of.
+    #[cfg(test)]
+    looked_up: usize,
 }
 
 pub struct ToolWindowGlobal;
@@ -79,18 +83,20 @@ impl GlobalDispatch2<RepriseToolWindowV1, State> for ToolWindowGlobal {
 impl Dispatch2<RepriseToolWindowV1, State> for ToolWindowData {
     fn request(
         &self,
-        state: &mut State,
+        _state: &mut State,
         _client: &Client,
-        resource: &RepriseToolWindowV1,
+        _resource: &RepriseToolWindowV1,
         request: reprise_tool_window_v1::Request,
         _dh: &DisplayHandle,
         _data_init: &mut DataInit<'_, State>,
     ) {
         match request {
-            reprise_tool_window_v1::Request::Destroy => {
-                state.tool_windows.bound.retain(|(m, _)| m != resource);
-            }
+            reprise_tool_window_v1::Request::Destroy => {}
         }
+    }
+
+    fn destroyed(&self, state: &mut State, _client: ClientId, resource: &RepriseToolWindowV1) {
+        state.tool_windows.bound.retain(|(m, _)| m != resource);
     }
 }
 
@@ -112,7 +118,6 @@ impl State {
 
     /// Send each manager the tool frames of its client that changed since it last heard them.
     pub fn refresh_tool_frames(&mut self) {
-        self.tool_windows.bound.retain(|(m, _)| m.is_alive());
         if self.tool_windows.bound.is_empty() {
             return;
         }
@@ -120,6 +125,16 @@ impl State {
             .filter(|w| w.tool)
             .filter_map(|w| self.tool_frame(w.id).map(|(t, r)| (w.id, t, r)))
             .collect();
+        if now.is_empty() {
+            for (_, heard) in &mut self.tool_windows.bound {
+                heard.clear();
+            }
+            return;
+        }
+        #[cfg(test)]
+        {
+            self.tool_windows.looked_up += self.tool_windows.bound.len();
+        }
         for (m, heard) in &mut self.tool_windows.bound {
             let client = m.client().map(|c| c.id());
             heard.retain(|w, _| now.iter().any(|(id, ..)| id == w));
@@ -200,6 +215,36 @@ mod tests {
         let heard = c.side.tool_frames.len();
         h.roundtrip(&mut c);
         assert_eq!(c.side.tool_frames.len(), heard, "nothing again unchanged");
+    }
+
+    #[test]
+    fn a_manager_is_looked_up_only_while_a_tool_window_shows_and_goes_with_its_client() {
+        let mut h = Harness::new();
+        h.output("o", 1024, 768);
+        let mut other = h.connect();
+        let _theirs = other.bind_tool_window();
+        h.roundtrip(&mut other);
+        let mut c = h.connect();
+        let _m = c.bind_tool_window();
+        let owner = h.map_toplevel(&mut c, "test.app", 400, 300);
+        h.roundtrip(&mut c);
+        assert_eq!(h.state.tool_windows.bound.len(), 2);
+        assert_eq!(h.state.tool_windows.looked_up, 0, "no tool window");
+        h.state.drop_client(other.server.id());
+        h.dispatch();
+        assert_eq!(h.state.tool_windows.bound.len(), 1, "the client is gone");
+
+        let tag = crate::window::TOOL_WINDOW_TAG;
+        let tool = h.map_dialog(&mut c, "test.app", Some(owner), tag, (200, 80));
+        h.roundtrip(&mut c);
+        assert_eq!(last(&c), Some(relative(&h, tool, owner)));
+        c.destroy(tool);
+        h.roundtrip(&mut c);
+        h.dispatch();
+        let looked_up = h.state.tool_windows.looked_up;
+        h.roundtrip(&mut c);
+        assert_eq!(h.state.tool_windows.looked_up, looked_up, "it closed");
+        assert!(h.state.tool_windows.bound[0].1.is_empty());
     }
 
     #[test]

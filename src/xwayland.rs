@@ -371,6 +371,7 @@ fn spawn(state: &mut State) {
                         state.xwayland.look = None;
                         state.xwayland.told_desktops = None;
                         state.xwayland.told_frames = frames::Told::default();
+                        state.toplevels.dirty = true;
                         let look = crate::tray::settings::Appearance::live(state);
                         state.sync_x11_look(&look);
                         state.xwayland.told = None;

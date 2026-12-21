@@ -1,6 +1,6 @@
 //! What X11 programs read of Reprise's frames: each managed window's `_NET_FRAME_EXTENTS` and the
-//! root window's `_NET_WORKAREA`, written through the helper connection at the end of every loop
-//! turn where they changed. Toolkits place dialogs and keep them on screen with these.
+//! root window's `_NET_WORKAREA`, written through the helper connection where they changed at the
+//! end of a loop turn that set `Toplevels::dirty`. Toolkits place dialogs and keep them on screen with these.
 //!
 //! `_NET_WORKAREA` holds one screen's work area, the primary's. GTK and Chromium apply it to
 //! RandR's primary output only, so the helper makes the output of the same name RandR's primary.
@@ -44,11 +44,12 @@ fn work_area(area: Rect, scale: f64) -> [u32; 4] {
 
 impl State {
     /// Writes each mapped X11 window's frame extents, the primary output's work area and which
-    /// output is primary where they differ from what X was last told.
-    pub fn refresh_x11_frames(&mut self) {
+    /// output is primary where they differ from what X was last told; whether any did.
+    pub fn refresh_x11_frames(&mut self) -> bool {
         if self.xwayland.helper.is_none() {
-            return;
+            return false;
         }
+        let mut wrote = false;
         let scale = self.x11_scale();
         let told = &mut self.xwayland.told_frames;
         let mut live = 0;
@@ -63,6 +64,7 @@ impl State {
                 && let Some(h) = &self.xwayland.helper
             {
                 h.send(Req::FrameExtents(window, e));
+                wrote = true;
             }
         }
         if told.extents.len() > live {
@@ -79,22 +81,26 @@ impl State {
         let told = &mut self.xwayland.told_frames;
         if told.work_area != Some(now) {
             told.work_area = Some(now);
+            wrote = true;
             self.xwayland.send(Req::WorkArea(now.0.repeat(now.1)));
         }
         let name = primary.map(|o| o.name());
         let told = &mut self.xwayland.told_frames;
         if told.primary != name {
             told.primary.clone_from(&name);
+            wrote = true;
             if let Some(name) = name {
                 self.xwayland.send(Req::Primary(name));
             }
         }
+        wrote
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use smithay::output::Scale;
     use x11rb::protocol::xproto::{AtomEnum, ConnectionExt as _};
     use x11rb::rust_connection::RustConnection;
 
@@ -181,6 +187,53 @@ mod tests {
             let want = Some(name.to_string());
             assert_eq!(x_answer(&mut h, &x, &want, primary), want);
         }
+    }
+
+    #[test]
+    fn x11_is_told_each_change_of_a_frame_and_the_work_area_on_its_turn() {
+        use crate::config::Config;
+        let mut h = Harness::new();
+        let first = h.output("TEST-1", 1024, 768);
+        let Some(x) = h.connect_x11() else {
+            return;
+        };
+        let w = h.map_x11(&x, "test.frame", 200, 150);
+        let id = h.state.win(w).and_then(|w| w.x11()).unwrap().window_id();
+        let told = |h: &mut Harness| {
+            h.dispatch();
+            let t = &h.state.xwayland.told_frames;
+            (t.extents.get(&id).copied(), t.work_area, t.primary.clone())
+        };
+        let mut was = told(&mut h);
+        let mut c = h.connect();
+        let mut changed = |h: &mut Harness, what: &str| {
+            let now = told(h);
+            assert_ne!(now, was, "{what}");
+            was = now;
+        };
+        h.state.set_shaded(w, true);
+        h.state.set_shaded(w, false);
+        h.state.set_fullscreen(w, true);
+        changed(&mut h, "a fullscreen window has no frame");
+        h.state.set_fullscreen(w, false);
+        changed(&mut h, "its frame is back");
+        let _panel = h.map_reserving_panel(&mut c, 40);
+        changed(&mut h, "a panel reserves a strip");
+        let hidden = "[taskbar]\nauto_hide = true\n";
+        crate::configwatch::reload(&mut h.state, Config::parse(hidden).unwrap());
+        changed(&mut h, "the taskbar hides");
+        h.state.set_desktop_count(3);
+        changed(&mut h, "three desktops, one work area each");
+        h.output("TEST-2", 1280, 1024);
+        assert!(h.state.set_primary("TEST-2"));
+        changed(&mut h, "another primary screen");
+        assert!(h.state.set_primary(&first.name()));
+        changed(&mut h, "the first again");
+        first.change_current_state(None, None, Some(Scale::Integer(2)), None);
+        h.state.update_layout();
+        changed(&mut h, "the primary screen at scale 2");
+        h.hide_x11(&x, w);
+        changed(&mut h, "an unmapped window is forgotten");
     }
 
     #[test]

@@ -1,6 +1,6 @@
 //! Reprise's desktops as X11 programs see them: the root window's `_NET_NUMBER_OF_DESKTOPS`,
 //! `_NET_CURRENT_DESKTOP` and `_NET_DESKTOP_NAMES`, and each managed window's `_NET_WM_DESKTOP`,
-//! written at the end of every loop turn where they changed. A program's request to move a window
+//! written where they changed at the end of a loop turn that set `Toplevels::dirty`. A program's request to move a window
 //! or show a desktop takes the window menu's and the pager's paths.
 
 use smithay::xwayland::{X11Surface, xwm::SpaceAssignment};
@@ -60,17 +60,19 @@ impl State {
     }
 
     /// Writes the root window's desktops where they changed since last told, and each mapped X11
-    /// window's desktop where it differs from the one X has.
-    pub fn refresh_x11_desktops(&mut self) {
+    /// window's desktop where it differs from the one X has; whether it wrote any.
+    pub fn refresh_x11_desktops(&mut self) -> bool {
         let Some(wm) = self.xwayland.wm.as_mut() else {
-            return;
+            return false;
         };
+        let mut wrote = false;
         let (d, names) = (self.desktops, &self.config.workspace_names);
         if (self.xwayland.told_desktops.as_ref()).is_none_or(|t| t.0 != d || t.1 != *names) {
             let shown: Vec<String> = (0..d.count)
                 .map(|n| crate::config::desktop_name(names, n))
                 .collect();
             let shown: Vec<&str> = shown.iter().map(String::as_str).collect();
+            wrote = true;
             match wm.set_spaces(index(d.count), index(d.current), &shown) {
                 Ok(()) => self.xwayland.told_desktops = Some((d, names.clone())),
                 Err(e) => log::debug!("x11 desktops: {e}"),
@@ -85,9 +87,11 @@ impl State {
                 let want = self.x11_assignment(win.id);
                 if x.space_assignment() != Some(want) {
                     write(x, want);
+                    wrote = true;
                 }
             }
         }
+        wrote
     }
 
     /// Writes `w`'s desktop to X whatever X has: a program learns it at map and after a refusal.
@@ -166,8 +170,9 @@ mod tests {
 
     use x11rb::{
         connection::Connection as _,
-        protocol::xproto::{AtomEnum, ClientMessageEvent, ConnectionExt as _, EventMask},
+        protocol::xproto::{AtomEnum, ClientMessageEvent, ConnectionExt as _, EventMask, PropMode},
         rust_connection::RustConnection,
+        wrapper::ConnectionExt as _,
     };
 
     use crate::harness::{
@@ -288,6 +293,43 @@ mod tests {
             prop32(c, root, "_NET_NUMBER_OF_DESKTOPS")
         });
         assert_eq!(count, [2], "a reload to two desktops reads 2");
+    }
+
+    #[test]
+    fn x11_is_told_a_new_desktop_name_a_reloads_names_and_an_owned_windows_desktop() {
+        let Some((mut h, x)) = three_desktops() else {
+            return;
+        };
+        let owner = h.map_x11(&x, "test.desk", 200, 150);
+        h.state.rename_desktop(1, "Chat".into());
+        h.dispatch();
+        let names = |h: &Harness| h.state.xwayland.told_desktops.as_ref().unwrap().1.clone();
+        assert_eq!(names(&h), ["Work", "Chat"]);
+        let mut config = h.state.config.clone();
+        config.workspace_names = vec!["Mail".into()];
+        crate::configwatch::reload(&mut h.state, config);
+        h.dispatch();
+        assert_eq!(names(&h), ["Mail"]);
+        h.state.move_to_desktop(&[owner], 2);
+        let w = h.map_x11(&x, "test.desk", 100, 80);
+        let told = |h: &Harness| h.state.win(w).unwrap().x11().unwrap().space_assignment();
+        h.dispatch();
+        assert_eq!(told(&h), Some(SpaceAssignment::Single(0)));
+        let parent = xid(&h, owner);
+        (x.conn())
+            .change_property32(
+                PropMode::REPLACE,
+                xid(&h, w),
+                AtomEnum::WM_TRANSIENT_FOR,
+                AtomEnum::WINDOW,
+                &[parent],
+            )
+            .unwrap();
+        x.conn().flush().unwrap();
+        h.until("the window takes its owner's desktop", |s| {
+            s.desktop_of(w) == Some(2)
+        });
+        assert_eq!(told(&h), Some(SpaceAssignment::Single(2)));
     }
 
     #[test]

@@ -112,6 +112,7 @@ impl State {
     /// Puts `home` and every window below it on `desktop`, or every desktop. A dialog's own
     /// fields decide once it stops following its chain.
     pub(crate) fn put_chain(&mut self, home: WindowId, desktop: usize, sticky: bool) {
+        self.toplevels.dirty = true;
         for w in self.with_chain_below(home) {
             if let Some(win) = self.win_mut(w) {
                 (win.desktop, win.sticky) = (desktop, sticky);
@@ -164,6 +165,7 @@ impl State {
 
     fn bring_in_line(&mut self) {
         self.session.owe();
+        self.toplevels.dirty = true;
         self.wm.snap.desktop = self.desktops.current;
         let desktops: Vec<(WindowId, Option<usize>)> = (self.windows.iter())
             .map(|w| (w.id, self.desktop_of(w.id)))
@@ -381,6 +383,7 @@ impl State {
             names.resize(n + 1, String::new());
         }
         names[n] = name;
+        self.toplevels.dirty = true;
         while names.last().is_some_and(|s| s.trim().is_empty()) {
             names.pop();
         }

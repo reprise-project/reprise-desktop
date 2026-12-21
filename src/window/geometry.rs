@@ -28,6 +28,7 @@ impl State {
 
     pub fn relayout(&mut self, w: WindowId) {
         self.session.owe();
+        self.toplevels.dirty = true;
         let m = self.config.theme.metrics.clone();
         let opens = reprisekit::look::client_glass(&self.config.theme, true).is_some();
         let text_size = self.config.accessibility.text_size;

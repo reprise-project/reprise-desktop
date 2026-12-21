@@ -4,9 +4,9 @@
 //! A window counts while it is mapped, maximized or fullscreen, not minimized (itself or up its
 //! owner chain), and on the current desktop; it counts for the output it fits ([`State::fit_output`]).
 //! Fullscreen counts so a bar revealed over a fullscreen window, or a window leaving fullscreen
-//! for maximized, never shows glass in between. Each loop turn ends by recomputing every bar
-//! from the windows as they are, so no path that maximizes, minimizes, moves, closes or
-//! destroys a window can leave a bar stale, and a bar redraws only on the turn its answer flips.
+//! for maximized, never shows glass in between. Each loop turn that
+//! set `Toplevels::dirty` ends by recomputing every bar from the windows as they are, and a bar
+//! redraws only on the turn its answer flips.
 //! A maximized window's own frame is opaque whenever it is maximized (`glass::frame::maximized`).
 
 use std::borrow::Cow;
@@ -56,8 +56,9 @@ impl State {
         outputs
     }
 
-    /// Bring each bar's opaque state in line with the windows, redrawing the bars that flipped.
-    pub fn refresh_opaque_bars(&mut self) {
+    /// Bring each bar's opaque state in line with the windows, redrawing the bars that flipped;
+    /// whether any did.
+    pub fn refresh_opaque_bars(&mut self) -> bool {
         let outputs = self.maximized_outputs();
         let mut flipped = Vec::new();
         for bar in &mut self.bars {
@@ -68,9 +69,11 @@ impl State {
                 flipped.push(bar.tree);
             }
         }
+        let any = !flipped.is_empty();
         for tree in flipped {
             self.redraw_taskbar(tree);
         }
+        any
     }
 }
 

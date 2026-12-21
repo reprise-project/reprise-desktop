@@ -1108,12 +1108,33 @@ impl State {
             output.cleanup();
         }
         crate::surfaceproto::drop_gone_sync_sources(self);
+        let dirty = self.toplevels.dirty;
         self.refresh_toplevels();
         self.refresh_tool_frames();
         self.refresh_workspaces();
-        self.refresh_x11_desktops();
-        self.refresh_x11_frames();
-        self.refresh_opaque_bars();
+        if dirty {
+            #[cfg(test)]
+            {
+                self.toplevels.dirty_turns += 1;
+            }
+            self.refresh_x11_desktops();
+            self.refresh_x11_frames();
+            self.refresh_opaque_bars();
+        }
+        #[cfg(test)]
+        if !dirty {
+            let stale = [
+                ("X11 desktops", self.refresh_x11_desktops()),
+                ("X11 frames", self.refresh_x11_frames()),
+                ("opaque bars", self.refresh_opaque_bars()),
+            ];
+            for (what, stale) in stale {
+                assert!(
+                    !stale,
+                    "{what} changed on a turn that left `Toplevels::dirty` unset"
+                );
+            }
+        }
         crate::idle::inhibitors_settle(self);
         crate::sessionend::tick(self);
         crate::session::settle(self);

@@ -101,6 +101,36 @@ fn a_fullscreen_window_counts_as_maximized() {
 }
 
 #[test]
+fn a_reload_turning_the_opaque_bar_off_and_on_reaches_the_bar() {
+    let (mut h, mut c) = onyx("");
+    let t = h.map_toplevel(&mut c, "notepad", 300, 200);
+    h.state.set_maximized(t.id, true);
+    h.roundtrip(&mut c);
+    assert_eq!(opaque(&mut h), one(true));
+    for on in [false, true] {
+        let mut config = h.state.config.clone();
+        config.glass.opaque_when_maximized = on;
+        crate::configwatch::reload(&mut h.state, config);
+        assert_eq!(opaque(&mut h), one(on));
+    }
+}
+
+#[test]
+fn requests_a_pointer_move_and_a_pixel_commit_walk_no_windows() {
+    let (mut h, mut c) = onyx("");
+    let t = h.map_toplevel(&mut c, "notepad", 300, 200);
+    h.state.set_maximized(t.id, true);
+    h.roundtrip(&mut c);
+    h.settle_animations();
+    h.run_for(500);
+    let walks = h.state.toplevels.dirty_turns;
+    h.roundtrip(&mut c);
+    h.pointer_to(500.0, 300.0);
+    h.draw_self(&mut c, t, 0xff20_4060);
+    assert_eq!(h.state.toplevels.dirty_turns, walks);
+}
+
+#[test]
 fn onyx_set_false_and_glass_keep_the_bar_glass() {
     let (mut h, mut c) = onyx("opaque_when_maximized = false\n");
     let t = h.map_toplevel(&mut c, "notepad", 300, 200);
