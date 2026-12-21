@@ -4,6 +4,7 @@
 use alacritty_terminal::event::EventListener;
 use alacritty_terminal::grid::Dimensions;
 use alacritty_terminal::index::{Boundary, Column, Direction, Line, Point, Side};
+use alacritty_terminal::selection::{Selection, SelectionType};
 use alacritty_terminal::term::Term;
 use alacritty_terminal::term::search::{Match, RegexIter, RegexSearch};
 use repriseapp::keys::{form_clipboard, form_input};
@@ -114,6 +115,18 @@ impl Search {
         self.current.is_some()
     }
 
+    /// Select the current match while its text is still the query; false when there is none.
+    pub fn select_current<T>(&mut self, term: &mut Term<T>) -> bool {
+        self.drop_stale(term);
+        let Some(m) = &self.current else {
+            return false;
+        };
+        let mut sel = Selection::new(SelectionType::Simple, *m.start(), Side::Left);
+        sel.update(*m.end(), Side::Right);
+        term.selection = Some(sel);
+        true
+    }
+
     /// Forget the current match once the text under it is no longer the query: output scrolled
     /// the grid, history evicted lines, or a clear or resize moved them.
     fn drop_stale<T>(&mut self, term: &Term<T>) {
@@ -212,13 +225,19 @@ impl Terminal {
         Reply::redraw_all()
     }
 
+    /// Close Find, its current match left selected.
     fn close_find(&mut self) -> Reply {
         self.find = None;
+        let tab = self.w.tabs.current();
+        let selected = tab.and_then(|t| t.select_match());
         for t in &self.w.tabs.list {
             t.end_find();
         }
         self.w.snap.dirty.fill(true);
-        Reply::redraw_all()
+        Reply {
+            copy_primary: selected,
+            ..Reply::redraw_all()
+        }
     }
 
     fn find_next(&mut self, ctx: &mut Ctx) -> Reply {

@@ -419,7 +419,7 @@ impl Terminal {
             BTN_RIGHT => {
                 let link = tab.link_at(cell).map(|l| l.uri().to_owned());
                 let selected = tab.selection().is_some_and(|s| !s.is_empty());
-                self.open_grid_menu(link, selected, (x, y), ctx)
+                self.open_grid_menu(link, selected, (x, y), ctx, false)
             }
             _ => Reply::none(),
         }

@@ -503,15 +503,37 @@ impl Terminal {
         self.w.full = true;
     }
 
+    /// Open the grid's menu by key under the text cursor's cell, or the last row's first cell
+    /// while the cursor is hidden or out of view, with its first row lit.
+    pub(crate) fn open_grid_menu_by_key(&mut self, ctx: &Ctx) -> Reply {
+        let Some(tab) = self.w.tabs.current() else {
+            return Reply::none();
+        };
+        let selected = tab.selection().is_some_and(|s| !s.is_empty());
+        let m = self.metrics(self.w.scale);
+        let s = self.w.scale.max(1);
+        let area = grid_rect(ctx, self.w.caption);
+        let (row, col) = match self.w.snap.cursor {
+            (row, col, shape) if shape != termgrid::CursorShape::Hidden => (row, col),
+            _ => (self.w.snap.rows.saturating_sub(1), 0),
+        };
+        let at = (
+            area.x + col as i32 * m.cell_w / s,
+            area.y + (row as i32 + 1) * m.cell_h / s,
+        );
+        self.open_grid_menu(None, selected, at, ctx, true)
+    }
+
     /// Open the grid's menu at `at`: the rows of the link `uri` first when the press is on one
     /// (Open Link greys for a link a click does not open), then the edit rows, Copy greyed
-    /// without a selection.
+    /// without a selection; `by_key` lights its first row.
     pub(crate) fn open_grid_menu(
         &mut self,
         uri: Option<String>,
         selected: bool,
         at: (i32, i32),
         ctx: &Ctx,
+        by_key: bool,
     ) -> Reply {
         let mut rows = Vec::new();
         if let Some(uri) = uri {
@@ -536,7 +558,7 @@ impl Terminal {
             (MenuItem::Separator, None),
             act(tr!("menu-new-tab"), true, NEW),
         ]);
-        self.w.chrome.menu = Popup::open(rows, at.0, at.1, ctx, false);
+        self.w.chrome.menu = Popup::open(rows, at.0, at.1, ctx, by_key);
         self.w.full = true;
         Reply::redraw()
     }
