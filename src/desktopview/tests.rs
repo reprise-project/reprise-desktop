@@ -3755,7 +3755,7 @@ fn files_dropped_on_a_zip_icon_go_into_it_in_explorer_and_a_read_only_zip_takes_
 }
 
 /// Files dropped on a launcher icon whose command takes files open in its program; a launcher
-/// that takes none is no target, and the drop takes the cell under it.
+/// that takes none, or is not allowed to launch yet, refuses the drop.
 #[test]
 fn files_dropped_on_a_launcher_icon_open_in_its_program() {
     use crate::dragview::{DragSource, DropOp, DropTarget};
@@ -3784,6 +3784,10 @@ fn files_dropped_on_a_launcher_icon_open_in_its_program() {
     h.state.desktop.as_mut().unwrap().entries = vec![
         launcher("editor", format!("{} %f", editor.display())),
         launcher("clock", "clock".into()),
+        DesktopEntry {
+            allow_launching: true,
+            ..file("paint.desktop")
+        },
         file("a.txt"),
     ];
     h.state.relayout_desktop();
@@ -3799,21 +3803,27 @@ fn files_dropped_on_a_launcher_icon_open_in_its_program() {
     }];
 
     let target = h.state.drop_target_at(&files, on(&h, 0));
-    let Some(DropTarget::Launch(app)) = &target else {
+    let Some(DropTarget::Launch { path, app }) = &target else {
         panic!("the launcher takes files: {target:?}");
     };
-    assert_eq!(app.name, "editor");
+    assert_eq!(
+        (app.name.as_str(), path.as_path()),
+        ("editor", std::path::Path::new("/d/editor.desktop"))
+    );
     assert_eq!(
         h.state.drop_target_at(&[], on(&h, 0)),
         target,
         "another program's drag"
     );
-    assert!(
-        matches!(
-            h.state.drop_target_at(&files, on(&h, 1)),
-            Some(DropTarget::Desktop(_))
-        ),
-        "a launcher that takes no files is a cell"
+    assert_eq!(
+        h.state.drop_target_at(&files, on(&h, 1)),
+        None,
+        "a launcher that takes no files"
+    );
+    assert_eq!(
+        h.state.drop_target_at(&[], on(&h, 2)),
+        None,
+        "a launcher not allowed to launch yet"
     );
     let target = target.unwrap();
     h.state.drop_hilite(Some(&target));

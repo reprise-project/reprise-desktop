@@ -783,7 +783,8 @@ impl Explorer {
         self.pasted_read(clip, read, ctx)
     }
 
-    /// Opens `paths` in launcher `app`'s program, as a Paste or a drop onto it does.
+    /// Opens `paths` in launcher `app`'s program, as a Paste or a drop onto it does. The launch
+    /// plan stats the program, which may sit on a mount that never answers: read off the loop.
     pub(crate) fn open_in_app(
         &mut self,
         app: &apps::AppEntry,
@@ -791,13 +792,18 @@ impl Explorer {
         ctx: &mut Ctx,
     ) -> Reply {
         let terminal = repriseconf::current().terminal.clone();
-        match apps::launch_plan(app, &terminal) {
-            Ok(plan) => match plan.open_argvs(paths) {
-                argvs if argvs.is_empty() => Reply::none(),
-                argvs => self.start_app(argvs, Some(plan.app_id()), plan.dir.clone(), &app.name),
-            },
-            Err(refused) => self.exec_refused(&refused, ctx),
-        }
+        let (app, paths) = (app.clone(), paths.to_vec());
+        self.spawn_read_job(ctx, move || {
+            let plan = apps::launch_plan(&app, &terminal);
+            Box::new(move |ex: &mut Explorer, ctx: &mut Ctx| match plan {
+                Ok(plan) => match plan.open_argvs(&paths) {
+                    argvs if argvs.is_empty() => Reply::none(),
+                    argvs => ex.start_app(argvs, Some(plan.app_id()), plan.dir.clone(), &app.name),
+                },
+                Err(refused) => ex.exec_refused(&refused, ctx),
+            })
+        });
+        Reply::none()
     }
 
     /// The clipboard's files landed for a paste; `read` names a cut's read.
