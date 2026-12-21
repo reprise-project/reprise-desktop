@@ -2864,7 +2864,7 @@ mod tests {
             wayland_display: "wayland-9".into(),
             x11: x11.map(|d| X11Env {
                 display: d.into(),
-                authority: format!("/run/user/1000/reprise/xauth-{}", &d[1..]),
+                authority: format!("/run/user/1000/xauth_reprise-{}", &d[1..]),
             }),
             desktop: "reprise".into(),
             colors: "k=v".into(),
@@ -5236,7 +5236,7 @@ mod tests {
         assert_eq!(env_of(&c, "DISPLAY"), Some(Some(":1".into())));
         assert_eq!(
             env_of(&c, "XAUTHORITY"),
-            Some(Some("/run/user/1000/reprise/xauth-1".into()))
+            Some(Some("/run/user/1000/xauth_reprise-1".into()))
         );
     }
 
