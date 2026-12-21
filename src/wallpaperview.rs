@@ -1688,6 +1688,7 @@ impl State {
     /// An empty wallpaper buffer under the desktop icons; over `fading`, unseen until the fade.
     fn wallpaper_node(&mut self, fading: &[BufferId]) -> WallpaperNode {
         let n = self.scene.buffer_create(self.layers.background);
+        self.scene.buffer_set_opaque(n);
         // Desktop water draws the picture in its place.
         self.scene.set_enabled(n, !self.water_on());
         self.scene.lower_to_bottom(n);
@@ -2323,6 +2324,59 @@ mod tests {
             vec![(320, 200)],
             "the staged picture is kept for the next refit"
         );
+    }
+
+    #[test]
+    fn every_position_composes_a_see_through_picture_opaque() {
+        // Every alpha with every premultiplied grey it allows.
+        let mut img = Canvas::new(256, 256);
+        for a in 0..256u32 {
+            for v in 0..256u32 {
+                img.pixels[(a * 256 + v) as usize] = (a << 24) | (v.min(a) * 0x01_01_01);
+            }
+        }
+        let rect = Rect::new(0, 0, 256, 256);
+        let tall = Rect::new(0, 0, 300, 700);
+        let positions = ["center", "tile", "stretch", "fill", "fit", "span"];
+        for position in positions.map(|p| Position::parse(p).unwrap()) {
+            for (rect, whole) in [
+                (rect, rect),
+                (tall, tall),
+                (rect, Rect::new(0, 0, 900, 700)),
+            ] {
+                for scale in [1, 2] {
+                    let fit = Fit {
+                        rect,
+                        whole,
+                        scale,
+                        position,
+                        bg: Color::rgb(3, 130, 255),
+                    };
+                    let c = fit.compose(&img, fit.size(), None);
+                    assert!(
+                        c.pixels.iter().all(|p| p >> 24 == 0xFF),
+                        "{position:?} at {rect:?} of {whole:?}, scale {scale}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_picture_hides_what_lies_beneath_it() {
+        let (mut h, dir) = file_shown("beneath");
+        let grey = [0.5, 0.5, 0.5, 1.0];
+        let below = (h.state.scene).rect_create(h.state.layers.background, (320, 200), grey);
+        h.state.scene.lower_to_bottom(below);
+        assert!(h.state.scene.outputs_drawing(&[below.into()]).is_empty());
+        let shown = node_of(&h, "A-1").unwrap();
+        h.state.scene.set_opacity(shown, 0.5);
+        assert_eq!(
+            h.state.scene.outputs_drawing(&[below.into()]).len(),
+            1,
+            "a picture fading in shows it"
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
