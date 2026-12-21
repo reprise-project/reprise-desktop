@@ -177,6 +177,11 @@ impl Drawn {
         !self.released.is_empty()
     }
 
+    /// A size let go, if any.
+    pub fn released_size(&self) -> Option<(u32, u32)> {
+        self.released.first().copied()
+    }
+
     /// Draw `size` again when it was let go; false when it is held, being drawn or not wanted.
     pub fn redraw(&mut self, size: (u32, u32)) -> bool {
         let Some(i) = self.released.iter().position(|&s| s == size) else {
