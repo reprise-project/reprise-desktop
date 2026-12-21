@@ -1312,6 +1312,53 @@ fn a_corner_drag_off_the_screen_edge_unsnaps_with_its_inner_edge_unheld() {
 }
 
 #[test]
+fn a_shadow_margin_on_a_tiled_side_leaves_the_neighbours_border_to_the_pointer() {
+    use crate::input::Hit;
+    let mut h = crate::harness::Harness::new();
+    h.output("TEST-1", 1024, 768);
+    let mut c = h.connect();
+    let framed = h.map_toplevel(&mut c, "test.framed", 300, 200).id;
+    super_arrow(&mut h, &mut c, KEY_LEFT);
+    let shadowed = h.map_toplevel_after(&mut c, "test.shadowed", 350, 250, |h, c, t| {
+        (c.side.shells[t.shell].xdg).set_window_geometry(25, 25, 300, 200);
+        h.roundtrip(c);
+    });
+    super_arrow(&mut h, &mut c, KEY_RIGHT);
+    h.state.settle_moves();
+    let left = h.state.win(framed).expect("window").frame_rect();
+    let right = h.state.win(shadowed.id).expect("window").frame_rect();
+    assert_eq!(left.right(), right.x, "snapped side by side");
+    let border = (
+        f64::from(left.right() - 2),
+        f64::from(right.y + right.height / 2),
+    );
+    assert!(
+        matches!(
+            h.state.scene_hit(border.into()),
+            Hit::Frame { window, hit: reprisekit::classic::frame::FrameHit::Resize(e) } if window == framed && e.contains(Edges::RIGHT)
+        ),
+        "the left window's right border takes the press"
+    );
+    let inside = (f64::from(right.x + 2), border.1);
+    assert!(
+        matches!(
+            h.state.scene_hit(inside.into()),
+            Hit::Surface { window: Some(w), .. } if w == shadowed.id
+        ),
+        "the right window keeps its own area"
+    );
+    h.state.set_minimized(framed, true);
+    h.state.settle_moves();
+    assert!(
+        matches!(
+            h.state.scene_hit(border.into()),
+            Hit::Surface { window: Some(w), .. } if w == shadowed.id
+        ),
+        "with no neighbour the margin is the client's again"
+    );
+}
+
+#[test]
 fn the_snap_outline_asks_for_frames_only_on_its_output() {
     for look in ["classic", "glass"] {
         let text = format!("[appearance]\ninterface = \"{look}\"\n");

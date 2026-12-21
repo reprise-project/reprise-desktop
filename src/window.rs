@@ -19,7 +19,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use reprisekit::anim::HoverFade;
-use reprisekit::classic::frame::{CaptionButton, Chrome, FrameGeometry, FrameHit};
+use reprisekit::classic::frame::{CaptionButton, Chrome, Edges, FrameGeometry, FrameHit};
 use reprisekit::icon::IconSource;
 use reprisescene::{BufferId, RectId, SurfaceId, TreeId};
 use smithay::{
@@ -679,6 +679,34 @@ impl Window {
         });
         set.filter(|g| g.size.w > 0 && g.size.h > 0)
             .unwrap_or_else(|| bbox_from_surface_tree(self.wl_surface(), (0, 0)))
+    }
+
+    /// An xdg toplevel's surface takes the pointer only inside its window geometry on its `tiled`
+    /// sides, subsurfaces included, so a shadow margin there leaves a neighbour's border alone.
+    pub(crate) fn surface_input(&self, tiled: Edges) -> reprisescene::Input {
+        const FAR: i32 = 1 << 20;
+        if tiled == Edges::NONE || self.xdg().is_none() {
+            return reprisescene::Input::All;
+        }
+        let set = with_states(self.wl_surface(), |s| {
+            s.cached_state
+                .get::<SurfaceCachedState>()
+                .current()
+                .geometry
+        });
+        let Some(g) = set.filter(|g| g.size.w > 0 && g.size.h > 0) else {
+            return reprisescene::Input::All;
+        };
+        let cut = |side: Edges, at: i32, open: i32| if tiled.contains(side) { at } else { open };
+        let (x0, x1) = (
+            cut(Edges::LEFT, g.loc.x, -FAR),
+            cut(Edges::RIGHT, g.loc.x + g.size.w, FAR),
+        );
+        let (y0, y1) = (
+            cut(Edges::TOP, g.loc.y, -FAR),
+            cut(Edges::BOTTOM, g.loc.y + g.size.h, FAR),
+        );
+        reprisescene::Input::Rect(Rectangle::new((x0, y0).into(), (x1 - x0, y1 - y0).into()))
     }
 
     /// An xdg toplevel that made no decoration object and either draws a shadow inside its buffer

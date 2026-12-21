@@ -346,7 +346,7 @@ impl State {
 
     /// `w`'s tiled sides: those of its zone on the work area's edge or against a shown member of
     /// its group. A client draws no resize border on a tiled side.
-    fn tiled_sides(&self, w: WindowId) -> Edges {
+    pub(crate) fn tiled_sides(&self, w: WindowId) -> Edges {
         let Some(win) = self.win(w) else {
             return Edges::NONE;
         };
@@ -364,8 +364,8 @@ impl State {
             .is_some_and(|x| x.mapped && !x.minimized && !x.shaded && !x.maximized && !x.fullscreen)
     }
 
-    /// Each window's tiled sides follow its zone and its group's shown members. Runs with
-    /// `settle_moves`.
+    /// Each window's tiled sides, and the pointer input its surface takes on them, follow its
+    /// zone and its group's shown members. Runs with `settle_moves`.
     pub(crate) fn sync_tiled(&mut self) {
         let want: Vec<(WindowId, Edges)> = (self.windows.iter())
             .filter(|x| x.xdg().is_some())
@@ -374,6 +374,10 @@ impl State {
         for (w, sides) in want {
             if self.set_tiled(w, sides) {
                 self.send_configure(w);
+            }
+            if let Some(win) = self.win(w) {
+                let (surface, input) = (win.surface, win.surface_input(sides));
+                self.scene.set_input(surface, input);
             }
         }
     }
