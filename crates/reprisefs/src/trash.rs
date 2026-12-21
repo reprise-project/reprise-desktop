@@ -374,7 +374,7 @@ impl Bins {
     }
 
     pub fn fate(&self, path: &Path) -> Fate {
-        if !self.recyclable(path) {
+        if within_bin(path) || !self.recyclable(path) {
             return Fate::NoBin;
         }
         match self.bin_for(path, false) {
@@ -2393,6 +2393,18 @@ mod tests {
         assert_eq!(e.unwrap_err().kind(), io::ErrorKind::CrossesDevices);
         assert!(src.exists());
         assert_eq!(fs::read_dir(&drive).unwrap().count(), 1, "nothing made");
+    }
+
+    #[test]
+    fn an_item_inside_a_trash_has_no_bin_to_go_to() {
+        let t = tempfile::tempdir().unwrap();
+        let item = t.path().join(format!(".Trash-{}/files/x.txt", uid()));
+        fs::create_dir_all(item.parent().unwrap()).unwrap();
+        fs::write(&item, "x").unwrap();
+        let table = format!("/dev/a {} ext4 rw 0 0\n", t.path().display());
+        let bins = Bins::from_table(t.path().join("home/Trash"), table.as_bytes());
+
+        assert_eq!(bins.fate(&item), Fate::NoBin);
     }
 
     #[test]
