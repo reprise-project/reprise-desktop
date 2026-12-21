@@ -463,7 +463,7 @@ fn a_greeting_brought_by_switch_user_opens_on_the_tiles_at_the_locked_tile_it_le
     anna.note = Some(Note::Locked);
     let users = vec![user("bob"), anna];
     let glass = repriselogin::Interface::Glass;
-    let (mut h, mut d) = login_with(glass, users.clone(), |_| {});
+    let (mut h, mut d) = login_with(glass, vec![user("bob"), user("anna")], |_| {});
     assert_eq!(model(&h).screen, logon::Screen::Tile(0));
     let switched = Greeting {
         interface: glass,
@@ -493,6 +493,56 @@ fn a_greeting_brought_by_switch_user_opens_on_the_tiles_at_the_locked_tile_it_le
         (logon::Screen::Tiles, Part::Tile(1)),
         "a new screen, not the last user's tile"
     );
+}
+
+/// Glass's first screen for `users`, `last` having used the console last: reprise-login names
+/// them `last_user` only while they have no session.
+fn glass_screen(users: Vec<UserEntry>, last: &str, notice: Option<Notice>) -> Logon {
+    let running = users.iter().any(|u| u.name == last && u.note.is_some());
+    let g = Greeting {
+        interface: repriselogin::Interface::Glass,
+        show_users: true,
+        users,
+        last_user: (!running).then(|| last.into()),
+        recent_user: Some(last.into()),
+        keyboard: Default::default(),
+        notice,
+        outputs: Vec::new(),
+        background: None,
+        animation: true,
+        color_scheme: None,
+        high_contrast: None,
+    };
+    screen(&g, Interface::Glass)
+}
+
+fn noted(name: &str, note: Note) -> UserEntry {
+    UserEntry {
+        note: Some(note),
+        ..user(name)
+    }
+}
+
+#[test]
+fn after_a_log_off_glass_opens_on_every_tile_while_another_session_waits() {
+    let m = glass_screen(vec![user("bob"), noted("anna", Note::Locked)], "bob", None);
+    assert_eq!((m.screen, m.focus), (logon::Screen::Tiles, Part::Tile(0)));
+    assert_eq!(m.users[1].note, Some(UserNote::Locked));
+    assert_eq!(m.user(), None, "the tiles alone log nobody on");
+}
+
+#[test]
+fn the_last_users_own_session_keeps_glass_on_one_tile() {
+    let m = glass_screen(vec![user("bob"), noted("anna", Note::Remote)], "anna", None);
+    assert!(matches!(m.screen, logon::Screen::Tile(_)), "{:?}", m.screen);
+}
+
+#[test]
+fn a_session_that_ended_early_keeps_glass_on_its_tile_with_the_notice() {
+    let users = vec![user("bob"), noted("anna", Note::Locked)];
+    let m = glass_screen(users, "bob", Some(Notice::SessionEndedEarly));
+    assert_eq!(m.screen, logon::Screen::Tile(0));
+    assert_eq!(m.message, Some(logon::text::session_ended_early()));
 }
 
 #[test]
