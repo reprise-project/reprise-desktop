@@ -202,6 +202,8 @@ pub enum Interaction {
         /// as `Move::origin`. `edges` stays NONE until the first arrow key
         /// or pointer move picks a side, and `start` follows each new side.
         keyboard: Option<Rect>,
+        /// Where the pointer went since the last size was sent (`State::settle_resize`).
+        owed: Option<(f64, f64)>,
     },
     PressButton {
         window: WindowId,
@@ -647,6 +649,6 @@ mod clicktests;
 mod move_resize;
 mod pointer;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 pub(crate) use button::caption_cancelled;

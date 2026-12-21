@@ -429,21 +429,23 @@ impl State {
             }
             Interaction::Resize {
                 window,
-                mut edges,
+                edges,
                 start,
                 cx,
                 cy,
                 keyboard,
+                ..
             } => {
                 self.pointer_motion(None, pos, time);
                 if keyboard.is_some() && edges == Edges::NONE {
                     // A keyboard size with no side yet: the first pointer
                     // move picks the side it heads for.
                     let e = crate::keyboard::edge_for_motion(pos.x - cx, pos.y - cy)?;
-                    edges = e;
                     self.set_resize_edges(e);
+                    self.drag_resize(window, e, start, (cx, cy), (pos.x, pos.y));
+                    return None;
                 }
-                self.drag_resize(window, edges, start, cx, cy);
+                self.owe_resize(pos);
                 return None;
             }
             Interaction::PressButton { window, button } => {

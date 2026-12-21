@@ -237,6 +237,7 @@ impl State {
             cx: pos.x,
             cy: pos.y,
             keyboard: keyboard.then_some(start),
+            owed: None,
         };
         self.set_resizing(w, true);
         // A drag of an edge shared within a snap group sizes the neighbours
@@ -496,10 +497,56 @@ impl State {
         }
     }
 
-    pub(super) fn drag_resize(&mut self, w: WindowId, edges: Edges, start: Rect, cx: f64, cy: f64) {
-        let pos = self.pointer_location();
-        let dx = (pos.x - cx) as i32;
-        let dy = (pos.y - cy) as i32;
+    /// The pointer went to `pos` during a resize: its next frame sends the size
+    /// ([`State::settle_moves`]), or this does when no frame will come. A keyboard resize sends each
+    /// step at once: its next side starts from the size the client drew.
+    pub(super) fn owe_resize(&mut self, pos: Point<f64, Logical>) {
+        let Interaction::Resize { owed, keyboard, .. } = &mut self.interaction else {
+            return;
+        };
+        *owed = Some((pos.x, pos.y));
+        if keyboard.is_some() {
+            return self.settle_resize();
+        }
+        let output = (self.output_at(pos.x, pos.y))
+            .filter(|o| crate::backend::draws_pointer_frames(self, o));
+        match output {
+            Some(o) => crate::backend::schedule_on(self, &[o], crate::backend::Ask::Pointer),
+            None => self.settle_resize(),
+        }
+    }
+
+    /// Send the size the pointer's last move during a resize asks for, if it is still owed.
+    pub(crate) fn settle_resize(&mut self) {
+        let Interaction::Resize {
+            window,
+            edges,
+            start,
+            cx,
+            cy,
+            owed,
+            ..
+        } = &mut self.interaction
+        else {
+            return;
+        };
+        let Some(to) = owed.take() else {
+            return;
+        };
+        let (window, edges, start, from) = (*window, *edges, *start, (*cx, *cy));
+        self.drag_resize(window, edges, start, from, to);
+    }
+
+    pub(super) fn drag_resize(
+        &mut self,
+        w: WindowId,
+        edges: Edges,
+        start: Rect,
+        from: (f64, f64),
+        to: (f64, f64),
+    ) {
+        let dx = (to.0 - from.0) as i32;
+        let dy = (to.1 - from.1) as i32;
         let Some(win) = self.win(w) else {
             return;
         };
@@ -509,7 +556,7 @@ impl State {
             win.geom.total.1 - win.geom.client.height,
         );
         let mut r = resize_rect(start, edges, dx, dy, limits, pad);
-        if let Some(o) = self.output_at(pos.x, pos.y) {
+        if let Some(o) = self.output_at(to.0, to.1) {
             r = top_below_top_bar(r, edges, &self.bar_placement(&o));
         }
         let r = self.hold_for_partners(r);
@@ -523,7 +570,7 @@ impl State {
         // LEFT/TOP drag cannot move the frame yet: `handle_commit` places it
         // from `resize_anchor` once the new size lands.
         let anchored = edges.contains(Edges::LEFT) || edges.contains(Edges::TOP);
-        if !anchored {
+        if !anchored && (win.x, win.y) != (r.x, r.y) {
             self.move_to(w, r.x, r.y);
         }
         self.request_size(w, cw, ch);

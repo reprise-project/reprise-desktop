@@ -273,7 +273,7 @@ pub fn pointer_shown(state: &State, output: &Output) -> bool {
 
 /// Whether a capture shows `output`: a session, a waiting frame or a wlr recording
 /// (`captureborder::recorded_wlr`), so a screenshot leaves it uncaptured.
-fn captured(state: &State, output: &Output) -> bool {
+pub(crate) fn captured(state: &State, output: &Output) -> bool {
     state.captures.shows_output(output)
         || (crate::captureborder::recorded_wlr(state).iter()).any(|(o, _, _)| o == output)
 }

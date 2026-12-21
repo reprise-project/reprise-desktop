@@ -1,4 +1,5 @@
 use smithay::{
+    backend::session::Session as _,
     output::Output,
     reexports::calloop::timer::{TimeoutAction, Timer},
     utils::{Logical, Point, Rectangle},
@@ -316,6 +317,20 @@ pub fn schedule_pointer(state: &mut State, pointer: Point<f64, Logical>) {
         if wanted {
             request(state, o, Ask::Pointer);
         }
+    }
+}
+
+/// Whether an `Ask::Pointer` on `output` brings a frame (and `State::settle_moves` with it): its
+/// monitor is lit and the session's, or it is a virtual screen a capture shows.
+pub fn draws_pointer_frames(state: &State, output: &Output) -> bool {
+    match screen_of(output) {
+        Some(Screen::Monitor(head)) => state.backend.as_ref().is_some_and(|b| {
+            b.session.is_active()
+                && b.devices.of(head).is_some_and(|d| !d.dead)
+                && b.surfaces.get(&head).is_some_and(|s| !s.hw.off)
+        }),
+        Some(Screen::Virtual) => crate::virtualout::captured(state, output),
+        None => false,
     }
 }
 

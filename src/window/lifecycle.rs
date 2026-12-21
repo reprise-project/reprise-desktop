@@ -1178,6 +1178,9 @@ impl State {
 
     pub fn cancel_interaction_for(&mut self, w: WindowId) {
         let involved = self.interaction.acts_on(w);
+        if involved && self.win(w).is_some_and(|x| x.mapped) {
+            self.settle_resize();
+        }
         if let (
             true,
             Interaction::Resize {

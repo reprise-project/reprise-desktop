@@ -1610,6 +1610,7 @@ mod tests {
             cx: 0.0,
             cy: 0.0,
             keyboard,
+            owed: None,
         };
         assert!(mv(Some(r)).is_keyboard());
         assert!(!mv(None).is_keyboard());

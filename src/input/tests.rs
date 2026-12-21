@@ -168,6 +168,7 @@ fn a_second_press_ends_every_gesture_a_button_holds() {
             cx: 0.0,
             cy: 0.0,
             keyboard: None,
+            owed: None,
         },
     ];
     for i in held {
@@ -180,6 +181,7 @@ fn a_second_press_ends_every_gesture_a_button_holds() {
         cx: 0.0,
         cy: 0.0,
         keyboard: Some(Rect::new(0, 0, 10, 10)),
+        owed: None,
     };
     assert!(
         !keyboard.ends_on_press(),
@@ -293,6 +295,7 @@ fn is_resize_of_only_matches_its_own_window() {
         cx: 0.0,
         cy: 0.0,
         keyboard: None,
+        owed: None,
     };
     assert!(r.is_resize_of(a));
     assert!(!r.is_resize_of(b));
@@ -1284,5 +1287,156 @@ fn a_window_menu_opened_under_a_resting_pointer_takes_the_click_from_the_window_
         c.side.buttons,
         [],
         "a hears neither the press nor the release"
+    );
+}
+
+/// A captured 1000x700 virtual screen, drawn only by `tick_now`, with a 300x200 window whose left
+/// or right edge a resize holds; the pointer rests there.
+fn sizing(
+    edge: Edges,
+) -> (
+    crate::harness::Harness,
+    crate::harness::TestClient,
+    crate::harness::Toplevel,
+    smithay::output::Output,
+) {
+    let mut h = crate::harness::Harness::new();
+    let o = captured_screen(&mut h);
+    let mut c = h.connect();
+    let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+    h.state.move_to(t.id, 300, 100);
+    crate::virtualout::tick_now(&mut h.state, &o);
+    h.roundtrip(&mut c);
+    let r = h.state.win(t.id).expect("window").frame_rect();
+    let x = if edge == Edges::LEFT {
+        r.x
+    } else {
+        r.right() - 1
+    };
+    h.pointer_to(f64::from(x), 200.0);
+    h.state.begin_resize(t.id, edge);
+    h.roundtrip(&mut c);
+    c.side.shells[t.shell].asks.clear();
+    (h, c, t, o)
+}
+
+/// A captured 1000x700 virtual screen that only `tick_now` draws.
+pub(crate) fn captured_screen(h: &mut crate::harness::Harness) -> smithay::output::Output {
+    use crate::virtualout::{Kind, Spec, create, tick_now};
+    let spec = Spec {
+        size: (1000, 700),
+        refresh: 60_000,
+        scale: 1.0,
+        transform: smithay::utils::Transform::Normal,
+        position: (0, 0),
+    };
+    let o = create(&mut h.state, "REMOTE-1", spec, Kind::Remote);
+    h.state.update_layout();
+    h.dispatch();
+    let mut capture = h.connect_capture((1000, 700));
+    capture.ext_session(h);
+    tick_now(&mut h.state, &o);
+    assert!(crate::backend::draws_pointer_frames(&h.state, &o));
+    // The session lasts as long as its client.
+    std::mem::forget(capture);
+    o
+}
+
+/// Move the pointer `n` pixels right, one per motion.
+fn nudge(h: &mut crate::harness::Harness, n: i32) {
+    for _ in 0..n {
+        let p = h.state.pointer_location();
+        h.pointer_to(p.x + 1.0, p.y);
+    }
+}
+
+#[test]
+fn a_dragged_edge_asks_the_client_for_one_size_a_frame() {
+    for (edge, widths) in [(Edges::RIGHT, [340, 350]), (Edges::LEFT, [260, 250])] {
+        let (mut h, mut c, t, o) = sizing(edge);
+        nudge(&mut h, 40);
+        h.roundtrip(&mut c);
+        assert_eq!(c.side.shells[t.shell].asks, [], "{edge:?}: before a frame");
+        crate::virtualout::tick_now(&mut h.state, &o);
+        nudge(&mut h, 10);
+        crate::virtualout::tick_now(&mut h.state, &o);
+        crate::virtualout::tick_now(&mut h.state, &o);
+        h.roundtrip(&mut c);
+        assert_eq!(
+            c.side.shells[t.shell].asks,
+            widths.map(|w| (w, 200)),
+            "{edge:?}: 50 motions, 2 frames that follow one and 1 that follows none"
+        );
+    }
+}
+
+#[test]
+fn a_resize_that_ends_between_frames_sends_its_last_size() {
+    type End = fn(&mut State, WindowId);
+    let ends: [(&str, End); 3] = [
+        ("released", |s, _| s.end_interaction()),
+        ("taken away", |s, _| s.cancel_interaction()),
+        ("cut short", |s, w| s.cancel_interaction_for(w)),
+    ];
+    for (how, end) in ends {
+        let (mut h, mut c, t, _o) = sizing(Edges::RIGHT);
+        nudge(&mut h, 40);
+        end(&mut h.state, t.id);
+        assert_eq!(h.state.interaction, Interaction::Idle);
+        h.roundtrip(&mut c);
+        assert_eq!(
+            c.side.shells[t.shell].asks.last(),
+            Some(&(340, 200)),
+            "{how}"
+        );
+    }
+}
+
+#[test]
+fn a_resize_sends_each_size_where_no_frame_will_come() {
+    let mut h = crate::harness::Harness::new();
+    h.output("TEST-1", 1024, 768);
+    let mut c = h.connect();
+    let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+    h.state.move_to(t.id, 300, 100);
+    let r = h.state.win(t.id).expect("window").frame_rect();
+    h.pointer_to(f64::from(r.right() - 1), 200.0);
+    h.state.begin_resize(t.id, Edges::RIGHT);
+    h.roundtrip(&mut c);
+    c.side.shells[t.shell].asks.clear();
+    crate::backend::take_asks();
+    nudge(&mut h, 3);
+    assert_eq!(
+        crate::backend::take_scene_outputs(),
+        Vec::<String>::new(),
+        "a right edge moves nothing"
+    );
+    h.roundtrip(&mut c);
+    assert_eq!(
+        c.side.shells[t.shell].asks,
+        [(301, 200), (302, 200), (303, 200)]
+    );
+}
+
+#[test]
+fn a_keyboard_size_sends_each_step_before_a_frame() {
+    use crate::keys::KEY_Right;
+    let mut h = crate::harness::Harness::new();
+    let o = captured_screen(&mut h);
+    let mut c = h.connect();
+    let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+    h.state.move_to(t.id, 300, 100);
+    crate::virtualout::tick_now(&mut h.state, &o);
+    h.state.begin_key_size(t.id);
+    h.state.interaction_key(KEY_Right);
+    h.roundtrip(&mut c);
+    c.side.shells[t.shell].asks.clear();
+    h.state.interaction_key(KEY_Right);
+    h.state.interaction_key(KEY_Right);
+    h.roundtrip(&mut c);
+    let step = crate::keyboard::KEY_STEP;
+    assert_eq!(
+        c.side.shells[t.shell].asks,
+        [(300 + step, 200), (300 + 2 * step, 200)]
     );
 }
