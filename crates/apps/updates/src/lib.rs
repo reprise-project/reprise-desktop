@@ -22,6 +22,7 @@ mod tray;
 mod window;
 mod worker;
 
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, Sender, channel};
 
@@ -451,6 +452,10 @@ impl UpdatesApp {
         }
     }
 
+    fn brought_keys(&self) -> BTreeSet<String> {
+        self.brought.iter().map(|(_, row)| row.key()).collect()
+    }
+
     /// The list's rows: the updates a check found and the ones they bring along.
     fn rows(&self) -> Vec<Update> {
         if self.brought.is_empty() {
@@ -465,6 +470,7 @@ impl UpdatesApp {
     fn sync_window(&mut self, ctx: &Ctx) {
         self.window
             .fit(ctx.size, ctx.forms().text, &ctx.theme.controls());
+        self.window.brought = self.brought_keys();
         self.window.sync(
             &self.phase,
             &self.rows(),
@@ -905,6 +911,7 @@ mod tests {
         let cm = theme.controls();
         let sync = |app: &mut UpdatesApp| {
             let rows = app.rows();
+            app.window.brought = app.brought_keys();
             app.window.sync(&app.phase, &rows, app.hold, &text, &theme);
         };
         sync(&mut app);
