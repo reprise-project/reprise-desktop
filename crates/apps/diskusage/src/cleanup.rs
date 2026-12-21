@@ -11,6 +11,7 @@ use reprisekit::icontheme::IconCache;
 use reprisekit::raster::Rect;
 use reprisekit::theme::TextUnits;
 use reprisekit::tr;
+use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -204,7 +205,12 @@ impl Cleanup {
         }
     }
 
-    fn list_mut(&mut self) -> (&mut ListBox, &mut Vec<Option<reprisekit::raster::Canvas>>) {
+    fn list_mut(
+        &mut self,
+    ) -> (
+        &mut ListBox,
+        &mut Vec<Option<Rc<reprisekit::raster::Canvas>>>,
+    ) {
         match self.form.item_mut(LIST).map(|it| &mut it.control) {
             Some(Control::ListBox { list, icons }) => (list, icons),
             _ => unreachable!("the box holds its list"),
@@ -245,7 +251,10 @@ impl Cleanup {
         }
         let parts: Vec<Part> = self.parts.iter().map(|(p, _)| *p).collect();
         let (_, icons) = self.list_mut();
-        *icons = parts.iter().map(|p| cache.get(icon_name(*p), px)).collect();
+        *icons = parts
+            .iter()
+            .map(|p| cache.get(icon_name(*p), px).map(Rc::new))
+            .collect();
     }
 
     /// Takes `part`'s count: its row shows the size, or unchecks and greys when there is nothing

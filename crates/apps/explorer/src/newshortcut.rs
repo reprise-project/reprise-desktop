@@ -4,6 +4,7 @@
 
 use reprisekit::tr;
 use std::path::PathBuf;
+use std::rc::Rc;
 
 use repriseapp::filedlg::Driven;
 use repriseapp::formscroll;
@@ -41,7 +42,11 @@ impl ShortcutWizard {
         self.waits = IconWaits::default();
         let px = reprisekit::controls::listbox::icon_px(cm);
         let shown = (self.apps.iter())
-            .map(|a| self.waits.first(icons, &[a.icon.as_deref()?], px))
+            .map(|a| {
+                self.waits
+                    .first(icons, &[a.icon.as_deref()?], px)
+                    .map(Rc::new)
+            })
             .collect();
         self.wizard.set_icons(shown);
     }

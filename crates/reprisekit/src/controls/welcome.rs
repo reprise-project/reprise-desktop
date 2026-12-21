@@ -18,6 +18,7 @@ use crate::look::Paint;
 use crate::raster::{Canvas, Rect};
 use crate::text::{TextRenderer, wrap};
 use crate::theme::Theme;
+use std::rc::Rc;
 
 pub const CLIENT: (i32, i32) = wizard::CLIENT;
 /// `[accessibility] text_size`'s steps, in percent.
@@ -122,7 +123,7 @@ impl Face {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Wallpapers {
     pub list: ListBox,
-    pub icons: Vec<Option<Canvas>>,
+    pub icons: Vec<Option<Rc<Canvas>>>,
     pub values: Vec<String>,
 }
 
@@ -919,7 +920,7 @@ mod tests {
         assert_eq!(l.selected, Some(1));
         put(&mut w, l);
         let mut refill = filled(Some(1));
-        refill.icons[2] = Some(Canvas::new(4, 4));
+        refill.icons[2] = Some(Rc::new(Canvas::new(4, 4)));
         w.set_wallpapers(refill.clone());
         let icons = match w.wizard.form.item(WALLPAPER).map(|i| &i.control) {
             Some(Control::ListBox { icons, .. }) => icons.clone(),

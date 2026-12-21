@@ -8,6 +8,7 @@ use reprisekit::raster::Rect;
 use std::borrow::Cow;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
@@ -184,7 +185,7 @@ impl SettingsApp {
         let mut any = t.take_thumbnailers_landed();
         for done in t.drain().into_iter().filter(|d| d.scale == scale) {
             let icon = backgroundpage::picture_icon(&done.thumb, px, scale);
-            self.picture_icons.insert(done.path, icon);
+            self.picture_icons.insert(done.path, Rc::new(icon));
             any = true;
         }
         if any && !backgroundpage::slideshow(&self.bg()) {

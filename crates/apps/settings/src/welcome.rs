@@ -17,6 +17,7 @@ use reprisekit::theme::Theme;
 use reprisekit::wallpapers::Builtin;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 
 /// Whether `s`'s look is dark: its mode ([`appearancepage::mode_dark`]), or a dark Classic scheme.
 pub(crate) fn dark(s: &Settings) -> bool {
@@ -109,9 +110,9 @@ pub fn wallpapers(
     on: Option<&str>,
     paths: &[PathBuf],
     icons: Option<&RowIcons>,
-    thumbs: &[(Builtin, Canvas)],
-    pictures: &HashMap<PathBuf, Canvas>,
-) -> (ListBox, Vec<Option<Canvas>>, Vec<String>) {
+    thumbs: &[(Builtin, Rc<Canvas>)],
+    pictures: &HashMap<PathBuf, Rc<Canvas>>,
+) -> (ListBox, Vec<Option<Rc<Canvas>>>, Vec<String>) {
     let shown = wallpaper(text, picks, on);
     let mut paths = paths.to_vec();
     if let Some(p) = picture(&shown)
@@ -165,13 +166,15 @@ fn picture(wallpaper: &str) -> Option<PathBuf> {
         .flatten()
 }
 
-/// The "(None)" row's icon and a picture row's.
-pub type RowIcons = (Option<Canvas>, Option<Canvas>);
+pub use crate::backgroundpage::RowIcons;
 
 /// The Background page's [`RowIcons`] from the icon theme at `px`.
 pub fn row_icons(icons: &mut IconCache, px: i32) -> RowIcons {
     let none = (icons.get("process-stop", px)).or_else(|| icons.get("dialog-cancel", px));
-    (none, icons.get("image-x-generic", px))
+    (
+        none.map(Rc::new),
+        icons.get("image-x-generic", px).map(Rc::new),
+    )
 }
 
 /// The pictures the Background page lists from the Pictures folder. Reads the folders: off the

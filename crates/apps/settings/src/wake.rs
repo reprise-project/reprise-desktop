@@ -5,6 +5,7 @@ use crate::{
     PAGE_ACTION, SettingsApp, backgroundpage, pages, permissions::PermissionList, take, wallpapers,
 };
 use reprisebus::instance;
+use std::rc::Rc;
 use std::sync::atomic::Ordering;
 use std::sync::mpsc::{Receiver, channel};
 
@@ -110,7 +111,7 @@ impl SettingsApp {
             };
             if let Some(t) = drawn {
                 self.thumbing = None;
-                self.thumbs = t;
+                self.thumbs = t.into_iter().map(|(b, c)| (b, Rc::new(c))).collect();
                 if !backgroundpage::slideshow(&self.bg()) {
                     backgroundpage::set_thumbs(
                         &mut self.sheet.pages[Page::Background.index()],

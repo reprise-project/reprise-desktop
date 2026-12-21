@@ -14,6 +14,7 @@ use reprisekit::controls::openwith;
 use reprisekit::raster::Canvas;
 use reprisekit::tr;
 use std::path::PathBuf;
+use std::rc::Rc;
 use std::sync::mpsc::Receiver;
 
 pub const LIST: &str = "search_providers";
@@ -113,7 +114,7 @@ fn list(form: &Form) -> Option<&ListBox> {
     }
 }
 
-fn list_mut(form: &mut Form) -> Option<(&mut ListBox, &mut Vec<Option<Canvas>>)> {
+fn list_mut(form: &mut Form) -> Option<(&mut ListBox, &mut Vec<Option<Rc<Canvas>>>)> {
     match form.item_mut(LIST).map(|i| &mut i.control) {
         Some(Control::ListBox { list, icons }) => Some((list, icons)),
         _ => None,
@@ -284,6 +285,7 @@ impl SettingsApp {
                 (r.icon.as_deref())
                     .and_then(&mut *get)
                     .or_else(|| get(openwith::PROGRAM_ICON))
+                    .map(Rc::new)
             })
             .collect();
         if let Some((_, icons)) = list_mut(&mut self.sheet.pages[Page::Search.index()]) {

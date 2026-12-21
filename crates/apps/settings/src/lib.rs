@@ -683,21 +683,21 @@ struct SettingsApp {
     display: displayhost::DisplayHost,
     wallpapers: Vec<PathBuf>,
     picture: Option<backgroundpage::Picture>,
-    wallpaper_icons: Option<(Option<Canvas>, Option<Canvas>)>,
+    wallpaper_icons: Option<backgroundpage::RowIcons>,
     /// The icon size the lists' and the Start menu tree's icons were last looked up at
     /// ([`reprisekit::controls::listbox::icon_px`]); None before the first.
     list_icon_px: Option<i32>,
     folder_icon: Option<Canvas>,
     /// The built-ins of the Background list's last Picture fill, from [`backgroundpage::fill`].
     listed_builtins: Vec<Builtin>,
-    thumbs: Vec<(Builtin, Canvas)>,
+    thumbs: Vec<(Builtin, Rc<Canvas>)>,
     thumbing: Option<Receiver<Vec<(Builtin, Canvas)>>>,
     /// The glass mode and the built-ins `thumbs` were drawn for, None before the first.
     thumbs_for: Option<(reprisekit::glass::Mode, Vec<Builtin>)>,
     /// The thumbnail worker for the Background list's own pictures, started with the first ask.
     picture_thumbs: Option<repriseapp::thumbs::Thumbs>,
     /// Those pictures' row icons, at `picture_icons_at`'s list icon size and scale.
-    picture_icons: HashMap<PathBuf, Canvas>,
+    picture_icons: HashMap<PathBuf, Rc<Canvas>>,
     picture_icons_at: (i32, i32),
     /// The Advanced page's Clear, under way.
     clearing: Option<Receiver<reprisefs::thumbnails::Cleared>>,

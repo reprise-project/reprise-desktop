@@ -16,6 +16,7 @@ use crate::look::Paint;
 use crate::raster::{Canvas, Rect};
 use crate::text::TextRenderer;
 use crate::theme::Theme;
+use std::rc::Rc;
 
 pub const CLIENT: (i32, i32) = wizard::CLIENT;
 /// The longest name a shortcut takes, in bytes: its file adds `.desktop` and a number up to
@@ -73,7 +74,7 @@ pub struct NewShortcut {
     pub page: Page,
     pub wizard: Wizard,
     programs: Vec<String>,
-    icons: Vec<Option<Canvas>>,
+    icons: Vec<Option<Rc<Canvas>>>,
     location: String,
     program: Option<usize>,
     name: String,
@@ -99,7 +100,7 @@ impl NewShortcut {
     }
 
     /// The list's row icons, parallel to the programs; drawn from the next layout on.
-    pub fn set_icons(&mut self, icons: Vec<Option<Canvas>>) {
+    pub fn set_icons(&mut self, icons: Vec<Option<Rc<Canvas>>>) {
         if let Some(Control::ListBox { icons: shown, .. }) =
             self.wizard.form.item_mut(PROGRAMS).map(|i| &mut i.control)
         {

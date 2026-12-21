@@ -4,6 +4,7 @@
 //! does; the compositor watches the folder.
 
 use std::path::Path;
+use std::rc::Rc;
 
 use reprisefs::apps;
 use reprisefs::quicklaunch as ql;
@@ -150,7 +151,7 @@ pub fn remove(dir: &Path, file: &str) -> std::io::Result<()> {
     std::fs::remove_file(dir.join(file))
 }
 
-fn list_mut(form: &mut Form) -> Option<(&mut ListBox, &mut Vec<Option<Canvas>>)> {
+fn list_mut(form: &mut Form) -> Option<(&mut ListBox, &mut Vec<Option<Rc<Canvas>>>)> {
     match form.item_mut(LIST).map(|i| &mut i.control) {
         Some(Control::ListBox { list, icons }) => Some((list, icons)),
         _ => None,
@@ -189,7 +190,7 @@ pub fn sync(form: &mut Form, n: usize) {
 pub fn set_icons(form: &mut Form, list: &[Launcher], get: &mut dyn FnMut(&str) -> Option<Canvas>) {
     let got = list
         .iter()
-        .map(|l| get(l.icon.as_deref().unwrap_or("application-x-executable")))
+        .map(|l| get(l.icon.as_deref().unwrap_or("application-x-executable")).map(Rc::new))
         .collect();
     if let Some((_, icons)) = list_mut(form) {
         *icons = got;
