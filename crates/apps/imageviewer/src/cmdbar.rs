@@ -179,9 +179,10 @@ impl Viewer {
         self.commands.bar.hot.take().is_some()
     }
 
-    /// The menu a command opened closed: the command stops showing held.
+    /// The menu a command or the toolbar's » opened closed: what opened it stops showing held.
     pub(crate) fn command_menu_closed(&mut self) {
         self.commands.menu_closed();
+        self.tools.bar.more_held = false;
     }
 
     /// A key while the bar has the keyboard: the bar's own keys, and Escape hands the keyboard

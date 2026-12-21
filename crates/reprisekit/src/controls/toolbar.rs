@@ -251,44 +251,113 @@ pub fn layout(
 /// The » button's width, where a strip folds the items it has no room for.
 pub const MORE_W: i32 = 14;
 
-/// How many of `rects` (from [`layout`]) show in `r`, and the » button at `r`'s right end when
-/// some do not fit: those past the last that fits fold into its menu, and a separator left
-/// last goes with them.
-pub fn fold(tb: &ToolBar, rects: &[Rect], r: Rect) -> (usize, Option<Rect>) {
-    if rects.last().is_none_or(|l| l.right() <= r.right()) {
-        return (rects.len(), None);
-    }
-    let more = Rect::new(r.right() - MORE_W, r.y, MORE_W, r.height);
-    let mut shown = rects.iter().take_while(|b| b.right() <= more.x).count();
-    while shown > 0 && matches!(tb.items.get(shown - 1), Some(Item::Separator)) {
-        shown -= 1;
-    }
-    (shown, Some(more))
+/// A strip cut to its room: the rects of the items it shows, and the » button the rest fold
+/// into.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Fit {
+    pub rects: Vec<Rect>,
+    pub more: Option<Rect>,
 }
 
-/// The buttons [`fold`] put in the » menu, by index, in strip order.
-pub fn folded(tb: &ToolBar, shown: usize) -> impl Iterator<Item = usize> + '_ {
-    (shown..tb.items.len()).filter(|&i| !matches!(tb.items[i], Item::Separator))
+impl Fit {
+    /// `rects` (from [`layout`], as the host placed them) cut to `r`: those past the last that
+    /// fits fold into a » at `r`'s right end, and a separator left last goes with them.
+    pub fn new(tb: &ToolBar, mut rects: Vec<Rect>, r: Rect) -> Fit {
+        if rects.last().is_none_or(|l| l.right() <= r.right()) {
+            return Fit { rects, more: None };
+        }
+        let more = Rect::new(r.right() - MORE_W, r.y, MORE_W, r.height);
+        let mut shown = rects.iter().take_while(|b| b.right() <= more.x).count();
+        while shown > 0 && matches!(tb.items.get(shown - 1), Some(Item::Separator)) {
+            shown -= 1;
+        }
+        rects.truncate(shown);
+        Fit {
+            rects,
+            more: Some(more),
+        }
+    }
+
+    /// The buttons in the » menu, by index, in strip order.
+    pub fn folded<'a>(&self, tb: &'a ToolBar) -> impl Iterator<Item = usize> + 'a {
+        (self.rects.len()..tb.items.len()).filter(|&i| !matches!(tb.items[i], Item::Separator))
+    }
+
+    /// [`hit`] on the items shown, or the ».
+    pub fn hit(&self, tb: &ToolBar, x: i32, y: i32) -> Option<Hit> {
+        if self.more.is_some_and(|m| m.contains(x, y)) {
+            return Some(Hit::More);
+        }
+        hit(tb, &self.rects, x, y).map(Hit::Item)
+    }
+
+    /// The right edge of what the strip shows, the » included; `x` when it shows nothing.
+    pub fn right(&self, x: i32) -> i32 {
+        (self.more.iter().chain(&self.rects))
+            .map(|r| r.right())
+            .fold(x, i32::max)
+    }
 }
 
-/// The » button in `r` (logical px), hot and held as `tb` has it.
-pub fn draw_more(c: &mut Canvas, p: &Paint, tb: &ToolBar, r: Rect) {
+/// [`layout`] in `r`, cut to it by [`Fit::new`].
+pub fn fit(tb: &ToolBar, text: &TextRenderer, px: u32, r: Rect, cm: &ControlMetrics) -> Fit {
+    Fit::new(tb, layout(tb, text, px, r, cm), r)
+}
+
+/// The items `f` shows, as [`draw`] or, with `glass_ink`, [`draw_over_glass`] draw them, and its
+/// » after them.
+#[expect(clippy::too_many_arguments)]
+pub fn draw_fit(
+    c: &mut Canvas,
+    text: &TextRenderer,
+    p: &Paint,
+    tb: &ToolBar,
+    r: Rect,
+    f: &Fit,
+    glass_ink: Option<Color>,
+    px: u32,
+) {
+    draw_strip(c, text, p, tb, r, &f.rects, px, glass_ink);
+    if let Some(m) = f.more {
+        draw_more(c, p, tb, m, glass_ink);
+    }
+}
+
+/// The » button in `r` (logical px), hot and held as `tb` has it; at rest its glyph takes
+/// `glass_ink` over glass.
+pub fn draw_more(c: &mut Canvas, p: &Paint, tb: &ToolBar, r: Rect, glass_ink: Option<Color>) {
     let state = look::state(true, tb.more_hot, tb.more_held, false);
     let sr = r.scaled(p.s);
     look::draw_button(c, p, sr, None, state);
     let off = look::content_shift(p, state);
     let at = Rect::new(sr.x + off, sr.y + off, sr.width, sr.height);
-    crate::taskbar::draw_more(c, at, look::arrow_ink(p, state), p.s);
+    let ink = match glass_ink {
+        Some(ink) if state == State::Normal => ink,
+        _ => look::arrow_ink(p, state),
+    };
+    crate::taskbar::draw_more(c, at, ink, p.s);
 }
 
-/// The » button's `access` part: a button with a menu, under the strip's node `bar`.
-pub fn access_more(r: Rect, tree: &mut Tree, bar: NodeId) {
-    let mut n = access::button(r, &tr!("commandbar-more"), true, false);
-    n.set_has_popup(accesskit::HasPopup::Menu);
-    tree.push(bar, "more", n);
+/// [`access`] of the items `f` shows, and its » as a button with a menu.
+pub fn access_fit(
+    tb: &ToolBar,
+    r: Rect,
+    f: &Fit,
+    names: &[String],
+    tree: &mut Tree,
+    parent: NodeId,
+    key: impl std::hash::Hash,
+) -> NodeId {
+    let bar = access(tb, r, &f.rects, names, tree, parent, key);
+    if let Some(m) = f.more {
+        let mut n = access::button(m, &tr!("commandbar-more"), true, false);
+        n.set_has_popup(accesskit::HasPopup::Menu);
+        tree.push(bar, "more", n);
+    }
+    bar
 }
 
-/// What the pointer is on in a strip [`fold`] may have folded.
+/// What the pointer is on in a strip [`Fit`] may have folded.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Hit {
     Item(usize),
@@ -302,14 +371,6 @@ impl Hit {
             Hit::More => None,
         }
     }
-}
-
-/// [`hit`] on a strip [`fold`] cut to `rects`, with its » button at `more`.
-pub fn hit_folded(tb: &ToolBar, rects: &[Rect], more: Option<Rect>, x: i32, y: i32) -> Option<Hit> {
-    if more.is_some_and(|m| m.contains(x, y)) {
-        return Some(Hit::More);
-    }
-    hit(tb, rects, x, y).map(Hit::Item)
 }
 
 /// The item under `(x, y)`, or `None` over a separator, a disabled item or empty space.
@@ -1014,27 +1075,19 @@ mod tests {
         let cm = ControlMetrics::CLASSIC;
         let wide = Rect::new(0, 0, 400, HEIGHT);
         let rects = layout(&tb, &text, 11, wide, &cm);
-        assert_eq!(fold(&tb, &rects, wide), (4, None), "everything fits");
+        let all = Fit::new(&tb, rects.clone(), wide);
+        assert_eq!((all.rects.len(), all.more), (4, None), "everything fits");
         let narrow = Rect::new(0, 0, rects[2].right() + MORE_W - 1, HEIGHT);
-        let (shown, more) = fold(&tb, &rects, narrow);
-        assert_eq!(shown, 1, "the separator left last folds too");
+        let f = Fit::new(&tb, rects.clone(), narrow);
+        assert_eq!(f.rects, rects[..1], "the separator left last folds too");
+        let m = Rect::new(narrow.right() - MORE_W, 0, MORE_W, HEIGHT);
+        assert_eq!(f.more, Some(m));
+        assert_eq!(f.right(0), narrow.right(), "the » ends the strip");
+        assert_eq!(f.folded(&tb).collect::<Vec<_>>(), [2, 3]);
+        assert_eq!(f.hit(&tb, m.x + 2, 4), Some(Hit::More));
+        assert_eq!(f.hit(&tb, rects[0].x + 2, 4), Some(Hit::Item(0)));
         assert_eq!(
-            more,
-            Some(Rect::new(narrow.right() - MORE_W, 0, MORE_W, HEIGHT))
-        );
-        assert_eq!(folded(&tb, shown).collect::<Vec<_>>(), [2, 3]);
-        let m = more.unwrap();
-        let shown_rects = &rects[..shown];
-        assert_eq!(
-            hit_folded(&tb, shown_rects, more, m.x + 2, 4),
-            Some(Hit::More)
-        );
-        assert_eq!(
-            hit_folded(&tb, shown_rects, more, rects[0].x + 2, 4),
-            Some(Hit::Item(0))
-        );
-        assert_eq!(
-            hit_folded(&tb, shown_rects, more, rects[2].x + 2, 4),
+            f.hit(&tb, rects[2].x + 2, 4),
             None,
             "a folded button is not hit"
         );
@@ -1064,7 +1117,7 @@ mod tests {
                     };
                     let mut c = Canvas::new((r.width * s) as u32, (r.height * s) as u32);
                     c.fill_rect(c.bounds(), p.cs.button_face);
-                    draw_more(&mut c, &p, &tb, r);
+                    draw_more(&mut c, &p, &tb, r, None);
                     got.push((format!("{i:?}@{s} {name}"), crate::pins::fnv(&c)));
                 }
             }
@@ -1072,6 +1125,62 @@ mod tests {
         let distinct: std::collections::HashSet<_> = got.iter().map(|g| g.1).collect();
         assert_eq!(distinct.len(), got.len(), "each state draws apart");
         crate::pins::check("toolbar_more", &got);
+    }
+
+    #[test]
+    fn a_folded_labelled_strip_is_pinned_per_interface_scale_and_more_state() {
+        crate::pins::fonts();
+        let mut got = Vec::new();
+        for i in [
+            crate::interface::Interface::Classic,
+            crate::interface::Interface::Blue,
+        ] {
+            let theme = crate::interfaces::theme_for(i);
+            let (text, px) = (TextRenderer::load(&theme.fonts), theme.fonts.size_px);
+            let cm = theme.look.controls_at_100();
+            let r = Rect::new(0, 0, 150, height(true, &cm));
+            for s in [1, 2] {
+                let p = Paint { s, ..theme.paint() };
+                for (name, hot, held) in [
+                    ("rest", false, false),
+                    ("hot", true, false),
+                    ("held", true, true),
+                ] {
+                    let tb = ToolBar {
+                        more_hot: hot,
+                        more_held: held,
+                        ..explorer_strip()
+                    };
+                    let f = fit(&tb, &text, px, r, &cm);
+                    let more = f.more.expect("Folders and Views fold");
+                    assert!(f.rects.len() >= 2, "{i:?}: Back and Forward show");
+                    assert!(f.rects.last().unwrap().right() <= more.x, "{i:?}: » last");
+                    let mut c = Canvas::new((r.width * s) as u32, (r.height * s) as u32);
+                    draw_fit(&mut c, &text, &p, &tb, r, &f, None, px);
+                    got.push((format!("{i:?}@{s} {name}"), crate::pins::fnv(&c)));
+                }
+            }
+        }
+        let distinct: std::collections::HashSet<_> = got.iter().map(|g| g.1).collect();
+        assert_eq!(distinct.len(), got.len(), "each state draws apart");
+        crate::pins::check("toolbar_folded", &got);
+    }
+
+    #[test]
+    fn over_glass_the_more_glyph_at_rest_takes_the_glass_ink() {
+        let theme = crate::interfaces::theme_for(crate::interface::Interface::Glass);
+        let ink = crate::look::ink_on_glass(&theme).expect("Glass inks over glass");
+        let r = Rect::new(0, 0, MORE_W, BIG_HEIGHT);
+        let tb = small(Vec::new());
+        let mut c = Canvas::new(MORE_W as u32, BIG_HEIGHT as u32);
+        draw_more(&mut c, &theme.paint(), &tb, r, Some(ink));
+        let opaque = |p: &&u32| *p >> 24 == 0xFF;
+        let want = 0xFF00_0000 | u32::from(ink.r) << 16 | u32::from(ink.g) << 8 | u32::from(ink.b);
+        assert!(
+            c.pixels.iter().filter(opaque).all(|&p| p == want),
+            "the glyph's solid pixels are the glass ink"
+        );
+        assert!(c.pixels.contains(&want), "the glyph draws");
     }
 
     #[test]

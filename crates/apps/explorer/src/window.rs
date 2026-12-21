@@ -365,10 +365,14 @@ pub fn layout(
 /// hidden or too narrow, and under the shell layout, whose field is [`ShellLayout::search`].
 pub fn search_field(ex: &Explorer, ctx: &Ctx) -> Option<Rect> {
     let band = ex.layout(ctx).toolbar?;
-    let cm = ctx.theme.controls();
-    let rects = toolbar::layout(&ex.toolbar, &ctx.text, ctx.theme.fonts.size_px, band, &cm);
-    let right = rects.iter().map(|r| r.right()).max().unwrap_or(band.x);
-    searchfield::layout(band, right, &cm)
+    let right = toolbar_fit(ex, band, ctx).right(band.x);
+    searchfield::layout(band, right, &ctx.theme.controls())
+}
+
+/// The toolbar's buttons in its `band`, those past its room folded under a ».
+pub fn toolbar_fit(ex: &Explorer, band: Rect, ctx: &Ctx) -> toolbar::Fit {
+    let px = ctx.theme.fonts.size_px;
+    toolbar::fit(&ex.toolbar, &ctx.text, px, band, &ctx.theme.controls())
 }
 
 /// Paints the window, bottom layer first; the view goes down before the bar
@@ -476,13 +480,9 @@ pub fn draw(ex: &Explorer, c: &mut Canvas, ctx: &Ctx) {
         .then(|| reprisekit::look::ink_on_glass(&ctx.theme))
         .flatten();
     let toolbar = lay.toolbar.map(|r| {
-        let rects = toolbar::layout(&ex.toolbar, &ctx.text, px, r, &ctx.theme.controls());
-        let tb = &ex.toolbar;
-        match glass_ink {
-            Some(ink) => toolbar::draw_over_glass(c, &ctx.text, &paint, tb, r, &rects, ink, px),
-            None => toolbar::draw(c, &ctx.text, &paint, tb, r, &rects, px),
-        }
-        rects
+        let fit = toolbar_fit(ex, r, ctx);
+        toolbar::draw_fit(c, &ctx.text, &paint, &ex.toolbar, r, &fit, glass_ink, px);
+        fit.rects
     });
     let address = lay.address.map(|r| {
         let al = addressbar::layout(&ex.address, &ctx.text, px, r, &ctx.theme.controls());
@@ -659,8 +659,8 @@ pub fn access(ex: &Explorer, tree: &mut Tree, ctx: &Ctx) {
     let lay = ex.layout(ctx);
     let menus = ex.bar.access(&ex.bar_layout(ctx), tree, ROOT);
     if let Some(r) = lay.toolbar {
-        let rects = toolbar::layout(&ex.toolbar, &ctx.text, px, r, &ctx.theme.controls());
-        let bar = toolbar::access(&ex.toolbar, r, &rects, &[], tree, ROOT, "toolbar");
+        let fit = toolbar_fit(ex, r, ctx);
+        let bar = toolbar::access_fit(&ex.toolbar, r, &fit, &[], tree, ROOT, "toolbar");
         // Named as the Toolbars menu row that shows it.
         let name = tr!("menu-toolbars-standard-buttons");
         if let Some(n) = tree.get_mut(bar) {
