@@ -120,12 +120,23 @@ pub fn setup(state: &mut State, g: Greeting) {
     came_forward(state);
 }
 
-/// The login screen `g` asks for, in `interface`.
+/// The login screen `g` asks for, in `interface`. Glass opens on every tile while another listed
+/// account than the console's last one is logged on, so its session is one click away; the
+/// ended-early notice keeps the last user's tile, the only screen that shows it.
 fn screen(g: &Greeting, interface: Interface) -> Logon {
     let users = logon_users(&g.users);
     let mut model = Logon::new(interface, users, g.show_users, g.last_user.as_deref());
     model.over_picture = crate::greeter::background(g).is_some();
     model.ease_of_access = true;
+    let last = g.recent_user.as_ref().or(g.last_user.as_ref());
+    let another_in = (g.users.iter()).any(|u| u.note.is_some() && Some(&u.name) != last);
+    if interface == Interface::Glass
+        && g.show_users
+        && another_in
+        && g.notice != Some(Notice::SessionEndedEarly)
+    {
+        model.pick_user(g.last_user.as_deref());
+    }
     if g.notice == Some(Notice::SessionEndedEarly) {
         model.info(logon::text::session_ended_early());
     }
