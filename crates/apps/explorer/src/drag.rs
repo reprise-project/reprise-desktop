@@ -37,6 +37,8 @@ pub enum Target {
     Crumb(usize),
     /// A tab in the strip, by its index.
     Tab(usize),
+    /// A view entry that is a launcher whose command takes files: what lands there opens in it.
+    Launcher(usize),
     Background,
 }
 
@@ -76,6 +78,8 @@ pub enum LandedOn {
     Address(usize),
     /// The Recycle Bin, which takes the files as Delete sends them.
     Bin,
+    /// A launcher, whose program opens the files.
+    App(Box<reprisefs::apps::AppEntry>),
 }
 
 /// How long a drop menu waits for the keyboard (the raise it asked for, or its grab) before the
@@ -115,6 +119,20 @@ pub fn bin_accept(offered: Offered) -> Option<Accept> {
         kind: DropKind::Uris,
         actions: move_,
         preferred: Some(DragAction::Move),
+    })
+}
+
+/// A launcher opens copies of files, and takes no web link.
+pub fn launcher_accept(offered: Offered) -> Option<Accept> {
+    let copy = Actions {
+        copy: true,
+        move_: false,
+        ask: false,
+    };
+    (offered.files && !offered.link).then_some(Accept {
+        kind: DropKind::Uris,
+        actions: copy,
+        preferred: Some(DragAction::Copy),
     })
 }
 
@@ -837,6 +855,10 @@ impl Explorer {
         if let Target::TreeBin(_) = over {
             return Some(LandedOn::Bin);
         }
+        if let Target::Launcher(i) = over {
+            let app = self.file_launcher(i)?;
+            return Some(LandedOn::App(Box::new(app.clone())));
+        }
         let closed_tab = matches!(over, Target::Tab(i) if i != self.tabs.strip.open);
         let dir = self.target_dir(&over)?;
         Some(LandedOn::Folder { dir, closed_tab })
@@ -978,10 +1000,11 @@ impl Explorer {
                 None
             }
             Some(Target::TreeBin(_)) => bin_accept(offered),
+            Some(Target::Launcher(_)) => launcher_accept(offered),
             _ => self.folder_accept(over, offered, paths.as_deref(), ctx),
         };
         let (entry, row, crumb) = match over.filter(|_| accept.is_some()) {
-            Some(Target::ViewEntry(i)) => (Some(i), None, None),
+            Some(Target::ViewEntry(i) | Target::Launcher(i)) => (Some(i), None, None),
             Some(Target::TreeRow(i) | Target::TreeBin(i)) => (None, Some(i), None),
             Some(Target::Crumb(i)) => (None, None, Some(i)),
             _ => (None, None, None),
@@ -1048,6 +1071,7 @@ impl Explorer {
         let (dir, closed_tab) = match on {
             LandedOn::Address(at) => return self.address_drop(&data, at, action, ctx),
             LandedOn::Bin => return self.bin_drop(data, asks, ctx),
+            LandedOn::App(app) => return self.app_drop(data, &app, asks, ctx),
             LandedOn::Folder { dir, closed_tab } => (dir, closed_tab),
         };
         let (paths, links) = split_drop(data);
@@ -1110,6 +1134,28 @@ impl Explorer {
         match asks {
             true => Reply {
                 answer_drop: Some(Some(DragAction::Move)),
+                ..reply
+            },
+            false => reply,
+        }
+    }
+
+    /// Files dropped on a launcher open in its program; web links are left.
+    fn app_drop(
+        &mut self,
+        data: Dropped,
+        app: &reprisefs::apps::AppEntry,
+        asks: bool,
+        ctx: &mut Ctx,
+    ) -> Reply {
+        let (paths, _) = split_drop(data);
+        if paths.is_empty() {
+            return nothing(asks);
+        }
+        let reply = self.open_in_app(app, &paths, ctx);
+        match asks {
+            true => Reply {
+                answer_drop: Some(Some(DragAction::Copy)),
                 ..reply
             },
             false => reply,
@@ -1429,6 +1475,10 @@ impl Explorer {
             let shellview::Hit::Entry(i) = shellview::hit(&self.sv, &sl, x, y) else {
                 return self.takes_drop(paths, &here).then_some(Target::Background);
             };
+            if self.file_launcher(i).is_some() {
+                let own = self.items.get(i).is_some_and(|it| paths.contains(&it.path));
+                return (!own).then_some(Target::Launcher(i));
+            }
             return match self.entry_dir(i) {
                 Some(dir) => self.takes_drop(paths, &dir).then_some(Target::ViewEntry(i)),
                 None if self.plain_file(i) => {
@@ -1468,6 +1518,17 @@ impl Explorer {
         }
         let it = self.items.get(i)?;
         (it.is_dir && !it.is_link || self.takes_into_zip(it)).then(|| it.path.clone())
+    }
+
+    /// Entry `i`'s program when it is a launcher whose command takes files.
+    fn file_launcher(&self, i: usize) -> Option<&reprisefs::apps::AppEntry> {
+        if self.shell_row(i).is_some() {
+            return None;
+        }
+        match self.items.get(i)?.shortcut.as_deref()? {
+            reprisefs::apps::Shortcut::App(app) if app.takes_files() => Some(app),
+            _ => None,
+        }
     }
 
     /// Whether entry `i` is a listed file that is not a zip: a drop on it lands in the folder
@@ -1533,7 +1594,7 @@ impl Explorer {
                 .get(i)
                 .and_then(|r| self.place_of(&r.path))
                 .and_then(|p| self.tree_drop_dir(&p)),
-            Target::TreeBin(_) => None,
+            Target::TreeBin(_) | Target::Launcher(_) => None,
             Target::Background => self.drop_dir(),
         }
     }

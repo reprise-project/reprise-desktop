@@ -783,22 +783,28 @@ impl Explorer {
         self.pasted_read(clip, read, ctx)
     }
 
+    /// Opens `paths` in launcher `app`'s program, as a Paste or a drop onto it does.
+    pub(crate) fn open_in_app(
+        &mut self,
+        app: &apps::AppEntry,
+        paths: &[PathBuf],
+        ctx: &mut Ctx,
+    ) -> Reply {
+        let terminal = repriseconf::current().terminal.clone();
+        match apps::launch_plan(app, &terminal) {
+            Ok(plan) => match plan.open_argvs(paths) {
+                argvs if argvs.is_empty() => Reply::none(),
+                argvs => self.start_app(argvs, Some(plan.app_id()), plan.dir.clone(), &app.name),
+            },
+            Err(refused) => self.exec_refused(&refused, ctx),
+        }
+    }
+
     /// The clipboard's files landed for a paste; `read` names a cut's read.
     pub fn pasted_read(&mut self, clip: FileClip, read: Option<CutId>, ctx: &mut Ctx) -> Reply {
         let (dir, shortcut) = match self.paste.take() {
             None => return Reply::none(),
-            Some(PasteTo::App(app)) => {
-                let terminal = repriseconf::current().terminal.clone();
-                return match reprisefs::apps::launch_plan(&app, &terminal) {
-                    Ok(plan) => match plan.open_argvs(&clip.paths) {
-                        argvs if argvs.is_empty() => Reply::none(),
-                        argvs => {
-                            self.start_app(argvs, Some(plan.app_id()), plan.dir.clone(), &app.name)
-                        }
-                    },
-                    Err(refused) => self.exec_refused(&refused, ctx),
-                };
-            }
+            Some(PasteTo::App(app)) => return self.open_in_app(&app, &clip.paths, ctx),
             Some(PasteTo::Folder(dir)) => (dir, false),
             Some(PasteTo::Zip(dir)) => {
                 return match self.zip_into(&dir) {
