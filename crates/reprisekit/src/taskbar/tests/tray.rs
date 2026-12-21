@@ -556,8 +556,9 @@ fn a_column_too_short_for_its_tray_keeps_the_arrow_and_cells_off_the_clock() {
                     Bands::default(),
                 );
                 for r in l.tray.iter().chain(&l.chevron) {
+                    assert!(r.bottom() <= len, "{interface:?} {len} px long: {r:?}");
                     assert!(
-                        r.bottom() <= l.clock.y - 6,
+                        l.clock.is_empty() || r.bottom() <= l.clock.y - 6,
                         "{interface:?} {len} px long, {tray} shown, {hidden} hidden, \
                          reveal {reveal}: {r:?} ends 6 px or more above the clock {:?}",
                         l.clock
@@ -569,7 +570,7 @@ fn a_column_too_short_for_its_tray_keeps_the_arrow_and_cells_off_the_clock() {
     let l = look_column(
         Interface::Classic,
         Edge::Left,
-        (60, 60),
+        (60, 48),
         arrow_counts(2, 3, 0),
         ClockText::default(),
         Bands::default(),

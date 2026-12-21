@@ -36,6 +36,7 @@ use place::{Change, merge_item};
 
 use crate::compositor::State;
 use crate::raster::Rect;
+use builtin::Builtin;
 use reprisekit::icon::IconSource;
 use reprisekit::trayart::TrayArt;
 use reprisescene::TreeId;
@@ -568,21 +569,59 @@ impl Tray {
         self.all().find(|i| i.id == id)
     }
 
-    pub fn item_at(&self, revealed: usize, leading: usize, index: usize) -> Option<&TrayItem> {
-        match Cell::at(revealed, self.items.len(), leading, index) {
+    pub fn item_at(&self, row: &Row, index: usize) -> Option<&TrayItem> {
+        match row.at(index)? {
             Cell::Item(i) => self.items.get(i),
             Cell::Hidden(i) => self
                 .hidden
-                .get(hidden_index(self.hidden.len(), revealed, i)?),
+                .get(hidden_index(self.hidden.len(), row.revealed, i)?),
             Cell::Builtin(_) => None,
         }
     }
+
+    /// Which of the shown items call for attention.
+    pub(crate) fn calling(&self) -> Vec<bool> {
+        (self.shown().iter())
+            .map(|i| place::calls(i, behaviour_of(&self.choices, i)))
+            .collect()
+    }
+
+    /// The items a bar with `folded` of its own keeps behind its ^ cell or arrow.
+    fn behind(&self, folded: usize) -> impl Iterator<Item = &TrayItem> {
+        let kept = kept_items(&self.calling(), folded);
+        let folded = (self.shown().iter().enumerate())
+            .filter_map(move |(i, item)| (!kept.contains(&i)).then_some(item));
+        self.hidden.iter().chain(folded)
+    }
+}
+
+/// Which shown items stay on a bar that folds `folded` of them, in order: the first ones fold
+/// first, those `calling` for attention after all others.
+fn kept_items(calling: &[bool], folded: usize) -> Vec<usize> {
+    let mut order: Vec<usize> = (0..calling.len()).collect();
+    order.sort_by_key(|&i| calling[i]);
+    let mut kept = order.split_off(folded.min(order.len()));
+    kept.sort_unstable();
+    kept
 }
 
 /// How many tray items the taskbar draws. A peer can register any number of
 /// items; past this the cells would run into the task buttons.
 pub const MAX_ITEMS: usize = 16;
 
+/// How a bar's tray cells run: the open run's hidden items, the leading built-in cells, the items
+/// and the other built-in cells, without those the bar has no room for.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Row {
+    revealed: usize,
+    leading: usize,
+    /// Indices into the shown items.
+    items: Vec<usize>,
+    /// Indices into [`builtin::shown`], the `leading` ones first.
+    own: Vec<usize>,
+}
+
+/// `Item` counts the shown items, folded ones too; `Builtin` counts [`builtin::shown`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Cell {
     Hidden(usize),
@@ -590,20 +629,43 @@ pub enum Cell {
     Builtin(usize),
 }
 
-impl Cell {
-    pub fn at(revealed: usize, items: usize, leading: usize, index: usize) -> Cell {
-        if index < revealed {
-            return Cell::Hidden(index);
+impl Row {
+    /// The row of a bar that folds `folded` of the shown items and leaves `dropped` of the built-in
+    /// cells `own` out; `calling` as [`Tray::calling`] has it.
+    fn new(
+        revealed: usize,
+        calling: &[bool],
+        own: &[Builtin],
+        (folded, dropped): (usize, usize),
+    ) -> Row {
+        let ordinary = (0..own.len()).filter(|&k| !own[k].live());
+        let gone: Vec<usize> = ordinary.rev().take(dropped).collect();
+        let kept: Vec<usize> = (0..own.len()).filter(|k| !gone.contains(k)).collect();
+        Row {
+            revealed,
+            leading: kept.iter().filter(|&&k| own[k].leads()).count(),
+            items: kept_items(calling, folded),
+            own: kept,
         }
-        let index = index - revealed;
-        let shown = items.min(MAX_ITEMS);
-        if index < leading {
-            Cell::Builtin(index)
-        } else if index - leading < shown {
-            Cell::Item(index - leading)
-        } else {
-            Cell::Builtin(index - shown)
+    }
+
+    pub fn at(&self, index: usize) -> Option<Cell> {
+        let Some(i) = index.checked_sub(self.revealed) else {
+            return Some(Cell::Hidden(index));
+        };
+        if i < self.leading {
+            return self.own.get(i).map(|&k| Cell::Builtin(k));
         }
+        match self.items.get(i - self.leading) {
+            Some(&k) => Some(Cell::Item(k)),
+            None => (self.own.get(i - self.items.len())).map(|&k| Cell::Builtin(k)),
+        }
+    }
+
+    /// The cells that show items.
+    fn item_cells(&self) -> std::ops::Range<usize> {
+        let start = self.revealed + self.leading;
+        start..start + self.items.len()
     }
 }
 
@@ -620,26 +682,57 @@ pub fn keep_run<T>(icons: &mut Vec<T>, run: usize, kept: usize) {
     icons.drain(..run.saturating_sub(kept));
 }
 
-pub fn leading(state: &State) -> usize {
-    builtin::shown(state).iter().filter(|b| b.leads()).count()
+/// Leaves in `icons`, one for each cell of a bar with room for all, those of the cells `layout`
+/// has room for. `calling` and `own` as [`Row::new`] takes them.
+pub fn keep_cells<T>(
+    icons: &mut Vec<T>,
+    calling: &[bool],
+    own: &[Builtin],
+    layout: &reprisekit::taskbar::TaskbarLayout,
+) {
+    let row = |left_out| Row::new(layout.tray_hidden, calling, own, left_out);
+    let (whole, kept) = (row((0, 0)), row((layout.tray_folded, layout.tray_dropped)));
+    let cells: Vec<Cell> = (0..icons.len()).map_while(|i| kept.at(i)).collect();
+    let mut index = 0;
+    icons.retain(|_| {
+        index += 1;
+        whole.at(index - 1).is_some_and(|c| cells.contains(&c))
+    });
 }
 
 /// The process owning the StatusNotifier item in bar `bar`'s tray cell `index`.
 pub fn item_pid(state: &State, bar: TreeId, index: usize) -> Option<i32> {
     let tray = state.tray.as_ref()?;
-    tray.item_at(revealed(state, bar), leading(state), index)?
-        .pid
+    tray.item_at(&row(state, bar), index)?.pid
 }
 
-/// How many hidden items bar `bar` shows in front of its icons.
-fn revealed(state: &State, bar: TreeId) -> usize {
-    state.bar(bar).map_or(0, |b| b.layout.tray_hidden)
+pub(crate) fn row(state: &State, bar: TreeId) -> Row {
+    state
+        .bar(bar)
+        .map_or_else(Row::default, |b| row_of(state, &b.layout))
 }
 
-pub fn cell_at(state: &State, bar: TreeId, index: usize) -> Cell {
-    let revealed = revealed(state, bar);
-    let items = state.tray.as_ref().map_or(0, |t| t.items.len());
-    Cell::at(revealed, items, leading(state), index)
+fn row_of(state: &State, layout: &reprisekit::taskbar::TaskbarLayout) -> Row {
+    let calling = state.tray.as_ref().map_or_else(Vec::new, Tray::calling);
+    Row::new(
+        layout.tray_hidden,
+        &calling,
+        &builtin::shown(state),
+        (layout.tray_folded, layout.tray_dropped),
+    )
+}
+
+/// The items behind the ^ cell or arrow of the bar on `output`, as its flyout lists them.
+pub(crate) fn behind(state: &State, output: &Output) -> Vec<TrayItem> {
+    let bar = state.bars.iter().find(|b| b.output == *output);
+    let folded = bar.map_or(0, |b| b.layout.tray_folded);
+    (state.tray.iter())
+        .flat_map(|t| t.behind(folded).cloned())
+        .collect()
+}
+
+pub fn cell_at(state: &State, bar: TreeId, index: usize) -> Option<Cell> {
+    row(state, bar).at(index)
 }
 
 fn tray_readable(state: &mut State, fd: BorrowedFd) {

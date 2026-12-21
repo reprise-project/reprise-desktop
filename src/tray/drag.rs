@@ -7,7 +7,7 @@
 //! picked in Customize does. Escape, or a release anywhere else, leaves it where it was. Alt+Left
 //! and Alt+Right move a focused icon by one cell ([`step`]).
 
-use super::{Cell, MAX_ITEMS, Tray, cell_at, leading};
+use super::{Cell, MAX_ITEMS, Tray, cell_at, row_of};
 use crate::compositor::State;
 use crate::desktop::DRAG_PX;
 use crate::input::{BTN_LEFT, Interaction};
@@ -133,10 +133,10 @@ pub fn release(state: &mut State, bar: TreeId, dragging: bool) {
     }
     match to {
         Some(Drop::Gap(gap)) => {
-            let Some(start) = state.bar(bar).map(|b| item_cells(state, b).start) else {
+            let Some(gap) = state.bar(bar).map(|b| shown_gap(state, b, gap)) else {
                 return;
             };
-            drop_at(state, &held.id, gap - start, held.hidden);
+            drop_at(state, &held.id, gap, held.hidden);
         }
         Some(Drop::Hide) => {
             pick(state, &held.id, Behaviour::Hide);
@@ -171,9 +171,10 @@ pub fn cancel(state: &mut State, bar: TreeId) {
 
 /// Alt+Left (`by` -1) or Alt+Right (+1) on tray cell `cell` of `bar`, which has the keyboard:
 /// an item's icon, with the icons sharing its key, moves past the next other icon. None if `cell`
-/// shows no item; else the cell the icon is in, moved or at the end of the row.
+/// shows no item; else the cell the icon is in, moved or at the end of the row, or `cell` once it
+/// folded for want of room.
 pub fn step(state: &mut State, bar: TreeId, cell: usize, by: isize) -> Option<usize> {
-    let Cell::Item(i) = cell_at(state, bar, cell) else {
+    let Some(Cell::Item(i)) = cell_at(state, bar, cell) else {
         return None;
     };
     let shown = state.tray.as_ref()?.shown();
@@ -188,7 +189,7 @@ pub fn step(state: &mut State, bar: TreeId, cell: usize, by: isize) -> Option<us
     }
     let id = shown[i].id.clone();
     drop_at(state, &id, if to > i { to + 1 } else { to }, false);
-    cell_of(state, state.bar(bar)?, &id)
+    cell_of(state, state.bar(bar)?, &id).or(Some(cell))
 }
 
 /// Ends the press on `bar`, taking its line down. The held item, if one was held.
@@ -202,33 +203,43 @@ fn end(state: &mut State, bar: TreeId) -> Option<Held> {
 
 /// The cells of bar `b`'s tray that show items.
 fn item_cells(state: &State, b: &Bar) -> Range<usize> {
-    let start = b.layout.tray_hidden + leading(state);
-    let shown = state.tray.as_ref().map_or(0, |t| t.shown().len());
-    let laid = b.layout.tray.len();
-    start..(start + shown).min(laid).max(start)
+    let Range { start, end } = row_of(state, &b.layout).item_cells();
+    start..end.min(b.layout.tray.len()).max(start)
+}
+
+/// The gap of the shown items, folded ones too, that gap `gap` of bar `b`'s tray cells is.
+fn shown_gap(state: &State, b: &Bar, gap: usize) -> usize {
+    let row = row_of(state, &b.layout);
+    let before = gap.checked_sub(1).and_then(|c| row.at(c));
+    match (row.at(gap), before) {
+        (Some(Cell::Item(i)), _) => i,
+        (_, Some(Cell::Item(i))) => i + 1,
+        _ => state.tray.as_ref().map_or(0, |t| t.shown().len()),
+    }
 }
 
 /// The cell of bar `b` showing item `id`, in the row or the open run.
 fn cell_of(state: &State, b: &Bar, id: &str) -> Option<usize> {
     let tray = state.tray.as_ref()?;
-    let (revealed, leading) = (b.layout.tray_hidden, leading(state));
-    (0..b.layout.tray.len())
-        .find(|&c| (tray.item_at(revealed, leading, c)).is_some_and(|i| i.id == id))
+    let row = row_of(state, &b.layout);
+    (0..b.layout.tray.len()).find(|&c| tray.item_at(&row, c).is_some_and(|i| i.id == id))
 }
 
-/// What a release at `p` over bar `b` does with the held item. A shown item hides on the ^ cell,
-/// the tray arrow or a cell of the open run; any item drops into a gap of the row, except the
-/// gaps either side of a shown item's own cell, where a drop moves nothing.
+/// What a release at `p` over bar `b` does with the held item. With overflow on, a shown item hides
+/// on the ^ cell, the tray arrow or a cell of the open run; any item drops into a gap of the row,
+/// except the gaps either side of a shown item's own cell, where a drop moves nothing.
 fn target(state: &State, b: &Bar, p: Point<f64, Logical>) -> Option<Drop> {
     let tray = state.tray.as_ref()?;
     let held = tray.held.as_ref()?;
     tray.item(&held.id)?;
-    match state.bar_hit(b, p.x, p.y) {
-        TaskbarHit::Chevron => return (!held.hidden).then_some(Drop::Hide),
-        TaskbarHit::Tray(c) if c < b.layout.tray_hidden => {
-            return (!held.hidden).then_some(Drop::Hide);
-        }
-        _ => {}
+    let on_hidden = match state.bar_hit(b, p.x, p.y) {
+        TaskbarHit::Chevron => true,
+        TaskbarHit::Tray(c) => c < b.layout.tray_hidden,
+        _ => false,
+    };
+    if on_hidden {
+        let hides = !held.hidden && super::overflow_enabled(&state.config);
+        return hides.then_some(Drop::Hide);
     }
     let cells = item_cells(state, b);
     let (x, y) = state.bar_local(b, p.x, p.y);

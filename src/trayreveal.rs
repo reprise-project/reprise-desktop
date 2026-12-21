@@ -8,8 +8,8 @@
 //! passed over the area and left it, or under auto-hide until the
 //! keyboard leaves the bar (`keys_gone`). Each bar keeps its own run
 //! (`Bar::tray_open`, `Bar::tray_reveal`), stepped on the frame clock
-//! (`animclock`) while any run moves. Looks without the arrow keep the ^ flyout
-//! (`trayflyout`).
+//! (`animclock`) while any run moves. Looks without the arrow, and bars too short for their
+//! icons ([`slides`]), keep the ^ flyout (`trayflyout`).
 
 use std::time::{Duration, Instant};
 
@@ -32,9 +32,11 @@ const IDLE_MS: u64 = 1500;
 /// How often the idle timer looks again while a popup holds it.
 const HELD_POLL_MS: u64 = 100;
 
-/// Whether the look's ^ cell is the inline arrow rather than the flyout's.
-pub fn arrow_look(state: &State) -> bool {
+/// Whether bar `tree`'s ^ cell is the inline arrow rather than the flyout's. A bar with tray items
+/// folded behind the arrow has no room for the run and opens the flyout in every look.
+pub fn slides(state: &State, tree: TreeId) -> bool {
     state.config.theme.taskbar_shape().tray_arrow.is_some()
+        && state.bar(tree).is_none_or(|b| b.layout.tray_folded == 0)
 }
 
 /// How many items wait behind the arrow; 0 while the bar shows none.

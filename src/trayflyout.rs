@@ -1,6 +1,6 @@
 //! The hidden icons' flyout on the scene graph: a `reprisekit::trayflyout` panel on the menu layer, opened from the
-//! taskbar's ^ cell, listing the tray items whose status is Passive. Opened from the bar's keys it
-//! holds the keyboard (`key`) until it closes.
+//! taskbar's ^ cell, listing the tray items whose status is Passive and those its bar has no room
+//! for. Opened from the bar's keys it holds the keyboard (`key`) until it closes.
 
 use crate::barplace::BarPlacement;
 use crate::compositor::{SceneOwner, State};
@@ -123,7 +123,7 @@ pub fn chevron_press(state: &mut State, bar: TreeId, button: u32, was_on: Option
 
 fn open(state: &mut State, output: Output) {
     close(state);
-    if !crate::tray::chevron_shown(state) {
+    if crate::tray::behind(state, &output).is_empty() {
         return;
     }
     let bar = bar_on(state, &output);
@@ -209,15 +209,13 @@ fn refresh(state: &mut State) {
         .iter()
         .find(|b| b.output == output)
         .and_then(|b| b.layout.chevron);
-    let (true, Some(cell)) = (crate::tray::chevron_shown(state), chevron) else {
+    let ids: Vec<String> = (crate::tray::behind(state, &output).into_iter())
+        .map(|i| i.id)
+        .collect();
+    let (false, Some(cell)) = (ids.is_empty(), chevron) else {
         close(state);
         return;
     };
-    let ids: Vec<String> = state
-        .tray
-        .as_ref()
-        .map(|t| t.hidden.iter().map(|i| i.id.clone()).collect())
-        .unwrap_or_default();
     let layout = FlyoutLayout::compute(&state.config.theme, ids.len());
     let p = state.bar_placement(&output);
     let cell = crate::tray::bar_cell(p.shown, cell);
@@ -247,9 +245,7 @@ pub fn access(state: &State) -> Option<reprisekit::access::Tree> {
     let v = tray.flyout.as_ref()?;
     let rect = Rect::new(v.at.0, v.at.1, v.layout.width, v.layout.height);
     let mut tree = crate::access::root(Role::Window, &tr!("bar-flyout-name"), rect);
-    let names: Vec<String> = tray
-        .hidden
-        .iter()
+    let names: Vec<String> = (crate::tray::behind(state, &v.output).iter())
         .map(crate::tray::TrayItem::name)
         .collect();
     trayflyout::access(&v.layout, &names, v.keys, &mut tree, ROOT);
@@ -272,11 +268,7 @@ fn paint(state: &mut State) {
     let Some(output) = open_on(state) else { return };
     let target = state.target_at(Some(&output));
     let scale = target.scale();
-    let items: Vec<crate::tray::TrayItem> = state
-        .tray
-        .as_ref()
-        .map(|t| t.hidden.clone())
-        .unwrap_or_default();
+    let items = crate::tray::behind(state, &output);
     let px = ICON_SIZE * scale;
     let icons: Vec<_> = items
         .iter()

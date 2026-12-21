@@ -260,7 +260,10 @@ fn tray_cells_that_reach_the_clock_are_dropped() {
     let m = Metrics::default();
     let l = TaskbarLayout::compute(&m, &TaskbarShape::CLASSIC, 400, true, counts(0, 1, 16), 30);
     assert!(!l.tray.is_empty() && l.tray.len() < 16);
-    assert_eq!(l.tray[0].x, l.band_x);
+    assert!(
+        (l.band_x..l.band_x + 20).contains(&l.tray[0].x),
+        "as many as fit"
+    );
     for r in &l.tray {
         assert!(
             r.right() <= l.clock.x - 6,

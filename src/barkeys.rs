@@ -302,7 +302,7 @@ impl State {
         if button == BTN_LEFT && at == TaskbarHit::Start {
             self.toggle_start(tree);
             self.start_panel_keys();
-        } else if enter_toggles_run(crate::trayreveal::arrow_look(self), at, button) {
+        } else if enter_toggles_run(crate::trayreveal::slides(self, tree), at, button) {
             crate::trayreveal::toggle(self, tree);
         } else {
             let mid = (
@@ -361,10 +361,10 @@ fn bind_window(focused: Option<WindowId>, back: Option<Back>) -> Option<WindowId
 
 /// Whether Enter (`BTN_LEFT`) on item `at` opens or shuts the tray run in
 /// place (`trayreveal::toggle`) rather than clicking the item's middle:
-/// on the arrow of a look that has one (`arrow_look`). A click would land
+/// on an arrow whose icons slide out (`slides`). A click would land
 /// on nothing while an auto-hidden bar still slides in.
-fn enter_toggles_run(arrow_look: bool, at: TaskbarHit, button: u32) -> bool {
-    arrow_look && at == TaskbarHit::Chevron && button == BTN_LEFT
+fn enter_toggles_run(slides: bool, at: TaskbarHit, button: u32) -> bool {
+    slides && at == TaskbarHit::Chevron && button == BTN_LEFT
 }
 
 #[cfg(test)]
@@ -827,7 +827,7 @@ mod tests {
         poke(&mut h);
         let cells = h.state.bars[0].layout.tray.len();
         let cell = (0..cells)
-            .find(|&i| matches!(crate::tray::cell_at(&h.state, tree, i), Cell::Item(_)))
+            .find(|&i| matches!(crate::tray::cell_at(&h.state, tree, i), Some(Cell::Item(_))))
             .expect("the item's cell");
         h.state.focus_bar_item(tree, TaskbarHit::Tray(cell));
         shift_f10(&mut h);

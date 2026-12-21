@@ -163,6 +163,8 @@ impl State {
                 .map(|q| q.file.clone())
                 .collect(),
         };
+        let own_cells = crate::tray::builtin::shown(self);
+        let calling = (self.tray.as_ref()).map_or_else(Vec::new, |t| t.calling());
         let icons = &mut self.icons;
         let pinned = self.config.taskbar.pinned;
         // No band with Toolbars > Quick Launch unchecked, nor while
@@ -222,6 +224,8 @@ impl State {
                 pager: pager.len(),
                 tasks: apps.len() + pin_count + dialogs.len(),
                 tray: tray_icons.len() - revealed,
+                items: calling.len(),
+                live: own_cells.iter().filter(|b| b.live()).count(),
                 show_desktop,
                 chevron,
                 hide_offer,
@@ -237,7 +241,8 @@ impl State {
             bands,
         );
         crate::tray::keep_run(&mut tray_icons, revealed, layout.tray_hidden);
-        let clock = if clock_off {
+        crate::tray::keep_cells(&mut tray_icons, &calling, &own_cells, &layout);
+        let clock = if clock_off || layout.clock.is_empty() {
             String::new()
         } else {
             match layout.clock_lines {

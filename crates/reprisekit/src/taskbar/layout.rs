@@ -31,6 +31,51 @@ const BAND_GAP_GRIP: i32 = 6 + GRIP_LEAD;
 /// The task band's least length at 100% text, grown with the text as the task buttons are.
 const TASKS_MIN_W: i32 = 66;
 
+/// Room before the first band and round the tray on a bar with room for its live cells alone.
+const TIGHT: i32 = 2;
+
+/// What a bar is laid out with.
+struct Parts {
+    counts: TaskbarCounts,
+    clock: Option<ClockText>,
+    grips: bool,
+}
+
+/// What a bar too short for its parts gives up next.
+#[derive(Clone, Copy)]
+enum Give {
+    Grips,
+    /// One tray item goes behind the ^ cell or arrow.
+    Fold,
+    Meter,
+    Quick,
+    Pager,
+    ShowDesktop,
+    /// The last tray cell that is neither an item nor live is left out.
+    Cell,
+    Clock,
+    Chevron,
+    /// The room round the tray beyond [`TIGHT`].
+    Margins,
+    /// The live cells past the room are left out.
+    Live,
+}
+
+impl Parts {
+    /// Everything the bar can give up, in order.
+    fn gives(&self) -> impl Iterator<Item = Give> + use<> {
+        let live = self.counts.live.min(self.counts.tray);
+        let items = self.counts.items.min(self.counts.tray - live);
+        let cells = self.counts.tray - live - items;
+        [Give::Grips]
+            .into_iter()
+            .chain(std::iter::repeat_n(Give::Fold, items))
+            .chain([Give::Meter, Give::Quick, Give::Pager, Give::ShowDesktop])
+            .chain(std::iter::repeat_n(Give::Cell, cells))
+            .chain([Give::Clock, Give::Chevron, Give::Margins, Give::Live])
+    }
+}
+
 struct Arranged {
     tools: i32,
     /// Length the tools band is laid in: its natural length, or less when shrunk.
@@ -62,20 +107,23 @@ fn arrange_bands(
         };
     }
     let step = if locked { BAND_GAP } else { BAND_GAP_GRIP };
+    // The task band gives up its least length before the tools lose theirs.
+    let task_min = task.0.min(limit - band_x - step - tools.0).max(0);
     let (min, natural, second) = if bands.tasks_first {
         let second = if bands.first_width.is_some() {
             tools.0
         } else {
             tools.1
         };
-        (task.0, task.1, second)
+        (task_min, task.1, second)
     } else {
         (tools.0, tools.1, 0)
     };
     let max = (limit - band_x - step - second).max(min);
     let w = bands.first_width.unwrap_or(natural).clamp(min, max);
     let end = band_x + w;
-    let grip = (!locked && (tasks > 0 || bands.tasks_first)).then_some(end + 6);
+    let grip =
+        (!locked && (tasks > 0 || bands.tasks_first) && end + step <= limit).then_some(end + 6);
     let laid = Bands {
         tasks_first: bands.tasks_first,
         first_width: Some(w),
@@ -160,6 +208,13 @@ impl TaskbarLayout {
     }
 
     /// Lay the bar out along `span` in `shape`. Locked, the first band starts `start_gap` after Start and the second `BAND_GAP` after the first; unlocked, each band has a grip 7 px before its content. A Top bar is the Bottom bar turned over; a side bar is a column (see `column`). Without a clock (`None`) the tray runs to the bar's end.
+    ///
+    /// The task row takes the room the other parts leave. On a bar too short for those they give
+    /// way in this order until none overlap: the grips, the tray items one by one, behind the ^
+    /// cell or arrow ([`TaskbarLayout::tray_folded`]), the network meter, Quick Launch, the pager,
+    /// Show desktop, the tray cells that cannot fold one by one from the last
+    /// ([`TaskbarLayout::tray_dropped`]), the clock, the ^ cell or arrow, the margins round
+    /// the tray and the live cells ([`TaskbarCounts::live`]) from the last.
     pub fn compute_on(
         m: &Metrics,
         shape: &TaskbarShape,
@@ -169,6 +224,102 @@ impl TaskbarLayout {
         clock: impl Into<Option<ClockText>>,
         bands: Bands,
     ) -> Self {
+        let mut parts = Parts {
+            counts,
+            clock: clock.into(),
+            grips: !locked,
+        };
+        let mut shape = *shape;
+        let mut layout = Self::lay(m, &shape, span, &parts, bands);
+        let mut all_cells = true;
+        let (mut folded, mut dropped) = (0, 0);
+        let mut give = parts.gives();
+        while !layout.fits(&parts, all_cells) {
+            let Some(next) = give.next() else { break };
+            match next {
+                Give::Grips => parts.grips = false,
+                Give::Fold => {
+                    let c = &mut parts.counts;
+                    c.tray -= 1;
+                    folded += 1;
+                    // The folded items open with the hidden ones in the flyout, not in a run.
+                    (c.chevron, c.hide_offer, c.hidden, c.reveal) = (true, false, 0, 0);
+                }
+                Give::Meter => parts.counts.meter = None,
+                Give::Quick => parts.counts.quick = 0,
+                Give::Pager => parts.counts.pager = 0,
+                Give::ShowDesktop => parts.counts.show_desktop = false,
+                Give::Cell => {
+                    parts.counts.tray -= 1;
+                    dropped += 1;
+                }
+                Give::Clock => parts.clock = None,
+                Give::Chevron => (parts.counts.chevron, parts.counts.hide_offer) = (false, false),
+                Give::Margins => {
+                    shape.start_gap = shape.start_gap.min(TIGHT);
+                    shape.well_lead = shape.well_lead.min(TIGHT);
+                }
+                Give::Live => all_cells = false,
+            }
+            layout = Self::lay(m, &shape, span, &parts, bands);
+        }
+        (layout.tray_folded, layout.tray_dropped) = (folded, dropped);
+        layout.resize = (!locked).then(|| layout.resize_strip());
+        layout
+    }
+
+    /// Along an unlocked bar's inner edge; on a Bottom or Top bar past Start, which keeps its own
+    /// press.
+    fn resize_strip(&self) -> Rect {
+        let x = self.start.right();
+        match self.edge {
+            Edge::Bottom => Rect::new(x, 0, self.width - x, RESIZE_W),
+            Edge::Top => Rect::new(x, self.height - RESIZE_W, self.width - x, RESIZE_W),
+            Edge::Left => Rect::new(self.width - RESIZE_W, 0, RESIZE_W, self.height),
+            Edge::Right => Rect::new(0, 0, RESIZE_W, self.height),
+        }
+    }
+
+    /// Whether the parts beside the task row stand inside the bar clear of each other, with `all`
+    /// the tray cells laid.
+    fn fits(&self, parts: &Parts, all: bool) -> bool {
+        let c = &parts.counts;
+        let cells = self.tray.len() - self.tray_hidden;
+        if all && (cells < c.tray || (c.chevron && self.chevron.is_none())) {
+            return false;
+        }
+        let rects = self.fixed_parts(c.chevron);
+        let bar = Rect::new(0, 0, self.width, self.height);
+        rects.iter().enumerate().all(|(i, r)| {
+            r.intersect(&bar) == *r && rects[..i].iter().all(|o| r.intersect(o).is_empty())
+        })
+    }
+
+    /// The parts drawn beside the task row. The ^ cell or arrow a tray drag is offered lies over
+    /// the bands' end, so it counts only as `chevron`.
+    fn fixed_parts(&self, chevron: bool) -> Vec<Rect> {
+        [self.start, self.clock]
+            .into_iter()
+            .chain(self.grips.iter().copied())
+            .chain(self.pager.iter().copied())
+            .chain(self.quick.iter().copied())
+            .chain(self.quick_more)
+            .chain(self.chevron.filter(|_| chevron))
+            .chain(self.tray.iter().copied())
+            .chain(self.meter)
+            .chain(self.show_desktop)
+            .filter(|r| !r.is_empty())
+            .collect()
+    }
+
+    /// [`Self::compute_on`] with every one of `parts`, room or not.
+    fn lay(m: &Metrics, shape: &TaskbarShape, span: BarSpan, parts: &Parts, bands: Bands) -> Self {
+        let Parts {
+            counts,
+            clock,
+            grips,
+        } = *parts;
+        let locked = !grips;
         let TaskbarCounts {
             quick: quick_count,
             pager: pager_count,
@@ -180,8 +331,9 @@ impl TaskbarLayout {
             hidden: counts_hidden,
             reveal,
             meter: meter_size,
+            items: _,
+            live: _,
         } = counts;
-        let clock = clock.into();
         if span.edge.is_side() {
             return Self::column(m, shape, span, locked, counts, clock, bands);
         }
@@ -207,12 +359,13 @@ impl TaskbarLayout {
         } else {
             (shape.start.height + shape.line_growth).min(row_h - shape.start.y)
         };
+        let start_w = m.start_button_width.min(width - shape.start.x);
         // An orb on a bar of rows stands whole inside it, its disc centred down the bar.
         let orb_inside = shape.orb && rows > 1;
         let start = if orb_inside {
-            Rect::new(shape.start.x, 0, m.start_button_width, height)
+            Rect::new(shape.start.x, 0, start_w, height)
         } else {
-            Rect::new(shape.start.x, shape.start.y, m.start_button_width, start_h)
+            Rect::new(shape.start.x, shape.start.y, start_w, start_h)
         };
         let mut grips = Vec::new();
         let grip_y = shape.button_top + (btn_h - GRIP_H) / 2;
@@ -292,7 +445,17 @@ impl TaskbarLayout {
             // A grid keeps the first cells its columns hold, as a row keeps its first ones.
             let lead = arrow.map_or(i32::from(chevron) * pitch, |a| a.gap + a.size.0);
             let keep = usize::from(chevron) + (cols_to(band_x, lead) * rows) as usize;
-            rects.into_iter().take(keep).collect()
+            let cut = keep < rects.len();
+            rects.truncate(keep);
+            if chevron && let [only] = &mut rects[..] {
+                if cut {
+                    only.x = foot - only.width;
+                }
+                if only.x < band_x {
+                    rects.clear();
+                }
+            }
+            rects
         } else {
             let shift = rects.first().map_or(0, |r| (band_x - r.x).max(0));
             (rects.into_iter())
@@ -411,6 +574,8 @@ impl TaskbarLayout {
             chevron,
             tray,
             tray_hidden,
+            tray_folded: 0,
+            tray_dropped: 0,
             run_width,
             tray_arrow: shape.tray_arrow.is_some(),
             meter,
@@ -423,8 +588,7 @@ impl TaskbarLayout {
             button: btn_h,
             labels: true,
             more: None,
-            // Along the inner edge past Start, which keeps its own press.
-            resize: (!locked).then(|| Rect::new(start.right(), 0, width - start.right(), RESIZE_W)),
+            resize: None,
             clock_lines: lines.filter(|_| clock.width > 0),
             bands: a.bands,
             clock,
@@ -471,6 +635,8 @@ impl TaskbarLayout {
             hidden: counts_hidden,
             reveal,
             meter: meter_size,
+            items: _,
+            live: _,
         } = counts;
         let (t, len) = (span.thickness, span.length);
         let btn = m.taskbar_height - shape.button_top - shape.button_bottom;
@@ -702,6 +868,8 @@ impl TaskbarLayout {
             chevron,
             tray,
             tray_hidden,
+            tray_folded: 0,
+            tray_dropped: 0,
             run_width,
             tray_arrow: shape.tray_arrow.is_some(),
             meter,
@@ -709,14 +877,7 @@ impl TaskbarLayout {
             notification,
             show_desktop: strip,
             more: None,
-            resize: (!locked).then(|| {
-                let x = if span.edge == Edge::Left {
-                    t - RESIZE_W
-                } else {
-                    0
-                };
-                Rect::new(x, 0, RESIZE_W, len)
-            }),
+            resize: None,
             clock_lines,
             start_above: None,
             start_disc: shape
@@ -1208,6 +1369,8 @@ impl TaskbarLayout {
             chevron: self.chevron.map(|r| r.scaled(n)),
             tray: self.tray.iter().map(|r| r.scaled(n)).collect(),
             tray_hidden: self.tray_hidden,
+            tray_folded: self.tray_folded,
+            tray_dropped: self.tray_dropped,
             run_width: self.run_width * n,
             tray_arrow: self.tray_arrow,
             meter: self.meter.map(|r| r.scaled(n)),
