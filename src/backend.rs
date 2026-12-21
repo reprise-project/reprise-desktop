@@ -523,7 +523,8 @@ pub fn init(state: &mut State) -> Result<(), Box<dyn std::error::Error>> {
         .shm_gpu_copy
         .then(|| crate::zerocopy::ZeroCopy::new(&mut renderer, &render_path, state.handle.clone()))
         .flatten();
-    let shm_textures = crate::shmtex::ShmTextures::new(gbm.clone(), &mut renderer, zero);
+    let shm_textures =
+        crate::shmtex::ShmTextures::new(gbm.clone(), &mut renderer, zero, &state.env.gl_renderer);
     let render_formats = renderer
         .egl_context()
         .dmabuf_render_formats()

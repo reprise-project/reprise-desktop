@@ -14,8 +14,8 @@ use reprisescene::{BufferId, Prepared};
 use smithay::backend::{
     allocator::{
         Allocator, Buffer, Fourcc, Modifier,
-        dmabuf::{AsDmabuf, Dmabuf},
-        gbm::{GbmAllocator, GbmBufferFlags, GbmDevice},
+        dmabuf::Dmabuf,
+        gbm::{GbmAllocator, GbmBuffer, GbmBufferFlags, GbmDevice},
     },
     renderer::{
         ImportDma,
@@ -24,6 +24,7 @@ use smithay::backend::{
 };
 use smithay::reexports::gbm::{AsRaw, BufferObject};
 
+use crate::shmtex::{LinearFailed, linear_picture};
 use crate::{compositor::DeskScene, output::upload_scaled, raster::Canvas};
 
 /// Fills dma-bufs off the loop on a GBM device of its own, opened on the render node at first
@@ -128,40 +129,37 @@ impl Uploads {
         let alloc = (self.allocator()).ok_or_else(|| Failed::Fill("no GBM device".into()))?;
         // Held through the map and export: a GBM device is not safe to share between threads.
         let mut alloc = alloc.lock().map_err(|_| Failed::Fill("poisoned".into()))?;
-        let mut linear = |w, h| alloc.create_buffer(w, h, Fourcc::Argb8888, &[Modifier::Linear]);
-        let width = if self.pad_rows {
-            crate::shmtex::padded_width(w)
-        } else {
-            w
-        };
-        let bo = linear(width, h).map_err(|e| {
-            let why = format!("no {w}x{h} buffer: {e}");
-            match linear(PROBE, PROBE) {
-                Ok(_) => Failed::Size(why),
-                Err(_) => Failed::Fill(why),
+        let fill_rows = |bo: &GbmBuffer| {
+            // Through gbm_bo_map, not an mmap of the dma-buf: on virtio-gpu only the driver's
+            // unmap carries the pixels over to the host's copy the renderer samples.
+            let mut map = WriteMap::new(bo, w, h).map_err(|e| format!("map failed: {e}"))?;
+            let stride = map.stride;
+            let dst = map.bytes_mut();
+            if stride < row || dst.len() < stride * (h as usize - 1) + row {
+                return Err(format!("stride {stride} too short for {w}x{h}"));
             }
-        })?;
-        // Through gbm_bo_map, not an mmap of the dma-buf: on virtio-gpu only the driver's
-        // unmap carries the pixels over to the host's copy the renderer samples.
-        let mut map =
-            WriteMap::new(&bo, w, h).map_err(|e| Failed::Fill(format!("map failed: {e}")))?;
-        let stride = map.stride;
-        let dst = map.bytes_mut();
-        if stride < row || dst.len() < stride * (h as usize - 1) + row {
-            return Err(Failed::Fill(format!(
-                "stride {stride} too short for {w}x{h}"
-            )));
-        }
-        for y in 0..h as usize {
-            fill(y, &mut dst[y * stride..][..row]);
-        }
-        drop(map);
-        let dmabuf = (bo.export()).map_err(|e| Failed::Fill(format!("export failed: {e}")))?;
-        if width == w {
-            return Ok(dmabuf);
-        }
-        crate::shmtex::narrowed(&dmabuf, w as i32, h as i32)
-            .ok_or_else(|| Failed::Fill(format!("no {w}x{h} image of a {width}-wide buffer")))
+            for y in 0..h as usize {
+                fill(y, &mut dst[y * stride..][..row]);
+            }
+            Ok(())
+        };
+        let made = linear_picture(
+            &mut alloc,
+            (w, h),
+            Fourcc::Argb8888,
+            self.pad_rows,
+            fill_rows,
+        );
+        made.map_err(|e| match e {
+            LinearFailed::Alloc(e) => {
+                let why = format!("no {w}x{h} buffer: {e}");
+                match alloc.create_buffer(PROBE, PROBE, Fourcc::Argb8888, &[Modifier::Linear]) {
+                    Ok(_) => Failed::Size(why),
+                    Err(_) => Failed::Fill(why),
+                }
+            }
+            LinearFailed::Fill(e) => Failed::Fill(e),
+        })
     }
 }
 
