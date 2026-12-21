@@ -738,6 +738,27 @@ mod tests {
     use crate::raster::Insets;
 
     #[test]
+    fn leaving_a_look_drops_its_pictures_and_this_threads_fonts() {
+        let theme = theme_for(Interface::Glass);
+        let style = theme.look.style().unwrap();
+        let caption = std::rc::Rc::downgrade(&look::caption_text(style));
+        let italic = std::rc::Rc::downgrade(&startpanel::search::italic(&theme.fonts));
+        let bell = TrayArt::Bell {
+            unseen: 0,
+            dnd: false,
+        };
+        tray_art(Interface::Classic, bell, 16);
+        // Another test may decode the shared picture again between the two.
+        let dropped = (0..100).any(|_| {
+            forget(Interface::Classic);
+            !classic::trayart::SET.bell.is_decoded()
+        });
+        assert!(dropped, "the notification area's pictures");
+        assert!(caption.upgrade().is_none(), "the caption renderer");
+        assert!(italic.upgrade().is_none(), "the search field's italic");
+    }
+
+    #[test]
     fn an_onyx_task_preview_in_high_contrast_is_opaque_in_the_scheme() {
         use crate::glass::contrast::Contrast;
         let glass = glass::Settings {

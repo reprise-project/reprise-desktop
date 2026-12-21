@@ -373,11 +373,13 @@ type Styles = Kept<(Settings, bool), Arc<crate::style::Style>>;
 
 static STYLES: Mutex<Styles> = Mutex::new(Kept::new(STYLES_KEPT));
 
-/// Drops the styles and the notification area's pictures kept for Glass; what still holds a style
-/// keeps it.
+/// Drops the styles, the notification area's pictures, the title and label glows and the Start
+/// panel's parts kept for Glass; what still holds a style or a glow keeps it.
 pub(crate) fn forget() {
     lock(&STYLES).entries.clear();
     trayart::SET.forget();
+    paint::forget();
+    startparts::forget();
 }
 
 fn cached(s: &Settings, small_bar: bool) -> Arc<crate::style::Style> {

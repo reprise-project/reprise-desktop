@@ -765,9 +765,17 @@ pub(super) fn contrast_marks(cs: &crate::theme::ColorScheme, d: i32) -> Vec<(Par
     CONTRAST_MARKS.map(|part| (part, painted(part))).into()
 }
 
+type Fixed = Vec<((i32, Mode), Vec<(Part, PartImage)>)>;
+
+/// [`fixed_parts`] by scale and mode.
+static FIXED: Mutex<Fixed> = Mutex::new(Vec::new());
+
+/// Drops the kept parts.
+pub(super) fn forget() {
+    *lock(&FIXED) = Vec::new();
+}
+
 pub(super) fn parts(s: &Settings, d: i32) -> Vec<(Part, PartImage)> {
-    type Fixed = Vec<((i32, Mode), Vec<(Part, PartImage)>)>;
-    static FIXED: Mutex<Fixed> = Mutex::new(Vec::new());
     let mut fixed = lock(&FIXED);
     let key = (d, s.mode);
     let mut parts = match fixed.iter().find(|(k, _)| *k == key) {
@@ -930,6 +938,15 @@ mod tests {
                 })
             })
             .collect()
+    }
+
+    #[test]
+    fn leaving_glass_drops_the_kept_parts() {
+        // A scale no other test draws at.
+        const D: i32 = 5;
+        parts(&Settings::default(), D);
+        crate::glass::forget();
+        assert!(lock(&FIXED).iter().all(|((d, _), _)| *d != D));
     }
 
     #[test]

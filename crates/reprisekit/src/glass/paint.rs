@@ -215,22 +215,30 @@ fn box_radii(sigma: f32) -> [usize; 3] {
     })
 }
 
+static GLOWS: Mutex<GlowCache> = Mutex::new(GlowCache::new());
+static EDGES: Mutex<GlowCache> = Mutex::new(GlowCache::new());
+static HALOS: Mutex<GlowCache> = Mutex::new(GlowCache::new());
+
+/// Drops the kept glows; what still draws with one keeps it.
+pub(super) fn forget() {
+    for cache in [&GLOWS, &EDGES, &HALOS] {
+        *lock(cache) = GlowCache::new();
+    }
+}
+
 /// [`TITLE_GLOW`]'s alpha for `m`, kept per coverage, state, row span and scale so a redraw for
 /// a hover, press or move reuses it.
 pub fn title_glow(m: &GlowMask) -> Arc<[u8]> {
-    static GLOWS: Mutex<GlowCache> = Mutex::new(GlowCache::new());
     lock(&GLOWS).get(m, |m| glow_alpha(&GLOW, m))
 }
 
 /// [`TITLE_GLOW_DARK`]'s alpha for `m`, kept like [`title_glow`]'s.
 pub fn title_edge(m: &GlowMask) -> Arc<[u8]> {
-    static EDGES: Mutex<GlowCache> = Mutex::new(GlowCache::new());
     lock(&EDGES).get(m, |m| glow_alpha(&EDGE, m))
 }
 
 /// [`LABEL_HALO_DARK`]'s alpha for `m`, kept like [`title_glow`]'s.
 pub fn label_halo(m: &GlowMask) -> Arc<[u8]> {
-    static HALOS: Mutex<GlowCache> = Mutex::new(GlowCache::new());
     lock(&HALOS).get(m, |m| {
         let edge = glow_alpha(&EDGE, m);
         let mut cloud = glow_alpha(&HALO, m);
@@ -870,6 +878,16 @@ mod tests {
                     .unwrap();
                 assert!(worst <= 5, "{spans:?} active {active}: off by {worst}/255");
             }
+        }
+    }
+
+    #[test]
+    fn leaving_glass_drops_the_kept_glows() {
+        let text = words(&[(20, 64), (71, 133)]);
+        for glow in [title_glow, title_edge, label_halo] {
+            let kept = Arc::downgrade(&glow(&mask(&text, true)));
+            crate::glass::forget();
+            assert!(kept.upgrade().is_none());
         }
     }
 
