@@ -408,12 +408,14 @@ pub(crate) fn write_failed(to: &Path, e: &std::io::Error) -> String {
 }
 
 /// Writes `from`'s picture, turned as shown and resized as asked, to `to` encoded `how`. When the
-/// file changed after it opened, its picture as it is now is written.
+/// file changed after it opened, its picture as it is now is written. A JPEG written from a JPEG
+/// keeps the file's first Exif segment, set to upright.
 fn save_copy(from: &Shown, to: &Path, how: &Still, encode: Encoder) -> Result<Saved, String> {
-    let fresh = match read(&from.path) {
-        Ok(bytes) if fingerprint(&bytes) != from.fingerprint => Some(
+    let file = read(&from.path).ok();
+    let fresh = match &file {
+        Some(bytes) if fingerprint(bytes) != from.fingerprint => Some(
             Decoders::default_set()
-                .decode(&bytes, (u32::MAX, u32::MAX), Budget::viewer())
+                .decode(bytes, (u32::MAX, u32::MAX), Budget::viewer())
                 .map_err(|_| {
                     tr!(
                         "changed-unreadable",
@@ -433,7 +435,13 @@ fn save_copy(from: &Shown, to: &Path, how: &Still, encode: Encoder) -> Result<Sa
     if let Some(r) = resize {
         img = repriseapp::picture::resize(&img, r.size.0, r.size.1, r.filter);
     }
-    let bytes = encode_rgba(&img, how, encode)?;
+    let mut bytes = encode_rgba(&img, how, encode)?;
+    if let Still::Jpg(_) = how
+        && let Some(exif) = file.and_then(|f| orient::upright_exif(&f, img.dimensions()))
+        && let Some(tagged) = orient::with_segment(&bytes, &exif)
+    {
+        bytes = tagged;
+    }
     write(to, &bytes)?;
     Ok(Saved::As)
 }
