@@ -372,16 +372,22 @@ pub fn read_hardware_model() -> Option<String> {
 }
 
 /// This process's user's [`full_name`], else `$USER`; read once per process, so a rename shows
-/// from the next log on. None when neither is known.
+/// from the next log on. None when neither is known. A test build gets CI's account name.
 pub fn own_name() -> Option<&'static str> {
     static NAME: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
     let name = NAME.get_or_init(|| {
+        if reprisekit::i18n::is_test_build() {
+            return Some(TEST_OWN_NAME.to_string());
+        }
         // SAFETY: getuid cannot fail and touches no memory.
         let uid = unsafe { libc::getuid() };
         full_name(uid).or_else(|| std::env::var("USER").ok().filter(|u| !u.is_empty()))
     });
     name.as_deref()
 }
+
+/// [`own_name`] in a test build, so a pin that draws it is the same on every machine.
+const TEST_OWN_NAME: &str = "builder";
 
 /// The full name of `uid` through NSS, so homed, sssd or LDAP users missing from
 /// /etc/passwd resolve too. None for an unknown uid.
@@ -533,6 +539,12 @@ mod tests {
         assert!(full_name(uid).is_some_and(|n| !n.is_empty()));
         assert!(full_name(0).is_some());
         assert_eq!(full_name(0x7fff_fff0), None);
+    }
+
+    #[test]
+    fn a_test_build_names_its_user_builder_whoever_runs_it() {
+        assert_eq!(own_name(), Some("builder"));
+        assert_eq!(crate::places::home_label(), "builder's Home");
     }
 
     #[test]
