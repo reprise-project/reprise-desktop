@@ -220,11 +220,12 @@ impl SettingsApp {
         };
         let apps = &d.apps;
         let current = d.current(&t.mime);
+        let removed = |id: &reprisefs::apps::DesktopId| d.removed(&t.mime, id);
         let (recommended, others, default) =
-            reprisefs::apps::chooser_groups(apps, Some(&t.mime), current);
+            reprisefs::apps::chooser_groups(apps, Some(&t.mime), current, &removed);
         let listed: Vec<usize> = recommended.iter().chain(&others).copied().collect();
         let loaded = d.loaded_current(&t.mime);
-        let twin = loaded.map(|l| reprisefs::apps::listed_as(apps, &listed, l));
+        let twin = loaded.map(|l| reprisefs::apps::listed_as(apps, &listed, l, &removed));
         let stand_in = reprisefs::apps::StandIn::new(apps, loaded, twin);
         let names: std::collections::HashMap<usize, String> = (listed.iter().copied())
             .zip(reprisefs::apps::shown_names(apps, &listed))

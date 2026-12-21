@@ -1220,6 +1220,22 @@ impl Defaults {
     pub fn tree(&self) -> std::sync::Arc<MimeTree> {
         MimeTree::shared()
     }
+
+    /// [`removed_in_lists`] in these lists and tree.
+    pub fn removed(&self, mime: &str, id: &apps::DesktopId) -> bool {
+        removed_in_lists(&self.lists, &self.tree(), mime, id)
+    }
+}
+
+/// Whether `lists` take `id` off `mime` (or an alias of it) under `[Removed Associations]`, no
+/// list at or above naming it back ([`default_in_lists`]'s rule).
+pub fn removed_in_lists(
+    lists: &[MimeList],
+    tree: &MimeTree,
+    mime: &str,
+    id: &apps::DesktopId,
+) -> bool {
+    removed_in(lists, &tree.names(mime), id.as_str())
 }
 
 /// Every mime-apps list a default is looked up in, in the spec's order, then each applications

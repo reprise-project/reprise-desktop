@@ -1511,24 +1511,28 @@ pub fn mime_from_globs(text: &str, name: &str) -> Option<String> {
     MimeDb::parse([text]).mime_of_name(name)
 }
 
-/// [`open_with_in`] the system's MIME database, with the type's default program
-/// ([`crate::props::default_app`]) standing for its name.
+/// [`open_with_in`] the system's MIME database and mime-apps lists, with the type's default
+/// program ([`crate::props::default_app`]) standing for its name.
 pub fn open_with(apps: &[AppEntry], mime: &str) -> Vec<usize> {
-    let default = crate::props::default_app(mime, apps);
-    open_with_in(apps, &MimeTree::shared(), mime, default)
+    let lists = crate::props::Defaults::read();
+    let default = lists.default_app(mime, apps);
+    open_with_in(apps, &lists.tree(), mime, default, &|id| {
+        lists.removed(mime, id)
+    })
 }
 
 /// The programs a right-click Open With submenu lists for `mime`: [`declares_in`]'s by name, and
-/// of a name `default` (or the twin it is listed as, [`listed_as`]) first, then Reprise's own
-/// program, then by id.
+/// of a name `default` (or the twin it is listed as, [`listed_as`], of those `removed` leaves)
+/// first, then Reprise's own program, then by id.
 pub fn open_with_in(
     apps: &[AppEntry],
     tree: &MimeTree,
     mime: &str,
     default: Option<usize>,
+    removed: &dyn Fn(&DesktopId) -> bool,
 ) -> Vec<usize> {
     let mut picks = declares_in(apps, tree, mime);
-    let default = default.map(|d| listed_as(apps, &picks, d));
+    let default = default.map(|d| listed_as(apps, &picks, d, removed));
     let rank = |i: usize| (Some(i) != default, !is_own(&apps[i]), apps[i].id.clone());
     picks.sort_by_key(|&i| (apps[i].name.to_lowercase(), apps[i].name.clone(), rank(i)));
     picks
@@ -1617,15 +1621,21 @@ pub fn shown_name(apps: &[AppEntry], app: &AppEntry) -> String {
 }
 
 /// The pick a list of `picks` (indices into `apps`) shows `apps[i]` as: for a program no list
-/// shows (a `NoDisplay` default), the first listable pick of its name, its twin; else `i`. A list
-/// gives such a program no row of its own.
-pub fn listed_as(apps: &[AppEntry], picks: &[usize], i: usize) -> usize {
+/// shows (a `NoDisplay` default), the first listable pick of its name that is not `removed` (one
+/// a mime-apps list takes off the list's type), its twin; else `i`. A list gives such a program
+/// no row of its own.
+pub fn listed_as(
+    apps: &[AppEntry],
+    picks: &[usize],
+    i: usize,
+    removed: &dyn Fn(&DesktopId) -> bool,
+) -> usize {
     if listable(&apps[i]) {
         return i;
     }
     let name = &apps[i].name;
     (picks.iter().copied())
-        .find(|&j| listable(&apps[j]) && apps[j].name == *name)
+        .find(|&j| listable(&apps[j]) && apps[j].name == *name && !removed(&apps[j].id))
         .unwrap_or(i)
 }
 
@@ -1720,21 +1730,23 @@ pub fn chooser_groups(
     apps: &[AppEntry],
     mime: Option<&str>,
     default: Option<usize>,
+    removed: &dyn Fn(&DesktopId) -> bool,
 ) -> (Vec<usize>, Vec<usize>, Option<usize>) {
-    chooser_groups_in(apps, &MimeTree::shared(), mime, default)
+    chooser_groups_in(apps, &MimeTree::shared(), mime, default, removed)
 }
 
 /// The Open With chooser's two groups for `mime`: the programs declaring it ([`declares_in`])
 /// and the type's `default`, by name; then the programs that open a parent type of it, by name,
 /// and every other shown program, by name. A default found only through a parent type leads the
 /// second group. Without a type nothing is recommended. Every listable entry is listed, so two of
-/// one name both show; a `NoDisplay` default with a shown twin is listed as the twin
-/// ([`listed_as`]). Returns the two groups and the pick that stands for `default`.
+/// one name both show; a `NoDisplay` default with a shown twin `removed` leaves is listed as the
+/// twin ([`listed_as`]). Returns the two groups and the pick that stands for `default`.
 pub fn chooser_groups_in(
     apps: &[AppEntry],
     tree: &MimeTree,
     mime: Option<&str>,
     default: Option<usize>,
+    removed: &dyn Fn(&DesktopId) -> bool,
 ) -> (Vec<usize>, Vec<usize>, Option<usize>) {
     let by_name = |v: &mut Vec<usize>| v.sort_by_key(|&i| apps[i].name.to_lowercase());
     let mut recommended: Vec<usize> = mime.map(|m| declares_in(apps, tree, m)).unwrap_or_default();
@@ -1742,7 +1754,7 @@ pub fn chooser_groups_in(
     let listed: Vec<usize> = (recommended.iter().chain(&related).copied())
         .chain((0..apps.len()).filter(|&i| apps[i].shown))
         .collect();
-    let default = default.map(|d| listed_as(apps, &listed, d));
+    let default = default.map(|d| listed_as(apps, &listed, d, removed));
     if let Some(d) =
         default.filter(|d| mime.is_some() && !recommended.contains(d) && !related.contains(d))
     {

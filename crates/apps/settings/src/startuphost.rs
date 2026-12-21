@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 /// under `dirs`, as the Start menu lists them.
 pub(crate) fn installed_in(dirs: &[PathBuf]) -> Vec<(Program, PathBuf)> {
     let (apps, files) = reprisefs::apps::scan_files(dirs);
-    let (_, others, _) = reprisefs::apps::chooser_groups(&apps, None, None);
+    let (_, others, _) = reprisefs::apps::chooser_groups(&apps, None, None, &|_| false);
     (others.into_iter())
         .filter_map(|i| {
             let a = &apps[i];
