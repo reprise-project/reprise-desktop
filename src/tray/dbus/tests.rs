@@ -381,6 +381,7 @@ fn a_terminal_scope_names_no_app() {
             path: None,
             actions: Vec::new(),
             dbus_activatable: false,
+            origin: None,
         })
     };
     let host = |id: &str| AppIdentity::Host {
@@ -416,6 +417,7 @@ fn a_hint_names_its_app_index_entry_hidden_or_not() {
         path: None,
         actions: Vec::new(),
         dbus_activatable: false,
+        origin: None,
     };
     let apps = [
         entry("org.example.Mail", "Mail", true),
@@ -446,6 +448,7 @@ fn the_desktop_entry_icon_stands_in_for_a_missing_app_icon() {
         path: None,
         actions: Vec::new(),
         dbus_activatable: false,
+        origin: None,
     };
     let hints = notify::Hints::default();
     let (app, image) = zbus::block_on(notification_icons(
@@ -1105,6 +1108,7 @@ fn the_first_app_index_reads_every_item_again_and_a_later_one_does_not() {
             path: None,
             actions: Vec::new(),
             dbus_activatable: false,
+            origin: None,
         }])
     };
     let reads = drive(async |h| {
@@ -1391,6 +1395,7 @@ fn a_notification_hint_that_came_before_the_first_app_index_is_named_with_it() {
         path: None,
         actions: Vec::new(),
         dbus_activatable: false,
+        origin: None,
     };
     let apps: Arc<[reprisefs::apps::AppEntry]> = Arc::new([entry]);
     let (tx, events) = std::sync::mpsc::channel();

@@ -578,6 +578,7 @@ fn a_merge_that_fails_part_way_leaves_nothing_earlier_to_undo() {
                 src: t.path().join("Reports"),
                 display_name: "Reports".into(),
                 is_app: false,
+                tell: None,
                 op: DropOp::Copy,
                 shortcut: Box::new(|_| None),
                 replace: None,

@@ -3,6 +3,7 @@
 
 use crate::mimetree::MimeTree;
 use reprisebus::mutex::lock;
+use reprisekit::controls::openwith::Origin;
 use reprisekit::tr;
 use std::borrow::Cow;
 use std::collections::HashMap;
@@ -35,6 +36,9 @@ pub struct AppEntry {
     pub actions: Vec<DesktopAction>,
     /// `DBusActivatable=true`: a start reaches its running instance over D-Bus ([`bus_start`]).
     pub dbus_activatable: bool,
+    /// Snap from `X-SnapInstanceName`, Flatpak from `X-Flatpak`: what tells it from a twin of
+    /// its name ([`shown_name`]) when no maker can.
+    pub origin: Option<Origin>,
 }
 
 /// A `[Desktop Action <id>]` group: one without a `Name` or `Exec` is left out.
@@ -504,7 +508,20 @@ fn parse_desktop_on(
         path: get("Path").filter(|s| !s.is_empty()).map(PathBuf::from),
         actions: desktop_actions(text, get("Actions"), locales),
         dbus_activatable: get("DBusActivatable") == Some("true"),
+        origin: origin(&kv),
     })
+}
+
+/// How the entry of `kv` was installed: Snap and Flatpak write their own key into every entry.
+fn origin(kv: &HashMap<&str, Cow<'_, str>>) -> Option<Origin> {
+    match (
+        kv.contains_key("X-SnapInstanceName"),
+        kv.contains_key("X-Flatpak"),
+    ) {
+        (true, _) => Some(Origin::Snap),
+        (false, true) => Some(Origin::Flatpak),
+        (false, false) => None,
+    }
 }
 
 /// Shells and launchers that start the program named further down their command line. A command
@@ -1026,6 +1043,35 @@ pub fn with_name(text: &str, name: &str) -> String {
                 }
                 continue;
             }
+        }
+        out.push_str(line);
+    }
+    out
+}
+
+/// Launcher text `text` with each `Name=` and `Name[xx]=` of its `[Desktop Entry]` group
+/// [`tagged`](reprisekit::controls::openwith::tagged) with `tell`, so its translations stay. Other
+/// lines stay byte for byte.
+pub fn with_tell(text: &str, tell: &str) -> String {
+    let tell = label_value(tell);
+    let mut out = String::with_capacity(text.len() + tell.len());
+    let mut in_entry = false;
+    for line in text.split_inclusive('\n') {
+        let body = line.trim_end_matches(['\n', '\r']);
+        let trimmed = body.trim();
+        if trimmed.starts_with('[') {
+            in_entry = trimmed == "[Desktop Entry]";
+        } else if in_entry
+            && !trimmed.starts_with('#')
+            && let Some((key, value)) = (trimmed.split_once('=')).map(|(k, v)| (k.trim(), v.trim()))
+            && (key == "Name" || key.starts_with("Name["))
+            && !value.is_empty()
+        {
+            out.push_str(key);
+            out.push('=');
+            out.push_str(&reprisekit::controls::openwith::tagged(value, &tell));
+            out.push_str(&line[body.len()..]);
+            continue;
         }
         out.push_str(line);
     }
@@ -1638,33 +1684,51 @@ fn listable(a: &AppEntry) -> bool {
     a.shown || a.is_browsed()
 }
 
-/// `app`'s name, tagged when one of `peers` (the other programs of its name it is listed against)
-/// exists: with its [`maker`], or with its id's stem when a peer has that maker too or the id
-/// names none.
-fn named_among<'a>(app: &AppEntry, peers: impl Iterator<Item = &'a AppEntry>) -> String {
+/// What tells `app` from `peers` (the other programs of its name it is listed against), when one
+/// exists: its [`maker`], else its [`AppEntry::origin`], else its id's stem. A maker or origin
+/// tells only when no peer has it too.
+fn tell_among<'a>(app: &AppEntry, peers: impl Iterator<Item = &'a AppEntry>) -> Option<String> {
     let peers: Vec<&AppEntry> = peers.filter(|a| a.id != app.id).collect();
     if peers.is_empty() {
-        return app.name.clone();
+        return None;
     }
-    let made = maker(&app.id);
-    let shared = peers.iter().any(|p| maker(&p.id) == made);
-    let tell = match made {
-        Some(m) if !shared => m,
-        _ => app.id.stem().to_owned(),
-    };
-    reprisekit::controls::openwith::tagged(&app.name, &tell)
+    Some(match maker(&app.id) {
+        Some(m) if !peers.iter().any(|p| maker(&p.id).as_ref() == Some(&m)) => m,
+        _ => match app.origin {
+            Some(o) if !peers.iter().any(|p| p.origin == Some(o)) => o.tell(),
+            _ => app.id.stem().to_owned(),
+        },
+    })
+}
+
+/// `app`'s name, [`tagged`](reprisekit::controls::openwith::tagged) with what tells it from
+/// `peers` ([`tell_among`]).
+fn named_among<'a>(app: &AppEntry, peers: impl Iterator<Item = &'a AppEntry>) -> String {
+    match tell_among(app, peers) {
+        Some(tell) => reprisekit::controls::openwith::tagged(&app.name, &tell),
+        None => app.name.clone(),
+    }
+}
+
+/// What [`shown_name`] tags `app`'s name with, when it tags it: a launcher copied from it tags each
+/// of its names with this ([`with_tell`]).
+pub fn shown_tell(apps: &[AppEntry], app: &AppEntry) -> Option<String> {
+    match listable(app) {
+        true => tell_among(
+            app,
+            apps.iter().filter(|a| listable(a) && a.name == app.name),
+        ),
+        false => None,
+    }
 }
 
 /// The name `app` shows wherever programs are listed: tagged when another program in `apps` that
 /// a list can show has the name, else its own. One no list shows (a `NoDisplay` default) keeps its
 /// own name: its twins are listed without it.
 pub fn shown_name(apps: &[AppEntry], app: &AppEntry) -> String {
-    match listable(app) {
-        true => named_among(
-            app,
-            apps.iter().filter(|a| listable(a) && a.name == app.name),
-        ),
-        false => app.name.clone(),
+    match shown_tell(apps, app) {
+        Some(tell) => reprisekit::controls::openwith::tagged(&app.name, &tell),
+        None => app.name.clone(),
     }
 }
 
@@ -1981,6 +2045,17 @@ pub fn program_source(apps_dirs: &[PathBuf], src: &Path, dir: &Path) -> Option<P
     let parent = std::fs::canonicalize(src.parent()?).ok()?;
     (under_apps_dirs(apps_dirs, &parent) && !under_apps_dirs(apps_dirs, dir))
         .then(|| parent.join(name))
+}
+
+/// The desktop-file id of `program`, a file [`program_source`] returned: its path below the first
+/// of `apps_dirs` holding it, folders joined with `-`. Blocks on a dead mount like
+/// [`under_apps_dirs`].
+pub fn program_id(apps_dirs: &[PathBuf], program: &Path) -> Option<DesktopId> {
+    let rel = (apps_dirs.iter())
+        .filter_map(|d| std::fs::canonicalize(d).ok())
+        .find_map(|d| program.strip_prefix(d).ok().map(Path::to_path_buf))?;
+    let parts: Vec<&str> = (rel.iter()).map(|c| c.to_str()).collect::<Option<_>>()?;
+    DesktopId::from_file_name(&parts.join("-"))
 }
 
 /// Folder levels below an applications directory that [`scan`] reads.

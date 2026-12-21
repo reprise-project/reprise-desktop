@@ -918,6 +918,7 @@ fn group_files_apps_by_first_matching_category() {
         path: None,
         actions: Vec::new(),
         dbus_activatable: false,
+        origin: None,
     };
     let apps = [
         app("Zed", &["Development", "Utility"]),
@@ -961,6 +962,7 @@ fn reprise_s_own_paint_files_in_accessories_and_a_third_party_graphics_utility_a
         path: None,
         actions: Vec::new(),
         dbus_activatable: false,
+        origin: None,
     };
     let apps = [
         app(
@@ -1180,6 +1182,7 @@ fn control_panel_apps() -> Vec<AppEntry> {
         path: None,
         actions: Vec::new(),
         dbus_activatable: false,
+        origin: None,
     };
     vec![
         app(
@@ -1444,6 +1447,7 @@ fn open_with_lists_the_handlers_by_name_and_text_editors_for_text() {
         path: None,
         actions: Vec::new(),
         dbus_activatable: false,
+        origin: None,
     };
     let apps = vec![
         app("Vim", &["text/plain", "text/x-c"]),
@@ -1510,6 +1514,7 @@ fn typed_entry(id: &str, name: &str, mimes: &[&str]) -> AppEntry {
         path: None,
         actions: Vec::new(),
         dbus_activatable: false,
+        origin: None,
     }
 }
 
@@ -2069,6 +2074,7 @@ fn chooser_groups_put_the_type_s_programs_and_default_first_and_the_rest_by_name
         path: None,
         actions: Vec::new(),
         dbus_activatable: false,
+        origin: None,
     };
     let apps = vec![
         e("Zed", "zed.desktop", &[]),
@@ -3055,4 +3061,59 @@ fn a_written_link_marks_the_file_it_wrote_never_one_put_in_its_place() {
     }
     let mode = std::fs::metadata(&kept).unwrap().permissions().mode();
     assert!(mode & 0o100 != 0, "the link written is a launcher");
+}
+
+#[test]
+fn a_snap_or_flatpak_twin_is_tagged_by_how_it_was_installed() {
+    let parse = |id: &str, extra: &str| {
+        let text = format!(
+            "[Desktop Entry]\nType=Application\nName=VLC media player\nExec=vlc %U\n{extra}"
+        );
+        parse_desktop(&text, &id.parse().unwrap()).unwrap()
+    };
+    let deb = parse("vlc.desktop", "");
+    let snap = parse("vlc_vlc.desktop", "X-SnapInstanceName=vlc\n");
+    let flatpak = parse("org.videolan.VLC.desktop", "X-Flatpak=org.videolan.VLC\n");
+    assert_eq!(snap.origin, Some(Origin::Snap));
+    assert_eq!(flatpak.origin, Some(Origin::Flatpak));
+    assert_eq!(deb.origin, None);
+
+    let apps = vec![deb.clone(), snap.clone()];
+    assert_eq!(
+        shown_names(&apps, &[0, 1]),
+        ["VLC media player (vlc)", "VLC media player (Snap)"]
+    );
+    let apps = vec![deb, snap.clone(), flatpak];
+    assert_eq!(
+        shown_names(&apps, &[0, 1, 2]),
+        [
+            "VLC media player (vlc)",
+            "VLC media player (Snap)",
+            "VLC media player (Videolan)",
+        ],
+        "a maker the id names tells before the origin"
+    );
+    let mut other = snap.clone();
+    other.id = "vlc_vlc-beta.desktop".parse().unwrap();
+    assert_eq!(
+        shown_names(&[snap, other], &[0, 1]),
+        [
+            "VLC media player (vlc_vlc)",
+            "VLC media player (vlc_vlc-beta)"
+        ],
+        "two Snaps of one name fall back to their ids"
+    );
+}
+
+#[test]
+fn a_tell_tags_every_name_of_the_entry_and_keeps_its_translations() {
+    let text = "# keep\r\n[Desktop Entry]\r\nType=Application\r\nName[de]=VLC-Medienwiedergabe\r\n\
+                Name = VLC media player\r\nName[fr]=\r\nGenericName=Player\r\nExec=vlc\r\n\
+                [Desktop Action new]\r\nName=New Window\r\nExec=vlc -n\r\n";
+    assert_eq!(
+        with_tell(text, "Sn\nap"),
+        "# keep\r\n[Desktop Entry]\r\nType=Application\r\nName[de]=VLC-Medienwiedergabe (Snap)\r\n\
+         Name=VLC media player (Snap)\r\nName[fr]=\r\nGenericName=Player\r\nExec=vlc\r\n\
+         [Desktop Action new]\r\nName=New Window\r\nExec=vlc -n\r\n"
+    );
 }

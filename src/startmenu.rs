@@ -991,6 +991,7 @@ mod tests {
             path: None,
             actions: Vec::new(),
             dbus_activatable: false,
+            origin: None,
         }];
         let offered = |h: &crate::harness::Harness| {
             let (_, rows) = h.state.program_menu_of(0, false).unwrap();

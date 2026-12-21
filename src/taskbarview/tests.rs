@@ -275,6 +275,7 @@ fn an_untitled_windows_button_reads_its_apps_name() {
         path: None,
         actions: Vec::new(),
         dbus_activatable: false,
+        origin: None,
     }];
     let mut c = h.connect();
     h.map_toplevel(&mut c, "gcr-prompter", 300, 200);

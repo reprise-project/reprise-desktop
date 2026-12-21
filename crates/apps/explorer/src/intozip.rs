@@ -278,6 +278,7 @@ impl PendingPut {
                 display_name: file_label(src),
                 src: src.clone(),
                 is_app: false,
+                tell: None,
                 op: DropOp::Copy,
                 shortcut: Box::new(|_| None),
                 replace: None,
