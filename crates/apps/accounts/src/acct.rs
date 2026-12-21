@@ -36,6 +36,7 @@ const TYPE_ADMIN: i32 = 1;
 
 const PKEXEC: &str = "/usr/bin/pkexec";
 const CHAGE: &str = "/usr/bin/chage";
+const INSTALL: &str = "/usr/bin/install";
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct User {
@@ -132,6 +133,7 @@ pub enum Op {
         expire: bool,
     },
     /// Turns the account's lingering off, then deletes it; a delete that fails turns it back on.
+    /// Kept files are handed to root, as the next account may be given the same uid.
     Delete {
         uid: u32,
         remove_files: bool,
@@ -641,8 +643,8 @@ async fn run(conn: &zbus::Connection, op: &Op) -> Result<(), Failure> {
             })
         }
         Op::Delete { uid, remove_files } => {
-            let login = match repriselogin::users::by_uid(*uid) {
-                Ok(entry) => entry.map(|e| e.name).unwrap_or_default(),
+            let (login, home) = match repriselogin::users::by_uid(*uid) {
+                Ok(entry) => entry.map(|e| (e.name, e.home)).unwrap_or_default(),
                 Err(e) => {
                     let why = e.to_string();
                     return Err(Failure::Text(tr!("account-name-unreadable", why = why)));
@@ -672,13 +674,20 @@ async fn run(conn: &zbus::Connection, op: &Op) -> Result<(), Failure> {
             let definite = (answer.as_ref().err())
                 .is_some_and(|e| answered(reprisebus::error::name(e).as_deref()));
             let Err(why) = replied("DeleteUser", answer) else {
-                return Ok(());
+                if *remove_files {
+                    return Ok(());
+                }
+                return lock_kept(&home, *uid, &login, may_lock, pkexec);
             };
+            let names = repriselogin::users::by_uid(*uid).map(|e| e.map(|e| e.name));
+            let left = left_behind(&login, names);
+            // A timeout or a lost connection after userdel ran still leaves the home to lock.
+            if left == Left::Gone && !*remove_files {
+                lock_kept(&home, *uid, &login, may_lock, pkexec)?;
+            }
             if !stopped {
                 return Err(why);
             }
-            let names = repriselogin::users::by_uid(*uid).map(|e| e.map(|e| e.name));
-            let left = left_behind(&login, names);
             Err(relinger(why, definite, left, || {
                 reprisebus::sessions::resume_lingering(*uid)
             }))
@@ -754,29 +763,126 @@ fn expire_command(login: &str) -> Command {
 }
 
 fn expire(login: &str) -> Result<(), Failure> {
-    let ran = expire_command(login)
+    pkexec(expire_command(login))?.map_err(|why| {
+        Failure::Text(tr!(
+            "account-expire-failed",
+            login = login,
+            why = and_why(Failure::Text(why))
+        ))
+    })
+}
+
+/// `install -d` through pkexec on an existing folder: one prompt sets both owner and mode.
+fn lock_command(home: &Path) -> Command {
+    let mut c = Command::new(PKEXEC);
+    c.args([
+        INSTALL, "-d", "-o", "root", "-g", "root", "-m", "0700", "--",
+    ])
+    .arg(home)
+    .env("LC_ALL", "C")
+    .stdin(Stdio::null())
+    .stdout(Stdio::null())
+    .stderr(Stdio::piped());
+    c
+}
+
+/// Whether `home` is a folder, not a link, that the deleted account `uid` owned: the one
+/// Keep Files hands to root. Any other is left as it is.
+fn kept_home(home: &Path, uid: u32) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    std::fs::symlink_metadata(home).is_ok_and(|m| m.is_dir() && m.uid() == uid)
+}
+
+/// `install -d` follows links and the prompt leaves time to plant one, so refuse a path that
+/// holds a link or a parent anyone but root can write.
+fn safe_path(home: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    std::fs::canonicalize(home).is_ok_and(|real| real == home)
+        && home
+            .ancestors()
+            .skip(1)
+            .all(|dir| std::fs::symlink_metadata(dir).is_ok_and(|m| root_held(m.uid(), m.mode())))
+}
+
+fn root_held(uid: u32, mode: u32) -> bool {
+    uid == 0 && mode & 0o022 == 0
+}
+
+/// A setgid bit `install -m` keeps on a folder still leaves it root's alone.
+fn locked(uid: u32, gid: u32, mode: u32) -> bool {
+    uid == 0 && gid == 0 && mode & 0o077 == 0
+}
+
+/// Whether `home` may be handed to root now: its path is safe and passwd has not given `uid` to
+/// a new account while the prompts were up.
+fn may_lock(home: &Path, uid: u32) -> bool {
+    safe_path(home) && matches!(repriselogin::users::by_uid(uid), Ok(None))
+}
+
+/// Hands the kept `home` of the deleted account `uid` to root:root, mode 0700, through `run`, so
+/// the next account given `uid` cannot open it. A home `may` refuses is told rather than
+/// changed; so is a dismissed prompt, as the files stay open to that next account.
+fn lock_kept(
+    home: &Path,
+    uid: u32,
+    login: &str,
+    may: impl FnOnce(&Path, u32) -> bool,
+    run: impl FnOnce(Command) -> Result<Result<(), String>, Failure>,
+) -> Result<(), Failure> {
+    use std::os::unix::fs::MetadataExt;
+    if !kept_home(home, uid) {
+        return Ok(());
+    }
+    let open = |why: String| {
+        Failure::Text(tr!(
+            "account-kept-files-open",
+            login = login,
+            home = home.display().to_string(),
+            why = and_why(Failure::Text(why))
+        ))
+    };
+    if !may(home, uid) {
+        return Err(open(String::new()));
+    }
+    match run(lock_command(home)) {
+        Ok(Ok(())) => {}
+        Ok(Err(why)) | Err(Failure::Text(why)) => return Err(open(why)),
+        Err(Failure::Dismissed) => return Err(open(String::new())),
+    }
+    match std::fs::symlink_metadata(home) {
+        Ok(m) if locked(m.uid(), m.gid(), m.mode()) => Ok(()),
+        Ok(_) => Err(open(String::new())),
+        Err(e) => Err(open(e.to_string())),
+    }
+}
+
+/// Runs the pkexec command `c`. The outer error is pkexec's own (dismissed, not allowed, given
+/// up); the inner one is the stderr of the program it ran, which failed.
+fn pkexec(mut c: Command) -> Result<Result<(), String>, Failure> {
+    let what = std::iter::once(c.get_program())
+        .chain(c.get_args())
+        .map(|a| a.to_string_lossy())
+        .collect::<Vec<_>>()
+        .join(" ");
+    let ran = c
         .spawn()
         .and_then(|child| finished(child, APPLY_TIMEOUT))
         .map_err(|e| format!("{PKEXEC}: {e}"))?;
     let Some(out) = ran else {
-        log::warn!("{CHAGE} -d 0 {login}: stopped {PKEXEC} after {APPLY_TIMEOUT:?}");
+        log::warn!("{what}: stopped after {APPLY_TIMEOUT:?}");
         return Err(Failure::Text(reprisekit::kit_tr!("polkit-gave-up")));
     };
     let why = String::from_utf8_lossy(&out.stderr).trim().to_string();
     match out.status.code() {
-        Some(0) => Ok(()),
+        Some(0) => Ok(Ok(())),
         // pkexec's 126: the prompt dismissed; 127: not authorized, or pkexec failed.
         Some(126) => Err(Failure::Dismissed),
         Some(127) if why.is_empty() || why.contains("Not authorized") => {
             Err(Failure::Text(reprisekit::kit_tr!("polkit-not-allowed")))
         }
         _ => {
-            log::error!("{CHAGE} -d 0 {login}: {}: {why}", out.status);
-            Err(Failure::Text(tr!(
-                "account-expire-failed",
-                login = login,
-                why = and_why(Failure::Text(why))
-            )))
+            log::error!("{what}: {}: {why}", out.status);
+            Ok(Err(why))
         }
     }
 }
@@ -1048,6 +1154,133 @@ mod tests {
         assert_eq!(c.get_program(), PKEXEC);
         let args: Vec<_> = c.get_args().map(|a| a.to_str().unwrap()).collect();
         assert_eq!(args, [CHAGE, "-d", "0", "--", "-bert"]);
+    }
+
+    #[test]
+    fn kept_files_are_handed_to_root_with_mode_0700_through_one_pkexec() {
+        let c = lock_command(Path::new("/srv/-sam"));
+        assert_eq!(c.get_program(), PKEXEC);
+        let args: Vec<_> = c.get_args().map(|a| a.to_str().unwrap()).collect();
+        assert_eq!(
+            args,
+            [
+                INSTALL,
+                "-d",
+                "-o",
+                "root",
+                "-g",
+                "root",
+                "-m",
+                "0700",
+                "--",
+                "/srv/-sam"
+            ]
+        );
+    }
+
+    #[test]
+    fn only_a_folder_the_deleted_account_owned_is_handed_to_root() {
+        use std::os::unix::fs::MetadataExt;
+        let d = scratch("kept");
+        let home = d.join("sam");
+        std::fs::create_dir(&home).unwrap();
+        let uid = std::fs::metadata(&home).unwrap().uid();
+        let link = d.join("link");
+        std::os::unix::fs::symlink(&home, &link).unwrap();
+        assert!(kept_home(&home, uid));
+        assert!(!kept_home(&home, uid + 1), "another account's folder");
+        assert!(!kept_home(&link, uid), "a link is not followed");
+        assert!(!kept_home(&d.join("gone"), uid));
+        let untouched = lock_kept(
+            &home,
+            uid + 1,
+            "sam",
+            |_, _| true,
+            |_| panic!("nothing to run"),
+        );
+        assert_eq!(untouched, Ok(()));
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn a_kept_home_not_left_root_s_with_mode_0700_is_told() {
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+        let d = scratch("open");
+        let home = d.join("sam");
+        std::fs::create_dir(&home).unwrap();
+        let uid = std::fs::metadata(&home).unwrap().uid();
+        let open = |why: &str| {
+            Err(Failure::Text(format!(
+                "The account sam was deleted, but its files in {} still belong to its old user \
+                 ID, which the next account added may be given. Make root their owner, with mode \
+                 700, before adding an account.{why}",
+                home.display()
+            )))
+        };
+        assert_eq!(
+            lock_kept(&home, uid, "sam", |_, _| true, |_| Err(Failure::Dismissed)),
+            open(""),
+            "a dismissed prompt is told once the account is gone"
+        );
+        assert_eq!(
+            lock_kept(
+                &home,
+                uid,
+                "sam",
+                |_, _| true,
+                |_| Ok(Err("install: denied".into()))
+            ),
+            open("\n\ninstall: denied")
+        );
+        let chmod_only = |_| {
+            std::fs::set_permissions(&home, std::fs::Permissions::from_mode(0o700)).unwrap();
+            Ok(Ok(()))
+        };
+        assert_eq!(
+            lock_kept(&home, uid, "sam", |_, _| true, chmod_only),
+            open(""),
+            "mode 0700 alone leaves the old owner"
+        );
+        assert_eq!(
+            lock_kept(
+                &home,
+                uid,
+                "sam",
+                |_, _| false,
+                |_| panic!("nothing to run")
+            ),
+            open(""),
+            "a home that may not be handed over is told and left as it is"
+        );
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn a_home_under_a_folder_others_can_write_or_behind_a_link_is_not_handed_over() {
+        let d = scratch("unsafe");
+        let home = d.join("sam");
+        std::fs::create_dir(&home).unwrap();
+        assert!(!safe_path(&home), "its parent is not root's");
+        let tmp_home = Path::new("/tmp").join(format!("accounts-unsafe-{}", std::process::id()));
+        std::fs::create_dir_all(&tmp_home).unwrap();
+        assert!(!safe_path(&tmp_home), "/tmp can be written by anyone");
+        std::fs::remove_dir(&tmp_home).unwrap();
+        std::os::unix::fs::symlink(&home, d.join("link")).unwrap();
+        assert!(!safe_path(&d.join("link")));
+        assert!(root_held(0, 0o40755));
+        assert!(!root_held(0, 0o41777), "world-writable, sticky or not");
+        assert!(!root_held(0, 0o40775), "group-writable");
+        assert!(!root_held(1000, 0o40755));
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn a_home_counts_as_handed_over_once_root_s_with_no_group_or_other_bits() {
+        assert!(locked(0, 0, 0o40700));
+        assert!(locked(0, 0, 0o42700), "a setgid bit install kept");
+        assert!(!locked(0, 0, 0o40750));
+        assert!(!locked(1002, 0, 0o40700));
+        assert!(!locked(0, 1002, 0o40700));
     }
 
     #[test]
