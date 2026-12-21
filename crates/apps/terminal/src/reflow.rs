@@ -9,7 +9,8 @@
 //! The held row lasts across resizes until the text above the cursor's line, the scrollback's
 //! length, the cursor's row or the view's scroll moves, so a shell redrawing its prompt after each
 //! resize keeps it, and a drag through many widths comes back to the screen it started from.
-//! While the alternate screen is up, the inactive primary grid resizes as the grid does.
+//! While the alternate screen is up, the primary screen behind it rewraps the same way, and the
+//! alternate screen resizes as the grid does.
 
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::mem;
@@ -30,10 +31,25 @@ pub struct Held {
 /// Resize `term` to `size`, the primary screen keeping the row `held` from an earlier resize on
 /// top, or its first row when the grid moved since. Returns what to pass to the next call.
 pub fn resize<T>(term: &mut Term<T>, size: TermSize, held: Option<Held>) -> Option<Held> {
-    if term.mode().contains(TermMode::ALT_SCREEN) {
-        term.resize(size);
-        return None;
+    if (size.columns(), size.screen_lines()) == (term.columns(), term.screen_lines()) {
+        return held;
     }
+    if !term.mode().contains(TermMode::ALT_SCREEN) {
+        return resize_primary(term, size, held);
+    }
+    // The primary grid is reached only by swapping it in. Swapping the alternate screen back in
+    // clears it, so it is resized aside and put back.
+    let mut alt = term.grid().clone();
+    alt.resize(false, size.screen_lines(), size.columns());
+    term.swap_alt();
+    let held = resize_primary(term, size, held);
+    term.swap_alt();
+    *term.grid_mut() = alt;
+    held
+}
+
+/// [`resize`] with the primary screen up.
+fn resize_primary<T>(term: &mut Term<T>, size: TermSize, held: Option<Held>) -> Option<Held> {
     let grid = term.grid();
     let anchor = held
         .filter(|h| mark(grid, &h.anchor) == Some(h.left))
@@ -96,7 +112,7 @@ impl Anchor {
         let first = start_of(grid, Line(0));
         Anchor {
             below,
-            into: (0 - first.0) as usize * grid.columns(),
+            into: (first.0..0).map(|r| cells(grid, Line(r))).sum(),
         }
     }
 
@@ -117,10 +133,12 @@ impl Anchor {
             }
             line -= 1i32;
         }
-        for _ in 0..self.into / grid.columns() {
-            if line >= grid.bottommost_line() || starts(grid, line + 1i32) {
-                break;
-            }
+        let mut into = self.into;
+        while into >= cells(grid, line)
+            && line < grid.bottommost_line()
+            && !starts(grid, line + 1i32)
+        {
+            into -= cells(grid, line);
             line += 1i32;
         }
         Some(line.0)
@@ -147,6 +165,13 @@ fn mark(grid: &Grid<Cell>, anchor: &Anchor) -> Option<u64> {
         }
     }
     Some(h.finish())
+}
+
+/// The cells of its logical line that `line` holds: all but a last column left empty for a wide
+/// character that wrapped to the next row.
+fn cells(grid: &Grid<Cell>, line: Line) -> usize {
+    let last = &grid[line][grid.last_column()];
+    grid.columns() - usize::from(last.flags.contains(Flags::LEADING_WIDE_CHAR_SPACER))
 }
 
 /// Whether `line` starts a logical line: the row above does not wrap into it.
@@ -388,10 +413,49 @@ mod tests {
     }
 
     #[test]
-    fn the_alternate_screen_resizes_as_the_grid_does() {
-        let mut t = tab(30, 4, &format!("{}\x1b[?1049h\x1b[Hx", old(6)));
+    fn the_primary_screen_behind_a_full_screen_program_rewraps_into_its_blank_rows() {
+        let line = seq(30);
+        let mut t = tab(30, 6, &format!("{line}\r\n$ \x1b[?1049h\x1b[Hx"));
         t.resize(20, 6);
-        assert!(t.held.is_none());
-        assert_eq!(t.row(0), "x");
+        assert_eq!(t.row(0), "x", "the alternate screen keeps its text");
+        t.print("\x1b[?1049l");
+        assert_eq!(t.t.history_size(), 0, "nothing went into the scrollback");
+        assert_eq!(t.row(0), &line[..20]);
+        assert_eq!(t.row(4), "$");
+    }
+
+    #[test]
+    fn a_resize_to_the_same_size_keeps_a_full_screen_programs_selection() {
+        let mut t = tab(30, 6, "$ \x1b[?1049h\x1b[Hxyz");
+        let mut s = Selection::new(
+            SelectionType::Simple,
+            Point::new(Line(0), Column(0)),
+            Side::Left,
+        );
+        s.update(Point::new(Line(0), Column(2)), Side::Right);
+        t.t.selection = Some(s);
+        t.resize(30, 6);
+        assert_eq!(t.t.selection_to_string().as_deref(), Some("xyz"));
+    }
+
+    #[test]
+    fn rows_ending_in_a_wrapped_wide_character_keep_the_right_row_on_top() {
+        // Each row holds four wide characters and an `a`; the next wide character wraps.
+        let line = "中中中中a".repeat(6);
+        let mut t = tab(10, 4, &format!("{}{line}\r\n$ \x1b[2S\x1b[2;3H", old(6)));
+        assert_eq!(
+            t.row(0),
+            "中 中 中 中 a",
+            "the screen starts on the line's last row"
+        );
+        t.resize(7, 4);
+        assert_eq!(t.row(-1), "中 a中 中");
+        assert_eq!(
+            t.row(0),
+            "中 中 a中",
+            "the row holding the old first row's first cell"
+        );
+        assert_eq!(t.row(1), "中 中 中 a");
+        assert_eq!(t.row(2), "$");
     }
 }
