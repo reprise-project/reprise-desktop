@@ -15,7 +15,8 @@
 //! (`overview::draw_outline`), each a buffer stacked with the pictures in focus order. Under them
 //! the box shows a still of the desktop's wallpaper on that output (`State::desk_still`), made on
 //! a job when the row first wants it and kept until the picture, its placing or the output
-//! changes; closing the overview drops them. Until a new still lands the desk shows the one it
+//! changes; closing the overview drops them, but the wallpaper keeps the last one of the picture
+//! each output shows for the next overview. Until a new still lands the desk shows the one it
 //! showed of the same picture, resampled; a picture that does not decode leaves the colour.
 //! The pictures redraw only when their window commits, at `[previews] fps` at most, and keep a
 //! window on another desktop awake while the overview is open.
@@ -1593,12 +1594,20 @@ impl State {
         }
     }
 
-    /// A wallpaper still the rows wanted is made: they show it, unless they want it no more.
+    /// A wallpaper still the rows wanted is made: they show it, unless they want it no more. One of
+    /// a picture its output shows is kept for the next overview.
     fn overview_wall_made(&mut self, key: DeskStill, still: Option<Canvas>) {
-        let Some(v) = self.overview.view.as_mut() else {
+        let wanted =
+            (self.overview.view.as_ref()).is_some_and(|v| v.walls.iter().any(|w| w.key == key));
+        if !wanted {
             return;
-        };
-        let Some(w) = v.walls.iter_mut().find(|w| w.key == key) else {
+        }
+        if let Some(made) = &still {
+            self.keep_desk_still(&key, made);
+        }
+        let Some(w) =
+            (self.overview.view.as_mut()).and_then(|v| v.walls.iter_mut().find(|w| w.key == key))
+        else {
             return;
         };
         w.still = still.map_or(Still::Failed, Still::Made);
@@ -2934,6 +2943,39 @@ mod tests {
         );
         let mid = still.get(p.width / 2, p.height / 2);
         assert_eq!(mid, 0xFF28_5078, "the picture, shrunk");
+        h.state.close_overview();
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn the_shown_pictures_still_is_kept_for_the_next_overview_once_its_pixels_go() {
+        let dir = std::env::temp_dir().join(format!("reprise-row-kept-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let a = dir.join("a.png");
+        image::RgbaImage::from_pixel(64, 48, image::Rgba([40, 80, 120, 255]))
+            .save(&a)
+            .unwrap();
+        let mut h = crate::harness::Harness::new();
+        let o = h.output("TEST-1", 1024, 768);
+        h.state.set_desktop_count(2);
+        h.state.config.wallpaper.image = Some(a);
+        h.state.apply_wallpaper_config();
+        h.until("the wallpaper shows", |s| s.wallpaper_ready(&o));
+        h.state.wallpaper_warm();
+        h.until("the pixels go", |s| s.wallpaper_let_go());
+        let made = |s: &State| {
+            let v = s.overview.view.as_ref().unwrap();
+            v.walls.iter().all(|w| matches!(w.still, Still::Made(_)))
+        };
+        h.state.open_overview();
+        let v = h.state.overview.view.as_ref().unwrap();
+        assert_eq!(v.sources.len(), 1, "its pixels went, so the file decodes");
+        h.until("the still is made", made);
+        h.state.close_overview();
+        h.state.open_overview();
+        let v = h.state.overview.view.as_ref().unwrap();
+        assert!(v.sources.is_empty(), "the kept still needs no decode");
+        h.until("the kept still shows", made);
         h.state.close_overview();
         std::fs::remove_dir_all(&dir).ok();
     }
