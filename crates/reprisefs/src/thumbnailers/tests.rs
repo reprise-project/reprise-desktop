@@ -814,11 +814,6 @@ fn dead_scratch(parent: &Path, n: u32) -> PathBuf {
     dir
 }
 
-/// The user who owns what the test makes.
-fn me(dir: &Path) -> u32 {
-    std::os::unix::fs::MetadataExt::uid(&std::fs::metadata(dir).unwrap())
-}
-
 #[test]
 fn only_an_exact_scratch_folder_name_has_a_pid() {
     assert_eq!(scratch_pid("reprise-thumbnailer-41-7"), Some(41));
@@ -856,26 +851,102 @@ fn the_sweep_takes_only_folders_of_this_user_whose_process_is_gone() {
     let file = at(format!("{SCRATCH_PREFIX}{}-9", u32::MAX - 1));
     std::fs::write(&file, b"x").unwrap();
 
-    sweep(dir.path(), me(dir.path()) + 1);
+    sweep(dir.path(), me() + 1, SWEEP_MAX);
     assert!(dead.iter().all(|d| d.join("batch.sh").exists()));
 
-    sweep(dir.path(), me(dir.path()));
+    sweep(dir.path(), me(), SWEEP_MAX);
     assert!(dead.iter().all(|d| !d.exists()));
     assert!(live.iter().all(|d| d.exists()) && file.exists());
 }
 
 #[test]
-fn the_sweep_removes_folders_a_run_closed_to_its_owner() {
+fn the_sweeps_limit_counts_the_folders_removed_and_not_the_ones_that_stay() {
     let dir = tempfile::tempdir().unwrap();
-    let dead = dead_scratch(dir.path(), 0);
-    let inner = dead.join("a/b");
+    // Links stay, and are made on both sides of the dead folders so that some are read first.
+    let links = |from: u32| {
+        for n in from..from + 20 {
+            let name = format!("{SCRATCH_PREFIX}{}-{n}", u32::MAX - 1);
+            std::os::unix::fs::symlink(dir.path(), dir.path().join(name)).unwrap();
+        }
+    };
+    links(2);
+    let dead = [dead_scratch(dir.path(), 0), dead_scratch(dir.path(), 1)];
+    links(22);
+    for left in [1, 0] {
+        sweep(dir.path(), me(), 1);
+        assert_eq!(dead.iter().filter(|d| d.exists()).count(), left);
+    }
+}
+
+/// Fills the scratch folder `dir` as a run may: 200 folders deep, and `a/b` and `dir` closed to
+/// their owner.
+fn fill(dir: &Path) {
+    let inner = dir.join("a/b");
     std::fs::create_dir_all(&inner).unwrap();
     std::fs::write(inner.join("f"), b"x").unwrap();
-    for closed in [&inner, &dead.join("a"), &dead] {
+    std::fs::create_dir_all(dir.join(vec!["d"; 200].join("/"))).unwrap();
+    for closed in [&inner, &dir.join("a"), dir] {
         std::fs::set_permissions(closed, std::fs::Permissions::from_mode(0o000)).unwrap();
     }
-    sweep(dir.path(), me(dir.path()));
+}
+
+#[test]
+fn a_deep_folder_a_run_closed_to_its_owner_goes_in_the_sweep_and_at_the_runs_end() {
+    let dir = tempfile::tempdir().unwrap();
+    let dead = dead_scratch(dir.path(), 0);
+    fill(&dead);
+    sweep(dir.path(), me(), SWEEP_MAX);
     assert!(!dead.exists());
+
+    let own = Scratch::new(dir.path()).unwrap();
+    let path = own.0.clone();
+    fill(&path);
+    drop(own);
+    assert!(!path.exists());
+}
+
+#[test]
+fn a_file_a_run_leaves_while_its_folder_goes_is_removed_too() {
+    let dir = tempfile::tempdir().unwrap();
+    let own = Scratch::new(dir.path()).unwrap();
+    let path = own.0.clone();
+    let (late, once) = (path.join("late"), std::cell::Cell::new(true));
+    crate::ops::LISTED.set(Some(Box::new(move |_| {
+        if once.replace(false) {
+            std::fs::write(&late, b"x").unwrap();
+        }
+    })));
+    drop(own);
+    crate::ops::LISTED.set(None);
+    assert!(!path.exists());
+}
+
+#[test]
+fn the_first_run_of_a_process_sweeps_and_a_later_one_does_not() {
+    const INSIDE: &str = "REPRISE_THUMBNAILERS_SWEEP_TEST";
+    if std::env::var_os(INSIDE).is_none() {
+        let out = Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "thumbnailers::tests::the_first_run_of_a_process_sweeps_and_a_later_one_does_not",
+            ])
+            .env(INSIDE, "1")
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{out:?}");
+        return;
+    }
+    let [first, later] = [(); 2].map(|()| tempfile::tempdir().unwrap());
+    let [swept, stays] = [&first, &later].map(|d| dead_scratch(d.path(), 0));
+    let _one = Scratch::new(first.path()).unwrap();
+    let until = Instant::now() + PLENTY;
+    while swept.exists() {
+        assert!(Instant::now() < until, "the first run sweeps");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let _two = Scratch::new(later.path()).unwrap();
+    std::thread::sleep(Duration::from_millis(200));
+    assert!(stays.exists());
 }
 
 #[test]
@@ -897,15 +968,20 @@ fn a_removal_never_follows_a_link_even_one_swapped_in_for_an_open_folder() {
     link(&named);
     let holds = dead_scratch(dir.path(), 1);
     link(&holds.join("inside"));
-    sweep(dir.path(), me(dir.path()));
+    sweep(dir.path(), me(), SWEEP_MAX);
     assert!(untouched() && named.is_symlink() && !holds.exists());
 
+    // Swapped in once the removal has opened and listed the folder.
     let swapped = dead_scratch(dir.path(), 2);
-    let open = open_folder(at::cwd(), &swapped).unwrap();
     let moved = dir.path().join("moved");
-    std::fs::rename(&swapped, &moved).unwrap();
-    link(&swapped);
-    remove(&swapped, &open);
+    let (from, to, target) = (swapped.clone(), moved.clone(), outside.clone());
+    crate::ops::LISTED.set(Some(Box::new(move |_| {
+        if std::fs::rename(&from, &to).is_ok() {
+            std::os::unix::fs::symlink(&target, &from).unwrap();
+        }
+    })));
+    assert!(!remove(&swapped, me()));
+    crate::ops::LISTED.set(None);
     assert!(untouched() && swapped.is_symlink());
     assert!(
         !moved.join("batch.sh").exists(),

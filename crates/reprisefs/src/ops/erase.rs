@@ -548,7 +548,7 @@ thread_local! {
     /// Tests: how many closed folders [`reopen`] opened again on this thread.
     static REOPENED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     /// Tests: run with each folder's name once a removal on this thread has listed it.
-    pub(super) static LISTED: std::cell::RefCell<Listed> =
+    pub(crate) static LISTED: std::cell::RefCell<Listed> =
         const { std::cell::RefCell::new(None) };
 }
 
