@@ -2667,6 +2667,49 @@ mod saving {
     }
 
     #[test]
+    fn a_jpeg_copy_of_a_jpeg_keeps_its_exif_set_upright() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("photo.jpg");
+        let taken = b"2024:07:15 20:05:00\0";
+        let exif = [
+            &b"MM\0*\0\0\0\x08\0\x02"[..],
+            b"\x01\x12\0\x03\0\0\0\x01\0\x06\0\0",
+            b"\x01\x32\0\x02\0\0\0\x14\0\0\0\x26",
+            b"\0\0\0\0",
+            taken,
+        ]
+        .concat();
+        std::fs::write(&path, jpeg(Some(exif))).unwrap();
+        let shown = |path: &Path| {
+            let bytes = std::fs::read(path).unwrap();
+            let decoders = repriseapp::decode::Decoders::default_set();
+            let budget = repriseapp::decode::Budget::viewer();
+            let c = decoders
+                .decode(&bytes, (u32::MAX, u32::MAX), budget)
+                .unwrap()
+                .canvas;
+            (bytes, c)
+        };
+        let (_, want) = shown(&path);
+        assert_eq!((want.width, want.height), (4, 6), "shown turned by its tag");
+        let mut ctx = test_ctx();
+        let mut v = opened(path);
+        save_as(&mut v, &mut ctx, dir.path().join("copy"), 1);
+        let (copy, got) = shown(&dir.path().join("copy.jpg"));
+        assert!(
+            copy.windows(taken.len()).any(|w| w == taken),
+            "the date kept"
+        );
+        assert_eq!((got.width, got.height), (4, 6), "upright, not turned again");
+        for (g, w) in got.pixels.iter().zip(&want.pixels) {
+            assert!(
+                near(g.to_le_bytes(), w.to_le_bytes(), 24),
+                "{g:x} for {w:x}"
+            );
+        }
+    }
+
+    #[test]
     fn save_as_writes_the_picture_turned_as_the_view_shows_it() {
         let dir = tempfile::tempdir().unwrap();
         let png = dir.path().join("pic.png");
