@@ -439,6 +439,11 @@ impl DragSource {
         }
     }
 
+    /// Whether `other` is a handle on the same drag.
+    pub(crate) fn same_drag(&self, other: &DragSource) -> bool {
+        Arc::ptr_eq(&self.learnt, &other.learnt)
+    }
+
     /// Cancel the source, even one whose drop Reprise took: the drop it
     /// reads (`dnddrop`) came to nothing.
     pub(crate) fn refuse(&self) {
@@ -1172,6 +1177,19 @@ impl State {
             Origin::Client(_) | Origin::X11 { .. } => self.drop_over(&source, pos),
             Origin::Local(_) => None,
         }
+    }
+
+    /// Reprise answers again for the drag where it is, once what its answer rests on came in.
+    pub(crate) fn reprise_over_again(&mut self) {
+        if self.dnd.drag.as_ref().is_none_or(|d| d.focus.is_some()) {
+            return;
+        }
+        let over = self.reprise_over(self.drag_point());
+        if let Some(d) = self.dnd.drag.as_mut() {
+            d.over = over;
+            d.source.set_reprise_target(over.is_some());
+        }
+        self.update_drag_cursor();
     }
 
     fn reprise_left(&mut self) {
