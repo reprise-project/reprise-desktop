@@ -843,7 +843,7 @@ fn a_forgotten_background_is_painted_again() {
     let first = background(&bar, s, &l, false, 1);
     let kept = background(&bar, s, &l, false, 1);
     assert!(Rc::ptr_eq(&first, &kept), "kept between draws");
-    forget_backgrounds();
+    crate::interfaces::forget(Interface::Classic);
     let again = background(&bar, s, &l, false, 1);
     assert!(!Rc::ptr_eq(&first, &again));
     assert_eq!(first, again);
