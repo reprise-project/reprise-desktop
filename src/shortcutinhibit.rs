@@ -12,7 +12,7 @@
 
 use smithay::{
     reexports::wayland_server::{
-        DisplayHandle, Resource, backend::ClientId, protocol::wl_surface::WlSurface,
+        DisplayHandle, Resource, Weak, backend::ClientId, protocol::wl_surface::WlSurface,
     },
     input::Seat,
     reexports::wayland_protocols::xwayland::keyboard_grab::zv1::server::zwp_xwayland_keyboard_grab_v1::ZwpXwaylandKeyboardGrabV1,
@@ -46,8 +46,9 @@ pub struct Inhibit {
     grabs: Vec<(ZwpXwaylandKeyboardGrabV1, WlSurface, Option<Taker>)>,
     /// Since when X11 grabs, of any program, have held the keyboard.
     x11_holding: Option<X11Holding>,
-    /// The surface with the keyboard, as of the last `refresh_inhibitors`.
-    focus: Option<WlSurface>,
+    /// The surface with the keyboard, as of the last `refresh_inhibitors`. Weak: a client that
+    /// hangs up clears the seat's focus with no focus change, so nothing would refresh it.
+    focus: Option<Weak<WlSurface>>,
     suspended: Option<Suspended>,
     /// `focus`'s inhibitor and grab stay off ([`State::refresh_inhibitors`]).
     off: bool,
@@ -106,7 +107,11 @@ impl Inhibit {
 
     fn grab_holds(&self) -> bool {
         let live = (self.grabs.iter()).filter(|(g, s, _)| g.is_alive() && s.is_alive());
-        grab_holds(live.map(|(_, s, _)| s), self.focus.as_ref(), self.off)
+        grab_holds(live.map(|(_, s, _)| s), self.focus().as_ref(), self.off)
+    }
+
+    fn focus(&self) -> Option<WlSurface> {
+        self.focus.as_ref().and_then(|f| f.upgrade().ok())
     }
 }
 
@@ -168,7 +173,7 @@ impl State {
     /// and deactivate the rest. Takes `focus` as an argument because
     /// `SeatHandler::focus_changed` runs before the seat holds it.
     pub fn refresh_inhibitors(&mut self, focus: Option<&WlSurface>) {
-        self.key_input.inhibit.focus = focus.cloned();
+        self.key_input.inhibit.focus = focus.map(Resource::downgrade);
         let mut off = false;
         if let Some(mut s) = self.key_input.inhibit.suspended.take() {
             off = !s.turned || self.released(&mut s, focus);
@@ -227,7 +232,7 @@ impl State {
         let Some(mut s) = self.key_input.inhibit.suspended.take() else {
             return;
         };
-        let focus = self.key_input.inhibit.focus.clone();
+        let focus = self.key_input.inhibit.focus();
         let client = focus.as_ref().and_then(|f| f.client()).map(|c| c.id());
         let used = client.is_some()
             && self.turns.last_to() == Some(client.as_ref())
@@ -297,8 +302,9 @@ impl State {
             return;
         }
         let now = Instant::now();
+        let focus = inhibit.focus();
         let holder = (inhibit.grabs.iter())
-            .find(|(_, s, _)| grab_holds(std::iter::once(s), inhibit.focus.as_ref(), inhibit.off));
+            .find(|(_, s, _)| grab_holds(std::iter::once(s), focus.as_ref(), inhibit.off));
         let Some((_, surface, taker)) = holder else {
             if let Some(h) = &mut self.key_input.inhibit.x11_holding
                 && now - *h.none_since.get_or_insert(now) >= X11_GRAB_TOLD_AFTER
@@ -379,8 +385,8 @@ impl State {
         let inhibit = &mut self.key_input.inhibit;
         let mut held = None;
         if inhibit.grab_holds() {
-            log::info!("xwayland keyboard grab on {:?} suspended", inhibit.focus);
-            held = inhibit.focus.clone();
+            held = inhibit.focus();
+            log::info!("xwayland keyboard grab on {held:?} suspended");
         }
         for i in &inhibit.tracked {
             if i.is_active() {
@@ -699,7 +705,7 @@ mod tests {
         let w = h.map_x11(&x, "test.paint", 300, 200);
         let held = surface(h, w);
         h.until("the keyboard on the X11 window", |s| {
-            s.key_input.inhibit.focus.as_ref() == Some(&held)
+            s.key_input.inhibit.focus().as_ref() == Some(&held)
         });
         let xid = (h.state.win(w))
             .and_then(|w| w.x11())
