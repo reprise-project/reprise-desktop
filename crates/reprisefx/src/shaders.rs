@@ -683,3 +683,34 @@ impl Programs {
         })
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_variant_of_every_texture_shader_links() {
+        let mut renderer = match crate::headless::renderer() {
+            Ok(r) => r,
+            Err(e) => return reprisekit::pins::skipped(&e),
+        };
+        let r = &mut renderer;
+        let glass = Programs::compile(r).unwrap();
+        let (step, normals, water) = compile_water(r).unwrap();
+        let programs = [
+            ("blur", glass.blur),
+            ("glass", glass.glass),
+            ("streak", glass.streak),
+            ("water step", step),
+            ("water normals", normals),
+            ("water", water),
+            ("colour filter", compile_color(r).unwrap()),
+            ("3D switcher", compile_flip(r).unwrap()),
+        ];
+        for (name, program) in &programs {
+            // A draw links the others the first time it needs them, too late to report.
+            let linked = r.link_texture_shader_variants(program);
+            assert!(linked.is_ok(), "{name}: {linked:?}");
+        }
+    }
+}

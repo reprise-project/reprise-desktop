@@ -5,6 +5,10 @@
 //! compositor-driven fade do not stall. A compile waits until every output has been quiet for
 //! `QUIET` with no frame due within it; an output that never goes quiet (a water desktop, a
 //! video, a stream) gets one only between frames once the warm-up has waited `PATIENCE`.
+//!
+//! Mesa keeps 5.7 MB of compiler tables from the first compile until it is told to let go of them,
+//! and builds them again for the next. Making an effect lets go of them, and so does the end of
+//! the warm-up, for the shaders the renderer itself was made with.
 
 use std::cell::RefCell;
 use std::time::{Duration, Instant};
@@ -54,7 +58,12 @@ impl<T: Clone> OnNeed<T> {
         failed: impl FnOnce(GlesError),
     ) -> Option<T> {
         let context = renderer.context_id();
-        self.get_on(context, what, || make(renderer), failed)
+        let made = || {
+            let fx = make(renderer);
+            release_compiler(renderer);
+            fx
+        };
+        self.get_on(context, what, made, failed)
     }
 
     fn get_on(
@@ -92,6 +101,15 @@ impl<T: Clone> OnNeed<T> {
     /// The shaders if they were made, without making them.
     pub fn made(&self) -> Option<T> {
         self.0.borrow().as_ref().and_then(|m| m.fx.clone())
+    }
+}
+
+/// Free the shader compiler's tables; the next compile builds them again.
+pub fn release_compiler(renderer: &mut GlesRenderer) {
+    // SAFETY: the context is current in `with_context`, and linked programs outlive the compiler.
+    let released = renderer.with_context(|gl| unsafe { gl.ReleaseShaderCompiler() });
+    if let Err(e) = released {
+        log::debug!("shaders: the compiler was not released: {e}");
     }
 }
 
@@ -159,9 +177,6 @@ fn schedule(state: &mut State) {
         wanted: wanted.clone(),
         generation,
     });
-    if wanted.is_empty() {
-        return;
-    }
     let mut left = wanted;
     let mut since = None;
     let timer = Timer::from_duration(WARM_AFTER);
@@ -173,8 +188,8 @@ fn schedule(state: &mut State) {
     }
 }
 
-/// Compile the next of `left` unless a later warm-up replaced this one or an output is drawing;
-/// `since` is when the next compile began waiting.
+/// Compile the next of `left`, or after the last let go of the compiler, unless a later warm-up
+/// replaced this one or an output is drawing; `since` is when the step began waiting.
 fn step(
     state: &mut State,
     generation: u64,
@@ -191,7 +206,7 @@ fn step(
     let Some(b) = backend.as_mut() else {
         return TimeoutAction::Drop;
     };
-    if b.warm.as_ref().map(|w| w.generation) != Some(generation) || left.is_empty() {
+    if b.warm.as_ref().map(|w| w.generation) != Some(generation) {
         return TimeoutAction::Drop;
     }
     let now = Instant::now();
@@ -200,12 +215,13 @@ fn step(
         return TimeoutAction::ToDuration(NEXT_TRY);
     }
     *since = None;
-    make(glass, water, &mut b.renderer, left.remove(0));
     if left.is_empty() {
-        TimeoutAction::Drop
-    } else {
-        TimeoutAction::ToDuration(NEXT_TRY)
+        release_compiler(&mut b.renderer);
+        crate::malloc::trim();
+        return TimeoutAction::Drop;
     }
+    make(glass, water, &mut b.renderer, left.remove(0));
+    TimeoutAction::ToDuration(NEXT_TRY)
 }
 
 /// The quiet a compile that has waited `waited` asks of every output: none after `PATIENCE`.
@@ -398,6 +414,53 @@ mod tests {
             glass.compiled(),
             [false, false, true],
             "a stroke saver's shader"
+        );
+    }
+
+    /// Bytes the process has allocated from its heap.
+    #[cfg(target_env = "gnu")]
+    fn heap_in_use() -> usize {
+        // SAFETY: mallinfo2 only reads the allocator's counters, under its own locks.
+        unsafe { libc::mallinfo2() }.uordblks
+    }
+
+    #[cfg(target_env = "gnu")]
+    #[test]
+    fn a_made_effect_leaves_no_compiler_tables_in_the_heap() {
+        // The heap's size is the process's: run alone.
+        const ALONE: &str = "REPRISE_COMPILER_TEST_ALONE";
+        if std::env::var_os(ALONE).is_none() {
+            let name = "shaders::tests::a_made_effect_leaves_no_compiler_tables_in_the_heap";
+            let status = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", name, "--quiet"])
+                .env(ALONE, "1")
+                .status()
+                .unwrap();
+            assert!(status.success(), "the test passes in a process of its own");
+            return;
+        }
+        const TABLES: usize = 3 << 20;
+        let mut renderer = match reprisefx::headless::renderer() {
+            Ok(r) => r,
+            Err(e) => return reprisekit::pins::skipped(&e),
+        };
+        let freed = |renderer: &mut GlesRenderer| {
+            let before = heap_in_use();
+            release_compiler(renderer);
+            before.saturating_sub(heap_in_use())
+        };
+        let kept = freed(&mut renderer);
+        if kept < TABLES {
+            return reprisekit::pins::skipped("the GL driver keeps no compiler tables");
+        }
+        let glass = crate::glass::GlassCtx::new();
+        let water = crate::waterview::WaterCtx::new();
+        make(&glass, &water, &mut renderer, Effect::Glass);
+        assert_eq!(glass.compiled(), [true, false, false]);
+        let left = freed(&mut renderer);
+        assert!(
+            left < TABLES,
+            "{left} bytes of the compiler's {kept} were left"
         );
     }
 }
