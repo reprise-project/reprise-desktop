@@ -135,8 +135,7 @@ fn drop_at(
         DropId(0),
         ctx,
     );
-    ex.finish_puts(ctx);
-    reply
+    reply.and(ex.finish_puts(ctx))
 }
 
 /// Our own drag of `from` dropped on `onto` with `action`, as the compositor delivers it.
@@ -429,11 +428,9 @@ fn a_drop_on_a_file_row_lands_in_the_folder_shown() {
     assert!(!src.exists());
 }
 
-/// A launcher whose command takes files lights under a drag, takes it as a copy and opens the
-/// files in its program; one that takes none lets them land in the folder shown.
-#[test]
-fn files_dropped_on_a_launcher_open_in_its_program() {
-    let mut ctx = test_ctx();
+/// A folder holding launcher `editor.desktop` (its program takes a file), `clock.desktop` (takes
+/// none) and `paint.desktop` (not allowed to launch yet), shown as icons; and the editor program.
+fn launchers(ctx: &mut Ctx) -> (tempfile::TempDir, tempfile::TempDir, PathBuf, Explorer) {
     let dir = tempfile::tempdir().expect("a temp dir");
     let bin = tempfile::tempdir().expect("a temp dir");
     let editor = crate::tests::program_in(bin.path(), "editor");
@@ -445,9 +442,20 @@ fn files_dropped_on_a_launcher_open_in_its_program() {
         reprisefs::apps::write_launcher(&dir.path().join(format!("{name}.desktop")), &text)
             .expect("write");
     }
-    let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let paint = "[Desktop Entry]\nType=Application\nName=Paint\nExec=paint %f\n";
+    std::fs::write(dir.path().join("paint.desktop"), paint).expect("write");
+    let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), ctx);
     ex.sv.mode = Mode::Icons;
-    ex.draw_list_icons(&mut ctx);
+    ex.draw_list_icons(ctx);
+    (dir, bin, editor, ex)
+}
+
+/// A launcher whose command takes files lights under a drag, takes it as a copy and opens the
+/// files in its program; one that takes none, or is not allowed to launch yet, refuses them.
+#[test]
+fn files_dropped_on_a_launcher_open_in_its_program() {
+    let mut ctx = test_ctx();
+    let (dir, _bin, editor, mut ex) = launchers(&mut ctx);
     let other = tempfile::tempdir().expect("a temp dir");
     let src = other.path().join("far.txt");
     std::fs::write(&src, "x").expect("write");
@@ -471,12 +479,41 @@ fn files_dropped_on_a_launcher_open_in_its_program() {
     assert!(!dir.path().join("far.txt").exists(), "nothing is copied");
     assert!(src.exists());
 
-    let at = centre(&ex, &ctx, index_of(&ex, "clock.desktop"));
-    drop_at(&mut ex, &mut ctx, at, vec![src.clone()], DragAction::Copy);
+    for name in ["clock.desktop", "paint.desktop"] {
+        let at = centre(&ex, &ctx, index_of(&ex, name));
+        let r = ex.drag_enter(at.0, at.1, FILES, false, &ctx);
+        assert_eq!(r.drag_accept, Some(None), "{name} refuses");
+        assert_eq!(ex.sv.drop_target, None, "{name} is not lit");
+        let reply = drop_at(&mut ex, &mut ctx, at, vec![src.clone()], DragAction::Copy);
+        assert!(reply.spawn.is_empty(), "{name}: {:?}", reply.spawn);
+        assert!(
+            !dir.path().join("far.txt").exists(),
+            "nothing lands by {name}"
+        );
+    }
+}
+
+/// A launcher dragged from another program onto itself opens nothing, and a list of web
+/// addresses is refused once read.
+#[test]
+fn a_launcher_takes_neither_itself_nor_web_addresses() {
+    let mut ctx = test_ctx();
+    let (dir, _bin, _editor, mut ex) = launchers(&mut ctx);
+    let at = centre(&ex, &ctx, index_of(&ex, "editor.desktop"));
+
+    let own = dir.path().join("editor.desktop");
+    ex.drag_enter(at.0, at.1, FILES, false, &ctx);
+    let reply = drop_at(&mut ex, &mut ctx, at, vec![own], DragAction::Copy);
+    assert!(reply.spawn.is_empty(), "{:?}", reply.spawn);
+
+    let r = ex.drag_enter(at.0, at.1, FILES, false, &ctx);
     assert!(
-        dir.path().join("far.txt").is_file(),
-        "it lands in the folder"
+        r.drag_accept.flatten().is_some(),
+        "taken before the list is read"
     );
+    let r = ex.drag_files(Vec::new(), &ctx);
+    assert_eq!(r.drag_accept, Some(None));
+    assert_eq!(ex.sv.drop_target, None);
 }
 
 /// A drop goes through Paste's path: a taken name asks with the replace prompt first.

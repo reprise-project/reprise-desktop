@@ -85,7 +85,7 @@ impl Spot {
     pub fn of(target: &DropTarget) -> Spot {
         match target {
             DropTarget::Desktop(_) | DropTarget::Folder(_) => Spot::Place,
-            DropTarget::Zip(_) | DropTarget::Launch(_) => Spot::Zip,
+            DropTarget::Zip(_) | DropTarget::Launch { .. } => Spot::Zip,
             DropTarget::Trash => Spot::Trash,
             DropTarget::Quick(_) | DropTarget::Pin { .. } => Spot::Quick,
         }
@@ -272,7 +272,8 @@ pub struct Drops {
 }
 
 /// What cannot go on `target` is dropped: a folder on its own icon, a zip or a folder holding it on
-/// the zip's icon, and links anywhere but a desktop cell or folder icon.
+/// the zip's icon, a launcher on its own icon, and links anywhere but a desktop cell or folder
+/// icon.
 fn split(
     items: Vec<Dropped>,
     target: &DropTarget,
@@ -284,6 +285,8 @@ fn split(
             Dropped::File(path) if matches!(target, DropTarget::Folder(d) if same_path(d, &path)) =>
                 {}
             Dropped::File(path) if matches!(target, DropTarget::Zip(z) if holds(&path, z)) => {}
+            Dropped::File(path) if matches!(target, DropTarget::Launch { path: own, .. } if same_path(own, &path)) =>
+                {}
             Dropped::File(path) => files.push(DragSource::file(path)),
             Dropped::Url { url, title } if Spot::of(target) == Spot::Place => {
                 links.push((url, title))
@@ -602,7 +605,7 @@ impl State {
             | DropTarget::Pin { .. }
             | DropTarget::Trash
             | DropTarget::Zip(_)
-            | DropTarget::Launch(_) => None,
+            | DropTarget::Launch { .. } => None,
         };
         let wait = if staged {
             dropdata::STAGED_WAIT
@@ -1042,6 +1045,20 @@ mod tests {
         );
         std::fs::remove_dir_all(&t).unwrap();
         assert!(files.is_empty());
+    }
+
+    #[test]
+    fn a_launcher_dropped_on_its_own_icon_is_left_out() {
+        let id = "editor.desktop".parse().unwrap();
+        let text = "[Desktop Entry]\nType=Application\nName=E\nExec=e %f\n";
+        let target = DropTarget::Launch {
+            path: "/d/editor.desktop".into(),
+            app: Box::new(reprisefs::apps::parse_desktop(text, &id).unwrap()),
+        };
+        let dropped = ["/d/editor.desktop", "/d/a.txt"].map(|p| Dropped::File(p.into()));
+        let (files, _) = split(dropped.into(), &target);
+        let paths: Vec<_> = files.iter().map(|f| f.path()).collect();
+        assert_eq!(paths, [std::path::Path::new("/d/a.txt")]);
     }
 
     /// The read job sorts a drop's files against the target folder: a file reached through a

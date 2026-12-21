@@ -78,8 +78,11 @@ pub enum LandedOn {
     Address(usize),
     /// The Recycle Bin, which takes the files as Delete sends them.
     Bin,
-    /// A launcher, whose program opens the files.
-    App(Box<reprisefs::apps::AppEntry>),
+    /// A launcher, its `.desktop` file at `path`, whose program opens the files.
+    App {
+        path: PathBuf,
+        app: Box<reprisefs::apps::AppEntry>,
+    },
 }
 
 /// How long a drop menu waits for the keyboard (the raise it asked for, or its grab) before the
@@ -857,7 +860,11 @@ impl Explorer {
         }
         if let Target::Launcher(i) = over {
             let app = self.file_launcher(i)?;
-            return Some(LandedOn::App(Box::new(app.clone())));
+            let path = self.items.get(i)?.path.clone();
+            return Some(LandedOn::App {
+                path,
+                app: Box::new(app.clone()),
+            });
         }
         let closed_tab = matches!(over, Target::Tab(i) if i != self.tabs.strip.open);
         let dir = self.target_dir(&over)?;
@@ -991,6 +998,8 @@ impl Explorer {
         let paths = self.incoming.as_ref().and_then(|i| i.paths.clone());
         let over = drop_kind(offered)
             .and_then(|_| self.drag_target(x, y, paths.as_deref().unwrap_or(&[]), ctx));
+        // The drag's list was read and holds web addresses only.
+        let no_files = paths.as_deref().is_some_and(<[_]>::is_empty);
         let accept = match over {
             Some(Target::TreeBin(_))
                 if paths
@@ -1000,6 +1009,7 @@ impl Explorer {
                 None
             }
             Some(Target::TreeBin(_)) => bin_accept(offered),
+            Some(Target::Launcher(_)) if no_files => None,
             Some(Target::Launcher(_)) => launcher_accept(offered),
             _ => self.folder_accept(over, offered, paths.as_deref(), ctx),
         };
@@ -1033,8 +1043,9 @@ impl Explorer {
             .and_then(|t| self.target_dir(&t))
             .filter(|d| !self.stale_tab(over, files, d, ctx))?;
         if self.zip_into(&dir).is_some() {
-            // A zip takes copies only.
-            return Some(accept_for(offered, Some(&[]), false));
+            // A zip takes copies of files only.
+            return (!paths.is_some_and(<[_]>::is_empty))
+                .then(|| accept_for(offered, Some(&[]), false));
         }
         let on_device = self.facts(files, &dir, ctx).unwrap_or_default().on_device;
         Some(accept_for(offered, paths, on_device))
@@ -1071,7 +1082,7 @@ impl Explorer {
         let (dir, closed_tab) = match on {
             LandedOn::Address(at) => return self.address_drop(&data, at, action, ctx),
             LandedOn::Bin => return self.bin_drop(data, asks, ctx),
-            LandedOn::App(app) => return self.app_drop(data, &app, asks, ctx),
+            LandedOn::App { path, app } => return self.app_drop(data, &path, &app, asks, ctx),
             LandedOn::Folder { dir, closed_tab } => (dir, closed_tab),
         };
         let (paths, links) = split_drop(data);
@@ -1140,15 +1151,18 @@ impl Explorer {
         }
     }
 
-    /// Files dropped on a launcher open in its program; web links are left.
+    /// Files dropped on launcher `launcher` open in its program; web links and the launcher itself
+    /// are left.
     fn app_drop(
         &mut self,
         data: Dropped,
+        launcher: &Path,
         app: &reprisefs::apps::AppEntry,
         asks: bool,
         ctx: &mut Ctx,
     ) -> Reply {
-        let (paths, _) = split_drop(data);
+        let (mut paths, _) = split_drop(data);
+        paths.retain(|p| p != launcher);
         if paths.is_empty() {
             return nothing(asks);
         }
@@ -1479,6 +1493,9 @@ impl Explorer {
                 let own = self.items.get(i).is_some_and(|it| paths.contains(&it.path));
                 return (!own).then_some(Target::Launcher(i));
             }
+            if self.fileless_launcher(i) {
+                return None;
+            }
             return match self.entry_dir(i) {
                 Some(dir) => self.takes_drop(paths, &dir).then_some(Target::ViewEntry(i)),
                 None if self.plain_file(i) => {
@@ -1529,6 +1546,16 @@ impl Explorer {
             reprisefs::apps::Shortcut::App(app) if app.takes_files() => Some(app),
             _ => None,
         }
+    }
+
+    /// Whether entry `i` is a launcher that takes no files or is not allowed to launch yet: it
+    /// refuses a drop, so files meant for its program never land beside it.
+    fn fileless_launcher(&self, i: usize) -> bool {
+        self.shell_row(i).is_none()
+            && (self.items.get(i)).is_some_and(|it| {
+                it.allow_launching
+                    || matches!(it.shortcut.as_deref(), Some(reprisefs::apps::Shortcut::App(app)) if !app.takes_files())
+            })
     }
 
     /// Whether entry `i` is a listed file that is not a zip: a drop on it lands in the folder

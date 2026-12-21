@@ -1176,6 +1176,7 @@ fn paste_on_a_launcher_opens_the_clipboards_files_in_its_program() {
     assert!(reply.paste_files, "the clipboard was asked for");
     let paths = vec![dir.path().join("a.txt"), PathBuf::from("/srv/b.txt")];
     let reply = ex.pasted(FileClip { cut: true, paths }, &mut ctx);
+    let reply = reply.and(ex.finish_puts(&mut ctx));
     assert_eq!(
         reply.spawn,
         [
@@ -1223,6 +1224,7 @@ fn paste_on_launcher(exec: &str) -> (Vec<Vec<OsString>>, PathBuf, tempfile::Temp
     ex.run(Command::PasteOnItem, &mut ctx);
     let paths = vec![dir.path().join("a.txt"), dir.path().join("b.txt")];
     let reply = ex.pasted(FileClip { cut: false, paths }, &mut ctx);
+    let reply = reply.and(ex.finish_puts(&mut ctx));
     assert!(ex.put.is_none(), "nothing is copied");
     (reply.spawn, prog, dir)
 }

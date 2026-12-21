@@ -125,7 +125,7 @@ pub fn answer(
     button: u32,
     (ctrl, shift, alt): (bool, bool, bool),
 ) -> Option<Answer> {
-    if let DropTarget::Zip(_) | DropTarget::Launch(_) = target {
+    if let DropTarget::Zip(_) | DropTarget::Launch { .. } = target {
         return Some(Answer {
             action: COPY,
             plan: Plan::Put(Some(DropOp::Copy)),

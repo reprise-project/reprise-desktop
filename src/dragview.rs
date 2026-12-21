@@ -132,8 +132,12 @@ pub enum DropTarget {
     /// A zip icon on the desktop that takes copies of files dropped onto it (Explorer's
     /// `--add-to-zip`).
     Zip(PathBuf),
-    /// A launcher icon on the desktop whose command takes files: they open in its program.
-    Launch(Box<reprisefs::apps::AppEntry>),
+    /// A launcher icon on the desktop, its `.desktop` file at `path`, whose command takes files:
+    /// they open in its program.
+    Launch {
+        path: PathBuf,
+        app: Box<reprisefs::apps::AppEntry>,
+    },
     /// A desktop cell, its output, column and row: a drop's file work answers later, maybe after a
     /// text size change has resized the grid (`State::desktop_drop_at`).
     Desktop(DeskCell),
@@ -210,7 +214,7 @@ pub struct Drags {
 /// into a folder; a menu program is a copy of its .desktop file; anything else is a shortcut.
 pub fn left_drop_op(grabbed: &DragSource, target: &DropTarget) -> DropOp {
     match (grabbed, target) {
-        (_, DropTarget::Zip(_) | DropTarget::Launch(_)) => DropOp::Copy,
+        (_, DropTarget::Zip(_) | DropTarget::Launch { .. }) => DropOp::Copy,
         (
             DragSource::Icon { .. },
             DropTarget::Desktop(_) | DropTarget::Folder(_) | DropTarget::Trash,
@@ -761,7 +765,9 @@ impl State {
             return;
         };
         // A zip or a launcher takes copies only, so a right drop onto one asks nothing.
-        if d.button == BTN_RIGHT && !matches!(target, DropTarget::Zip(_) | DropTarget::Launch(_)) {
+        if d.button == BTN_RIGHT
+            && !matches!(target, DropTarget::Zip(_) | DropTarget::Launch { .. })
+        {
             self.cancel_waiting_drop();
             self.drags.pending_drop = Some((d.sources, target));
             self.open_drop_menu(at, DropOp::Move, Allowed::ALL);
@@ -799,10 +805,9 @@ impl State {
                 .entries
                 .iter()
                 .position(|e| e.kind == desktop::Kind::RecycleBin),
-            Some(DropTarget::Launch(app)) => view
-                .entries
-                .iter()
-                .position(|e| matches!(&e.target, Target::Launch(a) if a == app)),
+            Some(DropTarget::Launch { path, .. }) => {
+                view.entries.iter().position(|e| e.path == *path)
+            }
             _ => None,
         };
         if view.drop_hilite != index {
@@ -814,8 +819,9 @@ impl State {
     /// What sits under layout point `pos` for a drop of `sources`: the Quick Launch band, the task row
     /// for launchers and programs while it holds the pins (see [`pins_on_row`]), a folder icon, a
     /// zip icon or a launcher icon whose command takes files (not a dragged one), or a desktop cell
-    /// (see [`takes_cell`]); None otherwise, a read-only zip, and a zip or such a launcher under a
-    /// drag of anything but files among them. Another program's drag passes no sources.
+    /// (see [`takes_cell`]); None otherwise, a read-only zip, a launcher that takes no files or is
+    /// not allowed to launch yet, and a zip or launcher under a drag of anything but files among
+    /// them. Another program's drag passes no sources.
     pub fn drop_target_at(
         &self,
         sources: &[DragSource],
@@ -873,13 +879,17 @@ impl State {
                         let holds_zip = sources.iter().any(|s| p.starts_with(s.path()));
                         return (writes && files && !holds_zip).then(|| DropTarget::Zip(p.clone()));
                     }
-                    if let Target::Launch(app) = &entry.target
-                        && app.takes_files()
-                    {
+                    if let Target::Launch(app) = &entry.target {
                         let files = (sources.iter()).all(|s| {
                             matches!(s, DragSource::Icon { .. } | DragSource::File { .. })
                         });
-                        return files.then(|| DropTarget::Launch(app.clone()));
+                        return (app.takes_files() && files).then(|| DropTarget::Launch {
+                            path: entry.path.clone(),
+                            app: app.clone(),
+                        });
+                    }
+                    if entry.allow_launching {
+                        return None;
                     }
                 }
                 let (x, y) = (pos.x as i32, pos.y as i32);
@@ -971,7 +981,7 @@ impl State {
                     .collect();
                 self.add_to_zip(zip, files);
             }
-            DropTarget::Launch(app) => {
+            DropTarget::Launch { app, .. } => {
                 let files = (sources.iter())
                     .filter(|s| matches!(s, DragSource::Icon { .. } | DragSource::File { .. }))
                     .map(|s| s.path().to_path_buf())
@@ -1219,7 +1229,7 @@ impl State {
             | DropTarget::Pin { .. }
             | DropTarget::Trash
             | DropTarget::Zip(_)
-            | DropTarget::Launch(_) => {
+            | DropTarget::Launch { .. } => {
                 return;
             }
         };
