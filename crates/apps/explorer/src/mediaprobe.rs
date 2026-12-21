@@ -14,6 +14,7 @@ use repriseapp::{Ctx, Reply};
 use reprisefs::listing::Item;
 use reprisefs::media::{Media, Probe};
 use reprisekit::controls::shellview::{Entry, Field, Mode};
+use reprisekit::names::{NaturalKey, natural_key};
 
 use crate::Explorer;
 use crate::settings::SONG_FIELDS;
@@ -339,10 +340,11 @@ pub(crate) fn song_cells(e: &mut Entry, media: Option<&Media>) {
         .unwrap_or_default();
 }
 
-/// `field`'s sort key for a probed file: a song's artist or album case-insensitively, the album
-/// then by track, its length; files not read sort as blank. None for any other field.
+/// `field`'s sort key for a probed file: a song's artist or album as names sort
+/// ([`natural_key`]), the album then by track, its length; files not read sort as blank. None
+/// for any other field.
 pub(crate) fn song_key(field: Field, media: Option<&Media>) -> Option<SongKey> {
-    let text = |t: Option<&String>| t.map(|t| t.to_lowercase()).unwrap_or_default();
+    let text = |t: Option<&String>| natural_key(t.map_or("", String::as_str));
     Some(match field {
         Field::Artist => SongKey::Text(text(media.and_then(|m| m.artist.as_ref()))),
         Field::Album => SongKey::Album(
@@ -356,8 +358,8 @@ pub(crate) fn song_key(field: Field, media: Option<&Media>) -> Option<SongKey> {
 
 #[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum SongKey {
-    Text(String),
-    Album(String, Option<u32>),
+    Text(NaturalKey),
+    Album(NaturalKey, Option<u32>),
     Length(Option<Duration>),
 }
 
@@ -704,6 +706,36 @@ mod tests {
         ex.run(Command::Mode(Mode::Details), &mut ctx);
         ex.finish_puts(&mut ctx);
         assert_eq!(probed.lock().unwrap().len(), 3, "no song column shows");
+    }
+
+    #[test]
+    fn artist_and_album_sort_their_numbers_by_value_as_names_do() {
+        let (_dir, mut ex, mut ctx, _probed) = music_folder(&["a.mp3", "b.mp3", "c.mp3"]);
+        ex.media.probe = Arc::new(|path: &Path, _| {
+            let name = path.file_name().expect("a name").to_string_lossy();
+            let (artist, album) = match &*name {
+                "a.mp3" => ("Band 10", "Album 10"),
+                "b.mp3" => ("band 9", "Album 2"),
+                _ => ("Band 1", "album 1"),
+            };
+            Probe::Read(Media {
+                artist: Some(artist.into()),
+                album: Some(album.into()),
+                ..track("", 1, 60)
+            })
+        });
+        ex.run(Command::Mode(Mode::Details), &mut ctx);
+        ex.finish_puts(&mut ctx);
+        for field in [Field::Artist, Field::Album] {
+            let col = (ex.sv.fields.iter().position(|&f| f == field)).expect("shown");
+            ex.run(Command::Sort(col), &mut ctx);
+            let names: Vec<&str> = cells(&ex).iter().map(|c| c.0).collect();
+            assert_eq!(
+                names,
+                ["c.mp3", "b.mp3", "a.mp3"],
+                "{field:?}: 1, 2 or 9, then 10"
+            );
+        }
     }
 
     #[test]
