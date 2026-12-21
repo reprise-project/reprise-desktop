@@ -51,8 +51,8 @@ fn info(is_dir: bool) -> FileInfo {
         contains: is_dir.then_some((0, 1)),
         partial: false,
         created: Some(1_757_000_000),
-        modified: 1_757_000_000,
-        accessed: 1_757_000_000,
+        modified: Some(1_757_000_000),
+        accessed: Some(1_757_000_000),
         read_only: false,
         executable: false,
         can_set_executable: !is_dir,
@@ -112,6 +112,19 @@ fn a_files_rows_run_from_header_to_attributes() {
             ..
         })
     ));
+}
+
+#[test]
+fn a_file_without_times_leaves_modified_and_accessed_blank() {
+    let mut i = info(false);
+    (i.modified, i.accessed) = (None, None);
+    let f = crate::props_dialog::facts(&i, true);
+    assert_eq!((f.modified.as_str(), f.accessed.as_str()), ("", ""));
+    assert!(
+        !crate::props_dialog::facts(&info(false), true)
+            .modified
+            .is_empty()
+    );
 }
 
 /// A folder: no Opens with, no separator between Type and Location, Contains
