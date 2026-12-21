@@ -514,14 +514,15 @@ impl State {
         // The frame derived from the user's place.
         let mut at = way::held(base, size, room, way.grown);
         let title = |r: Rect| way::title_end(r, self.buttons(win, r));
-        // The left overhang drops first, then the top one.
-        for edge in [0, 1] {
-            if home.is_some() && way.title && !on_screen(title(frame(at, size))) {
-                over[edge] = 0;
-                room = way::room(on.area, over);
-                (size, ask) = sized(room);
-                at = way::held(base, size, room, way.grown);
-            }
+        if home.is_some() && way.title {
+            over = way::title_over(over, |o| {
+                let room = way::room(on.area, o);
+                let (size, _) = sized(room);
+                on_screen(title(frame(way::held(base, size, room, way.grown), size)))
+            });
+            room = way::room(on.area, over);
+            (size, ask) = sized(room);
+            at = way::held(base, size, room, way.grown);
         }
         let reach = way.reach && !way.grown;
         if home.is_some() && reach && !on_screen(self.buttons(win, frame(at, size))) {
@@ -757,14 +758,15 @@ impl State {
                         Rect::new(at.0, at.1, size.0, size.1)
                     };
                     let on_screen = |(x, y): (i32, i32)| now.iter().any(|l| l.b.contains(x, y));
-                    let mut over = way.over;
-                    let mut to = put(over);
-                    for edge in [0, 1] {
-                        if way.title && !on_screen(way::title_end(to, self.buttons(win, to))) {
-                            over[edge] = 0;
-                            to = put(over);
-                        }
-                    }
+                    let shows = |o| {
+                        let to = put(o);
+                        on_screen(way::title_end(to, self.buttons(win, to)))
+                    };
+                    let over = match way.title {
+                        true => way::title_over(way.over, shows),
+                        false => way.over,
+                    };
+                    let to = put(over);
                     let to = match way.reach && !on_screen(self.buttons(win, to)) {
                         true => put([over[0], 0, 0, over[3]]),
                         false => to,

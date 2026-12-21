@@ -4761,6 +4761,32 @@ fn a_second_window_of_an_app_mapping_taller_than_the_work_area_fits_inside_it() 
 }
 
 #[test]
+fn a_window_whose_minimum_passes_the_work_area_is_asked_down_to_its_minimum_and_placed_at_it() {
+    let mut h = crate::harness::Harness::new();
+    let out = h.output("TEST-1", 1920, 1080);
+    let mut c = h.connect();
+    let t = h.open_toplevel(&mut c, "test.app", |t| t.set_min_size(868, 1200));
+    c.side.shells[t.shell].floor = (868, 1200);
+    h.resize_self(&mut c, t, 868, 1300);
+    h.roundtrip(&mut c);
+    let area = h.state.usable_area(Some(&out));
+    let win = h.state.win(t.id).expect("window");
+    let most = crate::window::area_client(&h.state.config.theme.metrics, area, win.chrome());
+    let asks = &c.side.shells[t.shell].asks;
+    assert!(
+        asks.contains(&(868, 1200)),
+        "asked down to its minimum: {asks:?}"
+    );
+    let r = win.frame_rect();
+    assert_eq!(win.client_h, 1200, "it keeps its minimum");
+    assert_eq!(
+        (r.y, r.height),
+        (area.y, 1200 + area.height - most.1),
+        "placed at its minimum, its top on the work area's"
+    );
+}
+
+#[test]
 fn a_window_asking_to_open_maximized_and_drawing_taller_than_the_work_area_hears_only_maximized_sizes()
  {
     let mut h = forgetful();

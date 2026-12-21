@@ -551,6 +551,37 @@ fn a_window_straddling_the_seam_keeps_its_title_bar_on_a_screen_when_the_screens
     );
 }
 
+/// V-1 above V-2, their left edges in line.
+const V1_ABOVE: &str = "[[outputs]]\nname = \"V-1\"\nposition = [0, 0]\n\
+                       [[outputs]]\nname = \"V-2\"\nposition = [0, 1080]\n";
+/// [`V1_ABOVE`] with V-1 moved right, off the rows above V-2's left end.
+const V1_ABOVE_APART: &str = "[[outputs]]\nname = \"V-1\"\nposition = [300, 0]\n\
+                             [[outputs]]\nname = \"V-2\"\nposition = [0, 1080]\n";
+
+#[test]
+fn a_window_whose_title_bar_hangs_onto_the_screen_above_drops_only_its_top_overhang_when_it_moves()
+{
+    let (mut h, mut c) = glass_two();
+    reload(&mut h, &mut c, V1_ABOVE);
+    // 15 past V-2's left edge, its title bar on V-1 above.
+    let t = open(&mut h, &mut c, 968, 860, (-15, 1050));
+    let user = frame(&h, t);
+    assert!(centred_on(&h, t, "V-2"), "its centre is on V-2");
+    reload(&mut h, &mut c, V1_ABOVE_APART);
+    let v2 = h.state.layout_box(Some(&output(&h, "V-2")));
+    let r = frame(&h, t);
+    let (x, y) = crate::window::way::title_end(r, buttons(&h, t));
+    assert!(
+        v2.contains(x, y),
+        "its title bar's left end ({x}, {y}) is on V-2 {v2:?}"
+    );
+    assert_eq!(
+        (r.x, r.y, r.width),
+        (user.x, v2.y, user.width),
+        "it keeps its left overhang and moves down onto V-2"
+    );
+}
+
 #[test]
 fn a_maximized_window_straddling_the_seam_restores_with_its_title_bar_on_a_screen_after_a_swap() {
     let (mut h, mut c) = glass_two();
