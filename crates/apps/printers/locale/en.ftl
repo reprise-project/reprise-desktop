@@ -74,7 +74,7 @@ folder-items =
 
 ## Printers folder: rename and columns
 folder-name-too-long = A printer name can be at most 127 characters long.
-folder-name-characters = A printer name cannot contain any of these characters: / \ # ? ' "
+folder-name-characters = A printer name cannot contain any of these characters: / \ # ? ' " @
 folder-column-name = Name
 folder-column-documents = Documents
 folder-column-status = Status
@@ -191,6 +191,7 @@ cups-test-page-unreadable = The test page could not be read ({ $path }: { $why }
 cups-no-home = There is no home folder to keep the setting in.
 cups-default-not-saved = Could not save the default printer: { $why }.
 cups-file-unreadable = { $path } could not be read: { $why }.
+cups-file-name-not-utf8 = cups-pk-helper cannot open { $path }: its name is not valid UTF-8. Rename the file, then try again.
 cups-case-clash = { $new } differs from { $old } only in case, which printer names ignore.
 cups-name-taken = There is already a printer called { $name }.
 cups-rename-busy = { $old } can be renamed once no documents are waiting or printing on it.
@@ -311,3 +312,10 @@ fail-generic = Printers
 pkhelper-failed = cups-pk-helper could not make the change.
 pkhelper-failed-with = cups-pk-helper could not make the change ({ $why }).
 pkhelper-no-bus = The system bus is not there ({ $why }).
+
+## pkexec and CUPS's tools
+pkexec-failed = { $tool } could not make the change.
+pkexec-no-tool = { $tool } is not installed.
+pkexec-uri-password = A printer whose address holds a password can be added only from an administrator's account.
+pkexec-name-hyphen = A printer whose name starts with a hyphen can be added only from an administrator's account.
+pkexec-control-character = A printer whose address, description or location holds a control character can be added only from an administrator's account.

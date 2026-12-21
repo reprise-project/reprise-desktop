@@ -15,7 +15,7 @@ pub struct Device {
 
 impl Device {
     /// A device from the `device-*` attributes `get` reads, by cupsd's names for them.
-    fn from_attrs(get: impl Fn(&str) -> String) -> Device {
+    pub(crate) fn from_attrs(get: impl Fn(&str) -> String) -> Device {
         Device {
             uri: get("device-uri"),
             info: get("device-info"),
@@ -82,9 +82,9 @@ const EXCLUDED_SCHEMES: [&str; 3] = ["cups-brf", "beh", "fax"];
 /// The devices cupsd's backends find within `secs` seconds. The ones a
 /// backend lists as a protocol without a printer behind it ("socket",
 /// "ipp", "lpd") are left out; the wizard asks for an address instead.
-/// CUPS-Get-Devices is an admin operation: when cupsd says no, cups-pk-helper
-/// and its password prompt are asked only with `prompt`, else it is [`Error::Denied`].
-/// Without cups-pk-helper the refusal is [`Error::NeedsHelper`] either way: the account
+/// CUPS-Get-Devices is an admin operation: when cupsd says no, cups-pk-helper (else
+/// `lpinfo` through pkexec) and its password prompt are asked only with `prompt`, else it is
+/// [`Error::Denied`]. Without either the refusal is [`Error::NeedsHelper`]: the account
 /// cannot change printers at all.
 pub fn devices(c: &Client, secs: i32, prompt: bool) -> Result<Vec<Device>> {
     let req = Request::new(CUPS_GET_DEVICES)
@@ -110,11 +110,14 @@ pub(super) fn devices_after(
 ) -> Result<Vec<Device>> {
     let found = match peer {
         Ok(found) => found,
-        Err(Error::Denied) if !c.helper.installed() => {
+        Err(Error::Denied) if !c.helper.installed() && !c.pkexec => {
             log_needs_helper();
             return Err(Error::NeedsHelper);
         }
         Err(Error::Denied) if !prompt => return Err(Error::Denied),
+        Err(Error::Denied) if !c.helper.installed() => {
+            crate::pkexec::devices(secs, &EXCLUDED_SCHEMES)?
+        }
         Err(Error::Denied) => {
             let found = c.helper.devices(secs, &EXCLUDED_SCHEMES)?;
             pkhelper::devices_from(&found)
