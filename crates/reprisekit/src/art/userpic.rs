@@ -33,6 +33,26 @@ pub const ALL: [Picture; 8] = [
 
 pub const SAVED_PX: u32 = 96;
 
+/// The stock picture `c` holds when it is one saved at [`SAVED_PX`], as User Accounts and Welcome
+/// save a pick; None for any other picture.
+pub fn saved_stock(c: &Canvas) -> Option<Picture> {
+    static DRAWN: std::sync::OnceLock<Vec<Canvas>> = std::sync::OnceLock::new();
+    if (c.width, c.height) != (SAVED_PX, SAVED_PX) {
+        return None;
+    }
+    let drawn = DRAWN.get_or_init(|| ALL.iter().map(|p| draw(*p, SAVED_PX)).collect());
+    // A channel off by a step or two still reads as the stock picture: an encoder may round.
+    let near =
+        |a: u32, b: u32| (0..4).all(|i| ((a >> (8 * i)) as u8).abs_diff((b >> (8 * i)) as u8) <= 2);
+    let same = |d: &Canvas| {
+        d.pixels.len() == c.pixels.len()
+            && (d.pixels.iter()).zip(&c.pixels).all(|(a, b)| near(*a, *b))
+    };
+    (ALL.iter().zip(drawn))
+        .find(|(_, d)| same(d))
+        .map(|(p, _)| *p)
+}
+
 /// The index into [`ALL`] of the stock picture Blue shows for account `name` without a picture
 /// of its own: an FNV-1a hash of the name, so it stays as other accounts come and go.
 pub fn stock_of(name: &str) -> usize {
@@ -369,6 +389,23 @@ pub fn silhouette(px: u32) -> Canvas {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_saved_stock_picture_is_known_and_another_picture_is_not() {
+        let saved = draw(Picture::Balloon, SAVED_PX);
+        assert_eq!(saved_stock(&saved), Some(Picture::Balloon));
+        assert_eq!(
+            saved_stock(&draw(Picture::Balloon, 48)),
+            None,
+            "another size"
+        );
+        let mut other = saved.clone();
+        other.fill_rect(
+            crate::raster::Rect::new(0, 0, 10, 10),
+            Color::rgb(255, 0, 255),
+        );
+        assert_eq!(saved_stock(&other), None);
+    }
 
     fn px(c: &Canvas, x: i32, y: i32) -> Color {
         let v = c.get(x, y);

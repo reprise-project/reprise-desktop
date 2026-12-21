@@ -1,6 +1,7 @@
 //! What Welcome shares with User Accounts: your account's picture, read and set as the Picture
 //! tab does. Each call waits on AccountsService, so the host makes it off its loop.
 
+use reprisekit::art::userpic::Picture;
 use reprisekit::interface::Interface;
 use reprisekit::raster::Canvas;
 use reprisekit::tr;
@@ -10,11 +11,11 @@ use crate::acct::{self, Failure, Op};
 use crate::picture;
 pub use crate::picture::Source;
 
-/// Your account's picture at `px`, as the Picture tab shows it under `interface`; None when
-/// AccountsService does not answer.
-pub fn face(interface: Interface, px: u32) -> Option<Canvas> {
+/// Your account's picture at `px`, as the Picture tab shows it under `interface`, with the stock
+/// picture it is when it is one; None when AccountsService does not answer.
+pub fn face(interface: Interface, px: u32) -> Option<(Canvas, Option<Picture>)> {
     match acct::own() {
-        Ok(u) => Some(picture::of_user(&u, interface, px)),
+        Ok(u) => Some(picture::own(&u, interface, px)),
         Err(e) => {
             log::warn!("reading your account: {e}");
             None

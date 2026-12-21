@@ -559,6 +559,11 @@ impl Props {
         self.sync();
     }
 
+    /// The account's own picture is stock picture `p`: it is picked in the Picture tab's grid.
+    pub fn pick_stock(&mut self, p: Option<userpic::Picture>) {
+        userpicture::select(&mut self.sheet.pages[TAB_PICTURE], p);
+    }
+
     /// Browse... came back with a picture file, `preview` its square at
     /// [`Props::preview_px`]. The stock pick, if any, is let go.
     pub fn browsed(&mut self, path: PathBuf, preview: Canvas) {
