@@ -254,6 +254,7 @@ fn client(helper: &Arc<pkhelper::fake::Fake>) -> Client {
         server: Server::Tcp("localhost:631".into()),
         user: "ann".into(),
         helper: helper.clone(),
+        pkexec: false,
     }
 }
 
@@ -321,18 +322,36 @@ fn the_rights_check_lists_no_devices_on_admin_and_needs_the_helper_only_without_
 }
 
 #[test]
-fn changes_prompt_only_when_cupsd_refuses_the_account_and_the_helper_is_there() {
+fn changes_prompt_only_when_cupsd_refuses_the_account_and_a_helper_or_pkexec_is_there() {
     let helper = || Arc::new(pkhelper::fake::Fake::installed());
+    let (none, all) = (
+        Prompts::default(),
+        Prompts {
+            add: true,
+            props: true,
+        },
+    );
     let refusing = FakeCupsd::start(|_| refused(0x0403));
     let mut c = refusing.client();
-    assert!(!prompts(&c), "without the helper nothing prompts");
+    assert_eq!(prompts(&c), none, "without a helper nothing prompts");
+    c.pkexec = true;
+    assert_eq!(
+        prompts(&c),
+        Prompts {
+            add: true,
+            props: false
+        },
+        "pkexec adds and deletes but makes no Properties change"
+    );
     c.helper = helper();
-    assert!(prompts(&c));
+    assert_eq!(prompts(&c), all);
     let system_group = FakeCupsd::start(|_| ok());
     let mut c = system_group.client();
     c.helper = helper();
-    assert!(
-        !prompts(&c),
+    c.pkexec = true;
+    assert_eq!(
+        prompts(&c),
+        none,
         "cupsd lets the account change printers itself"
     );
 }
@@ -1082,6 +1101,7 @@ impl FakeCupsd {
             server: Server::Socket(self.path.clone()),
             user: "ann".into(),
             helper: Arc::new(pkhelper::fake::Fake::default()),
+            pkexec: false,
         }
     }
 

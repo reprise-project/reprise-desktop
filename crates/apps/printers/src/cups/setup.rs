@@ -284,8 +284,9 @@ impl std::fmt::Debug for NewPrinter {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Added {
     Done,
-    /// cups-pk-helper added the queue, then a call that unshares, enables or opens it failed: it
-    /// may still be shared, paused or refusing documents.
+    /// The queue was made, then cups-pk-helper's unsharing, enabling or opening failed, or
+    /// cupsd refused the rest of lpadmin's request: it may still be shared, paused or refusing
+    /// documents.
     Unfinished(Error),
 }
 
@@ -300,6 +301,7 @@ pub fn add(c: &Client, p: &NewPrinter) -> Result<Added> {
         .printer_attr("printer-is-shared", Value::Bool(false))
         .printer_attr("printer-is-accepting-jobs", Value::Bool(true))
         .printer_attr("printer-state", Value::Enum(3));
+    let mut ppd = None;
     match &p.driver {
         Driver::Everywhere => req = req.op_attr("ppd-name", Value::name("everywhere")),
         Driver::Ppd(name) => req = req.op_attr("ppd-name", Value::name(name)),
@@ -311,11 +313,20 @@ pub fn add(c: &Client, p: &NewPrinter) -> Result<Added> {
                     why = e.to_string()
                 ))
             })?;
-            req = req.with_data(data);
+            req = req.with_data(data.clone());
+            ppd = Some(data);
         }
     }
     match c.call("/admin/", req).map(drop) {
         Err(Error::Denied) if c.helper.installed() => {
+            if let Driver::File(path) = &p.driver
+                && path.to_str().is_none()
+            {
+                return Err(Error::Refused(tr!(
+                    "cups-file-name-not-utf8",
+                    path = path.display().to_string()
+                )));
+            }
             let calls = add_calls(p);
             let (made, then) = calls.split_first().expect("the add comes first");
             c.helper.call(made)?;
@@ -324,6 +335,14 @@ pub fn add(c: &Client, p: &NewPrinter) -> Result<Added> {
                 Err(e) => Added::Unfinished(e),
             })
         }
+        Err(Error::Denied) if c.pkexec => match pkexec::add(p, ppd.as_deref()) {
+            Ok(()) => Ok(Added::Done),
+            // cupsd makes the queue before it takes the rest of the request.
+            Err(pkexec::Failed::Tool(e)) if settings_of(c, &p.name).is_ok() => {
+                Ok(Added::Unfinished(e))
+            }
+            Err(f) => Err(f.into()),
+        },
         peer => c.admin(peer, Vec::new).map(|()| Added::Done),
     }
 }

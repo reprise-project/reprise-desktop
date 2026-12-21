@@ -1,6 +1,7 @@
 //! What reprise-printers asks cupsd, as plain functions over a [`Client`], and the model types the windows read.
 //! An admin operation goes over the peer credentials first; if cupsd says no, it goes to cups-pk-helper
-//! (pkhelper.rs), else [`Error::NeedsHelper`].
+//! (pkhelper.rs), else through pkexec and CUPS's own tools (pkexec.rs) when they can make it, else
+//! [`Error::NeedsHelper`].
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -10,6 +11,7 @@ use reprisekit::tr;
 use crate::avahi;
 use crate::http::{self, Server};
 use crate::ipp::{self, JOB, OPERATION, PRINTER, Request, Response, Value};
+use crate::pkexec;
 use crate::pkhelper::{self, Call, Helper};
 use crate::ppd;
 use repriseapp::print::cups::escape;
@@ -61,8 +63,8 @@ pub use setup::*;
 pub enum Error {
     NotRunning,
     Denied,
-    /// cupsd said no to an admin operation and cups-pk-helper, which
-    /// could ask for a password instead, is not installed.
+    /// cupsd said no to an admin operation, cups-pk-helper, which could
+    /// ask for a password instead, is not installed, and pkexec cannot make it.
     NeedsHelper,
     /// cups-pk-helper was asked and polkit refused the password.
     NotAuthorized,
@@ -89,8 +91,8 @@ impl Error {
 /// only says to ask one.
 pub fn log_needs_helper() {
     log::warn!(
-        "cupsd refused an admin operation and cups-pk-helper is not installed: only the \
-         SystemGroup of /etc/cups/cups-files.conf may change printers"
+        "cupsd refused an admin operation, cups-pk-helper is not installed and pkexec cannot \
+         make it: only the SystemGroup of /etc/cups/cups-files.conf may"
     );
 }
 
@@ -109,19 +111,22 @@ impl From<http::Error> for Error {
 
 pub type Result<T> = std::result::Result<T, Error>;
 
-/// cupsd's address, the login name requests go out under, and the way
-/// to cups-pk-helper.
+/// cupsd's address, the login name requests go out under, the way
+/// to cups-pk-helper, and whether pkexec is there when it is not.
 #[derive(Clone, Debug)]
 pub struct Client {
     pub server: Server,
     pub user: String,
     pub helper: Arc<dyn Helper>,
+    pub pkexec: bool,
 }
 
 impl Client {
     pub fn new() -> Client {
+        let server = Server::find();
         Client {
-            server: Server::find(),
+            pkexec: pkexec::available(&server),
+            server,
             user: login_name(),
             helper: Arc::new(pkhelper::Bus::default()),
         }
@@ -129,12 +134,13 @@ impl Client {
 
     /// An admin operation: `peer` is how it went over the peer
     /// credentials. When cupsd said no, `calls` go to cups-pk-helper if
-    /// it is installed.
+    /// it is installed, else through pkexec.
     fn admin(&self, peer: Result<()>, calls: impl FnOnce() -> Vec<Call>) -> Result<()> {
         match peer {
             Err(Error::Denied) if self.helper.installed() => {
                 pkhelper::run(self.helper.as_ref(), &calls())
             }
+            Err(Error::Denied) if self.pkexec => pkexec::run(&calls()),
             Err(Error::Denied) => Err(Error::NeedsHelper),
             r => r,
         }

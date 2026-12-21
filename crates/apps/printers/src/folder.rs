@@ -302,7 +302,7 @@ pub fn check_name(old: &str, typed: &str, s: &Snapshot) -> Result<Option<String>
     }
     if name
         .chars()
-        .any(|c| c.is_control() || matches!(c, '/' | '\\' | '#' | '?' | '\'' | '"' | '\t'))
+        .any(|c| c.is_control() || matches!(c, '/' | '\\' | '#' | '?' | '\'' | '"' | '@'))
     {
         return Err(tr!("folder-name-characters"));
     }
@@ -1407,7 +1407,17 @@ mod tests {
             check_name("Inkjet", "Big Office", &s),
             Ok(Some("Big_Office".into()))
         );
-        assert!(check_name("Inkjet", "a/b", &s).is_err());
+        for bad in [
+            "a/b", "a@b", "a\\b", "a?b", "a'b", "a\"b", "a#b", "a\u{7f}b", "a\nb",
+        ] {
+            assert_eq!(
+                check_name("Inkjet", bad, &s),
+                Err(
+                    "A printer name cannot contain any of these characters: / \\ # ? ' \" @".into()
+                ),
+                "{bad:?}"
+            );
+        }
         assert_eq!(
             check_name("Inkjet", "laser", &s),
             Err("There is already a printer called Laser.".into())
