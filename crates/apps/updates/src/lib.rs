@@ -134,7 +134,7 @@ impl UpdatesApp {
     }
 
     fn push_state(&mut self) {
-        let next = model::tray_look(&self.phase, &self.updates);
+        let next = model::tray_look(&self.phase, &self.updates, self.window.skipped);
         if self.tray_state.as_ref() == Some(&next) {
             return;
         }
@@ -376,7 +376,7 @@ impl UpdatesApp {
                         }
                         self.phase = Phase::Installed(restart);
                         if self.hidden || restart != Restart::None {
-                            self.notify(model::installed_balloon(restart), 0);
+                            self.notify(model::installed_balloon(restart, self.window.skipped), 0);
                         }
                     }
                     Err(worker::Failure::Dismissed) => self.phase = self.settled(),
@@ -529,7 +529,7 @@ impl App for UpdatesApp {
         self.waker = Some(waker.clone());
         // The tray goes first: it takes the `reprise.updates` bus name, and a second instance
         // exits here once it has raised the first.
-        let first = model::tray_look(&self.phase, &self.updates);
+        let first = model::tray_look(&self.phase, &self.updates, self.window.skipped);
         match tray::start(waker.clone(), &first).or_exit(self.tray_only) {
             Ok(Some((t, msgs))) => {
                 self.tray = Some(t);
@@ -743,7 +743,7 @@ mod tests {
             app.worker_msg(found(Ok(Vec::new())));
         }
         assert_eq!(app.phase, Phase::Installed(Restart::System));
-        assert!(model::tray_look(&app.phase, &app.updates).active);
+        assert!(model::tray_look(&app.phase, &app.updates, app.window.skipped).active);
     }
 
     #[test]
@@ -857,7 +857,7 @@ mod tests {
         app.worker_msg(worker::Msg::RestartDue(Some(restart::Due::System)));
         assert_eq!(app.phase, Phase::RestartDue(restart::Due::System));
         assert!(marked(&app), "the balloon went up this boot");
-        let look = model::tray_look(&app.phase, &app.updates);
+        let look = model::tray_look(&app.phase, &app.updates, app.window.skipped);
         assert_eq!((look.icon, look.active), ("system-reboot", true));
         app.worker_msg(worker::Msg::Checking);
         app.worker_msg(found(Ok(vec![update("a")])));
@@ -875,7 +875,7 @@ mod tests {
             app.window.event(Pressed("restart")),
             window::Outcome::Restart
         );
-        let look = model::tray_look(&app.phase, &app.updates);
+        let look = model::tray_look(&app.phase, &app.updates, app.window.skipped);
         assert_eq!(look.icon, "system-reboot");
         app.worker_msg(worker::Msg::RestartDue(Some(restart::Due::Reprise)));
         assert_eq!(

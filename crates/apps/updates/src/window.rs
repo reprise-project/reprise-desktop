@@ -442,6 +442,7 @@ impl Window {
             {
                 model::admin_headline(updates)
             }
+            Phase::Ready if updates.is_empty() && self.skipped.packages => model::none_found(),
             _ => model::headline(phase, updates, picked),
         };
         let (w, px) = (forms.text.len(MSG_W - self.cut.width), forms.fonts.size_px);
@@ -949,6 +950,23 @@ mod tests {
         w.list_key(&form::Key::Down, &cm);
         env.sync(&mut w, &Phase::Ready, &[update("b"), update("c")]);
         assert_eq!(w.selected().map(|u| u.name.as_str()), Some("b"));
+    }
+
+    #[test]
+    fn an_empty_list_without_packagekit_is_not_called_up_to_date() {
+        let env = Env::new();
+        let mut w = Window::new(None);
+        env.sync(&mut w, &Phase::Ready, &[]);
+        assert_eq!(message(&w), "Your computer is up to date.");
+        w.skipped.packages = true;
+        env.sync(&mut w, &Phase::Ready, &[]);
+        assert_eq!(message(&w), "No updates were found.");
+        assert_eq!(
+            label(&w, "progress"),
+            "System packages are not checked because PackageKit is not installed."
+        );
+        env.sync(&mut w, &Phase::Ready, &[update("a")]);
+        assert!(message(&w).contains("1 update"), "{}", message(&w));
     }
 
     #[test]

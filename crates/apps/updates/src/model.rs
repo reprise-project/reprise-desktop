@@ -363,6 +363,11 @@ pub fn headline(phase: &Phase, updates: &[Update], picked: usize) -> String {
     }
 }
 
+/// The headline over an empty list from a check that left the system packages out.
+pub fn none_found() -> String {
+    tr!("headline-none-found")
+}
+
 /// What the last check left out, which the line under the list says while nothing runs.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Skipped {
@@ -442,7 +447,9 @@ pub struct TrayLook {
     pub active: bool,
 }
 
-pub fn tray_look(phase: &Phase, updates: &[Update]) -> TrayLook {
+/// `skipped` words an empty list: no claim of being up to date while system packages were not
+/// checked.
+pub fn tray_look(phase: &Phase, updates: &[Update], skipped: Skipped) -> TrayLook {
     let urgent = has_security(updates);
     let available = if urgent {
         "software-update-urgent"
@@ -483,7 +490,10 @@ pub fn tray_look(phase: &Phase, updates: &[Update]) -> TrayLook {
         },
         _ if updates.is_empty() => TrayLook {
             icon: "software-update-available",
-            tip: tr!("tip-up-to-date"),
+            tip: match skipped.packages {
+                true => tr!("tip-none-found"),
+                false => tr!("tip-up-to-date"),
+            },
             active: false,
         },
         _ => TrayLook {
@@ -541,10 +551,11 @@ pub fn install_failed(why: &str) -> String {
     tr!("install-failed", why = why)
 }
 
-pub fn installed_balloon(restart: Restart) -> (String, String) {
+pub fn installed_balloon(restart: Restart, skipped: Skipped) -> (String, String) {
     let body = match restart {
         Restart::System => tr!("balloon-installed-restart"),
         Restart::Session => tr!("balloon-installed-logoff"),
+        Restart::None if skipped.packages => tr!("balloon-installed-none-found"),
         Restart::None => tr!("balloon-installed-none"),
     };
     (tr!("balloon-installed-title"), body)
@@ -596,7 +607,12 @@ mod tests {
     fn counts_of_a_thousand_or_more_have_no_group_separator() {
         assert_eq!(count(1234), "1234 updates");
         assert_eq!(
-            tray_look(&Phase::Ready, &vec![pkg("a", Kind::Normal); 1234]).tip,
+            tray_look(
+                &Phase::Ready,
+                &vec![pkg("a", Kind::Normal); 1234],
+                Skipped::default()
+            )
+            .tip,
             "1234 updates are available"
         );
     }
@@ -760,15 +776,43 @@ mod tests {
 
     #[test]
     fn the_icon_hides_with_nothing_to_do() {
-        assert!(!tray_look(&Phase::Ready, &[]).active);
-        assert!(!tray_look(&Phase::Unchecked, &[]).active);
-        let look = tray_look(&Phase::Ready, &[pkg("a", Kind::Normal)]);
+        assert!(!tray_look(&Phase::Ready, &[], Skipped::default()).active);
+        assert!(!tray_look(&Phase::Unchecked, &[], Skipped::default()).active);
+        let look = tray_look(&Phase::Ready, &[pkg("a", Kind::Normal)], Skipped::default());
         assert!(look.active);
         assert_eq!(look.tip, "1 update is available");
         assert_eq!(look.icon, "software-update-available");
-        let urgent = tray_look(&Phase::Ready, &[pkg("openssl", Kind::Security)]);
+        let urgent = tray_look(
+            &Phase::Ready,
+            &[pkg("openssl", Kind::Security)],
+            Skipped::default(),
+        );
         assert_eq!(urgent.icon, "software-update-urgent");
-        assert!(tray_look(&Phase::Installed(Restart::System), &[]).active);
+        assert!(tray_look(&Phase::Installed(Restart::System), &[], Skipped::default()).active);
+    }
+
+    #[test]
+    fn without_packagekit_the_tip_and_balloon_claim_no_more_than_was_checked() {
+        let unchecked = Skipped {
+            metered: false,
+            packages: true,
+        };
+        assert_eq!(
+            tray_look(&Phase::Ready, &[], Skipped::default()).tip,
+            "Your computer is up to date"
+        );
+        assert_eq!(
+            tray_look(&Phase::Ready, &[], unchecked).tip,
+            "No updates were found"
+        );
+        assert_eq!(
+            installed_balloon(Restart::None, Skipped::default()).1,
+            "Your computer is up to date."
+        );
+        assert_eq!(
+            installed_balloon(Restart::None, unchecked).1,
+            "No other updates were found."
+        );
     }
 
     #[test]
@@ -840,7 +884,10 @@ mod tests {
             progress_line(&p, Skipped::default()),
             "Downloading firefox (43%)"
         );
-        assert_eq!(tray_look(&p, &[]).tip, "Installing updates (43%)");
+        assert_eq!(
+            tray_look(&p, &[], Skipped::default()).tip,
+            "Installing updates (43%)"
+        );
         assert!(p.busy());
         assert!(!Phase::Ready.busy());
     }
