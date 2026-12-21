@@ -83,6 +83,12 @@ fn remover_in(
     Remover::Package
 }
 
+/// [`remover_among`] for a file below a folder reached through a link, which it never reads: the
+/// mount there may stop answering.
+pub fn remover_unread(file: &Path, installs: &[PathBuf]) -> Remover {
+    remover_in(file, None, installs, data_home().as_deref())
+}
+
 /// `path` with its `.` and `..` resolved without reading the file system.
 fn lexical(path: &Path) -> PathBuf {
     use std::path::Component;

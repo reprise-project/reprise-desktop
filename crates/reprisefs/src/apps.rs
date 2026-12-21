@@ -1991,54 +1991,207 @@ fn resolve(dir: &Path, rest: &str, depth: usize) -> Option<PathBuf> {
     })
 }
 
-/// `dir` and its folders down to [`MAX_DEPTH`], the ones the app index watches.
+/// `dir` and its folders down to [`MAX_DEPTH`], the ones the app index watches. None below a
+/// link, as adding a watch through a mount that stopped answering blocks: [`linked`] lists those
+/// folders again instead.
 pub fn entry_folders(dir: &Path) -> Vec<PathBuf> {
-    walk(dir).into_iter().map(|f| f.path).collect()
+    (walk(dir).into_iter())
+        .filter(|f| !f.linked)
+        .map(|f| f.path)
+        .collect()
 }
 
 struct Folder {
     path: PathBuf,
-    /// `(id, file)` per `.desktop` file, the id being the path below the applications directory
-    /// with `/` as `-` (`wine/Programs/App.desktop` is `wine-Programs-App.desktop`).
-    files: Vec<(DesktopId, PathBuf)>,
+    /// `(id, file, text)` per `.desktop` file, the id being the path below the applications
+    /// directory with `/` as `-` (`wine/Programs/App.desktop` is `wine-Programs-App.desktop`).
+    files: Vec<(DesktopId, PathBuf, Text)>,
+    /// Below a link: listed by [`linked_folders`].
+    linked: bool,
 }
 
-/// `dir` and the folders below it, each before its subfolders. A folder reached twice (a
-/// symlink loop) is read once.
-fn walk(dir: &Path) -> Vec<Folder> {
+/// A `.desktop` file's text as the walk found it.
+enum Text {
+    /// Not below a link: the scan reads it.
+    Unread,
+    /// Read by the listing of the link above it, None where unreadable.
+    Read(Option<String>),
+}
+
+/// What a folder entry that is no `.desktop` file is to the walk.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Below {
+    Folder,
+    /// A link, or of a type the listing could not tell: maybe a folder on another mount.
+    Link,
+    Other,
+}
+
+/// A folder's device and inode, and its entries in name order.
+struct Listing {
+    id: (u64, u64),
+    entries: Vec<(String, Below)>,
+}
+
+fn listing(path: &Path) -> Option<Listing> {
     use std::os::unix::fs::MetadataExt;
-    let mut seen = std::collections::HashSet::new();
+    let meta = std::fs::metadata(path).ok()?;
+    if !meta.is_dir() {
+        return None;
+    }
+    let mut entries: Vec<_> = (std::fs::read_dir(path).ok()?.flatten())
+        .filter_map(|entry| {
+            let name = entry.file_name().into_string().ok()?;
+            let below = match entry.file_type() {
+                Ok(t) if t.is_dir() => Below::Folder,
+                Ok(t) if !t.is_symlink() => Below::Other,
+                _ => Below::Link,
+            };
+            Some((name, below))
+        })
+        .collect();
+    entries.sort();
+    Some(Listing {
+        id: (meta.dev(), meta.ino()),
+        entries,
+    })
+}
+
+type Seen = std::collections::HashSet<(u64, u64)>;
+
+/// A `.desktop` file's name and text, None where unreadable.
+type NamedText = (String, Option<String>);
+
+/// `dir` and the folders below it, each before its subfolders. A folder reached twice (a
+/// symlink loop) is read once. A folder reached through a link comes with everything below it
+/// from [`linked_folders`], so one on a mount that stopped answering never holds the walk.
+fn walk(dir: &Path) -> Vec<Folder> {
+    let mut reached = Vec::new();
+    let out = walk_from(dir, String::new(), 0, &mut Seen::new(), Some(&mut reached));
+    linked::keep_reached(dir, &reached);
+    out
+}
+
+/// [`walk`] from `root` at `depth`, its ids starting with `prefix`. With `reached` a link goes to
+/// [`linked_folders`] and onto `reached`; else it is walked here and every `.desktop` file read.
+fn walk_from(
+    root: &Path,
+    prefix: String,
+    depth: usize,
+    seen: &mut Seen,
+    mut reached: Option<&mut Vec<PathBuf>>,
+) -> Vec<Folder> {
+    let apart = reached.is_some();
     let mut out = Vec::new();
-    let mut todo = vec![(dir.to_path_buf(), String::new(), 0)];
-    while let Some((path, prefix, depth)) = todo.pop() {
-        let Ok(meta) = std::fs::metadata(&path) else {
-            continue;
-        };
-        if !meta.is_dir() || !seen.insert((meta.dev(), meta.ino())) {
+    let mut todo = vec![(root.to_path_buf(), prefix, depth, false)];
+    while let Some((path, prefix, depth, link)) = todo.pop() {
+        if link {
+            out.extend(linked_folders(&path, &prefix, depth, seen));
+            if let Some(reached) = reached.as_mut() {
+                reached.push(path);
+            }
             continue;
         }
-        let Ok(rd) = std::fs::read_dir(&path) else {
+        let Some(Listing { id, entries }) = listing(&path) else {
             continue;
         };
+        if !seen.insert(id) {
+            continue;
+        }
         let mut files = Vec::new();
         let mut subs = Vec::new();
-        for entry in rd.flatten() {
-            let Some(name) = entry.file_name().to_str().map(str::to_string) else {
-                continue;
-            };
-            let child = entry.path();
+        for (name, below) in entries {
+            let child = path.join(&name);
             if let Some(id) = DesktopId::from_file_name(&format!("{prefix}{name}")) {
-                files.push((id, child));
-            } else if depth < MAX_DEPTH && child.is_dir() {
-                subs.push((child, format!("{prefix}{name}-"), depth + 1));
+                let text = match apart {
+                    true => Text::Unread,
+                    false => Text::Read(read_desktop_file(&child).ok()),
+                };
+                files.push((id, child, text));
+            } else if depth < MAX_DEPTH && below != Below::Other {
+                let link = apart && below == Below::Link;
+                subs.push((child, format!("{prefix}{name}-"), depth + 1, link));
             }
         }
         // Popped last-first: reversed, the folders are read in name order.
-        subs.sort_by(|a, b| b.0.cmp(&a.0));
+        subs.reverse();
         todo.extend(subs);
-        out.push(Folder { path, files });
+        out.push(Folder {
+            path,
+            files,
+            linked: !apart,
+        });
     }
     out
+}
+
+/// What a link's own thread found below it: each folder, named by its path below the link, with
+/// the names and texts of its `.desktop` files, all in name order.
+#[derive(Clone)]
+struct Linked {
+    folders: Vec<(Vec<String>, Vec<NamedText>)>,
+    /// The walk's [`Seen`] with the folders this listing read.
+    seen: Seen,
+}
+
+/// Compares what a scan shows, as a mount may number its folders anew on each listing.
+impl PartialEq for Linked {
+    fn eq(&self, other: &Linked) -> bool {
+        self.folders == other.folders
+    }
+}
+
+impl Linked {
+    fn read(link: &Path, prefix: String, depth: usize, mut seen: Seen) -> Linked {
+        let folders = walk_from(link, prefix, depth, &mut seen, None);
+        let folders = (folders.into_iter())
+            .map(|f| {
+                let below = f.path.strip_prefix(link).unwrap_or(Path::new(""));
+                let rel = (below.iter())
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .collect();
+                let files = (f.files.into_iter())
+                    .filter_map(|(_, path, text)| {
+                        let Text::Read(text) = text else {
+                            return None;
+                        };
+                        Some((path.file_name()?.to_str()?.to_string(), text))
+                    })
+                    .collect();
+                (rel, files)
+            })
+            .collect();
+        Linked { folders, seen }
+    }
+}
+
+/// The folders below `link` from its listing on a thread of its own ([`linked::list`]).
+fn linked_folders(link: &Path, prefix: &str, depth: usize, seen: &mut Seen) -> Vec<Folder> {
+    let (owned, held, start) = (link.to_path_buf(), seen.clone(), prefix.to_string());
+    let read = move || Linked::read(&owned, start.clone(), depth, held.clone());
+    let Some(found) = linked::list(link, read) else {
+        return Vec::new();
+    };
+    seen.extend(found.seen);
+    (found.folders.into_iter())
+        .map(|(rel, files)| {
+            let path = rel.iter().fold(link.to_path_buf(), |p, n| p.join(n));
+            let prefix = rel
+                .iter()
+                .fold(prefix.to_string(), |p, n| format!("{p}{n}-"));
+            let files = (files.into_iter())
+                .filter_map(|(name, text)| {
+                    let id = DesktopId::from_file_name(&format!("{prefix}{name}"))?;
+                    Some((id, path.join(&name), Text::Read(text)))
+                })
+                .collect();
+            Folder {
+                path,
+                files,
+                linked: true,
+            }
+        })
+        .collect()
 }
 
 /// Earlier directories override later ones by desktop-file id, and a folder's own files override
@@ -2064,6 +2217,9 @@ pub struct EntryFile {
     /// `GenericName` in the session's language ([`localized`]), then as written when that
     /// differs: search finds the entry by it like a keyword.
     pub generic_names: Vec<String>,
+    /// Whether `path` is below a folder reached through a link, which only the walk's own thread
+    /// reads as its mount may stop answering.
+    pub linked: bool,
 }
 
 /// `GenericName` in `locales` ([`localized`]), then as written when that differs.
@@ -2109,11 +2265,15 @@ pub fn scan_dir(dir: &Path) -> DirApps {
     let locales = reprisekit::i18n::ui_locales();
     let mut seen: HashMap<DesktopId, Option<(AppEntry, EntryFile)>> = HashMap::new();
     for folder in walk(dir) {
-        for (id, path) in folder.files {
+        for (id, path, text) in folder.files {
             if seen.contains_key(&id) {
                 continue;
             }
-            let Ok(text) = read_desktop_file(&path) else {
+            let (text, linked) = match text {
+                Text::Unread => (read_desktop_file(&path).ok(), false),
+                Text::Read(text) => (text, true),
+            };
+            let Some(text) = text else {
                 continue;
             };
             let app = parse_desktop_any_in(&text, &id, locales).map(|app| {
@@ -2125,6 +2285,7 @@ pub fn scan_dir(dir: &Path) -> DirApps {
                     keywords: keywords_in(&kv, locales),
                     generic_names: generic_names_in(&kv, locales),
                     path,
+                    linked,
                 };
                 (app, file)
             });
@@ -2334,12 +2495,14 @@ pub fn icon_for_app_id<'a>(entries: &'a [AppEntry], app_id: &AppId) -> Option<&'
 mod appid;
 mod busstart;
 mod desktopid;
+mod linked;
 mod plan;
 mod terminal;
 mod trust;
 pub use appid::{AppId, entry_for_app_id};
 pub use busstart::{BusStart, bus_entry, bus_start};
 pub use desktopid::DesktopId;
+pub use linked::when_linked_folder_answers;
 pub use plan::{LaunchPlan, PlannedAction, PlannedCommand, Refusal, launch_plan, shown_value};
 pub use terminal::{CommandForm, command_form, in_terminal, terminal_argv};
 pub use trust::{

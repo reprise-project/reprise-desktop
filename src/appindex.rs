@@ -3,6 +3,7 @@
 use crate::compositor::State;
 use crate::dirwatch::{DirWatch, JobWatch, Want};
 use inotify::WatchMask;
+use smithay::reexports::calloop::ping::make_ping;
 use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
 use smithay::reexports::calloop::{
     Interest, Mode, PostAction, RegistrationToken, generic::Generic,
@@ -91,6 +92,7 @@ fn next_missing(dir: &Path) -> Option<(PathBuf, OsString)> {
 }
 
 pub fn setup(state: &mut State) {
+    rescan_when_links_answer(state);
     match watch(state) {
         Ok(()) => sync(state),
         Err(e) => {
@@ -120,6 +122,23 @@ fn watch(state: &mut State) -> Result<(), String> {
     added.map_err(|e| e.error.to_string())?;
     state.apps_watch.watch.watch = Some(watch);
     Ok(())
+}
+
+/// A folder linked into an applications directory answered late with what the last walk lacked:
+/// sync the watch and scan again.
+fn rescan_when_links_answer(state: &mut State) {
+    let (ping, source) = match make_ping() {
+        Ok(made) => made,
+        Err(e) => return log::warn!("app index: no wake for linked folders: {e}"),
+    };
+    let added = state.handle.insert_source(source, |_, _, state| {
+        sync(state);
+        arm(state);
+    });
+    if let Err(e) = added {
+        return log::warn!("app index: no wake for linked folders: {}", e.error);
+    }
+    reprisefs::apps::when_linked_folder_answers(move |_| ping.ping());
 }
 
 impl State {
@@ -238,6 +257,108 @@ mod tests {
         let h = crate::harness::Harness::with_host(config, crate::compositor::Host::Session);
         assert!(h.state.app_index.is_empty());
         assert!(h.state.apps_watch.scan_again, "a scan is owed");
+        drop(stopped);
+    }
+
+    #[test]
+    fn a_stopped_folder_linked_into_the_applications_folder_holds_only_itself() {
+        if !crate::harness::in_child_with_mounts(
+            "appindex::tests::a_stopped_folder_linked_into_the_applications_folder_holds_only_itself",
+        ) {
+            return;
+        }
+        let entry =
+            |name: &str| format!("[Desktop Entry]\nType=Application\nName={name}\nExec=true\n");
+        let apps = reprisexdg::data_home()
+            .expect("a data home")
+            .join("applications");
+        let remote = crate::harness::scratch().join("appindex-linked/remote");
+        std::fs::create_dir_all(&apps).expect("mkdir");
+        std::fs::create_dir_all(&remote).expect("mkdir");
+        std::fs::write(remote.join("jukebox.desktop"), entry("Jukebox")).expect("write");
+        std::os::unix::fs::symlink(&remote, apps.join("remote")).expect("link");
+        let stopped = crate::harness::StoppedMount::over(&remote);
+        std::fs::write(apps.join("fresh.desktop"), entry("Fresh Player")).expect("write");
+
+        let mut h = crate::harness::Harness::new();
+        crate::fsjobs::setup(&mut h.state);
+        h.state.apps_watch = AppIndexWatch::new(true);
+        setup(&mut h.state);
+        let indexed = |h: &crate::harness::Harness, id: &str| {
+            h.state.app_index.iter().any(|a| a.id.as_str() == id)
+        };
+        let until = |h: &mut crate::harness::Harness, id: &str| {
+            let end = std::time::Instant::now() + Duration::from_secs(10);
+            while !indexed(h, id) && std::time::Instant::now() < end {
+                h.run_for(20);
+            }
+        };
+        until(&mut h, "fresh.desktop");
+        assert!(
+            indexed(&h, "fresh.desktop"),
+            "the program beside the stopped folder is indexed"
+        );
+        assert!(!indexed(&h, "remote-jukebox.desktop"));
+
+        drop(stopped);
+        until(&mut h, "remote-jukebox.desktop");
+        assert!(
+            indexed(&h, "remote-jukebox.desktop"),
+            "the linked folder's program is indexed once it answers"
+        );
+    }
+
+    #[test]
+    fn a_linked_folder_that_answered_late_then_stopped_never_holds_a_walk() {
+        if !crate::harness::in_child_with_mounts(
+            "appindex::tests::a_linked_folder_that_answered_late_then_stopped_never_holds_a_walk",
+        ) {
+            return;
+        }
+        let base = crate::harness::scratch().join("appindex-late");
+        let (apps, remote) = (base.join("applications"), base.join("remote"));
+        std::fs::create_dir_all(&apps).expect("mkdir");
+        std::fs::create_dir_all(remote.join("sub")).expect("mkdir");
+        let text = "[Desktop Entry]\nType=Application\nName=Jukebox\nExec=true\n";
+        std::fs::write(remote.join("jukebox.desktop"), text).expect("write");
+        let link = apps.join("remote");
+        std::os::unix::fs::symlink(&remote, &link).expect("link");
+        let (tx, answered) = std::sync::mpsc::channel();
+        let tx = std::sync::Mutex::new(tx);
+        let watched = link.clone();
+        reprisefs::apps::when_linked_folder_answers(move |p| {
+            if p == watched {
+                let _ = reprisebus::mutex::lock(&tx).send(());
+            }
+        });
+        // What the compositor's rescan reads.
+        let listed = || {
+            let (apps, files) = reprisefs::apps::scan_files(std::slice::from_ref(&apps));
+            crate::startmenu::uninstall_offers(&files);
+            apps.iter()
+                .any(|a| a.id.as_str() == "remote-jukebox.desktop")
+        };
+
+        let stopped_sub = crate::harness::StoppedMount::over(&remote.join("sub"));
+        assert!(!listed(), "a walk goes on without the late folder");
+        drop(stopped_sub);
+        answered
+            .recv_timeout(Duration::from_secs(5))
+            .expect("the late answer runs the hooks");
+
+        let stopped = crate::harness::StoppedMount::over(&remote);
+        let started = std::time::Instant::now();
+        assert!(listed(), "a walk takes the late answer");
+        assert!(listed(), "so does the next");
+        assert_eq!(
+            reprisefs::apps::entry_folders(&apps),
+            std::slice::from_ref(&apps),
+            "no folder below a link is watched"
+        );
+        assert!(
+            started.elapsed() < reprisexdg::worker::WAIT * 2,
+            "only the first walk waits"
+        );
         drop(stopped);
     }
 
