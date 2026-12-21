@@ -119,10 +119,14 @@ impl Prompts {
 }
 
 /// Whether cupsd refuses this account's own admin requests (it lets its SystemGroup through).
-/// None when it gave no answer.
+/// None when it gave no answer. It checks the account before it runs the request, so any other
+/// IPP error is one it let through.
 pub fn refuses_admin(c: &Client) -> Option<bool> {
-    match peer_admin(c) {
-        Ok(()) => Some(false),
+    match c.send("/admin/", rights_request(), print::LIST_TIMEOUT) {
+        Ok(r) => Some(matches!(
+            r.status,
+            FORBIDDEN | NOT_AUTHENTICATED | NOT_AUTHORIZED
+        )),
         Err(Error::Denied) => Some(true),
         Err(_) => None,
     }
@@ -145,10 +149,14 @@ pub fn prompts(c: &Client, refused: bool) -> Prompts {
 /// keeps CUPS-Get-Devices to the admins is refused here. One that includes no backend searches
 /// nothing.
 fn peer_admin(c: &Client) -> Result<()> {
-    let req = Request::new(CUPS_GET_DEVICES)
+    c.call_within("/admin/", rights_request(), print::LIST_TIMEOUT)
+        .map(drop)
+}
+
+fn rights_request() -> Request {
+    Request::new(CUPS_GET_DEVICES)
         .op_attr("timeout", Value::Int(1))
-        .add(OPERATION, "include-schemes", vec![Value::name("none")]);
-    c.call_within("/admin/", req, print::LIST_TIMEOUT).map(drop)
+        .add(OPERATION, "include-schemes", vec![Value::name("none")])
 }
 
 pub fn delete(c: &Client, name: &str) -> Result<()> {
