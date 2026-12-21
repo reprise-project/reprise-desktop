@@ -11,8 +11,8 @@
 //! left alone.
 
 use smithay::backend::allocator::{
-    Allocator, Fourcc, Modifier,
-    dmabuf::AsDmabuf,
+    Allocator, Buffer, Fourcc, Modifier,
+    dmabuf::{AsDmabuf, Dmabuf, DmabufFlags},
     gbm::{GbmAllocator, GbmBufferFlags, GbmDevice},
 };
 use smithay::backend::drm::DrmDeviceFd;
@@ -37,6 +37,7 @@ pub struct ShmTextures {
     committed: HashMap<ObjectId, Weak<WlSurface>>,
     seen: HashMap<ObjectId, Entry>,
     zero: Option<crate::zerocopy::ZeroCopy>,
+    pad_rows: bool,
 }
 
 struct Entry {
@@ -96,6 +97,7 @@ impl ShmTextures {
         ShmTextures {
             allocator: GbmAllocator::new(gbm, GbmBufferFlags::RENDERING),
             display: renderer.egl_context().display().get_display_handle(),
+            pad_rows: pads_rows(&crate::readback::renderer_name(renderer).unwrap_or_default()),
             committed: HashMap::new(),
             seen: HashMap::new(),
             zero,
@@ -254,6 +256,7 @@ impl ShmTextures {
     ) -> Option<Linear> {
         let display = self.display.clone();
         let allocator = &mut self.allocator;
+        let pad_rows = self.pad_rows;
         smithay::wayland::shm::with_buffer_contents(buffer, |ptr, len, data| {
             let fourcc = linear_format(data.format)?;
             let (w, h) = (data.width, data.height);
@@ -264,14 +267,26 @@ impl ShmTextures {
             {
                 return None;
             }
+            let width = if pad_rows {
+                padded_width(w as u32)
+            } else {
+                w as u32
+            };
             let bo = allocator
-                .create_buffer(w as u32, h as u32, fourcc, &[Modifier::Linear])
+                .create_buffer(width, h as u32, fourcc, &[Modifier::Linear])
                 .map_err(|e| log::warn!("shm texture: allocation failed: {e}"))
                 .ok()?;
             let dmabuf = bo
                 .export()
                 .map_err(|e| log::warn!("shm texture: export failed: {e}"))
-                .ok()?;
+                .ok()
+                .and_then(|d| {
+                    if width == w as u32 {
+                        Some(d)
+                    } else {
+                        narrowed(&d, w, h)
+                    }
+                })?;
             let image = renderer
                 .egl_context()
                 .display()
@@ -325,6 +340,54 @@ impl ShmTextures {
         .ok()
         .flatten()
     }
+}
+
+/// Whether linear buffers are allocated with padded rows (`padded_width`) on the GL renderer named
+/// `name`: on Intel's own driver only, since virgl misplaces uploads into an image narrower than its
+/// buffer.
+fn pads_rows(name: &str) -> bool {
+    name.starts_with("Mesa Intel")
+}
+
+/// How close (in bytes, either side) an Intel linear texture's row pitch may come to a multiple of
+/// 1 KiB before drawing it takes about twice the GPU time; padded rows land this far past one.
+const PITCH_GUARD: u32 = 64;
+
+/// Pixels per row a linear buffer for `w`-pixel `Argb8888` rows is allocated with: `w`, or a few
+/// more when `w`'s row pitch would fall within `PITCH_GUARD` of a multiple of 1 KiB.
+fn padded_width(w: u32) -> u32 {
+    let pitch = w * 4;
+    if pitch < 1024 - PITCH_GUARD {
+        return w;
+    }
+    let past = (pitch + PITCH_GUARD) % 1024;
+    if past < 2 * PITCH_GUARD {
+        w + (2 * PITCH_GUARD - past) / 4
+    } else {
+        w
+    }
+}
+
+/// `dmabuf`'s single plane as a `w` x `h` image, keeping its (possibly wider) row pitch.
+fn narrowed(dmabuf: &Dmabuf, w: i32, h: i32) -> Option<Dmabuf> {
+    let (Some(fd), Some(offset), Some(stride)) = (
+        dmabuf.handles().next(),
+        dmabuf.offsets().next(),
+        dmabuf.strides().next(),
+    ) else {
+        return None;
+    };
+    if dmabuf.num_planes() != 1 {
+        return None;
+    }
+    let fd = fd
+        .try_clone_to_owned()
+        .map_err(|e| log::warn!("shm texture: dup failed: {e}"))
+        .ok()?;
+    let format = dmabuf.format();
+    let mut builder = Dmabuf::builder((w, h), format.code, format.modifier, DmabufFlags::empty());
+    builder.add_plane(fd, offset, stride);
+    builder.build()
 }
 
 /// Blit texture `from` into `image` on the GPU, sparing the main thread a full upload; false
@@ -389,6 +452,40 @@ unsafe fn copy_into(gl: &ffi::Gles2, from: u32, image: EGLImage, w: i32, h: i32)
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_row_pitch_near_a_kibibyte_multiple_is_padded_past_it() {
+        for (w, padded) in [
+            (256, 272),
+            (1024, 1040),
+            (2046, 2064),
+            (2048, 2064),
+            (2052, 2064),
+            (2032, 2064),
+            (2034, 2064),
+            (3070, 3088),
+            (3830, 3856),
+            (4096, 4112),
+        ] {
+            assert_eq!(padded_width(w), padded, "{w} px wide");
+            assert_eq!(padded_width(w) * 4 % 1024, PITCH_GUARD, "{w} px wide");
+        }
+    }
+
+    #[test]
+    fn a_row_pitch_clear_of_a_kibibyte_multiple_keeps_its_width() {
+        for w in [1, 16, 239, 1000, 2030, 2064, 2176, 3048, 3800] {
+            assert_eq!(padded_width(w), w, "{w} px wide");
+        }
+    }
+
+    #[test]
+    fn only_intels_own_driver_pads_rows() {
+        assert!(pads_rows("Mesa Intel(R) Graphics (ADL-N)"));
+        assert!(!pads_rows("virgl (Mesa Intel(R) Graphics (ADL-N))"));
+        assert!(!pads_rows("AMD Radeon RX 7900 XTX (radeonsi, navi31, ACO)"));
+        assert!(!pads_rows(""));
+    }
 
     #[test]
     fn a_destroyed_surface_leaves_no_entry() {
