@@ -701,3 +701,41 @@ fn ease_of_access_is_a_square_button_starting_the_row() {
     let plain = Logon::new(Interface::Classic, Vec::new(), false, Some("alice"));
     assert_eq!(drawn(&plain, 1).1.rect(Part::EaseOfAccess), None);
 }
+
+#[test]
+fn accented_capitals_keep_their_ink_in_the_prompt_message_and_track() {
+    let mut asked = Logon::new(Interface::Classic, Vec::new(), false, Some("Őszi Éva"));
+    asked.prompt = Some(crate::logon::Prompt {
+        text: "Őszi Ária:".into(),
+        echo: true,
+    });
+    asked.message = Some("Ünnepi Őr".into());
+    let user = crate::logon::LogonUser {
+        name: "eva".into(),
+        real_name: "Éva Ünnepi".into(),
+        picture: None,
+        note: None,
+        stock: 0,
+    };
+    let mut lock = Logon::locked(Interface::Classic, user, true, true);
+    lock.set_media(Some(crate::media::NowPlaying {
+        title: "Őszi Ária".into(),
+        artist: "Ünnepi Őr".into(),
+        ..crate::logon::media::tests::playing()
+    }));
+    let output = Rect::new(0, 0, 1920, 1440);
+    let mut got = Vec::new();
+    for (name, m) in [("asked", asked), ("locked", lock)] {
+        let looks = [(Interface::Classic, Theme::default())];
+        let hashes = crate::pins::keeps_tall_ink(&looks, |theme, s| {
+            let theme = theme.scaled(s);
+            let text = TextRenderer::load(&theme.fonts);
+            let l = layout(&m, &theme, &text, output);
+            let mut c = Canvas::new((output.width * s) as u32, (output.height * s) as u32);
+            draw(&mut c, &m, &l, &theme, text.for_output(s), s);
+            c
+        });
+        got.extend(hashes.into_iter().map(|(k, h)| (format!("{name} {k}"), h)));
+    }
+    crate::pins::check("classic/logon_accents", &got);
+}

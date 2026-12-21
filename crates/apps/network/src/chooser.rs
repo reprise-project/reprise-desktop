@@ -907,10 +907,11 @@ pub fn draw_row(c: &mut Canvas, ctx: &Ctx, p: &Paint, r: Rect, row: &NetRow, sel
         let w = ctx.text.measure(&row.tag, false, px);
         let tag_x = text_end - w;
         name_end = tag_x - k * (STAR_W + TAG_GAP);
-        ctx.text.draw(
+        ctx.text.draw_tall(
             c,
             ctx.text
                 .line_box(Rect::new(tag_x, name_y, w, line_h), false, px),
+            r,
             &row.tag,
             false,
             ink,
@@ -926,8 +927,7 @@ pub fn draw_row(c: &mut Canvas, ctx: &Ctx, p: &Paint, r: Rect, row: &NetRow, sel
     let name_r = ctx
         .text
         .line_box(Rect::new(name_x, name_y, name_w, line_h), true, px);
-    ctx.text
-        .draw(c, name_r, &name.text, true, ink, Align::Left, px);
+    (ctx.text).draw_tall(c, name_r, r, &name.text, true, ink, Align::Left, px);
     let lock = row.security != nm::Security::Open;
     if lock {
         sprite(c, r.x + TEXT_X, caption_y + lift + k * 2, &PADLOCK, ink, k);
@@ -935,10 +935,11 @@ pub fn draw_row(c: &mut Canvas, ctx: &Ctx, p: &Paint, r: Rect, row: &NetRow, sel
     let cap_x = r.x + TEXT_X + if lock { k * LOCK_W } else { 0 };
     let cap_w = (text_end - cap_x).max(0);
     let cap = caption(row.security, row.joinable());
-    ctx.text.draw(
+    ctx.text.draw_tall(
         c,
         ctx.text
             .line_box(Rect::new(cap_x, caption_y, cap_w, line_h), false, px),
+        r,
         &ctx.text.ellipsize(&cap, cap_w, false, px).text,
         false,
         ink,
@@ -953,9 +954,10 @@ fn draw_hidden_row(c: &mut Canvas, ctx: &Ctx, p: &Paint, r: Rect, selected: bool
     let ink = tilelist::draw_ground(c, p, r, selected, false);
     let px = ctx.theme.fonts.size_px;
     let line = Rect::new(r.x + TEXT_X, r.y + u.len(NAME_Y), r.width, u.len(LINE_H));
-    ctx.text.draw(
+    ctx.text.draw_tall(
         c,
         ctx.text.line_box(line, false, px),
+        r,
         &hidden_row(),
         false,
         ink,
@@ -1849,6 +1851,39 @@ mod tests {
             }
         }
         let pins = reprisekit::crate_dir!().join("tests/pins/chooser.txt");
+        reprisekit::pins::check_file(&pins, &got);
+    }
+
+    #[test]
+    fn accented_capitals_keep_their_ink_in_the_network_rows() {
+        use reprisekit::interface::Interface;
+        let mut d = device();
+        let wifi = d.wifi.as_mut().unwrap();
+        for (a, ssid) in wifi
+            .aps
+            .iter_mut()
+            .zip(["Ünnepi", "Őszi Ária", "Őszi Ária", "Éva"])
+        {
+            a.ssid = ssid.into();
+        }
+        wifi.active_ssid = Some("Őszi Ária".into());
+        let looks = [Interface::Classic, Interface::Blue, Interface::Glass]
+            .map(|i| (i, reprisekit::interfaces::theme_for(i)));
+        let got = reprisekit::pins::keeps_tall_ink(&looks, |theme, s| {
+            let mut ctx = crate::tests::test_ctx(theme.text.size(CLIENT));
+            ctx.text = reprisekit::text::TextRenderer::load(&reprisekit::theme::FontConfig {
+                family: vec!["Tahoma".into()],
+                ..theme.fonts.clone()
+            })
+            .into();
+            ctx.theme = theme.clone();
+            let mut c = Chooser::new(&d, theme.text);
+            c.list.select_row(Some(1));
+            let mut canvas = Canvas::with_scale(ctx.size.0 as u32, ctx.size.1 as u32, s);
+            ctx.at_scale(s, |ctx| c.draw(&mut canvas, ctx));
+            canvas
+        });
+        let pins = reprisekit::crate_dir!().join("tests/pins/chooser_accents.txt");
         reprisekit::pins::check_file(&pins, &got);
     }
 

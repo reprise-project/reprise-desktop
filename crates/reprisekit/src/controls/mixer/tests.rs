@@ -1488,3 +1488,16 @@ fn glass_access_names_the_sliders_reads_the_meters_and_mute_is_a_toggle_button()
         Some(accesskit::Toggled::False)
     );
 }
+
+#[test]
+fn accented_capitals_keep_their_ink_in_the_column_titles() {
+    let mut lines = lines();
+    for (l, title) in lines.iter_mut().zip(["Ünnepi Őr", "Őszi Ária", "Éva Ő"]) {
+        l.title = title.into();
+    }
+    lines[2].live = false;
+    let m = Mixer::new(&lines, true);
+    let looks = [Interface::Classic, Interface::Blue, Interface::Glass].map(|i| (i, theme_for(i)));
+    let got = crate::pins::keeps_tall_ink(&looks, |theme, s| drawn_at(theme, &m, s).0);
+    crate::pins::check("controls/mixer_accents", &got);
+}

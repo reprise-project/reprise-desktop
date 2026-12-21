@@ -186,13 +186,31 @@ pub fn draw_disabled_label(
     px: u32,
     part: Option<Part>,
 ) {
+    draw_disabled_label_tall(c, text, p, r, r, label, align, px, part)
+}
+
+/// [`draw_disabled_label`] with the ink cut at `clip` above and below instead of at `r`
+/// ([`TextRenderer::draw_marked_tall`]).
+#[expect(clippy::too_many_arguments)]
+pub fn draw_disabled_label_tall(
+    c: &mut Canvas,
+    text: &TextRenderer,
+    p: &Paint,
+    r: Rect,
+    clip: Rect,
+    label: &str,
+    align: Align,
+    px: u32,
+    part: Option<Part>,
+) {
     let label = &*p.label(label);
     if let (Some(st), Some(part)) = (p.look.style(), part) {
         let ink = styled::disabled_ink(st, part, p);
-        classic::widgets::draw_label(c, text.inked(), r, label, false, ink, align, px, p.s);
+        let text = text.inked();
+        text.draw_marked_tall(c, r, clip, label, false, ink, align, px, p.s);
         return;
     }
-    classic::widgets::draw_disabled_label(c, text, p, r, label, align, px)
+    classic::widgets::draw_disabled_label_tall(c, text, p, r, clip, label, align, px)
 }
 
 /// The fill of a lit popup menu row, which is inked in `hilight_text`.

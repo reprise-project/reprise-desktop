@@ -2837,3 +2837,40 @@ fn a_dark_speaker_glyph_reads_on_every_blue_twin() {
     }
     crate::pins::check("controls/volume_popup_dark_glyph", &got);
 }
+
+#[test]
+fn accented_capitals_keep_their_ink_in_names_and_the_track() {
+    let mut a = app("firefox", 16);
+    a.label = "Ünnepi Őr".into();
+    let mut b = app("mpv", 8);
+    b.label = "Őszi Éva".into();
+    let np = NowPlaying {
+        title: "Őszi Ária".into(),
+        artist: "Éva".into(),
+        ..track(true)
+    };
+    let mut m = with_track(&[a, b], np);
+    m.outputs = vec!["Ünnepi Őr".into()];
+    let vp = VolumePopup::new(&m);
+    let looks = [Interface::Classic, Interface::Blue, Interface::Glass].map(|i| (i, theme_for(i)));
+    let got = crate::pins::keeps_tall_ink(&looks, |base, s| {
+        let text = TextRenderer::load(&base.fonts);
+        let theme = Theme {
+            look: base.look.at_scale(s),
+            ..base.clone()
+        };
+        let bounds = Rect::new(0, 0, 960, 760);
+        let l = layout(&vp, &theme, &text, (480, 756), Edge::Bottom, bounds);
+        let mut c = Canvas::with_scale(960, 760, s);
+        draw(
+            &mut c,
+            &theme,
+            &text,
+            &vp,
+            &l,
+            crate::flyout::Backdrop::None,
+        );
+        c
+    });
+    crate::pins::check("controls/volume_popup_accents", &got);
+}

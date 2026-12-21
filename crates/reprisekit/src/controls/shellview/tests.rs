@@ -3674,3 +3674,33 @@ fn a_reader_hears_each_group_by_its_title() {
         );
     }
 }
+
+#[test]
+fn accented_capitals_keep_their_ink_in_every_mode_s_labels() {
+    use crate::interface::Interface;
+    let looks = [Interface::Classic, Interface::Blue, Interface::Glass]
+        .map(|i| (i, crate::interfaces::theme_for(i)));
+    for mode in [
+        Mode::Details,
+        Mode::Icons,
+        Mode::Tiles,
+        Mode::Thumbnails,
+        Mode::List,
+    ] {
+        let mut sv = ShellView {
+            mode,
+            entries: ["Ünnepi Őr", "Őszi Ária", "Éva"].map(entry).into(),
+            ..Default::default()
+        };
+        sv.selection.set_only(Some(1));
+        crate::pins::keeps_tall_ink(&looks, |theme, s| {
+            let text = TextRenderer::load(&theme.fonts);
+            let r = Rect::new(0, 0, theme.text.len(500), theme.text.len(200));
+            let lay = layout(&sv, r, &theme.controls());
+            let mut c = Canvas::new((r.width * s) as u32, (r.height * s) as u32);
+            let px = theme.fonts.size_px * s as u32;
+            draw(&mut c, &text, &theme.scaled(s).paint(), &sv, &lay, None, px);
+            c
+        });
+    }
+}

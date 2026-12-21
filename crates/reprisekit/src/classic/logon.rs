@@ -324,8 +324,22 @@ pub fn draw(
     for (i, line) in lines.iter().enumerate() {
         let r = Rect::new(message.x, message.y + i as i32 * line_h, width, line_h);
         let r = text.line_box(r, false, px);
-        text.pinned(line.lang)
-            .draw(c, r, &line.text, false, cs.button_text, Align::Left, px);
+        let room = Rect::new(
+            r.x,
+            password.bottom(),
+            r.width,
+            r.bottom() - password.bottom(),
+        );
+        (text.pinned(line.lang)).draw_tall(
+            c,
+            r,
+            room,
+            &line.text,
+            false,
+            cs.button_text,
+            Align::Left,
+            px,
+        );
     }
     if let Some(short) = &m.layout {
         // The badge is the taskbar's picture: its label keeps the 100% size.
@@ -383,12 +397,22 @@ pub fn draw(
         let r = at(panel);
         c.fill_rect(r, cs.button_face);
         c.edge_t(r, EdgeStyle::WindowRaised, cs, s);
+        let inside = r.inset(2 * s);
         let strip = panel.inset(theme.text.len(media::PAD));
         for (line, words) in media::lines(np, theme.text, strip) {
             let r = text.line_box(at(line), false, px);
             let words = text.ellipsize(words, r.width, false, px);
-            text.pinned(words.lang)
-                .draw(c, r, &words.text, false, cs.button_text, Align::Left, px);
+            let ink = cs.button_text;
+            (text.pinned(words.lang)).draw_tall(
+                c,
+                r,
+                inside,
+                &words.text,
+                false,
+                ink,
+                Align::Left,
+                px,
+            );
         }
     }
 }

@@ -38,9 +38,9 @@ use crate::controls::form;
 use crate::controls::peakmeter::{self, PeakMeter};
 use crate::look::Paint;
 use crate::look::widgets::{
-    draw_button, draw_checkbox, draw_checkbox_disabled, draw_disabled_label, draw_focus_ring,
-    draw_glyph_button, draw_group_box, draw_hscrollbar, draw_label, draw_trackbar,
-    draw_vertical_trackbar,
+    draw_button, draw_checkbox, draw_checkbox_disabled, draw_disabled_label,
+    draw_disabled_label_tall, draw_focus_ring, draw_glyph_button, draw_group_box, draw_hscrollbar,
+    draw_label, draw_trackbar, draw_vertical_trackbar,
 };
 use crate::pointer::Pointer;
 use crate::raster::{Canvas, Rect};
@@ -1191,6 +1191,7 @@ fn draw_column(
         ),
     };
     let row_h = cl.title.height / if cl.icon.is_some() { 2 } else { 1 };
+    let top = cl.icon.map_or(cl.rect.y, |r| r.bottom());
     for (n, line) in lines.iter().enumerate() {
         let row = Rect::new(
             cl.title.x,
@@ -1199,12 +1200,14 @@ fn draw_column(
             row_h,
         );
         let title_r = text.line_box(row, false, px);
+        let room = Rect::new(title_r.x, top, title_r.width, title_r.bottom() - top);
         let text = text.pinned(line.lang);
         if live {
-            text.draw(c, title_r, &line.text, false, cs.button_text, align, px);
+            let ink = cs.button_text;
+            text.draw_tall(c, title_r, room, &line.text, false, ink, align, px);
         } else {
             let plain = crate::text::escape_mnemonic(&line.text);
-            draw_disabled_label(c, text, p, title_r, &plain, align, px, None);
+            draw_disabled_label_tall(c, text, p, title_r, room, &plain, align, px, None);
         }
     }
     let balanced = col.balance.enabled;
