@@ -21,6 +21,7 @@ reprisebus = { path = "../../reprisebus" }
 reprise-printers-helper = { path = "../printers-helper" }
 libc.workspace = true
 inotify.workspace = true
+futures-util.workspace = true
 # cups-pk-helper on the system bus, for accounts outside CUPS's admin group.
 zbus.workspace = true
 serde.workspace = true

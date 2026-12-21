@@ -47,6 +47,8 @@ pub enum Cmd {
     Changed,
     /// cupsd raised an event.
     Signal(notifier::Signal),
+    /// The services the system bus can start changed: cups-pk-helper may have come or gone.
+    Services,
     /// Whether a window is up, so the queue moves while it is watched.
     Watching(bool),
     Pause(String),
@@ -190,10 +192,15 @@ struct State {
 }
 
 fn run(rx: Receiver<Cmd>, tx: Sender<Cmd>, poster: Poster) {
-    let lp = tx.clone();
-    let listening = notifier::listen(move |s| {
-        let _ = tx.send(Cmd::Signal(s));
-    });
+    let (lp, bus) = (tx.clone(), tx.clone());
+    let listening = notifier::listen(
+        move |s| {
+            let _ = tx.send(Cmd::Signal(s));
+        },
+        move || {
+            let _ = bus.send(Cmd::Services);
+        },
+    );
     lpwatch::watch(cups::lpoptions_folders(), move || {
         let _ = lp.send(Cmd::Changed);
     });
@@ -285,6 +292,7 @@ fn title(cmd: &Cmd) -> String {
         Cmd::Refresh
         | Cmd::Changed
         | Cmd::Signal(_)
+        | Cmd::Services
         | Cmd::Watching(_)
         | Cmd::Options(_)
         | Cmd::Devices { .. }
@@ -523,6 +531,10 @@ impl State {
         let c = &self.client;
         let result = match &cmd {
             Cmd::Refresh | Cmd::Changed | Cmd::Signal(_) => return true,
+            Cmd::Services => {
+                self.post_prompts();
+                return false;
+            }
             Cmd::Watching(on) => {
                 let was = self.watching;
                 self.watching = *on;
@@ -1382,7 +1394,7 @@ mod tests {
 
         let reads = cupsd.requests().len();
         st.client.helper = Arc::new(Fake::installed());
-        st.post_prompts();
+        assert!(!st.handle(Cmd::Services), "no read");
         let helper = cups::Prompts {
             any: true,
             set_default: true,
