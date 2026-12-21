@@ -475,8 +475,8 @@ impl GlassCtx {
     }
 
     /// Draw what changed in `output`'s backdrop, blur what that changed, and have the frame begun
-    /// for it draw its glass from the picture. With `wanted` false every backdrop and the streaks are
-    /// dropped.
+    /// for it draw its glass from the picture. With `wanted` false every backdrop is dropped, and the
+    /// streaks once no glass is left on the scene.
     pub fn update_backdrop(
         &self,
         renderer: &mut GlesRenderer,
@@ -485,17 +485,21 @@ impl GlassCtx {
         clear: Color32F,
         wanted: bool,
     ) {
+        self.nodes
+            .borrow_mut()
+            .retain(|n| n.glass.strong_count() > 0 && scene.is_alive(n.node));
         if !wanted {
             self.backdrops.borrow_mut().clear();
             self.beneath.borrow_mut().clear();
-            if let Some(fx) = self.fx.made() {
+            // A window animating across an interface switch still draws glass: without its streaks
+            // each of its frames would start making them again.
+            if self.nodes.borrow().is_empty()
+                && let Some(fx) = self.fx.made()
+            {
                 fx.forget_streaks();
             }
             return;
         }
-        self.nodes
-            .borrow_mut()
-            .retain(|n| n.glass.strong_count() > 0 && scene.is_alive(n.node));
         let (Some(area), Some(mode)) = (reprisescene::output_rect(output), output.current_mode())
         else {
             return;
