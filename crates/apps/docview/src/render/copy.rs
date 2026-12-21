@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use std::ops::Range;
 
 use hayro::hayro_interpret::hayro_syntax::Pdf;
-use hayro::hayro_interpret::hayro_syntax::object::dict::keys::{ANNOTS, AP, F};
+use hayro::hayro_interpret::hayro_syntax::object::dict::keys::{ANNOTS, AP, F, OCPROPERTIES};
 use hayro::hayro_interpret::hayro_syntax::object::{Array, Dict};
 use hayro::hayro_interpret::hayro_syntax::page::Page;
 use hayro_write::pdf_writer::{self, Chunk, Ref};
@@ -27,7 +27,7 @@ pub fn copy(pdf: &Pdf, pages: Range<u32>, count: usize, first: u32) -> Result<Co
     if pages.len() > count {
         return Err(format!("{} pages asked of {count}", pages.len()));
     }
-    if pdf.xref().has_optional_content_groups() {
+    if layered(pdf) {
         return Ok(Copied {
             forms: vec![None; pages.len()],
             ..Copied::default()
@@ -48,6 +48,9 @@ pub fn copy(pdf: &Pdf, pages: Range<u32>, count: usize, first: u32) -> Result<Co
         &queries,
     )
     .map_err(|e| format!("{e:?}"))?;
+    if out.chunk.len() as u64 > MAX_COPY {
+        return Err("the copied objects pass the cap".into());
+    }
     let first = i32::try_from(first).map_err(|_| "the first id is past i32")?;
     let past = i32::try_from(out.chunk.refs().len())
         .ok()
@@ -64,9 +67,6 @@ pub fn copy(pdf: &Pdf, pages: Range<u32>, count: usize, first: u32) -> Result<Co
     });
     if dangling || !chunk.refs().map(Ref::get).eq(first..past) {
         return Err("the copied objects do not number in order".into());
-    }
-    if chunk.len() as u64 > MAX_COPY {
-        return Err("the copied objects pass the cap".into());
     }
     let offsets = offsets(&chunk, first as usize).ok_or("no offsets for the copied objects")?;
     let roots: HashMap<u32, _> = copied.into_iter().zip(out.root_refs).collect();
@@ -85,6 +85,15 @@ pub fn copy(pdf: &Pdf, pages: Range<u32>, count: usize, first: u32) -> Result<Co
         offsets,
         forms,
     })
+}
+
+/// Whether `pdf`'s catalog has optional content. The catalog is read here because hayro's own
+/// flag is set only when the file has a trailer, and a repaired file without one still draws
+/// with its layers.
+fn layered(pdf: &Pdf) -> bool {
+    let xref = pdf.xref();
+    xref.has_optional_content_groups()
+        || (xref.get::<Dict<'_>>(xref.root_id())).is_some_and(|c| c.contains_key(OCPROPERTIES))
 }
 
 /// Whether `page` has an annotation with an appearance that is not hidden.
@@ -156,5 +165,10 @@ mod tests {
             },
             "no object copied, both pages left to draw"
         );
+        let repaired = Pdf::new(crate::fixture::untrailed(&crate::fixture::layered(&sizes)));
+        let repaired = repaired.unwrap();
+        assert!(!repaired.xref().has_optional_content_groups());
+        let forms = copy(&repaired, 0..2, 2, 5).unwrap().forms;
+        assert_eq!(forms, vec![None, None], "a repaired file keeps its layers");
     }
 }

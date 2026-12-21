@@ -104,6 +104,13 @@ pub fn layered(sizes: &[(u32, u32)]) -> Vec<u8> {
     file(&o, 1, "")
 }
 
+/// `pdf` cut before its cross-reference table, so a reader rebuilds it and finds the catalog by
+/// its type.
+pub fn untrailed(pdf: &[u8]) -> Vec<u8> {
+    let at = pdf.windows(5).position(|w| w == b"xref\n").unwrap();
+    pdf[..at].to_vec()
+}
+
 /// One letter page that draws `content`, its font /F1 Helvetica.
 pub fn drawing(content: &str) -> Vec<u8> {
     let mut o = document(&[(612, 792)], "");
