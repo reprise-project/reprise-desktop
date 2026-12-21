@@ -103,11 +103,7 @@ impl Viewer {
                     let item = MenuItem::item(&tr!("command-menu-bar")).checked(self.menu_kept);
                     (item, Some((title::LAYOUT, r)))
                 }
-                Some((t, r)) => {
-                    let item = self.bar.menus[t][r].clone();
-                    let live = matches!(item, MenuItem::Entry { enabled: true, .. });
-                    (item, live.then_some((t, r)))
-                }
+                Some((t, r)) => self.bar.row(t, r),
                 None => (MenuItem::Separator, None),
             })
             .collect()
@@ -119,11 +115,7 @@ impl Viewer {
         let mut exit = Vec::new();
         let parts: Vec<_> = (self.commands.bar.folded(l))
             .map(|i| match COMMANDS[i].1 {
-                Some((t, r)) => {
-                    let item = self.bar.menus[t][r].clone();
-                    let live = matches!(item, MenuItem::Entry { enabled: true, .. });
-                    Fold::Row((item, live.then_some((t, r))))
-                }
+                Some((t, r)) => Fold::Row(self.bar.row(t, r)),
                 None => {
                     let mut menu = self.command_rows(i as u32);
                     let exit_at = COMMANDS[i].2.iter().position(|at| *at == FILE_EXIT);

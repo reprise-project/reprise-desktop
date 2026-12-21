@@ -216,15 +216,17 @@ pub(super) fn draw_column(
     if !live {
         draw_disabled_label_tall(c, text, p, label, room, &col.label, Align::Center, px, None);
     } else if col.key.is_none() {
-        draw_label(
+        let (ink, align) = (cs.button_text, Align::Center);
+        text.draw_marked_tall(
             c,
-            text,
-            p,
             label,
-            &col.label,
-            cs.button_text,
-            Align::Center,
+            room,
+            &p.label(&col.label),
+            false,
+            ink,
+            align,
             px,
+            p.s,
         );
     } else {
         // A program's name is plain text: an `&` in it is no access key.

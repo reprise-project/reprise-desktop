@@ -704,6 +704,21 @@ fn chosen(title: usize, path: Vec<usize>) -> Action {
 }
 
 impl Bar {
+    /// Row `r` of menu `t`, copied for a menu that offers the bar's rows elsewhere (a toolbar's
+    /// », a command bar's drop), with `(t, r)` to run while it is a live entry.
+    pub fn row(
+        &self,
+        t: usize,
+        r: usize,
+    ) -> (crate::controls::menu::MenuItem, Option<(usize, usize)>) {
+        let item = self.menus[t][r].clone();
+        let live = matches!(
+            item,
+            crate::controls::menu::MenuItem::Entry { enabled: true, .. }
+        );
+        (item, live.then_some((t, r)))
+    }
+
     pub fn new<S: AsRef<str>>(entries: Vec<(S, Vec<crate::controls::menu::MenuItem>)>) -> Bar {
         Bar::with_trees(
             entries

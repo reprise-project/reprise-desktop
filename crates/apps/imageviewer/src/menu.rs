@@ -226,11 +226,7 @@ impl Viewer {
         ];
         rows.into_iter()
             .map(|at| match at {
-                Some((t, r)) => {
-                    let item = self.bar.menus[t][r].clone();
-                    let live = matches!(item, MenuItem::Entry { enabled: true, .. });
-                    (item, live.then_some((t, r)))
-                }
+                Some((t, r)) => self.bar.row(t, r),
                 None => (MenuItem::Separator, None),
             })
             .collect()

@@ -2839,7 +2839,7 @@ fn a_dark_speaker_glyph_reads_on_every_blue_twin() {
 }
 
 #[test]
-fn accented_capitals_keep_their_ink_in_names_and_the_track() {
+fn accented_capitals_keep_their_ink_in_names_the_master_label_and_the_track() {
     let mut a = app("firefox", 16);
     a.label = "Ünnepi Őr".into();
     let mut b = app("mpv", 8);
@@ -2851,7 +2851,9 @@ fn accented_capitals_keep_their_ink_in_names_and_the_track() {
     };
     let mut m = with_track(&[a, b], np);
     m.outputs = vec!["Ünnepi Őr".into()];
-    let vp = VolumePopup::new(&m);
+    let mut vp = VolumePopup::new(&m);
+    let master = vp.columns.iter_mut().find(|c| c.key.is_none());
+    master.expect("the master column").label = "&Őszi".into();
     let looks = [Interface::Classic, Interface::Blue, Interface::Glass].map(|i| (i, theme_for(i)));
     let got = crate::pins::keeps_tall_ink(&looks, |base, s| {
         let text = TextRenderer::load(&base.fonts);
