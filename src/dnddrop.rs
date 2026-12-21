@@ -75,6 +75,7 @@ impl Answer {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Spot {
     Place,
+    /// A zip or a launcher icon: copies of files only.
     Zip,
     Trash,
     Quick,
@@ -84,7 +85,7 @@ impl Spot {
     pub fn of(target: &DropTarget) -> Spot {
         match target {
             DropTarget::Desktop(_) | DropTarget::Folder(_) => Spot::Place,
-            DropTarget::Zip(_) => Spot::Zip,
+            DropTarget::Zip(_) | DropTarget::Launch(_) => Spot::Zip,
             DropTarget::Trash => Spot::Trash,
             DropTarget::Quick(_) | DropTarget::Pin { .. } => Spot::Quick,
         }
@@ -104,8 +105,8 @@ fn allows(allowed: WlDndAction, action: DndAction) -> bool {
 /// with the drop menu (a shortcut drag with Create Shortcuts Here as default);
 /// with no modifier the natural op decides at the drop. A link becomes a link
 /// file, a copy. The Recycle Bin only moves (Ctrl or Alt refuses), Quick
-/// Launch only copies (Shift refuses); neither takes a link. A zip takes a
-/// copy of files whatever is held, and no link. The Recycle Bin refuses its
+/// Launch only copies (Shift refuses); neither takes a link. A zip or a
+/// launcher takes a copy of files whatever is held, and no link. The Recycle Bin refuses its
 /// own items (`dropdata::BIN_FILES`), which are in it already.
 pub fn answer(
     mime: &str,
@@ -600,7 +601,8 @@ impl State {
             DropTarget::Quick(_)
             | DropTarget::Pin { .. }
             | DropTarget::Trash
-            | DropTarget::Zip(_) => None,
+            | DropTarget::Zip(_)
+            | DropTarget::Launch(_) => None,
         };
         let wait = if staged {
             dropdata::STAGED_WAIT
