@@ -653,12 +653,14 @@ pub(crate) const EDIT_BOX_PAD: i32 = 12;
 /// centred in a white box with a 1 px border, never narrower than 30 px.
 pub fn edit_layout(theme: &Theme, text: &TextRenderer, edit: &TextEdit, cell: Cell) -> EditLayout {
     let s = theme.scale.max(1);
-    edit_layout_at(s, theme.fonts.size_px, theme.text, text, edit, cell)
+    edit_layout_at(s, 1, theme.fonts.size_px, theme.text, text, edit, cell)
 }
 
-/// [`edit_layout`] at scale `s` with `font` px text at text units `u`.
+/// [`edit_layout`] at scale `s`, for a canvas at scale `dev`, with `font` px text at text units
+/// `u`.
 pub fn edit_layout_at(
     s: i32,
+    dev: i32,
     font: u32,
     u: TextUnits,
     text: &TextRenderer,
@@ -675,11 +677,17 @@ pub fn edit_layout_at(
         .collect();
     let widest = widths.iter().copied().max().unwrap_or(0);
     let rect_x = (size + 2 * s - widest) / 2 - 2 * s;
+    // The box reaches up past the first line's top until an accented capital's mark stays
+    // inside the border.
+    let pen = Rect::new(0, 0, 0, line_h(font, s, u));
+    let dev = dev.max(1);
+    let above = text.tall_ink_above(pen, edit.text(), false, font, dev);
+    let rise = ((above + dev - 1) / dev - s).max(0);
     let rect = Rect::new(
         rect_x - 3 * s,
-        (cell.label_top() - 1) * s,
+        (cell.label_top() - 1) * s - rise,
         (widest + EDIT_BOX_PAD * s).max(30 * s),
-        ranges.len() as i32 * step + 4 * s,
+        ranges.len() as i32 * step + 4 * s + rise,
     );
     let space = text.measure(" ", false, font);
     let rtl = crate::text::has_rtl(edit.text()).then(|| crate::text::rtl_paragraph(edit.text()));
@@ -691,7 +699,7 @@ pub fn edit_layout_at(
             start: r.start,
             text: edit.text()[r].to_string(),
             x: rect.x + s + (rect.width - 2 * s - run) / 2,
-            y: rect.y + 2 * s + i as i32 * step,
+            y: rect.y + rise + 2 * s + i as i32 * step,
             width: widths[i],
             run,
             rtl,
@@ -761,7 +769,7 @@ pub(crate) fn draw_edit(
     text: &TextRenderer,
     own: &TextEdit,
     caret_state: Caret,
-    place: impl Fn(&TextEdit) -> EditLayout,
+    place: impl Fn(&TextEdit, i32) -> EditLayout,
 ) {
     let s = theme.scale.max(1);
     let cs = &theme.colors;
@@ -778,7 +786,7 @@ pub(crate) fn draw_edit(
     let edit = &*edit;
     let white = cs.window;
     let black = cs.window_text;
-    let lay = place(edit);
+    let lay = place(edit, c.scale());
     let r = lay.rect;
     c.fill_rect(r, white);
     c.ring_t(r, black, black, s);
@@ -798,12 +806,13 @@ pub(crate) fn draw_edit(
             false => line_h.max(lay.step),
         };
         let line_r = Rect::new(r.x + s, ly, r.width - 2 * s, h);
+        // The line above has drawn its ink already, so only the first line's ink and highlight
+        // may reach up past its own rows, to the border.
+        let top = if i == 0 { r.y + s } else { ly };
+        let ink_r = Rect::new(line_r.x, top, line_r.width, line_r.bottom() - top);
         let (a, b) = (sel.start.max(l.start), sel.end.min(end + 1));
         let ga = a.min(end);
         let glyphs = ga - l.start..b.min(end).max(ga) - l.start;
-        // The line above has drawn its ink already, so only the first line's highlight may
-        // reach up past its own rows.
-        let top = if i == 0 { r.y + s } else { ly };
         let room = Rect::new(r.x + s, top, r.width - 2 * s, r.bottom() - s - top);
         let lt = l.laid(text);
         let boxes = |part: Range<usize>| match part.is_empty() {
@@ -812,7 +821,8 @@ pub(crate) fn draw_edit(
         };
         let hl = |(part, x0, x1): (Range<usize>, i32, i32), h: i32| {
             let hl = Rect::new(l.x + x0, ly, x1 - x0, h);
-            lt.highlight(hl, &l.text, part, l.x, line_r, false, font, dev)
+            let base = lt.baseline(line_r, false, font);
+            lt.highlight_on(hl, &l.text, part, l.x, base, ink_r, false, font, dev)
                 .clear_of_ink(room)
         };
         let line_boxes = boxes(glyphs.clone());
@@ -848,19 +858,19 @@ pub(crate) fn draw_edit(
             let hl = highlight_by(&line_hls, bar);
             (bar, CaretBar::ground_at(c, bar, x, hl, r.inset(s)))
         });
-        lt.draw_in(c, pen, line_r, line_r, &l.text, false, black, font);
+        lt.draw_in(c, pen, ink_r, ink_r, &l.text, false, black, font);
         for hl in &line_hls {
             lt.draw_in(
                 c,
                 pen,
-                line_r,
+                ink_r,
                 hl.rect,
                 &l.text,
                 false,
                 cs.hilight_text,
                 font,
             );
-            lt.draw_overhang(c, hl, line_r, cs.hilight_text);
+            lt.draw_overhang(c, hl, ink_r, cs.hilight_text);
         }
         if let Some(run) = &run {
             let (a, b) = (run.start.max(l.start), run.end.min(end));
@@ -1083,8 +1093,9 @@ fn draw_cell_with(
     let line_h = line_h(font, s, theme.text);
 
     if let Some((own, caret_state)) = rename {
-        draw_edit(c, theme, text, own, caret_state, |edit| {
-            let mut lay = edit_layout(theme, text, edit, cell);
+        draw_edit(c, theme, text, own, caret_state, |edit, dev| {
+            let (px, u) = (theme.fonts.size_px, theme.text);
+            let mut lay = edit_layout_at(s, dev, px, u, text, edit, cell);
             lay.moved(x0 + shift.0, y0 + shift.1);
             lay
         });

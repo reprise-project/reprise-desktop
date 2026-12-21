@@ -1076,6 +1076,15 @@ impl<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>, G: AsRef<[Group]>> ListV
         Rect::new(tx - EDIT_BACK, y, w + EDIT_PAD_L + EDIT_PAD_R, lay.row_h())
     }
 
+    /// [`ListView::edit_rect`] grown as [`rename_box`] grows it: the box a press lands in.
+    pub fn edit_box(&self, lay: &Layout, row: usize, text: &TextRenderer, px: u32) -> Rect {
+        let r = self.edit_rect(lay, row, text, px);
+        match &self.edit {
+            Some((i, ed)) if *i == row => rename_box(text, ed.text(), r, px, 1, 1).0,
+            _ => r,
+        }
+    }
+
     /// The byte of the rename text under `(x, y)` while `row`'s box is open and holds the point.
     pub fn edit_index_at(
         &self,
@@ -1086,7 +1095,7 @@ impl<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>, G: AsRef<[Group]>> ListV
         px: u32,
     ) -> Option<usize> {
         let (_, ed) = self.edit.as_ref().filter(|(i, _)| *i == row)?;
-        let r = self.edit_rect(lay, row, text, px);
+        let r = self.edit_box(lay, row, text, px);
         r.contains(x, y)
             .then(|| crate::textedit::index_at(text, ed.text(), x - r.x - EDIT_PAD_L, px))
     }
@@ -1963,8 +1972,35 @@ pub(crate) fn draw_group_header(
     }
 }
 
-/// The in-place rename box in the already-scaled `b`: white with a 1 px `window_frame` border, text
-/// `EDIT_PAD_L` in and `EDIT_INSET` down, scrolled so the caret shows, drawn as `caret` says.
+/// The rename box over `b` (at scale `s`, on a canvas at scale `dev`) for `name`, and its text
+/// area `EDIT_PAD_L` in and `EDIT_INSET` down: both grow evenly, the baseline kept, until an
+/// accented capital's mark ([`TextRenderer::tall_ink_above`]) stays inside the border.
+pub fn rename_box(
+    text: &TextRenderer,
+    name: &str,
+    b: Rect,
+    px: u32,
+    s: i32,
+    dev: i32,
+) -> (Rect, Rect) {
+    let inner = Rect::new(
+        b.x + EDIT_PAD_L * s,
+        b.y + EDIT_INSET * s,
+        (b.width - (EDIT_PAD_L + EDIT_INSET) * s).max(0),
+        b.height - 2 * EDIT_INSET * s,
+    );
+    let dev = dev.max(1);
+    let above = text.tall_ink_above(inner, name, false, px, dev);
+    let inset = (EDIT_INSET - 1) * s * dev;
+    let grow = |r: Rect, rows: i32| {
+        let g = (rows.max(0) + dev - 1) / dev;
+        Rect::new(r.x, r.y - g, r.width, r.height + 2 * g)
+    };
+    (grow(b, above - inset), grow(inner, above))
+}
+
+/// The in-place rename box in the already-scaled `b`, grown as [`rename_box`] grows it: white
+/// with a 1 px `window_frame` border, its text scrolled so the caret shows, drawn as `caret` says.
 /// `shellview` uses it for every mode but Icons, the menus for a row renamed in place.
 pub(crate) fn draw_rename_box(
     c: &mut Canvas,
@@ -1976,14 +2012,9 @@ pub(crate) fn draw_rename_box(
     caret: Caret,
 ) {
     let Paint { cs, s, .. } = *p;
+    let (b, inner) = rename_box(text, ed.text(), b, px, s, c.scale());
     c.fill_rect(b, cs.window);
     c.ring_t(b, cs.window_frame, cs.window_frame, s);
-    let inner = Rect::new(
-        b.x + EDIT_PAD_L * s,
-        b.y + EDIT_INSET * s,
-        (b.width - (EDIT_PAD_L + EDIT_INSET) * s).max(0),
-        b.height - 2 * EDIT_INSET * s,
-    );
     let first = edit_first_visible(text, ed, inner.width, px, 0);
     draw_edit_text(c, text, ed, inner, px, p, caret, first);
     // The field is the whole box: a press on its frame is a press in the field.
@@ -2300,7 +2331,7 @@ impl<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>, G: AsRef<[Group]>> ListV
             if let (Some((text, px)), Some((k, ed))) = (edit_text, &self.edit)
                 && *k == i
             {
-                let r = self.edit_rect(lay, i, text, px);
+                let r = self.edit_box(lay, i, text, px);
                 focus = crate::classic::widgets::access_edit(
                     ed, 0, false, r, true, text, px, tree, oid, "rename",
                 );

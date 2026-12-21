@@ -599,7 +599,7 @@ impl Folder {
             let r = self
                 .list
                 .view
-                .edit_rect(&lay, *i, &ctx.text, ctx.theme.fonts.size_px);
+                .edit_box(&lay, *i, &ctx.text, ctx.theme.fonts.size_px);
             if r.contains(x, y) {
                 return match button {
                     BTN_MIDDLE => redraw(self.list.rename_middle_press(x, y, list_r, ctx)),

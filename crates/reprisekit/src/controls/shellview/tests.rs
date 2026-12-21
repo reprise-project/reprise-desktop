@@ -1435,6 +1435,7 @@ fn a_press_in_the_rename_box_finds_the_byte_under_it_in_every_mode() {
                 let cell = lay.cells[1];
                 let el = iconview::edit_layout_at(
                     1,
+                    1,
                     px,
                     lay.controls.text,
                     &text,
@@ -3676,10 +3677,11 @@ fn a_reader_hears_each_group_by_its_title() {
 }
 
 #[test]
-fn accented_capitals_keep_their_ink_in_every_mode_s_labels() {
+fn a_rename_box_and_the_labels_keep_accents_over_capitals_in_every_mode() {
     use crate::interface::Interface;
     let looks = [Interface::Classic, Interface::Blue, Interface::Glass]
         .map(|i| (i, crate::interfaces::theme_for(i)));
+    let mut got = Vec::new();
     for mode in [
         Mode::Details,
         Mode::Icons,
@@ -3687,20 +3689,68 @@ fn accented_capitals_keep_their_ink_in_every_mode_s_labels() {
         Mode::Thumbnails,
         Mode::List,
     ] {
-        let mut sv = ShellView {
-            mode,
-            entries: ["Ünnepi Őr", "Őszi Ária", "Éva"].map(entry).into(),
-            ..Default::default()
-        };
-        sv.selection.set_only(Some(1));
-        crate::pins::keeps_tall_ink(&looks, |theme, s| {
-            let text = TextRenderer::load(&theme.fonts);
-            let r = Rect::new(0, 0, theme.text.len(500), theme.text.len(200));
-            let lay = layout(&sv, r, &theme.controls());
-            let mut c = Canvas::new((r.width * s) as u32, (r.height * s) as u32);
-            let px = theme.fonts.size_px * s as u32;
-            draw(&mut c, &text, &theme.scaled(s).paint(), &sv, &lay, None, px);
-            c
-        });
+        for selected in [true, false] {
+            let mut sv = ShellView {
+                mode,
+                entries: ["Ünnepi Őr", "Őszi Ária", "Éva"].map(entry).into(),
+                ..Default::default()
+            };
+            sv.selection.set_only(Some(1));
+            sv.edit = Some((1, TextEdit::new("Őszi Ária", selected)));
+            let drawn = |theme: &Theme, s: i32| {
+                let text = TextRenderer::load(&theme.fonts);
+                let r = Rect::new(0, 0, theme.text.len(400), theme.text.len(170));
+                let lay = layout(&sv, r, &theme.controls());
+                let mut c = Canvas::new((r.width * s) as u32, (r.height * s) as u32);
+                let px = theme.fonts.size_px * s as u32;
+                draw(&mut c, &text, &theme.scaled(s).paint(), &sv, &lay, None, px);
+                c
+            };
+            let name = format!("{mode:?} {}", if selected { "selected" } else { "caret" });
+            for (look, h) in crate::pins::keeps_tall_ink(&looks, drawn) {
+                got.push((format!("{name} {look} 100%"), h));
+            }
+            let big = crate::interfaces::theme_for(Interface::Classic).with_text_size(125);
+            for s in [1, 2] {
+                got.push((
+                    format!("{name} Classic {s} 125%"),
+                    crate::pins::fnv(&drawn(&big, s)),
+                ));
+            }
+        }
     }
+    crate::pins::check("controls/shellview_rename_accents", &got);
+}
+
+#[test]
+fn a_grid_rename_box_keeps_the_name_on_its_label_at_grown_text() {
+    let mut risen = false;
+    // Stacked marks in DejaVu Sans reach past the line at 200%; the font's own accents do not.
+    let name = "A\u{30a}\u{301}\u{302} Ấp";
+    for size in [125, 150, 200] {
+        let classic = crate::interfaces::theme_for(crate::interface::Interface::Classic);
+        let mut theme = classic.with_text_size(size);
+        theme.fonts.family = vec!["DejaVu Sans".into()];
+        let text = TextRenderer::load(&theme.fonts);
+        let px = theme.fonts.size_px;
+        for mode in [Mode::Tiles, Mode::Thumbnails] {
+            let sv = ShellView {
+                mode,
+                entries: ["Ünnepi Őr", name].map(entry).into(),
+                edit: Some((1, TextEdit::new(name, true))),
+                ..Default::default()
+            };
+            let lay = layout(&sv, Rect::new(0, 0, 600, 400), &theme.controls());
+            let ed = &sv.edit.as_ref().unwrap().1;
+            let el = super::rename::grid_box(&sv, &lay, 1, ed, &text, px).unwrap();
+            let label = label_rect(&sv, &lay, 1, &text, px);
+            let at = format!("{mode:?} at {size}%");
+            assert_eq!(
+                el.lines[0].y, label.y,
+                "{at}: the name stays where its label was"
+            );
+            risen |= el.rect.y < label.y - 2;
+        }
+    }
+    assert!(risen, "a box reaches up past an accent at some size");
 }
