@@ -670,17 +670,29 @@ impl State {
         (tw.width > 0 && tw.height > 0).then_some(tw)
     }
 
-    /// The output whose box holds the largest share of `r`; None when `r` lies on none.
+    /// The output whose box holds the largest share of `r`, a copy never; None when `r` lies on
+    /// none.
     fn output_most_over(&self, r: Rect) -> Option<Output> {
         let share = |o: &Output| {
             let i = r.intersect(&self.layout_box(Some(o)));
             i64::from(i.width) * i64::from(i.height)
         };
         (self.scene.outputs().iter())
+            .filter(|o| reprisescene::copied(o).is_none())
             .map(|o| (share(o), o))
             .filter(|&(a, _)| a > 0)
             .max_by_key(|&(a, _)| a)
             .map(|(_, o)| o.clone())
+    }
+
+    /// The output a frame `r` is on: the one under its centre, else the one most over it, else
+    /// [`State::output_at`]'s fallback.
+    pub(crate) fn output_for_frame(&self, r: Rect) -> Option<Output> {
+        let (cx, cy) = (f64::from(r.x + r.width / 2), f64::from(r.y + r.height / 2));
+        match self.output_exactly_at(cx, cy) {
+            Some(_) => self.output_at(cx, cy),
+            None => self.output_most_over(r).or_else(|| self.output_at(cx, cy)),
+        }
     }
 
     /// A window let go with its top above the usable area of the output under the pointer comes
@@ -939,8 +951,8 @@ impl State {
             win.frame_rect()
         };
         let grouped = win.snapped.is_some() || self.wm.snap.group_of(w).is_some();
-        let (cx, cy) = (r.x + r.width / 2, r.y + r.height / 2);
-        let Some(out) = self.output_at(f64::from(cx), f64::from(cy)) else {
+        let cy = r.y + r.height / 2;
+        let Some(out) = self.output_for_frame(r) else {
             return;
         };
         let work = self.usable_area(Some(&out));
