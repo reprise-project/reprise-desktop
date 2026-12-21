@@ -2097,6 +2097,32 @@ fn restacking_overlapping_nodes_damages_them() {
 }
 
 #[test]
+fn a_node_appearing_raised_or_hidden_damages_its_own_place_alone() {
+    let mut s = TestScene::new();
+    let root = s.root();
+    let menu = s.rect_create(root, (10, 20), HALF);
+    s.set_position(menu, 70, 10);
+    let _wallpaper = s.rect_create(root, (100, 100), RED);
+    for x in [0, 25] {
+        let window = s.rect_create(root, (30, 30), HALF);
+        s.set_position(window, x, 0);
+    }
+    let mut t = Tracker::new(100, 100, 1.0);
+    t.frame(&s);
+    for show in [true, false] {
+        if show {
+            s.raise_to_top(menu);
+        }
+        s.set_enabled(menu, show);
+        let d = t.frame(&s);
+        assert!(
+            covers_exactly(&d, &[prect(70, 10, 10, 20)]),
+            "{show}: {d:?}"
+        );
+    }
+}
+
+#[test]
 fn hoisting_a_node_and_ending_it_damage_the_node() {
     let mut s = TestScene::new();
     let root = s.root();
