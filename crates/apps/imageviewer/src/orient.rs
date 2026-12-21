@@ -5,8 +5,8 @@
 //! Exif gets a new segment after its JFIF header. Later Exif segments and an XMP
 //! `tiff:Orientation` are set to match. The file is left as it is when its first Exif segment
 //! does not parse or has no room for the entry, or when its last Exif segment, which decoders
-//! read, does not parse, states another facing or has no Orientation entry. A JPEG copy coded
-//! again upright carries the first Exif segment, set to upright ([`upright_exif`]).
+//! read, does not parse, states another facing or has no Orientation entry. A copy coded again
+//! upright carries its source's Exif, set to upright ([`upright_exif`]).
 
 use reprisekit::controls::imageview::source_of;
 
@@ -206,6 +206,112 @@ impl Tiff<'_> {
 
     fn entry(&self, i: usize) -> usize {
         self.ifd + 2 + 12 * i
+    }
+
+    /// The offset and entry count of the IFD the entry tagged `tag` in the IFD at `ifd` points to.
+    fn sub_ifd(&self, ifd: usize, count: usize, tag: u16) -> Option<(usize, usize)> {
+        let at = self.find(ifd, count, tag)?;
+        let ok = matches!(self.u16_at(at + 2), Some(4 | 13)) && self.u32_at(at + 4) == Some(1);
+        let sub = usize::try_from(self.u32_at(at + 8).filter(|_| ok)?).ok()?;
+        Some((sub, self.count_at(sub)?))
+    }
+
+    /// The bytes the IFD at `ifd` of `count` entries and each value it holds outside itself take.
+    /// None when an entry's type is unknown.
+    fn spans(&self, ifd: usize, count: usize) -> Option<Vec<std::ops::Range<usize>>> {
+        let mut out = Vec::with_capacity(count + 1);
+        out.push(ifd..ifd + 2 + 12 * count + 4);
+        for at in (0..count).map(|i| ifd + 2 + 12 * i) {
+            let size: usize = match self.u16_at(at + 2)? {
+                1 | 2 | 6 | 7 => 1,
+                3 | 8 => 2,
+                4 | 9 | 11 | 13 => 4,
+                5 | 10 | 12 => 8,
+                _ => return None,
+            };
+            let len = size.checked_mul(usize::try_from(self.u32_at(at + 4)?).ok()?)?;
+            if len > 4 {
+                let from = usize::try_from(self.u32_at(at + 8)?).ok()?;
+                out.push(from..from.checked_add(len)?);
+            }
+        }
+        Some(out)
+    }
+
+    /// Where IFD1, its values and the JPEG thumbnail it links start, when nothing IFD0, the Exif,
+    /// GPS and interoperability IFDs hold lies after that. None with SubIFDs or a MakerNote,
+    /// whose data may lie anywhere.
+    fn thumbnail_at(&self) -> Option<usize> {
+        let ifd1 = usize::try_from(self.u32_at(self.entry(self.count))?).ok()?;
+        let count = self.count_at(ifd1).filter(|_| ifd1 != 0)?;
+        let exif = self.sub_ifd(self.ifd, self.count, 0x8769);
+        let elsewhere = self.find(self.ifd, self.count, 0x14a).is_some()
+            || exif.is_some_and(|(ifd, count)| self.find(ifd, count, 0x927c).is_some());
+        if elsewhere || self.find(ifd1, count, 0x111).is_some() {
+            return None;
+        }
+        let mut tail = self.spans(ifd1, count)?;
+        let value = |tag| {
+            let (kind, at) = self.single(self.find(ifd1, count, tag)?)?;
+            let v = match kind {
+                3 => self.u16_at(at).map(u32::from),
+                _ => self.u32_at(at),
+            };
+            usize::try_from(v?).ok()
+        };
+        if let (Some(from), Some(len)) = (value(0x201), value(0x202)) {
+            tail.push(from..from.saturating_add(len));
+        }
+        let start = tail.iter().map(|r| r.start).min()?;
+        let subs = [
+            exif,
+            self.sub_ifd(self.ifd, self.count, 0x8825),
+            exif.and_then(|(ifd, count)| self.sub_ifd(ifd, count, 0xa005)),
+        ];
+        let mut rest = self.spans(self.ifd, self.count)?;
+        for (ifd, count) in subs.into_iter().flatten() {
+            rest.extend(self.spans(ifd, count)?);
+        }
+        (start >= 8 && rest.iter().all(|r| r.end <= start)).then_some(start)
+    }
+
+    /// Writes `v` as a SHORT (3) or LONG at `at` in `out`, a copy of the TIFF; false when it does
+    /// not fit a SHORT.
+    fn put(&self, out: &mut [u8], at: usize, kind: u16, v: u32) -> bool {
+        let b = match (kind, self.big) {
+            (3, big) => match u16::try_from(v) {
+                Ok(v) if big => v.to_be_bytes().to_vec(),
+                Ok(v) => v.to_le_bytes().to_vec(),
+                Err(_) => return false,
+            },
+            (_, true) => v.to_be_bytes().to_vec(),
+            (_, false) => v.to_le_bytes().to_vec(),
+        };
+        out[at..at + b.len()].copy_from_slice(&b);
+        true
+    }
+
+    /// Takes the entries whose tag `gone` picks out of the IFD at `ifd` of `count` entries in
+    /// `out`, a copy of the TIFF: later entries and the next-IFD offset move up, and the bytes
+    /// freed at the end are zeroed. Every offset into the TIFF stays valid.
+    fn drop_entries(&self, out: &mut [u8], ifd: usize, count: usize, gone: impl Fn(u16) -> bool) {
+        let mut n = count;
+        for i in (0..count).rev() {
+            let at = ifd + 2 + 12 * i;
+            if self.u16_at(at).is_some_and(&gone) {
+                let end = ifd + 2 + 12 * n + 4;
+                out.copy_within(at + 12..end, at);
+                out[end - 12..end].fill(0);
+                n -= 1;
+            }
+        }
+        let n = n as u16;
+        let b = if self.big {
+            n.to_be_bytes()
+        } else {
+            n.to_le_bytes()
+        };
+        out[ifd..ifd + 2].copy_from_slice(&b);
     }
 
     /// IFD0's Orientation value's offset: Ok(None) when it has no Orientation entry, Err for one
@@ -449,47 +555,78 @@ fn after_jfif(segs: &[Segment], scan: usize) -> usize {
     (segs.iter().find(|s| s.marker != 0xe0)).map_or(scan, |s| s.start)
 }
 
-/// `jpeg`'s first Exif segment for a copy of its picture coded again upright at `size`: IFD0's
-/// Orientation set to upright, the Exif IFD's pixel size to `size`, and IFD1, whose thumbnail
-/// shows the picture as it was, unlinked. None without one, or when IFD0 does not parse or its
-/// Orientation is not a single SHORT.
-pub fn upright_exif(jpeg: &[u8], (w, h): (u32, u32)) -> Option<Vec<u8>> {
+/// The facing Exif `tiff` states; None when its IFD0 does not parse or its Orientation is not a
+/// single SHORT.
+pub fn exif_facing(tiff: &[u8]) -> Option<Orient> {
+    facing(&Tiff::of(tiff)?).ok()
+}
+
+/// The TIFF of `jpeg`'s first Exif segment.
+pub fn jpeg_exif(jpeg: &[u8]) -> Option<&[u8]> {
     let (segs, _) = segments(jpeg)?;
-    let first =
-        (segs.iter()).find(|s| s.marker == 0xe1 && jpeg[s.body.clone()].starts_with(EXIF))?;
-    let t = Tiff::of(&jpeg[first.body.start + EXIF.len()..first.body.end])?;
-    let mut tiff = t.bytes.to_vec();
-    let mut put = |at: usize, kind: u16, v: u32| {
-        let b = match (kind, t.big) {
-            (3, true) => u16::try_from(v).ok()?.to_be_bytes().to_vec(),
-            (3, false) => u16::try_from(v).ok()?.to_le_bytes().to_vec(),
-            (_, true) => v.to_be_bytes().to_vec(),
-            (_, false) => v.to_le_bytes().to_vec(),
-        };
-        tiff[at..at + b.len()].copy_from_slice(&b);
-        Some(())
-    };
-    if let Some(at) = t.orientation().ok()? {
-        put(at, 3, 1);
+    (segs.iter().filter(|s| s.marker == 0xe1)).find_map(|s| jpeg[s.body.clone()].strip_prefix(EXIF))
+}
+
+/// IFD0 tags that state the coded picture's size.
+const IFD0_SIZE: [u16; 2] = [0x100, 0x101];
+/// Exif IFD tags that state the coded picture's size.
+const EXIF_SIZE: [u16; 2] = [0xa002, 0xa003];
+/// Exif IFD tags placed on the source's pixel grid: SubjectArea, SubjectLocation and the focal
+/// plane resolution with its unit. A turn or resize moves the grid, so a copy drops them.
+const ON_GRID: [u16; 5] = [0x9214, 0xa214, 0xa20e, 0xa20f, 0xa210];
+
+/// Exif `tiff` for a copy of its picture coded again upright at `size`: IFD0's Orientation set to
+/// upright (dropped when it is not a single SHORT), each pixel size set to `size` (a SHORT that
+/// cannot hold it made a LONG, one that is neither dropped), [`ON_GRID`] tags dropped, and IFD1,
+/// whose thumbnail shows the picture as it was, unlinked and cut off when it and its thumbnail
+/// are the TIFF's last bytes. None when IFD0 does not parse.
+pub fn upright_exif(tiff: &[u8], (w, h): (u32, u32)) -> Option<Vec<u8>> {
+    let t = Tiff::of(tiff)?;
+    let mut out = tiff.to_vec();
+    let exif = (t.sub_ifd(t.ifd, t.count, 0x8769)).filter(|&(ifd, _)| ifd != t.ifd);
+    let mut drops = vec![];
+    match t.orientation() {
+        Ok(Some(at)) => _ = t.put(&mut out, at, 3, 1),
+        Ok(None) => {}
+        Err(()) => drops.push((t.ifd, 0x112)),
     }
-    put(t.entry(t.count), 4, 0);
-    if let Some(at) = t.find(t.ifd, t.count, 0x8769)
-        && matches!(t.u16_at(at + 2), Some(4 | 13))
-        && t.u32_at(at + 4) == Some(1)
-        && let Some(ifd) = t.u32_at(at + 8).and_then(|o| usize::try_from(o).ok())
-        && let Some(count) = t.count_at(ifd)
+    let sizes = [(t.ifd, t.count, IFD0_SIZE)];
+    for (ifd, count, tags) in sizes
+        .into_iter()
+        .chain(exif.map(|(o, n)| (o, n, EXIF_SIZE)))
     {
-        for (tag, v) in [(0xa002, w), (0xa003, h)] {
-            if let Some((kind, at)) = t.find(ifd, count, tag).and_then(|at| t.single(at)) {
-                put(at, kind, v);
+        for (tag, v) in tags.into_iter().zip([w, h]) {
+            let Some(at) = t.find(ifd, count, tag) else {
+                continue;
+            };
+            match t.single(at) {
+                Some((kind, value)) if t.put(&mut out, value, kind, v) => {}
+                Some(_) => {
+                    t.put(&mut out, at + 2, 3, 4);
+                    t.put(&mut out, at + 8, 4, v);
+                }
+                None => drops.push((ifd, tag)),
             }
         }
     }
-    let mut seg = vec![0xff, 0xe1];
-    seg.extend_from_slice(&jpeg[first.body.start - 2..first.body.start]);
-    seg.extend_from_slice(EXIF);
-    seg.extend_from_slice(&tiff);
-    Some(seg)
+    if let Some((ifd, _)) = exif {
+        drops.extend(ON_GRID.map(|tag| (ifd, tag)));
+    }
+    let tail = t.thumbnail_at();
+    t.put(&mut out, t.entry(t.count), 4, 0);
+    for (ifd, count) in [(t.ifd, t.count)].into_iter().chain(exif) {
+        t.drop_entries(&mut out, ifd, count, |tag| drops.contains(&(ifd, tag)));
+    }
+    if let Some(at) = tail {
+        out.truncate(at);
+    }
+    Some(out)
+}
+
+/// An APP1 Exif segment holding `tiff`; None when it passes a segment's 64 KiB.
+pub fn exif_app1(tiff: &[u8]) -> Option<Vec<u8>> {
+    let len = u16::try_from(2 + EXIF.len() + tiff.len()).ok()?;
+    Some([&[0xff, 0xe1][..], &len.to_be_bytes(), EXIF, tiff].concat())
 }
 
 /// `jpeg` with the segment `seg` put in after its JFIF header.
@@ -508,12 +645,7 @@ fn exif_segment(v: u16) -> Vec<u8> {
     tiff.extend_from_slice(&v.to_be_bytes());
     tiff.extend_from_slice(&[0, 0]);
     tiff.extend_from_slice(&0u32.to_be_bytes());
-    let len = (2 + EXIF.len() + tiff.len()) as u16;
-    let mut seg = vec![0xff, 0xe1];
-    seg.extend_from_slice(&len.to_be_bytes());
-    seg.extend_from_slice(EXIF);
-    seg.extend_from_slice(&tiff);
-    seg
+    exif_app1(&tiff).expect("a short TIFF")
 }
 
 #[cfg(test)]
@@ -901,9 +1033,12 @@ mod tests {
         assert_eq!(tags, [0x112, 0x128, 0x131]);
     }
 
-    /// A TIFF whose IFD0 holds Orientation `v`, a pointer to an Exif IFD and a link to an IFD1;
-    /// the Exif IFD holds a date taken and a pixel size of 5 (a SHORT) by 3 (a LONG).
-    fn photo_tiff(big: bool, v: u16) -> Vec<u8> {
+    /// A photo's TIFF: IFD0 holds a width of 5 (a SHORT), a height of 3 (a LONG), the
+    /// Orientation entry `orientation` (its type and value) and a pointer to an Exif IFD, and
+    /// links an IFD1 with a 16-byte thumbnail. The Exif IFD holds a date taken, a subject area,
+    /// the same pixel size and a focal plane resolution. The date lies after the thumbnail when
+    /// `date_last`, else before IFD1 at 136.
+    fn photo_tiff(big: bool, (kind, v): (u16, u32), date_last: bool) -> Vec<u8> {
         let short = |n: u16| {
             if big {
                 n.to_be_bytes()
@@ -917,6 +1052,10 @@ mod tests {
             } else {
                 n.to_le_bytes()
             }
+        };
+        let inline = |a: u16, b: u16| {
+            let ([w, x], [y, z]) = (short(a), short(b));
+            [w, x, y, z]
         };
         let mut t = if big {
             b"MM\0*".to_vec()
@@ -934,40 +1073,81 @@ mod tests {
             }
             t.extend_from_slice(&long(next));
         };
-        let [a, b] = short(v);
+        let (ifd1, date) = if date_last { (136, 194) } else { (156, 136) };
+        let orientation = match kind {
+            3 => inline(v as u16, 0),
+            _ => long(v),
+        };
+        let ifd0 = [
+            (0x100, 3, 1, inline(5, 0)),
+            (0x101, 4, 1, long(3)),
+            (0x112, kind, 1, orientation),
+            (0x8769, 4, 1, long(62)),
+        ];
+        ifd(&mut t, &ifd0, ifd1);
+        let exif = [
+            (0x9003, 2, 20, long(date)),
+            (0x9214, 3, 2, inline(2, 1)),
+            (0xa002, 3, 1, inline(5, 0)),
+            (0xa003, 4, 1, long(3)),
+            (0xa20e, 5, 1, long(128)),
+        ];
+        ifd(&mut t, &exif, 0);
+        t.extend_from_slice(&[long(4000), long(1)].concat());
+        let taken = b"2024:07:15 20:05:00\0";
+        if !date_last {
+            t.extend_from_slice(taken);
+        }
+        let thumbnail = [(0x103, 3, 1, inline(6, 0)), (0x201, 4, 1, long(ifd1 + 42))];
         ifd(
             &mut t,
-            &[(0x112, 3, 1, [a, b, 0, 0]), (0x8769, 4, 1, long(38))],
-            100,
+            &[thumbnail[0], thumbnail[1], (0x202, 4, 1, long(16))],
+            0,
         );
-        let [a, b] = short(5);
-        let size = [
-            (0x9003, 2, 20, long(80)),
-            (0xa002, 3, 1, [a, b, 0, 0]),
-            (0xa003, 4, 1, long(3)),
-        ];
-        ifd(&mut t, &size, 0);
-        t.extend_from_slice(b"2024:07:15 20:05:00\0");
-        let [a, b] = short(6);
-        ifd(&mut t, &[(0x103, 3, 1, [a, b, 0, 0])], 0);
+        t.extend_from_slice(&[0xab; 16]);
+        if date_last {
+            t.extend_from_slice(taken);
+        }
         t
+    }
+
+    /// The IFD at `ifd`'s entries: each tag and its first value read as a SHORT or a LONG.
+    fn entries(t: &Tiff, ifd: usize) -> Vec<(u16, u32)> {
+        let count = t.count_at(ifd).unwrap();
+        (0..count)
+            .map(|i| ifd + 2 + 12 * i)
+            .map(|at| {
+                let v = match t.u16_at(at + 2) {
+                    Some(3) => t.u16_at(at + 8).map(u32::from),
+                    _ => t.u32_at(at + 8),
+                };
+                (t.u16_at(at).unwrap(), v.unwrap())
+            })
+            .collect()
     }
 
     #[test]
     fn a_copy_s_exif_is_upright_at_its_new_size_with_its_date_and_no_thumbnail() {
         for big in [false, true] {
-            let before = jpeg(Some(photo_tiff(big, 8)));
-            let app1 = segment_at(&before, app1_at(&before));
-            let seg = upright_exif(&before, (40, 30)).expect("an Exif segment");
-            assert_eq!(seg.len(), app1.len(), "{big}: no byte added");
-            let t = Tiff::of(&seg[4 + EXIF.len()..]).unwrap();
-            let at = t.orientation().unwrap().unwrap();
-            assert_eq!(t.u16_at(at), Some(1), "{big}: upright");
+            let before = photo_tiff(big, (3, 8), false);
+            assert_eq!(before.len(), 214);
+            let tiff = upright_exif(&before, (40, 30)).expect("a TIFF");
+            assert_eq!(tiff.len(), 156, "{big}: cut where IFD1 began");
+            let t = Tiff::of(&tiff).unwrap();
+            assert_eq!(
+                entries(&t, 8),
+                [(0x100, 40), (0x101, 30), (0x112, 1), (0x8769, 62)],
+                "{big}: upright at the new size"
+            );
             assert_eq!(t.u32_at(t.entry(t.count)), Some(0), "{big}: IFD1 unlinked");
-            assert_eq!(t.u16_at(38 + 2 + 12 + 8), Some(40), "{big}: the width");
-            assert_eq!(t.u32_at(38 + 2 + 24 + 8), Some(30), "{big}: the height");
-            assert_eq!(&t.bytes[80..100], b"2024:07:15 20:05:00\0", "{big}");
-            let copy = with_segment(&jpeg(None), &seg).expect("a JPEG");
+            assert_eq!(
+                entries(&t, 62),
+                [(0x9003, 136), (0xa002, 40), (0xa003, 30)],
+                "{big}: the date and new size kept, the grid's tags gone"
+            );
+            assert_eq!(&tiff[136..156], b"2024:07:15 20:05:00\0", "{big}");
+            let copy = with_segment(&jpeg(None), &exif_app1(&tiff).unwrap()).expect("a JPEG");
+            assert_eq!(jpeg_exif(&copy), Some(&tiff[..]), "{big}");
             let got = decoded(&copy);
             assert_eq!(
                 (got.width, got.height),
@@ -975,6 +1155,49 @@ mod tests {
                 "{big}: the decoder keeps it as coded"
             );
         }
-        assert_eq!(upright_exif(&jpeg(None), (5, 3)), None);
+        assert_eq!(jpeg_exif(&jpeg(None)), None);
+    }
+
+    #[test]
+    fn a_thumbnail_with_data_after_it_or_beside_a_maker_note_or_sub_ifds_is_only_unlinked() {
+        let with_tag = |at: usize, tag: u16| {
+            let mut t = photo_tiff(false, (3, 6), false);
+            t[at..at + 2].copy_from_slice(&tag.to_le_bytes());
+            t
+        };
+        for (before, what) in [
+            (photo_tiff(false, (3, 6), true), "a date after it"),
+            (with_tag(62 + 2 + 12, 0x927c), "a MakerNote"),
+            (with_tag(8 + 2, 0x14a), "SubIFDs"),
+        ] {
+            let tiff = upright_exif(&before, (5, 3)).unwrap();
+            assert_eq!(tiff.len(), before.len(), "{what}: nothing cut");
+            let t = Tiff::of(&tiff).unwrap();
+            assert_eq!(t.u32_at(t.entry(t.count)), Some(0), "{what}: unlinked");
+        }
+    }
+
+    #[test]
+    fn an_orientation_that_is_not_one_short_is_dropped_and_a_size_past_a_short_made_a_long() {
+        for big in [false, true] {
+            let tiff = upright_exif(&photo_tiff(big, (4, 6), false), (70_000, 30)).unwrap();
+            let t = Tiff::of(&tiff).unwrap();
+            assert_eq!(t.orientation(), Ok(None), "{big}: no Orientation");
+            assert_eq!(
+                entries(&t, 8),
+                [(0x100, 70_000), (0x101, 30), (0x8769, 62)],
+                "{big}"
+            );
+            assert_eq!(
+                entries(&t, 62),
+                [(0x9003, 136), (0xa002, 70_000), (0xa003, 30)],
+                "{big}"
+            );
+            for at in [8 + 2, 62 + 2 + 12] {
+                assert_eq!(t.u16_at(at + 2), Some(4), "{big}: a LONG at {at}");
+            }
+            assert_eq!(t.u32_at(8 + 2 + 36), Some(0), "{big}: IFD1 unlinked");
+            assert!(tiff[8 + 2 + 40..62].iter().all(|&b| b == 0), "{big}: freed");
+        }
     }
 }

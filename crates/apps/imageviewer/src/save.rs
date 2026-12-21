@@ -14,6 +14,7 @@ use repriseapp::asks::Answer;
 use repriseapp::decode::{Budget, Decoders};
 use repriseapp::filedlg::{Driven, taken};
 use repriseapp::saveas::{self, Worker};
+use reprisefs::imagesize::JXL_CONTAINER;
 use reprisefs::stillfile::{self, Pixels, PngLevel, Still};
 use reprisekit::controls::dlgtemplate::{self, Template};
 use reprisekit::controls::filedlg::{DlgMode, Fields};
@@ -89,8 +90,8 @@ impl Rewrite {
 /// Whether a picture turned on screen only is saved over its own file on leaving it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Over {
-    /// An 8-bit PNG holding nothing but its pixels and [`CARRIED`] chunks: Yes writes it over its
-    /// file.
+    /// An 8-bit PNG holding nothing but its pixels, [`CARRIED`] chunks and an eXIf: Yes writes it
+    /// over its file.
     Whole,
     /// A PNG that coding again would lose these from: Yes opens Save As.
     Loses(Losses),
@@ -99,13 +100,40 @@ pub enum Over {
     Never,
 }
 
-/// What a PNG written again as 8-bit RGBA with only its [`CARRIED`] chunks drops from a file.
+/// What a PNG written again as 8-bit RGBA with only its [`CARRIED`] chunks and its Exif drops
+/// from a file.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Losses {
     pub deep: bool,
     pub profile: bool,
+    /// An eXIf chunk that cannot be carried: after IDAT, seen twice, with a wrong CRC, or whose
+    /// IFD0 or Orientation does not parse.
+    pub exif: bool,
     pub details: bool,
     pub animated: bool,
+}
+
+/// What a copy of a file does with its Exif.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ExifFate {
+    /// The file holds none.
+    #[default]
+    None,
+    /// A JPEG, PNG or JPEG XL copy keeps it.
+    Kept,
+    /// It cannot be read (a compressed JPEG XL box, a wrong CRC, an IFD0 that does not parse), so
+    /// every copy loses it.
+    Lost,
+}
+
+impl ExifFate {
+    pub fn of(file: &[u8]) -> ExifFate {
+        match exif_in(file) {
+            None => ExifFate::None,
+            Some(Ok(tiff)) if orient::upright_exif(tiff, (1, 1)).is_some() => ExifFate::Kept,
+            Some(_) => ExifFate::Lost,
+        }
+    }
 }
 
 const PNG_SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
@@ -195,6 +223,80 @@ fn crc32(bytes: &[u8]) -> u32 {
     !c
 }
 
+/// `kind`'s chunk holding `data`, from length to CRC.
+fn chunk(kind: [u8; 4], data: &[u8]) -> Option<Vec<u8>> {
+    let len = u32::try_from(data.len()).ok()?;
+    let mut b = [&len.to_be_bytes()[..], &kind, data].concat();
+    b.extend(crc32(&b[4..]).to_be_bytes());
+    Some(b)
+}
+
+/// The Exif TIFF `file` holds: a JPEG's first Exif segment, a PNG's first eXIf chunk or a JPEG
+/// XL's uncompressed Exif box. Err for an eXIf with a wrong CRC, a compressed Exif box or one
+/// whose TIFF offset runs past it.
+fn exif_in(file: &[u8]) -> Option<Result<&[u8], ()>> {
+    if orient::is_jpeg(file) {
+        return orient::jpeg_exif(file).map(Ok);
+    }
+    if let Some(mut chunks) = Chunks::of(file) {
+        let c = chunks.find(|c| c.kind == *b"eXIf")?;
+        return Some(c.data).map(|d| if c.sound() { Ok(d) } else { Err(()) });
+    }
+    let mut rest = file.strip_prefix(JXL_CONTAINER)?;
+    while let Some(head) = rest.first_chunk::<8>() {
+        let (at, len) = match u32::from_be_bytes(head[..4].try_into().expect("4 bytes")) {
+            0 => (8, rest.len()),
+            1 => (
+                16,
+                usize::try_from(u64::from_be_bytes(*rest.get(8..16)?.first_chunk()?)).ok()?,
+            ),
+            len => (8, len as usize),
+        };
+        let body = rest.get(at..len)?;
+        if head[4..] == *b"Exif" {
+            let skip = body.first_chunk().map(|b| u32::from_be_bytes(*b) as usize);
+            return Some(skip.and_then(|s| body.get(s.checked_add(4)?..)).ok_or(()));
+        }
+        if head[4..] == *b"brob" && body.starts_with(b"Exif") {
+            return Some(Err(()));
+        }
+        rest = &rest[len..];
+    }
+    None
+}
+
+fn exif_of(file: &[u8]) -> Option<&[u8]> {
+    exif_in(file)?.ok()
+}
+
+/// `bytes`, coded `how`, holding Exif `tiff`: in a JPEG's APP1 segment, a PNG's eXIf chunk after
+/// IHDR, or an Exif box ahead of a JPEG XL codestream put in a container. None for a BMP, which
+/// has no place for it, or a JPEG whose segment would pass 64 KiB.
+fn with_exif(bytes: &[u8], how: &Still, tiff: &[u8]) -> Option<Vec<u8>> {
+    match how {
+        Still::Jpg(_) => orient::with_segment(bytes, &orient::exif_app1(tiff)?),
+        Still::Png(_) => with_chunks(bytes, &[chunk(*b"eXIf", tiff)?]),
+        Still::Jxl(_) if bytes.starts_with(&[0xff, 0x0a]) => {
+            let exif = u32::try_from(12 + tiff.len()).ok()?;
+            let codestream = u32::try_from(8 + bytes.len()).unwrap_or(0);
+            Some(
+                [
+                    JXL_CONTAINER,
+                    b"\0\0\0\x14ftypjxl \0\0\0\0jxl ",
+                    &exif.to_be_bytes(),
+                    b"Exif\0\0\0\0",
+                    tiff,
+                    &codestream.to_be_bytes(),
+                    b"jxlc",
+                    bytes,
+                ]
+                .concat(),
+            )
+        }
+        Still::Jxl(_) | Still::Bmp => None,
+    }
+}
+
 /// The [`CARRIED`] chunks of `file`, as a turned copy holds them: pHYs's axes swapped when
 /// `crosswise`.
 fn carried(file: &[u8], crosswise: bool) -> Vec<Vec<u8>> {
@@ -225,8 +327,9 @@ fn with_chunks(png: &[u8], chunks: &[Vec<u8>]) -> Option<Vec<u8>> {
 }
 
 impl Over {
-    /// Reads the chunks of the file's `bytes`. Only the pixels' chunks and [`CARRIED`] ones are
-    /// kept by coding the picture again; every other chunk is lost, as is a carried one out of
+    /// Reads the chunks of the file's `bytes`. Only the pixels' chunks, [`CARRIED`] ones and an
+    /// eXIf ([`Losses::exif`]) are kept by coding the picture again; every other chunk is lost,
+    /// as is a carried one out of
     /// its place (sRGB, gAMA or cHRM after PLTE, any after IDAT), seen twice or with a wrong
     /// CRC, which decoders ignore and the copy would move or make whole. An unreadable or unknown
     /// critical chunk, or bytes after the end, mean the file is never written over.
@@ -236,6 +339,7 @@ impl Over {
         };
         let mut lost = Losses::default();
         let (mut plte, mut idat, mut seen) = (false, false, [false; CARRIED.len()]);
+        let mut exif = false;
         for (i, c) in all.by_ref().enumerate() {
             if (i == 0) != (c.kind == *b"IHDR") {
                 return Over::Never;
@@ -250,6 +354,12 @@ impl Over {
                 b"PLTE" => plte = true,
                 b"IDAT" => idat = true,
                 b"tRNS" | b"IEND" => {}
+                b"eXIf" => {
+                    lost.exif |= idat
+                        || !c.sound()
+                        || std::mem::replace(&mut exif, true)
+                        || orient::exif_facing(c.data).is_none();
+                }
                 b"acTL" | b"fcTL" | b"fdAT" => lost.animated = true,
                 b"iCCP" | b"cICP" | b"mDCV" | b"cLLI" => lost.profile = true,
                 k if k[0].is_ascii_lowercase() => lost.details = true,
@@ -273,6 +383,7 @@ pub(crate) struct Shown {
     frame: Arc<Canvas>,
     fingerprint: u64,
     animated: bool,
+    exif: ExifFate,
     /// The view's turns.
     by: Orient,
     /// The size and filter Save As writes it at, after Image > Resize.
@@ -408,8 +519,8 @@ pub(crate) fn write_failed(to: &Path, e: &std::io::Error) -> String {
 }
 
 /// Writes `from`'s picture, turned as shown and resized as asked, to `to` encoded `how`. When the
-/// file changed after it opened, its picture as it is now is written. A JPEG written from a JPEG
-/// keeps the file's first Exif segment, set to upright.
+/// file changed after it opened, its picture as it is now is written. The file's Exif goes along,
+/// set to upright, where `how` can hold it.
 fn save_copy(from: &Shown, to: &Path, how: &Still, encode: Encoder) -> Result<Saved, String> {
     let file = read(&from.path).ok();
     let fresh = match &file {
@@ -436,9 +547,9 @@ fn save_copy(from: &Shown, to: &Path, how: &Still, encode: Encoder) -> Result<Sa
         img = repriseapp::picture::resize(&img, r.size.0, r.size.1, r.filter);
     }
     let mut bytes = encode_rgba(&img, how, encode)?;
-    if let Still::Jpg(_) = how
-        && let Some(exif) = file.and_then(|f| orient::upright_exif(&f, img.dimensions()))
-        && let Some(tagged) = orient::with_segment(&bytes, &exif)
+    if let Some(tiff) = (file.as_deref().and_then(exif_of))
+        .and_then(|tiff| orient::upright_exif(tiff, img.dimensions()))
+        && let Some(tagged) = with_exif(&bytes, how, &tiff)
     {
         bytes = tagged;
     }
@@ -464,7 +575,8 @@ fn turn_file(from: &Shown, by: Orient) -> Result<Saved, String> {
 
 /// Writes `from`'s PNG turned as shown over its file, decoded again from the file so no pixel
 /// passes through the screen's copy, once its new coding reads back as the same pixels and
-/// [`CARRIED`] chunks. Writes nothing when the file changed after it opened.
+/// [`CARRIED`] chunks. The pixels are turned by its Exif's facing too, and the Exif goes along set
+/// upright. Writes nothing when the file changed after it opened.
 fn turn_png(from: &Shown, encode: Encoder) -> Result<Saved, String> {
     let file = read(&from.path)?;
     if fingerprint(&file) != from.fingerprint {
@@ -478,18 +590,26 @@ fn turn_png(from: &Shown, encode: Encoder) -> Result<Saved, String> {
         image::load_from_memory_with_format(b, image::ImageFormat::Png).map(|i| i.to_rgba8())
     };
     let img = decode(&file).map_err(|_| tr!("turn-unreadable"))?;
-    let carry = carried(&file, from.by.size((0, 1)) == (1, 0));
+    let exif = exif_of(&file).map(<[u8]>::to_vec);
+    let by = (exif.as_deref().and_then(orient::exif_facing))
+        .unwrap_or(Orient::UPRIGHT)
+        .then(from.by);
+    let mut carry = carried(&file, by.size((0, 1)) == (1, 0));
     drop(file);
     let (w, h) = img.dimensions();
-    let px = from.by.apply(img.as_raw().as_chunks::<4>().0, (w, h));
+    let px = by.apply(img.as_raw().as_chunks::<4>().0, (w, h));
     drop(img);
-    let (w, h) = from.by.size((w, h));
+    let (w, h) = by.size((w, h));
+    if let Some(tiff) = exif {
+        let upright = orient::upright_exif(&tiff, (w, h)).ok_or_else(not_whole)?;
+        carry.push(chunk(*b"eXIf", &upright).ok_or_else(not_whole)?);
+    }
     let turned = RgbaImage::from_raw(w, h, px.into_flattened()).expect("4 bytes a pixel");
     let coded = encode_rgba(&turned, &Still::Png(PngLevel::Default), encode)?;
     let bytes = with_chunks(&coded, &carry).ok_or_else(not_whole)?;
     drop(coded);
     let kept = (Chunks::of(&bytes).into_iter().flatten())
-        .filter(Chunk::carried)
+        .filter(|c| c.carried() || c.kind == *b"eXIf")
         .map(|c| c.whole);
     if !kept.eq(carry.iter().map(Vec::as_slice)) || decode(&bytes).ok().as_ref() != Some(&turned) {
         return Err(not_whole());
@@ -512,6 +632,7 @@ impl Viewer {
             frame: p.frames[self.frame.min(p.frames.len() - 1)].0.clone(),
             fingerprint: p.fingerprint,
             animated: p.animated_file,
+            exif: p.exif,
             by: Orient::turns(self.view.turns),
             resize: None,
         })
@@ -575,10 +696,16 @@ impl Viewer {
         let text = match path == s.from.path {
             true => {
                 let alpha = s.from.frame.pixels.iter().any(|p| p >> 24 != 0xff);
+                let exif_lost = match s.from.exif {
+                    ExifFate::None => false,
+                    ExifFate::Kept => how == Still::Bmp,
+                    ExifFate::Lost => true,
+                };
                 let why = match how {
                     _ if s.from.animated => "animated",
                     Still::Jpg(_) => "jpeg",
                     Still::Bmp if alpha => "white",
+                    _ if exif_lost => "other-exif",
                     _ => "other",
                 };
                 tr!(
@@ -839,6 +966,7 @@ impl Viewer {
                 let lines = [
                     (l.deep, "deep"),
                     (l.profile, "profile"),
+                    (l.exif, "exif"),
                     (l.details, "details"),
                     (l.animated, "animated"),
                 ];
@@ -951,6 +1079,56 @@ mod tests {
     }
 
     #[test]
+    fn exif_goes_into_a_jpeg_png_or_jpeg_xl_copy_and_reads_back_but_not_into_a_bmp() {
+        use image::ImageDecoder as _;
+        use std::io::Cursor;
+        let tiff = b"MM\0*\0\0\0\x08\0\x01\x01\x12\0\x03\0\0\0\x01\0\x01\0\0\0\0\0\0";
+        let px = Pixels::Rgb(&[0; 12]);
+        let coded = |how: &Still| with_exif(&encode(px, 2, 2, how).unwrap(), how, tiff).unwrap();
+        let jpeg = coded(&Still::Jpg(90));
+        let png = coded(&Still::Png(PngLevel::Fast));
+        let mut decoder = image::codecs::jpeg::JpegDecoder::new(Cursor::new(&jpeg)).unwrap();
+        assert_eq!(decoder.exif_metadata().unwrap().as_deref(), Some(&tiff[..]));
+        let mut decoder = image::codecs::png::PngDecoder::new(Cursor::new(&png)).unwrap();
+        assert_eq!(decoder.exif_metadata().unwrap().as_deref(), Some(&tiff[..]));
+        let codestream = [0xff, 0x0a, 0x08, 0x10, 0xb0, 0x12];
+        let jxl = with_exif(&codestream, &saveas::types(90)[2], tiff).unwrap();
+        assert!(jxl.starts_with(JXL_CONTAINER));
+        assert!(jxl.ends_with(&[&[0, 0, 0, 14][..], b"jxlc", &codestream].concat()));
+        for (file, name) in [(&jpeg, "jpeg"), (&png, "png"), (&jxl, "jxl")] {
+            assert_eq!(exif_of(file), Some(&tiff[..]), "{name}");
+        }
+        let bmp = encode(px, 2, 2, &Still::Bmp).unwrap();
+        assert_eq!(with_exif(&bmp, &Still::Bmp, tiff), None);
+        let wide = [
+            JXL_CONTAINER,
+            b"\0\0\0\x01xml \0\0\0\0\0\0\0\x11<",
+            b"\0\0\0\x10Exif\0\0\0\x02..MM",
+        ]
+        .concat();
+        assert_eq!(exif_of(&wide), Some(&b"MM"[..]), "after a 64-bit box");
+        let mut bad = png.clone();
+        bad[33 + 8] ^= 1;
+        assert_eq!(exif_of(&bad), None, "an eXIf with a wrong CRC");
+    }
+
+    #[test]
+    fn a_jpeg_xl_copy_with_its_exif_box_still_decodes() {
+        let tiff = b"MM\0*\0\0\0\x08\0\x01\x01\x12\0\x03\0\0\0\x01\0\x01\0\0\0\0\0\0";
+        let how = saveas::types(90)[2];
+        // Only where reprise-encode is installed: a build tree's test binary has none beside it.
+        let Ok(coded) = encode(Pixels::Rgb(&[200; 12]), 2, 2, &how) else {
+            return;
+        };
+        let tagged = with_exif(&coded, &how, tiff).expect("a container");
+        let d = (Decoders::default_set())
+            .decode(&tagged, (u32::MAX, u32::MAX), Budget::viewer())
+            .expect("decodes");
+        assert_eq!((d.canvas.width, d.canvas.height), (2, 2));
+        assert_eq!(exif_of(&tagged), Some(&tiff[..]));
+    }
+
+    #[test]
     fn only_a_png_of_pixel_chunks_alone_is_written_over_whole() {
         let png = encode(Pixels::Rgba(&[9; 16]), 2, 2, &saveas::types(90)[0]).unwrap();
         assert_eq!(Over::of(&png), Over::Whole);
@@ -995,6 +1173,22 @@ mod tests {
             })
         );
         assert_eq!(lost(&[b"sRGB", b"gAMA", b"cHRM", b"pHYs"]), Over::Whole);
+        let tiff = b"MM\0*\0\0\0\x08\0\x01\x01\x12\0\x03\0\0\0\x01\0\x06\0\0\0\0\0\0";
+        let exif = chunk(*b"eXIf", tiff).unwrap();
+        assert_eq!(
+            Over::of(&with_chunks(&png, std::slice::from_ref(&exif)).unwrap()),
+            Over::Whole
+        );
+        let exif_lost = Over::Loses(Losses {
+            exif: true,
+            ..Losses::default()
+        });
+        let twice = with_chunks(&png, &[exif.clone(), exif.clone()]).unwrap();
+        assert_eq!(Over::of(&twice), exif_lost, "twice");
+        assert_eq!(lost(&[b"eXIf"]), exif_lost, "an IFD0 that does not parse");
+        let end = png.len() - 12;
+        let after_idat = [&png[..end], &exif, &png[end..]].concat();
+        assert_eq!(Over::of(&after_idat), exif_lost, "after IDAT");
         let details = Over::Loses(Losses {
             details: true,
             ..Losses::default()

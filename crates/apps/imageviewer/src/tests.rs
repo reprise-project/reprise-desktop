@@ -650,6 +650,7 @@ fn a_moving_picture_steps_its_frames_as_they_come_due() {
             dpi: None,
             rewrite: save::Rewrite::ScreenOnly(save::Why::Type),
             over: save::Over::Never,
+            exif: save::ExifFate::None,
             fingerprint: 0,
             animated_file: false,
         }),
@@ -669,6 +670,7 @@ fn a_moving_picture_steps_its_frames_as_they_come_due() {
             dpi: None,
             rewrite: save::Rewrite::ScreenOnly(save::Why::Type),
             over: save::Over::Never,
+            exif: save::ExifFate::None,
             fingerprint: 0,
             animated_file: false,
         }),
@@ -895,6 +897,7 @@ fn a_format_the_desktop_cannot_show_greys_set_as_background() {
         dpi: None,
         rewrite: save::Rewrite::ScreenOnly(save::Why::Type),
         over: save::Over::Never,
+        exif: save::ExifFate::None,
         fingerprint: 0,
         animated_file: false,
     });
@@ -2442,6 +2445,83 @@ mod saving {
         out
     }
 
+    /// An Exif TIFF whose IFD0 holds Orientation `v` alone.
+    fn orientation_tiff(v: u8) -> Vec<u8> {
+        let ifd0 = [&b"\0\x01\x01\x12\0\x03\0\0\0\x01\0"[..], &[v], &[0; 6]].concat();
+        [&b"MM\0*\0\0\0\x08"[..], &ifd0].concat()
+    }
+
+    /// [`see_through_png_pixels`] as a PNG whose eXIf is `tiff`.
+    fn exif_png(tiff: &[u8]) -> Vec<u8> {
+        let mut info = png::Info::with_size(4, 2);
+        info.color_type = png::ColorType::Rgba;
+        info.exif_metadata = Some(tiff.to_vec().into());
+        let mut file = Vec::new();
+        let enc = png::Encoder::with_info(&mut file, info).unwrap();
+        let mut w = enc.write_header().unwrap();
+        w.write_image_data(see_through_png_pixels().as_raw())
+            .unwrap();
+        w.finish().unwrap();
+        file
+    }
+
+    #[test]
+    fn a_turned_png_with_exif_is_written_over_whole_upright_with_its_exif() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("tagged.png");
+        std::fs::write(&path, exif_png(&orientation_tiff(6))).unwrap();
+        let mut ctx = test_ctx();
+        let mut v = opened(path.clone());
+        ctrl(&mut v, u32::from(b'r'), &mut ctx);
+        v.event(MAIN, Event::CloseRequest, &mut ctx);
+        assert_eq!(
+            question(&v).as_deref(),
+            Some("Do you want to save the turned picture to tagged.png?")
+        );
+        press_button(&mut v, &mut ctx, 0);
+        assert!(land(&mut v, &mut ctx).quit, "written over its file");
+        let raw = see_through_png_pixels();
+        let by = Orient::from_exif(6).unwrap().then(Orient::CW);
+        let want = by.apply(raw.as_raw().as_chunks::<4>().0, (4, 2));
+        let got = rgba(&path);
+        assert_eq!(got.dimensions(), (4, 2), "turned by its tag and the view");
+        assert!(got.as_raw().as_chunks::<4>().0 == want.as_slice());
+        let file = std::fs::read(&path).unwrap();
+        let r = png::Decoder::new(std::io::Cursor::new(file))
+            .read_info()
+            .unwrap();
+        assert_eq!(
+            r.info().exif_metadata.as_deref(),
+            Some(&orientation_tiff(1)[..]),
+            "the Exif upright"
+        );
+    }
+
+    #[test]
+    fn save_as_over_the_png_shown_names_its_exif_only_when_the_copy_loses_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut ctx = test_ctx();
+        let kept = "its color profile and details such as text";
+        let lost = "its color profile, its Exif and details such as text";
+        for (name, bytes, drops) in [
+            ("kept", exif_png(&orientation_tiff(1)), kept),
+            ("lost", png_with(false, "eXIf"), lost),
+            ("none", see_through_png(), kept),
+        ] {
+            let path = dir.path().join(format!("{name}.png"));
+            std::fs::write(&path, &bytes).unwrap();
+            let mut v = opened(path.clone());
+            v.saveas_dialog();
+            v.saveas_picked(path.clone());
+            let want = format!(
+                "{name}.png is the picture shown. Saving over it keeps 8 bits a channel and drops \
+                 {drops}.\nDo you want to replace it?"
+            );
+            assert_eq!(question(&v), Some(want), "{name}");
+            answer(&mut v, &mut ctx, false);
+        }
+    }
+
     #[test]
     fn closing_on_a_turned_png_asks_once_and_yes_writes_it_over_its_file() {
         let dir = tempfile::tempdir().unwrap();
@@ -2550,7 +2630,7 @@ mod saving {
     fn a_turned_png_a_save_over_would_lose_from_names_the_loss_and_yes_opens_save_as() {
         let dir = tempfile::tempdir().unwrap();
         let mut ctx = test_ctx();
-        let details = "Details such as Exif and text would be dropped.";
+        let details = "Details such as text would be dropped.";
         for (name, bytes, lost) in [
             (
                 "deep",
@@ -2562,7 +2642,11 @@ mod saving {
                 png_with(false, "iCCP"),
                 "Its color profile would be dropped.",
             ),
-            ("exif", png_with(false, "eXIf"), details),
+            (
+                "exif",
+                png_with(false, "eXIf"),
+                "Its Exif would be dropped.",
+            ),
             ("text", png_with(false, "tEXt"), details),
             ("spin", apng(), "Only the frame shown would be kept."),
         ] {
@@ -2700,7 +2784,7 @@ mod saving {
     }
 
     #[test]
-    fn a_jpeg_copy_of_a_jpeg_keeps_its_exif_set_upright() {
+    fn a_jpeg_or_png_copy_of_a_jpeg_keeps_its_exif_set_upright() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("photo.jpg");
         let taken = b"2024:07:15 20:05:00\0";
@@ -2727,18 +2811,24 @@ mod saving {
         assert_eq!((want.width, want.height), (4, 6), "shown turned by its tag");
         let mut ctx = test_ctx();
         let mut v = opened(path);
-        save_as(&mut v, &mut ctx, dir.path().join("copy"), 1);
-        let (copy, got) = shown(&dir.path().join("copy.jpg"));
-        assert!(
-            copy.windows(taken.len()).any(|w| w == taken),
-            "the date kept"
-        );
-        assert_eq!((got.width, got.height), (4, 6), "upright, not turned again");
-        for (g, w) in got.pixels.iter().zip(&want.pixels) {
+        for (filter, name) in [(1, "copy.jpg"), (0, "copy.png")] {
+            save_as(&mut v, &mut ctx, dir.path().join(name), filter);
+            let (copy, got) = shown(&dir.path().join(name));
             assert!(
-                near(g.to_le_bytes(), w.to_le_bytes(), 24),
-                "{g:x} for {w:x}"
+                copy.windows(taken.len()).any(|w| w == taken),
+                "{name}: the date kept"
             );
+            assert_eq!(
+                (got.width, got.height),
+                (4, 6),
+                "{name}: upright, not turned again"
+            );
+            for (g, w) in got.pixels.iter().zip(&want.pixels) {
+                assert!(
+                    near(g.to_le_bytes(), w.to_le_bytes(), 24),
+                    "{name}: {g:x} for {w:x}"
+                );
+            }
         }
     }
 
