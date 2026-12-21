@@ -376,12 +376,12 @@ impl CustomNode<GlesRenderer> for MarksNode {
 
     fn elements(
         &self,
-        _renderer: &mut GlesRenderer,
+        renderer: &mut GlesRenderer,
         location: Point<f64, Physical>,
         scale: Scale<f64>,
         alpha: f32,
     ) -> Vec<CustomElement<GlesRenderer>> {
-        let Some(fx) = self.ctx.stroke_fx() else {
+        let Some(fx) = self.ctx.stroke_fx(renderer) else {
             return Vec::new();
         };
         let geometry = Rectangle::new(

@@ -642,6 +642,7 @@ pub fn reload(state: &mut State, cfg: Config) {
     // The panels follow `[debug]` and are redrawn for the new look.
     crate::debugview::config_changed(state);
     crate::darkmode::config_changed(state);
+    crate::shaders::config_changed(state);
     if changes.retired {
         state.config.warn_retired();
     }
