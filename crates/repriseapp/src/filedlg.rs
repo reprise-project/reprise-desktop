@@ -313,6 +313,8 @@ struct Read {
     icons: ReadIcons,
     /// The sizes the icon files were decoded at ([`shellview::listing_px`]).
     sizes: [i32; 4],
+    /// The phone's or camera's folder holding `path`, and the device's name Look in gives it.
+    device: Option<(PathBuf, String)>,
 }
 
 /// Folder `path`'s rows, hidden entries (unless `hidden`) and those `keep` refuses left out, with
@@ -334,12 +336,14 @@ fn read(
         r.item.describe(&globs);
     }
     let icons = ReadIcons::read(rows.iter().map(|r| &r.item), sizes, scale);
+    let device = reprisefs::portable::mount_holding(&path);
     Read {
         path,
         rows,
         unread,
         icons,
         sizes,
+        device,
     }
 }
 
@@ -414,6 +418,7 @@ fn listing(
         icons: read_icons,
         unread: _,
         sizes,
+        device: _,
     } = read;
     read_icons.put(icons);
     let names: Vec<String> = rows
@@ -2149,6 +2154,7 @@ impl Host {
         }
         let path = read.path.clone();
         let read_path = path.clone();
+        let device = read.device.clone();
         let specials = self.user_dirs.special_folders();
         let mut l = listing(
             &mut self.folders,
@@ -2160,7 +2166,13 @@ impl Host {
             &specials,
         );
         let home = std::env::var_os("HOME").map(PathBuf::from);
-        let chain = reprisefs::places::dialog_chain(&path, home.as_deref(), self.drives.listed());
+        let mut chain =
+            reprisefs::places::dialog_chain(&path, home.as_deref(), self.drives.listed());
+        if let Some((folder, name)) = device
+            && let Some(link) = chain.iter_mut().find(|link| link.dir == folder)
+        {
+            link.label = name;
+        }
         self.chain = chain.iter().map(|link| link.kind).collect();
         l.folder.crumbs = (chain.into_iter())
             .map(|link| Crumb {
@@ -2432,12 +2444,14 @@ impl Host {
                 .map(PathBuf::as_path);
             let rows = reprisefs::listing::found_rows(live, &globs, query.filter.hidden, keep);
             let icons = ReadIcons::read(rows.iter().map(|r| &r.item), sizes, scale);
+            let device = reprisefs::portable::mount_holding(&query.root);
             let read = Read {
                 path: query.root,
                 rows,
                 unread: None,
                 icons,
                 sizes,
+                device,
             };
             Found { serial, read }
         });
