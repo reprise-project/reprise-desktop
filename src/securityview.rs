@@ -145,6 +145,7 @@ pub(crate) fn redraw(state: &mut State) {
         match (glass, c.wall) {
             (true, None) => {
                 let wall = state.scene.buffer_create(c.tree);
+                state.scene.buffer_set_opaque(wall);
                 if let Some(screen) = c.screen {
                     state.scene.place_below(wall, screen);
                 }

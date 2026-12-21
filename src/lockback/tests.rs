@@ -94,6 +94,11 @@ fn the_lock_shows_the_login_background_login_toml_names() {
             0xFFFF_0000,
             "{interface}: the named picture, stretched"
         );
+        let cover = &h.state.lock.console.as_ref().unwrap().view.covers[0];
+        assert!(
+            (h.state.scene.outputs_drawing(&[cover.rect.into()])).is_empty(),
+            "{interface}: the opaque picture hides the backdrop"
+        );
     }
 }
 

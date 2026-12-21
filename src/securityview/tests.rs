@@ -290,7 +290,9 @@ fn losing_a_backdrop_output_closes_the_page() {
 #[test]
 fn an_interface_switch_draws_the_page_again_in_the_new_look() {
     let mut h = Harness::new();
-    h.output("TEST-1", 1024, 768);
+    let o = h.output("TEST-1", 1024, 768);
+    (h.state).set_wallpaper(Some(std::path::Path::new("reprise:tarn/blue")));
+    h.until("the wallpaper shows", |s| s.wallpaper_ready(&o));
     h.pointer_to(100.0, 100.0);
     open(&mut h.state);
     let mut cfg = h.state.config.clone();
@@ -307,6 +309,10 @@ fn an_interface_switch_draws_the_page_again_in_the_new_look() {
     let order = h.state.scene.children(c.tree);
     let at = |n| order.iter().position(|&o| o == n);
     assert!(at(wall) < at(screen), "Glass's wallpaper under the page");
+    assert!(
+        (h.state.scene.outputs_drawing(&[c.rect.into()])).is_empty(),
+        "the opaque wallpaper hides the backdrop"
+    );
 }
 
 #[test]

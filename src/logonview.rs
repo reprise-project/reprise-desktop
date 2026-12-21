@@ -489,6 +489,7 @@ pub fn refit(state: &mut State, host: &Host, fit: Fit<'_>) -> Refit {
         match (fit.wall, c.wall) {
             (true, None) => {
                 let wall = state.scene.buffer_create(c.tree);
+                state.scene.buffer_set_opaque(wall);
                 if let Some(screen) = c.screen {
                     state.scene.place_below(wall, screen);
                 }
