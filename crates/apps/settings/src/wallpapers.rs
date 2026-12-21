@@ -15,6 +15,11 @@ pub fn filter() -> String {
     tr!("wallpapers-background-files-bmp-jpg-jpeg-dib")
 }
 const DEPTH: usize = 3;
+/// The most pictures [`scan`] lists from a folder other than [`SYSTEM`]; Browse... reaches the
+/// rest.
+const MOST: usize = 1000;
+/// The system's wallpaper folders, which [`scan`] lists whole.
+const SYSTEM: [&str; 2] = ["/usr/share/backgrounds", "/usr/share/wallpapers"];
 
 pub fn refusal(path: &Path) -> Option<String> {
     (!is_picture(path)).then(|| {
@@ -50,10 +55,7 @@ pub fn pictures(fallback: &str) -> Option<PathBuf> {
 /// set to home itself (`XDG_PICTURES_DIR="$HOME/"`, how the user turns
 /// the folder off) is left out.
 fn dirs_for(pictures: Option<PathBuf>, home: Option<PathBuf>) -> Vec<PathBuf> {
-    let mut dirs = vec![
-        PathBuf::from("/usr/share/backgrounds"),
-        PathBuf::from("/usr/share/wallpapers"),
-    ];
+    let mut dirs: Vec<PathBuf> = SYSTEM.iter().map(PathBuf::from).collect();
     dirs.extend(pictures.filter(|p| home.as_ref() != Some(p)));
     dirs
 }
@@ -68,8 +70,15 @@ pub fn skipped() -> Vec<PathBuf> {
 /// `reprisekit::names::natural_key` order, then by path. A
 /// folder that cannot be read is skipped, and so is every hidden file
 /// and folder (a thumbnail cache). A file reached twice, through a
-/// symlink, is listed once, by the path that sorts first.
+/// symlink, is listed once, by the path that sorts first. A folder other than `SYSTEM` gives
+/// its first `MOST` pictures.
 pub fn scan(dirs: &[PathBuf], skip: &[PathBuf]) -> Vec<PathBuf> {
+    let whole: Vec<PathBuf> = SYSTEM.iter().map(PathBuf::from).collect();
+    scan_up_to(dirs, skip, MOST, &whole)
+}
+
+/// [`scan`] listing `whole` folders whole and the first `most` pictures of each other one.
+fn scan_up_to(dirs: &[PathBuf], skip: &[PathBuf], most: usize, whole: &[PathBuf]) -> Vec<PathBuf> {
     fn walk(dir: &Path, skip: &[PathBuf], out: &mut Vec<PathBuf>, depth: usize) {
         let Ok(rd) = std::fs::read_dir(dir) else {
             return;
@@ -88,16 +97,25 @@ pub fn scan(dirs: &[PathBuf], skip: &[PathBuf]) -> Vec<PathBuf> {
             }
         }
     }
+    fn sorted(found: Vec<PathBuf>) -> Vec<PathBuf> {
+        let mut keyed: Vec<(String, PathBuf)> = found.into_iter().map(|p| (label(&p), p)).collect();
+        keyed.sort_by_cached_key(|(l, a)| (natural_key(l), a.clone()));
+        let mut seen = std::collections::HashSet::new();
+        (keyed.into_iter().map(|(_, p)| p))
+            .filter(|p| seen.insert(std::fs::canonicalize(p).unwrap_or_else(|_| p.clone())))
+            .collect()
+    }
     let mut out = Vec::new();
     for d in dirs {
-        walk(d, skip, &mut out, 0);
+        let mut found = Vec::new();
+        walk(d, skip, &mut found, 0);
+        if !whole.contains(d) {
+            found = sorted(found);
+            found.truncate(most);
+        }
+        out.extend(found);
     }
-    let mut keyed: Vec<(String, PathBuf)> = out.into_iter().map(|p| (label(&p), p)).collect();
-    keyed.sort_by_cached_key(|(l, a)| (natural_key(l), a.clone()));
-    let mut out: Vec<PathBuf> = keyed.into_iter().map(|(_, p)| p).collect();
-    let mut seen = std::collections::HashSet::new();
-    out.retain(|p| seen.insert(std::fs::canonicalize(p).unwrap_or_else(|_| p.clone())));
-    out
+    sorted(out)
 }
 
 pub fn merge(mut found: Vec<PathBuf>, had: &[PathBuf]) -> Vec<PathBuf> {
@@ -211,6 +229,44 @@ mod tests {
         assert!(
             scan(&[root.join("missing")], &[]).is_empty(),
             "a folder that is not there is skipped"
+        );
+    }
+
+    #[test]
+    fn the_scan_lists_the_first_pictures_by_name_up_to_its_most() {
+        let dir = tmp("most");
+        let root = &dir.0;
+        for f in ["c.png", "a.png", "b.png", "d.png"] {
+            touch(root, f);
+        }
+        let found = scan_up_to(std::slice::from_ref(root), &[], 2, &[]);
+        assert_eq!(found, [root.join("a.png"), root.join("b.png")]);
+    }
+
+    #[test]
+    fn a_full_pictures_folder_leaves_the_system_wallpapers_listed() {
+        let dir = tmp("system");
+        let (system, pictures) = (dir.0.join("system"), dir.0.join("Pictures"));
+        for f in ["zebra.png", "zinnia.jpg"] {
+            touch(&system, f);
+        }
+        for f in ["2023-01.jpg", "2023-02.jpg", "2023-03.jpg"] {
+            touch(&pictures, f);
+        }
+        let found = scan_up_to(
+            &[system.clone(), pictures.clone()],
+            &[],
+            2,
+            std::slice::from_ref(&system),
+        );
+        assert_eq!(
+            found,
+            [
+                pictures.join("2023-01.jpg"),
+                pictures.join("2023-02.jpg"),
+                system.join("zebra.png"),
+                system.join("zinnia.jpg"),
+            ]
         );
     }
 

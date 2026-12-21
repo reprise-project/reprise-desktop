@@ -9,6 +9,7 @@ use reprisefs::apps::AppEntry;
 use reprisekit::controls::form::Screen;
 use reprisekit::controls::listbox::ListBox;
 use reprisekit::controls::welcome::{Picks, ReadyKeys};
+use reprisekit::icontheme::IconCache;
 use reprisekit::interface::Interface;
 use reprisekit::raster::Canvas;
 use reprisekit::schemes;
@@ -98,24 +99,24 @@ pub fn wallpaper(text: &str, picks: &Picks, on: Option<&str>) -> String {
 
 /// The Background page's rows for `text` with `picks` written: the list with the shown
 /// [`wallpaper`] picked, each row's icon and the wallpaper each row picks. `paths` are the
-/// pictures listed after the built-ins, and the shown one when it is a picture; `thumbs` the
-/// built-ins drawn so far.
+/// pictures listed after the built-ins, and the shown one when it is a picture; `icons` the
+/// "(None)" row's and a picture row's ([`row_icons`]); `thumbs` the built-ins drawn so far.
 pub fn wallpapers(
     text: &str,
     picks: &Picks,
     on: Option<&str>,
     paths: &[PathBuf],
+    icons: Option<&RowIcons>,
     thumbs: &[(Builtin, Canvas)],
 ) -> (ListBox, Vec<Option<Canvas>>, Vec<String>) {
     let shown = wallpaper(text, picks, on);
     let mut paths = paths.to_vec();
-    if backgroundpage::builtin(&shown).is_none()
-        && let Some(p) = crate::wallpapers::expand(&shown)
+    if let Some(p) = picture(&shown)
         && !paths.contains(&p)
     {
         paths.push(p);
     }
-    let (list, icons, built) = backgroundpage::rows(&paths, &shown, None, thumbs);
+    let (list, icons, built) = backgroundpage::rows(&paths, &shown, icons, thumbs);
     let values = (0..list.items.len())
         .map(|i| match backgroundpage::row(i, &built) {
             Row::None => String::new(),
@@ -125,6 +126,41 @@ pub fn wallpapers(
         .collect();
     (list, icons, values)
 }
+
+/// The file the shown [`wallpaper`] is; None for a built-in or none.
+pub fn shown_picture(text: &str, picks: &Picks, on: Option<&str>) -> Option<PathBuf> {
+    picture(&wallpaper(text, picks, on))
+}
+
+/// Whether wallpapers `a` and `b`, as the config spells them, are the same: a `~/` picture is
+/// the one under home.
+pub fn same_wallpaper(a: &str, b: &str) -> bool {
+    a == b || picture(a).is_some_and(|p| picture(b) == Some(p))
+}
+
+fn picture(wallpaper: &str) -> Option<PathBuf> {
+    (backgroundpage::builtin(wallpaper).is_none())
+        .then(|| crate::wallpapers::expand(wallpaper))
+        .flatten()
+}
+
+/// The "(None)" row's icon and a picture row's.
+pub type RowIcons = (Option<Canvas>, Option<Canvas>);
+
+/// The Background page's [`RowIcons`] from the icon theme at `px`.
+pub fn row_icons(icons: &mut IconCache, px: i32) -> RowIcons {
+    let none = (icons.get("process-stop", px)).or_else(|| icons.get("dialog-cancel", px));
+    (none, icons.get("image-x-generic", px))
+}
+
+/// The pictures the Background page lists from the Pictures folder. Reads the folders: off the
+/// loop.
+pub fn scan() -> Vec<PathBuf> {
+    crate::wallpapers::scan(&crate::wallpapers::dirs(), &crate::wallpapers::skipped())
+}
+
+/// The [`scan`] `found` with the pictures the list `had` placed among them.
+pub use crate::wallpapers::merge as merge_scan;
 
 /// The glass colour and mode the built-ins draw in for `text` with `picks` written.
 pub fn glass(text: &str, picks: &Picks) -> reprisekit::glass::Settings {
@@ -471,12 +507,22 @@ mod tests {
     }
 
     #[test]
+    fn a_home_picture_is_the_same_wallpaper_however_it_is_spelled() {
+        let home = std::env::var("HOME").expect("HOME");
+        let whole = format!("{home}/Pictures/x.jpg");
+        assert!(same_wallpaper("~/Pictures/x.jpg", &whole));
+        assert!(same_wallpaper("", ""));
+        assert!(!same_wallpaper("~/Pictures/x.jpg", "~/Pictures/y.jpg"));
+        assert!(!same_wallpaper("", &whole));
+    }
+
+    #[test]
     fn a_picked_wallpaper_is_written_and_an_unpicked_one_follows_the_interface() {
         let classic = picks(Interface::Classic, false, 100);
         let glass = picks(Interface::Glass, false, 100);
         assert_eq!(wallpaper("", &classic, None), "", "Classic has none");
         assert_ne!(wallpaper("", &glass, None), "", "Glass has its own");
-        let (list, _, values) = wallpapers("", &glass, None, &[], &[]);
+        let (list, _, values) = wallpapers("", &glass, None, &[], None, &[]);
         assert_eq!(values.len(), list.items.len());
         assert_eq!(values[list.selected.unwrap()], wallpaper("", &glass, None));
         let other = values[2].clone();

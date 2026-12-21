@@ -49,7 +49,7 @@ The dark Classic schemes adapt palettes from [Ayu](https://github.com/ayu-theme/
 
 ## Wallpapers and sounds
 
-Built-in wallpapers (`tarn`, `ridges`, `terraces`, `caustic`, `reeded`, `panes`, `flow`, `fold`, `contour`) are generated in `crates/reprisekit/src/wallpapers/` under GPL-3.0-or-later. The Background page also lists images from `/usr/share/backgrounds`, `/usr/share/wallpapers` and your Pictures folder (excluding `Screenshots`), and Browse... opens any `bmp`, `jpg`, `png`, `dib`, `jxl` or `avif` file.
+Built-in wallpapers (`tarn`, `ridges`, `terraces`, `caustic`, `reeded`, `panes`, `flow`, `fold`, `contour`) are generated in `crates/reprisekit/src/wallpapers/` under GPL-3.0-or-later. The Background page also lists images from `/usr/share/backgrounds`, `/usr/share/wallpapers` and your Pictures folder (excluding `Screenshots`), each three folders deep, with at most the Pictures folder's first 1000 pictures by name, and Browse... opens any `bmp`, `jpg`, `png`, `dib`, `jxl` or `avif` file.
 
 Reprise ships no audio files. Desktop sounds play from your XDG sound theme (Settings > Sound).
 

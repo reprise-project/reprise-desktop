@@ -56,10 +56,11 @@ const MONITOR: &str = "monitor";
 pub const WALLPAPER: &str = "wallpaper";
 const BROWSE: &str = userpicture::BROWSE;
 const MONITOR_SIZE: (i32, i32) = (191, 168);
-/// The background page's monitor and the list beside it, centred under the header band.
+/// The background page's monitor and the list beside it, under the header band.
 const BACKGROUND_Y: i32 = 70;
+/// Left of the monitor and right of the list, which takes the rest of the client's width.
+const BACKGROUND_MARGIN: i32 = 24;
 const LIST_GAP: i32 = 12;
-const LIST_W: i32 = 159;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Page {
@@ -353,8 +354,9 @@ impl Welcome {
 
     fn background_items(&self) -> Vec<Item> {
         let (mw, mh) = MONITOR_SIZE;
-        let x = (CLIENT.0 - (mw + LIST_GAP + LIST_W)) / 2;
+        let x = BACKGROUND_MARGIN;
         let lx = x + mw + LIST_GAP;
+        let list_w = CLIENT.0 - BACKGROUND_MARGIN - lx;
         let browse_y = BACKGROUND_Y + mh - BUTTON_H;
         let list_h = browse_y - 8 - BACKGROUND_Y;
         let w = &self.wallpapers;
@@ -366,7 +368,7 @@ impl Welcome {
             ),
             Item::new(
                 WALLPAPER,
-                Rect::new(lx, BACKGROUND_Y, LIST_W, list_h),
+                Rect::new(lx, BACKGROUND_Y, list_w, list_h),
                 Control::ListBox {
                     list: w.list.clone(),
                     icons: w.icons.clone(),
@@ -375,7 +377,7 @@ impl Welcome {
             .named(tr!("welcome-background-pictures")),
             Item::button_at(
                 BROWSE,
-                lx + LIST_W - BUTTON_W,
+                lx + list_w - BUTTON_W,
                 browse_y,
                 BUTTON_W,
                 &tr!("welcome-browse"),
@@ -465,14 +467,21 @@ impl Welcome {
 
     /// The background list as the host filled it, its picked row scrolled into view; the page
     /// shows it at once. Rows and pick as they were leave the shown list as it is: its scroll,
-    /// the row under the pointer and the letters typed.
-    pub fn set_wallpapers(&mut self, w: Wallpapers) {
+    /// the row under the pointer and the letters typed. Rows only added after the shown ones,
+    /// with the pick as it was, keep its scroll.
+    pub fn set_wallpapers(&mut self, mut w: Wallpapers) {
         let same = |a: &ListBox, b: &ListBox| a.items == b.items && a.selected == b.selected;
-        let kept = same(&self.wallpapers.list, &w.list).then_some(self.wallpapers.list.top);
-        self.wallpapers = w;
-        if let Some(top) = kept {
-            self.wallpapers.list.top = top;
+        let shown = match self.wizard.form.item(WALLPAPER).map(|i| &i.control) {
+            Some(Control::ListBox { list, .. }) => list,
+            _ => &self.wallpapers.list,
+        };
+        if !shown.items.is_empty()
+            && shown.selected == w.list.selected
+            && w.list.items.starts_with(&shown.items)
+        {
+            w.list.top = shown.top;
         }
+        self.wallpapers = w;
         if let Some(Control::ListBox { list, icons }) =
             self.wizard.form.item_mut(WALLPAPER).map(|i| &mut i.control)
         {
@@ -483,6 +492,15 @@ impl Welcome {
                 icons.clone_from(&self.wallpapers.icons);
             }
         }
+    }
+
+    /// The wallpaper the background list's picked row picks.
+    pub fn picked_wallpaper(&self) -> Option<&str> {
+        let l = &self.wallpapers;
+        l.list
+            .selected
+            .and_then(|i| l.values.get(i))
+            .map(String::as_str)
     }
 
     pub fn set_screen(&mut self, screen: Screen) {
@@ -697,6 +715,41 @@ mod tests {
         assert_eq!(preview(&w), Some(browsed));
         let browse = form::Event::Pressed(userpicture::BROWSE);
         assert_eq!(w.event(browse, &text, &theme), Outcome::Browse);
+    }
+
+    #[test]
+    fn rows_added_after_the_shown_ones_keep_the_scroll() {
+        let theme = Theme::default();
+        let (mut w, text) = welcome(&theme);
+        w.go(Page::Background, &text, &theme);
+        let filled = |n: usize| {
+            let mut list = ListBox::new((0..n).map(|i| format!("row {i}")).collect(), None);
+            list.select(2, 7);
+            Wallpapers {
+                icons: vec![None; n],
+                values: vec![String::new(); n],
+                list,
+            }
+        };
+        w.set_wallpapers(filled(30));
+        let list = |w: &mut Welcome| match w.wizard.form.item_mut(WALLPAPER).map(|i| &mut i.control)
+        {
+            Some(Control::ListBox { list, .. }) => list.clone(),
+            _ => panic!("the list"),
+        };
+        if let Some(Control::ListBox { list, .. }) =
+            w.wizard.form.item_mut(WALLPAPER).map(|i| &mut i.control)
+        {
+            list.top = 20;
+        }
+        w.set_wallpapers(filled(60));
+        let l = list(&mut w);
+        assert_eq!(l.items.len(), 60, "the added rows show");
+        assert_eq!(l.top, 20, "the list stays scrolled where it was");
+        let mut moved = filled(60);
+        moved.list.items.swap(0, 1);
+        w.set_wallpapers(moved);
+        assert_eq!(list(&mut w).top, 0, "other rows scroll to the pick");
     }
 
     #[test]

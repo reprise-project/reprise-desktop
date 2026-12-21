@@ -118,9 +118,7 @@ impl SettingsApp {
     /// list refilled with them.
     pub(crate) fn load_wallpaper_icons(&mut self, ctx: &mut Ctx) {
         let px = crate::menuhost::list_icon_px(ctx);
-        let none =
-            (ctx.icons.get("process-stop", px)).or_else(|| ctx.icons.get("dialog-cancel", px));
-        self.wallpaper_icons = Some((none, ctx.icons.get("image-x-generic", px)));
+        self.wallpaper_icons = Some(crate::welcome::row_icons(&mut ctx.icons, px));
         self.folder_icon = ctx.icons.get("folder", px);
         let at = (px, ctx.icons.scale());
         if self.picture_icons_at != at {
