@@ -1419,6 +1419,23 @@ fn a_lone_snapped_window_carried_maximized_stays_on_the_screen_it_went_to() {
 }
 
 #[test]
+fn super_left_up_right_down_restores_the_window_to_its_own_place() {
+    use crate::snap::Dir;
+    let (mut h, mut c) = glass_two();
+    let t = open(&mut h, &mut c, 720, 420, (300, 200));
+    h.state.focus_window(t.id);
+    let before = frame(&h, t);
+    for dir in [Dir::Left, Dir::Up, Dir::Right, Dir::Down] {
+        h.state.key_snap(dir);
+        h.roundtrip(&mut c);
+    }
+    h.roundtrip(&mut c);
+    let w = h.state.win(t.id).unwrap();
+    assert!(!w.maximized && w.snapped.is_none(), "restored");
+    assert_eq!(frame(&h, t), before, "back at 300,200");
+}
+
+#[test]
 fn windows_pushed_against_the_right_edge_at_one_height_step_apart_uncut() {
     let (mut h, mut c) = glass_two();
     h.pointer_to(500.0, 500.0);
