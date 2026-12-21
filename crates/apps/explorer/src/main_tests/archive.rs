@@ -56,6 +56,21 @@ fn a_zip_opens_as_a_read_only_folder_that_up_leaves() {
 }
 
 #[test]
+fn a_view_picked_inside_a_zip_leaves_the_general_view_alone() {
+    use shellview::Mode;
+    let (dir, zip) = pack();
+    let mut ctx = test_ctx();
+    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let general = ex.settings.mode.clone();
+    ex.select_paths(std::slice::from_ref(&zip));
+    ex.open_selected(&mut ctx);
+    ex.run(Command::Mode(Mode::List), &mut ctx);
+    assert_eq!(ex.sv.mode, Mode::List);
+    assert_eq!(ex.settings.mode, general);
+    assert!(!ex.settings_dirty, "nothing to save");
+}
+
+#[test]
 fn enter_opens_the_focused_unselected_first_entry_of_a_zip() {
     let (dir, zip) = pack();
     let mut ctx = test_ctx();
