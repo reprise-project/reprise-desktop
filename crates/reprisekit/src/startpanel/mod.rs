@@ -8,7 +8,6 @@ pub mod layout;
 pub mod search;
 
 use crate::raster::Canvas;
-use crate::text::split_mnemonic;
 use crate::textedit::{EditKey, TextEdit};
 use crate::theme::TextUnits;
 
@@ -69,19 +68,14 @@ pub fn lock() -> String {
 pub fn shut_down_options() -> String {
     tr!("startpanel-shut-down-options")
 }
+/// The Blue footer's Log Off label. It takes no access key, so a typed word starting with its
+/// letter reaches the search.
 pub fn log_off() -> String {
-    log_off_keyed().0
+    tr!("startpanel-log-off")
 }
+/// The Blue footer's Turn Off Computer label, keyless like [`log_off`].
 pub fn turn_off() -> String {
-    turn_off_keyed().0
-}
-/// The Blue footer's Log Off label and the char index of its access key.
-pub fn log_off_keyed() -> (String, Option<usize>) {
-    split_mnemonic(&tr!("startpanel-log-off"))
-}
-/// The Blue footer's Turn Off Computer label and the char index of its access key.
-pub fn turn_off_keyed() -> (String, Option<usize>) {
-    split_mnemonic(&tr!("startpanel-turn-off"))
+    tr!("startpanel-turn-off")
 }
 pub fn search_cue() -> String {
     tr!("startpanel-search-cue")
@@ -1037,17 +1031,13 @@ impl StartPanel {
         v
     }
 
-    /// The letter that jumps to row `s`: the footer buttons' access keys, every other row's first
-    /// letter.
+    /// The letter that jumps to row `s`: its first letter. Log Off and Turn Off take none.
     fn jump_letter(&self, s: Spot) -> Option<char> {
         let first = |l: &str| l.chars().next();
-        let keyed = |(l, at): (String, Option<usize>)| l.chars().nth(at.unwrap_or(0));
         match s {
             Spot::Program(i) => self.program(i).and_then(|r| first(&r.name)),
             Spot::AllPrograms => first(&all_programs()),
             Spot::Place(i) => self.places.get(i).and_then(|p| first(&p.label)),
-            Spot::LogOff => keyed(log_off_keyed()),
-            Spot::Shutdown => keyed(turn_off_keyed()),
             _ => None,
         }
     }
@@ -1881,11 +1871,13 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn blue_footer_buttons_jump_on_their_access_keys() {
+    fn blue_log_off_and_turn_off_take_no_letter() {
         let mut p = blue();
-        assert_eq!(p.key(typed("u")), Event::Activate(Spot::Shutdown));
-        assert_eq!(p.key(typed("l")), Event::Activate(Spot::LogOff));
-        assert_eq!(p.key(typed("t")), Event::None, "T is not Turn Off's key");
+        for c in ["l", "u", "t"] {
+            assert_eq!(p.key(typed(c)), Event::None, "{c} runs no session row");
+        }
+        assert_eq!(p.lit(), None);
+        assert!(!p.takes_letter('l') && !p.takes_letter('u'));
     }
 
     #[test]

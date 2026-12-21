@@ -2279,6 +2279,9 @@ const KEY_E: u32 = 18;
 const KEY_R: u32 = 19;
 const KEY_A: u32 = 30;
 const KEY_L: u32 = 38;
+const KEY_K: u32 = 37;
+const KEY_U: u32 = 22;
+const KEY_C: u32 = 46;
 const KEY_T: u32 = 20;
 const KEY_O: u32 = 24;
 const KEY_P: u32 = 25;
@@ -2455,18 +2458,42 @@ fn an_access_key_in_blue_start_runs_its_row_and_its_menu_passes_other_letters_on
     assert_eq!(h.state.menus.len(), 1, "A opens All Programs");
     assert_eq!(launcher_query(&h), None);
     h.state.set_menu_hover(0, None);
-    tap(&mut h, KEY_L);
+    tap(&mut h, KEY_C);
     assert!(
         h.state.start_panel.is_some() && launcher_query(&h).is_none(),
-        "the panel's L under All Programs with no lit row stays put"
+        "the panel's C under All Programs with no lit row stays put"
     );
     tap(&mut h, KEY_Z);
     assert!(h.state.menus.is_empty() && h.state.start_panel.is_none());
     assert_eq!(
         launcher_query(&h).as_deref(),
-        Some("alz"),
-        "the A and L Start kept lead the search; Alt+Z ended the word before them"
+        Some("acz"),
+        "the A and C Start kept lead the search; Alt+Z ended the word before them"
     );
+}
+
+#[test]
+fn a_word_starting_with_a_session_rows_letter_searches_from_classic_and_blue_start() {
+    let starts: [fn() -> crate::harness::Harness; 2] =
+        [classic_start_from_keys, blue_start_from_keys];
+    for start in starts {
+        let mut h = start();
+        for code in [KEY_L, KEY_O, KEY_O, KEY_K] {
+            tap(&mut h, code);
+        }
+        assert_eq!(
+            launcher_query(&h).as_deref(),
+            Some("look"),
+            "L is not Log Off's key"
+        );
+        let mut h = start();
+        tap(&mut h, KEY_U);
+        assert_eq!(
+            launcher_query(&h).as_deref(),
+            Some("u"),
+            "U is not Turn Off's key"
+        );
+    }
 }
 
 #[test]

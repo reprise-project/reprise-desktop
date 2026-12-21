@@ -9,9 +9,7 @@ use crate::shape::{self, CLEAR, Px, Stops};
 use crate::startpanel::bluelayout::BUTTON_PEN;
 use crate::startpanel::layout::Layout;
 use crate::startpanel::search::Grow;
-use crate::startpanel::{
-    PROGRAM_ICON, Spot, StartPanel, all_programs, log_off, log_off_keyed, turn_off, turn_off_keyed,
-};
+use crate::startpanel::{PROGRAM_ICON, Spot, StartPanel, all_programs, log_off, turn_off};
 use crate::style::State;
 use crate::text::TextRenderer;
 use crate::theme::Color;
@@ -298,12 +296,12 @@ pub fn draw(
                 }
             }
             Spot::LogOff | Spot::Shutdown => {
-                let (choice, (label, key)) = if spot == Spot::LogOff {
-                    (Choice::LogOff, log_off_keyed())
+                let (choice, label) = if spot == Spot::LogOff {
+                    (Choice::LogOff, log_off())
                 } else {
-                    (Choice::TurnOff, turn_off_keyed())
+                    (Choice::TurnOff, turn_off())
                 };
-                let (label, key) = (&label, key.unwrap_or(0));
+                let label = &label;
                 let state = if pressed == Some(spot) {
                     State::Pressed
                 } else if is_lit {
@@ -333,33 +331,6 @@ pub fn draw(
                     );
                 });
                 text.draw_run(canvas, pen, base, clip, label, false, m.band_ink, size);
-                if p.keys {
-                    let (sx, sb) = (pen + d, base + d);
-                    key_mark(
-                        canvas,
-                        text,
-                        sx,
-                        sb,
-                        clip,
-                        (label, key),
-                        false,
-                        m.band_shadow,
-                        size,
-                        d,
-                    );
-                    key_mark(
-                        canvas,
-                        text,
-                        pen,
-                        base,
-                        clip,
-                        (label, key),
-                        false,
-                        m.band_ink,
-                        size,
-                        d,
-                    );
-                }
             }
             _ => {}
         }
@@ -756,8 +727,8 @@ mod tests {
     }
 
     /// Opened from the keyboard, each row underlines its first letter in its ink, `d` px under
-    /// the baseline and `d` thick, a lit row in the lit ink and the bottom band's buttons with
-    /// their labels' shadow; nothing else moves.
+    /// the baseline and `d` thick, a lit row in the lit ink; the bottom band's buttons take no
+    /// letter and nothing else moves.
     #[test]
     fn opened_from_the_keyboard_each_row_underlines_its_first_letter() {
         let s = Variant::Blue.scheme();
@@ -812,7 +783,7 @@ mod tests {
                 );
             }
             let moved = (plain.pixels.iter().zip(&marked.pixels)).filter(|(a, b)| a != b);
-            let marks = 1 + 6 + 1 + 5 + 2 * 2;
+            let marks = 1 + 6 + 1 + 5;
             assert_eq!(moved.count(), (marks * 6 * d) as usize, "@{d}");
         }
     }
