@@ -395,6 +395,8 @@ fn the_file_jobs_read_their_arguments_or_fall_back_to_a_folder_window() {
         &["--put", "paste", "/t", "--", "/a"],
         &["--delete"],
         &["--zip", "a.txt"],
+        &["--print"],
+        &["--print", "/d/a.jpg", "b.jpg"],
         &["--extract", "here"],
         &["--extract", "beside", "/a.zip"],
         &["--extract", "to", "a.zip"],
@@ -446,6 +448,10 @@ fn the_file_jobs_read_their_arguments_or_fall_back_to_a_folder_window() {
     assert_eq!(
         alone(&["--zip", "/d/a.txt"]),
         Some(Alone::Zip(vec![PathBuf::from("/d/a.txt")]))
+    );
+    assert_eq!(
+        alone(&["--print", "/d/a.jpg"]),
+        Some(Alone::Print(vec![PathBuf::from("/d/a.jpg")]))
     );
     assert_eq!(
         alone(&["--add-to-zip", "/d/a.zip", "--", "/s/b.txt"]),

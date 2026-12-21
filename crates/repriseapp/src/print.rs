@@ -220,6 +220,8 @@ pub struct Printing {
     asks: u64,
     /// Jobs being drawn or sent.
     sending: Vec<Job>,
+    /// Jobs sent and Save as PDFs asked whose `Msg::Sent` or `Msg::PdfFailed` has not come in.
+    awaiting: usize,
     /// Save as PDF waiting for the token its file dialog takes the focus with.
     to_pdf: Option<ToPdf>,
     /// The token Print asked for, before Save as PDF needs it.
@@ -254,6 +256,7 @@ impl Printing {
             msgs: None,
             asks: 0,
             sending: Vec::new(),
+            awaiting: 0,
             to_pdf: None,
             hand: None,
             folder: None,
@@ -381,6 +384,15 @@ impl Printing {
     /// Whether `win` is a print dialog's or one of its error boxes'.
     pub fn owns(&self, win: WinId) -> bool {
         self.errors.owns(win) || self.dialog(win).is_some()
+    }
+
+    /// No dialog or box is up and no job or Save as PDF is still to be answered, so a program
+    /// started only to print may end.
+    pub fn idle(&self) -> bool {
+        self.open.is_none()
+            && !self.errors.is_shown()
+            && self.to_pdf.is_none()
+            && self.awaiting == 0
     }
 
     /// The window `win` covers: a box covers the dialog it was raised over, Printing Preferences
@@ -728,23 +740,27 @@ impl Printing {
         let creating = Arc::new(AtomicBool::new(false));
         let flag = creating.clone();
         let handle = std::thread::spawn(move || {
-            let sent = send(
-                &http::Server::find(),
-                &listed.laid,
-                choice.range,
-                &queue,
-                driverless,
-                job,
-                &flag,
-            );
-            match &sent {
-                Ok((Some(id), _)) => log::info!("print: job {id} on {queue}"),
-                Ok((None, _)) => log::info!("print: nothing to send to {queue}"),
-                Err(e) => log::warn!("print: {queue} refused the job: {e:?}"),
-            }
-            poster.post(Msg::Sent(sent.map(|(_, missed)| missed)));
+            let failed = |why| Msg::Sent(Err(cups::Error::Spool(why)));
+            answer(&poster, failed, || {
+                let sent = send(
+                    &http::Server::find(),
+                    &listed.laid,
+                    choice.range,
+                    &queue,
+                    driverless,
+                    job,
+                    &flag,
+                );
+                match &sent {
+                    Ok((Some(id), _)) => log::info!("print: job {id} on {queue}"),
+                    Ok((None, _)) => log::info!("print: nothing to send to {queue}"),
+                    Err(e) => log::warn!("print: {queue} refused the job: {e:?}"),
+                }
+                Msg::Sent(sent.map(|(_, missed)| missed))
+            });
         });
         self.sending.push(Job { handle, creating });
+        self.awaiting += 1;
         Step::reply(Reply::redraw_all())
     }
 
@@ -773,30 +789,36 @@ impl Printing {
             self.folder.clone(),
             self.main_handle.clone(),
         );
+        self.awaiting += 1;
         // start_folder stats the folders, which blocks on a stalled network mount.
         std::thread::spawn(move || {
-            let start = topdf::start_folder(last.as_deref(), folder.as_deref());
-            let input = topdf::input(&title, start, parent);
-            let path = match topdf::ask(&input, &hand) {
-                Ok(Some(path)) => path,
-                Ok(None) => return,
-                Err(e) => return poster.post(Msg::PdfFailed(e)),
-            };
-            match topdf::write(&laid, range, &path) {
-                Ok(missed) if missed.nothing => poster.post(Msg::Sent(Ok(missed))),
-                Ok(missed) => {
-                    log::info!("print: saved {}", path.display());
-                    if let Some(dir) = path.parent() {
-                        poster.post(Msg::PdfSaved(dir.to_path_buf()));
+            let failed = |why| Msg::PdfFailed(topdf::Failure::Write(why));
+            answer(&poster, failed, || {
+                let start = topdf::start_folder(last.as_deref(), folder.as_deref());
+                let input = topdf::input(&title, start, parent);
+                let path = match topdf::ask(&input, &hand) {
+                    Ok(Some(path)) => path,
+                    Ok(None) => return Msg::Sent(Ok(Missed::default())),
+                    Err(e) => return Msg::PdfFailed(e),
+                };
+                match topdf::write(&laid, range, &path) {
+                    Ok(missed) if missed.nothing => Msg::Sent(Ok(missed)),
+                    Ok(missed) => {
+                        log::info!("print: saved {}", path.display());
+                        if let Some(dir) = path.parent() {
+                            poster.post(Msg::PdfSaved(dir.to_path_buf()));
+                        }
+                        // The answer comes once the balloon's helper is started: a process
+                        // started only to print (reprise-explorer --print) ends on it.
+                        topdf::announce(&app, &title, &path);
+                        Msg::Sent(Ok(missed))
                     }
-                    poster.post(Msg::Sent(Ok(missed)));
-                    topdf::announce(&app, &title, &path);
+                    Err(e) => {
+                        log::warn!("print: {}: {e}", path.display());
+                        Msg::PdfFailed(topdf::Failure::Write(e.to_string()))
+                    }
                 }
-                Err(e) => {
-                    log::warn!("print: {}: {e}", path.display());
-                    poster.post(Msg::PdfFailed(topdf::Failure::Write(e.to_string())));
-                }
-            }
+            });
         });
     }
 
@@ -811,6 +833,9 @@ impl Printing {
         let msgs: Vec<Msg> = rx.try_iter().collect();
         let mut changed = false;
         for m in msgs {
+            if matches!(m, Msg::Sent(_) | Msg::PdfFailed(_)) {
+                self.awaiting = self.awaiting.saturating_sub(1);
+            }
             changed |= match m {
                 Msg::Listed(ask, l) => self.listed(ask, l),
                 Msg::Laid(ask, l) => self.preview_laid(ask, l),
@@ -977,6 +1002,19 @@ impl Printing {
         let form = self.dialog_mut(win)?;
         Some(DropForm { form, px: None })
     }
+}
+
+/// Posts the answer `work` gives, or `failed` with the panic's message should it panic, so the
+/// answer [`Printing::idle`] waits for always comes.
+fn answer(poster: &Poster<Msg>, failed: impl FnOnce(String) -> Msg, work: impl FnOnce() -> Msg) {
+    let msg = std::panic::catch_unwind(std::panic::AssertUnwindSafe(work)).unwrap_or_else(|p| {
+        let why = (p.downcast_ref::<&str>().map(|s| s.to_string()))
+            .or_else(|| p.downcast_ref::<String>().cloned())
+            .unwrap_or_default();
+        log::warn!("print: a job's thread panicked: {why}");
+        failed(why)
+    });
+    poster.post(msg);
 }
 
 /// A job on its thread; `creating` while cupsd sets up a driverless printer's queue.
@@ -1421,6 +1459,34 @@ mod tests {
         assert_eq!(reply.handoffs, 0, "no file dialog to hand a token to");
         assert!(p.children().is_empty(), "Print went ahead");
         assert!(p.to_pdf.is_none(), "the job went to the printer");
+        assert!(!p.idle(), "the job's answer is still to come");
+        let end = Instant::now() + Duration::from_secs(10);
+        while !p.errors.is_shown() {
+            assert!(Instant::now() < end, "the refusal comes back");
+            p.wake();
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(!p.idle(), "the box is up");
+        p.errors.close();
+        assert!(p.idle());
+    }
+
+    #[test]
+    fn a_job_whose_thread_panics_still_answers_and_print_turns_idle() {
+        let ctx = ctx();
+        let mut p = Printing::new("Test");
+        let poster = p.poster(&ctx);
+        p.awaiting = 1;
+        std::thread::spawn(move || {
+            let failed = |why| Msg::PdfFailed(topdf::Failure::Write(why));
+            answer(&poster, failed, || panic!("a picture the drawer chokes on"));
+        })
+        .join()
+        .expect("the panic stays on the job's thread");
+        assert!(p.wake(), "the failure is shown");
+        assert!(!p.idle(), "the box is up");
+        p.errors.close();
+        assert!(p.idle());
     }
 
     #[test]

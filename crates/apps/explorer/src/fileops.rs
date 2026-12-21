@@ -2722,17 +2722,26 @@ impl Explorer {
         }
     }
 
-    /// Opens Print on a selection of pictures ([`Explorer::print_pictures`]). Other files go to the
-    /// default printer; one warning box tells what did not print.
+    /// Print on the selected files ([`Explorer::print_paths`]).
     pub(crate) fn print_selected(&mut self, ctx: &mut Ctx) -> Reply {
         let Some(items) = self.selected_local() else {
             return Reply::none();
         };
         let paths: Vec<PathBuf> = items.iter().map(|it| it.path.clone()).collect();
-        if items
-            .iter()
-            .all(|it| !it.is_dir && repriseapp::decode::is_image(&it.path))
-        {
+        let pictures =
+            (items.iter()).all(|it| !it.is_dir && repriseapp::decode::is_image(&it.path));
+        self.print_paths(paths, pictures, ctx)
+    }
+
+    /// Opens Print on `paths` when they are all `pictures` ([`Explorer::print_pictures`]). Other
+    /// files go to the default printer; one warning box tells what did not print.
+    pub(crate) fn print_paths(
+        &mut self,
+        paths: Vec<PathBuf>,
+        pictures: bool,
+        ctx: &mut Ctx,
+    ) -> Reply {
+        if pictures {
             self.print_pictures(paths, ctx);
             return Reply::redraw();
         }

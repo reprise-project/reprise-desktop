@@ -466,3 +466,19 @@ fn zip_password_asks_for_a_password_or_says_first_why_the_zip_takes_none() {
         _ => panic!("the refusal, before any password is asked"),
     }
 }
+
+#[test]
+fn print_on_pictures_opens_print_and_ends_once_it_closes() {
+    let t = tempfile::tempdir().expect("a temp dir");
+    let (a, b) = (t.path().join("a.jpg"), t.path().join("b.png"));
+    for p in [&a, &b] {
+        std::fs::write(p, b"picture").expect("write");
+    }
+    let mut ctx = test_ctx();
+    let mut app = started(&["--print".as_ref(), a.as_os_str(), b.as_os_str()]);
+    let print = repriseapp::print::PRINT;
+    assert!(!run(&mut app, &mut ctx, |ex| !ex.printing.idle()));
+    assert!(app.children().iter().any(|c| c.id == print), "Print is up");
+    app.event(print, key_event_escape(), &mut ctx);
+    run_out(&mut app, &mut ctx);
+}
