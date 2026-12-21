@@ -76,6 +76,9 @@ struct Landed {
     picture: Option<Result<(), Option<String>>>,
     thumbs: Option<(ThumbsFor, Vec<(Builtin, Canvas)>)>,
     monitor: Option<settings::MonitorPicture>,
+    /// The scanned pictures, with those browsed before the scan and the shown one placed among
+    /// them.
+    scanned: Option<Vec<PathBuf>>,
 }
 
 impl Landed {
@@ -87,6 +90,7 @@ impl Landed {
             || self.picture.is_some()
             || self.thumbs.is_some()
             || self.monitor.is_some()
+            || self.scanned.is_some()
     }
 }
 
@@ -182,9 +186,18 @@ struct WelcomeApp {
     face_asked: bool,
     /// A picture was picked or browsed, so the account's own landing late stays behind it.
     face_picked: bool,
-    /// Pictures browsed for the background, listed after the built-ins.
+    /// The Pictures folder's pictures and those browsed for the background, listed after the
+    /// built-ins.
     wallpaper_paths: Vec<PathBuf>,
+    /// The Pictures folder was asked for, once the background page first shows.
+    scan_asked: bool,
+    /// The background list's "(None)" and picture row icons, and the icon size and scale they
+    /// were loaded at.
+    row_icons: Option<((i32, i32), settings::RowIcons)>,
     thumbs: Vec<(Builtin, Canvas)>,
+    /// The background list holds `wallpaper_paths`, `row_icons` and `thumbs` as they are: a
+    /// pick of a listed row leaves its rows alone.
+    listed: bool,
     /// What the thumbnails drawn or being drawn are for.
     thumbs_for: Option<ThumbsFor>,
     /// The monitor's last picture, and the file being drawn or decoded for it.
@@ -258,7 +271,10 @@ impl WelcomeApp {
             face_asked: false,
             face_picked: false,
             wallpaper_paths: Vec::new(),
+            scan_asked: false,
+            row_icons: None,
             thumbs: Vec::new(),
+            listed: false,
             thumbs_for: None,
             monitor: None,
             decoding: None,
@@ -386,11 +402,16 @@ impl WelcomeApp {
         if let Some(set) = landed.picture {
             self.took_picture(set);
         }
-        let drawn = landed.thumbs.is_some() || landed.monitor.is_some();
+        let drawn = landed.thumbs.is_some() || landed.monitor.is_some() || landed.scanned.is_some();
+        if let Some(found) = landed.scanned {
+            self.wallpaper_paths = settings::merge_scan(found, &self.wallpaper_paths);
+            self.listed = false;
+        }
         if let Some((key, thumbs)) = landed.thumbs
             && self.thumbs_for.as_ref() == Some(&key)
         {
             self.thumbs = thumbs;
+            self.listed = false;
         }
         if let Some(m) = landed.monitor {
             self.decoding = None;
@@ -519,7 +540,8 @@ impl WelcomeApp {
     }
 
     /// A page entered from `was`: the picture page asks for the account's picture the first
-    /// time, and the background page fills its list and monitor.
+    /// time, and the background page fills its list and monitor, asking for the Pictures
+    /// folder's pictures the first time.
     fn follow_page(&mut self, was: Page, ctx: &Ctx) {
         let Some(page) = self.welcome.as_ref().map(|w| w.page).filter(|p| *p != was) else {
             return;
@@ -527,7 +549,31 @@ impl WelcomeApp {
         if page == Page::Picture && !std::mem::replace(&mut self.face_asked, true) {
             self.ask_face(ctx);
         }
+        if page == Page::Background && !std::mem::replace(&mut self.scan_asked, true) {
+            let mut had = self.wallpaper_paths.clone();
+            let on = (ctx.screen.clone()).or_else(|| ctx.screens.first().cloned());
+            if let Some(w) = &self.welcome
+                && let Some(p) = settings::shown_picture(&self.text, &w.picks, on.as_deref())
+                && !had.contains(&p)
+            {
+                had.push(p);
+            }
+            let scan = move || settings::merge_scan(settings::scan(), &had);
+            self.off_loop(scan, |l, found| l.scanned = Some(found));
+        }
         self.follow_background(ctx);
+    }
+
+    /// The background list's row icons at its icon size and the screen's scale, loaded again
+    /// when either moved.
+    fn load_row_icons(&mut self, ctx: &mut Ctx) {
+        let px = listbox::icon_px(&ctx.forms().controls());
+        let at = (px, ctx.icons.scale());
+        if self.row_icons.as_ref().is_none_or(|(was, _)| *was != at) {
+            self.row_icons = Some((at, settings::row_icons(&mut ctx.icons, px)));
+            self.listed = false;
+            self.follow_background(ctx);
+        }
     }
 
     /// Reads the account's picture on `home`; past [`HOME_WAIT`] it lands on a wake.
@@ -601,25 +647,32 @@ impl WelcomeApp {
     /// While the background page shows: its list and monitor for the picks as the window's
     /// screen wears them, with the built-ins' thumbnails and the monitor's picture drawn off the
     /// loop when missing. Called when the page is entered or laid out again, the picks, the
-    /// file's text or the listed pictures move, or a drawing lands.
+    /// file's text or the listed pictures move, or a drawing lands. The list is filled again
+    /// only when its rows moved or its picked row is not the shown wallpaper.
     fn fill_background(&mut self, w: &mut Welcome, ctx: &Ctx) {
         if w.page != Page::Background {
             return;
         }
         let picks = w.picks.clone();
         let on = (ctx.screen.clone()).or_else(|| ctx.screens.first().cloned());
-        let (list, icons, values) = settings::wallpapers(
-            &self.text,
-            &picks,
-            on.as_deref(),
-            &self.wallpaper_paths,
-            &self.thumbs,
-        );
-        w.set_wallpapers(Wallpapers {
-            list,
-            icons,
-            values,
-        });
+        let shown = settings::wallpaper(&self.text, &picks, on.as_deref());
+        let lit = w.picked_wallpaper();
+        if !self.listed || !lit.is_some_and(|v| settings::same_wallpaper(v, &shown)) {
+            let (list, icons, values) = settings::wallpapers(
+                &self.text,
+                &picks,
+                on.as_deref(),
+                &self.wallpaper_paths,
+                self.row_icons.as_ref().map(|(_, icons)| icons),
+                &self.thumbs,
+            );
+            w.set_wallpapers(Wallpapers {
+                list,
+                icons,
+                values,
+            });
+            self.listed = true;
+        }
         let want = settings::monitor_file(&self.text, &picks, on.as_deref());
         let shown = self.monitor.as_ref().filter(|m| m.path == want);
         w.set_screen(settings::screen(&self.text, &picks, on.as_deref(), shown));
@@ -710,6 +763,7 @@ impl WelcomeApp {
         }
         if !self.wallpaper_paths.contains(&path) {
             self.wallpaper_paths.push(path.clone());
+            self.listed = false;
         }
         self.welcome(ctx).picks.wallpaper = Some(path.to_string_lossy().into_owned());
         self.picked(ctx);
@@ -869,6 +923,7 @@ impl App for WelcomeApp {
         if !std::mem::replace(&mut self.primed, true) {
             self.browse_host.icons.prime(&mut ctx.icons);
         }
+        self.load_row_icons(ctx);
         if win == BROWSE {
             return self.browse_event(ev, ctx);
         }
@@ -1112,6 +1167,101 @@ mod tests {
             row.starts_with("Fold"),
             "'fo' lands on a Fold row, not {row}"
         );
+    }
+
+    #[test]
+    fn the_pictures_folders_pictures_join_the_background_list_with_the_picture_icon() {
+        let mut app = WelcomeApp::new(scratch("scan").join("config.toml"), home(), None);
+        let ctx = test_ctx(100);
+        let forms = ctx.forms();
+        app.welcome(&ctx).go(Page::Background, &ctx.text, &forms);
+        let picture = Canvas::new(16, 16);
+        app.row_icons = Some(((16, 1), (None, Some(picture.clone()))));
+        lock(&app.late).scanned = Some(vec![PathBuf::from("/pictures/Night sky.jpg")]);
+        app.woke(&ctx);
+        let form = &app.welcome(&ctx).wizard.form;
+        let Some(reprisekit::controls::form::Control::ListBox { list, icons }) =
+            form.item(welcome::WALLPAPER).map(|i| &i.control)
+        else {
+            panic!("the list");
+        };
+        let row = (list.items.iter()).position(|r| r.starts_with("Night sky"));
+        assert!(
+            row.is_some(),
+            "the scanned picture is listed: {:?}",
+            list.items
+        );
+        assert_eq!(icons[row.unwrap()], Some(picture));
+    }
+
+    #[test]
+    fn a_pick_of_a_listed_row_leaves_the_background_rows_alone_until_they_move() {
+        fn first_icon(w: &mut Welcome) -> &mut Option<Canvas> {
+            match w
+                .wizard
+                .form
+                .item_mut(welcome::WALLPAPER)
+                .map(|i| &mut i.control)
+            {
+                Some(reprisekit::controls::form::Control::ListBox { icons, .. }) => &mut icons[0],
+                _ => panic!("the list"),
+            }
+        }
+        let mut app = WelcomeApp::new(scratch("listed").join("config.toml"), home(), None);
+        let ctx = test_ctx(100);
+        let forms = ctx.forms();
+        app.welcome(&ctx).go(Page::Background, &ctx.text, &forms);
+        app.follow_background(&ctx);
+        let mark = Some(Canvas::new(3, 3));
+        *first_icon(app.welcome(&ctx)) = mark.clone();
+        let w = app.welcome(&ctx);
+        if let Some(reprisekit::controls::form::Control::ListBox { list, .. }) = w
+            .wizard
+            .form
+            .item_mut(welcome::WALLPAPER)
+            .map(|i| &mut i.control)
+        {
+            list.selected = Some(2);
+        }
+        let changed = reprisekit::controls::form::Event::Changed(welcome::WALLPAPER);
+        assert_eq!(w.event(changed, &ctx.text, &forms), Outcome::Picked);
+        app.follow_background(&ctx);
+        assert_eq!(
+            *first_icon(app.welcome(&ctx)),
+            mark,
+            "the rows are not built again"
+        );
+        lock(&app.late).scanned = Some(vec![PathBuf::from("/pictures/Night sky.jpg")]);
+        app.woke(&ctx);
+        assert_eq!(
+            *first_icon(app.welcome(&ctx)),
+            None,
+            "new pictures build the rows"
+        );
+    }
+
+    #[test]
+    fn the_background_list_shows_every_built_in_name_and_its_tag_whole() {
+        reprisekit::pins::fonts();
+        let mut app = WelcomeApp::new(scratch("whole").join("config.toml"), home(), None);
+        let ctx = test_ctx(100);
+        let forms = ctx.forms();
+        app.welcome(&ctx).go(Page::Background, &ctx.text, &forms);
+        app.follow_background(&ctx);
+        let form = &app.welcome(&ctx).wizard.form;
+        let it = form.item(welcome::WALLPAPER).unwrap();
+        let reprisekit::controls::form::Control::ListBox { list, icons } = &it.control else {
+            panic!("the list");
+        };
+        assert!(list.items.len() > 20, "every built-in is listed");
+        let lay = listbox::layout(list, it.rect, &forms.controls());
+        let room = lay.inner.width - listbox::text_x(list, &lay, icons) - 2;
+        let px = forms.fonts.size_px;
+        let gap = 8;
+        for (row, tag) in list.items.iter().zip(&list.detail) {
+            let w = ctx.text.measure(row, false, px) + gap + ctx.text.measure(tag, false, px);
+            assert!(w <= room, "{row} {tag}: {w} px in a {room} px row");
+        }
     }
 
     #[test]
