@@ -1,0 +1,52 @@
+Classic 1 lit None 3d132190ffa8a0ad
+Classic 1 lit Some(2) d1612106d6dbd45c
+Classic 2 lit None a4e0228242875d8d
+Classic 2 lit Some(2) 19fa3cb35808caee
+Blue Blue 1 lit None 84c57db00ebae5d4
+Blue Blue 1 lit Some(2) 9334068fff8ff5ff
+Blue Blue 2 lit None 3c4d26371d3d7e14
+Blue Blue 2 lit Some(2) 66b4958971e97477
+Blue Olive 1 lit None 84c57db00ebae5d4
+Blue Olive 1 lit Some(2) 0e1be1ab75d4bbd1
+Blue Olive 2 lit None 3c4d26371d3d7e14
+Blue Olive 2 lit Some(2) 01705c6fa2ecbd9b
+Blue Silver 1 lit None d50b8f5bd3e3a3dc
+Blue Silver 1 lit Some(2) b359d29a86546353
+Blue Silver 2 lit None 44dcc52f966a0984
+Blue Silver 2 lit Some(2) ecbcd12e9f7a228a
+Blue Slate 1 lit None 33490884a6157e30
+Blue Slate 1 lit Some(2) ac0d5d1aced56c24
+Blue Slate 2 lit None 1efeba024c0ef7e4
+Blue Slate 2 lit Some(2) c014ce76c85a1ba3
+Blue Sapphire 1 lit None 781f51f5e16eeb8e
+Blue Sapphire 1 lit Some(2) 166eb4dde22f9863
+Blue Sapphire 2 lit None cc846fcfea769e02
+Blue Sapphire 2 lit Some(2) adfafbc38cc3cd65
+Blue Obsidian 1 lit None 781f51f5e16eeb8e
+Blue Obsidian 1 lit Some(2) 66db9112af9af90a
+Blue Obsidian 2 lit None cc846fcfea769e02
+Blue Obsidian 2 lit Some(2) 5b6d9055d58aee45
+Blue Ember 1 lit None 8bd6317f53a59f4d
+Blue Ember 1 lit Some(2) 2c82acef91462f28
+Blue Ember 2 lit None 443f48a6d589c405
+Blue Ember 2 lit Some(2) fbdd0e7485d5a673
+Blue Cobalt 1 lit None 781f51f5e16eeb8e
+Blue Cobalt 1 lit Some(2) 4943f4739df6696e
+Blue Cobalt 2 lit None cc846fcfea769e02
+Blue Cobalt 2 lit Some(2) 7e747a6c686fd4fd
+Blue Carbon 1 lit None 781f51f5e16eeb8e
+Blue Carbon 1 lit Some(2) f7a2c81e63b4eefb
+Blue Carbon 2 lit None cc846fcfea769e02
+Blue Carbon 2 lit Some(2) 9290c98d04cd878f
+Blue Steel 1 lit None d50b8f5bd3e3a3dc
+Blue Steel 1 lit Some(2) b76f71fa9ff3535f
+Blue Steel 2 lit None 44dcc52f966a0984
+Blue Steel 2 lit Some(2) a5e2a47fcbe48bc3
+Glass Light 1 lit None 698a9ca1e0f0057f
+Glass Light 1 lit Some(2) 4c6385695e9cb297
+Glass Light 2 lit None 4fa59c3d97504916
+Glass Light 2 lit Some(2) 451c584353e13745
+Glass Dark 1 lit None 7627af7467d8a8cd
+Glass Dark 1 lit Some(2) 287339e0d1c7675b
+Glass Dark 2 lit None 5685d1d7ee71a181
+Glass Dark 2 lit Some(2) ed25b55c1ca9bd6c

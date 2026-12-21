@@ -303,6 +303,7 @@ pub fn draw_menu_at(
                 detail_unseen,
                 bold,
                 glyph,
+                shield,
                 ..
             } => {
                 // A disabled row highlights too, its text staying grey.
@@ -327,6 +328,13 @@ pub fn draw_menu_at(
                 let etched = !*enabled && !hovered_here && !flat;
                 let glyph_y = centred(r, 7 * k, s);
                 match icon {
+                    _ if *shield => {
+                        debug_assert!(
+                            !*checked,
+                            "a menu without a gutter has no room for a check and a shield"
+                        );
+                        draw_row_shield(canvas, layout, *r, *enabled, s);
+                    }
                     Some(ic) => {
                         // A symbolic icon on a lit row takes the row's ink, as its label does.
                         let (ground, ink) = match hovered_here && crate::icon::is_symbolic(ic) {
@@ -591,6 +599,7 @@ fn draw_gutter_menu(
             detail_unseen,
             bold,
             glyph,
+            shield,
             ..
         } = item
         else {
@@ -615,6 +624,12 @@ fn draw_gutter_menu(
         };
         let square = Rect::new(r.x, r.y, r.height, r.height);
         match icon {
+            _ if *shield => {
+                if *checked {
+                    look::draw_check_box(marks, canvas, square, lit, !*enabled, g);
+                }
+                draw_row_shield(canvas, layout, r, *enabled, s);
+            }
             Some(ic) => {
                 // A checked row's icon sits in the check's box, which stands for the mark.
                 if *checked {
@@ -743,4 +758,12 @@ pub fn draw_drop_mark(canvas: &mut Canvas, theme: &Theme, layout: &MenuLayout, s
     };
     let line = Rect::new(r.x + s, y.max(0), r.width - 2 * s, 2 * s);
     canvas.fill_rect(line, theme.colors.menu_text);
+}
+
+/// The administrator shield centred in row `r`'s icon slot, grey unless `enabled`.
+fn draw_row_shield(canvas: &mut Canvas, layout: &MenuLayout, r: Rect, enabled: bool, s: i32) {
+    use crate::art::shield;
+    let x = r.x + layout.icon_x + (layout.icon - shield::W * s) / 2;
+    let y = r.y + (r.height - shield::H * s) / 2;
+    canvas.blit_over(x, y, &shield::draw(enabled, s));
 }

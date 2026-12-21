@@ -1150,7 +1150,7 @@ fn entry_constructor_defaults() {
     let e = MenuItem::entry("x");
     assert!(matches!(
         e,
-        MenuItem::Entry { ref label, icon: None, enabled: true, checked: false, toggle: false, radio: false, submenu: false, mnemonic: None, shortcut: None, bold: false, glyph: None, enter_only: false, detail: None, detail_unseen: false, keyless: false } if label == "x"
+        MenuItem::Entry { ref label, icon: None, enabled: true, checked: false, toggle: false, radio: false, submenu: false, mnemonic: None, shortcut: None, bold: false, glyph: None, enter_only: false, detail: None, detail_unseen: false, keyless: false, shield: false } if label == "x"
     ));
 }
 
@@ -3414,4 +3414,95 @@ fn window_menu_glyphs_grow_with_the_text() {
             }
         }
     }
+}
+
+/// A printer's menu with Set as Default Printer and a greyed Pause Printing shielded when `on`.
+fn printer_rows(on: bool) -> Vec<MenuItem> {
+    vec![
+        MenuItem::item("&Open").bold(true),
+        MenuItem::Separator,
+        MenuItem::item("Set as De&fault Printer").shield(on),
+        MenuItem::item("Pa&use Printing").shield(on).enabled(false),
+        MenuItem::item("P&roperties"),
+    ]
+}
+
+#[test]
+fn a_shielded_row_draws_the_shield_in_its_icon_slot_in_every_look() {
+    crate::pins::fonts();
+    let mut got = Vec::new();
+    for (name, base) in crate::interfaces::every_look() {
+        let (on, off) = (printer_rows(true), printer_rows(false));
+        let style = MenuStyle::context_for(&base, &on);
+        assert_eq!(
+            style,
+            MenuStyle::context(&base, ContextBitmaps::Icons),
+            "{name}: a shield takes the icon column"
+        );
+        let text = TextRenderer::load(&base.fonts);
+        let fitted = style.fit(&text, &on, base.fonts.size_px, 400);
+        let l = MenuLayout::compute_styled(&fitted, &on, usize::MAX);
+        for s in [1, 2] {
+            let (theme, lay) = (base.scaled(s), l.scaled(s));
+            let text = TextRenderer::load(&theme.fonts);
+            let drawn = |items: &[MenuItem], lit: Option<usize>| {
+                let mut c = Canvas::new(lay.width as u32, lay.height as u32);
+                draw_menu(&mut c, &theme, &text, &lay, items, lit, "", false);
+                c
+            };
+            let slots: Vec<Rect> = [2, 3]
+                .map(|i| {
+                    let r = lay.rows[i];
+                    Rect::new(r.x + lay.icon_x, r.y, lay.icon, r.height)
+                })
+                .into();
+            for lit in [None, Some(2)] {
+                let (shielded, plain) = (drawn(&on, lit), drawn(&off, lit));
+                for slot in &slots {
+                    let inked = (slot.x..slot.right())
+                        .flat_map(|x| (slot.y..slot.bottom()).map(move |y| (x, y)))
+                        .any(|(x, y)| shielded.get(x, y) != plain.get(x, y));
+                    assert!(inked, "{name} {s} {lit:?}: the shield fills its row's slot");
+                }
+                for y in 0..lay.height {
+                    for x in 0..lay.width {
+                        if !slots.iter().any(|sl| sl.contains(x, y)) {
+                            assert_eq!(
+                                shielded.get(x, y),
+                                plain.get(x, y),
+                                "{name} {s} {lit:?}: ({x}, {y}) is outside the slots"
+                            );
+                        }
+                    }
+                }
+                got.push((format!("{name} {s} lit {lit:?}"), fnv(&shielded)));
+            }
+        }
+    }
+    crate::pins::check("menu/shield", &got);
+}
+
+#[test]
+fn a_shielded_row_reads_the_shield_out_after_its_detail() {
+    let mut items = printer_rows(true);
+    items[3] = items[3].clone().detail(Some("Offline".into()));
+    let style = MenuStyle::context_for(&Theme::default(), &items);
+    let lay = MenuLayout::compute_styled(&style, &items, 99);
+    let mut t = Tree::window("", (400, 300));
+    let (_, rows, _) = access_menu(
+        &mut t,
+        access::ROOT,
+        0,
+        &items,
+        &lay,
+        Rect::new(0, 0, 9, 9),
+        None,
+        None,
+    );
+    let described: Vec<Option<String>> = (rows.iter())
+        .map(|id| t.get(*id).unwrap().description().map(str::to_string))
+        .collect();
+    let shield = tr!("shield-button-description");
+    let both = format!("Offline, {shield}");
+    assert_eq!(described, [None, None, Some(shield), Some(both), None]);
 }

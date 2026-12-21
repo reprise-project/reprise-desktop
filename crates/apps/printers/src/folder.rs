@@ -200,7 +200,9 @@ fn actions(p: &Printer, s: &Snapshot, menu: bool) -> Vec<(String, bool, Option<A
 /// Whether `act` asks for an administrator's password under `prompts`.
 fn asks_admin(act: &Option<Act>, prompts: cups::Prompts) -> bool {
     match act {
-        Some(Act::Out(Outcome::Delete(_) | Outcome::Pause(_) | Outcome::Resume(_)))
+        Some(Act::Out(
+            Outcome::Add | Outcome::Delete(_) | Outcome::Pause(_) | Outcome::Resume(_),
+        ))
         | Some(Act::Rename) => prompts.any,
         Some(Act::Out(Outcome::SetDefault(_))) => prompts.set_default,
         Some(Act::Out(Outcome::CancelAll(_))) => prompts.cancel_all,
@@ -474,7 +476,7 @@ impl Folder {
         self.set_pane(s);
     }
 
-    /// Shields the tasks that `prompts` says ask for an administrator.
+    /// Shields the tasks, commands and menu rows that `prompts` says ask for an administrator.
     pub fn shield(&mut self, prompts: cups::Prompts, s: &Snapshot) {
         self.prompts = prompts;
         self.set_pane(s);
@@ -723,7 +725,9 @@ impl Folder {
                                 (MenuItem::Separator, None)
                             } else {
                                 let bold = label == tr!("folder-open");
-                                (item(&label, enabled).bold(bold), act.filter(|_| enabled))
+                                let shield = asks_admin(&act, self.prompts);
+                                let row = item(&label, enabled).bold(bold).shield(shield);
+                                (row, act.filter(|_| enabled))
                             }
                         })
                         .collect(),
@@ -731,7 +735,7 @@ impl Folder {
                 },
                 (None, None) => vec![
                     (
-                        item(&tr!("folder-add-printer"), s.running),
+                        item(&tr!("folder-add-printer"), s.running).shield(self.prompts.any),
                         s.running.then_some(Act::Out(Outcome::Add)),
                     ),
                     (
@@ -1293,6 +1297,46 @@ mod tests {
         f.press(one(r.x + 40, r.bottom() - 20), BTN_RIGHT, &s, &ctx);
         f.key(&key(keysym::DOWN), &s, &ctx);
         assert_eq!(f.key(&key(keysym::RETURN), &s, &ctx), Outcome::Add);
+    }
+
+    #[test]
+    fn the_context_menu_shields_the_rows_that_ask_and_reads_the_shield_out() {
+        use reprisekit::access::accesskit::Role;
+        let ctx = ctx();
+        let s = snap();
+        let mut f = folder(None);
+        f.shield(
+            cups::Prompts {
+                any: true,
+                set_default: true,
+                cancel_all: false,
+            },
+            &s,
+        );
+        let shielded = |f: &Folder| -> Vec<String> {
+            let mut tree = Tree::window("folder", CLIENT);
+            f.access(&mut tree, &ctx);
+            (tree.nodes())
+                .filter(|(_, n)| n.role() == Role::MenuItem)
+                .filter(|(_, n)| n.description() == Some("Needs an administrator's password"))
+                .filter_map(|(_, n)| tree.name_of(n))
+                .collect()
+        };
+        let (x, y) = row_point(&f, &ctx, 1);
+        f.press(one(x, y), BTN_RIGHT, &s, &ctx);
+        assert_eq!(
+            shielded(&f),
+            [
+                "Set as Default Printer",
+                "Resume Printing",
+                "Delete",
+                "Rename"
+            ]
+        );
+        f.key(&key(keysym::ESCAPE), &s, &ctx);
+        let (_, r) = f.layout(&ctx);
+        f.press(one(r.x + 40, r.bottom() - 20), BTN_RIGHT, &s, &ctx);
+        assert_eq!(shielded(&f), ["Add Printer"]);
     }
 
     #[test]

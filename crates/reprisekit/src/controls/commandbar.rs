@@ -7,6 +7,7 @@
 use crate::access::{self, Tree, accesskit};
 use crate::art::cmdglyph::{self, CmdGlyph};
 use crate::art::viewsicon;
+use crate::classic::widgets::SHIELD_LEAD;
 use crate::controls::metrics::ControlMetrics;
 use crate::look::Paint;
 use crate::look::widgets::draw_focus_ring;
@@ -69,6 +70,8 @@ pub struct Item {
     pub command: u32,
     pub drop: Drop,
     pub enabled: bool,
+    /// It asks for an administrator: the shield goes before its label.
+    pub shield: bool,
 }
 
 impl Item {
@@ -78,6 +81,7 @@ impl Item {
             command,
             drop: Drop::None,
             enabled: true,
+            shield: false,
         }
     }
 
@@ -87,6 +91,10 @@ impl Item {
 
     pub fn enabled(self, enabled: bool) -> Item {
         Item { enabled, ..self }
+    }
+
+    pub fn shield(self, shield: bool) -> Item {
+        Item { shield, ..self }
     }
 }
 
@@ -251,7 +259,7 @@ pub fn height(cm: &ControlMetrics) -> i32 {
 
 fn item_width(item: &Item, text: &TextRenderer, px: u32, cm: &ControlMetrics) -> (i32, i32) {
     let u = cm.text;
-    let label = text.measure(&item.label, false, px);
+    let label = text.measure(&item.label, false, px) + i32::from(item.shield) * u.len(SHIELD_LEAD);
     let arrow = u.len(ARROW_GAP) + u.len(ARROW_W);
     match item.drop {
         Drop::None => (2 * u.len(PAD) + label, 0),
@@ -516,10 +524,19 @@ pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, bar: &Commandbar, l:
             Drop::Split => p.text.len(SPLIT_GAP) * s,
             _ => pad,
         };
+        let lead = match item.shield {
+            true => {
+                use crate::art::shield;
+                let y = main.y + (main.height - shield::H * s) / 2;
+                c.blit_over(main.x + pad, y, &shield::draw(item.enabled, s));
+                p.text.len(SHIELD_LEAD) * s
+            }
+            false => 0,
+        };
         let label = Rect::new(
-            main.x + pad,
+            main.x + pad + lead,
             main.y,
-            (main.width - pad - after).max(0),
+            (main.width - pad - lead - after).max(0),
             main.height,
         );
         text.draw(c, label, &item.label, false, ink, Align::Left, px);
@@ -642,56 +659,53 @@ pub fn access(
 ) -> NodeId {
     let node = access::named(Role::Toolbar, l.bar, &tr!("commandbar-bar"));
     let id = tree.push(parent, key, node);
-    let push =
-        |tree: &mut Tree, k: (u8, usize), r: Rect, label: &str, enabled: bool, menu: bool| {
-            let mut n = access::button(r, label, enabled, false);
-            if menu {
-                n.set_has_popup(accesskit::HasPopup::Menu);
-            }
-            tree.push(id, k, n);
-        };
+    let button = |r: Rect, label: &str, enabled: bool, menu: bool| {
+        let mut n = access::button(r, label, enabled, false);
+        if menu {
+            n.set_has_popup(accesskit::HasPopup::Menu);
+        }
+        n
+    };
+    let push = |tree: &mut Tree, hit: Hit, r: Rect, enabled: bool, menu: bool| {
+        tree.push(id, node_key(hit), button(r, &name(bar, hit), enabled, menu));
+    };
     for (i, (slot, item)) in l.items.iter().zip(&bar.left).enumerate() {
-        push(
-            tree,
-            (0, i),
-            slot.main,
-            &name(bar, Hit::Item(i)),
-            item.enabled,
-            item.drop == Drop::Menu,
-        );
+        let menu = item.drop == Drop::Menu;
+        let mut n = button(slot.main, &name(bar, Hit::Item(i)), item.enabled, menu);
+        if item.shield {
+            n.set_description(tr!("shield-button-description"));
+        }
+        tree.push(id, node_key(Hit::Item(i)), n);
         if let Some(drop) = slot.drop {
-            let drop_name = name(bar, Hit::ItemDrop(i));
-            push(tree, (1, i), drop, &drop_name, item.enabled, true);
+            push(tree, Hit::ItemDrop(i), drop, item.enabled, true);
         }
     }
     if let Some(more) = l.more {
-        push(tree, (2, 0), more, &name(bar, Hit::More), true, true);
+        push(tree, Hit::More, more, true, true);
     }
     if let Some((cycle, drop)) = l.views {
-        push(
-            tree,
-            (3, 0),
-            cycle,
-            &name(bar, Hit::ViewsCycle),
-            true,
-            false,
-        );
-        push(tree, (3, 1), drop, &name(bar, Hit::ViewsDrop), true, true);
+        push(tree, Hit::ViewsCycle, cycle, true, false);
+        push(tree, Hit::ViewsDrop, drop, true, true);
     }
     if let Some(r) = l.pane {
         let shown = accesskit::Toggled::from(bar.pane_shown);
         let n = access::toggle(Role::Button, r, &name(bar, Hit::PreviewPane), shown, true);
-        tree.push(id, (5, 0), n);
+        tree.push(id, node_key(Hit::PreviewPane), n);
     }
     if let Some(help) = l.help {
-        push(tree, (4, 0), help, &name(bar, Hit::Help), false, false);
+        push(tree, Hit::Help, help, false, false);
     }
     id
 }
 
 /// The node [`access`] gave the button the keyboard is on, under the bar's toolbar `id`.
 pub fn focused_node(bar: &Commandbar, id: NodeId) -> Option<NodeId> {
-    let key: (u8, usize) = match bar.focus? {
+    Some(Tree::id_of(id, node_key(bar.focus?)))
+}
+
+/// The key [`access`] pushes `hit`'s node under; [`focused_node`] finds it by the same key.
+fn node_key(hit: Hit) -> (u8, usize) {
+    match hit {
         Hit::Item(i) => (0, i),
         Hit::ItemDrop(i) => (1, i),
         Hit::More => (2, 0),
@@ -699,13 +713,13 @@ pub fn focused_node(bar: &Commandbar, id: NodeId) -> Option<NodeId> {
         Hit::ViewsDrop => (3, 1),
         Hit::Help => (4, 0),
         Hit::PreviewPane => (5, 0),
-    };
-    Some(Tree::id_of(id, key))
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::art::shield;
     use crate::glass::Mode;
     use crate::interface::Interface;
     use crate::interfaces::{theme_for, theme_with};
@@ -1132,6 +1146,108 @@ mod tests {
             more.x >= LEAD && more.right() + CLEAR <= help.x,
             "» {more:?} before help {help:?}"
         );
+    }
+
+    /// Add a printer and a greyed Pause printing wear the shield, `on` or not.
+    fn printer_tasks(on: bool) -> Commandbar {
+        Commandbar {
+            left: vec![
+                Item::new("Organize", 0).drop(Drop::Menu),
+                Item::new("Add a printer", 1).shield(on),
+                Item::new("Pause printing", 2).shield(on).enabled(false),
+                Item::new("See what's printing", 3),
+            ],
+            right: vec![RightItem::Views, RightItem::Help],
+            ..Commandbar::default()
+        }
+    }
+
+    #[test]
+    fn the_focused_node_is_the_access_node_of_every_part() {
+        let cm = ControlMetrics::CLASSIC;
+        let mut bar = sample();
+        bar.left[2] = Item::new("Add a printer", 2).shield(true);
+        bar.right = vec![RightItem::Views, RightItem::PreviewPane, RightItem::Help];
+        let wide = [
+            Hit::Item(0),
+            Hit::Item(1),
+            Hit::ItemDrop(1),
+            Hit::Item(2),
+            Hit::ViewsCycle,
+            Hit::ViewsDrop,
+            Hit::PreviewPane,
+            Hit::Help,
+        ];
+        for (w, hits) in [(900, &wide[..]), (200, &[Hit::More][..])] {
+            let l = laid(&bar, w, &cm);
+            let mut t = Tree::window("Bar", (w, 31));
+            let id = access(&bar, &l, &mut t, access::ROOT, "cmd");
+            for &hit in hits {
+                bar.focus = Some(hit);
+                let node = focused_node(&bar, id).and_then(|n| t.get(n));
+                let named = node.and_then(|n| n.label().map(str::to_string));
+                assert_eq!(named, Some(name(&bar, hit)), "{hit:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_shielded_command_widens_by_the_shield_and_reads_it_out() {
+        let cm = ControlMetrics::CLASSIC;
+        let (on, off) = (printer_tasks(true), printer_tasks(false));
+        let (a, b) = (laid(&on, 900, &cm), laid(&off, 900, &cm));
+        assert_eq!(a.items[0].main, b.items[0].main);
+        for i in [1, 2] {
+            let (a, b) = (a.items[i].main, b.items[i].main);
+            assert_eq!(a.width, b.width + SHIELD_LEAD, "command {i}");
+        }
+        let mut t = Tree::window("Printers", (900, 31));
+        access(&on, &a, &mut t, access::ROOT, "cmd");
+        let described = |label: &str| {
+            let id = t.find(Role::Button, label).expect(label);
+            t.get(id).unwrap().description().map(str::to_string)
+        };
+        let shield = Some(tr!("shield-button-description"));
+        assert_eq!(described("Add a printer"), shield);
+        assert_eq!(described("Pause printing"), shield);
+        assert_eq!(described("See what's printing"), None);
+    }
+
+    #[test]
+    fn a_shielded_command_pins_its_pixels_in_every_look() {
+        crate::pins::fonts();
+        let mut got = Vec::new();
+        for (name, base) in crate::interfaces::every_look() {
+            let one = TextRenderer::load(&base.fonts);
+            let cm = base.controls();
+            let r = Rect::new(0, 0, 700, height(&cm));
+            let (on, off) = (printer_tasks(true), printer_tasks(false));
+            let l = layout(&on, r, &one, base.fonts.size_px, &cm);
+            let plain_l = layout(&off, r, &one, base.fonts.size_px, &cm);
+            for s in [1, 2] {
+                let theme = base.scaled(s);
+                let text = TextRenderer::load(&theme.fonts);
+                let drawn = |bar: &Commandbar, l: &Layout| {
+                    let mut c = Canvas::new((r.width * s) as u32, (r.height * s) as u32);
+                    draw(&mut c, &text, &theme.paint(), bar, l, theme.fonts.size_px);
+                    c
+                };
+                let (c, plain) = (drawn(&on, &l), drawn(&off, &plain_l));
+                let lead = |l: &Layout, i: usize| {
+                    let m = l.items[i].main;
+                    Rect::new(m.x + cm.text.len(PAD), m.y, shield::W, m.height).scaled(s)
+                };
+                for i in [1, 2] {
+                    let (at, was) = (lead(&l, i), lead(&plain_l, i));
+                    let differs = (0..at.width)
+                        .flat_map(|x| (0..at.height).map(move |y| (x, y)))
+                        .any(|(x, y)| c.get(at.x + x, at.y + y) != plain.get(was.x + x, was.y + y));
+                    assert!(differs, "{name} {s}: command {i} draws its shield first");
+                }
+                got.push((format!("{name} {s}"), crate::pins::fnv(&c)));
+            }
+        }
+        crate::pins::check("commandbar_shield", &got);
     }
 
     #[test]

@@ -173,7 +173,13 @@ impl MenuStyle {
 
     pub fn context_for(theme: &Theme, items: &[MenuItem]) -> MenuStyle {
         let any = |f: fn(&MenuItem) -> bool| items.iter().any(f);
-        let bitmaps = if any(|it| matches!(it, MenuItem::Entry { icon: Some(_), .. })) {
+        let iconic = |it: &MenuItem| {
+            matches!(
+                it,
+                MenuItem::Entry { icon: Some(_), .. } | MenuItem::Entry { shield: true, .. }
+            )
+        };
+        let bitmaps = if any(iconic) {
             ContextBitmaps::Icons
         } else if any(|it| matches!(it, MenuItem::Entry { glyph: Some(_), .. })) {
             ContextBitmaps::Glyphs

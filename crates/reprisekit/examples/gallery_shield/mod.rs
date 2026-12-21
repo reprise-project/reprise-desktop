@@ -1,9 +1,11 @@
-//! The administrator shield on a message box's buttons, a page's task links (enabled and greyed)
-//! and a task pane's rows, in Classic, every Blue scheme and Glass light and dark, written to
-//! `target/reprisekit-gallery-shield@<scale>.png`.
+//! The administrator shield on a message box's buttons, a page's task links (enabled and greyed),
+//! a task pane's rows, a command bar's commands and a menu's rows, in Classic, every Blue scheme
+//! and Glass light and dark, written to `target/reprisekit-gallery-shield@<scale>.png`.
 
 use crate::interfaces;
+use reprisekit::controls::commandbar::{self, Commandbar, Drop};
 use reprisekit::controls::form::{self, Form, Item};
+use reprisekit::controls::menu::{MenuItem, MenuLayout, MenuStyle, draw_menu};
 use reprisekit::controls::msgbox;
 use reprisekit::controls::taskpane::{self, Row, Section, TaskPane};
 use reprisekit::raster::{Canvas, Rect};
@@ -13,6 +15,7 @@ use reprisekit::theme::{Color, FontConfig};
 const LABEL_W: i32 = 110;
 const LINKS: (i32, i32) = (170, 60);
 const PANE: (i32, i32) = (200, 130);
+const BAR_W: i32 = 440;
 const GAP: i32 = 10;
 
 fn delete_account() -> msgbox::Fields {
@@ -42,8 +45,8 @@ pub fn render(s: i32) -> Canvas {
         })
         .max()
         .unwrap_or(0);
-    let row_h = 140;
-    let w = LABEL_W + box_w + LINKS.0 + PANE.0 + 3 * GAP;
+    let row_h = 160;
+    let w = LABEL_W + box_w + LINKS.0 + PANE.0 + BAR_W + 4 * GAP;
     let mut c = Canvas::new((w * s) as u32, (looks.len() as i32 * row_h * s) as u32);
     c.fill_rect(c.bounds(), Color::rgb(0x40, 0x40, 0x40));
     for (i, (name, base)) in looks.iter().enumerate() {
@@ -103,6 +106,40 @@ pub fn render(s: i32) -> Canvas {
         taskpane::draw(&mut t, &text, &p, &tp, &lay, px);
         let x = x + LINKS.0 + GAP;
         c.blit_canvas(x * s, (y + 4) * s, &t);
+
+        let bar = Commandbar {
+            left: vec![
+                commandbar::Item::new("Organize", 0).drop(Drop::Menu),
+                commandbar::Item::new("Add a printer", 1).shield(true),
+                commandbar::Item::new("Pause printing", 2)
+                    .shield(true)
+                    .enabled(false),
+            ],
+            ..Default::default()
+        };
+        let cm = base.controls();
+        let one = TextRenderer::load(&base.fonts);
+        let br = Rect::new(0, 0, BAR_W, commandbar::height(&cm));
+        let bl = commandbar::layout(&bar, br, &one, base.fonts.size_px, &cm);
+        let mut b = Canvas::new((br.width * s) as u32, (br.height * s) as u32);
+        commandbar::draw(&mut b, &text, &p, &bar, &bl, px);
+        let x = x + PANE.0 + GAP;
+        c.blit_canvas(x * s, (y + 4) * s, &b);
+
+        let rows = vec![
+            MenuItem::item("&Open").bold(true),
+            MenuItem::Separator,
+            MenuItem::item("Set as De&fault Printer").shield(true),
+            MenuItem::item("Pa&use Printing")
+                .shield(true)
+                .enabled(false),
+            MenuItem::item("P&roperties"),
+        ];
+        let style = MenuStyle::context_for(base, &rows).fit(&one, &rows, base.fonts.size_px, 300);
+        let ml = MenuLayout::compute_styled(&style, &rows, usize::MAX).scaled(s);
+        let mut m = Canvas::new(ml.width as u32, ml.height as u32);
+        draw_menu(&mut m, &theme, &text, &ml, &rows, Some(2), "", false);
+        c.blit_canvas(x * s, (y + 12 + br.height) * s, &m);
     }
     c
 }

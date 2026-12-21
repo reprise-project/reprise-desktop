@@ -88,9 +88,13 @@ fn commands(p: Option<&Printer>, s: &Snapshot) -> Vec<(String, bool, Option<Act>
     c
 }
 
-/// Organize's rows for the selected printer, greyed with none.
-fn organize(name: Option<&str>) -> Vec<(MenuItem, Option<Act>)> {
-    let row = |label: String, act: Option<Act>| (item(&label, act.is_some()), act);
+/// Organize's rows for the selected printer, greyed with none, shielded where `prompts` says
+/// they ask.
+fn organize(name: Option<&str>, prompts: cups::Prompts) -> Vec<(MenuItem, Option<Act>)> {
+    let row = |label: String, act: Option<Act>| {
+        let shield = asks_admin(&act, prompts);
+        (item(&label, act.is_some()).shield(shield), act)
+    };
     let out = |o: fn(String) -> Outcome| name.map(|n| Act::Out(o(n.to_string())));
     vec![
         row(tr!("folder-rename"), name.map(|_| Act::Rename)),
@@ -254,7 +258,9 @@ impl Folder {
             items.push((tr!("folder-cmd-organize"), organize));
         }
         for (label, on, act) in commands(p, s) {
-            items.push((label, Item::new("", acts.len() as u32).enabled(on)));
+            let shield = asks_admin(&act, self.prompts);
+            let item = Item::new("", acts.len() as u32).enabled(on).shield(shield);
+            items.push((label, item));
             acts.push(act.filter(|_| on));
         }
         if self.shell.acts != acts {
@@ -278,7 +284,7 @@ impl Folder {
             }
             cmdbar::Out::Menu(ORGANIZE, under) => {
                 let name = self.selected_name().map(str::to_string);
-                let rows = organize(name.as_deref());
+                let rows = organize(name.as_deref(), self.prompts);
                 self.popup_for = name;
                 self.open_rows(rows, under, ctx)
             }

@@ -13,7 +13,7 @@ use reprisekit::raster::{Canvas, Rect};
 use reprisekit::textedit::keysym;
 use reprisekit::tr;
 
-use crate::cups::{Job, JobOp, JobState, PrinterState, Snapshot};
+use crate::cups::{self, Job, JobOp, JobState, PrinterState, Snapshot};
 use repriseapp::ctxmenu::{Popup, Step, item};
 use repriseapp::detailslist::{List, Press};
 
@@ -106,6 +106,8 @@ pub struct Queue {
     pub alt_arm: AltArm,
     status: String,
     is_12h: bool,
+    /// Which of the Printer menu's rows ask for an administrator ([`Queue::shield`]).
+    prompts: cups::Prompts,
 }
 
 impl Queue {
@@ -137,6 +139,7 @@ impl Queue {
             alt_arm: AltArm::default(),
             status: String::new(),
             is_12h: reprisefs::locale::is_12h(),
+            prompts: cups::Prompts::default(),
         };
         q.refresh(&Snapshot::default());
         q
@@ -175,6 +178,12 @@ impl Queue {
         self.set_menus(s);
     }
 
+    /// Shields the Printer menu's rows that `prompts` says ask for an administrator.
+    pub fn shield(&mut self, prompts: cups::Prompts, s: &Snapshot) {
+        self.prompts = prompts;
+        self.set_menus(s);
+    }
+
     fn set_menus(&mut self, s: &Snapshot) {
         if self.bar.open.is_some() {
             return;
@@ -182,24 +191,25 @@ impl Queue {
         let p = s.printer(&self.printer);
         let stopped = p.is_some_and(|p| p.state == PrinterState::Stopped);
         let is_default = s.default.as_deref() == Some(self.printer.as_str());
+        let pr = self.prompts;
         let printer_rows: Vec<(MenuItem, Option<Outcome>)> = vec![
             (
-                item(&tr!("queue-set-default"), !is_default),
+                item(&tr!("queue-set-default"), !is_default).shield(pr.set_default),
                 (!is_default).then_some(Outcome::SetDefault),
             ),
             if stopped {
                 (
-                    item(&tr!("queue-resume-printing"), true),
+                    item(&tr!("queue-resume-printing"), true).shield(pr.any),
                     Some(Outcome::Resume),
                 )
             } else {
                 (
-                    item(&tr!("queue-pause-printing"), true),
+                    item(&tr!("queue-pause-printing"), true).shield(pr.any),
                     Some(Outcome::Pause),
                 )
             },
             (
-                item(&tr!("queue-cancel-all"), !self.jobs.is_empty()),
+                item(&tr!("queue-cancel-all"), !self.jobs.is_empty()).shield(pr.cancel_all),
                 (!self.jobs.is_empty()).then_some(Outcome::CancelAll),
             ),
             (item(&tr!("queue-sharing"), true), Some(Outcome::Sharing)),
@@ -575,6 +585,47 @@ mod tests {
         s.printers[0].state = PrinterState::Stopped;
         s.printers[0].reasons = vec!["paused".into()];
         assert_eq!(q.title(&s), "Laser - Paused");
+    }
+
+    #[test]
+    fn the_printer_menu_shields_the_rows_that_ask() {
+        let mut q = Queue::new("Laser");
+        q.refresh(&snap());
+        let shielded = |q: &Queue| -> Vec<String> {
+            (q.bar.menus[PRINTER_MENU].items().iter())
+                .filter_map(|row| match row {
+                    MenuItem::Entry {
+                        label,
+                        shield: true,
+                        ..
+                    } => Some(label.clone()),
+                    _ => None,
+                })
+                .collect()
+        };
+        assert!(shielded(&q).is_empty(), "no shield until asked");
+        let helper = cups::Prompts {
+            any: true,
+            set_default: true,
+            cancel_all: false,
+        };
+        q.shield(helper, &snap());
+        assert_eq!(
+            shielded(&q),
+            ["Set as Default Printer", "Pause Printing"],
+            "cancelling asks only for other people's documents"
+        );
+        let pkexec = cups::Prompts {
+            set_default: false,
+            cancel_all: true,
+            ..helper
+        };
+        q.shield(pkexec, &snap());
+        assert_eq!(
+            shielded(&q),
+            ["Pause Printing", "Cancel All Documents"],
+            "the account sets its own default"
+        );
     }
 
     #[test]

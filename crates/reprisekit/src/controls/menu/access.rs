@@ -21,6 +21,7 @@ pub fn access_row(item: &MenuItem, r: Rect, open: bool) -> Option<Node> {
         submenu,
         shortcut,
         detail,
+        shield,
         ..
     } = item
     else {
@@ -44,8 +45,10 @@ pub fn access_row(item: &MenuItem, r: Rect, open: bool) -> Option<Node> {
         n.set_has_popup(accesskit::HasPopup::Menu);
         n.set_expanded(open);
     }
-    if let Some(d) = detail {
-        n.set_description(d.as_str());
+    let shield = shield.then(|| tr!("shield-button-description"));
+    let described: Vec<&str> = detail.iter().chain(&shield).map(String::as_str).collect();
+    if !described.is_empty() {
+        n.set_description(described.join(", "));
     }
     if let Some(s) = shortcut {
         n.set_keyboard_shortcut(keycap::shown_chord(s));
