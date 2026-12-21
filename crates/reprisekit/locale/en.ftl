@@ -666,9 +666,12 @@ openwith-prompt = { $target ->
     }
 openwith-recommended = Recommended Programs:
 openwith-others = Other Programs:
-# A program whose name another program shares, told apart by $tell: its maker (GNOME, Reprise)
-# or, when no maker can be read, its desktop entry's id.
+# A program whose name another program shares, told apart by $tell: its maker (GNOME, Reprise),
+# how it was installed (openwith-origin-snap) or, failing those, its desktop entry's id.
 openwith-same-name = { $name } ({ $tell })
+# What tells a program from another of its name when it was installed as a Snap or a Flatpak.
+openwith-origin-snap = Snap
+openwith-origin-flatpak = Flatpak
 openwith-group = &Programs
 # $target is what is being opened: link (a web address) or file.
 openwith-always = { $target ->

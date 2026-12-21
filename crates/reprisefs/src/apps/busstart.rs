@@ -111,6 +111,7 @@ mod tests {
             path: None,
             actions: Vec::new(),
             dbus_activatable: dbus,
+            origin: None,
         }
     }
 

@@ -186,6 +186,23 @@ pub fn tagged(name: &str, tell: &str) -> String {
     tr!("openwith-same-name", name = name, tell = tell)
 }
 
+/// How a program was installed, when its desktop entry says: its tell next to a twin of its name.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Origin {
+    Snap,
+    Flatpak,
+}
+
+impl Origin {
+    /// The word [`tagged`] shows for a program installed this way.
+    pub fn tell(self) -> String {
+        match self {
+            Origin::Snap => tr!("openwith-origin-snap"),
+            Origin::Flatpak => tr!("openwith-origin-flatpak"),
+        }
+    }
+}
+
 /// The names a list of `programs`, each `(name, tell)`, shows: a name listed more than once
 /// [`tagged`] with each one's tell.
 pub fn told_apart_each(programs: &[(&str, &str)]) -> Vec<String> {

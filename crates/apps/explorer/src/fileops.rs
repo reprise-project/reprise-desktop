@@ -324,11 +324,12 @@ impl Pending {
     }
 }
 
-/// A batch's items as (source, op, is a folder, is a program) and their clashes in the target
-/// folder, read on a listing thread before the replace prompt. `into_itself` is the first item
-/// that would land inside its own tree, which refuses the whole batch.
+/// A batch's items as (source, op, is a folder, is a program, the program's desktop-file id) and
+/// their clashes in the target folder, read on a listing thread before the replace prompt.
+/// `into_itself` is the first item that would land inside its own tree, which refuses the whole
+/// batch.
 pub struct Checked {
-    puts: Vec<(PathBuf, DropOp, bool, bool)>,
+    puts: Vec<(PathBuf, DropOp, bool, bool, Option<apps::DesktopId>)>,
     clashes: Vec<Option<replace::Found>>,
     into_itself: Option<usize>,
 }
@@ -938,17 +939,18 @@ impl Explorer {
                         .then(|| apps::program_source(&apps_dirs, &src, &into))
                         .flatten();
                     let is_app = program.is_some();
-                    (program.unwrap_or(src), op, is_dir, is_app)
+                    let id = (program.as_deref()).and_then(|p| apps::program_id(&apps_dirs, p));
+                    (program.unwrap_or(src), op, is_dir, is_app, id)
                 })
                 .collect();
-            let into_itself = (puts.iter()).position(|(src, op, _, is_app)| {
+            let into_itself = (puts.iter()).position(|(src, op, _, is_app, _)| {
                 reprisefs::ops::into_own_tree(src, &into, *op, *is_app)
             });
             Checked {
                 into_itself,
                 clashes: replace::clashes(
                     puts.iter()
-                        .map(|(src, op, _, is_app)| (src.as_path(), *op, *is_app)),
+                        .map(|(src, op, _, is_app, _)| (src.as_path(), *op, *is_app)),
                     &into,
                 ),
                 puts,
@@ -1016,18 +1018,24 @@ impl Explorer {
         let folders = c
             .puts
             .iter()
-            .map(|&(_, op, is_dir, _)| is_dir && op != DropOp::Shortcut)
+            .map(|&(_, op, is_dir, ..)| is_dir && op != DropOp::Shortcut)
             .collect();
+        if c.puts.iter().any(|p| p.4.is_some()) {
+            self.app_index.ready();
+        }
         let items = c
             .puts
             .into_iter()
-            .map(|(src, op, is_dir, is_app)| {
+            .map(|(src, op, is_dir, is_app, id)| {
                 let icon = self.icon_name_as(&src, is_dir, ctx);
                 let command = apps::open_command_as(&src, is_dir);
+                let index = &self.app_index;
+                let entry = id.and_then(|id| index.iter().find(|a| a.id == id));
                 PutItem {
                     display_name: file_label(&src),
                     src,
                     is_app,
+                    tell: entry.and_then(|a| apps::shown_tell(index, a)),
                     op,
                     shortcut: Box::new(move |label| {
                         apps::launcher_text(label, Some(&icon), Launch::Exec(command.as_deref()?))

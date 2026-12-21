@@ -308,11 +308,11 @@ pub(crate) fn shortcut_text(
 
 /// Copy a Start menu program's file into `dir`, or make a shortcut to `source` there, named past
 /// `existing` and numbered past a name `dir` holds. A program's file is copied whatever `op` says,
-/// since it belongs to the system. `shown` is the name a program shows when it differs from its
-/// own ([`reprisefs::apps::shown_name`]): its copy and shortcut take it.
+/// since it belongs to the system. `tell` is what a program's name is tagged with where it is
+/// listed ([`reprisefs::apps::shown_tell`]): its copy and shortcut take the tag.
 fn put_in(
     source: &DragSource,
-    shown: Option<&str>,
+    tell: Option<&str>,
     dir: &Path,
     op: DropOp,
     existing: &[String],
@@ -320,12 +320,15 @@ fn put_in(
 ) -> Result<String, reprisefs::ops::PutError> {
     let is_app = matches!(source, DragSource::App { .. });
     let shortcut = |name: &str| shortcut_text(source, link, name);
-    let name = shown.unwrap_or(source.name());
+    let name = match tell {
+        Some(tell) => reprisekit::controls::openwith::tagged(source.name(), tell),
+        None => source.name().to_owned(),
+    };
     let landed = match op {
         DropOp::Copy | DropOp::Move if is_app => {
-            reprisefs::ops::put_program_in(source.path(), dir, shown)?
+            reprisefs::ops::put_program_in(source.path(), dir, tell)?
         }
-        _ => reprisefs::ops::put_in(source.path(), name, is_app, dir, op, existing, &shortcut)?,
+        _ => reprisefs::ops::put_in(source.path(), &name, is_app, dir, op, existing, &shortcut)?,
     };
     Ok(landed.to_string_lossy().into_owned())
 }
@@ -1141,11 +1144,10 @@ impl State {
         puts: Vec<Put>,
         existing: Vec<String>,
     ) {
-        let shown: Vec<Option<String>> = (puts.iter())
+        let tells: Vec<Option<String>> = (puts.iter())
             .map(|(source, ..)| match source {
                 DragSource::App { entry, .. } => {
-                    Some(reprisefs::apps::shown_name(&self.app_index, entry))
-                        .filter(|shown| *shown != entry.name)
+                    reprisefs::apps::shown_tell(&self.app_index, entry)
                 }
                 _ => None,
             })
@@ -1160,9 +1162,9 @@ impl State {
             let mut taken = existing;
             let mut landed = Vec::new();
             let mut failed = None;
-            for ((source, cell, link), shown) in puts.iter().zip(&shown) {
+            for ((source, cell, link), tell) in puts.iter().zip(&tells) {
                 let op = if link.is_some() { DropOp::Shortcut } else { op };
-                match put_in(source, shown.as_deref(), &dir, op, &taken, link.as_ref()) {
+                match put_in(source, tell.as_deref(), &dir, op, &taken, link.as_ref()) {
                     Ok(name) => {
                         taken.push(name.clone());
                         landed.push((name, cell.clone()));
@@ -1420,6 +1422,7 @@ mod tests {
             path: None,
             actions: Vec::new(),
             dbus_activatable: false,
+            origin: None,
         };
         let spot = reprisekit::startpanel::Spot::Program(0);
         h.state
@@ -1472,6 +1475,7 @@ mod tests {
             path: None,
             actions: Vec::new(),
             dbus_activatable: false,
+            origin: None,
         };
         let spot = reprisekit::startpanel::Spot::Program(0);
         h.state

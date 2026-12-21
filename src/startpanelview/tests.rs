@@ -62,6 +62,7 @@ fn app(name: &str, category: &str) -> AppEntry {
         path: None,
         actions: Vec::new(),
         dbus_activatable: false,
+        origin: None,
     }
 }
 
@@ -3151,9 +3152,12 @@ fn add_to_desktop_names_two_programs_of_one_name_as_the_menus_show_them() {
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
         let text = read();
+        let tag = (shown.last().expect("a name"))
+            .strip_prefix("VLC media player")
+            .expect("the shown name starts with the program's own");
         assert!(
-            !text.contains("Name[de]="),
-            "{id} drops the other names:\n{text}"
+            text.contains(&format!("\nName[de]=VLC{tag}\n")),
+            "{id} keeps its German name tagged with{tag}:\n{text}"
         );
     }
     assert_ne!(shown[0], shown[1], "the two launchers read apart");

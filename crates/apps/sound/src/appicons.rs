@@ -423,6 +423,7 @@ mod tests {
             path: None,
             actions: Vec::new(),
             dbus_activatable: false,
+            origin: None,
         }
     }
 

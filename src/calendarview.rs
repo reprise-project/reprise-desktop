@@ -1127,6 +1127,7 @@ mod tests {
             path: None,
             actions: Vec::new(),
             dbus_activatable: false,
+            origin: None,
         }];
         refresh(&mut h.state);
         assert_eq!(h.state.calendar.answered, 2);

@@ -2157,6 +2157,7 @@ pub fn put_in_with(
         src,
         display_name,
         is_app,
+        None,
         dir,
         op,
         existing,
@@ -2169,23 +2170,23 @@ pub fn put_in_with(
 }
 
 /// Program file `src` written into `dir` as a launcher ([`crate::apps::write_launcher`]) under
-/// its file name, numbered past a taken one, and named `name` when given
-/// ([`crate::apps::with_name`]). Returns the file name it landed under.
-pub fn put_program_in(src: &Path, dir: &Path, name: Option<&str>) -> Result<OsString, PutError> {
+/// its file name, numbered past a taken one, its names tagged with `tell` when given
+/// ([`crate::apps::with_tell`]). Returns the file name it landed under.
+pub fn put_program_in(src: &Path, dir: &Path, tell: Option<&str>) -> Result<OsString, PutError> {
     let file_name = (src.file_name())
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "no file name"))?;
-    Ok(write_program(src, dir, file_name, name)?)
+    Ok(write_program(src, dir, file_name, tell)?)
 }
 
 fn write_program(
     src: &Path,
     dir: &Path,
     file_name: &OsStr,
-    name: Option<&str>,
+    tell: Option<&str>,
 ) -> io::Result<OsString> {
     let text = crate::apps::read_desktop_file(src)?;
-    let text = match name {
-        Some(name) => crate::apps::with_name(&text, name),
+    let text = match tell {
+        Some(tell) => crate::apps::with_tell(&text, tell),
         None => text,
     };
     at_free_name(dir, file_name, false, |dest| {
@@ -2251,12 +2252,14 @@ impl From<io::Error> for Unlanded {
 }
 
 /// [`put_in_with`], with a folder copy stopped by `stop` as
-/// [`copy_dir_until`] stops it.
+/// [`copy_dir_until`] stops it, and a program's launcher tagged with `tell`
+/// ([`crate::apps::with_tell`]).
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn put_in_until(
     src: &Path,
     display_name: &str,
     is_app: bool,
+    tell: Option<&str>,
     dir: &Path,
     op: DropOp,
     existing: &[String],
@@ -2347,7 +2350,7 @@ pub(crate) fn put_in_until(
             }
             if is_app {
                 go_on(stop)?;
-                let name = write_program(src, dir, &name, None)?;
+                let name = write_program(src, dir, &name, tell)?;
                 return Ok(Landing::new((name, false)));
             }
             let (dest, left) = copy_numbered(src, dir, &name, stop)?;

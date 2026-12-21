@@ -1362,6 +1362,7 @@ fn a_skipped_item_takes_its_folder_flag_with_it() {
         src: PathBuf::from("/srv").join(name),
         display_name: name.into(),
         is_app: false,
+        tell: None,
         op: DropOp::Copy,
         shortcut: Box::new(|_| None),
         replace: None,
@@ -1400,6 +1401,7 @@ fn a_failure_read_with_the_end_of_its_put_ends_the_put_and_says_why() {
             src: t.path().join("a.txt"),
             display_name: "a.txt".into(),
             is_app: false,
+            tell: None,
             op: DropOp::Copy,
             shortcut: Box::new(|_| None),
             replace: None,
@@ -1533,6 +1535,37 @@ fn a_start_menu_program_dropped_in_a_folder_lands_as_a_launcher() {
 }
 
 #[test]
+fn a_start_menu_program_dropped_in_a_folder_is_named_apart_from_its_twin() {
+    let _guard = lock(&TRASH_ENV);
+    let home = tempfile::tempdir().expect("a temp dir");
+    let _data_home = DataHome::set(home.path());
+    let menu = home.path().join("applications");
+    std::fs::create_dir(&menu).expect("mkdir");
+    let entry = "[Desktop Entry]\nType=Application\nName=Calculator\nName[de]=Rechner\nExec=calc\n";
+    std::fs::write(menu.join("calc.desktop"), entry).expect("write");
+    let snap = format!("{entry}X-SnapInstanceName=calc\n");
+    std::fs::write(menu.join("calc_calc.desktop"), snap).expect("write");
+    let dir = home.path().join("folder");
+    std::fs::create_dir(&dir).expect("mkdir");
+    let mut ctx = test_ctx();
+    let mut ex = crate::tests::test_explorer(Place::Folder(dir.clone()), &mut ctx);
+    ex.app_index = reprisefs::apps::scan(std::slice::from_ref(&menu)).into();
+
+    ex.drop_into(
+        &[menu.join("calc_calc.desktop")],
+        &dir,
+        DropOp::Copy,
+        &mut ctx,
+    );
+    ex.finish_puts(&mut ctx);
+
+    let text = std::fs::read_to_string(dir.join("calc_calc.desktop")).expect("landed");
+    let kv = reprisefs::apps::desktop_entry_kv(&text);
+    assert_eq!(kv["Name"], "Calculator (Snap)");
+    assert_eq!(kv["Name[de]"], "Rechner (Snap)", "its translations stay");
+}
+
+#[test]
 fn a_move_that_left_its_source_whole_is_undone_as_a_copy() {
     use reprisefs::ops::Stayed;
     let (src, dest) = (PathBuf::from("/a/x.txt"), PathBuf::from("/b/x.txt"));
@@ -1590,6 +1623,7 @@ fn put_ending_with(events: Vec<PutEvent>) -> Option<(String, String)> {
             src: t.path().join("a.txt"),
             display_name: "a.txt".into(),
             is_app: false,
+            tell: None,
             op: DropOp::Copy,
             shortcut: Box::new(|_| None),
             replace: None,
