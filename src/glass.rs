@@ -532,12 +532,19 @@ impl GlassCtx {
                     .collect(),
             };
             // The tracker sees the scene whole, so glass moving over a still scene finds no damage
-            // and `keep_within` draws only what it newly reads. A capturing element draws through
-            // the tracker, which then sees only the pieces the glass reads.
-            let whole = !walked.iter().any(|e| e.is_framebuffer_effect());
+            // and `keep_within` draws only what it newly reads. A capturing element over a cut
+            // draws through the tracker, which then sees only the pieces the glass reads; one
+            // away from every cut draws nothing the glass reads and is left out.
+            let capturing = |e: &Rc<SceneElement<GlesRenderer>>| e.is_framebuffer_effect();
+            let in_cuts = |e: &Rc<SceneElement<GlesRenderer>>| {
+                let g = e.geometry(view.scale);
+                cuts.iter().any(|c| c.overlaps(g))
+            };
+            let whole = !walked.iter().any(|e| capturing(e) && in_cuts(e));
             let mut elements: Vec<Private> = Vec::new();
             if whole {
-                elements.extend(walked.iter().map(|e| Private::Whole(Shared(e.clone()))));
+                let drawn = walked.iter().filter(|e| !capturing(e));
+                elements.extend(drawn.map(|e| Private::Whole(Shared(e.clone()))));
             } else {
                 let feeds = reads.iter().filter_map(|r| r.feed);
                 for (i, cut) in pieces(feeds.map(|f| shrunk(f, d))).into_iter().enumerate() {

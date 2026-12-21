@@ -563,6 +563,122 @@ fn the_outputs_backdrop_walks_the_scene_once_for_pieces_apart() {
     assert_eq!(walks.get(), 1);
 }
 
+/// A solid element that captures the frame beneath it, as glass without a source does.
+struct Capturing(smithay::backend::renderer::element::solid::SolidColorRenderElement);
+
+impl Element for Capturing {
+    fn id(&self) -> &Id {
+        self.0.id()
+    }
+    fn current_commit(&self) -> CommitCounter {
+        self.0.current_commit()
+    }
+    fn src(&self) -> Rectangle<f64, BufferCoords> {
+        self.0.src()
+    }
+    fn geometry(&self, scale: Scale<f64>) -> Rectangle<i32, Physical> {
+        self.0.geometry(scale)
+    }
+    fn is_framebuffer_effect(&self) -> bool {
+        true
+    }
+}
+
+impl RenderElement<GlesRenderer> for Capturing {
+    fn draw(
+        &self,
+        frame: &mut GlesFrame<'_, '_>,
+        src: Rectangle<f64, BufferCoords>,
+        dst: Rectangle<i32, Physical>,
+        damage: &[Rectangle<i32, Physical>],
+        opaque_regions: &[Rectangle<i32, Physical>],
+        cache: Option<&UserDataMap>,
+    ) -> Result<(), GlesError> {
+        RenderElement::<GlesRenderer>::draw(&self.0, frame, src, dst, damage, opaque_regions, cache)
+    }
+    fn capture_framebuffer(
+        &self,
+        _frame: &mut GlesFrame<'_, '_>,
+        _src: Rectangle<f64, BufferCoords>,
+        _dst: Rectangle<i32, Physical>,
+        _cache: &UserDataMap,
+    ) -> Result<(), GlesError> {
+        Ok(())
+    }
+}
+
+/// A 20x20 node in the backdrop drawing one [`Capturing`] element.
+struct CaptureNode(Id);
+
+impl CustomNode<GlesRenderer> for CaptureNode {
+    fn size(&self) -> Size<i32, Logical> {
+        (20, 20).into()
+    }
+    fn in_backdrop(&self) -> bool {
+        true
+    }
+    fn elements(
+        &self,
+        _renderer: &mut GlesRenderer,
+        location: Point<f64, Physical>,
+        scale: Scale<f64>,
+        _alpha: f32,
+    ) -> Vec<CustomElement<GlesRenderer>> {
+        let size = Size::<i32, Logical>::from((20, 20))
+            .to_f64()
+            .to_physical(scale);
+        let geometry = Rectangle::new(location, size).to_i32_round();
+        let solid = smithay::backend::renderer::element::solid::SolidColorRenderElement::new(
+            self.0.clone(),
+            geometry,
+            CommitCounter::default(),
+            [1.0, 0.0, 0.0, 1.0],
+            Kind::Unspecified,
+        );
+        vec![CustomElement::new(Capturing(solid))]
+    }
+}
+
+#[test]
+fn a_capturing_element_crops_the_outputs_backdrop_only_under_glass() {
+    let Ok(mut renderer) = reprisefx::headless::renderer() else {
+        reprisekit::pins::skipped("no renderer");
+        return;
+    };
+    let ctx = GlassCtx::new();
+    let mut scene = DeskScene::new();
+    let root = scene.root();
+    let desktop = scene.tree_create(root);
+    scene.rect_create(desktop, (320, 200), [1.0; 4]);
+    let capture = scene.custom_create(desktop, Box::new(CaptureNode(Id::new())));
+    scene.set_position(capture, 260, 160);
+    let windows = scene.tree_create(root);
+    let _glass = glass_window(&mut scene, &ctx, windows, (10, 10), (80, 50), None);
+    let output = test_output_of(320, 200);
+    let settings = Settings {
+        blur_frames: false,
+        ..Settings::default()
+    };
+    let clear = Color32F::from([0.0, 0.0, 0.0, 1.0]);
+    let whole = |renderer: &mut GlesRenderer, scene: &DeskScene| {
+        ctx.begin(&output, settings, Quality::Full, Hold::No);
+        ctx.update_backdrop(renderer, scene, &output, clear, true);
+        let b = ctx.backdrops.borrow();
+        b.get(&output.name()).map(|b| b.within.is_some())
+    };
+    assert_eq!(
+        whole(&mut renderer, &scene),
+        Some(true),
+        "one away from the glass leaves the backdrop drawn whole"
+    );
+    scene.set_position(capture, 30, 20);
+    assert_eq!(
+        whole(&mut renderer, &scene),
+        Some(false),
+        "one under the glass crops it"
+    );
+}
+
 fn test_output_of(w: i32, h: i32) -> Output {
     let o = test_output();
     let mode = smithay::output::Mode {
