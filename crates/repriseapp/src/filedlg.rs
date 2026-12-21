@@ -658,6 +658,11 @@ pub fn remember_as(app: &str) {
     });
 }
 
+/// The app id [`remember_as`] named, empty before it ran.
+pub fn remembered_app() -> String {
+    MEMORY.get().map(|m| m.app.clone()).unwrap_or_default()
+}
+
 /// A step of Delete done off the loop, for [`Host::deleted`].
 enum Deleting {
     /// How the items go and whether that is asked first; `is_dir` for a lone folder.
