@@ -8,6 +8,13 @@
 //! alike share one decode, and a change carries over the pictures and buffers of the outputs whose
 //! picture stays, so only the outputs that change fade. Under Span the outputs showing the same
 //! file share one decode covering their layout box, and each composes its own part of it.
+//!
+//! Once every output shows its picture, no fade, decode or drawing runs and Alt+Tab's stills are
+//! under way for every output, the decodes and drawings are let go: the scene keeps the composed
+//! copies, which the lock screen and the desktop water show too. A refit to a new fit, or an
+//! Alt+Tab still not kept, decodes or draws its picture again with the one shown left up until it
+//! lands. A file that no longer decodes stays as its outputs show it. Alt+Tab's stills are kept per
+//! output for as long as it shows the same picture.
 
 use std::borrow::Cow;
 use std::path::{Path, PathBuf};
@@ -99,9 +106,8 @@ struct Picture {
     path: PathBuf,
     /// What a file is reduced for; None for a built-in.
     position: Option<Position>,
-    /// A file's picture; None until the first decode lands, and for a built-in. Shared with the
-    /// jobs composing it.
-    image: Option<Arc<Loaded>>,
+    /// A file's picture; none until the first decode lands, and for a built-in.
+    image: Decode,
     /// The cut a decode in flight is making; a finished decode for any other is stale and dropped.
     loading: Option<Cut>,
     builtin: Option<(Builtin, Drawn)>,
@@ -110,6 +116,11 @@ struct Picture {
     staged: Vec<Staged>,
     /// The file did not decode: its outputs show the desktop colour.
     failed: bool,
+    /// The cut a decode again of a picture already shown failed for (the file was removed or
+    /// unmounted): its outputs keep what they show, stretched, until another cut decodes.
+    missing: Option<Cut>,
+    /// A still found its pixels let go: the next refit decodes or draws them again.
+    recall: bool,
 }
 
 impl Picture {
@@ -117,11 +128,13 @@ impl Picture {
         Picture {
             path: path.to_path_buf(),
             position,
-            image: None,
+            image: Decode::None,
             loading: None,
             builtin: crate::wallpaper::builtin(path).map(|b| (b, Drawn::default())),
             staged: Vec::new(),
             failed: false,
+            missing: None,
+            recall: false,
         }
     }
 
@@ -139,11 +152,29 @@ impl Picture {
     }
 
     fn shows_something(&self) -> bool {
-        self.image.is_some()
-            || self
-                .builtin
-                .as_ref()
-                .is_some_and(|(_, d)| d.any().is_some())
+        self.image.landed() || self.builtin.as_ref().is_some_and(|(_, d)| d.drew_any())
+    }
+
+    /// Whether pixels it let go ([`Wallpaper::release`]) can be decoded or drawn again.
+    fn recallable(&self) -> bool {
+        match &self.builtin {
+            Some((_, d)) => d.any_released(),
+            None => {
+                matches!(self.image, Decode::Released(_))
+                    && self.loading.is_none()
+                    && self.missing.is_none()
+            }
+        }
+    }
+
+    /// Whether its outputs show it, or will once a decode or drawing under way lands. A missing
+    /// file's comes to none without a buffer to stretch.
+    fn coming(&self) -> bool {
+        !self.failed
+            && (self.loading.is_some()
+                || (self.missing.is_none()
+                    && (self.shows_something()
+                        || self.builtin.as_ref().is_some_and(|(_, d)| d.busy()))))
     }
 
     /// The picture an output of `size` device pixels is composed from: a built-in's own picture
@@ -151,7 +182,38 @@ impl Picture {
     fn source(&self, size: (u32, u32)) -> Option<&Canvas> {
         match &self.builtin {
             Some((_, d)) => d.get(size).map(|p| &**p),
-            None => self.image.as_ref().map(|l| &l.image),
+            None => self.image.held().map(|l| &l.image),
+        }
+    }
+}
+
+/// A file picture's decode.
+enum Decode {
+    None,
+    /// Shared with the jobs composing it.
+    Held(Arc<Loaded>),
+    /// Let go once its outputs showed it ([`Wallpaper::release`]); the cut it covered stays, so a
+    /// refit knows whether a decode again would be larger.
+    Released(Option<Cut>),
+}
+
+impl Decode {
+    fn held(&self) -> Option<&Arc<Loaded>> {
+        match self {
+            Decode::Held(l) => Some(l),
+            _ => None,
+        }
+    }
+
+    fn landed(&self) -> bool {
+        !matches!(self, Decode::None)
+    }
+
+    fn covers(&self, want: Cut) -> bool {
+        match self {
+            Decode::None => false,
+            Decode::Held(l) => Cut::covers(l.cut, want),
+            Decode::Released(cut) => Cut::covers(*cut, want),
         }
     }
 }
@@ -172,9 +234,20 @@ pub struct Wallpaper {
     serial: u64,
     /// An output waits for its picture at the last refit, which holds back the fade.
     unready: bool,
-    /// The Alt+Tab desktop entry's last picture and what it was composed for; a picture
-    /// landing drops it.
-    still: Option<(StillKey, Rc<Canvas>)>,
+    /// The Alt+Tab desktop entry's last picture on each output, kept across changes while the
+    /// output shows the same picture.
+    stills: Vec<Still>,
+    /// Alt+Tab's stills were warmed since the last picture landed, so the pixels may go once
+    /// every output shows its picture ([`Wallpaper::release`]).
+    warmed: bool,
+}
+
+/// The Alt+Tab desktop entry's picture on one output.
+struct Still {
+    key: StillKey,
+    /// The picture it was composed from ([`Picture::is`]).
+    picture: PictureKey,
+    canvas: Rc<Canvas>,
 }
 
 /// A wallpaper picture shared with a job composing from it.
@@ -189,14 +262,6 @@ impl Shared {
         match self {
             Shared::Drawn(c) => c,
             Shared::Image(l) => &l.image,
-        }
-    }
-
-    fn same(&self, other: &Shared) -> bool {
-        match (self, other) {
-            (Shared::Drawn(a), Shared::Drawn(b)) => Arc::ptr_eq(a, b),
-            (Shared::Image(a), Shared::Image(b)) => Arc::ptr_eq(a, b),
-            _ => false,
         }
     }
 }
@@ -308,7 +373,8 @@ impl Wallpaper {
             fade_for: FADE,
             serial: 0,
             unready: false,
-            still: None,
+            stills: Vec::new(),
+            warmed: false,
         }
     }
 
@@ -323,11 +389,16 @@ impl Wallpaper {
         self.pictures.iter_mut().find(|p| p.is(path, position))
     }
 
-    fn land_image(&mut self, path: &Path, position: Option<Position>, loaded: Loaded) {
-        if let Some(p) = self.picture_mut(path, position) {
-            p.image = Some(Arc::new(loaded));
-            self.still = None;
-        }
+    /// A decode of `path` lands; whether it replaces one let go, which its outputs still show.
+    fn land_image(&mut self, path: &Path, position: Option<Position>, loaded: Loaded) -> bool {
+        let Some(p) = self.picture_mut(path, position) else {
+            return false;
+        };
+        let recalled = matches!(p.image, Decode::Released(_));
+        p.image = Decode::Held(Arc::new(loaded));
+        p.missing = None;
+        self.warmed = false;
+        recalled
     }
 
     /// Built-in `path`'s picture lands; false (and dropped) when no output wants its size any more.
@@ -336,20 +407,88 @@ impl Wallpaper {
             .and_then(|p| p.builtin.as_mut())
             .is_some_and(|(_, d)| d.land(picture));
         if landed {
-            self.still = None;
+            self.warmed = false;
         }
         landed
     }
 
-    /// The still for `key`: the last one when it was composed for the same key, else `compose`'s.
-    fn still(&mut self, key: StillKey, compose: impl FnOnce(&Wallpaper) -> Canvas) -> Rc<Canvas> {
-        match &self.still {
-            Some((k, c)) if *k == key => c.clone(),
-            _ => {
-                let c = Rc::new(compose(self));
-                self.still = Some((key, c.clone()));
-                c
+    /// Try the files gone missing again at the next refit.
+    fn forget_missing(&mut self) {
+        for p in &mut self.pictures {
+            p.missing = None;
+        }
+    }
+
+    /// The picture the still of `key` shows: its output's, or the shared one for the whole
+    /// layout.
+    fn still_picture(&self, key: &StillKey) -> Option<&Picture> {
+        Some(&self.pictures[self.still_index(key)?])
+    }
+
+    fn still_index(&self, key: &StillKey) -> Option<usize> {
+        let (path, at) = match &key.out {
+            Some(o) => {
+                let path = self.paths.of(&o.name())?;
+                (path, placing(path, key.position))
             }
+            None => {
+                let path = self.paths.all().next()?;
+                (path, placing(path, key.position))
+            }
+        };
+        self.pictures.iter().position(|p| p.is(path, at))
+    }
+
+    /// The still kept for `key`, when its output still shows the picture it was composed from.
+    fn kept_still(&self, key: &StillKey) -> Option<Rc<Canvas>> {
+        let p = self.still_picture(key)?;
+        (self.stills.iter())
+            .find(|s| s.key == *key && p.is(&s.picture.0, s.picture.1))
+            .map(|s| s.canvas.clone())
+    }
+
+    /// Keep `canvas`, composed from `picture`, as the still for `key` when its output still
+    /// shows that picture; it replaces the output's last one.
+    fn keep_still(&mut self, key: StillKey, picture: PictureKey, canvas: Rc<Canvas>) {
+        if !(self.still_picture(&key)).is_some_and(|p| p.is(&picture.0, picture.1)) {
+            return;
+        }
+        self.stills.retain(|s| s.key.out != key.out);
+        self.stills.push(Still {
+            key,
+            picture,
+            canvas,
+        });
+    }
+
+    /// Let go of the decoded and drawn pixels once the stills are warm, every output shows its
+    /// picture, no fade runs and no decode or drawing is under way.
+    fn release(&mut self) {
+        let settled = self.warmed
+            && self.fading.is_empty()
+            && self.fade.is_none()
+            && !self.unready
+            && (self.nodes.iter()).all(|(_, n)| n.fit.is_some() && n.composing.is_none())
+            && (self.pictures.iter())
+                .all(|p| p.loading.is_none() && p.builtin.as_ref().is_none_or(|(_, d)| !d.busy()));
+        if !settled {
+            return;
+        }
+        let mut bytes = 0;
+        for p in &mut self.pictures {
+            if let Decode::Held(l) = &p.image {
+                bytes += l.image.pixels.len() * 4;
+                p.image = Decode::Released(l.cut);
+            }
+            if let Some((_, d)) = &mut p.builtin {
+                bytes += d.release();
+            }
+        }
+        if bytes > 0 {
+            log::info!(
+                "wallpaper: let go of {} KiB of pictures shown",
+                bytes / 1024
+            );
         }
     }
 
@@ -368,20 +507,13 @@ impl Wallpaper {
     }
 
     /// The picture the still of `key` is composed from: a built-in's of the output's `size`
-    /// (any for the whole layout, the shared picture's), else the file's.
+    /// (any for the whole layout, the shared picture's), else the file's. None once let go.
     fn still_source(&self, key: &StillKey, size: (u32, u32)) -> Option<Shared> {
-        let p = match &key.out {
-            Some(o) => self.picture_at(&o.name(), key.position)?,
-            None => {
-                let path = self.paths.all().next()?;
-                let at = placing(path, key.position);
-                self.pictures.iter().find(|p| p.is(path, at))?
-            }
-        };
+        let p = self.still_picture(key)?;
         match &p.builtin {
             Some((_, d)) if key.out.is_none() => d.any().cloned().map(Shared::Drawn),
             Some((_, d)) => d.get(size).cloned().map(Shared::Drawn),
-            None => p.image.clone().map(Shared::Image),
+            None => p.image.held().cloned().map(Shared::Image),
         }
     }
 
@@ -392,14 +524,7 @@ impl Wallpaper {
         let size = ((w * still.key.scale) as u32, (h * still.key.scale) as u32);
         match &p.builtin {
             Some((_, d)) => d.get(size).cloned().map(Shared::Drawn),
-            None => p.image.clone().map(Shared::Image),
-        }
-    }
-
-    /// A still composed on a job from `src` lands: kept unless a picture landed meanwhile.
-    fn land_still(&mut self, key: StillKey, size: (u32, u32), src: &Shared, still: Canvas) {
-        if self.still_source(&key, size).is_some_and(|s| s.same(src)) {
-            self.still = Some((key, Rc::new(still)));
+            None => p.image.held().cloned().map(Shared::Image),
         }
     }
 
@@ -415,16 +540,25 @@ impl Wallpaper {
     /// Where the lock screen's backdrop on `out`, at the output's current `fit`, comes from.
     fn lock_source(&self, out: &Output, fit: Fit) -> LockSource {
         let node = self.nodes.iter().find(|(o, _)| o == out).map(|(_, n)| n);
-        let file = self
-            .picture_at(&out.name(), fit.position)
-            .is_some_and(|p| p.image.is_some());
+        let p = self.picture_at(&out.name(), fit.position);
+        // A picture whose file went missing stays as its outputs show it, stretched.
+        let stretched = p.is_some_and(|p| p.missing.is_some());
+        let size = (
+            (fit.rect.width * fit.scale) as u32,
+            (fit.rect.height * fit.scale) as u32,
+        );
         match node {
-            Some(n) if n.fit == Some(fit) => match &n.texture {
+            Some(n) if n.fit == Some(fit) || (stretched && n.fit.is_some()) => match &n.texture {
                 Some(t) => LockSource::Shown(t.clone()),
                 None => LockSource::Buffer(n.buffer),
             },
-            // A refit composes it on a job, whose landing repaints the lock screen.
-            _ if file => LockSource::Composing,
+            // A built-in drawn at the output's size composes here.
+            _ if p.is_some_and(|p| p.builtin.is_some() && p.source(size).is_some()) => {
+                LockSource::Here
+            }
+            // A refit composes it on a job, or decodes or draws it first, and its landing
+            // repaints the lock screen.
+            _ if p.is_some_and(Picture::coming) => LockSource::Composing,
             _ => LockSource::Here,
         }
     }
@@ -453,7 +587,8 @@ pub enum LockWall {
     /// The desktop's buffer on the output, whose pixels are in memory: a built-in, or a picture
     /// staged in pixel memory.
     Shared(BufferId),
-    /// A job is composing the picture; until it lands the lock screen keeps what it shows.
+    /// A job is composing, decoding or drawing the picture; until it lands the lock screen keeps
+    /// what it shows.
     Composing,
     /// Composed on the loop: a built-in the desktop shows at another fit.
     Composed(Canvas),
@@ -609,7 +744,9 @@ impl State {
     /// outputs that change until their pictures land.
     fn set_wallpapers(&mut self, paths: Paths) {
         match &self.wallpaper {
-            Some(w) if w.paths == paths => self.refit_wallpaper(),
+            Some(w) if w.paths == paths => {
+                self.retry_wallpaper();
+            }
             Some(w) => {
                 let drawn = (paths.all())
                     .filter(|p| !w.paths.all().any(|q| q == *p))
@@ -649,6 +786,7 @@ impl State {
                 .filter(|p| !p.failed)
                 .map(Picture::carried)
                 .collect();
+            next.stills = old.stills;
             // A fade cut short leaves its pictures whole; a picture waiting unseen over the one
             // before for its fade to start is dropped, and the one before stays.
             let running = old.fade.is_some() || fade.is_none();
@@ -720,10 +858,8 @@ impl State {
         }
     }
 
-    /// Wallpaper `serial`'s decode of picture `path` cut to `cut` lands: it replaces the picture
-    /// and recomposes its outputs. A file that failed to decode leaves its outputs the desktop
-    /// colour, and no wallpaper once every picture failed. A decode for another cut, or for a
-    /// wallpaper since replaced (even by the same file), is dropped: a stopped one lands as None.
+    /// Wallpaper `serial`'s decode of `path` for `cut` lands and recomposes its outputs; a file
+    /// that fails shows the desktop colour unless it showed before. Stale or stopped ones drop.
     fn wallpaper_loaded(
         &mut self,
         serial: u64,
@@ -747,20 +883,31 @@ impl State {
         p.loading = None;
         match loaded {
             Some(l) => {
-                w.land_image(path, position, l);
-                let mine: Vec<Output> = (w.nodes.iter())
-                    .filter(|(o, _)| w.paths.of(&o.name()) == Some(path))
-                    .map(|(o, _)| o.clone())
-                    .collect();
-                for (o, node) in &mut w.nodes {
-                    if mine.contains(o) {
-                        node.fit = None;
-                        node.composing = None;
+                if !w.land_image(path, position, l) {
+                    let mine: Vec<Output> = (w.nodes.iter())
+                        .filter(|(o, _)| w.paths.of(&o.name()) == Some(path))
+                        .map(|(o, _)| o.clone())
+                        .collect();
+                    for (o, node) in &mut w.nodes {
+                        if mine.contains(o) {
+                            node.fit = None;
+                            node.composing = None;
+                        }
                     }
                 }
                 self.refit_wallpaper();
                 crate::lockview::refit(self);
+                self.switcher_wallpaper_landed();
                 self.warm_switcher_still_soon();
+            }
+            None if p.image.landed() => {
+                log::warn!(
+                    "wallpaper {}: no longer decodes, its outputs keep it as shown",
+                    path.display()
+                );
+                p.missing = Some(cut);
+                self.refit_wallpaper();
+                crate::lockview::refit(self);
             }
             None => {
                 p.failed = true;
@@ -775,17 +922,50 @@ impl State {
         }
     }
 
-    /// A picture landed: compose Alt+Tab's desktop still a moment later,
+    /// A picture landed: compose Alt+Tab's desktop stills a moment later,
     /// away from the frames that show the new picture.
     fn warm_switcher_still_soon(&mut self) {
         let timer = Timer::from_duration(STILL_WARM_DELAY);
         let inserted = self.handle.insert_source(timer, |_, _, state| {
-            state.warm_switcher_still();
+            state.wallpaper_warm();
             TimeoutAction::Drop
         });
         if let Err(e) = inserted {
             log::warn!("wallpaper: {}", e.error);
         }
+    }
+
+    /// Start Alt+Tab's desktop stills (each job holds its picture until done), then let go of the
+    /// pixels; a compose, fade, decode or drawing under way lets go of them when it ends.
+    pub(crate) fn wallpaper_warm(&mut self) {
+        self.warm_switcher_still();
+        if let Some(w) = self.wallpaper.as_mut() {
+            w.warmed = true;
+        }
+        self.release_wallpaper();
+    }
+
+    fn release_wallpaper(&mut self) {
+        if let Some(w) = self.wallpaper.as_mut() {
+            w.release();
+        }
+    }
+
+    /// Decode or draw again the pixels of the still `key`'s picture, let go; on an idle, as the
+    /// caller may be drawing.
+    fn recall_wallpaper(&mut self, key: &StillKey) {
+        let Some(w) = self.wallpaper.as_mut() else {
+            return;
+        };
+        let Some(i) = w.still_index(key) else {
+            return;
+        };
+        let p = &mut w.pictures[i];
+        if p.recall || !p.recallable() {
+            return;
+        }
+        p.recall = true;
+        self.handle.insert_idle(|state| state.refit_wallpaper());
     }
 
     /// Draw built-in `b` at each of `sizes` on a thread, one after the
@@ -803,10 +983,13 @@ impl State {
             };
             if w.land_drawn(&path, picture) {
                 if let Some(p) = w.picture_mut(&path, None) {
+                    // A size drawn again replaces its staging.
+                    p.staged.retain(|s| staged_size(s) != staged_size(&staged));
                     p.staged.push(staged);
                 }
                 state.refit_wallpaper();
                 crate::lockview::refit(state);
+                state.switcher_wallpaper_landed();
                 state.warm_switcher_still_soon();
             }
         });
@@ -894,6 +1077,9 @@ impl State {
         self.water_fade(t);
         for b in fading {
             self.scene.destroy(b);
+        }
+        if done {
+            self.release_wallpaper();
         }
         self.redraw_all();
         !done
@@ -983,7 +1169,8 @@ impl State {
         self.wallpaper.as_ref().is_none_or(|w| {
             w.nodes.iter().any(|(o, n)| o == out && n.fit.is_some())
                 || w.paths.of(&name).is_none()
-                || w.picture_at(&name, position).is_some_and(|p| p.failed)
+                || (w.picture_at(&name, position))
+                    .is_some_and(|p| p.failed || (p.missing.is_some() && p.loading.is_none()))
         })
     }
 
@@ -1122,6 +1309,7 @@ impl State {
             }
             alive
         });
+        (w.stills).retain(|s| s.key.out.as_ref().is_none_or(|o| outputs.contains(o)));
         let mut shown: Vec<(Shown, Option<PictureKey>)> = Vec::new();
         for out in outputs {
             let rect = self.layout_box(Some(&out));
@@ -1149,6 +1337,8 @@ impl State {
         w.pictures.retain(|p| {
             (shown.iter()).any(|(_, k)| k.as_ref().is_some_and(|(path, at)| p.is(path, *at)))
         });
+        let pictures = &w.pictures;
+        (w.stills).retain(|s| pictures.iter().any(|p| p.is(&s.picture.0, s.picture.1)));
         let shown: Vec<Shown> = (shown.into_iter())
             .map(|(mut s, key)| {
                 s.picture = key.map(|(path, at)| {
@@ -1163,13 +1353,14 @@ impl State {
         let fading = !w.fading.is_empty();
         let mut loads = Vec::new();
         let mut draws = Vec::new();
-        let ready: Vec<bool> = (w.pictures.iter_mut().enumerate())
+        // Whether each picture can be shown, and the cut a file's outputs want.
+        let (ready, wants): (Vec<bool>, Vec<Option<Cut>>) = (w.pictures.iter_mut().enumerate())
             .map(|(i, p)| {
                 let mine: Vec<&Shown> = shown.iter().filter(|s| s.picture == Some(i)).collect();
                 let sizes: Vec<(u32, u32)> = mine.iter().map(|s| s.size).collect();
                 p.staged.retain(|s| sizes.contains(&staged_size(s)));
                 if p.failed {
-                    return false;
+                    return (false, None);
                 }
                 match p.builtin.as_mut() {
                     // Each output shows its own size's picture once it is drawn;
@@ -1179,7 +1370,7 @@ impl State {
                         if !new.is_empty() {
                             draws.push((p.path.clone(), *b, new));
                         }
-                        !fading || sizes.iter().all(|&s| drawn.get(s).is_some())
+                        (!fading || sizes.iter().all(|&s| drawn.has(s)), None)
                     }
                     None => {
                         let position = p.position.unwrap_or_default();
@@ -1197,21 +1388,27 @@ impl State {
                             want.w = want.w.max((s.whole.width * scale) as u32);
                             want.h = want.h.max((s.whole.height * scale) as u32);
                         }
-                        let covered = p.image.as_ref().is_some_and(|l| Cut::covers(l.cut, want));
+                        // A cut whose decode failed after the picture showed is not tried again.
+                        let covered = p.image.covers(want) || p.missing == Some(want);
                         if !covered && want.w > 0 && p.loading != Some(want) {
                             p.loading = Some(want);
                             loads.push((p.path.clone(), p.position, want));
                         }
                         // A Span decode holds the whole picture, so when the box grows every part
                         // is composed from it at once and again once the larger decode lands.
-                        covered || (position == Position::Span && p.image.is_some())
+                        let ready = covered || (position == Position::Span && p.image.landed());
+                        (ready, (want.w > 0).then_some(want))
                     }
                 }
             })
-            .collect();
+            .unzip();
         let mut changed = false;
         let mut unready = false;
         let mut compose = Vec::new();
+        // Pictures whose pixels were let go and an output needs again, with its size.
+        let mut recalled = Vec::new();
+        let pictured: Vec<(Output, Option<usize>)> =
+            shown.iter().map(|s| (s.out.clone(), s.picture)).collect();
         for s in shown {
             let Shown {
                 out,
@@ -1240,15 +1437,7 @@ impl State {
                 _ if !ready[i] => (None, None),
                 // Every built-in is opaque (`wallpapers` pins it): no scan.
                 Some((_, drawn)) => (drawn.get(size).map(|p| &**p), Some(true)),
-                None => (p.image.as_ref().map(|l| &l.image), None),
-            };
-            let Some(source) = source else {
-                unready = true;
-                // Until its own picture is ready an output shows the one before, stretched.
-                if let Some(at) = at {
-                    changed |= w.nodes[at].1.place(&mut self.scene, b);
-                }
-                continue;
+                None => (p.image.held().map(|l| &l.image), None),
             };
             let fit = Fit {
                 rect: b,
@@ -1257,32 +1446,48 @@ impl State {
                 position,
                 bg,
             };
+            let Some(source) = source else {
+                // Pixels let go: an output showing them at this fit keeps them, and a missing
+                // file's outputs stretch what they or a sibling show; any other recalls them.
+                if ready[i] {
+                    let shows = at.is_some_and(|at| w.nodes[at].1.fit == Some(fit));
+                    if p.missing.is_some() || (shows && !p.recall) {
+                        if let Some(at) = at {
+                            let node = &mut w.nodes[at].1;
+                            node.composing = None;
+                            changed |= node.place(&mut self.scene, b);
+                        } else if let Some((_, from)) = (w.nodes.iter()).find(|(o, n)| {
+                            n.fit.is_some() && pictured.contains(&(o.clone(), Some(i)))
+                        }) {
+                            let (fit, texture, from) =
+                                (from.fit, from.texture.clone(), from.buffer);
+                            let mut node = self.wallpaper_node(&w.fading);
+                            self.scene.buffer_share(node.buffer, from);
+                            node.fit = fit;
+                            node.texture = texture;
+                            self.scene.set_position(node.buffer, b.x, b.y);
+                            let size = Some((b.width, b.height).into());
+                            self.scene.buffer_set_dest_size(node.buffer, size);
+                            node.placed = Some(b);
+                            w.nodes.push((out, node));
+                            changed = true;
+                        }
+                        continue;
+                    }
+                    recalled.push((i, size));
+                }
+                unready = true;
+                // Until its own picture is ready an output shows the one before, stretched.
+                if let Some(at) = at {
+                    changed |= w.nodes[at].1.place(&mut self.scene, b);
+                }
+                continue;
+            };
             let i_node = match at {
                 Some(at) => at,
                 None => {
-                    let n = self.scene.buffer_create(self.layers.background);
-                    // Desktop water draws the picture in its place.
-                    self.scene.set_enabled(n, !self.water_on());
-                    // Under the desktop icons, which share the layer, and
-                    // over the picture it fades in from.
-                    self.scene.lower_to_bottom(n);
-                    for &old in &w.fading {
-                        self.scene.lower_to_bottom(old);
-                    }
-                    if fading {
-                        self.scene.set_opacity(n, 0.0);
-                    }
-                    w.nodes.push((
-                        out,
-                        WallpaperNode {
-                            buffer: n,
-                            fit: None,
-                            placed: None,
-                            composing: None,
-                            texture: None,
-                            fades: fading,
-                        },
-                    ));
+                    let node = self.wallpaper_node(&w.fading);
+                    w.nodes.push((out, node));
                     w.nodes.len() - 1
                 }
             };
@@ -1295,7 +1500,7 @@ impl State {
             let fading_in = node.fit.is_none() && node.fades;
             // A file's picture is composed and staged on a job, so the desktop water samples
             // the texture it shows.
-            if let Some(image) = p.image.as_ref() {
+            if let Some(image) = p.image.held() {
                 changed |= node.place(&mut self.scene, b);
                 if node.composing != Some(fit) {
                     node.composing = Some(fit);
@@ -1321,6 +1526,26 @@ impl State {
             let out = w.nodes[i_node].0.clone();
             self.water_wallpaper(&out, Pane::Desktop, &canvas, texture, fading_in);
         }
+        for (i, size) in recalled {
+            let p = &mut w.pictures[i];
+            match p.builtin.as_mut() {
+                Some((b, drawn)) => {
+                    if drawn.redraw(size) {
+                        draws.push((p.path.clone(), *b, vec![size]));
+                    }
+                }
+                None => {
+                    if let (Decode::Released(_), None, Some(want)) = (&p.image, p.loading, wants[i])
+                    {
+                        p.loading = Some(want);
+                        loads.push((p.path.clone(), p.position, want));
+                    }
+                }
+            }
+        }
+        for p in &mut w.pictures {
+            p.recall = false;
+        }
         w.unready = unready;
         let compose: Vec<_> = (compose.into_iter())
             .map(|(i, fit, size, image, fading_in)| {
@@ -1345,6 +1570,38 @@ impl State {
             self.redraw_all();
         }
         self.water_configured();
+        self.release_wallpaper();
+    }
+
+    /// [`State::refit_wallpaper`], decoding files gone missing again: after an output change, or
+    /// when the same pictures are picked again.
+    pub fn retry_wallpaper(&mut self) {
+        if let Some(w) = self.wallpaper.as_mut() {
+            w.forget_missing();
+        }
+        self.refit_wallpaper();
+    }
+
+    /// An empty wallpaper buffer under the desktop icons; over `fading`, unseen until the fade.
+    fn wallpaper_node(&mut self, fading: &[BufferId]) -> WallpaperNode {
+        let n = self.scene.buffer_create(self.layers.background);
+        // Desktop water draws the picture in its place.
+        self.scene.set_enabled(n, !self.water_on());
+        self.scene.lower_to_bottom(n);
+        for &old in fading {
+            self.scene.lower_to_bottom(old);
+        }
+        if !fading.is_empty() {
+            self.scene.set_opacity(n, 0.0);
+        }
+        WallpaperNode {
+            buffer: n,
+            fit: None,
+            placed: None,
+            composing: None,
+            texture: None,
+            fades: !fading.is_empty(),
+        }
     }
 
     /// Compose `image` for `out`'s `fit` on a job; it shows unless the picture or the fit wanted
@@ -1367,7 +1624,7 @@ impl State {
                     return;
                 };
                 let current = (w.picture_at(&out.name(), fit.position))
-                    .and_then(|p| p.image.as_ref())
+                    .and_then(|p| p.image.held())
                     .is_some_and(|l| Arc::ptr_eq(l, &image));
                 if !current {
                     return;
@@ -1389,6 +1646,7 @@ impl State {
                 if fade_due {
                     state.start_fade();
                 }
+                state.release_wallpaper();
                 crate::lockview::repaint_wall(state, &out);
                 crate::securityview::repaint_wall(state, &out);
                 state.redraw_all();
@@ -1439,15 +1697,14 @@ impl State {
         }
     }
 
-    /// The wallpaper as `out` shows it, at `scale`. None without a wallpaper or before its
-    /// decode lands.
+    /// The wallpaper as `out` shows it, at `scale`: a copy of its buffer in memory, else composed
+    /// from the decode; None once the pixels were let go and the buffer cannot stand in.
     pub fn wallpaper_canvas(&self, out: &Output, scale: i32) -> Option<Canvas> {
         let b = self.layout_box(Some(out));
         let size = ((b.width * scale) as u32, (b.height * scale) as u32);
         let w = self.wallpaper.as_ref()?;
         let name = out.name();
         let position = self.placement(&w.paths, &name);
-        let source = w.source(&name, position, size)?;
         let fit = Fit {
             rect: b,
             whole: self.placed_box(&w.paths, out),
@@ -1455,12 +1712,35 @@ impl State {
             position,
             bg: self.config.theme.colors.background,
         };
-        (b.width > 0).then(|| fit.compose(source, size, None).into_owned())
+        if b.width <= 0 {
+            return None;
+        }
+        // A missing file's outputs show what they hold, stretched.
+        let stretched = (w.picture_at(&name, position)).is_some_and(|p| p.missing.is_some());
+        let node = (w.nodes.iter())
+            .find(|(o, n)| o == out && (n.fit == Some(fit) || (stretched && n.fit.is_some())));
+        if let Some((_, n)) = node
+            && let Some(held) = n.fit
+            && let Some(px) = self.scene.buffer_canvas(n.buffer)
+        {
+            let held = (
+                (held.rect.width * held.scale) as u32,
+                (held.rect.height * held.scale) as u32,
+            );
+            if px.len() == held.0 as usize * held.1 as usize {
+                let c = Canvas::from_pixels(held.0, held.1, px);
+                return Some(match held == size {
+                    true => c,
+                    false => c.resample_box(size.0, size.1),
+                });
+            }
+        }
+        let source = w.source(&name, position, size)?;
+        Some(fit.compose(source, size, None).into_owned())
     }
 
-    /// The wallpaper as `out` shows it, composed into `w` x `h` pixels:
-    /// the Alt+Tab desktop entry's picture, kept until it would differ. The
-    /// background colour alone without a wallpaper or before its decode lands.
+    /// The Alt+Tab desktop entry's picture of `out`, `w` x `h`, kept while the output shows it;
+    /// the background colour while there is none or pixels let go are recalled.
     pub fn wallpaper_thumbnail(&mut self, out: Option<&Output>, w: i32, h: i32) -> Rc<Canvas> {
         let (key, size) = self.still_key(out, w, h);
         let (w, h) = key.size;
@@ -1468,17 +1748,25 @@ impl State {
         let fill = || {
             let mut c = Canvas::new(w, h);
             c.fill_rect(c.bounds(), bg);
-            c
+            Rc::new(c)
         };
         let Some(wp) = self.wallpaper.as_mut() else {
-            return Rc::new(fill());
+            return fill();
         };
-        let source = wp.still_source(&key, size);
-        let shape = key.clone();
-        wp.still(key, |_| match source {
-            Some(src) if shape.layout.width > 0 => shape.compose(src.canvas()),
-            _ => fill(),
-        })
+        if let Some(still) = wp.kept_still(&key) {
+            return still;
+        }
+        let picture = wp.still_picture(&key).map(|p| (p.path.clone(), p.position));
+        let (Some(picture), Some(src)) = (picture, wp.still_source(&key, size)) else {
+            self.recall_wallpaper(&key);
+            return fill();
+        };
+        if key.layout.width <= 0 {
+            return fill();
+        }
+        let still = Rc::new(key.compose(src.canvas()));
+        wp.keep_still(key, picture, still.clone());
+        still
     }
 
     /// Compose on a job the still `wallpaper_thumbnail` would return, so its first call finds it.
@@ -1487,18 +1775,20 @@ impl State {
         let Some(wp) = self.wallpaper.as_ref() else {
             return;
         };
-        if key.layout.width <= 0 || wp.still.as_ref().is_some_and(|(k, _)| *k == key) {
+        if key.layout.width <= 0 || wp.kept_still(&key).is_some() {
             return;
         }
-        let Some(src) = wp.still_source(&key, size) else {
+        let picture = wp.still_picture(&key).map(|p| (p.path.clone(), p.position));
+        let (Some(picture), Some(src)) = (picture, wp.still_source(&key, size)) else {
             return;
         };
         self.spawn_job(move || {
             let still = key.compose(src.canvas());
             Box::new(move |state: &mut State| {
                 if let Some(wp) = state.wallpaper.as_mut() {
-                    wp.land_still(key, size, &src, still);
+                    wp.keep_still(key, picture, Rc::new(still));
                 }
+                state.switcher_wallpaper_landed();
             })
         });
     }
@@ -1686,7 +1976,7 @@ mod tests {
             "the first A's decode was stopped"
         );
         h.until("A's own decode lands", |s| {
-            (s.wallpaper.as_ref()).is_some_and(|w| w.pictures.iter().any(|p| p.image.is_some()))
+            (s.wallpaper.as_ref()).is_some_and(|w| w.pictures.iter().any(|p| p.image.landed()))
         });
         assert_eq!(shown(&h), Some(a.as_path()));
         std::fs::remove_dir_all(&dir).unwrap();
@@ -1923,63 +2213,444 @@ mod tests {
     }
 
     #[test]
-    fn the_desktop_still_is_composed_again_only_for_a_new_key_or_a_landed_picture() {
-        let mut w = one("/srv/w/a.jpg");
-        let composed = std::cell::Cell::new(0);
-        let still = |w: &mut Wallpaper, width: i32| {
-            let key = StillKey {
-                out: None,
-                size: (160, 90),
-                layout: Rect::new(0, 0, width, 1080),
-                whole: Rect::new(0, 0, width, 1080),
-                scale: 1,
-                position: Position::Stretch,
-                bg: Color::rgb(0, 0, 0),
-            };
-            w.still(key, |_| {
-                composed.set(composed.get() + 1);
-                Canvas::new(160, 90)
-            })
+    fn a_desktop_still_is_kept_while_its_output_shows_the_same_picture() {
+        let key = |width| StillKey {
+            out: None,
+            size: (160, 90),
+            layout: Rect::new(0, 0, width, 1080),
+            whole: Rect::new(0, 0, width, 1080),
+            scale: 1,
+            position: Position::Stretch,
+            bg: Color::rgb(0, 0, 0),
         };
-        let first = still(&mut w, 1920);
+        let a = (PathBuf::from("/srv/w/a.jpg"), Some(Position::Stretch));
+        let mut w = one("/srv/w/a.jpg");
+        let still = Rc::new(Canvas::new(160, 90));
+        w.keep_still(key(1920), a.clone(), still.clone());
         assert!(
-            Rc::ptr_eq(&first, &still(&mut w, 1920)),
-            "kept for the same key"
+            (w.kept_still(&key(1920))).is_some_and(|s| Rc::ptr_eq(&s, &still)),
+            "kept for its key"
         );
-        assert_eq!(composed.get(), 1);
-        still(&mut w, 2560);
-        assert_eq!(composed.get(), 2, "a new layout composes again");
+        assert!(w.kept_still(&key(2560)).is_none(), "a new layout misses");
         land(&mut w, Canvas::new(4, 4));
-        still(&mut w, 2560);
-        assert_eq!(composed.get(), 3, "a landed picture composes again");
+        assert!(
+            w.kept_still(&key(1920)).is_some(),
+            "a decode of the same picture landing keeps it"
+        );
+        let b = Path::new("/srv/w/b.jpg");
+        w.paths = Paths::one(Some(b));
+        w.pictures.push(Picture::new(b, Some(Position::Stretch)));
+        assert!(
+            w.kept_still(&key(1920)).is_none(),
+            "the output shows another picture"
+        );
+        w.keep_still(key(1920), a, Rc::new(Canvas::new(160, 90)));
+        assert!(
+            w.kept_still(&key(1920)).is_none(),
+            "a job's still of the picture before is dropped"
+        );
     }
 
     #[test]
-    fn a_still_composed_on_a_job_is_kept_unless_a_picture_landed_meanwhile() {
-        let key = || StillKey {
-            out: None,
-            size: (160, 90),
-            layout: Rect::new(0, 0, 1920, 1080),
+    fn the_pixels_go_only_once_the_stills_are_warm_and_every_output_shows_its_picture() {
+        let mut scene = crate::compositor::DeskScene::new();
+        let root = scene.root();
+        let fit = Fit {
+            rect: Rect::new(0, 0, 1920, 1080),
             whole: Rect::new(0, 0, 1920, 1080),
             scale: 1,
             position: Position::Stretch,
             bg: Color::rgb(0, 0, 0),
         };
-        let size = (1920, 1080);
-        let picture = |n| Loaded {
-            image: Canvas::new(n, n),
-            cut: None,
-        };
         let mut w = one("/srv/w/a.jpg");
-        assert!(w.still_source(&key(), size).is_none(), "nothing to compose");
-        land(&mut w, picture(4).image);
-        let src = w.still_source(&key(), size).expect("the file's picture");
-        land(&mut w, picture(8).image);
-        w.land_still(key(), size, &src, Canvas::new(160, 90));
-        assert!(w.still.is_none(), "composed from a picture since replaced");
-        let src = w.still_source(&key(), size).expect("the file's picture");
-        w.land_still(key(), size, &src, Canvas::new(160, 90));
-        w.still(key(), |_| panic!("the landed still is kept for its key"));
+        land(&mut w, Canvas::new(4, 4));
+        w.nodes = vec![(
+            output("A-1"),
+            WallpaperNode {
+                buffer: scene.buffer_create(root),
+                fit: None,
+                placed: None,
+                composing: Some(fit),
+                texture: None,
+                fades: false,
+            },
+        )];
+        let held = |w: &Wallpaper| w.pictures[0].image.held().is_some();
+        w.release();
+        assert!(held(&w), "the stills are not warm yet");
+        w.warmed = true;
+        w.release();
+        assert!(held(&w), "the output is still composing");
+        w.nodes[0].1.shown(fit, None);
+        w.fading.push(scene.buffer_create(root));
+        w.release();
+        assert!(held(&w), "the fade has not run");
+        w.fading.clear();
+        w.pictures[0].loading = Some(Cut {
+            position: Position::Stretch,
+            w: 1920,
+            h: 1080,
+        });
+        w.release();
+        assert!(held(&w), "a decode is under way");
+        w.pictures[0].loading = None;
+        let mut drawing = Picture::new(Path::new("reprise:tarn/blue"), None);
+        (drawing.builtin.as_mut().unwrap().1).want(&[(1920, 1080)]);
+        w.pictures.push(drawing);
+        w.release();
+        assert!(held(&w), "a built-in is being drawn");
+        w.pictures.pop();
+        w.release();
+        assert!(
+            matches!(w.pictures[0].image, Decode::Released(None)),
+            "let go, with the cut it covered"
+        );
+        assert!(w.pictures[0].image.covers(Cut {
+            position: Position::Stretch,
+            w: 3840,
+            h: 2160
+        }));
+    }
+
+    /// A 320x200 output A-1 showing a one-colour picture file, filled, its decode landed and
+    /// composed; and the folder to remove.
+    fn file_shown(test: &str) -> (crate::harness::Harness, PathBuf) {
+        let dir = std::env::temp_dir().join(format!("reprise-{test}-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let a = dir.join("a.png");
+        image::RgbaImage::from_pixel(8, 8, image::Rgba([40, 80, 120, 255]))
+            .save(&a)
+            .unwrap();
+        let text = format!("[wallpaper]\nimage = \"{}\"\n", a.display());
+        let mut h =
+            crate::harness::Harness::with_config(crate::config::Config::parse(&text).unwrap());
+        h.state.apply_wallpaper_config();
+        h.output("A-1", 320, 200);
+        h.until("A-1 composed", settled);
+        (h, dir)
+    }
+
+    fn settled(s: &State) -> bool {
+        (s.wallpaper.as_ref()).is_some_and(|w| {
+            w.pictures.iter().all(|p| p.loading.is_none())
+                && (w.nodes.iter()).all(|(_, n)| n.composing.is_none() && n.fit.is_some())
+        })
+    }
+
+    #[test]
+    fn a_shown_file_lets_go_of_its_decode_and_decodes_again_for_a_new_scale() {
+        use smithay::output::Scale;
+        let (mut h, dir) = file_shown("release");
+        let buffer = node_of(&h, "A-1");
+        h.state.wallpaper_warm();
+        fn picture(h: &crate::harness::Harness) -> &Picture {
+            &h.state.wallpaper.as_ref().unwrap().pictures[0]
+        }
+        assert!(
+            matches!(picture(&h).image, Decode::Released(_)),
+            "the decode goes once its output shows it"
+        );
+        h.state.refit_wallpaper();
+        assert!(
+            picture(&h).loading.is_none(),
+            "the fit shown needs no decode again"
+        );
+        let a = out(&h, "A-1");
+        a.change_current_state(None, None, Some(Scale::Integer(2)), None);
+        h.state.update_layout();
+        assert!(
+            picture(&h).loading.is_some(),
+            "a new scale decodes the file again"
+        );
+        assert!(
+            matches!(h.state.lock_wallpaper(&a), LockWall::Composing),
+            "the lock screen keeps what it shows meanwhile"
+        );
+        assert_eq!(
+            node_of(&h, "A-1"),
+            buffer,
+            "the picture shown stays up meanwhile"
+        );
+        h.until("the decode lands and composes at scale 2", |s| {
+            settled(s)
+                && (s.wallpaper.as_ref())
+                    .is_some_and(|w| w.nodes[0].1.fit.is_some_and(|f| f.scale == 2))
+        });
+        assert_eq!(node_of(&h, "A-1"), buffer);
+        let c = h
+            .state
+            .wallpaper_canvas(&a, 2)
+            .expect("the decode held again");
+        assert!(c.pixels.iter().all(|&p| p == 0xFF28_5078));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_file_gone_missing_after_its_decode_went_stays_as_shown() {
+        use smithay::output::Scale;
+        let (mut h, dir) = file_shown("missing");
+        let buffer = node_of(&h, "A-1");
+        h.state.wallpaper_warm();
+        std::fs::remove_dir_all(&dir).unwrap();
+        let a = out(&h, "A-1");
+        a.change_current_state(None, None, Some(Scale::Integer(2)), None);
+        h.state.update_layout();
+        h.until("the decode again fails", settled);
+        let w = h.state.wallpaper.as_ref().expect("the wallpaper stays");
+        let p = &w.pictures[0];
+        assert!(!p.failed && p.missing.is_some());
+        assert_eq!(node_of(&h, "A-1"), buffer, "the picture shown stays up");
+        assert!(
+            matches!(
+                h.state.lock_wallpaper(&a),
+                LockWall::Shared(_) | LockWall::Shown(_)
+            ),
+            "the lock screen shows it too"
+        );
+        let water = (h.state.wallpaper_canvas(&a, 2)).expect("the buffer at scale 1");
+        assert_eq!(
+            (water.width, water.height),
+            (320, 200),
+            "160x100 at scale 2"
+        );
+        let (sw, sh) = (32, 20);
+        h.state.wallpaper_thumbnail(Some(&a), sw, sh);
+        h.state.refit_wallpaper();
+        assert!(
+            h.state.wallpaper.as_ref().unwrap().pictures[0]
+                .loading
+                .is_none(),
+            "a still does not try the missing file again"
+        );
+    }
+
+    fn unplug(h: &mut crate::harness::Harness, o: &Output) {
+        h.state.scene.remove_output(o);
+        h.state.output_removed(o);
+    }
+
+    fn first_picture(h: &crate::harness::Harness) -> &Picture {
+        &h.state.wallpaper.as_ref().unwrap().pictures[0]
+    }
+
+    #[test]
+    fn an_output_joining_while_the_file_is_missing_stretches_a_sibling_until_it_decodes() {
+        let (mut h, dir) = file_shown("missing-join");
+        let b = h.output("B-1", 320, 200);
+        h.until("B-1 composed", settled);
+        h.state.wallpaper_thumbnail(Some(&b), 32, 20);
+        h.state.wallpaper_warm();
+        let file = dir.join("a.png");
+        let png = std::fs::read(&file).unwrap();
+        std::fs::remove_file(&file).unwrap();
+        let stills = &h.state.wallpaper.as_ref().unwrap().stills;
+        assert!(stills.iter().any(|s| s.key.out.as_ref() == Some(&b)));
+        unplug(&mut h, &b);
+        let stills = &h.state.wallpaper.as_ref().unwrap().stills;
+        assert!(
+            stills.iter().all(|s| s.key.out.as_ref() != Some(&b)),
+            "an unplugged output's still goes"
+        );
+        let b = h.output("B-1", 320, 200);
+        assert!(first_picture(&h).missing.is_some());
+        let shared = node_of(&h, "B-1");
+        assert!(shared.is_some() && shared != node_of(&h, "A-1"));
+        assert!(
+            matches!(
+                h.state.lock_wallpaper(&b),
+                LockWall::Shared(_) | LockWall::Shown(_)
+            ),
+            "the lock screen shows what B-1 shows"
+        );
+        let water = h.state.wallpaper_canvas(&b, 1).expect("B-1's picture");
+        assert!(water.pixels.iter().all(|&p| p == 0xFF28_5078));
+        h.state.refit_wallpaper();
+        assert!(first_picture(&h).loading.is_none(), "not tried again");
+        std::fs::write(&file, png).unwrap();
+        unplug(&mut h, &b);
+        let b = h.output("B-1", 320, 200);
+        h.until("B-1 composed", settled);
+        assert!(first_picture(&h).missing.is_none());
+        let w = h.state.wallpaper.as_ref().unwrap();
+        let (_, node) = w.nodes.iter().find(|(o, _)| *o == b).unwrap();
+        assert_eq!(
+            node.fit.map(|f| f.rect),
+            Some(h.state.layout_box(Some(&b))),
+            "B-1 composed at its own box"
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn an_output_back_alone_while_the_file_is_missing_shows_the_desktop_colour() {
+        let (mut h, dir) = file_shown("missing-alone");
+        h.state.wallpaper_warm();
+        let file = dir.join("a.png");
+        let png = std::fs::read(&file).unwrap();
+        std::fs::remove_file(&file).unwrap();
+        let a = out(&h, "A-1");
+        unplug(&mut h, &a);
+        let a = h.output("A-1", 320, 200);
+        assert!(h.state.wallpaper_shows_nothing(&a));
+        assert!(matches!(h.state.lock_wallpaper(&a), LockWall::None));
+        std::fs::write(&file, png).unwrap();
+        h.state.apply_wallpaper_config();
+        h.until("the file picked again decodes", |s| {
+            settled(s) && s.wallpaper.as_ref().is_some_and(|w| w.nodes.len() == 1)
+        });
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_decode_failing_after_the_warm_lets_go_of_the_pictures_shown() {
+        let dir = std::env::temp_dir().join(format!("reprise-late-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (a, bad) = (dir.join("a.png"), dir.join("bad.png"));
+        image::RgbaImage::from_pixel(8, 8, image::Rgba([40, 80, 120, 255]))
+            .save(&a)
+            .unwrap();
+        std::fs::write(&bad, b"not a picture").unwrap();
+        let text = format!(
+            "[wallpaper]\nimage = \"{}\"\n[[outputs]]\nname = \"B-1\"\nwallpaper = \"{}\"\n",
+            a.display(),
+            bad.display()
+        );
+        let mut h =
+            crate::harness::Harness::with_config(crate::config::Config::parse(&text).unwrap());
+        h.state.apply_wallpaper_config();
+        h.output("A-1", 320, 200);
+        h.until("A-1 composed", settled);
+        h.add_output("B-1", 320, 200, None);
+        assert!(first_picture(&h).image.held().is_some());
+        h.state.wallpaper_warm();
+        assert!(
+            first_picture(&h).image.held().is_some(),
+            "B-1's decode is under way"
+        );
+        h.until("B-1's file fails", |s| {
+            (s.wallpaper.as_ref()).is_some_and(|w| w.pictures.iter().any(|p| p.failed))
+        });
+        assert!(
+            matches!(first_picture(&h).image, Decode::Released(_)),
+            "A-1's decode goes"
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_built_in_let_go_is_drawn_again_for_a_new_background() {
+        let mut h = crate::harness::Harness::new();
+        h.output("A-1", 320, 200);
+        h.state.set_wallpaper(Some(Path::new("reprise:tarn/blue")));
+        h.until("A-1 shows the built-in", |s| {
+            settled(s) && s.wallpaper.as_ref().is_some_and(|w| w.nodes.len() == 1)
+        });
+        let buffer = node_of(&h, "A-1");
+        h.state.wallpaper_warm();
+        let drawn = |h: &crate::harness::Harness| {
+            let w = h.state.wallpaper.as_ref().unwrap();
+            w.pictures[0]
+                .builtin
+                .as_ref()
+                .unwrap()
+                .1
+                .get((320, 200))
+                .is_some()
+        };
+        assert!(!drawn(&h), "the drawing goes once its output shows it");
+        h.state.config.theme.colors.background = Color::rgb(32, 64, 96);
+        h.state.refit_wallpaper();
+        assert_eq!(node_of(&h, "A-1"), buffer, "the picture shown stays up");
+        h.until("drawn again and shown at the new background", |s| {
+            (s.wallpaper.as_ref()).is_some_and(|w| {
+                w.nodes[0]
+                    .1
+                    .fit
+                    .is_some_and(|f| f.bg == Color::rgb(32, 64, 96))
+            })
+        });
+        assert!(drawn(&h));
+        assert_eq!(node_of(&h, "A-1"), buffer);
+    }
+
+    #[test]
+    fn alt_tabs_stills_on_every_output_outlast_the_pixels_and_a_new_one_brings_them_back() {
+        let mut h = own_picture_on_b();
+        h.state.config.switcher.desktop = true;
+        h.state.config.switcher.style = crate::config::SwitcherStyle::Thumbnails;
+        h.until("every output shows its built-in", |s| {
+            settled(s) && s.wallpaper.as_ref().is_some_and(|w| w.nodes.len() == 3)
+        });
+        h.state.wallpaper_warm();
+        h.until("a still for each output", |s| {
+            s.wallpaper.as_ref().is_some_and(|w| w.stills.len() == 3)
+        });
+        let w = h.state.wallpaper.as_ref().unwrap();
+        assert!(
+            w.pictures
+                .iter()
+                .all(|p| p.builtin.as_ref().is_some_and(|(_, d)| d.any().is_none())),
+            "every drawing let go"
+        );
+        let stills: Vec<(StillKey, Rc<Canvas>)> = (w.stills.iter())
+            .map(|s| (s.key.clone(), s.canvas.clone()))
+            .collect();
+        let kept = |h: &mut crate::harness::Harness, but: Option<&Output>| {
+            for (key, still) in stills.iter().filter(|(k, _)| k.out.as_ref() != but) {
+                let (sw, sh) = (key.size.0 as i32, key.size.1 as i32);
+                let got = h.state.wallpaper_thumbnail(key.out.as_ref(), sw, sh);
+                let name = key.out.as_ref().map(Output::name);
+                assert!(Rc::ptr_eq(&got, still), "{name:?}'s warmed still is kept");
+            }
+        };
+        kept(&mut h, None);
+        let b = out(&h, "B-1");
+        h.state.wallpaper_thumbnail(Some(&b), 31, 19);
+        let w = h.state.wallpaper.as_ref().unwrap();
+        let recalled: Vec<&Path> = (w.pictures.iter())
+            .filter(|p| p.recall)
+            .map(|p| p.path.as_path())
+            .collect();
+        assert_eq!(
+            recalled,
+            [Path::new("reprise:fold/sand")],
+            "a still not warmed brings back its own picture's pixels"
+        );
+        let drawn_b = |s: &State| {
+            (s.wallpaper.as_ref()).is_some_and(|w| {
+                (w.pictures.iter()).any(|p| {
+                    p.path == Path::new("reprise:fold/sand")
+                        && p.builtin.as_ref().is_some_and(|(_, d)| d.any().is_some())
+                })
+            })
+        };
+        h.until("drawn again", drawn_b);
+        kept(&mut h, Some(&b));
+        let still = h.state.wallpaper_thumbnail(Some(&b), 31, 19);
+        assert!(
+            still.pixels.windows(2).any(|p| p[0] != p[1]),
+            "composed from B-1's picture, not the desktop colour"
+        );
+        h.state.switch_desktop(1);
+        h.until("the next desktop's picture drawn", settled);
+        for _ in 0..200 {
+            if h.state.wallpaper.as_ref().unwrap().fading.is_empty() {
+                break;
+            }
+            h.run_for(10);
+            crate::animclock::step(&mut h.state, Instant::now() + DESKTOP_FADE);
+        }
+        let c = out(&h, "C-1");
+        let w = h.state.wallpaper.as_ref().unwrap();
+        let key = |o: &Output| (w.stills.iter()).find(|s| s.key.out.as_ref() == Some(o));
+        assert!(
+            key(&b).is_some_and(|s| s.key.size == (31, 19)),
+            "B-1 shows its own picture still, and keeps its still"
+        );
+        assert!(
+            key(&c).is_none_or(|s| s.picture.0 == Path::new("reprise:tarn/dusk")),
+            "C-1's still of the picture before is dropped"
+        );
     }
 
     #[test]
@@ -2037,6 +2708,17 @@ mod tests {
             matches!(w.lock_source(&out, fit(1920)), LockSource::Composing),
             "an output the refit has not reached waits for its job"
         );
+        let cut = Cut {
+            position: Position::Stretch,
+            w: 1920,
+            h: 1080,
+        };
+        w.pictures[0].missing = Some(cut);
+        assert!(
+            matches!(w.lock_source(&out, fit(1920)), LockSource::Here),
+            "a missing file with no buffer to stretch has nothing to wait for"
+        );
+        w.pictures[0].missing = None;
         w.nodes = vec![(
             out.clone(),
             WallpaperNode {
@@ -2170,7 +2852,7 @@ mod tests {
         let mut held: Vec<_> = w
             .pictures
             .iter()
-            .map(|p| (p.position, p.image.is_some()))
+            .map(|p| (p.position, p.image.landed()))
             .collect();
         held.sort_by_key(|(p, _)| format!("{p:?}"));
         assert_eq!(
@@ -2228,7 +2910,7 @@ mod tests {
         assert_eq!(whole_of(&h, "B-1"), Some(both));
         let w = h.state.wallpaper.as_ref().unwrap();
         assert_eq!(w.pictures.len(), 1, "one decode for both outputs");
-        let loaded = w.pictures[0].image.as_ref().expect("the decode landed");
+        let loaded = w.pictures[0].image.held().expect("the decode landed");
         assert_eq!(
             loaded.cut,
             Some(crate::wallpaper::Cut {
@@ -2301,7 +2983,7 @@ mod tests {
         h.until("A-1 composed alone", |s| composed_over(s, alone, 1));
         let image = |h: &crate::harness::Harness| {
             let w = h.state.wallpaper.as_ref().unwrap();
-            w.pictures[0].image.clone().expect("a decode")
+            w.pictures[0].image.held().cloned().expect("a decode")
         };
         let before = image(&h);
         let jobs = h.state.wallpaper_jobs.clone();
@@ -2340,7 +3022,7 @@ mod tests {
             |s| {
                 composed_over(s, both, 2)
                     && (s.wallpaper.as_ref())
-                        .and_then(|w| w.pictures[0].image.as_ref())
+                        .and_then(|w| w.pictures[0].image.held())
                         .is_some_and(|l| !Arc::ptr_eq(l, &before))
             },
         );

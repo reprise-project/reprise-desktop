@@ -234,9 +234,8 @@ impl State {
         switcher::start(len, self.keyboard_held(), self.config.switcher.desktop)
     }
 
-    /// Compose on a job the desktop entry's picture of the wallpaper for the output the next panel
-    /// opens on ([`State::input_output`]), in its thumbnail or the preview well as that panel will
-    /// want it, so the first Alt+Tab after a wallpaper lands finds it kept.
+    /// Compose on a job each output's desktop entry picture at the size its panel will want, so
+    /// the first Alt+Tab after a wallpaper lands finds it kept.
     pub fn warm_switcher_still(&mut self) {
         let c = &self.config.switcher;
         let thumbnails = c.style == SwitcherStyle::Thumbnails;
@@ -244,23 +243,31 @@ impl State {
             return;
         }
         let (grid, icons, text) = self.switcher_grids();
-        let out = self.input_output();
-        let area = self.usable_area(out.as_ref());
-        let well = match (thumbnails, icons) {
-            (true, _) => SwitcherLayout::thumbnails(1, 0, area, grid)
-                .wells
-                .first()
-                .copied(),
-            (false, Some(icons)) => SwitcherLayout::thumbnails_with_well(1, 0, area, icons).preview,
-            (false, None) => SwitcherLayout::compute(1, 0, area, true, text).preview,
-        };
-        let Some(well) = well else {
-            return;
-        };
-        let ob = self.layout_box(out.as_ref());
-        let pic = fit(ob.width, ob.height, well, 1).scaled(self.draw_scale_at(out.as_ref()));
-        if !pic.is_empty() {
-            self.warm_wallpaper_thumbnail(out.as_ref(), pic.width, pic.height);
+        let mut outs: Vec<Option<Output>> = self.own_outputs().into_iter().map(Some).collect();
+        let input = self.input_output();
+        if !outs.contains(&input) {
+            outs.push(input);
+        }
+        for out in outs {
+            let area = self.usable_area(out.as_ref());
+            let well = match (thumbnails, icons) {
+                (true, _) => SwitcherLayout::thumbnails(1, 0, area, grid)
+                    .wells
+                    .first()
+                    .copied(),
+                (false, Some(icons)) => {
+                    SwitcherLayout::thumbnails_with_well(1, 0, area, icons).preview
+                }
+                (false, None) => SwitcherLayout::compute(1, 0, area, true, text).preview,
+            };
+            let Some(well) = well else {
+                continue;
+            };
+            let ob = self.layout_box(out.as_ref());
+            let pic = fit(ob.width, ob.height, well, 1).scaled(self.draw_scale_at(out.as_ref()));
+            if !pic.is_empty() {
+                self.warm_wallpaper_thumbnail(out.as_ref(), pic.width, pic.height);
+            }
         }
     }
 
@@ -1232,6 +1239,16 @@ impl State {
             reprisebus::mpris::Status::Playing => Some(true),
             reprisebus::mpris::Status::Paused => Some(false),
             reprisebus::mpris::Status::Stopped => None,
+        }
+    }
+
+    /// A wallpaper picture or still landed: an open panel fetches its desktop entry's picture
+    /// again, which may have been the desktop colour while it was missing.
+    pub(crate) fn switcher_wallpaper_landed(&mut self) {
+        let fetched =
+            (self.switcher.panel.as_mut()).is_some_and(|sw| sw.desktop_still.take().is_some());
+        if fetched {
+            self.redraw_switcher();
         }
     }
 

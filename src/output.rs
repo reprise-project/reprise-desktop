@@ -898,7 +898,7 @@ impl State {
             self.redraw_menu(depth);
         }
         self.redraw_start_panel();
-        self.refit_wallpaper();
+        self.retry_wallpaper();
         self.overview_outputs_changed();
         crate::greeterview::refit(self);
         crate::outputmgmt::publish(self);
