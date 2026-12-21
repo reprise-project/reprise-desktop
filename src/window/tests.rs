@@ -5008,7 +5008,7 @@ fn a_window_asking_to_open_maximized_and_drawing_taller_than_the_work_area_hears
 }
 
 #[test]
-fn a_modal_box_left_open_by_a_client_that_hangs_up_holds_no_cycle_on_its_surface() {
+fn a_modal_box_left_open_by_a_client_that_hangs_up_leaves_its_surface_held_by_nothing() {
     use smithay::wayland::compositor::with_states;
     use std::sync::Arc;
     struct Marker(#[allow(dead_code)] Arc<()>);
@@ -5027,7 +5027,8 @@ fn a_modal_box_left_open_by_a_client_that_hangs_up_holds_no_cycle_on_its_surface
     c.hang_up();
     h.run_for(50);
     assert!(h.state.win(modal.id).is_none(), "the box's window is gone");
-    // Dropping the compositor frees everything a reference cycle does not hold.
-    drop(h);
-    assert!(freed.upgrade().is_none(), "the box's surface data is freed");
+    assert!(
+        freed.upgrade().is_none(),
+        "nothing in the session holds the box's surface"
+    );
 }
