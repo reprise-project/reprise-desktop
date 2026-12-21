@@ -559,14 +559,16 @@ impl Explorer {
             },
             Command::Mode(m) => {
                 self.show_mode(m, ctx);
-                // A view picked over search results lasts until the search ends; one picked in a
-                // place that keeps none of its own is the general view.
+                // A view picked over search results lasts until the search ends, one picked in a
+                // zip's folder while that folder is on view; one picked in another place that
+                // keeps none of its own is the general view.
                 if self.folder_mode.is_none() {
                     match self.place.sort_key() {
                         Some(_) => {
                             self.settings.view = Some(mode_name(m).to_string());
                             self.keep_folder_sort();
                         }
+                        None if matches!(self.place, Place::Archive(..)) => {}
                         None => {
                             self.settings.mode = mode_name(m).to_string();
                             self.settings_dirty = true;
