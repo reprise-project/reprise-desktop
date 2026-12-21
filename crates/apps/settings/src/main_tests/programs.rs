@@ -544,3 +544,32 @@ fn open_program_starts_a_shown_entry_and_nothing_for_a_missing_one() {
             .is_empty()
     );
 }
+
+#[test]
+fn restore_defaults_lights_for_a_role_combo_set_apart_and_names_it() {
+    let mut a = app("restore-kinds");
+    a.open_page(Page::DefaultPrograms, None);
+    a.defaults = Some(defaultspage::tests::defaults());
+    a.refill_defaults();
+    let lit = |a: &SettingsApp| {
+        let page = &a.sheet.pages[Page::DefaultPrograms.index()];
+        match page.item(propsheet::RESTORE).map(|i| &i.control) {
+            Some(form::Control::Button { enabled, .. }) => *enabled,
+            _ => panic!("Default Programs has Restore Defaults"),
+        }
+    };
+    a.sync_apply();
+    assert!(!lit(&a), "nothing is off its default");
+    if let Some(d) = a.defaults.as_mut() {
+        d.set("text/plain", Some("zed.desktop"));
+    }
+    a.sync_apply();
+    assert!(lit(&a), "the text editor is set apart");
+    let r = a.restorable(Page::DefaultPrograms);
+    assert_eq!(r.kinds, ["dp_editor"]);
+    assert_eq!(
+        apply::restore_question(Page::DefaultPrograms, &r),
+        "Restore the defaults on the Default Programs page?\n\
+         These settings go back to their defaults:\n    Text editor"
+    );
+}

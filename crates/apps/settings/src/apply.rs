@@ -22,17 +22,19 @@ pub(crate) fn run_as_question() -> String {
 }
 
 /// What Restore Defaults takes out of `config.toml` on a page: its keys off their defaults or set
-/// in the file (on Start Menu, the menu's too; on Shortcuts, `[[keybinds]]`) and, on Background,
-/// the connected monitors' own wallpaper keys as (connector, key).
+/// in the file (on Start Menu, the menu's too; on Shortcuts, `[[keybinds]]`), on Background,
+/// the connected monitors' own wallpaper keys as (connector, key), and on Default Programs the
+/// role combos whose program `mimeapps.list` sets apart from the default, by combo id.
 #[derive(Debug, Default)]
 pub(crate) struct Restorable {
     pub keys: Vec<Key>,
     pub outputs: Vec<(String, OwnKey)>,
+    pub kinds: Vec<&'static str>,
 }
 
 impl Restorable {
     fn is_empty(&self) -> bool {
-        self.keys.is_empty() && self.outputs.is_empty()
+        self.keys.is_empty() && self.outputs.is_empty() && self.kinds.is_empty()
     }
 }
 
@@ -48,6 +50,7 @@ pub(crate) fn restore_question(p: Page, r: &Restorable) -> String {
             monitor = monitor.as_str()
         ));
     }
+    names.extend((r.kinds.iter()).map(|id| p.control_label(id).unwrap_or(id).to_string()));
     let lines: Vec<String> = names.iter().map(|n| format!("    {n}")).collect();
     tr!(
         "apply-restore-question",
@@ -233,7 +236,8 @@ impl SettingsApp {
                 || !self.off_default(keys, &mut apart).is_empty()
                 || !self.own_wallpapers(p).is_empty()
                 || !self.menu_keys(p).is_empty()
-                || !self.keybind_keys(p).is_empty();
+                || !self.keybind_keys(p).is_empty()
+                || !self.kinds_off_default(p).is_empty();
             self.sheet.pages[i].set_enabled(propsheet::RESTORE, on);
         }
     }
@@ -265,6 +269,18 @@ impl SettingsApp {
                 .chain(self.keybind_keys(p))
                 .collect(),
             outputs: self.own_wallpapers(p),
+            kinds: self.kinds_off_default(p),
+        }
+    }
+
+    /// On Default Programs, the role combos whose program `mimeapps.list` sets apart from the
+    /// default ([`defaultspage::Defaults::kinds_off_default`]), by combo id.
+    fn kinds_off_default(&self, p: Page) -> Vec<&'static str> {
+        match (p, &self.defaults) {
+            (Page::DefaultPrograms, Some(d)) => {
+                d.kinds_off_default().into_iter().map(|k| k.id).collect()
+            }
+            _ => Vec::new(),
         }
     }
 
@@ -352,7 +368,11 @@ impl SettingsApp {
             return;
         }
         let mode = self.want.mode.clone();
-        let Restorable { keys, outputs } = self.restorable(p);
+        let Restorable {
+            keys,
+            outputs,
+            kinds,
+        } = self.restorable(p);
         let def = self.defaults_for(&keys);
         let mut next = self.loaded.clone();
         model::copy_keys(&keys, def, &mut next);
@@ -383,6 +403,16 @@ impl SettingsApp {
         }
         if keys.contains(&model::KEYBINDS) {
             self.want.shortcuts = model::default_shortcuts();
+        }
+        if let Some(d) = &mut self.defaults
+            && !kinds.is_empty()
+        {
+            let kinds: Vec<_> = (defaultspage::KINDS.iter())
+                .filter(|k| kinds.contains(&k.id))
+                .collect();
+            let edits = d.restore_kinds(&kinds);
+            self.write_defaults(edits);
+            self.refill_defaults();
         }
         self.fill_shortcuts();
         self.config_changed();
