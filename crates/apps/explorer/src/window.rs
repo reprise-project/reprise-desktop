@@ -48,6 +48,8 @@ use reprisekit::controls::tabstrip::{self, TabStrip};
 use reprisekit::icontheme::IconCache;
 use reprisekit::look::Paint;
 use reprisekit::raster::{Canvas, Rect};
+use reprisekit::text::TextRenderer;
+use reprisekit::theme::TextUnits;
 use reprisekit::tr;
 use reprisekit::{
     controls::addressbar, controls::commandbar, controls::detailspane, controls::explorerbar,
@@ -56,11 +58,13 @@ use reprisekit::{
     controls::toolbar,
 };
 use reprisekit::{controls::menu, controls::tooltip, controls::treeview};
+use std::rc::Rc;
 
 /// The task pane's width and its gap to the view at 100% text; both grow with the text.
 const TASK_W: i32 = 200;
 const TASK_VIEW_GAP: i32 = 10;
-/// The task pane folds away when the list beside it would be narrower than this.
+/// The task pane folds away, and the Folders bar narrows down to its least width, when the list
+/// beside it would be narrower than this.
 const MIN_VIEW_W: i32 = 160;
 /// Fixed widths of the status bar's size and zone panels.
 const SIZE_PANEL_W: i32 = 76;
@@ -310,7 +314,11 @@ pub fn layout(
         let tasks = fits.then(|| Rect::new(client.x, top, w, height));
         (None, None, tasks, if fits { view_x } else { client.x })
     } else {
-        let bar_width = cm.text.len(bar_width);
+        let bar_width = cm
+            .text
+            .len(bar_width)
+            .min(bar_max_w(client.width, cm.text))
+            .max(cm.text.len(explorerbar::MIN_W));
         let frame = Rect::new(
             client.x,
             top,
@@ -359,6 +367,86 @@ pub fn layout(
         view,
         status,
     }
+}
+
+/// The widest the Folders bar shows in a client `client_w` px wide, device px: the list keeps
+/// [`MIN_VIEW_W`] beside it.
+pub fn bar_max_w(client_w: i32, u: TextUnits) -> i32 {
+    client_w - explorerbar::SPLITTER_W - u.len(MIN_VIEW_W)
+}
+
+/// The narrowest client the rebar layout's menu bar shows every title in, kept with what it was
+/// measured for: [`Explorer::follow_look`] asks on every pointer motion and frame.
+#[derive(Default)]
+pub struct MenuMinW {
+    key: Option<MenuKey>,
+    pub w: i32,
+}
+
+/// The menu band spans the client whatever bands the settings show, so they are no part of it.
+struct MenuKey {
+    cm: ControlMetrics,
+    px: u32,
+    text: Rc<TextRenderer>,
+    banded: bool,
+    titles: Vec<menubar::Title>,
+}
+
+impl MenuMinW {
+    /// Measures the titles again only when the metrics, font, banding or titles changed.
+    pub fn follow(
+        &mut self,
+        settings: &Settings,
+        bar: &menubar::Bar,
+        text: &Rc<TextRenderer>,
+        px: u32,
+        cm: &ControlMetrics,
+    ) {
+        let same = self.key.as_ref().is_some_and(|k| {
+            k.cm == *cm
+                && k.px == px
+                && Rc::ptr_eq(&k.text, text)
+                && k.banded == bar.banded
+                && k.titles == bar.titles
+        });
+        if same {
+            return;
+        }
+        const WIDE: i32 = 4096;
+        let menu = layout((WIDE, WIDE), settings, 0, 0, 0, cm).menu;
+        let titles = bar.layout(text, px, menu, cm);
+        self.w = titles
+            .frames
+            .last()
+            .map_or(0, |f| f.right() + WIDE - menu.right());
+        self.key = Some(MenuKey {
+            cm: *cm,
+            px,
+            text: text.clone(),
+            banded: bar.banded,
+            titles: bar.titles.clone(),
+        });
+    }
+}
+
+/// The narrowest client of the rebar layout: the menu bar's titles whole (`menu_w`), the list
+/// [`MIN_VIEW_W`] wide beside the Folders bar at its least width, and the status bar's fixed
+/// panels whole.
+pub fn rebar_min_w(
+    settings: &Settings,
+    menu_w: i32,
+    status: &statusbar::StatusBar,
+    u: TextUnits,
+) -> i32 {
+    let bar = match settings.folders {
+        true => u.len(explorerbar::MIN_W) + explorerbar::SPLITTER_W,
+        false => 0,
+    };
+    let status = match settings.status_bar {
+        true => statusbar::fixed_width(status, u),
+        false => 0,
+    };
+    menu_w.max(bar + u.len(MIN_VIEW_W)).max(status)
 }
 
 /// The toolbar's Search field, at the band's right end past its buttons; `None` with the toolbar

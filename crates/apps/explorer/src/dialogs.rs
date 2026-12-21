@@ -1115,6 +1115,15 @@ impl Explorer {
                 self.shell_min_w.max(self.panes_min_w()),
                 repriseapp::MIN_SIZE.1,
             )),
+            (repriseapp::MAIN, _) => Some((
+                crate::window::rebar_min_w(
+                    &self.settings,
+                    self.menu_min_w.w,
+                    &self.status,
+                    self.forms.text,
+                ),
+                repriseapp::MIN_SIZE.1,
+            )),
             _ => None,
         }
     }

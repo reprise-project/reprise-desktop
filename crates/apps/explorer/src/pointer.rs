@@ -1044,18 +1044,16 @@ impl Explorer {
             return Reply::redraw();
         }
         if let Some(grab) = self.dragging {
-            // The view keeps at least 200 px, the width the task pane
-            // would have taken.
             let u = ctx.theme.controls().text;
-            let (split, preview) = match self.shell_on {
+            let widest = match self.shell_on {
+                // The view keeps at least 200 px, the width the task pane would have taken.
                 true => {
                     let sl = self.shell_layout(ctx);
                     let preview = sl.and_then(|sl| sl.preview).map_or(0, |r| r.width);
-                    (explorerbar::NAV_DIVIDER_W, preview)
+                    u.within(ctx.size.0 - explorerbar::NAV_DIVIDER_W - preview - 200)
                 }
-                false => (explorerbar::SPLITTER_W, 0),
+                false => u.within(crate::window::bar_max_w(ctx.size.0, u)),
             };
-            let widest = u.within(ctx.size.0 - split - preview - 200);
             let width = u
                 .within(x - grab)
                 .clamp(explorerbar::MIN_W, widest.max(explorerbar::MIN_W));

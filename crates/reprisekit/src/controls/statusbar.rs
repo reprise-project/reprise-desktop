@@ -85,8 +85,9 @@ pub fn fit_width(r: &TextRenderer, text: &str, px: u32, pad: i32, u: TextUnits) 
     u.design(r.measure(text, false, px) + 2 * pad)
 }
 
-/// The fixed panels' widths and the gaps between all the panels.
-fn fixed_width(sb: &StatusBar, u: TextUnits) -> i32 {
+/// The fixed panels' widths and the gaps between all the panels: the least width that shows
+/// every fixed panel whole.
+pub fn fixed_width(sb: &StatusBar, u: TextUnits) -> i32 {
     let fixed: i32 = sb
         .panels
         .iter()

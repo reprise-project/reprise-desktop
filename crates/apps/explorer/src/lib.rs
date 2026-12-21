@@ -404,6 +404,8 @@ pub struct Explorer {
     shell_on: bool,
     /// The narrowest client the shell layout keeps its nav row whole in, at the last look.
     shell_min_w: i32,
+    /// The narrowest client the rebar layout's menu bar shows every title in, at the last look.
+    menu_min_w: window::MenuMinW,
     /// The folder read the address bar's completion asked for.
     address_job: repriseapp::pathjob::PathJob,
     pub address_places: Vec<Place>,
@@ -1400,6 +1402,7 @@ impl Explorer {
             details: Default::default(),
             shell_on: false,
             shell_min_w: 0,
+            menu_min_w: Default::default(),
             address_job: Default::default(),
             address_places: Vec::new(),
             address_rows_for: None,
@@ -1705,6 +1708,12 @@ impl Explorer {
         let shell = window::is_shell(&ctx.theme);
         self.shell_min_w = reprisekit::controls::navrow::min_width(&ctx.theme.controls());
         self.bar.banded = !shell;
+        if !shell {
+            let px = ctx.theme.fonts.size_px;
+            let cm = self.forms.controls();
+            self.menu_min_w
+                .follow(&self.settings, &self.bar, &ctx.text, px, &cm);
+        }
         if shell == self.shell_on {
             return;
         }
