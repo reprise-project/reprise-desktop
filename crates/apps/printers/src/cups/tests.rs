@@ -321,6 +321,23 @@ fn the_rights_check_lists_no_devices_on_admin_and_needs_the_helper_only_without_
 }
 
 #[test]
+fn changes_prompt_only_when_cupsd_refuses_the_account_and_the_helper_is_there() {
+    let helper = || Arc::new(pkhelper::fake::Fake::installed());
+    let refusing = FakeCupsd::start(|_| refused(0x0403));
+    let mut c = refusing.client();
+    assert!(!prompts(&c), "without the helper nothing prompts");
+    c.helper = helper();
+    assert!(prompts(&c));
+    let system_group = FakeCupsd::start(|_| ok());
+    let mut c = system_group.client();
+    c.helper = helper();
+    assert!(
+        !prompts(&c),
+        "cupsd lets the account change printers itself"
+    );
+}
+
+#[test]
 fn a_device_scan_without_the_prompt_never_asks_the_helper() {
     let h = Arc::new(pkhelper::fake::Fake {
         found: std::collections::BTreeMap::from([

@@ -142,6 +142,8 @@ pub struct Sheet {
     edited: bool,
     /// The day the regional format line's example date is.
     regional_day: Day,
+    /// The user is no administrator, so polkit asks for an administrator's password.
+    standard: bool,
 }
 
 /// A date: year, month (1..=12) and day.
@@ -188,6 +190,7 @@ impl Sheet {
             offsets: HashMap::new(),
             edited: false,
             regional_day: (now.year, now.month, now.day),
+            standard: false,
         };
         s.tick(now);
         s.write_zone();
@@ -281,6 +284,30 @@ impl Sheet {
         self.change() != Change::default()
     }
 
+    /// Apply carries the administrator shield unless the user is an `admin`: timedated asks
+    /// polkit.
+    pub fn shield_apply(&mut self, admin: bool) {
+        self.standard = !admin;
+        self.sync_apply();
+    }
+
+    /// Apply lit while there is a change, and shielded for a Standard account unless all it
+    /// changes is the automatic zone, the user's own setting.
+    fn sync_apply(&mut self) {
+        let change = self.change();
+        let only_own = change.auto_zone.is_some()
+            && change
+                == Change {
+                    auto_zone: change.auto_zone,
+                    ..Change::default()
+                };
+        self.sheet.set_apply_enabled(change != Change::default());
+        let shield = self.standard && !only_own;
+        for page in &mut self.sheet.pages {
+            page.set_shield(propsheet::APPLY, shield);
+        }
+    }
+
     pub fn event(&mut self, ev: propsheet::Event) -> Outcome {
         match ev {
             propsheet::Event::None
@@ -311,14 +338,14 @@ impl Sheet {
         self.write_ntp();
         self.write_auto();
         self.tick(now);
-        self.sheet.set_apply_enabled(self.dirty());
+        self.sync_apply();
     }
 
     /// The change failed: what the host read back is the baseline and
     /// the user's values stay pending with Apply live.
     pub fn unapplied(&mut self, system: &System) {
         self.applied = system.clone();
-        self.sheet.set_apply_enabled(self.dirty());
+        self.sync_apply();
     }
 
     /// The change was not authorized: the controls go back to `system`, what the host read
@@ -358,7 +385,7 @@ impl Sheet {
             self.sheet.pages[TAB_ZONE].set_combo("zone", i);
         }
         self.write_zone();
-        self.sheet.set_apply_enabled(self.dirty());
+        self.sync_apply();
     }
 
     /// The zones the combo lists and when their offsets are taken: what the host's worker
@@ -412,8 +439,7 @@ impl Sheet {
             "auto" => self.write_auto(),
             _ => {}
         }
-        let dirty = self.dirty();
-        self.sheet.set_apply_enabled(dirty);
+        self.sync_apply();
     }
 
     fn write_clock(&mut self) {
@@ -775,7 +801,7 @@ mod tests {
                     auto_blocked: Some(blocked),
                     ..system()
                 };
-                let s = Sheet::new(
+                let mut s = Sheet::new(
                     &system,
                     &zones(),
                     now(),
@@ -783,8 +809,9 @@ mod tests {
                     DateNames::english(),
                     true,
                     REGIONAL,
-                )
-                .sheet;
+                );
+                s.shield_apply(false);
+                let s = s.sheet;
                 pages.extend(s.tabs.labels.into_iter().zip(s.pages));
             }
             pages
@@ -1214,6 +1241,43 @@ mod tests {
         );
         assert!(!s.dirty());
         assert_eq!(s.event(propsheet::Event::Ok), Outcome::Close);
+    }
+
+    #[test]
+    fn apply_is_shielded_for_a_standard_account_unless_only_the_automatic_zone_changes() {
+        let shielded = |s: &Sheet| {
+            (s.sheet.pages.iter())
+                .map(|p| p.item(propsheet::APPLY).expect("Apply").shield)
+                .collect::<Vec<_>>()
+        };
+        let mut s = sheet();
+        assert!(shielded(&s).iter().all(|on| !on), "no shield until asked");
+        s.shield_apply(false);
+        assert!(
+            shielded(&s).iter().all(|on| *on),
+            "a Standard account's greyed Apply"
+        );
+        s.sheet.pages[TAB_ZONE].set_check("auto", true);
+        s.event(propsheet::Event::Page(
+            TAB_ZONE,
+            form::Event::Changed("auto"),
+        ));
+        assert!(s.dirty());
+        assert!(
+            shielded(&s).iter().all(|on| !on),
+            "the automatic zone alone"
+        );
+        s.sheet.pages[TAB_DATE].set_check("ntp", true);
+        s.event(propsheet::Event::Page(
+            TAB_DATE,
+            form::Event::Changed("ntp"),
+        ));
+        assert!(shielded(&s).iter().all(|on| *on), "with network time");
+        s.shield_apply(true);
+        assert!(
+            shielded(&s).iter().all(|on| !on),
+            "an administrator's Apply"
+        );
     }
 
     #[test]

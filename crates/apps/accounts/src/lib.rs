@@ -145,6 +145,8 @@ struct AccountsApp {
     closing: bool,
     /// A menu the nav row opened; it shows on popups of its own.
     nav_menu: navhost::NavMenu,
+    /// The user is an administrator: Create and Apply wear no shield.
+    admin: bool,
 }
 
 impl AccountsApp {
@@ -181,6 +183,7 @@ impl AccountsApp {
             add_finger: None,
             closing: false,
             nav_menu: None,
+            admin: true,
         }
     }
 
@@ -791,6 +794,7 @@ impl AccountsApp {
         self.sheets += 1;
         let mut p = props::Props::new(u, face, last, self.forms.text);
         p.set_busy(self.job.is_some());
+        p.shield_apply(self.admin);
         self.props = Some(p);
         self.read_mode(None);
         self.show_remote();
@@ -870,6 +874,7 @@ impl AccountsApp {
             let taken = self.users.rows.iter().map(|u| u.login.clone()).collect();
             let mut d = adduser::AddUser::new(taken);
             d.set_busy(self.job.is_some());
+            d.shield_create(self.admin);
             self.add = Some(d);
             self.adds += 1;
         }
@@ -1544,6 +1549,7 @@ impl AccountsApp {
 pub fn main(args: Vec<std::ffi::OsString>) {
     reprisebus::journal::init_logger(reprisebus::journal::PROGRAM_FILTER);
     let mut app = AccountsApp::new();
+    app.admin = reprisebus::polkit::is_admin();
     app.open_yours = args.iter().any(|a| a == "--remote-password");
     app.sheet_only = app.open_yours;
     repriseapp::run(Box::new(app)).unwrap_or_else(|e| e.exit());

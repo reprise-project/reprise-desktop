@@ -85,16 +85,27 @@ pub fn set_default(c: &Client, name: &str) -> Result<()> {
 }
 
 /// [`Error::NeedsHelper`] when this account can never change printers, answered within
-/// [`print::LIST_TIMEOUT`]. It takes cupsd's admin limit on CUPS-Get-Devices for the one on
-/// Delete, as the stock cupsd.conf sets both in one `<Limit>`; a cupsd.conf that lets a group
-/// delete printers but keeps CUPS-Get-Devices to the admins is refused here without
-/// cups-pk-helper. One that includes no backend searches nothing.
+/// [`print::LIST_TIMEOUT`].
 pub fn may_change(c: &Client) -> Result<()> {
+    c.admin(peer_admin(c), Vec::new)
+}
+
+/// Whether changing printers goes through cups-pk-helper's password prompt: cupsd refuses this
+/// account's own admin requests (it lets its SystemGroup through) and cups-pk-helper is there.
+pub fn prompts(c: &Client) -> bool {
+    matches!(peer_admin(c), Err(Error::Denied)) && c.helper.installed()
+}
+
+/// cupsd's answer to an admin request over the peer credentials. It takes cupsd's admin limit on
+/// CUPS-Get-Devices for the one on adding, changing and deleting printers, as the stock
+/// cupsd.conf sets them in one `<Limit>`; a cupsd.conf that lets a group change printers but
+/// keeps CUPS-Get-Devices to the admins is refused here. One that includes no backend searches
+/// nothing.
+fn peer_admin(c: &Client) -> Result<()> {
     let req = Request::new(CUPS_GET_DEVICES)
         .op_attr("timeout", Value::Int(1))
         .add(OPERATION, "include-schemes", vec![Value::name("none")]);
-    let peer = c.call_within("/admin/", req, print::LIST_TIMEOUT);
-    c.admin(peer.map(drop), Vec::new)
+    c.call_within("/admin/", req, print::LIST_TIMEOUT).map(drop)
 }
 
 pub fn delete(c: &Client, name: &str) -> Result<()> {
