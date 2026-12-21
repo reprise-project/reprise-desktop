@@ -154,8 +154,8 @@ pub fn pick_program_icon(mime: Option<&str>, path: &Path, has: &dyn Fn(&str) -> 
 
 /// The theme icon name a listing gives `it`: a shortcut's own icon, a folder's `.directory` icon (a
 /// theme name `has` answers for, or an image path; [`own_icon`]), the folder `specials`
-/// ([`crate::places::special_folders`]) and drive rows, a program's icon ([`pick_program_icon`]),
-/// else [`pick_icon`] down the MIME chain.
+/// ([`crate::places::special_folders`]) and drive rows, a program's icon ([`pick_program_icon`]) for
+/// a program or a launcher not allowed to launch yet, else [`pick_icon`] down the MIME chain.
 pub fn item_icon(
     it: &Item,
     specials: &[(PathBuf, &'static str)],
@@ -208,7 +208,7 @@ pub fn item_icon_with(
         }
         return it.drive.map_or("folder", |k| k.icon()).to_string();
     }
-    if it.program.is_some() {
+    if it.program.is_some() || it.allow_launching {
         return pick_program_icon(it.mime.as_deref(), &it.path, has);
     }
     pick_icon(it.mime.as_deref(), &it.path, has)
@@ -443,6 +443,11 @@ mod tests {
             ..item(false, None, Some("application/x-shellscript"))
         };
         assert_eq!(icon(&program), "application-x-executable");
+        let unlaunched = Item {
+            allow_launching: true,
+            ..item(false, None, Some("application/x-desktop"))
+        };
+        assert_eq!(icon(&unlaunched), "application-x-executable");
         let lacks = |n: &str| n != "application-x-executable";
         assert_eq!(
             item_icon(&program, &[], &lacks),

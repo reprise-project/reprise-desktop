@@ -775,7 +775,12 @@ fn entry_with(
         }
     });
     let target = target.unwrap_or_else(|| Target::Open(path.clone()));
-    let icon = file_icon(mime.as_deref(), &path, &target, &|_| false);
+    let icon = file_icon(
+        mime.as_deref(),
+        &path,
+        runs(&target, allow_launching),
+        &|_| false,
+    );
     DesktopEntry {
         label: names::label_for(&file_name, globs, shown),
         allow_launching,
@@ -806,23 +811,23 @@ pub fn wear_file_icons(
             e.icon = file_icon(
                 globs.mime_of_name(&e.name).as_deref(),
                 &e.path,
-                &e.target,
+                runs(&e.target, e.allow_launching),
                 has,
             );
         }
     }
 }
 
-/// A plain file's icon: a program's when opening runs it, else its type's.
-fn file_icon(
-    mime: Option<&str>,
-    path: &Path,
-    target: &Target,
-    has: &dyn Fn(&str) -> bool,
-) -> String {
-    match target {
-        Target::Run(..) => icons::pick_program_icon(mime, path, has),
-        _ => icons::pick_icon(mime, path, has),
+/// Whether a plain file wears a program's icon: opening runs it, or it is a launcher not allowed
+/// to launch yet.
+fn runs(target: &Target, allow_launching: bool) -> bool {
+    allow_launching || matches!(target, Target::Run(..))
+}
+
+fn file_icon(mime: Option<&str>, path: &Path, program: bool, has: &dyn Fn(&str) -> bool) -> String {
+    match program {
+        true => icons::pick_program_icon(mime, path, has),
+        false => icons::pick_icon(mime, path, has),
     }
 }
 
@@ -1528,6 +1533,12 @@ mod tests {
         let list = scan(&dir, &apps::mime_globs(), names::Extensions::Hide, false);
         assert!(plain(&list), "untrusted: a file");
         assert!(list[0].allow_launching);
+        let mut worn = list.clone();
+        wear_file_icons(&mut worn, &apps::mime_globs(), &|_| true);
+        assert_eq!(
+            worn[0].icon, "application-x-executable",
+            "untrusted: a program"
+        );
         crate::harness::trust_launcher(&path);
         let list = scan(&dir, &apps::mime_globs(), names::Extensions::Hide, false);
         assert_eq!(list[0].label, "Document");
