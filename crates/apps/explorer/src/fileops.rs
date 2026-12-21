@@ -3238,7 +3238,7 @@ pub(crate) fn songs_below(
         found: Vec<(PathBuf, String)>,
     }
     fn walk(w: &mut Walk, dir: &Path) {
-        if (w.stop)() {
+        if (w.stop)() || w.read >= ENTRIES_BELOW {
             return;
         }
         let Ok(entries) = std::fs::read_dir(dir) else {
@@ -3336,9 +3336,8 @@ pub(crate) fn play_argvs(
 /// them last first and starts at the first. After that song it plays on in its own library order,
 /// not the folder's. Handed a playlist it saves it and plays nothing.
 fn plays_last_handed(app: &reprisefs::apps::AppEntry) -> bool {
-    let program = reprisefs::apps::exec_program_and_rest(&app.exec_line).0;
-    app.id.stem() == "org.gnome.Rhythmbox3"
-        || Path::new(&program).file_name() == Some("rhythmbox".as_ref())
+    let program = reprisefs::recent::program_of(&reprisefs::apps::exec_argv(&app.exec_line));
+    app.id.stem() == "org.gnome.Rhythmbox3" || program.as_deref() == Some("rhythmbox")
 }
 
 /// The types a program declares to take [`write_playlist`]'s list.
