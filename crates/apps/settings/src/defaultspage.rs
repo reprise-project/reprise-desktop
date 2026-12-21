@@ -414,6 +414,16 @@ impl Defaults {
         props::default_in_lists(&self.parsed, &self.tree, mime, &self.apps)
     }
 
+    /// Whether the lists take `id` off `mime` ([`props::removed_in_lists`]).
+    pub fn removed(&self, mime: &str, id: &reprisefs::apps::DesktopId) -> bool {
+        props::removed_in_lists(&self.parsed, &self.tree, mime, id)
+    }
+
+    /// [`reprisefs::apps::listed_as`] among `offer` for type `mime`.
+    fn listed_as(&self, mime: &str, offer: &[usize], i: usize) -> usize {
+        reprisefs::apps::listed_as(&self.apps, offer, i, &|id| self.removed(mime, id))
+    }
+
     /// [`Defaults::current`] as the lists were loaded, before the edits: the program a shown twin
     /// picked in a combo or the chooser stands for ([`reprisefs::apps::listed_as`]).
     pub fn loaded_current(&self, mime: &str) -> Option<usize> {
@@ -527,8 +537,7 @@ impl Defaults {
                 a.shown && a.mime_types.iter().any(|m| m == mime)
             })
             .collect();
-        let current =
-            (self.current(mime)).map(|c| reprisefs::apps::listed_as(&self.apps, &offer, c));
+        let current = (self.current(mime)).map(|c| self.listed_as(mime, &offer, c));
         offer.extend(current);
         offer.sort_by_key(|&i| (self.apps[i].name.to_lowercase(), i));
         offer.dedup();
@@ -566,7 +575,7 @@ impl Defaults {
             return false;
         }
         let app = match self.loaded_current(k.types[0]) {
-            Some(l) if reprisefs::apps::listed_as(&self.apps, &offer, l) == app => l,
+            Some(l) if self.listed_as(k.types[0], &offer, l) == app => l,
             _ => app,
         };
         let entry = &self.apps[app];

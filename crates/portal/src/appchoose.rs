@@ -41,7 +41,7 @@ pub fn group(
     let (mut rec, mut oth) = (Vec::new(), Vec::new());
     let ats: Vec<(&String, Option<DesktopId>, Option<usize>)> = (choices.iter())
         .map(|id| (id, DesktopId::named(id), entry_of(apps, id)))
-        .filter(|&(_, _, at)| at.is_none_or(|i| reprisefs::apps::listed_as(apps, &picks, i) == i))
+        .filter(|&(_, _, at)| at.is_none_or(|i| listed_as(apps, &picks, i) == i))
         .collect();
     let listed: Vec<usize> = ats.iter().filter_map(|&(_, _, at)| at).collect();
     let mut names = reprisefs::apps::shown_names(apps, &listed).into_iter();
@@ -80,6 +80,12 @@ fn entry_of(apps: &[AppEntry], id: &str) -> Option<usize> {
     apps.iter().position(|a| a.id == full)
 }
 
+/// [`reprisefs::apps::listed_as`] among the caller's choices: GIO's programs for the type, which
+/// leave out those a mime-apps list removes.
+fn listed_as(apps: &[AppEntry], picks: &[usize], i: usize) -> usize {
+    reprisefs::apps::listed_as(apps, picks, i, &|_| false)
+}
+
 fn picks(choices: &[String], apps: &[AppEntry]) -> Vec<usize> {
     choices.iter().filter_map(|id| entry_of(apps, id)).collect()
 }
@@ -91,7 +97,7 @@ fn listed_id(choices: &[String], apps: &[AppEntry], id: Option<&DesktopId>) -> O
     let Some(at) = apps.iter().position(|a| a.id == *id) else {
         return Some(id.clone());
     };
-    let twin = reprisefs::apps::listed_as(apps, &picks(choices, apps), at);
+    let twin = listed_as(apps, &picks(choices, apps), at);
     Some(apps[twin].id.clone())
 }
 

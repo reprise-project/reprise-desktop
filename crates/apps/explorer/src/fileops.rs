@@ -2550,7 +2550,8 @@ impl Explorer {
             Some(m) => {
                 let d = self.defaults(ctx);
                 let default = d.default_app(&m, &self.app_index);
-                reprisefs::apps::open_with_in(&self.app_index, &d.tree(), &m, default)
+                let removed = |id: &reprisefs::apps::DesktopId| d.removed(&m, id);
+                reprisefs::apps::open_with_in(&self.app_index, &d.tree(), &m, default, &removed)
             }
             None => Vec::new(),
         };
@@ -2765,8 +2766,15 @@ impl Explorer {
         let d = self.defaults(ctx);
         let apps = &self.app_index;
         let program_default = mime.as_deref().and_then(|m| d.default_app(m, apps));
-        let (recommended, others, default) =
-            reprisefs::apps::chooser_groups_in(apps, &d.tree(), mime.as_deref(), program_default);
+        let removed =
+            |id: &reprisefs::apps::DesktopId| mime.as_ref().is_some_and(|m| d.removed(m, id));
+        let (recommended, others, default) = reprisefs::apps::chooser_groups_in(
+            apps,
+            &d.tree(),
+            mime.as_deref(),
+            program_default,
+            &removed,
+        );
         let stand_in = reprisefs::apps::StandIn::new(apps, program_default, default);
         let listed: Vec<usize> = recommended.iter().chain(&others).copied().collect();
         let names: std::collections::HashMap<usize, String> = (listed.iter().copied())
