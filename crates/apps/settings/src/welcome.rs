@@ -38,7 +38,7 @@ pub fn read(text: &str) -> Picks {
 
 /// `text`'s settings, and them with each pick that differs laid over, a new interface as the
 /// Interface combo moves it; a "night" or "hours" mode stays as [`set_dark`] says. A picked
-/// wallpaper is every monitor's, as All Screens sets it, `screens` each screen that is on.
+/// wallpaper is every monitor's, as All Screens sets it, `screens` each connected screen.
 fn with(text: &str, picks: &Picks, screens: &[String]) -> (Settings, Settings) {
     let base = model::load(text);
     let mut s = base.clone();
@@ -287,8 +287,8 @@ impl Touched {
 
 /// Write the `touched` picks of `wanted` into the config file at `path` as Apply would, merged
 /// into the file as it is when written (another Welcome or Settings may have written it). The
-/// file's text once written. A wallpaper is written for every monitor, `screens` each screen
-/// that is on, by connector name.
+/// file's text once written. A wallpaper is written for every monitor, `screens` each connected
+/// screen, by connector name.
 pub fn write(
     path: &Path,
     wanted: &Picks,

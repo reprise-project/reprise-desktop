@@ -207,6 +207,8 @@ struct WelcomeApp {
     /// The monitor's last picture, and the file being drawn or decoded for it.
     monitor: Option<settings::MonitorPicture>,
     decoding: Option<String>,
+    /// The connected screens as output management lists them, those switched off among them.
+    connected: Vec<String>,
 }
 
 /// A worker for the files under home, with the cell it takes the loop's waker from.
@@ -282,6 +284,7 @@ impl WelcomeApp {
             thumbs_for: None,
             monitor: None,
             decoding: None,
+            connected: Vec::new(),
         };
         match app.read_config(move || login_look) {
             Some(Some(text)) => {
@@ -788,7 +791,7 @@ impl WelcomeApp {
         self.wanted = picks.clone();
         self.sent += 1;
         let (n, path, unwritten) = (self.sent, self.config.clone(), self.unwritten);
-        let screens = ctx.screens.clone();
+        let screens = self.screens(ctx);
         // The session's dark is per thread, and only the loop follows a schedule turning.
         let dark = repriseapp::session_dark();
         #[cfg(test)]
@@ -822,6 +825,17 @@ impl WelcomeApp {
                 self.follow_background(ctx);
             }
         }
+    }
+
+    /// The screens a picked wallpaper is every one's on: each connected one, switched off or on.
+    fn screens(&self, ctx: &Ctx) -> Vec<String> {
+        let mut out = self.connected.clone();
+        for s in &ctx.screens {
+            if !out.contains(s) {
+                out.push(s.clone());
+            }
+        }
+        out
     }
 
     /// Pick `n`'s write: the file's new text, or the box says why it failed, and the next pick
@@ -921,6 +935,10 @@ impl App for WelcomeApp {
         if ev == Event::Wake {
             return self.woke(ctx);
         }
+        if let Event::Heads(heads) = &ev {
+            self.connected = heads.iter().map(|h| h.name.clone()).collect();
+            return Reply::none();
+        }
         if self.closing {
             return Reply::none();
         }
@@ -969,6 +987,11 @@ impl App for WelcomeApp {
 
 impl repriseapp::Extended for WelcomeApp {
     fn fixed(&self) -> bool {
+        true
+    }
+
+    // A picked wallpaper clears the own picture of each connected screen, switched off ones too.
+    fn output_management(&self) -> bool {
         true
     }
 
@@ -1305,6 +1328,34 @@ mod tests {
         assert!(text.starts_with("# mine\nterminal = \"foot\"\n"), "{text}");
         assert!(text.contains("interface = \"glass\""), "{text}");
         assert_eq!(settings::read(&app.text).interface, Interface::Glass);
+    }
+
+    #[test]
+    fn a_picked_wallpaper_clears_the_own_picture_of_a_connected_screen_that_is_off() {
+        let config = scratch("heads").join("config.toml");
+        let text = "[[outputs]]\nname = \"DP-1\"\nwallpaper = \"/on.png\"\n\n\
+            [[outputs]]\nname = \"HDMI-A-1\"\nwallpaper = \"/off.png\"\n\n\
+            [[outputs]]\nname = \"DP-2\"\nwallpaper = \"/away.png\"\n";
+        std::fs::write(&config, text).unwrap();
+        let mut app = WelcomeApp::new(config.clone(), home(), None);
+        let mut ctx = test_ctx(100);
+        ctx.screens = vec!["DP-1".into()];
+        let head = |name: &str, enabled| repriseapp::heads::Head {
+            name: name.into(),
+            enabled,
+            ..Default::default()
+        };
+        let heads = vec![head("DP-1", true), head("HDMI-A-1", false)];
+        app.event(MAIN, Event::Heads(heads), &mut ctx);
+        app.welcome(&ctx).picks.wallpaper = Some("reprise:flow".into());
+        app.picked(&ctx);
+        let written = std::fs::read_to_string(&config).unwrap();
+        assert!(!written.contains("/on.png"), "{written}");
+        assert!(!written.contains("/off.png"), "{written}");
+        assert!(
+            written.contains("/away.png"),
+            "a screen not connected keeps its own: {written}"
+        );
     }
 
     /// A schedule turns with no event Welcome hears, so the pages follow the session at the next
