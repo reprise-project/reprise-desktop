@@ -8,13 +8,13 @@
 use std::cell::Cell;
 use std::path::PathBuf;
 
-use reprisekit::art::userpic::{self, ALL};
+use reprisekit::art::userpic;
 use reprisekit::classic::widgets::LINE_H;
 use reprisekit::controls::fingerprints::{self, Finger};
 use reprisekit::controls::form::{self, Control, Form, Item};
-use reprisekit::controls::iconlist::{self, Flow, IconList};
 use reprisekit::controls::propsheet::{self, PropSheet};
 use reprisekit::controls::remotepassword::{self, Action, Section};
+use reprisekit::controls::userpicture::{self, BROWSE, PREVIEW, STOCK};
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::textedit::TextEdit;
 use reprisekit::theme::TextUnits;
@@ -43,9 +43,6 @@ const STANDARD: &str = "standard";
 const ADMIN: &str = "admin";
 const KIND: &str = "kind";
 const FACE: &str = "face";
-const STOCK: &str = "stock";
-const PREVIEW: &str = "preview";
-pub const BROWSE: &str = "browse";
 const CURRENT_L: &str = "current_l";
 const CURRENT: &str = "current";
 const NEW: &str = "new";
@@ -53,10 +50,7 @@ const CONFIRM: &str = "confirm";
 const AT_LOGIN: &str = "at_login";
 
 const FACE_PX: u32 = 48;
-pub const PREVIEW_PX: u32 = 96;
-const STOCK_PX: u32 = 48;
-/// The stock pictures' grid: four to a row.
-const STOCK_COLS: i32 = 4;
+pub use userpicture::PREVIEW_PX;
 
 /// Why the box alone is refused on an account with no password.
 pub fn no_password() -> String {
@@ -168,51 +162,16 @@ fn general_page(user: &User, face: Canvas, last_admin: bool) -> Form {
     ])
 }
 
-/// The stock pictures at the grid's [`STOCK_PX`] grown by `u`.
-fn stock_icons(u: TextUnits) -> Vec<Option<Canvas>> {
-    let px = u.px(STOCK_PX);
-    ALL.iter().map(|p| Some(userpic::draw(*p, px))).collect()
-}
-
 fn picture_page(face: Canvas, u: TextUnits) -> Form {
-    let icons = stock_icons(u);
-    let names = ALL.iter().map(|p| p.name().to_string()).collect();
-    let side = STOCK_PX as i32 + 2 * iconlist::GRID_PAD;
-    let rows = ALL.len().div_ceil(STOCK_COLS as usize) as i32;
-    let (list_w, list_h) = (STOCK_COLS * side + 4, rows * side + 4);
-    let px = PREVIEW_PX as i32 + 4;
-    let right = X + list_w + 24;
-    Form::new(vec![
-        Item::lines_at(
-            "intro",
-            X,
-            40,
-            CLIENT.0 - 2 * X,
-            &tr!("props-picture-intro").lines().collect::<Vec<_>>(),
-        ),
-        Item::new(
-            STOCK,
-            Rect::new(X, 80, list_w, list_h),
-            Control::IconList(Box::new(IconList {
-                flow: Flow::Grid {
-                    icon: STOCK_PX as i32,
-                },
-                ..IconList::new(names, icons, None)
-            })),
-        )
-        .grows(),
-        Item::new(
-            PREVIEW,
-            Rect::new(right, 80, px, px),
-            Control::Picture {
-                canvas: Some(face),
-                frame: 2,
-                sharp: None,
-            },
-        )
-        .grows(),
-        Item::button_at(BROWSE, right, 80 + px + 12, px, &tr!("props-browse"), true),
-    ])
+    let mut items = vec![Item::lines_at(
+        "intro",
+        X,
+        40,
+        CLIENT.0 - 2 * X,
+        &tr!("props-picture-intro").lines().collect::<Vec<_>>(),
+    )];
+    items.extend(userpicture::items(X, 80, face, u));
+    Form::new(items)
 }
 
 fn password_page(user: &User, remote: Option<&Section>) -> Form {
@@ -334,10 +293,7 @@ impl Props {
             Some(src) => crate::picture::load(src, px),
             None => Some(face(&self.user, px)),
         };
-        let page = &mut self.sheet.pages[TAB_PICTURE];
-        if let Some(Control::IconList(l)) = page.item_mut(STOCK).map(|i| &mut i.control) {
-            l.icons = stock_icons(u);
-        }
+        userpicture::regrow(&mut self.sheet.pages[TAB_PICTURE], u);
         if let Some(preview) = preview {
             self.sheet.pages[TAB_GENERAL].set_picture(FACE, face_of(&preview, u));
             self.sheet.pages[TAB_PICTURE].set_picture(PREVIEW, preview);
@@ -565,15 +521,7 @@ impl Props {
                 Outcome::Redraw
             }
             propsheet::Event::Page(_, form::Event::Changed(STOCK)) => {
-                let picked =
-                    self.sheet.pages[TAB_PICTURE]
-                        .item(STOCK)
-                        .and_then(|i| match &i.control {
-                            Control::IconList(l) => l.selected,
-                            _ => None,
-                        });
-                if let Some(i) = picked {
-                    let p = ALL[i];
+                if let Some(p) = userpicture::picked(&self.sheet.pages[TAB_PICTURE]) {
                     self.show_picture(Source::Stock(p), userpic::draw(p, self.preview_px()));
                 }
                 Outcome::Redraw
@@ -600,12 +548,7 @@ impl Props {
     /// Browse... came back with a picture file, `preview` its square at
     /// [`Props::preview_px`]. The stock pick, if any, is let go.
     pub fn browsed(&mut self, path: PathBuf, preview: Canvas) {
-        if let Some(Control::IconList(l)) = self.sheet.pages[TAB_PICTURE]
-            .item_mut(STOCK)
-            .map(|i| &mut i.control)
-        {
-            l.selected = None;
-        }
+        userpicture::select(&mut self.sheet.pages[TAB_PICTURE], None);
         self.show_picture(Source::File(path), preview);
     }
 
@@ -728,6 +671,7 @@ impl Drop for Props {
 mod tests {
     use super::*;
     use crate::acct::User;
+    use reprisekit::controls::iconlist;
 
     /// A picture for the sheet at [`PREVIEW_PX`].
     fn silhouette() -> Canvas {

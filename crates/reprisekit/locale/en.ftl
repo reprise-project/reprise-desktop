@@ -530,6 +530,9 @@ welcome-ready-title = Reprise is ready
 welcome-ready-subtitle = A few keys worth knowing.
 welcome-skip = S&kip
 
+## An account picture picker
+userpicture-browse = &Browse...
+
 ## addressbar
 addressbar-address = Address
 addressbar-go = Go

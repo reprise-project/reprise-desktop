@@ -40,7 +40,6 @@ props-admin-desc = Can change any setting and manage other accounts.
 props-picture-intro =
     Pick a picture for the account, or browse for one of your
     own. A picture that is not square is cut to its middle.
-props-browse = &Browse...
 props-password-intro-none =
     Your account has no password. To set one, type the
     new password twice.
