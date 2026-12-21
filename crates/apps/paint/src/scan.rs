@@ -1,10 +1,13 @@
 //! File > From Scanner or Camera...: the scan dialog. Listing the scanners, reading a scanner's
 //! choices, the preview and the scan each run `scanimage` on a thread ([`repriseapp::scan`]); the
-//! scan opens as a new, unsaved picture.
+//! scan opens as a new, unsaved picture. The cameras gvfs lists follow the scanners; Open...
+//! mounts the picked one as Explorer does and shows Open's dialog in its folder.
 
 use super::*;
 use repriseapp::decode::Budget;
 use repriseapp::scan::{self as sane, Caps, Device, Error, Mode, Request};
+use reprisefs::netshare::Problem;
+use reprisefs::portable::{self, Device as Camera};
 use reprisekit::classic::widgets::{BUTTON_H, BUTTON_W};
 use reprisekit::controls::combo::{COMBO_H, Combo};
 use reprisekit::controls::form::{Control, Item};
@@ -29,12 +32,15 @@ const COMBO_X: i32 = 92;
 const COMBO_W: i32 = 170;
 const DROP_ROWS: usize = 8;
 
-/// What runs `scanimage`; tests put their own in.
+/// What runs `scanimage` and reaches the cameras; tests put their own in.
 #[derive(Clone, Copy)]
 pub(crate) struct Backend {
     pub list: fn() -> Result<Vec<Device>, Error>,
     pub caps: fn(&str) -> Result<Caps, Error>,
     pub scan: fn(&Request, usize, &AtomicBool) -> Result<Vec<u8>, Error>,
+    pub cameras: fn() -> Vec<Camera>,
+    /// Mounts the camera at a `gphoto2://` URI and gives its folder.
+    pub mount: fn(&str) -> Result<PathBuf, Problem>,
 }
 
 impl Backend {
@@ -42,6 +48,8 @@ impl Backend {
         list: sane::list,
         caps: sane::caps,
         scan: sane::scan,
+        cameras: portable::cameras,
+        mount: portable::mount,
     };
 }
 
@@ -52,14 +60,25 @@ pub(crate) enum Phase {
     Ready,
     Previewing,
     Scanning,
+    /// Mounting the picked camera.
+    Opening,
 }
 
 /// What a job sends back.
 enum Landed {
-    Devices(Result<Vec<Device>, Error>),
+    Devices(Result<Vec<Device>, Error>, Vec<Camera>),
     Caps(Result<Caps, Error>),
     Preview(Result<Canvas, String>),
     Scan(Result<Bitmap, String>),
+    Mounted(Result<PathBuf, String>),
+}
+
+/// What the dialog ends with.
+pub(crate) enum Got {
+    /// The scanned picture.
+    Picture(Bitmap),
+    /// The picked camera's folder, for Open's dialog.
+    Folder(PathBuf),
 }
 
 /// A job's end of the channel. Each send wakes the loop, so what lands shows before the job
@@ -91,10 +110,12 @@ impl Drop for Job {
     }
 }
 
-/// The dialog's state beside its form: the scanners found, the picked one's choices, and the job
-/// running.
+/// The dialog's state beside its form: the scanners and cameras found, the picked scanner's
+/// choices, and the job running.
 pub(crate) struct Scan {
     pub devices: Vec<Device>,
+    /// Listed after the scanners.
+    pub cameras: Vec<Camera>,
     pub caps: Caps,
     pub phase: Phase,
     /// Why the last job came back empty-handed, shown until the next one.
@@ -110,6 +131,7 @@ impl Scan {
     pub fn open(backend: Backend, waker: Option<Waker>) -> Scan {
         let mut s = Scan {
             devices: Vec::new(),
+            cameras: Vec::new(),
             caps: Caps::default(),
             phase: Phase::Looking,
             error: None,
@@ -125,7 +147,7 @@ impl Scan {
                 .ok()
                 .and_then(|d| d.first())
                 .map(|d| d.name.clone());
-            out.send(Landed::Devices(found));
+            out.send(Landed::Devices(found, (b.cameras)()));
             if let Some(name) = first {
                 out.send(Landed::Caps((b.caps)(&name)));
             }
@@ -170,13 +192,22 @@ impl Scan {
         })
     }
 
-    /// Reads scanner `device`'s choices.
+    /// The camera row `f` has picked.
+    fn camera(&self, f: &Form) -> Option<&Camera> {
+        let row = f.combo_selected(DEVICE)?;
+        self.cameras.get(row.checked_sub(self.devices.len())?)
+    }
+
+    /// Reads scanner `device`'s choices; a camera has none to read.
     pub fn pick_device(&mut self, device: usize) {
-        let Some(name) = self.devices.get(device).map(|d| d.name.clone()) else {
-            return;
-        };
         self.caps = Caps::default();
         self.preview = None;
+        let Some(name) = self.devices.get(device).map(|d| d.name.clone()) else {
+            self.job = None;
+            self.phase = Phase::Ready;
+            self.error = None;
+            return;
+        };
         self.start(Phase::Reading, move |b, out, _| {
             out.send(Landed::Caps((b.caps)(&name)));
         });
@@ -201,17 +232,35 @@ impl Scan {
         });
     }
 
-    /// Takes what the job sent, filling the form's lists as they land; the scanned picture once
-    /// a scan lands.
-    pub fn land(&mut self, f: &mut Form) -> Option<Bitmap> {
-        let mut scanned = None;
+    /// Mounts the picked camera.
+    pub fn open_camera(&mut self, f: &Form) {
+        let Some(uri) = self.camera(f).map(|c| c.uri.clone()) else {
+            return;
+        };
+        self.start(Phase::Opening, move |b, out, _| {
+            let at = (b.mount)(&uri).map_err(|e| camera_problem(&e));
+            out.send(Landed::Mounted(at));
+        });
+    }
+
+    /// Takes what the job sent, filling the form's lists as they land; the scanned picture or
+    /// the camera's folder once it lands.
+    pub fn land(&mut self, f: &mut Form) -> Option<Got> {
+        let mut got = None;
         while let Some(job) = &self.job {
             match job.rx.try_recv() {
-                Ok(Landed::Devices(Ok(d))) => {
-                    self.devices = d;
-                    let rows = sane::labels(&self.devices);
+                Ok(Landed::Devices(found, cameras)) => {
+                    self.cameras = cameras;
+                    match found {
+                        Ok(d) => self.devices = d,
+                        // A camera listed makes up for scanimage, which only scanners need.
+                        Err(e) if self.cameras.is_empty() => self.error = Some(worded(&e)),
+                        Err(_) => {}
+                    }
+                    let mut rows = sane::labels(&self.devices);
+                    rows.extend(self.cameras.iter().map(|c| c.name.clone()));
                     f.set_combo_rows(DEVICE, &rows, 0, DROP_ROWS);
-                    if self.devices.is_empty() {
+                    if rows.is_empty() && self.error.is_none() {
                         self.error = Some(tr!("scan-none-found"));
                     }
                     self.phase = Phase::Reading;
@@ -223,13 +272,16 @@ impl Scan {
                     });
                     self.fill(f);
                 }
-                Ok(Landed::Devices(Err(e))) => self.error = Some(worded(&e)),
                 Ok(Landed::Preview(p)) => match p {
                     Ok(c) => self.preview = Some(c),
                     Err(e) => self.error = Some(e),
                 },
                 Ok(Landed::Scan(p)) => match p {
-                    Ok(b) => scanned = Some(b),
+                    Ok(b) => got = Some(Got::Picture(b)),
+                    Err(e) => self.error = Some(e),
+                },
+                Ok(Landed::Mounted(at)) => match at {
+                    Ok(at) => got = Some(Got::Folder(at)),
                     Err(e) => self.error = Some(e),
                 },
                 Err(mpsc::TryRecvError::Empty) => break,
@@ -240,7 +292,7 @@ impl Scan {
             }
         }
         self.sync(f);
-        scanned
+        got
     }
 
     /// The source, mode and resolution lists for the picked scanner's choices.
@@ -261,23 +313,42 @@ impl Scan {
         );
     }
 
-    /// Greys what cannot act in this phase, and puts the note and the preview in.
+    /// Greys what cannot act in this phase, and puts the note and the preview in. A camera
+    /// picked greys the scanner's choices and turns Scan into Open....
     pub fn sync(&self, f: &mut Form) {
-        let ready = self.phase == Phase::Ready && !self.devices.is_empty();
-        let idle = !matches!(self.phase, Phase::Previewing | Phase::Scanning);
-        f.set_enabled(DEVICE, idle && self.devices.len() > 1);
-        f.set_enabled(SOURCE, ready && !self.caps.sources.is_empty());
-        f.set_enabled(MODE, ready && !self.caps.modes.is_empty());
-        f.set_enabled(DPI, ready && !self.caps.resolutions.offered().is_empty());
-        f.set_enabled(PREVIEW, ready);
-        f.set_enabled(SCAN, ready);
+        let camera = self.camera(f).map(|c| c.name.clone());
+        let ready = self.phase == Phase::Ready;
+        let scanner = ready && camera.is_none() && !self.devices.is_empty();
+        let idle = !matches!(
+            self.phase,
+            Phase::Previewing | Phase::Scanning | Phase::Opening
+        );
+        f.set_enabled(DEVICE, idle && self.devices.len() + self.cameras.len() > 1);
+        f.set_enabled(SOURCE, scanner && !self.caps.sources.is_empty());
+        f.set_enabled(MODE, scanner && !self.caps.modes.is_empty());
+        f.set_enabled(DPI, scanner && !self.caps.resolutions.offered().is_empty());
+        f.set_enabled(PREVIEW, scanner);
+        f.set_enabled(SCAN, scanner || (ready && camera.is_some()));
+        if ready {
+            // The scanner list greys while it is read; a lone device leaves it greyed.
+            f.hand_on_parked();
+        }
+        let scan = match camera {
+            Some(_) => tr!("scan-open"),
+            None => tr!("scan-scan"),
+        };
+        f.set_text(SCAN, &scan);
         let note = match (self.phase, &self.error) {
             (Phase::Looking, _) => tr!("scan-looking"),
             (Phase::Reading, _) => tr!("scan-reading"),
             (Phase::Previewing, _) => tr!("scan-previewing"),
             (Phase::Scanning, _) => tr!("scan-scanning"),
+            (Phase::Opening, _) => tr!("scan-opening-camera"),
             (Phase::Ready, Some(e)) => e.clone(),
-            (Phase::Ready, None) => String::new(),
+            (Phase::Ready, None) => match camera {
+                Some(name) => tr!("scan-camera", camera = name.as_str()),
+                None => String::new(),
+            },
         };
         f.set_lines(NOTE, &[note]);
         f.set_picture(PICTURE, self.preview.clone().unwrap_or_else(blank));
@@ -299,6 +370,15 @@ fn worded(e: &Error) -> String {
         Error::Timeout => tr!("scan-timeout"),
         Error::Cancelled => tr!("scan-cancelled"),
         Error::TooLarge => tr!("picture-too-large"),
+    }
+}
+
+fn camera_problem(p: &Problem) -> String {
+    match p {
+        Problem::Other(why) => tr!("scan-camera-failed-why", error = why.as_str()),
+        Problem::NoGio => tr!("scan-camera-no-gio"),
+        Problem::NoAnswer => tr!("scan-camera-no-answer"),
+        _ => tr!("scan-camera-failed"),
     }
 }
 
@@ -391,9 +471,10 @@ impl Paint {
         else {
             return None;
         };
-        let pic = scan.land(f);
-        if let Some(pic) = pic {
-            self.scanned(pic);
+        match scan.land(f) {
+            Some(Got::Picture(pic)) => self.scanned(pic),
+            Some(Got::Folder(at)) => self.camera_opened(&at),
+            None => {}
         }
         Some(Reply::redraw_all())
     }
@@ -423,6 +504,12 @@ impl Paint {
                 }
                 Reply::redraw()
             }
+            Some(form::Event::Default | form::Event::Pressed(SCAN))
+                if scan.phase == Phase::Ready && scan.camera(f).is_some() =>
+            {
+                scan.open_camera(f);
+                Reply::redraw()
+            }
             Some(form::Event::Default | form::Event::Pressed(SCAN)) => {
                 if let Some(req) = (scan.phase == Phase::Ready)
                     .then(|| scan.request(f, None))
@@ -437,6 +524,14 @@ impl Paint {
         };
         scan.sync(f);
         out
+    }
+
+    /// The camera's folder opens in Open's dialog in place of the scan dialog. A No to saving the
+    /// picture shown stands for the pick there, as after File > Open.
+    fn camera_opened(&mut self, at: &std::path::Path) {
+        self.dialog = None;
+        self.scan = None;
+        self.open_dialog_in(at);
     }
 
     /// The scan lands as a new, unsaved picture, letting go of the one shown, which the save
@@ -502,11 +597,62 @@ mod tests {
         Ok(file::encode(&pic, &png).unwrap())
     }
 
+    fn no_cameras() -> Vec<Camera> {
+        Vec::new()
+    }
+
+    fn no_mount(_: &str) -> Result<PathBuf, Problem> {
+        Err(Problem::NoFolder)
+    }
+
+    fn missing() -> Result<Vec<Device>, Error> {
+        Err(Error::Missing)
+    }
+
     const FAKE: Backend = Backend {
         list: two,
         caps,
         scan: red,
+        cameras: no_cameras,
+        mount: no_mount,
     };
+
+    const CAMERA_URI: &str = "gphoto2://%5Busb%3A001%2C004%5D/";
+
+    fn a_camera() -> Vec<Camera> {
+        vec![Camera {
+            name: "PowerShot".into(),
+            kind: reprisefs::places::Gadget::Camera,
+            uri: CAMERA_URI.into(),
+            mount: None,
+        }]
+    }
+
+    fn mounted(uri: &str) -> Result<PathBuf, Problem> {
+        assert_eq!(uri, CAMERA_URI, "the picked camera mounts");
+        Ok(std::env::temp_dir())
+    }
+
+    fn rows(f: &Form) -> Vec<String> {
+        match &f.item(DEVICE).unwrap().control {
+            Control::Combo(c) => c.items.iter().map(|i| i.text.clone()).collect(),
+            _ => unreachable!(),
+        }
+    }
+
+    fn note(f: &Form) -> String {
+        match &f.item(NOTE).unwrap().control {
+            Control::Lines(l) => l.concat(),
+            _ => unreachable!(),
+        }
+    }
+
+    fn label(f: &Form, id: &str) -> String {
+        match &f.item(id).unwrap().control {
+            Control::Button { label, .. } => label.clone(),
+            _ => unreachable!(),
+        }
+    }
 
     fn land(p: &mut Paint, ctx: &mut Ctx) {
         let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
@@ -633,9 +779,6 @@ mod tests {
         fn none() -> Result<Vec<Device>, Error> {
             Ok(Vec::new())
         }
-        fn missing() -> Result<Vec<Device>, Error> {
-            Err(Error::Missing)
-        }
         let mut ctx = test_ctx();
         for (list, note) in [
             (none as fn() -> _, tr!("scan-none-found")),
@@ -649,6 +792,89 @@ mod tests {
                 _ => unreachable!(),
             }
         }
+    }
+
+    #[test]
+    fn a_camera_follows_the_scanners_and_turns_scan_into_open() {
+        let mut ctx = test_ctx();
+        let backend = Backend {
+            cameras: a_camera,
+            ..FAKE
+        };
+        let mut p = opened(backend, &mut ctx);
+        let (scan, Some((_, f))) = (p.scan.as_mut().unwrap(), p.dialog.as_mut()) else {
+            unreachable!()
+        };
+        assert_eq!(rows(f).len(), 3);
+        assert_eq!(rows(f)[2], "PowerShot", "the camera follows the scanners");
+        assert_eq!(label(f, SCAN), tr!("scan-scan"));
+        f.set_combo(DEVICE, 2);
+        scan.pick_device(2);
+        scan.sync(f);
+        assert_eq!(scan.phase, Phase::Ready);
+        assert!(scan.request(f, None).is_none(), "a camera is not scanned");
+        assert_eq!(label(f, SCAN), tr!("scan-open"));
+        assert!(enabled(f, SCAN) && enabled(f, DEVICE));
+        for id in [SOURCE, MODE, DPI, PREVIEW] {
+            assert!(!enabled(f, id), "{id} greys for a camera");
+        }
+        assert_eq!(note(f), tr!("scan-camera", camera = "PowerShot"));
+    }
+
+    #[test]
+    fn without_scanimage_the_camera_is_listed_and_opens_in_open_s_dialog() {
+        let mut ctx = test_ctx();
+        let backend = Backend {
+            list: missing,
+            cameras: a_camera,
+            mount: mounted,
+            ..FAKE
+        };
+        let mut p = opened(backend, &mut ctx);
+        let f = form(&p);
+        assert_eq!(rows(f), ["PowerShot"]);
+        assert_eq!(note(f), tr!("scan-camera", camera = "PowerShot"));
+        assert!(enabled(f, SCAN));
+        p.event(DIALOG, key(keysym::RETURN, false), &mut ctx);
+        assert_eq!(p.scan.as_ref().unwrap().phase, Phase::Opening);
+        assert_eq!(note(form(&p)), tr!("scan-opening-camera"));
+        land(&mut p, &mut ctx);
+        assert!(p.dialog.is_none() && p.scan.is_none(), "the dialog closes");
+        let open = p.open.as_ref().expect("Open's dialog shows the camera");
+        assert_eq!(open.title(), tr!("title-open"));
+        assert!(!p.paste_from);
+    }
+
+    #[test]
+    fn a_camera_that_does_not_mount_says_so_and_stays_picked() {
+        let mut ctx = test_ctx();
+        let backend = Backend {
+            list: missing,
+            cameras: a_camera,
+            ..FAKE
+        };
+        let mut p = opened(backend, &mut ctx);
+        p.event(DIALOG, key(keysym::RETURN, false), &mut ctx);
+        land(&mut p, &mut ctx);
+        let f = form(&p);
+        assert_eq!(note(f), tr!("scan-camera-failed"));
+        assert!(enabled(f, SCAN), "Open... can be tried again");
+        assert!(p.open.is_none());
+    }
+
+    #[test]
+    fn a_camera_problem_says_what_is_missing() {
+        let worded = [
+            Problem::NoGio,
+            Problem::NoAnswer,
+            Problem::NoFolder,
+            Problem::Other("busy".into()),
+        ]
+        .map(|p| camera_problem(&p));
+        assert_eq!(worded[0], tr!("scan-camera-no-gio"));
+        assert_eq!(worded[1], tr!("scan-camera-no-answer"));
+        assert_eq!(worded[2], tr!("scan-camera-failed"));
+        assert_eq!(worded[3], tr!("scan-camera-failed-why", error = "busy"));
     }
 
     #[test]
