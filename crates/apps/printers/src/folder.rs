@@ -18,6 +18,7 @@ use crate::cups::{self, Printer, PrinterState, Snapshot};
 use repriseapp::ctxmenu::{Popup, Step, item};
 use repriseapp::detailslist::{List, Press};
 use repriseapp::print::cups::{NoTarget, target};
+use repriseapp::print::login_name;
 use repriseapp::scan::Device;
 use std::ffi::OsString;
 
@@ -342,6 +343,8 @@ pub struct Folder {
     running: bool,
     /// Which tasks ask for an administrator's password, and wear the shield.
     prompts: cups::Prompts,
+    /// The login name, whose own documents cancel without a password.
+    user: String,
     pub shell: shell::Shell,
     /// The printer icon at [`reprisekit::controls::detailspane::ICON`] px, for the details pane.
     pub folder_icon: Option<Canvas>,
@@ -397,6 +400,7 @@ impl Folder {
             popup_for: None,
             running: false,
             prompts: cups::Prompts::default(),
+            user: login_name(),
             shell,
             folder_icon: None,
             scanners: Vec::new(),
@@ -482,6 +486,11 @@ impl Folder {
         self.set_pane(s);
     }
 
+    /// The prompts of printer `name`, whose documents say whether cancelling them all asks.
+    fn prompts_for(&self, name: &str, s: &Snapshot) -> cups::Prompts {
+        self.prompts.for_queue(s.documents_of(name), &self.user)
+    }
+
     fn set_pane(&mut self, s: &Snapshot) {
         let mut rows = vec![taskpane::Row {
             icon: None,
@@ -501,12 +510,13 @@ impl Folder {
             acts.push(Some(Act::Out(Outcome::Scanner(d.name.clone()))));
         }
         if let Some(p) = self.selected(s) {
+            let prompts = self.prompts_for(&p.name, s);
             for (text, enabled, act) in actions(p, s, false) {
                 rows.push(taskpane::Row {
                     icon: None,
                     text,
                     enabled,
-                    shield: asks_admin(&act, self.prompts),
+                    shield: asks_admin(&act, prompts),
                 });
                 acts.push(act);
             }
@@ -718,19 +728,22 @@ impl Folder {
                     Some(Act::Out(Outcome::Scanner(name))),
                 )],
                 (Some(name), _) => match s.printer(name) {
-                    Some(p) => actions(p, s, true)
-                        .into_iter()
-                        .map(|(label, enabled, act)| {
-                            if label.is_empty() {
-                                (MenuItem::Separator, None)
-                            } else {
-                                let bold = label == tr!("folder-open");
-                                let shield = asks_admin(&act, self.prompts);
-                                let row = item(&label, enabled).bold(bold).shield(shield);
-                                (row, act.filter(|_| enabled))
-                            }
-                        })
-                        .collect(),
+                    Some(p) => {
+                        let prompts = self.prompts_for(name, s);
+                        actions(p, s, true)
+                            .into_iter()
+                            .map(|(label, enabled, act)| {
+                                if label.is_empty() {
+                                    (MenuItem::Separator, None)
+                                } else {
+                                    let bold = label == tr!("folder-open");
+                                    let shield = asks_admin(&act, prompts);
+                                    let row = item(&label, enabled).bold(bold).shield(shield);
+                                    (row, act.filter(|_| enabled))
+                                }
+                            })
+                            .collect()
+                    }
                     None => Vec::new(),
                 },
                 (None, None) => vec![
@@ -1053,6 +1066,7 @@ mod tests {
 
     fn folder(icon: Option<&Canvas>) -> Folder {
         let mut f = Folder::new();
+        f.user = "ann".into();
         f.refresh(&snap(), icon);
         f
     }
@@ -1560,6 +1574,15 @@ mod tests {
                 "Delete this printer"
             ],
             "cancelling asks only for other people's documents"
+        );
+        f.user = "bob".into();
+        f.shield(helper, &s);
+        assert!(shielded(&f).contains(&"Cancel all documents".to_string()));
+        let (x, y) = row_point(&f, &ctx, 0);
+        f.press(one(x, y), BTN_LEFT, &s, &ctx);
+        assert!(
+            !shielded(&f).contains(&"Cancel all documents".to_string()),
+            "ann's document waits on the other printer"
         );
         f.shield(cups::Prompts::default(), &s);
         assert!(shielded(&f).is_empty());

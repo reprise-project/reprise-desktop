@@ -176,6 +176,14 @@ struct State {
     /// The system bus connection the avahi-daemon browsers live on; closing it ends them.
     network: Option<zbus::Connection>,
     pdfs: pdfout::Finder,
+    /// polkit takes the account for an administrator, so nothing wears the shield.
+    admin: bool,
+    /// cupsd refuses the account's admin requests, by its last answer.
+    refused: bool,
+    /// The next read asks cupsd that again.
+    ask: bool,
+    /// The last posted.
+    prompts: Option<cups::Prompts>,
 }
 
 fn run(rx: Receiver<Cmd>, tx: Sender<Cmd>, poster: Poster) {
@@ -197,14 +205,13 @@ fn run(rx: Receiver<Cmd>, tx: Sender<Cmd>, poster: Poster) {
         drowned: None,
         network: None,
         pdfs: pdfout::Finder::default(),
+        admin: reprisebus::polkit::is_admin(),
+        refused: false,
+        ask: true,
+        prompts: None,
     };
     st.keep_subscribed();
     st.refresh();
-    let prompts = match reprisebus::polkit::is_admin() {
-        true => cups::Prompts::default(),
-        false => cups::prompts(&st.client),
-    };
-    st.poster.post(Msg::AdminPrompts(prompts));
     let mut next = Instant::now() + st.interval();
     // An event came in and the next tick reads.
     let mut stale = false;
@@ -234,6 +241,8 @@ fn run(rx: Receiver<Cmd>, tx: Sender<Cmd>, poster: Poster) {
                 let new = st.keep_subscribed();
                 if new || stale || st.polling() {
                     st.refresh();
+                } else {
+                    st.post_prompts();
                 }
                 stale = false;
                 next = Instant::now() + st.interval();
@@ -332,6 +341,10 @@ impl State {
     }
 
     fn hear(&mut self, s: &notifier::Signal) {
+        if s.member == "ServerStarted" {
+            // It may have come up with another cupsd.conf.
+            self.ask = true;
+        }
         let was = self.drowned;
         self.drowned = match (s.hears_ours, was) {
             (true, _) => None,
@@ -425,7 +438,20 @@ impl State {
         });
     }
 
-    /// Read everything; post the snapshot when it changed and the jobs
+    /// Post which changes ask for an administrator when that changed: cups-pk-helper comes and goes
+    /// with its package. cupsd is not asked, which would keep it from its idle exit.
+    fn post_prompts(&mut self) {
+        let prompts = if self.admin {
+            cups::Prompts::default()
+        } else {
+            cups::prompts(&self.client, self.refused)
+        };
+        if self.prompts.replace(prompts) != Some(prompts) {
+            self.poster.post(Msg::AdminPrompts(prompts));
+        }
+    }
+
+    /// Read everything; post the snapshot and the prompts when they changed and the jobs
     /// that ended since the last read.
     fn refresh(&mut self) {
         let snap = match cups::snapshot(&self.client) {
@@ -471,10 +497,19 @@ impl State {
                 _ => self.poster.post(Msg::JobEnded(j, None)),
             }
         }
+        if !snap.running {
+            self.ask = true;
+        } else if !self.admin
+            && self.ask
+            && let Some(refused) = cups::refuses_admin(client)
+        {
+            (self.refused, self.ask) = (refused, false);
+        }
         if self.last.as_ref() != Some(&snap) {
             self.last = Some(snap.clone());
             self.poster.post(Msg::Snapshot(snap));
         }
+        self.post_prompts();
     }
 
     /// Run one command. True when it may have changed what a read shows.
@@ -1110,6 +1145,10 @@ mod tests {
                 drowned: None,
                 network: None,
                 pdfs: pdfout::Finder::default(),
+                admin: false,
+                refused: false,
+                ask: true,
+                prompts: None,
             };
             let change = Change {
                 info: Some("Second floor".into()),
@@ -1186,6 +1225,10 @@ mod tests {
                 drowned: None,
                 network: None,
                 pdfs: pdfout::Finder::default(),
+                admin: false,
+                refused: false,
+                ask: true,
+                prompts: None,
             };
             st.handle(Cmd::Add {
                 printer: NewPrinter {
@@ -1298,8 +1341,71 @@ mod tests {
             drowned: None,
             network: None,
             pdfs: pdfout::Finder::default(),
+            admin: false,
+            refused: false,
+            ask: true,
+            prompts: None,
         };
         (st, rx)
+    }
+
+    #[test]
+    fn the_prompts_are_posted_when_they_change_and_cupsd_is_asked_once_a_start() {
+        use crate::cups::tests::{FakeCupsd, ok, refused};
+        use crate::pkhelper::fake::Fake;
+        use std::sync::Arc;
+        const GET_DEVICES: u16 = 0x400b;
+        let cupsd = FakeCupsd::start(|r| match r.status {
+            GET_DEVICES => refused(0x0403),
+            _ => ok(),
+        });
+        let (mut st, rx) = state(cupsd.client());
+        let posted = || -> Vec<cups::Prompts> {
+            (rx.try_iter())
+                .filter_map(|m| match m {
+                    Msg::AdminPrompts(p) => Some(p),
+                    _ => None,
+                })
+                .collect()
+        };
+        let asked = || (cupsd.requests().iter().filter(|r| *r == "0x400b")).count();
+        st.refresh();
+        assert_eq!(posted(), [cups::Prompts::default()], "no helper");
+        st.refresh();
+        assert_eq!((posted().len(), asked()), (0, 1), "nothing changed");
+
+        let reads = cupsd.requests().len();
+        st.client.helper = Arc::new(Fake::installed());
+        st.post_prompts();
+        let helper = cups::Prompts {
+            any: true,
+            set_default: true,
+            cancel_all: false,
+        };
+        assert_eq!(posted(), [helper], "the helper came");
+        st.client.helper = Arc::new(Fake::default());
+        st.post_prompts();
+        assert_eq!(posted(), [cups::Prompts::default()], "and went");
+        assert_eq!(cupsd.requests().len(), reads, "an idle tick reads no cupsd");
+
+        st.hear(&notifier::Signal {
+            member: "ServerStarted".into(),
+            hears_ours: true,
+        });
+        st.post_prompts();
+        assert_eq!((posted().len(), asked()), (0, 1));
+        st.refresh();
+        assert_eq!((posted().len(), asked()), (0, 2), "a new cupsd is asked");
+
+        let (mut admin, rx) = state(cupsd.client());
+        admin.admin = true;
+        admin.client.helper = Arc::new(Fake::installed());
+        admin.refresh();
+        assert!(
+            (rx.try_iter())
+                .any(|m| matches!(m, Msg::AdminPrompts(p) if p == cups::Prompts::default()))
+        );
+        assert_eq!(asked(), 2, "an administrator's prompts need no answer");
     }
 
     #[test]
