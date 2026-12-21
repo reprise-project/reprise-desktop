@@ -779,6 +779,39 @@ mod tests {
     }
 
     #[test]
+    fn the_wallpapers_in_view_are_the_scrolled_rows_on_the_background_page() {
+        use crate::metrics::ControlMetrics;
+        let theme = Theme::default();
+        let (mut w, text) = welcome(&theme);
+        let cm = ControlMetrics::CLASSIC;
+        assert!(w.wallpapers_in_view(&cm).is_empty(), "off its page");
+        w.go(Page::Background, &text, &theme);
+        let values: Vec<String> = (0..60).map(|i| format!("v{i}")).collect();
+        w.set_wallpapers(Wallpapers {
+            list: ListBox::new(values.clone(), None),
+            icons: vec![None; 60],
+            values: values.clone(),
+        });
+        let scroll = |w: &mut Welcome, top| {
+            if let Some(Control::ListBox { list, .. }) =
+                w.wizard.form.item_mut(WALLPAPER).map(|i| &mut i.control)
+            {
+                list.top = top;
+            }
+        };
+        scroll(&mut w, 20);
+        let shown = w.wallpapers_in_view(&cm).len();
+        assert!((2..40).contains(&shown), "a page of rows, not {shown}");
+        assert_eq!(w.wallpapers_in_view(&cm), &values[20..20 + shown]);
+        scroll(&mut w, 60 - shown);
+        assert_eq!(
+            w.wallpapers_in_view(&cm),
+            &values[60 - shown..],
+            "the last page"
+        );
+    }
+
+    #[test]
     fn arrows_on_the_picture_grid_move_the_focus_and_space_picks_there() {
         use crate::access::accesskit::Role;
         use crate::controls::form::Key;
