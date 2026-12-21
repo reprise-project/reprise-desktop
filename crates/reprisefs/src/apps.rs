@@ -1558,16 +1558,6 @@ pub fn mime_from_globs(text: &str, name: &str) -> Option<String> {
     MimeDb::parse([text]).mime_of_name(name)
 }
 
-/// [`open_with_in`] the system's MIME database and mime-apps lists, with the type's default
-/// program ([`crate::props::default_app`]) standing for its name.
-pub fn open_with(apps: &[AppEntry], mime: &str) -> Vec<usize> {
-    let lists = crate::props::Defaults::read();
-    let default = lists.default_app(mime, apps);
-    open_with_in(apps, &lists.tree(), mime, default, &|id| {
-        lists.removed(mime, id)
-    })
-}
-
 /// The programs a right-click Open With submenu lists for `mime`: the pick that stands for
 /// `default` first, then the rest of the programs Choose Program recommends
 /// ([`chooser_groups_in`]).

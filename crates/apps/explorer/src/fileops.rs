@@ -2568,7 +2568,8 @@ impl Explorer {
             Some(m) => {
                 let d = self.defaults(ctx);
                 let default = d.default_app(&m, &self.app_index);
-                let removed = |id: &reprisefs::apps::DesktopId| d.removed(&m, id);
+                let at = d.default_type(&m, &self.app_index);
+                let removed = |id: &reprisefs::apps::DesktopId| d.removed(&at, id);
                 reprisefs::apps::open_with_in(&self.app_index, &d.tree(), &m, default, &removed)
             }
             None => Vec::new(),
@@ -2792,8 +2793,9 @@ impl Explorer {
         let d = self.defaults(ctx);
         let apps = &self.app_index;
         let program_default = mime.as_deref().and_then(|m| d.default_app(m, apps));
+        let at = mime.as_deref().map(|m| d.default_type(m, apps));
         let removed =
-            |id: &reprisefs::apps::DesktopId| mime.as_ref().is_some_and(|m| d.removed(m, id));
+            |id: &reprisefs::apps::DesktopId| at.as_ref().is_some_and(|m| d.removed(m, id));
         let (recommended, others, default) = reprisefs::apps::chooser_groups_in(
             apps,
             &d.tree(),
