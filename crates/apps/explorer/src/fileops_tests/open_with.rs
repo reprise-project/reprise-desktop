@@ -711,7 +711,9 @@ fn rhythmbox_by_its_id_or_its_program_gets_the_songs_last_first() {
         reprisefs::apps::DesktopId::from_file_name("org.gnome.Rhythmbox3.desktop").expect("an id");
     let mut by_program = player.clone();
     by_program.exec_line = "/usr/bin/rhythmbox %U".into();
-    for rhythmbox in [by_id, by_program] {
+    let mut by_snap = player.clone();
+    by_snap.exec_line = "env BAMF_DESKTOP_FILE_HINT=/var/lib/snapd/desktop/applications/rhythmbox_rhythmbox.desktop /snap/bin/rhythmbox %U".into();
+    for rhythmbox in [by_id, by_program, by_snap] {
         let argvs = crate::fileops::play_argvs(&rhythmbox, &plan, &songs, || panic!("no list"));
         assert_eq!(
             args(&argvs[0]),
