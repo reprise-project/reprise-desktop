@@ -186,6 +186,7 @@ account-left-files-open =
         [free-group] The account { $login } was deleted, but files it left in { $places } may still belong to its old user ID { $uid } or group ID { $gid }, which the next account or group added may be given. Make root their owner and group before adding an account.{ $why }
        *[free] The account { $login } was deleted, but files it left in { $places } may still belong to its old user ID { $uid }, which the next account added may be given. Make root their owner before adding an account.{ $why }
     }
+account-hand-refused = The program that makes root their owner refused to run.
 account-expire-failed = The account { $login } could not be set to ask for a new password.{ $why }
 account-made-password-unset = The account { $login } was made, but its password was not set. Set one on the Password tab of its Properties.{ $why }
 account-made-not-expired = The account { $login } was made with its password, but it will not ask for a new one at the first log on. On its Password tab, tick Ask for a new password at the next log on.{ $why }

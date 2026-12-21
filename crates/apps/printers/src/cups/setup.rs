@@ -420,16 +420,38 @@ pub fn rename(
             Vec::new()
         }
     };
-    let peer = rename_by_peer(c, old, new, device_uri, s, ppd, &defaults);
+    let peer = rename_by_peer(c, old, new, device_uri, s, ppd.clone(), &defaults);
+    let by_root = c.helper.installed() || c.pkexec;
     if matches!(peer, Err(Error::Denied))
-        && c.helper.installed()
+        && by_root
         && let Some(e) = helper_rename_refusal(old, s)
     {
         return Err(e);
     }
-    c.admin(peer, || {
-        helper_rename_calls(old, new, device_uri, &defaults)
-    })?;
+    match peer {
+        Err(Error::Denied) if !c.helper.installed() && c.pkexec => {
+            let settings = settings_of(c, old)?;
+            let verbs =
+                pkexec_rename_verbs(old, new, device_uri, s, ppd.is_some(), &defaults, &settings)?;
+            if let Err(f) = pkexec::run_verbs(&verbs, ppd.as_deref()) {
+                if matches!(f, pkexec::Failed::Tool(_))
+                    && settings_of(c, new).is_ok()
+                    && !undo_rename(old, new, &verbs)
+                {
+                    return Err(Error::Refused(tr!(
+                        "cups-rename-undo-failed",
+                        why = Error::from(f).text(),
+                        old = old,
+                        new = new
+                    )));
+                }
+                return Err(f.into());
+            }
+        }
+        peer => c.admin(peer, || {
+            helper_rename_calls(old, new, device_uri, &defaults)
+        })?,
+    }
     if let Some(text) = renamed_default(&lpoptions_text(), &system_lpoptions_text(), old, new) {
         write_lpoptions(&text)?;
     }
@@ -471,6 +493,109 @@ pub(super) fn helper_rename_calls(
         ))
     }));
     calls
+}
+
+/// The helper's verbs renaming `old` to `new` as root: `new` is made with `old`'s address (or
+/// `device_uri`), PPD (on stdin when `has_ppd`), description, sharing, the `defaults` and the
+/// [`CARRIED`] settings but its state message, in `old`'s state; `old` rejects jobs, its held jobs
+/// move over, `new` becomes the default if `old` was, and `old` goes. A state message and the
+/// state reasons stay behind. A setting the helper would refuse refuses the rename.
+pub(super) fn pkexec_rename_verbs(
+    old: &str,
+    new: &str,
+    device_uri: Option<&DeviceUri>,
+    s: &Snapshot,
+    has_ppd: bool,
+    defaults: &[(String, Value)],
+    settings: &ipp::Group,
+) -> Result<Vec<Verb>> {
+    let Some(p) = s.printer(old) else {
+        return Err(Error::Refused(tr!("cups-gone", old = old)));
+    };
+    let n = || new.to_string();
+    let mut verbs = vec![Verb::Add {
+        name: n(),
+        uri: device_uri.map_or(p.device_uri.clone(), |u| u.0.clone()),
+        driver: if has_ppd {
+            HelperDriver::Stdin
+        } else {
+            HelperDriver::Raw
+        },
+        info: p.info.clone(),
+        location: p.location.clone(),
+    }];
+    if p.shared {
+        verbs.push(Verb::Share(n(), true));
+    }
+    for (k, v) in defaults {
+        let Some(text) = value_text(v) else { continue };
+        verbs.push(Verb::QueueDefault(n(), option_of(k).into(), text));
+    }
+    for a in (settings.attrs.iter()).filter(|a| CARRIED.contains(&a.name.as_str())) {
+        if a.name == "printer-state-message" {
+            continue;
+        }
+        let texts: Option<Vec<String>> = a.values.iter().map(value_text).collect();
+        let Some(texts) = texts.filter(|t| !t.is_empty()) else {
+            continue;
+        };
+        verbs.push(Verb::QueueSetting(n(), a.name.clone(), texts.join(",")));
+    }
+    let accepting = settings
+        .bool("printer-is-accepting-jobs")
+        .unwrap_or(p.accepting);
+    if !accepting {
+        verbs.push(Verb::Reject(n()));
+    }
+    if p.state == PrinterState::Stopped {
+        verbs.push(Verb::Disable(n()));
+    }
+    if accepting {
+        verbs.push(Verb::Reject(old.into()));
+    }
+    if s.jobs_of(old).next().is_some() {
+        verbs.push(Verb::MoveJobs(old.into(), n()));
+    }
+    if s.default.as_deref() == Some(old) {
+        verbs.push(Verb::Default(n()));
+    }
+    verbs.push(Verb::Delete(old.into()));
+    pkexec::checked(verbs)
+}
+
+/// The helper's verbs undoing the `verbs` [`pkexec_rename_verbs`] gave once `new` was made and a
+/// later verb failed: `old` accepts jobs again if it did, takes back its jobs and the default,
+/// and `new` goes.
+pub(super) fn pkexec_rename_undo(old: &str, new: &str, verbs: &[Verb]) -> Vec<Verb> {
+    let ran = |v: Verb| verbs.contains(&v);
+    let mut undo = Vec::new();
+    if ran(Verb::Reject(old.into())) {
+        undo.push(Verb::Accept(old.into()));
+    }
+    if ran(Verb::MoveJobs(old.into(), new.into())) {
+        undo.push(Verb::MoveJobs(new.into(), old.into()));
+    }
+    if ran(Verb::Default(new.into())) {
+        undo.push(Verb::Default(old.into()));
+    }
+    undo.push(Verb::Delete(new.into()));
+    undo
+}
+
+/// Runs [`pkexec_rename_undo`]'s verbs one helper run each, so one that fails leaves the rest to
+/// run; a dismissed prompt stops them. Whether all of them ran.
+fn undo_rename(old: &str, new: &str, verbs: &[Verb]) -> bool {
+    let mut undone = true;
+    for v in pkexec_rename_undo(old, new, verbs) {
+        if let Err(e) = pkexec::run_verbs(std::slice::from_ref(&v), None) {
+            log::warn!("undoing the rename of {old} to {new}: {v:?}: {e:?}");
+            undone = false;
+            if matches!(e, pkexec::Failed::Before(Error::Dismissed)) {
+                break;
+            }
+        }
+    }
+    undone
 }
 
 /// cups-pk-helper's PrinterRename moves only held jobs: it refuses a queue

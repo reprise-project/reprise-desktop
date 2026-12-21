@@ -194,6 +194,8 @@ cups-file-unreadable = { $path } could not be read: { $why }.
 cups-file-name-not-utf8 = cups-pk-helper cannot open { $path }: its name is not valid UTF-8. Rename the file, then try again.
 cups-case-clash = { $new } differs from { $old } only in case, which printer names ignore.
 cups-name-taken = There is already a printer called { $name }.
+# $why: why the rename stopped, a sentence.
+cups-rename-undo-failed = { $why } { $new } could not be removed again, and { $old } may still refuse new documents. Check both in the Printers folder.
 cups-rename-busy = { $old } can be renamed once no documents are waiting or printing on it.
 cups-rename-kept = { $old } can be renamed once the documents that failed on it are restarted or cancelled.
 cups-gone = { $old } is no longer there.
@@ -319,3 +321,5 @@ pkexec-no-tool = { $tool } is not installed.
 pkexec-uri-password = A printer whose address holds a password can be added only from an administrator's account.
 pkexec-name-hyphen = A printer whose name starts with a hyphen can be added only from an administrator's account.
 pkexec-control-character = A printer whose address, description or location holds a control character can be added only from an administrator's account.
+pkexec-uri-password-change = A printer address that holds a password can be set only from an administrator's account.
+pkexec-refused = This change can be made only from an administrator's account.

@@ -173,8 +173,8 @@ struct PrintersApp {
     waker: Option<repriseapp::Waker>,
     /// The scanners SANE finds, while `scanimage` looks for them.
     scanners: Option<Receiver<Result<Vec<repriseapp::scan::Device>, repriseapp::scan::Error>>>,
-    /// Which changes ask for an administrator's password ([`worker::Msg::AdminPrompts`]).
-    admin_prompts: cups::Prompts,
+    /// Whether changes ask for an administrator's password ([`worker::Msg::AdminPrompts`]).
+    admin_prompts: bool,
     /// The folder looked for scanners since it last showed; Refresh looks again.
     scanners_asked: bool,
 }
@@ -606,7 +606,7 @@ impl PrintersApp {
             return self.props.of(printer).map(Opened::Already);
         }
         let pr = self.snapshot.printer(printer)?;
-        let (icon, shield) = (&self.icon32, self.admin_prompts.props);
+        let (icon, shield) = (&self.icon32, self.admin_prompts);
         let opened = self.props.open(printer, &mut self.ids, || {
             let mut p = props::PropsSheet::new(pr, icon.clone());
             p.shield_apply(shield);
@@ -622,7 +622,7 @@ impl PrintersApp {
     fn open_wizard(&mut self) {
         if self.wizard.is_none() {
             let mut w = addwiz::AddWizard::new(&self.snapshot, self.icon32.clone());
-            w.shield_admin(self.admin_prompts.add);
+            w.shield_admin(self.admin_prompts);
             self.wizard = Some(w);
             self.send(Cmd::Network(true));
             self.send(Cmd::Devices { prompt: false });
@@ -702,15 +702,15 @@ impl PrintersApp {
         self.renaming.insert(new);
     }
 
-    /// The wizard's Finish and Search Again wear the administrator shield while `on.add`, every
-    /// sheet's Apply while `on.props`.
-    fn shield(&mut self, on: cups::Prompts) {
+    /// The wizard's Finish and Search Again and every sheet's Apply wear the administrator shield
+    /// while `on`.
+    fn shield(&mut self, on: bool) {
         self.admin_prompts = on;
         if let Some(w) = &mut self.wizard {
-            w.shield_admin(on.add);
+            w.shield_admin(on);
         }
         for p in self.props.values_mut() {
-            p.shield_apply(on.props);
+            p.shield_apply(on);
         }
     }
 
@@ -2206,23 +2206,12 @@ mod tests {
         };
         app.open_props("Laser", props::GENERAL);
         assert!(!shielded(&app, "Laser"), "no shield until the worker says");
-        let both = cups::Prompts {
-            add: true,
-            props: true,
-        };
-        worker_says(&mut app, [Msg::AdminPrompts(both)]);
+        worker_says(&mut app, [Msg::AdminPrompts(true)]);
         assert!(shielded(&app, "Laser"), "the open sheet");
         app.open_props("Inkjet", props::GENERAL);
         assert!(shielded(&app, "Inkjet"), "a sheet opened after");
-        let add_only = cups::Prompts {
-            add: true,
-            props: false,
-        };
-        worker_says(&mut app, [Msg::AdminPrompts(add_only)]);
-        assert!(
-            !shielded(&app, "Laser") && !shielded(&app, "Inkjet"),
-            "pkexec makes no Properties change"
-        );
+        worker_says(&mut app, [Msg::AdminPrompts(false)]);
+        assert!(!shielded(&app, "Laser") && !shielded(&app, "Inkjet"));
     }
 
     #[test]

@@ -125,9 +125,9 @@ pub enum Msg {
         title: String,
         body: String,
     },
-    /// Which changes ask for an administrator's password: the account is no administrator,
+    /// Whether changes ask for an administrator's password: the account is no administrator,
     /// cupsd refuses its own admin requests and cups-pk-helper or pkexec is there to ask.
-    AdminPrompts(cups::Prompts),
+    AdminPrompts(bool),
 }
 
 type Poster = repriseapp::Poster<Msg>;
@@ -200,11 +200,7 @@ fn run(rx: Receiver<Cmd>, tx: Sender<Cmd>, poster: Poster) {
     };
     st.keep_subscribed();
     st.refresh();
-    let prompts = if reprisebus::polkit::is_admin() {
-        cups::Prompts::default()
-    } else {
-        cups::prompts(&st.client)
-    };
+    let prompts = !reprisebus::polkit::is_admin() && cups::prompts(&st.client);
     st.poster.post(Msg::AdminPrompts(prompts));
     let mut next = Instant::now() + st.interval();
     // An event came in and the next tick reads.

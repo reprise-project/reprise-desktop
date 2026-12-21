@@ -1,7 +1,7 @@
 //! What reprise-printers asks cupsd, as plain functions over a [`Client`], and the model types the windows read.
 //! An admin operation goes over the peer credentials first; if cupsd says no, it goes to cups-pk-helper
-//! (pkhelper.rs), else through pkexec and CUPS's own tools (pkexec.rs) when they can make it, else
-//! [`Error::NeedsHelper`].
+//! (pkhelper.rs), else through pkexec and reprise-printers-helper (pkexec.rs) when it can make it,
+//! else [`Error::NeedsHelper`].
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -14,6 +14,7 @@ use crate::ipp::{self, JOB, OPERATION, PRINTER, Request, Response, Value};
 use crate::pkexec;
 use crate::pkhelper::{self, Call, Helper};
 use crate::ppd;
+use reprise_printers_helper::{Driver as HelperDriver, Verb};
 use repriseapp::print::cups::escape;
 pub use repriseapp::print::cups::printer_uri;
 use repriseapp::print::login_name;

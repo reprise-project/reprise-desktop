@@ -1,0 +1,19 @@
+[package]
+name = "reprise-printers-helper"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+repository.workspace = true
+description = "Printers' root helper: fixed printer changes through CUPS's own tools under pkexec, for an account outside CUPS's admin group"
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "reprise-printers-helper"
+path = "src/main.rs"
+
+[dependencies]
+libc.workspace = true

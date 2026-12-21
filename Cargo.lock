@@ -5178,6 +5178,7 @@ dependencies = [
  "futures-util",
  "libc",
  "log",
+ "reprise-accounts-helper",
  "repriseapp",
  "reprisebus",
  "reprisefs",
@@ -5186,6 +5187,14 @@ dependencies = [
  "serde",
  "zbus 6.8.0",
  "zeroize",
+]
+
+[[package]]
+name = "reprise-accounts-helper"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "tempfile",
 ]
 
 [[package]]
@@ -5672,6 +5681,7 @@ dependencies = [
  "inotify",
  "libc",
  "log",
+ "reprise-printers-helper",
  "repriseapp",
  "reprisebus",
  "repriseconf",
@@ -5681,6 +5691,13 @@ dependencies = [
  "serde",
  "tempfile",
  "zbus 6.8.0",
+]
+
+[[package]]
+name = "reprise-printers-helper"
+version = "0.1.0"
+dependencies = [
+ "libc",
 ]
 
 [[package]]

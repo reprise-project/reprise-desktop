@@ -1,0 +1,22 @@
+[package]
+name = "reprise-accounts-helper"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+repository.workspace = true
+description = "User Accounts' root helper: hands the files a deleted account left in the shared folders, and its kept home, to root under pkexec"
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "reprise-accounts-helper"
+path = "src/main.rs"
+
+[dependencies]
+libc.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

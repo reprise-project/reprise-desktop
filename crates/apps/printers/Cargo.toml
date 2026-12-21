@@ -18,6 +18,7 @@ reprisetray = { path = "../../reprisetray" }
 reprisefs = { path = "../../reprisefs" }
 repriseconf = { path = "../../repriseconf" }
 reprisebus = { path = "../../reprisebus" }
+reprise-printers-helper = { path = "../printers-helper" }
 libc.workspace = true
 inotify.workspace = true
 # cups-pk-helper on the system bus, for accounts outside CUPS's admin group.
