@@ -930,14 +930,14 @@ fn restore(mut f: &std::fs::File, backup: &Backup) -> io::Result<()> {
 /// of the open file or folder `from`; xattrs first, as the mode may drop the write bit. Only a
 /// file's mode must succeed, unless the file system keeps none (`EOPNOTSUPP`: gvfs's FUSE folder
 /// of a phone). A file's set-user-ID and set-group-ID bits stay behind, as the copy belongs to
-/// whoever copies. A copy off a phone or camera (`gadget`, [`on_a_gadget`]) gets a new file's or
-/// folder's mode under the umask, and no time gvfs gives as 0.
+/// whoever copies. A copy off a phone or camera (`gadget`, the umask from [`gadget_umask`]) gets a
+/// new file's or folder's mode under that umask, and no time gvfs gives as 0.
 pub(crate) fn copy_meta(
     from: &std::fs::File,
     from_meta: &std::fs::Metadata,
     to: &std::fs::File,
     trust: bool,
-    gadget: bool,
+    gadget: Option<u32>,
 ) -> io::Result<()> {
     use std::os::fd::AsFd;
     use std::os::unix::fs::{MetadataExt, PermissionsExt};
@@ -945,9 +945,9 @@ pub(crate) fn copy_meta(
         copy_xattrs_from(XattrSource::Open(from.as_fd()), to, trust.then_some(from));
     }
     let mut mode = from_meta.permissions();
-    if gadget {
+    if let Some(umask) = gadget {
         let new = if from_meta.is_dir() { 0o777 } else { 0o666 };
-        mode.set_mode(new & !umask());
+        mode.set_mode(new & !umask);
     } else if !from_meta.is_dir() {
         mode.set_mode(mode.mode() & 0o1777);
     }
@@ -958,7 +958,8 @@ pub(crate) fn copy_meta(
         _ => {}
     }
     let known = |t: io::Result<std::time::SystemTime>| {
-        t.ok().filter(|&t| !gadget || t != std::time::UNIX_EPOCH)
+        t.ok()
+            .filter(|&t| gadget.is_none() || t != std::time::UNIX_EPOCH)
     };
     let mut times = std::fs::FileTimes::new();
     if let Some(t) = known(from_meta.accessed()) {
@@ -971,29 +972,52 @@ pub(crate) fn copy_meta(
     Ok(())
 }
 
-/// Whether `path` is on a phone or camera in gvfs's FUSE folder ([`gadget_folder`]). Their
-/// backends give no modes, so gvfs makes owner-only ones from what the device allows, and a
-/// folder they give no date reads as dated 0.
+/// The gvfs backends that give a file no mode: a phone (`mtp`), a camera (`gphoto2`) and an
+/// iPhone or iPad (`afc`).
+const MODELESS: &[&str] = &["mtp", "gphoto2", "afc"];
+
+/// The umask a copy of `path` off a phone or camera ([`on_a_gadget`]) makes its modes under, read
+/// once for the whole copy; None for a source elsewhere.
+pub(crate) fn gadget_umask(path: &Path) -> Option<u32> {
+    on_a_gadget(path).then(umask)
+}
+
+/// Whether `path`, or what a link on the way leads to (`~/Phone`), is on a phone or camera in
+/// gvfs's FUSE folder ([`MODELESS`]). Their backends give no modes, so gvfs makes owner-only ones
+/// from what the device allows, and a folder they give no date reads as dated 0.
 pub(crate) fn on_a_gadget(path: &Path) -> bool {
     #[cfg(test)]
     if GADGET.get() {
         return true;
     }
-    path.iter().any(gadget_share) && gvfs_root(path).is_some_and(|root| gadget_folder(path, &root))
+    modeless_in(path, gvfs_root)
+}
+
+/// [`on_a_gadget`] by `root_of`, the root of the gvfs FUSE mount a path is on.
+pub(super) fn modeless_in(path: &Path, root_of: impl FnOnce(&Path) -> Option<PathBuf>) -> bool {
+    let real = std::fs::canonicalize(path);
+    let path = real.as_deref().unwrap_or(path);
+    path.iter().any(|n| share_of(n, MODELESS))
+        && root_of(path).is_some_and(|root| share_below(path, &root, MODELESS))
 }
 
 /// Whether `dir` is inside a phone's or camera's folder of gvfs's FUSE mount at `root`, named
 /// `mtp:host=...` or `gphoto2:host=...`.
 pub(crate) fn gadget_folder(dir: &Path, root: &Path) -> bool {
-    (dir.strip_prefix(root).ok())
-        .and_then(|d| d.iter().next())
-        .is_some_and(gadget_share)
+    share_below(dir, root, crate::portable::SCHEMES)
 }
 
-fn gadget_share(name: &std::ffi::OsStr) -> bool {
+/// Whether `dir` is inside a folder of the mount at `root` named for one of `schemes`.
+fn share_below(dir: &Path, root: &Path, schemes: &[&str]) -> bool {
+    (dir.strip_prefix(root).ok())
+        .and_then(|d| d.iter().next())
+        .is_some_and(|n| share_of(n, schemes))
+}
+
+fn share_of(name: &std::ffi::OsStr, schemes: &[&str]) -> bool {
     (name.to_str())
         .and_then(|s| s.split_once(':'))
-        .is_some_and(|(scheme, _)| crate::portable::SCHEMES.contains(&scheme))
+        .is_some_and(|(scheme, _)| schemes.contains(&scheme))
 }
 
 /// The process's umask, read from /proc so no thread sees it changed; 077 when unreadable.
@@ -1022,8 +1046,9 @@ fn set_mode(to: &std::fs::File, mode: std::fs::Permissions) -> io::Result<()> {
 thread_local! {
     /// Tests: the errno every [`copy_meta`] mode change on this thread fails with.
     pub(crate) static MODE_FAILS: std::cell::Cell<Option<i32>> = const { std::cell::Cell::new(None) };
-    /// Tests: whether [`on_a_gadget`] takes every path on this thread to be on a phone or camera.
-    pub(crate) static GADGET: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// Tests: whether [`on_a_gadget`] takes every path on this thread to be on a phone or camera
+    /// ([`OnAGadget`]).
+    static GADGET: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// Tests: the uid [`write_document`] takes this thread to run as.
     pub(crate) static EUID: std::cell::Cell<Option<u32>> = const { std::cell::Cell::new(None) };
     /// Tests: what [`write_document_with`] runs on the path once it has looked at the file.
@@ -1034,6 +1059,26 @@ thread_local! {
     pub(crate) static LINK_UID: std::cell::Cell<Option<u32>> = const { std::cell::Cell::new(None) };
     /// Tests: what [`Spot::of`] runs on a link once it has let it be followed.
     pub(crate) static AFTER_LINK: std::cell::Cell<Option<fn(&Path)>> = const { std::cell::Cell::new(None) };
+}
+
+/// Tests: [`on_a_gadget`] takes every path on this thread to be on a phone or camera until this
+/// drops, a failed assertion included.
+#[cfg(test)]
+pub(crate) struct OnAGadget;
+
+#[cfg(test)]
+impl OnAGadget {
+    pub(crate) fn new() -> OnAGadget {
+        GADGET.set(true);
+        OnAGadget
+    }
+}
+
+#[cfg(test)]
+impl Drop for OnAGadget {
+    fn drop(&mut self) {
+        GADGET.set(false);
+    }
 }
 
 /// The uid that owns a file this process creates.

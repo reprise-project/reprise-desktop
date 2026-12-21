@@ -5048,6 +5048,23 @@ fn walkdir(dir: &Path) -> Vec<String> {
 }
 
 #[test]
+fn a_phone_reached_through_a_link_and_an_iphone_are_gadgets_and_a_drive_is_not() {
+    let t = tempfile::tempdir().unwrap();
+    let gvfs = t.path().canonicalize().unwrap().join("gvfs");
+    for share in ["mtp:host=Phone", "afc:host=0123", "smb-share:server=nas"] {
+        fs::create_dir_all(gvfs.join(share).join("DCIM")).unwrap();
+    }
+    let link = t.path().join("Phone");
+    std::os::unix::fs::symlink(gvfs.join("mtp:host=Phone"), &link).unwrap();
+    let on = |p: &Path| super::fileio::modeless_in(p, |_| Some(gvfs.clone()));
+
+    assert!(on(&link.join("DCIM")), "through the link");
+    assert!(on(&gvfs.join("afc:host=0123/DCIM")));
+    assert!(!on(&gvfs.join("smb-share:server=nas/DCIM")));
+    assert!(!on(t.path()));
+}
+
+#[test]
 fn a_copy_off_a_camera_takes_new_modes_under_the_umask_and_no_zero_dates() {
     use std::os::unix::fs::PermissionsExt;
     use std::time::{Duration, UNIX_EPOCH};
@@ -5067,7 +5084,7 @@ fn a_copy_off_a_camera_takes_new_modes_under_the_umask_and_no_zero_dates() {
     set(&src.join("DCIM"), 0o700, UNIX_EPOCH);
     let sc = |_: &str| None;
 
-    super::fileio::GADGET.set(true);
+    let gadget = super::fileio::OnAGadget::new();
     let put = put_in(
         &src.join("DCIM"),
         "DCIM",
@@ -5077,7 +5094,7 @@ fn a_copy_off_a_camera_takes_new_modes_under_the_umask_and_no_zero_dates() {
         &[],
         &sc,
     );
-    super::fileio::GADGET.set(false);
+    drop(gadget);
 
     assert_eq!(put.unwrap(), "DCIM");
     let umask = umask();
