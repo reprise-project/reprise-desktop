@@ -1641,6 +1641,20 @@ fn snap_and_unsnap_leave_a_window_at_its_pick() {
     assert_follows_its_pick(unsnapped);
 }
 
+/// Explorer snapped to the left half hears new bounds while its zone stays: it keeps the
+/// zone's size, and still follows its pick once unsnapped.
+#[test]
+fn a_snapped_window_keeps_its_zone_size_when_the_bounds_change() {
+    let ask = |w, h| (Some(w), Some(h));
+    let held = explorer_opened().configured((None, None), SCALE1, false, false);
+    let snapped = held.configured(ask(944, 1002), SCALE1, false, true);
+    let rebounded = snapped.configured(ask(944, 1002), Some((1912, 1016)), false, true);
+    assert_eq!(rebounded.size, (944, 1002));
+    assert!(rebounded.at_pick());
+    let unsnapped = rebounded.configured(ask(1904, 1002), SCALE1, false, false);
+    assert_follows_its_pick(unsnapped);
+}
+
 /// A fixed 800x680 window was asked 600x400 inside its 680x465 bounds. Its new 817x700 pick
 /// is cut to the bounds and held there, so larger bounds give it all.
 #[test]
