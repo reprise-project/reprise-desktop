@@ -14,7 +14,9 @@ pub enum Shortcut {
     NewWindow,
     Copy,
     Paste,
+    SelectAll,
     Find,
+    ContextMenu,
     Settings,
     NewTabMenu,
     ZoomIn,
@@ -24,8 +26,8 @@ pub enum Shortcut {
     PageDown,
 }
 
-/// The window's own meaning of `k`, if it has one. Shift+PgUp/PgDn scroll back only outside the
-/// alternate screen, where a full-screen program takes them.
+/// The window's own meaning of `k`, if it has one. Shift+PgUp/PgDn and Shift+F10 are the window's
+/// only outside the alternate screen, where a full-screen program takes them.
 pub fn shortcut(k: &KeyInput, mode: TermMode) -> Option<Shortcut> {
     use Shortcut::*;
     let m = k.mods;
@@ -35,11 +37,14 @@ pub fn shortcut(k: &KeyInput, mode: TermMode) -> Option<Shortcut> {
     Some(match (m.ctrl, m.shift, lower(k.sym)) {
         (false, true, PAGE_UP) if !mode.contains(TermMode::ALT_SCREEN) => PageUp,
         (false, true, PAGE_DOWN) if !mode.contains(TermMode::ALT_SCREEN) => PageDown,
+        (false, true, F10) if !mode.contains(TermMode::ALT_SCREEN) => ContextMenu,
+        (false, false, MENU) => ContextMenu,
         (true, true, 0x74) => NewTab,
         (true, true, 0x77) => CloseTab,
         (true, true, 0x6e) => NewWindow,
         (true, true, 0x63) => Copy,
         (true, true, 0x76) => Paste,
+        (true, true, 0x61) => SelectAll,
         (true, true, 0x66) => Find,
         (true, true, COMMA | LESS) => Settings,
         (true, true, SPACE) => NewTabMenu,
@@ -52,7 +57,7 @@ pub fn shortcut(k: &KeyInput, mode: TermMode) -> Option<Shortcut> {
     })
 }
 
-/// What a press sends; `None` for a key the window keeps (Ctrl+Shift+T, W, C, V, F, N, comma,
+/// What a press sends; `None` for a key the window keeps (Ctrl+Shift+T, W, C, V, A, F, N, comma,
 /// Space) or one with nothing to send (a modifier alone).
 pub fn encode(k: &KeyInput, mode: TermMode) -> Option<Vec<u8>> {
     let text = k.utf8.as_deref().filter(|t| !t.is_empty());
@@ -60,7 +65,7 @@ pub fn encode(k: &KeyInput, mode: TermMode) -> Option<Vec<u8>> {
         return text.map(|t| t.as_bytes().to_vec());
     }
     let m = k.mods;
-    let kept = [0x63, 0x66, 0x6e, 0x74, 0x76, 0x77, COMMA, LESS, SPACE];
+    let kept = [0x61, 0x63, 0x66, 0x6e, 0x74, 0x76, 0x77, COMMA, LESS, SPACE];
     if m.ctrl && m.shift && kept.contains(&lower(k.sym)) {
         return None;
     }
@@ -152,6 +157,8 @@ const KP_SUBTRACT: u32 = 0xffad;
 const KP_0: u32 = 0xffb0;
 const KP_ENTER: u32 = 0xff8d;
 const F1: u32 = 0xffbe;
+const F10: u32 = 0xffc7;
+const MENU: u32 = 0xff67;
 
 fn lower(sym: u32) -> u32 {
     if (0x41..=0x5a).contains(&sym) {
@@ -369,6 +376,7 @@ mod tests {
             (0x57, "W"),
             (0x43, "C"),
             (0x56, "V"),
+            (0x41, "A"),
             (0x46, "F"),
             (0x4e, "N"),
             (LESS, "<"),
@@ -426,6 +434,7 @@ mod tests {
         assert_eq!(cs(0x4e), Some(NewWindow));
         assert_eq!(cs(0x43), Some(Copy));
         assert_eq!(cs(0x56), Some(Paste));
+        assert_eq!(cs(0x41), Some(SelectAll));
         assert_eq!(cs(0x46), Some(Find));
         assert_eq!(cs(LESS), Some(Settings), "Ctrl+Shift+comma types <");
         assert_eq!(cs(COMMA), Some(Settings));
@@ -445,6 +454,29 @@ mod tests {
         assert_eq!(c(0x30), Some(ZoomReset));
         assert_eq!(c(0x74), None, "Ctrl+T goes to the program");
         assert_eq!(shortcut(&plain(0x74, Some("t")), none()), None);
+    }
+
+    #[test]
+    fn shift_f10_and_the_menu_key_open_the_context_menu() {
+        use Shortcut::ContextMenu;
+        let shift = |sym, mode| shortcut(&key(sym, None, false, true, false), mode);
+        assert_eq!(shift(F10, none()), Some(ContextMenu));
+        assert_eq!(shift(F10, TermMode::ALT_SCREEN), None);
+        assert_eq!(
+            encode(&key(F10, None, false, true, false), TermMode::ALT_SCREEN),
+            Some(b"\x1b[21;2~".to_vec()),
+            "a full-screen program gets Shift+F10"
+        );
+        assert_eq!(shortcut(&plain(MENU, None), none()), Some(ContextMenu));
+        assert_eq!(
+            shortcut(&plain(MENU, None), TermMode::ALT_SCREEN),
+            Some(ContextMenu)
+        );
+        assert_eq!(
+            shortcut(&plain(F10, None), none()),
+            None,
+            "F10 goes to the program"
+        );
     }
 
     #[test]

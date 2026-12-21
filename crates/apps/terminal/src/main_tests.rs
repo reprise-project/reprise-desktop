@@ -2726,3 +2726,95 @@ fn a_dark_console_draws_its_scrollbar_in_the_looks_dark_mode() {
         "a light console keeps the look's own bar"
     );
 }
+
+/// A terminal at scale 1 that printed `text` and waits, drawn once.
+fn printed(text: &str, ctx: &mut Ctx) -> Terminal {
+    let script = format!("printf '{text}'; exec cat");
+    let mut t = terminal(&["sh", "-c", &script]);
+    t.follow_scale(MAIN, 1, ctx);
+    until("the text shows", || row_text(&t, 0) == text);
+    t.draw(MAIN, &mut Canvas::new(640, 400), ctx);
+    t
+}
+
+#[test]
+fn ctrl_shift_a_selects_everything_and_shift_f10_opens_the_menu_under_the_cursor() {
+    use reprisekit::access::accesskit::Role;
+    let mut ctx = test_ctx();
+    let mut t = printed("one two", &mut ctx);
+    let r = t.event(MAIN, key(0x41, true, true), &mut ctx);
+    assert_eq!(r.copy_primary.as_deref().map(str::trim), Some("one two"));
+    t.event(MAIN, key(keysym::F10, false, true), &mut ctx);
+    assert_eq!(
+        menu_rows(&mut t, &ctx).first(),
+        Some(&("Copy".to_owned(), true)),
+        "Copy is live over the selection"
+    );
+    let mut tree = Tree::window("Terminal", ctx.size);
+    t.access(MAIN, &mut tree, &ctx);
+    let top = tree
+        .nodes()
+        .filter(|(_, n)| n.role() == Role::MenuItem)
+        .filter_map(|(_, n)| n.bounds())
+        .map(|b| b.y0 as i32)
+        .min();
+    let m = t.metrics(1);
+    let g = chrome::grid_rect(&ctx, false);
+    assert!(
+        top.is_some_and(|y| (g.y + m.cell_h..g.y + 2 * m.cell_h).contains(&y)),
+        "the menu opens under the cursor's row, not at {top:?}"
+    );
+    let r = t.event(MAIN, key(keysym::RETURN, false, false), &mut ctx);
+    assert_eq!(
+        r.copy.as_deref().map(str::trim),
+        Some("one two"),
+        "its first row is lit and Enter copies"
+    );
+    t.event(MAIN, key(keysym::MENU, false, false), &mut ctx);
+    assert!(t.w.chrome.menu.is_some(), "the Menu key opens it too");
+}
+
+#[test]
+fn closing_find_leaves_its_match_selected_for_copy() {
+    let mut ctx = test_ctx();
+    let mut t = printed("col1 col2 col3", &mut ctx);
+    t.last_find.text = "COL2".into();
+    t.event(MAIN, key(0x46, true, true), &mut ctx);
+    t.event(FIND, key(keysym::RETURN, false, false), &mut ctx);
+    assert!(question(&t, MAIN).is_none(), "the query is found");
+    let r = t.event(FIND, key(keysym::ESCAPE, false, false), &mut ctx);
+    assert!(t.children().iter().all(|c| c.id != FIND));
+    assert_eq!(r.copy_primary.as_deref(), Some("col2"));
+    let r = t.event(MAIN, key(0x43, true, true), &mut ctx);
+    assert_eq!(
+        r.copy.as_deref(),
+        Some("col2"),
+        "Ctrl+Shift+C copies the match"
+    );
+}
+
+#[test]
+fn with_the_cursor_hidden_shift_f10_opens_the_menu_on_the_last_row() {
+    use reprisekit::access::accesskit::Role;
+    let mut ctx = test_ctx();
+    let mut t = terminal(&["sh", "-c", "printf 'one\\033[?25l'; exec cat"]);
+    t.follow_scale(MAIN, 1, &mut ctx);
+    until("the text shows", || row_text(&t, 0) == "one");
+    t.draw(MAIN, &mut Canvas::new(640, 400), &ctx);
+    t.event(MAIN, key(keysym::F10, false, true), &mut ctx);
+    let mut tree = Tree::window("Terminal", ctx.size);
+    t.access(MAIN, &mut tree, &ctx);
+    let bottom = tree
+        .nodes()
+        .filter(|(_, n)| n.role() == Role::MenuItem)
+        .filter_map(|(_, n)| n.bounds())
+        .map(|b| b.y1 as i32)
+        .max();
+    let m = t.metrics(1);
+    let g = chrome::grid_rect(&ctx, false);
+    let last = g.y + (t.w.snap.rows as i32 - 1) * m.cell_h;
+    assert!(
+        bottom.is_some_and(|y| y > last - 2 * m.cell_h),
+        "the menu sits by the last row at {last}, not at the top: {bottom:?}"
+    );
+}

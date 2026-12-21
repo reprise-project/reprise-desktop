@@ -392,6 +392,14 @@ impl Tab {
         self.search.borrow().is_some()
     }
 
+    /// Select the current match while it still holds; its text.
+    pub fn select_match(&self) -> Option<String> {
+        let mut term = self.term.lock();
+        let mut search = self.search.borrow_mut();
+        search.as_mut()?.select_current(&mut term).then_some(())?;
+        term.selection_to_string()
+    }
+
     /// Stop highlighting matches.
     pub fn end_find(&self) {
         *self.search.borrow_mut() = None;

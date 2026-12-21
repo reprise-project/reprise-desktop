@@ -1075,7 +1075,9 @@ impl Terminal {
             }
             Shortcut::Copy => self.copy(),
             Shortcut::Paste => self.paste(),
+            Shortcut::SelectAll => self.select_all(),
             Shortcut::Find => self.open_find(),
+            Shortcut::ContextMenu => self.open_grid_menu_by_key(ctx),
             Shortcut::Settings => self.open_options(),
             Shortcut::NewTabMenu => self.open_menu_by_key(ctx),
             Shortcut::ZoomIn => self.zoom(self.px + 1, ctx),
