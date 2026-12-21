@@ -8,6 +8,10 @@ use std::sync::{Arc, Mutex};
 /// ResetGraphics' 32766.
 const DESKTOP_SIDES: std::ops::RangeInclusive<u16> = 200..=8192;
 
+/// The pixels a client monitor may have on a side: Display Control's bounds (MS-RDPEDISP
+/// 2.2.2.2.1), which the acceptor and the compositor also hold each monitor to.
+const MONITOR_SIDES: std::ops::RangeInclusive<i64> = 200..=8192;
+
 /// A shared screen: its place in the session's logical layout and its stream size.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ScreenRect {
@@ -465,6 +469,14 @@ pub fn usable(client: &[Monitor]) -> Result<ClientDesktop, &'static str> {
     if client.iter().any(|m| m.right < m.left || m.bottom < m.top) {
         return Err("a monitor has no size");
     }
+    let length = |min: i32, max: i32| i64::from(max) - i64::from(min) + 1;
+    let fits = |m: &Monitor| {
+        MONITOR_SIDES.contains(&length(m.left, m.right))
+            && MONITOR_SIDES.contains(&length(m.top, m.bottom))
+    };
+    if !client.iter().all(fits) {
+        return Err("a monitor has a side outside 200 to 8192 pixels");
+    }
     let overlap = |a: &Monitor, b: &Monitor| {
         a.left <= b.right && b.left <= a.right && a.top <= b.bottom && b.top <= a.bottom
     };
@@ -719,6 +731,29 @@ mod tests {
             assert_eq!(client_desktop(client), None);
         }
         assert_eq!(client_desktop(&widest), Some((8192, 1152)));
+    }
+
+    #[test]
+    fn a_client_monitor_under_200_in_a_valid_box_is_whole() {
+        let screens = [screen(0, 0, 1920, 1080), screen(1920, 0, 1280, 1024)];
+        let narrow = [
+            monitor(0, 0, 1919, 1079, true),
+            monitor(1920, 0, 2069, 1079, false),
+        ];
+        let short = [
+            monitor(0, 0, 1919, 1079, true),
+            monitor(1920, 0, 3839, 149, false),
+        ];
+        let smallest = [
+            monitor(0, 0, 1919, 1079, true),
+            monitor(1920, 0, 2119, 199, false),
+        ];
+        for client in [&narrow, &short] {
+            let layout = Layout::new(&screens, client);
+            assert_eq!(layout.kind, Kind::Whole, "{client:?} has a side under 200");
+            assert_eq!(client_desktop(client), None);
+        }
+        assert_eq!(client_desktop(&smallest), Some((2120, 1080)));
     }
 
     #[test]
