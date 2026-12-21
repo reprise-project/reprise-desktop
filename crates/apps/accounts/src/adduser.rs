@@ -256,6 +256,12 @@ impl AddUser {
             .set_enabled(CREATE, problem.is_none() && !self.busy);
     }
 
+    /// Create carries the administrator shield unless the user is an `admin`: AccountsService
+    /// asks for an administrator's password.
+    pub fn shield_create(&mut self, admin: bool) {
+        self.form.set_shield(CREATE, !admin);
+    }
+
     pub fn set_busy(&mut self, busy: bool) {
         self.busy = busy;
         self.sync();
@@ -348,7 +354,9 @@ mod tests {
     #[test]
     fn the_dialog_fits_its_text() {
         let over = reprisekit::interfaces::form_overflows(|_, _, _| {
-            vec![("add".into(), AddUser::new(vec![]).form.clone())]
+            let mut d = AddUser::new(vec![]);
+            d.shield_create(false);
+            vec![("add".into(), d.form.clone())]
         });
         assert!(over.is_empty(), "{}", over.join("\n"));
     }
@@ -371,6 +379,17 @@ mod tests {
         c.fill_rect(c.bounds(), theme.colors.button_face);
         form::draw(&mut c, &text, &theme.paint(), &d.form, false, 11);
         reprisekit::raster::write_preview(&c, "accounts-add-preview.png");
+    }
+
+    #[test]
+    fn create_is_shielded_only_for_a_standard_account() {
+        let mut d = AddUser::new(Vec::new());
+        let shield = |d: &AddUser| d.form.item(CREATE).expect("Create").shield;
+        assert!(!shield(&d), "no shield until asked");
+        d.shield_create(false);
+        assert!(shield(&d));
+        d.shield_create(true);
+        assert!(!shield(&d));
     }
 
     #[test]

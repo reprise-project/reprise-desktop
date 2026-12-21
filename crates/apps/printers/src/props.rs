@@ -312,6 +312,14 @@ impl PropsSheet {
         self.sheet.open_tab(i);
     }
 
+    /// Apply wears the administrator shield while `on`: cupsd takes the change only after an
+    /// administrator's password.
+    pub fn shield_apply(&mut self, on: bool) {
+        for page in &mut self.sheet.pages {
+            page.set_shield(propsheet::APPLY, on);
+        }
+    }
+
     /// A new reading of the printer. Each field that has no edit pending
     /// takes the new value; one being edited keeps the edit.
     pub fn refresh(&mut self, p: &Printer, first: bool) {
@@ -608,6 +616,7 @@ mod tests {
     fn every_page_fits_its_text() {
         let over = reprisekit::interfaces::form_overflows(|_, _, _| {
             let mut p = PropsSheet::new(&laser(), None);
+            p.shield_apply(true);
             let reading = p.sheet.pages[DEVICE].clone();
             let mut o = options();
             o.color = Setting {

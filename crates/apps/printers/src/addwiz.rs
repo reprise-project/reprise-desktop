@@ -108,6 +108,9 @@ pub struct AddWizard {
     error: String,
     /// The Name page's error took new text on the page as it is: the next fit rewraps and shows it.
     pub error_moved: bool,
+    /// Adding goes through the administrator password prompt: Finish and Search Again wear the
+    /// shield.
+    shield: bool,
 }
 
 /// Words of a device's make and model that name no model.
@@ -239,6 +242,7 @@ impl AddWizard {
             adding: false,
             error: String::new(),
             error_moved: false,
+            shield: false,
         };
         w.go(Step::Choose, s);
         w
@@ -588,9 +592,19 @@ impl AddWizard {
         }
     }
 
+    /// Finish and Search Again wear the administrator shield while `on`: adding and cupsd's
+    /// search ask for an administrator.
+    pub fn shield_admin(&mut self, on: bool) {
+        self.shield = on;
+        self.sync_next();
+    }
+
     fn sync_next(&mut self) {
         let ok = self.can_next();
         self.page.set_next_enabled(ok);
+        let shield = self.shield && self.page.last;
+        self.page.form.set_shield(wizard::NEXT, shield);
+        self.page.form.set_shield(AGAIN, self.shield);
         self.page
             .set_back_enabled(!matches!(self.step, Step::Choose | Step::Denied) && !self.adding);
         self.page.set_cancel_enabled(!self.adding);
@@ -984,8 +998,10 @@ mod tests {
             w.network_in(Some(vec![network("Lab"), network("Office")]));
             pages.push(("found on the network".into(), w.page.form.clone()));
             let mut w = AddWizard::new(&s, None);
+            w.shield_admin(true);
             w.devices_in(Ok(found()));
             w.network_in(None);
+            pages.push(("found, shielded".into(), w.page.form.clone()));
             w.event(form::Event::Pressed(wizard::NEXT), &s);
             pages.push(("name".into(), w.page.form.clone()));
             w.add_failed(&cups::Error::NeedsHelper.text(), &s);
@@ -1035,6 +1051,23 @@ mod tests {
         w.devices_in(Err(cups::Error::NeedsHelper));
         check("denied", &w);
         assert_eq!(unnamed, Vec::<String>::new());
+    }
+
+    #[test]
+    fn finish_and_search_again_wear_the_shield_when_adding_asks_for_an_administrator() {
+        let s = snap();
+        let shielded = |w: &AddWizard| w.page.form.item(wizard::NEXT).expect("Next").shield;
+        let mut w = AddWizard::new(&s, None);
+        w.devices_in(Ok(found()));
+        assert!(!w.page.form.item(AGAIN).expect("Search Again").shield);
+        w.shield_admin(true);
+        assert!(w.page.form.item(AGAIN).expect("Search Again").shield);
+        assert!(!shielded(&w), "Next on the first page");
+        w.event(form::Event::Pressed(wizard::NEXT), &s);
+        assert_eq!(w.step, Step::Name);
+        assert!(shielded(&w), "Finish");
+        w.shield_admin(false);
+        assert!(!shielded(&w), "Finish without a prompt");
     }
 
     #[test]

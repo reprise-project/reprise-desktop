@@ -99,6 +99,8 @@ pub struct Props {
     fingers: fingerprints::Section,
     /// A change is under way: Apply and OK grey until it lands.
     busy: bool,
+    /// The user is no administrator, so AccountsService asks for an administrator's password.
+    standard: bool,
 }
 
 fn secret(id: &'static str, y: i32) -> Item {
@@ -274,9 +276,16 @@ impl Props {
             remote: None,
             fingers,
             busy: false,
+            standard: false,
         };
         p.sync();
         p
+    }
+
+    /// Apply carries the administrator shield unless the user is an `admin`.
+    pub fn shield_apply(&mut self, admin: bool) {
+        self.standard = !admin;
+        self.sync();
     }
 
     /// The size [`Props::browsed`] wants its preview at: [`PREVIEW_PX`] grown with the text.
@@ -332,11 +341,16 @@ impl Props {
             || self.password_typed()
     }
 
+    /// Apply and OK follow the change and the busy state. Apply is shielded for a Standard
+    /// account on another account's sheet, and on their own while the account type changes: the
+    /// rest of their own sheet needs no administrator.
     fn sync(&mut self) {
         let dirty = self.dirty();
         self.sheet.set_apply_enabled(dirty && !self.busy);
+        let shield = self.standard && (!self.user.you || self.pending_admin() != self.user.admin);
         for page in &mut self.sheet.pages {
             page.set_enabled(propsheet::OK, !self.busy);
+            page.set_shield(propsheet::APPLY, shield);
         }
     }
 
@@ -762,6 +776,7 @@ mod tests {
                 let remote = tallest_remote(&u);
                 let fingers = tallest_fingers(&u);
                 let mut p = Props::new(u, silhouette(), false, TextUnits::ONE);
+                p.shield_apply(false);
                 p.show_remote(remote);
                 p.show_fingers(fingers);
                 let s = p.sheet.clone();
@@ -1080,6 +1095,44 @@ mod tests {
         assert_eq!(
             p.event(propsheet::Event::Apply, no_file),
             Outcome::Refuse(only_admin())
+        );
+    }
+
+    #[test]
+    fn apply_is_shielded_for_a_standard_account_where_an_administrator_must_allow_it() {
+        let shielded = |p: &Props| {
+            (p.sheet.pages.iter())
+                .map(|pg| pg.item(propsheet::APPLY).expect("Apply").shield)
+                .collect::<Vec<_>>()
+        };
+        let mut other = Props::new(user(false, false), silhouette(), false, TextUnits::ONE);
+        assert!(
+            shielded(&other).iter().all(|on| !on),
+            "no shield until asked"
+        );
+        other.shield_apply(false);
+        assert!(
+            shielded(&other).iter().all(|on| *on),
+            "another account's sheet"
+        );
+        other.shield_apply(true);
+        assert!(shielded(&other).iter().all(|on| !on), "an administrator's");
+
+        let mut own = Props::new(user(true, false), silhouette(), false, TextUnits::ONE);
+        own.shield_apply(false);
+        type_into(&mut own, TAB_GENERAL, NAME, " Jr");
+        assert!(own.dirty());
+        assert!(shielded(&own).iter().all(|on| !on), "their own name");
+        let page = &mut own.sheet.pages[TAB_GENERAL];
+        page.set_check(STANDARD, false);
+        page.set_check(ADMIN, true);
+        own.event(
+            propsheet::Event::Page(TAB_GENERAL, form::Event::Changed(ADMIN)),
+            no_file,
+        );
+        assert!(
+            shielded(&own).iter().all(|on| *on),
+            "their own account type"
         );
     }
 

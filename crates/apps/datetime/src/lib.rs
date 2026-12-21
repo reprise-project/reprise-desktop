@@ -176,7 +176,7 @@ impl DateTimeApp {
                 &reprisefs::locale::time_locale(),
                 (now.year, now.month, now.day),
             );
-            let s = Sheet::new(
+            let mut s = Sheet::new(
                 &self.system,
                 &self.zones,
                 now,
@@ -185,6 +185,7 @@ impl DateTimeApp {
                 reprisefs::locale::is_12h(),
                 &regional,
             );
+            s.shield_apply(reprisebus::polkit::is_admin());
             if let Some(waker) = &self.waker {
                 let (zones, at) = s.offsets_wanted();
                 self.offsets = Some(work_out_offsets(zones, at, waker.clone()));
