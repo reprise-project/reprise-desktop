@@ -78,7 +78,8 @@ replace-shown =
         [animated] { $name } is the picture shown. Saving over it keeps only the frame shown.
         [jpeg] { $name } is the picture shown. Saving it again as a JPEG lowers its quality.
         [white] { $name } is the picture shown. Saving over it as a BMP draws its transparency on white.
-       *[other] { $name } is the picture shown. Saving over it keeps 8 bits a channel and drops its color profile and details such as Exif.
+        [other-exif] { $name } is the picture shown. Saving over it keeps 8 bits a channel and drops its color profile, its Exif and details such as text.
+       *[other] { $name } is the picture shown. Saving over it keeps 8 bits a channel and drops its color profile and details such as text.
     }
     Do you want to replace it?
 
@@ -135,7 +136,8 @@ turn-loss =
     { $what ->
         [deep] Its 16 bits a channel would drop to 8.
         [profile] Its color profile would be dropped.
-        [details] Details such as Exif and text would be dropped.
+        [exif] Its Exif would be dropped.
+        [details] Details such as text would be dropped.
        *[animated] Only the frame shown would be kept.
     }
 save-turn-copy = Do you want to save the turned picture under a name you choose?

@@ -23,6 +23,8 @@ pub struct Picture {
     pub rewrite: crate::save::Rewrite,
     /// Whether a turn on screen only may be written over the file.
     pub over: Over,
+    /// What a copy does with the file's Exif.
+    pub exif: crate::save::ExifFate,
     /// The file's bytes when they were read ([`crate::save::fingerprint`]).
     pub fingerprint: u64,
     /// The file holds more than one frame, also when only the first is shown.
@@ -166,6 +168,7 @@ pub(crate) fn picture(bytes: &[u8], budget: Budget) -> Result<Picture, String> {
             dpi: dpi(bytes),
             rewrite: Rewrite::of(bytes),
             over: Over::of(bytes),
+            exif: crate::save::ExifFate::of(bytes),
             fingerprint: fingerprint(bytes),
         });
     }
@@ -178,6 +181,7 @@ pub(crate) fn picture(bytes: &[u8], budget: Budget) -> Result<Picture, String> {
     Ok(Picture {
         rewrite: Rewrite::of(bytes),
         over: Over::of(bytes),
+        exif: crate::save::ExifFate::of(bytes),
         fingerprint: fingerprint(bytes),
         animated_file: animated(bytes),
         frames: vec![(Arc::new(d.canvas), 0)],
