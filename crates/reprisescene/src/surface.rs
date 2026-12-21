@@ -118,7 +118,7 @@ impl<R: Renderer, D> Scene<R, D> {
         let mut found = false;
         let mut missed = false;
         let mut out: Vec<Output> = Vec::new();
-        let covered = self.covered();
+        let covered = self.covered_after(Some(surface));
         for (id, n) in self.live() {
             let Content::Surface(s) = &n.content else {
                 continue;
@@ -194,7 +194,9 @@ impl<R: Renderer, D> Scene<R, D> {
             let Some((pos, visible)) = self.coords(id) else {
                 continue;
             };
-            let extents = Some(tree_box(&s.surface, pos)).filter(|e| visible && !e.is_empty());
+            let extents = visible
+                .then(|| tree_box(&s.surface, pos))
+                .filter(|e| !e.is_empty());
             let overlap = area.zip(extents).and_then(|(a, e)| a.intersection(e));
             if overlap.is_none() && !s.entered.iter().any(|w| w == output) {
                 continue;
