@@ -29,7 +29,7 @@ repriseconfine = { path = "../../repriseconfine" }
 # hayro changes its API with each minor release; the renderer is written against this one.
 hayro = "=0.10.0"
 # Copies a page and what it uses into a print job, as a form drawn in its place: moves with hayro.
-hayro-write = "=0.10.0"
+hayro-write = "=0.11.0"
 # The features url's idna enables, so one unit serves both.
 icu_normalizer = { version = "2", default-features = false, features = ["compiled_data"] }
 libc.workspace = true
