@@ -45,6 +45,8 @@ pub(crate) struct Outgoing {
     source: DragSource,
     /// The mime naming this drag ([`dnd::drag_mark`]).
     mark: Option<String>,
+    /// The mimes the source offers; a request for another gets nothing.
+    offered: Vec<String>,
 }
 
 pub(crate) struct DragIcon {
@@ -167,6 +169,7 @@ impl Host {
         };
         let mark = dnd::drag_mark();
         mimes.extend(mark.as_deref());
+        let offered = mimes.iter().map(|m| m.to_string()).collect();
         let source = manager.create_drag_and_drop_source(&self.qh, mimes, actions);
         let icon = self.drag_icon(&out.image, out.grab);
         source.start_drag(
@@ -188,6 +191,7 @@ impl Host {
             icon,
             source,
             mark,
+            offered,
         });
     }
 
@@ -761,6 +765,9 @@ impl DataSourceHandler for Host {
                 self.copy_text.clone()
             }
         } else if let Some(out) = self.drag_of(source) {
+            if !out.offered.contains(&mime) {
+                return;
+            }
             // Each request is its own transfer: a target may read the key
             // while the drag passes over it and again at the drop.
             if let Some(staged) = out.staged.clone() {
