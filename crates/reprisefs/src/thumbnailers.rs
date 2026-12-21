@@ -5,10 +5,12 @@ use crate::flock::Locked;
 use reprisexdg::under_home;
 use reprisexdg::worker::{WAIT, Worker};
 use std::ffi::OsString;
+use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime};
 
@@ -24,7 +26,7 @@ pub const MEMORY_MAX: u64 = 512 << 20;
 /// The largest PNG a thumbnailer may leave, in bytes and on either side.
 const MAX_PNG_BYTES: u64 = 16 << 20;
 
-/// The most [`Runner::stdout`] reads of a program's output, in bytes.
+/// The most [`Runner::stdout_each`] reads of a program's output for one input, in bytes.
 pub const STDOUT_MAX: u64 = 64 << 10;
 pub const MAX_SIDE: u32 = 4096;
 
@@ -329,7 +331,7 @@ fn system() -> Arc<Thumbnailers> {
     (READS.ask(WAIT, move || SYSTEM.get_or_init(read).clone())).unwrap_or_default()
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RunError {
     /// Every slot stayed taken for the whole deadline: nothing ran, so try again later.
     Busy,
@@ -346,7 +348,9 @@ pub enum RunError {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Jail {
     /// bubblewrap in a systemd user scope capped at [`MEMORY_MAX`]: no network, a new pid
-    /// namespace, `/usr`, `/opt` and the input read-only, only the scratch folder writable.
+    /// namespace, `/usr`, `/opt` and the input read-only, only the scratch folder writable. A
+    /// [`Runner::stdout_each`] batch shares one scope, and each of its inputs gets a bubblewrap
+    /// and a scratch folder of its own.
     Bwrap {
         bwrap: PathBuf,
         systemd_run: PathBuf,
@@ -372,22 +376,45 @@ impl Jail {
         input: &Path,
         scratch: &Path,
     ) -> Option<Vec<OsString>> {
-        let Jail::Bwrap { bwrap, systemd_run } = self else {
-            return Some(argv);
+        let mut out = self.scope(&file_name(argv.first()?));
+        out.extend(self.confine(argv, helpers, input, scratch)?);
+        Some(out)
+    }
+
+    /// The words starting a command in a systemd user scope capped at [`MEMORY_MAX`], described
+    /// by `name`; none when Bare.
+    fn scope(&self, name: &str) -> Vec<OsString> {
+        let Jail::Bwrap { systemd_run, .. } = self else {
+            return Vec::new();
         };
-        let (program, args) = argv.split_first()?;
-        let program = resolve(program.to_str()?, std::env::var_os("PATH").as_deref())?;
         let mut out = vec![os(systemd_run)];
         out.extend(["--user", "--scope", "--quiet", "--collect"].map(os));
         // The user manager logs each scope's start with its description, which defaults to this
         // whole command line.
-        let name = program.file_name()?.to_string_lossy();
         out.extend([
             os("--description"),
             os(format!("Reprise thumbnailer {name}")),
         ]);
         out.extend([os("-p"), os(format!("MemoryMax={MEMORY_MAX}"))]);
-        out.extend([os("-p"), os("MemorySwapMax=0"), os("--"), os(bwrap)]);
+        out.extend([os("-p"), os("MemorySwapMax=0"), os("--")]);
+        out
+    }
+
+    /// The command line running `argv` in bubblewrap, reading only `input` and writing only in
+    /// `scratch`; `argv` itself when Bare.
+    fn confine(
+        &self,
+        argv: Vec<OsString>,
+        helpers: &[PathBuf],
+        input: &Path,
+        scratch: &Path,
+    ) -> Option<Vec<OsString>> {
+        let Jail::Bwrap { bwrap, .. } = self else {
+            return Some(argv);
+        };
+        let (program, args) = argv.split_first()?;
+        let program = resolve(program.to_str()?, std::env::var_os("PATH").as_deref())?;
+        let mut out = vec![os(bwrap)];
         out.extend(
             [
                 "--unshare-all",
@@ -441,6 +468,12 @@ impl Jail {
         out.extend(args.iter().cloned());
         Some(out)
     }
+}
+
+/// `program`'s file name, for a scope's description.
+fn file_name(program: &std::ffi::OsStr) -> String {
+    let name = Path::new(program).file_name().unwrap_or(program);
+    name.to_string_lossy().into_owned()
 }
 
 fn os(s: impl AsRef<std::ffi::OsStr>) -> OsString {
@@ -514,23 +547,118 @@ impl Runner {
         Ok(png)
     }
 
-    /// What `argv`, a program reading only `input`, writes to stdout, run in the jail and a slot
-    /// as a thumbnailer runs. Past [`STDOUT_MAX`] bytes it is killed and Failed.
-    pub fn stdout(&self, argv: Vec<OsString>, input: &Path) -> Result<String, RunError> {
+    /// What `argv` writes to stdout run for each of `inputs` in turn, the input its last
+    /// argument: one slot and one scope for the batch, and for each input a fresh jail of its own
+    /// as [`Runner::run`] gives a thumbnailer, with the deadline and [`STDOUT_MAX`] bytes to
+    /// itself. The answers follow `inputs`, and a run that fails or floods answers for its own
+    /// input alone. A run that hangs answers TimedOut and ends the batch there, so hanging files
+    /// hold a slot for one deadline each batch. Setting `stop` ends the batch with the answers so
+    /// far. The error is for a batch where nothing ran.
+    pub fn stdout_each(
+        &self,
+        argv: Vec<OsString>,
+        inputs: &[&Path],
+        stop: &AtomicBool,
+    ) -> Result<Vec<Result<String, RunError>>, RunError> {
         let _slot = self.slot().ok_or(RunError::Busy)?;
         let scratch = Scratch::new(&self.scratch).map_err(|e| fail("no scratch folder", e))?;
         self.jail_starts(&scratch.0)?;
-        let name = argv.first().map(|p| p.to_string_lossy().into_owned());
-        let name = name.unwrap_or_default();
-        let argv = (self.jail)
-            .wrap(argv, &[], input, &scratch.0)
+        let name = argv.first().map(|p| file_name(p)).unwrap_or_default();
+        let script = (self.batch_script(argv, inputs, &scratch.0))
             .ok_or_else(|| RunError::Failed(format!("{name}: no program to run")))?;
-        let ran = (self.wait_for(&argv, &scratch.0, Stdio::piped(), STDOUT_MAX))
-            .map_err(|e| e.of(&name))?;
-        match ran.status.success() {
-            true => Ok(ran.stdout),
-            false => Err(RunError::Failed(format!("{name}: {}", ran.status))),
+        let file = scratch.0.join("batch.sh");
+        let mut open = std::fs::OpenOptions::new();
+        open.write(true).create_new(true).mode(0o600);
+        (open.open(&file))
+            .and_then(|mut f| std::io::Write::write_all(&mut f, script.as_bytes()))
+            .map_err(|e| fail("no batch script", e))?;
+        let mut cmd = self.jail.scope(&name);
+        cmd.extend([os("sh"), os(&file)]);
+        // A file's own deadline, then timeout's KILL a second later, then the frame's writing.
+        let per_file = self.deadline + Duration::from_secs(2);
+        let mut due = Instant::now() + self.deadline + per_file;
+        let max = inputs.len() as u64 * (STDOUT_MAX + 1 + HEADER_MAX as u64);
+        let mut frames = Frames::default();
+        let ran = self.stream(&cmd, &scratch.0, due, max, stop, |bytes| {
+            let before = frames.answers.len();
+            if !frames.feed(bytes) {
+                frames.broken = true;
+                return None;
+            }
+            if frames.answers.len() > before {
+                due = Instant::now() + per_file;
+            }
+            (frames.answers.len() < inputs.len() && !frames.ran_out).then_some(due)
+        });
+        let mut answers: Vec<_> = (frames.answers.into_iter())
+            .map(|(status, out)| match status {
+                _ if out.len() as u64 > STDOUT_MAX => Err(fail(&name, "it wrote too much")),
+                0 => Ok(String::from_utf8(out).unwrap_or_default()),
+                n if timed_out(n) => Err(RunError::TimedOut),
+                n => Err(fail(&name, format!("exit status {n}"))),
+            })
+            .collect();
+        if answers.len() < inputs.len() && !frames.ran_out && !stop.load(Ordering::Relaxed) {
+            answers.push(Err(match ran {
+                Err(e) => e.of(&name),
+                Ok(()) if frames.broken => fail(&name, "the batch wrote a broken frame"),
+                Ok(()) => fail(&name, "the batch ended early"),
+            }));
         }
+        Ok(answers)
+    }
+
+    /// The host shell script behind [`Runner::stdout_each`]: for each input, a scratch folder
+    /// `scratch/INDEX`, the jailed run under `timeout`, its stdout cut past [`STDOUT_MAX`] bytes,
+    /// then the frame [`Frames`] reads. The frame is written outside the jail, so a run cannot
+    /// forge another input's answer. The script goes in a file, as 16 deep paths would pass the
+    /// kernel's limit on one argument.
+    fn batch_script(
+        &self,
+        argv: Vec<OsString>,
+        inputs: &[&Path],
+        scratch: &Path,
+    ) -> Option<OsString> {
+        // The shell's death signal is TERM (see run_streamed): `timeout` outlives its parent, so
+        // the trap kills the group, and `wait` lets the trap run while a file is read. A jailed
+        // run may have taken its own bits off its scratch folder.
+        let mut script = OsString::from(format!(
+            r#"trap 'kill -s KILL 0' TERM
+one() {{
+	i=$1 d=$2
+	shift 2
+	st=
+	: >out
+	if mkdir -m 700 "$d"; then
+		{{ "$@"; echo $? >status; }} | head -c {cap} >out &
+		wait
+		st=$(cat status)
+	fi
+	printf '%s %s %s\n' "$i" $(( $(wc -c <out) )) "${{st:-126}}"
+	cat out
+	chmod -R u+rwX "$d"
+	rm -rf "$d" status out
+}}"#,
+            cap = STDOUT_MAX + 1
+        ));
+        let secs = os(self.deadline.as_secs_f64().to_string());
+        for (i, input) in inputs.iter().enumerate() {
+            let dir = scratch.join(i.to_string());
+            let run = argv.iter().cloned().chain([os(input)]).collect();
+            let run = self.jail.confine(run, &[], input, &dir)?;
+            script.push(format!("\none {i}"));
+            let timeout = ["timeout", "--foreground", "-k", "1"].map(os);
+            for word in [os(&dir)]
+                .into_iter()
+                .chain(timeout)
+                .chain([secs.clone()])
+                .chain(run)
+            {
+                script.push(" ");
+                script.push(quoted(&word));
+            }
+        }
+        Some(script)
     }
 
     /// [`Runner::jail_runs_true`] in `scratch`, kept for the process unless it timed out.
@@ -568,41 +696,33 @@ impl Runner {
 
     /// Run `argv` in `dir` at idle priority through [`crate::subprocess::run`].
     fn wait(&self, argv: &[OsString], dir: &Path) -> Result<std::process::ExitStatus, Waited> {
-        self.wait_for(argv, dir, Stdio::null(), u64::MAX)
-            .map(|ran| ran.status)
+        let mut cmd = idle(argv, dir, Stdio::null())?;
+        match crate::subprocess::run(&mut cmd, self.deadline) {
+            Ok(ran) => Ok(ran.status),
+            Err(e) => Err(e.into()),
+        }
     }
 
-    /// [`Runner::wait`] with its stdout sent to `stdout`, read up to `max` bytes.
-    fn wait_for(
+    /// Run `argv` in `dir` at idle priority through [`crate::subprocess::run_streamed`].
+    fn stream(
         &self,
         argv: &[OsString],
         dir: &Path,
-        stdout: Stdio,
+        due: Instant,
         max: u64,
-    ) -> Result<crate::subprocess::Ran, Waited> {
-        let (program, args) = argv
-            .split_first()
-            .ok_or_else(|| Waited::Failed("no Exec".into()))?;
-        let mut cmd = Command::new(program);
-        cmd.args(args)
-            .current_dir(dir)
-            .stdin(Stdio::null())
-            .stdout(stdout)
-            .stderr(Stdio::null());
-        // SAFETY: runs between fork and exec; setpriority and ioprio_set are plain system calls,
-        // async-signal-safe, and nothing allocates.
-        unsafe {
-            cmd.pre_exec(|| {
-                libc::setpriority(libc::PRIO_PROCESS, 0, 19);
-                libc::syscall(libc::SYS_ioprio_set, IOPRIO_WHO_PROCESS, 0, IOPRIO_IDLE);
-                Ok(())
-            });
+        stop: &AtomicBool,
+        each: impl FnMut(&[u8]) -> Option<Instant>,
+    ) -> Result<(), Waited> {
+        let mut cmd = idle(argv, dir, Stdio::piped())?;
+        // The host shell gets a fixed PATH and none of Explorer's environment but the two
+        // systemd-run finds the user bus by.
+        cmd.env_clear().env("PATH", "/usr/bin:/bin");
+        for keep in ["XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"] {
+            if let Some(v) = std::env::var_os(keep) {
+                cmd.env(keep, v);
+            }
         }
-        match crate::subprocess::run_capped(&mut cmd, self.deadline, max) {
-            Ok(ran) => Ok(ran),
-            Err(crate::subprocess::Error::Timeout) => Err(Waited::TimedOut),
-            Err(e) => Err(Waited::Failed(e.to_string())),
-        }
+        crate::subprocess::run_streamed(&mut cmd, due, max, stop, each).map_err(Waited::from)
     }
 
     /// One of the [`SLOTS`] lock files, held until the file is dropped; None when all stay taken
@@ -634,6 +754,96 @@ impl Runner {
     }
 }
 
+/// `argv` to run in `dir` at idle priority, its stdout sent to `stdout`.
+fn idle(argv: &[OsString], dir: &Path, stdout: Stdio) -> Result<Command, Waited> {
+    let (program, args) = argv
+        .split_first()
+        .ok_or_else(|| Waited::Failed("no Exec".into()))?;
+    let mut cmd = Command::new(program);
+    cmd.args(args)
+        .current_dir(dir)
+        .stdin(Stdio::null())
+        .stdout(stdout)
+        .stderr(Stdio::null());
+    // SAFETY: runs between fork and exec; setpriority and ioprio_set are plain system calls,
+    // async-signal-safe, and nothing allocates.
+    unsafe {
+        cmd.pre_exec(|| {
+            libc::setpriority(libc::PRIO_PROCESS, 0, 19);
+            libc::syscall(libc::SYS_ioprio_set, IOPRIO_WHO_PROCESS, 0, IOPRIO_IDLE);
+            Ok(())
+        });
+    }
+    Ok(cmd)
+}
+
+/// `word` in single quotes for `sh`, a quote in it closed, escaped and reopened.
+fn quoted(word: &std::ffi::OsStr) -> OsString {
+    use std::os::unix::ffi::OsStringExt;
+    let mut out = vec![b'\''];
+    for &b in word.as_bytes() {
+        match b {
+            b'\'' => out.extend(b"'\\''"),
+            b => out.push(b),
+        }
+    }
+    out.push(b'\'');
+    OsString::from_vec(out)
+}
+
+/// Whether `status` is coreutils `timeout`'s for a run it stopped: 124, or 137 once its `-k`
+/// KILL followed.
+fn timed_out(status: i32) -> bool {
+    matches!(status, 124 | 137)
+}
+/// The longest frame header [`Frames`] waits for.
+const HEADER_MAX: usize = 64;
+
+/// The answers on a [`Runner::stdout_each`] batch's stdout: for each input in turn, a line
+/// `INDEX LENGTH STATUS` from the shell outside the jails, then LENGTH bytes of the run's stdout.
+#[derive(Default)]
+struct Frames {
+    buf: Vec<u8>,
+    /// Each run's exit status and stdout, in order.
+    answers: Vec<(i32, Vec<u8>)>,
+    broken: bool,
+    /// The last answer is a run that ran out of time: the batch ends there.
+    ran_out: bool,
+}
+
+impl Frames {
+    /// Takes the next `bytes`; false once they break the format. Nothing after an answer that ran
+    /// out of time is taken.
+    fn feed(&mut self, bytes: &[u8]) -> bool {
+        self.buf.extend_from_slice(bytes);
+        while !self.ran_out {
+            let Some(end) = self.buf.iter().position(|&b| b == b'\n') else {
+                return self.buf.len() <= HEADER_MAX;
+            };
+            let header = std::str::from_utf8(&self.buf[..end]).ok().and_then(|h| {
+                let mut words = h.split(' ');
+                let index: usize = words.next()?.parse().ok()?;
+                let len: usize = words.next()?.parse().ok()?;
+                let status: i32 = words.next()?.parse().ok()?;
+                let fits = index == self.answers.len() && len as u64 <= STDOUT_MAX + 1;
+                (fits && words.next().is_none()).then_some((len, status))
+            });
+            let Some((len, status)) = header else {
+                return false;
+            };
+            let body = end + 1..end + 1 + len;
+            if self.buf.len() < body.end {
+                return true;
+            }
+            let out = self.buf[body.clone()].to_vec();
+            self.buf.drain(..body.end);
+            self.ran_out = timed_out(status);
+            self.answers.push((status, out));
+        }
+        true
+    }
+}
+
 const POLL: Duration = Duration::from_millis(25);
 const IOPRIO_WHO_PROCESS: libc::c_int = 1;
 /// `IOPRIO_CLASS_IDLE` in the class bits.
@@ -643,6 +853,15 @@ const IOPRIO_IDLE: libc::c_int = 3 << 13;
 enum Waited {
     TimedOut,
     Failed(String),
+}
+
+impl From<crate::subprocess::Error> for Waited {
+    fn from(e: crate::subprocess::Error) -> Waited {
+        match e {
+            crate::subprocess::Error::Timeout => Waited::TimedOut,
+            e => Waited::Failed(e.to_string()),
+        }
+    }
 }
 
 impl Waited {
@@ -663,7 +882,7 @@ struct Scratch(PathBuf);
 
 impl Scratch {
     fn new(parent: &Path) -> std::io::Result<Scratch> {
-        use std::sync::atomic::{AtomicU64, Ordering};
+        use std::sync::atomic::AtomicU64;
         static SEQ: AtomicU64 = AtomicU64::new(0);
         let n = SEQ.fetch_add(1, Ordering::Relaxed);
         let dir = parent.join(format!("reprise-thumbnailer-{}-{n}", std::process::id()));
@@ -674,9 +893,23 @@ impl Scratch {
 
 impl Drop for Scratch {
     fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
+        if std::fs::remove_dir_all(&self.0).is_err() {
+            // A jailed run may have taken its own write or search bit off a folder.
+            open_up(&self.0);
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+}
+
+/// Gives the owner read, write and search on `dir` and every folder below it, links not followed.
+fn open_up(dir: &Path) {
+    let _ = std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700));
+    for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        if entry.file_type().is_ok_and(|t| t.is_dir()) {
+            open_up(&entry.path());
+        }
     }
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

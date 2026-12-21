@@ -45,12 +45,17 @@ impl std::fmt::Display for Error {
 /// `cmd`'s program gets SIGKILL when the thread that spawns it ends, or the process does. A
 /// set-id program drops the signal at exec.
 pub fn die_with_thread(cmd: &mut Command) {
+    die_by(cmd, libc::SIGKILL);
+}
+
+/// [`die_with_thread`] by `signal`.
+fn die_by(cmd: &mut Command, signal: libc::c_int) {
     let parent = std::process::id() as libc::pid_t;
     // SAFETY: prctl and getppid are async-signal-safe, and nothing allocates between fork and
     // exec. A parent gone before prctl leaves the child reparented, which getppid catches.
     unsafe {
         cmd.pre_exec(move || {
-            if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL) != 0 {
+            if libc::prctl(libc::PR_SET_PDEATHSIG, signal) != 0 {
                 return Err(std::io::Error::last_os_error());
             }
             if libc::getppid() != parent {
@@ -122,6 +127,75 @@ pub fn run_capped(cmd: &mut Command, within: Duration, max: u64) -> Result<Ran, 
         true => Err(Error::TooMuch),
         false => Ok(ran),
     }
+}
+
+/// [`run_capped`] for a program that keeps answering on its piped stdout. `each` gets every chunk
+/// as it lands and returns the instant the next must land by (the first by `due`), or None once
+/// it has all it wants. Its group is killed when it ends, when `each` returns None, and when
+/// `stop` is set; those return Ok. Past `max` bytes in all it fails with [`Error::TooMuch`], and
+/// late with [`Error::Timeout`]. stderr is not read. Its death signal is SIGTERM, for a shell to
+/// pass on to what it started.
+pub fn run_streamed(
+    cmd: &mut Command,
+    due: Instant,
+    max: u64,
+    stop: &AtomicBool,
+    mut each: impl FnMut(&[u8]) -> Option<Instant>,
+) -> Result<(), Error> {
+    cmd.process_group(0);
+    die_by(cmd, libc::SIGTERM);
+    let mut child = cmd.spawn().map_err(Error::Spawn)?;
+    let group = child.id() as libc::pid_t;
+    let (tx, rx) = mpsc::channel::<Vec<u8>>();
+    let out = child.stdout.take();
+    std::thread::spawn(move || {
+        let Some(mut out) = out else { return };
+        let mut buf = [0; 8192];
+        loop {
+            match out.read(&mut buf) {
+                Ok(0) => break,
+                Ok(n) if tx.send(buf[..n].to_vec()).is_ok() => {}
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+                _ => break,
+            }
+        }
+    });
+    let mut due = Some(due);
+    let mut read = 0u64;
+    let mut open = true;
+    let failed = loop {
+        let Some(by) = due.filter(|_| !stop.load(Ordering::Relaxed)) else {
+            break None;
+        };
+        let now = Instant::now();
+        if now >= by {
+            break Some(Error::Timeout);
+        }
+        if !open {
+            match ended(group) {
+                Some(false) => std::thread::sleep(POLL),
+                // As in run_capped: while unreaped, the pid still names the group it left.
+                Some(true) => break None,
+                None => return child.wait().map(drop).map_err(Error::Wait),
+            }
+            continue;
+        }
+        match rx.recv_timeout((by - now).min(POLL * 5)) {
+            Ok(bytes) => {
+                read += bytes.len() as u64;
+                if read > max {
+                    break Some(Error::TooMuch);
+                }
+                due = each(&bytes);
+            }
+            Err(mpsc::RecvTimeoutError::Timeout) => {}
+            Err(mpsc::RecvTimeoutError::Disconnected) => open = false,
+        }
+    };
+    kill_group(group);
+    // A program stuck on a dead mount may outlive SIGKILL for a while.
+    std::thread::spawn(move || child.wait());
+    failed.map_or(Ok(()), Err)
 }
 
 /// `pipe` read to its end on a thread, or until it passes `max` bytes, which sets `over` and
@@ -302,5 +376,72 @@ mod tests {
             ran.stdout, "1234",
             "a program that writes just the cap is read"
         );
+    }
+
+    fn streamed(
+        cmd: &mut Command,
+        within: Duration,
+        stop: &AtomicBool,
+        mut each: impl FnMut(&str) -> bool,
+    ) -> Result<(), Error> {
+        let due = Instant::now() + within;
+        run_streamed(cmd, due, 1024, stop, |bytes| {
+            each(std::str::from_utf8(bytes).unwrap()).then_some(due)
+        })
+    }
+
+    #[test]
+    fn a_streamed_run_keeps_one_deadline_while_it_answers_and_ends_once_answered() {
+        let never = AtomicBool::new(false);
+        let started = Instant::now();
+        let script = r"while :; do printf a; sleep 0.2; done";
+        let mut chunks = 0;
+        let ran = streamed(&mut sh(script), Duration::from_secs(1), &never, |_| {
+            chunks += 1;
+            true
+        });
+        assert!(matches!(ran, Err(Error::Timeout)), "{ran:?}");
+        assert!(chunks >= 2, "{chunks} chunks");
+        assert!(started.elapsed() < Duration::from_secs(3));
+        let dir = tempfile::tempdir().unwrap();
+        let script = format!(
+            "sleep 60 & echo $! >{}; printf done; wait",
+            dir.path().join("left").display()
+        );
+        let mut got = String::new();
+        let ran = streamed(&mut sh(&script), Duration::from_secs(30), &never, |s| {
+            got.push_str(s);
+            got != "done"
+        });
+        assert!(ran.is_ok(), "{ran:?}");
+        assert!(gone(dir.path()), "its group is killed once answered");
+        let mut quiet = sh("true");
+        quiet.stdout(std::process::Stdio::null());
+        let started = Instant::now();
+        let ran = streamed(&mut quiet, Duration::from_secs(30), &never, |_| true);
+        assert!(ran.is_ok(), "{ran:?}");
+        assert!(
+            started.elapsed() < Duration::from_secs(5),
+            "no stdout to wait for"
+        );
+    }
+
+    #[test]
+    fn a_streamed_run_past_its_byte_cap_or_told_to_stop_is_killed() {
+        let never = AtomicBool::new(false);
+        let started = Instant::now();
+        let ran = streamed(&mut sh("yes"), Duration::from_secs(30), &never, |_| true);
+        assert!(matches!(ran, Err(Error::TooMuch)), "{ran:?}");
+        let stop = Arc::new(AtomicBool::new(false));
+        let set = stop.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(200));
+            set.store(true, Ordering::Relaxed);
+        });
+        let ran = streamed(&mut sh("sleep 60"), Duration::from_secs(30), &stop, |_| {
+            true
+        });
+        assert!(ran.is_ok(), "{ran:?}");
+        assert!(started.elapsed() < Duration::from_secs(5));
     }
 }

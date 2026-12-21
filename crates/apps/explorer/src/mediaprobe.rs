@@ -1,18 +1,20 @@
 //! A sound or video file's length and a song's tags, for the details panes and a Music folder's
-//! Artist, Album and Length columns. `ffprobe` reads one file at a time: the selection's once it
-//! has rested on it for [`SETTLE`] and a pane shows the answer, then, while Details shows a song
-//! column or the view sorts by one, each file of the listing in turn. Answers outlive the listing,
-//! so going back to a folder reads none of its songs again; F5 reads the shown files anew.
+//! Artist, Album and Length columns. One `ffprobe` batch at a time reads the selection once it has
+//! rested on it for [`SETTLE`] and a pane shows the answer, then, while Details shows a song
+//! column or the view sorts by one, the listing's files in order, up to [`BATCH`] a batch. A new
+//! listing or selection stops a column batch; the files it did not reach go first in the next.
+//! Answers outlive the listing, so going back to a folder reads none of its songs again; F5 reads
+//! the shown files anew.
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use repriseapp::{Ctx, Reply};
 use reprisefs::listing::Item;
-use reprisefs::media::{Media, Probe};
+use reprisefs::media::{BATCH, Media, Probe};
 use reprisekit::controls::shellview::{Entry, Field, Mode};
 use reprisekit::names::{NaturalKey, folded_key};
 
@@ -60,6 +62,8 @@ pub(crate) struct MediaProbes {
     generation: Arc<AtomicU64>,
     /// A probe job is out.
     running: bool,
+    /// Stops the column batch that is out, so a new listing or selection need not wait for it.
+    halt: Option<Arc<AtomicBool>>,
     /// How many reads of a file found the slots busy or ran out of time in this listing: one is
     /// asked once more, two stop asking until the next listing.
     later: HashMap<PathBuf, u8>,
@@ -80,8 +84,8 @@ pub(crate) struct MediaProbes {
     resorts: usize,
 }
 
-/// Reads a file's details: [`reprisefs::media::probe`], or a stand-in under test.
-type ProbeFn = dyn Fn(&Path, bool) -> Probe + Send + Sync;
+/// Reads files' details: [`reprisefs::media::probe`], or a stand-in under test.
+type ProbeFn = dyn Fn(&[(&Path, bool)], &AtomicBool) -> Vec<Probe> + Send + Sync;
 
 impl Default for MediaProbes {
     fn default() -> MediaProbes {
@@ -91,6 +95,7 @@ impl Default for MediaProbes {
             wanted: None,
             generation: Arc::default(),
             running: false,
+            halt: None,
             later: HashMap::new(),
             queue: VecDeque::new(),
             listing: 0,
@@ -100,7 +105,9 @@ impl Default for MediaProbes {
             settle: SETTLE,
             retry: RETRY,
             resort_every: RESORT_EVERY,
-            probe: Arc::new(reprisefs::media::probe),
+            probe: Arc::new(|files: &[(&Path, bool)], stop: &AtomicBool| {
+                reprisefs::media::probe(files, stop)
+            }),
             #[cfg(test)]
             resorts: 0,
         }
@@ -139,9 +146,14 @@ impl MediaProbes {
     }
 
     /// A listing of `items` replaces the last. Past [`KEEP`] answers, every answer for a file
-    /// outside it is dropped at once.
-    pub(crate) fn relisted(&mut self, items: &[Item]) {
+    /// outside it is dropped at once. A listing of another place stops the running batch; one of
+    /// the same place lets it finish, as a folder being written to relists every second and its
+    /// answers are checked against the files' stamps as they land.
+    pub(crate) fn relisted(&mut self, items: &[Item], same_place: bool) {
         self.listing += 1;
+        if !same_place {
+            self.stop_batch();
+        }
         self.later.clear();
         if self.known.len() > KEEP {
             let now: HashSet<&Path> = items.iter().map(|it| it.path.as_path()).collect();
@@ -150,9 +162,22 @@ impl MediaProbes {
         }
     }
 
+    /// Stops the column batch that is out; it lands with the answers it has.
+    fn stop_batch(&self) {
+        if let Some(halt) = &self.halt {
+            halt.store(true, Ordering::Relaxed);
+        }
+    }
+
     /// Marks the answers for `items` stale: they stay shown, and the next listing reads them anew.
     pub(crate) fn stale(&mut self, items: &[Item]) {
         (self.stale).extend(items.iter().map(|it| it.path.clone()));
+    }
+}
+
+impl Drop for MediaProbes {
+    fn drop(&mut self) {
+        self.stop_batch();
     }
 }
 
@@ -176,16 +201,17 @@ impl Explorer {
         if want != self.media.wanted {
             self.media.generation.fetch_add(1, Ordering::Relaxed);
             self.media.wanted = want.clone();
-            if let Some(want) = want
-                && !self.media.running
-            {
-                self.start_probe(want, Some(self.media.settle), ctx);
+            if let Some(want) = want {
+                match self.media.running {
+                    true => self.media.stop_batch(),
+                    false => self.start_probe(vec![want], Some(self.media.settle), ctx),
+                }
             }
         }
         self.read_song_cells(ctx);
     }
 
-    /// Reads, one file at a time, the files a song column lacks while [`Self::songs_wanted`];
+    /// Reads, a batch at a time, the files a song column lacks while [`Self::songs_wanted`];
     /// the column hidden, or the view leaving Details and the song sort, stops it.
     pub(crate) fn read_song_cells(&mut self, ctx: &Ctx) {
         self.queue_song_cells();
@@ -219,22 +245,37 @@ impl Explorer {
         self.media.queue = queue;
     }
 
-    /// Starts the next queued read while nothing runs.
+    /// Starts the next batch while nothing runs: up to [`BATCH`] queued files still listed and
+    /// unread, in the queue's order.
     fn next_column_probe(&mut self, ctx: &Ctx) {
-        while !self.media.running
+        if self.media.running {
+            return;
+        }
+        let mut batch = Vec::new();
+        while batch.len() < BATCH
             && let Some(w) = self.media.queue.pop_front()
         {
-            let current = (self.items.iter()).any(|it| it.path == w.path && stamp(it) == w.stamp);
-            if current && self.media.lacks(&w) {
-                self.start_probe(w, None, ctx);
+            if self.lists(&w) && self.media.lacks(&w) && !batch.contains(&w) {
+                batch.push(w);
             }
+        }
+        if !batch.is_empty() {
+            self.start_probe(batch, None, ctx);
         }
     }
 
-    /// Probes `want` on a listing thread: the selection's after `settle`, skipped when the
-    /// selection moved on meanwhile; a column's (`settle` None) at once.
-    fn start_probe(&mut self, want: Want, settle: Option<Duration>, ctx: &Ctx) {
+    /// Whether the listing holds `w`'s file at the size and date it was asked at.
+    fn lists(&self, w: &Want) -> bool {
+        (self.items.iter()).any(|it| it.path == w.path && stamp(it) == w.stamp)
+    }
+
+    /// Probes `wants` on a listing thread: the selection's after `settle`, skipped when the
+    /// selection moved on meanwhile; a column's batch (`settle` None) at once, until
+    /// [`MediaProbes::stop_batch`].
+    fn start_probe(&mut self, wants: Vec<Want>, settle: Option<Duration>, ctx: &Ctx) {
         self.media.running = true;
+        let halt = Arc::new(AtomicBool::new(false));
+        self.media.halt = settle.is_none().then(|| halt.clone());
         let generation = self.media.generation.clone();
         let asked = generation.load(Ordering::Relaxed);
         let probe = self.media.probe.clone();
@@ -242,54 +283,72 @@ impl Explorer {
             if let Some(settle) = settle {
                 std::thread::sleep(settle);
             }
-            let got = (settle.is_none() || generation.load(Ordering::Relaxed) == asked)
-                .then(|| probe(&want.path, want.audio));
-            Box::new(move |ex: &mut Explorer, ctx: &mut Ctx| ex.media_landed(want, got, ctx))
+            let got =
+                (settle.is_none() || generation.load(Ordering::Relaxed) == asked).then(|| {
+                    let files: Vec<(&Path, bool)> = (wants.iter())
+                        .map(|w| (w.path.as_path(), w.audio))
+                        .collect();
+                    probe(&files, &halt)
+                });
+            Box::new(move |ex: &mut Explorer, ctx: &mut Ctx| ex.media_landed(wants, got, ctx))
         });
     }
 
-    /// `want`'s answer, None when the selection moved on before it was probed. An answer for a
-    /// file since changed or gone is dropped; then the probe the selection wants now starts. A
-    /// busy slot or a timeout asks once more, the selection's after [`RETRY`] and a column's
-    /// after the rest of the queue; a second one gives the file up until the next listing.
-    fn media_landed(&mut self, want: Want, got: Option<Probe>, ctx: &mut Ctx) -> Reply {
+    /// The answers for `wants`, in order and maybe fewer: None when the selection moved on before
+    /// it was probed. The files a column batch did not reach go first in the queue. An answer for a file
+    /// since changed or gone is dropped; then the probe the selection wants now starts. A busy
+    /// slot or a timeout asks once more, the selection's after [`RETRY`] and a column's after the
+    /// rest of the queue; a second one gives the file up until the next listing.
+    fn media_landed(&mut self, wants: Vec<Want>, got: Option<Vec<Probe>>, ctx: &mut Ctx) -> Reply {
         self.media.running = false;
-        let read = match &got {
-            Some(Probe::Read(m)) => Some(Some(m.clone())),
-            Some(Probe::Nothing) => Some(None),
-            Some(Probe::Later) | None => None,
-        };
-        let current = (self.items.iter()).any(|it| it.path == want.path && stamp(it) == want.stamp);
-        let stored = read.filter(|_| current).map(|media| {
-            let shows = media.is_some();
-            self.media.stale.remove(&want.path);
-            (self.media.known).insert(want.path.clone(), (want.stamp, media));
-            shows
-        });
-        let later = matches!(got, Some(Probe::Later));
-        if later {
-            let n = self.media.later.entry(want.path.clone()).or_default();
-            *n += 1;
-            if *n == 1 && current && self.media.wanted.as_ref() != Some(&want) {
-                self.media.queue.push_back(want.clone());
+        let column = self.media.halt.take().is_some();
+        let got = got.unwrap_or_default();
+        if column {
+            for w in wants[got.len().min(wants.len())..].iter().rev() {
+                self.media.queue.push_front(w.clone());
+            }
+        }
+        let mut shown = Vec::new();
+        for (want, probe) in wants.iter().zip(&got) {
+            let current = self.lists(want);
+            let read = match probe {
+                Probe::Read(m) => Some(Some(m.clone())),
+                Probe::Nothing => Some(None),
+                Probe::Later => None,
+            };
+            if let Some(media) = read.filter(|_| current) {
+                if media.is_some() {
+                    shown.push(want.path.clone());
+                }
+                self.media.stale.remove(&want.path);
+                (self.media.known).insert(want.path.clone(), (want.stamp, media));
+            }
+            if *probe == Probe::Later {
+                let n = self.media.later.entry(want.path.clone()).or_default();
+                *n += 1;
+                if *n == 1 && current && self.media.wanted.as_ref() != Some(want) {
+                    self.media.queue.push_back(want.clone());
+                }
             }
         }
         if let Some(next) = self.media.wanted.clone()
             && !self.media.knows(&next)
         {
-            if got.is_none() || next != want {
-                self.start_probe(next, Some(self.media.settle), ctx);
-            } else if later && self.media.lacks(&next) {
-                self.start_probe(next, Some(self.media.retry), ctx);
-            } else {
-                self.media.wanted = None;
+            match wants.iter().zip(&got).find(|(w, _)| **w == next) {
+                None => self.start_probe(vec![next], Some(self.media.settle), ctx),
+                Some((_, Probe::Later)) if self.media.lacks(&next) => {
+                    self.start_probe(vec![next], Some(self.media.retry), ctx);
+                }
+                Some(_) => self.media.wanted = None,
             }
         }
         self.next_column_probe(ctx);
         let mut reply = Reply::none();
-        if stored == Some(true) {
+        let selected = (self.sv.selection.single()).and_then(|i| self.items.get(i));
+        let selected = selected.map(|it| it.path.clone());
+        for path in &shown {
             reply = Reply::redraw();
-            if let Some(i) = self.items.iter().position(|it| it.path == want.path) {
+            if let Some(i) = self.items.iter().position(|it| it.path == *path) {
                 let media = self.media.of(&self.items[i]).cloned();
                 if let Some(e) = self.sv.entries.get_mut(i) {
                     song_cells(e, media.as_ref());
@@ -297,11 +356,10 @@ impl Explorer {
                 let sorted = (self.sv.sort).and_then(|(col, _)| self.sv.fields.get(col));
                 self.media.unsorted |= sorted.is_some_and(|f| SONG_FIELDS.contains(f));
             }
-            let selected = (self.sv.selection.single()).and_then(|i| self.items.get(i));
-            if selected.is_some_and(|it| it.path == want.path) {
-                self.sync_details(ctx);
-                self.build_taskpane(ctx);
-            }
+        }
+        if selected.is_some_and(|p| shown.contains(&p)) {
+            self.sync_details(ctx);
+            self.build_taskpane(ctx);
         }
         let drained = !self.media.running && self.media.queue.is_empty();
         if self.media.unsorted
@@ -394,6 +452,13 @@ mod tests {
         }
     }
 
+    /// A batch stand-in answering each file with `f`.
+    fn each(f: impl Fn(&Path, bool) -> Probe + Send + Sync + 'static) -> Arc<ProbeFn> {
+        Arc::new(move |files: &[(&Path, bool)], _: &AtomicBool| {
+            files.iter().map(|(p, a)| f(p, *a)).collect()
+        })
+    }
+
     /// An Explorer showing the task pane in a folder of `names`, whose probes answer [`song`] at once after a short
     /// settle and are listed in the returned paths.
     fn explorer(names: &[&str]) -> (tempfile::TempDir, Explorer, Ctx, Arc<Mutex<Vec<String>>>) {
@@ -407,7 +472,7 @@ mod tests {
         let probed = Arc::new(Mutex::new(Vec::new()));
         let seen = probed.clone();
         ex.media.settle = Duration::from_millis(100);
-        ex.media.probe = Arc::new(move |path: &Path, _| {
+        ex.media.probe = each(move |path: &Path, _| {
             let name = path.file_name().expect("a name").to_string_lossy();
             seen.lock().unwrap().push(name.into_owned());
             Probe::Read(song())
@@ -468,7 +533,7 @@ mod tests {
         let asked = Arc::new(AtomicU64::new(0));
         let count = asked.clone();
         ex.media.retry = Duration::from_millis(100);
-        ex.media.probe = Arc::new(
+        ex.media.probe = each(
             move |_: &Path, _| match count.fetch_add(1, Ordering::Relaxed) {
                 0..3 => Probe::Later,
                 _ => Probe::Read(song()),
@@ -532,7 +597,7 @@ mod tests {
         crate::tests::wake_until(&mut ex, &mut ctx, |_| crate::place::user_dirs_landed());
         ex.land_specials();
         let seen = probed.clone();
-        ex.media.probe = Arc::new(move |path: &Path, _| {
+        ex.media.probe = each(move |path: &Path, _| {
             let name = path.file_name().expect("a name").to_string_lossy();
             seen.lock().unwrap().push(name.to_string());
             match &*name {
@@ -573,7 +638,7 @@ mod tests {
         let names: Vec<&str> = names.iter().map(String::as_str).collect();
         let (_dir, mut ex, mut ctx, _probed) = music_folder(&names);
         ex.media.resort_every = Duration::from_secs(3600);
-        ex.media.probe = Arc::new(|path: &Path, _| {
+        ex.media.probe = each(|path: &Path, _| {
             let name = path.file_name().expect("a name").to_string_lossy();
             let n: u32 = name[1..3].parse().expect("numbered");
             Probe::Read(track("First Light", 13 - n, 60))
@@ -642,7 +707,7 @@ mod tests {
     fn a_column_read_that_times_out_is_asked_once_more_per_listing() {
         let (_dir, mut ex, mut ctx, probed) = typed_music_folder(&["a.mp3"]);
         let seen = probed.clone();
-        ex.media.probe = Arc::new(move |path: &Path, _| {
+        ex.media.probe = each(move |path: &Path, _| {
             let name = path.file_name().expect("a name").to_string_lossy();
             seen.lock().unwrap().push(name.to_string());
             Probe::Later
@@ -662,6 +727,151 @@ mod tests {
             ex.finish_puts(&mut ctx);
         }
         assert_eq!(times(&probed, "a.mp3"), 3);
+    }
+
+    /// Each batch's names, and whether it was stopped.
+    type Batches = Arc<Mutex<Vec<(Vec<String>, bool)>>>;
+
+    /// A stand-in that records each batch and reads each file as [`song`]; a file named `*hang*`
+    /// answers Later, as one that runs out of time does. With `hold`, the first batch waits until
+    /// it is stopped, then answers nothing, or until `hold` is set, then reads as the rest do.
+    fn batches(ex: &mut Explorer, hold: Option<Arc<AtomicBool>>) -> Batches {
+        let batches = Batches::default();
+        let seen = batches.clone();
+        let first = AtomicBool::new(true);
+        ex.media.probe = Arc::new(move |files: &[(&Path, bool)], stop: &AtomicBool| {
+            let names: Vec<String> = (files.iter())
+                .map(|(p, _)| p.file_name().expect("a name").to_string_lossy().into())
+                .collect();
+            if let Some(hold) = hold
+                .as_ref()
+                .filter(|_| first.swap(false, Ordering::Relaxed))
+            {
+                let started = Instant::now();
+                while !stop.load(Ordering::Relaxed)
+                    && !hold.load(Ordering::Relaxed)
+                    && started.elapsed() < Duration::from_secs(10)
+                {
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                if stop.load(Ordering::Relaxed) {
+                    seen.lock().unwrap().push((names, true));
+                    return Vec::new();
+                }
+            }
+            let got = (names.iter())
+                .map(|n| match n.contains("hang") {
+                    true => Probe::Later,
+                    false => Probe::Read(song()),
+                })
+                .collect();
+            seen.lock().unwrap().push((names, false));
+            got
+        });
+        batches
+    }
+
+    fn numbered(n: usize) -> Vec<String> {
+        (1..=n).map(|n| format!("s{n:02}.mp3")).collect()
+    }
+
+    fn names_of(batches: &Batches) -> Vec<Vec<String>> {
+        batches
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|(n, _)| n.clone())
+            .collect()
+    }
+
+    #[test]
+    fn a_music_folder_is_read_in_batches_of_at_most_the_cap_in_its_order() {
+        let names = numbered(BATCH + 8);
+        let names: Vec<&str> = names.iter().map(String::as_str).collect();
+        let (_dir, mut ex, mut ctx, _probed) = music_folder(&names);
+        let batches = batches(&mut ex, None);
+        ex.run(Command::Mode(Mode::Details), &mut ctx);
+        ex.finish_puts(&mut ctx);
+        assert_eq!(names_of(&batches), [&names[..BATCH], &names[BATCH..]]);
+        assert!(cells(&ex).iter().all(|c| c.3 == "0:03"), "every song read");
+    }
+
+    #[test]
+    fn a_song_that_runs_out_of_time_is_asked_once_more_after_the_rest() {
+        let names = ["a.mp3", "b.mp3", "c_hang.mp3", "d.mp3", "e.mp3"];
+        let (_dir, mut ex, mut ctx, _probed) = music_folder(&names);
+        let batches = batches(&mut ex, None);
+        ex.run(Command::Mode(Mode::Details), &mut ctx);
+        ex.finish_puts(&mut ctx);
+        assert_eq!(names_of(&batches), [&names[..], &["c_hang.mp3"]]);
+        let lengths: Vec<&str> = cells(&ex).iter().map(|c| c.3).collect();
+        assert_eq!(lengths, ["0:03", "0:03", "", "0:03", "0:03"]);
+    }
+
+    #[test]
+    fn leaving_a_folder_stops_its_running_batch_and_drops_the_rest() {
+        let names = numbered(BATCH + 8);
+        let names: Vec<&str> = names.iter().map(String::as_str).collect();
+        let (dir, mut ex, mut ctx, _probed) = music_folder(&names);
+        let batches = batches(&mut ex, Some(Arc::default()));
+        ex.run(Command::Mode(Mode::Details), &mut ctx);
+        let live = dir.path().join("Live");
+        std::fs::create_dir(&live).expect("mkdir");
+        crate::tests::navigate(&mut ex, &live.to_string_lossy(), &mut ctx);
+        crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.reading.is_none());
+        ex.finish_puts(&mut ctx);
+        assert_eq!(
+            *batches.lock().unwrap(),
+            [(names[..BATCH].iter().map(|n| n.to_string()).collect(), true)]
+        );
+    }
+
+    #[test]
+    fn a_relisting_of_the_same_folder_lets_its_running_batch_finish() {
+        let names = numbered(BATCH + 8);
+        let names: Vec<&str> = names.iter().map(String::as_str).collect();
+        let (dir, mut ex, mut ctx, _probed) = music_folder(&names);
+        ex.globs = Arc::new(reprisefs::apps::MimeDb::parse(["50:audio/mpeg:*.mp3\n"]));
+        let release = Arc::new(AtomicBool::new(false));
+        let batches = batches(&mut ex, Some(release.clone()));
+        ex.run(Command::Mode(Mode::Details), &mut ctx);
+        std::fs::write(dir.path().join("new.txt"), "x").expect("write");
+        ex.refresh(&mut ctx);
+        crate::tests::wake_until(&mut ex, &mut ctx, |ex| {
+            ex.reading.is_none() && ex.items.iter().any(|it| it.name == "new.txt")
+        });
+        release.store(true, Ordering::Relaxed);
+        ex.finish_puts(&mut ctx);
+        let batches = batches.lock().unwrap();
+        assert_eq!(
+            batches[0],
+            (
+                names[..BATCH].iter().map(|n| n.to_string()).collect(),
+                false
+            )
+        );
+        assert_eq!(batches.len(), 2, "{batches:?}");
+        let songs = cells(&ex).into_iter().filter(|c| c.0.ends_with(".mp3"));
+        assert!(songs.map(|c| c.3).all(|l| l == "0:03"), "every song read");
+    }
+
+    #[test]
+    fn selecting_a_song_stops_the_running_batch_and_reads_the_song_first() {
+        let names = numbered(BATCH + 8);
+        let names: Vec<&str> = names.iter().map(String::as_str).collect();
+        let (_dir, mut ex, mut ctx, _probed) = music_folder(&names);
+        let batches = batches(&mut ex, Some(Arc::default()));
+        ex.run(Command::Mode(Mode::Details), &mut ctx);
+        select(&mut ex, &mut ctx, "s20.mp3");
+        ex.finish_puts(&mut ctx);
+        let batches = batches.lock().unwrap();
+        assert_eq!(
+            batches[0],
+            (names[..BATCH].iter().map(|n| n.to_string()).collect(), true)
+        );
+        assert_eq!(batches[1], (vec!["s20.mp3".to_string()], false));
+        assert_eq!(batches[2].0, names[..BATCH], "the stopped batch again");
+        assert!(cells(&ex).iter().all(|c| c.3 == "0:03"), "every song read");
     }
 
     fn cells(ex: &Explorer) -> Vec<(&str, &str, &str, &str)> {
@@ -725,7 +935,7 @@ mod tests {
     #[test]
     fn artist_and_album_sort_their_numbers_by_value_as_names_do() {
         let (_dir, mut ex, mut ctx, _probed) = music_folder(&["a.mp3", "b.mp3", "c.mp3"]);
-        ex.media.probe = Arc::new(|path: &Path, _| {
+        ex.media.probe = each(|path: &Path, _| {
             let name = path.file_name().expect("a name").to_string_lossy();
             let (artist, album) = match &*name {
                 "a.mp3" => ("Band 10", "Album 10"),
@@ -755,7 +965,7 @@ mod tests {
     #[test]
     fn an_album_tagged_in_other_cases_and_accents_keeps_its_track_order() {
         let (_dir, mut ex, mut ctx, _probed) = music_folder(&["a.mp3", "b.mp3", "c.mp3"]);
-        ex.media.probe = Arc::new(|path: &Path, _| {
+        ex.media.probe = each(|path: &Path, _| {
             let name = path.file_name().expect("a name").to_string_lossy();
             Probe::Read(match &*name {
                 "a.mp3" => track("abbey road", 1, 60),
@@ -868,7 +1078,7 @@ mod tests {
             audio: true,
             stamp: (it.size + 1, it.modified),
         };
-        let _ = ex.media_landed(stale, Some(Probe::Read(song())), &mut ctx);
+        let _ = ex.media_landed(vec![stale], Some(vec![Probe::Read(song())]), &mut ctx);
         assert_eq!(details_of(&ex, "a.mp3"), None);
     }
 }
