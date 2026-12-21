@@ -90,10 +90,28 @@ pub fn may_change(c: &Client) -> Result<()> {
     c.admin(peer_admin(c), Vec::new)
 }
 
-/// Whether changes go through a password prompt for this account: cupsd refuses its own admin
-/// requests (it lets its SystemGroup through) and cups-pk-helper or pkexec is there to ask.
-pub fn prompts(c: &Client) -> bool {
-    matches!(peer_admin(c), Err(Error::Denied)) && (c.helper.installed() || c.pkexec)
+/// Which changes go through a password prompt for this account.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Prompts {
+    /// Adding, deleting, pausing, resuming and renaming a printer and a Properties sheet's changes.
+    pub any: bool,
+    /// The server's default printer: pkexec does not set it, so the account sets its own instead.
+    pub set_default: bool,
+    /// Cancelling every document: pkexec cancels each one, cups-pk-helper asks only for other
+    /// people's.
+    pub cancel_all: bool,
+}
+
+/// [`Prompts`] for this account: cupsd refuses its own admin requests (it lets its SystemGroup
+/// through) and cups-pk-helper or pkexec is there to ask.
+pub fn prompts(c: &Client) -> Prompts {
+    let refused = matches!(peer_admin(c), Err(Error::Denied));
+    let helper = c.helper.installed();
+    Prompts {
+        any: refused && (helper || c.pkexec),
+        set_default: refused && helper,
+        cancel_all: refused && !helper && c.pkexec,
+    }
 }
 
 /// cupsd's answer to an admin request over the peer credentials. It takes cupsd's admin limit on

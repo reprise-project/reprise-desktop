@@ -638,6 +638,7 @@ fn page_dialogs(mut c: Canvas, theme: &Theme, text: &TextRenderer, mono: &TextRe
         min_text_h: None,
         min_w: 0,
         max_w: 0,
+        shield: [false; 3],
     };
     let (mw, mh) = msgbox::client(&notice, text, px, theme.text);
     let mut msg_c = Canvas::new(mw as u32, mh as u32);

@@ -325,18 +325,38 @@ fn the_rights_check_lists_no_devices_on_admin_and_needs_the_helper_only_without_
 fn changes_prompt_only_when_cupsd_refuses_the_account_and_a_helper_or_pkexec_is_there() {
     let refusing = FakeCupsd::start(|_| refused(0x0403));
     let mut c = refusing.client();
-    assert!(!prompts(&c), "without a helper nothing prompts");
+    assert_eq!(
+        prompts(&c),
+        Prompts::default(),
+        "without a helper nothing prompts"
+    );
     c.pkexec = true;
-    assert!(prompts(&c));
-    c.pkexec = false;
+    let pkexec = Prompts {
+        any: true,
+        set_default: false,
+        cancel_all: true,
+    };
+    assert_eq!(prompts(&c), pkexec, "the account sets its own default");
     c.helper = Arc::new(pkhelper::fake::Fake::installed());
-    assert!(prompts(&c));
+    let helper = Prompts {
+        any: true,
+        set_default: true,
+        cancel_all: false,
+    };
+    assert_eq!(
+        prompts(&c),
+        helper,
+        "cancelling asks only for other people's"
+    );
+    c.pkexec = false;
+    assert_eq!(prompts(&c), helper);
     let system_group = FakeCupsd::start(|_| ok());
     let mut c = system_group.client();
     c.helper = Arc::new(pkhelper::fake::Fake::installed());
     c.pkexec = true;
-    assert!(
-        !prompts(&c),
+    assert_eq!(
+        prompts(&c),
+        Prompts::default(),
         "cupsd lets the account change printers itself"
     );
 }

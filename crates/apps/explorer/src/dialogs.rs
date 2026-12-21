@@ -1032,6 +1032,7 @@ impl Explorer {
                 min_text_h: None,
                 min_w: repriseapp::caption_fit(title),
                 max_w: repriseapp::dialog_max_w(),
+                shield: [false; 3],
             }),
             Dialog::Question {
                 title,
@@ -1047,6 +1048,7 @@ impl Explorer {
                 min_text_h: None,
                 min_w: repriseapp::caption_fit(title),
                 max_w: repriseapp::dialog_max_w(),
+                shield: [false; 3],
             }),
             Dialog::Confirm(_)
             | Dialog::ChooseProgram(_)

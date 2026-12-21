@@ -62,6 +62,8 @@ mod gallery_remote_password;
 mod gallery_rename;
 #[path = "gallery_ribbon/mod.rs"]
 mod gallery_ribbon;
+#[path = "gallery_shield/mod.rs"]
+mod gallery_shield;
 #[path = "gallery_welcome/mod.rs"]
 mod gallery_welcome;
 #[path = "gallery_widgets/mod.rs"]
@@ -506,6 +508,10 @@ fn write_scale(n: i32) {
     write_preview(
         || gallery_notes::render(n.max(1)),
         &format!("reprisekit-gallery-notes@{}.png", n.max(1)),
+    );
+    write_preview(
+        || gallery_shield::render(n.max(1)),
+        &format!("reprisekit-gallery-shield@{}.png", n.max(1)),
     );
     write_preview(
         || gallery_fonts::render(n.max(1)),
@@ -1002,6 +1008,10 @@ fn write_pages(with_blue: bool, names: &[Option<&str>]) {
     write_preview(
         || gallery_notes::render(1),
         "reprisekit-gallery-notes@1.png",
+    );
+    write_preview(
+        || gallery_shield::render(1),
+        "reprisekit-gallery-shield@1.png",
     );
     write_preview(
         || gallery_fonts::render(1),

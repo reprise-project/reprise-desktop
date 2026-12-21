@@ -835,6 +835,7 @@ impl Terminal {
             min_text_h: None,
             min_w: 0,
             max_w: repriseapp::dialog_max_w(),
+            shield: [false; 3],
         };
         (self.w.asks).ask(
             MsgBox::new(tr!("title"), fields).sounding(repriseapp::sound::Event::Warning),
@@ -852,6 +853,7 @@ impl Terminal {
             min_text_h: None,
             min_w: 0,
             max_w: repriseapp::dialog_max_w(),
+            shield: [false; 3],
         };
         let shown = MsgBox::new(title, fields).sounding(repriseapp::sound::Event::Error);
         (self.w.asks).ask(shown, Asking::StartFailed);

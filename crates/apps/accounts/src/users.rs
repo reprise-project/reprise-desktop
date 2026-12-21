@@ -79,6 +79,8 @@ pub struct Users {
     status: Option<String>,
     /// Laid out as a settings page with a side pane ([`Users::restyle`]).
     pane: bool,
+    /// Add and Remove wear the administrator shield ([`Users::shield_tasks`]).
+    shield: bool,
     /// The nav row across the top, while [`Users::row_height`] is not 0.
     pub nav: Nav,
     /// The nav row's height on the surface; 0 while it is off.
@@ -195,6 +197,7 @@ impl Users {
             busy: false,
             status: None,
             pane: false,
+            shield: false,
             nav: Nav::default(),
             top: 0,
             short: 0,
@@ -247,6 +250,7 @@ impl Users {
         }
         self.pane = pane;
         self.form = if pane { pane_form() } else { window_form() };
+        self.shield_tasks(self.shield);
         (self.short, self.narrow) = (0, 0);
         self.set_row(self.top);
         self.write();
@@ -263,6 +267,14 @@ impl Users {
         let intro = tr!("accounts-intro");
         self.form
             .set_text("intro", self.status.as_deref().unwrap_or(&intro));
+    }
+
+    /// Add and Remove wear the administrator shield while `on`: for a Standard account, adding
+    /// and removing an account ask for an administrator.
+    pub fn shield_tasks(&mut self, on: bool) {
+        self.shield = on;
+        self.form.set_shield(ADD, on);
+        self.form.set_shield(REMOVE, on);
     }
 
     /// The client at 100%, under the nav row.
@@ -665,19 +677,22 @@ pub(crate) mod tests {
         ]
     }
 
-    /// The window fits its text under every interface and text size.
+    /// The window fits its text, Add and Remove shielded, under every interface and text size.
     #[test]
     fn the_window_fits_its_text() {
         let over = reprisekit::interfaces::form_overflows(|_, _, _| {
+            let mut window = Users::new();
+            window.shield_tasks(true);
             let mut page = Users::new();
             page.restyle(true);
+            page.shield_tasks(true);
             let mut handing = Users::new();
             handing.set_status(Some(tr!("accounts-handing")));
             let mut page_handing = Users::new();
             page_handing.restyle(true);
             page_handing.set_status(Some(tr!("accounts-handing")));
             vec![
-                ("users".into(), Users::new().form),
+                ("users".into(), window.form),
                 ("page".into(), page.form),
                 ("handing".into(), handing.form),
                 ("page handing".into(), page_handing.form),
@@ -832,6 +847,23 @@ pub(crate) mod tests {
             control,
             form::Control::Button { enabled: true, .. }
         ));
+    }
+
+    #[test]
+    fn add_and_remove_wear_the_shield_in_the_window_and_on_the_settings_page() {
+        let shielded = |u: &Users, id| u.form.item(id).unwrap().shield;
+        let mut u = Users::new();
+        u.shield_tasks(true);
+        assert!(shielded(&u, ADD) && shielded(&u, REMOVE) && !shielded(&u, PROPS));
+        u.restyle(true);
+        assert!(shielded(&u, ADD) && shielded(&u, REMOVE) && !shielded(&u, PROPS));
+        u.shield_tasks(false);
+        assert!(!shielded(&u, ADD) && !shielded(&u, REMOVE));
+        u.shield_tasks(true);
+        u.restyle(false);
+        assert!(shielded(&u, REMOVE), "kept through a restyle");
+        u.restyle(true);
+        assert!(shielded(&u, ADD), "kept through a restyle");
     }
 
     /// Glass's settings page, light and dark at scale 1 and 2: the nav row over the glass, the

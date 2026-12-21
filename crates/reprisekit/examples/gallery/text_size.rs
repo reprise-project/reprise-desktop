@@ -33,6 +33,7 @@ pub fn render_text_size(pct: u32) -> Canvas {
         min_text_h: None,
         min_w: 0,
         max_w: 0,
+        shield: [false; 3],
     };
     let page = || {
         form::Form::new(vec![

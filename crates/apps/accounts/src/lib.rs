@@ -382,6 +382,7 @@ impl AccountsApp {
                         min_text_h: None,
                         min_w: 0,
                         max_w: repriseapp::dialog_max_w(),
+                        shield: [false; 3],
                     },
                 );
                 self.asking.ask_over(PROPS, b, Ask::ClearFingers);
@@ -874,6 +875,7 @@ impl AccountsApp {
                     min_text_h: None,
                     min_w: 0,
                     max_w: repriseapp::dialog_max_w(),
+                    shield: [!self.admin, false, false],
                 },
             );
             return self.asking.ask(b, Ask::LogOff(uid));
@@ -896,6 +898,7 @@ impl AccountsApp {
                 min_text_h: None,
                 min_w: 0,
                 max_w: repriseapp::dialog_max_w(),
+                shield: [!self.admin, !self.admin, false],
             },
         );
         self.asking.ask(b, Ask::Remove(uid));
@@ -1593,6 +1596,7 @@ pub fn main(args: Vec<std::ffi::OsString>) {
     reprisebus::journal::init_logger(reprisebus::journal::PROGRAM_FILTER);
     let mut app = AccountsApp::new();
     app.admin = reprisebus::polkit::is_admin();
+    app.users.shield_tasks(!app.admin);
     app.open_yours = args.iter().any(|a| a == "--remote-password");
     app.sheet_only = app.open_yours;
     repriseapp::run(Box::new(app)).unwrap_or_else(|e| e.exit());
@@ -2222,6 +2226,24 @@ mod tests {
             intro(&app),
             "Pick an account to change, or add one for someone new."
         );
+    }
+
+    #[test]
+    fn removing_an_account_shields_its_buttons_only_for_a_standard_account() {
+        for admin in [false, true] {
+            let mut al = user(1001, "al", false, false);
+            (al.logged_on, al.online) = (true, true);
+            let bo = user(1002, "bo", false, false);
+            let rows = vec![user(1000, "jo", true, true), al, bo];
+            let mut app = stub_accounts(rows, Default::default());
+            app.admin = admin;
+            let shield = |app: &AccountsApp| app.asking.up().map(|(b, _)| b.fields.shield);
+            app.ask_remove(1001, &mut test_ctx());
+            assert_eq!(shield(&app), Some([!admin, false, false]), "Log Off");
+            app.asking.close();
+            app.ask_remove(1002, &mut test_ctx());
+            assert_eq!(shield(&app), Some([!admin, !admin, false]), "Delete, Keep");
+        }
     }
 
     #[test]

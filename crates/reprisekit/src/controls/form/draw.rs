@@ -1,5 +1,5 @@
 use crate::classic::widgets::{
-    Axis, CheckState, LINE_H, draw_focus_ring, draw_label, edit_first_visible,
+    Axis, CheckState, LINE_H, SHIELD_LEAD, draw_focus_ring, draw_label, edit_first_visible,
 };
 use crate::controls::arrange;
 use crate::controls::calendar;
@@ -460,6 +460,10 @@ pub fn draw_only(
                 enabled,
                 task,
             } => {
+                let r = match it.shield {
+                    true => shield_before(c, r, *enabled, s),
+                    false => r,
+                };
                 let r = at_ink(r);
                 let text = text.lang_of(label);
                 let shown = text.ellipsize(label, r.width, false, px).text;
@@ -762,4 +766,14 @@ fn draw_open_popups(
         }
     }
     form.draw_completion(c, text, p, px);
+}
+
+/// Draws the administrator shield at the left of `r`, centred on its height, grey unless
+/// `enabled`; the rect the link's text takes after it.
+fn shield_before(c: &mut Canvas, r: Rect, enabled: bool, s: i32) -> Rect {
+    use crate::art::shield;
+    let y = r.y + (r.height - shield::H * s) / 2;
+    c.blit_over(r.x, y, &shield::draw(enabled, s));
+    let lead = SHIELD_LEAD * s;
+    Rect::new(r.x + lead, r.y, (r.width - lead).max(0), r.height)
 }

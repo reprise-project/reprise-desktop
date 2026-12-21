@@ -418,6 +418,7 @@ impl NoticeBox {
             min_text_h: None,
             min_w: 0,
             max_w: crate::dialog_max_w(),
+            shield: [false; 3],
         };
         let b = MsgBox::new(title, fields).sounding(sound);
         match over {
@@ -531,6 +532,7 @@ mod tests {
                 min_text_h: None,
                 min_w: 0,
                 max_w: 0,
+                shield: [false; 3],
             },
         )
     }
@@ -620,6 +622,7 @@ mod tests {
                 min_text_h: None,
                 min_w: 0,
                 max_w: 0,
+                shield: [false; 3],
             },
         );
         let draw = |b: &MsgBox, w: u32| {
@@ -677,6 +680,7 @@ mod tests {
             min_text_h: None,
             min_w: 0,
             max_w: 0,
+            shield: [false; 3],
         }
     }
 

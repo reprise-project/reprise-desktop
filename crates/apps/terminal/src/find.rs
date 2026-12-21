@@ -260,6 +260,7 @@ impl Terminal {
                 min_text_h: None,
                 min_w: 0,
                 max_w: repriseapp::dialog_max_w(),
+                shield: [false; 3],
             };
             (self.w.asks).ask(MsgBox::new(tr!("title"), fields), Asking::NotFound);
         }

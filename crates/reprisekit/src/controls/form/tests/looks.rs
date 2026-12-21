@@ -577,3 +577,50 @@ fn a_running_glass_form_bar_glints() {
         &[("glass mid-run".to_string(), crate::pins::fnv(&running))],
     );
 }
+
+#[test]
+fn a_shielded_task_link_draws_the_shield_before_its_text_in_every_look() {
+    use crate::classic::widgets::SHIELD_LEAD;
+    crate::pins::fonts();
+    let mut got = Vec::new();
+    for (name, base) in crate::interfaces::every_look() {
+        for s in [1, 2] {
+            let theme = base.scaled(s);
+            let text = TextRenderer::load(&theme.fonts);
+            let p = theme.paint();
+            let shot = |shield: bool, enabled: bool| {
+                let link = Item::task_at("add", 10, 10, 160, "Add an account");
+                let mut form = Form::new(vec![if shield { link.shielded() } else { link }]);
+                form.set_enabled("add", enabled);
+                let mut c = Canvas::new((200 * s) as u32, (40 * s) as u32);
+                c.fill_rect(c.bounds(), theme.colors.button_face);
+                draw(&mut c, &text, &p, &form, false, theme.fonts.size_px);
+                c
+            };
+            for enabled in [true, false] {
+                let (plain, shielded) = (shot(false, enabled), shot(true, enabled));
+                let lead = SHIELD_LEAD * s;
+                for y in 0..40 * s {
+                    for x in 0..(150 - SHIELD_LEAD) * s {
+                        assert_eq!(
+                            shielded.get(10 * s + lead + x, y),
+                            plain.get(10 * s + x, y),
+                            "{name} {s} enabled={enabled}: the text moves one lead on at ({x}, {y})"
+                        );
+                    }
+                }
+                let ground = theme.colors.button_face.argb();
+                let shield = Rect::new(10 * s, 0, crate::art::shield::W * s, 40 * s);
+                let inked = (shield.x..shield.right())
+                    .flat_map(|x| (0..shield.height).map(move |y| (x, y)))
+                    .any(|(x, y)| shielded.get(x, y) != ground);
+                assert!(inked, "{name} {s} enabled={enabled}: the shield is drawn");
+                got.push((
+                    format!("{name} {s} enabled={enabled}"),
+                    crate::pins::fnv(&shielded),
+                ));
+            }
+        }
+    }
+    crate::pins::check("form/shield_task", &got);
+}

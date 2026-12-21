@@ -982,6 +982,7 @@ fn pane_sections() -> Vec<Section> {
         icon: None,
         text: text.into(),
         enabled,
+        shield: false,
     };
     vec![
         Section::links(
