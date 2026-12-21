@@ -65,7 +65,7 @@ The built-in lock screen locks to the session user and verifies passwords via `r
 
 Local password throttling relies on PAM (`pam_unix` 2 s delay, plus `pam_faillock` on distros like Arch; Ubuntu's `.deb` only refuses an account `common-auth` locked, see [install](install.md#install-on-ubuntu-2604)). Remote viewers throttle separately ([Lock mode](#lock-mode)). The lock power menu offers Restart and Turn Off only under `reprise-login` when no other user session is active and `autologin_user` is unset.
 
-With `[power] locker` set, Reprise keeps the session locked if the external locker crashes or gives up its lock before the screen is locked. While locked, AT-SPI exposes only the lock screen with bulleted passwords and rejects reader actions. If PAM breaks, switch VT and run `loginctl unlock-session`.
+If an external locker (one `[power] locker` starts, or any other `ext-session-lock-v1` client) crashes or gives up its lock before the screen is locked, Reprise keeps the session locked and shows its own lock screen. While locked, AT-SPI exposes only the lock screen with bulleted passwords and rejects reader actions. If PAM breaks, switch VT and run `loginctl unlock-session`.
 
 ## Login manager
 

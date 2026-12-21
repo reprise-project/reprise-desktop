@@ -38,7 +38,7 @@ use smithay::{
             protocol::{wl_output::WlOutput, wl_surface::WlSurface},
         },
     },
-    utils::{Logical, Point},
+    utils::{Logical, Point, SERIAL_COUNTER},
     wayland::{
         compositor::add_destruction_hook,
         session_lock::{LockSurface, SessionLockHandler, SessionLockManagerState, SessionLocker},
@@ -548,6 +548,14 @@ fn screen_back(state: &mut State, why: &str) {
         release(state, c, false);
     }
     state.enter_keyboard(None);
+    // A button still down is let go here, while no window can hear it: its own release may come
+    // after an unlock, over a window that never saw the press.
+    state.release_all_buttons(InputTime::now());
+    // A held button's click grab would keep the pointer on the surface the locker left behind.
+    // Ending it puts the pointer back on that surface, so the focus is cleared after.
+    if let Some(p) = state.seat.get_pointer() {
+        p.unset_grab(state, SERIAL_COUNTER.next_serial(), InputTime::now());
+    }
     let p = state.pointer_location();
     state.pointer_motion(None, p, InputTime::now());
     state.set_cursor("default");
@@ -610,6 +618,7 @@ pub fn motion(state: &mut State, pos: Point<f64, Logical>, time: InputTime) -> b
 #[cfg(test)]
 mod tests {
     use super::*;
+    use wayland_protocols::ext::session_lock::v1::client::ext_session_lock_v1::ExtSessionLockV1 as ClientSideLock;
 
     #[test]
     fn locked_waits_for_a_frame_queued_after_the_cover() {
@@ -673,14 +682,165 @@ mod tests {
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
         let mut c = h.connect();
-        let (lock, _surface) = h.map_lock_surface(&mut c);
+        let (lock, surface) = h.map_lock_surface(&mut c);
         assert!(!confirmed(&mut h.state), "the lock waits for its covers");
+        assert!(
+            keyboard_focus(&h).is_some(),
+            "the locker holds the keyboard"
+        );
         lock.destroy();
         h.roundtrip(&mut c);
         assert!(h.state.console_locked(), "the session stays locked");
         assert!(!holds_input(&h.state), "the live lock surface is let go");
         let l = h.state.lock.console.as_ref().expect("console lock");
         assert!(l.screen_shown(), "the lock screen is back");
+        assert_eq!(keyboard_focus(&h), None, "no client keeps the keyboard");
+        surface.commit();
+        h.roundtrip(&mut c);
+        assert_eq!(
+            keyboard_focus(&h),
+            None,
+            "a commit on the surface left behind takes no keyboard"
+        );
+    }
+
+    fn keyboard_focus(h: &crate::harness::Harness) -> Option<WlSurface> {
+        h.state.seat.get_keyboard().unwrap().current_focus()
+    }
+
+    fn pointer_surface(h: &crate::harness::Harness) -> Option<WlSurface> {
+        let focus = h.state.seat.get_pointer().unwrap().current_focus();
+        focus.and_then(|f| f.surface().cloned())
+    }
+
+    /// A button held on the lock surface over a window.
+    struct Held {
+        h: crate::harness::Harness,
+        window: crate::harness::TestClient,
+        locker: crate::harness::TestClient,
+        lock: ClientSideLock,
+        at: (f64, f64),
+    }
+
+    fn a_button_held_over_a_window() -> Held {
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let mut window = h.connect();
+        let t = h.map_toplevel(&mut window, "test.app", 300, 200);
+        let w = h.state.win(t.id).expect("the window");
+        let r = w.geom.client;
+        let (x, y) = (f64::from(w.x + r.x + 50), f64::from(w.y + r.y + 50));
+        h.pointer_to(x, y);
+        h.roundtrip(&mut window);
+        assert!(pointer_surface(&h).is_some(), "the window has the pointer");
+
+        let mut locker = h.connect();
+        let (lock, _surface) = h.map_lock_surface(&mut locker);
+        h.pointer_to(x + 1.0, y);
+        h.button(crate::harness::LEFT, true);
+        assert!(
+            pointer_surface(&h).is_some_and(|s| is_lock_surface(&h.state, &s)),
+            "the press lands on the lock surface"
+        );
+        h.roundtrip(&mut window);
+        window.side.buttons.clear();
+        Held {
+            h,
+            window,
+            locker,
+            lock,
+            at: (x, y),
+        }
+    }
+
+    /// `go` ends the locker's hold (giving back a locker that lives on) with a button down on its
+    /// surface, and the button comes up.
+    fn a_held_button_ends_with_the_locker(
+        go: impl FnOnce(
+            &mut crate::harness::Harness,
+            crate::harness::TestClient,
+            ClientSideLock,
+        ) -> Option<crate::harness::TestClient>,
+    ) {
+        let Held {
+            mut h,
+            window: mut c,
+            locker,
+            lock,
+            at: (x, y),
+        } = a_button_held_over_a_window();
+        let _alive = go(&mut h, locker, lock);
+
+        let nothing_behind = |h: &crate::harness::Harness, when: &str| {
+            assert!(h.state.console_locked(), "{when}: the session stays locked");
+            assert!(!holds_input(&h.state), "{when}: the locker is let go");
+            assert_eq!(
+                pointer_surface(h),
+                None,
+                "{when}: no client has the pointer"
+            );
+            assert_eq!(
+                keyboard_focus(h),
+                None,
+                "{when}: no client has the keyboard"
+            );
+        };
+        nothing_behind(&h, "with the button down");
+        let grabbed = h.state.seat.get_pointer().unwrap().is_grabbed();
+        assert!(!grabbed, "the click grab ends with the locker");
+        h.pointer_to(x + 10.0, y);
+        nothing_behind(&h, "after a motion");
+        h.button(crate::harness::LEFT, false);
+        nothing_behind(&h, "after the release");
+        h.click(x, y);
+        nothing_behind(&h, "after a click");
+        h.roundtrip(&mut c);
+        assert_eq!(c.side.buttons, [], "the window hears no button");
+    }
+
+    #[test]
+    fn a_button_held_while_the_lock_is_destroyed_reaches_nothing_behind_it() {
+        a_held_button_ends_with_the_locker(|h, mut l, lock| {
+            lock.destroy();
+            h.roundtrip(&mut l);
+            Some(l)
+        });
+    }
+
+    #[test]
+    fn a_button_that_comes_up_after_the_unlock_reaches_no_window() {
+        let mut held = a_button_held_over_a_window();
+        held.lock.destroy();
+        held.h.roundtrip(&mut held.locker);
+        crate::lockview::unlock(&mut held.h.state);
+        held.h.pointer_to(held.at.0, held.at.1);
+        assert!(!held.h.state.console_locked());
+        assert!(
+            pointer_surface(&held.h).is_some(),
+            "the window has the pointer again"
+        );
+        held.h.button(crate::harness::LEFT, false);
+        held.h.roundtrip(&mut held.window);
+        assert_eq!(held.window.side.buttons, [], "the window hears no button");
+        held.h.click(held.at.0, held.at.1);
+        held.h.roundtrip(&mut held.window);
+        assert_eq!(
+            held.window.side.buttons,
+            [(crate::harness::LEFT, true), (crate::harness::LEFT, false)],
+            "the next click is the window's"
+        );
+    }
+
+    #[test]
+    fn a_button_held_while_the_locker_dies_reaches_nothing_behind_it() {
+        a_held_button_ends_with_the_locker(|h, mut l, _lock| {
+            h.run_for(2300);
+            h.roundtrip(&mut l);
+            assert!(confirmed(&mut h.state));
+            l.hang_up();
+            h.run_for(50);
+            None
+        });
     }
 
     #[test]
