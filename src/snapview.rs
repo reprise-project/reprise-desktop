@@ -1233,6 +1233,9 @@ impl State {
         };
         // A maximized window's frame keeps the maximized size until the client commits.
         let before = win.snapped.or(if win.maximized { win.saved } else { None });
+        // A pre-snap rect kept through a maximize keeps its way too: the unmaximize hands the
+        // maximize's way to the snap, which would put the restore back where the maximize began.
+        let way = win.snapped.is_some().then(|| win.restore_ways[2].clone());
         if win.maximized {
             self.set_maximized(w, false);
         }
@@ -1241,6 +1244,9 @@ impl State {
             && let Some(win) = self.win_mut(w)
         {
             win.snapped = Some(b);
+            if let Some(way) = way {
+                win.restore_ways[2] = way;
+            }
         }
         self.focus_window(w);
     }
