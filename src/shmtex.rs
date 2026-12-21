@@ -14,7 +14,7 @@
 use smithay::backend::allocator::{
     Allocator, Buffer, Fourcc, Modifier,
     dmabuf::{AsDmabuf, Dmabuf, DmabufFlags},
-    gbm::{GbmAllocator, GbmBuffer, GbmBufferFlags, GbmDevice},
+    gbm::{GbmAllocator, GbmBuffer, GbmBufferFlags, GbmConvertError, GbmDevice},
 };
 use smithay::backend::drm::DrmDeviceFd;
 use smithay::backend::egl::{display::EGLDisplayHandle, ffi::egl};
@@ -281,7 +281,7 @@ impl ShmTextures {
                 )
                 .map_err(|e| match e {
                     LinearFailed::Alloc(e) => log::warn!("shm texture: allocation failed: {e}"),
-                    LinearFailed::Fill(e) | LinearFailed::Narrow(e) => {
+                    LinearFailed::Fill(e) | LinearFailed::Picture(e) => {
                         log::warn!("shm texture: {e}")
                     }
                 })
@@ -358,8 +358,9 @@ pub(crate) enum LinearFailed {
     Alloc(io::Error),
     /// The fill or the export failed.
     Fill(String),
-    /// The padded buffer could not be narrowed to the picture, as when the dup of its fd fails.
-    Narrow(String),
+    /// This picture alone failed: its export hit the fd limit, or the padded buffer could not be
+    /// narrowed to it, as when the dup of its fd fails.
+    Picture(String),
 }
 
 /// A linear dma-buf showing a `w` x `h` picture, which `fill` writes through the buffer object
@@ -380,12 +381,26 @@ pub(crate) fn linear_picture<A: AsFd + 'static>(
     )
     .map_err(LinearFailed::Alloc)?;
     fill(&bo).map_err(LinearFailed::Fill)?;
-    let dmabuf = (bo.export()).map_err(|e| LinearFailed::Fill(format!("export failed: {e}")))?;
+    let dmabuf = bo.export().map_err(|e| {
+        // gbm reports no errno of its own; the failed PRIME export ioctl left it set.
+        let os = io::Error::last_os_error();
+        match e {
+            GbmConvertError::InvalidFD(_) if out_of_fds(&os) => {
+                LinearFailed::Picture(format!("export failed: {os}"))
+            }
+            e => LinearFailed::Fill(format!("export failed: {e}")),
+        }
+    })?;
     if width == w {
         return Ok(dmabuf);
     }
     narrowed(&dmabuf, w as i32, h as i32)
-        .ok_or_else(|| LinearFailed::Narrow(format!("no {w}x{h} image of a {width}-wide buffer")))
+        .ok_or_else(|| LinearFailed::Picture(format!("no {w}x{h} image of a {width}-wide buffer")))
+}
+
+/// Whether `e` is the process or system running out of file descriptors.
+fn out_of_fds(e: &io::Error) -> bool {
+    matches!(e.raw_os_error(), Some(libc::EMFILE | libc::ENFILE))
 }
 
 /// The buffer `alloc` makes for `w`-pixel rows, and the width it was made with: `w`, or with
@@ -517,6 +532,15 @@ unsafe fn copy_into(gl: &ffi::Gles2, from: u32, image: EGLImage, w: i32, h: i32)
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_running_out_of_fds_counts_as_out_of_fds() {
+        assert!(out_of_fds(&io::Error::from_raw_os_error(libc::EMFILE)));
+        assert!(out_of_fds(&io::Error::from_raw_os_error(libc::ENFILE)));
+        assert!(!out_of_fds(&io::Error::from_raw_os_error(libc::ENOMEM)));
+        assert!(!out_of_fds(&io::Error::from_raw_os_error(0)));
+        assert!(!out_of_fds(&io::Error::other("export failed")));
+    }
 
     #[test]
     fn a_row_pitch_near_a_kibibyte_multiple_is_padded_past_it() {
