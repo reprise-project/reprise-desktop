@@ -109,6 +109,9 @@ pub(crate) struct Search {
     /// The folder changed since the last run started, which searches again once it lands and
     /// [`RERUN_AFTER`] has passed.
     stale: bool,
+    /// The folder changed, or a read of it was dropped, since this search began: ending it
+    /// relists. Unlike `stale`, a re-run leaves it set.
+    changed: bool,
     last_start: Option<Instant>,
     /// The re-run deadline a wake was asked for.
     armed: Option<Instant>,
@@ -180,6 +183,7 @@ impl Search {
         self.running = None;
         self.shown = None;
         self.stale = false;
+        self.changed = false;
         had
     }
 
@@ -205,6 +209,7 @@ impl Search {
     pub fn hold_change(&mut self) -> bool {
         let held = self.running.is_some() || self.shown.is_some();
         self.stale |= held;
+        self.changed |= held;
         held
     }
 
@@ -235,14 +240,25 @@ impl Search {
         (self.running.as_ref().map(|r| &r.asked)).or(self.shown.as_ref())
     }
 
-    #[cfg(test)]
+    /// Whether a run is under way.
     pub fn running(&self) -> bool {
         self.running.is_some()
     }
 
-    /// The window's title while results are shown.
+    /// Whether the listing this search started over may be out of date.
+    pub fn changed(&self) -> bool {
+        self.changed
+    }
+
+    /// A read of the folder was dropped for a run: the listing the run started over may be out
+    /// of date.
+    pub fn missed_read(&mut self) {
+        self.changed = true;
+    }
+
+    /// The window's title while a search runs or its results are shown.
     pub fn caption(&self, shares: &[Share]) -> Option<String> {
-        let a = self.shown.as_ref()?;
+        let a = self.asked()?;
         Some(tr!("search-caption", place = a.place.title_in(shares)))
     }
 }
@@ -469,6 +485,9 @@ impl Explorer {
         self.narrow.applied.clear();
         self.narrow.due = None;
         if let Some(r) = self.reading.take() {
+            if r.key.0 == self.place {
+                self.search.missed_read();
+            }
             self.leave(r);
         }
         let run = self.search_run;
@@ -520,6 +539,17 @@ impl Explorer {
             Ok(found) => self.show_found(found, ctx),
             Err(job) => {
                 self.search_job = Some(job);
+                if self.note_act == NoteAct::SearchAgain {
+                    let text = tr!("search-running");
+                    self.show_note(
+                        Some(shellview::Note {
+                            text,
+                            ..Default::default()
+                        }),
+                        NoteAct::None,
+                    );
+                }
+                self.refresh_chrome(ctx);
                 Reply::redraw()
             }
         }
@@ -562,18 +592,30 @@ impl Explorer {
         }
     }
 
-    /// Escape and Back: a search under way stops, results shown give way to the folder's listing,
-    /// and the field empties. `None` when there was neither.
+    /// Escape and Back: [`Explorer::end_search`], relisting when results were shown or the folder
+    /// changed since the search began.
     pub(crate) fn cancel_search(&mut self, ctx: &mut Ctx) -> Option<Reply> {
+        let relist = self.search.shown().is_some() || self.search.changed();
+        let ended = self.end_search(ctx)?;
+        Some(match relist {
+            true => ended.and(self.refresh(ctx)),
+            false => ended,
+        })
+    }
+
+    /// Stops a search under way or drops its results, and empties the field. A run that showed
+    /// nothing puts back the whole listing it started over. `None` when there was neither.
+    pub(crate) fn end_search(&mut self, ctx: &mut Ctx) -> Option<Reply> {
         let shown = self.search.shown().is_some();
         if !self.search.cancel() {
             return None;
         }
         self.search_job = None;
         self.navrow.search.clear();
+        self.refresh_chrome(ctx);
         Some(match shown {
-            true => self.refresh(ctx),
-            false => Reply::redraw(),
+            true => Reply::redraw(),
+            false => self.renarrow(ctx).and(Reply::redraw()),
         })
     }
 

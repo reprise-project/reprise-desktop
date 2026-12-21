@@ -1261,6 +1261,134 @@ fn enter_after_a_narrowing_miss_finds_the_file_in_a_subfolder() {
     assert_eq!(ex.sv.note, None);
 }
 
+/// A folder holding `report.txt` and `sub/inner.txt`, searching finds `inner.txt`, and reads on
+/// a listing thread (Enter's search) wait on the returned gate's write lock.
+fn folder_with_searches_held(ctx: &mut Ctx) -> (tempfile::TempDir, Explorer, Arc<RwLock<()>>) {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    std::fs::create_dir(dir.path().join("sub")).expect("mkdir");
+    std::fs::write(dir.path().join("report.txt"), "x").expect("write");
+    std::fs::write(dir.path().join("sub/inner.txt"), "x").expect("write");
+    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), ctx);
+    ex.search_run = |q, _| Some(vec![q.root.join("sub/inner.txt")]);
+    let gate = Arc::new(RwLock::new(()));
+    ex.held = Some(gate.clone());
+    (dir, ex, gate)
+}
+
+/// While Enter's search runs, the window is named for it, the status bar says it searches, and
+/// the narrowing's note no longer asks for the Enter already given.
+#[test]
+fn a_search_under_way_names_itself_and_drops_the_press_enter_note() {
+    let mut ctx = test_ctx();
+    let (dir, mut ex, gate) = folder_with_searches_held(&mut ctx);
+    narrow_to(&mut ex, "inner", &mut ctx);
+    assert!(ex.items.is_empty());
+    let closed = gate.write().expect("lock");
+    press(&mut ex, keysym::RETURN, &mut ctx);
+    assert!(ex.search.running(), "the search still runs");
+    let name = dir.path().file_name().expect("a name").to_string_lossy();
+    assert_eq!(ex.view_name(), format!("Search results in {name}"));
+    assert_eq!(ex.status.panels[0].text, "Searching...");
+    let note = ex.sv.note.as_ref().expect("the view's note");
+    assert_eq!(note.text, "Searching...");
+    assert!(note.labels.is_empty(), "the note has no buttons");
+
+    drop(closed);
+    ex.held = None;
+    wake_until(&mut ex, &mut ctx, |ex| ex.search.shown().is_some());
+    assert_eq!(shown(&ex), ["inner.txt"]);
+    assert_eq!(ex.sv.note, None);
+    assert_eq!(ex.status.panels[0].text, "1 object");
+}
+
+/// An Enter before any narrowing leaves the folder's own listing up while the search runs, and
+/// the status bar says it searches.
+#[test]
+fn a_search_started_over_the_whole_folder_says_it_searches() {
+    let mut ctx = test_ctx();
+    let (_dir, mut ex, gate) = folder_with_searches_held(&mut ctx);
+    let closed = gate.write().expect("lock");
+    ex.search_focus();
+    ex.navrow
+        .search
+        .key(reprisekit::textedit::EditKey::Insert("inner".into()));
+    press(&mut ex, keysym::RETURN, &mut ctx);
+    assert!(ex.search.running(), "the search still runs");
+    assert_eq!(shown(&ex), ["report.txt", "sub"]);
+    assert_eq!(ex.status.panels[0].text, "Searching...");
+    drop(closed);
+}
+
+/// Escape while Enter's search runs empties the field and puts back the folder's whole listing
+/// at once, not the narrowing the search started from.
+#[test]
+fn escape_while_a_search_runs_brings_back_the_whole_folder() {
+    let mut ctx = test_ctx();
+    let (_dir, mut ex, gate) = folder_with_searches_held(&mut ctx);
+    narrow_to(&mut ex, "inner", &mut ctx);
+    let closed = gate.write().expect("lock");
+    press(&mut ex, keysym::RETURN, &mut ctx);
+    press(&mut ex, keysym::ESCAPE, &mut ctx);
+    ex.follow_search_text(std::time::Instant::now(), &mut ctx);
+    assert!(ex.search.asked().is_none(), "the search ended");
+    assert_eq!(ex.navrow.search.text(), "");
+    assert_eq!(shown(&ex), ["report.txt", "sub"]);
+    assert_eq!(ex.sv.note, None);
+    assert!(ex.reading.is_none(), "no relisting");
+    assert!(ex.status.panels[0].text.starts_with("2 objects"));
+    drop(closed);
+}
+
+/// A folder change during the search's first run still relists on Escape after a refresh
+/// started the search again.
+#[test]
+fn escape_after_a_change_and_a_refresh_during_a_search_relists() {
+    let mut ctx = test_ctx();
+    let (dir, mut ex, gate) = folder_with_searches_held(&mut ctx);
+    ex.watch = None;
+    narrow_to(&mut ex, "inner", &mut ctx);
+    let closed = gate.write().expect("lock");
+    press(&mut ex, keysym::RETURN, &mut ctx);
+    std::fs::write(dir.path().join("new.txt"), "x").expect("write");
+    assert!(
+        ex.search.hold_change(),
+        "the watch's change is held for the run"
+    );
+    ex.run(Command::Refresh, &mut ctx);
+    assert!(ex.search.running(), "the refresh searches again");
+    press(&mut ex, keysym::ESCAPE, &mut ctx);
+    drop(closed);
+    wake_until(&mut ex, &mut ctx, |ex| ex.reading.is_none());
+    assert_eq!(shown(&ex), ["new.txt", "report.txt", "sub"]);
+}
+
+/// A relist still out when Enter's search starts is dropped for it, so Escape relists, showing
+/// the folder's whole listing and no longer searching until that read lands.
+#[test]
+fn escape_after_a_search_dropped_a_relist_relists() {
+    let mut ctx = test_ctx();
+    let (dir, mut ex, gate) = folder_with_searches_held(&mut ctx);
+    ex.watch = None;
+    narrow_to(&mut ex, "inner", &mut ctx);
+    let listings = Arc::new(RwLock::new(()));
+    let held = listings.write().expect("lock");
+    ex.held_listings = Some(listings.clone());
+    std::fs::write(dir.path().join("new.txt"), "x").expect("write");
+    ex.refresh(&mut ctx);
+    assert!(ex.reading.is_some(), "the relist is out");
+    let closed = gate.write().expect("lock");
+    press(&mut ex, keysym::RETURN, &mut ctx);
+    press(&mut ex, keysym::ESCAPE, &mut ctx);
+    assert!(ex.reading.is_some(), "Escape relists");
+    assert_eq!(shown(&ex), ["report.txt", "sub"]);
+    assert_eq!(ex.sv.note, None);
+    assert!(ex.status.panels[0].text.starts_with("2 objects"));
+    drop((closed, held));
+    ex.held_listings = None;
+    wake_until(&mut ex, &mut ctx, |ex| ex.reading.is_none());
+    assert_eq!(shown(&ex), ["new.txt", "report.txt", "sub"]);
+}
+
 /// A key typed into the focused field, as the seat delivers it.
 fn typed(c: char, ctrl: bool) -> repriseapp::KeyInput {
     let sym = c as u32;

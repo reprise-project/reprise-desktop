@@ -2053,10 +2053,8 @@ impl Explorer {
             if let Some(r) = self.reading.take_if(|r| r.key.0 != place) {
                 self.leave(r);
             }
-            if let Some(left) = self.cancel_search(ctx) {
-                return left;
-            }
-            return self.refresh_asked(ctx);
+            let ended = self.end_search(ctx).unwrap_or_default();
+            return ended.and(self.refresh_asked(ctx));
         }
         self.history.visit(place.clone());
         self.show(place, ctx)
@@ -2395,9 +2393,13 @@ impl Explorer {
         if self.closing {
             return Reply::none();
         }
-        if self.search.cancel() || place != self.place {
+        let ended = self.search.cancel();
+        if ended || place != self.place {
             self.navrow.search.clear();
             self.narrow = search::Narrow::default();
+        }
+        if ended {
+            self.refresh_chrome(ctx);
         }
         self.opened_to_search &= place == self.place;
         self.search_job = None;
