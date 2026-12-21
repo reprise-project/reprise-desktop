@@ -8,6 +8,10 @@ publish.workspace = true
 repository.workspace = true
 description = "No code: turns on, for every build, the union of features the workspace asks of the stack the programs and the compositor share outside reprisekit."
 
+# The dependencies are here for their features; no code uses them.
+[lints.cargo]
+unused_dependencies = "allow"
+
 # Keeps `cargo build/test -p` of the compositor, the portal and the programs on the
 # units `--workspace` builds. After a dependency change, rerun `scripts/feature-drift`
 # and `scripts/kit-units`.
