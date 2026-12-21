@@ -15,6 +15,7 @@ use zeroize::Zeroizing;
 use reprisebus::logind;
 
 use crate::passwd;
+use reprise_accounts_helper::{self as helper, SHARED};
 
 const DEST: &str = "org.freedesktop.Accounts";
 const PATH: &str = "/org/freedesktop/Accounts";
@@ -36,7 +37,6 @@ const TYPE_ADMIN: i32 = 1;
 
 const PKEXEC: &str = "/usr/bin/pkexec";
 const CHAGE: &str = "/usr/bin/chage";
-const SH: &str = "/bin/sh";
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct User {
@@ -717,6 +717,7 @@ async fn run(conn: &zbus::Connection, op: &Op, said: Said<'_>) -> Result<(), Fai
             let kept = (!*remove_files && kept_home(&home, *uid)).then_some(home.as_path());
             let hand = || {
                 said(Step::Handing);
+                let gid = own_group(gid, |g| helper::free(helper::Db::Group, g).is_ok_and(|f| f));
                 hand_to_root(kept, *uid, gid, &login, may_hand, pkexec)
             };
             let Err(why) = replied("DeleteUser", answer) else {
@@ -815,83 +816,20 @@ fn expire(login: &str) -> Result<(), Failure> {
     })
 }
 
-/// Run as root by [`hand_command`]: `$1` uid, `$2` primary gid or empty, `$3` kept home or
-/// empty, then the folders to walk; docs/security.md has the rules. Each batch asks passwd (or
-/// group) again and the run stops with 3 unless getent's 2 says the id is free. Errors on mount
-/// points alone are no failure: even root cannot stat another user's FUSE mount.
-const HAND_SCRIPT: &str = r#"uid=$1 gid=$2 home=$3
-shift 3
-LC_ALL=C
-export LC_ALL
-case $uid in ''|0|*[!0-9]*) exit 2 ;; esac
-case $gid in 0|*[!0-9]*) exit 2 ;; esac
-free() { getent "$1" "$2" >/dev/null; [ $? -eq 2 ]; }
-free passwd "$uid" || exit 3
-[ -z "$gid" ] || free group "$gid" || gid=
-rc=0 err= nl='
-'
-walk() {
-    out=$(timeout -k 10 120 find -P "$1" -xdev -mindepth 1 "$2" "$3" -execdir sh -c \
-        'getent "$1" "$2" >/dev/null; [ $? -eq 2 ] || exit 3; shift 2; exec "$@"' \
-        sh "$4" "$3" "$5" -h 0 -- {} + 2>&1 >/dev/null)
-    st=$? left= mounted=
-    mounts=$(findmnt -rn -o TARGET)
-    while IFS= read -r line; do
-        [ -n "$line" ] || continue
-        on=
-        while IFS= read -r m; do
-            case $line in "find: '$m': "*) on=1 ;; esac
-        done <<EOF
-$mounts
-EOF
-        if [ -n "$on" ]; then mounted=1; else left=$left$line$nl; fi
-    done <<EOF
-$out
-EOF
-    case $st in
-    0) ;;
-    124|137) rc=1 ;;
-    *) [ -n "$mounted" ] && [ -z "$left" ] || rc=1 ;;
-    esac
-    err=$err$left
-}
-if [ -n "$home" ]; then
-    out=$(install -d -o root -g root -m 0700 -- "$home" 2>&1) || { rc=1 err=$out$nl; }
-fi
-for d; do
-    [ -d "$d" ] && [ ! -L "$d" ] || continue
-    walk "$d" -uid "$uid" passwd chown
-    free passwd "$uid" || exit 3
-    [ -n "$gid" ] || continue
-    walk "$d" -gid "$gid" group chgrp
-    free group "$gid" || exit 3
-done
-[ -z "$err" ] || printf '%s' "$err" | head -n 3 >&2
-exit $rc
-"#;
-
-/// The shared folders a person leaves files in without owning the folder, walked for a deleted
-/// account's files: temporary files, shared memory, the mail spool and the crontabs.
-const SHARED: &[&str] = &[
-    "/tmp",
-    "/var/tmp",
-    "/dev/shm",
-    "/var/spool/mail",
-    "/var/mail",
-    "/var/spool/cron",
-];
-
-/// One pkexec prompt hands the deleted account `uid`'s files in `dirs` to root, those of its
-/// primary group `gid` to group root where no group has `gid` any more, and its kept `home`, if
-/// any, to root:root with mode 0700.
-fn hand_command(uid: u32, gid: Option<u32>, home: Option<&Path>, dirs: &[&str]) -> Command {
+/// One pkexec prompt runs the accounts helper, which hands the deleted account `uid`'s files in
+/// [`SHARED`] to root (removing its crontabs, at jobs, links, FIFOs and sockets), those of its
+/// primary group `gid` to group root, and its kept `home`, if any, to root:root with mode 0700.
+/// It removes the crontabs named `login` too.
+fn hand_command(uid: u32, gid: Option<u32>, home: Option<&Path>, login: &str) -> Command {
+    let order = helper::Order {
+        uid,
+        gid,
+        home: home.map(Path::to_path_buf),
+        login: helper::plain_login(login).then(|| login.to_string()),
+    };
     let mut c = Command::new(PKEXEC);
-    c.args([SH, "-c", HAND_SCRIPT, "sh"])
-        .arg(uid.to_string())
-        .arg(gid.map(|g| g.to_string()).unwrap_or_default())
-        .arg(home.map_or(std::ffi::OsStr::new(""), Path::as_os_str))
-        .args(dirs)
-        .env("LC_ALL", "C")
+    c.arg(helper::PATH)
+        .args(order.args())
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::piped());
@@ -905,9 +843,8 @@ fn kept_home(home: &Path, uid: u32) -> bool {
     std::fs::symlink_metadata(home).is_ok_and(|m| m.is_dir() && m.uid() == uid)
 }
 
-/// `home`'s real path, when each folder above it is root's alone: `install -d` follows links
-/// and the prompt leaves time to plant one, which there only root can do. `owner` gives a
-/// folder's uid and mode.
+/// `home`'s real path, when each folder above it is root's alone: the helper follows no link
+/// and refuses a home under a folder others can write. `owner` gives a folder's uid and mode.
 fn real_home(home: &Path, owner: impl Fn(&Path) -> Option<(u32, u32)>) -> Option<PathBuf> {
     let real = std::fs::canonicalize(home).ok()?;
     let held = |dir| owner(dir).is_some_and(|(uid, mode)| root_held(uid, mode));
@@ -925,7 +862,7 @@ fn root_held(uid: u32, mode: u32) -> bool {
     uid == 0 && mode & 0o022 == 0
 }
 
-/// A setgid bit `install -m` keeps on a folder still leaves it root's alone.
+/// A setgid bit on a folder still leaves it root's alone.
 fn locked(uid: u32, gid: u32, mode: u32) -> bool {
     uid == 0 && gid == 0 && mode & 0o077 == 0
 }
@@ -964,20 +901,25 @@ fn may_hand(home: Option<&Path>, uid: u32) -> Handable {
     }
 }
 
+/// The deleted account's primary group `gid` when it is a person's own group, in the accounts'
+/// range, and `free` says no group has it any more.
+fn own_group(gid: u32, free: impl Fn(u32) -> bool) -> Option<u32> {
+    ((UID_MIN..UID_MAX).contains(&gid) && free(gid)).then_some(gid)
+}
+
 /// Hands what the deleted account `uid` left to root through `run`, so the next account given
-/// `uid` cannot open it: its files in [`SHARED`] (group root too where no group has `gid`, its
-/// primary group, any more), and its kept `home` with mode 0700. `may` says whether that may
+/// `uid` cannot open it: its files in [`SHARED`] (group root too for `gid`, its primary group as
+/// [`own_group`] gives it; some removed instead), and its kept `home` with mode 0700. `may` says whether that may
 /// run, and after a failure whether the uid was taken since. What is left open is told; so is a
 /// dismissed prompt.
 fn hand_to_root(
     home: Option<&Path>,
     uid: u32,
-    gid: u32,
+    gid: Option<u32>,
     login: &str,
     may: impl Fn(Option<&Path>, u32) -> Handable,
     run: impl FnOnce(Command) -> Result<Result<(), String>, Failure>,
 ) -> Result<(), Failure> {
-    let gid = (UID_MIN..UID_MAX).contains(&gid).then_some(gid);
     let told = |why: String, taken: Option<&str>, home_open: bool, shared_open: bool| {
         let why = and_why(Failure::Text(why));
         let given = if taken.is_some() { "yes" } else { "no" };
@@ -992,7 +934,9 @@ fn hand_to_root(
             uid.to_string(),
             gid.map(|g| g.to_string()).unwrap_or_default(),
         );
-        let places = SHARED.join(", ");
+        let places = (SHARED.iter().map(|(p, _)| *p))
+            .collect::<Vec<_>>()
+            .join(", ");
         Failure::Text(match (home.filter(|_| home_open), shared_open) {
             (Some(h), true) => tr!(
                 "account-kept-files-open",
@@ -1032,7 +976,7 @@ fn hand_to_root(
         Handable::Unsafe => return Err(told(String::new(), None, true, true)),
         Handable::Taken(name) => return Err(told(String::new(), Some(&name), true, true)),
     };
-    let ran = run(hand_command(uid, gid, real.as_deref(), SHARED));
+    let ran = run(hand_command(uid, gid, real.as_deref(), login));
     let home_open = home_unsafe || real.as_deref().is_some_and(|h| !home_locked(h));
     match ran {
         Ok(Ok(())) if !home_open => Ok(()),
@@ -1060,6 +1004,7 @@ fn pkexec_within(mut c: Command, limit: Duration) -> Result<Result<(), String>, 
         .map(|a| a.to_string_lossy())
         .collect::<Vec<_>>()
         .join(" ");
+    let runs_helper = c.get_args().any(|a| a == helper::PATH);
     let ran = c
         .spawn()
         .and_then(|child| finished(child, limit))
@@ -1076,6 +1021,11 @@ fn pkexec_within(mut c: Command, limit: Duration) -> Result<Result<(), String>, 
         Some(127) if why.is_empty() || why.contains("Not authorized") => {
             Err(Failure::Text(reprisekit::kit_tr!("polkit-not-allowed")))
         }
+        // The helper's 2: it refused its command line, in words meant for the log.
+        Some(2) if runs_helper => {
+            log::error!("{what}: {}: {why}", out.status);
+            Ok(Err(tr!("account-hand-refused")))
+        }
         _ => {
             log::error!("{what}: {}: {why}", out.status);
             Ok(Err(why))
@@ -1088,16 +1038,42 @@ fn pkexec_within(mut c: Command, limit: Duration) -> Result<Result<(), String>, 
 /// no longer be killed: it is waited for however long it takes.
 fn finished(mut child: Child, limit: Duration) -> std::io::Result<Option<Output>> {
     use std::os::unix::process::ExitStatusExt;
+    let (stdout, stderr) = (drained(child.stdout.take()), drained(child.stderr.take()));
     let until = Instant::now() + limit;
-    while child.try_wait()?.is_none() {
+    let status = loop {
+        if let Some(s) = child.try_wait()? {
+            break s;
+        }
         if Instant::now() >= until {
             let killed = child.kill().is_ok();
-            let out = child.wait_with_output()?;
-            return Ok((!killed || out.status.signal() != Some(libc::SIGKILL)).then_some(out));
+            let s = child.wait()?;
+            if killed && s.signal() == Some(libc::SIGKILL) {
+                return Ok(None);
+            }
+            break s;
         }
         std::thread::sleep(Duration::from_millis(50));
-    }
-    child.wait_with_output().map(Some)
+    };
+    let joined = |h: Option<std::thread::JoinHandle<Vec<u8>>>| {
+        h.and_then(|h| h.join().ok()).unwrap_or_default()
+    };
+    Ok(Some(Output {
+        status,
+        stdout: joined(stdout),
+        stderr: joined(stderr),
+    }))
+}
+
+/// What `pipe` gives until it closes, read on a thread so a full pipe never stalls the child.
+fn drained(
+    pipe: Option<impl std::io::Read + Send + 'static>,
+) -> Option<std::thread::JoinHandle<Vec<u8>>> {
+    let mut pipe = pipe?;
+    Some(std::thread::spawn(move || {
+        let mut bytes = Vec::new();
+        let _ = pipe.read_to_end(&mut bytes);
+        bytes
+    }))
 }
 
 /// `why` after a blank line, for the end of a message; nothing for a dismissed prompt.
@@ -1382,233 +1358,38 @@ mod tests {
     }
 
     #[test]
-    fn files_are_handed_to_root_through_one_pkexec_with_each_value_an_argument() {
-        let c = hand_command(1001, Some(1002), Some(Path::new("/srv/-sam")), SHARED);
+    fn a_command_line_the_helper_refuses_is_told_in_words_not_its_stderr() {
+        let mut c = Command::new("/bin/sh");
+        c.args(["-c", "echo 'uid 5 is outside' >&2; exit 2", helper::PATH])
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped());
+        assert_eq!(
+            pkexec_within(c, Duration::from_secs(10)),
+            Ok(Err(tr!("account-hand-refused")))
+        );
+    }
+
+    #[test]
+    fn files_are_handed_to_root_through_one_pkexec_of_the_helper() {
+        let c = hand_command(1001, Some(1002), Some(Path::new("/srv/-sam")), "sam");
         assert_eq!(c.get_program(), PKEXEC);
         let args: Vec<_> = c.get_args().map(|a| a.to_str().unwrap()).collect();
-        let script = [SH, "-c", HAND_SCRIPT, "sh", "1001", "1002", "/srv/-sam"];
-        assert_eq!(args[..7], script);
-        assert_eq!(args[7..], *SHARED);
-        let c = hand_command(1001, None, None, SHARED);
+        assert_eq!(args, [helper::PATH, "1001", "1002", "/srv/-sam", "sam"]);
+        let c = hand_command(1001, None, None, "s/m");
         let args: Vec<_> = c.get_args().map(|a| a.to_str().unwrap()).collect();
         assert_eq!(
-            args[4..7],
-            ["1001", "", ""],
-            "no own group, no home to lock"
+            args[1..],
+            ["1001", "-", "-", "-"],
+            "no own group, no home to lock, no login a crontab can be named after"
         );
     }
 
     #[test]
-    fn only_the_shared_folders_people_leave_files_in_are_walked() {
-        assert_eq!(
-            SHARED,
-            [
-                "/tmp",
-                "/var/tmp",
-                "/dev/shm",
-                "/var/spool/mail",
-                "/var/mail",
-                "/var/spool/cron"
-            ]
-        );
-    }
-
-    /// [`HAND_SCRIPT`] run over `dirs` with stand-ins in `fake`: getent answers `DB-ID` with the
-    /// code in `DB-ID.code` (0 if none) from its call number in `DB-ID.from`, else 2; chown and
-    /// chgrp log to `log` and fail once `fail` exists; timeout stops at once while `slow`
-    /// exists; findmnt lists `mounts`. Gives the exit code, stderr and the log.
-    fn run_script(fake: &Path, args: &[&str], dirs: &[&Path]) -> (Option<i32>, String, String) {
-        use std::os::unix::fs::PermissionsExt;
-        let tool = |name: &str, body: &str| {
-            let f = fake.join(name);
-            std::fs::write(&f, format!("#!/bin/sh\n{body}")).unwrap();
-            std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o755)).unwrap();
-        };
-        tool(
-            "getent",
-            r#"c=$FAKE/$1-$2
-n=$(cat "$c.calls" 2>/dev/null || echo 0); n=$((n + 1)); echo $n >"$c.calls"
-[ -e "$c.from" ] && [ "$n" -ge "$(cat "$c.from")" ] && exit "$(cat "$c.code" 2>/dev/null || echo 0)"
-exit 2
-"#,
-        );
-        tool(
-            "timeout",
-            "[ -e \"$FAKE/slow\" ] && exit 124\nshift 3\nexec \"$@\"\n",
-        );
-        tool("findmnt", "cat \"$FAKE/mounts\" 2>/dev/null\nexit 0\n");
-        let change = r#"[ -e "$FAKE/fail" ] && { echo "${0##*/}: $4: Operation not permitted" >&2; exit 1; }
-echo "${0##*/} $*" >>"$FAKE/log"
-"#;
-        tool("chown", change);
-        tool("chgrp", change);
-        let out = Command::new(SH)
-            .args(["-c", HAND_SCRIPT, "sh"])
-            .args(args)
-            .args(dirs)
-            .env("FAKE", fake)
-            .env("PATH", format!("{}:/usr/bin:/bin", fake.display()))
-            .output()
-            .unwrap();
-        let log = std::fs::read_to_string(fake.join("log")).unwrap_or_default();
-        let _ = std::fs::remove_file(fake.join("log"));
-        for f in std::fs::read_dir(fake).unwrap().flatten() {
-            if f.path().extension().is_some_and(|e| e == "calls") {
-                std::fs::remove_file(f.path()).unwrap();
-            }
-        }
-        (
-            out.status.code(),
-            String::from_utf8_lossy(&out.stderr).into_owned(),
-            log,
-        )
-    }
-
-    /// A scratch folder holding `fake` for [`run_script`] and `a` and `b` with a file each, and
-    /// the uid and gid those files have.
-    fn script_scratch(tag: &str) -> (PathBuf, u32, u32) {
-        use std::os::unix::fs::MetadataExt;
-        let d = scratch(tag);
-        for sub in ["fake", "a", "b"] {
-            std::fs::create_dir(d.join(sub)).unwrap();
-        }
-        std::fs::write(d.join("a/one"), "").unwrap();
-        std::fs::write(d.join("b/two"), "").unwrap();
-        let m = std::fs::metadata(d.join("a/one")).unwrap();
-        (d, m.uid(), m.gid())
-    }
-
-    #[test]
-    fn the_hand_over_script_refuses_root_s_uid_and_hands_nothing_of_a_uid_with_no_files() {
-        let (d, _, _) = script_scratch("script");
-        let (fake, a) = (d.join("fake"), d.join("a"));
-        assert_eq!(run_script(&fake, &["0", "", ""], &[&a]).0, Some(2));
-        assert_eq!(run_script(&fake, &["10x", "", ""], &[&a]).0, Some(2));
-        assert_eq!(run_script(&fake, &["1001", "0", ""], &[&a]).0, Some(2));
-        let none = run_script(&fake, &["59999", "59999", ""], &[&a]);
-        assert_eq!(none, (Some(0), String::new(), String::new()));
-        std::fs::remove_dir_all(&d).unwrap();
-    }
-
-    #[test]
-    fn the_uid_s_files_in_each_real_folder_get_owner_root_and_a_link_is_not_walked() {
-        let (d, uid, _) = script_scratch("walk");
-        let (fake, a, b) = (d.join("fake"), d.join("a"), d.join("b"));
-        let linked = d.join("linked");
-        std::os::unix::fs::symlink(&b, &linked).unwrap();
-        let uid = uid.to_string();
-        let (code, err, log) = run_script(&fake, &[&uid, "", ""], &[&a, &linked]);
-        assert_eq!((code, err.as_str()), (Some(0), ""));
-        assert_eq!(
-            log, "chown -h 0 -- ./one\n",
-            "owner only, b reached by a link left"
-        );
-        std::fs::remove_dir_all(&d).unwrap();
-    }
-
-    #[test]
-    fn the_group_goes_to_root_only_while_no_group_has_its_gid() {
-        let (d, uid, gid) = script_scratch("group");
-        let (fake, a) = (d.join("fake"), d.join("a"));
-        let (uid, gid) = (uid.to_string(), gid.to_string());
-        let (code, _, log) = run_script(&fake, &[&uid, &gid, ""], &[&a]);
-        assert_eq!(code, Some(0));
-        assert_eq!(log, "chown -h 0 -- ./one\nchgrp -h 0 -- ./one\n");
-        std::fs::write(fake.join(format!("group-{gid}.from")), "1").unwrap();
-        let (code, _, log) = run_script(&fake, &[&uid, &gid, ""], &[&a]);
-        assert_eq!(code, Some(0));
-        assert_eq!(
-            log, "chown -h 0 -- ./one\n",
-            "a group still there keeps its files"
-        );
-        std::fs::remove_dir_all(&d).unwrap();
-    }
-
-    #[test]
-    fn the_hand_over_stops_once_passwd_gives_the_uid_out() {
-        let (d, uid, _) = script_scratch("taken");
-        let (fake, a, b) = (d.join("fake"), d.join("a"), d.join("b"));
-        let uid = uid.to_string();
-        std::fs::write(fake.join(format!("passwd-{uid}.from")), "1").unwrap();
-        let taken = run_script(&fake, &[&uid, "", ""], &[&a]);
-        assert_eq!(
-            taken,
-            (Some(3), String::new(), String::new()),
-            "taken from the start"
-        );
-        std::fs::write(fake.join(format!("passwd-{uid}.from")), "2").unwrap();
-        let (code, _, log) = run_script(&fake, &[&uid, "", ""], &[&a, &b]);
-        assert_eq!(code, Some(3), "taken after the first look");
-        assert_eq!(log, "", "no batch changed once taken");
-        std::fs::remove_dir_all(&d).unwrap();
-    }
-
-    #[test]
-    fn a_failed_chown_or_walk_is_told_on_stderr() {
-        use std::os::unix::fs::PermissionsExt;
-        let (d, uid, _) = script_scratch("fails");
-        let (fake, a, b) = (d.join("fake"), d.join("a"), d.join("b"));
-        let uid = uid.to_string();
-        std::fs::write(fake.join("fail"), "").unwrap();
-        let (code, err, _) = run_script(&fake, &[&uid, "", ""], &[&a]);
-        assert_eq!(code, Some(1));
-        assert_eq!(err, "chown: ./one: Operation not permitted\n");
-        std::fs::remove_file(fake.join("fail")).unwrap();
-        let shut = b.join("shut");
-        std::fs::create_dir(&shut).unwrap();
-        std::fs::set_permissions(&shut, std::fs::Permissions::from_mode(0o000)).unwrap();
-        let (code, err, _) = run_script(&fake, &[&uid, "", ""], &[&b]);
-        std::fs::set_permissions(&shut, std::fs::Permissions::from_mode(0o700)).unwrap();
-        assert_eq!(code, Some(1), "find failed on a folder it cannot read");
-        assert!(err.contains("shut"), "{err}");
-        std::fs::remove_dir_all(&d).unwrap();
-    }
-
-    #[test]
-    fn errors_on_mount_points_alone_are_no_failure_but_a_stopped_walk_is() {
-        use std::os::unix::fs::PermissionsExt;
-        let (d, uid, _) = script_scratch("mounts");
-        let (fake, a) = (d.join("fake"), d.join("a"));
-        let (shut, mount) = (a.join("shut"), a.join("shut/mnt"));
-        std::fs::create_dir_all(&mount).unwrap();
-        std::fs::set_permissions(&shut, std::fs::Permissions::from_mode(0o444)).unwrap();
-        let uid = uid.to_string();
-        let (code, err, _) = run_script(&fake, &[&uid, "", ""], &[&a]);
-        assert_eq!(
-            code,
-            Some(1),
-            "an unreadable folder that is no mount fails: {err}"
-        );
-        std::fs::write(fake.join("mounts"), format!("/\n{}\n", mount.display())).unwrap();
-        let (code, err, log) = run_script(&fake, &[&uid, "", ""], &[&a]);
-        assert_eq!(
-            (code, err.as_str()),
-            (Some(0), ""),
-            "an unreadable mount point"
-        );
-        assert!(log.contains("./one"), "{log}");
-        std::fs::write(fake.join("slow"), "").unwrap();
-        let (code, _, _) = run_script(&fake, &[&uid, "", ""], &[&a]);
-        assert_eq!(code, Some(1), "a walk stopped for taking too long");
-        std::fs::set_permissions(&shut, std::fs::Permissions::from_mode(0o755)).unwrap();
-        std::fs::remove_dir_all(&d).unwrap();
-    }
-
-    #[test]
-    fn a_user_database_getent_cannot_read_counts_as_the_id_given_out() {
-        let (d, uid, gid) = script_scratch("nss");
-        let (fake, a) = (d.join("fake"), d.join("a"));
-        let (uid, gid) = (uid.to_string(), gid.to_string());
-        std::fs::write(fake.join(format!("group-{gid}.from")), "1").unwrap();
-        std::fs::write(fake.join(format!("group-{gid}.code")), "1").unwrap();
-        let (code, _, log) = run_script(&fake, &[&uid, &gid, ""], &[&a]);
-        assert_eq!(code, Some(0));
-        assert_eq!(log, "chown -h 0 -- ./one\n", "the group is left alone");
-        std::fs::write(fake.join(format!("passwd-{uid}.from")), "1").unwrap();
-        std::fs::write(fake.join(format!("passwd-{uid}.code")), "1").unwrap();
-        let none = run_script(&fake, &[&uid, "", ""], &[&a]);
-        assert_eq!(none, (Some(3), String::new(), String::new()));
-        std::fs::remove_dir_all(&d).unwrap();
+    fn the_group_is_handed_over_only_when_it_was_a_person_s_and_no_group_has_its_gid() {
+        assert_eq!(own_group(1001, |_| true), Some(1001));
+        assert_eq!(own_group(1001, |_| false), None, "a group still there");
+        assert_eq!(own_group(100, |_| true), None, "a system group");
+        assert_eq!(own_group(60000, |_| true), None);
     }
 
     #[test]
@@ -1634,7 +1415,8 @@ echo "${0##*/} $*" >>"$FAKE/log"
         let home = d.join("sam");
         std::fs::create_dir(&home).unwrap();
         let uid = std::fs::metadata(&home).unwrap().uid();
-        let places = "/tmp, /var/tmp, /dev/shm, /var/spool/mail, /var/mail, /var/spool/cron";
+        let places = "/tmp, /var/tmp, /dev/shm, /var/spool/mail, /var/mail, /var/spool/cron, \
+                      /var/spool/atd, /var/spool/at";
         let yes = |_: Option<&Path>, _| Handable::Yes(Some(home.clone()));
         let kept = |given: &str, why: &str| {
             let (h, uid) = (home.display(), uid);
@@ -1661,38 +1443,38 @@ echo "${0##*/} $*" >>"$FAKE/log"
             )))
         };
         assert_eq!(
-            hand_to_root(Some(&home), uid, 100, "sam", yes, |_| Err(
+            hand_to_root(Some(&home), uid, None, "sam", yes, |_| Err(
                 Failure::Dismissed
             )),
             kept("", ""),
             "a dismissed prompt is told once the account is gone"
         );
         let on_home = |c: Command| {
-            let home_arg = c.get_args().nth(6).map(|a| a.to_owned());
+            let home_arg = c.get_args().nth(3).map(|a| a.to_owned());
             assert_eq!(home_arg.as_deref(), Some(home.as_os_str()));
-            Ok(Err("install: denied".into()))
+            Ok(Err("/home/sam: denied".into()))
         };
         assert_eq!(
-            hand_to_root(Some(&home), uid, 100, "sam", yes, on_home),
-            kept("", "\n\ninstall: denied")
+            hand_to_root(Some(&home), uid, None, "sam", yes, on_home),
+            kept("", "\n\n/home/sam: denied")
         );
         let chmod_only = |_| {
             std::fs::set_permissions(&home, std::fs::Permissions::from_mode(0o700)).unwrap();
             Ok(Ok(()))
         };
         assert_eq!(
-            hand_to_root(Some(&home), uid, 100, "sam", yes, chmod_only),
+            hand_to_root(Some(&home), uid, None, "sam", yes, chmod_only),
             home_only(),
             "mode 0700 alone leaves the old owner"
         );
         let unsafe_home = |_: Option<&Path>, _| Handable::HomeUnsafe;
         let walk_only = |c: Command| {
-            let home_arg = c.get_args().nth(6).map(|a| a.to_owned());
-            assert_eq!(home_arg.as_deref(), Some(std::ffi::OsStr::new("")));
+            let home_arg = c.get_args().nth(3).map(|a| a.to_owned());
+            assert_eq!(home_arg.as_deref(), Some(std::ffi::OsStr::new("-")));
             Ok(Ok(()))
         };
         assert_eq!(
-            hand_to_root(Some(&home), uid, 100, "sam", unsafe_home, walk_only),
+            hand_to_root(Some(&home), uid, None, "sam", unsafe_home, walk_only),
             home_only(),
             "the shared folders are walked without a home others could swap"
         );
@@ -1701,7 +1483,7 @@ echo "${0##*/} $*" >>"$FAKE/log"
             hand_to_root(
                 Some(&home),
                 uid,
-                100,
+                None,
                 "sam",
                 |_, _| may.borrow_mut().take().unwrap(),
                 |_| panic!("nothing to run"),
@@ -1731,17 +1513,19 @@ echo "${0##*/} $*" >>"$FAKE/log"
         };
         let none = |_: Option<&Path>, _| Handable::Yes(None);
         assert_eq!(
-            hand_to_root(None, uid, 100, "sam", none, |_| Ok(Ok(()))),
+            hand_to_root(None, uid, None, "sam", none, |_| Ok(Ok(()))),
             Ok(())
         );
         assert_eq!(
-            hand_to_root(None, uid, 100, "sam", none, |_| Ok(Err(
+            hand_to_root(None, uid, None, "sam", none, |_| Ok(Err(
                 "chown: busy".into()
             ))),
             left("", "\n\nchown: busy")
         );
         assert_eq!(
-            hand_to_root(None, uid, 1001, "sam", none, |_| Ok(Err(String::new()))),
+            hand_to_root(None, uid, Some(1001), "sam", none, |_| Ok(Err(
+                String::new()
+            ))),
             Err(Failure::Text(format!(
                 "The account sam was deleted, but files it left in {places} may still belong \
                  to its old user ID {uid} or group ID 1001, which the next account or group \
@@ -1749,20 +1533,16 @@ echo "${0##*/} $*" >>"$FAKE/log"
             ))),
             "the account's own group is named with its user ID"
         );
-        let gid_arg = |gid: u32| {
+        let gid_arg = |gid: Option<u32>| {
             let seen = std::cell::RefCell::new(String::new());
             let _ = hand_to_root(None, uid, gid, "sam", none, |c| {
-                *seen.borrow_mut() = c.get_args().nth(5).unwrap().to_string_lossy().into();
+                *seen.borrow_mut() = c.get_args().nth(2).unwrap().to_string_lossy().into();
                 Ok(Ok(()))
             });
             seen.into_inner()
         };
-        assert_eq!(gid_arg(1001), "1001");
-        assert_eq!(
-            gid_arg(100),
-            "",
-            "a system group is never the account's own"
-        );
+        assert_eq!(gid_arg(Some(1001)), "1001");
+        assert_eq!(gid_arg(None), "-");
         let asked = std::cell::Cell::new(0);
         let then_taken = |_: Option<&Path>, _| {
             asked.set(asked.get() + 1);
@@ -1772,11 +1552,11 @@ echo "${0##*/} $*" >>"$FAKE/log"
             }
         };
         assert_eq!(
-            hand_to_root(None, uid, 100, "sam", then_taken, |_| Ok(
-                Err(String::new())
-            )),
+            hand_to_root(None, uid, None, "sam", then_taken, |_| Ok(Err(
+                String::new()
+            ))),
             left("al", ""),
-            "the script stopped on a uid an account was given since"
+            "the helper stopped on a uid an account was given since"
         );
     }
 
@@ -1828,7 +1608,7 @@ echo "${0##*/} $*" >>"$FAKE/log"
     #[test]
     fn a_home_counts_as_handed_over_once_root_s_with_no_group_or_other_bits() {
         assert!(locked(0, 0, 0o40700));
-        assert!(locked(0, 0, 0o42700), "a setgid bit install kept");
+        assert!(locked(0, 0, 0o42700), "a setgid bit");
         assert!(!locked(0, 0, 0o40750));
         assert!(!locked(1002, 0, 0o40700));
         assert!(!locked(0, 1002, 0o40700));

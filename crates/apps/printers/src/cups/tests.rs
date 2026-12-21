@@ -323,35 +323,20 @@ fn the_rights_check_lists_no_devices_on_admin_and_needs_the_helper_only_without_
 
 #[test]
 fn changes_prompt_only_when_cupsd_refuses_the_account_and_a_helper_or_pkexec_is_there() {
-    let helper = || Arc::new(pkhelper::fake::Fake::installed());
-    let (none, all) = (
-        Prompts::default(),
-        Prompts {
-            add: true,
-            props: true,
-        },
-    );
     let refusing = FakeCupsd::start(|_| refused(0x0403));
     let mut c = refusing.client();
-    assert_eq!(prompts(&c), none, "without a helper nothing prompts");
+    assert!(!prompts(&c), "without a helper nothing prompts");
     c.pkexec = true;
-    assert_eq!(
-        prompts(&c),
-        Prompts {
-            add: true,
-            props: false
-        },
-        "pkexec adds and deletes but makes no Properties change"
-    );
-    c.helper = helper();
-    assert_eq!(prompts(&c), all);
+    assert!(prompts(&c));
+    c.pkexec = false;
+    c.helper = Arc::new(pkhelper::fake::Fake::installed());
+    assert!(prompts(&c));
     let system_group = FakeCupsd::start(|_| ok());
     let mut c = system_group.client();
-    c.helper = helper();
+    c.helper = Arc::new(pkhelper::fake::Fake::installed());
     c.pkexec = true;
-    assert_eq!(
-        prompts(&c),
-        none,
+    assert!(
+        !prompts(&c),
         "cupsd lets the account change printers itself"
     );
 }
@@ -1637,4 +1622,87 @@ pub(crate) fn fifo(name: &str) -> (std::path::PathBuf, std::path::PathBuf) {
     // SAFETY: `c` is a NUL-terminated path that lives across the call.
     assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0, "mkfifo");
     (dir, path)
+}
+
+#[test]
+fn a_rename_through_the_helper_makes_the_new_queue_in_the_old_one_s_state_then_moves_its_jobs() {
+    let mut s = laser_with_jobs(PrinterState::Stopped, true);
+    s.printers[0].info = "Laser printer".into();
+    s.printers[0].shared = true;
+    s.printers[0].device_uri = "ipp://lab/ipp/print".into();
+    s.default = Some("Laser".into());
+    let attr = |name: &str, values: Vec<Value>| ipp::Attr {
+        name: name.into(),
+        values,
+    };
+    let settings = ipp::Group {
+        tag: PRINTER,
+        attrs: vec![
+            attr("printer-state-message", vec![Value::text("Out of paper")]),
+            attr(
+                "requesting-user-name-allowed",
+                vec![Value::name("ann"), Value::name("@staff")],
+            ),
+            attr("job-quota-period", vec![Value::Int(0)]),
+            attr("printer-is-accepting-jobs", vec![Value::Bool(true)]),
+        ],
+    };
+    let defaults = [("print-quality-default".to_string(), Value::Enum(5))];
+    let verbs = pkexec_rename_verbs("Laser", "Office", None, &s, true, &defaults, &settings)
+        .expect("verbs");
+    let line: Vec<String> = verbs.iter().flat_map(Verb::args).collect();
+    assert_eq!(
+        line.join("|"),
+        "add|Office|ipp://lab/ipp/print|stdin|Laser printer|\
+         |share|Office|true\
+         |queue-default|Office|print-quality|5\
+         |queue-setting|Office|requesting-user-name-allowed|ann,@staff\
+         |queue-setting|Office|job-quota-period|0\
+         |disable|Office|reject|Laser|move-jobs|Laser|Office|default|Office|delete|Laser",
+        "the state message stays behind; old goes last"
+    );
+    let typed = DeviceUri("smb://u:p@server/q".into());
+    assert!(
+        matches!(
+            pkexec_rename_verbs("Laser", "Office", Some(&typed), &s, false, &[], &settings),
+            Err(Error::Refused(_))
+        ),
+        "an address with a password never reaches a command line"
+    );
+    let undo: Vec<String> = pkexec_rename_undo("Laser", "Office", &verbs)
+        .iter()
+        .flat_map(Verb::args)
+        .collect();
+    assert_eq!(
+        undo.join("|"),
+        "accept|Laser|move-jobs|Office|Laser|default|Laser|delete|Office",
+        "a failed rename leaves the old queue as it was"
+    );
+    s.printers[0].device_uri = "file:/dev/null".into();
+    assert!(
+        matches!(
+            pkexec_rename_verbs("Laser", "Office", None, &s, true, &[], &settings),
+            Err(Error::Refused(_))
+        ),
+        "a queue writing a file is not remade as root"
+    );
+}
+
+#[test]
+fn a_failed_rename_of_a_rejecting_queue_without_jobs_only_drops_the_new_one() {
+    let verbs = [
+        Verb::Add {
+            name: "Office".into(),
+            uri: "ipp://lab/ipp/print".into(),
+            driver: HelperDriver::Raw,
+            info: String::new(),
+            location: String::new(),
+        },
+        Verb::Reject("Office".into()),
+        Verb::Delete("Laser".into()),
+    ];
+    assert_eq!(
+        pkexec_rename_undo("Laser", "Office", &verbs),
+        [Verb::Delete("Office".into())]
+    );
 }
