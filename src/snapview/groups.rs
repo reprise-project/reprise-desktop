@@ -392,6 +392,25 @@ impl Snapping {
             .then(|| self.member_zone(w, output, &live))
             .flatten()
             .filter(|&f| f != zone);
+        // A window alone in its group starts its splits over when it changes zone, and the
+        // active layout's too unless another group here still shows a member.
+        if from.is_some()
+            && let Some(i) = self.group_index(w)
+            && (self.groups[i].members.iter()).all(|&(_, m)| m == w || !live(m))
+        {
+            let fresh = Splits::new(&self.groups[i].layout, work);
+            let id = self.groups[i].id;
+            let held = (self.groups.iter())
+                .any(|g| g.id != id && self.here(g, output) && g.has_live(&live));
+            let key = self.key(output);
+            if !held
+                && let Some(a) =
+                    (self.active.get_mut(&key)).filter(|a| a.layout == self.groups[i].layout)
+            {
+                a.splits = fresh.clone();
+            }
+            self.groups[i].splits = fresh;
+        }
         let group = self.group_of(w);
         let joins = self.landing(output, &layout, true, work, &live).0;
         let occupant = from
@@ -629,27 +648,35 @@ impl Snapping {
     }
 
     /// The size ends: the followers it brought along, and what it did if it moved its window.
+    /// An open side moves its split as a followed one does.
     pub(super) fn end_resize(&mut self) -> (Vec<WindowId>, Option<SizeEnd>) {
         let partners = std::mem::take(&mut self.partners);
         let followers = partner_sides(&partners).into_iter().map(|f| f.0).collect();
+        let open = std::mem::take(&mut self.open);
         let (Some((window, start, edges)), Some(r)) = (self.resize.take(), self.last.take()) else {
             return (followers, None);
         };
         let followed: Vec<Edges> = partners.iter().map(|p| p.side).collect();
-        let off_zone = crate::snap::lone_side(start, r, edges, &followed);
+        let kept: Vec<Edges> = (followed.iter().copied())
+            .chain(open.iter().map(|o| o.0))
+            .collect();
+        let off_zone = crate::snap::lone_side(start, r, edges, &kept);
+        let kept = if off_zone { followed } else { kept };
         let mut moves: Vec<(bool, i32, i32)> = Vec::new();
         let mut done: Vec<Edges> = Vec::new();
-        for p in &partners {
-            if done.contains(&p.side) {
+        for side in kept {
+            if done.contains(&side) {
                 continue;
             }
-            done.push(p.side);
-            let vertical = p.side == Edges::LEFT || p.side == Edges::RIGHT;
+            done.push(side);
+            let vertical = side == Edges::LEFT || side == Edges::RIGHT;
             let (from, to) = (
-                crate::snap::side_at(start, p.side),
-                crate::snap::side_at(r, p.side),
+                crate::snap::side_at(start, side),
+                crate::snap::side_at(r, side),
             );
-            moves.push((vertical, from, to));
+            if from != to {
+                moves.push((vertical, from, to));
+            }
         }
         let end = SizeEnd {
             window,
@@ -749,6 +776,47 @@ impl Snapping {
         for &(vertical, from, to) in moves {
             a.move_split(vertical, from, to);
         }
+    }
+
+    /// The zones past `w`'s side `side` at split `line`, with their members; None unless the
+    /// split is off the area edge and bounds no zone of a member `live` holds but `w`.
+    pub fn open_past(
+        &self,
+        w: WindowId,
+        side: Edges,
+        line: i32,
+        live: &dyn Fn(WindowId) -> bool,
+    ) -> Option<Vec<(Rect, Vec<WindowId>)>> {
+        let g = &self.groups[self.group_index(w)?];
+        let zones = g.splits.current();
+        let own = g.members.iter().find(|m| m.1 == w)?.0;
+        let near = |v: i32| (v - line).abs() <= crate::snap::SNUG;
+        if near(crate::snap::side_at(g.splits.work(), side)) {
+            return None;
+        }
+        let (facing, beside) = match side {
+            Edges::LEFT => (Edges::RIGHT, Edges::LEFT),
+            Edges::RIGHT => (Edges::LEFT, Edges::RIGHT),
+            Edges::TOP => (Edges::BOTTOM, Edges::TOP),
+            _ => (Edges::TOP, Edges::BOTTOM),
+        };
+        let bounded = |z: Rect| {
+            near(crate::snap::side_at(z, facing)) || near(crate::snap::side_at(z, beside))
+        };
+        let shown = (g.members.iter())
+            .filter(|&&(_, m)| m != w && live(m))
+            .filter_map(|&(i, _)| zones.get(i));
+        if shown.into_iter().any(|&z| bounded(z)) {
+            return None;
+        }
+        let past: Vec<_> = (zones.iter().enumerate())
+            .filter(|&(i, z)| i != own && near(crate::snap::side_at(*z, facing)))
+            .map(|(i, z)| {
+                let held = (g.members.iter()).filter(|m| m.0 == i).map(|m| m.1);
+                (*z, held.collect())
+            })
+            .collect();
+        (!past.is_empty()).then_some(past)
     }
 
     /// The tiled sides of `w`'s zone: on its group's area edge or facing the zone of a member

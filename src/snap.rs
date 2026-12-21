@@ -13,6 +13,8 @@ pub fn sides(edges: Edges) -> impl Iterator<Item = Edges> {
 /// A terminal or editor sizes itself in whole cells, so it may stop a
 /// little short of its zone and still share the side.
 pub const SNUG: i32 = 32;
+/// The narrowest a zone with no window shown in it gets when a neighbour's side is sized into it.
+pub const OPEN_ZONE_MIN: i32 = 160;
 
 /// The side of `b` that follows side `side` of `a` when a drag moves it:
 /// `b`'s facing side when the two stand within [`SNUG`] of each other
@@ -91,6 +93,16 @@ pub fn hold_for(a: Rect, side: Edges, b: Rect, edge: Edges, min: (i32, i32)) -> 
         Edges::TOP => v.min(b.bottom() - min.1),
         Edges::BOTTOM => v.max(b.y + min.1),
         _ => v,
+    };
+    with_side(a, side, v)
+}
+
+/// `a` with its `side` held on the near side of line `wall`.
+pub fn hold_at(a: Rect, side: Edges, wall: i32) -> Rect {
+    let v = side_at(a, side);
+    let v = match side {
+        Edges::RIGHT | Edges::BOTTOM => v.min(wall),
+        _ => v.max(wall),
     };
     with_side(a, side, v)
 }

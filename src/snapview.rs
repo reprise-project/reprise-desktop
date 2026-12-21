@@ -57,6 +57,9 @@ pub struct Snapping {
     partners: Vec<Partner>,
     /// The grouped window a drag sizes: its start frame, dragged sides and last frame given.
     resize: Option<(WindowId, Rect, Edges)>,
+    /// The open sides the drag sizes, each with how far it may go: sides no member follows
+    /// whose split bounds no other shown member's zone, so moving it keeps the window snapped.
+    open: Vec<(Edges, i32)>,
     last: Option<Rect>,
     /// A move's window, group, zone and active layout at its start, for Escape.
     move_undo: Option<MoveUndo>,
@@ -102,8 +105,8 @@ struct Partner {
     start: Rect,
 }
 
-/// A size that moved its window: the splits (vertical, from, to) its followed sides moved, and
-/// whether a side no member followed moved too, which took the window off its zone.
+/// A size that moved its window: the splits (vertical, from, to) its followed and open sides
+/// moved, and whether any other side moved too, which took the window off its zone.
 #[derive(Debug, PartialEq)]
 struct SizeEnd {
     window: WindowId,
@@ -347,17 +350,18 @@ impl State {
         let Some(win) = self.win(w) else {
             return Edges::NONE;
         };
-        // A group's members share its desktop, so a desktop switch leaves their sides alone.
-        let shown = |m: WindowId| {
-            self.win(m).is_some_and(|x| {
-                x.mapped && !x.minimized && !x.shaded && !x.maximized && !x.fullscreen
-            })
-        };
         tiled(
             win.maximized,
             win.fullscreen,
-            self.wm.snap.tiled_sides(w, &shown),
+            self.wm.snap.tiled_sides(w, &|m| self.tiles_beside(m)),
         )
+    }
+
+    /// Whether a member `m` of a group tiles the sides of its members facing it. A group's
+    /// members share its desktop, so a desktop switch leaves their sides alone.
+    fn tiles_beside(&self, m: WindowId) -> bool {
+        self.win(m)
+            .is_some_and(|x| x.mapped && !x.minimized && !x.shaded && !x.maximized && !x.fullscreen)
     }
 
     /// Each window's tiled sides follow its zone and its group's shown members. Runs with
@@ -418,7 +422,12 @@ impl State {
         for p in &partners {
             self.set_resizing(p.window, true);
         }
+        let open: Vec<(Edges, i32)> = (crate::snap::sides(edges))
+            .filter(|&s| !had.contains(s) && !partners.iter().any(|p| p.side == s))
+            .filter_map(|s| Some((s, self.open_wall(w, s, start)?)))
+            .collect();
         self.wm.snap.partners.extend(partners);
+        self.wm.snap.open.extend(open);
     }
 
     /// `r`, the drag's frame for its window, held back so followers keep their smallest size.
@@ -435,7 +444,56 @@ impl State {
             let min = (limits.min.0 + pad.0, limits.min.1 + pad.1);
             r = crate::snap::hold_for(r, p.side, p.start, p.edge, min);
         }
+        // An open side stops at its wall only while the size keeps the window snapped.
+        let snap = &self.wm.snap;
+        if let Some((_, start, edges)) = snap.resize {
+            let kept: Vec<Edges> = (snap.partners.iter().map(|p| p.side))
+                .chain(snap.open.iter().map(|o| o.0))
+                .collect();
+            if !crate::snap::lone_side(start, r, edges, &kept) {
+                for &(side, wall) in &snap.open {
+                    r = crate::snap::hold_at(r, side, wall);
+                }
+            }
+        }
         r
+    }
+
+    /// How far `w`'s open side `side` may go from `start`: each zone past it keeps
+    /// [`crate::snap::OPEN_ZONE_MIN`] and its hidden members' smallest frame. None if not open.
+    fn open_wall(&self, w: WindowId, side: Edges, start: Rect) -> Option<i32> {
+        let line = crate::snap::side_at(start, side);
+        let past = (self.wm.snap).open_past(w, side, line, &|m| self.tiles_beside(m))?;
+        let vertical = side == Edges::LEFT || side == Edges::RIGHT;
+        let floor = |members: &[WindowId]| {
+            (members.iter().filter_map(|&m| self.win(m)))
+                .map(|win| {
+                    let min = win.size_limits().min;
+                    let pad = (
+                        win.geom.total.0 - win.geom.client.width,
+                        win.geom.total.1 - win.geom.client.height,
+                    );
+                    if vertical {
+                        min.0 + pad.0
+                    } else {
+                        min.1 + pad.1
+                    }
+                })
+                .fold(crate::snap::OPEN_ZONE_MIN, i32::max)
+        };
+        let far = matches!(side, Edges::RIGHT | Edges::BOTTOM);
+        let lines = past.iter().map(|(z, members)| {
+            if far {
+                crate::snap::side_at(*z, side) - floor(members)
+            } else {
+                crate::snap::side_at(*z, side) + floor(members)
+            }
+        });
+        Some(if far {
+            lines.min()?.max(line)
+        } else {
+            lines.max()?.min(line)
+        })
     }
 
     /// Move each follower's sides onto `r`; left and top sides are placed once the client's size
@@ -466,6 +524,7 @@ impl State {
         let partners = std::mem::take(&mut self.wm.snap.partners);
         self.wm.snap.resize = None;
         self.wm.snap.last = None;
+        self.wm.snap.open.clear();
         for (window, start, _) in partner_sides(&partners) {
             self.set_resizing(window, false);
             let Some(win) = self.win(window) else {
@@ -478,18 +537,15 @@ impl State {
         }
     }
 
-    /// The size ended: followers stop, the group's zones take the moved splits, and a side no
-    /// member followed takes the sized window off its zone: out of the group, with no size from
-    /// before the snap. A window still in its zone keeps that size, followers included.
+    /// The size ended: the group's zones take the splits its followed or open sides moved; any
+    /// other moved side takes the window out of its group, with no size from before the snap.
     pub(crate) fn end_group_resize(&mut self) {
         let (followers, end) = self.wm.snap.end_resize();
         for &w in &followers {
             self.set_resizing(w, false);
         }
         if let Some(end) = end {
-            let start = end.start;
-            let centre = (start.x + start.width / 2, start.y + start.height / 2);
-            if let Some(out) = self.output_at(f64::from(centre.0), f64::from(centre.1)) {
+            if let Some(out) = self.output_for_frame(end.start) {
                 let work = self.usable_area(Some(&out));
                 self.wm.snap.move_splits(end.window, work, &end.moves);
             }
