@@ -119,6 +119,15 @@ impl MediaProbes {
         (self.known).insert(it.path.clone(), (stamp(it), Some(media)));
     }
 
+    /// Whether `it` is a sound or video file with no answer at its size and date that this
+    /// listing still means to read.
+    pub(crate) fn unread(&self, it: &Item) -> bool {
+        want_of(it).is_some_and(|w| {
+            (self.known.get(&w.path)).is_none_or(|(at, _)| *at != w.stamp)
+                && self.later.get(&w.path).is_none_or(|&n| n < 2)
+        })
+    }
+
     fn knows(&self, w: &Want) -> bool {
         !self.stale.contains(&w.path)
             && (self.known.get(&w.path)).is_some_and(|(at, _)| *at == w.stamp)

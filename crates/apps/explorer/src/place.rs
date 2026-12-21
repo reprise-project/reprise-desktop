@@ -818,7 +818,9 @@ pub fn sized(it: &Item) -> bool {
 /// `items`' indices in the order a column showing `field` puts them. Ascending
 /// lists folders ([`Item::is_folder`]) first, each part by the column's key (kind
 /// case-insensitively, size and dates numerically, a folder's size as [`sized`] has it, folder
-/// by path), then by name ([`natural_key`]); descending reverses that. The Desktop's rows
+/// by path), then by name ([`natural_key`]); descending reverses that. A song column puts the
+/// songs `media` has not read yet ([`MediaProbes::unread`]) after the other files in either
+/// direction, so the rows read so far hold the top while the reads run. The Desktop's rows
 /// ([`Place::of_row`]) lead either way, in the tree's order. Keys are built once per item; Total Size and Free Space read Computer's
 /// drives' `spaces`, and a song column what `media` has read ([`song_key`]).
 pub(crate) fn sort_order(
@@ -844,7 +846,11 @@ pub(crate) fn sort_order(
             }
             Field::Name => ColumnKey::Name,
         };
-        (!it.is_folder(), by, natural_key(it.label()))
+        // An unread song follows every read file either way: descending reverses the keys, so
+        // there it takes the low one.
+        let unread =
+            matches!(field, Field::Artist | Field::Album | Field::Length) && media.unread(it);
+        (!it.is_folder(), unread == asc, by, natural_key(it.label()))
     };
     let mut order: Vec<usize> = (0..items.len()).collect();
     order.sort_by_cached_key(|&i| key(i));
@@ -1913,6 +1919,76 @@ mod tests {
         };
         assert_eq!(names(true), ["a", "b", "small", "big"]);
         assert_eq!(names(false), ["big", "small", "b", "a"]);
+    }
+
+    #[test]
+    fn songs_not_read_yet_follow_the_read_files_whichever_way_a_song_column_sorts() {
+        let item = |name: &str, is_dir: bool, mime: Option<&str>| Item {
+            name: name.to_string(),
+            path: PathBuf::from("/d").join(name),
+            is_dir,
+            is_link: false,
+            exec: false,
+            program: None,
+            hidden: false,
+            size: 1,
+            modified: None,
+            mime: mime.map(Into::into),
+            kind: String::new(),
+            describing: None,
+            drive: None,
+            mount_root: false,
+            takes_writes: false,
+            has_password: false,
+            allow_launching: false,
+            folder_sized: false,
+            trashed: None,
+            shortcut: None,
+        };
+        let song = |name: &str| item(name, false, Some("audio/mpeg"));
+        let items = [
+            song("a unread.mp3"),
+            item("Folder", true, None),
+            song("zappa.mp3"),
+            item("notes.txt", false, Some("text/plain")),
+            song("abba.mp3"),
+            song("b unread.mp3"),
+        ];
+        let mut media = MediaProbes::default();
+        for (i, artist) in [(2, "Zappa"), (4, "Abba")] {
+            let tags = reprisefs::media::Media {
+                artist: Some(artist.into()),
+                ..Default::default()
+            };
+            media.put(&items[i], tags);
+        }
+        let names = |asc| -> Vec<&str> {
+            (sort_order(&items, Field::Artist, asc, &Spaces::default(), &media).into_iter())
+                .map(|i| items[i].name.as_str())
+                .collect()
+        };
+        assert_eq!(
+            names(true),
+            [
+                "Folder",
+                "notes.txt",
+                "abba.mp3",
+                "zappa.mp3",
+                "a unread.mp3",
+                "b unread.mp3"
+            ]
+        );
+        assert_eq!(
+            names(false),
+            [
+                "zappa.mp3",
+                "abba.mp3",
+                "notes.txt",
+                "b unread.mp3",
+                "a unread.mp3",
+                "Folder"
+            ]
+        );
     }
 
     #[test]
