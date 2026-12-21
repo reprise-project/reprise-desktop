@@ -25,6 +25,7 @@ update-count =
 headline-unchecked = Reprise has not checked for updates yet.
 headline-checking = Checking for updates...
 headline-up-to-date = Your computer is up to date.
+headline-none-found = No updates were found.
 headline-none-selected = 0 of { $updates } selected. Check the updates you want to install.
 headline-some-selected = { NUMBER($picked, useGrouping: "false") } of { $updates } selected. Click Install to download and install { $picked ->
         [one] it
@@ -72,6 +73,7 @@ tip-due-system = Restart to finish updating
 tip-due-reprise = Log off or restart to finish updating Reprise
 tip-logoff = Log off to finish installing updates
 tip-up-to-date = Your computer is up to date
+tip-none-found = No updates were found
 tip-available = { $updates } { $count ->
         [one] is
        *[other] are
@@ -93,6 +95,7 @@ balloon-installed-title = Updates installed
 balloon-installed-restart = Restart your computer to finish installing them.
 balloon-installed-logoff = Log off and back on to finish installing them.
 balloon-installed-none = Your computer is up to date.
+balloon-installed-none-found = No other updates were found.
 balloon-due-system-title = Restart to finish updating
 balloon-due-system = The system was updated. Some devices may not work until you restart.
 balloon-due-reprise-title = Reprise was updated
