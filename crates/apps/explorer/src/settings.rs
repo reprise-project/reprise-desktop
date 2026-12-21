@@ -462,7 +462,7 @@ fn song_columns() -> [listview::Column; 3] {
         listview::Column::new(&tr!("song-column-album"), 140),
         listview::Column {
             title: tr!("song-column-length"),
-            width: 60,
+            width: 70,
             right: true,
             figure: None,
         },
@@ -514,6 +514,30 @@ impl Folders {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn each_song_column_shows_its_title_whole_beside_the_sort_arrow_in_each_interface() {
+        use reprisekit::interface::Interface;
+        reprisekit::pins::fonts();
+        let mut cut = Vec::new();
+        for look in [Interface::Classic, Interface::Blue, Interface::Glass] {
+            for pct in [100, 150] {
+                let theme = reprisekit::interfaces::theme_for(look).with_text_size(pct);
+                let text = reprisekit::text::TextRenderer::load(&theme.fonts);
+                let (px, u, p) = (theme.fonts.size_px, theme.text, theme.paint());
+                for col in song_columns() {
+                    let need = listview::sorted_title_width(&col, &text, &p, px, u);
+                    if need > col.width {
+                        cut.push(format!(
+                            "{look:?} {pct}% {} {} < {need}",
+                            col.title, col.width
+                        ));
+                    }
+                }
+            }
+        }
+        assert!(cut.is_empty(), "titles cut: {cut:?}");
+    }
 
     #[test]
     fn a_write_after_two_failed_ones_carries_the_keys_of_both() {
@@ -707,7 +731,7 @@ mod tests {
             [
                 ("Artist", 140, false),
                 ("Album", 140, false),
-                ("Length", 60, true)
+                ("Length", 70, true)
             ]
             .map(|(t, w, r)| (t.to_string(), w, r))
         );
