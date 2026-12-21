@@ -2079,6 +2079,30 @@ fn a_top_edge_drop_maximizes_on_the_output_under_the_pointer() {
 }
 
 #[test]
+fn a_window_centred_on_no_output_snaps_on_the_output_most_under_it() {
+    let mut h = crate::harness::Harness::new();
+    h.add_output("TEST-1", 1024, 768, Some((0, 0)));
+    let short = h.add_output("TEST-2", 1024, 300, Some((1024, 0)));
+    h.dispatch();
+    let mut c = h.connect();
+    let w = h.map_toplevel(&mut c, "test.app", 300, 900).id;
+    h.state.move_to(w, 1100, 0);
+    h.roundtrip(&mut c);
+    let r = h.state.win(w).expect("window").frame_rect();
+    let centre = (f64::from(r.x + r.width / 2), f64::from(r.y + r.height / 2));
+    assert_eq!(
+        h.state.output_exactly_at(centre.0, centre.1),
+        None,
+        "its centre is on no output: {r:?}"
+    );
+    assert_eq!(h.state.output_for_frame(r), Some(short.clone()));
+    super_arrow(&mut h, &mut c, KEY_LEFT);
+    let work = h.state.usable_area(Some(&short));
+    let r = h.state.win(w).expect("window").frame_rect();
+    assert_eq!((r.x, r.y), (work.x, work.y), "TEST-2's left half: {r:?}");
+}
+
+#[test]
 fn a_window_snapped_by_a_drop_on_another_output_restores_on_that_output() {
     let (mut h, mut c, w, _, big) = two_sizes();
     h.state.move_to(w, 100, 120);

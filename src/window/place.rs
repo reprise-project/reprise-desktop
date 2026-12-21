@@ -184,8 +184,9 @@ pub fn centre_on(parent: Rect, size: (i32, i32), area: Rect) -> (i32, i32) {
 }
 
 impl State {
-    /// A maximized or fullscreen `w`'s output at its origin (its size lags), else the one under its
-    /// centre; in lock mode only Remote outputs count, the remote primary when neither is one.
+    /// A maximized or fullscreen `w`'s output at its origin (its size lags), else the one its frame
+    /// is on ([`State::output_for_frame`]); in lock mode only Remote outputs count, the remote
+    /// primary when neither is one.
     pub(crate) fn fit_output(&self, w: WindowId) -> Option<smithay::output::Output> {
         let win = self.win(w)?;
         let r = win.frame_rect();
@@ -196,10 +197,10 @@ impl State {
         let fitted = (win.maximized || win.fullscreen)
             .then(|| self.scene.outputs().iter().find(at_origin).cloned())
             .flatten();
-        let (cx, cy) = (r.x + r.width / 2, r.y + r.height / 2);
         if !crate::console::remote_side(self) {
-            return fitted.or_else(|| self.output_at(f64::from(cx), f64::from(cy)));
+            return fitted.or_else(|| self.output_for_frame(r));
         }
+        let (cx, cy) = (r.x + r.width / 2, r.y + r.height / 2);
         let remotes = crate::virtualout::remote_outputs(self);
         (fitted.filter(crate::virtualout::is_remote))
             .or_else(|| (remotes.into_iter()).find(|o| self.layout_box(Some(o)).contains(cx, cy)))
@@ -294,13 +295,13 @@ impl State {
 
     /// Put the bounds `refresh_bounds` sends into `w`'s pending state; true when they changed.
     /// They come from the output a maximized or fullscreen window fills, else the one its way
-    /// puts it on, else the one under its centre.
+    /// puts it on, else the one its frame is on ([`State::output_for_frame`]).
     pub(crate) fn set_bounds(&mut self, w: WindowId) -> bool {
         self.set_bounds_at(w, None)
     }
 
     /// [`State::set_bounds`], or with `to`, the frame `w` is about to have, the bounds of the
-    /// output under its centre.
+    /// output that frame is on.
     fn set_bounds_at(&mut self, w: WindowId, to: Option<Rect>) -> bool {
         let Some(win) = self.win(w).filter(|w| w.mapped) else {
             return false;
@@ -308,12 +309,12 @@ impl State {
         let Some(t) = win.xdg() else {
             return false;
         };
-        let centre =
-            |r: Rect| self.output_at((r.x + r.width / 2) as f64, (r.y + r.height / 2) as f64);
         let out = match (to, win.maximized || win.fullscreen) {
-            (Some(r), _) => centre(r),
+            (Some(r), _) => self.output_for_frame(r),
             (None, true) => self.fit_output(w),
-            (None, false) => (self.way_output(w)).or_else(|| centre(win.frame_rect())),
+            (None, false) => {
+                (self.way_output(w)).or_else(|| self.output_for_frame(win.frame_rect()))
+            }
         };
         let area = self.usable_area(out.as_ref());
         if out.is_none() || area.width <= 0 || area.height <= 0 {
