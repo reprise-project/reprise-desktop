@@ -112,6 +112,8 @@ struct AccountsApp {
     error_icon: Option<Canvas>,
     icons_scale: i32,
     job: Option<(Receiver<Answer>, After)>,
+    /// The steps the job out reached.
+    steps: Option<Receiver<acct::Step>>,
     /// A read of the open sheet's password mode, and the Apply or OK waiting on it.
     mode_read: Option<(
         Receiver<zbus::Result<acct::PasswordMode>>,
@@ -167,6 +169,7 @@ impl AccountsApp {
             error_icon: None,
             icons_scale: 0,
             job: None,
+            steps: None,
             mode_read: None,
             told: None,
             reread: false,
@@ -535,15 +538,24 @@ impl AccountsApp {
             return false;
         }
         let src = self.accounts;
+        let (step_tx, steps) = channel();
+        let waker = self.waker.clone();
         let rx = self.spawn(move || {
+            let said = |step| {
+                let _ = step_tx.send(step);
+                if let Some(w) = &waker {
+                    w.wake();
+                }
+            };
             let done = if ops.is_empty() {
                 Ok(())
             } else {
-                (src.apply)(&ops)
+                (src.apply)(&ops, &said)
             };
             (done, (src.read)())
         });
         self.job = Some((rx, after));
+        self.steps = Some(steps);
         self.set_busy(true);
         true
     }
@@ -601,7 +613,8 @@ impl AccountsApp {
         let accounts = self.accounts_done();
         let moved = self.told();
         let mode = self.mode_done();
-        if accounts || remote || fingers || moved || mode {
+        let stepped = self.stepped();
+        if accounts || remote || fingers || moved || mode || stepped {
             Reply::redraw_all()
         } else {
             Reply::none()
@@ -682,6 +695,18 @@ impl AccountsApp {
         true
     }
 
+    /// The job out reached a step: the main window says so. True when it had.
+    fn stepped(&mut self) -> bool {
+        let Some(step) = self.steps.as_ref().and_then(|rx| rx.try_iter().last()) else {
+            return false;
+        };
+        let text = match step {
+            acct::Step::Handing => tr!("accounts-handing"),
+        };
+        self.users.set_status(Some(text));
+        true
+    }
+
     /// The accounts job came back: show the accounts and what it did. True when it had.
     fn accounts_done(&mut self) -> bool {
         let Some((rx, after)) = &self.job else {
@@ -692,6 +717,8 @@ impl AccountsApp {
         };
         let after = *after;
         self.job = None;
+        self.steps = None;
+        self.users.set_status(None);
         self.set_busy(false);
         match read {
             Ok(rows) => {
@@ -2169,6 +2196,35 @@ mod tests {
     }
 
     #[test]
+    fn the_window_says_files_are_being_handed_over_until_the_delete_lands() {
+        let rows = vec![user(1000, "jo", true, true), user(1001, "al", false, false)];
+        let mut app = stub_accounts(rows, acct::PasswordMode::Regular);
+        app.accounts.apply = |_, said| {
+            said(acct::Step::Handing);
+            Ok(())
+        };
+        let intro = |app: &AccountsApp| match app.users.form.item("intro").map(|i| &i.control) {
+            Some(form::Control::Label { text, .. }) => text.clone(),
+            _ => String::new(),
+        };
+        let delete = Op::Delete {
+            uid: 1001,
+            remove_files: false,
+        };
+        assert!(app.run(vec![delete], After::Remove));
+        assert!(app.stepped());
+        assert_eq!(
+            intro(&app),
+            "Handing the account's files to the administrator..."
+        );
+        assert!(app.accounts_done());
+        assert_eq!(
+            intro(&app),
+            "Pick an account to change, or add one for someone new."
+        );
+    }
+
+    #[test]
     fn a_logged_on_account_is_logged_off_before_the_delete_question() {
         let mut al = user(1001, "al", false, false);
         al.real_name = "Al Bo".into();
@@ -2248,7 +2304,7 @@ mod tests {
         let mut al = user(1001, "al", false, false);
         (al.logged_on, al.online) = (true, true);
         let mut app = stub_accounts(vec![user(1000, "jo", true, true), al], Default::default());
-        app.accounts.apply = |_| Err(acct::Failure::Dismissed);
+        app.accounts.apply = |_, _| Err(acct::Failure::Dismissed);
         app.answered(Ask::LogOff(1001), Some(0));
         app.event(MAIN, Event::Wake, &mut test_ctx());
         assert!(app.asking.is_empty() && error_text(&app).is_none());
@@ -2413,7 +2469,7 @@ mod tests {
         app.accounts = acct::Sources {
             read: || Ok(ROWS.with_borrow(Clone::clone)),
             password_mode: |_, _| Ok(MODE.get()),
-            apply: |ops| {
+            apply: |ops, _| {
                 APPLIED.with_borrow_mut(|a| a.push(ops.to_vec()));
                 Ok(())
             },

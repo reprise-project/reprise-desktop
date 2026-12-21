@@ -75,6 +75,8 @@ pub struct Users {
     pub loaded: bool,
     /// A change is under way: Remove greys until it lands.
     pub busy: bool,
+    /// What a long change is doing, shown in place of the intro while it runs.
+    status: Option<String>,
     /// Laid out as a settings page with a side pane ([`Users::restyle`]).
     pane: bool,
     /// The nav row across the top, while [`Users::row_height`] is not 0.
@@ -191,6 +193,7 @@ impl Users {
             failed: None,
             loaded: false,
             busy: false,
+            status: None,
             pane: false,
             nav: Nav::default(),
             top: 0,
@@ -247,6 +250,19 @@ impl Users {
         (self.short, self.narrow) = (0, 0);
         self.set_row(self.top);
         self.write();
+        self.show_status();
+    }
+
+    /// Show `status` in place of the intro until it is set back to None.
+    pub fn set_status(&mut self, status: Option<String>) {
+        self.status = status;
+        self.show_status();
+    }
+
+    fn show_status(&mut self) {
+        let intro = tr!("accounts-intro");
+        self.form
+            .set_text("intro", self.status.as_deref().unwrap_or(&intro));
     }
 
     /// The client at 100%, under the nav row.
@@ -655,9 +671,16 @@ pub(crate) mod tests {
         let over = reprisekit::interfaces::form_overflows(|_, _, _| {
             let mut page = Users::new();
             page.restyle(true);
+            let mut handing = Users::new();
+            handing.set_status(Some(tr!("accounts-handing")));
+            let mut page_handing = Users::new();
+            page_handing.restyle(true);
+            page_handing.set_status(Some(tr!("accounts-handing")));
             vec![
                 ("users".into(), Users::new().form),
                 ("page".into(), page.form),
+                ("handing".into(), handing.form),
+                ("page handing".into(), page_handing.form),
             ]
         });
         assert!(over.is_empty(), "{}", over.join("\n"));
