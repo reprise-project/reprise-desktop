@@ -281,8 +281,47 @@ fn a_command_runs_on_its_printer_and_organize_renames_it_in_place() {
     );
     assert_eq!(f.shell.cmdbar.bar.pressed, None, "Organize lets go");
     assert_eq!(f.shell.focus, Part::List);
-    let acts: Vec<bool> = organize(None).iter().map(|(_, a)| a.is_some()).collect();
+    let acts: Vec<bool> = organize(None, Default::default())
+        .iter()
+        .map(|(_, a)| a.is_some())
+        .collect();
     assert_eq!(acts, [false; 3], "with nothing selected Organize is greyed");
+}
+
+#[test]
+fn commands_and_organize_rows_that_ask_for_an_administrator_wear_the_shield() {
+    let ctx = glass(Mode::Light);
+    let mut f = folder(&ctx);
+    let s = snapshot();
+    let pkexec = cups::Prompts {
+        any: true,
+        set_default: false,
+        cancel_all: true,
+    };
+    f.shield(pkexec, &s);
+    select(&mut f, Some(1));
+    let shielded: Vec<String> = (f.shell.cmdbar.bar.left.iter())
+        .filter(|i| i.shield)
+        .map(|i| i.label.clone())
+        .collect();
+    assert_eq!(
+        shielded,
+        ["Add a printer", "Resume printing", "Cancel all documents"],
+        "the account sets its own default"
+    );
+    let organize: Vec<(String, bool)> = (organize(Some("Laser"), pkexec).into_iter())
+        .filter_map(|(row, _)| match row {
+            MenuItem::Entry { label, shield, .. } => Some((label, shield)),
+            _ => None,
+        })
+        .collect();
+    let organize: Vec<(&str, bool)> = (organize.iter()).map(|(l, s)| (l.as_str(), *s)).collect();
+    assert_eq!(
+        organize,
+        [("Rename", true), ("Delete", true), ("Properties", false)]
+    );
+    f.shield(cups::Prompts::default(), &s);
+    assert!(!f.shell.cmdbar.bar.left.iter().any(|i| i.shield));
 }
 
 #[test]

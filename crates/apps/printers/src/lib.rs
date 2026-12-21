@@ -586,11 +586,12 @@ impl PrintersApp {
     }
 
     fn open_queue(&mut self, printer: &str) -> Opened {
-        let (icon, snap) = (&self.doc_icon, &self.snapshot);
+        let (icon, snap, prompts) = (&self.doc_icon, &self.snapshot, self.admin_prompts);
         let opened = self.queues.open(printer, &mut self.ids, || {
             let mut q = queue::Queue::new(printer);
             q.icon = icon.clone().map(Rc::new);
             q.refresh(snap);
+            q.shield(prompts, snap);
             q
         });
         if let Opened::New(id) = opened {
@@ -703,8 +704,8 @@ impl PrintersApp {
         self.renaming.insert(new);
     }
 
-    /// The folder's tasks, the wizard's Finish and Search Again and every sheet's Apply wear the
-    /// administrator shield where `on` says they ask.
+    /// The folder's tasks, commands and menus, each queue's Printer menu, the wizard's Finish and
+    /// Search Again and every sheet's Apply wear the administrator shield where `on` says they ask.
     fn shield(&mut self, on: cups::Prompts) {
         self.admin_prompts = on;
         self.folder.shield(on, &self.snapshot);
@@ -713,6 +714,9 @@ impl PrintersApp {
         }
         for p in self.props.values_mut() {
             p.shield_apply(on.any);
+        }
+        for q in self.queues.values_mut() {
+            q.shield(on, &self.snapshot);
         }
     }
 

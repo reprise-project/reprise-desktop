@@ -57,6 +57,9 @@ pub enum MenuItem {
         enter_only: bool,
         /// Takes no access key, not even its first letter.
         keyless: bool,
+        /// Asks for an administrator: the shield takes the icon column, in place of an icon or a
+        /// Classic check mark, and is read as the row's description. Set by [`MenuItem::shield`].
+        shield: bool,
     },
     Separator,
     /// A section's title over its rows, with a rule to the menu's edge; never lit or picked.
@@ -83,6 +86,7 @@ impl MenuItem {
             glyph: None,
             enter_only: false,
             keyless: false,
+            shield: false,
         }
     }
 
@@ -165,6 +169,12 @@ impl MenuItem {
     pub fn keyless(mut self, on: bool) -> MenuItem {
         if let MenuItem::Entry { keyless, .. } = &mut self {
             *keyless = on;
+        }
+        self
+    }
+    pub fn shield(mut self, on: bool) -> MenuItem {
+        if let MenuItem::Entry { shield, .. } = &mut self {
+            *shield = on;
         }
         self
     }

@@ -1,6 +1,6 @@
 //! The administrator shield, 12x14: a shield quartered blue and gold under a dark rim, grey when
-//! greyed. A push button, message-box button or link that asks for an administrator draws it
-//! before its label, a task-pane row in its icon slot.
+//! greyed. A push button, message-box button, link or command-bar command that asks for an
+//! administrator draws it before its label, a task-pane or menu row in its icon slot.
 
 use crate::raster::Canvas;
 use crate::shape::{self, polygon, premul};

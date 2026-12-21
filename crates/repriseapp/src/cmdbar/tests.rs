@@ -221,6 +221,18 @@ fn commands_past_the_bar_fold_into_more_and_its_menu_runs_them() {
     assert_eq!(b.access_key(&alt('c')), Some(ids[3]), "folded, still Alt+C");
 }
 
+#[test]
+fn a_folded_command_keeps_its_shield_in_the_more_menu() {
+    let mut b = bar();
+    b.bar.left[3].shield = true;
+    let folded = b.folded(&laid(&b, 200));
+    let shields: Vec<bool> = (folded.iter())
+        .map(|(row, _)| matches!(row, MenuItem::Entry { shield: true, .. }))
+        .collect();
+    assert_eq!(shields.last(), Some(&true), "{shields:?}");
+    assert!(!shields[..shields.len() - 1].contains(&true));
+}
+
 /// The menu takes the pointer while open, so the window's leave on the way into it never reaches
 /// the bar.
 #[test]
