@@ -703,6 +703,9 @@ fn handoff_failed(printer: &str, e: &cups::Error) -> Option<Msg> {
 /// The message box for a failed request about printer `about`; a dismissed password prompt has
 /// none.
 fn failed(cmd: &Cmd, about: Option<&str>, e: &cups::Error) -> Option<Msg> {
+    if *e == cups::Error::NeedsHelper {
+        cups::log_needs_helper();
+    }
     (*e != cups::Error::Dismissed).then(|| Msg::Failed {
         title: title(cmd),
         body: body(cmd, e),

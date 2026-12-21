@@ -299,6 +299,28 @@ fn admin_operations_go_to_the_helper_only_when_cupsd_says_no() {
 }
 
 #[test]
+fn the_rights_check_lists_no_devices_on_admin_and_needs_the_helper_only_without_it() {
+    let cupsd = FakeCupsd::start(|_| refused(0x0403));
+    let mut c = cupsd.client();
+    assert_eq!(may_change(&c), Err(Error::NeedsHelper));
+    let h = Arc::new(pkhelper::fake::Fake::installed());
+    c.helper = h.clone();
+    assert_eq!(may_change(&c), Ok(()), "the helper may change printers");
+    assert!(
+        h.calls().is_empty(),
+        "the check runs nothing through the helper"
+    );
+    let get_devices = format!("0x{CUPS_GET_DEVICES:04x}");
+    assert_eq!(cupsd.requests(), [get_devices.clone(), get_devices]);
+    assert_eq!(cupsd.resources(), ["/admin/", "/admin/"]);
+    let schemes = cupsd.sent(CUPS_GET_DEVICES);
+    let schemes = schemes
+        .first(OPERATION)
+        .and_then(|g| g.str("include-schemes"));
+    assert_eq!(schemes, Some("none"), "no backend searched");
+}
+
+#[test]
 fn a_device_scan_without_the_prompt_never_asks_the_helper() {
     let h = Arc::new(pkhelper::fake::Fake {
         found: std::collections::BTreeMap::from([
@@ -975,10 +997,12 @@ fn a_rename_deletes_the_old_queue_when_making_the_new_one_the_default_fails() {
 }
 
 /// A cupsd on a Unix socket: it records every IPP request in order, its operation in `status`,
-/// and answers each with the reply `answer` builds (see [`ok`] and [`refused`]).
+/// and the resource it was posted to, and answers each with the reply `answer` builds (see
+/// [`ok`] and [`refused`]).
 pub(crate) struct FakeCupsd {
     path: std::path::PathBuf,
     seen: Arc<std::sync::Mutex<Vec<Response>>>,
+    resources: Arc<std::sync::Mutex<Vec<String>>>,
 }
 
 impl FakeCupsd {
@@ -991,7 +1015,8 @@ impl FakeCupsd {
         std::fs::remove_file(&path).ok();
         let listener = std::os::unix::net::UnixListener::bind(&path).expect("bind");
         let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
-        let log = seen.clone();
+        let resources = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let (log, posted) = (seen.clone(), resources.clone());
         std::thread::spawn(move || {
             for mut s in listener.incoming().map_while(|s| s.ok()) {
                 let mut raw = Vec::new();
@@ -1014,6 +1039,9 @@ impl FakeCupsd {
                         Ok(n) => raw.extend_from_slice(&buf[..n]),
                     }
                 };
+                let line = String::from_utf8_lossy(&raw[..raw.len().min(256)]).into_owned();
+                let resource = line.split_whitespace().nth(1).unwrap_or("").to_string();
+                posted.lock().unwrap().push(resource);
                 let req = ipp::parse(&body).expect("an IPP request");
                 let reply = answer(&req).encode();
                 log.lock().unwrap().push(req);
@@ -1025,7 +1053,11 @@ impl FakeCupsd {
                 s.write_all(&reply).ok();
             }
         });
-        FakeCupsd { path, seen }
+        FakeCupsd {
+            path,
+            seen,
+            resources,
+        }
     }
 
     pub(crate) fn client(&self) -> Client {
@@ -1040,6 +1072,11 @@ impl FakeCupsd {
     /// Move-Job sends to and the name a Print-Job prints under.
     pub(crate) fn requests(&self) -> Vec<String> {
         self.seen.lock().unwrap().iter().map(request_line).collect()
+    }
+
+    /// The resource each request was posted to, in order.
+    fn resources(&self) -> Vec<String> {
+        self.resources.lock().unwrap().clone()
     }
 
     fn sent(&self, op: u16) -> Response {
