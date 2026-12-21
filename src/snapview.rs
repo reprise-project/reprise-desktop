@@ -121,9 +121,12 @@ fn output_key(o: &Output) -> u64 {
     h.finish()
 }
 
-/// Whether a window is tiled: in a snap group, neither maximized nor fullscreen.
-fn tiled(maximized: bool, fullscreen: bool, group: Option<u64>) -> bool {
-    group.is_some() && !maximized && !fullscreen
+/// A window's tiled sides: its zone's in a snap group (`sides`), none maximized or fullscreen.
+fn tiled(maximized: bool, fullscreen: bool, sides: Option<Edges>) -> Edges {
+    match maximized || fullscreen {
+        true => Edges::NONE,
+        false => sides.unwrap_or(Edges::NONE),
+    }
 }
 
 /// The client size that makes `win`'s frame the size of `r`, within the client's limits.
@@ -310,43 +313,62 @@ impl State {
         }
         // Same configure as the size, so a client that rounds to a grid takes the zone's size
         // exactly.
-        self.set_tiled(w, true);
+        self.set_tiled(w, self.tiled_sides(w));
         self.request_size_within(w, (cw, ch), most);
     }
 
-    /// Set or clear the four tiled states in `w`'s pending xdg configure; whether they changed.
-    fn set_tiled(&self, w: WindowId, on: bool) -> bool {
+    /// Set the tiled states of `sides` in `w`'s pending xdg configure and clear the rest;
+    /// whether they changed.
+    fn set_tiled(&self, w: WindowId, sides: Edges) -> bool {
         use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel::State as S;
         let Some(t) = self.win(w).and_then(crate::window::Window::xdg) else {
             return false;
         };
         t.with_pending_state(|s| {
             let mut changed = false;
-            for state in [S::TiledLeft, S::TiledRight, S::TiledTop, S::TiledBottom] {
-                changed |= if on {
-                    s.states.set(state)
-                } else {
-                    s.states.unset(state)
+            for (state, side) in [
+                (S::TiledLeft, Edges::LEFT),
+                (S::TiledRight, Edges::RIGHT),
+                (S::TiledTop, Edges::TOP),
+                (S::TiledBottom, Edges::BOTTOM),
+            ] {
+                changed |= match sides.contains(side) {
+                    true => s.states.set(state),
+                    false => s.states.unset(state),
                 };
             }
             changed
         })
     }
 
-    /// Windows tiled while they hold a snap zone; ones that left one hear so. Runs with
+    /// `w`'s tiled sides: those of its zone on the work area's edge or against a shown member of
+    /// its group. A client draws no resize border on a tiled side.
+    fn tiled_sides(&self, w: WindowId) -> Edges {
+        let Some(win) = self.win(w) else {
+            return Edges::NONE;
+        };
+        // A group's members share its desktop, so a desktop switch leaves their sides alone.
+        let shown = |m: WindowId| {
+            self.win(m).is_some_and(|x| {
+                x.mapped && !x.minimized && !x.shaded && !x.maximized && !x.fullscreen
+            })
+        };
+        tiled(
+            win.maximized,
+            win.fullscreen,
+            self.wm.snap.tiled_sides(w, &shown),
+        )
+    }
+
+    /// Each window's tiled sides follow its zone and its group's shown members. Runs with
     /// `settle_moves`.
     pub(crate) fn sync_tiled(&mut self) {
-        let want: Vec<(WindowId, bool)> = (self.windows.iter())
+        let want: Vec<(WindowId, Edges)> = (self.windows.iter())
             .filter(|x| x.xdg().is_some())
-            .map(|x| {
-                (
-                    x.id,
-                    tiled(x.maximized, x.fullscreen, self.wm.snap.group_of(x.id)),
-                )
-            })
+            .map(|x| (x.id, self.tiled_sides(x.id)))
             .collect();
-        for (w, on) in want {
-            if self.set_tiled(w, on) {
+        for (w, sides) in want {
+            if self.set_tiled(w, sides) {
                 self.send_configure(w);
             }
         }

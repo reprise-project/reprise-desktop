@@ -19,10 +19,85 @@ fn halves() -> ZoneLayout {
 
 #[test]
 fn a_grouped_window_is_tiled_until_it_maximizes() {
-    assert!(tiled(false, false, Some(1)));
-    assert!(!tiled(true, false, Some(1)), "maximized has its own state");
-    assert!(!tiled(false, true, Some(1)), "and fullscreen");
-    assert!(!tiled(false, false, None), "out of every group");
+    let sides = Some(Edges::LEFT | Edges::TOP);
+    assert_eq!(tiled(false, false, sides), Edges::LEFT | Edges::TOP);
+    assert_eq!(
+        tiled(true, false, sides),
+        Edges::NONE,
+        "maximized has its own state"
+    );
+    assert_eq!(tiled(false, true, sides), Edges::NONE, "and fullscreen");
+    assert_eq!(tiled(false, false, None), Edges::NONE, "out of every group");
+}
+
+#[test]
+fn a_snapped_window_is_tiled_on_the_area_edge_and_against_neighbours() {
+    let (a, b) = (WindowId::next(), WindowId::next());
+    let outer = Edges::RIGHT | Edges::TOP | Edges::BOTTOM;
+    let mut s = Snapping::default();
+    s.new_group(a, "DP-1", &halves(), Splits::new(&halves(), WORK), 1);
+    assert_eq!(s.tiled_sides(a, &all), Some(outer), "a right half alone");
+    s.join_group(a, b, 0);
+    assert_eq!(
+        s.tiled_sides(a, &all),
+        Some(outer | Edges::LEFT),
+        "beside a left half"
+    );
+    assert_eq!(
+        s.tiled_sides(a, &|m| m != b),
+        Some(outer),
+        "the left half off screen"
+    );
+    assert_eq!(s.tiled_sides(WindowId::next(), &all), None);
+
+    let quarters = ZoneLayout::parse("1:2|1:2").unwrap();
+    let (c, d) = (WindowId::next(), WindowId::next());
+    let mut s = Snapping::default();
+    s.new_group(c, "DP-1", &quarters, Splits::new(&quarters, WORK), 2);
+    assert_eq!(
+        s.tiled_sides(c, &all),
+        Some(Edges::TOP | Edges::RIGHT),
+        "a top right quarter alone"
+    );
+    s.join_group(c, d, 3);
+    assert_eq!(
+        s.tiled_sides(c, &all),
+        Some(Edges::TOP | Edges::RIGHT | Edges::BOTTOM),
+        "above a bottom right quarter"
+    );
+    assert_eq!(
+        s.tiled_sides(d, &all),
+        Some(Edges::BOTTOM | Edges::RIGHT | Edges::TOP)
+    );
+}
+
+#[test]
+fn a_snapped_pair_stays_tiled_facing_each_other_across_a_desktop_switch() {
+    use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel::State as Xdg;
+    let mut h = crate::harness::Harness::new();
+    let out = h.output("TEST-1", 1024, 768);
+    let mut c = h.connect();
+    let a = h.map_toplevel(&mut c, "a", 300, 200);
+    let b = h.map_toplevel(&mut c, "b", 300, 200);
+    h.state.set_desktop_count(2);
+    h.state.apply_layout(&out, halves(), false, a.id, 0);
+    h.state.apply_layout(&out, halves(), false, b.id, 1);
+    h.roundtrip(&mut c);
+    h.state.sync_tiled();
+    let faces = |h: &crate::harness::Harness| {
+        let states = |w: WindowId, s: Xdg| {
+            let t = h.state.win(w).and_then(Window::xdg).expect("an xdg window");
+            t.with_pending_state(|p| p.states.contains(s))
+        };
+        (states(a.id, Xdg::TiledRight), states(b.id, Xdg::TiledLeft))
+    };
+    assert_eq!(faces(&h), (true, true), "the halves face each other");
+    h.state.switch_desktop(1);
+    h.state.sync_tiled();
+    assert_eq!(faces(&h), (true, true), "kept while desktop 2 shows");
+    h.state.switch_desktop(0);
+    h.state.sync_tiled();
+    assert_eq!(faces(&h), (true, true), "and back on desktop 1");
 }
 
 #[test]

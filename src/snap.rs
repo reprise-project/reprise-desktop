@@ -99,6 +99,18 @@ pub fn lone_side(start: Rect, end: Rect, edges: Edges, followed: &[Edges]) -> bo
     sides(edges).any(|s| !followed.contains(&s) && side_at(start, s) != side_at(end, s))
 }
 
+/// The sides of zone `r` that are tiled: on `work`'s edge, or facing one of `neighbours`.
+pub fn tiled_sides(r: Rect, work: Rect, neighbours: &[Rect]) -> Edges {
+    let mut on = Edges::NONE;
+    for side in SIDES {
+        let edge = side_at(r, side) == side_at(work, side);
+        if edge || neighbours.iter().any(|&n| follower(r, side, n).is_some()) {
+            on |= side;
+        }
+    }
+    on
+}
+
 #[derive(Clone, Copy, Debug, Default)]
 pub struct SnapTraits {
     pub mapped: bool,
@@ -522,6 +534,11 @@ impl Splits {
 
     pub fn work(&self) -> Rect {
         self.work
+    }
+
+    /// The zones over [`Splits::work`].
+    pub fn current(&self) -> &[Rect] {
+        &self.zones
     }
 
     pub fn zones(&mut self, work: Rect) -> &[Rect] {
