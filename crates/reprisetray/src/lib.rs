@@ -7,6 +7,9 @@
 #[cfg(test)]
 reprisebus::test_session!();
 
+// Marks the pin crate used for cargo's unused_dependencies lint (see Cargo.toml).
+use repriseapp_pins as _;
+
 use futures_util::stream::StreamExt;
 use reprisebus::mutex::lock;
 use reprisebus::notify::ART_HINT;

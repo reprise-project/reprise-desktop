@@ -31,6 +31,9 @@
 //! [`classic`] holds the paint drawn in the Classic look; [`blue`] holds
 //! Reprise Blue's own palette and painters.
 
+// Marks the pin crate used for cargo's unused_dependencies lint (see Cargo.toml).
+use reprisekit_pins as _;
+
 #[cfg(test)]
 mod testink;
 #[cfg(test)]
