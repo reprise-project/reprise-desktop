@@ -615,7 +615,7 @@ fn a_turned_form_puts_its_top_left_where_the_turn_takes_it() {
 
 #[test]
 fn a_jpeg_page_holds_the_file_as_it_is() {
-    let file: Arc<[u8]> = (*b"\xFF\xD8not decoded here\xFF\xD9").into();
+    let file = Arc::new(b"\xFF\xD8not decoded here\xFF\xD9".to_vec());
     let jpeg = Jpeg {
         data: file.clone(),
         width: 6,

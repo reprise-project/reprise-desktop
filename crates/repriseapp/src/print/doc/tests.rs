@@ -765,8 +765,19 @@ fn rendered(laid: &Laid) -> Vec<pdf::Page> {
     pages
 }
 
+/// `bytes` written to a file in `dir`, as a [`JpegFile`] that holds the picture while `same`.
+fn jpeg_at(dir: &tempfile::TempDir, bytes: &[u8], same: bool) -> JpegFile {
+    let path = dir.path().join("a.jpg");
+    std::fs::write(&path, bytes).unwrap();
+    JpegFile {
+        path,
+        same: Arc::new(move |_| same),
+    }
+}
+
 #[test]
 fn a_picture_prints_as_its_jpeg_where_the_shrunk_picture_would_go() {
+    let dir = tempfile::tempdir().unwrap();
     let full = Arc::new(Canvas::new(4000, 1000));
     let doc = |jpeg| Doc::Picture {
         picture: full.clone(),
@@ -775,11 +786,8 @@ fn a_picture_prints_as_its_jpeg_where_the_shrunk_picture_would_go() {
         jpeg,
     };
     let drawn = rendered(&Laid::new(doc(None), a4(25 * MM), "a.jpg"));
-    let laid = Laid::new(
-        doc(pdf::Jpeg::of(&jpeg_file(4000, 1000))),
-        a4(25 * MM),
-        "a.jpg",
-    );
+    let file = jpeg_at(&dir, &jpeg_file(4000, 1000), true);
+    let laid = Laid::new(doc(Some(file)), a4(25 * MM), "a.jpg");
     let Doc::Picture { picture: kept, .. } = &laid.doc else {
         panic!("a picture");
     };
@@ -799,16 +807,16 @@ fn a_picture_prints_as_its_jpeg_where_the_shrunk_picture_would_go() {
 }
 
 #[test]
-fn a_jpeg_of_another_size_than_the_picture_is_not_printed() {
-    let laid = Laid::new(
-        Doc::Picture {
-            picture: Arc::new(Canvas::new(40, 10)),
-            turns: 0,
-            dpi: 96,
-            jpeg: pdf::Jpeg::of(&jpeg_file(10, 40)),
-        },
-        a4(25 * MM),
-        "a.jpg",
-    );
-    picture(&rendered(&laid)[0]);
+fn a_jpeg_file_of_another_size_or_changed_since_is_not_printed() {
+    let dir = tempfile::tempdir().unwrap();
+    let doc = |jpeg| Doc::Picture {
+        picture: Arc::new(Canvas::new(40, 10)),
+        turns: 0,
+        dpi: 96,
+        jpeg: Some(jpeg),
+    };
+    for (bytes, same) in [(jpeg_file(10, 40), true), (jpeg_file(40, 10), false)] {
+        let laid = Laid::new(doc(jpeg_at(&dir, &bytes, same)), a4(25 * MM), "a.jpg");
+        picture(&rendered(&laid)[0]);
+    }
 }
