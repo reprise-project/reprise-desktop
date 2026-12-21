@@ -1,4 +1,4 @@
-//! A second X11 connection beside Smithay's window manager, on its own thread so a round trip never holds up the event loop. It moves the X input focus, reads `_NET_WM_ICON`, hears X11 programs' bells (XKB `BellNotify`, on a second thread), and counts X11 programs (X-Resource) as top-level windows go, saying so once none has been connected for [`IDLE_GRACE`], which stops the server. Xwayland's `-terminate` never fires, since this connection and the window manager's keep it up.
+//! A second X11 connection beside Smithay's window manager, on its own thread so a round trip never holds up the event loop. It moves the X input focus, reads `_NET_WM_ICON`, keeps RandR's primary output on the primary screen, hears X11 programs' bells (XKB `BellNotify`, on a second thread), and counts X11 programs (X-Resource) as top-level windows go, saying so once none has been connected for [`IDLE_GRACE`], which stops the server. Xwayland's `-terminate` never fires, since this connection and the window manager's keep it up.
 //!
 //! A third connection, on a thread of its own, takes the census an X11 file copy or drag may lose its sandbox mark by (`census`), so no queue of icon reads stands before it.
 
@@ -16,6 +16,7 @@ use x11rb::{
     connection::{Connection, RequestConnection},
     protocol::{
         Event,
+        randr::{self, ConnectionExt as _},
         res::{self, ConnectionExt as _},
         xkb::{self, ConnectionExt as _},
         xproto::{
@@ -54,6 +55,11 @@ pub enum Req {
     FrameExtents(u32, [u32; 4]),
     /// Write the root window's `_NET_WORKAREA`: x, y, width and height for each desktop.
     WorkArea(Vec<u32>),
+    /// Make the RandR output of this name the primary, now and whenever the outputs change, so
+    /// toolkits apply `_NET_WORKAREA` to the screen it was taken from.
+    Primary(String),
+    /// RandR told the event thread its outputs changed (the event thread's).
+    OutputsChanged,
 }
 
 pub enum Back {
@@ -189,6 +195,7 @@ fn run(
     // Destroyed toplevels for the count, and the `_NET_WM_STATE` requests programs send the root.
     let events = ChangeWindowAttributesAux::new().event_mask(EventMask::SUBSTRUCTURE_NOTIFY);
     conn.change_window_attributes(root, &events)?.check()?;
+    let randr = listen_for_outputs(&conn, root);
     let atom = |name: &[u8]| -> Result<u32, Box<dyn std::error::Error>> {
         Ok(conn.intern_atom(false, name)?.reply()?.atom)
     };
@@ -268,6 +275,7 @@ fn run(
         &CreateWindowAux::new(),
     )?;
     let mut idle = IdleClock::default();
+    let mut primary: Option<String> = None;
     let (mut counted, mut every) = (Instant::now(), COUNT_EVERY);
     loop {
         let req = match rx.recv_timeout(every.saturating_sub(counted.elapsed())) {
@@ -426,6 +434,15 @@ fn run(
                 )?;
                 conn.flush()?;
             }
+            Req::Primary(name) => {
+                set_primary(&conn, root, &name, randr);
+                primary = Some(name);
+            }
+            Req::OutputsChanged => {
+                if let Some(name) = &primary {
+                    set_primary(&conn, root, name, randr);
+                }
+            }
             Req::Property(_, a) if a != net_wm_icon => {}
             Req::Icon(window) | Req::Property(window, _) => {
                 let reply = conn
@@ -448,6 +465,45 @@ fn run(
                 }
             }
         }
+    }
+}
+
+/// Asks RandR for output and screen changes on `root`; whether the server speaks RandR 1.3, which
+/// has the primary output.
+fn listen_for_outputs(conn: &RustConnection, root: u32) -> bool {
+    let speaks = (conn.extension_information(randr::X11_EXTENSION_NAME)).is_ok_and(|e| e.is_some())
+        && (conn.randr_query_version(1, 3).ok())
+            .and_then(|c| c.reply().ok())
+            .is_some_and(|v| (v.major_version, v.minor_version) >= (1, 3));
+    let mask = randr::NotifyMask::SCREEN_CHANGE | randr::NotifyMask::OUTPUT_CHANGE;
+    let listens = speaks && (conn.randr_select_input(root, mask)).is_ok_and(|c| c.check().is_ok());
+    if !listens {
+        log::warn!("Xwayland has no RandR 1.3; X11 programs may take another primary screen");
+    }
+    listens
+}
+
+/// Makes the RandR output named `name` the primary unless it is, when the server has one by that
+/// name yet. An output gone between the requests answers with an error, which only logs.
+fn set_primary(conn: &RustConnection, root: u32, name: &str, randr: bool) {
+    let set = || -> Result<(), Box<dyn std::error::Error>> {
+        let res = conn.randr_get_screen_resources_current(root)?.reply()?;
+        let current = conn.randr_get_output_primary(root)?.reply()?.output;
+        for &o in &res.outputs {
+            let info = conn
+                .randr_get_output_info(o, res.config_timestamp)?
+                .reply()?;
+            if info.name == name.as_bytes() {
+                if o != current {
+                    conn.randr_set_output_primary(root, o)?.check()?;
+                }
+                return Ok(());
+            }
+        }
+        Ok(())
+    };
+    if randr && let Err(e) = set() {
+        log::debug!("X11 primary output {name}: {e}");
     }
 }
 
@@ -547,6 +603,12 @@ fn read_events(
             Event::XkbBellNotify(bell) => bell,
             Event::DestroyNotify(d) if d.event == root => {
                 if recount.send(Req::Recount).is_err() {
+                    return;
+                }
+                continue;
+            }
+            Event::RandrScreenChangeNotify(_) | Event::RandrNotify(_) => {
+                if recount.send(Req::OutputsChanged).is_err() {
                     return;
                 }
                 continue;

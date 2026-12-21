@@ -1,6 +1,9 @@
 //! What X11 programs read of Reprise's frames: each managed window's `_NET_FRAME_EXTENTS` and the
 //! root window's `_NET_WORKAREA`, written through the helper connection at the end of every loop
 //! turn where they changed. Toolkits place dialogs and keep them on screen with these.
+//!
+//! `_NET_WORKAREA` holds one screen's work area, the primary's. GTK and Chromium apply it to
+//! RandR's primary output only, so the helper makes the output of the same name RandR's primary.
 
 use std::collections::HashMap;
 
@@ -9,12 +12,13 @@ use crate::raster::Rect;
 
 use super::helper::Req;
 
-/// What X was last told: each window's extents by X window id, and the work area with the
-/// desktop count it was repeated for.
+/// What X was last told: each window's extents by X window id, the work area with the desktop
+/// count it was repeated for, and the primary output's name.
 #[derive(Default)]
 pub(super) struct Told {
     extents: HashMap<u32, [u32; 4]>,
     work_area: Option<([u32; 4], usize)>,
+    primary: Option<String>,
 }
 
 /// `_NET_FRAME_EXTENTS` (left, right, top, bottom) of a frame `total` around `client`, in X
@@ -29,15 +33,18 @@ fn extents(client: Rect, total: (i32, i32), scale: f64) -> [u32; 4] {
     ]
 }
 
-/// One desktop's `_NET_WORKAREA` entry: `area` in X pixels at `scale`.
+/// One desktop's `_NET_WORKAREA` entry: `area` in X pixels at `scale`, less any part left of or
+/// above the root window.
 fn work_area(area: Rect, scale: f64) -> [u32; 4] {
-    let x = |n: i32| (f64::from(n) * scale).round().max(0.0) as u32;
-    [x(area.x), x(area.y), x(area.width), x(area.height)]
+    let x = |n: i32| (f64::from(n) * scale).round();
+    let (left, top) = (x(area.x).max(0.0), x(area.y).max(0.0));
+    let (right, bottom) = (x(area.right()).max(left), x(area.bottom()).max(top));
+    [left, top, right - left, bottom - top].map(|n| n as u32)
 }
 
 impl State {
-    /// Writes each mapped X11 window's frame extents and the primary output's work area where
-    /// they differ from what X was last told.
+    /// Writes each mapped X11 window's frame extents, the primary output's work area and which
+    /// output is primary where they differ from what X was last told.
     pub fn refresh_x11_frames(&mut self) {
         if self.xwayland.helper.is_none() {
             return;
@@ -66,12 +73,21 @@ impl State {
                     .any(|w| w.mapped && w.x11().is_some_and(|x| x.window_id() == id))
             });
         }
-        let area = self.usable_area(self.first_output().as_ref());
+        let primary = self.first_output();
+        let area = self.usable_area(primary.as_ref());
         let now = (work_area(area, scale), self.desktops.count.max(1));
         let told = &mut self.xwayland.told_frames;
         if told.work_area != Some(now) {
             told.work_area = Some(now);
             self.xwayland.send(Req::WorkArea(now.0.repeat(now.1)));
+        }
+        let name = primary.map(|o| o.name());
+        let told = &mut self.xwayland.told_frames;
+        if told.primary != name {
+            told.primary.clone_from(&name);
+            if let Some(name) = name {
+                self.xwayland.send(Req::Primary(name));
+            }
         }
     }
 }
@@ -134,6 +150,40 @@ mod tests {
     }
 
     #[test]
+    fn randrs_primary_output_follows_the_primary_screen() {
+        use x11rb::protocol::randr::ConnectionExt as _;
+        let mut h = Harness::new();
+        h.output("TEST-1", 1024, 768);
+        h.output("TEST-2", 1024, 768);
+        let Some(x) = h.connect_x11() else {
+            return;
+        };
+        let root = x.root();
+        let primary = |c: &RustConnection| {
+            c.randr_query_version(1, 3).unwrap().reply().unwrap();
+            let res = (c.randr_get_screen_resources_current(root).unwrap())
+                .reply()
+                .unwrap();
+            let o = c
+                .randr_get_output_primary(root)
+                .unwrap()
+                .reply()
+                .unwrap()
+                .output;
+            (res.outputs.contains(&o))
+                .then(|| c.randr_get_output_info(o, res.config_timestamp))
+                .map(|info| String::from_utf8(info.unwrap().reply().unwrap().name).unwrap())
+        };
+        for name in ["TEST-1", "TEST-2"] {
+            if name != "TEST-1" {
+                assert!(h.state.set_primary(name));
+            }
+            let want = Some(name.to_string());
+            assert_eq!(x_answer(&mut h, &x, &want, primary), want);
+        }
+    }
+
+    #[test]
     fn extents_are_the_frame_around_the_client_left_right_top_bottom() {
         let client = Rect::new(4, 23, 200, 100);
         assert_eq!(extents(client, (208, 127), 1.0), [4, 4, 23, 4]);
@@ -151,5 +201,17 @@ mod tests {
         let area = Rect::new(0, 0, 1024, 738);
         assert_eq!(work_area(area, 1.0), [0, 0, 1024, 738]);
         assert_eq!(work_area(area, 2.0), [0, 0, 2048, 1476]);
+    }
+
+    #[test]
+    fn a_work_area_left_of_or_above_the_root_keeps_only_its_part_on_it() {
+        assert_eq!(
+            work_area(Rect::new(-100, -30, 1024, 738), 1.0),
+            [0, 0, 924, 708]
+        );
+        assert_eq!(
+            work_area(Rect::new(-1920, 0, 1920, 1050), 1.0),
+            [0, 0, 0, 1050]
+        );
     }
 }
