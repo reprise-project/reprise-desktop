@@ -71,11 +71,12 @@ pub fn start_folder(last: Option<&Path>, document: Option<&Path>) -> Option<Path
 }
 
 /// The file dialog child's input: Save, on [`file_name`] in `start`, PDF files listed, modal to
-/// the window exported as `parent`.
+/// the window exported as `parent`, under this program's app id so it wears the program's icon.
 pub fn input(title: &str, start: Option<PathBuf>, parent: Option<String>) -> Input {
     Input {
         modal: parent.is_some(),
         parent,
+        app_id: crate::filedlg::remembered_app(),
         kind: Some(Kind::Save),
         title: tr!("print-save-as-pdf"),
         accept_label: tr!("print-pdf-save"),
