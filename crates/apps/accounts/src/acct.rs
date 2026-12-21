@@ -821,15 +821,20 @@ fn kept_home(home: &Path, uid: u32) -> bool {
     std::fs::symlink_metadata(home).is_ok_and(|m| m.is_dir() && m.uid() == uid)
 }
 
-/// `install -d` follows links and the prompt leaves time to plant one, so refuse a path that
-/// holds a link or a parent anyone but root can write.
-fn safe_path(home: &Path) -> bool {
+/// `home`'s real path, when each folder above it is root's alone: `install -d` follows links
+/// and the prompt leaves time to plant one, which there only root can do. `owner` gives a
+/// folder's uid and mode.
+fn real_home(home: &Path, owner: impl Fn(&Path) -> Option<(u32, u32)>) -> Option<PathBuf> {
+    let real = std::fs::canonicalize(home).ok()?;
+    let held = |dir| owner(dir).is_some_and(|(uid, mode)| root_held(uid, mode));
+    real.ancestors().skip(1).all(held).then_some(real)
+}
+
+fn owner(dir: &Path) -> Option<(u32, u32)> {
     use std::os::unix::fs::MetadataExt;
-    std::fs::canonicalize(home).is_ok_and(|real| real == home)
-        && home
-            .ancestors()
-            .skip(1)
-            .all(|dir| std::fs::symlink_metadata(dir).is_ok_and(|m| root_held(m.uid(), m.mode())))
+    std::fs::symlink_metadata(dir)
+        .ok()
+        .map(|m| (m.uid(), m.mode()))
 }
 
 fn root_held(uid: u32, mode: u32) -> bool {
@@ -841,10 +846,23 @@ fn locked(uid: u32, gid: u32, mode: u32) -> bool {
     uid == 0 && gid == 0 && mode & 0o077 == 0
 }
 
-/// Whether `home` may be handed to root now: its path is safe and passwd has not given `uid` to
-/// a new account while the prompts were up.
-fn may_lock(home: &Path, uid: u32) -> bool {
-    safe_path(home) && matches!(repriselogin::users::by_uid(uid), Ok(None))
+/// Whether a kept home may be handed to root now.
+#[derive(Debug, PartialEq, Eq)]
+enum Lockable {
+    /// Its real path, safe to hand over.
+    Yes(PathBuf),
+    /// A folder above it others can write, or passwd unread.
+    Unsafe,
+    /// passwd gave its uid to this account while the prompts were up.
+    Taken(String),
+}
+
+fn may_lock(home: &Path, uid: u32) -> Lockable {
+    match repriselogin::users::by_uid(uid) {
+        Ok(None) => real_home(home, owner).map_or(Lockable::Unsafe, Lockable::Yes),
+        Ok(Some(e)) => Lockable::Taken(e.name),
+        Err(_) => Lockable::Unsafe,
+    }
 }
 
 /// Hands the kept `home` of the deleted account `uid` to root:root, mode 0700, through `run`, so
@@ -854,30 +872,35 @@ fn lock_kept(
     home: &Path,
     uid: u32,
     login: &str,
-    may: impl FnOnce(&Path, u32) -> bool,
+    may: impl FnOnce(&Path, u32) -> Lockable,
     run: impl FnOnce(Command) -> Result<Result<(), String>, Failure>,
 ) -> Result<(), Failure> {
     use std::os::unix::fs::MetadataExt;
     if !kept_home(home, uid) {
         return Ok(());
     }
-    let open = |why: String| {
+    let told = |why: String, taken: Option<&str>| {
         Failure::Text(tr!(
             "account-kept-files-open",
             login = login,
             home = home.display().to_string(),
+            given = if taken.is_some() { "yes" } else { "no" },
+            taken = taken.unwrap_or_default(),
             why = and_why(Failure::Text(why))
         ))
     };
-    if !may(home, uid) {
-        return Err(open(String::new()));
-    }
-    match run(lock_command(home)) {
+    let open = |why: String| told(why, None);
+    let real = match may(home, uid) {
+        Lockable::Yes(real) => real,
+        Lockable::Unsafe => return Err(open(String::new())),
+        Lockable::Taken(name) => return Err(told(String::new(), Some(&name))),
+    };
+    match run(lock_command(&real)) {
         Ok(Ok(())) => {}
         Ok(Err(why)) | Err(Failure::Text(why)) => return Err(open(why)),
         Err(Failure::Dismissed) => return Err(open(String::new())),
     }
-    match std::fs::symlink_metadata(home) {
+    match std::fs::symlink_metadata(&real) {
         Ok(m) if locked(m.uid(), m.gid(), m.mode()) => Ok(()),
         Ok(_) => Err(open(String::new())),
         Err(e) => Err(open(e.to_string())),
@@ -1250,7 +1273,7 @@ mod tests {
             &home,
             uid + 1,
             "sam",
-            |_, _| true,
+            |_, _| Lockable::Yes(home.clone()),
             |_| panic!("nothing to run"),
         );
         assert_eq!(untouched, Ok(()));
@@ -1264,6 +1287,7 @@ mod tests {
         let home = d.join("sam");
         std::fs::create_dir(&home).unwrap();
         let uid = std::fs::metadata(&home).unwrap().uid();
+        let yes = |_: &Path, _| Lockable::Yes(home.clone());
         let open = |why: &str| {
             Err(Failure::Text(format!(
                 "The account sam was deleted, but its files in {} still belong to its old user \
@@ -1273,18 +1297,14 @@ mod tests {
             )))
         };
         assert_eq!(
-            lock_kept(&home, uid, "sam", |_, _| true, |_| Err(Failure::Dismissed)),
+            lock_kept(&home, uid, "sam", yes, |_| Err(Failure::Dismissed)),
             open(""),
             "a dismissed prompt is told once the account is gone"
         );
         assert_eq!(
-            lock_kept(
-                &home,
-                uid,
-                "sam",
-                |_, _| true,
-                |_| Ok(Err("install: denied".into()))
-            ),
+            lock_kept(&home, uid, "sam", yes, |_| Ok(
+                Err("install: denied".into())
+            )),
             open("\n\ninstall: denied")
         );
         let chmod_only = |_| {
@@ -1292,7 +1312,7 @@ mod tests {
             Ok(Ok(()))
         };
         assert_eq!(
-            lock_kept(&home, uid, "sam", |_, _| true, chmod_only),
+            lock_kept(&home, uid, "sam", yes, chmod_only),
             open(""),
             "mode 0700 alone leaves the old owner"
         );
@@ -1301,27 +1321,68 @@ mod tests {
                 &home,
                 uid,
                 "sam",
-                |_, _| false,
+                |_, _| Lockable::Unsafe,
                 |_| panic!("nothing to run")
             ),
             open(""),
             "a home that may not be handed over is told and left as it is"
         );
+        assert_eq!(
+            lock_kept(
+                &home,
+                uid,
+                "sam",
+                |_, _| Lockable::Taken("al".into()),
+                |_| panic!("nothing to run")
+            ),
+            Err(Failure::Text(format!(
+                "The account sam was deleted, but its files in {} still belong to its old user \
+                 ID, which the account al has been given. Make root their owner, with mode 700.",
+                home.display()
+            ))),
+            "a uid passwd gave away while the prompts were up is named"
+        );
         std::fs::remove_dir_all(&d).unwrap();
     }
 
     #[test]
-    fn a_home_under_a_folder_others_can_write_or_behind_a_link_is_not_handed_over() {
-        let d = scratch("unsafe");
-        let home = d.join("sam");
-        std::fs::create_dir(&home).unwrap();
-        assert!(!safe_path(&home), "its parent is not root's");
-        let tmp_home = Path::new("/tmp").join(format!("accounts-unsafe-{}", std::process::id()));
-        std::fs::create_dir_all(&tmp_home).unwrap();
-        assert!(!safe_path(&tmp_home), "/tmp can be written by anyone");
-        std::fs::remove_dir(&tmp_home).unwrap();
-        std::os::unix::fs::symlink(&home, d.join("link")).unwrap();
-        assert!(!safe_path(&d.join("link")));
+    fn a_home_is_handed_over_by_its_real_path_when_each_folder_above_it_is_root_s() {
+        let d = scratch("real");
+        std::fs::create_dir_all(d.join("data/sam")).unwrap();
+        std::fs::create_dir(d.join("links")).unwrap();
+        std::os::unix::fs::symlink(d.join("data"), d.join("links/home")).unwrap();
+        let real = std::fs::canonicalize(d.join("data/sam")).unwrap();
+        let linked = d.join("links/home/sam");
+        let root_s = |_: &Path| Some((0, 0o40755));
+        assert_eq!(
+            real_home(&linked, root_s),
+            Some(real.clone()),
+            "a linked folder above the home resolves to the real one"
+        );
+        let data = real.parent().unwrap().to_path_buf();
+        let user_s = |dir: &Path| {
+            Some(if dir == data {
+                (1000, 0o40755)
+            } else {
+                (0, 0o40755)
+            })
+        };
+        assert_eq!(real_home(&linked, user_s), None, "a parent a user owns");
+        let open = |dir: &Path| {
+            Some(if dir == data {
+                (0, 0o41777)
+            } else {
+                (0, 0o40755)
+            })
+        };
+        assert_eq!(real_home(&linked, open), None, "a parent anyone can write");
+        let unread = |dir: &Path| (dir != data).then_some((0, 0o40755));
+        assert_eq!(
+            real_home(&linked, unread),
+            None,
+            "a parent that cannot be read"
+        );
+        assert_eq!(real_home(&d.join("gone"), root_s), None);
         assert!(root_held(0, 0o40755));
         assert!(!root_held(0, 0o41777), "world-writable, sticky or not");
         assert!(!root_held(0, 0o40775), "group-writable");
