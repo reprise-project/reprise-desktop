@@ -111,6 +111,9 @@ pub struct Xwayland {
     /// The untyped override-redirect windows that showed while an X client held the pointer
     /// grab: menus to `menus::is_open_menu`.
     grabbing: Vec<X11Window>,
+    /// The USSize each X window gave at its first map ([`State::x11_user_size`]), until it is
+    /// destroyed.
+    asked: std::collections::HashMap<X11Window, Option<(i32, i32)>>,
     /// The wait after a scale change for programs to answer the X sizes it kept (`scale`).
     kept_wait: Option<RegistrationToken>,
     /// What the running window manager last wrote to the root window's desktops.
@@ -164,6 +167,7 @@ impl Xwayland {
             claims: claims::Claims::default(),
             pressed: Vec::new(),
             grabbing: Vec::new(),
+            asked: Default::default(),
             kept_wait: None,
             told_desktops: None,
             told_frames: frames::Told::default(),
@@ -523,6 +527,15 @@ pub fn own_place(x: &X11Surface) -> bool {
     frameless_at_own_place(&x.motif_hints(), x.size_hints().as_ref())
 }
 
+/// The size X11 window `x`'s program gives as the user's now (WM_NORMAL_HINTS' USSize, as
+/// `-geometry` sets), in X pixels.
+fn user_size(x: &X11Surface) -> Option<(i32, i32)> {
+    match x.size_hints()?.size? {
+        (WmSizeHintsSpecification::UserSpecified, w, h) => Some((w, h)),
+        _ => None,
+    }
+}
+
 fn frameless_at_own_place(motif: &MwmHints, size: Option<&WmSizeHints>) -> bool {
     let user = |h: &WmSizeHints| {
         matches!(
@@ -578,6 +591,15 @@ impl State {
             .iter()
             .find(|w| w.x11().is_some_and(|x| x.window_id() == id))
             .map(|w| w.id)
+    }
+
+    /// The USSize X11 window `x`'s program gave when its X window first mapped, in X pixels: Qt
+    /// resends its current size on each show, so a later one is not the user's.
+    pub(crate) fn x11_user_size(&self, x: &X11Surface) -> Option<(i32, i32)> {
+        match self.xwayland.asked.get(&x.window_id()) {
+            Some(&asked) => asked,
+            None => user_size(x),
+        }
     }
 
     /// An X11 program rang the bell from X11 window `top` (a toplevel or its frame), else from
@@ -983,12 +1005,13 @@ struct Premap {
     decorated: bool,
     size: (i32, i32),
     own_place: bool,
+    user_size: Option<(i32, i32)>,
     shadow: crate::raster::Insets,
 }
 
 impl Premap {
     /// `owned` is [`State::owner`]'s answer for `x`.
-    fn of(x: &X11Surface, owned: bool) -> Premap {
+    fn of(x: &X11Surface, owned: bool, user_size: Option<(i32, i32)>) -> Premap {
         let class = x.class();
         let min = x.min_size().unwrap_or_default();
         let max = x.max_size().unwrap_or_default();
@@ -1006,6 +1029,7 @@ impl Premap {
             decorated: decorated(&x.motif_hints()),
             size: (x.geometry().size.w, x.geometry().size.h),
             own_place: own_place(x),
+            user_size,
             shadow: if decorated(&x.motif_hints()) {
                 Default::default()
             } else {
@@ -1028,6 +1052,7 @@ impl Premap {
             chrome: self.chrome(),
             size: Some(self.size),
             own_place: self.own_place,
+            user_size: self.user_size,
             shadow: self.shadow,
         }
     }
@@ -1116,7 +1141,7 @@ impl State {
     /// before it maps; `None` leaves the client's own size.
     fn x11_planned_size(&self, x: &X11Surface) -> Option<(i32, i32)> {
         let owned = self.owner_from(crate::window::x11_parent(x)).is_some();
-        let p = Premap::of(x, owned);
+        let p = Premap::of(x, owned, self.x11_user_size(x));
         let now = Instant::now();
         let restored = crate::session::restored_app_of(self, || client_pid(x), &p.app, now);
         let want = self.plan_for(&p.subject(), None, Some(restored))?;
@@ -1163,6 +1188,9 @@ impl XwmHandler for State {
     /// shrunk first, before Xwayland allocates its picture, and one a rule
     /// or the app's memory sizes gets that size, so its first frame has it.
     fn map_window_request(&mut self, _xwm: XwmId, window: X11Surface) {
+        (self.xwayland.asked)
+            .entry(window.window_id())
+            .or_insert_with(|| user_size(&window));
         let geo = window.geometry();
         let area = self.output_area();
         let scale = self.x11_scale();
@@ -1209,6 +1237,7 @@ impl XwmHandler for State {
             self.destroy_window(w);
         }
         self.unexport_x11(window.window_id());
+        self.xwayland.asked.remove(&window.window_id());
     }
 
     /// We own the position of a mapped window; only its size is
@@ -1460,6 +1489,7 @@ impl XwmHandler for State {
         self.selection_gone(xwm, SelectionTarget::Clipboard, SelectionGone::OwnerGone);
         self.cleared_selection(xwm, SelectionTarget::Primary);
         self.xwayland.claims.reset();
+        self.xwayland.asked.clear();
         self.xwayland.wm = None;
         // Dropping the source closes Xwayland's Wayland connection now, so no later request of
         // it runs a commit hook that asks for the window manager.
@@ -1674,6 +1704,7 @@ mod tests {
             decorated: true,
             size: (484, 316),
             own_place: false,
+            user_size: None,
             shadow: Default::default(),
         }
     }

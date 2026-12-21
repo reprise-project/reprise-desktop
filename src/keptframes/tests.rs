@@ -11,6 +11,7 @@ fn frame(x: i32) -> Remembered {
         text_size: 100,
         client: false,
         picked: false,
+        asked: None,
     }
 }
 
@@ -241,6 +242,7 @@ fn an_x11_window_drawing_its_own_shadow_reopens_with_its_frame_at_the_work_areas
         text_size: 100,
         client: true,
         picked: false,
+        asked: None,
     };
     let set = h.state.output_set();
     h.state.wm.kept.store(&set, APP, kept);
@@ -460,6 +462,7 @@ fn a_small_window_with_no_title_of_its_own_opens_without_the_kept_frame() {
             chrome: reprisekit::frame::Chrome::WINDOW,
             size,
             own_place: false,
+            user_size: None,
             shadow: Default::default(),
         };
         h.state.plan_for(&s, None, None).and_then(|w| w.state)
@@ -517,12 +520,98 @@ fn a_frameless_window_at_a_place_of_its_own_opens_without_the_kept_frame() {
             chrome: reprisekit::frame::Chrome::WINDOW,
             size: Some((206, 344)),
             own_place,
+            user_size: None,
             shadow: Default::default(),
         };
         h.state.plan_for(&s, None, None).and_then(|w| w.state)
     };
     assert_eq!(plan(true), None, "a splash screen opens where it asks");
     assert_eq!(plan(false), Some(WindowState::Maximized));
+}
+
+#[test]
+fn an_x11_window_asking_a_new_user_size_keeps_it_and_the_same_one_takes_the_kept_size() {
+    use crate::placement::Subject;
+    use crate::windowrules::Position;
+    let mut h = one_screen();
+    let mut c = h.connect();
+    leave_at(&mut h, &mut c, (300, 200), (900, 700));
+    let set = h.state.output_set();
+    let mut kept = h.state.wm.kept.get(&set, APP).expect("kept").clone();
+    kept.asked = Some((484, 316));
+    h.state.wm.kept.store(&set, APP, kept);
+    let plan = |user_size| {
+        let s = Subject {
+            app: APP.into(),
+            key: APP.into(),
+            title: "Notes".into(),
+            placeable: true,
+            fixed: false,
+            chrome: reprisekit::frame::Chrome::WINDOW,
+            size: Some((484, 316)),
+            own_place: false,
+            user_size,
+            shadow: Default::default(),
+        };
+        let w = h.state.plan_for(&s, None, None).expect("a kept frame");
+        (w.size, w.position)
+    };
+    let (size, at) = plan(Some((604, 556)));
+    assert_eq!(size, None, "a new user size is the program's own");
+    assert_eq!(at, Some(Position::At(300, 200)), "at the kept place");
+    assert!(
+        plan(Some((484, 316))).0.is_some(),
+        "the user size it asked last time takes the kept size"
+    );
+    assert!(plan(None).0.is_some(), "no user size takes the kept size");
+}
+
+#[test]
+fn an_x11_window_shown_again_with_its_dragged_size_as_the_user_size_keeps_the_first_one() {
+    use x11rb::properties::{WmSizeHints, WmSizeHintsSpecification};
+    let mut h = one_screen();
+    let Some(x) = h.connect_x11() else {
+        return;
+    };
+    let set = h.state.output_set();
+    let user = |w, hh| {
+        let mut hints = WmSizeHints::new();
+        hints.size = Some((WmSizeHintsSpecification::UserSpecified, w, hh));
+        hints
+    };
+    let client = |h: &Harness, t| {
+        let win = h.state.win(t).expect("the window");
+        (win.client_w, win.client_h)
+    };
+    let drawn = |h: &mut Harness, t| {
+        let out = h.state.scene.outputs()[0].clone();
+        h.show_frames();
+        crate::backend::send_frame_callbacks(&mut h.state, &out);
+        h.x11_settle(t);
+    };
+    let t = h.map_x11_hinted(&x, APP, (500, 300), (0, 0), &user(500, 300));
+    drawn(&mut h, t);
+    h.state.request_size(t, 700, 400);
+    drawn(&mut h, t);
+    let xid = h.hide_x11(&x, t);
+    h.set_x11_size_hints(&x, xid, &user(700, 400));
+    let t = h.reshow_x11(&x, xid);
+    drawn(&mut h, t);
+    assert_eq!(client(&h, t), (700, 400), "the size the user dragged");
+    h.hide_x11(&x, t);
+    let kept = h.state.wm.kept.get(&set, APP).expect("a kept frame");
+    assert_eq!(
+        kept.asked,
+        Some((500, 300)),
+        "the user size of the first map"
+    );
+    let t = h.map_x11_hinted(&x, APP, (500, 300), (0, 0), &user(500, 300));
+    drawn(&mut h, t);
+    assert_eq!(
+        client(&h, t),
+        (700, 400),
+        "the next launch opens at the kept size"
+    );
 }
 
 #[test]
@@ -673,6 +762,7 @@ fn keep_for(h: &mut Harness, app: &str, output: &str, x: i32, y: i32) {
             text_size: 100,
             client: false,
             picked: false,
+            asked: None,
         },
     );
 }

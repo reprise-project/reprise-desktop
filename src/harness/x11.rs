@@ -320,6 +320,12 @@ impl Harness {
         self.show_x11(x, xid, before)
     }
 
+    /// `x` sets the WM_NORMAL_HINTS of its X window `xid` to `hints`, as its program does.
+    pub fn set_x11_size_hints(&mut self, x: &X11Client, xid: u32, hints: &WmSizeHints) {
+        (hints.set(&x.conn, xid, AtomEnum::WM_NORMAL_HINTS)).expect("WM_NORMAL_HINTS");
+        x.conn.flush().expect("X flush");
+    }
+
     /// `x` sets 32-bit property `name` of mapped `window` to `value`, as its program does.
     pub fn set_x11_property(&mut self, x: &X11Client, window: WindowId, name: &str, value: &[u32]) {
         let xid = (self.state.win(window))

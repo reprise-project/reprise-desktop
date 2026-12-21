@@ -219,6 +219,10 @@ pub struct Remembered {
     /// window opens at the place alone and picks its own size again.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub picked: bool,
+    /// The size an X11 program gave as the user's (USSize) when it opened, in X pixels: the next
+    /// window asking another one keeps its own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asked: Option<(i32, i32)>,
 }
 
 fn full_size() -> u32 {
@@ -406,6 +410,7 @@ mod tests {
             text_size: 100,
             client: false,
             picked: false,
+            asked: None,
         };
         assert_eq!(
             m.want(true, 100),
@@ -439,6 +444,7 @@ mod tests {
             text_size: 200,
             client: false,
             picked: false,
+            asked: None,
         };
         let opened = |pct: u32, opening: (i32, i32)| {
             let want = m.want(true, pct);
@@ -528,6 +534,7 @@ mod tests {
             text_size: 100,
             client: false,
             picked: false,
+            asked: None,
         }
         .want(true, 100);
         let rules = [
@@ -585,6 +592,7 @@ mod tests {
             text_size: 150,
             client: false,
             picked: false,
+            asked: None,
         };
         let r = WindowRule::open_here("foot", "Dell|U2720Q|ABC".into(), &at, false, false);
         assert_eq!(

@@ -112,6 +112,7 @@ impl State {
             saved_fullscreen: None,
             fullscreen_from: None,
             own_size: false,
+            asked_size: None,
             sized: false,
             sized_at: None,
             way: None,
@@ -347,10 +348,14 @@ impl State {
         self.note_app_id(w);
         self.watch_threads(w);
         let current = self.desktops.current;
+        let asked = (self.win(w))
+            .and_then(Window::x11)
+            .and_then(|x| self.x11_user_size(x));
         let Some(win) = self.win_mut(w) else {
             return;
         };
         win.mapped = true;
+        win.asked_size = asked;
         win.map_seq = crate::taskbar::next_seq();
         win.desktop = current;
         let last = win.last_frame.take();
