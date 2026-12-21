@@ -281,7 +281,9 @@ impl ShmTextures {
                 )
                 .map_err(|e| match e {
                     LinearFailed::Alloc(e) => log::warn!("shm texture: allocation failed: {e}"),
-                    LinearFailed::Fill(e) => log::warn!("shm texture: {e}"),
+                    LinearFailed::Fill(e) | LinearFailed::Narrow(e) => {
+                        log::warn!("shm texture: {e}")
+                    }
                 })
                 .ok()?;
             let image = renderer
@@ -354,8 +356,10 @@ const PITCH_GUARD: u32 = 64;
 pub(crate) enum LinearFailed {
     /// The first allocation failed.
     Alloc(io::Error),
-    /// The fill, the export or the narrowing failed.
+    /// The fill or the export failed.
     Fill(String),
+    /// The padded buffer could not be narrowed to the picture, as when the dup of its fd fails.
+    Narrow(String),
 }
 
 /// A linear dma-buf showing a `w` x `h` picture, which `fill` writes through the buffer object
@@ -381,7 +385,7 @@ pub(crate) fn linear_picture<A: AsFd + 'static>(
         return Ok(dmabuf);
     }
     narrowed(&dmabuf, w as i32, h as i32)
-        .ok_or_else(|| LinearFailed::Fill(format!("no {w}x{h} image of a {width}-wide buffer")))
+        .ok_or_else(|| LinearFailed::Narrow(format!("no {w}x{h} image of a {width}-wide buffer")))
 }
 
 /// The buffer `alloc` makes for `w`-pixel rows, and the width it was made with: `w`, or with
@@ -396,7 +400,10 @@ fn padded<B, E>(
     if !pad_rows {
         return Ok((alloc(w)?, w));
     }
-    let width = padded_width(w, w * 4);
+    let Some(row) = w.checked_mul(4) else {
+        return Ok((alloc(w)?, w));
+    };
+    let width = padded_width(w, row);
     let first = alloc(width)?;
     let wider = padded_width(width, pitch(&first));
     if wider != width
@@ -414,9 +421,10 @@ fn padded_width(w: u32, pitch: u32) -> u32 {
     if pitch < 1024 - PITCH_GUARD {
         return w;
     }
-    let past = (pitch + PITCH_GUARD) % 1024;
-    if past < 2 * PITCH_GUARD {
-        (pitch + 2 * PITCH_GUARD - past) / 4
+    let (pitch, guard) = (u64::from(pitch), u64::from(PITCH_GUARD));
+    let past = (pitch + guard) % 1024;
+    if past < 2 * guard {
+        u32::try_from((pitch + 2 * guard - past) / 4).unwrap_or(w)
     } else {
         w
     }
@@ -585,6 +593,14 @@ mod tests {
             padded_on_256_byte_pitches(200, true, &[200]),
             (1024, 200, vec![200, 272])
         );
+    }
+
+    #[test]
+    fn a_width_or_pitch_past_u32_rows_does_not_overflow() {
+        let wide = u32::MAX / 2;
+        let (_, width) = padded(wide, true, Ok::<u32, ()>, |_| 0).unwrap();
+        assert_eq!(width, wide, "a row past u32 bytes is not padded");
+        assert_eq!(padded_width(wide, u32::MAX), (1 << 30) + 16);
     }
 
     #[test]
