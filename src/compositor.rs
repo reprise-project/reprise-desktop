@@ -1100,6 +1100,10 @@ impl State {
         crate::console::homes::land_held(self);
         crate::configwatch::fonts_landed(self);
         self.popups.cleanup();
+        // A subsurface destroyed before its parent's node gets no leave.
+        for output in self.scene.outputs() {
+            output.cleanup();
+        }
         crate::surfaceproto::drop_gone_sync_sources(self);
         self.refresh_toplevels();
         self.refresh_tool_frames();
@@ -1808,6 +1812,38 @@ mod tests {
         assert_eq!(c.side.preferred_scales, [2]);
         let turned = smithay::reexports::wayland_server::protocol::wl_output::Transform::_90;
         assert_eq!(c.side.preferred_transforms, [turned as u32]);
+    }
+
+    #[test]
+    fn a_window_that_goes_leaves_no_surface_entered_on_its_output() {
+        let mut h = crate::harness::Harness::new();
+        let out = h.output("TEST-1", 1024, 768);
+        // Its `Debug` form is the only way to read the surfaces an output holds as entered.
+        let entered = || format!("{out:?}").matches("wl_surface@").count();
+        let mut c = h.connect();
+        h.map_toplevel(&mut c, "stays", 300, 200);
+        h.show_frames();
+        h.dispatch();
+        let before = entered();
+        for exits in [false, true] {
+            let mut c = h.connect();
+            let t = h.map_toplevel(&mut c, "goes", 300, 200);
+            h.map_subsurface(&mut c, t, (10, 10), (50, 50), 0xff00_ff00);
+            h.show_frames();
+            h.dispatch();
+            assert_eq!(entered(), before + 2, "the window and its subsurface");
+            if exits {
+                c.hang_up();
+            } else {
+                c.destroy(t);
+                h.roundtrip(&mut c);
+            }
+            h.run_for(600);
+            assert!(h.state.win(t.id).is_none());
+            h.show_frames();
+            h.dispatch();
+            assert_eq!(entered(), before, "client exits: {exits}");
+        }
     }
 
     #[test]

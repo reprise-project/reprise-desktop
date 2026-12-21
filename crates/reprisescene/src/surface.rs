@@ -31,13 +31,19 @@ use crate::{
 
 pub(crate) fn leave_all(s: &SurfaceNode) {
     for o in s.entered.iter().filter_map(|w| w.upgrade()) {
-        output_update(&o, None, &s.surface);
+        leave(&o, &s.surface);
     }
+}
+
+fn leave(output: &Output, surface: &WlSurface) {
+    output_update(output, None, surface);
+    // The tree of a destroyed surface no longer holds the surface itself.
+    output.leave(surface);
 }
 
 pub(crate) fn leave_output<R: Renderer, D>(scene: &mut Scene<R, D>, output: &Output) {
     for (id, surface) in scene.surface_nodes() {
-        output_update(output, None, &surface);
+        leave(output, &surface);
         if let Some(Content::Surface(s)) = scene.node_untracked(id).map(|n| &mut n.content) {
             s.entered.retain(|w| w != output);
         }
