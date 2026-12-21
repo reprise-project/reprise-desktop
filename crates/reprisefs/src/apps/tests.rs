@@ -123,6 +123,30 @@ fn string_values_decode_the_spec_escapes() {
 }
 
 #[test]
+fn a_launcher_to_a_program_keeps_its_file_code_and_drops_the_others() {
+    let id: DesktopId = "paint.desktop".parse().unwrap();
+    for (exec, want) in [
+        ("reprise-paint %f", "reprise-paint %f"),
+        ("firefox --new-window %u", "firefox --new-window %u"),
+        (
+            "\"my app\" -p 50%% %k --icon %i %F",
+            "\"my app\" -p 50%% --icon %F",
+        ),
+        ("reprise-notepad", "reprise-notepad"),
+    ] {
+        let app = parse_desktop(
+            &format!("[Desktop Entry]\nType=Application\nName=P\nExec={exec}\n"),
+            &id,
+        )
+        .unwrap();
+        let text = app_launcher_text("P", &app).unwrap();
+        let written = parse_desktop(&text, &id).unwrap();
+        assert_eq!(written.exec_line, want, "{exec}");
+        assert_eq!(written.takes_files(), app.takes_files(), "{exec}");
+    }
+}
+
+#[test]
 fn a_hostile_label_stays_on_its_line_and_a_hostile_command_is_refused() {
     let text = launcher_text(
         "Shortcut to a\nExec=evil",

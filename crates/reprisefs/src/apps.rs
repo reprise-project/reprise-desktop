@@ -615,6 +615,14 @@ pub enum Launch<'a> {
 /// Control characters are dropped from `Name` and `Icon` so a label cannot
 /// add a key; a command holding one gives None (see [`exec_value`]).
 pub fn launcher_text(label: &str, icon: Option<&str>, launch: Launch) -> Option<String> {
+    let key = match launch {
+        Launch::Exec(cmd) => format!("Exec={}\n", exec_value(cmd)?),
+        Launch::Action(name) => format!("X-Reprise-Action={}\n", label_value(name)),
+    };
+    Some(launcher_head(label, icon) + &key)
+}
+
+fn launcher_head(label: &str, icon: Option<&str>) -> String {
     let mut s = format!(
         "[Desktop Entry]\nType=Application\nName={}\n",
         label_value(label)
@@ -622,18 +630,36 @@ pub fn launcher_text(label: &str, icon: Option<&str>, launch: Launch) -> Option<
     if let Some(icon) = icon {
         s.push_str(&format!("Icon={}\n", label_value(icon)));
     }
-    match launch {
-        Launch::Exec(cmd) => s.push_str(&format!("Exec={}\n", exec_value(cmd)?)),
-        Launch::Action(name) => s.push_str(&format!("X-Reprise-Action={}\n", label_value(name))),
-    }
-    Some(s)
+    s
 }
 
-/// [`launcher_text`] running program `app` as its entry does: its icon, `Exec=` with field codes
-/// dropped, `Terminal=` and `Path=` (left out when [`path_value`] refuses it).
+/// `exec`, an entry's `Exec=` line, as the `Exec=` value of a launcher to its program: a file code
+/// standing as an argument of its own stays, so the launcher opens files as the entry does; every
+/// other field code names the entry the line came from and goes.
+fn launcher_exec_value(exec: &str) -> Option<String> {
+    let mut words = Vec::new();
+    let mut rest = exec.trim_start();
+    while !rest.is_empty() {
+        let word = first_word(rest);
+        match word {
+            "%f" | "%F" | "%u" | "%U" => words.push(word.to_string()),
+            _ => {
+                for arg in exec_argv(word) {
+                    words.push(exec_value(&exec_arg(&arg))?);
+                }
+            }
+        }
+        rest = rest[word.len()..].trim_start();
+    }
+    Some(words.join(" "))
+}
+
+/// [`launcher_text`] running program `app` as its entry does: its icon, `Exec=` keeping only its
+/// file code ([`launcher_exec_value`]), `Terminal=` and `Path=` (left out when [`path_value`]
+/// refuses it).
 pub fn app_launcher_text(label: &str, app: &AppEntry) -> Option<String> {
-    let command = command_line(&exec_argv(&app.exec_line));
-    let mut text = launcher_text(label, app.icon.as_deref(), Launch::Exec(&command))?;
+    let exec = launcher_exec_value(&app.exec_line)?;
+    let mut text = launcher_head(label, app.icon.as_deref()) + &format!("Exec={exec}\n");
     if app.terminal {
         text.push_str("Terminal=true\n");
     }

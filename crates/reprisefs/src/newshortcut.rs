@@ -495,7 +495,7 @@ mod tests {
         assert_eq!(app.default_name(), "Notepad");
         let text = app.launcher("Notes", None).unwrap();
         assert!(text.contains("Name=Notes\n") && text.contains("Icon=notepad\n"));
-        assert!(text.contains("Exec=reprise-notepad\n"), "{text}");
+        assert!(text.contains("Exec=reprise-notepad %F\n"), "{text}");
     }
 
     #[test]
