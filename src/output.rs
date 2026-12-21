@@ -990,7 +990,7 @@ impl State {
         self.on_an_output(r.x + r.width / 2, r.y + r.height / 2)
     }
 
-    fn on_an_output(&self, x: i32, y: i32) -> bool {
+    pub fn on_an_output(&self, x: i32, y: i32) -> bool {
         let remote = crate::console::remote_side(self);
         (self.scene.outputs().iter())
             .filter(|o| !remote || crate::virtualout::is_remote(o))

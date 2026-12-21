@@ -50,6 +50,10 @@ pub enum Req {
     /// Set `Xft.dpi` in the root's `RESOURCE_MANAGER`, or put back the value it had before the
     /// first one for None.
     Dpi(Option<u32>),
+    /// Write `_NET_FRAME_EXTENTS` (left, right, top, bottom) on `window`.
+    FrameExtents(u32, [u32; 4]),
+    /// Write the root window's `_NET_WORKAREA`: x, y, width and height for each desktop.
+    WorkArea(Vec<u32>),
 }
 
 pub enum Back {
@@ -236,6 +240,17 @@ fn run(
         .reply()?
         .value32()
         .and_then(|mut v| v.next());
+    let net_frame_extents = atom(b"_NET_FRAME_EXTENTS")?;
+    let net_workarea = atom(b"_NET_WORKAREA")?;
+    // Smithay's window manager lists what it writes; these two are written from here.
+    conn.change_property32(
+        PropMode::APPEND,
+        root,
+        atom(b"_NET_SUPPORTED")?,
+        AtomEnum::ATOM,
+        &[net_frame_extents, net_workarea],
+    )?;
+    conn.flush()?;
     // Never mapped, so a grab on it never activates: the status says only whether another
     // client holds one, which the server checks first.
     let probe = conn.generate_id()?;
@@ -389,6 +404,27 @@ fn run(
                 } else {
                     log::info!("x11 window {window:#x}: client is pid {owner:?}, not {pid}; kept");
                 }
+            }
+            Req::FrameExtents(window, extents) => {
+                // A window gone by now answers with an error event, which nothing waits for.
+                conn.change_property32(
+                    PropMode::REPLACE,
+                    window,
+                    net_frame_extents,
+                    AtomEnum::CARDINAL,
+                    &extents,
+                )?;
+                conn.flush()?;
+            }
+            Req::WorkArea(area) => {
+                conn.change_property32(
+                    PropMode::REPLACE,
+                    root,
+                    net_workarea,
+                    AtomEnum::CARDINAL,
+                    &area,
+                )?;
+                conn.flush()?;
             }
             Req::Property(_, a) if a != net_wm_icon => {}
             Req::Icon(window) | Req::Property(window, _) => {
