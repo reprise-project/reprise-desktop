@@ -454,4 +454,87 @@ mod tests {
             );
         }
     }
+
+    /// Two windows on TEST-1 from the returned client, the last one active, and the pointer
+    /// resting on TEST-2.
+    fn keys_on_one_pointer_on_two(
+        config: &str,
+    ) -> (
+        crate::harness::Harness,
+        crate::harness::TestClient,
+        Output,
+        Output,
+    ) {
+        let config = crate::config::Config::parse(config).unwrap();
+        let mut h = crate::harness::Harness::with_config(config);
+        let one = h.output("TEST-1", 1024, 768);
+        let two = h.output("TEST-2", 1024, 768);
+        let (a, b) = (
+            h.state.layout_box(Some(&one)),
+            h.state.layout_box(Some(&two)),
+        );
+        let mut c = h.connect();
+        let mut last = None;
+        for app in ["one", "two"] {
+            let w = h.map_toplevel(&mut c, app, 300, 200);
+            h.state.move_to(w.id, a.x + 100, a.y + 100);
+            last = Some(w.id);
+        }
+        h.roundtrip(&mut c);
+        assert_eq!(h.state.focused, last);
+        h.pointer_to(f64::from(b.x + 700), f64::from(b.y + 400));
+        (h, c, one, two)
+    }
+
+    #[test]
+    fn a_keyboard_bind_opens_its_popup_on_the_active_windows_screen_not_the_pointers() {
+        const KEY_LEFTMETA: u32 = 125;
+        const KEY_LEFTALT: u32 = 56;
+        const KEY_TAB: u32 = 15;
+        const KEY_SPACE: u32 = 57;
+        const KEY_V: u32 = 47;
+        const KEY_DOT: u32 = 52;
+        let binds: [(Popup, u32, u32, &str); 5] = [
+            (Popup::Launcher, KEY_LEFTMETA, KEY_SPACE, "classic"),
+            (Popup::ClipView, KEY_LEFTMETA, KEY_V, "classic"),
+            (Popup::EmojiView, KEY_LEFTMETA, KEY_DOT, "classic"),
+            (Popup::Switcher, KEY_LEFTALT, KEY_TAB, "classic"),
+            (Popup::Switcher, KEY_LEFTMETA, KEY_TAB, "glass"),
+        ];
+        for (p, held, key, interface) in binds {
+            let config = format!("[appearance]\ninterface = \"{interface}\"\n");
+            let (mut h, _c, one, _) = keys_on_one_pointer_on_two(&config);
+            h.key(held, true);
+            h.key(key, true);
+            h.key(key, false);
+            h.dispatch();
+            assert_eq!(
+                p.output(&h.state),
+                Some(one.clone()),
+                "{p:?} from {interface}'s bind opens on TEST-1"
+            );
+            if p != Popup::Switcher {
+                let area = h.state.usable_area(Some(&one));
+                let origin = match p {
+                    Popup::ClipView => h.state.panels.clipview.as_ref().map(|v| v.origin),
+                    Popup::EmojiView => h.state.panels.emojiview.as_ref().map(|v| v.origin),
+                    _ => None,
+                };
+                assert!(
+                    origin.is_none_or(|(x, y)| area.contains(x, y)),
+                    "{p:?} sits in TEST-1's work area"
+                );
+            }
+            h.key(held, false);
+            h.dispatch();
+        }
+    }
+
+    #[test]
+    fn a_click_opens_the_launcher_on_the_pointers_screen() {
+        let (mut h, _c, _, two) = keys_on_one_pointer_on_two("");
+        h.state.keys_saw_pointer();
+        h.state.toggle_launcher();
+        assert_eq!(Popup::Launcher.output(&h.state), Some(two));
+    }
 }

@@ -74,7 +74,7 @@ Onyx's Start menu is smoked glass that darkens towards its foot around the white
 
 ### Glass only
 
-`Super+Tab` opens the 3D switcher on the screen under the pointer. Roll with Tab or the mouse wheel, release Super or click to switch, or press Esc to cancel. Set `[switcher] flip = false` to make `Super+Tab` behave like `Alt+Tab`.
+`Super+Tab` opens the 3D switcher on the screen of the active window. Roll with Tab or the mouse wheel, release Super or click to switch, or press Esc to cancel. Set `[switcher] flip = false` to make `Super+Tab` behave like `Alt+Tab`.
 
 ![The 3D switcher](screenshots/flip.png)
 

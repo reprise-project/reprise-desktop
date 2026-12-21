@@ -90,7 +90,7 @@ pub struct Switcher {
     pub selected: usize,
     pub mods: u32,
     pub area: Rect,
-    /// The output it opened on, under the pointer.
+    /// The output it opened on ([`State::input_output`]).
     output: Option<Output>,
     pub layout: SwitcherLayout,
     pub tree: TreeId,
@@ -234,9 +234,9 @@ impl State {
         switcher::start(len, self.keyboard_held(), self.config.switcher.desktop)
     }
 
-    /// Compose on a job the desktop entry's picture of the wallpaper for the output under the
-    /// pointer, in its thumbnail or the preview well as the next panel there will want it, so the
-    /// first Alt+Tab after a wallpaper lands finds it kept.
+    /// Compose on a job the desktop entry's picture of the wallpaper for the output the next panel
+    /// opens on ([`State::input_output`]), in its thumbnail or the preview well as that panel will
+    /// want it, so the first Alt+Tab after a wallpaper lands finds it kept.
     pub fn warm_switcher_still(&mut self) {
         let c = &self.config.switcher;
         let thumbnails = c.style == SwitcherStyle::Thumbnails;
@@ -244,8 +244,7 @@ impl State {
             return;
         }
         let (grid, icons, text) = self.switcher_grids();
-        let p = self.pointer_location();
-        let out = self.output_at(p.x, p.y);
+        let out = self.input_output();
         let area = self.usable_area(out.as_ref());
         let well = match (thumbnails, icons) {
             (true, _) => SwitcherLayout::thumbnails(1, 0, area, grid)
@@ -307,8 +306,7 @@ impl State {
         // The panel takes over: a drag or held button under way ends
         // without its release.
         self.cancel_interaction();
-        let p = self.pointer_location();
-        let out = self.output_at(p.x, p.y);
+        let out = self.input_output();
         if let Some(o) = &out {
             crate::autohideview::keys(self, o, false);
         }

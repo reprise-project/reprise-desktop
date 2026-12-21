@@ -1,4 +1,4 @@
-//! The application launcher on the scene: one `reprisekit::controls::launcher` panel centred on the output under the pointer, on the menu layer, fed every key press while open. On every change of the typed text it works out the calculator's answer (`search::calc_row`), ranks the Start menu's app index (`State::app_index`, by `search::rank_apps`: by name, keyword and desktop file id, each named by `reprisefs::apps::shown_names`) and finds settings pages (`search::rank_settings`), above the programs when `search::settings_first` puts them there. Enter on the answer copies it; a program starts as from the Start menu; a settings row opens the settings program on its page.
+//! The application launcher on the scene: one `reprisekit::controls::launcher` panel centred on the output the input that opened it came from (`State::input_output`), on the menu layer, fed every key press while open. On every change of the typed text it works out the calculator's answer (`search::calc_row`), ranks the Start menu's app index (`State::app_index`, by `search::rank_apps`: by name, keyword and desktop file id, each named by `reprisefs::apps::shown_names`) and finds settings pages (`search::rank_settings`), above the programs when `search::settings_first` puts them there. Enter on the answer copies it; a program starts as from the Start menu; a settings row opens the settings program on its page.
 //! From two typed characters it also finds files through `search::FileSearch`, by name in the home folder and, with `[launcher] contents` on, by contents through localsearch, unless `[launcher] search_files` is off, and asks the programs' search providers turned on (`search::providers`); Enter opens a program's result in it, Ctrl+Enter the program's own search.
 //! Unless `[launcher] windows` is off it finds open windows on every desktop by title or program name (`search::rank_windows`); Enter brings one up as its task button would.
 //! The panel's tree in `layers.menu` is tagged `SceneOwner::Launcher` and holds the glass tree (its `Backdrop` under a glass look), then the buffer, which takes the pointer on the panel only: its shadow lets the pointer through.
@@ -92,10 +92,7 @@ impl State {
             self.close_launcher();
             return;
         }
-        let pos = self.pointer_location();
-        let out = self
-            .output_at(pos.x, pos.y)
-            .or_else(|| self.scene.outputs().first().cloned());
+        let out = (self.input_output()).or_else(|| self.scene.outputs().first().cloned());
         let area = self.usable_area(out.as_ref());
         if area.width <= 0 {
             return;
