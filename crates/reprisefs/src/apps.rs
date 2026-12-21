@@ -1558,10 +1558,21 @@ pub fn open_with_in(
     removed: &dyn Fn(&DesktopId) -> bool,
 ) -> Vec<usize> {
     let mut picks = declares_in(apps, tree, mime);
+    sort_listed(apps, &mut picks);
     let default = default.map(|d| listed_as(apps, &picks, d, removed));
     let rank = |i: usize| (Some(i) != default, !is_own(&apps[i]), apps[i].id.clone());
     picks.sort_by_key(|&i| (apps[i].name.to_lowercase(), apps[i].name.clone(), rank(i)));
     picks
+}
+
+/// Sorts `picks` (indices into `apps`) as every list of programs shows them: by name,
+/// case-insensitive, then as written; of a name Reprise's own first, then by id.
+pub fn sort_listed(apps: &[AppEntry], picks: &mut [usize]) {
+    picks.sort_by_cached_key(|&i| listing_key(&apps[i]));
+}
+
+fn listing_key(a: &AppEntry) -> (String, String, (bool, DesktopId)) {
+    (a.name.to_lowercase(), a.name.clone(), listing_rank(a))
 }
 
 /// Makers whose reverse-DNS ids' second part is not their name capitalised.
@@ -1649,7 +1660,8 @@ pub fn shown_name(apps: &[AppEntry], app: &AppEntry) -> String {
 /// The pick a list of `picks` (indices into `apps`) shows `apps[i]` as: for a program no list
 /// shows (a `NoDisplay` default), the first listable pick of its name that is not `removed` (one
 /// a mime-apps list takes off the list's type), its twin; else `i`. A list gives such a program
-/// no row of its own.
+/// no row of its own. Callers pass `picks` in [`sort_listed`]'s order, those declaring the type
+/// first, so every list picks the same twin.
 pub fn listed_as(
     apps: &[AppEntry],
     picks: &[usize],
@@ -1761,12 +1773,12 @@ pub fn chooser_groups(
     chooser_groups_in(apps, &MimeTree::shared(), mime, default, removed)
 }
 
-/// The Open With chooser's two groups for `mime`: the programs declaring it ([`declares_in`])
-/// and the type's `default`, by name; then the programs that open a parent type of it, by name,
-/// and every other shown program, by name. A default found only through a parent type leads the
-/// second group. Without a type nothing is recommended. Every listable entry is listed, so two of
-/// one name both show; a `NoDisplay` default with a shown twin `removed` leaves is listed as the
-/// twin ([`listed_as`]). Returns the two groups and the pick that stands for `default`.
+/// The Open With chooser's two groups for `mime`, each in [`sort_listed`]'s order: the programs
+/// declaring it ([`declares_in`]) and the type's `default`; then the programs that open a parent
+/// type of it, followed by every other shown program. A default found only through a parent type
+/// leads the second group. Without a type nothing is recommended. Every listable entry is listed,
+/// so two of one name both show; a `NoDisplay` default with a shown twin `removed` leaves is
+/// listed as the twin ([`listed_as`]). Returns the two groups and the pick that stands for `default`.
 pub fn chooser_groups_in(
     apps: &[AppEntry],
     tree: &MimeTree,
@@ -1774,11 +1786,15 @@ pub fn chooser_groups_in(
     default: Option<usize>,
     removed: &dyn Fn(&DesktopId) -> bool,
 ) -> (Vec<usize>, Vec<usize>, Option<usize>) {
-    let by_name = |v: &mut Vec<usize>| v.sort_by_key(|&i| apps[i].name.to_lowercase());
+    let by_name = |v: &mut Vec<usize>| sort_listed(apps, v);
     let mut recommended: Vec<usize> = mime.map(|m| declares_in(apps, tree, m)).unwrap_or_default();
     let mut related: Vec<usize> = mime.map(|m| related_in(apps, tree, m)).unwrap_or_default();
-    let listed: Vec<usize> = (recommended.iter().chain(&related).copied())
-        .chain((0..apps.len()).filter(|&i| apps[i].shown))
+    let mut shown: Vec<usize> = (0..apps.len()).filter(|&i| apps[i].shown).collect();
+    for v in [&mut recommended, &mut related, &mut shown] {
+        by_name(v);
+    }
+    let listed: Vec<usize> = (recommended.iter().chain(&related).chain(&shown))
+        .copied()
         .collect();
     let default = default.map(|d| listed_as(apps, &listed, d, removed));
     if let Some(d) =
@@ -1787,16 +1803,12 @@ pub fn chooser_groups_in(
         recommended.push(d);
     }
     by_name(&mut recommended);
-    by_name(&mut related);
     if let Some(at) = related.iter().position(|&i| Some(i) == default) {
         let d = related.remove(at);
         related.insert(0, d);
     }
-    let mut rest: Vec<usize> = (0..apps.len())
-        .filter(|i| apps[*i].shown && !recommended.contains(i) && !related.contains(i))
-        .collect();
-    by_name(&mut rest);
-    related.extend(rest);
+    shown.retain(|i| !recommended.contains(i) && !related.contains(i));
+    related.extend(shown);
     (recommended, related, default)
 }
 
@@ -2312,8 +2324,8 @@ pub fn merge_dirs<'a>(
             (app, (id, file))
         })
         .unzip();
-    // Of a name Reprise's own program first, then by id: HashMap order changes from run to run.
-    list.sort_by_cached_key(|a| (a.name.to_lowercase(), listing_rank(a)));
+    // HashMap order changes from run to run.
+    list.sort_by_cached_key(listing_key);
     (list, files)
 }
 

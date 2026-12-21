@@ -1635,8 +1635,8 @@ fn a_nodisplay_default_is_listed_as_its_shown_twin() {
     ));
     assert_eq!(
         open_with_in(&apps, &tree, mail, Some(0), &|_| false),
-        [2, 1, 4],
-        "the submenu puts the twin first of its name"
+        [2, 4, 1],
+        "the twin with the lowest id stands in, first of its name"
     );
 }
 
@@ -1701,9 +1701,71 @@ fn submenus_list_every_program_of_a_name_the_default_first_as_the_chooser_does()
     assert_eq!(submenu(Some(3)), [3, 2], "the default first");
     assert_eq!(
         chooser_groups_in(&apps, &tree, Some("text/html"), Some(3), &|_| false),
-        (vec![2, 3], vec![0, 1, 4], Some(3)),
-        "the chooser keeps every entry"
+        (vec![2, 3], vec![1, 0, 4], Some(3)),
+        "the chooser keeps every entry, Reprise's own first of its name"
     );
+}
+
+#[test]
+fn a_twin_that_declares_the_type_stands_for_a_hidden_default_in_every_list() {
+    let tree = MimeTree::default();
+    let mail = "x-scheme-handler/mailto";
+    let mut apps = vec![
+        typed_entry("thunderbird.desktop", "Thunderbird Mail", &[mail]),
+        typed_entry("org.mozilla.Thunderbird.desktop", "Thunderbird Mail", &[]),
+        typed_entry(
+            "thunderbird_thunderbird.desktop",
+            "Thunderbird Mail",
+            &[mail],
+        ),
+        typed_entry("mutt.desktop", "Mutt", &[mail]),
+    ];
+    apps[0].shown = false;
+    assert_eq!(
+        chooser_groups_in(&apps, &tree, Some(mail), Some(0), &|_| false).2,
+        Some(2)
+    );
+    assert_eq!(
+        open_with_in(&apps, &tree, mail, Some(0), &|_| false),
+        [3, 2]
+    );
+}
+
+#[test]
+fn programs_of_one_name_list_alike_in_the_submenu_and_the_chooser_whatever_the_index_order() {
+    let tree = MimeTree::default();
+    let mp3 = &["audio/mpeg"];
+    let vlc = |id| typed_entry(id, "VLC media player", mp3);
+    let orders = [
+        vec![
+            vlc("vlc_vlc.desktop"),
+            vlc("vlc.desktop"),
+            typed_entry("mpv.desktop", "mpv", mp3),
+        ],
+        vec![
+            typed_entry("mpv.desktop", "mpv", mp3),
+            vlc("vlc.desktop"),
+            vlc("vlc_vlc.desktop"),
+        ],
+    ];
+    for apps in orders {
+        let ids = |picks: &[usize]| {
+            picks
+                .iter()
+                .map(|&i| apps[i].id.to_string())
+                .collect::<Vec<_>>()
+        };
+        let want = ["mpv.desktop", "vlc.desktop", "vlc_vlc.desktop"];
+        assert_eq!(
+            ids(&open_with_in(&apps, &tree, "audio/mpeg", None, &|_| false)),
+            want
+        );
+        let (recommended, ..) =
+            chooser_groups_in(&apps, &tree, Some("audio/mpeg"), None, &|_| false);
+        assert_eq!(ids(&recommended), want);
+        let (_, others, _) = chooser_groups_in(&apps, &tree, None, None, &|_| false);
+        assert_eq!(ids(&others), want);
+    }
 }
 
 #[test]
