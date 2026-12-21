@@ -250,7 +250,17 @@ impl Viewer {
         if let Some(ch) = self.chrome(ctx) {
             let (bar, px, band) = (&self.tools.bar, ctx.theme.fonts.size_px, ch.band);
             rebar::draw(c, paint, &rebar_of(&ctx.theme.controls()), ch.rebar);
-            toolbar::draw_fit(c, &ctx.text, paint, bar, band, &ch.fit, None, px);
+            toolbar::draw_fit(
+                c,
+                &ctx.text,
+                paint,
+                bar,
+                band,
+                &ch.fit,
+                bar.more_held,
+                None,
+                px,
+            );
             rebar::draw_closing_line(c, paint, 0, ctx.size.0, ch.etch_y);
         }
         let commands = self.cmdbar_layout(ctx);

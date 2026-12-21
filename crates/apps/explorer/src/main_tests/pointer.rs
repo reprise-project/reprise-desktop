@@ -1334,10 +1334,7 @@ fn a_narrow_window_folds_the_toolbar_under_a_more_button_whose_menu_runs_the_res
         unreachable!()
     };
     ex.pointer(press, &mut ctx);
-    assert!(
-        ex.toolbar.more_held,
-        "the » shows held while the button is down"
-    );
+    assert!(ex.more_held(), "the » shows held");
     let folded: Vec<usize> = fit.folded(&ex.toolbar).collect();
     let m = ex.popup.as_ref().expect("the » menu is up").menu();
     let rows: Vec<(String, bool)> = (m.items().iter())
@@ -1373,5 +1370,43 @@ fn a_narrow_window_folds_the_toolbar_under_a_more_button_whose_menu_runs_the_res
         unreachable!()
     };
     ex.pointer(release, &mut ctx);
-    assert!(!ex.toolbar.more_held, "let go, the » is up again");
+    assert!(
+        ex.more_held(),
+        "let go, the » stays held while its menu is open"
+    );
+    let Event::Pointer(again) = press_at(x, y, 5400) else {
+        unreachable!()
+    };
+    ex.pointer(again, &mut ctx);
+    ex.pointer(release, &mut ctx);
+    assert!(ex.popup.is_none(), "a click on the » closes its menu");
+    assert!(!ex.more_held(), "closed, the » is up again");
+}
+
+#[test]
+fn a_click_on_the_views_drop_closes_the_menu_it_opened() {
+    use reprisekit::controls::toolbar;
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let mut ctx = test_ctx();
+    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let band = ex.layout(&ctx).toolbar.expect("the toolbar");
+    let fit = crate::window::toolbar_fit(&ex, band, &ctx);
+    let views = (ex.toolbar.items.iter())
+        .position(|it| matches!(it, toolbar::Item::DropButton { id, .. } if *id == toolbar::VIEWS))
+        .expect("the Views button");
+    let r = fit.rects[views];
+    let (x, y) = (r.right() - 3, r.y + r.height / 2);
+    let click = |ex: &mut Explorer, ctx: &mut Ctx, time| {
+        for ev in [press_at(x, y, time), release_at(x, y)] {
+            let Event::Pointer(p) = ev else {
+                unreachable!()
+            };
+            ex.pointer(p, ctx);
+        }
+    };
+    click(&mut ex, &mut ctx, 5000);
+    let popup = ex.popup.as_ref().expect("the Views drop opens its menu");
+    assert_eq!(popup.from_tool, Some(toolbar::Hit::Item(views)));
+    click(&mut ex, &mut ctx, 5400);
+    assert!(ex.popup.is_none(), "a second click closes it");
 }

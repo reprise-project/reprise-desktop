@@ -108,7 +108,7 @@ pub struct ToolBar {
     pub latched: Option<usize>,
     pub big: bool,
     /// The » button [`fold`] puts at the strip's end: under the pointer, and held while its
-    /// menu is open.
+    /// menu is open (a host keeping it here hands it to [`draw_fit`] and [`draw_more`]).
     pub more_hot: bool,
     pub more_held: bool,
 }
@@ -305,7 +305,7 @@ pub fn fit(tb: &ToolBar, text: &TextRenderer, px: u32, r: Rect, cm: &ControlMetr
 }
 
 /// The items `f` shows, as [`draw`] or, with `glass_ink`, [`draw_over_glass`] draw them, and its
-/// » after them.
+/// » after them, held while `more_held`.
 #[expect(clippy::too_many_arguments)]
 pub fn draw_fit(
     c: &mut Canvas,
@@ -314,19 +314,27 @@ pub fn draw_fit(
     tb: &ToolBar,
     r: Rect,
     f: &Fit,
+    more_held: bool,
     glass_ink: Option<Color>,
     px: u32,
 ) {
     draw_strip(c, text, p, tb, r, &f.rects, px, glass_ink);
     if let Some(m) = f.more {
-        draw_more(c, p, tb, m, glass_ink);
+        draw_more(c, p, tb, m, more_held, glass_ink);
     }
 }
 
-/// The » button in `r` (logical px), hot and held as `tb` has it; at rest its glyph takes
-/// `glass_ink` over glass.
-pub fn draw_more(c: &mut Canvas, p: &Paint, tb: &ToolBar, r: Rect, glass_ink: Option<Color>) {
-    let state = look::state(true, tb.more_hot, tb.more_held, false);
+/// The » button in `r` (logical px), hot as `tb` has it and down while `held`; at rest its glyph
+/// takes `glass_ink` over glass.
+pub fn draw_more(
+    c: &mut Canvas,
+    p: &Paint,
+    tb: &ToolBar,
+    r: Rect,
+    held: bool,
+    glass_ink: Option<Color>,
+) {
+    let state = look::state(true, tb.more_hot, held, false);
     let sr = r.scaled(p.s);
     look::draw_button(c, p, sr, None, state);
     let off = look::content_shift(p, state);
@@ -1117,7 +1125,7 @@ mod tests {
                     };
                     let mut c = Canvas::new((r.width * s) as u32, (r.height * s) as u32);
                     c.fill_rect(c.bounds(), p.cs.button_face);
-                    draw_more(&mut c, &p, &tb, r, None);
+                    draw_more(&mut c, &p, &tb, r, held, None);
                     got.push((format!("{i:?}@{s} {name}"), crate::pins::fnv(&c)));
                 }
             }
@@ -1156,7 +1164,7 @@ mod tests {
                     assert!(f.rects.len() >= 2, "{i:?}: Back and Forward show");
                     assert!(f.rects.last().unwrap().right() <= more.x, "{i:?}: » last");
                     let mut c = Canvas::new((r.width * s) as u32, (r.height * s) as u32);
-                    draw_fit(&mut c, &text, &p, &tb, r, &f, None, px);
+                    draw_fit(&mut c, &text, &p, &tb, r, &f, tb.more_held, None, px);
                     got.push((format!("{i:?}@{s} {name}"), crate::pins::fnv(&c)));
                 }
             }
@@ -1173,7 +1181,7 @@ mod tests {
         let r = Rect::new(0, 0, MORE_W, BIG_HEIGHT);
         let tb = small(Vec::new());
         let mut c = Canvas::new(MORE_W as u32, BIG_HEIGHT as u32);
-        draw_more(&mut c, &theme.paint(), &tb, r, Some(ink));
+        draw_more(&mut c, &theme.paint(), &tb, r, false, Some(ink));
         let opaque = |p: &&u32| *p >> 24 == 0xFF;
         let want = 0xFF00_0000 | u32::from(ink.r) << 16 | u32::from(ink.g) << 8 | u32::from(ink.b);
         assert!(

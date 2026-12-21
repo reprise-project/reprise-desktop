@@ -522,6 +522,11 @@ impl Explorer {
         )
     }
 
+    /// Whether the toolbar's » shows held: while its menu is open.
+    pub fn more_held(&self) -> bool {
+        self.popup.as_ref().and_then(|p| p.from_tool) == Some(toolbar::Hit::More)
+    }
+
     /// The bar as drawn: the part whose menu is open held, the keyboard's part only while the
     /// window holds the keyboard.
     pub fn cmdbar_shown(&self) -> Commandbar {
