@@ -55,16 +55,16 @@ pub struct Display {
     retry: Option<Retry>,
 }
 
-/// When a display that is not adjustable was last read, and how long the timer waits before the next read.
+/// When a display that is not adjustable was last read, and how long the timer waits before the next read; None once it gave up.
 #[derive(Clone, Copy)]
 struct Retry {
     last: Instant,
-    gap: Duration,
+    gap: Option<Duration>,
 }
 
 /// The least time between two reads of a display that is not adjustable, and the timer's first wait.
 pub const RETRY: Duration = Duration::from_secs(10);
-/// The timer's wait doubles after each read that leaves the display not adjustable, up to this.
+/// The timer's wait doubles after each read that leaves the display not adjustable, up to this. After one wait this long only a key, the wheel, a resume or a replug reads the display again.
 pub const RETRY_MAX: Duration = Duration::from_secs(300);
 
 /// One value's cached level; `last_set` is the seq of the last set sent, which decides which replies still apply.
@@ -146,7 +146,7 @@ impl Displays {
         connectors.iter().flat_map(|c| self.read(c)).collect()
     }
 
-    /// Reads of the displays that are not adjustable and due one at `now`: `eager` (a key or the wheel) reads one last read at least [`RETRY`] ago, else (the timer) one whose wait is over. A display that just became not adjustable starts its clock without a read; one that is adjustable again drops it.
+    /// Reads of the displays that are not adjustable and due one at `now`: `eager` (a key or the wheel) reads one last read at least [`RETRY`] ago, else (the timer) one whose wait is over, and only it lengthens the wait. A display that just became not adjustable starts its clock without a read; one that is adjustable again drops it.
     pub fn retry(&mut self, now: Instant, eager: bool) -> Vec<DisplayJob> {
         let mut due = Vec::new();
         for d in &mut self.list {
@@ -157,15 +157,16 @@ impl Displays {
             let Some(r) = d.retry else {
                 d.retry = Some(Retry {
                     last: now,
-                    gap: RETRY,
+                    gap: Some(RETRY),
                 });
                 continue;
             };
-            let wait = if eager { RETRY } else { r.gap };
-            if now >= r.last + wait {
+            let wait = if eager { Some(RETRY) } else { r.gap };
+            if wait.is_some_and(|w| now >= r.last + w) {
+                let next = (r.gap.filter(|g| *g < RETRY_MAX)).map(|g| (g * 2).min(RETRY_MAX));
                 d.retry = Some(Retry {
                     last: now,
-                    gap: (r.gap * 2).min(RETRY_MAX),
+                    gap: if eager { r.gap } else { next },
                 });
                 due.push(d.connector.clone());
             }
@@ -177,7 +178,7 @@ impl Displays {
     pub fn next_retry(&self) -> Option<Instant> {
         self.list
             .iter()
-            .filter_map(|d| d.retry.map(|r| r.last + r.gap))
+            .filter_map(|d| d.retry.and_then(|r| Some(r.last + r.gap?)))
             .min()
     }
 
@@ -350,7 +351,11 @@ pub fn outputs_changed(state: &mut State) {
     changed(state, before);
 }
 
+/// The machine woke up: read every display, and try one that is not adjustable as if it just became so.
 pub fn reread(state: &mut State) {
+    for d in &mut state.displays.list {
+        d.retry = None;
+    }
     let jobs = state.displays.reread();
     send(state, jobs);
 }
@@ -724,18 +729,44 @@ mod tests {
     }
 
     #[test]
-    fn the_timer_reads_a_display_that_is_not_adjustable_with_a_doubling_wait() {
+    fn the_timer_reads_a_display_that_is_not_adjustable_with_a_doubling_wait_and_gives_up() {
         let (mut d, t0) = failed();
         let mut t = t0;
         let mut waits = Vec::new();
-        for _ in 0..7 {
-            let next = d.next_retry().expect("a read is scheduled");
+        while let Some(next) = d.next_retry() {
             assert_eq!(d.retry(next - Duration::from_millis(1), false), []);
             assert_eq!(d.retry(next, false).len(), 1);
             waits.push((next - t).as_secs());
             t = next;
         }
-        assert_eq!(waits, [10, 20, 40, 80, 160, 300, 300]);
+        assert_eq!(waits, [10, 20, 40, 80, 160, 300]);
+        assert_eq!(d.retry(t + RETRY_MAX * 2, false), []);
+        assert_eq!(d.retry(t + RETRY_MAX, true).len(), 1, "a key still reads");
+        assert_eq!(d.next_retry(), None, "without starting the timer again");
+    }
+
+    #[test]
+    fn reads_a_key_asks_for_leave_the_timers_wait_as_it_is() {
+        let (mut d, t0) = failed();
+        let mut t = t0;
+        for _ in 0..8 {
+            t += RETRY;
+            assert_eq!(d.retry(t, true).len(), 1);
+        }
+        assert_eq!(d.next_retry(), Some(t + RETRY));
+    }
+
+    #[test]
+    fn a_resume_starts_a_given_up_displays_timer_again() {
+        let mut h = crate::harness::Harness::new();
+        let (mut d, t0) = failed();
+        while let Some(next) = d.next_retry() {
+            d.retry(next, false);
+        }
+        h.state.displays = d;
+        reread(&mut h.state);
+        assert_eq!(h.state.displays.retry(t0, false), []);
+        assert_eq!(h.state.displays.next_retry(), Some(t0 + RETRY));
     }
 
     #[test]
