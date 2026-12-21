@@ -10,6 +10,12 @@
 //! Only `Argb8888` and `Xrgb8888` buffers are re-backed: both are stored as `Argb8888`,
 //! and an opaque buffer's alpha is ignored when drawn. A buffer `zerocopy` copies on the GPU is
 //! left alone.
+//!
+//! Once a surface's buffer is in its texture the buffer goes back to the client, before the frame
+//! callbacks do, so a client drawing at their pace needs one buffer and not two. Frames, captures
+//! and previews read the texture. Two readers go to the buffer itself, and what they read stays
+//! with the compositor until the next commit: the cursor plane ([`release_uploaded`]) and
+//! `zerocopy`.
 
 use smithay::backend::allocator::{
     Allocator, Buffer, Fourcc, Modifier,
@@ -28,6 +34,10 @@ use smithay::backend::renderer::{
 use smithay::reexports::wayland_server::{
     Resource, Weak, backend::ObjectId, protocol::wl_buffer::WlBuffer, protocol::wl_shm,
     protocol::wl_surface::WlSurface,
+};
+use smithay::wayland::{
+    compositor::{get_parent, get_role},
+    seat::CURSOR_IMAGE_ROLE,
 };
 use std::collections::HashMap;
 use std::io;
@@ -118,6 +128,8 @@ impl ShmTextures {
     ) {
         if let Some(mut old) = self.zero.take() {
             old.clear(renderer);
+            // The GPU may still copy from the buffers these surfaces show.
+            self.committed.clear();
         }
         self.zero = zero;
     }
@@ -163,6 +175,7 @@ impl ShmTextures {
                 continue;
             };
             match self.look(renderer, &ctx, &surface) {
+                Some(()) if self.zero.is_none() => release_uploaded(&surface, &ctx),
                 Some(()) => {}
                 None => {
                     self.committed.insert(id, weak);
@@ -339,6 +352,26 @@ impl ShmTextures {
         .ok()
         .flatten()
     }
+}
+
+/// Gives `surface`'s shm buffer back to its client once the renderer of `ctx` holds its pixels. The
+/// cursor plane copies the buffers of a cursor surface's tree again later, so those stay.
+fn release_uploaded(surface: &WlSurface, ctx: &ContextId<GlesTexture>) {
+    let mut top = surface.clone();
+    while let Some(parent) = get_parent(&top) {
+        top = parent;
+    }
+    if get_role(&top) == Some(CURSOR_IMAGE_ROLE) {
+        return;
+    }
+    with_renderer_surface_state(surface, |st| {
+        if st.texture::<GlesTexture>(ctx.clone()).is_some()
+            && let Some(buffer) = st.buffer()
+            && matches!(buffer_type(buffer), Some(BufferType::Shm))
+        {
+            buffer.release_early();
+        }
+    });
 }
 
 /// Whether linear buffers are allocated with padded rows (`padded_width`) on the GL renderer named
@@ -670,5 +703,38 @@ mod tests {
         h.roundtrip(&mut c);
         prune(&mut seen);
         assert!(seen.is_empty(), "a destroyed surface's entry goes");
+    }
+
+    #[test]
+    fn an_uploaded_buffer_goes_back_to_its_client_unless_a_cursor_shows_it() {
+        use smithay::backend::renderer::utils::import_surface_tree;
+        use smithay::wayland::compositor::give_role;
+        let mut renderer = match reprisefx::headless::renderer() {
+            Ok(r) => r,
+            Err(e) => return reprisekit::pins::skipped(&e),
+        };
+        let ctx = renderer.context_id();
+        let mut h = crate::harness::Harness::new();
+        let mut c = h.connect();
+        let window = h.bare_surface_drawn(&mut c, 8, 8);
+        release_uploaded(&window, &ctx);
+        h.roundtrip(&mut c);
+        assert_eq!(c.side.buffers_released, 0, "not uploaded yet");
+        import_surface_tree(&mut renderer, &window).unwrap();
+        release_uploaded(&window, &ctx);
+        release_uploaded(&window, &ctx);
+        h.roundtrip(&mut c);
+        assert_eq!(c.side.buffers_released, 1);
+        let shown = with_renderer_surface_state(&window, |st| {
+            st.buffer().is_some() && st.texture::<GlesTexture>(ctx.clone()).is_some()
+        });
+        assert_eq!(shown, Some(true), "the surface still shows its picture");
+
+        let cursor = h.bare_surface_drawn(&mut c, 8, 8);
+        give_role(&cursor, CURSOR_IMAGE_ROLE).unwrap();
+        import_surface_tree(&mut renderer, &cursor).unwrap();
+        release_uploaded(&cursor, &ctx);
+        h.roundtrip(&mut c);
+        assert_eq!(c.side.buffers_released, 1, "the cursor's stays");
     }
 }

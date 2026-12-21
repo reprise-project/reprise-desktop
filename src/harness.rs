@@ -2417,6 +2417,8 @@ pub struct ClientSide {
     enter_serial: u32,
     /// The keys array of the last `wl_keyboard.enter`.
     pub enter_keys: Vec<u8>,
+    /// How many `wl_buffer.release`s any buffer heard.
+    pub buffers_released: usize,
     /// How many `wl_keyboard.enter`s the keyboard heard.
     pub enters: usize,
     /// How many `wl_keyboard.leave`s the keyboard heard.
@@ -3431,11 +3433,24 @@ impl wc::Dispatch<WlSurface, ()> for ClientSide {
         }
     }
 }
+impl wc::Dispatch<WlBuffer, ()> for ClientSide {
+    fn event(
+        st: &mut Self,
+        _: &WlBuffer,
+        ev: wc::protocol::wl_buffer::Event,
+        _: &(),
+        _: &wc::Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let wc::protocol::wl_buffer::Event::Release = ev {
+            st.buffers_released += 1;
+        }
+    }
+}
 wc::delegate_noop!(ClientSide: wc::protocol::wl_region::WlRegion);
 wc::delegate_noop!(ClientSide: ignore ZwpInputPopupSurfaceV2);
 wc::delegate_noop!(ClientSide: ignore wl_shm::WlShm);
 wc::delegate_noop!(ClientSide: ignore wl_shm_pool::WlShmPool);
-wc::delegate_noop!(ClientSide: ignore WlBuffer);
 wc::delegate_noop!(ClientSide: ignore wl_seat::WlSeat);
 wc::delegate_noop!(ClientSide: ignore XdgActivationV1);
 wc::delegate_noop!(ClientSide: ignore ZwpKeyboardShortcutsInhibitManagerV1);
