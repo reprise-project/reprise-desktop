@@ -271,7 +271,7 @@ impl ShmTextures {
             {
                 return None;
             }
-            let dmabuf =
+            let picture =
                 linear_picture(
                     allocator,
                     (w as u32, h as u32),
@@ -289,7 +289,7 @@ impl ShmTextures {
             let image = renderer
                 .egl_context()
                 .display()
-                .create_image_from_dmabuf(&dmabuf)
+                .create_image_from_dmabuf(&picture.dmabuf)
                 .map_err(|e| log::warn!("shm texture: import failed: {e}"))
                 .ok()?;
             let linear = Linear {
@@ -363,6 +363,14 @@ pub(crate) enum LinearFailed {
     Picture(String),
 }
 
+/// What [`linear_picture`] made.
+pub(crate) struct LinearPicture {
+    pub dmabuf: Dmabuf,
+    /// Outlives the EGL import: with it gone iris imports a buffer it cannot map, and every row
+    /// copy into the texture then takes a staging buffer and a GPU blit.
+    _bo: GbmBuffer,
+}
+
 /// A linear dma-buf showing a `w` x `h` picture, which `fill` writes through the buffer object
 /// before export. With `pad_rows` its rows are padded clear of 1 KiB pitches ([`padded`]) and the
 /// dma-buf is narrowed to `w`.
@@ -372,7 +380,7 @@ pub(crate) fn linear_picture<A: AsFd + 'static>(
     fourcc: Fourcc,
     pad_rows: bool,
     fill: impl FnOnce(&GbmBuffer) -> Result<(), String>,
-) -> Result<Dmabuf, LinearFailed> {
+) -> Result<LinearPicture, LinearFailed> {
     let (bo, width) = padded(
         w,
         pad_rows,
@@ -391,11 +399,14 @@ pub(crate) fn linear_picture<A: AsFd + 'static>(
             e => LinearFailed::Fill(format!("export failed: {e}")),
         }
     })?;
-    if width == w {
-        return Ok(dmabuf);
-    }
-    narrowed(&dmabuf, w as i32, h as i32)
-        .ok_or_else(|| LinearFailed::Picture(format!("no {w}x{h} image of a {width}-wide buffer")))
+    let dmabuf = if width == w {
+        dmabuf
+    } else {
+        narrowed(&dmabuf, w as i32, h as i32).ok_or_else(|| {
+            LinearFailed::Picture(format!("no {w}x{h} image of a {width}-wide buffer"))
+        })?
+    };
+    Ok(LinearPicture { dmabuf, _bo: bo })
 }
 
 /// Whether `e` is the process or system running out of file descriptors.
