@@ -1109,14 +1109,84 @@ fn an_output_walks_its_cover_again_when_its_view_a_node_a_surface_or_glass_chang
     check(&scene, &covered, "the glass gone");
 
     let (client, server) = w.cover_surface(wl_shm::Format::Argb8888, None);
-    let over = scene.surface_create(root, server);
+    let over = scene.surface_create(root, server.clone());
     scene.set_position(over, 0, 0);
     scene.rect_set_size(cover, (1, 1));
     check(&scene, &shown, "a surface over it with no opaque region");
+    for (opaque, want) in [((0, 0, 100, 100), &covered), ((0, 0, 100, 30), &shown)] {
+        w.set_opaque(&client, Some(opaque));
+        let mut since = scene.cover_walks();
+        scene.outputs_showing(&server);
+        assert_eq!(
+            walked(&scene, &mut since),
+            1,
+            "its commit walks: {opaque:?}"
+        );
+        assert_eq!(scene.outputs_showing(&surface), *want, "under {opaque:?}");
+        assert_eq!(walked(&scene, &mut since), 0, "{opaque:?}: no walk");
+    }
+}
+
+#[test]
+fn a_commit_reads_its_own_tree_and_a_frame_each_shown_tree_twice() {
+    let mut w = World::new();
+    let left = w.left.clone();
+    let mut scene = Scene::<DummyRenderer>::new();
+    scene.add_output(&left);
+    let shown = scene.tree_create(scene.root());
+    let hidden = scene.tree_create(scene.root());
+    let mut surfaces = Vec::new();
+    for i in 0..20 {
+        let (_, surface) = w.sized((5, 5), None);
+        let tree = if i < 12 { shown } else { hidden };
+        let s = scene.surface_create(tree, surface.clone());
+        scene.set_position(s, i, 0);
+        surfaces.push(surface);
+    }
+    scene.set_enabled(hidden, false);
+    scene.surface_pass(&left);
+    let mut was = tree_walks();
+    let mut read = || tree_walks() - std::mem::replace(&mut was, tree_walks());
+    assert_eq!(
+        scene.outputs_showing(&surfaces[0]),
+        Some(vec![left.clone()])
+    );
+    assert_eq!(
+        read(),
+        2,
+        "a commit: its box, and its box with its opaque parts"
+    );
+    assert_eq!(scene.outputs_showing(&surfaces[19]), Some(vec![]));
+    assert_eq!(read(), 0, "a hidden one's commit");
+    scene.surface_pass(&left);
+    assert_eq!(read(), 24, "a frame, 12 shown of 20");
+}
+
+#[test]
+fn a_frame_or_a_surface_gone_notices_what_changed_without_a_commit_asking() {
+    let mut w = World::new();
+    let surface = w.surface();
+    let left = w.left.clone();
+    let mut scene = Scene::<DummyRenderer>::new();
+    scene.add_output(&left);
+    let root = scene.root();
+    let s = scene.surface_create(root, surface.clone());
+    scene.set_position(s, 10, 10);
+    let (client, server) = w.cover_surface(wl_shm::Format::Argb8888, None);
+    scene.surface_create(root, server);
+    let (covered, shown) = (Some(vec![]), Some(vec![left.clone()]));
+    assert_eq!(scene.outputs_showing(&surface), shown);
     w.set_opaque(&client, Some((0, 0, 100, 100)));
-    check(&scene, &covered, "that surface opaque over all of it");
-    w.set_opaque(&client, Some((0, 0, 100, 30)));
-    check(&scene, &shown, "that surface opaque over its top 20 px");
+    assert_eq!(scene.outputs_showing(&surface), shown, "not asked yet");
+    scene.surface_pass(&left);
+    assert_eq!(scene.outputs_showing(&surface), covered, "after a frame");
+    w.set_opaque(&client, None);
+    scene.surface_gone();
+    assert_eq!(
+        scene.outputs_showing(&surface),
+        shown,
+        "after a surface went"
+    );
 }
 
 #[test]

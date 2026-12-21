@@ -18,7 +18,7 @@ use smithay::{
 
 use crate::{
     Scene,
-    grid::{count_walk, tree_box},
+    grid::count_walk,
     node::{Content, Node, NodeId, Pixels},
     render::{Mode, Pass, View},
 };
@@ -36,6 +36,8 @@ pub(crate) struct Shows {
 /// each output walked when first asked about.
 pub(crate) struct Covered<'s, R: Renderer, D> {
     scene: &'s Scene<R, D>,
+    /// The surface whose commit asks ([`Scene::covered_on`]).
+    committed: Option<&'s WlSurface>,
     /// By the index of the output in `scene.outputs`.
     nodes: Vec<OnceCell<Vec<ReadAt>>>,
 }
@@ -57,31 +59,42 @@ impl<R: Renderer, D> Covered<'_, R, D> {
         output: &Output,
     ) -> Option<&[Rectangle<i32, Logical>]> {
         let i = self.scene.outputs.iter().position(|o| o == output)?;
-        let under = self.nodes[i].get_or_init(|| self.scene.covered_on(output));
+        let under = self.nodes[i].get_or_init(|| self.scene.covered_on(output, self.committed));
         under.iter().find(|(n, _)| *n == node).map(|(_, r)| &r[..])
     }
 }
 
 impl<R: Renderer, D> Scene<R, D> {
     pub(crate) fn covered(&self) -> Covered<'_, R, D> {
+        self.covered_after(None)
+    }
+
+    /// [`Scene::covered`] asked by the commit of `committed`.
+    pub(crate) fn covered_after<'s>(
+        &'s self,
+        committed: Option<&'s WlSurface>,
+    ) -> Covered<'s, R, D> {
         Covered {
             scene: self,
+            committed,
             nodes: self.outputs.iter().map(|_| OnceCell::new()).collect(),
         }
     }
 
     /// The surface nodes `output` draws only where glass reads them ([`Scene::leaves_on`]). The
     /// output's last walk answers while the nodes, its view and every [`Input`] are as that walk
-    /// found them.
-    pub(crate) fn covered_on(&self, output: &Output) -> Vec<ReadAt> {
+    /// found them. Every commit asks, so the commit of `committed` compares no other surface's
+    /// tree; what changes a tree without a commit waits for the next frame, which compares all, or
+    /// calls [`Scene::surface_gone`].
+    fn covered_on(&self, output: &Output, committed: Option<&WlSurface>) -> Vec<ReadAt> {
         let Some(view) = View::of(output) else {
             return Vec::new();
         };
-        let inputs = self.inputs(view.scale.x);
+        let scale = view.scale.x;
         if let Some(m) = (self.cover.borrow().iter()).find(|m| m.output == *output)
             && m.view == view
             && m.changes == self.changes()
-            && m.inputs == inputs
+            && self.inputs_hold(&m.inputs, scale, committed)
         {
             return m.nodes.clone();
         }
@@ -97,7 +110,7 @@ impl<R: Renderer, D> Scene<R, D> {
             output: output.clone(),
             view,
             changes: self.changes(),
-            inputs,
+            inputs: self.inputs(scale),
             nodes: nodes.clone(),
         };
         let mut memo = self.cover.borrow_mut();
@@ -112,19 +125,40 @@ impl<R: Renderer, D> Scene<R, D> {
         self.cover_walks.get()
     }
 
-    /// What [`Scene::leaves_on`] reads beyond the nodes, in [`Scene::live`] order, for a view at
-    /// `scale`.
-    fn inputs(&self, scale: f64) -> Vec<Input> {
+    /// What [`Scene::leaves_on`] reads beyond the nodes for a view at `scale`, of each node it can
+    /// reach.
+    fn inputs(&self, scale: f64) -> Vec<(NodeId, Input)> {
         (self.live())
-            .filter_map(|(_, n)| match &n.content {
-                Content::Surface(s) => Some(Input::Surface(
-                    tree_box(&s.surface, Point::default()),
-                    surface_opaque(&s.surface, Point::default()),
-                )),
-                Content::Custom(c) => Some(Input::Custom(c.size(), c.reads_beneath(scale))),
-                _ => None,
-            })
+            .filter(|(id, _)| self.coords(*id).is_some_and(|(_, visible)| visible))
+            .filter_map(|(id, n)| Some((id, Input::of(n, scale)?)))
             .collect()
+    }
+
+    /// Whether `inputs`, read at these [`Scene::changes`], are as they were; after a commit of
+    /// `committed`, of the surfaces only that one is read.
+    fn inputs_hold(
+        &self,
+        inputs: &[(NodeId, Input)],
+        scale: f64,
+        committed: Option<&WlSurface>,
+    ) -> bool {
+        inputs.iter().all(|(id, was)| {
+            let Some(n) = self.node(*id) else {
+                return false;
+            };
+            if let (Content::Surface(s), Some(c)) = (&n.content, committed)
+                && s.surface != *c
+            {
+                return true;
+            }
+            Input::of(n, scale).as_ref() == Some(was)
+        })
+    }
+
+    /// A surface was destroyed, which no commit tells: the next question about what is covered
+    /// walks again.
+    pub fn surface_gone(&mut self) {
+        self.cover.get_mut().clear();
     }
 
     /// The outputs where part of `nodes` shows: those [`Scene::outputs_of`] lists, less those on
@@ -328,7 +362,7 @@ pub(crate) struct Memo {
     pub(crate) output: Output,
     view: View,
     changes: u64,
-    inputs: Vec<Input>,
+    inputs: Vec<(NodeId, Input)>,
     nodes: Vec<ReadAt>,
 }
 
@@ -338,6 +372,20 @@ pub(crate) struct Memo {
 enum Input {
     Surface(Rectangle<i32, Logical>, Vec<Rectangle<i32, Logical>>),
     Custom(Size<i32, Logical>, Option<Vec<Rectangle<i32, Logical>>>),
+}
+
+impl Input {
+    /// `n`'s, for a view at `scale`; None for a node [`Scene::changes`] counts whole.
+    fn of<R: Renderer, D>(n: &Node<R, D>, scale: f64) -> Option<Input> {
+        match &n.content {
+            Content::Surface(s) => {
+                let (bounds, opaque) = surface_shape(&s.surface, Point::default());
+                Some(Input::Surface(bounds, opaque))
+            }
+            Content::Custom(c) => Some(Input::Custom(c.size(), c.reads_beneath(scale))),
+            _ => None,
+        }
+    }
 }
 
 /// What [`Scene::leaves_on`] walked.
@@ -462,15 +510,20 @@ fn opaque_parts<R: Renderer, D>(
             .filter_map(|r| r.intersection(Rectangle::from_size(b.size())))
             .map(|r| Rectangle::new(r.loc + pos, r.size))
             .collect(),
-        Content::Surface(s) => surface_opaque(&s.surface, pos),
+        Content::Surface(s) => surface_shape(&s.surface, pos).1,
         _ => Vec::new(),
     }
 }
 
-/// The opaque regions of `surface` and its mapped subsurfaces, the surface's origin at `pos`. As
-/// in Smithay's surface element, a surface its alpha modifier fades below 1 has none of its own.
-fn surface_opaque(surface: &WlSurface, pos: Point<i32, Logical>) -> Vec<Rectangle<i32, Logical>> {
+/// The box ([`tree_box`](crate::grid::tree_box)) and the opaque regions of `surface` and its mapped
+/// subsurfaces, the surface's origin at `pos`. As in Smithay's surface element, a surface its alpha
+/// modifier fades below 1 has none of its own.
+fn surface_shape(
+    surface: &WlSurface,
+    pos: Point<i32, Logical>,
+) -> (Rectangle<i32, Logical>, Vec<Rectangle<i32, Logical>>) {
     count_walk();
+    let mut bounds = Rectangle::new(pos, Size::default());
     let mut out = Vec::new();
     with_surface_tree_downward(
         surface,
@@ -484,6 +537,7 @@ fn surface_opaque(surface: &WlSurface, pos: Point<i32, Logical>) -> Vec<Rectangl
                 return TraversalAction::SkipChildren;
             };
             let loc = *loc + view.offset;
+            bounds = bounds.merge(Rectangle::new(loc, view.dst));
             let faded = (states.cached_state.get::<AlphaModifierSurfaceCachedState>())
                 .current()
                 .multiplier_f32()
@@ -497,7 +551,7 @@ fn surface_opaque(surface: &WlSurface, pos: Point<i32, Logical>) -> Vec<Rectangl
         |_, _, _| {},
         |_, _, _| true,
     );
-    out
+    (bounds, out)
 }
 
 /// How far, logical, an opaque edge inside the view moves in at `scale`: elements round their
