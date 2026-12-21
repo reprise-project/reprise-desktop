@@ -232,6 +232,15 @@ fn a_box_raised_from_the_chooser_names_the_chooser_as_its_parent() {
 }
 
 #[test]
+fn the_chooser_wears_the_help_caption_and_its_browse_dialog_the_plain_one() {
+    let mut ctx = test_ctx();
+    let a = browsing_from_the_chooser("chooser-caption", &mut ctx);
+    assert_eq!(a.caption(CHOOSER_WIN), repriseapp::Caption::Help);
+    assert_eq!(a.caption(ADD_WIN), repriseapp::Caption::Window);
+    assert_eq!(a.caption(MAIN), repriseapp::Caption::Window);
+}
+
+#[test]
 fn the_chooser_closing_takes_its_browse_dialog_with_it() {
     let mut ctx = test_ctx();
     let mut a = browsing_from_the_chooser("browse-chooser-closes", &mut ctx);

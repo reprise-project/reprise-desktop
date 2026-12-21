@@ -1620,6 +1620,13 @@ impl repriseapp::Extended for SettingsApp {
         self.closing
     }
 
+    fn caption(&self, win: WinId) -> repriseapp::Caption {
+        match win {
+            CHOOSER_WIN => repriseapp::Caption::Help,
+            _ => repriseapp::Caption::Window,
+        }
+    }
+
     /// Ended from outside (SIGTERM, a lost connection): the window's size and page are kept as a
     /// close keeps them, waiting for the writes on home nothing waited for as long as the rescue
     /// allows. Unapplied changes are not written, and an Apply still landing is not waited for.
