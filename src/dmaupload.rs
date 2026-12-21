@@ -33,6 +33,8 @@ use crate::{compositor::DeskScene, output::upload_scaled, raster::Canvas};
 #[derive(Clone)]
 pub struct Uploads {
     node: PathBuf,
+    /// Rows padded clear of 1 KiB pitches (`shmtex::padded_width`).
+    pad_rows: bool,
     alloc: Arc<OnceLock<Option<Mutex<GbmAllocator<File>>>>>,
     refused: Arc<AtomicBool>,
 }
@@ -51,9 +53,11 @@ enum Failed {
 }
 
 impl Uploads {
-    pub fn new(node: PathBuf) -> Uploads {
+    /// Uploads on render node `node`, for the GL renderer named `renderer`.
+    pub fn new(node: PathBuf, renderer: &str) -> Uploads {
         Uploads {
             node,
+            pad_rows: crate::shmtex::pads_rows(renderer),
             alloc: Arc::default(),
             refused: Arc::default(),
         }
@@ -125,7 +129,12 @@ impl Uploads {
         // Held through the map and export: a GBM device is not safe to share between threads.
         let mut alloc = alloc.lock().map_err(|_| Failed::Fill("poisoned".into()))?;
         let mut linear = |w, h| alloc.create_buffer(w, h, Fourcc::Argb8888, &[Modifier::Linear]);
-        let bo = linear(w, h).map_err(|e| {
+        let width = if self.pad_rows {
+            crate::shmtex::padded_width(w)
+        } else {
+            w
+        };
+        let bo = linear(width, h).map_err(|e| {
             let why = format!("no {w}x{h} buffer: {e}");
             match linear(PROBE, PROBE) {
                 Ok(_) => Failed::Size(why),
@@ -147,7 +156,12 @@ impl Uploads {
             fill(y, &mut dst[y * stride..][..row]);
         }
         drop(map);
-        (bo.export()).map_err(|e| Failed::Fill(format!("export failed: {e}")))
+        let dmabuf = (bo.export()).map_err(|e| Failed::Fill(format!("export failed: {e}")))?;
+        if width == w {
+            return Ok(dmabuf);
+        }
+        crate::shmtex::narrowed(&dmabuf, w as i32, h as i32)
+            .ok_or_else(|| Failed::Fill(format!("no {w}x{h} image of a {width}-wide buffer")))
     }
 }
 
@@ -296,7 +310,7 @@ mod tests {
 
     #[test]
     fn a_refused_import_stops_further_fills() {
-        let uploads = Uploads::new(PathBuf::from("/nonexistent/renderD128"));
+        let uploads = Uploads::new(PathBuf::from("/nonexistent/renderD128"), "");
         assert_eq!(imported(Ok::<_, &str>(7), &uploads.refused), Some(7));
         assert!(
             !uploads.refused.load(Ordering::Relaxed),
@@ -328,26 +342,34 @@ mod tests {
             eprintln!("skipped: no render node");
             return;
         };
-        // An odd width, so a padded stride shows as sheared rows.
-        let mut canvas = Canvas::new(37, 5);
+        // An odd width, so a stride other than the one written shows as sheared rows; at 253
+        // pixels the padded rows are 272 wide.
+        let (w, h) = (253, 5);
+        let mut canvas = Canvas::new(w, h);
         for (i, p) in canvas.pixels.iter_mut().enumerate() {
             *p = 0xff00_0000 | ((i as u32 * 0x0001_0305) & 0x00ff_ffff);
         }
-        let uploads = Uploads::new(node);
         let expected = canvas.pixels.clone();
-        let filled = std::thread::spawn(move || {
-            let bytes: Vec<u8> = canvas.pixels.iter().flat_map(|p| p.to_le_bytes()).collect();
-            Some([uploads.fill(&canvas)?, uploads.fill_bytes(&bytes, (37, 5))?])
-        });
-        let Some(dmabufs) = filled.join().unwrap() else {
-            // A virtual GPU may refuse linear buffers: they then show as copies.
-            eprintln!("skipped: no linear dma-buf");
-            return;
-        };
+        let bytes: Vec<u8> = canvas.pixels.iter().flat_map(|p| p.to_le_bytes()).collect();
+        let mut dmabufs = Vec::new();
+        for gl in ["", "Mesa Intel(R) Graphics"] {
+            let uploads = Uploads::new(node.clone(), gl);
+            assert_eq!(uploads.pad_rows, !gl.is_empty());
+            let (canvas, bytes) = (canvas.clone(), bytes.clone());
+            let filled = std::thread::spawn(move || {
+                Some([uploads.fill(&canvas)?, uploads.fill_bytes(&bytes, (w, h))?])
+            });
+            let Some(filled) = filled.join().unwrap() else {
+                // A virtual GPU may refuse linear buffers: they then show as copies.
+                eprintln!("skipped: no linear dma-buf");
+                return;
+            };
+            dmabufs.extend(filled);
+        }
         for dmabuf in dmabufs {
             let texture = renderer.import_dmabuf(&dmabuf, None).unwrap();
             let size = texture.size();
-            assert_eq!((size.w, size.h), (37, 5));
+            assert_eq!((size.w, size.h), (w as i32, h as i32));
             // Sampled as a compositor frame samples it: drawn into a target of the renderer's own.
             let mut target: GlesTexture = renderer.create_buffer(Fourcc::Argb8888, size).unwrap();
             let mut fb = renderer.bind(&mut target).unwrap();
@@ -392,7 +414,7 @@ mod tests {
             eprintln!("skipped: no render node");
             return;
         };
-        let uploads = Uploads::new(node);
+        let uploads = Uploads::new(node, "");
         if uploads.fill(&Canvas::new(8, 8)).is_none() {
             eprintln!("skipped: no linear dma-buf");
             return;
@@ -433,7 +455,7 @@ mod tests {
             eprintln!("skipped: no render node");
             return;
         };
-        let staged = Staged::new(Some(&Uploads::new(node)), &canvas);
+        let staged = Staged::new(Some(&Uploads::new(node, "")), &canvas);
         if !matches!(staged, Staged::Dmabuf(..)) {
             eprintln!("skipped: no linear dma-buf");
             return;

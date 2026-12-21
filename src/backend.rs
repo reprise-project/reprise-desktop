@@ -504,8 +504,10 @@ pub fn init(state: &mut State) -> Result<(), Box<dyn std::error::Error>> {
     state.env.gl_renderer = crate::readback::renderer_name(&mut renderer).unwrap_or_default();
     let (streaks_made, made) = smithay::reexports::calloop::ping::make_ping()?;
     state.glass.on_streaks(move || streaks_made.ping());
-    let uploads =
-        crate::dmaupload::Uploads::new(render_node.dev_path().unwrap_or_else(|| path.clone()));
+    let uploads = crate::dmaupload::Uploads::new(
+        render_node.dev_path().unwrap_or_else(|| path.clone()),
+        &state.env.gl_renderer,
+    );
     let streak_uploads = uploads.clone();
     (state.glass).fill_streaks(Arc::new(move |bytes, size| {
         streak_uploads.fill_bytes(bytes, size)

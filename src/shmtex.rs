@@ -345,7 +345,7 @@ impl ShmTextures {
 /// Whether linear buffers are allocated with padded rows (`padded_width`) on the GL renderer named
 /// `name`: on Intel's own driver only, since virgl misplaces uploads into an image narrower than its
 /// buffer.
-fn pads_rows(name: &str) -> bool {
+pub(crate) fn pads_rows(name: &str) -> bool {
     name.starts_with("Mesa Intel")
 }
 
@@ -355,7 +355,7 @@ const PITCH_GUARD: u32 = 64;
 
 /// Pixels per row a linear buffer for `w`-pixel `Argb8888` rows is allocated with: `w`, or a few
 /// more when `w`'s row pitch would fall within `PITCH_GUARD` of a multiple of 1 KiB.
-fn padded_width(w: u32) -> u32 {
+pub(crate) fn padded_width(w: u32) -> u32 {
     let pitch = w * 4;
     if pitch < 1024 - PITCH_GUARD {
         return w;
@@ -369,7 +369,7 @@ fn padded_width(w: u32) -> u32 {
 }
 
 /// `dmabuf`'s single plane as a `w` x `h` image, keeping its (possibly wider) row pitch.
-fn narrowed(dmabuf: &Dmabuf, w: i32, h: i32) -> Option<Dmabuf> {
+pub(crate) fn narrowed(dmabuf: &Dmabuf, w: i32, h: i32) -> Option<Dmabuf> {
     let (Some(fd), Some(offset), Some(stride)) = (
         dmabuf.handles().next(),
         dmabuf.offsets().next(),
@@ -382,7 +382,7 @@ fn narrowed(dmabuf: &Dmabuf, w: i32, h: i32) -> Option<Dmabuf> {
     }
     let fd = fd
         .try_clone_to_owned()
-        .map_err(|e| log::warn!("shm texture: dup failed: {e}"))
+        .map_err(|e| log::warn!("linear buffer: dup failed: {e}"))
         .ok()?;
     let format = dmabuf.format();
     let mut builder = Dmabuf::builder((w, h), format.code, format.modifier, DmabufFlags::empty());
