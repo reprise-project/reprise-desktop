@@ -343,11 +343,32 @@ impl Harness {
         x.conn.flush().expect("X flush");
     }
 
-    /// Turns of the loop until `window` has drawn the size it was last configured to.
+    /// Turns of the loop until `window` has drawn the size it was last configured to, answering
+    /// its frame callbacks each turn as a render showing it would. Xwayland holds a buffer until
+    /// the last one's frame is done, and may commit one at the old size first.
     pub fn x11_settle(&mut self, window: WindowId) {
-        self.until("the X11 window draws its size", |s| {
-            s.win(window).is_some_and(|w| !w.size_pending())
-        });
+        let end = std::time::Instant::now() + super::CEILING;
+        while !(self.state.win(window)).is_some_and(|w| !w.size_pending()) {
+            assert!(
+                std::time::Instant::now() < end,
+                "the X11 window draws its size within {:?}",
+                super::CEILING
+            );
+            let surface = self.state.win(window).map(|w| w.wl_surface().clone());
+            if let (Some(surface), Some(out)) = (surface, self.state.scene.outputs().first()) {
+                smithay::desktop::utils::send_frames_surface_tree(
+                    &surface,
+                    out,
+                    self.state.now(),
+                    None,
+                    |_, _| Some(out.clone()),
+                );
+            }
+            self.event_loop
+                .dispatch(Some(std::time::Duration::from_millis(5)), &mut self.state)
+                .expect("dispatch");
+            self.state.turn_end();
+        }
     }
 }
 
