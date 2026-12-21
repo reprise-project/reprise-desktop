@@ -16,7 +16,7 @@ use crate::text::TextRenderer;
 use crate::trackbar;
 
 use super::field::{as_shown, unmasked_index, visible_from};
-use super::layout::{check_parts, icon_list_layout, radio_parts};
+use super::layout::{check_parts, choice_area, icon_list_layout, radio_parts};
 use super::state::toggle_check;
 use super::tip::LabelTip;
 use super::{Control, Drag, Event, Form, Hit, Light, Part};
@@ -376,7 +376,7 @@ impl Form {
                 Control::Check { label, .. } => {
                     let cm = self.rendered.controls.get();
                     let parts = check_parts(it, i, self.at(it), label, &cm, &choice());
-                    if parts.iter().any(|p| p.contains(x, y)) {
+                    if choice_area(parts).contains(x, y) {
                         Part::Body
                     } else {
                         continue;
@@ -385,7 +385,7 @@ impl Form {
                 Control::Radio { label, .. } => {
                     let cm = self.rendered.controls.get();
                     let parts = radio_parts(it, i, self.at(it), label, &cm, &choice());
-                    if parts.iter().any(|p| p.contains(x, y)) {
+                    if choice_area(parts).contains(x, y) {
                         Part::Body
                     } else {
                         continue;

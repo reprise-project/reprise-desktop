@@ -32,8 +32,8 @@ use crate::theme::{Color, ColorScheme, Theme};
 use super::field::visible_from;
 use super::item::Screen;
 use super::layout::{
-    ChoiceText, check_label_rect, check_parts, choice_label_room, icon_list_layout, item_text,
-    radio_label_rect, radio_parts, shown_note,
+    ChoiceText, check_label_rect, check_parts, choice_area, choice_label_room, icon_list_layout,
+    item_text, radio_label_rect, radio_parts, shown_note,
 };
 use super::{Control, Form, Item, Light};
 
@@ -158,8 +158,8 @@ pub fn draw_only(
         s,
         room: room.as_ref(),
     };
-    let note_label = |i: usize, placed: Rect, [b, l]: [Rect; 2]| {
-        let u = b.union(&l);
+    let note_label = |i: usize, placed: Rect, parts: [Rect; 2]| {
+        let u = choice_area(parts);
         let at = Rect::new(u.x - placed.x, u.y - placed.y, u.width, u.height);
         form.rendered.choice_labels.borrow_mut().push((i, at));
     };

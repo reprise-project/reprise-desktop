@@ -21,7 +21,7 @@ use std::borrow::Cow;
 use crate::textedit::mask::BULLET;
 
 use super::field::visible_from;
-use super::layout::{check_parts, icon_list_layout, radio_parts};
+use super::layout::{check_parts, choice_area, icon_list_layout, radio_parts};
 use super::{Control, Form, Indent};
 
 impl Form {
@@ -156,9 +156,14 @@ impl Form {
                     enabled,
                     mixed,
                 } => {
-                    let [b, l_r] =
-                        check_parts(it, i, r, l, &self.rendered.controls.get(), &choice());
-                    let b = b.union(&l_r);
+                    let b = choice_area(check_parts(
+                        it,
+                        i,
+                        r,
+                        l,
+                        &self.rendered.controls.get(),
+                        &choice(),
+                    ));
                     let l = &l.replace('\n', " ");
                     let state = match (mixed, checked) {
                         (Some(true), _) => accesskit::Toggled::Mixed,
@@ -173,9 +178,14 @@ impl Form {
                     enabled,
                     ..
                 } => {
-                    let [b, l_r] =
-                        radio_parts(it, i, r, l, &self.rendered.controls.get(), &choice());
-                    let b = b.union(&l_r);
+                    let b = choice_area(radio_parts(
+                        it,
+                        i,
+                        r,
+                        l,
+                        &self.rendered.controls.get(),
+                        &choice(),
+                    ));
                     let n = access::toggle(Role::RadioButton, b, l, (*checked).into(), *enabled);
                     (tree.push(up, key, renamed(it, n)), None)
                 }
