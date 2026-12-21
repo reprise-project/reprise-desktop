@@ -162,7 +162,11 @@ account-name-unreadable = The account was not deleted, because its user name cou
 account-password-kept = The new password was set, but the account will not be asked for a new one at the next log on.
 account-unreadable = The accounts could not be read, so nothing was changed.
 account-passwd-stopped = passwd stopped unexpectedly
-account-kept-files-open = The account { $login } was deleted, but its files in { $home } still belong to its old user ID, which the next account added may be given. Make root their owner, with mode 700, before adding an account.{ $why }
+account-kept-files-open =
+    { $given ->
+        [yes] The account { $login } was deleted, but its files in { $home } still belong to its old user ID, which the account { $taken } has been given. Make root their owner, with mode 700.{ $why }
+       *[no] The account { $login } was deleted, but its files in { $home } still belong to its old user ID, which the next account added may be given. Make root their owner, with mode 700, before adding an account.{ $why }
+    }
 account-expire-failed = The account { $login } could not be set to ask for a new password.{ $why }
 account-made-password-unset = The account { $login } was made, but its password was not set. Set one on the Password tab of its Properties.{ $why }
 account-made-not-expired = The account { $login } was made with its password, but it will not ask for a new one at the first log on. On its Password tab, tick Ask for a new password at the next log on.{ $why }
