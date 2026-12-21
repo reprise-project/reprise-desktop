@@ -6,7 +6,7 @@ use crate::progress::Meter;
 use crate::undo::FileId;
 use std::ffi::{CStr, CString};
 use std::io;
-use std::os::fd::{AsFd, AsRawFd, BorrowedFd, OwnedFd};
+use std::os::fd::{AsFd, AsRawFd, BorrowedFd, IntoRawFd, OwnedFd};
 use std::path::{Path, PathBuf};
 
 /// Remove `path` for good: a folder with everything under it, a file or
@@ -239,7 +239,7 @@ pub(crate) fn parent_and_name(path: &Path) -> io::Result<(std::fs::File, CString
 }
 
 /// The folders [`remove_tree_at`] keeps open on its way down; one above them is closed and
-/// opened again by name when the walk climbs back to it.
+/// opened again as the `..` of the folder below it when the walk climbs back to it.
 const OPEN_LEVELS: usize = 64;
 
 /// One folder on [`remove_tree_at`]'s way down.
@@ -258,7 +258,8 @@ struct Level<'m> {
 }
 
 /// Remove folder `name` in the folder open at `parent` with everything under it, children first,
-/// without following a link or entering another file system. Iterative, so depth costs no stack.
+/// without following a link or entering another file system. Iterative, so depth costs no stack,
+/// and each folder is opened again at most once for each of its folders.
 /// An entry that fails is named by its path under `name` ([`in_tree`]) and stops the walk, or
 /// with `failed` joins it ([`settle`]). With `made`, only the entries it holds go ([`erase_made`]),
 /// and with `failed` too the changed ones are named in its `left`. Returns whether `name` stayed.
@@ -289,7 +290,11 @@ pub(super) fn remove_tree_at(
                 }
                 let entry = stack[top].made.and_then(|m| m.get(os(&child)));
                 let made = entry.and_then(|e| e.folder());
-                let at = reopen(parent, &mut stack, dev).map_err(|e| stopped(e, keep_going))?;
+                // No spare room at a level left behind: a tree can be very deep.
+                if stack[top].left.is_empty() {
+                    stack[top].left = Vec::new();
+                }
+                let at = reopen(&mut stack, None, dev).map_err(|e| stopped(e, keep_going))?;
                 let stays = if is_dir {
                     match level(at, &child, dev, made, tree) {
                         Ok(next) => {
@@ -322,11 +327,13 @@ pub(super) fn remove_tree_at(
             }
             None => {
                 let done = stack.pop().expect("a level is left");
-                drop(done.fd);
                 let up = match stack.is_empty() {
                     true => parent,
-                    false => reopen(parent, &mut stack, dev).map_err(|e| stopped(e, keep_going))?,
+                    false => reopen(&mut stack, done.fd.as_ref(), dev)
+                        .map_err(|e| stopped(e, keep_going))?,
                 };
+                // Some file servers refuse to remove a folder that is still open.
+                drop(done.fd);
                 let stays = done.kept
                     || match unlink_at(up, &done.name, libc::AT_REMOVEDIR) {
                         Ok(()) => false,
@@ -538,64 +545,61 @@ thread_local! {
     /// Tests: how many [`reopen`] calls on this thread pass before one fails, stopping the walk.
     pub(super) static REOPENS_BEFORE_FAIL: std::cell::Cell<Option<usize>> =
         const { std::cell::Cell::new(None) };
+    /// Tests: how many closed folders [`reopen`] opened again on this thread.
+    static REOPENED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     /// Tests: run with each folder's name once a removal on this thread has listed it.
     pub(super) static LISTED: std::cell::RefCell<Listed> =
         const { std::cell::RefCell::new(None) };
 }
 
-/// The open folder of `stack`'s last level, opening again by name the levels [`remove_tree_at`]
-/// closed; one that is no longer the folder it listed fails.
+/// The open folder of `stack`'s last level. One [`remove_tree_at`] closed on its way down is
+/// opened again as the `..` of `below`, the folder it is climbing out of, and fails when that is
+/// no longer the folder it listed.
 fn reopen<'a>(
-    parent: BorrowedFd<'a>,
     stack: &'a mut [Level<'_>],
+    below: Option<&OwnedFd>,
     dev: Mount,
 ) -> io::Result<BorrowedFd<'a>> {
+    let replaced = || io::Error::other(reprisekit::tr!("erase-folder-replaced"));
     #[cfg(test)]
     if let Some(n) = REOPENS_BEFORE_FAIL.get() {
         REOPENS_BEFORE_FAIL.set(n.checked_sub(1));
         if n == 0 {
-            return Err(io::Error::other(reprisekit::tr!("erase-folder-replaced")));
+            return Err(replaced());
         }
     }
-    let top = stack.len() - 1;
-    let first = stack
-        .iter()
-        .rposition(|l| l.fd.is_some())
-        .map_or(0, |i| i + 1);
-    for i in first..=top {
-        let named = |e| in_tree(&under(&stack[..i], &stack[i].name), e);
-        let at = match i {
-            0 => parent,
-            _ => stack[i - 1].fd.as_ref().expect("opened above").as_fd(),
-        };
-        let fd = open_dir(at, &stack[i].name, false).map_err(named)?;
+    let (last, above) = stack.split_last_mut().expect("a level is left");
+    if last.fd.is_none() {
+        #[cfg(test)]
+        REOPENED.set(REOPENED.get() + 1);
+        let named = |e| in_tree(&under(above, &last.name), e);
+        let below = below.ok_or_else(replaced)?;
+        let fd = open_dir(below.as_fd(), c"..", false).map_err(named)?;
         let st = stat_fd(fd.as_fd()).map_err(named)?;
-        if Mount::with(fd.as_fd(), &st) != dev || st.st_ino != stack[i].ino {
-            return Err(io::Error::other(reprisekit::tr!("erase-folder-replaced")));
+        if Mount::with(fd.as_fd(), &st) != dev || st.st_ino != last.ino {
+            return Err(replaced());
         }
-        stack[i].fd = Some(fd);
-        if let Some(far) = i.checked_sub(1).filter(|&j| top - j >= OPEN_LEVELS) {
-            stack[far].fd = None;
-        }
+        last.fd = Some(fd);
     }
-    Ok(stack[top].fd.as_ref().expect("opened above").as_fd())
+    Ok(last.fd.as_ref().expect("opened above").as_fd())
+}
+
+/// A stream listing the folder open as `dir`, on a descriptor of its own that a program started
+/// meanwhile does not inherit.
+fn dir_stream(dir: BorrowedFd) -> io::Result<*mut libc::DIR> {
+    let copy = dir.try_clone_to_owned()?;
+    // SAFETY: `copy` is an open folder descriptor; the stream owns it once `fdopendir` succeeds.
+    let stream = unsafe { libc::fdopendir(copy.as_raw_fd()) };
+    if stream.is_null() {
+        return Err(io::Error::last_os_error());
+    }
+    let _ = copy.into_raw_fd();
+    Ok(stream)
 }
 
 /// The names in the folder open as `dir`, each with whether it is a folder (not a link to one).
 pub(crate) fn entries_at(dir: BorrowedFd) -> io::Result<Vec<(std::ffi::CString, bool)>> {
-    // SAFETY: `dup` of an open descriptor; `fdopendir` takes the copy and `closedir` closes it.
-    let copy = unsafe { libc::dup(dir.as_raw_fd()) };
-    if copy < 0 {
-        return Err(io::Error::last_os_error());
-    }
-    // SAFETY: `copy` is an open folder descriptor that only this stream owns from here.
-    let stream = unsafe { libc::fdopendir(copy) };
-    if stream.is_null() {
-        let e = io::Error::last_os_error();
-        // SAFETY: `fdopendir` failed, so `copy` is still ours to close.
-        unsafe { libc::close(copy) };
-        return Err(e);
-    }
+    let stream = dir_stream(dir)?;
     // The copy shares `dir`'s offset, which an earlier listing left at the end.
     // SAFETY: `stream` is open.
     unsafe { libc::rewinddir(stream) };
@@ -662,5 +666,66 @@ mod tests {
         assert!(!differs(Err(io::Error::from(io::ErrorKind::NotFound)), &id));
         std::fs::write(&file, "resaved").unwrap();
         assert!(differs(st(), &id), "resaved");
+    }
+
+    /// `top` in `dir` with folders named `d` nested `depth` deep in it, past what a path can name.
+    fn nested(dir: &Path, depth: usize) -> PathBuf {
+        let top = dir.join("top");
+        std::fs::create_dir(&top).unwrap();
+        let mut at = OwnedFd::from(std::fs::File::open(&top).unwrap());
+        for _ in 0..depth {
+            crate::ops::at::mkdir_at(at.as_fd(), c"d", 0o700).unwrap();
+            at = open_dir(at.as_fd(), c"d", false).unwrap();
+        }
+        top
+    }
+
+    #[test]
+    fn a_deep_removal_opens_each_folder_again_at_most_once() {
+        const DEPTH: usize = OPEN_LEVELS * 40;
+        let t = tempfile::tempdir().unwrap();
+        let top = nested(t.path(), DEPTH);
+        REOPENED.set(0);
+        remove_built(&top, None).unwrap();
+        assert!(!top.exists());
+        assert!(REOPENED.get() <= DEPTH, "{} reopens", REOPENED.get());
+        assert!(REOPENED.get() >= DEPTH - OPEN_LEVELS, "folders were closed");
+    }
+
+    #[test]
+    fn a_removal_stops_when_a_folder_it_climbs_out_of_was_moved_elsewhere() {
+        const MOVED: usize = 10;
+        let t = tempfile::tempdir().unwrap();
+        let depth = OPEN_LEVELS + MOVED + 5;
+        let top = nested(t.path(), depth);
+        let elsewhere = t.path().join("elsewhere");
+        std::fs::create_dir_all(elsewhere.join("d")).unwrap();
+        let from = top.join(["d"; MOVED].join("/"));
+        let (to, listed) = (elsewhere.join("moved"), std::cell::Cell::new(0));
+        LISTED.set(Some(Box::new(move |_| {
+            listed.set(listed.get() + 1);
+            if listed.get() == depth + 1 {
+                std::fs::rename(&from, &to).unwrap();
+            }
+        })));
+        let removed = remove_built(&top, None);
+        LISTED.set(None);
+        assert!(removed.is_err());
+        assert!(elsewhere.join("d").exists() && elsewhere.join("moved").exists());
+        assert!(top.join(["d"; MOVED - 1].join("/")).exists());
+    }
+
+    #[test]
+    fn a_listing_holds_no_descriptor_a_started_program_inherits() {
+        let t = tempfile::tempdir().unwrap();
+        let dir = std::fs::File::open(t.path()).unwrap();
+        let stream = dir_stream(dir.as_fd()).unwrap();
+        // SAFETY: `stream` is open until the `closedir`, and its descriptor with it.
+        let flags = unsafe {
+            let flags = libc::fcntl(libc::dirfd(stream), libc::F_GETFD);
+            libc::closedir(stream);
+            flags
+        };
+        assert!(flags >= 0 && flags & libc::FD_CLOEXEC != 0);
     }
 }
