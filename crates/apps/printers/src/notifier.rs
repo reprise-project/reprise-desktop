@@ -12,6 +12,7 @@ use std::collections::HashMap;
 use std::io::Read;
 use std::time::{Duration, SystemTime};
 
+use futures_util::Stream;
 use reprisekit::tr;
 
 use crate::cups::{Client, Error, Result};
@@ -302,9 +303,31 @@ fn on_bus(dbus: &zbus::fdo::DBusProxy<'_>, name: &str) -> bool {
     reprisebus::wait(dbus.name_has_owner(name)).unwrap_or(false)
 }
 
-/// Call `heard` for each cupsd signal on the system bus, from a thread of its own. False when
-/// there is no system bus to listen on.
-pub fn listen(heard: impl Fn(Signal) + Send + 'static) -> bool {
+/// cupsd's signals, and the bus's own when the services it can start changed: dbus-daemon sends
+/// that, dbus-broker does not.
+fn signals(
+    conn: &zbus::Connection,
+) -> zbus::Result<impl Stream<Item = zbus::Result<zbus::Message>> + Unpin + use<>> {
+    let signal = || zbus::MatchRule::builder().msg_type(zbus::message::Type::Signal);
+    let cupsd = signal().path(PATH).interface(IFACE).build()?;
+    let services = signal()
+        .sender("org.freedesktop.DBus")
+        .interface("org.freedesktop.DBus")
+        .member("ActivatableServicesChanged")
+        .build()?;
+    let follow = |rule| reprisebus::wait(zbus::MessageStream::for_match_rule(rule, conn, None));
+    Ok(futures_util::stream::select(
+        follow(cupsd)?,
+        follow(services)?,
+    ))
+}
+
+/// Call `heard` for each cupsd signal on the system bus, and `services` when the services the bus
+/// can start changed, from a thread of its own. False when there is no system bus to listen on.
+pub fn listen(
+    heard: impl Fn(Signal) + Send + 'static,
+    services: impl Fn() + Send + 'static,
+) -> bool {
     let builder = zbus::connection::Builder::system().method_timeout(reprisebus::METHOD_TIMEOUT);
     let conn = match reprisebus::connect(builder) {
         Ok(c) => c,
@@ -313,19 +336,7 @@ pub fn listen(heard: impl Fn(Signal) + Send + 'static) -> bool {
             return false;
         }
     };
-    let rule = match zbus::MatchRule::builder()
-        .msg_type(zbus::message::Type::Signal)
-        .path(PATH)
-        .interface(IFACE)
-        .build()
-    {
-        Ok(r) => r,
-        Err(e) => {
-            log::warn!("no match rule for printer events: {e}");
-            return false;
-        }
-    };
-    let signals = match reprisebus::wait(zbus::MessageStream::for_match_rule(rule, &conn, None)) {
+    let signals = match signals(&conn) {
         Ok(s) => s,
         Err(e) => {
             log::info!("cannot listen for printer events: {e}");
@@ -348,6 +359,10 @@ pub fn listen(heard: impl Fn(Signal) + Send + 'static) -> bool {
             let mut origins: HashMap<String, Origin> = HashMap::new();
             for m in reprisebus::blocking_iter(signals).flatten() {
                 let header = m.header();
+                if header.interface().is_none_or(|i| i.as_str() != IFACE) {
+                    services();
+                    continue;
+                }
                 let member = header.member().map(|m| m.to_string()).unwrap_or_default();
                 if let Some(sender) = header.sender() {
                     if origins.len() >= ORIGINS_KEPT && !origins.contains_key(sender.as_str()) {
