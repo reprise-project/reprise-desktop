@@ -2035,9 +2035,10 @@ struct Folder {
 
 /// A `.desktop` file's text as the walk found it.
 enum Text {
-    /// Not below a link: the scan reads it.
+    /// A file neither below a link nor a link itself: the scan reads it.
     Unread,
-    /// Read by the listing of the link above it, None where unreadable.
+    /// Read on a thread of its own ([`linked::list`], [`linked::read_file`]), None where unreadable
+    /// or unanswered.
     Read(Option<String>),
 }
 
@@ -2096,7 +2097,8 @@ fn walk(dir: &Path) -> Vec<Folder> {
 }
 
 /// [`walk`] from `root` at `depth`, its ids starting with `prefix`. With `reached` a link goes to
-/// [`linked_folders`] and onto `reached`; else it is walked here and every `.desktop` file read.
+/// [`linked_folders`], a folder's linked `.desktop` files to [`linked_files`], and either onto
+/// `reached`; else it is walked here and every `.desktop` file read.
 fn walk_from(
     root: &Path,
     prefix: String,
@@ -2122,20 +2124,28 @@ fn walk_from(
             continue;
         }
         let mut files = Vec::new();
+        let mut links = Vec::new();
         let mut subs = Vec::new();
         for (name, below) in entries {
             let child = path.join(&name);
             if let Some(id) = DesktopId::from_file_name(&format!("{prefix}{name}")) {
-                let text = match apart {
-                    true => Text::Unread,
-                    false => Text::Read(read_desktop_file(&child).ok()),
-                };
-                files.push((id, child, text));
+                match (apart, below) {
+                    (true, Below::Link) => links.push((id, name)),
+                    (true, _) => files.push((id, child, Text::Unread)),
+                    (false, _) => {
+                        let text = Text::Read(read_desktop_file(&child).ok());
+                        files.push((id, child, text));
+                    }
+                }
             } else if depth < MAX_DEPTH && below != Below::Other {
                 let link = apart && below == Below::Link;
                 subs.push((child, format!("{prefix}{name}-"), depth + 1, link));
             }
         }
+        if let Some(reached) = reached.as_mut() {
+            reached.extend(links.iter().map(|(_, name)| path.join(name)));
+        }
+        files.extend(linked_files(&path, links, |p| read_desktop_file(p).ok()));
         // Popped last-first: reversed, the folders are read in name order.
         subs.reverse();
         todo.extend(subs);
@@ -2186,6 +2196,26 @@ impl Linked {
             .collect();
         Linked { folders, seen }
     }
+}
+
+/// The `.desktop` files of `folder` named in `links`, each a link that may point onto a mount that
+/// stopped answering, each `read` on a thread of its own ([`linked::read_file`]).
+fn linked_files<R>(
+    folder: &Path,
+    links: Vec<(DesktopId, String)>,
+    read: R,
+) -> Vec<(DesktopId, PathBuf, Text)>
+where
+    R: Fn(&Path) -> Option<String> + Clone + Send + Sync + 'static,
+{
+    (links.into_iter())
+        .map(|(id, name)| {
+            let path = folder.join(name);
+            let (at, read) = (path.clone(), read.clone());
+            let text = linked::read_file(&path, move || read(&at)).flatten();
+            (id, path, Text::Read(text))
+        })
+        .collect()
 }
 
 /// The folders below `link` from its listing on a thread of its own ([`linked::list`]).
@@ -2292,9 +2322,9 @@ pub fn scan_dir(dir: &Path) -> DirApps {
             if seen.contains_key(&id) {
                 continue;
             }
-            let (text, linked) = match text {
-                Text::Unread => (read_desktop_file(&path).ok(), false),
-                Text::Read(text) => (text, true),
+            let text = match text {
+                Text::Unread => read_desktop_file(&path).ok(),
+                Text::Read(text) => text,
             };
             let Some(text) = text else {
                 continue;
@@ -2308,7 +2338,7 @@ pub fn scan_dir(dir: &Path) -> DirApps {
                     keywords: keywords_in(&kv, locales),
                     generic_names: generic_names_in(&kv, locales),
                     path,
-                    linked,
+                    linked: folder.linked,
                 };
                 (app, file)
             });

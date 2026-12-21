@@ -1,11 +1,13 @@
-//! Folders an applications directory reaches through a link, which may lie on a mount that stops
-//! answering or answers slowly. The walking thread never reads below a link: each walk lists the
-//! folder, its subfolders and their `.desktop` texts on a thread of its own and waits up to
-//! [`WAIT`]. Past it, and at once while an earlier listing of the folder is out, the walk takes the
-//! folder's last answer, so a link holds at most one thread. No watch goes below a link, as adding
-//! one through a mount that stopped answering blocks: each folder is listed again every [`POLL`]
-//! instead. An answer no walk took that differs from the last calls the
-//! [`when_linked_folder_answers`] hooks so the host scans again.
+//! Folders and `.desktop` files an applications directory reaches through a link, which may lie on
+//! a mount that stops answering or answers slowly. The walking thread never reads through a link:
+//! each walk lists the folder, its subfolders and their `.desktop` texts (or reads a linked
+//! `.desktop` file) on a thread of its own and waits up to [`WAIT`]. Past it, and at once while an
+//! earlier listing of the link is out, the walk takes the link's last answer, so a link holds at
+//! most one thread. No watch goes below a link, as adding one through a mount that stopped
+//! answering blocks: each folder is listed again every [`POLL`] instead. A linked file is not: the
+//! watch on its own folder tells of the link coming, going or pointing elsewhere. An answer no walk
+//! took that differs from the last calls the [`when_linked_folder_answers`] hooks so the host scans
+//! again.
 use reprisebus::mutex::lock;
 use reprisexdg::worker::WAIT;
 use std::any::Any;
@@ -41,6 +43,8 @@ struct Held {
     slow: bool,
     /// The last walk's listing, for [`poll`].
     relist: Option<Relist>,
+    /// Listed again every [`POLL`]: a folder below a link.
+    polled: bool,
 }
 
 static HELD: Mutex<BTreeMap<Key, Held>> = Mutex::new(BTreeMap::new());
@@ -61,10 +65,26 @@ pub(super) fn list<T>(path: &Path, job: impl Fn() -> T + Send + Sync + 'static) 
 where
     T: Clone + PartialEq + Send + 'static,
 {
+    list_with(path, true, job)
+}
+
+/// [`list`] for a `.desktop` file that is a link, never listed again by [`poll`].
+pub(super) fn read_file<T>(path: &Path, job: impl Fn() -> T + Send + Sync + 'static) -> Option<T>
+where
+    T: Clone + PartialEq + Send + 'static,
+{
+    list_with(path, false, job)
+}
+
+fn list_with<T>(path: &Path, polled: bool, job: impl Fn() -> T + Send + Sync + 'static) -> Option<T>
+where
+    T: Clone + PartialEq + Send + 'static,
+{
     let key: Key = (path.to_path_buf(), std::fs::read_link(path).ok());
     let mut held = lock(&HELD);
     held.retain(|(p, to), _| p != path || *to == key.1);
     let entry = held.entry(key.clone()).or_default();
+    entry.polled = polled;
     if entry.out.is_some() {
         entry.owed = true;
         return last(entry);
@@ -81,7 +101,9 @@ where
         return last(entry);
     };
     entry.waited = Some(n);
-    poll_from_now();
+    if polled {
+        poll_from_now();
+    }
     let ours = |h: &mut BTreeMap<Key, Held>| h.get(&key).is_some_and(|e| e.out == Some(n));
     let mut held = (ENDED.wait_timeout_while(held, WAIT, ours))
         .unwrap_or_else(|e| e.into_inner())
@@ -101,6 +123,13 @@ where
         log::info!("apps: {} answers within {WAIT:?} again", path.display());
     }
     last(entry)
+}
+
+/// Whether a walk listed `path` through [`list`] or [`read_file`], and whether [`poll`] lists it
+/// again; None if not listed.
+#[cfg(test)]
+pub(super) fn listed(path: &Path) -> Option<bool> {
+    (lock(&HELD).iter()).find_map(|((p, _), h)| (p == path).then_some(h.polled))
 }
 
 /// Drops what links below `dir` left that a walk of `dir` no longer reached at `reached`.
@@ -161,7 +190,7 @@ fn ended<T: PartialEq + Send + 'static>(key: &Key, n: u64, found: Option<T>) {
 fn poll() {
     let mut held = lock(&HELD);
     for (key, entry) in held.iter_mut() {
-        if entry.out.is_none() {
+        if entry.polled && entry.out.is_none() {
             start(key, entry);
         }
     }
@@ -346,6 +375,18 @@ mod tests {
         settled(path);
         assert_eq!(calls(&hooks, 1), 1, "only the change rescans");
         assert_eq!(list(path, job), Some(2));
+    }
+
+    #[test]
+    fn a_linked_file_is_not_listed_again_by_the_poll() {
+        static CALLS: AtomicUsize = AtomicUsize::new(0);
+        let path = Path::new("/reprise-test/linked-file");
+        let job = || CALLS.fetch_add(1, Ordering::SeqCst);
+        assert_eq!(read_file(path, job), Some(0));
+        poll();
+        settled(path);
+        assert_eq!(CALLS.load(Ordering::SeqCst), 1, "the poll skips it");
+        assert_eq!(read_file(path, job), Some(1), "a walk reads it again");
     }
 
     #[test]
