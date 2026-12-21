@@ -2,7 +2,7 @@
 //! mounting one with `gio mount` onto a FUSE folder, which [`netshare::follow`] then lists.
 
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use serde::Deserialize;
@@ -104,6 +104,54 @@ pub fn with_mounts(devices: &[Device], shares: &[Share]) -> Vec<Device> {
     alone.sort_by_key(|d| d.name.to_lowercase());
     out.extend(alone);
     out
+}
+
+/// The FUSE folder of the phone or camera holding `dir` and the device's name as Computer gives
+/// it ([`dress`]); None for a folder of no such mount. Waits on the bus.
+pub fn mount_holding(dir: &Path) -> Option<(PathBuf, String)> {
+    let named = |n: &std::ffi::OsStr| (n.to_str()).is_some_and(|n| folder_spec(n).is_some());
+    if !dir.iter().any(named) {
+        return None;
+    }
+    let root = crate::ops::gvfs_root(dir)?;
+    let mut share = [share_holding(dir, &root)?];
+    dress(&mut share, &plugged());
+    let [s] = share;
+    Some((s.path, s.name))
+}
+
+/// A gvfs FUSE folder name's backend and host, when it is a phone's or camera's:
+/// `gphoto2:host=%5Busb%3A001%2C005%5D` as `gphoto2` and `[usb:001,005]`.
+fn folder_spec(name: &str) -> Option<(&str, String)> {
+    let (backend, spec) = name.split_once(':')?;
+    let host = spec.split(',').find_map(|kv| kv.strip_prefix("host="))?;
+    let host = crate::trash::percent_decode(host);
+    (SCHEMES.contains(&backend)).then(|| (backend, String::from_utf8_lossy(&host).into_owned()))
+}
+
+/// The unnamed share of the phone or camera whose folder of gvfs's FUSE mount at `root` holds
+/// `dir`.
+fn share_holding(dir: &Path, root: &Path) -> Option<Share> {
+    let folder = dir.strip_prefix(root).ok()?.iter().next()?;
+    let (backend, host) = folder_spec(folder.to_str()?)?;
+    Some(Share {
+        name: String::new(),
+        icon: String::new(),
+        path: root.join(folder),
+        backend: backend.to_string(),
+        host,
+    })
+}
+
+/// The phones and cameras plugged in now; none without a session bus or the monitors.
+fn plugged() -> Vec<Device> {
+    let Ok(conn) = reprisebus::session() else {
+        return Vec::new();
+    };
+    (MONITORS.iter())
+        .filter_map(|m| zbus::block_on(read(&conn, m)))
+        .flatten()
+        .collect()
 }
 
 /// Mounts the device at `uri` and gives its FUSE folder. Runs `gio` and waits on it.
@@ -464,6 +512,43 @@ mod tests {
             shares, once,
             "a dressed mount keeps its name when the device list changes"
         );
+    }
+
+    #[test]
+    fn a_folder_in_a_cameras_mount_names_the_camera() {
+        let root = Path::new("/run/user/1000/gvfs");
+        let plugged = devices(vec![volume(
+            "Test Camera",
+            "camera-photo",
+            "gphoto2://%5Busb%3A001%2C005%5D/",
+            "",
+        )]);
+        let named = |dir: &str, plugged: &[Device]| {
+            let mut s = [share_holding(Path::new(dir), root)?];
+            dress(&mut s, plugged);
+            let [s] = s;
+            Some((s.path.display().to_string(), s.name))
+        };
+        let folder = "/run/user/1000/gvfs/gphoto2:host=%5Busb%3A001%2C005%5D";
+        let want = Some((folder.to_string(), "Test Camera".to_string()));
+        assert_eq!(named(&format!("{folder}/DCIM/100CANON"), &plugged), want);
+        assert_eq!(named(folder, &plugged), want);
+        assert_eq!(
+            named(
+                "/run/user/1000/gvfs/mtp:host=Google_Pixel_7_2A0F/Music",
+                &[]
+            ),
+            Some((
+                "/run/user/1000/gvfs/mtp:host=Google_Pixel_7_2A0F".to_string(),
+                "Google Pixel 7 2A0F".to_string()
+            )),
+            "a phone no monitor lists is named after its host"
+        );
+        assert_eq!(
+            named("/run/user/1000/gvfs/smb-share:server=nas,share=public", &[]),
+            None
+        );
+        assert_eq!(named("/home/u/mtp:host=Pixel", &[]), None);
     }
 
     #[test]
