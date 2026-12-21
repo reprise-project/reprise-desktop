@@ -41,6 +41,12 @@ impl DesktopId {
         &self.0
     }
 
+    /// This id behind a `/`, which no file name has, for an entry kept in place of a program
+    /// that is gone, so that no lookup by id finds it.
+    pub fn withdrawn(&self) -> DesktopId {
+        DesktopId(format!("/{}", self.0))
+    }
+
     /// The id without its `.desktop`, which a program with this file goes by.
     pub fn stem(&self) -> &str {
         &self.0[..self.0.len() - SUFFIX.len()]

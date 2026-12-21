@@ -2069,9 +2069,20 @@ fn keywords_in(kv: &HashMap<&str, Cow<'_, str>>, locales: &[String]) -> Vec<Stri
 
 /// [`scan`], with each entry's [`EntryFile`] by id.
 pub fn scan_files(dirs: &[PathBuf]) -> (Vec<AppEntry>, HashMap<DesktopId, EntryFile>) {
+    let scans: Vec<DirApps> = dirs.iter().map(|d| scan_dir(d)).collect();
+    merge_dirs(&scans)
+}
+
+/// One applications directory's entries by id. An excluded entry is kept as `None`, as it still
+/// shadows the same id in later directories ([`merge_dirs`]).
+#[derive(Debug)]
+pub struct DirApps(HashMap<DesktopId, Option<(AppEntry, EntryFile)>>);
+
+/// `dir`'s entries, a folder's own files over its subfolders'.
+pub fn scan_dir(dir: &Path) -> DirApps {
     let locales = reprisekit::i18n::ui_locales();
     let mut seen: HashMap<DesktopId, Option<(AppEntry, EntryFile)>> = HashMap::new();
-    for folder in dirs.iter().flat_map(|d| walk(d)) {
+    for folder in walk(dir) {
         for (id, path) in folder.files {
             if seen.contains_key(&id) {
                 continue;
@@ -2094,9 +2105,21 @@ pub fn scan_files(dirs: &[PathBuf]) -> (Vec<AppEntry>, HashMap<DesktopId, EntryF
             seen.insert(id, app);
         }
     }
+    DirApps(seen)
+}
+
+/// [`scan_files`] of directories scanned one by one, earlier ones first.
+pub fn merge_dirs<'a>(
+    dirs: impl IntoIterator<Item = &'a DirApps>,
+) -> (Vec<AppEntry>, HashMap<DesktopId, EntryFile>) {
+    let mut seen: HashMap<&DesktopId, &Option<(AppEntry, EntryFile)>> = HashMap::new();
+    for (id, app) in dirs.into_iter().flat_map(|d| &d.0) {
+        seen.entry(id).or_insert(app);
+    }
     let (mut list, files): (Vec<AppEntry>, HashMap<DesktopId, EntryFile>) = seen
         .into_values()
         .flatten()
+        .cloned()
         .map(|(app, file)| {
             let id = app.id.clone();
             (app, (id, file))
