@@ -105,6 +105,16 @@ pub fn same_folder(src: &Path, dir: &Path) -> bool {
     src.parent().is_some_and(|p| resolved(p) == resolved(dir))
 }
 
+/// Whether `a` and `b` are one file, through symbolic and hard links alike; false when either is
+/// unreadable.
+pub fn same_file(a: &Path, b: &Path) -> bool {
+    a == b
+        || match (std::fs::metadata(a), std::fs::metadata(b)) {
+            (Ok(a), Ok(b)) => same_inode(&a, &b),
+            _ => false,
+        }
+}
+
 /// Whether two looks at the file system name the same file.
 fn same_inode(a: &std::fs::Metadata, b: &std::fs::Metadata) -> bool {
     use std::os::unix::fs::MetadataExt;

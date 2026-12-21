@@ -516,6 +516,37 @@ fn a_launcher_takes_neither_itself_nor_web_addresses() {
     assert_eq!(ex.sv.drop_target, None);
 }
 
+#[test]
+fn a_launcher_dropped_on_itself_through_a_link_opens_only_the_other_files() {
+    let mut ctx = test_ctx();
+    let (dir, _bin, editor, mut ex) = launchers(&mut ctx);
+    let at = centre(&ex, &ctx, index_of(&ex, "editor.desktop"));
+    let other = tempfile::tempdir().expect("a temp dir");
+    let via = other.path().join("via");
+    std::os::unix::fs::symlink(dir.path(), &via).expect("symlink");
+    let src = other.path().join("far.txt");
+    std::fs::write(&src, "x").expect("write");
+    let own = via.join("editor.desktop");
+
+    ex.drag_enter(at.0, at.1, FILES, false, &ctx);
+    let r = ex.drag_files(vec![own.clone()], &ctx);
+    assert_eq!(r.drag_accept, Some(None), "itself alone is refused");
+    ex.drag_leave();
+
+    ex.drag_enter(at.0, at.1, FILES, false, &ctx);
+    let r = ex.drag_files(vec![own.clone(), src.clone()], &ctx);
+    assert!(r.drag_accept.flatten().is_some(), "taken with another file");
+    let reply = drop_at(
+        &mut ex,
+        &mut ctx,
+        at,
+        vec![own, src.clone()],
+        DragAction::Copy,
+    );
+    let argv: Vec<std::ffi::OsString> = vec![editor.into(), src.into()];
+    assert_eq!(reply.spawn, [argv]);
+}
+
 /// A drop goes through Paste's path: a taken name asks with the replace prompt first.
 #[test]
 fn a_drop_onto_a_name_already_taken_asks_to_replace() {

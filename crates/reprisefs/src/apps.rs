@@ -634,8 +634,9 @@ fn launcher_head(label: &str, icon: Option<&str>) -> String {
 }
 
 /// `exec`, an entry's `Exec=` line, as the `Exec=` value of a launcher to its program: a file code
-/// standing as an argument of its own stays, so the launcher opens files as the entry does; every
-/// other field code names the entry the line came from and goes.
+/// standing as an argument of its own stays, as does a `%f` or `%u` inside an argument that needs
+/// no quoting ([`glued_file_code`]), so the launcher opens files as the entry does; every other
+/// field code names the entry the line came from and goes.
 fn launcher_exec_value(exec: &str) -> Option<String> {
     let mut words = Vec::new();
     let mut rest = exec.trim_start();
@@ -643,6 +644,7 @@ fn launcher_exec_value(exec: &str) -> Option<String> {
         let word = first_word(rest);
         match word {
             "%f" | "%F" | "%u" | "%U" => words.push(word.to_string()),
+            _ if glued_file_code(word) => words.push(word.to_string()),
             _ => {
                 for arg in exec_argv(word) {
                     words.push(exec_value(&exec_arg(&arg))?);
@@ -652,6 +654,25 @@ fn launcher_exec_value(exec: &str) -> Option<String> {
         rest = rest[word.len()..].trim_start();
     }
     Some(words.join(" "))
+}
+
+/// Whether `word` of an `Exec=` line holds one `%f` or `%u` glued to text (`--open=%u`) and no
+/// other field code, every other character one [`exec_arg`] leaves unquoted.
+fn glued_file_code(word: &str) -> bool {
+    let mut codes = 0;
+    let mut chars = word.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            '%' => match chars.next() {
+                Some('%') => {}
+                Some('f' | 'u') => codes += 1,
+                _ => return false,
+            },
+            c if c.is_alphanumeric() || "/._-+,:@=".contains(c) => {}
+            _ => return false,
+        }
+    }
+    codes == 1
 }
 
 /// [`launcher_text`] running program `app` as its entry does: its icon, `Exec=` keeping only its
