@@ -17,10 +17,12 @@ reprisekit::strings!("welcome");
 
 use reprise_accounts::welcome as accounts;
 use reprise_settings::welcome as settings;
+use repriseapp::decode::Decoders;
 use repriseapp::filedlg::{Driven, Host};
 use repriseapp::formscroll;
 use repriseapp::keys::form_input;
 use repriseapp::oneshot::NoticeBox;
+use repriseapp::thumbs::{self, Thumbs};
 use repriseapp::{App, Caption, Child, Ctx, Event, FileDrop, MAIN, Reply, Start, Waker, WinId};
 use reprisefs::apps::AppEntry;
 use reprisekit::access::Tree;
@@ -37,8 +39,9 @@ use reprisekit::text::TextRenderer;
 use reprisekit::theme::Theme;
 use reprisekit::wallpapers::Builtin;
 use reprisexdg::worker::Worker;
+use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::Duration;
@@ -199,6 +202,10 @@ struct WelcomeApp {
     /// were loaded at.
     row_icons: Option<((i32, i32), settings::RowIcons)>,
     thumbs: Vec<(Builtin, Canvas)>,
+    /// Makes the listed pictures' thumbnails, once a picture row shows.
+    picture_thumbs: Option<Thumbs>,
+    /// The pictures' row icons made of their thumbnails, at `row_icons`' size and scale.
+    picture_icons: HashMap<PathBuf, Canvas>,
     /// The background list holds `wallpaper_paths`, `row_icons` and `thumbs` as they are: a
     /// pick of a listed row leaves its rows alone.
     listed: bool,
@@ -280,6 +287,8 @@ impl WelcomeApp {
             scan_asked: false,
             row_icons: None,
             thumbs: Vec::new(),
+            picture_thumbs: None,
+            picture_icons: HashMap::new(),
             listed: false,
             thumbs_for: None,
             monitor: None,
@@ -387,7 +396,8 @@ impl WelcomeApp {
             }
             Some(None) | None => false,
         };
-        if !shown && !landed.any() {
+        let pictures = self.take_picture_thumbs();
+        if !shown && !landed.any() && !pictures {
             return Reply::none();
         }
         if let Some(text) = landed.config {
@@ -409,7 +419,10 @@ impl WelcomeApp {
         if let Some(set) = landed.picture {
             self.took_picture(set);
         }
-        let drawn = landed.thumbs.is_some() || landed.monitor.is_some() || landed.scanned.is_some();
+        let drawn = pictures
+            || landed.thumbs.is_some()
+            || landed.monitor.is_some()
+            || landed.scanned.is_some();
         if let Some(found) = landed.scanned {
             self.wallpaper_paths = settings::merge_scan(found, &self.wallpaper_paths);
             self.listed = false;
@@ -578,6 +591,7 @@ impl WelcomeApp {
         let at = (px, ctx.icons.scale());
         if self.row_icons.as_ref().is_none_or(|(was, _)| *was != at) {
             self.row_icons = Some((at, settings::row_icons(&mut ctx.icons, px)));
+            self.picture_icons.clear();
             self.listed = false;
             self.follow_background(ctx);
         }
@@ -676,6 +690,7 @@ impl WelcomeApp {
                 &self.wallpaper_paths,
                 self.row_icons.as_ref().map(|(_, icons)| icons),
                 &self.thumbs,
+                &self.picture_icons,
             );
             w.set_wallpapers(Wallpapers {
                 list,
@@ -703,6 +718,63 @@ impl WelcomeApp {
             };
             self.off_loop(draw, |l, t| l.thumbs = Some(t));
         }
+    }
+
+    /// Asks for the thumbnails of the background list's pictures in view that have none, through
+    /// the shared thumbnail cache; asks for rows that left the view are forgotten. Runs before
+    /// each draw.
+    fn ask_picture_thumbs(&mut self, ctx: &Ctx) {
+        let (Some(((_, scale), _)), Some(w)) = (&self.row_icons, &self.welcome) else {
+            return;
+        };
+        let scale = *scale;
+        let in_view = w.wallpapers_in_view(&ctx.forms().controls());
+        let wanted: Vec<PathBuf> = settings::pictures(in_view)
+            .into_iter()
+            .filter(|p| !self.picture_icons.contains_key(p))
+            .collect();
+        if self.picture_thumbs.is_none() && !wanted.is_empty() {
+            let Some(wake) = self.home_wake.get().cloned() else {
+                return;
+            };
+            let setting = settings::thumbnail_cache(&self.text);
+            self.picture_thumbs = Some(Thumbs::new(
+                Arc::new(Decoders::default_set()),
+                thumbs::cache_for(setting),
+                setting.external_thumbnailers,
+                wake,
+            ));
+        }
+        let Some(t) = self.picture_thumbs.as_mut() else {
+            return;
+        };
+        let keep: HashSet<&Path> = wanted.iter().map(PathBuf::as_path).collect();
+        t.retain(|p, s| s == scale && keep.contains(p));
+        for p in wanted {
+            t.request(p, 0, scale);
+        }
+        t.follow_thumbnailers();
+    }
+
+    /// The pictures' thumbnails that arrived, made row icons for the list's next fill. Returns
+    /// whether any arrived.
+    fn take_picture_thumbs(&mut self) -> bool {
+        let (Some(t), Some(((px, scale), _))) = (self.picture_thumbs.as_mut(), &self.row_icons)
+        else {
+            return false;
+        };
+        let (px, scale) = (*px, *scale);
+        // Home's thumbnailers landed late: the next draw asks again for what got none.
+        let mut any = t.take_thumbnailers_landed();
+        for done in t.drain().into_iter().filter(|d| d.scale == scale) {
+            let icon = settings::picture_icon(&done.thumb, px, scale);
+            self.picture_icons.insert(done.path, icon);
+            any = true;
+        }
+        if any {
+            self.listed = false;
+        }
+        any
     }
 
     fn open_browse(&mut self, ctx: &Ctx) -> Reply {
@@ -980,6 +1052,7 @@ impl App for WelcomeApp {
             s: 1,
             ..forms.paint()
         };
+        self.ask_picture_thumbs(ctx);
         let w = self.welcome(ctx);
         welcome::draw(c, &ctx.text, &p, w, true, forms.fonts.size_px);
     }
@@ -1223,6 +1296,63 @@ mod tests {
             list.items
         );
         assert_eq!(icons[row.unwrap()], Some(picture));
+    }
+
+    #[test]
+    fn a_picture_row_in_view_asks_for_its_thumbnail_and_wears_it_once_it_lands() {
+        use reprisekit::controls::form::Control;
+        use reprisekit::controls::listbox::ListBox;
+        let mut app = WelcomeApp::new(scratch("thumbs").join("config.toml"), home(), None);
+        let ctx = test_ctx(100);
+        let forms = ctx.forms();
+        app.welcome(&ctx).go(Page::Background, &ctx.text, &forms);
+        app.row_icons = Some(((16, 1), (None, Some(Canvas::new(16, 16)))));
+        let night = PathBuf::from("/pictures/Night sky.jpg");
+        lock(&app.late).scanned = Some(vec![night.clone()]);
+        app.woke(&ctx);
+        fn row<'a>(
+            app: &'a mut WelcomeApp,
+            ctx: &Ctx,
+        ) -> (&'a mut ListBox, &'a mut Vec<Option<Canvas>>, usize) {
+            let w = app.welcome(ctx);
+            match w
+                .wizard
+                .form
+                .item_mut(welcome::WALLPAPER)
+                .map(|i| &mut i.control)
+            {
+                Some(Control::ListBox { list, icons }) => {
+                    let at = (list.items.iter()).position(|r| r.starts_with("Night sky"));
+                    (list, icons, at.expect("the picture is listed"))
+                }
+                _ => panic!("the list"),
+            }
+        }
+        let (list, _, at) = row(&mut app, &ctx);
+        list.top = at;
+        let worker = Thumbs::new(
+            Arc::new(Decoders::default_set()),
+            None,
+            false,
+            Waker::noop(),
+        );
+        app.picture_thumbs = Some(worker);
+        app.ask_picture_thumbs(&ctx);
+        let t = app.picture_thumbs.as_ref().unwrap();
+        assert!(t.asked(&night, 1), "the row in view is asked for");
+        let mut thumb = Canvas::new(24, 16);
+        thumb.pixels.fill(0xff33_6699);
+        t.deliver(thumbs::Done {
+            path: night.clone(),
+            thumb: thumb.clone(),
+            dims: (24, 16),
+            sized: false,
+            generation: 0,
+            scale: 1,
+        });
+        app.woke(&ctx);
+        let (_, icons, at) = row(&mut app, &ctx);
+        assert_eq!(icons[at], Some(settings::picture_icon(&thumb, 16, 1)));
     }
 
     #[test]

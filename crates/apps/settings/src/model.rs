@@ -558,6 +558,15 @@ fn tenths(v: f64) -> i64 {
 }
 
 impl Settings {
+    /// The `[thumbnail_cache]` table, which pictures' thumbnails are made through.
+    pub fn thumbnail_setting(&self) -> repriseconf::ThumbnailCache {
+        repriseconf::ThumbnailCache {
+            enabled: self.thumbnail_cache,
+            max_mb: u32::try_from(self.thumbnail_max_mb).unwrap_or(0),
+            external_thumbnailers: self.external_thumbnailers,
+        }
+    }
+
     /// [`Settings::for_look`] under the Glass style.
     pub fn for_interface(interface: &str) -> Settings {
         Settings::for_look(interface, "")
