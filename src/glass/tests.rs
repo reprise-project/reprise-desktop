@@ -311,6 +311,10 @@ fn a_frames_glass_reads_its_ring_and_not_its_client() {
         !has(&reads.reach, cx, cy),
         "a change there shows in no glass"
     );
+    assert!(
+        !has(&reads.feeds, cx, cy),
+        "the output's backdrop is not drawn there"
+    );
     assert!(has(&reads.needed, 100 + g.total.0 / 2, 52), "the caption");
 }
 
@@ -761,27 +765,27 @@ fn a_private_backdrop_of_moving_glass_draws_only_the_texels_it_newly_reads() {
     let r = |x, y, w, h| Rectangle::<i32, Physical>::new((x, y).into(), (w, h).into());
     let mut kept = Vec::new();
     assert_eq!(
-        keep_within(&mut kept, r(10, 10, 40, 30), &[r(0, 0, 160, 100)], false),
+        keep_within(&mut kept, &[r(10, 10, 40, 30)], &[r(0, 0, 160, 100)], false),
         vec![r(10, 10, 40, 30)],
         "a fresh backdrop draws its cut"
     );
     assert_eq!(
-        keep_within(&mut kept, r(14, 10, 40, 30), &[], true),
+        keep_within(&mut kept, &[r(14, 10, 40, 30)], &[], true),
         vec![r(50, 10, 4, 30)],
         "moved 4 texels right over a still scene: the strip it uncovers"
     );
     assert_eq!(
-        keep_within(&mut kept, r(10, 10, 40, 30), &[], true),
+        keep_within(&mut kept, &[r(10, 10, 40, 30)], &[], true),
         Vec::<Rectangle<i32, Physical>>::new(),
         "moved back: every texel it reads is kept"
     );
     let changes = [r(52, 10, 20, 5), r(10, 20, 2, 4)];
     assert_eq!(
-        keep_within(&mut kept, r(14, 10, 40, 30), &changes, true),
+        keep_within(&mut kept, &[r(14, 10, 40, 30)], &changes, true),
         vec![r(52, 10, 2, 5)],
         "a change inside the cut is drawn, one outside it is not"
     );
-    let draw = keep_within(&mut kept, r(10, 10, 40, 30), &[], true);
+    let draw = keep_within(&mut kept, &[r(10, 10, 40, 30)], &[], true);
     let bounds = draw.iter().copied().reduce(|a, b| a.merge(b));
     let area: i32 = draw.iter().map(|d| d.size.w * d.size.h).sum();
     assert_eq!(
@@ -789,7 +793,7 @@ fn a_private_backdrop_of_moving_glass_draws_only_the_texels_it_newly_reads() {
         (Some(r(10, 20, 2, 4)), 8),
         "moved back: what changed outside its cut meanwhile is drawn"
     );
-    let draw = keep_within(&mut kept, r(10, 10, 40, 30), &[], false);
+    let draw = keep_within(&mut kept, &[r(10, 10, 40, 30)], &[], false);
     assert_eq!(
         draw,
         vec![r(10, 10, 40, 30)],
@@ -1113,6 +1117,94 @@ fn the_outputs_backdrop_draws_only_what_its_glass_reads() {
     assert!(
         backdrop_red(&mut renderer, &ctx, (300, 180)) > 230,
         "glass moved there draws it"
+    );
+}
+
+/// Paints the output backdrop's texel at output pixel `at` black, as no draw of a white scene
+/// would: it stays black until an update draws that texel again.
+fn mark_backdrop(renderer: &mut GlesRenderer, ctx: &GlassCtx, at: (i32, i32)) {
+    use smithay::backend::renderer::{Renderer, Texture};
+    let mut t = ctx.backdrops.borrow()["test"].texture.clone();
+    let size = t.size();
+    let mut fb = renderer.bind(&mut t).unwrap();
+    let mut frame = renderer
+        .render(&mut fb, (size.w, size.h).into(), Transform::Normal)
+        .unwrap();
+    let texel = Rectangle::new((at.0 / 2, at.1 / 2).into(), (1, 1).into());
+    frame
+        .clear(Color32F::from([0.0, 0.0, 0.0, 1.0]), &[texel])
+        .unwrap();
+    let _ = frame.finish().unwrap();
+}
+
+#[test]
+fn glass_moved_over_a_still_scene_draws_only_the_backdrop_it_newly_reads() {
+    let Ok(mut renderer) = reprisefx::headless::renderer() else {
+        reprisekit::pins::skipped("no renderer");
+        return;
+    };
+    let ctx = GlassCtx::new();
+    ctx.set_renderer(&mut renderer);
+    let mut scene = DeskScene::new();
+    let root = scene.root();
+    let desktop = scene.tree_create(root);
+    scene.rect_create(desktop, (320, 200), [1.0; 4]);
+    let spot = scene.tree_create(desktop);
+    scene.set_position(spot, 56, 26);
+    let spot = scene.rect_create(spot, (10, 10), [0.9, 0.9, 0.9, 1.0]);
+    let windows = scene.tree_create(root);
+    let (window, _glass) = glass_window(&mut scene, &ctx, windows, (10, 10), (80, 50), None);
+    red_at(&mut renderer, &ctx, &scene, Material::Frosted, &[]);
+    let (still, changed) = ((40, 30), (60, 30));
+    for at in [still, changed] {
+        mark_backdrop(&mut renderer, &ctx, at);
+        assert!(
+            backdrop_red(&mut renderer, &ctx, at) < 20,
+            "marked at {at:?}"
+        );
+    }
+    scene.set_position(window, 14, 10);
+    scene.rect_set_color(spot, [1.0; 4]);
+    red_at(&mut renderer, &ctx, &scene, Material::Frosted, &[]);
+    assert!(
+        backdrop_red(&mut renderer, &ctx, still) < 20,
+        "a texel the glass read before and nothing changed under is not drawn again"
+    );
+    assert!(
+        backdrop_red(&mut renderer, &ctx, changed) > 230,
+        "a texel where the scene changed is drawn"
+    );
+}
+
+#[test]
+fn a_backdrop_drawn_within_pieces_keeps_each_and_draws_what_they_newly_read() {
+    let r = |x, y, w, h| Rectangle::<i32, Physical>::new((x, y).into(), (w, h).into());
+    let sorted = |mut v: Vec<Rectangle<i32, Physical>>| {
+        v.sort_by_key(|r| (r.loc.y, r.loc.x));
+        v
+    };
+    let (glass, bar) = (r(10, 10, 40, 30), r(0, 90, 160, 10));
+    let mut kept = Vec::new();
+    assert_eq!(
+        sorted(keep_within(&mut kept, &[glass, bar], &[], false)),
+        vec![glass, bar],
+        "a fresh backdrop draws every piece"
+    );
+    let changes = [r(0, 95, 10, 10), r(100, 20, 10, 10)];
+    assert_eq!(
+        sorted(keep_within(
+            &mut kept,
+            &[r(14, 10, 40, 30), bar],
+            &changes,
+            true
+        )),
+        vec![r(50, 10, 4, 30), r(0, 95, 10, 5)],
+        "the strip the moved glass uncovers and the change inside the still bar"
+    );
+    assert_eq!(
+        keep_within(&mut kept, &[r(14, 10, 40, 30), bar], &[], true),
+        Vec::<Rectangle<i32, Physical>>::new(),
+        "nothing moved or changed"
     );
 }
 
