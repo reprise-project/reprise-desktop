@@ -1185,6 +1185,10 @@ impl State {
             win.way = win.restore_ways[2].take();
         }
         self.move_for_ask(w, (prev.x, prev.y), (prev.width, prev.height));
+        // The restore way's screen, which the passes after send, over the one under its centre.
+        if self.way_output(w).is_some() {
+            self.set_bounds(w);
+        }
         let sent = self.request_size_kept(w, cw, ch);
         self.hold_restored(w, sent);
     }

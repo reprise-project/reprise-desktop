@@ -278,18 +278,24 @@ impl State {
 
     /// Move `w` to `(x, y)` ahead of a size ask for frame size `size` there. The move sends no
     /// bounds of its own, which would come from its old size at the new place: the ask carries
-    /// those of the output under the asked frame's centre.
+    /// those of the output under the asked frame's centre, or keeps the ones it had when that
+    /// output has no usable area.
     pub fn move_for_ask(&mut self, w: WindowId, (x, y): (i32, i32), size: (i32, i32)) {
+        let pending = |s: &Self| s.win(w).and_then(Window::xdg).cloned();
+        let kept = pending(self).map(|t| t.with_pending_state(|s| s.bounds));
         let was = std::mem::replace(&mut self.placing, true);
         self.move_to(w, x, y);
         self.placing = was;
+        if let (Some(t), Some(kept)) = (pending(self), kept) {
+            t.with_pending_state(|s| s.bounds = kept);
+        }
         self.set_bounds_at(w, Some(Rect::new(x, y, size.0, size.1)));
     }
 
     /// Put the bounds `refresh_bounds` sends into `w`'s pending state; true when they changed.
     /// They come from the output a maximized or fullscreen window fills, else the one its way
     /// puts it on, else the one under its centre.
-    pub(super) fn set_bounds(&mut self, w: WindowId) -> bool {
+    pub(crate) fn set_bounds(&mut self, w: WindowId) -> bool {
         self.set_bounds_at(w, None)
     }
 

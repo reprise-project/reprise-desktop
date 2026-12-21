@@ -194,6 +194,15 @@ pub fn title_end(r: Rect, buttons: (i32, i32)) -> (i32, i32) {
     (r.x + r.right() - buttons.0, buttons.1)
 }
 
+/// The overhang `over` keeps for a frame whose title bar's left end must stay on an output
+/// (`shows`): all of it, else all but the left edge's, else all but the top's, else neither.
+pub fn title_over(over: [i32; 4], mut shows: impl FnMut([i32; 4]) -> bool) -> [i32; 4] {
+    let [l, t, r, b] = over;
+    ([over, [0, t, r, b], [l, 0, r, b]].into_iter())
+        .find(|&o| shows(o))
+        .unwrap_or([0, 0, r, b])
+}
+
 /// How far `r` sticks out of `area` past its left, top, right and bottom edges, 0 where inside.
 pub fn overhang(r: Rect, area: Rect) -> [i32; 4] {
     [
