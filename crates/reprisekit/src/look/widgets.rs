@@ -48,11 +48,34 @@ pub fn draw_button(
     focus: bool,
     px: u32,
 ) {
+    draw_shield_button(
+        c, text, p, r, label, false, default, ptr, enabled, focus, px,
+    );
+}
+
+/// [`draw_button`], the administrator shield ([`crate::art::shield`]) before the label while
+/// `shield`: the button of an action that asks for an administrator.
+#[expect(clippy::too_many_arguments)]
+pub fn draw_shield_button(
+    c: &mut Canvas,
+    text: &TextRenderer,
+    p: &Paint,
+    r: Rect,
+    label: &str,
+    shield: bool,
+    default: bool,
+    ptr: Interaction,
+    enabled: bool,
+    focus: bool,
+    px: u32,
+) {
     let default = default && p.active;
     let focus = focus && enabled;
     let label = &*p.label(label);
     if let Some(st) = p.look.style()
-        && styled::button::draw_button(st, c, text, p, r, label, default, ptr, enabled, focus, px)
+        && styled::button::draw_button(
+            st, c, text, p, r, label, shield, default, ptr, enabled, focus, px,
+        )
     {
         return;
     }
@@ -72,10 +95,13 @@ pub fn draw_button(
         } else {
             r
         };
-        classic::widgets::draw_label(c, text, content, label, false, ink, Align::Center, px, p.s);
+        let ink = Some(ink);
+        classic::widgets::draw_button_label(c, text, p, content, label, ink, shield, false, px);
         return;
     }
-    classic::widgets::draw_button(c, text, p, r, label, default, pushed, enabled, focus, px)
+    classic::widgets::draw_button_with_shield(
+        c, text, p, r, label, shield, default, pushed, enabled, focus, px,
+    )
 }
 
 /// What a calculator key does, which picks its tint in a look that tints them.
@@ -2317,6 +2343,76 @@ mod tests {
             })
             .collect();
         crate::pins::check("look/icon_button", &got);
+    }
+
+    /// Apply with the administrator shield, 75 x 23 on face, at rest, held, greyed and focused.
+    fn shield_buttons(interface: Interface, s: i32, shield: bool) -> [Canvas; 4] {
+        let theme = theme_for(interface).scaled(s);
+        let text = crate::text::TextRenderer::load(&theme.fonts);
+        let (p, px) = (theme.paint(), theme.fonts.size_px);
+        let r = Rect::new(0, 0, 75 * s, 23 * s);
+        let draw = |ptr, enabled, focus| {
+            let mut c = Canvas::new(r.width as u32, r.height as u32);
+            c.fill_rect(r, theme.colors.button_face);
+            draw_shield_button(
+                &mut c, &text, &p, r, "&Apply", shield, false, ptr, enabled, focus, px,
+            );
+            c
+        };
+        [
+            draw(Interaction::Idle, true, false),
+            draw(Interaction::Pressed, true, false),
+            draw(Interaction::Idle, false, false),
+            draw(Interaction::Idle, true, true),
+        ]
+    }
+
+    #[test]
+    fn the_shield_button_pins_its_pixels_in_every_look_at_1_and_2() {
+        crate::pins::fonts();
+        let mut got = Vec::new();
+        for interface in [Interface::Classic, Interface::Blue, Interface::Glass] {
+            for s in [1, 2] {
+                let all = shield_buttons(interface, s, true);
+                for (name, c) in ["rest", "held", "greyed", "focused"].iter().zip(&all) {
+                    got.push((format!("{interface:?} {s} {name}"), fnv(c)));
+                }
+            }
+        }
+        crate::pins::check("look/shield_button", &got);
+    }
+
+    /// The shield changes each state's pixels, the states draw apart, and the shield's left edge
+    /// and the label's right edge sit about as far in from the sides.
+    #[test]
+    fn the_shield_shows_in_every_state_and_centres_with_the_label() {
+        crate::pins::fonts();
+        for interface in [Interface::Classic, Interface::Blue, Interface::Glass] {
+            let theme = theme_for(interface);
+            let text = crate::text::TextRenderer::load(&theme.fonts);
+            let (p, px) = (theme.paint(), theme.fonts.size_px);
+            let r = Rect::new(0, 0, 75, 23);
+            let plain = shield_buttons(interface, 1, false);
+            let shielded = shield_buttons(interface, 1, true);
+            for (i, a) in shielded.iter().enumerate() {
+                assert!(*a != plain[i], "{interface:?}: state {i} shows the shield");
+                for b in &shielded[i + 1..] {
+                    assert!(a != b, "{interface:?}: each state draws apart");
+                }
+            }
+            let mut bare = Canvas::new(75, 23);
+            bare.fill_rect(r, theme.colors.button_face);
+            let ptr = Interaction::Idle;
+            draw_button(&mut bare, &text, &p, r, "", false, ptr, true, false, px);
+            let inked: Vec<i32> = (0..75)
+                .filter(|&x| (5..18).any(|y| shielded[0].get(x, y) != bare.get(x, y)))
+                .collect();
+            let (left, right) = (inked[0], 74 - inked[inked.len() - 1]);
+            assert!(
+                (left - right).abs() <= 3,
+                "{interface:?}: {left} px in on the left, {right} on the right"
+            );
+        }
     }
 
     #[test]

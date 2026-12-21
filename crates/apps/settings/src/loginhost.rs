@@ -364,6 +364,13 @@ pub(crate) fn machine_users() -> Source {
 }
 
 impl SettingsApp {
+    /// Apply on the page carries the administrator shield unless the user is an `admin`: saving
+    /// asks polkit for an administrator's password.
+    pub(crate) fn shield_login_apply(&mut self, admin: bool) {
+        let page = &mut self.sheet.pages[Page::LoginManager.index()];
+        page.set_shield(reprisekit::controls::propsheet::APPLY, !admin);
+    }
+
     /// Read the machine settings the first time the page opens, and the accounts off the loop.
     pub(crate) fn ensure_login(&mut self) {
         if registry::open(&self.sheet) != Page::LoginManager {

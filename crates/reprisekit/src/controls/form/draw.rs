@@ -17,11 +17,10 @@ use crate::controls::updown;
 use crate::look::Paint;
 use crate::look::widgets::item;
 use crate::look::widgets::{
-    draw_button, draw_calc_key, draw_checkbox_state, draw_checkbox_state_disabled,
-    draw_disabled_field, draw_disabled_label, draw_edit_field, draw_edit_text,
-    draw_edit_text_dropping, draw_group_box, draw_link, draw_progress, draw_radio,
-    draw_radio_disabled, draw_running_progress, draw_sheet_clock, draw_trackbar, draw_well,
-    group_label_ink, page,
+    draw_calc_key, draw_checkbox_state, draw_checkbox_state_disabled, draw_disabled_field,
+    draw_disabled_label, draw_edit_field, draw_edit_text, draw_edit_text_dropping, draw_group_box,
+    draw_link, draw_progress, draw_radio, draw_radio_disabled, draw_running_progress,
+    draw_sheet_clock, draw_shield_button, draw_trackbar, draw_well, group_label_ink, page,
 };
 use crate::pointer::Interaction;
 use crate::raster::{Canvas, EdgeStyle, Rect};
@@ -451,7 +450,9 @@ pub fn draw_only(
                     Some(key) => {
                         draw_calc_key(c, text, p, r, label, key, ring, ptr, *enabled, cue, px);
                     }
-                    None => draw_button(c, text, p, r, label, ring, ptr, *enabled, cue, px),
+                    None => draw_shield_button(
+                        c, text, p, r, label, it.shield, ring, ptr, *enabled, cue, px,
+                    ),
                 }
             }
             Control::Link {

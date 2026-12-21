@@ -13,6 +13,7 @@ pub mod logo;
 pub mod noteicon;
 pub mod printbadge;
 pub mod programicon;
+pub mod shield;
 pub mod signalbars;
 pub mod standin;
 pub mod userpic;

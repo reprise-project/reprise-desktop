@@ -182,7 +182,10 @@ impl Form {
                 Control::Button {
                     label: l, enabled, ..
                 } => {
-                    let n = access::button(r, l, *enabled, self.ringed(i));
+                    let mut n = access::button(r, l, *enabled, self.ringed(i));
+                    if it.shield {
+                        n.set_description(tr!("shield-button-description"));
+                    }
                     (tree.push(up, key, renamed(it, n)), None)
                 }
                 Control::Link {

@@ -604,6 +604,32 @@ fn a_forms_access_and_hit_follow_its_latest_draw() {
     assert_eq!(hit(28, 42), case, "the check box label 18 px in");
 }
 
+/// A reader hears that a shielded button asks for an administrator; a plain one has no
+/// description.
+#[test]
+fn a_shielded_button_tells_a_reader_it_needs_an_administrator() {
+    use crate::access::{ROOT, Tree};
+    let text = tr();
+    let f = Form::new(vec![
+        Item::button("apply", Rect::new(10, 10, 75, 23), "&Apply", true, false).shielded(),
+        Item::button("ok", Rect::new(90, 10, 75, 23), "OK", true, false),
+    ]);
+    let mut tree = Tree::window("Settings", (200, 50));
+    f.access(&mut tree, ROOT, &text, PX);
+    let described = |name| {
+        let id = [Role::Button, Role::DefaultButton]
+            .into_iter()
+            .find_map(|role| tree.find(role, name))
+            .expect("the button");
+        tree.get(id).unwrap().description().map(str::to_string)
+    };
+    assert_eq!(
+        described("Apply").as_deref(),
+        Some("Needs an administrator's password")
+    );
+    assert_eq!(described("OK"), None);
+}
+
 #[test]
 fn lines_wider_than_their_rect_wrap_inside_it() {
     let theme = Theme::default();

@@ -755,6 +755,7 @@ impl SettingsApp {
     ) -> SettingsApp {
         let system = pages::system_layout(std::env::var("XKB_DEFAULT_LAYOUT").ok().as_deref());
         let mut app = SettingsApp::open(repriseconf::config_path(), system);
+        app.shield_login_apply(reprisebus::polkit::is_admin());
         let state = winstate::path();
         let compositor = repriseconf::state_path();
         let (saved, slide_now) = app.read_state(state.clone(), compositor.clone());

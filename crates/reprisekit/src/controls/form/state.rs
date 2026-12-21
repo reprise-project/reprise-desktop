@@ -414,6 +414,13 @@ impl Form {
         }
     }
 
+    /// Give push button `id` the administrator shield before its label, or take it away.
+    pub fn set_shield(&mut self, id: &str, on: bool) {
+        if let Some(it) = self.item_mut(id) {
+            it.shield = on;
+        }
+    }
+
     pub fn index_of(&self, id: &str) -> Option<usize> {
         self.items.iter().position(|i| i.id == id)
     }
