@@ -330,6 +330,35 @@ fn each_folder_opens_on_its_own_sort_and_groups() {
 }
 
 #[test]
+fn each_folder_opens_in_its_own_view_and_one_never_set_in_its_kinds() {
+    use shellview::Mode;
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let [docs, music, videos] = ["docs", "Music", "Videos"].map(|n| dir.path().join(n));
+    for d in [&docs, &music, &videos] {
+        std::fs::create_dir(d).expect("mkdir");
+        std::fs::write(d.join("x.txt"), "x").expect("write");
+    }
+    let mut ctx = test_ctx();
+    let mut ex = test_explorer(Place::Folder(docs.clone()), &mut ctx);
+    (ex.roots.music, ex.roots.videos) = (vec![music.clone()], vec![videos.clone()]);
+    fn go(ex: &mut Explorer, to: &std::path::Path, ctx: &mut Ctx) -> Mode {
+        ex.run(Command::GoTo(Place::Folder(to.to_path_buf())), ctx);
+        ex.sv.mode
+    }
+    assert_eq!(go(&mut ex, &videos, &mut ctx), Mode::Thumbnails);
+    assert_eq!(go(&mut ex, &music, &mut ctx), Mode::Details);
+    go(&mut ex, &videos, &mut ctx);
+    ex.run(Command::Mode(Mode::Icons), &mut ctx);
+    assert_eq!(
+        go(&mut ex, &music, &mut ctx),
+        Mode::Details,
+        "the pick stays"
+    );
+    assert_eq!(go(&mut ex, &docs, &mut ctx), Mode::Tiles);
+    assert_eq!(go(&mut ex, &videos, &mut ctx), Mode::Icons);
+}
+
+#[test]
 fn the_details_section_follows_the_selection() {
     use crate::place::FolderKind;
     let file = item("notes.txt", false, 1260, "Text Document", None);

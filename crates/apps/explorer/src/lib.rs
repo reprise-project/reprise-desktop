@@ -1337,7 +1337,7 @@ impl Explorer {
         let roots = place::roots();
         settings.music = pane::is_music(&roots, &start);
         let sv = ShellView {
-            mode: commands::mode_from_name(&settings.mode),
+            mode: settings.folder_view(pane::kind_view(&roots, &start)),
             sort: Some(settings.folder_sort()),
             columns: settings.folder_columns(),
             fields: settings.folder_fields(),
@@ -2687,10 +2687,22 @@ impl Explorer {
             self.wear_new_icons(ctx);
         }
         self.search_view();
-        // A folder opens on its own sort and Show in Groups.
+        // A folder opens on its own sort, Show in Groups and view; search results keep theirs,
+        // and a tab put back the view it showed when its folder keeps none.
         let moved = place != self.place;
         if moved {
             self.settings.follow_folder(place.sort_key().as_deref());
+            let tab_put = self.settings.view.is_none()
+                && (self.tab_view.as_ref()).is_some_and(|(p, ..)| *p == place);
+            if !tab_put {
+                let view = self
+                    .settings
+                    .folder_view(pane::kind_view(&self.roots, &place));
+                match &mut self.folder_mode {
+                    Some(mode) => *mode = view,
+                    None => self.sv.set_mode(view),
+                }
+            }
         }
         self.settings.music = pane::is_music(&self.roots, &place);
         // A place, a kind of listing or a folder seen empty opens afresh; a re-listing keeps Name.
@@ -3950,7 +3962,8 @@ impl Explorer {
         }
     }
 
-    /// Keeps the sort and Show in Groups as the folder on view's own; search results keep none.
+    /// Keeps the sort, Show in Groups and view as the folder on view's own; search results keep
+    /// none.
     pub(crate) fn keep_folder_sort(&mut self) {
         if self.search.shown().is_none()
             && let Some(key) = self.place.sort_key()

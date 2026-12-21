@@ -240,7 +240,9 @@ impl Explorer {
         }
         self.history = t.history;
         self.folder_mode = None;
-        self.sv.set_mode(t.mode);
+        // A view picked in the folder since, in this tab or another, wins over the tab's.
+        let mode = (t.place.sort_key().and_then(|k| self.settings.own_view(&k))).unwrap_or(t.mode);
+        self.sv.set_mode(mode);
         self.sv.sort = t.sort;
         self.tab_view = Some((t.place.clone(), t.selected, t.scroll));
         // A tab on the folder shown relists it, which would keep the field's typing.

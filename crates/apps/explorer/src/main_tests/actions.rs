@@ -350,38 +350,64 @@ fn search_results_open_in_details_and_a_view_picked_over_them_is_not_saved() {
     assert_eq!(ex.sv.mode, shellview::Mode::List);
     search_for(&mut ex, "f", &mut ctx);
     assert_eq!(ex.sv.mode, shellview::Mode::List, "a new search keeps it");
-    assert_eq!(ex.settings.mode, "thumbnails");
+    assert_eq!(ex.settings.view.as_deref(), Some("thumbnails"));
 
     press(&mut ex, keysym::ESCAPE, &mut ctx);
     assert_eq!(ex.search.caption(&[]), None);
     assert_eq!(ex.sv.mode, shellview::Mode::Thumbnails);
-    assert_eq!(ex.settings.mode, "thumbnails");
+    assert_eq!(ex.settings.view.as_deref(), Some("thumbnails"));
 }
 
 #[test]
-fn show_in_groups_over_search_results_keeps_no_sort_for_the_folder_searched() {
+fn show_in_groups_over_search_results_leaves_the_folder_searched_as_it_was_kept() {
     let mut ctx = test_ctx();
     let (dir, mut ex) = thumbnails_with_twins(&mut ctx);
+    let key = dir.path().to_string_lossy().into_owned();
+    let kept = ex.settings.sorts.get(&key).cloned();
+    assert!(
+        kept.as_ref().is_some_and(|f| !f.groups),
+        "its view, no groups"
+    );
     search_for(&mut ex, "f1", &mut ctx);
     ex.run(Command::ShowInGroups, &mut ctx);
-    let key = dir.path().to_string_lossy().into_owned();
-    assert!(!ex.settings.sorts.contains_key(&key));
+    assert_eq!(ex.settings.sorts.get(&key), kept.as_ref());
 }
 
 #[test]
 fn a_navigation_or_a_tab_out_of_search_results_keeps_the_folders_view() {
+    use shellview::Mode;
     let mut ctx = test_ctx();
     let (dir, mut ex) = thumbnails_with_twins(&mut ctx);
+    let a = Place::Folder(dir.path().join("a"));
+    ex.run(Command::GoTo(a.clone()), &mut ctx);
+    ex.run(Command::Mode(Mode::Icons), &mut ctx);
+    ex.run(
+        Command::GoTo(Place::Folder(dir.path().to_path_buf())),
+        &mut ctx,
+    );
+    assert_eq!(ex.sv.mode, Mode::Thumbnails);
     search_for(&mut ex, "f1", &mut ctx);
-    ex.run(Command::GoTo(Place::Folder(dir.path().join("a"))), &mut ctx);
-    assert_eq!(ex.sv.mode, shellview::Mode::Thumbnails);
+    assert_eq!(ex.sv.mode, Mode::Details);
+    ex.run(Command::GoTo(a), &mut ctx);
+    assert_eq!(ex.sv.mode, Mode::Icons, "the view picked in a");
 
     search_for(&mut ex, "f1", &mut ctx);
-    assert_eq!(ex.restored().list[0].1, shellview::Mode::Thumbnails);
+    assert_eq!(ex.restored().list[0].1, Mode::Icons);
     ex.run(Command::NewTab, &mut ctx);
-    assert_eq!(ex.sv.mode, shellview::Mode::Thumbnails, "the new tab's");
+    assert_eq!(ex.sv.mode, Mode::Icons, "the new tab's");
     ex.switch_tab(0, &mut ctx);
-    assert_eq!(ex.sv.mode, shellview::Mode::Thumbnails, "the first tab's");
+    assert_eq!(ex.sv.mode, Mode::Icons, "the first tab's");
+}
+
+#[test]
+fn a_view_picked_in_one_tab_shows_in_another_on_the_same_folder() {
+    use shellview::Mode;
+    let mut ctx = test_ctx();
+    let (_dir, mut ex) = thumbnails_with_twins(&mut ctx);
+    ex.run(Command::NewTab, &mut ctx);
+    ex.run(Command::Mode(Mode::List), &mut ctx);
+    ex.switch_tab(0, &mut ctx);
+    assert_eq!(ex.sv.mode, Mode::List);
 }
 
 #[test]

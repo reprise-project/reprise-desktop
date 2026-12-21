@@ -5,6 +5,7 @@ use repriseapp::Ctx;
 use reprisefs::netshare::Share;
 use reprisefs::pins::Pin;
 use reprisefs::props::Editor;
+use reprisekit::controls::shellview::Mode;
 use reprisekit::controls::taskpane::{Row, Section};
 use reprisekit::tr;
 use std::path::{Path, PathBuf};
@@ -225,11 +226,12 @@ pub fn music_tasks(m: Music) -> PaneSection {
     }
 }
 
-/// The user's Pictures and Music folders ([`special_roots`]).
+/// The user's Pictures, Music and Videos folders ([`special_roots`]).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Roots {
     pub pictures: Vec<PathBuf>,
     pub music: Vec<PathBuf>,
+    pub videos: Vec<PathBuf>,
 }
 
 impl Roots {
@@ -237,6 +239,7 @@ impl Roots {
         Roots {
             pictures: special_roots(specials, "folder-pictures", &canon),
             music: special_roots(specials, "folder-music", &canon),
+            videos: special_roots(specials, "folder-videos", &canon),
         }
     }
 }
@@ -273,6 +276,21 @@ pub fn in_roots(roots: &[PathBuf], dir: &Path) -> bool {
 /// Whether `place` is a folder [`in_roots`] of Music.
 pub fn is_music(roots: &Roots, place: &Place) -> bool {
     matches!(place, Place::Folder(dir) if in_roots(&roots.music, dir))
+}
+
+/// The view a folder of `place`'s kind opens in until one is picked in it: Details for music,
+/// Thumbnails for pictures and videos; None for any other place.
+pub fn kind_view(roots: &Roots, place: &Place) -> Option<Mode> {
+    let Place::Folder(dir) = place else {
+        return None;
+    };
+    if in_roots(&roots.music, dir) {
+        Some(Mode::Details)
+    } else if in_roots(&roots.pictures, dir) || in_roots(&roots.videos, dir) {
+        Some(Mode::Thumbnails)
+    } else {
+        None
+    }
 }
 
 fn folder_tasks(sel: Sel) -> Vec<PaneRow> {
@@ -1005,6 +1023,23 @@ mod tests {
             [("View as a slide show".to_string(), false)],
             "greyed in a folder with no picture"
         );
+    }
+
+    #[test]
+    fn music_opens_in_details_and_pictures_and_videos_in_thumbnails_below_them_too() {
+        let specials = [
+            (PathBuf::from("/home/u"), "user-home"),
+            (PathBuf::from("/home/u/Pictures"), "folder-pictures"),
+            (PathBuf::from("/home/u/Music"), "folder-music"),
+            (PathBuf::from("/home/u/Videos"), "folder-videos"),
+        ];
+        let roots = Roots::of(&specials, |_| None);
+        let view = |p: &str| kind_view(&roots, &Place::Folder(PathBuf::from(p)));
+        assert_eq!(view("/home/u/Music/Album"), Some(Mode::Details));
+        assert_eq!(view("/home/u/Pictures"), Some(Mode::Thumbnails));
+        assert_eq!(view("/home/u/Videos/Films"), Some(Mode::Thumbnails));
+        assert_eq!(view("/home/u/Documents"), None);
+        assert_eq!(kind_view(&roots, &Place::Computer), None);
     }
 
     #[test]
