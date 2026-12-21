@@ -340,19 +340,18 @@ impl Viewer {
             imageview::device(x, d) - f.origin.0,
             imageview::device(y, d) - f.origin.1,
         );
-        let rects = &f.col.rects;
         let i = match near {
             false => pagecolumn::at(&f.col, cx, cy, 0)?,
-            true => rects
-                .partition_point(|r| r.bottom() <= cy)
-                .min(rects.len().checked_sub(1)?),
+            true => pagecolumn::near(&f.col, cx, cy)?,
         };
-        let r = rects[i];
+        let r = f.col.rects[i];
         let pt = |v: i32, o: i32, len: i32| (f64::from((v - o).clamp(0, len)) / f.scale) as f32;
+        let size = self.doc.as_ref()?.pages[i];
+        let (x, y) = (f.turn).back(size, (pt(cx, r.x, r.width), pt(cy, r.y, r.height)));
         Some(Spot::At {
             page: i as u32,
-            x: pt(cx, r.x, r.width),
-            y: pt(cy, r.y, r.height),
+            x,
+            y,
         })
     }
 
@@ -468,9 +467,8 @@ impl Viewer {
                 (Some(at), _) => Spot::Caret { page, at },
                 (None, Some(p)) => {
                     let x = t.x_of(at);
-                    let f = self.frame(ctx)?;
-                    let bottom = f64::from(f.col.rects[p as usize].height) / f.scale;
-                    let y = if down { 0.0 } else { bottom as f32 };
+                    let bottom = self.doc.as_ref()?.pages[p as usize].1;
+                    let y = if down { 0.0 } else { bottom };
                     Spot::At { page: p, x, y }
                 }
                 (None, None) => return Some(Reply::none()),
@@ -510,7 +508,7 @@ impl Viewer {
         };
         self.follow_head = false;
         let (x0, y0, x1, y1) = match t.caret_box(at) {
-            Some(caret) => device_box(&f, page, caret),
+            Some(caret) => device_box(&f, page, self.upright(page), caret),
             None => {
                 let r = f.col.rects[page as usize];
                 (self.pages.left, r.y, self.pages.left, r.bottom())
@@ -731,7 +729,7 @@ impl Viewer {
         }) else {
             return;
         };
-        let (x0, y0, x1, y1) = device_box(&f, page, b);
+        let (x0, y0, x1, y1) = device_box(&f, page, self.upright(page), b);
         let view = f.lay.device_view();
         let left = self.pages.left;
         if x0 < left || x1 > left + view.width {
@@ -853,10 +851,13 @@ impl Viewer {
                 continue;
             };
             let page = f.page(i);
+            let size = self.upright(i as u32);
             let px = |v: f32, o: i32| (f64::from(o) + f64::from(v) * f.scale) / d;
             let parent = Tree::id_of(doc, i);
             let before = placed.len();
             for (bytes, b, down) in t.line_texts() {
+                let b = f.turn.boxed(size, b);
+                let shown_down = down != (f.turn.quarters() % 2 == 1);
                 let (x0, y0) = (px(b[0], page.x), px(b[1], page.y));
                 let rect = Rect::new(
                     x0.floor() as i32,
@@ -875,8 +876,8 @@ impl Viewer {
                     .take(ACCESS_CHARS - chars)
                     .map(|ch| {
                         let at = bytes.start + (ch.as_ptr() as usize - line.as_ptr() as usize);
-                        let g = t.byte_box(at, down);
-                        let (from, to) = match down {
+                        let g = f.turn.boxed(size, t.byte_box(at, down));
+                        let (from, to) = match shown_down {
                             true => (
                                 px(g[1], page.y) - f64::from(rect.y),
                                 px(g[3], page.y) - f64::from(rect.y),
@@ -902,7 +903,7 @@ impl Viewer {
                         hard_break: true,
                     },
                     places,
-                    down,
+                    down: shown_down,
                 };
                 let more = access::run_count(&line);
                 if runs + more > ACCESS_RUNS {
@@ -936,8 +937,10 @@ impl Viewer {
     }
 }
 
-/// Box `b` on page `page` (points) in the column, device px: left, top, right, bottom.
-fn device_box(f: &pages::Frame, page: u32, b: [f32; 4]) -> (i32, i32, i32, i32) {
+/// Box `b` on page `page`, upright `size` points, in the column, device px: left, top, right,
+/// bottom.
+fn device_box(f: &pages::Frame, page: u32, size: (f32, f32), b: [f32; 4]) -> (i32, i32, i32, i32) {
+    let b = f.turn.boxed(size, b);
     let r = f.col.rects[page as usize];
     let at = |v: f32, o: i32| o + (f64::from(v) * f.scale).round() as i32;
     (at(b[0], r.x), at(b[1], r.y), at(b[2], r.x), at(b[3], r.y))

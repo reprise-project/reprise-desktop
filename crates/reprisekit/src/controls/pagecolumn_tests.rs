@@ -9,7 +9,13 @@ const LANDSCAPE: (f32, f32) = (792.0, 612.0);
 
 #[test]
 fn pages_stack_centred_with_margin_and_gap_and_round_their_corners() {
-    let col = pages(&[(100.0, 200.0), (50.0, 100.0)], 1.5, 10.0, 5.0);
+    let col = pages(
+        &[(100.0, 200.0), (50.0, 100.0)],
+        Spread::One,
+        1.5,
+        10.0,
+        5.0,
+    );
     assert_eq!(col.size, (165, 480), "(5+100+5) x (5+200+10+100+5) at 1.5");
     assert_eq!(col.rects[0], Rect::new(8, 8, 150, 300), "7.5 rounds to 8");
     assert_eq!(
@@ -21,7 +27,7 @@ fn pages_stack_centred_with_margin_and_gap_and_round_their_corners() {
 
 #[test]
 fn abutting_pages_share_a_row_edge_and_the_column_ends_on_the_last() {
-    let col = pages(&[(10.0, 10.3), (10.0, 10.3)], 1.0, 0.0, 0.0);
+    let col = pages(&[(10.0, 10.3), (10.0, 10.3)], Spread::One, 1.0, 0.0, 0.0);
     assert_eq!(col.rects[0].bottom(), 10);
     assert_eq!(col.rects[1].y, 10, "no row drawn twice or skipped");
     assert_eq!(col.rects[1].bottom(), 21, "20.6 rounds to 21");
@@ -30,7 +36,7 @@ fn abutting_pages_share_a_row_edge_and_the_column_ends_on_the_last() {
 
 #[test]
 fn an_empty_column_is_its_margins() {
-    let col = pages(&[], 2.0, 10.0, 4.0);
+    let col = pages(&[], Spread::One, 2.0, 10.0, 4.0);
     assert!(col.rects.is_empty());
     assert_eq!(col.size, (16, 16));
 }
@@ -54,7 +60,7 @@ fn thumbs_fit_each_page_into_the_box_and_sit_on_its_foot() {
 
 #[test]
 fn visible_takes_every_page_touching_the_rows_and_none_past_them() {
-    let col = pages(&[LETTER; 4], 1.0, 10.0, 10.0);
+    let col = pages(&[LETTER; 4], Spread::One, 1.0, 10.0, 10.0);
     let r = &col.rects;
     assert_eq!(visible(&col, 0, 5), 0..0, "the top margin only");
     assert_eq!(visible(&col, 0, 11), 0..1);
@@ -69,7 +75,7 @@ fn visible_takes_every_page_touching_the_rows_and_none_past_them() {
 
 #[test]
 fn at_finds_a_page_by_its_rect_and_slop_and_the_upper_one_where_slop_overlaps() {
-    let col = pages(&[LETTER; 3], 1.0, 10.0, 10.0);
+    let col = pages(&[LETTER; 3], Spread::One, 1.0, 10.0, 10.0);
     let r = &col.rects;
     assert_eq!(at(&col, r[1].x, r[1].y, 0), Some(1));
     assert_eq!(at(&col, r[1].right() - 1, r[1].bottom() - 1, 0), Some(1));
@@ -90,14 +96,85 @@ fn at_finds_a_page_by_its_rect_and_slop_and_the_upper_one_where_slop_overlaps() 
 #[test]
 fn fit_width_and_fit_page_take_the_widest_and_tallest_page_with_margins() {
     let sizes = [(100.0, 200.0), (50.0, 250.0)];
-    assert_eq!(fit_width(&sizes, 220, 5.0), 2.0);
-    let col = pages(&sizes, fit_width(&sizes, 220, 5.0), 10.0, 5.0);
+    assert_eq!(fit_width(&sizes, Spread::One, 220, 0.0, 5.0), 2.0);
+    let col = pages(
+        &sizes,
+        Spread::One,
+        fit_width(&sizes, Spread::One, 220, 0.0, 5.0),
+        10.0,
+        5.0,
+    );
     assert_eq!(col.size.0, 220);
-    assert_eq!(fit_page(&sizes, (440, 260), 5.0), 1.0, "260 over 250 + 10");
-    assert_eq!(fit_page(&sizes, (110, 1000), 5.0), 1.0, "110 over 100 + 10");
-    assert_eq!(fit_page(&sizes, (55, 1000), 5.0), 0.5);
-    assert_eq!(fit_width(&[], 220, 5.0), 1.0);
-    assert_eq!(fit_page(&sizes, (0, 100), 5.0), 1.0);
+    assert_eq!(
+        fit_page(&sizes, Spread::One, (440, 260), 0.0, 5.0),
+        1.0,
+        "260 over 250 + 10"
+    );
+    assert_eq!(
+        fit_page(&sizes, Spread::One, (110, 1000), 0.0, 5.0),
+        1.0,
+        "110 over 100 + 10"
+    );
+    assert_eq!(fit_page(&sizes, Spread::One, (55, 1000), 0.0, 5.0), 0.5);
+    assert_eq!(fit_width(&[], Spread::One, 220, 0.0, 5.0), 1.0);
+    assert_eq!(fit_page(&sizes, Spread::One, (0, 100), 0.0, 5.0), 1.0);
+}
+
+#[test]
+fn two_pages_meet_at_the_spine_a_row_as_tall_as_its_taller_page() {
+    let sizes = [(100.0, 200.0), (50.0, 100.0), (80.0, 150.0)];
+    let col = pages(&sizes, Spread::Two, 1.0, 10.0, 5.0);
+    assert_eq!(col.size, (220, 370), "(5+100+10+100+5) x (5+200+10+150+5)");
+    assert_eq!(
+        col.rects[0],
+        Rect::new(5, 5, 100, 200),
+        "against the spine at 105"
+    );
+    assert_eq!(
+        col.rects[1],
+        Rect::new(115, 5, 50, 100),
+        "the gap past the spine, at the top"
+    );
+    assert_eq!(
+        col.rects[2],
+        Rect::new(25, 215, 80, 150),
+        "the odd last page on the left"
+    );
+    assert_eq!(
+        fit_width(&sizes, Spread::Two, 440, 10.0, 5.0),
+        2.0,
+        "440 over 220"
+    );
+    assert_eq!(
+        fit_page(&sizes, Spread::Two, (440, 210), 10.0, 5.0),
+        1.0,
+        "210 over 200 + 10"
+    );
+}
+
+#[test]
+fn a_row_of_two_shows_whole_while_either_page_is_in_view_and_near_picks_by_side() {
+    let col = pages(
+        &[(100.0, 200.0), (50.0, 100.0), (80.0, 150.0)],
+        Spread::Two,
+        1.0,
+        10.0,
+        5.0,
+    );
+    let r = &col.rects;
+    assert_eq!(
+        visible(&col, 150, 10),
+        0..2,
+        "below the short right page, beside the tall left"
+    );
+    assert_eq!(visible(&col, 205, 10), 2..2, "the gap only");
+    assert_eq!(visible(&col, 0, col.size.1), 0..3);
+    assert_eq!(at(&col, r[1].x + 1, 150, 0), None, "under the short page");
+    assert_eq!(near(&col, r[1].x + 1, 150), Some(1));
+    assert_eq!(near(&col, 0, 150), Some(0));
+    assert_eq!(near(&col, r[1].x, 207), Some(2), "a row with no right page");
+    assert_eq!(near(&col, 0, 9999), Some(2), "past the end, the last row");
+    assert_eq!(near(&Column::default(), 0, 0), None);
 }
 
 fn looks() -> Vec<(&'static str, Theme)> {

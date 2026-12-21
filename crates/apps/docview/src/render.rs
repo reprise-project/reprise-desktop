@@ -226,7 +226,7 @@ pub fn serve(
         let drawn = catch_unwind(AssertUnwindSafe(|| {
             #[cfg(debug_assertions)]
             trip::spring(&ask, limits);
-            draw(page, &cache, &settings, &ask)
+            draw(page, size, &cache, &settings, &ask)
         }));
         match drawn {
             Ok(pixmap) => proto::write_picture(output, ask.rect[2], ask.rect[3], argb(&pixmap))?,
@@ -280,9 +280,10 @@ fn opened(pdf: &Pdf) -> Opened {
     }
 }
 
-/// The part of `page` `ask` names on white.
+/// The part of `page`, upright `size` points, `ask` names on white.
 fn draw<'a>(
     page: &'a hayro::hayro_interpret::hayro_syntax::page::Page<'a>,
+    size: (f32, f32),
     cache: &RenderCache<'a>,
     settings: &InterpreterSettings,
     ask: &Ask,
@@ -293,6 +294,7 @@ fn draw<'a>(
     let s = f64::from(ask.scale);
     let transform = Affine::translate((-f64::from(x), -f64::from(y)))
         * Affine::scale(s)
+        * Affine::new(ask.turn.affine(size))
         * page.initial_transform(true).to_kurbo();
     let render = RenderSettings::default();
     hayro::render_into(page, cache, settings, &render, &mut ctx, transform);
@@ -319,6 +321,7 @@ fn argb(pixmap: &Pixmap) -> impl Iterator<Item = u32> + '_ {
 mod tests {
     use super::*;
     use crate::fixture;
+    use crate::turn::Turn;
 
     const LIMITS: Limits = Limits {
         file: 1 << 20,
@@ -428,11 +431,13 @@ mod tests {
             page: 0,
             scale: 1.0,
             rect: [0, 0, 200, 100],
+            turn: Turn::UP,
         };
         let corner = Ask {
             page: 1,
             scale: 2.0,
             rect: [0, 500, 60, 100],
+            turn: Turn::UP,
         };
         let out = run(&file, &[whole, corner]);
         let mut r = out.as_slice();
@@ -451,12 +456,41 @@ mod tests {
     }
 
     #[test]
+    fn a_turned_ask_draws_the_page_turned_inside_its_turned_size() {
+        let file = fixture::pages(&[(200, 100)]);
+        let right = Ask {
+            page: 0,
+            scale: 1.0,
+            rect: [0, 0, 100, 200],
+            turn: Turn::UP.right(),
+        };
+        let wide = Ask {
+            rect: [0, 0, 200, 100],
+            ..right
+        };
+        let out = run(&file, &[right, wide]);
+        let mut r = out.as_slice();
+        proto::read_opened(&mut r).unwrap().unwrap();
+        let px = proto::read_picture(&mut r, &right).unwrap().unwrap();
+        // The box's upright x 20..120 runs down the turned page; its y 30..80 from the top
+        // runs right to left, x 20..70.
+        assert_eq!(px[70 * 100 + 45], 0xFF00_00FF, "inside the box");
+        assert_eq!(px[150 * 100 + 45], 0xFFFF_FFFF, "below it");
+        assert_eq!(px[70 * 100 + 85], 0xFFFF_FFFF, "right of it");
+        assert!(
+            proto::read_picture(&mut r, &wide).unwrap().is_err(),
+            "wider than the turned page"
+        );
+    }
+
+    #[test]
     fn an_ask_outside_the_page_or_the_caps_fails_and_the_next_still_draws() {
         let file = fixture::pages(&[(200, 100)]);
         let ok = Ask {
             page: 0,
             scale: 0.5,
             rect: [0, 0, 100, 50],
+            turn: Turn::UP,
         };
         let asks = [
             Ask { page: 1, ..ok },

@@ -13,6 +13,7 @@ use repriseapp::print::{Doc, PageCopier, PageDrawer};
 
 use crate::client::{Deadlines, PageError, Program, Session};
 use crate::proto::{self, Ask, MAX_AREA, MAX_SIDE};
+use crate::turn::Turn;
 
 /// The document of `bytes`, its pages `sizes` points, to print.
 pub fn doc(
@@ -108,6 +109,7 @@ pub fn ask_for(page: u32, size: (f32, f32), px: (u32, u32)) -> Ask {
         page,
         scale,
         rect: [0, 0, pw, ph],
+        turn: Turn::UP,
     }
 }
 

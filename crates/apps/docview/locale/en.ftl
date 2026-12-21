@@ -29,6 +29,10 @@ menu-zoom-out = Zoom &Out
 menu-actual-size = &Actual Size
 menu-fit-page = Fit Pag&e
 menu-fit-width = Fit &Width
+# A check row: the pages show two to a row.
+menu-two-pages = Two-Page &View
+menu-rotate-left = &Rotate Left
+menu-rotate-right = Rotate Rig&ht
 menu-status-bar = &Status Bar
 menu-about = &About Document Viewer
 

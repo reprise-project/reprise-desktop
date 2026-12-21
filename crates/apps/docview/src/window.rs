@@ -63,7 +63,8 @@ impl Viewer {
         self.draw_side(c, ctx, &mut wants);
         let (shown, in_view) = self.frame(ctx).map_or((0..0, Vec::new()), |f| {
             let shown = f.shown();
-            let in_view = shown.clone().map(|i| f.in_view(i)).collect();
+            let sizes = &self.doc.as_ref().expect("a document").pages;
+            let in_view = shown.clone().map(|i| f.in_view(i, sizes[i])).collect();
             (shown, in_view)
         });
         self.shown = shown.start as u32..shown.end as u32;

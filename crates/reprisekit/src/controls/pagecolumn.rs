@@ -1,6 +1,7 @@
-//! Page column: a document's pages one under another, or a column of page thumbnails with their
-//! numbers. Everything is device px in the column's own space, top-left at 0; the host scrolls it
-//! and adds its view's origin before drawing. Page sizes come in points.
+//! Page column: a document's pages one under another or two to a row, or a column of page
+//! thumbnails with their numbers. Everything is device px in the column's own space, top-left
+//! at 0; the host scrolls it and adds its view's origin before drawing. Page sizes come in
+//! points.
 
 use std::ops::Range;
 
@@ -55,11 +56,62 @@ const GLASS_EDGE: SoftEdge = SoftEdge {
     drop: 2,
 };
 
-/// Each page's place in a column, device px, and the column's size.
+/// Each page's place in a column, device px, and the column's size. The rects run in rows of
+/// `across` pages (0 counts as 1), left to right and top to bottom.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Column {
     pub rects: Vec<Rect>,
     pub size: (i32, i32),
+    pub across: usize,
+}
+
+impl Column {
+    fn row_count(&self) -> usize {
+        self.rects.len().div_ceil(self.across.max(1))
+    }
+
+    /// Row `r`'s top and bottom.
+    fn row_span(&self, r: usize) -> (i32, i32) {
+        let row = self.row(r);
+        let bottom = row.iter().map(Rect::bottom).max().unwrap_or(i32::MIN);
+        (row.first().map_or(i32::MIN, |p| p.y), bottom)
+    }
+
+    fn row(&self, r: usize) -> &[Rect] {
+        let a = self.across.max(1);
+        &self.rects[(r * a).min(self.rects.len())..((r + 1) * a).min(self.rects.len())]
+    }
+
+    /// The first row for which `before` is false; `before` holds for every row ahead of it.
+    fn first_row(&self, before: impl Fn((i32, i32)) -> bool) -> usize {
+        let (mut lo, mut hi) = (0, self.row_count());
+        while lo < hi {
+            let mid = (lo + hi) / 2;
+            match before(self.row_span(mid)) {
+                true => lo = mid + 1,
+                false => hi = mid,
+            }
+        }
+        lo
+    }
+}
+
+/// How the pages sit in a [`pages`] column: one to a row, or in rows of two that meet at a
+/// spine down the column's middle, the first page on the left.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Spread {
+    #[default]
+    One,
+    Two,
+}
+
+impl Spread {
+    pub fn across(self) -> usize {
+        match self {
+            Spread::One => 1,
+            Spread::Two => 2,
+        }
+    }
 }
 
 fn round(v: f64) -> i32 {
@@ -67,30 +119,47 @@ fn round(v: f64) -> i32 {
 }
 
 /// Pages at `scale` device px per point, `gap` points apart with `margin` points round the
-/// column, each centred across the widest page. A page's rect is its corners rounded
-/// (y0 = round(top_pt * scale), y1 = round(bottom_pt * scale)), so the column's height is
-/// round(total_pt * scale) and abutting pages never overlap. Total height in points is
-/// margin*2 + sum(h) + gap*(n-1); width margin*2 + max(w).
-pub fn pages(sizes: &[(f32, f32)], scale: f64, gap: f32, margin: f32) -> Column {
+/// column. A page's rect is its corners rounded (y0 = round(top_pt * scale), y1 =
+/// round(bottom_pt * scale)), so the column's height is round(total_pt * scale) and abutting
+/// pages never overlap.
+///
+/// [`Spread::One`] centres each page across the widest: the height in points is margin*2 +
+/// sum(h) + gap*(n-1), the width margin*2 + max(w). [`Spread::Two`] puts each pair's left page
+/// against the spine and its right page `gap` past it, both at the row's top, each row as tall
+/// as its taller page: the width is margin*2 + max(w)*2 + gap.
+pub fn pages(sizes: &[(f32, f32)], spread: Spread, scale: f64, gap: f32, margin: f32) -> Column {
     let (gap, margin) = (f64::from(gap), f64::from(margin));
     let widest = sizes.iter().map(|s| f64::from(s.0)).fold(0.0, f64::max);
     let mut top = margin;
     let mut rects = Vec::with_capacity(sizes.len());
-    for &(w, h) in sizes {
-        let (w, h) = (f64::from(w), f64::from(h));
-        let left = margin + (widest - w) / 2.0;
-        let (x0, x1) = (round(left * scale), round((left + w) * scale));
-        let (y0, y1) = (round(top * scale), round((top + h) * scale));
-        rects.push(Rect::new(x0, y0, x1 - x0, y1 - y0));
-        top += h + gap;
+    for row in sizes.chunks(spread.across()) {
+        let mut tallest = 0.0;
+        for (k, &(w, h)) in row.iter().enumerate() {
+            let (w, h) = (f64::from(w), f64::from(h));
+            let left = match (spread, k) {
+                (Spread::One, _) => margin + (widest - w) / 2.0,
+                (Spread::Two, 0) => margin + widest - w,
+                (Spread::Two, _) => margin + widest + gap,
+            };
+            let (x0, x1) = (round(left * scale), round((left + w) * scale));
+            let (y0, y1) = (round(top * scale), round((top + h) * scale));
+            rects.push(Rect::new(x0, y0, x1 - x0, y1 - y0));
+            tallest = f64::max(tallest, h);
+        }
+        top += tallest + gap;
     }
     let bottom = if sizes.is_empty() { margin } else { top - gap };
+    let wide = match spread {
+        Spread::One => widest,
+        Spread::Two => widest * 2.0 + gap,
+    };
     Column {
         rects,
         size: (
-            round((margin * 2.0 + widest) * scale),
+            round((margin * 2.0 + wide) * scale),
             round((bottom + margin) * scale),
         ),
+        across: spread.across(),
     }
 }
 
@@ -126,16 +195,19 @@ pub fn thumbs(sizes: &[(f32, f32)], width: i32, side: i32, label_h: i32, gap: i3
     Column {
         rects,
         size: (width, gap + sizes.len() as i32 * pitch),
+        across: 1,
     }
 }
 
-/// The pages any part of which lies in rows `top..top + height`; empty when none does.
+/// The pages of the page rows any part of which lies in rows `top..top + height`; empty when
+/// none does.
 pub fn visible(col: &Column, top: i32, height: i32) -> Range<usize> {
-    let from = col.rects.partition_point(|r| r.bottom() <= top);
+    let (a, n) = (col.across.max(1), col.rects.len());
+    let from = (col.first_row(|(_, bottom)| bottom <= top) * a).min(n);
     if height <= 0 {
         return from..from;
     }
-    let to = col.rects.partition_point(|r| r.y < top + height);
+    let to = (col.first_row(|(y, _)| y < top + height) * a).min(n);
     from..to.max(from)
 }
 
@@ -146,25 +218,53 @@ pub fn at(col: &Column, x: i32, y: i32, slop: i32) -> Option<usize> {
     visible(col, y - slop, 2 * slop + 1).find(|&i| col.rects[i].inset(-slop).contains(x, y))
 }
 
-/// The scale that fits the widest page's width, margins included as in [`pages`], into `width`
-/// device px; 1 for no room or no pages.
-pub fn fit_width(sizes: &[(f32, f32)], width: i32, margin: f32) -> f64 {
+/// The page nearest (`x`, `y`): in the first row reaching below `y` (the last row past the
+/// column's end), the rightmost page whose left edge `x` reaches, else the row's first.
+pub fn near(col: &Column, x: i32, y: i32) -> Option<usize> {
+    let last = col.row_count().checked_sub(1)?;
+    let r = col.first_row(|(_, bottom)| bottom <= y).min(last);
+    let k = col.row(r).iter().rposition(|p| p.x <= x).unwrap_or(0);
+    Some(r * col.across.max(1) + k)
+}
+
+/// The scale that fits the widest row's width, margins included as in [`pages`] and in
+/// [`Spread::Two`] the spine's `gap`, into `width` device px; 1 for no room or no pages.
+pub fn fit_width(sizes: &[(f32, f32)], spread: Spread, width: i32, gap: f32, margin: f32) -> f64 {
     let widest = sizes.iter().map(|s| f64::from(s.0)).fold(0.0, f64::max);
     if widest <= 0.0 {
         return 1.0;
     }
-    ratio(width, widest + 2.0 * f64::from(margin)).unwrap_or(1.0)
+    ratio(
+        width,
+        row_width(widest, spread, gap) + 2.0 * f64::from(margin),
+    )
+    .unwrap_or(1.0)
 }
 
-/// The scale at which any page fits whole into `room` device px, margins included on every side;
-/// 1 for no room or no pages.
-pub fn fit_page(sizes: &[(f32, f32)], room: (i32, i32), margin: f32) -> f64 {
+/// The scale at which any row fits whole into `room` device px, margins included on every side
+/// and in [`Spread::Two`] the spine's `gap`; 1 for no room or no pages.
+pub fn fit_page(
+    sizes: &[(f32, f32)],
+    spread: Spread,
+    room: (i32, i32),
+    gap: f32,
+    margin: f32,
+) -> f64 {
     let m = 2.0 * f64::from(margin);
     let widest = sizes.iter().map(|s| f64::from(s.0)).fold(0.0, f64::max);
     let tallest = sizes.iter().map(|s| f64::from(s.1)).fold(0.0, f64::max);
-    match (ratio(room.0, widest + m), ratio(room.1, tallest + m)) {
+    let wide = row_width(widest, spread, gap);
+    match (ratio(room.0, wide + m), ratio(room.1, tallest + m)) {
         (Some(a), Some(b)) if widest > 0.0 && tallest > 0.0 => a.min(b),
         _ => 1.0,
+    }
+}
+
+/// Points across a row of pages no wider than `widest`.
+fn row_width(widest: f64, spread: Spread, gap: f32) -> f64 {
+    match spread {
+        Spread::One => widest,
+        Spread::Two => widest * 2.0 + f64::from(gap),
     }
 }
 

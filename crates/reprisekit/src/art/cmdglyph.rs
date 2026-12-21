@@ -1,6 +1,7 @@
 //! Small coloured glyphs for commands no theme icon stands for: Cut, Copy, Paste and Delete, the
-//! window's panes, the view modes and a viewer's paging and zoom. Each is drawn from shapes on a
-//! 16-unit square, so any size and scale is a fresh drawing with anti-aliased edges.
+//! window's panes, the view modes and a viewer's paging, zoom and rotation. Each is drawn from
+//! shapes on a 16-unit square, so any size and scale is a fresh drawing with anti-aliased
+//! edges.
 
 use crate::raster::Canvas;
 use crate::shape::{self, Px, ellipse, over, polygon, premul, rounded, stroke};
@@ -29,9 +30,13 @@ pub enum CmdGlyph {
     FitPage,
     FitWidth,
     ActualSize,
+    /// A page under an arrow curving counterclockwise.
+    RotateLeft,
+    /// A page under an arrow curving clockwise.
+    RotateRight,
 }
 
-pub const ALL: [CmdGlyph; 20] = [
+pub const ALL: [CmdGlyph; 22] = [
     CmdGlyph::Cut,
     CmdGlyph::Copy,
     CmdGlyph::Paste,
@@ -52,6 +57,8 @@ pub const ALL: [CmdGlyph; 20] = [
     CmdGlyph::FitPage,
     CmdGlyph::FitWidth,
     CmdGlyph::ActualSize,
+    CmdGlyph::RotateLeft,
+    CmdGlyph::RotateRight,
 ];
 
 /// The design square's side in units.
@@ -302,6 +309,29 @@ fn paint(g: CmdGlyph, p: &Pen) -> Px {
                 l.push((mark, p.disc((8.5, y), 1.0)));
             }
         }
+        CmdGlyph::RotateLeft | CmdGlyph::RotateRight => {
+            let x = |v: f64| {
+                if g == CmdGlyph::RotateRight {
+                    v
+                } else {
+                    UNIT - v
+                }
+            };
+            let page = x(4.0).min(x(10.5));
+            l.extend(boxed(p, (page, 7.0, 6.5, 8.0), 0.0, PAGE_EDGE, PAGE));
+            let mark = p.edge(ZOOM_MARK);
+            let arc: Vec<(f64, f64)> = (0..=12)
+                .map(|i| {
+                    let a = std::f64::consts::PI * (1.0 + f64::from(i) / 12.0);
+                    (x(8.0 + 5.5 * a.cos()), 8.0 + 5.5 * a.sin())
+                })
+                .collect();
+            l.push((mark, p.line(&arc, 1.6)));
+            l.push((
+                mark,
+                p.poly(&[(x(11.2), 8.0), (x(15.8), 8.0), (x(13.5), 11.5)]),
+            ));
+        }
     }
     layered(&l)
 }
@@ -368,6 +398,8 @@ mod tests {
             CmdGlyph::FitPage,
             CmdGlyph::FitWidth,
             CmdGlyph::ActualSize,
+            CmdGlyph::RotateLeft,
+            CmdGlyph::RotateRight,
         ];
         let mut got = Vec::new();
         for g in zoom {
@@ -432,8 +464,29 @@ mod tests {
     }
 
     #[test]
+    fn rotate_left_is_rotate_right_mirrored_within_rounding() {
+        for s in [1, 2] {
+            let (left, right) = (
+                canvas(CmdGlyph::RotateLeft, 16, s),
+                canvas(CmdGlyph::RotateRight, 16, s),
+            );
+            let side = 16 * s as usize;
+            let mirrored = (right.pixels.chunks(side)).flat_map(|row| row.iter().rev());
+            for (i, (&a, &b)) in left.pixels.iter().zip(mirrored).enumerate() {
+                let near = (0..4).all(|k| (a >> (8 * k) & 0xFF).abs_diff(b >> (8 * k) & 0xFF) <= 8);
+                assert!(near, "scale {s}, pixel {i}: {a:08X} against {b:08X}");
+            }
+        }
+    }
+
+    #[test]
     fn curved_and_slanted_edges_are_partly_covered_at_scale_2() {
-        for g in [CmdGlyph::Cut, CmdGlyph::Delete, CmdGlyph::ZoomIn] {
+        for g in [
+            CmdGlyph::Cut,
+            CmdGlyph::Delete,
+            CmdGlyph::ZoomIn,
+            CmdGlyph::RotateRight,
+        ] {
             let c = canvas(g, 16, 2);
             let partial = (c.pixels.iter())
                 .filter(|&&v| (1..0xFF).contains(&(v >> 24)))

@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 use crate::client::{Deadlines, OpenError, PageError, Program, Session};
 use crate::proto::{self, Ask, Entry, Opened};
 use crate::render::{Args, Limits};
+use crate::turn::Turn;
 use crate::worker::{Got, Job, Msg, Want, Worker};
 
 const QUICK: Deadlines = Deadlines {
@@ -77,6 +78,7 @@ const ASK: Ask = Ask {
     page: 0,
     scale: 1.0,
     rect: [0, 0, 2, 1],
+    turn: Turn::UP,
 };
 
 #[test]

@@ -38,3 +38,7 @@ FitWidth 1 c50ec35cd3d902d4
 FitWidth 2 523aac85d977cc27
 ActualSize 1 187bc2b7ed7096de
 ActualSize 2 941fc58a9fe3a35b
+RotateLeft 1 fff811637f63bea4
+RotateLeft 2 05e5de48711995c2
+RotateRight 1 3d88c649ef6a793e
+RotateRight 2 46ae41d7a014ace9

@@ -61,7 +61,13 @@ fn picture(r: Rect, s: i32) -> Canvas {
 pub fn render(scale: i32) -> Canvas {
     let looks = looks();
     let s = scale;
-    let col = pagecolumn::pages(&SIZES, 0.3 * f64::from(s), 40.0, 30.0);
+    let col = pagecolumn::pages(
+        &SIZES,
+        pagecolumn::Spread::One,
+        0.3 * f64::from(s),
+        40.0,
+        30.0,
+    );
     let band = PAGES_W + THUMBS_W + OUTLINE_W;
     let height = (col.size.1 / s).max(SIZES.len() as i32 * 140 + 20);
     let mut c = Canvas::new((band * looks.len() as i32 * s) as u32, (height * s) as u32);
