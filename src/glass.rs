@@ -14,6 +14,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 use std::rc::{Rc, Weak};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use reprisefx::{Glass, GlassFrame, GlassFx, Lens, Picture, Quality, Shape, Source, Update};
@@ -49,14 +50,18 @@ use crate::compositor::{DeskScene, State};
 use crate::config::Config;
 use crate::input::Interaction;
 use crate::raster::Rect;
+use crate::shaders::OnNeed;
 
 #[derive(Default)]
 pub struct GlassCtx {
-    /// The shaders; None before the backend starts or when they did not compile (glass then draws
-    /// nothing behind its art).
-    fx: RefCell<Option<GlassFx>>,
-    flip: RefCell<Option<reprisefx::FlipFx>>,
-    strokes: Cell<Option<reprisefx::StrokeFx>>,
+    /// The shaders, compiled on first use; the getters return None when they did not compile
+    /// (glass then draws nothing behind its art).
+    fx: OnNeed<GlassFx>,
+    flip: OnNeed<reprisefx::FlipFx>,
+    strokes: OnNeed<reprisefx::StrokeFx>,
+    /// What `on_streaks` and `fill_streaks` hand `fx` once it is made.
+    streaks_wake: RefCell<Option<Arc<dyn Fn() + Send + Sync>>>,
+    streaks_fill: RefCell<Option<reprisefx::Fill>>,
     pass: Cell<Pass>,
     /// The backdrop the frame being built blurs; None blurs the frame beneath each piece of glass.
     source: RefCell<Option<Source>>,
@@ -380,43 +385,61 @@ impl GlassCtx {
         glasses.iter().filter(|g| g.strong_count() > 0).count()
     }
 
-    pub fn set_renderer(&self, renderer: &mut GlesRenderer) {
-        let fx = GlassFx::new(renderer)
-            .map_err(|e| log::warn!("glass: no blur, the shaders did not compile: {e}"))
-            .ok();
-        *self.fx.borrow_mut() = fx;
-        let flip = reprisefx::FlipFx::new(renderer)
-            .map_err(|e| log::warn!("3D switcher: no cards, the shader did not compile: {e}"))
-            .ok();
-        *self.flip.borrow_mut() = flip;
-        let strokes = reprisefx::StrokeFx::new(renderer)
-            .map_err(|e| {
-                log::warn!("screen savers: no stars or lines, the shader did not compile: {e}")
-            })
-            .ok();
-        self.strokes.set(strokes);
+    pub fn glass_fx(&self, renderer: &mut GlesRenderer) -> Option<GlassFx> {
+        let make = |r: &mut GlesRenderer| {
+            let fx = GlassFx::new(r)?;
+            if let Some(wake) = self.streaks_wake.borrow().clone() {
+                fx.on_streaks(move || wake());
+            }
+            if let Some(fill) = self.streaks_fill.borrow().clone() {
+                fx.fill_streaks(fill);
+            }
+            Ok(fx)
+        };
+        self.fx.get(renderer, "glass", make, |e| {
+            log::warn!("glass: no blur, the shaders did not compile: {e}")
+        })
     }
 
-    /// See [`GlassFx::on_streaks`].
+    /// See [`GlassFx::on_streaks`]; shaders made later get it too.
     pub fn on_streaks(&self, wake: impl Fn() + Send + Sync + 'static) {
-        if let Some(fx) = self.fx.borrow().as_ref() {
-            fx.on_streaks(wake);
+        let wake: Arc<dyn Fn() + Send + Sync> = Arc::new(wake);
+        *self.streaks_wake.borrow_mut() = Some(wake.clone());
+        if let Some(fx) = self.fx.made() {
+            fx.on_streaks(move || wake());
         }
     }
 
-    /// See [`GlassFx::fill_streaks`].
+    /// See [`GlassFx::fill_streaks`]; shaders made later get it too.
     pub fn fill_streaks(&self, fill: reprisefx::Fill) {
-        if let Some(fx) = self.fx.borrow().as_ref() {
+        *self.streaks_fill.borrow_mut() = Some(fill.clone());
+        if let Some(fx) = self.fx.made() {
             fx.fill_streaks(fill);
         }
     }
 
-    pub fn flip_fx(&self) -> Option<reprisefx::FlipFx> {
-        self.flip.borrow().clone()
+    pub fn flip_fx(&self, renderer: &mut GlesRenderer) -> Option<reprisefx::FlipFx> {
+        self.flip
+            .get(renderer, "3D switcher", reprisefx::FlipFx::new, |e| {
+                log::warn!("3D switcher: no cards, the shader did not compile: {e}")
+            })
     }
 
-    pub fn stroke_fx(&self) -> Option<reprisefx::StrokeFx> {
-        self.strokes.get()
+    /// Whether glass's, the 3D switcher's and the savers' shaders are compiled.
+    #[cfg(test)]
+    pub fn compiled(&self) -> [bool; 3] {
+        [
+            self.fx.made().is_some(),
+            self.flip.made().is_some(),
+            self.strokes.made().is_some(),
+        ]
+    }
+
+    pub fn stroke_fx(&self, renderer: &mut GlesRenderer) -> Option<reprisefx::StrokeFx> {
+        self.strokes
+            .get(renderer, "screen savers", reprisefx::StrokeFx::new, |e| {
+                log::warn!("screen savers: no stars or lines, the shader did not compile: {e}")
+            })
     }
 
     pub fn begin(&self, output: &Output, settings: Settings, quality: Quality, hold: Hold) {
@@ -844,8 +867,7 @@ impl GlassCtx {
     ) -> Option<Source> {
         let name = output.name();
         let mode = output.current_mode()?;
-        let fx = self.fx.borrow();
-        let fx = fx.as_ref()?;
+        let fx = self.glass_fx(renderer)?;
         let d = reprisefx::blur::backdrop_downscale(output.current_scale().fractional_scale());
         // Without a capturing element the damage is known before drawing, so the picture's blur
         // can draw the backdrop inside its own frame.
@@ -911,7 +933,7 @@ impl GlassCtx {
         };
         let draw: Option<reprisefx::Drawing<'_>> =
             (inside && !damage.is_empty()).then_some(&mut draw);
-        if let Err(e) = b.picture.update_drawing(renderer, fx, &update, draw) {
+        if let Err(e) = b.picture.update_drawing(renderer, &fx, &update, draw) {
             log::warn!("glass: the backdrop of {name} did not blur: {e}");
             b.drawn = false;
             return None;
@@ -1939,13 +1961,12 @@ impl CustomNode<GlesRenderer> for GlassNode {
 
     fn elements(
         &self,
-        _renderer: &mut GlesRenderer,
+        renderer: &mut GlesRenderer,
         location: Point<f64, Physical>,
         scale: Scale<f64>,
         alpha: f32,
     ) -> Vec<CustomElement<GlesRenderer>> {
-        let fx = self.ctx.fx.borrow();
-        let Some(fx) = fx.as_ref() else {
+        let Some(fx) = self.ctx.glass_fx(renderer) else {
             return Vec::new();
         };
         let pass = self.ctx.pass.get();
@@ -1979,7 +2000,7 @@ impl CustomNode<GlesRenderer> for GlassNode {
             .map(|&r| physical(r, location, scale))
             .collect();
         let element = glass.element(
-            fx,
+            &fx,
             &GlassFrame {
                 shapes: &shapes,
                 holes: &holes,

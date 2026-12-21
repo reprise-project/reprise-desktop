@@ -436,7 +436,6 @@ fn red_over_a_caption(blur_frames: bool) -> Option<u32> {
         }
     };
     let ctx = GlassCtx::new();
-    ctx.set_renderer(&mut renderer);
     let mut scene = DeskScene::new();
     let root = scene.root();
     let desktop = scene.tree_create(root);
@@ -493,7 +492,6 @@ fn closed_glass_leaves_the_placed_list_with_blur_frames_off() {
         }
     };
     let ctx = GlassCtx::new();
-    ctx.set_renderer(&mut renderer);
     let mut scene = DeskScene::new();
     let root = scene.root();
     for _ in 0..100 {
@@ -543,7 +541,6 @@ fn the_outputs_backdrop_walks_the_scene_once_for_pieces_apart() {
         return;
     };
     let ctx = GlassCtx::new();
-    ctx.set_renderer(&mut renderer);
     let mut scene = DeskScene::new();
     let root = scene.root();
     let walks = Rc::new(Cell::new(0));
@@ -642,7 +639,6 @@ fn glass_over_other_glass_shows_that_glass_and_not_what_it_covers() {
             return;
         };
         let ctx = GlassCtx::new();
-        ctx.set_renderer(&mut renderer);
         let mut scene = DeskScene::new();
         let root = scene.root();
         let desktop = scene.tree_create(root);
@@ -814,7 +810,6 @@ fn only_moving_glass_draws_from_an_output_sized_backdrop_and_two_at_most() {
         return;
     };
     let ctx = GlassCtx::new();
-    ctx.set_renderer(&mut renderer);
     ctx.clock.set(Some(now));
     let mut scene = DeskScene::new();
     let root = scene.root();
@@ -889,7 +884,6 @@ fn glass_beneath_other_glass_blurs_a_backdrop_without_the_windows_above_it() {
         return;
     };
     let ctx = GlassCtx::new();
-    ctx.set_renderer(&mut renderer);
     let mut scene = DeskScene::new();
     let root = scene.root();
     let desktop = scene.tree_create(root);
@@ -945,7 +939,6 @@ fn glass_beneath_other_glass_draws_its_own_backdrop_into_it() {
         return;
     };
     let ctx = GlassCtx::new();
-    ctx.set_renderer(&mut renderer);
     let mut scene = DeskScene::new();
     let root = scene.root();
     let desktop = scene.tree_create(root);
@@ -989,7 +982,6 @@ fn a_change_away_from_glass_is_blurred_once_glass_reads_it() {
     };
     let points: Vec<(i32, i32)> = (0..10).map(|i| (226 + i * 9, 30)).collect();
     let ctx = GlassCtx::new();
-    ctx.set_renderer(&mut renderer);
     let (mut scene, spot, window, _glass) = scene_with(&ctx);
     red_at(&mut renderer, &ctx, &scene, Material::Frosted, &[]);
     scene.set_enabled(spot, true);
@@ -997,7 +989,6 @@ fn a_change_away_from_glass_is_blurred_once_glass_reads_it() {
     scene.set_position(window, 210, 0);
     let moved = red_at(&mut renderer, &ctx, &scene, Material::Frosted, &points);
     let fresh_ctx = GlassCtx::new();
-    fresh_ctx.set_renderer(&mut renderer);
     let (mut fresh, spot, window, _glass) = scene_with(&fresh_ctx);
     fresh.set_enabled(spot, true);
     fresh.set_position(window, 210, 0);
@@ -1056,7 +1047,6 @@ fn glass_far_apart_leaves_the_backdrop_between_undrawn() {
         return;
     };
     let ctx = GlassCtx::new();
-    ctx.set_renderer(&mut renderer);
     let mut scene = DeskScene::new();
     let root = scene.root();
     let desktop = scene.tree_create(root);
@@ -1092,7 +1082,6 @@ fn the_outputs_backdrop_draws_only_what_its_glass_reads() {
         return;
     };
     let ctx = GlassCtx::new();
-    ctx.set_renderer(&mut renderer);
     let mut scene = DeskScene::new();
     let root = scene.root();
     let desktop = scene.tree_create(root);
@@ -1123,7 +1112,6 @@ fn a_held_frame_leaves_the_backdrop_undrawn_until_the_next_blur() {
         return;
     };
     let ctx = GlassCtx::new();
-    ctx.set_renderer(&mut renderer);
     let mut scene = DeskScene::new();
     let root = scene.root();
     let desktop = scene.tree_create(root);
@@ -1168,7 +1156,6 @@ fn a_capture_after_a_held_frame_keeps_the_blur_the_screen_shows() {
         return;
     };
     let ctx = GlassCtx::new();
-    ctx.set_renderer(&mut renderer);
     let mut scene = DeskScene::new();
     let root = scene.root();
     let desktop = scene.tree_create(root);
@@ -1216,7 +1203,6 @@ fn a_frame_held_for_the_cursor_alone_leaves_nothing_to_blur_later() {
         return;
     };
     let ctx = GlassCtx::new();
-    ctx.set_renderer(&mut renderer);
     let mut scene = DeskScene::new();
     let root = scene.root();
     let desktop = scene.tree_create(root);
@@ -1250,7 +1236,6 @@ fn a_frame_held_for_a_commit_away_from_glass_leaves_nothing_to_blur_later() {
         return;
     };
     let ctx = GlassCtx::new();
-    ctx.set_renderer(&mut renderer);
     let mut scene = DeskScene::new();
     let root = scene.root();
     let desktop = scene.tree_create(root);
@@ -1292,7 +1277,6 @@ fn a_frame_held_for_a_commit_in_a_glass_window_owes_a_blur_only_to_other_glass()
         return;
     };
     let ctx = GlassCtx::new();
-    ctx.set_renderer(&mut renderer);
     let mut scene = DeskScene::new();
     let root = scene.root();
     let desktop = scene.tree_create(root);
@@ -1336,7 +1320,6 @@ fn a_frame_held_for_a_commit_in_its_own_glass_owes_that_glass_a_catch_up() {
         return;
     };
     let ctx = GlassCtx::new();
-    ctx.set_renderer(&mut renderer);
     let mut scene = DeskScene::new();
     let root = scene.root();
     let desktop = scene.tree_create(root);
@@ -1379,7 +1362,6 @@ fn a_capture_of_a_screen_that_owes_a_catch_up_leaves_it_owed() {
         return;
     };
     let ctx = GlassCtx::new();
-    ctx.set_renderer(&mut renderer);
     let mut scene = DeskScene::new();
     let root = scene.root();
     let desktop = scene.tree_create(root);
@@ -1475,9 +1457,8 @@ struct Laid {
     upper: (TreeId, Backdrop, TreeId),
 }
 
-fn lay(l: &Layout, renderer: &mut GlesRenderer) -> Laid {
+fn lay(l: &Layout) -> Laid {
     let ctx = GlassCtx::new();
-    ctx.set_renderer(renderer);
     ctx.clock.set(Some(Instant::now()));
     let mut scene = DeskScene::new();
     let root = scene.root();
@@ -1554,7 +1535,7 @@ fn glass_over_glass_draws_each_frame_as_a_fresh_start_would() {
         material: Material::Frosted,
         idle: 0,
     };
-    let mut live = lay(&l, &mut renderer);
+    let mut live = lay(&l);
     let steps: [Step; 14] = [
         ("as laid", |_| {}),
         ("the upper dragged", |l| l.upper = (110, 56)),
@@ -1600,7 +1581,7 @@ fn glass_over_glass_draws_each_frame_as_a_fresh_start_would() {
         let pane = Some(sheet_pane(l.upper_size, &[]));
         live.upper.1.set(s, &live.ctx, live.upper.2, pane);
         let drawn = frame(&mut renderer, &live, l.material);
-        let start = lay(&l, &mut renderer);
+        let start = lay(&l);
         let fresh = frame(&mut renderer, &start, l.material);
         if what.ends_with("apart") {
             let kept = live.ctx.beneath.borrow();
@@ -1641,7 +1622,7 @@ fn an_output_that_stops_rendering_drops_the_private_backdrops_not_drawn_from() {
         material: Material::Frosted,
         idle: 0,
     };
-    let mut live = lay(&l, &mut renderer);
+    let mut live = lay(&l);
     frame(&mut renderer, &live, l.material);
     let covered = live.ctx.beneath.borrow().len();
     assert!(
@@ -1686,7 +1667,7 @@ fn a_removed_output_drops_its_backdrops() {
         material: Material::Frosted,
         idle: 0,
     };
-    let live = lay(&l, &mut renderer);
+    let live = lay(&l);
     frame(&mut renderer, &live, l.material);
     assert!(live.ctx.backdrops.borrow().get("test").is_some());
     assert!(!live.ctx.beneath.borrow().is_empty());
@@ -1711,7 +1692,7 @@ fn glass_kept_while_hidden_resumes_its_private_backdrop_in_a_new_tree() {
         material: Material::Frosted,
         idle: 0,
     };
-    let mut live = lay(&l, &mut renderer);
+    let mut live = lay(&l);
     let glass = Rc::as_ptr(&live.upper.1.glass);
     let texture = |live: &Laid| {
         let kept = live.ctx.beneath.borrow();
@@ -1749,7 +1730,7 @@ fn glass_kept_while_hidden_resumes_its_private_backdrop_in_a_new_tree() {
     let drawn = frame(&mut renderer, &live, l.material);
     assert_eq!(texture(&live), Some(first), "resumed, not made afresh");
     assert_eq!(listed(&live), 1, "listed once shown again");
-    let start = lay(&l, &mut renderer);
+    let start = lay(&l);
     let fresh = frame(&mut renderer, &start, l.material);
     let differ = drawn.iter().zip(&fresh).filter(|(a, b)| a != b).count();
     assert_eq!(differ, 0, "pixels unlike a fresh start's");
@@ -1762,7 +1743,6 @@ fn what_lies_in_the_overlay_layer_does_not_blur_into_glass_beneath_it() {
         return;
     };
     let ctx = GlassCtx::new();
-    ctx.set_renderer(&mut renderer);
     let mut scene = DeskScene::new();
     let layers = crate::compositor::Layers::new(&mut scene);
     scene.rect_create(layers.background, (320, 200), [1.0; 4]);
@@ -1792,7 +1772,6 @@ fn what_lies_in_the_overlay_layer_does_not_blur_into_glass_beneath_it() {
 fn faded_edge(material: Material, opacity: f32, over_glass: bool) -> Option<(u32, usize)> {
     let mut renderer = reprisefx::headless::renderer().ok()?;
     let ctx = GlassCtx::new();
-    ctx.set_renderer(&mut renderer);
     let mut scene = DeskScene::new();
     let root = scene.root();
     let desktop = scene.tree_create(root);
@@ -1948,7 +1927,6 @@ fn a_trailing_frame_shows_the_last_picture_and_blurs_the_change_after_it() {
         return;
     };
     let ctx = GlassCtx::new();
-    ctx.set_renderer(&mut renderer);
     let (mut scene, spot, _window, _glass) = spot_under_glass(&ctx);
     let output = test_output_of(320, 200);
     let at = [(70, 60)];
@@ -1990,7 +1968,6 @@ fn a_late_update_that_fails_to_draw_asks_one_fresh_frame() {
         return;
     };
     let ctx = GlassCtx::new();
-    ctx.set_renderer(&mut renderer);
     let (scene, _spot, _window, _glass) = spot_under_glass(&ctx);
     let output = test_output_of(320, 200);
     screen_frame(&mut renderer, &ctx, &scene, &output, Quality::Coarse, &[]);
@@ -2020,7 +1997,6 @@ fn the_frame_after_a_drag_draws_fresh_glass() {
     };
     let points: Vec<(i32, i32)> = (0..10).map(|i| (60 + i * 9, 50)).collect();
     let ctx = GlassCtx::new();
-    ctx.set_renderer(&mut renderer);
     let (mut scene, spot, window, _glass) = spot_under_glass(&ctx);
     let output = test_output_of(320, 200);
     screen_frame(&mut renderer, &ctx, &scene, &output, Quality::Full, &[]);
@@ -2047,7 +2023,6 @@ fn the_frame_after_a_drag_draws_fresh_glass() {
         "the frame after the drag draws its glass first"
     );
     let fresh_ctx = GlassCtx::new();
-    fresh_ctx.set_renderer(&mut renderer);
     let (mut fresh, spot, window, _glass) = spot_under_glass(&fresh_ctx);
     fresh.set_position(window, 40, 28);
     fresh.set_enabled(spot, true);
@@ -2080,7 +2055,6 @@ fn a_drag_starting_and_ending_keeps_the_private_backdrops_of_still_glass() {
         return;
     };
     let ctx = GlassCtx::new();
-    ctx.set_renderer(&mut renderer);
     let (mut scene, _spot, _window, _lower) = spot_under_glass(&ctx);
     let windows = scene.tree_create(scene.root());
     let _upper = glass_window(&mut scene, &ctx, windows, (100, 60), (120, 80), None);
@@ -2122,7 +2096,6 @@ fn a_new_size_scale_or_look_updates_the_picture_before_the_frame() {
         return;
     };
     let ctx = GlassCtx::new();
-    ctx.set_renderer(&mut renderer);
     let (scene, _spot, _window, _glass) = spot_under_glass(&ctx);
     let output = test_output_of(320, 200);
     let settings = trail_settings();
@@ -2160,7 +2133,6 @@ fn a_coarse_pass_draws_the_backdrop_a_lead_past_what_its_glass_reads() {
         return;
     };
     let ctx = GlassCtx::new();
-    ctx.set_renderer(&mut renderer);
     let (scene, _spot, _window, _glass) = spot_under_glass(&ctx);
     let output = test_output_of(320, 200);
     let pass = Pass {
@@ -2206,7 +2178,6 @@ fn a_capture_between_trailing_frames_of_a_still_drag_changes_no_picture() {
         return;
     };
     let ctx = GlassCtx::new();
-    ctx.set_renderer(&mut renderer);
     let (mut scene, _spot, window, lower) = spot_under_glass(&ctx);
     let windows = scene.parent(window).unwrap();
     let _upper = glass_window(&mut scene, &ctx, windows, (100, 60), (120, 80), None);
@@ -2303,7 +2274,6 @@ fn only_the_output_a_drag_shows_on_trails() {
         return;
     };
     let ctx = GlassCtx::new();
-    ctx.set_renderer(&mut renderer);
     let (mut scene, [a, b], dragged, spot, _glass) = two_outputs(&ctx);
     let at = [(60, 55)];
     drag_frame(&mut renderer, &ctx, &scene, &a, dragged, &[]);
@@ -2329,7 +2299,6 @@ fn trailing_follows_a_drag_across_outputs_and_the_output_it_left_trails_once_the
         return;
     };
     let ctx = GlassCtx::new();
-    ctx.set_renderer(&mut renderer);
     let (mut scene, [a, b], dragged, _spot, _glass) = two_outputs(&ctx);
     let under = [(110, 90)];
     let frames = |scene: &DeskScene, renderer: &mut GlesRenderer| {
@@ -2367,7 +2336,6 @@ fn hidden_glass_neither_trails_nor_draws_its_backdrop() {
         return;
     };
     let ctx = GlassCtx::new();
-    ctx.set_renderer(&mut renderer);
     let (mut scene, spot, _window, _glass) = spot_under_glass(&ctx);
     let output = test_output_of(320, 200);
     screen_frame(&mut renderer, &ctx, &scene, &output, Quality::Coarse, &[]);
@@ -2408,7 +2376,6 @@ fn glass_past_what_the_last_update_drew_draws_first() {
         return;
     };
     let ctx = GlassCtx::new();
-    ctx.set_renderer(&mut renderer);
     let (mut scene, _spot, window, _glass) = spot_under_glass(&ctx);
     let windows = scene.parent(window).unwrap();
     let output = test_output_of(320, 200);
@@ -2441,7 +2408,6 @@ fn a_late_change_past_the_glass_but_inside_the_lead_asks_no_frame() {
         return;
     };
     let ctx = GlassCtx::new();
-    ctx.set_renderer(&mut renderer);
     let (mut scene, _spot, _window, _glass) = spot_under_glass(&ctx);
     let pass = Pass {
         settings: trail_settings(),
@@ -2492,7 +2458,6 @@ fn a_layer_surfaces_ring_of_glass_shows_the_backdrop_and_its_hole_shows_the_surf
         return;
     };
     let ctx = GlassCtx::new();
-    ctx.set_renderer(&mut renderer);
     let mut scene = DeskScene::new();
     let root = scene.root();
     let desktop = scene.tree_create(root);
@@ -2562,7 +2527,6 @@ fn a_commit_no_glass_reads_leaves_the_backdrop_and_one_in_a_glass_or_its_margin_
         return;
     };
     let ctx = GlassCtx::new();
-    ctx.set_renderer(&mut renderer);
     let mut scene = DeskScene::new();
     let root = scene.root();
     let desktop = scene.tree_create(root);
@@ -2623,7 +2587,6 @@ fn a_windows_own_glass_reads_what_the_window_draws_only_outside_its_client() {
         return;
     };
     let ctx = GlassCtx::new();
-    ctx.set_renderer(&mut renderer);
     let mut scene = DeskScene::new();
     let root = scene.root();
     let desktop = scene.tree_create(root);
@@ -2671,7 +2634,6 @@ fn glass_that_appears_draws_its_backdrop_in_a_frame_only_a_commit_asked_for() {
         return;
     };
     let ctx = GlassCtx::new();
-    ctx.set_renderer(&mut renderer);
     let mut scene = DeskScene::new();
     let root = scene.root();
     let desktop = scene.tree_create(root);
@@ -2739,7 +2701,6 @@ fn a_held_frame_owes_a_windows_own_glass_only_what_it_draws_outside_its_client()
         return;
     };
     let ctx = GlassCtx::new();
-    ctx.set_renderer(&mut renderer);
     let mut scene = DeskScene::new();
     let root = scene.root();
     let desktop = scene.tree_create(root);
@@ -2795,7 +2756,6 @@ fn commit_frame_after(left: Left) -> Option<bool> {
         return None;
     };
     let ctx = GlassCtx::new();
-    ctx.set_renderer(&mut renderer);
     let mut scene = DeskScene::new();
     let root = scene.root();
     let desktop = scene.tree_create(root);

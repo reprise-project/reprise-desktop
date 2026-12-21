@@ -858,6 +858,9 @@ fn finish(
     crate::wake::rendered(state, output, drawn, empty);
     crate::sessionfade::rendered(state, output, empty);
     crate::power::rendered(state, output, drawn, empty);
+    if drawn {
+        crate::shaders::rendered(state);
+    }
     callbacks_after_a_frame(state, head, drawn);
     let owed = surface_mut(state, head).is_some_and(|s| s.captures_owed);
     let owed = crate::capture::frame_ended(state, output, owed, ended);

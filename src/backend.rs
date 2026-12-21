@@ -145,6 +145,8 @@ pub struct Backend {
     default_feedback: DmabufFeedback,
     pub shm_textures: crate::shmtex::ShmTextures,
     pub uploads: crate::dmaupload::Uploads,
+    /// The warm-up last scheduled (`shaders`); None before the first frame.
+    pub warm: Option<crate::shaders::Warm>,
 }
 
 /// One open GPU: its KMS device, buffers, connector scan and the thread that resets it.
@@ -500,7 +502,6 @@ pub fn init(state: &mut State) -> Result<(), Box<dyn std::error::Error>> {
     let mut renderer = unsafe { GlesRenderer::with_capabilities(context, capabilities)? };
     log::info!("renderer: gles2 on {render_node}");
     state.env.gl_renderer = crate::readback::renderer_name(&mut renderer).unwrap_or_default();
-    state.glass.set_renderer(&mut renderer);
     let (streaks_made, made) = smithay::reexports::calloop::ping::make_ping()?;
     state.glass.on_streaks(move || streaks_made.ping());
     let uploads =
@@ -513,7 +514,6 @@ pub fn init(state: &mut State) -> Result<(), Box<dyn std::error::Error>> {
         .handle
         .insert_source(made, |_, _, state| state.redraw_all())
         .map_err(|e| e.error)?;
-    state.water.set_renderer(&mut renderer);
 
     let render_path = render_node.dev_path().unwrap_or_else(|| path.clone());
     let zero = state
@@ -675,6 +675,7 @@ pub fn init(state: &mut State) -> Result<(), Box<dyn std::error::Error>> {
         default_feedback: feedback,
         shm_textures,
         uploads,
+        warm: None,
     });
     let others = secondaries(state.config.all_gpus, &seat_gpus, node);
     if !plan.scan_now {
@@ -938,6 +939,15 @@ impl Backend {
         if let Err(e) = self.session.change_vt(vt) {
             log::warn!("switch to VT {vt}: {e}");
         }
+    }
+
+    /// Whether a lit output has a frame asked for or on its way to the screen.
+    pub fn drawing(&self) -> bool {
+        self.session.is_active()
+            && self
+                .surfaces
+                .values()
+                .any(|s| !s.hw.off && (s.needs_redraw || s.idle_scheduled || s.flight.is_some()))
     }
 }
 
