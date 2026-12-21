@@ -262,9 +262,40 @@ pub struct Receiving {
     alive: std::sync::Arc<()>,
 }
 
+/// Where a drop's data comes from.
+enum Reading {
+    Pipe(OwnedFd),
+    /// Read while the drag hovered.
+    Peeked(Vec<u8>),
+}
+
+/// Types a drag of web links offers besides a URI list.
+const WEB_LINK_TYPES: [&str; 2] = [dropdata::MOZ_URL, "_NETSCAPE_URL"];
+
+/// Another program's URI list, read once its drag reaches a target that takes no web address.
+struct Peek {
+    source: SeatSource,
+    /// The list's bytes, Err when it could not be read; None while it is read.
+    list: Option<Result<Vec<u8>, ()>>,
+    /// A read waiting for a drop thread is dropped once the peek is.
+    _alive: std::sync::Arc<()>,
+}
+
+impl Peek {
+    /// Whether the list names a file; true when it could not be read, None while it is read.
+    fn files(&self) -> Option<bool> {
+        Some(match self.list.as_ref()? {
+            Ok(bytes) => (dropdata::decode(dropdata::URI_LIST, bytes).iter())
+                .any(|d| matches!(d, Dropped::File(_))),
+            Err(()) => true,
+        })
+    }
+}
+
 #[derive(Default)]
 pub struct Drops {
     over: Option<Over>,
+    peek: Option<Peek>,
     /// A drag over a dialog's text field (`dialogdrop`).
     pub field: Option<crate::dialogdrop::FieldOver>,
     receiving: Vec<Receiving>,
@@ -454,7 +485,9 @@ fn end(r: Receiving, action: Option<DndAction>) {
 impl State {
     /// Another program's drag is over Reprise's drawing at `pos`: answer the
     /// source for the target there and draw the folder icon under it selected.
-    /// Returns the answer's cursor, or None where nothing takes the drop.
+    /// Returns the answer's cursor, or None where nothing takes the drop. A URI
+    /// list of web addresses only is refused where only files go, once read
+    /// ([`State::holds_no_files`]).
     pub fn drop_over(
         &mut self,
         source: &SeatSource,
@@ -468,6 +501,7 @@ impl State {
             return None;
         };
         let meta = source.metadata().unwrap_or_default();
+        let web_links = (meta.mime_types.iter()).any(|m| WEB_LINK_TYPES.contains(&m.as_str()));
         let mime = dropdata::pick_mime(&readable(source, meta.mime_types));
         let allowed = read_as(source_actions(&meta.dnd_actions), mime, source.sandboxed());
         let mods = self.drag_mods();
@@ -485,6 +519,7 @@ impl State {
                 allowed,
             )
         });
+        let answer = answer.filter(|_| !self.holds_no_files(source, mime, web_links, &target));
         let now = heard(mime, answer);
         let before = self.dnd.drops.over.take();
         if before.as_ref().map(|o| heard(o.mime, o.answer)) != Some(now) {
@@ -499,6 +534,72 @@ impl State {
             allowed,
         });
         answer.map(|a| a.cursor())
+    }
+
+    /// Whether `source`'s URI list (`mime`) is known to name no file, over a `target` that takes no
+    /// web address. Only a drag that also offers `web_links` is read before its drop, as reading
+    /// may make the source work (extract or save a file); the list is read the first time the drag
+    /// reaches such a target and kept for the rest of the drag. Until it is in, the drag is taken.
+    fn holds_no_files(
+        &mut self,
+        source: &SeatSource,
+        mime: Option<&str>,
+        web_links: bool,
+        target: &DropTarget,
+    ) -> bool {
+        if Spot::of(target) == Spot::Place || mime != Some(dropdata::URI_LIST) || !web_links {
+            return false;
+        }
+        match &self.dnd.drops.peek {
+            Some(peek) if peek.source.same_drag(source) => peek.files() == Some(false),
+            _ => {
+                self.peek_files(source);
+                false
+            }
+        }
+    }
+
+    fn peek_files(&mut self, source: &SeatSource) {
+        let alive = std::sync::Arc::new(());
+        let wanted = std::sync::Arc::downgrade(&alive);
+        self.dnd.drops.peek = Some(Peek {
+            source: source.clone(),
+            list: None,
+            _alive: alive,
+        });
+        let (read, write) = match std::io::pipe() {
+            Ok((r, w)) => (OwnedFd::from(r), OwnedFd::from(w)),
+            Err(e) => {
+                log::warn!("drop: pipe: {e}");
+                return;
+            }
+        };
+        source.send(dropdata::URI_LIST, write);
+        let peeked = source.clone();
+        let work = move || -> crate::fsjobs::OnLoop {
+            let list = reprisefs::pipe::read_bounded(&read, MAX_BYTES, READ_TIMEOUT);
+            Box::new(move |state| state.drop_peeked(&peeked, list))
+        };
+        self.spawn_drop_job(work, Some(Box::new(move || wanted.strong_count() > 0)));
+    }
+
+    /// The read of `source`'s URI list is in: a list of web addresses only is refused over the
+    /// target the drag is on, and a list that cannot be read stays taken.
+    fn drop_peeked(&mut self, source: &SeatSource, list: std::io::Result<Vec<u8>>) {
+        let Some(peek) = (self.dnd.drops.peek.as_mut()).filter(|p| p.source.same_drag(source))
+        else {
+            return;
+        };
+        peek.list = Some(list.map_err(|e| log::warn!("drop: reading the dragged list: {e}")));
+        if peek.files() == Some(false) {
+            self.reprise_over_again();
+        }
+    }
+
+    /// Tests: what the read of the drag's URI list found ([`Peek::files`]).
+    #[cfg(test)]
+    pub(crate) fn peeked_files(&self) -> Option<bool> {
+        self.dnd.drops.peek.as_ref()?.files()
     }
 
     /// The drag left Reprise's targets: the source hears nothing takes it here, and the folder icon resets.
@@ -524,6 +625,9 @@ impl State {
     /// Reprise target, whose data is asked for from an idle. Such a drop counts as input to
     /// Reprise, as a press on the target would.
     pub fn drop_drag_ended(&mut self, source: &SeatSource, dropped: bool) {
+        let peeked = (self.dnd.drops.peek.take())
+            .filter(|p| p.source.same_drag(source))
+            .and_then(|p| p.list?.ok());
         if dropped {
             self.input_to_reprise();
         }
@@ -537,11 +641,12 @@ impl State {
         if dropped {
             let source = source.clone();
             self.handle
-                .insert_idle(move |state| state.drop_released(source, over));
+                .insert_idle(move |state| state.drop_released(source, over, peeked));
         }
     }
 
-    fn drop_released(&mut self, source: SeatSource, over: Over) {
+    /// `peeked`: the URI list read while the drag hovered, read again only without it.
+    fn drop_released(&mut self, source: SeatSource, over: Over, peeked: Option<Vec<u8>>) {
         let (Some(answer), Some(mime)) = (over.answer, over.mime) else {
             return;
         };
@@ -573,19 +678,32 @@ impl State {
             in_place: false,
             alive: std::sync::Arc::new(()),
         });
-        self.receive_drop(id, &source, mime);
+        let peeked = peeked.filter(|_| mime == dropdata::URI_LIST);
+        self.receive_drop(id, &source, mime, peeked);
     }
 
-    fn receive_drop(&mut self, id: u64, source: &SeatSource, mime: &'static str) {
-        let (read, write) = match std::io::pipe() {
-            Ok((r, w)) => (OwnedFd::from(r), OwnedFd::from(w)),
-            Err(e) => {
-                log::warn!("drop: pipe: {e}");
-                self.drop_received(id, Err(e));
-                return;
-            }
+    /// Reads the drop as `mime`, from the source unless `peeked` holds what it reads.
+    fn receive_drop(
+        &mut self,
+        id: u64,
+        source: &SeatSource,
+        mime: &'static str,
+        peeked: Option<Vec<u8>>,
+    ) {
+        let read = match peeked {
+            Some(bytes) => Reading::Peeked(bytes),
+            None => match std::io::pipe() {
+                Ok((r, w)) => {
+                    source.send(mime, OwnedFd::from(w));
+                    Reading::Pipe(OwnedFd::from(r))
+                }
+                Err(e) => {
+                    log::warn!("drop: pipe: {e}");
+                    self.drop_received(id, Err(e));
+                    return;
+                }
+            },
         };
-        source.send(mime, write);
         let found = (self.dnd.drops.receiving.iter())
             .find(|r| r.id == id)
             .map(|r| (r.target.clone(), std::sync::Arc::downgrade(&r.alive)));
@@ -613,7 +731,11 @@ impl State {
             READ_TIMEOUT
         };
         let work = move || -> crate::fsjobs::OnLoop {
-            let got = reprisefs::pipe::read_bounded(&read, MAX_BYTES, wait)
+            let bytes = match read {
+                Reading::Pipe(read) => reprisefs::pipe::read_bounded(&read, MAX_BYTES, wait),
+                Reading::Peeked(bytes) => Ok(bytes),
+            };
+            let got = bytes
                 .and_then(|bytes| items(mime, &bytes, &mark))
                 .map(|items| sort(items, &target, dir.as_deref()));
             Box::new(move |state| state.drop_received(id, got))
@@ -676,7 +798,7 @@ impl State {
                     r.mime = dropdata::URI_LIST;
                     let source = r.source.clone();
                     self.dnd.drops.receiving.push(r);
-                    self.receive_drop(id, &source, dropdata::URI_LIST);
+                    self.receive_drop(id, &source, dropdata::URI_LIST, None);
                     return;
                 }
                 sort(Vec::new(), &DropTarget::Trash, None)
@@ -1270,6 +1392,7 @@ mod tests {
                         answer: copy,
                         ..over
                     },
+                    None,
                 );
                 let end = std::time::Instant::now() + Duration::from_secs(3);
                 while c.side.source_ends.is_empty() {
@@ -1353,7 +1476,7 @@ mod tests {
             h.roundtrip(&mut c);
             let over = h.state.dnd.drops.over.take().expect("over the desktop");
             assert_eq!(over.answer.map(|a| a.plan), Some(Plan::Link), "{link}");
-            h.state.drop_released(source, over);
+            h.state.drop_released(source, over, None);
             let end = std::time::Instant::now() + Duration::from_secs(3);
             while c.side.source_ends.is_empty() {
                 assert!(std::time::Instant::now() < end, "the drop never ended");
@@ -1455,6 +1578,7 @@ mod tests {
                     answer: plain,
                     ..over
                 },
+                None,
             );
             h.until("the drop ends", |_| !list.heard.lock().unwrap().is_empty());
             if sandboxed {
@@ -1626,7 +1750,7 @@ mod tests {
             }),
             allowed: W_MOVE,
         };
-        h.state.drop_released(source, over);
+        h.state.drop_released(source, over, None);
         let titles = |h: &crate::harness::Harness| -> Vec<String> {
             (h.state.dialogs.views.iter())
                 .map(|v| v.dialog.title.clone())
@@ -1709,7 +1833,7 @@ mod tests {
             }),
             allowed: W_MOVE,
         };
-        h.state.drop_released(source, over);
+        h.state.drop_released(source, over, None);
         assert_eq!(h.state.fsjobs.drops_waiting(), 1, "the staged read waits");
 
         let mut c = drop_text_on_the_run_box(&mut h, b"notepad");
@@ -1749,7 +1873,7 @@ mod tests {
             }),
             allowed: W_MOVE,
         };
-        h.state.drop_released(source, over);
+        h.state.drop_released(source, over, None);
         assert_eq!(h.state.fsjobs.drops_waiting(), 1, "the staged read waits");
         let id = h.state.dnd.drops.receiving[0].id;
         h.state.drop_gave_up(id);

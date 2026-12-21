@@ -3754,6 +3754,76 @@ fn files_dropped_on_a_zip_icon_go_into_it_in_explorer_and_a_read_only_zip_takes_
     );
 }
 
+#[test]
+fn a_launcher_unlights_under_a_drag_of_web_addresses_once_its_list_is_read() {
+    use reprisefs::dropdata::{MOZ_URL, URI_LIST};
+    crate::spawn::record();
+    let mut h = crate::harness::Harness::new();
+    h.output("TEST-1", 1024, 768);
+    crate::fsjobs::setup(&mut h.state);
+    create(&mut h.state, "/d".into(), Default::default(), None);
+    let text = "[Desktop Entry]\nType=Application\nName=editor\nExec=editor %f\n";
+    let app = apps::parse_desktop(text, &"editor.desktop".parse().unwrap()).unwrap();
+    h.state.desktop.as_mut().unwrap().entries = vec![DesktopEntry {
+        target: Target::Launch(app.into()),
+        shortcut: true,
+        ..file("editor.desktop")
+    }];
+    h.state.relayout_desktop();
+    let cell = h.state.desktop.as_ref().unwrap().cells[0];
+    let at = (
+        f64::from(cell.x + cell.width / 2),
+        f64::from(cell.y + cell.height / 2),
+    );
+    let lit = |h: &crate::harness::Harness| h.state.desktop.as_ref().unwrap().drop_hilite;
+    let mut c = h.connect();
+    let from = h.map_toplevel(&mut c, "test.links", 300, 200);
+    h.state.move_to(from.id, 500, 300);
+    let cases: [(&[&str], &str, Option<bool>); 3] = [
+        (&[URI_LIST, MOZ_URL], "https://a.test/", Some(false)),
+        (&[URI_LIST, MOZ_URL], "file:///d/a.txt", Some(true)),
+        (&[URI_LIST], "https://a.test/", None),
+    ];
+    for (mimes, list, files) in cases {
+        h.pointer_to(600.0, 400.0);
+        h.button(crate::input::BTN_LEFT, true);
+        h.roundtrip(&mut c);
+        c.start_drag_of(from.shell, mimes, format!("{list}\r\n").as_bytes());
+        h.roundtrip(&mut c);
+        assert!(h.state.drag_running(), "{list}: the drag started");
+        c.side.source_sends.clear();
+        h.pointer_to(at.0, at.1);
+        h.roundtrip(&mut c);
+        if files.is_some() {
+            h.until("the list is read", |s| s.peeked_files().is_some());
+            h.roundtrip(&mut c);
+        }
+        assert_eq!(h.state.peeked_files(), files, "{mimes:?} {list}");
+        let takes = files != Some(false);
+        assert_eq!(lit(&h), takes.then_some(0), "{mimes:?} {list}");
+        assert_eq!(
+            c.side.source_targets.last().cloned().flatten().is_some(),
+            takes,
+            "{mimes:?} {list}: what the source heard"
+        );
+        h.button(crate::input::BTN_LEFT, false);
+        h.roundtrip(&mut c);
+        h.until("the drag ends", |s| !s.drag_running());
+        if files == Some(true) {
+            let end = std::time::Instant::now() + std::time::Duration::from_secs(5);
+            while c.side.source_ends.is_empty() {
+                assert!(std::time::Instant::now() < end, "the drop never ended");
+                h.roundtrip(&mut c);
+                h.run_for(5);
+            }
+            assert_eq!(c.side.source_ends, [true], "the launcher took the drop");
+            assert_eq!(c.side.source_sends, [URI_LIST], "the list is read once");
+        }
+        c.side.source_targets.clear();
+        c.side.source_ends.clear();
+    }
+}
+
 /// Files dropped on a launcher icon whose command takes files open in its program; a launcher
 /// that takes none, or is not allowed to launch yet, refuses the drop.
 #[test]
