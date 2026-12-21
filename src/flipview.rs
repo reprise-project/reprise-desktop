@@ -167,12 +167,12 @@ impl CustomNode<GlesRenderer> for CardsNode {
 
     fn elements(
         &self,
-        _renderer: &mut GlesRenderer,
+        renderer: &mut GlesRenderer,
         location: Point<f64, Physical>,
         scale: Scale<f64>,
         alpha: f32,
     ) -> Vec<CustomElement<GlesRenderer>> {
-        let Some(fx) = self.ctx.flip_fx() else {
+        let Some(fx) = self.ctx.flip_fx(renderer) else {
             return Vec::new();
         };
         let view = Homography::affine(scale.x, scale.y, location.x, location.y);

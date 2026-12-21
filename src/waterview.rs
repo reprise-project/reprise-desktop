@@ -33,6 +33,7 @@ use crate::compositor::State;
 use crate::dragview::DragSource;
 use crate::input::{Hit, Interaction};
 use crate::raster::{Canvas, Rect};
+use crate::shaders::OnNeed;
 use crate::theme::Color;
 
 /// How far the normals pass amplifies the field's slopes before they are cut to 8 bits.
@@ -50,11 +51,11 @@ type Key = (String, Pane);
 /// Every pane's field and picture, and the renderer's programs.
 #[derive(Default)]
 pub struct WaterCtx {
-    /// None before the backend starts or when the programs did not compile: every pane then fails
-    /// and the plain wallpaper shows.
-    fx: RefCell<Option<WaterFx>>,
+    /// Compiled on first use; the getters return None when the programs did not compile: every
+    /// pane then fails and the plain wallpaper shows.
+    fx: OnNeed<WaterFx>,
     /// As `fx`, for the fluid styles' panes.
-    fluid_fx: RefCell<Option<FluidFx>>,
+    fluid: OnNeed<FluidFx>,
     panes: RefCell<HashMap<Key, PaneState>>,
     style: Cell<Water>,
     /// The output whose desktop pane each held source stirs.
@@ -386,21 +387,26 @@ impl WaterCtx {
         Rc::new(WaterCtx::default())
     }
 
-    /// Compile the programs on `renderer`, the one every output draws with.
-    pub fn set_renderer(&self, renderer: &mut GlesRenderer) {
-        let fx = WaterFx::new(renderer)
-            .map_err(|e| log::warn!("water: no ripples, the shaders did not compile: {e}"))
-            .ok();
-        *self.fx.borrow_mut() = fx;
-        let fluid = FluidFx::new(renderer)
-            .map_err(|e| match e {
+    pub fn ripples_fx(&self, renderer: &mut GlesRenderer) -> Option<WaterFx> {
+        self.fx.get(renderer, "water ripples", WaterFx::new, |e| {
+            log::warn!("water: no ripples, the shaders did not compile: {e}")
+        })
+    }
+
+    /// Whether the ripples' and the fluid's shaders are compiled.
+    #[cfg(test)]
+    pub fn compiled(&self) -> [bool; 2] {
+        [self.fx.made().is_some(), self.fluid.made().is_some()]
+    }
+
+    pub fn fluid_fx(&self, renderer: &mut GlesRenderer) -> Option<FluidFx> {
+        self.fluid
+            .get(renderer, "water fluid", FluidFx::new, |e| match e {
                 GlesError::GLExtensionNotSupported(needs) => {
                     log::warn!("water: no fluid, the GPU lacks {}", needs.join(", "))
                 }
                 e => log::warn!("water: no fluid, its GL setup failed: {e}"),
             })
-            .ok();
-        *self.fluid_fx.borrow_mut() = fluid;
     }
 
     /// Store `style` and keep a desktop pane per desktop key, dropping the rest (all of them on a
@@ -516,7 +522,7 @@ impl WaterCtx {
     }
 
     fn takes_stir(&self, output_name: &str) -> bool {
-        self.fluid_fx.borrow().is_some()
+        self.fluid.made().is_some()
             && self
                 .panes
                 .borrow()
@@ -649,8 +655,6 @@ impl WaterCtx {
         let hz = self.rate.get().hz(refresh);
         let now = Instant::now();
         let scale = output.current_scale().fractional_scale();
-        let fx = self.fx.borrow();
-        let fluid_fx = self.fluid_fx.borrow();
         let mut fell = false;
         let mut moved = false;
         for ((n, pane), p) in self.panes.borrow_mut().iter_mut() {
@@ -661,12 +665,12 @@ impl WaterCtx {
             p.size = size;
             p.hz = hz;
             let done = match (&p.sim, style.fluid(), self.preset_for(*pane)) {
-                (Sim::Fluid { .. }, Some(profile), _) => fluid_fx
-                    .as_ref()
-                    .map(|fx| p.advance_fluid(renderer, fx, profile, (hz, refresh), scale, now)),
-                (Sim::Ripples(_), _, Some(preset)) => fx.as_ref().map(|fx| {
+                (Sim::Fluid { .. }, Some(profile), _) => self
+                    .fluid_fx(renderer)
+                    .map(|fx| p.advance_fluid(renderer, &fx, profile, (hz, refresh), scale, now)),
+                (Sim::Ripples(_), _, Some(preset)) => self.ripples_fx(renderer).map(|fx| {
                     let rains = *pane == Pane::Desktop && preset.rain.is_some();
-                    p.advance(renderer, fx, &preset, hz, rains, now)
+                    p.advance(renderer, &fx, &preset, hz, rains, now)
                 }),
                 _ => None,
             };
@@ -732,7 +736,7 @@ impl CustomNode<GlesRenderer> for WaterNode {
 
     fn elements(
         &self,
-        _renderer: &mut GlesRenderer,
+        renderer: &mut GlesRenderer,
         location: Point<f64, Physical>,
         scale: Scale<f64>,
         alpha: f32,
@@ -748,16 +752,17 @@ impl CustomNode<GlesRenderer> for WaterNode {
         let pool = match &p.sim {
             Sim::Ripples(pool) => pool,
             Sim::Fluid { pool, flavour, .. } => {
-                let fx = self.ctx.fluid_fx.borrow();
-                let (Some(fx), Some(profile), Some(t)) =
-                    (fx.as_ref(), self.ctx.style.get().fluid(), &p.texture)
-                else {
+                let (Some(fx), Some(profile), Some(t)) = (
+                    self.ctx.fluid_fx(renderer),
+                    self.ctx.style.get().fluid(),
+                    &p.texture,
+                ) else {
                     return Vec::new();
                 };
                 let look = profile.look();
                 return pool
                     .element(
-                        fx,
+                        &fx,
                         &p.id,
                         t,
                         p.wall_commit,
@@ -771,13 +776,15 @@ impl CustomNode<GlesRenderer> for WaterNode {
                     .collect();
             }
         };
-        let fx = self.ctx.fx.borrow();
-        let (Some(fx), Some(preset)) = (fx.as_ref(), self.ctx.preset_for(self.key.1)) else {
+        let (Some(fx), Some(preset)) = (
+            self.ctx.ripples_fx(renderer),
+            self.ctx.preset_for(self.key.1),
+        ) else {
             return Vec::new();
         };
         let element = |id: &Id, t: &GlesTexture, a: f32| {
             pool.element(
-                fx,
+                &fx,
                 id,
                 t,
                 p.wall_commit,
@@ -1548,7 +1555,6 @@ mod tests {
             return;
         };
         let ctx = ctx_with(&["DP-1"]);
-        ctx.set_renderer(&mut renderer);
         let output = Output::new(
             "DP-1".into(),
             smithay::output::PhysicalProperties {
