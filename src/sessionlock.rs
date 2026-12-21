@@ -38,7 +38,7 @@ use smithay::{
             protocol::{wl_output::WlOutput, wl_surface::WlSurface},
         },
     },
-    utils::{Logical, Point, SERIAL_COUNTER},
+    utils::{Logical, Point},
     wayland::{
         compositor::add_destruction_hook,
         session_lock::{LockSurface, SessionLockHandler, SessionLockManagerState, SessionLocker},
@@ -549,13 +549,9 @@ fn screen_back(state: &mut State, why: &str) {
     }
     state.enter_keyboard(None);
     // A button still down is let go here, while no window can hear it: its own release may come
-    // after an unlock, over a window that never saw the press.
+    // after an unlock, over a window that never saw the press. That ends its click grab, which
+    // puts the pointer back on the surface the locker left behind, so the focus is cleared after.
     state.release_all_buttons(InputTime::now());
-    // A held button's click grab would keep the pointer on the surface the locker left behind.
-    // Ending it puts the pointer back on that surface, so the focus is cleared after.
-    if let Some(p) = state.seat.get_pointer() {
-        p.unset_grab(state, SERIAL_COUNTER.next_serial(), InputTime::now());
-    }
     let p = state.pointer_location();
     state.pointer_motion(None, p, InputTime::now());
     state.set_cursor("default");
