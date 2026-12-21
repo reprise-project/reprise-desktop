@@ -1,6 +1,8 @@
 //! Show in Groups: a folder's items under headings by the sort column. Name groups by first
 //! letter in ranges, Type by type, Size in bands with the folders apart, the dates by age from
-//! today. Groups come in the sort's direction, and within each the items keep the sort's order.
+//! today, Artist and Album by the tag and Length in spans, the folders apart and the songs not
+//! read yet after the rest. Groups come in the sort's direction, and within each the items keep
+//! the sort's order.
 
 use crate::mediaprobe::MediaProbes;
 use crate::place::{folder_of, row_rank, sized, sort_order};
@@ -8,9 +10,10 @@ use crate::space::Spaces;
 use reprisefs::listing::Item;
 use reprisefs::locale;
 use reprisekit::controls::shellview::Field;
-use reprisekit::names::{fold_char, whole_letters};
+use reprisekit::names::{NaturalKey, fold_char, folded_key, whole_letters};
 use reprisekit::tr;
 use std::path::PathBuf;
+use std::time::Duration;
 
 /// A group's heading, ordered as an ascending sort lists the groups.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -24,7 +27,45 @@ pub enum Heading {
     Size(Band),
     Age(Age),
     Folder(PathBuf),
+    /// A song column's: folders first, then by the tag or the length's span. `late` is
+    /// [`sort_order`]'s `unread == asc`, so the songs not read yet follow the rest either way.
+    Song {
+        file: bool,
+        late: bool,
+        by: SongGroup,
+    },
 }
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum SongGroup {
+    /// The tag folded as names compare, so "ABBA" and "Abba" share a group; blank for a file
+    /// without one.
+    Tag(NaturalKey),
+    Length(Span),
+    Unread,
+}
+
+/// A length's span, shortest first; Unknown for a file with none (not a sound or video file, or
+/// read without one).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Span {
+    Unknown,
+    UnderAMinute,
+    UnderFive,
+    UnderTen,
+    UnderHalfHour,
+    UnderAnHour,
+    Longer,
+}
+
+/// The upper bound, exclusive, of each span from Under a minute to Under an hour in seconds.
+const SPANS: [(u64, Span); 5] = [
+    (60, Span::UnderAMinute),
+    (5 * 60, Span::UnderFive),
+    (10 * 60, Span::UnderTen),
+    (30 * 60, Span::UnderHalfHour),
+    (60 * 60, Span::UnderAnHour),
+];
 
 /// A name's first letter, folded ("É" as "e").
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -106,8 +147,16 @@ impl Ages {
     }
 }
 
-/// `it`'s heading in a view sorted by `field`; None for a column that doesn't group.
-pub fn heading(it: &Item, field: Field, ages: &Ages) -> Option<Heading> {
+/// `it`'s heading in a view sorted by `field`, a song column's from what `media` has read in the
+/// direction `asc`; None for a column that doesn't group.
+pub(crate) fn heading(
+    it: &Item,
+    field: Field,
+    asc: bool,
+    ages: &Ages,
+    media: &MediaProbes,
+) -> Option<Heading> {
+    let song = media.of(it);
     Some(match field {
         Field::Name => Heading::Letters(letters(it.label())),
         Field::Kind => Heading::Kind {
@@ -119,8 +168,38 @@ pub fn heading(it: &Item, field: Field, ages: &Ages) -> Option<Heading> {
         Field::Modified => Heading::Age(ages.of(it.modified)),
         Field::Deleted => Heading::Age(ages.of(it.trashed.as_ref().and_then(|t| t.deleted))),
         Field::Folder => Heading::Folder(folder_of(it).map(PathBuf::from).unwrap_or_default()),
-        Field::Total | Field::Free | Field::Artist | Field::Album | Field::Length => return None,
+        Field::Artist | Field::Album | Field::Length => {
+            let unread = media.unread(it);
+            Heading::Song {
+                file: !it.is_folder(),
+                late: unread == asc,
+                by: match field {
+                    _ if unread => SongGroup::Unread,
+                    Field::Length => SongGroup::Length(span(song.and_then(|m| m.length))),
+                    _ => SongGroup::Tag(folded_key(song_tag(field, song).unwrap_or(""))),
+                },
+            }
+        }
+        Field::Total | Field::Free => return None,
     })
+}
+
+/// A song's artist or album as `field` asks.
+fn song_tag(field: Field, media: Option<&reprisefs::media::Media>) -> Option<&str> {
+    let m = media?;
+    match field {
+        Field::Artist => m.artist.as_deref(),
+        _ => m.album.as_deref(),
+    }
+}
+
+fn span(length: Option<Duration>) -> Span {
+    let Some(secs) = length.map(|l| l.as_secs()) else {
+        return Span::Unknown;
+    };
+    (SPANS.iter())
+        .find(|(below, _)| secs < *below)
+        .map_or(Span::Longer, |(_, s)| *s)
 }
 
 fn letters(name: &str) -> Letters {
@@ -140,8 +219,9 @@ fn band(bytes: u64) -> Band {
         .map_or(Band::Huge, |(_, b)| *b)
 }
 
-/// The header a group with `heading` shows, `first` being its first item.
-fn title(heading: &Heading, first: &Item) -> String {
+/// The header a group with `heading` shows, `first` being its first item, a song group's tag as
+/// `media` read it on `first` in a view sorted by `field`.
+fn title(heading: &Heading, first: &Item, field: Field, media: &MediaProbes) -> String {
     match heading {
         Heading::Letters(l) => tr!(
             "group-letters",
@@ -179,6 +259,39 @@ fn title(heading: &Heading, first: &Item) -> String {
             }
         ),
         Heading::Folder(dir) => dir.display().to_string(),
+        Heading::Song { file: false, .. } => tr!("group-song-folders"),
+        Heading::Song {
+            by: SongGroup::Unread,
+            ..
+        } => tr!("group-song-unread"),
+        Heading::Song {
+            by: SongGroup::Length(span),
+            ..
+        } => tr!(
+            "group-length",
+            span = match span {
+                Span::Unknown => "unknown",
+                Span::UnderAMinute => "minute",
+                Span::UnderFive => "five",
+                Span::UnderTen => "ten",
+                Span::UnderHalfHour => "half-hour",
+                Span::UnderAnHour => "hour",
+                Span::Longer => "longer",
+            }
+        ),
+        Heading::Song {
+            by: SongGroup::Tag(_),
+            ..
+        } => match song_tag(field, media.of(first)).filter(|t| !t.is_empty()) {
+            Some(tag) => tag.to_string(),
+            None => tr!(
+                "group-song-none",
+                field = match field {
+                    Field::Artist => "artist",
+                    _ => "album",
+                }
+            ),
+        },
     }
 }
 
@@ -198,7 +311,7 @@ pub(crate) fn grouped(
     ages: &Ages,
 ) -> Option<Grouped> {
     let heads: Vec<Heading> = (items.iter())
-        .map(|it| heading(it, field, ages))
+        .map(|it| heading(it, field, asc, ages, media))
         .collect::<Option<_>>()?;
     let mut order = sort_order(items, field, asc, spaces, media);
     let lead = order.partition_point(|&i| row_rank(&items[i]) != usize::MAX);
@@ -208,7 +321,7 @@ pub(crate) fn grouped(
     });
     let groups = (lead..order.len())
         .filter(|&k| k == lead || heads[order[k]] != heads[order[k - 1]])
-        .map(|k| (title(&heads[order[k]], &items[order[k]]), k))
+        .map(|k| (title(&heads[order[k]], &items[order[k]], field, media), k))
         .collect();
     Some((order, groups))
 }
@@ -410,6 +523,103 @@ mod tests {
         .unwrap();
         assert_eq!(order, [1, 2, 0]);
         assert_eq!(titles(&groups), ["Today", "Yesterday", "Earlier this year"]);
+    }
+
+    /// `names` as sound files, with `tags` read for those it names.
+    fn songs(names: &[&str], tags: &[(&str, reprisefs::media::Media)]) -> (Vec<Item>, MediaProbes) {
+        let mut items: Vec<Item> = (names.iter())
+            .map(|n| item(n, false, 1, None, "MP3 audio"))
+            .collect();
+        items.push(item("Live", true, 0, None, "File Folder"));
+        let mut media = MediaProbes::default();
+        for it in &mut items {
+            it.mime = (!it.is_dir).then(|| "audio/mpeg".into());
+            if let Some((_, m)) = tags.iter().find(|(n, _)| *n == it.name) {
+                media.put(it, m.clone());
+            }
+        }
+        (items, media)
+    }
+
+    fn by_artist(artist: &str) -> reprisefs::media::Media {
+        reprisefs::media::Media {
+            artist: Some(artist.into()),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn an_artist_sort_heads_each_artist_whatever_its_case_and_the_unread_songs_last() {
+        let (items, media) = songs(
+            &["a.mp3", "b.mp3", "c.mp3", "d.mp3", "e.mp3"],
+            &[
+                ("a.mp3", by_artist("Band 10")),
+                ("b.mp3", by_artist("Band 2")),
+                ("c.mp3", by_artist("band 02")),
+                ("d.mp3", reprisefs::media::Media::default()),
+            ],
+        );
+        let ages = Ages::at(thursday(), 1);
+        let by_artist = |asc| {
+            let spaces = Spaces::default();
+            grouped(&items, Field::Artist, asc, &spaces, &media, &ages).unwrap()
+        };
+        let (order, groups) = by_artist(true);
+        let names: Vec<&str> = order.iter().map(|&i| items[i].name.as_str()).collect();
+        assert_eq!(names, ["Live", "d.mp3", "b.mp3", "c.mp3", "a.mp3", "e.mp3"]);
+        assert_eq!(
+            titles(&groups),
+            ["Folders", "No artist", "Band 2", "Band 10", "Not read yet"]
+        );
+        let (_, groups) = by_artist(false);
+        assert_eq!(
+            titles(&groups),
+            ["Band 10", "band 02", "No artist", "Not read yet", "Folders"]
+        );
+    }
+
+    #[test]
+    fn a_length_sort_heads_spans_at_1_5_10_30_and_60_minutes_then_the_unread_songs() {
+        let long = |secs| reprisefs::media::Media {
+            length: Some(Duration::from_secs(secs)),
+            ..Default::default()
+        };
+        let lengths = [59, 60, 299, 300, 600, 1800, 3599, 3600];
+        let names: Vec<String> = (0..lengths.len()).map(|i| format!("{i}.mp3")).collect();
+        let mut tags: Vec<(&str, reprisefs::media::Media)> = (names.iter().zip(lengths))
+            .map(|(n, secs)| (n.as_str(), long(secs)))
+            .collect();
+        tags.push(("none.mp3", reprisefs::media::Media::default()));
+        let mut all: Vec<&str> = names.iter().map(String::as_str).collect();
+        all.extend(["none.mp3", "unread.mp3"]);
+        let (items, media) = songs(&all, &tags);
+        let ages = Ages::at(thursday(), 1);
+        let (_, groups) = grouped(
+            &items,
+            Field::Length,
+            false,
+            &Spaces::default(),
+            &media,
+            &ages,
+        )
+        .unwrap();
+        assert_eq!(
+            groups
+                .iter()
+                .map(|(t, k)| (t.as_str(), *k))
+                .collect::<Vec<_>>(),
+            [
+                ("Over an hour", 0),
+                ("30 to 60 minutes", 1),
+                ("10 to 30 minutes", 3),
+                ("5 to 10 minutes", 4),
+                ("1 to 5 minutes", 5),
+                ("Under 1 minute", 7),
+                ("Unknown length", 8),
+                ("Not read yet", 9),
+                ("Folders", 10),
+            ]
+        );
     }
 
     #[test]

@@ -32,6 +32,9 @@ menu-sort-columns-name = &Name
 menu-sort-columns-size = Si&ze
 menu-sort-columns-type = T&ype
 menu-sort-columns-modified = &Modified
+menu-sort-columns-artist = A&rtist
+menu-sort-columns-album = Al&bum
+menu-sort-columns-length = Lengt&h
 menu-bin-sort-columns-name = &Name
 menu-bin-sort-columns-original-location = &Original Location
 menu-bin-sort-columns-date-deleted = &Date Deleted
@@ -81,6 +84,24 @@ group-age = { $age ->
     [last-month] Last month
     [this-year] Earlier this year
    *[long-ago] A long time ago
+}
+# A view sorted by Artist or Album heads the songs by the tag. $field is artist or album: the header of the files without one.
+group-song-none = { $field ->
+    [artist] No artist
+   *[album] No album
+}
+group-song-folders = Folders
+# A view sorted by Artist, Album or Length heads the songs whose tags are still being read.
+group-song-unread = Not read yet
+# A view sorted by Length; $span is unknown (not a sound or video file, or read without a length), minute (under 1 minute), five (under 5 minutes), ten, half-hour, hour or longer.
+group-length = { $span ->
+    [minute] Under 1 minute
+    [five] 1 to 5 minutes
+    [ten] 5 to 10 minutes
+    [half-hour] 10 to 30 minutes
+    [hour] 30 to 60 minutes
+    [longer] Over an hour
+   *[unknown] Unknown length
 }
 menu-go-to-back = &Back
 menu-go-to-forward = &Forward

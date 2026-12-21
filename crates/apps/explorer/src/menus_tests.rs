@@ -1799,22 +1799,65 @@ fn a_text_files_menu_has_edit_under_print_and_copy_as_path_under_copy() {
 
 #[test]
 fn arrange_icons_by_gives_each_row_its_own_access_key() {
-    let arrange = arrange_menu(&MenuState::default());
-    let mut keys: Vec<char> = (arrange.items().iter())
-        .filter_map(|i| match i {
-            MenuItem::Entry {
-                label,
-                mnemonic: Some(at),
-                ..
-            } => label.chars().nth(*at)?.to_lowercase().next(),
-            _ => None,
+    for (songs, rows) in [(false, 7), (true, 10)] {
+        let arrange = arrange_menu(&MenuState {
+            songs,
+            ..MenuState::default()
+        });
+        let mut keys: Vec<char> = (arrange.items().iter())
+            .filter_map(|i| match i {
+                MenuItem::Entry {
+                    label,
+                    mnemonic: Some(at),
+                    ..
+                } => label.chars().nth(*at)?.to_lowercase().next(),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(keys.len(), rows);
+        keys.sort_unstable();
+        keys.dedup();
+        assert_eq!(keys.len(), rows, "songs {songs}");
+    }
+}
+
+#[test]
+fn a_music_folders_arrange_icons_by_sorts_artist_album_and_length_after_modified() {
+    let s = MenuState {
+        songs: true,
+        sort: (2, true),
+        sort_cols: vec![
+            Some(0),
+            Some(4),
+            Some(5),
+            Some(6),
+            Some(1),
+            Some(2),
+            Some(3),
+        ],
+        ..MenuState::default()
+    };
+    let arrange = arrange_menu(&s);
+    let rows: Vec<(String, Command)> = (4..7)
+        .map(|i| {
+            (
+                label(arrange.items(), i).replace('&', ""),
+                arrange.command(&[i]),
+            )
         })
         .collect();
-    let rows = keys.len();
-    assert_eq!(rows, 7);
-    keys.sort_unstable();
-    keys.dedup();
-    assert_eq!(keys.len(), rows);
+    assert_eq!(
+        rows,
+        [
+            ("Artist".to_string(), Command::Sort(1)),
+            ("Album".to_string(), Command::Sort(2)),
+            ("Length".to_string(), Command::Sort(3)),
+        ]
+    );
+    let MenuItem::Entry { checked, .. } = &arrange.items()[5] else {
+        panic!("Album's row")
+    };
+    assert!(checked, "sorted by Album, its row carries the bullet");
 }
 
 /// Every row of `m` and its submenus that shows a shortcut, as (label, shortcut).

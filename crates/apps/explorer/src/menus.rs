@@ -31,6 +31,8 @@ pub struct MenuState {
     /// The column each of Arrange Icons By's rows sorts, None for a hidden one, which greys; a
     /// row past its end sorts the column at its own index.
     pub sort_cols: Vec<Option<usize>>,
+    /// A Music folder: Arrange Icons By offers Artist, Album and Length after Modified.
+    pub songs: bool,
     /// Arrange Icons By's Show in Groups: whether the view shows groups, and whether the row
     /// turns them on and off (greyed where the place brings its own groups).
     pub groups: (bool, bool),
@@ -145,6 +147,7 @@ impl Default for MenuState {
             mode: Mode::Tiles,
             sort: (0, true),
             sort_cols: Vec::new(),
+            songs: false,
             groups: (false, true),
             selection: 0,
             shell_rows: 0,
@@ -294,6 +297,14 @@ fn sort_columns() -> Vec<String> {
         tr!("menu-sort-columns-size"),
         tr!("menu-sort-columns-type"),
         tr!("menu-sort-columns-modified"),
+    ]
+}
+
+fn song_sort_columns() -> [String; 3] {
+    [
+        tr!("menu-sort-columns-artist"),
+        tr!("menu-sort-columns-album"),
+        tr!("menu-sort-columns-length"),
     ]
 }
 
@@ -449,6 +460,8 @@ fn arrange_menu(state: &MenuState) -> Menu {
     let mut m = Menu::default();
     let labels = if state.bin.is_some() {
         bin_sort_columns()
+    } else if state.songs {
+        [sort_columns(), song_sort_columns().into()].concat()
     } else {
         sort_columns()
     };

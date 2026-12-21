@@ -1,8 +1,8 @@
 //! A sound or video file's length and a song's tags, for the details panes and a Music folder's
 //! Artist, Album and Length columns. `ffprobe` reads one file at a time: the selection's once it
 //! has rested on it for [`SETTLE`] and a pane shows the answer, then, while Details shows a song
-//! column, each file of the listing in turn. Answers outlive the listing, so going back to a
-//! folder reads none of its songs again; F5 reads the shown files anew.
+//! column or the view sorts by one, each file of the listing in turn. Answers outlive the listing,
+//! so going back to a folder reads none of its songs again; F5 reads the shown files anew.
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
@@ -63,11 +63,11 @@ pub(crate) struct MediaProbes {
     /// How many reads of a file found the slots busy or ran out of time in this listing: one is
     /// asked once more, two stop asking until the next listing.
     later: HashMap<PathBuf, u8>,
-    /// The files a shown song column still lacks, read after `wanted` in the listing's order.
+    /// The files the song columns still lack, read after `wanted` in the listing's order.
     queue: VecDeque<Want>,
     /// Bumped by each listing.
     listing: u64,
-    /// The listing `queue` was built for, and whether a song column showed.
+    /// The listing `queue` was built for, and whether the songs' tags were wanted.
     queued_for: Option<(u64, bool)>,
     /// A song answer landed since the listing was last sorted by a song column.
     unsorted: bool,
@@ -185,29 +185,34 @@ impl Explorer {
         self.read_song_cells(ctx);
     }
 
-    /// Reads, one file at a time, the files a shown song column lacks; a column hidden or a
-    /// view other than Details stops it.
+    /// Reads, one file at a time, the files a song column lacks while [`Self::songs_wanted`];
+    /// the column hidden, or the view leaving Details and the song sort, stops it.
     pub(crate) fn read_song_cells(&mut self, ctx: &Ctx) {
         self.queue_song_cells();
         self.next_column_probe(ctx);
     }
 
-    fn song_columns_shown(&self) -> bool {
-        self.sv.mode == Mode::Details && self.sv.fields.iter().any(|f| SONG_FIELDS.contains(f))
+    /// Whether the songs' tags are wanted: a song column shows in Details, or the view sorts by
+    /// one in any mode.
+    fn songs_wanted(&self) -> bool {
+        let sorted = (self.sv.sort).and_then(|(col, _)| self.sv.fields.get(col));
+        sorted.is_some_and(|f| SONG_FIELDS.contains(f))
+            || (self.sv.mode == Mode::Details
+                && self.sv.fields.iter().any(|f| SONG_FIELDS.contains(f)))
     }
 
-    /// Queues every sound and video file not read yet while a song column shows; empties the
-    /// queue otherwise. The queue stays while the listing and whether a column shows do.
+    /// Queues every sound and video file not read yet while [`Self::songs_wanted`]; empties the
+    /// queue otherwise. The queue stays while the listing and that answer do.
     fn queue_song_cells(&mut self) {
-        let shown = self.song_columns_shown();
-        let key = Some((self.media.listing, shown));
+        let wanted = self.songs_wanted();
+        let key = Some((self.media.listing, wanted));
         if self.media.queued_for == key {
             return;
         }
         self.media.queued_for = key;
         self.media.sorted_at = Instant::now();
         let queue = (self.items.iter())
-            .filter(|_| shown)
+            .filter(|_| wanted)
             .filter_map(want_of)
             .filter(|w| self.media.lacks(w))
             .collect();
@@ -764,6 +769,34 @@ mod tests {
         ex.run(Command::Sort(album), &mut ctx);
         let names: Vec<&str> = cells(&ex).iter().map(|c| c.0).collect();
         assert_eq!(names, ["a.mp3", "b.mp3", "c.mp3"], "by track");
+    }
+
+    #[test]
+    fn a_music_folder_groups_by_album_and_arrange_icons_by_offers_its_song_columns() {
+        let (_dir, mut ex, mut ctx, _probed) = music_folder(&["a.mp3", "b.mp3", "c.mp3"]);
+        ex.run(Command::Mode(Mode::Details), &mut ctx);
+        ex.finish_puts(&mut ctx);
+        ex.run(Command::ShowInGroups, &mut ctx);
+        let album = (ex.sv.fields.iter().position(|&f| f == Field::Album)).expect("shown");
+        ex.run(Command::Sort(album), &mut ctx);
+        let titles: Vec<&str> = ex.sv.groups.iter().map(|g| g.title.as_str()).collect();
+        assert_eq!(titles, ["No album", "First Light"]);
+        let state = ex.menu_state();
+        assert!(state.songs);
+        assert_eq!(state.sort_cols[4..], [Some(1), Some(2), Some(3)]);
+    }
+
+    #[test]
+    fn icons_grouped_by_artist_read_the_songs_and_head_them_by_artist() {
+        let (_dir, mut ex, mut ctx, probed) = music_folder(&["a.mp3", "b.mp3", "c.mp3"]);
+        ex.run(Command::Mode(Mode::Icons), &mut ctx);
+        ex.run(Command::ShowInGroups, &mut ctx);
+        let artist = (ex.sv.fields.iter().position(|&f| f == Field::Artist)).expect("shown");
+        ex.run(Command::Sort(artist), &mut ctx);
+        ex.finish_puts(&mut ctx);
+        assert_eq!(probed.lock().unwrap().len(), 3);
+        let titles: Vec<&str> = ex.sv.groups.iter().map(|g| g.title.as_str()).collect();
+        assert_eq!(titles, ["No artist", "The Band"]);
     }
 
     #[test]
