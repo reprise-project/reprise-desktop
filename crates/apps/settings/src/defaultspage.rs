@@ -460,6 +460,44 @@ impl Defaults {
             .any(|m| list.is_some_and(|l| !l.ids("Default Applications", m).is_empty()))
     }
 
+    /// The role combos a type of which the user's list, edits included, sets to a program other
+    /// than the one the other lists give: those the page's Restore Defaults puts back.
+    pub fn kinds_off_default(&self) -> Vec<&'static Kind> {
+        let Some(user) = self.parsed.get(self.user) else {
+            return Vec::new();
+        };
+        let mut others = self.parsed.clone();
+        others[self.user] = props::MimeList::default();
+        let off = |m: &str| {
+            !user.ids("Default Applications", m).is_empty()
+                && self.current(m) != props::default_in_lists(&others, &self.tree, m, &self.apps)
+        };
+        KINDS
+            .iter()
+            .filter(|k| k.types.iter().any(|m| off(m)))
+            .collect()
+    }
+
+    /// Drops the user's choice for each type of `kinds` that the user's list, as loaded or with
+    /// the edits, sets; the edits made, which wait for a write of their own.
+    pub fn restore_kinds(&mut self, kinds: &[&Kind]) -> Vec<(String, Option<String>)> {
+        let loaded = props::MimeList::parse(&self.loaded);
+        let set = |d: &Defaults, m: &str| {
+            [Some(&loaded), d.parsed.get(d.user)]
+                .into_iter()
+                .flatten()
+                .any(|l| !l.ids("Default Applications", m).is_empty())
+        };
+        let mut out = Vec::new();
+        for &m in kinds.iter().flat_map(|k| k.types.iter()) {
+            if set(self, m) && !out.iter().any(|(t, _)| t == m) {
+                self.set(m, None);
+                out.push((m.to_string(), None));
+            }
+        }
+        out
+    }
+
     /// `mime` and the types folded into its row.
     fn row_mimes(&self, mime: &str) -> Vec<String> {
         let folded = self.types.iter().find(|t| t.mime == mime);
@@ -1288,6 +1326,37 @@ pub(crate) mod tests {
             &written,
         );
         assert!(!d.dirty() && d.edits.is_empty());
+        assert!(!d.user_set("x-scheme-handler/https"));
+    }
+
+    #[test]
+    fn restore_defaults_puts_back_the_role_combos_the_users_list_sets_apart() {
+        let mut d = defaults();
+        assert!(
+            d.kinds_off_default().is_empty(),
+            "the user's browser is the one the other lists give"
+        );
+        d.set("text/plain", Some("zed.desktop"));
+        d.set("text/x-rust", Some("zed.desktop"));
+        let off = d.kinds_off_default();
+        assert_eq!(off.iter().map(|k| k.id).collect::<Vec<_>>(), ["dp_editor"]);
+        assert_eq!(d.restore_kinds(&off), [("text/plain".to_string(), None)]);
+        assert_eq!(id_of(&d, "text/plain").as_deref(), Some("notepad.desktop"));
+        assert_eq!(
+            id_of(&d, "text/x-rust").as_deref(),
+            Some("zed.desktop"),
+            "a type set on its own row stays"
+        );
+        assert!(d.kinds_off_default().is_empty());
+        let browser = d.restore_kinds(&[kind("dp_browser")]);
+        assert_eq!(
+            browser,
+            [
+                ("x-scheme-handler/https".to_string(), None),
+                ("x-scheme-handler/http".to_string(), None)
+            ],
+            "what the user's list sets, though it gives the same program"
+        );
         assert!(!d.user_set("x-scheme-handler/https"));
     }
 

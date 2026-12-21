@@ -79,6 +79,12 @@ impl SettingsApp {
         {
             return true;
         }
+        self.write_defaults(edits)
+    }
+
+    /// Writes `edits` into `mimeapps.list` on [`SettingsApp::home`], as [`Self::apply_defaults`]
+    /// does; the edits not among them stay waiting.
+    pub(crate) fn write_defaults(&mut self, edits: Edits) -> bool {
         let sent = edits.clone();
         let home = self.home();
         let stuck = home.stuck();

@@ -640,7 +640,7 @@ fn restore_defaults_names_each_setting_as_the_page_labels_it() {
             repriseconf::key("", "desktop_icons"),
             repriseconf::key("", "system_icons"),
         ],
-        outputs: Vec::new(),
+        ..Default::default()
     };
     assert_eq!(
         apply::restore_question(Page::Background, &r),
