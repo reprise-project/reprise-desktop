@@ -126,6 +126,7 @@ pub mod traycustomize;
 pub mod treeview;
 pub mod updown;
 pub mod usagelist;
+pub mod userpicture;
 pub mod volumepopup;
 pub mod welcome;
 pub mod wizard;
