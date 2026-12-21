@@ -941,13 +941,15 @@ impl Backend {
         }
     }
 
-    /// Whether a lit output has a frame asked for or on its way to the screen.
-    pub fn drawing(&self) -> bool {
+    /// Whether a lit output is `shaders::busy`: a frame asked for or on its way to the screen, a
+    /// timed one due within `quiet` of `now`, or one flipped within `quiet` before it.
+    pub fn drawing(&self, now: std::time::Instant, quiet: std::time::Duration) -> bool {
         self.session.is_active()
-            && self
-                .surfaces
-                .values()
-                .any(|s| !s.hw.off && (s.needs_redraw || s.idle_scheduled || s.flight.is_some()))
+            && self.surfaces.values().any(|s| {
+                let asked = s.needs_redraw || s.idle_scheduled || s.flight.is_some();
+                let next = s.frame_timer.as_ref().map(|(_, at, _)| *at);
+                !s.hw.off && crate::shaders::busy(asked, next, s.last_flip, now, quiet)
+            })
     }
 }
 
