@@ -1,7 +1,7 @@
 //! A print job's PDF. A text page is its glyphs set in the font files they are drawn from,
 //! embedded subset to the glyphs used (a variable font's as Type 3 glyphs drawn from its
 //! outlines), with a ToUnicode map so the text copies and searches. Any other page is one picture
-//! placed on it, deflated.
+//! placed on it: a JPEG file as it is, else its pixels deflated.
 
 use flate2::Compression;
 use flate2::write::ZlibEncoder;
@@ -13,6 +13,9 @@ use std::fmt::Write as _;
 use std::io::Write;
 
 mod font;
+mod jpeg;
+pub use jpeg::Jpeg;
+
 /// A picture's 8-bit samples, deflated: a byte per pixel when every pixel is grey, else three.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Image {
@@ -65,6 +68,13 @@ pub enum Content {
     Picture {
         image: Image,
         at: [f64; 4],
+    },
+    /// `jpeg` facing as its file says, then turned `turns` quarter turns clockwise, drawn into
+    /// `at` (as [`Content::Picture`]'s).
+    Jpeg {
+        jpeg: Jpeg,
+        at: [f64; 4],
+        turns: u8,
     },
     Text(Vec<TextRun>),
     /// A page [`Writer::copy`] copied, turned `turns` quarter turns clockwise and drawn into
@@ -264,7 +274,6 @@ impl<W: Write> Writer<W> {
         let (w, h) = p.size;
         let (resources, draw) = match &p.content {
             Content::Picture { image, at } => {
-                let im = self.reserve();
                 let [x, y, iw, ih] = *at;
                 let draw = format!(
                     "q {} 0 0 {} {} {} cm /Im0 Do Q",
@@ -273,22 +282,24 @@ impl<W: Write> Writer<W> {
                     num(x),
                     num(h - y - ih)
                 );
-                let resources = format!("/XObject << /Im0 {im} 0 R >>");
-                let page = (resources, stream("", draw.as_bytes()));
-                let dict = format!(
-                    "/Type /XObject /Subtype /Image /Width {} /Height {} /ColorSpace /{} \
-                     /BitsPerComponent 8 /Filter /FlateDecode ",
-                    image.width,
-                    image.height,
-                    if image.gray {
-                        "DeviceGray"
-                    } else {
-                        "DeviceRGB"
-                    }
-                );
-                let head = stream_head(&dict, image.deflated.len());
-                self.object_parts(im, &[&head, &image.deflated, STREAM_END]);
-                page
+                let shape = (image.width, image.height, image.gray);
+                let im = self.image(shape, "/FlateDecode", &image.deflated);
+                (
+                    format!("/XObject << /Im0 {im} 0 R >>"),
+                    stream("", draw.as_bytes()),
+                )
+            }
+            Content::Jpeg { jpeg, at, turns } => {
+                let [x, y, aw, ah] = *at;
+                let at = [x, h - y - ah, aw, ah];
+                let m = faced(jpeg.mirror, at, jpeg.turns + turns).map(|v| decimals(v, 5));
+                let draw = format!("q {} cm /Im0 Do Q", m.join(" "));
+                let shape = (jpeg.width, jpeg.height, jpeg.gray);
+                let im = self.image(shape, "/DCTDecode", &jpeg.data);
+                (
+                    format!("/XObject << /Im0 {im} 0 R >>"),
+                    stream("", draw.as_bytes()),
+                )
             }
             Content::Text(runs) => {
                 let (draw, used) = self.text(runs, h);
@@ -323,6 +334,25 @@ impl<W: Write> Writer<W> {
         self.object(id, page.as_bytes());
         self.object(contents, &draw);
         true
+    }
+
+    /// A picture object of `width` x `height` 8-bit samples, grey or RGB, coded as `filter`
+    /// says in `data`.
+    fn image(
+        &mut self,
+        (width, height, gray): (u32, u32, bool),
+        filter: &str,
+        data: &[u8],
+    ) -> usize {
+        let id = self.reserve();
+        let space = if gray { "DeviceGray" } else { "DeviceRGB" };
+        let dict = format!(
+            "/Type /XObject /Subtype /Image /Width {width} /Height {height} /ColorSpace /{space} \
+             /BitsPerComponent 8 /Filter {filter} "
+        );
+        let head = stream_head(&dict, data.len());
+        self.object_parts(id, &[&head, data, STREAM_END]);
+        id
     }
 
     /// Whether every glyph of `runs` embeds: each font they use opens and embeds them with the
@@ -672,6 +702,17 @@ fn placed((fw, fh): (f64, f64), [x, y, w, h]: [f64; 4], turns: u8) -> [f64; 6] {
         1 => [0.0, -h / fw, w / fh, 0.0, x, y + h],
         2 => [-w / fw, 0.0, 0.0, -h / fh, x + w, y + h],
         _ => [0.0, h / fw, -w / fh, 0.0, x + w, y],
+    }
+}
+
+/// The matrix that draws a picture, which fills the unit square, onto `at` (as [`placed`]'s)
+/// mirrored left to right when `mirror`, then turned `turns` quarter turns clockwise.
+fn faced(mirror: bool, at: [f64; 4], turns: u8) -> [f64; 6] {
+    let [a, b, c, d, e, f] = placed((1.0, 1.0), at, turns);
+    match mirror {
+        // x to 1 - x ahead of the turn.
+        true => [-a, -b, c, d, a + e, b + f],
+        false => [a, b, c, d, e, f],
     }
 }
 

@@ -27,6 +27,7 @@ impl Paint {
             picture: std::sync::Arc::new(picture),
             turns: 0,
             dpi: repriseapp::print::SCREEN_DPI,
+            jpeg: None,
         };
         let title = self
             .path
