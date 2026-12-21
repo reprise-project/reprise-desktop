@@ -429,6 +429,56 @@ fn a_drop_on_a_file_row_lands_in_the_folder_shown() {
     assert!(!src.exists());
 }
 
+/// A launcher whose command takes files lights under a drag, takes it as a copy and opens the
+/// files in its program; one that takes none lets them land in the folder shown.
+#[test]
+fn files_dropped_on_a_launcher_open_in_its_program() {
+    let mut ctx = test_ctx();
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let bin = tempfile::tempdir().expect("a temp dir");
+    let editor = crate::tests::program_in(bin.path(), "editor");
+    for (name, exec) in [
+        ("editor", format!("{} %f", editor.display())),
+        ("clock", "clock".into()),
+    ] {
+        let text = format!("[Desktop Entry]\nType=Application\nName={name}\nExec={exec}\n");
+        reprisefs::apps::write_launcher(&dir.path().join(format!("{name}.desktop")), &text)
+            .expect("write");
+    }
+    let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    ex.sv.mode = Mode::Icons;
+    ex.draw_list_icons(&mut ctx);
+    let other = tempfile::tempdir().expect("a temp dir");
+    let src = other.path().join("far.txt");
+    std::fs::write(&src, "x").expect("write");
+    let launcher = index_of(&ex, "editor.desktop");
+    let at = centre(&ex, &ctx, launcher);
+
+    let r = ex.drag_enter(at.0, at.1, FILES, false, &ctx);
+    let accept = r.drag_accept.flatten().expect("the launcher takes files");
+    assert_eq!(
+        accept.actions,
+        Actions {
+            copy: true,
+            move_: false,
+            ask: false
+        }
+    );
+    assert_eq!(ex.sv.drop_target, Some(launcher), "the launcher is lit");
+    let reply = drop_at(&mut ex, &mut ctx, at, vec![src.clone()], DragAction::Copy);
+    let argv: Vec<std::ffi::OsString> = vec![editor.into(), src.clone().into()];
+    assert_eq!(reply.spawn, [argv]);
+    assert!(!dir.path().join("far.txt").exists(), "nothing is copied");
+    assert!(src.exists());
+
+    let at = centre(&ex, &ctx, index_of(&ex, "clock.desktop"));
+    drop_at(&mut ex, &mut ctx, at, vec![src.clone()], DragAction::Copy);
+    assert!(
+        dir.path().join("far.txt").is_file(),
+        "it lands in the folder"
+    );
+}
+
 /// A drop goes through Paste's path: a taken name asks with the replace prompt first.
 #[test]
 fn a_drop_onto_a_name_already_taken_asks_to_replace() {
