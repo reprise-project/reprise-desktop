@@ -164,7 +164,9 @@ impl Removal {
                 let (trashed, purged) = bins.trash_measured(path, *known)?;
                 Ok(Removed::Trashed { trashed, purged })
             }
-            Removal::Erase(path) => crate::ops::erase_counted(path, m).map(|()| Removed::Erased),
+            Removal::Erase(path) => {
+                trash::erase_with_record(path, Some(m)).map(|()| Removed::Erased)
+            }
             Removal::EraseTrashed { files, record } => {
                 trash::erase_trashed_with(files, record.as_ref(), Some(m)).map(|()| Removed::Erased)
             }
