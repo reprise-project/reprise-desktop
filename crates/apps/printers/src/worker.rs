@@ -32,6 +32,9 @@ const CONTEST: Duration = Duration::from_secs(2 * 60);
 const CONTESTS: u32 = 3;
 /// Idle with the notifier: how often the lease is looked at; cupsd is asked only when it is due.
 const LEASE_CHECK: Duration = Duration::from_secs(10 * 60);
+/// How long after CUPS-Get-Devices gave no answer a read may ask it again: each try holds the
+/// worker up to [`print::LIST_TIMEOUT`].
+const ASK_AGAIN: Duration = Duration::from_secs(60);
 /// A burst of events reads once.
 const SETTLE: Duration = Duration::from_millis(200);
 /// How long the backends get to find devices.
@@ -180,8 +183,8 @@ struct State {
     admin: bool,
     /// cupsd refuses the account's admin requests, by its last answer.
     refused: bool,
-    /// The next read asks cupsd that again.
-    ask: bool,
+    /// The first read from then on asks cupsd that again; `None` once it answered.
+    ask: Option<Instant>,
     /// The last posted.
     prompts: Option<cups::Prompts>,
 }
@@ -207,7 +210,7 @@ fn run(rx: Receiver<Cmd>, tx: Sender<Cmd>, poster: Poster) {
         pdfs: pdfout::Finder::default(),
         admin: reprisebus::polkit::is_admin(),
         refused: false,
-        ask: true,
+        ask: Some(Instant::now()),
         prompts: None,
     };
     st.keep_subscribed();
@@ -343,7 +346,7 @@ impl State {
     fn hear(&mut self, s: &notifier::Signal) {
         if s.member == "ServerStarted" {
             // It may have come up with another cupsd.conf.
-            self.ask = true;
+            self.ask = Some(Instant::now());
         }
         let was = self.drowned;
         self.drowned = match (s.hears_ours, was) {
@@ -451,8 +454,9 @@ impl State {
         }
     }
 
-    /// Read everything; post the snapshot and the prompts when they changed and the jobs
-    /// that ended since the last read.
+    /// Read everything; post the jobs that ended since the last read, and the snapshot and the
+    /// prompts when they changed. The snapshot goes before cupsd is asked about the prompts:
+    /// that answer may take seconds.
     fn refresh(&mut self) {
         let snap = match cups::snapshot(&self.client) {
             Ok(s) => s,
@@ -497,17 +501,19 @@ impl State {
                 _ => self.poster.post(Msg::JobEnded(j, None)),
             }
         }
-        if !snap.running {
-            self.ask = true;
-        } else if !self.admin
-            && self.ask
-            && let Some(refused) = cups::refuses_admin(client)
-        {
-            (self.refused, self.ask) = (refused, false);
-        }
+        let running = snap.running;
         if self.last.as_ref() != Some(&snap) {
             self.last = Some(snap.clone());
             self.poster.post(Msg::Snapshot(snap));
+        }
+        let now = Instant::now();
+        if !running {
+            self.ask = Some(now);
+        } else if !self.admin && self.ask.is_some_and(|at| at <= now) {
+            match cups::refuses_admin(&self.client) {
+                Some(refused) => (self.refused, self.ask) = (refused, None),
+                None => self.ask = Some(Instant::now() + ASK_AGAIN),
+            }
         }
         self.post_prompts();
     }
@@ -1147,7 +1153,7 @@ mod tests {
                 pdfs: pdfout::Finder::default(),
                 admin: false,
                 refused: false,
-                ask: true,
+                ask: Some(Instant::now()),
                 prompts: None,
             };
             let change = Change {
@@ -1227,7 +1233,7 @@ mod tests {
                 pdfs: pdfout::Finder::default(),
                 admin: false,
                 refused: false,
-                ask: true,
+                ask: Some(Instant::now()),
                 prompts: None,
             };
             st.handle(Cmd::Add {
@@ -1343,7 +1349,7 @@ mod tests {
             pdfs: pdfout::Finder::default(),
             admin: false,
             refused: false,
-            ask: true,
+            ask: Some(Instant::now()),
             prompts: None,
         };
         (st, rx)
@@ -1406,6 +1412,39 @@ mod tests {
                 .any(|m| matches!(m, Msg::AdminPrompts(p) if p == cups::Prompts::default()))
         );
         assert_eq!(asked(), 2, "an administrator's prompts need no answer");
+    }
+
+    #[test]
+    fn a_stalled_rights_check_holds_neither_the_list_nor_the_next_read() {
+        use crate::cups::tests::{FakeCupsd, ok};
+        const GET_DEVICES: u16 = 0x400b;
+        let (release, held) = channel::<()>();
+        let cupsd = FakeCupsd::start(move |r| {
+            if r.status != GET_DEVICES {
+                return Some(ok());
+            }
+            held.recv().ok();
+            None
+        });
+        let asked = || (cupsd.requests().iter().filter(|r| *r == "0x400b")).count();
+        let (mut st, rx) = state(cupsd.client());
+        let read = std::thread::spawn(move || {
+            st.refresh();
+            st
+        });
+        let first = rx.recv_timeout(print::LIST_TIMEOUT / 2);
+        assert!(
+            matches!(&first, Ok(Msg::Snapshot(s)) if s.running),
+            "the list comes while cupsd holds its answer, got {first:?}"
+        );
+        drop(release);
+        let mut st = read.join().unwrap();
+        assert_eq!(asked(), 1);
+        st.refresh();
+        assert_eq!(asked(), 1, "the next read does not wait for it again");
+        st.ask = st.ask.map(|at| at - ASK_AGAIN);
+        st.refresh();
+        assert_eq!(asked(), 2, "a read a minute later asks");
     }
 
     #[test]

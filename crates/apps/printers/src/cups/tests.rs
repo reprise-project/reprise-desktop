@@ -365,6 +365,14 @@ fn changes_prompt_only_when_cupsd_refuses_the_account_and_a_helper_or_pkexec_is_
     assert_eq!(refusing.requests().len(), asked, "cupsd is asked once");
     let system_group = FakeCupsd::start(|_| ok());
     assert_eq!(refuses_admin(&system_group.client()), Some(false));
+    let failing = FakeCupsd::start(|_| refused(0x0500));
+    assert_eq!(
+        refuses_admin(&failing.client()),
+        Some(false),
+        "the account passed and the search failed"
+    );
+    let silent = FakeCupsd::start(|_| None);
+    assert_eq!(refuses_admin(&silent.client()), None);
     let gone = system_group.client();
     drop(system_group);
     assert_eq!(refuses_admin(&gone), None, "a cupsd that is down");
@@ -1056,7 +1064,10 @@ pub(crate) struct FakeCupsd {
 }
 
 impl FakeCupsd {
-    pub(crate) fn start(answer: impl Fn(&Response) -> Request + Send + 'static) -> FakeCupsd {
+    /// A cupsd replying what `answer` returns; `None` closes the connection without a reply.
+    pub(crate) fn start<R: Into<Option<Request>>>(
+        answer: impl Fn(&Response) -> R + Send + 'static,
+    ) -> FakeCupsd {
         use std::io::{Read, Write};
         static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
         let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -1093,8 +1104,11 @@ impl FakeCupsd {
                 let resource = line.split_whitespace().nth(1).unwrap_or("").to_string();
                 posted.lock().unwrap().push(resource);
                 let req = ipp::parse(&body).expect("an IPP request");
-                let reply = answer(&req).encode();
+                let reply = answer(&req).into();
                 log.lock().unwrap().push(req);
+                let Some(reply) = reply.map(|r| r.encode()) else {
+                    continue;
+                };
                 let head = format!(
                     "HTTP/1.1 200 OK\r\nContent-Type: application/ipp\r\nContent-Length: {}\r\n\r\n",
                     reply.len()
