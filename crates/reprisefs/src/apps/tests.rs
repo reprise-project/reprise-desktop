@@ -1623,6 +1623,11 @@ fn a_nodisplay_default_is_listed_as_its_shown_twin() {
         "the twin is recommended in its place, even if it does not declare the type"
     );
     assert_eq!(
+        open_with_in(&apps, &tree, mail, Some(0), &|_| false),
+        [1, 2],
+        "the submenu leads with the same twin"
+    );
+    assert_eq!(
         chooser_groups_in(&apps, &tree, Some(mail), Some(3), &|_| false),
         (vec![2, 3], vec![1], Some(3)),
         "one without a twin keeps its row"
@@ -1635,8 +1640,8 @@ fn a_nodisplay_default_is_listed_as_its_shown_twin() {
     ));
     assert_eq!(
         open_with_in(&apps, &tree, mail, Some(0), &|_| false),
-        [2, 4, 1],
-        "the twin with the lowest id stands in, first of its name"
+        [4, 2, 1],
+        "the twin with the lowest id stands in and leads"
     );
 }
 
@@ -1727,7 +1732,31 @@ fn a_twin_that_declares_the_type_stands_for_a_hidden_default_in_every_list() {
     );
     assert_eq!(
         open_with_in(&apps, &tree, mail, Some(0), &|_| false),
-        [3, 2]
+        [2, 3]
+    );
+}
+
+#[test]
+fn the_submenu_leads_with_the_type_s_default() {
+    let tree = MimeTree::default();
+    let mp3 = &["audio/mpeg"];
+    let apps = vec![
+        typed_entry("org.atheme.audacious.desktop", "Audacious", mp3),
+        typed_entry("mpv.desktop", "mpv", mp3),
+        typed_entry(
+            "org.strawberrymusicplayer.strawberry.desktop",
+            "Strawberry",
+            mp3,
+        ),
+        typed_entry("hex.desktop", "Hex Editor", &[]),
+    ];
+    let submenu = |default| open_with_in(&apps, &tree, "audio/mpeg", default, &|_| false);
+    assert_eq!(submenu(None), [0, 1, 2]);
+    assert_eq!(submenu(Some(2)), [2, 0, 1]);
+    assert_eq!(
+        submenu(Some(3)),
+        [3, 0, 1, 2],
+        "a default that does not declare the type is listed too"
     );
 }
 

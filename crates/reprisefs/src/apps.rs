@@ -1547,9 +1547,9 @@ pub fn open_with(apps: &[AppEntry], mime: &str) -> Vec<usize> {
     })
 }
 
-/// The programs a right-click Open With submenu lists for `mime`: [`declares_in`]'s by name, and
-/// of a name `default` (or the twin it is listed as, [`listed_as`], of those `removed` leaves)
-/// first, then Reprise's own program, then by id.
+/// The programs a right-click Open With submenu lists for `mime`: the pick that stands for
+/// `default` first, then the rest of the programs Choose Program recommends
+/// ([`chooser_groups_in`]).
 pub fn open_with_in(
     apps: &[AppEntry],
     tree: &MimeTree,
@@ -1557,11 +1557,11 @@ pub fn open_with_in(
     default: Option<usize>,
     removed: &dyn Fn(&DesktopId) -> bool,
 ) -> Vec<usize> {
-    let mut picks = declares_in(apps, tree, mime);
-    sort_listed(apps, &mut picks);
-    let default = default.map(|d| listed_as(apps, &picks, d, removed));
-    let rank = |i: usize| (Some(i) != default, !is_own(&apps[i]), apps[i].id.clone());
-    picks.sort_by_key(|&i| (apps[i].name.to_lowercase(), apps[i].name.clone(), rank(i)));
+    let (mut picks, _, default) = chooser_groups_in(apps, tree, Some(mime), default, removed);
+    if let Some(d) = default {
+        picks.retain(|&i| i != d);
+        picks.insert(0, d);
+    }
     picks
 }
 
