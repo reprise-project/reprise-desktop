@@ -412,6 +412,8 @@ status-details-text-date-modified-when = Date Modified: { $when }
 status-details-text-dimensions-w-x-h = Dimensions: { $w } x { $h }
 status-details-title = Title: { $title }
 status-details-artist = Artist: { $artist }
+status-details-album = Album: { $album }
+status-details-track = Track: { NUMBER($track, useGrouping: "false") }
 status-details-length = Length: { $length }
 status-infotip-lines-dimensions-w-x-h = Dimensions: { $w } x { $h }
 status-folder-tip-text-folder-is-empty = Folder is Empty
@@ -656,8 +658,14 @@ details-pane-date-deleted = Date deleted:
 details-pane-dimensions = Dimensions:
 details-pane-title = Title:
 details-pane-artist = Artist:
+details-pane-album = Album:
+details-pane-track = Track:
 details-pane-length = Length:
+song-column-artist = Artist
+song-column-album = Album
+song-column-length = Length
 details-pane-dimensions-value = { NUMBER($w, useGrouping: "false") } x { NUMBER($h, useGrouping: "false") }
+details-pane-track-value = { NUMBER($track, useGrouping: "false") }
 
 ## The preview pane right of the view
 preview-pane-name = Preview pane

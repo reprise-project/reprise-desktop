@@ -1052,7 +1052,8 @@ impl Explorer {
         ex
     }
 
-    /// Takes the special folders again once a `user-dirs.dirs` read that missed its wait lands.
+    /// Takes the special folders again once a `user-dirs.dirs` read that missed its wait lands,
+    /// and with them whether the place shown is in Music, which brings or takes its song columns.
     pub(crate) fn land_specials(&mut self) -> bool {
         if self.specials_landed || !place::user_dirs_landed() {
             return false;
@@ -1060,6 +1061,10 @@ impl Explorer {
         self.specials = place::user_dirs().special_folders();
         self.roots = place::roots();
         self.specials_landed = true;
+        self.settings.music = pane::is_music(&self.roots, &self.place);
+        if self.set_columns(&self.place.clone()) {
+            self.resort();
+        }
         true
     }
 
@@ -1189,6 +1194,8 @@ impl Explorer {
         let (specials_landed, globs_landed) = (place::user_dirs_landed(), place::globs_landed());
         let specials = place::user_dirs().special_folders();
         settings.follow_folder(start.sort_key().as_deref());
+        let roots = place::roots();
+        settings.music = pane::is_music(&roots, &start);
         let sv = ShellView {
             mode: commands::mode_from_name(&settings.mode),
             sort: Some(settings.folder_sort()),
@@ -1237,7 +1244,7 @@ impl Explorer {
             rename_balloon: None,
             globs: place::globs(),
             globs_landed,
-            roots: place::roots(),
+            roots,
             specials,
             specials_landed,
             bar: menus::menu_bar(&MenuState::default()),
@@ -2139,8 +2146,10 @@ impl Explorer {
     }
 
     /// [`Explorer::refresh`] the user asked for: F5, View > Refresh, and Enter on the address
-    /// already shown. Its listing also walks the songs below a Music folder again.
+    /// already shown. Its listing also reads the shown songs' tags and walks the songs below a
+    /// Music folder again.
     pub(crate) fn refresh_asked(&mut self, ctx: &mut Ctx) -> Reply {
+        self.media.stale(&self.items);
         self.relist(true, ctx)
     }
 
@@ -2531,6 +2540,7 @@ impl Explorer {
         if moved {
             self.settings.follow_folder(place.sort_key().as_deref());
         }
+        self.settings.music = pane::is_music(&self.roots, &place);
         // A place, a kind of listing or a folder seen empty opens afresh; a re-listing keeps Name.
         let fresh = self.set_columns(&place) || moved || seen_empty;
         if moved && self.search.shown().is_none() && self.folder_columns() {
@@ -2764,7 +2774,7 @@ impl Explorer {
         // A re-listing of the same place keeps the thumbnails and sizes of unchanged images,
         // so a download finishing in a picture folder doesn't redecode the rest.
         let mut kept = HashMap::new();
-        self.media.relisted(*place == self.place, &items);
+        self.media.relisted(&items);
         if *place == self.place {
             for (it, e) in self.items.iter().zip(self.sv.entries.iter_mut()) {
                 let thumb = (e.thumb.take(), e.tile.take());
@@ -2821,8 +2831,12 @@ impl Explorer {
                         .and_then(|t| t.deleted)
                         .map(|s| reprisefs::listing::date_text(s, is_12h))
                         .unwrap_or_default(),
+                    artist: String::new(),
+                    album: String::new(),
+                    length: String::new(),
                     space: None,
                 };
+                mediaprobe::song_cells(&mut e, self.media.of(it));
                 e.detail = shellview::tile_detail(&e);
                 e
             })
@@ -2970,7 +2984,7 @@ impl Explorer {
         let folder = self.folder_columns();
         shellview::move_column(&mut self.sv, from, to);
         if folder {
-            self.settings.keep_shown_order(&self.sv.fields);
+            self.settings.keep_order(&self.sv.fields);
             self.settings_dirty = true;
         }
     }
@@ -3000,9 +3014,11 @@ impl Explorer {
             .collect()
     }
 
-    /// Shows or hides a folder's Details column `field`; Name stays. True when it changed.
+    /// Shows or hides a folder's Details column `field`, one the folder offers; Name stays. True
+    /// when it changed.
     pub(crate) fn toggle_column(&mut self, field: Field) -> bool {
-        if field == Field::Name || !self.folder_columns() {
+        let offered = self.settings.folder_order().contains(&field);
+        if field == Field::Name || !offered || !self.folder_columns() {
             return false;
         }
         let hide = !self.settings.is_hidden(field);
@@ -3722,16 +3738,20 @@ impl Explorer {
             return;
         };
         let (chosen, focused) = (self.selection_paths(), self.kept_focus());
+        let anchor = (self.sv.selection.anchor)
+            .and_then(|i| self.items.get(i))
+            .map(|it| it.path.clone());
         let field = self.sv.fields.get(col).copied().unwrap_or(Field::Name);
         let shown = self.shows_groups().then(|| {
             let ages = groups::Ages::now();
-            groups::grouped(&self.items, field, asc, &self.spaces, &ages)
+            groups::grouped(&self.items, field, asc, &self.spaces, &self.media, &ages)
         });
         let (order, heads) = match shown.flatten() {
             Some((order, heads)) => (order, heads),
             None => {
                 let firsts: Vec<usize> = self.sv.groups.iter().map(|g| g.first).collect();
-                let order = sort_order_grouped(&self.items, &firsts, field, asc, &self.spaces);
+                let order =
+                    sort_order_grouped(&self.items, &firsts, field, asc, &self.spaces, &self.media);
                 (order, Vec::new())
             }
         };
@@ -3769,6 +3789,9 @@ impl Explorer {
         }
         self.index_items();
         self.reselect(&chosen, focused);
+        if let Some(i) = anchor.and_then(|p| self.index_of(&p)) {
+            self.sv.selection.anchor = Some(i);
+        }
     }
 
     /// Keeps the sort and Show in Groups as the folder on view's own; search results keep none.

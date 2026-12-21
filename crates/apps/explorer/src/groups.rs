@@ -2,6 +2,7 @@
 //! letter in ranges, Type by type, Size in bands with the folders apart, the dates by age from
 //! today. Groups come in the sort's direction, and within each the items keep the sort's order.
 
+use crate::mediaprobe::MediaProbes;
 use crate::place::{folder_of, row_rank, sized, sort_order};
 use crate::space::Spaces;
 use reprisefs::listing::Item;
@@ -118,7 +119,7 @@ pub fn heading(it: &Item, field: Field, ages: &Ages) -> Option<Heading> {
         Field::Modified => Heading::Age(ages.of(it.modified)),
         Field::Deleted => Heading::Age(ages.of(it.trashed.as_ref().and_then(|t| t.deleted))),
         Field::Folder => Heading::Folder(folder_of(it).map(PathBuf::from).unwrap_or_default()),
-        Field::Total | Field::Free => return None,
+        Field::Total | Field::Free | Field::Artist | Field::Album | Field::Length => return None,
     })
 }
 
@@ -188,17 +189,18 @@ pub type Grouped = (Vec<usize>, Vec<(String, usize)>);
 /// the sort's direction) and each group's title and first index in that order. The Desktop's
 /// shell rows ([`row_rank`]) lead in their own order, ahead of the first group. None when
 /// `field` doesn't group.
-pub fn grouped(
+pub(crate) fn grouped(
     items: &[Item],
     field: Field,
     asc: bool,
     spaces: &Spaces,
+    media: &MediaProbes,
     ages: &Ages,
 ) -> Option<Grouped> {
     let heads: Vec<Heading> = (items.iter())
         .map(|it| heading(it, field, ages))
         .collect::<Option<_>>()?;
-    let mut order = sort_order(items, field, asc, spaces);
+    let mut order = sort_order(items, field, asc, spaces, media);
     let lead = order.partition_point(|&i| row_rank(&items[i]) != usize::MAX);
     order[lead..].sort_by(|&a, &b| match asc {
         true => heads[a].cmp(&heads[b]),
@@ -337,11 +339,27 @@ mod tests {
         ];
         let spaces = Spaces::default();
         let ages = Ages::at(thursday(), 1);
-        let (order, groups) = grouped(&items, Field::Size, true, &spaces, &ages).unwrap();
+        let (order, groups) = grouped(
+            &items,
+            Field::Size,
+            true,
+            &spaces,
+            &MediaProbes::default(),
+            &ages,
+        )
+        .unwrap();
         assert_eq!(order, [1, 2, 3, 0]);
         assert_eq!(titles(&groups), ["Folders", "Tiny", "Huge"]);
         assert_eq!(groups.iter().map(|g| g.1).collect::<Vec<_>>(), [0, 1, 3]);
-        let (order, groups) = grouped(&items, Field::Size, false, &spaces, &ages).unwrap();
+        let (order, groups) = grouped(
+            &items,
+            Field::Size,
+            false,
+            &spaces,
+            &MediaProbes::default(),
+            &ages,
+        )
+        .unwrap();
         assert_eq!(order, [0, 3, 2, 1], "largest first, folders last");
         assert_eq!(titles(&groups), ["Huge", "Tiny", "Folders"]);
     }
@@ -355,8 +373,15 @@ mod tests {
             item("todo.txt", false, 1, None, "text document"),
         ];
         let ages = Ages::at(thursday(), 1);
-        let (order, groups) =
-            grouped(&items, Field::Kind, true, &Spaces::default(), &ages).unwrap();
+        let (order, groups) = grouped(
+            &items,
+            Field::Kind,
+            true,
+            &Spaces::default(),
+            &MediaProbes::default(),
+            &ages,
+        )
+        .unwrap();
         assert_eq!(order, [2, 1, 0, 3]);
         assert_eq!(
             titles(&groups),
@@ -374,8 +399,15 @@ mod tests {
             item("today", false, 1, at(12, 17), "File"),
             item("dir", true, 0, at(12, 16), "File Folder"),
         ];
-        let (order, groups) =
-            grouped(&items, Field::Modified, false, &Spaces::default(), &ages).unwrap();
+        let (order, groups) = grouped(
+            &items,
+            Field::Modified,
+            false,
+            &Spaces::default(),
+            &MediaProbes::default(),
+            &ages,
+        )
+        .unwrap();
         assert_eq!(order, [1, 2, 0]);
         assert_eq!(titles(&groups), ["Today", "Yesterday", "Earlier this year"]);
     }
@@ -393,8 +425,15 @@ mod tests {
             item("apple.txt", false, 1, None, "File"),
         ];
         for asc in [true, false] {
-            let (order, groups) =
-                grouped(&items, Field::Name, asc, &Spaces::default(), &ages).unwrap();
+            let (order, groups) = grouped(
+                &items,
+                Field::Name,
+                asc,
+                &Spaces::default(),
+                &MediaProbes::default(),
+                &ages,
+            )
+            .unwrap();
             assert_eq!(order[0], 1, "the Recycle Bin leads, ascending {asc}");
             assert_eq!(groups[0].1, 1, "the first group starts after it");
             assert_eq!(
@@ -410,7 +449,14 @@ mod tests {
         let items = [item("a", false, 1, None, "File")];
         let ages = Ages::at(thursday(), 1);
         assert_eq!(
-            grouped(&items, Field::Free, true, &Spaces::default(), &ages),
+            grouped(
+                &items,
+                Field::Free,
+                true,
+                &Spaces::default(),
+                &MediaProbes::default(),
+                &ages
+            ),
             None
         );
     }

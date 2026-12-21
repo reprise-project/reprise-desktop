@@ -230,6 +230,7 @@ impl Explorer {
         }
         self.draw_list_icons(ctx);
         self.request_thumbs(ctx);
+        self.read_song_cells(ctx);
     }
 
     /// Icon files decoded for the entries landed: the details pane wears the selection's anew.
@@ -339,6 +340,7 @@ impl Explorer {
         let specials = self.land_specials();
         if specials {
             self.wear_tab_icons(ctx);
+            self.read_song_cells(ctx);
         }
         let mut dirty = repinned
             | landed
