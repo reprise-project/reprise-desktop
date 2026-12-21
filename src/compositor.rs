@@ -726,10 +726,11 @@ impl State {
         };
         let icons = IconCache::new(IconTheme::load(&config.icons.theme, &roots));
         // Home may not answer: past the wait no programs are indexed until the app index watch
-        // rescans.
+        // rescans. Twice a folder linked into an applications folder's own wait, so one slow
+        // link leaves out only itself.
         let scanned = session.then(|| {
             let scans = reprisexdg::worker::Worker::new("app index");
-            scans.ask(reprisexdg::worker::WAIT, || {
+            scans.ask(2 * reprisexdg::worker::WAIT, || {
                 let apps = reprisefs::apps::scan_files(&reprisefs::apps::default_dirs());
                 let dirs = reprisefs::searchproviders::default_dirs();
                 let providers = reprisefs::searchproviders::scan(&dirs);

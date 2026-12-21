@@ -1084,6 +1084,7 @@ mod tests {
             comment: String::new(),
             keywords: keywords.iter().map(|k| k.to_string()).collect(),
             generic_names: Vec::new(),
+            linked: false,
         };
         let files = HashMap::from([
             (apps[0].id.clone(), file(&["math", "arithmetic"])),
@@ -1108,6 +1109,7 @@ mod tests {
             comment: String::new(),
             keywords: Vec::new(),
             generic_names: vec![generic.to_string()],
+            linked: false,
         };
         let files = HashMap::from([
             (apps[0].id.clone(), file("Text Editor")),

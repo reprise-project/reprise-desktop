@@ -399,6 +399,7 @@ fn entry_file(keywords: &[&str]) -> reprisefs::apps::EntryFile {
         comment: String::new(),
         keywords: keywords.iter().map(|k| k.to_string()).collect(),
         generic_names: Vec::new(),
+        linked: false,
     }
 }
 

@@ -1561,6 +1561,7 @@ mod tests {
             comment: String::new(),
             keywords: Vec::new(),
             generic_names: Vec::new(),
+            linked: false,
         };
         h.state.app_files.insert(id.parse().unwrap(), file);
         let m = &h.state.menus[2];

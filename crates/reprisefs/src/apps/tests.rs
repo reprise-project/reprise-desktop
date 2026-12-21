@@ -784,6 +784,52 @@ fn a_symlink_loop_below_an_applications_dir_is_read_once() {
 }
 
 #[test]
+fn a_linked_listing_in_another_order_and_numbering_runs_no_hooks() {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::time::{Duration, Instant};
+    let base = tempfile::tempdir().unwrap();
+    let (a, b) = (base.path().join("a"), base.path().join("b"));
+    for (dir, names) in [(&a, ["x", "y", "z"]), (&b, ["z", "y", "x"])] {
+        for n in names {
+            write_entry(&dir.join(format!("{n}.desktop")), n);
+            write_entry(&dir.join(format!("sub{n}/{n}.desktop")), n);
+        }
+    }
+    let read = |dir: &Path| Linked::read(dir, "remote-".into(), 1, Seen::new());
+    assert!(read(&a) == read(&b), "the same programs compare equal");
+
+    let key = base.path().join("applications/remote");
+    let hooks = Arc::new(AtomicUsize::new(0));
+    let (counted, watched) = (hooks.clone(), key.clone());
+    when_linked_folder_answers(move |p| {
+        if p == watched {
+            counted.fetch_add(1, Ordering::SeqCst);
+        }
+    });
+    let slow = |dir: PathBuf| {
+        move || {
+            std::thread::sleep(reprisexdg::worker::WAIT + Duration::from_millis(300));
+            Linked::read(&dir, "remote-".into(), 1, Seen::new())
+        }
+    };
+    let end = Instant::now() + Duration::from_secs(10);
+    assert!(linked::list(&key, slow(a)).is_none());
+    while hooks.load(Ordering::SeqCst) == 0 && Instant::now() < end {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(hooks.load(Ordering::SeqCst), 1, "the first answer rescans");
+    assert!(linked::list(&key, slow(b)).is_some(), "the last answer");
+    linked::settled(&key);
+    std::thread::sleep(Duration::from_millis(200));
+    assert_eq!(
+        hooks.load(Ordering::SeqCst),
+        1,
+        "the same programs in another order rescan nothing"
+    );
+}
+
+#[test]
 fn group_files_apps_by_first_matching_category() {
     let app = |name: &str, cats: &[&str]| AppEntry {
         plain_name: None,

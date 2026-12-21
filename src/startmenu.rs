@@ -464,12 +464,15 @@ impl Uninstall {
 pub fn uninstall_offers(
     files: &std::collections::HashMap<reprisefs::apps::DesktopId, reprisefs::apps::EntryFile>,
 ) -> std::collections::HashMap<reprisefs::apps::DesktopId, Uninstall> {
-    use reprisefs::software::{flatpak_present, packagekit_present, remover_among};
+    use reprisefs::software::{flatpak_present, packagekit_present, remover_among, remover_unread};
     let installs = reprisefs::flatpak::installations();
     let (packagekit, flatpak) = (packagekit_present(), flatpak_present());
     (files.iter())
         .map(|(id, f)| {
-            let remover = remover_among(&f.path, &installs);
+            let remover = match f.linked {
+                true => remover_unread(&f.path, &installs),
+                false => remover_among(&f.path, &installs),
+            };
             (id.clone(), Uninstall::of(remover, packagekit, flatpak))
         })
         .collect()

@@ -837,6 +837,14 @@ impl AppsWatch {
             waited_out: Default::default(),
         });
         let weak = std::sync::Arc::downgrade(&apps);
+        reprisefs::apps::when_linked_folder_answers(move |_| {
+            if let Some(apps) = weak.upgrade()
+                && apps.started.is_completed()
+            {
+                apps.rescan();
+            }
+        });
+        let weak = std::sync::Arc::downgrade(&apps);
         let watch = Watch::new(move || {
             if let Some(apps) = weak.upgrade() {
                 apps.rescan();
