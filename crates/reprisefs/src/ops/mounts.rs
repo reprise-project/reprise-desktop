@@ -171,7 +171,7 @@ static HELD: Mutex<Option<(std::fs::File, Arc<[PathBuf]>)>> = Mutex::new(None);
 
 /// Every mount point in `/proc/self/mounts`; none when it cannot be read. The table is read again
 /// only once the kernel flags a mount or unmount on the file held open, so it is never stale.
-fn mount_points() -> Arc<[PathBuf]> {
+pub(crate) fn mount_points() -> Arc<[PathBuf]> {
     let mut held = HELD
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);

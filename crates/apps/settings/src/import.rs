@@ -336,13 +336,16 @@ pub trait System {
 /// This session's programs, files and Quick Launch folder.
 pub struct Live {
     apps: Vec<AppEntry>,
+    files: std::collections::HashMap<DesktopId, reprisefs::apps::EntryFile>,
     quick: Option<PathBuf>,
 }
 
 impl Live {
     pub fn new() -> Live {
+        let (apps, files) = reprisefs::apps::scan_files(&reprisefs::apps::default_dirs());
         Live {
-            apps: reprisefs::apps::scan(&reprisefs::apps::default_dirs()),
+            apps,
+            files,
             quick: ql::dir(),
         }
     }
@@ -357,11 +360,11 @@ impl Default for Live {
 impl System for Live {
     fn app(&self, id: &DesktopId) -> Option<(AppEntry, PathBuf)> {
         let a = self.apps.iter().find(|a| a.id == *id && a.shown)?;
-        Some((a.clone(), reprisefs::apps::find_file(id)?))
+        Some((a.clone(), self.files.get(id)?.path.clone()))
     }
     fn default_app(&self, mime: &str) -> Option<(AppEntry, PathBuf)> {
         let a = reprisefs::props::default_app_entry(mime, &self.apps)?;
-        Some((a.clone(), reprisefs::apps::find_file(&a.id)?))
+        Some((a.clone(), self.files.get(&a.id)?.path.clone()))
     }
     fn is_file(&self, path: &Path) -> bool {
         path.is_file()

@@ -1,23 +1,38 @@
-//! Folders and `.desktop` files an applications directory reaches through a link, which may lie on
-//! a mount that stops answering or answers slowly. The walking thread never reads through a link:
-//! each walk lists the folder, its subfolders and their `.desktop` texts (or reads a linked
-//! `.desktop` file) on a thread of its own and waits up to [`WAIT`]. Past it, and at once while an
-//! earlier listing of the link is out, the walk takes the link's last answer, so a link holds at
-//! most one thread. No watch goes below a link, as adding one through a mount that stopped
-//! answering blocks: each folder is listed again every [`POLL`] instead. A linked file is not: the
-//! watch on its own folder tells of the link coming, going or pointing elsewhere. An answer no walk
-//! took that differs from the last calls the [`when_linked_folder_answers`] hooks so the host scans
-//! again.
+//! Folders and `.desktop` files an applications directory reaches through a link or a mount
+//! point, which may lie on a mount that stops answering or answers slowly. The walking thread
+//! never reads through one: each walk lists the folder, its subfolders and their `.desktop` texts
+//! (or reads a linked `.desktop` file) on a thread of its own and waits up to [`WAIT`]. A link or
+//! mount point below it gets a thread of its own from that listing, so it holds neither: the
+//! listing waits for it only while it has no answer yet, up to [`BELOW_FIRST`] and [`BELOW_WAIT`]
+//! in all, and runs at most [`BELOW_THREADS`] such threads at once. Past the wait, and at once
+//! while an earlier listing of the link is out, the walk takes the link's last answer, so a link
+//! holds at most one thread. No watch goes below a link, as adding one through a mount that
+//! stopped answering blocks: each folder is listed again every [`POLL`] instead, less often while
+//! its answer stays the same. A linked file is not: the watch on its own folder tells of the link
+//! coming, going or pointing elsewhere. An answer no walk took that differs from the last calls
+//! the [`when_linked_folder_answers`] hooks so the host scans again; one that came before any hook
+//! calls the first hook added.
 use reprisebus::mutex::lock;
 use reprisexdg::worker::WAIT;
 use std::any::Any;
+use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Condvar, Mutex};
-use std::time::Duration;
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::time::{Duration, Instant};
 
 /// How often a folder below a link is listed again.
 const POLL: Duration = Duration::from_secs(10);
+/// Unchanged answers in a row past which [`poll`] lists a folder least often: every [`POLL`] times
+/// two to this power.
+const QUIET_MAX: u32 = 2;
+/// How long a listing waits for the first answer of a link below it.
+const BELOW_FIRST: Duration = Duration::from_millis(250);
+/// How long a listing waits on the links below it in all.
+const BELOW_WAIT: Duration = Duration::from_secs(1);
+/// Threads a listing runs at once for the links below it.
+const BELOW_THREADS: usize = 8;
 
 type Hook = Arc<dyn Fn(&Path) + Send + Sync>;
 /// Runs listing number `n` of a folder on the calling thread, then [`ended`].
@@ -29,8 +44,8 @@ type Key = (PathBuf, Option<PathBuf>);
 struct Held {
     /// The number of the listing out; no other starts until it ends.
     out: Option<u64>,
-    /// The number of the last listing started.
-    listings: u64,
+    /// No walk reaches it any more: dropped once the listing out ends.
+    unreached: bool,
     /// The number of the listing a walk waits on.
     waited: Option<u64>,
     /// A walk took `last` while the listing out was in another walk's wait.
@@ -43,24 +58,80 @@ struct Held {
     slow: bool,
     /// The last walk's listing, for [`poll`].
     relist: Option<Relist>,
-    /// Listed again every [`POLL`]: a folder below a link.
+    /// Listed again by [`poll`]: a folder below a link.
     polled: bool,
+    /// Answers in a row that were the same as the one before, up to [`QUIET_MAX`].
+    quiet: u32,
+    /// [`poll`]s to skip before the next listing.
+    skip: u32,
 }
 
 static HELD: Mutex<BTreeMap<Key, Held>> = Mutex::new(BTreeMap::new());
+/// The number of the last listing started, of any link, so a link dropped and listed again never
+/// takes a number still out.
+static STARTED: AtomicU64 = AtomicU64::new(0);
+/// What the listing this thread runs may still spend on the links below it.
+struct Below {
+    /// Wait left, from [`BELOW_WAIT`].
+    left: Duration,
+    /// Threads it started that run still.
+    running: Arc<AtomicUsize>,
+}
+
+thread_local! {
+    /// Set while this thread runs a listing, whose links below are listed on threads of their own.
+    static BELOW: RefCell<Option<Below>> = const { RefCell::new(None) };
+}
 /// Notified as a listing ends.
 static ENDED: Condvar = Condvar::new();
-static HOOKS: Mutex<Vec<Hook>> = Mutex::new(Vec::new());
+static HOOKS: Mutex<Hooks> = Mutex::new(Hooks {
+    hooks: Vec::new(),
+    unheard: None,
+});
+
+#[derive(Default)]
+struct Hooks {
+    hooks: Vec<Hook>,
+    /// A folder answered with what no walk took while there was no hook to call.
+    unheard: Option<PathBuf>,
+}
+
+impl Hooks {
+    /// The hooks to call for an answer of `path` no walk took; with none, the first added is owed it.
+    fn answered(&mut self, path: &Path) -> Vec<Hook> {
+        if self.hooks.is_empty() {
+            self.unheard = Some(path.to_path_buf());
+        }
+        self.hooks.clone()
+    }
+
+    /// Adds `hook`; the folder it is owed a call for, if any.
+    fn add(&mut self, hook: Hook) -> Option<PathBuf> {
+        self.hooks.push(hook);
+        self.unheard.take()
+    }
+}
 
 /// Calls `hook` with the folder, on another thread, each time a linked folder answers with what
-/// no walk took.
+/// no walk took, and once for such an answer that came before any hook.
+/// The folders below links are listed again every [`POLL`] from then on.
 pub fn when_linked_folder_answers(hook: impl Fn(&Path) + Send + Sync + 'static) {
-    lock(&HOOKS).push(Arc::new(hook));
+    let hook: Hook = Arc::new(hook);
+    if let Some(path) = lock(&HOOKS).add(hook.clone()) {
+        let spawned = std::thread::Builder::new()
+            .name("linked-apps".into())
+            .spawn(move || hook(&path));
+        if let Err(e) = spawned {
+            log::warn!("apps: no thread to call a new hook: {e}");
+        }
+    }
+    poll_from_now();
 }
 
 /// `job`, the listing of link `path`, if it answers within [`WAIT`]; else, and at once while an
-/// earlier listing of `path` is out, its last answer. The link's own folder is read here, so it
-/// must not lie below another link.
+/// earlier listing of `path` is out, its last answer. Called from another link's listing, it
+/// waits only for a first answer, within that listing's [`Below`]; the hooks tell of a later one.
+/// The link's own folder is read on the calling thread.
 pub(super) fn list<T>(path: &Path, job: impl Fn() -> T + Send + Sync + 'static) -> Option<T>
 where
     T: Clone + PartialEq + Send + 'static,
@@ -81,33 +152,50 @@ where
     T: Clone + PartialEq + Send + 'static,
 {
     let key: Key = (path.to_path_buf(), std::fs::read_link(path).ok());
+    let running = BELOW.with_borrow(|b| b.as_ref().map(|b| b.running.clone()));
+    let full = || (running.as_ref()).is_some_and(|r| r.load(Ordering::SeqCst) >= BELOW_THREADS);
     let mut held = lock(&HELD);
     held.retain(|(p, to), _| p != path || *to == key.1);
     let entry = held.entry(key.clone()).or_default();
     entry.polled = polled;
+    entry.unreached = false;
     if entry.out.is_some() {
         entry.owed = true;
         return last(entry);
     }
     let listed = key.clone();
     entry.relist = Some(Arc::new(move |n| {
-        let found = std::panic::catch_unwind(std::panic::AssertUnwindSafe(&job));
+        let found = below_links(|| std::panic::catch_unwind(std::panic::AssertUnwindSafe(&job)));
         if found.is_err() {
             log::warn!("apps: listing {} panicked", listed.0.display());
         }
         ended(&listed, n, found.ok());
     }));
+    if full() {
+        held = wait_ended(held, below_left(), |_| full());
+    }
+    let entry = held.get_mut(&key)?;
+    if entry.out.is_some() {
+        entry.owed = true;
+        return last(entry);
+    }
+    if full() {
+        return last(entry);
+    }
     let Some(n) = start(&key, entry) else {
         return last(entry);
     };
-    entry.waited = Some(n);
-    if polled {
-        poll_from_now();
+    let wait = match running {
+        None => WAIT,
+        Some(_) if entry.last.is_some() => Duration::ZERO,
+        Some(_) => BELOW_FIRST.min(below_left()),
+    };
+    if wait.is_zero() {
+        return last(entry);
     }
+    entry.waited = Some(n);
     let ours = |h: &mut BTreeMap<Key, Held>| h.get(&key).is_some_and(|e| e.out == Some(n));
-    let mut held = (ENDED.wait_timeout_while(held, WAIT, ours))
-        .unwrap_or_else(|e| e.into_inner())
-        .0;
+    let mut held = wait_ended(held, wait, ours);
     let entry = held.get_mut(&key)?;
     if entry.waited == Some(n) {
         entry.waited = None;
@@ -115,14 +203,48 @@ where
     if entry.out == Some(n) {
         if !std::mem::replace(&mut entry.slow, true) {
             log::warn!(
-                "apps: {} did not answer within {WAIT:?}; walks take its last listing until it does",
+                "apps: {} did not answer within {wait:?}; walks take its last listing until it does",
                 path.display()
             );
         }
     } else if entry.last_of >= n && std::mem::take(&mut entry.slow) {
-        log::info!("apps: {} answers within {WAIT:?} again", path.display());
+        log::info!("apps: {} answers within {wait:?} again", path.display());
     }
     last(entry)
+}
+
+/// Runs `job` as a listing, whose links below spend a [`Below`] of their own.
+fn below_links<T>(job: impl FnOnce() -> T) -> T {
+    BELOW.set(Some(Below {
+        left: BELOW_WAIT,
+        running: Arc::new(AtomicUsize::new(0)),
+    }));
+    let found = job();
+    BELOW.set(None);
+    found
+}
+
+/// The wait the listing this thread runs has left for the links below it.
+fn below_left() -> Duration {
+    BELOW.with_borrow(|b| b.as_ref().map_or(Duration::ZERO, |b| b.left))
+}
+
+/// Waits on [`ENDED`] while `busy`, up to `wait`, spending it from this thread's [`Below`].
+fn wait_ended<'a>(
+    held: MutexGuard<'a, BTreeMap<Key, Held>>,
+    wait: Duration,
+    busy: impl FnMut(&mut BTreeMap<Key, Held>) -> bool,
+) -> MutexGuard<'a, BTreeMap<Key, Held>> {
+    let started = Instant::now();
+    let held = (ENDED.wait_timeout_while(held, wait, busy))
+        .unwrap_or_else(|e| e.into_inner())
+        .0;
+    BELOW.with_borrow_mut(|b| {
+        if let Some(b) = b {
+            b.left = b.left.saturating_sub(started.elapsed());
+        }
+    });
+    held
 }
 
 /// Whether a walk listed `path` through [`list`] or [`read_file`], and whether [`poll`] lists it
@@ -132,9 +254,16 @@ pub(super) fn listed(path: &Path) -> Option<bool> {
     (lock(&HELD).iter()).find_map(|((p, _), h)| (p == path).then_some(h.polled))
 }
 
-/// Drops what links below `dir` left that a walk of `dir` no longer reached at `reached`.
+/// Drops what links below `dir` left that a walk of `dir` no longer reached at `reached`; one
+/// with a listing out goes once it ends, so a link never has two listings out.
 pub(super) fn keep_reached(dir: &Path, reached: &[PathBuf]) {
-    lock(&HELD).retain(|(p, _), _| !p.starts_with(dir) || reached.contains(p));
+    lock(&HELD).retain(|(p, _), entry| {
+        if !p.starts_with(dir) || reached.contains(p) {
+            return true;
+        }
+        entry.unreached = true;
+        entry.out.is_some()
+    });
 }
 
 fn last<T: Clone + 'static>(held: &Held) -> Option<T> {
@@ -144,15 +273,31 @@ fn last<T: Clone + 'static>(held: &Held) -> Option<T> {
 /// Starts the next listing of `key` on a thread; its number, None without a thread.
 fn start(key: &Key, entry: &mut Held) -> Option<u64> {
     let relist = entry.relist.clone()?;
-    let n = entry.listings + 1;
+    let n = STARTED.fetch_add(1, Ordering::Relaxed) + 1;
+    let running = BELOW.with_borrow(|b| b.as_ref().map(|b| b.running.clone()));
+    let counted = running.clone();
+    if let Some(r) = &running {
+        r.fetch_add(1, Ordering::SeqCst);
+    }
     let spawned = std::thread::Builder::new()
         .name("linked-apps".into())
-        .spawn(move || relist(n));
+        .spawn(move || {
+            relist(n);
+            if let Some(r) = counted {
+                // Under the lock, so a listing waiting for a free thread sees it.
+                let held = lock(&HELD);
+                r.fetch_sub(1, Ordering::SeqCst);
+                drop(held);
+                ENDED.notify_all();
+            }
+        });
     if let Err(e) = spawned {
         log::warn!("apps: no thread to list {}: {e}", key.0.display());
+        if let Some(r) = running {
+            r.fetch_sub(1, Ordering::SeqCst);
+        }
         return None;
     }
-    entry.listings = n;
     entry.out = Some(n);
     Some(n)
 }
@@ -161,7 +306,7 @@ fn start(key: &Key, entry: &mut Held) -> Option<u64> {
 fn ended<T: PartialEq + Send + 'static>(key: &Key, n: u64, found: Option<T>) {
     let mut held = lock(&HELD);
     let mut missed = false;
-    // Gone when no walk reaches the link any more.
+    // Gone when the link points elsewhere now.
     if let Some(entry) = held.get_mut(key) {
         if entry.out == Some(n) {
             entry.out = None;
@@ -169,29 +314,49 @@ fn ended<T: PartialEq + Send + 'static>(key: &Key, n: u64, found: Option<T>) {
         if let Some(found) = found {
             let before = (entry.last.as_ref()).and_then(|l| l.downcast_ref::<T>());
             let changed = before != Some(&found);
+            if changed {
+                (entry.quiet, entry.skip) = (0, 0);
+            } else {
+                entry.quiet = (entry.quiet + 1).min(QUIET_MAX);
+            }
             let owed = std::mem::take(&mut entry.owed);
             missed = changed && (owed || entry.waited != Some(n));
             entry.last = Some(Box::new(found));
             entry.last_of = n;
+        }
+        if entry.unreached && entry.out.is_none() {
+            held.remove(key);
+            missed = false;
         }
     }
     drop(held);
     ENDED.notify_all();
     if missed {
         log::info!("apps: {} answered", key.0.display());
-        let hooks = lock(&HOOKS).clone();
+        let hooks = lock(&HOOKS).answered(&key.0);
         for hook in hooks {
             hook(&key.0);
         }
     }
 }
 
-/// Lists again each folder with no listing out.
+/// Lists again each folder with no listing out, skipping more polls the longer its answer stays
+/// the same.
 fn poll() {
+    poll_where(|_| true);
+}
+
+/// [`poll`] over the links `listed` picks.
+fn poll_where(listed: impl Fn(&Path) -> bool) {
     let mut held = lock(&HELD);
-    for (key, entry) in held.iter_mut() {
-        if entry.polled && entry.out.is_none() {
-            start(key, entry);
+    for (key, entry) in held.iter_mut().filter(|(key, _)| listed(&key.0)) {
+        if !entry.polled || entry.out.is_some() {
+            continue;
+        }
+        if entry.skip > 0 {
+            entry.skip -= 1;
+        } else if start(key, entry).is_some() {
+            entry.skip = (1 << entry.quiet) - 1;
         }
     }
 }
@@ -368,13 +533,42 @@ mod tests {
         let hooks = hooked(path);
         let job = || SHOWN.load(Ordering::SeqCst);
         assert_eq!(list(path, job), Some(1));
-        poll();
+        poll_where(|p| p == path);
         settled(path);
         SHOWN.store(2, Ordering::SeqCst);
-        poll();
+        poll_where(|p| p == path);
         settled(path);
         assert_eq!(calls(&hooks, 1), 1, "only the change rescans");
         assert_eq!(list(path, job), Some(2));
+    }
+
+    #[test]
+    fn a_folder_answering_the_same_is_polled_less_often_until_it_changes() {
+        static CALLS: AtomicUsize = AtomicUsize::new(0);
+        static SHOWN: AtomicU32 = AtomicU32::new(1);
+        let path = Path::new("/reprise-test/linked-quiet");
+        let job = || {
+            CALLS.fetch_add(1, Ordering::SeqCst);
+            SHOWN.load(Ordering::SeqCst)
+        };
+        let polls = |n: usize| -> Vec<usize> {
+            (0..n)
+                .map(|_| {
+                    poll_where(|p| p == path);
+                    settled(path);
+                    CALLS.load(Ordering::SeqCst)
+                })
+                .collect()
+        };
+        assert_eq!(list(path, job), Some(1));
+        assert_eq!(
+            polls(8),
+            [2, 3, 3, 4, 4, 4, 4, 5],
+            "every poll, then every second, then every fourth"
+        );
+        SHOWN.store(2, Ordering::SeqCst);
+        assert_eq!(list(path, job), Some(2), "a walk lists it at once");
+        assert_eq!(polls(2), [7, 8], "a change starts the polls over");
     }
 
     #[test]
@@ -383,7 +577,7 @@ mod tests {
         let path = Path::new("/reprise-test/linked-file");
         let job = || CALLS.fetch_add(1, Ordering::SeqCst);
         assert_eq!(read_file(path, job), Some(0));
-        poll();
+        poll_where(|p| p == path);
         settled(path);
         assert_eq!(CALLS.load(Ordering::SeqCst), 1, "the poll skips it");
         assert_eq!(read_file(path, job), Some(1), "a walk reads it again");
@@ -408,6 +602,109 @@ mod tests {
             1,
             "the old target's answer is dropped"
         );
+    }
+
+    #[test]
+    fn a_link_no_walk_reaches_keeps_its_one_listing_out_until_it_ends() {
+        static OPEN: AtomicBool = AtomicBool::new(false);
+        static CALLS: AtomicUsize = AtomicUsize::new(0);
+        let dir = Path::new("/reprise-test/linked-unreached");
+        let path = dir.join("inner");
+        let job = || {
+            CALLS.fetch_add(1, Ordering::SeqCst);
+            while !OPEN.load(Ordering::SeqCst) {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            3
+        };
+        assert_eq!(list(&path, job), None);
+        keep_reached(dir, &[]);
+        assert_eq!(listed(&path), Some(true), "kept while its listing is out");
+        assert_eq!(list(&path, job), None, "taken up again with no new listing");
+        keep_reached(dir, &[]);
+        assert_eq!(CALLS.load(Ordering::SeqCst), 1, "one listing at a time");
+
+        OPEN.store(true, Ordering::SeqCst);
+        let end = Instant::now() + Duration::from_secs(5);
+        while listed(&path).is_some() {
+            assert!(Instant::now() < end, "dropped once its listing ends");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    #[test]
+    fn a_link_below_another_waits_a_slice_for_its_first_answer_then_takes_its_last_at_once() {
+        let (outer, inner) = (
+            Path::new("/reprise-test/linked-outer"),
+            Path::new("/reprise-test/linked-outer/inner"),
+        );
+        let hooks = hooked(inner);
+        let job = move || {
+            let started = Instant::now();
+            let found = list(inner, || past_the_wait(5));
+            (found, started.elapsed())
+        };
+        let (found, waited) = list(outer, job).expect("the outer listing");
+        assert_eq!(found, None);
+        assert!(
+            (BELOW_FIRST..WAIT).contains(&waited),
+            "waits {BELOW_FIRST:?} for a first answer, waited {waited:?}"
+        );
+        settled(inner);
+        assert_eq!(calls(&hooks, 1), 1, "its answer rescans");
+        let (found, waited) = list(outer, job).expect("the outer listing");
+        assert_eq!(found, Some(5));
+        assert!(waited < BELOW_FIRST, "takes its last answer at once");
+    }
+
+    #[test]
+    fn a_link_below_another_answering_at_once_is_in_the_first_listing() {
+        let (outer, inner) = (
+            Path::new("/reprise-test/linked-healthy"),
+            Path::new("/reprise-test/linked-healthy/inner"),
+        );
+        assert_eq!(list(outer, move || list(inner, || 6)), Some(Some(6)));
+    }
+
+    #[test]
+    fn a_listing_runs_at_most_eight_threads_below_it_and_waits_a_second_in_all() {
+        static OPEN: AtomicBool = AtomicBool::new(false);
+        let hung = || {
+            while !OPEN.load(Ordering::SeqCst) {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            1
+        };
+        let dir = Path::new("/reprise-test/linked-many");
+        let started = Instant::now();
+        let found = below_links(|| {
+            (0..20)
+                .filter_map(|i| read_file(&dir.join(i.to_string()), hung))
+                .count()
+        });
+        let waited = started.elapsed();
+        let out = (lock(&HELD).iter())
+            .filter(|((p, _), h)| p.starts_with(dir) && h.out.is_some())
+            .count();
+        OPEN.store(true, Ordering::SeqCst);
+        assert_eq!(found, 0);
+        assert_eq!(out, BELOW_THREADS, "threads started");
+        assert!(
+            (BELOW_WAIT..BELOW_WAIT * 2).contains(&waited),
+            "waits {BELOW_WAIT:?} in all, waited {waited:?}"
+        );
+    }
+
+    #[test]
+    fn an_answer_before_any_hook_calls_the_first_hook_added_once() {
+        let mut hooks = Hooks::default();
+        let folder = Path::new("/reprise-test/linked-unheard");
+        assert!(hooks.answered(folder).is_empty());
+        let hook: Hook = Arc::new(|_| {});
+        assert_eq!(hooks.add(hook.clone()).as_deref(), Some(folder));
+        assert_eq!(hooks.add(hook), None, "the second hook is owed nothing");
+        assert_eq!(hooks.answered(folder).len(), 2);
+        assert_eq!(hooks.unheard, None, "an answer with hooks is heard");
     }
 
     #[test]

@@ -856,6 +856,115 @@ fn a_symlink_loop_below_an_applications_dir_is_read_once() {
     assert_eq!(entry_folders(&dir), [dir.clone(), dir.join("vendor")]);
 }
 
+/// Starts a listing of `link` that answers nothing until `open` is set.
+fn hung_until(open: &'static std::sync::atomic::AtomicBool, link: &Path) {
+    let job = || {
+        while !open.load(std::sync::atomic::Ordering::SeqCst) {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        Linked::read(Path::new("/nowhere"), String::new(), 0, Seen::new())
+    };
+    assert!(linked::list(link, job).is_none());
+}
+
+#[test]
+fn a_link_below_a_link_is_listed_on_its_own_and_shown_in_the_first_scan() {
+    let base = tempfile::tempdir().unwrap();
+    let [apps, store, deep] = ["applications", "store", "deep"].map(|n| base.path().join(n));
+    write_entry(&store.join("app.desktop"), "app");
+    write_entry(&deep.join("deep.desktop"), "deep");
+    std::fs::create_dir_all(&apps).unwrap();
+    std::os::unix::fs::symlink(&store, apps.join("remote")).unwrap();
+    std::os::unix::fs::symlink(&deep, store.join("inner")).unwrap();
+    let inner = apps.join("remote/inner");
+    let ids = |list: Vec<AppEntry>| {
+        list.into_iter()
+            .map(|a| a.id.to_string())
+            .collect::<Vec<_>>()
+    };
+
+    assert_eq!(
+        ids(scan(std::slice::from_ref(&apps))),
+        ["remote-app.desktop", "remote-inner-deep.desktop"]
+    );
+    assert_eq!(
+        linked::listed(&inner),
+        Some(true),
+        "the inner link is listed on its own and polled"
+    );
+}
+
+#[test]
+fn a_mount_point_in_an_applications_dir_is_listed_on_its_own() {
+    let base = tempfile::tempdir().unwrap();
+    let apps = base.path().join("applications");
+    write_entry(&apps.join("drive/app.desktop"), "app");
+    let real = std::fs::canonicalize(&apps).unwrap().join("drive");
+    let mut reached = Vec::new();
+    let folders = walk_from(
+        &apps,
+        String::new(),
+        0,
+        &mut Seen::new(),
+        &mut reached,
+        Walking::Top,
+        &[real],
+    );
+    let drive = apps.join("drive");
+    assert_eq!(reached, std::slice::from_ref(&drive));
+    assert_eq!(
+        linked::listed(&drive),
+        Some(true),
+        "listed on a thread and polled"
+    );
+    let linked: Vec<_> = (folders.iter())
+        .filter(|f| f.linked)
+        .flat_map(|f| f.files.iter().map(|(id, _, _)| id.to_string()))
+        .collect();
+    assert_eq!(linked, ["drive-app.desktop"]);
+}
+
+#[test]
+fn find_file_walks_only_the_folders_its_id_names_and_skips_a_hung_link() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    static OPEN: AtomicBool = AtomicBool::new(false);
+    let base = tempfile::tempdir().unwrap();
+    let (apps, store) = (base.path().join("applications"), base.path().join("store"));
+    write_entry(&apps.join("local.desktop"), "local");
+    write_entry(&store.join("app.desktop"), "app");
+    for name in ["dead", "other", "remote"] {
+        std::os::unix::fs::symlink(&store, apps.join(name)).unwrap();
+    }
+    let dirs = [apps.clone()];
+    let find = |id: &str| find_file_in(&dirs, &id.parse().unwrap());
+
+    assert_eq!(find("local.desktop"), Some(apps.join("local.desktop")));
+    assert_eq!(find("missing.desktop"), None);
+    assert_eq!(
+        find("remote-app.desktop"),
+        Some(apps.join("remote/app.desktop"))
+    );
+    assert_eq!(linked::listed(&apps.join("remote")), Some(true));
+    assert_eq!(
+        linked::listed(&apps.join("other")),
+        None,
+        "a link the id does not name is never listed"
+    );
+
+    hung_until(&OPEN, &apps.join("dead"));
+    let started = std::time::Instant::now();
+    assert_eq!(
+        find("dead-app.desktop"),
+        None,
+        "nothing behind the hung link"
+    );
+    assert!(
+        started.elapsed() < reprisexdg::worker::WAIT / 2,
+        "the hung link is skipped at once"
+    );
+    OPEN.store(true, Ordering::SeqCst);
+}
+
 #[test]
 fn a_linked_listing_in_another_order_and_numbering_runs_no_hooks() {
     use std::sync::Arc;

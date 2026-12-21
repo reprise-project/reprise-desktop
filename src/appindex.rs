@@ -309,16 +309,16 @@ mod tests {
     }
 
     #[test]
-    fn a_linked_folder_that_answered_late_then_stopped_never_holds_a_walk() {
+    fn a_linked_folder_that_answered_then_stopped_never_holds_a_walk() {
         if !crate::harness::in_child_with_mounts(
-            "appindex::tests::a_linked_folder_that_answered_late_then_stopped_never_holds_a_walk",
+            "appindex::tests::a_linked_folder_that_answered_then_stopped_never_holds_a_walk",
         ) {
             return;
         }
         let base = crate::harness::scratch().join("appindex-late");
         let (apps, remote) = (base.join("applications"), base.join("remote"));
         std::fs::create_dir_all(&apps).expect("mkdir");
-        std::fs::create_dir_all(remote.join("sub")).expect("mkdir");
+        std::fs::create_dir_all(&remote).expect("mkdir");
         let text = "[Desktop Entry]\nType=Application\nName=Jukebox\nExec=true\n";
         std::fs::write(remote.join("jukebox.desktop"), text).expect("write");
         let link = apps.join("remote");
@@ -339,16 +339,17 @@ mod tests {
                 .any(|a| a.id.as_str() == "remote-jukebox.desktop")
         };
 
-        let stopped_sub = crate::harness::StoppedMount::over(&remote.join("sub"));
+        let late = crate::harness::StoppedMount::over(&remote);
         assert!(!listed(), "a walk goes on without the late folder");
-        drop(stopped_sub);
+        drop(late);
         answered
             .recv_timeout(Duration::from_secs(5))
             .expect("the late answer runs the hooks");
+        assert!(listed(), "a walk lists it again once it answers");
 
         let stopped = crate::harness::StoppedMount::over(&remote);
         let started = std::time::Instant::now();
-        assert!(listed(), "a walk takes the late answer");
+        assert!(listed(), "a walk takes the last answer");
         assert!(listed(), "so does the next");
         assert_eq!(
             reprisefs::apps::entry_folders(&apps),
