@@ -22,12 +22,12 @@ pub(crate) use erase::{
 };
 pub use fileio::{
     LinkRefused, copy_xattrs, create_temp_beside, is_read_only, locked_edit, locked_with,
-    open_regular, open_regular_nofollow, read_regular, read_regular_nofollow, real_path,
+    open_regular, open_regular_nofollow, read_regular, read_regular_nofollow, real_path, umask,
     write_atomic, write_document, write_document_making_folders, write_document_with,
     write_private,
 };
 pub(crate) use fileio::{
-    create_temp_ending, gvfs_root, on_a_drive, read_held, read_opened, temp_part,
+    create_temp_ending, gadget_folder, gvfs_root, on_a_drive, read_held, read_opened, temp_part,
 };
 pub use left::{Left, LeftOut, Stayed, Why};
 pub use mounts::{is_mount_point, mount_root, refuse_holding_mount, refuse_mount_point};

@@ -1684,7 +1684,7 @@ fn on_gadget(from: &Path, to: &Path) -> Option<(PathBuf, PathBuf)> {
     let (old, new) = (from.file_name()?, to.file_name()?);
     let dir = std::fs::canonicalize(dir).ok()?;
     let root = crate::ops::gvfs_root(&dir)?;
-    gadget_folder(&dir, &root).then(|| (dir.join(old), dir.join(new)))
+    crate::ops::gadget_folder(&dir, &root).then(|| (dir.join(old), dir.join(new)))
 }
 
 /// Whether `to` is taken on a phone, whose folder may fold case: by any entry of the folder's
@@ -1864,16 +1864,6 @@ thread_local! {
         const { std::cell::RefCell::new(None) };
 }
 
-/// Whether `dir` is inside a phone's or camera's folder of gvfs's FUSE mount at `root`, named
-/// `mtp:host=...` or `gphoto2:host=...`.
-fn gadget_folder(dir: &Path, root: &Path) -> bool {
-    let share = dir.strip_prefix(root).ok().and_then(|d| d.iter().next());
-    share
-        .and_then(|s| s.to_str())
-        .and_then(|s| s.split_once(':'))
-        .is_some_and(|(scheme, _)| crate::portable::SCHEMES.contains(&scheme))
-}
-
 /// Whether `to` is `from`'s own directory entry under a name that differs
 /// only in case: same folder, same inode. Two hard links with such names
 /// match too; `rename_case` then finds `to` taken and refuses.
@@ -1936,7 +1926,11 @@ mod tests {
             ("/run/user/1000/gvfs", false),
             ("/home/u/mtp:host=Pixel", false),
         ] {
-            assert_eq!(gadget_folder(Path::new(dir), root), gadget, "{dir}");
+            assert_eq!(
+                crate::ops::gadget_folder(Path::new(dir), root),
+                gadget,
+                "{dir}"
+            );
         }
     }
 

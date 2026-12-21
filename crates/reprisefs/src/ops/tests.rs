@@ -5048,6 +5048,71 @@ fn walkdir(dir: &Path) -> Vec<String> {
 }
 
 #[test]
+fn a_copy_off_a_camera_takes_new_modes_under_the_umask_and_no_zero_dates() {
+    use std::os::unix::fs::PermissionsExt;
+    use std::time::{Duration, UNIX_EPOCH};
+    let t = tempfile::tempdir().unwrap();
+    let (src, home) = (t.path().join("camera"), t.path().join("home"));
+    fs::create_dir_all(src.join("DCIM/100CAM")).unwrap();
+    fs::create_dir(&home).unwrap();
+    let shot = src.join("DCIM/100CAM/a.jpg");
+    fs::write(&shot, "picture").unwrap();
+    let taken = UNIX_EPOCH + Duration::from_secs(1_721_070_300);
+    let set = |p: &Path, mode: u32, t: std::time::SystemTime| {
+        fs::set_permissions(p, fs::Permissions::from_mode(mode)).unwrap();
+        fs::File::open(p).unwrap().set_modified(t).unwrap();
+    };
+    set(&shot, 0o600, taken);
+    set(&src.join("DCIM/100CAM"), 0o700, UNIX_EPOCH);
+    set(&src.join("DCIM"), 0o700, UNIX_EPOCH);
+    let sc = |_: &str| None;
+
+    super::fileio::GADGET.set(true);
+    let put = put_in(
+        &src.join("DCIM"),
+        "DCIM",
+        false,
+        &home,
+        DropOp::Copy,
+        &[],
+        &sc,
+    );
+    super::fileio::GADGET.set(false);
+
+    assert_eq!(put.unwrap(), "DCIM");
+    let umask = umask();
+    let meta = |p: &str| fs::metadata(home.join(p)).unwrap();
+    for folder in ["DCIM", "DCIM/100CAM"] {
+        assert_eq!(
+            meta(folder).permissions().mode() & 0o7777,
+            0o777 & !umask,
+            "{folder}"
+        );
+        assert_ne!(
+            meta(folder).modified().unwrap(),
+            UNIX_EPOCH,
+            "{folder} is not dated 0"
+        );
+    }
+    let file = meta("DCIM/100CAM/a.jpg");
+    assert_eq!(file.permissions().mode() & 0o7777, 0o666 & !umask);
+    assert_eq!(
+        file.modified().unwrap(),
+        taken,
+        "the picture keeps its date"
+    );
+}
+
+#[test]
+fn the_umask_is_read_from_proc_status() {
+    let umask_in = super::fileio::umask_in;
+    assert_eq!(umask_in("Name:\tx\nUmask:\t0022\nState:\tR\n"), Some(0o022));
+    assert_eq!(umask_in("Umask:\t0077\n"), Some(0o077));
+    assert_eq!(umask_in("Name:\tx\n"), None);
+    assert!(umask_in(&fs::read_to_string("/proc/self/status").unwrap()).is_some());
+}
+
+#[test]
 fn a_copy_onto_a_file_system_without_modes_lands_whole_and_other_mode_failures_fail() {
     let t = tempfile::tempdir().unwrap();
     let (src, phone) = (t.path().join("src"), t.path().join("phone"));

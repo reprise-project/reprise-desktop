@@ -644,8 +644,14 @@ pub fn own_size_modified(
     }?;
     let modified = (own.modified().ok())
         .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-        .map(|d| d.as_secs() as i64);
+        .and_then(|d| dated(d.as_secs() as i64));
     Some((own.len(), modified))
+}
+
+/// A modification time as the Date Modified column shows it: 0 is none, which gvfs gives for a
+/// camera's or phone's folder that has no date.
+fn dated(secs: i64) -> Option<i64> {
+    (secs != 0).then_some(secs)
 }
 
 /// The size and date the columns show are a symlink's own, a shortcut's as its Properties sheet
@@ -680,7 +686,7 @@ fn item_with(
         .unwrap_or_default();
     let hidden = p.file_name().is_some_and(|n| listed.hides(n));
     let (size, modified) = match (&stat, own_size_modified(p, is_link, meta.as_ref())) {
-        (Some(s), None) => (s.size, Some(s.modified)),
+        (Some(s), None) => (s.size, dated(s.modified)),
         (_, own) => own.unwrap_or((0, None)),
     };
     let mime = if globs.is_empty() || is_dir {
@@ -1142,6 +1148,21 @@ mod tests {
             "a folder's size and date come from a statx: {calls:?}"
         );
         assert!(items[0].is_dir && items[0].modified.is_some());
+    }
+    #[test]
+    fn a_date_of_0_lists_as_none() {
+        let t = tempfile::tempdir().unwrap();
+        std::fs::create_dir(t.path().join("DCIM")).unwrap();
+        std::fs::write(t.path().join("a.jpg"), "").unwrap();
+        for n in ["DCIM", "a.jpg"] {
+            let f = std::fs::File::open(t.path().join(n)).unwrap();
+            f.set_modified(std::time::UNIX_EPOCH).unwrap();
+        }
+        let items = try_read_dir(t.path(), &MimeDb::empty()).unwrap();
+        assert_eq!(items.len(), 2);
+        for it in items {
+            assert_eq!(it.modified, None, "{}", it.name);
+        }
     }
     #[test]
     fn folders_first_then_case_insensitive_with_hidden_flagged() {

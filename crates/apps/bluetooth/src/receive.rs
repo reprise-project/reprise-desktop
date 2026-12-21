@@ -113,21 +113,9 @@ fn as_new_file(path: &Path) -> io::Result<()> {
             "not a regular file",
         ));
     }
-    f.set_permissions(std::fs::Permissions::from_mode(0o666 & !umask()))
-}
-
-/// The process's umask, read from /proc so no thread sees it changed; 077 when unreadable.
-fn umask() -> u32 {
-    std::fs::read_to_string("/proc/self/status")
-        .ok()
-        .and_then(|s| umask_in(&s))
-        .unwrap_or(0o077)
-}
-
-/// The `Umask:` line of /proc/<pid>/status text.
-fn umask_in(status: &str) -> Option<u32> {
-    let v = status.lines().find_map(|l| l.strip_prefix("Umask:"))?;
-    u32::from_str_radix(v.trim(), 8).ok()
+    f.set_permissions(std::fs::Permissions::from_mode(
+        0o666 & !reprisefs::ops::umask(),
+    ))
 }
 
 fn shown(name: &str) -> String {
@@ -277,16 +265,12 @@ mod tests {
         std::fs::set_permissions(&from, std::fs::Permissions::from_mode(0o600)).unwrap();
         let to = land(&from, &dir.join("Downloads"), "a.txt").unwrap();
         let mode = std::fs::metadata(&to).unwrap().permissions().mode() & 0o777;
-        assert_eq!(mode, 0o666 & !umask(), "0666 under the umask");
+        assert_eq!(
+            mode,
+            0o666 & !reprisefs::ops::umask(),
+            "0666 under the umask"
+        );
         std::fs::remove_dir_all(&dir).unwrap();
-    }
-
-    #[test]
-    fn the_umask_is_read_from_proc_status() {
-        assert_eq!(umask_in("Name:\tx\nUmask:\t0022\nState:\tR\n"), Some(0o022));
-        assert_eq!(umask_in("Umask:\t0077\n"), Some(0o077));
-        assert_eq!(umask_in("Name:\tx\n"), None);
-        assert!(umask_in(&std::fs::read_to_string("/proc/self/status").unwrap()).is_some());
     }
 
     #[test]
