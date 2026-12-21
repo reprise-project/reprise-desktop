@@ -97,19 +97,44 @@ pub struct Prompts {
     pub any: bool,
     /// The server's default printer: pkexec does not set it, so the account sets its own instead.
     pub set_default: bool,
-    /// Cancelling every document: pkexec cancels each one, cups-pk-helper asks only for other
-    /// people's.
+    /// Cancelling every document, whoever owns them: pkexec cancels each one, cups-pk-helper asks
+    /// only for other people's ([`Prompts::for_queue`]).
     pub cancel_all: bool,
 }
 
-/// [`Prompts`] for this account: cupsd refuses its own admin requests (it lets its SystemGroup
-/// through) and cups-pk-helper or pkexec is there to ask.
-pub fn prompts(c: &Client) -> Prompts {
-    let refused = matches!(peer_admin(c), Err(Error::Denied));
-    let helper = c.helper.installed();
+impl Prompts {
+    /// Whether pausing, resuming, restarting or cancelling `job` asks `user`: cupsd takes it for
+    /// their own.
+    pub fn for_job(&self, job: &Job, user: &str) -> bool {
+        self.any && job.owner != user
+    }
+
+    /// These with `cancel_all` as `user` finds it for a queue holding `jobs`.
+    pub fn for_queue<'a>(self, jobs: impl IntoIterator<Item = &'a Job>, user: &str) -> Prompts {
+        Prompts {
+            cancel_all: self.cancel_all || jobs.into_iter().any(|j| self.for_job(j, user)),
+            ..self
+        }
+    }
+}
+
+/// Whether cupsd refuses this account's own admin requests (it lets its SystemGroup through).
+/// None when it gave no answer.
+pub fn refuses_admin(c: &Client) -> Option<bool> {
+    match peer_admin(c) {
+        Ok(()) => Some(false),
+        Err(Error::Denied) => Some(true),
+        Err(_) => None,
+    }
+}
+
+/// [`Prompts`] for this account, whose admin requests cupsd refuses when `refused`
+/// ([`refuses_admin`]): cups-pk-helper or pkexec, whichever is there, asks. Asks cupsd nothing.
+pub fn prompts(c: &Client, refused: bool) -> Prompts {
+    let helper = refused && c.helper.installed();
     Prompts {
         any: refused && (helper || c.pkexec),
-        set_default: refused && helper,
+        set_default: helper,
         cancel_all: refused && !helper && c.pkexec,
     }
 }

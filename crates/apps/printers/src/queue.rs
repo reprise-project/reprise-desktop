@@ -16,6 +16,7 @@ use reprisekit::tr;
 use crate::cups::{self, Job, JobOp, JobState, PrinterState, Snapshot};
 use repriseapp::ctxmenu::{Popup, Step, item};
 use repriseapp::detailslist::{List, Press};
+use repriseapp::print::login_name;
 
 pub const CLIENT: (i32, i32) = (640, 300);
 
@@ -67,7 +68,8 @@ pub fn cells(j: &Job, is_12h: bool) -> Vec<String> {
     ]
 }
 
-fn document_rows(j: Option<&Job>) -> Vec<(MenuItem, Option<Outcome>)> {
+/// Document `j`'s menu, greyed without one, every row shielded when changing it `asks`.
+fn document_rows(j: Option<&Job>, asks: bool) -> Vec<(MenuItem, Option<Outcome>)> {
     let state = j.map(|j| j.state);
     let id = j.map_or(0, |j| j.id);
     let can_pause = matches!(state, Some(JobState::Pending | JobState::Printing));
@@ -75,8 +77,10 @@ fn document_rows(j: Option<&Job>) -> Vec<(MenuItem, Option<Outcome>)> {
     let can_restart = j.is_some_and(Job::restartable);
     let live = j.is_some();
     let cancel = j.map_or(JobOp::Cancel, cancel_op);
-    let row =
-        |label: &str, on: bool, op: JobOp| (item(label, on), on.then_some(Outcome::Job(id, op)));
+    let row = |label: &str, on: bool, op: JobOp| {
+        let row = item(label, on).shield(asks);
+        (row, on.then_some(Outcome::Job(id, op)))
+    };
     vec![
         row(&tr!("queue-pause"), can_pause, JobOp::Pause),
         row(&tr!("queue-resume"), can_resume, JobOp::Resume),
@@ -106,8 +110,10 @@ pub struct Queue {
     pub alt_arm: AltArm,
     status: String,
     is_12h: bool,
-    /// Which of the Printer menu's rows ask for an administrator ([`Queue::shield`]).
+    /// Which menu rows ask for an administrator ([`Queue::shield`]).
     prompts: cups::Prompts,
+    /// The login name, whose own documents change without a password.
+    user: String,
 }
 
 impl Queue {
@@ -140,6 +146,7 @@ impl Queue {
             status: String::new(),
             is_12h: reprisefs::locale::is_12h(),
             prompts: cups::Prompts::default(),
+            user: login_name(),
         };
         q.refresh(&Snapshot::default());
         q
@@ -178,7 +185,12 @@ impl Queue {
         self.set_menus(s);
     }
 
-    /// Shields the Printer menu's rows that `prompts` says ask for an administrator.
+    /// The rows of document `j`'s menu.
+    fn rows_of(&self, j: Option<&Job>) -> Vec<(MenuItem, Option<Outcome>)> {
+        document_rows(j, j.is_some_and(|j| self.prompts.for_job(j, &self.user)))
+    }
+
+    /// Shields the menu rows that `prompts` says ask for an administrator.
     pub fn shield(&mut self, prompts: cups::Prompts, s: &Snapshot) {
         self.prompts = prompts;
         self.set_menus(s);
@@ -191,7 +203,7 @@ impl Queue {
         let p = s.printer(&self.printer);
         let stopped = p.is_some_and(|p| p.state == PrinterState::Stopped);
         let is_default = s.default.as_deref() == Some(self.printer.as_str());
-        let pr = self.prompts;
+        let pr = self.prompts.for_queue(&self.jobs, &self.user);
         let printer_rows: Vec<(MenuItem, Option<Outcome>)> = vec![
             (
                 item(&tr!("queue-set-default"), !is_default).shield(pr.set_default),
@@ -221,7 +233,7 @@ impl Queue {
             (MenuItem::Separator, None),
             (item(&tr!("queue-close"), true), Some(Outcome::Close)),
         ];
-        let doc_rows = document_rows(self.selected_job());
+        let doc_rows = self.rows_of(self.selected_job());
         let (pm, pa): (Vec<_>, Vec<_>) = printer_rows.into_iter().unzip();
         let (dm, da): (Vec<_>, Vec<_>) = doc_rows.into_iter().unzip();
         let keep = (self.bar.active, self.bar.underline, self.bar.hot);
@@ -329,7 +341,7 @@ impl Queue {
         self.set_menus(s);
         match press {
             Press::Row(i) if button == BTN_RIGHT => {
-                let rows = document_rows(self.jobs.get(i));
+                let rows = self.rows_of(self.jobs.get(i));
                 self.popup = Popup::open(rows, x, y, ctx, false);
                 Outcome::Redraw
             }
@@ -427,7 +439,7 @@ impl Queue {
         let (x, y) = self
             .list
             .menu_anchor(&self.list.layout(self.list_rect(ctx), ctx));
-        let rows = document_rows(self.selected_job());
+        let rows = self.rows_of(self.selected_job());
         self.popup = Popup::open(rows, x, y, ctx, true);
         Outcome::Redraw
     }
@@ -590,6 +602,7 @@ mod tests {
     #[test]
     fn the_printer_menu_shields_the_rows_that_ask() {
         let mut q = Queue::new("Laser");
+        q.user = "ann".into();
         q.refresh(&snap());
         let shielded = |q: &Queue| -> Vec<String> {
             (q.bar.menus[PRINTER_MENU].items().iter())
@@ -615,6 +628,18 @@ mod tests {
             ["Set as Default Printer", "Pause Printing"],
             "cancelling asks only for other people's documents"
         );
+        let mut s = snap();
+        s.jobs[1].owner = "bob".into();
+        q.refresh(&s);
+        assert_eq!(
+            shielded(&q),
+            [
+                "Set as Default Printer",
+                "Pause Printing",
+                "Cancel All Documents"
+            ],
+            "one of the documents is bob's"
+        );
         let pkexec = cups::Prompts {
             set_default: false,
             cancel_all: true,
@@ -629,33 +654,73 @@ mod tests {
     }
 
     #[test]
+    fn the_document_menus_shield_another_accounts_document() {
+        let ctx = ctx();
+        let mut s = snap();
+        s.jobs[1].owner = "bob".into();
+        let mut q = Queue::new("Laser");
+        q.user = "ann".into();
+        q.refresh(&s);
+        let shields = |rows: &[MenuItem]| -> Vec<bool> {
+            (rows.iter())
+                .map(|r| matches!(r, MenuItem::Entry { shield: true, .. }))
+                .collect()
+        };
+        let menus = |q: &mut Queue, i: usize| {
+            let (x, y) = row_point(q, &ctx, i);
+            q.press(one(x, y), BTN_LEFT, &s, &ctx);
+            let context: Vec<MenuItem> = (q.rows_of(q.selected_job()).into_iter())
+                .map(|(row, _)| row)
+                .collect();
+            [
+                shields(q.bar.menus[DOCUMENT_MENU].items()),
+                shields(&context),
+            ]
+        };
+        assert_eq!(menus(&mut q, 1), [[false; 4]; 2], "no shield until asked");
+        let asks = cups::Prompts {
+            any: true,
+            ..Default::default()
+        };
+        q.shield(asks, &s);
+        assert_eq!(menus(&mut q, 1), [[true; 4]; 2], "bob's");
+        assert_eq!(menus(&mut q, 0), [[false; 4]; 2], "the account's own");
+    }
+
+    #[test]
     fn the_document_rows_follow_the_jobs_state() {
         let on = |rows: &[(MenuItem, Option<Outcome>)]| -> Vec<bool> {
             rows.iter().map(|(_, a)| a.is_some()).collect()
         };
         assert_eq!(
-            on(&document_rows(Some(&job(1, JobState::Printing)))),
+            on(&document_rows(Some(&job(1, JobState::Printing)), false)),
             [true, false, false, true]
         );
         assert_eq!(
-            on(&document_rows(Some(&job(2, JobState::Held)))),
+            on(&document_rows(Some(&job(2, JobState::Held)), false)),
             [false, true, false, true]
         );
         assert_eq!(
-            on(&document_rows(Some(&job(4, JobState::Stopped)))),
+            on(&document_rows(Some(&job(4, JobState::Stopped)), false)),
             [false, false, true, true]
         );
         let kept = Job {
             preserved: true,
             ..job(5, JobState::Aborted)
         };
-        assert_eq!(on(&document_rows(Some(&kept))), [false, false, true, true]);
         assert_eq!(
-            on(&document_rows(Some(&job(5, JobState::Aborted)))),
+            on(&document_rows(Some(&kept), false)),
+            [false, false, true, true]
+        );
+        assert_eq!(
+            on(&document_rows(Some(&job(5, JobState::Aborted)), false)),
             [false, false, false, true],
             "an aborted job without its files cannot restart"
         );
-        assert_eq!(on(&document_rows(None)), [false, false, false, false]);
+        assert_eq!(
+            on(&document_rows(None, false)),
+            [false, false, false, false]
+        );
     }
 
     #[test]

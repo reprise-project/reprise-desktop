@@ -325,8 +325,10 @@ fn the_rights_check_lists_no_devices_on_admin_and_needs_the_helper_only_without_
 fn changes_prompt_only_when_cupsd_refuses_the_account_and_a_helper_or_pkexec_is_there() {
     let refusing = FakeCupsd::start(|_| refused(0x0403));
     let mut c = refusing.client();
+    assert_eq!(refuses_admin(&c), Some(true));
+    let asked = refusing.requests().len();
     assert_eq!(
-        prompts(&c),
+        prompts(&c, true),
         Prompts::default(),
         "without a helper nothing prompts"
     );
@@ -336,7 +338,11 @@ fn changes_prompt_only_when_cupsd_refuses_the_account_and_a_helper_or_pkexec_is_
         set_default: false,
         cancel_all: true,
     };
-    assert_eq!(prompts(&c), pkexec, "the account sets its own default");
+    assert_eq!(
+        prompts(&c, true),
+        pkexec,
+        "the account sets its own default"
+    );
     c.helper = Arc::new(pkhelper::fake::Fake::installed());
     let helper = Prompts {
         any: true,
@@ -344,21 +350,24 @@ fn changes_prompt_only_when_cupsd_refuses_the_account_and_a_helper_or_pkexec_is_
         cancel_all: false,
     };
     assert_eq!(
-        prompts(&c),
+        prompts(&c, true),
         helper,
         "cancelling asks only for other people's"
     );
     c.pkexec = false;
-    assert_eq!(prompts(&c), helper);
-    let system_group = FakeCupsd::start(|_| ok());
-    let mut c = system_group.client();
-    c.helper = Arc::new(pkhelper::fake::Fake::installed());
+    assert_eq!(prompts(&c, true), helper);
     c.pkexec = true;
     assert_eq!(
-        prompts(&c),
+        prompts(&c, false),
         Prompts::default(),
         "cupsd lets the account change printers itself"
     );
+    assert_eq!(refusing.requests().len(), asked, "cupsd is asked once");
+    let system_group = FakeCupsd::start(|_| ok());
+    assert_eq!(refuses_admin(&system_group.client()), Some(false));
+    let gone = system_group.client();
+    drop(system_group);
+    assert_eq!(refuses_admin(&gone), None, "a cupsd that is down");
 }
 
 #[test]

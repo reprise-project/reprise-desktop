@@ -257,8 +257,9 @@ impl Folder {
             let organize = Item::new("", ORGANIZE).drop(Drop::Menu);
             items.push((tr!("folder-cmd-organize"), organize));
         }
+        let prompts = p.map_or(self.prompts, |p| self.prompts_for(&p.name, s));
         for (label, on, act) in commands(p, s) {
-            let shield = asks_admin(&act, self.prompts);
+            let shield = asks_admin(&act, prompts);
             let item = Item::new("", acts.len() as u32).enabled(on).shield(shield);
             items.push((label, item));
             acts.push(act.filter(|_| on));

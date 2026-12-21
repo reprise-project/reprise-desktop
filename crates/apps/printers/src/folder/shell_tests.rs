@@ -58,6 +58,7 @@ fn snapshot() -> Snapshot {
 
 fn folder_for(s: &Snapshot, ctx: &Ctx) -> Folder {
     let mut f = Folder::new();
+    f.user = "ann".into();
     f.follow_look(s, ctx);
     f.refresh(s, None);
     f
@@ -300,15 +301,28 @@ fn commands_and_organize_rows_that_ask_for_an_administrator_wear_the_shield() {
     };
     f.shield(pkexec, &s);
     select(&mut f, Some(1));
-    let shielded: Vec<String> = (f.shell.cmdbar.bar.left.iter())
-        .filter(|i| i.shield)
-        .map(|i| i.label.clone())
-        .collect();
+    let shielded = |f: &Folder| -> Vec<String> {
+        (f.shell.cmdbar.bar.left.iter())
+            .filter(|i| i.shield)
+            .map(|i| i.label.clone())
+            .collect()
+    };
     assert_eq!(
-        shielded,
+        shielded(&f),
         ["Add a printer", "Resume printing", "Cancel all documents"],
         "the account sets its own default"
     );
+    let helper = cups::Prompts {
+        any: true,
+        set_default: true,
+        cancel_all: false,
+    };
+    let cancel_all = "Cancel all documents".to_string();
+    f.shield(helper, &s);
+    assert!(!shielded(&f).contains(&cancel_all), "the account's own");
+    f.user = "bob".into();
+    f.shield(helper, &s);
+    assert!(shielded(&f).contains(&cancel_all), "ann's document");
     let organize: Vec<(String, bool)> = (organize(Some("Laser"), pkexec).into_iter())
         .filter_map(|(row, _)| match row {
             MenuItem::Entry { label, shield, .. } => Some((label, shield)),
