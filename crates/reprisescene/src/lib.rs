@@ -27,6 +27,8 @@ mod render;
 mod scene;
 mod surface;
 
+#[doc(hidden)]
+pub use grid::tree_walks;
 pub use grid::{plane_format, surface_elements};
 pub use node::{
     BufferId, CustomElement, CustomId, CustomNode, Input, NodeId, NodeType, RectId, SurfaceId,

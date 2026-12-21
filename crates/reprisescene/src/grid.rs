@@ -15,6 +15,7 @@ use smithay::{
         element::{Kind, surface::WaylandSurfaceRenderElement},
         utils::{RendererSurfaceStateUserData, SurfaceView},
     },
+    desktop::utils::bbox_from_surface_tree,
     reexports::wayland_server::protocol::wl_surface::WlSurface,
     utils::{Logical, Physical, Point, Rectangle, Scale, Size},
     wayland::{
@@ -26,6 +27,26 @@ use smithay::{
 
 use crate::View;
 
+thread_local! {
+    static WALKS: Cell<u64> = const { Cell::new(0) };
+}
+
+/// How many times this thread walked a client surface tree.
+#[doc(hidden)]
+pub fn tree_walks() -> u64 {
+    WALKS.get()
+}
+
+pub(crate) fn count_walk() {
+    WALKS.set(WALKS.get() + 1);
+}
+
+/// The logical box of `surface`'s tree, its root at `pos`.
+pub(crate) fn tree_box(surface: &WlSurface, pos: Point<i32, Logical>) -> Rectangle<i32, Logical> {
+    count_walk();
+    bbox_from_surface_tree(surface, pos)
+}
+
 /// Visit the mapped surfaces of `surface`'s tree front to back, each with its view and device
 /// origin, the root's being `origin`; the walk ends when `visit` returns false.
 pub(crate) fn walk_tree(
@@ -34,6 +55,7 @@ pub(crate) fn walk_tree(
     scale: Scale<f64>,
     mut visit: impl FnMut(&WlSurface, &SurfaceData, SurfaceView, Point<i32, Physical>) -> bool,
 ) {
+    count_walk();
     let view_of = |states: &SurfaceData| {
         let data = states.data_map.get::<RendererSurfaceStateUserData>()?;
         data.lock().unwrap().view()
@@ -163,6 +185,20 @@ fn taken(
         Some(root) if !v.dst.is_empty() => drawn.merge(view.pixels(Rectangle::new(root, v.dst))),
         _ => drawn,
     }
+}
+
+/// Whether a tree whose logical box is `bounds` may take `point` at `scale`. Its surfaces round to
+/// whole device pixels, by up to half a pixel more for each level of subsurfaces, so they can
+/// reach past the box; the margin holds 12 levels.
+pub(crate) fn near(
+    bounds: Rectangle<i32, Logical>,
+    point: Point<f64, Logical>,
+    scale: Scale<f64>,
+) -> bool {
+    const MARGIN: f64 = 8.0;
+    let (x, y) = (MARGIN / scale.x, MARGIN / scale.y);
+    let (from, to) = (bounds.loc.to_f64(), (bounds.loc + bounds.size).to_f64());
+    (from.x - x..to.x + x).contains(&point.x) && (from.y - y..to.y + y).contains(&point.y)
 }
 
 /// The surface of `surface`'s tree, rooted at layout position `root`, that takes the device

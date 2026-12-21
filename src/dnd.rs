@@ -938,7 +938,7 @@ impl State {
         }
         let hit = self.scene_hit(pos);
         self.drag_hover(&hit);
-        let focus = self.drag_focus(hit, pos);
+        let focus = self.drag_focus(&hit, pos);
         let surface = focus.as_ref().map(|(s, _)| s.clone());
         if let Some(d) = self.dnd.drag.as_mut() {
             if d.focus != surface {
@@ -980,7 +980,7 @@ impl State {
         }
         let hit = self.scene_hit(pos);
         self.drag_hover(&hit);
-        let focus = self.drag_focus(hit, pos);
+        let focus = self.drag_focus(&hit, pos);
         // A new target is heard from afresh: what the old one accepted
         // goes before Reprise answers for its own.
         let surface = focus.as_ref().map(|(s, _)| s.clone());
@@ -1008,7 +1008,7 @@ impl State {
                     .filter(|d| d.source.is_x11())
                     .map(|_| (PointerFocus::Reprise, pos));
                 self.drag_pointer_motion(reprise, pos, time);
-                self.reprise_over(pos)
+                self.reprise_over(&hit, pos)
             }
         };
         let Some(d) = self.dnd.drag.as_mut() else {
@@ -1089,17 +1089,17 @@ impl State {
     /// prompt that refuses a drop ([`State::keyring_refuses_drop`]).
     fn drag_focus(
         &self,
-        hit: Hit,
+        hit: &Hit,
         pos: Point<f64, Logical>,
     ) -> Option<(WlSurface, Point<f64, Logical>)> {
         let focus = match hit {
             Hit::Surface {
                 surface, origin, ..
-            } => Some((surface, origin)),
+            } => Some((surface.clone(), *origin)),
             Hit::Taskbar {
                 bar,
                 hit: TaskbarHit::Task(i),
-            } => self.button_drop(bar, i, pos),
+            } => self.button_drop(*bar, *i, hit, pos),
             _ => None,
         };
         focus.filter(|(s, _)| !self.keyring_refuses_drop(s))
@@ -1128,6 +1128,7 @@ impl State {
         &self,
         bar: TreeId,
         button: usize,
+        hit: &Hit,
         pos: Point<f64, Logical>,
     ) -> Option<(WlSurface, Point<f64, Logical>)> {
         if crate::taskpreview::bridged(self, bar) {
@@ -1136,7 +1137,7 @@ impl State {
         let windows = &self.bar(bar)?.slots.get(button)?.windows;
         let windows: Vec<_> = windows.iter().filter_map(|&w| self.win(w)).collect();
         let i = button_drop_window(
-            self.own_target_at(pos).is_some() || self.own_drag_is_programs(),
+            self.own_target_on(hit, pos).is_some() || self.own_drag_is_programs(),
             windows.iter().map(|&w| ButtonWindow::of(w)),
         )?;
         let w = windows[i];
@@ -1165,16 +1166,20 @@ impl State {
         pointer.frame(self);
     }
 
-    /// Reprise's own answer for a drag over its drawing at `pos`: the
+    /// Reprise's own answer for a drag over its drawing `hit` at `pos`: the
     /// cursor it shows, or None where nothing of Reprise's takes the drop.
     /// The desktop's own drag answers itself (`dndsource`), another
     /// program's is answered by `dnddrop`, and a drag without a source
     /// stays inside its client.
-    fn reprise_over(&mut self, pos: Point<f64, Logical>) -> Option<&'static [&'static str]> {
+    fn reprise_over(
+        &mut self,
+        hit: &Hit,
+        pos: Point<f64, Logical>,
+    ) -> Option<&'static [&'static str]> {
         let source = self.drag_source()?;
         match source.origin {
-            Origin::Own(_) => self.own_over(pos),
-            Origin::Client(_) | Origin::X11 { .. } => self.drop_over(&source, pos),
+            Origin::Own(_) => self.own_over(hit, pos),
+            Origin::Client(_) | Origin::X11 { .. } => self.drop_over(&source, hit, pos),
             Origin::Local(_) => None,
         }
     }
@@ -1184,7 +1189,8 @@ impl State {
         if self.dnd.drag.as_ref().is_none_or(|d| d.focus.is_some()) {
             return;
         }
-        let over = self.reprise_over(self.drag_point());
+        let pos = self.drag_point();
+        let over = self.reprise_over(&self.scene_hit(pos), pos);
         if let Some(d) = self.dnd.drag.as_mut() {
             d.over = over;
             d.source.set_reprise_target(over.is_some());
@@ -1409,8 +1415,9 @@ impl State {
             return;
         };
         let pos = self.drag_point();
-        let still = match (self.scene_hit(pos), focus) {
-            (Hit::Surface { surface, .. }, Some(f)) => surface == f,
+        let hit = self.scene_hit(pos);
+        let still = match (&hit, focus) {
+            (Hit::Surface { surface, .. }, Some(f)) => *surface == f,
             (Hit::Surface { .. }, None) => false,
             (
                 Hit::Taskbar {
@@ -1418,7 +1425,9 @@ impl State {
                     hit: TaskbarHit::Task(i),
                 },
                 Some(f),
-            ) => self.button_drop(bar, i, pos).is_some_and(|(s, _)| s == f),
+            ) => self
+                .button_drop(*bar, *i, &hit, pos)
+                .is_some_and(|(s, _)| s == f),
             (_, f) => f.is_none() && self.drag_finger().is_some(),
         };
         if still {
@@ -2400,6 +2409,26 @@ mod spring_tests {
             "the thumbnail's window came forward"
         );
         assert!(h.state.drag_running(), "the drag goes on");
+    }
+
+    #[test]
+    fn a_drag_over_the_desktop_reads_each_windows_tree_once_a_motion() {
+        let mut h = Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let mut c = h.connect();
+        let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+        h.state.move_to(t.id, 100, 100);
+        h.map_toplevel(&mut c, "other.app", 300, 200);
+        drag_from(&mut h, &mut c, &t);
+        let motion = |h: &mut Harness, x: f64| {
+            let was = reprisescene::tree_walks();
+            (h.state).drag_motion((x, 700.0).into(), InputTime::now());
+            reprisescene::tree_walks() - was
+        };
+        motion(&mut h, 900.0);
+        let d = h.state.dnd.drag.as_ref().expect("a drag");
+        assert_eq!(d.focus, None, "over the desktop");
+        assert_eq!(motion(&mut h, 901.0), 2, "two windows");
     }
 
     #[test]

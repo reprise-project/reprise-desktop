@@ -830,13 +830,23 @@ impl State {
         sources: &[DragSource],
         pos: Point<f64, Logical>,
     ) -> Option<DropTarget> {
+        self.drop_target_on(sources, &self.scene_hit(pos), pos)
+    }
+
+    /// [`State::drop_target_at`] where `hit` is what lies under `pos`.
+    pub(crate) fn drop_target_on(
+        &self,
+        sources: &[DragSource],
+        hit: &Hit,
+        pos: Point<f64, Logical>,
+    ) -> Option<DropTarget> {
         let dragged = |e: &desktop::DesktopEntry| {
             let id = e.id();
             sources
                 .iter()
                 .any(|s| matches!(s, DragSource::Icon { id: dragged, .. } if *dragged == id))
         };
-        match self.scene_hit(pos) {
+        match *hit {
             Hit::Taskbar { bar, hit } => {
                 let b = self.bar(bar)?;
                 let (lx, ly) = self.bar_local(b, pos.x, pos.y);

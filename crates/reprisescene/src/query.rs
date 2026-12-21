@@ -4,7 +4,6 @@ use std::cell::Cell;
 
 use smithay::{
     backend::renderer::Renderer,
-    desktop::utils::bbox_from_surface_tree,
     output::{Output, Scale},
     reexports::wayland_server::protocol::wl_surface::WlSurface,
     utils::{Logical, Physical, Point, Rectangle},
@@ -14,7 +13,7 @@ use smithay::{
 use crate::{
     Scene, View,
     cover::Covered,
-    grid::{surface_pixels, surface_under},
+    grid::{near, surface_pixels, surface_under, tree_box},
     node::{Content, Input, Node, NodeId},
     scene::meet,
 };
@@ -89,7 +88,7 @@ impl<R: Renderer, D> Scene<R, D> {
             Content::Tree(_) => return None,
             Content::Rect(r) => Rectangle::new(pos, r.size),
             Content::Buffer(b) => Rectangle::new(pos, b.size()),
-            Content::Surface(s) => bbox_from_surface_tree(&s.surface, pos),
+            Content::Surface(s) => tree_box(&s.surface, pos),
             Content::Custom(c) => Rectangle::new(pos, c.size()),
         };
         (!r.is_empty()).then_some(r)
@@ -231,9 +230,9 @@ impl<R: Renderer, D> Scene<R, D> {
             Content::Surface(s) => {
                 // Render culls by the logical box, so a pixel rounding carries onto an output the
                 // box misses is not drawn there. Off every output the grid has no area.
-                let drawn_here = grid.area.is_empty()
-                    || Self::leaf_rect(n, pos).is_some_and(|r| r.overlaps(grid.area));
-                if !drawn_here || !n.input.accepts(local) {
+                let bounds = Self::leaf_rect(n, pos)?;
+                let drawn_here = grid.area.is_empty() || bounds.overlaps(grid.area);
+                if !drawn_here || !near(bounds, point, grid.scale) || !n.input.accepts(local) {
                     return None;
                 }
                 let (surface, origin) = surface_under(&s.surface, pos, point, grid)?;

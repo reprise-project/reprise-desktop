@@ -7,7 +7,6 @@ use std::{
 
 use smithay::{
     backend::renderer::{Renderer, utils::RendererSurfaceStateUserData},
-    desktop::utils::bbox_from_surface_tree,
     output::Output,
     reexports::wayland_server::protocol::wl_surface::WlSurface,
     utils::{Logical, Point, Rectangle, Size},
@@ -19,6 +18,7 @@ use smithay::{
 
 use crate::{
     Scene,
+    grid::{count_walk, tree_box},
     node::{Content, Node, NodeId, Pixels},
     render::{Mode, Pass, View},
 };
@@ -118,7 +118,7 @@ impl<R: Renderer, D> Scene<R, D> {
         (self.live())
             .filter_map(|(_, n)| match &n.content {
                 Content::Surface(s) => Some(Input::Surface(
-                    bbox_from_surface_tree(&s.surface, Point::default()),
+                    tree_box(&s.surface, Point::default()),
                     surface_opaque(&s.surface, Point::default()),
                 )),
                 Content::Custom(c) => Some(Input::Custom(c.size(), c.reads_beneath(scale))),
@@ -470,6 +470,7 @@ fn opaque_parts<R: Renderer, D>(
 /// The opaque regions of `surface` and its mapped subsurfaces, the surface's origin at `pos`. As
 /// in Smithay's surface element, a surface its alpha modifier fades below 1 has none of its own.
 fn surface_opaque(surface: &WlSurface, pos: Point<i32, Logical>) -> Vec<Rectangle<i32, Logical>> {
+    count_walk();
     let mut out = Vec::new();
     with_surface_tree_downward(
         surface,

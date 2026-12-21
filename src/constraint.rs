@@ -147,6 +147,9 @@ impl State {
         }
         let pointer = self.seat.get_pointer()?;
         let surface = pointer.current_focus()?.surface()?.clone();
+        if !with_pointer_constraint(&surface, &pointer, |c| c.is_some()) {
+            return None;
+        }
         let origin = self.focus_origin(&surface)?;
         let keyboard = self.client_hearing_keys()?;
         if root_of(&surface) != root_of(&keyboard) {

@@ -9,10 +9,10 @@ use smithay::{
         element::{RenderElementState, RenderElementStates, utils::select_dmabuf_feedback},
     },
     desktop::utils::{
-        OutputPresentationFeedback, bbox_from_surface_tree, output_update,
-        send_dmabuf_feedback_surface_tree, send_frames_surface_tree,
-        surface_presentation_feedback_flags_from_states, take_presentation_feedback_surface_tree,
-        update_surface_primary_scanout_output, with_surfaces_surface_tree,
+        OutputPresentationFeedback, output_update, send_dmabuf_feedback_surface_tree,
+        send_frames_surface_tree, surface_presentation_feedback_flags_from_states,
+        take_presentation_feedback_surface_tree, update_surface_primary_scanout_output,
+        with_surfaces_surface_tree,
     },
     output::{Output, Scale},
     reexports::wayland_server::protocol::wl_surface::WlSurface,
@@ -25,6 +25,7 @@ use smithay::{
 
 use crate::{
     Scene,
+    grid::tree_box,
     node::{Content, NodeId, SurfaceNode},
     query::output_rect,
 };
@@ -164,7 +165,7 @@ impl<R: Renderer, D> Scene<R, D> {
                 return None;
             }
             let (pos, _) = self.coords(id).filter(|(_, visible)| *visible)?;
-            let extents = bbox_from_surface_tree(&s.surface, pos);
+            let extents = tree_box(&s.surface, pos);
             (!extents.is_empty())
                 .then(|| self.primary_in(id, extents, &self.covered()))
                 .flatten()
@@ -193,8 +194,7 @@ impl<R: Renderer, D> Scene<R, D> {
             let Some((pos, visible)) = self.coords(id) else {
                 continue;
             };
-            let extents =
-                Some(bbox_from_surface_tree(&s.surface, pos)).filter(|e| visible && !e.is_empty());
+            let extents = Some(tree_box(&s.surface, pos)).filter(|e| visible && !e.is_empty());
             let overlap = area.zip(extents).and_then(|(a, e)| a.intersection(e));
             if overlap.is_none() && !s.entered.iter().any(|w| w == output) {
                 continue;

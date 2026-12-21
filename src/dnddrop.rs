@@ -491,12 +491,13 @@ impl State {
     pub fn drop_over(
         &mut self,
         source: &SeatSource,
+        hit: &crate::input::Hit,
         pos: smithay::utils::Point<f64, smithay::utils::Logical>,
     ) -> Option<&'static [&'static str]> {
-        if let Some(cursor) = self.field_over(source, pos) {
+        if let Some(cursor) = self.field_over(source, hit, pos) {
             return Some(cursor);
         }
-        let Some(target) = self.drop_target_at(&[], pos) else {
+        let Some(target) = self.drop_target_on(&[], hit, pos) else {
             self.drop_left();
             return None;
         };
@@ -928,6 +929,15 @@ mod tests {
     const W_ASK: WlDndAction = WlDndAction::Ask;
     const W_NONE: WlDndAction = WlDndAction::empty();
     const NO_MODS: (bool, bool, bool) = (false, false, false);
+
+    /// `source`'s drag over what lies at `at`.
+    fn over(
+        state: &mut State,
+        source: &SeatSource,
+        at: smithay::utils::Point<f64, smithay::utils::Logical>,
+    ) -> Option<&'static [&'static str]> {
+        state.drop_over(source, &state.scene_hit(at), at)
+    }
 
     fn plan(a: Option<Answer>) -> Option<(DndAction, Plan)> {
         a.map(|a| (a.action, a.plan))
@@ -1374,7 +1384,7 @@ mod tests {
             h.state.dnd.drops.over = None;
             c.side.source_targets.clear();
             c.side.source_ends.clear();
-            h.state.drop_over(&source, (600.0, 400.0).into());
+            over(&mut h.state, &source, (600.0, 400.0).into());
             h.roundtrip(&mut c);
             let over = h.state.dnd.drops.over.take().expect("over the desktop");
             assert!(matches!(over.target, DropTarget::Desktop(_)), "{mimes:?}");
@@ -1472,7 +1482,7 @@ mod tests {
                 .expect("the server's source");
             let source = SeatSource::new(crate::dnd::Origin::Client(ours));
             c.side.source_ends.clear();
-            h.state.drop_over(&source, (600.0, 400.0).into());
+            over(&mut h.state, &source, (600.0, 400.0).into());
             h.roundtrip(&mut c);
             let over = h.state.dnd.drops.over.take().expect("over the desktop");
             assert_eq!(over.answer.map(|a| a.plan), Some(Plan::Link), "{link}");
@@ -1565,7 +1575,7 @@ mod tests {
                 sandboxed,
                 "{marked:?}"
             );
-            h.state.drop_over(&source, (600.0, 400.0).into());
+            over(&mut h.state, &source, (600.0, 400.0).into());
             let over = h.state.dnd.drops.over.take().expect("over the desktop");
             assert!(over.answer.is_some(), "the desktop takes a URI list");
             let plain = Some(Answer {
@@ -1632,7 +1642,7 @@ mod tests {
             (v.y + r.y + r.height / 2) as f64,
         );
         assert!(
-            h.state.drop_over(&source, at.into()).is_some(),
+            over(&mut h.state, &source, at.into()).is_some(),
             "the field takes it"
         );
         h.roundtrip(&mut c);
@@ -1678,7 +1688,7 @@ mod tests {
             (v.x + r.x + r.width / 2) as f64,
             (v.y + r.y + r.height / 2) as f64,
         );
-        assert!(h.state.drop_over(&source, at.into()).is_some());
+        assert!(over(&mut h.state, &source, at.into()).is_some());
         h.roundtrip(&mut c);
         assert!(h.state.field_drag_ended(&source, true));
         let text = |h: &crate::harness::Harness| {
@@ -1802,7 +1812,7 @@ mod tests {
             (v.x + r.x + r.width / 2) as f64,
             (v.y + r.y + r.height / 2) as f64,
         );
-        assert!(h.state.drop_over(&source, at.into()).is_some());
+        assert!(over(&mut h.state, &source, at.into()).is_some());
         h.roundtrip(&mut c);
         assert!(h.state.field_drag_ended(&source, true));
         c
