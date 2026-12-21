@@ -3,7 +3,7 @@
 
 use repriseapp::Ctx;
 use reprisekit::access::{ROOT, Tree};
-use reprisekit::classic::widgets::BUTTON_H;
+use reprisekit::classic::widgets::{BUTTON_H, SHIELD_LEAD};
 use reprisekit::controls::form::{self, Form, Item};
 use reprisekit::controls::statusbar::{self, Panel, StatusBar};
 use reprisekit::controls::tabstrip;
@@ -15,7 +15,7 @@ use reprisekit::theme::TextUnits;
 use reprisekit::tr;
 
 use crate::focus::Stop;
-use crate::{Page, TaskMgr, perf};
+use crate::{Page, Reach, TaskMgr, perf};
 
 pub const CLIENT: (i32, i32) = (760, 560);
 pub const MIN: (i32, i32) = (440, 360);
@@ -193,7 +193,7 @@ pub(crate) fn layout_with(t: &TaskMgr, ctx: &Ctx, labels: Option<&RowLabels>) ->
     let under_row = under(FILTER_H);
     let svc = labels.map(|l| {
         let filter = FilterRow::new(inner_100, &l.filter, &l.failed, ctx);
-        let start = row_spans(ctx, inner_100, inner_100.x, &svc_buttons(l))[0].0;
+        let start = row_spans(ctx, inner_100, inner_100.x, shield_lead(t), &svc_buttons(l))[0].0;
         let system = SystemRow::new(inner_100, u.within(buttons_y), start, &l.system, ctx);
         SvcRows {
             list: lifted(under(filter.height), system.lift),
@@ -364,18 +364,25 @@ pub(crate) fn svc_buttons(labels: &RowLabels) -> [(&'static str, i32, String); 3
     ]
 }
 
-/// Each button's left and width in [`button_row`] (100% px): as wide as its label needs and at
-/// least its least width, packed along `inner`'s right [`GAP`] apart. When the row would start
-/// left of `left`, the widest buttons narrow to one width until it fits.
+/// The 100% px the Services and Users buttons keep before their labels for the shield: a Standard
+/// account's have it on every row, so they stay in place as the selection moves.
+fn shield_lead(t: &TaskMgr) -> i32 {
+    if t.admin { 0 } else { SHIELD_LEAD }
+}
+
+/// Each button's left and width in [`button_row`] (100% px): as wide as its label needs after
+/// `lead` and at least its least width, packed along `inner`'s right [`GAP`] apart. When the row
+/// would start left of `left`, the widest buttons narrow to one width until it fits.
 fn row_spans(
     ctx: &Ctx,
     inner: Rect,
     left: i32,
+    lead: i32,
     buttons: &[(&'static str, i32, String)],
 ) -> Vec<(i32, i32)> {
     let (px, u) = (ctx.theme.fonts.size_px, ctx.theme.text);
     let want: Vec<i32> = (buttons.iter())
-        .map(|(_, least, label)| form::button_need(&ctx.text, label, px, u).max(*least))
+        .map(|(_, least, label)| (form::button_need(&ctx.text, label, px, u) + lead).max(*least))
         .collect();
     let room = inner.right() - left - GAP * (want.len() as i32 - 1);
     let width = |cap: i32| want.iter().map(|&w| w.min(cap)).sum::<i32>();
@@ -395,20 +402,22 @@ fn row_spans(
     spans
 }
 
-/// Push buttons at `by` laid out by [`row_spans`], each `(id, least width, label)`; a button
-/// narrowed below its label's need shows the label cut to end in "...".
+/// Push buttons at `by` laid out by [`row_spans`], each `(id, least width, label)` with `lead`
+/// kept before its label; a button narrowed below its label's need shows the label cut to end in
+/// "...".
 pub(crate) fn button_row(
     ctx: &Ctx,
     inner: Rect,
     left: i32,
     by: i32,
+    lead: i32,
     buttons: &[(&'static str, i32, String)],
 ) -> Vec<Item> {
     let (px, u) = (ctx.theme.fonts.size_px, ctx.theme.text);
-    let spans = row_spans(ctx, inner, left, buttons);
+    let spans = row_spans(ctx, inner, left, lead, buttons);
     (buttons.iter().zip(spans))
         .map(|((id, _, label), (x, w))| {
-            let shown = form::button_cut(&ctx.text, label, w, px, u);
+            let shown = form::button_cut(&ctx.text, label, w - lead, px, u);
             let item = Item::button_at(id, x, by, w, &shown, true);
             match shown == *label {
                 true => item,
@@ -428,6 +437,7 @@ pub(crate) fn processes_row(ctx: &Ctx, inner: Rect, by: i32, all: &str, end: Str
         inner,
         left,
         by,
+        0,
         &[(END_PROCESS, BUTTON_W + 15, end)],
     ));
     items
@@ -451,6 +461,7 @@ fn build_form(t: &TaskMgr, lay: &Layout, ctx: &Ctx) -> Form {
                 inner,
                 inner.x,
                 by,
+                0,
                 &[
                     (END_PROCESS, BUTTON_W + 15, tr!("apps-end-process")),
                     (END_TASK, BUTTON_W, tr!("end-task")),
@@ -473,7 +484,14 @@ fn build_form(t: &TaskMgr, lay: &Layout, ctx: &Ctx) -> Form {
             let (x, y) = rows.system.check;
             let mut items = Vec::from(filter);
             items.push(Item::check(SYSTEM, x, y, &svc.system));
-            items.extend(button_row(ctx, inner, inner.x, by, &svc_buttons(&svc)));
+            items.extend(button_row(
+                ctx,
+                inner,
+                inner.x,
+                by,
+                shield_lead(t),
+                &svc_buttons(&svc),
+            ));
             items
         }
         Page::Networking => {
@@ -488,6 +506,7 @@ fn build_form(t: &TaskMgr, lay: &Layout, ctx: &Ctx) -> Form {
             inner,
             inner.x,
             by,
+            shield_lead(t),
             &[
                 (DISCONNECT, BUTTON_W, tr!("users-disconnect")),
                 (LOG_OFF, BUTTON_W, tr!("users-log-off")),
@@ -539,8 +558,11 @@ pub fn follow_form(t: &mut TaskMgr, ctx: &Ctx) {
         may(reprisebus::services::Verb::Stop),
         may(reprisebus::services::Verb::Restart),
     );
+    let svc_asks = svc.is_some_and(|s| t.asks_admin(Reach::Service(s.manager)));
     let (system, failed) = (t.svc.system, t.svc.failed_only);
     let session = t.session_allowed();
+    let session_asks =
+        (t.selected_session()).is_some_and(|r| t.asks_admin(Reach::Session { uid: r.session.uid }));
     let net = t.net.options;
     let f = &mut t.form;
     match key.0 {
@@ -565,6 +587,9 @@ pub fn follow_form(t: &mut TaskMgr, ctx: &Ctx) {
             f.set_enabled(START, start);
             f.set_enabled(STOP, stop);
             f.set_enabled(RESTART, restart);
+            for id in [START, STOP, RESTART] {
+                f.set_shield(id, svc_asks);
+            }
         }
         Page::Networking => {
             f.set_check(HIDE_LISTENING, net.hide_listening);
@@ -574,6 +599,9 @@ pub fn follow_form(t: &mut TaskMgr, ctx: &Ctx) {
         Page::Users => {
             f.set_enabled(DISCONNECT, session.disconnect);
             f.set_enabled(LOG_OFF, session.log_off);
+            for id in [DISCONNECT, LOG_OFF] {
+                f.set_shield(id, session_asks);
+            }
         }
     }
     t.follow_stop(&lay);

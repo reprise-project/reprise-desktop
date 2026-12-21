@@ -17,7 +17,7 @@ use reprisekit::tr;
 
 use crate::servicelog::{self, Log};
 use crate::services::{self, Job, Msg, Post, Read, Service};
-use crate::{Act, Ask, Page, TaskMgr};
+use crate::{Act, Ask, Page, Reach, TaskMgr};
 
 pub struct Svc {
     pub list: List,
@@ -366,10 +366,11 @@ impl TaskMgr {
     /// The selected service's menu: the jobs, Start at Login for a user service, and Open Log.
     pub(crate) fn service_menu(&self) -> Option<Vec<(MenuItem, Option<Act>)>> {
         let s = self.selected_service()?;
+        let asks_admin = self.asks_admin(Reach::Service(s.manager));
         let row = |label: String, verb: Verb| {
             let live = self.service_may(s, verb);
             (
-                MenuItem::item(&label).enabled(live),
+                MenuItem::item(&label).enabled(live).shield(asks_admin),
                 live.then_some(Act::Service(verb)),
             )
         };
@@ -426,8 +427,7 @@ impl TaskMgr {
             self.run_service_job(job, ctx);
             return Reply::redraw();
         }
-        // Offered only where polkit does not refuse, so a Standard account is asked.
-        let asks_admin = job.manager == Manager::System && !self.admin;
+        let asks_admin = self.asks_admin(Reach::Service(job.manager));
         let b = MsgBox::new(
             tr!("warning-title"),
             Fields {

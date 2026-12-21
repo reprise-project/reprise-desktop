@@ -3056,7 +3056,7 @@ fn the_page_buttons_widen_for_their_labels_along_the_right_at_the_least_size_in_
             .clone()
             .map(|(id, least, label)| (id, least, format!("{label} xxxxx")));
         for buttons in [english.clone(), longer] {
-            let f = Form::new(pages::button_row(&ctx, inner, inner.x, 300, &buttons));
+            let f = Form::new(pages::button_row(&ctx, inner, inner.x, 300, 0, &buttons));
             f.drawn_with(&p);
             let over = f.overflows(&ctx.text, px);
             assert!(over.is_empty(), "{i:?}: every label fits: {over:?}");
@@ -3101,8 +3101,14 @@ fn doubled_page_button_labels_narrow_the_row_to_its_bound_at_the_least_size_in_e
             .map(|(id, least, label)| (id, least, doubled(label)));
         let all = doubled(tr!("all-users"));
         let rows = [
-            (inner.x, pages::button_row(&ctx, inner, inner.x, 300, &apps)),
-            (inner.x, pages::button_row(&ctx, inner, inner.x, 300, &svc)),
+            (
+                inner.x,
+                pages::button_row(&ctx, inner, inner.x, 300, 0, &apps),
+            ),
+            (
+                inner.x,
+                pages::button_row(&ctx, inner, inner.x, 300, 0, &svc),
+            ),
             (
                 inner.x + pages::check_w(&ctx, &all),
                 pages::processes_row(&ctx, inner, 300, &all, doubled(tr!("end-process"))),
@@ -3113,6 +3119,7 @@ fn doubled_page_button_labels_narrow_the_row_to_its_bound_at_the_least_size_in_e
             inner,
             inner.x,
             300,
+            0,
             &pages::svc_buttons(&pages::RowLabels::shown()),
         );
         let spans: Vec<(i32, i32)> = english
@@ -4343,6 +4350,67 @@ fn stop_wears_the_shield_for_a_standard_account_on_a_system_service_only() {
         let (b, _) = t.asks.up().expect("Stop asks first");
         assert_eq!(b.fields.shield, want, "{manager:?}, admin: {admin}");
         t.asks.close();
+    }
+}
+
+#[test]
+fn a_system_service_s_buttons_and_menu_rows_wear_the_shield_for_a_standard_account() {
+    let mut ctx = ctx();
+    let mut t = services_mgr(&mut ctx);
+    for (row, admin, want) in [(1, false, true), (1, true, false), (0, false, false)] {
+        t.admin = admin;
+        click_row(&mut t, &mut ctx, row);
+        pages::follow_form(&mut t, &ctx);
+        let manager = t.selected_service().unwrap().manager;
+        for id in [pages::START, pages::STOP, pages::RESTART] {
+            let shield = t.form.item(id).unwrap().shield;
+            assert_eq!(shield, want, "{id}: {manager:?}, admin: {admin}");
+        }
+        let rows: Vec<bool> = (t.service_menu().expect("a menu").iter())
+            .filter_map(|(i, _)| match i {
+                MenuItem::Entry { shield, .. } => Some(*shield),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(rows[..3], [want; 3], "{manager:?}, admin: {admin}");
+        assert!(
+            rows[3..].iter().all(|on| !on),
+            "Start at Login and Open Log ask no one"
+        );
+    }
+}
+
+/// The least width is where a shield's room is tightest.
+#[test]
+fn shielded_buttons_fit_and_stay_in_place_as_the_selection_moves_in_every_interface() {
+    reprisekit::pins::fonts();
+    for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
+        for size in [pages::CLIENT, pages::MIN] {
+            let mut ctx = themed_ctx(reprisekit::interfaces::theme_for(i)).with_size(size);
+            let mut t = services_mgr(&mut ctx);
+            crate::userpage::tests::list_users(&mut t, &mut ctx, true);
+            for (page, ids) in [
+                (
+                    Page::Services,
+                    &[pages::START, pages::STOP, pages::RESTART][..],
+                ),
+                (Page::Users, &[pages::DISCONNECT, pages::LOG_OFF][..]),
+            ] {
+                open(&mut t, &mut ctx, page);
+                let mut seen = Vec::new();
+                for row in 0..3 {
+                    click_row(&mut t, &mut ctx, row);
+                    pages::follow_form(&mut t, &ctx);
+                    t.form.drawn_with(&ctx.theme.paint());
+                    let over = t.form.overflows(&ctx.text, ctx.theme.fonts.size_px);
+                    assert!(over.is_empty(), "{i:?} {page:?} at {size:?}: {over:?}");
+                    let rects: Vec<Rect> = ids.iter().map(|id| t.form.rect(id).unwrap()).collect();
+                    seen.push((t.form.item(ids[0]).unwrap().shield, rects));
+                }
+                assert!(seen.iter().any(|s| s.0) && seen.iter().any(|s| !s.0));
+                assert!(seen.iter().all(|s| s.1 == seen[0].1), "{i:?}: {seen:?}");
+            }
+        }
     }
 }
 

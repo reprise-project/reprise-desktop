@@ -13,7 +13,7 @@ use reprisekit::controls::msgbox::Fields;
 use reprisekit::tr;
 
 use crate::users::{self, Allowed, Job, May, Msg, Post, Route, Row, Verb};
-use crate::{Ask, Page, TaskMgr};
+use crate::{Ask, Page, Reach, TaskMgr};
 
 /// The Users columns by their names in the state file, in table order.
 pub const COL_KEYS: [&str; 5] = ["user", "full_name", "id", "status", "session"];
@@ -167,6 +167,7 @@ impl TaskMgr {
             return Reply::none();
         };
         let s = &r.session;
+        let asks_admin = self.asks_admin(Reach::Session { uid: s.uid });
         let job = Job {
             verb,
             id: s.id.clone(),
@@ -188,8 +189,6 @@ impl TaskMgr {
                 session = job.id.as_str()
             ),
         };
-        // logind ends the user's own sessions unasked.
-        let asks_admin = job.route == Route::Logind && !job.mine && !self.admin;
         let b = MsgBox::new(
             tr!("warning-title"),
             Fields {
