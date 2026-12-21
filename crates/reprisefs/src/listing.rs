@@ -1390,7 +1390,7 @@ mod tests {
                 .and_then(|m| m.duration_since(std::time::UNIX_EPOCH).ok())
                 .map(|d| d.as_secs() as i64)
         );
-        assert_eq!(link.modified, Some(sheet.modified));
+        assert_eq!(link.modified, sheet.modified);
         assert_eq!(item_at(&target, &MimeDb::empty()).size, 5000);
     }
     #[test]

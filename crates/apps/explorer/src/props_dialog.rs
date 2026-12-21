@@ -47,8 +47,12 @@ pub fn facts(info: &FileInfo, is_12h: bool) -> Facts {
             None => walking.then(|| calculating().to_string()),
         },
         created: info.created.map(|t| format_time(t, is_12h)),
-        modified: format_time(info.modified, is_12h),
-        accessed: format_time(info.accessed, is_12h),
+        modified: (info.modified)
+            .map(|t| format_time(t, is_12h))
+            .unwrap_or_default(),
+        accessed: (info.accessed)
+            .map(|t| format_time(t, is_12h))
+            .unwrap_or_default(),
         read_only: info.read_only,
         executable: info.executable,
         can_set_executable: info.can_set_executable,

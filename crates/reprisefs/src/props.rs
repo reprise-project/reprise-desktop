@@ -28,9 +28,11 @@ pub struct FileInfo {
     pub contains: Option<(u64, u64)>,
     /// The folder walk stopped short ([`FolderTotals::partial`]): sizes and counts are floors.
     pub partial: bool,
+    /// Seconds since the epoch; None when the file system gives none or 0 (gvfs for a camera's
+    /// or phone's folders).
     pub created: Option<i64>,
-    pub modified: i64,
-    pub accessed: i64,
+    pub modified: Option<i64>,
+    pub accessed: Option<i64>,
     pub read_only: bool,
     /// A file's owner execute bit; false for a folder.
     pub executable: bool,
@@ -281,6 +283,7 @@ pub fn glance_in(
         t.ok()
             .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
             .map(|d| d.as_secs() as i64)
+            .filter(|&s| s != 0)
     };
     let file_name = path
         .file_name()
@@ -312,8 +315,8 @@ pub fn glance_in(
         contains: None,
         partial: false,
         created: secs(own.created()),
-        modified: secs(own.modified()).unwrap_or(0),
-        accessed: secs(own.accessed()).unwrap_or(0),
+        modified: secs(own.modified()),
+        accessed: secs(own.accessed()),
         read_only: meta.mode() & 0o200 == 0,
         executable: !is_dir && meta.mode() & 0o100 != 0,
         can_set_executable: !is_dir

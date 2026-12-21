@@ -609,7 +609,7 @@ fn inspect_reads_a_file_and_a_folder() {
     assert_eq!(f.size, 5);
     assert!(f.on_disk >= 5 || f.on_disk == 0);
     assert_eq!(f.location, base.to_string_lossy());
-    assert!(f.contains.is_none() && f.modified > 0);
+    assert!(f.contains.is_none() && f.modified.is_some_and(|t| t > 0));
     let d = inspect(&base.join("Reports"), "Reports", &[]).unwrap();
     assert!(d.is_dir);
     assert_eq!(d.type_name, "File Folder");
