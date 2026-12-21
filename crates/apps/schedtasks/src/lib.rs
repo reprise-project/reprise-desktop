@@ -513,10 +513,8 @@ impl SchedTasks {
                 icon: self.warn_icon.clone(),
                 buttons: vec![tr!("delete-yes"), tr!("delete-no")],
                 default: 1,
-                min_text_h: None,
-                min_w: 0,
                 max_w: repriseapp::dialog_max_w(),
-                shield: [false; 3],
+                ..Default::default()
             },
         )
         .sounding(repriseapp::sound::Event::Warning);

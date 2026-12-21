@@ -63,10 +63,7 @@ fn measured_forms() -> Vec<Measured> {
                 .map(|b| b.label())
                 .collect(),
             default: 2,
-            min_text_h: None,
-            min_w: 0,
-            max_w: 0,
-            shield: [false; 3],
+            ..Default::default()
         }),
     ]
 }

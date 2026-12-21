@@ -379,10 +379,8 @@ impl AccountsApp {
                         icon: Some(ctx.box_icon(repriseapp::QUESTION_ICON)),
                         buttons: vec![tr!("accounts-delete-all"), kit_tr!("cancel")],
                         default: 1,
-                        min_text_h: None,
-                        min_w: 0,
                         max_w: repriseapp::dialog_max_w(),
-                        shield: [false; 3],
+                        ..Default::default()
                     },
                 );
                 self.asking.ask_over(PROPS, b, Ask::ClearFingers);
@@ -872,10 +870,9 @@ impl AccountsApp {
                     icon: Some(ctx.box_icon(repriseapp::WARNING_ICON)),
                     buttons: vec![tr!("accounts-log-off"), kit_tr!("cancel")],
                     default: 1,
-                    min_text_h: None,
-                    min_w: 0,
                     max_w: repriseapp::dialog_max_w(),
                     shield: [!self.admin, false, false],
+                    ..Default::default()
                 },
             );
             return self.asking.ask(b, Ask::LogOff(uid));
@@ -895,10 +892,9 @@ impl AccountsApp {
                     kit_tr!("cancel"),
                 ],
                 default: 2,
-                min_text_h: None,
-                min_w: 0,
                 max_w: repriseapp::dialog_max_w(),
                 shield: [!self.admin, !self.admin, false],
+                ..Default::default()
             },
         );
         self.asking.ask(b, Ask::Remove(uid));

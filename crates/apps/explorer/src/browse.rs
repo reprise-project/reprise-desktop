@@ -911,10 +911,9 @@ impl Explorer {
             icon: self.error_icon(),
             buttons: vec![reprisekit::kit_tr!("ok")],
             default: 0,
-            min_text_h: None,
             min_w: repriseapp::caption_fit(&r.title),
             max_w: repriseapp::dialog_max_w(),
-            shield: [false; 3],
+            ..Default::default()
         })
     }
 

@@ -51,10 +51,7 @@ impl Viewer {
                 reprisekit::kit_tr!("cancel"),
             ],
             default: 0,
-            min_text_h: None,
-            min_w: 0,
-            max_w: 0,
-            shield: [false; 3],
+            ..Default::default()
         };
         let b = MsgBox::on_template(tr!("name"), Template::MessageBox, fields);
         self.questions.ask(b, save::Question::Background(path));
@@ -98,10 +95,7 @@ impl Viewer {
             icon: self.trash_icon.clone(),
             buttons,
             default,
-            min_text_h: None,
-            min_w: 0,
-            max_w: 0,
-            shield: [false; 3],
+            ..Default::default()
         };
         let b = MsgBox::on_template(title, Template::MessageBox, fields);
         self.delete.ask(b, (path, mode.erases_all()));

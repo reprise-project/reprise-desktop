@@ -196,10 +196,9 @@ impl TaskMgr {
                 icon: Some(ctx.box_icon(repriseapp::WARNING_ICON)),
                 buttons: vec![reprisekit::kit_tr!("yes"), reprisekit::kit_tr!("no")],
                 default: 1,
-                min_text_h: None,
-                min_w: 0,
                 max_w: repriseapp::dialog_max_w(),
                 shield: [asks_admin, false, false],
+                ..Default::default()
             },
         )
         .sounding(repriseapp::sound::Event::Warning);

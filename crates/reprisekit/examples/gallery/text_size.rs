@@ -30,10 +30,7 @@ pub fn render_text_size(pct: u32) -> Canvas {
         icon: None,
         buttons: vec!["OK".into(), "Cancel".into()],
         default: 0,
-        min_text_h: None,
-        min_w: 0,
-        max_w: 0,
-        shield: [false; 3],
+        ..Default::default()
     };
     let page = || {
         form::Form::new(vec![

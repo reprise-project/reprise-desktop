@@ -490,10 +490,7 @@ fn the_boxes_over_the_dialog_are_drawn_as_pinned() {
         icon: Some(icon.clone()),
         buttons: vec!["OK".into()],
         default: 0,
-        min_text_h: None,
-        min_w: 0,
-        max_w: 0,
-        shield: [false; 3],
+        ..Default::default()
     };
     let boxes = [
         (

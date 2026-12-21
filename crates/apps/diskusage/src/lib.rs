@@ -534,9 +534,8 @@ impl DiskUsage {
             buttons: buttons.iter().map(|b| b.to_string()).collect(),
             default: dlgtemplate::delete_default_index(&buttons, false),
             min_text_h: (kind == ConfirmKind::Folder).then_some(FOLDER_TEXT_H),
-            min_w: 0,
             max_w: repriseapp::dialog_max_w(),
-            shield: [false; 3],
+            ..Default::default()
         };
         let msg = MsgBox::on_template(title, Template::MessageBox, fields);
         self.confirm.ask(msg, path);
@@ -662,10 +661,8 @@ impl DiskUsage {
             icon,
             buttons: vec![reprisekit::kit_tr!("ok")],
             default: 0,
-            min_text_h: None,
-            min_w: 0,
             max_w: repriseapp::dialog_max_w(),
-            shield: [false; 3],
+            ..Default::default()
         };
         let msg = MsgBox::new(tr!("cleanup-title"), fields).sounding(sound);
         self.cleaned_box.ask(msg, ());
@@ -688,10 +685,8 @@ impl DiskUsage {
             icon: self.warning_icon.clone(),
             buttons: buttons.iter().map(|b| b.to_string()).collect(),
             default: dlgtemplate::delete_default_index(&buttons, true),
-            min_text_h: None,
-            min_w: 0,
             max_w: repriseapp::dialog_max_w(),
-            shield: [false; 3],
+            ..Default::default()
         };
         let msg = MsgBox::on_template(tr!("cleanup-title"), Template::MessageBox, fields);
         self.clean_ask.ask(msg, parts);

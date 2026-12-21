@@ -2666,10 +2666,8 @@ fn box_fields(text: String, buttons: &[impl AsRef<str>]) -> msgbox::Fields {
         icon: None,
         buttons: buttons.iter().map(|b| b.as_ref().to_string()).collect(),
         default: 0,
-        min_text_h: None,
-        min_w: 0,
         max_w: crate::dialog_max_w(),
-        shield: [false; 3],
+        ..Default::default()
     }
 }
 

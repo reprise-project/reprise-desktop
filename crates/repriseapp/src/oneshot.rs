@@ -415,10 +415,8 @@ impl NoticeBox {
             icon,
             buttons: vec![reprisekit::kit_tr!("ok")],
             default: 0,
-            min_text_h: None,
-            min_w: 0,
             max_w: crate::dialog_max_w(),
-            shield: [false; 3],
+            ..Default::default()
         };
         let b = MsgBox::new(title, fields).sounding(sound);
         match over {
@@ -529,10 +527,7 @@ mod tests {
                 icon: None,
                 buttons: vec!["Yes".into(), "No".into()],
                 default: 1,
-                min_text_h: None,
-                min_w: 0,
-                max_w: 0,
-                shield: [false; 3],
+                ..Default::default()
             },
         )
     }
@@ -619,10 +614,7 @@ mod tests {
                 icon: None,
                 buttons: vec!["OK".into()],
                 default: 0,
-                min_text_h: None,
-                min_w: 0,
-                max_w: 0,
-                shield: [false; 3],
+                ..Default::default()
             },
         );
         let draw = |b: &MsgBox, w: u32| {
@@ -677,10 +669,7 @@ mod tests {
             icon: None,
             buttons: vec!["OK".into()],
             default: 0,
-            min_text_h: None,
-            min_w: 0,
-            max_w: 0,
-            shield: [false; 3],
+            ..Default::default()
         }
     }
 

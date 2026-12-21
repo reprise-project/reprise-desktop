@@ -257,10 +257,8 @@ impl Terminal {
                 icon: Some(ctx.box_icon(repriseapp::INFO_ICON)),
                 buttons: vec![reprisekit::kit_tr!("ok")],
                 default: 0,
-                min_text_h: None,
-                min_w: 0,
                 max_w: repriseapp::dialog_max_w(),
-                shield: [false; 3],
+                ..Default::default()
             };
             (self.w.asks).ask(MsgBox::new(tr!("title"), fields), Asking::NotFound);
         }

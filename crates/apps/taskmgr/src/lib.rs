@@ -2806,10 +2806,8 @@ fn end_process_box(text: String, ctx: &mut Ctx) -> MsgBox {
             icon: Some(ctx.box_icon(repriseapp::WARNING_ICON)),
             buttons: vec![reprisekit::kit_tr!("yes"), reprisekit::kit_tr!("no")],
             default: 1,
-            min_text_h: None,
-            min_w: 0,
             max_w: repriseapp::dialog_max_w(),
-            shield: [false; 3],
+            ..Default::default()
         },
     )
     .sounding(repriseapp::sound::Event::Warning)
@@ -2873,10 +2871,8 @@ fn end_now_box(name: &str, asked: bool, icon: Option<Canvas>) -> MsgBox {
             icon,
             buttons: vec![tr!("end-now"), reprisekit::kit_tr!("cancel")],
             default: 1,
-            min_text_h: None,
-            min_w: 0,
             max_w: repriseapp::dialog_max_w(),
-            shield: [false; 3],
+            ..Default::default()
         },
     )
 }

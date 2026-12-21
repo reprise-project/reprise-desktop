@@ -28,10 +28,8 @@ fn delete_account() -> msgbox::Fields {
             "Cancel".into(),
         ],
         default: 2,
-        min_text_h: None,
-        min_w: 0,
-        max_w: 0,
         shield: [true, true, false],
+        ..Default::default()
     }
 }
 
@@ -87,7 +85,8 @@ pub fn render(s: i32) -> Canvas {
 
         let row = |label: &str, enabled: bool| Row {
             enabled,
-            ..Row::new(label, None).shielded()
+            shield: true,
+            ..Row::new(label, None)
         };
         let tp = TaskPane {
             sections: vec![Section::links(

@@ -534,10 +534,8 @@ impl NetApp {
                 icon: self.question_icon.clone(),
                 buttons: vec![kit_tr!("yes"), kit_tr!("no")],
                 default: 0,
-                min_text_h: None,
-                min_w: 0,
                 max_w: repriseapp::dialog_max_w(),
-                shield: [false; 3],
+                ..Default::default()
             },
         );
         self.notices.ask(b, Notice::Delete(conn_path.to_string()));
@@ -579,10 +577,8 @@ impl NetApp {
                 icon: self.warn_icon.clone(),
                 buttons: vec![kit_tr!("yes"), kit_tr!("no")],
                 default: 1,
-                min_text_h: None,
-                min_w: 0,
                 max_w: repriseapp::dialog_max_w(),
-                shield: [false; 3],
+                ..Default::default()
             },
         );
         self.notices
@@ -1405,10 +1401,8 @@ impl NetApp {
                         icon: self.warn_icon.clone(),
                         buttons: vec![kit_tr!("yes"), kit_tr!("no")],
                         default: 1,
-                        min_text_h: None,
-                        min_w: 0,
                         max_w: repriseapp::dialog_max_w(),
-                        shield: [false; 3],
+                        ..Default::default()
                     },
                 )
                 .consent();
@@ -2388,10 +2382,8 @@ fn ok_box(title: &str, text: &str, icon: Option<Canvas>) -> MsgBox {
             icon,
             buttons: vec![kit_tr!("ok")],
             default: 0,
-            min_text_h: None,
-            min_w: 0,
             max_w: repriseapp::dialog_max_w(),
-            shield: [false; 3],
+            ..Default::default()
         },
     )
 }

@@ -624,10 +624,8 @@ impl BtApp {
                 icon: Some(ctx.box_icon(repriseapp::QUESTION_ICON)),
                 buttons: vec![reprisekit::kit_tr!("yes"), reprisekit::kit_tr!("no")],
                 default: 0,
-                min_text_h: None,
-                min_w: 0,
                 max_w: repriseapp::dialog_max_w(),
-                shield: [false; 3],
+                ..Default::default()
             },
         );
         self.remove.ask(b, path);
@@ -1077,10 +1075,8 @@ impl BtApp {
                 icon: Some(ctx.box_icon(repriseapp::QUESTION_ICON)),
                 buttons: receive::buttons(),
                 default: 1,
-                min_text_h: None,
-                min_w: 0,
                 max_w: repriseapp::dialog_max_w(),
-                shield: [false; 3],
+                ..Default::default()
             },
         )
         .consent();
@@ -1162,10 +1158,8 @@ impl BtApp {
                 icon: Some(ctx.box_icon(repriseapp::WARNING_ICON)),
                 default: buttons.len() - 1,
                 buttons,
-                min_text_h: None,
-                min_w: 0,
                 max_w: repriseapp::dialog_max_w(),
-                shield: [false; 3],
+                ..Default::default()
             },
         );
         self.run.ask(b, open);

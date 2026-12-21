@@ -19,10 +19,8 @@ impl Notepad {
                 icon: self.warn_icon.clone(),
                 buttons: vec![reprisekit::kit_tr!("yes"), reprisekit::kit_tr!("no")],
                 default: 1,
-                min_text_h: None,
-                min_w: 0,
                 max_w: repriseapp::dialog_max_w(),
-                shield: [false; 3],
+                ..Default::default()
             },
         )
         .sounding(repriseapp::sound::Event::Warning)
@@ -173,10 +171,8 @@ impl Notepad {
                     reprisekit::kit_tr!("cancel"),
                 ],
                 default: 0,
-                min_text_h: None,
-                min_w: 0,
                 max_w: repriseapp::dialog_max_w(),
-                shield: [false; 3],
+                ..Default::default()
             },
         )
         .sounding(repriseapp::sound::Event::Warning)
@@ -315,10 +311,8 @@ impl Notepad {
                 icon: self.warn_icon.clone(),
                 buttons: vec![reprisekit::kit_tr!("yes"), reprisekit::kit_tr!("no")],
                 default: 0,
-                min_text_h: None,
-                min_w: 0,
                 max_w: repriseapp::dialog_max_w(),
-                shield: [false; 3],
+                ..Default::default()
             },
         )
         .sounding(repriseapp::sound::Event::Warning)
@@ -386,10 +380,8 @@ impl Notepad {
                 icon: self.warn_icon.clone(),
                 buttons: vec![reprisekit::kit_tr!("yes"), reprisekit::kit_tr!("no")],
                 default: 0,
-                min_text_h: None,
-                min_w: 0,
                 max_w: repriseapp::dialog_max_w(),
-                shield: [false; 3],
+                ..Default::default()
             },
         )
         .sounding(repriseapp::sound::Event::Warning)
@@ -539,10 +531,8 @@ impl Notepad {
                 icon: self.warn_icon.clone(),
                 buttons: vec![reprisekit::kit_tr!("yes"), reprisekit::kit_tr!("no")],
                 default: 0,
-                min_text_h: None,
-                min_w: 0,
                 max_w: repriseapp::dialog_max_w(),
-                shield: [false; 3],
+                ..Default::default()
             },
         )
         .sounding(repriseapp::sound::Event::Warning)
@@ -773,10 +763,8 @@ impl Notepad {
                     reprisekit::kit_tr!("cancel"),
                 ],
                 default: 0,
-                min_text_h: None,
-                min_w: 0,
                 max_w: repriseapp::dialog_max_w(),
-                shield: [false; 3],
+                ..Default::default()
             },
         )
         .sounding(repriseapp::sound::Event::Warning)

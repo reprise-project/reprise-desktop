@@ -832,10 +832,8 @@ impl Terminal {
             icon: Some(ctx.box_icon(repriseapp::WARNING_ICON)),
             buttons: vec![yes.into(), reprisekit::kit_tr!("cancel")],
             default: 0,
-            min_text_h: None,
-            min_w: 0,
             max_w: repriseapp::dialog_max_w(),
-            shield: [false; 3],
+            ..Default::default()
         };
         (self.w.asks).ask(
             MsgBox::new(tr!("title"), fields).sounding(repriseapp::sound::Event::Warning),
@@ -850,10 +848,8 @@ impl Terminal {
             icon: Some(ctx.box_icon(repriseapp::ERROR_ICON)),
             buttons: vec![reprisekit::kit_tr!("ok")],
             default: 0,
-            min_text_h: None,
-            min_w: 0,
             max_w: repriseapp::dialog_max_w(),
-            shield: [false; 3],
+            ..Default::default()
         };
         let shown = MsgBox::new(title, fields).sounding(repriseapp::sound::Event::Error);
         (self.w.asks).ask(shown, Asking::StartFailed);
