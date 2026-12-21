@@ -598,7 +598,7 @@ fn a_toolbar_button_s_tip_names_its_key() {
         t.tip().map(|(text, _)| text)
     };
     let lay = t.chrome_layout(&ctx);
-    let settings = centre(*lay.buttons.last().unwrap());
+    let settings = centre(*lay.fit.rects.last().unwrap());
     assert_eq!(
         rested(&mut t, &mut ctx, settings).as_deref(),
         Some("Settings (Ctrl+Shift+,)")
@@ -671,7 +671,7 @@ fn the_settings_button_opens_options() {
     let mut t = terminal(&["cat"]);
     t.follow_scale(MAIN, 1, &mut ctx);
     let lay = t.chrome_layout(&ctx);
-    let (x, y) = centre(*lay.buttons.last().unwrap());
+    let (x, y) = centre(*lay.fit.rects.last().unwrap());
     t.event(MAIN, press(x, y, BTN_LEFT), &mut ctx);
     let release = PointerInput::Release {
         x,
@@ -680,6 +680,50 @@ fn the_settings_button_opens_options() {
         mods: Mods::default(),
     };
     assert!(t.event(MAIN, Event::Pointer(release), &mut ctx).redraw_all);
+    assert_eq!(t.children().first().map(|c| c.id), Some(OPTIONS));
+}
+
+#[test]
+fn a_narrow_window_folds_the_toolbar_into_a_more_menu() {
+    let mut ctx = test_ctx();
+    let mut t = terminal(&["cat"]);
+    t.follow_scale(MAIN, 1, &mut ctx);
+    let wide = t.chrome_layout(&ctx);
+    assert_eq!(wide.fit.more, None, "800 px shows every button");
+    let settings = *wide.fit.rects.last().unwrap();
+    let lead = wide.fit.rects[0].x;
+    assert_eq!(
+        settings.right(),
+        800 - lead,
+        "Settings sits at the right end"
+    );
+
+    let mut ctx = ctx.with_size((120, 300));
+    let lay = t.chrome_layout(&ctx);
+    let more = lay.fit.more.expect("120 px folds the strip");
+    assert_eq!(more.right(), 120, "the » ends the strip");
+    assert!(lay.fit.rects.iter().all(|r| r.right() <= more.x));
+    let folded: Vec<_> = lay.fit.folded(&t.w.chrome.bar).collect();
+    assert_eq!(folded.last(), Some(&(t.w.chrome.bar.items.len() - 1)));
+
+    t.event(MAIN, press(more.x + 4, more.y + 4, BTN_LEFT), &mut ctx);
+    assert!(
+        t.w.chrome.bar.more_held,
+        "the » stays down while its menu is open"
+    );
+    let rows = menu_rows(&mut t, &ctx);
+    let rows: Vec<&str> = rows.iter().map(|r| r.0.as_str()).collect();
+    let named = ["Copy", "Paste", "Find...", "Settings..."];
+    assert_eq!(rows.len(), folded.len(), "a row for each folded button");
+    assert_eq!(
+        rows,
+        named[named.len() - rows.len()..],
+        "worded as the menus word them"
+    );
+    t.event(MAIN, key(keysym::UP, false, false), &mut ctx);
+    t.event(MAIN, key(keysym::RETURN, false, false), &mut ctx);
+    assert!(t.w.chrome.menu.is_none());
+    assert!(!t.w.chrome.bar.more_held);
     assert_eq!(t.children().first().map(|c| c.id), Some(OPTIONS));
 }
 
@@ -1291,7 +1335,7 @@ fn a_toolbar_press_survives_a_closed_tab() {
     let mut t = terminal(&["cat"]);
     t.spawn_tab(&launch(&["cat"]), None);
     t.follow_scale(MAIN, 1, &mut ctx);
-    let (x, y) = centre(*t.chrome_layout(&ctx).buttons.last().unwrap());
+    let (x, y) = centre(*t.chrome_layout(&ctx).fit.rects.last().unwrap());
     t.event(MAIN, press(x, y, BTN_LEFT), &mut ctx);
     t.event(MAIN, key(0x57, true, true), &mut ctx);
     assert_eq!(t.w.tabs.list.len(), 1, "Ctrl+Shift+W closed a tab");
@@ -2254,7 +2298,7 @@ fn in_caption_mode_the_toolbar_leads_with_new_tab_and_the_grid_takes_the_strip()
             ..
         }
     ));
-    let r = lay.buttons[0];
+    let r = lay.fit.rects[0];
     let (arrow, main) = (
         (r.right() - 3, r.y + r.height / 2),
         (r.x + 4, r.y + r.height / 2),

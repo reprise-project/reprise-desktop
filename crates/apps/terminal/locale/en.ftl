@@ -20,6 +20,7 @@ menu-paste = &Paste
 menu-select-all = Select &All
 menu-find = &Find...
 menu-new-tab = New &Tab
+menu-settings = &Settings...
 
 ## Boxes
 close = &Close
