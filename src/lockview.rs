@@ -2171,10 +2171,11 @@ mod tests {
         let m = &h.state.lock.console.as_ref().unwrap().view.model;
         assert_eq!(m.users.len(), 1);
         assert_eq!(m.users[0].name, lock::current_user());
-        // SAFETY: getuid has no preconditions.
-        let uid = unsafe { libc::getuid() };
-        let full = reprisefs::sysinfo::full_name(uid).unwrap_or_default();
-        assert_eq!(m.users[0].real_name, full, "the tile shows the full name");
+        assert_eq!(
+            m.users[0].real_name,
+            reprisefs::sysinfo::own_name().unwrap_or_default(),
+            "the tile shows the account's own name"
+        );
         assert!(m.name.is_read_only());
         assert!(m.unlocking());
     }

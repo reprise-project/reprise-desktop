@@ -299,6 +299,11 @@ pub fn mark_test_build() {
     TEST_BUILD.store(true, Ordering::Relaxed);
 }
 
+/// Whether this process is a crate's test build ([`strings!`](crate::strings)).
+pub fn is_test_build() -> bool {
+    cfg!(test) || TEST_BUILD.load(Ordering::Relaxed)
+}
+
 /// The separators numbers are written with: the environment's LC_NUMERIC locale's (the one
 /// `LC_ALL`, `LC_NUMERIC` or `LANG` names), read once; reprisekit's strings in the UI language
 /// when that locale is C or POSIX, does not load, or has no decimal separator. English in a
@@ -306,8 +311,7 @@ pub fn mark_test_build() {
 pub fn separators() -> &'static Separators {
     static SEPARATORS: OnceLock<Separators> = OnceLock::new();
     SEPARATORS.get_or_init(|| {
-        let test_build = cfg!(test) || TEST_BUILD.load(Ordering::Relaxed);
-        if test_build && env("REPRISE_TEST_LOCALE").is_none_or(|v| v == "0") {
+        if is_test_build() && env("REPRISE_TEST_LOCALE").is_none_or(|v| v == "0") {
             return english_separators().clone();
         }
         numeric_locale(env)
