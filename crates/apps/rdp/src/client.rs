@@ -57,7 +57,7 @@ impl ClientLayout {
             (&c.monitors[..], &c.monitors_ex[..])
         });
         if !monitors.is_empty()
-            && let Err(why) = layout::usable(monitors).and(console::publishable(monitors))
+            && let Err(why) = layout::usable(monitors)
         {
             log::warn!("client monitors not published: {why}");
             monitors = &[];
@@ -311,11 +311,13 @@ mod tests {
                 ..m
             })
             .collect::<Vec<_>>();
+        let mut short_second = two_monitors();
+        short_second[1].bottom = 149;
         let kept = DesktopSize {
             width: 1024,
             height: 768,
         };
-        for monitors in [vec![], one, two_primaries] {
+        for monitors in [vec![], one, two_primaries, short_second] {
             let mut handler = Handler {
                 layout: ClientLayout::default(),
                 whole: Box::new(move |asked| {
