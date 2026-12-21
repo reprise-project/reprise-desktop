@@ -559,6 +559,7 @@ impl Explorer {
                     ),
                     text: r.text.clone(),
                     enabled: r.enabled,
+                    shield: false,
                 })
                 .collect();
             tips.push(s.rows.iter().map(|r| r.tip.clone()).collect());

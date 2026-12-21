@@ -203,6 +203,9 @@ impl Form {
                 } => {
                     let mut n = access::titled(Role::Link, r, l);
                     access::focusable(&mut n, *enabled);
+                    if it.shield {
+                        n.set_description(tr!("shield-button-description"));
+                    }
                     (tree.push(up, key, n), None)
                 }
                 Control::IconList(l) => {

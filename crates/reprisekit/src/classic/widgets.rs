@@ -272,7 +272,7 @@ pub fn draw_button_with_shield(
     }
 }
 
-/// The design px the administrator shield and its gap take before a push button's label.
+/// The design px the administrator shield and its gap take before a button's or link's label.
 pub const SHIELD_LEAD: i32 = crate::art::shield::W + 4;
 
 /// A push button's label centred in `content`, inked in `ink`, etched for None. With `shield`, the

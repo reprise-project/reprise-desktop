@@ -444,6 +444,7 @@ impl Dialog {
             min_text_h: None,
             min_w: 0,
             max_w: 0,
+            shield: [false; 3],
         };
         Dialog {
             icon: Some("dialog-warning".into()),

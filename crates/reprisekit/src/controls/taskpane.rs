@@ -38,6 +38,8 @@ pub struct Row {
     pub icon: Option<Canvas>,
     pub text: String,
     pub enabled: bool,
+    /// The task asks for an administrator: the shield takes the icon's place.
+    pub shield: bool,
 }
 
 impl Row {
@@ -46,6 +48,15 @@ impl Row {
             icon,
             text: text.into(),
             enabled: true,
+            shield: false,
+        }
+    }
+
+    /// The row wearing the administrator shield in its icon's place.
+    pub fn shielded(self) -> Self {
+        Self {
+            shield: true,
+            ..self
         }
     }
 }
@@ -545,7 +556,13 @@ pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, tp: &TaskPane, lay: 
                     ) else {
                         continue;
                     };
-                    if let Some(icon) = &row.icon {
+                    if row.shield {
+                        use crate::art::shield;
+                        let slot = lay.icon * s;
+                        let (w, h) = (shield::W * s, shield::H * s);
+                        let at = (rr.x * s + (slot - w) / 2, rr.y * s + (slot - h) / 2);
+                        c.blit_over(at.0, at.1, &shield::draw(row.enabled, s));
+                    } else if let Some(icon) = &row.icon {
                         let slot = lay.icon * s;
                         let (w, h) = (icon.width as i32, icon.height as i32);
                         let at = (rr.x * s + (slot - w) / 2, rr.y * s + (slot - h) / 2);
@@ -660,6 +677,9 @@ pub fn access(tp: &TaskPane, lay: &Layout, tree: &mut Tree, parent: NodeId) -> O
                         .unwrap_or_default();
                     let mut n = access::titled(Role::Link, r, &row.text);
                     access::focusable(&mut n, row.enabled);
+                    if row.shield {
+                        n.set_description(tr!("shield-button-description"));
+                    }
                     let id = tree.push(g, i, n);
                     if tp.focus == Some(Stop::Row(k, i)) {
                         focus = Some(id);
@@ -1403,6 +1423,63 @@ mod tests {
             }
         }
         crate::pins::check("controls/taskpane_dark_icon", &got);
+    }
+
+    #[test]
+    fn a_shielded_row_draws_the_shield_in_its_icon_slot_in_every_look() {
+        crate::pins::fonts();
+        let mut got = Vec::new();
+        for (name, base) in crate::interfaces::every_look() {
+            let text = TextRenderer::load(&base.fonts);
+            let (px, cm) = (base.fonts.size_px, base.controls());
+            let r = Rect::new(0, 0, 200, 120);
+            let pane = |shield: bool| {
+                let row = |label: &str, enabled: bool| Row {
+                    enabled,
+                    shield,
+                    ..Row::new(label, None)
+                };
+                TaskPane {
+                    sections: vec![Section::links(
+                        "Printer Tasks",
+                        vec![row("Add a printer", true), row("Pause printing", false)],
+                    )],
+                    ..Default::default()
+                }
+            };
+            for s in [1, 2] {
+                let theme = base.scaled(s);
+                let lay = layout(&pane(true), &text, px, r, &cm);
+                let drawn = |tp: &TaskPane| {
+                    let mut c = Canvas::new((r.width * s) as u32, (r.height * s) as u32);
+                    draw(&mut c, &text, &theme.paint(), tp, &lay, theme.fonts.size_px);
+                    c
+                };
+                let (plain, shielded) = (drawn(&pane(false)), drawn(&pane(true)));
+                let slots: Vec<Rect> = (lay.rows[0].iter())
+                    .map(|rr| Rect::new(rr.x, rr.y, lay.icon, lay.icon).scaled(s))
+                    .collect();
+                for slot in &slots {
+                    let inked = (slot.x..slot.right())
+                        .flat_map(|x| (slot.y..slot.bottom()).map(move |y| (x, y)))
+                        .any(|(x, y)| shielded.get(x, y) != plain.get(x, y));
+                    assert!(inked, "{name} {s}: the shield fills its row's slot");
+                }
+                for y in 0..r.height * s {
+                    for x in 0..r.width * s {
+                        if !slots.iter().any(|sl| sl.contains(x, y)) {
+                            assert_eq!(
+                                shielded.get(x, y),
+                                plain.get(x, y),
+                                "{name} {s}: ({x}, {y}) is outside the slots"
+                            );
+                        }
+                    }
+                }
+                got.push((format!("{name} {s}"), crate::pins::fnv(&shielded)));
+            }
+        }
+        crate::pins::check("controls/taskpane_shield", &got);
     }
 
     fn link_text(tp: &TaskPane, i: usize, j: usize) -> &str {

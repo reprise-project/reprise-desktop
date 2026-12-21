@@ -537,6 +537,7 @@ impl NetApp {
                 min_text_h: None,
                 min_w: 0,
                 max_w: repriseapp::dialog_max_w(),
+                shield: [false; 3],
             },
         );
         self.notices.ask(b, Notice::Delete(conn_path.to_string()));
@@ -581,6 +582,7 @@ impl NetApp {
                 min_text_h: None,
                 min_w: 0,
                 max_w: repriseapp::dialog_max_w(),
+                shield: [false; 3],
             },
         );
         self.notices
@@ -1406,6 +1408,7 @@ impl NetApp {
                         min_text_h: None,
                         min_w: 0,
                         max_w: repriseapp::dialog_max_w(),
+                        shield: [false; 3],
                     },
                 )
                 .consent();
@@ -2388,6 +2391,7 @@ fn ok_box(title: &str, text: &str, icon: Option<Canvas>) -> MsgBox {
             min_text_h: None,
             min_w: 0,
             max_w: repriseapp::dialog_max_w(),
+            shield: [false; 3],
         },
     )
 }

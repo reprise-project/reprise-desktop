@@ -54,6 +54,7 @@ impl Viewer {
             min_text_h: None,
             min_w: 0,
             max_w: 0,
+            shield: [false; 3],
         };
         let b = MsgBox::on_template(tr!("name"), Template::MessageBox, fields);
         self.questions.ask(b, save::Question::Background(path));
@@ -100,6 +101,7 @@ impl Viewer {
             min_text_h: None,
             min_w: 0,
             max_w: 0,
+            shield: [false; 3],
         };
         let b = MsgBox::on_template(title, Template::MessageBox, fields);
         self.delete.ask(b, (path, mode.erases_all()));

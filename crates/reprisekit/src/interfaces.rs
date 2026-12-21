@@ -70,6 +70,26 @@ pub fn theme_for(i: Interface) -> Theme {
     theme_with(i, blue::Variant::Blue, false, &glass::Settings::default())
 }
 
+/// Classic, Blue in each scheme and Glass light and dark, each named ("Blue Olive"), for pins and
+/// the gallery to draw a control in every look.
+pub fn every_look() -> Vec<(String, Theme)> {
+    let mut out = vec![("Classic".to_string(), Theme::default())];
+    for v in blue::Variant::ALL {
+        out.push((format!("Blue {v:?}"), blue_theme(v)));
+    }
+    for mode in [glass::Mode::Light, glass::Mode::Dark] {
+        let g = glass::Settings {
+            mode,
+            ..Default::default()
+        };
+        out.push((
+            format!("Glass {mode:?}"),
+            theme_with(Interface::Glass, Default::default(), false, &g),
+        ));
+    }
+    out
+}
+
 /// The theme an interface starts from, before the config's overrides;
 /// Blue paints in `variant`'s colour scheme (its dark twin when `dark`),
 /// Glass in `glass`'s colour, dark when `dark` or `glass.mode` is. Each

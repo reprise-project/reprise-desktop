@@ -371,6 +371,7 @@ fn task_links(row: Option<&Row>, s: &nm::Snapshot) -> Vec<taskpane::Row> {
             icon: None,
             text,
             enabled: out.is_some(),
+            shield: false,
         })
         .collect()
 }

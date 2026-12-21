@@ -414,7 +414,7 @@ impl Form {
         }
     }
 
-    /// Give push button `id` the administrator shield before its label, or take it away.
+    /// Give push button or link `id` the administrator shield before its label, or take it away.
     pub fn set_shield(&mut self, id: &str, on: bool) {
         if let Some(it) = self.item_mut(id) {
             it.shield = on;

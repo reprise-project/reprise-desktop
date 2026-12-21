@@ -41,6 +41,14 @@ pub fn theme_with(
     sized(reprisekit::interfaces::theme_with(i, variant, dark, glass))
 }
 
+pub fn every_look() -> Vec<(String, Theme)> {
+    let looks = reprisekit::interfaces::every_look();
+    looks
+        .into_iter()
+        .map(|(name, t)| (name, sized(t)))
+        .collect()
+}
+
 pub fn blue_theme(v: blue::Variant) -> Theme {
     sized(reprisekit::interfaces::blue_theme(v))
 }

@@ -1,0 +1,26 @@
+Classic 1 552686862c3d683f
+Classic 2 26f6b843639ae3e3
+Blue Blue 1 f7f4d6fd616c5ef9
+Blue Blue 2 7d18aeff9329d496
+Blue Olive 1 ade8c8c485dfc305
+Blue Olive 2 4e76d99a7861015f
+Blue Silver 1 2281487bda6c7d6e
+Blue Silver 2 d1d79036fcf158e3
+Blue Slate 1 855b9cdf2f099ba1
+Blue Slate 2 1b621f2f8cb514b0
+Blue Sapphire 1 6a6f7f65a771320a
+Blue Sapphire 2 bcdb3168a98a4d3b
+Blue Obsidian 1 6a6f7f65a771320a
+Blue Obsidian 2 bcdb3168a98a4d3b
+Blue Ember 1 2804f2a2f1c31082
+Blue Ember 2 b03aca971169fd74
+Blue Cobalt 1 6a6f7f65a771320a
+Blue Cobalt 2 bcdb3168a98a4d3b
+Blue Carbon 1 de27ba82a9c97a0d
+Blue Carbon 2 aa07b44b4523f876
+Blue Steel 1 13bcc790bcc627a5
+Blue Steel 2 54e4273abdb55ffd
+Glass Light 1 e56e5025f6d6588c
+Glass Light 2 4a287127c9dc5373
+Glass Dark 1 9305b8e95956cfd4
+Glass Dark 2 9009c573324a94bd

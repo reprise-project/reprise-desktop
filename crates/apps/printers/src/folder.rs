@@ -197,6 +197,17 @@ fn actions(p: &Printer, s: &Snapshot, menu: bool) -> Vec<(String, bool, Option<A
     rows
 }
 
+/// Whether `act` asks for an administrator's password under `prompts`.
+fn asks_admin(act: &Option<Act>, prompts: cups::Prompts) -> bool {
+    match act {
+        Some(Act::Out(Outcome::Delete(_) | Outcome::Pause(_) | Outcome::Resume(_)))
+        | Some(Act::Rename) => prompts.any,
+        Some(Act::Out(Outcome::SetDefault(_))) => prompts.set_default,
+        Some(Act::Out(Outcome::CancelAll(_))) => prompts.cancel_all,
+        _ => false,
+    }
+}
+
 /// A scanner's row: its label, its kind under Comments and its model.
 fn scanner_cells(d: &Device, label: &str) -> Vec<String> {
     vec![
@@ -327,6 +338,8 @@ pub struct Folder {
     /// The printer an open menu acts on: a refresh that drops it closes the menu.
     popup_for: Option<String>,
     running: bool,
+    /// Which tasks ask for an administrator's password, and wear the shield.
+    prompts: cups::Prompts,
     pub shell: shell::Shell,
     /// The printer icon at [`reprisekit::controls::detailspane::ICON`] px, for the details pane.
     pub folder_icon: Option<Canvas>,
@@ -381,6 +394,7 @@ impl Folder {
             tasks: Vec::new(),
             popup_for: None,
             running: false,
+            prompts: cups::Prompts::default(),
             shell,
             folder_icon: None,
             scanners: Vec::new(),
@@ -460,11 +474,18 @@ impl Folder {
         self.set_pane(s);
     }
 
+    /// Shields the tasks that `prompts` says ask for an administrator.
+    pub fn shield(&mut self, prompts: cups::Prompts, s: &Snapshot) {
+        self.prompts = prompts;
+        self.set_pane(s);
+    }
+
     fn set_pane(&mut self, s: &Snapshot) {
         let mut rows = vec![taskpane::Row {
             icon: None,
             text: tr!("folder-task-add"),
             enabled: s.running,
+            shield: self.prompts.any,
         }];
         let mut acts = vec![Some(Act::Out(Outcome::Add))];
         let scanner = self.selected_scanner().cloned();
@@ -473,6 +494,7 @@ impl Folder {
                 icon: None,
                 text: tr!("folder-task-scanner-properties"),
                 enabled: true,
+                shield: false,
             });
             acts.push(Some(Act::Out(Outcome::Scanner(d.name.clone()))));
         }
@@ -482,6 +504,7 @@ impl Folder {
                     icon: None,
                     text,
                     enabled,
+                    shield: asks_admin(&act, self.prompts),
                 });
                 acts.push(act);
             }
@@ -1427,6 +1450,75 @@ mod tests {
             Err("LASER differs from Laser only in case, which printer names ignore.".into())
         );
         assert!(check_name("Inkjet", &"x".repeat(128), &s).is_err());
+    }
+
+    #[test]
+    fn tasks_that_ask_for_an_administrator_wear_the_shield() {
+        let ctx = ctx();
+        let s = snap();
+        let mut f = folder(None);
+        let shielded = |f: &Folder| -> Vec<String> {
+            match &f.pane.sections[TASKS].body {
+                Body::Links(rows) => (rows.iter().filter(|r| r.shield))
+                    .map(|r| r.text.clone())
+                    .collect(),
+                other => panic!("{other:?}"),
+            }
+        };
+        assert!(shielded(&f).is_empty(), "no shield until asked");
+        let pkexec = cups::Prompts {
+            any: true,
+            set_default: false,
+            cancel_all: true,
+        };
+        f.shield(pkexec, &s);
+        assert_eq!(shielded(&f), ["Add a printer"]);
+        let (x, y) = row_point(&f, &ctx, 1);
+        f.press(one(x, y), BTN_LEFT, &s, &ctx);
+        assert_eq!(
+            shielded(&f),
+            [
+                "Add a printer",
+                "Resume printing",
+                "Cancel all documents",
+                "Rename this printer",
+                "Delete this printer"
+            ],
+            "the account sets its own default"
+        );
+        let (x, y) = row_point(&f, &ctx, 0);
+        f.press(one(x, y), BTN_LEFT, &s, &ctx);
+        assert_eq!(
+            shielded(&f),
+            [
+                "Add a printer",
+                "Pause printing",
+                "Cancel all documents",
+                "Rename this printer",
+                "Delete this printer"
+            ]
+        );
+        let helper = cups::Prompts {
+            any: true,
+            set_default: true,
+            cancel_all: false,
+        };
+        f.shield(helper, &s);
+        let (x, y) = row_point(&f, &ctx, 1);
+        f.press(one(x, y), BTN_LEFT, &s, &ctx);
+        assert_eq!(
+            shielded(&f),
+            [
+                "Add a printer",
+                "Set as default printer",
+                "Resume printing",
+                "Rename this printer",
+                "Delete this printer"
+            ],
+            "cancelling asks only for other people's documents"
+        );
+        f.shield(cups::Prompts::default(), &s);
+        assert!(shielded(&f).is_empty());
     }
 
     #[test]

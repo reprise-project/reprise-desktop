@@ -284,7 +284,9 @@ impl Form {
                     } => fit::Kind::Text {
                         need: measure_label(it, text) + lead(it, text),
                     },
-                    Control::Link { label, .. } => fit::Kind::Text { need: ink(label) },
+                    Control::Link { label, .. } => fit::Kind::Text {
+                        need: ink(label) + i32::from(it.shield) * SHIELD_LEAD,
+                    },
                     Control::Label {
                         text,
                         align: Align::Right,
@@ -445,7 +447,9 @@ impl Form {
                 (Control::Label { text: label, .. }, _) => {
                     measure(item_text(text, it), label) - r.width
                 }
-                (Control::Link { label, .. }, _) => text.ink_width(label, false, px) - r.width,
+                (Control::Link { label, .. }, _) => {
+                    text.ink_width(label, false, px) + i32::from(it.shield) * SHIELD_LEAD - r.width
+                }
                 (Control::Combo(_), fit::Kind::Stretch { need }) => need - r.width,
                 (Control::Check { label, .. }, _) => {
                     let n = label.split('\n').count();

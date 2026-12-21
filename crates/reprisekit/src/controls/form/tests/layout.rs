@@ -600,30 +600,32 @@ fn a_forms_access_and_hit_follow_its_latest_draw() {
     assert_eq!(hit(k, 42), None, "past the Classic check box");
 }
 
-/// A reader hears that a shielded button asks for an administrator; a plain one has no
+/// A reader hears that a shielded button or link asks for an administrator; a plain one has no
 /// description.
 #[test]
-fn a_shielded_button_tells_a_reader_it_needs_an_administrator() {
+fn a_shielded_button_or_link_tells_a_reader_it_needs_an_administrator() {
     use crate::access::{ROOT, Tree};
     let text = tr();
     let f = Form::new(vec![
         Item::button("apply", Rect::new(10, 10, 75, 23), "&Apply", true, false).shielded(),
         Item::button("ok", Rect::new(90, 10, 75, 23), "OK", true, false),
+        Item::task_at("add", 10, 40, 120, "Add an account").shielded(),
+        Item::task_at("change", 10, 60, 120, "Change the account"),
     ]);
-    let mut tree = Tree::window("Settings", (200, 50));
+    let mut tree = Tree::window("Settings", (200, 80));
     f.access(&mut tree, ROOT, &text, PX);
     let described = |name| {
-        let id = [Role::Button, Role::DefaultButton]
+        let id = [Role::Button, Role::DefaultButton, Role::Link]
             .into_iter()
             .find_map(|role| tree.find(role, name))
-            .expect("the button");
+            .expect("the control");
         tree.get(id).unwrap().description().map(str::to_string)
     };
-    assert_eq!(
-        described("Apply").as_deref(),
-        Some("Needs an administrator's password")
-    );
+    let needs = Some("Needs an administrator's password");
+    assert_eq!(described("Apply").as_deref(), needs);
     assert_eq!(described("OK"), None);
+    assert_eq!(described("Add an account").as_deref(), needs);
+    assert_eq!(described("Change the account"), None);
 }
 
 #[test]

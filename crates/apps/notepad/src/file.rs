@@ -22,6 +22,7 @@ impl Notepad {
                 min_text_h: None,
                 min_w: 0,
                 max_w: repriseapp::dialog_max_w(),
+                shield: [false; 3],
             },
         )
         .sounding(repriseapp::sound::Event::Warning)
@@ -175,6 +176,7 @@ impl Notepad {
                 min_text_h: None,
                 min_w: 0,
                 max_w: repriseapp::dialog_max_w(),
+                shield: [false; 3],
             },
         )
         .sounding(repriseapp::sound::Event::Warning)
@@ -316,6 +318,7 @@ impl Notepad {
                 min_text_h: None,
                 min_w: 0,
                 max_w: repriseapp::dialog_max_w(),
+                shield: [false; 3],
             },
         )
         .sounding(repriseapp::sound::Event::Warning)
@@ -386,6 +389,7 @@ impl Notepad {
                 min_text_h: None,
                 min_w: 0,
                 max_w: repriseapp::dialog_max_w(),
+                shield: [false; 3],
             },
         )
         .sounding(repriseapp::sound::Event::Warning)
@@ -538,6 +542,7 @@ impl Notepad {
                 min_text_h: None,
                 min_w: 0,
                 max_w: repriseapp::dialog_max_w(),
+                shield: [false; 3],
             },
         )
         .sounding(repriseapp::sound::Event::Warning)
@@ -771,6 +776,7 @@ impl Notepad {
                 min_text_h: None,
                 min_w: 0,
                 max_w: repriseapp::dialog_max_w(),
+                shield: [false; 3],
             },
         )
         .sounding(repriseapp::sound::Event::Warning)

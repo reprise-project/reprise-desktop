@@ -5,7 +5,7 @@
 //! One control serves both the one-button information box and the
 //! three-button "save the changes?" prompt: the button list is a `Vec`.
 
-use crate::classic::widgets::{BUTTON_GAP, BUTTON_H, BUTTON_W, LINE_H};
+use crate::classic::widgets::{BUTTON_GAP, BUTTON_H, BUTTON_W, LINE_H, SHIELD_LEAD};
 use crate::controls::form::{BAND_ABOVE, Form, Item};
 use crate::raster::{Canvas, Rect};
 use crate::text::TextRenderer;
@@ -70,6 +70,9 @@ pub struct Fields {
     /// The widest client width as drawn that the screen leaves, 0 for no limit. The text wraps
     /// at [`WRAP_W`] at the text size, or here where that is narrower.
     pub max_w: i32,
+    /// The buttons, by index, that wear the administrator shield before their label: those
+    /// whose action asks for an administrator.
+    pub shield: [bool; 3],
 }
 
 /// The client width as drawn that a box's text wraps within at text size `u`: [`WRAP_W`] at that
@@ -132,14 +135,19 @@ fn icon_rect(u: TextUnits, px: u32) -> Rect {
 /// Room beside a button's label on either side.
 const BUTTON_PAD: i32 = 8;
 
-/// Each button's width at 100%: `BUTTON_W`, or wider for a label that needs it.
+/// Each button's width at 100%: `BUTTON_W`, or wider for a label, and its shield, that need it.
 fn button_ws(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits) -> Vec<i32> {
-    (f.buttons.iter())
-        .map(|l| {
+    (f.buttons.iter().enumerate())
+        .map(|(i, l)| {
             let ink = text.measure(&l.replace('&', ""), false, px);
-            BUTTON_W.max(u.design(ink) + 2 * BUTTON_PAD)
+            let shield = i32::from(shielded(f, i)) * SHIELD_LEAD;
+            BUTTON_W.max(u.design(ink) + 2 * BUTTON_PAD + shield)
         })
         .collect()
+}
+
+fn shielded(f: &Fields, i: usize) -> bool {
+    f.shield.get(i).copied().unwrap_or(false)
 }
 
 /// The width of a row of buttons `ws` wide, `BUTTON_GAP` apart. `client` and
@@ -212,13 +220,17 @@ pub fn form(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits) -> Form {
     let ws = button_ws(f, text, px, u);
     let mut x = (w - button_row_w(&ws)) / 2;
     for (i, (label, bw)) in f.buttons.iter().zip(ws).enumerate() {
-        items.push(Item::button(
+        let button = Item::button(
             button_id(i),
             Rect::new(x, button_y, bw, BUTTON_H),
             label,
             true,
             i == f.default,
-        ));
+        );
+        items.push(match shielded(f, i) {
+            true => button.shielded(),
+            false => button,
+        });
         x += bw + BUTTON_GAP;
     }
     // The default button has the focus, so Space presses the same button
@@ -252,6 +264,7 @@ mod tests {
             min_text_h: None,
             min_w: 0,
             max_w: 0,
+            shield: [false; 3],
         }
     }
 
@@ -434,6 +447,7 @@ mod tests {
             min_text_h: None,
             min_w: 0,
             max_w: 0,
+            shield: [false; 3],
         };
         let f = form(&prompt, &text, px, TextUnits::ONE);
         let r = |i: usize| f.item(button_id(i)).expect("the button exists").rect;
@@ -461,6 +475,7 @@ mod tests {
             min_text_h: None,
             min_w: 0,
             max_w: 0,
+            shield: [false; 3],
         };
         let mut f = form(&replace, &text, px, TextUnits::ONE);
         assert_eq!(f.focus().map(|i| f.items[i].id), Some(button_id(1)));
@@ -480,6 +495,7 @@ mod tests {
             min_text_h: None,
             min_w: 0,
             max_w: 0,
+            shield: [false; 3],
         };
         let presses = [
             (Key::Char('y'), button_id(0)),
@@ -710,6 +726,64 @@ mod tests {
                 "{pct}%: icon centre {icon_mid}, line centre {line_mid}"
             );
         }
+    }
+
+    fn delete_account() -> Fields {
+        Fields {
+            buttons: vec![
+                "&Delete Files".into(),
+                "&Keep Files".into(),
+                "Cancel".into(),
+            ],
+            default: 2,
+            shield: [true, true, false],
+            ..notfound()
+        }
+    }
+
+    #[test]
+    fn a_shielded_button_widens_for_its_shield_and_the_rest_stay_plain() {
+        let (text, px) = rend();
+        let u = TextUnits::ONE;
+        let f = form(&delete_account(), &text, px, u);
+        for (i, label) in ["Delete Files", "Keep Files"].into_iter().enumerate() {
+            let it = f.item(button_id(i)).expect("the button");
+            assert!(it.shield, "{label} wears the shield");
+            let need = text.measure(label, false, px) + 2 * BUTTON_PAD + SHIELD_LEAD;
+            assert!(
+                it.rect.width >= need,
+                "{label}: {} holds {need}",
+                it.rect.width
+            );
+        }
+        let cancel = f.item(button_id(2)).expect("Cancel");
+        assert!(!cancel.shield);
+        assert_eq!(cancel.rect.width, BUTTON_W);
+        let plain = Fields {
+            shield: [false; 3],
+            ..delete_account()
+        };
+        assert!(client(&delete_account(), &text, px, u).0 > client(&plain, &text, px, u).0);
+    }
+
+    #[test]
+    fn a_box_with_shielded_buttons_pins_its_pixels_in_every_look() {
+        crate::pins::fonts();
+        let mut got = Vec::new();
+        for (name, base) in crate::interfaces::every_look() {
+            for s in [1, 2] {
+                let theme = base.scaled(s);
+                let (text, px) = (TextRenderer::load(&theme.fonts), theme.fonts.size_px);
+                let f = delete_account();
+                let (w, h) = client(&f, &text, px, theme.text);
+                let mut c = Canvas::new((w * s) as u32, (h * s) as u32);
+                c.fill_rect(c.bounds(), theme.colors.button_face);
+                let built = form(&f, &text, px, theme.text);
+                crate::controls::form::draw(&mut c, &text, &theme.paint(), &built, false, px);
+                got.push((format!("{name} {s}"), crate::pins::fnv(&c)));
+            }
+        }
+        crate::pins::check("controls/msgbox_shield", &got);
     }
 
     /// The light and dark Glass themes, then Classic and Blue, by name.
