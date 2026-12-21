@@ -414,7 +414,10 @@ impl Explorer {
                 false => Reply::none(),
             },
             Command::ToggleColumn(field) => match self.toggle_column(field) {
-                true => Reply::redraw(),
+                true => {
+                    self.read_song_cells(ctx);
+                    Reply::redraw()
+                }
                 false => Reply::none(),
             },
             Command::ChooseDetails => self.choose_details(ctx),

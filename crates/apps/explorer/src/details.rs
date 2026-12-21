@@ -103,6 +103,9 @@ impl Explorer {
         if let Some(m) = self.media.of(it) {
             rows.extend((m.title.clone()).map(|t| (tr!("details-pane-title"), t)));
             rows.extend((m.artist.clone()).map(|a| (tr!("details-pane-artist"), a)));
+            rows.extend((m.album.clone()).map(|a| (tr!("details-pane-album"), a)));
+            let track = m.track.map(|n| tr!("details-pane-track-value", track = n));
+            rows.extend(track.map(|n| (tr!("details-pane-track"), n)));
             let length = m.length.map(reprisefs::media::clock);
             rows.extend(length.map(|l| (tr!("details-pane-length"), l)));
         }
@@ -282,7 +285,7 @@ mod tests {
     }
 
     #[test]
-    fn a_probed_song_leads_with_its_title_artist_and_length() {
+    fn a_probed_song_leads_with_its_title_artist_album_track_and_length() {
         let mut ctx = test_ctx();
         let mut ex = test_explorer(Place::Folder("/tmp".into()), &mut ctx);
         let song = item("a.ogg", false, 4300, Some(1_790_000_000));
@@ -292,6 +295,8 @@ mod tests {
                 length: Some(std::time::Duration::from_secs(3723)),
                 title: Some("Song A".into()),
                 artist: Some("The Band".into()),
+                album: Some("First Light".into()),
+                track: Some(3),
             },
         );
         ex.items = vec![song];
@@ -301,14 +306,16 @@ mod tests {
             .map(|(n, v)| (n.as_str(), v.as_str()))
             .collect();
         assert_eq!(
-            rows[..3],
+            rows[..5],
             [
                 ("Title:", "Song A"),
                 ("Artist:", "The Band"),
+                ("Album:", "First Light"),
+                ("Track:", "3"),
                 ("Length:", "1:02:03")
             ]
         );
-        assert_eq!(rows.len(), 5, "then the date and size: {rows:?}");
+        assert_eq!(rows.len(), 7, "then the date and size: {rows:?}");
     }
 
     #[test]

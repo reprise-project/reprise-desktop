@@ -129,6 +129,10 @@ pub struct Entry {
     /// The Original Location column's text, for a Recycle Bin item.
     pub folder: String,
     pub deleted: String,
+    /// A song's Artist, Album and Length cells.
+    pub artist: String,
+    pub album: String,
+    pub length: String,
     /// A drive's space: Details' Total Size and Free Space, and a tile's usage bar.
     pub space: Option<Space>,
 }
@@ -537,6 +541,7 @@ pub fn sample(mode: Mode, grouped: bool) -> ShellView {
                 folder: String::new(),
                 deleted: String::new(),
                 space: None,
+                ..Default::default()
             }
         })
         .collect();

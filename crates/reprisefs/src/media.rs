@@ -1,4 +1,4 @@
-//! Sound and video files: which types count as each, and their length, title and artist as
+//! Sound and video files: which types count as each, and their length and a song's tags as
 //! `ffprobe` reads them inside the thumbnailers' [`Jail`](crate::thumbnailers::Jail).
 
 use crate::thumbnailers::{RunError, Runner};
@@ -9,7 +9,7 @@ use std::time::Duration;
 /// How long `ffprobe` may read one file before it is killed.
 const PROBE_DEADLINE: Duration = Duration::from_secs(5);
 
-/// The most of a title or artist kept, in characters.
+/// The most of a title, artist or album kept, in characters.
 const TAG_MAX: usize = 200;
 
 /// Playlist types filed under `audio/`: lists of files, not sound.
@@ -30,12 +30,15 @@ pub fn is_video(mime: &str) -> bool {
     mime.starts_with("video/")
 }
 
-/// What `ffprobe` tells of a sound or video file. Title and artist are read for sound only.
+/// What `ffprobe` tells of a sound or video file. The tags are read for sound only.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Media {
     pub length: Option<Duration>,
     pub title: Option<String>,
     pub artist: Option<String>,
+    pub album: Option<String>,
+    /// The track's number on its album, from 1.
+    pub track: Option<u32>,
 }
 
 /// What [`probe`] made of a file.
@@ -66,7 +69,7 @@ pub fn probe(path: &Path, audio: bool) -> Probe {
         "-of",
         "json",
         "-show_entries",
-        "format=duration:format_tags=title,artist:stream_tags=title,artist",
+        "format=duration:format_tags=title,artist,album,track:stream_tags=title,artist,album,track",
     ]
     .map(Into::into)
     .into_iter()
@@ -85,8 +88,10 @@ pub fn probe(path: &Path, audio: bool) -> Probe {
     }
 }
 
-/// [`Media`] from `ffprobe -of json` output: the container's duration, and a title or artist
-/// from its tags, else the first stream's that has one (Ogg keeps them on the stream).
+/// [`Media`] from `ffprobe -of json` output: the container's duration, and each tag from its
+/// tags, else the first stream's that has it (Ogg keeps them on the stream). Tag names match
+/// in any case, as Vorbis comments keep theirs as written; a track reads as the number before
+/// any `/12`.
 fn parse(json: &str, audio: bool) -> Option<Media> {
     let v: serde_json::Value = serde_json::from_str(json).ok()?;
     let format = &v["format"];
@@ -99,20 +104,31 @@ fn parse(json: &str, audio: bool) -> Option<Media> {
         .map(Vec::as_slice)
         .unwrap_or_default();
     let tag = |key: &str| {
-        std::iter::once(&format["tags"][key])
-            .chain(streams.iter().map(|s| &s["tags"][key]))
-            .filter_map(|t| t.as_str())
+        std::iter::once(&format["tags"])
+            .chain(streams.iter().map(|s| &s["tags"]))
+            .filter_map(|tags| tags.as_object())
+            .flat_map(|tags| tags.iter())
+            .filter(|(k, _)| k.eq_ignore_ascii_case(key))
+            .filter_map(|(_, t)| t.as_str())
             .map(|t| crate::names::shown_line(t, TAG_MAX).trim().to_string())
             .find(|t| !t.is_empty())
     };
-    let (title, artist) = match audio {
-        true => (tag("title"), tag("artist")),
-        false => (None, None),
-    };
+    if !audio {
+        return Some(Media {
+            length,
+            ..Media::default()
+        });
+    }
+    let track = tag("track").and_then(|t| {
+        let digits = t.split('/').next().unwrap_or_default().trim();
+        digits.parse::<u32>().ok().filter(|&n| n > 0)
+    });
     Some(Media {
         length,
-        title,
-        artist,
+        title: tag("title"),
+        artist: tag("artist"),
+        album: tag("album"),
+        track,
     })
 }
 
@@ -139,12 +155,25 @@ mod tests {
                 length: Some(Duration::from_secs_f64(205.48)),
                 title: Some("Song B".into()),
                 artist: Some("Other".into()),
+                ..Media::default()
             })
         );
         let ogg = r#"{"streams":[{"tags":{}},{"tags":{"title":"Song A","artist":"The Band"}}],"format":{"duration":"3.000000"}}"#;
         let ogg = parse(ogg, true).expect("parsed");
         assert_eq!(ogg.title.as_deref(), Some("Song A"));
         assert_eq!(ogg.artist.as_deref(), Some("The Band"));
+    }
+
+    #[test]
+    fn album_and_track_read_in_any_case_and_a_track_of_a_count_keeps_its_number() {
+        let flac = r#"{"streams":[{"tags":{"ALBUM":"First Light","TRACK":"03/12"}}],"format":{}}"#;
+        let flac = parse(flac, true).expect("parsed");
+        assert_eq!(flac.album.as_deref(), Some("First Light"));
+        assert_eq!(flac.track, Some(3));
+        for odd in ["0", "x", "/4", ""] {
+            let json = format!(r#"{{"format":{{"tags":{{"track":"{odd}"}}}}}}"#);
+            assert_eq!(parse(&json, true).expect("parsed").track, None, "{odd:?}");
+        }
     }
 
     #[test]

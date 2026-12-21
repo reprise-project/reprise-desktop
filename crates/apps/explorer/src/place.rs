@@ -2,6 +2,7 @@
 //! real directory; the others are the shell's special places, of which `Computer`
 //! and `Network` have no backing directory.
 
+use crate::mediaprobe::{MediaProbes, SongKey, song_key};
 use crate::space::Spaces;
 use reprisefs::listing::Item;
 use reprisefs::netshare::browse::{self, ROOT};
@@ -796,6 +797,7 @@ enum ColumnKey {
     Size(u64),
     Kind(String),
     Date(Option<i64>),
+    Song(SongKey),
 }
 
 /// The folder an In Folder or Original Location column names: where an item in
@@ -818,8 +820,14 @@ pub fn sized(it: &Item) -> bool {
 /// case-insensitively, size and dates numerically, a folder's size as [`sized`] has it, folder
 /// by path), then by name ([`natural_key`]); descending reverses that. The Desktop's rows
 /// ([`Place::of_row`]) lead either way, in the tree's order. Keys are built once per item; Total Size and Free Space read Computer's
-/// drives' `spaces`.
-pub fn sort_order(items: &[Item], field: Field, asc: bool, spaces: &Spaces) -> Vec<usize> {
+/// drives' `spaces`, and a song column what `media` has read ([`song_key`]).
+pub(crate) fn sort_order(
+    items: &[Item],
+    field: Field,
+    asc: bool,
+    spaces: &Spaces,
+    media: &MediaProbes,
+) -> Vec<usize> {
     let key = |i: usize| {
         let it = &items[i];
         let by = match field {
@@ -831,6 +839,9 @@ pub fn sort_order(items: &[Item], field: Field, asc: bool, spaces: &Spaces) -> V
             Field::Modified => ColumnKey::Date(it.modified),
             Field::Deleted => ColumnKey::Date(it.trashed.as_ref().and_then(|t| t.deleted)),
             Field::Total | Field::Free => ColumnKey::Size(spaces.key(&it.path, field)),
+            Field::Artist | Field::Album | Field::Length => {
+                song_key(field, media.of(it)).map_or(ColumnKey::Name, ColumnKey::Song)
+            }
             Field::Name => ColumnKey::Name,
         };
         (!it.is_folder(), by, natural_key(it.label()))
@@ -853,12 +864,13 @@ pub(crate) fn row_rank(it: &Item) -> usize {
 
 /// [`sort_order`] run on each group's span, `firsts` being the groups' first
 /// indices. An ungrouped listing (`firsts` empty) sorts whole.
-pub fn sort_order_grouped(
+pub(crate) fn sort_order_grouped(
     items: &[Item],
     firsts: &[usize],
     field: Field,
     asc: bool,
     spaces: &Spaces,
+    media: &MediaProbes,
 ) -> Vec<usize> {
     let mut bounds: Vec<usize> = Vec::with_capacity(firsts.len() + 2);
     if firsts.first() != Some(&0) {
@@ -869,7 +881,7 @@ pub fn sort_order_grouped(
     bounds
         .windows(2)
         .flat_map(|w| {
-            sort_order(&items[w[0]..w[1]], field, asc, spaces)
+            sort_order(&items[w[0]..w[1]], field, asc, spaces, media)
                 .into_iter()
                 .map(move |i| i + w[0])
         })
@@ -1888,9 +1900,16 @@ mod tests {
             item("big", false, 900),
         ];
         let names = |asc| -> Vec<&str> {
-            (sort_order(&items, Field::Size, asc, &Spaces::default()).into_iter())
-                .map(|i| items[i].name.as_str())
-                .collect()
+            (sort_order(
+                &items,
+                Field::Size,
+                asc,
+                &Spaces::default(),
+                &MediaProbes::default(),
+            )
+            .into_iter())
+            .map(|i| items[i].name.as_str())
+            .collect()
         };
         assert_eq!(names(true), ["a", "b", "small", "big"]);
         assert_eq!(names(false), ["big", "small", "b", "a"]);
@@ -1922,9 +1941,16 @@ mod tests {
         };
         let items = ["item10", "item2", "Item1", "item100"].map(item);
         let names = |field, asc| -> Vec<&str> {
-            (sort_order(&items, field, asc, &Spaces::default()).into_iter())
-                .map(|i| items[i].name.as_str())
-                .collect()
+            (sort_order(
+                &items,
+                field,
+                asc,
+                &Spaces::default(),
+                &MediaProbes::default(),
+            )
+            .into_iter())
+            .map(|i| items[i].name.as_str())
+            .collect()
         };
         let want = ["Item1", "item2", "item10", "item100"];
         assert_eq!(names(Field::Name, true), want);
@@ -2359,7 +2385,13 @@ mod tests {
             (Field::Name, false),
             (Field::Size, false),
         ] {
-            let order = sort_order(&items, field, asc, &Spaces::default());
+            let order = sort_order(
+                &items,
+                field,
+                asc,
+                &Spaces::default(),
+                &MediaProbes::default(),
+            );
             let rows: Vec<Option<Place>> = (order[..5].iter())
                 .map(|&i| Place::of_row(&items[i].path))
                 .collect();
@@ -2370,7 +2402,13 @@ mod tests {
             );
         }
         let by_name = |asc| {
-            let order = sort_order(&items, Field::Name, asc, &Spaces::default());
+            let order = sort_order(
+                &items,
+                Field::Name,
+                asc,
+                &Spaces::default(),
+                &MediaProbes::default(),
+            );
             order[5..]
                 .iter()
                 .map(|&i| items[i].name.clone())
