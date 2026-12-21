@@ -461,7 +461,14 @@ impl Form {
                             icon_list_layout(l.flow, grows, rect, &self.rendered.controls.get());
                         let moved = l.step(step, &lay);
                         l.follow(&lay);
-                        if moved {
+                        match (moved, l.keyed) {
+                            (false, _) => Event::None,
+                            (true, Some(_)) => Event::Redraw,
+                            (true, None) => Event::Changed(id),
+                        }
+                    }
+                    (Control::IconList(l), Key::Space) if l.keyed.is_some() => {
+                        if l.pick_keyed() {
                             Event::Changed(id)
                         } else {
                             Event::None

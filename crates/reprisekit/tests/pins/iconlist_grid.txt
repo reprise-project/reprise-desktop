@@ -1,4 +1,8 @@
 Classic 1 832722f22be77d84
+Classic 1 keyed 8746f1e4165e0320
 Classic 2 b1f6f6c28287ff04
+Classic 2 keyed 3040904aa74ec8d4
 Blue 1 3d6a567c039aa1e3
+Blue 1 keyed 10826b2e2de19601
 Blue 2 4e7e01d08a82567c
+Blue 2 keyed ac474d6850220624

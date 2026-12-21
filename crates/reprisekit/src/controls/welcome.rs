@@ -304,14 +304,15 @@ impl Welcome {
                     subtitle: Some(tr!("welcome-picture-subtitle")),
                     icon: None,
                 };
-                if let Some(Control::IconList(l)) = items
-                    .iter_mut()
-                    .find(|i| i.id == userpicture::STOCK)
-                    .map(|i| &mut i.control)
-                {
-                    l.selected = self
-                        .stock
-                        .and_then(|p| userpic::ALL.iter().position(|q| *q == p));
+                if let Some(grid) = items.iter_mut().find(|i| i.id == userpicture::STOCK) {
+                    grid.name = Some(tr!("welcome-picture-pictures"));
+                    if let Control::IconList(l) = &mut grid.control {
+                        l.selected = self
+                            .stock
+                            .and_then(|p| userpic::ALL.iter().position(|q| *q == p));
+                        // Each pick is the account's at once, so the arrows only move the focus.
+                        l.keyed = Some(l.selected.unwrap_or(0));
+                    }
                 }
                 (header, items)
             }
@@ -750,6 +751,39 @@ mod tests {
         moved.list.items.swap(0, 1);
         w.set_wallpapers(moved);
         assert_eq!(list(&mut w).top, 0, "other rows scroll to the pick");
+    }
+
+    #[test]
+    fn arrows_on_the_picture_grid_move_the_focus_and_space_picks_there() {
+        use crate::access::accesskit::Role;
+        use crate::controls::form::Key;
+        let theme = Theme::default();
+        let (mut w, text) = welcome(&theme);
+        w.go(Page::Picture, &text, &theme);
+        w.wizard.form.focus_id(userpicture::STOCK);
+        for _ in 0..2 {
+            let ev = w.wizard.form.key(Key::Right);
+            assert_eq!(w.event(ev, &text, &theme), Outcome::Redraw);
+        }
+        assert_eq!(
+            userpicture::picked(&w.wizard.form),
+            None,
+            "the arrows pick nothing"
+        );
+        let mut tree = Tree::window("", CLIENT);
+        w.access(&mut tree, &text, theme.fonts.size_px);
+        let third = userpic::ALL[2];
+        assert_eq!(
+            tree.find(Role::ListBoxOption, &third.name()),
+            Some(tree.focus()),
+            "a reader is on the third picture"
+        );
+        assert!(
+            tree.find(Role::ListBox, "Pictures").is_some(),
+            "the grid is named"
+        );
+        let ev = w.wizard.form.key(Key::Space);
+        assert_eq!(w.event(ev, &text, &theme), Outcome::Picture(third));
     }
 
     #[test]

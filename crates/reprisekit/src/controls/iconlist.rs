@@ -43,6 +43,9 @@ pub struct IconList {
     pub selected: Option<usize>,
     pub left: usize,
     pub flow: Flow,
+    /// The cell the arrow keys stand on in a list whose arrows leave the pick alone, for Space
+    /// or a press to pick; None in a list whose arrows move the pick.
+    pub keyed: Option<usize>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -125,6 +128,7 @@ impl IconList {
             selected,
             left: 0,
             flow: Flow::Columns,
+            keyed: None,
         }
     }
 
@@ -169,8 +173,9 @@ impl IconList {
         self.flow != Flow::Columns || (self.left..self.left + lay.cols).contains(&(k / ROWS))
     }
 
+    /// Scrolls the keyed cell, else the pick, into view.
     pub fn follow(&mut self, lay: &Layout) {
-        if let Some(i) = self.selected {
+        if let Some(i) = self.keyed.or(self.selected) {
             self.reveal(i, lay);
         }
     }
@@ -193,13 +198,14 @@ impl IconList {
         moved
     }
 
-    /// Moves the pick a cell along `key`; a key off the list's edge keeps it.
+    /// Moves the pick, or the [`IconList::keyed`] cell, a cell along `key`; a key off the list's
+    /// edge keeps it.
     pub fn step(&mut self, key: Step, lay: &Layout) -> bool {
         let n = self.names.len();
         if n == 0 {
             return false;
         }
-        let cur = self.selected.unwrap_or(0);
+        let cur = self.keyed.or(self.selected).unwrap_or(0);
         let (down, across) = match self.flow {
             Flow::Columns => (1, ROWS),
             Flow::Grid { .. } => (lay.cols, 1),
@@ -214,8 +220,21 @@ impl IconList {
             Step::Home => 0,
             Step::End => n - 1,
         };
-        let moved = self.selected != Some(to);
-        self.selected = Some(to);
+        let at = match self.keyed {
+            Some(_) => &mut self.keyed,
+            None => &mut self.selected,
+        };
+        let moved = *at != Some(to);
+        *at = Some(to);
+        moved
+    }
+
+    /// Picks the [`IconList::keyed`] cell. True when the pick moved.
+    pub fn pick_keyed(&mut self) -> bool {
+        let moved = self.keyed.is_some() && self.selected != self.keyed;
+        if moved {
+            self.selected = self.keyed;
+        }
         moved
     }
 
@@ -276,8 +295,11 @@ impl IconList {
     pub fn press(&mut self, hit: Hit, lay: &Layout, thumb: &mut ThumbDrag) -> bool {
         match hit {
             Hit::Cell(k) => {
-                let moved = self.selected != Some(k);
+                let moved = self.selected != Some(k) || self.keyed.is_some_and(|c| c != k);
                 self.selected = Some(k);
+                if self.keyed.is_some() {
+                    self.keyed = Some(k);
+                }
                 moved
             }
             Hit::Bar(b) => {
@@ -334,6 +356,7 @@ pub fn draw(
         "a grid list holds every row"
     );
     let clip = lay.cells.scaled(s);
+    let ringed = list.keyed.or(list.selected);
     let (first, last) = match list.flow {
         Flow::Columns => (list.left * ROWS, (list.left + lay.cols + 1) * ROWS),
         Flow::Grid { .. } => (0, list.names.len()),
@@ -351,8 +374,13 @@ pub fn draw(
             let icon = &*crate::icon::on_ground(icon, cs.window, cs.window_text, s);
             c.blit_over_clipped(r.x + lay.icon.0 * s, r.y + lay.icon.1 * s, icon, clip);
         }
-        if picked && cue {
-            crate::classic::widgets::draw_focus_ring(c, r.intersect(&clip), s, cs.hilight_text);
+        if cue && ringed == Some(k) {
+            let ink = if picked {
+                cs.hilight_text
+            } else {
+                cs.window_text
+            };
+            crate::classic::widgets::draw_focus_ring(c, r.intersect(&clip), s, ink);
         }
     }
     if list.flow != Flow::Columns {
@@ -369,28 +397,34 @@ pub fn draw(
     );
 }
 
+/// The list's node and the one that takes the focus: the [`IconList::keyed`] cell's, else the
+/// list's.
 pub fn access(
     list: &IconList,
     lay: &Layout,
     tree: &mut Tree,
     parent: NodeId,
     key: impl std::hash::Hash + Copy,
-) -> NodeId {
+) -> (NodeId, NodeId) {
     let mut n = access::node(Role::ListBox, lay.frame);
     access::focusable(&mut n, true);
     if list.flow != Flow::Columns {
         n.set_size_of_set(list.names.len());
     }
     let id = tree.push(parent, (key, "list"), n);
+    let mut focus = id;
     for (k, name) in list.names.iter().enumerate() {
         let mut o = access::titled(Role::ListBoxOption, list.cell_at(lay, k), name);
         o.set_selected(list.selected == Some(k));
         if list.flow != Flow::Columns {
             o.set_position_in_set(k);
         }
-        tree.push(id, (key, k), o);
+        let cell = tree.push(id, (key, k), o);
+        if list.keyed == Some(k) {
+            focus = cell;
+        }
     }
-    id
+    (id, focus)
 }
 
 #[cfg(test)]
@@ -464,7 +498,8 @@ mod tests {
     }
 
     /// A grid of five pictures, the second picked and cued, in Classic and Blue at scale 1
-    /// and 2: the frame, the pick's fill and ring, and no bar.
+    /// and 2: the frame, the pick's fill and ring, and no bar; keyed on the fourth, the ring
+    /// moves there in window text.
     #[test]
     fn a_grid_draws_its_pictures_and_pick() {
         use crate::interface::Interface;
@@ -487,12 +522,39 @@ mod tests {
                     ..IconList::new((0..5).map(|i| format!("i{i}")).collect(), icons, Some(1))
                 };
                 let lay = layout_grown(flow, r, &theme.controls(), TextUnits::ONE);
-                let mut c = Canvas::new((r.width * s) as u32, (r.height * s) as u32);
-                draw(&mut c, &Paint { s, ..theme.paint() }, &l, &lay, true, None);
-                got.push((format!("{look:?} {s}"), crate::pins::fnv(&c)));
+                let keyed = IconList {
+                    keyed: Some(3),
+                    ..l.clone()
+                };
+                for (case, l) in [("", &l), (" keyed", &keyed)] {
+                    let mut c = Canvas::new((r.width * s) as u32, (r.height * s) as u32);
+                    draw(&mut c, &Paint { s, ..theme.paint() }, l, &lay, true, None);
+                    got.push((format!("{look:?} {s}{case}"), crate::pins::fnv(&c)));
+                }
             }
         }
         crate::pins::check("iconlist_grid", &got);
+    }
+
+    #[test]
+    fn a_keyed_list_moves_its_keys_alone_and_picks_on_space_or_a_press() {
+        let flow = Flow::Grid { icon: 48 };
+        let r = Rect::new(0, 0, 228, 116);
+        let lay = layout_grown(flow, r, &ControlMetrics::CLASSIC, TextUnits::ONE);
+        let mut l = IconList {
+            flow,
+            keyed: Some(0),
+            selected: None,
+            ..list(8)
+        };
+        assert!(l.step(Step::Right, &lay));
+        assert!(l.step(Step::Down, &lay));
+        assert_eq!((l.keyed, l.selected), (Some(5), None));
+        assert!(l.pick_keyed());
+        assert_eq!(l.selected, Some(5));
+        assert!(!l.pick_keyed(), "picked already");
+        assert!(l.press(Hit::Cell(2), &lay, &mut ThumbDrag::default()));
+        assert_eq!((l.keyed, l.selected), (Some(2), Some(2)));
     }
 
     #[test]

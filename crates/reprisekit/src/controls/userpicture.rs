@@ -83,10 +83,13 @@ pub fn picked(form: &Form) -> Option<Picture> {
     }
 }
 
-/// Pick `p` in the grid, or none for a browsed file.
+/// Pick `p` in the grid, or none for a browsed file; a keyed grid's keys move to the pick.
 pub fn select(form: &mut Form, p: Option<Picture>) {
     if let Some(Control::IconList(l)) = form.item_mut(STOCK).map(|i| &mut i.control) {
         l.selected = p.and_then(|p| ALL.iter().position(|q| *q == p));
+        if l.keyed.is_some() && l.selected.is_some() {
+            l.keyed = l.selected;
+        }
     }
 }
 

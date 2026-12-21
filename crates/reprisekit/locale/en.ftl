@@ -528,6 +528,7 @@ welcome-look-title = Light or dark
 welcome-look-subtitle = And how large Reprise draws its text.
 welcome-picture-title = Your picture
 welcome-picture-subtitle = Pick a picture. User Accounts changes it later.
+welcome-picture-pictures = Pictures
 welcome-background-title = Desktop background
 welcome-background-subtitle = Pick a picture. Settings > Background changes it later.
 welcome-background-pictures = Pictures

@@ -207,8 +207,8 @@ impl Form {
                 }
                 Control::IconList(l) => {
                     let lay = icon_list_layout(l.flow, it.grows, r, &cm);
-                    let id = iconlist::access(l, &lay, tree, up, key);
-                    (id, Some(id))
+                    let (id, focus) = iconlist::access(l, &lay, tree, up, key);
+                    (focus, Some(id))
                 }
                 Control::Arrange(a) => {
                     let lay = arrange::layout(r, a);
