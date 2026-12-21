@@ -489,6 +489,9 @@ pub struct Runner {
     pub scratch: PathBuf,
     pub deadline: Duration,
     pub jail: Jail,
+    /// A batch's input of this file name has this deadline in place of `deadline`.
+    #[cfg(test)]
+    pub(crate) short: Option<(&'static str, Duration)>,
     /// Whether the jail ran `true`, tried at the first run and again after one that timed out.
     starts: Mutex<Option<Result<(), String>>>,
 }
@@ -501,8 +504,21 @@ impl Runner {
             scratch: dir.to_path_buf(),
             deadline,
             jail,
+            #[cfg(test)]
+            short: None,
             starts: Mutex::new(None),
         }
+    }
+
+    /// How long a batch's run of `input` may take.
+    #[cfg(not(test))]
+    fn deadline_of(&self, _input: &Path) -> Duration {
+        self.deadline
+    }
+
+    #[cfg(test)]
+    fn deadline_of(&self, input: &Path) -> Duration {
+        (self.short.filter(|(name, _)| input.ends_with(name))).map_or(self.deadline, |(_, d)| d)
     }
 
     /// Slots and scratch folders in `$XDG_RUNTIME_DIR` (else the temp folder), each run in the
@@ -577,8 +593,11 @@ impl Runner {
         let mut cmd = self.jail.scope(&name);
         cmd.extend([os("sh"), os(&file)]);
         // A file's own deadline, then timeout's KILL a second later, then the frame's writing.
-        let per_file = self.deadline + Duration::from_secs(2);
-        let mut due = Instant::now() + self.deadline + per_file;
+        let per_file = |i: usize| {
+            let deadline = inputs.get(i).map_or(self.deadline, |p| self.deadline_of(p));
+            deadline + Duration::from_secs(2)
+        };
+        let mut due = Instant::now() + self.deadline + per_file(0);
         let max = inputs.len() as u64 * (STDOUT_MAX + 1 + HEADER_MAX as u64);
         let mut frames = Frames::default();
         let ran = self.stream(&cmd, &scratch.0, due, max, stop, |bytes| {
@@ -588,7 +607,7 @@ impl Runner {
                 return None;
             }
             if frames.answers.len() > before {
-                due = Instant::now() + per_file;
+                due = Instant::now() + per_file(frames.answers.len());
             }
             (frames.answers.len() < inputs.len() && !frames.ran_out).then_some(due)
         });
@@ -643,17 +662,17 @@ one() {{
 }}"#,
             cap = STDOUT_MAX + 1
         ));
-        let secs = os(self.deadline.as_secs_f64().to_string());
         for (i, input) in inputs.iter().enumerate() {
             let dir = scratch.join(i.to_string());
             let run = argv.iter().cloned().chain([os(input)]).collect();
             let run = self.jail.confine(run, &[], input, &dir)?;
             script.push(format!("\none {i}"));
+            let secs = os(self.deadline_of(input).as_secs_f64().to_string());
             let timeout = ["timeout", "--foreground", "-k", "1"].map(os);
             for word in [os(&dir)]
                 .into_iter()
                 .chain(timeout)
-                .chain([secs.clone()])
+                .chain([secs])
                 .chain(run)
             {
                 script.push(" ");

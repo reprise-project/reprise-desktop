@@ -184,13 +184,15 @@ mod tests {
 
     #[test]
     fn a_file_that_hangs_ffprobe_is_later_and_ends_the_batch() {
+        use crate::thumbnailers::tests::{PLENTY, bwrap_jail};
         use std::os::unix::ffi::OsStrExt;
         let dir = tempfile::tempdir().unwrap();
-        let Some(jail) = crate::thumbnailers::tests::bwrap_jail(dir.path()) else {
+        let Some(jail) = bwrap_jail(dir.path()) else {
             eprintln!("SKIPPED: bubblewrap does not run here");
             return;
         };
-        let runner = Runner::new(dir.path(), Duration::from_secs(1), jail);
+        let mut runner = Runner::new(dir.path(), PLENTY, jail);
+        runner.short = Some(("hang.mp3", Duration::from_millis(500)));
         let [a, text, hang, b] =
             ["a.wav", "notes.mp3", "hang.mp3", "b.wav"].map(|n| dir.path().join(n));
         wav(&a, 1);

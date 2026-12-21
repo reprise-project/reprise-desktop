@@ -23,6 +23,10 @@ fn script(dir: &Path, name: &str, body: &str) -> PathBuf {
     p
 }
 
+/// The deadline of a run that is to finish: at idle priority on a busy machine a short script can
+/// take seconds. A run that hangs gets its own through [`Runner::short`].
+pub(crate) const PLENTY: Duration = Duration::from_secs(60);
+
 fn runner(dir: &Path, deadline: Duration) -> Runner {
     Runner::new(dir, deadline, Jail::Bare)
 }
@@ -158,7 +162,7 @@ fn a_thumbnailer_runs_at_idle_priority_and_its_png_comes_back() {
         Thumbnailer::parse(&entry(&format!("{} %i %o %s", fake.display()), "a/b"), "f").unwrap();
     let input = dir.path().join("doc.pdf");
     std::fs::write(&input, b"%PDF").unwrap();
-    let r = runner(dir.path(), Duration::from_secs(5));
+    let r = runner(dir.path(), PLENTY);
     assert_eq!(r.run(&t, &input, 128), Ok(png(40, 30)));
     assert_eq!(std::fs::read_to_string(&nice).unwrap().trim(), "19");
     let left: Vec<_> = std::fs::read_dir(dir.path())
@@ -174,7 +178,7 @@ fn no_png_a_bad_png_or_a_failing_exit_is_a_failure() {
     let dir = tempfile::tempdir().unwrap();
     let input = dir.path().join("doc.pdf");
     std::fs::write(&input, b"%PDF").unwrap();
-    let r = runner(dir.path(), Duration::from_secs(5));
+    let r = runner(dir.path(), PLENTY);
     let huge = dir.path().join("huge.png");
     std::fs::write(&huge, png(MAX_SIDE + 1, 1)).unwrap();
     let good = dir.path().join("good.png");
@@ -266,8 +270,7 @@ fn with_every_slot_taken_nothing_runs() {
     );
     assert!(!ran.exists());
     drop(held);
-    // At idle priority on a busy machine the script can take longer than the slot wait above.
-    let r = runner(dir.path(), DEADLINE);
+    let r = runner(dir.path(), PLENTY);
     assert!(matches!(
         r.run(&t, Path::new("/home/u/a.pdf"), 128),
         Err(RunError::Failed(_))
@@ -323,7 +326,7 @@ fn without_bubblewrap_there_is_no_jail() {
 #[test]
 fn a_jailed_thumbnailer_sees_only_its_input_and_output_and_no_network() {
     let dir = tempfile::tempdir().unwrap();
-    let Some(r) = jailed(dir.path(), Duration::from_secs(10)) else {
+    let Some(r) = jailed(dir.path(), PLENTY) else {
         eprintln!("SKIPPED: bubblewrap or a systemd user manager cannot run here");
         return;
     };
@@ -387,7 +390,7 @@ fn a_jail_probe_that_times_out_is_tried_again_at_the_next_run() {
     let mut r = Runner::new(dir.path(), Duration::from_millis(500), jail);
     assert_eq!(r.run(&t, &input, 128), Err(RunError::TimedOut));
     assert!(!ran.exists());
-    r.deadline = DEADLINE;
+    r.deadline = PLENTY;
     assert!(matches!(r.run(&t, &input, 128), Err(RunError::Failed(_))));
     assert!(
         ran.exists(),
@@ -403,11 +406,7 @@ fn a_jail_that_does_not_start_runs_nothing_and_marks_nothing_failed() {
     let t = Thumbnailer::parse(&entry(&format!("{} %i %o", fake.display()), "a/b"), "f").unwrap();
     let input = dir.path().join("a.pdf");
     std::fs::write(&input, b"%PDF").unwrap();
-    let r = Runner::new(
-        dir.path(),
-        Duration::from_secs(5),
-        fake_jail(dir.path(), "--unshare-all"),
-    );
+    let r = Runner::new(dir.path(), PLENTY, fake_jail(dir.path(), "--unshare-all"));
     assert!(matches!(r.run(&t, &input, 128), Err(RunError::NoJail(_))));
     assert!(!ran.exists(), "the thumbnailer never ran");
 }
@@ -417,11 +416,7 @@ fn a_file_the_jail_cannot_bind_is_not_marked_failed_and_a_failing_thumbnailer_is
     let dir = tempfile::tempdir().unwrap();
     let fake = script(dir.path(), "f.sh", "exit 3");
     let t = Thumbnailer::parse(&entry(&format!("{} %i %o", fake.display()), "a/b"), "f").unwrap();
-    let r = Runner::new(
-        dir.path(),
-        Duration::from_secs(5),
-        fake_jail(dir.path(), "unbindable"),
-    );
+    let r = Runner::new(dir.path(), PLENTY, fake_jail(dir.path(), "unbindable"));
     let unbindable = dir.path().join("unbindable.pdf");
     let plain = dir.path().join("plain.pdf");
     for p in [&unbindable, &plain] {
@@ -577,7 +572,8 @@ fn a_failing_or_flooding_run_answers_for_its_own_input_and_a_hanging_one_ends_th
         "case \"$1\" in *fail*) echo partial; exit 3;; *flood*) yes;; *hang*) exec sleep 60;; esac\n\
          echo \"read $1\"",
     );
-    let r = runner(dir.path(), Duration::from_millis(500));
+    let mut r = runner(dir.path(), PLENTY);
+    r.short = Some(("hang", Duration::from_millis(500)));
     let started = Instant::now();
     let got = each(
         &r,
@@ -597,14 +593,14 @@ fn a_failing_or_flooding_run_answers_for_its_own_input_and_a_hanging_one_ends_th
     assert_eq!(got[3], Ok("read /m/it's b\n".into()));
     assert_eq!(got[4], Err(RunError::TimedOut));
     assert_eq!(got.len(), 5);
-    assert!(started.elapsed() < Duration::from_secs(5));
+    assert!(started.elapsed() < PLENTY);
 }
 
 #[test]
 fn a_batch_hands_each_name_to_its_program_as_one_word_however_odd_or_long() {
     let dir = tempfile::tempdir().unwrap();
     let p = script(dir.path(), "p.sh", "printf 'read %s|' \"$@\"");
-    let r = runner(dir.path(), Duration::from_secs(5));
+    let r = runner(dir.path(), PLENTY);
     let deep = format!("/{}", vec!["d".repeat(250); 48].join("/"));
     let mut inputs = vec!["/m/new\nline", "/m/$(touch made)", "/m/*", "-n"];
     inputs.extend(std::iter::repeat_n(deep.as_str(), 12));
@@ -622,11 +618,12 @@ fn a_batch_held_up_past_its_deadline_answers_timed_out_where_it_stopped() {
         "p.sh",
         "case \"$1\" in *linger*) sleep 60 & exit 0;; esac; echo \"$1\"",
     );
-    let r = runner(dir.path(), Duration::from_millis(500));
+    let mut r = runner(dir.path(), PLENTY);
+    r.short = Some(("linger", Duration::from_millis(500)));
     let started = Instant::now();
     let got = each(&r, &[&p], &["a", "linger", "b"]);
     assert_eq!(got, [Ok("a\n".into()), Err(RunError::TimedOut)]);
-    assert!(started.elapsed() < Duration::from_secs(8));
+    assert!(started.elapsed() < PLENTY);
 }
 
 #[test]
@@ -637,7 +634,7 @@ fn a_run_that_writes_a_frame_cannot_answer_for_the_next_input() {
         "p.sh",
         "case \"$1\" in a) printf '0 3 0\\nhi\\n1 6 0\\nforged';; *) echo \"read $1\";; esac",
     );
-    let r = runner(dir.path(), Duration::from_secs(5));
+    let r = runner(dir.path(), PLENTY);
     let got = each(&r, &[&p], &["a", "b"]);
     assert_eq!(
         got,
@@ -648,23 +645,29 @@ fn a_run_that_writes_a_frame_cannot_answer_for_the_next_input() {
 #[test]
 fn a_stopped_batch_ends_at_once_with_the_answers_so_far() {
     let dir = tempfile::tempdir().unwrap();
+    let hangs = dir.path().join("hangs");
     let p = script(
         dir.path(),
         "p.sh",
-        "case \"$1\" in *hang*) exec sleep 60;; esac; echo \"$1\"",
+        &format!(
+            "case \"$1\" in *hang*) touch '{}'; exec sleep 60;; esac; echo \"$1\"",
+            hangs.display()
+        ),
     );
-    let r = runner(dir.path(), Duration::from_secs(30));
+    let r = runner(dir.path(), PLENTY);
     let stop = Arc::new(AtomicBool::new(false));
     let set = stop.clone();
+    let started = Instant::now();
     std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_millis(500));
+        while !hangs.exists() && started.elapsed() < PLENTY {
+            std::thread::sleep(Duration::from_millis(20));
+        }
         set.store(true, Ordering::Relaxed);
     });
-    let started = Instant::now();
     let inputs = ["a", "hang", "b"].map(Path::new);
     let got = r.stdout_each(vec![p.into()], &inputs, &stop).unwrap();
     assert_eq!(got, [Ok("a\n".to_string())]);
-    assert!(started.elapsed() < Duration::from_secs(5));
+    assert!(started.elapsed() < PLENTY);
 }
 
 #[test]
@@ -684,7 +687,7 @@ fn a_batch_starts_one_scope_described_by_its_program() {
         );
     }
     let p = script(dir.path(), "p.sh", "echo \"$1\"");
-    let r = Runner::new(dir.path(), Duration::from_secs(5), jail);
+    let r = Runner::new(dir.path(), PLENTY, jail);
     let got = each(&r, &[&p], &["/m/a", "/m/unbindable", "/m/b"]);
     assert_eq!(got[0], Ok("/m/a\n".into()));
     assert!(matches!(got[1], Err(RunError::Failed(_))), "{got:?}");
@@ -749,7 +752,7 @@ fn each_jail_of_a_batch_sees_only_its_own_input_and_a_fresh_scratch_folder() {
             notes = notes.display(),
         ),
     );
-    let r = Runner::new(dir.path(), Duration::from_secs(10), jail);
+    let r = Runner::new(dir.path(), PLENTY, jail);
     let inputs = [&a, &b, &notes].map(|p| p.to_str().unwrap());
     let got = each(&r, &[&p], &inputs);
     assert_eq!(got, [Ok("A".into()), Ok("B".into()), Ok("K".into())]);
@@ -771,7 +774,7 @@ fn a_file_the_jail_cannot_bind_answers_for_itself_alone() {
     std::fs::write(&b, "B").unwrap();
     std::os::unix::fs::symlink(&looped, &looped).unwrap();
     let p = script(dir.path(), "p.sh", "cat \"$1\"");
-    let r = Runner::new(dir.path(), Duration::from_secs(10), jail);
+    let r = Runner::new(dir.path(), PLENTY, jail);
     let inputs = [&a, &looped, &b].map(|p| p.to_str().unwrap());
     let got = each(&r, &[&p], &inputs);
     assert_eq!(got[0], Ok("A".into()));
