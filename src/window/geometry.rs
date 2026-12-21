@@ -31,6 +31,7 @@ impl State {
         let m = self.config.theme.metrics.clone();
         let opens = reprisekit::look::client_glass(&self.config.theme, true).is_some();
         let text_size = self.config.accessibility.text_size;
+        let tiled = self.tiled_sides(w);
         let Some(win) = self.win_mut(w) else {
             return;
         };
@@ -71,6 +72,9 @@ impl State {
         self.scene
             .rect_set_size(dim, (client.width.max(1), client.height.max(1)));
         self.scene.set_position(surface, -gx, -gy);
+        if let Some(input) = self.win(w).map(|x| x.surface_input(tiled)) {
+            self.scene.set_input(surface, input);
+        }
         self.sync_popups(w);
         self.redraw_frame(w);
         // X11 clients track their own absolute position, so every placement
