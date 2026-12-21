@@ -348,6 +348,7 @@ impl Magnifier {
                 let fx = reprisefx::ColorFx::new(renderer)
                     .map_err(|e| log::warn!("color filter: the shader did not compile: {e}"))
                     .ok();
+                crate::shaders::release_compiler(renderer);
                 if fx.is_some() {
                     log::info!("color filter: shader compiled");
                 }

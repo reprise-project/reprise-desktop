@@ -14,6 +14,15 @@ pub fn pin_mmap_threshold() {
     }
 }
 
+/// Give the heap's free pages back to the system: worth its few milliseconds after a large free.
+pub fn trim() {
+    #[cfg(target_env = "gnu")]
+    // SAFETY: malloc_trim only returns free memory, under glibc's own locks.
+    unsafe {
+        libc::malloc_trim(0);
+    }
+}
+
 #[cfg(all(test, target_env = "gnu"))]
 mod tests {
     use super::*;
