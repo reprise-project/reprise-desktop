@@ -5,7 +5,8 @@
 //! lock as the screen, with its covers and refused focus, and the locker's
 //! surfaces go on top of the covers with the keyboard and pointer. A
 //! locker that crashes leaves the session locked, as the protocol asks, and
-//! the screen comes back. A lock the compositor ends itself
+//! the screen comes back; so does one that destroys its lock before
+//! `locked`. A lock the compositor ends itself
 //! (`loginctl unlock-session`, a password typed into the screen) sends the
 //! locker `finished`.
 //!
@@ -324,6 +325,13 @@ impl SessionLockHandler for State {
         crate::lockview::unlock(self);
     }
 
+    // Smithay's docs suggest unlocking here; the session stays locked, as for a locker that died.
+    fn lock_destroyed(&mut self, lock: &ExtSessionLockV1) {
+        if client(self).is_some_and(|c| c.lock == *lock) {
+            screen_back(self, "the locker gave up its lock before it was locked");
+        }
+    }
+
     fn new_surface(&mut self, surface: LockSurface, output: WlOutput) {
         let Some(output) = Output::from_resource(&output) else {
             return;
@@ -529,9 +537,13 @@ pub fn check_alive(state: &mut State) {
         .as_ref()
         .and_then(|l| l.client.as_ref())
         .is_some_and(|c| !c.lock.is_alive());
-    if !dead {
-        return;
+    if dead {
+        screen_back(state, "the locker went away without unlocking");
     }
+}
+
+/// Drop the locker's hold and show the lock screen; the session stays locked.
+fn screen_back(state: &mut State, why: &str) {
     if let Some(c) = state.lock.console.as_mut().and_then(|l| l.client.take()) {
         release(state, c, false);
     }
@@ -539,7 +551,7 @@ pub fn check_alive(state: &mut State) {
     let p = state.pointer_location();
     state.pointer_motion(None, p, InputTime::now());
     state.set_cursor("default");
-    log::warn!("session lock: the locker went away without unlocking; showing the lock screen");
+    log::warn!("session lock: {why}; showing the lock screen");
     crate::lockview::start_screen_finger(state);
     crate::lockview::redraw(state);
 }
@@ -654,6 +666,21 @@ mod tests {
         lock.unlock_and_destroy();
         h.roundtrip(&mut c);
         assert!(!h.state.console_locked());
+    }
+
+    #[test]
+    fn a_locker_destroying_its_lock_before_locked_leaves_the_screen_locked() {
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let mut c = h.connect();
+        let (lock, _surface) = h.map_lock_surface(&mut c);
+        assert!(!confirmed(&mut h.state), "the lock waits for its covers");
+        lock.destroy();
+        h.roundtrip(&mut c);
+        assert!(h.state.console_locked(), "the session stays locked");
+        assert!(!holds_input(&h.state), "the live lock surface is let go");
+        let l = h.state.lock.console.as_ref().expect("console lock");
+        assert!(l.screen_shown(), "the lock screen is back");
     }
 
     #[test]
