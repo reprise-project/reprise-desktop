@@ -106,16 +106,35 @@ pub fn with_mounts(devices: &[Device], shares: &[Share]) -> Vec<Device> {
     out
 }
 
-/// The FUSE folder of the phone or camera holding `dir` and the device's name as Computer gives
-/// it ([`dress`]); None for a folder of no such mount. Waits on the bus.
+/// The FUSE folder of the phone or camera holding `dir` and its mount's own name, the host's
+/// words; None for a folder of no such mount. Asks no monitor: [`device_name`] does.
 pub fn mount_holding(dir: &Path) -> Option<(PathBuf, String)> {
     let named = |n: &std::ffi::OsStr| (n.to_str()).is_some_and(|n| folder_spec(n).is_some());
     if !dir.iter().any(named) {
         return None;
     }
     let root = crate::ops::gvfs_root(dir)?;
-    let mut share = [share_holding(dir, &root)?];
-    dress(&mut share, &plugged());
+    named_in(dir, &root, &[])
+}
+
+/// The name the volume monitors give the phone or camera whose FUSE folder is `folder`, as
+/// [`mount_holding`] gave it; None when no monitor answers for it. Waits on the bus, never on the
+/// mount.
+pub fn device_name(folder: &Path) -> Option<String> {
+    listed_name(folder, &plugged())
+}
+
+/// The name of the device among `devices` mounted at `folder`.
+fn listed_name(folder: &Path, devices: &[Device]) -> Option<String> {
+    let share = share_holding(folder, folder.parent()?)?;
+    (devices.iter().find(|d| d.is_mounted_as(&share))).map(|d| d.name.clone())
+}
+
+/// The FUSE folder of the phone or camera holding `dir` in gvfs's mount at `root`, and its name
+/// among `devices`.
+fn named_in(dir: &Path, root: &Path, devices: &[Device]) -> Option<(PathBuf, String)> {
+    let mut share = [share_holding(dir, root)?];
+    dress(&mut share, devices);
     let [s] = share;
     Some((s.path, s.name))
 }
@@ -524,15 +543,23 @@ mod tests {
             "",
         )]);
         let named = |dir: &str, plugged: &[Device]| {
-            let mut s = [share_holding(Path::new(dir), root)?];
-            dress(&mut s, plugged);
-            let [s] = s;
-            Some((s.path.display().to_string(), s.name))
+            let (path, name) = named_in(Path::new(dir), root, plugged)?;
+            Some((path.display().to_string(), name))
         };
         let folder = "/run/user/1000/gvfs/gphoto2:host=%5Busb%3A001%2C005%5D";
         let want = Some((folder.to_string(), "Test Camera".to_string()));
         assert_eq!(named(&format!("{folder}/DCIM/100CANON"), &plugged), want);
         assert_eq!(named(folder, &plugged), want);
+        assert_eq!(
+            listed_name(Path::new(folder), &plugged).as_deref(),
+            Some("Test Camera"),
+            "the device's folder alone names the device"
+        );
+        assert_eq!(
+            listed_name(Path::new(folder), &[]),
+            None,
+            "no monitor lists it, so no name stands in for the monitor's"
+        );
         assert_eq!(
             named(
                 "/run/user/1000/gvfs/mtp:host=Google_Pixel_7_2A0F/Music",
