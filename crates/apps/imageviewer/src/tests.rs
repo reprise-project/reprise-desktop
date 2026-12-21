@@ -741,6 +741,39 @@ fn set_as_desktop_background_points_the_wallpaper_at_the_picture() {
 }
 
 #[test]
+fn a_row_picked_from_the_menu_bar_redraws_the_bar_with_its_menu_closed() {
+    let dir = folder(&[("dunes.bmp", 4, 4)]);
+    let mut v = opened(dir.path().join("dunes.bmp"));
+    v.config = dir.path().join("config.toml");
+    std::fs::write(&v.config, "").unwrap();
+    let mut ctx = test_ctx();
+    let letter = |ch: char, alt: bool| {
+        Event::Key(KeyInput {
+            sym: ch as u32,
+            utf8: Some(ch.to_string()),
+            mods: Mods {
+                alt,
+                ..Mods::default()
+            },
+            edit: None,
+        })
+    };
+    v.event(MAIN, letter('f', true), &mut ctx);
+    assert_eq!(v.bar.open, Some(menu::title::FILE));
+    let reply = v.event(MAIN, letter('b', false), &mut ctx);
+    assert!(
+        std::fs::read_to_string(&v.config)
+            .unwrap()
+            .contains("dunes.bmp")
+    );
+    assert_eq!(v.bar.open, None);
+    assert!(
+        reply.redraw,
+        "Set as Desktop Background redraws the File title flat"
+    );
+}
+
+#[test]
 fn on_two_screens_set_as_background_asks_for_every_screen_or_only_the_windows_screen() {
     let dir = folder(&[("dunes.bmp", 4, 4)]);
     let picture = dir.path().join("dunes.bmp");
