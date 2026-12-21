@@ -1104,6 +1104,12 @@ impl<R: Renderer, D> Scene<R, D> {
         }
     }
 
+    /// Every pixel the buffer ever shows is opaque, at whatever size.
+    pub fn buffer_set_opaque(&mut self, buffer: BufferId) {
+        let whole = Rectangle::from_size((i32::MAX, i32::MAX).into());
+        self.buffer_set_opaque_region(buffer, vec![whole]);
+    }
+
     pub fn buffer_size(&self, buffer: BufferId) -> Option<Size<i32, Logical>> {
         self.buffer_ref(buffer).map(|b| b.size())
     }

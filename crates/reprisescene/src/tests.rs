@@ -1435,6 +1435,22 @@ fn opaque_region_is_reported_in_whole_physical_pixels() {
     );
 }
 
+#[test]
+fn an_opaque_buffer_is_opaque_whole_at_any_size() {
+    let mut s = TestScene::new();
+    let root = s.root();
+    let b = s.buffer_create(root);
+    s.buffer_set_opaque(b);
+    s.buffer_set_canvas(b, &[0; 100], 10, 10);
+    let v = View::new(rect(0, 0, 100, 100), 2.0);
+    for (dest, size) in [(None, 20), (Some((25, 25).into()), 50)] {
+        s.buffer_set_dest_size(b, dest);
+        let els = s.render_elements(&mut TestRenderer, &v);
+        let opaque: Vec<_> = els[0].opaque_regions(v.scale).into_iter().collect();
+        assert_eq!(opaque, vec![prect(0, 0, size, size)]);
+    }
+}
+
 struct Square(Id);
 
 impl CustomNode<TestRenderer> for Square {
