@@ -648,8 +648,9 @@ pub fn own_size_modified(
     Some((own.len(), modified))
 }
 
-/// A modification time as the Date Modified column shows it: 0 is none, which gvfs gives for a
-/// camera's or phone's folder that has no date.
+/// A modification time as the Date Modified column shows it: 0 is none in every folder. gvfs gives
+/// it a camera's or phone's folder that has no date; a flatpak or ostree tree dates every file 0
+/// on purpose, which reads blank too.
 fn dated(secs: i64) -> Option<i64> {
     (secs != 0).then_some(secs)
 }

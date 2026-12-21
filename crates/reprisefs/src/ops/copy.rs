@@ -236,6 +236,7 @@ pub(crate) fn build_dir(
     let here = (st.st_dev, st.st_ino);
     to.made_as(here);
     let mut made = Made::new(id);
+    let gadget = super::fileio::gadget_umask(src);
     let (held_from, held_to) = (
         Held {
             dir: &from,
@@ -246,9 +247,9 @@ pub(crate) fn build_dir(
             path: dest,
         },
     );
-    copy_entries(held_from, held_to, entries, 0, stop, &mut made)
+    copy_entries(held_from, held_to, entries, 0, stop, gadget, &mut made)
         .and_then(|()| still_at(parent.as_fd(), &name, here))
-        .and_then(|()| copy_dir_meta(&from, src, &made_here))
+        .and_then(|()| copy_dir_meta(&from, &made_here, gadget))
         .map(|()| made)
         .inspect_err(|_| {
             let _ = super::erase::remove_built(dest, Some(here));
@@ -277,10 +278,9 @@ pub(crate) fn still_at(dir: BorrowedFd, name: &CStr, id: FileId) -> io::Result<(
     }
 }
 
-/// Give the folder `to` the mode, xattrs and times of `from` ([`super::fileio::copy_meta`]), open
-/// from `path`, once its entries have landed: each one landing moves the folder's mtime.
-fn copy_dir_meta(from: &File, path: &Path, to: &File) -> io::Result<()> {
-    let gadget = super::fileio::on_a_gadget(path);
+/// Give the folder `to` the mode, xattrs and times of `from` ([`super::fileio::copy_meta`]), once
+/// its entries have landed: each one landing moves the folder's mtime.
+fn copy_dir_meta(from: &File, to: &File, gadget: Option<u32>) -> io::Result<()> {
     super::fileio::copy_meta(from, &from.metadata()?, to, false, gadget)
 }
 
@@ -310,13 +310,15 @@ struct Held<'a> {
 }
 
 /// Copy `entries` of `from` into `to`, which sits `depth` folders below the top, each one copied
-/// whole entered in `made`.
+/// whole entered in `made`. `gadget` is the umask of a copy off a phone or camera
+/// ([`super::fileio::gadget_umask`]).
 fn copy_entries(
     from: Held,
     to: Held,
     entries: Vec<CString>,
     depth: usize,
     stop: &AtomicBool,
+    gadget: Option<u32>,
     made: &mut Made,
 ) -> io::Result<()> {
     for name in entries {
@@ -343,7 +345,7 @@ fn copy_entries(
             path: &to_path,
         };
         loop {
-            let e = match copy_entry(entry_from, entry_to, &name, depth, stop) {
+            let e = match copy_entry(entry_from, entry_to, &name, depth, stop, gadget) {
                 Ok(Some(entry)) => {
                     made.entries.insert(os.to_os_string(), entry);
                     break;
@@ -399,6 +401,7 @@ fn copy_entry(
     name: &CStr,
     depth: usize,
     stop: &AtomicBool,
+    gadget: Option<u32>,
 ) -> io::Result<Option<Entry>> {
     let clash = |e: io::Error| twin_name(e, to.path);
     let st = at::stat_at(from.dir.as_fd(), name)?;
@@ -432,15 +435,15 @@ fn copy_entry(
                     path: to.path,
                 },
             );
-            copy_entries(from, to, entries, depth + 1, stop, &mut made)?;
-            copy_dir_meta(&src, from.path, &dst)?;
+            copy_entries(from, to, entries, depth + 1, stop, gadget, &mut made)?;
+            copy_dir_meta(&src, &dst, gadget)?;
             Ok(Some(Entry::Folder(made)))
         }
         libc::S_IFREG => {
             #[cfg(test)]
             before_read(from.path);
             let src = open(libc::O_NONBLOCK)?;
-            let made = copy_file(src, from.path, to.dir.as_fd(), name, |_| {});
+            let made = copy_file(src, from.path, to.dir.as_fd(), name, gadget, |_| {});
             Ok(Some(Entry::Leaf(made.map_err(clash)?)))
         }
         _ => Ok(None),
@@ -576,16 +579,18 @@ pub(crate) fn copy_read(from: &Path, top: Top, dest: &(impl Dest + ?Sized)) -> i
     before_read(from);
     let src = top.open(from, libc::O_NONBLOCK)?;
     let (dir, name) = super::erase::parent_and_name(dest.path())?;
-    copy_file(src, from, dir.as_fd(), &name, |id| dest.made_as(id))
+    let gadget = super::fileio::gadget_umask(from);
+    copy_file(src, from, dir.as_fd(), &name, gadget, |id| dest.made_as(id))
 }
 
 /// [`copy_read`] of the open `src`, read from path `from`, into a new file `name` in `dir`, with
-/// `made` run with its device and inode once that exists.
+/// `made` run with its device and inode once that exists. `gadget` is as [`copy_entries`]'.
 fn copy_file(
     mut src: File,
     from: &Path,
     dir: BorrowedFd,
     name: &CStr,
+    gadget: Option<u32>,
     made: impl FnOnce(FileId),
 ) -> io::Result<Ident> {
     let opened = src.metadata()?;
@@ -608,7 +613,6 @@ fn copy_file(
             }
             None => io::copy(&mut src, &mut dst)?,
         };
-        let gadget = super::fileio::on_a_gadget(from);
         super::fileio::copy_meta(&src, &src.metadata()?, &dst, true, gadget)?;
         Ok(Ident {
             size,
