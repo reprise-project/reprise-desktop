@@ -522,6 +522,13 @@ impl State {
         let style = MenuStyle::root(&self.config.theme).at_scale(scale);
         let px = style.icon_px() * scale;
         let (items, waits) = self.entry_items(&entries, px);
+        // A typed word that starts with a session row's letter goes to the search, not the row.
+        let items: Vec<MenuItem> = (items.into_iter().zip(&entries))
+            .map(|(item, e)| match e.ends_session() {
+                true => item.keyless(true).mnemonic(None),
+                false => item,
+            })
+            .collect();
         let area = self.usable_area(Some(&output));
         let style = style.hold_banner(
             &self.config.theme.scaled(scale),

@@ -95,6 +95,19 @@ impl MenuEntry {
         }
     }
 
+    /// Log Off, Turn Off, Lock or Exit: a row that ends or locks the session.
+    pub fn ends_session(&self) -> bool {
+        matches!(
+            self,
+            MenuEntry::Item {
+                target: MenuTarget::Action(
+                    Action::LogOff | Action::TurnOff | Action::Lock | Action::Exit
+                ),
+                ..
+            }
+        )
+    }
+
     pub fn opens_submenu(&self) -> bool {
         !matches!(
             self,
