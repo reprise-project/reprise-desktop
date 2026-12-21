@@ -1272,7 +1272,7 @@ fn ctrl_wheel_over_the_view_steps_the_view_mode_and_eats_its_scroll() {
     assert_eq!(ex.sv.mode, Mode::Tiles, "a turn back drops the half notch");
     turn(&mut ex, &mut ctx, -600, ctrl);
     assert_eq!(ex.sv.mode, Mode::Thumbnails, "stops at the largest");
-    assert_eq!(ex.settings.mode, "thumbnails");
+    assert_eq!(ex.settings.view.as_deref(), Some("thumbnails"));
 
     assert_eq!(
         turn(&mut ex, &mut ctx, 120, Mods::default()),

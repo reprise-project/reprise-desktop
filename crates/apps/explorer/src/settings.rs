@@ -1,7 +1,8 @@
 //! Per-window preferences in `$XDG_STATE_HOME/reprise/explorer.toml`; every field has a default.
 //! What every window shares comes from `config.toml` ([`Folders`]).
 
-use reprisekit::controls::shellview::{self, Field};
+use crate::commands::mode_from_name;
+use reprisekit::controls::shellview::{self, Field, Mode};
 use reprisekit::controls::{explorerbar, listview, navrow, searchfield};
 use reprisekit::theme::TextUnits;
 use reprisekit::tr;
@@ -18,13 +19,17 @@ pub const MAX_PANE_W: i32 = 2000;
 /// The folders whose own sort [`Settings::sorts`] keeps; past it the least recently set goes.
 pub const MAX_SORTS: usize = 500;
 
-/// A folder's own sort and Show in Groups.
+/// A folder's own sort, Show in Groups and view.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct FolderSort {
     /// The sort's [`Field::key`].
     pub by: String,
     pub ascending: bool,
     pub groups: bool,
+    /// The view picked in the folder ([`crate::commands::mode_name`]); None for its kind's
+    /// ([`Settings::folder_view`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub view: Option<String>,
     /// When it was last set, counted across the folders: the lowest goes first past [`MAX_SORTS`].
     pub set: u64,
 }
@@ -32,6 +37,8 @@ pub struct FolderSort {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
+    /// The view of a place that keeps none of its own (Computer, the Recycle Bin, a device) and
+    /// of a plain folder without one ([`Settings::folder_view`]).
     pub mode: String,
     /// The sort of the folder on view by [`Field::key`], ascending when true: its entry in
     /// [`Settings::sorts`], else Name ascending.
@@ -41,8 +48,11 @@ pub struct Settings {
     /// by the sort column.
     #[serde(skip)]
     pub groups: bool,
-    /// Each folder's own sort and Show in Groups, by path, at most [`MAX_SORTS`]. A folder with
-    /// none starts on Name ascending without groups.
+    /// The view picked in the folder on view: its entry's in [`Settings::sorts`].
+    #[serde(skip)]
+    pub view: Option<String>,
+    /// Each folder's own sort, Show in Groups and view, by path, at most [`MAX_SORTS`]. A folder
+    /// with none starts on Name ascending without groups, in its kind's view.
     pub sorts: BTreeMap<String, FolderSort>,
     /// The Folders tree holds the left column; off gives it to the task
     /// pane.
@@ -93,6 +103,7 @@ impl Default for Settings {
             mode: "tiles".to_string(),
             sort: (Field::Name.key().to_string(), true),
             groups: false,
+            view: None,
             sorts: BTreeMap::new(),
             folders: true,
             status_bar: true,
@@ -294,24 +305,40 @@ impl Settings {
         }
     }
 
-    /// Takes up folder `key`'s own sort and Show in Groups, or the defaults for a folder without
-    /// and a place with no key.
+    /// Takes up folder `key`'s own sort, Show in Groups and view, or the defaults for a folder
+    /// without and a place with no key.
     pub fn follow_folder(&mut self, key: Option<&str>) {
         let default = Settings::default();
-        (self.sort, self.groups) = match key.and_then(|k| self.sorts.get(k)) {
-            Some(f) => ((f.by.clone(), f.ascending), f.groups),
-            None => (default.sort, default.groups),
+        (self.sort, self.groups, self.view) = match key.and_then(|k| self.sorts.get(k)) {
+            Some(f) => ((f.by.clone(), f.ascending), f.groups, f.view.clone()),
+            None => (default.sort, default.groups, None),
         };
     }
 
-    /// Keeps the sort and Show in Groups as folder `key`'s own, dropping the least recently set
-    /// folders past [`MAX_SORTS`].
+    /// The view of the folder on view: the one picked in it, else `kind`'s (Details for music,
+    /// Thumbnails for pictures and videos), else [`Settings::mode`].
+    pub fn folder_view(&self, kind: Option<Mode>) -> Mode {
+        match &self.view {
+            Some(v) => mode_from_name(v),
+            None => kind.unwrap_or_else(|| mode_from_name(&self.mode)),
+        }
+    }
+
+    /// The view picked in folder `key`, if it keeps one.
+    pub fn own_view(&self, key: &str) -> Option<Mode> {
+        let view = self.sorts.get(key)?.view.as_deref()?;
+        Some(mode_from_name(view))
+    }
+
+    /// Keeps the sort, Show in Groups and view as folder `key`'s own, dropping the least recently
+    /// set folders past [`MAX_SORTS`].
     pub fn keep_folder(&mut self, key: &str) {
         let set = self.sorts.values().map(|f| f.set).max().unwrap_or(0) + 1;
         let own = FolderSort {
             by: self.sort.0.clone(),
             ascending: self.sort.1,
             groups: self.groups,
+            view: self.view.clone(),
             set,
         };
         self.sorts.insert(key.to_string(), own);
@@ -807,6 +834,38 @@ mod tests {
         assert_eq!((s.folder_sort(), s.groups), ((2, false), true));
         s.follow_folder(Some("/b"));
         assert_eq!((s.folder_sort(), s.groups), ((1, true), false));
+    }
+
+    #[test]
+    fn each_folder_keeps_its_own_view_and_one_without_takes_its_kinds_then_the_general_one() {
+        let mut s = Settings {
+            mode: "list".into(),
+            ..Settings::default()
+        };
+        s.follow_folder(Some("/videos"));
+        assert_eq!(s.folder_view(Some(Mode::Thumbnails)), Mode::Thumbnails);
+        s.view = Some("icons".into());
+        s.keep_folder("/videos");
+        s.follow_folder(Some("/music"));
+        assert_eq!(s.folder_view(Some(Mode::Details)), Mode::Details);
+        s.follow_folder(Some("/docs"));
+        assert_eq!(s.folder_view(None), Mode::List);
+        s.follow_folder(Some("/videos"));
+        assert_eq!(s.folder_view(Some(Mode::Thumbnails)), Mode::Icons);
+    }
+
+    #[test]
+    fn a_folder_saved_without_a_view_keeps_its_sort_and_takes_its_kinds_view() {
+        let mut s: Settings = toml::from_str(
+            "[sorts.\"/music\"]\nby = \"size\"\nascending = false\ngroups = true\nset = 1\n",
+        )
+        .unwrap();
+        s.follow_folder(Some("/music"));
+        assert_eq!(
+            (s.sort.0.as_str(), s.sort.1, s.groups),
+            ("size", false, true)
+        );
+        assert_eq!(s.folder_view(Some(Mode::Details)), Mode::Details);
     }
 
     #[test]
