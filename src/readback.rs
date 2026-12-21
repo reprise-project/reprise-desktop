@@ -14,7 +14,7 @@ use smithay::{
     backend::{
         allocator::Fourcc,
         renderer::{
-            Offscreen,
+            Offscreen, Renderer,
             gles::{GlesRenderer, GlesTexture, ffi},
         },
     },
@@ -182,7 +182,10 @@ impl Readbacks {
                 // that nothing uses any more.
                 unsafe { gl.DeleteBuffers(ids.len() as i32, ids.as_ptr()) }
             })
-            .map_err(|e| e.to_string())
+            .map_err(|e| e.to_string())?;
+        // The renderer deletes a dropped slot's texture only here or when it next draws, which on
+        // an idle desktop may be long after.
+        renderer.cleanup_texture_cache().map_err(|e| e.to_string())
     }
 }
 
@@ -477,6 +480,29 @@ mod tests {
         assert_eq!(slot.pbo.id, pbo, "the freed slot comes back");
         fill(&mut r, &mut slot, [0.0, 0.0, 1.0, 1.0]);
         assert_eq!(read(&mut r, &slot), [255, 0, 0, 255].repeat(6), "blue");
+    }
+
+    #[test]
+    fn an_expired_slot_frees_its_texture_and_buffer_at_once() {
+        let Some(mut r) = renderer() else {
+            return;
+        };
+        let mut readbacks = Readbacks::default();
+        let mut slot = readbacks.slot(&mut r, key(3, 2)).unwrap();
+        fill(&mut r, &mut slot, [1.0, 0.0, 0.0, 1.0]);
+        read(&mut r, &slot);
+        let (tex, pbo) = (slot.texture.tex_id(), slot.pbo.id);
+        let live = |r: &mut GlesRenderer| {
+            // SAFETY: the context is current inside `with_context`; both calls only look a name up.
+            r.with_context(|gl| unsafe { (gl.IsTexture(tex) != 0, gl.IsBuffer(pbo) != 0) })
+                .unwrap()
+        };
+        let t = Instant::now();
+        readbacks.give(slot, t);
+        assert_eq!(readbacks.expire(&mut r, t), Some(t + IDLE));
+        assert_eq!(live(&mut r), (true, true), "kept while it may be reused");
+        assert_eq!(readbacks.expire(&mut r, t + IDLE), None);
+        assert_eq!(live(&mut r), (false, false));
     }
 
     #[test]
