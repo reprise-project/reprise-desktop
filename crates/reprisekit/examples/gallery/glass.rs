@@ -1309,10 +1309,7 @@ pub fn render_glass_dialogs(n: i32) -> Canvas {
             icon: None,
             buttons: vec!["&Yes".into(), "&No".into(), "Cancel".into()],
             default: 0,
-            min_text_h: None,
-            min_w: 0,
-            max_w: 0,
-            shield: [false; 3],
+            ..Default::default()
         };
         let (w, h) = msgbox::client(&f, &text, px, theme.text);
         let mut c = Canvas::with_scale(w as u32, h as u32, n);

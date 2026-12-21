@@ -667,10 +667,9 @@ impl PrintersApp {
                 icon: Some(ctx.box_icon(repriseapp::QUESTION_ICON)),
                 buttons: vec![kit_tr!("yes"), kit_tr!("no")],
                 default: 0,
-                min_text_h: None,
-                min_w: 0,
                 max_w: repriseapp::dialog_max_w(),
                 shield: [self.admin_prompts.any, false, false],
+                ..Default::default()
             },
         );
         self.confirm.ask_over(from, b, Ask::Rename { old, new });
@@ -732,10 +731,9 @@ impl PrintersApp {
                 icon: self.question_icon.clone(),
                 buttons: vec![kit_tr!("yes"), kit_tr!("no")],
                 default: 0,
-                min_text_h: None,
-                min_w: 0,
                 max_w: repriseapp::dialog_max_w(),
                 shield: [self.admin_prompts.any, false, false],
+                ..Default::default()
             },
         );
         self.confirm.ask(b, Ask::Delete(printer));

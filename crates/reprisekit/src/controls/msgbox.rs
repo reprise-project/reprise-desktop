@@ -46,7 +46,7 @@ const MIN_W: i32 = 162;
 pub const WRAP_W: i32 = 360;
 
 /// What the box shows.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Fields {
     /// May embed `\n`; each line is its own `LINE_H` row.
     pub text: String,
@@ -258,10 +258,7 @@ mod tests {
             icon: Some(Canvas::new(32, 32)),
             buttons: vec!["OK".into()],
             default: 0,
-            min_text_h: None,
-            min_w: 0,
-            max_w: 0,
-            shield: [false; 3],
+            ..Default::default()
         }
     }
 
@@ -441,10 +438,7 @@ mod tests {
             icon: Some(Canvas::new(32, 32)),
             buttons: vec!["Yes".into(), "No".into(), "Cancel".into()],
             default: 0,
-            min_text_h: None,
-            min_w: 0,
-            max_w: 0,
-            shield: [false; 3],
+            ..Default::default()
         };
         let f = form(&prompt, &text, px, TextUnits::ONE);
         let r = |i: usize| f.item(button_id(i)).expect("the button exists").rect;
@@ -469,10 +463,7 @@ mod tests {
             icon: None,
             buttons: vec!["Yes".into(), "No".into()],
             default: 1,
-            min_text_h: None,
-            min_w: 0,
-            max_w: 0,
-            shield: [false; 3],
+            ..Default::default()
         };
         let mut f = form(&replace, &text, px, TextUnits::ONE);
         assert_eq!(f.focus().map(|i| f.items[i].id), Some(button_id(1)));
@@ -489,10 +480,7 @@ mod tests {
             icon: None,
             buttons: vec![crate::tr!("yes"), crate::tr!("no")],
             default: 1,
-            min_text_h: None,
-            min_w: 0,
-            max_w: 0,
-            shield: [false; 3],
+            ..Default::default()
         };
         let presses = [
             (Key::Char('y'), button_id(0)),

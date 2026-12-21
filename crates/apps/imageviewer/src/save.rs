@@ -923,10 +923,7 @@ impl Viewer {
             icon: self.warn_icon.clone(),
             buttons: vec![dlgtemplate::yes(), dlgtemplate::no()],
             default: 1,
-            min_text_h: None,
-            min_w: 0,
-            max_w: 0,
-            shield: [false; 3],
+            ..Default::default()
         };
         let b = MsgBox::on_template(tr!("name"), Template::MessageBox, fields);
         self.questions
@@ -996,10 +993,7 @@ impl Viewer {
             icon: self.warn_icon.clone(),
             buttons: vec![dlgtemplate::yes(), dlgtemplate::no(), kit_tr!("cancel")],
             default: 0,
-            min_text_h: None,
-            min_w: 0,
-            max_w: 0,
-            shield: [false; 3],
+            ..Default::default()
         };
         let b = MsgBox::on_template(tr!("name"), Template::MessageBox, fields);
         self.questions.ask(b, Question::Leave(to, over));

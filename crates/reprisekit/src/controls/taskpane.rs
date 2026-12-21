@@ -51,14 +51,6 @@ impl Row {
             shield: false,
         }
     }
-
-    /// The row wearing the administrator shield in its icon's place.
-    pub fn shielded(self) -> Self {
-        Self {
-            shield: true,
-            ..self
-        }
-    }
 }
 
 /// What a section holds: links, or the Details pane's plain lines (bold when flagged); an empty line is the 5 px gap between groups.

@@ -441,10 +441,7 @@ impl Dialog {
             icon: Some(crate::raster::Canvas::new(32, 32)),
             default: buttons.len() - 1,
             buttons,
-            min_text_h: None,
-            min_w: 0,
-            max_w: 0,
-            shield: [false; 3],
+            ..Default::default()
         };
         Dialog {
             icon: Some("dialog-warning".into()),

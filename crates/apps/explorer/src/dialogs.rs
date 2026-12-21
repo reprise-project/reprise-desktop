@@ -1029,10 +1029,9 @@ impl Explorer {
                 },
                 buttons: vec![reprisekit::kit_tr!("ok")],
                 default: 0,
-                min_text_h: None,
                 min_w: repriseapp::caption_fit(title),
                 max_w: repriseapp::dialog_max_w(),
-                shield: [false; 3],
+                ..Default::default()
             }),
             Dialog::Question {
                 title,
@@ -1045,10 +1044,9 @@ impl Explorer {
                 icon: self.error_icon(),
                 buttons: choices.clone(),
                 default: about.default_choice(choices.len()),
-                min_text_h: None,
                 min_w: repriseapp::caption_fit(title),
                 max_w: repriseapp::dialog_max_w(),
-                shield: [false; 3],
+                ..Default::default()
             }),
             Dialog::Confirm(_)
             | Dialog::ChooseProgram(_)
