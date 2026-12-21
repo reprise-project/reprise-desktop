@@ -445,17 +445,16 @@ mod tests {
         assert_eq!(h.state.census.live(&us()), 2 * BATCH);
     }
 
-    #[test]
-    fn one_turn_accepts_at_most_a_batch_from_a_sandbox_socket() {
+    /// The socket `name` opened for the sandboxed app `id`, with the pipe end that keeps it.
+    fn sandbox_socket(h: &mut Harness, name: &str, id: &str) -> (PathBuf, std::io::PipeWriter) {
         use wayland_protocols::wp::security_context::v1::client::wp_security_context_manager_v1::WpSecurityContextManagerV1;
 
-        let mut h = Harness::new();
         let mut c = h.connect();
         let manager: WpSecurityContextManagerV1 = c.bind("wp_security_context_manager_v1", 1);
-        let path = socket_path("sandbox-batch");
+        let path = socket_path(name);
         let _ = std::fs::remove_file(&path);
         let listener = UnixListener::bind(&path).expect("bind");
-        let (close_read, _close_write) = std::io::pipe().expect("pipe");
+        let (close_read, close_write) = std::io::pipe().expect("pipe");
         let context = manager.create_listener(
             std::os::fd::AsFd::as_fd(&listener),
             std::os::fd::AsFd::as_fd(&close_read),
@@ -463,10 +462,16 @@ mod tests {
             (),
         );
         context.set_sandbox_engine(FLATPAK_ENGINE.into());
-        context.set_app_id("org.example.Batch".into());
+        context.set_app_id(id.into());
         context.commit();
         h.roundtrip(&mut c);
+        (path, close_write)
+    }
 
+    #[test]
+    fn one_turn_accepts_at_most_a_batch_from_a_sandbox_socket() {
+        let mut h = Harness::new();
+        let (path, _open) = sandbox_socket(&mut h, "sandbox", "org.example.Batch");
         let sandboxed = app(FLATPAK_ENGINE, "org.example.Batch");
         let _streams: Vec<UnixStream> = (0..100)
             .map(|_| UnixStream::connect(&path).expect("connect"))
@@ -475,6 +480,46 @@ mod tests {
         assert_eq!(h.state.census.live(&sandboxed), BATCH);
         h.dispatch();
         assert_eq!(h.state.census.live(&sandboxed), 2 * BATCH);
+    }
+
+    #[test]
+    fn a_sandbox_that_ends_while_its_accepts_fail_loses_its_socket() {
+        // The accepts fail for want of descriptors, which would starve the other tests.
+        if !crate::harness::in_child(
+            "accept::tests::a_sandbox_that_ends_while_its_accepts_fail_loses_its_socket",
+        ) {
+            return;
+        }
+        let mut h = Harness::new();
+        let (path, open) = sandbox_socket(&mut h, "ends", "org.example.Ends");
+        let waiting = UnixStream::connect(&path).expect("connect");
+        waiting.set_nonblocking(true).expect("nonblocking");
+        // The socket resets the clients it never accepted as it closes.
+        let left_waiting = || {
+            let read = (&waiting).read(&mut [0u8; 1]);
+            matches!(read, Err(e) if e.kind() == io::ErrorKind::WouldBlock)
+        };
+        // Not 0: poll(2) refuses more descriptors than the limit.
+        let spent = libc::rlimit {
+            rlim_cur: 1,
+            rlim_max: 1,
+        };
+        // SAFETY: `spent` is a valid rlimit.
+        let r = unsafe { libc::setrlimit(libc::RLIMIT_NOFILE, &spent) };
+        assert_eq!(r, 0);
+
+        let mut turn_for = |time: Duration| {
+            let start = Instant::now();
+            while start.elapsed() < time {
+                h.dispatch();
+                std::thread::sleep(PAUSE / 20);
+            }
+        };
+        turn_for(PAUSE * 2);
+        assert!(left_waiting(), "the socket stays while its sandbox runs");
+        drop(open);
+        turn_for(PAUSE * 3);
+        assert!(!left_waiting(), "the socket closes with its sandbox");
     }
 
     #[test]
