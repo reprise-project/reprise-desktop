@@ -358,35 +358,48 @@ pub fn password_mode(path: &str, you: bool) -> zbus::Result<PasswordMode> {
     })
 }
 
-/// Send the path of each account whose `PasswordMode` AccountsService says changed, until
-/// `moved` is dropped, waking the host after each.
-pub fn follow_modes(moved: Sender<String>, waker: repriseapp::Waker) {
+/// What AccountsService announced while the program is open.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Told {
+    /// The `PasswordMode` of the account at this object path changed.
+    Mode(String),
+    /// An account was added or deleted, here or by another program.
+    Accounts,
+}
+
+/// Send what AccountsService announces about the accounts, until `told` is dropped, waking the
+/// host after each.
+pub fn follow(told: Sender<Told>, waker: repriseapp::Waker) {
     let spawned = std::thread::Builder::new()
-        .name("reprise-accounts-modes".into())
-        .spawn(move || zbus::block_on(follow(moved, waker)));
+        .name("reprise-accounts-follow".into())
+        .spawn(move || zbus::block_on(follow_bus(told, waker)));
     if let Err(e) = spawned {
-        log::warn!("could not start the password mode thread: {e}");
+        log::warn!("could not start the account signal thread: {e}");
     }
 }
 
-async fn follow(moved: Sender<String>, waker: repriseapp::Waker) {
+async fn follow_bus(told: Sender<Told>, waker: repriseapp::Waker) {
     let conn = match connect(READ_TIMEOUT).await {
         Ok(c) => c,
         Err(e) => {
-            log::info!("password modes are not followed: {e}");
+            log::info!("account changes are not followed: {e}");
             return;
         }
     };
-    let rule = zbus::MatchRule::builder()
-        .msg_type(zbus::message::Type::Signal)
-        .interface("org.freedesktop.DBus.Properties")
-        .member("PropertiesChanged")
-        .add_arg(USER_IFACE)
-        .build();
-    let rules = match rule {
-        Ok(r) => vec![r.into()],
+    let signal = || zbus::MatchRule::builder().msg_type(zbus::message::Type::Signal);
+    let rules = [
+        signal()
+            .interface("org.freedesktop.DBus.Properties")
+            .member("PropertiesChanged")
+            .add_arg(USER_IFACE),
+        signal().interface(IFACE).member("UserAdded"),
+        signal().interface(IFACE).member("UserDeleted"),
+    ];
+    let rules = rules.into_iter().map(|r| r.build().map(Into::into));
+    let rules: Vec<zbus::OwnedMatchRule> = match rules.collect() {
+        Ok(r) => r,
         Err(e) => {
-            log::warn!("no match rule for password modes: {e}");
+            log::warn!("no match rule for account changes: {e}");
             return;
         }
     };
@@ -395,12 +408,27 @@ async fn follow(moved: Sender<String>, waker: repriseapp::Waker) {
         let reprisebus::Signal::Message(m) = signal else {
             continue;
         };
-        if let Some(path) = m.header().path().filter(|_| names_mode(&m)) {
-            if moved.send(path.to_string()).is_err() {
-                return;
-            }
-            waker.wake();
+        let Some(t) = told_by(&m) else {
+            continue;
+        };
+        if told.send(t).is_err() {
+            return;
         }
+        waker.wake();
+    }
+}
+
+fn told_by(m: &zbus::Message) -> Option<Told> {
+    let h = m.header();
+    match (
+        h.interface().map(|i| i.as_str()),
+        h.member().map(|m| m.as_str()),
+    ) {
+        (Some(IFACE), Some("UserAdded" | "UserDeleted")) => Some(Told::Accounts),
+        _ => h
+            .path()
+            .filter(|_| names_mode(m))
+            .map(|p| Told::Mode(p.to_string())),
     }
 }
 
@@ -1059,6 +1087,33 @@ fn update_faces_in(home: &Path, file: &Path) {
 mod tests {
     use super::*;
     use zbus::Variant;
+
+    #[test]
+    fn user_added_or_deleted_tells_of_the_accounts_and_a_mode_change_of_its_account() {
+        let user = zbus::ObjectPath::try_from("/org/freedesktop/Accounts/User1001").unwrap();
+        let added = |member| {
+            zbus::Message::signal(PATH, IFACE, member)
+                .build(&(&user,))
+                .unwrap()
+        };
+        assert_eq!(told_by(&added("UserAdded")), Some(Told::Accounts));
+        assert_eq!(told_by(&added("UserDeleted")), Some(Told::Accounts));
+        let changed = |name: &str| {
+            let props: HashMap<&str, Variant> = HashMap::from([(name, Variant::from(1i32))]);
+            zbus::Message::signal(
+                user.clone(),
+                "org.freedesktop.DBus.Properties",
+                "PropertiesChanged",
+            )
+            .build(&(USER_IFACE, props, Vec::<String>::new()))
+            .unwrap()
+        };
+        assert_eq!(
+            told_by(&changed("PasswordMode")),
+            Some(Told::Mode(user.to_string()))
+        );
+        assert_eq!(told_by(&changed("RealName")), None);
+    }
 
     #[test]
     fn an_applied_picture_is_deleted_once_the_call_returns() {

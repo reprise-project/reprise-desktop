@@ -117,8 +117,10 @@ struct AccountsApp {
         Receiver<zbus::Result<acct::PasswordMode>>,
         Option<propsheet::Event>,
     )>,
-    /// The accounts whose password mode AccountsService says changed.
-    modes_moved: Option<Receiver<String>>,
+    /// What AccountsService says changed: password modes, accounts added or deleted.
+    told: Option<Receiver<acct::Told>>,
+    /// An account was added or deleted while a job was out: read the list again after it.
+    reread: bool,
     waker: Option<repriseapp::Waker>,
     /// The file dialog's icons were fetched at the current text size.
     primed: bool,
@@ -166,7 +168,8 @@ impl AccountsApp {
             icons_scale: 0,
             job: None,
             mode_read: None,
-            modes_moved: None,
+            told: None,
+            reread: false,
             waker: None,
             primed: false,
             text: None,
@@ -596,7 +599,7 @@ impl AccountsApp {
         // The job's read may be older than a mode read that lands with it: the mode read goes
         // last.
         let accounts = self.accounts_done();
-        let moved = self.modes_moved();
+        let moved = self.told();
         let mode = self.mode_done();
         if accounts || remote || fingers || moved || mode {
             Reply::redraw_all()
@@ -620,13 +623,25 @@ impl AccountsApp {
         }
     }
 
-    /// AccountsService said password modes changed: the open sheet's account's is read again,
-    /// keeping an Apply or OK that waits on a read. True when it was.
-    fn modes_moved(&mut self) -> bool {
-        let Some(rx) = &self.modes_moved else {
+    /// AccountsService said what changed. A password mode: the open sheet's account's is read
+    /// again, keeping an Apply or OK that waits on a read. An account added or deleted: the
+    /// list is read again, after the job that is out. True when either read started.
+    fn told(&mut self) -> bool {
+        let Some(rx) = &self.told else {
             return false;
         };
-        let moved: Vec<String> = rx.try_iter().collect();
+        let mut moved = Vec::new();
+        for t in rx.try_iter() {
+            match t {
+                acct::Told::Mode(path) => moved.push(path),
+                acct::Told::Accounts => self.reread = true,
+            }
+        }
+        let reread = self.reread && self.job.is_none();
+        if reread {
+            self.reread = false;
+            self.run(Vec::new(), After::Read);
+        }
         let ours = self
             .props
             .as_ref()
@@ -635,7 +650,7 @@ impl AccountsApp {
             let then = self.mode_read.take().and_then(|(_, then)| then);
             self.read_mode(then);
         }
-        ours
+        ours || reread
     }
 
     /// The open sheet's password mode came back: the sheet takes it, then decides the Apply or
@@ -1306,8 +1321,8 @@ impl App for AccountsApp {
     fn start(&mut self, waker: repriseapp::Waker) -> repriseapp::Start {
         self.fonts();
         let (tx, rx) = channel();
-        acct::follow_modes(tx, waker.clone());
-        self.modes_moved = Some(rx);
+        acct::follow(tx, waker.clone());
+        self.told = Some(rx);
         self.waker = Some(waker);
         self.run(Vec::new(), After::Read);
         self.read_remote(Duration::ZERO);
@@ -2559,13 +2574,40 @@ mod tests {
     }
 
     #[test]
+    fn an_account_added_or_deleted_elsewhere_reaches_the_open_list() {
+        let (jo, al) = (user(1000, "jo", true, true), user(1001, "al", false, false));
+        let mut app = stub_accounts(vec![jo.clone()], acct::PasswordMode::Regular);
+        let (tx, rx) = channel();
+        app.told = Some(rx);
+        let mut ctx = test_ctx();
+        ROWS.set(vec![jo.clone(), al.clone()]);
+        tx.send(acct::Told::Accounts).unwrap();
+        app.event(MAIN, Event::Wake, &mut ctx);
+        app.event(MAIN, Event::Wake, &mut ctx);
+        assert!(app.user(1001).is_some(), "al is listed");
+
+        let (job_tx, job_rx) = channel();
+        app.job = Some((job_rx, After::Read));
+        ROWS.set(vec![jo.clone()]);
+        tx.send(acct::Told::Accounts).unwrap();
+        app.event(MAIN, Event::Wake, &mut ctx);
+        job_tx.send((Ok(()), Ok(vec![jo, al]))).unwrap();
+        app.event(MAIN, Event::Wake, &mut ctx);
+        app.event(MAIN, Event::Wake, &mut ctx);
+        assert!(
+            app.user(1001).is_none(),
+            "a delete told while a job was out is read after it"
+        );
+    }
+
+    #[test]
     fn a_password_blanked_or_set_while_the_sheet_is_open_turns_its_page() {
         use acct::PasswordMode::{Empty, Regular};
         let you = you_with(Regular);
         let path = you.path.clone();
         let mut app = stub_accounts(vec![you], Regular);
         let (tx, rx) = channel();
-        app.modes_moved = Some(rx);
+        app.told = Some(rx);
         let mut ctx = test_ctx();
         app.open_props(1000);
         app.event(MAIN, Event::Wake, &mut ctx);
@@ -2574,11 +2616,11 @@ mod tests {
             app.props.as_ref().unwrap().sheet.pages[props::TAB_PASSWORD].can_focus("current")
         };
         MODE.set(Empty);
-        tx.send(path.clone()).unwrap();
+        tx.send(acct::Told::Mode(path.clone())).unwrap();
         app.event(MAIN, Event::Wake, &mut ctx);
         assert!(!current(&app), "blanked: nothing to type in Current");
         MODE.set(Regular);
-        tx.send(path).unwrap();
+        tx.send(acct::Told::Mode(path)).unwrap();
         app.event(MAIN, Event::Wake, &mut ctx);
         assert!(current(&app), "set: Current is asked for again");
         assert_eq!(
