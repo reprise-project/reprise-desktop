@@ -5,6 +5,7 @@
 //! the same size into the same texture, that texture is re-backed with a linear dma-buf
 //! (an EGLImage from a GBM buffer) and the renderer's row copies land straight in it. A
 //! resizing window gets a new texture on every commit and is left alone until it settles.
+//! On Intel's own driver a buffer's rows are padded clear of a 1 KiB pitch (`padded_width`).
 //!
 //! Only `Argb8888` and `Xrgb8888` buffers are re-backed: both are stored as `Argb8888`,
 //! and an opaque buffer's alpha is ignored when drawn. A buffer `zerocopy` copies on the GPU is
@@ -13,7 +14,7 @@
 use smithay::backend::allocator::{
     Allocator, Buffer, Fourcc, Modifier,
     dmabuf::{AsDmabuf, Dmabuf, DmabufFlags},
-    gbm::{GbmAllocator, GbmBufferFlags, GbmDevice},
+    gbm::{GbmAllocator, GbmBuffer, GbmBufferFlags, GbmDevice},
 };
 use smithay::backend::drm::DrmDeviceFd;
 use smithay::backend::egl::{display::EGLDisplayHandle, ffi::egl};
@@ -29,6 +30,8 @@ use smithay::reexports::wayland_server::{
     protocol::wl_surface::WlSurface,
 };
 use std::collections::HashMap;
+use std::io;
+use std::os::fd::AsFd;
 use std::sync::Arc;
 
 pub struct ShmTextures {
@@ -93,11 +96,12 @@ impl ShmTextures {
         gbm: GbmDevice<DrmDeviceFd>,
         renderer: &mut GlesRenderer,
         zero: Option<crate::zerocopy::ZeroCopy>,
+        renderer_name: &str,
     ) -> Self {
         ShmTextures {
             allocator: GbmAllocator::new(gbm, GbmBufferFlags::RENDERING),
             display: renderer.egl_context().display().get_display_handle(),
-            pad_rows: pads_rows(&crate::readback::renderer_name(renderer).unwrap_or_default()),
+            pad_rows: pads_rows(renderer_name),
             committed: HashMap::new(),
             seen: HashMap::new(),
             zero,
@@ -267,26 +271,19 @@ impl ShmTextures {
             {
                 return None;
             }
-            let width = if pad_rows {
-                padded_width(w as u32)
-            } else {
-                w as u32
-            };
-            let bo = allocator
-                .create_buffer(width, h as u32, fourcc, &[Modifier::Linear])
-                .map_err(|e| log::warn!("shm texture: allocation failed: {e}"))
+            let dmabuf =
+                linear_picture(
+                    allocator,
+                    (w as u32, h as u32),
+                    fourcc,
+                    pad_rows,
+                    |_| Ok(()),
+                )
+                .map_err(|e| match e {
+                    LinearFailed::Alloc(e) => log::warn!("shm texture: allocation failed: {e}"),
+                    LinearFailed::Fill(e) => log::warn!("shm texture: {e}"),
+                })
                 .ok()?;
-            let dmabuf = bo
-                .export()
-                .map_err(|e| log::warn!("shm texture: export failed: {e}"))
-                .ok()
-                .and_then(|d| {
-                    if width == w as u32 {
-                        Some(d)
-                    } else {
-                        narrowed(&d, w, h)
-                    }
-                })?;
             let image = renderer
                 .egl_context()
                 .display()
@@ -350,26 +347,83 @@ pub(crate) fn pads_rows(name: &str) -> bool {
 }
 
 /// How close (in bytes, either side) an Intel linear texture's row pitch may come to a multiple of
-/// 1 KiB before drawing it takes about twice the GPU time; padded rows land this far past one.
+/// 1 KiB before drawing it takes about twice the GPU time; padded rows land at least this far past one.
 const PITCH_GUARD: u32 = 64;
 
-/// Pixels per row a linear buffer for `w`-pixel `Argb8888` rows is allocated with: `w`, or a few
-/// more when `w`'s row pitch would fall within `PITCH_GUARD` of a multiple of 1 KiB.
-pub(crate) fn padded_width(w: u32) -> u32 {
-    let pitch = w * 4;
+/// Why [`linear_picture`] made no dma-buf.
+pub(crate) enum LinearFailed {
+    /// The first allocation failed.
+    Alloc(io::Error),
+    /// The fill, the export or the narrowing failed.
+    Fill(String),
+}
+
+/// A linear dma-buf showing a `w` x `h` picture, which `fill` writes through the buffer object
+/// before export. With `pad_rows` its rows are padded clear of 1 KiB pitches ([`padded`]) and the
+/// dma-buf is narrowed to `w`.
+pub(crate) fn linear_picture<A: AsFd + 'static>(
+    alloc: &mut GbmAllocator<A>,
+    (w, h): (u32, u32),
+    fourcc: Fourcc,
+    pad_rows: bool,
+    fill: impl FnOnce(&GbmBuffer) -> Result<(), String>,
+) -> Result<Dmabuf, LinearFailed> {
+    let (bo, width) = padded(
+        w,
+        pad_rows,
+        |width| alloc.create_buffer(width, h, fourcc, &[Modifier::Linear]),
+        |bo| bo.stride(),
+    )
+    .map_err(LinearFailed::Alloc)?;
+    fill(&bo).map_err(LinearFailed::Fill)?;
+    let dmabuf = (bo.export()).map_err(|e| LinearFailed::Fill(format!("export failed: {e}")))?;
+    if width == w {
+        return Ok(dmabuf);
+    }
+    narrowed(&dmabuf, w as i32, h as i32)
+        .ok_or_else(|| LinearFailed::Fill(format!("no {w}x{h} image of a {width}-wide buffer")))
+}
+
+/// The buffer `alloc` makes for `w`-pixel rows, and the width it was made with: `w`, or with
+/// `pad_rows` the `padded_width` of the predicted pitch, then of the pitch the driver picked
+/// (`pitch`) when that one falls in the band. A failed retry keeps the first buffer.
+fn padded<B, E>(
+    w: u32,
+    pad_rows: bool,
+    mut alloc: impl FnMut(u32) -> Result<B, E>,
+    pitch: impl Fn(&B) -> u32,
+) -> Result<(B, u32), E> {
+    if !pad_rows {
+        return Ok((alloc(w)?, w));
+    }
+    let width = padded_width(w, w * 4);
+    let first = alloc(width)?;
+    let wider = padded_width(width, pitch(&first));
+    if wider != width
+        && let Ok(retry) = alloc(wider)
+    {
+        return Ok((retry, wider));
+    }
+    Ok((first, width))
+}
+
+/// Pixels per row to allocate a linear `Argb8888` buffer with, when `w` pixels gave rows `pitch`
+/// bytes long: `w`, or enough for a pitch `PITCH_GUARD` past a multiple of 1 KiB when `pitch`
+/// falls within `PITCH_GUARD` of one.
+fn padded_width(w: u32, pitch: u32) -> u32 {
     if pitch < 1024 - PITCH_GUARD {
         return w;
     }
     let past = (pitch + PITCH_GUARD) % 1024;
     if past < 2 * PITCH_GUARD {
-        w + (2 * PITCH_GUARD - past) / 4
+        (pitch + 2 * PITCH_GUARD - past) / 4
     } else {
         w
     }
 }
 
 /// `dmabuf`'s single plane as a `w` x `h` image, keeping its (possibly wider) row pitch.
-pub(crate) fn narrowed(dmabuf: &Dmabuf, w: i32, h: i32) -> Option<Dmabuf> {
+fn narrowed(dmabuf: &Dmabuf, w: i32, h: i32) -> Option<Dmabuf> {
     let (Some(fd), Some(offset), Some(stride)) = (
         dmabuf.handles().next(),
         dmabuf.offsets().next(),
@@ -387,6 +441,9 @@ pub(crate) fn narrowed(dmabuf: &Dmabuf, w: i32, h: i32) -> Option<Dmabuf> {
     let format = dmabuf.format();
     let mut builder = Dmabuf::builder((w, h), format.code, format.modifier, DmabufFlags::empty());
     builder.add_plane(fd, offset, stride);
+    if let Some(node) = dmabuf.node() {
+        builder.set_node(node);
+    }
     builder.build()
 }
 
@@ -467,16 +524,67 @@ mod tests {
             (3830, 3856),
             (4096, 4112),
         ] {
-            assert_eq!(padded_width(w), padded, "{w} px wide");
-            assert_eq!(padded_width(w) * 4 % 1024, PITCH_GUARD, "{w} px wide");
+            assert_eq!(padded_width(w, w * 4), padded, "{w} px wide");
+            assert_eq!(padded * 4 % 1024, PITCH_GUARD, "{w} px wide");
         }
     }
 
     #[test]
     fn a_row_pitch_clear_of_a_kibibyte_multiple_keeps_its_width() {
         for w in [1, 16, 239, 1000, 2030, 2064, 2176, 3048, 3800] {
-            assert_eq!(padded_width(w), w, "{w} px wide");
+            assert_eq!(padded_width(w, w * 4), w, "{w} px wide");
         }
+    }
+
+    #[test]
+    fn a_driver_aligned_pitch_near_a_kibibyte_multiple_is_padded_past_it() {
+        for (w, pitch, padded) in [(200, 1024, 272), (1990, 8192, 2064), (3000, 12288, 3088)] {
+            assert_eq!(padded_width(w, pitch), padded, "{w} px wide at {pitch} B");
+        }
+        assert_eq!(
+            padded_width(2000, 8448),
+            2000,
+            "a pitch clear of the band keeps the width"
+        );
+    }
+
+    /// `padded` over a driver aligning pitches to 256 bytes that makes buffers only of the widths
+    /// in `makes` (all when empty): the pitch of the buffer kept, its width and the widths asked.
+    fn padded_on_256_byte_pitches(w: u32, pad_rows: bool, makes: &[u32]) -> (u32, u32, Vec<u32>) {
+        let mut asked = Vec::new();
+        let alloc = |width: u32| {
+            asked.push(width);
+            match makes.is_empty() || makes.contains(&width) {
+                true => Ok((width * 4).next_multiple_of(256)),
+                false => Err(()),
+            }
+        };
+        let (pitch, width) = padded(w, pad_rows, alloc, |&pitch| pitch).unwrap();
+        (pitch, width, asked)
+    }
+
+    #[test]
+    fn a_driver_pitch_in_the_band_is_padded_once_more() {
+        assert_eq!(
+            padded_on_256_byte_pitches(200, true, &[]),
+            (1280, 272, vec![200, 272])
+        );
+        assert_eq!(
+            padded_on_256_byte_pitches(300, true, &[]),
+            (1280, 300, vec![300])
+        );
+        assert_eq!(
+            padded_on_256_byte_pitches(200, false, &[]),
+            (1024, 200, vec![200])
+        );
+    }
+
+    #[test]
+    fn a_failed_retry_keeps_the_first_buffer() {
+        assert_eq!(
+            padded_on_256_byte_pitches(200, true, &[200]),
+            (1024, 200, vec![200, 272])
+        );
     }
 
     #[test]
