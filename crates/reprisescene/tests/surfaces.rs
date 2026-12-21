@@ -479,6 +479,30 @@ fn a_surface_enters_and_leaves_outputs_as_it_moves_hides_and_goes() {
     assert_eq!(w.events(), ["leave R"], "destroying the node leaves");
 }
 
+/// How many surfaces `o` holds as entered. Its `Debug` form is the only way to read them.
+fn entered(o: &Output) -> usize {
+    format!("{o:?}").matches("wl_surface@").count()
+}
+
+#[test]
+fn a_surface_destroyed_before_its_node_leaves_its_outputs_with_the_node() {
+    let mut w = World::new();
+    let surface = w.surface();
+    let mut scene = Scene::<DummyRenderer>::new();
+    scene.add_output(&w.left);
+    scene.add_output(&w.right);
+    let s = scene.surface_create(scene.root(), surface);
+    scene.set_position(s, 70, 10);
+    assert_eq!(w.rendered(&mut scene), ["enter L", "enter R"]);
+    assert_eq!((entered(&w.left), entered(&w.right)), (1, 1));
+    w.client_surface.take().unwrap().destroy();
+    w.pump();
+    scene.remove_output(&w.right);
+    assert_eq!((entered(&w.left), entered(&w.right)), (1, 0));
+    scene.destroy(s);
+    assert_eq!((entered(&w.left), entered(&w.right)), (0, 0));
+}
+
 #[test]
 fn a_surface_node_is_found_by_its_surface() {
     let mut w = World::new();
