@@ -3106,6 +3106,58 @@ fn add_to_desktop_never_waits_on_a_stopped_applications_folder() {
     }
 }
 
+#[test]
+fn add_to_desktop_names_two_programs_of_one_name_as_the_menus_show_them() {
+    if !crate::harness::in_child(
+        "startpanelview::tests::add_to_desktop_names_two_programs_of_one_name_as_the_menus_show_them",
+    ) {
+        return;
+    }
+    let apps = reprisefs::apps::user_applications_dir().expect("a data home");
+    std::fs::create_dir_all(&apps).expect("mkdir");
+    let text = "[Desktop Entry]\nType=Application\nName=VLC media player\nName[de]=VLC\nExec=vlc\n";
+    for id in ["org.videolan.VLC.desktop", "vlc_vlc.desktop"] {
+        std::fs::write(apps.join(id), text).expect("write");
+    }
+    let home = std::path::PathBuf::from(std::env::var_os("HOME").expect("a test home"));
+    let desk = home.join("Desktop");
+    std::fs::create_dir_all(&desk).expect("mkdir");
+    let mut h = crate::harness::Harness::new();
+    h.output("TEST-1", 1024, 768);
+    crate::fsjobs::setup(&mut h.state);
+    crate::desktopview::create(&mut h.state, desk.clone(), Default::default(), None);
+    (h.state.app_index, h.state.app_files) =
+        reprisefs::apps::scan_files(std::slice::from_ref(&apps));
+
+    let mut shown = Vec::new();
+    for id in ["org.videolan.VLC.desktop", "vlc_vlc.desktop"] {
+        let entry = (h.state.app_index.iter())
+            .find(|a| a.id.as_str() == id)
+            .expect("indexed");
+        shown.push(reprisefs::apps::shown_name(&h.state.app_index, entry));
+        h.state
+            .start_row(crate::startmenu::StartRow::AddToDesktop(id.into()));
+        let name = format!("\nName={}\n", shown.last().expect("a name"));
+        let read = || std::fs::read_to_string(desk.join(id)).unwrap_or_default();
+        let until = std::time::Instant::now() + crate::harness::HANG / 2;
+        while !read().contains(&name) {
+            assert!(
+                std::time::Instant::now() < until,
+                "{id} lands named{name}but reads:\n{}",
+                read()
+            );
+            h.dispatch();
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        let text = read();
+        assert!(
+            !text.contains("Name[de]="),
+            "{id} drops the other names:\n{text}"
+        );
+    }
+    assert_ne!(shown[0], shown[1], "the two launchers read apart");
+}
+
 /// A program's rows take its file, subtitle and comment from the app index's scan: with the
 /// user's applications folder on a mount that stopped answering, opening the panel, the row's
 /// tooltip, the program's menu with its on-desktop check, and its Properties, Open File Location

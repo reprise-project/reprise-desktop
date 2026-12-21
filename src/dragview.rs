@@ -304,9 +304,11 @@ pub(crate) fn shortcut_text(
 
 /// Copy a Start menu program's file into `dir`, or make a shortcut to `source` there, named past
 /// `existing` and numbered past a name `dir` holds. A program's file is copied whatever `op` says,
-/// since it belongs to the system.
+/// since it belongs to the system. `shown` is the name a program shows when it differs from its
+/// own ([`reprisefs::apps::shown_name`]): its copy and shortcut take it.
 fn put_in(
     source: &DragSource,
+    shown: Option<&str>,
     dir: &Path,
     op: DropOp,
     existing: &[String],
@@ -314,16 +316,14 @@ fn put_in(
 ) -> Result<String, reprisefs::ops::PutError> {
     let is_app = matches!(source, DragSource::App { .. });
     let shortcut = |name: &str| shortcut_text(source, link, name);
-    reprisefs::ops::put_in(
-        source.path(),
-        source.name(),
-        is_app,
-        dir,
-        op,
-        existing,
-        &shortcut,
-    )
-    .map(|landed| landed.to_string_lossy().into_owned())
+    let name = shown.unwrap_or(source.name());
+    let landed = match op {
+        DropOp::Copy | DropOp::Move if is_app => {
+            reprisefs::ops::put_program_in(source.path(), dir, shown)?
+        }
+        _ => reprisefs::ops::put_in(source.path(), name, is_app, dir, op, existing, &shortcut)?,
+    };
+    Ok(landed.to_string_lossy().into_owned())
 }
 
 impl State {
@@ -1116,27 +1116,33 @@ impl State {
             self.put_files(&dir, op, sources, landings);
         }
         if !launchers.is_empty() {
-            self.write_launchers(dir, op, move || Some(launchers), existing);
+            self.write_launchers(dir, op, launchers, existing);
         }
     }
 
     /// Write the launchers of `puts` into `dir` off the loop: a Start menu program's file copied
     /// and allowed to launch, a shortcut to one, or a shortcut to a system icon, which is never
-    /// copied. One with a cell lands there; the first failure stops the rest and says why. `puts`
-    /// runs on the job's thread, so a program's file is looked up there; None writes nothing.
+    /// copied. A program goes by the name the menus show it as. One with a cell lands there; the
+    /// first failure stops the rest and says why.
     pub(crate) fn write_launchers(
         &mut self,
         dir: PathBuf,
         op: DropOp,
-        puts: impl FnOnce() -> Option<Vec<Put>> + Send + 'static,
+        puts: Vec<Put>,
         existing: Vec<String>,
     ) {
+        let shown: Vec<Option<String>> = (puts.iter())
+            .map(|(source, ..)| match source {
+                DragSource::App { entry, .. } => {
+                    Some(reprisefs::apps::shown_name(&self.app_index, entry))
+                        .filter(|shown| *shown != entry.name)
+                }
+                _ => None,
+            })
+            .collect();
         let history = self.desktop_history();
         let action = Action::changes(op.failure_title(), State::rescan_desktop);
         self.spawn_fs_action(action, move |gate| {
-            let Some(puts) = puts() else {
-                return Box::new(|_| {});
-            };
             if !gate.change(&dir) {
                 return Box::new(|_| {});
             }
@@ -1144,9 +1150,9 @@ impl State {
             let mut taken = existing;
             let mut landed = Vec::new();
             let mut failed = None;
-            for (source, cell, link) in &puts {
+            for ((source, cell, link), shown) in puts.iter().zip(&shown) {
                 let op = if link.is_some() { DropOp::Shortcut } else { op };
-                match put_in(source, &dir, op, &taken, link.as_ref()) {
+                match put_in(source, shown.as_deref(), &dir, op, &taken, link.as_ref()) {
                     Ok(name) => {
                         taken.push(name.clone());
                         landed.push((name, cell.clone()));
@@ -1760,16 +1766,16 @@ mod tests {
             file: app_file.clone(),
         };
         assert_eq!(
-            put_in(&app, &desk, DropOp::Move, &[], None).unwrap(),
+            put_in(&app, None, &desk, DropOp::Move, &[], None).unwrap(),
             "firefox.desktop"
         );
         assert!(app_file.exists() && desk.join("firefox.desktop").exists());
         assert_eq!(
-            put_in(&app, &desk, DropOp::Copy, &[], None).unwrap(),
+            put_in(&app, None, &desk, DropOp::Copy, &[], None).unwrap(),
             "firefox (2).desktop"
         );
         assert!(desk.join("firefox (2).desktop").exists());
-        let name = put_in(&app, &desk, DropOp::Shortcut, &[], None).unwrap();
+        let name = put_in(&app, None, &desk, DropOp::Shortcut, &[], None).unwrap();
         assert_eq!(name, "Shortcut to Firefox.desktop");
         let text = std::fs::read_to_string(desk.join(&name)).unwrap();
         assert!(text.contains("Exec=firefox"), "{text}");
@@ -1793,7 +1799,7 @@ mod tests {
             icon: "user-trash-full".into(),
             command: desktop::place_command(&desktop::recycle_bin(bin.clone(), false)),
         };
-        let name = put_in(&source, &desk, DropOp::Shortcut, &[], Some(&link)).unwrap();
+        let name = put_in(&source, None, &desk, DropOp::Shortcut, &[], Some(&link)).unwrap();
         assert_eq!(name, "Shortcut to Recycle Bin.desktop");
         let text = std::fs::read_to_string(desk.join("Shortcut to Recycle Bin.desktop")).unwrap();
         assert!(
@@ -1830,8 +1836,8 @@ mod tests {
             .unwrap(),
             file: app_file.clone(),
         };
-        put_in(&app, &desk, DropOp::Copy, &[], None).unwrap();
-        put_in(&app, &desk, DropOp::Shortcut, &[], None).unwrap();
+        put_in(&app, None, &desk, DropOp::Copy, &[], None).unwrap();
+        put_in(&app, None, &desk, DropOp::Shortcut, &[], None).unwrap();
         let entries = desktop::scan(
             &desk,
             &reprisefs::apps::MimeDb::empty(),
