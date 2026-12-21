@@ -4,6 +4,7 @@
 use crate::thumbnailers::{RunError, Runner};
 use std::path::Path;
 use std::sync::LazyLock;
+use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
 /// How long `ffprobe` may read one file before it is killed.
@@ -51,17 +52,27 @@ pub enum Probe {
     Later,
 }
 
-/// `path`'s [`Media`], read in a thumbnailer slot. Blocks for up to twice [`PROBE_DEADLINE`]:
-/// once waiting for the slot, once for `ffprobe`.
-pub fn probe(path: &Path, audio: bool) -> Probe {
+/// The most files one [`probe`] reads.
+pub const BATCH: usize = 16;
+
+/// Each of `files`' [`Media`] (with whether it is sound), read in one thumbnailer slot, each file
+/// by an `ffprobe` jailed alone. Blocks for up to [`PROBE_DEADLINE`] waiting for the slot, then
+/// about as long for each file. The answers follow `files` and stop short after the first
+/// [`BATCH`], when `stop` is set, and after a file that ran out of time.
+pub fn probe(files: &[(&Path, bool)], stop: &AtomicBool) -> Vec<Probe> {
     static RUNNER: LazyLock<Option<Runner>> = LazyLock::new(|| {
         let mut runner = Runner::jailed()?;
         runner.deadline = PROBE_DEADLINE;
         Some(runner)
     });
-    let Some(runner) = RUNNER.as_ref() else {
-        return Probe::Nothing;
-    };
+    match RUNNER.as_ref() {
+        Some(runner) => probe_in(runner, files, stop),
+        None => vec![Probe::Nothing; files.len().min(BATCH)],
+    }
+}
+
+fn probe_in(runner: &Runner, files: &[(&Path, bool)], stop: &AtomicBool) -> Vec<Probe> {
+    let files = &files[..files.len().min(BATCH)];
     let argv = [
         "ffprobe",
         "-v",
@@ -72,20 +83,25 @@ pub fn probe(path: &Path, audio: bool) -> Probe {
         "format=duration:format_tags=title,artist,album,track:stream_tags=title,artist,album,track",
     ]
     .map(Into::into)
-    .into_iter()
-    .chain([path.into()])
-    .collect();
-    match runner.stdout(argv, path) {
-        Ok(json) => parse(&json, audio).map_or(Probe::Nothing, Probe::Read),
-        Err(e @ (RunError::Busy | RunError::TimedOut)) => {
-            log::debug!("media: {} not read yet: {e:?}", path.display());
-            Probe::Later
-        }
-        Err(e) => {
-            log::debug!("media: no details for {}: {e:?}", path.display());
-            Probe::Nothing
-        }
-    }
+    .into();
+    let paths: Vec<&Path> = files.iter().map(|(p, _)| *p).collect();
+    let answers = match runner.stdout_each(argv, &paths, stop) {
+        Ok(answers) => answers,
+        Err(e) => vec![Err(e); files.len()],
+    };
+    (answers.into_iter().zip(files))
+        .map(|(answer, (path, audio))| match answer {
+            Ok(json) => parse(&json, *audio).map_or(Probe::Nothing, Probe::Read),
+            Err(e @ (RunError::Busy | RunError::TimedOut)) => {
+                log::debug!("media: {} not read yet: {e:?}", path.display());
+                Probe::Later
+            }
+            Err(e) => {
+                log::debug!("media: no details for {}: {e:?}", path.display());
+                Probe::Nothing
+            }
+        })
+        .collect()
 }
 
 /// [`Media`] from `ffprobe -of json` output: the container's duration, and each tag from its
@@ -145,6 +161,58 @@ pub fn clock(length: Duration) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A mono 16-bit WAV of `secs` seconds of silence at 8 kHz.
+    fn wav(path: &Path, secs: u32) {
+        let data = secs * 8000 * 2;
+        let mut out = Vec::new();
+        out.extend(b"RIFF");
+        out.extend((36 + data).to_le_bytes());
+        out.extend(b"WAVEfmt ");
+        out.extend(16u32.to_le_bytes());
+        out.extend(1u16.to_le_bytes());
+        out.extend(1u16.to_le_bytes());
+        out.extend(8000u32.to_le_bytes());
+        out.extend(16000u32.to_le_bytes());
+        out.extend(2u16.to_le_bytes());
+        out.extend(16u16.to_le_bytes());
+        out.extend(b"data");
+        out.extend(data.to_le_bytes());
+        out.resize(out.len() + data as usize, 0);
+        std::fs::write(path, out).unwrap();
+    }
+
+    #[test]
+    fn a_file_that_hangs_ffprobe_is_later_and_ends_the_batch() {
+        use std::os::unix::ffi::OsStrExt;
+        let dir = tempfile::tempdir().unwrap();
+        let Some(jail) = crate::thumbnailers::tests::bwrap_jail(dir.path()) else {
+            eprintln!("SKIPPED: bubblewrap does not run here");
+            return;
+        };
+        let runner = Runner::new(dir.path(), Duration::from_secs(1), jail);
+        let [a, text, hang, b] =
+            ["a.wav", "notes.mp3", "hang.mp3", "b.wav"].map(|n| dir.path().join(n));
+        wav(&a, 1);
+        wav(&b, 2);
+        std::fs::write(&text, "not a song").unwrap();
+        let c = std::ffi::CString::new(hang.as_os_str().as_bytes()).unwrap();
+        // SAFETY: a plain system call on a NUL-ended path.
+        assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0);
+        let files = [(&*a, true), (&*text, true), (&*hang, true), (&*b, true)];
+        let got = probe_in(&runner, &files, &AtomicBool::new(false));
+        if got[0] == Probe::Nothing {
+            eprintln!("SKIPPED: ffprobe does not run here");
+            return;
+        }
+        let secs = |s| {
+            Probe::Read(Media {
+                length: Some(Duration::from_secs(s)),
+                ..Media::default()
+            })
+        };
+        assert_eq!(got, [secs(1), Probe::Nothing, Probe::Later]);
+    }
 
     #[test]
     fn sound_takes_its_tags_from_the_container_or_the_first_stream_that_has_them() {

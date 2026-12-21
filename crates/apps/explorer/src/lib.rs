@@ -2940,7 +2940,7 @@ impl Explorer {
         // A re-listing of the same place keeps the thumbnails and sizes of unchanged images,
         // so a download finishing in a picture folder doesn't redecode the rest.
         let mut kept = HashMap::new();
-        self.media.relisted(&items);
+        self.media.relisted(&items, *place == self.place);
         if *place == self.place {
             for (it, e) in self.items.iter().zip(self.sv.entries.iter_mut()) {
                 let thumb = (e.thumb.take(), e.tile.take());
