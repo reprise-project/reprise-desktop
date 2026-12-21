@@ -379,6 +379,13 @@ impl Jail {
         let program = resolve(program.to_str()?, std::env::var_os("PATH").as_deref())?;
         let mut out = vec![os(systemd_run)];
         out.extend(["--user", "--scope", "--quiet", "--collect"].map(os));
+        // The user manager logs each scope's start with its description, which defaults to this
+        // whole command line.
+        let name = program.file_name()?.to_string_lossy();
+        out.extend([
+            os("--description"),
+            os(format!("Reprise thumbnailer {name}")),
+        ]);
         out.extend([os("-p"), os(format!("MemoryMax={MEMORY_MAX}"))]);
         out.extend([os("-p"), os("MemorySwapMax=0"), os("--"), os(bwrap)]);
         out.extend(

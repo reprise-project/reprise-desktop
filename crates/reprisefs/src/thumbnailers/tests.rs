@@ -590,3 +590,26 @@ fn stdout_returns_what_the_program_wrote_and_a_failure_or_a_flood_as_failed() {
     );
     assert!(started.elapsed() < Duration::from_secs(5), "killed at once");
 }
+
+#[test]
+fn the_jails_scope_is_described_by_its_program_alone() {
+    let jail = Jail::Bwrap {
+        bwrap: "/usr/bin/bwrap".into(),
+        systemd_run: "/usr/bin/systemd-run".into(),
+    };
+    let argv = jail
+        .wrap(
+            vec!["true".into(), "--some-long-argument".into()],
+            &[],
+            Path::new("/home/u/Music/a.mp3"),
+            Path::new("/run/user/1000/reprise-thumb-1"),
+        )
+        .unwrap();
+    let args: Vec<&str> = argv.iter().map(|a| a.to_str().unwrap()).collect();
+    let at = args.iter().position(|a| *a == "--description").unwrap();
+    assert_eq!(args[at + 1], "Reprise thumbnailer true");
+    assert!(
+        at < args.iter().position(|a| *a == "--").unwrap(),
+        "{args:?}"
+    );
+}
