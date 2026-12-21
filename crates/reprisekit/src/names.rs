@@ -26,6 +26,12 @@ pub fn natural_key(name: &str) -> NaturalKey {
     NaturalKey(parts(&folded), accented, name.to_string())
 }
 
+/// [`natural_key`] without its tiebreaks: names equal but for case, accents or leading zeros
+/// ("Abbey Road" and "abbey road", "Band 2" and "Band 02") get one key.
+pub fn folded_key(name: &str) -> NaturalKey {
+    NaturalKey(parts(&fold(name)), Vec::new(), String::new())
+}
+
 fn parts(s: &str) -> Vec<Part> {
     let mut parts = Vec::new();
     let mut rest = s;
@@ -309,6 +315,13 @@ mod tests {
                 "Zebra"
             ]
         );
+    }
+
+    #[test]
+    fn a_folded_key_ties_case_accent_and_leading_zero_twins_and_keeps_the_order() {
+        assert_eq!(folded_key("Abbey Road"), folded_key("abbéy road"));
+        assert_eq!(folded_key("Band 2"), folded_key("band 02"));
+        assert!(folded_key("Band 9") < folded_key("band 10"));
     }
 
     #[test]
