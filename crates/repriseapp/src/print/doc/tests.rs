@@ -261,6 +261,7 @@ fn a_large_picture_is_drawn_at_300_dpi_of_its_place_and_a_small_one_at_its_own_s
             picture: Arc::new(Canvas::new(4000, 1000)),
             turns: 1,
             dpi: 96,
+            jpeg: None,
         },
         s,
         "notes.txt",
@@ -297,6 +298,7 @@ fn laying_out_a_large_picture_shrinks_it_and_lets_the_full_one_go() {
             picture: full.clone(),
             turns: 0,
             dpi: 96,
+            jpeg: None,
         },
         a4(25 * MM),
         "notes.txt",
@@ -316,6 +318,7 @@ fn laying_out_a_large_picture_shrinks_it_and_lets_the_full_one_go() {
             picture: small.clone(),
             turns: 1,
             dpi: 96,
+            jpeg: None,
         },
         a4(25 * MM),
         "notes.txt",
@@ -342,6 +345,7 @@ fn an_icon_prints_at_its_own_size_unless_page_setup_fits_it() {
                 picture: icon.clone(),
                 turns: 0,
                 dpi: 96,
+                jpeg: None,
             },
             s,
             "icon.png",
@@ -730,4 +734,81 @@ fn a_text_page_the_pdf_refuses_is_handed_over_again_drawn() {
     assert_eq!(LIVE.with(Cell::get), (0, 1), "one raw page at most");
     let (image, _) = picture(&taken[0]);
     assert_eq!((image.width, image.height), (1890, 2917));
+}
+
+/// A `w` x `h` colour JPEG file.
+fn jpeg_file(w: u32, h: u32) -> Vec<u8> {
+    use image::ImageEncoder as _;
+    let mut bytes = Vec::new();
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut bytes, 90)
+        .write_image(
+            &vec![90; (w * h * 3) as usize],
+            w,
+            h,
+            image::ExtendedColorType::Rgb8,
+        )
+        .unwrap();
+    bytes
+}
+
+fn rendered(laid: &Laid) -> Vec<pdf::Page> {
+    let mut pages = Vec::new();
+    laid.render(
+        Range::All,
+        &Copies::new(),
+        || true,
+        |p| {
+            pages.push(p);
+            true
+        },
+    );
+    pages
+}
+
+#[test]
+fn a_picture_prints_as_its_jpeg_where_the_shrunk_picture_would_go() {
+    let full = Arc::new(Canvas::new(4000, 1000));
+    let doc = |jpeg| Doc::Picture {
+        picture: full.clone(),
+        turns: 1,
+        dpi: 96,
+        jpeg,
+    };
+    let drawn = rendered(&Laid::new(doc(None), a4(25 * MM), "a.jpg"));
+    let laid = Laid::new(
+        doc(pdf::Jpeg::of(&jpeg_file(4000, 1000))),
+        a4(25 * MM),
+        "a.jpg",
+    );
+    let Doc::Picture { picture: kept, .. } = &laid.doc else {
+        panic!("a picture");
+    };
+    assert!(
+        kept.width < 4000,
+        "Print Preview still draws the shrunk copy"
+    );
+    let pages = rendered(&laid);
+    assert_eq!(pages.len(), 1);
+    match &pages[0].content {
+        pdf::Content::Jpeg { at, turns, .. } => {
+            assert_eq!(*turns, 1);
+            assert_eq!(*at, picture(&drawn[0]).1);
+        }
+        _ => panic!("a JPEG page"),
+    }
+}
+
+#[test]
+fn a_jpeg_of_another_size_than_the_picture_is_not_printed() {
+    let laid = Laid::new(
+        Doc::Picture {
+            picture: Arc::new(Canvas::new(40, 10)),
+            turns: 0,
+            dpi: 96,
+            jpeg: pdf::Jpeg::of(&jpeg_file(10, 40)),
+        },
+        a4(25 * MM),
+        "a.jpg",
+    );
+    picture(&rendered(&laid)[0]);
 }

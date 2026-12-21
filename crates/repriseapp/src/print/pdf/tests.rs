@@ -5,6 +5,7 @@ use reprisekit::text::EmbedFace;
 use reprisekit::theme::Color;
 use std::io::Read;
 use std::rc::Rc;
+use std::sync::Arc;
 
 fn page(c: &Canvas) -> Page {
     Page {
@@ -609,5 +610,69 @@ fn a_turned_form_puts_its_top_left_where_the_turn_takes_it() {
         let m = placed((100.0, 200.0), at, turns);
         assert_eq!(maps(m, top_left), tl, "turns {turns}: top left");
         assert_eq!(maps(m, bottom_right), br, "turns {turns}: bottom right");
+    }
+}
+
+#[test]
+fn a_jpeg_page_holds_the_file_as_it_is() {
+    let file: Arc<[u8]> = (*b"\xFF\xD8not decoded here\xFF\xD9").into();
+    let jpeg = Jpeg {
+        data: file.clone(),
+        width: 6,
+        height: 2,
+        gray: false,
+        mirror: false,
+        turns: 0,
+    };
+    let pdf = write(&[Page {
+        size: (595.28, 841.89),
+        content: Content::Jpeg {
+            jpeg,
+            at: [56.69, 70.87, 481.89, 160.63],
+            turns: 0,
+        },
+    }]);
+    let text = String::from_utf8_lossy(&pdf);
+    assert!(text.contains(
+        "/Width 6 /Height 2 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode \
+         /Length 20 >>\nstream\n\u{FFFD}\u{FFFD}not decoded here"
+    ));
+    assert!(find(&pdf, &file).is_some());
+    assert!(text.contains("q 481.89 0 0 160.63 56.69 610.39 cm /Im0 Do Q"));
+}
+
+/// Where each stored pixel of a 3 x 2 picture lands on the page through [`faced`], against
+/// where the picture decoder's Exif facing and then the view's turns put it.
+#[test]
+fn a_faced_jpeg_draws_each_pixel_where_the_decoder_shows_it() {
+    let (w, h) = (3u32, 2u32);
+    let stored = image::GrayImage::from_fn(w, h, |x, y| image::Luma([(y * w + x) as u8]));
+    for exif in 1..=8u8 {
+        let (mirror, turns) = jpeg::facing(exif);
+        for view in 0..4u8 {
+            let mut shown = image::DynamicImage::ImageLuma8(stored.clone());
+            shown.apply_orientation(image::metadata::Orientation::from_exif(exif).unwrap());
+            for _ in 0..view {
+                shown = shown.rotate90();
+            }
+            let shown = shown.to_luma8();
+            let (sw, sh) = shown.dimensions();
+            let at = [10.0, 20.0, f64::from(sw) * 4.0, f64::from(sh) * 4.0];
+            let [a, b, c, d, e, f] = faced(mirror, at, turns + view);
+            for (ux, uy, p) in shown.enumerate_pixels() {
+                let (sx, sy) = (u32::from(p.0[0]) % w, u32::from(p.0[0]) / w);
+                let u = (f64::from(sx) + 0.5) / f64::from(w);
+                let v = 1.0 - (f64::from(sy) + 0.5) / f64::from(h);
+                let got = (u * a + v * c + e, u * b + v * d + f);
+                let want = (
+                    at[0] + (f64::from(ux) + 0.5) * 4.0,
+                    at[1] + at[3] - (f64::from(uy) + 0.5) * 4.0,
+                );
+                assert!(
+                    (got.0 - want.0).abs() < 1e-9 && (got.1 - want.1).abs() < 1e-9,
+                    "Orientation {exif}, {view} turns: stored ({sx}, {sy}) at {got:?}, want {want:?}"
+                );
+            }
+        }
     }
 }

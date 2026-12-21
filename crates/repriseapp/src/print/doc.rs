@@ -68,11 +68,13 @@ pub enum Doc {
         lines: Vec<String>,
     },
     /// A picture turned `turns` quarter turns clockwise, made at `dpi` dots per inch. A program
-    /// hands over its own pixels at full size; laying it out shrinks it.
+    /// hands over its own pixels at full size; laying it out shrinks it. A job holds `jpeg`, the
+    /// file `picture` was decoded from, as it is instead, when it is the same size.
     Picture {
         picture: Arc<Canvas>,
         turns: u8,
         dpi: u32,
+        jpeg: Option<pdf::Jpeg>,
     },
     /// A document's pages, page `i` `sizes[i]` points, each on a sheet of its own placed as Page
     /// Setup's scaling says. `copy` copies the pages a job prints into it as they are, so their
@@ -123,14 +125,17 @@ impl Laid {
                 picture,
                 turns,
                 dpi,
+                jpeg,
             } => {
                 picture_at = picture_place(&setup, (picture.width, picture.height), turns, dpi);
+                let jpeg = jpeg.filter(|j| j.size() == (picture.width, picture.height));
                 let picture = shrunk(picture, turns, picture_at);
                 (
                     Doc::Picture {
                         picture,
                         turns,
                         dpi,
+                        jpeg,
                     },
                     vec![Vec::new()],
                 )
@@ -184,10 +189,11 @@ impl Laid {
     }
 
     /// The pages `range` covers, each handed to `out`: a text page as its glyphs, a page in
-    /// `copies` as its form, else drawn and deflated one after the other. A text page with a
-    /// glyph drawn from a bitmap (a colour emoji), or a page `out` refuses (returns `false` for)
-    /// as its fonts do not embed, is handed over again drawn. No further page is drawn once `go`
-    /// is false. Returns the pages (from 0) handed over blank, as [`Laid::draw`] does.
+    /// `copies` as its form, a picture with its JPEG as that, else drawn and deflated one after
+    /// the other. A text page with a glyph drawn from a bitmap (a colour emoji), or a page `out`
+    /// refuses (returns `false` for) as its fonts do not embed, is handed over again drawn. No
+    /// further page is drawn once `go` is false. Returns the pages (from 0) handed over blank, as
+    /// [`Laid::draw`] does.
     pub fn render(
         &self,
         range: Range,
@@ -214,6 +220,23 @@ impl Laid {
                 }
             }
             return blank;
+        }
+        if let Doc::Picture {
+            jpeg: Some(jpeg),
+            turns,
+            ..
+        } = &self.doc
+        {
+            let at = self.picture_at;
+            out(pdf::Page {
+                size: paper(&self.setup),
+                content: pdf::Content::Jpeg {
+                    jpeg: jpeg.clone(),
+                    at: [at.x, at.y, at.width, at.height].map(points),
+                    turns: *turns,
+                },
+            });
+            return Vec::new();
         }
         let Doc::Text { font, lines } = &self.doc else {
             return self.draw_while(range, &go, |_, c, at| {
