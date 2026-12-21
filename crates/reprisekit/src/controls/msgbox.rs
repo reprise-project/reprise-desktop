@@ -5,7 +5,7 @@
 //! One control serves both the one-button information box and the
 //! three-button "save the changes?" prompt: the button list is a `Vec`.
 
-use crate::classic::widgets::{BUTTON_GAP, BUTTON_H, BUTTON_W, LINE_H, SHIELD_LEAD};
+use crate::classic::widgets::{BUTTON_GAP, BUTTON_H, BUTTON_PAD, BUTTON_W, LINE_H, SHIELD_LEAD};
 use crate::controls::form::{BAND_ABOVE, Form, Item};
 use crate::raster::{Canvas, Rect};
 use crate::text::TextRenderer;
@@ -131,9 +131,6 @@ fn icon_rect(u: TextUnits, px: u32) -> Rect {
     let y = u.design(ICON_XY.1 + centre(u) - centre(TextUnits::ONE));
     Rect::new(ICON_XY.0, y, ICON, ICON)
 }
-
-/// Room beside a button's label on either side.
-const BUTTON_PAD: i32 = 8;
 
 /// Each button's width at 100%: `BUTTON_W`, or wider for a label, and its shield, that need it.
 fn button_ws(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits) -> Vec<i32> {

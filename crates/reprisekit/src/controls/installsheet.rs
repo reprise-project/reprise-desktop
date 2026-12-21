@@ -2,7 +2,7 @@
 //! uninstalls it, then its progress and how it ended.
 
 use crate::access::{ROOT, Tree, accesskit::NodeId};
-use crate::classic::widgets::{BUTTON_GAP, BUTTON_H, BUTTON_W, LINE_H};
+use crate::classic::widgets::{BUTTON_GAP, BUTTON_H, BUTTON_PAD, BUTTON_W, LINE_H, SHIELD_LEAD};
 use crate::controls::form::{self, Event, Form, Item};
 use crate::look::Paint;
 use crate::raster::{Canvas, Rect};
@@ -91,6 +91,8 @@ pub struct Sheet {
     pub stage: Stage,
     /// For [`Verb::Install`] of a package file: what is installed of it.
     pub installed: Installed,
+    /// Going ahead asks for an administrator: the act button wears the shield.
+    pub shield: bool,
 }
 
 impl Sheet {
@@ -288,18 +290,29 @@ pub fn form(s: &Sheet, text: &TextRenderer, px: u32, u: TextUnits) -> Form {
         items.push(Item::button(CLOSE, right, &tr!("close"), true, true));
         CLOSE
     } else {
-        let left = Rect::new(right.x - BUTTON_GAP - BUTTON_W, by, BUTTON_W, BUTTON_H);
         let act = match (s.verb, &s.installed) {
             (Verb::Install, Installed::Same(_)) => tr!("installsheet-reinstall"),
             (Verb::Install, _) => tr!("installsheet-install"),
             (Verb::Uninstall, _) => tr!("installsheet-uninstall"),
         };
+        let act_w = match s.shield {
+            true => {
+                let ink = u.design(text.measure(&act.replace('&', ""), false, px));
+                BUTTON_W.max(ink + 2 * BUTTON_PAD + SHIELD_LEAD)
+            }
+            false => BUTTON_W,
+        };
+        let left = Rect::new(right.x - BUTTON_GAP - act_w, by, act_w, BUTTON_H);
         let ready = s.stage == Stage::Asking { ready: true };
         let cancellable = match &s.stage {
             Stage::Running { cancellable, .. } => *cancellable,
             _ => true,
         };
-        items.push(Item::button(ACT, left, &act, ready, false));
+        let button = Item::button(ACT, left, &act, ready, false);
+        items.push(match s.shield {
+            true => button.shielded(),
+            false => button,
+        });
         items.push(Item::button(
             CANCEL,
             right,

@@ -15,6 +15,9 @@ use accesskit::{NodeId, Role};
 pub const BUTTON_W: i32 = 75;
 pub const BUTTON_H: i32 = 23;
 pub const BUTTON_GAP: i32 = 6;
+/// Room beside a dialog button's label, and its shield, on either side when the label widens it past
+/// `BUTTON_W`.
+pub const BUTTON_PAD: i32 = 8;
 pub const CLOSE_W: i32 = 16;
 pub const CLOSE_H: i32 = 14;
 pub const DROP_W: i32 = 16;

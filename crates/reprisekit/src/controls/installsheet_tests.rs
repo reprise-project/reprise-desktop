@@ -29,6 +29,7 @@ fn sheet(stage: Stage) -> Sheet {
         note: "Uninstalling it also removes foot-terminfo.".into(),
         stage,
         installed: Installed::No,
+        shield: false,
     }
 }
 
@@ -311,6 +312,66 @@ fn the_sheet_pins_its_pixels_in_every_stage_and_look() {
         }
     }
     crate::pins::check("installsheet", &got);
+}
+
+#[test]
+fn a_shielded_act_button_widens_for_its_shield_and_reads_it_out() {
+    let (text, px) = rend();
+    let u = TextUnits::ONE;
+    for (s, label) in [
+        (reinstalling(), "Reinstall"),
+        (sheet(Stage::Asking { ready: true }), "Uninstall"),
+    ] {
+        let s = Sheet { shield: true, ..s };
+        let f = form(&s, &text, px, u);
+        let (act, cancel) = (f.item(ACT).expect("act"), f.item(CANCEL).expect("Cancel"));
+        assert!(act.shield, "{label} wears the shield");
+        assert!(!cancel.shield);
+        let need = text.measure(label, false, px) + 2 * BUTTON_PAD + SHIELD_LEAD;
+        assert!(
+            act.rect.width >= need,
+            "{label}: {} holds {need}",
+            act.rect.width
+        );
+        assert_eq!(act.rect.right() + BUTTON_GAP, cancel.rect.x);
+        let mut tree = Tree::window("", client(&s));
+        access(&f, &mut tree, &text, px);
+        let described: Vec<_> = (tree.nodes())
+            .filter(|(_, n)| n.role() == Role::Button && n.description().is_some())
+            .map(|(_, n)| n.description().map(str::to_string))
+            .collect();
+        assert_eq!(
+            described,
+            [Some("Needs an administrator's password".to_string())]
+        );
+    }
+}
+
+#[test]
+fn a_shielded_sheet_pins_its_pixels_in_every_look() {
+    crate::pins::fonts();
+    let mut got = Vec::new();
+    for (look, base) in interfaces::every_look() {
+        for (name, s) in [
+            ("reinstall", reinstalling()),
+            ("uninstall", sheet(Stage::Asking { ready: true })),
+            ("reading", sheet(Stage::Reading)),
+        ] {
+            let s = Sheet { shield: true, ..s };
+            let one = TextRenderer::load(&base.fonts);
+            let f = form(&s, &one, base.fonts.size_px, TextUnits::ONE);
+            for scale in [1, 2] {
+                let theme = base.scaled(scale);
+                let text = TextRenderer::load(&theme.fonts);
+                let px = theme.fonts.size_px;
+                let (w, h) = client(&s);
+                let mut c = Canvas::new((w * scale) as u32, (h * scale) as u32);
+                draw(&mut c, &text, &theme.paint(), &f, px);
+                got.push((format!("{look} {name} {scale}"), fnv(&c)));
+            }
+        }
+    }
+    crate::pins::check("installsheet_shield", &got);
 }
 
 #[test]
