@@ -1,8 +1,10 @@
 //! The effect shaders compile on the first frame that draws with them, so a session holds
 //! programs only for the effects it has drawn with or its config draws with. A few seconds after
 //! the first frame is on screen, and after a config change, the effects the config draws with
-//! compile ahead of use, one at a time and only while no output has a frame asked for or in
-//! flight, so a switcher or saver opening later and a compositor-driven fade do not stall.
+//! compile ahead of use, one at a time, so a switcher or saver opening later and a
+//! compositor-driven fade do not stall. A compile waits until every output has been quiet for
+//! `QUIET` with no frame due within it; an output that never goes quiet (a water desktop, a
+//! video, a stream) gets one only between frames once the warm-up has waited `PATIENCE`.
 
 use std::cell::RefCell;
 use std::time::{Duration, Instant};
@@ -18,6 +20,12 @@ use crate::config::Config;
 const WARM_AFTER: Duration = Duration::from_secs(3);
 /// How long a warm-up step waits while an output draws, and between two steps.
 const NEXT_TRY: Duration = Duration::from_millis(250);
+/// How long every output must have shown no frame, and have none due, before a compile: a video
+/// or a timed animation leaves shorter gaps between its frames.
+const QUIET: Duration = Duration::from_millis(500);
+/// How long one compile waits for `QUIET` before it takes any gap with no frame asked or in
+/// flight.
+const PATIENCE: Duration = Duration::from_secs(5);
 
 /// An effect's shaders, made on the renderer's context the first time something asks for them. A
 /// failed compile or link is kept, so it is tried and logged once; a context that does not
@@ -155,21 +163,29 @@ fn schedule(state: &mut State) {
         return;
     }
     let mut left = wanted;
+    let mut since = None;
     let timer = Timer::from_duration(WARM_AFTER);
-    let inserted = state
-        .handle
-        .insert_source(timer, move |_, _, state| step(state, generation, &mut left));
+    let inserted = state.handle.insert_source(timer, move |_, _, state| {
+        step(state, generation, &mut left, &mut since)
+    });
     if let Err(e) = inserted {
         log::warn!("shaders: no warm-up: {}", e.error);
     }
 }
 
-/// Compile the next of `left` unless a later warm-up replaced this one or an output is drawing.
-fn step(state: &mut State, generation: u64, left: &mut Vec<Effect>) -> TimeoutAction {
+/// Compile the next of `left` unless a later warm-up replaced this one or an output is drawing;
+/// `since` is when the next compile began waiting.
+fn step(
+    state: &mut State,
+    generation: u64,
+    left: &mut Vec<Effect>,
+    since: &mut Option<Instant>,
+) -> TimeoutAction {
     let State {
         backend,
         glass,
         water,
+        virtual_outputs,
         ..
     } = state;
     let Some(b) = backend.as_mut() else {
@@ -178,15 +194,42 @@ fn step(state: &mut State, generation: u64, left: &mut Vec<Effect>) -> TimeoutAc
     if b.warm.as_ref().map(|w| w.generation) != Some(generation) || left.is_empty() {
         return TimeoutAction::Drop;
     }
-    if b.drawing() {
+    let now = Instant::now();
+    let quiet = quiet_for(now.saturating_duration_since(*since.get_or_insert(now)));
+    if b.drawing(now, quiet) || crate::virtualout::drawing(virtual_outputs, now, quiet) {
         return TimeoutAction::ToDuration(NEXT_TRY);
     }
+    *since = None;
     make(glass, water, &mut b.renderer, left.remove(0));
     if left.is_empty() {
         TimeoutAction::Drop
     } else {
         TimeoutAction::ToDuration(NEXT_TRY)
     }
+}
+
+/// The quiet a compile that has waited `waited` asks of every output: none after `PATIENCE`.
+fn quiet_for(waited: Duration) -> Duration {
+    if waited < PATIENCE {
+        QUIET
+    } else {
+        Duration::ZERO
+    }
+}
+
+/// Whether an output counts as drawing for a compile that asks `quiet` of it: a frame `asked`
+/// for or in flight, one due at `next` within `quiet` of `now`, or one shown at `last` within
+/// `quiet` before it.
+pub fn busy(
+    asked: bool,
+    next: Option<Instant>,
+    last: Option<Instant>,
+    now: Instant,
+    quiet: Duration,
+) -> bool {
+    asked
+        || next.is_some_and(|t| t.saturating_duration_since(now) < quiet)
+        || last.is_some_and(|t| now.saturating_duration_since(t) < quiet)
 }
 
 /// Compile `effect`'s shaders on `renderer` unless they were already made or tried.
@@ -298,6 +341,38 @@ mod tests {
             [Effect::Ripples, Effect::Fluid, Effect::Strokes],
             "a fluid desktop's lock cover ripples"
         );
+    }
+
+    #[test]
+    fn an_output_is_busy_until_quiet_and_a_far_frame_timer_or_a_patient_compile_ignores_it() {
+        let now = Instant::now();
+        let ms = Duration::from_millis;
+        let quiet = quiet_for(ms(0));
+        assert_eq!(quiet, QUIET);
+        assert!(busy(true, None, None, now, quiet), "a frame asked for");
+        assert!(
+            busy(false, Some(now + ms(100)), None, now, quiet),
+            "a step due soon"
+        );
+        assert!(
+            !busy(false, Some(now + ms(2000)), None, now, quiet),
+            "a timer firing in 2 s leaves a gap"
+        );
+        assert!(
+            busy(false, None, Some(now - ms(100)), now, quiet),
+            "just flipped"
+        );
+        assert!(
+            !busy(false, None, Some(now - QUIET), now, quiet),
+            "quiet for 500 ms"
+        );
+        let patient = quiet_for(PATIENCE);
+        assert_eq!(patient, Duration::ZERO);
+        assert!(
+            !busy(false, Some(now), Some(now), now, patient),
+            "after waiting 5 s only a frame asked or in flight holds a compile back"
+        );
+        assert!(busy(true, None, None, now, patient));
     }
 
     #[test]

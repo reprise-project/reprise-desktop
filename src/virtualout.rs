@@ -415,6 +415,16 @@ pub fn armed(state: &State, output: &Output) -> Option<(Instant, Option<Wants>)>
     s.timer.map(|(_, at)| (at, s.wants))
 }
 
+/// Whether a virtual output is `shaders::busy`: it waits to draw a frame, its clock ticks within
+/// `quiet` of `now`, or it ticked within `quiet` before it.
+pub fn drawing(v: &VirtualOutputs, now: Instant, quiet: Duration) -> bool {
+    (v.screens.iter()).any(|s| {
+        let asked = matches!(s.wants, Some(Wants::Pointer | Wants::Frame));
+        let next = s.timer.map(|(_, at)| at);
+        crate::shaders::busy(asked, next, s.last, now, quiet)
+    })
+}
+
 /// When `output`'s clock last ticked.
 #[cfg(test)]
 pub fn last_tick(state: &State, output: &Output) -> Option<Instant> {
@@ -495,6 +505,21 @@ mod tests {
         h.state.update_layout();
         h.dispatch();
         o
+    }
+
+    #[test]
+    fn a_virtual_output_draws_while_a_frame_waits_and_until_its_last_tick_is_quiet() {
+        let mut h = Harness::new();
+        let o = remote(&mut h, (64, 48), 1.0, (0, 0));
+        tick_now(&mut h.state, &o);
+        let quiet = Duration::from_millis(500);
+        let last = last_tick(&h.state, &o).expect("ticked");
+        let v = &h.state.virtual_outputs;
+        assert!(drawing(v, last, quiet), "it just ticked");
+        assert!(!drawing(v, last + quiet, quiet), "quiet for 500 ms");
+        ask(&mut h.state, &o, Ask::Scene);
+        let v = &h.state.virtual_outputs;
+        assert!(drawing(v, last + quiet, quiet), "a frame waits");
     }
 
     fn names(h: &Harness) -> Vec<String> {
