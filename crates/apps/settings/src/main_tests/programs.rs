@@ -546,6 +546,19 @@ fn open_program_starts_a_shown_entry_and_nothing_for_a_missing_one() {
 }
 
 #[test]
+fn restore_defaults_names_every_role_combo_by_its_label() {
+    for k in &defaultspage::KINDS {
+        let shown = reprisekit::text::split_mnemonic(&(k.label)()).0;
+        assert_eq!(
+            Page::DefaultPrograms.control_label(k.id),
+            Some(shown.trim_end_matches(':')),
+            "{}",
+            k.id
+        );
+    }
+}
+
+#[test]
 fn restore_defaults_lights_for_a_role_combo_set_apart_and_names_it() {
     let mut a = app("restore-kinds");
     a.open_page(Page::DefaultPrograms, None);
