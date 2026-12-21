@@ -398,7 +398,7 @@ pub fn hit(lay: &Layout, x: i32, y: i32) -> Hit {
             return Hit::Row(i);
         }
     }
-    if lay.night_box.contains(x, y) || lay.night_label.contains(x, y) {
+    if lay.night_box.join(&lay.night_label).contains(x, y) {
         Hit::Night
     } else if lay.settings.contains(x, y) {
         Hit::Settings
@@ -540,8 +540,7 @@ pub fn access(panel: &DisplayPanel, lay: &Layout, tree: &mut Tree, parent: NodeI
         }
     }
     let night = &panel.night;
-    let b = lay.night_box;
-    let r = Rect::new(b.x, b.y, lay.night_label.right() - b.x, b.height);
+    let r = lay.night_box.join(&lay.night_label);
     let toggled = if night.on {
         accesskit::Toggled::True
     } else {
@@ -644,7 +643,7 @@ mod tests {
     }
 
     #[test]
-    fn the_check_box_ticks_and_unticks_night_light_and_settings_opens() {
+    fn the_check_box_and_its_label_gap_tick_night_light_and_settings_opens() {
         let mut p = DisplayPanel::new(rows(&[Level::At(60)]), night(true, true));
         p.focus = Focus::Night;
         assert_eq!(p.key(Key::Space), Event::Night(false));
@@ -656,6 +655,9 @@ mod tests {
         let b = lay.night_box;
         assert_eq!(p.press(&lay, b.x + 3, b.y + 3), Event::Night(false));
         assert_eq!(p.focus, Focus::Night);
+        let gap = (b.right() + lay.night_label.x) / 2;
+        assert!(b.right() < lay.night_label.x);
+        assert_eq!(p.press(&lay, gap, b.y + 3), Event::Night(true), "the gap");
         let mut off = DisplayPanel::new(rows(&[Level::At(60)]), night(false, false));
         let lay = layout(&ControlMetrics::CLASSIC, &off, &text, 11);
         let b = lay.night_box;

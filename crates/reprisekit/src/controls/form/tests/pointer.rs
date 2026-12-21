@@ -240,6 +240,37 @@ fn a_check_box_and_a_radio_toggle_on_the_release_over_them_in_every_look() {
     }
 }
 
+#[test]
+fn the_gap_between_a_choice_mark_and_its_label_takes_the_click_in_every_look() {
+    use crate::interface::Interface;
+    for look in [Interface::Classic, Interface::Blue, Interface::Glass] {
+        let theme = crate::interfaces::theme_for(look);
+        let f = Form::new(vec![
+            Item::check("check", 10, 10, "&Check"),
+            Item::radio("radio", 10, 40, "&Radio", "g"),
+        ]);
+        drawn(&f, &theme);
+        let cm = f.controls();
+        for (id, mark_right, label_x) in [
+            ("check", cm.check, cm.check_label),
+            ("radio", cm.radio_x + cm.radio, cm.radio_label),
+        ] {
+            let r = f.rect(id).unwrap();
+            if look == Interface::Classic {
+                assert!(label_x > mark_right, "{id}: Classic leaves a gap");
+            }
+            let y = r.y + r.height / 2;
+            for x in r.x + mark_right - 1..=r.x + label_x {
+                assert_eq!(
+                    at(&f, x, y).map(|h| h.item),
+                    f.index_of(id),
+                    "{look:?} {id}: x {x} takes the click"
+                );
+            }
+        }
+    }
+}
+
 /// A spinner's button lights alone, hot then pressed while held.
 #[test]
 fn a_blue_spin_button_lights_hot_and_pressed() {

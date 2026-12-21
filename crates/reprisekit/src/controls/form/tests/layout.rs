@@ -532,16 +532,14 @@ fn a_check_boxs_label_starts_five_px_past_the_box() {
 
 /// A form hit-tests its radios at the sizes of the look it last drew
 /// in: after a Blue draw, the 13 px circle's first column, a pixel
-/// left of the item, and the label 15 px in both hit the radio; before
-/// any draw, Classic's 12 px circle at the item and 17 px offset leave
-/// both columns empty.
+/// left of the item, hits the radio; before any draw, Classic's 12 px
+/// circle at the item leaves that column empty.
 #[test]
 fn a_form_hits_its_radios_at_its_last_draws_sizes() {
     let theme = crate::interfaces::theme_for(crate::interface::Interface::Blue);
     let f = radio_form();
     let up = f.index_of("up");
     assert_eq!(f.hit(9, 12, &tr(), PX).map(|h| h.item), None);
-    assert_eq!(f.hit(25, 12, &tr(), PX).map(|h| h.item), None);
     let mut c = Canvas::new(120, 120);
     draw(&mut c, &tr(), &theme.paint(), &f, false, PX);
     assert_eq!(
@@ -549,16 +547,11 @@ fn a_form_hits_its_radios_at_its_last_draws_sizes() {
         up,
         "the circle's first column"
     );
-    assert_eq!(
-        f.hit(25, 12, &tr(), PX).map(|h| h.item),
-        up,
-        "the label 15 px in"
-    );
 }
 
 /// `access` and `hit` follow the look of the form's latest draw: a
-/// Blue draw sets the labels 15 px (radio) and 16 px (check box) in,
-/// and a later Classic draw puts them back at 17 px and 18 px.
+/// Blue draw ends the radio and the check box 2 px further left than
+/// Classic, and a later Classic draw puts their ends back.
 #[test]
 fn a_forms_access_and_hit_follow_its_latest_draw() {
     use crate::access::{ROOT, Tree};
@@ -594,14 +587,17 @@ fn a_forms_access_and_hit_follow_its_latest_draw() {
         (radio - 2.0, check - 2.0),
         "Blue labels end 2 px further left"
     );
-    assert_eq!(hit(25, 12), up, "the radio label 15 px in");
-    assert_eq!(hit(26, 42), case, "the check box label 16 px in");
+    let (r, k) = (radio as i32, check as i32);
+    assert_eq!(hit(r - 3, 12), up, "the Blue radio's last column");
+    assert_eq!(hit(r - 2, 12), None, "past the Blue radio");
+    assert_eq!(hit(k - 3, 42), case, "the Blue check box's last column");
+    assert_eq!(hit(k - 2, 42), None, "past the Blue check box");
     draw(&mut c, &text, &classic.paint(), &f, false, PX);
     assert_eq!(right_edges(), (radio, check), "Classic's edges again");
-    assert_eq!(hit(25, 12), None, "nothing 15 px in");
-    assert_eq!(hit(27, 12), up, "the radio label 17 px in");
-    assert_eq!(hit(27, 42), None, "nothing 17 px into the check box");
-    assert_eq!(hit(28, 42), case, "the check box label 18 px in");
+    assert_eq!(hit(r - 1, 12), up, "the Classic radio's last column");
+    assert_eq!(hit(r, 12), None, "past the Classic radio");
+    assert_eq!(hit(k - 1, 42), case, "the Classic check box's last column");
+    assert_eq!(hit(k, 42), None, "past the Classic check box");
 }
 
 /// A reader hears that a shielded button asks for an administrator; a plain one has no

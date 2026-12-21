@@ -642,7 +642,7 @@ impl OpenWith {
         if lay.browse.contains(x, y) {
             return Some(Hit::Browse);
         }
-        if self.shows_always() && (lay.check.contains(x, y) || lay.check_label.contains(x, y)) {
+        if self.shows_always() && lay.check.join(&lay.check_label).contains(x, y) {
             return Some(Hit::Always);
         }
         if lay.list.frame.contains(x, y) {
@@ -1583,13 +1583,16 @@ mod tests {
     }
 
     #[test]
-    fn a_blue_always_label_starts_16_px_in() {
+    fn a_blue_always_label_starts_16_px_in_and_the_gap_takes_clicks() {
         let o = OpenWith::new("a.txt", Vec::new(), Vec::new());
         let blue = crate::interfaces::theme_for(crate::interface::Interface::Blue);
         let l = o.layout(&text(), 11, (0, 0), &blue.look.controls_at_100());
         assert_eq!(l.check, Rect::new(27, 299, 13, 13));
         assert_eq!(l.check_label.x, 27 + 16);
         assert_eq!(o.hit(&l, 27 + 16, 305), Some(Hit::Always));
+        for x in l.check.right()..l.check_label.x {
+            assert_eq!(o.hit(&l, x, 305), Some(Hit::Always), "x {x}: the gap");
+        }
     }
 
     #[test]

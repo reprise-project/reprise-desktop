@@ -776,7 +776,7 @@ impl ChoiceText<'_> {
 }
 
 /// Check box `it`, item `i`, placed at `r`: its box and what its label lines cover
-/// ([`ChoiceText::width`]). A reader's node spans both; the pointer takes either.
+/// ([`ChoiceText::width`]). The pointer and a reader's node take [`choice_area`].
 pub(super) fn check_parts(
     it: &Item,
     i: usize,
@@ -805,6 +805,12 @@ pub(super) fn radio_parts(
         radio_box(r, cm, glyph_dy(it, r)),
         Rect::new(lr.x, lr.y, m.width(i, lr.x, label), lr.height),
     ]
+}
+
+/// The smallest rect holding a check box's or radio's [`check_parts`] or [`radio_parts`]: the
+/// mark, the label and the gap between them, nothing past the label's end.
+pub(super) fn choice_area([mark, label]: [Rect; 2]) -> Rect {
+    mark.join(&label)
 }
 
 /// The rects and fit kinds a check box's or radio's label is bounded by, as laid out.
