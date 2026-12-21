@@ -96,7 +96,8 @@ pub enum Press {
 
 pub struct Layout {
     pub toolbar: Rect,
-    pub buttons: Vec<Rect>,
+    /// The buttons that fit, Settings pinned to the right end unless some fold into a ».
+    pub fit: toolbar::Fit,
     pub strip: DocLayout,
     /// The cells, [`GRID_GAP`] under the band.
     pub grid: Rect,
@@ -208,16 +209,19 @@ pub fn layout(bar: &ToolBar, strip: &TabStrip, caption: bool, ctx: &Ctx) -> Layo
     let w = ctx.size.0;
     let px = ctx.theme.fonts.size_px;
     let toolbar = Rect::new(0, 0, w, tb);
-    let mut buttons = toolbar::layout(bar, &ctx.text, px, toolbar, &ctx.theme.controls());
-    let lead = buttons.first().map_or(0, |r| r.x);
-    if let Some(last) = buttons.last_mut() {
+    let buttons = toolbar::layout(bar, &ctx.text, px, toolbar, &ctx.theme.controls());
+    let mut fit = toolbar::Fit::new(bar, buttons, toolbar);
+    let lead = fit.rects.first().map_or(0, |r| r.x);
+    if fit.more.is_none()
+        && let Some(last) = fit.rects.last_mut()
+    {
         last.x = (toolbar.right() - lead - last.width).max(last.x);
     }
     let area = Rect::new(0, tb, w, st);
     let (grid, bar) = below(ctx, caption);
     Layout {
         toolbar,
-        buttons,
+        fit,
         strip: tabstrip::doc_layout(&ctx.text, px, strip, area, ctx.theme.text),
         grid,
         bar,
@@ -246,10 +250,13 @@ impl Terminal {
         match ink {
             Some(ink) => {
                 c.clear_rect(Rect::new(0, 0, lay.toolbar.width, lay.band));
-                let (r, rects) = (lay.toolbar, &lay.buttons);
+                let (r, rects) = (lay.toolbar, &lay.fit.rects);
                 toolbar::draw_over_glass(c, &ctx.text, &paint, bar, r, rects, ink, px);
                 look::glow_on_glass(c, &ctx.theme, r);
                 toolbar::draw_glass_separators(c, &paint, bar, rects);
+                if let Some(more) = lay.fit.more {
+                    toolbar::draw_more(c, &paint, bar, more, Some(ink));
+                }
             }
             None => {
                 // A style's toolbar leaves its background to the rebar behind it.
@@ -259,7 +266,7 @@ impl Terminal {
                     }],
                 };
                 rebar::draw(c, &paint, &band, lay.toolbar);
-                toolbar::draw(c, &ctx.text, &paint, bar, lay.toolbar, &lay.buttons, px);
+                toolbar::draw_fit(c, &ctx.text, &paint, bar, lay.toolbar, &lay.fit, None, px);
                 c.fill_rect(strip, paint.cs.button_face);
             }
         }
@@ -290,8 +297,14 @@ impl Terminal {
                     }
                     return Reply::none();
                 }
-                let hot = toolbar::hit(&self.w.chrome.bar, &lay.buttons, x, y);
-                let lit = std::mem::replace(&mut self.w.chrome.bar.hot, hot) != hot;
+                let on = lay.fit.hit(&self.w.chrome.bar, x, y);
+                let (hot, more) = (
+                    on.and_then(toolbar::Hit::item),
+                    on == Some(toolbar::Hit::More),
+                );
+                let bar = &mut self.w.chrome.bar;
+                let relit = std::mem::replace(&mut bar.more_hot, more) != more;
+                let lit = std::mem::replace(&mut bar.hot, hot) != hot || relit;
                 if self.w.tabs.strip.doc_hover(strip_hit(x, y)) || lit {
                     return self.chrome_changed();
                 }
@@ -304,6 +317,12 @@ impl Terminal {
                 {
                     self.open_menu((r.x, r.bottom()), ctx, false);
                     return Reply::redraw();
+                }
+                if let Some(more) = lay.fit.more.filter(|m| m.contains(x, y))
+                    && button == BTN_LEFT
+                {
+                    self.open_more(&lay.fit, more, ctx);
+                    return self.chrome_changed();
                 }
                 match (button, hit) {
                     (BTN_MIDDLE, DocHit::Tab(i) | DocHit::Close(i)) => self.ask_close(i, ctx),
@@ -326,7 +345,7 @@ impl Terminal {
                     }
                     Press::Add if strip_hit(x, y) == DocHit::Add => self.new_tab(&Choice::Shell),
                     Press::Button(i)
-                        if toolbar::hit(&self.w.chrome.bar, &lay.buttons, x, y) == Some(i) =>
+                        if toolbar::hit(&self.w.chrome.bar, &lay.fit.rects, x, y) == Some(i) =>
                     {
                         changed.and(self.button(i))
                     }
@@ -335,6 +354,7 @@ impl Terminal {
             }
             PointerInput::Leave if self.w.chrome.press.is_none() => {
                 self.w.chrome.bar.hot = None;
+                self.w.chrome.bar.more_hot = false;
                 self.w.tabs.strip.doc_hover(DocHit::Empty);
                 self.chrome_changed()
             }
@@ -343,7 +363,7 @@ impl Terminal {
     }
 
     fn left_press(&mut self, x: i32, y: i32, hit: DocHit, lay: &Layout) -> Reply {
-        if let Some(i) = toolbar::hit(&self.w.chrome.bar, &lay.buttons, x, y) {
+        if let Some(i) = toolbar::hit(&self.w.chrome.bar, &lay.fit.rects, x, y) {
             self.w.chrome.bar.pressed = Some(i);
             self.w.chrome.press = Some(Press::Button(i));
             return self.chrome_changed();
@@ -388,7 +408,7 @@ impl Terminal {
         if let Some((_, Part::Drop)) = self.new_button_at(&lay, x, y, ctx) {
             return Some(TipOn::Menu);
         }
-        if let Some(i) = toolbar::hit(&self.w.chrome.bar, &lay.buttons, x, y) {
+        if let Some(i) = toolbar::hit(&self.w.chrome.bar, &lay.fit.rects, x, y) {
             return Some(TipOn::Button(i));
         }
         match lay.strip.area.contains(x, y) {
@@ -421,9 +441,9 @@ impl Terminal {
     /// The new-tab split button's rect and half under `(x, y)`, when that is where it is.
     fn new_button_at(&self, lay: &Layout, x: i32, y: i32, ctx: &Ctx) -> Option<(Rect, Part)> {
         let bar = &self.w.chrome.bar;
-        let (i, part) = toolbar::hit_part(bar, &lay.buttons, x, y, &ctx.theme.controls())?;
+        let (i, part) = toolbar::hit_part(bar, &lay.fit.rects, x, y, &ctx.theme.controls())?;
         match bar.items.get(i) {
-            Some(Item::DropButton { id: NEW, .. }) => Some((lay.buttons[i], part)),
+            Some(Item::DropButton { id: NEW, .. }) => Some((lay.fit.rects[i], part)),
             _ => None,
         }
     }
@@ -482,7 +502,7 @@ impl Terminal {
         let drop = items
             .iter()
             .position(|i| matches!(i, Item::DropButton { id: NEW, .. }));
-        let under = drop.and_then(|i| lay.buttons.get(i)).copied();
+        let under = drop.and_then(|i| lay.fit.rects.get(i)).copied();
         let r = under.unwrap_or(lay.strip.menu);
         self.open_menu((r.x, r.bottom()), ctx, true);
         Reply::redraw()
@@ -500,6 +520,32 @@ impl Terminal {
             .zip(choices.into_iter().map(|c| c.map(Pick::Tab)))
             .collect();
         self.w.chrome.menu = Popup::open(rows, at.0, at.1, ctx, by_key);
+        self.w.full = true;
+    }
+
+    /// Open the » menu under `more`: a row for each button `fit` folded.
+    fn open_more(&mut self, fit: &toolbar::Fit, more: Rect, ctx: &Ctx) {
+        let bar = &self.w.chrome.bar;
+        let rows = (fit.folded(bar))
+            .filter_map(|i| {
+                let (Item::Button { id, enabled, .. } | Item::DropButton { id, enabled, .. }) =
+                    &bar.items[i]
+                else {
+                    return None;
+                };
+                let label = match *id {
+                    NEW => tr!("menu-new-tab"),
+                    COPY => tr!("menu-copy"),
+                    PASTE => tr!("menu-paste"),
+                    FIND => tr!("menu-find"),
+                    SETTINGS => tr!("menu-settings"),
+                    _ => return None,
+                };
+                Some((ctxmenu::item(&label, *enabled), Some(Pick::Act(id))))
+            })
+            .collect();
+        self.w.chrome.menu = Popup::open(rows, more.x, more.bottom(), ctx, false);
+        self.w.chrome.bar.more_held = self.w.chrome.menu.is_some();
         self.w.full = true;
     }
 
@@ -606,6 +652,8 @@ impl Terminal {
 
     fn close_menu(&mut self) -> Reply {
         self.w.chrome.menu = None;
+        self.w.chrome.bar.more_held = false;
+        self.w.chrome.dirty = true;
         self.w.full = true;
         Reply::redraw()
     }
