@@ -186,7 +186,7 @@ impl State {
         };
         let preedit = self.ime_field_preedit(crate::caret::Editor::Rename);
         let (shown, run, _) = desktop::rename_shown(edit, preedit.as_ref(), caret);
-        let mut lay = desktop::edit_layout_at(s, font, theme.text, text, &shown, grid);
+        let mut lay = desktop::edit_layout_at(s, 1, font, theme.text, text, &shown, grid);
         let r = lay.rect;
         let room = desks::rename_room(&desks, cell).map(|room| room.scaled(s));
         let kept = room.map_or(r, |room| r.kept_in(room));

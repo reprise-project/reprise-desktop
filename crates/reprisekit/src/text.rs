@@ -46,6 +46,10 @@ impl std::ops::DerefMut for Face {
 /// Fewest characters (grapheme clusters) of a cut label [`TextRenderer::ellipsize_showing`] keeps.
 pub const LEAST_SHOWN: usize = 2;
 
+/// Accented capitals, whose marks reach above a font's ascent; a field a name is typed into
+/// keeps room for them ([`TextRenderer::tall_ink_above`]).
+pub const TALL_CAPITALS: &str = "ÁÅŐ";
+
 /// Longest extension, its dot included, [`TextRenderer::ellipsize_name`] keeps whole.
 const NAME_EXT_MAX: usize = 8;
 
@@ -2057,8 +2061,39 @@ impl TextRenderer {
     /// font's descent (Tahoma's `|` at 14 and 22 px) keeps its ink.
     pub fn ink_box(&self, rect: Rect, text: &str, bold: bool, size_px: u32, scale: i32) -> Rect {
         let r = self.line_box(rect, bold, size_px);
-        let Some(baseline) = self.baseline(r, bold, size_px) else {
-            return r;
+        let s = scale.max(1);
+        let (above, below) = self.ink_past(r, text, bold, size_px, s);
+        let grow = (above.max(below) + s - 1) / s;
+        Rect::new(r.x, r.y - grow, r.width, r.height + 2 * grow)
+    }
+
+    /// The device rows [`TALL_CAPITALS`] and `text` drawn in `rect` on a canvas at `scale` ink
+    /// above `rect`'s top: what a field sized for any name its font draws holds above its line.
+    pub fn tall_ink_above(
+        &self,
+        rect: Rect,
+        text: &str,
+        bold: bool,
+        size_px: u32,
+        scale: i32,
+    ) -> i32 {
+        let font = self.ink_past(rect, TALL_CAPITALS, bold, size_px, scale).0;
+        let own = self.lang_of(text);
+        font.max(own.ink_past(rect, text, bold, size_px, scale).0)
+    }
+
+    /// The device rows `text` drawn in `rect` (on its [`TextRenderer::baseline`]) on a canvas at
+    /// `scale` inks above `rect`'s top and below its bottom, each 0 when it stays inside.
+    pub fn ink_past(
+        &self,
+        rect: Rect,
+        text: &str,
+        bold: bool,
+        size_px: u32,
+        scale: i32,
+    ) -> (i32, i32) {
+        let Some(baseline) = self.baseline(rect, bold, size_px) else {
+            return (0, 0);
         };
         let s = scale.max(1);
         let (mut above, mut below) = (0, 0);
@@ -2068,12 +2103,11 @@ impl TextRenderer {
                     .map(|(t, b)| (baseline * s - g.top + t, baseline * s - g.top + b))
             });
             if let Some(Some((top, bottom))) = rows {
-                above = above.max(r.y * s - top);
-                below = below.max(bottom - r.bottom() * s);
+                above = above.max(rect.y * s - top);
+                below = below.max(bottom - rect.bottom() * s);
             }
         }
-        let grow = (above.max(below).max(0) + s - 1) / s;
-        Rect::new(r.x, r.y - grow, r.width, r.height + 2 * grow)
+        (above, below)
     }
 
     pub fn line(&self, rect: Rect, bold: bool, size_px: u32) -> Option<(i32, i32)> {

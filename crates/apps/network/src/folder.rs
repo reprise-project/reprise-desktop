@@ -594,7 +594,7 @@ impl Folder {
         let (pane_r, list_r) = self.layout(ctx);
         if let Some((i, _)) = &self.list.view.edit {
             let lay = self.list.layout(list_r, ctx);
-            let r = (self.list.view).edit_rect(&lay, *i, &ctx.text, ctx.theme.fonts.size_px);
+            let r = (self.list.view).edit_box(&lay, *i, &ctx.text, ctx.theme.fonts.size_px);
             if r.contains(x, y) {
                 return match button {
                     BTN_MIDDLE => redraw(self.list.rename_middle_press(x, y, list_r, ctx)),
