@@ -10,7 +10,7 @@ use crate::space::Spaces;
 use reprisefs::listing::Item;
 use reprisefs::locale;
 use reprisekit::controls::shellview::Field;
-use reprisekit::names::{NaturalKey, fold_char, folded_key, whole_letters};
+use reprisekit::names::{NaturalKey, fold_char, folded_key, natural_key, whole_letters};
 use reprisekit::tr;
 use std::path::PathBuf;
 use std::time::Duration;
@@ -219,9 +219,11 @@ fn band(bytes: u64) -> Band {
         .map_or(Band::Huge, |(_, b)| *b)
 }
 
-/// The header a group with `heading` shows, `first` being its first item, a song group's tag as
-/// `media` read it on `first` in a view sorted by `field`.
-fn title(heading: &Heading, first: &Item, field: Field, media: &MediaProbes) -> String {
+/// The header a group with `heading` shows, `members` being its items in order. A song group's
+/// tag is the spelling of its members' that comes first in name order, so the sort's direction
+/// leaves it alone.
+fn title(heading: &Heading, members: &[&Item], field: Field, media: &MediaProbes) -> String {
+    let first = members[0];
     match heading {
         Heading::Letters(l) => tr!(
             "group-letters",
@@ -282,7 +284,10 @@ fn title(heading: &Heading, first: &Item, field: Field, media: &MediaProbes) -> 
         Heading::Song {
             by: SongGroup::Tag(_),
             ..
-        } => match song_tag(field, media.of(first)).filter(|t| !t.is_empty()) {
+        } => match (members.iter())
+            .filter_map(|it| song_tag(field, media.of(it)).filter(|t| !t.is_empty()))
+            .min_by_key(|t| natural_key(t))
+        {
             Some(tag) => tag.to_string(),
             None => tr!(
                 "group-song-none",
@@ -319,9 +324,15 @@ pub(crate) fn grouped(
         true => heads[a].cmp(&heads[b]),
         false => heads[b].cmp(&heads[a]),
     });
-    let groups = (lead..order.len())
+    let starts: Vec<usize> = (lead..order.len())
         .filter(|&k| k == lead || heads[order[k]] != heads[order[k - 1]])
-        .map(|k| (title(&heads[order[k]], &items[order[k]], field, media), k))
+        .collect();
+    let ends = starts.iter().skip(1).copied().chain([order.len()]);
+    let groups = (starts.iter().zip(ends))
+        .map(|(&k, end)| {
+            let members: Vec<&Item> = order[k..end].iter().map(|&i| &items[i]).collect();
+            (title(&heads[order[k]], &members, field, media), k)
+        })
         .collect();
     Some((order, groups))
 }
@@ -549,7 +560,7 @@ mod tests {
     }
 
     #[test]
-    fn an_artist_sort_heads_each_artist_whatever_its_case_and_the_unread_songs_last() {
+    fn an_artist_sort_heads_each_artist_in_one_spelling_either_way_and_the_unread_songs_last() {
         let (items, media) = songs(
             &["a.mp3", "b.mp3", "c.mp3", "d.mp3", "e.mp3"],
             &[
@@ -574,7 +585,7 @@ mod tests {
         let (_, groups) = by_artist(false);
         assert_eq!(
             titles(&groups),
-            ["Band 10", "band 02", "No artist", "Not read yet", "Folders"]
+            ["Band 10", "Band 2", "No artist", "Not read yet", "Folders"]
         );
     }
 
