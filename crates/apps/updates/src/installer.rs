@@ -75,6 +75,8 @@ pub struct Found {
     pub refused: bool,
     /// What is installed of the package a file holds.
     pub installed: Installed,
+    /// Going ahead asks for an administrator's password.
+    pub shield: bool,
 }
 
 /// What Install or Uninstall runs.
@@ -96,6 +98,18 @@ enum Plan {
     Pacman(PathBuf),
     /// Delete the portal-installed launcher with this desktop file.
     Launcher(PathBuf),
+}
+
+impl Plan {
+    /// Whether polkit asks a Standard account for an administrator to run it: everything on the
+    /// system's packages or its Flatpak installation, not the user's own files.
+    fn system(&self) -> bool {
+        match self {
+            Plan::Pacman(_) | Plan::Remove(_) | Plan::InstallFile { .. } => true,
+            Plan::Flatpak { at, .. } => *at == Installation::System,
+            Plan::Nothing | Plan::Launcher(_) => false,
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -837,6 +851,10 @@ fn work(target: Target, go: Receiver<()>, poster: Poster, stop: Arc<Mutex<Stoppe
             }
         },
     };
+    let found = Found {
+        shield: plan.system() && !reprisebus::polkit::is_admin(),
+        ..found
+    };
     poster.post(Msg::Found(found));
     while go.recv().is_ok() {
         let ended = run(&plan, verb, conn.as_ref(), &poster, &stop);
@@ -912,6 +930,7 @@ impl Installer {
             note: String::new(),
             stage: Stage::Reading,
             installed: Installed::No,
+            shield: false,
         };
         let asked = installsheet::client(&sheet);
         Installer {
@@ -986,6 +1005,7 @@ impl Installer {
                 }
                 self.sheet.note = f.note;
                 self.sheet.installed = f.installed;
+                self.sheet.shield = f.shield;
                 self.icon = f.icon;
                 self.icon_loaded = false;
                 self.set_stage(if f.refused {
@@ -1237,6 +1257,37 @@ mod tests {
         let grown = ctx.forms().text.size(client);
         assert_ne!(grown, client);
         assert_eq!(reply.size, Some(grown));
+    }
+
+    #[test]
+    fn only_plans_on_the_system_wear_the_shield() {
+        let flatpak = |at| Plan::Flatpak { at, args: vec![] };
+        let file = Plan::InstallFile {
+            file: "/d/x.deb".into(),
+            name: "x".into(),
+            replace: false,
+        };
+        let system = [
+            Plan::Pacman("/d/foot.pkg.tar.zst".into()),
+            Plan::Remove("foot;1;x86_64;arch".into()),
+            file,
+            flatpak(Installation::System),
+        ];
+        let user = [
+            flatpak(Installation::User),
+            Plan::Launcher("/a/maps.desktop".into()),
+            Plan::Nothing,
+        ];
+        assert!(system.iter().all(Plan::system));
+        assert!(!user.iter().any(Plan::system));
+
+        let mut app = Installer::new(Target::Install("/d/foot.pkg.tar.zst".into()));
+        app.worker_msg(Msg::Found(Found {
+            ready: true,
+            shield: true,
+            ..Found::default()
+        }));
+        assert!(app.sheet.shield);
     }
 
     #[test]

@@ -393,8 +393,12 @@ pub async fn keeps_password(conn: &zbus::Connection, action: &str) -> bool {
 const ADMIN_GROUPS: [&str; 3] = ["wheel", "sudo", "admin"];
 
 /// Whether the user is an administrator to polkit, which asks them for their own password where
-/// it asks anyone else for an administrator's.
+/// it asks anyone else for an administrator's. Root, whom polkit never asks, is one.
 pub fn is_admin() -> bool {
+    // SAFETY: geteuid has no failure case.
+    if unsafe { libc::geteuid() } == 0 {
+        return true;
+    }
     let mut gids = vec![0 as libc::gid_t; 256];
     // SAFETY: getgroups writes at most `gids.len()` entries into `gids`.
     let n = unsafe { libc::getgroups(gids.len() as libc::c_int, gids.as_mut_ptr()) };

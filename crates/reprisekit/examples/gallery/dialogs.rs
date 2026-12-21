@@ -125,7 +125,7 @@ pub fn render_end_session(with_blue: bool) -> Canvas {
 
 /// The location prompt for a program called Maps, focus on Deny.
 /// The install sheet asking, running and refusing an uninstall, then asking to reinstall the
-/// installed version of a package file, in each look.
+/// installed version of a package file, plain and wearing the administrator shield, in each look.
 pub fn render_install_sheet(with_blue: bool) -> Canvas {
     use installsheet::{Sheet, Stage, Verb};
     let mut icon = Canvas::new(32, 32);
@@ -143,6 +143,13 @@ pub fn render_install_sheet(with_blue: bool) -> Canvas {
         note: "Uninstalling it also removes 1 package that needs it: foot-terminfo.".into(),
         stage,
         installed: installsheet::Installed::No,
+        shield: false,
+    };
+    let reinstall = Sheet {
+        verb: Verb::Install,
+        note: String::new(),
+        installed: installsheet::Installed::Same("1.28.0-2".into()),
+        ..sheet(Stage::Asking { ready: true })
     };
     let stages = [
         sheet(Stage::Asking { ready: true }),
@@ -155,11 +162,10 @@ pub fn render_install_sheet(with_blue: bool) -> Canvas {
             note: "Uninstalling it would remove glibc (needed by the system).".into(),
             ..sheet(Stage::Refused)
         },
+        reinstall.clone(),
         Sheet {
-            verb: Verb::Install,
-            note: String::new(),
-            installed: installsheet::Installed::Same("1.28.0-2".into()),
-            ..sheet(Stage::Asking { ready: true })
+            shield: true,
+            ..reinstall
         },
     ];
     let mut themes = vec![cued(interfaces::classic())];
