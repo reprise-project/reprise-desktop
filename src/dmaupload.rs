@@ -29,8 +29,8 @@ use crate::{compositor::DeskScene, output::upload_scaled, raster::Canvas};
 
 /// Fills dma-bufs off the loop on a GBM device of its own, opened on the render node at first
 /// use. The first failure to map, export or import, or to make even a small buffer, stops
-/// further tries (a driver may refuse linear buffers); a size the driver refuses fails for that
-/// picture alone.
+/// further tries (a driver may refuse linear buffers); a picture that alone cannot be made (a
+/// size the driver refuses, padded rows that cannot be narrowed) fails for that picture alone.
 #[derive(Clone)]
 pub struct Uploads {
     node: PathBuf,
@@ -47,7 +47,7 @@ const PROBE: u32 = 64;
 /// Why a fill failed.
 #[derive(Debug)]
 enum Failed {
-    /// The driver makes linear buffers, but none of the picture's size.
+    /// The driver makes linear buffers, but not this picture's: a refused size or a failed narrow.
     Size(String),
     /// Anything else: no device, no linear buffer at all, the map, the stride or the export.
     Fill(String),
@@ -159,6 +159,7 @@ impl Uploads {
                 }
             }
             LinearFailed::Fill(e) => Failed::Fill(e),
+            LinearFailed::Narrow(e) => Failed::Size(e),
         })
     }
 }
@@ -358,10 +359,15 @@ mod tests {
                 Some([uploads.fill(&canvas)?, uploads.fill_bytes(&bytes, (w, h))?])
             });
             let Some(filled) = filled.join().unwrap() else {
+                assert!(gl.is_empty(), "padded rows fill where unpadded ones did");
                 // A virtual GPU may refuse linear buffers: they then show as copies.
                 eprintln!("skipped: no linear dma-buf");
                 return;
             };
+            for dmabuf in filled.iter().filter(|_| !gl.is_empty()) {
+                let stride = dmabuf.strides().next().unwrap();
+                assert!(stride >= 272 * 4, "rows padded to 272 px, not {stride} B");
+            }
             dmabufs.extend(filled);
         }
         for dmabuf in dmabufs {
