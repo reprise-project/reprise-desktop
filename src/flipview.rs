@@ -219,7 +219,7 @@ impl State {
         entries
     }
 
-    /// Open the 3D switcher on the output under the pointer, on its front
+    /// Open the 3D switcher on the keys' output ([`State::input_output`]), on its front
     /// entry; no-op with no window or dialog. It takes the keys and pointer
     /// now and shows after `OPEN_DELAY_MS` (`flip_reveal`); releasing `mods`
     /// commits, or before it shows, closes it unseen. A stack still flying
@@ -229,8 +229,7 @@ impl State {
         if entries.iter().all(|&e| e == Entry::Desktop) {
             return;
         }
-        let p = self.pointer_location();
-        let Some(output) = self.output_at(p.x, p.y) else {
+        let Some(output) = self.input_output() else {
             return;
         };
         if let Some(st) = self.switcher.leaving.take() {

@@ -1,7 +1,7 @@
 //! The clipboard history popup on the scene: one
 //! `reprisekit::controls::cliphistory` panel on the menu layer, at the
-//! text caret when the focused client reports one, else at the pointer
-//! ([`State::open_at_caret`]). While open it takes the keyboard from `keyroute`. A pick puts the entry
+//! text caret when the focused client reports one, else at the pointer or
+//! centred on the keys' screen ([`State::open_at_caret`]). While open it takes the keyboard from `keyroute`. A pick puts the entry
 //! back on the clipboard and sends the focused window its paste key:
 //! Ctrl+V, or Ctrl+Shift+V for an app id in `[clipboard] terminal_apps`.
 
@@ -90,14 +90,11 @@ impl State {
         }
     }
 
-    pub(crate) fn open_clipview(&mut self, anchor: Rect) {
+    pub(crate) fn open_clipview(&mut self, anchor: Option<Rect>) {
         if self.desktop_locked() || !self.config.clipboard.history {
             return;
         }
-        let out = self.output_at(
-            f64::from(anchor.x + anchor.width / 2),
-            f64::from(anchor.y + anchor.height / 2),
-        );
+        let out = self.picker_output(anchor);
         let target = self.target_at(out.as_ref());
         let rows = self
             .panels
@@ -116,7 +113,7 @@ impl State {
             .collect();
         let model = ClipHistory::new(rows);
         let size = panel_size(&model, &self.config.theme);
-        let origin = crate::textinput::popup_origin(anchor, size, self.usable_area(out.as_ref()));
+        let origin = self.picker_origin(anchor, size, out.as_ref());
         let tree = self.scene.tree_create(self.layers.menu);
         crate::glass::leave_out(&mut self.scene, tree);
         if let Some(o) = &out {
@@ -425,7 +422,7 @@ mod tests {
         let mut wide = Canvas::new(1600, 900);
         wide.fill_rect(wide.bounds(), reprisekit::theme::Color::rgb(9, 9, 9));
         history.get_mut(id.unwrap()).unwrap().thumb = Some(wide.clone());
-        h.state.open_clipview(Rect::new(500, 400, 1, 1));
+        h.state.open_clipview(Some(Rect::new(500, 400, 1, 1)));
         let v = h.state.panels.clipview.as_ref().expect("the panel is open");
         assert_eq!(v.model.list.spans, [1, cliphistory::IMAGE_SPAN]);
         let theme = reprisekit::theme::Theme::default();
@@ -505,7 +502,7 @@ mod tests {
     fn the_open_panel_draws_grey_while_its_output_is_magnified() {
         use crate::magnifier::ZoomStep;
         let (mut h, out) = crate::harness::Harness::subpixel_rgb();
-        h.state.open_clipview(Rect::new(500, 400, 1, 1));
+        h.state.open_clipview(Some(Rect::new(500, 400, 1, 1)));
         let drawn = |h: &crate::harness::Harness| {
             let v = h.state.panels.clipview.as_ref().expect("the panel is open");
             h.state.scene.buffer_canvas(v.buffer).expect("drawn")

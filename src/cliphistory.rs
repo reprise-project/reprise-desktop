@@ -835,7 +835,7 @@ mod tests {
         let id = history.push(kind, png, offers, Mark::Host).unwrap();
         history.get_mut(id).unwrap().thumb = Some(Canvas::new(32, 24));
         h.state
-            .open_clipview(reprisekit::raster::Rect::new(500, 400, 1, 1));
+            .open_clipview(Some(reprisekit::raster::Rect::new(500, 400, 1, 1)));
         let want = fit(400, 300, h.state.thumb_size());
         h.until("the picture is decoded at the size it draws", |s| {
             let e = s.panels.history.history.get(id).unwrap();

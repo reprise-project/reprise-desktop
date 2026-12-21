@@ -1,6 +1,6 @@
 //! The emoji picker on the scene: one `reprisekit::controls::emojipicker` panel on the menu layer,
-//! at the text caret when the focused client reports one, else at the pointer
-//! ([`State::open_at_caret`]). A pick is typed through a keymap with one key per code point, then
+//! at the text caret when the focused client reports one, else at the pointer or centred on the
+//! keys' screen ([`State::open_at_caret`]). A pick is typed through a keymap with one key per code point, then
 //! the seat's own keymap and modifiers come back; the clipboard is left alone.
 
 use reprisekit::controls::emojipicker::{self, EmojiPicker, Event, Hit, Key, RECENT};
@@ -135,22 +135,19 @@ impl State {
         }
     }
 
-    pub(crate) fn open_emoji(&mut self, anchor: Rect) {
+    pub(crate) fn open_emoji(&mut self, anchor: Option<Rect>) {
         if self.desktop_locked() {
             return;
         }
         self.panels.emoji.load();
-        let out = self.output_at(
-            f64::from(anchor.x + anchor.width / 2),
-            f64::from(anchor.y + anchor.height / 2),
-        );
+        let out = self.picker_output(anchor);
         let target = self.target_at(out.as_ref());
         let emoji = &self.panels.emoji;
         let recent = emoji.recent.iter().filter_map(|e| Entry::get(e)).collect();
         let model = EmojiPicker::new(recent, emoji.catalog.clone());
         let cm = self.config.theme.controls();
         let size = (emojipicker::width(&cm), emojipicker::layout(&cm).height);
-        let origin = crate::textinput::popup_origin(anchor, size, self.usable_area(out.as_ref()));
+        let origin = self.picker_origin(anchor, size, out.as_ref());
         let tree = self.scene.tree_create(self.layers.menu);
         crate::glass::leave_out(&mut self.scene, tree);
         if let Some(o) = &out {

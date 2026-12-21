@@ -1,5 +1,6 @@
 use std::time::{Duration, Instant};
 
+use smithay::output::Output;
 use smithay::reexports::calloop::RegistrationToken;
 use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
 
@@ -21,7 +22,7 @@ pub struct Panels {
     pub wheel: reprisekit::pointer::WheelCarry,
 }
 
-/// How long a picker's bind waits for the focused client's caret before opening at the pointer.
+/// How long a picker's bind waits for the focused client's caret before opening without it.
 const CARET_WAIT: Duration = Duration::from_millis(100);
 
 /// A panel that inserts text, so opens at the text caret.
@@ -43,16 +44,47 @@ impl Panels {
 }
 
 impl State {
-    pub fn panel_anchor(&self) -> Rect {
-        self.text_caret().unwrap_or_else(|| {
-            let p = self.pointer_location();
-            Rect::new(p.x as i32, p.y as i32, 1, 1)
-        })
+    /// Where a picker opens: at the caret, else at the pointer, unless a key opened it with the
+    /// pointer on another screen than the keys' ([`State::input_output`]). None then: the picker
+    /// centres on the keys' screen ([`State::picker_origin`]).
+    pub fn panel_anchor(&self) -> Option<Rect> {
+        if let Some(caret) = self.text_caret() {
+            return Some(caret);
+        }
+        let p = self.pointer_location();
+        let keys = self.input_output();
+        (keys.is_none() || self.output_at(p.x, p.y) == keys)
+            .then(|| Rect::new(p.x as i32, p.y as i32, 1, 1))
     }
 
-    /// Opens `picker` at the text caret when the focused client reports one, else at the pointer.
-    /// With no input method running, a client reports its caret only once its text input is
-    /// entered: enter it and open on the report, or at the pointer after [`CARET_WAIT`].
+    /// The output a picker at `anchor` ([`Self::panel_anchor`]) opens on.
+    pub(crate) fn picker_output(&self, anchor: Option<Rect>) -> Option<Output> {
+        match anchor {
+            Some(a) => self.output_at(f64::from(a.x + a.width / 2), f64::from(a.y + a.height / 2)),
+            None => self.input_output(),
+        }
+    }
+
+    /// The top-left of a `size` picker on `out`: against `anchor`, or centred in the work area.
+    pub(crate) fn picker_origin(
+        &self,
+        anchor: Option<Rect>,
+        size: (i32, i32),
+        out: Option<&Output>,
+    ) -> (i32, i32) {
+        let area = self.usable_area(out);
+        match anchor {
+            Some(a) => crate::textinput::popup_origin(a, size, area),
+            None => (
+                area.x + (area.width - size.0) / 2,
+                area.y + (area.height - size.1) / 2,
+            ),
+        }
+    }
+
+    /// Opens `picker` at [`Self::panel_anchor`]. With no input method running, a client reports
+    /// its caret only once its text input is entered: enter it and open on the report, or without
+    /// it after [`CARET_WAIT`].
     pub fn open_at_caret(&mut self, picker: Picker) {
         // A bind that closed a menu or the clock's popup gives the window its text input back.
         self.follow_client_keyboard();
@@ -64,7 +96,7 @@ impl State {
         }
     }
 
-    fn open_picker(&mut self, picker: Picker, anchor: Rect) {
+    fn open_picker(&mut self, picker: Picker, anchor: Option<Rect>) {
         match picker {
             Picker::Emoji => self.open_emoji(anchor),
             Picker::Clip => self.open_clipview(anchor),
@@ -112,7 +144,7 @@ impl State {
             return;
         };
         self.end_caret_wait(picker);
-        self.open_picker(picker, caret);
+        self.open_picker(picker, Some(caret));
     }
 
     /// Stops `picker`'s wait for the caret; true when it was waiting.
