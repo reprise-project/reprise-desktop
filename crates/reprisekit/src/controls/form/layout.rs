@@ -1,3 +1,4 @@
+use crate::art::shield;
 use crate::classic::widgets::{LINE_H, SHIELD_LEAD};
 use crate::controls::combo;
 use crate::controls::fit;
@@ -567,7 +568,7 @@ pub(super) fn icon_list_layout(
 /// only move; a separator and a rule keep their thickness, and an icon list, whose rows of fixed
 /// icons fill its height, keeps its height but for its grown scrollbar (a grid of fixed icons
 /// keeps its size). Indents keep their px, but one past a check box steps past the box grown
-/// with the text.
+/// with the text. A shielded link is at least as tall as its shield.
 pub(super) fn place(
     it: &Item,
     rect: Rect,
@@ -617,6 +618,13 @@ pub(super) fn place(
             height: rect.height,
             ..u.rect(rect)
         },
+        Control::Link { .. } if it.shield => {
+            let r = u.rect(rect);
+            Rect {
+                height: r.height.max(shield::H),
+                ..r
+            }
+        }
         _ => u.rect(rect),
     };
     let placed = it.placed(cm);

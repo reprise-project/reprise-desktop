@@ -592,6 +592,12 @@ fn a_shielded_task_link_draws_the_shield_before_its_text_in_every_look() {
                 let link = Item::task_at("add", 10, 10, 160, "Add an account");
                 let mut form = Form::new(vec![if shield { link.shielded() } else { link }]);
                 form.set_enabled("add", enabled);
+                let tall = if shield {
+                    crate::art::shield::H
+                } else {
+                    LINE_H
+                };
+                assert_eq!(form.rect("add").map(|r| r.height), Some(tall));
                 let mut c = Canvas::new((200 * s) as u32, (40 * s) as u32);
                 c.fill_rect(c.bounds(), theme.colors.button_face);
                 draw(&mut c, &text, &p, &form, false, theme.fonts.size_px);
@@ -615,6 +621,11 @@ fn a_shielded_task_link_draws_the_shield_before_its_text_in_every_look() {
                     .flat_map(|x| (0..shield.height).map(move |y| (x, y)))
                     .any(|(x, y)| shielded.get(x, y) != ground);
                 assert!(inked, "{name} {s} enabled={enabled}: the shield is drawn");
+                let (top, h) = (10 * s, crate::art::shield::H * s);
+                let past = (shield.x..shield.right())
+                    .flat_map(|x| [(x, top - 1), (x, top + h)])
+                    .any(|(x, y)| shielded.get(x, y) != ground);
+                assert!(!past, "{name} {s} enabled={enabled}: it stays in the link");
                 got.push((
                     format!("{name} {s} enabled={enabled}"),
                     crate::pins::fnv(&shielded),
