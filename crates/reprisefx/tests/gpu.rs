@@ -1443,6 +1443,32 @@ fn streaks_made_on_their_own_thread_land_as_those_made_in_the_frame() {
 }
 
 #[test]
+fn forgotten_streaks_are_made_again() {
+    let Some(mut r) = rig(640, 360) else { return };
+    let black = r.backdrop(|_, _| [0; 3]);
+    let fx = GlassFx::new(&mut r.renderer).expect("the glass shaders compile");
+    let (tx, woken) = std::sync::mpsc::channel();
+    fx.on_streaks(move || tx.send(()).unwrap());
+    let made = || {
+        woken
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .expect("woken once the streaks are made")
+    };
+    let bare = streaks_over_black(&mut r, &fx, &black);
+    made();
+    let lit = streaks_over_black(&mut r, &fx, &black);
+    assert_ne!(lit, bare);
+    fx.forget_streaks();
+    assert_eq!(
+        streaks_over_black(&mut r, &fx, &black),
+        bare,
+        "none are kept"
+    );
+    made();
+    assert_eq!(streaks_over_black(&mut r, &fx, &black), lit);
+}
+
+#[test]
 fn streaks_are_handed_to_the_fill_on_their_thread_and_uploaded_when_it_fills_none() {
     let Some(mut r) = rig(640, 360) else { return };
     let black = r.backdrop(|_, _| [0; 3]);

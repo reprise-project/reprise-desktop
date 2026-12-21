@@ -142,12 +142,18 @@ pub mod at {
     pub const RESULT_BASE: i32 = 15;
 }
 
+thread_local! {
+    static LOADED: RefCell<Option<(FontConfig, Rc<TextRenderer>)>> =
+        const { RefCell::new(None) };
+}
+
+/// Drops this thread's italic.
+pub(crate) fn forget_text() {
+    LOADED.take();
+}
+
 /// `font`'s italic, for the search field's cue; loaded once per thread and kept while `font` stays the same.
 pub fn italic(font: &FontConfig) -> Rc<TextRenderer> {
-    thread_local! {
-        static LOADED: RefCell<Option<(FontConfig, Rc<TextRenderer>)>> =
-            const { RefCell::new(None) };
-    }
     let font = FontConfig {
         italic: true,
         ..font.clone()

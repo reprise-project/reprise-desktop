@@ -22,9 +22,10 @@ mod taskprogress;
 mod trayarrow;
 pub mod trayart;
 
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex};
 
 use crate::metrics::{ControlMetrics, FileDlgMetrics, StartMenuMetrics};
+use crate::mutex::lock;
 use crate::raster::Insets;
 use crate::raster::Rect;
 use crate::style::{Part, PartImage, Shadow, SoftShadow, State, Style, TextSpec, TrackMarks};
@@ -226,12 +227,22 @@ pub fn style_in(v: Variant, dark: bool) -> Arc<Style> {
 /// Blue's style in tone `t` (a [`Variant`] is its light tone), built on first use and shared.
 /// At another scale it is built again ([`Style::at_scale`]).
 pub fn style_for(t: impl Into<Tone>) -> Arc<Style> {
-    static STYLES: [OnceLock<Arc<Style>>; Tone::ALL.len()] =
-        [const { OnceLock::new() }; Tone::ALL.len()];
     let t = t.into();
-    STYLES[t.index()]
-        .get_or_init(|| Arc::new(build(t, 1).with_rescale(move |n| build(t, n))))
+    lock(&STYLES[t.index()])
+        .get_or_insert_with(|| Arc::new(build(t, 1).with_rescale(move |n| build(t, n))))
         .clone()
+}
+
+static STYLES: [Mutex<Option<Arc<Style>>>; Tone::ALL.len()] =
+    [const { Mutex::new(None) }; Tone::ALL.len()];
+
+/// Drops the styles and the notification area's pictures kept for Blue; what still holds a style
+/// keeps it.
+pub(crate) fn forget() {
+    for style in &STYLES {
+        lock(style).take();
+    }
+    trayart::SET.forget();
 }
 
 /// The caption buttons and the ? box `side` design px square at `scale`.

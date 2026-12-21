@@ -319,13 +319,19 @@ pub fn caption_text(style: &Style) -> Rc<TextRenderer> {
     loaded(style.caption_text.font())
 }
 
+thread_local! {
+    static LOADED: RefCell<Option<(FontConfig, u64, Rc<TextRenderer>)>> =
+        const { RefCell::new(None) };
+}
+
+/// Drops this thread's caption renderer unless a host still holds it.
+pub(crate) fn forget_text() {
+    LOADED.with_borrow_mut(|slot| slot.take_if(|(_, _, t)| Rc::strong_count(t) == 1));
+}
+
 /// A renderer for `font`, loaded once per thread while the font stays the same and no font read
 /// under home lands ([`crate::text::fonts_landed`]).
 fn loaded(font: FontConfig) -> Rc<TextRenderer> {
-    thread_local! {
-        static LOADED: RefCell<Option<(FontConfig, u64, Rc<TextRenderer>)>> =
-            const { RefCell::new(None) };
-    }
     let landed = crate::text::fonts_landed();
     LOADED.with_borrow_mut(|slot| match slot {
         Some((f, at, t)) if *f == font && *at == landed => t.clone(),

@@ -475,7 +475,8 @@ impl GlassCtx {
     }
 
     /// Draw what changed in `output`'s backdrop, blur what that changed, and have the frame begun
-    /// for it draw its glass from the picture. With `wanted` false every backdrop is dropped.
+    /// for it draw its glass from the picture. With `wanted` false every backdrop and the streaks are
+    /// dropped.
     pub fn update_backdrop(
         &self,
         renderer: &mut GlesRenderer,
@@ -487,6 +488,9 @@ impl GlassCtx {
         if !wanted {
             self.backdrops.borrow_mut().clear();
             self.beneath.borrow_mut().clear();
+            if let Some(fx) = self.fx.made() {
+                fx.forget_streaks();
+            }
             return;
         }
         self.nodes

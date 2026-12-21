@@ -67,7 +67,7 @@ mod twice;
 mod workspace;
 
 use crate::mutex::lock;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex};
 
 use crate::metrics::{ControlMetrics, PlacesMetrics, RebarMetrics};
 use crate::raster::Rect;
@@ -369,10 +369,19 @@ pub fn small_bar_style(s: &Settings) -> Arc<crate::style::Style> {
 /// Styles built for a scaled output are kept with it ([`crate::style::Style::at_scale`]).
 const STYLES_KEPT: usize = 8;
 
+type Styles = Kept<(Settings, bool), Arc<crate::style::Style>>;
+
+static STYLES: Mutex<Styles> = Mutex::new(Kept::new(STYLES_KEPT));
+
+/// Drops the styles and the notification area's pictures kept for Glass; what still holds a style
+/// keeps it.
+pub(crate) fn forget() {
+    lock(&STYLES).entries.clear();
+    trayart::SET.forget();
+}
+
 fn cached(s: &Settings, small_bar: bool) -> Arc<crate::style::Style> {
-    type Styles = Kept<(Settings, bool), Arc<crate::style::Style>>;
-    static STYLES: OnceLock<Mutex<Styles>> = OnceLock::new();
-    let mut styles = lock(STYLES.get_or_init(|| Mutex::new(Kept::new(STYLES_KEPT))));
+    let mut styles = lock(&STYLES);
     let key = Settings {
         blur: Settings::default().blur,
         streaks: Settings::default().streaks,
@@ -534,7 +543,7 @@ struct Kept<K, V> {
 }
 
 impl<K: PartialEq, V: Clone> Kept<K, V> {
-    fn new(cap: usize) -> Self {
+    const fn new(cap: usize) -> Self {
         Kept {
             cap,
             entries: Vec::new(),

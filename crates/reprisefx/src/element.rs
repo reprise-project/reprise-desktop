@@ -168,6 +168,12 @@ impl GlassFx {
         }
     }
 
+    /// Drops the streak pictures, made and being made; glass that needs them makes them again.
+    pub fn forget_streaks(&self) {
+        self.0.streaks.borrow_mut().clear();
+        self.0.jobs.borrow_mut().clear();
+    }
+
     pub(crate) fn blur_program(&self) -> &GlesTexProgram {
         &self.0.programs.blur
     }
