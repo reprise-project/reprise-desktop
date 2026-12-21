@@ -23,6 +23,8 @@ pub(crate) const KEYS: &[(Accel, (usize, usize))] = &[
     (Accel::ctrl(0x30), (title::VIEW, row::ACTUAL)),
     (Accel::ctrl(0x31), (title::VIEW, row::FIT_PAGE)),
     (Accel::ctrl(0x32), (title::VIEW, row::FIT_WIDTH)),
+    (Accel::ctrl(0x6c), (title::VIEW, row::ROTATE_LEFT)),
+    (Accel::ctrl(0x72), (title::VIEW, row::ROTATE_RIGHT)),
 ];
 
 pub(crate) mod title {
@@ -56,7 +58,10 @@ pub(crate) mod row {
     pub const ACTUAL: usize = 11;
     pub const FIT_PAGE: usize = 12;
     pub const FIT_WIDTH: usize = 13;
-    pub const STATUS_BAR: usize = 15;
+    pub const TWO_PAGES: usize = 15;
+    pub const ROTATE_LEFT: usize = 16;
+    pub const ROTATE_RIGHT: usize = 17;
+    pub const STATUS_BAR: usize = 19;
     pub const ABOUT: usize = repriseapp::about::HELP_ABOUT;
     pub const MENU_BAR: usize = 0;
 }
@@ -109,6 +114,18 @@ pub(crate) fn menus() -> Vec<(String, Vec<MenuItem>)> {
                 accel::item(&tr!("menu-fit-width"), KEYS, (title::VIEW, row::FIT_WIDTH))
                     .checked(true),
                 MenuItem::Separator,
+                mi(&tr!("menu-two-pages"), None).checked(false),
+                accel::item(
+                    &tr!("menu-rotate-left"),
+                    KEYS,
+                    (title::VIEW, row::ROTATE_LEFT),
+                ),
+                accel::item(
+                    &tr!("menu-rotate-right"),
+                    KEYS,
+                    (title::VIEW, row::ROTATE_RIGHT),
+                ),
+                MenuItem::Separator,
                 mi(&tr!("menu-status-bar"), None).checked(true),
             ],
         ),
@@ -160,8 +177,14 @@ impl Viewer {
             }
             (title::VIEW, row::THUMBNAILS) => self.toggle_side(Side::Thumbnails, ctx),
             (title::VIEW, row::BOOKMARKS) => self.toggle_side(Side::Bookmarks, ctx),
-            (title::VIEW, row::PREVIOUS) => self.go_to(self.current.saturating_sub(1), ctx),
-            (title::VIEW, row::NEXT) => self.go_to(self.current + 1, ctx),
+            (title::VIEW, row::PREVIOUS) => {
+                let row = self.current / self.spread.across();
+                self.go_to(row.saturating_sub(1) * self.spread.across(), ctx);
+            }
+            (title::VIEW, row::NEXT) => {
+                let row = self.current / self.spread.across();
+                self.go_to((row + 1) * self.spread.across(), ctx);
+            }
             (title::VIEW, row::FIRST) => self.go_to(0, ctx),
             (title::VIEW, row::LAST) => self.go_to(n.saturating_sub(1), ctx),
             (title::VIEW, row::GO_TO) => self.focus_field(),
@@ -173,6 +196,9 @@ impl Viewer {
                 self.go_to(self.current, ctx);
             }
             (title::VIEW, row::FIT_WIDTH) => self.set_zoom(Zoom::Width, None),
+            (title::VIEW, row::TWO_PAGES) => self.toggle_spread(ctx),
+            (title::VIEW, row::ROTATE_LEFT) => self.rotate(false, ctx),
+            (title::VIEW, row::ROTATE_RIGHT) => self.rotate(true, ctx),
             (title::VIEW, row::STATUS_BAR) => self.status_bar = !self.status_bar,
             (title::HELP, row::ABOUT) => {
                 (self.about).open(tr!("title-about"), &tr!("name"), self.app_icon.clone());
@@ -189,6 +215,11 @@ impl Viewer {
         let outline = self.doc.as_ref().is_some_and(|d| !d.outline.is_empty());
         let picked = shown && !self.picks_nothing();
         let (first, last) = (self.current == 0, self.current + 1 >= n);
+        let across = self.spread.across();
+        let (first_row, last_row) = (
+            self.current < across,
+            (self.current / across + 1) * across >= n,
+        );
         let (zoom_in, zoom_out) = self.zoom_room();
         let live = [
             (title::FILE, row::PREVIEW, shown),
@@ -199,8 +230,8 @@ impl Viewer {
             (title::EDIT, row::FIND_NEXT, shown),
             (title::VIEW, row::THUMBNAILS, shown),
             (title::VIEW, row::BOOKMARKS, outline),
-            (title::VIEW, row::PREVIOUS, shown && !first),
-            (title::VIEW, row::NEXT, shown && !last),
+            (title::VIEW, row::PREVIOUS, shown && !first_row),
+            (title::VIEW, row::NEXT, shown && !last_row),
             (title::VIEW, row::FIRST, shown && !first),
             (title::VIEW, row::LAST, shown && !last),
             (title::VIEW, row::GO_TO, shown && self.field_shown),
@@ -209,6 +240,9 @@ impl Viewer {
             (title::VIEW, row::ACTUAL, shown),
             (title::VIEW, row::FIT_PAGE, shown),
             (title::VIEW, row::FIT_WIDTH, shown),
+            (title::VIEW, row::TWO_PAGES, shown),
+            (title::VIEW, row::ROTATE_LEFT, shown),
+            (title::VIEW, row::ROTATE_RIGHT, shown),
         ];
         for (t, r, on) in live {
             if let MenuItem::Entry { enabled, .. } = &mut self.bar.menus[t][r] {
@@ -221,6 +255,7 @@ impl Viewer {
             (row::BOOKMARKS, side == Some(Side::Bookmarks)),
             (row::FIT_PAGE, self.zoom == Zoom::Page),
             (row::FIT_WIDTH, self.zoom == Zoom::Width),
+            (row::TWO_PAGES, self.spread == Spread::Two),
             (row::STATUS_BAR, self.status_bar),
         ];
         for (r, on) in checks {

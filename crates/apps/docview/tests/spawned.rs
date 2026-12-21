@@ -14,6 +14,7 @@ use reprise_docview::proto::Ask;
 #[cfg(debug_assertions)]
 use reprise_docview::render::trip;
 use reprise_docview::render::{Args, Limits, confine};
+use reprise_docview::turn::Turn;
 use repriseconfine::helper;
 
 const LIMITS: Limits = Limits {
@@ -59,6 +60,7 @@ const WHOLE: Ask = Ask {
     page: 0,
     scale: 1.0,
     rect: [0, 0, 200, 100],
+    turn: Turn::UP,
 };
 
 /// An ask the renderer's `trip` answers instead of drawing.
@@ -68,6 +70,7 @@ fn tripping(scale: f32) -> Ask {
         page: 0,
         scale,
         rect: [0, 0, 1, 1],
+        turn: Turn::UP,
     }
 }
 

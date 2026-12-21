@@ -8,7 +8,7 @@ use crate::render::Limits;
 use crate::select::{Spot, Unit};
 use menu::{row, title};
 use repriseapp::{KeyInput, Mods, PointerInput};
-use reprisekit::access::accesskit::{NodeId, Role};
+use reprisekit::access::accesskit::{NodeId, Role, TextDirection};
 use reprisekit::art::cmdglyph::CmdGlyph;
 use reprisekit::controls::treeview;
 use reprisekit::interface::Interface;
@@ -333,7 +333,7 @@ fn the_more_menu_greys_and_checks_its_rows_as_the_menu_bar_does() {
         _ => panic!("a separator in the » menu"),
     })
     .collect();
-    assert_eq!(rows.len(), 8, "every button folds into the » menu");
+    assert_eq!(rows.len(), 10, "every button folds into the » menu");
     assert_eq!(
         rows[0],
         (true, true, true),
@@ -576,10 +576,14 @@ fn closing_find_stops_its_search() {
 }
 
 /// Logical point `(x, y)` (points) on page `i` at scale 1.
+/// Upright point `(x, y)` of page `i`, where the page shows in the window.
 fn on_page(v: &mut Viewer, ctx: &Ctx, i: usize, (x, y): (f64, f64)) -> (i32, i32) {
+    let size = v.upright(i as u32);
     let f = v.frame(ctx).unwrap();
     let r = f.page(i);
-    (r.x + (x * f.scale) as i32, r.y + (y * f.scale) as i32)
+    let (x, y) = f.turn.point(size, (x as f32, y as f32));
+    let at = |v: f32| (f64::from(v) * f.scale) as i32;
+    (r.x + at(x), r.y + at(y))
 }
 
 fn pointer(v: &mut Viewer, p: PointerInput, ctx: &mut Ctx) -> Reply {
@@ -811,6 +815,67 @@ fn the_pages_node_holds_their_read_text_and_the_selection() {
         );
     }
     assert!(at[0] >= 0.0 && at[5] + wide[5] <= right + 1.0);
+}
+
+/// Each of the first line's six characters on page 0 turned by `rotate` and fitted whole: its
+/// place down the run as the reader gets it (top in the window, length), and the rect the page
+/// draws it in.
+fn turned_places(rotate: usize) -> Vec<((f32, f32), Rect)> {
+    let mut v = opened(fixture::pages(&[(200, 100)]));
+    let mut ctx = test_ctx();
+    ctx.reader = true;
+    settle(&mut v, &mut ctx, 1);
+    v.command(title::VIEW, rotate, &ctx);
+    v.command(title::VIEW, row::FIT_PAGE, &ctx);
+    settle(&mut v, &mut ctx, 1);
+    let mut tree = Tree::window("T", ctx.size);
+    v.access(MAIN, &mut tree, &ctx);
+    let doc = tree.find(Role::Document, "manual.pdf").unwrap();
+    let id = tree.get(Tree::id_of(doc, 0usize)).unwrap().children()[0];
+    let run = tree.get(id).unwrap();
+    assert_eq!(run.value(), Some("Page 1\n"));
+    assert_eq!(run.text_direction(), Some(TextDirection::TopToBottom));
+    let b = run.bounds().unwrap();
+    assert!(b.height() > b.width(), "the line stands on the page: {b:?}");
+    let (at, wide) = (
+        run.character_positions().unwrap(),
+        run.character_widths().unwrap(),
+    );
+    let f = v.frame(&ctx).unwrap();
+    let t = v.texts.get(0).unwrap();
+    (0..6)
+        .map(|k| {
+            assert!(
+                at[k] >= 0.0 && at[k] + wide[k] <= b.height() as f32 + 1.0,
+                "character {k} lies inside its run: {at:?} {wide:?} {b:?}"
+            );
+            let drawn = f.on_page(0, v.upright(0), t.byte_box(k, false));
+            ((at[k] + b.y0 as f32, wide[k]), drawn)
+        })
+        .collect()
+}
+
+fn assert_places_drawn(places: &[((f32, f32), Rect)]) {
+    for (k, &((y, h), drawn)) in places.iter().enumerate() {
+        assert!(
+            (y - drawn.y as f32).abs() <= 1.0 && (h - drawn.height as f32).abs() <= 1.0,
+            "character {k} at {y} {h}, drawn at {drawn:?}"
+        );
+    }
+}
+
+#[test]
+fn a_reader_gets_each_character_where_a_page_turned_right_draws_it() {
+    let places = turned_places(row::ROTATE_RIGHT);
+    assert_places_drawn(&places);
+    assert!(places[1].0.0 > places[0].0.0, "the line reads down");
+}
+
+#[test]
+fn a_reader_gets_each_character_where_a_page_turned_left_draws_it() {
+    let places = turned_places(row::ROTATE_LEFT);
+    assert_places_drawn(&places);
+    assert!(places[1].0.0 < places[0].0.0, "the line reads up");
 }
 
 #[test]
@@ -2367,6 +2432,10 @@ mod glass {
                 "Last Page",
                 "Go to Page",
                 "-",
+                "Two-Page View",
+                "Rotate Left",
+                "Rotate Right",
+                "-",
                 "Status Bar",
                 "-",
                 "Exit",
@@ -2622,4 +2691,174 @@ fn a_box_opened_after_a_move_to_a_2x_screen_wears_a_2x_picture() {
     let icon = (v.error.shown()).and_then(|b| b.fields.icon.clone());
     let want = reprisekit::art::standin::draw(repriseapp::WARNING_ICON, 32, 2);
     assert_eq!(icon, Some(want));
+}
+
+#[test]
+fn rotate_turns_every_page_and_its_pictures_and_four_turns_come_back() {
+    let mut v = opened(fixture::pages(&[(200, 100), (100, 300)]));
+    let mut ctx = test_ctx();
+    settle(&mut v, &mut ctx, 1);
+    let upright = v.frame(&ctx).unwrap().col.rects[0];
+    key(&mut v, u32::from(b'r'), true, &mut ctx);
+    assert_eq!(
+        v.doc.as_ref().unwrap().shown,
+        [(100.0, 200.0), (300.0, 100.0)]
+    );
+    assert!(
+        v.cache.find(0, 1.0, [0, 0, 1, 1]).is_none(),
+        "the upright pictures went"
+    );
+    settle(&mut v, &mut ctx, 1);
+    let turned = v.frame(&ctx).unwrap().col.rects[0];
+    assert_eq!(upright.width, 2 * upright.height);
+    assert!(
+        (turned.height - 2 * turned.width).abs() <= 1,
+        "page 1 stands on its side: {turned:?}"
+    );
+    let old = Ask {
+        page: 0,
+        scale: 1.0,
+        rect: [0, 0, 1, 1],
+        turn: Turn::UP,
+    };
+    v.drawn(old, Ok(vec![0]));
+    assert!(
+        v.cache.find(0, 1.0, [0, 0, 1, 1]).is_none(),
+        "a picture of the old turn is dropped"
+    );
+    key(&mut v, u32::from(b'r'), true, &mut ctx);
+    key(&mut v, u32::from(b'l'), true, &mut ctx);
+    key(&mut v, u32::from(b'r'), true, &mut ctx);
+    key(&mut v, u32::from(b'r'), true, &mut ctx);
+    key(&mut v, u32::from(b'r'), true, &mut ctx);
+    assert_eq!(v.doc.as_ref().unwrap().turn, Turn::UP);
+    settle(&mut v, &mut ctx, 1);
+    assert_eq!(v.frame(&ctx).unwrap().col.rects[0], upright);
+    let mut v = open_in(v, fixture::pages(&[(200, 100)]));
+    settle(&mut v, &mut ctx, 1);
+    assert_eq!(
+        v.doc.as_ref().unwrap().turn,
+        Turn::UP,
+        "each document opens upright"
+    );
+}
+
+/// A drag along the first line of page 0 turned by `rotate` and fitted whole, copied: the
+/// press, the release and the rect the pick lights, in the window.
+fn drag_turned(rotate: usize) -> ((i32, i32), (i32, i32), Rect) {
+    let mut v = opened(fixture::pages(&[(200, 100); 3]));
+    let mut ctx = test_ctx();
+    settle(&mut v, &mut ctx, 1);
+    v.command(title::VIEW, rotate, &ctx);
+    v.command(title::VIEW, row::FIT_PAGE, &ctx);
+    settle(&mut v, &mut ctx, 1);
+    let (x0, y0) = on_page(&mut v, &ctx, 0, (20.0, 50.0));
+    let (x1, y1) = on_page(&mut v, &ctx, 0, (56.0, 50.0));
+    assert_eq!(x0, x1, "the line stands on the turned page");
+    let mods = Mods::default();
+    let press = PointerInput::Press {
+        x: x0,
+        y: y0,
+        button: repriseapp::BTN_LEFT,
+        time: 0,
+        mods,
+    };
+    pointer(&mut v, press, &mut ctx);
+    pointer(&mut v, PointerInput::Motion { x: x1, y: y1 }, &mut ctx);
+    let release = PointerInput::Release {
+        x: x1,
+        y: y1,
+        button: repriseapp::BTN_LEFT,
+        mods,
+    };
+    pointer(&mut v, release, &mut ctx);
+    settle(&mut v, &mut ctx, 1);
+    assert_eq!(
+        key(&mut v, 0x63, true, &mut ctx).copy.as_deref(),
+        Some("Pa")
+    );
+    let f = v.frame(&ctx).unwrap();
+    let b = v.picked_boxes(0)[0];
+    ((x0, y0), (x1, y1), f.on_page(0, v.upright(0), b))
+}
+
+#[test]
+fn a_drag_down_a_page_turned_right_picks_the_text_under_it() {
+    let ((x0, y0), (_, y1), lit) = drag_turned(row::ROTATE_RIGHT);
+    assert!(
+        (lit.x..lit.right()).contains(&x0) && lit.y > y0 && lit.y < y1,
+        "the pick lights across the press's column, down from it: {lit:?}"
+    );
+}
+
+#[test]
+fn a_drag_up_a_page_turned_left_picks_the_text_under_it() {
+    let ((x0, y0), (_, y1), lit) = drag_turned(row::ROTATE_LEFT);
+    assert!(
+        (lit.x..lit.right()).contains(&x0) && lit.bottom() < y0 && lit.bottom() > y1,
+        "the pick lights across the press's column, up from it: {lit:?}"
+    );
+}
+
+#[test]
+fn two_pages_sit_side_by_side_and_next_and_previous_go_a_row_at_a_time() {
+    let mut v = opened(fixture::pages(&[(200, 100); 5]));
+    let mut ctx = test_ctx();
+    settle(&mut v, &mut ctx, 1);
+    v.command(title::VIEW, row::TWO_PAGES, &ctx);
+    settle(&mut v, &mut ctx, 1);
+    assert!(matches!(
+        v.bar.menus[title::VIEW][row::TWO_PAGES],
+        MenuItem::Entry { checked: true, .. }
+    ));
+    let f = v.frame(&ctx).unwrap();
+    let r = &f.col.rects;
+    assert_eq!((r[0].y, r[2].y), (r[1].y, r[3].y), "a row of two");
+    assert!(r[1].x > r[0].right() && r[2].y > r[0].bottom());
+    assert_eq!(r[4].x, r[2].x, "the odd last page on the left");
+    assert!(!v.row_live(title::VIEW, row::PREVIOUS));
+    key(&mut v, keysym::RIGHT, false, &mut ctx);
+    assert_eq!(v.current, 2, "the next row");
+    key(&mut v, keysym::RIGHT, false, &mut ctx);
+    assert_eq!(v.current, 4);
+    settle(&mut v, &mut ctx, 1);
+    assert!(!v.row_live(title::VIEW, row::NEXT), "on the last row");
+    key(&mut v, keysym::LEFT, false, &mut ctx);
+    assert_eq!(v.current, 2);
+    v.command(title::VIEW, row::TWO_PAGES, &ctx);
+    settle(&mut v, &mut ctx, 1);
+    let f = v.frame(&ctx).unwrap();
+    assert!(
+        f.col.rects[1].y > f.col.rects[0].bottom(),
+        "one to a row again"
+    );
+    assert_eq!(v.current, 2, "the page stays");
+}
+
+#[test]
+fn turned_and_two_page_views_are_pinned_per_interface_and_scale() {
+    reprisekit::pins::fonts();
+    let mut got = Vec::new();
+    for i in [Interface::Classic, Interface::Blue] {
+        for s in [1, 2] {
+            let mut v = opened(fixture::pages(&[(200, 100), (100, 300), (200, 100)]));
+            let mut ctx = test_ctx();
+            ctx.theme = reprisekit::interfaces::theme_for(i);
+            v.toggle_side(Side::Thumbnails, &ctx);
+            v.command(title::VIEW, row::ROTATE_RIGHT, &ctx);
+            v.last_find.text = "page".into();
+            v.find_next();
+            let c = settle(&mut v, &mut ctx, s);
+            got.push((format!("{i:?}@{s} right"), fnv(&c)));
+            v.command(title::VIEW, row::TWO_PAGES, &ctx);
+            v.command(title::VIEW, row::ROTATE_LEFT, &ctx);
+            let c = settle(&mut v, &mut ctx, s);
+            got.push((format!("{i:?}@{s} two pages"), fnv(&c)));
+            v.command(title::VIEW, row::ROTATE_LEFT, &ctx);
+            let c = settle(&mut v, &mut ctx, s);
+            got.push((format!("{i:?}@{s} two pages left"), fnv(&c)));
+        }
+    }
+    let file = reprisekit::crate_dir!().join("tests/pins/turned.txt");
+    reprisekit::pins::check_file(&file, &got);
 }

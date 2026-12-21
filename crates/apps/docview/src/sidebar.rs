@@ -113,7 +113,7 @@ impl Viewer {
             return None;
         }
         let body = self.side_layout(ctx)?.body;
-        let sizes = &self.doc.as_ref()?.pages;
+        let sizes = &self.doc.as_ref()?.shown;
         let s = self.scale;
         let cm = ctx.theme.controls();
         let reach = pagecolumn::reach(&Paint {
@@ -200,7 +200,8 @@ impl Viewer {
             ..ctx.theme.paint()
         };
         c.fill_rect(t.lay.view, ctx.theme.colors.window);
-        let sizes = &self.doc.as_ref().expect("a document").pages;
+        let doc = self.doc.as_ref().expect("a document");
+        let (sizes, turn) = (&doc.shown, doc.turn);
         let device_px = px * s as u32;
         let side = THUMB * s;
         let focused = self.focus == Focus::Side;
@@ -216,6 +217,7 @@ impl Viewer {
                         page: i as u32,
                         scale,
                         rect: need,
+                        turn,
                     });
                 }
                 let picture = picture.map(|p| (&p.canvas, Rect::new(r.x, r.y, w as i32, h as i32)));

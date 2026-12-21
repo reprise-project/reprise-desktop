@@ -10,10 +10,11 @@
 
 use std::io::{self, Read, Write};
 
+use crate::turn::Turn;
 use repriseapp::print::pdf::{Copied, Form};
 
 /// The first byte the viewer writes; a renderer of another build refuses it.
-pub const PROTOCOL: u8 = 4;
+pub const PROTOCOL: u8 = 5;
 
 /// The most pages a document may have.
 pub const MAX_PAGES: u32 = 100_000;
@@ -49,7 +50,7 @@ const REPLY_GLYPHS: u8 = 5;
 const REPLY_COPIED: u8 = 6;
 
 const ASK_RENDER: u8 = b'R';
-const ASK_LEN: usize = 25;
+const ASK_LEN: usize = 26;
 const ASK_TEXT: u8 = b'T';
 const ASK_COPY: u8 = b'C';
 
@@ -148,12 +149,14 @@ impl Request {
     }
 }
 
-/// The part `rect` (x, y, width, height in px) of page `page` drawn at `scale` px per point.
+/// The part `rect` (x, y, width, height in px) of page `page` turned by `turn`, drawn at
+/// `scale` px per point.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Ask {
     pub page: u32,
     pub scale: f32,
     pub rect: [u32; 4],
+    pub turn: Turn,
 }
 
 impl Ask {
@@ -165,6 +168,7 @@ impl Ask {
         for (i, v) in self.rect.iter().enumerate() {
             b[9 + i * 4..13 + i * 4].copy_from_slice(&v.to_le_bytes());
         }
+        b[25] = self.turn.quarters();
         b
     }
 
@@ -179,11 +183,15 @@ impl Ask {
             return Err(io::Error::new(io::ErrorKind::InvalidData, "not an ask"));
         }
         r.read_exact(&mut b[1..])?;
+        if b[25] > 3 {
+            return Err(io::Error::new(io::ErrorKind::InvalidData, "not a turn"));
+        }
         let word = |at: usize| u32::from_le_bytes([b[at], b[at + 1], b[at + 2], b[at + 3]]);
         Ok(Some(Ask {
             page: word(1),
             scale: f32::from_bits(word(5)),
             rect: [word(9), word(13), word(17), word(21)],
+            turn: Turn::new(b[25]),
         }))
     }
 
@@ -193,10 +201,11 @@ impl Ask {
     }
 
     /// Whether the renderer draws it: a finite positive scale, a non-empty rect no larger than
-    /// [`MAX_SIDE`] a side and [`MAX_AREA`] in all, inside a page of `size` points.
+    /// [`MAX_SIDE`] a side and [`MAX_AREA`] in all, inside an upright page of `size` points
+    /// turned.
     pub fn fits(&self, size: (f32, f32)) -> bool {
         let [x, y, w, h] = self.rect;
-        let (pw, ph) = page_px(size, self.scale);
+        let (pw, ph) = page_px(self.turn.size(size), self.scale);
         self.scale.is_finite()
             && self.scale > 0.0
             && w > 0
@@ -622,10 +631,25 @@ mod tests {
             page: 7,
             scale: 1.5,
             rect: [1, 2, 300, 400],
+            turn: Turn::new(3),
         };
         let b = ask.to_bytes();
         assert_eq!(Ask::read(&mut b.as_slice()).unwrap(), Some(ask));
         assert_eq!(Ask::read(&mut [].as_slice()).unwrap(), None);
+    }
+
+    #[test]
+    fn an_ask_with_a_turn_past_three_quarters_is_refused() {
+        let mut b = Ask {
+            page: 0,
+            scale: 1.0,
+            rect: [0, 0, 1, 1],
+            turn: Turn::UP,
+        }
+        .to_bytes();
+        b[25] = 4;
+        let e = Ask::read(&mut b.as_slice()).unwrap_err();
+        assert_eq!(e.kind(), io::ErrorKind::InvalidData);
     }
 
     #[test]
@@ -634,6 +658,7 @@ mod tests {
             page: 0,
             scale,
             rect,
+            turn: Turn::UP,
         };
         let letter = (612.0, 792.0);
         assert!(ask(1.0, [0, 0, 612, 792]).fits(letter));
@@ -706,6 +731,7 @@ mod tests {
             page: 0,
             scale: 1.0,
             rect: [0, 0, 2, 1],
+            turn: Turn::UP,
         };
         let mut b = Vec::new();
         write_picture(&mut b, 2, 1, [0xFF00_0000, 0xFFFF_FFFF]).unwrap();
@@ -732,6 +758,7 @@ mod tests {
             page: 3,
             scale: 2.0,
             rect: [0, 0, 10, 20],
+            turn: Turn::UP,
         });
         let mut b = draw.to_bytes();
         b.extend(Request::Text(9).to_bytes());
@@ -839,6 +866,7 @@ mod tests {
             page: 0,
             scale: 1.0,
             rect: [0, 0, 1, 1],
+            turn: Turn::UP,
         };
         assert_eq!(
             read_picture(&mut b.as_slice(), &ask).unwrap(),

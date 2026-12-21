@@ -24,6 +24,7 @@ mod sidebar;
 mod text;
 pub mod thumbnail;
 mod toolbar;
+pub mod turn;
 mod view;
 mod window;
 mod worker;
@@ -64,6 +65,7 @@ use reprisekit::controls::hosted::Hosted;
 use reprisekit::controls::imageview::{ImageView, Zoom as Scroll};
 use reprisekit::controls::menu::MenuItem;
 use reprisekit::controls::menubar::Bar;
+use reprisekit::controls::pagecolumn::Spread;
 use reprisekit::controls::scrollbar::ThumbDrag;
 use reprisekit::controls::treeview::{Style, TreeView};
 use reprisekit::controls::updown::UpDown;
@@ -75,6 +77,7 @@ use reprisekit::theme::Theme;
 use reprisekit::tr;
 use select::{Copying, Hits, Query, Seek, Selection};
 use text::{PageText, Texts};
+use turn::Turn;
 use view::{Cache, Zoom};
 use worker::{Got, Job, Msg, Want, Worker};
 
@@ -94,11 +97,33 @@ enum Blank {
     Failed(String),
 }
 
-/// The document open: its pages in points, its outline, and its bytes for printing.
+/// The document open: its pages in points, its outline, its bytes for printing, and the turn
+/// its pages show at, which the file never keeps.
 struct Doc {
+    /// Upright, as the renderer reads them and their text lies.
     pages: Vec<(f32, f32)>,
+    /// `pages` at `turn`, as they lay out.
+    shown: Vec<(f32, f32)>,
+    turn: Turn,
     outline: Vec<Entry>,
     bytes: Arc<Vec<u8>>,
+}
+
+impl Doc {
+    fn new(pages: Vec<(f32, f32)>, outline: Vec<Entry>, bytes: Arc<Vec<u8>>) -> Doc {
+        Doc {
+            shown: pages.clone(),
+            pages,
+            turn: Turn::UP,
+            outline,
+            bytes,
+        }
+    }
+
+    fn set_turn(&mut self, turn: Turn) {
+        self.turn = turn;
+        self.shown = self.pages.iter().map(|&p| turn.size(p)).collect();
+    }
 }
 
 /// What the sidebar shows.
@@ -129,6 +154,8 @@ struct Viewer {
     /// The document opening came from File > Open or a drop: a failure shows in the error box too.
     from_dialog: bool,
     zoom: Zoom,
+    /// One page to a row or two.
+    spread: Spread,
     /// The page area's scroller, sized to the page column at the zoom in device px.
     pages: ImageView,
     /// Where the column was last laid out, so a zoom keeps the page under its anchor.
@@ -248,6 +275,7 @@ impl Viewer {
             generation: 0,
             from_dialog: false,
             zoom: Zoom::Width,
+            spread: Spread::One,
             pages: scroller(),
             laid: None,
             anchor: None,
@@ -390,11 +418,7 @@ impl Viewer {
                 if generation != self.generation {
                     return false;
                 }
-                self.opened(doc.map(|d| Doc {
-                    pages: d.pages,
-                    outline: d.outline,
-                    bytes: bytes.unwrap_or_default(),
-                }));
+                self.opened(doc.map(|d| Doc::new(d.pages, d.outline, bytes.unwrap_or_default())));
             }
             Msg::Drawn {
                 generation,
@@ -477,6 +501,9 @@ impl Viewer {
     /// A picture the renderer drew, or why it could not: a page that fails shows a message in
     /// its place until the next open.
     fn drawn(&mut self, ask: Ask, pixels: Result<Vec<u32>, PageError>) {
+        if self.doc.as_ref().is_some_and(|d| d.turn != ask.turn) {
+            return;
+        }
         match pixels {
             Ok(px) => self
                 .cache
@@ -528,6 +555,13 @@ impl Viewer {
         if let (Some(store), Some(key), Some(_)) = (&self.places, &self.place_key, &self.doc) {
             store.keep(key, self.resume.unwrap_or(self.current), self.zoom);
         }
+    }
+
+    /// Page `page`'s upright size in points, where its text lies.
+    fn upright(&self, page: u32) -> (f32, f32) {
+        (self.doc.as_ref())
+            .and_then(|d| d.pages.get(page as usize).copied())
+            .unwrap_or_default()
     }
 
     fn page_count(&self) -> usize {

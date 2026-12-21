@@ -1,9 +1,9 @@
 //! The toolbar under the menu bar: the sidebar button, Previous and Next with the page number
-//! field after them, and the zoom buttons. Each button but the sidebar's runs a menu row, greys
-//! with it and names it in its tip and to a screen reader. Buttons a narrow window has no room
-//! for fold into a » menu of their rows at the strip's right end. Where the look draws a
-//! command bar ([`crate::cmdbar`]) there is no toolbar and the page field sits in the command
-//! bar.
+//! field after them, the zoom buttons and the rotate buttons. Each button but the sidebar's
+//! runs a menu row, greys with it and names it in its tip and to a screen reader. Buttons a
+//! narrow window has no room for fold into a » menu of their rows at the strip's right end.
+//! Where the look draws a command bar ([`crate::cmdbar`]) there is no toolbar and the page
+//! field sits in the command bar.
 
 use super::*;
 use menu::{row, title};
@@ -39,7 +39,7 @@ enum Pic {
 type Button = (&'static str, Action, Pic);
 
 /// The buttons left to right; `None` is a separator.
-const BUTTONS: [Option<Button>; 10] = [
+const BUTTONS: [Option<Button>; 13] = [
     Some((
         "sidebar",
         Action::Sidebar,
@@ -81,6 +81,17 @@ const BUTTONS: [Option<Button>; 10] = [
         "actual",
         Action::Row(title::VIEW, row::ACTUAL),
         Pic::Own(CmdGlyph::ActualSize),
+    )),
+    None,
+    Some((
+        "rotateleft",
+        Action::Row(title::VIEW, row::ROTATE_LEFT),
+        Pic::Own(CmdGlyph::RotateLeft),
+    )),
+    Some((
+        "rotateright",
+        Action::Row(title::VIEW, row::ROTATE_RIGHT),
+        Pic::Own(CmdGlyph::RotateRight),
     )),
 ];
 
@@ -493,7 +504,16 @@ mod tests {
         assert_eq!(
             ids,
             [
-                "sidebar", "previous", "next", "zoomin", "zoomout", "fitpage", "fitwidth", "actual"
+                "sidebar",
+                "previous",
+                "next",
+                "zoomin",
+                "zoomout",
+                "fitpage",
+                "fitwidth",
+                "actual",
+                "rotateleft",
+                "rotateright"
             ]
         );
     }

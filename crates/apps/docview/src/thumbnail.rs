@@ -10,6 +10,7 @@ use reprisekit::raster::Canvas;
 use crate::client::{DEADLINES, Program, Session};
 use crate::proto::{self, Ask};
 use crate::render::{Args, Limits};
+use crate::turn::Turn;
 
 pub const FLAG: &str = "--thumbnail";
 
@@ -67,6 +68,7 @@ pub fn first_page(
         page: 0,
         scale,
         rect: [0, 0, pw, ph],
+        turn: Turn::UP,
     };
     let px = s.render(&ask).map_err(|e| format!("{e:?}"))?;
     Ok(Canvas::from_pixels(pw, ph, px))
