@@ -270,13 +270,12 @@ pub fn start(state: &mut State) {
 
 #[cfg(not(test))]
 fn cookie_dir() -> std::path::PathBuf {
-    let runtime = std::env::var_os("XDG_RUNTIME_DIR")
+    std::env::var_os("XDG_RUNTIME_DIR")
         .map(std::path::PathBuf::from)
         .unwrap_or_else(|| {
             // SAFETY: getuid cannot fail.
             format!("/run/user/{}", unsafe { libc::getuid() }).into()
-        });
-    runtime.join("reprise")
+        })
 }
 
 /// A test's session may have no runtime folder.
@@ -1545,7 +1544,7 @@ mod tests {
         h.state.env.logind_session = Some("7".into());
         h.state.env.x11 = Some(crate::spawn::X11Env {
             display: ":1".into(),
-            authority: "/run/user/1000/reprise/xauth-1".into(),
+            authority: "/run/user/1000/xauth_reprise-1".into(),
         });
         crate::spawn::user_manager_calls();
         give_up(&mut h.state, "test");
@@ -1652,8 +1651,8 @@ mod tests {
 
     #[test]
     fn xwayland_is_told_the_cookie_file() {
-        let args = server_args(std::path::Path::new("/run/user/1000/reprise/xauth-1"));
-        assert_eq!(args, ["-auth", "/run/user/1000/reprise/xauth-1"]);
+        let args = server_args(std::path::Path::new("/run/user/1000/xauth_reprise-1"));
+        assert_eq!(args, ["-auth", "/run/user/1000/xauth_reprise-1"]);
     }
 
     fn xterm() -> Premap {

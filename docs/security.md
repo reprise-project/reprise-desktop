@@ -43,7 +43,7 @@ Session restore keeps the window of a sandboxed program, Wayland or X11, only un
 
 All X11 programs, including Flatpaks with X11 access, share one Xwayland server with no isolation between them. Any X11 program can read keys and pixels of other X11 windows, grab the pointer, inject XTEST input and read X11 clipboard copies until cleared.
 
-Xwayland requires the random `MIT-MAGIC-COOKIE-1` in `$XDG_RUNTIME_DIR/reprise/xauth-<n>` (`0600`, `XAUTHORITY`). Flatpaks without X11 access do not receive the cookie. Wayland programs are isolated from X11 apps.
+Xwayland requires the random `MIT-MAGIC-COOKIE-1` in `$XDG_RUNTIME_DIR/xauth_reprise-<n>` (`0600`, `XAUTHORITY`). Flatpaks without X11 access do not receive the cookie. Wayland programs are isolated from X11 apps.
 
 Reprise holds the display's lock file and sockets from login to the end of the session, also while no Xwayland runs, so `DISPLAY` names no other server. Once X11 programs cannot run (Xwayland missing or failing at each start), the display stays held and refuses connections.
 

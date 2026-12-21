@@ -18,8 +18,9 @@ pub struct Cookie {
 }
 
 impl Cookie {
-    /// Write a fresh cookie for `display` to `dir/xauth-<display>`, the file 0600 and `dir`
-    /// 0700.
+    /// Write a fresh cookie for `display` to `dir/xauth_reprise-<display>`, the file 0600 and
+    /// `dir` 0700 when it is created. Snap's x11 interface reads only `xauth_*` and a few
+    /// other names directly in the runtime folder, so `dir` is that folder itself.
     pub fn write(dir: &Path, display: u32) -> io::Result<Cookie> {
         let mut data = [0u8; 16];
         // SAFETY: `data` is writable for its length.
@@ -31,8 +32,8 @@ impl Cookie {
             .recursive(true)
             .mode(0o700)
             .create(dir)?;
-        let path = dir.join(format!("xauth-{display}"));
-        let tmp = dir.join(format!(".xauth-{display}.{}", std::process::id()));
+        let path = dir.join(format!("xauth_reprise-{display}"));
+        let tmp = dir.join(format!(".xauth_reprise-{display}.{}", std::process::id()));
         let _ = fs::remove_file(&tmp);
         let written = (|| {
             let mut f = OpenOptions::new()
@@ -129,6 +130,11 @@ mod tests {
             entries(&fs::read(c.path()).unwrap()),
             [cookie(256, host), cookie(0xffff, Vec::new())],
             "FamilyLocal for clients that match only their host, then FamilyWild"
+        );
+        assert_eq!(
+            c.path().file_name().unwrap(),
+            "xauth_reprise-7",
+            "a name snap's x11 interface lets a snap read"
         );
         let mode = |p: &Path| fs::metadata(p).unwrap().permissions().mode() & 0o777;
         assert_eq!(mode(c.path()), 0o600);
