@@ -778,6 +778,73 @@ fn a_scanned_entry_keeps_its_subtitle_and_comment() {
 }
 
 #[test]
+fn a_linked_desktop_file_is_read_on_its_own_thread() {
+    let t = tempfile::tempdir().unwrap();
+    let (apps, store) = (t.path().join("applications"), t.path().join("store"));
+    std::fs::create_dir_all(&apps).unwrap();
+    std::fs::create_dir_all(&store).unwrap();
+    std::fs::write(store.join("vlc.desktop"), FIREFOX.replace("Firefox", "VLC")).unwrap();
+    std::os::unix::fs::symlink(store.join("vlc.desktop"), apps.join("vlc.desktop")).unwrap();
+    std::fs::write(apps.join("firefox.desktop"), FIREFOX).unwrap();
+
+    let (found, files) = merge_dirs([&scan_dir(&apps)]);
+    let names: Vec<&str> = found.iter().map(|a| a.name.as_str()).collect();
+    assert_eq!(names, ["Firefox", "VLC"]);
+    assert_eq!(
+        linked::listed(&apps.join("vlc.desktop")),
+        Some(false),
+        "the link is read on its own and not polled"
+    );
+    assert_eq!(
+        linked::listed(&apps),
+        None,
+        "its folder is not listed again"
+    );
+    let vlc = &files[&"vlc.desktop".parse::<DesktopId>().unwrap()];
+    assert!(
+        !vlc.linked,
+        "a linked file in a plain folder is no folder below a link"
+    );
+}
+
+#[test]
+fn a_linked_desktop_file_that_hangs_holds_none_of_the_others() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    static OPEN: AtomicBool = AtomicBool::new(false);
+    let t = tempfile::tempdir().unwrap();
+    let links = ["a.desktop", "dead.desktop", "b.desktop"]
+        .map(|n| (n.parse::<DesktopId>().unwrap(), n.to_string()));
+    let read = |p: &Path| {
+        while p.ends_with("dead.desktop") && !OPEN.load(Ordering::SeqCst) {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        Some(p.file_name()?.to_str()?.to_string())
+    };
+    let texts = |found: Vec<(DesktopId, PathBuf, Text)>| -> Vec<Option<String>> {
+        (found.into_iter())
+            .map(|(_, _, text)| match text {
+                Text::Read(text) => text,
+                Text::Unread => panic!("a linked file is read"),
+            })
+            .collect()
+    };
+    let shown = [
+        Some("a.desktop".to_string()),
+        None,
+        Some("b.desktop".to_string()),
+    ];
+
+    assert_eq!(texts(linked_files(t.path(), links.to_vec(), read)), shown);
+    let again = std::time::Instant::now();
+    assert_eq!(texts(linked_files(t.path(), links.to_vec(), read)), shown);
+    assert!(
+        again.elapsed() < reprisexdg::worker::WAIT / 2,
+        "a later walk skips the hung file at once"
+    );
+    OPEN.store(true, Ordering::SeqCst);
+}
+
+#[test]
 fn a_symlink_loop_below_an_applications_dir_is_read_once() {
     let base = tempfile::tempdir().unwrap();
     let dir = base.path().join("applications");
