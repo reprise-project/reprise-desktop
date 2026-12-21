@@ -151,9 +151,8 @@ impl Reuse {
 }
 
 smithay::render_elements! {
-    /// What a backdrop draws: the output's cut to the pieces its glass reads; a private one the
-    /// scene below its glass, cut to what feeds that glass and moved to the backdrop's top-left,
-    /// or when output-sized drawn only where it feeds that glass (`OutputBackdrop::within`).
+    /// What a backdrop draws: the output's, only within its cuts (cut into pieces when it holds a
+    /// capturing element); a private one, the scene below its glass where it feeds that glass.
     Private<=GlesRenderer>;
     Moved=RelocateRenderElement<CropRenderElement<Shared>>,
     Whole=Shared,
@@ -245,6 +244,18 @@ fn pieces(feeds: impl Iterator<Item = Rectangle<i32, Physical>>) -> Vec<Rectangl
     out
 }
 
+/// The area `rects` cover, as disjoint rects.
+fn disjoint(
+    rects: impl Iterator<Item = Rectangle<i32, Physical>>,
+) -> Vec<Rectangle<i32, Physical>> {
+    let mut out: Vec<Rectangle<i32, Physical>> = Vec::new();
+    for r in rects {
+        let new = r.subtract_rects(out.iter().copied());
+        out.extend(new);
+    }
+    out
+}
+
 /// `r` (output pixels) in texels of `d` output pixels, rounded out.
 fn shrunk(r: Rectangle<i32, Physical>, d: i32) -> Rectangle<i32, Physical> {
     let (x0, y0) = (r.loc.x.div_euclid(d), r.loc.y.div_euclid(d));
@@ -288,9 +299,9 @@ struct OutputBackdrop {
     catching_up: bool,
     /// The clear colour it was last drawn on: the tracker sees a change only when it draws.
     clear: Option<Color32F>,
-    /// The texels an output-sized private backdrop draws, where its glass reads the scene below
-    /// it; None for a backdrop that draws wherever its tracker finds a change.
-    within: Option<Rectangle<i32, Physical>>,
+    /// The texels an output-sized backdrop draws, disjoint: where its glass reads; None for a
+    /// backdrop that draws wherever its tracker finds a change.
+    within: Option<Vec<Rectangle<i32, Physical>>>,
     /// The texels an output-sized backdrop drew and keeps current, disjoint: they stay where they
     /// lie on the output, so a moving glass draws only what it newly reads.
     kept: Vec<Rectangle<i32, Physical>>,
@@ -489,26 +500,40 @@ impl GlassCtx {
             let reads = self.reads_on(scene, area, seen, scale, &own);
             let needed: Vec<_> = reads.iter().flat_map(|r| r.needed.clone()).collect();
             // Only the backdrop the glass reads is drawn: what changes elsewhere (the water under
-            // Rain each frame) waits until glass moves over it, which moves the cuts.
-            let cuts = pieces(reads.iter().filter_map(|r| r.feed).map(|f| shrunk(f, d)));
+            // Rain each frame) waits until glass moves over it.
+            let cuts = disjoint(reads.iter().flat_map(|r| &r.feeds).map(|&f| shrunk(f, d)));
             let walked: Vec<Rc<SceneElement<GlesRenderer>>> = match cuts.is_empty() {
                 true => Vec::new(),
                 false => (scene.backdrop_elements(renderer, &view).into_iter())
                     .map(Rc::new)
                     .collect(),
             };
+            // The tracker sees the scene whole, so glass moving over a still scene finds no damage
+            // and `keep_within` draws only what it newly reads. A capturing element draws through
+            // the tracker, which then sees only the pieces the glass reads.
+            let whole = !walked.iter().any(|e| e.is_framebuffer_effect());
             let mut elements: Vec<Private> = Vec::new();
-            for (i, &cut) in cuts.iter().enumerate() {
-                // The damage tracker keeps one state per id: an element in a later piece is
-                // namespaced by it.
-                let cut_out = walked.iter().filter_map(|e| {
-                    CropRenderElement::from_element(Shared(e.clone()), view.scale, cut)
-                });
-                elements.extend(cut_out.map(|e| match i {
-                    0 => Private::Cut(e),
-                    _ => Private::Piece(NamespacedElement::new(e, i)),
-                }));
+            if whole {
+                elements.extend(walked.iter().map(|e| Private::Whole(Shared(e.clone()))));
+            } else {
+                let feeds = reads.iter().filter_map(|r| r.feed);
+                for (i, cut) in pieces(feeds.map(|f| shrunk(f, d))).into_iter().enumerate() {
+                    // The damage tracker keeps one state per id: an element in a later piece is
+                    // namespaced by it.
+                    let cut_out = walked.iter().filter_map(|e| {
+                        CropRenderElement::from_element(Shared(e.clone()), view.scale, cut)
+                    });
+                    elements.extend(cut_out.map(|e| match i {
+                        0 => Private::Cut(e),
+                        _ => Private::Piece(NamespacedElement::new(e, i)),
+                    }));
+                }
             }
+            if b.within.is_some() != whole {
+                // The texture holds what the other way drew, not what the tracker last saw.
+                b.drawn = false;
+            }
+            b.within = whole.then_some(cuts);
             *self.source.borrow_mut() = self.redraw(renderer, b, &elements, clear, output, &needed);
             let pass = self.pass.get();
             b.look = Some((pass.settings, pass.quality));
@@ -787,7 +812,7 @@ impl GlassCtx {
                     .collect(),
             };
             self.drawing_beneath.set(None);
-            b.backdrop.within = whole_sized.then_some(cut);
+            b.backdrop.within = whole_sized.then(|| vec![cut]);
             if let Some(source) = self.redraw(
                 renderer,
                 &mut b.backdrop,
@@ -877,8 +902,8 @@ impl GlassCtx {
                 return None;
             }
         };
-        let damage = match b.within {
-            Some(cut) => keep_within(&mut b.kept, cut, &damage, age > 0),
+        let damage = match &b.within {
+            Some(cuts) => keep_within(&mut b.kept, cuts, &damage, age > 0),
             None => damage,
         };
         b.drawn = true;
@@ -1396,12 +1421,11 @@ impl OutputBackdrop {
     }
 }
 
-/// The texels a backdrop drawn only within `cut` draws this update, disjoint: the tracker's
-/// `damage` there and what of `cut` it did not keep. `current` false: nothing drawn before is.
-/// `kept` becomes what is current after the draw: what the damage reaches outside `cut` is not.
+/// The disjoint texels a backdrop drawn only within `cuts` draws this update: `damage` there and
+/// what of `cuts` it did not keep (all of them when not `current`). Updates `kept` to match.
 fn keep_within(
     kept: &mut Vec<Rectangle<i32, Physical>>,
-    cut: Rectangle<i32, Physical>,
+    cuts: &[Rectangle<i32, Physical>],
     damage: &[Rectangle<i32, Physical>],
     current: bool,
 ) -> Vec<Rectangle<i32, Physical>> {
@@ -1409,19 +1433,19 @@ fn keep_within(
         true => std::mem::take(kept),
         false => Vec::new(),
     };
-    let fresh = Rectangle::subtract_rects_many_in_place(vec![cut], before.iter().copied());
-    let changed = damage.iter().filter_map(|r| r.intersection(cut)).collect();
+    let fresh = Rectangle::subtract_rects_many_in_place(cuts.to_vec(), before.iter().copied());
+    let changed = (damage.iter())
+        .flat_map(|r| cuts.iter().filter_map(|c| r.intersection(*c)))
+        .collect();
     let mut draw = Rectangle::subtract_rects_many_in_place(changed, fresh.iter().copied());
     draw.extend(fresh);
     draw.retain(|r| !r.is_empty());
-    let mut still = Rectangle::subtract_rects_many_in_place(
-        before,
-        damage.iter().copied().chain(std::iter::once(cut)),
-    );
+    let mut still =
+        Rectangle::subtract_rects_many_in_place(before, damage.iter().chain(cuts).copied());
     if still.len() >= KEPT_PIECES {
         still.clear();
     }
-    still.push(cut);
+    still.extend_from_slice(cuts);
     *kept = still;
     draw
 }
@@ -1430,8 +1454,10 @@ fn keep_within(
 struct Reads {
     needed: Vec<Rectangle<i32, Physical>>,
     reach: Vec<Rectangle<i32, Physical>>,
-    /// The bounds of `reach` grown by the blur's reach again: what a backdrop must hold for the
-    /// glass. None for glass off the output.
+    /// Each of `reach` grown by the blur's reach again: what a backdrop must hold for the glass,
+    /// a frame's ring and not its client's middle.
+    feeds: Vec<Rectangle<i32, Physical>>,
+    /// The bounds of `feeds`; None for glass off the output.
     feed: Option<Rectangle<i32, Physical>>,
 }
 
@@ -1458,6 +1484,7 @@ impl Reads {
         let mut out = Reads {
             needed: Vec::new(),
             reach: Vec::new(),
+            feeds: Vec::new(),
             feed: None,
         };
         for shape in &pane.shapes {
@@ -1465,29 +1492,20 @@ impl Reads {
             let past =
                 Lens::new(s.material, r, seen, scale).map_or(0, |l| l.reach()) + keep + pass.lead;
             for part in r.subtract_rects(holes.iter().copied()) {
-                let grow = |g: i32| {
+                let grow = |r: Rectangle<i32, Physical>, g: i32| {
                     Rectangle::new(
-                        (part.loc.x - g, part.loc.y - g).into(),
-                        (part.size.w + 2 * g, part.size.h + 2 * g).into(),
+                        (r.loc.x - g, r.loc.y - g).into(),
+                        (r.size.w + 2 * g, r.size.h + 2 * g).into(),
                     )
                     .intersection(output)
                 };
-                out.needed.extend(grow(past + texel));
-                out.reach.extend(grow(past + blur));
+                out.needed.extend(grow(part, past + texel));
+                let reach = grow(part, past + blur);
+                out.reach.extend(reach);
+                out.feeds.extend(reach.and_then(|r| grow(r, blur)));
             }
         }
-        out.feed = out
-            .reach
-            .iter()
-            .copied()
-            .reduce(|a, b| a.merge(b))
-            .and_then(|r| {
-                Rectangle::new(
-                    (r.loc.x - blur, r.loc.y - blur).into(),
-                    (r.size.w + 2 * blur, r.size.h + 2 * blur).into(),
-                )
-                .intersection(output)
-            });
+        out.feed = out.feeds.iter().copied().reduce(|a, b| a.merge(b));
         out
     }
 }
