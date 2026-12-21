@@ -1897,7 +1897,7 @@ impl Explorer {
             if let Some(left) = self.cancel_search(ctx) {
                 return left;
             }
-            return self.refresh(ctx);
+            return self.refresh_asked(ctx);
         }
         self.history.visit(place.clone());
         self.show(place, ctx)
@@ -2132,9 +2132,19 @@ impl Explorer {
     }
 
     /// Re-list the current place, keeping the selection by path and leaving the
-    /// history alone: F5, View > Refresh, and Enter on the address already shown. The Folders
-    /// tree reads the place's node again. A closed window lists nothing.
+    /// history alone. The Folders tree reads the place's node again. A closed window lists
+    /// nothing.
     pub fn refresh(&mut self, ctx: &mut Ctx) -> Reply {
+        self.relist(false, ctx)
+    }
+
+    /// [`Explorer::refresh`] the user asked for: F5, View > Refresh, and Enter on the address
+    /// already shown. Its listing also walks the songs below a Music folder again.
+    pub(crate) fn refresh_asked(&mut self, ctx: &mut Ctx) -> Reply {
+        self.relist(true, ctx)
+    }
+
+    fn relist(&mut self, asked: bool, ctx: &mut Ctx) -> Reply {
         if self.closing {
             return Reply::none();
         }
@@ -2150,6 +2160,9 @@ impl Explorer {
         let here = self.place.clone();
         if here == Place::Computer {
             self.mounts_seen.clear();
+        }
+        if asked {
+            self.songs_below.rewalk();
         }
         self.keeping_view(ctx, |ex, ctx| ex.show(here, ctx))
     }

@@ -735,6 +735,10 @@ fn albums(ctx: &mut Ctx, files: &[&str]) -> (tempfile::TempDir, Explorer) {
     ex.globs = std::sync::Arc::new(reprisefs::apps::MimeDb::parse([
         "50:audio/mpeg:*.mp3\n50:audio/ogg:*.ogg\n50:text/plain:*.txt\n",
     ]));
+    // A user-dirs read that missed the window's start would put the session's roots back at the
+    // next listing.
+    crate::tests::wake_until(&mut ex, ctx, |_| crate::place::user_dirs_landed());
+    ex.land_specials();
     ex.roots.music = vec![dir.path().to_path_buf()];
     ex.read_songs_below(ctx);
     read_below(&mut ex, ctx);
@@ -822,6 +826,19 @@ fn a_relist_keeps_the_songs_below_only_while_the_subfolders_stand() {
     ex.read_songs_below(&mut ctx);
     assert_eq!(ex.songs_below_here(), None, "the removed album's song");
     assert!(ex.run(Command::PlayAll, &mut ctx).spawn.is_empty());
+}
+
+#[test]
+fn f5_walks_again_for_a_song_added_two_folders_down() {
+    let mut ctx = test_ctx();
+    let (dir, mut ex) = albums(&mut ctx, &["Artist/Album/01 First.mp3"]);
+    std::fs::write(dir.path().join("Artist/Album/02 Second.mp3"), "x").expect("write");
+    ex.run(Command::Refresh, &mut ctx);
+    let expected =
+        ["01 First.mp3", "02 Second.mp3"].map(|n| dir.path().join("Artist/Album").join(n));
+    crate::tests::wake_until(&mut ex, &mut ctx, |ex| {
+        ex.songs_below_here() == Some(("audio/mpeg", &expected[..]))
+    });
 }
 
 #[test]

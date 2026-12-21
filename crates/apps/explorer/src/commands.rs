@@ -510,7 +510,7 @@ impl Explorer {
                 if let Some(pins) = &self.pins {
                     pins.refresh();
                 }
-                self.refresh(ctx)
+                self.refresh_asked(ctx)
             }
             Command::Open => self.open_in_program(ctx),
             Command::Run(open) => self.open_selected_as(open, ctx),
