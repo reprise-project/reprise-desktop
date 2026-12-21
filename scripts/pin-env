@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Runs a command under CI's font and locale environment, the one the pixel pins are drawn in: it sets
-# REPRISE_TEST_FONTS to scripts/test-fonts.sh's set and REPRISE_TEST_STRICT=1, under a fontconfig
-# that sees only this machine's DejaVu (the CI image's one system font).
+# Runs a command under CI's fonts, locale and time zone, the environment the pixel pins are drawn
+# in: it sets REPRISE_TEST_FONTS to scripts/test-fonts.sh's set and REPRISE_TEST_STRICT=1, under a
+# fontconfig that sees only this machine's DejaVu (the CI image's one system font), and TZ=UTC.
 # Usage: scripts/pin-env CMD [ARGS...], e.g. scripts/pin-env cargo test -p reprisekit
 set -euo pipefail
 
@@ -48,4 +48,6 @@ export FONTCONFIG_FILE=$conf REPRISE_TEST_FONTS=$test_fonts REPRISE_TEST_STRICT=
 for var in $(compgen -e | grep -xE 'LANG|LANGUAGE|LC_[A-Z_]+'); do
     unset "$var"
 done
+# CI's container runs in UTC, so a pin that shows a local time draws CI's.
+export TZ=UTC
 exec "$@"
