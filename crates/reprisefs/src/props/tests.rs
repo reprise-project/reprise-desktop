@@ -1520,3 +1520,33 @@ fn open_runs_the_default_program_else_shows_the_file_in_its_folder() {
     };
     assert_eq!(open_command(path, Err(refused)), shown, "a refused Exec=");
 }
+
+#[test]
+fn a_twin_standing_in_for_a_parent_types_default_is_one_the_parent_keeps() {
+    let tree = MimeTree::parse([""], ["text/x-csrc text/plain\n"]);
+    let mut apps: Vec<AppEntry> = [
+        "editor.desktop",
+        "editor_editor.desktop",
+        "org.x.Editor.desktop",
+    ]
+    .iter()
+    .map(|id| AppEntry {
+        name: "Editor".into(),
+        ..app(id, &["text/plain"])
+    })
+    .collect();
+    apps[0].shown = false;
+    let lists = [MimeList::parse(
+        "[Default Applications]\ntext/plain=editor.desktop\n\
+         [Removed Associations]\ntext/plain=editor_editor.desktop;\n",
+    )];
+    let at = default_type_in_lists(&lists, &tree, "text/x-csrc", &apps);
+    assert_eq!(at, "text/plain");
+    assert_eq!(
+        default_type_in_lists(&lists, &tree, "image/png", &apps),
+        "image/png",
+        "a type with no default is its own"
+    );
+    let removed = |id: &apps::DesktopId| removed_in_lists(&lists, &tree, &at, id);
+    assert_eq!(apps::listed_as(&apps, &[1, 2], 0, &removed), 2);
+}

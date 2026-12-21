@@ -414,9 +414,11 @@ impl Defaults {
         props::default_in_lists(&self.parsed, &self.tree, mime, &self.apps)
     }
 
-    /// Whether the lists take `id` off `mime` ([`props::removed_in_lists`]).
+    /// Whether the lists take `id` off the type `mime`'s default is found on
+    /// ([`props::default_type_in_lists`], [`props::removed_in_lists`]).
     pub fn removed(&self, mime: &str, id: &reprisefs::apps::DesktopId) -> bool {
-        props::removed_in_lists(&self.parsed, &self.tree, mime, id)
+        let at = props::default_type_in_lists(&self.parsed, &self.tree, mime, &self.apps);
+        props::removed_in_lists(&self.parsed, &self.tree, &at, id)
     }
 
     /// [`reprisefs::apps::listed_as`] among `offer` for type `mime`.

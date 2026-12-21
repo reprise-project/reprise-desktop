@@ -1226,6 +1226,11 @@ impl Defaults {
         MimeTree::shared()
     }
 
+    /// [`default_type_in_lists`] in these lists and tree.
+    pub fn default_type(&self, mime: &str, apps: &[AppEntry]) -> String {
+        default_type_in_lists(&self.lists, &self.tree(), mime, apps)
+    }
+
     /// [`removed_in_lists`] in these lists and tree.
     pub fn removed(&self, mime: &str, id: &apps::DesktopId) -> bool {
         removed_in_lists(&self.lists, &self.tree(), mime, id)
@@ -1233,7 +1238,8 @@ impl Defaults {
 }
 
 /// Whether `lists` take `id` off `mime` (or an alias of it) under `[Removed Associations]`, no
-/// list at or above naming it back ([`default_in_lists`]'s rule).
+/// list at or above naming it back ([`default_in_lists`]'s rule). A twin standing in for a default
+/// asks this of [`default_type_in_lists`].
 pub fn removed_in_lists(
     lists: &[MimeList],
     tree: &MimeTree,
@@ -1345,6 +1351,27 @@ pub fn default_in_lists(
     mime: &str,
     apps: &[AppEntry],
 ) -> Option<usize> {
+    default_step(lists, tree, mime, apps).map(|(i, _)| i)
+}
+
+/// The type of `mime`'s lineage that [`default_in_lists`] finds the default on, `mime` itself when
+/// none has one: a twin standing in for the default is one the lists keep for that type.
+pub fn default_type_in_lists(
+    lists: &[MimeList],
+    tree: &MimeTree,
+    mime: &str,
+    apps: &[AppEntry],
+) -> String {
+    default_step(lists, tree, mime, apps).map_or_else(|| mime.to_string(), |(_, step)| step)
+}
+
+/// [`default_in_lists`]'s pick and the lineage step it was found on.
+fn default_step(
+    lists: &[MimeList],
+    tree: &MimeTree,
+    mime: &str,
+    apps: &[AppEntry],
+) -> Option<(usize, String)> {
     let mut seen: Vec<String> = Vec::new();
     for step in tree.lineage(mime) {
         let canonical = tree.canonical(&step);
@@ -1352,9 +1379,8 @@ pub fn default_in_lists(
             continue;
         }
         seen.push(canonical);
-        let found = default_of_names(lists, &tree.names(&step), apps);
-        if found.is_some() {
-            return found;
+        if let Some(found) = default_of_names(lists, &tree.names(&step), apps) {
+            return Some((found, step));
         }
     }
     None
