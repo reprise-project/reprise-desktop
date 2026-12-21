@@ -259,7 +259,7 @@ impl Default for Config {
             window_shake: false,
             title_double_click: TitleDoubleClick::Maximize,
             dim_inactive: 0,
-            hidden_frame_rate: 0,
+            hidden_frame_rate: 30,
             session: SessionConfig::default(),
             icons: IconsConfig::default(),
             cursor: CursorConfig::default(),

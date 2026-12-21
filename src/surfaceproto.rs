@@ -7,7 +7,8 @@
 //! A surface's primary output passes its fifo barriers and commit timers (`frame_done`,
 //! `before_frame`), asked at commit for the frame a timer shows in (`ask_frame`); a surface no
 //! output shows (hidden, or covered by opaque windows) has them passed at the refresh rate, or
-//! at `[windows] hidden_frame_rate` when that is slower, without asking a frame (`tick`).
+//! at `[windows] hidden_frame_rate` when that is slower and no live picture or capture shows its
+//! window, without asking a frame (`tick`).
 //!
 //! A commit with a dmabuf waits for the buffer to be ready before it
 //! applies: on its explicit-sync acquire point when it set one, else on
@@ -78,8 +79,10 @@ pub struct SurfaceProtos {
     commit_timing: CommitTimingManagerState,
     /// Surfaces with a commit waiting on a fifo barrier or a commit timer.
     waiting: Vec<Waiting>,
-    /// The timer running while `waiting` holds a surface (`tick`, every `tick_interval`).
-    tick: Option<RegistrationToken>,
+    /// The timer running while `waiting` holds a surface (`tick`), and its interval.
+    tick: Option<(RegistrationToken, Duration)>,
+    /// When a tick next passes the barriers of windows nothing shows (monotonic).
+    hidden_due: Duration,
 }
 
 impl SurfaceProtos {
@@ -96,6 +99,7 @@ impl SurfaceProtos {
             commit_timing: CommitTimingManagerState::new::<State>(dh),
             waiting: Vec::new(),
             tick: None,
+            hidden_due: Duration::ZERO,
         }
     }
 
@@ -334,35 +338,54 @@ fn wait(state: &mut State, surface: &WlSurface, barrier: Option<Barrier>) {
             barriers: barrier.into_iter().collect(),
         }),
     }
-    if protos.tick.is_none() {
-        start_tick(state);
+    match state.surface_protos.tick {
+        None => start_tick(state),
+        Some((_, every)) if every > refresh(state) && pictured(state, surface) => {
+            restart_tick(state);
+        }
+        Some(_) => {}
     }
 }
 
 fn start_tick(state: &mut State) {
-    let token =
-        state
-            .handle
-            .insert_source(Timer::from_duration(tick_interval(state)), |_, _, state| {
-                if tick(state) {
-                    TimeoutAction::ToDuration(tick_interval(state))
-                } else {
-                    state.surface_protos.tick = None;
-                    TimeoutAction::Drop
-                }
-            });
+    let every = tick_interval(state);
+    let token = (state.handle).insert_source(Timer::from_duration(every), |_, _, state| {
+        if !tick(state) {
+            state.surface_protos.tick = None;
+            return TimeoutAction::Drop;
+        }
+        let next = tick_interval(state);
+        if let Some((_, every)) = &mut state.surface_protos.tick {
+            *every = next;
+        }
+        TimeoutAction::ToDuration(next)
+    });
     match token {
-        Ok(t) => state.surface_protos.tick = Some(t),
+        Ok(t) => state.surface_protos.tick = Some((t, every)),
         Err(e) => log::warn!("fifo timer: {}", e.error),
     }
 }
 
 /// `[windows] hidden_frame_rate` changed: a running tick restarts at the new interval.
 pub fn hidden_rate_changed(state: &mut State) {
-    if let Some(token) = state.surface_protos.tick.take() {
-        state.handle.remove(token);
-        start_tick(state);
+    state.surface_protos.hidden_due = Duration::ZERO;
+    if state.surface_protos.tick.is_some() {
+        restart_tick(state);
     }
+}
+
+fn restart_tick(state: &mut State) {
+    if let Some((token, _)) = state.surface_protos.tick.take() {
+        state.handle.remove(token);
+    }
+    start_tick(state);
+}
+
+/// Whether `surface` is of a window a live picture or a capture shows, which keeps the refresh
+/// rate while no screen shows it.
+fn pictured(state: &State, surface: &WlSurface) -> bool {
+    !state.desktop_locked()
+        && (state.window_for_surface(&root(surface))).is_some_and(|w| state.pictured(w))
 }
 
 /// Ask `output` for the frame that shows at `at` (monotonic). The tick runs out of
@@ -381,9 +404,14 @@ fn refresh(state: &State) -> Duration {
     crate::framepace::interval(fastest.unwrap_or(0))
 }
 
-/// How often `tick` runs: the refresh interval, or `[windows] hidden_frame_rate`'s when longer.
+/// How often `tick` runs: the refresh interval while a pictured window waits, else that or
+/// `[windows] hidden_frame_rate`'s when longer.
 fn tick_interval(state: &State) -> Duration {
-    capped(refresh(state), state.config.hidden_frame_rate)
+    let pictured = (state.surface_protos.waiting.iter())
+        .filter_map(|w| w.surface.upgrade().ok())
+        .any(|s| pictured(state, &s));
+    let hz = state.config.hidden_frame_rate;
+    capped(refresh(state), if pictured { 0 } else { hz })
 }
 
 /// `refresh`, no shorter than a frame at `hz` frames a second; 0 is no cap.
@@ -430,21 +458,21 @@ struct Release {
     timers_by: Option<Duration>,
 }
 
-/// A `tick`'s choice for a surface: one no output shows passes its barrier and the timers due by
-/// `now`; a shown one is left to its output.
-fn on_tick(shown: bool, now: Duration) -> Release {
+/// A `tick`'s choice for a surface: one no output shows passes the timers due by `now`, and its
+/// barrier when `fifo`; a shown one is left to its output.
+fn on_tick(shown: bool, fifo: bool, now: Duration) -> Release {
     if shown {
         return Release::default();
     }
     Release {
-        fifo: true,
+        fifo,
         timers_by: Some(now),
     }
 }
 
 /// Release `pick`'s choice on each waiting surface, given its root's primary output, then let
 /// the commits that waited apply.
-fn release(state: &mut State, mut pick: impl FnMut(&WlSurface, Option<Output>) -> Release) {
+fn release(state: &mut State, mut pick: impl FnMut(&State, &WlSurface, Option<Output>) -> Release) {
     let surfaces: Vec<WlSurface> = (state.surface_protos.waiting.iter())
         .filter_map(|w| w.surface.upgrade().ok())
         .collect();
@@ -452,7 +480,7 @@ fn release(state: &mut State, mut pick: impl FnMut(&WlSurface, Option<Output>) -
     let mut clients: HashMap<ClientId, Client> = HashMap::new();
     for surface in surfaces {
         let primary = state.scene.surface_primary_output(&root(&surface));
-        let r = pick(&surface, primary);
+        let r = pick(state, &surface, primary);
         let freed = with_states(&surface, |data| {
             let mut freed = false;
             if r.fifo
@@ -496,7 +524,7 @@ pub fn frame_done(state: &mut State, output: &Output) {
     if state.surface_protos.waiting.is_empty() {
         return;
     }
-    release(state, |_, primary| Release {
+    release(state, |_, _, primary| Release {
         fifo: primary.as_ref() == Some(output),
         timers_by: None,
     });
@@ -508,7 +536,7 @@ pub fn before_frame(state: &mut State, output: &Output, shows_at: Duration) {
     if state.surface_protos.waiting.is_empty() {
         return;
     }
-    release(state, |_, primary| Release {
+    release(state, |_, _, primary| Release {
         fifo: false,
         timers_by: (primary.as_ref() == Some(output)).then_some(shows_at),
     });
@@ -526,7 +554,19 @@ pub fn before_frame(state: &mut State, output: &Output, shows_at: Duration) {
 /// The tick timer's turn: whether it runs again.
 fn tick(state: &mut State) -> bool {
     let now = state.now();
-    release(state, |_, primary| on_tick(primary.is_some(), now));
+    let refresh = refresh(state);
+    // Half a refresh early counts, so ticks at the refresh rate don't round the wait up.
+    let due = now + refresh / 2 >= state.surface_protos.hidden_due;
+    let mut passed = false;
+    release(state, |state, surface, primary| {
+        let shown = primary.is_some();
+        let unseen = !shown && !pictured(state, surface);
+        passed |= unseen && due;
+        on_tick(shown, !unseen || due, now)
+    });
+    if passed {
+        state.surface_protos.hidden_due = now + capped(refresh, state.config.hidden_frame_rate);
+    }
     !state.surface_protos.waiting.is_empty()
 }
 
@@ -1139,8 +1179,8 @@ mod tests {
             fifo: true,
             timers_by: Some(now),
         };
-        assert_eq!(on_tick(false, now), all);
-        assert_eq!(on_tick(true, now), Release::default());
+        assert_eq!(on_tick(false, true, now), all);
+        assert_eq!(on_tick(true, true, now), Release::default());
     }
 
     #[test]
@@ -1220,6 +1260,54 @@ mod tests {
     }
 
     #[test]
+    fn a_window_a_capture_or_mini_view_shows_keeps_the_refresh_rate_on_a_hidden_desktop() {
+        for (how, limit_ms) in [("nothing", 100), ("a capture", 300), ("a Mini View", 300)] {
+            let mut h = at_100hz(1);
+            h.state.set_desktop_count(2);
+            let mut c = h.connect();
+            let t = h.map_toplevel(&mut c, "fifo", 200, 150);
+            let mut capture = h.connect_capture((200, 150));
+            match how {
+                "a capture" => drop(capture.window_session(&mut h)),
+                "a Mini View" => crate::miniview::toggle(&mut h.state, t.id),
+                _ => {}
+            }
+            h.state.move_to_desktop(&[t.id], 1);
+            h.run_for(50);
+            let surface = c.side.shells[t.shell].surface.clone();
+            let server = server_side(&h, &c, &surface);
+            commit_behind_barrier(&mut h, &mut c, &surface);
+            assert_eq!(
+                buffer_scale(&server),
+                1,
+                "{how}: no output's frame passes it"
+            );
+            assert_eq!(
+                applies_within(&mut h, &server, Duration::from_millis(limit_ms)),
+                how != "nothing",
+                "{how}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_tick_at_the_refresh_rate_passes_an_unseen_windows_barrier_only_when_it_is_due() {
+        let mut h = at_100hz(4);
+        let mut c = h.connect();
+        let surface = h.bare_client_surface(&mut c);
+        let server = server_side(&h, &c, &surface);
+        commit_behind_barrier(&mut h, &mut c, &surface);
+        h.state.surface_protos.hidden_due = h.state.now() + Duration::from_millis(20);
+        assert!(tick(&mut h.state));
+        assert_eq!(buffer_scale(&server), 1, "not due");
+        h.state.surface_protos.hidden_due = h.state.now();
+        tick(&mut h.state);
+        assert_eq!(buffer_scale(&server), 2, "due");
+        let left = h.state.surface_protos.hidden_due - h.state.now();
+        assert!(left > Duration::from_millis(200), "the next is 250 ms on");
+    }
+
+    #[test]
     fn a_reload_restarts_the_tick_at_the_new_hidden_frame_rate() {
         let mut h = at_100hz(1);
         let mut c = h.connect();
@@ -1227,7 +1315,8 @@ mod tests {
         let server = server_side(&h, &c, &surface);
         commit_behind_barrier(&mut h, &mut c, &surface);
         assert_eq!(tick_interval(&h.state), Duration::from_secs(1));
-        crate::configwatch::reload(&mut h.state, Config::default());
+        let uncapped = Config::parse("[windows]\nhidden_frame_rate = 0\n").unwrap();
+        crate::configwatch::reload(&mut h.state, uncapped);
         assert_eq!(tick_interval(&h.state), Duration::from_millis(10));
         assert!(
             applies_within(&mut h, &server, Duration::from_millis(500)),
