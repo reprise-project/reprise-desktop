@@ -30,6 +30,7 @@ pub(crate) use fileio::{
     create_temp_ending, gadget_folder, gvfs_root, on_a_drive, read_held, read_opened, temp_part,
 };
 pub use left::{Left, LeftOut, Stayed, Why};
+pub(crate) use mounts::mount_points;
 pub use mounts::{is_mount_point, mount_root, refuse_holding_mount, refuse_mount_point};
 pub(crate) use parts::Part;
 #[cfg(test)]

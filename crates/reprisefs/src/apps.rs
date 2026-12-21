@@ -2067,25 +2067,22 @@ pub fn find_file(id: &DesktopId) -> Option<PathBuf> {
 }
 
 /// The file [`scan`] reads for `id` over `dirs`: the first directory holding it wins, and in one
-/// directory `a-b.desktop` comes before `a/b.desktop`.
+/// directory `a-b.desktop` comes before `a/b.desktop`. Only the folders that begin `id` are walked
+/// (`a/` for `a-b.desktop`), a link among them as a scan reaches it.
 pub fn find_file_in(dirs: &[PathBuf], id: &DesktopId) -> Option<PathBuf> {
-    dirs.iter().find_map(|d| resolve(d, id.as_str(), 0))
-}
-
-fn resolve(dir: &Path, rest: &str, depth: usize) -> Option<PathBuf> {
-    let file = dir.join(rest);
-    if file.is_file() {
-        return Some(file);
-    }
-    if depth == MAX_DEPTH {
-        return None;
-    }
-    rest.match_indices('-').find_map(|(i, _)| {
-        let name = &rest[..i];
-        let sub = dir.join(name);
-        (!matches!(name, "" | "." | "..") && sub.is_dir())
-            .then(|| resolve(&sub, &rest[i + 1..], depth + 1))
-            .flatten()
+    let mounts = crate::ops::mount_points();
+    let walking = Walking::Find(id.as_str());
+    dirs.iter().find_map(|d| {
+        let folders = walk_from(
+            d,
+            String::new(),
+            0,
+            &mut Seen::new(),
+            &mut Vec::new(),
+            walking,
+            &mounts,
+        );
+        folders.iter().find_map(|f| f.found(id.as_str()))
     })
 }
 
@@ -2104,8 +2101,17 @@ struct Folder {
     /// `(id, file, text)` per `.desktop` file, the id being the path below the applications
     /// directory with `/` as `-` (`wine/Programs/App.desktop` is `wine-Programs-App.desktop`).
     files: Vec<(DesktopId, PathBuf, Text)>,
-    /// Below a link: listed by [`linked_folders`].
+    /// Below a link or mount point: listed by [`linked_folders`].
     linked: bool,
+}
+
+impl Folder {
+    /// The file of id `id` it holds, unless it is a link that did not answer.
+    fn found(&self, id: &str) -> Option<PathBuf> {
+        (self.files.iter())
+            .find(|(i, _, text)| i.as_str() == id && !matches!(text, Text::Read(None)))
+            .map(|(_, path, _)| path.clone())
+    }
 }
 
 /// A `.desktop` file's text as the walk found it.
@@ -2161,35 +2167,63 @@ type Seen = std::collections::HashSet<(u64, u64)>;
 /// A `.desktop` file's name and text, None where unreadable.
 type NamedText = (String, Option<String>);
 
-/// `dir` and the folders below it, each before its subfolders. A folder reached twice (a
-/// symlink loop) is read once. A folder reached through a link comes with everything below it
-/// from [`linked_folders`], so one on a mount that stopped answering never holds the walk.
+/// `dir` and its folders, each before its subfolders and each read once, links and mount points
+/// below it through [`linked`].
 fn walk(dir: &Path) -> Vec<Folder> {
     let mut reached = Vec::new();
-    let out = walk_from(dir, String::new(), 0, &mut Seen::new(), Some(&mut reached));
+    let mounts = crate::ops::mount_points();
+    let out = walk_from(
+        dir,
+        String::new(),
+        0,
+        &mut Seen::new(),
+        &mut reached,
+        Walking::Top,
+        &mounts,
+    );
     linked::keep_reached(dir, &reached);
     out
 }
 
-/// [`walk`] from `root` at `depth`, its ids starting with `prefix`. With `reached` a link goes to
-/// [`linked_folders`], a folder's linked `.desktop` files to [`linked_files`], and either onto
-/// `reached`; else it is walked here and every `.desktop` file read.
+/// How [`walk_from`] walks.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Walking<'a> {
+    /// An applications directory, whose `.desktop` texts the scan reads.
+    Top,
+    /// A link's own listing, which reads them.
+    BelowLink,
+    /// To the first file of this id, as [`Walking::Top`].
+    Find(&'a str),
+}
+
+/// [`walk`] from `root` at `depth`, its ids starting with `prefix`, with the links and mount points
+/// below it put onto `reached`; `mounts` holds every mount point.
 fn walk_from(
     root: &Path,
     prefix: String,
     depth: usize,
     seen: &mut Seen,
-    mut reached: Option<&mut Vec<PathBuf>>,
+    reached: &mut Vec<PathBuf>,
+    walking: Walking,
+    mounts: &[PathBuf],
 ) -> Vec<Folder> {
-    let apart = reached.is_some();
+    let below_link = walking == Walking::BelowLink;
+    let wanted = |named: &str| !matches!(walking, Walking::Find(id) if id != named);
+    let wanted_below = |sub: &str| !matches!(walking, Walking::Find(id) if !id.starts_with(sub));
+    // The mount table names real paths; a folder that is no link is its parent's real path joined
+    // with its name.
+    let real = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
     let mut out = Vec::new();
-    let mut todo = vec![(root.to_path_buf(), prefix, depth, false)];
-    while let Some((path, prefix, depth, link)) = todo.pop() {
+    let mut todo = vec![(root.to_path_buf(), real, prefix, depth, false)];
+    while let Some((path, real, prefix, depth, link)) = todo.pop() {
+        if let Walking::Find(id) = walking
+            && out.iter().any(|f: &Folder| f.found(id).is_some())
+        {
+            break;
+        }
         if link {
-            out.extend(linked_folders(&path, &prefix, depth, seen));
-            if let Some(reached) = reached.as_mut() {
-                reached.push(path);
-            }
+            out.extend(linked_folders(&path, &prefix, depth, seen, reached));
+            reached.push(path);
             continue;
         }
         let Some(Listing { id, entries }) = listing(&path) else {
@@ -2203,23 +2237,28 @@ fn walk_from(
         let mut subs = Vec::new();
         for (name, below) in entries {
             let child = path.join(&name);
-            if let Some(id) = DesktopId::from_file_name(&format!("{prefix}{name}")) {
-                match (apart, below) {
-                    (true, Below::Link) => links.push((id, name)),
-                    (true, _) => files.push((id, child, Text::Unread)),
-                    (false, _) => {
+            let named = format!("{prefix}{name}");
+            if let Some(id) = DesktopId::from_file_name(&named) {
+                match below {
+                    _ if !wanted(&named) => {}
+                    Below::Link => links.push((id, name)),
+                    Below::Folder => {}
+                    Below::Other if below_link => {
                         let text = Text::Read(read_desktop_file(&child).ok());
                         files.push((id, child, text));
                     }
+                    Below::Other => files.push((id, child, Text::Unread)),
                 }
-            } else if depth < MAX_DEPTH && below != Below::Other {
-                let link = apart && below == Below::Link;
-                subs.push((child, format!("{prefix}{name}-"), depth + 1, link));
+            } else if depth < MAX_DEPTH
+                && below != Below::Other
+                && wanted_below(&format!("{named}-"))
+            {
+                let real = real.join(&name);
+                let link = below == Below::Link || mounts.contains(&real);
+                subs.push((child, real, format!("{named}-"), depth + 1, link));
             }
         }
-        if let Some(reached) = reached.as_mut() {
-            reached.extend(links.iter().map(|(_, name)| path.join(name)));
-        }
+        reached.extend(links.iter().map(|(_, name)| path.join(name)));
         files.extend(linked_files(&path, links, |p| read_desktop_file(p).ok()));
         // Popped last-first: reversed, the folders are read in name order.
         subs.reverse();
@@ -2227,7 +2266,7 @@ fn walk_from(
         out.push(Folder {
             path,
             files,
-            linked: !apart,
+            linked: below_link,
         });
     }
     out
@@ -2240,6 +2279,8 @@ struct Linked {
     folders: Vec<(Vec<String>, Vec<NamedText>)>,
     /// The walk's [`Seen`] with the folders this listing read.
     seen: Seen,
+    /// The links and mount points below the link, each listed on a thread of its own.
+    reached: Vec<PathBuf>,
 }
 
 /// Compares what a scan shows, as a mount may number its folders anew on each listing.
@@ -2251,7 +2292,17 @@ impl PartialEq for Linked {
 
 impl Linked {
     fn read(link: &Path, prefix: String, depth: usize, mut seen: Seen) -> Linked {
-        let folders = walk_from(link, prefix, depth, &mut seen, None);
+        let mut reached = Vec::new();
+        let mounts = crate::ops::mount_points();
+        let folders = walk_from(
+            link,
+            prefix,
+            depth,
+            &mut seen,
+            &mut reached,
+            Walking::BelowLink,
+            &mounts,
+        );
         let folders = (folders.into_iter())
             .map(|f| {
                 let below = f.path.strip_prefix(link).unwrap_or(Path::new(""));
@@ -2269,7 +2320,11 @@ impl Linked {
                 (rel, files)
             })
             .collect();
-        Linked { folders, seen }
+        Linked {
+            folders,
+            seen,
+            reached,
+        }
     }
 }
 
@@ -2293,14 +2348,22 @@ where
         .collect()
 }
 
-/// The folders below `link` from its listing on a thread of its own ([`linked::list`]).
-fn linked_folders(link: &Path, prefix: &str, depth: usize, seen: &mut Seen) -> Vec<Folder> {
+/// The folders below `link` from its listing on a thread of its own ([`linked::list`]), with the
+/// links and mount points below it added to `reached`.
+fn linked_folders(
+    link: &Path,
+    prefix: &str,
+    depth: usize,
+    seen: &mut Seen,
+    reached: &mut Vec<PathBuf>,
+) -> Vec<Folder> {
     let (owned, held, start) = (link.to_path_buf(), seen.clone(), prefix.to_string());
     let read = move || Linked::read(&owned, start.clone(), depth, held.clone());
     let Some(found) = linked::list(link, read) else {
         return Vec::new();
     };
     seen.extend(found.seen);
+    reached.extend(found.reached);
     (found.folders.into_iter())
         .map(|(rel, files)| {
             let path = rel.iter().fold(link.to_path_buf(), |p, n| p.join(n));
