@@ -653,7 +653,7 @@ pub fn access(tp: &TaskPane, lay: &Layout, tree: &mut Tree, parent: NodeId) -> O
             Body::Links(rows) => {
                 for (i, row) in rows.iter().enumerate() {
                     let r = lay
-                        .rows
+                        .targets
                         .get(k)
                         .and_then(|rs| rs.get(i))
                         .copied()
@@ -1040,6 +1040,36 @@ mod tests {
             .filter_map(|(_, n)| n.label())
             .collect();
         assert_eq!(groups, ["Other Places", "Details"]);
+    }
+
+    #[test]
+    fn a_link_node_is_its_hit_box() {
+        let (theme, text) = renderer();
+        let px = theme.fonts.size_px;
+        let mut tp = pane();
+        tp.sections[0].open = true;
+        let lay = layout(&tp, &text, px, PANE, &ControlMetrics::CLASSIC);
+        let mut tree = Tree::window("Folder", (200, 600));
+        access(&tp, &lay, &mut tree, crate::access::ROOT);
+        let links: Vec<_> = tree
+            .nodes()
+            .filter(|(_, n)| n.role() == Role::Link)
+            .filter_map(|(_, n)| n.bounds())
+            .collect();
+        assert!(!links.is_empty());
+        let targets = lay.targets.iter().flatten();
+        for (b, t) in links.iter().zip(targets) {
+            assert_eq!(
+                *b,
+                crate::access::bounds(*t),
+                "the node is the link's hit box"
+            );
+            let (x, y) = (((b.x0 + b.x1) / 2.0) as i32, ((b.y0 + b.y1) / 2.0) as i32);
+            assert!(
+                matches!(hit(&tp, &lay, x, y), Hit::Row(..)),
+                "the node's centre ({x}, {y}) runs the link"
+            );
+        }
     }
 
     #[test]
