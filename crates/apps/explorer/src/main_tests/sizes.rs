@@ -551,3 +551,119 @@ fn a_folder_scrolled_to_its_end_shows_its_first_file_once_the_window_is_maximize
         "the first file shows"
     );
 }
+
+#[test]
+fn a_narrowing_window_takes_the_folders_bar_down_before_the_list() {
+    for pct in [100, 200] {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let mut ctx = test_ctx();
+        ctx.theme = Theme::default().with_text_size(pct);
+        ctx.text = TextRenderer::load(&ctx.theme.fonts).into();
+        let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+        let u = ctx.theme.controls().text;
+        ex.explorer_bar.width = 300;
+        ctx.size = (u.len(400), 500);
+        let lay = ex.layout(&ctx);
+        let bar = lay.bar.expect("the Folders bar shows");
+        let list = u.len(400) - bar.splitter.right();
+        assert_eq!(list, u.len(160), "{pct}%: the list keeps its least width");
+        assert_eq!(
+            bar.header.width,
+            u.len(400) - reprisekit::controls::explorerbar::SPLITTER_W - u.len(160),
+            "{pct}%: the bar gives way"
+        );
+        assert_eq!(
+            ex.explorer_bar.width, 300,
+            "{pct}%: the bar's own width is kept"
+        );
+    }
+}
+
+/// A press on a splitter the window has narrowed takes the bar from where it shows, and the
+/// width saved is the one shown.
+#[test]
+fn a_narrowed_folders_bar_follows_the_splitter_drag_from_where_it_shows() {
+    use reprisekit::controls::explorerbar::SPLITTER_W;
+    for pct in [100, 200] {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let mut ctx = test_ctx();
+        ctx.theme = Theme::default().with_text_size(pct);
+        let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+        let u = ctx.theme.controls().text;
+        ex.explorer_bar.width = 300;
+        ctx.size = (u.len(400), 500);
+        let bar = ex.layout(&ctx).bar.expect("the Folders bar shows");
+        let widest = u.len(400) - SPLITTER_W - u.len(160);
+        assert_eq!(bar.header.width, widest, "{pct}%: the bar gives way");
+        let (x, y) = (bar.splitter.x + SPLITTER_W / 2, bar.body.y + 50);
+        ex.pointer(
+            repriseapp::PointerInput::Press {
+                x,
+                y,
+                button: crate::BTN_LEFT,
+                time: 0,
+                mods: repriseapp::Mods::default(),
+            },
+            &mut ctx,
+        );
+        for (dx, shown) in [(-u.len(10), widest - u.len(10)), (u.len(10), widest)] {
+            ex.pointer(repriseapp::PointerInput::Motion { x: x + dx, y }, &mut ctx);
+            let moved = ex.layout(&ctx).bar.expect("the Folders bar shows");
+            assert_eq!(
+                moved.header.width, shown,
+                "{pct}%, {dx} px: the bar's width"
+            );
+            assert_eq!(
+                u.len(ex.explorer_bar.width),
+                shown,
+                "{pct}%, {dx} px: the width held is the one shown"
+            );
+        }
+    }
+}
+
+#[test]
+fn the_narrowest_window_keeps_the_menu_titles_the_list_and_the_status_panels() {
+    use reprisekit::interface::Interface;
+    for (look, pct) in [Interface::Classic, Interface::Blue]
+        .into_iter()
+        .flat_map(|look| [(look, 100), (look, 200)])
+    {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let mut ctx = test_ctx();
+        ctx.theme = reprisekit::interfaces::theme_for(look).with_text_size(pct);
+        ctx.text = TextRenderer::load(&ctx.theme.fonts).into();
+        let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+        ex.follow_look(&ctx);
+        let u = ctx.theme.controls().text;
+        let (w, _) = ex.min_size(repriseapp::MAIN).expect("a least size");
+        ctx.size = (w, 500);
+        let lay = ex.layout(&ctx);
+        let bar = lay.bar.expect("the Folders bar shows");
+        assert!(
+            bar.header.width >= u.len(reprisekit::controls::explorerbar::MIN_W),
+            "{look:?} at {pct}%"
+        );
+        assert!(
+            w - bar.splitter.right() >= u.len(160),
+            "{look:?} at {pct}%: the list"
+        );
+        let help = *ex.bar_layout(&ctx).frames.last().expect("titles");
+        assert!(
+            help.right() <= lay.menu.right(),
+            "{look:?} at {pct}%: Help at {help:?}"
+        );
+        let panels = statusbar::layout(&ex.status, lay.status.expect("status bar"), u);
+        let zone = *panels.last().expect("panels");
+        assert!(
+            zone.right() <= w,
+            "{look:?} at {pct}%: the zone panel at {zone:?}"
+        );
+        ex.settings.folders = false;
+        let (bare, _) = ex.min_size(repriseapp::MAIN).expect("a least size");
+        assert!(
+            bare < w,
+            "{look:?} at {pct}%: no Folders bar, a narrower least size"
+        );
+    }
+}
