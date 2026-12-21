@@ -159,6 +159,24 @@ fn log_off_asked(t: &mut TaskMgr, ctx: &mut repriseapp::Ctx, id: &str) -> (Strin
 }
 
 #[test]
+fn log_off_wears_the_shield_for_a_standard_account_on_another_user_s_session_only() {
+    let mut ctx = ctx();
+    let mut t = users_mgr(&mut ctx, true);
+    for (id, admin, want) in [
+        ("5", false, [true, false, false]),
+        ("5", true, [false; 3]),
+        ("12", false, [false; 3]),
+        ("2", false, [false; 3]),
+    ] {
+        t.admin = admin;
+        log_off_asked(&mut t, &mut ctx, id);
+        let (b, _) = t.asks.up().expect("asked");
+        assert_eq!(b.fields.shield, want, "session {id}, admin: {admin}");
+        t.asks.close();
+    }
+}
+
+#[test]
 fn the_user_s_other_session_logs_off_through_logind_and_is_named_as_theirs() {
     let mut ctx = ctx();
     let mut t = users_mgr(&mut ctx, false);

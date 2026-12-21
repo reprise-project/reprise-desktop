@@ -188,6 +188,8 @@ impl TaskMgr {
                 session = job.id.as_str()
             ),
         };
+        // logind ends the user's own sessions unasked.
+        let asks_admin = job.route == Route::Logind && !job.mine && !self.admin;
         let b = MsgBox::new(
             tr!("warning-title"),
             Fields {
@@ -198,7 +200,7 @@ impl TaskMgr {
                 min_text_h: None,
                 min_w: 0,
                 max_w: repriseapp::dialog_max_w(),
-                shield: [false; 3],
+                shield: [asks_admin, false, false],
             },
         )
         .sounding(repriseapp::sound::Event::Warning);
