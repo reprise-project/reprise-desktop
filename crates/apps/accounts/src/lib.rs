@@ -786,10 +786,11 @@ impl AccountsApp {
             return;
         };
         let px = self.forms.text.px(props::PREVIEW_PX);
-        let face = picture::of_user(&u, self.interface(), px);
+        let (face, stock) = picture::own(&u, self.interface(), px);
         let last = self.last_admin(uid);
         self.sheets += 1;
         let mut p = props::Props::new(u, face, last, self.forms.text);
+        p.pick_stock(stock);
         p.set_busy(self.job.is_some());
         self.props = Some(p);
         self.read_mode(None);

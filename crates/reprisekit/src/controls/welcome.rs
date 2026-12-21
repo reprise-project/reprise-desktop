@@ -178,7 +178,8 @@ pub struct Welcome {
     /// The Look page's text size rows: [`TEXT_SIZES`] and the picked size off them.
     sizes: Vec<u32>,
     face: Face,
-    /// The stock picture picked in the grid; none until one is, and for a browsed file.
+    /// The stock picture picked in the grid: the one picked, else the account's own when it is one;
+    /// none for a browsed file.
     stock: Option<Picture>,
     wallpapers: Wallpapers,
     screen: Screen,
@@ -443,8 +444,15 @@ impl Welcome {
         }
     }
 
-    /// The account's picture as the system has it, shown until one is picked.
+    /// The account's picture as the system has it, shown until one is picked; a stock picture is
+    /// picked in the grid.
     pub fn set_face(&mut self, face: Face, forms: &Theme) {
+        if let Face::Stock(p) = face {
+            self.stock = Some(p);
+            if self.page == Page::Picture {
+                userpicture::select(&mut self.wizard.form, Some(p));
+            }
+        }
         self.face = face;
         self.show_face(forms);
     }
@@ -784,6 +792,22 @@ mod tests {
         );
         let ev = w.wizard.form.key(Key::Space);
         assert_eq!(w.event(ev, &text, &theme), Outcome::Picture(third));
+    }
+
+    #[test]
+    fn the_accounts_stock_picture_is_picked_in_the_grid() {
+        let theme = Theme::default();
+        let (mut w, text) = welcome(&theme);
+        let p = userpic::ALL[3];
+        w.set_face(Face::Stock(p), &theme);
+        w.go(Page::Picture, &text, &theme);
+        assert_eq!(userpicture::picked(&w.wizard.form), Some(p));
+        w.set_face(Face::Stock(userpic::ALL[1]), &theme);
+        assert_eq!(
+            userpicture::picked(&w.wizard.form),
+            Some(userpic::ALL[1]),
+            "a face landing on the page picks it there"
+        );
     }
 
     #[test]

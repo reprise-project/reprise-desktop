@@ -24,6 +24,7 @@ use repriseapp::oneshot::NoticeBox;
 use repriseapp::{App, Caption, Child, Ctx, Event, FileDrop, MAIN, Reply, Start, Waker, WinId};
 use reprisefs::apps::AppEntry;
 use reprisekit::access::Tree;
+use reprisekit::art::userpic::Picture;
 
 use reprisekit::controls::filedlg::{DlgMode, Fields, FileDlg};
 use reprisekit::controls::listbox;
@@ -65,13 +66,16 @@ type Written = (u64, Result<String, String>);
 /// the scale.
 type ThumbsFor = (reprisekit::glass::Settings, i32, i32);
 
+/// The account's picture, with the stock picture it is when it is one.
+type OwnFace = (Canvas, Option<Picture>);
+
 /// What `home` answered past the loop's wait, and the background's drawings, taken on a wake.
 #[derive(Default)]
 struct Landed {
     config: Option<String>,
     pick: Option<Written>,
     entries: Option<Entries>,
-    face: Option<Option<Canvas>>,
+    face: Option<Option<OwnFace>>,
     /// Setting the account's picture: Err holds why it failed, None for a dismissed prompt.
     picture: Option<Result<(), Option<String>>>,
     thumbs: Option<(ThumbsFor, Vec<(Builtin, Canvas)>)>,
@@ -588,11 +592,15 @@ impl WelcomeApp {
     }
 
     /// The account's picture as the system has it, unless one was picked since.
-    fn took_face(&mut self, face: Option<Canvas>, ctx: &Ctx) {
+    fn took_face(&mut self, face: Option<OwnFace>, ctx: &Ctx) {
         if self.face_picked {
             return;
         }
-        let face = face.map_or(Face::Silhouette, Face::Image);
+        let face = match face {
+            None => Face::Silhouette,
+            Some((_, Some(p))) => Face::Stock(p),
+            Some((c, None)) => Face::Image(c),
+        };
         let forms = ctx.forms();
         self.welcome(ctx).set_face(face, &forms);
     }

@@ -42,12 +42,16 @@ pub fn square(c: &Canvas) -> Canvas {
 }
 
 pub fn load_file(path: &Path, px: u32) -> Option<Canvas> {
+    decode(path).map(|c| square(&c).resample_box(px, px))
+}
+
+fn decode(path: &Path) -> Option<Canvas> {
     let meta = std::fs::metadata(path).ok()?;
     if !meta.is_file() || meta.len() > MAX_BYTES || meta.len() == 0 {
         return None;
     }
     let d = Decoders::default_set().decode_file(path, (DECODE_MAX, DECODE_MAX))?;
-    Some(square(&d.canvas).resample_box(px, px))
+    Some(d.canvas)
 }
 
 pub fn load(src: &Source, px: u32) -> Option<Canvas> {
@@ -79,6 +83,21 @@ pub fn save(src: &Source) -> Result<PathBuf, String> {
 /// account's stock picture (as the Start panel, lock and login screen show it
 /// there) and in Classic and Glass the silhouette.
 pub fn of_user(u: &User, interface: Interface, px: u32) -> Canvas {
+    match file_of(u) {
+        Some(c) => square(&c).resample_box(px, px),
+        None => fallback(u, interface, px),
+    }
+}
+
+/// [`of_user`], with the stock picture the account's file holds when it holds one.
+pub fn own(u: &User, interface: Interface, px: u32) -> (Canvas, Option<Picture>) {
+    match file_of(u) {
+        Some(c) => (square(&c).resample_box(px, px), userpic::saved_stock(&c)),
+        None => (fallback(u, interface, px), None),
+    }
+}
+
+fn file_of(u: &User) -> Option<Canvas> {
     let face = u
         .you
         .then(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".face")))
@@ -86,11 +105,14 @@ pub fn of_user(u: &User, interface: Interface, px: u32) -> Canvas {
     face.iter()
         .map(PathBuf::as_path)
         .chain((!u.icon.is_empty()).then(|| Path::new(&u.icon)))
-        .find_map(|p| load_file(p, px))
-        .unwrap_or_else(|| match interface {
-            Interface::Blue => userpic::draw(userpic::ALL[userpic::stock_of(&u.login)], px),
-            Interface::Classic | Interface::Glass => userpic::silhouette(px),
-        })
+        .find_map(decode)
+}
+
+fn fallback(u: &User, interface: Interface, px: u32) -> Canvas {
+    match interface {
+        Interface::Blue => userpic::draw(userpic::ALL[userpic::stock_of(&u.login)], px),
+        Interface::Classic | Interface::Glass => userpic::silhouette(px),
+    }
 }
 
 #[cfg(test)]
@@ -140,6 +162,11 @@ mod tests {
         unsafe { std::env::set_var("XDG_RUNTIME_DIR", &dir) };
         let path = save(&Source::Stock(Picture::Planet)).unwrap();
         assert!(path.starts_with(&dir));
+        let u = User {
+            icon: path.to_string_lossy().into_owned(),
+            ..User::default()
+        };
+        assert_eq!(own(&u, Interface::Glass, 48).1, Some(Picture::Planet));
         let back = load_file(&path, 48).unwrap();
         assert_eq!((back.width, back.height), (48, 48));
         assert_eq!(
