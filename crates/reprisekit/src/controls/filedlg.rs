@@ -1299,6 +1299,20 @@ impl FileDlg {
         self.sync_crumb_icon();
     }
 
+    /// Names folder `id`'s crumbs `label` in Look in and the address, as when its name arrives
+    /// after its listing: true when one changed.
+    pub fn rename_crumb(&mut self, id: FolderId, label: &str) -> bool {
+        let mut renamed = false;
+        for c in (self.crumbs.iter_mut()).filter(|c| c.id == id && c.label != label) {
+            c.label = label.to_string();
+            renamed = true;
+        }
+        if renamed {
+            self.relist_lookin();
+        }
+        self.chrome_renamed(id, label) | renamed
+    }
+
     /// Replaces the crumbs' own icons, in the order the listing gave the crumbs.
     pub fn set_crumb_icons(&mut self, icons: Vec<Option<Canvas>>) {
         for (crumb, icon) in self.crumbs.iter_mut().zip(icons) {

@@ -313,7 +313,8 @@ struct Read {
     icons: ReadIcons,
     /// The sizes the icon files were decoded at ([`shellview::listing_px`]).
     sizes: [i32; 4],
-    /// The phone's or camera's folder holding `path`, and the device's name Look in gives it.
+    /// The phone's or camera's folder holding `path`, and its mount's own name, which Look in
+    /// gives it until [`Host::name_device`] has the device's.
     device: Option<(PathBuf, String)>,
 }
 
@@ -834,6 +835,13 @@ pub struct Host {
     searching: Option<Searching>,
     search_run: Option<Runner>,
     rerun: Option<Rerun>,
+    /// The names the volume monitors gave phones and cameras, by their FUSE folder.
+    device_names: HashMap<PathBuf, String>,
+    /// The device folder whose name the monitors are asked for, off the listing.
+    naming: Option<(PathBuf, Job<Option<String>>)>,
+    /// The device folder the listings shown are in, once its name was asked for: a miss is asked
+    /// again only on a later visit.
+    asked: Option<PathBuf>,
 }
 
 /// How long the dialog waits for a listing before it goes on. Tests wait as long as it takes.
@@ -1384,9 +1392,38 @@ impl Host {
         self.land_dropped();
         let pinned = self.follow_pins(dlg);
         let landed = self.icons_landed(dlg, cache) | self.box_landed(cache);
-        let chevron = self.land_chevron(dlg);
+        let chevron = self.land_chevron(dlg) | self.land_device_name(dlg);
         let listed = self.take_listed(dlg, cache);
         self.land_found(dlg, cache) || listed || stepped || pinned || landed || chevron
+    }
+
+    /// Asks the volume monitors for the name of the device at `folder`, once a visit: a monitor
+    /// that never answers holds up no listing.
+    fn name_device(&mut self, folder: PathBuf) {
+        if self.asked.as_ref() == Some(&folder) {
+            return;
+        }
+        self.asked = Some(folder.clone());
+        let at = folder.clone();
+        let job = Job::spawn(self.wake.as_ref(), move || {
+            reprisefs::portable::device_name(&at)
+        });
+        self.naming = Some((folder, job));
+    }
+
+    /// The device name [`Host::name_device`] asked for, kept and put on its Look in row.
+    fn land_device_name(&mut self, dlg: &mut FileDlg) -> bool {
+        let Some(name) = self.naming.as_ref().and_then(|(_, job)| job.take()) else {
+            return false;
+        };
+        let Some((folder, _)) = self.naming.take() else {
+            return false;
+        };
+        let Some(name) = name else {
+            return false;
+        };
+        self.device_names.insert(folder.clone(), name.clone());
+        dlg.rename_crumb(self.folders.id(&folder), &name)
     }
 
     /// Puts the places, toolbar and Look in folder icons on `dlg`.
@@ -2168,10 +2205,19 @@ impl Host {
         let home = std::env::var_os("HOME").map(PathBuf::from);
         let mut chain =
             reprisefs::places::dialog_chain(&path, home.as_deref(), self.drives.listed());
-        if let Some((folder, name)) = device
+        if self.asked.as_ref() != device.as_ref().map(|(folder, _)| folder) {
+            self.asked = None;
+        }
+        if let Some((folder, own)) = device
             && let Some(link) = chain.iter_mut().find(|link| link.dir == folder)
         {
-            link.label = name;
+            link.label = match self.device_names.get(&folder) {
+                Some(name) => name.clone(),
+                None => {
+                    self.name_device(folder);
+                    own
+                }
+            };
         }
         self.chain = chain.iter().map(|link| link.kind).collect();
         l.folder.crumbs = (chain.into_iter())
@@ -2444,14 +2490,13 @@ impl Host {
                 .map(PathBuf::as_path);
             let rows = reprisefs::listing::found_rows(live, &globs, query.filter.hidden, keep);
             let icons = ReadIcons::read(rows.iter().map(|r| &r.item), sizes, scale);
-            let device = reprisefs::portable::mount_holding(&query.root);
             let read = Read {
                 path: query.root,
                 rows,
                 unread: None,
                 icons,
                 sizes,
-                device,
+                device: None,
             };
             Found { serial, read }
         });

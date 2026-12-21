@@ -463,6 +463,29 @@ fn the_search_narrows_the_view_and_esc_brings_the_folder_back() {
 }
 
 #[test]
+fn a_name_landing_during_a_search_renames_its_results_crumb_and_the_folder_after() {
+    let (mut d, _, _) = glass(DlgMode::Open);
+    d.shortcut(client(&d), u32::from('e'), true, false, false);
+    typed(&mut d, "RE");
+    assert!(
+        d.rename_crumb(DOCS, "Papers"),
+        "the shown folder's name changes"
+    );
+    let labels = |d: &FileDlg| -> Vec<String> {
+        (d.chrome.nav.crumbs.crumbs.iter())
+            .map(|c| c.label.clone())
+            .collect()
+    };
+    assert_eq!(labels(&d), ["Search results in Papers"]);
+    key(&mut d, form::Key::Escape);
+    assert_eq!(
+        labels(&d),
+        ["Home", "Papers"],
+        "the search ended, the address names the folder anew"
+    );
+}
+
+#[test]
 fn searching_twenty_thousand_entries_copies_no_thumbnail() {
     let (mut d, _, _) = glass(DlgMode::Open);
     let pictured = |name: String| shellview::Entry {

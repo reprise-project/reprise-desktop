@@ -739,6 +739,33 @@ impl FileDlg {
         crumbs.searching = searching;
     }
 
+    /// Folder `id` renamed `label` ([`FileDlg::rename_crumb`]): its name among the places seen,
+    /// its address segments (or, while shown, the search's crumb and cue) follow. True when one
+    /// changed.
+    pub(super) fn chrome_renamed(&mut self, id: FolderId, label: &str) -> bool {
+        let mut changed = false;
+        if let Some((seen, _)) = self.chrome.seen.get_mut(&id)
+            && seen != label
+        {
+            *seen = label.to_string();
+            changed = true;
+        }
+        let crumbs = &mut self.chrome.nav.crumbs;
+        let new = match crumbs.searching {
+            true => tr!("filedlg-search-results", place = label),
+            false => label.to_string(),
+        };
+        let target = id.to_string();
+        for c in (crumbs.crumbs.iter_mut()).filter(|c| c.target == target && c.label != new) {
+            c.label = new.clone();
+            changed = true;
+        }
+        if self.folder == Some(id) {
+            self.chrome.nav.search.set_cue(label);
+        }
+        changed
+    }
+
     /// The crumbs' place icon: the deepest crumb's own, else the folder icon.
     pub(super) fn sync_crumb_icon(&mut self) {
         let Some(folder) = self.folder else {

@@ -315,6 +315,53 @@ fn look_in_picks_the_shown_folders_crumb_and_crumbs_without_an_icon_wear_the_fol
     );
 }
 
+#[test]
+fn a_renamed_crumb_relabels_look_in_the_address_and_the_search_cue() {
+    let mut d = bookmarked();
+    let crumb = |id, label: &str, depth| Crumb {
+        id,
+        label: label.into(),
+        depth,
+        icon: None,
+    };
+    let mut f = folder(31, Some(30), vec![]);
+    f.crumbs = vec![crumb(30, "Computer", 0), crumb(31, "usb 001 005", 1)];
+    d.set_listing(f);
+    d.lookin.selected = 1;
+
+    assert!(
+        d.rename_crumb(31, "Test Camera"),
+        "a new name for a listed crumb changes it"
+    );
+    assert_eq!(d.lookin.items[1].text, "Test Camera");
+    assert_eq!(d.lookin.selected, 1, "the pick stays on the renamed row");
+    let address: Vec<_> = (d.chrome.nav.crumbs.crumbs.iter())
+        .map(|c| c.label.as_str())
+        .collect();
+    assert_eq!(address, ["Computer", "Test Camera"]);
+    assert!(
+        d.chrome.nav.search.cue_label().contains("Test Camera"),
+        "the search cue names the shown folder, got {}",
+        d.chrome.nav.search.cue_label()
+    );
+    assert!(
+        !d.rename_crumb(31, "Test Camera"),
+        "the same name changes nothing"
+    );
+    assert!(
+        !d.rename_crumb(99, "Other"),
+        "a folder with no crumb changes nothing"
+    );
+
+    let mut f = folder(30, None, vec![]);
+    f.crumbs = vec![crumb(30, "Computer", 0)];
+    d.set_listing(f);
+    assert!(
+        d.rename_crumb(31, "Camera"),
+        "a folder shown before is renamed among the places seen"
+    );
+}
+
 /// The dialog with two pinned folders, the second missing: the places bar scrolled to them and
 /// Look in open on them, under each interface at 1x and 2x.
 #[test]
