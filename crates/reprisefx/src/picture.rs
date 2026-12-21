@@ -33,8 +33,8 @@ use smithay::utils::{Buffer, Physical, Point, Rectangle, Size, Transform};
 use crate::blur::{self, Plan, Quality, Streaks};
 use crate::element::GlassFx;
 
-/// How many changes not needed yet a picture keeps apart; more are kept
-/// as their bounds.
+/// How many changes not needed yet a picture joins down to; leaving out what
+/// the glass reads can split them into more.
 const PENDING_KEPT: usize = 16;
 
 /// How many of the picture's changes a piece of glass can catch up on;
@@ -212,9 +212,6 @@ impl Picture {
         } else {
             self.pending
                 .extend(u.changed.iter().filter(|r| !r.is_empty()).copied());
-            if u.needed.is_some() {
-                self.compact();
-            }
         }
         // A needed texel reads the changes within the reach of it.
         let g = key.reach();
@@ -223,6 +220,9 @@ impl Picture {
                 .filter_map(|r| grow(*r, g, g).intersection(extent))
                 .collect()
         });
+        if !whole && self.reads.is_some() {
+            self.compact();
+        }
         let due = self.due();
         if !whole && (due.is_empty() || (u.hold && !self.refresh)) {
             return draw.map_or(Ok(()), |d| draw_alone(renderer, u.backdrop, d));
@@ -341,8 +341,10 @@ impl Picture {
 
     /// Keep the pending changes few: overlapping ones merged, and past
     /// [`PENDING_KEPT`] the two whose bounds add the least joined, which
-    /// blurs a little more once needed.
+    /// blurs a little more once needed. With nothing due, the bounds leave
+    /// out what the needed texels read: those are blurred already.
     fn compact(&mut self) {
+        let settled = self.due().is_empty();
         let mut p = merge(std::mem::take(&mut self.pending));
         while p.len() > PENDING_KEPT {
             let waste = |a: Rectangle<i32, Physical>, b: Rectangle<i32, Physical>| {
@@ -355,6 +357,9 @@ impl Picture {
                 break;
             };
             p[i] = p[i].merge(p.swap_remove(j));
+        }
+        if settled && let Some(reads) = &self.reads {
+            p = Rectangle::subtract_rects_many_in_place(p, reads.iter().copied());
         }
         self.pending = p;
     }
@@ -630,5 +635,24 @@ mod tests {
             "nothing between the row and the corner joins: {:?}",
             p.pending
         );
+    }
+
+    #[test]
+    fn changes_no_needed_texel_reads_stay_out_of_them_as_they_join() {
+        let mut p = Picture::new();
+        let read = r(100, 0, 20, 500);
+        p.reads = Some(vec![read]);
+        p.pending = (0..12)
+            .flat_map(|i| [r(92, 40 * i, 4, 4), r(124, 40 * i, 4, 4)])
+            .collect();
+        let kept = p.pending.clone();
+        assert!(!p.is_stale(), "no change lies where a needed texel reads");
+        for _ in 0..3 {
+            p.compact();
+            assert!(!p.is_stale(), "{:?}", p.pending);
+        }
+        let lost = Rectangle::subtract_rects_many_in_place(kept, p.pending.iter().copied());
+        assert!(lost.is_empty(), "every change still waits: {lost:?}");
+        assert!(p.pending.len() <= 2 * PENDING_KEPT, "{:?}", p.pending);
     }
 }

@@ -3021,3 +3021,45 @@ fn no_glass_blurs_under_a_high_contrast_scheme_with_transparency_on() {
     let plain = Config::parse("[appearance]\ninterface = \"glass\"\n").unwrap();
     assert!(wanted(&plain), "without a scheme the glass blurs");
 }
+
+#[test]
+fn a_drag_that_stops_leaves_no_glass_waiting_for_a_blur() {
+    let Ok(mut renderer) = reprisefx::headless::renderer() else {
+        reprisekit::pins::skipped("no renderer");
+        return;
+    };
+    let ctx = GlassCtx::new();
+    let mut scene = DeskScene::new();
+    let root = scene.root();
+    let desktop = scene.tree_create(root);
+    scene.rect_create(desktop, (1280, 800), [1.0; 4]);
+    for i in 0..12 {
+        let icon = scene.tree_create(desktop);
+        scene.set_position(icon, 20 + 90 * (i / 6), 20 + 110 * (i % 6));
+        scene.rect_create(icon, (48, 48), [0.0, 0.0, 0.0, 1.0]);
+    }
+    let windows = scene.tree_create(root);
+    let window = scene.tree_create(windows);
+    let chrome = scene.tree_create(window);
+    leave_out(&mut scene, chrome);
+    let mut glass = Backdrop::new(&ctx);
+    let mut pane = sheet_pane((600, 400), &[]);
+    pane.holes = vec![Rect::new(8, 30, 584, 362)];
+    glass.set(&mut scene, &ctx, chrome, Some(pane));
+    let output = test_output_of(1280, 800);
+    let (mut x, mut y, mut stale) = (100, 60, Vec::new());
+    for i in 0..400 {
+        let s = if (i / 40) % 2 == 0 { 1 } else { -1 };
+        x += s * 11;
+        y += s * 8;
+        scene.set_position(window, x, y);
+        screen_frame(&mut renderer, &ctx, &scene, &output, Quality::Coarse, &[]);
+        if ctx.any_stale() {
+            stale.push(i);
+        }
+    }
+    assert!(
+        stale.is_empty(),
+        "the blur after frames {stale:?} left glass behind"
+    );
+}
