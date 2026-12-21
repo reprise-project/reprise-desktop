@@ -255,7 +255,7 @@ impl Terminal {
                 look::glow_on_glass(c, &ctx.theme, r);
                 toolbar::draw_glass_separators(c, &paint, bar, rects);
                 if let Some(more) = lay.fit.more {
-                    toolbar::draw_more(c, &paint, bar, more, Some(ink));
+                    toolbar::draw_more(c, &paint, bar, more, bar.more_held, Some(ink));
                 }
             }
             None => {
@@ -266,7 +266,18 @@ impl Terminal {
                     }],
                 };
                 rebar::draw(c, &paint, &band, lay.toolbar);
-                toolbar::draw_fit(c, &ctx.text, &paint, bar, lay.toolbar, &lay.fit, None, px);
+                let held = bar.more_held;
+                toolbar::draw_fit(
+                    c,
+                    &ctx.text,
+                    &paint,
+                    bar,
+                    lay.toolbar,
+                    &lay.fit,
+                    held,
+                    None,
+                    px,
+                );
                 c.fill_rect(strip, paint.cs.button_face);
             }
         }

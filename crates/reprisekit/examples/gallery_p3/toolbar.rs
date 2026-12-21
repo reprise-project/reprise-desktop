@@ -110,7 +110,7 @@ pub fn draw(c: &mut Canvas, theme: &Theme, text: &TextRenderer, r: Rect) {
     rebar::draw(c, &p, &one_band, rr);
     let band = rebar::layout(&one_band, rr, &cm.rebar)[0];
     let fit = toolbar::fit(&tb, text, px, band, &cm);
-    toolbar::draw_fit(c, text, &p, &tb, band, &fit, None, px);
+    toolbar::draw_fit(c, text, &p, &tb, band, &fit, tb.more_held, None, px);
     let tb = small();
     let strip = Rect::new(r.x + 10, r.y + 12 + 3 * (band_h + 4), 200, toolbar::HEIGHT);
     let rects = toolbar::layout(&tb, text, px, strip, &cm);

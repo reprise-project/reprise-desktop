@@ -569,7 +569,18 @@ pub fn draw(ex: &Explorer, c: &mut Canvas, ctx: &Ctx) {
         .flatten();
     let toolbar = lay.toolbar.map(|r| {
         let fit = toolbar_fit(ex, r, ctx);
-        toolbar::draw_fit(c, &ctx.text, &paint, &ex.toolbar, r, &fit, glass_ink, px);
+        let held = ex.more_held();
+        toolbar::draw_fit(
+            c,
+            &ctx.text,
+            &paint,
+            &ex.toolbar,
+            r,
+            &fit,
+            held,
+            glass_ink,
+            px,
+        );
         fit.rects
     });
     let address = lay.address.map(|r| {
@@ -922,6 +933,8 @@ pub struct Popup {
     named: Vec<(Command, Vec<String>)>,
     /// The command bar part that opened it, drawn held while it is open.
     pub(crate) from_bar: Option<reprisekit::controls::commandbar::Hit>,
+    /// The toolbar's » or the drop part of the button that opened it.
+    pub(crate) from_tool: Option<toolbar::Hit>,
     /// The Folders tree's menu, which its reads build again ([`Explorer::take_node_menu_reads`]).
     pub(crate) node: bool,
     /// Requested origin.
@@ -942,6 +955,7 @@ impl Popup {
             waits: IconWaits::default(),
             named: Vec::new(),
             from_bar: None,
+            from_tool: None,
             node: false,
             #[cfg(test)]
             at,
@@ -971,6 +985,13 @@ impl Popup {
         Popup {
             waits,
             named,
+            ..self
+        }
+    }
+
+    pub fn for_tool(self, part: toolbar::Hit) -> Popup {
+        Popup {
+            from_tool: Some(part),
             ..self
         }
     }

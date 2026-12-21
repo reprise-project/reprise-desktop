@@ -99,7 +99,6 @@ impl Explorer {
         self.rename_drag = false;
         self.sv.marquee = None;
         self.toolbar.pressed = None;
-        self.toolbar.more_held = false;
         self.take_held_resort();
     }
 
@@ -261,7 +260,8 @@ impl Explorer {
     }
 
     fn press(&mut self, x: i32, y: i32, time: u32, mods: repriseapp::Mods, ctx: &mut Ctx) -> Reply {
-        // A press off the menu closes it and goes on to what it landed on.
+        // A press off the menu closes it and goes on to what it landed on, but for the toolbar
+        // drop that opened it, which only closes it.
         if let Some(p) = self.popup.as_mut() {
             match p.click(x, y, ctx) {
                 MenuAction::Chosen(path) => {
@@ -270,7 +270,11 @@ impl Explorer {
                     return self.run(cmd, ctx);
                 }
                 MenuAction::Close => {
+                    let from = p.from_tool;
                     self.popup = None;
+                    if from.is_some() && from == self.toolbar_drop_at(x, y, ctx) {
+                        return Reply::redraw();
+                    }
                     let landed = self.press(x, y, time, mods, ctx);
                     return Reply {
                         redraw: true,
@@ -563,7 +567,8 @@ impl Explorer {
             if menu.items().is_empty() {
                 return Reply::redraw();
             }
-            self.popup = Some(Popup::new(at, menu, ctx, false));
+            let popup = Popup::new(at, menu, ctx, false).for_tool(toolbar::Hit::Item(i));
+            self.popup = Some(popup);
             return Reply::redraw();
         }
         let mut reply = self.run(self.button_command(id), ctx);
@@ -583,13 +588,27 @@ impl Explorer {
         }
     }
 
-    /// A press on the toolbar's » at `more`: it shows held while the button is down, and drops
-    /// [`Explorer::toolbar_more_menu`] under it.
+    /// A press on the toolbar's » at `more`: it drops [`Explorer::toolbar_more_menu`] under it
+    /// and shows held while the menu is open ([`Explorer::more_held`]).
     fn toolbar_more(&mut self, fit: &toolbar::Fit, more: Rect, ctx: &mut Ctx) -> Reply {
-        self.toolbar.more_held = true;
         let menu = self.toolbar_more_menu(fit);
-        self.popup = Some(Popup::new((more.x, more.bottom()), menu, ctx, false));
+        let popup = Popup::new((more.x, more.bottom()), menu, ctx, false);
+        self.popup = Some(popup.for_tool(toolbar::Hit::More));
         Reply::redraw()
+    }
+
+    /// The toolbar part at `(x, y)` that drops a menu: the », or a button's drop part as
+    /// `Hit::Item`.
+    fn toolbar_drop_at(&self, x: i32, y: i32, ctx: &Ctx) -> Option<toolbar::Hit> {
+        let fit = crate::window::toolbar_fit(self, self.layout(ctx).toolbar?, ctx);
+        if fit.more.is_some_and(|m| m.contains(x, y)) {
+            return Some(toolbar::Hit::More);
+        }
+        let cm = ctx.theme.controls();
+        match toolbar::hit_part(&self.toolbar, &fit.rects, x, y, &cm)? {
+            (i, toolbar::Part::Drop) => Some(toolbar::Hit::Item(i)),
+            _ => None,
+        }
     }
 
     /// The » drop: a row for each button `fit` folded, live as the button is, Folders checked
