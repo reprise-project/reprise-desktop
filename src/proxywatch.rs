@@ -77,8 +77,9 @@ pub fn setup(state: &mut State) {
     };
     let source = Generic::new(fd, Interest::READ, Mode::Level);
     let added = state.handle.insert_source(source, move |_, _, state| {
-        state.proxy_watch.drain();
-        sync(state);
+        if state.proxy_watch.drain() {
+            sync(state);
+        }
         Ok(PostAction::Continue)
     });
     if let Err(e) = added {

@@ -1,5 +1,5 @@
-//! The network speed the taskbar shows, read from sysfs once a second while the meter is on or a
-//! tooltip carrying it is up or pending, and not at all otherwise.
+//! The network speed the taskbar shows, read from sysfs once a second while the meter is on and
+//! somebody can see it, or a tooltip carrying it is up or pending, and not at all otherwise.
 
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -25,16 +25,29 @@ pub struct NetSpeed {
 }
 
 fn wanted(state: &State) -> bool {
-    state.config.taskbar.network_meter || crate::tooltip::shows_speed(state)
+    (state.config.taskbar.network_meter && bars_seen(state)) || crate::tooltip::shows_speed(state)
 }
 
-/// Start or stop sampling to match what is shown; cheap, so callers need not check first.
+/// Whether the desktop is unlocked with a screen on.
+fn bars_seen(state: &State) -> bool {
+    let outputs = state.scene.outputs();
+    !state.desktop_locked()
+        && (outputs.iter()).any(|o| crate::backend::output_power(state, o) != Some(false))
+}
+
+/// Start or stop sampling to match what is shown; cheap, so callers need not check first. A lock
+/// or dark screens need no call: the next tick stops.
 pub fn sync(state: &mut State) {
     match (wanted(state), state.netspeed.timer.is_some()) {
         (true, false) => {
             sample(state);
             let timer = Timer::from_duration(TICK);
             match state.handle.insert_source(timer, |_, _, state| {
+                if !wanted(state) {
+                    state.netspeed.timer = None;
+                    state.netspeed.meter.clear();
+                    return TimeoutAction::Drop;
+                }
                 tick(state);
                 TimeoutAction::ToDuration(TICK)
             }) {
@@ -123,5 +136,50 @@ mod tests {
         assert!(h.state.netspeed.timer.is_none() && h.state.netspeed.rate.is_none());
         h.run_for(2500);
         assert_eq!(h.state.netspeed.reads, reads, "no reads once off");
+    }
+
+    #[test]
+    fn a_dark_screen_stops_the_meter_until_it_is_back_on() {
+        let mut h = crate::harness::Harness::new();
+        let out = h.output("TEST-1", 1024, 768);
+        h.state.test_power.push((out, true));
+        h.state.config.taskbar.network_meter = true;
+        sync(&mut h.state);
+        crate::idle::screen_off(&mut h.state);
+        h.run_for(1100);
+        let reads = h.state.netspeed.reads;
+        assert!(h.state.netspeed.timer.is_none());
+        h.run_for(2500);
+        assert_eq!(h.state.netspeed.reads, reads);
+        crate::idle::notify_activity(&mut h.state);
+        assert!(h.state.netspeed.timer.is_some(), "input lights the screen");
+    }
+
+    #[test]
+    fn a_monitor_that_comes_back_starts_the_meter_again() {
+        let mut h = crate::harness::Harness::new();
+        let out = h.output("TEST-1", 1024, 768);
+        h.state.config.taskbar.network_meter = true;
+        sync(&mut h.state);
+        h.state.scene.remove_output(&out);
+        h.state.output_removed(&out);
+        h.run_for(1100);
+        assert!(h.state.netspeed.timer.is_none());
+        h.output("TEST-1", 1024, 768);
+        assert!(h.state.netspeed.timer.is_some());
+    }
+
+    #[test]
+    fn a_lock_stops_the_meter_until_the_unlock() {
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        h.state.config.taskbar.network_meter = true;
+        sync(&mut h.state);
+        crate::lockview::lock_all(&mut h.state);
+        assert!(h.state.desktop_locked());
+        h.run_for(1100);
+        assert!(h.state.netspeed.timer.is_none());
+        crate::lockview::unlock(&mut h.state);
+        assert!(h.state.netspeed.timer.is_some());
     }
 }

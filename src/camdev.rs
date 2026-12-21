@@ -3,17 +3,17 @@
 //! them as for a PipeWire consumer.
 //!
 //! A thread keeps inotify watches on every `/dev/video*` node (and on `/dev`, for a camera
-//! plugged in later) and, after `SETTLE`, scans `/proc/*/fd` for holders and reports each with
+//! plugged in later) and, after `SETTLE` past an event of one, scans `/proc/*/fd` for holders and reports each with
 //! its parent chain, so the compositor can name it by a window. The PipeWire and WirePlumber
 //! daemons are left out; the PipeWire monitor names their consumers. A v4l2loopback node (a
 //! virtual camera) counts only once a second process holds it: its feeder alone films nothing.
 
 use std::collections::HashMap;
 use std::ffi::{OsStr, OsString};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use inotify::{EventMask, Inotify, WatchMask};
+use inotify::{Event, Inotify, WatchDescriptor, WatchMask};
 use smithay::reexports::calloop::channel::Sender;
 
 /// How long after an open or a close the thread waits before it looks:
@@ -63,39 +63,85 @@ const DEVICE_MASK: WatchMask = WatchMask::OPEN
     .union(WatchMask::CLOSE_WRITE)
     .union(WatchMask::CLOSE_NOWRITE);
 
-fn watch(tx: &Sender<Vec<Holder>>) -> std::io::Result<()> {
-    let mut ino = Inotify::init()?;
-    let dev = ino.watches().add("/dev", WatchMask::CREATE)?;
-    for entry in std::fs::read_dir("/dev")?.flatten() {
-        if is_camera_node(&entry.file_name()) {
-            let _ = ino.watches().add(entry.path(), DEVICE_MASK);
-        }
-    }
-    let mut last = scan(Path::new("/proc"), Path::new("/sys"));
-    let _ = tx.send(last.clone());
-    let mut buf = [0u8; 4096];
-    loop {
-        let mut add = Vec::new();
-        let events = match ino.read_events_blocking(&mut buf) {
-            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
-            read => read?,
-        };
-        for ev in events {
-            if ev.wd == dev
-                && ev.mask.contains(EventMask::CREATE)
-                && let Some(name) = ev.name.filter(|n| is_camera_node(n))
-            {
-                add.push(Path::new("/dev").join(name));
+/// The inotify watches on the camera nodes of a folder, and on the folder for new ones.
+struct Nodes {
+    ino: Inotify,
+    dir: PathBuf,
+    wd: WatchDescriptor,
+}
+
+impl Nodes {
+    /// Watches `dir` and the camera nodes in it; whether it holds any.
+    fn new(dir: &Path) -> std::io::Result<(Nodes, bool)> {
+        let ino = Inotify::init()?;
+        let wd = (ino.watches()).add(dir, WatchMask::CREATE | WatchMask::ATTRIB)?;
+        let mut any = false;
+        for entry in std::fs::read_dir(dir)?.flatten() {
+            if is_camera_node(&entry.file_name()) {
+                any = true;
+                let _ = ino.watches().add(entry.path(), DEVICE_MASK);
             }
         }
+        let dir = dir.to_path_buf();
+        Ok((Nodes { ino, dir, wd }, any))
+    }
+
+    /// Waits for events and takes them ([`Nodes::take`]).
+    fn wait(&mut self) -> std::io::Result<bool> {
+        let mut buf = [0u8; 4096];
+        let events = match self.ino.read_events_blocking(&mut buf) {
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => return Ok(false),
+            read => read?,
+        };
+        Ok(self.take(events))
+    }
+
+    /// Takes the events that came since, without waiting.
+    fn drain(&mut self) {
+        let mut buf = [0u8; 4096];
+        while let Ok(events) = self.ino.read_events(&mut buf) {
+            let mut events = events.peekable();
+            if events.peek().is_none() {
+                return;
+            }
+            self.take(events);
+        }
+    }
+
+    /// Watches each camera node made, and each whose owner, mode or ACL changed: the kernel makes
+    /// a node for root alone, so it can't be watched until udev lets the user in. Whether an event
+    /// was of a camera node, not only of other nodes in the folder.
+    fn take<'a>(&self, events: impl Iterator<Item = Event<&'a OsStr>>) -> bool {
+        let mut camera = false;
+        let mut add = Vec::new();
+        for ev in events {
+            if ev.wd != self.wd {
+                camera = true;
+            } else if let Some(name) = ev.name.filter(|n| is_camera_node(n)) {
+                add.push(self.dir.join(name));
+            }
+        }
+        camera |= !add.is_empty();
         for path in add {
-            let _ = ino.watches().add(path, DEVICE_MASK);
+            let _ = self.ino.watches().add(path, DEVICE_MASK);
+        }
+        camera
+    }
+}
+
+fn watch(tx: &Sender<Vec<Holder>>) -> std::io::Result<()> {
+    let (mut nodes, any) = Nodes::new(Path::new("/dev"))?;
+    let mut last = match any {
+        true => scan(Path::new("/proc"), Path::new("/sys")),
+        false => Vec::new(),
+    };
+    let _ = tx.send(last.clone());
+    loop {
+        if !nodes.wait()? {
+            continue;
         }
         std::thread::sleep(SETTLE);
-        while ino
-            .read_events(&mut buf)
-            .is_ok_and(|mut e| e.next().is_some())
-        {}
+        nodes.drain();
         let now = scan(Path::new("/proc"), Path::new("/sys"));
         if now != last {
             last = now;
@@ -215,6 +261,63 @@ fn parent(stat: &str) -> Option<i32> {
 mod tests {
     use super::*;
     use std::os::unix::fs::symlink;
+
+    #[test]
+    fn only_a_camera_node_calls_for_a_scan() {
+        let dir = std::env::temp_dir().join(format!("reprise-camdev-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("loop0"), "").unwrap();
+        let (mut nodes, any) = Nodes::new(&dir).unwrap();
+        assert!(!any, "no camera");
+        std::fs::write(dir.join("hidraw3"), "").unwrap();
+        assert!(!nodes.wait().unwrap(), "another device plugged in");
+        let camera = dir.join("video0");
+        std::fs::write(&camera, "").unwrap();
+        assert!(nodes.wait().unwrap(), "a camera plugged in");
+        drop(std::fs::File::open(&camera).unwrap());
+        assert!(nodes.wait().unwrap(), "it was opened");
+        assert!(Nodes::new(&dir).unwrap().1, "a camera at the start");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_camera_node_the_user_may_not_read_at_first_is_watched_once_he_may() {
+        use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+        let dir = root("locked");
+        std::fs::create_dir_all(&dir).unwrap();
+        let (mut nodes, _) = Nodes::new(&dir).unwrap();
+        let locked = |name: &str| {
+            let path = dir.join(name);
+            let mut opts = std::fs::OpenOptions::new();
+            drop((opts.write(true).create_new(true).mode(0o000)).open(&path));
+            path
+        };
+        let allow = |path: &Path| {
+            std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600)).unwrap();
+        };
+        let opened = |nodes: &mut Nodes, path: &Path| {
+            nodes.drain();
+            drop(std::fs::File::open(path).unwrap());
+            let mut buf = [0u8; 4096];
+            let dir = nodes.wd.clone();
+            (nodes.ino.read_events(&mut buf)).is_ok_and(|mut e| e.any(|e| e.wd != dir))
+        };
+
+        let first = locked("video0");
+        assert!(nodes.wait().unwrap(), "plugged in");
+        allow(&first);
+        assert!(nodes.wait().unwrap(), "udev let the user in");
+        assert!(opened(&mut nodes, &first), "its opening is heard");
+
+        let second = locked("video1");
+        allow(&second);
+        assert!(
+            opened(&mut nodes, &second),
+            "one made while the events settled is watched too"
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     const USER: &str = "0::/user.slice/user-1000.slice/user@1000.service";
 
