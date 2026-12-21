@@ -1853,6 +1853,8 @@ struct HandedOverSession {
     peer: SocketAddr,
     served: tokio::task::JoinHandle<()>,
     status: watch::Receiver<Status>,
+    /// What the connection learnt of the client's monitors.
+    layout: crate::client::ClientLayout,
 }
 
 /// The client `make` builds for its peer, handed over as alice and connected.
@@ -1866,13 +1868,14 @@ async fn handed_over_session(
         user: "alice".into(),
     };
     let check = auth::HandedOverLogins::new("alice".into()).check(peer, admission);
+    let layout = crate::client::ClientLayout::default();
     let handlers = (
         crate::Grey,
         crate::input::Input::new(Default::default()).0,
         None,
         None,
         None,
-        crate::client::Handler::asked(Default::default()),
+        crate::client::Handler::asked(layout.clone()),
     );
     let rdp = connection_server(peer, None, handlers, check.clone());
     let (status, status_rx) = watch::channel(Status::default());
@@ -1912,6 +1915,7 @@ async fn handed_over_session(
         peer,
         served,
         status: status_rx,
+        layout,
     }
 }
 
@@ -1925,6 +1929,7 @@ async fn a_handed_over_connection_runs_to_the_session_at_the_size_its_client_ask
                 peer,
                 served,
                 status: mut status_rx,
+                ..
             } = handed_over_session(handed_over_client).await;
             let ironrdp_connector::ClientConnectorState::Connected { result } = &client.state
             else {
@@ -1953,10 +1958,52 @@ async fn a_handed_over_connection_runs_to_the_session_at_the_size_its_client_ask
         .await;
 }
 
-#[tokio::test]
-async fn a_handed_over_two_monitor_client_is_told_its_monitors() {
-    use ironrdp_pdu::gcc::{ClientMonitorData, Monitor, MonitorFlags};
-    let monitors = vec![
+/// A handed-over client asking for `asked` with `monitors`: the desktop it is offered, the
+/// monitors its Monitor Layout PDU lists and the kind of layout two shared screens give it.
+async fn handed_over_with_monitors(
+    asked: (u16, u16),
+    monitors: Vec<ironrdp_pdu::gcc::Monitor>,
+) -> (
+    (u16, u16),
+    Vec<ironrdp_pdu::gcc::Monitor>,
+    crate::layout::Kind,
+) {
+    use crate::layout::{Desk, Pairing, ScreenRect};
+    let session = handed_over_session(|peer| {
+        let mut client = handed_over_client(peer);
+        (
+            client.config.desktop_size.width,
+            client.config.desktop_size.height,
+        ) = asked;
+        client.config.monitor_layout = Some(ironrdp_pdu::gcc::ClientMonitorData { monitors });
+        client
+    })
+    .await;
+    let ironrdp_connector::ClientConnectorState::Connected { result } = &session.client.state
+    else {
+        unreachable!("connect_over leaves it connected");
+    };
+    let offered = (result.desktop_size.width, result.desktop_size.height);
+    let told = (result.monitor_layout.as_ref())
+        .expect("the client is sent a Monitor Layout PDU")
+        .monitors
+        .clone();
+    let screen = |x: i32| ScreenRect {
+        position: (x, 0),
+        logical: (1280, 800),
+        pixels: (1280, 800),
+    };
+    let desk = Desk::new(
+        vec![screen(0), screen(1280)],
+        &session.layout.monitors(),
+        Pairing::ByPlace,
+    );
+    (offered, told, desk.layout().kind)
+}
+
+fn side_by_side(second_left: i32) -> Vec<ironrdp_pdu::gcc::Monitor> {
+    use ironrdp_pdu::gcc::{Monitor, MonitorFlags};
+    vec![
         Monitor {
             left: 0,
             top: 0,
@@ -1965,35 +2012,46 @@ async fn a_handed_over_two_monitor_client_is_told_its_monitors() {
             flags: MonitorFlags::PRIMARY,
         },
         Monitor {
-            left: 1280,
+            left: second_left,
             top: 0,
-            right: 2559,
+            right: second_left + 1279,
             bottom: 799,
             flags: MonitorFlags::empty(),
         },
-    ];
+    ]
+}
+
+#[tokio::test]
+async fn a_handed_over_two_monitor_client_is_told_its_monitors() {
     LocalSet::new()
         .run_until(async {
-            let session = handed_over_session(|peer| {
-                let mut client = handed_over_client(peer);
-                client.config.desktop_size.width = 2560;
-                client.config.monitor_layout = Some(ClientMonitorData {
-                    monitors: monitors.clone(),
-                });
-                client
-            })
-            .await;
-            let ironrdp_connector::ClientConnectorState::Connected { result } =
-                &session.client.state
-            else {
-                unreachable!("connect_over leaves it connected");
+            let monitors = side_by_side(1280);
+            let (offered, told, kind) =
+                handed_over_with_monitors((1280, 800), monitors.clone()).await;
+            assert_eq!(offered, (2560, 800), "the desktop its monitors span");
+            assert_eq!(told, monitors, "the Monitor Layout PDU");
+            assert_eq!(kind, crate::layout::Kind::Paired);
+        })
+        .await;
+}
+
+#[tokio::test]
+async fn a_handed_over_client_with_a_monitor_gap_is_told_one_monitor() {
+    use ironrdp_pdu::gcc::{Monitor, MonitorFlags};
+    LocalSet::new()
+        .run_until(async {
+            let (offered, told, kind) =
+                handed_over_with_monitors((2562, 800), side_by_side(1282)).await;
+            assert_eq!(offered, (2562, 800), "the size it asked for");
+            let primary = Monitor {
+                left: 0,
+                top: 0,
+                right: 2561,
+                bottom: 799,
+                flags: MonitorFlags::PRIMARY,
             };
-            assert_eq!(
-                (result.desktop_size.width, result.desktop_size.height),
-                (2560, 800)
-            );
-            let told = result.monitor_layout.as_ref().map(|l| l.monitors.clone());
-            assert_eq!(told, Some(monitors.clone()), "the Monitor Layout PDU");
+            assert_eq!(told, [primary], "the Monitor Layout PDU");
+            assert_eq!(kind, crate::layout::Kind::Whole);
         })
         .await;
 }
