@@ -20,6 +20,7 @@ mod links;
 mod newtab;
 mod options;
 mod pointer;
+mod reflow;
 mod schemes;
 mod settings;
 mod snapshot;

@@ -193,6 +193,8 @@ pub struct Tab {
     /// Host ticks left in which to reread the foreground ([`FG_CHECKS`]).
     fg_checks: u8,
     window: Cell<WindowSize>,
+    /// The row resizes hold on top, from [`crate::reflow::resize`].
+    reflow: Cell<Option<crate::reflow::Held>>,
     exit: Option<i32>,
     pid: u32,
     /// The directory the shell last reported with OSC 7, unchecked.
@@ -272,6 +274,7 @@ impl Tab {
             fg: None,
             fg_checks: 0,
             window: Cell::new(window),
+            reflow: Cell::new(None),
             exit: None,
             pid,
             osc7,
@@ -330,7 +333,9 @@ impl Tab {
     }
 
     pub fn resize(&self, size: (usize, usize), cell: (i32, i32)) {
-        self.term.lock().resize(TermSize::new(size.0, size.1));
+        let to = TermSize::new(size.0, size.1);
+        let held = crate::reflow::resize(&mut self.term.lock(), to, self.reflow.get());
+        self.reflow.set(held);
         let window = window_size(size, cell);
         self.window.set(window);
         let _ = self.notifier.0.send(Msg::Resize(window));
