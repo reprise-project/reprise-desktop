@@ -564,12 +564,13 @@ impl Explorer {
         self.picked().map(|(_, it)| it).filter(|it| is_song(it))
     }
 
-    /// Play all: the folder's songs, else those in its subfolders, through [`Explorer::play`].
+    /// Play all: the folder's songs in the order the view shows them, else those in its
+    /// subfolders, through [`Explorer::play`].
     pub(crate) fn play_all(&mut self, ctx: &mut Ctx) -> Reply {
         let below = self
             .songs_below_here()
             .map(|(mime, paths)| (mime.to_string(), paths.to_vec()));
-        match by_name(self.songs()).or(below) {
+        match playlist(self.songs()).or(below) {
             Some((mime, paths)) => self.play(&mime, &paths, ctx),
             None => Reply::none(),
         }
@@ -632,18 +633,19 @@ impl Explorer {
         });
     }
 
-    /// Play selection: the picked songs, through [`Explorer::play`], while Music Tasks offer it.
+    /// Play selection: the picked songs in the order the view shows them, through
+    /// [`Explorer::play`], while Music Tasks offer it.
     pub(crate) fn play_selection(&mut self, ctx: &mut Ctx) -> Reply {
         if !self.pane_music().is_some_and(|m| m.picked) {
             return Reply::none();
         }
-        match by_name(self.picked_songs()) {
+        match playlist(self.picked_songs()) {
             Some((mime, paths)) => self.play(&mime, &paths, ctx),
             None => Reply::none(),
         }
     }
 
-    /// `paths`, songs in name order, in the first one's default program for `mime`, started once
+    /// `paths`, songs in playing order, in the first one's default program for `mime`, started once
     /// ([`play_argvs`]). With no program set, the first song's Open With chooser asks for one.
     fn play(&mut self, mime: &str, paths: &[PathBuf], ctx: &mut Ctx) -> Reply {
         self.app_index.ready();
@@ -3316,17 +3318,19 @@ pub(crate) fn songs_below(
     Some((mime, w.found.into_iter().map(|(path, _)| path).collect()))
 }
 
-/// `songs` sorted by name: the first one's type and their paths. None without a song.
-fn by_name<'a>(
-    songs: impl Iterator<Item = &'a reprisefs::listing::Item>,
+/// `songs` as they come: the first one's type and their paths. None without a song.
+fn playlist<'a>(
+    mut songs: impl Iterator<Item = &'a reprisefs::listing::Item>,
 ) -> Option<(String, Vec<PathBuf>)> {
-    let mut songs: Vec<_> = songs.collect();
-    songs.sort_by_cached_key(|it| reprisekit::names::natural_key(&it.name));
-    let mime = songs.first()?.mime.clone()?;
-    Some((mime, songs.iter().map(|it| it.path.clone()).collect()))
+    let first = songs.next()?;
+    let mime = first.mime.clone()?;
+    let paths = std::iter::once(first)
+        .chain(songs)
+        .map(|it| it.path.clone());
+    Some((mime, paths.collect()))
 }
 
-/// The command lines Play starts `app` (planned as `plan`) with on `paths`, songs in name order.
+/// The command lines Play starts `app` (planned as `plan`) with on `paths`, songs in playing order.
 /// One that opens many files gets them all ([`plays_last_handed`] last first), one that opens one
 /// file at a time gets them as one list written by `list` when it takes playlists, else the first
 /// song, and one whose command takes no file starts bare, as Open starts it.

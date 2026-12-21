@@ -615,9 +615,11 @@ fn music_folder(ctx: &mut Ctx) -> (tempfile::TempDir, Explorer) {
 }
 
 #[test]
-fn play_all_starts_the_player_once_on_the_folders_songs_by_name() {
+fn play_all_starts_the_player_once_on_the_folders_songs_in_the_shown_order() {
     let mut ctx = test_ctx();
     let (dir, mut ex) = music_folder(&mut ctx);
+    ex.sv.sort = Some((0, false));
+    ex.resort();
     assert_eq!(ex.taskpane.sections[0].title, "Music Tasks");
     assert_eq!(ex.pane_cmds[0], [Command::PlayAll]);
     assert!(
@@ -636,7 +638,7 @@ fn play_all_starts_the_player_once_on_the_folders_songs_by_name() {
     assert_eq!(
         argv[1..],
         std::iter::once("--enqueue".to_string())
-            .chain(["a9.mp3", "a10.mp3", "b.ogg"].map(uri))
+            .chain(["b.ogg", "a10.mp3", "a9.mp3"].map(uri))
             .collect::<Vec<_>>()
     );
     assert_eq!(reply.spawn_app.as_ref().map(|a| a.as_str()), Some("player"));
@@ -1138,9 +1140,11 @@ fn play_selection_shows_only_while_two_songs_are_picked() {
 }
 
 #[test]
-fn play_selection_plays_only_the_picked_songs_by_name() {
+fn play_selection_plays_only_the_picked_songs_in_the_shown_order() {
     let mut ctx = test_ctx();
     let (dir, mut ex) = music_folder(&mut ctx);
+    ex.sv.sort = Some((0, false));
+    ex.resort();
     let mut player = app("Player", "player", &["audio/ogg", "audio/mpeg"]);
     player.exec_line = "/bin/sh --enqueue %U".into();
     ex.app_index = vec![player].into();
@@ -1158,7 +1162,7 @@ fn play_selection_plays_only_the_picked_songs_by_name() {
     assert_eq!(
         argv[1..],
         std::iter::once("--enqueue".to_string())
-            .chain(["a10.mp3", "b.ogg"].map(uri))
+            .chain(["b.ogg", "a10.mp3"].map(uri))
             .collect::<Vec<_>>()
     );
     assert_eq!(reply.spawn_app.as_ref().map(|a| a.as_str()), Some("player"));
