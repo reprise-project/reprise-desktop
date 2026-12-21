@@ -73,6 +73,7 @@ accounts-task-add = Add an account
 accounts-task-properties = Change the account
 accounts-task-remove = Remove the account
 accounts-reading = Reading the accounts...
+accounts-handing = Handing the account's files to the administrator...
 # A row's second line; $on is "yes" while the account has a session open.
 accounts-caption =
     { $on ->
@@ -162,10 +163,28 @@ account-name-unreadable = The account was not deleted, because its user name cou
 account-password-kept = The new password was set, but the account will not be asked for a new one at the next log on.
 account-unreadable = The accounts could not be read, so nothing was changed.
 account-passwd-stopped = passwd stopped unexpectedly
+# $places lists the shared folders searched, such as "/tmp, /var/tmp".
+# $case: whether the user ID was given to the account $taken, and whether the files' group ID $gid is told too.
 account-kept-files-open =
+    { $case ->
+        [taken] The account { $login } was deleted, but its files in { $home }, and any it left in { $places }, still belong to its old user ID { $uid }, which the account { $taken } has been given. Make root their owner, and set { $home } to mode 700.{ $why }
+        [taken-group] The account { $login } was deleted, but its files in { $home }, and any it left in { $places }, still belong to its old user ID { $uid }, which the account { $taken } has been given, or to its old group ID { $gid }. Make root their owner and group, and set { $home } to mode 700.{ $why }
+        [free-group] The account { $login } was deleted, but its files in { $home }, and any it left in { $places }, still belong to its old user ID { $uid } or group ID { $gid }, which the next account or group added may be given. Make root their owner and group, and set { $home } to mode 700, before adding an account.{ $why }
+       *[free] The account { $login } was deleted, but its files in { $home }, and any it left in { $places }, still belong to its old user ID { $uid }, which the next account added may be given. Make root their owner, and set { $home } to mode 700, before adding an account.{ $why }
+    }
+account-home-open =
     { $given ->
-        [yes] The account { $login } was deleted, but its files in { $home } still belong to its old user ID, which the account { $taken } has been given. Make root their owner, with mode 700.{ $why }
-       *[no] The account { $login } was deleted, but its files in { $home } still belong to its old user ID, which the next account added may be given. Make root their owner, with mode 700, before adding an account.{ $why }
+        [yes] The account { $login } was deleted, but its files in { $home } still belong to its old user ID { $uid }, which the account { $taken } has been given. Make root their owner, and set { $home } to mode 700.{ $why }
+       *[no] The account { $login } was deleted, but its files in { $home } still belong to its old user ID { $uid }, which the next account added may be given. Make root their owner, and set { $home } to mode 700, before adding an account.{ $why }
+    }
+# $places lists the shared folders searched, such as "/tmp, /var/tmp".
+# $case: as for account-kept-files-open.
+account-left-files-open =
+    { $case ->
+        [taken] The account { $login } was deleted, but files it left in { $places } may still belong to its old user ID { $uid }, which the account { $taken } has been given. Make root their owner.{ $why }
+        [taken-group] The account { $login } was deleted, but files it left in { $places } may still belong to its old user ID { $uid }, which the account { $taken } has been given, or to its old group ID { $gid }. Make root their owner and group.{ $why }
+        [free-group] The account { $login } was deleted, but files it left in { $places } may still belong to its old user ID { $uid } or group ID { $gid }, which the next account or group added may be given. Make root their owner and group before adding an account.{ $why }
+       *[free] The account { $login } was deleted, but files it left in { $places } may still belong to its old user ID { $uid }, which the next account added may be given. Make root their owner before adding an account.{ $why }
     }
 account-expire-failed = The account { $login } could not be set to ask for a new password.{ $why }
 account-made-password-unset = The account { $login } was made, but its password was not set. Set one on the Password tab of its Properties.{ $why }
