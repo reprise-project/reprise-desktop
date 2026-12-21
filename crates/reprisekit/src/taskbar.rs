@@ -537,6 +537,11 @@ pub struct TaskbarCounts {
     pub pager: usize,
     pub tasks: usize,
     pub tray: usize,
+    /// How many of `tray` are items a bar short of room may fold behind the ^ cell or tray arrow.
+    pub items: usize,
+    /// How many of `tray` show that something is shared, recorded or captured: a bar short of room
+    /// gives these up last of all.
+    pub live: usize,
     pub show_desktop: bool,
     pub chevron: bool,
     /// A dragged tray icon can be hidden: without `chevron`, the ^ cell or tray arrow lies over
@@ -918,6 +923,12 @@ pub struct TaskbarLayout {
     pub tray: Vec<Rect>,
     /// Leading `tray` cells that are hidden items slid out by an open run.
     pub tray_hidden: usize,
+    /// How many tray items have no room on the bar and are left out of `tray`. The ^ cell or arrow
+    /// then opens them after the hidden items in the flyout, in every look.
+    pub tray_folded: usize,
+    /// How many cells that are neither items nor `live` have no room, the last ones, left out of
+    /// `tray`.
+    pub tray_dropped: usize,
     /// Px a tray arrow's run opens fully: [`reveal_width`] of the hidden
     /// items that fit on the bar, whatever the run's `reveal`.
     pub run_width: i32,

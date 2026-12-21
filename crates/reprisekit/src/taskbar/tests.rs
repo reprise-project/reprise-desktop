@@ -6,6 +6,7 @@ mod access_tree;
 mod buttons;
 mod column;
 mod edges;
+mod narrow;
 mod row;
 mod rows;
 mod tray;

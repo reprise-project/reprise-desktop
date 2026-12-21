@@ -42,6 +42,19 @@ impl Builtin {
             Builtin::StickyKeys | Builtin::KeyDelay | Builtin::MouseKeys | Builtin::Layout
         )
     }
+
+    /// Whether the cell says that something is shared, recorded or captured: a
+    /// bar short of room keeps it longest.
+    pub fn live(self) -> bool {
+        matches!(
+            self,
+            Builtin::Recording
+                | Builtin::Sharing
+                | Builtin::Microphone
+                | Builtin::Camera
+                | Builtin::Location
+        )
+    }
 }
 
 pub fn shown(state: &State) -> Vec<Builtin> {

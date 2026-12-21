@@ -158,8 +158,8 @@ pub fn access(layout: &TaskbarLayout, names: &TaskbarNames, tree: &mut Tree, par
     }
     if let Some(r) = layout.chevron {
         // A tray arrow opens the run in place: no popup, and named for
-        // what pressing it does.
-        let mut n = if !layout.tray_arrow {
+        // what pressing it does. With items folded behind it, it opens the flyout as the ^ does.
+        let mut n = if !layout.tray_arrow || layout.tray_folded > 0 {
             let mut n = button(r, &tr!("taskbar-access-show-hidden-icons"));
             n.set_has_popup(HasPopup::Dialog);
             n

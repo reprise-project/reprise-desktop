@@ -1,5 +1,5 @@
 use super::menu::menu_open_for;
-use super::{Cell, ClickKind, Orientation, TrayCommand, builtin, cell_at, leading, revealed, send};
+use super::{Cell, ClickKind, Orientation, TrayCommand, builtin, cell_at, row, send};
 use crate::compositor::State;
 use crate::input::{BTN_LEFT, BTN_MIDDLE, BTN_RIGHT, Hit};
 use crate::raster::Rect;
@@ -20,8 +20,8 @@ pub fn bell_cell(state: &State, output: &Output) -> Option<Rect> {
         .iter()
         .position(|b| *b == builtin::Builtin::Notifications)?;
     let bar = state.bars.iter().find(|b| b.output == *output)?;
-    let i =
-        (0..bar.layout.tray.len()).find(|&i| cell_at(state, bar.tree, i) == Cell::Builtin(k))?;
+    let i = (0..bar.layout.tray.len())
+        .find(|&i| cell_at(state, bar.tree, i) == Some(Cell::Builtin(k)))?;
     cell_rect(state, bar.tree, i).map(|(_, r)| r)
 }
 
@@ -32,12 +32,15 @@ pub(crate) fn bar_cell(shown: Rect, r: Rect) -> Rect {
 /// A press on tray cell `index` of `bar`: a left press on an item, in the row or the open run,
 /// holds it for [`super::drag`], which activates it on the release; any other press acts at once.
 pub fn press(state: &mut State, bar: TreeId, index: usize, button: u32) {
-    let item = matches!(cell_at(state, bar, index), Cell::Item(_) | Cell::Hidden(_));
+    let item = matches!(
+        cell_at(state, bar, index),
+        Some(Cell::Item(_) | Cell::Hidden(_))
+    );
     if button == BTN_LEFT && item {
         crate::notifycenter::close(state);
-        let revealed = revealed(state, bar);
+        let row = row(state, bar);
         let tray = state.tray.as_ref();
-        let Some(id) = tray.and_then(|t| t.item_at(revealed, leading(state), index)) else {
+        let Some(id) = tray.and_then(|t| t.item_at(&row, index)) else {
             return;
         };
         let id = id.id.clone();
@@ -58,9 +61,8 @@ pub(super) fn click(state: &mut State, bar: TreeId, index: usize, button: u32) {
     let Some((output, cell)) = cell_rect(state, bar, index) else {
         return;
     };
-    let leading = leading(state);
-    let revealed = revealed(state, bar);
-    if let Cell::Builtin(b) = cell_at(state, bar, index) {
+    let row = row(state, bar);
+    if let Some(Cell::Builtin(b)) = cell_at(state, bar, index) {
         if let Some(&b) = builtin::shown(state).get(b) {
             let open_here = builtin::menu_open(state, b);
             state.close_menu();
@@ -74,7 +76,7 @@ pub(super) fn click(state: &mut State, bar: TreeId, index: usize, button: u32) {
     let Some(id) = state
         .tray
         .as_ref()
-        .and_then(|t| t.item_at(revealed, leading, index))
+        .and_then(|t| t.item_at(&row, index))
         .map(|i| i.id.clone())
     else {
         return;
@@ -167,14 +169,13 @@ pub fn scroll(
     discrete: i32,
     continuous: f64,
 ) {
-    if let Cell::Builtin(k) = cell_at(state, bar, index) {
+    if let Some(Cell::Builtin(k)) = cell_at(state, bar, index) {
         if let Some(&b) = builtin::shown(state).get(k) {
             builtin::scroll(state, b, horizontal, discrete, continuous);
         }
         return;
     }
-    let leading = leading(state);
-    let revealed = revealed(state, bar);
+    let row = row(state, bar);
     let Some(tray) = state.tray.as_mut() else {
         return;
     };
@@ -186,7 +187,7 @@ pub fn scroll(
     };
     let steps = -carry.notches(discrete, continuous);
     tray.wheel = Some((index, horizontal, carry));
-    let Some(id) = tray.item_at(revealed, leading, index).map(|i| i.id.clone()) else {
+    let Some(id) = tray.item_at(&row, index).map(|i| i.id.clone()) else {
         return;
     };
     scroll_item(state, id, steps, horizontal);
@@ -201,7 +202,7 @@ pub fn wheel_left(state: &mut State) {
 
 /// Whether tray cell `index` on `bar` is the displays cell.
 pub fn is_displays_cell(state: &State, bar: TreeId, index: usize) -> bool {
-    let Cell::Builtin(k) = cell_at(state, bar, index) else {
+    let Some(Cell::Builtin(k)) = cell_at(state, bar, index) else {
         return false;
     };
     builtin::shown(state).get(k) == Some(&builtin::Builtin::Displays)

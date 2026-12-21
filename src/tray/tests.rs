@@ -1,3 +1,4 @@
+use super::builtin::Builtin as Own;
 use super::customize::{live_icon, past_art, past_icon, refill_past, remember, repicture, reword};
 use super::icons::icon_sizes;
 use super::icons::pixmap_to_source;
@@ -567,28 +568,81 @@ fn item(id: &str, passive: bool) -> TrayItem {
     }
 }
 
+/// The cells of a row with `items` tray items, none calling for attention, and `own` built-in
+/// cells, past `revealed` hidden ones.
+fn cells(
+    revealed: usize,
+    items: usize,
+    own: &[Own],
+    left_out: (usize, usize),
+) -> Vec<Option<Cell>> {
+    let row = Row::new(revealed, &vec![false; items], own, left_out);
+    (0..revealed + items + own.len())
+        .map(|i| row.at(i))
+        .collect()
+}
+
 #[test]
-fn cells_past_the_shown_items_are_builtin() {
-    assert_eq!(Cell::at(0, 3, 0, 2), Cell::Item(2));
-    assert_eq!(Cell::at(0, 3, 0, 3), Cell::Builtin(0));
+fn revealed_cells_lead_then_the_leading_cells_the_items_and_the_other_cells() {
+    use Cell::{Builtin, Hidden, Item};
+    let own = [Own::Layout, Own::Displays, Own::Sharing];
     assert_eq!(
-        Cell::at(0, MAX_ITEMS + 4, 0, MAX_ITEMS - 1),
-        Cell::Item(MAX_ITEMS - 1)
+        cells(2, 2, &own, (0, 0)),
+        [
+            Hidden(0),
+            Hidden(1),
+            Builtin(0),
+            Item(0),
+            Item(1),
+            Builtin(1),
+            Builtin(2)
+        ]
+        .map(Some)
     );
-    assert_eq!(Cell::at(0, MAX_ITEMS + 4, 0, MAX_ITEMS), Cell::Builtin(0));
     assert_eq!(
-        Cell::at(0, MAX_ITEMS + 4, 0, MAX_ITEMS + 1),
-        Cell::Builtin(1)
+        cells(0, 0, &own[1..], (0, 0)),
+        [Builtin(0), Builtin(1)].map(Some)
     );
 }
 
 #[test]
-fn revealed_cells_lead_and_map_to_the_hidden_run_nearest_the_icons() {
-    assert_eq!(Cell::at(2, 3, 1, 0), Cell::Hidden(0));
-    assert_eq!(Cell::at(2, 3, 1, 1), Cell::Hidden(1));
-    assert_eq!(Cell::at(2, 3, 1, 2), Cell::Builtin(0));
-    assert_eq!(Cell::at(2, 3, 1, 3), Cell::Item(0));
-    assert_eq!(Cell::at(0, 3, 1, 0), Cell::Builtin(0), "shut: as before");
+fn a_short_bar_drops_its_ordinary_cells_from_the_last_and_keeps_the_live_ones() {
+    use Cell::{Builtin, Item};
+    let own = [
+        Own::Layout,
+        Own::Displays,
+        Own::Notifications,
+        Own::Recording,
+        Own::Countdown,
+        Own::Sharing,
+    ];
+    let left =
+        |left_out| -> Vec<Cell> { cells(0, 3, &own, left_out).into_iter().flatten().collect() };
+    assert_eq!(
+        left((2, 0)),
+        [
+            Builtin(0),
+            Item(2),
+            Builtin(1),
+            Builtin(2),
+            Builtin(3),
+            Builtin(4),
+            Builtin(5)
+        ]
+    );
+    assert_eq!(left((3, 1)), [0, 1, 2, 3, 5].map(Builtin));
+    assert_eq!(left((3, 2)), [0, 1, 3, 5].map(Builtin));
+    assert_eq!(left((3, 4)), [3, 5].map(Builtin));
+}
+
+#[test]
+fn an_item_that_calls_for_attention_folds_after_the_others() {
+    let calling = [true, false, true, false];
+    assert_eq!(kept_items(&calling, 0), [0, 1, 2, 3]);
+    assert_eq!(kept_items(&calling, 1), [0, 2, 3]);
+    assert_eq!(kept_items(&calling, 2), [0, 2]);
+    assert_eq!(kept_items(&calling, 3), [2]);
+    assert_eq!(kept_items(&calling, 4), [0; 0]);
 }
 
 #[test]
@@ -620,15 +674,6 @@ fn a_whole_run_keeps_every_picture() {
     let mut icons = vec![1, 2, 3];
     keep_run(&mut icons, 2, 2);
     assert_eq!(icons, [1, 2, 3]);
-}
-
-#[test]
-fn leading_cells_come_before_the_items() {
-    assert_eq!(Cell::at(0, 2, 1, 0), Cell::Builtin(0));
-    assert_eq!(Cell::at(0, 2, 1, 1), Cell::Item(0));
-    assert_eq!(Cell::at(0, 2, 1, 2), Cell::Item(1));
-    assert_eq!(Cell::at(0, 2, 1, 3), Cell::Builtin(1));
-    assert_eq!(Cell::at(0, 0, 1, 1), Cell::Builtin(1));
 }
 
 #[test]

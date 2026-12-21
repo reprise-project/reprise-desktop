@@ -61,10 +61,14 @@ impl State {
     }
 
     fn tray_cell_name(&self, bar: TreeId, i: usize) -> String {
-        let revealed = self.bar(bar).map_or(0, |b| b.layout.tray_hidden);
         let tray = self.tray.as_ref();
-        let item = match crate::tray::cell_at(self, bar, i) {
-            crate::tray::Cell::Hidden(_) => tray.and_then(|t| t.item_at(revealed, 0, i)),
+        let Some(cell) = crate::tray::cell_at(self, bar, i) else {
+            return String::new();
+        };
+        let item = match cell {
+            crate::tray::Cell::Hidden(_) => {
+                tray.and_then(|t| t.item_at(&crate::tray::row(self, bar), i))
+            }
             crate::tray::Cell::Item(k) => tray.and_then(|t| t.items.get(k)),
             crate::tray::Cell::Builtin(b) => {
                 return (crate::tray::builtin::shown(self).get(b))

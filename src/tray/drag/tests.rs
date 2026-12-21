@@ -46,8 +46,13 @@ fn overflow_with(interface: &str, taskbar: &str, items: &[(&str, bool)]) -> Row 
 }
 
 /// `h`'s tray with items (id, key, passive).
-fn tray_of(mut h: Harness, items: &[(&str, &str, bool)]) -> Row {
-    h.output("TEST-1", 1024, 768);
+fn tray_of(h: Harness, items: &[(&str, &str, bool)]) -> Row {
+    tray_on(h, 1024, items)
+}
+
+/// `tray_of` on an output `width` px wide.
+fn tray_on(mut h: Harness, width: i32, items: &[(&str, &str, bool)]) -> Row {
+    h.output("TEST-1", width, 768);
     h.state.persisted = Some(Default::default());
     let (tx, wake, heard) = headless(&mut h.state);
     let mut r = Row { h, heard, tx, wake };
@@ -627,7 +632,7 @@ fn the_classic_run_hides_on_its_cells_shows_out_of_them_and_clicks_on_the_releas
         .find(|&c| {
             let t = r.h.state.tray.as_ref().unwrap();
             let b = &r.h.state.bars[0];
-            t.item_at(b.layout.tray_hidden, super::super::leading(&r.h.state), c)
+            t.item_at(&super::super::row_of(&r.h.state, &b.layout), c)
                 .is_some_and(|i| i.id == "p")
         })
         .expect("p's run cell");
@@ -770,4 +775,105 @@ fn a_drop_on_the_offered_arrow_over_a_squeezed_quick_launch_band_hides() {
     r.h.button(BTN_LEFT, false);
     assert_eq!(r.shown(), ["a"]);
     assert_eq!(r.choice("b"), Some(Behaviour::Hide));
+}
+
+/// The bar of an output `width` px wide under `interface` with items a to h, h passive, `overflow` on or off.
+fn narrow(interface: &str, width: i32, overflow: bool) -> Row {
+    let text =
+        format!("[appearance]\ninterface = \"{interface}\"\n[taskbar]\ntray_overflow = {overflow}");
+    let config = crate::config::Config::parse(&text).expect("config");
+    let items = ["a", "b", "c", "d", "e", "f", "g", "h"].map(|k| (k, k, k == "h"));
+    tray_on(Harness::with_config(config), width, &items)
+}
+
+#[test]
+fn a_200_px_bar_opens_the_icons_it_has_no_room_for_in_the_flyout_in_every_interface() {
+    for interface in ["classic", "blue", "glass"] {
+        for overflow in [true, false] {
+            let mut r = narrow(interface, 200, overflow);
+            let l = &r.h.state.bars[0].layout;
+            let shown = if overflow { 7 } else { 8 };
+            assert!(l.tray_folded > 0, "{interface}: some fold");
+            let folded = l.tray_folded;
+            let (x, y) = r.chevron();
+            r.h.pointer_to(x, y);
+            r.h.button(BTN_LEFT, true);
+            r.h.button(BTN_LEFT, false);
+            assert!(!r.h.state.bars[0].tray_open, "{interface}: no run");
+            // The hidden item, if any, comes first and the folded ones follow it.
+            let first = 8 - shown;
+            assert!(
+                crate::trayflyout::cell_middle(&r.h.state, first + folded - 1).is_some(),
+                "{interface}: a cell for each"
+            );
+            assert!(crate::trayflyout::cell_middle(&r.h.state, first + folded).is_none());
+            r.press_in_flyout(first);
+            r.h.button(BTN_LEFT, false);
+            let items = r.shown()[0].to_string();
+            assert_eq!(r.clicks(), [(items, ClickKind::Activate)], "{interface}");
+        }
+    }
+}
+
+#[test]
+fn an_icon_left_on_a_short_bar_takes_its_own_click_and_a_folded_one_drops_beside_it() {
+    let mut r = narrow("classic", 280, false);
+    let folded = r.h.state.bars[0].layout.tray_folded;
+    assert!(
+        (1..8).contains(&folded),
+        "some stay on the bar: {folded} fold"
+    );
+    let (x, y) = r.at(0);
+    r.h.pointer_to(x, y);
+    r.h.button(BTN_LEFT, true);
+    r.h.button(BTN_LEFT, false);
+    let first = r.shown()[folded].to_string();
+    assert_eq!(r.clicks(), [(first, ClickKind::Activate)]);
+
+    r.open_flyout();
+    r.press_in_flyout(0);
+    let (x, y) = r.at(7 - folded);
+    r.h.pointer_to(x + 6.0, y);
+    r.h.button(BTN_LEFT, false);
+    assert_eq!(r.shown().last(), Some(&"a"), "a moves past the last icon");
+    assert_eq!(r.choice("a"), None, "a move alone picks nothing");
+}
+
+#[test]
+fn a_drop_on_the_arrow_of_a_short_bar_hides_the_icon_only_with_overflow_on() {
+    for overflow in [true, false] {
+        let mut r = narrow("classic", 280, overflow);
+        let to = r.chevron();
+        r.drag(0, to);
+        assert_eq!(r.h.state.bars[0].tray_drop_hides, overflow);
+        r.h.button(BTN_LEFT, false);
+        let hidden = ["a", "b", "c", "d", "e", "f", "g"]
+            .into_iter()
+            .filter(|k| r.choice(k) == Some(Behaviour::Hide))
+            .count();
+        assert_eq!(hidden, usize::from(overflow), "overflow {overflow}");
+    }
+}
+
+#[test]
+fn an_icon_that_calls_for_attention_stays_on_a_short_bar_and_takes_its_own_click() {
+    let mut r = narrow("classic", 280, false);
+    let folded = r.h.state.bars[0].layout.tray_folded;
+    assert!((1..7).contains(&folded), "{folded} fold");
+    r.send(vec![TrayEvent::Updated(TrayItem {
+        id: "a".into(),
+        key: "a".into(),
+        needs_attention: true,
+        ..Default::default()
+    })]);
+    assert_eq!(r.h.state.bars[0].layout.tray_folded, folded);
+    let (x, y) = r.at(0);
+    r.h.pointer_to(x, y);
+    r.h.button(BTN_LEFT, true);
+    r.h.button(BTN_LEFT, false);
+    assert_eq!(r.clicks(), [("a".to_string(), ClickKind::Activate)]);
+    r.open_flyout();
+    r.press_in_flyout(0);
+    r.h.button(BTN_LEFT, false);
+    assert_eq!(r.clicks(), [("b".to_string(), ClickKind::Activate)]);
 }

@@ -324,6 +324,47 @@ mod tests {
     }
 
     #[test]
+    fn a_200_px_bar_keeps_the_sharing_cell_and_its_menu_stops_the_share_in_every_interface() {
+        use crate::tray::{Cell, cell_at};
+        for interface in ["classic", "blue", "glass"] {
+            let text = format!(
+                "[appearance]\ninterface = \"{interface}\"\n[keyboard]\nlayout = \"us,de\"\n\
+                 [taskbar]\nnetwork_meter = true\n"
+            );
+            let config = crate::config::Config::parse(&text).expect("the config");
+            let mut h = Harness::with_config(config);
+            h.output("TEST-1", 200, 480);
+            let mut firefox = h.connect_app_capture((200, 480), "firefox");
+            let s = sharing(&mut h, &mut firefox);
+            h.dispatch();
+            let own = builtin::shown(&h.state);
+            let bar = &h.state.bars[0];
+            let cell = (0..bar.layout.tray.len())
+                .find(|&i| match cell_at(&h.state, bar.tree, i) {
+                    Some(Cell::Builtin(k)) => own[k] == Builtin::Sharing,
+                    _ => false,
+                })
+                .unwrap_or_else(|| panic!("{interface}: the Sharing cell"));
+            let r = bar.layout.tray[cell];
+            let shown = h.state.bar_drawn(&bar.output).shown;
+            h.pointer_to(
+                f64::from(shown.x + r.x + r.width / 2),
+                f64::from(shown.y + r.y + r.height / 2),
+            );
+            h.button(BTN_LEFT, true);
+            h.button(BTN_LEFT, false);
+            assert_eq!(
+                open_shares(&h),
+                Some(vec![share(app("firefox"), true, false)]),
+                "{interface}"
+            );
+            h.state.menu_activate(0, 0);
+            firefox.roundtrip(&mut h);
+            assert!(firefox.stopped(&s), "{interface}");
+        }
+    }
+
+    #[test]
     fn stopping_the_last_share_takes_the_dot_and_border_at_once_and_a_second_stop_does_nothing() {
         let mut h = Harness::new();
         h.output("TEST-1", SIZE.0, SIZE.1);

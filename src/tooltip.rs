@@ -478,11 +478,8 @@ fn redraw_shown(state: &mut State, tip: Option<Tip>) {
 
 fn tray_item(state: &State, bar: TreeId, i: usize) -> Option<&crate::tray::TrayItem> {
     let tray = state.tray.as_ref()?;
-    match crate::tray::cell_at(state, bar, i) {
-        crate::tray::Cell::Hidden(_) => {
-            let revealed = state.bar(bar).map_or(0, |b| b.layout.tray_hidden);
-            tray.item_at(revealed, 0, i)
-        }
+    match crate::tray::cell_at(state, bar, i)? {
+        crate::tray::Cell::Hidden(_) => tray.item_at(&crate::tray::row(state, bar), i),
         crate::tray::Cell::Item(i) => tray.items.get(i),
         crate::tray::Cell::Builtin(_) => None,
     }
@@ -662,7 +659,7 @@ pub(crate) fn label_for(state: &State, bar: TreeId, hit: TaskbarHit) -> Option<S
         TaskbarHit::ShowDesktop => Some(tr!("bar-tip-show-desktop")),
         TaskbarHit::Chevron => {
             let open = state.bar(bar).is_some_and(|b| b.tray_open);
-            Some(chevron_tip(crate::trayreveal::arrow_look(state), open))
+            Some(chevron_tip(crate::trayreveal::slides(state, bar), open))
         }
         TaskbarHit::More => Some(tr!("bar-tip-more-windows")),
         TaskbarHit::QuickMore => Some(reprisekit::taskbar::quick_more_name()),
@@ -670,7 +667,7 @@ pub(crate) fn label_for(state: &State, bar: TreeId, hit: TaskbarHit) -> Option<S
             Some(line) => format!("{}\n{line}", tr!("bar-tip-network-speed")),
             None => tr!("bar-tip-network-speed"),
         }),
-        TaskbarHit::Tray(i) => match crate::tray::cell_at(state, bar, i) {
+        TaskbarHit::Tray(i) => match crate::tray::cell_at(state, bar, i)? {
             crate::tray::Cell::Builtin(b) => crate::tray::builtin::shown(state)
                 .get(b)
                 .and_then(|&b| crate::tray::builtin::label(state, b)),

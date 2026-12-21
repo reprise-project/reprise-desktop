@@ -168,13 +168,17 @@ pub fn behaviour_of(choices: &BTreeMap<String, Remembered>, item: &TrayItem) -> 
         .map_or(Behaviour::Auto, |r| r.behaviour)
 }
 
+/// Whether `item` needs attention and isn't muted.
+pub(super) fn calls(item: &TrayItem, behaviour: Behaviour) -> bool {
+    item.needs_attention && behaviour.balloons()
+}
+
 /// Where `item` goes with `behaviour`: with overflow on, behind the ^ cell
 /// when the behaviour hides it (its status decides when left Auto) and,
 /// unless muted, it does not need attention; with overflow off every item
 /// is on the bar.
 pub(super) fn placement(item: &TrayItem, behaviour: Behaviour, overflow: bool) -> Place {
-    let calls = item.needs_attention && behaviour.balloons();
-    if overflow && behaviour.hidden(item.passive) && !calls {
+    if overflow && behaviour.hidden(item.passive) && !calls(item, behaviour) {
         Place::Hidden
     } else {
         Place::Bar

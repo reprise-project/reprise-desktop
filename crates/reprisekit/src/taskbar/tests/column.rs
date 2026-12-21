@@ -818,6 +818,7 @@ fn a_column_too_short_for_its_tray_lays_no_buttons_and_no_more() {
     };
     let c = TaskbarCounts {
         tray: 12,
+        live: 12,
         ..TaskbarCounts::default()
     };
     let l = TaskbarLayout::compute_on(
@@ -845,7 +846,7 @@ fn a_column_too_short_for_its_tray_lays_no_buttons_and_no_more() {
 }
 
 #[test]
-fn a_column_too_short_for_its_clock_has_an_empty_well() {
+fn a_column_too_short_for_its_clock_leaves_it_and_the_strip_out() {
     let c = TaskbarCounts {
         show_desktop: true,
         ..TaskbarCounts::default()
@@ -858,15 +859,9 @@ fn a_column_too_short_for_its_clock_has_an_empty_well() {
         ClockText::default(),
         Bands::default(),
     );
-    assert!(
-        l.clock.y > l.show_desktop.unwrap().y,
-        "the clock pushed past the strip"
-    );
-    assert_eq!(
-        l.notification,
-        Rect::new(0, l.clock.y, 60, 0),
-        "no rows, not a negative height"
-    );
+    assert_eq!(l.show_desktop, None);
+    assert!(l.clock.is_empty());
+    assert!(l.notification.is_empty(), "no well round nothing");
 }
 
 #[test]

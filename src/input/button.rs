@@ -381,10 +381,10 @@ impl State {
                 bar,
                 hit: TaskbarHit::Chevron,
             } => {
-                // A look with the tray arrow slides the hidden icons out in
-                // place, on the release; the others open them in the flyout
-                // on the press.
-                if !crate::trayreveal::arrow_look(self) {
+                // The tray arrow slides the hidden icons out in place, on
+                // the release; the ^ cell opens them in the flyout on the
+                // press.
+                if !crate::trayreveal::slides(self, bar) {
                     crate::trayflyout::chevron_press(self, bar, button, flyout_was_on);
                 } else if button == BTN_LEFT {
                     crate::trayreveal::press(self, bar);
