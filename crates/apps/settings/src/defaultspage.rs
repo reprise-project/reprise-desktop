@@ -527,9 +527,9 @@ impl Defaults {
         (offer, at)
     }
 
-    /// The programs that open `mime`, by name: the shown ones that declare it, and its default
-    /// unless a shown twin stands for it ([`reprisefs::apps::listed_as`]); with the pick that
-    /// stands for the default.
+    /// The programs that open `mime` in [`reprisefs::apps::sort_listed`]'s order: the shown ones
+    /// that declare it, and its default unless a shown twin stands for it
+    /// ([`reprisefs::apps::listed_as`]); with the pick that stands for the default.
     fn openers(&self, mime: &str) -> (Vec<usize>, Option<usize>) {
         let mut offer: Vec<usize> = (0..self.apps.len())
             .filter(|&i| {
@@ -537,10 +537,12 @@ impl Defaults {
                 a.shown && a.mime_types.iter().any(|m| m == mime)
             })
             .collect();
+        reprisefs::apps::sort_listed(&self.apps, &mut offer);
         let current = (self.current(mime)).map(|c| self.listed_as(mime, &offer, c));
-        offer.extend(current);
-        offer.sort_by_key(|&i| (self.apps[i].name.to_lowercase(), i));
-        offer.dedup();
+        if let Some(c) = current.filter(|c| !offer.contains(c)) {
+            offer.push(c);
+            reprisefs::apps::sort_listed(&self.apps, &mut offer);
+        }
         (offer, current)
     }
 
@@ -1185,6 +1187,71 @@ pub(crate) mod tests {
             Some("thunderbird.desktop"),
             "Mutt then the twin stages the hidden default back"
         );
+    }
+
+    #[test]
+    fn programs_of_one_name_are_offered_in_one_order_and_the_first_twin_stands_in() {
+        let mail = &["x-scheme-handler/mailto"];
+        let mut apps = vec![
+            app(
+                "thunderbird_thunderbird.desktop",
+                "Thunderbird Mail",
+                "snap %u",
+                mail,
+                &[],
+            ),
+            app(
+                "thunderbird.desktop",
+                "Thunderbird Mail",
+                "tb %u",
+                mail,
+                &[],
+            ),
+            app(
+                "org.mozilla.Thunderbird.desktop",
+                "Thunderbird Mail",
+                "fp %u",
+                mail,
+                &[],
+            ),
+            app(
+                "org.gnome.Evolution.desktop",
+                "Evolution",
+                "evolution %u",
+                mail,
+                &[],
+            ),
+            app(
+                "evolution_evolution.desktop",
+                "Evolution",
+                "snap %u",
+                mail,
+                &[],
+            ),
+        ];
+        apps[1].shown = false;
+        let desktop = "[Default Applications]\nx-scheme-handler/mailto=thunderbird.desktop\n";
+        let lists = vec![String::new(), String::new(), desktop.into()];
+        let d = Defaults::new(
+            apps,
+            MimeTree::default(),
+            lists,
+            1,
+            &MimeDb::empty(),
+            &|_| None,
+        );
+        let (offer, at) = d.offer(kind("dp_mail"));
+        let ids: Vec<&str> = offer.iter().map(|&i| d.apps[i].id.as_str()).collect();
+        assert_eq!(
+            ids,
+            [
+                "evolution_evolution.desktop",
+                "org.gnome.Evolution.desktop",
+                "org.mozilla.Thunderbird.desktop",
+                "thunderbird_thunderbird.desktop"
+            ]
+        );
+        assert_eq!(at, Some(2), "the first twin in that order stands in");
     }
 
     #[test]
