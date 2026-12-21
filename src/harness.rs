@@ -2019,8 +2019,18 @@ impl TestClient {
         self.drag_offering(shell, serial, &["text/plain"]);
     }
 
+    /// Starts a drag from `shell` under the last button press, offering `mimes`, each read as
+    /// `bytes`.
+    pub fn start_drag_of(&mut self, shell: usize, mimes: &[&str], bytes: &[u8]) {
+        self.drag_answering(shell, self.side.button_serial, mimes, bytes);
+    }
+
     fn drag_offering(&mut self, shell: usize, serial: u32, mimes: &[&str]) {
-        let source = self.data_source(mimes, b"x");
+        self.drag_answering(shell, serial, mimes, b"x");
+    }
+
+    fn drag_answering(&mut self, shell: usize, serial: u32, mimes: &[&str], bytes: &[u8]) {
+        let source = self.data_source(mimes, bytes);
         source.set_actions(wl_data_device_manager::DndAction::Copy);
         let origin = self.side.shells[shell].surface.clone();
         (self.data_device()).start_drag(Some(&source), &origin, None, serial);
