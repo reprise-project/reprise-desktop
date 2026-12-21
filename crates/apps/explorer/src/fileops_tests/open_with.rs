@@ -937,14 +937,22 @@ fn songs_below_stop_at_their_caps_keeping_the_first_by_name() {
 
 /// A window on a text file whose programs come from an [`crate::AppsWatch`] on `apps_dirs`.
 fn watching_apps(apps_dirs: Vec<PathBuf>, ctx: &mut Ctx) -> (tempfile::TempDir, Explorer) {
+    watching_apps_scanned(apps_dirs, reprisefs::apps::scan_dir, ctx)
+}
+
+/// [`watching_apps`] with each folder scanned by `scan`.
+fn watching_apps_scanned(
+    apps_dirs: Vec<PathBuf>,
+    scan: fn(&Path) -> reprisefs::apps::DirApps,
+    ctx: &mut Ctx,
+) -> (tempfile::TempDir, Explorer) {
     let dir = tempfile::tempdir().expect("a temp dir");
     std::fs::write(dir.path().join("a.txt"), "1").expect("write");
     let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), ctx);
     for it in &mut ex.items {
         it.mime = Some("text/plain".into());
     }
-    let watch = crate::AppsWatch::new(apps_dirs, reprisefs::apps::scan).expect("inotify");
-    watch.arm();
+    let watch = crate::AppsWatch::new(apps_dirs, scan).expect("inotify");
     ex.app_index = crate::AppIndex::watching(&ctx.wake, watch);
     (dir, ex)
 }
@@ -1000,6 +1008,104 @@ fn an_applications_folder_made_after_the_window_opened_is_watched() {
     offers(&mut ex, &mut ctx, 2);
     install_editor(&apps.join("wine/Programs"), "Notes");
     offers(&mut ex, &mut ctx, 3);
+}
+
+/// Held by [`a_folder_whose_scan_holds_leaves_the_other_folders_installs_offered`] while its
+/// `held` folder is scanned.
+static HELD_SCAN: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn scan_holding(dir: &Path) -> reprisefs::apps::DirApps {
+    if dir.ends_with("held") {
+        drop(HELD_SCAN.lock());
+    }
+    reprisefs::apps::scan_dir(dir)
+}
+
+#[test]
+fn a_folder_whose_scan_holds_leaves_the_other_folders_installs_offered() {
+    let root = tempfile::tempdir().expect("a temp dir");
+    let (held, live) = (root.path().join("held"), root.path().join("live"));
+    install_editor(&held, "Writer");
+    install_editor(&live, "Editor");
+    let hold = HELD_SCAN.lock().expect("the held scan's lock");
+    let mut ctx = test_ctx();
+    let (_dir, mut ex) = watching_apps_scanned(vec![held, live.clone()], scan_holding, &mut ctx);
+    offers(&mut ex, &mut ctx, 1);
+    install_editor(&live.join("wine"), "Notes");
+    offers(&mut ex, &mut ctx, 2);
+    drop(hold);
+    offers(&mut ex, &mut ctx, 3);
+}
+
+/// Held by [`a_user_folder_scanned_last_still_overrides_and_masks_the_system_s_programs`] while its
+/// `user` folder is scanned.
+static USER_SCAN: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn scan_user_last(dir: &Path) -> reprisefs::apps::DirApps {
+    if dir.ends_with("user") {
+        drop(USER_SCAN.lock());
+    }
+    reprisefs::apps::scan_dir(dir)
+}
+
+/// Waits up to 30 s for the text file's Open With to offer `want`, by name.
+fn offers_names(ex: &mut Explorer, ctx: &mut Ctx, want: &[&str]) {
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    loop {
+        let names: Vec<String> = (ex.build_open_with(0, &mut Default::default(), ctx))
+            .into_iter()
+            .map(|(name, _)| name)
+            .collect();
+        if names == want {
+            return;
+        }
+        assert!(
+            std::time::Instant::now() < until,
+            "{names:?} offered, not {want:?}"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+}
+
+#[test]
+fn a_user_folder_scanned_last_still_overrides_and_masks_the_system_s_programs() {
+    let root = tempfile::tempdir().expect("a temp dir");
+    let (user, system) = (root.path().join("user"), root.path().join("system"));
+    install_editor(&system, "Firefox");
+    install_editor(&system, "Gedit");
+    std::fs::rename(
+        system.join("Firefox.desktop"),
+        system.join("firefox.desktop"),
+    )
+    .expect("mv");
+    std::fs::create_dir_all(&user).expect("mkdir");
+    std::fs::write(
+        user.join("firefox.desktop"),
+        "[Desktop Entry]\nType=Application\nName=My Firefox\nExec=/bin/sh %f\nMimeType=text/plain;\n",
+    )
+    .expect("write");
+    std::fs::write(
+        user.join("Gedit.desktop"),
+        "[Desktop Entry]\nType=Application\nName=Gedit\nHidden=true\n",
+    )
+    .expect("write");
+    let hold = USER_SCAN.lock().expect("the user scan's lock");
+    let mut ctx = test_ctx();
+    let (_dir, mut ex) = watching_apps_scanned(vec![user, system], scan_user_last, &mut ctx);
+    let cache = || {
+        let list = "[MIME Cache]\ntext/plain=Gedit.desktop;\n";
+        reprisefs::props::Defaults::from_lists(vec![reprisefs::props::MimeList::parse(list)])
+    };
+    ex.defaults_read = Some(repriseapp::listjob::Job::spawn(None, cache));
+    offers_names(&mut ex, &mut ctx, &["Firefox", "Gedit"]);
+    drop(hold);
+    offers_names(&mut ex, &mut ctx, &["My Firefox"]);
+    let default = cache().default_app("text/plain", &ex.app_index);
+    assert_eq!(
+        default.map(|i| ex.app_index[i].name.as_str()),
+        Some("My Firefox"),
+        "the masked Gedit is no default"
+    );
 }
 
 /// Picks `names` in `ex` and rebuilds the pane and the command bar.

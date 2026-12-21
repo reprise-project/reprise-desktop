@@ -1192,6 +1192,11 @@ impl Defaults {
         Defaults { lists }
     }
 
+    /// Defaults over `lists`, in lookup order.
+    pub fn from_lists(lists: Vec<MimeList>) -> Defaults {
+        Defaults { lists }
+    }
+
     /// [`Defaults::read`], or None when a list lies on a broken mount, for a host to keep its last
     /// read in place of one missing the user's choices.
     pub fn try_read() -> Option<Defaults> {
