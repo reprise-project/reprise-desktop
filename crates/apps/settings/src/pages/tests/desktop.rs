@@ -1224,7 +1224,7 @@ fn the_window_behavior_page_reads_back_tabs_shaking_the_picker_the_bar_the_dista
         window_shake: true,
         title_double_click: "shade".into(),
         dim_inactive: 20,
-        hidden_frame_rate: 30,
+        hidden_frame_rate: 10,
         ..Settings::default()
     };
     let s = with(&want);
