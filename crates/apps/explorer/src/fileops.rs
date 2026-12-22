@@ -2563,6 +2563,7 @@ impl Explorer {
                 }),
             };
             made.map(|()| (reprisefs::undo::file_id(&path), path))
+                .map_err(|e| reprisefs::netshare::met(&dir, e))
         };
         self.act(ctx, Action::changes(title), work, move |ex, made, ctx| {
             ex.item_made(&name, made, true, ctx)
@@ -2583,7 +2584,9 @@ impl Explorer {
             if !gate.change(&dir) {
                 return Err(std::io::ErrorKind::Interrupted.into());
             }
-            reprisefs::templates::make(&template, &dir).map(|p| (reprisefs::undo::file_id(&p), p))
+            reprisefs::templates::make(&template, &dir)
+                .map(|p| (reprisefs::undo::file_id(&p), p))
+                .map_err(|e| reprisefs::netshare::met(&dir, e))
         };
         self.act(
             ctx,

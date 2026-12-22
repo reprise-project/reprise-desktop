@@ -5823,20 +5823,33 @@ fn same_file_follows_symbolic_and_hard_links_under_other_names() {
     assert!(!same_file(&elsewhere.join("gone"), &own), "a missing file");
 }
 
+const LONG_AGO: std::time::Duration = std::time::Duration::from_secs(1_000_000_000);
+
 /// Copies a folder `Project` of `a.txt`, `big.bin` (3 MiB) and `c.txt` into a drive that is lost once
 /// a third of `big.bin` is written. `answer` answers each question, given how many came before and
 /// the unfinished file. Returns the drive's folder and what the copy left out.
 fn cut_copy(
     answer: impl Fn(usize, &Path) -> crate::progress::Decision + 'static,
 ) -> (tempfile::TempDir, io::Result<LeftOut>) {
+    cut_copy_in("", answer)
+}
+
+/// [`cut_copy`] with the three files in the folder `sub` of `Project`, whose date is [`LONG_AGO`].
+fn cut_copy_in(
+    sub: &'static str,
+    answer: impl Fn(usize, &Path) -> crate::progress::Decision + 'static,
+) -> (tempfile::TempDir, io::Result<LeftOut>) {
     use crate::progress::{Meter, asking_entries, metered};
     let t = tempfile::tempdir().unwrap();
     let (src, drive) = (t.path().join("Project"), t.path().join("drive"));
-    fs::create_dir(&src).unwrap();
+    let files = src.join(sub);
+    fs::create_dir_all(&files).unwrap();
     fs::create_dir(&drive).unwrap();
-    fs::write(src.join("a.txt"), "a").unwrap();
-    fs::write(src.join("big.bin"), vec![7; 3 << 20]).unwrap();
-    fs::write(src.join("c.txt"), "c").unwrap();
+    fs::write(files.join("a.txt"), "a").unwrap();
+    fs::write(files.join("big.bin"), vec![7; 3 << 20]).unwrap();
+    fs::write(files.join("c.txt"), "c").unwrap();
+    let dir = fs::File::open(&files).unwrap();
+    dir.set_modified(std::time::UNIX_EPOCH + LONG_AGO).unwrap();
     let mut cut = false;
     super::copy::BEFORE_READ.set(Some(Box::new(move |p: &Path| {
         if p.ends_with("big.bin") && !std::mem::replace(&mut cut, true) {
@@ -5847,7 +5860,7 @@ fn cut_copy(
     let ask: crate::progress::EntryAsk = Box::new(move |_, _| {
         let part = fs::read_dir(&on).unwrap().next().unwrap().unwrap().path();
         let nth = asked.replace(asked.get() + 1);
-        (answer(nth, &part.join("big.bin")), Why::Skipped)
+        (answer(nth, &part.join(sub).join("big.bin")), Why::Skipped)
     });
     let copied = asking_entries(Some(ask), || {
         metered(&std::sync::Arc::<Meter>::default(), || {
@@ -5912,6 +5925,58 @@ fn a_drive_back_after_the_skip_loses_the_unfinished_file_before_the_folder_lands
     super::copy::BEFORE_ENTRY.take();
     assert_eq!(left_named(&copied.unwrap()), [("big.bin", &Why::Skipped)]);
     assert!(!t.path().join("drive/Project/big.bin").exists());
+}
+
+#[test]
+fn an_unfinished_file_in_a_subfolder_goes_before_the_folder_takes_its_date() {
+    use crate::progress::Decision;
+    let (t, copied) = cut_copy_in("sub", |_, _| {
+        super::copy::BEFORE_ENTRY.set(Some(Box::new(|p: &Path| {
+            if p.ends_with("c.txt") {
+                LOST.set(false);
+            }
+        })));
+        Decision::Skip
+    });
+    super::copy::BEFORE_ENTRY.take();
+    assert_eq!(
+        left_named(&copied.unwrap()),
+        [("sub/big.bin", &Why::Skipped)]
+    );
+    let sub = t.path().join("drive/Project/sub");
+    assert!(!sub.join("big.bin").exists());
+    let modified = fs::metadata(sub).unwrap().modified().unwrap();
+    assert_eq!(modified, std::time::UNIX_EPOCH + LONG_AGO);
+}
+
+#[test]
+fn a_cancel_with_unfinished_files_left_takes_the_copy_back() {
+    use crate::progress::{Decision, Meter, asking_entries, metered};
+    use std::sync::atomic::Ordering;
+    let t = tempfile::tempdir().unwrap();
+    let (src, to) = (t.path().join("src"), t.path().join("to"));
+    fs::create_dir(&src).unwrap();
+    for name in ["a", "z"] {
+        fs::write(src.join(name), "x").unwrap();
+    }
+    let stop = std::sync::Arc::new(AtomicBool::new(false));
+    let cancel = stop.clone();
+    let ask: crate::progress::EntryAsk = Box::new(move |from, _| {
+        if from.ends_with("z") {
+            LOST.set(false);
+            cancel.store(true, Ordering::Relaxed);
+        }
+        (Decision::Skip, Why::Skipped)
+    });
+    LOST.set(true);
+    let made = asking_entries(Some(ask), || {
+        metered(&std::sync::Arc::<Meter>::default(), || {
+            super::copy::build_dir(&src, Top::Follow, to.as_path(), &stop)
+        })
+    });
+    LOST.set(false);
+    assert_eq!(made.unwrap_err().kind(), io::ErrorKind::Interrupted);
+    assert!(!to.exists());
 }
 
 #[test]
@@ -6010,7 +6075,7 @@ fn a_put_that_ends_with_its_drive_gone_names_the_part_and_one_back_in_time_remov
     let part = names();
     assert_eq!(part.len(), 1);
     LOST.set(false);
-    assert!(settle_left().is_empty());
+    assert!(settle_left(&AtomicBool::new(false)).is_empty());
     assert!(
         names().is_empty(),
         "the drive was back by the end of the put"
@@ -6019,7 +6084,7 @@ fn a_put_that_ends_with_its_drive_gone_names_the_part_and_one_back_in_time_remov
     collect_left();
     LOST.set(true);
     put().unwrap_err();
-    assert_eq!(settle_left(), names());
+    assert_eq!(settle_left(&AtomicBool::new(false)), names());
     LOST.set(false);
 
     collect_left();
@@ -6027,6 +6092,6 @@ fn a_put_that_ends_with_its_drive_gone_names_the_part_and_one_back_in_time_remov
     put().unwrap_err();
     LOST.set(false);
     put().unwrap();
-    assert!(settle_left().is_empty());
+    assert!(settle_left(&AtomicBool::new(false)).is_empty());
     assert_eq!(fs::read(drive.join("big.bin")).unwrap().len(), 3 << 20);
 }

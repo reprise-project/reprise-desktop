@@ -363,9 +363,13 @@ impl RemoveJob {
             (*watch_wake)();
         });
         let m = meter.clone();
+        #[cfg(test)]
+        let gvfs = crate::netshare::silent::ROOT.with_borrow(Clone::clone);
         let spawned = std::thread::Builder::new()
             .name("reprisefs-remove".into())
             .spawn(move || {
+                #[cfg(test)]
+                crate::netshare::silent::ROOT.set(gvfs);
                 let _batch = crate::bincap::batch();
                 let finish = || {
                     if !ended.swap(true, Ordering::AcqRel) {
@@ -417,7 +421,15 @@ impl RemoveJob {
                     let ev = match r {
                         Ok(removed) => RemoveEvent::Done { index, removed },
                         Err(_) if m.cancelled() => break,
-                        Err(error) => RemoveEvent::Failed { index, error },
+                        Err(e) => {
+                            let error = match &places[index] {
+                                Some((path, folder, _)) => {
+                                    crate::netshare::met(folder, crate::netshare::met(path, e))
+                                }
+                                None => e,
+                            };
+                            RemoveEvent::Failed { index, error }
+                        }
                     };
                     if stop {
                         m.ask(cause);
@@ -496,6 +508,25 @@ mod tests {
 
     fn run(job: RemoveJob, woke: Receiver<()>) -> Vec<RemoveEvent> {
         run_held(job, woke, &Clock::Real, |_, _| false)
+    }
+
+    #[test]
+    fn a_delete_on_a_share_whose_server_is_gone_names_the_server() {
+        let t = tempfile::tempdir().unwrap();
+        let gvfs = &crate::netshare::silent::ROOT;
+        gvfs.set(Some(t.path().to_path_buf()));
+        let (wtx, woke) = channel();
+        let file = t.path().join("sftp:host=nas/music/a.txt");
+        let job = RemoveJob::start(vec![Removal::Erase(file)], None, move || {
+            let _ = wtx.send(());
+        });
+        gvfs.set(None);
+        let got = run(job, woke);
+        let [RemoveEvent::Failed { error, .. }, RemoveEvent::Finished] = &got[..] else {
+            panic!("{got:?}");
+        };
+        let why = reprisekit::ioerr::why(error);
+        assert_eq!(why, "The server nas no longer answers");
     }
 
     /// Runs `job` to its end, moving `clock` an hour on at each turn once `stuck` holds, so only

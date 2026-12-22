@@ -16,6 +16,7 @@ use std::io::{Read, Write};
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
 const PREFIX: &str = ".reprise-";
@@ -140,12 +141,12 @@ pub(crate) fn collect_left() {
 }
 
 /// Tries the parts [`collect_left`] kept again, now that the put ends, and returns the paths of those
-/// that stay.
-pub(crate) fn settle_left() -> Vec<PathBuf> {
+/// that stay. Once `stop` is set the rest counts as staying, untried.
+pub(crate) fn settle_left(stop: &AtomicBool) -> Vec<PathBuf> {
     let mut left = LEFT.take().unwrap_or_default();
     left.retain(|part| {
         crate::progress::step();
-        part.stays()
+        stop.load(Ordering::Relaxed) || part.stays()
     });
     let paths = left.iter().map(|p| p.shown.clone()).collect();
     for part in left {
@@ -252,12 +253,18 @@ impl Part {
             None
         });
         if let Some(part) = alone {
+            log::warn!(
+                "reprisefs: {} is an unfinished copy that could not be removed",
+                part.shown.display()
+            );
             part.keep();
         }
     }
 
     /// Removes the entry this process made; whether it, or a drive that does not say, is still
     /// there. Without an id only the record, which one part has at a time, says the name is this one's.
+    /// Another entry at the name counts as this one while no handle kept its number
+    /// ([`super::cut::spare`]).
     fn stays(&self) -> bool {
         let Some((dir, name)) = &self.at else {
             return false;
@@ -265,10 +272,16 @@ impl Part {
         if self.id().is_none() && self.record.is_none() {
             return false;
         }
-        matches!(
-            super::cut::clear(dir.as_fd(), name, self.id()),
-            super::cut::Cleared::Stays(_)
-        )
+        match super::cut::clear(dir.as_fd(), name, self.id()) {
+            super::cut::Cleared::Gone => false,
+            super::cut::Cleared::Stays(_) => true,
+            super::cut::Cleared::Theirs => {
+                let held = self.held.take();
+                let numbered = held.is_some();
+                self.held.set(held);
+                self.id().is_some() && !numbered
+            }
+        }
     }
 
     /// Leaves the entry to a later put: its record stays past this process, and on a gvfs share the
@@ -789,13 +802,64 @@ mod tests {
         super::super::LOST.set(true);
         half_made(ErrorKind::NotConnected);
         half_made(ErrorKind::NotConnected);
-        assert_eq!(settle_left(), [path.as_path()], "named once");
+        assert_eq!(
+            settle_left(&AtomicBool::new(false)),
+            [path.as_path()],
+            "named once"
+        );
         std::fs::remove_file(record_path(&path)).unwrap();
         collect_left();
         half_made(ErrorKind::NotConnected);
         super::super::LOST.set(false);
-        assert!(settle_left().is_empty(), "the drive is back");
+        assert!(
+            settle_left(&AtomicBool::new(false)).is_empty(),
+            "the drive is back"
+        );
         assert!(!path.exists());
+    }
+
+    #[test]
+    fn a_part_numbered_anew_is_named_unless_its_handle_was_kept() {
+        let t = tempfile::tempdir().unwrap();
+        for held in [false, true] {
+            let path = t.path().join(format!("{held}.part"));
+            std::fs::write(&path, "half").unwrap();
+            let part = Part::making(path.clone());
+            let file = std::fs::File::open(&path).unwrap();
+            match held {
+                true => {
+                    let m = file.metadata().unwrap();
+                    part.made_as(file.as_fd(), (m.dev(), m.ino()));
+                }
+                false => part.made(),
+            }
+            let anew = t.path().join("anew");
+            std::fs::write(&anew, "half").unwrap();
+            std::fs::rename(&anew, &path).unwrap();
+            collect_left();
+            part.give_up();
+            let named = if held { vec![] } else { vec![path] };
+            assert_eq!(settle_left(&AtomicBool::new(false)), named);
+        }
+    }
+
+    #[test]
+    fn a_cancelled_put_names_the_parts_it_left_without_trying_them_again() {
+        let t = tempfile::tempdir().unwrap();
+        let paths: Vec<PathBuf> = (0..3).map(|n| t.path().join(format!("{n}.part"))).collect();
+        collect_left();
+        super::super::LOST.set(true);
+        for path in &paths {
+            let part = Part::making(path.clone());
+            std::fs::write(path, "half").unwrap();
+            part.made();
+            part.give_up();
+        }
+        super::super::LOST.set(false);
+        let meter = crate::progress::Meter::default();
+        meter.cancel();
+        assert_eq!(settle_left(&meter.cancel), paths);
+        assert!(paths.iter().all(|p| p.exists()));
     }
 
     #[test]
@@ -812,7 +876,7 @@ mod tests {
         }
         let open = crate::ops::cut::open_below(t.path());
         super::super::LOST.set(false);
-        assert!(settle_left().is_empty());
+        assert!(settle_left(&AtomicBool::new(false)).is_empty());
         assert!(open < 200, "{open} descriptors for 200 parts");
     }
 

@@ -100,7 +100,10 @@ fn try_clear(dir: BorrowedFd, name: &CStr, id: Option<FileId>) -> io::Result<Cle
     #[cfg(test)]
     lost()?;
     let st = match at::stat_at(dir, name) {
-        Err(e) if id.is_none() && e.kind() != io::ErrorKind::NotFound => {
+        Err(e)
+            if id.is_none()
+                && matches!(e.raw_os_error(), Some(libc::EINVAL | libc::ENAMETOOLONG)) =>
+        {
             return at::id_now(dir, c"").map(|_| Cleared::Gone);
         }
         st => st?,
@@ -205,6 +208,25 @@ mod tests {
             .collect();
         names.sort();
         assert_eq!(names, ["filled", "full"]);
+    }
+
+    #[test]
+    fn a_name_that_cannot_be_looked_up_for_another_reason_stays() {
+        use std::os::unix::fs::PermissionsExt;
+        // SAFETY: geteuid has no preconditions.
+        if unsafe { libc::geteuid() } == 0 {
+            return;
+        }
+        let t = tempfile::tempdir().unwrap();
+        let dir = std::fs::File::open(t.path()).unwrap();
+        let mode = |mode| {
+            dir.set_permissions(std::fs::Permissions::from_mode(mode))
+                .unwrap()
+        };
+        mode(0o600);
+        let cleared = clear(dir.as_fd(), c"f", None);
+        mode(0o700);
+        assert!(matches!(cleared, Cleared::Stays(_)), "{cleared:?}");
     }
 
     #[test]

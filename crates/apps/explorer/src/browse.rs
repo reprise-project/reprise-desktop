@@ -195,7 +195,7 @@ pub fn rename_target(from: &Path, typed: &str) -> Option<Result<PathBuf, String>
 /// A new folder in `dir`, with its [`reprisefs::undo::file_id`] read right after it was made.
 pub fn make_new_folder(dir: &Path) -> std::io::Result<(PathBuf, Option<reprisefs::undo::FileId>)> {
     let path = reprisefs::ops::unique_path(dir, tr!("new-folder-name"));
-    std::fs::create_dir(&path)?;
+    std::fs::create_dir(&path).map_err(|e| reprisefs::netshare::met(dir, e))?;
     let id = reprisefs::undo::file_id(&path);
     Ok((path, id))
 }
@@ -469,7 +469,10 @@ impl Explorer {
                                 let id = reprisefs::undo::file_id(&to);
                                 Renamed::Done(to, id, kids())
                             }
-                            Err(e) => Renamed::Refused(reprisefs::names::failed_text(&old, &e)),
+                            Err(e) => {
+                                let e = reprisefs::netshare::met(&at, e);
+                                Renamed::Refused(reprisefs::names::failed_text(&old, &e))
+                            }
                         },
                     }
                 };
