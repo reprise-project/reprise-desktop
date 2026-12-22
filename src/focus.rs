@@ -462,8 +462,9 @@ impl State {
             self.redraw_frame(prev);
         }
         self.set_activated(w, true);
-        self.redraw_frame(w);
         self.claim_keyboard(w);
+        // After the claim, which ends a withhold the caption would draw inactive under.
+        self.redraw_frame(w);
         self.restore_layout(w);
         self.redraw_taskbars();
     }
