@@ -640,29 +640,37 @@ impl Undoable {
     }
 
     /// Points each of its moves, renames and new files that names the file `r` read at the one `r`
-    /// left. `at` is the turned picture's path once this ran, and becomes its path before. One that
-    /// names the id of the file `r` left at that path names a file gone by then, whose id the file
+    /// left, and the item it landed holding that file at the item as `r` left it. `t` is the turned
+    /// picture once this ran, and becomes the picture before. A move, rename or new file that names
+    /// the id of a new file `r` left at that path names a file gone by then, whose id the file
     /// system gave out again: it takes no item from here on.
-    fn follow_turn(&mut self, r: &Replaced, at: &mut PathBuf) {
+    fn follow_turn(&mut self, r: &Replaced, t: &mut Traced) {
         match self {
             Undoable::Move { to, id, .. }
             | Undoable::Rename { to, id, .. }
             | Undoable::New(to, id) => {
-                if *id == Some(r.left) && to == at {
+                if r.left.id != r.read.id && *id == Some(r.left.id) && *to == t.at {
                     *id = Some(NO_FILE);
-                } else if *id == Some(r.read) {
-                    *id = Some(r.left);
+                } else if *id == Some(r.read.id) {
+                    *id = Some(r.left.id);
                 }
             }
             Undoable::Batch(items) => {
-                (items.iter_mut().rev()).for_each(|i| i.follow_turn(r, at));
+                (items.iter_mut().rev()).for_each(|i| i.follow_turn(r, t));
             }
+            Undoable::Copied(p, l) | Undoable::Restored(p, l) => t.landed_in(p, l.as_mut(), r),
+            Undoable::Extracted(p, l) => t.landed_in(p, Some(l), r),
+            Undoable::Merged {
+                from,
+                rel,
+                step: MergeStep::Came { landed, .. },
+            } => t.landed_in(&from.bin.original.join(rel), landed.as_mut(), r),
             _ => {}
         }
         if let Undoable::Move { from, to, .. } | Undoable::Rename { from, to, .. } = self
-            && let Ok(rest) = at.strip_prefix(to)
+            && let Ok(rest) = t.at.strip_prefix(to)
         {
-            *at = match rest.as_os_str().is_empty() {
+            t.at = match rest.as_os_str().is_empty() {
                 true => from.clone(),
                 false => from.join(rest),
             };
@@ -973,8 +981,34 @@ pub struct Rewrote {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Replaced {
     pub path: PathBuf,
-    pub read: FileId,
-    pub left: FileId,
+    pub read: Stamp,
+    pub left: Stamp,
+}
+
+/// What [`contents`] reads of a file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Stamp {
+    pub id: FileId,
+    mode: u32,
+    size: u64,
+    mtime: (i64, i64),
+}
+
+impl Stamp {
+    pub fn of(m: &std::fs::Metadata) -> Stamp {
+        Stamp {
+            id: (m.dev(), m.ino()),
+            mode: m.mode(),
+            size: m.size(),
+            mtime: (m.mtime(), m.mtime_nsec()),
+        }
+    }
+
+    /// Its share of the [`contents`] of an item it is at `rel` in.
+    fn share(&self, rel: &Path) -> u64 {
+        let file = (self.size, self.mtime.0, self.mtime.1);
+        entry_sum(rel, self.id.1, self.mode, Some(file))
+    }
 }
 
 /// What reversing undo steps did besides: the `files/` path of each item a bin's cap erased to
@@ -1208,6 +1242,50 @@ fn settled(e: &io::Error) -> bool {
 pub struct Landed {
     pub id: FileId,
     pub contents: u64,
+}
+
+impl Landed {
+    /// Follows the turn `r` of the picture at `rel` in this item ("" the item itself); false when
+    /// the item is another file than the one `r` read. The fingerprint is a sum of what each entry
+    /// was as it landed, so taking out the picture `r` read leaves a wrong one, which Undo still
+    /// refuses, when that was changed since.
+    fn follow_turn(&mut self, r: &Replaced, rel: &Path) -> bool {
+        if rel.as_os_str().is_empty() {
+            if self.id != r.read.id {
+                return false;
+            }
+            self.id = r.left.id;
+        }
+        let rest = self.contents.wrapping_sub(r.read.share(rel));
+        self.contents = rest.wrapping_add(r.left.share(rel));
+        true
+    }
+}
+
+/// A turned picture followed from the newest entry to the oldest ([`Undoable::follow_turn`]).
+struct Traced {
+    /// Its path before the entries gone through so far.
+    at: PathBuf,
+    /// Whether one of them landed it: an older item at or above `at` landed without it.
+    landed: bool,
+}
+
+impl Traced {
+    fn new(r: &Replaced) -> Traced {
+        Traced {
+            at: r.path.clone(),
+            landed: false,
+        }
+    }
+
+    /// Goes through an entry that landed the item at `path` as `l`, `None` when that was not read.
+    fn landed_in(&mut self, path: &Path, l: Option<&mut Landed>, r: &Replaced) {
+        if !self.landed
+            && let Ok(rel) = self.at.strip_prefix(path)
+        {
+            self.landed = l.is_none_or(|l| l.follow_turn(r, rel));
+        }
+    }
 }
 
 /// Refuses `path` unless it is the item that landed as `l` and nothing in it changed since it
@@ -1554,16 +1632,15 @@ impl UndoStack {
         self.follow_turns(replaced);
     }
 
-    /// Lets each entry that names a file one of `replaced` read take the one it left for the same
-    /// item, on both lists. `replaced` is in the order the turns ran and is followed once: a later
-    /// turn may leave its file on the inode an earlier one freed. A turn that wrote in place left
-    /// the file it read.
+    /// Lets each entry that names a file one of `replaced` read, or the item it landed in, take the
+    /// one it left for the same item, on both lists. `replaced` is in the order the turns ran and is
+    /// followed once: a later turn may leave its file on the inode an earlier one freed.
     fn follow_turns(&mut self, replaced: &[Replaced]) {
-        for r in replaced.iter().filter(|r| r.read != r.left) {
-            let mut at = r.path.clone();
-            (self.entries.iter_mut().rev()).for_each(|(_, e)| e.follow_turn(r, &mut at));
-            let mut at = r.path.clone();
-            (self.redo.iter_mut().rev()).for_each(|e| e.item.follow_turn(r, &mut at));
+        for r in replaced {
+            let mut t = Traced::new(r);
+            (self.entries.iter_mut().rev()).for_each(|(_, e)| e.follow_turn(r, &mut t));
+            let mut t = Traced::new(r);
+            (self.redo.iter_mut().rev()).for_each(|e| e.item.follow_turn(r, &mut t));
         }
     }
 
