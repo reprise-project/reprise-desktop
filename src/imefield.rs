@@ -328,12 +328,13 @@ impl ObjectData<State> for ImTap {
             return None;
         }
         if edits && data.ime.vk.text_answers_app(&client_id) {
+            let session = data.ime.vk.turn_session();
             let route = if serving {
                 KeyRoute::Dialog
             } else {
                 KeyRoute::Client
             };
-            let refused = data.with_source(crate::inputproto::InputSource::App, |s| {
+            let refused = data.with_session(crate::inputproto::InputSource::App, session, |s| {
                 s.consent_refuses_text(&route)
             });
             if refused {

@@ -620,6 +620,10 @@ osd-rotation-on = Rotation lock on
 osd-rotation-off = Rotation lock off
 # A screen reader's name for the on-screen panel.
 osd-access-name = On-screen display
+# At a permission prompt that ignores a program controlling the desktop from afar; { $name } is
+# the program.
+prompt-notice-refused = { $name } can't answer this.
+prompt-notice-own-input = Use this computer's own mouse or keyboard.
 # Spoken when the keyboard layout is switched; $name is the layout, "English (US)".
 osd-layout-access = Keyboard layout: { $name }
 media-brightness = Brightness

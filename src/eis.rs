@@ -24,7 +24,7 @@ use smithay::{
 
 use crate::compositor::State;
 use crate::inputcapture::CaptureId;
-use crate::inputproto::InputSource;
+use crate::inputproto::{AppSession, InputSource};
 use crate::keyroute::KeyRoute;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -109,6 +109,11 @@ pub struct EisClient {
 impl EisClient {
     pub fn devices(&self) -> Option<&Devices> {
         self.devices.as_ref()
+    }
+
+    /// The app id the portal named, "" when it named none.
+    pub fn app(&self) -> &str {
+        &self.app
     }
 
     /// Whose input this sender's is: the remote desktop server's when `present`, else an app's.
@@ -551,7 +556,7 @@ impl State {
         let keys = std::mem::take(&mut c.pressed_keys);
         let time = InputTime::now();
         let source = c.source();
-        self.with_source(source, |s| {
+        self.with_session(source, Some(AppSession::Eis(id)), |s| {
             for b in buttons {
                 s.handle_button(b, ButtonState::Released, time);
             }
@@ -821,7 +826,7 @@ impl State {
             log::debug!("eis: an app's {r:?} dropped under the lock");
             return;
         }
-        self.with_source(source, |s| {
+        self.with_session(source, Some(AppSession::Eis(id)), |s| {
             crate::idle::notify_activity(s);
             s.eis_inject_inner(id, r);
         });

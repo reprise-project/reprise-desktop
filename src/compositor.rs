@@ -548,6 +548,7 @@ pub struct State {
     pub start_pictures: crate::startpanelview::UserPictures,
     pub panels: crate::panels::Panels,
     pub osd: crate::osdview::OsdView,
+    pub prompt_notice: crate::promptnotice::PromptNotice,
     pub key_sheet: crate::keysheetview::KeySheetView,
     pub displays: crate::displays::Displays,
     pub debug: crate::debugview::DebugView,
@@ -1044,6 +1045,7 @@ impl State {
             start_pictures: Default::default(),
             panels: Default::default(),
             osd: Default::default(),
+            prompt_notice: Default::default(),
             key_sheet: Default::default(),
             displays: Default::default(),
             debug: Default::default(),
@@ -1141,6 +1143,7 @@ impl State {
         crate::session::settle(self);
         crate::tray::publish_lock(self);
         self.ime_field_sync();
+        crate::promptnotice::sync(self);
         self.decode_wanted_icons();
         // A font reload redraws within its turn. A surface it leaves alone reads a face it lacks
         // from home again on its next draw.

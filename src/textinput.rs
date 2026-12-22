@@ -65,7 +65,11 @@ use smithay::reexports::{
     wayland_server::protocol::wl_keyboard,
 };
 
-use crate::{compositor::State, inputproto::InputSource, raster::Rect};
+use crate::{
+    compositor::State,
+    inputproto::{AppSession, InputSource},
+    raster::Rect,
+};
 
 pub struct Ime {
     popup: Option<ImePopup>,
@@ -144,17 +148,20 @@ pub struct VkKeymap {
     /// The last press into the grab was an app's: until another source's press goes in, or the
     /// input method is deactivated after answering, keys and text from `app_im` are the app's.
     app_turn: bool,
+    /// The one session every press of the turn came from; None once two sessions pressed, whose
+    /// text may do what neither's may.
+    turn_session: Option<AppSession>,
     /// `app_im` sent a key or text during the turn.
     app_answered: bool,
     mods: HashMap<VirtualKeyboardDevice, VkMods>,
 }
 
-/// Whether the app still holds a key it pressed into the input method's grab. While it does, the
-/// input method's releases and presses of it (a key repeat) stay the app's.
+/// A key an app's `session` pressed into the input method's grab. While it is `held`, the input
+/// method's releases and presses of it (a key repeat) stay the app's.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum AppKey {
-    Held,
-    Released,
+struct AppKey {
+    session: Option<AppSession>,
+    held: bool,
 }
 
 #[cfg(test)]
@@ -216,6 +223,11 @@ impl VkKeymap {
         answers
     }
 
+    /// The session whose keys that text answers.
+    pub fn turn_session(&self) -> Option<AppSession> {
+        self.turn_session
+    }
+
     /// The input method was deactivated (Smithay or Reprise's field sent `deactivate` and
     /// `done`): a turn it answered ends.
     pub fn im_deactivated(&mut self) {
@@ -266,9 +278,9 @@ impl VirtualKeyboardHandler for State {
                 let from_im = (device.client()).is_some_and(|c| self.ime.vk.app_im == Some(c.id()));
                 let mut app = (self.ime.vk.app_keys.get(&code).copied()).filter(|_| from_im);
                 // The app let go of the key after the grab ended, so the grab never saw it.
-                if app == Some(AppKey::Held) && !held {
-                    app = Some(AppKey::Released);
-                    self.ime.vk.app_keys.insert(code, AppKey::Released);
+                if let Some(k) = app.as_mut().filter(|k| k.held && !held) {
+                    k.held = false;
+                    self.ime.vk.app_keys.insert(code, *k);
                 }
                 // An input method may swallow the release of a key it echoed:
                 // the next press of that key is an echo all the same.
@@ -284,7 +296,8 @@ impl VirtualKeyboardHandler for State {
                     self.ime.vk.echoed.remove(&echo)
                 };
                 self.ime.vk_key = true;
-                let as_app = app.is_some() || from_im && self.ime.vk.app_turn;
+                let as_app = (app.map(|k| k.session))
+                    .or((from_im && self.ime.vk.app_turn).then_some(self.ime.vk.turn_session));
                 self.ime.vk.app_answered |= from_im && self.ime.vk.app_turn;
                 if echoed {
                     let pressed = key_state == KeyState::Pressed;
@@ -321,7 +334,7 @@ impl VirtualKeyboardHandler for State {
                     let pressed = key_state == KeyState::Pressed;
                     self.as_app_if(as_app, |s| s.route_key(code, pressed, time, device_source));
                 }
-                if key_state == KeyState::Released && app == Some(AppKey::Released) {
+                if key_state == KeyState::Released && app.is_some_and(|k| !k.held) {
                     self.ime.vk.app_keys.remove(&code);
                 }
                 self.ime.vk_key = false;
@@ -418,10 +431,15 @@ impl State {
         self.sync_aids();
     }
 
-    fn as_app_if<R>(&mut self, app: bool, f: impl FnOnce(&mut State) -> R) -> R {
+    /// Run `f` as the input of the app's session `app` gives, when it is an app's.
+    fn as_app_if<R>(
+        &mut self,
+        app: Option<Option<AppSession>>,
+        f: impl FnOnce(&mut State) -> R,
+    ) -> R {
         match app {
-            true => self.with_source(InputSource::App, f),
-            false => f(self),
+            Some(session) => self.with_session(InputSource::App, session, f),
+            None => f(self),
         }
     }
 
@@ -933,7 +951,7 @@ impl KeyboardGrab<State> for SplitGrab {
             && !pressed
             && let Some(k) = data.ime.vk.app_keys.get_mut(&keycode)
         {
-            *k = AppKey::Released;
+            k.held = false;
         }
         if !data.ime.vk_key && self.split.goes_to_grab(keycode.raw(), pressed, grab) {
             if pressed && app {
@@ -942,12 +960,20 @@ impl KeyboardGrab<State> for SplitGrab {
                     data.ime.vk.app_keys.clear();
                     data.ime.vk.app_im = im;
                 }
-                data.ime.vk.app_keys.insert(keycode, AppKey::Held);
+                let session = data.inputproto.session;
+                let key = AppKey {
+                    session,
+                    held: true,
+                };
+                data.ime.vk.app_keys.insert(keycode, key);
             } else if pressed {
                 data.ime.vk.app_keys.remove(&keycode);
             }
             if pressed {
-                data.ime.vk.app_turn = app;
+                let session = data.inputproto.session;
+                let vk = &mut data.ime.vk;
+                vk.turn_session = session.filter(|_| !vk.app_turn || vk.turn_session == session);
+                vk.app_turn = app;
                 data.ime.vk.app_answered = false;
             }
             self.im
@@ -1027,7 +1053,7 @@ impl State {
             self.ime.heard = HeardMods::default();
             // The app may still hold a key whose echo comes after the grab.
             let held = (self.seat.get_keyboard()).map_or_else(HashSet::new, |kb| kb.pressed_keys());
-            (self.ime.vk.app_keys).retain(|k, a| *a == AppKey::Held && held.contains(k));
+            (self.ime.vk.app_keys).retain(|k, a| a.held && held.contains(k));
             return;
         }
         let Some(kb) = self.seat.get_keyboard() else {

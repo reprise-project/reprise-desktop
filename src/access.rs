@@ -46,6 +46,8 @@ pub enum Surface {
     Balloons,
     /// The on-screen panel while it names a keyboard layout, staged as the balloons are.
     Osd,
+    /// The balloon at a prompt that ignored an app's session, staged as the balloons are.
+    PromptNotice,
     NotifyCenter,
     /// The Super-hold shortcut sheet; it takes no keys, so never the focus.
     KeySheet,
@@ -479,6 +481,7 @@ fn surfaces(state: &State) -> Vec<Surface> {
         (state.panels.region.is_some(), Surface::Region),
         (crate::notifyview::balloon_up(state), Surface::Balloons),
         (state.osd.layout().is_some(), Surface::Osd),
+        (crate::promptnotice::is_up(state), Surface::PromptNotice),
         (state.widgets_shown(), Surface::Widgets),
         (state.desktop_access_shown(), Surface::Desktop),
         (state.greeter.login.is_some(), Surface::Greeter),
@@ -557,6 +560,7 @@ fn tree(state: &State, surface: Surface) -> Option<Tree> {
         Surface::Region => crate::regionview::access(state),
         Surface::Balloons => Some(crate::notifyview::access(state)),
         Surface::Osd => crate::osdview::access(state),
+        Surface::PromptNotice => crate::promptnotice::access(state),
         Surface::Widgets => state.widgets_access(),
         Surface::Desktop => state.desktop_access(),
         Surface::Frame(w) => frame_tree(state, w),
@@ -628,14 +632,18 @@ fn publish(state: &mut State, tx: &Sender<Msg>, focus: Option<Surface>) {
 }
 
 /// The update bringing `surface`'s adapter to `t`, and one to send right after it: a reader
-/// announces no alert in an adapter's first tree, so the first tree of the balloons and the
-/// on-screen panel is their bare root.
+/// announces no alert in an adapter's first tree, so the first tree of the balloons, the on-screen
+/// panel and the prompt notice is their bare root.
 fn staged(
     surface: Surface,
     published: &mut Published,
     t: Tree,
 ) -> (TreeUpdate, Option<TreeUpdate>) {
-    let bare = (matches!(surface, Surface::Balloons | Surface::Osd) && !published.is_live())
+    let alerts = matches!(
+        surface,
+        Surface::Balloons | Surface::Osd | Surface::PromptNotice
+    );
+    let bare = (alerts && !published.is_live())
         .then(|| t.get(ROOT).cloned())
         .flatten();
     let Some(mut root) = bare else {
