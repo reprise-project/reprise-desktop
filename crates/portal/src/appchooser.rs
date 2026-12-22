@@ -5,7 +5,9 @@
 //! already up (`dialog::run_live`).
 
 use crate::dialog;
+use reprisekit::tr;
 use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Mutex};
@@ -69,8 +71,26 @@ impl AppChooser {
     ) -> zbus::fdo::Result<(u32, HashMap<String, OwnedVariant>)> {
         let asker = self.frontend.check(&hdr).await?;
         if choices.is_empty() {
-            log::warn!("AppChooser for {app_id:?}: no choices");
-            return Ok((crate::RESPONSE_OTHER, HashMap::new()));
+            log::info!("AppChooser for {app_id:?}: no choices");
+            let Some((path, input)) = no_program(&options) else {
+                return Ok((crate::RESPONSE_OTHER, HashMap::new()));
+            };
+            let owner = (&self.link, parent_window.as_str());
+            let shown = crate::with_owned_request(
+                server,
+                &handle,
+                &asker,
+                &app_id,
+                owner,
+                move |parent, cancel| {
+                    crate::access::ask(&crate::access::Input { parent, ..input }, cancel).granted
+                },
+            )
+            .await?;
+            if shown {
+                show_in_folder(&path);
+            }
+            return Ok((crate::RESPONSE_CANCELLED, HashMap::new()));
         }
         let mut input = Input::from_call(None, choices, &options);
         let token = match options.get("activation_token") {
@@ -152,6 +172,58 @@ impl Input {
     }
 }
 
+/// The box for a file no program opens, and the file its Show in Folder button selects. The box
+/// never starts the file: Explorer asks before it runs a program. None for a link.
+fn no_program(options: &HashMap<String, Variant<'_>>) -> Option<(PathBuf, crate::access::Input)> {
+    let input = Input::from_call(None, Vec::new(), options);
+    let Some(Variant::Str(uri)) = options.get("uri") else {
+        return None;
+    };
+    let path = reprisefs::dropdata::file_uri_path(uri)?;
+    let appimage = (input.content_type.as_deref()).is_some_and(|t| t.contains("appimage"));
+    let name = shown_name(&uri_name(uri));
+    let ask = crate::access::Input {
+        modal: input.modal,
+        title: tr!("noprogram-title"),
+        subtitle: tr!("noprogram-prompt", file = name.as_str()),
+        body: match appimage {
+            true => tr!("noprogram-appimage"),
+            false => tr!("noprogram-body"),
+        },
+        icon: Some("dialog-information".into()),
+        grant_label: Some(tr!("noprogram-show")),
+        deny_label: Some(tr!("noprogram-close")),
+        ..Default::default()
+    };
+    Some((path, ask))
+}
+
+/// The longest file name the box shows whole.
+const NAME_CHARS: usize = 60;
+/// How much of a longer one's end it shows, the extension with it.
+const NAME_END: usize = 20;
+
+/// File name `name` as the box shows it: one line without control or format characters, a long
+/// one cut in its middle.
+fn shown_name(name: &str) -> String {
+    let name = reprisefs::names::shown_line(name, usize::MAX);
+    let n = name.chars().count();
+    if n <= NAME_CHARS {
+        return name;
+    }
+    let start = name.chars().take(NAME_CHARS - NAME_END - 1);
+    let end = name.chars().skip(n - NAME_END);
+    start.chain(['\u{2026}']).chain(end).collect()
+}
+
+fn show_in_folder(path: &Path) {
+    let argv = ["reprise-explorer".into(), "--select".into(), path.into()];
+    let app = reprisefs::apps::AppId::new("reprise-explorer").expect("a plain id");
+    if let Err(e) = crate::email::start(&argv, &app, None) {
+        log::warn!("showing {}: {e}", path.display());
+    }
+}
+
 /// Whether `s` is a URI scheme: a letter, then letters, digits, `+`, `-` and `.` (RFC 3986).
 fn is_scheme(s: &str) -> bool {
     let mut chars = s.chars();
@@ -223,6 +295,36 @@ mod tests {
         assert!(!i.link, "a file: URI is a file");
         assert_eq!(i.content_type.as_deref(), Some("text/plain"));
         assert_eq!(i.last_choice.as_deref(), Some("vim.desktop"));
+    }
+
+    #[test]
+    fn a_file_no_program_opens_gets_a_box_that_offers_its_folder() {
+        let options = |uri: &'static str, mime: &'static str| {
+            HashMap::from([
+                ("uri".to_string(), Variant::from(uri)),
+                ("content_type".to_string(), Variant::from(mime)),
+            ])
+        };
+        let app = options(
+            "file:///home/u/Downloads/My%20App.AppImage",
+            "application/vnd.appimage",
+        );
+        let (path, ask) = no_program(&app).unwrap();
+        assert_eq!(path, Path::new("/home/u/Downloads/My App.AppImage"));
+        assert!(ask.subtitle.contains("My App.AppImage"));
+        assert_eq!(ask.body, tr!("noprogram-appimage"));
+        let (_, ask) = no_program(&options("file:///x/a.xyz", "application/x-xyz")).unwrap();
+        assert_eq!(ask.body, tr!("noprogram-body"));
+        assert!(no_program(&options("xyz://a/b", "x-scheme-handler/xyz")).is_none());
+        assert!(no_program(&HashMap::new()).is_none());
+    }
+
+    #[test]
+    fn a_shown_name_hides_nothing_and_keeps_its_end() {
+        assert_eq!(shown_name("a\n\u{202e}gpj.AppImage"), "agpj.AppImage");
+        let long = shown_name(&format!("{}.pdf.AppImage", "a".repeat(300)));
+        assert_eq!(long.chars().count(), NAME_CHARS);
+        assert!(long.contains('\u{2026}') && long.ends_with(".pdf.AppImage"));
     }
 
     #[test]
