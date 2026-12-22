@@ -351,7 +351,7 @@ not-turned-why =
         [png-loses] Rotating would lose details this PNG holds
         [png-changes] Coding this PNG again would change its pixels
         [too-large] The picture is too large to rotate here
-       *[type] Only a JPEG or a PNG can be rotated here
+       *[type] The file holds no JPEG or PNG picture
     }
 
 ## File dialog and typed locations

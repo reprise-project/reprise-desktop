@@ -805,7 +805,8 @@ mod tests {
         std::fs::write(at("c.jpg"), jpeg()).unwrap();
         std::fs::set_permissions(at("c.jpg"), std::fs::Permissions::from_mode(0o444)).unwrap();
         std::os::unix::fs::symlink(at("a.jpg"), at("e.jpg")).unwrap();
-        let paths = ["a.jpg", "b.png", "c.jpg", "d.jpg", "e.jpg"].map(at);
+        std::fs::write(at("empty.jpg"), "").unwrap();
+        let paths = ["a.jpg", "b.png", "c.jpg", "d.jpg", "e.jpg", "empty.jpg"].map(at);
         let turned = turn_all(&paths, true);
         assert_eq!(turned.undos.len(), 1);
         assert_eq!(facing(&at("a.jpg")), Some(Orient::CW), "turned once");
@@ -815,10 +816,11 @@ mod tests {
         let (_, text) = left_box(&turned.left).unwrap();
         assert_eq!(
             text,
-            "3 pictures were not rotated:\n\n\
+            "4 pictures were not rotated:\n\n\
              b.png: This PNG cannot be read\n\
              c.jpg: The file is read-only\n\
-             d.jpg: The file or folder no longer exists"
+             d.jpg: The file or folder no longer exists\n\
+             empty.jpg: The file holds no JPEG or PNG picture"
         );
         assert!(left_box(&[]).is_none());
         let many: Vec<_> = (0..66)
