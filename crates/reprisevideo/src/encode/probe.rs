@@ -5,6 +5,7 @@
 use super::colour;
 use super::ffmpeg::Ffmpeg;
 use super::gl::{self, Gl};
+pub use super::hwmap::RETRY_AFTER;
 use super::hwmap::{self, Converter, Devices, Gpu};
 use super::plain::{Plain, Setup};
 use super::rate::{DEFAULT_QUALITY, RateControl};
@@ -107,6 +108,14 @@ impl Backend {
             self,
             Backend::Vaapi { .. } | Backend::Nvenc | Backend::Software
         )
+    }
+
+    /// Its name in a [`Found`]'s text: the [`choice`](Backend::choice)'s, low-power VA-API apart.
+    fn name(self) -> &'static str {
+        match self {
+            Backend::Vaapi { low_power: true } => "vaapi-low-power",
+            _ => self.choice().name(),
+        }
     }
 
     /// The `[remote_desktop] encoder` value that names it.
@@ -238,21 +247,31 @@ fn working_by<T: Send + 'static>(
 /// Desktop, [`file_test`] for recordings.
 pub type Test = fn(Codec, Backend, &Path) -> Result<(), EncodeError>;
 
-/// The render node the screen's buffers come from, as the compositor on `conn` names it, and the
-/// backends that pass `test` for each of `codecs` on it with the modifiers each maps, as
-/// [`working`] lists them.
+/// The render node the screen's buffers come from, as the compositor on `conn` names it.
+pub fn device(conn: Option<&wl::Connection>) -> PathBuf {
+    render_node(conn.and_then(session_device), |dev| {
+        DrmNode::from_dev_id(dev)
+            .ok()?
+            .dev_path_with_type(NodeType::Render)
+    })
+}
+
+/// [`device`], and what [`probe_on`] finds there.
 pub fn probe(
     conn: Option<&wl::Connection>,
     codecs: &[Codec],
     test: Test,
 ) -> (PathBuf, Vec<(Codec, Backend, Vec<u64>)>) {
-    let device = render_node(conn.and_then(session_device), |dev| {
-        DrmNode::from_dev_id(dev)
-            .ok()?
-            .dev_path_with_type(NodeType::Render)
-    });
-    let on = device.clone();
-    let found = quietly(|| {
+    let device = device(conn);
+    let found = probe_on(&device, codecs, test);
+    (device, found)
+}
+
+/// The backends that pass `test` for each of `codecs` on `device` with the modifiers each maps, as
+/// [`working`] lists them.
+fn probe_on(device: &Path, codecs: &[Codec], test: Test) -> Vec<(Codec, Backend, Vec<u64>)> {
+    let on = device.to_path_buf();
+    quietly(|| {
         working(
             codecs,
             move |codec, backend| match test(codec, backend, &on) {
@@ -264,15 +283,78 @@ pub fn probe(
             },
             PROBE_TIMEOUT,
         )
-    });
-    (device, found)
+    })
 }
 
-/// When a probe on `device` may find more: a Vulkan colour check there could not run and is
-/// tried again at this instant, or is still running and its wait ends then. None: what the
-/// probe found does not rest on such a check.
-pub fn retry_due(device: &Path) -> Option<Instant> {
-    hwmap::retry_due(device)
+/// What codes H.264 for Remote Desktop on a render node. [`Found::to_text`] and [`Found::parse`]
+/// carry it from the process that probed to the server.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Found {
+    /// The backends that coded the test frame, best first, each with the modifiers it maps.
+    pub working: Vec<(Backend, Vec<u64>)>,
+    /// [`cpu_modifiers`].
+    pub cpu: Vec<u64>,
+    /// How long until another probe may find more: a Vulkan colour check could not run, or is
+    /// still running and its wait ends then. None: the find does not rest on such a check.
+    pub retry: Option<Duration>,
+}
+
+/// The line that ends a [`Found`]'s text.
+const END: &str = "probe-end";
+
+impl Found {
+    pub fn on(device: &Path) -> Found {
+        let working = probe_on(device, &[Codec::H264], live_test);
+        Found {
+            working: working.into_iter().map(|(_, b, m)| (b, m)).collect(),
+            cpu: cpu_modifiers(device),
+            retry: hwmap::retry_due(device)
+                .map(|due| due.saturating_duration_since(Instant::now())),
+        }
+    }
+
+    /// One line a find: `encoder vaapi 0x0 0x100000000000001`, `cpu 0x0`, `retry-ms 1000`, then
+    /// [`END`]. It starts on a new line, as a driver may have left one open.
+    pub fn to_text(&self) -> String {
+        let listed = |modifiers: &[u64]| -> String {
+            modifiers.iter().map(|m| format!(" {m:#x}")).collect()
+        };
+        let encoders = (self.working.iter())
+            .map(|(b, modifiers)| format!("encoder {}{}\n", b.name(), listed(modifiers)));
+        let cpu = format!("cpu{}\n", listed(&self.cpu));
+        let retry = (self.retry).map(|after| format!("retry-ms {}\n", after.as_millis()));
+        let lines: String = encoders.chain([cpu]).chain(retry).collect();
+        format!("\n{lines}{END}\n")
+    }
+
+    /// What [`Found::to_text`] wrote, None until all of it is there; a line it does not know is
+    /// skipped, as a driver may print.
+    pub fn parse(text: &str) -> Option<Found> {
+        let modifiers = |words: &[&str]| -> Option<Vec<u64>> {
+            (words.iter())
+                .map(|w| u64::from_str_radix(w.strip_prefix("0x")?, 16).ok())
+                .collect()
+        };
+        let mut found = Found::default();
+        for line in text
+            .split_inclusive('\n')
+            .filter_map(|l| l.strip_suffix('\n'))
+        {
+            match line.split_whitespace().collect::<Vec<_>>()[..] {
+                ["encoder", name, ref listed @ ..] => {
+                    let backend = Backend::ALL.into_iter().find(|b| b.name() == name);
+                    found.working.extend(backend.zip(modifiers(listed)));
+                }
+                ["cpu", ref listed @ ..] => found.cpu = modifiers(listed).unwrap_or_default(),
+                ["retry-ms", after] => {
+                    found.retry = after.parse().ok().map(Duration::from_millis);
+                }
+                [END] => return Some(found),
+                _ => {}
+            }
+        }
+        None
+    }
 }
 
 /// `f` with FFmpeg's log silenced, as backends that are not there report errors. Calls may
@@ -1017,6 +1099,42 @@ mod tests {
         assert_eq!(
             found(|b| matches!(b, Backend::Vulkan | Backend::Software)),
             [Backend::Vulkan, Backend::Software]
+        );
+    }
+
+    #[test]
+    fn a_find_survives_its_text_between_lines_a_driver_printed() {
+        let full = Found {
+            working: vec![
+                (
+                    Backend::Vaapi { low_power: true },
+                    vec![DRM_FORMAT_MOD_LINEAR, Y_TILED, CCS_CC],
+                ),
+                (Backend::Vaapi { low_power: false }, vec![CCS]),
+                (Backend::Nvenc, vec![u64::MAX]),
+                (Backend::Vulkan, vec![DRM_FORMAT_MOD_LINEAR]),
+                (Backend::Software, vec![]),
+            ],
+            cpu: vec![DRM_FORMAT_MOD_LINEAR],
+            retry: Some(Duration::from_millis(1500)),
+        };
+        for found in [full, Found::default()] {
+            let text = found.to_text();
+            let whole = Some(found);
+            assert_eq!(Found::parse(&text), whole, "{text}");
+            let noisy = format!("driver: loaded\nand unfinished{text}more");
+            assert_eq!(Found::parse(&noisy), whole, "{noisy}");
+            let cut = text.strip_suffix('\n').unwrap();
+            assert_eq!(Found::parse(cut), None, "the last line is not all there");
+        }
+    }
+
+    #[test]
+    fn an_encoder_whose_modifiers_cannot_be_read_is_not_offered() {
+        let text = format!("encoder vulkan 0x0 0xzz\nencoder software 0x0\n{END}\n");
+        assert_eq!(
+            Found::parse(&text).unwrap().working,
+            [(Backend::Software, vec![DRM_FORMAT_MOD_LINEAR])]
         );
     }
 

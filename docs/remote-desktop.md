@@ -98,7 +98,7 @@ In lock mode, "Remote client" captures all audio even with `sound` off or a sile
 
 ## Choose a video encoder and quality
 
-At start, the server tests H.264 encoders in order: VA-API (Intel and AMD), NVENC (NVIDIA), Vulkan, and x264 (CPU). Automatic picks the first working encoder.
+At start, the server tests H.264 encoders in a process of its own, in order: VA-API (Intel and AMD), NVENC (NVIDIA), Vulkan, and x264 (CPU). Automatic picks the first working encoder.
 
 Pick one under Video encoder (`encoder`) on Settings > Remote Desktop. Unavailable encoders are greyed out. If your choice fails at start, the server falls back to Automatic and notes why on the Video line.
 
@@ -204,6 +204,7 @@ Common entries:
 - `ADDRESS: refused: the client requires NLA or RDP security; choose TLS security in its settings`. Switch the client to TLS ([Connect from a client](#connect-from-a-client)).
 - `ADDRESS: closed; IP has N s of back-off left after failed logins` means that address hit the failed-login limit ([security.md](security.md#remote-desktop)).
 - `pam_unix(reprise-rdp:account): setuid failed: Operation not permitted`, at debug priority, each time a password is accepted (a logon or a remote unlock). The server checks your password as you, so pam_unix's account check cannot switch to root before it runs `unix_chkpwd`. It runs `unix_chkpwd` anyway, and an expired account is still refused. The line is harmless.
+- `the encoder probe ended without an answer` or `the encoder probe: it did not end in time`: a graphics driver crashed or hung while the server tested the encoders at start. The server tests them again after 1 s and after another 10 s. Until a test succeeds, clients that connect get RemoteFX bitmaps for as long as they stay connected.
 - `encoder NAME is unavailable here; using LABEL` logs at start. `LABEL failed, using LABEL instead` and `H.264 failed, sending bitmaps from now on` log mid-session ([install.md](install.md#optional)).
 
 Under `reprise-login`, check the system journal for login verdicts and refusals, and the user journal for hand-over logs:
