@@ -303,7 +303,7 @@ fn compose_argv(
     Ok((argv, as_uri))
 }
 
-fn start(argv: &[OsString], app: &AppId, token: Option<&str>) -> std::io::Result<()> {
+pub(crate) fn start(argv: &[OsString], app: &AppId, token: Option<&str>) -> std::io::Result<()> {
     let Some((program, args)) = argv.split_first() else {
         return Err(std::io::ErrorKind::InvalidInput.into());
     };
