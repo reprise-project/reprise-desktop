@@ -181,6 +181,8 @@ pub(crate) enum Launch {
         scope: Option<reprisefs::apps::AppId>,
         name: String,
         bus: Option<std::sync::Arc<(reprisefs::apps::AppEntry, String)>>,
+        /// The file a question was about and its answer, which must still hold.
+        answered: Option<(PathBuf, Confirm)>,
     },
     /// Save as PDF's file dialog, which takes the focus with the token ([`Printing::handoff`]).
     Print,
@@ -227,6 +229,9 @@ pub(crate) enum Opened {
     /// picked.
     Ask(ScriptOpen, reprisefs::program::Question),
     Open(Result<reprisefs::props::Opening, reprisefs::apps::ExecRefused>),
+    /// A file to open in the program that runs it, once its token is in and while the answer to
+    /// its question holds.
+    OpenAnswered(reprisefs::props::Opening, Confirm),
     /// A file whose type has no program: Open With asks for one.
     Choose,
     /// An archive that opens as a compressed folder ([`reprisefs::archive::opens_as_folder`]).
@@ -3598,9 +3603,18 @@ impl Explorer {
                 scope,
                 name,
                 bus,
+                answered,
             }) => {
-                let at = argv.first().map(PathBuf::from).unwrap_or_default();
+                let at = match &answered {
+                    Some((file, _)) => file.clone(),
+                    None => argv.first().map(PathBuf::from).unwrap_or_default(),
+                };
                 let run = move || {
+                    if let Some((file, how)) = &answered
+                        && let Err(e) = how.holds(file)
+                    {
+                        return Opened::Ran(Err(e));
+                    }
                     let start = reprisebus::tray::Start {
                         argv: argv.clone(),
                         dir: dir.clone(),
@@ -3653,12 +3667,25 @@ impl Explorer {
         dir: Option<PathBuf>,
         name: &str,
     ) -> Reply {
+        self.start_answered(argvs, app, dir, name, None)
+    }
+
+    /// [`Explorer::start_app`], with `answered`, a file and the answer to its question, only while
+    /// that holds, checked once the token is in.
+    fn start_answered(
+        &mut self,
+        argvs: Vec<Vec<std::ffi::OsString>>,
+        app: Option<reprisefs::apps::AppId>,
+        dir: Option<PathBuf>,
+        name: &str,
+        answered: Option<(PathBuf, Confirm)>,
+    ) -> Reply {
         self.app_index.land();
         let terminal = repriseconf::current().terminal.clone();
         let bus = (app.as_ref())
             .and_then(|app| reprisefs::apps::bus_entry(&self.app_index, app))
             .map(|e| std::sync::Arc::new((e.clone(), terminal)));
-        if dir.is_none() && bus.is_none() {
+        if dir.is_none() && bus.is_none() && answered.is_none() {
             return Reply {
                 spawn: argvs,
                 spawn_app: app,
@@ -3673,6 +3700,7 @@ impl Explorer {
                 scope: app.clone(),
                 name: name.to_string(),
                 bus: bus.clone(),
+                answered: answered.clone(),
             });
         }
         Reply {
@@ -3834,7 +3862,10 @@ impl Explorer {
                         log::warn!("recent files: could not record {}: {e}", path.display());
                     }
                 }
-                return Opened::Open(open);
+                return match (open, how) {
+                    (Ok(open), Confirm::Answered(_)) => Opened::OpenAnswered(open, how),
+                    (open, _) => Opened::Open(open),
+                };
             };
             if reprisefs::program::asks_first(&path, how) {
                 return Opened::Ask(open, Question::new(&path, Asked::of(program)));
@@ -3917,27 +3948,38 @@ impl Explorer {
         Some(field.sort_arg(asc))
     }
 
+    /// Starts what opening the file at `path` came to ([`Explorer::start_answered`]).
+    fn start_opening(
+        &mut self,
+        path: &Path,
+        mut open: reprisefs::props::Opening,
+        answered: Option<(PathBuf, Confirm)>,
+    ) -> Reply {
+        self.hand_sort(&mut open);
+        let name = (open.app.as_ref())
+            .filter(|_| open.dir.is_some())
+            .and_then(|id| self.app_index.iter().find(|e| e.id == *id))
+            .map_or_else(
+                || {
+                    path.file_name()
+                        .unwrap_or_default()
+                        .to_string_lossy()
+                        .into_owned()
+                },
+                |e| e.name.clone(),
+            );
+        let app = open.app.map(|a| a.app_id());
+        Reply {
+            redraw: true,
+            ..self.start_answered(vec![open.argv], app, open.dir, &name, answered)
+        }
+    }
+
     fn opened(&mut self, path: &Path, opened: Opened, ctx: &mut Ctx) -> Reply {
         match opened {
-            Opened::Open(Ok(mut open)) => {
-                self.hand_sort(&mut open);
-                let name = (open.app.as_ref())
-                    .filter(|_| open.dir.is_some())
-                    .and_then(|id| self.app_index.iter().find(|e| e.id == *id))
-                    .map_or_else(
-                        || {
-                            path.file_name()
-                                .unwrap_or_default()
-                                .to_string_lossy()
-                                .into_owned()
-                        },
-                        |e| e.name.clone(),
-                    );
-                let app = open.app.map(|a| a.app_id());
-                Reply {
-                    redraw: true,
-                    ..self.start_app(vec![open.argv], app, open.dir, &name)
-                }
+            Opened::Open(Ok(open)) => self.start_opening(path, open, None),
+            Opened::OpenAnswered(open, how) => {
+                self.start_opening(path, open, Some((path.to_path_buf(), how)))
             }
             Opened::Open(Err(refused)) => self.exec_refused(&refused, ctx),
             Opened::Browse => self.go(Place::Archive(path.to_path_buf(), PathBuf::new()), ctx),
