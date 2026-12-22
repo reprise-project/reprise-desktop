@@ -60,12 +60,38 @@ const BACKGROUND: &[&str] = &["preferences-desktop-wallpaper", "user-desktop"];
 const EDIT_PICTURE: &[&str] = &["image-x-generic"];
 const PLAY_ALL: &[&str] = &["media-playback-start", "audio-x-generic"];
 
-/// What a music folder's Music Tasks offer ([`music_tasks`]).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Music {
-    /// The folder, or one below it, holds a song: Play all is live.
+/// What Play all and Play selection play in a folder.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Plays {
+    Songs,
+    Videos,
+}
+
+impl Plays {
+    /// The kind a folder [`in_roots`] of Music or Videos plays; None for any other place.
+    pub fn of(roots: &Roots, place: &Place) -> Option<Plays> {
+        match place {
+            Place::Folder(dir) if in_roots(&roots.music, dir) => Some(Plays::Songs),
+            Place::Folder(dir) if in_roots(&roots.videos, dir) => Some(Plays::Videos),
+            _ => None,
+        }
+    }
+
+    pub fn takes(self, mime: &str) -> bool {
+        match self {
+            Plays::Songs => reprisefs::media::is_audio(mime),
+            Plays::Videos => reprisefs::media::is_video(mime),
+        }
+    }
+}
+
+/// What a music or videos folder's Music Tasks or Video Tasks offer ([`play_tasks`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PlayTasks {
+    pub plays: Plays,
+    /// The folder, or one below it, holds a file to play: Play all is live.
     pub any: bool,
-    /// Two or more songs are picked: Play selection shows.
+    /// Two or more of them are picked: Play selection shows.
     pub picked: bool,
 }
 
@@ -203,9 +229,9 @@ pub fn picture_tasks(p: Pictures) -> PaneSection {
     }
 }
 
-/// A music folder's group: Play all, greyed without a song, and Play selection while two or
-/// more songs are picked.
-pub fn music_tasks(m: Music) -> PaneSection {
+/// A music or videos folder's group: Play all, greyed without a file to play, and Play selection
+/// while two or more are picked.
+pub fn play_tasks(m: PlayTasks) -> PaneSection {
     let mut rows = vec![row(
         &tr!("pane-music-tasks-play-all"),
         PLAY_ALL,
@@ -221,7 +247,10 @@ pub fn music_tasks(m: Music) -> PaneSection {
         ));
     }
     PaneSection {
-        title: tr!("pane-music-tasks"),
+        title: match m.plays {
+            Plays::Songs => tr!("pane-music-tasks"),
+            Plays::Videos => tr!("pane-video-tasks"),
+        },
         rows,
     }
 }
@@ -271,11 +300,6 @@ pub fn special_roots(
 /// Whether `dir` is one of [`special_roots`] or below one.
 pub fn in_roots(roots: &[PathBuf], dir: &Path) -> bool {
     roots.iter().any(|r| dir.starts_with(r))
-}
-
-/// Whether `place` is a folder [`in_roots`] of Music.
-pub fn is_music(roots: &Roots, place: &Place) -> bool {
-    matches!(place, Place::Folder(dir) if in_roots(&roots.music, dir))
 }
 
 /// The view a folder of `place`'s kind opens in until one is picked in it: Details for music,
@@ -469,7 +493,7 @@ pub fn pinned(pins: &[Pin]) -> PaneSection {
 }
 
 /// The pane's link groups: Pinned when anything is pinned, Picture Tasks in a pictures folder,
-/// Music Tasks in a music folder, the place's tasks, Other Places.
+/// Music Tasks or Video Tasks in a music or videos folder, the place's tasks, Other Places.
 #[allow(clippy::too_many_arguments)]
 pub fn sections(
     place: &Place,
@@ -477,7 +501,7 @@ pub fn sections(
     sel: Sel,
     count: usize,
     pictures: Option<Pictures>,
-    music: Option<Music>,
+    play: Option<PlayTasks>,
     pins: &[Pin],
     shares: &[Share],
 ) -> Vec<PaneSection> {
@@ -486,7 +510,7 @@ pub fn sections(
         out.push(pinned(pins));
     }
     out.extend(pictures.map(picture_tasks));
-    out.extend(music.map(music_tasks));
+    out.extend(play.map(play_tasks));
     out.extend([
         tasks(place, sel, count),
         other_places(place, parent, shares),
@@ -501,7 +525,7 @@ pub type PaneKey = (
     Sel,
     usize,
     Option<Pictures>,
-    Option<Music>,
+    Option<PlayTasks>,
     i32,
 );
 
@@ -515,14 +539,14 @@ impl Explorer {
         let parent = self.place.up_in(&self.drive_mounts);
         let icon_px = reprisekit::controls::taskpane::icon_px(ctx.theme.text);
         let pictures = self.pane_pictures();
-        let music = self.pane_music();
+        let play = self.pane_play();
         let key = (
             self.place.clone(),
             parent.clone(),
             sel,
             self.items.len(),
             pictures,
-            music,
+            play,
             icon_px,
         );
         let mut details = Section::lines(tr!("pane-build-taskpane-details"), self.details_lines());
@@ -539,7 +563,7 @@ impl Explorer {
             sel,
             self.items.len(),
             pictures,
-            music,
+            play,
             &self.pinned(),
             &self.shares.shares,
         );
@@ -598,11 +622,14 @@ impl Explorer {
         })
     }
 
-    /// Music Tasks' rows in a Music folder ([`is_music`]); None elsewhere.
-    pub(crate) fn pane_music(&self) -> Option<Music> {
-        is_music(&self.roots, &self.place).then(|| Music {
-            any: self.songs().next().is_some() || self.songs_below_here().is_some(),
-            picked: self.picked_songs().nth(1).is_some(),
+    /// Music Tasks' or Video Tasks' rows in a folder that plays files ([`Plays::of`]); None
+    /// elsewhere.
+    pub(crate) fn pane_play(&self) -> Option<PlayTasks> {
+        let plays = Plays::of(&self.roots, &self.place)?;
+        Some(PlayTasks {
+            plays,
+            any: self.playable(plays).next().is_some() || self.playable_below_here().is_some(),
+            picked: self.picked_playable(plays).nth(1).is_some(),
         })
     }
 

@@ -2,6 +2,7 @@
 //! What every window shares comes from `config.toml` ([`Folders`]).
 
 use crate::commands::mode_from_name;
+use crate::pane::Plays;
 use reprisekit::controls::shellview::{self, Field, Mode};
 use reprisekit::controls::{explorerbar, listview, navrow, searchfield};
 use reprisekit::theme::TextUnits;
@@ -89,9 +90,9 @@ pub struct Settings {
     /// a table of keys, so two windows that hide different columns merge.
     #[serde(serialize_with = "keys_as_table", deserialize_with = "hidden_keys")]
     pub hidden: Vec<String>,
-    /// The folder on view is a Music folder: its Details offer [`SONG_FIELDS`] too.
+    /// What the folder on view plays, for the [`Settings::song_fields`] its Details offer.
     #[serde(skip)]
-    pub music: bool,
+    pub plays: Option<Plays>,
     /// Which task pane sections the user has collapsed, by title. A
     /// title that is not here is open, so a new section needs no entry.
     pub pane_open: BTreeMap<String, bool>,
@@ -124,7 +125,7 @@ impl Default for Settings {
             columns: BTreeMap::new(),
             order: Vec::new(),
             hidden: Vec::new(),
-            music: false,
+            plays: None,
             pane_open: BTreeMap::new(),
         }
     }
@@ -202,12 +203,21 @@ impl Settings {
         self.order_fields().unwrap_or_else(all_fields)
     }
 
-    /// Every Details field the folder on view offers in the saved order, hidden ones too:
-    /// [`SONG_FIELDS`] only in a Music folder.
+    /// Every Details field the folder on view offers in the saved order, hidden ones too.
     pub fn folder_order(&self) -> Vec<Field> {
         let mut fields = self.full_order();
-        fields.retain(|f| self.music || !SONG_FIELDS.contains(f));
+        fields.retain(|f| self.song_fields().contains(f) || !SONG_FIELDS.contains(f));
         fields
+    }
+
+    /// The [`SONG_FIELDS`] the folder on view offers: all in a Music folder, Length in a Videos
+    /// folder.
+    pub fn song_fields(&self) -> &'static [Field] {
+        match self.plays {
+            Some(Plays::Songs) => &SONG_FIELDS,
+            Some(Plays::Videos) => &[Field::Length],
+            None => &[],
+        }
     }
 
     /// A folder's shown Details fields in the saved order.
@@ -740,14 +750,15 @@ mod tests {
     }
 
     #[test]
-    fn song_columns_show_only_in_a_music_folder_and_an_older_order_takes_them_after_name() {
+    fn song_columns_show_only_in_music_and_videos_folders_and_an_older_order_takes_them_after_name()
+    {
         let mut s =
             toml::from_str::<Settings>("order = [\"name\", \"type\", \"size\", \"modified\"]\n")
                 .unwrap()
                 .clamped();
         let others = [Field::Kind, Field::Size, Field::Modified];
         assert_eq!(s.folder_fields()[1..], others);
-        s.music = true;
+        s.plays = Some(Plays::Songs);
         assert_eq!(s.folder_fields()[1..4], SONG_FIELDS);
         assert_eq!(s.folder_fields()[4..], others);
         let got: Vec<(String, i32, bool)> = (s.folder_columns()[1..4].iter())
@@ -762,9 +773,12 @@ mod tests {
             ]
             .map(|(t, w, r)| (t.to_string(), w, r))
         );
-        s.music = false;
+        s.plays = Some(Plays::Videos);
+        assert_eq!(s.folder_fields()[1..2], [Field::Length], "a Videos folder");
+        assert_eq!(s.folder_fields()[2..], others);
+        s.plays = None;
         s.keep_order(&[Field::Name, Field::Modified, Field::Kind, Field::Size]);
-        s.music = true;
+        s.plays = Some(Plays::Songs);
         assert_eq!(
             s.folder_fields(),
             [

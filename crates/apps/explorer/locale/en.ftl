@@ -235,6 +235,7 @@ pane-picture-tasks-edit-this-picture = Edit this picture
 pane-music-tasks = Music Tasks
 pane-music-tasks-play-all = Play all
 pane-music-tasks-play-selection = Play selection
+pane-video-tasks = Video Tasks
 pane-other-places-other-places = Other Places
 pane-pinned-pinned = Pinned
 pane-build-taskpane-details = Details

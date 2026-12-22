@@ -354,8 +354,8 @@ pub struct Explorer {
     pub(crate) statvfs: space::Statvfs,
     pub(crate) folder_free: space::FolderFree,
     /// What Play all plays in a Music folder that holds only subfolders
-    /// ([`Explorer::read_songs_below`]).
-    pub(crate) songs_below: fileops::SongsBelow,
+    /// ([`Explorer::read_playable_below`]).
+    pub(crate) playable_below: fileops::PlayableBelow,
     /// A drive scan still being read, with the `/proc/mounts` it was started for.
     pub(crate) scanning: Option<(String, Job<Vec<reprisefs::places::Drive>>)>,
     pub(crate) udisks: Option<reprisefs::udisks::Udisks>,
@@ -1235,7 +1235,8 @@ impl Explorer {
     }
 
     /// Takes the special folders again once a `user-dirs.dirs` read that missed its wait lands,
-    /// and with them whether the place shown is in Music, which brings or takes its song columns.
+    /// and with them whether the place shown is in Music or Videos, which brings or takes its song
+    /// columns.
     pub(crate) fn land_specials(&mut self) -> bool {
         if self.specials_landed || !place::user_dirs_landed() {
             return false;
@@ -1243,7 +1244,7 @@ impl Explorer {
         self.specials = place::user_dirs().special_folders();
         self.roots = place::roots();
         self.specials_landed = true;
-        self.settings.music = pane::is_music(&self.roots, &self.place);
+        self.settings.plays = pane::Plays::of(&self.roots, &self.place);
         if self.set_columns(&self.place.clone()) {
             self.resort();
         }
@@ -1377,7 +1378,7 @@ impl Explorer {
         let specials = place::user_dirs().special_folders();
         settings.follow_folder(start.sort_key().as_deref());
         let roots = place::roots();
-        settings.music = pane::is_music(&roots, &start);
+        settings.plays = pane::Plays::of(&roots, &start);
         let sv = ShellView {
             mode: settings.folder_view(pane::kind_view(&roots, &start)),
             sort: Some(settings.folder_sort()),
@@ -1409,7 +1410,7 @@ impl Explorer {
                 reprisefs::places::statvfs_totals
             },
             folder_free: Default::default(),
-            songs_below: Default::default(),
+            playable_below: Default::default(),
             scanning: None,
             volumes: reprisefs::udisks::Snapshot::default(),
             admin: Default::default(),
@@ -1852,14 +1853,15 @@ impl Explorer {
 
     /// The column each of Arrange Icons By's rows sorts, wherever a drag has moved it, None for
     /// a folder's (or its search's) hidden column; empty for another listing without each row's
-    /// column. A Music folder's rows end in its [`settings::SONG_FIELDS`].
+    /// column. A Music or Videos folder's rows end in its [`Settings::song_fields`].
     fn sort_cols(&self) -> Vec<Option<usize>> {
         let rows = match self.place == Place::RecycleBin {
             true => shellview::bin_fields(),
-            false if self.settings.music => {
-                [shellview::details_fields(), settings::SONG_FIELDS.into()].concat()
-            }
-            false => shellview::details_fields(),
+            false => [
+                &shellview::details_fields()[..],
+                self.settings.song_fields(),
+            ]
+            .concat(),
         };
         let at = |f: &shellview::Field| self.sv.fields.iter().position(|g| g == f);
         let cols: Vec<Option<usize>> = rows.iter().map(at).collect();
@@ -1876,7 +1878,7 @@ impl Explorer {
             mode: self.sv.mode,
             sort: (self.sv.sort).unwrap_or_else(|| self.settings.folder_sort()),
             sort_cols: self.sort_cols(),
-            songs: self.place != Place::RecycleBin && self.settings.music,
+            songs: self.settings.song_fields(),
             groups: match self.listed_groups {
                 true => (true, false),
                 false => (self.shows_groups(), true),
@@ -2369,7 +2371,7 @@ impl Explorer {
             self.mounts_seen.clear();
         }
         if asked {
-            self.songs_below.rewalk();
+            self.playable_below.rewalk();
         }
         self.keeping_view(ctx, |ex, ctx| ex.show(here, ctx))
     }
@@ -2754,7 +2756,7 @@ impl Explorer {
                 }
             }
         }
-        self.settings.music = pane::is_music(&self.roots, &place);
+        self.settings.plays = pane::Plays::of(&self.roots, &place);
         // A place, a kind of listing or a folder seen empty opens afresh; a re-listing keeps Name.
         let fresh = self.set_columns(&place) || moved || seen_empty;
         if moved && self.search.shown().is_none() && self.folder_columns() {
@@ -2797,7 +2799,7 @@ impl Explorer {
             self.read_space(ctx);
         }
         self.read_folder_free(ctx);
-        self.read_songs_below(ctx);
+        self.read_playable_below(ctx);
 
         let icon = chrome::address_icon(
             &mut self.chrome_waits,

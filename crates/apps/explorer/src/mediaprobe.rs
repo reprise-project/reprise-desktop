@@ -1,6 +1,6 @@
-//! A sound or video file's length and a song's tags, for the details panes and a Music folder's
-//! Artist, Album and Length columns. One `ffprobe` batch at a time reads the selection once it has
-//! rested on it for [`SETTLE`] and a pane shows the answer, then, while Details shows a song
+//! A sound or video file's length and a song's tags, for the details panes, a Music folder's
+//! Artist, Album and Length columns and a Videos folder's Length. One `ffprobe` batch at a time
+//! reads the selection once it has rested on it for [`SETTLE`] and a pane shows the answer, then, while Details shows a song
 //! column or the view sorts by one, the listing's files in order, up to [`BATCH`] a batch. A new
 //! listing or selection stops a column batch; the files it did not reach go first in the next.
 //! Answers outlive the listing, so going back to a folder reads none of its songs again; F5 reads
@@ -933,6 +933,40 @@ mod tests {
     }
 
     #[test]
+    fn a_videos_folder_in_details_fills_and_sorts_by_its_length_column() {
+        let (_dir, mut ex, mut ctx, _probed) = music_folder(&["a.mp3", "b.mp3"]);
+        for it in &mut ex.items {
+            it.mime = Some("video/mp4".into());
+        }
+        ex.roots.videos = std::mem::take(&mut ex.roots.music);
+        ex.settings.plays = crate::pane::Plays::of(&ex.roots, &ex.place);
+        ex.set_columns(&ex.place.clone());
+        assert_eq!(
+            ex.sv.fields,
+            [
+                Field::Name,
+                Field::Length,
+                Field::Size,
+                Field::Kind,
+                Field::Modified
+            ]
+        );
+        ex.run(Command::Mode(Mode::Details), &mut ctx);
+        ex.finish_puts(&mut ctx);
+        let lengths = |ex: &Explorer| -> Vec<_> {
+            (ex.sv.entries.iter())
+                .map(|e| (e.name.clone(), e.length.clone()))
+                .collect()
+        };
+        let [a, b] =
+            [("a.mp3", "1:01"), ("b.mp3", "3:25")].map(|(n, l)| (n.to_string(), l.to_string()));
+        assert_eq!(lengths(&ex), [a.clone(), b.clone()]);
+        ex.run(Command::Sort(1), &mut ctx);
+        ex.run(Command::Sort(1), &mut ctx);
+        assert_eq!(lengths(&ex), [b, a], "longest first");
+    }
+
+    #[test]
     fn artist_and_album_sort_their_numbers_by_value_as_names_do() {
         let (_dir, mut ex, mut ctx, _probed) = music_folder(&["a.mp3", "b.mp3", "c.mp3"]);
         ex.media.probe = each(|path: &Path, _| {
@@ -992,7 +1026,7 @@ mod tests {
         let titles: Vec<&str> = ex.sv.groups.iter().map(|g| g.title.as_str()).collect();
         assert_eq!(titles, ["No album", "First Light"]);
         let state = ex.menu_state();
-        assert!(state.songs);
+        assert_eq!(state.songs, SONG_FIELDS);
         assert_eq!(state.sort_cols[4..], [Some(1), Some(2), Some(3)]);
     }
 

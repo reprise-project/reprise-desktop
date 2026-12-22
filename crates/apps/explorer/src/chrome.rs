@@ -425,8 +425,8 @@ impl Explorer {
             can_connect: self.shares.gio,
             can_extract: reprisefs::archive::has_bsdtar(),
             slide_show: self.pane_pictures().is_some_and(|p| p.any),
-            play_all: self.pane_music().is_some_and(|m| m.any),
-            play_selection: self.pane_music().is_some_and(|m| m.picked),
+            play_all: self.pane_play().is_some_and(|m| m.any),
+            play_selection: self.pane_play().is_some_and(|m| m.picked),
         }
     }
 
@@ -927,10 +927,10 @@ pub(crate) struct BarFacts {
     pub can_extract: bool,
     /// A pictures folder holding a picture ([`crate::pane::Pictures::any`]): Slide show.
     pub slide_show: bool,
-    /// A music folder holding a song ([`crate::pane::Music::any`]): Play all.
+    /// A music or videos folder holding a file to play ([`crate::pane::PlayTasks::any`]): Play
+    /// all.
     pub play_all: bool,
-    /// Two or more songs picked in a music folder ([`crate::pane::Music::picked`]): Play
-    /// selection.
+    /// Two or more of them picked ([`crate::pane::PlayTasks::picked`]): Play selection.
     pub play_selection: bool,
 }
 
