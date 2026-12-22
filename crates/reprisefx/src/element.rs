@@ -3,13 +3,11 @@
 use std::cell::{Cell, RefCell};
 use std::hash::{Hash, Hasher};
 use std::rc::Rc;
-use std::sync::{Arc, mpsc};
 
 use reprisekit::backdrop::Lift;
 use reprisekit::glass::tint::{self, Surface};
 use reprisekit::glass::{Material, Settings, Style, streak};
 use smithay::backend::allocator::Fourcc;
-use smithay::backend::allocator::dmabuf::Dmabuf;
 use smithay::backend::renderer::element::{Element, Id, Kind, RenderElement, UnderlyingStorage};
 use smithay::backend::renderer::gles::{
     GlesError, GlesFrame, GlesRenderer, GlesTexProgram, GlesTexture, Uniform,
@@ -17,7 +15,7 @@ use smithay::backend::renderer::gles::{
 use smithay::backend::renderer::utils::{
     CommitCounter, DamageBag, DamageSet, DamageSnapshot, OpaqueRegions,
 };
-use smithay::backend::renderer::{Frame, FrameContext, ImportDma, ImportMem, Texture};
+use smithay::backend::renderer::{Frame, FrameContext, ImportMem, Texture};
 use smithay::utils::user_data::UserDataMap;
 use smithay::utils::{Buffer, Physical, Point, Rectangle, Scale, Size, Transform};
 
@@ -27,58 +25,29 @@ use crate::picture::Source;
 use crate::shaders::Programs;
 use crate::space::Space;
 
-/// The programs and streak textures shared by every glass element of one renderer. Make it once per `GlesRenderer`; cloning shares it.
+/// The programs and streaks shared by every glass element of one renderer. Make it once per `GlesRenderer`; cloning shares it.
 #[derive(Clone, Debug)]
 pub struct GlassFx(Rc<Shared>);
 
 #[derive(Debug)]
 struct Shared {
     programs: Programs,
-    /// The streak textures last made, newest first, one per output size, scale and style.
-    streaks: RefCell<Vec<(StreakKey, GlesTexture)>>,
-    /// Streak pictures being made on a thread of their own ([`GlassFx::on_streaks`]).
-    jobs: RefCell<Vec<(StreakKey, Job)>>,
-    wake: RefCell<Option<Wake>>,
-    fill: RefCell<Option<Filler>>,
-}
-
-#[derive(Clone)]
-struct Wake(Arc<dyn Fn() + Send + Sync>);
-
-impl std::fmt::Debug for Wake {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("Wake")
-    }
-}
-
-#[derive(Clone)]
-struct Filler(Fill);
-
-impl std::fmt::Debug for Filler {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("Filler")
-    }
-}
-
-/// Copies a `w`x`h` ARGB8888 picture, rows of `w * 4` bytes, into a dma-buf the renderer can import.
-pub type Fill = Arc<dyn Fn(&[u8], (u32, u32)) -> Option<Dmabuf> + Send + Sync>;
-
-#[derive(Debug)]
-enum Job {
-    Making(mpsc::Receiver<Made>),
-    Made(Made),
-}
-
-/// A streak picture made on its thread: its bytes, and a dma-buf holding them when one was filled.
-#[derive(Debug)]
-struct Made {
-    bytes: Vec<u8>,
-    dmabuf: Option<Dmabuf>,
+    /// The streaks last made, newest first, one per output size, scale and style.
+    streaks: RefCell<Vec<(StreakKey, StreakRow)>>,
 }
 
 type StreakKey = (Size<i32, Physical>, u64, Style);
 
-const STREAK_TEXTURES: usize = 4;
+const STREAK_ROWS: usize = 4;
+
+/// The streaks over one output as one row ([`streak::Row`]), two output pixels a texel.
+#[derive(Clone, Debug)]
+pub(crate) struct StreakRow {
+    texture: GlesTexture,
+    /// The streak shader's `along`: the texture lies over the output a texel a pixel, and an output
+    /// pixel's coordinates in it, with a 1, give where the pixel reads along the row.
+    along: [f32; 3],
+}
 
 impl GlassFx {
     /// Compile the shaders on `renderer`; elements made from this draw only with that renderer.
@@ -86,107 +55,22 @@ impl GlassFx {
         Ok(GlassFx(Rc::new(Shared {
             programs: Programs::compile(renderer)?,
             streaks: RefCell::new(Vec::new()),
-            jobs: RefCell::new(Vec::new()),
-            wake: RefCell::new(None),
-            fill: RefCell::new(None),
         })))
-    }
-
-    /// Make each streak picture on a thread of its own and call `wake` there once it is made: glass
-    /// draws without streaks until a frame after that. Without it they are made in the frame that
-    /// first needs them.
-    pub fn on_streaks(&self, wake: impl Fn() + Send + Sync + 'static) {
-        *self.0.wake.borrow_mut() = Some(Wake(Arc::new(wake)));
-    }
-
-    /// Copy each streak picture made on its thread into a dma-buf with `fill` there, which the frame
-    /// imports as it stands. A picture `fill` returns None for, or the renderer refuses, is uploaded.
-    pub fn fill_streaks(&self, fill: Fill) {
-        *self.0.fill.borrow_mut() = Some(Filler(fill));
-    }
-
-    /// Whether glass over `output` at `scale` draws streaks now: shown and made. Starts making them
-    /// when not.
-    pub(crate) fn streaks_ready(
-        &self,
-        s: &Settings,
-        output: Size<i32, Physical>,
-        scale: f64,
-    ) -> bool {
-        if !streak::shown(s) {
-            return false;
-        }
-        let key = (output, scale.to_bits(), s.style);
-        if self.0.streaks.borrow().iter().any(|(k, _)| *k == key) {
-            return true;
-        }
-        let Some(wake) = self.0.wake.borrow().clone() else {
-            return true;
-        };
-        let mut jobs = self.0.jobs.borrow_mut();
-        match jobs.iter().position(|(k, _)| *k == key) {
-            Some(i) => {
-                if let Job::Making(rx) = &jobs[i].1 {
-                    match rx.try_recv() {
-                        Ok(bytes) => jobs[i].1 = Job::Made(bytes),
-                        Err(mpsc::TryRecvError::Empty) => return false,
-                        Err(mpsc::TryRecvError::Disconnected) => {
-                            log::warn!("glass: the streaks thread stopped; made in the frame");
-                            jobs.remove(i);
-                        }
-                    }
-                }
-                true
-            }
-            None => {
-                let (tx, rx) = mpsc::channel();
-                let px = streak_px(output);
-                let style = s.style;
-                let fill = self.0.fill.borrow().clone();
-                let spawned = std::thread::Builder::new()
-                    .name("glass-streaks".into())
-                    .spawn(move || {
-                        let bytes = streak_bytes(style, px, scale);
-                        let size = (px.0 as u32, px.1 as u32);
-                        let dmabuf = fill.and_then(|f| (f.0)(&bytes, size));
-                        if tx.send(Made { bytes, dmabuf }).is_ok() {
-                            (wake.0)();
-                        }
-                    });
-                match spawned {
-                    Ok(_) => {
-                        jobs.insert(0, (key, Job::Making(rx)));
-                        jobs.truncate(STREAK_TEXTURES);
-                        false
-                    }
-                    Err(e) => {
-                        log::warn!("glass: streaks made in the frame, no thread: {e}");
-                        true
-                    }
-                }
-            }
-        }
-    }
-
-    /// Drops the streak pictures, made and being made; glass that needs them makes them again.
-    pub fn forget_streaks(&self) {
-        self.0.streaks.borrow_mut().clear();
-        self.0.jobs.borrow_mut().clear();
     }
 
     pub(crate) fn blur_program(&self) -> &GlesTexProgram {
         &self.0.programs.blur
     }
 
-    /// The streaks over an output of `output` physical pixels at `scale`, at half resolution
-    /// (`streak::pixels`); made on first use and kept. None when `s` shows none.
+    /// The streaks over an output of `output` physical pixels at `scale`; made on first use and
+    /// kept. None when `s` shows none.
     pub(crate) fn streaks(
         &self,
         renderer: &mut GlesRenderer,
         s: &Settings,
         output: Size<i32, Physical>,
         scale: f64,
-    ) -> Result<Option<GlesTexture>, GlesError> {
+    ) -> Result<Option<StreakRow>, GlesError> {
         if !streak::shown(s) {
             return Ok(None);
         }
@@ -194,53 +78,74 @@ impl GlassFx {
         let mut cache = self.0.streaks.borrow_mut();
         if let Some(i) = cache.iter().position(|(k, _)| *k == key) {
             let hit = cache.remove(i);
-            let t = hit.1.clone();
+            let row = hit.1.clone();
             cache.insert(0, hit);
-            return Ok(Some(t));
+            return Ok(Some(row));
         }
-        let px = streak_px(output);
-        let made = {
-            let mut jobs = self.0.jobs.borrow_mut();
-            let i = jobs
-                .iter()
-                .position(|(k, j)| *k == key && matches!(j, Job::Made(_)));
-            i.map(|i| jobs.remove(i).1)
+        let half = ((output.w + 1) / 2, (output.h + 1) / 2);
+        let row = streak::row(s.style, half, (scale / 2.0) as f32);
+        let bytes: Vec<u8> = row.pixels.iter().flat_map(|v| v.to_le_bytes()).collect();
+        let size = (row.pixels.len() as i32, 1).into();
+        let texture = renderer.import_memory(&bytes, Fourcc::Argb8888, size, false)?;
+        let width = row.pixels.len() as f64;
+        let across = f64::from(half.0) / f64::from(output.w);
+        let down = -streak::slope(s.style) * f64::from(half.1) / f64::from(output.h);
+        let row = StreakRow {
+            texture,
+            along: [across, down / width, row.start as f64 / width].map(|v| v as f32),
         };
-        let made = match made {
-            Some(Job::Made(made)) => made,
-            _ => Made {
-                bytes: streak_bytes(s.style, px, scale),
-                dmabuf: None,
-            },
-        };
-        let imported = made.dmabuf.and_then(|d| {
-            renderer
-                .import_dmabuf(&d, None)
-                .map_err(|e| {
-                    log::warn!("glass: streaks uploaded from now on, the dma-buf was refused: {e}");
-                    *self.0.fill.borrow_mut() = None;
-                })
-                .ok()
-        });
-        let t = match imported {
-            Some(t) => t,
-            None => renderer.import_memory(&made.bytes, Fourcc::Argb8888, px.into(), false)?,
-        };
-        cache.insert(0, (key, t.clone()));
-        cache.truncate(STREAK_TEXTURES);
-        Ok(Some(t))
+        cache.insert(0, (key, row.clone()));
+        cache.truncate(STREAK_ROWS);
+        Ok(Some(row))
     }
 }
 
-/// The streak picture's size for an output: half its resolution.
-fn streak_px(output: Size<i32, Physical>) -> (i32, i32) {
-    ((output.w + 1) / 2, (output.h + 1) / 2)
-}
-
-/// `style`'s streak picture of `px` pixels for an output at `scale`, as ARGB8888 bytes.
-fn streak_bytes(style: Style, px: (i32, i32), scale: f64) -> Vec<u8> {
-    let p = streak::picture(style, px, (scale / 2.0) as f32);
-    p.iter().flat_map(|v| v.to_le_bytes()).collect()
+impl StreakRow {
+    /// Blend the streaks of `shown`, output pixels, over `parts` of `dst`, inside corners of
+    /// `radii`; `turn` turns `dst` from the output's orientation.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn draw_over(
+        &self,
+        frame: &mut GlesFrame<'_, '_>,
+        fx: &GlassFx,
+        shown: Rectangle<i32, Physical>,
+        dst: Rectangle<i32, Physical>,
+        parts: &[Rectangle<i32, Physical>],
+        turn: Transform,
+        radii: [f32; 4],
+        alpha: f32,
+    ) -> Result<(), GlesError> {
+        let size = self.texture.size();
+        let src = Rectangle::new(
+            (f64::from(shown.loc.x), f64::from(shown.loc.y)).into(),
+            (f64::from(shown.size.w), f64::from(shown.size.h)).into(),
+        );
+        let uniforms = [
+            Uniform::new(
+                "cap",
+                [
+                    -shown.loc.x as f32,
+                    -shown.loc.y as f32,
+                    size.w as f32,
+                    size.h as f32,
+                ],
+            ),
+            Uniform::new("size", [shown.size.w as f32, shown.size.h as f32]),
+            Uniform::new("radii", radii),
+            Uniform::new("along", self.along),
+        ];
+        frame.render_texture_from_to(
+            &self.texture,
+            src,
+            dst,
+            parts,
+            &[],
+            turn,
+            alpha,
+            Some(&fx.0.programs.streak),
+            &uniforms,
+        )
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -365,7 +270,7 @@ impl Glass {
         );
         let geometry = shrink(area, k);
         let lift = f.surface.map_or(Lift::NONE, |s| tint::lift(f.settings, s));
-        let streaks = fx.streaks_ready(f.settings, f.output, f.scale);
+        let streaks = streak::shown(f.settings);
         let drawn = key(f, area, plan, lift, &lenses, streaks);
         let hold = f.hold && !self.refresh.replace(false);
         let caught_up = f.source.map(|s| self.catch_up(s, area, k, bend + keep));
@@ -562,8 +467,8 @@ pub struct GlassElement {
     lift: Lift,
     plan: Plan,
     settings: Settings,
-    /// Whether the streaks are drawn: shown and made ([`GlassFx::streaks_ready`]). They go into the
-    /// captured backdrop, or over the drawn glass when `streak::over`.
+    /// Whether the streaks are drawn: into the captured backdrop, or over the drawn glass when
+    /// `streak::over`.
     streaks: bool,
     output: Size<i32, Physical>,
     scale: f64,
@@ -624,52 +529,6 @@ impl Element for GlassElement {
     }
 }
 
-impl GlassElement {
-    /// The streak picture `t` (over the whole output, upright) added over `shape`'s glass drawn at
-    /// `dst`, on `parts` of it.
-    fn streak_over(
-        &self,
-        frame: &mut GlesFrame<'_, '_>,
-        t: &GlesTexture,
-        shape: &Shape,
-        dst: Rectangle<i32, Physical>,
-        parts: &[Rectangle<i32, Physical>],
-    ) -> Result<(), GlesError> {
-        let st = t.size();
-        let kx = f64::from(st.w) / f64::from(self.output.w);
-        let ky = f64::from(st.h) / f64::from(self.output.h);
-        let r = shape.rect;
-        let src = Rectangle::new(
-            (f64::from(r.loc.x) * kx, f64::from(r.loc.y) * ky).into(),
-            (f64::from(r.size.w) * kx, f64::from(r.size.h) * ky).into(),
-        );
-        let uniforms = [
-            Uniform::new(
-                "cap",
-                [
-                    -r.loc.x as f32,
-                    -r.loc.y as f32,
-                    self.output.w as f32,
-                    self.output.h as f32,
-                ],
-            ),
-            Uniform::new("size", [r.size.w as f32, r.size.h as f32]),
-            Uniform::new("radii", shape.radii),
-        ];
-        frame.render_texture_from_to(
-            t,
-            src,
-            dst,
-            parts,
-            &[],
-            Transform::Normal,
-            self.alpha,
-            Some(&self.fx.0.programs.streak),
-            &uniforms,
-        )
-    }
-}
-
 impl RenderElement<GlesRenderer> for GlassElement {
     fn capture_framebuffer(
         &self,
@@ -716,10 +575,9 @@ impl RenderElement<GlesRenderer> for GlassElement {
         let c = Capture {
             region,
             plan: self.plan,
-            blur: &self.fx.0.programs.blur,
-            streaks: streaks.as_ref().map(|t| Streaks {
-                texture: t,
-                output: self.output,
+            fx: &self.fx,
+            streaks: streaks.as_ref().map(|row| Streaks {
+                row,
                 shown: on_output,
                 transform: space.toward_fb(),
             }),
@@ -867,8 +725,17 @@ impl RenderElement<GlesRenderer> for GlassElement {
                 Some(&self.fx.0.programs.glass),
                 &uniforms,
             )?;
-            if let Some(t) = &over {
-                self.streak_over(frame, t, shape, s, &parts)?;
+            if let Some(row) = &over {
+                row.draw_over(
+                    frame,
+                    &self.fx,
+                    shape.rect,
+                    s,
+                    &parts,
+                    Transform::Normal,
+                    shape.radii,
+                    self.alpha,
+                )?;
             }
         }
         Ok(())

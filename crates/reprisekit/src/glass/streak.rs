@@ -105,12 +105,14 @@ impl<'a> Along<'a> {
 /// brightness over black at the shadow's alpha. It only brightens where a
 /// band lies, so its colour may exceed its alpha.
 pub fn at(u: f64) -> u32 {
-    layer(along(LIGHT, u), along(SHADE, u))
+    layer(along(LIGHT, u), along(SHADE, u), 1.0)
 }
 
-fn layer(light: f64, shade: f64) -> u32 {
-    let a = (LIGHT_ALPHA * light + shade).round().clamp(0.0, 255.0) as u32;
-    let c = light.round().clamp(0.0, 255.0) as u32;
+fn layer(light: f64, shade: f64, steps: f64) -> u32 {
+    let a = ((LIGHT_ALPHA * light + shade) * steps)
+        .round()
+        .clamp(0.0, 255.0) as u32;
+    let c = (light * steps).round().clamp(0.0, 255.0) as u32;
     a << 24 | c << 16 | c << 8 | c
 }
 
@@ -121,7 +123,7 @@ pub const ONYX_PEAK: f64 = 20.0;
 /// level as white light, over black covering as many levels as the band lies below
 /// [`ONYX_PEAK`]. It only brightens at the peak, so its colour may exceed its alpha.
 pub fn onyx_at(u: f64) -> u32 {
-    onyx_layer(along(ONYX_LIGHT, u))
+    onyx_layer(along(ONYX_LIGHT, u), 1.0)
 }
 
 pub const ONYX_LIGHT_SHARE: f64 = 0.5;
@@ -131,9 +133,9 @@ pub fn onyx_level(u: f64) -> f64 {
     along(ONYX_LIGHT, u)
 }
 
-fn onyx_layer(level: f64) -> u32 {
-    let a = (ONYX_PEAK - level).round().clamp(0.0, 255.0) as u32;
-    let c = (ONYX_LIGHT_SHARE * level).round().clamp(0.0, 255.0) as u32;
+fn onyx_layer(level: f64, steps: f64) -> u32 {
+    let a = ((ONYX_PEAK - level) * steps).round().clamp(0.0, 255.0) as u32;
+    let c = (ONYX_LIGHT_SHARE * level * steps).round().clamp(0.0, 255.0) as u32;
     a << 24 | c << 16 | c << 8 | c
 }
 
@@ -142,16 +144,59 @@ pub fn pixels(s: &Settings, px: (i32, i32), scale: f32) -> Option<Vec<u32>> {
     shown(s).then(|| picture(s.style, px, scale))
 }
 
+/// How far `style`'s diagonals move right for each pixel down.
+pub fn slope(style: Style) -> f64 {
+    match style {
+        Style::Glass => STREAK_SLOPE,
+        Style::Onyx => ONYX_SLOPE,
+    }
+}
+
+/// A style's streaks as one row along `u`: a pixel at (x, y) shows the row at
+/// `x - slope(style) * y`.
+pub struct Row {
+    /// Premultiplied ARGB, [`ROW_STEPS`] steps to a level.
+    pub pixels: Vec<u32>,
+    /// How many pixels lie left of `u` = 0.
+    pub start: usize,
+}
+
+/// A [`Row`] holds the layer unrounded to an eighth of a level, so what is drawn from between its
+/// pixels rounds once, as it is blended. Eight times the brightest level fits a byte.
+pub const ROW_STEPS: f64 = 8.0;
+
+/// Pixels a [`Row`] holds past its screen at either end, for lookups between pixels and off the
+/// screen's edge.
+const ROW_MARGIN: usize = 8;
+
+/// `style`'s streaks for a screen of `px` pixels at `scale` pixels per logical pixel, each pixel
+/// the layer at its centre.
+pub fn row(style: Style, px: (i32, i32), scale: f32) -> Row {
+    let (w, h) = (px.0.max(0) as usize, px.1.max(0) as usize);
+    let start = (slope(style) * h as f64).ceil() as usize + ROW_MARGIN;
+    let step = 1.0 / f64::from(scale);
+    let us = (0..start + w + ROW_MARGIN).map(|i| (i as f64 + 0.5 - start as f64) * step);
+    Row {
+        pixels: us.map(|u| layer_at(style, u, ROW_STEPS)).collect(),
+        start,
+    }
+}
+
+/// The layer of `style` at `u`, each channel times `steps`.
+fn layer_at(style: Style, u: f64, steps: f64) -> u32 {
+    match style {
+        Style::Glass => layer(along(LIGHT, u), along(SHADE, u), steps),
+        Style::Onyx => onyx_layer(along(ONYX_LIGHT, u), steps),
+    }
+}
+
 /// `style`'s streaks for a picture of `px` pixels that covers its screen
 /// at `scale` picture pixels per logical pixel: premultiplied ARGB rows,
 /// each pixel the layer at its centre.
 pub fn picture(style: Style, px: (i32, i32), scale: f32) -> Vec<u32> {
     let (w, h) = (px.0.max(0) as usize, px.1.max(0) as usize);
     let step = 1.0 / f64::from(scale);
-    let slope = match style {
-        Style::Glass => STREAK_SLOPE,
-        Style::Onyx => ONYX_SLOPE,
-    };
+    let slope = slope(style);
     let mut out = Vec::with_capacity(w * h);
     for y in 0..h {
         let row = -slope * (y as f64 + 0.5) * step;
@@ -159,11 +204,11 @@ pub fn picture(style: Style, px: (i32, i32), scale: f32) -> Vec<u32> {
         match style {
             Style::Glass => {
                 let (mut light, mut shade) = (Along::new(LIGHT), Along::new(SHADE));
-                out.extend((0..w).map(|x| layer(light.at(u(x)), shade.at(u(x)))));
+                out.extend((0..w).map(|x| layer(light.at(u(x)), shade.at(u(x)), 1.0)));
             }
             Style::Onyx => {
                 let mut light = Along::new(ONYX_LIGHT);
-                out.extend((0..w).map(|x| onyx_layer(light.at(u(x)))));
+                out.extend((0..w).map(|x| onyx_layer(light.at(u(x)), 1.0)));
             }
         }
     }
@@ -296,6 +341,28 @@ mod tests {
             "a bright band crosses it"
         );
         assert!(p.contains(&0), "with clear glass between");
+    }
+
+    #[test]
+    fn one_row_holds_the_streaks_of_every_pixel_of_its_screen() {
+        for style in [Style::Glass, Style::Onyx] {
+            for (scale, px) in [(0.5, (960, 540)), (1.0, (1920, 1080)), (0.625, (641, 361))] {
+                let row = row(style, px, scale);
+                let slope = slope(style);
+                let across = f64::from(px.0) + slope * f64::from(px.1);
+                assert!((row.pixels.len() as f64) < across + 20.0, "one row");
+                for (x, y) in [(0, 0), (px.0 - 1, 0), (0, px.1 - 1), (px.0 / 2, px.1 / 3)] {
+                    let along = f64::from(x) + 0.5 - slope * (f64::from(y) + 0.5);
+                    let i = (along + row.start as f64).floor() as usize;
+                    let u = (i as f64 + 0.5 - row.start as f64) / f64::from(scale);
+                    assert_eq!(
+                        row.pixels[i],
+                        layer_at(style, u, ROW_STEPS),
+                        "{style:?} ({x}, {y})"
+                    );
+                }
+            }
+        }
     }
 
     #[test]

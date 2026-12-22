@@ -14,6 +14,7 @@ use smithay::backend::renderer::gles::{
 use smithay::backend::renderer::{Bind, Offscreen, Renderer, Texture};
 use smithay::utils::{Buffer, Physical, Rectangle, Size, Transform};
 
+use crate::element::{GlassFx, StreakRow};
 use crate::space::Space;
 
 pub const SIGMA: [f32; 5] = [2.40, 3.83, 5.45, 7.40, 9.47];
@@ -291,35 +292,6 @@ pub(crate) fn draw_from(
     )
 }
 
-/// The streaks blended over `parts` of a target of `size`.
-pub(crate) fn streak_over(
-    frame: &mut GlesFrame<'_, '_>,
-    s: &Streaks<'_>,
-    size: Size<i32, Buffer>,
-    parts: &[Rectangle<i32, Physical>],
-) -> Result<(), GlesError> {
-    let st = s.texture.size();
-    let kx = f64::from(st.w) / f64::from(s.output.w);
-    let ky = f64::from(st.h) / f64::from(s.output.h);
-    let r = s.shown;
-    let src = Rectangle::new(
-        (f64::from(r.loc.x) * kx, f64::from(r.loc.y) * ky).into(),
-        (f64::from(r.size.w) * kx, f64::from(r.size.h) * ky).into(),
-    );
-    let full = Rectangle::from_size((size.w, size.h).into());
-    frame.render_texture_from_to(
-        s.texture,
-        src,
-        full,
-        parts,
-        &[],
-        s.transform,
-        1.0,
-        None,
-        &[],
-    )
-}
-
 pub(crate) fn gaussian(plan: Plan, dir: (f32, f32)) -> [Uniform<'static>; 3] {
     [
         Uniform::new("dir", dir),
@@ -331,15 +303,30 @@ pub(crate) fn gaussian(plan: Plan, dir: (f32, f32)) -> [Uniform<'static>; 3] {
 pub(crate) struct Capture<'a> {
     pub region: Rectangle<i32, Physical>,
     pub plan: Plan,
-    pub blur: &'a GlesTexProgram,
+    pub fx: &'a GlassFx,
     pub streaks: Option<Streaks<'a>>,
 }
 
 pub(crate) struct Streaks<'a> {
-    pub texture: &'a GlesTexture,
-    pub output: Size<i32, Physical>,
+    pub row: &'a StreakRow,
+    /// The output pixels the target shows.
     pub shown: Rectangle<i32, Physical>,
     pub transform: Transform,
+}
+
+impl Streaks<'_> {
+    /// Blend them over `parts` of a target of `size`.
+    pub fn draw_over(
+        &self,
+        frame: &mut GlesFrame<'_, '_>,
+        fx: &GlassFx,
+        size: Size<i32, Buffer>,
+        parts: &[Rectangle<i32, Physical>],
+    ) -> Result<(), GlesError> {
+        let full = Rectangle::from_size((size.w, size.h).into());
+        let (shown, turn) = (self.shown, self.transform);
+        (self.row).draw_over(frame, fx, shown, full, parts, turn, [0.0; 4], 1.0)
+    }
 }
 
 impl Levels {
@@ -398,7 +385,7 @@ impl Levels {
                 &source,
                 whole(&source),
                 size,
-                Some(c.blur),
+                Some(c.fx.blur_program()),
                 &across_uniforms,
                 &[full],
             )
@@ -408,12 +395,12 @@ impl Levels {
             &across,
             whole(&across),
             size,
-            Some(c.blur),
+            Some(c.fx.blur_program()),
             &gaussian(c.plan, (0.0, 1.0 / size.h as f32)),
             &[full],
         )?;
         if let Some(s) = &c.streaks {
-            streak_over(&mut f, s, size, &[full])?;
+            s.draw_over(&mut f, c.fx, size, &[full])?;
         }
         f.finish_unsynced()?;
         self.region = c.region;

@@ -502,21 +502,10 @@ pub fn init(state: &mut State) -> Result<(), Box<dyn std::error::Error>> {
     let mut renderer = unsafe { GlesRenderer::with_capabilities(context, capabilities)? };
     log::info!("renderer: gles2 on {render_node}");
     state.env.gl_renderer = crate::readback::renderer_name(&mut renderer).unwrap_or_default();
-    let (streaks_made, made) = smithay::reexports::calloop::ping::make_ping()?;
-    state.glass.on_streaks(move || streaks_made.ping());
     let uploads = crate::dmaupload::Uploads::new(
         render_node.dev_path().unwrap_or_else(|| path.clone()),
         &state.env.gl_renderer,
     );
-    let streak_uploads = uploads.clone();
-    (state.glass).fill_streaks(Arc::new(move |bytes, size| {
-        streak_uploads.fill_bytes(bytes, size)
-    }));
-    state
-        .handle
-        .insert_source(made, |_, _, state| state.redraw_all())
-        .map_err(|e| e.error)?;
-
     let render_path = render_node.dev_path().unwrap_or_else(|| path.clone());
     let zero = state
         .config

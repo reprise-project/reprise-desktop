@@ -9,7 +9,7 @@ use reprisefx::{
 };
 use reprisekit::flip::{self, Homography};
 use reprisekit::glass::tint::{self, Surface};
-use reprisekit::glass::{Material, Mode, Settings, Style};
+use reprisekit::glass::{Material, Mode, Settings, Style, streak};
 use smithay::backend::allocator::Fourcc;
 use smithay::backend::renderer::damage::OutputDamageTracker;
 use smithay::backend::renderer::element::texture::{TextureBuffer, TextureRenderElement};
@@ -1403,105 +1403,36 @@ fn onyx_lays_its_streaks_over_the_lifted_glass_and_leaves_the_corners_clear() {
     }
 }
 
-fn streaks_over_black(
-    r: &mut Rig,
-    fx: &GlassFx,
-    back: &TextureBuffer<GlesTexture>,
-) -> Vec<[u8; 3]> {
-    let s = Settings::default();
-    let shapes = [Shape::rect(rect(0, 0, 640, 360))];
-    let mut f = r.frame(&shapes, &[], &s);
-    f.surface = None;
-    r.frames = 0;
-    let glass = Glass::new().element(fx, &f).unwrap();
-    r.render(vec![glass], back).0.px
-}
-
 #[test]
-fn streaks_made_on_their_own_thread_land_as_those_made_in_the_frame() {
-    let Some(mut r) = rig(640, 360) else { return };
-    let black = r.backdrop(|_, _| [0; 3]);
-    let made_in_frame = r.fx.clone();
-    let inline = streaks_over_black(&mut r, &made_in_frame, &black);
-    let fx = GlassFx::new(&mut r.renderer).expect("the glass shaders compile");
-    let (tx, woken) = std::sync::mpsc::channel();
-    fx.on_streaks(move || tx.send(std::thread::current().id()).unwrap());
-    assert_ne!(
-        streaks_over_black(&mut r, &fx, &black),
-        inline,
-        "the first frame draws no streaks"
-    );
-    let on = woken
-        .recv_timeout(std::time::Duration::from_secs(10))
-        .expect("woken once the streaks are made");
-    assert_ne!(on, std::thread::current().id(), "made on another thread");
-    assert_eq!(
-        streaks_over_black(&mut r, &fx, &black),
-        inline,
-        "a frame after that draws them"
-    );
-}
-
-#[test]
-fn forgotten_streaks_are_made_again() {
-    let Some(mut r) = rig(640, 360) else { return };
-    let black = r.backdrop(|_, _| [0; 3]);
-    let fx = GlassFx::new(&mut r.renderer).expect("the glass shaders compile");
-    let (tx, woken) = std::sync::mpsc::channel();
-    fx.on_streaks(move || tx.send(()).unwrap());
-    let made = || {
-        woken
-            .recv_timeout(std::time::Duration::from_secs(10))
-            .expect("woken once the streaks are made")
-    };
-    let bare = streaks_over_black(&mut r, &fx, &black);
-    made();
-    let lit = streaks_over_black(&mut r, &fx, &black);
-    assert_ne!(lit, bare);
-    fx.forget_streaks();
-    assert_eq!(
-        streaks_over_black(&mut r, &fx, &black),
-        bare,
-        "none are kept"
-    );
-    made();
-    assert_eq!(streaks_over_black(&mut r, &fx, &black), lit);
-}
-
-#[test]
-fn streaks_are_handed_to_the_fill_on_their_thread_and_uploaded_when_it_fills_none() {
-    let Some(mut r) = rig(640, 360) else { return };
-    let black = r.backdrop(|_, _| [0; 3]);
-    let made_in_frame = r.fx.clone();
-    let inline = streaks_over_black(&mut r, &made_in_frame, &black);
-    let fx = GlassFx::new(&mut r.renderer).expect("the glass shaders compile");
-    let (tx, woken) = std::sync::mpsc::channel();
-    fx.on_streaks(move || tx.send(()).unwrap());
-    let (filled, handed) = std::sync::mpsc::channel();
-    let filled = std::sync::Mutex::new(filled);
-    fx.fill_streaks(std::sync::Arc::new(move |bytes: &[u8], size| {
-        let on = std::thread::current().id();
-        filled
-            .lock()
-            .unwrap()
-            .send((bytes.len(), size, on))
-            .unwrap();
-        None
-    }));
-    streaks_over_black(&mut r, &fx, &black);
-    let ten = std::time::Duration::from_secs(10);
-    let (len, size, on) = handed.recv_timeout(ten).expect("the fill gets the picture");
-    assert_eq!(size, (320, 180), "half the output");
-    assert_eq!(len, 320 * 180 * 4, "ARGB8888 rows");
-    assert_ne!(on, std::thread::current().id(), "filled on another thread");
-    woken
-        .recv_timeout(ten)
-        .expect("woken once the streaks are made");
-    assert_eq!(
-        streaks_over_black(&mut r, &fx, &black),
-        inline,
-        "a picture the fill did not take is uploaded"
-    );
+fn every_output_pixel_shows_the_streak_along_its_own_diagonal() {
+    for (w, h) in [(1280, 720), (641, 361)] {
+        let Some(mut r) = rig(w, h) else { return };
+        let black = r.backdrop(|_, _| [0; 3]);
+        for (style, scale) in [
+            (Style::Glass, 1.0),
+            (Style::Glass, 1.5),
+            (Style::Onyx, 1.0),
+            (Style::Onyx, 2.0),
+        ] {
+            let s = Settings {
+                style,
+                ..Settings::default()
+            };
+            let shapes = [Shape::rect(rect(0, 0, w, h))];
+            let mut f = r.frame(&shapes, &[], &s);
+            (f.surface, f.scale) = (None, scale);
+            let glass = Glass::new().element(&r.fx, &f).unwrap();
+            r.frames = 0;
+            let shot = r.render(vec![glass], &black).0;
+            let want = streak::picture(style, (w, h), scale as f32);
+            for (i, (got, want)) in shot.px.iter().zip(want).enumerate() {
+                let off = got[0].abs_diff(want as u8);
+                let at = (i as i32 % w, i as i32 / w);
+                // Half the output's resolution rounds a band's corners off.
+                assert!(off <= 2, "{style:?} at scale {scale}, {at:?}: {got:?}");
+            }
+        }
+    }
 }
 
 /// The rig's output as seen, from `els` rendered into its turned target:
