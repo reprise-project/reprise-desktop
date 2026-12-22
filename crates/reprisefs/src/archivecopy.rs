@@ -37,7 +37,7 @@ pub fn set_origin(copy: &Path, archive: &Path, entry: &Path) -> io::Result<()> {
     origin(archive).map_or(Ok(()), |outer| set(ORIGIN, &outer))
 }
 
-fn set_xattr(dir: &CStr, name: &CStr, value: &[u8]) -> io::Result<()> {
+pub(crate) fn set_xattr(dir: &CStr, name: &CStr, value: &[u8]) -> io::Result<()> {
     // SAFETY: `dir` and `name` are NUL-terminated, and `value` is valid for its length.
     let set = unsafe {
         libc::setxattr(
@@ -55,7 +55,15 @@ fn set_xattr(dir: &CStr, name: &CStr, value: &[u8]) -> io::Result<()> {
     }
 }
 
-fn get_xattr(dir: &CStr, name: &CStr) -> Option<PathBuf> {
+pub(crate) fn remove_xattr(dir: &CStr, name: &CStr) -> io::Result<()> {
+    // SAFETY: `dir` and `name` are NUL-terminated.
+    match unsafe { libc::removexattr(dir.as_ptr(), name.as_ptr()) } {
+        0 => Ok(()),
+        _ => Err(io::Error::last_os_error()),
+    }
+}
+
+pub(crate) fn get_xattr(dir: &CStr, name: &CStr) -> Option<PathBuf> {
     let mut buf = vec![0u8; libc::PATH_MAX as usize];
     // SAFETY: `dir` and `name` are NUL-terminated, and `buf` is writable for its length.
     let got = unsafe {
@@ -238,6 +246,6 @@ fn holds(path: &Path, bytes: &[u8]) -> bool {
     }
 }
 
-fn cstring(path: &Path) -> io::Result<CString> {
+pub(crate) fn cstring(path: &Path) -> io::Result<CString> {
     CString::new(path.as_os_str().as_bytes()).map_err(io::Error::other)
 }

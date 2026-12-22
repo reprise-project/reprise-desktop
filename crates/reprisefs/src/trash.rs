@@ -497,10 +497,7 @@ impl Bins {
         path: &Path,
         id: (u64, u64),
     ) -> io::Result<Trashed> {
-        let no_bin = || io::Error::new(io::ErrorKind::CrossesDevices, tr!("trash-no-bin"));
-        let real = bindir::kernel_name(dir)
-            .ok_or_else(bindir::changed)?
-            .join(std::ffi::OsStr::from_bytes(name.to_bytes()));
+        let real = held_path((dir, name))?;
         let root = self.bin_at(&real, true).ok_or_else(no_bin)?;
         let size = crate::ops::at::stat_at(dir, name)?.st_size;
         if u64::try_from(size).unwrap_or(0) > self.cap(&root) {
@@ -514,10 +511,36 @@ impl Bins {
             false => real,
         };
         self.trash_beneath(&root, (dir, name), &path, id)
-            .map_err(|e| match e.raw_os_error() {
-                Some(libc::EXDEV) => no_bin(),
-                _ => e,
-            })
+            .map_err(off_drive)
+    }
+
+    /// [`Bins::trash_held`] of a file or a folder, recorded as deleted from `from`, where Restore
+    /// puts it. A drive's trash refuses it when `from` is not on that drive.
+    pub(crate) fn trash_as(
+        &self,
+        (dir, name): (std::os::fd::BorrowedFd, &std::ffi::CStr),
+        from: &Path,
+        id: (u64, u64),
+    ) -> io::Result<Trashed> {
+        let real_item = held_path((dir, name))?;
+        refuse_holding_mount(&real_item)?;
+        let root = self.bin_at(&real_item, true).ok_or_else(no_bin)?;
+        let cap = self.cap(&root);
+        if bincap::item_size(&real_item, cap)? > cap {
+            return Err(io::Error::new(
+                io::ErrorKind::FileTooLarge,
+                tr!("trash-too-big"),
+            ));
+        }
+        let from = match root == self.home {
+            true => {
+                create_dir(&root)?;
+                absolutize(from)?
+            }
+            false => real(from)?,
+        };
+        self.trash_beneath(&root, (dir, name), &from, id)
+            .map_err(off_drive)
     }
 
     fn trash_capped(
@@ -689,6 +712,24 @@ fn trash_on_drive(root: &Path, path: &Path, id: (u64, u64)) -> io::Result<Trashe
     let dir = bindir::open_beneath(top, dir)?;
     let name = c_name(name)?;
     take_into(root, (dir.as_fd(), &name), path, id)
+}
+
+fn no_bin() -> io::Error {
+    io::Error::new(io::ErrorKind::CrossesDevices, tr!("trash-no-bin"))
+}
+
+/// `e`, or [`no_bin`] when it says the trash is on another drive.
+fn off_drive(e: io::Error) -> io::Error {
+    match e.raw_os_error() {
+        Some(libc::EXDEV) => no_bin(),
+        _ => e,
+    }
+}
+
+/// Where `name` in the open folder `dir` is now.
+fn held_path((dir, name): (std::os::fd::BorrowedFd, &std::ffi::CStr)) -> io::Result<PathBuf> {
+    let dir = bindir::kernel_name(dir).ok_or_else(bindir::changed)?;
+    Ok(dir.join(std::ffi::OsStr::from_bytes(name.to_bytes())))
 }
 
 /// Move `name` in the open folder `dir`, known as `path`, into the trash at `root` while it is the

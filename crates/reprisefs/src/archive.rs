@@ -16,6 +16,8 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use zeroize::Zeroizing;
 
+mod wrote;
+
 /// Folders under the scratch folder older than this are removed when another file is opened.
 const SCRATCH_KEEP_SECS: u64 = 24 * 60 * 60;
 
@@ -1690,7 +1692,7 @@ pub fn children(entries: &[Entry], inner: &Path) -> Vec<Child> {
 }
 
 /// A fresh folder only this user can enter, under `$XDG_CACHE_HOME/reprise/archives`, to copy a
-/// file to. Folders an earlier open left there over a day ago are removed first.
+/// file to. Copies an earlier open left there over a day ago are removed first.
 pub fn scratch() -> std::io::Result<PathBuf> {
     let base = scratch_base().ok_or_else(|| std::io::Error::other(tr!("archive-no-cache")))?;
     scratch_in(&base, SCRATCH_KEEP_SECS)
@@ -1720,7 +1722,14 @@ pub fn is_copy(path: &Path) -> bool {
 
 fn scratch_in(base: &Path, keep_secs: u64) -> std::io::Result<PathBuf> {
     sweep_scratch(base, keep_secs)?;
-    make_temp(base, "XXXXXX")
+    make_scratch(base, "XXXXXX")
+}
+
+/// A fresh scratch folder in `base`, marked unfinished ([`wrote::begin`]).
+fn make_scratch(base: &Path, template: &str) -> std::io::Result<PathBuf> {
+    let dir = make_temp(base, template)?;
+    wrote::begin(&dir);
+    Ok(dir)
 }
 
 /// A fresh folder named after `template` (ending in `XXXXXX`) in the private folder `base`.
@@ -1745,16 +1754,20 @@ fn make_base(base: &Path) -> std::io::Result<()> {
         .create(base)
 }
 
-/// Makes the private scratch folder `base`, removing the folders in it older than `keep_secs`
-/// and the ones a [`Scratch`] let go of, or whose holders all died, unless something holds them.
+/// Makes the private scratch folder `base` and sweeps the folders in it nothing holds: the ones
+/// older than `keep_secs`, and the ones a [`Scratch`] let go of or whose holders all died. An
+/// unfinished one goes whole; another loses what [`wrote::settle`] takes.
 fn sweep_scratch(base: &Path, keep_secs: u64) -> std::io::Result<()> {
+    sweep_at(base, keep_secs, std::time::SystemTime::now())
+}
+
+fn sweep_at(base: &Path, keep_secs: u64, now: std::time::SystemTime) -> std::io::Result<()> {
     make_base(base)?;
-    let now = std::time::SystemTime::now();
     for e in std::fs::read_dir(base)?.flatten() {
         if !e.file_type().is_ok_and(|t| t.is_dir()) {
             continue;
         }
-        let name = e.file_name();
+        let (name, path) = (e.file_name(), e.path());
         let gone = name.as_bytes().ends_with(GONE_SUFFIX.as_bytes());
         let meta = e.metadata().ok();
         let age = (meta.as_ref().and_then(|m| m.modified().ok()))
@@ -1764,16 +1777,23 @@ fn sweep_scratch(base: &Path, keep_secs: u64) -> std::io::Result<()> {
         // unless it was handed over ([`Scratch::hand_over`]).
         let held = name.as_bytes().starts_with(HELD_PREFIX.as_bytes())
             && !meta.as_ref().is_some_and(handed_over);
-        let sweep = gone || (held && age > ORPHAN_SECS) || age > keep_secs;
+        // A folder of that name with neither mark is one the person put back: its day counts.
+        let ours = || wrote::unfinished(&path) || wrote::recorded(&path);
+        let sweep = age > keep_secs || ((gone || (held && age > ORPHAN_SECS)) && ours());
         if !sweep {
             continue;
         }
         // The lock stays until the folder is gone, so no hold is taken on it meanwhile.
-        if let Some(d) = open_dir(&e.path()).and_then(|d| Locked::try_new(d, libc::LOCK_EX).ok()) {
-            let _ = std::fs::remove_dir_all(e.path());
+        if let Some(d) = open_dir(&path).and_then(|d| Locked::try_new(d, libc::LOCK_EX).ok()) {
+            if wrote::unfinished(&path) {
+                let _ = std::fs::remove_dir_all(&path);
+            } else {
+                wrote::settle(&path, now - std::time::Duration::from_secs(keep_secs));
+            }
             drop(d);
         }
     }
+    wrote::drop_stray(base);
     Ok(())
 }
 
@@ -1784,25 +1804,29 @@ const HELD_PREFIX: &str = "copy-";
 /// moment is not locked yet.
 const ORPHAN_SECS: u64 = 60;
 
-/// Whether a scratch folder's metadata `m` marks it handed over ([`Scratch::hand_over`]): its
-/// sticky bit.
+/// The mode of a scratch folder handed over ([`Scratch::hand_over`]): its sticky bit says so.
+const HANDED_OVER: u32 = 0o1700;
+
+/// Whether a scratch folder's metadata `m` marks it handed over.
 fn handed_over(m: &std::fs::Metadata) -> bool {
     use std::os::unix::fs::PermissionsExt;
     m.permissions().mode() & 0o1000 != 0
 }
 
-/// What a [`Scratch`]'s folder is renamed to end with while it is removed.
+/// What an unfinished [`Scratch`]'s folder is renamed to end with while it is removed.
 const GONE_SUFFIX: &str = ".gone";
 
 /// A private folder under the scratch folder that copies out of an archive go into, held by each
 /// consumer of the copies: the job writing them, the clipboard or drag offering them, each put
-/// reading them, in this process or another ([`Scratch::hold`]). The folder is removed when the
-/// last holder anywhere lets go; the sweep only catches folders whose holders all died.
+/// reading them, in this process or another ([`Scratch::hold`]). When the last holder anywhere
+/// lets go, the copies nobody changed are erased; a file a program saved there keeps the folder,
+/// handed over. The sweep only catches folders whose holders all died.
 #[derive(Clone)]
 pub struct Scratch(Arc<Held>);
 
 /// One process's hold: a shared `flock` on its open folder. The last holder to let go takes the
-/// exclusive lock, renames the folder to end in [`GONE_SUFFIX`] and removes it on a thread.
+/// exclusive lock and empties the folder on a thread ([`wrote::settle`]), or removes it whole when
+/// it is unfinished, renamed to end in [`GONE_SUFFIX`] first.
 struct Held {
     path: PathBuf,
     dir: Option<Locked>,
@@ -1821,7 +1845,7 @@ impl Scratch {
     /// [`Scratch::new`] without its sweep, so a test's own sweep is the only one in `base`.
     fn new_in(base: &Path) -> std::io::Result<Scratch> {
         make_base(base)?;
-        let path = make_temp(base, &format!("{HELD_PREFIX}XXXXXX"))?;
+        let path = make_scratch(base, &format!("{HELD_PREFIX}XXXXXX"))?;
         let dir = open_dir(&path).ok_or_else(std::io::Error::last_os_error)?;
         let dir = Locked::try_new(dir, libc::LOCK_SH)?;
         Ok(Scratch(Arc::new(Held {
@@ -1858,7 +1882,7 @@ impl Scratch {
     /// sweep [`SCRATCH_KEEP_SECS`] after the hand-over.
     pub fn hand_over(self) {
         use std::os::unix::fs::PermissionsExt;
-        let mode = std::fs::Permissions::from_mode(0o1700);
+        let mode = std::fs::Permissions::from_mode(HANDED_OVER);
         // The sweep ages a folder by its mtime, which the chmod leaves alone.
         let touched =
             (self.0.dir.as_ref()).map_or(Ok(()), |d| d.set_modified(std::time::SystemTime::now()));
@@ -1878,6 +1902,15 @@ impl Drop for Held {
             return;
         };
         if !dir.try_exclusive() || dir.metadata().is_ok_and(|m| handed_over(&m)) {
+            return;
+        }
+        if !wrote::unfinished(&self.path) {
+            let path = std::mem::take(&mut self.path);
+            std::thread::spawn(move || {
+                let keep = std::time::Duration::from_secs(SCRATCH_KEEP_SECS);
+                wrote::settle(&path, std::time::SystemTime::now() - keep);
+                drop(dir);
+            });
             return;
         }
         let mut gone = self.path.clone().into_os_string();
@@ -1938,6 +1971,13 @@ pub fn copy_job(
         let from = (archive.as_path(), key.as_ref());
         let copied = copy_tree_within(from, &entries, &picked, to, drag_most, m);
         drop(key);
+        // A folder that could not be told finished would be erased whole, edits and all.
+        let copied = match copied {
+            Ok(copies) if !m.cancelled() => (wrote::finish(into))
+                .map(|()| copies)
+                .map_err(|e| e.to_string()),
+            other => other,
+        };
         // Let go before the end is told, so the host's holds decide when the folder goes.
         drop(scratch);
         match copied {
@@ -1965,13 +2005,16 @@ pub fn copy_job(
 /// Copies the file `entry` of `archive` into the empty folder `into` under its own name and
 /// date, read-only: what the program opening it sees. Refused when it would fill more than
 /// [`extract::FREE_SHARE_PERCENT`] of the free space, or when bsdtar writes other than the
-/// size the listing gave. `key` opens an encrypted zip.
+/// size the listing gave. `into` is a [`scratch`] or [`Scratch`] folder, finished with it.
+/// `key` opens an encrypted zip.
 pub fn copy_out(
     archive: (&Path, Option<&Key>),
     entry: &Entry,
     into: &Path,
 ) -> Result<PathBuf, String> {
-    copy_out_within(archive, entry, into, extract::Limits::of(into).bytes)
+    let copy = copy_out_within(archive, entry, into, extract::Limits::of(into).bytes)?;
+    wrote::finish(into).map_err(|e| e.to_string())?;
+    Ok(copy)
 }
 
 /// The first `cap` bytes of the file `entry` of `archive`, for a preview: bsdtar is stopped once
@@ -4615,6 +4658,7 @@ pub(crate) mod tests {
         let owner = Scratch::new_in(&base).unwrap();
         let dir = owner.path().to_path_buf();
         std::fs::write(dir.join("a.txt"), "a").unwrap();
+        wrote::finish(&dir).unwrap();
         let reader = Scratch::hold_in(&base, &dir.join("a.txt")).expect("held");
         let day_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(7200);
         std::fs::File::open(&dir)
@@ -4645,6 +4689,39 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn every_way_out_of_an_archive_records_its_copies_for_the_sweep() {
+        let t = tempfile::tempdir().unwrap();
+        let _bin = crate::trash::TempBin::at(t.path());
+        let base = t.path().join("archives");
+        let archive = pack(t.path());
+        let entries = Arc::new(listed(&archive));
+        let top = (entries.iter())
+            .find(|e| e.path == Path::new("top.txt"))
+            .unwrap();
+        let opened = scratch_in(&base, 3600).unwrap();
+        copy_out((&archive, None), top, &opened).unwrap();
+        let dragged = Scratch::new_in(&base).unwrap();
+        let dir = dragged.path().to_path_buf();
+        let picked = ["top.txt", "docs"].map(PathBuf::from).to_vec();
+        let (wake, woke) = waker();
+        let to = (dragged.clone(), None);
+        job_events(
+            copy_job((archive, None), entries, picked, to, None, wake),
+            woke,
+        );
+        dragged.hand_over();
+        assert!(dir.join("docs/a.txt").exists());
+        let old = std::time::SystemTime::now() - std::time::Duration::from_secs(7200);
+        for d in [&opened, &dir] {
+            std::fs::File::open(d).unwrap().set_modified(old).unwrap();
+        }
+        sweep_scratch(&base, 3600).unwrap();
+        let left: Vec<_> = std::fs::read_dir(&base).unwrap().flatten().collect();
+        assert!(left.is_empty(), "folders and records go: {left:?}");
+        assert!(!t.path().join("Trash/files").exists(), "nothing is binned");
+    }
+
+    #[test]
     fn only_a_held_scratch_folder_is_held_and_a_sweep_leaves_held_folders() {
         let t = tempfile::tempdir().unwrap();
         let base = t.path().join("archives");
@@ -4656,9 +4733,9 @@ pub(crate) mod tests {
         assert!(Scratch::hold_in(&base, t.path()).is_none());
         let held = Scratch::new_in(&base).unwrap();
         let dir = held.path().to_path_buf();
-        let crashed = make_temp(&base, "copy-XXXXXX").unwrap();
-        let fresh = make_temp(&base, "copy-XXXXXX").unwrap();
-        let removing = make_temp(&base, "copy-XXXXXX").unwrap();
+        let crashed = make_scratch(&base, "copy-XXXXXX").unwrap();
+        let fresh = make_scratch(&base, "copy-XXXXXX").unwrap();
+        let removing = make_scratch(&base, "copy-XXXXXX").unwrap();
         let left = PathBuf::from(format!("{}.gone", removing.display()));
         std::fs::rename(&removing, &left).unwrap();
         let old = std::time::SystemTime::now() - std::time::Duration::from_secs(120);
