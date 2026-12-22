@@ -457,9 +457,10 @@ pub fn picture_file_sources(path: &Path) -> Picture {
 
 /// The Exif orientation a PNG's or JPEG's `bytes` state, upright for anything else.
 fn exif_orientation(bytes: &[u8]) -> image::metadata::Orientation {
-    use image::ImageDecoder as _;
+    use image::{ImageDecoder as _, ImageFormat};
     (image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format())
         .ok()
+        .filter(|r| matches!(r.format(), Some(ImageFormat::Png | ImageFormat::Jpeg)))
         .and_then(|r| r.into_decoder().ok())
         .and_then(|mut d| d.orientation().ok())
         .unwrap_or(image::metadata::Orientation::NoTransforms)

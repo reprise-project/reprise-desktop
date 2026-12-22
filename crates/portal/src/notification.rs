@@ -475,6 +475,7 @@ type ImageData = (i32, i32, i32, bool, i32, i32, Vec<u8>);
 /// `(iiibiiay)` of straight RGBA; None when it does not decode or is
 /// larger than `MAX_ICON_SIDE` on a side.
 fn image_data(bytes: &[u8]) -> Option<ImageData> {
+    let bytes = reprisefs::ico::picture(bytes);
     let mut reader = image::ImageReader::new(std::io::Cursor::new(bytes))
         .with_guessed_format()
         .ok()?;
@@ -978,6 +979,20 @@ mod tests {
         assert_eq!((w, h, stride, alpha, bits, ch), (2, 3, 8, true, 8, 4));
         assert_eq!(&data[..4], &[1, 2, 3, 4]);
         assert!(image_data(b"not a picture").is_none());
+    }
+
+    /// Only the PNG decoder reads RGB there, and only it keeps to a memory limit.
+    #[test]
+    fn an_icos_picture_is_read_by_the_png_decoder() {
+        let mut png = Vec::new();
+        image::RgbImage::from_pixel(2, 2, image::Rgb([1, 2, 3]))
+            .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+            .unwrap();
+        let head = [0, 0, 1, 0, 1, 0, 2, 2, 0, 0, 1, 0, 32, 0];
+        let len = (png.len() as u32).to_le_bytes();
+        let ico = [&head[..], &len, &22u32.to_le_bytes(), &png].concat();
+        let (w, h, .., data) = image_data(&ico).unwrap();
+        assert_eq!((w, h, &data[..4]), (2, 2, &[1, 2, 3, 255][..]));
     }
 
     type Got = (u32, String, Vec<String>, Vec<String>);

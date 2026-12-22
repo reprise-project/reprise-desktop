@@ -46,6 +46,7 @@ pub mod gvfsmeta;
 pub mod hidden;
 pub mod history;
 pub mod icc;
+pub mod ico;
 pub mod icons;
 pub mod imagesize;
 pub mod itemmenu;
