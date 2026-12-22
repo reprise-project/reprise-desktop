@@ -152,10 +152,10 @@ pub struct Fields {
 pub const CLIENT: (i32, i32) = (555, 451);
 
 const MARGIN: i32 = 6;
-fn lookin_label(mode: DlgMode) -> String {
-    match mode {
-        DlgMode::Save => tr!("filedlg-save-in"),
-        DlgMode::Open | DlgMode::Folder => tr!("filedlg-look-in"),
+fn lookin_label(saves: bool) -> String {
+    match saves {
+        true => tr!("filedlg-save-in"),
+        false => tr!("filedlg-look-in"),
     }
 }
 
@@ -493,6 +493,8 @@ struct Layout {
 #[derive(Clone, Debug, PartialEq)]
 pub struct FileDlg {
     fields: Fields,
+    /// The folder picked is one to save in ([`FileDlg::set_saves`]).
+    saves: bool,
     places: PlacesBar,
     /// Each tile's folder, in the order `new` took the tiles: the tile the folder shown is lights.
     place_folders: Vec<Option<FolderId>>,
@@ -687,6 +689,7 @@ impl FileDlg {
         let fit = ((FILETYPE_Y - 2) / combo::SHELL_ROW_H).max(1) as usize;
         filetype.rows = filetype.rows.min(fit);
         let mut dlg = FileDlg {
+            saves: false,
             toolbar: ToolBar {
                 items: vec![
                     // Back is a plain 23 px button here: no drop arrow
@@ -1638,6 +1641,15 @@ impl FileDlg {
 
     fn crumb_icon(&self) -> Option<&Canvas> {
         self.lookin.items.get(self.lookin.selected)?.icon.as_ref()
+    }
+
+    /// The folder picked is one to save files in: its list reads Save in.
+    pub fn set_saves(&mut self) {
+        self.saves = true;
+    }
+
+    fn saves(&self) -> bool {
+        self.saves || self.fields.mode == DlgMode::Save
     }
 
     /// Starts File name on a file name the host suggests, which stays one name in the folder shown

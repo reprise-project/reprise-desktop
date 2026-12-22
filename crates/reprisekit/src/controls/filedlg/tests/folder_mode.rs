@@ -44,6 +44,13 @@ fn only_a_save_labels_its_folder_list_save_in() {
     assert_eq!(lookin(DlgMode::Save), "Save &in:");
     assert_eq!(lookin(DlgMode::Open), "Look &in:");
     assert_eq!(lookin(DlgMode::Folder), "Look &in:");
+    let mut d = multi(DlgMode::Folder, false);
+    d.set_saves();
+    assert_eq!(
+        d.labels().lookin,
+        "Save &in:",
+        "a folder to save several files in"
+    );
 }
 
 #[test]

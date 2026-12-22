@@ -442,6 +442,9 @@ pub fn run_dialog() {
             forms.text,
         ),
     };
+    if kind == Kind::SaveFiles {
+        dlg.set_saves();
+    }
     dlg.set_file_name(&input.name);
     if let Some(raw) = &input.name_raw {
         host.alias(input.name.clone(), OsStr::from_bytes(raw).to_os_string());
