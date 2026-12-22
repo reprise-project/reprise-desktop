@@ -1005,6 +1005,36 @@ pub(crate) mod tests {
         assert_eq!(ex.place, Place::Computer);
     }
 
+    /// The one row of server `smb://nas/`'s list: its share "public", not connected.
+    fn listing_a_share(ctx: &mut Ctx) -> Explorer {
+        let mut ex = test_explorer(Place::Network("smb://nas/".into()), ctx);
+        ex.items = vec![place::network_item(&netshare::browse::Entry {
+            name: "public".into(),
+            kind: netshare::browse::Kind::Share,
+            uri: "smb://nas/public".into(),
+        })];
+        ex.sv.selection.set_only(Some(0));
+        ex
+    }
+
+    #[test]
+    fn a_share_in_a_servers_list_is_pinned_by_its_address() {
+        let mut ctx = test_ctx();
+        let dir = tempfile::tempdir().expect("tempdir");
+        let file = dir.path().join("bookmarks");
+        let mut ex = listing_a_share(&mut ctx);
+        let pins = reprisefs::pins::Pins::start_at(file.clone(), || {});
+        pins.wait_first(std::time::Duration::from_secs(5));
+        ex.pins = Some(pins);
+        ex.run(crate::commands::Command::Pin(true), &mut ctx);
+        crate::tests::wake_until(&mut ex, &mut ctx, |ex| !ex.pinned().is_empty());
+        let written = std::fs::read_to_string(&file).expect("the bookmarks");
+        assert_eq!(written, "smb://nas/public\n");
+        let mut waits = IconWaits::default();
+        let menu = ex.item_menu_state(0, &mut waits, &mut ctx);
+        assert_eq!(menu.pinned, Some(true));
+    }
+
     /// A pinned server connects before it lists its shares, from the pane and in a new tab; once
     /// its shares are shown, going there again reads them.
     #[test]

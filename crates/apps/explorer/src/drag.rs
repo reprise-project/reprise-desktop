@@ -730,12 +730,8 @@ impl Explorer {
             Vec::new()
         };
         let send_to = self.build_send_to(waits, ctx);
-        let pinned = match (&self.menu_paste, self.sv.selection.len()) {
-            (Some(PasteTo::Folder(dir)), 1) => {
-                Some(reprisefs::pins::is_pinned(&self.pinned(), dir))
-            }
-            _ => None,
-        };
+        let pinned =
+            (self.selected_target()).map(|t| reprisefs::pins::is_pinned(&self.pinned(), t));
         crate::menus::MenuState {
             extract: self.extract_label(),
             compress: self.compress_label(),

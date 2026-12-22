@@ -870,6 +870,12 @@ enum ColumnKey {
     Song(SongKey),
 }
 
+/// Whether row `it` stands for a file or folder on disk: not for a server or share in Network,
+/// whose path is its address, nor for a drive or phone before it is mounted.
+pub fn on_disk(it: &Item) -> bool {
+    it.path.is_absolute() && !(it.drive.is_some() && it.path.starts_with("/dev"))
+}
+
 /// The folder an In Folder or Original Location column names: where an item in
 /// the Recycle Bin was deleted from, else where it is.
 pub fn folder_of(it: &Item) -> Option<&Path> {
@@ -1389,7 +1395,7 @@ fn remote_item(name: &str, path: PathBuf, kind: DriveKind) -> Item {
     }
 }
 
-fn network_item(e: &browse::Entry) -> Item {
+pub(crate) fn network_item(e: &browse::Entry) -> Item {
     let kind = match e.kind {
         browse::Kind::Server => DriveKind::Server,
         browse::Kind::Share => DriveKind::Network,
