@@ -284,15 +284,16 @@ impl Sheet {
         self.change() != Change::default()
     }
 
-    /// Apply carries the administrator shield unless the user is an `admin`: timedated asks
-    /// polkit.
+    /// Apply and OK carry the administrator shield unless the user is an `admin`: timedated
+    /// asks polkit.
     pub fn shield_apply(&mut self, admin: bool) {
         self.standard = !admin;
         self.sync_apply();
     }
 
     /// Apply lit while there is a change, and shielded for a Standard account unless all it
-    /// changes is the automatic zone, the user's own setting.
+    /// changes is the automatic zone, the user's own setting. OK, which only closes the sheet
+    /// with no change, wears the shield while Apply is lit with it.
     fn sync_apply(&mut self) {
         let change = self.change();
         let only_own = change.auto_zone.is_some()
@@ -301,10 +302,12 @@ impl Sheet {
                     auto_zone: change.auto_zone,
                     ..Change::default()
                 };
-        self.sheet.set_apply_enabled(change != Change::default());
+        let dirty = change != Change::default();
+        self.sheet.set_apply_enabled(dirty);
         let shield = self.standard && !only_own;
         for page in &mut self.sheet.pages {
             page.set_shield(propsheet::APPLY, shield);
+            page.set_shield(propsheet::OK, shield && dirty);
         }
     }
 
@@ -341,23 +344,24 @@ impl Sheet {
         self.sync_apply();
     }
 
-    /// The change failed: what the host read back is the baseline and
-    /// the user's values stay pending with Apply live.
+    /// The change failed or its password prompt was dismissed: `system`, what the host read
+    /// back, is the baseline. The user's picks stay pending with Apply live, and every control
+    /// they left alone shows `system`, so the next Apply does not undo a change made elsewhere.
     pub fn unapplied(&mut self, system: &System) {
-        self.applied = system.clone();
-        self.sync_apply();
-    }
-
-    /// The change was not authorized: the controls go back to `system`, what the host read
-    /// back, the date and time follow the clock again and Apply greys.
-    pub fn refused(&mut self, system: &System, now: Local) {
-        self.sheet.pages[TAB_DATE].set_check("ntp", system.ntp);
-        self.sheet.pages[TAB_ZONE].set_check("auto", system.auto_zone);
-        if let Some(i) = self.zones.iter().position(|z| *z == system.zone) {
-            self.sheet.pages[TAB_ZONE].set_combo("zone", i);
+        if self.pending_ntp() == self.applied.ntp {
+            self.sheet.pages[TAB_DATE].set_check("ntp", system.ntp);
+            // Network time sets the clock now, so a picked time has nothing to apply to.
+            self.edited &= !system.ntp;
         }
-        self.write_zone();
-        self.applied(system, now);
+        let auto_untouched = self.pending_auto() == self.applied.auto_zone;
+        self.zone_moved(&system.zone);
+        if auto_untouched {
+            self.sheet.pages[TAB_ZONE].set_check("auto", system.auto_zone);
+        }
+        self.applied = system.clone();
+        self.write_ntp();
+        self.write_auto();
+        self.sync_apply();
     }
 
     /// timedated's zone became `zone` while the sheet is open, as when the compositor follows
@@ -1244,18 +1248,24 @@ mod tests {
     }
 
     #[test]
-    fn apply_is_shielded_for_a_standard_account_unless_only_the_automatic_zone_changes() {
-        let shielded = |s: &Sheet| {
+    fn apply_and_ok_are_shielded_for_a_standard_account_unless_only_the_automatic_zone_changes() {
+        let on = |s: &Sheet, id| {
             (s.sheet.pages.iter())
-                .map(|p| p.item(propsheet::APPLY).expect("Apply").shield)
+                .map(|p| p.item(id).expect("the button").shield)
                 .collect::<Vec<_>>()
         };
+        let shielded = |s: &Sheet| on(s, propsheet::APPLY);
+        let ok_shielded = |s: &Sheet| on(s, propsheet::OK);
         let mut s = sheet();
         assert!(shielded(&s).iter().all(|on| !on), "no shield until asked");
         s.shield_apply(false);
         assert!(
             shielded(&s).iter().all(|on| *on),
             "a Standard account's greyed Apply"
+        );
+        assert!(
+            ok_shielded(&s).iter().all(|on| !on),
+            "OK with nothing to apply only closes"
         );
         s.sheet.pages[TAB_ZONE].set_check("auto", true);
         s.event(propsheet::Event::Page(
@@ -1267,74 +1277,20 @@ mod tests {
             shielded(&s).iter().all(|on| !on),
             "the automatic zone alone"
         );
+        assert!(ok_shielded(&s).iter().all(|on| !on));
         s.sheet.pages[TAB_DATE].set_check("ntp", true);
         s.event(propsheet::Event::Page(
             TAB_DATE,
             form::Event::Changed("ntp"),
         ));
         assert!(shielded(&s).iter().all(|on| *on), "with network time");
+        assert!(ok_shielded(&s).iter().all(|on| *on), "OK applies it too");
         s.shield_apply(true);
         assert!(
             shielded(&s).iter().all(|on| !on),
             "an administrator's Apply"
         );
-    }
-
-    #[test]
-    fn a_refused_apply_puts_back_what_timedated_reports() {
-        let synced = System {
-            ntp: true,
-            ..system()
-        };
-        let mut s = Sheet::new(
-            &synced,
-            &zones(),
-            now(),
-            0,
-            DateNames::english(),
-            true,
-            REGIONAL,
-        );
-        s.sheet.pages[TAB_ZONE].set_combo("zone", 2);
-        s.event(propsheet::Event::Page(
-            TAB_ZONE,
-            form::Event::Changed("zone"),
-        ));
-        s.sheet.pages[TAB_DATE].set_check("ntp", false);
-        s.event(propsheet::Event::Page(
-            TAB_DATE,
-            form::Event::Changed("ntp"),
-        ));
-        let page = &mut s.sheet.pages[TAB_DATE];
-        page.focus_id("time");
-        let ev = page.key(form::Key::Up);
-        s.event(propsheet::Event::Page(TAB_DATE, ev));
-        assert!(matches!(
-            s.event(propsheet::Event::Apply),
-            Outcome::Apply(Change {
-                ntp: Some(false),
-                zone: Some(_),
-                time: Some(_),
-                auto_zone: None,
-            })
-        ));
-
-        let later = Local { s: 30, ..now() };
-        s.refused(&synced, later);
-        let page = &s.sheet.pages[TAB_DATE];
-        assert_eq!(page.checked("ntp"), Some(true), "network time is still on");
-        assert!(matches!(&page.item("time").unwrap().control, Control::Time(t) if !t.enabled));
-        assert_eq!(s.shown(), later, "the time follows the clock again");
-        assert_eq!(s.pending_zone(), "Europe/Budapest");
-        assert!(matches!(
-            &s.sheet.pages[TAB_ZONE].item("city").unwrap().control,
-            Control::Label { text, .. } if text == "Budapest"
-        ));
-        assert!(!s.dirty());
-        assert!(matches!(
-            &page.item(propsheet::APPLY).unwrap().control,
-            Control::Button { enabled: false, .. }
-        ));
+        assert!(ok_shielded(&s).iter().all(|on| !on));
     }
 
     /// The zone page at 150% text, laid out for a client `h` tall at 100% as the host fits it.
