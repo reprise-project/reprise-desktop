@@ -250,6 +250,8 @@ capturepage-screen-rate-60-at-most = Screen rate (60 at most)
 
 ## pages.rs
 pages-startup-item = Startup Item
+# A startup item whose program is not there.
+pages-startup-gone = { $name } (not found)
 # What a screen reader calls the Startup page's list.
 pages-startup-list = Startup items
 pages-command = Command

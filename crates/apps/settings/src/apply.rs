@@ -4,6 +4,7 @@
 use crate::applyjob::{Autostart, Pressed, Sent, Writes};
 use crate::backgroundpage::{self, OwnKey};
 use crate::backuphost::Then;
+use crate::homeread::{self, GONE_WAIT};
 use crate::registry::{self, Page};
 use crate::{
     SettingsApp, autostart, config_text, defaultspage, displaypage, menupage, model, pages,
@@ -92,12 +93,12 @@ impl SettingsApp {
         let home = self.autostart_home.clone();
         let config_dirs = self.autostart_config_dirs.clone();
         let scan = move || startup_entries(&config_dirs, &home, &units);
-        if let Some(entries) = self.ask_home("autostart", |l| &l.entries, scan) {
+        if let Some(entries) = self.ask_home("autostart", |l| &l.startup, scan) {
             self.scanned(entries);
         }
     }
 
-    /// Lists `entries`, as [`SettingsApp::rescan`] read them.
+    /// Lists `entries`, as [`SettingsApp::rescan`] read them, with the marks known so far.
     pub(crate) fn scanned(&mut self, entries: Vec<reprisefs::autostart::Entry>) {
         let pending = self.pending_checks();
         self.entries = entries;
@@ -108,6 +109,31 @@ impl SettingsApp {
             .iter()
             .map(|e| e.runs_on(&self.desktops))
             .collect();
+        self.show_startup(&pending);
+        self.find_gone();
+    }
+
+    /// Looks for the entries' programs on a worker of its own, as one on a mount that stopped
+    /// answering holds the look for good; [`SettingsApp::gone_found`] takes the answer on a wake.
+    fn find_gone(&mut self) {
+        let entries = self.entries.clone();
+        let look = move || -> HashSet<String> {
+            (entries.into_iter())
+                .filter(|e| e.gone())
+                .map(|e| e.id)
+                .collect()
+        };
+        let slot = self.late.startup_gone.clone();
+        let found = homeread::ask(self.programs(), "startup-gone", GONE_WAIT, &slot, look);
+        if let Some(gone) = found {
+            self.gone_found(gone);
+        }
+    }
+
+    /// Marks the entries whose id is in `gone` as not found.
+    pub(crate) fn gone_found(&mut self, gone: HashSet<String>) {
+        let pending = self.pending_checks();
+        self.startup_gone = gone;
         self.show_startup(&pending);
     }
 
@@ -144,7 +170,7 @@ impl SettingsApp {
                 checks[i] = *want;
             }
         }
-        pages::fill_list(&mut self.list, &self.entries, &checks);
+        pages::fill_list(&mut self.list, &self.entries, &self.startup_gone, &checks);
         self.sync_startup_buttons();
     }
 
@@ -587,7 +613,7 @@ impl SettingsApp {
         self.menu_icons_due = true;
         self.fill_shortcuts();
         let checks = self.applied_checks.clone();
-        pages::fill_list(&mut self.list, &self.entries, &checks);
+        pages::fill_list(&mut self.list, &self.entries, &self.startup_gone, &checks);
         self.display.model.reset();
         displaypage::refresh(&mut self.sheet, &self.display.model, &self.want);
         if let Some(d) = &mut self.defaults {

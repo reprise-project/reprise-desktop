@@ -11,6 +11,7 @@ use reprisekit::raster::{Canvas, Rect};
 use reprisekit::text::TextRenderer;
 use reprisekit::theme::Theme;
 use reprisekit::tr;
+use std::collections::HashSet;
 
 fn columns(cols: &[(Label, i32)]) -> Vec<Column> {
     cols.iter()
@@ -43,13 +44,23 @@ pub fn fit_list_columns(
     lv.fill_beside_bar(1, rect, cm);
 }
 
-pub fn fill_list(lv: &mut ListView<IconRows>, entries: &[Entry], checks: &[bool]) {
+/// Refill the Startup list `lv` with `entries`; one with its id in `gone` says that its program is
+/// not found.
+pub fn fill_list(
+    lv: &mut ListView<IconRows>,
+    entries: &[Entry],
+    gone: &HashSet<String>,
+    checks: &[bool],
+) {
     lv.rows = entries
         .iter()
         .map(|e| Row {
             icon: None,
             cells: vec![
-                e.name.clone(),
+                match gone.contains(&e.id) {
+                    true => tr!("pages-startup-gone", name = e.name.as_str()),
+                    false => e.name.clone(),
+                },
                 e.exec.clone(),
                 crate::autostart::location(e),
             ],

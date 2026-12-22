@@ -468,6 +468,8 @@ struct SettingsApp {
     click_test: pages::ClickTest,
 
     entries: Vec<reprisefs::autostart::Entry>,
+    /// The ids of the `entries` whose program is gone, which the list marks.
+    startup_gone: std::collections::HashSet<String>,
     applied_checks: Vec<bool>,
     /// The programs the session's units start, whose entries the Startup list leaves out; read
     /// once off the loop at start (`units_reading`).
@@ -500,7 +502,9 @@ struct SettingsApp {
     defaults: Option<defaultspage::Defaults>,
     /// Reads and writes files under home, in order, off the loop ([`homeread`]).
     home: Option<reprisexdg::worker::Worker>,
-    /// The loop's waker for [`SettingsApp::home`]'s jobs, once the loop runs.
+    /// Looks for the Startup entries' programs ([`SettingsApp::programs`]).
+    programs: Option<reprisexdg::worker::Worker>,
+    /// The loop's waker for the workers' jobs, once the loop runs.
     home_wake: Arc<std::sync::OnceLock<Waker>>,
     /// config.toml did not answer at the start and has not been read since: the sheet shows the
     /// defaults.
@@ -966,9 +970,13 @@ impl SettingsApp {
         let late = homeread::LateReads::default();
         let config = {
             let path = path.clone();
-            homeread::ask(&home, "config", &late.config, move || {
-                (0, config_text(&path))
-            })
+            homeread::ask(
+                &home,
+                "config",
+                homeread::HOME_WAIT,
+                &late.config,
+                move || (0, config_text(&path)),
+            )
         };
         let config_unread = config.is_none();
         let (text, open_error) = match config {
@@ -981,11 +989,17 @@ impl SettingsApp {
                 (String::new(), None)
             }
         };
-        let themes = homeread::ask(&home, "themes", &late.themes, homeread::Themes::read)
-            .unwrap_or_else(|| {
-                log::warn!("the theme folders do not answer; their themes show once they do");
-                homeread::Themes::default()
-            });
+        let themes = homeread::ask(
+            &home,
+            "themes",
+            homeread::HOME_WAIT,
+            &late.themes,
+            homeread::Themes::read,
+        )
+        .unwrap_or_else(|| {
+            log::warn!("the theme folders do not answer; their themes show once they do");
+            homeread::Themes::default()
+        });
         let loaded = model::load(&text);
         let in_file = model::keys_in(&text);
         let (xkb, models) = reprisefs::xkb::load_with_models("");
@@ -1028,6 +1042,7 @@ impl SettingsApp {
             search_hits: Vec::new(),
             click_test: pages::ClickTest::default(),
             entries: Vec::new(),
+            startup_gone: Default::default(),
             applied_checks: Vec::new(),
             session_units: Default::default(),
             units_reading: None,
@@ -1050,6 +1065,7 @@ impl SettingsApp {
             links: linkhost::Links::default(),
             defaults: None,
             home: Some(home),
+            programs: None,
             home_wake,
             late,
             config_unread,

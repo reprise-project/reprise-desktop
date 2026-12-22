@@ -1201,7 +1201,7 @@ fn render_the_pages() {
         stand_in: false,
     })
     .collect();
-    fill_list(&mut lv, &entries, &[true, false, true]);
+    fill_list(&mut lv, &entries, &Default::default(), &[true, false, true]);
     lv.selection.set_only(Some(0));
     let mut places = new_permission_list();
     fit_permission_columns(

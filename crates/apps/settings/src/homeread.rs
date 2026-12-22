@@ -15,7 +15,7 @@ use repriseaudio::sounds::EventSounds;
 use reprisekit::controls::openwith::Program;
 use reprisekit::raster::Canvas;
 use reprisexdg::worker::{Answer, Worker};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::mpsc::TryRecvError;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
@@ -26,6 +26,14 @@ pub(crate) const HOME_WAIT: std::time::Duration = if cfg!(test) {
     std::time::Duration::from_secs(60)
 } else {
     repriseapp::listjob::WAIT
+};
+
+/// How long the loop waits for the Startup marks: not at all, as the list is there without them.
+/// Tests see a list with its marks.
+pub(crate) const GONE_WAIT: std::time::Duration = if cfg!(test) {
+    std::time::Duration::from_secs(60)
+} else {
+    std::time::Duration::ZERO
 };
 
 /// A read that missed its wait, once it lands.
@@ -41,7 +49,10 @@ pub(crate) struct LateReads {
     /// The number of the last write job taken in: a read stamped before it ran before that
     /// write on the worker and is older than what the sheet holds.
     pub(crate) written: u64,
-    pub(crate) entries: Late<Vec<reprisefs::autostart::Entry>>,
+    pub(crate) startup: Late<Vec<reprisefs::autostart::Entry>>,
+    /// The ids of the Startup entries whose program is gone
+    /// ([`reprisefs::autostart::Entry::gone`]).
+    pub(crate) startup_gone: Late<HashSet<String>>,
     pub(crate) pointers: Late<(Pointers, Vec<Option<Canvas>>)>,
     pub(crate) themes: Late<Themes>,
     /// The picture the compositor's state file says its slideshow shows.
@@ -183,24 +194,29 @@ impl Themes {
 /// A worker for the files under home that wakes the loop through `wake` after each job, once
 /// the loop set it.
 pub(crate) fn worker(wake: &Arc<OnceLock<Waker>>) -> Worker {
+    waking("settings-home", wake)
+}
+
+fn waking(name: &'static str, wake: &Arc<OnceLock<Waker>>) -> Worker {
     let wake = wake.clone();
-    Worker::waking("settings-home", move || {
+    Worker::waking(name, move || {
         if let Some(w) = wake.get() {
             w.wake();
         }
     })
 }
 
-/// [`SettingsApp::ask_home`] on `home`, the answer past [`HOME_WAIT`] landing in `slot`.
+/// `job`'s answer from `worker` within `wait`; past it None, and the answer lands in `slot`.
 pub(crate) fn ask<T: Send + 'static>(
-    home: &Worker,
+    worker: &Worker,
     key: &'static str,
+    wait: std::time::Duration,
     slot: &Late<T>,
     job: impl FnOnce() -> T + Send + 'static,
 ) -> Option<T> {
     let landing = slot.clone();
     let land = move |v| *landing.lock().unwrap_or_else(PoisonError::into_inner) = Some(v);
-    let answer = home.ask_or_leave(key, HOME_WAIT, job, land);
+    let answer = worker.ask_or_leave(key, wait, job, land);
     if answer.is_some() {
         take(slot);
     }
@@ -225,7 +241,7 @@ impl SettingsApp {
             (winstate::read_all(&state), slide_now)
         };
         let slot = self.late.state.clone();
-        if let Some(kept) = ask(self.home(), "state", &slot, read) {
+        if let Some(kept) = ask(self.home(), "state", HOME_WAIT, &slot, read) {
             return kept;
         }
         log::warn!("the state files do not answer; the sheet opens at its default size");
@@ -379,6 +395,12 @@ impl SettingsApp {
         self.home.get_or_insert_with(|| worker(&wake))
     }
 
+    /// The worker that looks for the Startup entries' programs. No write and no close waits on it.
+    pub(crate) fn programs(&mut self) -> &Worker {
+        let wake = self.home_wake.clone();
+        (self.programs).get_or_insert_with(|| waking("settings-programs", &wake))
+    }
+
     /// `job`'s answer if it comes within [`HOME_WAIT`]; past it None, and the answer lands in
     /// `late` for [`SettingsApp::take_late_reads`]. An answer in time drops one that landed late
     /// before it. `key` names the read, one per `late`: while home is stuck a later ask with the
@@ -390,7 +412,7 @@ impl SettingsApp {
         job: impl FnOnce() -> T + Send + 'static,
     ) -> Option<T> {
         let slot = late(&self.late).clone();
-        ask(self.home(), key, &slot, job)
+        ask(self.home(), key, HOME_WAIT, &slot, job)
     }
 
     /// On a wake: takes in the reads that landed late. Whether the sheet changed.
@@ -401,8 +423,12 @@ impl SettingsApp {
         {
             changed |= self.config_read(text);
         }
-        if let Some(entries) = take(&self.late.entries) {
+        if let Some(entries) = take(&self.late.startup) {
             self.scanned(entries);
+            changed = true;
+        }
+        if let Some(gone) = take(&self.late.startup_gone) {
+            self.gone_found(gone);
             changed = true;
         }
         if let Some((saved, _)) = take(&self.late.state) {
