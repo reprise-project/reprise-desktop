@@ -3,6 +3,8 @@
 
 use std::collections::{HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 
 pub use accesskit;
 use accesskit::{
@@ -312,13 +314,15 @@ fn without_nul(n: &mut Node) {
     }
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Debug, Default)]
 pub struct Published {
     nodes: HashMap<NodeId, Node>,
     parents: HashMap<NodeId, NodeId>,
     live: bool,
     /// The adapter was told that its window has the keyboard.
     focused: bool,
+    /// Set as the adapter starts over, which it does before the host reads [`Msg::Activate`].
+    anew: Arc<AtomicBool>,
 }
 
 impl Published {
@@ -328,7 +332,8 @@ impl Published {
     /// always the focus. Each NUL in a node's text goes out as a space
     /// ([`without_nul`]).
     pub fn update(&mut self, tree: Tree) -> accesskit::TreeUpdate {
-        let first = !self.live;
+        let first = !self.is_live();
+        self.anew.store(false, Relaxed);
         self.live = true;
         let focus = tree.focus;
         let mut out = Vec::new();
@@ -524,10 +529,16 @@ impl Published {
         root.map_or(b, |t| t.transform_rect_bbox(b))
     }
 
-    /// Whether an update went out since the last [`Published::reset`]: the next one is not the
-    /// adapter's first tree.
+    /// Whether an update went out since the last [`Published::reset`] and since the adapter last
+    /// started over: the next one is not the adapter's first tree.
     pub fn is_live(&self) -> bool {
-        self.live
+        self.live && !self.anew.load(Relaxed)
+    }
+
+    /// A handler for this tree's adapter, posting what it is asked for as window `key`.
+    pub fn handler<K: Copy, P: Fn(Msg<K>)>(&self, key: K, post: P) -> Handler<K, P> {
+        let anew = self.anew.clone();
+        Handler { key, post, anew }
     }
 
     pub fn reset(&mut self) {
@@ -663,19 +674,16 @@ pub fn gesture(act: Act, target: Target) -> Option<Gesture> {
     }
 }
 
+/// Made by [`Published::handler`].
 pub struct Handler<K, P> {
     key: K,
     post: P,
-}
-
-impl<K: Copy, P: Fn(Msg<K>)> Handler<K, P> {
-    pub fn new(key: K, post: P) -> Handler<K, P> {
-        Handler { key, post }
-    }
+    anew: Arc<AtomicBool>,
 }
 
 impl<K: Copy, P: Fn(Msg<K>)> accesskit::ActivationHandler for Handler<K, P> {
     fn request_initial_tree(&mut self) -> Option<accesskit::TreeUpdate> {
+        self.anew.store(true, Relaxed);
         (self.post)(Msg::Activate(self.key));
         None
     }
@@ -1373,7 +1381,7 @@ mod tests {
     fn the_handler_posts_activation_and_answers_with_no_tree() {
         use accesskit::{ActivationHandler, DeactivationHandler};
         let (tx, rx) = std::sync::mpsc::channel();
-        let mut h = Handler::new(7u8, move |m| tx.send(m).unwrap());
+        let mut h = Published::default().handler(7u8, move |m| tx.send(m).unwrap());
         assert!(
             h.request_initial_tree().is_none(),
             "the tree is built on the host's loop, not the adapter's thread"
@@ -1389,7 +1397,7 @@ mod tests {
     fn the_handler_posts_an_action_on_its_node_and_drops_the_rest() {
         use accesskit::{ActionHandler, ActionRequest, TreeId};
         let (tx, rx) = std::sync::mpsc::channel();
-        let mut h = Handler::new(7u8, move |m| tx.send(m).unwrap());
+        let mut h = Published::default().handler(7u8, move |m| tx.send(m).unwrap());
         let req = |action| ActionRequest {
             action,
             target_tree: TreeId::ROOT,
@@ -1489,6 +1497,21 @@ mod tests {
             ),
             Some(Gesture::Click((10.0, 8.0)))
         );
+    }
+
+    #[test]
+    fn an_adapter_that_started_over_gets_a_whole_tree_before_the_host_hears_of_it() {
+        use accesskit::ActivationHandler as _;
+        let tree = || Tree::window("w", (100, 100));
+        let mut p = Published::default();
+        let mut adapter = p.handler((), |_| {});
+        p.update(tree());
+        assert_eq!(p.update(tree()).tree, None, "the adapter has the tree");
+        assert_eq!(adapter.request_initial_tree(), None);
+        assert!(!p.is_live(), "the new adapter has none");
+        // Panics on an update without a root.
+        accesskit_consumer::Tree::new(p.update(tree()), false);
+        assert_eq!(p.update(tree()).tree, None, "now it has");
     }
 
     #[test]

@@ -6,7 +6,7 @@
 
 use reprisebus::a11y::{KeyEcho, KeyNote};
 use reprisekit::access::accesskit::{Affine, Role, TreeUpdate};
-use reprisekit::access::{Act, Gesture, Handler, Published, ROOT, Request, Reveal, Route, Tree};
+use reprisekit::access::{Act, Gesture, Published, ROOT, Request, Reveal, Route, Tree};
 use reprisescene::TreeId;
 use smithay::input::keyboard::Keycode;
 use smithay::reexports::calloop::LoopHandle;
@@ -77,16 +77,17 @@ struct Slot {
 
 impl Slot {
     fn new(surface: Surface, tx: &Sender<Msg>) -> Slot {
+        let published = Published::default();
         let handler = || {
             let tx = tx.clone();
-            Handler::new(surface, move |m| {
+            published.handler(surface, move |m| {
                 let _ = tx.send(m);
             })
         };
         Slot {
             surface,
             adapter: accesskit_unix::Adapter::new(handler(), handler(), handler()),
-            published: Published::default(),
+            published,
             active: false,
         }
     }
