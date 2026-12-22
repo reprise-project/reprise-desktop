@@ -49,6 +49,7 @@ const TEXT_SIZE: &str = "text_size";
 const TEXT_SIZE_W: i32 = 80;
 const TEXT_LABEL_W: i32 = 62;
 const KEYS: &str = "keys";
+const IMPORT_TEXT: &str = "import_text";
 const LINK_W: i32 = 170;
 /// The picture page's picker, centred under the header band.
 const PICKER_Y: i32 = 74;
@@ -65,6 +66,8 @@ const LIST_GAP: i32 = 12;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Page {
+    /// Shown only after [`Welcome::offer_import`].
+    Import,
     Interface,
     Look,
     Picture,
@@ -73,7 +76,8 @@ pub enum Page {
 }
 
 impl Page {
-    pub const ALL: [Page; 5] = [
+    pub const ALL: [Page; 6] = [
+        Page::Import,
         Page::Interface,
         Page::Look,
         Page::Picture,
@@ -127,7 +131,7 @@ pub struct Wallpapers {
     pub values: Vec<String>,
 }
 
-/// A program the last page offers as a button; `id` comes back in [`Outcome::Open`].
+/// A program a page offers as a button; `id` comes back in [`Outcome::Open`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Link {
     pub id: &'static str,
@@ -176,6 +180,8 @@ pub struct Welcome {
     pub keys: ReadyKeys,
     sample: Theme,
     links: Vec<Link>,
+    /// The import page's button and the desktop whose settings it brings.
+    import: Option<(Link, String)>,
     /// The Look page's text size rows: [`TEXT_SIZES`] and the picked size off them.
     sizes: Vec<u32>,
     face: Face,
@@ -203,6 +209,7 @@ impl Welcome {
             keys: ReadyKeys::default(),
             sample,
             links,
+            import: None,
             sizes: TEXT_SIZES.to_vec(),
             face: Face::Silhouette,
             stock: None,
@@ -211,6 +218,38 @@ impl Welcome {
         };
         w.go(Page::Interface, text, forms);
         w
+    }
+
+    /// The account has settings of `desktop` that `link` imports: a page before the others offers it,
+    /// and the last page does not. It shows at once with `open`, else Back leads to it.
+    pub fn offer_import(
+        &mut self,
+        link: Link,
+        desktop: String,
+        open: bool,
+        text: &TextRenderer,
+        forms: &Theme,
+    ) {
+        self.import = Some((link, desktop));
+        match open {
+            true => self.go(Page::Import, text, forms),
+            false => self.lay_out_again(text, forms),
+        }
+    }
+
+    fn first(&self) -> Page {
+        match self.import {
+            Some(_) => Page::Import,
+            None => Page::Interface,
+        }
+    }
+
+    /// The page `step` pages on.
+    fn turned(&self, step: isize) -> Page {
+        match self.page.at(step) {
+            Page::Import => self.first(),
+            page => page,
+        }
     }
 
     /// The text size the session draws for the picked one, held to the steps' range.
@@ -240,6 +279,14 @@ impl Welcome {
             )
         };
         let (header, items) = match page {
+            Page::Import => {
+                let header = Header {
+                    title: tr!("welcome-interface-title"),
+                    subtitle: Some(tr!("welcome-import-subtitle")),
+                    icon: None,
+                };
+                (header, self.import_items(text, forms))
+            }
             Page::Interface => {
                 let mut items = vec![sample()];
                 for (i, (id, interface)) in INTERFACES.into_iter().enumerate() {
@@ -335,7 +382,7 @@ impl Welcome {
                 self.ready_items(text, forms),
             ),
         };
-        let mut wizard = Wizard::new(header, items, page == Page::Interface, page == Page::Ready);
+        let mut wizard = Wizard::new(header, items, page == self.first(), page == Page::Ready);
         if let Some(Control::Button { label, .. }) =
             wizard.form.item_mut(wizard::CANCEL).map(|i| &mut i.control)
         {
@@ -347,6 +394,9 @@ impl Welcome {
         if page == Page::Interface {
             let picked = INTERFACES.iter().find(|i| i.1 == self.picks.interface);
             wizard.form.focus_id(picked.map_or(wizard::NEXT, |i| i.0));
+        }
+        if let (Page::Import, Some((link, _))) = (page, &self.import) {
+            wizard.form.focus_id(link.id);
         }
         if matches!(page, Page::Picture | Page::Background) {
             wizard.form.focus_id(wizard::NEXT);
@@ -390,8 +440,6 @@ impl Welcome {
     }
 
     fn ready_items(&self, text: &TextRenderer, forms: &Theme) -> Vec<Item> {
-        let body = INTERIOR_BODY;
-        let px = forms.fonts.size_px;
         let k = &self.keys;
         let paragraphs = [
             Some(if k.overlay {
@@ -409,30 +457,21 @@ impl Welcome {
             (k.clipboard.as_ref()).map(|c| tr!("welcome-ready-clipboard", keys = shown_chord(c))),
             Some(tr!("welcome-ready-settings")),
         ];
-        let mut lines = Vec::new();
-        for p in paragraphs.iter().flatten() {
-            if !lines.is_empty() {
-                lines.push(String::new());
-            }
-            // A px short of the body, so a last glyph's ink past its advance stays inside.
-            let wrapped = wrap(text, p, forms.text.len(body.width) - 1, px);
-            lines.extend(wrapped.into_iter().map(String::from));
-        }
-        let refs: Vec<&str> = lines.iter().map(String::as_str).collect();
-        let mut items = vec![Item::lines_at(KEYS, body.x, body.y, body.width, &refs)];
-        let mut y = body.y + LINE_H * lines.len() as i32 + 16;
-        for link in &self.links {
-            items.push(Item::button_at(
-                link.id,
-                body.x,
-                y,
-                LINK_W,
-                &link.label,
-                true,
-            ));
-            y += BUTTON_H + 6;
-        }
-        items
+        let paragraphs: Vec<String> = paragraphs.into_iter().flatten().collect();
+        let imports = |l: &Link| self.import.as_ref().is_some_and(|(i, _)| i.id == l.id);
+        let links = self.links.iter().filter(|l| !imports(l));
+        text_and_links(KEYS, &paragraphs, links, text, forms)
+    }
+
+    fn import_items(&self, text: &TextRenderer, forms: &Theme) -> Vec<Item> {
+        let Some((link, desktop)) = &self.import else {
+            return Vec::new();
+        };
+        let paragraphs = [
+            tr!("welcome-import-found", desktop = desktop.as_str()),
+            tr!("welcome-import-how"),
+        ];
+        text_and_links(IMPORT_TEXT, &paragraphs, [link], text, forms)
     }
 
     /// The look the samples show, after the host wrote the picks.
@@ -577,11 +616,11 @@ impl Welcome {
             wizard::Event::None => Outcome::None,
             wizard::Event::Redraw => Outcome::Redraw,
             wizard::Event::Back => {
-                self.go(self.page.at(-1), text, forms);
+                self.go(self.turned(-1), text, forms);
                 Outcome::Redraw
             }
             wizard::Event::Next => {
-                self.go(self.page.at(1), text, forms);
+                self.go(self.turned(1), text, forms);
                 Outcome::Redraw
             }
             wizard::Event::Page(form::Event::Changed(userpicture::STOCK)) => {
@@ -630,7 +669,8 @@ impl Welcome {
                 Outcome::Picked
             }
             wizard::Event::Page(form::Event::Pressed(id)) => {
-                match self.links.iter().find(|l| l.id == id) {
+                let import = self.import.iter().map(|(link, _)| link);
+                match self.links.iter().chain(import).find(|l| l.id == id) {
                     Some(l) => Outcome::Open(l.id),
                     None => Outcome::Redraw,
                 }
@@ -645,6 +685,35 @@ impl Welcome {
             tree.set_focus(f);
         }
     }
+}
+
+/// `paragraphs` as the lines `id`, and under them a button for each of `links`.
+fn text_and_links<'a>(
+    id: &'static str,
+    paragraphs: &[String],
+    links: impl IntoIterator<Item = &'a Link>,
+    text: &TextRenderer,
+    forms: &Theme,
+) -> Vec<Item> {
+    let body = INTERIOR_BODY;
+    let mut lines = Vec::new();
+    for p in paragraphs {
+        if !lines.is_empty() {
+            lines.push(String::new());
+        }
+        // A px short of the body, so a last glyph's ink past its advance stays inside.
+        let wrapped = wrap(text, p, forms.text.len(body.width) - 1, forms.fonts.size_px);
+        lines.extend(wrapped.into_iter().map(String::from));
+    }
+    let refs: Vec<&str> = lines.iter().map(String::as_str).collect();
+    let mut items = vec![Item::lines_at(id, body.x, body.y, body.width, &refs)];
+    let mut y = body.y + LINE_H * lines.len() as i32 + 16;
+    for link in links {
+        let (x, w) = (body.x, LINK_W);
+        items.push(Item::button_at(link.id, x, y, w, &link.label, true));
+        y += BUTTON_H + 6;
+    }
+    items
 }
 
 pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, w: &Welcome, cues: bool, px: u32) {
@@ -693,6 +762,19 @@ mod tests {
         ]
     }
 
+    /// Every page, the import page last, as offering it takes its button off the last page.
+    fn show(w: &mut Welcome, page: Page, text: &TextRenderer, theme: &Theme) {
+        match page {
+            Page::Import => w.offer_import(links().remove(1), "GNOME".into(), true, text, theme),
+            page => w.go(page, text, theme),
+        }
+    }
+    fn pages() -> [Page; 6] {
+        let mut pages = Page::ALL;
+        pages.rotate_left(1);
+        pages
+    }
+
     fn welcome(theme: &Theme) -> (Welcome, TextRenderer) {
         let text = TextRenderer::load(&theme.fonts);
         let mut w = Welcome::new(picks(), theme.clone(), links(), &text, theme);
@@ -706,7 +788,7 @@ mod tests {
         let (mut w, text) = welcome(&theme);
         assert_eq!(w.page, Page::Interface);
         let next = form::Event::Pressed(wizard::NEXT);
-        for page in &Page::ALL[1..] {
+        for page in &Page::ALL[2..] {
             assert_eq!(w.event(next, &text, &theme), Outcome::Redraw);
             assert_eq!(w.page, *page);
         }
@@ -714,6 +796,38 @@ mod tests {
         assert_eq!(w.picks, picks(), "a page passed with Next picks nothing");
         w.event(form::Event::Pressed(wizard::BACK), &text, &theme);
         assert_eq!(w.page, Page::Background);
+        w.go(Page::Interface, &text, &theme);
+        w.event(form::Event::Pressed(wizard::BACK), &text, &theme);
+        assert_eq!(w.page, Page::Interface, "nothing to import, no page for it");
+    }
+
+    #[test]
+    fn found_settings_put_the_import_page_first_and_its_button_nowhere_else() {
+        let theme = Theme::default();
+        let (mut w, text) = welcome(&theme);
+        let import = form::Event::Pressed("import");
+        w.offer_import(links().remove(1), "GNOME".into(), true, &text, &theme);
+        assert_eq!(w.page, Page::Import);
+        let focused = |w: &Welcome| w.wizard.form.focus().map(|i| w.wizard.form.items[i].id);
+        assert_eq!(focused(&w), Some("import"));
+        assert_eq!(w.event(import, &text, &theme), Outcome::Open("import"));
+        let next = form::Event::Pressed(wizard::NEXT);
+        w.event(next, &text, &theme);
+        assert_eq!(w.page, Page::Interface);
+        w.event(form::Event::Pressed(wizard::BACK), &text, &theme);
+        assert_eq!(w.page, Page::Import, "Back leads to it");
+        w.go(Page::Ready, &text, &theme);
+        assert!(w.wizard.form.item("import").is_none());
+        assert!(w.wizard.form.item("settings").is_some());
+
+        let (mut late, text) = welcome(&theme);
+        late.go(Page::Look, &text, &theme);
+        late.offer_import(links().remove(1), "GNOME".into(), false, &text, &theme);
+        assert_eq!(
+            late.page,
+            Page::Look,
+            "found late, it leaves the page shown"
+        );
     }
 
     #[test]
@@ -1088,8 +1202,8 @@ mod tests {
         let theme = interfaces::theme_for(Interface::Classic);
         let (mut w, text) = welcome(&theme);
         let mut window = Vec::new();
-        for page in Page::ALL {
-            w.go(page, &text, &theme);
+        for page in pages() {
+            show(&mut w, page, &text, &theme);
             let mut c = Canvas::new(CLIENT.0 as u32, CLIENT.1 as u32);
             draw(&mut c, &text, &theme.paint(), &w, true, theme.fonts.size_px);
             window.push(c.get(8, 200));
@@ -1106,8 +1220,8 @@ mod tests {
             let mut w = Welcome::new(picks(), theme.clone(), links(), text, theme);
             w.set_wallpapers(wallpapers());
             let mut out = Vec::new();
-            for page in Page::ALL {
-                w.go(page, text, theme);
+            for page in pages() {
+                show(&mut w, page, text, theme);
                 out.push((format!("{page:?}"), w.wizard.form.clone()));
             }
             out
@@ -1136,8 +1250,8 @@ mod tests {
                 let mut w = Welcome::new(picks, interfaces::theme_for(i), links(), &text, &theme);
                 w.set_wallpapers(wallpapers());
                 w.set_face(Face::Stock(userpic::ALL[1]), &theme);
-                for page in Page::ALL {
-                    w.go(page, &text, &theme);
+                for page in pages() {
+                    show(&mut w, page, &text, &theme);
                     let mut c = Canvas::new((CLIENT.0 * s) as u32, (CLIENT.1 * s) as u32);
                     draw(&mut c, &text, &theme.paint(), &w, true, theme.fonts.size_px);
                     got.push((format!("{name} {page:?} {s}"), fnv(&c)));
@@ -1163,8 +1277,8 @@ mod tests {
                     let sample = interfaces::theme_for(i);
                     let mut w = Welcome::new(picks, sample, links(), &text, &theme);
                     w.set_wallpapers(wallpapers());
-                    for page in Page::ALL {
-                        w.go(page, &text, &theme);
+                    for page in pages() {
+                        show(&mut w, page, &text, &theme);
                         let (cw, ch) = theme.text.size(CLIENT);
                         let mut c = Canvas::new((cw * s) as u32, (ch * s) as u32);
                         let ((), cuts) = crate::pins::clipped_ink(|| {

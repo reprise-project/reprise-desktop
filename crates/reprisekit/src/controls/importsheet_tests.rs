@@ -187,7 +187,16 @@ fn done_says_what_changed_and_leaves_close() {
         key(&mut s, Key::Tab { back: false }, &text, &theme),
         Some(Outcome::Redraw)
     );
-    assert_eq!(s.list.rows, gnome().lines[..4], "the rows written stay");
+    let written: Vec<Line> = (gnome().lines[..4].iter())
+        .map(|l| Line {
+            now: l.new.clone(),
+            ..l.clone()
+        })
+        .collect();
+    assert_eq!(
+        s.list.rows, written,
+        "the rows written stay, and are so now"
+    );
     assert_eq!(s.list.checks, None);
     let mut failed = Sheet::new(vec![gnome()], &text, &theme);
     failed.done(

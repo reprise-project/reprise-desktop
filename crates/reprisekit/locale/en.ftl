@@ -537,6 +537,10 @@ welcome-interface-classic = Reprise &Classic
 welcome-interface-blue = Reprise Bl&ue
 welcome-interface-glass = Reprise &Glass
 welcome-interface-title = Welcome to Reprise
+welcome-import-subtitle = Bring your settings along, or pick new ones.
+# $desktop is the desktop's name, GNOME or Plasma.
+welcome-import-found = This account has settings from { $desktop }, such as its background, text size or keyboard layout.
+welcome-import-how = Import lists them and takes over the ones you leave checked. The next pages then show them picked.
 welcome-interface-subtitle = Pick an interface. Settings > Appearance changes it later.
 welcome-light = &Light
 welcome-dark = &Dark

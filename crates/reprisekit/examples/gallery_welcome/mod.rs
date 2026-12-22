@@ -19,7 +19,9 @@ pub fn render(s: i32) -> Canvas {
     let grown = looks.map(|(_, i)| interfaces::theme_for(i).text.size(welcome::CLIENT));
     let cw = grown.iter().map(|g| g.0).max().unwrap_or(welcome::CLIENT.0);
     let ch = grown.iter().map(|g| g.1).max().unwrap_or(welcome::CLIENT.1);
-    let pages = Page::ALL;
+    // Offering an import takes its button off the last page.
+    let mut pages = Page::ALL;
+    pages.rotate_left(1);
     let label_w = 70;
     let (w, h) = (
         label_w + pages.len() as i32 * (cw + 10),
@@ -61,7 +63,16 @@ pub fn render(s: i32) -> Canvas {
         });
         wiz.set_face(Face::Stock(userpic::ALL[1]), &theme);
         for (j, page) in pages.into_iter().enumerate() {
-            wiz.go(page, &text, &theme);
+            match page {
+                Page::Import => {
+                    let link = Link {
+                        id: "import",
+                        label: "&Import from Another Desktop".into(),
+                    };
+                    wiz.offer_import(link, "GNOME".into(), true, &text, &theme);
+                }
+                page => wiz.go(page, &text, &theme),
+            }
             let (dw, dh) = base.text.size(welcome::CLIENT);
             let mut d = Canvas::new((dw * s) as u32, (dh * s) as u32);
             welcome::draw(

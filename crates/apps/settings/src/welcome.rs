@@ -83,6 +83,21 @@ pub(crate) fn set_dark(s: &mut Settings, dark: bool) {
     }
 }
 
+/// The desktop with settings in this account that Import would change something in the config file
+/// `config` with, the one used last first. Runs `dconf` and reads files, so off the event loop.
+pub fn importable(config: &Path) -> Option<&'static str> {
+    use crate::import::{Live, find, plan};
+    let found = find().desktops;
+    if found.is_empty() {
+        return None;
+    }
+    let text = std::fs::read_to_string(config).unwrap_or_default();
+    let sys = Live::new();
+    (found.into_iter())
+        .find(|(name, settings)| !plan(name, settings, &text, &sys).writes.is_empty())
+        .map(|(name, _)| name)
+}
+
 /// Desktop entry `id` as the sheet's link rows find it: `None` when it is not installed or not shown.
 pub fn entry(id: &str) -> Option<AppEntry> {
     crate::linkhost::find(id, &crate::linkhost::dirs())
