@@ -88,7 +88,8 @@ pub struct Facts {
     pub pinned: Option<bool>,
     /// A lone disk image: Mount is the default, Open opens it in its program.
     pub disk_image: bool,
-    /// Every item aimed at is a song, or every one a video.
+    /// Every item aimed at is a song, or every one a video. A script of such a name still gets
+    /// no Play or Add to Playlist.
     pub play: bool,
     /// Their player adds files to its playlist.
     pub enqueue: bool,
@@ -214,10 +215,11 @@ pub fn rows(f: &Facts) -> Vec<(MenuItem, Option<Verb>)> {
         if f.kind == Kind::Launcher {
             m.push(live(tr!("item-menu-run-as"), false, Verb::RunAs));
         }
-        if f.play {
+        let script = matches!(f.kind, Kind::Script(_));
+        if f.play && !script {
             m.push(row(tr!("item-menu-play"), Verb::Play));
         }
-        if f.enqueue {
+        if f.enqueue && !script {
             m.push(row(tr!("item-menu-add-to-playlist"), Verb::Enqueue));
         }
         if f.print {
@@ -522,6 +524,11 @@ mod tests {
                 ..file(Kind::File)
             },
             Facts {
+                play: true,
+                enqueue: true,
+                ..file(Kind::File)
+            },
+            Facts {
                 disk_image: true,
                 ..file(Kind::File)
             },
@@ -533,8 +540,16 @@ mod tests {
                 paste: Some(true),
                 ..file(Kind::Launcher)
             },
-            file(Kind::Script(ScriptOpen::Run)),
-            file(Kind::Script(ScriptOpen::Terminal)),
+            Facts {
+                play: true,
+                enqueue: true,
+                ..file(Kind::Script(ScriptOpen::Run))
+            },
+            Facts {
+                play: true,
+                enqueue: true,
+                ..file(Kind::Script(ScriptOpen::Terminal))
+            },
         ];
         for password in [None, Some(false), Some(true)] {
             all.push(Facts {

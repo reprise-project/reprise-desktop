@@ -76,6 +76,11 @@ impl AppEntry {
     pub fn takes_files(&self) -> bool {
         file_code(&self.exec_line).is_some()
     }
+
+    /// Whether one start of its command takes many files (`%F` or `%U`).
+    pub fn takes_file_list(&self) -> bool {
+        matches!(file_code(&self.exec_line), Some('F' | 'U'))
+    }
 }
 
 const BROWSED_PREFIX: &str = "reprise-userapp-";

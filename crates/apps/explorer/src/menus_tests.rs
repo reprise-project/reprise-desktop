@@ -1643,6 +1643,14 @@ fn no_two_rows_of_a_menu_in_any_look_share_an_access_key() {
             ..MenuState::default()
         },
         MenuState {
+            selection: 1,
+            play: true,
+            enqueue: true,
+            compress: Some("song.zip".into()),
+            local_paths: true,
+            ..MenuState::default()
+        },
+        MenuState {
             bin: Some(2),
             selection: 1,
             ..MenuState::default()
@@ -1686,9 +1694,11 @@ fn no_two_rows_of_a_menu_in_any_look_share_an_access_key() {
             ItemKind::Launcher { takes_files: true },
         ];
         for kind in kinds {
-            // A launcher's type never prints, so its Paste has P alone.
+            // A launcher's type never prints or plays, so its Paste has P alone.
+            let launcher = matches!(kind, ItemKind::Launcher { .. });
             let s = &MenuState {
-                print: s.print && !matches!(kind, ItemKind::Launcher { .. }),
+                print: s.print && !launcher,
+                play: s.play && !launcher,
                 ..s.clone()
             };
             let m = item_menu(s, kind, &apps, &targets);
