@@ -24,10 +24,11 @@ use crate::{compositor::State, output::ModeInfo, outputlayouts::ConnectorChanges
 
 use super::gamma::{find_gamma, flush_gamma, read_lut};
 use super::render::send_job;
+use super::session::reset_outputs;
 use super::steps::{PendingMode, gated, on_quiet, watch};
 use super::{
     Backend, COLOR_FORMATS, Compositor, Head, Hw, Kms, OutputScreen, Parked, Scanout, Screen,
-    Surface, Work, commit, lock, schedule, screen_of, surface_of,
+    Surface, Work, commit, inherit, lock, schedule, screen_of, surface_of,
 };
 
 pub struct HeadState {
@@ -566,6 +567,9 @@ pub fn enable(state: &mut State, output: &Output, index: usize) -> Enable {
     }
     gated(b, "output enable");
     let connector = p.connector.handle();
+    let inherited = (b.devices.get(head.node)).and_then(|d| d.inherited.as_ref());
+    let inherits = inherited.is_some();
+    let drm_mode = inherit::mode_for(inherited, head.crtc, connector, drm_mode);
     let name = output.name();
     let mode = WlMode::from(drm_mode);
     let old = output.current_mode();
@@ -583,7 +587,12 @@ pub fn enable(state: &mut State, output: &Output, index: usize) -> Enable {
                 if let Some(old) = old {
                     output.change_current_state(Some(old), None, None, None);
                 }
-                return Enable::Refused;
+                let failed = inherit::failed_enable(inherits);
+                if failed == Enable::Queued {
+                    b.reenable.insert(head);
+                    reset_outputs(state, head.node);
+                }
+                return failed;
             }
         };
     let vrr_capable = compositor
@@ -672,6 +681,7 @@ pub fn enable(state: &mut State, output: &Output, index: usize) -> Enable {
             damage_seen: None,
             hw: Hw {
                 unlit: true,
+                unseen: true,
                 gamma,
                 lut,
                 ..Hw::default()
@@ -682,13 +692,33 @@ pub fn enable(state: &mut State, output: &Output, index: usize) -> Enable {
         },
     );
     b.reenable.remove(&head);
+    if let Some(d) = b.devices.get_mut(head.node)
+        && let Some(lit) = d.inherited.as_mut()
+    {
+        lit.remove(&head.crtc);
+    }
     state.scene.add_output(output);
     schedule(state, output);
     Enable::Driven
 }
 
+/// Reset `node` when a screen the last owner left lit belongs to no output here and to none that
+/// waits to be enabled: nothing else would turn it off.
+pub(super) fn clear_unclaimed(state: &mut State, node: DrmNode) {
+    let Some(b) = state.backend.as_ref() else {
+        return;
+    };
+    let lit = (b.devices.get(node)).and_then(|d| d.inherited.as_ref());
+    let queued = |crtc| b.reenable.contains(&Head { node, crtc });
+    if lit.is_some_and(|lit| inherit::unclaimed(lit.keys().copied(), queued)) {
+        log::info!("a screen left lit has no output here: resetting the device");
+        reset_outputs(state, node);
+    }
+}
+
 /// A compositor for `head` at `mode`, retried with implicit modifiers when the explicit ones
-/// leave no working primary plane, and whether it was. Its first frame commits the modeset.
+/// leave no working primary plane, and whether it was. Its first frame commits the modeset,
+/// or is a page flip on a CRTC that runs `mode` already (`inherit`).
 fn new_compositor(
     b: &mut Backend,
     head: Head,

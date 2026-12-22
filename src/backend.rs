@@ -15,6 +15,7 @@ mod devices;
 pub mod fake;
 mod feedback;
 mod gamma;
+mod inherit;
 mod inputfds;
 mod links;
 mod outputs;
@@ -165,6 +166,8 @@ struct Device {
     dead: bool,
     /// The session came back: reset the device once no commit is out (`reset_device`).
     back: reset::Return,
+    /// Set while the device runs on the state it opened with, without a reset since.
+    inherited: Option<inherit::Inherited>,
     /// The `commit-device` thread, which runs the reset's commit.
     reset: DeviceThread,
     /// A secondary's fd as the session opened it, closed through the session when the device
@@ -410,7 +413,7 @@ pub fn session_active(state: &State) -> bool {
 /// session holds no DRM master and logind has revoked its input devices.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct StartPlan {
-    /// Reset the KMS state as the device opens.
+    /// Reset the KMS state as the device opens, unless it can start on it (`inherit`).
     pub reset: bool,
     /// Scan connectors and open the other GPUs now, else at the first activation's rescan.
     pub scan_now: bool,
@@ -478,7 +481,13 @@ pub fn init(state: &mut State) -> Result<(), Box<dyn std::error::Error>> {
         OFlags::RDWR | OFlags::CLOEXEC | OFlags::NOCTTY | OFlags::NONBLOCK,
     )?;
     let fd = DrmDeviceFd::new(DeviceFd::from(fd));
-    let (mut drm, drm_notifier) = DrmDevice::new(fd.clone(), plan.reset)?;
+    let (mut drm, drm_notifier) = DrmDevice::new(fd.clone(), false)?;
+    let inherited = plan.reset.then(|| inherit::read(&drm)).flatten();
+    match &inherited {
+        Some(lit) => log::info!("{} screen(s) already lit: no reset", lit.len()),
+        None if plan.reset => drm.reset_state()?,
+        None => {}
+    }
     if !active {
         drm.pause();
     }
@@ -654,6 +663,7 @@ pub fn init(state: &mut State) -> Result<(), Box<dyn std::error::Error>> {
                 events: Some(drm_events),
                 dead: false,
                 back: reset::Return::default(),
+                inherited,
                 reset,
                 seat_fd: None,
                 rescan: !plan.scan_now,
@@ -687,6 +697,7 @@ pub fn init(state: &mut State) -> Result<(), Box<dyn std::error::Error>> {
         return Ok(());
     }
     scan_connectors(state, node, &HashMap::new());
+    outputs::clear_unclaimed(state, node);
     for other in others {
         device_added(state, other);
     }
@@ -825,6 +836,7 @@ fn secondary_device(
         events: Some(events),
         dead: false,
         back: reset::Return::default(),
+        inherited: None,
         reset,
         seat_fd: None,
         rescan: false,
@@ -986,8 +998,11 @@ struct Hw {
     lut: Option<Lut>,
     /// The ramp waiting for the CRTC to take it (`gamma_step`).
     wanted_lut: Option<Lut>,
-    /// Powered on or activated, and no frame queued since: the next commit is a modeset.
+    /// Enabled, powered on or activated, and no frame queued since: the next commit is a modeset
+    /// unless the CRTC was taken over lit (`inherit`).
     unlit: bool,
+    /// Enabled, and no frame of it has reached the screen since (`session::first_frame`).
+    unseen: bool,
     /// A uevent found the connector's link-status BAD: retrain once the CRTC is ready.
     retrain: bool,
     /// Retrains since the link last read GOOD or the output came on.
