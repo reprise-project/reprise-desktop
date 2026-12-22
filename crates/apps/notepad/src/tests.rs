@@ -3285,6 +3285,153 @@ fn a_recovered_document_opens_in_a_new_window_over_an_open_file() {
     );
 }
 
+fn insert(c: char) -> Event {
+    Event::Key(KeyInput {
+        sym: c as u32,
+        utf8: Some(c.to_string()),
+        mods: Default::default(),
+        edit: Some(EditKey::Insert(c.to_string())),
+    })
+}
+
+fn with_alt(ev: Event) -> Event {
+    let Event::Key(mut k) = ev else {
+        panic!("{ev:?} is no key");
+    };
+    k.mods.alt = true;
+    Event::Key(k)
+}
+
+/// A Notepad offering the recovered text "kept", its box given the keyboard, and the box's window.
+fn offering(tmp: &Path) -> (Notepad, WinId, PathBuf) {
+    let mut np = recovering(tmp);
+    let dir = np.rescue_dir.clone().expect("dir");
+    let kept = write_recovery(&dir, 1, "a", &["kept"], Format::default()).expect("write");
+    np.offer_recovered();
+    let prompt = box_win(&np);
+    np.event(prompt, Event::Focus(true), &mut test_ctx());
+    (np, prompt, kept)
+}
+
+fn typing_under_the_box(np: &mut Notepad, prompt: WinId, text: &str) {
+    let mut ctx = test_ctx();
+    for c in text.chars() {
+        np.event(prompt, insert(c), &mut ctx);
+    }
+}
+
+/// Space and Enter press the box's button once the typing has rested.
+#[test]
+fn typing_as_the_recovery_box_comes_up_goes_to_the_text_and_answers_nothing() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let (mut np, prompt, kept) = offering(tmp.path());
+    let mut ctx = test_ctx();
+    typing_under_the_box(&mut np, prompt, "new line");
+    np.event(prompt, typed(keysym::RETURN, None, false), &mut ctx);
+    typing_under_the_box(&mut np, prompt, "b");
+    assert_eq!(np.edit.text(), "new line\nb");
+    assert_eq!(np.asks.win(), Some(prompt), "the box still asks");
+
+    np.typing = file::Typing::Over;
+    let reply = np.event(prompt, insert(' '), &mut ctx);
+    assert_eq!(np.edit.text(), "new line\nb");
+    assert_eq!(reply.spawn, [file::recovered_argv(&kept)], "Yes");
+    assert!(kept.exists());
+}
+
+#[test]
+fn a_letter_types_under_the_recovery_box_and_only_alt_makes_it_an_answer() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    for text in ["first line", "Notes for Monday", "yesterday"] {
+        let (mut np, prompt, _) = offering(tmp.path());
+        np.typing = file::Typing::Over;
+        typing_under_the_box(&mut np, prompt, text);
+        assert_eq!(np.edit.text(), text);
+        assert_eq!(np.asks.win(), Some(prompt), "the box still asks");
+    }
+
+    let _bin = reprisefs::trash::TempBin::at(tmp.path());
+    let (mut np, prompt, kept) = offering(tmp.path());
+    np.event(prompt, with_alt(insert('n')), &mut test_ctx());
+    assert!(np.asks.is_empty(), "No");
+    assert!(!kept.exists());
+    assert_eq!(np.edit.text(), "");
+}
+
+#[test]
+fn a_paste_under_the_recovery_box_goes_to_the_text() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let (mut np, prompt, _) = offering(tmp.path());
+    let mut ctx = test_ctx();
+    np.typing = file::Typing::Over;
+    let ctrl_v = Event::Key(KeyInput {
+        sym: 'v' as u32,
+        utf8: None,
+        mods: repriseapp::Mods {
+            ctrl: true,
+            ..Default::default()
+        },
+        edit: Some(EditKey::Paste),
+    });
+    assert!(np.event(prompt, ctrl_v, &mut ctx).paste);
+    np.typing = file::Typing::Over;
+    np.event(prompt, Event::Pasted("pasted".into()), &mut ctx);
+    typing_under_the_box(&mut np, prompt, " on");
+    assert_eq!(np.edit.text(), "pasted on", "a paste starts the typing");
+    assert_eq!(np.asks.win(), Some(prompt), "the box still asks");
+}
+
+#[test]
+fn typing_as_the_next_recovery_box_comes_up_goes_to_the_text_too() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let _bin = reprisefs::trash::TempBin::at(tmp.path());
+    let dir = tmp.path().join("recovery");
+    write_recovery(&dir, 2, "b", &["b"], Format::default()).expect("write");
+    let (mut np, prompt, _) = offering(tmp.path());
+    np.event(prompt, with_alt(insert('n')), &mut test_ctx());
+    let next = box_win(&np);
+    np.event(next, Event::Focus(true), &mut test_ctx());
+    typing_under_the_box(&mut np, next, " x");
+    assert_eq!(np.edit.text(), " x");
+    assert_eq!(np.asks.win(), Some(next), "the box still asks");
+}
+
+#[test]
+fn the_recovery_box_takes_keys_once_the_typing_rests_or_it_is_clicked_or_left() {
+    use std::time::{Duration, Instant};
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let (mut np, prompt, _) = offering(tmp.path());
+    let (at, long) = (Instant::now(), Duration::from_secs(61));
+    let key = insert(' ');
+    assert!(!np.types_under(MAIN, &key, at), "only the box's own keys");
+    assert!(np.types_under(prompt, &key, at + long / 2));
+    assert!(
+        np.types_under(prompt, &key, at + long),
+        "each key starts it again"
+    );
+    let shift = typed(keysym::SHIFT_L, None, true);
+    let escape = typed(keysym::ESCAPE, None, false);
+    for other in [shift, escape] {
+        assert!(!np.types_under(prompt, &other, at + long));
+    }
+    assert!(!np.types_under(prompt, &key, at + long * 2));
+
+    let press = Event::Pointer(PointerInput::Press {
+        x: 0,
+        y: 0,
+        button: BTN_LEFT,
+        time: 0,
+        mods: Default::default(),
+    });
+    for ends in [press, Event::Focus(false)] {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let (mut np, prompt, _) = offering(tmp.path());
+        assert!(!np.types_under(prompt, &ends, at));
+        np.types_under(prompt, &Event::Focus(true), at);
+        assert!(!np.types_under(prompt, &key, at), "{ends:?}");
+    }
+}
+
 #[test]
 fn closing_the_recovered_prompt_then_the_window_quits_an_unchanged_file_and_keeps_the_text() {
     let tmp = tempfile::tempdir().expect("tempdir");

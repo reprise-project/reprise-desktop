@@ -171,6 +171,7 @@ struct Notepad {
     recycling: Vec<(String, reprisexdg::worker::Answer<std::io::Result<()>>)>,
     /// A recovery file Yes opens whose read has not answered: it opens on the wake it lands on.
     recovering: Option<(PathBuf, reprisexdg::worker::Answer<file::Rescue>)>,
+    typing: file::Typing,
     /// The open of a file whose read has not answered: its box holds the windows' input back.
     opening: Option<opening::Opening>,
     /// No on Save changes before an open, held while the Open dialog it opened is up: the text
@@ -293,6 +294,7 @@ impl Notepad {
             home_wake: Default::default(),
             recycling: Vec::new(),
             recovering: None,
+            typing: file::Typing::default(),
             opening: None,
             discarding: None,
             #[cfg(test)]
@@ -570,7 +572,7 @@ impl App for Notepad {
             FONT => self.font_event(ev, ctx),
             w if self.zip_save.owns(w) => self.zip_save.event(&ev, ctx),
             w if self.printing.owns(w) => self.print_event(w, ev, ctx),
-            w if self.asks.owns(w) => self.ask_event(w, ev),
+            w if self.asks.owns(w) => self.ask_event(w, ev, ctx),
             w if self.about.owns(w) => self.about.event(&ev, &self.dialog_text, &self.forms),
             OPEN => self.open_event(ev, ctx),
             SAVEAS => self.saveas_event(ev, ctx),
