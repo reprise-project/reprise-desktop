@@ -325,9 +325,16 @@ fn squeeze(over: i32, rows: &mut [i32], gives: &[i32]) {
 
 /// The rows at 100%, closed up to fit a client `height` tall: one too short for the pictures has
 /// the icons, in file blocks that share the height left.
-fn plan(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits, height: i32) -> Plan {
+fn plan(
+    f: &Fields,
+    text: &TextRenderer,
+    px: u32,
+    u: TextUnits,
+    (width, height): (i32, i32),
+) -> Plan {
+    let first_w = FIRST_MAX_W.min(width - TEXT_X - MARGIN);
     let left = |p: &Plan| height - (p.button_y + BUTTON_H + MARGIN);
-    let of = |more| plan_of(f, text, px, u, height, more);
+    let of = |more| plan_of(f, text, px, u, (first_w, height), more);
     if !f.pictures {
         return of(0);
     }
@@ -342,15 +349,23 @@ fn plan(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits, height: i32) -> 
     }
 }
 
-/// [`plan`] with each file block `more` px taller than an icon, a picture's height at [`TALL`].
-fn plan_of(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits, height: i32, more: i32) -> Plan {
+/// [`plan`] with its first line at most `first_w` wide and each file block `more` px taller than
+/// an icon, a picture's height at [`TALL`].
+fn plan_of(
+    f: &Fields,
+    text: &TextRenderer,
+    px: u32,
+    u: TextUnits,
+    (first_w, height): (i32, i32),
+    more: i32,
+) -> Plan {
     let what = match f.subject {
         Subject::File { .. } => "file",
         Subject::Folder => "folder",
     };
     let foot = foot(f);
     let over = |rows: &[i32]| rows.last().map_or(0, |y| y + BUTTON_H + MARGIN - height);
-    let mut lines = vec![(first_line(f, what, text, px, u), TEXT_Y)];
+    let mut lines = vec![(first_line(f, what, text, px, u.len(first_w)), TEXT_Y)];
     match &f.subject {
         Subject::File { existing, incoming } => {
             let button_y = FILE_BUTTON_Y + 2 * more;
@@ -412,11 +427,17 @@ fn plan_of(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits, height: i32, 
     }
 }
 
-/// The first line on one row: a long name widens the prompt up to `FIRST_MAX_W`, then the folder
-/// loses its start at a slash (".../2024/Q3") and, past that, the name its end. A cut line keeps
-/// the whole line's language.
-fn first_line(f: &Fields, what: &str, text: &TextRenderer, px: u32, u: TextUnits) -> Cut<'static> {
-    let line = |dir: Option<&str>, name: &str| match dir {
+/// The first line, whole.
+fn whole_first_line(f: &Fields) -> String {
+    let what = match f.subject {
+        Subject::File { .. } => "file",
+        Subject::Folder => "folder",
+    };
+    first_line_of(what, f.folder.as_deref(), &f.name)
+}
+
+fn first_line_of(what: &str, dir: Option<&str>, name: &str) -> String {
+    match dir {
         None => tr!("replacebox-contains", kind = what, name = name),
         Some(dir) => tr!(
             "replacebox-folder-contains",
@@ -424,8 +445,13 @@ fn first_line(f: &Fields, what: &str, text: &TextRenderer, px: u32, u: TextUnits
             dir = dir,
             name = name
         ),
-    };
-    let max = u.len(FIRST_MAX_W);
+    }
+}
+
+/// The first line on one row of `max` px: past that the folder loses its start at a slash
+/// (".../2024/Q3") and then the name its middle. A cut line keeps the whole line's language.
+fn first_line(f: &Fields, what: &str, text: &TextRenderer, px: u32, max: i32) -> Cut<'static> {
+    let line = |dir: Option<&str>, name: &str| first_line_of(what, dir, name);
     let full = line(f.folder.as_deref(), &f.name);
     let text = text.lang_of(&full);
     if text.measure(&full, false, px) <= max {
@@ -454,7 +480,10 @@ fn first_line(f: &Fields, what: &str, text: &TextRenderer, px: u32, u: TextUnits
     }
     let dir = f.folder.as_ref().map(|_| dots);
     let room = max - text.measure(&line(dir, ""), false, px);
-    shortened(line(dir, &text.ellipsize(&f.name, room, false, px).text))
+    shortened(line(
+        dir,
+        &text.ellipsize_name(&f.name, room, false, px).text,
+    ))
 }
 
 fn side_text_x(tall: bool) -> i32 {
@@ -468,7 +497,7 @@ fn button_row_w(n: usize, button_w: i32) -> i32 {
 /// The client size the prompt needs at 100%, for text set at `px` that grows by `u`: its own
 /// width, or wider for a long name, and tall enough for its rows and buttons.
 pub fn client(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits) -> (i32, i32) {
-    let p = plan(f, text, px, u, i32::MAX);
+    let p = plan(f, text, px, u, (i32::MAX, i32::MAX));
     let lines = p.lines.iter().map(|(l, _)| {
         let text = l
             .lang
@@ -522,7 +551,8 @@ fn layout(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits, room: (i32, i3
         ("incoming_icon", "incoming_size", "incoming_modified"),
     ];
     let (w, h) = room;
-    let p = plan(f, text, px, u, h);
+    let p = plan(f, text, px, u, room);
+    let whole = whole_first_line(f);
     let button_y = p.button_y.min(h - BUTTON_H - MARGIN).max(0);
     let tall = p.more == TALL;
     let mut items = Vec::new();
@@ -535,7 +565,11 @@ fn layout(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits, room: (i32, i3
     }
     for ((line, y), id) in p.lines.iter().zip(LINE_IDS) {
         let shown = crate::text::escape_mnemonic(&line.text);
-        items.push(Item::label_at(id, TEXT_X, *y, w - TEXT_X - MARGIN, &shown).lang(line.lang));
+        let item = Item::label_at(id, TEXT_X, *y, w - TEXT_X - MARGIN, &shown).lang(line.lang);
+        items.push(match id == LINE_IDS[0] && line.text != whole {
+            true => item.tip(whole.as_str()),
+            false => item,
+        });
     }
     for (i, ((y, side), (icon_id, size_id, date_id))) in p.sides.iter().zip(SIDE_IDS).enumerate() {
         let dy = p.more / 2;
@@ -887,9 +921,8 @@ mod tests {
         }
     }
 
-    /// A name too long for the widest prompt keeps its start and ends in "...".
     #[test]
-    fn a_name_past_the_widest_prompt_is_cut_at_its_end() {
+    fn a_name_past_the_widest_prompt_is_cut_in_its_middle() {
         let (text, px) = rend();
         let mut long = file();
         long.name = "a".repeat(400);
@@ -901,7 +934,47 @@ mod tests {
             line.starts_with("The folder '...' already contains a file named 'aaa"),
             "{line}"
         );
-        assert!(line.ends_with("a...'."), "{line}");
+        assert!(line.contains("a...a"), "{line}");
+        assert!(line.ends_with("aaa'."), "{line}");
+    }
+
+    /// Two names that differ near their end stay apart, long ones in a prompt as wide as it gets
+    /// and short ones in one fitted to a narrow client; the tip has the whole line.
+    #[test]
+    fn names_that_differ_near_their_end_stay_apart() {
+        let theme = Theme::default().with_form_text(200);
+        let (u, px) = (theme.text, theme.fonts.size_px);
+        let text = TextRenderer::load(&FontConfig::default());
+        let long = "Szerződés tervezet a nyári felújításról és a kert rendezéséről";
+        for (stem, end, size) in [
+            (long, ". változat.txt", (1100, 600)),
+            ("Szerződés tervezet", ".txt", (792, 520)),
+        ] {
+            let named = |n: u32| Fields {
+                name: format!("{stem} {n}{end}"),
+                ..file()
+            };
+            let [a, b] = [11, 12].map(|n| fitted(&named(n), &text, px, u, size));
+            let (a, b) = (a.item("line0").unwrap(), b.item("line0").unwrap());
+            let shown = |it: &Item| match &it.control {
+                form::Control::Label { text, .. } => text.clone(),
+                _ => panic!("line0 is a label"),
+            };
+            assert_ne!(shown(a), shown(b), "at {size:?}");
+            assert!(shown(a).contains("..."), "the premise: {}", shown(a));
+            assert!(shown(a).ends_with(&format!("11{end}'.")), "{}", shown(a));
+            assert!(
+                text.measure(&shown(a), false, px) <= u.len(a.rect.width),
+                "{} fits its row at {size:?}",
+                shown(a)
+            );
+            assert_eq!(
+                a.tip.as_deref(),
+                Some(whole_first_line(&named(11)).as_str())
+            );
+        }
+        let whole = form(&file(), &text, px, u);
+        assert_eq!(whole.item("line0").unwrap().tip, None);
     }
 
     /// At text 200 in an 840x420 client, shorter than its own, Confirm File Replace closes the
@@ -1174,7 +1247,7 @@ mod tests {
             ..f
         };
         let words = |f: &Fields| {
-            plan(f, &text, px, TextUnits::ONE, i32::MAX)
+            plan(f, &text, px, TextUnits::ONE, (i32::MAX, i32::MAX))
                 .lines
                 .into_iter()
                 .skip(1)
@@ -1300,7 +1373,7 @@ mod tests {
                 .lang
         };
         let built = form(
-            &name(format!("漢字{}の.txt", "a".repeat(200))),
+            &name(format!("漢字{0}の{0}.txt", "a".repeat(100))),
             &text,
             11,
             TextUnits::ONE,
