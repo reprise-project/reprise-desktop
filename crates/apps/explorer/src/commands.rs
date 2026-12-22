@@ -95,6 +95,8 @@ pub enum Command {
     Drop(reprisefs::ops::DropOp),
     DropCancel,
     Properties,
+    /// The shown folder's sheet, opened on its Customize page.
+    Customize,
     Undo,
     Redo,
     SelectAll,
@@ -760,6 +762,7 @@ impl Explorer {
             Command::Undo => self.undo_last(ctx),
             Command::Redo => self.redo_last(ctx),
             Command::Properties => self.properties(ctx),
+            Command::Customize => self.place_properties(self.place.clone(), true, ctx),
         }
     }
 }
