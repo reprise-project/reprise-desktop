@@ -90,6 +90,14 @@ pub struct TooltipView {
 }
 
 impl TooltipView {
+    #[cfg(test)]
+    pub(crate) fn info_shown(&self) -> Option<&str> {
+        match &self.shown.as_ref()?.tip {
+            Tip::Info(text) => Some(text),
+            _ => None,
+        }
+    }
+
     /// Whether a tip shows or waits to.
     #[cfg(test)]
     pub(crate) fn up_or_waiting(&self) -> bool {
@@ -226,6 +234,18 @@ pub fn hover_menu(state: &mut State, depth: usize, row: Option<usize>) {
         }
         s.menus.get(depth)?.kind.tip(row).map(Tip::Info)
     });
+}
+
+/// A click on greyed row `row` of menu `depth` did nothing: the tip saying why comes up at once.
+pub fn explain_greyed(state: &mut State, depth: usize, row: usize) {
+    let Some(tip) = state.menus.get(depth).and_then(|m| m.kind.tip(row)) else {
+        return;
+    };
+    hide(state);
+    let target = Target::Menu { depth, row };
+    state.tooltip.resting = Some(target);
+    state.tooltip.pending = Some((target, Tip::Info(tip)));
+    fired(state);
 }
 
 /// Menu `depth` opened a submenu: the tip of the row it hangs off goes, so it never covers it.

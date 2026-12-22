@@ -727,6 +727,17 @@ impl State {
             {
                 n.set_label(name.as_str());
             }
+            for (row, &id) in ids.iter().enumerate() {
+                let greyed = matches!(
+                    m.items.get(row),
+                    Some(MenuItem::Entry { enabled: false, .. })
+                );
+                if let Some(why) = m.kind.tip(row).filter(|_| greyed)
+                    && let Some(n) = tree.get_mut(id)
+                {
+                    n.set_description(why);
+                }
+            }
             focus = hot.unwrap_or(menu);
             if let Some((row, edit)) = &m.rename
                 && let Some(&parent) = ids.get(*row)
