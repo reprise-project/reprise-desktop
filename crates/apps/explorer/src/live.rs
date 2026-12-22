@@ -2632,6 +2632,30 @@ pub(crate) mod tests {
         assert!(!ex.image_dims.contains_key(&dir.path().join("c.png")));
     }
 
+    /// A picture turned, taken back and turned the other way within a second has its size and date
+    /// again, and asks for its thumbnail anew.
+    #[test]
+    fn a_picture_written_over_with_its_size_and_date_loses_its_thumbnail() {
+        let mut ctx = test_ctx();
+        let (dir, mut ex) = explorer(&mut ctx);
+        let path = dir.path().join("a.png");
+        ex.thumbs.deliver(picture_done(&ex, &path));
+        ex.wake(&mut ctx);
+        let thumb = |ex: &Explorer| ex.sv.entries[index_of(ex, "a.png")].thumb.is_some();
+        assert!(thumb(&ex));
+
+        let was = std::fs::metadata(&path).expect("stat");
+        let beside = dir.path().join("a.tmp");
+        std::fs::write(&beside, vec![b'#'; was.len() as usize]).expect("write");
+        let f = std::fs::File::options().write(true).open(&beside);
+        (f.expect("open").set_modified(was.modified().expect("date"))).expect("date it");
+        std::fs::rename(&beside, &path).expect("rename");
+        ex.refresh(&mut ctx);
+        let it = &ex.items[index_of(&ex, "a.png")];
+        assert_eq!(it.size, was.len());
+        assert!(!thumb(&ex));
+    }
+
     fn picture_done(ex: &Explorer, path: &Path) -> Done {
         Done {
             sized: true,

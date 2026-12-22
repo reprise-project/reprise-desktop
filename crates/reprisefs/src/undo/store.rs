@@ -46,8 +46,8 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use super::{
-    EntryId, FileId, Label, Landed, MergeStep, MergedFrom, Redo, Replaced, Reversed, Rewrote, Undo,
-    UndoStack, Undoable, ZipFile,
+    Dates, EntryId, FileId, Label, Landed, MergeStep, MergedFrom, Redo, Replaced, Reversed,
+    Rewrote, Undo, UndoStack, Undoable, ZipFile,
 };
 use crate::flock::Locked;
 use crate::trash::Trashed;
@@ -62,7 +62,7 @@ const RETRY_FOR: Duration = Duration::from_secs(30);
 /// How long a take waits for `.run`: long enough to outlast another process's `held` probe.
 const TAKE_PATIENCE: Duration = Duration::from_millis(20);
 
-const MAGIC: &[u8] = b"reprise-undo 7";
+const MAGIC: &[u8] = b"reprise-undo 8";
 
 /// How the history's head and its Redo list write `label`. Only [`MAGIC`] changing may change
 /// these, since an older or newer process reads the same file.
@@ -1078,11 +1078,20 @@ impl Out {
                 self.path(p);
                 self.id(*id);
             }
-            Undoable::Turned { path, cw, left } => {
+            Undoable::Turned {
+                path,
+                cw,
+                left,
+                dates,
+            } => {
                 self.field(b"turned");
                 self.path(path);
                 self.num(u8::from(*cw));
                 self.num(left);
+                for (secs, nanos) in [dates.was, dates.left] {
+                    self.num(secs);
+                    self.num(nanos);
+                }
             }
             Undoable::InZip {
                 zip,
@@ -1318,6 +1327,10 @@ impl<'b> In<'_, 'b> {
                 path: self.path()?,
                 cw: self.num::<u8>()? == 1,
                 left: self.num()?,
+                dates: Dates {
+                    was: (self.num()?, self.num()?),
+                    left: (self.num()?, self.num()?),
+                },
             },
             b"inzip" => Undoable::InZip {
                 zip: self.path()?,
@@ -1568,6 +1581,10 @@ mod tests {
                     path: "/a/p.jpg".into(),
                     cw: false,
                     left: u64::MAX,
+                    dates: Dates {
+                        was: (-1, 2),
+                        left: (i64::MAX, 3),
+                    },
                 },
                 Undoable::Extracted(
                     "/a/e".into(),
@@ -1678,7 +1695,7 @@ mod tests {
         let (t, a, _) = two_windows();
         let entry = |files: &str| {
             let fields = [
-                "reprise-undo 7",
+                "reprise-undo 8",
                 "Undo Delete",
                 "0:1",
                 "-",
@@ -1710,7 +1727,7 @@ mod tests {
         let (t, a, _) = two_windows();
         let nested = |depth: usize| {
             let mut fields = [
-                "reprise-undo 7",
+                "reprise-undo 8",
                 "Undo New",
                 "0:1",
                 "-",
@@ -1846,6 +1863,10 @@ mod tests {
                 path: "/a/p.jpg".into(),
                 cw: true,
                 left: 4,
+                dates: Dates {
+                    was: (1, 2),
+                    left: (3, 4),
+                },
             },
             Undoable::Copied("/a/c".into(), None),
             Undoable::New("/a/n".into(), None),

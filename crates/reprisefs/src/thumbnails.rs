@@ -321,6 +321,29 @@ impl Thumbnails {
     }
 }
 
+/// Removes the entries of the picture `path` from the user's cache, every program's and their
+/// failures too. For a picture changed in its file: the date it now has may be one an entry of
+/// other pixels was stored under.
+pub fn forget(path: &Path) {
+    if let Some(root) = Thumbnails::default_dir() {
+        forget_in(&root, path);
+    }
+}
+
+fn forget_in(root: &Path, path: &Path) {
+    let name = format!("{:x}.png", md5::compute(file_uri(path)));
+    let sizes = SIZES.iter().map(|(dir, _)| root.join(dir));
+    let fails = std::fs::read_dir(root.join("fail")).into_iter().flatten();
+    for dir in sizes.chain(fails.filter_map(Result::ok).map(|e| e.path())) {
+        let entry = dir.join(&name);
+        if let Err(e) = std::fs::remove_file(&entry)
+            && e.kind() != std::io::ErrorKind::NotFound
+        {
+            log::debug!("thumbnail cache: could not drop {}: {e}", entry.display());
+        }
+    }
+}
+
 /// What [`clear_written_by`] removed.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Cleared {
@@ -804,6 +827,37 @@ mod tests {
 
     /// A failure answers until the picture changes, and only for the
     /// program that filed it.
+    #[test]
+    fn a_forgotten_picture_has_no_entry_left_and_the_others_keep_theirs() {
+        let t = tempfile::tempdir().unwrap();
+        let root = t.path().join("cache");
+        let [a, b] = ["a.png", "b.png"].map(|n| t.path().join(n));
+        let mut cache = Thumbnails::at(root.clone(), "reprise-1", 1 << 20);
+        let mut other = Thumbnails::at(root.clone(), "other-2", 1 << 20);
+        for p in [&a, &b] {
+            std::fs::write(p, "x").unwrap();
+            let meta = std::fs::metadata(p).unwrap();
+            for (_, edge) in SIZES {
+                let thumb = Rgba {
+                    width: 1,
+                    height: 1,
+                    pixels: &[1; 4],
+                };
+                cache.put_made(p, &meta, edge, thumb, None);
+            }
+            cache.put_failed(p, &meta);
+            other.put_failed(p, &meta);
+        }
+        forget_in(&root, &a);
+        let held = |p: &Path| {
+            let meta = std::fs::metadata(p).unwrap();
+            let sizes = SIZES.map(|(_, edge)| cache.get(p, &meta, edge).is_some());
+            (sizes, cache.failed(p, &meta), other.failed(p, &meta))
+        };
+        assert_eq!(held(&a), ([false; 4], false, false));
+        assert_eq!(held(&b), ([true; 4], true, true));
+    }
+
     #[test]
     fn a_failure_is_remembered_until_the_picture_changes() {
         let (_dir, src, mut cache) = setup(1 << 20);

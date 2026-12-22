@@ -40,11 +40,11 @@ const RESORT_EVERY: Duration = Duration::from_secs(1);
 /// How many answers outlive their listing: past it, a new listing keeps only its own.
 const KEEP: usize = 10_000;
 
-/// A file's size and modification time: an answer holds while both stay.
-type Stamp = (u64, Option<i64>);
+/// A file's size, modification time and [`Item::changed`]: an answer holds while all stay.
+type Stamp = (u64, Option<i64>, Option<(i64, i64)>);
 
 fn stamp(it: &Item) -> Stamp {
-    (it.size, it.modified)
+    (it.size, it.modified, it.changed)
 }
 
 /// What a [`Want`] reads its file as.
@@ -1293,7 +1293,7 @@ mod tests {
         let stale = Want {
             path: it.path.clone(),
             kind: As::Sound,
-            stamp: (it.size + 1, it.modified),
+            stamp: (it.size + 1, it.modified, it.changed),
         };
         let _ = ex.media_landed(vec![stale], Some(vec![Probe::Read(song())]), &mut ctx);
         assert_eq!(details_of(&ex, "a.mp3"), None);

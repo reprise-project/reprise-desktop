@@ -5,12 +5,13 @@
 use crate::orient::{self, Orient, Stuck};
 use crate::pngturn;
 use crate::progress;
-use crate::undo::{Changed, Fnv, Replaced, Since, Stamp, Undoable};
+use crate::undo::{Changed, Dates, Fnv, Replaced, Since, Stamp, Undoable};
 use reprisekit::controls::msgbox::Message;
 use reprisekit::tr;
 use std::collections::HashSet;
 use std::fs::{File, Metadata};
 use std::io::{self, Read, Write};
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, SystemTime};
@@ -26,8 +27,10 @@ const MIN_PIXELS: u64 = 24 << 20;
 /// How much of a picture is read or written between two steps of its job.
 const STEP: usize = 1 << 20;
 
-/// How much later than the picture it replaces a turned one is dated at least: caches tell the two
-/// apart by whole seconds, and FAT keeps every other one.
+/// How much later than the picture it replaces a turned one is dated at least: other programs'
+/// caches tell the two apart by whole seconds, and FAT keeps every other one. A turn taken back has
+/// its old date again, so this program's caches tell pictures apart by more
+/// ([`crate::listing::Item::changed`]) and the shared one is told ([`crate::thumbnails::forget`]).
 const LATER: Duration = Duration::from_secs(2);
 
 /// Why a file was not turned.
@@ -103,7 +106,11 @@ pub(crate) fn turn_once(
         false => path.to_path_buf(),
     };
     let fresh = (seen.lock().unwrap_or_else(PoisonError::into_inner)).insert(real);
-    fresh.then(|| turn(&at, cw, None)).transpose()
+    let done = fresh.then(|| turn(&at, cw, None)).transpose()?;
+    if done.is_some() && at != path {
+        crate::thumbnails::forget(path);
+    }
+    Ok(done)
 }
 
 impl Turned {
@@ -116,20 +123,31 @@ impl Turned {
 }
 
 /// Reverses a turn that left `path` holding bytes of the fingerprint `left`: what reverses it
-/// again. A file changed since is refused.
-pub(crate) fn turn_back(path: &Path, cw: bool, left: u64) -> io::Result<(Undoable, Replaced)> {
-    turn(path, !cw, Some(left)).map_err(|why| match why {
+/// again. A file changed since is refused. The picture gets the date it had before that turn,
+/// unless something dated it since.
+pub(crate) fn turn_back(
+    path: &Path,
+    cw: bool,
+    left: u64,
+    dates: Dates,
+) -> io::Result<(Undoable, Replaced)> {
+    turn(path, !cw, Some((left, dates))).map_err(|why| match why {
         NotTurned::Io(e) => e,
         NotTurned::Changed => Changed::error(path, Since::Turned, false),
         why => io::Error::other(why.to_string()),
     })
 }
 
-/// Turns the picture at `path`, only while its bytes have the fingerprint `was` when given.
-fn turn(path: &Path, cw: bool, was: Option<u64>) -> Result<(Undoable, Replaced), NotTurned> {
+/// Turns the picture at `path`: given the fingerprint and the dates of the turn it takes back, only
+/// while its bytes have that fingerprint.
+fn turn(
+    path: &Path,
+    cw: bool,
+    back: Option<(u64, Dates)>,
+) -> Result<(Undoable, Replaced), NotTurned> {
     let read = std::fs::metadata(path)?;
     let bytes = read_in_steps(path)?;
-    if was.is_some_and(|was| was != fingerprint(&bytes)) {
+    if back.is_some_and(|(left, _)| left != fingerprint(&bytes)) {
         return Err(Changed::error(path, Since::Turned, false).into());
     }
     let by = if cw { Orient::CW } else { Orient::CCW };
@@ -143,11 +161,18 @@ fn turn(path: &Path, cw: bool, was: Option<u64>) -> Result<(Undoable, Replaced),
     if crate::ops::is_read_only(path) {
         return Err(NotTurned::ReadOnly);
     }
-    let replaced = write_over(path, &read, &turned)?;
+    // By the second: a network drive may keep less of a date than it first tells.
+    let date = back.filter(|(_, dates)| dates.left.0 == read.mtime());
+    let replaced = write_over(path, &read, &turned, date.map(|(_, dates)| dates.was))?;
+    crate::thumbnails::forget(path);
     let undo = Undoable::Turned {
         path: path.to_path_buf(),
         cw,
         left: fingerprint(&turned),
+        dates: Dates {
+            was: replaced.read.mtime,
+            left: replaced.left.mtime,
+        },
     };
     Ok((undo, replaced))
 }
@@ -198,9 +223,24 @@ fn hold() -> io::Result<()> {
     progress::current().map_or(Ok(()), |job| job.hold())
 }
 
-/// Writes `turned` over the picture at `path`, dated [`LATER`] than it at least, only while that is
-/// still the file `read` describes and its job is not cancelled.
-fn write_over(path: &Path, read: &Metadata, turned: &[u8]) -> Result<Replaced, NotTurned> {
+/// The modification time `secs` and `nanos` past 1970, `secs` negative before it.
+fn time((secs, nanos): (i64, i64)) -> Option<SystemTime> {
+    let whole = Duration::from_secs(secs.unsigned_abs());
+    let second = match secs < 0 {
+        true => SystemTime::UNIX_EPOCH.checked_sub(whole),
+        false => SystemTime::UNIX_EPOCH.checked_add(whole),
+    };
+    second?.checked_add(Duration::from_nanos(nanos.unsigned_abs()))
+}
+
+/// Writes `turned` over the picture at `path`, dated `date`, or [`LATER`] than it at least without
+/// one, only while that is still the file `read` describes and its job is not cancelled.
+fn write_over(
+    path: &Path,
+    read: &Metadata,
+    turned: &[u8],
+    date: Option<(i64, i64)>,
+) -> Result<Replaced, NotTurned> {
     hold()?;
     // After the hold, which lasts as long as a pause: a write in place checks nothing later.
     if !is_still(path, read) {
@@ -216,8 +256,9 @@ fn write_over(path: &Path, read: &Metadata, turned: &[u8]) -> Result<Replaced, N
             progress::step();
         }
         let least = read.modified()?.checked_add(LATER);
-        if let Some(least) = least.filter(|least| SystemTime::now() < *least)
-            && let Err(e) = f.set_modified(least)
+        let least = least.filter(|least| SystemTime::now() < *least);
+        if let Some(date) = date.and_then(time).or(least)
+            && let Err(e) = f.set_modified(date)
         {
             log::debug!("date {}: {e}", path.display());
         }
@@ -290,7 +331,6 @@ fn turn_all(paths: &[PathBuf], cw: bool) -> Turned {
 mod tests {
     use super::*;
     use crate::undo::{Label, SharedUndo, landed};
-    use std::os::unix::fs::MetadataExt;
 
     fn jpeg() -> Vec<u8> {
         let mut bytes = Vec::new();
@@ -644,6 +684,59 @@ mod tests {
         }
     }
 
+    fn dated(path: &Path) -> (i64, i64) {
+        let m = std::fs::metadata(path).unwrap();
+        (m.mtime(), m.mtime_nsec())
+    }
+
+    #[test]
+    fn undo_and_redo_of_a_turn_give_the_picture_the_date_it_had() {
+        for old in [(1_068_854_400, 123_456_789), (-86_400, 5)] {
+            let t = tempfile::tempdir().unwrap();
+            let path = t.path().join("a.jpg");
+            std::fs::write(&path, jpeg()).unwrap();
+            let f = File::options().write(true).open(&path).unwrap();
+            f.set_modified(time(old).unwrap()).unwrap();
+            let undos = SharedUndo::at(t.path().join("undo"));
+            let mut dates = vec![dated(&path)];
+            assert_eq!(dates, [old]);
+            for _ in 0..2 {
+                let turned = turn_all(std::slice::from_ref(&path), true);
+                undos.push_turned(turned.undos, &turned.replaced);
+                dates.push(dated(&path));
+            }
+            assert!(dates[1].0 > old.0 && dates[2].0 > dates[1].0, "{dates:?}");
+            for (redo, turns) in [
+                (false, 1),
+                (false, 0),
+                (true, 1),
+                (true, 2),
+                (false, 1),
+                (false, 0),
+            ] {
+                assert_eq!(step(&undos, redo), None);
+                assert_eq!(dated(&path), dates[turns], "{turns} turns, redo: {redo}");
+                assert_eq!(facing(&path), Some(Orient::turns(turns as u8)));
+            }
+        }
+    }
+
+    #[test]
+    fn undo_of_a_turn_leaves_a_date_given_since() {
+        let t = tempfile::tempdir().unwrap();
+        let path = t.path().join("a.jpg");
+        std::fs::write(&path, jpeg()).unwrap();
+        let undos = SharedUndo::at(t.path().join("undo"));
+        let turned = turn_all(std::slice::from_ref(&path), true);
+        undos.push_turned(turned.undos, &turned.replaced);
+        let since = (dated(&path).0 + 3600, 0);
+        let f = File::options().write(true).open(&path).unwrap();
+        f.set_modified(time(since).unwrap()).unwrap();
+        assert_eq!(step(&undos, false), None);
+        assert_eq!(facing(&path), Some(Orient::UPRIGHT));
+        assert!(dated(&path).0 > since.0, "dated anew, not back");
+    }
+
     #[test]
     fn a_picture_written_while_it_turns_keeps_that_write_and_is_named() {
         let t = tempfile::tempdir().unwrap();
@@ -759,7 +852,8 @@ mod tests {
         let meter = Arc::new(progress::Meter::default());
         meter.set_paused(true);
         let wrote = std::thread::scope(|s| {
-            let job = s.spawn(|| progress::metered(&meter, || write_over(&a, &read, b"turned")));
+            let job =
+                s.spawn(|| progress::metered(&meter, || write_over(&a, &read, b"turned", None)));
             while !meter.parked() {
                 assert!(
                     !job.is_finished(),

@@ -99,7 +99,7 @@ fn a_desktop_cell_wears_its_folders_picture() {
 }
 
 fn picture(path: &str, stamp: Option<u64>) -> FolderPicture {
-    let at = |n| (std::time::UNIX_EPOCH + Duration::from_secs(n), n);
+    let at = |n| (std::time::UNIX_EPOCH + Duration::from_secs(n), (0, 0), n);
     FolderPicture {
         path: PathBuf::from(path),
         stamp: stamp.map(at),
