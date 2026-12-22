@@ -403,7 +403,8 @@ pub fn config_changed(state: &mut State) {
 pub fn show(state: &mut State, n: Notification) {
     let looking = crate::notifycenter::is_open(state);
     if !n.transient {
-        for id in state.notify.log.record(&n, now(), looking) {
+        let sizes = crate::notifycenter::icon_sizes(state);
+        for id in state.notify.log.record(&n, now(), looking, &sizes) {
             drop_balloon(state, id);
             crate::tray::notification_closed(state, id, REASON_EXPIRED);
         }

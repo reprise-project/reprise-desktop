@@ -755,9 +755,9 @@ mod tests {
         assert_eq!(buttons, ["Edit", "Show in Folder"]);
         let picture = n.image.iter().max_by_key(|s| s.width).expect("the picture");
         let at = |x: u32, y: u32| picture.pixels[(y * picture.width + x) as usize];
-        assert_eq!(picture.width, 96);
-        assert_eq!(at(48, 48), 0xFF00_00FF, "the shot fills the middle");
-        assert_eq!(at(48, 4), 0, "and keeps its shape, clear above");
+        assert_eq!(picture.width, 48, "the largest the history keeps");
+        assert_eq!(at(24, 24), 0xFF00_00FF, "the shot fills the middle");
+        assert_eq!(at(24, 2), 0, "and keeps its shape, clear above");
 
         crate::spawn::record();
         invoke(&mut h.state, id, "edit");

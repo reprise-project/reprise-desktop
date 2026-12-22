@@ -1,8 +1,8 @@
 //! The notification history behind the tray's bell: non-transient notifications, newest first, and Do Not Disturb.
 //! Pure bookkeeping: `notifyview` turns what these return into balloons and bus signals.
 
-use crate::tray::Notification;
 use crate::tray::notify::Urgency;
+use crate::tray::{Notification, drawn_from};
 use std::collections::VecDeque;
 
 pub const MAX_ENTRIES: usize = 50;
@@ -112,20 +112,33 @@ impl Log {
     /// screen, where nothing is unseen. Returns the ids that fell off the
     /// end, or past their program's [`MAX_PER_PROGRAM`], while still open,
     /// which expire; an open critical one goes only when nothing else can. The history keeps
-    /// no [`Notification::picture`] nor its icon sizes: only a balloon shows it, and a stored
-    /// one shows its app icon.
-    pub fn record(&mut self, n: &Notification, time: i64, looking: bool) -> Vec<u32> {
+    /// no [`Notification::picture`] nor its icon sizes, and no action icons: only a balloon shows
+    /// them, and a stored one shows its app icon. Of the icon its row draws it keeps the sources
+    /// for `icon_sizes`.
+    pub fn record(
+        &mut self,
+        n: &Notification,
+        time: i64,
+        looking: bool,
+        icon_sizes: &[i32],
+    ) -> Vec<u32> {
         self.entries.retain(|e| e.n.id != n.id);
         let image = match n.picture {
             Some(_) => Vec::new(),
-            None => n.image.clone(),
+            None => drawn_from(&n.image, icon_sizes),
+        };
+        let app_icon = match image.is_empty() {
+            true => drawn_from(&n.app_icon, icon_sizes),
+            false => Vec::new(),
         };
         self.entries.insert(
             0,
             Entry {
                 n: Notification {
+                    app_icon,
                     picture: None,
                     image,
+                    action_icons: Default::default(),
                     ..n.clone()
                 },
                 time,
@@ -258,9 +271,9 @@ mod tests {
         };
         let mut log = Log::default();
         assert_eq!(log.newest_to_answer(), None);
-        log.record(&acting(1), 1, false);
-        log.record(&acting(2), 2, false);
-        log.record(&note(3), 3, false);
+        log.record(&acting(1), 1, false, &[16]);
+        log.record(&acting(2), 2, false, &[16]);
+        log.record(&note(3), 3, false, &[16]);
         assert_eq!(log.newest_to_answer(), Some(2));
         log.close(2);
         assert_eq!(
@@ -279,10 +292,10 @@ mod tests {
             ..note(id)
         };
         let mut log = Log::default();
-        log.record(&from(1, "mail"), 1, false);
+        log.record(&from(1, "mail"), 1, false, &[16]);
         let mut dropped = Vec::new();
         for id in 2..=30 {
-            dropped.extend(log.record(&from(id, "spam"), id as i64, false));
+            dropped.extend(log.record(&from(id, "spam"), id as i64, false, &[16]));
         }
         let spam = log.entries.iter().filter(|e| e.n.key == "spam").count();
         assert_eq!(spam, MAX_PER_PROGRAM);
@@ -299,30 +312,30 @@ mod tests {
         let mut log = Log::default();
         let mut grant = from(1, "Reprise");
         grant.urgency = Urgency::Critical;
-        log.record(&grant, 0, false);
+        log.record(&grant, 0, false, &[16]);
         let mut dropped = Vec::new();
         for id in 2..=30 {
-            dropped.extend(log.record(&from(id, "Reprise"), 0, false));
+            dropped.extend(log.record(&from(id, "Reprise"), 0, false, &[16]));
         }
         for id in 31..=100 {
-            dropped.extend(log.record(&from(id, &format!("p{id}")), 0, false));
+            dropped.extend(log.record(&from(id, &format!("p{id}")), 0, false, &[16]));
         }
         assert!(log.get(1).is_some_and(|e| e.open), "{dropped:?}");
         assert!(!dropped.contains(&1));
         assert_eq!(log.entries.len(), MAX_ENTRIES);
         log.close(1);
-        log.record(&from(101, "p101"), 0, false);
+        log.record(&from(101, "p101"), 0, false, &[16]);
         assert!(log.get(1).is_none(), "once closed it may go");
     }
 
     #[test]
     fn newest_first_and_a_replace_moves_to_the_top() {
         let mut log = Log::default();
-        log.record(&note(1), 10, false);
-        log.record(&note(2), 20, false);
+        log.record(&note(1), 10, false, &[16]);
+        log.record(&note(2), 20, false, &[16]);
         let mut again = note(1);
         again.summary = "updated".into();
-        log.record(&again, 30, false);
+        log.record(&again, 30, false, &[16]);
         let ids: Vec<u32> = log.entries.iter().map(|e| e.n.id).collect();
         assert_eq!(ids, [1, 2]);
         assert_eq!(log.entries[0].n.summary, "updated");
@@ -337,12 +350,12 @@ mod tests {
         };
         let mut log = Log::default();
         for id in 1..=MAX_ENTRIES as u32 {
-            assert!(log.record(&own(id), 0, false).is_empty());
+            assert!(log.record(&own(id), 0, false, &[16]).is_empty());
         }
-        assert_eq!(log.record(&own(100), 0, false), vec![1]);
+        assert_eq!(log.record(&own(100), 0, false, &[16]), vec![1]);
         log.close(2);
         assert_eq!(
-            log.record(&own(101), 0, false),
+            log.record(&own(101), 0, false, &[16]),
             Vec::<u32>::new(),
             "a closed entry falls off without a signal"
         );
@@ -353,11 +366,11 @@ mod tests {
     #[test]
     fn unseen_counts_only_while_nobody_looks() {
         let mut log = Log::default();
-        log.record(&note(1), 0, false);
-        log.record(&note(2), 0, true);
+        log.record(&note(1), 0, false, &[16]);
+        log.record(&note(2), 0, true, &[16]);
         assert_eq!(log.unseen, 1);
         log.unseen = 0;
-        log.record(&note(3), 0, false);
+        log.record(&note(3), 0, false, &[16]);
         assert_eq!(log.unseen, 1);
         log.remove(3);
         assert_eq!(log.unseen, 1.min(log.entries.len()));
@@ -367,7 +380,7 @@ mod tests {
     fn close_remove_and_clear_report_what_was_open() {
         let mut log = Log::default();
         for id in 1..=3 {
-            log.record(&note(id), 0, false);
+            log.record(&note(id), 0, false, &[16]);
         }
         assert!(log.close(1));
         assert!(!log.close(1), "already closed");
@@ -384,7 +397,7 @@ mod tests {
         for (id, app) in [(1, "Mail"), (2, "Chat"), (3, "Mail")] {
             let mut n = note(id);
             n.key = app.into();
-            log.record(&n, 0, false);
+            log.record(&n, 0, false, &[16]);
         }
         log.close(1);
         assert_eq!(log.clear_app("Mail"), vec![3], "only the open one");
@@ -394,16 +407,52 @@ mod tests {
     }
 
     #[test]
+    fn an_entry_keeps_only_the_icons_its_rows_draw() {
+        let solid = |w: u32| reprisekit::icon::IconSource {
+            width: w,
+            height: w,
+            pixels: vec![0xFF00_00FF; (w * w) as usize],
+        };
+        let icons: Vec<_> = crate::tray::NOTIFY_SIZES.map(|w| solid(w as u32)).into();
+        let with_image = Notification {
+            app_icon: icons.clone(),
+            image: icons.clone(),
+            action_icons: [("open".to_string(), icons)].into(),
+            ..note(1)
+        };
+        let without = Notification {
+            image: Vec::new(),
+            ..with_image.clone()
+        };
+        let mut log = Log::default();
+        let widths = |icons: &[reprisekit::icon::IconSource]| -> Vec<u32> {
+            icons.iter().map(|s| s.width).collect()
+        };
+        for (sizes, kept) in [(&[16, 48][..], [16, 48]), (&[40, 80], [32, 96])] {
+            for (n, app, image) in [(&with_image, &[][..], &kept[..]), (&without, &kept, &[])] {
+                log.record(n, 0, false, sizes);
+                let stored = &log.entries[0].n;
+                assert_eq!(widths(&stored.app_icon), app, "app icon at {sizes:?}");
+                assert_eq!(widths(&stored.image), image, "image at {sizes:?}");
+                assert!(
+                    stored.action_icons.is_empty(),
+                    "a row draws no buttons' icons"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn a_replied_entry_keeps_its_mark_once_closed_until_replaced() {
         let mut log = Log::default();
-        log.record(&note(1), 0, false);
-        log.record(&note(2), 0, false);
+        log.record(&note(1), 0, false, &[16]);
+        log.record(&note(2), 0, false, &[16]);
         log.mark_replied(1);
         log.close(1);
         let e = log.get(1).unwrap();
         assert!(e.replied && !e.open);
         assert!(!log.get(2).unwrap().replied);
-        log.record(&note(1), 1, false);
+        log.record(&note(1), 1, false, &[16]);
         assert!(
             !log.get(1).unwrap().replied,
             "a new message under the same id"
@@ -494,7 +543,7 @@ mod tests {
     fn the_hold_replaces_by_id_caps_and_releases_what_is_still_open() {
         let mut log = Log::default();
         for id in 1..=(MAX_HELD as u32 + 2) {
-            log.record(&note(id), 0, false);
+            log.record(&note(id), 0, false, &[16]);
             log.hold(note(id));
         }
         let ids = |log: &Log| log.held.iter().map(|n| n.id).collect::<Vec<_>>();
@@ -541,7 +590,7 @@ mod tests {
             ("default".into(), String::new()),
             ("open".into(), "Open".into()),
         ];
-        log.record(&n, 0, false);
+        log.record(&n, 0, false, &[16]);
         assert!(log.get(1).unwrap().can_invoke("open"));
         assert!(!log.get(1).unwrap().can_invoke("reply"));
         log.sender_gone(":1.8");
@@ -549,7 +598,7 @@ mod tests {
         log.sender_gone(":1.7");
         assert!(!log.get(1).unwrap().can_invoke("open"));
         let mut log = Log::default();
-        log.record(&n, 0, false);
+        log.record(&n, 0, false, &[16]);
         log.close(1);
         assert!(!log.get(1).unwrap().can_invoke("default"));
     }
