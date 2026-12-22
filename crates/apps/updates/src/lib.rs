@@ -603,12 +603,16 @@ impl repriseapp::Extended for UpdatesApp {
 
 impl UpdatesApp {
     fn dispatch(&mut self, _win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
-        self.load_icons(ctx);
         if matches!(ev, Event::Wake) {
             let reply = self.wake();
-            self.sync_window(ctx);
+            // A window never shown has no checks to keep: until then its fonts and icons wait.
+            if !self.hidden || self.icon_loaded {
+                self.load_icons(ctx);
+                self.sync_window(ctx);
+            }
             return reply;
         }
+        self.load_icons(ctx);
         self.sync_window(ctx);
         let out = match self.list_input(&ev, ctx) {
             Some(out) => out,
@@ -1027,6 +1031,36 @@ mod tests {
             reprisekit::text::TextRenderer::load(&fonts),
             reprisekit::theme::Theme::default(),
         )
+    }
+
+    #[test]
+    fn updates_found_before_the_window_shows_leave_fonts_and_icons_unread() {
+        use reprisekit::icontheme::{IconCache, IconTheme};
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let read = Arc::new(AtomicBool::new(false));
+        let icons = {
+            let read = read.clone();
+            IconCache::deferred(move || {
+                read.store(true, Ordering::Relaxed);
+                IconTheme::load("test", &[])
+            })
+        };
+        let theme = reprisekit::theme::Theme::default();
+        let text = std::rc::Rc::new(reprisekit::text::TextRenderer::deferred(&theme.fonts));
+        let mut ctx = Ctx::new(theme, text, icons, repriseapp::Waker::noop());
+        let (tx, rx) = std::sync::mpsc::channel();
+        let mut app = UpdatesApp {
+            msgs: Some(rx),
+            ..UpdatesApp::new(true)
+        };
+        app.worker_msg(found(Ok(vec![update("a")])));
+        app.event(repriseapp::MAIN, Event::Wake, &mut ctx);
+        assert!(!ctx.text.has_read_fonts() && !read.load(Ordering::Relaxed));
+        tx.send(reprisetray::Rows::clicked(&tray::TrayMsg::Open))
+            .unwrap();
+        app.event(repriseapp::MAIN, Event::Wake, &mut ctx);
+        assert!(ctx.text.has_read_fonts() && read.load(Ordering::Relaxed));
     }
 
     #[test]

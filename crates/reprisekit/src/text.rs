@@ -885,9 +885,74 @@ fn pixel(c: &Canvas, x: i32, y: i32) -> u32 {
     c.pixels[y as usize * c.device_size().0 as usize + x as usize]
 }
 
-pub struct TextRenderer {
+/// The font files a [`TextRenderer`] draws with.
+#[derive(Default)]
+struct Faces {
     regular: Option<LoadedFace>,
     bold: Option<LoadedFace>,
+    shell_dlg: Option<Box<TextRenderer>>,
+    /// The UI face draws at `n / d` of the px asked for ([`FontConfig::face_scale`]).
+    face_scale: Option<[u32; 2]>,
+}
+
+impl Faces {
+    fn read(cfg: &FontConfig) -> Faces {
+        let library = match Library::init() {
+            Ok(l) => Some(l),
+            Err(e) => {
+                log::warn!("FreeType init failed: {e}; text will not be drawn");
+                None
+            }
+        };
+        let style = if cfg.italic {
+            fontdb::Style::Italic
+        } else {
+            fontdb::Style::Normal
+        };
+        let (regular, bold) = match &library {
+            Some(lib) => {
+                if cfg.full_hinting {
+                    full_hinting(lib);
+                }
+                let db = system_fonts(&cfg.family);
+                load_faces(lib, &db, &cfg.family, true, style)
+            }
+            None => (None, None),
+        };
+        if regular.is_none() {
+            log::warn!("no usable font found; text will not be drawn");
+        }
+        let face_scale = regular.as_ref().and_then(|f| {
+            (cfg.face_scale.iter())
+                .find(|(family, _)| *family == f.family)
+                .map(|&(_, k)| k)
+        });
+        let mut faces = Faces {
+            regular,
+            bold,
+            shell_dlg: None,
+            face_scale,
+        };
+        if let Some(second) = (cfg.shell_dlg.as_deref()).and_then(|spec| load_shell_dlg(spec, cfg))
+        {
+            faces.add_shell_dlg(second);
+        }
+        faces
+    }
+
+    fn add_shell_dlg(&mut self, mut second: TextRenderer) {
+        second.line_faces = (self.regular.as_ref())
+            .zip(self.bold.as_ref())
+            .map(|(r, b)| (r.face.clone(), b.face.clone()));
+        second.metrics.borrow_mut().clear();
+        second.lead = 1;
+        self.shell_dlg = Some(Box::new(second));
+    }
+}
+
+pub struct TextRenderer {
+    /// Read from `config` on first use, as [`TextRenderer::deferred`] says.
+    faces: OnceCell<Faces>,
     antialias: bool,
     /// Shared with its [`TextRenderer::inked`], [`TextRenderer::without_colour`] and
     /// [`TextRenderer::colour_only`] variants, which draw the same glyphs.
@@ -897,7 +962,6 @@ pub struct TextRenderer {
     /// (ascender, descender, line height) per (bold, size); asked of FreeType once because a size
     /// change invalidates the face's hinting state.
     metrics: RefCell<FxHashMap<(bool, u32), LineMetrics>>,
-    shell_dlg: Option<Box<TextRenderer>>,
     /// The (regular, bold) faces line metrics come from when not this renderer's own: the second
     /// dialog font takes the UI font's so both sit on one baseline.
     line_faces: Option<(Face, Face)>,
@@ -932,8 +996,6 @@ pub struct TextRenderer {
     /// Lines draw as paragraphs this way, right to left when true; `None` takes each line's first
     /// strong character ([`TextRenderer::paragraph`]).
     para: Option<bool>,
-    /// The UI face draws at `n / d` of the px asked for ([`FontConfig::face_scale`]).
-    face_scale: Option<[u32; 2]>,
     /// The faces runs shaped in, whose slots [`Piece::Shaped`] names; shared with `cache`.
     shapers: Rc<RefCell<shape::Shapers>>,
     /// Every string's CJK chars take this language ([`TextRenderer::lang_of`]), else their own
@@ -1003,46 +1065,38 @@ impl TextRenderer {
     }
 
     pub fn load(cfg: &FontConfig) -> TextRenderer {
-        let library = match Library::init() {
-            Ok(l) => Some(l),
-            Err(e) => {
-                log::warn!("FreeType init failed: {e}; text will not be drawn");
-                None
-            }
-        };
-        let style = if cfg.italic {
-            fontdb::Style::Italic
-        } else {
-            fontdb::Style::Normal
-        };
-        let (regular, bold) = match &library {
-            Some(lib) => {
-                if cfg.full_hinting {
-                    full_hinting(lib);
-                }
-                let db = system_fonts(&cfg.family);
-                load_faces(lib, &db, &cfg.family, true, style)
-            }
-            None => (None, None),
-        };
-        if regular.is_none() {
-            log::warn!("no usable font found; text will not be drawn");
-        }
-        let mut r = TextRenderer::with_faces(regular, bold, cfg.antialias);
+        let r = TextRenderer::deferred(cfg);
+        r.read_fonts();
+        r
+    }
+
+    /// [`TextRenderer::load`] that reads the fonts when text is first measured or drawn, for a
+    /// program that may never show a window.
+    pub fn deferred(cfg: &FontConfig) -> TextRenderer {
+        let mut r = TextRenderer::with_faces(None, None, cfg.antialias);
+        r.faces = OnceCell::new();
         r.config = Some(cfg.clone());
-        r.face_scale = (r.regular.as_ref()).and_then(|f| {
-            (cfg.face_scale.iter())
-                .find(|(family, _)| *family == f.family)
-                .map(|&(_, k)| k)
-        });
-        match cfg
-            .shell_dlg
-            .as_deref()
-            .and_then(|spec| load_shell_dlg(spec, cfg))
-        {
-            Some(second) => r.with_shell_dlg(second),
-            None => r,
-        }
+        r
+    }
+
+    /// Reads a [`TextRenderer::deferred`] one's fonts now, ahead of a window about to open.
+    pub fn read_fonts(&self) {
+        self.faces();
+    }
+
+    fn faces(&self) -> &Faces {
+        (self.faces).get_or_init(|| self.config.as_ref().map(Faces::read).unwrap_or_default())
+    }
+
+    fn faces_mut(&mut self) -> &mut Faces {
+        self.faces();
+        self.faces.get_mut().expect("faces were just read")
+    }
+
+    /// Whether the fonts were read, for tests of a [`TextRenderer::deferred`] one.
+    #[doc(hidden)]
+    pub fn has_read_fonts(&self) -> bool {
+        self.faces.get().is_some()
     }
 
     fn with_faces(
@@ -1051,13 +1105,15 @@ impl TextRenderer {
         antialias: bool,
     ) -> TextRenderer {
         TextRenderer {
-            regular,
-            bold,
+            faces: OnceCell::from(Faces {
+                regular,
+                bold,
+                ..Faces::default()
+            }),
             antialias,
             cache: Rc::default(),
             lcd: Rc::default(),
             metrics: RefCell::default(),
-            shell_dlg: None,
             line_faces: None,
             lead: 0,
             fallback: RefCell::new(FallbackCache::default()),
@@ -1074,7 +1130,6 @@ impl TextRenderer {
             pass: Pass::All,
             variants: Default::default(),
             para: None,
-            face_scale: None,
             shapers: Rc::default(),
             lang: None,
             subpixel: None,
@@ -1139,9 +1194,14 @@ impl TextRenderer {
 
     /// These faces with empty caches, its second dialog font copied alike, then `set`.
     fn copy_with(&self, set: &impl Fn(&mut TextRenderer)) -> TextRenderer {
-        let mut t =
-            TextRenderer::with_faces(self.regular.clone(), self.bold.clone(), self.antialias);
-        t.shell_dlg = self.shell_dlg.as_ref().map(|s| Box::new(s.copy_with(set)));
+        let faces = self.faces();
+        let mut t = TextRenderer::with_faces(None, None, self.antialias);
+        t.faces = OnceCell::from(Faces {
+            regular: faces.regular.clone(),
+            bold: faces.bold.clone(),
+            shell_dlg: (faces.shell_dlg.as_ref()).map(|s| Box::new(s.copy_with(set))),
+            face_scale: faces.face_scale,
+        });
         t.line_faces = self.line_faces.clone();
         t.lead = self.lead;
         t.config = self.config.clone();
@@ -1150,7 +1210,6 @@ impl TextRenderer {
         t.own_glyphs = self.own_glyphs;
         t.ink_emoji = self.ink_emoji;
         t.pass = self.pass;
-        t.face_scale = self.face_scale;
         t.para = self.para;
         t.lang = self.lang;
         t.subpixel = self.subpixel;
@@ -1274,7 +1333,7 @@ impl TextRenderer {
 
     fn set_prescaled(&mut self) {
         self.prescaled = true;
-        if let Some(s) = self.shell_dlg.as_mut() {
+        if let Some(s) = self.faces_mut().shell_dlg.as_mut() {
             s.set_prescaled();
         }
     }
@@ -1293,26 +1352,19 @@ impl TextRenderer {
                     ..cfg.clone()
                 };
                 let mut t = TextRenderer::load(&cfg);
-                t.sheared = !t.regular.as_ref().is_some_and(|f| f.italic);
+                t.sheared = !t.faces().regular.as_ref().is_some_and(|f| f.italic);
                 t.ink_emoji = self.ink_emoji;
                 if self.prescaled {
                     t.set_prescaled();
                 }
-                t.regular.is_some().then(|| Box::new(t))
+                t.faces().regular.is_some().then(|| Box::new(t))
             })
             .as_deref()
             .unwrap_or(self)
     }
 
-    pub fn with_shell_dlg(mut self, mut second: TextRenderer) -> TextRenderer {
-        second.line_faces = self
-            .regular
-            .as_ref()
-            .zip(self.bold.as_ref())
-            .map(|(r, b)| (r.face.clone(), b.face.clone()));
-        second.metrics.borrow_mut().clear();
-        second.lead = 1;
-        self.shell_dlg = Some(Box::new(second));
+    pub fn with_shell_dlg(mut self, second: TextRenderer) -> TextRenderer {
+        self.faces_mut().add_shell_dlg(second);
         self
     }
 
@@ -1323,14 +1375,14 @@ impl TextRenderer {
     }
 
     pub fn dialog(&self, font: DialogFont) -> &TextRenderer {
-        match (font, &self.shell_dlg) {
+        match (font, &self.faces().shell_dlg) {
             (DialogFont::ShellDlg, Some(second)) => second,
             _ => self,
         }
     }
 
     pub fn has_shell_dlg(&self) -> bool {
-        self.shell_dlg.is_some()
+        self.faces().shell_dlg.is_some()
     }
 
     /// A faceless renderer whose printable ASCII glyphs are `advance(ch)` px wide and ink one pixel
@@ -1377,16 +1429,17 @@ impl TextRenderer {
     }
 
     pub fn has_face(&self, family: &str) -> bool {
-        self.regular.as_ref().is_some_and(|f| f.family == family)
+        (self.faces().regular.as_ref()).is_some_and(|f| f.family == family)
     }
 
     #[cfg(test)]
     pub(crate) fn is_italic(&self) -> bool {
-        self.regular.as_ref().is_some_and(|f| f.italic)
+        self.faces().regular.as_ref().is_some_and(|f| f.italic)
     }
 
     fn loaded(&self, bold: bool) -> Option<&LoadedFace> {
-        let f = if bold { &self.bold } else { &self.regular };
+        let faces = self.faces();
+        let f = if bold { &faces.bold } else { &faces.regular };
         f.as_ref()
     }
 
@@ -1415,7 +1468,7 @@ impl TextRenderer {
 
     /// The px the faces load at for text asked for at `size_px`.
     fn face_px(&self, size_px: u32) -> u32 {
-        match self.face_scale {
+        match self.faces().face_scale {
             Some([n, d]) if d > 0 => ((size_px * n + d / 2) / d).max(1),
             _ => size_px,
         }

@@ -1308,6 +1308,29 @@ fn the_family_with_the_most_of_some_characters_is_an_installed_one() {
 }
 
 #[test]
+fn a_deferred_renderer_reads_its_fonts_on_first_use_and_draws_as_a_loaded_one() {
+    let cfg = FontConfig {
+        shell_dlg: Some("Tahoma".into()),
+        ..FontConfig::default()
+    };
+    let (late, loaded) = (TextRenderer::deferred(&cfg), TextRenderer::load(&cfg));
+    assert!(!late.has_read_fonts() && loaded.has_read_fonts());
+    assert_eq!(
+        late.measure("Volume", false, 11),
+        loaded.measure("Volume", false, 11)
+    );
+    assert!(late.has_read_fonts());
+    assert_eq!(late.has_shell_dlg(), loaded.has_shell_dlg());
+    for made in [TextRenderer::deferred(&cfg), TextRenderer::load(&cfg)] {
+        assert_eq!(
+            made.for_output(2).measure("Volume", true, 22),
+            loaded.for_output(2).measure("Volume", true, 22),
+            "a copy made before any text was measured has the faces"
+        );
+    }
+}
+
+#[test]
 fn families_are_sorted_each_once() {
     let all = super::families();
     let mut sorted = all.clone();
@@ -1322,7 +1345,7 @@ fn families_are_sorted_each_once() {
 fn a_glyph_from_a_face_found_outside_the_test_fonts_fails_the_pin() {
     let dir = crate::pins::fonts();
     let mut t = TextRenderer::from_file(&dir.join("tahoma.ttf"), 0).expect("Tahoma");
-    t.regular.as_mut().unwrap().stray = fonts::stray_note(
+    t.faces_mut().regular.as_mut().unwrap().stray = fonts::stray_note(
         std::path::Path::new("/usr/share/fonts/TTF/trebuc.ttf"),
         "Trebuchet MS",
         || "[\"Trebuchet MS\"]".into(),

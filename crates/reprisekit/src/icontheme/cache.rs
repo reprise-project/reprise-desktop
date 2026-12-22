@@ -2,7 +2,7 @@ use super::IconTheme;
 use super::decode::{decode, held_count, held_misses_over};
 use super::own::{self, Badged, Own, Sharp};
 use crate::raster::Canvas;
-use std::cell::{Cell, RefCell};
+use std::cell::{Cell, LazyCell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -21,10 +21,13 @@ fn cache_key(name: &str, extra: &[PathBuf]) -> String {
     key
 }
 
+/// The theme, read on first use by [`IconCache::deferred`]'s closure.
+type Theme = LazyCell<Arc<IconTheme>, Box<dyn FnOnce() -> Arc<IconTheme> + Send>>;
+
 /// Decoded icons by `(name, px, scale)`. Misses are cached as `None`, and forgotten once the
 /// SVG decoder draws again after a wait. `get_shared` costs a refcount; `get` copies.
 pub struct IconCache {
-    theme: Arc<IconTheme>,
+    theme: Theme,
     cache: HashMap<(String, i32, i32), Option<Arc<Canvas>>>,
     /// The canvas scale icons come back at; see [`IconCache::set_scale`].
     scale: i32,
@@ -91,8 +94,17 @@ impl IconCache {
 
     /// An empty cache looking names up in `theme`, which another cache may use too.
     pub fn sharing(theme: Arc<IconTheme>) -> IconCache {
+        IconCache::with(Box::new(|| theme))
+    }
+
+    /// An empty cache that calls `read` for its theme when a name is first looked up.
+    pub fn deferred(read: impl FnOnce() -> IconTheme + Send + 'static) -> IconCache {
+        IconCache::with(Box::new(|| Arc::new(read())))
+    }
+
+    fn with(read: Box<dyn FnOnce() -> Arc<IconTheme> + Send>) -> IconCache {
         IconCache {
-            theme,
+            theme: LazyCell::new(read),
             cache: HashMap::new(),
             scale: 1,
             known: RefCell::new(HashMap::new()),
@@ -114,7 +126,7 @@ impl IconCache {
     /// Looks names up in `theme` from now on. Icon files decoded, and what
     /// [`IconCache::take_wanted`] has yet to hand out, stay.
     pub fn set_theme(&mut self, theme: IconTheme) {
-        self.theme = Arc::new(theme);
+        self.theme = LazyCell::new(Box::new(|| Arc::new(theme)));
         self.known.get_mut().clear();
         self.probed.get_mut().clear();
         self.pending.clear();
@@ -269,7 +281,7 @@ impl IconCache {
     /// The theme `get` looks names up in, for a job loading icons with [`load_icon`] to hand
     /// to [`IconCache::put_icons`].
     pub fn theme(&self) -> Arc<IconTheme> {
-        self.theme.clone()
+        Arc::clone(&self.theme)
     }
 
     /// Takes icons [`load_icon`] loaded from `theme` at this cache's scale, so `get` answers

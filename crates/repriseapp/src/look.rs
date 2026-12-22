@@ -280,10 +280,8 @@ impl Look {
     }
 
     pub(crate) fn icons(&self) -> IconCache {
-        IconCache::new(IconTheme::load(
-            &self.icon_theme,
-            &IconTheme::default_roots(),
-        ))
+        let name = self.icon_theme.clone();
+        IconCache::deferred(move || IconTheme::load(&name, &IconTheme::default_roots()))
     }
 
     pub(crate) fn set(&mut self, key: &str, value: String) -> bool {
@@ -456,7 +454,7 @@ pub(crate) fn text_for(fonts: &reprisekit::theme::FontConfig) -> Rc<TextRenderer
     TEXT.with_borrow_mut(|held| match held {
         Some((f, at, text)) if f == fonts && *at == landed => text.clone(),
         _ => {
-            let text = Rc::new(TextRenderer::load(fonts));
+            let text = Rc::new(TextRenderer::deferred(fonts));
             *held = Some((fonts.clone(), landed, text.clone()));
             text
         }
@@ -602,7 +600,9 @@ impl Host {
             let scale = self.ctx.icons.scale();
             self.ctx.icons = self.look.icons();
             self.ctx.icons.set_scale(scale);
-            self.watch_icons();
+            if !self.icons_deferred {
+                self.watch_icons();
+            }
         }
         for s in self.slots.iter_mut() {
             s.relooked();
