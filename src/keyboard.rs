@@ -1384,6 +1384,8 @@ impl State {
     /// to whatever is under the cursor.
     fn commit_key_interaction(&mut self) {
         self.end_interaction();
+        // As in `cancel_interaction`.
+        self.follow_client_keyboard();
         let p = self.pointer_location();
         self.repoint(p, InputTime::now());
     }

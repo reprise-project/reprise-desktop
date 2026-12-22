@@ -479,6 +479,127 @@ fn a_windows_own_window_menu_leaves_its_caption_active() {
 }
 
 #[test]
+fn a_keyboard_move_or_size_leaves_its_windows_caption_active() {
+    for look in ["classic", "blue", "glass"] {
+        for size in [false, true] {
+            let toml = format!("[appearance]\ninterface = \"{look}\"\n");
+            let mut h = Harness::with_config(crate::config::Config::parse(&toml).unwrap());
+            h.output("TEST-1", 1024, 768);
+            let mut c = h.connect();
+            let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+            settle(&mut h, &mut c);
+            let active = caption(&h, t.id);
+
+            h.state.open_window_menu_below(t.id, false);
+            settle(&mut h, &mut c);
+            // The menu's M or S: the key that picks the row leaves the keys withheld.
+            let pick = if size { 31 } else { 50 };
+            keys(&mut h, &[(pick, true), (pick, false)]);
+            settle(&mut h, &mut c);
+            let at = format!("{look}, size {size}");
+            assert!(h.state.interaction.is_keyboard(), "{at}: under way");
+            assert_eq!(
+                c.side.keyboard_focus, None,
+                "{at}: the window hears no keys"
+            );
+            assert!(h.state.draws_active(t.id), "{at}: active meanwhile");
+            assert_eq!(caption(&h, t.id), active, "{at}: drawn active meanwhile");
+
+            keys(&mut h, &[(ESC, true), (ESC, false)]);
+            settle(&mut h, &mut c);
+            assert_eq!(h.state.interaction, crate::input::Interaction::Idle);
+            assert!(h.state.draws_active(t.id), "{at}: active after");
+            assert_eq!(caption(&h, t.id), active, "{at}: drawn active after");
+        }
+    }
+}
+
+#[test]
+fn a_keyboard_move_or_size_ending_over_a_caption_button_draws_the_caption_active() {
+    use reprisekit::frame::CaptionButton;
+    for look in ["blue", "glass"] {
+        for (size, end) in [
+            (false, Some(ESC)),
+            (false, Some(ENTER)),
+            (false, None),
+            (true, Some(ESC)),
+            (true, Some(ENTER)),
+            (true, None),
+        ] {
+            let toml =
+                format!("[appearance]\ninterface = \"{look}\"\n[effects]\nhover_fade = false\n");
+            let mut h = Harness::with_config(crate::config::Config::parse(&toml).unwrap());
+            h.output("TEST-1", 1024, 768);
+            let mut c = h.connect();
+            let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+            let w = h.state.win(t.id).unwrap();
+            let b = w.geom.button_rect(CaptionButton::Close);
+            let (x, y) = (w.x + b.x + b.width / 2, w.y + b.y + b.height / 2);
+            let close = (f64::from(x), f64::from(y));
+            h.pointer_to(close.0, close.1);
+            settle(&mut h, &mut c);
+            let active = caption(&h, t.id);
+            h.pointer_to(1000.0, 600.0);
+
+            h.state.open_window_menu_below(t.id, false);
+            settle(&mut h, &mut c);
+            let pick = if size { 31 } else { 50 };
+            keys(&mut h, &[(pick, true), (pick, false)]);
+            settle(&mut h, &mut c);
+            let at = format!("{look}, size {size}, key {end:?}, else a click");
+            assert!(h.state.interaction.is_keyboard(), "{at}: under way");
+            assert_eq!(h.state.win(t.id).unwrap().hot, None, "{at}: no button lit");
+            (h.state.seat.get_pointer().unwrap()).set_location(close.into());
+
+            match end {
+                Some(key) => keys(&mut h, &[(key, true), (key, false)]),
+                None => {
+                    h.button(crate::harness::LEFT, true);
+                    h.button(crate::harness::LEFT, false);
+                }
+            }
+            settle(&mut h, &mut c);
+            assert_eq!(h.state.interaction, crate::input::Interaction::Idle);
+            let hot = h.state.win(t.id).unwrap().hot;
+            assert_eq!(hot, Some(CaptionButton::Close), "{at}: the button lights");
+            assert!(caption(&h, t.id) == active, "{at}: drawn active");
+        }
+    }
+}
+
+#[test]
+fn a_window_closing_in_its_keyboard_move_or_size_leaves_the_next_caption_active() {
+    for look in ["classic", "blue", "glass"] {
+        for size in [false, true] {
+            let toml = format!("[appearance]\ninterface = \"{look}\"\n");
+            let mut h = Harness::with_config(crate::config::Config::parse(&toml).unwrap());
+            h.output("TEST-1", 1024, 768);
+            let mut c = h.connect();
+            let next = h.map_toplevel(&mut c, "test.next", 300, 200);
+            settle(&mut h, &mut c);
+            let active = caption(&h, next.id);
+            let moved = h.map_toplevel(&mut c, "test.moved", 300, 200);
+            settle(&mut h, &mut c);
+            assert!(caption(&h, next.id) != active, "{look}: inactive under it");
+
+            h.state.open_window_menu_below(moved.id, false);
+            settle(&mut h, &mut c);
+            let pick = if size { 31 } else { 50 };
+            keys(&mut h, &[(pick, true), (pick, false)]);
+            settle(&mut h, &mut c);
+            let at = format!("{look}, size {size}");
+            assert!(h.state.interaction.is_keyboard(), "{at}: under way");
+
+            c.destroy(moved);
+            settle(&mut h, &mut c);
+            assert_eq!(h.state.focused, Some(next.id), "{at}: the next has focus");
+            assert!(h.state.draws_active(next.id), "{at}: active");
+            assert!(caption(&h, next.id) == active, "{at}: drawn active");
+        }
+    }
+}
+
+#[test]
 fn another_windows_window_menu_leaves_the_focused_caption_inactive() {
     let mut h = Harness::new();
     h.output("TEST-1", 1024, 768);

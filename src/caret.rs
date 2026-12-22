@@ -196,15 +196,17 @@ impl State {
     }
 
     /// Whether a shell surface holds the keys the focused window would hear: the seat's keyboard
-    /// is withheld for anything but the window's own window menu, or a layer surface or one of
-    /// its popups has it.
+    /// is withheld for anything but the window's own window menu or its keyboard move or size, or
+    /// a layer surface or one of its popups has it.
     pub(crate) fn shell_holds_keys(&self) -> bool {
         let Some(keyboard) = self.seat.get_keyboard() else {
             return false;
         };
-        let own_menu = (self.focused)
-            .is_some_and(|w| self.menu_root() == Some(crate::menuview::MenuRoot::Window(w)));
-        (keyboard.is_withheld() && !own_menu)
+        let own = self.focused.is_some_and(|w| {
+            self.menu_root() == Some(crate::menuview::MenuRoot::Window(w))
+                || (self.interaction.is_keyboard() && self.interaction.acts_on(w))
+        });
+        (keyboard.is_withheld() && !own)
             || (keyboard.current_focus()).is_some_and(|f| crate::layer::is_layer_or_popup(self, &f))
     }
 
