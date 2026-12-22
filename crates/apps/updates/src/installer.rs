@@ -16,7 +16,7 @@ use reprisekit::controls::form::Form;
 use reprisekit::controls::installsheet::{self, Choice, Installed, Sheet, Stage, Verb};
 use reprisekit::look::Paint;
 use reprisekit::raster::Canvas;
-use reprisekit::theme::TextUnits;
+use reprisekit::theme::{FontConfig, TextUnits};
 use reprisekit::tr;
 use zbus::Connection;
 
@@ -515,12 +515,15 @@ fn packager(name: String, checked: bool) -> String {
     }
 }
 
+/// A file's `name` on one line, without format characters.
+fn shown_name(name: Option<&std::ffi::OsStr>) -> String {
+    name.map(|n| reprisefs::names::shown_line(&n.to_string_lossy(), usize::MAX))
+        .unwrap_or_default()
+}
+
 /// Package file `path`, the sheet's private copy: what it is and what installs it.
 fn read_file(path: &Path, signed: bool, conn: Option<&Connection>) -> (Found, Plan) {
-    let file_name = path
-        .file_name()
-        .map(|n| reprisefs::names::shown_line(&n.to_string_lossy(), usize::MAX))
-        .unwrap_or_default();
+    let file_name = shown_name(path.file_name());
     let mut found = Found {
         name: file_name.clone(),
         icon: Some("package-x-generic".into()),
@@ -970,10 +973,7 @@ fn work(target: Target, go: Receiver<()>, poster: Poster, stop: Arc<Mutex<Stoppe
             }
             Err(e) => {
                 let found = Found {
-                    name: file
-                        .file_name()
-                        .map(|n| n.to_string_lossy().into_owned())
-                        .unwrap_or_default(),
+                    name: shown_name(file.file_name()),
                     note: tr!("installer-file-unreadable", why = e.to_string()),
                     ..Found::default()
                 };
@@ -1056,6 +1056,8 @@ struct Installer {
     form: Option<Form>,
     /// The sheet changed since the form was built.
     stale: bool,
+    /// The fonts the form was laid out in.
+    fonts: Option<FontConfig>,
     worker: Option<Receiver<Msg>>,
     go: Option<Sender<()>>,
     /// The worker, joined when the program ends so the file's private copy is deleted.
@@ -1089,9 +1091,7 @@ impl Installer {
         };
         let sheet = Sheet {
             verb,
-            name: name
-                .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_default(),
+            name: shown_name(name),
             icon: None,
             facts: blank_facts(),
             note: String::new(),
@@ -1105,6 +1105,7 @@ impl Installer {
             target: Some(target),
             form: None,
             stale: true,
+            fonts: None,
             worker: None,
             go: None,
             thread: None,
@@ -1126,8 +1127,11 @@ impl Installer {
     fn form(&mut self, ctx: &Ctx) -> &mut Form {
         let forms = ctx.forms();
         let paint = forms.paint();
-        if self.form.as_ref().is_some_and(|f| f.units() != paint.text) {
+        if self.form.as_ref().is_some_and(|f| f.units() != paint.text)
+            || self.fonts.as_ref() != Some(&forms.fonts)
+        {
             self.stale = true;
+            self.fonts = Some(forms.fonts.clone());
         }
         if std::mem::take(&mut self.stale) || self.form.is_none() {
             let px = forms.fonts.size_px;
@@ -1789,6 +1793,22 @@ mod tests {
         app.worker_msg(Msg::Ended(Err(Failure::Source(long))));
         app.form(&test_ctx(100));
         assert_eq!(app.sheet.stage, Stage::Refused, "the runtime's source");
+    }
+
+    #[test]
+    fn a_font_change_lays_the_sheet_out_again_and_the_first_stage_shows_a_plain_name() {
+        let mut app = Installer::new(Target::Install("/d/x\u{202e}bed.exe".into()));
+        assert_eq!(app.sheet.name, "xbed.exe");
+        app.form(&test_ctx(100));
+        let laid = app.fonts.clone().expect("laid out");
+        app.fonts = Some(FontConfig {
+            size_px: laid.size_px + 1,
+            ..laid.clone()
+        });
+        app.form = Some(Form::new(Vec::new()));
+        app.form(&test_ctx(100));
+        assert_eq!(app.fonts, Some(laid));
+        assert!(app.form.as_ref().is_some_and(|f| !f.items.is_empty()));
     }
 
     #[test]
