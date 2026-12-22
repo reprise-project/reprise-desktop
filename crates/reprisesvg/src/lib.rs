@@ -9,7 +9,7 @@ use std::sync::{Mutex, OnceLock, PoisonError};
 #[cfg(test)]
 mod tests;
 
-/// Largest side of an SVG's own size, of a picture it embeds and of the square it is drawn at.
+/// Largest side of the square an SVG is drawn at, and of a PNG or JPEG it embeds.
 pub const MAX_SIDE: u32 = 1024;
 
 /// An SVG drawn `side` x `side`, as row-major premultiplied ARGB.
@@ -22,8 +22,10 @@ pub struct Image {
 }
 
 /// The SVG `bytes` built and drawn at `px` square on the calling thread, or why it is refused.
-/// A `px` of 0 or past [`MAX_SIDE`] is refused; so is an embedded picture unless `images`. usvg and resvg recurse per level of nesting
-/// and link; an accepted SVG draws within a 512 KiB stack.
+/// A `px` of 0 or past [`MAX_SIDE`] is refused; so is an embedded picture unless `images`. The
+/// SVG's own size only scales it to `px`: the work, the pixmaps and the time are bounded at the
+/// size it is drawn at. usvg and resvg recurse per level of nesting and link; an accepted SVG
+/// draws within a 512 KiB stack.
 pub fn draw(bytes: &[u8], px: u32, images: bool) -> Result<Image, String> {
     if px == 0 || px > MAX_SIDE {
         return Err(format!("refusing to draw an svg at {px} px"));
@@ -36,11 +38,6 @@ pub fn draw(bytes: &[u8], px: u32, images: bool) -> Result<Image, String> {
         .and_then(|text| svg_tree(text, images))
         .map_err(|why| format!("svg refused: {why}"))?;
     let size = tree.size();
-    let bound = MAX_SIDE as f32;
-    if size.width() <= 0.0 || size.height() <= 0.0 || size.width() > bound || size.height() > bound
-    {
-        return Err(format!("refusing a {}x{} svg", size.width(), size.height()));
-    }
     let side = svg_side(&tree, images, px, SVG_MAX_WORK - built)
         .map_err(|why| format!("svg refused at {px} px: {why}"))?;
     let no_pixmap = || format!("no {px} px pixmap");
