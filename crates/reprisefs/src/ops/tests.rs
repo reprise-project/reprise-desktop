@@ -4176,6 +4176,86 @@ fn write_document_writes_another_users_file_in_place_so_it_keeps_its_owner() {
     assert_eq!(names, ["doc.txt"], "no backup is left beside it");
 }
 
+/// A document `doc.txt` holding "old" with `mode`, in a fresh folder.
+fn old_doc(mode: u32) -> (tempfile::TempDir, PathBuf) {
+    use std::os::unix::fs::PermissionsExt;
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let doc = tmp.path().join("doc.txt");
+    std::fs::write(&doc, "old").expect("write");
+    std::fs::set_permissions(&doc, std::fs::Permissions::from_mode(mode)).expect("chmod");
+    (tmp, doc)
+}
+
+/// The text of each file in `dir`, by name.
+fn texts(dir: &Path) -> BTreeMap<String, String> {
+    (std::fs::read_dir(dir).expect("list"))
+        .map(|e| e.expect("entry"))
+        .map(|e| {
+            let text = std::fs::read_to_string(e.path()).expect("read");
+            (e.file_name().to_string_lossy().into_owned(), text)
+        })
+        .collect()
+}
+
+#[test]
+fn a_save_on_a_drive_without_modes_replaces_the_file_and_opens_it_to_no_one_else() {
+    use std::os::unix::fs::MetadataExt;
+    for errno in [libc::EOPNOTSUPP, libc::ENOSYS] {
+        let (tmp, doc) = old_doc(0o600);
+        super::fileio::MODE_FAILS.set(Some(errno));
+        let saved = write_document(&doc, b"new");
+        let atomic = write_atomic(&doc, b"newer");
+        super::fileio::MODE_FAILS.set(None);
+        saved.expect("a document saves");
+        atomic.expect("a settings file saves");
+        assert_eq!(
+            texts(tmp.path()),
+            [("doc.txt".into(), "newer".into())].into()
+        );
+        let mode = std::fs::metadata(&doc).expect("stat").mode();
+        assert_eq!(mode & 0o077, 0, "{mode:o}");
+    }
+}
+
+#[test]
+fn a_save_whose_mode_is_refused_writes_in_place_and_keeps_the_mode() {
+    use std::os::unix::fs::MetadataExt;
+    let (tmp, doc) = old_doc(0o664);
+    let before = std::fs::metadata(&doc).expect("stat");
+    super::fileio::MODE_FAILS.set(Some(libc::EPERM));
+    let saved = write_document(&doc, b"new");
+    super::fileio::MODE_FAILS.set(None);
+    saved.expect("saved");
+    let after = std::fs::metadata(&doc).expect("stat");
+    assert_eq!((after.ino(), after.mode()), (before.ino(), before.mode()));
+    assert_eq!(texts(tmp.path()), [("doc.txt".into(), "new".into())].into());
+}
+
+#[test]
+fn a_save_on_a_drive_that_cannot_rename_over_a_file_writes_in_place() {
+    let (tmp, doc) = old_doc(0o644);
+    super::fileio::RENAME_FAILS.set(Some((libc::EEXIST, false)));
+    write_document(&doc, b"new").expect("saved");
+    assert_eq!(texts(tmp.path()), [("doc.txt".into(), "new".into())].into());
+}
+
+#[test]
+fn a_save_whose_rename_fails_leaves_the_old_file_whole() {
+    let (tmp, doc) = old_doc(0o644);
+    super::fileio::RENAME_FAILS.set(Some((libc::EIO, false)));
+    let failed = write_document(&doc, b"new").expect_err("the drive failed");
+    assert_eq!(failed.raw_os_error(), Some(libc::EIO));
+    assert_eq!(texts(tmp.path()), [("doc.txt".into(), "old".into())].into());
+}
+
+#[test]
+fn a_save_whose_drive_removed_the_old_file_and_then_failed_still_lands_the_new_one() {
+    let (tmp, doc) = old_doc(0o644);
+    super::fileio::RENAME_FAILS.set(Some((libc::EIO, true)));
+    write_document(&doc, b"new").expect("the free name is taken");
+    assert_eq!(texts(tmp.path()), [("doc.txt".into(), "new".into())].into());
+}
+
 /// A file of another uid at `doc` in a fresh folder, with `secret` beside the folder.
 fn others_file() -> (tempfile::TempDir, PathBuf, PathBuf) {
     use std::os::unix::fs::MetadataExt;

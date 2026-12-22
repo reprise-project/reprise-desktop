@@ -137,7 +137,7 @@ pub(crate) fn create_temp_ending(
         match opened {
             Ok(f) => {
                 if let Some(m) = mode
-                    && let Err(e) = f.set_permissions(m)
+                    && let Err(e) = take_mode(&f, m)
                 {
                     let _ = std::fs::remove_file(&tmp);
                     return Err(e);
@@ -356,8 +356,9 @@ fn save(spot: Spot, fill: impl FnOnce(&std::fs::File) -> io::Result<()>) -> io::
         return write_in_place_at(&spot, fill);
     }
     let (f, mut tmp) = match spot.new_file(meta.map(|m| m.permissions())) {
-        // A file the user may write in a folder they may not: no temp file can sit beside it.
-        Err(e) if e.kind() == io::ErrorKind::PermissionDenied && file => {
+        // A file the user may write in a folder they may not, so no temp file can sit beside it, or
+        // a drive that will not give the new file the old one's mode.
+        Err(e) if file && (e.kind() == io::ErrorKind::PermissionDenied || keeps_no_modes(&e)) => {
             return write_in_place_at(&spot, fill);
         }
         made => made?,
@@ -383,13 +384,20 @@ fn save(spot: Spot, fill: impl FnOnce(&std::fs::File) -> io::Result<()>) -> io::
             Some(t) => t.clone(),
             None => tmp.insert(spot.link(&f)?).clone(),
         };
-        spot.rename_over(&named)
+        Ok(named)
     })();
-    if written.is_err() {
-        if let Some(t) = &tmp {
-            spot.unlink(t);
+    drop(f);
+    let named = match written {
+        Ok(named) => named,
+        Err(e) => {
+            if let Some(t) = &tmp {
+                spot.unlink(t);
+            }
+            return Err(e);
         }
-        return written;
+    };
+    if let Err(e) = spot.rename_over(&named) {
+        spot.replace_after(&named, e)?;
     }
     // The directory sync makes the rename durable; a file system that refuses it does not fail the save.
     if let Ok(d) = open_at(Some(&spot.dir), c".", libc::O_RDONLY | libc::O_DIRECTORY, 0) {
@@ -613,7 +621,7 @@ impl Spot {
         ) {
             Ok(f) => {
                 if let Some(m) = mode {
-                    f.set_permissions(m)?;
+                    take_mode(&f, m)?;
                 }
                 Ok((f, None))
             }
@@ -623,31 +631,27 @@ impl Spot {
                     Some(libc::EOPNOTSUPP | libc::EISDIR | libc::EINVAL)
                 ) =>
             {
-                self.create_temp(mode).map(|(f, tmp)| (f, Some(tmp)))
+                let (f, tmp) = self.create_temp(first)?;
+                if let Some(m) = mode
+                    && let Err(e) = take_mode(&f, m)
+                {
+                    drop(f);
+                    self.unlink(&tmp);
+                    return Err(e);
+                }
+                Ok((f, Some(tmp)))
             }
             Err(e) => Err(e),
         }
     }
 
     /// `.{name}.{random}.tmp` made beside `name` with `O_EXCL`, retried under a fresh name on a clash.
-    fn create_temp(
-        &self,
-        mode: Option<std::fs::Permissions>,
-    ) -> io::Result<(std::fs::File, std::ffi::CString)> {
+    fn create_temp(&self, mode: libc::mode_t) -> io::Result<(std::fs::File, std::ffi::CString)> {
         let flags = libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL | libc::O_NOFOLLOW;
-        let first = if mode.is_some() { 0o600 } else { 0o666 };
         for _ in 0..16 {
             let tmp = self.temp_name();
-            match open_at(Some(&self.dir), &tmp, flags, first) {
-                Ok(f) => {
-                    if let Some(m) = mode
-                        && let Err(e) = f.set_permissions(m)
-                    {
-                        self.unlink(&tmp);
-                        return Err(e);
-                    }
-                    return Ok((f, tmp));
-                }
+            match open_at(Some(&self.dir), &tmp, flags, mode) {
+                Ok(f) => return Ok((f, tmp)),
                 Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
                 Err(e) => return Err(e),
             }
@@ -692,11 +696,65 @@ impl Spot {
     }
 
     fn rename_over(&self, tmp: &std::ffi::CStr) -> io::Result<()> {
+        #[cfg(test)]
+        if let Some((errno, old_goes)) = RENAME_FAILS.take() {
+            if old_goes {
+                self.unlink(&self.name);
+            }
+            return Err(io::Error::from_raw_os_error(errno));
+        }
         let dir = self.dir.as_raw_fd();
         // SAFETY: both names are NUL-terminated and `dir` is open.
         match unsafe { libc::renameat(dir, tmp.as_ptr(), dir, self.name.as_ptr()) } {
             0 => Ok(()),
             _ => Err(io::Error::last_os_error()),
+        }
+    }
+
+    /// The save once renaming `tmp`, the whole new text, over the old file failed with `e`. On a
+    /// drive that cannot rename over a file the old one is rewritten in place. A drive may replace
+    /// by removing the old file first (libsmbclient does) and fail between the two: `tmp` then takes
+    /// the free name, or stays, as it may be the only copy there.
+    fn replace_after(&self, tmp: &std::ffi::CStr, e: io::Error) -> io::Result<()> {
+        use std::os::{fd::AsFd, unix::fs::MetadataExt};
+        let Some(old) = &self.meta else {
+            self.unlink(tmp);
+            return Err(e);
+        };
+        match super::at::id_now(self.dir.as_fd(), &self.name) {
+            Ok(now) if now == (old.dev(), old.ino()) => {
+                let cannot_replace = matches!(
+                    e.raw_os_error(),
+                    Some(
+                        libc::EEXIST | libc::EPERM | libc::EXDEV | libc::ENOSYS | libc::EOPNOTSUPP
+                    )
+                );
+                let done = match cannot_replace && old.is_file() {
+                    true => {
+                        let flags = libc::O_RDONLY | libc::O_NOFOLLOW;
+                        open_at(Some(&self.dir), tmp, flags, 0).and_then(|mut new| {
+                            write_in_place_at(self, |mut f| {
+                                std::io::copy(&mut new, &mut f).map(drop)
+                            })
+                        })
+                    }
+                    false => Err(e),
+                };
+                self.unlink(tmp);
+                done
+            }
+            Ok(_) => {
+                self.unlink(tmp);
+                Err(e)
+            }
+            Err(_) => self.rename_over(tmp).map_err(|_| {
+                log::error!(
+                    "save {}: {e}; the new text stays in {}",
+                    self.shown.display(),
+                    tmp.to_string_lossy()
+                );
+                e
+            }),
         }
     }
 
@@ -897,8 +955,7 @@ impl Backup {
 
 /// A synced 0600 copy of `old`, the file at `spot`, beside it, open to read.
 fn backup_beside(spot: &Spot, mut old: &std::fs::File) -> io::Result<Backup> {
-    use std::os::unix::fs::PermissionsExt;
-    let (mut copy, at) = spot.create_temp(Some(std::fs::Permissions::from_mode(0o600)))?;
+    let (mut copy, at) = spot.create_temp(0o600)?;
     let copied = std::io::copy(&mut old, &mut copy)
         .and_then(|_| copy.sync_all())
         .and_then(|()| std::fs::File::open(format!("/proc/self/fd/{}", copy.as_raw_fd())));
@@ -952,7 +1009,7 @@ pub(crate) fn copy_meta(
         mode.set_mode(mode.mode() & 0o1777);
     }
     match set_mode(to, mode) {
-        Err(e) if !from_meta.is_dir() && e.raw_os_error() != Some(libc::EOPNOTSUPP) => {
+        Err(e) if !from_meta.is_dir() && !keeps_no_modes(&e) => {
             return Err(e);
         }
         _ => {}
@@ -1034,6 +1091,28 @@ pub(super) fn umask_in(status: &str) -> Option<u32> {
     u32::from_str_radix(v.trim(), 8).ok()
 }
 
+/// Whether a failed mode change says the file system keeps no modes, as gvfs's FUSE folder of an SMB
+/// share or a phone does.
+fn keeps_no_modes(e: &io::Error) -> bool {
+    matches!(e.raw_os_error(), Some(libc::EOPNOTSUPP | libc::ENOSYS))
+}
+
+/// Gives a save's new file `f`, made 0600, the mode of the file it replaces. A file system that
+/// keeps no modes leaves it as made, unless that lets the group or others do what `mode` does not.
+fn take_mode(f: &std::fs::File, mode: std::fs::Permissions) -> io::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    let wanted = mode.mode();
+    match set_mode(f, mode) {
+        Err(e) if keeps_no_modes(&e) => {
+            match f.metadata()?.permissions().mode() & 0o077 & !wanted {
+                0 => Ok(()),
+                _ => Err(e),
+            }
+        }
+        set => set,
+    }
+}
+
 fn set_mode(to: &std::fs::File, mode: std::fs::Permissions) -> io::Result<()> {
     #[cfg(test)]
     if let Some(errno) = MODE_FAILS.get() {
@@ -1044,8 +1123,12 @@ fn set_mode(to: &std::fs::File, mode: std::fs::Permissions) -> io::Result<()> {
 
 #[cfg(test)]
 thread_local! {
-    /// Tests: the errno every [`copy_meta`] mode change on this thread fails with.
+    /// Tests: the errno every mode change of a copy or a save on this thread fails with.
     pub(crate) static MODE_FAILS: std::cell::Cell<Option<i32>> = const { std::cell::Cell::new(None) };
+    /// Tests: the errno the next rename of a save over its file fails with, and whether the file is
+    /// removed first.
+    pub(crate) static RENAME_FAILS: std::cell::Cell<Option<(i32, bool)>> =
+        const { std::cell::Cell::new(None) };
     /// Tests: whether [`on_a_gadget`] takes every path on this thread to be on a phone or camera
     /// ([`OnAGadget`]).
     static GADGET: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };

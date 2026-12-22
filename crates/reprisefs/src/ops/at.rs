@@ -212,6 +212,32 @@ pub(crate) fn stat_fd(fd: BorrowedFd) -> io::Result<libc::stat> {
     }
 }
 
+/// The device and inode of `name` in `dir` (of `dir` itself for an empty `name`), no link followed,
+/// asked of the drive anew: a FUSE drive's names and attributes answer from the kernel's cache for a
+/// second after they went.
+pub(crate) fn id_now(dir: BorrowedFd, name: &CStr) -> io::Result<crate::undo::FileId> {
+    // SAFETY: an all-zero statx is a valid value for the call to fill.
+    let mut st: libc::statx = unsafe { std::mem::zeroed() };
+    let flags = libc::AT_EMPTY_PATH | libc::AT_SYMLINK_NOFOLLOW | libc::AT_STATX_FORCE_SYNC;
+    // SAFETY: `dir` is open, `name` is NUL-terminated and `st` outlives the call.
+    let r = unsafe {
+        libc::statx(
+            dir.as_raw_fd(),
+            name.as_ptr(),
+            flags,
+            libc::STATX_BASIC_STATS,
+            &mut st,
+        )
+    };
+    match r {
+        0 => Ok((
+            libc::makedev(st.stx_dev_major, st.stx_dev_minor),
+            st.stx_ino,
+        )),
+        _ => Err(io::Error::last_os_error()),
+    }
+}
+
 pub(crate) fn stat_at(dir: BorrowedFd, name: &CStr) -> io::Result<libc::stat> {
     // SAFETY: a zeroed `stat` is a valid out-buffer; `name` is NUL-terminated.
     unsafe {
