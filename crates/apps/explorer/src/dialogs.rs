@@ -1099,6 +1099,9 @@ impl Explorer {
                 if c.consent.is_some() {
                     f.set_consent();
                 }
+                if c.mount && !self.is_admin() {
+                    f.set_shield(dlgtemplate::BUTTON_IDS[0], true);
+                }
                 f
             }
             Dialog::Replace(r) => replacebox::fitted(&r.fields, text, px, u, client),
@@ -1108,6 +1111,11 @@ impl Explorer {
             f.focus_id(id);
         }
         Some(self.built(f))
+    }
+
+    /// Whether polkit asks the user for their own password rather than an administrator's.
+    fn is_admin(&self) -> bool {
+        *self.admin.get_or_init(reprisebus::polkit::is_admin)
     }
 
     pub fn min_size(&self, win: WinId) -> Option<(i32, i32)> {
