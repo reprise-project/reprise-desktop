@@ -766,3 +766,19 @@ fn a_timer_that_cannot_be_rewritten_puts_the_service_back() {
     assert!(rewrite(tmp.path(), &timer, &changed, None).is_err());
     assert_eq!(std::fs::read_to_string(&service).unwrap(), before);
 }
+
+#[test]
+fn the_runtime_folder_is_the_other_one_with_a_control_folder() {
+    let mut search = args(&[
+        "/home/u/.config/systemd/user.control",
+        "/run/user/1000/systemd/user.control",
+        "/home/u/.config/systemd/user",
+        "/etc/systemd/user",
+        "/run/user/1000/systemd/user",
+    ]);
+    let folders = Folders::of(&search).unwrap();
+    let runtime = Path::new("/run/user/1000/systemd/user");
+    assert_eq!(folders.runtime(), Some(runtime));
+    search.remove(1);
+    assert_eq!(Folders::of(&search).unwrap().runtime(), None);
+}

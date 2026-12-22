@@ -4,6 +4,7 @@
 //! by [`ours`]; every other timer is never written or removed.
 
 use std::ffi::OsStr;
+use std::fs::File;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
@@ -208,6 +209,18 @@ impl Folders {
                 .map(PathBuf::from)
                 .collect(),
         })
+    }
+
+    /// The other folder with its `user.control` beside it, `$XDG_RUNTIME_DIR/systemd/user`, which
+    /// goes when the user's last session and service manager end.
+    pub fn runtime(&self) -> Option<&Path> {
+        let twin = |p: &Path| p.with_file_name("user.control");
+        self.search
+            .iter()
+            .find(|p| {
+                **p != self.own && p.ends_with("systemd/user") && self.search.contains(&twin(p))
+            })
+            .map(PathBuf::as_path)
     }
 }
 
@@ -634,6 +647,108 @@ pub fn join_args(args: &[String]) -> String {
         })
         .collect::<Vec<_>>()
         .join(" ")
+}
+
+/// The file that marks a [`Hold`] from its first step to its last. systemd reads only `.conf`.
+const HOLD: &str = "reprise-edit";
+/// The drop-in of a [`Hold`], named to sort after the user's own.
+const DROP_IN: &str = "zz-reprise-edit.conf";
+
+/// Keeps a timer from running its task while an edit has the manager take its new files. Its
+/// drop-in and its mask lie in the folders of `$XDG_RUNTIME_DIR`, so what a killed edit leaves goes
+/// with that folder; the enable link stays all along. A lock on [`HOLD`] tells such a rest
+/// from an edit under way in another window.
+pub struct Hold {
+    lock: File,
+    /// The timer's drop-in folder.
+    dir: PathBuf,
+    /// A link to `/dev/null` here hides the timer's enable link from the manager.
+    mask: PathBuf,
+}
+
+impl Hold {
+    /// The hold of `timer`, made or found, not yet [`Hold::on`]; `WouldBlock` while another
+    /// window has it.
+    pub fn take(runtime: &Path, timer: &str) -> io::Result<Hold> {
+        let dir = runtime.join(format!("{timer}.d"));
+        std::fs::create_dir_all(&dir)?;
+        let lock = File::create(dir.join(HOLD))?;
+        lock.try_lock()?;
+        let wants = runtime.with_file_name("user.control/timers.target.wants");
+        Ok(Hold {
+            lock,
+            dir,
+            mask: wants.join(timer),
+        })
+    }
+
+    /// Puts a schedule that never comes in place of the timer's own: far off for a `schedule`
+    /// with a calendar, so the timer waits, and past for a log-on one, so it is elapsed as after
+    /// its run. The manager keeps an elapsed timer elapsed through a reload, and would run a
+    /// log-on one that is not.
+    pub fn on(&self, schedule: Schedule) -> io::Result<()> {
+        let year = if schedule.calendar().is_some() {
+            "2199"
+        } else {
+            "1970"
+        };
+        let text = format!("[Timer]\nOnCalendar=\nOnCalendar={year}-01-01\n");
+        std::fs::write(self.dir.join(DROP_IN), text)
+    }
+
+    /// Has the next reload drop what wants the timer, so the manager can unload it.
+    pub fn mask(&self) -> io::Result<()> {
+        if let Some(wants) = self.mask.parent() {
+            std::fs::create_dir_all(wants)?;
+        }
+        match std::os::unix::fs::symlink("/dev/null", &self.mask) {
+            Err(e) if e.kind() != io::ErrorKind::AlreadyExists => Err(e),
+            _ => Ok(()),
+        }
+    }
+
+    pub fn unmask(&self) -> io::Result<()> {
+        gone(std::fs::remove_file(&self.mask))?;
+        // `user.control` and the folder in it, unless they hold more.
+        for dir in self.mask.ancestors().skip(1).take(2) {
+            let _ = std::fs::remove_dir(dir);
+        }
+        Ok(())
+    }
+
+    /// Has the next reload bring the timer's own schedule back.
+    pub fn off(&self) -> io::Result<()> {
+        gone(std::fs::remove_file(self.dir.join(DROP_IN)))
+    }
+
+    pub fn done(self) {
+        let _ = self.off();
+        let _ = std::fs::remove_file(self.dir.join(HOLD));
+        let _ = std::fs::remove_dir(&self.dir);
+    }
+}
+
+impl Drop for Hold {
+    fn drop(&mut self) {
+        // A child forked meanwhile shares the open file, and would keep the lock past the close.
+        let _ = self.lock.unlock();
+    }
+}
+
+/// The timers in `runtime` with a [`Hold`].
+pub fn held(runtime: &Path) -> Vec<String> {
+    let entries = std::fs::read_dir(runtime).into_iter().flatten().flatten();
+    entries
+        .filter(|e| e.path().join(HOLD).exists())
+        .filter_map(|e| Some(e.file_name().to_str()?.strip_suffix(".d")?.to_string()))
+        .filter(|t| t.strip_suffix(".timer").is_some_and(is_our_stem))
+        .collect()
+}
+
+/// The schedule in the file of timer `timer` in `dir`, whatever else was changed by hand.
+pub fn schedule(dir: &Path, timer: &str) -> Option<Schedule> {
+    let text = std::fs::read_to_string(dir.join(timer)).ok()?;
+    Schedule::parse(text.lines().find(|l| l.starts_with("On"))?)
 }
 
 /// Rewrites timer `timer` and its service in `dir` with `task`'s text, the service first; each

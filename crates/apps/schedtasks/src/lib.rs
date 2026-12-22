@@ -606,8 +606,13 @@ impl SchedTasks {
                         Cmd::Create { .. } => tr!("refused-create", why = why),
                         Cmd::Edit { timer, .. } => tr!("refused-edit", unit = timer, why = why),
                         Cmd::Delete(timer) => tr!("refused-delete", unit = timer, why = why),
-                        Cmd::Refresh | Cmd::Output(_) => continue,
+                        Cmd::Refresh | Cmd::Output(_) | Cmd::End => continue,
                     };
+                    let icon = self.warn_icon.clone();
+                    self.note.show(&tr!("name"), text, icon);
+                }
+                Update::Unloaded(timer, why) => {
+                    let text = tr!("edit-unloaded", unit = timer, why = why);
                     let icon = self.warn_icon.clone();
                     self.note.show(&tr!("name"), text, icon);
                 }

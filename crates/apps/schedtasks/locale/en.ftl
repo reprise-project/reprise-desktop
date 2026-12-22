@@ -98,6 +98,11 @@ refused-run = { $unit } did not start: { $why }
 refused-stop = { $unit } did not stop: { $why }
 refused-create = The task was not made: { $why }
 refused-edit = { $unit } was not changed: { $why }
+# $why in refused-edit: another window has the same edit under way.
+edit-busy = Another window is changing it.
+# The files hold the change. $why is edit-held or what the service manager said.
+edit-unloaded = { $unit } was changed, but the service manager has not taken the change: { $why }
+edit-held = The service manager still holds the old schedule.
 refused-delete = { $unit } was not deleted: { $why }
 refused-enable = { $unit } was not enabled: { $why }
 refused-disable = { $unit } was not disabled: { $why }

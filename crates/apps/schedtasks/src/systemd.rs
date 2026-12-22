@@ -15,6 +15,7 @@ use std::collections::{BTreeSet, HashSet};
 use std::path::Path;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 use zbus::OwnedObjectPath;
 use zbus::zvariant::DynamicType;
@@ -33,6 +34,9 @@ const UNITS: &str = "/org/freedesktop/systemd1/unit";
 /// How long a read waits after a change, so one read takes in the burst a start or stop sends.
 const SETTLE: Duration = Duration::from_millis(150);
 
+/// How long the manager has to stop, unload or start a timer.
+const TURN: Duration = Duration::from_secs(2);
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Cmd {
     Refresh,
@@ -48,8 +52,7 @@ pub enum Cmd {
         task: NewTask,
         taken: Vec<String>,
     },
-    /// Rewrite the pair of a timer New Task wrote with `task` ([`units::rewrite`]) and reload; the
-    /// unit names stay. `was` is the task the files held when Edit opened them.
+    /// Rewrite the pair of a timer New Task wrote with `task` ([`edit`]); the unit names stay. `was` is the task the files held when Edit opened them.
     Edit {
         timer: String,
         was: NewTask,
@@ -65,6 +68,8 @@ pub enum Cmd {
         file_state: String,
         on: bool,
     },
+    /// The window is gone: end once the commands before this one are done.
+    End,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -73,16 +78,29 @@ pub enum Update {
     Tasks(Result<Vec<Task>, String>),
     /// The manager refused a command; its message.
     Refused(Cmd, String),
+    /// Edit wrote this timer's files, but the manager did not load them; its message.
+    Unloaded(String, String),
     /// Those journal lines, or why they could not be read.
     Output(Source, Result<String, String>),
     /// New Task made this timer.
     Created(String),
 }
 
-/// The window's end of the threads.
+/// The window's end of the threads. Dropped, it waits for the commands sent, so a window closed
+/// right after OK leaves no edit half done.
 pub struct Bus {
     pub cmds: Sender<Cmd>,
     pub updates: Receiver<Update>,
+    pub worker: Option<JoinHandle<()>>,
+}
+
+impl Drop for Bus {
+    fn drop(&mut self) {
+        if let Some(worker) = self.worker.take() {
+            let _ = self.cmds.send(Cmd::End);
+            let _ = worker.join();
+        }
+    }
 }
 
 /// Starts the threads and the first read.
@@ -92,22 +110,31 @@ pub fn watch(waker: repriseapp::Waker) -> Bus {
     let shown = Arc::new(Mutex::new(HashSet::new()));
     let tx = cmds.clone();
     let paths = Arc::clone(&shown);
-    spawn("reprise-schedtasks-bus", move || serve(rx, post, paths));
+    let worker = spawn("reprise-schedtasks-bus", move || serve(rx, post, paths));
     spawn("reprise-schedtasks-changes", move || {
         follow_changes(tx, shown)
     });
     let _ = cmds.send(Cmd::Refresh);
-    Bus { cmds, updates }
-}
-
-fn spawn(name: &str, f: impl FnOnce() + Send + 'static) {
-    if let Err(e) = std::thread::Builder::new().name(name.into()).spawn(f) {
-        log::warn!("could not start the {name} thread: {e}");
+    Bus {
+        cmds,
+        updates,
+        worker,
     }
 }
 
-/// Runs commands as they come, the queued ones together, then reads the timers.
+fn spawn(name: &str, f: impl FnOnce() + Send + 'static) -> Option<JoinHandle<()>> {
+    std::thread::Builder::new()
+        .name(name.into())
+        .spawn(f)
+        .inspect_err(|e| log::warn!("could not start the {name} thread: {e}"))
+        .ok()
+}
+
+/// Runs commands as they come, the queued ones together, then reads the timers. Before the first
+/// read and before any command it finishes the edits left on hold ([`free_held`]); not before
+/// every read, as the reload in it asks for the next one.
 fn serve(rx: Receiver<Cmd>, post: Poster<Update>, shown: Arc<Mutex<HashSet<String>>>) {
+    let mut first_read = true;
     while let Ok(first) = rx.recv() {
         if first == Cmd::Refresh {
             std::thread::sleep(SETTLE);
@@ -127,24 +154,42 @@ fn serve(rx: Receiver<Cmd>, post: Poster<Update>, shown: Arc<Mutex<HashSet<Strin
         if batch.is_empty() {
             continue;
         }
+        let end = batch.contains(&Cmd::End);
+        let asked = |c: &&Cmd| !matches!(c, Cmd::Refresh | Cmd::End);
+        if end && !batch.iter().any(|c| asked(&c)) {
+            return;
+        }
         let conn = match reprisebus::session() {
             Ok(c) => c,
             Err(e) => {
                 log::info!("no session bus: {e}");
                 post.post(Update::Tasks(Err(told(&e))));
+                if end {
+                    return;
+                }
                 continue;
             }
         };
         let folders = reprisebus::wait(unit_dir(&conn));
         let dir = folders.as_ref().map(|f| f.own.as_path());
-        for cmd in batch.iter().filter(|c| **c != Cmd::Refresh) {
+        if let Some(folders) = &folders
+            && (std::mem::take(&mut first_read) || batch.iter().any(|c| asked(&c)))
+        {
+            reprisebus::wait(free_held(&conn, folders));
+        }
+        for cmd in batch.iter().filter(asked) {
             let done = match cmd {
                 Cmd::Create { task, taken } => {
                     reprisebus::wait(create(&conn, folders.as_ref(), task, taken))
                         .map(|timer| post.post(Update::Created(timer)))
                 }
                 Cmd::Edit { timer, was, task } => {
-                    reprisebus::wait(edit(&conn, dir, timer, was, task))
+                    reprisebus::wait(edit(&conn, folders.as_ref(), timer, was, task)).map(|e| {
+                        if let Edited::Unloaded(why) = e {
+                            log::warn!("{timer} is written and not loaded: {why}");
+                            post.post(Update::Unloaded(timer.clone(), why));
+                        }
+                    })
                 }
                 Cmd::Delete(timer) => reprisebus::wait(delete(&conn, dir, timer)),
                 cmd => reprisebus::wait(act(&conn, cmd)),
@@ -153,6 +198,9 @@ fn serve(rx: Receiver<Cmd>, post: Poster<Update>, shown: Arc<Mutex<HashSet<Strin
                 log::warn!("{cmd:?}: {e}");
                 post.post(Update::Refused(cmd.clone(), told(&e)));
             }
+        }
+        if end {
+            return;
         }
         match reprisebus::wait(read(&conn, clocks(), dir)) {
             Ok((tasks, paths)) => {
@@ -381,7 +429,12 @@ fn command(exec: &Props) -> String {
 /// Now on a service that is not running forgets its runs this boot ([`forget_runs`]), so it runs.
 pub async fn act(conn: &Connection, cmd: &Cmd) -> zbus::Result<()> {
     match cmd {
-        Cmd::Refresh | Cmd::Output(_) | Cmd::Create { .. } | Cmd::Edit { .. } | Cmd::Delete(_) => {}
+        Cmd::Refresh
+        | Cmd::Output(_)
+        | Cmd::Create { .. }
+        | Cmd::Edit { .. }
+        | Cmd::Delete(_)
+        | Cmd::End => {}
         Cmd::Run(service) => {
             forget_runs(conn, service, true).await;
             call(conn, "StartUnit", &(service, "replace")).await?;
@@ -466,7 +519,7 @@ async fn check_ours(conn: &Connection, dir: &Path, timer: &str) -> zbus::Result<
     if !timer.strip_suffix(".timer").is_some_and(units::is_our_stem) {
         return Err(not_ours());
     }
-    let fragment = get_all(conn, &load(conn, timer).await?, UNIT).await?;
+    let fragment = unit(conn, timer).await?;
     let fragment = prop::<String>(&fragment, "FragmentPath").unwrap_or_default();
     match units::ours(dir, timer, &fragment) {
         true => Ok(()),
@@ -474,18 +527,30 @@ async fn check_ours(conn: &Connection, dir: &Path, timer: &str) -> zbus::Result<
     }
 }
 
-/// Rewrites the pair of timer `timer` in `dir` with `task` and reloads, when the pair is ours and
-/// still holds `was`, so a change made by hand while the box was open is never lost. The reload
-/// has a running timer work out its next run from the new schedule. A task that stops being
-/// at-startup loses its stamps first, while the loaded unit still names their folder.
+/// What [`edit`] did once it wrote the files.
+#[derive(Debug, PartialEq, Eq)]
+enum Edited {
+    Done,
+    /// The manager did not take them; its message.
+    Unloaded(String),
+}
+
+/// Rewrites the pair of timer `timer` in the own folder of `folders` with `task`, when the pair is
+/// ours and still holds `was`, so a change made by hand while the box was open is never lost. An
+/// error leaves the task as it was.
+///
+/// The manager counts a schedule from the timer's last run, or else from when it last started, and
+/// runs at once what fell between that and now. So a started timer that gets another schedule
+/// starts anew under a [`units::Hold`] ([`renew`]). Any other needs a reload only.
 async fn edit(
     conn: &Connection,
-    dir: Option<&Path>,
+    folders: Option<&units::Folders>,
     timer: &str,
     was: &NewTask,
     task: &NewTask,
-) -> zbus::Result<()> {
-    let dir = dir.ok_or_else(no_folder)?;
+) -> zbus::Result<Edited> {
+    let folders = folders.ok_or_else(no_folder)?;
+    let dir = &folders.own;
     check_ours(conn, dir, timer).await?;
     if units::read(dir, timer).as_ref() != Some(was) {
         return Err(failed("its files changed since Edit opened them"));
@@ -493,15 +558,114 @@ async fn edit(
     if !units::same_name(&was.name, &task.name) {
         check_name(conn, &task.name, timer).await?;
     }
-    units::rewrite(dir, timer, task, units::notifier().as_deref())
-        .map_err(|e| failed(&e.to_string()))?;
+    let left = folders
+        .runtime()
+        .is_some_and(|r| units::held(r).iter().any(|t| t == timer));
+    let anew = left || (task.schedule != was.schedule && started(conn, timer).await?);
+    let hold = match anew {
+        true => Some(hold(folders, timer, task.schedule)?),
+        false => None,
+    };
     let startup = units::Schedule::AtStartup;
     if was.schedule == startup && task.schedule != startup {
+        // Before the rewrite, while the loaded unit still names the stamps' folder.
         let service = format!("{}.service", timer.strip_suffix(".timer").unwrap_or(timer));
         forget_runs(conn, &service, false).await;
     }
+    if let Err(e) = units::rewrite(dir, timer, task, units::notifier().as_deref()) {
+        // The manager has not loaded this hold; one left before still has work to do.
+        if let Some(hold) = hold.filter(|_| !left) {
+            hold.done();
+        }
+        return Err(failed(&e.to_string()));
+    }
+    let loaded = match hold {
+        Some(hold) => renew(conn, hold, timer).await,
+        None => call(conn, "Reload", &()).await.map(drop),
+    };
+    Ok(loaded.map_or_else(|e| Edited::Unloaded(told(&e)), |()| Edited::Done))
+}
+
+/// Puts timer `timer` on hold for the files of `schedule`; a reload makes it so in the manager.
+fn hold(
+    folders: &units::Folders,
+    timer: &str,
+    schedule: units::Schedule,
+) -> zbus::Result<units::Hold> {
+    let runtime = folders.runtime().ok_or_else(no_folder)?;
+    let hold = units::Hold::take(runtime, timer).map_err(|e| match e.kind() {
+        std::io::ErrorKind::WouldBlock => failed(&tr!("edit-busy")),
+        _ => failed(&e.to_string()),
+    })?;
+    hold.on(schedule).map_err(|e| failed(&e.to_string()))?;
+    Ok(hold)
+}
+
+/// Has the manager take the files of timer `timer`, whose `hold` is on, and start the timer with
+/// no memory of its earlier runs and starts. It forgets those only by unloading the unit, which
+/// must be stopped and wanted by nothing. Whatever step this stops at, the hold's file stays for
+/// [`free_held`] to do it again, or goes with the mask and the user's runtime folder.
+async fn renew(conn: &Connection, hold: units::Hold, timer: &str) -> zbus::Result<()> {
+    let io = |r: std::io::Result<()>| r.map_err(|e| failed(&e.to_string()));
+    let is = |state: &'static str| {
+        move |unit: &Props| prop::<String>(unit, "ActiveState").is_some_and(|s| s == state)
+    };
+    call(conn, "StopUnit", &(timer, "replace")).await?;
+    settled(conn, timer, is("inactive")).await?;
+    io(hold.mask())?;
     call(conn, "Reload", &()).await?;
+    settled(conn, timer, |unit| {
+        prop::<u64>(unit, "InactiveExitTimestamp") == Some(0)
+    })
+    .await?;
+    io(hold.unmask())?;
+    call(conn, "Reload", &()).await?;
+    call(conn, "StartUnit", &(timer, "replace")).await?;
+    settled(conn, timer, is("active")).await?;
+    io(hold.off())?;
+    call(conn, "Reload", &()).await?;
+    hold.done();
     Ok(())
+}
+
+/// Waits until `done` holds for `timer`'s unit properties, for at most [`TURN`].
+async fn settled(
+    conn: &Connection,
+    timer: &str,
+    done: impl Fn(&Props) -> bool,
+) -> zbus::Result<()> {
+    let end = Instant::now() + TURN;
+    while !done(&unit(conn, timer).await?) {
+        if Instant::now() > end {
+            return Err(failed(&tr!("edit-held")));
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    Ok(())
+}
+
+/// Finishes each edit that was cut short with its timer on hold, by the files as they are. An
+/// edit under way in another window is left alone.
+async fn free_held(conn: &Connection, folders: &units::Folders) {
+    for timer in folders.runtime().map(units::held).unwrap_or_default() {
+        let schedule = units::schedule(&folders.own, &timer);
+        let freed = match hold(folders, &timer, schedule.unwrap_or(units::Schedule::Hourly)) {
+            Ok(hold) => renew(conn, hold, &timer).await,
+            Err(e) => Err(e),
+        };
+        if let Err(e) = freed {
+            log::warn!("{timer} stays on hold: {}", told(&e));
+        }
+    }
+}
+
+async fn unit(conn: &Connection, name: &str) -> zbus::Result<Props> {
+    get_all(conn, &load(conn, name).await?, UNIT).await
+}
+
+async fn started(conn: &Connection, timer: &str) -> zbus::Result<bool> {
+    let state = prop::<String>(&unit(conn, timer).await?, "ActiveState");
+    Ok(state.is_some_and(|s| s == "active"))
 }
 
 /// Disables and stops timer `timer` and stops its service, removes their files from `dir` and
