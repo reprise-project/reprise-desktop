@@ -504,6 +504,9 @@ shortcut-no-location = Type the location of an item or a command.
 not-responding = The location is not responding.
 # Why a file operation failed, after a colon ("Cannot copy photo.png: ..."), so with no full stop.
 server-silent = The server { $server } no longer answers
+# The same, when the share is no longer connected. Two sentences, no full stop at the end. $address is
+# the share's address, such as sftp://ann@nas/, which Explorer's address bar connects to.
+server-lost = The connection to { $server } was lost. Open { $address } in a new Explorer window, then try again
 # A save whose drive went away halfway. $why is why the drive failed ("The server nas no longer
 # answers"), $file the name of a hidden file. No full stop at the end.
 save-left-under = { $why }. The new version is in the hidden file { $file } in the same folder
