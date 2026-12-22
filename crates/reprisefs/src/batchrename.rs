@@ -1,6 +1,7 @@
-//! Renaming several items at once: the new names a find and replace or a numbered base name
-//! gives, which of them cannot be taken, and the order of renames that applies them.
+//! Renaming several items at once: the new names a find and replace, a numbered base name or the
+//! photos' dates give, which of them cannot be taken, and the order of renames that applies them.
 
+use crate::orient::Taken;
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -15,6 +16,9 @@ pub enum Scheme {
     },
     /// `base (1)`, `base (2)`... in the order given.
     Number { base: String },
+    /// The date each item was taken ([`crate::bydate::stem`]), in the items' order. An item without
+    /// one keeps its name.
+    Taken(Vec<Option<Taken>>),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -52,15 +56,24 @@ impl Row {
 /// same folder.
 pub fn plan(items: &[(&Path, bool)], others: &[&Path], opts: &Options) -> Vec<Row> {
     let name = |p: &Path| p.file_name().map(|n| n.to_string_lossy().into_owned());
-    let mut rows: Vec<Row> = items
-        .iter()
-        .enumerate()
-        .map(|(i, &(path, is_dir))| {
-            let old = name(path).unwrap_or_default();
-            let (stem, ext) = match opts.keep_ext && !is_dir {
-                true => split_ext(&old),
-                false => (old.as_str(), ""),
-            };
+    let olds: Vec<String> = (items.iter())
+        .map(|&(path, _)| name(path).unwrap_or_default())
+        .collect();
+    // A date says nothing of a file's type.
+    let keep_ext = opts.keep_ext || matches!(opts.scheme, Scheme::Taken(_));
+    let split: Vec<(&str, &str)> = (olds.iter().zip(items))
+        .map(|(old, &(_, is_dir))| match keep_ext && !is_dir {
+            true => split_ext(old),
+            false => (old.as_str(), ""),
+        })
+        .collect();
+    let folders: Vec<Option<&Path>> = items.iter().map(|(p, _)| p.parent()).collect();
+    let dated = match &opts.scheme {
+        Scheme::Taken(taken) => dated(&folders, &split, taken, others),
+        _ => Vec::new(),
+    };
+    let mut rows: Vec<Row> = (split.iter().zip(&olds).enumerate())
+        .map(|(i, (&(stem, ext), old))| {
             let stem = match &opts.scheme {
                 Scheme::Replace {
                     find,
@@ -68,15 +81,15 @@ pub fn plan(items: &[(&Path, bool)], others: &[&Path], opts: &Options) -> Vec<Ro
                     ignore_case,
                 } => replace_all(stem, find, with, *ignore_case),
                 Scheme::Number { base } => format!("{base} ({})", i + 1),
+                Scheme::Taken(_) => dated[i].clone(),
             };
             Row {
                 new: stem + ext,
-                old,
+                old: old.clone(),
                 problem: None,
             }
         })
         .collect();
-    let folders: Vec<Option<&Path>> = items.iter().map(|(p, _)| p.parent()).collect();
     let mut given: HashMap<(Option<&Path>, &str), usize> = HashMap::new();
     for (&f, r) in folders.iter().zip(&rows) {
         *given.entry((f, &r.new)).or_default() += 1;
@@ -111,6 +124,55 @@ pub fn plan(items: &[(&Path, bool)], others: &[&Path], opts: &Options) -> Vec<Ro
         r.problem = p;
     }
     rows
+}
+
+/// The stem each item gets for its date in `taken`; `split` is each one's stem and extension. Equal
+/// dates count from ` (2)` past every name in use, in any case of its letters, as some drives take
+/// `a.JPG` and `a.jpg` for one. An item that has a name of its date already keeps it, so a second
+/// rename changes nothing.
+fn dated(
+    folders: &[Option<&Path>],
+    split: &[(&str, &str)],
+    taken: &[Option<Taken>],
+    others: &[&Path],
+) -> Vec<String> {
+    let want: Vec<Option<String>> = (0..split.len())
+        .map(|i| taken.get(i).copied().flatten().map(crate::bydate::stem))
+        .collect();
+    let named = |stem: &str, date: &str| {
+        stem.strip_prefix(date)
+            .is_some_and(|n| n.is_empty() || crate::names::is_paren(n))
+    };
+    let kept: Vec<bool> = (split.iter().zip(&want))
+        .map(|((stem, _), want)| want.as_ref().is_none_or(|w| named(stem, w)))
+        .collect();
+    let full = |stem: &str, ext: &str| (stem.to_owned() + ext).to_lowercase();
+    let mut used: HashSet<(Option<&Path>, String)> = (others.iter())
+        .filter_map(|p| Some((p.parent(), p.file_name()?.to_string_lossy().to_lowercase())))
+        .collect();
+    for i in (0..split.len()).filter(|&i| kept[i]) {
+        used.insert((folders[i], full(split[i].0, split[i].1)));
+    }
+    let mut next: HashMap<(Option<&Path>, String), u64> = HashMap::new();
+    (want.into_iter().enumerate())
+        .map(|(i, want)| {
+            let (stem, ext) = split[i];
+            let Some(want) = want.filter(|_| !kept[i]) else {
+                return stem.to_owned();
+            };
+            let n = next.entry((folders[i], full(&want, ext))).or_insert(1);
+            loop {
+                let stem = match *n {
+                    1 => want.clone(),
+                    n => want.clone() + &crate::names::paren(n),
+                };
+                *n += 1;
+                if used.insert((folders[i], full(&stem, ext))) {
+                    return stem;
+                }
+            }
+        })
+        .collect()
 }
 
 /// Whether `rows` can be applied: no problem, and at least one name changes.
@@ -258,6 +320,21 @@ mod tests {
         }
     }
 
+    fn taken(times: &[Option<(i32, i32)>], keep_ext: bool) -> Options {
+        let of = |(hour, minute)| Taken {
+            year: 2024,
+            month: 7,
+            day: 5,
+            hour,
+            minute,
+            second: 0,
+        };
+        Options {
+            scheme: Scheme::Taken(times.iter().map(|t| t.map(of)).collect()),
+            keep_ext,
+        }
+    }
+
     fn at<'a>(items: &[(&'a str, bool)]) -> Vec<(&'a Path, bool)> {
         items.iter().map(|&(n, d)| (Path::new(n), d)).collect()
     }
@@ -274,6 +351,52 @@ mod tests {
         assert!(ready(&rows));
         let rows = plan(&at(&items), &[], &number("Photo", false));
         assert_eq!(news(&rows), ["Photo (1)", "Photo (2)", "Photo (3)"]);
+    }
+
+    #[test]
+    fn dates_name_photos_equal_ones_count_past_names_in_use_and_undated_ones_keep_theirs() {
+        let items = [
+            ("/p/a.jpg", false),
+            ("/p/b.JPG", false),
+            ("/p/c.jpg", false),
+            ("/p/a.png", false),
+            ("/p/notes.txt", false),
+            ("/q/d.jpg", false),
+            ("/p/e.jpg", false),
+        ];
+        let eight = Some((8, 5));
+        let times = [eight, eight, eight, eight, None, eight, Some((20, 0))];
+        let others = [Path::new("/p/2024-07-05 08.05.00 (2).jpg")];
+        let rows = plan(&at(&items), &others, &taken(&times, true));
+        let unticked = plan(&at(&items), &others, &taken(&times, false));
+        assert_eq!(rows, unticked, "a date always keeps the extension");
+        assert_eq!(
+            news(&rows),
+            [
+                "2024-07-05 08.05.00.jpg",
+                "2024-07-05 08.05.00 (3).JPG",
+                "2024-07-05 08.05.00 (4).jpg",
+                "2024-07-05 08.05.00.png",
+                "notes.txt",
+                "2024-07-05 08.05.00.jpg",
+                "2024-07-05 20.00.00.jpg",
+            ]
+        );
+        assert!(ready(&rows));
+    }
+
+    #[test]
+    fn a_second_rename_by_date_changes_nothing() {
+        let items = [
+            ("2024-07-05 08.05.00 (2).jpg", false),
+            ("2024-07-05 08.05.00.jpg", false),
+            ("2024-07-05 08.05.00 (x).jpg", false),
+        ];
+        let rows = plan(&at(&items), &[], &taken(&[Some((8, 5)); 3], true));
+        let changed: Vec<_> = rows.iter().filter(|r| r.changes()).collect();
+        assert_eq!(changed.len(), 1, "{changed:?}");
+        assert_eq!(changed[0].new, "2024-07-05 08.05.00 (3).jpg");
+        assert!(!ready(&rows[..2]));
     }
 
     #[test]

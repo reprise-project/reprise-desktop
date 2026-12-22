@@ -110,6 +110,13 @@ pub fn paren(n: u64) -> String {
     format!(" ({n})")
 }
 
+/// Whether `mark` is a [`paren`] of 2 or more.
+pub(crate) fn is_paren(mark: &str) -> bool {
+    let n = (mark.strip_prefix(" (")).and_then(|m| m.strip_suffix(')'));
+    n.and_then(|n| n.parse().ok())
+        .is_some_and(|n| n >= 2 && paren(n) == mark)
+}
+
 /// The first of `name`, `name (2)`... that `taken` refuses.
 pub fn first_free(name: &OsStr, taken: impl Fn(&OsStr) -> bool) -> OsString {
     numbered(name, paren)

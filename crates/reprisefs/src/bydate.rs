@@ -1,6 +1,7 @@
-//! Photos by the date their camera wrote in them: the read of each photo's date ([`read_all`]) and
-//! the plan of a move into a folder per year or month ([`plan`]). A date is the camera's own clock,
-//! so a folder's name never depends on where the computer stands.
+//! Photos by the date their camera wrote in them: the read of each photo's date ([`read_all`]),
+//! the plan of a move into a folder per year or month ([`plan`]) and the name a rename by date
+//! gives ([`stem`]). A date is the camera's own clock, so a folder or name never depends on where
+//! the computer stands.
 
 use crate::orient::{self, Taken};
 use std::collections::{BTreeMap, BTreeSet, HashSet};
@@ -23,6 +24,15 @@ impl By {
             By::Month => format!("{:04}-{:02}", t.year, t.month),
         }
     }
+}
+
+/// The name of a photo of `t` without its extension, `2024-07-15 20.05.00`: names list by date and
+/// every drive takes them.
+pub fn stem(t: Taken) -> String {
+    format!(
+        "{:04}-{:02}-{:02} {:02}.{:02}.{:02}",
+        t.year, t.month, t.day, t.hour, t.minute, t.second
+    )
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -59,7 +69,6 @@ pub struct Plan {
 
 pub fn plan(photos: &[Photo], by: By, beside: &Beside) -> Plan {
     let mut out = Plan::default();
-    let mut names: HashSet<&OsStr> = HashSet::new();
     for p in photos {
         let Some(folder) = p.taken.map(|t| by.folder(t)) else {
             out.undated += 1;
@@ -76,19 +85,33 @@ pub fn plan(photos: &[Photo], by: By, beside: &Beside) -> Plan {
         }
         *out.folders.entry(folder.clone()).or_default() += 1;
         out.moves.push((p.path.clone(), folder));
-        // `a.xmp` and `a.jpg.xmp` both go with `a.jpg`.
-        names.extend(
-            [p.path.file_stem(), p.path.file_name()]
-                .into_iter()
-                .flatten(),
-        );
     }
     let own: HashSet<&OsStr> = photos.iter().filter_map(|p| p.path.file_name()).collect();
-    out.companions = (beside.files.iter())
-        .filter(|f| !own.contains(f.as_os_str()))
-        .filter(|f| Path::new(f).file_stem().is_some_and(|s| names.contains(s)))
-        .count();
+    out.companions = companions(
+        (out.moves.iter()).filter_map(|(p, _)| p.file_name().map(Path::new)),
+        (beside.files.iter())
+            .filter(|f| !own.contains(f.as_os_str()))
+            .map(Path::new),
+    );
     out
+}
+
+/// How many of `files` are named after one of `photos` beside them: `a.xmp` and `a.jpg.xmp` both go
+/// with `a.jpg`.
+pub fn companions<'a>(
+    photos: impl Iterator<Item = &'a Path>,
+    files: impl Iterator<Item = &'a Path>,
+) -> usize {
+    let names: HashSet<(Option<&Path>, &OsStr)> = photos
+        .flat_map(|p| [p.file_stem(), p.file_name()].map(|n| (p.parent(), n)))
+        .filter_map(|(at, n)| Some((at, n?)))
+        .collect();
+    files
+        .filter(|f| {
+            f.file_stem()
+                .is_some_and(|s| names.contains(&(f.parent(), s)))
+        })
+        .count()
 }
 
 /// Every folder a sort of `photos` may name, by year and by month.

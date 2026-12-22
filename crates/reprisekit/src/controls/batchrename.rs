@@ -1,6 +1,7 @@
-//! The Rename dialog for several items: find and replace or a numbered base name, the
-//! extensions kept or not, and a preview of every old and new name. The host plans the names
-//! from [`fields`] and hands the rows back through [`set_preview`].
+//! The Rename dialog for several items: find and replace, a numbered base name or the date a photo
+//! was taken, the extensions kept or not, and a preview of every old and new name. The host plans
+//! the names from [`fields`] and hands the rows back through [`set_preview`], or says why there are
+//! none yet through [`set_status`].
 
 use crate::classic::widgets::{BUTTON_H, BUTTON_W};
 use crate::controls::form::{Control, Form, Item};
@@ -13,31 +14,43 @@ pub const WITH: &str = "with";
 pub const IGNORE_CASE: &str = "ignorecase";
 pub const NUMBER: &str = "number";
 pub const BASE: &str = "base";
+pub const DATE: &str = "date";
 pub const KEEP_EXT: &str = "keepext";
 pub const PREVIEW: &str = "preview";
 pub const STATUS: &str = "status";
+const COMPANIONS: &str = "companions";
 pub const OK: &str = "ok";
 pub const CANCEL: &str = "cancel";
 
-pub const CLIENT: (i32, i32) = (360, 354);
+pub const CLIENT: (i32, i32) = (360, 394);
 
 const MARGIN: i32 = 11;
 const INDENT: i32 = 29;
 const FIELD_X: i32 = 108;
 const FIELD_W: i32 = CLIENT.0 - MARGIN - FIELD_X;
 const EDIT_H: i32 = 20;
-const LIST_Y: i32 = 192;
+const LIST_Y: i32 = 216;
 const LIST_H: i32 = 108;
-const STATUS_Y: i32 = 304;
-const BUTTONS_Y: i32 = 320;
+const STATUS_Y: i32 = 328;
+/// A second line of notes, under the status.
+const COMPANIONS_Y: i32 = 344;
+const BUTTONS_Y: i32 = 360;
 const BUTTON_GAP: i32 = 6;
 
 const ARROW: &str = "  \u{2192}  ";
 
+/// Where the new names come from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Scheme {
+    Replace,
+    Number,
+    Date,
+}
+
 /// What the dialog's controls hold.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Fields {
-    pub number: bool,
+    pub scheme: Scheme,
     pub find: String,
     pub with: String,
     pub ignore_case: bool,
@@ -45,12 +58,14 @@ pub struct Fields {
     pub keep_ext: bool,
 }
 
-/// One preview line; `problem` says why the new name cannot be used.
+/// One preview line; `problem` says why the new name cannot be used, `note` why the item keeps its
+/// old one.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Row {
     pub old: String,
     pub new: String,
     pub problem: Option<String>,
+    pub note: Option<String>,
 }
 
 fn field(label_id: &'static str, label: &str, id: &'static str, y: i32, text: &str) -> [Item; 2] {
@@ -71,7 +86,7 @@ pub fn form(f: &Fields) -> Form {
             &tr!("batchrename-replace-text"),
             "scheme",
         )
-        .checked(!f.number),
+        .checked(f.scheme == Scheme::Replace),
     ];
     items.extend(field("findlabel", "Fi&nd:", FIND, 29, &f.find));
     items.extend(field(
@@ -93,7 +108,7 @@ pub fn form(f: &Fields) -> Form {
             &tr!("batchrename-number-the-names"),
             "scheme",
         )
-        .checked(f.number),
+        .checked(f.scheme == Scheme::Number),
     );
     items.extend(field(
         "baselabel",
@@ -103,12 +118,16 @@ pub fn form(f: &Fields) -> Form {
         &f.base,
     ));
     items.push(
-        Item::check(KEEP_EXT, MARGIN, 152, &tr!("batchrename-keep-extensions")).checked(f.keep_ext),
+        Item::radio(DATE, MARGIN, 150, &tr!("batchrename-date-taken"), "scheme")
+            .checked(f.scheme == Scheme::Date),
+    );
+    items.push(
+        Item::check(KEEP_EXT, MARGIN, 176, &tr!("batchrename-keep-extensions")).checked(f.keep_ext),
     );
     items.push(Item::label_at(
         "previewlabel",
         MARGIN,
-        176,
+        200,
         200,
         &tr!("batchrename-preview"),
     ));
@@ -124,7 +143,9 @@ pub fn form(f: &Fields) -> Form {
             icons: Vec::new(),
         },
     ));
-    items.push(Item::label_at(STATUS, MARGIN, STATUS_Y, right - MARGIN, ""));
+    for (id, y) in [(STATUS, STATUS_Y), (COMPANIONS, COMPANIONS_Y)] {
+        items.push(Item::label_at(id, MARGIN, y, right - MARGIN, ""));
+    }
     let cancel_x = right - BUTTON_W;
     let ok_x = cancel_x - BUTTON_GAP - BUTTON_W;
     items.push(Item::button(
@@ -146,9 +167,18 @@ pub fn form(f: &Fields) -> Form {
     form
 }
 
+fn scheme(form: &Form) -> Scheme {
+    let picked = |id| form.checked(id) == Some(true);
+    match (picked(NUMBER), picked(DATE)) {
+        (true, _) => Scheme::Number,
+        (_, true) => Scheme::Date,
+        _ => Scheme::Replace,
+    }
+}
+
 pub fn fields(form: &Form) -> Fields {
     Fields {
-        number: form.checked(NUMBER) == Some(true),
+        scheme: scheme(form),
         find: form.edit_text(FIND).to_string(),
         with: form.edit_text(WITH).to_string(),
         ignore_case: form.checked(IGNORE_CASE) == Some(true),
@@ -157,20 +187,21 @@ pub fn fields(form: &Form) -> Fields {
     }
 }
 
-/// Greys the fields of the scheme not picked.
+/// Greys the fields the picked scheme does not use. A date always keeps the extension.
 pub fn follow(form: &mut Form) {
-    let number = form.checked(NUMBER) == Some(true);
+    let scheme = scheme(form);
     for id in ["findlabel", FIND, "withlabel", WITH, IGNORE_CASE] {
-        form.set_enabled(id, !number);
+        form.set_enabled(id, scheme == Scheme::Replace);
     }
     for id in ["baselabel", BASE] {
-        form.set_enabled(id, number);
+        form.set_enabled(id, scheme == Scheme::Number);
     }
+    form.set_enabled(KEEP_EXT, scheme != Scheme::Date);
 }
 
-/// Lists `rows` as `old -> new`, each problem in a column at the right and the first one picked and
-/// in view; the line under the list counts the problems. A row with a problem tips its whole names
-/// and the problem. OK is live only with `ok`.
+/// Lists `rows` as `old -> new`, each problem or note in a column at the right and the first problem
+/// picked and in view; the line under the list counts the problems, or else the rows with a note. A
+/// row with either tips its whole names and what the column says. OK is live only with `ok`.
 pub fn set_preview(form: &mut Form, rows: &[Row], ok: bool) {
     if let Some(Control::ListBox { list, .. }) = form.item_mut(PREVIEW).map(|i| &mut i.control) {
         list.items = rows
@@ -178,14 +209,14 @@ pub fn set_preview(form: &mut Form, rows: &[Row], ok: bool) {
             .map(|r| [&r.old, ARROW, &r.new].concat())
             .collect();
         list.tips = (rows.iter().zip(&list.items))
-            .map(|(r, names)| match &r.problem {
-                Some(problem) => format!("{names}\n{problem}"),
+            .map(|(r, names)| match r.problem.as_ref().or(r.note.as_ref()) {
+                Some(why) => format!("{names}\n{why}"),
                 None => String::new(),
             })
             .collect();
         list.detail = rows
             .iter()
-            .map(|r| r.problem.clone().unwrap_or_default())
+            .map(|r| r.problem.clone().or(r.note.clone()).unwrap_or_default())
             .collect();
         list.greyed = rows.iter().map(|r| r.problem.is_some()).collect();
         list.selected = None;
@@ -195,12 +226,39 @@ pub fn set_preview(form: &mut Form, rows: &[Row], ok: bool) {
         form.select_list_row(PREVIEW, first);
     }
     let bad = rows.iter().filter(|r| r.problem.is_some()).count();
-    let status = match bad {
-        0 => String::new(),
-        n => tr!("batchrename-bad-names", count = n as i64),
+    let undated = rows.iter().filter(|r| r.note.is_some()).count();
+    let status = match (bad, undated) {
+        (0, 0) => String::new(),
+        (0, n) => tr!("batchrename-undated", count = n as i64),
+        (n, _) => tr!("batchrename-bad-names", count = n as i64),
     };
     form.set_text(STATUS, &status);
+    form.set_text(COMPANIONS, "");
     form.set_enabled(OK, ok);
+}
+
+/// Counts the files named after a photo in the preview that keep their names, on the first free
+/// line under the list; until the next [`set_preview`].
+pub fn set_companions(form: &mut Form, count: usize) {
+    if count == 0 {
+        return;
+    }
+    let line = match form.item(STATUS).map(|i| &i.control) {
+        Some(Control::Label { text, .. }) if text.is_empty() => STATUS,
+        _ => COMPANIONS,
+    };
+    form.set_text(line, &tr!("batchrename-companions", count = count as i64));
+}
+
+/// What [`set_status`] says while the photos' dates are read.
+pub fn reading() -> String {
+    tr!("sortphotos-reading")
+}
+
+/// No names to show yet, with `why` under the empty list.
+pub fn set_status(form: &mut Form, why: &str) {
+    set_preview(form, &[], false);
+    form.set_text(STATUS, why);
 }
 
 #[cfg(test)]
@@ -214,7 +272,7 @@ mod tests {
 
     fn sample() -> Fields {
         Fields {
-            number: false,
+            scheme: Scheme::Replace,
             find: "IMG_".into(),
             with: "Holiday ".into(),
             ignore_case: true,
@@ -229,24 +287,68 @@ mod tests {
                 old: "IMG_001.jpg".into(),
                 new: "Holiday 001.jpg".into(),
                 problem: None,
+                note: None,
             },
             Row {
                 old: "img_002.jpg".into(),
                 new: "Holiday 002.jpg".into(),
                 problem: Some("in use".into()),
+                note: None,
             },
         ]
+    }
+
+    /// Photos named by date, the second without one.
+    fn dated_rows() -> Vec<Row> {
+        vec![
+            Row {
+                old: "IMG_001.jpg".into(),
+                new: "2024-07-15 20.05.00.jpg".into(),
+                problem: None,
+                note: None,
+            },
+            Row {
+                old: "scan.jpg".into(),
+                new: "scan.jpg".into(),
+                problem: None,
+                note: Some("no date".into()),
+            },
+        ]
+    }
+
+    #[test]
+    fn an_item_that_keeps_its_name_says_why_and_leaves_ok_live() {
+        let mut f = form(&sample());
+        set_preview(&mut f, &dated_rows(), true);
+        let Control::ListBox { list, .. } = &f.item(PREVIEW).expect("the list").control else {
+            unreachable!()
+        };
+        assert_eq!(list.detail, ["", "no date"]);
+        assert_eq!((list.selected, &list.greyed[..]), (None, &[false; 2][..]));
+        let text = |f: &Form, id| match &f.item(id).expect("a line").control {
+            Control::Label { text, .. } => text.clone(),
+            _ => unreachable!(),
+        };
+        assert_eq!(text(&f, STATUS), "1 item has no date and keeps its name.");
+        set_companions(&mut f, 2);
+        let companions = "2 files named after a photo keep their names.";
+        assert_eq!(text(&f, COMPANIONS), companions);
+        set_preview(&mut f, &dated_rows()[..1], true);
+        assert_eq!((text(&f, STATUS), text(&f, COMPANIONS)), Default::default());
+        set_companions(&mut f, 2);
+        assert_eq!(text(&f, STATUS), companions, "the first free line");
+        set_status(&mut f, "Reading");
+        assert_eq!(text(&f, STATUS), "Reading");
     }
 
     #[test]
     fn the_form_reads_back_what_it_was_built_from() {
         let f = form(&sample());
         assert_eq!(fields(&f), sample());
-        let numbered = Fields {
-            number: true,
-            ..sample()
-        };
-        assert_eq!(fields(&form(&numbered)), numbered);
+        for scheme in [Scheme::Number, Scheme::Date] {
+            let other = Fields { scheme, ..sample() };
+            assert_eq!(fields(&form(&other)), other);
+        }
     }
 
     #[test]
@@ -265,7 +367,11 @@ mod tests {
         follow(&mut f);
         assert!(!enabled(&f, FIND) && !enabled(&f, "withlabel") && !enabled(&f, IGNORE_CASE));
         assert!(enabled(&f, BASE));
-        assert!(enabled(&f, KEEP_EXT), "both schemes keep extensions");
+        f.set_check(NUMBER, false);
+        f.set_check(DATE, true);
+        follow(&mut f);
+        assert!(!enabled(&f, FIND) && !enabled(&f, BASE));
+        assert!(!enabled(&f, KEEP_EXT), "a date always keeps the extension");
     }
 
     #[test]
@@ -306,6 +412,7 @@ mod tests {
             old: old.into(),
             new: new.into(),
             problem: Some("name in use".into()),
+            note: None,
         };
         set_preview(&mut f, &[row], false);
         let Control::ListBox { list, .. } = &f.item(PREVIEW).expect("the list").control else {
@@ -335,6 +442,7 @@ mod tests {
                     old: format!("{i}.txt"),
                     new: format!("{i}.md"),
                     problem: (bad == Some(i)).then(|| "too long".into()),
+                    note: None,
                 })
                 .collect()
         };
@@ -363,7 +471,11 @@ mod tests {
         let over = interfaces::form_overflows(|_, _, _| {
             let mut f = form(&sample());
             set_preview(&mut f, &rows(), false);
-            vec![("Rename".into(), f)]
+            let mut dated = form(&sample());
+            let undated = dated_rows().remove(1);
+            set_preview(&mut dated, &vec![undated; 12], true);
+            set_companions(&mut dated, 12);
+            vec![("Rename".into(), f), ("Rename by date".into(), dated)]
         });
         assert!(over.is_empty(), "{}", over.join("\n"));
     }
@@ -403,9 +515,15 @@ mod tests {
         let mut replace = form(&sample());
         set_preview(&mut replace, &rows(), false);
         let mut number = form(&Fields {
-            number: true,
+            scheme: Scheme::Number,
             ..sample()
         });
+        let mut date = form(&Fields {
+            scheme: Scheme::Date,
+            ..sample()
+        });
+        set_preview(&mut date, &dated_rows(), true);
+        set_companions(&mut date, 2);
         let ok = vec![Row {
             problem: None,
             ..rows()[1].clone()
@@ -416,6 +534,7 @@ mod tests {
             old: format!("Letter to the housing office number {n}.txt"),
             new: "Letter to the housing office number 44.txt".into(),
             problem: Some("name in use".into()),
+            note: None,
         };
         set_preview(&mut long, &[clash(43), clash(45)], false);
         let mut got = Vec::new();
@@ -423,6 +542,7 @@ mod tests {
             let states = [
                 ("replace with a clash", &replace),
                 ("number", &number),
+                ("date", &date),
                 ("long names", &long),
             ];
             for (state, f) in states {

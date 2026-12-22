@@ -345,6 +345,8 @@ rename-replan-bad-character = { $char ->
    *[other] cannot contain { $char }
 }
 rename-replan-name-in-use = name in use
+# Beside an item that keeps its name when photos are named by the date they were taken.
+rename-replan-no-date = no date
 rename-batch-rename-answered-rename = Rename
 rename-batch-renamed-rename = Rename
 
