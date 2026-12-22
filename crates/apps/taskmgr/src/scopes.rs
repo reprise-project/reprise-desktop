@@ -12,7 +12,11 @@ pub struct Scope {
     pub pids: Vec<i32>,
 }
 
-pub use reprisebus::peer::scope_app as app_of;
+/// The desktop entry id a Reprise or snap app scope `unit` was started from; None for any other
+/// unit. snapd moves a snap's app from the scope it was launched in to one of its own.
+pub fn app_of(unit: &str) -> Option<String> {
+    reprisebus::peer::scope_app(unit).or_else(|| reprisebus::peer::snap_of_scope(unit))
+}
 
 /// The cgroup directory of the user manager's `app.slice`, from a `/proc/<pid>/cgroup` text of
 /// a process under that manager (`0::/user.slice/.../user@1000.service/...`).
@@ -96,6 +100,11 @@ mod tests {
         assert_eq!(
             app_of("app-reprise-org.kde.ark-s7x1ax2x3.scope").as_deref(),
             Some("org.kde.ark")
+        );
+        assert_eq!(
+            app_of("snap.firefox.firefox-8e9cd6a2-e943-4957-ace9-1bdf78a5316c.scope").as_deref(),
+            Some("firefox_firefox"),
+            "the name snapd gives the snap's desktop entry"
         );
         assert_eq!(app_of("app-reprise-firefox-.scope"), None);
         assert_eq!(app_of("app-gnome-firefox-12.scope"), None);
