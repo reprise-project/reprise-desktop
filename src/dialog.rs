@@ -17,6 +17,7 @@ use reprisekit::pointer::Pointer;
 use reprisekit::powerpanel::{Choice, First, Leave, Panel};
 
 mod build;
+pub use build::shown_program;
 mod draw;
 mod form;
 mod input;
@@ -381,6 +382,15 @@ impl Dialog {
     }
 }
 
+/// A file of its own that starts a program, which may be gone while the file stays.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Pin {
+    /// The Quick Launch button or pinned task button of this file.
+    Button(String),
+    /// The desktop icon of the launcher at this path.
+    Icon(std::path::PathBuf),
+}
+
 /// What the view does after a key or click.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Outcome {
@@ -441,6 +451,8 @@ pub enum Outcome {
     MountImage(std::path::PathBuf),
     /// Remove, for the Start menu entry of the AppImage at this path, which is gone.
     RemoveFromStart(std::path::PathBuf),
+    /// Remove, for a pin whose program is gone.
+    RemovePin(Pin),
     /// The untrusted launcher box's answer for the `.desktop` file at `path`: Allow Launching
     /// while it holds the bytes the box showed and run the plan it showed, or (None) open it in
     /// Notepad.

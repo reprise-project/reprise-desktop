@@ -2905,6 +2905,7 @@ pub fn icon_for_app_id<'a>(entries: &'a [AppEntry], app_id: &AppId) -> Option<&'
 mod appid;
 mod busstart;
 mod desktopid;
+mod gone;
 mod linked;
 mod plan;
 mod terminal;
@@ -2912,6 +2913,7 @@ mod trust;
 pub use appid::{AppId, entry_for_app_id};
 pub use busstart::{BusStart, bus_entry, bus_start};
 pub use desktopid::DesktopId;
+pub use gone::{Copies, Gone, gone};
 pub use linked::when_linked_folder_answers;
 pub use plan::{LaunchPlan, PlannedAction, PlannedCommand, Refusal, launch_plan, shown_value};
 pub use terminal::{CommandForm, command_form, in_terminal, terminal_argv};
