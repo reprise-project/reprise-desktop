@@ -115,11 +115,33 @@ pub fn scoped_flatpak_app(pidfd: BorrowedFd<'_>, pid: i32, proc: &Path) -> Optio
     seen_live(pidfd, pid, proc)?.scoped_flatpak_app()
 }
 
+/// The Flatpak app id or snap `<snap>_<app>` of the process `pidfd` names, by its cgroup and
+/// AppArmor label alone: a name to show, never a grant. The root is left out, as it may lie on a
+/// mount that never answers.
+pub fn unit_app(pidfd: BorrowedFd<'_>, pid: i32, proc: &Path) -> Option<String> {
+    match seen(pidfd, pid, proc, |_| None)?.placement() {
+        Placement::Flatpak { app_id } | Placement::Snap { app_id } => app_id,
+        Placement::Host { .. } | Placement::Unknown => None,
+    }
+}
+
 fn seen_live(pidfd: BorrowedFd<'_>, pid: i32, proc: &Path) -> Option<Seen> {
+    seen(pidfd, pid, proc, |dir| {
+        let root = open_at(dir, c"root", libc::O_PATH | libc::O_DIRECTORY);
+        root.as_ref().and_then(flatpak_info_at)
+    })
+}
+
+/// What `proc` shows of the process, its [`Seen::flatpak_info`] read by `info` from its folder.
+fn seen(
+    pidfd: BorrowedFd<'_>,
+    pid: i32,
+    proc: &Path,
+    info: impl FnOnce(&std::fs::File) -> Option<Option<String>>,
+) -> Option<Seen> {
     let dir = std::fs::File::open(proc.join(pid.to_string())).ok()?;
-    let root = open_at(&dir, c"root", libc::O_PATH | libc::O_DIRECTORY);
     let seen = Seen {
-        flatpak_info: root.as_ref().and_then(flatpak_info_at),
+        flatpak_info: info(&dir),
         cgroup: read_at(&dir, c"cgroup"),
         label: read_at(&dir, c"attr/apparmor/current"),
         pid_namespaced: read_at(&dir, c"status").map(|s| pid_namespaced(&s)),
