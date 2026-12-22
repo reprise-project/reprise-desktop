@@ -306,7 +306,7 @@ impl Confirm {
 /// What the run question is about, which picks its text and buttons and what Run does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Asked {
-    /// A `#!` script: Run, Open in Notepad, Cancel.
+    /// A `#!` script: Run, Run in Terminal, Open in Notepad, Cancel.
     Script,
     /// An ELF program: Run, Cancel.
     Binary,
@@ -328,14 +328,18 @@ impl Asked {
         }
     }
 
-    /// The buttons, Run first and Cancel last.
-    pub fn buttons(self) -> Vec<String> {
-        let cancel = reprisekit::kit_tr!("cancel");
+    /// The buttons, Cancel last. A script's start with both ways to run it, `open`'s first.
+    pub fn buttons(self, open: ScriptOpen) -> Vec<RunButton> {
+        use RunButton::*;
+        let other = match open {
+            ScriptOpen::Run => ScriptOpen::Terminal,
+            ScriptOpen::Terminal => ScriptOpen::Run,
+        };
         match self {
-            Asked::Script => vec![tr!("ask-run"), tr!("ask-open-in-notepad"), cancel],
-            Asked::Binary | Asked::Typed => vec![tr!("ask-run"), cancel],
-            Asked::Allow => vec![tr!("ask-allow-and-run"), cancel],
-            Asked::CannotRun { .. } => vec![reprisekit::kit_tr!("ok")],
+            Asked::Script => vec![Run(open), Run(other), Notepad, Cancel],
+            Asked::Binary | Asked::Typed => vec![Run(ScriptOpen::Run), Cancel],
+            Asked::Allow => vec![Allow, Cancel],
+            Asked::CannotRun { .. } => vec![Ok],
         }
     }
 
@@ -380,6 +384,36 @@ impl Asked {
             },
             false => Asked::Allow,
         }
+    }
+}
+
+/// A button of the run question ([`Asked::buttons`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RunButton {
+    /// Runs a script this way; a program always runs bare.
+    Run(ScriptOpen),
+    /// Opens the script in Notepad ([`notepad_argv`]).
+    Notepad,
+    /// Allow and Run ([`allow_running`]).
+    Allow,
+    Cancel,
+    Ok,
+}
+
+impl RunButton {
+    pub fn label(self) -> String {
+        match self {
+            RunButton::Run(ScriptOpen::Run) => tr!("ask-run"),
+            RunButton::Run(ScriptOpen::Terminal) => tr!("ask-run-in-terminal"),
+            RunButton::Notepad => tr!("ask-open-in-notepad"),
+            RunButton::Allow => tr!("ask-allow-and-run"),
+            RunButton::Cancel => reprisekit::kit_tr!("cancel"),
+            RunButton::Ok => reprisekit::kit_tr!("ok"),
+        }
+    }
+
+    pub fn labels(buttons: &[RunButton]) -> Vec<String> {
+        buttons.iter().map(|b| b.label()).collect()
     }
 }
 
@@ -720,7 +754,7 @@ pub fn ask_title() -> String {
     tr!("open-file-title")
 }
 
-/// The argument vector that opens the file at `path` in Notepad, the question's second button.
+/// The argument vector that opens the file at `path` in Notepad, the run question's Open in Notepad.
 pub fn notepad_argv(path: &Path) -> Vec<OsString> {
     vec!["reprise-notepad".into(), path.into()]
 }
@@ -1632,18 +1666,27 @@ mod tests {
             assert_eq!(other, Asked::CannotRun { noexec: false });
             assert_ne!(other.text("a"), noexec.text("a"));
         }
-        assert_eq!(noexec.buttons(), ["OK"]);
+        assert_eq!(noexec.buttons(ScriptOpen::Run), [RunButton::Ok]);
     }
 
     #[test]
-    fn a_script_question_offers_notepad_and_a_program_question_run_or_cancel() {
+    fn a_script_question_offers_both_ways_to_run_and_notepad_and_a_program_question_run() {
+        let labels = |asked: Asked, open| RunButton::labels(&asked.buttons(open));
+        let (run, terminal) = ("&Run", "Run in &Terminal");
         assert_eq!(
-            Asked::Script.buttons(),
-            ["&Run", "Open in &Notepad", "Cancel"]
+            labels(Asked::Script, ScriptOpen::Run),
+            [run, terminal, "Open in &Notepad", "Cancel"]
         );
-        assert_eq!(Asked::Binary.buttons(), ["&Run", "Cancel"]);
-        assert_eq!(Asked::Typed.buttons(), ["&Run", "Cancel"]);
-        assert_eq!(Asked::Allow.buttons(), ["&Allow and Run", "Cancel"]);
+        assert_eq!(
+            labels(Asked::Script, ScriptOpen::Terminal),
+            [terminal, run, "Open in &Notepad", "Cancel"],
+            "the way scripts open comes first"
+        );
+        for open in [ScriptOpen::Run, ScriptOpen::Terminal] {
+            assert_eq!(labels(Asked::Binary, open), [run, "Cancel"]);
+            assert_eq!(labels(Asked::Typed, open), [run, "Cancel"]);
+            assert_eq!(labels(Asked::Allow, open), ["&Allow and Run", "Cancel"]);
+        }
         assert_eq!(
             Asked::of(Program::Binary).text("a.pdf"),
             "\"a.pdf\" is a program. Running it can change or delete your files.\n\n\

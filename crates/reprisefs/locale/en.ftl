@@ -399,6 +399,7 @@ rename-failed = Cannot rename { $old }: { $why }
 
 ## The question before running a script or program, or opening a launcher not allowed to launch yet
 ask-run = &Run
+ask-run-in-terminal = Run in &Terminal
 ask-open-in-notepad = Open in &Notepad
 ask-script-text =
     "{ $name }" is a script. Running it can change or delete your files.

@@ -3,6 +3,7 @@
 use super::*;
 use crate::config::PowerConfig;
 use crate::theme::TextUnits;
+use reprisefs::program::RunButton;
 use reprisekit::controls::dlgtemplate::KEY_AID_TEXT_H;
 use reprisekit::controls::pathcomplete::Scope;
 use reprisekit::{kit_tr, tr};
@@ -392,27 +393,20 @@ impl Dialog {
         self.title = tr!("dlg-end-program-title", program = program);
     }
 
-    /// The question `q` before the `program` file at `path` runs (`confirm_scripts`); Run runs a
-    /// script as `open` says, Cancel is the default.
+    /// The question `q` before the `program` file at `path` runs (`confirm_scripts`); a script's
+    /// first button runs it as `open` says, the next the other way. Cancel is the default.
     pub fn ask_run(
         path: std::path::PathBuf,
         open: reprisefs::program::ScriptOpen,
         program: reprisefs::program::Program,
         q: &reprisefs::program::Question,
     ) -> Dialog {
-        use reprisefs::program::Program;
-        let script = |run| Outcome::Script {
+        Dialog::run_question(&path, q, open, |run| Outcome::Script {
             path: path.clone(),
             run,
             program,
             how: q.answered(),
-        };
-        let mut answers = vec![script(Some(open))];
-        if program == Program::Script {
-            answers.push(script(None));
-        }
-        answers.push(Outcome::Close);
-        Dialog::run_question(&path, q, answers)
+        })
     }
 
     /// The question `q` before `path`, which its type's program runs, opens in `with` (a desktop
@@ -423,13 +417,12 @@ impl Dialog {
         recent: bool,
         q: &reprisefs::program::Question,
     ) -> Dialog {
-        let run = Outcome::OpenRunnable {
+        Dialog::run_question(&path, q, Default::default(), |_| Outcome::OpenRunnable {
             path: path.clone(),
-            with,
+            with: with.clone(),
             recent,
             how: q.answered(),
-        };
-        Dialog::run_question(&path, q, vec![run, Outcome::Close])
+        })
     }
 
     /// The question `q` before the program at `path` gets the execute bit it lacks and runs, a
@@ -444,7 +437,7 @@ impl Dialog {
             text: text.clone(),
             // The column the dialog's own icon is drawn in.
             icon: Some(crate::raster::Canvas::new(32, 32)),
-            buttons: q.asked.buttons(),
+            buttons: RunButton::labels(&q.asked.buttons(open)),
             default: 1,
             ..Default::default()
         };
@@ -578,17 +571,26 @@ impl Dialog {
         message(name, Some("dialog-warning"), t, answers)
     }
 
-    /// The run question `asked` about `path`, its buttons answering `answers`; the
-    /// last, Cancel, is the default.
+    /// The run question `q` about `path`: a Run button answers `run` with how a script runs, Open in
+    /// Notepad `run` with None; the last, Cancel, is the default.
     fn run_question(
         path: &std::path::Path,
         q: &reprisefs::program::Question,
-        answers: Vec<Outcome>,
+        open: reprisefs::program::ScriptOpen,
+        run: impl Fn(Option<reprisefs::program::ScriptOpen>) -> Outcome,
     ) -> Dialog {
+        let buttons = q.asked.buttons(open);
+        let answers: Vec<Outcome> = (buttons.iter())
+            .map(|b| match b {
+                RunButton::Run(open) => run(Some(*open)),
+                RunButton::Notepad => run(None),
+                RunButton::Allow | RunButton::Cancel | RunButton::Ok => Outcome::Close,
+            })
+            .collect();
         let t = TemplateBox::new(
             Template::MessageBox,
             q.text(path),
-            q.asked.buttons(),
+            RunButton::labels(&buttons),
             answers.len() - 1,
         );
         message(

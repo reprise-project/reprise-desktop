@@ -156,8 +156,8 @@ fn mount_wears_the_shield_for_a_standard_account() {
     assert_eq!(mounts(true), [false, false]);
 }
 
-/// Opening an executable script asks Run / Open in Notepad / Cancel before anything runs; Run
-/// runs it, Open in Notepad opens it there, and neither is remembered.
+/// Opening an executable script asks Run / Run in Terminal / Open in Notepad / Cancel before
+/// anything runs, and no answer is remembered.
 #[test]
 fn opening_an_executable_script_asks_before_it_runs() {
     use reprisekit::controls::{dlgtemplate::BUTTON_IDS, form::Event};
@@ -172,7 +172,10 @@ fn opening_an_executable_script_asks_before_it_runs() {
     let asked = |ex: &crate::Explorer| match ex.dialog() {
         Some(crate::dialogs::Dialog::Confirm(c)) => {
             assert_eq!(c.title, "Open File");
-            assert_eq!(c.buttons(), ["&Run", "Open in &Notepad", "Cancel"]);
+            assert_eq!(
+                c.buttons(),
+                ["&Run", "Run in &Terminal", "Open in &Notepad", "Cancel"]
+            );
             c.script.is_some()
         }
         _ => false,
@@ -185,7 +188,7 @@ fn opening_an_executable_script_asks_before_it_runs() {
     std::thread::sleep(std::time::Duration::from_millis(100));
     assert!(!marker.exists(), "the script did not run");
 
-    let reply = ex.dialog_outcome(Event::Pressed(BUTTON_IDS[1]), &mut ctx);
+    let reply = ex.dialog_outcome(Event::Pressed(BUTTON_IDS[2]), &mut ctx);
     assert!(ex.dialog().is_none());
     assert_eq!(
         reply.spawn,
@@ -199,7 +202,7 @@ fn opening_an_executable_script_asks_before_it_runs() {
 
     ex.open_selected(&mut ctx);
     assert!(asked(&ex), "Notepad is not remembered");
-    ex.dialog_outcome(Event::Pressed(BUTTON_IDS[2]), &mut ctx);
+    ex.dialog_outcome(Event::Pressed(BUTTON_IDS[3]), &mut ctx);
     assert!(ex.dialog().is_none(), "Cancel closes it");
 
     ex.open_selected(&mut ctx);
@@ -221,6 +224,20 @@ fn opening_an_executable_script_asks_before_it_runs() {
 
     ex.open_selected(&mut ctx);
     assert!(asked(&ex), "Run is not remembered");
+    let reply = ex.dialog_outcome(Event::Pressed(BUTTON_IDS[1]), &mut ctx);
+    assert_eq!(reply.handoffs, 1, "Run in Terminal asks for the token");
+    match ex.launches.back() {
+        Some(crate::Launch::Run(path, argv, ..)) => {
+            assert_eq!(*path, script);
+            assert_ne!(argv[0], script, "a terminal runs it");
+            assert_eq!(argv.last(), Some(&script.clone().into_os_string()));
+        }
+        _ => panic!("nothing runs"),
+    }
+    ex.launches.clear();
+
+    ex.open_selected(&mut ctx);
+    assert!(asked(&ex), "Run in Terminal is not remembered");
 }
 
 /// Opening a launcher not allowed to launch yet asks on a consent box naming its program, which
