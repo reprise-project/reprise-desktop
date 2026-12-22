@@ -191,6 +191,7 @@ pub fn tagged(name: &str, tell: &str) -> String {
 pub enum Origin {
     Snap,
     Flatpak,
+    AppImage,
 }
 
 impl Origin {
@@ -199,6 +200,7 @@ impl Origin {
         match self {
             Origin::Snap => tr!("openwith-origin-snap"),
             Origin::Flatpak => tr!("openwith-origin-flatpak"),
+            Origin::AppImage => tr!("openwith-origin-appimage"),
         }
     }
 }

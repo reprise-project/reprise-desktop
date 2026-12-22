@@ -37,8 +37,9 @@ pub struct AppEntry {
     pub actions: Vec<DesktopAction>,
     /// `DBusActivatable=true`: a start reaches its running instance over D-Bus ([`bus_start`]).
     pub dbus_activatable: bool,
-    /// Snap from `X-SnapInstanceName`, Flatpak from `X-Flatpak`: what tells it from a twin of
-    /// its name ([`shown_name`]) when no maker can.
+    /// Snap from `X-SnapInstanceName`, Flatpak from `X-Flatpak`, AppImage from the id Add to
+    /// Start Menu gives it: what tells it from a twin of its name ([`shown_name`]) when no maker
+    /// can.
     pub origin: Option<Origin>,
 }
 
@@ -531,12 +532,16 @@ fn parse_desktop_on(
         path: get("Path").filter(|s| !s.is_empty()).map(PathBuf::from),
         actions: desktop_actions(text, get("Actions"), locales),
         dbus_activatable: get("DBusActivatable") == Some("true"),
-        origin: origin(&kv),
+        origin: origin(id, &kv),
     })
 }
 
-/// How the entry of `kv` was installed: Snap and Flatpak write their own key into every entry.
-fn origin(kv: &HashMap<&str, Cow<'_, str>>) -> Option<Origin> {
+/// How the entry `id` of `kv` was installed: Snap and Flatpak write their own key into every
+/// entry.
+fn origin(id: &DesktopId, kv: &HashMap<&str, Cow<'_, str>>) -> Option<Origin> {
+    if id.stem().starts_with(crate::appimage::ID_PREFIX) {
+        return Some(Origin::AppImage);
+    }
     match (
         kv.contains_key("X-SnapInstanceName"),
         kv.contains_key("X-Flatpak"),
@@ -1735,10 +1740,13 @@ const HOSTS: [&str; 8] = [
 
 /// Who made the program of `id`: Reprise for `reprise-*`, GNOME for `org.gnome.*`, KDE for
 /// `org.kde.*`, else a reverse-DNS id's second part capitalised (`org.mozilla.firefox`: Mozilla).
-/// None for an id of fewer than three parts, a code host's id or a Browse pick.
+/// None for an id of fewer than three parts, a code host's id, a Browse pick or an AppImage.
 pub fn maker(id: &DesktopId) -> Option<String> {
     let stem = id.stem();
-    if stem.starts_with(BROWSED_PREFIX) {
+    if [BROWSED_PREFIX, crate::appimage::ID_PREFIX]
+        .iter()
+        .any(|p| stem.starts_with(p))
+    {
         return None;
     }
     if stem.starts_with("reprise-") {
@@ -1771,20 +1779,29 @@ fn listable(a: &AppEntry) -> bool {
 }
 
 /// What tells `app` from `peers` (the other programs of its name it is listed against), when one
-/// exists: its [`maker`], else its [`AppEntry::origin`], else its id's stem. A maker or origin
-/// tells only when no peer has it too.
+/// exists: its [`maker`], else its [`AppEntry::origin`], else the file name of an AppImage, else
+/// its id's stem. Each but the last tells only when no peer has it too.
 fn tell_among<'a>(app: &AppEntry, peers: impl Iterator<Item = &'a AppEntry>) -> Option<String> {
     let peers: Vec<&AppEntry> = peers.filter(|a| a.id != app.id).collect();
     if peers.is_empty() {
         return None;
     }
-    Some(match maker(&app.id) {
-        Some(m) if !peers.iter().any(|p| maker(&p.id).as_ref() == Some(&m)) => m,
-        _ => match app.origin {
-            Some(o) if !peers.iter().any(|p| p.origin == Some(o)) => o.tell(),
-            _ => app.id.stem().to_owned(),
-        },
-    })
+    let tells: [fn(&AppEntry) -> Option<String>; 3] = [
+        |a| maker(&a.id),
+        |a| a.origin.map(Origin::tell),
+        appimage_file,
+    ];
+    let own = |tell: &fn(&AppEntry) -> Option<String>| {
+        tell(app).filter(|t| !peers.iter().any(|p| tell(p).as_ref() == Some(t)))
+    };
+    Some((tells.iter().find_map(own)).unwrap_or_else(|| app.id.stem().to_owned()))
+}
+
+/// The file name of the AppImage `app` opens.
+fn appimage_file(app: &AppEntry) -> Option<String> {
+    let argv = (app.origin == Some(Origin::AppImage)).then(|| exec_argv(&app.exec_line))?;
+    let name = Path::new(argv.last()?).file_name()?;
+    Some(name.to_string_lossy().into_owned())
 }
 
 /// `app`'s name, [`tagged`](reprisekit::controls::openwith::tagged) with what tells it from
