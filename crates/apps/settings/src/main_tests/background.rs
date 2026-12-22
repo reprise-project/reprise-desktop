@@ -22,7 +22,7 @@ fn the_background_list_picks_and_writes_a_builtin() {
     let mut a = SettingsApp::open(path.clone(), "us".into());
     let at = backgroundpage::selected(&a.sheet.pages[Page::Background.index()]);
     assert_eq!(
-        at.map(|i| backgroundpage::row(i, &a.listed_builtins)),
+        at.map(|i| backgroundpage::row(i, &a.list_rows)),
         Some(backgroundpage::Row::Builtin(
             backgroundpage::builtin("reprise:tarn/blue").unwrap()
         ))
@@ -77,8 +77,8 @@ fn a_picture_picked_for_one_desktop_is_written_to_its_entry() {
     use_for(&mut a, 2);
     assert_eq!(
         backgroundpage::selected(&a.sheet.pages[bg]),
-        Some(row_of("reprise:tarn/blue")),
-        "a desktop without its own shows the picture for all"
+        Some(0),
+        "a desktop without its own is as everywhere else"
     );
     assert!(
         matches!(
@@ -295,7 +295,7 @@ fn a_picture_picked_for_one_monitor_is_written_to_its_outputs_entry() {
             + 1
     };
     use_for(&mut a, rows.len() - 1);
-    pick_row(&mut a, row_of("reprise:fold/sand"));
+    pick_row(&mut a, row_of("reprise:fold/sand") + 1);
     a.sheet.pages[bg].set_combo(backgroundpage::POSITION, 4);
     a.sheet_event(propsheet::Event::Page(
         bg,
@@ -324,6 +324,11 @@ fn a_picture_picked_for_one_monitor_is_written_to_its_outputs_entry() {
         c.wallpaper.output_image("HDMI-A-1"),
         Some(std::path::Path::new("reprise:fold/sand"))
     );
+    pick_row(&mut a, 1);
+    assert!(a.apply());
+    let c = repriseconf::config::Config::parse(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    let hdmi = (c.wallpaper.outputs.iter()).find(|o| o.name == "HDMI-A-1");
+    assert!(hdmi.unwrap().plain, "(None) is no picture on this monitor");
     use_for(&mut a, 0);
     pick_row(&mut a, row_of("reprise:ridges/dusk"));
     assert!(a.apply());
@@ -334,6 +339,54 @@ fn a_picture_picked_for_one_monitor_is_written_to_its_outputs_entry() {
     );
     assert!(text.contains("wallpaper_position = \"center\""), "{text}");
     assert!(text.contains("image = \"reprise:ridges/dusk\""), "{text}");
+}
+
+#[test]
+fn the_shared_picture_picked_for_one_monitor_stays_when_the_shared_one_changes() {
+    let dir = tmp("per-monitor-shared");
+    let picture = dir.join("cat.png");
+    for shared in ["reprise:tarn/blue", picture.to_str().unwrap()] {
+        let path = dir.join("config.toml");
+        std::fs::write(&path, format!("[wallpaper]\nimage = {shared:?}\n")).unwrap();
+        let mut a = SettingsApp::open(path.clone(), "us".into());
+        a.wallpapers = vec![picture.clone()];
+        let heads = ["DP-1", "HDMI-A-1"].map(displaypage::test_head).to_vec();
+        a.event(MAIN, Event::Heads(heads), &mut test_ctx());
+        let bg = Page::Background.index();
+        let use_for = |a: &mut SettingsApp, i: usize| {
+            a.sheet.pages[bg].set_combo(backgroundpage::USE_FOR, i);
+            a.sheet_event(propsheet::Event::Page(
+                bg,
+                form::Event::Changed(backgroundpage::USE_FOR),
+            ));
+        };
+        let rows = backgroundpage::use_for_rows(&a.want, &a.bg_monitors()).len();
+        use_for(&mut a, rows - 1);
+        a.fill_wallpapers();
+        let row = (0..)
+            .find(|&i| match backgroundpage::row(i, &a.list_rows) {
+                backgroundpage::Row::Builtin(b) => b.uri() == shared,
+                backgroundpage::Row::Picture(_) => true,
+                _ => false,
+            })
+            .unwrap();
+        pick_row(&mut a, row);
+        a.fill_wallpapers();
+        assert_eq!(
+            backgroundpage::selected(&a.sheet.pages[bg]),
+            Some(row),
+            "{shared}: the row stays picked"
+        );
+        assert!(a.apply());
+        let text = std::fs::read_to_string(&path).unwrap();
+        let c = repriseconf::config::Config::parse(&text).unwrap();
+        assert_eq!(
+            c.wallpaper.output_image("HDMI-A-1"),
+            Some(Path::new(shared)),
+            "{text}"
+        );
+        assert_eq!(c.wallpaper.output_image("DP-1"), None);
+    }
 }
 
 /// Under a slideshow, a desktop without a picture of its own shows the slideshow: the monitor
@@ -674,7 +727,7 @@ fn a_users_picture_in_view_shows_its_thumbnail() {
     a.ask_picture_thumbs(&ctx);
     assert!(a.picture_thumbs.is_none(), "Background is closed");
     a.open_page(Page::Background, None);
-    let row = 1 + a.listed_builtins.len();
+    let row = a.list_rows.pictures_at();
     let list = |a: &mut SettingsApp| match a.sheet.pages[Page::Background.index()]
         .item_mut(backgroundpage::WALLPAPER)
         .map(|i| &mut i.control)

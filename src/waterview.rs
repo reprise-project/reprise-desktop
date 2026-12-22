@@ -688,6 +688,21 @@ impl WaterCtx {
             .min()
     }
 
+    /// Import each pane's waiting picture, as its next step would.
+    #[cfg(test)]
+    pub fn import_panes(&self, renderer: &mut GlesRenderer) {
+        for p in self.panes.borrow_mut().values_mut() {
+            p.import_pending(renderer).expect("the picture imports");
+        }
+    }
+
+    /// The colour the desktop pane of `name` shows in place of a picture.
+    #[cfg(test)]
+    pub fn solid_on(&self, name: &str) -> Option<Color> {
+        let panes = self.panes.borrow();
+        panes.get(&(name.to_string(), Pane::Desktop))?.solid
+    }
+
     /// Step `output`'s fields for the frame about to be built.
     pub fn step(&self, renderer: &mut GlesRenderer, output: &Output) -> Stepped {
         let style = self.style.get();

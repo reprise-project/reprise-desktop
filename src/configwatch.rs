@@ -58,13 +58,6 @@ pub enum WallpaperChange {
 /// Compare two configs. Everything the compositor reads from
 /// `State::config` at use needs nothing but the swap, so it is absent
 /// here; `quicklaunch` is folder-backed and never re-read.
-/// The outputs' own pictures, by name: a new one is a new picture, a new position alone a refit.
-fn own_images(w: &crate::config::WallpaperConfig) -> Vec<(&str, &std::path::Path)> {
-    (w.outputs.iter())
-        .filter_map(|o| Some((o.name.as_str(), o.image.as_deref()?)))
-        .collect()
-}
-
 pub fn diff(old: &Config, new: &Config) -> Changes {
     Changes {
         // A new interface brings its own caption and Start fonts.
@@ -87,7 +80,7 @@ pub fn diff(old: &Config, new: &Config) -> Changes {
             || old.wallpaper.slideshow != new.wallpaper.slideshow
             || old.wallpaper.interval != new.wallpaper.interval
             || old.wallpaper.desktops != new.wallpaper.desktops
-            || own_images(&old.wallpaper) != own_images(&new.wallpaper)
+            || !(old.wallpaper.own_pictures()).eq(new.wallpaper.own_pictures())
         {
             WallpaperChange::Image
         } else if old.wallpaper != new.wallpaper {
@@ -1292,6 +1285,16 @@ mod tests {
         assert_eq!(diff(&old, &image).wallpaper, WallpaperChange::Image);
         assert_eq!(diff(&old, &position).wallpaper, WallpaperChange::Position);
         assert_eq!(diff(&old, &old).wallpaper, WallpaperChange::None);
+        let on_one = |own: &str| {
+            let text =
+                format!("[wallpaper]\nimage = \"/a.jpg\"\n[[outputs]]\nname = \"DP-1\"\n{own}\n");
+            Config::parse(&text).unwrap()
+        };
+        assert_eq!(
+            diff(&on_one(""), &on_one("wallpaper = \"none\"")).wallpaper,
+            WallpaperChange::Image,
+            "one output gives its picture up"
+        );
     }
 
     #[test]
