@@ -7,10 +7,12 @@ use repriseconf::fields::words;
 use reprisekit::classic::widgets::{BUTTON_H, BUTTON_W, LINE_H};
 use reprisekit::controls::form::{Control, Form, Item};
 use reprisekit::controls::listbox::{self, ListBox};
+use reprisekit::controls::updown::UpDown;
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::snaplayouts::{
     PICKER_SPECS, PREVIEW_CELL, PREVIEW_GAP, PREVIEW_PAD, PickerLayout, ZONE_MAX, ZoneLayout,
 };
+use reprisekit::taskbar::Edge;
 use reprisekit::theme::Theme;
 use reprisekit::trackbar::{self, TrackBar};
 
@@ -278,7 +280,7 @@ pub(super) const DURATION_CONTROLS: [&str; 3] =
 pub(super) const DESKTOP_MOTION_NOTE: &str = "desktop_animation_note";
 pub(super) const SLIDE_MOTION_NOTE: &str = "taskbar_slide_note";
 /// Under the Taskbar page's note: the height the text size grows the bar to
-/// ([`taskbar_height_note`]).
+/// ([`taskbar_height_note`]), or for a side bar what a width of 0 means.
 pub(super) const TASKBAR_HEIGHT_NOTE: &str = "taskbar_height_note";
 pub(super) fn taskbar_height_note(s: &Settings) -> String {
     tr!(
@@ -299,6 +301,46 @@ pub(super) const TASKBAR_HEIGHT_CONTROLS: [&str; 3] = [
     "taskbar_height",
     "taskbar_height_units",
 ];
+
+/// Put the size box on what `s`'s edge has: a left or right bar's width, else the bar's height;
+/// with the note under it.
+pub(crate) fn follow_bar_size(page: &mut Form, s: &Settings) {
+    let side = Edge::from_name(&s.taskbar_position).is_some_and(Edge::is_side);
+    let (from, to, range, value, label) = match side {
+        true => (
+            "taskbar_height",
+            "taskbar_side_width",
+            (0, SIDE_WIDTH_MAX),
+            s.taskbar_side_width,
+            tr!("pages-desktop-width"),
+        ),
+        false => (
+            "taskbar_side_width",
+            "taskbar_height",
+            BAR_HEIGHTS,
+            s.taskbar_height,
+            tr!("pages-desktop-height"),
+        ),
+    };
+    if let Some(item) = page.item_mut(from) {
+        let mut box_of = UpDown::new(range.0, range.0, range.1);
+        box_of.set(value as i32);
+        item.id = to;
+        item.control = Control::UpDown(box_of);
+        page.set_text("taskbar_height_label", &label);
+    }
+    let note = match side {
+        true => tr!("pages-desktop-taskbar-width-0"),
+        false => taskbar_height_note(s),
+    };
+    page.set_text(TASKBAR_HEIGHT_NOTE, &note);
+}
+
+/// The size box's range for a bar at the top or bottom.
+const BAR_HEIGHTS: (i32, i32) = (8, 256);
+/// The widest side bar the box offers, a third of a 3840 px output: the desktop keeps a bar to a
+/// third of its own.
+const SIDE_WIDTH_MAX: i32 = 1280;
 
 /// The Taskbar page's window picture rate, greyed while nothing shows a live picture.
 pub(super) const FPS_CONTROLS: [&str; 3] = ["fps_label", "previews_fps", "fps_units"];
@@ -397,12 +439,13 @@ pub fn virtual_desktops(a: Area) -> Form {
     Form::new(items)
 }
 
-/// The edge the bar sits on, its height and how windows become task buttons, the notes that the
-/// page follows the interface and on the bar's height at the text size, then one check box per
-/// optional part of the taskbar (Customize... beside the idle icons' row, which stays put on a
-/// wide page, and the per-monitor buttons indented under all displays) with the calendar events'
-/// note ([`show_events`]), auto-hide with its three triggers indented under it, the live window
-/// pictures and their rate, and the Start button's logo and glow.
+/// The edge the bar sits on, its height ([`follow_bar_size`]: a side bar's width) and how
+/// windows become task buttons, the notes that the page follows the interface and on the bar's
+/// height at the text size, then one check box per optional part of the taskbar (Customize...
+/// beside the idle icons' row, which stays put on a wide page, and the per-monitor buttons
+/// indented under all displays) with the calendar events' note ([`show_events`]), auto-hide
+/// with its three triggers indented under it, the live window pictures and their rate, and the
+/// Start button's logo and glow.
 pub fn taskbar(a: Area) -> Form {
     let under = a.under_min();
     let mut items = vec![
@@ -428,7 +471,7 @@ pub fn taskbar(a: Area) -> Form {
         48,
         44,
         &tr!("pages-desktop-height"),
-        (8, 256),
+        BAR_HEIGHTS,
     ));
     items.extend([
         Item::label_at(

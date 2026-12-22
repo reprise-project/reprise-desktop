@@ -54,6 +54,10 @@ fn with(s: &Settings) -> PropSheet {
 fn every_bind_names_a_control_on_exactly_one_page() {
     let mut sheets = ["classic", "blue", "glass"].map(under).to_vec();
     sheets.extend(capture_sheets());
+    sheets.push(with(&Settings {
+        taskbar_position: "right".into(),
+        ..Settings::default()
+    }));
     for b in binds() {
         let mut shown = false;
         for s in &sheets {
@@ -81,6 +85,13 @@ fn every_page_fits_its_text_under_every_interface() {
             .collect();
         let managed = remote_desktop(Area::MIN, None, false, Some(&Prints::default()));
         forms.push(("Remote Desktop, managed".into(), managed));
+        let side = with(&Settings {
+            interface: i.as_str().into(),
+            taskbar_position: "right".into(),
+            ..Settings::default()
+        });
+        let side = side.pages[Page::Taskbar.index()].clone();
+        forms.push(("Taskbar on the right".into(), side));
         let region = crate::regionpage::filled(Area::MIN);
         forms.push(("Region and Language, filled".into(), region));
         let mut login = sheet.pages[Page::LoginManager.index()].clone();

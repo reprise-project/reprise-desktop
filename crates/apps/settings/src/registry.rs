@@ -456,8 +456,9 @@ mod tests {
     }
 
     /// The forms a page swaps in for its state, besides [`every_page`]'s: the Appearance page
-    /// under Classic and Blue, the panel Start menus' page, Remote Desktop under the login
-    /// manager and with its server running, and the Screen Capture rows ([`capture_variants`]).
+    /// under Classic and Blue, the Taskbar page of a side bar, the panel Start menus' page,
+    /// Remote Desktop under the login manager and with its server running, and the Screen
+    /// Capture rows ([`capture_variants`]).
     fn variants(a: Area) -> impl Iterator<Item = (Page, Form)> {
         let appearance = ["classic", "blue"].map(|i| {
             let s = Settings {
@@ -474,7 +475,14 @@ mod tests {
             encoder: "Software H.264".into(),
             ..Default::default()
         };
+        let mut side_bar = pages::taskbar(a);
+        let right = Settings {
+            taskbar_position: "right".into(),
+            ..Settings::default()
+        };
+        pages::follow_bar_size(&mut side_bar, &right);
         let others = [
+            (Page::Taskbar, side_bar),
             (Page::StartMenu, crate::menupage::page(a, false)),
             (
                 Page::RemoteDesktop,

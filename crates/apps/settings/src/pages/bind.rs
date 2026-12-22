@@ -4,8 +4,8 @@ use super::appearance::{ANIM_CONTROLS, HOVER_CONTROLS, MOTION_CONTROLS, NL_CONTR
 use super::desktop::{
     DESKTOP_CONTROLS, DESKTOP_MOTION_NOTE, DRAG_SNAP_CONTROLS, DURATION_CONTROLS, FLIP_NOTE,
     FPS_CONTROLS, GLOW_CONTROLS, OVERVIEW_NOTE, REVEAL_CONTROLS, SEARCH_NOTE, SLIDE_MOTION_NOTE,
-    TASKBAR_HEIGHT_CONTROLS, TASKBAR_HEIGHT_NOTE, flip_note, follow_contents, motion_note,
-    overview_note, search_note, slide_motion_text, taskbar_height_note,
+    TASKBAR_HEIGHT_CONTROLS, TASKBAR_HEIGHT_NOTE, flip_note, follow_bar_size, follow_contents,
+    motion_note, overview_note, search_note, slide_motion_text,
 };
 use super::input::{
     BOUNCE_CONTROLS, MOUSE_KEYS_CONTROLS, SLOW_CONTROLS, STICKY_CONTROLS, TOUCHPAD_CONTROLS,
@@ -364,6 +364,7 @@ pub(super) fn binds() -> Vec<Bind> {
         Bind::Num("frame_width", lens!(frame_width)),
         Bind::Num("caption_height", lens!(caption_height)),
         Bind::Num("taskbar_height", lens!(taskbar_height)),
+        Bind::Num("taskbar_side_width", lens!(taskbar_side_width)),
         Bind::Num("menu_shadow", lens!(menu_shadow)),
         Bind::Num("menu_hover_ms", lens!(menu_hover_ms)),
         Bind::Num("menu_fade_ms", lens!(menu_fade_ms)),
@@ -621,7 +622,7 @@ type Nudge = fn(&mut Settings);
 
 /// The controls that write their keys outside [`binds`]: lists, pickers and the dialogs a page
 /// opens, each with what it moves.
-fn unbound() -> [(&'static str, Nudge); 12] {
+fn unbound() -> [(&'static str, Nudge); 13] {
     [
         // The rows the format, rate mode and audio codec swap: Restore Defaults takes every one.
         (cap::STATUS, |s| {
@@ -659,6 +660,11 @@ fn unbound() -> [(&'static str, Nudge); 12] {
             }
         }),
         (crate::saverpage::WAIT, |s| s.blank_after += 1),
+        // The box holds the bar's height or its width: Restore Defaults takes both.
+        (TASKBAR_HEIGHT_NOTE, |s| {
+            s.taskbar_height += 1;
+            s.taskbar_side_width += 1;
+        }),
         (crate::saverpage::AWAY, |s| s.away_device.push('\u{1}')),
         (crate::defaultspage::TERMINAL, |s| s.terminal.push('\u{1}')),
         (crate::defaultspage::TERMINAL_ARGS, |s| {
@@ -923,7 +929,7 @@ pub fn follow(sheet: &mut PropSheet, s: &Settings) {
     for id in DRAG_SNAP_CONTROLS {
         wp.set_enabled(id, s.snap_enabled);
     }
-    sheet.pages[Page::Taskbar.index()].set_text(TASKBAR_HEIGHT_NOTE, &taskbar_height_note(s));
+    follow_bar_size(&mut sheet.pages[Page::Taskbar.index()], s);
     let dp = &mut sheet.pages[Page::VirtualDesktops.index()];
     for id in DESKTOP_CONTROLS {
         dp.set_enabled(id, many);
@@ -1057,7 +1063,8 @@ pub fn follow(sheet: &mut PropSheet, s: &Settings) {
         tb.set_enabled(id, glass);
     }
     tb.set_enabled("taskbar_small_icons", glass);
-    let small_bar = crate::appearancepage::small_bar_height(s);
+    let sized = tb.item("taskbar_height").is_some();
+    let small_bar = crate::appearancepage::small_bar_height(s).filter(|_| sized);
     if let Some(Control::UpDown(u)) = tb.item_mut("taskbar_height").map(|i| &mut i.control) {
         u.set(small_bar.unwrap_or(s.taskbar_height as i32));
     }

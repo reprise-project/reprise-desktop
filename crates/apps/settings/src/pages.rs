@@ -37,6 +37,8 @@ pub use bind::{
     fill_layouts, follow, key_labels, keys_of, layout_selection, read_one, show_keys,
     system_layout, write, write_form, write_forms,
 };
+#[cfg(test)]
+pub(crate) use desktop::follow_bar_size;
 pub use desktop::{
     FORGET_FRAMES, search, show_contents, show_events, show_snap_preview, switcher, taskbar,
     virtual_desktops, window_behavior,

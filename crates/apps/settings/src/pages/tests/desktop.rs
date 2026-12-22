@@ -718,6 +718,46 @@ fn the_taskbar_note_gives_the_height_the_text_size_grows_the_bar_to() {
 }
 
 #[test]
+fn a_side_taskbars_size_box_holds_its_width() {
+    let p = Page::Taskbar;
+    let mut got = Settings {
+        taskbar_height: 40,
+        ..Settings::default()
+    };
+    let mut s = with(&got);
+    let field = |s: &PropSheet, id: &str| match s.pages[p.index()].item(id).map(|i| &i.control) {
+        Some(Control::UpDown(u)) => Some((u.value(), u.enabled)),
+        _ => None,
+    };
+    assert_eq!(field(&s, "taskbar_height"), Some((40, true)));
+    let size = rect(&s, p, "taskbar_height");
+    got.taskbar_position = "left".into();
+    follow(&mut s, &got);
+    assert_eq!(field(&s, "taskbar_height"), None);
+    assert_eq!(field(&s, "taskbar_side_width"), Some((0, true)));
+    assert_eq!(rect(&s, p, "taskbar_side_width"), size);
+    assert_eq!(
+        lines(&s, p, "taskbar_height_note"),
+        ["With 0, the interface decides how wide the taskbar is."]
+    );
+    if let Some(Control::UpDown(u)) = s.pages[p.index()]
+        .item_mut("taskbar_side_width")
+        .map(|i| &mut i.control)
+    {
+        u.set(120);
+    }
+    read_one(&s, "taskbar_side_width", &mut got);
+    assert_eq!((got.taskbar_side_width, got.taskbar_height), (120, 40));
+    let keys = keys_on(&s, p);
+    for k in ["metrics.taskbar_height", "taskbar.side_width"] {
+        assert!(keys.contains(&k.to_string()), "Restore Defaults takes {k}");
+    }
+    got.taskbar_position = "top".into();
+    follow(&mut s, &got);
+    assert_eq!(field(&s, "taskbar_height"), Some((40, true)));
+}
+
+#[test]
 fn glass_small_icons_grey_the_height_box_at_the_small_bars_height() {
     let p = Page::Taskbar;
     let height = |s: &PropSheet| match &s.pages[p.index()].item("taskbar_height").unwrap().control {

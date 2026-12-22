@@ -369,6 +369,7 @@ pages-desktop-desktop-names = Desktop na&mes:
 pages-desktop-apart-by-commas-an-empty-one = Apart by commas; an empty one keeps its number
 pages-desktop-taskbar-location = Taskbar l&ocation:
 pages-desktop-height = H&eight:
+pages-desktop-width = Width:
 pages-desktop-taskbar-buttons = Taskbar &buttons:
 pages-desktop-use-small-icons-on-a-shorter = Use small icons on a shorter &Glass taskbar
 pages-desktop-show-desktop-button-at-the-taskbars = Show desktop b&utton at the taskbar's end
@@ -382,6 +383,8 @@ pages-desktop-slide-taskbar-buttons-as-they-are = Slide taskbar buttons as they 
 pages-desktop-show-calendar-events = Show calendar e&vents
 pages-desktop-customize = Customi&ze...
 pages-desktop-left-unchanged-the-settings-on-this = Left unchanged, the settings on this page follow the interface.
+# On the Taskbar page, whose Width field holds the width of a taskbar on the left or right.
+pages-desktop-taskbar-width-0 = With 0, the interface decides how wide the taskbar is.
 # On the Taskbar page, whose Height field holds the height at 100% text: $height is the bar's height in pixels at the text size picked now.
 pages-desktop-taskbar-height-at-text-size = At this text size the taskbar is { NUMBER($height, useGrouping: "false") } px tall.
 pages-desktop-auto-hide-the-taskbar = Auto-&hide the taskbar
