@@ -8,7 +8,6 @@
 use std::collections::{HashMap, VecDeque};
 use std::time::Duration;
 
-use futures_util::future::{Either, select};
 use futures_util::stream::{BoxStream, SelectAll, StreamExt};
 use reprisebus::bounded::{self, Dict, Value};
 use reprisefs::apps::{AppEntry, AppId, DesktopId};
@@ -322,7 +321,11 @@ async fn follow(conn: &zbus::Connection, send: impl Fn(Msg) -> bool) -> zbus::Re
                 };
                 let pid = match pids.get(&sender) {
                     Some(&pid) => pid,
-                    None => match keeping(&mut all, &mut waiting, met(&dbus, &sender)).await {
+                    None => match reprisebus::draining(&mut all, met(&dbus, &sender), |seen| {
+                        waiting.push_back(seen)
+                    })
+                    .await
+                    {
                         Ok((pid, gone)) => {
                             all.push(gone);
                             pids.insert(sender.clone(), pid);
@@ -366,23 +369,6 @@ async fn met(
             .take(1);
     let pid = dbus.get_connection_unix_process_id(name).await?;
     Ok((pid, gone.boxed()))
-}
-
-/// Awaits `call` while moving what `all` gives to `waiting`: a stream left unread fills up and
-/// holds the connection's replies back.
-async fn keeping<T>(
-    all: &mut SelectAll<BoxStream<'static, Seen>>,
-    waiting: &mut VecDeque<Seen>,
-    call: impl Future<Output = T>,
-) -> T {
-    let mut call = std::pin::pin!(call);
-    loop {
-        match select(call.as_mut(), all.next()).await {
-            Either::Left((out, _)) => return out,
-            Either::Right((Some(seen), _)) => waiting.push_back(seen),
-            Either::Right((None, _)) => return call.await,
-        }
-    }
 }
 
 #[cfg(test)]

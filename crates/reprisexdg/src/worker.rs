@@ -71,7 +71,7 @@ impl<J: Send + 'static> Queue<J> {
                 loop {
                     let job = match rx.recv_timeout(idle) {
                         Ok(job) => job,
-                        Err(RecvTimeoutError::Timeout) => match last_look(&jobs, &rx) {
+                        Err(RecvTimeoutError::Timeout) => match last_look(&mut lock(&jobs), &rx) {
                             Some(job) => job,
                             None => return,
                         },
@@ -93,9 +93,9 @@ impl<J: Send + 'static> Queue<J> {
 }
 
 /// The job sent since the thread behind `jobs` stopped waiting, else None and the next
-/// [`Queue::send`] starts another thread.
-fn last_look<J>(jobs: &Mutex<Option<Sender<J>>>, rx: &Receiver<J>) -> Option<J> {
-    let mut jobs = lock(jobs);
+/// [`Queue::send`] starts another thread. `jobs` is the locked queue: no send comes between the
+/// look and the end.
+fn last_look<J>(jobs: &mut Option<Sender<J>>, rx: &Receiver<J>) -> Option<J> {
     let job = rx.try_recv().ok();
     if job.is_none() {
         *jobs = None;
@@ -358,12 +358,12 @@ mod tests {
         let (tx, rx) = channel::<u32>();
         let jobs = Mutex::new(Some(tx.clone()));
         tx.send(7).unwrap();
-        assert_eq!(last_look(&jobs, &rx), Some(7));
+        assert_eq!(last_look(&mut lock(&jobs), &rx), Some(7));
         assert!(
             lock(&jobs).is_some(),
             "the thread goes on, so sends still go to it"
         );
-        assert_eq!(last_look(&jobs, &rx), None);
+        assert_eq!(last_look(&mut lock(&jobs), &rx), None);
         assert!(lock(&jobs).is_none(), "the next send starts another thread");
     }
 
