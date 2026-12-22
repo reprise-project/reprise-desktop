@@ -187,12 +187,18 @@ impl State {
     }
 
     /// Under `layout_per_window`, `w` taking the keyboard brings back its layout; a window that
-    /// never had one starts on the first.
+    /// never had one starts on its owner's, or on the first.
     pub fn restore_layout(&mut self, w: WindowId) {
         if !self.config.keyboard.layout_per_window || !self.key_input.layouts.switchable() {
             return;
         }
-        let group = self.win(w).and_then(|x| x.layout).unwrap_or(0);
+        let kept = |w| self.win(w).and_then(|x| x.layout);
+        let group = kept(w)
+            .or_else(|| self.owner(w).and_then(kept))
+            .unwrap_or(0);
+        if let Some(x) = self.win_mut(w) {
+            x.layout = Some(group);
+        }
         if group != self.key_input.layouts.current {
             self.set_layout(group);
         }
@@ -311,6 +317,23 @@ mod tests {
         assert_eq!(h.state.key_input.layouts.current, 1, "b kept hu");
         h.state.focus_window(a);
         assert_eq!(h.state.key_input.layouts.current, 0, "a kept us");
+    }
+
+    #[test]
+    fn a_windows_dialogs_start_on_its_layout_and_keep_their_own_switch() {
+        let (mut h, mut c, ..) = two_windows(true);
+        let current = |h: &crate::harness::Harness| h.state.key_input.layouts.current;
+        let main = h.map_toplevel(&mut c, "test.a", 300, 200);
+        h.state.set_layout(1);
+        let find = h.map_dialog(&mut c, "test.a", Some(main), "find", (200, 100));
+        assert_eq!(h.state.focused, Some(find.id));
+        assert_eq!(current(&h), 1, "Find starts on its window's hu");
+        let asks = h.map_dialog(&mut c, "test.a", Some(find), "asks", (200, 100));
+        assert_eq!(h.state.focused, Some(asks.id));
+        assert_eq!(current(&h), 1, "so does a box over Find");
+        h.state.set_layout(0);
+        h.state.focus_window(find.id);
+        assert_eq!(current(&h), 1, "a switch in the box stays in it");
     }
 
     #[test]
