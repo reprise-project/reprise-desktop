@@ -556,7 +556,12 @@ impl State {
                 maximized: win.maximized,
             };
             if g.drawn.as_ref() != Some(&key) {
-                let mut canvas = Canvas::new((r.width * scale) as u32, (r.height * scale) as u32);
+                // A maximized window's glass is one colour all over: a pixel of it, stretched.
+                let (cw, ch) = match win.maximized {
+                    true => (1, 1),
+                    false => (r.width * scale, r.height * scale),
+                };
+                let mut canvas = Canvas::new(cw as u32, ch as u32);
                 let band = Rect::new(-r.x, -r.y, c.width, r.bottom()).scaled(scale);
                 let client_h = c.height * scale;
                 reprisekit::look::draw_client_glass(
@@ -566,7 +571,8 @@ impl State {
                     client_h,
                     win.maximized,
                 );
-                upload_scaled(scene, g.buffer, &canvas, scale);
+                scene.buffer_set_canvas(g.buffer, &canvas.pixels, cw, ch);
+                scene.buffer_set_dest_size(g.buffer, Some((r.width, r.height).into()));
                 g.drawn = Some(key);
                 #[cfg(test)]
                 {

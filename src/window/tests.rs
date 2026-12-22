@@ -5081,3 +5081,43 @@ fn the_glass_under_a_client_is_drawn_again_only_when_it_looks_different() {
     s.config.theme = glass_config("onyx").theme.clone();
     step(s, "another style", 1);
 }
+
+#[test]
+fn the_glass_under_a_maximized_client_is_one_pixel_stretched() {
+    let (mut h, _c, w) = band_window();
+    let s = &mut h.state;
+    let canvas = |s: &State| {
+        let g = &s.win(w).unwrap().client_glass[0];
+        let size = s.scene.buffer_size(g.buffer).unwrap();
+        (size, s.scene.buffer_canvas(g.buffer).unwrap())
+    };
+    let restored = canvas(s);
+    assert_eq!(restored.1.len(), 300 * 30);
+    for style in ["glass", "onyx"] {
+        s.config.theme = glass_config(style).theme.clone();
+        s.set_maximized(w, true);
+        let (size, pixel) = canvas(s);
+        assert_eq!(pixel.len(), 1, "{style}");
+        assert_eq!(size, (300, 30).into(), "{style}: the band's own size");
+        for active in [true, false] {
+            for scale in [1, 2] {
+                let theme = crate::theme::Theme {
+                    active,
+                    ..s.config.theme.scaled(scale)
+                };
+                let draw = |w: i32, h: i32| {
+                    let mut c = Canvas::new(w as u32, h as u32);
+                    let band = Rect::new(-7, 0, 1000, 80);
+                    reprisekit::look::draw_client_glass(&mut c, &theme, band, 700, true);
+                    c.pixels
+                };
+                let one = draw(1, 1)[0];
+                assert!(draw(990, 80).iter().all(|p| *p == one), "{style} {active}");
+            }
+        }
+        s.set_maximized(w, false);
+    }
+    s.config.theme = glass_config("glass").theme.clone();
+    s.redraw_frame(w);
+    assert!(canvas(s) == restored, "restored, the whole band again");
+}
