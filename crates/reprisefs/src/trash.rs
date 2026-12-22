@@ -1787,12 +1787,34 @@ fn gadget_name_taken(from: &Path, to: &Path) -> io::Result<bool> {
 
 /// How a batch putting several names into `dir` tells each taken ([`name_taken`]): in a phone's or
 /// camera's folder by its listing, read once; elsewhere by a lookup per name.
-pub(crate) struct Names(Option<io::Result<std::collections::HashSet<String>>>);
+pub(crate) struct Names {
+    gadget: Option<io::Result<std::collections::HashSet<String>>>,
+    /// The folder's names, read once for a large batch: a lookup each takes too long on a slow share.
+    /// None where a lookup tells more or costs less ([`listed_plain`]).
+    listed: Option<std::collections::HashSet<String>>,
+}
+
+/// The size of a batch past which [`Names`] lists the folder: one or two items never wait for the
+/// listing of a folder of many thousands.
+const LISTS_PAST: usize = 64;
+
+/// How many entries for each name of a batch [`Names`] lists before it looks each name up instead.
+const LISTED_PER_NAME: usize = 32;
 
 impl Names {
     pub(crate) fn of(dir: &Path) -> Names {
+        Names::of_batch(dir, 1)
+    }
+
+    /// [`Names::of`] for a batch of `count` names.
+    pub(crate) fn of_batch(dir: &Path, count: usize) -> Names {
         let probe = dir.join("probe");
-        Names(on_gadget(&probe, &probe).map(|(_, at)| listed(at.parent().unwrap_or(dir))))
+        let gadget = on_gadget(&probe, &probe).map(|(_, at)| listed(at.parent().unwrap_or(dir)));
+        let lists = gadget.is_none() && count > LISTS_PAST;
+        Names {
+            gadget,
+            listed: (lists.then(|| listed_plain(dir, count * LISTED_PER_NAME))).flatten(),
+        }
     }
 
     pub(crate) fn taken(&self, path: &Path) -> io::Result<bool> {
@@ -1802,8 +1824,13 @@ impl Names {
                 .to_string_lossy()
                 .to_lowercase()
         };
-        match &self.0 {
-            None => Ok(std::fs::symlink_metadata(path).is_ok()),
+        let plain = || path.file_name().is_some_and(|n| n.is_ascii());
+        match &self.gadget {
+            // The listing answers for ASCII names alone: an accented letter has two spellings.
+            None => Ok(match &self.listed {
+                Some(listed) if plain() && !listed.contains(&name()) => false,
+                _ => std::fs::symlink_metadata(path).is_ok(),
+            }),
             Some(Ok(names)) => Ok(names.contains(&name())),
             Some(Err(e)) => Err(io::Error::new(e.kind(), e.to_string())),
         }
@@ -1822,6 +1849,27 @@ fn listed(dir: &Path) -> io::Result<std::collections::HashSet<String>> {
         names.insert(name.to_string_lossy().to_lowercase());
     }
     Ok(names)
+}
+
+/// The names `dir` lists, in lower case; None when it lists more than `most`, cannot be read, or lists
+/// one a drive may take for a plain ASCII name ([`folds_to_ascii`]), which only a lookup tells.
+fn listed_plain(dir: &Path, most: usize) -> Option<std::collections::HashSet<String>> {
+    let mut names = std::collections::HashSet::new();
+    for entry in std::fs::read_dir(dir).ok()? {
+        let name = entry.ok()?.file_name().into_string().ok()?;
+        if names.len() == most || name.chars().any(folds_to_ascii) {
+            return None;
+        }
+        names.insert(name.to_lowercase());
+    }
+    Some(names)
+}
+
+/// Whether a drive that ignores case may take `c`, no ASCII letter, for ASCII ones, as it takes
+/// the long s for `s`, the sharp s for `ss` and the fi ligature for `fi`.
+fn folds_to_ascii(c: char) -> bool {
+    let folded = |c: char| c.is_ascii() || c.to_uppercase().any(|u| u.is_ascii());
+    !c.is_ascii() && c.to_lowercase().any(folded)
 }
 
 /// Whether `to`'s folder lists an entry under its name in any case, other than `own`.

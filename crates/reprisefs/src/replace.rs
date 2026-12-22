@@ -179,7 +179,8 @@ pub fn clashes<'a>(
     dir: &Path,
 ) -> Vec<Option<Found>> {
     let mut seen = std::collections::HashSet::new();
-    let names = crate::trash::Names::of(dir);
+    let items: Vec<_> = items.into_iter().collect();
+    let names = crate::trash::Names::of_batch(dir, items.len());
     items
         .into_iter()
         .map(|(src, op, is_app)| {
@@ -720,6 +721,53 @@ mod tests {
         .map(|f| f.map(|f| f.clash))
         .collect();
         assert_eq!(got, [Some(Clash::File), None, Some(Clash::Folder), None]);
+    }
+
+    #[test]
+    fn a_large_batch_looks_up_only_the_names_a_folder_of_its_size_lists() {
+        let t = tempfile::tempdir().unwrap();
+        let (src, dest) = (t.path().join("src"), t.path().join("dest"));
+        for d in [&src, &dest] {
+            std::fs::create_dir(d).unwrap();
+        }
+        let paths: Vec<_> = (0..70).map(|n| src.join(format!("IMG_{n}.JPG"))).collect();
+        for path in &paths {
+            std::fs::write(path, "").unwrap();
+        }
+        for name in ["IMG_7.JPG", "img_8.jpg"] {
+            std::fs::write(dest.join(name), "").unwrap();
+        }
+        let found = |dest: &Path| -> Vec<usize> {
+            let items = paths.iter().map(|p| (p.as_path(), DropOp::Move, false));
+            let got = clashes(items, dest);
+            (0..got.len()).filter(|&i| got[i].is_some()).collect()
+        };
+        assert_eq!(found(&dest), [7], "img_8.jpg is another name here");
+        assert_eq!(found(&t.path().join("none")), [0; 0]);
+
+        // Whether a name that comes after the batch looked at the folder is told by a lookup.
+        let late = dest.join("IMG_9.JPG");
+        let looks_up = |count| {
+            let names = crate::trash::Names::of_batch(&dest, count);
+            std::fs::write(&late, "").unwrap();
+            let taken = names.taken(&late).unwrap();
+            std::fs::remove_file(&late).unwrap();
+            taken
+        };
+        assert!(!looks_up(70), "listed");
+        assert!(looks_up(2), "a small batch");
+        std::fs::write(dest.join("\u{c9}t\u{e9}.jpg"), "").unwrap();
+        assert!(!looks_up(70), "an accent is no ASCII letter");
+        for name in ["\u{df}", "\u{1e9e}", "\u{17f}", "\u{212a}", "\u{fb01}"] {
+            std::fs::write(dest.join(name), "").unwrap();
+            assert!(looks_up(70), "{name} may stand for ASCII letters");
+            std::fs::remove_file(dest.join(name)).unwrap();
+        }
+        for n in 0..70 * 32 {
+            std::fs::write(dest.join(format!("{n}")), "").unwrap();
+        }
+        assert!(looks_up(70), "a folder far larger than the batch");
+        assert_eq!(found(&dest), [7]);
     }
 
     #[test]
