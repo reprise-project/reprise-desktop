@@ -123,7 +123,7 @@ pub fn window_icon(state: &mut State, lineages: &[Vec<Step>], title: &str) -> Op
             pixels: src.pixels.clone(),
         });
     }
-    let app_id = win.app_id();
+    let app_id = win.entry_app(&state.app_index);
     crate::taskbarview::app_icon_name(
         &mut state.icons,
         &state.app_index,

@@ -1273,7 +1273,7 @@ pub fn group_click_pick<T: Copy + PartialEq>(
 pub fn task_title(index: &[reprisefs::apps::AppEntry], win: &crate::window::Window) -> String {
     let title = win.title();
     win.mark_hung(match title.trim().is_empty() {
-        true => group_name(index, &win.app_id()),
+        true => group_name(index, &win.entry_app(index)),
         false => title,
     })
 }

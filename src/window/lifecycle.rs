@@ -169,6 +169,7 @@ impl State {
             tab_leader: None,
             x11_pid: None,
             x11_pidfd: None,
+            x11_sandbox: None,
             client_shadow: Default::default(),
             bare_restore: false,
             restored_as: None,
