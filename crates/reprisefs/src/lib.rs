@@ -93,6 +93,7 @@ pub mod trash;
 pub mod udisks;
 pub mod undo;
 pub mod usage;
+pub mod wine;
 pub mod xkb;
 pub mod zipwrite;
 

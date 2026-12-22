@@ -1390,7 +1390,7 @@ fn default_step(
 }
 
 /// The program the lists name for one of `names` (a type and its aliases), else the first one a
-/// `mimeinfo.cache` lists, else the first by name of the shown programs declaring one.
+/// `mimeinfo.cache` lists, else the first by name of the offered programs declaring one.
 fn default_of_names(lists: &[MimeList], names: &[String], apps: &[AppEntry]) -> Option<usize> {
     let installed = |id: &str| apps.iter().position(|a| a.id == id);
     let removed = |id: &str| removed_in(lists, names, id);
@@ -1405,7 +1405,7 @@ fn default_of_names(lists: &[MimeList], names: &[String], apps: &[AppEntry]) -> 
         apps.iter()
             .enumerate()
             .filter(|(_, a)| {
-                a.shown
+                a.offered()
                     && !removed(a.id.as_str())
                     && a.mime_types
                         .iter()

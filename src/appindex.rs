@@ -202,7 +202,8 @@ fn rescan(state: &mut State) {
     }
     w.scanning = true;
     state.spawn_fs_job(|| {
-        let (apps, files) = reprisefs::apps::scan_files(&reprisefs::apps::default_dirs());
+        let (mut apps, files) = reprisefs::apps::scan_files(&reprisefs::apps::default_dirs());
+        reprisefs::wine::add(&mut apps, reprisefs::wine::entry());
         let uninstall = crate::startmenu::uninstall_offers(&files);
         let providers =
             reprisefs::searchproviders::scan(&reprisefs::searchproviders::default_dirs());

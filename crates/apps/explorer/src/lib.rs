@@ -950,6 +950,8 @@ impl AppsWatch {
     /// Takes folder `i`'s scan and merges every folder's last into [`AppsWatch::found`], in one
     /// hold of both locks so the merge is never older than a scan taken. Whether to scan again.
     fn publish(&self, i: usize, last: reprisefs::apps::DirApps) -> bool {
+        // Read before the locks, as a folder of `PATH` may not answer.
+        let wine = (!cfg!(test)).then(reprisefs::wine::entry).flatten();
         let mut found = reprisebus::mutex::lock(&self.found);
         let mut each = reprisebus::mutex::lock(&self.each);
         let again = each[i].running == Some(true);
@@ -958,7 +960,8 @@ impl AppsWatch {
         if again {
             each[i].watched = None;
         }
-        let apps = reprisefs::apps::merge_dirs(each.iter().filter_map(|d| d.last.as_ref())).0;
+        let mut apps = reprisefs::apps::merge_dirs(each.iter().filter_map(|d| d.last.as_ref())).0;
+        reprisefs::wine::add(&mut apps, wine);
         let complete = each.iter().all(|d| d.last.is_some());
         *found = (found.0 + 1, apps.into(), complete);
         self.scanned.notify_all();

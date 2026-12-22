@@ -733,7 +733,8 @@ impl State {
         let scanned = session.then(|| {
             let scans = reprisexdg::worker::Worker::new("app index");
             scans.ask(2 * reprisexdg::worker::WAIT, || {
-                let apps = reprisefs::apps::scan_files(&reprisefs::apps::default_dirs());
+                let mut apps = reprisefs::apps::scan_files(&reprisefs::apps::default_dirs());
+                reprisefs::wine::add(&mut apps.0, reprisefs::wine::entry());
                 let dirs = reprisefs::searchproviders::default_dirs();
                 let providers = reprisefs::searchproviders::scan(&dirs);
                 let uninstall = crate::startmenu::uninstall_offers(&apps.1);
