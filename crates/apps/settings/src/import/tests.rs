@@ -234,6 +234,60 @@ fn what_reprise_cant_take_comes_last_greyed_with_why() {
 }
 
 #[test]
+fn gnomes_changed_and_custom_shortcuts_are_listed_greyed() {
+    const DUMP: &str = r#"
+[org/gnome/desktop/wm/keybindings]
+close=['<Super>q', '<Alt>F4']
+maximize=['<Super>Page_Down', '<Primary>plus', '<Alt>Above_Tab']
+minimize=@as []
+
+[org/gnome/settings-daemon/plugins/media-keys]
+custom-keybindings=['/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/custom0/', '/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/custom1/']
+max-screencast-length=uint32 30
+
+[org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/custom0]
+binding='<Primary><Alt>c'
+command='gnome-calculator'
+name='Calculator'
+
+[org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/custom1]
+binding='<mod4><SHIFT>Return'
+command='xterm'
+name=''
+
+[org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/custom2]
+binding='<Super>r'
+command='removed'
+name='Removed'
+"#;
+    let p = plan("GNOME", &gnome::settings(DUMP), "", &fake());
+    let why = "set it on the Shortcuts page";
+    let rows: Vec<_> = p
+        .lines
+        .iter()
+        .map(|l| (l.what.as_str(), cells(l)))
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            ("Shortcut", (why, "Calculator: Ctrl+Alt+C", true)),
+            ("Shortcut", (why, "close: Super+Q, Alt+F4", true)),
+            (
+                "Shortcut",
+                (
+                    why,
+                    "maximize: Super+Page Down, Ctrl++, Alt+Above_Tab",
+                    true
+                )
+            ),
+            ("Shortcut", (why, "minimize: None", true)),
+            ("Shortcut", (why, "xterm: Super+Shift+Enter", true)),
+        ]
+    );
+    assert!(p.writes.is_empty());
+}
+
+#[test]
 fn a_setting_already_in_place_or_a_program_already_in_quick_launch_is_left_out() {
     let config = "[keyboard]\nrepeat_rate = 33\n";
     let mut sys = fake();
