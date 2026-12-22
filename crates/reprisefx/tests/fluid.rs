@@ -462,6 +462,27 @@ fn every_change_moves_the_commit() {
     assert_ne!(b, p.commit(), "a clear");
 }
 
+#[test]
+fn a_released_pool_shows_the_wallpaper_alone_until_it_is_fitted_again() {
+    let Some((mut r, fx)) = rig() else { return };
+    let wall = picture(&mut r, 64, 64, |x, y| [(x * 4) as u8, (y * 4) as u8, 90]);
+    for look in flavours() {
+        let mut p = pool(&mut r, &fx, 64, 64);
+        stir(&mut r, &fx, &mut p, 64.0, 64.0);
+        let stirred = render(&mut r, &fx, &mut p, &wall, look, 1.0);
+        p.clear(&mut r, &fx).unwrap();
+        let clear = render(&mut r, &fx, &mut p, &wall, look, 0.0);
+        assert_ne!(stirred, clear, "{look:?}: the stir shows");
+        let before = p.commit();
+        p.release();
+        assert!(!p.fitted());
+        assert_ne!(before, p.commit(), "a release redraws the pane");
+        let released = render(&mut r, &fx, &mut p, &wall, look, 0.0);
+        assert_eq!(released, clear, "{look:?}: the same as cleared grids");
+        assert!(p.fit(&mut r, &fx, Size::from((64, 64))).unwrap());
+    }
+}
+
 render_elements! {
     El<=GlesRenderer>;
     Fluid=FluidElement,
@@ -518,18 +539,16 @@ fn render(
     let size = wall.size();
     p.shade(r, fx, profile, flavour, 1.0).unwrap();
     let geo = Rectangle::from_size((size.w, size.h).into());
-    let el = p
-        .element(
-            fx,
-            &Id::new(),
-            wall,
-            CommitCounter::default(),
-            geo,
-            profile.look(),
-            flavour,
-            level,
-        )
-        .expect("a fitted pool has an element");
+    let el = p.element(
+        fx,
+        &Id::new(),
+        wall,
+        CommitCounter::default(),
+        geo,
+        profile.look(),
+        flavour,
+        level,
+    );
     shoot(r, el, size.w, size.h)
 }
 

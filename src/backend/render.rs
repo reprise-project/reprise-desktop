@@ -386,6 +386,9 @@ pub(super) fn render(state: &mut State, head: Head) {
     if late_changed {
         request(state, &output, Ask::Glass);
     }
+    if stepped.dropped {
+        state.free_textures();
+    }
     if state.magnifier.panning(&output)
         || stepped.fell
         || fade_next == crate::sessionfade::Next::Frame
