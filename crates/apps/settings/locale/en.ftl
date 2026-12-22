@@ -330,7 +330,7 @@ pages-appearance-text-size-note = Text size on the { $page } page enlarges all t
 ## pages/bind.rs
 pages-bind-no-key-switches-them = No key switches them.
 pages-bind-ms = { $n } ms
-pages-bind-seconds = { $whole }.{ $tenth } seconds
+pages-bind-seconds = { NUMBER($n, minimumFractionDigits: 1, maximumFractionDigits: 1, useGrouping: "false") } seconds
 pages-bind-key-switches-them = { $keys } switches them.
 pages-bind-system-default = { $name } (system default)
 pages-bind-percent = { $n }%
