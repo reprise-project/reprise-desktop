@@ -167,6 +167,10 @@ shortcut-failed = Cannot create a shortcut to { $name }: { $why }
 # A flush of the written data failed after the items landed; $why is the error.
 put-unflushed = Some of the items may not have been written completely: { $why }
 copy-cancelled = The copy was cancelled.
+# A link on its way to a FAT disk, a phone or a camera; $name is the link.
+copy-no-links = '{ $name }' is a link, and the drive or device it is going to cannot hold links.
+# A link, $name, where a sandboxed program put or can change it.
+copy-lent-link = '{ $name }' is a link in a folder a sandboxed program can change, so it cannot be copied or moved.
 # The copy being made was renamed, or its name taken by another item, before it was finished.
 copy-moved = The copy was moved or replaced before it was finished.
 # $name, inside the item copied, became another item between being found and being read.

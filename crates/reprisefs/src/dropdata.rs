@@ -199,7 +199,8 @@ thread_local! {
 
 /// Whether `path` names a file or folder inside one document under [`document_root`]
 /// (`<id>/<name>` or below), outside the per-program `by-app` views: a sandboxed program can
-/// name a host file only there. A copy reads it beneath the root, following no link.
+/// name a host file only there. A copy reads it beneath the root, following no link and refusing
+/// one it would copy ([`crate::ops::links::read`]).
 pub fn portal_exported(path: &Path) -> bool {
     exported_below(&document_root(), path)
 }

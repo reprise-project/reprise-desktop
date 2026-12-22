@@ -409,8 +409,8 @@ fn copy_entry(
     let open = |flags| open_entry(from.dir.as_fd(), name, flags, id.file_id());
     match st.st_mode & libc::S_IFMT {
         libc::S_IFLNK => {
-            let target = at::read_link_at(from.dir.as_fd(), name)?;
-            at::symlink_at(&target, to.dir.as_fd(), name).map_err(clash)?;
+            let target = super::links::read_at(from.dir.as_fd(), name)?;
+            super::links::make_at(&target, to.dir.as_fd(), name, to.path).map_err(clash)?;
             Ok(Some(Entry::Leaf(id)))
         }
         libc::S_IFDIR => {

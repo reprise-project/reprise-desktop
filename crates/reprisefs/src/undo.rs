@@ -35,6 +35,9 @@ pub enum Undoable {
         listed: bool,
         id: Option<FileId>,
         left: Option<FileId>,
+        /// What a link at `to` said at `from`, when the move gave it a new text: undoing it gives
+        /// the old one back.
+        link: Option<PathBuf>,
     },
     /// A rename, with the [`file_id`] of the item at `to` after it: undoing it refuses a different
     /// item that took the name since.
@@ -362,6 +365,7 @@ impl Undoable {
                 listed,
                 id,
                 left,
+                link,
             } => {
                 same_item(to, *id)?;
                 let never = std::sync::atomic::AtomicBool::new(false);
@@ -381,7 +385,13 @@ impl Undoable {
                     return Ok(());
                 }
                 let unlisted = crate::hidden::is_listed(to) && to.parent() != from.parent();
-                let stayed = crate::trash::move_whole_until(to, from, stop)?;
+                let said = (link.is_some())
+                    .then(|| std::fs::read_link(to))
+                    .transpose()?;
+                let stayed = match link {
+                    Some(says) => crate::trash::move_link_until(to, from, says, stop)?,
+                    None => crate::trash::move_whole_until(to, from, stop)?,
+                };
                 if !stayed.is_empty() {
                     // The move back crossed drives and left part at `to`: nothing to redo.
                     out.lost = true;
@@ -407,6 +417,7 @@ impl Undoable {
                     listed: unlisted,
                     id: file_id(from),
                     left: None,
+                    link: said,
                 });
                 Ok(())
             }
@@ -1776,6 +1787,7 @@ mod tests {
                 listed: false,
                 id: None,
                 left: None,
+                link: None,
             },
             Undoable::Move {
                 from: "/a/y".into(),
@@ -1783,6 +1795,7 @@ mod tests {
                 listed: false,
                 id: None,
                 left: None,
+                link: None,
             },
         ]);
         let dirs = |u: &mut UndoStack| u.take().unwrap().dirs();
@@ -1999,6 +2012,7 @@ mod tests {
             listed: false,
             id: None,
             left: None,
+            link: None,
         });
         u.forget_erased(&[p("Away/B/z")]);
         assert_eq!(u.entries.len(), 3, "nothing acts on z");
@@ -2080,6 +2094,7 @@ mod tests {
             listed: false,
             id: None,
             left: None,
+            link: None,
         });
 
         u.undo().unwrap().unwrap();
@@ -2102,6 +2117,7 @@ mod tests {
             listed: false,
             id: file_id(&to),
             left: file_id(&from),
+            link: None,
         };
         (from, to, undo)
     }
@@ -2238,6 +2254,7 @@ mod tests {
             listed: false,
             id: file_id(&to),
             left: None,
+            link: None,
         };
         fs::rename(&to, t.path().join("c.txt")).unwrap();
         u.push(moved.clone());
@@ -2764,6 +2781,7 @@ mod tests {
                 listed: false,
                 id: None,
                 left: None,
+                link: None,
             },
             Undoable::Rename {
                 from: from.clone(),
@@ -3191,6 +3209,7 @@ mod tests {
             listed: false,
             id,
             left: None,
+            link: None,
         });
 
         u.undo().unwrap().unwrap();

@@ -12,7 +12,7 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::Duration;
 
 pub type ShortcutText = Box<dyn Fn(&str) -> Option<String> + Send>;
@@ -43,6 +43,8 @@ pub enum PutEvent {
         overtaken: bool,
         unlisted: bool,
         left: ops::LeftOut,
+        /// What a moved link said before it got a new text, for its Undo.
+        relinked: Option<PathBuf>,
     },
     /// `merged`: a folder merge had merged part of the item before the error. That part stays, and
     /// like a landing that `replaced` it has nothing to undo.
@@ -65,7 +67,8 @@ pub struct PutJob {
     finished: bool,
     settled: Arc<AtomicBool>,
     landed: Vec<usize>,
-    items: usize,
+    /// The items in the order they are put, set before the first is ([`ops::links::turns`]).
+    order: Arc<OnceLock<Vec<usize>>>,
 }
 
 #[cfg(test)]
@@ -193,7 +196,8 @@ impl PutJob {
         clock: Clock,
         wake: impl Fn() + Send + Sync + 'static,
     ) -> PutJob {
-        let count = items.len();
+        let order = Arc::new(OnceLock::new());
+        let turn_order = order.clone();
         let (tx, events) = mpsc::channel();
         let wake = Arc::new(wake);
         let ended = Arc::new(AtomicBool::new(false));
@@ -271,11 +275,16 @@ impl PutJob {
                 let mut ours = std::collections::HashSet::new();
                 let mut done = Totals::default();
                 let mut wrote = false;
-                let mut index = 0;
-                while let Some(it) = items.get(index) {
+                let turns = ops::links::turns(&items);
+                let _ = turn_order.set(turns.iter().map(|t| t.index).collect());
+                let mut landed_as = std::collections::HashMap::new();
+                let mut at = 0;
+                while let Some(turn) = turns.get(at) {
                     if m.hold().is_err() {
                         break;
                     }
+                    let index = turn.index;
+                    let it = &items[index];
                     m.set_at(index);
                     m.set_current(it.src.file_name().unwrap_or(it.display_name.as_ref()));
                     wrote |= writes(it, &dir);
@@ -295,6 +304,7 @@ impl PutJob {
                                 it.replace.as_ref().filter(|_| {
                                     !ours.contains(&it.src.file_name().map(OsString::from))
                                 }),
+                                turn.target(&dir, &landed_as).as_deref(),
                                 stop,
                             )
                         })
@@ -306,11 +316,14 @@ impl PutJob {
                             overtaken,
                             unlisted,
                             left,
+                            relinked,
+                            elsewhere,
                         }) => {
                             done = done + sizes[index];
                             m.settle(done);
                             existing.push(landed.to_string_lossy().into_owned());
                             ours.insert(Some(landed.clone()));
+                            landed_as.insert(index, (landed.clone(), elsewhere));
                             let at = dir.join(&landed);
                             #[cfg(test)]
                             crate::testfs::dead::at("landed", &at);
@@ -326,6 +339,7 @@ impl PutJob {
                                 overtaken,
                                 unlisted,
                                 left,
+                                relinked,
                             }
                         }
                         Err(_) if m.cancelled() => break,
@@ -363,7 +377,7 @@ impl PutJob {
                             Decision::Pending | Decision::Abort => break,
                         }
                     }
-                    index += 1;
+                    at += 1;
                 }
                 let unflushed = (wrote && !m.cancelled())
                     .then(|| flush_at_end(&m, &dir, flush_dir, &*wake))
@@ -379,7 +393,7 @@ impl PutJob {
             finished: false,
             settled,
             landed: Vec::new(),
-            items: count,
+            order,
         }
     }
 
@@ -420,9 +434,11 @@ impl PutJob {
                     error: ops::PutError::NotResponding,
                     ..
                 }) if self.landed.contains(&index) => {
-                    if index + 1 < self.items {
+                    let mut order = self.order.get().into_iter().flatten().copied();
+                    order.find(|&i| i == index);
+                    if let Some(index) = order.next() {
                         out.push(PutEvent::Failed {
-                            index: index + 1,
+                            index,
                             error: ops::PutError::NotResponding,
                             merged: false,
                         });
@@ -474,7 +490,7 @@ impl PutJob {
             finished: false,
             settled: Arc::new(AtomicBool::new(true)),
             landed: Vec::new(),
-            items,
+            order: Arc::new(OnceLock::from((0..items).collect::<Vec<_>>())),
         }
     }
 }
@@ -567,7 +583,7 @@ fn item_totals(it: &PutItem, dir: &Path, m: &Meter) -> Option<Totals> {
     if !writes(it, dir) {
         return Some(Totals { bytes: 0, items: 1 });
     }
-    progress::walk(&it.src, it.op != DropOp::Move || it.is_app, m)
+    progress::walk(&it.src, it.is_app, m)
 }
 
 /// Whether putting `it` in `dir` writes file data, rather than renaming or making a shortcut.
@@ -1975,7 +1991,7 @@ mod tests {
 
     #[test]
     fn a_give_up_on_an_item_that_landed_meanwhile_falls_on_the_next_item() {
-        let polled = |items| {
+        let polled = |order: &[usize]| {
             let (tx, events) = channel();
             let mut job = PutJob {
                 events,
@@ -1983,7 +1999,7 @@ mod tests {
                 finished: false,
                 settled: Arc::default(),
                 landed: Vec::new(),
-                items,
+                order: Arc::new(OnceLock::from(order.to_vec())),
             };
             let landed = PutEvent::Landed {
                 index: 0,
@@ -1994,6 +2010,7 @@ mod tests {
                 overtaken: false,
                 unlisted: false,
                 left: Default::default(),
+                relinked: None,
             };
             let not_responding = PutEvent::Failed {
                 index: 0,
@@ -2005,7 +2022,7 @@ mod tests {
             }
             job.poll()
         };
-        let got = polled(3);
+        let got = polled(&[0, 1, 2]);
         assert!(
             matches!(
                 got.as_slice(),
@@ -2021,7 +2038,7 @@ mod tests {
             ),
             "a batch of three stops after the first, failing: {got:?}"
         );
-        let got = polled(1);
+        let got = polled(&[0]);
         assert!(
             matches!(
                 got.as_slice(),
@@ -2029,6 +2046,13 @@ mod tests {
             ),
             "a batch of one landed whole: {got:?}"
         );
+        let got = polled(&[2, 0, 1]);
+        assert!(
+            matches!(got[1], PutEvent::Failed { index: 1, .. }),
+            "the item put after it: {got:?}"
+        );
+        let got = polled(&[1, 2, 0]);
+        assert_eq!(got.len(), 2, "the last one put has none after it: {got:?}");
     }
 
     #[test]

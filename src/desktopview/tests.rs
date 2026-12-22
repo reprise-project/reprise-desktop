@@ -3610,6 +3610,7 @@ fn ctrl_z_hands_an_entry_that_is_more_than_a_desktop_new_or_rename_to_explorer()
         listed: false,
         id: None,
         left: None,
+        link: None,
     });
     let entry = view.undos.top(|id, _| id).expect("the move's entry");
     crate::spawn::record();
@@ -4543,6 +4544,7 @@ fn an_undone_move_or_delete_selects_the_icon_explorer_puts_back_and_f2_renames_i
                 listed: false,
                 id: None,
                 left: None,
+                link: None,
             }
         };
         h.state.desktop.as_ref().unwrap().undos.push(undo);

@@ -118,15 +118,15 @@ fn tree_refills<'a>(dir: &Path, moved: impl IntoIterator<Item = &'a Path>) -> Ve
     dirs
 }
 
-/// The undo of `op` on `src`, landed at `dest`.
+/// The undo of `op` on `src`, landed at `dest`; `link` is what a moved link said before.
 fn landed_undo(
-    src: &Path,
-    op: DropOp,
+    (src, op): (&Path, DropOp),
     dest: PathBuf,
     unlisted: bool,
     id: Option<reprisefs::undo::FileId>,
     copied: Option<reprisefs::undo::Landed>,
     stayed: reprisefs::ops::Stayed,
+    link: Option<PathBuf>,
 ) -> Undoable {
     use reprisefs::ops::Stayed;
     match (op, stayed) {
@@ -139,6 +139,7 @@ fn landed_undo(
                 Stayed::Part(id) => Some(id),
                 _ => None,
             },
+            link,
         },
         _ => Undoable::Copied(dest, copied),
     }
@@ -995,12 +996,12 @@ impl Explorer {
             let puts: Vec<_> = puts
                 .into_iter()
                 .map(|(src, op)| {
-                    // A moved link is renamed, never read through (its target may be a dead
-                    // mount), so any link counts as a folder and the tree refills either way.
+                    // A link put as a link is never read through (its target may be a dead mount),
+                    // so any link counts as a folder and the tree refills either way.
                     let is_dir = match op {
-                        DropOp::Move => std::fs::symlink_metadata(&src)
+                        DropOp::Shortcut => src.is_dir(),
+                        _ => std::fs::symlink_metadata(&src)
                             .is_ok_and(|m| m.is_dir() || m.is_symlink()),
-                        _ => src.is_dir(),
                     };
                     let program = (op == DropOp::Copy)
                         .then(|| apps::program_source(&apps_dirs, &src, &into))
@@ -1384,6 +1385,7 @@ impl Explorer {
                     overtaken,
                     unlisted,
                     left,
+                    relinked,
                 } = ev
                 else {
                     continue;
@@ -1408,13 +1410,13 @@ impl Explorer {
                 replaced_any |= replaced;
                 if !replaced && !overtaken {
                     batch.push(landed_undo(
-                        src,
-                        *op,
+                        (src, *op),
                         dest,
                         unlisted,
                         id,
                         copied,
                         left.stayed,
+                        relinked,
                     ));
                 }
             }
@@ -1454,6 +1456,7 @@ impl Explorer {
                     overtaken,
                     unlisted,
                     left,
+                    relinked,
                 } => {
                     let dest = put.dir.join(&landed);
                     put.note_landed(dest.clone(), overtaken);
@@ -1471,13 +1474,13 @@ impl Explorer {
                         continue;
                     }
                     put.batch.push(landed_undo(
-                        src,
-                        *op,
+                        (src, *op),
                         dest,
                         unlisted,
                         id,
                         copied,
                         left.stayed,
+                        relinked,
                     ));
                 }
                 PutEvent::Failed {

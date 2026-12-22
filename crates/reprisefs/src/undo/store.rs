@@ -990,17 +990,21 @@ impl Out {
                 listed,
                 id,
                 left,
+                link,
             } => {
-                self.field(match left {
-                    None => b"move".as_slice(),
-                    Some(_) => b"move-part",
+                self.field(match (left, link) {
+                    (Some(_), _) => b"move-part".as_slice(),
+                    (None, Some(_)) => b"move-link",
+                    (None, None) => b"move",
                 });
                 self.path(from);
                 self.path(to);
                 self.num(u8::from(*listed));
                 self.id(*id);
-                if left.is_some() {
-                    self.id(*left);
+                match link {
+                    _ if left.is_some() => self.id(*left),
+                    Some(link) => self.field(link.as_os_str().as_bytes()),
+                    None => {}
                 }
             }
             Undoable::Rename { from, to, id } => {
@@ -1248,6 +1252,15 @@ impl<'b> In<'_, 'b> {
                 listed: self.num::<u8>()? == 1,
                 id: self.id()?,
                 left: None,
+                link: None,
+            },
+            b"move-link" => Undoable::Move {
+                from: self.path()?,
+                to: self.path()?,
+                listed: self.num::<u8>()? == 1,
+                id: self.id()?,
+                left: None,
+                link: Some(OsString::from_vec(self.field()?.to_vec()).into()),
             },
             b"move-part" => Undoable::Move {
                 from: self.path()?,
@@ -1255,6 +1268,7 @@ impl<'b> In<'_, 'b> {
                 listed: self.num::<u8>()? == 1,
                 id: self.id()?,
                 left: Some(self.id()??),
+                link: None,
             },
             b"rename" => Undoable::Rename {
                 from: self.path()?,
@@ -1469,6 +1483,15 @@ mod tests {
                 listed: true,
                 id: Some((8, u64::MAX)),
                 left: Some((8, 9)),
+                link: None,
+            },
+            Undoable::Move {
+                from: "/a/ln".into(),
+                to: "/b/ln".into(),
+                listed: false,
+                id: Some((8, 10)),
+                left: None,
+                link: Some("../caf\u{e9}/x".into()),
             },
             Undoable::Rename {
                 from: "/a/y".into(),
@@ -1601,7 +1624,10 @@ mod tests {
             format!("{:?}", read.entries),
             format!("{:?}", written.entries)
         );
-        assert_eq!((read.nonce, read.epoch, read.pushed), (written.nonce, 1, 8));
+        assert_eq!(
+            (read.nonce, read.epoch, read.pushed),
+            (written.nonce, 1, 10)
+        );
         let Some((_, Undoable::Batch(items))) = read.entries.last() else {
             panic!("the batch last");
         };
@@ -1713,6 +1739,7 @@ mod tests {
                 listed: false,
                 id: None,
                 left: None,
+                link: None,
             },
             Undoable::Rename {
                 from: "/a/y".into(),
