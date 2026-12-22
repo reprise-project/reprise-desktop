@@ -5,8 +5,8 @@ use crate::deliver::{
     stands_beside, takes_blinks, top_modal,
 };
 use crate::draw::{
-    buffer_damage, copy_pixels, copy_rects, frame_damage, next_buffer, ring, stale_copy,
-    surface_damage,
+    buffer_damage, changed_rects, copy_pixels, copy_rects, frame_damage, last_frame, next_buffer,
+    ring, stale_copy, surface_damage,
 };
 use crate::reply::{TEST_BY_REPRISE, spawn_reported, spawn_then, start_through};
 use crate::runloop::{tool_frame, turn};
@@ -143,18 +143,64 @@ fn a_partial_frame_damages_the_canvas_report_and_the_moved_parts() {
 }
 
 #[test]
-fn only_a_kept_canvas_or_a_blink_damages_part_of_the_buffer() {
+fn only_a_kept_canvas_damages_what_it_reported() {
     let rects = Some(vec![Rect::new(1, 2, 3, 4)]);
-    let whole = vec![(0, 0, 40, 20)];
-    let damage = |rects, fresh, partial| surface_damage(rects, fresh, partial, 2, (40, 20));
-    assert_eq!(damage(rects.clone(), true, true), vec![(2, 4, 6, 8)]);
+    let changed = Some(vec![(5, 5, 1, 1)]);
+    let damage = |rects, kept| surface_damage(rects, kept, 2, || changed.clone());
+    assert_eq!(damage(rects.clone(), true), Some(vec![(2, 4, 6, 8)]));
+    assert_eq!(damage(rects, false), changed, "a canvas cleared or new");
+    assert_eq!(damage(None, true), changed);
+}
+
+/// A 40x60 frame, and the same after a letter at 8,4, a caret at 12,4 and a digit at 30,50.
+#[test]
+fn a_redrawn_frame_damages_the_bands_that_changed() {
+    let last = vec![0xffff_ffffu32; 40 * 60];
+    let shown: Vec<u8> = last.iter().flat_map(|p| p.to_le_bytes()).collect();
+    let mut now = last.clone();
+    for (x, y) in [(8, 4), (9, 12), (12, 4), (12, 13), (30, 50), (33, 55)] {
+        now[y * 40 + x] = 0xff00_0000;
+    }
+    let bands = [(8, 4, 5, 10), (30, 50, 4, 6)];
+    assert_eq!(changed_rects(&shown, &now, 40).as_deref(), Some(&bands[..]));
+    let mut target = shown.clone();
+    copy_rects(&mut target, &now, 40, Some(&bands));
+    let whole: Vec<u8> = now.iter().flat_map(|p| p.to_le_bytes()).collect();
+    assert!(target == whole, "the bands bring the last frame up to date");
+
     assert_eq!(
-        damage(rects.clone(), true, false),
-        whole,
-        "a canvas cleared for the draw damages the whole buffer"
+        changed_rects(&shown, &last, 40),
+        Some(vec![(0, 0, 1, 1)]),
+        "the same pixels"
     );
-    assert_eq!(damage(rects, false, true), whole, "so does a new canvas");
-    assert_eq!(damage(None, true, true), whole);
+    assert_eq!(changed_rects(&shown[4..], &now, 40), None, "another size");
+
+    let mut scrolled = last.clone();
+    scrolled[..40 * 29].fill(0);
+    assert_eq!(
+        changed_rects(&shown, &scrolled, 40),
+        Some(vec![(0, 0, 40, 29)])
+    );
+    scrolled[40 * 29] = 0;
+    assert_eq!(changed_rects(&shown, &scrolled, 40), None, "half the rows");
+}
+
+#[test]
+fn a_frame_is_compared_with_the_attached_buffer_while_that_holds_the_last_one() {
+    assert_eq!(last_frame(1, (0, false), true, false), Some(1));
+    assert_eq!(
+        last_frame(1, (0, true), true, false),
+        Some(1),
+        "a new other"
+    );
+    assert_eq!(last_frame(1, (1, false), true, false), Some(1), "released");
+    assert_eq!(last_frame(1, (1, true), true, false), None, "made anew");
+    assert_eq!(last_frame(1, (0, false), false, false), None, "not mapped");
+    assert_eq!(
+        last_frame(1, (0, false), true, true),
+        None,
+        "the glass moved"
+    );
 }
 
 #[test]

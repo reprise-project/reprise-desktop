@@ -372,8 +372,8 @@ mod tests {
             );
 
             let damage = crate::draw::frame_damage(c.take_damage(), moved, true);
-            let size = (200 * scale, 80 * scale);
-            let rects = crate::draw::surface_damage(damage, true, true, scale, size);
+            let rects = crate::draw::surface_damage(damage, true, scale, || None)
+                .expect("not the whole buffer");
             let ok = OK.scaled(scale);
             assert!(!rects.is_empty());
             for r in rects {
