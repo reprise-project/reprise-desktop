@@ -1,6 +1,6 @@
 //! What an uninstall leaves that nothing installed needs: the Flatpak runtimes Clean Up removes, and
 //! the packages the package manager calls unneeded, which it removes itself. What nothing needed
-//! before the uninstall is not counted.
+//! before the uninstall is counted apart, as the package manager's command removes it too.
 
 use std::collections::BTreeSet;
 use std::ffi::OsStr;
@@ -52,9 +52,16 @@ impl Unneeded {
             }
             (Unneeded::Packages(old), Unneeded::Packages(new)) => {
                 let count = new.difference(old).count();
+                let before = new.len() - count;
                 let command = family.pick("sudo pacman -Rs $(pacman -Qdtq)", "sudo apt autoremove");
-                (count > 0)
-                    .then(|| tr!("installer-left-packages", count = count, command = command))
+                (count > 0).then(|| {
+                    tr!(
+                        "installer-left-packages",
+                        count = count,
+                        before = before,
+                        command = command
+                    )
+                })
             }
             _ => None,
         }
@@ -103,12 +110,12 @@ mod tests {
         let now = packages(&["libold", "libfilezilla", "libpugixml"]);
         assert_eq!(
             old.note(&now, Family::Debian).unwrap(),
-            "2 packages that nothing needs now stay. To remove them, run \"sudo apt autoremove\" \
-             in a terminal."
+            "2 packages that nothing needs now stay. To remove them and 1 left earlier, run \
+             \"sudo apt autoremove\" in a terminal."
         );
-        let one = packages(&["libold", "libpugixml"]);
+        let one = packages(&["libpugixml"]);
         assert_eq!(
-            old.note(&one, Family::Arch).unwrap(),
+            packages(&[]).note(&one, Family::Arch).unwrap(),
             "1 package that nothing needs now stays. To remove it, run \
              \"sudo pacman -Rs $(pacman -Qdtq)\" in a terminal."
         );

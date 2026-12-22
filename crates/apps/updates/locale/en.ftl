@@ -203,12 +203,15 @@ installer-note-kept-files = Its settings and files in your home folder are kept.
 installer-note-no-details = Flatpak could not read its version, size and source.
 # $size is how much disk space they take.
 installer-left-runtimes = { $size } of Flatpak runtimes that no program uses now stay. Clean Up in Disk Usage removes them.
-# $command is typed as it is.
+# $command is typed as it is, and also removes $before packages that nothing needed before the uninstall.
 installer-left-packages =
     { $count ->
-        [one] 1 package that nothing needs now stays. To remove it,
-       *[other] { NUMBER($count, useGrouping: "false") } packages that nothing needs now stay. To remove them,
-    } run "{ $command }" in a terminal.
+        [one] 1 package that nothing needs now stays. To remove it
+       *[other] { NUMBER($count, useGrouping: "false") } packages that nothing needs now stay. To remove them
+    }{ $before ->
+        [0] {""}
+       *[other] { " " }and { NUMBER($before, useGrouping: "false") } left earlier
+    }, run "{ $command }" in a terminal.
 installer-note-no-owner = No installed package holds this program.
 installer-note-no-remover = This program did not come from a package or a Flatpak, so Reprise cannot uninstall it.
 # In the notes with $who, "me" is an install for this user alone, else it is for every user.
@@ -269,7 +272,7 @@ installer-sources-left =
     }: { $list }.
 # $folders holds the folders of Start's Programs menu: "Internet, Office".
 installer-in-start = { $count ->
-    [one] It is in Start under { $folders }.
+    [one] { $name } is in Start under { $folders }.
    *[other] Its programs are in Start under { $folders }.
 }
 installer-waiting-flatpak = Waiting for Flatpak to stop

@@ -2,10 +2,11 @@
 //! install sheet asks first, then PackageKit, Flatpak or snapd does the work under polkit. A launcher an
 //! app installed is deleted here.
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 use std::sync::{Arc, Mutex};
+use std::time::Instant;
 
 use repriseapp::keys::form_input;
 use repriseapp::{App, Caption, Ctx, Event, Reply, WinId};
@@ -23,7 +24,7 @@ use zbus::Connection;
 use crate::flatpakrun::{self, RefInstall, Unready};
 use crate::leftover::Unneeded;
 use crate::model::{Install, split_package_id};
-use crate::startplace::{self, InStart};
+use crate::startplace::{self, Entries, InStart};
 use crate::{flatpak, guard, packagekit, pkgfile, snap};
 
 /// The desktop entry that opens package files, whose task button shows the progress.
@@ -144,25 +145,27 @@ impl Plan {
     }
 
     /// The desktop entries the installation of a Flatpak bundle, which names no app, exports.
-    fn exported(&self) -> HashSet<DesktopId> {
+    fn exported(&self) -> Entries {
         match self {
             Plan::Flatpak { at, .. } => startplace::exported(*at),
-            _ => HashSet::new(),
+            _ => Entries::new(),
         }
     }
 
     /// The desktop entries this install, which went through, brought; `had` is what
     /// [`Plan::exported`] gave before it.
-    fn brought(&self, had: &HashSet<DesktopId>) -> HashSet<DesktopId> {
+    fn brought(&self, had: &Entries) -> Entries {
         use reprisefs::sysinfo::Family;
         match self {
             Plan::InstallFile { name, .. } => startplace::of_package(name, Family::Debian),
             Plan::Pacman { name, .. } => startplace::of_package(name, Family::Arch),
             Plan::FlatpakRef { at, job } => (startplace::exported(*at).into_iter())
-                .filter(|id| startplace::is_of_app(id, job.app_id()))
+                .filter(|(_, file)| startplace::is_of_app(file, job.app_id()))
                 .collect(),
-            Plan::Flatpak { .. } => self.exported().difference(had).cloned().collect(),
-            _ => HashSet::new(),
+            Plan::Flatpak { .. } => (self.exported().into_iter())
+                .filter(|(id, _)| !had.contains_key(id))
+                .collect(),
+            _ => Entries::new(),
         }
     }
 
@@ -1079,7 +1082,14 @@ fn work(target: Target, go: Receiver<bool>, poster: Poster, stop: Arc<Mutex<Stop
         ..found
     };
     poster.post(Msg::Found(found));
-    let unneeded = (verb == Verb::Uninstall).then(|| plan.unneeded()).flatten();
+    // On a thread nothing joins: the package manager may take long to answer. An uninstall that
+    // starts before it did says nothing of what it left.
+    let (told, unneeded) = channel();
+    if verb == Verb::Uninstall {
+        let plan = plan.clone();
+        std::thread::spawn(move || told.send(plan.unneeded()));
+    }
+    let mut old = None;
     // Each installation a run may have added sources to, with the ones it had before.
     let mut before: Vec<(Installation, Vec<(String, String)>)> = Vec::new();
     while let Ok(only_me) = go.recv() {
@@ -1092,10 +1102,11 @@ fn work(target: Target, go: Receiver<bool>, poster: Poster, stop: Arc<Mutex<Stop
         {
             before.push((at, had));
         }
+        old = old.or_else(|| unneeded.try_recv().ok().flatten());
         let copies = removes.as_deref().and_then(reprisefs::apps::Copies::of);
         let had = match verb {
             Verb::Install => plan.exported(),
-            Verb::Uninstall => HashSet::new(),
+            Verb::Uninstall => Entries::new(),
         };
         let ended = run(&plan, verb, conn.as_ref(), &poster, &stop);
         if let (Ok(_), Some(copies)) = (&ended, copies) {
@@ -1127,7 +1138,7 @@ fn work(target: Target, go: Receiver<bool>, poster: Poster, stop: Arc<Mutex<Stop
             // On a thread nothing joins: Close waits for no look at a mount that hangs.
             std::thread::spawn(move || match verb {
                 Verb::Install => tell_start(&plan.brought(&had), left, &poster),
-                Verb::Uninstall => tell_unneeded(unneeded, &poster),
+                Verb::Uninstall => tell_unneeded(old, &poster),
             });
             break;
         }
@@ -1137,11 +1148,11 @@ fn work(target: Target, go: Receiver<bool>, poster: Poster, stop: Arc<Mutex<Stop
     }
 }
 
-/// Has the last page of an install say where in Start its entries `ids` are, after `left`
+/// Has the last page of an install say where in Start the entries it `brought` are, after `left`
 /// ([`left_note`]), and offer to run a lone one.
-fn tell_start(ids: &HashSet<DesktopId>, left: Option<String>, poster: &Poster) {
-    let listed = reprisefs::apps::scan(&reprisefs::apps::default_dirs());
-    let found = InStart::of(ids, &listed);
+fn tell_start(brought: &Entries, left: Option<String>, poster: &Poster) {
+    let (listed, files) = reprisefs::apps::scan_files(&reprisefs::apps::default_dirs());
+    let found = InStart::of(brought, &listed, &files);
     let Some(place) = found.note() else {
         return;
     };
@@ -1408,6 +1419,10 @@ impl Installer {
                 self.runs = Some(app);
                 self.sheet.run = true;
                 self.stale = true;
+                // Run comes up where Install was: a press meant for that must not start it.
+                if let Some(f) = &mut self.form {
+                    f.consent_focused(Instant::now());
+                }
             }
             Msg::Ended(ended) => {
                 reprisebus::launcher::update(DESKTOP_ID, None);
@@ -1506,7 +1521,8 @@ impl Installer {
             Ok(argv) => Reply {
                 spawn: vec![argv],
                 spawn_app: Some(app.id.app_id()),
-                spawn_dir: app.path.clone(),
+                // With a folder, the host tells of a start that fails.
+                spawn_dir: app.path.clone().or_else(std::env::home_dir),
                 ..Reply::redraw()
             },
             Err(refused) => self.not_run(refused.to_string()),
@@ -2223,6 +2239,9 @@ mod tests {
         assert_eq!(started.spawn_dir, Some("/opt".into()));
         assert!(!started.quit, "a start that fails says so on the page");
         assert!(app.sheet.note.is_empty());
+        app.runs.as_mut().unwrap().path = None;
+        let dir = app.choose(Choice::Run).spawn_dir;
+        assert!(dir.is_some(), "a start in a folder tells when it fails");
 
         assert!(run(&mut app, "xdg-open /home/u/a.exe").spawn.is_empty());
         assert!(!app.sheet.note.is_empty());
@@ -2233,6 +2252,25 @@ mod tests {
         };
         app.event(repriseapp::MAIN, failed, &mut ctx);
         assert_eq!(app.sheet.note, "It did not start.");
+    }
+
+    #[test]
+    fn a_press_as_run_comes_up_is_not_taken() {
+        use reprisekit::controls::form::CONSENT_ARM;
+        let mut app = Installer::new(Target::Install("/d/x.deb".into()));
+        app.worker_msg(Msg::Ended(Ok(())));
+        let ctx = test_ctx(100);
+        let long_ago = Instant::now() - 2 * CONSENT_ARM;
+        app.form(&ctx).consent_focused(long_ago);
+        assert!(app.form(&ctx).consent_press(Instant::now()));
+        let text = "[Desktop Entry]\nType=Application\nName=T\nExec=tool\n";
+        let id = "org.example.Tool.desktop".parse().unwrap();
+        let entry = reprisefs::apps::parse_desktop_any(text, &id).unwrap();
+        app.worker_msg(Msg::Runs(Box::new(entry)));
+        let form = app.form(&ctx);
+        assert!(form.item(installsheet::RUN).is_some());
+        assert!(!form.consent_press(Instant::now()));
+        assert!(form.consent_press(Instant::now() + CONSENT_ARM));
     }
 
     #[test]
@@ -2371,7 +2409,12 @@ mod tests {
         let command = "sudo pacman -Rs $(pacman -Qdtq)";
         for left in [
             tr!("installer-left-runtimes", size = "1023 MB"),
-            tr!("installer-left-packages", count = 124, command = command),
+            tr!(
+                "installer-left-packages",
+                count = 124,
+                before = 124,
+                command = command
+            ),
         ] {
             let mut app = Installer::new(Target::Uninstall("/a/x.desktop".into()));
             app.worker_msg(Msg::Ended(Ok(())));
