@@ -2086,10 +2086,8 @@ impl Launch {
     }
 }
 
-/// `cmd` as a `sh -c` process with the session's variables exported. `launch`'s token becomes
-/// `XDG_ACTIVATION_TOKEN` and a start by key sets [`reprisebus::instance::KEYBOARD_LAUNCH_ENV`];
-/// without one both are removed so an inherited value never reaches a client.
-/// `DESKTOP_STARTUP_ID` is always removed.
+/// `cmd` as a `sh -c` process with the session's variables exported, handed `launch`'s token and
+/// by-key mark ([`reprisebus::instance::Handoff::apply`]).
 /// None when `env` refuses programs.
 pub fn command(
     cmd: &str,
@@ -2545,7 +2543,7 @@ fn started(
 ) -> std::io::Result<u32> {
     let grant = |pid| {
         if let Some(l) = launch {
-            crate::mapfocus::grant_on(pid, l.turns, l.output.clone());
+            crate::mapfocus::grant_on(pid, l.turns, l.output.clone(), l.token.clone());
         }
     };
     #[cfg(test)]
@@ -5132,6 +5130,7 @@ mod tests {
             env_of(&c, "XDG_ACTIVATION_TOKEN"),
             Some(Some("tok-1".into()))
         );
+        assert_eq!(env_of(&c, "DESKTOP_STARTUP_ID"), Some(Some("tok-1".into())));
         assert_eq!(
             env_of(&c, "WAYLAND_DISPLAY"),
             Some(Some("wayland-9".into()))

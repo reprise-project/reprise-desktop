@@ -7,7 +7,9 @@ use std::os::fd::{AsRawFd, OwnedFd};
 use x11rb::{
     connection::Connection,
     properties::WmSizeHints,
-    protocol::xproto::{AtomEnum, ConnectionExt, CreateWindowAux, PropMode},
+    protocol::xproto::{
+        AtomEnum, ClientMessageEvent, ConnectionExt, CreateWindowAux, EventMask, PropMode,
+    },
     rust_connection::RustConnection,
     wrapper::ConnectionExt as _,
 };
@@ -55,6 +57,30 @@ impl X11Client {
 
     pub fn root(&self) -> u32 {
         self.root
+    }
+
+    fn atom(&self, name: &str) -> u32 {
+        (self.conn.intern_atom(false, name.as_bytes()))
+            .expect("intern_atom")
+            .reply()
+            .expect("the atom")
+            .atom
+    }
+
+    /// The `remove:` startup message for `id`, from X window `xid`.
+    fn say_started(&self, xid: u32, id: &str) {
+        let mut text = format!("remove: ID=\"{id}\"").into_bytes();
+        text.push(0);
+        let mut kind = self.atom("_NET_STARTUP_INFO_BEGIN");
+        for piece in text.chunks(20) {
+            let mut data = [0u8; 20];
+            data[..piece.len()].copy_from_slice(piece);
+            let message = ClientMessageEvent::new(8, xid, kind, data);
+            (self.conn)
+                .send_event(false, self.root, EventMask::PROPERTY_CHANGE, message)
+                .expect("the message");
+            kind = self.atom("_NET_STARTUP_INFO");
+        }
     }
 }
 
@@ -179,7 +205,19 @@ impl Harness {
         props: &[(&str, &[u32])],
         hinted: Option<((i16, i16), &WmSizeHints)>,
     ) -> WindowId {
-        let before: Vec<WindowId> = self.state.windows.iter().map(|w| w.id).collect();
+        let id = Self::create_x11(x, class, (w, h), transient_for, props, hinted);
+        self.show_x11(x, id)
+    }
+
+    /// The X window [`Harness::map_x11_with`] maps, still unmapped.
+    fn create_x11(
+        x: &X11Client,
+        class: &str,
+        (w, h): (i32, i32),
+        transient_for: Option<u32>,
+        props: &[(&str, &[u32])],
+        hinted: Option<((i16, i16), &WmSizeHints)>,
+    ) -> u32 {
         let id = x.conn.generate_id().expect("an X id");
         let screen = &x.conn.setup().roots[0];
         let aux = CreateWindowAux::new().background_pixel(screen.white_pixel);
@@ -234,7 +272,39 @@ impl Harness {
                 .change_property32(PropMode::REPLACE, id, atom, AtomEnum::CARDINAL, value)
                 .expect("the property");
         }
-        self.show_x11(x, id, before)
+        id
+    }
+
+    /// [`Harness::map_x11`] for a program started with startup id `id`, which it gives in its
+    /// window's `_NET_STARTUP_ID`, or, as Wine does, in a `remove:` message from it
+    /// (`by_message`).
+    pub fn map_x11_started(
+        &mut self,
+        x: &X11Client,
+        class: &str,
+        id: &str,
+        by_message: bool,
+    ) -> WindowId {
+        let xid = Self::create_x11(x, class, (300, 200), None, &[], None);
+        if by_message {
+            x.say_started(xid, id);
+        } else {
+            let (name, utf8) = (x.atom("_NET_STARTUP_ID"), x.atom("UTF8_STRING"));
+            x.conn
+                .change_property8(PropMode::REPLACE, xid, name, utf8, id.as_bytes())
+                .expect("_NET_STARTUP_ID");
+        }
+        self.show_x11(x, xid)
+    }
+
+    /// The program of mapped `window` says it was started with startup id `id`.
+    pub fn x11_says_started(&mut self, x: &X11Client, window: WindowId, id: &str) {
+        let xid = (self.state.win(window))
+            .and_then(Window::x11)
+            .map(|s| s.window_id())
+            .expect("an X11 window");
+        x.say_started(xid, id);
+        x.conn.flush().expect("X flush");
     }
 
     /// A `w`x`h` override-redirect window from `x`, its `_NET_WM_WINDOW_TYPE` the atom named
@@ -246,7 +316,6 @@ impl Harness {
         h: u16,
         kind: Option<&str>,
     ) -> WindowId {
-        let before: Vec<WindowId> = self.state.windows.iter().map(|w| w.id).collect();
         let id = x.conn.generate_id().expect("an X id");
         let screen = &x.conn.setup().roots[0];
         let aux = (CreateWindowAux::new())
@@ -285,11 +354,12 @@ impl Harness {
                 )
                 .expect("_NET_WM_WINDOW_TYPE");
         }
-        self.show_x11(x, id, before)
+        self.show_x11(x, id)
     }
 
-    /// `x` maps its X window `xid`, and the window that shows for it, not among `before`.
-    fn show_x11(&mut self, x: &X11Client, xid: u32, before: Vec<WindowId>) -> WindowId {
+    /// `x` maps its X window `xid`, and the window that shows for it.
+    fn show_x11(&mut self, x: &X11Client, xid: u32) -> WindowId {
+        let before: Vec<WindowId> = self.state.windows.iter().map(|w| w.id).collect();
         x.conn.map_window(xid).expect("map_window");
         x.conn.flush().expect("X flush");
         let fresh =
@@ -316,8 +386,7 @@ impl Harness {
 
     /// `x` maps its X window `xid` again: a new window.
     pub fn reshow_x11(&mut self, x: &X11Client, xid: u32) -> WindowId {
-        let before: Vec<WindowId> = self.state.windows.iter().map(|w| w.id).collect();
-        self.show_x11(x, xid, before)
+        self.show_x11(x, xid)
     }
 
     /// `x` sets the WM_NORMAL_HINTS of its X window `xid` to `hints`, as its program does.

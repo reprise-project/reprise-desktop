@@ -11,6 +11,7 @@ mod helper;
 pub mod menus;
 mod scale;
 mod sockets;
+mod startup;
 mod xsettings;
 
 pub use claims::Offered;
@@ -114,6 +115,9 @@ pub struct Xwayland {
     /// The USSize each X window gave at its first map ([`State::x11_user_size`]), until it is
     /// destroyed.
     asked: std::collections::HashMap<X11Window, Option<(i32, i32)>>,
+    /// The startup ids X windows told of before they had a surface ([`State::x11_started`]), the
+    /// newest [`STARTUPS_MAX`].
+    startups: Vec<(X11Window, String)>,
     /// The wait after a scale change for programs to answer the X sizes it kept (`scale`).
     kept_wait: Option<RegistrationToken>,
     /// What the running window manager last wrote to the root window's desktops.
@@ -129,6 +133,8 @@ const RESTART_AFTER: Duration = Duration::from_secs(5);
 /// Failed starts within [`EARLY_WINDOW`] after which X11 stays off for the session.
 const EARLY_EXITS_MAX: usize = 3;
 const EARLY_WINDOW: Duration = Duration::from_secs(600);
+/// The most X windows whose startup id waits for the window's surface.
+const STARTUPS_MAX: usize = 16;
 
 /// Whether the display waits for the next X11 program after a server that ran `ran` (None:
 /// unknown) died at `now`; `early` holds the failed starts before, and gains this one.
@@ -170,6 +176,7 @@ impl Xwayland {
             pressed: Vec::new(),
             grabbing: Vec::new(),
             asked: Default::default(),
+            startups: Vec::new(),
             kept_wait: None,
             told_desktops: None,
             told_frames: frames::Told::default(),
@@ -492,6 +499,7 @@ fn start_helper(state: &mut State, display: u32) -> Option<helper::Helper> {
             ChannelEvent::Msg(helper::Back::Maximize(window, change)) => {
                 state.x11_maximize_axis(window, change);
             }
+            ChannelEvent::Msg(helper::Back::Started(window, id)) => state.x11_started(window, id),
             ChannelEvent::Msg(helper::Back::UserDpi(dpi)) => state.x11_user_dpi(&dpi),
             ChannelEvent::Msg(helper::Back::Census(clears, asked)) => {
                 state.x11_census_answered(clears, asked);
@@ -621,6 +629,46 @@ impl State {
         };
         let surface = window.map(|w| w.wl_surface().clone());
         self.ring_bell(surface);
+    }
+
+    /// The program of X11 window `window` said it was started with startup id `id`.
+    fn x11_started(&mut self, window: X11Window, id: String) {
+        match self.window_for_x11_id(window) {
+            Some(w) => self.x11_startup(w, id),
+            None => {
+                let kept = &mut self.xwayland.startups;
+                kept.retain(|(x, _)| *x != window);
+                if kept.len() == STARTUPS_MAX {
+                    kept.remove(0);
+                }
+                kept.push((window, id));
+            }
+        }
+    }
+
+    /// X11 window `w` was started with startup id `id`, the activation token its start was handed
+    /// as `DESKTOP_STARTUP_ID`: it presents the token as a Wayland window does through
+    /// xdg-activation, and takes the start's launch by it though its process descends from none
+    /// (Wine starts a program in a session of its own). Any X11 program can read another's id, so
+    /// only a window whose process is known to run outside any sandbox presents one.
+    fn x11_startup(&mut self, w: WindowId, id: String) {
+        let Some(win) = self.win(w) else { return };
+        if win.override_redirect || win.x11_startup.as_ref() == Some(&id) {
+            return;
+        }
+        // Alive after the read too, so the pid named no other process.
+        let host = (win.x11_pid).is_some_and(|p| crate::sandbox::x11_host(p, &self.xwayland.proc))
+            && win.x11_live_pid().is_some();
+        let Some(win) = self.win_mut(w).filter(|_| host) else {
+            return;
+        };
+        win.x11_startup = Some(id.clone());
+        let mapped = win.mapped;
+        self.present_startup_id(w, &id);
+        // Mapped before the id was heard: weighed again with the launch it names.
+        if mapped {
+            self.take_launch_late(w, &id);
+        }
     }
 
     /// `x` sets or clears `_NET_WM_STATE_DEMANDS_ATTENTION`.
@@ -955,6 +1003,7 @@ impl XWaylandShellHandler for State {
         let csd = !or && !decorated(&x.motif_hints());
         let id = x.window_id();
         let untyped = x.window_type().is_none();
+        let property = x.startup_id();
         let pid = client_pid(&x);
         let pidfd = pid.and_then(|p| crate::hang::process_pidfd(p).ok());
         // Menus and tooltips show no program's name or icon.
@@ -968,6 +1017,11 @@ impl XWaylandShellHandler for State {
             win.x11_pid = pid;
             win.x11_pidfd = pidfd;
             win.x11_sandbox = sandbox;
+        }
+        let kept = self.xwayland.startups.iter().position(|(x, _)| *x == id);
+        let startup = kept.map(|i| self.xwayland.startups.swap_remove(i).1);
+        if let Some(startup) = startup.or(property) {
+            self.x11_startup(w, startup);
         }
         self.note_shadow(w);
         self.xwayland.send(helper::Req::Icon(id));
@@ -1247,6 +1301,7 @@ impl XwmHandler for State {
         }
         self.unexport_x11(window.window_id());
         self.xwayland.asked.remove(&window.window_id());
+        (self.xwayland.startups).retain(|(x, _)| *x != window.window_id());
     }
 
     /// We own the position of a mapped window; only its size is
@@ -1334,6 +1389,11 @@ impl XwmHandler for State {
                 }
             }
             WmWindowProperty::Hints => self.x11_urgency(w, urgent(&window)),
+            WmWindowProperty::StartupId => {
+                if let Some(id) = window.startup_id() {
+                    self.x11_startup(w, id);
+                }
+            }
             WmWindowProperty::FrameExtents => self.note_shadow(w),
             WmWindowProperty::Other(atom) => self
                 .xwayland
@@ -1499,6 +1559,7 @@ impl XwmHandler for State {
         self.cleared_selection(xwm, SelectionTarget::Primary);
         self.xwayland.claims.reset();
         self.xwayland.asked.clear();
+        self.xwayland.startups.clear();
         self.xwayland.wm = None;
         // Dropping the source closes Xwayland's Wayland connection now, so no later request of
         // it runs a commit hook that asks for the window manager.
@@ -1585,6 +1646,120 @@ mod tests {
         assert_eq!(shown.as_deref(), Some("giraffe_giraffe"));
         let menu = h.map_x11_override(&x, 80, 40, None);
         assert_eq!(app(&h, menu), None);
+    }
+
+    const TOKEN_PROPERTY: bool = false;
+    const TOKEN_MESSAGE: bool = true;
+
+    /// A desk with a Wayland program's window holding the keyboard, and an X11 program that no
+    /// start of Reprise's leads to.
+    fn typing_beside_x11() -> Option<(
+        crate::harness::Harness,
+        crate::harness::x11::X11Client,
+        (crate::harness::TestClient, WindowId),
+    )> {
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let x = h.connect_x11()?;
+        h.state.xwayland.proc = crate::sandbox::test_proc("app-reprise-tool-1.scope", None);
+        let mut files = h.connect_as(i32::MAX - 100);
+        let w = h.map_toplevel(&mut files, "test.files", 300, 200).id;
+        assert_eq!(h.state.focused, Some(w));
+        Some((h, x, (files, w)))
+    }
+
+    #[test]
+    fn an_x11_window_presents_its_startup_id_as_the_token_of_its_start() {
+        for by_message in [TOKEN_PROPERTY, TOKEN_MESSAGE] {
+            let Some((mut h, x, (_files, files))) = typing_beside_x11() else {
+                return;
+            };
+            let stranger = h.map_x11_started(&x, "tool", "no-token", by_message);
+            assert_eq!(h.state.focused, Some(files), "an id Reprise never gave");
+            assert!(h.state.win(stranger).unwrap().attention.is_some());
+
+            let token = h.state.new_activation_token();
+            let tool = h.map_x11_started(&x, "tool", &token, by_message);
+            assert_eq!(h.state.focused, Some(tool), "by message: {by_message}");
+            h.state.focus_window(files);
+            h.map_x11_started(&x, "tool", &token, by_message);
+            assert_eq!(h.state.focused, Some(files), "a token serves one window");
+
+            let token = h.state.new_activation_token();
+            h.state.turns.input_to(None);
+            h.map_x11_started(&x, "tool", &token, by_message);
+            assert_eq!(h.state.focused, Some(files), "the user turned since");
+        }
+    }
+
+    #[test]
+    fn a_startup_id_heard_after_its_window_mapped_brings_the_window_up() {
+        let Some((mut h, x, (_files, files))) = typing_beside_x11() else {
+            return;
+        };
+        let tool = h.map_x11(&x, "tool", 300, 200);
+        assert_eq!(h.state.focused, Some(files));
+        let token = h.state.new_activation_token();
+        h.x11_says_started(&x, tool, &token);
+        h.until("the window comes up", |s| s.focused == Some(tool));
+    }
+
+    #[test]
+    fn an_x11_window_of_a_sandboxed_or_unplaced_process_presents_no_startup_id() {
+        let Some((mut h, x, (_files, files))) = typing_beside_x11() else {
+            return;
+        };
+        let snap = "snap.giraffe.giraffe-0b7a2c1e-5d3f-4a8b-9c6d-1e2f3a4b5c6d.scope";
+        let info = "[Application]\nname=org.example.Racer\n";
+        let unplaced = crate::sandbox::test_proc("app-foot.scope", None);
+        std::fs::remove_dir(unplaced.join(std::process::id().to_string()).join("root")).unwrap();
+        for (what, proc) in [
+            ("a snap", crate::sandbox::test_proc(snap, None)),
+            (
+                "a Flatpak in another scope",
+                crate::sandbox::test_proc("app-foot.scope", Some(info)),
+            ),
+            ("in a pid namespace, its root unread", unplaced),
+        ] {
+            h.state.xwayland.proc = proc;
+            for by_message in [TOKEN_PROPERTY, TOKEN_MESSAGE] {
+                let token = h.state.new_activation_token();
+                let w = h.map_x11_started(&x, "love", &token, by_message);
+                assert_eq!(h.state.focused, Some(files), "{what}");
+                assert_eq!(h.state.win(w).unwrap().x11_startup, None, "{what}");
+            }
+        }
+    }
+
+    /// Wine shows a setup window of its own before a program's first start in a session.
+    #[test]
+    fn a_start_a_closed_setup_window_took_goes_to_the_programs_own_window() {
+        let Some((mut h, x, (_files, files))) = typing_beside_x11() else {
+            return;
+        };
+        let turns = h.state.turns.count();
+        let start = |h: &mut crate::harness::Harness, pid| {
+            let token = h.state.new_activation_token();
+            crate::mapfocus::grant_on(pid, turns, None, Some(token.clone()));
+            token
+        };
+        // Pids no process has: the windows match by the token alone.
+        let token = start(&mut h, 900_101);
+        let setup = h.map_x11_started(&x, "wineboot.exe", &token, TOKEN_MESSAGE);
+        assert_eq!(h.state.focused, Some(setup));
+        h.hide_x11(&x, setup);
+        h.state.focus_window(files);
+        let program = h.map_x11_started(&x, "setup.exe", &token, TOKEN_MESSAGE);
+        assert_eq!(h.state.focused, Some(program));
+
+        h.state.focus_window(files);
+        let token = start(&mut h, 900_102);
+        let setup = h.map_x11_started(&x, "wineboot.exe", &token, TOKEN_MESSAGE);
+        h.hide_x11(&x, setup);
+        h.state.focus_window(files);
+        h.state.turns.input_to(None);
+        h.map_x11_started(&x, "setup.exe", &token, TOKEN_MESSAGE);
+        assert_eq!(h.state.focused, Some(files), "the user turned since");
     }
 
     #[test]

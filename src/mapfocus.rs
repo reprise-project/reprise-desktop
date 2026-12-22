@@ -31,6 +31,9 @@ pub struct Launch {
     pub turns: u64,
     /// The connector of the screen the start was made on; its windows open there.
     pub output: Option<String>,
+    /// The activation token the start was handed. An X11 window that presents it as its startup
+    /// id is the start's, whatever its process descends from.
+    pub token: Option<String>,
 }
 
 /// Every launch still within `LAUNCH_GRACE` that has not mapped a window.
@@ -40,11 +43,11 @@ static LAUNCHES: Mutex<Vec<Launch>> = Mutex::new(Vec::new());
 /// Records `pid`, a process Reprise just started, or a running one it asked to act (a tray click,
 /// a notification action, a search result), at the user's turn count `turns` ([`Launch::turns`]).
 pub fn grant(pid: i32, turns: u64) {
-    grant_on(pid, turns, None);
+    grant_on(pid, turns, None, None);
 }
 
-/// [`grant`] for a start made on the screen with connector `output`.
-pub fn grant_on(pid: i32, turns: u64, output: Option<String>) {
+/// [`grant`] for a start made on the screen with connector `output`, handed `token`.
+pub fn grant_on(pid: i32, turns: u64, output: Option<String>, token: Option<String>) {
     if pid <= 0 {
         return;
     }
@@ -56,10 +59,22 @@ pub fn grant_on(pid: i32, turns: u64, output: Option<String>) {
         at: now,
         turns,
         output,
+        token,
     });
 }
 
-/// Drop the expired launches and take the one `lineage` or `session` names, at turn count `turns`.
+impl Launch {
+    /// Whether it started the process of `lineage` in `session`, or handed out the token
+    /// `startup` ([`Launch::token`]).
+    fn names(&self, lineage: &[i32], session: Option<i32>, startup: Option<&str>) -> bool {
+        lineage.contains(&self.pid)
+            || session == Some(self.pid)
+            || startup.is_some() && startup == self.token.as_deref()
+    }
+}
+
+/// Drop the expired launches and take the one `lineage`, `session` or `startup` names
+/// ([`Launch::names`]), at turn count `turns`.
 /// A launch the user turned away from since is dropped by the first window that names it, so
 /// neither its process nor the processes it starts take it later. Every child Reprise starts leads
 /// its own session, so `session` still names the launch once the process between has exited.
@@ -67,23 +82,28 @@ pub fn take_launch(
     launches: &mut Vec<Launch>,
     lineage: &[i32],
     session: Option<i32>,
+    startup: Option<&str>,
     turns: u64,
     now: Instant,
 ) -> Option<Launch> {
-    let named = |l: &Launch| lineage.contains(&l.pid) || session == Some(l.pid);
+    let named = |l: &Launch| l.names(lineage, session, startup);
     let refused = |l: &Launch| named(l) && l.turns != turns;
     launches.retain(|l| now.duration_since(l.at) < LAUNCH_GRACE && !refused(l));
     let i = launches.iter().position(named)?;
     Some(launches.remove(i))
 }
 
-/// The screen connector of the launch still within `LAUNCH_GRACE` that `lineage` or `session`
-/// names, whatever the user turned to since: a window opens where it was started.
-pub fn launch_output(lineage: &[i32], session: Option<i32>) -> Option<String> {
+/// The screen connector of the launch still within `LAUNCH_GRACE` that `lineage`, `session` or
+/// `startup` names, whatever the user turned to since: a window opens where it was started.
+pub fn launch_output(
+    lineage: &[i32],
+    session: Option<i32>,
+    startup: Option<&str>,
+) -> Option<String> {
     let now = Instant::now();
     (lock(&LAUNCHES).iter().rev())
         .filter(|l| now.duration_since(l.at) < LAUNCH_GRACE)
-        .find(|l| lineage.contains(&l.pid) || session == Some(l.pid))
+        .find(|l| l.names(lineage, session, startup))
         .and_then(|l| l.output.clone())
 }
 
@@ -123,9 +143,14 @@ pub fn app_start_mapped(app: &DesktopId) {
     APP_STARTS.with_borrow_mut(|v| v.retain(|(a, _, _)| a != app));
 }
 
-pub fn take_recorded_launch(lineage: &[i32], session: Option<i32>, turns: u64) -> Option<Launch> {
+pub fn take_recorded_launch(
+    lineage: &[i32],
+    session: Option<i32>,
+    startup: Option<&str>,
+    turns: u64,
+) -> Option<Launch> {
     let mut v = lock(&LAUNCHES);
-    take_launch(&mut v, lineage, session, turns, Instant::now())
+    take_launch(&mut v, lineage, session, startup, turns, Instant::now())
 }
 
 /// Hand a taken launch back at turn count `turns`, keeping its time: its window withdrew while it
@@ -1363,19 +1388,21 @@ mod tests {
             at: t0,
             turns: 0,
             output: None,
+            token: None,
         }];
         assert_eq!(
-            take_launch(&mut v, &[43, 42], None, 0, t0),
+            take_launch(&mut v, &[43, 42], None, None, 0, t0),
             Some(Launch {
                 pid: 42,
                 at: t0,
                 turns: 0,
                 output: None,
+                token: None,
             }),
             "the child matches"
         );
         assert_eq!(
-            take_launch(&mut v, &[44, 42], None, 0, t0),
+            take_launch(&mut v, &[44, 42], None, None, 0, t0),
             None,
             "taken already"
         );
@@ -1386,11 +1413,15 @@ mod tests {
         // A pid no other test grants: the recorded launches are shared.
         let pid = 900_001;
         grant(pid, 0);
-        let first = take_recorded_launch(&[pid], None, 0).expect("the first window takes it");
-        assert_eq!(take_recorded_launch(&[pid], None, 0), None, "taken already");
+        let first = take_recorded_launch(&[pid], None, None, 0).expect("the first window takes it");
+        assert_eq!(
+            take_recorded_launch(&[pid], None, None, 0),
+            None,
+            "taken already"
+        );
         give_back(first.clone(), 2);
         assert_eq!(
-            take_recorded_launch(&[pid], None, 2),
+            take_recorded_launch(&[pid], None, None, 2),
             Some(Launch { turns: 2, ..first }),
             "the next window takes the launch back with its time, at the count it was handed back"
         );
@@ -1404,9 +1435,10 @@ mod tests {
             at: t0,
             turns: 0,
             output: None,
+            token: None,
         }];
         assert!(
-            take_launch(&mut v, &[43, 1], Some(42), 0, t0).is_some(),
+            take_launch(&mut v, &[43, 1], Some(42), None, 0, t0).is_some(),
             "expected a match"
         );
     }
@@ -1419,10 +1451,11 @@ mod tests {
             at: t0,
             turns: 0,
             output: None,
+            token: None,
         }];
         let late = t0 + LAUNCH_GRACE;
         assert_eq!(
-            take_launch(&mut v, &[42], None, 0, late),
+            take_launch(&mut v, &[42], None, None, 0, late),
             None,
             "expected expiry"
         );
@@ -1437,19 +1470,24 @@ mod tests {
             at: t0,
             turns: 3,
             output: None,
+            token: None,
         };
         let mut v = vec![launch.clone()];
         assert_eq!(
-            take_launch(&mut v, &[42], None, 3, t0),
+            take_launch(&mut v, &[42], None, None, 3, t0),
             Some(launch.clone())
         );
         for lineage in [&[42][..], &[43, 42]] {
             let mut v = vec![launch.clone()];
-            assert_eq!(take_launch(&mut v, lineage, None, 4, t0), None, "turned");
+            assert_eq!(
+                take_launch(&mut v, lineage, None, None, 4, t0),
+                None,
+                "turned"
+            );
             assert!(v.is_empty(), "{lineage:?} used it up");
         }
         let mut v = vec![launch.clone()];
-        assert_eq!(take_launch(&mut v, &[44], None, 4, t0), None);
+        assert_eq!(take_launch(&mut v, &[44], None, None, 4, t0), None);
         assert_eq!(v, [launch], "a window it does not name leaves it alone");
     }
 

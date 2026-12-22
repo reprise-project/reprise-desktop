@@ -70,14 +70,16 @@ impl Handoff {
         data
     }
 
-    /// Hand this start to child `c`: the token as `XDG_ACTIVATION_TOKEN`, by key as
-    /// [`KEYBOARD_LAUNCH_ENV`]. Unset ones and `DESKTOP_STARTUP_ID` are removed so ours never leak.
+    /// Hand this start to child `c`: the token as `XDG_ACTIVATION_TOKEN`, and as
+    /// `DESKTOP_STARTUP_ID`, which an X11 program gives back on its window; by key as
+    /// [`KEYBOARD_LAUNCH_ENV`]. Unset ones are removed so ours never leak.
     pub fn apply(&self, c: &mut std::process::Command) {
-        c.env_remove("DESKTOP_STARTUP_ID");
-        match &self.token {
-            Some(t) => c.env("XDG_ACTIVATION_TOKEN", t),
-            None => c.env_remove("XDG_ACTIVATION_TOKEN"),
-        };
+        for var in ["XDG_ACTIVATION_TOKEN", "DESKTOP_STARTUP_ID"] {
+            match &self.token {
+                Some(t) => c.env(var, t),
+                None => c.env_remove(var),
+            };
+        }
         match self.by_key {
             true => c.env(KEYBOARD_LAUNCH_ENV, "1"),
             false => c.env_remove(KEYBOARD_LAUNCH_ENV),
@@ -767,7 +769,7 @@ mod tests {
         assert_eq!(
             env(&given),
             [
-                ("DESKTOP_STARTUP_ID".into(), None),
+                ("DESKTOP_STARTUP_ID".into(), Some("t".into())),
                 ("REPRISE_KEYBOARD_LAUNCH".into(), Some("1".into())),
                 ("XDG_ACTIVATION_TOKEN".into(), Some("t".into())),
             ]

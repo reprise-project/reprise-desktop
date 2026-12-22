@@ -520,7 +520,8 @@ impl State {
         }
         let handed = left || answer || dropped;
         let (lineage, session) = new_pid.map(mapfocus::lineage).unwrap_or_default();
-        let launch = mapfocus::take_recorded_launch(&lineage, session, turns);
+        let startup = self.win(w).and_then(|x| x.x11_startup.clone());
+        let launch = mapfocus::take_recorded_launch(&lineage, session, startup.as_deref(), turns);
         if let Some(win) = self.win_mut(w) {
             win.launch = launch.clone();
         }
@@ -577,6 +578,21 @@ impl State {
             );
         }
         takes
+    }
+
+    /// Mapped X11 window `w` told startup id `id` only now: it takes the launch `id` names, and
+    /// the keyboard with it, as [`Self::takes_focus_on_map`] would have given it.
+    pub fn take_launch_late(&mut self, w: WindowId, id: &str) {
+        let turns = self.turns.count();
+        let Some(launch) = mapfocus::take_recorded_launch(&[], None, Some(id), turns) else {
+            return;
+        };
+        if self.focused != Some(w) && !self.desktop_locked() {
+            self.focus_window(w);
+        }
+        if let Some(win) = self.win_mut(w).filter(|x| x.launch.is_none()) {
+            win.launch = Some(launch);
+        }
     }
 
     /// Whether `w`, mapping at `now`, is a modal xdg-dialog box of a `[focus] prompts` program

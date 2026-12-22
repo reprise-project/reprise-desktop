@@ -806,26 +806,50 @@ impl XdgActivationHandler for State {
         data: XdgActivationTokenData,
         surface: WlSurface,
     ) {
-        let live = data.timestamp.elapsed() < TOKEN_LIFETIME;
-        let drop = data.user_data.get::<ByDrop>().map(|d| d.0);
-        let trust = (data.user_data.get::<Trust>())
-            .filter(|_| data.user_data.get::<Revoked>().is_none())
-            .filter(|_| drop.is_none_or(|nth| self.last_press.drop_live(nth)));
         self.activation.remove_token(&token);
         let mut root = surface;
         while let Some(parent) = get_parent(&root) {
             root = parent;
         }
-        let Some(w) = self.window_for_surface(&root) else {
+        if let Some(w) = self.window_for_surface(&root) {
+            self.present_token(w, root, data);
+        }
+    }
+}
+
+impl State {
+    /// X11 window `w` presents startup id `id`: a live token's focuses or flags it as
+    /// [`State::request_activation`] says, any other id does nothing.
+    pub fn present_startup_id(&mut self, w: crate::window::WindowId, id: &str) {
+        let token = XdgActivationToken::from(id.to_string());
+        let Some(data) = self.activation.data_for_token(&token).cloned() else {
             return;
         };
+        self.activation.remove_token(&token);
+        if let Some(root) = self.win(w).map(|x| x.wl_surface().clone()) {
+            self.present_token(w, root, data);
+        }
+    }
+
+    /// Window `w`, whose surface is `root`, presents the token `data` was made for.
+    fn present_token(
+        &mut self,
+        w: crate::window::WindowId,
+        root: WlSurface,
+        data: XdgActivationTokenData,
+    ) {
+        let live = data.timestamp.elapsed() < TOKEN_LIFETIME;
+        let drop = data.user_data.get::<ByDrop>().map(|d| d.0);
+        let trust = (data.user_data.get::<Trust>())
+            .filter(|_| data.user_data.get::<Revoked>().is_none())
+            .filter(|_| drop.is_none_or(|nth| self.last_press.drop_live(nth)));
         crate::tray::restore::asked(self, w);
         let app = (self.win(w)).and_then(|win| {
             (self.desktop_id_of(&win.app_id())).filter(|id| crate::sandbox::may_claim(win, id))
         });
         let mapped = self.win(w).is_some_and(|win| win.mapped);
         let turns = self.turns.count();
-        let program = root.client().map(|c| self.program_of(&c.id()));
+        let program = self.program_of_surface(&root);
         let by_token = token_raises(trust, live, mapped, program.as_ref(), turns).map(|hold| Ask {
             made: data.timestamp,
             hold,
@@ -3426,7 +3450,7 @@ pub(crate) mod tests {
         user_click(&mut h, &mut c, first, Corner::BottomRight);
         hide(&mut h, &mut c, first);
         let turns = h.state.turns.count();
-        let back = crate::mapfocus::take_recorded_launch(&[PID], None, turns);
+        let back = crate::mapfocus::take_recorded_launch(&[PID], None, None, turns);
         assert!(back.is_some(), "handed back as of the click");
     }
 
@@ -3442,7 +3466,7 @@ pub(crate) mod tests {
         hide(&mut h, &mut c, first);
         let turns = h.state.turns.count();
         assert_eq!(
-            crate::mapfocus::take_recorded_launch(&[PID], None, turns),
+            crate::mapfocus::take_recorded_launch(&[PID], None, None, turns),
             None,
             "it used its launch up as the keyboard left it"
         );
@@ -3668,7 +3692,7 @@ pub(crate) mod tests {
         tray_event(&mut h, crate::tray::TrayEvent::ShowRun(None));
         assert_eq!(h.state.dialogs.views.len(), 1, "Run opens");
         assert_eq!(h.state.turns.count(), before);
-        let taken = crate::mapfocus::take_recorded_launch(&[PID], None, before);
+        let taken = crate::mapfocus::take_recorded_launch(&[PID], None, None, before);
         assert!(taken.is_some(), "the launch is still good");
     }
 
@@ -3743,7 +3767,7 @@ pub(crate) mod tests {
         let (mut h, _busy, _ex) = explorer_then_record(PID);
         assert_eq!(explorer_starts(&mut h, own_pid()), (0, String::new()));
         let turns = h.state.turns.count();
-        let launch = crate::mapfocus::take_recorded_launch(&[PID], None, turns);
+        let launch = crate::mapfocus::take_recorded_launch(&[PID], None, None, turns);
         assert!(launch.is_some(), "stamped with the turn count of the ask");
         crate::mapfocus::give_back(launch.expect("the launch"), turns);
         assert!(first_window_focused(&mut h, PID));

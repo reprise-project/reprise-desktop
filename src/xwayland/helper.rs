@@ -11,6 +11,7 @@ use smithay::input::dnd::DndAction;
 use smithay::reexports::calloop::channel::Sender;
 
 use super::census::{self, Census};
+use super::startup;
 use x11rb::{
     CURRENT_TIME, NONE,
     connection::{Connection, RequestConnection},
@@ -74,6 +75,8 @@ pub enum Back {
     Census(bool, super::Asked),
     /// A program asked to change this X window's maximized state by naming one axis.
     Maximize(u32, StateChange),
+    /// The program that started with this startup id told so from this X window ([`startup`]).
+    Started(u32, String),
     /// `Req::Dpi(None)` put back the resources' own `Xft.dpi`, this value.
     UserDpi(String),
 }
@@ -192,8 +195,10 @@ fn run(
     if !can_count {
         log::warn!("Xwayland has no X-Resource; it keeps running once started");
     }
-    // Destroyed toplevels for the count, and the `_NET_WM_STATE` requests programs send the root.
-    let events = ChangeWindowAttributesAux::new().event_mask(EventMask::SUBSTRUCTURE_NOTIFY);
+    // Destroyed toplevels for the count, and the `_NET_WM_STATE` requests programs send the root;
+    // `PROPERTY_CHANGE` is the mask startup messages are sent under.
+    let mask = EventMask::SUBSTRUCTURE_NOTIFY | EventMask::PROPERTY_CHANGE;
+    let events = ChangeWindowAttributesAux::new().event_mask(mask);
     conn.change_window_attributes(root, &events)?.check()?;
     let randr = listen_for_outputs(&conn, root);
     let atom = |name: &[u8]| -> Result<u32, Box<dyn std::error::Error>> {
@@ -204,11 +209,15 @@ fn run(
         vert: atom(b"_NET_WM_STATE_MAXIMIZED_VERT")?,
         horz: atom(b"_NET_WM_STATE_MAXIMIZED_HORZ")?,
     };
+    let started = [
+        atom(b"_NET_STARTUP_INFO_BEGIN")?,
+        atom(b"_NET_STARTUP_INFO")?,
+    ];
     {
         let (conn, back) = (conn.clone(), back.clone());
         std::thread::Builder::new()
             .name("x11-events".into())
-            .spawn(move || read_events(&conn, root, axes, &back, &recount))?;
+            .spawn(move || read_events(&conn, root, axes, started, &back, &recount))?;
     }
     let wm_protocols = atom(b"WM_PROTOCOLS")?;
     let wm_take_focus = atom(b"WM_TAKE_FOCUS")?;
@@ -579,16 +588,19 @@ fn listen_for_bells(conn: &RustConnection) {
 }
 
 /// The connection's events until it closes: each bell goes back as [`Back::Bell`], at most one
-/// per [`BELL_GAP`], a child of the root destroyed asks a count (`recount`), and a maximize
-/// request naming one axis goes back as [`Back::Maximize`]. Errors for requests nobody waits on
-/// (a focus on a window that just unmapped) arrive here too and are dropped.
+/// per [`BELL_GAP`], a child of the root destroyed asks a count (`recount`), a maximize
+/// request naming one axis goes back as [`Back::Maximize`], and a startup message (`started`: the
+/// types of its first and its other pieces) as [`Back::Started`]. Errors for requests nobody waits
+/// on (a focus on a window that just unmapped) arrive here too and are dropped.
 fn read_events(
     conn: &RustConnection,
     root: u32,
     axes: MaxAtoms,
+    started: [u32; 2],
     back: &Sender<Back>,
     recount: &mpsc::Sender<Req>,
 ) {
+    let mut startups = startup::Messages::default();
     let mut last = None;
     let mut last_axis = None;
     loop {
@@ -618,6 +630,15 @@ fn read_events(
                 let request = one_axis(axes, m.window, data, now, &mut last_axis);
                 if let Some((window, change)) = request
                     && back.send(Back::Maximize(window, change)).is_err()
+                {
+                    return;
+                }
+                continue;
+            }
+            Event::ClientMessage(m) if started.contains(&m.type_) && m.format == 8 => {
+                let begins = m.type_ == started[0];
+                if let Some(id) = startups.take(begins, m.window, &m.data.as_data8())
+                    && back.send(Back::Started(m.window, id)).is_err()
                 {
                     return;
                 }

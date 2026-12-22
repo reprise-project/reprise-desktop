@@ -903,7 +903,7 @@ mod tests {
         helpers_ended(&mut h.state, &[killed(41)]);
         h.until("the restart", |_| !crate::spawn::recorded().is_empty());
         let login = crate::activation::LOGIN_TURNS;
-        let launch = crate::mapfocus::take_recorded_launch(&[PID], None, login);
+        let launch = crate::mapfocus::take_recorded_launch(&[PID], None, None, login);
         assert_eq!(launch.map(|l| l.turns), Some(login));
     }
 
