@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::dialogs::{Fx, Kind};
+use crate::mapping::Zoom;
 use repriseapp::picture::Effect;
 use reprisefs::stillfile::{PngLevel, Still};
 use reprisekit::controls::accel::{self, Accel};
@@ -11,9 +12,11 @@ const PLUS: u32 = 0x2b;
 const EQUAL: u32 = 0x3d;
 const MINUS: u32 = 0x2d;
 const ZERO: u32 = 0x30;
+const ONE: u32 = 0x31;
 const KP_ADD: u32 = 0xffab;
 const KP_SUBTRACT: u32 = 0xffad;
 const KP_0: u32 = 0xffb0;
+const KP_1: u32 = 0xffb1;
 
 fn mi(label: &str, shortcut: Option<&str>) -> MenuItem {
     MenuItem::item(label).shortcut(shortcut.map(str::to_string))
@@ -81,9 +84,10 @@ pub(crate) mod row {
     pub const ZOOM_IN: usize = 0;
     pub const ZOOM_OUT: usize = 1;
     pub const ACTUAL_SIZE: usize = 2;
-    pub const GRID: usize = 4;
-    pub const TEXT_TOOLBAR: usize = 5;
-    pub const STATUS_BAR: usize = 6;
+    pub const FIT: usize = 3;
+    pub const GRID: usize = 5;
+    pub const TEXT_TOOLBAR: usize = 6;
+    pub const STATUS_BAR: usize = 7;
 
     pub const FLIP: usize = 0;
     pub const STRETCH: usize = 1;
@@ -150,6 +154,7 @@ pub(crate) fn menus() -> Vec<(String, Vec<MenuItem>)> {
                 mi(&tr!("menu-zoom-in"), Some("Ctrl++")),
                 mi(&tr!("menu-zoom-out"), Some("Ctrl+-")),
                 mi(&tr!("menu-actual-size"), Some("Ctrl+0")),
+                mi(&tr!("menu-fit"), Some("Ctrl+1")),
                 MenuItem::Separator,
                 accel::item(&tr!("menu-grid"), KEYS, (title::VIEW, row::GRID)),
                 mi(&tr!("menu-text-toolbar"), None),
@@ -239,9 +244,10 @@ impl Paint {
             }
             (title::EDIT, row::COPY_TO) => self.copy_to_dialog(),
             (title::EDIT, row::PASTE_FROM) => self.paste_from_dialog(),
-            (title::VIEW, row::ZOOM_IN) => self.zoom_by(1, ctx),
-            (title::VIEW, row::ZOOM_OUT) => self.zoom_by(-1, ctx),
-            (title::VIEW, row::ACTUAL_SIZE) => self.zoom_to(1, None, ctx),
+            (title::VIEW, row::ZOOM_IN) => self.zoom_in(ctx),
+            (title::VIEW, row::ZOOM_OUT) => self.zoom_out(ctx),
+            (title::VIEW, row::ACTUAL_SIZE) => self.zoom_to(view::ACTUAL, None, ctx),
+            (title::VIEW, row::FIT) => self.zoom_to_fit(ctx),
             (title::VIEW, row::GRID) => self.grid = !self.grid,
             (title::VIEW, row::TEXT_TOOLBAR) => {
                 self.fonts_closed = self.fonts.is_some();
@@ -313,9 +319,13 @@ impl Paint {
             (
                 title::VIEW,
                 row::ZOOM_IN,
-                self.zoom < *view::ZOOMS.last().unwrap_or(&1),
+                Some(&self.zoom) < view::ZOOMS.last(),
             ),
-            (title::VIEW, row::ZOOM_OUT, self.zoom > 1),
+            (
+                title::VIEW,
+                row::ZOOM_OUT,
+                Some(&self.zoom) > view::ZOOMS.first(),
+            ),
             (title::VIEW, row::TEXT_TOOLBAR, self.tool == Tool::Text),
         ];
         for (t, r, on) in live {
@@ -357,6 +367,7 @@ impl Paint {
                 PLUS | EQUAL | KP_ADD => (title::VIEW, row::ZOOM_IN),
                 MINUS | KP_SUBTRACT => (title::VIEW, row::ZOOM_OUT),
                 ZERO | KP_0 => (title::VIEW, row::ACTUAL_SIZE),
+                ONE | KP_1 => (title::VIEW, row::FIT),
                 _ => return None,
             }
         } else {
@@ -380,14 +391,32 @@ impl Paint {
         }
     }
 
-    pub(crate) fn zoom_by(&mut self, step: i32, ctx: &Ctx) {
-        let i = view::zoom_step(self.zoom) as i32;
-        let next = (i + step).clamp(0, view::ZOOMS.len() as i32 - 1) as usize;
-        self.zoom_to(view::ZOOMS[next], None, ctx);
+    pub(crate) fn zoom_in(&mut self, ctx: &Ctx) {
+        if let Some(z) = view::ZOOMS.into_iter().find(|z| *z > self.zoom) {
+            self.zoom_to(z, None, ctx);
+        }
+    }
+
+    pub(crate) fn zoom_out(&mut self, ctx: &Ctx) {
+        if let Some(z) = view::ZOOMS.into_iter().rfind(|z| *z < self.zoom) {
+            self.zoom_to(z, None, ctx);
+        }
+    }
+
+    /// The largest zoom up to 100% at which the whole picture shows without scrollbars.
+    fn zoom_to_fit(&mut self, ctx: &Ctx) {
+        for q in 1..=view::MOST_OVER {
+            self.zoom = Zoom::over(q);
+            let l = self.lay(ctx);
+            if l.vbar.is_none() && l.hbar.is_none() {
+                break;
+            }
+        }
+        self.hold_scroll(ctx);
     }
 
     /// Zooms to `z`, keeping picture point `at` (else the view's middle) where it shows.
-    pub(crate) fn zoom_to(&mut self, z: i32, at: Option<(i32, i32)>, ctx: &Ctx) {
+    pub(crate) fn zoom_to(&mut self, z: Zoom, at: Option<(i32, i32)>, ctx: &Ctx) {
         let l = self.lay(ctx);
         let mid = (l.view.x + l.view.width / 2, l.view.y + l.view.height / 2);
         let at = at.unwrap_or_else(|| self.to_picture(&l, mid.0, mid.1));

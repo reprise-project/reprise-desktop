@@ -1,8 +1,8 @@
 //! Where the picture sits on the window: picture px, device px and logical px.
 //!
-//! A picture px is the zoom in device px, so 100% is one device px at every scale. The picture's
-//! top-left sits on a whole device px, so every picture px edge does, and the pointer's device px
-//! picks the picture px.
+//! From 100% up a picture px is the zoom in device px, so 100% is one device px at every scale; the
+//! picture's top-left sits on a whole device px, so every picture px edge does, and the pointer's
+//! device px picks the picture px. Below 100% a device px is a whole number of picture px a side.
 
 use reprisekit::raster::Rect;
 
@@ -12,30 +12,65 @@ pub fn chrome_scale(d: f64) -> i32 {
     (d.round() as i32).max(1)
 }
 
+/// How large the picture shows: `p` device px for each `q` picture px, one of the two being 1.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Zoom {
+    pub p: i32,
+    pub q: i32,
+}
+
+impl Zoom {
+    /// `n` device px for each picture px.
+    pub const fn times(n: i32) -> Zoom {
+        Zoom { p: n, q: 1 }
+    }
+
+    /// `n` picture px for each device px.
+    pub const fn over(n: i32) -> Zoom {
+        Zoom { p: 1, q: n }
+    }
+
+    /// To the nearest whole percent.
+    pub fn percent(self) -> i32 {
+        (100 * self.p + self.q / 2) / self.q
+    }
+}
+
+impl Ord for Zoom {
+    fn cmp(&self, other: &Zoom) -> std::cmp::Ordering {
+        (self.p * other.q).cmp(&(other.p * self.q))
+    }
+}
+
+impl PartialOrd for Zoom {
+    fn partial_cmp(&self, other: &Zoom) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Map {
     /// Device px per logical px.
     pub d: f64,
-    /// Device px per picture px.
-    pub p: i32,
+    pub zoom: Zoom,
     /// The picture's top-left, device px.
     pub origin: (i32, i32),
 }
 
 impl Map {
     /// The picture at `zoom` with its top-left at logical `origin`.
-    pub fn new(d: f64, zoom: i32, origin: (i32, i32)) -> Map {
+    pub fn new(d: f64, zoom: Zoom, origin: (i32, i32)) -> Map {
         let at = |v: i32| (f64::from(v) * d).round() as i32;
         Map {
             d,
-            p: zoom.max(1),
+            zoom,
             origin: (at(origin.0), at(origin.1)),
         }
     }
 
     /// Logical px per picture px.
     pub fn unit(&self) -> f64 {
-        f64::from(self.p) / self.d
+        f64::from(self.zoom.p) / (f64::from(self.zoom.q) * self.d)
     }
 
     /// The device px under logical point `at`.
@@ -43,11 +78,13 @@ impl Map {
         ((x * self.d).floor() as i32, (y * self.d).floor() as i32)
     }
 
-    /// The picture px holding device px `(x, y)`, off the picture too.
+    /// The picture px holding device px `(x, y)`, or the first one in it below 100%; off the
+    /// picture too.
     pub fn picture_of(&self, (x, y): (i32, i32)) -> (i32, i32) {
+        let Zoom { p, q } = self.zoom;
         (
-            (x - self.origin.0).div_euclid(self.p),
-            (y - self.origin.1).div_euclid(self.p),
+            (x - self.origin.0).div_euclid(p) * q,
+            (y - self.origin.1).div_euclid(p) * q,
         )
     }
 
@@ -56,14 +93,17 @@ impl Map {
         self.picture_of(self.device(at))
     }
 
-    /// Picture rect `r` in device px.
+    /// The device px picture rect `r` touches.
     pub fn device_rect(&self, r: Rect) -> Rect {
-        let p = self.p;
+        let Zoom { p, q } = self.zoom;
+        let from = |v: i32| v.div_euclid(q) * p;
+        let to = |v: i32| (v + q - 1).div_euclid(q) * p;
+        let (x, y) = (from(r.x), from(r.y));
         Rect::new(
-            self.origin.0 + r.x * p,
-            self.origin.1 + r.y * p,
-            r.width * p,
-            r.height * p,
+            self.origin.0 + x,
+            self.origin.1 + y,
+            to(r.right()) - x,
+            to(r.bottom()) - y,
         )
     }
 
@@ -86,7 +126,7 @@ mod tests {
     #[test]
     fn a_picture_px_is_the_zoom_in_device_px_at_every_scale() {
         for zoom in ZOOMS {
-            let at = |d| Map::new(d, zoom, (0, 0)).p;
+            let at = |d| Map::new(d, Zoom::times(zoom), (0, 0)).zoom.p;
             assert_eq!(SCALES.map(at), [zoom; 5], "zoom {zoom}");
         }
     }
@@ -98,10 +138,10 @@ mod tests {
         for d in SCALES {
             for zoom in ZOOMS {
                 for origin in [(0, 0), (7, 7), (-5, -5)] {
-                    let m = Map::new(d, zoom, origin);
+                    let m = Map::new(d, Zoom::times(zoom), origin);
                     for px in -2..12 {
                         let r = m.device_rect(Rect::new(px, px, 1, 1));
-                        assert_eq!(r.width, m.p, "d {d} zoom {zoom}");
+                        assert_eq!(r.width, m.zoom.p, "d {d} zoom {zoom}");
                         for dev in [r.x, r.x + r.width / 2, r.right() - 1] {
                             // The middle of the device px, in logical px.
                             let fine = (f64::from(dev) + 0.5) / d;
@@ -127,7 +167,7 @@ mod tests {
     #[test]
     fn at_scale_1_the_mapping_is_the_zoom_in_logical_px() {
         for zoom in ZOOMS {
-            let m = Map::new(1.0, zoom, (10, 20));
+            let m = Map::new(1.0, Zoom::times(zoom), (10, 20));
             for x in 0..40_i32 {
                 let want = ((x - 10).div_euclid(zoom), (x - 20).div_euclid(zoom));
                 assert_eq!(m.picture_at((f64::from(x), f64::from(x))), want);
@@ -143,7 +183,7 @@ mod tests {
 
     #[test]
     fn at_scale_2_a_picture_px_at_100_percent_is_half_a_logical_px() {
-        let m = Map::new(2.0, 1, (10, 20));
+        let m = Map::new(2.0, Zoom::times(1), (10, 20));
         assert_eq!(m.picture_at((10.25, 20.25)), (0, 0));
         assert_eq!(m.picture_at((10.75, 20.75)), (1, 1));
         assert_eq!(
