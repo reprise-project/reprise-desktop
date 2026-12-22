@@ -124,6 +124,8 @@ position = { $at } of { $count }
 # Width and height in pixels, plain digits.
 dimensions = { $width } x { $height }
 zoom = { $percent }%
+# The status bar's first panel: the file's name and the Title typed in its Properties.
+titled = { $name } - { $title }
 # In the status bar while a picture is written.
 saving = Saving the picture...
 # In the status bar after a rotate that turned the view and left the file as it is.

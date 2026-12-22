@@ -991,18 +991,15 @@ fn tip_reads_folder(it: &Item) -> bool {
 
 /// The Title of the file at `path` as one line, or Err when its mount does not answer in time.
 fn read_title(path: &Path) -> std::io::Result<Option<String>> {
-    /// The most of a title shown, in characters.
-    const MAX: usize = 200;
     let at = path.to_path_buf();
     let title = repriseapp::thumbs::named_read(path, move || {
         reprisefs::meta::get(&at, reprisefs::meta::TITLE)
     });
     let title = match title {
         Err(e) if e.kind() == std::io::ErrorKind::TimedOut => return Err(e),
-        title => title.ok().flatten().unwrap_or_default(),
+        title => title.ok().flatten(),
     };
-    let title = reprisefs::names::shown_line(&title, MAX);
-    Ok(Some(title.trim().to_string()).filter(|t| !t.is_empty()))
+    Ok(title.and_then(|t| reprisefs::meta::title_line(&t)))
 }
 
 #[cfg(test)]

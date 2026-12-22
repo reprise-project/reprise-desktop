@@ -29,6 +29,8 @@ pub struct Picture {
     pub fingerprint: u64,
     /// The file as it was when it was opened to be read.
     pub stamp: Option<Stamp>,
+    /// The Title typed in the file's Properties ([`reprisefs::meta::TITLE`]).
+    pub title: Option<String>,
     /// The file holds more than one frame, also when only the first is shown.
     pub animated_file: bool,
 }
@@ -176,6 +178,10 @@ fn open(path: &std::path::Path) -> Result<Picture, String> {
     let bytes = read_capped_from(file, budget.file).map_err(|e| read_error(path, e))?;
     let mut p = picture(&bytes, budget)?;
     p.stamp = stamp;
+    p.title = reprisefs::meta::get(path, reprisefs::meta::TITLE)
+        .ok()
+        .flatten()
+        .and_then(|t| reprisefs::meta::title_line(&t));
     if reprisefs::ops::is_read_only(path) {
         if p.rewrite == Rewrite::Exif {
             p.rewrite = Rewrite::ScreenOnly(Why::ReadOnly);
@@ -202,6 +208,7 @@ pub(crate) fn picture(bytes: &[u8], budget: Budget) -> Result<Picture, String> {
             exif: crate::save::ExifFate::of(bytes),
             fingerprint: fingerprint(bytes),
             stamp: None,
+            title: None,
         });
     }
     let d = Decoders::viewer_set()
@@ -217,6 +224,7 @@ pub(crate) fn picture(bytes: &[u8], budget: Budget) -> Result<Picture, String> {
         exif: crate::save::ExifFate::of(bytes),
         fingerprint: fingerprint(bytes),
         stamp: None,
+        title: None,
         animated_file: animated(bytes),
         frames: vec![(Arc::new(d.canvas), 0)],
         bytes: len,

@@ -262,16 +262,29 @@ impl Viewer {
         }
     }
 
-    /// The status bar's texts: name (or a write running, or a note), "n of m", and for a picture
-    /// that shows its dimensions, file size and zoom.
-    pub(crate) fn status_texts(&self, ctx: &Ctx) -> [String; 5] {
-        let name = match (&self.saving, &self.note) {
+    /// What the status bar's first panel says ahead of a Title: the file's name, or what there is
+    /// to say instead.
+    fn status_name(&self) -> String {
+        match (&self.saving, &self.note) {
             (Some(_), _) => tr!("saving"),
             (None, Some(note)) => note.clone(),
             (None, None) => (self.folder.current())
                 .and_then(Path::file_name)
                 .map(|n| n.to_string_lossy().into_owned())
                 .unwrap_or_default(),
+        }
+    }
+
+    /// The status bar's texts: name and Title (or a write running, or a note), "n of m",
+    /// and for a picture that shows its dimensions, file size and zoom.
+    pub(crate) fn status_texts(&self, ctx: &Ctx) -> [String; 5] {
+        let name = self.status_name();
+        let title = (self.picture.as_ref())
+            .and_then(|p| p.title.as_ref())
+            .filter(|_| self.saving.is_none() && self.note.is_none());
+        let name = match title {
+            Some(title) => tr!("titled", name = name, title = title.clone()),
+            None => name,
         };
         let at = match self.folder.pictures.is_empty() {
             true => String::new(),
@@ -292,7 +305,8 @@ impl Viewer {
     }
 
     /// The status bar and its rect. While the name would be cut, the panels after it narrow to
-    /// their text, empty ones go, and then the last ones go until the name fits or stands alone.
+    /// their text, empty ones go, and then the last ones go until the name fits or stands alone. A
+    /// Title takes no room from them.
     pub(crate) fn status(&self, ctx: &Ctx) -> Option<(StatusBar, Rect)> {
         if !self.status_bar || self.full {
             return None;
@@ -300,7 +314,7 @@ impl Viewer {
         let [name, rest @ ..] = self.status_texts(ctx);
         let (px, u) = (ctx.theme.fonts.size_px, ctx.theme.text);
         let fit = |text: &str| statusbar::fit_width(&ctx.text, text, px, statusbar::TEXT_PAD, u);
-        let need = u.len(fit(&name));
+        let need = u.len(fit(&self.status_name()));
         let panel = |text: String, width: i32| Panel {
             text,
             width,
