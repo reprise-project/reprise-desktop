@@ -22,7 +22,7 @@ fn the_background_list_picks_and_writes_a_builtin() {
     let mut a = SettingsApp::open(path.clone(), "us".into());
     let at = backgroundpage::selected(&a.sheet.pages[Page::Background.index()]);
     assert_eq!(
-        at.map(|i| backgroundpage::row(i, &a.list_rows)),
+        at.and_then(|i| a.list_rows.row(i)),
         Some(backgroundpage::Row::Builtin(
             backgroundpage::builtin("reprise:tarn/blue").unwrap()
         ))
@@ -35,7 +35,7 @@ fn the_background_list_picks_and_writes_a_builtin() {
         a.wallpapers.is_empty() && a.slide_folders().is_empty(),
         "a built-in is neither a picture file nor a slideshow folder"
     );
-    pick_row(&mut a, dusk + 1);
+    pick_row(&mut a, dusk + 2);
     assert_eq!(a.want.wallpaper, "reprise:ridges/dusk");
     assert!(a.apply());
     let text = std::fs::read_to_string(&path).unwrap();
@@ -72,7 +72,7 @@ fn a_picture_picked_for_one_desktop_is_written_to_its_entry() {
             .iter()
             .position(|x| *x == b)
             .unwrap()
-            + 1
+            + 2
     };
     use_for(&mut a, 2);
     assert_eq!(
@@ -292,7 +292,7 @@ fn a_picture_picked_for_one_monitor_is_written_to_its_outputs_entry() {
             .iter()
             .position(|x| *x == b)
             .unwrap()
-            + 1
+            + 2
     };
     use_for(&mut a, rows.len() - 1);
     pick_row(&mut a, row_of("reprise:fold/sand") + 1);
@@ -364,7 +364,7 @@ fn the_shared_picture_picked_for_one_monitor_stays_when_the_shared_one_changes()
         use_for(&mut a, rows - 1);
         a.fill_wallpapers();
         let row = (0..)
-            .find(|&i| match backgroundpage::row(i, &a.list_rows) {
+            .find(|&i| match a.list_rows.row(i).unwrap() {
                 backgroundpage::Row::Builtin(b) => b.uri() == shared,
                 backgroundpage::Row::Picture(_) => true,
                 _ => false,
@@ -434,7 +434,7 @@ fn a_desktop_without_its_own_picture_shows_the_slideshow() {
         name(&trips.join("coast.jpg")),
         "desktop 2 shows the slideshow"
     );
-    let rows = backgroundpage::builtins().len() + 2;
+    let rows = backgroundpage::builtins().len() + 4;
     assert_eq!(backgroundpage::selected(&a.sheet.pages[bg]), Some(0));
     pick_row(&mut a, rows - 1);
     assert_eq!(a.want.wallpaper_desktops, ["", &*name(&wall).unwrap()]);
@@ -727,7 +727,9 @@ fn a_users_picture_in_view_shows_its_thumbnail() {
     a.ask_picture_thumbs(&ctx);
     assert!(a.picture_thumbs.is_none(), "Background is closed");
     a.open_page(Page::Background, None);
-    let row = a.list_rows.pictures_at();
+    let row = (0..)
+        .find(|&i| a.list_rows.row(i) == Some(backgroundpage::Row::Picture(0)))
+        .unwrap();
     let list = |a: &mut SettingsApp| match a.sheet.pages[Page::Background.index()]
         .item_mut(backgroundpage::WALLPAPER)
         .map(|i| &mut i.control)

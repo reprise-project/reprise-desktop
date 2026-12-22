@@ -688,18 +688,22 @@ fn home_check() -> String {
     }
 }
 
-/// What the list holds above its pictures, for [`row`].
+/// What each row of the list stands for, top to bottom.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct Listed {
-    /// The rows above the built-ins ([`lead`]).
-    pub lead: &'static [Row],
-    pub built: Vec<Builtin>,
-}
+pub struct Listed(Vec<Row>);
 
 impl Listed {
-    /// The first picture's row.
-    pub fn pictures_at(&self) -> usize {
-        self.lead.len() + self.built.len()
+    pub fn row(&self, i: usize) -> Option<Row> {
+        self.0.get(i).copied()
+    }
+
+    pub fn builtins(&self) -> Vec<Builtin> {
+        (self.0.iter())
+            .filter_map(|r| match r {
+                Row::Builtin(b) => Some(*b),
+                _ => None,
+            })
+            .collect()
     }
 }
 
@@ -713,7 +717,7 @@ fn lead(target: &Target) -> &'static [Row] {
     }
 }
 
-/// Fill the list with [`rows`]. Returns what it lists, for [`row`].
+/// Fill the list with [`rows`]. Returns what it lists.
 pub fn fill(
     form: &mut Form,
     target: &Target,
@@ -734,12 +738,13 @@ pub fn fill(
 /// The [`lead`] rows' icon and a picture row's, each shared by the rows that wear it.
 pub type RowIcons = (Option<Rc<Canvas>>, Option<Rc<Canvas>>);
 
-/// The list's rows: the [`lead`] of `target`, the [`listed_builtins`] by [`builtin_label`],
-/// then each of `paths` by its [`row_labels`] with its path as its tip, with `picked` (the
-/// config's value: a path, `~/` opening at home, a `reprise:` built-in, [`PLAIN_WALLPAPER`], or
-/// empty for the first row) selected and scrolled into view; each row's icon; and what it
-/// lists, for [`row`]. `icons` are the "(None)" row's and a picture row's; `thumbs` the
-/// built-ins' drawn so far.
+/// The list's rows: the [`lead`] of `target`, then under a heading the supplied pictures (the
+/// [`listed_builtins`] by [`builtin_label`] and those of `paths` in the system's folders), then
+/// under another the person's own, each of `paths` by its [`row_labels`] with its path as its
+/// tip. `picked` (the config's value: a path, `~/` opening at home, a `reprise:` built-in,
+/// [`PLAIN_WALLPAPER`], or empty for the first row) is selected and scrolled into view. Also
+/// returns each row's icon and what it lists. `icons` are the "(None)" row's and a picture
+/// row's; `thumbs` the built-ins' drawn so far.
 pub fn rows(
     target: &Target,
     paths: &[PathBuf],
@@ -747,42 +752,55 @@ pub fn rows(
     icons: Option<&RowIcons>,
     thumbs: &[(Builtin, Rc<Canvas>)],
 ) -> (ListBox, Vec<Option<Rc<Canvas>>>, Listed) {
-    let lead = lead(target);
-    let built = listed_builtins(picked);
-    let (names, folders): (Vec<String>, Vec<String>) = row_labels(paths).into_iter().unzip();
-    let rows: Vec<String> = (lead.iter())
-        .map(|r| match r {
-            Row::Shared => tr!("backgroundpage-shared"),
-            _ => none_row_text(),
-        })
-        .chain(built.iter().map(|b| builtin_label(*b)))
-        .chain(names)
-        .collect();
-    let at = match (picked, builtin(picked)) {
-        (PLAIN_WALLPAPER, _) => lead.iter().position(|r| *r == Row::None),
-        (_, Some(b)) => (built.iter().position(|x| *x == b)).map(|i| i + lead.len()),
+    let (supplied, own): (Vec<usize>, Vec<usize>) =
+        (0..paths.len()).partition(|&i| crate::wallpapers::is_supplied(&paths[i]));
+    let mut listed = lead(target).to_vec();
+    listed.push(Row::Supplied);
+    listed.extend(listed_builtins(picked).into_iter().map(Row::Builtin));
+    listed.extend(supplied.into_iter().map(Row::Picture));
+    if !own.is_empty() {
+        listed.push(Row::Own);
+        listed.extend(own.into_iter().map(Row::Picture));
+    }
+    let want = match (picked, builtin(picked)) {
+        (PLAIN_WALLPAPER, _) => Some(Row::None),
+        (_, Some(b)) => Some(Row::Builtin(b)),
         (_, None) => expand(picked)
             .and_then(|p| paths.iter().position(|q| *q == p))
-            .map(|i| i + lead.len() + built.len()),
+            .map(Row::Picture),
     };
+    let at = want.and_then(|w| listed.iter().position(|r| *r == w));
+    let names = row_labels(paths);
     let (none, picture) = icons.cloned().unwrap_or_default();
-    let mut list = ListBox::new(rows, None);
-    list.detail = std::iter::repeat_n(String::new(), lead.len())
-        .chain(std::iter::repeat_n(
-            builtin_detail().to_string(),
-            built.len(),
-        ))
-        .chain(folders)
-        .collect();
-    list.tips = std::iter::repeat_n(String::new(), lead.len() + built.len())
-        .chain(paths.iter().map(|p| p.display().to_string()))
-        .collect();
+    let mut list = ListBox::new(Vec::with_capacity(listed.len()), None);
+    let mut row_icons = Vec::with_capacity(listed.len());
+    for r in &listed {
+        let (name, detail, tip, icon) = match *r {
+            Row::Shared => (tr!("backgroundpage-shared"), None, None, none.clone()),
+            Row::None => (none_row_text(), None, None, none.clone()),
+            Row::Supplied => (tr!("backgroundpage-supplied"), None, None, None),
+            Row::Own => (tr!("backgroundpage-own"), None, None, None),
+            Row::Builtin(b) => (
+                builtin_label(b),
+                Some(builtin_detail()),
+                None,
+                thumb_of(thumbs, b),
+            ),
+            Row::Picture(i) => (
+                names[i].0.clone(),
+                Some(names[i].1.clone()),
+                Some(paths[i].display().to_string()),
+                picture.clone(),
+            ),
+        };
+        list.items.push(name);
+        list.detail.push(detail.unwrap_or_default());
+        list.tips.push(tip.unwrap_or_default());
+        list.headings.push(matches!(r, Row::Supplied | Row::Own));
+        row_icons.push(icon);
+    }
     list.select(at.unwrap_or(0), LIST_ROWS);
-    let icons = std::iter::repeat_n(none, lead.len())
-        .chain(built.iter().map(|b| thumb_of(thumbs, *b)))
-        .chain(std::iter::repeat_n(picture, paths.len()))
-        .collect();
-    (list, icons, Listed { lead, built })
+    (list, row_icons, Listed(listed))
 }
 
 fn thumb_of(thumbs: &[(Builtin, Rc<Canvas>)], b: Builtin) -> Option<Rc<Canvas>> {
@@ -793,8 +811,10 @@ fn thumb_of(thumbs: &[(Builtin, Rc<Canvas>)], b: Builtin) -> Option<Rc<Canvas>> 
 /// leaving its selection and scroll as they are.
 pub fn set_thumbs(form: &mut Form, listed: &Listed, thumbs: &[(Builtin, Rc<Canvas>)]) {
     if let Some(Control::ListBox { icons, .. }) = form.item_mut(WALLPAPER).map(|i| &mut i.control) {
-        for (slot, b) in icons.iter_mut().skip(listed.lead.len()).zip(&listed.built) {
-            *slot = thumb_of(thumbs, *b);
+        for (slot, r) in icons.iter_mut().zip(&listed.0) {
+            if let Row::Builtin(b) = r {
+                *slot = thumb_of(thumbs, *b);
+            }
         }
     }
 }
@@ -808,10 +828,22 @@ pub fn set_pictures(
     pictures: &HashMap<PathBuf, Rc<Canvas>>,
 ) {
     if let Some(Control::ListBox { icons, .. }) = form.item_mut(WALLPAPER).map(|i| &mut i.control) {
-        for (slot, p) in icons.iter_mut().skip(listed.pictures_at()).zip(paths) {
-            if let Some(t) = pictures.get(p) {
-                *slot = Some(t.clone());
-            }
+        put_pictures(icons, listed, paths, pictures);
+    }
+}
+
+/// [`set_pictures`] on `icons`, the rows' own.
+pub fn put_pictures(
+    icons: &mut [Option<Rc<Canvas>>],
+    listed: &Listed,
+    paths: &[PathBuf],
+    pictures: &HashMap<PathBuf, Rc<Canvas>>,
+) {
+    for (slot, r) in icons.iter_mut().zip(&listed.0) {
+        if let Row::Picture(i) = r
+            && let Some(t) = paths.get(*i).and_then(|p| pictures.get(p))
+        {
+            *slot = Some(t.clone());
         }
     }
 }
@@ -831,9 +863,11 @@ pub fn pictures_in_view<'a>(
         return Vec::new();
     };
     let shown = list.rows_shown(listbox::layout(list, rect, cm).visible);
-    (list.top..list.top + shown)
-        .filter_map(|r| r.checked_sub(listed.pictures_at()))
-        .filter_map(|i| paths.get(i))
+    (listed.0.iter().skip(list.top).take(shown))
+        .filter_map(|r| match r {
+            Row::Picture(i) => paths.get(*i),
+            _ => None,
+        })
         .collect()
 }
 
@@ -861,18 +895,13 @@ pub enum Row {
     Shared,
     /// No picture: the desktop colour alone.
     None,
+    /// The heading over the pictures that come with Reprise and the system.
+    Supplied,
     Builtin(Builtin),
+    /// The heading over the person's own pictures.
+    Own,
+    /// A picture by its place in the paths listed.
     Picture(usize),
-}
-
-/// What row `i` of `listed` stands for.
-pub fn row(i: usize, listed: &Listed) -> Row {
-    let above = listed.lead.len();
-    match (listed.lead.get(i), i.checked_sub(above)) {
-        (Some(r), _) => *r,
-        (None, Some(k)) if k < listed.built.len() => Row::Builtin(listed.built[k]),
-        _ => Row::Picture(i - listed.pictures_at()),
-    }
 }
 
 pub fn selected(form: &Form) -> Option<usize> {
@@ -1502,7 +1531,7 @@ mod tests {
         ] {
             let listed = fill(&mut f, &target, &[], picked, None, &[]);
             let at = selected(&f).unwrap();
-            assert_eq!(row(at, &listed), want, "{target:?} {picked:?}");
+            assert_eq!(listed.row(at), Some(want), "{target:?} {picked:?}");
         }
     }
 
@@ -1645,19 +1674,58 @@ mod tests {
         ];
         let built = fill(&mut f, &Target::All, &paths, "/p/tile.PNG", None, &[]);
         let n = builtins().len();
-        assert_eq!(built.built, builtins());
+        assert_eq!(built.builtins(), builtins());
         match &f.item(WALLPAPER).unwrap().control {
             Control::ListBox { list, icons } => {
                 assert_eq!(list.items[0], "(None)");
-                assert_eq!(list.items[n + 1..], ["Blue Hills", "tile"]);
-                assert_eq!(list.selected, Some(n + 2));
-                assert_eq!(icons.len(), n + 3);
+                assert_eq!(list.items[1], "Supplied pictures");
+                assert_eq!(list.items[n + 2..], ["Your pictures", "Blue Hills", "tile"]);
+                assert_eq!(list.selected, Some(n + 4));
+                assert_eq!(icons.len(), n + 5);
             }
             _ => panic!("the wallpaper list is a list box"),
         }
-        assert_eq!(selected(&f).map(|i| row(i, &built)), Some(Row::Picture(1)));
+        assert_eq!(
+            selected(&f).and_then(|i| built.row(i)),
+            Some(Row::Picture(1))
+        );
         fill(&mut f, &Target::All, &paths, "", None, &[]);
         assert_eq!(selected(&f), Some(0), "no wallpaper is (None)");
+    }
+
+    #[test]
+    fn supplied_pictures_come_before_the_persons_own_each_under_a_heading() {
+        let paths = [
+            "/home/u/Pictures/Beach.jpg",
+            "/usr/share/backgrounds/Dunes.jpg",
+            "/home/u/Pictures/2019/Oak.jpg",
+            "/usr/share/wallpapers/Zen/contents/images/zen.png",
+        ]
+        .map(PathBuf::from);
+        let n = builtins().len();
+        let (mut list, _, listed) = rows(&Target::All, &paths, "", None, &[]);
+        assert_eq!(
+            list.items[n + 2..],
+            ["Dunes", "zen", "Your pictures", "Beach", "Oak"]
+        );
+        assert_eq!(listed.row(n + 2), Some(Row::Picture(1)));
+        assert_eq!(listed.row(n + 5), Some(Row::Picture(0)));
+        let headings: Vec<usize> = (0..list.items.len())
+            .filter(|&i| list.is_heading(i))
+            .collect();
+        assert_eq!(headings, [1, n + 4]);
+        list.select(n + 3, LIST_ROWS);
+        list.step(1, LIST_ROWS);
+        assert_eq!(list.selected, Some(n + 5), "Down steps over a heading");
+        list.step(-1, LIST_ROWS);
+        assert_eq!(list.selected, Some(n + 3));
+
+        let (list, _, _) = rows(&Target::All, &paths[1..2], "", None, &[]);
+        assert_eq!(
+            list.items.last().unwrap(),
+            "Dunes",
+            "no heading over nothing"
+        );
     }
 
     #[test]
@@ -1666,7 +1734,8 @@ mod tests {
         let icons = (None, Some(picture.clone()));
         let paths: Vec<PathBuf> = (0..50).map(|i| format!("/p/{i}.png").into()).collect();
         let (_, row_icons, built) = rows(&Target::All, &paths, "", Some(&icons), &[]);
-        let pictures = &row_icons[built.pictures_at()..];
+        let own = (0..).find(|&i| built.row(i) == Some(Row::Own)).unwrap();
+        let pictures = &row_icons[own + 1..];
         assert_eq!(pictures.len(), paths.len());
         for icon in pictures {
             assert!(
@@ -1693,7 +1762,7 @@ mod tests {
         match &f.item(WALLPAPER).unwrap().control {
             Control::ListBox { list, .. } => {
                 assert_eq!(
-                    list.items[n + 1..],
+                    list.items[n + 3..],
                     [
                         "conv.jxl",
                         "conv.png",
@@ -1702,10 +1771,10 @@ mod tests {
                         "dunes"
                     ]
                 );
-                assert_eq!(list.detail[n + 1..], ["", "", "a", "b", ""]);
-                assert_eq!(list.tips.len(), n + 6);
-                assert!(list.tips[..n + 1].iter().all(String::is_empty));
-                assert_eq!(list.tips[n + 1..], paths.map(|p| p.display().to_string()));
+                assert_eq!(list.detail[n + 3..], ["", "", "a", "b", ""]);
+                assert_eq!(list.tips.len(), n + 8);
+                assert!(list.tips[..n + 3].iter().all(String::is_empty));
+                assert_eq!(list.tips[n + 3..], paths.map(|p| p.display().to_string()));
             }
             _ => panic!("the wallpaper list is a list box"),
         }
@@ -1734,8 +1803,8 @@ mod tests {
         assert_eq!(list.detail[at], "Reprise", "a built-in says whose it is");
         assert!(icons[at].is_some(), "a built-in row shows its thumbnail");
         assert_eq!(
-            row(at, &built),
-            Row::Builtin(builtin("reprise:tarn/dusk").unwrap())
+            built.row(at),
+            Some(Row::Builtin(builtin("reprise:tarn/dusk").unwrap()))
         );
         assert!(list.items.contains(&"Flow (glass color)".to_string()));
         assert!(list.items.contains(&"Terraces (frost)".to_string()));
@@ -1750,7 +1819,7 @@ mod tests {
             &[],
         );
         assert_eq!(
-            selected(&f).map(|i| row(i, &built)),
+            selected(&f).and_then(|i| built.row(i)),
             Some(Row::Builtin(builtin("reprise:caustic/glass").unwrap()))
         );
     }
@@ -1765,24 +1834,24 @@ mod tests {
             let thumbs = [(b, Rc::new(Canvas::new(16, 16)))];
             let built = fill(&mut f, &Target::All, &paths, uri, None, &thumbs);
             assert_eq!(
-                built.built.len(),
+                built.builtins().len(),
                 n + 1,
                 "{uri} is listed once, after the built-ins"
             );
             let Control::ListBox { list, icons } = &f.item(WALLPAPER).unwrap().control else {
                 panic!("the wallpaper list is a list box");
             };
-            assert_eq!(list.selected, Some(n + 1), "{uri} is picked, not (None)");
-            assert_eq!(list.items[n + 1], builtin_label(b));
-            assert_eq!(list.items[n + 2], "a");
-            assert!(icons[n + 1].is_some(), "{uri} shows its thumbnail");
-            assert_eq!(row(n + 1, &built), Row::Builtin(b));
-            assert_eq!(row(n + 2, &built), Row::Picture(0));
+            assert_eq!(list.selected, Some(n + 2), "{uri} is picked, not (None)");
+            assert_eq!(list.items[n + 2], builtin_label(b));
+            assert_eq!(list.items[n + 4], "a");
+            assert!(icons[n + 2].is_some(), "{uri} shows its thumbnail");
+            assert_eq!(built.row(n + 2), Some(Row::Builtin(b)));
+            assert_eq!(built.row(n + 4), Some(Row::Picture(0)));
             set_thumbs(&mut f, &built, &[]);
             let Control::ListBox { icons, .. } = &f.item(WALLPAPER).unwrap().control else {
                 panic!("the wallpaper list is a list box");
             };
-            assert!(icons[n + 1].is_none(), "thumbnails are matched by built-in");
+            assert!(icons[n + 2].is_none(), "thumbnails are matched by built-in");
         }
         assert_eq!(
             fill(
@@ -1793,7 +1862,7 @@ mod tests {
                 None,
                 &[]
             )
-            .built,
+            .builtins(),
             builtins()
         );
     }

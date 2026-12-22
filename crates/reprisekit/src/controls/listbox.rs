@@ -4,6 +4,7 @@
 //! ([`ListBox::tall`]) sets a 32 px icon beside its label over its detail, and a row may carry a
 //! peak meter at its right end. A row may span several rows ([`ListBox::spans`]): it draws a
 //! picture as tall as the row in place of its icon, the label centred down the row beside it.
+//! A row may be the heading of the rows under it ([`ListBox::headings`]).
 //! Scrolling stays by whole rows; a box's `visible` counts rows of the list's one-row height.
 
 use crate::access::{self, Tree, accesskit};
@@ -39,6 +40,8 @@ const METER_GAP: i32 = 6;
 /// A spanning row's picture: its inset from the row's top and foot, and the gap to its label.
 const PICTURE_INSET: i32 = 2;
 const PICTURE_GAP: i32 = 6;
+/// Between a heading's label and its rule, and the rule and the list's edge.
+pub(crate) const RULE_GAP: i32 = 6;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct ListBox {
@@ -79,6 +82,10 @@ pub struct ListBox {
     /// Parallel to `items`: how many rows high each row is. Empty for a list of one-row rows; a
     /// missing or 0 entry is 1. A row spanning more draws its icon as a [`picture_px`] picture.
     pub spans: Vec<usize>,
+    /// Parallel to `items`: rows that head the rows under them, up to the next heading, drawn as
+    /// a grey label and a rule. The pointer, the keys and type-ahead never pick one. A missing
+    /// entry is a plain row.
+    pub headings: Vec<bool>,
     /// A greyed list draws its rows in `gray_text` on the face with no selected or hot row and its
     /// scrollbar with grey arrows and no thumb, and takes no focus, pointer, keys or tips.
     pub enabled: bool,
@@ -108,6 +115,7 @@ impl ListBox {
             detail_right: false,
             names_mark: None,
             spans: Vec::new(),
+            headings: Vec::new(),
             enabled: true,
         }
     }
@@ -122,15 +130,44 @@ impl ListBox {
         }
     }
 
+    pub fn is_heading(&self, i: usize) -> bool {
+        self.headings.get(i).copied().unwrap_or(false)
+    }
+
     /// Select `i`, scrolling it into a box of `visible` rows. Returns
-    /// whether the selection changed.
+    /// whether the selection changed. A heading is not selected.
     pub fn select(&mut self, i: usize, visible: usize) -> bool {
-        if i >= self.items.len() {
+        if i >= self.items.len() || self.is_heading(i) {
             return false;
         }
         let changed = self.selected != Some(i);
         self.selected = Some(i);
         self.show(i, visible);
+        changed
+    }
+
+    /// The row that a move `down` or up to row `i` lands on: past a heading, or back from the
+    /// list's end when only headings are left that way.
+    fn past_headings(&self, i: usize, down: bool) -> Option<usize> {
+        let below = (i..self.items.len()).find(|&k| !self.is_heading(k));
+        let above = (0..=i).rev().find(|&k| !self.is_heading(k));
+        match down {
+            true => below.or(above),
+            false => above.or(below),
+        }
+    }
+
+    /// Select the row a move `down` or up to `i` lands on, with the heading over it in view when
+    /// it comes in at the box's top.
+    fn go(&mut self, i: usize, down: bool, visible: usize) -> bool {
+        let Some(to) = self.past_headings(i, down) else {
+            return false;
+        };
+        let changed = self.select(to, visible);
+        if visible > 1 && self.top == to && to > 0 && self.is_heading(to - 1) {
+            self.top = to - 1;
+            self.hot = None;
+        }
         changed
     }
 
@@ -140,11 +177,16 @@ impl ListBox {
         let Some(to) = step_index(self.selected, delta, self.items.len()) else {
             return false;
         };
-        self.select(to, visible)
+        self.go(to, delta >= 0, visible)
     }
 
     pub fn jump(&mut self, ch: char, visible: usize) -> bool {
-        match self.typed.find(&self.items, self.selected, ch) {
+        let headings = &self.headings;
+        let names = (self.items.iter().enumerate()).map(|(i, name)| match headings.get(i) {
+            Some(true) => "",
+            _ => name.as_str(),
+        });
+        match self.typed.find(names, self.selected, ch) {
             Some(k) => self.select(k, visible),
             None => false,
         }
@@ -184,7 +226,7 @@ impl ListBox {
                 to -= 1;
             }
         }
-        self.select(to, visible)
+        self.go(to, down, visible)
     }
 
     fn show(&mut self, i: usize, visible: usize) {
@@ -439,7 +481,7 @@ pub fn hit(lb: &ListBox, lay: &Layout, x: i32, y: i32) -> Option<Hit> {
     if check_box(lb, lay, row).is_some_and(|b| b.contains(x, y)) {
         return Some(Hit::Check(row));
     }
-    (row < lb.items.len()).then_some(Hit::Row(row))
+    (row < lb.items.len() && !lb.is_heading(row)).then_some(Hit::Row(row))
 }
 
 impl Hit {
@@ -537,6 +579,7 @@ pub fn cut_rows<I: Borrow<Canvas>>(
     let room = label_and_column(text, lb, lay, icons, s, px).0;
     (lb.top..lb.items.len())
         .take_while(|&i| row_rect(lb, lay, i).y < lay.inner.bottom())
+        .filter(|&i| !lb.is_heading(i))
         .filter(|&i| {
             text.cuts(
                 &lb.items[i],
@@ -558,6 +601,41 @@ fn row_room<I: Borrow<Canvas>>(
     s: i32,
 ) -> i32 {
     room - (row_text_x(lb, lay, icons, i) - text_x(lb, lay, icons)) * s
+}
+
+/// Heading row `i` in `row` (device px), clipped to `inner`: its label at the rows' icons, cut
+/// to end in "...", then a rule to the list's edge.
+#[expect(clippy::too_many_arguments)]
+fn draw_heading_row(
+    c: &mut Canvas,
+    text: &TextRenderer,
+    p: &Paint,
+    lb: &ListBox,
+    i: usize,
+    row: Rect,
+    inner: Rect,
+    px: u32,
+) {
+    let Paint { cs, s, .. } = *p;
+    let x = row.x + ICON_X * s;
+    let label = text.ellipsize(&lb.items[i], row.right() - 2 * s - x, false, px);
+    let tw = text.pinned(label.lang).measure(&label.text, false, px);
+    let tr = Rect::new(x, row.y, row.right() - x, row.height);
+    text.pinned(label.lang).draw_clipped(
+        c,
+        tr,
+        row.intersect(&inner),
+        &label.text,
+        false,
+        cs.gray_text,
+        Align::Left,
+        px,
+    );
+    let (x0, x1) = (x + tw + RULE_GAP * s, row.right() - RULE_GAP * s);
+    if x0 < x1 {
+        let y = row.y + (row.height / s / 2 - 1) * s;
+        c.with_clip(inner, |c| c.etched_hline_t(x0, x1, y, cs, s));
+    }
 }
 
 /// Draw the box; `icons` is parallel to the items ([`icon_px`] at the scale, or None for
@@ -592,7 +670,8 @@ pub fn draw_focused<I: Borrow<Canvas>>(
     px: u32,
 ) {
     let Paint { cs, s, .. } = *p;
-    let ringed = (ring && lb.enabled).then(|| lb.selected.unwrap_or(0));
+    let first = || lb.past_headings(0, true).unwrap_or(0);
+    let ringed = (ring && lb.enabled).then(|| lb.selected.unwrap_or_else(first));
     let frame = lay.frame.scaled(s);
     let fill = match lb.enabled {
         true => cs.window,
@@ -623,6 +702,12 @@ pub fn draw_focused<I: Borrow<Canvas>>(
             break;
         }
         let rh = lb.span(i) as i32 * lay.row_h * s;
+        if lb.is_heading(i) {
+            let row = Rect::new(inner.x, y, inner.width, rh);
+            draw_heading_row(c, text, p, lb, i, row, inner, px);
+            y += rh;
+            continue;
+        }
         // A spanning row's one-row parts: its check box, label and detail.
         let ly = y + centred_dy(lb, lay, i) * s;
         let row = Rect::new(inner.x, y, inner.width, rh).intersect(&inner);
@@ -752,7 +837,7 @@ pub fn draw_focused<I: Borrow<Canvas>>(
 /// The list box's `access` part: a list with one option per item, the
 /// selected one marked. The list's bounds are the rows shown whole, so a row
 /// scrolled out lies outside them ([`access::row_bounds`]), where a reader can
-/// ask to scroll it in. Returns
+/// ask to scroll it in. A heading is a group named by it around its rows. Returns
 /// the node that has the focus when the list does: the selected row, else
 /// the list.
 pub fn access(
@@ -766,7 +851,19 @@ pub fn access(
     access::focusable(&mut n, lb.enabled);
     let id = tree.push(parent, key, n);
     let mut focus = id;
+    // The rows of each heading so far, the heading's node first.
+    let mut groups: Vec<Vec<NodeId>> = Vec::new();
+    let mut top = Vec::new();
     for (i, item) in lb.items.iter().enumerate() {
+        if lb.is_heading(i) {
+            let mut g = access::node(Role::Group, row_rect(lb, lay, i));
+            g.set_label(item.as_str());
+            g.set_bounds(access::row_bounds(shown(lb, lay), row_rect(lb, lay, i)));
+            let gid = tree.push(id, i, g);
+            groups.push(vec![gid]);
+            top.push(gid);
+            continue;
+        }
         let mut o = Node::new(Role::ListBoxOption);
         o.set_label(item.as_str());
         let described = |v: &Vec<String>| v.get(i).filter(|d| !d.is_empty()).cloned();
@@ -781,7 +878,15 @@ pub fn access(
         if let Some(&checked) = lb.checks.get(i) {
             o.set_toggled(checked.into());
         }
+        if !lb.headings.is_empty() {
+            // Its place in the list, which ScrollIntoView scrolls to, counts the headings.
+            o.set_row_index(i);
+        }
         let oid = tree.push(id, i, o);
+        match groups.last_mut() {
+            Some(g) => g.push(oid),
+            None => top.push(oid),
+        }
         if let (Some(Some(m)), Some(r)) = (lb.meters.get(i), meter_rect(lb, lay, i)) {
             peakmeter::access(m, &peakmeter::layout(r), tree, oid);
         }
@@ -789,7 +894,30 @@ pub fn access(
             focus = oid;
         }
     }
+    if !groups.is_empty() {
+        for g in groups {
+            span_group(tree, g[0], g[1..].to_vec());
+        }
+        if let Some(n) = tree.get_mut(id) {
+            n.set_children(top);
+        }
+    }
     focus
+}
+
+/// Puts the rows `under` group `g`, which then spans them.
+pub(crate) fn span_group(tree: &mut Tree, g: NodeId, under: Vec<NodeId>) {
+    let span = (under.iter())
+        .filter_map(|&id| tree.get(id)?.bounds())
+        .fold(tree.get(g).and_then(|n| n.bounds()), |u, b| {
+            Some(u.map_or(b, |u| u.union(b)))
+        });
+    if let Some(n) = tree.get_mut(g) {
+        if let Some(b) = span {
+            n.set_bounds(b);
+        }
+        n.set_children(under);
+    }
 }
 
 /// A filter field over a list box, as the launcher and the clipboard
@@ -1910,5 +2038,101 @@ mod tests {
             }
         }
         crate::pins::check("controls/listbox_spans", &got);
+    }
+
+    /// "(None)", then two headed groups of `n` rows each.
+    fn grouped(n: usize) -> ListBox {
+        let group = |head: &str| {
+            std::iter::once(head.to_string()).chain((0..n).map(move |i| format!("Row {i}")))
+        };
+        let items: Vec<String> = std::iter::once("(None)".to_string())
+            .chain(group("Reds"))
+            .chain(group("Blues"))
+            .collect();
+        ListBox {
+            headings: (0..items.len()).map(|i| i == 1 || i == n + 2).collect(),
+            ..ListBox::new(items, Some(0))
+        }
+    }
+
+    #[test]
+    fn no_key_letter_or_click_picks_a_heading() {
+        let mut lb = grouped(3);
+        assert!(!lb.select(1, 4));
+        let mut down = Vec::new();
+        while lb.step(1, 4) {
+            down.push(lb.selected.unwrap());
+        }
+        assert_eq!(down, [2, 3, 4, 6, 7, 8]);
+        lb.step(-2, 4);
+        assert_eq!(lb.selected, Some(6));
+        lb.step(-1, 4);
+        assert_eq!(lb.selected, Some(4));
+        assert!(!lb.jump('b', 4), "Blues is a heading");
+        lb.typed = TypeAhead::default();
+        lb.jump('r', 4);
+        assert_eq!(lb.selected, Some(6), "from the row after it, past Blues");
+
+        let cm = ControlMetrics::CLASSIC;
+        lb.top = 0;
+        let lay = layout(&lb, Rect::new(0, 0, 120, 4 + 9 * ROW_H), &cm);
+        let at = |i: usize| hit(&lb, &lay, 30, row_rect(&lb, &lay, i).y + 3);
+        assert_eq!(at(1), None);
+        assert_eq!(at(2), Some(Hit::Row(2)));
+    }
+
+    #[test]
+    fn a_list_that_opens_with_a_heading_shows_it_when_the_keys_reach_its_first_row() {
+        let mut lb = grouped(6);
+        lb.items.remove(0);
+        lb.headings.remove(0);
+        lb.selected = None;
+        lb.step(1, 4);
+        assert_eq!(lb.selected, Some(1), "nothing picked: the first row");
+        lb.step(i64::MAX / 2, 4);
+        assert_eq!((lb.selected, lb.top), (Some(13), 10));
+        lb.step(i64::MIN / 2, 4);
+        assert_eq!(
+            (lb.selected, lb.top),
+            (Some(1), 0),
+            "Home shows the heading"
+        );
+    }
+
+    #[test]
+    fn a_reader_hears_each_heading_as_a_group_around_its_rows() {
+        let lb = grouped(2);
+        let lay = layout(&lb, Rect::new(0, 0, 120, 60), &ControlMetrics::CLASSIC);
+        let mut tree = Tree::new(Node::new(Role::Window));
+        let focus = access(&lb, &lay, &mut tree, access::ROOT, "list");
+        let list = Tree::id_of(access::ROOT, "list");
+        let row = |i: usize| Tree::id_of(list, i);
+        assert_eq!(focus, row(0));
+        let children = |id| tree.get(id).unwrap().children().to_vec();
+        assert_eq!(children(list), [row(0), row(1), row(4)]);
+        assert_eq!(children(row(1)), [row(2), row(3)]);
+        assert_eq!(children(row(4)), [row(5), row(6)]);
+        let blues = tree.get(row(4)).unwrap();
+        assert_eq!((blues.role(), blues.label()), (Role::Group, Some("Blues")));
+        assert_eq!(tree.get(row(5)).unwrap().row_index(), Some(5));
+    }
+
+    #[test]
+    fn a_heading_draws_a_grey_label_and_a_rule_in_each_look() {
+        use crate::interface::Interface;
+        let mut got = Vec::new();
+        for interface in [Interface::Classic, Interface::Blue, Interface::Glass] {
+            for s in [1, 2] {
+                let theme = crate::interfaces::theme_for(interface);
+                let text = TextRenderer::load(&theme.fonts);
+                let lb = grouped(2);
+                let frame = Rect::new(0, 0, 140, 4 + 7 * 20);
+                let lay = layout(&lb, frame, &theme.controls());
+                let mut c = Canvas::with_scale(frame.width as u32, frame.height as u32, s);
+                draw(&mut c, &text, &theme.paint(), &lb, &lay, NO_ICONS, None, 11);
+                got.push((format!("{interface:?} {s}"), crate::pins::fnv(&c)));
+            }
+        }
+        crate::pins::check("controls/listbox_headings", &got);
     }
 }

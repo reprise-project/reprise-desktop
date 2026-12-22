@@ -373,13 +373,16 @@ fn page_dialogs(mut c: Canvas, theme: &Theme, text: &TextRenderer, mono: &TextRe
             "list",
             Rect::new(545, 130, 200, 80),
             Control::ListBox {
-                list: listbox::ListBox::new(
-                    ["(None)", "Crystal", "Dunes", "Harbour", "Meadow", "Tide"]
-                        .iter()
-                        .map(|s| s.to_string())
-                        .collect(),
-                    Some(1),
-                ),
+                list: listbox::ListBox {
+                    headings: vec![false, true, false, false, true],
+                    ..listbox::ListBox::new(
+                        ["(None)", "Supplied", "Crystal", "Dunes", "Yours", "Tide"]
+                            .iter()
+                            .map(|s| s.to_string())
+                            .collect(),
+                        Some(2),
+                    )
+                },
                 icons: Vec::new(),
             },
         ),

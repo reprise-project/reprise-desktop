@@ -21,6 +21,11 @@ const MOST: usize = 1000;
 /// The system's wallpaper folders, which [`scan`] lists whole.
 const SYSTEM: [&str; 2] = ["/usr/share/backgrounds", "/usr/share/wallpapers"];
 
+/// Whether `path` lies in one of the system's wallpaper folders, not the person's own.
+pub fn is_supplied(path: &Path) -> bool {
+    SYSTEM.iter().any(|d| path.starts_with(d))
+}
+
 pub fn refusal(path: &Path) -> Option<String> {
     (!is_picture(path)).then(|| {
         let name = path.file_name().unwrap_or(path.as_os_str());
@@ -423,7 +428,7 @@ mod tests {
             None,
             &[],
         );
-        let row = backgroundpage::selected(&f).map(|i| backgroundpage::row(i, &built));
+        let row = backgroundpage::selected(&f).and_then(|i| built.row(i));
         assert_eq!(row, Some(backgroundpage::Row::Picture(1)));
     }
 }

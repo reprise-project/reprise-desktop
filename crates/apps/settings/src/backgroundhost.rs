@@ -205,7 +205,7 @@ impl SettingsApp {
     pub(crate) fn draw_thumbs(&mut self, ctx: &Ctx) {
         let (px, scale) = (crate::menuhost::list_icon_px(ctx), ctx.icons.scale());
         let glass = appearancepage::glass(&self.want);
-        let built = self.list_rows.built.clone();
+        let built = self.list_rows.builtins();
         self.thumbs_for = Some((glass.mode, built.clone()));
         self.thumbing = Some(self.spawn(move || {
             built
@@ -221,7 +221,7 @@ impl SettingsApp {
     pub(crate) fn thumbs_follow_mode(&mut self, ctx: &Ctx) {
         let mode = appearancepage::glass(&self.want).mode;
         if self.thumbs_for.as_ref().is_some_and(|(m, drawn)| {
-            *m != mode || !self.list_rows.built.iter().all(|b| drawn.contains(b))
+            *m != mode || !self.list_rows.builtins().iter().all(|b| drawn.contains(b))
         }) {
             self.draw_thumbs(ctx);
         }
@@ -370,7 +370,7 @@ impl SettingsApp {
             }
             return;
         }
-        let picked = match row.map(|i| backgroundpage::row(i, &self.list_rows)) {
+        let picked = match row.and_then(|i| self.list_rows.row(i)) {
             Some(backgroundpage::Row::Builtin(b)) => {
                 self.set_wallpaper(b.uri());
                 return;
