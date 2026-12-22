@@ -705,7 +705,7 @@ impl History {
     }
 
     pub fn key(&mut self, key: Key) -> Event {
-        self.cues.key(false);
+        let unringed = self.cues.key(false);
         self.pointer_last = false;
         self.keep_focus();
         match (key, self.focus()) {
@@ -743,10 +743,22 @@ impl History {
             Key::Home => i64::MIN / 2,
             Key::End => i64::MAX / 2,
             Key::Enter | Key::Left | Key::Right | Key::Delete | Key::Menu => {
+                // With nothing picked the ring is on the first row, so the key is that row's.
+                let ringed = self.list.selected.is_none() && !self.list.rows.is_empty();
+                if ringed {
+                    let unseen = unringed || self.list.top > 0;
+                    self.list.select(0, self.page);
+                    if unseen && key == Key::Delete {
+                        return Event::Redraw;
+                    }
+                }
                 let Some(i) = self.list.selected else {
                     return Event::None;
                 };
-                return self.act(i, key);
+                return match self.act(i, key) {
+                    Event::None if ringed => Event::Redraw,
+                    event => event,
+                };
             }
             Key::Escape | Key::Tab { .. } | Key::Space => return Event::None,
         };
@@ -1879,6 +1891,35 @@ mod tests {
         h.key(Key::Tab { back: false });
         assert_eq!(h.key(Key::Down), Event::Redraw);
         assert_eq!(h.list.selected, Some(0), "Down picks the ringed row");
+    }
+
+    #[test]
+    fn the_ringed_first_heading_answers_its_keys_before_an_arrow_picks_it() {
+        let opened = |by_key| {
+            let mut h = History::new();
+            h.set_entries(sample().entries);
+            h.cues = Cues::opened(by_key);
+            let app = h.group_at(0).unwrap().to_string();
+            (h, app)
+        };
+        for by_key in [true, false] {
+            let (mut h, app) = opened(by_key);
+            assert_eq!(h.key(Key::Menu), Event::GroupMenu(app));
+            assert_eq!(h.list.selected, Some(0));
+        }
+        let (mut h, app) = opened(true);
+        assert_eq!(h.key(Key::Delete), Event::ClearGroup(app));
+        let (mut h, app) = opened(false);
+        assert_eq!(h.key(Key::Delete), Event::Redraw, "no ring said which row");
+        assert_eq!(h.key(Key::Delete), Event::ClearGroup(app));
+        let (mut h, app) = opened(true);
+        h.page = 2;
+        assert!(h.scroll(1));
+        assert_eq!(h.key(Key::Delete), Event::Redraw, "the ring is out of view");
+        assert_eq!((h.list.selected, h.list.top), (Some(0), 0));
+        assert_eq!(h.key(Key::Delete), Event::ClearGroup(app));
+        let mut empty = History::new();
+        assert_eq!(empty.key(Key::Menu), Event::None);
     }
 
     /// The focus boxes on the check box and on Clear All in every look at scale 1 and 2.

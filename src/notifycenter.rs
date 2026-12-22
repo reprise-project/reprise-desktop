@@ -491,6 +491,7 @@ fn apply(state: &mut State, event: Event) {
             }
         }
         Event::GroupMenu(key) => {
+            redraw(state);
             if let Some(at) = menu_point(state) {
                 open_program_menu(state, key, at);
                 light_keyed_menu(state);
@@ -769,7 +770,6 @@ mod tests {
         toggle(&mut h.state, &out, Rect::new(1000, 740, 16, 28));
         let header = h.state.notify.center.as_ref().map(|v| v.model.group_at(0));
         assert_eq!(header, Some(Some("org.example.Mail")));
-        h.state.notify.center.as_mut().unwrap().model.select(0);
         key(&mut h.state, crate::keys::KEY_Menu, 0);
         let menu = h
             .state
