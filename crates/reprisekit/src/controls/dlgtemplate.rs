@@ -274,7 +274,8 @@ pub fn layout_at(
     let wrap_in = |room: i32| {
         let rows = wrap(text, f.text, room * s, device_px);
         let rows = rows.into_iter().map(|l| l.text.into_owned()).collect();
-        msgbox::rows_within(rows, most, text, room * s, device_px)
+        let last = wrap(text, msgbox::last_line(f.text), room * s, device_px).len();
+        msgbox::rows_within(rows, last, most, text, room * s, device_px)
     };
     let screen = match f.max_w {
         0 => i32::MAX,
@@ -665,6 +666,13 @@ mod tests {
         assert_eq!(last.1, "The end.");
         assert!(above.last().unwrap().1.ends_with("..."), "{above:?}");
         assert_eq!(laid("Short.", (4000, 4000)), laid("Short.", (0, 0)));
+
+        let why = "You do not have permission to add files to this folder, which its owner keeps.";
+        let told = laid(&format!("{}\n{why}", "a long name/".repeat(80)), SCREEN);
+        let rows: Vec<&str> = told.lines.iter().map(|(_, l)| l.as_str()).collect();
+        let at = rows.iter().rposition(|l| l.ends_with("...")).unwrap();
+        assert!(rows.len() - at > 2, "the reason wraps: {rows:?}");
+        assert_eq!(rows[at + 1..].join(" "), why);
     }
 
     /// Laid out for a scale 2 output, every template's lines and button labels fit their rects

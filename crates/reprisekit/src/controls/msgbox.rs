@@ -115,30 +115,36 @@ fn lines(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits) -> Vec<String> 
     let most = most_rows(f, u);
     // Counting line breaks first spares measuring every name of a long list.
     let fit = |t: &str| t.split('\n').count() <= most && wrapped(t).len() <= most;
-    let rows = match cut(&f.text, &f.lists, fit) {
-        Some(fewer) => wrapped(&fewer),
-        None => wrapped(&f.text),
-    };
-    rows_within(rows, most, text, room, px)
+    let fewer = cut(&f.text, &f.lists, fit);
+    let body = fewer.as_deref().unwrap_or(&f.text);
+    let last = wrapped(last_line(body)).len();
+    rows_within(wrapped(body), last, most, text, room, px)
 }
 
-/// `rows` without the ones before the last that are past `most`, the row above the cut ending in
-/// an ellipsis within `room`. The last row stays: it counts what a list leaves out, or asks the
-/// question.
+/// The line that ends `body`, whose rows [`rows_within`] keeps.
+pub(super) fn last_line(body: &str) -> &str {
+    body.rsplit('\n').next().unwrap_or_default()
+}
+
+/// `rows` without the ones before the `last` that are past `most`, the row above the cut ending in
+/// an ellipsis within `room`. The last line's rows stay: it counts what a list leaves out, asks
+/// the question or gives the reason. One too tall for that keeps its last row.
 pub(super) fn rows_within(
     mut rows: Vec<String>,
+    last: usize,
     most: usize,
     text: &TextRenderer,
     room: i32,
     px: u32,
 ) -> Vec<String> {
     if rows.len() > most {
-        let last = rows.pop().filter(|_| most > 1);
-        rows.truncate(most - usize::from(last.is_some()));
+        let last = if last < most { last } else { most.min(2) - 1 };
+        let kept = rows.split_off(rows.len() - last);
+        rows.truncate(most - last);
         if let Some(end) = rows.last_mut() {
             *end = text.ellipsize(&format!("{end}..."), room, false, px).into();
         }
-        rows.extend(last);
+        rows.extend(kept);
     }
     rows
 }
