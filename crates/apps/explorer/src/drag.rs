@@ -643,11 +643,20 @@ impl Explorer {
         let sl = self.view_layout(lay.view, ctx);
         match shellview::hit(&self.sv, &sl, x, y) {
             shellview::Hit::Entry(i) => self.entry_menu_at(i, (x, y), ctx, false),
-            _ => {
+            shellview::Hit::Background => {
+                // The menu is the folder's: none of its rows may find a selection to act on. The
+                // keyboard stays on its entry.
+                if !self.sv.selection.is_empty() {
+                    self.sv.selection.set.clear();
+                    self.sv.selection.anchor = None;
+                    self.refresh_chrome(ctx);
+                }
                 let menu = crate::menus::background_menu(&self.menu_state());
                 self.popup = Some(Popup::new((x, y), menu, ctx, false));
                 Reply::redraw()
             }
+            // A scroll bar keeps the selection, and the folder's menu would act on it.
+            _ => Reply::redraw(),
         }
     }
 

@@ -287,6 +287,93 @@ fn a_right_press_moves_the_keyboard_to_the_pane_it_lands_in() {
     assert_eq!(ex.focus, Focus::Tree);
 }
 
+/// The empty part's menu is the folder's: a right press there drops the selection, so its
+/// Properties is the folder's sheet. The Menu key over a selection opens the items' menu.
+#[test]
+fn the_menu_of_the_empty_part_acts_on_the_folder_not_on_the_selection() {
+    use crate::commands::Command;
+    use repriseapp::{Mods, PointerInput};
+    let dir = tempfile::tempdir().expect("a temp dir");
+    for name in ["a.txt", "b.txt"] {
+        std::fs::write(dir.path().join(name), "x").expect("write");
+    }
+    let mut ctx = test_ctx();
+    let here = dir.path().canonicalize().expect("the folder");
+    let mut ex = test_explorer(Place::Folder(here.clone()), &mut ctx);
+    ex.sv.set_mode(reprisekit::controls::shellview::Mode::List);
+    ex.sv.selection.set_only(Some(1));
+    let body = ex.view_layout(ex.layout(&ctx).view, &ctx).body;
+    let (x, y) = (body.right() - 2, body.bottom() - 2);
+    let (button, mods) = (crate::BTN_RIGHT, Mods::default());
+    let time = 0;
+    let press = PointerInput::Press {
+        x,
+        y,
+        button,
+        time,
+        mods,
+    };
+    ex.pointer(press, &mut ctx);
+    ex.pointer(PointerInput::Release { x, y, button, mods }, &mut ctx);
+    assert!(ex.sv.selection.is_empty());
+    assert_eq!(ex.sv.selection.focus, Some(1), "the keyboard stays on b");
+    assert!(ex.popup.take().is_some(), "the folder's menu is up");
+
+    ex.run(Command::Properties, &mut ctx);
+    wake_until(&mut ex, &mut ctx, |ex| ex.props.is_some());
+    let sheet = |ex: &Explorer| {
+        let p = ex.props.as_ref().expect("a sheet");
+        (p.info.path.clone(), p.sheet.tabs.open)
+    };
+    assert_eq!(sheet(&ex), (here.clone(), 0));
+    ex.props = None;
+    ex.sv.selection.set_only(Some(1));
+    ex.run(Command::Customize, &mut ctx);
+    wake_until(&mut ex, &mut ctx, |ex| ex.props.is_some());
+    assert_eq!(sheet(&ex), (here, 2), "the folder's sheet, on Customize");
+    ex.props = None;
+
+    ex.sv.selection.clear();
+    ex.sv.selection.select_all(2);
+    ex.focus = Focus::View;
+    ex.context_menu_key(&mut ctx);
+    let popup = ex.popup.take().expect("a menu");
+    let m = popup.menu();
+    assert!(
+        (0..m.items().len()).any(|i| m.command(&[i]) == Command::Copy),
+        "Select All, then the Menu key: the items' menu"
+    );
+}
+
+#[test]
+fn a_right_press_on_the_scroll_bar_keeps_the_selection_and_opens_no_menu() {
+    use repriseapp::{Mods, PointerInput};
+    let dir = tempfile::tempdir().expect("a temp dir");
+    for i in 0..200 {
+        std::fs::write(dir.path().join(format!("f{i:03}.txt")), "1").expect("write");
+    }
+    let mut ctx = test_ctx();
+    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    ex.sv.set_mode(reprisekit::controls::shellview::Mode::Icons);
+    ex.sv.selection.set_only(Some(1));
+    let sl = ex.view_layout(ex.layout(&ctx).view, &ctx);
+    let bar = sl.vscroll.expect("200 files overflow the view");
+    let (x, y) = (bar.x + bar.width / 2, bar.y + bar.height / 2);
+    let (button, mods) = (crate::BTN_RIGHT, Mods::default());
+    let time = 0;
+    let press = PointerInput::Press {
+        x,
+        y,
+        button,
+        time,
+        mods,
+    };
+    ex.pointer(press, &mut ctx);
+    ex.pointer(PointerInput::Release { x, y, button, mods }, &mut ctx);
+    assert_eq!(ex.sv.selection.single(), Some(1));
+    assert!(ex.popup.is_none());
+}
+
 #[test]
 fn a_click_in_the_folders_pane_opens_the_folder() {
     use repriseapp::PointerInput;
