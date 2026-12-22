@@ -88,6 +88,11 @@ impl SurfacePass {
     fn shown(&self) -> impl Iterator<Item = &PassSurface> {
         self.surfaces.iter().filter(|p| p.drawn)
     }
+
+    /// Whether the frame draws the tree under `root`.
+    pub fn draws(&self, root: &WlSurface) -> bool {
+        self.shown().any(|p| p.surface == *root)
+    }
 }
 
 impl<R: Renderer, D> Scene<R, D> {
