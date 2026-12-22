@@ -76,7 +76,7 @@ pub struct LayerSurface {
 }
 
 impl LayerSurface {
-    fn wl(&self) -> &WlSurface {
+    pub(crate) fn wl(&self) -> &WlSurface {
         self.surface.wl_surface()
     }
 
@@ -442,6 +442,9 @@ fn commit_layer(state: &mut State, surface: &WlSurface) {
         }
     }
     if mapped && !was_mapped {
+        if let Some(pid) = state.surface_pid(&wl) {
+            crate::startfail::showed(pid);
+        }
         if matches!(now.layer, Layer::Top | Layer::Overlay) {
             let zone = now.placement.clamped(state.layout_box(Some(&output))).zone;
             crate::autohideview::popup_mapped(state, &output, &wl, zone);

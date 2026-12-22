@@ -42,6 +42,8 @@ pub struct Dialogs {
     /// The top dialog has the keyboard until a window takes the focus.
     pub active: bool,
     pub run_history: Vec<String>,
+    /// The last box about a program that did not start (`startfail`).
+    pub start_failed: Option<u64>,
     /// The pinned folders, for the desktop's folder menus.
     pub pins: Option<reprisefs::pins::Pins>,
     /// The file dialog children Browse... started, each over its dialog.

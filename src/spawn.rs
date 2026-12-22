@@ -1845,7 +1845,7 @@ fn session_scope(path: &str) -> Option<&str> {
 }
 
 /// The pids in the `cgroup.procs` of cgroup directory `dir` and of every cgroup below it.
-fn cgroup_tree_procs(dir: &std::path::Path) -> Vec<u32> {
+pub(crate) fn cgroup_tree_procs(dir: &std::path::Path) -> Vec<u32> {
     let procs = std::fs::read_to_string(dir.join("cgroup.procs")).unwrap_or_default();
     let mut pids: Vec<u32> = procs.lines().filter_map(|l| l.parse().ok()).collect();
     for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
@@ -2061,6 +2061,9 @@ pub struct Launch {
     pub by_key: bool,
     pub turns: u64,
     pub output: Option<String>,
+    /// The name of the program, for a start by the user that says so when it ends with an error
+    /// right away (`startfail`).
+    pub tells: Option<String>,
 }
 
 impl Launch {
@@ -2072,6 +2075,7 @@ impl Launch {
             by_key: false,
             turns,
             output: None,
+            tells: None,
         }
     }
 
@@ -2473,7 +2477,7 @@ fn start(
         c.env("JOURNAL_STREAM", stream);
     }
     let out = journal.as_ref().map(|(fd, _)| fd.as_fd());
-    started(what, launch, || {
+    started(what, name, launch, || {
         let spawn = || spawn_detached(&c, out);
         let pid = if nice_below_zero() {
             std::thread::scope(|s| {
@@ -2527,13 +2531,15 @@ fn start_forked(
         c.stdout(fd.try_clone()?);
         c.stderr(fd);
     }
-    started(what, launch, || c.spawn().map(|child| child.id()))
+    started(what, name, launch, || c.spawn().map(|child| child.id()))
 }
 
 /// Runs `spawn` without holding [`CHILDREN`] (it may wait on a dead mount), then lists its child
-/// and raises `SIGCHLD`, so the loop reaps a child that exited before it was listed.
+/// and raises `SIGCHLD`, so the loop reaps a child that exited before it was listed. Its output
+/// goes under `name` in the journal.
 fn started(
     what: &str,
+    name: Option<&str>,
     launch: Option<&Launch>,
     spawn: impl FnOnce() -> std::io::Result<u32>,
 ) -> std::io::Result<u32> {
@@ -2552,9 +2558,10 @@ fn started(
         return Ok(pid as u32);
     }
     let pid = spawn()?;
+    crate::startfail::watch(pid, launch, name);
+    grant(pid as i32);
     lock(&CHILDREN).push((pid as libc::pid_t, what.to_string()));
     raise_sigchld();
-    grant(pid as i32);
     log::info!("spawned {what:?}");
     Ok(pid)
 }
@@ -2739,6 +2746,7 @@ impl crate::compositor::State {
     pub fn children_ended(&mut self) {
         let ended = reap_children();
         crate::autostart::helpers_ended(self, &ended);
+        self.starts_ended(&ended);
         self.file_jobs_ended();
     }
 }
@@ -2749,6 +2757,8 @@ pub struct Ended {
     pub pid: u32,
     /// It exited with status 0, as a program that quit on its own does.
     pub clean: bool,
+    /// The status it exited with; None when a signal ended it or how it ended is not known.
+    pub code: Option<i32>,
 }
 
 /// Reap the children we spawned, when the SIGCHLD signalfd fires, and list the ones reaped. Only
@@ -2758,6 +2768,7 @@ pub fn reap_children() -> Vec<Ended> {
     let mut children = lock(&CHILDREN);
     children.retain(|(pid, what)| {
         let mut status = 0;
+        crate::startfail::before_reap(*pid);
         // SAFETY: `status` is a valid out-param; `pid` is a child we spawned.
         match unsafe { libc::waitpid(*pid, &mut status, libc::WNOHANG) } {
             0 => true,
@@ -2784,6 +2795,7 @@ pub fn reap_children() -> Vec<Ended> {
                 ended.push(Ended {
                     pid: *pid as u32,
                     clean: false,
+                    code: None,
                 });
                 false
             }
@@ -2794,9 +2806,11 @@ pub fn reap_children() -> Vec<Ended> {
 
 /// How child `pid` ended, from its `waitpid` `status`.
 fn ended_with(pid: libc::pid_t, status: libc::c_int) -> Ended {
+    let code = libc::WIFEXITED(status).then(|| libc::WEXITSTATUS(status));
     Ended {
         pid: pid as u32,
-        clean: libc::WIFEXITED(status) && libc::WEXITSTATUS(status) == 0,
+        clean: code == Some(0),
+        code,
     }
 }
 
@@ -2922,7 +2936,7 @@ mod tests {
     #[test]
     fn a_start_lists_a_child_that_already_exited_before_it_raises_sigchld() {
         let mut pid = 0;
-        let started = started("true", None, || {
+        let started = started("true", None, None, || {
             let child = std::process::Command::new("true").spawn()?;
             pid = child.id() as libc::pid_t;
             // SAFETY: siginfo_t is plain data, valid as all zeroes.
@@ -5111,6 +5125,7 @@ mod tests {
             by_key: false,
             turns: 0,
             output: None,
+            tells: None,
         };
         let c = command("true", &env(None), Some(&launch)).unwrap();
         assert_eq!(
@@ -5167,6 +5182,7 @@ mod tests {
                 by_key,
                 turns: 0,
                 output: None,
+                tells: None,
             };
             env_of(
                 &command("true", &env(None), Some(&launch)).unwrap(),
@@ -5646,7 +5662,7 @@ mod tests {
         let (entered, waiting) = channel();
         let (release, released) = channel::<()>();
         let start = std::thread::spawn(move || {
-            started("hung", None, || {
+            started("hung", None, None, || {
                 entered.send(()).expect("the test waits");
                 let _ = released.recv();
                 Err(std::io::Error::from_raw_os_error(libc::EIO))

@@ -380,6 +380,14 @@ dlg-pin-file-gone =
 dlg-pin-remove = &Remove
 # A shortcut or menu entry opens this file.
 dlg-file-gone = Cannot open "{ $file }": the file is not there. It was moved, renamed or deleted, or its drive is not connected.
+# The box for a program that ended with an error right after its start, without a window.
+# $library is the name of a shared library (libfuse.so.2), $line the last line of its output.
+start-failed-library = { $name } did not start: it needs { $library }, which is not installed.
+start-failed-said =
+    { $name } ended with an error right after it started:
+
+    { $line }
+start-failed = { $name } ended with an error right after it started.
 dlg-run-not-found = Reprise cannot find '{ $word }'. Make sure you typed the name correctly, and then try again.
 # The path is a program whose file name is not valid UTF-8.
 dlg-not-utf8 = Cannot use '{ $path }': its name is not valid UTF-8.
