@@ -1,7 +1,7 @@
 //! Wallpaper pictures: which files count and the order a slideshow folder
 //! takes them in. The compositor's slideshow and the Settings monitor both
 //! list a folder through [`in_folder`], so they agree on its first picture; the
-//! Photos saver takes its subfolders' pictures too ([`under`]).
+//! Photos saver takes its subfolders' pictures too, and more formats ([`photos_under`]).
 //! The wallpaper slideshow picks the next one with [`next`], or shuffled
 //! with [`Shuffle`], as the Photos saver does full screen and in Settings'
 //! preview.
@@ -13,6 +13,9 @@ use std::path::{Path, PathBuf};
 
 /// The extensions of the formats the compositor decodes a wallpaper from.
 pub const EXTS: [&str; 7] = ["bmp", "dib", "jpg", "jpeg", "png", "jxl", "avif"];
+
+/// The extensions of the formats the Photos saver shows beside [`EXTS`].
+pub const PHOTO_EXTS: [&str; 6] = ["heic", "heif", "tif", "tiff", "webp", "gif"];
 
 /// A format the compositor decodes a wallpaper from, told by content: BMP, JPEG and PNG in the
 /// image crate, JPEG XL and AVIF in reprise-decode.
@@ -47,20 +50,33 @@ impl Format {
 
 /// Whether `p` has one of [`EXTS`], in any case.
 pub fn is_picture(p: &Path) -> bool {
+    has_ext(p, &EXTS)
+}
+
+fn is_photo(p: &Path) -> bool {
+    is_picture(p) || has_ext(p, &PHOTO_EXTS)
+}
+
+/// Whether `p` is named as a HEIC, which only an optional library decodes.
+pub fn is_heic(p: &Path) -> bool {
+    has_ext(p, &["heic", "heif"])
+}
+
+fn has_ext(p: &Path, exts: &[&str]) -> bool {
     p.extension()
         .and_then(|e| e.to_str())
-        .is_some_and(|e| EXTS.iter().any(|x| x.eq_ignore_ascii_case(e)))
+        .is_some_and(|e| exts.iter().any(|x| x.eq_ignore_ascii_case(e)))
 }
 
 /// The pictures straight inside `folder`, hidden files left out, in
 /// [`natural_key`] order of their names; none when it cannot be read.
 pub fn in_folder(folder: &Path) -> Vec<PathBuf> {
-    read(folder, |_| {})
+    read(folder, is_picture, |_| {})
 }
 
-/// [`in_folder`], handing `folders` each folder inside too, in no order, hidden ones and links left
-/// out.
-fn read(folder: &Path, mut folders: impl FnMut(PathBuf)) -> Vec<PathBuf> {
+/// [`in_folder`] by `shows`, handing `folders` each folder inside too, in no order, hidden ones and
+/// links left out.
+fn read(folder: &Path, shows: fn(&Path) -> bool, mut folders: impl FnMut(PathBuf)) -> Vec<PathBuf> {
     let Ok(entries) = std::fs::read_dir(folder) else {
         return Vec::new();
     };
@@ -72,7 +88,7 @@ fn read(folder: &Path, mut folders: impl FnMut(PathBuf)) -> Vec<PathBuf> {
         let path = e.path();
         if e.file_type().is_ok_and(|t| t.is_dir()) {
             folders(path);
-        } else if is_picture(&path) && path.is_file() {
+        } else if shows(&path) && path.is_file() {
             out.push(path);
         }
     }
@@ -84,19 +100,20 @@ fn sort(paths: &mut [PathBuf]) {
     paths.sort_by_cached_key(|p| (natural_key(&name(p)), p.clone()));
 }
 
-/// The most pictures [`under`] lists and the most folders it reads.
+/// The most photos [`photos_under`] lists and the most folders it reads.
 const MOST_UNDER: usize = 10_000;
 
-/// The pictures in `folder` and in every folder under it: `folder`'s own first, then each
-/// level's, as [`in_folder`] orders them. Hidden folders and links to folders are left out. Ends
-/// early, with what it has, once `go_on` says no before a folder.
-pub fn under(folder: &Path, go_on: impl Fn() -> bool) -> Vec<PathBuf> {
+/// The photos the Photos saver shows ([`EXTS`] and [`PHOTO_EXTS`]) in `folder` and in every folder
+/// under it: `folder`'s own first, then each level's, as [`in_folder`] orders them. Hidden folders
+/// and links to folders are left out. Ends early, with what it has, once `go_on` says no before a
+/// folder.
+pub fn photos_under(folder: &Path, go_on: impl Fn() -> bool) -> Vec<PathBuf> {
     let mut out = Vec::new();
     let mut folders = vec![folder.to_path_buf()];
     let mut at = 0;
     while at < folders.len() && out.len() < MOST_UNDER && go_on() {
         let mut inside = Vec::new();
-        out.extend(read(&folders[at], |f| inside.push(f)));
+        out.extend(read(&folders[at], is_photo, |f| inside.push(f)));
         sort(&mut inside);
         inside.truncate(MOST_UNDER.saturating_sub(folders.len()));
         folders.extend(inside);
@@ -300,7 +317,7 @@ mod tests {
     fn the_folders_under_a_folder_give_their_pictures_after_its_own() {
         let t = tempfile::tempdir().unwrap();
         let dir = t.path();
-        for f in ["2024/sea 10.jpg", "2024/sea 2.jpg", "2024/may/a.png"] {
+        for f in ["2024/sea 10.jpg", "2024/sea 2.jpg", "2024/may/a.HEIC"] {
             std::fs::create_dir_all(dir.join(f).parent().unwrap()).unwrap();
             std::fs::write(dir.join(f), b"").unwrap();
         }
@@ -313,16 +330,16 @@ mod tests {
             "2024/sea 2.jpg",
             "2024/sea 10.jpg",
             "2025/b.png",
-            "2024/may/a.png",
+            "2024/may/a.HEIC",
         ];
-        assert_eq!(under(dir, || true), in_order.map(|f| dir.join(f)));
+        assert_eq!(photos_under(dir, || true), in_order.map(|f| dir.join(f)));
         std::fs::write(dir.join("z.png"), b"").unwrap();
-        assert_eq!(under(dir, || true)[0], dir.join("z.png"));
-        assert!(under(&dir.join("gone"), || true).is_empty());
+        assert_eq!(photos_under(dir, || true)[0], dir.join("z.png"));
+        assert!(photos_under(&dir.join("gone"), || true).is_empty());
         let read = std::cell::Cell::new(0);
         let twice = || read.replace(read.get() + 1) < 2;
         let first_two = ["z.png", "2024/sea 2.jpg", "2024/sea 10.jpg"];
-        assert_eq!(under(dir, twice), first_two.map(|f| dir.join(f)));
+        assert_eq!(photos_under(dir, twice), first_two.map(|f| dir.join(f)));
     }
 
     fn list() -> Vec<PathBuf> {

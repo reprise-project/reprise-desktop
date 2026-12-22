@@ -67,8 +67,9 @@ impl Decoders {
         d
     }
 
-    /// [`Decoders::default_set`] and HEIC, for a program that opens pictures to look at: its
-    /// decoder is a library that may be missing, and says so ([`Unread::NoDecoder`]).
+    /// [`Decoders::default_set`] and HEIC, for a program that opens pictures to look at and the
+    /// Photos saver's preview: its decoder is a library that may be missing, and says so
+    /// ([`Unread::NoDecoder`]).
     pub fn viewer_set() -> Decoders {
         let mut d = Decoders::default_set();
         d.register(Box::new(HelperDecoder::heic()));

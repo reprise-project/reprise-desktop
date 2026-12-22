@@ -123,13 +123,21 @@ impl SettingsApp {
         if p.wants_photo() {
             let (files, order, current) = (p.files.clone(), p.order.clone(), p.current.clone());
             let decode = |f: &std::path::Path| {
-                Decoders::default_set()
+                Decoders::viewer_set()
                     .decode_file(f, (304, 224))
                     .map(|d| d.canvas)
             };
             self.saver_photo = Some(self.spawn(move || {
                 let roll = reprisefs::pictures::roll;
-                saverpage::pick_photo(&files, &order, current.as_deref(), roll, decode)
+                let pick = |files: &[PathBuf]| {
+                    saverpage::pick_photo(files, &order, current.as_deref(), roll, decode)
+                };
+                pick(&files).or_else(|| {
+                    // Without their decoder a folder of mostly HEICs takes every try.
+                    let mut others = files;
+                    others.retain(|f| !reprisefs::pictures::is_heic(f));
+                    pick(&others)
+                })
             }));
         }
         saverpage::show(&mut self.sheet.pages[Page::ScreenSaverLock.index()], frame);
@@ -192,7 +200,7 @@ impl SettingsApp {
         let dir = wallpapers::expand(&folder).or_else(|| crate::wallpapers::pictures("Pictures"));
         let rx = self.spawn(move || {
             dir.as_deref()
-                .map(|d| reprisefs::pictures::under(d, || true))
+                .map(|d| reprisefs::pictures::photos_under(d, || true))
                 .unwrap_or_default()
         });
         self.saver_photos = Some((folder, Photos::Listing(rx)));

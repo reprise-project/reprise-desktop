@@ -1,6 +1,6 @@
-//! reprise-decode turns a picture file (JPEG XL, AVIF or HEIC) or an SVG icon into its pixels in a
-//! process of its own, so a decoder's crash, abort or runaway allocation costs that process and
-//! never the program that asked. The program starts it as
+//! reprise-decode turns a picture file (JPEG XL, AVIF, HEIC, TIFF, WebP or GIF) or an SVG icon into
+//! its pixels in a process of its own, so a decoder's crash, abort or runaway allocation costs that
+//! process and never the program that asked. The program starts it as
 //! `reprise-decode --file BYTES --pixels BYTES --deadline SECONDS` for one picture, or
 //! `reprise-decode --serve` for SVG icons until it closes stdin ([`svg`]), and speaks
 //! [`reprise_decode_protocol`] to it. `--hevc` after one picture's limits loads libde265 for a HEIC
@@ -15,6 +15,7 @@ pub mod heapcap;
 pub mod heif;
 pub mod hevc;
 pub mod jxl;
+pub mod photo;
 #[cfg(test)]
 mod pictures;
 pub mod svg;
@@ -27,7 +28,7 @@ use reprise_decode_protocol::{Format, Limits, PROTOCOL, REQUEST_LEN, Reply, Requ
 #[global_allocator]
 static HEAP: heapcap::Capped = heapcap::Capped;
 
-/// The most heap a decode of either format may hold under a pixel budget of `pixel_bytes`.
+/// The most heap a decode of any format may hold under a pixel budget of `pixel_bytes`.
 pub fn heap_budget(pixel_bytes: u64) -> u64 {
     jxl::heap_budget(pixel_bytes).max(avif::heap_budget(pixel_bytes))
 }
@@ -88,6 +89,10 @@ pub fn serve(input: &mut impl Read, output: &mut impl Write, limits: Limits) -> 
                 Format::Heic => (
                     hevc::first_frame(&bytes, limits.pixels, limits.deadline),
                     "a HEIC",
+                ),
+                Format::Photo => (
+                    photo::first_frame(&bytes, limits.pixels),
+                    "a TIFF, WebP or GIF",
                 ),
             };
             drop(bytes);

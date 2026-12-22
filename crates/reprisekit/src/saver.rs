@@ -186,7 +186,8 @@ struct Photos {
     asked: bool,
     /// The last round brought no picture ([`Saver::photo_missed`]): the next waits a hold.
     missed: bool,
-    /// The line saying the folder has no pictures, in device px ([`Saver::no_photos`]).
+    /// The line saying why there is no picture, in device px ([`Saver::no_photos`],
+    /// [`Saver::no_heic_decoder`]).
     note: Option<Canvas>,
 }
 
@@ -463,15 +464,25 @@ impl Saver {
             Some(f) => tr!("saver-no-pictures-in", folder = f),
             None => tr!("saver-no-pictures"),
         };
-        let size = note_size(self.h);
-        let note = line_canvas(text, &line, size, self.w as i32, self.scale);
+        self.say(text, &line);
+    }
+
+    /// Photos found HEICs alone and their decoder, an optional library, is not installed: the line
+    /// says what to install.
+    pub fn no_heic_decoder(&mut self, text: &TextRenderer) {
+        self.say(text, &tr!("saver-no-heic-decoder"));
+    }
+
+    fn say(&mut self, text: &TextRenderer, line: &str) {
+        let size = note_size(self.w.min(self.h));
+        let note = line_canvas(text, line, size, self.w as i32, self.scale);
         if let Scene::Photos(p) = &mut self.scene {
             p.note = Some(note);
         }
     }
 
-    /// The line [`Saver::no_photos`] set, in device px at [`Saver::scale`]; the compositor shows
-    /// it as one buffer at [`Saver::note_at`].
+    /// The line [`Saver::no_photos`] or [`Saver::no_heic_decoder`] set, in device px at
+    /// [`Saver::scale`]; the compositor shows it as one buffer at [`Saver::note_at`].
     pub fn note(&self) -> Option<&Canvas> {
         match &self.scene {
             Scene::Photos(p) => p.note.as_ref(),
@@ -691,9 +702,9 @@ fn logo_size(h: u32) -> u32 {
     (h / 9).max(8)
 }
 
-/// The no-pictures line's size on an output `h` units tall.
-fn note_size(h: u32) -> u32 {
-    (h / 40).max(9)
+/// The no-pictures line's size on an output whose shorter side is `side` units.
+fn note_size(side: u32) -> u32 {
+    (side / 40).max(9)
 }
 
 /// `line` in grey at `size_px` in units, cut to `max_w` units with an ellipsis, drawn at `scale`

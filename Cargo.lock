@@ -5300,6 +5300,7 @@ dependencies = [
 name = "reprise-decode"
 version = "0.1.0"
 dependencies = [
+ "image",
  "jpegxl-sys",
  "jxl",
  "libc",

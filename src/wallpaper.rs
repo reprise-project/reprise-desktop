@@ -1,6 +1,7 @@
 //! Wallpaper: decode an image file and compose it into an output's pixels
 //! per the Position setting over the desktop colour. JPEG XL and AVIF decode in the confined
-//! reprise-decode, the rest here with the image crate.
+//! reprise-decode, BMP, JPEG and PNG here with the image crate. A photo of the screen saver's may be
+//! a HEIC, TIFF, WebP or GIF too, decoded in reprise-decode alone.
 
 use crate::raster::Canvas;
 use std::io::Read;
@@ -8,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use reprise_decode_protocol::client::{self, SLACK};
+use reprise_decode_protocol::client::{self, NoPicture, SLACK};
 use reprise_decode_protocol::{Format, Limits, PROGRAM, Request};
 
 use image::metadata::Orientation;
@@ -254,14 +255,51 @@ fn decoded_for(path: &Path, cut: Option<Cut>, helper: &Helper, wanted: Wanted) -
     }
 }
 
-/// `path` fitted whole into `w` x `h` and centred on black (`saver::fit`). A JPEG decodes at the
-/// smallest DCT scale that still covers the fit, so a large photo never exists at full size.
-pub fn load_fit(path: &Path, w: u32, h: u32, wanted: Wanted) -> Option<Canvas> {
+/// Why [`load_fit`] gave no picture, as it logged.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Missed {
+    Undecoded,
+    /// The library that decodes a HEIC is not installed.
+    NoHeicDecoder,
+}
+
+/// The photo at `path` fitted whole into `w` x `h` and centred on black (`saver::fit`). A JPEG
+/// decodes at the smallest DCT scale that still covers the fit, so a large photo never exists at
+/// full size.
+pub fn load_fit(path: &Path, w: u32, h: u32, wanted: Wanted) -> Result<Canvas, Missed> {
+    load_fit_with(path, w, h, &Helper::INSTALLED, wanted)
+}
+
+fn load_fit_with(
+    path: &Path,
+    w: u32,
+    h: u32,
+    helper: &Helper,
+    wanted: Wanted,
+) -> Result<Canvas, Missed> {
     let fit = |sw, sh| reprisekit::saver::fit_size(sw, sh, w, h);
-    let d = jpeg_scaled(path, fit).or_else(|| decoded(path, &Helper::INSTALLED, wanted))?;
-    Some(reprisekit::saver::fit_from(d.w, d.h, w, h, |fw, fh| {
+    let d = match jpeg_scaled(path, fit) {
+        Some(d) => d,
+        None => photo_decoded(path, helper, wanted)?,
+    };
+    Ok(reprisekit::saver::fit_from(d.w, d.h, w, h, |fw, fh| {
         Canvas::resample_box_from(d.w, d.h, fw, fh, |x, y| d.px(x, y))
     }))
+}
+
+/// [`decoded`], and the formats of photos no wallpaper has ([`pictures::PHOTO_EXTS`]).
+fn photo_decoded(path: &Path, helper: &Helper, wanted: Wanted) -> Result<Decoded, Missed> {
+    use image::ImageFormat::{Gif, Tiff, WebP};
+    let head = head_of(path).ok_or(Missed::Undecoded)?;
+    let format = match image::guess_format(&head) {
+        _ if reprisefs::imagesize::is_heic(&head) => Format::Heic,
+        Ok(Tiff | WebP | Gif) => Format::Photo,
+        _ => return decoded(path, helper, wanted).ok_or(Missed::Undecoded),
+    };
+    helper.decoded(path, format, wanted).map_err(|no| match no {
+        NoPicture::NoDecoder => Missed::NoHeicDecoder,
+        _ => Missed::Undecoded,
+    })
 }
 
 /// A decoded picture: `n` bytes a pixel (1 grey, 3 RGB, 4 RGBA), rows packed. `full` is the
@@ -319,21 +357,28 @@ impl Decoded {
 /// The picture at `path` in the format its content names ([`pictures::Format`]), None with a log
 /// line for a file of no format the desktop shows, or one that does not decode.
 fn decoded(path: &Path, helper: &Helper, wanted: Wanted) -> Option<Decoded> {
-    let mut head = Vec::new();
-    let read = std::fs::File::open(path).and_then(|f| f.take(4096).read_to_end(&mut head));
-    if let Err(e) = read {
-        log::warn!("wallpaper {}: {e}", path.display());
-        return None;
-    }
-    match pictures::Format::of(&head) {
-        Some(pictures::Format::Jxl) => helper.decoded(path, Format::Jxl, wanted),
-        Some(pictures::Format::Avif) => helper.decoded(path, Format::Avif, wanted),
+    match pictures::Format::of(&head_of(path)?) {
+        Some(pictures::Format::Jxl) => helper.decoded(path, Format::Jxl, wanted).ok(),
+        Some(pictures::Format::Avif) => helper.decoded(path, Format::Avif, wanted).ok(),
         Some(_) => image_decoded(path),
         None => {
             log::warn!(
                 "wallpaper {}: not a BMP, JPEG, PNG, JPEG XL or AVIF picture",
                 path.display()
             );
+            None
+        }
+    }
+}
+
+/// The first bytes of the file at `path`, enough to tell its format; None with a log line.
+fn head_of(path: &Path) -> Option<Vec<u8>> {
+    let mut head = Vec::new();
+    let read = std::fs::File::open(path).and_then(|f| f.take(4096).read_to_end(&mut head));
+    match read {
+        Ok(_) => Some(head),
+        Err(e) => {
+            log::warn!("wallpaper {}: {e}", path.display());
             None
         }
     }
@@ -359,7 +404,7 @@ fn never() -> bool {
     false
 }
 
-/// How JPEG XL and AVIF wallpapers reach reprise-decode.
+/// How the pictures not decoded here reach reprise-decode.
 struct Helper {
     /// None: the installed one, found beside the compositor or in /usr/bin.
     program: Option<PathBuf>,
@@ -376,43 +421,47 @@ impl Helper {
         budget: MAX_BYTES,
     };
 
-    /// The `format` picture at `path`, None with a log line naming why.
-    fn decoded(&self, path: &Path, format: Format, wanted: Wanted) -> Option<Decoded> {
+    /// The `format` picture at `path`, or why not, which a log line names.
+    fn decoded(&self, path: &Path, format: Format, wanted: Wanted) -> Result<Decoded, NoPicture> {
         let name = match format {
             Format::Jxl => "JPEG XL",
             Format::Avif => "AVIF",
             Format::Heic => "HEIC",
+            Format::Photo => "TIFF, WebP or GIF",
         };
-        match self.picture(path, format, wanted) {
-            Ok(d) => Some(d),
-            Err(why) if (wanted.stop)() => {
-                log::debug!("wallpaper {}: {name} not decoded: {why}", path.display());
-                None
-            }
-            Err(why) => {
-                log::warn!("wallpaper {}: {name} not decoded: {why}", path.display());
-                None
-            }
-        }
+        self.picture(path, format, wanted).inspect_err(|no| {
+            let level = match (wanted.stop)() {
+                true => log::Level::Debug,
+                false => log::Level::Warn,
+            };
+            log::log!(
+                level,
+                "wallpaper {}: {name} not decoded: {}",
+                path.display(),
+                no.why()
+            );
+        })
     }
 
-    fn picture(&self, path: &Path, format: Format, wanted: Wanted) -> Result<Decoded, String> {
-        let mut file = std::fs::File::open(path).map_err(|e| e.to_string())?;
-        let len = file.metadata().map_err(|e| e.to_string())?.len();
+    fn picture(&self, path: &Path, format: Format, wanted: Wanted) -> Result<Decoded, NoPicture> {
+        let unread = |e: std::io::Error| NoPicture::Unreadable(e.to_string());
+        let mut file = std::fs::File::open(path).map_err(unread)?;
+        let len = file.metadata().map_err(unread)?.len();
         if len > self.budget {
-            return Err(format!("the file passes {} bytes", self.budget));
+            let why = format!("the file passes {} bytes", self.budget);
+            return Err(NoPicture::TooLarge(why));
         }
         let mut head = Vec::new();
         (&mut file)
             .take(HELPER_HEAD)
             .read_to_end(&mut head)
-            .map_err(|e| e.to_string())?;
+            .map_err(unread)?;
         if let Some((w, h)) = reprisefs::imagesize::dimensions(&head) {
             self.fits(w, h)?;
         }
         let program = match &self.program {
             Some(p) => p.clone(),
-            None => repriseconfine::helper::find(PROGRAM)?,
+            None => repriseconfine::helper::find(PROGRAM).map_err(NoPicture::Broken)?,
         };
         let limits = Limits {
             file: self.budget,
@@ -422,8 +471,7 @@ impl Helper {
         let request = Request { format, len };
         let input = head.as_slice().chain(file);
         let kill_after = wanted.deadline + SLACK;
-        let p = client::decode(&program, request, input, limits, kill_after, wanted.stop)
-            .map_err(|no| no.why().to_owned())?;
+        let p = client::decode(&program, request, input, limits, kill_after, wanted.stop)?;
         let (w, h) = (p.width, p.height);
         self.fits(w, h)?;
         Ok(Decoded {
@@ -436,14 +484,15 @@ impl Helper {
     }
 
     /// Refuses a `w` x `h` picture past `MAX_SIDE` a side or the budget.
-    fn fits(&self, w: u32, h: u32) -> Result<(), String> {
-        if w > MAX_SIDE || h > MAX_SIDE {
-            return Err(format!("{w}x{h} passes {MAX_SIDE} a side"));
-        }
-        if u64::from(w) * u64::from(h) * 4 > self.budget {
-            return Err(format!("{w}x{h} passes {} bytes of pixels", self.budget));
-        }
-        Ok(())
+    fn fits(&self, w: u32, h: u32) -> Result<(), NoPicture> {
+        let past = match w > MAX_SIDE || h > MAX_SIDE {
+            true => format!("{MAX_SIDE} a side"),
+            false if u64::from(w) * u64::from(h) * 4 > self.budget => {
+                format!("{} bytes of pixels", self.budget)
+            }
+            false => return Ok(()),
+        };
+        Err(NoPicture::TooLarge(format!("{w}x{h} passes {past}")))
     }
 }
 
@@ -1087,6 +1136,38 @@ mod tests {
     }
 
     #[test]
+    fn a_photo_no_wallpaper_format_has_decodes_in_the_helper_and_a_missing_heic_decoder_is_told() {
+        let dir = folder("photos");
+        let shows = fake_helper(&dir, PICTURE_REPLY, 1 << 20);
+        let heic = b"\0\0\0\x18ftypheic\0\0\0\0mif1heic";
+        for (name, bytes) in [
+            ("a.heic", &heic[..]),
+            ("a.tif", b"II*\0\x08\0\0\0\0\0"),
+            ("a.webp", b"RIFF\x1a\0\0\0WEBPVP8L\x0d\0\0\0\x2f\0\0\0\0"),
+            ("a.gif", b"GIF89a\x01\0\x01\0\0\0\0;"),
+        ] {
+            let path = dir.join(name);
+            std::fs::write(&path, bytes).unwrap();
+            let c = load_fit_with(&path, 2, 1, &shows, Wanted::WHOLE).expect(name);
+            assert_eq!(c.get(0, 0), 0xFFFF_0000, "{name}: opaque red");
+            assert!(load_with(&path, None, &shows, Wanted::WHOLE).is_none());
+        }
+        let no_decoder = format!(
+            "printf '\\{:03o}'",
+            reprise_decode_protocol::REPLY_NO_DECODER
+        );
+        for (body, want) in [
+            (no_decoder.as_str(), Missed::NoHeicDecoder),
+            ("printf '\\002cut short'", Missed::Undecoded),
+        ] {
+            let helper = fake_helper(&dir, body, 1 << 20);
+            let got = load_fit_with(&dir.join("a.heic"), 2, 1, &helper, Wanted::WHOLE);
+            assert_eq!(got.err(), Some(want), "{body}");
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
     fn a_failed_helper_decode_leaves_no_wallpaper_and_says_why() {
         let dir = folder("failed");
         let path = dir.join("a.jxl");
@@ -1100,7 +1181,7 @@ mod tests {
             .picture(&path, Format::Jxl, Wanted::WHOLE)
             .err()
             .unwrap();
-        assert!(why.starts_with("cannot start"), "{why}");
+        assert!(why.why().starts_with("cannot start"), "{why:?}");
         for (body, said) in [
             ("printf '\\002cut short'", "cut short"),
             ("printf '\\003another version'", "another version"),
@@ -1117,7 +1198,7 @@ mod tests {
                 .picture(&path, Format::Jxl, Wanted::WHOLE)
                 .err()
                 .unwrap();
-            assert!(why.contains(said), "{body}: {why}");
+            assert!(why.why().contains(said), "{body}: {why:?}");
         }
         std::fs::remove_dir_all(&dir).unwrap();
     }
@@ -1173,7 +1254,7 @@ mod tests {
             .picture(&huge, Format::Jxl, Wanted::WHOLE)
             .err()
             .unwrap();
-        assert_eq!(why, "20000x20000 passes 16384 a side");
+        assert_eq!(why.why(), "20000x20000 passes 16384 a side");
         assert!(
             !ran.exists(),
             "a stated size past the limits is refused unsent"
@@ -1192,7 +1273,7 @@ mod tests {
             .picture(&small, Format::Jxl, Wanted::WHOLE)
             .err()
             .unwrap();
-        assert_eq!(why, "the file passes 3 bytes");
+        assert_eq!(why.why(), "the file passes 3 bytes");
         assert!(!ran.exists(), "a file past the budget is not sent");
         assert_eq!(
             Helper::INSTALLED.budget,

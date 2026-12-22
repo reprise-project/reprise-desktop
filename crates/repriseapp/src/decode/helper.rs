@@ -70,6 +70,7 @@ impl HelperDecoder {
             Format::Jxl => "JPEG XL",
             Format::Avif => "AVIF",
             Format::Heic => "HEIC",
+            Format::Photo => "TIFF, WebP or GIF",
         }
     }
 
@@ -138,6 +139,8 @@ impl ImageDecoder for HelperDecoder {
             Format::Jxl => is_jxl(bytes),
             Format::Avif => is_avif(bytes),
             Format::Heic => is_heic(bytes),
+            // The programs read these with the image crate ([`super::ImageCrateDecoder`]).
+            Format::Photo => false,
         }
     }
 

@@ -1324,6 +1324,9 @@ saver-photos = Photos
 # On the Photos screen saver when its folder holds no pictures.
 saver-no-pictures-in = No pictures to show in { $folder }
 saver-no-pictures = No pictures to show
+# On the Photos screen saver when its folder holds HEIC pictures alone and libde265, their optional
+# decoder, is missing.
+saver-no-heic-decoder = To show HEIC pictures, install the libde265 package (libde265-0 on Debian and Ubuntu).
 taskbar-unread = { $title }, { NUMBER($count, useGrouping: "false") } unread
 taskbar-desktop-n = Desktop { NUMBER($n, useGrouping: "false") }
 toolbar-back = Back
