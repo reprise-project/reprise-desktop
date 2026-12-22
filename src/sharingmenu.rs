@@ -1,9 +1,9 @@
 //! The sharing indicator's menu: a row per app the screen is shared with, which stops its capture
 //! sessions (ending its portal session and stream) and its wlr-screencopy recordings, and one that
-//! disconnects the remote desktop server's clients. An app whose cast just ended keeps its row
-//! while the dot lingers, and Stop then keeps the portal from letting it go on. It closes when an
-//! app joins or leaves the list, but not as one starts and ends casts, which could keep it from
-//! being clicked. While only repeated screenshots light the dot, it holds the
+//! disconnects the remote desktop server's clients. One whose capture just ended keeps its row
+//! while the dot lingers, and Stop then keeps the portal from letting an app go on. The menu closes
+//! when a sharer it lists is gone for good, but not as one joins, or starts and ends captures,
+//! which could keep it from being clicked. While only repeated screenshots light the dot, it holds the
 //! tooltip's line and nothing to pick, and closes with the dot.
 
 use reprisekit::text::escape_mnemonic;
@@ -98,7 +98,8 @@ pub fn pick(state: &mut State, sharer: Sharer) {
             state.sync_grey_text();
         }
         Sharer::RemoteDesktop => {
-            if !(crate::capture::sharers(state).iter()).any(|s| s.sharer == Sharer::RemoteDesktop) {
+            let live = (crate::capture::sharers(state).iter()).any(|s| s.sharer == sharer);
+            if !crate::privacy::forget_ended(state, &sharer) && !live {
                 return;
             }
             log::info!("remote desktop disconnected from the tray");
@@ -109,18 +110,20 @@ pub fn pick(state: &mut State, sharer: Sharer) {
             } else {
                 crate::console::end_clients(state, crate::console::ClientsEnd::Disconnect);
             }
+            crate::privacy::share_stopped(state);
         }
     }
 }
 
-/// What the capture sessions share changed: an open menu listing other sharers closes.
+/// What the capture sessions share changed: an open menu closes when a sharer it lists has gone,
+/// or when it lists none, over screenshots, and one came.
 pub fn captures_changed(state: &mut State) {
     let Some(MenuKind::Sharing(shown)) = state.menus.first().map(|m| &m.kind) else {
         return;
     };
     let now = crate::privacy::shares(state);
     let listed = |s: &Share| now.iter().any(|x| x.sharer == s.sharer);
-    if shown.len() != now.len() || !shown.iter().all(listed) {
+    if !shown.iter().all(listed) || shown.is_empty() && !now.is_empty() {
         state.close_menu();
     }
 }
@@ -397,16 +400,18 @@ mod tests {
     }
 
     #[test]
-    fn the_open_menu_closes_when_a_share_starts_or_ends() {
+    fn the_open_menu_stays_as_another_share_starts_and_closes_once_a_listed_one_is_gone() {
         let mut h = Harness::new();
         h.output("TEST-1", SIZE.0, SIZE.1);
         let mut firefox = h.connect_app_capture(SIZE, "firefox");
         let s = sharing(&mut h, &mut firefox);
         click(&mut h, BTN_LEFT);
-        assert!(open_shares(&h).is_some());
+        let row = vec![share(app("firefox"), true, false)];
+        assert_eq!(open_shares(&h), Some(row.clone()));
         let mut obs = h.connect_app_capture(SIZE, "obs");
         let _t = sharing(&mut h, &mut obs);
-        assert_eq!(open_shares(&h), None, "closed as obs started");
+        assert_eq!(open_shares(&h), Some(row), "open as obs started");
+        h.state.close_menu();
         click(&mut h, BTN_LEFT);
         assert_eq!(open_shares(&h).map(|s| s.len()), Some(2));
         firefox.ext_end(&mut h, s);
@@ -441,11 +446,9 @@ mod tests {
     }
 
     #[test]
-    fn a_cast_that_ends_as_its_app_disconnects_or_its_screen_goes_keeps_a_stop_only_for_the_first()
-    {
+    fn a_share_that_ends_as_its_program_disconnects_or_its_screen_goes_keeps_its_stop() {
         let mut h = Harness::new();
         h.output("TEST-1", SIZE.0, SIZE.1);
-        let second = h.output("TEST-2", SIZE.0, SIZE.1);
         let mut firefox = h.connect_app_capture(SIZE, "firefox");
         let _s = firefox.ext_session(&mut h);
         drop(firefox);
@@ -455,13 +458,57 @@ mod tests {
             [share(app("firefox"), true, false)]
         );
         crate::privacy::forget_ended(&mut h.state, &app("firefox"));
-        let mut obs = h.connect_app_capture(SIZE, "obs");
-        let s = obs.ext_session(&mut h);
-        h.state.captures.output_gone(&second);
-        let first = h.state.scene.outputs()[0].clone();
-        h.state.captures.output_gone(&first);
-        obs.ext_end(&mut h, s);
-        assert!(crate::privacy::shares(&h.state).is_empty());
+        let second = h.output("TEST-2", SIZE.0, SIZE.1);
+        let mut unnamed = h.connect_capture(SIZE);
+        let s = sharing(&mut h, &mut unnamed);
+        for o in [h.state.scene.outputs()[0].clone(), second] {
+            h.state.captures.output_gone(&o);
+        }
+        unnamed.ext_end(&mut h, s);
+        assert_eq!(
+            crate::privacy::shares(&h.state),
+            [share(app(""), true, false)]
+        );
+        h.until("its row goes", |s| crate::privacy::shares(s).is_empty());
+    }
+
+    /// Clients that capture with no portal, one connection after another, each a share that ends.
+    #[test]
+    fn a_program_that_joins_and_leaves_over_and_over_leaves_the_menu_open_for_its_stop() {
+        let mut h = Harness::new();
+        h.output("TEST-1", SIZE.0, SIZE.1);
+        let mut firefox = h.connect_app_capture(SIZE, "firefox");
+        let live = sharing(&mut h, &mut firefox);
+        click(&mut h, BTN_LEFT);
+        let row = vec![share(app("firefox"), true, false)];
+        let flap = |h: &mut Harness, ext: bool| {
+            let mut c = h.connect_capture(SIZE);
+            if ext {
+                let s = sharing(h, &mut c);
+                c.ext_end(h, s);
+            } else {
+                for _ in 0..2 {
+                    c.wlr_shot(h);
+                    h.run_for(40);
+                }
+            }
+        };
+        for ext in [true, false, true] {
+            flap(&mut h, ext);
+            assert_eq!(open_shares(&h), Some(row.clone()), "ext {ext}");
+        }
+        h.state.close_menu();
+        click(&mut h, BTN_LEFT);
+        let both = vec![
+            share(app(""), true, false),
+            share(app("firefox"), true, false),
+        ];
+        assert_eq!(open_shares(&h), Some(both.clone()));
+        flap(&mut h, true);
+        assert_eq!(open_shares(&h), Some(both));
+        h.state.menu_activate(0, 1);
+        firefox.roundtrip(&mut h);
+        assert!(firefox.stopped(&live));
     }
 
     #[test]
@@ -672,6 +719,27 @@ mod tests {
         assert!(!h.state.console_locked(), "picked at the seat");
         rdp.roundtrip(&mut h);
         assert!(!rdp.stopped(&s), "the server ends its own sessions");
+    }
+
+    #[test]
+    fn disconnect_on_a_row_that_lingers_asks_the_server_too_and_takes_the_row() {
+        let mut h = Harness::new();
+        h.output("TEST-1", SIZE.0, SIZE.1);
+        let mut rdp = h.connect_remote_capture(SIZE);
+        let s = sharing(&mut h, &mut rdp);
+        rdp.ext_end(&mut h, s);
+        assert!(crate::capture::sharers(&h.state).is_empty());
+        click(&mut h, BTN_LEFT);
+        assert_eq!(
+            open_shares(&h),
+            Some(vec![share(Sharer::RemoteDesktop, true, false)])
+        );
+        h.state.menu_activate(0, 0);
+        assert_eq!(
+            h.state.ended_clients,
+            [crate::console::ClientsEnd::Disconnect]
+        );
+        assert!(crate::privacy::shares(&h.state).is_empty());
     }
 
     #[test]

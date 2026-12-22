@@ -42,9 +42,12 @@ pub struct Privacy {
     live_at: Option<Instant>,
     sharing: bool,
     hold: Option<RegistrationToken>,
-    /// The apps' casts that ended within `HOLD`, an app's screens and windows apart, and when: the
-    /// dot's menu still offers their Stop.
+    /// The shares the last `note_ended` found live.
+    live: Vec<Share>,
+    /// What stopped being shared within `HOLD`, and when: the dot's menu still offers its Stop.
     ended: Vec<(Share, Instant)>,
+    /// A timer runs for the oldest of `ended`.
+    ended_timer: bool,
     /// The app ids of the apps whose RemoteDesktop sessions hold input, sorted, "" for an unnamed
     /// one (`control_changed`).
     controlling: Vec<String>,
@@ -366,8 +369,9 @@ fn start_camera_devices(handle: &LoopHandle<'static, State>) {
 /// `HOLD` after the last ongoing capture ends: an ext session when it goes,
 /// a wlr recorder at its last frame rather than when the border lets it go.
 pub fn captures_changed(state: &mut State) {
-    crate::sharingmenu::captures_changed(state);
     let at = Instant::now();
+    note_ended(state, at);
+    crate::sharingmenu::captures_changed(state);
     note_live(state, at);
     let ongoing = kinds(&crate::captureborder::ongoing(state));
     let p = &mut state.privacy;
@@ -422,22 +426,42 @@ pub fn share_stopped(state: &mut State) {
     }
 }
 
-/// A cast of the portal's for an app ended by itself: its Stop stays in the dot's menu as long as
-/// the dot, since the portal may let the app go on with it for a moment.
-pub fn cast_ended(state: &mut State, share: Share) {
-    let ended = &mut state.privacy.ended;
-    ended.retain(|(s, _)| *s != share);
-    ended.push((share, Instant::now()));
+/// Keeps what sharers stopped showing since the last call in the dot's menu for `HOLD`: a program
+/// that ends and starts captures over and over must not take its Stop away from under the pointer,
+/// and the portal may let an app go on with an ended cast for a moment.
+fn note_ended(state: &mut State, at: Instant) {
+    let live = crate::capture::sharers(state);
+    let was = std::mem::replace(&mut state.privacy.live, live);
+    for mut share in was {
+        if let Some(now) = (state.privacy.live.iter()).find(|s| s.sharer == share.sharer) {
+            share.screen &= !now.screen;
+            share.window &= !now.window;
+        }
+        if share.screen || share.window {
+            let ended = &mut state.privacy.ended;
+            ended.retain(|(s, _)| *s != share);
+            ended.push((share, at));
+        }
+    }
+    if state.privacy.ended.is_empty() || state.privacy.ended_timer {
+        return;
+    }
     let timer = Timer::from_duration(HOLD);
     let armed = state.handle.insert_source(timer, |_, _, state| {
         let now = Instant::now();
-        (state.privacy.ended).retain(|(_, at)| now.duration_since(*at) < HOLD);
+        let ended = &mut state.privacy.ended;
+        ended.retain(|(_, at)| now.duration_since(*at) < HOLD);
+        let next = ended.iter().map(|(_, at)| *at + HOLD).min();
+        state.privacy.ended_timer = next.is_some();
         crate::sharingmenu::captures_changed(state);
-        TimeoutAction::Drop
+        next.map_or(TimeoutAction::Drop, TimeoutAction::ToInstant)
     });
-    if let Err(e) = armed {
-        log::warn!("privacy: ended cast's timer: {e}");
-        state.privacy.ended.pop();
+    match armed {
+        Ok(_) => state.privacy.ended_timer = true,
+        Err(e) => {
+            log::warn!("privacy: ended shares' timer: {e}");
+            state.privacy.ended.clear();
+        }
     }
 }
 
@@ -458,8 +482,10 @@ pub fn shares(state: &State) -> Vec<Share> {
     shares
 }
 
-/// Whether a cast of `sharer`'s had just ended; its Stop goes.
+/// Whether a share of `sharer`'s had just ended; its Stop goes, and what of it a stop just ended
+/// brings none.
 pub fn forget_ended(state: &mut State, sharer: &Sharer) -> bool {
+    (state.privacy.live).retain(|s| s.sharer != *sharer);
     let ended = &mut state.privacy.ended;
     let before = ended.len();
     ended.retain(|(s, _)| s.sharer != *sharer);
