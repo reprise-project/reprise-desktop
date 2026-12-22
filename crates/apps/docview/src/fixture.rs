@@ -1,6 +1,6 @@
 //! Small PDFs the tests write from scratch: pages with a filled box and a line of text in a
 //! standard font, a Type3 font, an embedded TrueType font, an outline of each kind of
-//! destination, a looped outline, an encrypted file.
+//! destination, a looped outline, an encrypted file, one with a known password.
 
 /// A PDF of `objects` (object N is `objects[N - 1]`), its catalog object `root`, with `trailer`
 /// added to the trailer dict.
@@ -223,6 +223,37 @@ pub fn encrypted() -> Vec<u8> {
     let pad = "<".to_string() + &"28BF4E5E4E758A41".repeat(4) + ">";
     o.push(obj(&format!(
         "<< /Filter /Standard /V 1 /R 2 /O {pad} /U {pad} /P -4 >>"
+    )));
+    file(
+        &o,
+        1,
+        "/Encrypt 6 0 R /ID [<00112233445566778899AABBCCDDEEFF> <00112233445566778899AABBCCDDEEFF>]",
+    )
+}
+
+/// The user password of [`protected`].
+pub const PASSWORD: &str = "olive-42";
+
+/// The one page of `pages(&[(612, 792)])` under the standard security handler with
+/// [`PASSWORD`]: 40-bit RC4, the page's contents encrypted.
+pub fn protected() -> Vec<u8> {
+    let contents = concat!(
+        "5AB9420BE2ABCA553AB910C4046079E39E370091D859C90B97DC6BC13163DCE2",
+        "09C32BA878B1D66C3D5344217DD7EB5E0F4F90FE61A2DE5E1A4673B61F806229",
+    );
+    let contents: Vec<u8> = (0..contents.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&contents[i..i + 2], 16).expect("hex"))
+        .collect();
+    let mut o = document(&[(612, 792)], "");
+    let mut body = format!("<< /Length {} >>\nstream\n", contents.len()).into_bytes();
+    body.extend(contents);
+    body.extend(b"\nendstream");
+    o[4] = body;
+    let owner = "28BF4E5E4E758A41".repeat(4);
+    let user = "CECB3A3F12EAAF0C922DE4C649290D81A7973AD34BD27056B99EB32E2F298499";
+    o.push(obj(&format!(
+        "<< /Filter /Standard /V 1 /R 2 /O <{owner}> /U <{user}> /P -4 >>"
     )));
     file(
         &o,

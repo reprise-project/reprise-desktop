@@ -3,8 +3,8 @@
 //! open leaves the document before it to draw. The viewer replaces the whole list as the view
 //! moves, so a picture scrolled past before its turn is never drawn. A renderer that is lost
 //! (crashed, killed at its deadline, broke the protocol) fails the picture it was drawing and
-//! is started again from the file's bytes for the next one. One lost for a cause that is not
-//! the page's ([`PageError::Spent`]) is started again for the same picture, once.
+//! is started again from the file's bytes and password for the next one. One lost for a cause
+//! that is not the page's ([`PageError::Spent`]) is started again for the same picture, once.
 //!
 //! A picture in flight that the viewer stops wanting (the view moved past it, or another file
 //! opens) is abandoned at once: its renderer is killed and the next picture starts a fresh one,
@@ -17,7 +17,7 @@ use std::sync::{Arc, Condvar, Mutex};
 use repriseapp::Poster;
 
 use crate::client::{Deadlines, OpenError, PageError, Program, Session};
-use crate::proto::{Ask, Glyph, Opened};
+use crate::proto::{Ask, Glyph, Opened, Password};
 use crate::render::{Args, Limits};
 
 /// The longest file opened.
@@ -63,13 +63,17 @@ pub enum Msg<K> {
 }
 
 struct State<K> {
-    open: Option<(u64, PathBuf)>,
+    open: Option<(u64, PathBuf, Password)>,
     generation: u64,
+    /// The last open whose document took the renderer over from the one before.
+    committed: u64,
+    /// An open is under way.
+    opening: bool,
     wants: Vec<Want<K>>,
     /// The picture being drawn, and those posted since the viewer last took its pictures in:
     /// a list made before it saw them may still want them.
     drawing: Option<K>,
-    /// Set to abandon the picture being drawn.
+    /// Set to abandon the picture being drawn or the open under way.
     stop: Arc<AtomicBool>,
     posted: Vec<(u64, K)>,
     seq: u64,
@@ -87,6 +91,8 @@ impl<K: Clone + PartialEq + Send + 'static> Worker<K> {
             Mutex::new(State {
                 open: None,
                 generation: 0,
+                committed: 0,
+                opening: false,
                 wants: Vec::new(),
                 drawing: None,
                 stop: Arc::new(AtomicBool::new(false)),
@@ -104,14 +110,39 @@ impl<K: Clone + PartialEq + Send + 'static> Worker<K> {
         Worker { shared }
     }
 
-    /// Opens `path` as document `generation`, dropping every want of the one before.
+    /// Opens `path`, which has no password, as document `generation`, dropping every want of the
+    /// one before.
     pub fn open(&self, generation: u64, path: PathBuf) {
+        self.open_with(generation, path, Password::default());
+    }
+
+    /// [`Worker::open`] with the document's `password`.
+    pub fn open_with(&self, generation: u64, path: PathBuf, password: Password) {
         self.update(|s| {
-            s.open = Some((generation, path));
+            s.open = Some((generation, path, password));
             s.generation = generation;
             s.wants.clear();
-            s.stop.store(s.drawing.is_some(), Ordering::Relaxed);
+            let busy = s.drawing.is_some() || s.opening;
+            s.stop.store(busy, Ordering::Relaxed);
         });
+    }
+
+    /// Gives up an open under way: the document open before it goes on as `generation`. False,
+    /// with nothing given up, when the open has its document already and its [`Msg::Opened`] is
+    /// on the way.
+    pub fn stay(&self, generation: u64) -> bool {
+        let mut stays = true;
+        self.update(|s| {
+            stays = s.committed != s.generation;
+            if stays {
+                s.open = None;
+                s.generation = generation;
+                if s.opening {
+                    s.stop.store(true, Ordering::Relaxed);
+                }
+            }
+        });
+        stays
     }
 
     /// The pictures wanted now, most wanted first, in place of the last list; `seen` is the
@@ -156,7 +187,7 @@ impl<K> Drop for Worker<K> {
 }
 
 enum Next<K> {
-    Open(u64, PathBuf),
+    Open(u64, PathBuf, Password, Arc<AtomicBool>),
     Draw(u64, Want<K>, Arc<AtomicBool>),
 }
 
@@ -174,6 +205,7 @@ fn work<K: Clone + PartialEq>(
     let (lock, wake) = shared;
     let mut session: Option<Session> = None;
     let mut bytes: Option<Arc<Vec<u8>>> = None;
+    let mut password = Password::default();
     loop {
         let next = {
             let Ok(mut s) = lock.lock() else { return };
@@ -181,8 +213,10 @@ fn work<K: Clone + PartialEq>(
                 if s.quit {
                     return;
                 }
-                if let Some((g, path)) = s.open.take() {
-                    break Next::Open(g, path);
+                if let Some((g, path, key)) = s.open.take() {
+                    s.opening = true;
+                    s.stop.store(false, Ordering::Relaxed);
+                    break Next::Open(g, path, key, s.stop.clone());
                 }
                 if !s.wants.is_empty() {
                     let g = s.generation;
@@ -198,14 +232,25 @@ fn work<K: Clone + PartialEq>(
             }
         };
         match next {
-            Next::Open(generation, path) => {
+            Next::Open(generation, path, key, stop) => {
                 // The old session lives on through the open, so a file that fails leaves it to
                 // draw the document before without parsing it again.
-                let (opened, read) = open(renderer, &path);
+                let (opened, read) = open(renderer, &path, &key, &stop);
+                let Ok(mut s) = lock.lock() else { return };
+                s.opening = false;
+                let wanted = s.generation == generation;
+                if wanted && opened.is_ok() {
+                    s.committed = generation;
+                }
+                drop(s);
                 let doc = opened.map(|s| {
                     let doc = s.doc.clone();
-                    session = Some(s);
-                    bytes = read.clone();
+                    // An open given up leaves the document before it to draw too.
+                    if wanted {
+                        session = Some(s);
+                        bytes = read.clone();
+                        password = key;
+                    }
                     doc
                 });
                 post.post(Msg::Opened {
@@ -215,7 +260,8 @@ fn work<K: Clone + PartialEq>(
                 });
             }
             Next::Draw(generation, want, stop) => {
-                let got = draw(renderer, &mut session, bytes.as_deref(), want.job, &stop);
+                let file = bytes.as_deref().map(|b| (b, &password));
+                let got = draw(renderer, &mut session, file, want.job, &stop);
                 let Ok(mut s) = lock.lock() else { return };
                 s.drawing = None;
                 if matches!(got, Err(PageError::Stopped)) {
@@ -250,8 +296,14 @@ pub fn args(file: u64) -> Args {
     }
 }
 
-/// A session on `path`, and its bytes when they could be read.
-fn open(r: &Renderer, path: &Path) -> (Result<Session, OpenError>, Option<Arc<Vec<u8>>>) {
+/// A session on `path` with its `password`, given up once `stop` is set, and its bytes when they
+/// could be read.
+fn open(
+    r: &Renderer,
+    path: &Path,
+    password: &Password,
+    stop: &AtomicBool,
+) -> (Result<Session, OpenError>, Option<Arc<Vec<u8>>>) {
     let bytes = match read(path) {
         Ok(b) => Arc::new(b),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
@@ -259,7 +311,8 @@ fn open(r: &Renderer, path: &Path) -> (Result<Session, OpenError>, Option<Arc<Ve
         }
         Err(e) => return (Err(OpenError::Unreadable(e.to_string())), None),
     };
-    let s = Session::open(&r.program, &args(bytes.len() as u64), &bytes, r.deadlines);
+    let args = args(bytes.len() as u64);
+    let s = Session::open_unless(&r.program, &args, &bytes, password, r.deadlines, stop);
     (s, Some(bytes))
 }
 
@@ -270,20 +323,20 @@ fn read(path: &Path) -> std::io::Result<Vec<u8>> {
     repriseapp::decode::read_capped_from(file, MAX_FILE)
 }
 
-/// `job` done by the session, started again from `bytes` when the last one was lost, and once
-/// more when it is lost for a cause that is not the page's.
+/// `job` done by the session, started again from `file`, its bytes and password, when the last
+/// one was lost, and once more when it is lost for a cause that is not the page's.
 fn draw(
     r: &Renderer,
     session: &mut Option<Session>,
-    bytes: Option<&Vec<u8>>,
+    file: Option<(&Vec<u8>, &Password)>,
     job: Job,
     stop: &AtomicBool,
 ) -> Result<Got, PageError> {
-    let drawn = draw_once(r, session, bytes, job, stop);
+    let drawn = draw_once(r, session, file, job, stop);
     match drawn {
         Err(PageError::Spent(why)) => {
             log::info!("the renderer starts again: {why}");
-            draw_once(r, session, bytes, job, stop)
+            draw_once(r, session, file, job, stop)
         }
         drawn => drawn,
     }
@@ -292,16 +345,19 @@ fn draw(
 fn draw_once(
     r: &Renderer,
     session: &mut Option<Session>,
-    bytes: Option<&Vec<u8>>,
+    file: Option<(&Vec<u8>, &Password)>,
     job: Job,
     stop: &AtomicBool,
 ) -> Result<Got, PageError> {
     if session.is_none() {
-        let b = bytes.ok_or_else(|| PageError::Lost("no document".into()))?;
-        let s = Session::open_unless(&r.program, &args(b.len() as u64), b, r.deadlines, stop)
-            .map_err(|e| match stop.load(Ordering::Relaxed) {
-                true => PageError::Stopped,
-                false => PageError::Spent(format!("the renderer did not start again: {e:?}")),
+        let (b, key) = file.ok_or_else(|| PageError::Lost("no document".into()))?;
+        let args = args(b.len() as u64);
+        let s =
+            Session::open_unless(&r.program, &args, b, key, r.deadlines, stop).map_err(|e| {
+                match stop.load(Ordering::Relaxed) {
+                    true => PageError::Stopped,
+                    false => PageError::Spent(format!("the renderer did not start again: {e:?}")),
+                }
             })?;
         *session = Some(s);
     }

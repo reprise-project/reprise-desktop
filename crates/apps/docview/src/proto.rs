@@ -1,20 +1,21 @@
 //! What Document Viewer and its renderer say to each other over the renderer's stdin and stdout.
 //!
 //! The viewer starts the renderer ([`crate::render`]), writes [`PROTOCOL`], the file's length
-//! (a little-endian u64) and the file, and reads an [`Opened`] reply or why the file did not
-//! open. Then each [`Ask`] gets a picture of exactly the size asked, each text ask a page's
-//! [`Glyph`]s, and each copy ask the pages copied for a print job, or why the page was not
-//! drawn, read or copied. Every reply is read under the caps here,
-//! and a reply past one is a [`Bad`] reply: the viewer kills the renderer rather than trust the
-//! rest of its stdout.
+//! (a little-endian u64), the document's password and the file, and reads an [`Opened`] reply or
+//! why the file did not open. Then each [`Ask`] gets a picture of exactly the size asked, each
+//! text ask a page's [`Glyph`]s, and each copy ask the pages copied for a print job, or why the
+//! page was not drawn, read or copied. Every reply is read under the caps here, and a reply past
+//! one is a [`Bad`] reply: the viewer kills the renderer rather than trust the rest of its stdout.
 
 use std::io::{self, Read, Write};
+use std::sync::Arc;
 
 use crate::turn::Turn;
 use repriseapp::print::pdf::{Copied, Form};
+use zeroize::Zeroizing;
 
 /// The first byte the viewer writes; a renderer of another build refuses it.
-pub const PROTOCOL: u8 = 5;
+pub const PROTOCOL: u8 = 6;
 
 /// The most pages a document may have.
 pub const MAX_PAGES: u32 = 100_000;
@@ -38,6 +39,8 @@ pub const MAX_GLYPHS: usize = 200_000;
 pub const MAX_GLYPH_TEXT: usize = 32;
 /// The most bytes of objects the pages of one copy ask take.
 pub const MAX_COPY: u64 = 512 << 20;
+/// The longest password sent, in bytes of UTF-8; a PDF's counts its first 127 at most.
+pub const MAX_PASSWORD: usize = 1024;
 /// The fewest bytes an object takes: `1 0 obj\n` and `\nendobj\n`.
 const MIN_OBJECT: usize = 16;
 
@@ -48,6 +51,7 @@ const REPLY_PICTURE: u8 = 3;
 const REPLY_FAILED: u8 = 4;
 const REPLY_GLYPHS: u8 = 5;
 const REPLY_COPIED: u8 = 6;
+const REPLY_UNSUPPORTED: u8 = 7;
 
 const ASK_RENDER: u8 = b'R';
 const ASK_LEN: usize = 26;
@@ -72,11 +76,34 @@ pub struct Entry {
     pub page: Option<u32>,
 }
 
+/// A document's password, empty for none: shared by what opens the document again, never
+/// printed, and wiped once the last of them lets it go.
+#[derive(Clone, Default, PartialEq, Eq)]
+pub struct Password(Arc<Zeroizing<String>>);
+
+impl Password {
+    pub fn new(typed: Zeroizing<String>) -> Password {
+        Password(Arc::new(typed))
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl std::fmt::Debug for Password {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Password(..)")
+    }
+}
+
 /// Why a file did not open.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum NotOpened {
-    /// The file needs a password.
+    /// The file needs a password, or another one than was sent.
     Encrypted,
+    /// The file is encrypted in a way the renderer does not read, whatever the password.
+    Unsupported,
     /// Not a PDF the renderer reads; the reason is for the log.
     Unreadable(String),
 }
@@ -250,19 +277,38 @@ impl std::fmt::Display for Bad {
     }
 }
 
-pub fn write_hello(out: &mut impl Write, file_len: u64) -> io::Result<()> {
-    out.write_all(&[PROTOCOL])?;
-    out.write_all(&file_len.to_le_bytes())
+/// The bytes ahead of the file: the protocol, the file's length and the password.
+pub fn hello(file_len: u64, password: &Password) -> Zeroizing<Vec<u8>> {
+    let password = cut(password.as_str(), MAX_PASSWORD);
+    // Sized whole, so no growth leaves an unwiped copy.
+    let mut b = Zeroizing::new(Vec::with_capacity(11 + password.len()));
+    b.push(PROTOCOL);
+    b.extend(file_len.to_le_bytes());
+    b.extend((password.len() as u16).to_le_bytes());
+    b.extend(password.as_bytes());
+    b
 }
 
-/// The file's length the viewer announced, or the protocol byte of another build.
-pub fn read_hello(r: &mut impl Read) -> io::Result<Result<u64, u8>> {
+/// The file's length and the password the viewer sent, or the protocol byte of another build.
+pub fn read_hello(r: &mut impl Read) -> io::Result<Result<(u64, Password), u8>> {
     let mut b = [0; 9];
     r.read_exact(&mut b)?;
     if b[0] != PROTOCOL {
         return Ok(Err(b[0]));
     }
-    Ok(Ok(u64::from_le_bytes(b[1..].try_into().expect("8 bytes"))))
+    let file_len = u64::from_le_bytes(b[1..].try_into().expect("8 bytes"));
+    let mut len = [0; 2];
+    r.read_exact(&mut len)?;
+    let len = usize::from(u16::from_le_bytes(len));
+    if len > MAX_PASSWORD {
+        return Err(io::Error::new(io::ErrorKind::InvalidData, "the password"));
+    }
+    let mut bytes = Zeroizing::new(vec![0; len]);
+    r.read_exact(&mut bytes)?;
+    let typed = std::str::from_utf8(&bytes)
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "the password"))?;
+    let password = Password::new(Zeroizing::new(typed.to_string()));
+    Ok(Ok((file_len, password)))
 }
 
 pub fn write_opened(out: &mut impl Write, doc: &Opened) -> io::Result<()> {
@@ -289,6 +335,7 @@ pub fn write_opened(out: &mut impl Write, doc: &Opened) -> io::Result<()> {
 pub fn write_not_opened(out: &mut impl Write, why: &NotOpened) -> io::Result<()> {
     match why {
         NotOpened::Encrypted => out.write_all(&[REPLY_ENCRYPTED])?,
+        NotOpened::Unsupported => out.write_all(&[REPLY_UNSUPPORTED])?,
         NotOpened::Unreadable(text) => write_text(out, REPLY_UNREADABLE, text)?,
     }
     out.flush()
@@ -299,6 +346,7 @@ pub fn read_opened(r: &mut impl Read) -> Result<Result<Opened, NotOpened>, Bad> 
     match byte(r)? {
         REPLY_OPENED => {}
         REPLY_ENCRYPTED => return Ok(Err(NotOpened::Encrypted)),
+        REPLY_UNSUPPORTED => return Ok(Err(NotOpened::Unsupported)),
         REPLY_UNREADABLE => return Ok(Err(NotOpened::Unreadable(read_text(r)?))),
         t => return Err(Bad::Tag(t)),
     }
@@ -885,5 +933,22 @@ mod tests {
             panic!("unreadable")
         };
         assert_eq!(why.len(), MAX_TEXT);
+    }
+
+    #[test]
+    fn the_hello_carries_the_length_and_a_password_that_never_prints() {
+        for typed in ["", "olive-42", "Zoë's π"] {
+            let password = Password::new(Zeroizing::new(typed.to_string()));
+            let b = hello(7, &password);
+            assert_eq!(b.len(), b.capacity(), "written without growing");
+            let (len, read) = read_hello(&mut b.as_slice()).unwrap().unwrap();
+            assert_eq!((len, read.as_str()), (7, typed));
+            assert_eq!(format!("{read:?}"), "Password(..)");
+        }
+        assert_eq!(read_hello(&mut [4u8; 9].as_slice()).unwrap(), Err(4));
+        let mut long = hello(7, &Password::default()).to_vec();
+        long[9..11].copy_from_slice(&u16::MAX.to_le_bytes());
+        long.resize(1 << 17, b'a');
+        assert!(read_hello(&mut long.as_slice()).is_err());
     }
 }

@@ -15,6 +15,7 @@ mod input;
 mod menu;
 mod outline;
 mod pages;
+mod password;
 mod place;
 mod print;
 pub mod proto;
@@ -46,7 +47,7 @@ use std::sync::mpsc::Receiver;
 
 use client::{DEADLINES, OpenError, PageError, Program};
 use menu::menus;
-use proto::{Ask, Entry};
+use proto::{Ask, Entry, Password};
 use repriseapp::about::AboutBox;
 use repriseapp::ctxmenu::Popup;
 use repriseapp::filedlg::Host;
@@ -88,17 +89,21 @@ const DESKTOP: &str = "reprise-docview.desktop";
 
 const OPEN: WinId = WinId::named("open");
 const FIND: WinId = WinId::named("find");
+const PASSWORD: WinId = WinId::named("password");
 
 /// What the page area shows while no document is open.
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Blank {
     Nothing,
     Opening,
+    /// A document whose password is not known: Enter or a click asks for it.
+    Locked,
     Failed(String),
 }
 
 /// The document open: its pages in points, its outline, its bytes for printing, and the turn
-/// its pages show at, which the file never keeps.
+/// its pages show at, which the file never keeps. Its password opens it again for a renderer
+/// started later and for printing, and is wiped with it.
 struct Doc {
     /// Upright, as the renderer reads them and their text lies.
     pages: Vec<(f32, f32)>,
@@ -107,6 +112,7 @@ struct Doc {
     turn: Turn,
     outline: Vec<Entry>,
     bytes: Arc<Vec<u8>>,
+    password: Password,
 }
 
 impl Doc {
@@ -117,6 +123,7 @@ impl Doc {
             turn: Turn::UP,
             outline,
             bytes,
+            password: Password::default(),
         }
     }
 
@@ -149,6 +156,7 @@ struct Viewer {
     opening: Option<PathBuf>,
     doc: Option<Doc>,
     blank: Blank,
+    lock: password::Lock,
     /// Counts opens, so a reply about the last document is dropped.
     generation: u64,
     /// The document opening came from File > Open or a drop: a failure shows in the error box too.
@@ -272,6 +280,7 @@ impl Viewer {
             opening: None,
             doc: None,
             blank: Blank::Nothing,
+            lock: password::Lock::default(),
             generation: 0,
             from_dialog: false,
             zoom: Zoom::Width,
@@ -362,6 +371,7 @@ impl Viewer {
             return;
         }
         self.generation += 1;
+        self.lock.reset();
         self.wants.clear();
         self.opening = Some(path.clone());
         if let Some(w) = &self.worker {
@@ -396,6 +406,7 @@ impl Viewer {
     /// [`Msg::Opened`].
     fn load(&mut self) {
         self.generation += 1;
+        self.lock.reset();
         self.opening = None;
         self.forget();
         let Some(path) = self.path.clone() else {
@@ -458,7 +469,8 @@ impl Viewer {
         let dialog = std::mem::take(&mut self.from_dialog);
         let replacing = self.opening.take();
         match doc {
-            Ok(doc) => {
+            Ok(mut doc) => {
+                doc.password = self.lock.opened();
                 if let Some(path) = replacing {
                     self.forget();
                     self.path = Some(path);
@@ -480,10 +492,12 @@ impl Viewer {
                 );
                 let text = match e {
                     OpenError::NotFound(_) => tr!("not-found"),
-                    OpenError::Encrypted => tr!("protected"),
+                    OpenError::Encrypted => return self.locked(replacing, dialog),
+                    OpenError::Unsupported => tr!("unsupported"),
                     OpenError::Unreadable(_) => tr!("unreadable"),
                     OpenError::Lost(_) => tr!("lost"),
                 };
+                self.lock.reset();
                 if replacing.is_some() {
                     self.wants.clear();
                     self.fail(&text);
@@ -621,6 +635,7 @@ impl App for Viewer {
             });
         }
         kids.extend(self.about.child(&self.forms));
+        kids.extend(self.password_child());
         kids
     }
 
@@ -642,14 +657,16 @@ impl App for Viewer {
             w if self.about.owns(w) => self.about.event(&ev, &self.dialog_text, &self.forms),
             OPEN => self.open_event(ev, ctx),
             FIND => self.find_event(ev, ctx),
+            PASSWORD => self.password_event(ev, ctx),
             _ => self.main_event(ev, ctx),
         };
+        let raised = self.raise_password(ctx);
         self.sync_menus();
         if reply.quit {
             self.keep_place();
         }
         Reply {
-            redraw_all: reply.redraw_all || printed,
+            redraw_all: reply.redraw_all || printed || raised,
             ..reply
         }
     }
@@ -661,6 +678,7 @@ impl App for Viewer {
             w if self.error.owns(w) => self.error.draw(c, &self.forms, &self.dialog_text),
             w if self.about.owns(w) => self.about.draw(c, &self.forms, &self.dialog_text),
             FIND => self.draw_find(c),
+            PASSWORD => self.draw_password(c, ctx),
             OPEN => {
                 if let Some(d) = &self.open {
                     let (w, h) = d.client();
@@ -763,6 +781,7 @@ impl Extended for Viewer {
             w if self.error.owns(w) => self.error.access(tree, dt, forms),
             w if self.about.owns(w) => self.about.access(tree, dt, forms),
             FIND => self.access_find(tree),
+            PASSWORD => self.access_password(tree, ctx),
             OPEN => {
                 if let Some(d) = &self.open {
                     let (w, h) = d.client();

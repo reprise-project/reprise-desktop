@@ -81,11 +81,13 @@ pub enum Doc {
     /// A document's pages, page `i` `sizes[i]` points, each on a sheet of its own placed as Page
     /// Setup's scaling says. `copy` copies the pages a job prints into it as they are, so their
     /// text stays text; a page it does not copy, and every page Print Preview shows, `draw`
-    /// draws into a picture of the px asked. A page neither gives prints blank.
+    /// draws into a picture of the px asked. A page neither gives prints blank. `protected`: the
+    /// document opened with a password, which a PDF of it does not have.
     Pages {
         sizes: Vec<(f32, f32)>,
         draw: PageDrawer,
         copy: Option<PageCopier>,
+        protected: bool,
     },
     /// Picture files, each read as its sheet prints and turned upright as its Exif says. A job
     /// turns each sheet of Page Setup's paper to its picture's shape and fills the margins with
@@ -181,9 +183,22 @@ impl Laid {
                     vec![Vec::new()],
                 )
             }
-            Doc::Pages { sizes, draw, copy } => {
+            Doc::Pages {
+                sizes,
+                draw,
+                copy,
+                protected,
+            } => {
                 let rows = vec![Vec::new(); sizes.len()];
-                (Doc::Pages { sizes, draw, copy }, rows)
+                (
+                    Doc::Pages {
+                        sizes,
+                        draw,
+                        copy,
+                        protected,
+                    },
+                    rows,
+                )
             }
             Doc::Files(files) => {
                 let rows = vec![Vec::new(); files.len()];
@@ -202,6 +217,17 @@ impl Laid {
 
     pub fn pages(&self) -> u32 {
         self.rows.len() as u32
+    }
+
+    /// Whether the document has a password, which a PDF of it does not.
+    pub fn protected(&self) -> bool {
+        matches!(
+            self.doc,
+            Doc::Pages {
+                protected: true,
+                ..
+            }
+        )
     }
 
     pub fn setup(&self) -> &PageSetup {

@@ -6,27 +6,31 @@
 //! page, once; one the page itself brought down is not.
 
 use std::ops::Range;
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 use std::thread::ThreadId;
 
 use repriseapp::print::{Doc, PageCopier, PageDrawer};
 
 use crate::client::{Deadlines, PageError, Program, Session};
-use crate::proto::{self, Ask, MAX_AREA, MAX_SIDE};
+use crate::proto::{self, Ask, MAX_AREA, MAX_SIDE, Password};
 use crate::turn::Turn;
 
-/// The document of `bytes`, its pages `sizes` points, to print.
+/// The document of `bytes`, opened with `password`, its pages `sizes` points, to print.
 pub fn doc(
     program: Program,
     deadlines: Deadlines,
     bytes: Arc<Vec<u8>>,
+    password: Password,
     sizes: Vec<(f32, f32)>,
 ) -> Doc {
     let page_sizes = sizes.clone();
+    let protected = !password.as_str().is_empty();
     let renderer = Arc::new(Renderer {
         program,
         deadlines,
         bytes,
+        password,
         session: Mutex::new(None),
     });
     let drawing = renderer.clone();
@@ -44,6 +48,7 @@ pub fn doc(
         sizes,
         draw,
         copy: Some(copy),
+        protected,
     }
 }
 
@@ -52,6 +57,7 @@ struct Renderer {
     program: Program,
     deadlines: Deadlines,
     bytes: Arc<Vec<u8>>,
+    password: Password,
     session: Mutex<Option<(ThreadId, Session)>>,
 }
 
@@ -63,7 +69,14 @@ impl Renderer {
         for attempt in 0..2 {
             if s.as_ref().is_none_or(|(t, _)| *t != here) {
                 let args = crate::worker::args(self.bytes.len() as u64);
-                match Session::open(&self.program, &args, &self.bytes, self.deadlines) {
+                match Session::open_unless(
+                    &self.program,
+                    &args,
+                    &self.bytes,
+                    &self.password,
+                    self.deadlines,
+                    &AtomicBool::new(false),
+                ) {
                     Ok(opened) => *s = Some((here, opened)),
                     Err(e) => {
                         log::warn!("print: the renderer did not start: {e:?}");

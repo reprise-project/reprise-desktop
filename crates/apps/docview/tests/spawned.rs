@@ -9,8 +9,8 @@ use std::os::unix::process::ExitStatusExt;
 use std::process::{ExitStatus, Stdio};
 use std::time::{Duration, Instant};
 
-use reprise_docview::client::{DEADLINES, PageError, Program, Session};
-use reprise_docview::proto::Ask;
+use reprise_docview::client::{DEADLINES, OpenError, PageError, Program, Session};
+use reprise_docview::proto::{Ask, Password};
 #[cfg(debug_assertions)]
 use reprise_docview::render::trip;
 use reprise_docview::render::{Args, Limits, confine};
@@ -211,4 +211,16 @@ fn spawned_a_thumbnail_is_the_first_page_fitted_in_its_square() {
     );
     assert_eq!(c.pixels[(32 - 10) * 64 + 16], 0xFF00_00FF, "inside the box");
     assert_eq!(c.pixels[3 * 64 + 48], 0xFFFF_FFFF, "the page's white");
+}
+
+#[test]
+fn spawned_a_protected_file_opens_confined_with_its_password() {
+    let file = fixture::protected();
+    let open = |typed: &str| {
+        let password = Password::new(typed.to_string().into());
+        let stop = std::sync::atomic::AtomicBool::new(false);
+        Session::open_unless(&program(), &args(), &file, &password, DEADLINES, &stop)
+    };
+    assert_eq!(open("olive").err(), Some(OpenError::Encrypted));
+    assert_eq!(open(fixture::PASSWORD).unwrap().doc.pages.len(), 1);
 }
