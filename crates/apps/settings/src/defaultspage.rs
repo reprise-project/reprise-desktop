@@ -97,6 +97,8 @@ pub const KINDS: [Kind; 8] = [
             "image/tiff",
             "image/jxl",
             "image/avif",
+            "image/heic",
+            "image/heif",
         ],
         always: 1,
     },

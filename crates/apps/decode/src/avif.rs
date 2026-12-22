@@ -1,6 +1,8 @@
 //! An AVIF's first picture through rav1d, refused past a pixel budget, a heap budget or a
 //! deadline.
 //!
+//! A HEIC takes the same way through [`crate::hevc`], another [`Decoder`].
+//!
 //! The container is read by [`crate::heif`]; each AV1 picture (a still, a sequence's first
 //! sample, each tile of a grid, and the alpha plane) is decoded by rav1d's dav1d API on the
 //! calling thread: one thread and a frame delay of one, so it starts no worker. rav1d takes no
@@ -35,7 +37,7 @@ use rav1d::src::lib::{
 use rav1d::src::send_sync_non_null::SendSyncNonNull;
 
 use crate::colour::ToSrgb;
-use crate::heif::{self, Coded, Image, Nclx, Transform};
+use crate::heif::{self, Codec, Coded, Image, Nclx, Transform};
 use crate::{Refused, Rgba, heapcap};
 
 /// PQ's white when the file states no light level, in nits.
@@ -59,12 +61,46 @@ pub fn heap_budget(pixel_bytes: u64) -> u64 {
 /// The first picture of `bytes`, refused when it states more RGBA bytes than `pixel_bytes`, the
 /// decode holds more than [`heap_budget`], or it takes longer than `time_limit`.
 pub fn first_frame(bytes: &[u8], pixel_bytes: u64, time_limit: Duration) -> Result<Rgba, Refused> {
+    first_frame_by(Codec::Av1, Dav1d::open, bytes, pixel_bytes, time_limit)
+}
+
+/// What decodes a file's pictures, one after another.
+pub(crate) trait Decoder {
+    type Frame<'d>: Frame
+    where
+        Self: 'd;
+    fn picture(&mut self, coded: &Coded<'_>, deadline: Instant)
+    -> Result<Self::Frame<'_>, Refused>;
+}
+
+/// A decoded picture.
+pub(crate) trait Frame {
+    fn size(&self) -> (u32, u32);
+    /// Bits a sample, 8 to 16.
+    fn bpc(&self) -> u32;
+    /// The chroma planes' horizontal and vertical subsampling shifts.
+    fn shift(&self) -> (u32, u32);
+    /// The colour its own headers state.
+    fn nclx(&self) -> Nclx;
+    /// Luma, then the two chroma planes unless the picture is monochrome.
+    fn planes(&self) -> Vec<Plane<'_>>;
+}
+
+/// [`first_frame`] of a file coded by `codec`, its decoder made by `open` for frames of at most so
+/// many pixels.
+pub(crate) fn first_frame_by<D: Decoder>(
+    codec: Codec,
+    open: fn(u32) -> Result<D, Refused>,
+    bytes: &[u8],
+    pixel_bytes: u64,
+    time_limit: Duration,
+) -> Result<Rgba, Refused> {
     let heap = usize::try_from(heap_budget(pixel_bytes)).unwrap_or(usize::MAX);
     let deadline = Instant::now() + time_limit;
     let decode = || {
         // A panic in the Rust around rav1d is a file it could not read; one inside rav1d aborts
         // before it gets here.
-        std::panic::catch_unwind(|| decode(bytes, pixel_bytes, deadline))
+        std::panic::catch_unwind(|| decode(codec, open, bytes, pixel_bytes, deadline))
             .unwrap_or(Err(Refused::Broken))
     };
     match heapcap::within(heap, decode) {
@@ -74,8 +110,14 @@ pub fn first_frame(bytes: &[u8], pixel_bytes: u64, time_limit: Duration) -> Resu
     }
 }
 
-fn decode(bytes: &[u8], pixel_bytes: u64, deadline: Instant) -> Result<Rgba, Refused> {
-    let avif = heif::parse(bytes).ok_or(Refused::Broken)?;
+fn decode<D: Decoder>(
+    codec: Codec,
+    open: fn(u32) -> Result<D, Refused>,
+    bytes: &[u8],
+    pixel_bytes: u64,
+    deadline: Instant,
+) -> Result<Rgba, Refused> {
+    let avif = heif::parse(bytes, codec).ok_or(Refused::Broken)?;
     if Instant::now() >= deadline {
         return Err(Refused::Time);
     }
@@ -87,6 +129,7 @@ fn decode(bytes: &[u8], pixel_bytes: u64, deadline: Instant) -> Result<Rgba, Ref
         return Err(Refused::Size);
     }
     let frame_limit = u32::try_from(pixel_bytes / 4).unwrap_or(u32::MAX).max(1);
+    let open = || open(frame_limit);
     let mut px = zeroed(w as usize * h as usize * 4)?;
     let mut out = Out {
         px: &mut px,
@@ -94,13 +137,13 @@ fn decode(bytes: &[u8], pixel_bytes: u64, deadline: Instant) -> Result<Rgba, Ref
         height: h as usize,
     };
     match &avif.alpha {
-        Some(alpha) => each_picture(alpha, frame_limit, deadline, (w, h), |pic, at| {
+        Some(alpha) => each_picture(alpha, open, deadline, (w, h), |pic, at| {
             write_alpha(&mut out, pic, at)
         })?,
         None => out.px.iter_mut().skip(3).step_by(4).for_each(|a| *a = 255),
     }
     let mut turn: Option<Turn> = None;
-    each_picture(&avif.colour, frame_limit, deadline, (w, h), |pic, at| {
+    each_picture(&avif.colour, open, deadline, (w, h), |pic, at| {
         if turn.is_none() {
             turn = Some(Turn::of(&avif, pic)?);
         }
@@ -125,21 +168,20 @@ fn decode(bytes: &[u8], pixel_bytes: u64, deadline: Instant) -> Result<Rgba, Ref
     Ok(rgba)
 }
 
-/// Decodes each picture of `image` in turn, each frame at most `frame_limit` pixels, and hands it
-/// to `put` with where its top left goes: a single picture and a grid must be `size`, and a
+/// Decodes each picture of `image` in turn, by the decoder `open` makes, and hands it to `put` with where its top left goes: a single picture and a grid must be `size`, and a
 /// grid's tiles must cover it exactly. Its decoder, and the pictures it keeps for reuse, are gone
 /// when it returns.
-fn each_picture(
+fn each_picture<D: Decoder>(
     image: &Image<'_>,
-    frame_limit: u32,
+    open: impl FnOnce() -> Result<D, Refused>,
     deadline: Instant,
     size: (u32, u32),
-    mut put: impl FnMut(&Picture, (usize, usize)) -> Result<(), Refused>,
+    mut put: impl FnMut(&dyn Frame, (usize, usize)) -> Result<(), Refused>,
 ) -> Result<(), Refused> {
-    let dav1d = &mut Dav1d::open(frame_limit)?;
+    let decoder = &mut open()?;
     match image {
         Image::Coded(c) => {
-            let pic = dav1d.picture(c, deadline)?;
+            let pic = decoder.picture(c, deadline)?;
             if pic.size() != size {
                 return Err(Refused::Broken);
             }
@@ -156,7 +198,7 @@ fn each_picture(
             }
             let mut tile_size = None;
             for (i, tile) in tiles.iter().enumerate() {
-                let pic = dav1d.picture(tile, deadline)?;
+                let pic = decoder.picture(tile, deadline)?;
                 let (tw, th) = pic.size();
                 let first = *tile_size.get_or_insert((tw, th));
                 let covers = |t: u32, n: u32, side: u32| {
@@ -198,7 +240,7 @@ enum Matrix {
 }
 
 impl Turn {
-    fn of(avif: &heif::Avif<'_>, pic: &Picture) -> Result<Turn, Refused> {
+    fn of(avif: &heif::Avif<'_>, pic: &dyn Frame) -> Result<Turn, Refused> {
         let nclx = avif.nclx.unwrap_or_else(|| pic.nclx());
         let rgb = primaries(nclx.primaries);
         let matrix = match nclx.matrix {
@@ -289,10 +331,12 @@ fn primaries(code: u16) -> Option<(JxlPrimaries, JxlWhitePoint)> {
 }
 
 /// A sample plane of a picture.
-struct Plane<'p> {
-    b: &'p [u8],
-    stride: usize,
-    deep: bool,
+pub(crate) struct Plane<'p> {
+    pub(crate) b: &'p [u8],
+    /// Bytes from one row to the next.
+    pub(crate) stride: usize,
+    /// Two bytes a sample.
+    pub(crate) deep: bool,
 }
 
 impl Plane<'_> {
@@ -321,7 +365,13 @@ fn taps(x: usize, shift: u32, len: usize) -> (usize, usize, f32) {
     }
 }
 
-fn write_colour(out: &mut Out<'_>, pic: &Picture, (x0, y0): (usize, usize), t: &Turn, prem: bool) {
+fn write_colour(
+    out: &mut Out<'_>,
+    pic: &dyn Frame,
+    (x0, y0): (usize, usize),
+    t: &Turn,
+    prem: bool,
+) {
     let (pw, ph) = pic.size();
     let (pw, ph) = (pw as usize, ph as usize);
     let (w, h) = (pw.min(out.width - x0), ph.min(out.height - y0));
@@ -398,7 +448,11 @@ fn write_colour(out: &mut Out<'_>, pic: &Picture, (x0, y0): (usize, usize), t: &
     }
 }
 
-fn write_alpha(out: &mut Out<'_>, pic: &Picture, (x0, y0): (usize, usize)) -> Result<(), Refused> {
+fn write_alpha(
+    out: &mut Out<'_>,
+    pic: &dyn Frame,
+    (x0, y0): (usize, usize),
+) -> Result<(), Refused> {
     let (pw, ph) = pic.size();
     let (w, h) = (
         (pw as usize).min(out.width - x0),
@@ -479,7 +533,7 @@ fn zeroed(n: usize) -> Result<Vec<u8>, Refused> {
 }
 
 /// A rav1d decoder: one thread and a frame delay of one. It logs to stderr.
-struct Dav1d(Option<Dav1dContext>);
+pub(crate) struct Dav1d(Option<Dav1dContext>);
 
 /// Leaves the bytes with their owner; rav1d is flushed of them before they go.
 unsafe extern "C" fn keep(_: *const u8, _: Option<SendSyncNonNull<c_void>>) {}
@@ -507,29 +561,7 @@ impl Dav1d {
         }
     }
 
-    /// The picture `coded` holds, rav1d flushed of its bytes before it returns.
-    fn picture(&mut self, coded: &Coded<'_>, deadline: Instant) -> Result<Picture, Refused> {
-        let joined;
-        let bytes: &[u8] = match coded.0.as_slice() {
-            [one] => one,
-            many => {
-                let len = many.iter().map(|e| e.len()).sum();
-                let mut v = Vec::new();
-                v.try_reserve_exact(len).map_err(|_| Refused::Memory)?;
-                many.iter().for_each(|e| v.extend_from_slice(e));
-                joined = v;
-                &joined
-            }
-        };
-        let got = self.decode(bytes, deadline);
-        if let Some(c) = self.0 {
-            // SAFETY: `c` is open; the flush drops every reference to `bytes`.
-            unsafe { dav1d_flush(c) };
-        }
-        got
-    }
-
-    fn decode(&mut self, bytes: &[u8], deadline: Instant) -> Result<Picture, Refused> {
+    fn decode_bytes(&mut self, bytes: &[u8], deadline: Instant) -> Result<Picture, Refused> {
         let c = self.0.ok_or(Refused::Broken)?;
         let mut data = Dav1dData::default();
         let ptr = NonNull::new(bytes.as_ptr().cast_mut()).ok_or(Refused::Broken)?;
@@ -574,6 +606,32 @@ impl Dav1d {
     }
 }
 
+impl Decoder for Dav1d {
+    type Frame<'d> = Picture;
+
+    /// rav1d is flushed of the bytes before it returns.
+    fn picture(&mut self, coded: &Coded<'_>, deadline: Instant) -> Result<Picture, Refused> {
+        let joined;
+        let bytes: &[u8] = match coded.data.as_slice() {
+            [one] => one,
+            many => {
+                let len = many.iter().map(|e| e.len()).sum();
+                let mut v = Vec::new();
+                v.try_reserve_exact(len).map_err(|_| Refused::Memory)?;
+                many.iter().for_each(|e| v.extend_from_slice(e));
+                joined = v;
+                &joined
+            }
+        };
+        let got = self.decode_bytes(bytes, deadline);
+        if let Some(c) = self.0 {
+            // SAFETY: `c` is open; the flush drops every reference to `bytes`.
+            unsafe { dav1d_flush(c) };
+        }
+        got
+    }
+}
+
 impl Drop for Dav1d {
     fn drop(&mut self) {
         // SAFETY: closes the context opened in `open`, once.
@@ -600,14 +658,16 @@ impl Drop for Data {
 }
 
 /// A decoded picture, unreferenced when dropped.
-struct Picture(MaybeUninit<Dav1dPicture>);
+pub(crate) struct Picture(MaybeUninit<Dav1dPicture>);
 
 impl Picture {
     fn get(&self) -> &Dav1dPicture {
         // SAFETY: a Picture is only returned once dav1d_get_picture filled it.
         unsafe { self.0.assume_init_ref() }
     }
+}
 
+impl Frame for Picture {
     fn size(&self) -> (u32, u32) {
         let p = &self.get().p;
         (p.w.max(0) as u32, p.h.max(0) as u32)
@@ -617,7 +677,6 @@ impl Picture {
         self.get().p.bpc.clamp(8, 16) as u32
     }
 
-    /// The chroma planes' horizontal and vertical subsampling shifts.
     fn shift(&self) -> (u32, u32) {
         match self.get().p.layout {
             DAV1D_PIXEL_LAYOUT_I420 => (1, 1),
@@ -646,7 +705,6 @@ impl Picture {
         }
     }
 
-    /// Luma, then the two chroma planes unless the picture is monochrome.
     fn planes(&self) -> Vec<Plane<'_>> {
         let p = self.get();
         let (w, h) = self.size();
@@ -973,7 +1031,10 @@ mod tests {
         }
         let file = still(&items, 1, &[(b"auxl", 2, &[1]), (b"dimg", 2, &tiles)]);
         let far = Instant::now() + NO_HURRY;
-        assert_eq!(decode(&file, BUDGET, far).err(), Some(Refused::Broken));
+        assert_eq!(
+            decode(Codec::Av1, Dav1d::open, &file, BUDGET, far).err(),
+            Some(Refused::Broken)
+        );
     }
 
     #[test]

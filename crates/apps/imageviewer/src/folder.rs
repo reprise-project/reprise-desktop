@@ -175,7 +175,7 @@ fn list_reading(
         let items = reprisefs::listing::try_read_dir(dir, &globs).unwrap_or_default();
         (items.into_iter())
             .filter(|it| !hidden(&it.path))
-            .filter(|it| repriseapp::decode::is_image(&it.path) && it.path.is_file())
+            .filter(|it| repriseapp::decode::is_viewable(&it.path) && it.path.is_file())
             .collect::<Vec<Item>>()
     };
     let mut items = pictures();

@@ -204,11 +204,12 @@ pub(crate) fn picture(bytes: &[u8], budget: Budget) -> Result<Picture, String> {
             stamp: None,
         });
     }
-    let d = Decoders::default_set()
+    let d = Decoders::viewer_set()
         .decode(bytes, (u32::MAX, u32::MAX), budget)
         .map_err(|e| match e {
             Unread::TooLarge => too_large(),
             Unread::Unreadable => cannot_open(),
+            Unread::NoDecoder => tr!("no-heic-decoder"),
         })?;
     Ok(Picture {
         rewrite: Rewrite::of(bytes),

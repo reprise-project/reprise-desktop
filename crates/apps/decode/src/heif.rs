@@ -1,4 +1,4 @@
-//! Where an AVIF's AV1 pictures lie and how they are shown, read from its ISOBMFF boxes (HEIF,
+//! Where a HEIF file's AV1 (AVIF) or HEVC (HEIC) pictures lie and how they are shown, read from its ISOBMFF boxes (HEIF,
 //! ISO/IEC 23008-12, with MIAF's rules): the primary item, or the first sample of an image
 //! sequence when there is none; a grid of tiles; the alpha auxiliary image and whether the colour
 //! is premultiplied by it; `colr`, `clli`, `mdcv`, `irot` and `imir`. Item data is borrowed from
@@ -9,7 +9,24 @@
 
 use std::collections::BTreeMap;
 
-/// An AVIF's first picture and how to show it.
+/// How the pictures are coded; a file's are all of one codec.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Codec {
+    Av1,
+    Hevc,
+}
+
+impl Codec {
+    /// The type of an item, or of a sequence's sample entry, holding one picture.
+    fn kind(self) -> &'static [u8; 4] {
+        match self {
+            Codec::Av1 => b"av01",
+            Codec::Hevc => b"hvc1",
+        }
+    }
+}
+
+/// A file's first picture and how to show it.
 pub struct Avif<'a> {
     /// The picture's size before any turn: the primary item's `ispe` (which a grid's output size
     /// must equal), or a sequence's sample entry.
@@ -39,8 +56,13 @@ pub enum Image<'a> {
     },
 }
 
-/// An AV1 picture's bytes: its extents in order.
-pub struct Coded<'a>(pub Vec<&'a [u8]>);
+/// One coded picture.
+pub struct Coded<'a> {
+    /// Its bytes: its extents in order.
+    pub data: Vec<&'a [u8]>,
+    /// Its `hvcC`, the parameter sets of an HEVC picture.
+    pub hvcc: Option<&'a [u8]>,
+}
 
 /// `colr`'s CICP code points (ITU-T H.273).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -70,20 +92,20 @@ const ALPHA: [&[u8]; 2] = [
     b"urn:mpeg:hevc:2015:auxid:1",
 ];
 
-/// The first picture of AVIF `file`, None for a file this cannot read: not ISOBMFF, cut short,
-/// a picture that is not AV1, or extents outside the file.
-pub fn parse(file: &[u8]) -> Option<Avif<'_>> {
+/// The first picture of `file`, coded by `codec`, None for a file this cannot read: not ISOBMFF, cut short,
+/// a picture of another codec, or extents outside the file.
+pub fn parse(file: &[u8], codec: Codec) -> Option<Avif<'_>> {
     let top = children(file)?;
     if top.first()?.0 != *b"ftyp" {
         return None;
     }
     let found = |kind: &[u8; 4]| top.iter().find(|b| b.0 == *kind).map(|b| b.1);
     if let Some(meta) = found(b"meta")
-        && let Some(still) = still(file, meta)
+        && let Some(still) = still(file, meta, codec)
     {
         return still;
     }
-    sequence(file, found(b"moov")?)
+    sequence(file, found(b"moov")?, codec)
 }
 
 /// The boxes in `b`, end to end: each one's type and body. None when one runs past `b`.
@@ -178,7 +200,7 @@ struct Reference {
 
 /// The primary item of `meta`'s body: Some(None) when it holds one that cannot be read, None
 /// when it has none (a sequence's `meta` may hold no picture).
-fn still<'a>(file: &'a [u8], meta: &'a [u8]) -> Option<Option<Avif<'a>>> {
+fn still<'a>(file: &'a [u8], meta: &'a [u8], codec: Codec) -> Option<Option<Avif<'a>>> {
     let mut r = Bytes { b: meta, at: 0 };
     r.version()?;
     let boxes = children(r.rest())?;
@@ -191,13 +213,14 @@ fn still<'a>(file: &'a [u8], meta: &'a [u8]) -> Option<Option<Avif<'a>>> {
         let v = r.version()?;
         r.id(v)?
     };
-    Some(item_picture(file, &boxes, primary))
+    Some(item_picture(file, &boxes, primary, codec))
 }
 
 fn item_picture<'a>(
     file: &'a [u8],
     boxes: &[([u8; 4], &'a [u8])],
     primary: u32,
+    codec: Codec,
 ) -> Option<Avif<'a>> {
     let found = |kind: &[u8; 4]| boxes.iter().find(|b| b.0 == *kind).map(|b| b.1);
     let types = item_types(found(b"iinf")?)?;
@@ -206,18 +229,23 @@ fn item_picture<'a>(
     let refs = found(b"iref").map_or(Some(Vec::new()), references)?;
     let (props, assoc) = properties(found(b"iprp")?)?;
     let type_of = |id: u32| types.get(&id).copied();
-    let data = |id: u32| locations.get(&id).map(|e| Coded(e.clone()));
     let props_of = |id: u32| -> Vec<([u8; 4], &'a [u8])> {
         let indices = assoc.get(&id).into_iter().flatten();
         indices
             .filter_map(|&i| props.get(usize::from(i).checked_sub(1)?).copied())
             .collect()
     };
+    let data = |id: u32| {
+        let hvcc = props_of(id).into_iter().find(|p| p.0 == *b"hvcC");
+        Some(Coded {
+            data: locations.get(&id)?.clone(),
+            hvcc: hvcc.map(|p| p.1),
+        })
+    };
     let image = |id: u32| -> Option<(Image<'a>, Option<(u32, u32)>)> {
         match &type_of(id)? {
-            b"av01" => Some((Image::Coded(data(id)?), None)),
             b"grid" => {
-                let extents = data(id)?.0;
+                let extents = data(id)?.data;
                 let mut bytes = Vec::new();
                 bytes
                     .try_reserve_exact(extents.iter().map(|e| e.len()).sum())
@@ -241,7 +269,7 @@ fn item_picture<'a>(
                     .find(|x| x.kind == *b"dimg" && x.from == id)?
                     .to
                     .iter()
-                    .map(|&t| (type_of(t)? == *b"av01").then(|| data(t))?)
+                    .map(|&t| (type_of(t)? == *codec.kind()).then(|| data(t))?)
                     .collect::<Option<Vec<_>>>()?;
                 if tiles.len() as u64 != u64::from(rows) * u64::from(cols) {
                     return None;
@@ -254,6 +282,7 @@ fn item_picture<'a>(
                 };
                 Some((grid, Some(size)))
             }
+            kind if kind == codec.kind() => Some((Image::Coded(data(id)?), None)),
             _ => None,
         }
     };
@@ -468,11 +497,11 @@ fn properties(iprp: &[u8]) -> Option<(Vec<([u8; 4], &[u8])>, BTreeMap<u32, Vec<u
 
 /// The first sample of a sequence's first AV1 picture track, with the first sample of its alpha
 /// track (an `auxv` track whose `auxl` reference names it).
-fn sequence<'a>(file: &'a [u8], moov: &'a [u8]) -> Option<Avif<'a>> {
+fn sequence<'a>(file: &'a [u8], moov: &'a [u8], codec: Codec) -> Option<Avif<'a>> {
     let tracks = children(moov)?
         .into_iter()
         .filter(|b| b.0 == *b"trak")
-        .map(|b| track(file, b.1))
+        .map(|b| track(file, b.1, codec))
         .collect::<Option<Vec<_>>>()?;
     let colour = tracks
         .iter()
@@ -482,8 +511,8 @@ fn sequence<'a>(file: &'a [u8], moov: &'a [u8]) -> Option<Avif<'a>> {
         .find(|t| t.handler == *b"auxv" && t.sample.is_some() && t.aux_of.contains(&colour.id));
     let mut avif = Avif {
         size: colour.size,
-        colour: Image::Coded(Coded(vec![colour.sample?])),
-        alpha: alpha.and_then(|a| Some(Image::Coded(Coded(vec![a.sample?])))),
+        colour: Image::Coded(colour.coded()?),
+        alpha: alpha.and_then(|a| Some(Image::Coded(a.coded()?))),
         premultiplied: false,
         nclx: None,
         icc: None,
@@ -511,14 +540,24 @@ struct Track<'a> {
     handler: [u8; 4],
     /// The tracks an `auxl` reference names.
     aux_of: Vec<u32>,
-    /// The first sample, when the first sample entry is AV1.
+    /// The first sample, when the first sample entry is of the codec asked for.
     sample: Option<&'a [u8]>,
     size: (u32, u32),
     /// The boxes inside the sample entry.
     entry_boxes: Vec<([u8; 4], &'a [u8])>,
 }
 
-fn track<'a>(file: &'a [u8], trak: &'a [u8]) -> Option<Track<'a>> {
+impl<'a> Track<'a> {
+    fn coded(&self) -> Option<Coded<'a>> {
+        let hvcc = self.entry_boxes.iter().find(|b| b.0 == *b"hvcC");
+        Some(Coded {
+            data: vec![self.sample?],
+            hvcc: hvcc.map(|b| b.1),
+        })
+    }
+}
+
+fn track<'a>(file: &'a [u8], trak: &'a [u8], codec: Codec) -> Option<Track<'a>> {
     let boxes = children(trak)?;
     let found = |within: &[([u8; 4], &'a [u8])], kind: &[u8; 4]| {
         within.iter().find(|b| b.0 == *kind).map(|b| b.1)
@@ -564,7 +603,7 @@ fn track<'a>(file: &'a [u8], trak: &'a [u8]) -> Option<Track<'a>> {
     let Some(&(kind, entry)) = children(r.rest())?.first() else {
         return Some(track);
     };
-    if kind != *b"av01" {
+    if kind != *codec.kind() {
         return Some(track);
     }
     let mut r = Bytes { b: entry, at: 24 };
@@ -632,8 +671,8 @@ mod tests {
     #[test]
     fn an_item_of_many_extents_or_of_whole_file_extents_beside_others_is_unreadable() {
         let with = |sizes, extents| replaced_in_meta(&picture(), b"iloc", &iloc(sizes, extents));
-        let item = |file: &[u8]| match parse(file).map(|a| a.colour) {
-            Some(Image::Coded(c)) => Some(c.0.len()),
+        let item = |file: &[u8]| match parse(file, Codec::Av1).map(|a| a.colour) {
+            Some(Image::Coded(c)) => Some(c.data.len()),
             _ => None,
         };
         assert_eq!(item(&with(4, MAX_EXTENTS)), Some(16));
@@ -666,7 +705,7 @@ mod tests {
         });
         let file = crate::avif_pictures::still(&items, 1, &[(b"dimg", 1, &tiles)]);
         let started = std::time::Instant::now();
-        let avif = parse(&file).expect("the grid");
+        let avif = parse(&file, Codec::Av1).expect("the grid");
         let took = started.elapsed();
         assert!(matches!(avif.colour, Image::Grid { ref tiles, .. } if tiles.len() == 255 * 255));
         assert!(took.as_secs() < 5, "parsed in {took:?}");

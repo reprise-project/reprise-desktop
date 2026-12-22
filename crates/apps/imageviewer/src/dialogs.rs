@@ -15,8 +15,8 @@ pub(crate) fn pictures() -> PathBuf {
 }
 
 fn filters() -> Vec<String> {
-    let globs: Vec<String> = repriseapp::decode::EXTS
-        .iter()
+    let globs: Vec<String> = (repriseapp::decode::EXTS.iter())
+        .chain(&repriseapp::decode::HEIC_EXTS)
         .map(|e| format!("*.{e}"))
         .collect();
     vec![

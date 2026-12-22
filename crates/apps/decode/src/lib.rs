@@ -1,9 +1,10 @@
-//! reprise-decode turns a picture file (JPEG XL or AVIF) or an SVG icon into its pixels in a
+//! reprise-decode turns a picture file (JPEG XL, AVIF or HEIC) or an SVG icon into its pixels in a
 //! process of its own, so a decoder's crash, abort or runaway allocation costs that process and
 //! never the program that asked. The program starts it as
 //! `reprise-decode --file BYTES --pixels BYTES --deadline SECONDS` for one picture, or
 //! `reprise-decode --serve` for SVG icons until it closes stdin ([`svg`]), and speaks
-//! [`reprise_decode_protocol`] to it.
+//! [`reprise_decode_protocol`] to it. `--hevc` after one picture's limits loads libde265 for a HEIC
+//! before the confinement, which opens no file ([`hevc`]).
 
 pub mod avif;
 #[cfg(test)]
@@ -12,6 +13,7 @@ mod colour;
 pub mod confine;
 pub mod heapcap;
 pub mod heif;
+pub mod hevc;
 pub mod jxl;
 #[cfg(test)]
 mod pictures;
@@ -40,6 +42,8 @@ pub enum Refused {
     Memory,
     /// The decode ran past its time limit.
     Time,
+    /// The library that decodes its format is not installed.
+    NoDecoder,
     /// Not a file of its format the decoder reads, or cut short.
     Broken,
 }
@@ -78,6 +82,10 @@ pub fn serve(input: &mut impl Read, output: &mut impl Write, limits: Limits) -> 
                     avif::first_frame(&bytes, limits.pixels, limits.deadline),
                     "an AVIF",
                 ),
+                Format::Heic => (
+                    hevc::first_frame(&bytes, limits.pixels, limits.deadline),
+                    "a HEIC",
+                ),
             };
             drop(bytes);
             match decoded {
@@ -87,6 +95,7 @@ pub fn serve(input: &mut impl Read, output: &mut impl Write, limits: Limits) -> 
                     );
                 }
                 Err(Refused::Size | Refused::Memory) => Reply::TooLarge,
+                Err(Refused::NoDecoder) => Reply::NoDecoder,
                 Err(Refused::Time) => Reply::Unreadable(format!(
                     "the decode ran past its {} s limit",
                     limits.deadline.as_secs()

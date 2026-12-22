@@ -128,7 +128,7 @@ pub fn pictures(entries: &[Entry], inner_dir: &Path) -> Vec<Entry> {
         .filter(|e| e.kind == Kind::File && e.path.parent() == Some(inner_dir))
         .filter(|e| {
             let name = e.path.file_name().unwrap_or_default();
-            !name.as_encoded_bytes().starts_with(b".") && repriseapp::decode::is_image(&e.path)
+            !name.as_encoded_bytes().starts_with(b".") && repriseapp::decode::is_viewable(&e.path)
         })
         .take(MOST_PICTURES)
         .cloned()

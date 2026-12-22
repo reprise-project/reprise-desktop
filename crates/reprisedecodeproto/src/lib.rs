@@ -24,6 +24,8 @@ pub const PROTOCOL: u8 = 1;
 pub enum Format {
     Jxl = 1,
     Avif = 2,
+    // 3 is [`serve::SVG`].
+    Heic = 4,
 }
 
 impl Format {
@@ -31,10 +33,15 @@ impl Format {
         match byte {
             1 => Some(Format::Jxl),
             2 => Some(Format::Avif),
+            4 => Some(Format::Heic),
             _ => None,
         }
     }
 }
+
+/// The argument a [`Format::Heic`] request adds after the limits: reprise-decode loads the library
+/// that decodes it before it confines itself.
+pub const HEVC_ARG: &str = "--hevc";
 
 /// The bytes ahead of the file: [`PROTOCOL`], the format and the file's length (little-endian).
 pub const REQUEST_LEN: usize = 10;
@@ -145,6 +152,8 @@ pub const REPLY_TOO_LARGE: u8 = 1;
 pub const REPLY_UNREADABLE: u8 = 2;
 /// reprise-decode could not take the request (another version, a format it lacks); why follows.
 pub const REPLY_FAILED: u8 = 3;
+/// The library that decodes the format is not installed.
+pub const REPLY_NO_DECODER: u8 = 4;
 
 /// The bytes of a picture reply ahead of its RGBA.
 pub const PICTURE_HEAD: usize = 9;
@@ -213,6 +222,7 @@ pub enum Reply {
     TooLarge,
     Unreadable(String),
     Failed(String),
+    NoDecoder,
 }
 
 impl Reply {
@@ -220,6 +230,7 @@ impl Reply {
         match self {
             Reply::Picture(p) => out.write_all(&p.reply)?,
             Reply::TooLarge => out.write_all(&[REPLY_TOO_LARGE])?,
+            Reply::NoDecoder => out.write_all(&[REPLY_NO_DECODER])?,
             Reply::Unreadable(why) => {
                 out.write_all(&[REPLY_UNREADABLE])?;
                 out.write_all(why.as_bytes())?;
@@ -244,6 +255,7 @@ impl Reply {
                 .map(Reply::Picture)
                 .ok_or(BadReply::Size),
             REPLY_TOO_LARGE => Ok(Reply::TooLarge),
+            REPLY_NO_DECODER => Ok(Reply::NoDecoder),
             REPLY_UNREADABLE => Ok(Reply::Unreadable(text(&bytes[1..]))),
             REPLY_FAILED => Ok(Reply::Failed(text(&bytes[1..]))),
             other => Err(BadReply::Tag(other)),
@@ -294,6 +306,12 @@ mod tests {
             Request::from_bytes(&avif).map(|r| r.format),
             Ok(Format::Avif)
         );
+        let mut heic = b;
+        heic[1] = 4;
+        assert_eq!(
+            Request::from_bytes(&heic).map(|r| r.format),
+            Ok(Format::Heic)
+        );
         let mut other = b;
         other[1] = 3;
         assert_eq!(Request::from_bytes(&other), Err(Unknown::Format(3)));
@@ -310,6 +328,7 @@ mod tests {
         for reply in [
             Reply::Picture(Picture::new(2, 1, &[1, 2, 3, 4, 5, 6, 7, 8]).unwrap()),
             Reply::TooLarge,
+            Reply::NoDecoder,
             Reply::Unreadable("cut short".into()),
             Reply::Failed("another version".into()),
         ] {

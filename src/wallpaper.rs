@@ -364,6 +364,7 @@ impl Helper {
         let name = match format {
             Format::Jxl => "JPEG XL",
             Format::Avif => "AVIF",
+            Format::Heic => "HEIC",
         };
         match self.picture(path, format, wanted) {
             Ok(d) => Some(d),

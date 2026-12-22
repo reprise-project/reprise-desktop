@@ -224,7 +224,7 @@ fn save_copy(from: &Shown, to: &Path, how: &Still, encode: Encoder) -> Result<Sa
     let file = read(&from.path).ok();
     let fresh = match &file {
         Some(bytes) if fingerprint(bytes) != from.fingerprint => Some(
-            Decoders::default_set()
+            Decoders::viewer_set()
                 .decode(bytes, (u32::MAX, u32::MAX), Budget::viewer())
                 .map_err(|_| {
                     tr!(
