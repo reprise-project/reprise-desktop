@@ -793,7 +793,7 @@ pub(crate) fn current() -> Option<Arc<Meter>> {
 }
 
 /// Asks the host about an entry of a folder copy that failed: the entry's source path and the
-/// error. Returns the host's [`Decision`] and, for a Skip, how the put names the entry.
+/// error. Returns the host's [`Decision`] and, for a Skip or a Cancel, how the put names the entry.
 pub(crate) type EntryAsk = Box<dyn Fn(&Path, std::io::Error) -> (Decision, Why)>;
 
 thread_local! {

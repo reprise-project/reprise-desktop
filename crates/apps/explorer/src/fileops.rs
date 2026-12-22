@@ -3489,7 +3489,7 @@ mod tests;
 
 /// The title and text of the box an Undo, or a Redo when `redoing`, that `e` stopped shows.
 pub(crate) fn undo_failure(e: &std::io::Error, redoing: bool) -> (String, String) {
-    let e = reprisekit::ioerr::why(e);
+    let e = reprisefs::ops::on_a_line(&reprisekit::ioerr::why(e));
     let e = e.trim_end_matches('.');
     match redoing {
         true => (tr!("redo-failed-title"), tr!("redo-failed", e = e)),

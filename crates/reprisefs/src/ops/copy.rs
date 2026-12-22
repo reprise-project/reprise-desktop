@@ -410,7 +410,10 @@ fn copy_entries(
                 Err(e) => e,
             };
             match crate::progress::entry_failed(&from_path, e) {
-                Err(e) => return Err(in_tree(os.as_ref(), e)),
+                Err(e) => {
+                    let e = super::unfit::met(e, os, to.path);
+                    return Err(in_tree(os.as_ref(), e));
+                }
                 Ok((Decision::Retry, _)) => {}
                 Ok((Decision::Skip, why)) => {
                     match cut.take_if(|c| c.remove(to.dir.as_fd()).is_err()) {

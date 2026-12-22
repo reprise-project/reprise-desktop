@@ -417,7 +417,7 @@ impl PutJob {
                             unmake(&into, &made);
                             PutEvent::Failed {
                                 index,
-                                error: met(error, &into, &it.src),
+                                error: met(error, &into, &it.src, &it.src),
                                 merged,
                                 inside: false,
                             }
@@ -631,7 +631,7 @@ fn entry_ask<W: Fn() + Send + Sync + 'static>(
     Some(Box::new(move |from: &Path, e| {
         let error = ops::PutError::Io(e);
         let cause = cause(&error, &src, &dir, drive);
-        let error = met(error, &dir, &src);
+        let error = met(error, &dir, &src, from);
         let why = error.to_string();
         if m.skips(cause) {
             return (Decision::Skip, ops::Why::Failed(why));
@@ -651,21 +651,25 @@ fn entry_ask<W: Fn() + Send + Sync + 'static>(
             }
             false => Decision::Abort,
         };
-        if matches!(d, Decision::Abort | Decision::Pending) {
+        let cancelled = matches!(d, Decision::Abort | Decision::Pending);
+        if cancelled {
             declined.set(true);
         }
-        match m.skips(cause) {
+        match cancelled || m.skips(cause) {
             true => (d, ops::Why::Failed(why)),
             false => (d, ops::Why::Skipped),
         }
     }))
 }
 
-/// `e`, or that the server `dir` or `src` is on does not answer ([`crate::netshare::met`]).
-fn met(e: ops::PutError, dir: &Path, src: &Path) -> ops::PutError {
+/// `e`, met at `from`, which is `src` or in it, or that the server `dir` or `src` is on does not
+/// answer ([`crate::netshare::met`]) or the drive cannot hold its name ([`ops::unfit::met`]).
+fn met(e: ops::PutError, dir: &Path, src: &Path, from: &Path) -> ops::PutError {
     match e {
         ops::PutError::Io(e) => {
-            ops::PutError::Io(crate::netshare::met(src, crate::netshare::met(dir, e)))
+            let e = crate::netshare::met(src, crate::netshare::met(dir, e));
+            let name = from.file_name().unwrap_or_default();
+            ops::PutError::Io(ops::unfit::met(e, name, dir))
         }
         e => e,
     }
@@ -1228,6 +1232,31 @@ mod tests {
         assert!(entry_ask(&item(src.clone(), DropOp::Copy), 0, to, &m, &tx, &wake, &no).is_some());
         assert!(entry_ask(&item(src.clone(), DropOp::Move), 0, to, &m, &tx, &wake, &no).is_some());
         assert!(entry_ask(&item(src, DropOp::Shortcut), 0, to, &m, &tx, &wake, &no).is_none());
+    }
+
+    #[test]
+    fn a_cancel_about_a_file_inside_keeps_the_reason_its_box_gave() {
+        const FAT: u64 = 0x4d44;
+        let (tx, _rx) = channel();
+        // An ended job hears Cancel at once.
+        let tx = Arc::new(Failures {
+            tx,
+            ended: Arc::new(true.into()),
+            give_up: Arc::default(),
+        });
+        let m = Arc::new(Meter::default());
+        m.ask_on_failure();
+        let (wake, declined) = (Arc::new(|| {}), std::rc::Rc::default());
+        let to = (Path::new("/"), None);
+        let it = item(PathBuf::from("/src"), DropOp::Copy);
+        let ask = entry_ask(&it, 0, to, &m, &tx, &wake, &declined).unwrap();
+        ops::FS_TYPE.set(Some(FAT));
+        let e = std::io::Error::from_raw_os_error(libc::EINVAL);
+        let answer = ask(Path::new("/src/What: when?.txt"), e);
+        ops::FS_TYPE.set(None);
+        let why = "This drive cannot hold a name with the character ':'.";
+        assert_eq!(answer, (Decision::Abort, ops::Why::Failed(why.into())));
+        assert!(declined.get());
     }
 
     /// A folder `src` on one drive holding `a.txt`, `sub/b.txt` (mode 000), `sub/c.txt` and a link

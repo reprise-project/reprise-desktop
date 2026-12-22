@@ -117,7 +117,7 @@ impl Walk<'_> {
                 }
                 Entry::Stopped(e) => return stopped_part(run, self.stop, left, rest(i), e),
                 Entry::Declined(why) => {
-                    left.add(name, Why::Failed(why));
+                    left.add(name, why);
                     return stopped_part(run, self.stop, left, rest(i + 1), declined().into());
                 }
             }

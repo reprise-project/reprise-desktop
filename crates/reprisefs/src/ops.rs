@@ -10,6 +10,7 @@ pub(crate) mod links;
 mod mounts;
 mod parts;
 mod put;
+pub(crate) mod unfit;
 
 #[cfg(test)]
 pub(crate) use copy::BEFORE_READ;
@@ -43,7 +44,7 @@ pub(crate) use mounts::mount_points;
 pub use mounts::{is_mount_point, mount_root, refuse_holding_mount, refuse_mount_point};
 pub(crate) use parts::{Part, collect_left, settle_left};
 #[cfg(test)]
-pub(crate) use put::{AFTER_BINNING, FLUSHES, IN_FLUSH};
+pub(crate) use put::{AFTER_BINNING, FLUSHES, FS_TYPE, IN_FLUSH};
 pub(crate) use put::{
     Landing, Restored, Unlanded, Unmerged, go_on, land_part, merge_back, merge_clashes,
     merge_restoring, put_in_until, refuse_stuck_move, remove_moved, rename2, sync_landed,
