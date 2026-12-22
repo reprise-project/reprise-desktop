@@ -105,7 +105,7 @@ impl State {
             MenuPick::NotifyProgram { key, row } => {
                 crate::notifycenter::pick_program(self, &key, row)
             }
-            MenuPick::Layout(i) => self.set_layout(i),
+            MenuPick::Layout(i) => self.pick_layout(i),
             MenuPick::NightLight(row) => crate::nightlight::pick(self, row),
             MenuPick::Sharing(sharer) => crate::sharingmenu::pick(self, sharer),
             MenuPick::GreeterPower(a) => crate::greeterview::power(self, a),

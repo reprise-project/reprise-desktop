@@ -267,6 +267,7 @@ pub struct FileScreenshot {
 pub struct FileOsd {
     pub caps_lock: Option<bool>,
     pub num_lock: Option<bool>,
+    pub layout: Option<bool>,
 }
 
 #[derive(Deserialize, Default)]

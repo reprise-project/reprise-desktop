@@ -202,7 +202,7 @@ pub fn keyboard(a: Area, models: &[Model]) -> Form {
         a,
         "osd_group",
         y,
-        40,
+        60,
         &tr!("pages-input-on-screen-display"),
     ));
     items.push(Item::check(
@@ -216,6 +216,12 @@ pub fn keyboard(a: Area, models: &[Model]) -> Form {
         GX + a.gw() / 2,
         y + 18,
         &tr!("pages-input-show-num-lock"),
+    ));
+    items.push(Item::check(
+        "osd_layout",
+        GX,
+        y + 38,
+        &tr!("pages-input-show-layout"),
     ));
     Form::new(items)
 }

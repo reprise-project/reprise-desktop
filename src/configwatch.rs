@@ -582,7 +582,7 @@ pub fn reload(state: &mut State, cfg: Config) {
     state.water_configured();
     let geometry_changed = changes.outputs && state.apply_output_config(&old);
     if changes.keyboard {
-        state.apply_keyboard();
+        state.keyboard_reconfigured(&old.keyboard);
     }
     state.aids_configured();
     let (was, now) = (&old.accessibility, &state.config.accessibility);

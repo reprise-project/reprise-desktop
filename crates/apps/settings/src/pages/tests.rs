@@ -1069,6 +1069,7 @@ fn values_go_in_and_come_back_out() {
         preview_taskbar: false,
         osd_caps_lock: false,
         osd_num_lock: false,
+        osd_layout: false,
         auto_rotate: false,
         previews_fps: 24,
         switcher_style: "thumbnails".into(),

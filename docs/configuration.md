@@ -56,7 +56,7 @@ If the file is broken when you log in, Reprise starts with the defaults.
 | `[recording]` | Video and audio codecs, encoder, rate control and FPS ([below](#recording)) |
 | `[remote_desktop]` | Port, quality, FPS, encoder, sound and lock behaviour ([below](#remote-desktop)) |
 | `[debug]` | Debug overlay |
-| `[osd]` | `caps_lock` and `num_lock` on-screen indicators (both on by default) |
+| `[osd]` | `caps_lock`, `num_lock` and `layout` on-screen indicators (all on by default); `layout` names the keyboard layout you switch to |
 | `[[keybinds]]` | Custom shortcuts layered over defaults (`action = "spawn"` or `"none"`); keys may end in a mouse wheel notch or button (`Super+Ctrl+WheelDown`, `Super+Back`) |
 | `[[global_shortcuts]]`, `[portal]` | Portal global shortcuts, `shortcuts_denied` and `shortcuts_sandboxed` |
 | `[[startmenu_changes]]`, `[[startmenu]]`, `startmenu_style` | Classic Start menu edits or full replacement, and Start menu style |
