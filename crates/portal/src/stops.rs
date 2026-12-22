@@ -160,7 +160,6 @@ impl Stops {
                 let read = read_state(&file);
                 let mut b = lock(&book);
                 b.unread = read.is_err();
-                b.unsaved = b.unread;
                 match read {
                     Ok(listed) => {
                         for (key, grant) in listed {
@@ -168,7 +167,10 @@ impl Stops {
                             *held = held.take().or(grant);
                         }
                     }
-                    Err(_) => return,
+                    Err(_) => {
+                        b.unsaved = true;
+                        return;
+                    }
                 }
             }
             let (file, text) = {
