@@ -22,11 +22,18 @@ const BACKENDS: &[&str] = &[
 #[derive(Debug)]
 struct Silent {
     server: String,
+    /// The share's address once gvfs dropped the mount: only a new connection to it, which mounts
+    /// it in the same folder, brings the share back.
+    lost: Option<String>,
 }
 
 impl std::fmt::Display for Silent {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&tr!("server-silent", server = self.server.as_str()))
+        let server = self.server.as_str();
+        f.write_str(&match &self.lost {
+            Some(address) => tr!("server-lost", server = server, address = address.as_str()),
+            None => tr!("server-silent", server = server),
+        })
     }
 }
 
@@ -59,13 +66,27 @@ pub(crate) fn is_silent(e: &io::Error) -> bool {
 /// not followed: it leads nowhere once the share is gone.
 pub fn silent(path: &Path) -> Option<io::Error> {
     let (share, server) = share_at(path)?;
-    let share = crate::ops::at::c_path(&share).ok()?;
-    match crate::ops::at::id_now(crate::ops::at::cwd(), &share) {
+    let c_share = crate::ops::at::c_path(&share).ok()?;
+    match crate::ops::at::id_now(crate::ops::at::cwd(), &c_share) {
         Err(e) if e.kind() != ErrorKind::PermissionDenied => {
-            Some(io::Error::new(ErrorKind::NotConnected, Silent { server }))
+            let gone = e.kind() == ErrorKind::NotFound;
+            let lost = gone.then(|| address_shown(&share)).flatten();
+            Some(io::Error::new(
+                ErrorKind::NotConnected,
+                Silent { server, lost },
+            ))
         }
         _ => None,
     }
+}
+
+/// The address of `share` for a message: a password typed into its user is left out with the user.
+fn address_shown(share: &Path) -> Option<String> {
+    let mut address = super::Address::parse(&super::address_of(share)?)?;
+    address
+        .user
+        .take_if(|u| u.to_ascii_lowercase().contains("%3a"));
+    Some(address.uri())
 }
 
 /// The folder of the share holding `path`, and its server.
@@ -120,10 +141,16 @@ mod tests {
             let e = met(&t.path().join(path), io::Error::from_raw_os_error(errno));
             reprisekit::ioerr::why(&e)
         };
-        let gone = "sftp:host=my%20server,port=2222/home/u/a.txt";
+        let gone = "sftp:host=nas,port=2222,user=ann/home/u/a.txt";
+        let lost = "The connection to nas was lost. \
+            Open sftp://ann@nas:2222/ in a new Explorer window, then try again";
+        assert_eq!(said(gone, libc::EIO), lost);
+        let secret = said("sftp:host=nas,user=ann%3Ahunter2/a.txt", libc::EIO);
+        assert!(secret.contains("Open sftp://nas/ in"), "{secret}");
         assert_eq!(
-            said(gone, libc::EIO),
-            "The server my server no longer answers"
+            said("sftp:host=my%20server/a.txt", libc::EIO),
+            "The server my server no longer answers",
+            "a host no address can hold"
         );
         assert_eq!(said(gone, libc::ENOENT), said(gone, libc::EINVAL));
         assert_eq!(said(gone, libc::ENOSPC), "The drive is full");
@@ -134,7 +161,7 @@ mod tests {
         let named = crate::ops::in_tree(Path::new("Many/a.txt"), e);
         assert_eq!(
             reprisekit::ioerr::why(&named),
-            "Many/a.txt: The server my server no longer answers"
+            format!("Many/a.txt: {lost}")
         );
         assert_eq!(
             said(&format!("{there}/a.txt"), libc::ENOENT),
@@ -147,6 +174,14 @@ mod tests {
             "a phone is no server"
         );
         assert!(silent(Path::new("/nowhere/a.txt")).is_none());
+        let file = t.path().join("file");
+        std::fs::write(&file, "").unwrap();
+        ROOT.set(Some(file));
+        assert_eq!(
+            said("file/sftp:host=nas/a.txt", libc::EIO),
+            "The server nas no longer answers",
+            "its folder is there and answers with an error"
+        );
         ROOT.set(None);
     }
 }

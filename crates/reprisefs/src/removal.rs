@@ -530,7 +530,7 @@ mod tests {
             panic!("{got:?}");
         };
         let why = reprisekit::ioerr::why(error);
-        assert_eq!(why, "The server nas no longer answers");
+        assert!(why.starts_with("The connection to nas was lost."), "{why}");
     }
 
     /// Runs `job` to its end, moving `clock` an hour on at each turn once `stuck` holds, so only
