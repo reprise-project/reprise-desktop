@@ -579,6 +579,51 @@ fn reopen_argv_puts_the_argument_in_the_file_slot_else_after_the_command() {
 }
 
 #[test]
+fn a_shortcut_to_an_allowed_launcher_reaches_what_that_launcher_opens() {
+    let t = tempfile::tempdir().unwrap();
+    let launcher = |name: &str, exec: &str| {
+        let path = t.path().join(format!("{name}.desktop"));
+        let text = format!("[Desktop Entry]\nType=Application\nName={name}\nExec={exec}\n");
+        write_launcher(&path, &text).ok().map(|()| path)
+    };
+    let to = |path: &Path| format!("/usr/bin/xdg-open {}", path.display());
+    let Some(tool) = launcher("tool", "/bin/sh -c x") else {
+        eprintln!("SKIPPED: {} takes no user xattrs", t.path().display());
+        return;
+    };
+    use std::os::unix::fs::PermissionsExt;
+    let argv = |r| match r {
+        Reached::Shortcut(Ok(open)) => open.argv,
+        other => panic!("{other:?}"),
+    };
+    let reached = |file: PathBuf| reached(file.into(), "");
+    assert_eq!(argv(reached(tool.clone())), ["/bin/sh", "-c", "x"]);
+    std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o644)).unwrap();
+    assert_eq!(
+        reached(tool.clone()),
+        Reached::File(tool.clone().into()),
+        "one not allowed is a file, which asks"
+    );
+    let link = t.path().join("web.desktop");
+    write_launcher(&link, &link_text("web", "https://example.org/").unwrap()).unwrap();
+    assert_eq!(argv(reached(link)), ["xdg-open", "https://example.org/"]);
+    if !Path::new("/usr/bin/xdg-open").exists() {
+        eprintln!("SKIPPED: no xdg-open to plan with");
+        return;
+    }
+    let doc = launcher("doc", &to(&tool)).unwrap();
+    let doc2 = launcher("doc2", &to(&doc)).unwrap();
+    assert_eq!(reached(doc2), Reached::File(tool.into()));
+    let own = t.path().join("own.desktop");
+    launcher("own", &to(&own)).unwrap();
+    assert_eq!(
+        reached(own.clone()),
+        Reached::File(own.into()),
+        "one that names itself ends"
+    );
+}
+
+#[test]
 fn a_document_shortcut_names_its_file_in_every_form_xdg_open_takes() {
     let entry = |exec: &str, terminal: bool| {
         let text = format!(

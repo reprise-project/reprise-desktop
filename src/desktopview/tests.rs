@@ -4751,6 +4751,18 @@ fn a_document_shortcut_opens_its_file_as_the_files_icon_does_and_a_folder_with_x
         }
         assert!(recorded.is_empty(), "nothing ran: {recorded:?}");
     }
+    let allowed = dir.join("Allowed.desktop");
+    std::fs::write(
+        &allowed,
+        "[Desktop Entry]\nType=Application\nName=Allowed\nExec=true --allowed\n",
+    )
+    .unwrap();
+    crate::harness::trust_launcher(&allowed);
+    let (asks, recorded) = open(4, &allowed);
+    assert!(
+        asks.is_none() && recorded.len() == 1 && recorded[0].ends_with("/true"),
+        "a launcher the person allowed launches: {asks:?} {recorded:?}"
+    );
     let (asks, recorded) = open(3, &folder);
     assert!(
         asks.is_none() && recorded.len() == 1 && recorded[0].ends_with("reprise-explorer"),

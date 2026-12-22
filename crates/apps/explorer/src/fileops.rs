@@ -2531,34 +2531,6 @@ impl Explorer {
         self.message_box(&tr!("send-to-mail-recipient"), text, ctx)
     }
 
-    /// What a launcher shortcut that is a document shortcut opens ([`apps::LaunchPlan::opens`]);
-    /// None for any other shortcut or a launcher refused. Stats the program's path, so off the
-    /// loop.
-    pub fn shortcut_opens(shortcut: &apps::Shortcut, terminal: &str) -> Option<apps::Document> {
-        let apps::Shortcut::App(app) = shortcut else {
-            return None;
-        };
-        apps::launch_plan(app, terminal).ok()?.opens().cloned()
-    }
-
-    /// How a launcher or web link shortcut opens, a launcher in a `Terminal=true` entry's
-    /// `terminal` as its plan says ([`apps::LaunchPlan`]). Stats the program's path, so off the
-    /// loop.
-    pub fn open_for(
-        shortcut: &apps::Shortcut,
-        terminal: &str,
-    ) -> Result<reprisefs::props::Opening, apps::ExecRefused> {
-        use reprisefs::props::Opening;
-        Ok(match shortcut {
-            apps::Shortcut::App(app) => apps::launch_plan(app, terminal)?.opening(),
-            apps::Shortcut::Link(link) => Opening {
-                argv: vec!["xdg-open".into(), link.url.clone().into()],
-                app: None,
-                dir: None,
-            },
-        })
-    }
-
     /// The box for a desktop entry Reprise refuses to run; nothing runs.
     pub(crate) fn exec_refused(&mut self, refused: &apps::ExecRefused, ctx: &mut Ctx) -> Reply {
         self.message_box(&refused.name, refused.to_string(), ctx)

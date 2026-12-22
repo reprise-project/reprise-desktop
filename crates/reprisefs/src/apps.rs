@@ -789,6 +789,59 @@ impl Shortcut {
             Shortcut::Link(l) => l.icon.as_deref().unwrap_or("text-html"),
         }
     }
+
+    /// How it opens: a launcher as its plan says ([`LaunchPlan`]), a `Terminal=true` entry in the
+    /// `terminal` command line, a web link in the browser. Stats the program's path, so a host asks
+    /// it off its event loop.
+    pub fn opening(&self, terminal: &str) -> Result<crate::props::Opening, ExecRefused> {
+        Ok(match self {
+            Shortcut::App(app) => launch_plan(app, terminal)?.opening(),
+            Shortcut::Link(link) => crate::props::Opening {
+                argv: vec!["xdg-open".into(), link.url.clone().into()],
+                app: None,
+                dir: None,
+            },
+        })
+    }
+
+    /// What it opens when it is a document shortcut ([`LaunchPlan::opens`]); None for any other or
+    /// a launcher refused. Stats the program's path, so off the loop.
+    pub fn opens(&self, terminal: &str) -> Option<Document> {
+        match self {
+            Shortcut::App(app) => launch_plan(app, terminal).ok()?.opens().cloned(),
+            Shortcut::Link(_) => None,
+        }
+    }
+}
+
+/// What opening a file by its icon comes to ([`reached`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Reached {
+    /// This opens by what it is: the file asked about, or the file or folder its document shortcut
+    /// names.
+    File(Document),
+    /// A shortcut the person allowed opens as itself, unasked.
+    Shortcut(Result<crate::props::Opening, ExecRefused>),
+}
+
+/// The most document shortcuts that lead on to one another.
+const MAX_SHORTCUTS: usize = 8;
+
+/// What opening `at` reaches: `at`, or, for a launcher or link the person allowed
+/// ([`shortcut_at`]), what its own icon opens. Reads the file, so a host asks it off its event
+/// loop.
+pub fn reached(mut at: Document, terminal: &str) -> Reached {
+    for _ in 0..MAX_SHORTCUTS {
+        let meta = std::fs::metadata(&at.file).ok();
+        let Some(shortcut) = meta.and_then(|m| shortcut_at(&at.file, &m)) else {
+            break;
+        };
+        match shortcut.opens(terminal) {
+            Some(next) => at = next,
+            None => return Reached::Shortcut(shortcut.opening(terminal)),
+        }
+    }
+    Reached::File(at)
 }
 
 /// The shortcut the file at `path` is (`meta` followed through a symlink);
