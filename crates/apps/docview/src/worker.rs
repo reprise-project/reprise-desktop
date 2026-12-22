@@ -67,6 +67,8 @@ struct State<K> {
     generation: u64,
     /// The last open whose document took the renderer over from the one before.
     committed: u64,
+    /// The last such open the viewer shows ([`Worker::took`]).
+    taken: u64,
     /// An open is under way.
     opening: bool,
     wants: Vec<Want<K>>,
@@ -92,6 +94,7 @@ impl<K: Clone + PartialEq + Send + 'static> Worker<K> {
                 open: None,
                 generation: 0,
                 committed: 0,
+                taken: 0,
                 opening: false,
                 wants: Vec::new(),
                 drawing: None,
@@ -125,6 +128,12 @@ impl<K: Clone + PartialEq + Send + 'static> Worker<K> {
             let busy = s.drawing.is_some() || s.opening;
             s.stop.store(busy, Ordering::Relaxed);
         });
+    }
+
+    /// The viewer shows the document open `generation` gave. Until it does, a later open that
+    /// fails or is given up goes back to the document before that one.
+    pub fn took(&self, generation: u64) {
+        self.update(|s| s.taken = generation);
     }
 
     /// Gives up an open under way: the document open before it goes on as `generation`. False,
@@ -197,19 +206,27 @@ struct Renderer {
     deadlines: Deadlines,
 }
 
+/// A document the thread draws from.
+#[derive(Default)]
+struct Held {
+    session: Option<Session>,
+    bytes: Option<Arc<Vec<u8>>>,
+    password: Password,
+}
+
 fn work<K: Clone + PartialEq>(
     shared: &(Mutex<State<K>>, Condvar),
     renderer: &Renderer,
     post: &Poster<Msg<K>>,
 ) {
     let (lock, wake) = shared;
-    let mut session: Option<Session> = None;
-    let mut bytes: Option<Arc<Vec<u8>>> = None;
-    let mut password = Password::default();
+    let mut held = Held::default();
+    // The document before `held`, until the viewer shows `held` or opens past it.
+    let mut before: Option<Held> = None;
     loop {
-        let next = {
+        let (next, shown, passed) = {
             let Ok(mut s) = lock.lock() else { return };
-            loop {
+            let next = loop {
                 if s.quit {
                     return;
                 }
@@ -229,8 +246,15 @@ fn work<K: Clone + PartialEq>(
                     Ok(s) => s,
                     Err(_) => return,
                 };
-            }
+            };
+            let shown = s.taken == s.committed;
+            (next, shown, s.generation != s.committed)
         };
+        if shown {
+            before = None;
+        } else if passed && let Some(b) = before.take() {
+            held = b;
+        }
         match next {
             Next::Open(generation, path, key, stop) => {
                 // The old session lives on through the open, so a file that fails leaves it to
@@ -247,9 +271,12 @@ fn work<K: Clone + PartialEq>(
                     let doc = s.doc.clone();
                     // An open given up leaves the document before it to draw too.
                     if wanted {
-                        session = Some(s);
-                        bytes = read.clone();
-                        password = key;
+                        let new = Held {
+                            session: Some(s),
+                            bytes: read.clone(),
+                            password: key,
+                        };
+                        before = Some(std::mem::replace(&mut held, new));
                     }
                     doc
                 });
@@ -260,8 +287,8 @@ fn work<K: Clone + PartialEq>(
                 });
             }
             Next::Draw(generation, want, stop) => {
-                let file = bytes.as_deref().map(|b| (b, &password));
-                let got = draw(renderer, &mut session, file, want.job, &stop);
+                let file = held.bytes.as_deref().map(|b| (b, &held.password));
+                let got = draw(renderer, &mut held.session, file, want.job, &stop);
                 let Ok(mut s) = lock.lock() else { return };
                 s.drawing = None;
                 if matches!(got, Err(PageError::Stopped)) {

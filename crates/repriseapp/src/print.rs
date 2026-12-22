@@ -123,8 +123,8 @@ struct Rows {
 impl Rows {
     /// The listed printers and Save as PDF, which comes first when no queue is the default and
     /// last otherwise; and the row picked at first, the default queue's or Save as PDF. With no
-    /// printer listed, Save as PDF's Comment says why; for a `protected` document it says that the
-    /// PDF has no password.
+    /// printer listed, Save as PDF's Comment says why; for a `protected` document its Where does,
+    /// and the Comment says that the PDF has no password.
     fn of(queues: &Result<cups::Queues, cups::Error>, protected: bool) -> (Rows, usize) {
         let list = queues.as_ref().map_or(&[][..], |q| &q.list);
         let default = (queues.as_ref().ok().and_then(|q| q.default.as_deref()))
@@ -135,12 +135,15 @@ impl Rows {
             Err(cups::Error::NotRunning) => Some(NoDest::NotRunning),
             Err(_) => Some(NoDest::Unlisted),
         };
+        let why = why.map(NoDest::text).unwrap_or_default();
+        let (location, info) = match protected {
+            true => (why, tr!("print-pdf-no-password")),
+            false => (String::new(), why),
+        };
         let pdf = Dest {
             name: tr!("print-save-as-pdf"),
-            info: match protected {
-                true => tr!("print-pdf-no-password"),
-                false => why.map(NoDest::text).unwrap_or_default(),
-            },
+            location,
+            info,
             ..Default::default()
         };
         let pdf = (Target::Pdf, pdf);
@@ -1387,10 +1390,15 @@ mod tests {
     #[test]
     fn save_as_pdf_says_that_a_protected_documents_pdf_has_no_password() {
         let said = "The PDF will have no password";
-        for queues in [Ok(queues(&["Laser"], None)), Err(cups::Error::NotRunning)] {
+        let gone = "The printing service is not running";
+        for (queues, why) in [
+            (Ok(queues(&["Laser"], None)), ""),
+            (Err(cups::Error::NotRunning), gone),
+        ] {
             let (rows, _) = Rows::of(&queues, true);
             let pdf = rows.targets.iter().position(|t| *t == Target::Pdf).unwrap();
             assert_eq!(rows.dests[pdf].info, said);
+            assert_eq!(rows.dests[pdf].location, why, "why no printer is listed");
             let others = rows.dests.iter().filter(|d| d.info == said).count();
             assert_eq!(others, 1, "no printer says it");
         }
