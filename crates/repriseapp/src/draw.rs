@@ -127,14 +127,14 @@ impl Host {
     }
 
     /// Set slot `i`'s blur region to `rects` (logical px) for the commit that follows; none when
-    /// empty.
-    fn set_glass(&mut self, i: usize, rects: Vec<Rect>, qh: &QueueHandle<Host>) {
+    /// empty. True when that changed them.
+    fn set_glass(&mut self, i: usize, rects: Vec<Rect>, qh: &QueueHandle<Host>) -> bool {
         let Some(effects) = &self.effects else {
-            return;
+            return false;
         };
         let s = &mut self.slots[i];
         if s.blur == rects {
-            return;
+            return false;
         }
         s.blur = rects;
         let surface = s.window.wl_surface();
@@ -143,7 +143,7 @@ impl Host {
             .get_or_insert_with(|| effects.get_background_effect(surface, qh, NoEvents));
         if s.blur.is_empty() {
             effect.set_blur_region(None);
-            return;
+            return true;
         }
         match smithay_client_toolkit::compositor::Region::new(&self.compositor) {
             Ok(region) => {
@@ -154,6 +154,7 @@ impl Host {
             }
             Err(e) => log::warn!("blur region: {e}"),
         }
+        true
     }
 
     /// The blur region of slot `i` after a draw that reported `glass_top`: a toplevel's top rows
@@ -285,7 +286,7 @@ impl Host {
             self.menu_changed(id);
         }
         let blur = self.blur_region(i, canvas.take_glass_top());
-        self.set_glass(i, blur, qh);
+        let glass_moved = self.set_glass(i, blur, qh);
         let moved = (self.slots[i].motion).drawn(canvas.take_frame_ask(), Instant::now());
         self.slots[i].motion.rested(canvas.take_rests());
         if fresh && area.is_some_and(|r| self.slots[i].motion.outside(r)) {
@@ -306,13 +307,16 @@ impl Host {
         let buffer = slot.buffers[k]
             .as_ref()
             .expect("ready_buffer made the buffer");
+        let last = last_frame(slot.attached, (k, made), slot.mapped, glass_moved)
+            .and_then(|a| slot.buffers[a].as_ref());
+        let damage = surface_damage(damage, start.keeps_pixels() && fresh, scale, || {
+            let shown = pool.raw_data_mut(&last?.slot());
+            changed_rects(shown, &canvas.pixels, bw as usize)
+        });
+        let copy = stale_copy(&mut slot.stale, k, made, damage.clone());
         let target = pool.canvas(buffer).expect("a released buffer");
-        let partial = blink_only || motion_only || keeps;
-        let rects = surface_damage(damage, fresh, partial, scale, (bw, bh));
-        // A canvas cleared for the draw may differ anywhere, whatever it damages.
-        let kept = (start.keeps_pixels() && fresh).then(|| rects.clone());
-        let copy = stale_copy(&mut slot.stale, k, made, kept);
         copy_rects(target, &canvas.pixels, bw as usize, copy.as_deref());
+        let rects = damage.unwrap_or_else(|| vec![(0, 0, bw, bh)]);
         let s = &mut self.slots[i];
         s.attached = k;
         s.canvas = canvas;
@@ -678,19 +682,82 @@ pub(crate) fn frame_damage(
     }
 }
 
-/// The buffer-px rects to damage: the reported ones only for a `partial` frame (the app keeps its
-/// canvas, or the frame only flipped the caret) on a `fresh` canvas, else the whole `buffer`.
+/// The buffer-px rects a frame damages: the reported ones on a `kept` canvas, else what `changed`
+/// finds, as a canvas cleared for the draw may differ anywhere. `None`: the whole buffer.
 pub(crate) fn surface_damage(
     damage: Option<Vec<Rect>>,
-    fresh: bool,
-    partial: bool,
+    kept: bool,
     scale: i32,
-    buffer: (i32, i32),
-) -> Vec<(i32, i32, i32, i32)> {
-    match (fresh && partial).then_some(damage).flatten() {
-        Some(rects) => buffer_damage(&rects, scale),
-        None => vec![(0, 0, buffer.0, buffer.1)],
+    changed: impl FnOnce() -> Stale,
+) -> Stale {
+    match kept.then_some(damage).flatten() {
+        Some(rects) => Some(buffer_damage(&rects, scale)),
+        None => changed(),
     }
+}
+
+/// The buffer to compare a frame going into buffer `k` with: the `attached` one, which holds the
+/// last frame unless `k` was `made` in its place. `None` when the frame counts as changed whole:
+/// the window's first, and one whose glass region moved.
+pub(crate) fn last_frame(
+    attached: usize,
+    (k, made): (usize, bool),
+    mapped: bool,
+    glass_moved: bool,
+) -> Option<usize> {
+    let replaced = made && k == attached;
+    (mapped && !glass_moved && !replaced).then_some(attached)
+}
+
+/// Unchanged rows between two changed ones that [`changed_rects`] still puts in one rect: the gaps
+/// inside a line of text.
+const ROW_GAP: usize = 16;
+
+/// Where `pixels`, `width` px a row, differ from `shown`, the bytes of the last frame's buffer: a
+/// rect per band of rows. A frame like the last one damages its first pixel, as the compositor
+/// takes a new buffer under no damage for changed whole. `None`, all of it, when the bands
+/// take up half the rows (the rest is not compared) or the two cannot be compared.
+pub(crate) fn changed_rects(shown: &[u8], pixels: &[u32], width: usize) -> Stale {
+    let shown = shown.get(..pixels.len() * 4)?.as_chunks::<4>().0;
+    if width == 0 || pixels.is_empty() {
+        return None;
+    }
+    // Left, top, right and bottom, the last two past the end.
+    let mut bands: Vec<[usize; 4]> = Vec::new();
+    let (rows, mut covered) = (pixels.len() / width, 0);
+    for (y, (was, now)) in (shown.chunks_exact(width).zip(pixels.chunks_exact(width))).enumerate() {
+        let diff = |(a, b): (&[u8; 4], &u32)| u32::from_le_bytes(*a) ^ b;
+        // Most rows are the same: a fold over a whole one vectorizes, a search does not.
+        if was.iter().zip(now).fold(0, |d, px| d | diff(px)) == 0 {
+            continue;
+        }
+        let differs = |px| diff(px) != 0;
+        let x0 = was.iter().zip(now).position(differs).unwrap_or(0);
+        let x1 = was
+            .iter()
+            .zip(now)
+            .rposition(differs)
+            .map_or(width, |x| x + 1);
+        match bands.last_mut() {
+            Some(b) if y - b[3] < ROW_GAP => {
+                covered += y + 1 - b[3];
+                *b = [b[0].min(x0), b[1], b[2].max(x1), y + 1];
+            }
+            _ => {
+                covered += 1;
+                bands.push([x0, y, x1, y + 1]);
+            }
+        }
+        if covered * 2 >= rows {
+            return None;
+        }
+    }
+    if bands.is_empty() {
+        return Some(vec![(0, 0, 1, 1)]);
+    }
+    let rect =
+        |[x0, y0, x1, y1]: [usize; 4]| (x0 as i32, y0 as i32, (x1 - x0) as i32, (y1 - y0) as i32);
+    Some(bands.into_iter().map(rect).collect())
 }
 
 pub(crate) fn copy_pixels(target: &mut [u8], pixels: &[u32]) {
