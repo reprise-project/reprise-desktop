@@ -17,9 +17,9 @@ pub fn security_layout(
     output: Rect,
 ) -> SecurityLayout {
     match m.interface {
-        Interface::Classic => classic::logon::security::layout(theme, output),
-        Interface::Blue => blue::logon::security::layout(theme, text, output),
-        Interface::Glass => glass::logon::security::layout(theme, text, output),
+        Interface::Classic => classic::logon::security::layout(m, theme, output),
+        Interface::Blue => blue::logon::security::layout(m, theme, text, output),
+        Interface::Glass => glass::logon::security::layout(m, theme, text, output),
     }
 }
 

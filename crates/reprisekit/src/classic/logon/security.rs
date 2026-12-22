@@ -6,24 +6,22 @@ use super::{BAND_H, BAND_Y, Chrome, PAD, ROW_GAP, RULE, chrome, draw_chrome};
 use crate::classic::widgets::{self, BUTTON_GAP, BUTTON_H};
 use crate::paint::Paint;
 use crate::raster::{Canvas, Rect};
-use crate::security::{Item, Part, Security, SecurityLayout, text};
+use crate::security::{Part, Security, SecurityLayout, text};
 use crate::text::TextRenderer;
 use crate::theme::Theme;
 
+/// The page's rows of buttons.
+const ROWS: i32 = 3;
+
 /// The buttons in their rows; None leaves a cell empty.
-const GRID: [[Option<Part>; 3]; 3] = [
+fn grid(m: &Security) -> [[Option<Part>; 3]; ROWS as usize] {
+    let [lock, second, log_off, password, tasks] = m.items().map(|i| Some(Part::Item(i)));
     [
-        Some(Part::Item(Item::Lock)),
-        Some(Part::Item(Item::SwitchUser)),
-        Some(Part::Item(Item::LogOff)),
-    ],
-    [
-        Some(Part::Item(Item::Password)),
-        Some(Part::Item(Item::TaskManager)),
-        Some(Part::Power),
-    ],
-    [None, None, Some(Part::Cancel)],
-];
+        [lock, second, log_off],
+        [password, tasks, Some(Part::Power)],
+        [None, None, Some(Part::Cancel)],
+    ]
+}
 
 /// Design px: the client's width, three buttons wide enough for Change a Password..., and from
 /// its top to the first row of buttons.
@@ -31,19 +29,18 @@ const CLIENT_W: i32 = 430;
 const TOP: i32 = BAND_Y + BAND_H + RULE + PAD;
 
 fn page_chrome(theme: &Theme, output: Rect) -> Chrome {
-    let rows = GRID.len() as i32;
-    let h = TOP + rows * BUTTON_H + (rows - 1) * ROW_GAP + PAD;
+    let h = TOP + ROWS * BUTTON_H + (ROWS - 1) * ROW_GAP + PAD;
     chrome(theme, output, CLIENT_W, theme.text.len(h))
 }
 
-pub fn layout(theme: &Theme, output: Rect) -> SecurityLayout {
+pub fn layout(m: &Security, theme: &Theme, output: Rect) -> SecurityLayout {
     let u = theme.text;
     let ch = page_chrome(theme, output);
     let c = ch.client;
     let (pad, gap) = (u.len(PAD), u.len(BUTTON_GAP));
     let w = (c.width - 2 * pad - 2 * gap) / 3;
     let mut parts = Vec::new();
-    for (row, cells) in GRID.iter().enumerate() {
+    for (row, cells) in grid(m).iter().enumerate() {
         let y = c.y + u.len(TOP + row as i32 * (BUTTON_H + ROW_GAP));
         for (col, part) in cells.iter().enumerate() {
             if let Some(part) = *part {

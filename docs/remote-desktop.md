@@ -142,7 +142,7 @@ In both modes, a red dot marks screen sharing. The red capture border stays off 
 
 Connected computers on Settings > Remote Desktop lists active clients. Click Disconnect to end one, or turn Remote Desktop off to end all. Both block auto-reconnect. Turning Remote Desktop off also locks the session unless `lock_on_leave` is off.
 
-On the remote side of lock mode and in background sessions, Disconnect replaces Switch User on Log Off and Stand By on Turn Off. In Glass, it appears first under Shut down. Disconnect ends every client and leaves the session running and locked here.
+On the remote side of lock mode and in background sessions, Disconnect replaces Switch User on Log Off and the security page, and Stand By on Turn Off. In Glass, it appears first under Shut down. Disconnect ends every client and leaves the session running and locked here.
 
 Log Off, Turn Off, and Restart tell clients the session ended so they do not reconnect.
 

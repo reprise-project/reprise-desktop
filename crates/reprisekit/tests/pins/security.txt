@@ -1,3 +1,5 @@
+classic disconnect @1 7d13182c2d551727
+classic disconnect @2 70833416f3238120
 classic keys @1 c68e085560d6ffe7
 classic keys @2 bede2881a9715c3c
 classic rest @1 830444ab0743040b
@@ -10,6 +12,8 @@ classic cancel @1 d0651e81ba4e91ab
 classic cancel @2 c8c566a39f484a1c
 classic power @1 27bff19ef0f6859b
 classic power @2 77c4c8c64abd33fc
+blue disconnect @1 0e5f4a499c3f7868
+blue disconnect @2 94279e7bc3e18183
 blue keys @1 a9c805de69827902
 blue keys @2 82bc5ce21762dc46
 blue rest @1 b1ca432291b9dd82
@@ -22,6 +26,8 @@ blue cancel @1 19edc750e6d10e30
 blue cancel @2 1206f69ded300002
 blue power @1 04b334b5520f4c0b
 blue power @2 0eb4acc61d1542b6
+glass disconnect @1 93208c470efb8c49
+glass disconnect @2 a3edd2955d68ec96
 glass keys @1 2ac2cef3fee2426d
 glass keys @2 50558e723e777748
 glass rest @1 ca9b6317404e361d
@@ -34,6 +40,8 @@ glass cancel @1 e8c597f6a7c8427f
 glass cancel @2 f110a7a86e32959c
 glass power @1 1c39e31d72603be8
 glass power @2 06da9eaf68a89ec5
+onyx disconnect @1 93208c470efb8c49
+onyx disconnect @2 a3edd2955d68ec96
 onyx keys @1 2ac2cef3fee2426d
 onyx keys @2 50558e723e777748
 onyx rest @1 ca9b6317404e361d
@@ -46,6 +54,8 @@ onyx cancel @1 e8c597f6a7c8427f
 onyx cancel @2 f110a7a86e32959c
 onyx power @1 1c39e31d72603be8
 onyx power @2 06da9eaf68a89ec5
+glass hc-black disconnect @1 96836a3b35c9a7da
+glass hc-black disconnect @2 0b16e8e9aec8123c
 glass hc-black keys @1 8ed1e9e54b23fdc2
 glass hc-black keys @2 4b89824ccc10c99f
 glass hc-black rest @1 95ef1bec8ec018c7
@@ -58,6 +68,8 @@ glass hc-black cancel @1 47cf3184b0003bb7
 glass hc-black cancel @2 9adf9305c903cd43
 glass hc-black power @1 1a474358b81cb22f
 glass hc-black power @2 5fd0b71ca690190b
+glass hc-white disconnect @1 2473f9888f67e14a
+glass hc-white disconnect @2 108acf56a000e3e8
 glass hc-white keys @1 35e181603c6a09ba
 glass hc-white keys @2 e0fdbe967268e44b
 glass hc-white rest @1 5dd21aa269ee2dbf
@@ -70,6 +82,8 @@ glass hc-white cancel @1 d1d53a41dfd6e7e7
 glass hc-white cancel @2 7d4083182342708b
 glass hc-white power @1 dbf770d7bb2ba937
 glass hc-white power @2 23592586b48e05fb
+blue dark disconnect @1 2fe2fc2c3453d64a
+blue dark disconnect @2 9a5e93720c9c76b5
 blue dark keys @1 eaf20e9baa772499
 blue dark keys @2 a704489aced10f11
 blue dark rest @1 5d66555d9867f896

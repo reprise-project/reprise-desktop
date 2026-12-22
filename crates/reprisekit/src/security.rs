@@ -1,4 +1,4 @@
-//! The security page Ctrl+Alt+Delete opens over the desktop: Lock, Switch User, Log Off, Change a
+//! The security page Ctrl+Alt+Delete opens over the desktop: Lock, Switch User or Disconnect, Log Off, Change a
 //! password and Task Manager, Cancel, and the power button. Its model, hit and access; each
 //! interface's `logon::security` lays it out and paints it, `interfaces::security` picks the one
 //! in force. An item the machine cannot do is greyed: drawn, never focused or picked.
@@ -21,6 +21,9 @@ pub mod text {
     pub fn switch_user() -> String {
         tr!("powerpanel-switch-user")
     }
+    pub fn disconnect() -> String {
+        tr!("powerpanel-disconnect")
+    }
     pub fn log_off() -> String {
         tr!("security-log-off")
     }
@@ -39,25 +42,20 @@ pub mod text {
 pub enum Item {
     Lock,
     SwitchUser,
+    /// In Switch User's place while a remote client has the session.
+    Disconnect,
     LogOff,
     Password,
     TaskManager,
 }
 
 impl Item {
-    pub const ALL: [Item; 5] = [
-        Item::Lock,
-        Item::SwitchUser,
-        Item::LogOff,
-        Item::Password,
-        Item::TaskManager,
-    ];
-
     /// The item's words, with its access key marked.
     pub fn label(self) -> String {
         match self {
             Item::Lock => text::lock(),
             Item::SwitchUser => text::switch_user(),
+            Item::Disconnect => text::disconnect(),
             Item::LogOff => text::log_off(),
             Item::Password => text::password(),
             Item::TaskManager => text::task_manager(),
@@ -103,6 +101,8 @@ pub enum Event {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Security {
     pub interface: Interface,
+    /// Disconnect stands in Switch User's place.
+    pub disconnect: bool,
     /// The items the machine cannot do.
     pub greyed: Vec<Item>,
     pub focus: Part,
@@ -117,6 +117,7 @@ impl Security {
     pub fn new(interface: Interface, greyed: Vec<Item>) -> Security {
         let mut m = Security {
             interface,
+            disconnect: false,
             greyed,
             focus: Part::Cancel,
             lit: None,
@@ -124,6 +125,21 @@ impl Security {
         };
         m.focus = m.stops()[0];
         m
+    }
+
+    /// The page's items, in order.
+    pub fn items(&self) -> [Item; 5] {
+        let second = match self.disconnect {
+            true => Item::Disconnect,
+            false => Item::SwitchUser,
+        };
+        [
+            Item::Lock,
+            second,
+            Item::LogOff,
+            Item::Password,
+            Item::TaskManager,
+        ]
     }
 
     pub fn live(&self, part: Part) -> bool {
@@ -141,7 +157,7 @@ impl Security {
             Interface::Blue => &[Part::Cancel, Part::Power],
             Interface::Glass => &[Part::Cancel, Part::Power, Part::PowerMenu],
         };
-        (Item::ALL.into_iter().map(Part::Item))
+        (self.items().into_iter().map(Part::Item))
             .chain(end.iter().copied())
             .filter(|&p| self.live(p))
             .collect()
@@ -173,7 +189,7 @@ impl Security {
             Key::Down | Key::Tab { back: false } => step(1),
             Key::Letter(c) => {
                 let c = c.to_lowercase().next();
-                let hit = (Item::ALL.into_iter())
+                let hit = (self.items().into_iter())
                     .find(|i| access_key(&i.label()) == c && self.live(Part::Item(*i)));
                 return match hit {
                     Some(i) => self.activate(Part::Item(i)),

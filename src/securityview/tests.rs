@@ -126,31 +126,47 @@ fn ctrl_alt_end(h: &mut Harness, source: InputSource) {
     }
 }
 
-#[test]
-fn switch_user_is_greyed_for_a_lock_mode_remote() {
-    let (mut h, _portal, _lock) = crate::console::tests::in_lock_mode();
-    crate::power::report(&mut h.state, crate::power::Report::GreeterSwitch);
-    ctrl_alt_end(&mut h, InputSource::Remote);
-    assert!(h.state.security.is_open());
-    assert!(model(&h).greyed.contains(&Item::SwitchUser));
-    let calls = crate::power::capture_calls(&mut h.state);
-    pick(&mut h.state, Item::SwitchUser);
-    assert!(crate::power::calls_but_hints(&calls).is_empty());
+/// The page offers Disconnect in Switch User's place; picking it locks the console, ends every
+/// client and closes the page.
+fn assert_disconnects(h: &mut Harness) {
+    let m = model(h);
+    assert!(m.live(Part::Item(Item::Disconnect)));
+    assert!(m.stops().contains(&Part::Item(Item::Disconnect)));
+    assert!(!m.stops().contains(&Part::Item(Item::SwitchUser)));
+    let e = h
+        .state
+        .security
+        .shown
+        .as_mut()
+        .map(|s| s.model.key(Key::Letter('d')));
+    act(&mut h.state, e);
+    assert!(!h.state.security.is_open());
+    assert!(h.state.console_locked());
+    assert_eq!(
+        h.state.ended_clients,
+        [crate::console::ClientsEnd::Disconnect]
+    );
 }
 
 #[test]
-fn switch_user_is_greyed_for_a_remote_driving_a_session_off_the_seat() {
+fn a_lock_mode_remote_is_offered_disconnect_for_switch_user() {
+    let (mut h, _portal, _lock) = crate::console::tests::in_lock_mode();
+    crate::power::report(&mut h.state, crate::power::Report::GreeterSwitch);
+    ctrl_alt_end(&mut h, InputSource::Remote);
+    assert_disconnects(&mut h);
+}
+
+#[test]
+fn a_remote_driving_a_session_off_the_seat_is_offered_disconnect_for_switch_user() {
     let mut h = Harness::new();
     h.output("TEST-1", 1024, 768);
+    h.state.lock.helpers.finger = |_| None;
     crate::power::report(&mut h.state, crate::power::Report::GreeterSwitch);
     let _peer = h.ei_remote_session();
     crate::lockview::seat_away(&mut h.state, true);
     ctrl_alt_end(&mut h, InputSource::Remote);
-    assert!(h.state.security.is_open(), "the unlocked session opens it");
-    assert!(model(&h).greyed.contains(&Item::SwitchUser));
-    let calls = crate::power::capture_calls(&mut h.state);
-    pick(&mut h.state, Item::SwitchUser);
-    assert!(crate::power::calls_but_hints(&calls).is_empty());
+    assert!(!h.state.console_locked(), "the unlocked session opens it");
+    assert_disconnects(&mut h);
 }
 
 #[test]

@@ -12,7 +12,7 @@ use super::{
 use crate::pointer::Interaction;
 use crate::raster::{Canvas, Rect};
 use crate::schemes::is_high_contrast;
-use crate::security::{Item, Part, Security, SecurityLayout};
+use crate::security::{Part, Security, SecurityLayout};
 use crate::text::{Align, TextRenderer};
 use crate::theme::{Color, ColorScheme, Theme};
 
@@ -27,12 +27,13 @@ const ITEM_PAD: i32 = 24;
 /// An item the machine cannot do.
 const GREYED_INK: Color = Color::rgb(0xA8, 0xB4, 0xC4);
 
-pub fn layout(theme: &Theme, text: &TextRenderer, output: Rect) -> SecurityLayout {
+pub fn layout(m: &Security, theme: &Theme, text: &TextRenderer, output: Rect) -> SecurityLayout {
     let u = theme.text;
     let cx = output.x + output.width / 2;
     let centred = |w: i32, y: i32, h: i32| Rect::new(cx - w / 2, y, w, h);
     let item_px = u.px(ITEM_PX);
-    let widest = (Item::ALL.iter())
+    let items = m.items();
+    let widest = (items.iter())
         .map(|i| text.measure(&plain(&i.label()), false, item_px))
         .max()
         .unwrap_or(0);
@@ -41,10 +42,10 @@ pub fn layout(theme: &Theme, text: &TextRenderer, output: Rect) -> SecurityLayou
     let button_w =
         (text.measure(&cancel, false, ui_px(theme)) + 2 * BUTTON_PAD).max(u.len(BUTTON_MIN_W));
     let (item_h, gap, button_h) = (u.len(ITEM_H), u.len(ITEM_GAP), u.len(BUTTON_H));
-    let n = Item::ALL.len() as i32;
+    let n = items.len() as i32;
     let h = n * item_h + (n - 1) * gap + u.len(SWITCH_GAP) + button_h;
     let top = output.y + (output.height - h) / 2 - LIFT;
-    let mut parts: Vec<(Part, Rect)> = (Item::ALL.iter().enumerate())
+    let mut parts: Vec<(Part, Rect)> = (items.iter().enumerate())
         .map(|(i, &it)| {
             let y = top + i as i32 * (item_h + gap);
             (Part::Item(it), centred(item_w, y, item_h))
