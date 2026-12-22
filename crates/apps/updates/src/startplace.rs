@@ -1,16 +1,23 @@
 //! The programs an install put in Start, and the folders they are in.
 
-use std::collections::HashSet;
+use std::collections::HashMap;
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
-use reprisefs::apps::{self, AppEntry, DesktopId};
+use reprisefs::apps::{self, AppEntry, DesktopId, EntryFile};
+use reprisefs::names::shown_line;
 use reprisefs::software::Installation;
 use reprisefs::sysinfo::Family;
 use reprisekit::tr;
 
 use crate::guard;
 use crate::pkgfile::output;
+
+/// The desktop entries an install brought, each with its file.
+pub type Entries = HashMap<DesktopId, PathBuf>;
+
+/// The longest program name the sheet says, in characters.
+const NAME_MAX: usize = 60;
 
 /// The programs Start lists of an install.
 #[derive(Debug, Default, PartialEq)]
@@ -21,12 +28,21 @@ pub struct InStart {
 }
 
 impl InStart {
-    /// Those with one of `ids`, among `listed`.
-    pub fn of(ids: &HashSet<DesktopId>, listed: &[AppEntry]) -> InStart {
+    /// Those among `listed`, which `files` holds the files of, whose file is one of `brought`:
+    /// not an entry of the same id that Start reads from another folder.
+    pub fn of(
+        brought: &Entries,
+        listed: &[AppEntry],
+        files: &HashMap<DesktopId, EntryFile>,
+    ) -> InStart {
+        let ours = |a: &AppEntry| match (brought.get(&a.id), files.get(&a.id)) {
+            (Some(b), Some(f)) => is_file(b, &f.path),
+            _ => false,
+        };
         let mut found = InStart::default();
         for g in apps::group(listed) {
-            let ours = g.apps.iter().map(|&i| &listed[i]);
-            let ours: Vec<AppEntry> = ours.filter(|a| ids.contains(&a.id)).cloned().collect();
+            let of_group = g.apps.iter().map(|&i| &listed[i]);
+            let ours: Vec<AppEntry> = of_group.filter(|a| ours(a)).cloned().collect();
             if !ours.is_empty() {
                 found.folders.push(g.name);
                 found.apps.extend(ours);
@@ -35,11 +51,18 @@ impl InStart {
         found
     }
 
-    /// What the sheet says of where they are; None without any.
+    /// What the sheet says of where they are, naming a lone one, which is what Run starts; None
+    /// without any.
     pub fn note(&self) -> Option<String> {
         let folders: Vec<&str> = self.folders.iter().map(String::as_str).collect();
         let (count, folders) = (self.apps.len(), guard::listed(&folders));
-        (count > 0).then(|| tr!("installer-in-start", count = count, folders = folders))
+        let name = shown_line(&self.apps.first()?.name, NAME_MAX);
+        Some(tr!(
+            "installer-in-start",
+            count = count,
+            name = name,
+            folders = folders
+        ))
     }
 
     /// The one program there is, which the sheet offers to run.
@@ -52,7 +75,7 @@ impl InStart {
 }
 
 /// The desktop entries of the installed package `name`, as dpkg or pacman names it.
-pub fn of_package(name: &str, family: Family) -> HashSet<DesktopId> {
+pub fn of_package(name: &str, family: Family) -> Entries {
     let (program, list) = match family {
         Family::Debian => ("dpkg-query", "-L"),
         Family::Arch => ("pacman", "-Qlq"),
@@ -66,28 +89,35 @@ pub fn of_package(name: &str, family: Family) -> HashSet<DesktopId> {
 }
 
 /// The entries among `files`, one a line, in the applications folders `dirs`.
-fn entries_in(files: &str, dirs: &[PathBuf]) -> HashSet<DesktopId> {
+fn entries_in(files: &str, dirs: &[PathBuf]) -> Entries {
     (files.lines().map(Path::new))
         .filter(|f| f.extension().is_some_and(|e| e == "desktop"))
-        .filter_map(|f| apps::program_id(dirs, f))
+        .filter_map(|f| Some((apps::program_id(dirs, f)?, f.to_path_buf())))
         .collect()
 }
 
+/// Whether `a` and `b` name the same file in the same folder, however each reaches the folder.
+fn is_file(a: &Path, b: &Path) -> bool {
+    let folder = |p: &Path| std::fs::canonicalize(p.parent()?).ok();
+    a == b || a.file_name() == b.file_name() && folder(a).is_some_and(|f| folder(b) == Some(f))
+}
+
 /// The desktop entries the apps in the Flatpak installation `at` export.
-pub fn exported(at: Installation) -> HashSet<DesktopId> {
+pub fn exported(at: Installation) -> Entries {
     let installs = reprisefs::flatpak::installations();
     let install = match at {
         Installation::System => installs.first(),
         Installation::User => installs.get(1),
     };
     let dir = install.map(|i| i.join("exports/share/applications"));
-    let entries = dir.map(|d| apps::scan(&[d])).unwrap_or_default();
-    entries.into_iter().map(|e| e.id).collect()
+    let files = dir.map(|d| apps::scan_files(&[d]).1).unwrap_or_default();
+    files.into_iter().map(|(id, f)| (id, f.path)).collect()
 }
 
-/// Whether Flatpak exports the entry `id` for the app `app`: under its id, or one below it.
-pub fn is_of_app(id: &DesktopId, app: &str) -> bool {
-    (id.stem().strip_prefix(app)).is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))
+/// Whether Flatpak exports the entry `file` for the app `app`.
+pub fn is_of_app(file: &Path, app: &str) -> bool {
+    let text = apps::read_desktop_file(file);
+    text.is_ok_and(|t| reprisefs::software::flatpak_app(&t, file).as_deref() == Some(app))
 }
 
 #[cfg(test)]
@@ -107,12 +137,30 @@ mod tests {
             entry("helper", "Categories=Office;\nNoDisplay=true\n"),
             entry("other", "Categories=Game;\n"),
         ];
+        let id = |i: &str| -> DesktopId { format!("{i}.desktop").parse().unwrap() };
+        let file = |i: &str| PathBuf::from(format!("/no-such/applications/{i}.desktop"));
+        let files = (listed.iter())
+            .map(|a| {
+                let read = EntryFile {
+                    path: match a.id.stem() {
+                        "other" => "/no-such/mine/other.desktop".into(),
+                        stem => file(stem),
+                    },
+                    subtitle: None,
+                    comment: String::new(),
+                    keywords: Vec::new(),
+                    generic_names: Vec::new(),
+                    linked: false,
+                };
+                (a.id.clone(), read)
+            })
+            .collect();
         let of = |ids: &[&str]| {
-            let ids = ids.iter().map(|i| format!("{i}.desktop").parse().unwrap());
-            InStart::of(&ids.collect(), &listed)
+            let brought = ids.iter().map(|i| (id(i), file(i))).collect();
+            InStart::of(&brought, &listed, &files)
         };
         let one = of(&["writer", "helper"]);
-        assert_eq!(one.note().unwrap(), "It is in Start under Office.");
+        assert_eq!(one.note().unwrap(), "writer is in Start under Office.");
         assert_eq!(one.only().map(|a| a.id.stem()), Some("writer"));
         let two = of(&["writer", "draw"]);
         assert_eq!(
@@ -122,6 +170,12 @@ mod tests {
         assert_eq!(two.only(), None);
         let none = of(&["helper", "gone"]);
         assert_eq!((none.note(), none.only()), (None, None));
+        let elsewhere = of(&["other"]);
+        assert_eq!(
+            (elsewhere.note(), elsewhere.only()),
+            (None, None),
+            "Start reads that id from a file the install did not bring"
+        );
     }
 
     #[test]
@@ -133,15 +187,30 @@ mod tests {
         let files = ["", "/a.desktop", "/kde/b.desktop", "/c.txt"]
             .map(|f| format!("{}/applications{f}\n", root.display()));
         let files = format!("{}/usr/share/xsessions/x.desktop\n", files.concat());
-        let ids = ["a.desktop", "kde-b.desktop"].map(|i| i.parse().unwrap());
-        assert_eq!(entries_in(&files, &[apps]), ids.into());
+        let brought = [
+            ("a.desktop", "a.desktop"),
+            ("kde-b.desktop", "kde/b.desktop"),
+        ]
+        .map(|(id, f)| (id.parse().unwrap(), root.join("applications").join(f)));
+        assert_eq!(entries_in(&files, &[apps]), brought.into());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
-    fn a_flatpaks_entries_bear_its_id() {
-        let is = |id: &str| is_of_app(&format!("{id}.desktop").parse().unwrap(), "org.a.App");
-        assert!(is("org.a.App") && is("org.a.App.Calc"));
-        assert!(!is("org.a.Application") && !is("org.a"));
+    fn a_flatpaks_entries_are_those_it_exports() {
+        let dir = std::env::temp_dir().join(format!("reprise-exports-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("org.a.App.Calc.desktop");
+        let is = |of: &str| {
+            let text = format!("[Desktop Entry]\nType=Application\nName=Calc\nX-Flatpak={of}\n");
+            std::fs::write(&file, text).unwrap();
+            is_of_app(&file, "org.a.App")
+        };
+        assert!(is("org.a.App"));
+        assert!(
+            !is("org.a.App.Calc"),
+            "an app whose id begins with the other's"
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }
