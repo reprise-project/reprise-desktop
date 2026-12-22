@@ -152,6 +152,8 @@ struct Choose {
     /// The app opens the chooser when it likes, and it takes the keyboard: typing meant for
     /// another window must not pick a program.
     arm: Arm,
+    /// A program is picked and its activation token asked for: the chooser goes once that is in.
+    picked: bool,
 }
 
 impl Choose {
@@ -182,8 +184,8 @@ impl Choose {
         self.resolve_icons(self.row_px);
     }
 
-    /// OK on `id`: with the box ticked it becomes the type's default
-    /// program, then it is the answer.
+    /// OK on `id`: with the box ticked it becomes the type's default program, then it is the
+    /// answer, with a token of this pick for the program to open in front with.
     fn choose(&mut self, id: String, always: bool) -> Reply {
         if always
             && let Some(mime) = &self.input.content_type
@@ -192,8 +194,12 @@ impl Choose {
         {
             log::warn!("appchoose: cannot make {full} the default for {mime}: {e}");
         }
-        *self.out.lock().unwrap() = Output { choice: Some(id) };
-        Self::quit()
+        self.out.lock().unwrap().choice = Some(id);
+        self.picked = true;
+        Reply {
+            handoffs: 1,
+            ..Default::default()
+        }
     }
 
     /// The chooser laid out in the window's client, which the work area may hold shorter than
@@ -245,6 +251,11 @@ impl App for Choose {
     fn event(&mut self, _win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
         let out = match ev {
             Event::CloseRequest => return Self::quit(),
+            Event::Handoff(handoff) => {
+                self.out.lock().unwrap().token = handoff.token;
+                return Self::quit();
+            }
+            _ if self.picked => return Reply::none(),
             Event::Wake => {
                 self.apply_updates();
                 return Reply::redraw();
@@ -362,6 +373,7 @@ pub fn run_dialog() {
         input_state: ChooserInput::default(),
         out: out.clone(),
         arm: Arm::prompt(Instant::now()),
+        picked: false,
     };
     app.resolve_icons(grouplist::icon_px(dialog::start_forms().controls().text));
     repriseapp::run(Box::new(app)).unwrap_or_else(|e| e.exit());
@@ -411,6 +423,7 @@ mod tests {
             input_state: ChooserInput::default(),
             out: Arc::new(Mutex::new(Output::default())),
             arm: Arm::prompt(Instant::now()),
+            picked: false,
         }
     }
 
@@ -622,7 +635,7 @@ mod tests {
         app.event(repriseapp::MAIN, Event::Focus(true), &mut ctx);
         let early = app.event(repriseapp::MAIN, Event::Key(key()), &mut ctx);
         assert!(
-            !early.quit,
+            !early.quit && early.handoffs == 0,
             "Enter right after the chooser maps picks nothing"
         );
         assert_eq!(app.out.lock().unwrap().choice, None);
@@ -630,8 +643,18 @@ mod tests {
         app.arm
             .focused(Instant::now() - reprisekit::controls::form::CONSENT_ARM);
         let armed = app.event(repriseapp::MAIN, Event::Key(key()), &mut ctx);
-        assert!(armed.quit);
-        assert_eq!(app.out.lock().unwrap().choice.as_deref(), Some("zed"));
+        assert_eq!(armed.handoffs, 1, "the pick asks for its own token");
+        let again = app.event(repriseapp::MAIN, Event::Key(key()), &mut ctx);
+        assert_eq!((again.handoffs, again.quit), (0, false), "picked once");
+        let handoff = reprisebus::instance::Handoff {
+            token: Some("t".into()),
+            by_key: true,
+        };
+        let handed = app.event(repriseapp::MAIN, Event::Handoff(handoff), &mut ctx);
+        assert!(handed.quit);
+        let out = app.out.lock().unwrap().clone();
+        assert_eq!(out.choice.as_deref(), Some("zed"));
+        assert_eq!(out.token.as_deref(), Some("t"));
     }
 
     #[test]
