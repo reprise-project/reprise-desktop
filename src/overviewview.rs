@@ -55,7 +55,7 @@ use crate::input::BTN_LEFT;
 use crate::keys;
 use crate::livepreview::{Framing, ThumbId};
 use crate::output::upload_scaled;
-use crate::raster::{Canvas, Rect};
+use crate::raster::{Canvas, Rect, Target};
 use crate::snapview::Snapping;
 use crate::wallpaper::{Cut, Position};
 use crate::wallpaperview::{DeskSource, DeskStill, covering};
@@ -306,6 +306,7 @@ struct Grid {
 /// What a grid's cells are drawn from: a cell that differs is drawn again.
 #[derive(PartialEq)]
 struct GridDrawn {
+    target: Target,
     cells: Vec<CellDrawn>,
     selected: usize,
     hot: Option<usize>,
@@ -1804,6 +1805,7 @@ impl State {
             .collect();
         let local = |i: usize| i.checked_sub(first).filter(|&i| i < n);
         let now = GridDrawn {
+            target,
             cells,
             selected: local(v.model.selected).unwrap_or(usize::MAX),
             hot: v.model.hot.and_then(local),
@@ -1818,7 +1820,11 @@ impl State {
         let chrome = grid.chrome;
         let at_origin = Rect::new(0, 0, 0, 0);
         match &grid.drawn {
-            Some(old) if v.assist.is_none() && old.cells.len() == now.cells.len() => {
+            Some(old)
+                if v.assist.is_none()
+                    && old.target == now.target
+                    && old.cells.len() == now.cells.len() =>
+            {
                 for i in now.changed(old) {
                     let Some(one) = layout.alone(i) else {
                         continue;
@@ -2093,6 +2099,24 @@ mod tests {
                 same(&mut h, "the new window lit");
             }
         }
+    }
+
+    #[test]
+    fn a_hover_after_the_output_turned_draws_every_title_in_the_new_order() {
+        let (mut h, out) = crate::harness::Harness::subpixel_rgb();
+        let mut c = h.connect();
+        for t in ["Terminal", "Files", "Letters"] {
+            h.map_titled(&mut c, "app", t, (300, 200));
+        }
+        h.state.open_overview();
+        let before = chromes(&h);
+        let half = smithay::utils::Transform::_180;
+        out.change_current_state(None, Some(half), None, None);
+        h.state.overview_hover(Some(Spot::Window(1)));
+        let hovered = chromes(&h);
+        assert!(hovered != before, "the output's text order changed");
+        h.state.redraw_overview();
+        assert!(hovered == chromes(&h), "what a whole redraw shows");
     }
 
     #[test]
