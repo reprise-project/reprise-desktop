@@ -1717,6 +1717,7 @@ impl Explorer {
             ops: put.ops.clone(),
         });
         let failed = put.failed.take();
+        let failed = failed.map(|(title, text)| (title, reprisefs::ops::on_a_line(&text)));
         put.progress
             .ended(put.landed.len(), failed.as_ref().map(|(t, x)| (&**t, &**x)));
         self.publish_task_progress();

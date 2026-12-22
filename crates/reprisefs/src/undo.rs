@@ -15,6 +15,7 @@ use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use crate::ops::on_a_line;
 use crate::trash::{self, Trashed};
 use crate::zipwrite::ZipUndo;
 
@@ -1075,7 +1076,9 @@ impl Reversed {
         let named = crate::ops::LeftOut::NAMED;
         let kept = (!self.kept.is_empty()).then(|| {
             let (shown, rest) = self.kept.split_at(self.kept.len().min(named));
-            Message::list(shown, rest.len()).within(|items| tr!("undo-restore-part", items = items))
+            let shown: Vec<_> = shown.iter().map(|line| on_a_line(line)).collect();
+            Message::list(&shown, rest.len())
+                .within(|items| tr!("undo-restore-part", items = items))
         });
         let text = (self.unmerged.iter().cloned().chain(kept)).reduce(Message::then)?;
         Some((tr!("undo-move-part-title"), text))
@@ -1092,29 +1095,26 @@ fn unmerged_text(into: &Path, from: &Path, stayed: &crate::ops::Unmerged) -> Mes
                 false => name.join(p),
             };
             let path = path.to_string_lossy();
-            match why {
+            on_a_line(&match why {
                 Some(why) => why.line(&path),
                 None => tr!("undo-kept-taken", path = path.as_ref()),
-            }
+            })
         })
         .collect();
-    let (folder, kept) = (
-        into.to_string_lossy(),
-        from.parent().unwrap_or(Path::new("/")),
-    );
-    let kept = kept.to_string_lossy();
+    let shown = |p: &Path| on_a_line(&p.to_string_lossy());
+    let (folder, kept) = (shown(into), shown(from.parent().unwrap_or(Path::new("/"))));
     Message::list(&lines, stayed.more).within(|items| match &stayed.stopped {
         None => tr!(
             "undo-move-part",
-            folder = folder.as_ref(),
-            kept = kept.as_ref(),
+            folder = folder.as_str(),
+            kept = kept.as_str(),
             items = items
         ),
         Some(why) => tr!(
             "undo-move-stopped",
-            folder = folder.as_ref(),
-            why = why.as_str(),
-            kept = kept.as_ref(),
+            folder = folder.as_str(),
+            why = on_a_line(why),
+            kept = kept.as_str(),
             items = items
         ),
     })
@@ -2392,6 +2392,18 @@ mod tests {
         );
         assert!(
             text.ends_with("\n\nmoved/a.txt (an item of that name is there already)"),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn the_box_of_a_part_undo_writes_a_names_control_characters_out() {
+        let mut stayed = crate::ops::Unmerged::default();
+        stayed.named.push(("x\ny".into(), None));
+        let text = unmerged_text(Path::new("/a/b\nc"), Path::new("/m/d\ne"), &stayed);
+        assert!(text.contains(" in /a/b\\u{a}c, except"), "{text}");
+        assert!(
+            text.ends_with("\n\nd\\u{a}e/x\\u{a}y (an item of that name is there already)"),
             "{text}"
         );
     }
