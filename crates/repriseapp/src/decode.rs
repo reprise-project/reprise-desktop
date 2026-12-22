@@ -38,6 +38,8 @@ pub enum Unread {
     TooLarge,
     /// Not a picture any decoder reads, or cut short.
     Unreadable,
+    /// A picture whose decoder is an optional library that is not installed.
+    NoDecoder,
 }
 
 pub trait ImageDecoder: Send + Sync {
@@ -57,6 +59,14 @@ impl Decoders {
         d.register(Box::new(ImageCrateDecoder));
         d.register(Box::new(HelperDecoder::jxl()));
         d.register(Box::new(HelperDecoder::avif()));
+        d
+    }
+
+    /// [`Decoders::default_set`] and HEIC, for a program that opens pictures to look at: its
+    /// decoder is a library that may be missing, and says so ([`Unread::NoDecoder`]).
+    pub fn viewer_set() -> Decoders {
+        let mut d = Decoders::default_set();
+        d.register(Box::new(HelperDecoder::heic()));
         d
     }
 
@@ -80,8 +90,8 @@ impl Decoders {
         for d in self.list.iter().filter(|d| d.probe(bytes)) {
             match d.decode(bytes, max, budget) {
                 Ok(p) => return Ok(p),
-                Err(Unread::TooLarge) => why = Unread::TooLarge,
                 Err(Unread::Unreadable) => {}
+                Err(e) => why = e,
             }
         }
         Err(why)
@@ -240,7 +250,7 @@ fn png_fitted(bytes: &[u8], (width, height): (u32, u32), max: (u32, u32)) -> Opt
     })
 }
 
-pub use reprisefs::imagesize::{is_avif, is_jxl};
+pub use reprisefs::imagesize::{is_avif, is_heic, is_jxl};
 
 /// The format of `bytes` that only reprise-decode reads, if any.
 pub fn helper_format(bytes: &[u8]) -> Option<Format> {
@@ -264,11 +274,23 @@ pub const EXTS: [&str; 21] = [
     "pgm", "ppm", "pnm", "pam", "hdr", "exr", "jxl", "avif",
 ];
 
+/// The file extensions [`Decoders::viewer_set`] adds.
+pub const HEIC_EXTS: [&str; 2] = ["heic", "heif"];
+
 /// Whether `path`'s extension is one of [`EXTS`], in any case.
 pub fn is_image(path: &Path) -> bool {
+    ends_in(path, &EXTS)
+}
+
+/// Whether [`Decoders::viewer_set`] reads files named as `path` is.
+pub fn is_viewable(path: &Path) -> bool {
+    is_image(path) || ends_in(path, &HEIC_EXTS)
+}
+
+fn ends_in(path: &Path, exts: &[&str]) -> bool {
     path.extension()
         .and_then(|e| e.to_str())
-        .is_some_and(|e| EXTS.iter().any(|x| x.eq_ignore_ascii_case(e)))
+        .is_some_and(|e| exts.iter().any(|x| x.eq_ignore_ascii_case(e)))
 }
 
 /// One frame of a moving picture, composed onto the ones before it, and how long it shows.

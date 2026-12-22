@@ -28,7 +28,7 @@ pub fn decode_canvas(decoders: &Decoders, bytes: &[u8]) -> Result<Canvas, String
         .decode(bytes, (u32::MAX, u32::MAX), Budget::viewer())
         .map_err(|e| match e {
             Unread::TooLarge => tr!("picture-too-large"),
-            Unread::Unreadable => tr!("unreadable"),
+            Unread::Unreadable | Unread::NoDecoder => tr!("unreadable"),
         })?;
     Ok(d.canvas)
 }

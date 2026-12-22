@@ -249,6 +249,15 @@ pub fn is_jxl(bytes: &[u8]) -> bool {
 /// Whether `bytes` start as an AVIF: an ISOBMFF `ftyp` naming the AVIF brands, or the HEIF
 /// brands with an AV1 configuration among the first boxes.
 pub fn is_avif(bytes: &[u8]) -> bool {
+    is_heif(bytes, &[b"avif", b"avis"], b"av1C")
+}
+
+/// [`is_avif`] for a HEIC, whose pictures are HEVC.
+pub fn is_heic(bytes: &[u8]) -> bool {
+    is_heif(bytes, &[b"heic", b"heix", b"heim", b"heis"], b"hvcC") && !is_avif(bytes)
+}
+
+fn is_heif(bytes: &[u8], own: &[&[u8; 4]], config: &[u8; 4]) -> bool {
     let size = match bytes.get(..8) {
         Some(&[a, b, c, d, b'f', b't', b'y', b'p']) => u32::from_be_bytes([a, b, c, d]) as usize,
         _ => return false,
@@ -261,15 +270,15 @@ pub fn is_avif(bytes: &[u8]) -> bool {
         .filter_map(|(i, b)| (i != 1).then_some(b))
         .collect();
     let named = |names: &[&[u8; 4]]| brands.iter().any(|b| names.contains(b));
-    let av1 = || {
+    let configured = || {
         bytes[..bytes.len().min(HEIF_HEAD)]
             .windows(4)
-            .any(|w| w == b"av1C")
+            .any(|w| w == config)
     };
-    named(&[b"avif", b"avis"]) || named(&[b"mif1", b"msf1"]) && av1()
+    named(own) || named(&[b"mif1", b"msf1"]) && configured()
 }
 
-/// How far into a HEIF [`is_avif`] looks for an AV1 configuration.
+/// How far into a HEIF [`is_heif`] looks for a decoder's configuration.
 const HEIF_HEAD: usize = 4096;
 
 /// The codestream's SizeHeader, right after its `FF 0A`, then the ImageMetadata's orientation
@@ -973,7 +982,7 @@ mod tests {
         let heif_av1 = b"\0\0\0\x14ftypmif1\0\0\0\0miaf\0\0\0\x0cav1C\x81\0\0\0";
         assert!(is_avif(heif_av1), "HEIF brands with an AV1 configuration");
         let heic = b"\0\0\0\x18ftypheic\0\0\0\0mif1heic\0\0\0\x0chvcC\0\0\0\0";
-        assert!(!is_avif(heic));
+        assert!(!is_avif(heic) && is_heic(heic) && !is_heic(AVIF));
         assert!(!is_avif(b"\0\0\0\x18ftypisom\0\0\0\0isomavc1"), "an MP4");
         assert!(!is_avif(&AVIF[..10]));
     }

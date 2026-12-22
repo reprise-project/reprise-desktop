@@ -7,18 +7,24 @@ use reprise_decode_protocol::Limits;
 static HEAP: Capped = Capped;
 
 fn main() -> ExitCode {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    let mut args: Vec<String> = std::env::args().skip(1).collect();
+    let hevc = args
+        .pop_if(|a| a == reprise_decode_protocol::HEVC_ARG)
+        .is_some();
     let serving = args == ["--serve"];
     let limits = Limits::from_args(&args);
     if limits.is_none() && !serving {
         eprintln!(
-            "usage: reprise-decode --file BYTES --pixels BYTES --deadline SECONDS | reprise-decode --serve"
+            "usage: reprise-decode --file BYTES --pixels BYTES --deadline SECONDS [--hevc] | reprise-decode --serve"
         );
         return ExitCode::from(2);
     }
     // The OOM killer's first pick, so it takes the decoder rather than the program that asked.
     // Raising one's own score needs no privilege.
     let _ = std::fs::write("/proc/self/oom_score_adj", "1000");
+    if hevc && let Err(e) = reprise_decode::hevc::load() {
+        eprintln!("reprise-decode: {e}");
+    }
     let confined = match limits {
         Some(l) => reprise_decode::confine::confine(l),
         None => reprise_decode::confine::confine_serve(),

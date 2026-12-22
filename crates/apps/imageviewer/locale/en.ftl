@@ -104,6 +104,8 @@ no-picture = No picture is open.
 cannot-open = This picture cannot be shown.
 not-found = This file cannot be found. It may have been moved or deleted.
 too-large = This picture is too large to show.
+# An iPhone's picture with libde265, its optional decoder, missing.
+no-heic-decoder = To show HEIC pictures, install the libde265 package (libde265-0 on Debian and Ubuntu).
 # The shown picture's place in its folder; both are plain digits.
 position = { $at } of { $count }
 # Width and height in pixels, plain digits.

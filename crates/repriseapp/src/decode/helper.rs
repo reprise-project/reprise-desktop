@@ -11,7 +11,7 @@ use reprise_decode_protocol::{Format, Limits, PROGRAM, Picture, Request};
 use repriseconfine::helper;
 
 use super::{
-    Budget, Decoded, HELPER_TIME_LIMIT, ImageDecoder, Unread, fit_buffer, is_avif, is_jxl,
+    Budget, Decoded, HELPER_TIME_LIMIT, ImageDecoder, Unread, fit_buffer, is_avif, is_heic, is_jxl,
 };
 
 /// One format through reprise-decode, the picture fitted here.
@@ -33,6 +33,12 @@ impl HelperDecoder {
     /// An AVIF's first picture, found and limited as [`HelperDecoder::jxl`].
     pub fn avif() -> HelperDecoder {
         HelperDecoder::installed(Format::Avif, HELPER_TIME_LIMIT)
+    }
+
+    /// A HEIC's first picture, found and limited as [`HelperDecoder::jxl`];
+    /// [`Unread::NoDecoder`] without libde265.
+    pub fn heic() -> HelperDecoder {
+        HelperDecoder::installed(Format::Heic, HELPER_TIME_LIMIT)
     }
 
     /// `format` by the reprise-decode beside this program or in /usr/bin, under `deadline`.
@@ -62,6 +68,7 @@ impl HelperDecoder {
         match self.format {
             Format::Jxl => "JPEG XL",
             Format::Avif => "AVIF",
+            Format::Heic => "HEIC",
         }
     }
 
@@ -107,6 +114,7 @@ impl HelperDecoder {
         };
         let kill_after = self.deadline + self.slack;
         client::decode(path, request, file, limits, kill_after, &|| false).map_err(|no| match no {
+            NoPicture::NoDecoder => Unread::NoDecoder,
             NoPicture::TooLarge(why) => {
                 log::debug!("{name}: {why}");
                 Unread::TooLarge
@@ -128,6 +136,7 @@ impl ImageDecoder for HelperDecoder {
         match self.format {
             Format::Jxl => is_jxl(bytes),
             Format::Avif => is_avif(bytes),
+            Format::Heic => is_heic(bytes),
         }
     }
 
@@ -163,6 +172,7 @@ fn too_large(head: &[u8], budget: Budget) -> bool {
 
 #[cfg(test)]
 pub(crate) mod tests {
+    use super::super::Decoders;
     use super::*;
     use std::os::unix::fs::PermissionsExt;
     use std::path::Path;
@@ -223,6 +233,20 @@ pub(crate) mod tests {
         );
         let head: Vec<&str> = lines.flat_map(str::split_whitespace).collect();
         assert_eq!(head, ["1", "1", "4", "0", "0", "0", "0", "0", "0", "0"]);
+    }
+
+    #[test]
+    fn a_heic_asks_for_its_library_and_says_when_it_is_missing() {
+        const HEIC: &[u8] = b"\0\0\0\x18ftypheic\0\0\0\0mif1heic";
+        let dir = tempfile::tempdir().unwrap();
+        let body = r#"for last; do :; done; [ "$last" = --hevc ] && printf '\004'"#;
+        let mut viewer = Decoders { list: Vec::new() };
+        viewer.register(Box::new(HelperDecoder::at(
+            Format::Heic,
+            fake_at(dir.path(), body),
+        )));
+        let got = viewer.decode(HEIC, (96, 96), Budget::THUMBNAIL);
+        assert_eq!(got.err(), Some(Unread::NoDecoder));
     }
 
     #[test]

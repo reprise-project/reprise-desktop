@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use repriseconfine::helper::{self, signal_name};
 
-use crate::{BadReply, Limits, Picture, Reply, Request};
+use crate::{BadReply, Format, HEVC_ARG, Limits, Picture, Reply, Request};
 
 /// How long past its decode's deadline reprise-decode may take to start, confine itself and
 /// reply before it is killed.
@@ -25,12 +25,15 @@ pub enum NoPicture {
     Unreadable(String),
     /// reprise-decode could not be started or misbehaved: worth a warning.
     Broken(String),
+    /// The library that decodes the format is not installed.
+    NoDecoder,
 }
 
 impl NoPicture {
     pub fn why(&self) -> &str {
         match self {
             NoPicture::TooLarge(why) | NoPicture::Unreadable(why) | NoPicture::Broken(why) => why,
+            NoPicture::NoDecoder => "the library that decodes it is not installed",
         }
     }
 }
@@ -48,6 +51,9 @@ pub fn decode(
 ) -> Result<Picture, NoPicture> {
     let mut c = helper::command(program);
     c.args(limits.to_args());
+    if request.format == Format::Heic {
+        c.arg(HEVC_ARG);
+    }
     let cap = limits.reply_cap();
     let head = request.to_bytes();
     let input = head.as_slice().chain(file.take(request.len));
@@ -72,6 +78,7 @@ pub fn decode(
             "past {} bytes of pixels",
             limits.pixels
         ))),
+        Ok(Reply::NoDecoder) => Err(NoPicture::NoDecoder),
         Ok(Reply::Unreadable(why)) => Err(NoPicture::Unreadable(why)),
         Ok(Reply::Failed(why)) => Err(broken(&why)),
         Err(BadReply::Tag(tag)) => Err(broken(&format!("reprise-decode replied {tag}"))),

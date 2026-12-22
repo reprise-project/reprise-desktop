@@ -60,8 +60,12 @@ fn decode_as(format: Format, file: &[u8]) -> (Reply, helper::Ran) {
         format,
         len: file.len() as u64,
     };
+    let mut program = helper();
+    if format == Format::Heic {
+        program.arg(reprise_decode_protocol::HEVC_ARG);
+    }
     let mut ran = helper::run(
-        helper(),
+        program,
         std::io::Cursor::new(request.to_bytes()).chain(file),
         LIMITS.reply_cap(),
         LIMITS.deadline,
@@ -179,6 +183,26 @@ fn spawned_each_avif_decodes_through_the_confined_helper_as_in_process() {
     assert!(matches!(reply, Reply::Unreadable(_)), "{reply:?}");
     let huge = single(vec![0x12, 0, 0x0a, 0x0a], vec![ispe(30_000, 30_000)]);
     assert_eq!(decode_as(Format::Avif, &huge).0, Reply::TooLarge);
+}
+
+/// A 64x48 HEIC, red on the left and blue on the right.
+const HEIC: &[u8] = include_bytes!("halves.heic");
+
+#[test]
+fn spawned_a_heic_decodes_through_the_confined_helper_or_its_library_is_named_missing() {
+    let (reply, ran) = decode_as(Format::Heic, HEIC);
+    if let Err(e) = reprise_decode::hevc::load() {
+        eprintln!("{e}");
+        assert_eq!(reply, Reply::NoDecoder);
+        return;
+    }
+    let want = reprise_decode::hevc::first_frame(HEIC, LIMITS.pixels, LIMITS.deadline).unwrap();
+    let Reply::Picture(p) = reply else {
+        panic!("{reply:?}, said {}", ran.said)
+    };
+    assert_eq!((p.width, p.height), (64, 48));
+    assert!(p.rgba() == want.px, "the pixels differ");
+    assert!(ran.status.unwrap().success());
 }
 
 #[test]
