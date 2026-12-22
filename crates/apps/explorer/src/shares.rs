@@ -21,6 +21,8 @@ use crate::{AfterRead, Explorer};
 /// boxes it raises.
 pub struct ConnectBox {
     pub form: Form,
+    /// The status unwrapped, wrapped again at each text size.
+    status: String,
     waits: IconWaits,
 }
 
@@ -43,14 +45,20 @@ pub(crate) struct Connection {
 
 /// `text` wrapped to the boxes' message width at `ctx`'s text size, at most three lines.
 fn wrapped(text: &str, ctx: &Ctx) -> Vec<String> {
+    let mut out = wrapped_to(nc::MSG_W, text, ctx);
+    out.truncate(nc::MSG_LINES);
+    out
+}
+
+/// `text` wrapped to `width` design px at `ctx`'s text size.
+fn wrapped_to(width: i32, text: &str, ctx: &Ctx) -> Vec<String> {
     let forms = ctx.forms();
-    let width = forms.text.len(nc::MSG_W);
+    let width = forms.text.len(width);
     let mut out = Vec::new();
     for para in text.split('\n').filter(|l| !l.trim().is_empty()) {
         let lines = reprisekit::text::wrap(&ctx.text, para, width, forms.fonts.size_px);
         out.extend(lines.into_iter().map(String::from));
     }
-    out.truncate(nc::MSG_LINES);
     out
 }
 
@@ -64,7 +72,11 @@ impl ConnectBox {
         let mut waits = IconWaits::default();
         let icon = icon(ctx, &mut waits, nc::CONNECT_ICON);
         let form = nc::connect_form(&wrapped(&nc::connect_message(), ctx), address, icon);
-        ConnectBox { form, waits }
+        ConnectBox {
+            form,
+            status: String::new(),
+            waits,
+        }
     }
 
     pub fn land_icon(&mut self, ctx: &mut Ctx) -> bool {
@@ -81,6 +93,14 @@ impl ConnectBox {
     fn rewrap(&mut self, ctx: &Ctx) {
         self.form
             .set_lines("message", &wrapped(&nc::connect_message(), ctx));
+        nc::set_status(&mut self.form, &wrapped_to(nc::STATUS_W, &self.status, ctx));
+    }
+
+    /// Shows `status`, greyed but for Cancel while `busy`.
+    fn tell(&mut self, busy: bool, status: String, ctx: &Ctx) {
+        nc::set_busy(&mut self.form, busy, &status);
+        self.status = status;
+        self.rewrap(ctx);
     }
 }
 
@@ -316,10 +336,10 @@ impl Explorer {
     }
 
     fn start_connection(&mut self, addr: Address, b: &mut ConnectBox, ctx: &Ctx) {
-        nc::set_busy(
-            &mut b.form,
+        b.tell(
             true,
-            &tr!("shares-connecting-to-host", host = addr.host.as_str()),
+            tr!("shares-connecting-to-host", host = addr.host.as_str()),
+            ctx,
         );
         let (tx, rx) = std::sync::mpsc::channel();
         let wake = ctx.wake.clone();
@@ -392,9 +412,10 @@ impl Explorer {
                 }
                 let typed = b.form.edit_text(nc::ADDRESS).trim().to_string();
                 let Some(addr) = Address::parse(&typed) else {
-                    b.form.set_text(
-                        nc::STATUS,
-                        &tr!("shares-connect-answered-that-is-not-a-server-address"),
+                    b.tell(
+                        false,
+                        tr!("shares-connect-answered-that-is-not-a-server-address"),
+                        ctx,
                     );
                     return Reply::redraw();
                 };
@@ -566,7 +587,7 @@ impl Explorer {
                     Err(Failed::Error(e)) => {
                         let mut b = (shown.or(c.connect))
                             .unwrap_or_else(|| ConnectBox::open(&c.addr.uri(), ctx));
-                        nc::set_busy(&mut b.form, false, &problem_text(&e, &c.addr.host));
+                        b.tell(false, problem_text(&e, &c.addr.host), ctx);
                         let b = Dialog::Connect(Box::new(b));
                         // Up, it stays in its window; in place of the password box or a question it
                         // maps afresh.
@@ -709,6 +730,7 @@ pub(crate) mod tests {
     fn status(form: &Form) -> String {
         match form.item(nc::STATUS).map(|i| &i.control) {
             Some(form::Control::Label { text, .. }) => text.clone(),
+            Some(form::Control::Lines(lines)) => lines.join(" "),
             _ => String::new(),
         }
     }
@@ -779,6 +801,22 @@ pub(crate) mod tests {
         assert_eq!(status(&b.form), "'nas' refused the connection.");
         assert!(nc::enabled(&b.form, nc::ADDRESS) && nc::enabled(&b.form, nc::OK));
         assert_eq!(b.form.edit_text(nc::ADDRESS), "smb://nas/public");
+    }
+
+    #[test]
+    fn a_long_connection_problem_is_shown_whole_in_a_taller_box() {
+        let mut ctx = test_ctx();
+        let (mut ex, tx) = connecting("smb://nas/public", &mut ctx);
+        let height = |ex: &Explorer| ex.children()[0].size.1;
+        let short = height(&ex);
+        tx.send(Step::Done(Err(Failed::Error(Problem::NoGio))))
+            .unwrap();
+        ex.poll_connection(&mut ctx);
+        let Some(Dialog::Connect(b)) = ex.dialog() else {
+            panic!("Connect to Server stays up");
+        };
+        assert_eq!(status(&b.form), tr!("shares-problem-no-gio"));
+        assert!(height(&ex) > short);
     }
 
     #[test]
