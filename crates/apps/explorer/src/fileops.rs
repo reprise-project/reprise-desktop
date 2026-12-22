@@ -712,6 +712,33 @@ impl Explorer {
         self.start_app(argvs, Some(plan.app_id()), plan.dir.clone(), &app.name)
     }
 
+    /// The one item selected, when it is an AppImage at a local path.
+    pub(crate) fn lone_appimage(&self) -> Option<PathBuf> {
+        let picked = self.selected_local().filter(|items| items.len() == 1)?;
+        (reprisefs::appimage::is(picked[0])).then(|| picked[0].path.clone())
+    }
+
+    /// Add to Start Menu (`add`) or Remove from Start Menu on the AppImage selected.
+    pub(crate) fn put_in_start_menu(&mut self, add: bool, ctx: &mut Ctx) -> Reply {
+        let Some(path) = self.lone_appimage() else {
+            return Reply::none();
+        };
+        self.spawn_job(ctx, move || {
+            let done = match add {
+                true => reprisefs::appimage::add(&path),
+                false => reprisefs::appimage::remove(&path),
+            };
+            Box::new(move |ex: &mut Explorer, ctx: &mut Ctx| {
+                let Err(e) = done else {
+                    return Reply::none();
+                };
+                let (title, text) = reprisefs::appimage::failed_box(&path, &e);
+                ex.message_box(&title, text, ctx)
+            })
+        });
+        Reply::none()
+    }
+
     /// Whether item `i` is an application launcher Allow Launching applies to, as its listing read.
     pub(crate) fn offers_allow_launching(&self, i: usize) -> bool {
         self.items.get(i).is_some_and(|it| it.allow_launching) && self.selected_local().is_some()

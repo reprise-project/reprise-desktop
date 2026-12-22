@@ -38,6 +38,17 @@ compress-failed = Cannot compress { $name }: { $why }
 compress-cancelled = the operation was cancelled.
 # $entry is the item's path in the zip.
 zip-backslash = { $entry } has a \ in its name, which a zip reads as a folder.
+# $why is appimage-odd-path, appimage-no-time or the system's reason.
+start-menu-failed-title = Start Menu
+start-menu-failed = Cannot change the Start menu for { $name }: { $why }
+appimage-odd-path = its path holds characters a menu entry cannot name.
+appimage-no-time = reading it took too long. Try again later.
+# Opening the Start menu entry of an AppImage whose file is gone.
+appimage-gone-text =
+    Cannot run "{ $name }": the file is not there. It was moved, renamed or deleted, or its drive is not connected.
+
+    Do you want to remove it from the Start menu?
+appimage-gone-remove = &Remove
 extract-failed-title = Error Extracting File
 extract-failed = Cannot extract { $name }: { $why }
 extract-cancelled = the operation was cancelled.
@@ -601,6 +612,8 @@ item-menu-add-password = Add a Pass&word...
 item-menu-remove-password = Remove Pass&word...
 item-menu-change-password = Chan&ge Password...
 item-menu-allow-launching = Allow &Launching
+item-menu-add-to-start = Add to Start Men&u
+item-menu-remove-from-start = Remove from Start Men&u
 item-menu-compress-to = Compr&ess to '{ $archive }'
 item-menu-send-to = Se&nd To
 item-menu-eject = E&ject

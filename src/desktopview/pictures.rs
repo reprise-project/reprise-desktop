@@ -3,7 +3,8 @@
 //! folder ([`folderpic`]). The compositor never opens the picture: the thumbnail helper
 //! ([`reprisefs::thumbpipe`]) reads and decodes it as Explorer's Thumbnails view does, within that
 //! reader's deadline and stuck-read caps, on a job thread here that waits [`ANSWER_WITHIN`] for each
-//! answer. A folder shows its icon until its picture lands. A picture saved over in place, which
+//! answer. An AppImage wears the icon inside it the same way, without the drawn folder. A folder
+//! shows its icon until its picture lands. A picture saved over in place, which
 //! the scan sees by its stamp and its watch ([`super::scan::picture_wants`]), is asked for again
 //! and the old one shows until the new one lands.
 
@@ -123,6 +124,20 @@ pub(crate) fn icon_of(thumb: &thumbpipe::Thumb, scale: i32) -> Canvas {
     folderpic::draw(ICON_PX as u32, scale, dims, (sw, sh), px)
 }
 
+/// `thumb`, a thumbnail holding an AppImage's icon, fitted in the `ICON_PX` square at `scale`, in
+/// device pixels.
+pub(crate) fn whole_icon(thumb: &thumbpipe::Thumb, scale: i32) -> Canvas {
+    let side = (ICON_PX * scale) as u32;
+    let (sw, sh) = (thumb.width, thumb.height);
+    let (w, h) = reprisekit::raster::fit_size(sw, sh, (side, side));
+    let px = |x, y| thumb.pixels[(y * sw + x) as usize];
+    let icon = Canvas::resample_box_from(sw, sh, w, h, px);
+    let mut out = Canvas::new(side, side);
+    let at = |room: u32| ((side - room) / 2) as i32;
+    out.blit_over(at(w), at(h), &icon);
+    out
+}
+
 impl State {
     /// Starts a round of the thumbnail helper for the listed folders' pictures that have not
     /// landed at an icon size the outputs draw at, one size a round, unless one runs: a size no
@@ -170,7 +185,10 @@ impl State {
                     let Some(picture) = want.find(|p| p.path == path) else {
                         return;
                     };
-                    let canvas = thumb.map(|t| icon_of(&t, scale));
+                    let canvas = thumb.map(|t| match picture.whole {
+                        true => whole_icon(&t, scale),
+                        false => icon_of(&t, scale),
+                    });
                     let _ = to_loop.send(Box::new(move |state: &mut State| {
                         state.desktop_picture_landed(picture, px, canvas)
                     }));

@@ -27,6 +27,23 @@ fn shown(c: &Canvas) -> (i32, i32, i32, i32) {
 }
 
 #[test]
+fn a_whole_icon_fills_its_square_without_a_drawn_folder_and_keeps_its_shape() {
+    let of = |width: u32, height: u32| thumbpipe::Thumb {
+        width,
+        height,
+        pixels: vec![0xffff_0000; (width * height) as usize],
+        dims: None,
+    };
+    let square = whole_icon(&of(128, 128), 2);
+    assert_eq!(square.device_size(), (64, 64));
+    assert!(square.pixels.iter().all(|&p| p == 0xffff_0000));
+    let wide = whole_icon(&of(128, 64), 1);
+    let at = |x: usize, y: usize| wide.pixels[y * 32 + x];
+    assert_eq!((at(16, 0), at(16, 31)), (0, 0), "clear above and below");
+    assert_eq!((at(0, 16), at(31, 16)), (0xffff_0000, 0xffff_0000));
+}
+
+#[test]
 fn a_picture_stands_in_the_folder_centred_and_never_grows() {
     let wide = icon_of(&thumb(128, 64, Some((800, 400))), 1);
     assert_eq!((wide.width, wide.height), (32, 32));
@@ -86,6 +103,7 @@ fn picture(path: &str, stamp: Option<u64>) -> FolderPicture {
     FolderPicture {
         path: PathBuf::from(path),
         stamp: stamp.map(at),
+        whole: false,
     }
 }
 

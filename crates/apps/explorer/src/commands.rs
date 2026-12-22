@@ -24,6 +24,8 @@ pub enum Command {
     Edit,
     /// Set as Desktop Background on the selected picture.
     SetBackground,
+    /// Add to Start Menu (true) or Remove from Start Menu.
+    StartMenu(bool),
     /// The Image Viewer's slideshow of the place's pictures, from the first shown.
     SlideShow,
     /// A music or videos folder's files in the default player, by name ([`Explorer::play_all`]).
@@ -741,6 +743,7 @@ impl Explorer {
             Command::Print => self.print_selected(ctx),
             Command::Edit => self.edit_selected(ctx),
             Command::SetBackground => self.set_background(ctx),
+            Command::StartMenu(add) => self.put_in_start_menu(add, ctx),
             Command::SlideShow => self.slide_show(),
             Command::PlayAll => self.play_all(ctx),
             Command::PlaySelection => self.play_selection(ctx),

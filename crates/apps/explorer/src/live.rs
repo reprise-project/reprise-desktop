@@ -94,12 +94,35 @@ impl Explorer {
         self.search_job = None;
     }
 
+    /// The AppImages near the view whose rows wear no icon of their own yet: a thumbnail made of one
+    /// holds it ([`reprisefs::appimage::icon_file`]). One whose thumbnail landed is not asked again.
+    fn bare_appimages(&self, ctx: &Ctx) -> Vec<PathBuf> {
+        if !self.items.iter().any(reprisefs::appimage::is) {
+            return Vec::new();
+        }
+        let near = shellview::near_view(&self.view_layout(self.layout(ctx).view, ctx));
+        (near.into_iter())
+            .filter(|&i| self.bare_appimage(i))
+            .filter_map(|i| self.items.get(i))
+            .filter(|it| {
+                it.thumbnailable() && !self.icons_made.contains(&(it.path.clone(), it.modified))
+            })
+            .map(|it| it.path.clone())
+            .collect()
+    }
+
+    fn bare_appimage(&self, i: usize) -> bool {
+        self.items.get(i).is_some_and(reprisefs::appimage::is)
+            && matches!(self.looks.own.get(i), Some(None))
+    }
+
     /// In Thumbnails and Tiles, queues the files ([`Item::thumbnailable`]) near the view
     /// ([`shellview::near_view`]), nearest first, and in Thumbnails the folders with a picture.
     /// Thumbnails asks for those without a thumbnail at the window's scale (one made at another
     /// shows until its replacement arrives), Tiles for those without one at its icon size.
     /// Requests for entries that left the view are forgotten, and in another view all
-    /// but the details pane's. A closed window asks for none.
+    /// but the details pane's and the AppImages' ([`Explorer::bare_appimages`]). A closed window asks
+    /// for none.
     pub fn request_thumbs(&mut self, ctx: &Ctx) {
         if self.closing {
             return;
@@ -107,7 +130,17 @@ impl Explorer {
         if !matches!(self.sv.mode, Mode::Thumbnails | Mode::Tiles)
             || matches!(self.place, Place::Archive(..))
         {
-            (self.thumbs).retain(|p, _| self.selected_thumb.as_deref() == Some(p));
+            let bare = match self.place {
+                Place::Archive(..) => Vec::new(),
+                _ => self.bare_appimages(ctx),
+            };
+            let keep = |p: &Path| bare.iter().any(|b| b == p);
+            (self.thumbs).retain(|p, _| self.selected_thumb.as_deref() == Some(p) || keep(p));
+            for path in bare {
+                self.thumbs
+                    .request(path, self.generation, ctx.icons.scale());
+            }
+            self.thumbs.follow_thumbnailers();
             return;
         }
         let scale = ctx.icons.scale();
@@ -356,6 +389,7 @@ impl Explorer {
             | self.land_crumb_menu(ctx);
         let mut arrived: Vec<PathBuf> = Vec::new();
         let thumbnails = self.sv.mode == Mode::Thumbnails;
+        let mut icon_made = false;
         for done in self.thumbs.drain() {
             let folders = (self.picture_folders.get(&done.path).into_iter().flatten())
                 .filter_map(|f| self.item_index.get(f))
@@ -370,6 +404,10 @@ impl Explorer {
             let Some(&i) = self.item_index.get(&done.path) else {
                 continue;
             };
+            if !thumbnails && self.bare_appimage(i) {
+                let made = (done.path.clone(), self.items[i].modified);
+                icon_made |= self.icons_made.insert(made);
+            }
             let kind = self.items[i].kind.clone();
             let shown = thumbnails || self.selected_thumb.as_ref() == Some(&done.path);
             if let Some(e) = self.sv.entries.get_mut(i) {
@@ -434,6 +472,7 @@ impl Explorer {
             self.take_reads(ctx),
             self.take_favorites_failed(ctx),
             browse_reply,
+            icon_made.then(|| self.refresh(ctx)),
             typed.then(Reply::redraw_all),
         ]
         .into_iter()
@@ -2592,6 +2631,50 @@ pub(crate) mod tests {
             !ex.thumbs.asked(&path, 1),
             "the size is not asked for again"
         );
+    }
+
+    #[test]
+    fn an_appimage_in_details_asks_for_its_icon_once_until_it_changes() {
+        let mut ctx = test_ctx();
+        let _env = reprisebus::mutex::lock(&crate::tests::TRASH_ENV);
+        let folder = reprisexdg::data_home().unwrap().join("thumbnailers");
+        std::fs::create_dir_all(&folder).unwrap();
+        let entry = "[Thumbnailer Entry]\nExec=/bin/true\nMimeType=application/vnd.appimage;\n";
+        std::fs::write(folder.join("reprise-appimage.thumbnailer"), entry).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let tool = dir.path().join("tool.AppImage");
+        std::fs::write(&tool, "x").unwrap();
+        std::fs::write(dir.path().join("b.txt"), "text").unwrap();
+        let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+        ex.globs = std::sync::Arc::new(reprisefs::apps::MimeDb::parse([
+            "60:application/vnd.appimage:*.AppImage\n50:text/plain:*.txt\n",
+        ]));
+        ex.globs_landed = true;
+        ex.show_mode(Mode::Details, &mut ctx);
+        ex.refresh(&mut ctx);
+        crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.reading.is_none());
+        // The list of thumbnailers another test read stands for a moment.
+        let end = Instant::now() + Duration::from_secs(10);
+        while !ex.items[index_of(&ex, "tool.AppImage")].thumbnailable() {
+            assert!(Instant::now() < end, "the thumbnailer is listed");
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        ex.request_thumbs(&ctx);
+        assert!(ex.thumbs.asked(&tool, 1));
+        assert!(!ex.thumbs.asked(&dir.path().join("b.txt"), 1));
+
+        ex.thumbs.deliver(picture_done(&ex, &tool));
+        ex.wake(&mut ctx);
+        ex.request_thumbs(&ctx);
+        assert!(!ex.thumbs.asked(&tool, 1), "it holds no icon");
+
+        let f = std::fs::File::options().write(true).open(&tool).unwrap();
+        f.set_modified(std::time::UNIX_EPOCH + Duration::from_secs(1))
+            .unwrap();
+        ex.refresh(&mut ctx);
+        crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.reading.is_none());
+        ex.request_thumbs(&ctx);
+        assert!(ex.thumbs.asked(&tool, 1), "a new file is asked about");
     }
 
     #[test]

@@ -287,6 +287,11 @@ impl State {
         let open = self.config.script_open;
         let terminal = self.config.terminal.clone();
         self.spawn_job(move || {
+            if with.is_none() && reprisefs::appimage::gone_from_its_entry(&doc.file) {
+                return Box::new(move |state: &mut State| {
+                    state.open_dialog(Dialog::ask_remove_from_start(doc.file))
+                });
+            }
             let doc = match with
                 .is_none()
                 .then(|| apps::reached(doc.clone(), &terminal))
@@ -363,6 +368,19 @@ impl State {
                     state.record_recent(vec![path], with);
                 }
             }) as crate::fsjobs::OnLoop
+        });
+    }
+
+    /// Takes the AppImage at `path` out of the Start menu ([`Dialog::ask_remove_from_start`]).
+    pub(crate) fn remove_from_start(&mut self, path: PathBuf) {
+        self.spawn_job(move || {
+            let done = reprisefs::appimage::remove(&path);
+            Box::new(move |state: &mut State| {
+                if let Err(e) = done {
+                    let (title, text) = reprisefs::appimage::failed_box(&path, &e);
+                    state.open_dialog(Dialog::error(&title, text));
+                }
+            })
         });
     }
 

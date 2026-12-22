@@ -166,12 +166,13 @@ impl Extensions {
 /// (`.txt`) keeps it. A name whose rest itself ends in a known extension keeps the last one too,
 /// so `report.pdf.sh` never reads as `report.pdf`. `.desktop` always shows: a launcher trusted to
 /// run is labelled by its `Name=` instead, and an untrusted one must not pass for another type.
+/// So does `.AppImage`, a program that wears the icon it brings.
 pub fn label_for(file_name: &str, globs: &MimeDb, shown: Extensions) -> String {
     let path = Path::new(file_name);
     let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
     let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("");
-    let hides =
-        shown == Extensions::Hide && ext != "desktop" && apps::mime_of_in(globs, path).is_some();
+    let always = ext == "desktop" || ext.eq_ignore_ascii_case("appimage");
+    let hides = shown == Extensions::Hide && !always && apps::mime_of_in(globs, path).is_some();
     let rest = Path::new(stem);
     let poses = rest.extension().is_some() && apps::mime_of_in(globs, rest).is_some();
     if ext.is_empty() || stem.is_empty() || !hides || poses {
@@ -377,9 +378,13 @@ mod tests {
     }
 
     #[test]
-    fn hide_never_hides_desktop() {
-        let globs = MimeDb::parse(["50:application/x-desktop:*.desktop\n"]);
+    fn hide_never_hides_desktop_or_appimage() {
+        let globs = MimeDb::parse([
+            "50:application/x-desktop:*.desktop\n50:application/vnd.appimage:*.appimage\n",
+        ]);
         for name in [
+            "Invoice.AppImage",
+            "invoice.appimage",
             "app.desktop",
             "invoice.pdf .desktop",
             "invoice.pdf\u{a0}.desktop",

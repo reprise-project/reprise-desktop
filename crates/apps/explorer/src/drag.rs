@@ -737,6 +737,9 @@ impl Explorer {
             edit: self.offers_edit(i),
             background: self.offers_background(i),
             allow_launching: self.offers_allow_launching(i),
+            start_menu: self
+                .lone_appimage()
+                .map(|p| reprisefs::appimage::in_start_menu(&p)),
             paste_into_zip: matches!(self.menu_paste, Some(PasteTo::Zip(_))),
             zip_password: (self.sv.selection.set.len() == 1
                 && matches!(self.menu_paste, Some(PasteTo::Zip(_))))

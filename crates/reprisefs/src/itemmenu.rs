@@ -53,6 +53,8 @@ pub enum Verb {
     Extract(ExtractAt),
     ZipPassword(Rekey),
     AllowLaunching,
+    /// Add to Start Menu (true) or Remove from Start Menu.
+    StartMenu(bool),
     Compress,
     /// The Send To submenu.
     SendTo,
@@ -101,6 +103,8 @@ pub struct Facts {
     /// A [`Kind::File`] that is an untrusted application launcher
     /// ([`crate::apps::Launchable::Asks`]); greyed in a multi-selection, as it asks of one file.
     pub allow_launching: bool,
+    /// A lone AppImage, and whether it is in the Start menu.
+    pub start_menu: Option<bool>,
     /// The zip Compress to makes; `None` leaves the row out.
     pub compress: Option<String>,
     /// `bsdtar` is not installed: Compress to greys.
@@ -140,6 +144,7 @@ impl Facts {
             extract: None,
             zip_password: None,
             allow_launching: false,
+            start_menu: None,
             compress: None,
             no_bsdtar: false,
             cannot_extract: false,
@@ -222,6 +227,14 @@ pub fn rows(f: &Facts) -> Vec<(MenuItem, Option<Verb>)> {
         if f.kind != Kind::Launcher {
             let (item, verb) = row(tr!("item-menu-open-with"), Verb::OpenWith);
             m.push((item.submenu(true), verb));
+        }
+        match f.start_menu {
+            Some(false) => m.push(row(tr!("item-menu-add-to-start"), Verb::StartMenu(true))),
+            Some(true) => m.push(row(
+                tr!("item-menu-remove-from-start"),
+                Verb::StartMenu(false),
+            )),
+            None => {}
         }
         if let Some(to) = &f.extract {
             let to = tr!("item-menu-extract-to", folder = escape_mnemonic(to));
@@ -343,6 +356,20 @@ mod tests {
                 _ => "-".into(),
             })
             .collect()
+    }
+
+    #[test]
+    fn an_appimage_is_added_to_the_start_menu_or_removed_from_it() {
+        for (there, label) in [
+            (false, "Add to Start Menu"),
+            (true, "Remove from Start Menu"),
+        ] {
+            let f = Facts {
+                start_menu: Some(there),
+                ..Facts::new(Kind::File)
+            };
+            assert_eq!(labels(&f)[..3], ["Open", "Open With", label]);
+        }
     }
 
     #[test]

@@ -748,6 +748,10 @@ fn every_dialog(h: &Harness) -> Vec<(&'static str, Dialog)> {
         ),
         ("ask_mount", Dialog::ask_mount(tool.clone())),
         (
+            "ask_remove_from_start",
+            Dialog::ask_remove_from_start(tool.clone()),
+        ),
+        (
             "ask_launcher",
             Dialog::ask_launcher(tool.clone(), &calc_launcher(), text, px, u),
         ),
@@ -1264,6 +1268,7 @@ fn message_boxes_publish_an_alert_dialog_and_other_dialogs_a_dialog() {
         "ask_open",
         "ask_allow",
         "ask_mount",
+        "ask_remove_from_start",
         "ask_launcher",
         "ask_undo_erase",
         "error",

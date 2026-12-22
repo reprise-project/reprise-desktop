@@ -1,0 +1,4 @@
+[Thumbnailer Entry]
+TryExec=unsquashfs
+Exec=reprise-explorer --appimage-icon %s %i %o
+MimeType=application/vnd.appimage;

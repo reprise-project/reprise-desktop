@@ -119,6 +119,10 @@ impl State {
                 self.close_dialog();
                 self.mount_image(&path);
             }
+            Outcome::RemoveFromStart(path) => {
+                self.close_dialog();
+                self.remove_from_start(path);
+            }
             Outcome::UndoErase(entry) => {
                 self.close_dialog();
                 self.undo_icons_erasing(entry);

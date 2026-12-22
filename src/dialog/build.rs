@@ -520,6 +520,20 @@ impl Dialog {
         message(mount_title(), Some("dialog-warning"), t, answers)
     }
 
+    /// The question on opening the Start menu entry of the AppImage at `path`, which is gone:
+    /// Remove takes the entry out of the menu, Cancel, the default, leaves it.
+    pub fn ask_remove_from_start(path: std::path::PathBuf) -> Dialog {
+        let (text, buttons) = reprisefs::appimage::gone_question(&path);
+        let t = TemplateBox::new(Template::MessageBox, text, buttons.into(), 1);
+        let answers = vec![Outcome::RemoveFromStart(path), Outcome::Close];
+        message(
+            reprisefs::program::ask_title(),
+            Some("dialog-warning"),
+            t,
+            answers,
+        )
+    }
+
     /// The run question `asked` about `path`, its buttons answering `answers`.
     fn run_question(
         path: &std::path::Path,
