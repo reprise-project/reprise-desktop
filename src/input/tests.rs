@@ -1419,6 +1419,27 @@ fn a_resize_sends_each_size_where_no_frame_will_come() {
 }
 
 #[test]
+fn a_size_starts_from_the_size_a_program_took_while_a_configure_was_on_its_way() {
+    let mut h = crate::harness::Harness::new();
+    h.output("TEST-1", 1024, 768);
+    let mut c = h.connect();
+    let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+    h.state.request_size(t.id, 320, 220);
+    h.roundtrip(&mut c);
+    // The bar's new bounds go out as the program grows for a new text size.
+    let mut bar = h.connect();
+    h.map_reserving_panel(&mut bar, 40);
+    c.side.shells[t.shell].floor = (500, 400);
+    h.resize_self(&mut c, t, 500, 400);
+    h.roundtrip(&mut c);
+    c.side.shells[t.shell].asks.clear();
+    h.state.begin_key_size(t.id);
+    h.state.interaction_key(crate::keys::KEY_Right);
+    h.roundtrip(&mut c);
+    assert_eq!(c.side.shells[t.shell].asks, [(500, 400)]);
+}
+
+#[test]
 fn a_keyboard_size_sends_each_step_before_a_frame() {
     use crate::keys::KEY_Right;
     let mut h = crate::harness::Harness::new();

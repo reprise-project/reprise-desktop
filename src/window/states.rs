@@ -592,12 +592,21 @@ impl State {
         }
     }
 
+    /// A drag starts at the size `w` has: one it took itself may never have reached the pending
+    /// state (`keep_own_size`), whose older size a client gives in to once it is resizing.
     pub fn set_resizing(&mut self, w: WindowId, on: bool) {
         if let Some(win) = self.win_mut(w).filter(|_| on) {
             win.bare_restore = false;
         }
-        if let Some(t) = self.win(w).and_then(Window::xdg) {
+        if let Some(win) = self.win(w)
+            && let Some(t) = win.xdg()
+        {
+            let floats = !win.maximized && !win.fullscreen;
+            let from = (on && floats && !win.size_pending()).then(|| win.client_size());
             t.with_pending_state(|s| {
+                if let Some(own) = from {
+                    s.size = Some(own.into());
+                }
                 if on {
                     s.states.set(xdg_toplevel::State::Resizing);
                 } else {
