@@ -11,6 +11,7 @@ use repriseapp::filedlg::Host;
 use repriseapp::oneshot::Step;
 use repriseapp::unlock::Unlock;
 use repriseapp::{Caption, Child, Ctx, Event, PointerInput, Reply, WARNING_ICON, WinId};
+use reprisefs::program::RunButton;
 use reprisekit::controls::aboutbox;
 use reprisekit::controls::browsefolder;
 use reprisekit::controls::dlgtemplate::{self, FOLDER_TEXT_H, Template};
@@ -108,8 +109,8 @@ impl Confirm {
         if let Some(ask) = &self.launcher {
             return ask.buttons().iter().map(|b| b.label()).collect();
         }
-        if let Some((_, q)) = &self.script {
-            return q.asked.buttons();
+        if let Some((open, q)) = &self.script {
+            return RunButton::labels(&q.asked.buttons(*open));
         }
         if self.mount {
             return reprisefs::udisks::mount_buttons().to_vec();
@@ -1019,14 +1020,12 @@ impl Explorer {
         let Some(path) = paths.pop() else {
             return Reply::redraw_all();
         };
-        use reprisefs::program::Asked;
-        let notepad = question.asked == Asked::Script;
-        let reply = match pick {
-            0 if question.asked == Asked::Allow => {
-                self.allow_and_run(path, open, question.shown(), ctx)
+        let reply = match question.asked.buttons(open).get(pick) {
+            Some(RunButton::Allow) => self.allow_and_run(path, open, question.shown(), ctx),
+            Some(RunButton::Run(open)) => {
+                self.open_file(&path, true, *open, question.answered(), ctx)
             }
-            0 => self.open_file(&path, true, open, question.answered(), ctx),
-            1 if notepad => Reply {
+            Some(RunButton::Notepad) => Reply {
                 spawn: vec![reprisefs::program::notepad_argv(&path)],
                 spawn_app: Some(reprisefs::apps::AppId::from_static("reprise-notepad")),
                 ..Reply::default()

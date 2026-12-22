@@ -43,7 +43,7 @@ use repriseapp::oneshot::{self, MsgBox, NoticeBox};
 use repriseapp::{App, BTN_LEFT, Child, Ctx, DropForm, Event, PointerInput, Reader, Reply, WinId};
 use reprisebus::airplane::Mode;
 use reprisebus::instance::Handoff;
-use reprisefs::program::{Asked, Confirm, Question};
+use reprisefs::program::{Asked, Confirm, Question, RunButton};
 use reprisefs::props::Opening;
 use reprisekit::access::Tree;
 use reprisekit::controls::msgbox::Fields;
@@ -1162,7 +1162,7 @@ impl BtApp {
     /// `open` says.
     fn ask_run(&mut self, path: &std::path::Path, open: Opening, ctx: &mut Ctx) {
         let question = Question::new(path, Asked::Typed);
-        let buttons = question.asked.buttons();
+        let buttons = RunButton::labels(&question.asked.buttons(Default::default()));
         let b = MsgBox::new(
             reprisefs::program::ask_title(),
             Fields {
