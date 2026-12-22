@@ -362,10 +362,13 @@ pub const COLUMNS: [(Label, i32); 3] = [
 /// The Privacy page's App Permissions list, under the location check and Forget and over
 /// Password Prompts.... It takes half the page's extra height; rows past its foot scroll, so
 /// Program takes what the other columns and the scrollbar leave ([`fit_permission_columns`]).
-/// The button's row lives in the page's [`FOOT`], so a window cut shorter than the sheet takes
-/// it from the list.
+/// The button's row lives in the page's [`FOOT`], so a window cut a little shorter than the sheet
+/// takes it from the list. One that shows no foot scrolls every page, and the list keeps its rows.
 pub fn permissions(a: Area) -> Rect {
-    let cut = (PROMPTS_ROW - a.foot).max(0);
+    let cut = match a.foot {
+        0 => 0,
+        foot => (PROMPTS_ROW - foot).max(0),
+    };
     Rect::new(GX, 88, a.gw(), 85 - cut + a.dh / 2)
 }
 
