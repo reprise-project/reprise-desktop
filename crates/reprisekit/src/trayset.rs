@@ -406,15 +406,19 @@ mod tests {
     #[test]
     fn a_forgotten_set_holds_no_decoded_picture_and_draws_the_same_again() {
         static OWN: TraySet = tray_set!("art/icons/glass/", lock_aside: (-6, 0));
-        let decoded = || OWN.strips().iter().filter(|s| s.is_decoded()).count();
+        let decoded = || {
+            let sizes = OWN.strips().into_iter().map(|s| s.decoded_sizes());
+            sizes.filter(|s| !s.is_empty()).collect::<Vec<_>>()
+        };
         let bell = TrayArt::Bell {
             unseen: 3,
             dnd: true,
         };
         let first = OWN.draw(bell, 16);
-        assert_eq!(decoded(), 3, "the bell, the moon and the count");
+        let drawn = "the bell, the moon and the count, at the size drawn alone";
+        assert_eq!(decoded(), [[16], [16], [16]], "{drawn}");
         OWN.forget();
-        assert_eq!(decoded(), 0);
+        assert!(decoded().is_empty());
         assert_eq!(OWN.draw(bell, 16), first);
     }
 
