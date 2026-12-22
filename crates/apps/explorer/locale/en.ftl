@@ -89,6 +89,8 @@ group-age = { $age ->
     [this-year] Earlier this year
    *[long-ago] A long time ago
 }
+# A view sorted by a date, the items of one year before this one, such as 1965.
+group-year = { $year }
 # A view sorted by Artist or Album heads the songs by the tag. $field is artist or album: the header of the files without one.
 group-song-none = { $field ->
     [artist] No artist

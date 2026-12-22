@@ -1,6 +1,6 @@
 //! Show in Groups: a folder's items under headings by the sort column. Name groups by first
 //! letter in ranges, Type by type, Size in bands with the folders apart, the dates by age from
-//! today, Artist and Album by the tag, Length in spans, Date Taken by age and Dimensions by
+//! today and by year before this one, Artist and Album by the tag, Length in spans, Date Taken by age and Dimensions by
 //! the size, the folders apart and the files not read yet after the rest. Groups come in the sort's direction, and within each the items keep
 //! the sort's order.
 
@@ -102,7 +102,10 @@ const BANDS: [(u64, Band); 4] = [
 /// Oldest first, as an ascending date sort lists them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Age {
+    /// No time is known.
     LongAgo,
+    /// A year before those the other ages reach into.
+    Year(i32),
     EarlierThisYear,
     LastMonth,
     EarlierThisMonth,
@@ -142,12 +145,13 @@ impl Ages {
         Ages::at(now, locale::first_weekday())
     }
 
-    /// The newest age whose start `t` is at or past; no time is long ago.
+    /// The newest age whose start `t` is at or past, else its year; no time is long ago.
     pub fn of(&self, t: Option<i64>) -> Age {
         let Some(t) = t else { return Age::LongAgo };
-        (self.0.iter())
-            .find(|(start, _)| t >= *start)
-            .map_or(Age::LongAgo, |(_, age)| *age)
+        (self.0.iter()).find(|(start, _)| t >= *start).map_or_else(
+            || Age::Year(locale::localtime(t).tm_year + 1900),
+            |(_, age)| *age,
+        )
     }
 }
 
@@ -242,6 +246,9 @@ fn band(bytes: u64) -> Band {
 }
 
 fn age_title(age: Age) -> String {
+    if let Age::Year(year) = age {
+        return tr!("group-year", year = year.to_string());
+    }
     tr!(
         "group-age",
         age = match age {
@@ -252,7 +259,7 @@ fn age_title(age: Age) -> String {
             Age::EarlierThisMonth => "this-month",
             Age::LastMonth => "last-month",
             Age::EarlierThisYear => "this-year",
-            Age::LongAgo => "long-ago",
+            Age::LongAgo | Age::Year(_) => "long-ago",
         }
     )
 }
@@ -433,7 +440,11 @@ mod tests {
             (at(11, 1, 0), Age::LastMonth),
             (at(10, 31, 23), Age::EarlierThisYear),
             (at(1, 1, 0), Age::EarlierThisYear),
-            (Some(locale::mktime(2025, 12, 31, 23, 0, 0)), Age::LongAgo),
+            (
+                Some(locale::mktime(2025, 12, 31, 23, 0, 0)),
+                Age::Year(2025),
+            ),
+            (Some(locale::mktime(1958, 6, 1, 12, 0, 0)), Age::Year(1958)),
             (None, Age::LongAgo),
         ];
         for (t, want) in cases {
@@ -452,7 +463,7 @@ mod tests {
         assert_eq!(jan2.of(at(2026, 12, 29)), Age::EarlierThisWeek);
         assert_eq!(jan2.of(at(2026, 12, 22)), Age::LastWeek);
         assert_eq!(jan2.of(at(2026, 12, 10)), Age::LastMonth);
-        assert_eq!(jan2.of(at(2026, 11, 30)), Age::LongAgo);
+        assert_eq!(jan2.of(at(2026, 11, 30)), Age::Year(2026));
     }
 
     #[test]
@@ -576,6 +587,33 @@ mod tests {
         assert_eq!(titles(&groups), ["Today", "Yesterday", "Earlier this year"]);
     }
 
+    #[test]
+    fn years_before_this_one_head_a_group_each_in_the_sorts_direction() {
+        let ages = Ages::at(thursday(), 1);
+        let at = |y, mo| Some(locale::mktime(y, mo, 1, 9, 0, 0));
+        let items = [
+            item("a", false, 1, at(1965, 5), "File"),
+            item("b", false, 1, at(2024, 2), "File"),
+            item("c", false, 1, at(1965, 9), "File"),
+            item("d", false, 1, at(2026, 3), "File"),
+            item("e", false, 1, None, "File"),
+        ];
+        let by = |asc| {
+            let (spaces, media) = (Spaces::default(), MediaProbes::default());
+            grouped(&items, Field::Modified, asc, &spaces, &media, &ages).unwrap()
+        };
+        let (order, groups) = by(false);
+        assert_eq!(order, [3, 1, 2, 0, 4]);
+        assert_eq!(
+            titles(&groups),
+            ["Earlier this year", "2024", "1965", "A long time ago"]
+        );
+        assert_eq!(
+            titles(&by(true).1),
+            ["A long time ago", "1965", "2024", "Earlier this year"]
+        );
+    }
+
     /// `names` as sound files, with `tags` read for those it names.
     fn songs(names: &[&str], tags: &[(&str, reprisefs::media::Media)]) -> (Vec<Item>, MediaProbes) {
         let mut items: Vec<Item> = (names.iter())
@@ -688,7 +726,8 @@ mod tests {
         media.put(&items[0], picture(at(12, 17), Some((3000, 4000))));
         media.put(&items[1], picture(at(2, 1), Some((640, 480))));
         media.put(&items[2], picture(None, Some((3000, 4000))));
-        media.put(&items[3], picture(at(2, 3), None));
+        let taken = Some(locale::mktime(1965, 5, 1, 9, 0, 0));
+        media.put(&items[3], picture(taken, None));
         let ages = Ages::at(thursday(), 1);
         let by = |field, asc| {
             grouped(&items, field, asc, &Spaces::default(), &media, &ages)
@@ -700,6 +739,7 @@ mod tests {
             [
                 "Folders",
                 "No date taken",
+                "1965",
                 "Earlier this year",
                 "Today",
                 "Not read yet"
