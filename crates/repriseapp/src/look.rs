@@ -349,15 +349,16 @@ impl Look {
     }
 }
 
-/// The host's look and whether the program's theme grows with the text, for [`dark_theme`] and
-/// [`light_theme`], and those themes once built.
+/// The host's look and whether the program's theme grows with the text, for [`dark_theme`],
+/// [`light_theme`] and [`start_theme`], and the first two themes once built.
 type Twins = (Option<(Look, bool)>, Option<Theme>, Option<Theme>);
 
 thread_local! {
     static TWINS: RefCell<Twins> = const { RefCell::new((None, None, None)) };
 }
 
-/// Hand [`dark_theme`] and [`light_theme`] the host's look: at the start and on each change.
+/// Hand [`dark_theme`], [`light_theme`] and [`start_theme`] the host's look: at the start and on
+/// each change.
 pub(crate) fn publish_look(look: &Look, text_sized: bool) {
     TWINS.set((Some((look.clone(), text_sized)), None, None));
 }
@@ -410,9 +411,16 @@ fn twin(
     Some(theme.clone())
 }
 
-/// The theme `run` starts in, which a dialog built before `run` sizes itself for.
+/// The host's look, or before it has one the look `run` starts in.
+fn look_now() -> Look {
+    (TWINS.with_borrow(|(look, ..)| look.as_ref().map(|(look, _)| look.clone())))
+        .unwrap_or_else(Look::from_env)
+}
+
+/// The host's theme at 100% text, or before `run` the one it starts in: what a window is sized
+/// for where there is no [`Ctx`](crate::Ctx), as in [`App::children`].
 pub fn start_theme() -> Theme {
-    Look::from_env().theme()
+    look_now().theme()
 }
 
 thread_local! {
@@ -463,29 +471,26 @@ pub(crate) fn landing_ping<D: 'static>(
     }
 }
 
-/// [`Ctx::text`](crate::Ctx::text) as `run` starts, for a renderer a program needs before its first
-/// event.
+/// [`Ctx::text`](crate::Ctx::text) for [`start_theme`].
 pub fn start_text() -> Rc<TextRenderer> {
     text_for(&start_theme().fonts)
 }
 
-/// [`Ctx::base_px`](crate::Ctx::base_px) as the program starts: the interface's text px at 100%,
+/// [`Ctx::base_px`](crate::Ctx::base_px) for [`start_theme`]: the interface's text px at 100%,
 /// which a program's dialogs are laid out for.
 pub fn start_px() -> u32 {
     let t = start_theme();
     t.text.base_px(t.fonts.size_px)
 }
 
-/// [`Ctx::text_size`](crate::Ctx::text_size) as the program starts, for an [`App::initial_size`]
-/// asked before any event.
+/// [`Ctx::text_size`](crate::Ctx::text_size) for [`start_theme`].
 pub fn start_text_size() -> u32 {
-    Look::from_env().text_size
+    look_now().text_size
 }
 
-/// [`Ctx::forms`](crate::Ctx::forms) as the program starts, for an [`App::initial_size`] asked
-/// before any event.
+/// [`Ctx::forms`](crate::Ctx::forms) for [`start_theme`].
 pub fn start_forms() -> Theme {
-    let look = Look::from_env();
+    let look = look_now();
     look.theme().with_form_text(look.text_size)
 }
 
