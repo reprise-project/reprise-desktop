@@ -43,6 +43,7 @@ extract-failed = Cannot extract { $name }: { $why }
 extract-cancelled = the operation was cancelled.
 extract-too-many = it holds { NUMBER($entries, useGrouping: "false") } entries, more than the { NUMBER($most, useGrouping: "false") } one extraction here takes.
 extract-no-room = it expands to { $size }, more than the { $room } the free space here allows.
+extract-lone-no-room = it expands to more than the { $room } the free space here allows.
 extract-climbs = it holds { $entry }, which would land outside the folder.
 extract-link-out = it holds { $entry }, a link to outside the folder.
 extract-path-too-long = it holds a path too long to extract here.
@@ -53,6 +54,9 @@ extract-no-folder = it has no folder
 extract-no-output = bsdtar gave no output
 # $package is the system package with bsdtar ("libarchive").
 extract-no-bsdtar = bsdtar cannot start ({ $why }); is { $package } installed?
+# $tool is the command that unpacks the file ("gzip").
+extract-no-tool = { $tool } is not installed.
+extract-tool-failed = { $tool } could not read it.
 # $why is the first entry's reason; $others counts the entries that failed after it.
 extract-and-others =
     { $others ->

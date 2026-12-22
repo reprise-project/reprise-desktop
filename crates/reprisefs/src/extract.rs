@@ -16,8 +16,8 @@ use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-/// The types offered Extract Here and Extract to. A lone compressed file (`.gz`, `.xz`, `.zst`)
-/// is no archive: bsdtar reads it only with `--format raw`.
+/// The types that open as a compressed folder. A lone compressed file (`notes.txt.gz`) is none of
+/// them, but [`extractable`] all the same.
 pub const MIMES: [&str; 7] = [
     "application/zip",
     "application/x-tar",
@@ -33,9 +33,23 @@ pub fn failure_title() -> String {
     tr!("extract-failed-title")
 }
 
-/// Suffixes a folder named after its archive drops, longest first.
-const SUFFIXES: [&str; 10] = [
-    ".tar.gz", ".tar.xz", ".tar.zst", ".tar.bz2", ".tgz", ".txz", ".tbz2", ".tar", ".zip", ".7z",
+/// Suffixes a folder named after its archive drops, longest first, and the program that unpacks
+/// a lone compressed file of that name; none for what bsdtar reads.
+const SUFFIXES: [(&str, Option<&str>); 14] = [
+    (".tar.gz", None),
+    (".tar.xz", None),
+    (".tar.zst", None),
+    (".tar.bz2", None),
+    (".tgz", None),
+    (".txz", None),
+    (".tbz2", None),
+    (".tar", None),
+    (".zip", None),
+    (".7z", None),
+    (".gz", Some("gzip")),
+    (".xz", Some("xz")),
+    (".zst", Some("zstd")),
+    (".bz2", Some("bzip2")),
 ];
 
 const SLICE_MS: i32 = 50;
@@ -54,6 +68,36 @@ pub const MAX_ENTRIES: u64 = 1_000_000;
 
 pub fn is_archive(mime: &str) -> bool {
     MIMES.contains(&mime)
+}
+
+/// Whether the file `name` of type `mime` is offered Extract Here and Extract to: an archive, or a
+/// lone compressed file.
+pub fn extractable(name: &OsStr, mime: Option<&str>) -> bool {
+    mime.is_some_and(is_archive) || unpacker(name).is_some()
+}
+
+/// The suffix of [`SUFFIXES`] that `name` ends with, with its program.
+fn suffix_of(name: &OsStr) -> Option<(&'static str, Option<&'static str>)> {
+    let lower = name.as_bytes().to_ascii_lowercase();
+    (SUFFIXES.iter().copied()).find(|(s, _)| lower.ends_with(s.as_bytes()) && lower.len() > s.len())
+}
+
+/// The program that unpacks the lone compressed file `name`.
+fn unpacker(name: &OsStr) -> Option<&'static str> {
+    suffix_of(name)?.1
+}
+
+/// Whether the program that extracts each of `names` is installed: the one that unpacks a lone
+/// compressed file, bsdtar for any other.
+pub fn can_extract<'a>(names: impl IntoIterator<Item = &'a OsStr>) -> bool {
+    can_extract_with(names, |tool| crate::search::which(tool).is_some())
+}
+
+fn can_extract_with<'a>(
+    names: impl IntoIterator<Item = &'a OsStr>,
+    installed: impl Fn(&str) -> bool,
+) -> bool {
+    (names.into_iter()).all(|name| installed(unpacker(name).unwrap_or("bsdtar")))
 }
 
 /// An archive menu's extract rows, which Explorer's item menu and the desktop's icon menu share:
@@ -91,12 +135,8 @@ pub fn folder_label(archive: &Path) -> String {
 /// The folder Extract to names after `archive`: its name less the archive suffix.
 pub fn folder_name(archive: &OsStr) -> OsString {
     let bytes = archive.as_bytes();
-    let lower = bytes.to_ascii_lowercase();
-    let cut = SUFFIXES
-        .iter()
-        .find(|s| lower.ends_with(s.as_bytes()) && lower.len() > s.len())
-        .map_or(bytes.len(), |s| bytes.len() - s.len());
-    OsStr::from_bytes(&bytes[..cut]).to_owned()
+    let cut = suffix_of(archive).map_or(0, |(s, _)| s.len());
+    OsStr::from_bytes(&bytes[..bytes.len() - cut]).to_owned()
 }
 
 pub fn list_argv(archive: &Path) -> Vec<OsString> {
@@ -597,6 +637,17 @@ fn ask_key(
 
 /// The listing of `archive`; an encrypted zip is [`Failure::Locked`] unless it is `keyed`.
 fn list(archive: &Path, keyed: bool, m: &Meter) -> Result<Listed, Failure> {
+    let name = archive.file_name().unwrap_or_default();
+    // Its size shows only as it comes out, where [`unpack`] bounds it.
+    if unpacker(name).is_some() {
+        let file = folder_name(name);
+        return Ok(Listed {
+            entries: 1,
+            longest: file.len(),
+            hidden: file.as_bytes().starts_with(b"."),
+            ..Listed::default()
+        });
+    }
     if !keyed && crate::archive::zip_encrypted(archive) {
         return Err(Failure::Locked);
     }
@@ -761,6 +812,16 @@ fn extract(
     // The walks after bsdtar go by full path; a listed path that cannot fit in one is refused here.
     if into.as_os_str().len() + 1 + listed.longest >= libc::PATH_MAX as usize {
         return Err(undo(Failure::Refused(tr!("extract-path-too-long"))));
+    }
+    if let Some(tool) = unpacker(a.src.file_name().unwrap_or_default()) {
+        let file = into.join(&name);
+        unpack(tool, &a.src, &file, limits(dir), m).map_err(undo)?;
+        if !here {
+            return Ok((into, true));
+        }
+        let landed = set_apart(dir, &file, &name).map_err(undo)?;
+        remove();
+        return Ok((landed, true));
     }
     let runs = runs(&extract_argv(&a.src, &into), keys, apart);
     let encrypted = match keys.is_empty() {
@@ -977,6 +1038,65 @@ fn extract(
     merged.map(|_| (dir.to_path_buf(), false))
 }
 
+/// Unpacks the lone compressed file `src` with `tool` into the new file `to`, dated as `src` is
+/// and holding at most the bytes `limits` allows. Only its owner reads `to` until it is whole and
+/// takes `src`'s permissions, less execute.
+fn unpack(tool: &str, src: &Path, to: &Path, limits: Limits, m: &Meter) -> Result<(), Failure> {
+    use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
+    let io = |e: std::io::Error| Failure::Tool(e.to_string());
+    if crate::search::which(tool).is_none() {
+        return Err(Failure::Tool(tr!("extract-no-tool", tool = tool)));
+    }
+    let from = std::fs::File::open(src).map_err(io)?;
+    let meta = from.metadata().map_err(io)?;
+    let date = meta.modified().map_err(io)?;
+    let mut new = std::fs::File::options();
+    let out = (new.write(true).create_new(true).mode(0o600).open(to)).map_err(io)?;
+    let cpu =
+        crate::archive::cpu_secs(crate::archive::archive_bytes(src).saturating_add(limits.bytes));
+    let stdout = out.try_clone().map_err(io)?;
+    let mut argv = vec![tool.into(), "-dc".into()];
+    // A hole left at the end would pass the limit unwritten, and read as a failed write.
+    if matches!(tool, "xz" | "zstd") {
+        argv.push("--no-sparse".into());
+    }
+    // A thread per CPU can take more address space than `limit` gives.
+    if tool == "xz" {
+        argv.push("-T1".into());
+    }
+    let mut child = spawn_io(&argv, (from.into(), stdout.into()), |cmd| {
+        crate::archive::limit(cmd, cpu, Some(limits.bytes))
+    })?;
+    let err = child.stderr.take().ok_or_else(no_pipe)?;
+    let mut last = Vec::new();
+    let read = lines(&mut child, err, m, |line| {
+        if !line.is_empty() {
+            last = line.to_vec();
+        }
+        true
+    });
+    let status = finish_status(child, &read)?;
+    if status.success() {
+        out.set_modified(date).map_err(io)?;
+        // Refused where the file system holds no modes (FAT); the file is no more open than it was.
+        let _ = out.set_permissions(PermissionsExt::from_mode(meta.mode() & 0o666));
+        return Ok(());
+    }
+    if out.metadata().map_err(io)?.len() >= limits.bytes {
+        return Err(Failure::Refused(tr!(
+            "extract-lone-no-room",
+            room = crate::props::short_size_floor(limits.bytes)
+        )));
+    }
+    if crate::archive::ran_out(&status) {
+        return Err(Failure::Refused(tr!("extract-too-long")));
+    }
+    Err(Failure::Tool(said(
+        &last,
+        &tr!("extract-tool-failed", tool = tool),
+    )))
+}
+
 /// The bsdtar runs of an extraction by `argv` with `keys`: one of every entry but those `apart`
 /// names, then one per key `apart` names of its entries alone with that key, each flagged as
 /// such.
@@ -1088,15 +1208,18 @@ fn discard(folder: &Path, made: crate::undo::FileId) {
     }
 }
 
-/// Renames the staging folder `from` in `dir` to the first free `name`, `name (2)`... there.
+/// Moves `from`, a staging folder or the file unpacked in one, to the first free `name`,
+/// `name (2)`... in `dir`.
 fn set_apart(dir: &Path, from: &Path, name: &OsStr) -> Result<PathBuf, Failure> {
     use crate::ops::at::{c_name, c_path, cwd, open_dir, rename_free};
     let io = |e: std::io::Error| Failure::Tool(e.to_string());
     let at = open_dir(cwd(), &c_path(dir).map_err(io)?, true).map_err(io)?;
+    let held = c_path(from.parent().unwrap_or(dir)).map_err(io)?;
+    let held = open_dir(cwd(), &held, true).map_err(io)?;
     let from = c_name(from.file_name().unwrap_or_default()).map_err(io)?;
     loop {
         let free = names::first_free(name, |c| dir.join(c).symlink_metadata().is_ok());
-        match rename_free(at.as_fd(), &from, at.as_fd(), &c_name(&free).map_err(io)?) {
+        match rename_free(held.as_fd(), &from, at.as_fd(), &c_name(&free).map_err(io)?) {
             Ok(()) => return Ok(dir.join(free)),
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
             Err(e) => return Err(io(e)),
@@ -2217,8 +2340,149 @@ mod tests {
             ("dump.tar.zst", "dump"),
             (".zip", ".zip"),
             ("plain", "plain"),
+            ("notes.txt.gz", "notes.txt"),
+            ("disk.img.XZ", "disk.img"),
         ] {
             assert_eq!(folder_name(OsStr::new(archive)), folder, "{archive}");
+        }
+    }
+
+    #[test]
+    fn a_lone_compressed_file_is_offered_extract_by_its_name() {
+        let offered = |name: &str, mime| extractable(OsStr::new(name), mime);
+        for name in ["notes.txt.gz", "disk.img.xz", "dump.zst", "log.BZ2"] {
+            assert!(offered(name, None), "{name}");
+        }
+        assert!(offered("a.tar.gz", Some("application/x-compressed-tar")));
+        for name in ["notes.txt", ".gz", "a.tar.gz"] {
+            assert!(!offered(name, None), "{name}");
+        }
+    }
+
+    #[test]
+    fn extracting_needs_only_the_programs_of_the_files_picked() {
+        let can = |names: &[&str], tool: &str| {
+            can_extract_with(names.iter().map(OsStr::new), |t| t == tool)
+        };
+        assert!(can(&["notes.txt.gz"], "gzip"));
+        assert!(!can(&["notes.txt.gz"], "bsdtar"));
+        assert!(can(&["a.zip", "a.tar.gz"], "bsdtar"));
+        assert!(!can(&["a.zip", "notes.txt.gz"], "bsdtar"));
+    }
+
+    /// `name` in `dir`: `text` through `tool`.
+    fn lone(dir: &Path, name: &str, tool: &str, text: &[u8]) -> PathBuf {
+        use std::io::Write;
+        let path = dir.join(name);
+        let mut child = Command::new(tool)
+            .arg("-c")
+            .stdin(Stdio::piped())
+            .stdout(std::fs::File::create(&path).unwrap())
+            .spawn()
+            .unwrap();
+        child.stdin.take().unwrap().write_all(text).unwrap();
+        assert!(child.wait().unwrap().success());
+        path
+    }
+
+    #[test]
+    fn a_lone_compressed_file_comes_out_beside_it_or_in_its_folder_with_its_date() {
+        let date = std::time::UNIX_EPOCH + Duration::from_secs(1_000_000_000);
+        for (suffix, tool) in SUFFIXES.iter().filter_map(|(s, t)| Some((s, (*t)?))) {
+            let t = tempfile::tempdir().unwrap();
+            let src = lone(t.path(), &format!("notes.txt{suffix}"), tool, b"hello");
+            let packed = std::fs::File::options().append(true).open(&src).unwrap();
+            packed.set_modified(date).unwrap();
+            only(&src, true);
+            only(&src, false);
+            for out in ["notes.txt", "notes (2).txt/notes.txt"] {
+                let out = t.path().join(out);
+                assert_eq!(std::fs::read(&out).unwrap(), b"hello", "{}", out.display());
+                let modified = out.metadata().unwrap().modified().unwrap();
+                assert_eq!(modified, date, "{}", out.display());
+            }
+            assert_eq!(std::fs::read_dir(t.path()).unwrap().count(), 3, "{tool}");
+        }
+    }
+
+    #[test]
+    fn a_lone_compressed_file_lands_beside_a_file_of_its_name_and_undo_takes_it_back() {
+        let t = tempfile::tempdir().unwrap();
+        let src = lone(t.path(), "notes.txt.gz", "gzip", b"new");
+        std::fs::write(t.path().join("notes.txt"), "old").unwrap();
+        let events = only(&src, true);
+        let landed = t.path().join("notes (2).txt");
+        let [
+            ArchiveEvent::Landed {
+                into,
+                undo: ForUndo::Entry(u),
+                ..
+            },
+            ArchiveEvent::Finished,
+        ] = events.as_slice()
+        else {
+            panic!("{events:?}");
+        };
+        assert_eq!((into, u.landed_copies()), (&landed, vec![landed.as_path()]));
+        assert_eq!(std::fs::read(&landed).unwrap(), b"new");
+        assert_eq!(std::fs::read(t.path().join("notes.txt")).unwrap(), b"old");
+        assert_eq!(std::fs::read_dir(t.path()).unwrap().count(), 3);
+    }
+
+    #[test]
+    fn a_lone_compressed_file_comes_out_as_private_as_it_was() {
+        use std::os::unix::fs::PermissionsExt;
+        for (packed, out) in [(0o600, 0o600), (0o640, 0o640), (0o755, 0o644)] {
+            let t = tempfile::tempdir().unwrap();
+            let src = lone(t.path(), "dump.sql.gz", "gzip", b"hello");
+            std::fs::set_permissions(&src, PermissionsExt::from_mode(packed)).unwrap();
+            only(&src, true);
+            let meta = t.path().join("dump.sql").metadata().unwrap();
+            assert_eq!(meta.permissions().mode() & 0o7777, out, "{packed:o}");
+        }
+    }
+
+    #[test]
+    fn extract_here_puts_a_hidden_lone_file_in_a_new_folder() {
+        let t = tempfile::tempdir().unwrap();
+        let src = lone(t.path(), ".profile.gz", "gzip", b"hello");
+        only(&src, true);
+        let out = t.path().join(".profile/.profile");
+        assert_eq!(std::fs::read(out).unwrap(), b"hello");
+    }
+
+    #[test]
+    fn a_file_that_is_not_compressed_as_named_fails_and_leaves_nothing() {
+        let t = tempfile::tempdir().unwrap();
+        let src = t.path().join("bad.gz");
+        std::fs::write(&src, "not compressed").unwrap();
+        let events = only(&src, true);
+        let [ArchiveEvent::Failed { text, .. }, ..] = events.as_slice() else {
+            panic!("{events:?}");
+        };
+        assert!(text.contains("not in gzip format"), "{text}");
+        assert_eq!(std::fs::read_dir(t.path()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn a_lone_compressed_file_that_outgrows_the_free_share_is_stopped() {
+        let t = tempfile::tempdir().unwrap();
+        for (suffix, tool) in SUFFIXES.iter().filter_map(|(s, t)| Some((s, (*t)?))) {
+            let src = lone(t.path(), &format!("big{suffix}"), tool, &[0; 4 << 20]);
+            let to = t.path().join(tool);
+            let limits = Limits {
+                bytes: 1 << 20,
+                entries: 1,
+            };
+            let r = unpack(tool, &src, &to, limits, &Meter::default());
+            let Err(Failure::Refused(why)) = r else {
+                panic!("{tool}: {r:?}");
+            };
+            assert!(why.contains("1.00 MB"), "{why}");
+            let meta = to.metadata().unwrap();
+            assert!(meta.len() <= limits.bytes, "{tool}");
+            let mode = std::os::unix::fs::MetadataExt::mode(&meta);
+            assert_eq!(mode & 0o777, 0o600, "{tool}: private until it is whole");
         }
     }
 

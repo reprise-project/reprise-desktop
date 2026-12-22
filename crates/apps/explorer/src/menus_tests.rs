@@ -922,12 +922,13 @@ fn compress_to_names_its_zip_above_send_to_on_files_and_folders() {
 }
 
 #[test]
-fn compress_to_and_extract_grey_without_bsdtar() {
-    let live = |no_bsdtar| {
+fn compress_to_and_extract_grey_without_their_programs() {
+    let live = |no_bsdtar, cannot_extract| {
         let s = MenuState {
             extract: Some("pack/".into()),
             compress: Some("pack.zip".into()),
             no_bsdtar,
+            cannot_extract,
             ..MenuState::default()
         };
         let m = item_menu(&s, ItemKind::File, &[], &[]);
@@ -942,8 +943,9 @@ fn compress_to_and_extract_grey_without_bsdtar() {
             enabled(m.items(), i.expect(want))
         })
     };
-    assert_eq!(live(false), [true; 4], "bsdtar installed");
-    assert_eq!(live(true), [false; 4], "bsdtar missing");
+    assert_eq!(live(false, false), [true; 4]);
+    assert_eq!(live(true, false), [true, true, true, false]);
+    assert_eq!(live(false, true), [false, false, false, true]);
 }
 
 #[test]

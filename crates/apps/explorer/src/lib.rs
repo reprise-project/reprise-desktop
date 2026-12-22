@@ -1913,6 +1913,7 @@ impl Explorer {
             local_paths: self.selected_local().is_some(),
             compress: None,
             no_bsdtar: false,
+            cannot_extract: false,
             disk_image: false,
             play: false,
             enqueue: false,

@@ -103,8 +103,11 @@ pub struct Facts {
     pub allow_launching: bool,
     /// The zip Compress to makes; `None` leaves the row out.
     pub compress: Option<String>,
-    /// `bsdtar` is not installed: Compress to and the Extract rows grey.
+    /// `bsdtar` is not installed: Compress to greys.
     pub no_bsdtar: bool,
+    /// A program that extracts what is aimed at is not installed
+    /// ([`crate::extract::can_extract`]): the Extract rows grey.
+    pub cannot_extract: bool,
     /// Send To has destinations.
     pub send_to: bool,
     /// A drive (false) or network share (true) under the item: Eject or Disconnect.
@@ -139,6 +142,7 @@ impl Facts {
             allow_launching: false,
             compress: None,
             no_bsdtar: false,
+            cannot_extract: false,
             send_to: true,
             eject: None,
             paste: None,
@@ -221,7 +225,7 @@ pub fn rows(f: &Facts) -> Vec<(MenuItem, Option<Verb>)> {
         }
         if let Some(to) = &f.extract {
             let to = tr!("item-menu-extract-to", folder = escape_mnemonic(to));
-            let on = !f.no_bsdtar;
+            let on = !f.cannot_extract;
             m.push(live(
                 tr!("item-menu-extract-all"),
                 on,
@@ -374,12 +378,13 @@ mod tests {
     }
 
     #[test]
-    fn compress_to_and_the_extract_rows_grey_without_bsdtar() {
-        let live = |no_bsdtar| {
+    fn compress_to_and_the_extract_rows_grey_without_their_programs() {
+        let live = |no_bsdtar, cannot_extract| {
             let f = Facts {
                 extract: Some("pack/".into()),
                 compress: Some("pack.zip".into()),
                 no_bsdtar,
+                cannot_extract,
                 ..Facts::new(Kind::File)
             };
             rows(&f)
@@ -392,8 +397,9 @@ mod tests {
                 })
                 .collect::<Vec<_>>()
         };
-        assert_eq!(live(false), [true; 4], "bsdtar installed");
-        assert_eq!(live(true), [false; 4], "bsdtar missing");
+        assert_eq!(live(false, false), [true; 4]);
+        assert_eq!(live(true, false), [true, true, true, false]);
+        assert_eq!(live(false, true), [false, false, false, true]);
     }
 
     #[test]

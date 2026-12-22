@@ -79,8 +79,10 @@ pub struct MenuState {
     pub local_paths: bool,
     /// The zip the item menu's Compress to row makes; `None` hides the row.
     pub compress: Option<String>,
-    /// `bsdtar` is not installed: the item menu's Compress to and Extract rows grey.
+    /// `bsdtar` is not installed: the item menu's Compress to greys.
     pub no_bsdtar: bool,
+    /// A program that extracts the selection is not installed: the item menu's Extract rows grey.
+    pub cannot_extract: bool,
     /// The selection is one disk image: the item menu's default row mounts it.
     pub disk_image: bool,
     /// The selection is songs, or videos, alone: the menu has Play.
@@ -176,6 +178,7 @@ impl Default for MenuState {
             local_paths: false,
             compress: None,
             no_bsdtar: false,
+            cannot_extract: false,
             disk_image: false,
             play: false,
             enqueue: false,
@@ -1021,6 +1024,7 @@ fn item_facts(state: &MenuState, kind: ItemKind) -> itemmenu::Facts {
         allow_launching: state.allow_launching,
         compress: state.compress.clone(),
         no_bsdtar: state.no_bsdtar,
+        cannot_extract: state.cannot_extract,
         send_to: true,
         eject: state.eject.then_some(state.share),
         paste,

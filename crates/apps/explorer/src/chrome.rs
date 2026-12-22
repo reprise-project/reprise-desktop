@@ -423,7 +423,7 @@ impl Explorer {
             place,
             picked,
             can_connect: self.shares.gio,
-            can_extract: reprisefs::archive::has_bsdtar(),
+            can_extract: self.can_extract(),
             slide_show: self.pane_pictures().is_some_and(|p| p.any),
             play_all: self.pane_play().is_some_and(|m| m.any),
             play_selection: self.pane_play().is_some_and(|m| m.picked),
@@ -923,7 +923,7 @@ pub(crate) struct BarFacts {
     pub place: BarPlace,
     pub picked: Picked,
     pub can_connect: bool,
-    /// bsdtar is installed: Extract all files.
+    /// The programs that extract it are installed ([`Explorer::can_extract`]): Extract all files.
     pub can_extract: bool,
     /// A pictures folder holding a picture ([`crate::pane::Pictures::any`]): Slide show.
     pub slide_show: bool,

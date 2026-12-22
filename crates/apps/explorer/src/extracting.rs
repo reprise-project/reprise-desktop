@@ -122,17 +122,27 @@ pub(crate) enum Batch {
 }
 
 impl Explorer {
-    /// The selected items, when every one is an archive bsdtar extracts.
+    /// The selected items, when every one is an archive or a lone compressed file.
     fn selected_archives(&self) -> Option<Vec<&Item>> {
         let mut all = Vec::new();
         for (_, it) in self.picked() {
-            let archive = !it.is_folder() && it.mime.as_deref().is_some_and(extract::is_archive);
+            let name = it.path.file_name().unwrap_or_default();
+            let archive = !it.is_folder() && extract::extractable(name, it.mime.as_deref());
             if !archive {
                 return None;
             }
             all.push(it);
         }
         (!all.is_empty()).then_some(all)
+    }
+
+    /// Whether the programs that extract the selected archives, or the compressed folder shown,
+    /// are installed.
+    pub(crate) fn can_extract(&self) -> bool {
+        match (&self.place, self.selected_archives()) {
+            (Place::Archive(..), _) | (_, None) => reprisefs::archive::has_bsdtar(),
+            (_, Some(all)) => extract::can_extract(all.iter().filter_map(|it| it.path.file_name())),
+        }
     }
 
     /// The item menu's Extract to row says where: `name/` for one archive, else Folders.
