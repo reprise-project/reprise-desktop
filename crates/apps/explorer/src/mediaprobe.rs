@@ -1,8 +1,10 @@
 //! A sound or video file's length and a song's tags, for the details panes, a Music folder's
-//! Artist, Album and Length columns and a Videos folder's Length. One `ffprobe` batch at a time
-//! reads the selection once it has rested on it for [`SETTLE`] and a pane shows the answer, then, while Details shows a song
-//! column or the view sorts by one, the listing's files in order, up to [`BATCH`] a batch. A new
-//! listing or selection stops a column batch; the files it did not reach go first in the next.
+//! Artist, Album and Length columns and a Videos folder's Length, and a picture's date taken and
+//! size, read off its first bytes, for a picture folder's Date Taken and Dimensions. One batch at a
+//! time reads the selection once it has rested on it for [`SETTLE`] and a pane shows the answer,
+//! then, while Details shows a song or picture column or the view sorts by one, the listing's files
+//! in order, up to [`BATCH`] a batch. A new listing or selection stops a column batch; the files it
+//! did not reach go first in the next.
 //! Answers outlive the listing, so going back to a folder reads none of its songs again; F5 reads
 //! the shown files anew.
 
@@ -12,14 +14,16 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
+use repriseapp::thumbs::named_read;
 use repriseapp::{Ctx, Reply};
 use reprisefs::listing::Item;
 use reprisefs::media::{BATCH, Media, Probe};
 use reprisekit::controls::shellview::{Entry, Field, Mode};
 use reprisekit::names::{NaturalKey, folded_key};
+use reprisekit::tr;
 
 use crate::Explorer;
-use crate::settings::SONG_FIELDS;
+use crate::settings::{PICTURE_FIELDS, SONG_FIELDS};
 
 /// How long the selection rests on a file before it is probed, so holding an arrow key down a
 /// folder probes only the row it stops on.
@@ -43,10 +47,18 @@ fn stamp(it: &Item) -> Stamp {
     (it.size, it.modified)
 }
 
+/// What a [`Want`] reads its file as.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum As {
+    Sound,
+    Video,
+    Picture,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Want {
     path: PathBuf,
-    audio: bool,
+    kind: As,
     stamp: Stamp,
 }
 
@@ -71,9 +83,10 @@ pub(crate) struct MediaProbes {
     queue: VecDeque<Want>,
     /// Bumped by each listing.
     listing: u64,
-    /// The listing `queue` was built for, and whether the songs' tags were wanted.
-    queued_for: Option<(u64, bool)>,
-    /// A song answer landed since the listing was last sorted by a song column.
+    /// The listing `queue` was built for, and whether the songs' tags and the pictures' facts
+    /// were wanted.
+    queued_for: Option<(u64, bool, bool)>,
+    /// An answer landed since the listing was last sorted by a song or picture column.
     unsorted: bool,
     sorted_at: Instant,
     settle: Duration,
@@ -129,10 +142,17 @@ impl MediaProbes {
     /// Whether `it` is a sound or video file with no answer at its size and date that this
     /// listing still means to read.
     pub(crate) fn unread(&self, it: &Item) -> bool {
-        want_of(it).is_some_and(|w| {
-            (self.known.get(&w.path)).is_none_or(|(at, _)| *at != w.stamp)
-                && self.later.get(&w.path).is_none_or(|&n| n < 2)
-        })
+        want_of(it).is_some_and(|w| self.outstanding(&w))
+    }
+
+    /// [`MediaProbes::unread`] of a picture.
+    pub(crate) fn unread_picture(&self, it: &Item) -> bool {
+        picture_of(it).is_some_and(|w| self.outstanding(&w))
+    }
+
+    fn outstanding(&self, w: &Want) -> bool {
+        (self.known.get(&w.path)).is_none_or(|(at, _)| *at != w.stamp)
+            && self.later.get(&w.path).is_none_or(|&n| n < 2)
     }
 
     fn knows(&self, w: &Want) -> bool {
@@ -211,8 +231,9 @@ impl Explorer {
         self.read_song_cells(ctx);
     }
 
-    /// Reads, a batch at a time, the files a song column lacks while [`Self::songs_wanted`];
-    /// the column hidden, or the view leaving Details and the song sort, stops it.
+    /// Reads, a batch at a time, the files a song or picture column lacks while
+    /// [`Self::songs_wanted`] or [`Self::pictures_wanted`]; the column hidden, or the view leaving
+    /// Details and that sort, stops it.
     pub(crate) fn read_song_cells(&mut self, ctx: &Ctx) {
         self.queue_song_cells();
         self.next_column_probe(ctx);
@@ -221,39 +242,56 @@ impl Explorer {
     /// Whether the songs' tags are wanted: a song column shows in Details, or the view sorts by
     /// one in any mode.
     fn songs_wanted(&self) -> bool {
-        let sorted = (self.sv.sort).and_then(|(col, _)| self.sv.fields.get(col));
-        sorted.is_some_and(|f| SONG_FIELDS.contains(f))
-            || (self.sv.mode == Mode::Details
-                && self.sv.fields.iter().any(|f| SONG_FIELDS.contains(f)))
+        self.column_wanted(&SONG_FIELDS)
     }
 
-    /// Queues every sound and video file not read yet while [`Self::songs_wanted`]; empties the
-    /// queue otherwise. The queue stays while the listing and that answer do.
+    /// [`Self::songs_wanted`] of the picture columns.
+    fn pictures_wanted(&self) -> bool {
+        self.column_wanted(&PICTURE_FIELDS)
+    }
+
+    fn column_wanted(&self, of: &[Field]) -> bool {
+        self.sorted_by(of)
+            || (self.sv.mode == Mode::Details && self.sv.fields.iter().any(|f| of.contains(f)))
+    }
+
+    fn sorted_by(&self, of: &[Field]) -> bool {
+        let sorted = (self.sv.sort).and_then(|(col, _)| self.sv.fields.get(col));
+        sorted.is_some_and(|f| of.contains(f))
+    }
+
+    /// Queues every sound and video file not read yet while [`Self::songs_wanted`], and every
+    /// picture while [`Self::pictures_wanted`]; empties the queue otherwise. The queue stays while
+    /// the listing and those answers do.
     fn queue_song_cells(&mut self) {
-        let wanted = self.songs_wanted();
-        let key = Some((self.media.listing, wanted));
+        let (songs, pictures) = (self.songs_wanted(), self.pictures_wanted());
+        let key = Some((self.media.listing, songs, pictures));
         if self.media.queued_for == key {
             return;
         }
         self.media.queued_for = key;
         self.media.sorted_at = Instant::now();
         let queue = (self.items.iter())
-            .filter(|_| wanted)
-            .filter_map(want_of)
+            .filter_map(|it| match want_of(it) {
+                Some(w) => songs.then_some(w),
+                None => picture_of(it).filter(|_| pictures),
+            })
             .filter(|w| self.media.lacks(w))
             .collect();
         self.media.queue = queue;
     }
 
     /// Starts the next batch while nothing runs: up to [`BATCH`] queued files still listed and
-    /// unread, in the queue's order.
+    /// unread, in the queue's order, pictures apart from the rest.
     fn next_column_probe(&mut self, ctx: &Ctx) {
         if self.media.running {
             return;
         }
-        let mut batch = Vec::new();
+        let mut batch: Vec<Want> = Vec::new();
+        let picture = |w: &Want| w.kind == As::Picture;
         while batch.len() < BATCH
-            && let Some(w) = self.media.queue.pop_front()
+            && let Some(w) = (self.media.queue)
+                .pop_front_if(|w| batch.first().is_none_or(|b| picture(b) == picture(w)))
         {
             if self.lists(&w) && self.media.lacks(&w) && !batch.contains(&w) {
                 batch.push(w);
@@ -285,8 +323,11 @@ impl Explorer {
             }
             let got =
                 (settle.is_none() || generation.load(Ordering::Relaxed) == asked).then(|| {
+                    if wants.iter().all(|w| w.kind == As::Picture) {
+                        return read_pictures(&wants, &halt);
+                    }
                     let files: Vec<(&Path, bool)> = (wants.iter())
-                        .map(|w| (w.path.as_path(), w.audio))
+                        .map(|w| (w.path.as_path(), w.kind == As::Sound))
                         .collect();
                     probe(&files, &halt)
                 });
@@ -317,6 +358,9 @@ impl Explorer {
                 Probe::Later => None,
             };
             if let Some(media) = read.filter(|_| current) {
+                // One without facts too: it leaves the files not read yet.
+                self.media.unsorted |=
+                    self.sorted_by(&SONG_FIELDS) || self.sorted_by(&PICTURE_FIELDS);
                 if media.is_some() {
                     shown.push(want.path.clone());
                 }
@@ -346,15 +390,15 @@ impl Explorer {
         let mut reply = Reply::none();
         let selected = (self.sv.selection.single()).and_then(|i| self.items.get(i));
         let selected = selected.map(|it| it.path.clone());
+        let is_12h = reprisefs::locale::is_12h();
         for path in &shown {
             reply = Reply::redraw();
             if let Some(i) = self.items.iter().position(|it| it.path == *path) {
                 let media = self.media.of(&self.items[i]).cloned();
                 if let Some(e) = self.sv.entries.get_mut(i) {
                     song_cells(e, media.as_ref());
+                    picture_cells(e, media.as_ref(), is_12h);
                 }
-                let sorted = (self.sv.sort).and_then(|(col, _)| self.sv.fields.get(col));
-                self.media.unsorted |= sorted.is_some_and(|f| SONG_FIELDS.contains(f));
             }
         }
         if selected.is_some_and(|p| shown.contains(&p)) {
@@ -397,9 +441,34 @@ fn want_of(it: &Item) -> Option<Want> {
     let audio = reprisefs::media::is_audio(mime);
     (audio || reprisefs::media::is_video(mime)).then(|| Want {
         path: it.path.clone(),
-        audio,
+        kind: if audio { As::Sound } else { As::Video },
         stamp: stamp(it),
     })
+}
+
+/// What reading `it` for a picture column asks for, when it is a picture.
+fn picture_of(it: &Item) -> Option<Want> {
+    it.is_image().then(|| Want {
+        path: it.path.clone(),
+        kind: As::Picture,
+        stamp: stamp(it),
+    })
+}
+
+/// Each picture's facts off its first bytes, up to the first asked for once `halt` is set. One
+/// that misses [`named_read`]'s deadline is asked again later.
+fn read_pictures(wants: &[Want], halt: &AtomicBool) -> Vec<Probe> {
+    (wants.iter())
+        .take_while(|_| !halt.load(Ordering::Relaxed))
+        .map(|w| {
+            let path = w.path.clone();
+            match named_read(&w.path, move || Ok(crate::live::read_head(&path))) {
+                Ok(head) => (head.and_then(|h| reprisefs::media::picture(&h)))
+                    .map_or(Probe::Nothing, Probe::Read),
+                Err(_) => Probe::Later,
+            }
+        })
+        .collect()
 }
 
 /// Fills `e`'s Artist, Album and Length cells from `media`, blank where it has none.
@@ -410,6 +479,31 @@ pub(crate) fn song_cells(e: &mut Entry, media: Option<&Media>) {
     e.length = (media.and_then(|m| m.length))
         .map(reprisefs::media::clock)
         .unwrap_or_default();
+}
+
+/// Fills `e`'s Date Taken and Dimensions cells from `media`, blank where it has none.
+pub(crate) fn picture_cells(e: &mut Entry, media: Option<&Media>, is_12h: bool) {
+    e.taken = (media.and_then(|m| m.taken))
+        .map(|t| reprisefs::listing::date_text(t, is_12h))
+        .unwrap_or_default();
+    e.dimensions = (media.and_then(|m| m.dimensions))
+        .map(dimensions_text)
+        .unwrap_or_default();
+}
+
+pub(crate) fn dimensions_text((w, h): (u32, u32)) -> String {
+    tr!("details-pane-dimensions-value", w = w, h = h)
+}
+
+/// `field`'s sort key for a read picture: Date Taken, or Dimensions by the pixel count, then the
+/// width. Files without one, or not read, sort first.
+pub(crate) fn picture_key(field: Field, media: Option<&Media>) -> SongKey {
+    match field {
+        Field::Taken => SongKey::Taken(media.and_then(|m| m.taken)),
+        _ => SongKey::Pixels(
+            (media.and_then(|m| m.dimensions)).map(|(w, h)| (u64::from(w) * u64::from(h), w)),
+        ),
+    }
 }
 
 /// `field`'s sort key for a probed file: a song's artist or album as names sort
@@ -433,6 +527,8 @@ pub(crate) enum SongKey {
     Text(NaturalKey),
     Album(NaturalKey, Option<u32>),
     Length(Option<Duration>),
+    Taken(Option<i64>),
+    Pixels(Option<(u64, u32)>),
 }
 
 #[cfg(test)]
@@ -586,6 +682,7 @@ mod tests {
             artist: Some("The Band".into()),
             album: Some(album.into()),
             track: Some(n),
+            ..Media::default()
         }
     }
 
@@ -613,6 +710,79 @@ mod tests {
             it.mime = Some("audio/mpeg".into());
         }
         (dir, ex, ctx, probed)
+    }
+
+    /// A BMP header `w` by `h`: all a picture column reads of it.
+    fn bmp(w: u32, h: u32) -> Vec<u8> {
+        let mut b = b"BM".to_vec();
+        b.resize(14, 0);
+        b.extend(40u32.to_le_bytes());
+        b.extend(w.to_le_bytes());
+        b.extend(h.to_le_bytes());
+        b.resize(54, 0);
+        b
+    }
+
+    #[test]
+    fn a_picture_folder_in_details_reads_each_pictures_size_and_sorts_by_its_pixels() {
+        let (dir, mut ex, mut ctx, probed) = explorer(&["a.bmp", "b.bmp", "c.bmp", "song.mp3"]);
+        crate::tests::wake_until(&mut ex, &mut ctx, |_| crate::place::user_dirs_landed());
+        ex.land_specials();
+        for (name, w, h) in [("a.bmp", 100, 90), ("b.bmp", 20, 10)] {
+            std::fs::write(dir.path().join(name), bmp(w, h)).expect("write");
+        }
+        ex.globs = Arc::new(reprisefs::apps::MimeDb::parse([
+            "50:image/bmp:*.bmp\n",
+            "50:audio/mpeg:*.mp3\n",
+        ]));
+        ex.roots.pictures = vec![dir.path().to_path_buf()];
+        ex.refresh(&mut ctx);
+        crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.reading.is_none());
+        ex.finish_puts(&mut ctx);
+        let sizes = |ex: &Explorer| -> Vec<(String, String)> {
+            let row = |e: &Entry| (e.name.clone(), e.dimensions.clone());
+            ex.sv.entries.iter().map(row).collect()
+        };
+        let blank = |names: [&str; 4]| names.map(|n| (n.to_string(), String::new())).to_vec();
+        assert_eq!(
+            sizes(&ex),
+            blank(["a.bmp", "b.bmp", "c.bmp", "song.mp3"]),
+            "nothing is read until a column shows"
+        );
+        assert_eq!(ex.sv.fields[1..3], PICTURE_FIELDS);
+        ex.run(Command::Mode(Mode::Details), &mut ctx);
+        ex.finish_puts(&mut ctx);
+        let at = (ex.sv.fields.iter().position(|&f| f == Field::Dimensions)).expect("shown");
+        ex.run(Command::Sort(at), &mut ctx);
+        assert_eq!(
+            sizes(&ex),
+            [
+                ("c.bmp", ""),
+                ("song.mp3", ""),
+                ("b.bmp", "20 x 10"),
+                ("a.bmp", "100 x 90")
+            ]
+            .map(|(n, d)| (n.to_string(), d.to_string()))
+        );
+        assert!(probed.lock().unwrap().is_empty(), "no song is probed");
+    }
+
+    #[test]
+    fn a_picture_read_without_facts_leaves_the_pictures_not_read_yet() {
+        let (dir, mut ex, mut ctx, _probed) = explorer(&["a.bmp"]);
+        crate::tests::wake_until(&mut ex, &mut ctx, |_| crate::place::user_dirs_landed());
+        ex.land_specials();
+        ex.globs = Arc::new(reprisefs::apps::MimeDb::parse(["50:image/bmp:*.bmp\n"]));
+        ex.roots.pictures = vec![dir.path().to_path_buf()];
+        ex.refresh(&mut ctx);
+        crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.reading.is_none());
+        ex.run(Command::Mode(Mode::Icons), &mut ctx);
+        ex.run(Command::ShowInGroups, &mut ctx);
+        let at = (ex.sv.fields.iter().position(|&f| f == Field::Dimensions)).expect("offered");
+        ex.run(Command::Sort(at), &mut ctx);
+        ex.finish_puts(&mut ctx);
+        let titles: Vec<&str> = ex.sv.groups.iter().map(|g| g.title.as_str()).collect();
+        assert_eq!(titles, ["Unknown dimensions"]);
     }
 
     /// [`music_folder`] in Details, its `.mp3` files typed as sound by every listing.
@@ -1109,7 +1279,7 @@ mod tests {
         let it = &ex.items[0];
         let stale = Want {
             path: it.path.clone(),
-            audio: true,
+            kind: As::Sound,
             stamp: (it.size + 1, it.modified),
         };
         let _ = ex.media_landed(vec![stale], Some(vec![Probe::Read(song())]), &mut ctx);

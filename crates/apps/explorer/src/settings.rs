@@ -93,6 +93,9 @@ pub struct Settings {
     /// What the folder on view plays, for the [`Settings::song_fields`] its Details offer.
     #[serde(skip)]
     pub plays: Option<Plays>,
+    /// The folder on view is a picture folder: its Details offer [`PICTURE_FIELDS`] too.
+    #[serde(skip)]
+    pub pictures: bool,
     /// Which task pane sections the user has collapsed, by title. A
     /// title that is not here is open, so a new section needs no entry.
     pub pane_open: BTreeMap<String, bool>,
@@ -126,6 +129,7 @@ impl Default for Settings {
             order: Vec::new(),
             hidden: Vec::new(),
             plays: None,
+            pictures: false,
             pane_open: BTreeMap::new(),
         }
     }
@@ -181,7 +185,7 @@ impl Settings {
     }
 
     /// [`Settings::order`] as fields when it holds each of [`all_fields`] once, Name first. An
-    /// order saved without [`SONG_FIELDS`] takes them after Name.
+    /// order saved without [`SONG_FIELDS`] or [`PICTURE_FIELDS`] takes them after Name.
     fn order_fields(&self) -> Option<Vec<Field>> {
         if self.order.is_empty() {
             return None;
@@ -191,8 +195,10 @@ impl Settings {
             .iter()
             .map(|k| Field::from_key(k))
             .collect::<Option<_>>()?;
-        if same_fields(&fields, &shellview::details_fields()) {
-            fields.splice(1..1, SONG_FIELDS);
+        for later in [&PICTURE_FIELDS[..], &SONG_FIELDS] {
+            if !fields.iter().any(|f| later.contains(f)) {
+                fields.splice(1..1, later.iter().copied());
+            }
         }
         let whole = same_fields(&fields, &all_fields());
         (whole && fields.first() == Some(&Field::Name)).then_some(fields)
@@ -203,10 +209,12 @@ impl Settings {
         self.order_fields().unwrap_or_else(all_fields)
     }
 
-    /// Every Details field the folder on view offers in the saved order, hidden ones too.
+    /// Every Details field the folder on view offers in the saved order, hidden ones too:
+    /// [`PICTURE_FIELDS`] only in a picture folder.
     pub fn folder_order(&self) -> Vec<Field> {
         let mut fields = self.full_order();
         fields.retain(|f| self.song_fields().contains(f) || !SONG_FIELDS.contains(f));
+        fields.retain(|f| self.pictures || !PICTURE_FIELDS.contains(f));
         fields
     }
 
@@ -250,7 +258,7 @@ impl Settings {
     }
 
     /// Keeps `listed`, folder fields in a new order, as the order; every field not listed (a
-    /// hidden one, or a song's outside a Music folder) keeps its place among them.
+    /// hidden one, or one the folder does not offer) keeps its place among them.
     pub fn keep_order(&mut self, listed: &[Field]) {
         let mut next = listed.iter();
         self.order = (self.full_order().into_iter())
@@ -484,11 +492,14 @@ pub fn same_fields(a: &[Field], b: &[Field]) -> bool {
 /// The fields a Music folder's Details offers past every folder's.
 pub const SONG_FIELDS: [Field; 3] = [Field::Artist, Field::Album, Field::Length];
 
+/// The fields a picture folder's Details offers past every folder's.
+pub const PICTURE_FIELDS: [Field; 2] = [Field::Taken, Field::Dimensions];
+
 /// Every folder Details field in the built-in order: Name, a Music folder's [`SONG_FIELDS`],
-/// then Size, Type and Date Modified.
+/// a picture folder's [`PICTURE_FIELDS`], then Size, Type and Date Modified.
 pub fn all_fields() -> Vec<Field> {
     let mut fields = shellview::details_fields();
-    fields.splice(1..1, SONG_FIELDS);
+    fields.splice(1..1, SONG_FIELDS.into_iter().chain(PICTURE_FIELDS));
     fields
 }
 
@@ -506,6 +517,13 @@ fn song_columns() -> [listview::Column; 3] {
     ]
 }
 
+fn picture_columns() -> [listview::Column; 2] {
+    [
+        listview::Column::new(&tr!("picture-column-taken"), 120),
+        listview::Column::new(&tr!("picture-column-dimensions"), 90),
+    ]
+}
+
 /// The folder Details column of each of `fields`, at its built-in width.
 pub fn columns_for(fields: &[Field]) -> Vec<listview::Column> {
     let all = shellview::details_fields()
@@ -513,6 +531,7 @@ pub fn columns_for(fields: &[Field]) -> Vec<listview::Column> {
         .zip(shellview::details_columns());
     let all: Vec<(Field, listview::Column)> = all
         .chain(SONG_FIELDS.into_iter().zip(song_columns()))
+        .chain(PICTURE_FIELDS.into_iter().zip(picture_columns()))
         .collect();
     (fields.iter())
         .filter_map(|f| all.iter().find(|(g, _)| g == f).map(|(_, c)| c.clone()))
@@ -553,7 +572,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn each_song_column_shows_its_title_whole_beside_the_sort_arrow_in_each_interface() {
+    fn each_song_and_picture_column_shows_its_title_whole_beside_the_sort_arrow_in_each_interface()
+    {
         use reprisekit::interface::Interface;
         reprisekit::pins::fonts();
         let mut cut = Vec::new();
@@ -562,7 +582,7 @@ mod tests {
                 let theme = reprisekit::interfaces::theme_for(look).with_text_size(pct);
                 let text = reprisekit::text::TextRenderer::load(&theme.fonts);
                 let (px, u, p) = (theme.fonts.size_px, theme.text, theme.paint());
-                for col in song_columns() {
+                for col in song_columns().into_iter().chain(picture_columns()) {
                     let need = listview::sorted_title_width(&col, &text, &p, px, u);
                     if need > col.width {
                         cut.push(format!(
@@ -792,6 +812,22 @@ mod tests {
             ],
             "a move outside a Music folder leaves the song columns in place"
         );
+    }
+
+    #[test]
+    fn picture_columns_show_only_in_a_picture_folder_and_an_order_with_songs_takes_them() {
+        let mut s = toml::from_str::<Settings>(
+            "order = [\"name\", \"size\", \"artist\", \"album\", \"length\", \"type\", \"modified\"]\n",
+        )
+        .unwrap()
+        .clamped();
+        let others = [Field::Size, Field::Kind, Field::Modified];
+        assert_eq!(s.folder_fields()[1..], others);
+        s.pictures = true;
+        assert_eq!(s.folder_fields()[1..3], PICTURE_FIELDS);
+        assert_eq!(s.folder_fields()[3..], others);
+        s.set_hidden(Field::Dimensions, true);
+        assert_eq!(s.folder_fields()[1..3], [Field::Taken, Field::Size]);
     }
 
     #[test]

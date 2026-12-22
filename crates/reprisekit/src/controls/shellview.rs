@@ -133,6 +133,9 @@ pub struct Entry {
     pub artist: String,
     pub album: String,
     pub length: String,
+    /// A picture's Date Taken and Dimensions cells.
+    pub taken: String,
+    pub dimensions: String,
     /// A drive's space: Details' Total Size and Free Space, and a tile's usage bar.
     pub space: Option<Space>,
 }

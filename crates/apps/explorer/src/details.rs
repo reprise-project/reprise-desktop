@@ -300,6 +300,7 @@ mod tests {
                 artist: Some("The Band".into()),
                 album: Some("First Light".into()),
                 track: Some(3),
+                ..Default::default()
             },
         );
         ex.items = vec![song];

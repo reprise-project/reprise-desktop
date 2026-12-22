@@ -2,7 +2,7 @@
 //! real directory; the others are the shell's special places, of which `Computer`
 //! and `Network` have no backing directory.
 
-use crate::mediaprobe::{MediaProbes, SongKey, song_key};
+use crate::mediaprobe::{MediaProbes, SongKey, picture_key, song_key};
 use crate::space::Spaces;
 use reprisefs::listing::Item;
 use reprisefs::netshare::browse::{self, ROOT};
@@ -845,9 +845,9 @@ pub fn sized(it: &Item) -> bool {
 /// `items`' indices in the order a column showing `field` puts them. Ascending
 /// lists folders ([`Item::is_folder`]) first, each part by the column's key (kind
 /// case-insensitively, size and dates numerically, a folder's size as [`sized`] has it, folder
-/// by path), then by name ([`natural_key`]); descending reverses that. A song column puts the
-/// songs `media` has not read yet ([`MediaProbes::unread`]) after the other files in either
-/// direction, so the rows read so far hold the top while the reads run. The Desktop's rows
+/// by path), then by name ([`natural_key`]); descending reverses that. A song or picture
+/// column puts the files `media` has not read yet ([`MediaProbes::unread`]) after the other files
+/// in either direction, so the rows read so far hold the top while the reads run. The Desktop's rows
 /// ([`Place::of_row`]) lead either way, in the tree's order. Keys are built once per item; Total Size and Free Space read Computer's
 /// drives' `spaces`, and a song column what `media` has read ([`song_key`]).
 pub(crate) fn sort_order(
@@ -871,12 +871,16 @@ pub(crate) fn sort_order(
             Field::Artist | Field::Album | Field::Length => {
                 song_key(field, media.of(it)).map_or(ColumnKey::Name, ColumnKey::Song)
             }
+            Field::Taken | Field::Dimensions => ColumnKey::Song(picture_key(field, media.of(it))),
             Field::Name => ColumnKey::Name,
         };
-        // An unread song follows every read file either way: descending reverses the keys, so
-        // there it takes the low one.
-        let unread =
-            matches!(field, Field::Artist | Field::Album | Field::Length) && media.unread(it);
+        // An unread song or picture follows every read file either way: descending reverses the
+        // keys, so there it takes the low one.
+        let unread = match field {
+            Field::Artist | Field::Album | Field::Length => media.unread(it),
+            Field::Taken | Field::Dimensions => media.unread_picture(it),
+            _ => false,
+        };
         (!it.is_folder(), unread == asc, by, natural_key(it.label()))
     };
     let mut order: Vec<usize> = (0..items.len()).collect();

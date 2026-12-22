@@ -92,10 +92,13 @@ pub enum Field {
     Artist,
     Album,
     Length,
+    /// A picture's date taken and its size, which a host shows in its picture folders.
+    Taken,
+    Dimensions,
 }
 
 impl Field {
-    const ALL: [Field; 11] = [
+    const ALL: [Field; 13] = [
         Field::Name,
         Field::Folder,
         Field::Size,
@@ -107,6 +110,8 @@ impl Field {
         Field::Artist,
         Field::Album,
         Field::Length,
+        Field::Taken,
+        Field::Dimensions,
     ];
 
     /// The name a host saves the field under, as in a saved column order.
@@ -123,6 +128,8 @@ impl Field {
             Field::Artist => "artist",
             Field::Album => "album",
             Field::Length => "length",
+            Field::Taken => "taken",
+            Field::Dimensions => "dimensions",
         }
     }
 
@@ -358,6 +365,8 @@ impl listview::Rows for DetailsRows<'_> {
             Some(Field::Artist) => Cow::Borrowed(&e.artist),
             Some(Field::Album) => Cow::Borrowed(&e.album),
             Some(Field::Length) => Cow::Borrowed(&e.length),
+            Some(Field::Taken) => Cow::Borrowed(&e.taken),
+            Some(Field::Dimensions) => Cow::Borrowed(&e.dimensions),
             None => Cow::Borrowed(""),
         }
     }

@@ -37,6 +37,8 @@ menu-sort-columns-modified = &Modified
 menu-sort-columns-artist = A&rtist
 menu-sort-columns-album = Al&bum
 menu-sort-columns-length = Lengt&h
+menu-sort-columns-taken = Date &Taken
+menu-sort-columns-dimensions = &Dimensions
 menu-bin-sort-columns-name = &Name
 menu-bin-sort-columns-original-location = &Original Location
 menu-bin-sort-columns-date-deleted = &Date Deleted
@@ -93,7 +95,7 @@ group-song-none = { $field ->
    *[album] No album
 }
 group-song-folders = Folders
-# A view sorted by Artist, Album or Length heads the songs whose tags are still being read.
+# A view sorted by a song or picture column heads the files that are still being read.
 group-song-unread = Not read yet
 # A view sorted by Length; $span is unknown (not a sound or video file, or read without a length), minute (under 1 minute), five (under 5 minutes), ten, half-hour, hour or longer.
 group-length = { $span ->
@@ -104,6 +106,11 @@ group-length = { $span ->
     [hour] 30 to 60 minutes
     [longer] Over an hour
    *[unknown] Unknown length
+}
+# A view sorted by Date Taken or Dimensions heads the files without one; $field is taken or dimensions.
+group-picture-none = { $field ->
+    [taken] No date taken
+   *[dimensions] Unknown dimensions
 }
 menu-go-to-back = &Back
 menu-go-to-forward = &Forward
@@ -694,6 +701,8 @@ details-pane-length = Length:
 song-column-artist = Artist
 song-column-album = Album
 song-column-length = Length
+picture-column-taken = Date Taken
+picture-column-dimensions = Dimensions
 details-pane-dimensions-value = { NUMBER($w, useGrouping: "false") } x { NUMBER($h, useGrouping: "false") }
 details-pane-track-value = { NUMBER($track, useGrouping: "false") }
 

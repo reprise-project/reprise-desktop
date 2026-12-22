@@ -1238,8 +1238,8 @@ impl Explorer {
     }
 
     /// Takes the special folders again once a `user-dirs.dirs` read that missed its wait lands,
-    /// and with them whether the place shown is in Music or Videos, which brings or takes its song
-    /// columns.
+    /// and with them whether the place shown is in Music, Videos or Pictures, which brings or takes
+    /// its song or picture columns.
     pub(crate) fn land_specials(&mut self) -> bool {
         if self.specials_landed || !place::user_dirs_landed() {
             return false;
@@ -1248,6 +1248,7 @@ impl Explorer {
         self.roots = place::roots();
         self.specials_landed = true;
         self.settings.plays = pane::Plays::of(&self.roots, &self.place);
+        self.settings.pictures = pane::is_pictures(&self.roots, &self.place);
         if self.set_columns(&self.place.clone()) {
             self.resort();
         }
@@ -1382,6 +1383,7 @@ impl Explorer {
         settings.follow_folder(start.sort_key().as_deref());
         let roots = place::roots();
         settings.plays = pane::Plays::of(&roots, &start);
+        settings.pictures = pane::is_pictures(&roots, &start);
         let sv = ShellView {
             mode: settings.folder_view(pane::kind_view(&roots, &start)),
             sort: Some(settings.folder_sort()),
@@ -1857,9 +1859,10 @@ impl Explorer {
 
     /// The column each of Arrange Icons By's rows sorts, wherever a drag has moved it, None for
     /// a folder's (or its search's) hidden column; empty for another listing without each row's
-    /// column. A Music or Videos folder's rows end in its [`Settings::song_fields`].
+    /// column. A Music or Videos folder's rows end in its [`Settings::song_fields`], a picture
+    /// folder's in its [`settings::PICTURE_FIELDS`].
     fn sort_cols(&self) -> Vec<Option<usize>> {
-        let rows = match self.place == Place::RecycleBin {
+        let mut rows = match self.place == Place::RecycleBin {
             true => shellview::bin_fields(),
             false => [
                 &shellview::details_fields()[..],
@@ -1867,6 +1870,9 @@ impl Explorer {
             ]
             .concat(),
         };
+        if self.offers_picture_columns() {
+            rows.extend(settings::PICTURE_FIELDS);
+        }
         let at = |f: &shellview::Field| self.sv.fields.iter().position(|g| g == f);
         let cols: Vec<Option<usize>> = rows.iter().map(at).collect();
         let folder = self.folder_columns() || self.search.shown().is_some();
@@ -1876,6 +1882,10 @@ impl Explorer {
         }
     }
 
+    fn offers_picture_columns(&self) -> bool {
+        self.place != Place::RecycleBin && self.settings.pictures
+    }
+
     fn menu_state(&self) -> MenuState {
         let single = self.sv.selection.single();
         MenuState {
@@ -1883,6 +1893,7 @@ impl Explorer {
             sort: (self.sv.sort).unwrap_or_else(|| self.settings.folder_sort()),
             sort_cols: self.sort_cols(),
             songs: self.settings.song_fields(),
+            pictures: self.offers_picture_columns(),
             groups: match self.listed_groups {
                 true => (true, false),
                 false => (self.shows_groups(), true),
@@ -2766,6 +2777,7 @@ impl Explorer {
             }
         }
         self.settings.plays = pane::Plays::of(&self.roots, &place);
+        self.settings.pictures = pane::is_pictures(&self.roots, &place);
         // A place, a kind of listing or a folder seen empty opens afresh; a re-listing keeps Name.
         let fresh = self.set_columns(&place) || moved || seen_empty;
         if moved && self.search.shown().is_none() && self.folder_columns() {
@@ -3059,9 +3071,12 @@ impl Explorer {
                     artist: String::new(),
                     album: String::new(),
                     length: String::new(),
+                    taken: String::new(),
+                    dimensions: String::new(),
                     space: None,
                 };
                 mediaprobe::song_cells(&mut e, self.media.of(it));
+                mediaprobe::picture_cells(&mut e, self.media.of(it), is_12h);
                 e.detail = shellview::tile_detail(&e);
                 e
             })

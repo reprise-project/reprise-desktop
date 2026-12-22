@@ -33,6 +33,8 @@ pub struct MenuState {
     pub sort_cols: Vec<Option<usize>>,
     /// The song columns of a Music or Videos folder: Arrange Icons By offers them after Modified.
     pub songs: &'static [Field],
+    /// A picture folder: Arrange Icons By offers Date Taken and Dimensions at its end.
+    pub pictures: bool,
     /// Arrange Icons By's Show in Groups: whether the view shows groups, and whether the row
     /// turns them on and off (greyed where the place brings its own groups).
     pub groups: (bool, bool),
@@ -159,6 +161,7 @@ impl Default for MenuState {
             sort: (0, true),
             sort_cols: Vec::new(),
             songs: &[],
+            pictures: false,
             groups: (false, true),
             selection: 0,
             shell_rows: 0,
@@ -324,6 +327,13 @@ fn song_sort_column(field: Field) -> String {
     }
 }
 
+fn picture_sort_columns() -> [String; 2] {
+    [
+        tr!("menu-sort-columns-taken"),
+        tr!("menu-sort-columns-dimensions"),
+    ]
+}
+
 fn bin_sort_columns() -> Vec<String> {
     vec![
         tr!("menu-bin-sort-columns-name"),
@@ -474,12 +484,15 @@ fn explorer_bar_menu(state: &MenuState) -> Menu {
 /// as one radio group, then Show in Groups and the two grid rows, drawn greyed.
 fn arrange_menu(state: &MenuState) -> Menu {
     let mut m = Menu::default();
-    let labels = if state.bin.is_some() {
+    let mut labels = if state.bin.is_some() {
         bin_sort_columns()
     } else {
         let songs = state.songs.iter().map(|&f| song_sort_column(f));
         sort_columns().into_iter().chain(songs).collect()
     };
+    if state.pictures {
+        labels.extend(picture_sort_columns());
+    }
     for (i, label) in labels.iter().enumerate() {
         match state.sort_cols.get(i).copied().unwrap_or(Some(i)) {
             Some(col) => m.row(bullet(label, state.sort.0 == col), Command::Sort(col)),

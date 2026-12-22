@@ -953,9 +953,17 @@ fn a_dragged_details_title_moves_its_column_and_the_folder_keeps_the_order() {
     assert_eq!(
         ex.settings.order,
         [
-            "name", "artist", "album", "length", "type", "size", "modified"
+            "name",
+            "artist",
+            "album",
+            "length",
+            "taken",
+            "dimensions",
+            "type",
+            "size",
+            "modified"
         ],
-        "the song columns keep their place"
+        "the song and picture columns keep their place"
     );
     assert_eq!(
         ex.settings.width(Field::Kind),
