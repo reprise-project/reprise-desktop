@@ -884,6 +884,26 @@ fn tab_order(s: &mut PropSheet, page: Page) -> Vec<&'static str> {
     order
 }
 
+/// The page's inside ends 38 px over the sheet's foot, and a control built past that is cut: the
+/// page doesn't scroll to it.
+#[test]
+fn every_pages_controls_end_inside_the_page_in_every_interface() {
+    let end = CLIENT.1 - 38;
+    let mut past = Vec::new();
+    for i in ["classic", "blue", "glass"] {
+        let s = under(i);
+        for page in Page::all() {
+            let items = s.pages[page.index()].items.iter();
+            // A note's rect holds more rows than its text takes.
+            let shown = items.filter(|it| !matches!(it.control, Control::Lines(_)));
+            for it in shown.filter(|it| it.rect.y < end && it.rect.bottom() > end) {
+                past.push(format!("{i} {}: {} {:?}", page.label(), it.id, it.rect));
+            }
+        }
+    }
+    assert!(past.is_empty(), "{past:#?}");
+}
+
 /// Each pair of `page`'s Tab stops in a row reads in order: left to right when they share a
 /// row, else down the page, at 100% and in the grown layout at 125%. Background's two columns are
 /// pinned by their own test.

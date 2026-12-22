@@ -496,11 +496,11 @@ pub fn page(s: &Settings, a: Area) -> Form {
             Item::label_at(
                 "high_contrast_label",
                 X,
-                474,
+                472,
                 lw,
                 &tr!("appearancepage-high-contrast"),
             ),
-            Item::combo(CONTRAST, rx, 470, rw.min(CONTRAST_W), &rows, rows.len()),
+            Item::combo(CONTRAST, rx, 468, rw.min(CONTRAST_W), &rows, rows.len()),
         ]);
     }
     Form::new(items)
