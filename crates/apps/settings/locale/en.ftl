@@ -843,6 +843,10 @@ backgroundpage-none = (None)
 backgroundpage-shared = (As everywhere else)
 # What a screen reader calls the list of pictures.
 backgroundpage-pictures = Pictures
+# Headings in the list of pictures: those that come with Reprise and the system, and the
+# person's own.
+backgroundpage-supplied = Supplied pictures
+backgroundpage-own = Your pictures
 backgroundpage-home-owned = { $owner }&Home
 
 ## appearancepage.rs

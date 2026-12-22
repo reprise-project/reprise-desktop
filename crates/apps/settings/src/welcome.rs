@@ -122,16 +122,12 @@ pub fn wallpapers(
     }
     let (list, mut icons, listed) =
         backgroundpage::rows(&Target::All, &paths, &shown, icons, thumbs);
-    for (slot, p) in icons.iter_mut().skip(listed.pictures_at()).zip(&paths) {
-        if let Some(t) = pictures.get(p) {
-            *slot = Some(t.clone());
-        }
-    }
+    backgroundpage::put_pictures(&mut icons, &listed, &paths, pictures);
     let values = (0..list.items.len())
-        .map(|i| match backgroundpage::row(i, &listed) {
-            Row::None | Row::Shared => String::new(),
-            Row::Builtin(b) => b.uri(),
-            Row::Picture(k) => paths[k].to_string_lossy().into_owned(),
+        .map(|i| match listed.row(i) {
+            Some(Row::Builtin(b)) => b.uri(),
+            Some(Row::Picture(k)) => paths[k].to_string_lossy().into_owned(),
+            _ => String::new(),
         })
         .collect();
     (list, icons, values)

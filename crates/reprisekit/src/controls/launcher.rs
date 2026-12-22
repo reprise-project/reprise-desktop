@@ -29,8 +29,7 @@
 use crate::access::accesskit;
 use crate::classic::widgets::{BarHit, ROW_H as FIELD_H, edit_first_visible};
 use crate::completion::Inline;
-use crate::controls::listbox;
-use crate::controls::listbox::ListBox;
+use crate::controls::listbox::{self, ListBox, RULE_GAP};
 use crate::controls::scrollbar::{RowBar, RowScroll};
 use crate::look::panel;
 use crate::look::widgets::{Interaction, draw_edit_field, draw_edit_text, draw_scrollbar};
@@ -607,9 +606,6 @@ pub fn row_icon_px(theme: &Theme) -> i32 {
     listbox::icon_px(&controls(theme))
 }
 const PAD: i32 = 8;
-/// Between the heading's label and its rule, and the rule and the list's
-/// right edge.
-const RULE_GAP: i32 = 6;
 /// Under a look with glass: from the pane's edge to the rows' boxes, and
 /// from a row's box to a group header, which starts over the icons.
 const PANE_PAD: i32 = 4;
@@ -1202,19 +1198,11 @@ fn close_group(
     g: accesskit::NodeId,
     under: Vec<accesskit::NodeId>,
 ) {
-    let span = (under.iter())
-        .filter_map(|&id| tree.get(id)?.bounds())
-        .fold(tree.get(g).and_then(|n| n.bounds()), |u, b| {
-            Some(u.map_or(b, |u| u.union(b)))
-        });
     if let Some(n) = tree.get_mut(g) {
         n.set_role(accesskit::Role::Group);
         n.clear_row_index();
-        if let Some(b) = span {
-            n.set_bounds(b);
-        }
-        n.set_children(under);
     }
+    listbox::span_group(tree, g, under);
 }
 
 #[cfg(test)]
