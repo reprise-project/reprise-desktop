@@ -252,6 +252,50 @@ fn a_held_page_arrow_repeats_on_the_hosts_ticks() {
     assert!(!s.ticking());
 }
 
+/// Tab onto a field past the edge of a page cut narrow brings its label in with it; the label's
+/// start shows where both are wider than the page.
+#[test]
+fn tab_onto_a_field_brings_its_label_into_view() {
+    let theme = Theme::default().with_form_text(200);
+    for (field_w, whole) in [(150, true), (400, false)] {
+        let page = Form::new(vec![
+            Item::check("left", 20, 50, "Left"),
+            Item::label_at("documents_l", 120, 83, 60, "Documents:"),
+            Item::edit("documents", Rect::new(190, 80, field_w, 20), "", true),
+        ]);
+        let mut s = PropSheet::new(&["General"], vec![page], (640, 424));
+        s.drawn_with(&theme.paint());
+        s.fit((300, 424));
+        s.open_mut().focus_id("left");
+        s.key(form::Key::Tab { back: false }, None);
+        let view = s.view_frame().inside;
+        let at = |id: &str| s.open().item(id).expect("the item exists").rect;
+        assert!(at("documents_l").x >= view.x, "{:?}", at("documents_l"));
+        assert_eq!(at("documents").right() <= view.right(), whole);
+        assert!(at("documents").x < view.right());
+    }
+}
+
+/// A field that starts further right of its label than the page shows comes into view alone.
+#[test]
+fn tab_onto_a_field_far_from_its_label_shows_the_field() {
+    let theme = Theme::default().with_form_text(200);
+    let page = Form::new(vec![
+        Item::check("left", 20, 50, "Left"),
+        Item::label_at("documents_l", 20, 83, 60, "Documents:"),
+        Item::edit("documents", Rect::new(164, 80, 110, 20), "", true),
+    ]);
+    let mut s = PropSheet::new(&["General"], vec![page], (400, 424));
+    s.drawn_with(&theme.paint());
+    s.fit((150, 424));
+    let view = s.view_frame().clip();
+    assert!(view.width < 144, "the premise: {view:?}");
+    s.open_mut().focus_id("left");
+    s.key(form::Key::Tab { back: false }, None);
+    let at = s.open().item("documents").expect("the field").rect;
+    assert!(view.x <= at.x && at.right() <= view.right(), "{at:?}");
+}
+
 /// A 398x424 sheet shown 300 wide at 200%: the buttons keep to the client's bottom-right
 /// corner, the page ends at its right edge with a bar along its bottom, and the bar's arrow,
 /// or Tab onto a control past that edge, scrolls the page sideways.

@@ -507,11 +507,10 @@ impl Form {
                     }
                     (Control::Button { .. }, Key::Space) if plain || refusing => Event::Pressed(id),
                     (Control::Link { .. }, Key::Space) if plain => Event::Pressed(id),
-                    (Control::Button { .. }, Key::Left | Key::Up) if plain => {
-                        self.next_button(i, true)
-                    }
-                    (Control::Button { .. }, Key::Right | Key::Down) if plain => {
-                        self.next_button(i, false)
+                    (Control::Button { .. }, Key::Left) if plain => self.next_button(i, true),
+                    (Control::Button { .. }, Key::Right) if plain => self.next_button(i, false),
+                    (Control::Button { .. }, key @ (Key::Up | Key::Down)) if plain => {
+                        self.button_in_row(i, key == Key::Up)
                     }
                     (Control::ListBox { list, .. }, Key::Space)
                         if list.checks.is_empty() && list.typed.under_way() =>

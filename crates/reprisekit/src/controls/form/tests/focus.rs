@@ -282,6 +282,62 @@ fn arrows_walk_the_push_buttons_skip_greyed_ones_and_stop_at_the_ends() {
 }
 
 #[test]
+fn up_and_down_go_to_the_button_above_or_below_in_two_rows() {
+    let at = |id, x, y, live| Item::button(id, Rect::new(x, y, 80, 23), id, live, false);
+    let mut f = Form::new(vec![
+        at("retry", 10, 70, true),
+        at("skip", 10, 40, true),
+        at("skip_all", 97, 40, true),
+        at("cancel", 97, 70, true),
+        at("apart", 10, 200, true),
+    ]);
+    let mut go = |from: &str, key: Key| {
+        f.focus_id(from);
+        f.key(key);
+        f.focus.map(|i| f.items[i].id)
+    };
+    assert_eq!(go("skip", Key::Down), Some("retry"));
+    assert_eq!(go("skip_all", Key::Down), Some("cancel"));
+    assert_eq!(go("retry", Key::Up), Some("skip"));
+    assert_eq!(go("cancel", Key::Up), Some("skip_all"));
+    assert_eq!(go("retry", Key::Down), Some("retry"), "the last row");
+    assert_eq!(go("skip", Key::Up), Some("skip"), "the first row");
+    assert_eq!(go("skip", Key::Right), Some("skip_all"));
+    f.set_enabled("retry", false);
+    f.focus_id("skip");
+    f.key(Key::Down);
+    assert_eq!(
+        f.focus,
+        f.index_of("cancel"),
+        "Down passes a greyed button for the nearest one in its row"
+    );
+}
+
+#[test]
+fn down_on_ok_steps_to_cancel_under_a_button_of_the_content() {
+    let at = |id, x, y| Item::button(id, Rect::new(x, y, 75, 23), id, true, false);
+    let row = || vec![at("ok", 100, 70), at("cancel", 181, 70)];
+    let content = [at("add", 100, 40)];
+    let mut band = Form::new([&content[..], &row()].concat());
+    band.band = Some(Rect::new(0, 66, 300, 40));
+    let mut page = Form::new([&content[..], &row()].concat());
+    page.view = Some(View {
+        rect: Rect::new(0, 0, 300, 66),
+        keep: &["ok", "cancel"],
+    });
+    let field = Item::edit("field", Rect::new(10, 40, 80, 20), "", true);
+    let apart = Form::new([&content[..], &[field], &row()].concat());
+    for (what, mut f) in [("band", band), ("page", page), ("apart", apart)] {
+        f.focus_id("ok");
+        f.key(Key::Down);
+        assert_eq!(f.focus, f.index_of("cancel"), "{what}: Down on OK");
+        f.focus_id("ok");
+        f.key(Key::Up);
+        assert_eq!(f.focus, f.index_of("add"), "{what}: Up on OK");
+    }
+}
+
+#[test]
 fn an_arrow_on_a_combo_still_steps_the_combo() {
     let mut f = button_row_form();
     f.focus_id("combo");

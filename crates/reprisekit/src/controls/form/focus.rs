@@ -1,3 +1,5 @@
+use std::ops::Range;
+
 use crate::controls::updown::UpDown;
 
 use super::{Control, Event, Form, Item};
@@ -377,18 +379,67 @@ impl Form {
         }
     }
 
-    /// An arrow on the push button at `from`: focus goes to the previous or next enabled push
-    /// button, stopping at the row's ends. The round Back button is not in the row.
+    /// Whether item `i` is a push button the arrows go to: the round Back button is not.
+    fn arrow_button(&self, i: usize) -> bool {
+        let it = &self.items[i];
+        !it.nav_back && matches!(it.control, Control::Button { enabled: true, .. })
+    }
+
+    /// Left or Right on the push button at `from`: focus goes to the previous or next enabled
+    /// push button, stopping at the row's ends.
     pub(super) fn next_button(&mut self, from: usize, back: bool) -> Event {
-        let button = |i: &usize| {
-            let it = &self.items[*i];
-            !it.nav_back && matches!(it.control, Control::Button { enabled: true, .. })
-        };
         let to = if back {
-            (0..from).rev().find(button)
+            (0..from).rev().find(|&i| self.arrow_button(i))
         } else {
-            (from + 1..self.items.len()).find(button)
+            (from + 1..self.items.len()).find(|&i| self.arrow_button(i))
         };
+        self.focus_button(to)
+    }
+
+    /// The push buttons laid out as one group with the one at `i`: the run of them around it, all
+    /// on the button band or off it, and all in the page that scrolls or outside it.
+    fn button_group(&self, i: usize) -> Range<usize> {
+        let place = |i: usize| {
+            let it = &self.items[i];
+            let button = !it.nav_back && matches!(it.control, Control::Button { .. });
+            let on_band = self.band.is_some_and(|b| b.y <= it.rect.y);
+            let kept = self.view.is_some_and(|v| v.keep.contains(&it.id));
+            button.then_some((on_band, kept))
+        };
+        let with = |j: &usize| place(*j) == place(i);
+        let start = i - (0..i).rev().take_while(with).count();
+        start..i + (i..self.items.len()).take_while(with).count()
+    }
+
+    /// Up or Down on the push button at `from`: focus goes to the nearest enabled one in the row
+    /// above or below of its [`Form::button_group`], less than a button away, and stays in the
+    /// last row. Beside no other row they are Left and Right.
+    pub(super) fn button_in_row(&mut self, from: usize, up: bool) -> Event {
+        let r = self.items[from].rect;
+        let rows: Vec<(bool, i32, i32, usize)> = (self.button_group(from))
+            .filter(|&i| self.arrow_button(i))
+            .filter_map(|i| {
+                let b = self.items[i].rect;
+                let above = b.bottom() <= r.y;
+                let gap = if above {
+                    r.y - b.bottom()
+                } else {
+                    b.y - r.bottom()
+                };
+                let aside = ((b.x + b.width / 2) - (r.x + r.width / 2)).abs();
+                (0..r.height)
+                    .contains(&gap)
+                    .then_some((above, gap, aside, i))
+            })
+            .collect();
+        if rows.is_empty() {
+            return self.next_button(from, up);
+        }
+        let to = rows.into_iter().filter(|row| row.0 == up).min();
+        self.focus_button(to.map(|row| row.3))
+    }
+
+    fn focus_button(&mut self, to: Option<usize>) -> Event {
         match to {
             Some(j) => {
                 self.set_focus(Some(j));
