@@ -153,7 +153,7 @@ impl Explorer {
     /// Each tab wears its place's icon ([`crate::icons::chrome_icon_unread`]).
     pub(crate) fn wear_tab_icons(&mut self, ctx: &mut Ctx) {
         let open = self.tabs.strip.open;
-        let names: Vec<Vec<String>> = (self.tabs.list.iter().enumerate())
+        let names: Vec<Vec<&str>> = (self.tabs.list.iter().enumerate())
             .map(|(i, t)| match i == open {
                 true => self.place_icon_names(&self.place),
                 false => self.place_icon_names(&t.place),
@@ -162,8 +162,7 @@ impl Explorer {
         let px = ctx.theme.text.icon(tabstrip::DOC_ICON);
         self.tabs.strip.icons = (names.iter())
             .map(|names| {
-                let names: Vec<&str> = names.iter().map(String::as_str).collect();
-                crate::icons::chrome_icon_unread(&mut self.chrome_waits, &mut ctx.icons, &names, px)
+                crate::icons::chrome_icon_unread(&mut self.chrome_waits, &mut ctx.icons, names, px)
             })
             .collect();
     }

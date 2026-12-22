@@ -2212,6 +2212,43 @@ fn the_main_window_icon_is_the_shown_places() {
     let ex = app.inner.as_mut().expect("the window");
     ex.go(Place::Computer, &mut ctx);
     assert_eq!(app.window_icon(MAIN), Some("computer"), "back at Computer");
+
+    let public = dir.path().join("Public");
+    std::fs::create_dir(&public).expect("mkdir");
+    let art = tempfile::tempdir().expect("a temp dir");
+    let mut shown_with = |drawn: &[&str]| {
+        let drawn: Vec<_> = drawn.iter().map(|n| (*n, 0x20_40_80)).collect();
+        let root = art.path().join(drawn.len().to_string());
+        ctx.icons = crate::live::tests::svg_theme(&root, &drawn, &[]);
+        let ex = app.inner.as_mut().expect("the window");
+        ex.specials = vec![(public.clone(), "folder-publicshare")];
+        ex.go(Place::Computer, &mut ctx);
+        ex.go(Place::Folder(public.clone()), &mut ctx);
+        app.window_icon(MAIN)
+    };
+    assert_eq!(
+        shown_with(&["folder", "folder-publicshare"]),
+        Some("folder-publicshare")
+    );
+    assert_eq!(
+        shown_with(&["folder"]),
+        Some("folder"),
+        "a theme without the folder's own icon"
+    );
+}
+
+#[test]
+fn a_special_folder_and_a_drive_wear_their_own_icons_before_the_plain_folder() {
+    let specials = [(PathBuf::from("/home/u/Pictures"), "folder-pictures")];
+    let drives = [space_drive("/run/media/u/STICK", "/dev/sdz1", true)];
+    let icons =
+        |path: &str| crate::chrome::place_icons(&Place::Folder(path.into()), &drives, &specials);
+    assert_eq!(icons("/home/u/Pictures"), ["folder-pictures", "folder"]);
+    assert_eq!(
+        icons("/run/media/u/STICK"),
+        ["drive-removable-media", "folder"]
+    );
+    assert_eq!(icons("/home/u/Pictures/2026"), ["folder"]);
 }
 
 /// The volume and phone monitors' first answers often come in the same wake as the first icons.

@@ -310,13 +310,7 @@ impl Explorer {
 
     /// [`Explorer::reset_address`] with the text and icon of the place shown.
     pub(crate) fn reset_address_here(&mut self, ctx: &mut repriseapp::Ctx) {
-        let icon = crate::chrome::address_icon(
-            &mut self.chrome_waits,
-            &mut ctx.icons,
-            &self.place,
-            &self.drives,
-            ctx.theme.text,
-        );
+        let icon = self.address_icon(ctx);
         let text = self.place.address_in(&self.shares.shares);
         self.reset_address(&text, icon);
     }

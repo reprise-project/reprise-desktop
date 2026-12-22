@@ -72,17 +72,18 @@ impl Explorer {
         rows
     }
 
-    /// Nothing selected: the folder's icon (a drive's by its kind) and name and how many items it
+    /// Nothing selected: the folder's icon ([`Explorer::place_icon_names`]) and name and how many items it
     /// lists (nothing for one that did not list), and its free space once read.
     fn folder_facts(&self, icons: &mut IconCache) -> Facts {
         let px = detailspane::ICON;
-        let drive = match &self.place {
-            Place::Folder(at) => {
-                (self.drives.iter().find(|d| d.mount == *at)).map(|d| d.kind().icon())
-            }
-            _ => None,
-        };
-        let icon = (icons.get_unread(drive.unwrap_or(self.place.icon_name()), px)).flatten();
+        // None while the best name still decodes.
+        let icon = (self.place_icon_names(&self.place).into_iter())
+            .find_map(|n| {
+                icons
+                    .get_unread(n, px)
+                    .map_or(Some(None), |ic| ic.map(Some))
+            })
+            .flatten();
         let mut rows = Vec::new();
         let free = (self.place.path()).and_then(|dir| self.folder_free.of(&dir));
         if let Some(free) = free.filter(|_| self.place != Place::RecycleBin) {
