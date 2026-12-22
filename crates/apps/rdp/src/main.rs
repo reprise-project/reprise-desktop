@@ -23,6 +23,7 @@ mod listen;
 mod lock;
 mod outputs;
 mod portal;
+mod probechild;
 mod seat;
 mod shutdown;
 mod sink;
@@ -32,6 +33,7 @@ mod viewers;
 mod wayland;
 mod wlclip;
 
+use encode::probe::RETRY_AFTER;
 use encode::{Codec, choice};
 use listen::{End, Leave};
 use reprisebus::journal;
@@ -39,12 +41,12 @@ use repriseconf::ConfigWatch;
 use repriseconf::remote::{EncoderChoice, RemoteDesktop};
 use reprisetls::{cert, tcp};
 use std::cell::{Cell, RefCell};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use tokio::sync::{Notify, mpsc, oneshot, watch};
 
 #[cfg(test)]
@@ -72,6 +74,10 @@ fn main() -> ExitCode {
         return ExitCode::FAILURE;
     };
     let hand_over = match std::env::args().nth(1).as_deref() {
+        Some(probechild::ARG) => match std::env::args_os().nth(2) {
+            Some(device) => probechild::answer(Path::new(&device)),
+            None => return ExitCode::FAILURE,
+        },
         Some("--hand-over") => match handover::activated() {
             Ok(listener) => Some(listener),
             Err(e) => {
@@ -541,10 +547,16 @@ fn spawn_probe(
                 }
                 probe_until_settled(
                     picture,
-                    |found| {
+                    |found: display::Picture| {
+                        if found.working.is_empty() {
+                            log::info!("encoder: {}", choice::BITMAP_LABEL);
+                        }
                         tx.send_replace(Some(Arc::new(found)));
                     },
-                    |due| std::thread::sleep(due.saturating_duration_since(Instant::now())),
+                    |after| {
+                        log::info!("probing the encoders again in {:.0} s", after.as_secs_f32());
+                        std::thread::sleep(after);
+                    },
                 );
             }
         });
@@ -555,59 +567,62 @@ fn spawn_probe(
     rx
 }
 
-/// How many times a server probes again after its first probe.
-const REPROBES: usize = 2;
-
 /// Hands each of `probe`'s finds to `found`. A find that rests on a check that could not run
-/// comes with the instant that check is tried again; `wait` waits for it and the probe runs
-/// again, up to [`REPROBES`] times.
-fn probe_until_settled<P>(
-    mut probe: impl FnMut() -> (P, Option<Instant>),
+/// comes with how long until that check may be tried again; `wait` waits for it and the probe runs
+/// again, once per [`RETRY_AFTER`] and no sooner than that: each probe starts its count anew. A
+/// probe that failed (None) runs again too and leaves the last find standing; with none yet,
+/// `found` gets the default at once, so a client is not kept waiting.
+fn probe_until_settled<P: Default>(
+    mut probe: impl FnMut() -> Option<(P, Option<Duration>)>,
     mut found: impl FnMut(P),
-    mut wait: impl FnMut(Instant),
+    mut wait: impl FnMut(Duration),
 ) {
-    for probes in 0.. {
-        let (picture, due) = probe();
-        found(picture);
-        match due {
-            Some(due) if probes < REPROBES => wait(due),
-            _ => return,
+    let mut least = RETRY_AFTER.into_iter();
+    let mut any = false;
+    loop {
+        let retry = match probe() {
+            Some((picture, retry)) => {
+                any = true;
+                found(picture);
+                retry
+            }
+            None => {
+                if !any {
+                    any = true;
+                    found(P::default());
+                }
+                Some(Duration::ZERO)
+            }
+        };
+        match retry.zip(least.next()) {
+            Some((retry, least)) => wait(retry.max(least)),
+            None => return,
         }
     }
 }
 
-/// The H.264 backends that work and the stream modifiers each maps, and when a check the find
-/// rests on, which could not run, is tried again.
-fn picture() -> (display::Picture, Option<Instant>) {
+/// The H.264 backends that work and the stream modifiers each maps, and how long until a check the
+/// find rests on, which could not run, may be tried again. None when the probe failed.
+fn picture() -> Option<(display::Picture, Option<Duration>)> {
     let conn = wayland::connect().ok();
-    let (device, working) =
-        encode::probe::probe(conn.as_ref(), &[Codec::H264], encode::probe::live_test);
-    let working: Vec<_> = (working.into_iter()).map(|(_, b, m)| (b, m)).collect();
-    for (backend, modifiers) in &working {
+    let device = encode::probe::device(conn.as_ref());
+    let found = probechild::find(&device)?;
+    for (backend, modifiers) in &found.working {
         log::info!(
             "encoder {} works on {}, modifiers {modifiers:#x?}",
             backend.label(Codec::H264),
             device.display(),
         );
     }
-    if working.is_empty() {
-        log::info!("encoder: {}", choice::BITMAP_LABEL);
-    }
-    let cpu = encode::probe::cpu_modifiers(&device);
-    let due = encode::probe::retry_due(&device);
-    if let Some(due) = due {
-        log::info!(
-            "a colour check on {} could not run; probing again in {:.0} s",
-            device.display(),
-            due.saturating_duration_since(Instant::now()).as_secs_f32()
-        );
+    if found.retry.is_some() {
+        log::info!("a colour check on {} could not run", device.display());
     }
     let picture = display::Picture {
         device,
-        working,
-        cpu,
+        working: found.working,
+        cpu: found.cpu,
     };
-    (picture, due)
+    Some((picture, found.retry))
 }
 
 /// Once the probe is in: `Encoders` lists what works and `Encoder` names what the config picks,
@@ -659,28 +674,55 @@ fn cert_dir() -> PathBuf {
 mod tests {
     use log::Log as _;
 
+    type Wait = super::Duration;
+
+    /// What the probes numbered from 1 with these outcomes hand on, 0 the default, and the waits
+    /// between them.
+    fn settled(outcomes: &[Option<Option<Wait>>]) -> (Vec<usize>, Vec<Wait>) {
+        let (mut found, mut waits) = (Vec::new(), Vec::new());
+        let mut outcomes = (1..).zip(outcomes.iter().copied());
+        super::probe_until_settled(
+            || {
+                let (number, outcome) = outcomes.next().unwrap();
+                outcome.map(|retry| (number, retry))
+            },
+            |probe| found.push(probe),
+            |after| waits.push(after),
+        );
+        (found, waits)
+    }
+
     #[test]
-    fn the_probe_runs_again_at_each_due_retry_up_to_its_limit() {
-        use std::time::{Duration, Instant};
-        let start = Instant::now();
-        let at = |secs| start + Duration::from_secs(secs);
-        let run = |dues: &[Option<Instant>]| {
-            let (mut found, mut waits) = (Vec::new(), Vec::new());
-            let mut dues = dues.iter().copied().enumerate();
-            super::probe_until_settled(
-                || dues.next().unwrap(),
-                |probe| found.push(probe),
-                |due| waits.push(due),
-            );
-            (found, waits)
-        };
-        assert_eq!(run(&[None]), (vec![0], vec![]), "a settled find");
-        let (found, waits) = run(&[Some(at(1)), Some(at(11)), None]);
-        assert_eq!((found, waits), (vec![0, 1, 2], vec![at(1), at(11)]));
-        let always = [Some(at(1)); super::REPROBES + 2];
-        let (found, waits) = run(&always);
-        assert_eq!(found.len(), super::REPROBES + 1, "probes past the limit");
-        assert_eq!(waits.len(), super::REPROBES);
+    fn the_probe_runs_again_after_each_wait_up_to_its_limit() {
+        let [first, second] = super::RETRY_AFTER;
+        assert_eq!(settled(&[Some(None)]), (vec![1], vec![]), "a settled find");
+        assert_eq!(
+            settled(&[Some(Some(first)); 3]),
+            (vec![1, 2, 3], vec![first, second]),
+            "each probe asks for the first wait, and the third is the last"
+        );
+        let late = second * 2;
+        let found = settled(&[Some(Some(late)), Some(None)]);
+        assert_eq!(found, (vec![1, 2], vec![late]));
+    }
+
+    #[test]
+    fn a_failed_probe_is_tried_again_and_leaves_the_last_find_standing() {
+        let [first, second] = super::RETRY_AFTER;
+        assert_eq!(settled(&[None, Some(None)]), (vec![0, 2], vec![first]));
+        assert_eq!(
+            settled(&[Some(Some(first)), None, Some(None)]),
+            (vec![1, 3], vec![first, second])
+        );
+        assert_eq!(
+            settled(&[Some(Some(first)), None, None]),
+            (vec![1], vec![first, second])
+        );
+        assert_eq!(
+            settled(&[None; 3]),
+            (vec![0], vec![first, second]),
+            "nothing works, said once"
+        );
     }
 
     #[tokio::test(start_paused = true)]

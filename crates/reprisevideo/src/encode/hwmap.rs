@@ -159,7 +159,7 @@ pub(super) fn retry_due(node: &Path) -> Option<Instant> {
 
 /// How long a check that could not run waits before each retry; when the try after the last
 /// wait cannot run either, its error is kept.
-const RETRY_AFTER: [Duration; 2] = [Duration::from_secs(1), Duration::from_secs(10)];
+pub const RETRY_AFTER: [Duration; 2] = [Duration::from_secs(1), Duration::from_secs(10)];
 
 /// How long after a key's check started its other callers wait for it; then they fail, so a
 /// hung check sends their streams to another encoder.
