@@ -2,10 +2,13 @@
 //! takes them in. The compositor's slideshow and the Settings monitor both
 //! list a folder through [`in_folder`], so they agree on its first picture; the
 //! Photos saver takes its subfolders' pictures too ([`under`]).
-//! The wallpaper slideshow and the Photos saver, full screen and in
-//! Settings' preview, pick the next one with [`next`].
+//! The wallpaper slideshow picks the next one with [`next`], or shuffled
+//! with [`Shuffle`], as the Photos saver does full screen and in Settings'
+//! preview.
 
 use reprisekit::names::natural_key;
+use std::collections::HashSet;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
 
 /// The extensions of the formats the compositor decodes a wallpaper from.
@@ -109,28 +112,65 @@ fn name(p: &Path) -> String {
         .unwrap_or_default()
 }
 
-/// The picture after `current` in `list`: the next in list order (back to the
-/// first after the last, or the first when `current` is not there), or
-/// with `shuffle` any other one, picked by `roll`. None for an empty list.
-pub fn next(list: &[PathBuf], current: Option<&Path>, shuffle: bool, roll: u32) -> Option<PathBuf> {
-    if list.is_empty() {
-        return None;
-    }
+/// The picture after `current` in `list`'s order: back to the first after the last, or the first
+/// when `current` is not there. None for an empty list.
+pub fn next(list: &[PathBuf], current: Option<&Path>) -> Option<PathBuf> {
     let at = current.and_then(|c| list.iter().position(|p| p == c));
-    let i = match (shuffle, at) {
-        (true, Some(at)) if list.len() > 1 => {
-            // Any index but `at`, evenly.
-            let i = roll as usize % (list.len() - 1);
-            if i >= at { i + 1 } else { i }
-        }
-        (true, _) => roll as usize % list.len(),
-        (false, Some(at)) => (at + 1) % list.len(),
-        (false, None) => 0,
-    };
-    Some(list[i].clone())
+    let i = at.map_or(0, |at| (at + 1) % list.len());
+    list.get(i).cloned()
 }
 
-/// A roll for [`next`] that differs from call to call.
+/// A random order that shows every picture once before one comes again, each round in a new order.
+/// It takes the list anew each time, so pictures may come and go meanwhile.
+#[derive(Clone, Debug, Default)]
+pub struct Shuffle {
+    /// A hash of each path this round picked.
+    picked: HashSet<u64>,
+}
+
+impl Shuffle {
+    /// A picture of `list` this round has not picked, by `roll`, never `current` while there is
+    /// another. None for an empty list.
+    pub fn next(&mut self, list: &[PathBuf], current: Option<&Path>, roll: u32) -> Option<PathBuf> {
+        // A folder that is away for a moment leaves the round as it is.
+        if list.is_empty() {
+            return None;
+        }
+        if let Some(c) = current
+            && self.picked.is_empty()
+        {
+            self.picked.insert(key(c));
+        }
+        let path = (self.pick(list, current, roll))
+            .or_else(|| {
+                self.picked.clear();
+                self.pick(list, current, roll)
+            })
+            .or(list.first())?;
+        self.picked.insert(key(path));
+        Some(path.clone())
+    }
+
+    fn pick<'a>(
+        &self,
+        list: &'a [PathBuf],
+        current: Option<&Path>,
+        roll: u32,
+    ) -> Option<&'a PathBuf> {
+        let left: Vec<&PathBuf> = (list.iter())
+            .filter(|p| Some(p.as_path()) != current && !self.picked.contains(&key(p)))
+            .collect();
+        left.get(roll as usize % left.len().max(1)).copied()
+    }
+}
+
+fn key(p: &Path) -> u64 {
+    let mut h = DefaultHasher::new();
+    p.hash(&mut h);
+    h.finish()
+}
+
+/// A roll for [`Shuffle::next`] that differs from call to call.
 pub fn roll() -> u32 {
     use std::time::{SystemTime, UNIX_EPOCH};
     let t = SystemTime::now()
@@ -292,33 +332,90 @@ mod tests {
     #[test]
     fn in_order_the_next_by_name_wraps_around() {
         let l = list();
-        assert_eq!(next(&l, None, false, 0), Some("a.jpg".into()));
-        assert_eq!(
-            next(&l, Some(Path::new("a.jpg")), false, 0),
-            Some("b.png".into())
-        );
-        assert_eq!(
-            next(&l, Some(Path::new("c.bmp")), false, 0),
-            Some("a.jpg".into())
-        );
-        assert_eq!(
-            next(&l, Some(Path::new("gone.jpg")), false, 0),
-            Some("a.jpg".into())
-        );
-        assert_eq!(next(&[], None, false, 0), None);
+        assert_eq!(next(&l, None), Some("a.jpg".into()));
+        assert_eq!(next(&l, Some(Path::new("a.jpg"))), Some("b.png".into()));
+        assert_eq!(next(&l, Some(Path::new("c.bmp"))), Some("a.jpg".into()));
+        assert_eq!(next(&l, Some(Path::new("gone.jpg"))), Some("a.jpg".into()));
+        assert_eq!(next(&[], None), None);
+    }
+
+    /// `n` picks of `s` from `l` after `current`, each from its own roll.
+    fn picks(
+        s: &mut Shuffle,
+        l: &[PathBuf],
+        current: &mut Option<PathBuf>,
+        rolls: &mut u32,
+        n: usize,
+    ) -> Vec<PathBuf> {
+        (0..n)
+            .map(|_| {
+                *rolls = rolls.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+                let p = s.next(l, current.as_deref(), *rolls >> 16).unwrap();
+                assert_ne!(Some(&p), current.as_ref(), "never twice in a row");
+                *current = Some(p.clone());
+                p
+            })
+            .collect()
     }
 
     #[test]
-    fn shuffled_never_repeats_the_current_picture() {
+    fn shuffled_shows_every_picture_once_a_round_each_in_a_new_order() {
+        let l: Vec<PathBuf> = (0..34).map(|i| format!("{i:02}.jpg").into()).collect();
+        let (mut s, mut current, mut rolls) = (Shuffle::default(), None, 1);
+        let mut rounds = Vec::new();
+        for round in 0..20 {
+            let order = picks(&mut s, &l, &mut current, &mut rolls, l.len());
+            let mut sorted = order.clone();
+            sorted.sort();
+            assert_eq!(sorted, l, "round {round} holds each once");
+            assert!(!rounds.contains(&order), "round {round} is a new order");
+            rounds.push(order);
+        }
+    }
+
+    #[test]
+    fn a_shuffle_begun_on_a_picture_leaves_it_for_the_next_round() {
         let l = list();
         for roll in 0..20 {
-            let n = next(&l, Some(Path::new("b.png")), true, roll).unwrap();
-            assert_ne!(n, PathBuf::from("b.png"), "roll {roll}");
+            let mut s = Shuffle::default();
+            let b = PathBuf::from("b.png");
+            let first = s.next(&l, Some(&b), roll).unwrap();
+            let second = s.next(&l, Some(&first), roll).unwrap();
+            assert!(![&first, &second].contains(&&b), "roll {roll}");
         }
-        let one = vec![PathBuf::from("a.jpg")];
-        assert_eq!(
-            next(&one, Some(Path::new("a.jpg")), true, 5),
-            Some("a.jpg".into())
-        );
+    }
+
+    #[test]
+    fn a_shuffled_folder_may_gain_and_lose_pictures_within_a_round() {
+        let mut l: Vec<PathBuf> = ["a", "b", "c", "d"].map(PathBuf::from).to_vec();
+        let (mut s, mut current, mut rolls) = (Shuffle::default(), None, 7);
+        let mut seen = picks(&mut s, &l, &mut current, &mut rolls, 2);
+        let gone = l.iter().find(|p| !seen.contains(p)).cloned().unwrap();
+        l.retain(|p| *p != gone);
+        l.push("e".into());
+        seen.extend(picks(&mut s, &l, &mut current, &mut rolls, 2));
+        seen.sort();
+        l.sort();
+        assert_eq!(seen, l, "the rest of the round, the new picture in it");
+    }
+
+    #[test]
+    fn a_shuffle_of_one_or_no_picture() {
+        let mut s = Shuffle::default();
+        let one = [PathBuf::from("a.jpg")];
+        assert_eq!(s.next(&one, None, 5), Some("a.jpg".into()));
+        assert_eq!(s.next(&one, Some(&one[0]), 5), Some("a.jpg".into()));
+        assert_eq!(s.next(&[], Some(&one[0]), 5), None);
+    }
+
+    #[test]
+    fn an_empty_list_leaves_the_round_as_it_is() {
+        let list: Vec<PathBuf> = ["a", "b", "c"].map(PathBuf::from).to_vec();
+        let mut s = Shuffle::default();
+        let first = s.next(&list, None, 1).unwrap();
+        let second = s.next(&list, Some(&first), 1).unwrap();
+        assert_eq!(s.next(&[], Some(&second), 1), None);
+        let third = s.next(&list, Some(&second), 1).unwrap();
+        assert!(third != first && third != second, "the round goes on");
     }
 }

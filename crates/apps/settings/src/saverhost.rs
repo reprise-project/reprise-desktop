@@ -111,8 +111,9 @@ impl SettingsApp {
         if let Some(rx) = &self.saver_photo
             && let Ok(Some(got)) = take(rx)
         {
-            if let Some((path, picture)) = got {
-                p.show_photo(path, &picture);
+            match got {
+                Some((path, picture)) => p.show_photo(path, &picture),
+                None => p.saver.photo_missed(),
             }
             self.saver_photo = None;
         }
@@ -120,13 +121,15 @@ impl SettingsApp {
         *last = std::time::Instant::now();
         let frame = p.frame(ms);
         if p.wants_photo() {
-            let (files, current) = (p.files.clone(), p.current.clone());
+            let (files, order, current) = (p.files.clone(), p.order.clone(), p.current.clone());
+            let decode = |f: &std::path::Path| {
+                Decoders::default_set()
+                    .decode_file(f, (304, 224))
+                    .map(|d| d.canvas)
+            };
             self.saver_photo = Some(self.spawn(move || {
-                saverpage::pick_photo(&files, current.as_deref(), reprisefs::pictures::roll, |f| {
-                    Decoders::default_set()
-                        .decode_file(f, (304, 224))
-                        .map(|d| d.canvas)
-                })
+                let roll = reprisefs::pictures::roll;
+                saverpage::pick_photo(&files, &order, current.as_deref(), roll, decode)
             }));
         }
         saverpage::show(&mut self.sheet.pages[Page::ScreenSaverLock.index()], frame);

@@ -68,6 +68,8 @@ struct Album(Arc<Listed>);
 #[derive(Default)]
 struct Listed {
     pictures: Mutex<Arc<Vec<PathBuf>>>,
+    /// The order the run's outputs share, so no picture comes again on any before all have shown.
+    order: Mutex<reprisefs::pictures::Shuffle>,
     ended: AtomicBool,
 }
 
@@ -568,9 +570,9 @@ fn request_photos(state: &mut State) {
     }
 }
 
-/// On a thread: pick at random the picture after `current` under `folder` (Pictures when None) and decode
-/// it fitted to `w` x `h`. A file that does not decode is skipped, up to 8 tries within one
-/// [`DECODE_DEADLINE`](reprisekit::wallpaper::DECODE_DEADLINE).
+/// On a thread: pick the picture after `current` under `folder` (Pictures when None) in `album`'s
+/// random order and decode it fitted to `w` x `h`. A file that does not decode is skipped, up to 8
+/// tries within one [`DECODE_DEADLINE`](reprisekit::wallpaper::DECODE_DEADLINE).
 fn decode_next(
     album: &Listed,
     folder: Option<&Path>,
@@ -587,6 +589,7 @@ fn decode_next(
         .unwrap_or_default();
     let (path, picture) = pick_fitted(
         &list,
+        &album.order,
         current,
         reprisekit::wallpaper::DECODE_DEADLINE,
         |path, deadline| {
@@ -605,30 +608,32 @@ fn decode_next(
     }
 }
 
-/// The first of up to 8 random picks from `list` after `current` that `load` decodes, given what
-/// is left of `budget` as its deadline; no try starts with under a second left.
+/// The first of up to 8 picks of `order` from `list` after `current` that `load` decodes, given
+/// what is left of `budget` as its deadline; no try starts with under a second left.
 fn pick_fitted(
     list: &[PathBuf],
+    order: &Mutex<reprisefs::pictures::Shuffle>,
     current: Option<&Path>,
     budget: Duration,
     mut load: impl FnMut(&Path, Duration) -> Option<Canvas>,
 ) -> (Option<PathBuf>, Option<Canvas>) {
     let by = Instant::now() + budget;
-    let mut current = current.map(Path::to_path_buf);
     for _ in 0..list.len().min(8) {
         let left = by.saturating_duration_since(Instant::now());
         if left < Duration::from_secs(1) {
             break;
         }
-        let Some(path) =
-            reprisefs::pictures::next(list, current.as_deref(), true, reprisefs::pictures::roll())
-        else {
+        let picked = (order.lock().unwrap_or_else(|e| e.into_inner())).next(
+            list,
+            current,
+            reprisefs::pictures::roll(),
+        );
+        let Some(path) = picked else {
             break;
         };
         if let Some(picture) = load(&path, left) {
             return (Some(path), Some(picture));
         }
-        current = Some(path);
     }
     (None, None)
 }
@@ -663,9 +668,10 @@ mod tests {
     #[test]
     fn photo_tries_share_one_deadline() {
         let list: Vec<PathBuf> = (0..8).map(|i| PathBuf::from(format!("{i}.jxl"))).collect();
+        let order = Mutex::default();
         let mut given = Vec::new();
         let budget = Duration::from_millis(2500);
-        let picked = pick_fitted(&list, None, budget, |_, deadline| {
+        let picked = pick_fitted(&list, &order, None, budget, |_, deadline| {
             given.push(deadline);
             std::thread::sleep(Duration::from_millis(800));
             None
@@ -674,12 +680,34 @@ mod tests {
         assert_eq!(given.len(), 2, "two tries fit in 2.5 s: {given:?}");
         assert!(given[0] <= budget && given[1] < given[0], "{given:?}");
         let mut tries = 0;
-        let picked = pick_fitted(&list, None, budget, |_, _| {
+        let picked = pick_fitted(&list, &order, None, budget, |_, _| {
             tries += 1;
             (tries == 3).then(|| Canvas::new(1, 1))
         });
         assert_eq!(tries, 3);
         assert!(picked.0.is_some() && picked.1.is_some());
+    }
+
+    #[test]
+    fn a_run_shows_every_picture_before_one_comes_again_past_one_that_does_not_decode() {
+        let list: Vec<PathBuf> = (0..6).map(|i| PathBuf::from(format!("{i}.jxl"))).collect();
+        let order = Mutex::default();
+        let budget = Duration::from_secs(60);
+        let mut current: Option<PathBuf> = None;
+        for round in 0..5 {
+            let mut shown: Vec<PathBuf> = (0..5)
+                .map(|_| {
+                    let load = |p: &Path, _| (p != list[2]).then(|| Canvas::new(1, 1));
+                    let (path, _) = pick_fitted(&list, &order, current.as_deref(), budget, load);
+                    assert_ne!(path, current, "round {round}: never twice in a row");
+                    current = path;
+                    current.clone().expect("a picture decodes")
+                })
+                .collect();
+            shown.sort();
+            shown.dedup();
+            assert_eq!(shown.len(), 5, "round {round}: each good picture once");
+        }
     }
 
     fn running(kind: Kind) -> SaverState {
