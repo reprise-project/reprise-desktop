@@ -9,6 +9,7 @@ reprisebus::test_session!();
 
 reprisekit::strings!("schedtasks");
 
+mod datepick;
 mod model;
 mod newtask;
 mod notice;
@@ -56,6 +57,7 @@ const PROPS: WinId = WinId::named("props");
 const OUTPUT: WinId = WinId::named("output");
 const NEW_TASK: WinId = WinId::named("new");
 const BROWSE: WinId = WinId::named("browse");
+const DATE: WinId = WinId::named("date");
 
 const RUN: &str = "run";
 const STOP: &str = "stop";
@@ -168,6 +170,7 @@ struct SchedTasks {
     output: Option<output::Output>,
     new_task: Option<newtask::NewTaskBox>,
     browse: Option<FileDlg>,
+    date: Option<datepick::DatePick>,
     browse_host: Host,
     asking: Asks<DeleteAsk>,
     /// The timer New Task just made, picked once the list shows it.
@@ -251,6 +254,7 @@ impl SchedTasks {
             output: None,
             new_task: None,
             browse: None,
+            date: None,
             browse_host: Host::default(),
             asking: Asks::default(),
             want_pick: None,
@@ -547,7 +551,7 @@ impl SchedTasks {
         match read {
             Some(task) => {
                 let b = newtask::NewTaskBox::edit(newtask::now, self.is_12h, &t.timer, &task);
-                self.new_task = Some(b);
+                self.new_task = Some(b.with_taken(self.names_but(&t.timer)));
             }
             None => {
                 let icon = self.warn_icon.clone();
@@ -558,8 +562,17 @@ impl SchedTasks {
 
     fn open_new(&mut self) {
         if self.new_task.is_none() {
-            self.new_task = Some(newtask::NewTaskBox::new(newtask::now, self.is_12h));
+            let b = newtask::NewTaskBox::new(newtask::now, self.is_12h);
+            self.new_task = Some(b.with_taken(self.names_but("")));
         }
+    }
+
+    /// The names of the tasks listed, but for timer `own`'s.
+    fn names_but(&self, own: &str) -> Vec<String> {
+        (self.tasks.iter())
+            .filter(|t| t.timer != own)
+            .map(|t| t.name().to_string())
+            .collect()
     }
 
     fn wake(&mut self) -> Reply {
@@ -856,6 +869,16 @@ impl SchedTasks {
                 self.browse = Some(self.browse_host.open_last(dir, fields, ctx.forms().text));
                 Reply::redraw_all()
             }
+            newtask::Outcome::Calendar(date) => {
+                let (y, mo, d, ..) = newtask::now();
+                self.date = Some(datepick::DatePick::new(
+                    date,
+                    (y, mo, d),
+                    reprisefs::locale::date_names(),
+                    reprisefs::locale::first_weekday(),
+                ));
+                Reply::redraw_all()
+            }
             newtask::Outcome::Create(task) => {
                 match d.editing.clone() {
                     Some((timer, was)) => self.send(Cmd::Edit { timer, was, task }),
@@ -866,14 +889,45 @@ impl SchedTasks {
                 }
                 self.new_task = None;
                 self.browse = None;
+                self.date = None;
                 Reply::redraw_all()
             }
             newtask::Outcome::Cancel => {
                 self.new_task = None;
                 self.browse = None;
+                self.date = None;
                 Reply::redraw_all()
             }
         }
+    }
+
+    fn date_event(&mut self, ev: Event, ctx: &Ctx) -> Reply {
+        let Some(d) = self.date.as_mut() else {
+            return Reply::none();
+        };
+        let out = match ev {
+            Event::CloseRequest => datepick::Outcome::Cancel,
+            Event::Blink => {
+                d.form.blink(ctx.caret_on);
+                return Reply::redraw();
+            }
+            ev => match repriseapp::keys::form_input(&mut d.form, &ev, ctx) {
+                Some(e) => d.event(e),
+                None => return Reply::none(),
+            },
+        };
+        match out {
+            datepick::Outcome::None => return Reply::none(),
+            datepick::Outcome::Redraw => return Reply::redraw(),
+            datepick::Outcome::Picked(date) => {
+                if let Some(n) = self.new_task.as_mut() {
+                    n.dated(date);
+                }
+            }
+            datepick::Outcome::Cancel => {}
+        }
+        self.date = None;
+        Reply::redraw_all()
     }
 
     fn browse_event(&mut self, ev: Event, ctx: &mut Ctx) -> Reply {
@@ -977,6 +1031,18 @@ impl SchedTasks {
         }
     }
 
+    fn draw_date(&self, c: &mut Canvas, ctx: &Ctx) {
+        let forms = ctx.forms();
+        c.fill_rect(c.bounds(), ctx.theme.colors.button_face);
+        if let Some(d) = &self.date {
+            let paint = Paint {
+                s: 1,
+                ..forms.paint()
+            };
+            form::draw(c, &ctx.text, &paint, &d.form, true, forms.fonts.size_px);
+        }
+    }
+
     fn draw_browse(&self, c: &mut Canvas, ctx: &Ctx) {
         let forms = ctx.forms();
         if let Some(d) = &self.browse {
@@ -1064,6 +1130,15 @@ impl App for SchedTasks {
                 modal: true,
             });
         }
+        if self.date.is_some() {
+            out.push(Child {
+                id: DATE,
+                title: tr!("date-title"),
+                size: forms.text.size(datepick::CLIENT),
+                fixed: true,
+                modal: true,
+            });
+        }
         out.extend(self.asking.child(&text, &forms));
         if let Some(o) = &self.output {
             out.push(Child {
@@ -1093,6 +1168,7 @@ impl App for SchedTasks {
             OUTPUT => return self.output_event(ev, ctx),
             NEW_TASK => return self.new_task_event(ev, ctx),
             BROWSE => return self.browse_event(ev, ctx),
+            DATE => return self.date_event(ev, ctx),
             w if self.asking.owns(w) => return self.question_event(w, ev, ctx),
             w if self.note.owns(w) => return self.note.event(w, &ev, &ctx.text, &ctx.forms()),
             _ => {
@@ -1112,6 +1188,7 @@ impl App for SchedTasks {
             OUTPUT => self.draw_output(c, ctx),
             NEW_TASK => self.draw_new_task(c, ctx),
             BROWSE => self.draw_browse(c, ctx),
+            DATE => self.draw_date(c, ctx),
             w if self.asking.owns(w) => self.asking.draw(c, &forms, &ctx.text),
             w if self.note.owns(w) => self.note.draw(c, &forms, &ctx.text),
             _ => {
@@ -1131,7 +1208,7 @@ impl repriseapp::Extended for SchedTasks {
         }
     }
 
-    /// Browse covers New Task; a question covers the window it was raised over.
+    /// Browse and the calendar box cover New Task; a question covers the window it was raised over.
     fn parent(&self, win: WinId) -> Option<WinId> {
         if self.note.owns(win) {
             return self.note.parent(win);
@@ -1140,7 +1217,7 @@ impl repriseapp::Extended for SchedTasks {
             return self.asking.parent(win);
         }
         Some(match win {
-            BROWSE if self.new_task.is_some() => NEW_TASK,
+            BROWSE | DATE if self.new_task.is_some() => NEW_TASK,
             _ => MAIN,
         })
     }
@@ -1183,6 +1260,11 @@ impl repriseapp::Extended for SchedTasks {
             }
             NEW_TASK => {
                 if let Some(d) = &self.new_task {
+                    oneshot::access_form(&d.form, tree, &ctx.text, forms.fonts.size_px);
+                }
+            }
+            DATE => {
+                if let Some(d) = &self.date {
                     oneshot::access_form(&d.form, tree, &ctx.text, forms.fonts.size_px);
                 }
             }

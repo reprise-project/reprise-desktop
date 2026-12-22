@@ -396,6 +396,17 @@ pub fn kept_name(name: &str) -> &str {
         .trim_end_matches(|c: char| c == '\\' || c.is_whitespace())
 }
 
+/// Whether a reader would take `a` and `b` for one name: case, repeated spaces and dots at the end
+/// do not tell two tasks apart.
+pub fn same_name(a: &str, b: &str) -> bool {
+    let fold = |s: &str| {
+        let words: Vec<&str> = s.split_whitespace().collect();
+        let folded = words.join(" ").to_lowercase();
+        folded.trim_end_matches(['.', ' ']).to_string()
+    };
+    fold(kept_name(a)) == fold(kept_name(b))
+}
+
 /// `name` as a `Description=` value: [`kept_name`] with `%` doubled.
 fn description(name: &str) -> Result<String, Problem> {
     if name.chars().any(char::is_control) {

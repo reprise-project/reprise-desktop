@@ -740,6 +740,47 @@ fn new_task_sends_the_task_and_picks_it_once_listed() {
 }
 
 #[test]
+fn the_calendar_box_covers_new_task_and_ok_fills_its_date() {
+    use repriseapp::Extended;
+    let mut w = window();
+    w.app.open_new();
+    let calendar = |w: &mut Window| {
+        w.app.date = Some(datepick::DatePick::new(
+            (2027, 1, 30),
+            (2026, 11, 26),
+            reprisekit::controls::calendar::DateNames::english(),
+            1,
+        ))
+    };
+    let date = |w: &Window| {
+        let form = &w.app.new_task.as_ref().unwrap().form;
+        form.edit_text(newtask::DATE).to_string()
+    };
+    let focus = |w: &mut Window, id| w.app.new_task.as_mut().unwrap().form.focus_id(id);
+    let first = date(&w);
+    focus(&mut w, newtask::KIND);
+    for _ in 0..3 {
+        // Daily, Weekly, Monthly, Once.
+        w.app.event(NEW_TASK, key(keysym::DOWN, None), &mut ctx());
+    }
+    focus(&mut w, newtask::CALENDAR);
+    w.app.event(NEW_TASK, key(keysym::RETURN, None), &mut ctx());
+    assert!(w.app.date.is_some(), "Calendar... opens the box");
+    assert_eq!(w.app.parent(DATE), Some(NEW_TASK));
+    w.app.event(DATE, key(keysym::ESCAPE, None), &mut ctx());
+    assert!(w.app.date.is_none());
+    assert_eq!(date(&w), first, "Cancel keeps the date");
+    calendar(&mut w);
+    w.app.event(DATE, key(keysym::UP, None), &mut ctx());
+    w.app.event(DATE, key(keysym::RETURN, None), &mut ctx());
+    assert!(w.app.date.is_none());
+    assert_eq!(date(&w), "2027-01-23", "Up is a week earlier");
+    calendar(&mut w);
+    w.app.event(NEW_TASK, Event::CloseRequest, &mut ctx());
+    assert!(w.app.date.is_none(), "it closes with New Task");
+}
+
+#[test]
 fn browse_covers_new_task() {
     let mut w = window();
     w.app.open_new();
@@ -883,6 +924,44 @@ fn edit_opens_new_task_on_a_task_it_wrote_and_sends_the_change() {
 }
 
 #[test]
+fn new_task_and_edit_refuse_the_names_of_the_tasks_listed() {
+    let tmp = tempfile::tempdir().unwrap();
+    let folders = units::Folders {
+        own: tmp.path().into(),
+        search: vec![],
+    };
+    let task = units::NewTask {
+        name: "Back up".into(),
+        program: "/bin/sh".into(),
+        args: Vec::new(),
+        schedule: units::Schedule::Hourly,
+    };
+    let timer = units::write(&folders, &task, &[], None).unwrap();
+    let mut w = window();
+    let ours = Task {
+        file: tmp.path().join(&timer).to_string_lossy().into_owned(),
+        ..made()
+    };
+    w.tell(Update::Tasks(Ok(vec![backup(), ours])));
+    let refused = |w: &mut Window, name: &str| {
+        let d = w.app.new_task.as_mut().unwrap();
+        d.form.show_edit_text(newtask::NAME, name);
+        d.form.show_edit_text(newtask::PROGRAM, "/bin/sh");
+        d.task().err()
+    };
+    let taken = Some("Another task already has this name.".to_string());
+    w.app.act(Act::New);
+    assert_eq!(refused(&mut w, "Copy the photos"), taken);
+    assert_eq!(refused(&mut w, "Back up"), taken);
+    assert_eq!(refused(&mut w, "Back up 2"), None);
+    w.app.new_task = None;
+    w.pick(&timer);
+    w.app.act(Act::Edit);
+    assert_eq!(refused(&mut w, "Copy the photos"), taken);
+    assert_eq!(refused(&mut w, "Back up"), None, "its own name");
+}
+
+#[test]
 fn edit_on_files_changed_by_hand_says_so() {
     let mut w = window();
     w.tell(Update::Tasks(Ok(vec![made()])));
@@ -916,6 +995,12 @@ fn drawn() -> Vec<(String, Canvas)> {
     w.app.act(Act::Properties);
     w.app.act(Act::Output);
     w.app.new_task = Some(newtask::NewTaskBox::new(|| (2026, 11, 26, 10, 30), false));
+    w.app.date = Some(datepick::DatePick::new(
+        (2026, 11, 27),
+        (2026, 11, 26),
+        reprisekit::controls::calendar::DateNames::english(),
+        1,
+    ));
     // The local time zone moves a journal time, so the pin shows fixed lines.
     let o = w.app.output.as_mut().unwrap();
     o.put("2026-11-26 3:00 sent 4 files\n2026-11-26 3:00 Finished.");
@@ -939,8 +1024,11 @@ fn drawn() -> Vec<(String, Canvas)> {
         out.push((format!("output {i:?}"), c));
         let mut c = Canvas::new(newtask::CLIENT.0 as u32, newtask::CLIENT.1 as u32);
         w.app
-            .draw_new_task(&mut c, &test_ctx(theme, newtask::CLIENT));
+            .draw_new_task(&mut c, &test_ctx(theme.clone(), newtask::CLIENT));
         out.push((format!("new task {i:?}"), c));
+        let mut c = Canvas::new(datepick::CLIENT.0 as u32, datepick::CLIENT.1 as u32);
+        w.app.draw_date(&mut c, &test_ctx(theme, datepick::CLIENT));
+        out.push((format!("date {i:?}"), c));
     }
     out
 }

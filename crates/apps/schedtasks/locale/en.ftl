@@ -133,6 +133,8 @@ new-args = &Arguments:
 new-kind = &Run:
 new-day = &Day:
 new-date = Da&te:
+# The button that opens the calendar box.
+new-calendar = Ca&lendar...
 new-time = T&ime:
 new-setting = Schedule:
 # The Day list's row after 31, for monthly tasks.
@@ -148,6 +150,7 @@ kind-once = Once
 kind-logon = At log on
 kind-startup = Once per startup, at log on
 new-no-name = Type a name for the task.
+new-name-taken = Another task already has this name.
 new-no-program = Type the program to run, or Browse for it.
 # $program is what was typed.
 new-no-such-program = Cannot find the program { $program }.
@@ -163,6 +166,12 @@ new-logon-now = The task also runs once now, when it is made.
 browse-title = Browse
 browse-open = Open
 browse-all = All Files (*.*)
+
+## The calendar box for a one-time task's date; the first two are spoken names
+date-month = Month
+date-year = Year
+date-title = Date
+date-ok = OK
 
 ## Edit, in the New Task box
 edit-title = Edit Task

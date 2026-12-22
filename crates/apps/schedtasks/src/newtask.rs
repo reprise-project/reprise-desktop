@@ -1,6 +1,7 @@
 //! New Task: the box behind New Task... and Edit.... Create (OK for Edit) stays greyed until the
 //! fields make a task; a line says what is missing, and another the schedule in words.
 
+use crate::datepick::Date;
 use crate::model;
 use crate::units::{self, NewTask, Problem, Schedule, WEEKDAYS};
 use reprisekit::classic::widgets::{BUTTON_H, BUTTON_W};
@@ -26,6 +27,7 @@ pub const ARGS: &str = "args";
 pub const KIND: &str = "kind";
 pub const DAY: &str = "day";
 pub const DATE: &str = "date";
+pub const CALENDAR: &str = "calendar";
 pub const TIME: &str = "time";
 pub const SETTING: &str = "setting";
 pub const HINT: &str = "hint";
@@ -93,6 +95,8 @@ pub enum Outcome {
     None,
     Redraw,
     Browse,
+    /// The calendar box opens on this date.
+    Calendar(Date),
     Create(NewTask),
     Cancel,
 }
@@ -108,6 +112,8 @@ pub struct NewTaskBox {
     shown: Kind,
     weekday: usize,
     month_day: usize,
+    /// The other tasks' names: a failed run's notice names its task, so no two share one.
+    taken: Vec<String>,
     /// `reprise-schedtasks` ([`units::notifier`]), which an at-startup task needs.
     helper: Option<PathBuf>,
 }
@@ -153,6 +159,11 @@ fn days_in(y: i32, mo: u32) -> u32 {
         4 | 6 | 9 | 11 => 30,
         _ => 31,
     }
+}
+
+/// `date` as the Date field takes it.
+fn date_text((y, mo, d): Date) -> String {
+    format!("{y:04}-{mo:02}-{d:02}")
 }
 
 /// `YYYY-MM-DD` as (year, month, day), when it is a real date.
@@ -201,6 +212,14 @@ impl NewTaskBox {
             Item::combo(DAY, FIELD_X, sy + PITCH, 140, &[], 8),
             label("date_label", sy + 2 * PITCH, &tr!("new-date")),
             field(DATE, sy + 2 * PITCH, 100),
+            Item::button_at(
+                CALENDAR,
+                FIELD_X + 106,
+                sy + 2 * PITCH - 1,
+                BUTTON_W,
+                &tr!("new-calendar"),
+                false,
+            ),
             label("time_label", sy + 3 * PITCH, &tr!("new-time")),
             Item::new(
                 TIME,
@@ -235,11 +254,11 @@ impl NewTaskBox {
             shown: Kind::AtLogOn,
             weekday: 0,
             month_day: 0,
+            taken: Vec::new(),
             helper: units::notifier(),
         };
         b.form.set_combo(KIND, kind_row(Kind::Daily));
-        b.form
-            .show_edit_text(DATE, &format!("{y:04}-{mo:02}-{d:02}"));
+        b.form.show_edit_text(DATE, &date_text((y, mo, d)));
         b.form.focus_id(NAME);
         b.sync();
         b
@@ -273,12 +292,8 @@ impl NewTaskBox {
                 b.month_day = LAST_DAY;
                 (Kind::Monthly, Some(at))
             }
-            Schedule::Once {
-                date: (y, mo, d),
-                at,
-            } => {
-                b.form
-                    .show_edit_text(DATE, &format!("{y:04}-{mo:02}-{d:02}"));
+            Schedule::Once { date, at } => {
+                b.form.show_edit_text(DATE, &date_text(date));
                 (Kind::Once, Some(at))
             }
             Schedule::AtLogOn => (Kind::AtLogOn, None),
@@ -292,6 +307,13 @@ impl NewTaskBox {
         b.form.set_combo(KIND, kind_row(kind));
         b.sync();
         b
+    }
+
+    /// The box refusing the names in `taken`, but for the one Edit opened on.
+    pub fn with_taken(mut self, taken: Vec<String>) -> NewTaskBox {
+        self.taken = taken;
+        self.sync();
+        self
     }
 
     fn kind(&self) -> Kind {
@@ -340,6 +362,11 @@ impl NewTaskBox {
         if name.is_empty() {
             return Err(tr!("new-no-name"));
         }
+        let same = |t: &str| units::same_name(t, name);
+        let own = self.editing.as_ref().is_some_and(|(_, t)| same(&t.name));
+        if !own && self.taken.iter().any(|t| same(t)) {
+            return Err(tr!("new-name-taken"));
+        }
         let typed = self.form.edit_text(PROGRAM).trim();
         if typed.is_empty() {
             return Err(tr!("new-no-program"));
@@ -382,6 +409,7 @@ impl NewTaskBox {
         f.set_enabled("day_label", matches!(kind, Kind::Weekly | Kind::Monthly));
         f.set_enabled(DATE, kind == Kind::Once);
         f.set_enabled("date_label", kind == Kind::Once);
+        f.set_enabled(CALENDAR, kind == Kind::Once);
         f.set_enabled(TIME, kind.timed());
         f.set_enabled("time_label", kind.timed());
         let setting = self.schedule().map(|s| words(&s, self.twelve));
@@ -410,6 +438,12 @@ impl NewTaskBox {
         self.sync();
     }
 
+    /// The date field holds `date`, picked in the calendar box.
+    pub fn dated(&mut self, date: Date) {
+        self.form.show_edit_text(DATE, &date_text(date));
+        self.sync();
+    }
+
     /// Where Browse opens: the folder of the program typed, else home. The lookup stats, so the
     /// file dialog runs it off the loop.
     pub fn browse_dir(&self) -> impl FnOnce() -> PathBuf + Send + 'static {
@@ -428,6 +462,10 @@ impl NewTaskBox {
         let out = match ev {
             form::Event::Pressed(CANCEL) | form::Event::Cancel => return Outcome::Cancel,
             form::Event::Pressed(BROWSE) => return Outcome::Browse,
+            form::Event::Pressed(CALENDAR) => {
+                let typed = parse_date(self.form.edit_text(DATE));
+                return Outcome::Calendar(typed.unwrap_or_else(|| next_day((self.clock)())));
+            }
             form::Event::Pressed(CREATE) | form::Event::Default => match self.task() {
                 Ok(t) => return Outcome::Create(t),
                 Err(_) => Outcome::Redraw,
@@ -609,6 +647,44 @@ mod tests {
             ]
         });
         assert!(over.is_empty(), "{}", over.join("\n"));
+    }
+
+    #[test]
+    fn a_name_another_task_has_is_refused_and_edit_keeps_its_own() {
+        let taken = || vec!["Back up".to_string(), "Clean".to_string()];
+        let mut b = filled().with_taken(taken());
+        assert_eq!(label(&b, HINT), "Another task already has this name.");
+        assert!(!enabled(&b, CREATE));
+        for near in ["back UP", "Back  up", " Back up.. ", "Back up ."] {
+            typed(&mut b, NAME, near);
+            assert!(!enabled(&b, CREATE), "{near:?} reads the same");
+        }
+        typed(&mut b, NAME, "Back up 2");
+        assert!(enabled(&b, CREATE));
+        let task = filled().task().unwrap();
+        let mut e = NewTaskBox::edit(|| NOW, false, "reprise-task-back-up.timer", &task)
+            .with_taken(taken());
+        assert!(enabled(&e, CREATE), "two that share a name already");
+        typed(&mut e, NAME, "back up");
+        assert!(enabled(&e, CREATE), "its own name in another case");
+        typed(&mut e, NAME, "Clean");
+        assert!(!enabled(&e, CREATE));
+    }
+
+    #[test]
+    fn calendar_opens_on_the_date_typed_and_fills_the_field() {
+        let mut b = filled();
+        assert!(!enabled(&b, CALENDAR));
+        pick(&mut b, Kind::Once);
+        assert!(enabled(&b, CALENDAR));
+        typed(&mut b, DATE, "2027-02-14");
+        let open = form::Event::Pressed(CALENDAR);
+        assert_eq!(b.event(open), Outcome::Calendar((2027, 2, 14)));
+        typed(&mut b, DATE, "2027-02-");
+        assert_eq!(b.event(open), Outcome::Calendar((2026, 11, 27)), "tomorrow");
+        b.dated((2027, 3, 1));
+        assert_eq!(b.form.edit_text(DATE), "2027-03-01");
+        assert!(enabled(&b, CREATE));
     }
 
     #[test]
