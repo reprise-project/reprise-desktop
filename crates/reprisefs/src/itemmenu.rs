@@ -85,6 +85,8 @@ pub struct Facts {
     pub tabs: bool,
     /// A folder offers Open in Terminal.
     pub terminal: bool,
+    /// The folder has files to count: not a server, nor a drive or phone before it is mounted.
+    pub disk_usage: bool,
     /// For a lone folder, whether it is pinned to the places bar.
     pub pinned: Option<bool>,
     /// A lone disk image: Mount is the default, Open opens it in its program.
@@ -129,8 +131,12 @@ pub struct Facts {
     pub paste: Option<bool>,
     /// Every item aimed at stands at a local path.
     pub copy_as_path: bool,
+    /// Every item aimed at is a file or folder on disk, which Copy takes.
+    pub copy: bool,
     /// Rename lives on a read-only item that relabels (a drive).
     pub relabel: bool,
+    /// Properties has a sheet for what is aimed at.
+    pub properties: bool,
 }
 
 impl Facts {
@@ -142,6 +148,7 @@ impl Facts {
             writable: true,
             tabs: false,
             terminal: true,
+            disk_usage: true,
             pinned: None,
             disk_image: false,
             play: false,
@@ -162,7 +169,9 @@ impl Facts {
             eject: None,
             paste: None,
             copy_as_path: true,
+            copy: true,
             relabel: false,
+            properties: true,
         }
     }
 }
@@ -206,7 +215,7 @@ pub fn rows(f: &Facts) -> Vec<(MenuItem, Option<Verb>)> {
         if let Some(pinned) = f.pinned {
             m.push(row(pin_label(!pinned), Verb::Pin(!pinned)));
         }
-        m.push(row(disk_usage_label(), Verb::DiskUsage));
+        m.push(live(disk_usage_label(), f.disk_usage, Verb::DiskUsage));
         if f.sort_photos {
             m.push(live(sort_photos_label(), f.writable, Verb::SortPhotos));
         }
@@ -318,7 +327,7 @@ pub fn rows(f: &Facts) -> Vec<(MenuItem, Option<Verb>)> {
     }
     m.push(sep());
     m.push(live(tr!("item-menu-cut"), f.writable, Verb::Cut));
-    m.push(row(tr!("item-menu-copy"), Verb::Copy));
+    m.push(live(tr!("item-menu-copy"), f.copy, Verb::Copy));
     if let Some(on) = f.paste {
         m.push(live(tr!("item-menu-paste"), on, Verb::Paste));
     }
@@ -340,7 +349,11 @@ pub fn rows(f: &Facts) -> Vec<(MenuItem, Option<Verb>)> {
         Verb::Rename,
     ));
     m.push(sep());
-    m.push(row(tr!("item-menu-properties"), Verb::Properties));
+    m.push(live(
+        tr!("item-menu-properties"),
+        f.properties,
+        Verb::Properties,
+    ));
     m
 }
 

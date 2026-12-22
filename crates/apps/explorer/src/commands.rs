@@ -5,6 +5,7 @@ use crate::place::Place;
 use crate::{Explorer, Focus};
 use repriseapp::{Ctx, Reply};
 use reprisefs::itemmenu::Verb;
+use reprisefs::pins::Target;
 use reprisekit::controls::accel::Accel;
 use reprisekit::controls::hotkey::Mods;
 use reprisekit::controls::menu::{MenuItem, MenuTree};
@@ -413,6 +414,18 @@ pub(crate) fn disk_usage(dir: std::path::PathBuf) -> Reply {
 }
 
 impl Explorer {
+    /// Opens the picked folder `to` the tab asked for, one with no folder yet in this tab
+    /// ([`Explorer::open_unmounted`]).
+    fn open_picked_folder(&mut self, to: crate::Follow, ctx: &mut Ctx) -> Reply {
+        if let Some(reply) = self.open_unmounted(ctx) {
+            return reply;
+        }
+        match self.selected_folder().cloned() {
+            Some(it) => self.open_folder(&it, to, ctx),
+            None => Reply::none(),
+        }
+    }
+
     /// Act on `cmd`. Everything that changes the model goes through here
     /// so the menus, the toolbar and the keys cannot drift apart.
     pub fn run(&mut self, cmd: Command, ctx: &mut Ctx) -> Reply {
@@ -443,10 +456,7 @@ impl Explorer {
             }
             Command::CloseTab => self.close_tab(self.tabs.strip.open, ctx),
             Command::NextTab { back } => self.cycle_tab(back, ctx),
-            Command::OpenInNewTab => match self.selected_folder().cloned() {
-                Some(it) => self.open_folder(&it, crate::Follow::NewTab, ctx),
-                None => Reply::none(),
-            },
+            Command::OpenInNewTab => self.open_picked_folder(crate::Follow::NewTab, ctx),
             Command::About => self.about_box(ctx),
             Command::SystemInformation => Reply {
                 spawn: vec![vec!["reprise-about".into()]],
@@ -520,21 +530,7 @@ impl Explorer {
             }
             Command::Open => self.open_in_program(ctx),
             Command::Run(open) => self.open_selected_as(open, ctx),
-            Command::Explore => {
-                if let Some(uri) = self.selected_network() {
-                    return self.open_network(&uri, ctx);
-                }
-                if let Some(v) = self.selected_unmounted() {
-                    return self.mount_and_open(v, ctx);
-                }
-                if let Some(d) = self.selected_unmounted_device() {
-                    return self.mount_device_and_open(d, ctx);
-                }
-                match self.selected_folder().cloned() {
-                    Some(it) => self.open_folder(&it, crate::Follow::Here, ctx),
-                    None => Reply::none(),
-                }
-            }
+            Command::Explore => self.open_picked_folder(crate::Follow::Here, ctx),
 
             Command::OpenTerminal => match self.selected_folder().map(|it| it.path.clone()) {
                 Some(dir) => self.open_terminal(&dir),
@@ -552,9 +548,10 @@ impl Explorer {
                 }
                 Reply::none()
             }
-            Command::DiskUsage => match self.selected_folder().map(|it| it.path.clone()) {
-                Some(dir) => disk_usage(dir),
-                None => Reply::none(),
+            Command::DiskUsage => match (self.selected_folder(), self.selected_target()) {
+                (Some(it), Some(_)) if crate::place::on_disk(it) => disk_usage(it.path.clone()),
+                (_, Some(Target::Uri(uri))) => self.share_usage(&uri, ctx),
+                _ => Reply::none(),
             },
             Command::OpenTerminalHere => match self.place.path() {
                 Some(dir) if !self.place.read_only() => self.open_terminal(&dir),

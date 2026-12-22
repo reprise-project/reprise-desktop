@@ -489,7 +489,8 @@ impl Explorer {
         Some(press)
     }
 
-    /// A middle press: on a tab it closes it, on a folder in the view it opens it behind. The
+    /// A middle press: on a tab it closes it, on a folder in the view it opens it behind, or
+    /// connects or mounts it here when it has no folder yet ([`Explorer::open_unmounted`]). The
     /// address field's open lists take it first, as they take a left press, and an open rename
     /// box takes it in the box and ignores it elsewhere.
     pub(crate) fn middle_press(&mut self, x: i32, y: i32, ctx: &mut Ctx) -> Reply {
@@ -512,10 +513,16 @@ impl Explorer {
         }
         let sl = self.view_layout(lay.view, ctx);
         match shellview::hit(&self.sv, &sl, x, y) {
-            shellview::Hit::Entry(i) => match self.items.get(i).filter(|it| it.is_dir).cloned() {
-                Some(it) => self.open_folder(&it, crate::Follow::NewTab, ctx),
-                None => Reply::none(),
-            },
+            shellview::Hit::Entry(i) => {
+                let Some(it) = self.items.get(i).filter(|it| it.is_dir).cloned() else {
+                    return Reply::none();
+                };
+                if !crate::place::on_disk(&it) && self.shell_row(i).is_none() {
+                    self.sv.selection.set_only(Some(i));
+                    return self.open_unmounted(ctx).unwrap_or_else(Reply::redraw);
+                }
+                self.open_folder(&it, crate::Follow::NewTab, ctx)
+            }
             _ => Reply::none(),
         }
     }

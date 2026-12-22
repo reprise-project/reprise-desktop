@@ -3397,7 +3397,9 @@ impl Explorer {
 
     /// The paths a file operation on the selection acts on: [`Explorer::picked`]'s.
     pub fn selected_paths(&self) -> Vec<PathBuf> {
-        self.picked().map(|(_, it)| it.path.clone()).collect()
+        (self.picked().filter(|(_, it)| crate::place::on_disk(it)))
+            .map(|(_, it)| it.path.clone())
+            .collect()
     }
 
     /// Every selected entry's path, a Desktop row's included, for selecting them again.

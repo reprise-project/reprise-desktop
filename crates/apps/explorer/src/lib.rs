@@ -1931,6 +1931,9 @@ impl Explorer {
                 .filter(|&&i| self.shell_row(i).is_some())
                 .count(),
             sheetless: self.sheetless(),
+            no_copy: self.picked().any(|(_, it)| !place::on_disk(it)),
+            no_usage: self.selected_folder().is_some()
+                && self.selected_target().is_none_or(|t| t.is_server()),
             can_paste: repriseapp::clipboard_has_files(),
             can_paste_image: repriseapp::clipboard_has_image(),
             can_undo: self.undo,
@@ -2017,13 +2020,14 @@ impl Explorer {
         }
     }
 
-    /// Whether the selection is only Desktop rows that [`Explorer::properties`] opens no sheet for:
-    /// several rows, or one whose place has none.
+    /// Whether [`Explorer::properties`] has no sheet for the selection: Desktop rows, several or
+    /// one whose place has none, and rows with nothing on disk but an unmounted drive's.
     fn sheetless(&self) -> bool {
         let row = self.sv.selection.single().and_then(|i| self.shell_row(i));
         !self.sv.selection.is_empty()
-            && self.picked().next().is_none()
+            && !self.picked().any(|(_, it)| place::on_disk(it))
             && !row.is_some_and(|p| menus::row_has_sheet(&p))
+            && self.selected_unmounted().is_none()
     }
 
     /// The pinned folders as last read.
@@ -3611,16 +3615,23 @@ impl Explorer {
         let Some(it) = self.items.get(i).cloned() else {
             return Reply::none();
         };
+        match self.open_unmounted(ctx) {
+            Some(reply) => reply,
+            None => self.open_item(it, open, how, ctx),
+        }
+    }
+
+    /// Opens the picked row in this tab when it has no folder yet: a server or share in Network
+    /// connects first, an unmounted drive or phone mounts. None for any other row.
+    pub(crate) fn open_unmounted(&mut self, ctx: &mut Ctx) -> Option<Reply> {
         if let Some(uri) = self.selected_network() {
-            return self.open_network(&uri, ctx);
+            return Some(self.open_network(&uri, ctx));
         }
         if let Some(v) = self.selected_unmounted() {
-            return self.mount_and_open(v, ctx);
+            return Some(self.mount_and_open(v, ctx));
         }
-        if let Some(d) = self.selected_unmounted_device() {
-            return self.mount_device_and_open(d, ctx);
-        }
-        self.open_item(it, open, how, ctx)
+        let device = self.selected_unmounted_device()?;
+        Some(self.mount_device_and_open(device, ctx))
     }
 
     /// Opens `it` as a double click does: a disk image asks to mount, a folder shows, a

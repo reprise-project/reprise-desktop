@@ -67,7 +67,7 @@ impl Explorer {
         if let Some(v) = self.selected_unmounted() {
             return self.open_volume_properties(v, ctx);
         }
-        if let Some(it) = chosen {
+        if let Some(it) = chosen.filter(|it| crate::place::on_disk(it)) {
             let (path, name) = (it.path.clone(), it.label().to_string());
             return self.open_properties(&path, &name, &name, ctx);
         }
