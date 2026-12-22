@@ -338,6 +338,11 @@ rename-to-rename = Rename
 rename-done-rename = Rename
 rename-shortcut-rename = Rename
 rename-replan-not-a-valid-name = not a valid name
+# Beside a new name in the Rename preview. $char is the character a file name cannot hold: "/", or "nul" for the null character.
+rename-replan-bad-character = { $char ->
+    [nul] holds a null character
+   *[other] cannot contain { $char }
+}
 rename-replan-name-in-use = name in use
 rename-batch-rename-answered-rename = Rename
 rename-batch-renamed-rename = Rename

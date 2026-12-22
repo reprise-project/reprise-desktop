@@ -710,6 +710,10 @@ impl BatchRename {
                 new: r.new.clone(),
                 problem: r.problem.map(|p| {
                     match p {
+                        batchrename::Problem::Character(bad) => tr!(
+                            "rename-replan-bad-character",
+                            char = if bad == '/' { "/" } else { "nul" }
+                        ),
                         batchrename::Problem::Invalid => tr!("rename-replan-not-a-valid-name"),
                         batchrename::Problem::Taken => tr!("rename-replan-name-in-use"),
                     }
