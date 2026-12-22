@@ -205,6 +205,14 @@ copy-moved = The copy was moved or replaced before it was finished.
 copy-entry-changed = The file or folder changed while it was being copied.
 # Such as "Makefile" beside "makefile" on a FAT disk.
 copy-twin-name = Its folder already holds a name this drive reads as the same.
+# A name a FAT, exFAT or NTFS drive refuses; it also follows "Cannot rename NAME: ". $char is the
+# character, or "control", "space" or "dot".
+copy-unfit-name = { $char ->
+    [control] This drive cannot hold a name with a line break or another control character.
+    [space] This drive cannot hold a name that ends with a space.
+    [dot] This drive cannot hold a name that ends with a dot.
+   *[other] This drive cannot hold a name with the character '{ $char }'.
+}
 # An item reported as not responding whose drive answered later, after it had landed. $name is
 # the name it landed under; $op is move, copy or link.
 landed-late-title =

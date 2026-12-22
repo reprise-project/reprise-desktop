@@ -403,6 +403,9 @@ pub(crate) const FIXED_MODES: [libc::__fsword_t; 4] = [
     0x5346_544e, // NTFS (ntfs)
 ];
 
+/// The `statfs` type of every FUSE mount.
+pub(crate) const FUSE: libc::__fsword_t = 0x6573_5546;
+
 /// What a file's mount allows of its execute bit, from `statfs` (and mountinfo for fuse).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Mount {
@@ -433,7 +436,6 @@ impl Mount {
         }
         // SAFETY: both calls returned 0, so they filled their structs.
         let (vfs, fs) = unsafe { (vfs.assume_init(), fs.assume_init()) };
-        const FUSE: libc::__fsword_t = 0x6573_5546;
         let fixed_modes =
             FIXED_MODES.contains(&fs.f_type) || fs.f_type == FUSE && fuseblk_fixed_modes(path);
         Mount {
@@ -448,14 +450,7 @@ impl Mount {
 /// ntfs-3g's `permissions` or `acl` keeps them; mountinfo does not show either, so the driver's
 /// command line is read from /proc.
 fn fuseblk_fixed_modes(path: &Path) -> bool {
-    use std::os::unix::fs::MetadataExt;
-    let Ok(dev) = std::fs::metadata(path).map(|m| m.dev()) else {
-        return false;
-    };
-    let Some((source, target)) = std::fs::read_to_string("/proc/self/mountinfo")
-        .ok()
-        .and_then(|info| fuseblk_mount(&info, libc::major(dev), libc::minor(dev)))
-    else {
+    let Some((source, target)) = fuseblk(path) else {
         return false;
     };
     let Ok(procs) = std::fs::read_dir("/proc") else {
@@ -470,6 +465,14 @@ fn fuseblk_fixed_modes(path: &Path) -> bool {
             keeps_modes(&args, &source, &target)
         })
     })
+}
+
+/// The source and mount point of the `fuseblk` mount `path` is on; None on any other.
+pub(crate) fn fuseblk(path: &Path) -> Option<(String, String)> {
+    use std::os::unix::fs::MetadataExt;
+    let dev = std::fs::metadata(path).ok()?.dev();
+    let info = std::fs::read_to_string("/proc/self/mountinfo").ok()?;
+    fuseblk_mount(&info, libc::major(dev), libc::minor(dev))
 }
 
 /// The source and mount point `mountinfo` (`/proc/self/mountinfo`) lists for device

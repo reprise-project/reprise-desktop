@@ -237,7 +237,11 @@ impl Removal {
                 let is_dir =
                     |p: &std::path::Path| std::fs::symlink_metadata(p).is_ok_and(|m| m.is_dir());
                 let merges = over.is_some() && is_dir(files) && is_dir(&t.original);
-                let worded = |e: io::Error| if merges { e } else { refused_by(&folder, e) };
+                let name = t.original.file_name().unwrap_or_default();
+                let worded = |e: io::Error| match merges {
+                    true => e,
+                    false => refused_by(&folder, crate::ops::unfit::met(e, name, &folder)),
+                };
                 let mut back = match over {
                     Some(over) => {
                         let bins = bins.ok_or_else(trash::NoTrash::error)?;

@@ -81,7 +81,10 @@ pub fn unlist(path: &Path) -> std::io::Result<()> {
 /// `.hidden`. Every user rename and move goes through here, so a listed item stays hidden under its
 /// new name. A list that cannot be written is logged: the item moved.
 pub fn rename(from: &Path, to: &Path) -> std::io::Result<()> {
-    crate::trash::move_to_free(from, to)?;
+    crate::trash::move_to_free(from, to).map_err(|e| match (to.file_name(), to.parent()) {
+        (Some(name), Some(dir)) => crate::ops::unfit::met(e, name, dir),
+        _ => e,
+    })?;
     if let Err(e) = carry(from, to) {
         log::warn!(
             "reprisefs: moved {} to {}, but not its .hidden line: {e}",

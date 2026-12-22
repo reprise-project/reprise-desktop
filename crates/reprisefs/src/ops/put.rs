@@ -299,8 +299,8 @@ thread_local! {
     /// Tests: make the look at `dest` in [`put_back`], once it is not the file placed, fail with
     /// `EIO`.
     pub(super) static FAIL_LOOK: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-    /// Tests: the file system type [`inodes_follow_files`] reads in place of `statfs`.
-    pub(super) static FS_TYPE: std::cell::Cell<Option<u64>> = const { std::cell::Cell::new(None) };
+    /// Tests: the file system type [`fs_type`] gives in place of `statfs`'s.
+    pub(crate) static FS_TYPE: std::cell::Cell<Option<u64>> = const { std::cell::Cell::new(None) };
     /// Tests: the birth time [`swap_in`] reads before its plain rename is another file's, as when a
     /// file made anew took the freed inode number of the one put.
     pub(super) static REBORN: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
@@ -789,27 +789,30 @@ fn born_at(path: &Path) -> Option<SystemTime> {
 /// `RENAME_EXCHANGE`) are listed. FUSE (sshfs), CIFS without `serverino`, and a file system
 /// `statfs` cannot read may keep a name's number across another client's save.
 fn inodes_follow_files(dir: &Path) -> bool {
-    use std::os::unix::ffi::OsStrExt;
     const FOLLOW: [u64; 4] = [
         0x6969,      // NFS
         0x0102_1997, // 9p
         0x7366_746e, // ntfs3
         0xef53,      // ext2, ext3 and ext4
     ];
+    fs_type(dir).is_some_and(|t| FOLLOW.contains(&t))
+}
+
+/// The `statfs` type of the file system holding `dir`.
+pub(super) fn fs_type(dir: &Path) -> Option<u64> {
+    use std::os::unix::ffi::OsStrExt;
     #[cfg(test)]
     if let Some(t) = FS_TYPE.get() {
-        return FOLLOW.contains(&t);
+        return Some(t);
     }
-    let Ok(c) = std::ffi::CString::new(dir.as_os_str().as_bytes()) else {
-        return false;
-    };
+    let c = std::ffi::CString::new(dir.as_os_str().as_bytes()).ok()?;
     let mut fs = std::mem::MaybeUninit::<libc::statfs>::uninit();
     // SAFETY: `c` is NUL-terminated and `fs` points at room for a statfs.
     if unsafe { libc::statfs(c.as_ptr(), fs.as_mut_ptr()) } != 0 {
-        return false;
+        return None;
     }
     // SAFETY: statfs returned 0, so it filled `fs`.
-    FOLLOW.contains(&(unsafe { fs.assume_init() }.f_type as u64))
+    Some(unsafe { fs.assume_init() }.f_type as u64)
 }
 
 /// Give `aside`, the part name keeping the file a plain rename replaced at `dest`, a numbered name
@@ -1678,7 +1681,7 @@ fn merge_held(
             }
             Entry::Stopped(e) => return stopped_part(run, stop, left, rest(i), e),
             Entry::Declined(why) => {
-                left.add(name, Why::Failed(why));
+                left.add(name, why);
                 return stopped_part(run, stop, left, rest(i + 1), declined().into());
             }
         }
@@ -1816,8 +1819,8 @@ enum Entry {
     Skipped(Why),
     /// The merge stops at it with this error.
     Stopped(PutError),
-    /// The host answered Cancel about it, which failed with this text.
-    Declined(String),
+    /// The host answered Cancel about it, which failed for this reason.
+    Declined(Why),
 }
 
 /// Run `one` for the entry `name` (at `from`) of a merge until it lands, asking about each failure
@@ -1845,12 +1848,11 @@ fn merge_entry(
         if run.merged && stop.load(Ordering::Relaxed) {
             return Entry::Stopped(PutError::Io(in_tree(name, e)));
         }
-        let why = reprisekit::ioerr::why(&e);
         match crate::progress::entry_failed(from, e) {
             Err(e) => return Entry::Stopped(PutError::Io(in_tree(name, e))),
             Ok((Decision::Retry, _)) => {}
             Ok((Decision::Skip, why)) => return Entry::Skipped(why),
-            Ok((Decision::Abort | Decision::Pending, _)) => {
+            Ok((Decision::Abort | Decision::Pending, why)) => {
                 run.declined = true;
                 return Entry::Declined(why);
             }
