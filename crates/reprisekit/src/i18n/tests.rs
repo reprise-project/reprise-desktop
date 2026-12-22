@@ -382,3 +382,230 @@ fn reprisekits_strings_resolve_in_english_under_test() {
     assert_eq!(tr!("ok"), "OK");
     assert_eq!(tr!("edit-select-all"), "Select &All");
 }
+
+/// `text` parsed whole into one bundle, what every lookup has to agree with.
+fn whole(lang: &LanguageIdentifier, text: &str) -> Bundle {
+    let resource = FluentResource::try_new(text.to_string()).unwrap_or_else(|(r, _)| r);
+    let mut bundle = Bundle::new_concurrent(vec![lang.clone()]);
+    bundle.set_use_isolating(false);
+    bundle.set_formatter(Some(english_number_formatter));
+    bundle.add_builtins().unwrap();
+    let _ = bundle.add_resource(resource);
+    bundle
+}
+
+/// Checks every id of `text`, and some it lacks, against [`whole`], with its variables set to
+/// numbers and to each selector key in it. Returns how many texts it compared.
+fn agrees_with_the_whole_parse(name: &str, code: &str, text: &str) -> usize {
+    let whole = whole(&lang(code), text);
+    let expected = |id: &str, args: Option<&FluentArgs>| {
+        let pattern = whole.get_message(id)?.value()?;
+        let mut errors = Vec::new();
+        let text = whole.format_pattern(pattern, args, &mut errors);
+        Some((text.into_owned(), errors))
+    };
+    let messages = || Messages::new(lang(code), text.to_string().into(), true);
+    fn first_word(s: &str) -> Option<&str> {
+        s.split(|c| !is_name_char(c)).next()
+    }
+    let ids: Vec<&str> = (text.lines())
+        .filter_map(|l| first_word(l.trim_start_matches('-')))
+        .chain(["NUMBER", "no-such-id", "a", "zzz"])
+        .collect();
+    let mut compared = 0;
+    for id in &ids {
+        let (alone, want) = (messages(), expected(id, None));
+        assert_eq!(alone.has(id), want.is_some(), "{name}: {id} has a text");
+        assert_eq!(alone.format(id, None), want, "{name}: {id}");
+        compared += 1;
+    }
+    let kept = messages();
+    let keys = text.split('[').skip(1).filter_map(|s| s.split(']').next());
+    let keys: std::collections::BTreeSet<&str> = keys.map(str::trim).collect();
+    let numbers = [0.0, 1.0, 2.0, 5.0, 1234.567].map(Value::from);
+    for value in numbers.into_iter().chain(keys.into_iter().map(Value::from)) {
+        let mut args = FluentArgs::new();
+        for variable in text.split('$').skip(1).filter_map(first_word) {
+            args.set(variable, value.clone());
+        }
+        for id in ids.iter().filter(|id| kept.plain(id).is_none()) {
+            let (got, want) = (kept.format(id, Some(&args)), expected(id, Some(&args)));
+            assert_eq!(got, want, "{name}: {id} at {value:?}");
+            compared += 1;
+        }
+    }
+    compared
+}
+
+#[test]
+fn every_string_reads_as_in_its_file_parsed_whole() {
+    fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
+        for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+            let path = entry.path();
+            let skipped = ["target", "tmp", ".git"].map(std::ffi::OsStr::new);
+            if path.is_dir() && !skipped.contains(&&*entry.file_name()) {
+                walk(&path, out);
+            } else if path.extension().is_some_and(|e| e == "ftl") {
+                out.push(path);
+            }
+        }
+    }
+    let mut files = Vec::new();
+    walk(
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."),
+        &mut files,
+    );
+    let translated = files.iter().filter(|f| !f.ends_with("en.ftl")).count();
+    assert!(files.len() > 30 && translated >= 3, "{files:?}");
+    for file in files {
+        let text = std::fs::read_to_string(&file).unwrap();
+        let code = file
+            .file_stem()
+            .filter(|s| *s == "en")
+            .map_or("de", |_| "en");
+        assert!(agrees_with_the_whole_parse(&file.display().to_string(), code, &text) > 4);
+    }
+}
+
+#[test]
+fn odd_fluent_text_reads_as_when_parsed_whole() {
+    let text = "\u{feff}first = after a byte order mark
+# comment = not a message
+plain = Plain text, with = and a [bracket]
+spaced   =   Kept inside,   trimmed outside   \u{20}
+empty =
+quoted = { \"\" }quoted{\"  \"}
+twice = the first
+twice = the second
+both = a message
+-both = a term of the same name
+-term-first = a term
+term-first = a message behind the term
+-brand = { $case ->
+   *[nominative] Reprise
+    [genitive] Reprise's
+}
+    .gender = none
+brands = { -brand } and { -brand(case: \"genitive\") }
+gender = { -brand.gender ->
+    [none] it
+   *[other] they
+}
+attributes = Value
+    .label = A label
+    .tip = { plain }
+only-attributes =
+    .label = No value
+refers = { plain }, { attributes.label }, {refers-on}
+refers-on = { twice } { missing } { missing.attr } { both }
+round = { trip }
+trip = { round }
+lines =
+    One
+      two
+    three
+
+    five
+goes-on = One
+    two
+# a comment between
+### another
+placeables = {
+$name
+} and {
+plain
+}
+nested = { $n ->
+    [0] { $case ->
+        [one] zero-one { plain }
+       *[other] zero
+    }
+    [one] one
+   *[other] { NUMBER($n, minimumFractionDigits: 1) }
+}
+literals = { 5 } { 1.50 } { -3 } { DATETIME(5) }
+unclosed = { $name
+after-unclosed = Still here
+stray = a } b
+after-stray = Here too
+no equals sign
+after-junk = And here
+  indented = not a message
+\ttabbed = not a message
+tab\t= not a message
+under_score-1 = Named
+9digit = not a message
+ending = no newline at the end";
+    for (name, text) in [
+        ("lf", text.to_string()),
+        ("crlf", text.replace('\n', "\r\n")),
+    ] {
+        assert!(agrees_with_the_whole_parse(name, "en", &text) > 100);
+    }
+}
+
+/// The memory a language keeps past its text: a parsed entry only for those looked up that are
+/// not plain, and for what they refer to.
+#[test]
+fn a_string_is_parsed_only_once_it_is_asked_for_and_not_plain() {
+    let text = "plain = Text\nother = { $x }\nsum = { -unit } of { plain }\n-unit = MB\n";
+    let messages = Messages::new(lang("en"), text.into(), true);
+    let parsed = || messages.parsed.read().unwrap().tried.len();
+    assert_eq!(messages.format("plain", None).unwrap().0, "Text");
+    assert!(messages.format("missing", None).is_none());
+    assert_eq!(parsed(), 0, "a plain and a missing string");
+    for _ in 0..2 {
+        assert_eq!(messages.format("sum", None).unwrap().0, "MB of Text");
+        assert_eq!(parsed(), 3, "sum, -unit and plain");
+    }
+}
+
+/// The first number of a translated session, whose separators are strings with placeables of the
+/// catalog that is formatting it. Runs in a child of its own: the separators are read once.
+#[test]
+fn the_first_number_reads_separators_from_the_strings_it_is_in() {
+    const NAME: &str = "i18n::tests::the_first_number_reads_separators_from_the_strings_it_is_in";
+    if std::env::var_os("REPRISE_LOCALE_DIR").is_some() {
+        assert_eq!(kit_tr!("size-bytes", bytes = 1234), "1_234 bytes");
+        return;
+    }
+    let root = std::env::temp_dir().join(format!("reprise-i18n-first-{}", std::process::id()));
+    let dir = root.join("de");
+    std::fs::create_dir_all(&dir).unwrap();
+    let text = "number-group-separator = { \"_\" }\nnumber-decimal-separator = { \",\" }\n\
+                size-bytes = { $bytes } bytes\n";
+    std::fs::write(dir.join("reprisekit.ftl"), text).unwrap();
+    let mut child = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", NAME])
+        .envs([
+            ("REPRISE_LOCALE_DIR", root.as_path()),
+            ("LC_ALL", Path::new("de_XX")),
+        ])
+        .env("REPRISE_TEST_LOCALE", "1")
+        .spawn()
+        .unwrap();
+    let until = std::time::Instant::now() + Duration::from_secs(20);
+    let status = loop {
+        if let Some(status) = child.try_wait().unwrap() {
+            break status;
+        }
+        if std::time::Instant::now() > until {
+            child.kill().unwrap();
+            child.wait().unwrap();
+            panic!("the first number never formatted");
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    std::fs::remove_dir_all(&root).unwrap();
+    assert!(status.success());
+}
+
+/// Parsed whole, a file loses the entry after a line that ends in an open brace.
+#[test]
+fn an_entry_after_a_broken_one_still_reads() {
+    let text = "broken = {\nafter = Text\n";
+    let messages = Messages::new(lang("en"), text.into(), true);
+    assert!(messages.format("broken", None).is_none());
+    assert_eq!(messages.format("after", None).unwrap().0, "Text");
+    assert!(whole(&lang("en"), text).get_message("after").is_none());
+}

@@ -4,10 +4,15 @@
 
 use fluent_bundle::concurrent::FluentBundle;
 use fluent_bundle::types::FluentNumberOptions;
-use fluent_bundle::{FluentArgs, FluentResource};
+use fluent_bundle::{FluentArgs, FluentError, FluentResource};
+use rustc_hash::{FxHashSet, FxHasher};
+use std::borrow::Cow;
+use std::hash::Hasher;
+use std::num::NonZeroU32;
+use std::ops::Range;
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{OnceLock, RwLock};
 use std::time::Duration;
 use unic_langid::LanguageIdentifier;
 
@@ -125,23 +130,23 @@ impl Strings {
     }
 }
 
-/// A chain of bundles, the most preferred language first and English last: an id missing from a
+/// A chain of languages, the most preferred first and English last: an id missing from a
 /// translation, or failing to format there, falls through to the next.
 pub struct Catalog {
-    bundles: Vec<Bundle>,
+    languages: Vec<Messages>,
 }
 
 impl Catalog {
     /// `en` alone, its numbers written with English separators whatever the locale.
-    pub fn english(en: &str) -> Catalog {
-        Catalog::with_separators(&[(english(), en)], true)
+    pub fn english(en: &'static str) -> Catalog {
+        Catalog::with_separators([(english(), en.into())], true)
     }
 
     /// `en` behind the translations of `domain` in `dirs` (earlier dirs win) for the languages
     /// `requested` negotiates to (`negotiate`).
     pub fn load(
         domain: &str,
-        en: &str,
+        en: &'static str,
         requested: &[LanguageIdentifier],
         dirs: &[PathBuf],
     ) -> Catalog {
@@ -152,7 +157,7 @@ impl Catalog {
     /// has not answered within the wait (a network mount that stopped answering) holds none.
     fn load_from<'w>(
         domain: &str,
-        en: &str,
+        en: &'static str,
         requested: &[LanguageIdentifier],
         dirs: &[PathBuf],
         waited: impl Fn(&Path) -> Option<(&'w reprisexdg::worker::Worker, Duration)>,
@@ -174,51 +179,33 @@ impl Catalog {
             }
         }
         let chosen = negotiate(requested, |l| found.iter().any(|(f, _)| f == l));
-        let mut chain: Vec<(LanguageIdentifier, &str)> = Vec::new();
+        let mut chain: Vec<(LanguageIdentifier, Cow<'static, str>)> = Vec::new();
         for lang in &chosen {
-            let texts = found.iter().filter(|(l, _)| l == lang);
-            chain.extend(texts.map(|(l, t)| (l.clone(), t.as_str())));
+            let texts = found.iter_mut().filter(|(l, _)| l == lang);
+            chain.extend(texts.map(|(l, t)| (l.clone(), std::mem::take(t).into())));
         }
-        chain.push((english(), en));
-        Catalog::from_texts(&chain)
+        chain.push((english(), en.into()));
+        Catalog::with_separators(chain, false)
     }
 
     /// A catalog of the given `(language, ftl text)` pairs, most preferred first; the last
     /// should be English and hold every id. Numbers take [`separators`].
     pub fn from_texts(chain: &[(LanguageIdentifier, &str)]) -> Catalog {
-        Catalog::with_separators(chain, false)
+        let owned = |(lang, text): &(LanguageIdentifier, &str)| (lang.clone(), text.to_string());
+        Catalog::with_separators(chain.iter().map(owned).map(|(l, t)| (l, t.into())), false)
     }
 
-    fn with_separators(chain: &[(LanguageIdentifier, &str)], english: bool) -> Catalog {
-        let bundles = chain
-            .iter()
-            .map(|(lang, text)| {
-                let resource =
-                    FluentResource::try_new(text.to_string()).unwrap_or_else(|(r, e)| {
-                        log::warn!("{lang}: {} unparsed ftl entries: {e:?}", e.len());
-                        r
-                    });
-                let mut bundle = Bundle::new_concurrent(vec![lang.clone()]);
-                // FSI/PDI marks around placeables would reach the text renderer as glyphs.
-                bundle.set_use_isolating(false);
-                bundle.set_formatter(Some(if english {
-                    english_number_formatter
-                } else {
-                    number_formatter
-                }));
-                if let Err(e) = bundle.add_builtins() {
-                    log::warn!("{lang}: {e:?}");
-                }
-                if let Err(e) = bundle.add_resource(resource) {
-                    log::warn!("{lang}: {e:?}");
-                }
-                bundle
-            })
+    fn with_separators(
+        chain: impl IntoIterator<Item = (LanguageIdentifier, Cow<'static, str>)>,
+        english: bool,
+    ) -> Catalog {
+        let languages = (chain.into_iter())
+            .map(|(lang, text)| Messages::new(lang, text, english))
             .collect();
-        Catalog { bundles }
+        Catalog { languages }
     }
 
-    /// Whether the bundle that answers `id` is in the language of `locale` (`hu_HU.UTF-8`; `C`
+    /// Whether the text that answers `id` is in the language of `locale` (`hu_HU.UTF-8`; `C`
     /// is English), so its text can sit among words that locale writes.
     pub fn words_in(&self, id: &str, locale: &str) -> bool {
         let want = if is_posix(locale) {
@@ -226,14 +213,13 @@ impl Catalog {
         } else {
             langid(locale)
         };
-        let answers =
-            (self.bundles.iter()).find(|b| b.get_message(id).is_some_and(|m| m.value().is_some()));
+        let answers = self.languages.iter().find(|l| l.has(id));
         answers
             .zip(want)
-            .is_some_and(|(b, w)| b.locales[0].language == w.language)
+            .is_some_and(|(l, w)| l.lang.language == w.language)
     }
 
-    /// `id` formatted with `args`; the id itself when no bundle has it.
+    /// `id` formatted with `args`; the id itself when no language has it.
     pub fn tr_args(&self, id: &str, args: &[(&str, Value)]) -> String {
         let fargs = (!args.is_empty()).then(|| {
             let mut a = FluentArgs::with_capacity(args.len());
@@ -242,24 +228,264 @@ impl Catalog {
             }
             a
         });
-        let last = self.bundles.len().saturating_sub(1);
-        for (i, bundle) in self.bundles.iter().enumerate() {
-            let Some(pattern) = bundle.get_message(id).and_then(|m| m.value()) else {
+        let last = self.languages.len().saturating_sub(1);
+        for (i, language) in self.languages.iter().enumerate() {
+            let Some((text, errors)) = language.format(id, fargs.as_ref()) else {
                 continue;
             };
-            let mut errors = Vec::new();
-            let text = bundle.format_pattern(pattern, fargs.as_ref(), &mut errors);
             if errors.is_empty() || i == last {
                 if !errors.is_empty() {
                     log::warn!("string {id}: {errors:?}");
                 }
-                return text.into_owned();
+                return text;
             }
-            log::warn!("string {id} in {}: {errors:?}", bundle.locales[0]);
+            log::warn!("string {id} in {}: {errors:?}", language.lang);
         }
         log::warn!("no string {id}");
         id.to_string()
     }
+}
+
+/// One language's messages, read out of its `.ftl` text when they are asked for: one that is a
+/// single line without placeables is a slice of the text, any other is parsed once and kept.
+struct Messages {
+    lang: LanguageIdentifier,
+    text: Cow<'static, str>,
+    index: Index,
+    parsed: RwLock<Parsed>,
+}
+
+/// Every message and term of a text by name; those of one name come in file order, as the first
+/// one wins.
+struct Index {
+    entries: Vec<Entry>,
+    /// Open addressing: an entry's place in `entries` from the slot its hash names onward, or
+    /// [`Index::FREE`]. Under half the slots are taken.
+    slots: Box<[u32]>,
+}
+
+/// A message or term as byte offsets into the text.
+struct Entry {
+    /// [`name_hash`] of its name.
+    hash: u32,
+    start: u32,
+    end: u32,
+    /// Where the value starts, which then runs to `end`, in a message that is one line without
+    /// placeables and has its hash to itself.
+    plain: Option<NonZeroU32>,
+}
+
+struct Parsed {
+    bundle: Bundle,
+    /// The `start` of each entry added to `bundle`, those that do not parse too.
+    tried: FxHashSet<u32>,
+}
+
+impl Messages {
+    fn new(lang: LanguageIdentifier, text: Cow<'static, str>, english: bool) -> Messages {
+        let mut bundle = Bundle::new_concurrent(vec![lang.clone()]);
+        // FSI/PDI marks around placeables would reach the text renderer as glyphs.
+        bundle.set_use_isolating(false);
+        bundle.set_formatter(Some(if english {
+            english_number_formatter
+        } else {
+            number_formatter
+        }));
+        if let Err(e) = bundle.add_builtins() {
+            log::warn!("{lang}: {e:?}");
+        }
+        Messages {
+            lang,
+            index: Index::new(&text),
+            text,
+            parsed: RwLock::new(Parsed {
+                bundle,
+                tried: FxHashSet::default(),
+            }),
+        }
+    }
+
+    fn slice(&self, start: u32, end: u32) -> &str {
+        &self.text[start as usize..end as usize]
+    }
+
+    /// The entries named `name`, in file order.
+    fn named<'a>(&'a self, name: &'a str) -> impl Iterator<Item = &'a Entry> {
+        (self.index.hashed(name_hash(name))).filter(move |e| self.is_named(e, name))
+    }
+
+    fn is_named(&self, entry: &Entry, name: &str) -> bool {
+        let text = &self.text.as_bytes()[entry.start as usize..entry.end as usize];
+        let text = text.strip_prefix(b"-").unwrap_or(text);
+        let rest = text.strip_prefix(name.as_bytes());
+        rest.is_some_and(|r| matches!(r, [b' ' | b'=', ..]))
+    }
+
+    fn has(&self, id: &str) -> bool {
+        self.plain(id).is_some()
+            || self.with_parsed(id, |b| {
+                b.get_message(id).is_some_and(|m| m.value().is_some())
+            })
+    }
+
+    /// `id`'s text and what went wrong in it; None for an id this language has no text for.
+    fn format(&self, id: &str, args: Option<&FluentArgs>) -> Option<(String, Vec<FluentError>)> {
+        if let Some(text) = self.plain(id) {
+            return Some((text.to_string(), Vec::new()));
+        }
+        self.with_parsed(id, |bundle| {
+            let pattern = bundle.get_message(id)?.value()?;
+            let mut errors = Vec::new();
+            let text = bundle.format_pattern(pattern, args, &mut errors);
+            Some((text.into_owned(), errors))
+        })
+    }
+
+    fn plain(&self, id: &str) -> Option<&str> {
+        let entry = self.named(id).next()?;
+        Some(self.slice(entry.plain?.get(), entry.end))
+    }
+
+    /// `read` on the bundle once it holds `id` and all it refers to.
+    fn with_parsed<T>(&self, id: &str, read: impl FnOnce(&Bundle) -> T) -> T {
+        // A number formats through `separators`, which reads strings itself the first time: it
+        // must not find `parsed` locked.
+        if !READING_SEPARATORS.get() {
+            separators();
+        }
+        let ready = |p: &Parsed| {
+            p.bundle.has_message(id) || self.named(id).all(|e| p.tried.contains(&e.start))
+        };
+        let mut parsed = self.parsed.read().unwrap_or_else(|e| e.into_inner());
+        if !ready(&parsed) {
+            drop(parsed);
+            self.parse(id);
+            parsed = self.parsed.read().unwrap_or_else(|e| e.into_inner());
+        }
+        read(&parsed.bundle)
+    }
+
+    /// Adds the entries named `id`, and those they refer to, to the bundle.
+    fn parse(&self, id: &str) {
+        let mut parsed = self.parsed.write().unwrap_or_else(|e| e.into_inner());
+        let Parsed { bundle, tried } = &mut *parsed;
+        let mut names = vec![id];
+        while let Some(name) = names.pop() {
+            for entry in self.named(name) {
+                if !tried.insert(entry.start) {
+                    continue;
+                }
+                let text = self.slice(entry.start, entry.end);
+                if text.contains('{') {
+                    // Every word, so prose that is also an id is parsed for nothing.
+                    let words = text.split(|c| !is_name_char(c));
+                    names.extend(words.map(|w| w.trim_start_matches('-')));
+                }
+                let resource =
+                    FluentResource::try_new(text.to_string()).unwrap_or_else(|(r, e)| {
+                        log::warn!("{}: {name}: {e:?}", self.lang);
+                        r
+                    });
+                if let Err(e) = bundle.add_resource(resource) {
+                    log::warn!("{}: {e:?}", self.lang);
+                }
+            }
+        }
+    }
+}
+
+impl Index {
+    const FREE: u32 = u32::MAX;
+
+    /// An entry of `text` runs to the next one or a comment.
+    fn new(text: &str) -> Index {
+        let mut starts = Vec::new();
+        let mut at = 0;
+        for line in text.split_inclusive('\n') {
+            if line.starts_with('#') || entry_name(line).is_some() {
+                starts.push(at);
+            }
+            at += line.len();
+        }
+        let mut index = Index {
+            entries: Vec::with_capacity(starts.len()),
+            slots: vec![Index::FREE; (2 * starts.len() + 1).next_power_of_two()].into(),
+        };
+        let ends = starts.iter().skip(1).copied().chain([text.len()]);
+        for (&start, end) in starts.iter().zip(ends) {
+            index.add(text, start, end);
+        }
+        index.entries.shrink_to_fit();
+        index
+    }
+
+    /// Adds the entry at `start..end` of `text`; None for a comment, or past 4 GB.
+    fn add(&mut self, text: &str, start: usize, end: usize) -> Option<()> {
+        let entry = &text[start..end];
+        let hash = name_hash(entry_name(entry)?);
+        let value = plain_value(entry);
+        let mut entry = Entry {
+            hash,
+            start: start.try_into().ok()?,
+            end: (value.as_ref().map_or(end, |v| start + v.end))
+                .try_into()
+                .ok()?,
+            plain: value.and_then(|v| u32::try_from(start + v.start).ok()?.try_into().ok()),
+        };
+        let mut slot = self.slot(hash);
+        while let Some(other) = self.entries.get_mut(self.slots[slot] as usize) {
+            if other.hash == hash {
+                (other.plain, entry.plain) = (None, None);
+            }
+            slot = self.slot(slot as u32 + 1);
+        }
+        self.slots[slot] = self.entries.len() as u32;
+        self.entries.push(entry);
+        Some(())
+    }
+
+    fn slot(&self, n: u32) -> usize {
+        n as usize & (self.slots.len() - 1)
+    }
+
+    fn hashed(&self, hash: u32) -> impl Iterator<Item = &Entry> {
+        let from = self.slot(hash);
+        let slots = self.slots[from..].iter().chain(&self.slots[..from]);
+        slots
+            .map_while(|&at| self.entries.get(at as usize))
+            .filter(move |e| e.hash == hash)
+    }
+}
+
+fn name_hash(name: &str) -> u32 {
+    let mut hasher = FxHasher::default();
+    hasher.write(name.as_bytes());
+    hasher.finish() as u32
+}
+
+fn is_name_char(c: char) -> bool {
+    c.is_ascii_alphanumeric() || matches!(c, '-' | '_')
+}
+
+/// The name of the message (`name = ...`) or term (`-name = ...`) that starts `text`. Fluent text
+/// goes on in indented lines, so no other line of an entry reads as one.
+fn entry_name(text: &str) -> Option<&str> {
+    let text = text.strip_prefix('-').unwrap_or(text);
+    let end = text.bytes().position(|b| !is_name_char(b.into()))?;
+    let (name, rest) = text.split_at(end);
+    let starts = name.starts_with(|c: char| c.is_ascii_alphabetic());
+    (starts && rest.trim_start_matches(' ').starts_with('=')).then_some(name)
+}
+
+/// Where in a message `entry` its value is, when that is one line without placeables.
+fn plain_value(entry: &str) -> Option<Range<usize>> {
+    const BLANK: [char; 3] = [' ', '\r', '\n'];
+    let (name, value) = entry.split_once('=')?;
+    let entry = entry.trim_end_matches(BLANK);
+    let start = name.len() + 1 + (value.len() - value.trim_start_matches(' ').len());
+    let value = entry.get(start..)?;
+    let plain = !name.starts_with('-') && !value.is_empty() && !value.contains(['\n', '{', '}']);
+    plain.then_some(start..entry.len())
 }
 
 /// The digit separators of numbers in UI text.
