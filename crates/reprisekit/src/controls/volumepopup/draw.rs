@@ -91,7 +91,7 @@ pub fn draw(
             _ => None,
         };
         let apps = vp.columns.len() - 1;
-        draw_hscrollbar(c, p, bar, vp.first, lay.fits, apps, lit);
+        draw_hscrollbar(c, p, bar, lay.first, lay.fits, apps, lit);
     }
     if let (Some(np), Some(st)) = (&vp.playing, &lay.strip) {
         draw_strip(c, text, p, vp, np, st, px);
