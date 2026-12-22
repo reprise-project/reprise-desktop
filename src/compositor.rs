@@ -1776,6 +1776,21 @@ mod tests {
     }
 
     #[test]
+    fn a_subsurface_destroyed_without_a_commit_asks_a_frame() {
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let mut c = h.connect();
+        let t = h.map_toplevel(&mut c, "player", 200, 100);
+        let (_, sub) = h.map_subsurface(&mut c, t, (10, 10), (50, 50), 0xff00_ff00);
+        crate::backend::take_asked_outputs();
+        h.roundtrip(&mut c);
+        assert!(crate::backend::take_asked_outputs().is_empty());
+        sub.destroy();
+        h.roundtrip(&mut c);
+        assert_eq!(crate::backend::take_asked_outputs(), ["TEST-1"]);
+    }
+
+    #[test]
     fn a_commit_that_only_changes_the_alpha_multiplier_asks_a_frame() {
         use crate::harness::Harness;
         use wayland_protocols::wp::alpha_modifier::v1::client::wp_alpha_modifier_v1::WpAlphaModifierV1;

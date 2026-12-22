@@ -1169,7 +1169,7 @@ impl Harness {
     }
 
     /// A desynchronized `w`x`h` subsurface of `t` at `(x, y)` from its top-left, filled with
-    /// `argb`, as the compositor sees it.
+    /// `argb`, as the compositor sees it, and the client's hold on it.
     pub fn map_subsurface(
         &mut self,
         c: &mut TestClient,
@@ -1177,7 +1177,10 @@ impl Harness {
         (x, y): (i32, i32),
         (w, h): (i32, i32),
         argb: u32,
-    ) -> smithay::reexports::wayland_server::protocol::wl_surface::WlSurface {
+    ) -> (
+        smithay::reexports::wayland_server::protocol::wl_surface::WlSurface,
+        wc::protocol::wl_subsurface::WlSubsurface,
+    ) {
         use wc::Proxy;
         let parent = c.side.shells[t.shell].surface.clone();
         let surface = self.bare_client_surface(c);
@@ -1189,9 +1192,10 @@ impl Harness {
         attach_filled(shm, &c.qh(), &surface, w, h, argb);
         parent.commit();
         self.roundtrip(c);
-        c.server
+        let server_side = (c.server)
             .object_from_protocol_id(&self.state.dh, surface.id().protocol_id())
-            .expect("the surface on the compositor's side")
+            .expect("the surface on the compositor's side");
+        (server_side, subsurface)
     }
 
     /// `c` confines the pointer to `t`'s whole surface, for as long as `t` lives.

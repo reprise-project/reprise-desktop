@@ -88,6 +88,12 @@ impl CompositorHandler for State {
         }
     }
 
+    fn subsurface_destroyed(&mut self, _surface: &WlSurface, parent: &WlSurface) {
+        // It covers nothing from here on, and no commit tells.
+        self.scene.surface_gone();
+        self.redraw_surface(&crate::constraint::root_of(parent), None);
+    }
+
     fn commit(&mut self, surface: &WlSurface) {
         self.closing_commit(surface);
         // Before the buffer handler takes the new buffer.
