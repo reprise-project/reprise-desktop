@@ -631,6 +631,44 @@ fn renaming_several_items_numbers_from_the_first_name_without_its_extension() {
 /// Search results list several folders: renaming a hit to a name another folder's hit wears is
 /// no clash, inline or in the Rename dialog.
 #[test]
+fn a_row_picked_in_the_rename_preview_stays_picked() {
+    use reprisekit::controls::batchrename::{FIND, PREVIEW, WITH};
+    use reprisekit::controls::form::{Control, Event};
+    let dir = tempfile::tempdir().expect("a temp dir");
+    for name in ["a.txt", "b.txt", "c.txt"] {
+        std::fs::write(dir.path().join(name), "x").expect("write");
+    }
+    let mut ctx = test_ctx();
+    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    ex.run(Command::SelectAll, &mut ctx);
+    ex.run(Command::Rename, &mut ctx);
+    for (id, text) in [(FIND, "a"), (WITH, "/")] {
+        match batch_rename_form(&mut ex)
+            .item_mut(id)
+            .map(|i| &mut i.control)
+        {
+            Some(Control::Edit { edit, .. }) => {
+                *edit = reprisekit::textedit::TextEdit::new(text, false);
+            }
+            _ => unreachable!(),
+        }
+        ex.dialog_outcome(Event::Changed(id), &mut ctx);
+    }
+    let picked = |ex: &mut Explorer| match &batch_rename_form(ex).item(PREVIEW).unwrap().control {
+        Control::ListBox { list, .. } => list.selected,
+        _ => unreachable!(),
+    };
+    assert_eq!(
+        picked(&mut ex),
+        Some(0),
+        "the first name that cannot be used"
+    );
+    batch_rename_form(&mut ex).select_list_row(PREVIEW, 2);
+    ex.dialog_outcome(Event::Changed(PREVIEW), &mut ctx);
+    assert_eq!(picked(&mut ex), Some(2));
+}
+
+#[test]
 fn a_hit_renamed_to_another_folders_hits_name_is_not_refused() {
     let dir = tempfile::tempdir().expect("a temp dir");
     for d in ["a", "b"] {
