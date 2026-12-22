@@ -1061,7 +1061,7 @@ pub fn page_desk(
                 incoming: Box::new(side("1.23 KB")),
             },
             icon: None,
-            many: false,
+            for_all: None,
             keep_both: true,
         };
         let folder = replacebox::Fields {
@@ -1070,16 +1070,16 @@ pub fn page_desk(
             folder: None,
             subject: replacebox::Subject::Folder,
             icon: None,
-            many: true,
+            for_all: Some(false),
             keep_both: true,
         };
         let batch = replacebox::Fields {
-            many: true,
+            for_all: Some(false),
             ..file.clone()
         };
         let restore = replacebox::Fields {
             op: replacebox::Op::Restore,
-            many: false,
+            for_all: None,
             keep_both: false,
             ..folder.clone()
         };

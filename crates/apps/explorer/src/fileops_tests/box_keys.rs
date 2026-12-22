@@ -22,7 +22,7 @@ fn tab(back: bool) -> repriseapp::Event {
     })
 }
 
-fn space() -> repriseapp::Event {
+pub(super) fn space() -> repriseapp::Event {
     let edit = reprisekit::textedit::key_for(keysym::SPACE, false, false, Some(" "));
     repriseapp::Event::Key(repriseapp::KeyInput {
         sym: keysym::SPACE,
@@ -179,17 +179,17 @@ fn the_replace_prompt_keeps_the_focus_and_the_next_clash_opens_on_yes() {
     let mut ctx = test_ctx();
     let (_t, dest, mut ex) = super::replace::paste_onto_taken_names(&mut ctx);
     let yes = focused(&ex);
-    for _ in 0..3 {
+    for _ in 0..2 {
         key(&mut ex, tab(false), &mut ctx);
     }
-    assert_eq!(focused(&ex), Some(replacebox::NO), "Tab three times: Skip");
+    assert_eq!(focused(&ex), Some(replacebox::NO), "Tab twice: Skip");
     key(&mut ex, space(), &mut ctx);
     assert_eq!(
         asked(&ex),
         Some(("Confirm File Replace".to_string(), "b.txt".to_string()))
     );
     assert_eq!(focused(&ex), yes, "the next clash opens on Yes");
-    for _ in 0..3 {
+    for _ in 0..2 {
         key(&mut ex, right(), &mut ctx);
     }
     key(&mut ex, enter(), &mut ctx);

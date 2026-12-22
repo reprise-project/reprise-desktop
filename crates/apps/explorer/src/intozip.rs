@@ -13,7 +13,7 @@ use repriseapp::{Ctx, Reply};
 use reprisefs::archive::{self, Entry, Kind};
 use reprisefs::listing::Item;
 use reprisefs::ops::{DropOp, PutError};
-use reprisefs::replace::{Asker, Clash, Found, Seen};
+use reprisefs::replace::{Asker, Clash, Found, KeepBoth, Seen};
 use reprisefs::zipwrite::{Adding, Made};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -134,7 +134,8 @@ impl Explorer {
                 let pending = PendingPut::into_zip(&paths, &zip, checked.folders, into);
                 ex.ask_replace(
                     crate::fileops::Pending::Put(pending),
-                    Asker::new(checked.clashes),
+                    // A put into a zip replaces whatever it lands on.
+                    Asker::new(checked.clashes).keeping(KeepBoth::Never),
                     ctx,
                 )
             },

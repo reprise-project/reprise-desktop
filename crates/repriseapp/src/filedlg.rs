@@ -2092,7 +2092,7 @@ impl Host {
 
     /// Button `button` pressed on the box, None for Escape or the close box.
     fn answered(&mut self, then: Then, button: Option<usize>) {
-        use reprisefs::replace::Answer;
+        use reprisefs::bincap::Answer;
         match then {
             Then::Nothing => {}
             Then::Delete { paths, erase } => {

@@ -17,7 +17,7 @@ use reprisefs::jobs::{PutEvent, PutItem, PutJob};
 use reprisefs::names;
 use reprisefs::ops::DropOp;
 use reprisefs::props::Editor;
-use reprisefs::replace::{self, Answer, Asker, Clash, Step, Verdict};
+use reprisefs::replace::{self, Answer, Asker, Clash, KeepBoth, Step, Verdict};
 use reprisefs::sendto::{self, SendTo, SendToRow};
 use reprisefs::stillfile;
 use reprisefs::undo::{Hold, Undoable};
@@ -282,13 +282,6 @@ impl PendingRestore {
 impl Pending {
     fn after_close(&self) -> bool {
         matches!(self, Pending::Restore(r) if r.after_close)
-    }
-
-    fn len(&self) -> usize {
-        match self {
-            Pending::Put(p) => p.items.len(),
-            Pending::Restore(r) => r.items.len(),
-        }
     }
 
     /// Item `index` where it is now: a put's source, a restore's entry in the bin.
@@ -1198,7 +1191,6 @@ impl Explorer {
                 clash,
                 inside,
             } => {
-                let many = pending.len() > 1 || inside.is_some();
                 let (item, landing) = (pending.incoming(index), pending.landing(index));
                 let (src, dest) = match &inside {
                     Some(under) => (item.join(under), landing.join(under)),
@@ -1212,7 +1204,6 @@ impl Explorer {
                     pending,
                     asker,
                     name: file_label(&dest),
-                    many,
                     folder,
                 };
                 let read = move || {
@@ -1291,10 +1282,6 @@ impl Explorer {
             None => (replacebox::Subject::Folder, None),
         };
         let folder = IconSlot::chrome(&mut ctx.icons, &["folder"], 32);
-        // A put into a zip replaces whatever it lands on, and a Restore's merge sends what it
-        // replaces to the bin with no numbered name to take.
-        let restoring = matches!(ask.pending, Pending::Restore(_));
-        let keep_both = ask.pending.zip().is_none() && (ask.folder.is_none() || !restoring);
         let op = match ask.pending {
             Pending::Put(_) => replacebox::Op::Put,
             Pending::Restore(_) => replacebox::Op::Restore,
@@ -1305,8 +1292,8 @@ impl Explorer {
             folder: ask.folder,
             subject,
             icon: folder.icon(),
-            many: ask.many,
-            keep_both,
+            for_all: ask.asker.repeats().then_some(false),
+            keep_both: ask.asker.takes_both(),
         };
         self.raise(Dialog::Replace(Box::new(ReplaceAsk {
             fields,
@@ -2356,7 +2343,9 @@ impl Explorer {
                     read,
                     after_close,
                 });
-                ex.ask_replace(pending, Asker::new(clashes), ctx)
+                // A merge sends what it replaces to the bin with no numbered name to take.
+                let asker = Asker::new(clashes).keeping(KeepBoth::Items);
+                ex.ask_replace(pending, asker, ctx)
             },
         )
     }
@@ -3303,7 +3292,6 @@ pub(crate) struct Asking {
     pending: Pending,
     asker: Asker,
     name: String,
-    many: bool,
     folder: Option<String>,
 }
 
