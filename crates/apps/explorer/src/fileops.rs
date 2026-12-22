@@ -300,6 +300,27 @@ impl Pending {
         }
     }
 
+    /// What Cancel at a question of the prompt stops, `inside` a merge or about an item of its own:
+    /// all of it, since nothing is put before the last answer. None for a single item, where Skip
+    /// does the same.
+    fn cancels(&self, inside: bool) -> Option<replacebox::Work> {
+        use replacebox::Work;
+        let (many, work) = match self {
+            Pending::Restore(r) => (r.items.len() > 1, Work::Restore),
+            Pending::Put(p) => {
+                let all = |op| p.items.iter().all(|it| it.op == op);
+                let work = match p.zip.is_some() {
+                    true => Work::Zip,
+                    false if all(DropOp::Copy) => Work::Copy,
+                    false if all(DropOp::Move) => Work::Move,
+                    false => Work::CopyMove,
+                };
+                (p.items.len() > 1, work)
+            }
+        };
+        (many || inside).then_some(work)
+    }
+
     fn zip(&self) -> Option<&crate::intozip::IntoZip> {
         match self {
             Pending::Put(p) => p.zip.as_ref(),
@@ -1286,6 +1307,7 @@ impl Explorer {
             Pending::Put(_) => replacebox::Op::Put,
             Pending::Restore(_) => replacebox::Op::Restore,
         };
+        let cancels = ask.pending.cancels(ask.folder.is_some());
         let fields = replacebox::Fields {
             op,
             name: ask.name,
@@ -1293,6 +1315,7 @@ impl Explorer {
             subject,
             icon: folder.icon(),
             for_all: ask.asker.repeats().then_some(false),
+            cancels,
             keep_both: ask.asker.takes_both(),
         };
         self.raise(Dialog::Replace(Box::new(ReplaceAsk {

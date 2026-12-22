@@ -5,7 +5,9 @@
 //! Skip and Cancel, and Keep both before Skip where the host can put the
 //! item beside the one there ([`Fields::keep_both`]). While more questions
 //! of its kind may follow, a "Do this for all" check box above the buttons
-//! ([`Fields::for_all`]) gives them the answer pressed next.
+//! ([`Fields::for_all`]) gives them the answer pressed next. In a put of
+//! several items a line there says what Cancel leaves undone
+//! ([`Fields::cancels`]).
 //!
 //! The model is [`Fields`]; [`form`] lays it out over [`client`]'s size
 //! as a [`Form`], which draws ([`draw`]), hit-tests (`Form::hit`) and adds
@@ -71,6 +73,17 @@ pub enum Op {
     Restore,
 }
 
+/// What Cancel stops, before any of it is done.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Work {
+    Copy,
+    Move,
+    /// Some items copied and some moved.
+    CopyMove,
+    Zip,
+    Restore,
+}
+
 /// The prompt's model.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Fields {
@@ -87,6 +100,8 @@ pub struct Fields {
     /// The "Do this for all" check box, ticked or not; `None` leaves it out, where no other
     /// question of this kind may follow.
     pub for_all: Option<bool>,
+    /// The put holds more than the item asked about, and Cancel puts none of it: a line says so.
+    pub cancels: Option<Work>,
     /// The host can put the incoming item beside the one there under a numbered name: Keep both
     /// shows.
     pub keep_both: bool,
@@ -214,6 +229,8 @@ fn buttons(f: &Fields) -> Vec<(&'static str, String)> {
 /// A row between the prompt's text and its buttons.
 #[derive(Clone, Debug, PartialEq)]
 enum Foot {
+    /// What Cancel leaves undone.
+    Cancels(Work),
     /// The "Do this for all" check box, ticked or not.
     All(bool),
 }
@@ -230,8 +247,23 @@ struct Plan {
     button_right: i32,
 }
 
+fn cancels_text(work: Work) -> String {
+    let work = match work {
+        Work::Copy => "copy",
+        Work::Move => "move",
+        Work::CopyMove => "copy-move",
+        Work::Zip => "zip",
+        Work::Restore => "restore",
+    };
+    tr!("replacebox-cancels", work = work)
+}
+
 fn foot(f: &Fields) -> Vec<Foot> {
-    f.for_all.map(Foot::All).into_iter().collect()
+    let cancels = f.cancels.map(Foot::Cancels);
+    cancels
+        .into_iter()
+        .chain(f.for_all.map(Foot::All))
+        .collect()
 }
 
 /// The rows of a foot of `n` and the buttons' row, whose buttons sit at `y` without it, and what
@@ -394,6 +426,7 @@ pub fn client(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits) -> (i32, i
     });
     let foot = p.foot.iter().map(|(row, _)| {
         let (x, label) = match row {
+            Foot::Cancels(work) => (TEXT_X, cancels_text(*work)),
             Foot::All(_) => (
                 TEXT_X + CHECK_LABEL_X,
                 crate::text::split_mnemonic(&tr!("replacebox-for-all")).0,
@@ -461,6 +494,13 @@ fn layout(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits, room: (i32, i3
     }
     for (row, y) in &p.foot {
         items.push(match row {
+            Foot::Cancels(work) => Item::label_at(
+                "cancels",
+                TEXT_X,
+                *y,
+                w - TEXT_X - MARGIN,
+                &cancels_text(*work),
+            ),
             Foot::All(ticked) => {
                 Item::check(ALL, TEXT_X, *y, &tr!("replacebox-for-all")).checked(*ticked)
             }
@@ -521,6 +561,7 @@ mod tests {
             },
             icon: Some(Canvas::new(32, 32)),
             for_all: None,
+            cancels: None,
             keep_both: true,
         }
     }
@@ -533,6 +574,7 @@ mod tests {
             subject: Subject::Folder,
             icon: Some(Canvas::new(32, 32)),
             for_all: Some(false),
+            cancels: None,
             keep_both: false,
         }
     }
@@ -785,7 +827,7 @@ mod tests {
 
     /// At text 200 in an 840x420 client, shorter than its own, Confirm File Replace closes the
     /// gap under its first line, keeps its rows in order and its buttons inside the client. In a
-    /// client as big as its own it lays out as [`form`] does. With the check box the rows still fit,
+    /// client as big as its own it lays out as [`form`] does. With the foot's two rows it still fits,
     /// and at 600 px wide the buttons narrow with the left margin kept.
     #[test]
     fn a_file_prompt_fitted_to_a_short_client_keeps_its_buttons_inside() {
@@ -819,11 +861,16 @@ mod tests {
         }
         let batch = Fields {
             for_all: Some(false),
+            cancels: Some(Work::Copy),
             ..file()
         };
         let wide = fitted(&batch, &text, px, u, (840, 420));
         let at = |id: &str| u.rect(wide.item(id).expect("the item exists").rect);
-        for (above, below) in [("incoming_modified", ALL), (ALL, YES)] {
+        for (above, below) in [
+            ("incoming_modified", "cancels"),
+            ("cancels", ALL),
+            (ALL, YES),
+        ] {
             assert!(at(above).bottom() <= at(below).y, "{above} over {below}");
         }
         assert!(at(YES).bottom() <= 420, "Yes ends at {}", at(YES).bottom());
@@ -850,6 +897,49 @@ mod tests {
         );
     }
 
+    /// The line about Cancel sits above the check box and names the work; without either the
+    /// buttons keep their place.
+    #[test]
+    fn the_prompt_says_what_cancel_leaves_undone() {
+        let (text, px) = rend();
+        let of = |cancels, for_all| {
+            let fields = Fields {
+                cancels,
+                for_all,
+                ..file()
+            };
+            let size = client(&fields, &text, px, TextUnits::ONE);
+            (form(&fields, &text, px, TextUnits::ONE), size)
+        };
+        let (f, size) = of(Some(Work::Copy), Some(false));
+        assert_eq!(size, (420, 269));
+        let y = |id: &str| f.item(id).expect("the item exists").rect.y;
+        assert_eq!((y("cancels"), y(ALL), y(YES)), (191, 210, 235));
+        assert!(of(None, None).0.item("cancels").is_none());
+        for (work, says) in [
+            (Work::Copy, "If you cancel, none of the items is copied."),
+            (Work::Move, "If you cancel, none of the items is moved."),
+            (
+                Work::CopyMove,
+                "If you cancel, none of the items is copied or moved.",
+            ),
+            (
+                Work::Zip,
+                "If you cancel, nothing is added to the compressed folder.",
+            ),
+            (
+                Work::Restore,
+                "If you cancel, none of the items is restored.",
+            ),
+        ] {
+            let (f, _) = of(Some(work), None);
+            match &f.item("cancels").expect("the line").control {
+                form::Control::Label { text, .. } => assert_eq!(text, says),
+                other => panic!("a label, not {other:?}"),
+            }
+        }
+    }
+
     /// The check box above the buttons, unticked and ticked, at scale 1 and 2.
     #[test]
     fn the_file_prompt_draws_its_check_box() {
@@ -857,9 +947,14 @@ mod tests {
         let (text, px) = rend();
         let theme = Theme::default();
         let mut got = Vec::new();
-        for (what, ticked) in [("unticked", false), ("ticked", true)] {
+        for (what, ticked, cancels) in [
+            ("unticked", false, None),
+            ("ticked", true, None),
+            ("cancels", false, Some(Work::Copy)),
+        ] {
             let fields = Fields {
                 for_all: Some(ticked),
+                cancels,
                 ..file()
             };
             let (w, h) = client(&fields, &text, px, TextUnits::ONE);
