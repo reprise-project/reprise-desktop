@@ -375,7 +375,7 @@ fn parse_deb(out: &str) -> Facts {
     f
 }
 
-fn output(program: &str, args: &[&OsStr]) -> Result<String, String> {
+pub(crate) fn output(program: &str, args: &[&OsStr]) -> Result<String, String> {
     let out = Command::new(program)
         .args(args)
         .env("LC_ALL", "C")

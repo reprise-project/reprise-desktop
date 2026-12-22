@@ -393,9 +393,7 @@ impl Places {
             cache: reprisexdg::cache_home(),
             bins: Bins::system(),
             flatpak: program("flatpak"),
-            flatpak_user: std::env::var_os("FLATPAK_USER_DIR")
-                .map(PathBuf::from)
-                .or_else(|| reprisexdg::data_home().map(|d| d.join("flatpak"))),
+            flatpak_user: flatpak_user(),
             coredumpctl: program("coredumpctl"),
             pkexec: installed(PKEXEC),
             packages: Packages::system(),
@@ -422,14 +420,6 @@ impl Places {
         Part::ALL.into_iter().filter(|p| has(*p)).collect()
     }
 
-    /// The installations to list, by the option that picks each: the user's only while it exists.
-    fn installations(&self) -> impl Iterator<Item = (&'static str, bool)> {
-        let user = self.flatpak_user.as_deref().is_some_and(Path::exists);
-        INSTALLATIONS
-            .into_iter()
-            .filter(move |&(_, system)| system || user)
-    }
-
     /// What `part` holds; a part this system lacks holds nothing. A long count gives up, with
     /// what it has, once `stop` is set.
     pub fn measure(&self, part: Part, stop: &AtomicBool) -> Found {
@@ -448,7 +438,7 @@ impl Places {
                 ..Found::nothing(false)
             },
             Part::Flatpak => match &self.flatpak {
-                Some(p) => unused_runtimes(p, self.installations(), stop),
+                Some(p) => unused_runtimes(p, installations(self.flatpak_user.as_deref()), stop),
                 None => Found::nothing(false),
             },
             Part::Packages => {
@@ -846,6 +836,29 @@ fn unused_in(flatpak: &Path, option: &str, system: bool) -> io::Result<Vec<Runti
     let args = ["uninstall", "--unused", option];
     let table = run(flatpak, &args, LIST_DEADLINE, true)?.stdout;
     Ok(unused_rows(&table, arch, system))
+}
+
+/// The user's Flatpak installation, there or not.
+fn flatpak_user() -> Option<PathBuf> {
+    (std::env::var_os("FLATPAK_USER_DIR").map(PathBuf::from))
+        .or_else(|| reprisexdg::data_home().map(|d| d.join("flatpak")))
+}
+
+/// The installations to list, by the option that picks each: the `user`'s only while it exists.
+fn installations(user: Option<&Path>) -> impl Iterator<Item = (&'static str, bool)> + use<> {
+    let user = user.is_some_and(Path::exists);
+    INSTALLATIONS
+        .into_iter()
+        .filter(move |&(_, system)| system || user)
+}
+
+/// What [`Part::Flatpak`] holds, without looking at the drives [`Places::system`] does.
+pub fn unused_runtimes_now() -> Found {
+    let Some(flatpak) = crate::autostart::find_program("flatpak") else {
+        return Found::nothing(false);
+    };
+    let installations = installations(flatpak_user().as_deref());
+    unused_runtimes(&flatpak, installations, &AtomicBool::new(false))
 }
 
 /// Each installation's unused runtimes, with the sizes `flatpak info` gives.

@@ -14,6 +14,7 @@ mod flatpakrun;
 mod fwupd;
 mod guard;
 mod installer;
+mod leftover;
 mod model;
 mod packagekit;
 mod pkgfile;
