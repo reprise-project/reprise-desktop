@@ -12,6 +12,8 @@ use crate::theme::TextUnits;
 pub const ACT: &str = "act";
 pub const CANCEL: &str = "cancel";
 pub const CLOSE: &str = "close";
+/// The button of [`Sheet::run`].
+pub const RUN: &str = "run";
 /// The check box of [`Sheet::only_me`].
 pub const ONLY_ME: &str = "only_me";
 const HEAD: &str = "head";
@@ -77,6 +79,8 @@ pub enum Choice {
     Cancel,
     /// Close, Enter or Escape once it ended.
     Close,
+    /// Start the program that was installed.
+    Run,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -97,6 +101,8 @@ pub struct Sheet {
     pub shield: bool,
     /// "Only for me" while asking, and whether it is checked; None where it can't be picked.
     pub only_me: Option<bool>,
+    /// Run beside Close once it is installed, for a package that brought one program.
+    pub run: bool,
 }
 
 impl Sheet {
@@ -169,6 +175,7 @@ impl Sheet {
         match ev {
             Event::Pressed(ACT) => Some(Choice::Go),
             Event::Pressed(CLOSE) => Some(Choice::Close),
+            Event::Pressed(RUN) => Some(Choice::Run),
             Event::Pressed(CANCEL) | Event::Default | Event::Cancel if self.ended() => {
                 Some(Choice::Close)
             }
@@ -290,7 +297,12 @@ pub fn form(s: &Sheet, text: &TextRenderer, px: u32, u: TextUnits) -> Form {
     }
     let by = button_y(s);
     let right = Rect::new(W - MARGIN - BUTTON_W, by, BUTTON_W, BUTTON_H);
+    let left = |w: i32| Rect::new(right.x - BUTTON_GAP - w, by, w, BUTTON_H);
     let focus = if s.ended() {
+        if s.run && s.stage == Stage::Done {
+            let run = tr!("installsheet-run");
+            items.push(Item::button(RUN, left(BUTTON_W), &run, true, false));
+        }
         items.push(Item::button(CLOSE, right, &tr!("close"), true, true));
         CLOSE
     } else {
@@ -306,13 +318,12 @@ pub fn form(s: &Sheet, text: &TextRenderer, px: u32, u: TextUnits) -> Form {
             }
             false => BUTTON_W,
         };
-        let left = Rect::new(right.x - BUTTON_GAP - act_w, by, act_w, BUTTON_H);
         let ready = s.stage == Stage::Asking { ready: true };
         let cancellable = match &s.stage {
             Stage::Running { cancellable, .. } => *cancellable,
             _ => true,
         };
-        let button = Item::button(ACT, left, &act, ready, false);
+        let button = Item::button(ACT, left(act_w), &act, ready, false);
         items.push(match s.shield {
             true => button.shielded(),
             false => button,

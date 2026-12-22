@@ -30,6 +30,7 @@ fn sheet(stage: Stage) -> Sheet {
         installed: Installed::No,
         shield: false,
         only_me: None,
+        run: false,
     }
 }
 
@@ -262,6 +263,18 @@ fn a_running_sheet_reads_its_progress_out() {
 
 use crate::pins::fnv;
 
+/// `s` in `look` at `scale`.
+fn drawn(s: &Sheet, look: &Theme, scale: i32) -> Canvas {
+    let theme = look.scaled(scale);
+    let text = TextRenderer::load(&theme.fonts);
+    let px = theme.fonts.size_px;
+    let f = form(s, &text, px, TextUnits::ONE);
+    let (w, h) = client(s);
+    let mut c = Canvas::new((w * scale) as u32, (h * scale) as u32);
+    draw(&mut c, &text, &theme.paint(), &f, px);
+    c
+}
+
 fn looks() -> Vec<(String, Theme)> {
     let mut out = vec![
         ("Classic".to_string(), Theme::default()),
@@ -311,25 +324,12 @@ fn the_sheet_pins_its_pixels_in_every_stage_and_look() {
                 _ => {}
             }
             for scale in [1, 2] {
-                let theme = base.scaled(scale);
-                let text = TextRenderer::load(&theme.fonts);
-                let px = theme.fonts.size_px;
-                let f = form(&s, &text, px, TextUnits::ONE);
-                let (w, h) = client(&s);
-                let mut c = Canvas::new((w * scale) as u32, (h * scale) as u32);
-                draw(&mut c, &text, &theme.paint(), &f, px);
+                let c = drawn(&s, &base, scale);
                 got.push((format!("{look} {name} {scale}"), fnv(&c)));
             }
         }
-        let s = reinstalling();
         for scale in [1, 2] {
-            let theme = base.scaled(scale);
-            let text = TextRenderer::load(&theme.fonts);
-            let px = theme.fonts.size_px;
-            let f = form(&s, &text, px, TextUnits::ONE);
-            let (w, h) = client(&s);
-            let mut c = Canvas::new((w * scale) as u32, (h * scale) as u32);
-            draw(&mut c, &text, &theme.paint(), &f, px);
+            let c = drawn(&reinstalling(), &base, scale);
             got.push((format!("{look} reinstall {scale}"), fnv(&c)));
         }
     }
@@ -395,6 +395,45 @@ fn only_for_me_shows_left_of_the_buttons_while_the_sheet_waits_for_the_answer() 
         let f = form(&s(stage.clone()), &text, px, TextUnits::ONE);
         assert!(f.item(ONLY_ME).is_none(), "{stage:?}");
     }
+}
+
+#[test]
+fn run_stands_beside_close_once_a_program_is_installed_and_is_never_the_default() {
+    let (text, px) = rend();
+    let s = |stage| Sheet {
+        run: true,
+        ..sheet(stage)
+    };
+    let done = s(Stage::Done);
+    let f = form(&done, &text, px, TextUnits::ONE);
+    assert_eq!(buttons(&f), [(RUN, true), (CLOSE, true)]);
+    let rect = |id: &str| f.item(id).unwrap().rect;
+    assert_eq!(rect(RUN).right() + BUTTON_GAP, rect(CLOSE).x);
+    assert_eq!(f.focus().map(|i| f.items[i].id), Some(CLOSE));
+    assert_eq!(done.choice(&Event::Pressed(RUN)), Some(Choice::Run));
+    assert_eq!(done.choice(&Event::Default), Some(Choice::Close));
+    for stage in [Stage::Reading, running(true), Stage::Failed("x".into())] {
+        let f = form(&s(stage.clone()), &text, px, TextUnits::ONE);
+        assert!(f.item(RUN).is_none(), "{stage:?}");
+    }
+}
+
+#[test]
+fn the_page_with_run_pins_its_pixels_in_every_look() {
+    crate::pins::fonts();
+    let s = Sheet {
+        verb: Verb::Install,
+        note: "It is in Start under Accessories.".into(),
+        run: true,
+        ..sheet(Stage::Done)
+    };
+    let mut got = Vec::new();
+    for (look, base) in interfaces::every_look() {
+        for scale in [1, 2] {
+            got.push((format!("{look} {scale}"), fnv(&drawn(&s, &base, scale))));
+        }
+    }
+    crate::pins::check("installsheet_run", &got);
 }
 
 #[test]

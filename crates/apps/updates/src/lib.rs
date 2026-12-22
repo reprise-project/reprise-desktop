@@ -20,6 +20,7 @@ mod packagekit;
 mod pkgfile;
 mod restart;
 mod snap;
+mod startplace;
 mod tray;
 mod window;
 mod worker;

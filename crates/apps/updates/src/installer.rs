@@ -2,14 +2,14 @@
 //! install sheet asks first, then PackageKit, Flatpak or snapd does the work under polkit. A launcher an
 //! app installed is deleted here.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 use std::sync::{Arc, Mutex};
 
 use repriseapp::keys::form_input;
 use repriseapp::{App, Caption, Ctx, Event, Reply, WinId};
-use reprisefs::apps::{AppId, DesktopId};
+use reprisefs::apps::{AppEntry, AppId, DesktopId};
 use reprisefs::software::{BadRef, Installation, Remover};
 use reprisekit::access::Tree;
 use reprisekit::controls::form::{Event as FormEvent, Form};
@@ -23,6 +23,7 @@ use zbus::Connection;
 use crate::flatpakrun::{self, RefInstall, Unready};
 use crate::leftover::Unneeded;
 use crate::model::{Install, split_package_id};
+use crate::startplace::{self, InStart};
 use crate::{flatpak, guard, packagekit, pkgfile, snap};
 
 /// The desktop entry that opens package files, whose task button shows the progress.
@@ -104,8 +105,8 @@ enum Plan {
         name: String,
         replace: bool,
     },
-    /// Install this Arch package with `pkexec pacman -U`.
-    Pacman(PathBuf),
+    /// Install the Arch package in `file`, named `name`, with `pkexec pacman -U`.
+    Pacman { file: PathBuf, name: String },
     /// Delete the portal-installed launcher with this desktop file.
     Launcher(PathBuf),
 }
@@ -115,7 +116,9 @@ impl Plan {
     /// system's packages or its Flatpak installation, not the user's own files.
     fn system(&self) -> bool {
         match self {
-            Plan::Pacman(_) | Plan::Snap(_) | Plan::Remove(_) | Plan::InstallFile { .. } => true,
+            Plan::Pacman { .. } | Plan::Snap(_) | Plan::Remove(_) | Plan::InstallFile { .. } => {
+                true
+            }
             Plan::Flatpak { at, .. } | Plan::FlatpakRef { at, .. } => *at == Installation::System,
             Plan::Nothing | Plan::Launcher(_) => false,
         }
@@ -137,6 +140,29 @@ impl Plan {
             Plan::Flatpak { .. } => Some(Unneeded::runtimes()),
             Plan::Remove(_) => Some(Unneeded::packages()),
             _ => None,
+        }
+    }
+
+    /// The desktop entries the installation of a Flatpak bundle, which names no app, exports.
+    fn exported(&self) -> HashSet<DesktopId> {
+        match self {
+            Plan::Flatpak { at, .. } => startplace::exported(*at),
+            _ => HashSet::new(),
+        }
+    }
+
+    /// The desktop entries this install, which went through, brought; `had` is what
+    /// [`Plan::exported`] gave before it.
+    fn brought(&self, had: &HashSet<DesktopId>) -> HashSet<DesktopId> {
+        use reprisefs::sysinfo::Family;
+        match self {
+            Plan::InstallFile { name, .. } => startplace::of_package(name, Family::Debian),
+            Plan::Pacman { name, .. } => startplace::of_package(name, Family::Arch),
+            Plan::FlatpakRef { at, job } => (startplace::exported(*at).into_iter())
+                .filter(|id| startplace::is_of_app(id, job.app_id()))
+                .collect(),
+            Plan::Flatpak { .. } => self.exported().difference(had).cloned().collect(),
+            _ => HashSet::new(),
         }
     }
 
@@ -173,6 +199,8 @@ pub enum Msg {
     Added(Vec<String>),
     /// The note of the page that says it went through, in place of the one it asked with.
     DoneNote(String),
+    /// The one program the install put in Start, which the last page offers to run.
+    Runs(Box<AppEntry>),
     Ended(Result<(), Failure>),
 }
 
@@ -700,7 +728,10 @@ fn pacman_plan(path: &Path, name: &str, conflicts: &[String], found: &mut Found)
             let others: Vec<String> = targets.into_iter().filter(|t| t != name).collect();
             found.note = also(&others, Verb::Install);
             found.ready = true;
-            Plan::Pacman(path.into())
+            Plan::Pacman {
+                file: path.into(),
+                name: name.into(),
+            }
         }
         Err(e) => {
             found.note = e;
@@ -814,11 +845,12 @@ fn run(
     };
     let done = match (plan, conn) {
         (Plan::Nothing, _) => Err(Failure::Text(tr!("installer-nothing-to-do"))),
-        (Plan::Pacman(path), _) => pkgfile::pacman_install(path, &mut |f, s| report(Some(f), s))
-            .map_err(|e| match e {
+        (Plan::Pacman { file, .. }, _) => {
+            pkgfile::pacman_install(file, &mut |f, s| report(Some(f), s)).map_err(|e| match e {
                 pkgfile::PacmanError::Dismissed => Failure::Dismissed,
                 pkgfile::PacmanError::Failed(t) => Failure::Text(t),
-            }),
+            })
+        }
         (Plan::Launcher(file), _) => reprisefs::software::remove_launcher(file)
             .map_err(|e| Failure::Text(tr!("installer-launcher-failed", why = e.to_string()))),
         (Plan::Snap(name), _) => snap::remove(name, &mut report).map_err(|e| match e {
@@ -1043,6 +1075,10 @@ fn work(target: Target, go: Receiver<bool>, poster: Poster, stop: Arc<Mutex<Stop
             before.push((at, had));
         }
         let copies = removes.as_deref().and_then(reprisefs::apps::Copies::of);
+        let had = match verb {
+            Verb::Install => plan.exported(),
+            Verb::Uninstall => HashSet::new(),
+        };
         let ended = run(&plan, verb, conn.as_ref(), &poster, &stop);
         if let (Ok(_), Some(copies)) = (&ended, copies) {
             copies.remove();
@@ -1057,10 +1093,11 @@ fn work(target: Target, go: Receiver<bool>, poster: Poster, stop: Arc<Mutex<Stop
         // The note it asked with tells of the sources in the installation it went into.
         let into = plan.adds_sources(verb);
         let mut elsewhere = before.iter().filter(|(at, _)| Some(*at) != into);
-        if ended.is_ok()
-            && let Some(note) = elsewhere.find_map(|b| left_note(b.0, &added(b)))
-        {
-            poster.post(Msg::DoneNote(note));
+        let left = (ended.is_ok())
+            .then(|| elsewhere.find_map(|b| left_note(b.0, &added(b))))
+            .flatten();
+        if let Some(left) = &left {
+            poster.post(Msg::DoneNote(left.clone()));
         }
         if let (Err(Failure::Source(host)), Plan::FlatpakRef { job, .. }) = (&ended, &mut plan) {
             job.tell(host);
@@ -1068,15 +1105,44 @@ fn work(target: Target, go: Receiver<bool>, poster: Poster, stop: Arc<Mutex<Stop
         let again = matches!(ended, Err(Failure::Dismissed | Failure::Source(_)));
         let done = ended.is_ok();
         poster.post(Msg::Ended(ended));
-        if let (true, Some(old)) = (done, &unneeded)
-            && let Some(left) = old.note(&old.again(), reprisefs::sysinfo::family())
-        {
-            let kept = tr!("installer-note-kept-files");
-            poster.post(Msg::DoneNote(format!("{kept} {left}")));
+        if done {
+            // On a thread nothing joins: Close waits for no look at a mount that hangs.
+            std::thread::spawn(move || match verb {
+                Verb::Install => tell_start(&plan.brought(&had), left, &poster),
+                Verb::Uninstall => tell_unneeded(unneeded, &poster),
+            });
+            break;
         }
         if !again {
             break;
         }
+    }
+}
+
+/// Has the last page of an install say where in Start its entries `ids` are, after `left`
+/// ([`left_note`]), and offer to run a lone one.
+fn tell_start(ids: &HashSet<DesktopId>, left: Option<String>, poster: &Poster) {
+    let listed = reprisefs::apps::scan(&reprisefs::apps::default_dirs());
+    let found = InStart::of(ids, &listed);
+    let Some(place) = found.note() else {
+        return;
+    };
+    poster.post(Msg::DoneNote(match left {
+        Some(left) => format!("{left} {place}"),
+        None => place,
+    }));
+    if let Some(app) = found.only() {
+        poster.post(Msg::Runs(Box::new(app.clone())));
+    }
+}
+
+/// Has the last page of an uninstall say what it left that nothing needs, past what nothing needed
+/// before it (`old`).
+fn tell_unneeded(old: Option<Unneeded>, poster: &Poster) {
+    let left = old.and_then(|old| old.note(&old.again(), reprisefs::sysinfo::family()));
+    if let Some(left) = left {
+        let kept = tr!("installer-note-kept-files");
+        poster.post(Msg::DoneNote(format!("{kept} {left}")));
     }
 }
 
@@ -1147,6 +1213,8 @@ struct Installer {
     hosts: Vec<String>,
     /// The hosts of the sources its runs added.
     added: Vec<String>,
+    /// What Run starts.
+    runs: Option<Box<AppEntry>>,
     icon: Option<String>,
     icon_loaded: bool,
     units: TextUnits,
@@ -1179,6 +1247,7 @@ impl Installer {
             installed: Installed::No,
             shield: false,
             only_me: None,
+            run: false,
         };
         let asked = installsheet::client(&sheet);
         Installer {
@@ -1194,6 +1263,7 @@ impl Installer {
             stop: Arc::default(),
             hosts: Vec::new(),
             added: Vec::new(),
+            runs: None,
             icon: None,
             icon_loaded: false,
             units: TextUnits::ONE,
@@ -1316,6 +1386,11 @@ impl Installer {
                 self.sheet.note = note;
                 self.stale = true;
             }
+            Msg::Runs(app) => {
+                self.runs = Some(app);
+                self.sheet.run = true;
+                self.stale = true;
+            }
             Msg::Ended(ended) => {
                 reprisebus::launcher::update(DESKTOP_ID, None);
                 if let Err(Failure::Source(host)) = &ended {
@@ -1400,7 +1475,32 @@ impl Installer {
                 _ => quit(),
             },
             Choice::Close => quit(),
+            Choice::Run => self.run_installed(),
         }
+    }
+
+    /// Starts the installed program with the command line, app scope and folder Start gives it.
+    fn run_installed(&mut self) -> Reply {
+        let Some(app) = &self.runs else {
+            return Reply::none();
+        };
+        match reprisefs::apps::program_argv(app, &repriseconf::current().terminal) {
+            Ok(argv) => Reply {
+                spawn: vec![argv],
+                spawn_app: Some(app.id.app_id()),
+                spawn_dir: app.path.clone(),
+                ..Reply::redraw()
+            },
+            Err(refused) => self.not_run(refused.to_string()),
+        }
+    }
+
+    /// The note says `why` the program did not start.
+    fn not_run(&mut self, why: String) -> Reply {
+        log::warn!("run: {why}");
+        self.sheet.note = why;
+        self.stale = true;
+        Reply::redraw()
     }
 
     fn dispatch(&mut self, ev: Event, ctx: &mut Ctx) -> Reply {
@@ -1413,6 +1513,9 @@ impl Installer {
         if matches!(ev, Event::CloseRequest) {
             let choice = self.sheet.choice(&FormEvent::Cancel);
             return choice.map_or_else(Reply::none, |c| self.choose(c));
+        }
+        if let Event::StartFailed { text, .. } = ev {
+            return self.not_run(text);
         }
         let Some(fev) = form_input(self.form(ctx), &ev, ctx) else {
             return Reply::none();
@@ -1648,7 +1751,10 @@ mod tests {
             replace: false,
         };
         let system = [
-            Plan::Pacman("/d/foot.pkg.tar.zst".into()),
+            Plan::Pacman {
+                file: "/d/foot.pkg.tar.zst".into(),
+                name: "foot".into(),
+            },
             Plan::Remove("foot;1;x86_64;arch".into()),
             file,
             flatpak(Installation::System),
@@ -2042,6 +2148,38 @@ mod tests {
         app.worker_msg(Msg::DoneNote(left.clone()));
         app.worker_msg(Msg::Ended(Ok(())));
         assert_eq!((&app.sheet.stage, &app.sheet.note), (&Stage::Done, &left));
+    }
+
+    #[test]
+    fn run_starts_the_installed_program_in_its_scope_and_folder_and_a_refused_one_says_why() {
+        let mut app = Installer::new(Target::Install("/d/x.deb".into()));
+        app.worker_msg(Msg::Ended(Ok(())));
+        let run = |app: &mut Installer, exec: &str| {
+            let text =
+                format!("[Desktop Entry]\nType=Application\nName=T\nPath=/opt\nExec={exec}\n");
+            let id = "org.example.Tool.desktop".parse().unwrap();
+            let entry = reprisefs::apps::parse_desktop_any(&text, &id).unwrap();
+            app.worker_msg(Msg::Runs(Box::new(entry)));
+            assert!(app.sheet.run);
+            app.choose(Choice::Run)
+        };
+        let started = run(&mut app, "tool --new %U");
+        assert_eq!(started.spawn, [["tool", "--new"]]);
+        let scope = started.spawn_app.as_ref().map(AppId::as_str);
+        assert_eq!(scope, Some("org.example.Tool"));
+        assert_eq!(started.spawn_dir, Some("/opt".into()));
+        assert!(!started.quit, "a start that fails says so on the page");
+        assert!(app.sheet.note.is_empty());
+
+        assert!(run(&mut app, "xdg-open /home/u/a.exe").spawn.is_empty());
+        assert!(!app.sheet.note.is_empty());
+        let mut ctx = test_ctx(100);
+        let failed = Event::StartFailed {
+            title: "T".into(),
+            text: "It did not start.".into(),
+        };
+        app.event(repriseapp::MAIN, failed, &mut ctx);
+        assert_eq!(app.sheet.note, "It did not start.");
     }
 
     #[test]
