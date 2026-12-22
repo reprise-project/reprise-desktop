@@ -1012,7 +1012,11 @@ fn watching_apps_scanned(
     for it in &mut ex.items {
         it.mime = Some("text/plain".into());
     }
-    let watch = crate::AppsWatch::new(apps_dirs, scan).expect("inotify");
+    let wine = crate::WineLookup {
+        folders: Box::new(Vec::new),
+        entry: Box::new(|| None),
+    };
+    let watch = crate::AppsWatch::new(apps_dirs, scan, wine).expect("inotify");
     ex.app_index = crate::AppIndex::watching(&ctx.wake, watch);
     (dir, ex)
 }
@@ -1079,6 +1083,56 @@ fn scan_holding(dir: &Path) -> reprisefs::apps::DirApps {
         drop(HELD_SCAN.lock());
     }
     reprisefs::apps::scan_dir(dir)
+}
+
+#[test]
+fn a_wine_installed_while_the_window_is_open_is_offered_and_goes_once_removed() {
+    let (apps, bin) = (
+        tempfile::tempdir().expect("a temp dir"),
+        tempfile::tempdir().expect("a temp dir"),
+    );
+    let exe = bin.path().join("wine");
+    let (folder, installed) = (bin.path().to_path_buf(), exe.clone());
+    let wine = crate::WineLookup {
+        folders: Box::new(move || vec![folder.clone()]),
+        entry: Box::new(move || {
+            let text = "[Desktop Entry]\nType=Application\nName=Wine\nExec=/bin/sh %f\n\
+                        MimeType=text/plain;\n";
+            let id = "reprise-wine.desktop".parse().ok()?;
+            let entry = || reprisefs::apps::parse_desktop(text, &id);
+            installed.exists().then(entry).flatten()
+        }),
+    };
+    let mut ctx = test_ctx();
+    let (_dir, mut ex) = watching_apps(Vec::new(), &mut ctx);
+    let dirs = vec![apps.path().to_path_buf()];
+    let watch = crate::AppsWatch::new(dirs, reprisefs::apps::scan_dir, wine).expect("inotify");
+    ex.app_index = crate::AppIndex::watching(&ctx.wake, watch);
+    offers(&mut ex, &mut ctx, 0);
+    std::fs::write(&exe, "").expect("write");
+    offers(&mut ex, &mut ctx, 1);
+    std::fs::remove_file(&exe).expect("remove");
+    offers(&mut ex, &mut ctx, 0);
+}
+
+/// Other programs a later scan lacks stay until the window closes, as its open menus index them.
+#[test]
+fn a_wine_without_an_entry_goes_from_an_open_window_once_removed() {
+    let app = |id: &str| {
+        let text = "[Desktop Entry]\nType=Application\nName=A\nExec=a %f\n\
+                    MimeType=application/x-msdownload;\n";
+        reprisefs::apps::parse_desktop(text, &id.parse().unwrap()).expect("an entry")
+    };
+    let mut index: crate::AppIndex = Vec::new().into();
+    index.merge(vec![app("a.desktop"), app("reprise-wine.desktop")], true);
+    let opens = |index: &crate::AppIndex| -> Vec<bool> {
+        index.iter().map(|a| !a.mime_types.is_empty()).collect()
+    };
+    assert_eq!(opens(&index), [true, true]);
+    index.merge(Vec::new(), true);
+    assert_eq!(opens(&index), [true, false]);
+    index.merge(vec![app("reprise-wine.desktop")], true);
+    assert_eq!(opens(&index), [true, false, true], "installed again");
 }
 
 #[test]
