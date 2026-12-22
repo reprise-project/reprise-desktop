@@ -124,7 +124,14 @@ impl Notices {
         let replaces = (self.0.lock().unwrap().shown.iter())
             .find(|(_, (app, _))| *app == app_id)
             .map_or(0, |(id, _)| *id);
-        let (note, forget) = (tr!("remote-notice-body"), tr!("remote-notice-forget"));
+        let answers = (sessions.lock().unwrap().values_mut())
+            .filter_map(SessionData::remote_mut)
+            .any(|s| s.app_id == app_id && s.prompts);
+        let note = match answers {
+            true => tr!("remote-notice-body-prompts"),
+            false => tr!("remote-notice-body"),
+        };
+        let forget = tr!("remote-notice-forget");
         let body = (
             SENDER,
             replaces,
@@ -238,6 +245,60 @@ async fn forget_grants(conn: &zbus::Connection, app_id: &str) -> zbus::Result<us
         }
     }
     Ok(gone)
+}
+
+/// What the permission store says in its `Changed`: the table, the entry's id, whether it went, its
+/// data and the apps it still allows.
+type Changed = (
+    String,
+    String,
+    bool,
+    OwnedVariant,
+    HashMap<String, Vec<String>>,
+);
+
+/// A grant that left the store, as Settings' Forget has it, takes the leave to answer permission
+/// prompts from its app's running sessions. The frontend also takes one out as a start uses it:
+/// that session holds no leave yet, and one still running from before loses its own.
+fn grant_changed(sessions: &Sessions, (table, _, deleted, data, apps): &Changed) {
+    if table != TABLE {
+        return;
+    }
+    let mut sessions = sessions.lock().unwrap();
+    for s in sessions.values_mut().filter_map(SessionData::remote_mut) {
+        let kept = !deleted && apps.contains_key(&s.app_id);
+        if s.prompts && !kept && remote_grant_for(data, &s.app_id) {
+            log::info!("RemoteDesktop: {:?} may answer prompts no more", s.app_id);
+            s.forbid_prompts();
+        }
+    }
+}
+
+/// Follow the permission store for [`grant_changed`]. Runs for as long as the connection does.
+pub(crate) async fn watch_grants(conn: zbus::Connection, sessions: Sessions) {
+    use futures_lite::StreamExt;
+    let rule = zbus::MatchRule::builder()
+        .msg_type(zbus::message::Type::Signal)
+        .interface(STORE)
+        .path(STORE_PATH)
+        .member("Changed")
+        .build()
+        .map(Into::into);
+    let rules = match rule {
+        Ok(r) => vec![r],
+        Err(e) => {
+            log::warn!("RemoteDesktop grants: {e}");
+            return;
+        }
+    };
+    let mut signals = reprisebus::signals(&conn, STORE, rules).await;
+    while let Some(sig) = signals.next().await {
+        if let reprisebus::Signal::Message(m) = sig
+            && let Ok(changed) = m.body().deserialize::<Changed>()
+        {
+            grant_changed(&sessions, &changed);
+        }
+    }
 }
 
 /// Whether a store entry's data is one of our RemoteDesktop tokens issued to `app_id`.

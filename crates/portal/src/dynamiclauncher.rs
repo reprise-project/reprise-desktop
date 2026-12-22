@@ -44,7 +44,7 @@ impl DynamicLauncher {
             owner,
             move |parent, cancel| {
                 let who = crate::permit::who(&crate::remotedesktop::display_name(&id));
-                access::ask(&input(&who, parent, &shown), cancel)
+                access::ask(&input(&who, parent, &shown), Some(&id), cancel)
             },
         )
         .await?;

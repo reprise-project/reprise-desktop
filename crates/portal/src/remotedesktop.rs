@@ -8,6 +8,7 @@ use crate::wayland::Target;
 use crate::{
     CastState, RESPONSE_CANCELLED, RESPONSE_OK, RESPONSE_OTHER, SessionData, SessionKind, Sessions,
 };
+use reprisebus::permissions::GRANT_PROMPTS;
 use std::collections::HashMap;
 use std::os::fd::OwnedFd;
 use std::sync::Arc;
@@ -27,6 +28,11 @@ pub(crate) struct RemoteSession {
     restored: bool,
     /// The remembered grant restored shares the clipboard.
     restored_clipboard: bool,
+    /// The remembered grant restored lets the session answer permission prompts.
+    restored_prompts: bool,
+    /// The session may answer permission prompts: the person ticked it, now or as they remembered
+    /// the grant, and took it back by no Forget since.
+    pub(crate) prompts: bool,
     granted: bool,
     /// Started for the remote desktop server without a dialog (`crate::trusted`).
     trusted: bool,
@@ -168,6 +174,7 @@ impl RemoteDesktop {
         // The frontend passes a token only here, so the picture it remembers is restored here too.
         if let Some((granted, target)) = restored {
             s.restored_clipboard = granted & GRANT_CLIPBOARD != 0;
+            s.restored_prompts = granted & GRANT_PROMPTS != 0;
             s.devices &= granted;
             s.screencast.restore = target.map(crate::Restore::Remembered);
         }
@@ -384,7 +391,15 @@ impl RemoteDesktop {
             None => None,
         };
         let trusted = trust.is_some();
-        let (devices, restored, mut requested, asks_clipboard, restored_clipboard, target) = {
+        let (
+            devices,
+            restored,
+            mut requested,
+            asks_clipboard,
+            restored_clipboard,
+            restored_prompts,
+            target,
+        ) = {
             let mut sessions = self.sessions.lock().unwrap();
             let Some(s) = sessions.get_mut(&key).and_then(SessionData::remote_mut) else {
                 return (RESPONSE_OTHER, empty());
@@ -404,12 +419,16 @@ impl RemoteDesktop {
                 s.persist,
                 asks,
                 s.restored_clipboard,
+                s.restored_prompts,
                 target,
             )
         };
         // The server's own session syncs the clipboard itself.
         let offer_clipboard =
             asks_clipboard && !trusted && live(&self.link).is_some_and(Link::has_clipboard);
+        // An app without an id can't be told from the one a prompt asks for.
+        let offer_prompts =
+            !app_id.is_empty() && !trusted && live(&self.link).is_some_and(Link::has_prompts);
         if let Some(p) = options
             .get("persist_mode")
             .and_then(|v| u32::try_from(v).ok())
@@ -446,7 +465,7 @@ impl RemoteDesktop {
         };
         let whole = grant(devices | shared, target.as_ref());
         // The frontend dropped the token as this start used it, so a Stop on the way leaves the
-        // permission here.
+        // permission here, without the leave to answer prompts: the next start asks for it anew.
         let hold_stopped = |link: Option<&Link>| {
             if let Some(l) = link.filter(|_| restored && !trusted) {
                 (l.stops()).hold(Kind::Control, &app_id, Some(whole.clone()));
@@ -464,6 +483,7 @@ impl RemoteDesktop {
             }
         }
         let mut clipboard = offer_clipboard && restored && restored_clipboard;
+        let mut prompts = offer_prompts && restored && restored_prompts;
         let mut remember = restored;
         if !restored && !trusted {
             let id = app_id.clone();
@@ -472,6 +492,7 @@ impl RemoteDesktop {
             let offers = crate::permit::Offers {
                 remember: (requested > 0).then_some(asked_again || held),
                 clipboard: offer_clipboard.then_some(asked_again && restored_clipboard),
+                prompts: offer_prompts,
             };
             let session = Some((&self.sessions, key.as_str()));
             let answer = request.ask(session, move |c| {
@@ -490,6 +511,7 @@ impl RemoteDesktop {
                 return (RESPONSE_CANCELLED, empty());
             }
             clipboard = offer_clipboard && answer.clipboard;
+            prompts = offer_prompts && answer.prompts;
             stops = live(&self.link).map_or(0, |l| l.stops().count(&app_id));
             match answer.answer {
                 crate::permit::Answer::Allow { remember: r } => {
@@ -610,6 +632,7 @@ impl RemoteDesktop {
                 return (RESPONSE_CANCELLED, empty());
             };
             let (lock, follow) = follow.unzip();
+            s.prompts = prompts;
             s.grant(live(&self.link), lock);
             if let Some(follow) = follow {
                 zruntime::spawn(follow).detach();
@@ -629,10 +652,14 @@ impl RemoteDesktop {
         } else {
             clipboard
         };
-        let granted = devices | if kept_clipboard { GRANT_CLIPBOARD } else { 0 };
+        // An older compositor lets no session answer, which leaves a remembered choice as it was.
+        let kept_prompts = prompts || restored && restored_prompts;
+        let granted = devices
+            | if kept_clipboard { GRANT_CLIPBOARD } else { 0 }
+            | if kept_prompts { GRANT_PROMPTS } else { 0 };
         let restore_data =
             (persist > 0).then(|| crate::restore_data(&app_id, &grant(granted, kept.as_ref())));
-        log::info!("RemoteDesktop.Start for {app_id:?}: clipboard {clipboard}");
+        log::info!("RemoteDesktop.Start for {app_id:?}: clipboard {clipboard}, prompts {prompts}");
         (
             RESPONSE_OK,
             StartResults {
@@ -660,6 +687,20 @@ impl RemoteSession {
         self.lock = lock;
         if self.devices != 0 && !self.lock_ended() {
             self.keys = link.and_then(|l| l.create_keys(self.owner()));
+            if let Some(k) = self.keys.as_ref().filter(|_| self.prompts) {
+                k.answer_prompts(true);
+            }
+        }
+    }
+
+    /// The person took back the leave to answer permission prompts; the session goes on.
+    pub(crate) fn forbid_prompts(&mut self) {
+        self.prompts = false;
+        if let Some(e) = &self.eis {
+            e.answer_prompts(false);
+        }
+        if let Some(k) = &self.keys {
+            k.answer_prompts(false);
         }
     }
 
@@ -699,7 +740,11 @@ impl RemoteDesktop {
             return Err(zbus::fdo::Error::Failed("lock mode ended".into()));
         }
         let (ours, theirs) = crate::inputlink::socketpair()?;
-        s.eis = Some(link.connect_sender(ours, s.devices, s.owner()));
+        let sender = link.connect_sender(ours, s.devices, s.owner());
+        if s.prompts {
+            sender.answer_prompts(true);
+        }
+        s.eis = Some(sender);
         Ok(theirs)
     }
 
@@ -790,8 +835,8 @@ fn empty() -> StartResults {
     }
 }
 
-/// The grant a RemoteDesktop token carries: the devices with [`GRANT_CLIPBOARD`], and the picture
-/// when the user also ticked Remember in the share picker.
+/// The grant a RemoteDesktop token carries: the devices with [`GRANT_CLIPBOARD`] and
+/// [`GRANT_PROMPTS`], and the picture when the user also ticked Remember in the share picker.
 fn grant(devices: u32, target: Option<&Target>) -> String {
     match target {
         Some(t) => format!("{RESTORE_TAG}:{devices};{}", crate::lastpick::encode(t)),
@@ -799,15 +844,16 @@ fn grant(devices: u32, target: Option<&Target>) -> String {
     }
 }
 
-/// The devices with [`GRANT_CLIPBOARD`] and the picture of a RemoteDesktop grant; None for any
-/// other.
+/// The devices with [`GRANT_CLIPBOARD`] and [`GRANT_PROMPTS`], and the picture of a RemoteDesktop
+/// grant; None for any other.
 pub(crate) fn parse_grant(grant: &str) -> Option<(u32, Option<Target>)> {
     let rest = grant.strip_prefix(RESTORE_TAG)?.strip_prefix(':')?;
     let (mask, target) = match rest.split_once(';') {
         Some((mask, t)) => (mask, Some(crate::lastpick::decode(t)?)),
         None => (rest, None),
     };
-    let mask = mask.parse::<u32>().ok()? & (DEVICE_KEYBOARD | DEVICE_POINTER | GRANT_CLIPBOARD);
+    let known = DEVICE_KEYBOARD | DEVICE_POINTER | GRANT_CLIPBOARD | GRANT_PROMPTS;
+    let mask = mask.parse::<u32>().ok()? & known;
     Some((mask, target))
 }
 
@@ -913,6 +959,7 @@ mod tests {
         crate::permit::RemoteAnswer {
             answer,
             clipboard: false,
+            prompts: false,
         }
     }
 
@@ -951,6 +998,7 @@ mod tests {
         app_name: String,
         replaces_id: u32,
         summary: String,
+        body: String,
         actions: Vec<String>,
         urgency: Option<u8>,
         desktop_entry: Option<String>,
@@ -971,7 +1019,7 @@ mod tests {
             replaces_id: u32,
             _app_icon: String,
             summary: String,
-            _body: String,
+            body: String,
             actions: Vec<String>,
             hints: HashMap<String, OwnedVariant>,
             expire_timeout: i32,
@@ -981,6 +1029,7 @@ mod tests {
                 app_name,
                 replaces_id,
                 summary,
+                body,
                 actions,
                 urgency: hints.get("urgency").and_then(|v| u8::try_from(v).ok()),
                 desktop_entry: (hints.get("desktop-entry"))
@@ -1094,6 +1143,8 @@ mod tests {
                             clip.push(u32::from_ne_bytes(body[..4].try_into().unwrap()));
                         }
                         clip_heard.lock().unwrap().push((object, opcode, body));
+                    } else {
+                        crate::inputlink::tests::answer_sync(&mut theirs, object, opcode, &body);
                     }
                 }
             });
@@ -1171,6 +1222,8 @@ mod tests {
             let watch =
                 crate::remotenotice::watch(portal.clone(), sessions.clone(), notices.clone());
             zruntime::spawn(watch).detach();
+            let grants = crate::remotenotice::watch_grants(portal.clone(), sessions.clone());
+            zruntime::spawn(grants).detach();
             Desk {
                 _bus: bus,
                 client,
@@ -1356,6 +1409,7 @@ mod tests {
             app_name: "Reprise".to_string(),
             replaces_id: 0,
             summary: format!("{app_id} is controlling this computer"),
+            body: "You allowed this before and ticked Remember this choice.".to_string(),
             actions: vec!["forget".to_string(), "Stop and forget".to_string()],
             urgency: Some(2),
             desktop_entry: None,
@@ -1888,6 +1942,195 @@ mod tests {
     }
 
     #[test]
+    fn a_grant_carries_the_leave_to_answer_prompts_only_when_it_was_given() {
+        for (mask, kept) in [
+            (DEVICE_POINTER, DEVICE_POINTER),
+            (
+                DEVICE_POINTER | GRANT_CLIPBOARD,
+                DEVICE_POINTER | GRANT_CLIPBOARD,
+            ),
+            (
+                DEVICE_POINTER | GRANT_PROMPTS,
+                DEVICE_POINTER | GRANT_PROMPTS,
+            ),
+            (DEVICE_POINTER | 1 << 10, DEVICE_POINTER),
+        ] {
+            let token = token(APP, &grant(mask, None));
+            assert_eq!(our_grant(&token, APP), Some((kept, None)), "{mask}");
+            assert_eq!(our_grant(&token, "org.example.Other"), None, "{mask}");
+        }
+    }
+
+    /// `answer_prompts` on a keys object, letting the session or not.
+    fn answer_prompts(allow: u32) -> (u32, Vec<u8>) {
+        (8, allow.to_ne_bytes().to_vec())
+    }
+
+    /// The offers of each permit box [`ticked`] answered, by app.
+    static TICKED_OFFERS: Mutex<Vec<(String, crate::permit::Offers)>> = Mutex::new(Vec::new());
+
+    /// The permit box with every check box ticked, offered or not.
+    fn ticked(
+        _: crate::permit::Kind,
+        app_id: &str,
+        offers: crate::permit::Offers,
+        _: Option<String>,
+        _: Arc<AtomicBool>,
+    ) -> crate::permit::RemoteAnswer {
+        (TICKED_OFFERS.lock().unwrap()).push((app_id.to_string(), offers));
+        crate::permit::RemoteAnswer {
+            answer: crate::permit::Answer::Allow { remember: true },
+            clipboard: false,
+            prompts: true,
+        }
+    }
+
+    /// Session `n`'s Start for `app`, from a token for `mask` if any: the mask of the grant kept
+    /// after it.
+    async fn kept_mask(desk: &Desk, n: u32, app: &str, mask: Option<u32>) -> Option<u32> {
+        let (request, path) = (desk.select(n, app, mask.map(|m| grant(m, None)).as_deref())).await;
+        let none: HashMap<&str, Variant<'_>> = HashMap::new();
+        let body = (&request, &path, app, "", &none);
+        let (code, results): (u32, HashMap<String, OwnedVariant>) = desk.call("Start", &body).await;
+        assert_eq!(code, RESPONSE_OK, "{app}");
+        our_grant(results.get("restore_data")?, app).map(|(mask, _)| mask)
+    }
+
+    const BOTH: u32 = DEVICE_KEYBOARD | DEVICE_POINTER;
+
+    #[test]
+    fn a_ticked_choice_reaches_the_compositor_and_the_grant() {
+        for (version, app, may) in [
+            (18, "org.example.Ticked", true),
+            (17, "org.example.TickedOld", false),
+            (18, "", false),
+        ] {
+            let Some(bus) = crate::lockmode::tests::bus() else {
+                return;
+            };
+            zbus::block_on(async {
+                let desk = Desk::at(version, bus, ticked, &[]).await;
+                let kept = kept_mask(&desk, 1, app, None).await.unwrap();
+                let bit = if may { GRANT_PROMPTS } else { 0 };
+                assert_eq!(kept, BOTH | bit, "v{version} {app:?}");
+                let offered: Vec<bool> = (TICKED_OFFERS.lock().unwrap().iter())
+                    .filter(|(a, _)| a == app)
+                    .map(|(_, o)| o.prompts)
+                    .collect();
+                assert_eq!(offered, [may], "v{version} {app:?}");
+                let path = session_path(1);
+                let none: HashMap<&str, Variant<'_>> = HashMap::new();
+                let key = (&path, &none, 30i32, 1u32);
+                let () = desk.call("NotifyKeyboardKeycode", &key).await;
+                let heard = desk.keys_heard(1 + usize::from(may)).await;
+                assert_eq!(heard[0] == answer_prompts(1), may, "v{version} {app:?}");
+            });
+        }
+    }
+
+    #[test]
+    fn a_remembered_grant_answers_prompts_as_it_was_ticked_and_its_balloon_says_so() {
+        for may in [false, true] {
+            let Some(bus) = crate::lockmode::tests::bus() else {
+                return;
+            };
+            zbus::block_on(async {
+                let desk = Desk::at(18, bus, never_asked, &[]).await;
+                let mask = BOTH | if may { GRANT_PROMPTS } else { 0 };
+                assert_eq!(kept_mask(&desk, 1, APP, Some(mask)).await, Some(mask));
+                let more = " It can also answer permission prompts.";
+                let mut note = controlled(APP);
+                if may {
+                    note.body.push_str(more);
+                    assert_eq!(desk.keys_heard(1).await, [answer_prompts(1)]);
+                }
+                assert_eq!(desk.balloons(1).await, [note], "{may}");
+                assert_eq!(desk.keys_heard.lock().unwrap().len(), usize::from(may));
+            });
+        }
+    }
+
+    #[test]
+    fn an_older_compositor_lets_no_remembered_grant_answer_and_leaves_it_as_it_was() {
+        let Some(bus) = crate::lockmode::tests::bus() else {
+            return;
+        };
+        zbus::block_on(async {
+            let desk = Desk::at(17, bus, never_asked, &[]).await;
+            let mask = BOTH | GRANT_PROMPTS;
+            assert_eq!(kept_mask(&desk, 1, APP, Some(mask)).await, Some(mask));
+            assert_eq!(desk.balloons(1).await, [controlled(APP)]);
+            assert!(
+                !desk
+                    .sessions
+                    .lock()
+                    .unwrap()
+                    .values_mut()
+                    .any(|s| s.remote_mut().is_some_and(|s| s.prompts))
+            );
+        });
+    }
+
+    const FORGOTTEN: &str = "org.example.Forgotten";
+
+    #[test]
+    fn a_grant_that_leaves_the_store_takes_the_leave_from_its_apps_running_session() {
+        let Some(bus) = crate::lockmode::tests::bus() else {
+            return;
+        };
+        zbus::block_on(async {
+            let desk = Desk::at(18, bus, never_asked, &[]).await;
+            let mask = BOTH | GRANT_PROMPTS;
+            kept_mask(&desk, 1, FORGOTTEN, Some(mask)).await;
+            assert_eq!(desk.keys_heard(1).await, [answer_prompts(1)]);
+            let changed = async |table: &str, app: &str, deleted: bool, holds: bool| {
+                let data = Variant::from(restore_data(app, &grant(mask, None)));
+                let apps: HashMap<&str, Vec<&str>> =
+                    holds.then_some((app, vec!["yes"])).into_iter().collect();
+                let body = (table, "token", deleted, data, apps);
+                let store = "org.freedesktop.impl.portal.PermissionStore";
+                let path = "/org/freedesktop/impl/portal/PermissionStore";
+                let sent = desk
+                    .fakes
+                    .emit_signal(None::<&str>, path, store, "Changed", &body);
+                sent.await.unwrap();
+            };
+            changed("remote-desktop", "org.example.Other", true, false).await;
+            changed("screencast", FORGOTTEN, true, false).await;
+            changed("remote-desktop", FORGOTTEN, false, true).await;
+            async_io::Timer::after(Duration::from_millis(200)).await;
+            assert_eq!(desk.keys_heard(1).await.len(), 1, "another grant's changes");
+            changed("remote-desktop", FORGOTTEN, true, false).await;
+            let heard = desk.keys_heard(2).await;
+            assert_eq!(heard, [answer_prompts(1), answer_prompts(0)]);
+            let mut sessions = desk.sessions.lock().unwrap();
+            let s = sessions
+                .values_mut()
+                .next()
+                .and_then(SessionData::remote_mut);
+            let s = s.expect("the session goes on");
+            assert!(s.started() && !s.prompts, "a later ConnectToEIS gets none");
+        });
+    }
+
+    const STOPPED_PROMPTS: &str = "org.example.StoppedPrompts";
+
+    #[test]
+    fn a_stop_lets_the_leave_to_answer_prompts_go() {
+        let Some(bus) = crate::lockmode::tests::bus() else {
+            return;
+        };
+        zbus::block_on(async {
+            let desk = Desk::at(18, bus, allowed, &[]).await;
+            let app = STOPPED_PROMPTS;
+            desk.stops.stop(app);
+            let kept = kept_mask(&desk, 1, app, Some(BOTH | GRANT_PROMPTS)).await;
+            assert_eq!(kept, Some(BOTH), "allowed again without the tick");
+            assert_eq!(desk.keys_heard.lock().unwrap().len(), 0);
+        });
+    }
+
+    #[test]
     fn a_grant_carries_the_picture_it_was_remembered_with() {
         let screen = Target::Output("DP-1".into());
         let both = grant(DEVICE_KEYBOARD | DEVICE_POINTER, Some(&screen));
@@ -2070,6 +2313,7 @@ mod tests {
             let offers = crate::permit::Offers {
                 remember: Some(true),
                 clipboard: None,
+                prompts: false,
             };
             assert_eq!(*STOPPED_OFFERS.lock().unwrap(), [offers; 2]);
             assert_eq!(start(4, true).await, (RESPONSE_OK, whole));
@@ -2213,6 +2457,7 @@ mod tests {
         crate::permit::RemoteAnswer {
             answer: crate::permit::Answer::Allow { remember: false },
             clipboard: [SHARING, SHARING_TOO].contains(&app_id),
+            prompts: false,
         }
     }
 

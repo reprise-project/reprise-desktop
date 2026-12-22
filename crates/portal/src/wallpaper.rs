@@ -162,6 +162,7 @@ impl Wallpaper {
             let input = crate::permit::Input {
                 parent,
                 app: crate::remotedesktop::display_name(&id),
+                asker: id.clone(),
                 items,
                 preview,
                 offer_remember: consent

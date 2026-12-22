@@ -94,10 +94,26 @@ fn each_permission_is_kept_in_the_store_table_and_id_of_its_portal() {
 }
 
 #[test]
+fn a_remote_control_row_says_when_one_of_its_grants_answers_prompts() {
+    let yes = |app: &str| [(app.to_string(), strings(&["yes"]))];
+    let held = by_token([
+        ("t1".to_string(), false, yes("org.example.Desk")),
+        ("t2".to_string(), true, yes("org.example.Desk")),
+        ("t3".to_string(), false, yes("org.example.Pad")),
+    ]);
+    let rows: Vec<String> =
+        permission_answers(Default::default(), vec![(Kind::RemoteDesktop, held)])
+            .iter()
+            .map(|a| a.label())
+            .collect();
+    assert_eq!(rows, ["Remote control and prompts", "Remote control"]);
+}
+
+#[test]
 fn a_token_table_lists_each_program_once_with_every_token_that_holds_it() {
     let token = |id: &str, apps: &[&str]| {
         let apps = apps.iter().map(|a| (a.to_string(), strings(&["yes"])));
-        (id.to_string(), apps.collect::<Vec<_>>())
+        (id.to_string(), false, apps.collect::<Vec<_>>())
     };
     let held = by_token([
         token("t3", &["org.example.Cast"]),
@@ -249,6 +265,7 @@ fn forget_deletes_the_picked_answer_from_its_table_in_the_store() {
         app: app.into(),
         kind,
         allow: true,
+        prompts: false,
         ids: vec![kind.table().into()],
     };
     app.show_permissions(crate::permissions::PermissionList {
@@ -298,6 +315,7 @@ fn forget_drops_the_program_from_every_token_of_its_table_and_leaves_the_others(
         app: app.into(),
         kind,
         allow: true,
+        prompts: false,
         ids: strings(ids),
     };
     app.show_permissions(crate::permissions::PermissionList {

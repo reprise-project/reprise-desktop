@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 
-use zbus::OwnedVariant;
+use zbus::{OwnedVariant, Variant};
 
 const NAME: &str = "org.freedesktop.impl.portal.PermissionStore";
 const PATH: &str = "/org/freedesktop/impl/portal/PermissionStore";
@@ -27,6 +27,23 @@ pub fn answers(table: &str, id: &str) -> zbus::Result<Vec<(String, Vec<String>)>
     let mut out: Vec<_> = perms.into_iter().collect();
     out.sort();
     Ok(out)
+}
+
+/// Beside the devices in the mask of a remembered RemoteDesktop grant (`app:remote-desktop:mask`,
+/// written by reprise-portal): the app's sessions may answer permission prompts.
+pub const GRANT_PROMPTS: u32 = 1 << 9;
+
+/// Whether `data`, that of a `remote-desktop` entry, holds a grant with [`GRANT_PROMPTS`].
+pub fn answers_prompts(data: &Variant<'_>) -> bool {
+    let grant = match data {
+        Variant::Variant(inner) => return answers_prompts(inner),
+        Variant::Str(s) => s.as_str(),
+        Variant::Structure(s) => return s.fields().last().is_some_and(answers_prompts),
+        _ => return false,
+    };
+    let mask = (grant.split_once(":remote-desktop:"))
+        .and_then(|(_, rest)| rest.split(';').next()?.parse::<u32>().ok());
+    mask.is_some_and(|m| m & GRANT_PROMPTS != 0)
 }
 
 /// An entry of a table: its id, each program it holds a permission for with the values, and
@@ -113,4 +130,34 @@ pub fn set_app_permission(table: &str, id: &str, app_id: &str, perms: &[&str]) -
         &(table, true, id, app_id, perms),
     ))?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_remote_desktop_grant_with_the_bit_answers_prompts() {
+        let data = |grant: &str| {
+            let inner = Variant::from(grant.to_string()).try_to_owned().unwrap();
+            let token = Variant::from(("reprise".to_string(), 3u32, inner));
+            Variant::Variant(Box::new(token))
+        };
+        let desk = "org.example.Desk";
+        assert!(answers_prompts(&data(&format!(
+            "{desk}:remote-desktop:515"
+        ))));
+        let screen = format!("{desk}:remote-desktop:771;output:DP-1");
+        assert!(answers_prompts(&data(&screen)));
+        for grant in [
+            "remote-desktop:259",
+            "remote-desktop:3;512",
+            "remote-desktop:x",
+            "512",
+        ] {
+            let grant = format!("{desk}:{grant}");
+            assert!(!answers_prompts(&data(&grant)), "{grant}");
+        }
+        assert!(!answers_prompts(&Variant::U32(512)));
+    }
 }

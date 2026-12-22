@@ -1,5 +1,6 @@
 use super::*;
 use crate::pages::system::{NOTIFICATION_SOUND, SOUND_THEME_NOTE};
+use crate::permissions::{Kind, PermissionAnswer};
 use repriseaudio::sounds::Event;
 use reprisebus::airplane;
 
@@ -1046,11 +1047,23 @@ fn the_location_check_and_the_permission_list() {
 fn every_permission_name_fits_its_column() {
     reprisekit::pins::fonts();
     let text = TextRenderer::load(&FontConfig::default());
-    let px = Theme::default().fonts.size_px;
-    let width = PERMISSION_COLUMNS[1].1;
-    for k in crate::permissions::Kind::ALL {
-        let w = text.measure(&k.label(), false, px);
-        assert!(w + 8 <= width, "{} is {w} px", k.label());
+    let prompts = PermissionAnswer {
+        app: String::new(),
+        kind: Kind::RemoteDesktop,
+        allow: true,
+        prompts: true,
+        ids: Vec::new(),
+    };
+    let names: Vec<String> = (Kind::ALL.iter().map(|k| k.label()))
+        .chain([prompts.label()])
+        .collect();
+    for pct in [100, 200] {
+        let t = Theme::default().with_form_text(pct);
+        for name in &names {
+            let w = listview::cell_width(name, &text, t.fonts.size_px, t.text);
+            let room = PERMISSION_COLUMNS[1].1;
+            assert!(w <= room, "{name} takes {w} of {room} px at {pct}%");
+        }
     }
 }
 

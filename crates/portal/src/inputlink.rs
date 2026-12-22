@@ -10,9 +10,10 @@ use crate::inputproto::{
     reprise_color_pick_v1::{self, RepriseColorPickV1},
     reprise_eis_client_v1::RepriseEisClientV1,
     reprise_input_capture_v1::{self, RepriseInputCaptureV1},
-    reprise_input_v1::{self, Kind, RepriseInputV1},
+    reprise_input_v1::{self, Kind, PromptKind, RepriseInputV1},
     reprise_keys_v1::{KeyState, RepriseKeysV1},
     reprise_lock_screen_v1::{self, Reason, RepriseLockScreenV1},
+    reprise_prompt_v1::ReprisePromptV1,
     reprise_sandboxed_v1::{self, RepriseSandboxedV1},
     reprise_shortcuts_v1::{self, RepriseShortcutsV1},
     reprise_x11_export_v1::{self, RepriseX11ExportV1},
@@ -129,6 +130,16 @@ pub enum Owner {
     App(String),
 }
 
+/// What a prompt asks for and which app asks, as the compositor hears it
+/// ([`Link::describe_prompt`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Asks {
+    /// Remote control or an input capture.
+    Control(String),
+    /// Any other permission.
+    Permission(String),
+}
+
 enum Cmd {
     ConnectSender(OwnedFd, u32, u32, Owner),
     CreateCapture(u32, async_channel::Sender<CaptureEvent>),
@@ -146,8 +157,13 @@ enum Cmd {
     Keysym(u32, u32, bool),
     Pointer(u32, Pointer),
     DestroyKeys(u32),
-    PickColor(u32, async_channel::Sender<Option<u32>>),
-    PickArea(u32, String, async_channel::Sender<Option<Rect>>),
+    /// Whether the session of this sender or keys object may answer permission prompts.
+    AnswerPrompts(u32, bool),
+    DescribePrompt(u32, u32, Asks),
+    DestroyPrompt(u32),
+    PickColor(u32, String, async_channel::Sender<Option<u32>>),
+    /// For an app by its name and its app id.
+    PickArea(u32, String, String, async_channel::Sender<Option<Rect>>),
     ActiveWindow(u32, async_channel::Sender<Option<String>>),
     ExportX11(u32, u32, u32, async_channel::Sender<Option<String>>),
     DestroyPick(u32),
@@ -201,6 +217,8 @@ pub struct Link {
     lock_screens: bool,
     /// The lock-screen objects take set_clients (v16).
     lock_clients: bool,
+    /// answer_prompts, describe_prompt and the picks' asker (v18).
+    prompts: bool,
     /// The compositor offered `ext_data_control_manager_v1` and a seat.
     clipboard: bool,
     sandboxed_changes: async_channel::Receiver<()>,
@@ -230,6 +248,14 @@ pub enum Pointer {
 pub struct EisHandle {
     link: Link,
     id: u32,
+}
+
+impl EisHandle {
+    /// Whether the session may answer permission prompts, off until asked for. Sent only to a v18
+    /// compositor; an older one lets no session.
+    pub fn answer_prompts(&self, allow: bool) {
+        self.link.answer_prompts(self.id, allow);
+    }
 }
 
 impl Drop for EisHandle {
@@ -330,11 +356,28 @@ impl KeysHandle {
             self.link.send(Cmd::Pointer(self.id, input));
         }
     }
+
+    /// As [`EisHandle::answer_prompts`].
+    pub fn answer_prompts(&self, allow: bool) {
+        self.link.answer_prompts(self.id, allow);
+    }
 }
 
 impl Drop for KeysHandle {
     fn drop(&mut self) {
         self.link.send(Cmd::DestroyKeys(self.id));
+    }
+}
+
+/// What the compositor knows of one prompt. Dropping it leaves the prompt undescribed.
+pub struct PromptHandle {
+    link: Link,
+    id: u32,
+}
+
+impl Drop for PromptHandle {
+    fn drop(&mut self) {
+        self.link.send(Cmd::DestroyPrompt(self.id));
     }
 }
 
@@ -457,7 +500,7 @@ impl Link {
             registry_queue_init::<State>(&conn).map_err(|e| format!("registry: {e}"))?;
         let qh = queue.handle();
         let input: RepriseInputV1 = globals
-            .bind(&qh, 2..=17, ())
+            .bind(&qh, 2..=18, ())
             .map_err(|e| format!("reprise_input_v1: {e}"))?;
         let shortcuts = input.version() >= 3;
         let keys = input.version() >= 4;
@@ -468,6 +511,7 @@ impl Link {
         let lock_screens = input.version() >= 9;
         let lock_clients = input.version() >= 16;
         let tells_stops = input.version() >= 17;
+        let prompts = input.version() >= 18;
         let xdg: ZxdgOutputManagerV1 = globals
             .bind(&qh, 3..=3, ())
             .map_err(|e| format!("xdg_output: {e}"))?;
@@ -506,6 +550,7 @@ impl Link {
             captures: HashMap::new(),
             shortcuts: HashMap::new(),
             keys: HashMap::new(),
+            prompts: HashMap::new(),
             picks: HashMap::new(),
             locks: HashMap::new(),
             data_control,
@@ -548,6 +593,7 @@ impl Link {
             x11_exports,
             lock_screens,
             lock_clients,
+            prompts,
             clipboard,
             sandboxed_changes: changed_rx,
             tells_stops,
@@ -699,16 +745,42 @@ impl Link {
         })
     }
 
-    /// Open the compositor's colour picker; the pick is 0xRRGGBB. None before v6.
-    pub fn pick_color(&self) -> Option<PickHandle<u32>> {
-        self.picks.then(|| self.ask(Cmd::PickColor))
+    /// Whether a session can be let answer permission prompts.
+    pub fn has_prompts(&self) -> bool {
+        self.prompts
     }
 
-    /// Open the compositor's region select for a screenshot for `app` (its display name); the
-    /// pick is in logical layout coordinates. None before v13.
-    pub fn pick_area(&self, app: &str) -> Option<PickHandle<Rect>> {
-        let app = app.to_string();
-        (self.areas).then(|| self.ask(|id, tx| Cmd::PickArea(id, app, tx)))
+    fn answer_prompts(&self, id: u32, allow: bool) {
+        if self.prompts {
+            self.send(Cmd::AnswerPrompts(id, allow));
+        }
+    }
+
+    /// Say what the prompt windows of process `pid` ask, until the handle goes. Without it, for
+    /// [`Asks::Control`] and for an app id of "", only the person answers them. None before v18.
+    pub fn describe_prompt(&self, pid: u32, asks: Asks) -> Option<PromptHandle> {
+        self.prompts.then(|| {
+            let id = self.alloc();
+            self.send(Cmd::DescribePrompt(id, pid, asks));
+            PromptHandle {
+                link: self.clone(),
+                id,
+            }
+        })
+    }
+
+    /// Open the compositor's colour picker for the app `app_id`; the pick is 0xRRGGBB. None
+    /// before v6.
+    pub fn pick_color(&self, app_id: &str) -> Option<PickHandle<u32>> {
+        let id = app_id.to_string();
+        (self.picks).then(|| self.ask(|n, tx| Cmd::PickColor(n, id, tx)))
+    }
+
+    /// Open the compositor's region select for a screenshot for the app `app_id`, shown as
+    /// `name`; the pick is in logical layout coordinates. None before v13.
+    pub fn pick_area(&self, name: &str, app_id: &str) -> Option<PickHandle<Rect>> {
+        let (name, app) = (name.to_string(), app_id.to_string());
+        (self.areas).then(|| self.ask(|id, tx| Cmd::PickArea(id, name, app, tx)))
     }
 
     /// The focused window's ext-foreign-toplevel-list identifier; the answer is None with none
@@ -813,6 +885,7 @@ struct State {
     captures: HashMap<u32, (RepriseInputCaptureV1, async_channel::Sender<CaptureEvent>)>,
     shortcuts: HashMap<u32, (RepriseShortcutsV1, async_channel::Sender<ShortcutEvent>)>,
     keys: HashMap<u32, RepriseKeysV1>,
+    prompts: HashMap<u32, ReprisePromptV1>,
     picks: HashMap<u32, Pick>,
     /// Each object with the screen names heard since its last `done`.
     locks: HashMap<u32, LockScreen>,
@@ -988,12 +1061,39 @@ impl State {
                     k.destroy();
                 }
             }
-            Cmd::PickColor(id, tx) => {
+            Cmd::AnswerPrompts(id, allow) => {
+                let allow = u32::from(allow);
+                if let Some(e) = self.eis.get(&id) {
+                    e.answer_prompts(allow);
+                } else if let Some(k) = self.keys.get(&id) {
+                    k.answer_prompts(allow);
+                }
+            }
+            Cmd::DescribePrompt(id, pid, asks) => {
+                let (kind, app) = match asks {
+                    Asks::Control(app) => (PromptKind::Control, app),
+                    Asks::Permission(app) => (PromptKind::Permission, app),
+                };
+                let p = self.input.describe_prompt(pid, kind, app, qh, ());
+                self.prompts.insert(id, p);
+            }
+            Cmd::DestroyPrompt(id) => {
+                if let Some(p) = self.prompts.remove(&id) {
+                    p.destroy();
+                }
+            }
+            Cmd::PickColor(id, asker, tx) => {
                 let p = self.input.pick_color(qh, id);
+                if p.version() >= 18 {
+                    p.asker(asker);
+                }
                 self.picks.insert(id, Pick::Color(p, tx));
             }
-            Cmd::PickArea(id, app, tx) => {
-                let p = self.input.pick_area(app, qh, id);
+            Cmd::PickArea(id, name, asker, tx) => {
+                let p = self.input.pick_area(name, qh, id);
+                if p.version() >= 18 {
+                    p.asker(asker);
+                }
                 self.picks.insert(id, Pick::Area(p, tx));
             }
             Cmd::ActiveWindow(id, tx) => {
@@ -1329,6 +1429,7 @@ impl Dispatch<WlCallback, async_channel::Sender<()>> for State {
 }
 delegate_noop!(State: ignore RepriseEisClientV1);
 delegate_noop!(State: ignore RepriseKeysV1);
+delegate_noop!(State: ignore ReprisePromptV1);
 delegate_noop!(State: ignore ZxdgOutputManagerV1);
 delegate_noop!(State: ignore ExtDataControlManagerV1);
 delegate_noop!(State: ignore WlSeat);
@@ -1961,7 +2062,7 @@ pub(crate) mod tests {
                 .any(|(object, opcode, _)| (object, opcode) == (pick, 0))
         });
         let link = Link::start_on(Connection::from_socket(ours).unwrap(), false).unwrap();
-        let handle = link.pick_color().unwrap();
+        let handle = link.pick_color("").unwrap();
         assert_eq!(zbus::block_on(handle.answer()), Some(0x0080_00ff));
         drop(handle);
         assert!(
@@ -1969,7 +2070,10 @@ pub(crate) mod tests {
             "dropping the handle destroys the object"
         );
         let (link, _hang_up, _fake) = start_with_fake(5);
-        assert!(link.pick_color().is_none(), "a v5 global has no pick_color");
+        assert!(
+            link.pick_color("").is_none(),
+            "a v5 global has no pick_color"
+        );
     }
 
     /// A v13 compositor that answers the first `pick_area` with `area` (cancelled when None) and
@@ -2064,7 +2168,7 @@ pub(crate) mod tests {
         let (ours, theirs) = UnixStream::pair().unwrap();
         let compositor = fake_answers(theirs, Some([10, 20, 300, 200]), "w7");
         let link = link_on(ours);
-        let area = link.pick_area("Paint").unwrap();
+        let area = link.pick_area("Paint", "").unwrap();
         assert_eq!(
             zbus::block_on(area.answer()),
             Some(Rect::new(10, 20, 300, 200))
@@ -2082,7 +2186,7 @@ pub(crate) mod tests {
         let (ours, theirs) = UnixStream::pair().unwrap();
         let compositor = fake_answers(theirs, None, "");
         let link = link_on(ours);
-        let area = link.pick_area("").unwrap();
+        let area = link.pick_area("", "").unwrap();
         assert_eq!(zbus::block_on(area.answer()), None);
         let window = link.active_window().unwrap();
         assert_eq!(zbus::block_on(window.answer()), None);
@@ -2090,7 +2194,7 @@ pub(crate) mod tests {
         compositor.join().unwrap();
         let (link, _hang_up, _fake) = start_with_fake(12);
         assert!(
-            link.pick_area("Paint").is_none(),
+            link.pick_area("Paint", "").is_none(),
             "a v12 global has no pick_area"
         );
         assert!(link.active_window().is_none(), "nor active_window");
@@ -2182,6 +2286,27 @@ pub(crate) mod tests {
 
     /// The requests `reprise_input_v1` gets until `stop` arrives: opcode and the string at
     /// `at` in the body, if any.
+    #[test]
+    fn only_a_v18_compositor_hears_what_a_prompt_or_pick_asks_and_for_whom() {
+        const PICK_COLOR: u32 = 6;
+        const DESCRIBE_PROMPT: u32 = 16;
+        const CREATE_APP_KEYS: u32 = 10;
+        let drive = |link: &Link| {
+            let _keys = link.create_keys(Owner::App("org.example.Desk".into()));
+            let _told = link.describe_prompt(77, Asks::Permission("org.example.Chat".into()));
+            let _own = link.describe_prompt(78, Asks::Control("org.example.Desk".into()));
+            let _pick = link.pick_color("org.example.Chat");
+        };
+        // The new id, the pid and the kind go before the app id.
+        let at = |o| (o == DESCRIBE_PROMPT).then_some(12);
+        let named = |app: &str| (DESCRIBE_PROMPT, Some(app.to_string()));
+        let old = named_requests(17, PICK_COLOR, at, drive);
+        assert_eq!(old, [(CREATE_APP_KEYS, None), (PICK_COLOR, None)]);
+        let new = named_requests(18, PICK_COLOR, at, drive);
+        let told = [named("org.example.Chat"), named("org.example.Desk")];
+        assert_eq!(new[1..3], told);
+    }
+
     fn named_requests(
         version: u32,
         stop: u32,

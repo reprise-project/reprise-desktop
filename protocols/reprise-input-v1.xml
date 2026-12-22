@@ -4,7 +4,7 @@
     reprise private protocol: input injection and capture for reprise-portal.
   </copyright>
 
-  <interface name="reprise_input_v1" version="17">
+  <interface name="reprise_input_v1" version="18">
     <description summary="EIS sockets and pointer barriers for the portal">
       One global. connect_eis hands the compositor one end of a socketpair
       to run libei's EIS side on; create_capture makes an object that owns
@@ -20,7 +20,8 @@
       recorder_granted names a recorder the user started. lock_screen starts lock mode for the remote desktop server.
       connect_app_sender and create_app_keys name the app a sender or keys
       object serves. export_x11_window gives a dialog's X11 parent a
-      handle.
+      handle. describe_prompt says what a permission prompt asks and for
+      which app.
     </description>
 
     <enum name="kind">
@@ -231,6 +232,37 @@
       </description>
       <arg name="app_id" type="string"/>
     </event>
+
+    <enum name="prompt_kind" since="18">
+      <entry name="permission" value="1"
+             summary="a session let to answer prompts may answer it"/>
+      <entry name="control" value="2"
+             summary="remote control or input capture: only the person at the computer answers"/>
+    </enum>
+
+    <request name="describe_prompt" since="18">
+      <description summary="what a permission prompt asks, and for whom">
+        The portal's prompt windows of process pid ask for something of
+        kind for app_id, the app id xdg-desktop-portal gave, empty when it
+        has none. It holds until the object is destroyed, which the portal
+        does as the process ends. An app's session let to answer prompts
+        (answer_prompts) reaches a prompt of kind permission whose app is
+        another than its own. A prompt no object describes, one of an
+        unknown kind and one without an app take no input of an app's
+        session.
+      </description>
+      <arg name="id" type="new_id" interface="reprise_prompt_v1"/>
+      <arg name="pid" type="uint"/>
+      <arg name="kind" type="uint" enum="prompt_kind"/>
+      <arg name="app_id" type="string"/>
+    </request>
+  </interface>
+
+  <interface name="reprise_prompt_v1" version="18">
+    <description summary="what one permission prompt asks">
+      Destroying it leaves the prompt undescribed.
+    </description>
+    <request name="destroy" type="destructor"/>
   </interface>
 
   <interface name="reprise_lock_screen_v1" version="16">
@@ -305,15 +337,24 @@
     </event>
   </interface>
 
-  <interface name="reprise_eis_client_v1" version="1">
+  <interface name="reprise_eis_client_v1" version="18">
     <description summary="one EIS client">
       Destroying it disconnects the libei client and releases every key
       and button it holds.
     </description>
     <request name="destroy" type="destructor"/>
+
+    <request name="answer_prompts" since="18">
+      <description summary="whether the session may answer permission prompts">
+        Off until asked for. With allow 1 the app's session reaches the
+        prompts describe_prompt says it may; with 0 it no longer does. Does
+        nothing for a session without an app id, or not an app's.
+      </description>
+      <arg name="allow" type="uint" summary="1 to let it, 0 not"/>
+    </request>
   </interface>
 
-  <interface name="reprise_keys_v1" version="12">
+  <interface name="reprise_keys_v1" version="18">
     <description summary="one session's keyboard and pointer, without libei">
       Keys and pointer input go to this desktop the way a sender's libei
       input does. Destroying it releases every key and button it holds.
@@ -379,6 +420,13 @@
       <description summary="scroll by wheel notches, positive down or right"/>
       <arg name="axis" type="uint" enum="axis"/>
       <arg name="steps" type="int"/>
+    </request>
+
+    <request name="answer_prompts" since="18">
+      <description summary="whether the session may answer permission prompts">
+        As for reprise_eis_client_v1.
+      </description>
+      <arg name="allow" type="uint" summary="1 to let it, 0 not"/>
     </request>
   </interface>
 
@@ -462,7 +510,7 @@
     </event>
   </interface>
 
-  <interface name="reprise_area_pick_v1" version="1">
+  <interface name="reprise_area_pick_v1" version="18">
     <description summary="one area pick">
       Exactly one of picked or cancelled is sent. A region select or
       colour picker already open, or the lock, cancels this one at once.
@@ -480,6 +528,16 @@
       <arg name="height" type="int"/>
     </event>
     <event name="cancelled"/>
+
+    <request name="asker" since="18">
+      <description summary="the app that asked for the pick">
+        Its app id from xdg-desktop-portal, sent once, right after the
+        object is made. An app's session let to answer prompts may then
+        pick, unless it is that app's own. Without it only the person at
+        the computer picks.
+      </description>
+      <arg name="app_id" type="string"/>
+    </request>
   </interface>
 
   <interface name="reprise_active_window_v1" version="1">
@@ -507,7 +565,7 @@
     </event>
   </interface>
 
-  <interface name="reprise_color_pick_v1" version="1">
+  <interface name="reprise_color_pick_v1" version="18">
     <description summary="one colour pick">
       Exactly one of picked or cancelled is sent. A picker already open
       cancels this one at once. Destroying the object before the answer
@@ -518,6 +576,16 @@
       <arg name="rgb" type="uint" summary="the pixel as 0xRRGGBB"/>
     </event>
     <event name="cancelled"/>
+
+    <request name="asker" since="18">
+      <description summary="the app that asked for the pick">
+        Its app id from xdg-desktop-portal, sent once, right after the
+        object is made. An app's session let to answer prompts may then
+        pick, unless it is that app's own. Without it only the person at
+        the computer picks.
+      </description>
+      <arg name="app_id" type="string"/>
+    </request>
   </interface>
 
   <interface name="reprise_sandboxed_v1" version="1">

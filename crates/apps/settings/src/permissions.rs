@@ -82,6 +82,8 @@ impl Kind {
 pub(crate) struct Held {
     pub(crate) app: String,
     pub(crate) values: Vec<String>,
+    /// One of its remembered remote control grants also answers permission prompts.
+    pub(crate) prompts: bool,
     pub(crate) ids: Vec<String>,
 }
 
@@ -92,24 +94,34 @@ pub(crate) fn by_id(kind: Kind, apps: Vec<(String, Vec<String>)>) -> Vec<Held> {
         .map(|(app, values)| Held {
             app,
             values,
+            prompts: false,
             ids: ids.clone(),
         })
         .collect()
 }
 
-/// A table of restore tokens, given as each token with its values by app id, folded into one
-/// program each holding all of its tokens. Sorted by app id, each program's tokens by id.
+/// A table of restore tokens, given as each token, whether it answers permission prompts and its
+/// values by app id, folded into one program each holding all of its tokens. Sorted by app id,
+/// each program's tokens by id.
 pub(crate) fn by_token(
-    tokens: impl IntoIterator<Item = (String, impl IntoIterator<Item = (String, Vec<String>)>)>,
+    tokens: impl IntoIterator<
+        Item = (
+            String,
+            bool,
+            impl IntoIterator<Item = (String, Vec<String>)>,
+        ),
+    >,
 ) -> Vec<Held> {
     let mut apps = std::collections::BTreeMap::<String, Held>::new();
-    for (id, held) in tokens {
+    for (id, prompts, held) in tokens {
         for (app, values) in held {
             let h = apps.entry(app.clone()).or_insert(Held {
                 app,
                 values,
+                prompts: false,
                 ids: Vec::new(),
             });
+            h.prompts |= prompts;
             h.ids.push(id.clone());
         }
     }
@@ -125,6 +137,8 @@ pub(crate) struct PermissionAnswer {
     pub(crate) app: String,
     pub(crate) kind: Kind,
     pub(crate) allow: bool,
+    /// It also answers permission prompts ([`Held::prompts`]).
+    pub(crate) prompts: bool,
     /// The permission store ids holding it in its kind's table; none for an answer Reprise's
     /// own prompt keeps.
     pub(crate) ids: Vec<String>,
@@ -140,6 +154,7 @@ pub(crate) fn permission_answers(
         app,
         kind: Kind::Location,
         allow,
+        prompts: false,
         ids: Vec::new(),
     });
     let portal = portal.into_iter().flat_map(|(kind, apps)| {
@@ -148,11 +163,33 @@ pub(crate) fn permission_answers(
                 allow: kind.allows(&h.values)?,
                 app: h.app,
                 kind,
+                prompts: h.prompts,
                 ids: h.ids,
             })
         })
     });
     agent.chain(portal).collect()
+}
+
+impl PermissionAnswer {
+    pub(crate) fn label(&self) -> String {
+        match self.prompts {
+            true => tr!("permissions-remote-control-prompts"),
+            false => self.kind.label(),
+        }
+    }
+}
+
+/// `entries` of `kind`'s table for [`by_token`].
+fn tokens(
+    kind: Kind,
+    entries: Vec<reprisebus::permissions::Entry>,
+) -> impl Iterator<Item = (String, bool, std::collections::HashMap<String, Vec<String>>)> {
+    entries.into_iter().map(move |e| {
+        let prompts =
+            kind == Kind::RemoteDesktop && reprisebus::permissions::answers_prompts(&e.data);
+        (e.id, prompts, e.apps)
+    })
 }
 
 /// Each table's stored values; the tables read before the store stopped answering, none when it
@@ -168,7 +205,7 @@ fn portal_answers() -> Vec<(Kind, Vec<Held>)> {
         let held = match kind.by_restore_token() {
             true => reprisebus::session()
                 .and_then(|conn| reprisebus::wait(entries(&conn, t)))
-                .map(|e| by_token(e.into_iter().map(|e| (e.id, e.apps)))),
+                .map(|e| by_token(tokens(kind, e))),
             false => answers(t, t).map(|apps| by_id(kind, apps)),
         };
         match held {
@@ -206,7 +243,7 @@ fn tokens_holding(a: &PermissionAnswer) -> Result<Vec<String>, String> {
     let entries = reprisebus::session()
         .and_then(|conn| reprisebus::wait(reprisebus::permissions::entries(&conn, table)))
         .map_err(|e| e.to_string())?;
-    let held = by_token(entries.into_iter().map(|e| (e.id, e.apps)));
+    let held = by_token(tokens(a.kind, entries));
     Ok((held.into_iter())
         .find(|h| h.app == a.app)
         .map_or_else(Vec::new, |h| h.ids))
@@ -279,7 +316,7 @@ fn read_permissions(file: &std::path::Path) -> PermissionList {
     named.sort_by_cached_key(|(name, ..)| name.to_lowercase());
     let mut list = PermissionList::default();
     for (name, icon, a) in named {
-        list.rows.push((name, a.kind.label(), a.allow));
+        list.rows.push((name, a.label(), a.allow));
         list.icons.push(icon);
         list.answers.push(a);
     }

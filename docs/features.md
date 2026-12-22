@@ -138,7 +138,7 @@ Screen sharing, remote control, location, camera and dynamic launcher prompts de
 
 ## Sharing and remote access
 
-Screen sharing supports full screens or individual windows in browsers and OBS. Remote control tools require consent (showing a balloon when remembered). Deskflow keyboard/mouse sharing, VM shortcut capture and pointer lock/raw motion are supported. Press `Super+Shift+Esc` to reclaim input at any time. Flatpak email requests open your configured mail client.
+Screen sharing supports full screens or individual windows in browsers and OBS. Remote control tools require consent (showing a balloon when remembered). You can let one also answer [permission prompts](security.md#consent-prompts), which it otherwise can't. Deskflow keyboard/mouse sharing, VM shortcut capture and pointer lock/raw motion are supported. Press `Super+Shift+Esc` to reclaim input at any time. Flatpak email requests open your configured mail client.
 
 Reprise also ships an integrated RDP server for single-user sessions and multi-user remote logins under `reprise-login` ([remote-desktop.md](remote-desktop.md)).
 

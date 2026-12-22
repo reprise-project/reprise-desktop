@@ -5,6 +5,7 @@
 //! object the compositor already dropped finds nothing behind its id.
 
 use std::collections::BTreeSet;
+use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use smithay::reexports::wayland_server::{
@@ -26,6 +27,7 @@ use proto::reprise_input_capture_v1::{self, RepriseInputCaptureV1};
 use proto::reprise_input_v1::{self, RepriseInputV1};
 use proto::reprise_keys_v1::{self, RepriseKeysV1};
 use proto::reprise_lock_screen_v1::{self, RepriseLockScreenV1};
+use proto::reprise_prompt_v1::{self, ReprisePromptV1};
 use proto::reprise_sandboxed_v1::{self, RepriseSandboxedV1};
 use proto::reprise_shortcuts_v1::{self, RepriseShortcutsV1};
 use proto::reprise_x11_export_v1::{self, RepriseX11ExportV1};
@@ -55,7 +57,7 @@ pub mod proto {
     wayland_scanner::generate_server_code!("protocols/reprise-input-v1.xml");
 }
 
-const VERSION: u32 = 17;
+const VERSION: u32 = 18;
 const APP_STOPPED_SINCE: u32 = 17;
 
 pub const DEVICE_KEYBOARD: u32 = 1;
@@ -71,6 +73,8 @@ pub struct InputProto {
     /// The app's session the input being handled is from; None for input of any other source, and
     /// where the session is not known.
     pub session: Option<AppSession>,
+    /// The portal's prompts, as `describe_prompt` told them.
+    prompts: Vec<ReprisePromptV1>,
     /// Buttons whose press a consent prompt refused (`State::consent_refuses_button`).
     pub consent_held: Vec<u32>,
     /// The portal's `reprise_input_v1` objects of version 11 or later, which hear
@@ -90,7 +94,8 @@ pub enum InputSource {
     /// only for a session `reprise-rdp` started (`crates/portal/src/trusted.rs`).
     Remote,
     /// An app's RemoteDesktop session: a plain sender or a keys object. It drives the desktop
-    /// as `Remote` does, but never reaches a consent prompt (`crate::consent`).
+    /// as `Remote` does, but reaches only the consent prompts the person let it answer
+    /// (`crate::consent`).
     App,
     /// Virtual keyboards, virtual pointers and the compositor's own moves.
     #[default]
@@ -115,6 +120,7 @@ impl InputProto {
             keys: Default::default(),
             source: InputSource::Other,
             session: None,
+            prompts: Vec::new(),
             consent_held: Vec::new(),
             inputs: Vec::new(),
             unheard_stops: BTreeSet::new(),
@@ -133,6 +139,28 @@ impl InputProto {
             None => None,
         }
         .unwrap_or_default()
+    }
+
+    /// The app id of the session the input being handled is from, when that session may answer
+    /// permission prompts.
+    pub fn answering_app(&self) -> Option<&str> {
+        let may = match self.session? {
+            AppSession::Eis(id) => self.eis.get(id)?.answers_prompts(),
+            AppSession::Keys(id) => self.keys.answers_prompts(id),
+        };
+        Some(self.controlling_app()).filter(|app| may && !app.is_empty())
+    }
+
+    /// The app that asks in the permission prompt of process `pid`, which a session that may
+    /// answer prompts reaches unless it is that app's. None for a prompt only the person
+    /// answers: a remote control or input capture one, one the portal did not describe or gave no
+    /// app for, and one with two descriptions.
+    pub fn permission_asker(&self, pid: i32) -> Option<&str> {
+        let mut of_pid = (self.prompts.iter())
+            .filter_map(|r| r.data::<PromptData>())
+            .filter(|d| i32::try_from(d.pid) == Ok(pid));
+        let prompt = of_pid.next().filter(|_| of_pid.next().is_none())?;
+        (prompt.permission && !prompt.app.is_empty()).then_some(prompt.app.as_str())
     }
 
     /// Whether the input being handled goes to the capture's receiver instead of
@@ -270,7 +298,7 @@ impl Dispatch2<RepriseInputV1, State> for InputData {
         _dh: &DisplayHandle,
         data_init: &mut DataInit<'_, State>,
     ) {
-        use reprise_input_v1::{Error, Kind, Request};
+        use reprise_input_v1::{Error, Kind, PromptKind, Request};
         match request {
             Request::ConnectEis {
                 id,
@@ -345,11 +373,11 @@ impl Dispatch2<RepriseInputV1, State> for InputData {
                 state.watch_sandboxed(r);
             }
             Request::PickColor { id } => {
-                let r = data_init.init(id, ColorPickData);
+                let r = data_init.init(id, PickData::default());
                 state.open_color_pick(crate::colorpickview::Asker::Portal(r));
             }
             Request::PickArea { id, app } => {
-                let r = data_init.init(id, AreaPickData);
+                let r = data_init.init(id, PickData::default());
                 state.pick_area(r, app);
             }
             Request::ActiveWindow { id } => {
@@ -382,6 +410,20 @@ impl Dispatch2<RepriseInputV1, State> for InputData {
                     log::info!("lock mode: refused with {reason:?}");
                     send_ended(&r, reason);
                 }
+            }
+            Request::DescribePrompt {
+                id,
+                pid,
+                kind,
+                app_id,
+            } => {
+                let data = PromptData {
+                    pid,
+                    permission: kind == WEnum::Value(PromptKind::Permission),
+                    app: app_id,
+                };
+                let r = data_init.init(id, data);
+                state.inputproto.prompts.push(r);
             }
             Request::Destroy => {}
         }
@@ -518,13 +560,18 @@ pub struct EisClientData(Option<EisId>);
 impl Dispatch2<RepriseEisClientV1, State> for EisClientData {
     fn request(
         &self,
-        _state: &mut State,
+        state: &mut State,
         _client: &Client,
         _resource: &RepriseEisClientV1,
-        _request: reprise_eis_client_v1::Request,
+        request: reprise_eis_client_v1::Request,
         _dh: &DisplayHandle,
         _data_init: &mut DataInit<'_, State>,
     ) {
+        if let reprise_eis_client_v1::Request::AnswerPrompts { allow } = request
+            && let Some(c) = self.0.and_then(|id| state.inputproto.eis.get_mut(id))
+        {
+            c.answer_prompts(allow == 1);
+        }
     }
 
     fn destroyed(&self, state: &mut State, _client: ClientId, _resource: &RepriseEisClientV1) {
@@ -632,6 +679,9 @@ impl Dispatch2<RepriseKeysV1, State> for KeysData {
             Request::Keysym { keysym, state: s } => {
                 return state.keys_keysym(self.0, keysym, down(s));
             }
+            Request::AnswerPrompts { allow } => {
+                return state.inputproto.keys.answer_prompts(self.0, allow == 1);
+            }
             Request::Destroy => return,
             Request::PointerMotion { dx, dy } => Pointer::Motion(dx, dy),
             Request::PointerMotionAbsolute { output, x, y } => {
@@ -653,18 +703,33 @@ impl Dispatch2<RepriseKeysV1, State> for KeysData {
     }
 }
 
-pub struct ColorPickData;
+/// What a pick of the portal's knows: the app id `asker` gave, once.
+#[derive(Default)]
+pub struct PickData {
+    asker: OnceLock<String>,
+}
 
-impl Dispatch2<RepriseColorPickV1, State> for ColorPickData {
+impl PickData {
+    /// The app that asked for the pick of `r`; None when the portal gave none.
+    pub fn asker_of(r: &impl Resource) -> Option<&str> {
+        let app = r.data::<PickData>()?.asker.get()?;
+        Some(app.as_str()).filter(|a| !a.is_empty())
+    }
+}
+
+impl Dispatch2<RepriseColorPickV1, State> for PickData {
     fn request(
         &self,
         _state: &mut State,
         _client: &Client,
         _resource: &RepriseColorPickV1,
-        _request: reprise_color_pick_v1::Request,
+        request: reprise_color_pick_v1::Request,
         _dh: &DisplayHandle,
         _data_init: &mut DataInit<'_, State>,
     ) {
+        if let reprise_color_pick_v1::Request::Asker { app_id } = request {
+            let _ = self.asker.set(app_id);
+        }
     }
 
     fn destroyed(&self, state: &mut State, _client: ClientId, resource: &RepriseColorPickV1) {
@@ -672,22 +737,47 @@ impl Dispatch2<RepriseColorPickV1, State> for ColorPickData {
     }
 }
 
-pub struct AreaPickData;
-
-impl Dispatch2<RepriseAreaPickV1, State> for AreaPickData {
+impl Dispatch2<RepriseAreaPickV1, State> for PickData {
     fn request(
         &self,
         _state: &mut State,
         _client: &Client,
         _resource: &RepriseAreaPickV1,
-        _request: reprise_area_pick_v1::Request,
+        request: reprise_area_pick_v1::Request,
+        _dh: &DisplayHandle,
+        _data_init: &mut DataInit<'_, State>,
+    ) {
+        if let reprise_area_pick_v1::Request::Asker { app_id } = request {
+            let _ = self.asker.set(app_id);
+        }
+    }
+
+    fn destroyed(&self, state: &mut State, _client: ClientId, resource: &RepriseAreaPickV1) {
+        state.area_pick_gone(resource);
+    }
+}
+
+/// What `describe_prompt` said of a prompt.
+pub struct PromptData {
+    pid: u32,
+    permission: bool,
+    app: String,
+}
+
+impl Dispatch2<ReprisePromptV1, State> for PromptData {
+    fn request(
+        &self,
+        _state: &mut State,
+        _client: &Client,
+        _resource: &ReprisePromptV1,
+        _request: reprise_prompt_v1::Request,
         _dh: &DisplayHandle,
         _data_init: &mut DataInit<'_, State>,
     ) {
     }
 
-    fn destroyed(&self, state: &mut State, _client: ClientId, resource: &RepriseAreaPickV1) {
-        state.area_pick_gone(resource);
+    fn destroyed(&self, state: &mut State, _client: ClientId, resource: &ReprisePromptV1) {
+        state.inputproto.prompts.retain(|p| p != resource);
     }
 }
 

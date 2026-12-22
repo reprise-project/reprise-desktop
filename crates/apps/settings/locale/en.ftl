@@ -1329,6 +1329,8 @@ permissions-capture-keyboard-and-mouse = Capture keyboard and mouse
 permissions-use-usb-devices = Use USB devices
 permissions-share-the-screen = Share the screen
 permissions-remote-control = Remote control
+# Remote control by a program that was also let answer permission prompts. The column is narrow.
+permissions-remote-control-prompts = Remote control and prompts
 permissions-unidentified-programs = Unidentified programs
 permissions-the-answer-could-not-be-forgotten = The answer could not be forgotten.
 

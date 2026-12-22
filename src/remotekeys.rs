@@ -18,6 +18,8 @@ struct Keys {
     /// The app id of the app whose session this serves, "" when unnamed; None for the remote
     /// desktop server's.
     app: Option<String>,
+    /// `answer_prompts`: the person let the app's session answer permission prompts.
+    answers_prompts: bool,
     held: Vec<u32>,
     buttons: Vec<u32>,
     /// The key each keysym went down on, so its release finds it after a
@@ -60,6 +62,7 @@ impl KeysState {
         self.objects.push(Keys {
             id,
             app,
+            answers_prompts: false,
             held: Vec::new(),
             buttons: Vec::new(),
             syms: Vec::new(),
@@ -74,6 +77,16 @@ impl KeysState {
     /// The app id of object `id`'s app, "" when unnamed.
     pub fn app_of(&self, id: KeysId) -> Option<&str> {
         self.objects.iter().find(|k| k.id == id)?.app.as_deref()
+    }
+
+    pub fn answers_prompts(&self, id: KeysId) -> bool {
+        (self.objects.iter()).any(|k| k.id == id && k.answers_prompts)
+    }
+
+    pub fn answer_prompts(&mut self, id: KeysId, allow: bool) {
+        if let Some(k) = self.get_mut(id) {
+            k.answers_prompts = allow;
+        }
     }
 
     #[cfg(test)]

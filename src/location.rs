@@ -268,6 +268,14 @@ pub(crate) fn icons_landed(state: &mut State) {
     }
 }
 
+/// The program the location prompt `d` asks about, None for any other dialog.
+pub(crate) fn asker(d: &crate::dialog::Dialog) -> Option<&str> {
+    match &d.form()?.kind {
+        crate::dialog::Kind::Location(id) => Some(id),
+        _ => None,
+    }
+}
+
 /// The open location prompts: their index among the dialogs and the
 /// desktop id each asks about.
 fn prompts(state: &State) -> Vec<(usize, String)> {

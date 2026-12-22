@@ -270,7 +270,7 @@ impl FileChooser {
             move |parent, cancel| {
                 input.parent = parent;
                 input.start = start_in(asked);
-                dialog::run_toml(&["--file"], &input, &cancel)
+                dialog::run_toml(&["--file"], &input, None, &cancel)
                     .and_then(|s| {
                         toml::from_str(&s)
                             .map_err(|e| log::warn!("file answer: {e}"))

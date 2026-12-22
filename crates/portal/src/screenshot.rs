@@ -95,7 +95,7 @@ impl Screenshot {
         let asker = self.frontend.check(&hdr).await?;
         log::info!("PickColor for {app_id:?}");
         let request = crate::Served::new(server, &handle, &asker, &app_id).await?;
-        let pick = crate::inputlink::live(&self.link).and_then(|l| l.pick_color());
+        let pick = crate::inputlink::live(&self.link).and_then(|l| l.pick_color(&app_id));
         let answer = match pick {
             Some(pick) => picked(heard(&request, &pick).await),
             None => {
@@ -220,7 +220,7 @@ impl Screenshot {
                 if request.closed() {
                     return Ok(None);
                 }
-                match link.and_then(|l| l.pick_area(&name)) {
+                match link.and_then(|l| l.pick_area(&name, app_id)) {
                     Some(p) => heard(request, &p).await.map(Shot::Area),
                     None => return Err("the compositor has no region select".into()),
                 }
@@ -397,6 +397,7 @@ fn pick(
         turn,
         crate::picker::Purpose::Screenshot,
         &crate::remotedesktop::display_name(app_id),
+        crate::inputlink::Asks::Permission(app_id.into()),
         entries,
         None,
         delay.map_or(crate::picker::Extra::Nothing, crate::picker::Extra::Delay),

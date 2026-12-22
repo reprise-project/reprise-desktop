@@ -203,6 +203,7 @@ pub fn pick(
     _turn: Turn<'static>,
     purpose: Purpose,
     app: &str,
+    asks: crate::inputlink::Asks,
     entries: Vec<Entry>,
     preselect: Option<usize>,
     extra: Extra,
@@ -233,7 +234,7 @@ pub fn pick(
             })
             .collect(),
     };
-    let out = dialog::run_toml(&["--pick"], &input, &cancel)?;
+    let out = dialog::run_toml(&["--pick"], &input, Some(asks), &cancel)?;
     let c = parse_choice(&out)?;
     entries.into_iter().nth(c.index).map(|e| Picked {
         target: e.target,

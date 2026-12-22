@@ -1,8 +1,9 @@
 //! Input and the consent prompts: the portal's prompt windows (`Window::consent`), and the location
 //! prompt and the session-end box, consent forms ([`Form::set_consent`]). An app's RemoteDesktop
-//! session reaches none of them, and a notice at the prompt says so ([`crate::promptnotice`]).
+//! session reaches one only where [`State::app_may_answer`] lets it, and else a notice at the prompt
+//! says so ([`crate::promptnotice`]); the area overlay and colour picker a program asked for count
+//! as prompts such a session may always cancel.
 //! The keyring prompt a grant gave the keyboard is armed too ([`crate::mapfocus::KeyringGrant`]).
-//! An app's session can only cancel the area overlay and colour picker a program asked for.
 
 use std::time::Instant;
 
@@ -22,6 +23,28 @@ use crate::window::WindowId;
 impl State {
     fn app_input(&self) -> bool {
         self.inputproto.source == InputSource::App
+    }
+
+    /// Whether the app's session the input being handled is from may answer the prompt at `at`: the
+    /// person let it answer prompts, the prompt is no remote control or input capture one, and
+    /// the app it asks for is known and another. Asked at each press, so it holds for a session
+    /// that started, and a right that went, while the prompt was up.
+    fn app_may_answer(&self, at: At) -> bool {
+        let asker = match at {
+            At::Window(w) => {
+                (self.prompt_pid(w)).and_then(|pid| self.inputproto.permission_asker(pid))
+            }
+            // Nothing tells which program asked for the session's end.
+            At::Dialog(id) => (self.dialogs.views.iter().find(|v| v.id == id))
+                .and_then(|v| crate::location::asker(&v.dialog)),
+            At::Pick => (self.panels.region.as_ref()).map_or_else(
+                || self.panels.colorpick.as_ref()?.asker_app(),
+                |v| v.asker_app(),
+            ),
+        };
+        (self.inputproto.answering_app())
+            .zip(asker.filter(|a| !a.is_empty()))
+            .is_some_and(|(app, asker)| !app.eq_ignore_ascii_case(asker))
     }
 
     /// Window `w` became a prompt unless it `was` one: while it has the keyboard, its enter counts
@@ -165,8 +188,9 @@ impl State {
         Some(v.dialog.form_mut()?.open_page_mut()).filter(|f| f.is_consent())
     }
 
-    /// Whether `route` takes the key or text being typed, an app's RemoteDesktop session's, to a
-    /// consent prompt, which then says why it ignores it.
+    /// Whether the key or text being typed, an app's RemoteDesktop session's, stays away from the
+    /// consent prompt `route` takes it to: one the session may not answer, which then says why,
+    /// or one waiting for the picture after a wake.
     pub fn consent_refuses_text(&mut self, route: &KeyRoute) -> bool {
         let at = match route {
             _ if !self.app_input() => None,
@@ -180,10 +204,14 @@ impl State {
             .map(At::Dialog),
             _ => None,
         };
-        if let Some(at) = at {
-            promptnotice::show(self, at);
+        let Some(at) = at else {
+            return false;
+        };
+        if self.app_may_answer(at) {
+            return self.prompt_awaits_picture(route);
         }
-        at.is_some()
+        promptnotice::show(self, at);
+        true
     }
 
     /// The consent prompt a press of an app's RemoteDesktop session at `pos` stays away from.
@@ -191,7 +219,7 @@ impl State {
         if !self.app_input() {
             return None;
         }
-        match self.scene_hit(pos) {
+        let at = match self.scene_hit(pos) {
             Hit::Surface {
                 window: Some(w), ..
             }
@@ -203,15 +231,17 @@ impl State {
                 .filter(|v| v.dialog.form().is_some_and(|f| f.open_page().is_consent()))
                 .map(|v| At::Dialog(v.id)),
             _ => None,
-        }
+        };
+        at.filter(|&at| !self.app_may_answer(at))
     }
 
     /// Whether an app's RemoteDesktop session's button or key stays away from the area overlay
-    /// or colour picker a program asked for: only one that `cancels` reaches them.
+    /// or colour picker a program asked for: only one that `cancels` reaches them, unless the
+    /// session may answer them.
     pub fn consent_refuses_pick(&self, cancels: bool) -> bool {
         let region = self.panels.region.as_ref().is_some_and(|v| v.asked());
         let colour = self.panels.colorpick.as_ref().is_some_and(|v| v.asked());
-        self.app_input() && !cancels && (region || colour)
+        self.app_input() && !cancels && (region || colour) && !self.app_may_answer(At::Pick)
     }
 
     /// Whether key `code`, pressed or released and routed to `route`, stays away from a consent
@@ -287,8 +317,8 @@ impl State {
     /// [`State::consent_refuses_press`] for a button, finger or tablet tip going down at `pos`.
     /// One on the keyring prompt a grant focused, or on a consent form, while another window or
     /// dialog has the keyboard gives the prompt the keyboard, starting its arm, and reaches nothing.
-    /// One of an app's RemoteDesktop session on a consent prompt changes nothing but to have the
-    /// prompt say why.
+    /// One of an app's RemoteDesktop session on a consent prompt it may not answer changes nothing
+    /// but to have the prompt say why.
     pub fn consent_refuses_down(&mut self, pos: Point<f64, Logical>) -> bool {
         if let Some(at) = self.app_refused_at(pos) {
             promptnotice::show(self, at);
@@ -404,6 +434,9 @@ impl State {
 }
 
 #[cfg(test)]
+pub(crate) mod answering;
+
+#[cfg(test)]
 pub(crate) mod tests {
     use std::time::Instant;
 
@@ -444,7 +477,7 @@ pub(crate) mod tests {
         }
     }
 
-    fn click(h: &mut Harness, source: InputSource, t: &Toplevel) {
+    pub(crate) fn click(h: &mut Harness, source: InputSource, t: &Toplevel) {
         let r = h.state.win(t.id).unwrap().frame_rect();
         let at = Point::from((f64::from(r.x + r.width / 2), f64::from(r.y + r.height / 2)));
         h.from(source, |s| {
@@ -1694,7 +1727,7 @@ pub(crate) mod tests {
 
     /// A plain window under an input method's keyboard grab: the input method and its virtual
     /// keyboard.
-    fn under_input_method(h: &mut Harness) -> (TestClient, usize) {
+    pub(crate) fn under_input_method(h: &mut Harness) -> (TestClient, usize) {
         h.output("o", 800, 600);
         let mut c = h.connect();
         h.map_toplevel(&mut c, "app", 300, 150);
@@ -1713,7 +1746,7 @@ pub(crate) mod tests {
         });
     }
 
-    fn consent_prompt(h: &mut Harness) -> TestClient {
+    pub(crate) fn consent_prompt(h: &mut Harness) -> TestClient {
         let mut p = h.connect_as(crate::mapfocus::TEST_PROMPT_PID);
         h.map_toplevel(&mut p, crate::mapfocus::CONSENT_APP_ID, 300, 150);
         p

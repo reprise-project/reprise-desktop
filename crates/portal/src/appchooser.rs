@@ -85,7 +85,8 @@ impl AppChooser {
                 &app_id,
                 owner,
                 move |parent, cancel| {
-                    crate::access::ask(&crate::access::Input { parent, ..input }, cancel).granted
+                    crate::access::ask(&crate::access::Input { parent, ..input }, None, cancel)
+                        .granted
                 },
             )
             .await?;
