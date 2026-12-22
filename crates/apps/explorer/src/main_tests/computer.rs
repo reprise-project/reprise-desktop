@@ -446,7 +446,7 @@ fn a_phone_just_mounted_is_not_walked_to_through_local_disk() {
     let mut ctx = test_ctx();
     let mut ex = test_explorer(Place::Computer, &mut ctx);
     let here = Place::Folder(at.clone());
-    ex.open_device_mount(at.clone(), &mut ctx);
+    ex.open_mounted(at.clone(), &mut ctx);
     wake_until(&mut ex, &mut ctx, |ex| {
         ex.place == here && ex.filling.is_empty()
     });

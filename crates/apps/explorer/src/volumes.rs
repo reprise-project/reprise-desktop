@@ -141,7 +141,7 @@ impl Explorer {
         self.spawn_job(ctx, move || {
             let mounted = portable::mount(&d.uri);
             Box::new(move |ex: &mut Explorer, ctx: &mut Ctx| match mounted {
-                Ok(at) => ex.open_device_mount(at, ctx),
+                Ok(at) => ex.open_mounted(at, ctx),
                 Err(e) => ex.message_box(
                     &tr!(
                         "volumes-mount-device-and-open-could-not-open-name",
@@ -155,12 +155,13 @@ impl Explorer {
         Reply::redraw()
     }
 
-    /// Goes into a phone's or camera's folder gvfs just mounted at `at`. gvfs lists the mount a
-    /// moment later; till then it counts as a drive's mount already, so the Folders tree walks to
-    /// it under Computer and not through Local Disk's gvfs folder.
-    pub(crate) fn open_device_mount(&mut self, at: std::path::PathBuf, ctx: &mut Ctx) -> Reply {
-        if !self.drive_mounts.contains(&at) {
-            self.drive_mounts.push(at.clone());
+    /// Goes to `at`, in the folder of a phone, camera or share gvfs just mounted. gvfs lists the
+    /// mount a moment later; till then it counts as a drive's mount already, so the Folders tree
+    /// walks to it under Computer and not through Local Disk's gvfs folder.
+    pub(crate) fn open_mounted(&mut self, at: std::path::PathBuf, ctx: &mut Ctx) -> Reply {
+        let mount = reprisefs::netshare::mount_of(&at);
+        if !self.drive_mounts.iter().any(|m| m == mount) {
+            self.drive_mounts.push(mount.to_path_buf());
         }
         self.go(Place::Folder(at), ctx)
     }

@@ -574,7 +574,7 @@ impl Explorer {
                     }
                     done => {
                         let reply = match done {
-                            Ok(Some(path)) => self.go(Place::Folder(path), ctx),
+                            Ok(Some(path)) => self.open_mounted(path, ctx),
                             Ok(None) => self.go(Place::Network(c.addr.uri()), ctx),
                             Err(_) => Reply::none(),
                         };
@@ -838,6 +838,43 @@ pub(crate) mod tests {
         assert_eq!(ex.place, Place::Network("smb://nas/".into()));
         assert_eq!(ex.place.title(), "nas");
         assert_eq!(ex.place.parent(), Some(Place::network()));
+    }
+
+    /// A share opens before gvfs lists it: the tree waits under Computer, never walking Local
+    /// Disk's folders, and picks the folder once the share is listed.
+    #[test]
+    fn a_share_just_connected_is_not_walked_to_through_local_disk() {
+        let mut ctx = test_ctx();
+        let dir = tempfile::tempdir().expect("tempdir");
+        let gvfs = dir.path().join("gvfs");
+        let share = gvfs.join("smb-share:server=nas,share=public");
+        let letters = share.join("Letters");
+        std::fs::create_dir_all(&letters).expect("mkdir");
+        let (mut ex, tx) = connecting("smb://nas/public/Letters", &mut ctx);
+        tx.send(Step::Done(Ok(Some(letters.clone())))).unwrap();
+        ex.poll_connection(&mut ctx);
+        let here = Place::Folder(letters);
+        crate::tests::wake_until(&mut ex, &mut ctx, |ex| {
+            ex.place == here && ex.filling.is_empty()
+        });
+        let picked = |ex: &Explorer| (ex.tree.selected.as_ref()).and_then(|p| ex.place_of(p));
+        assert_eq!(picked(&ex), Some(Place::Computer));
+        assert_eq!(ex.tree_path_of(&Place::Folder(gvfs)), None);
+
+        let snap = Snapshot {
+            gio: true,
+            shares: vec![netshare::Share {
+                name: "public on nas".into(),
+                icon: "folder-remote".into(),
+                path: share,
+                backend: "smb-share".into(),
+                host: "nas".into(),
+            }],
+        };
+        ex.shares_changed(snap, &mut ctx);
+        crate::tests::wake_until(&mut ex, &mut ctx, |ex| {
+            picked(ex) == Some(here.clone()) && ex.filling.is_empty()
+        });
     }
 
     /// A connection that lands takes Connect to Server and opens no box of its own, so a box a
