@@ -143,7 +143,7 @@ choices-interfaces-blue = Reprise Blue
 choices-interfaces-glass = Reprise Glass
 # wallpaper-modes
 choices-wallpaper-modes-picture = Picture
-choices-wallpaper-modes-slideshow = Slideshow
+choices-wallpaper-modes-slideshow = Slide show
 # remote-qualities
 choices-remote-qualities-speed = Speed
 choices-remote-qualities-balanced = Balanced
