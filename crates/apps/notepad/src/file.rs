@@ -345,7 +345,16 @@ impl Notepad {
 
     pub(crate) fn save_failed(&mut self, path: &Path, e: &std::io::Error) {
         log::warn!("save {}: {e}", path.display());
-        self.fail(&tr!("save-failed", path = path.display().to_string()));
+        self.fail(&match e.kind() {
+            std::io::ErrorKind::NotConnected => {
+                tr!(
+                    "save-no-server",
+                    name = file_label(path),
+                    why = reprisekit::ioerr::why(e)
+                )
+            }
+            _ => tr!("save-failed", path = path.display().to_string()),
+        });
     }
 
     /// Says why the open of `path` failed. `no` is the No answered before it, which the

@@ -679,6 +679,8 @@ impl Listed {
 pub enum Unread {
     /// A folder or server that did not list (gone, denied, unreachable): the view says so.
     Failed,
+    /// A folder on a share whose server went away, which the view says in these words.
+    Silent(String),
     /// An encrypted zip the window holds no password for, which a password box asks.
     Locked,
     /// What an error box says.
@@ -1024,7 +1026,11 @@ pub fn list(
                 Ok(items) => (items, None),
                 Err(e) => {
                     log::info!("explorer: listing {}: {e}", dir.display());
-                    (Vec::new(), Some(Unread::Failed))
+                    let unread = match reprisefs::netshare::silent(&dir) {
+                        Some(e) => Unread::Silent(e.to_string()),
+                        None => Unread::Failed,
+                    };
+                    (Vec::new(), Some(unread))
                 }
             };
             Listed {

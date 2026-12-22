@@ -94,6 +94,10 @@ changed-on-disk =
 save-failed =
     Cannot create the { $path } file.
     Make sure that the path and file name are correct.
+# $why is a sentence with no full stop: "The server nas no longer answers".
+save-no-server =
+    { $name } was not saved.
+    { $why }.
 # Save As named the file Notepad keeps the recovered text in: nothing was written or removed.
 saveas-recovery-file =
     { $path } holds this unsaved text until it is saved to another file.

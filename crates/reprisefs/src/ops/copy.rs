@@ -127,8 +127,8 @@ impl Made {
     /// Removes what the skipped entries of the whole tree left unfinished, now that the copy is
     /// about to land, and names in `left` each that still stays. `dir` is the copied folder, or why it
     /// cannot be reached.
-    fn settle(&mut self, dir: Result<BorrowedFd, &str>) {
-        let words = |e| reprisekit::ioerr::why(&e);
+    fn settle(&mut self, dest: &Path, dir: Result<BorrowedFd, &str>) {
+        let words = |e| reprisekit::ioerr::why(&crate::netshare::met(dest, e));
         for (name, why, cut) in self.cut.drain(..) {
             crate::progress::step();
             let removed = dir.map_err(str::to_owned);
@@ -147,7 +147,7 @@ impl Made {
                 let flags = libc::O_PATH | libc::O_DIRECTORY | libc::O_NOFOLLOW;
                 (at::c_name(name).and_then(|n| at::open_at(d, &n, flags))).map_err(words)
             });
-            made.settle(sub.as_ref().map(AsFd::as_fd).map_err(String::as_str));
+            made.settle(dest, sub.as_ref().map(AsFd::as_fd).map_err(String::as_str));
         }
     }
 
@@ -286,7 +286,7 @@ pub(crate) fn build_dir(
     );
     copy_entries(held_from, held_to, entries, 0, stop, gadget, &mut made)
         .and_then(|()| still_at(parent.as_fd(), &name, here))
-        .map(|()| made.settle(Ok(made_here.as_fd())))
+        .map(|()| made.settle(dest, Ok(made_here.as_fd())))
         .and_then(|()| super::fileio::copy_meta(&from, &from_meta, &made_here, false, gadget))
         .map(|()| made)
         .inspect_err(|_| {

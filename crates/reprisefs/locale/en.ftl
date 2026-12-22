@@ -269,7 +269,7 @@ left-out-unfinished = { $path } (an unfinished copy is left there: { $why })
 # A copy whose drive or server went away before what it had written could be removed. $path is the
 # hidden item left there.
 unfinished-copy-title = Unfinished Copy Left Behind
-unfinished-copy = An unfinished copy could not be removed. Once the drive or server answers again, you can delete it: { $path } (a hidden item)
+unfinished-copy = { $path } is an unfinished copy that could not be removed. It is hidden. Delete it once the drive or server answers again.
 # A move of one item whose source stayed whole.
 left-out-kept-changed = { $name } changed while it was moved, so it stays where it was. The copy holds it as it was before the change.
 left-out-kept-stuck = { $name } was copied but stays where it was, as it cannot be removed: { $why }
@@ -373,6 +373,11 @@ shortcut-no-location = Type the location of an item or a command.
 
 ## A location that stops answering
 not-responding = The location is not responding.
+# Why a file operation failed, after a colon ("Cannot copy photo.png: ..."), so with no full stop.
+server-silent = The server { $server } no longer answers
+# A save whose drive went away halfway. $why is why the drive failed ("The server nas no longer
+# answers"), $file the name of a hidden file. No full stop at the end.
+save-left-under = { $why }. The new version is in the hidden file { $file } in the same folder
 not-responding-unchanged = The location is not responding. Nothing was changed.
 not-responding-may-change = The location is not responding. The change may still be made once it answers.
 

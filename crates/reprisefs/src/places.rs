@@ -645,14 +645,19 @@ pub(crate) fn drive_mount_id(mountinfo: Option<&[u8]>, id: Option<u64>) -> bool 
 /// Where the mount with id `id` is mounted when it is gvfs's FUSE mount, per `mountinfo`.
 pub(crate) fn gvfs_root(mountinfo: &[u8], id: u64) -> Option<PathBuf> {
     let want = id.to_string();
-    mountinfo.split(|&b| b == b'\n').find_map(|line| {
+    gvfs_mounts(mountinfo).find_map(|(id, root)| (id == want.as_bytes()).then_some(root))
+}
+
+/// The id and mount point of each gvfs FUSE mount `mountinfo` lists.
+pub(crate) fn gvfs_mounts(mountinfo: &[u8]) -> impl Iterator<Item = (&[u8], PathBuf)> {
+    mountinfo.split(|&b| b == b'\n').filter_map(|line| {
         let mut fields = line.split(|&b| b == b' ');
         let mount_id = fields.next()?;
         let mount = fields.nth(3)?;
         // The file system type follows the ` - ` that ends the optional fields.
         let at = line.windows(3).position(|w| w == b" - ")?;
         let fs = line[at + 3..].split(|&b| b == b' ').next()?;
-        (mount_id == want.as_bytes() && fs == b"fuse.gvfsd-fuse").then(|| mount_path(mount))
+        (fs == b"fuse.gvfsd-fuse").then(|| (mount_id, mount_path(mount)))
     })
 }
 
