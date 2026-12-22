@@ -392,12 +392,17 @@ pub struct WallpaperConfig {
     pub outputs: Vec<OutputWallpaper>,
 }
 
+/// The `[[outputs]] wallpaper` of an output that shows no picture, whatever the others show.
+pub const PLAIN_WALLPAPER: &str = "none";
+
 /// One output's own wallpaper keys from its `[[outputs]]` entry, matched by connector name.
 #[derive(Clone, Debug, PartialEq)]
 pub struct OutputWallpaper {
     pub name: String,
     /// Shown on every desktop in place of `image`, a desktop's own picture and the slideshow.
     pub image: Option<PathBuf>,
+    /// [`PLAIN_WALLPAPER`]: the desktop color alone in their place; `image` is None.
+    pub plain: bool,
     pub position: Option<reprisekit::wallpaper::Position>,
 }
 
@@ -415,6 +420,14 @@ impl WallpaperConfig {
     /// Output `name`'s own picture, which it shows on every desktop.
     pub fn output_image(&self, name: &str) -> Option<&std::path::Path> {
         self.output(name)?.image.as_deref()
+    }
+
+    /// The outputs that do not follow the shared picture: each by name with its own, None for the
+    /// desktop colour alone ([`PLAIN_WALLPAPER`]).
+    pub fn own_pictures(&self) -> impl Iterator<Item = (&str, Option<&std::path::Path>)> {
+        (self.outputs.iter())
+            .filter(|o| o.plain || o.image.is_some())
+            .map(|o| (o.name.as_str(), o.image.as_deref()))
     }
 
     /// How output `name` places its picture: its own `wallpaper_position`, else `position`.

@@ -48,12 +48,12 @@ use crate::{
     waterview::Pane,
 };
 
-/// Which picture each output shows: its own, else `shared`.
+/// Which picture each output shows: its own (None for the desktop color alone), else `shared`.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Paths {
     pub shared: Option<PathBuf>,
     /// By connector name, as `[[outputs]]` names them.
-    pub own: Vec<(String, PathBuf)>,
+    pub own: Vec<(String, Option<PathBuf>)>,
 }
 
 impl Paths {
@@ -67,25 +67,27 @@ impl Paths {
 
     /// `shared` on every output without a picture of its own in `config`.
     pub fn with_own(shared: Option<PathBuf>, config: &WallpaperConfig) -> Paths {
-        let own = (config.outputs.iter())
-            .filter_map(|o| Some((o.name.clone(), o.image.clone()?)))
+        let own = (config.own_pictures())
+            .map(|(name, p)| (name.to_string(), p.map(Path::to_path_buf)))
             .collect();
         Paths { shared, own }
     }
 
     pub fn of(&self, output: &str) -> Option<&Path> {
-        (self.own.iter())
-            .find(|(n, _)| n == output)
-            .map(|(_, p)| p.as_path())
-            .or(self.shared.as_deref())
+        match self.own.iter().find(|(n, _)| n == output) {
+            Some((_, own)) => own.as_deref(),
+            None => self.shared.as_deref(),
+        }
     }
 
     pub(crate) fn is_empty(&self) -> bool {
-        self.shared.is_none() && self.own.is_empty()
+        self.all().next().is_none()
     }
 
     fn all(&self) -> impl Iterator<Item = &Path> {
-        (self.shared.iter().map(PathBuf::as_path)).chain(self.own.iter().map(|(_, p)| p.as_path()))
+        (self.shared.iter())
+            .chain(self.own.iter().filter_map(|(_, p)| p.as_ref()))
+            .map(PathBuf::as_path)
     }
 }
 
@@ -239,7 +241,7 @@ pub struct Wallpaper {
     nodes: Vec<(Output, WallpaperNode)>,
     /// The pictures this one replaces, still on screen under it until this one has faded in:
     /// their buffers, and the fade's start once it runs.
-    fading: Vec<BufferId>,
+    fading: Vec<(Output, BufferId)>,
     fade: Option<Instant>,
     /// How long this picture takes to fade in over the one before.
     fade_for: Duration,
@@ -551,9 +553,9 @@ impl Wallpaper {
     }
 
     /// Whether output `name` shows the desktop colour alone: no picture of its own or shared, none
-    /// decoded or drawn yet, and none fading out.
+    /// decoded or drawn yet, and none of its own fading out.
     pub(crate) fn shows_nothing_on(&self, name: &str, position: Position) -> bool {
-        self.fading.is_empty()
+        self.fading.iter().all(|(o, _)| o.name() != name)
             && self
                 .picture_at(name, position)
                 .is_none_or(|p| p.failed || !p.shows_something())
@@ -627,7 +629,7 @@ impl Wallpaper {
             .iter()
             .map(|(o, n)| (o.clone(), n.buffer))
             .collect();
-        (shown, self.fading.clone())
+        (shown, self.fading.iter().map(|(_, b)| *b).collect())
     }
 }
 
@@ -833,8 +835,8 @@ impl State {
 
     /// Replace the wallpaper with `paths`: over `fade` the outputs whose picture changes fade
     /// from the one before, which stays under until then; with none they show the desktop colour
-    /// until theirs lands. Outputs whose picture stays keep their buffers, and pictures still shown
-    /// are carried over undecoded again.
+    /// until theirs lands, and an output left with no picture shows it at once. Outputs whose
+    /// picture stays keep their buffers, and pictures still shown are carried over undecoded again.
     fn change_wallpaper(&mut self, paths: Paths, fade: Option<Duration>) {
         if paths.is_empty() {
             self.clear_wallpaper();
@@ -866,9 +868,9 @@ impl State {
                 let name = o.name();
                 if old.paths.of(&name) == next.paths.of(&name) {
                     next.nodes.push((o, n));
-                } else if fade.is_some() && !n.fades {
+                } else if fade.is_some() && !n.fades && next.paths.of(&name).is_some() {
                     self.scene.set_opacity(n.buffer, 1.0);
-                    next.fading.push(n.buffer);
+                    next.fading.push((o, n.buffer));
                 } else {
                     self.scene.destroy(n.buffer);
                     cut = true;
@@ -878,7 +880,21 @@ impl State {
                 cut |= !old.fading.is_empty();
                 self.end_fade(old.fading);
             } else {
-                next.fading.extend(old.fading);
+                // An output with no picture now shows the desktop colour at once.
+                let (gone, kept): (Vec<_>, Vec<_>) =
+                    (old.fading.into_iter()).partition(|(o, _)| next.paths.of(&o.name()).is_none());
+                cut |= !gone.is_empty();
+                self.end_fade(gone);
+                next.fading.extend(kept);
+                if next.fading.is_empty() {
+                    for (_, n) in next.nodes.iter_mut().filter(|(_, n)| n.fades) {
+                        self.scene.set_opacity(n.buffer, 1.0);
+                        n.fades = false;
+                    }
+                }
+            }
+            if running || next.fading.is_empty() {
+                self.water_fade(1.0);
             }
         }
         self.wallpaper = Some(next);
@@ -1106,8 +1122,8 @@ impl State {
         }
     }
 
-    fn end_fade(&mut self, fading: Vec<BufferId>) {
-        for b in fading {
+    fn end_fade(&mut self, fading: Vec<(Output, BufferId)>) {
+        for (_, b) in fading {
             self.scene.destroy(b);
         }
     }
@@ -1151,9 +1167,7 @@ impl State {
             Vec::new()
         };
         self.water_fade(t);
-        for b in fading {
-            self.scene.destroy(b);
-        }
+        self.end_fade(fading);
         if done {
             self.release_wallpaper();
         }
@@ -1730,13 +1744,13 @@ impl State {
     }
 
     /// An empty wallpaper buffer under the desktop icons; over `fading`, unseen until the fade.
-    fn wallpaper_node(&mut self, fading: &[BufferId]) -> WallpaperNode {
+    fn wallpaper_node(&mut self, fading: &[(Output, BufferId)]) -> WallpaperNode {
         let n = self.scene.buffer_create(self.layers.background);
         self.scene.buffer_set_opaque(n);
         // Desktop water draws the picture in its place.
         self.scene.set_enabled(n, !self.water_on());
         self.scene.lower_to_bottom(n);
-        for &old in fading {
+        for &(_, old) in fading {
             self.scene.lower_to_bottom(old);
         }
         if !fading.is_empty() {
@@ -1754,7 +1768,7 @@ impl State {
 
     /// Compose `image` for `out`'s `fit` on a job; it shows unless the picture or the fit wanted
     /// changed meanwhile. The last output's picture to land starts the fade from the one before
-    /// (`fading_in` holds the water's under it until then).
+    /// (`fading_in` holds the water's under it until then, unless that fade was dropped meanwhile).
     fn compose_wallpaper(
         &mut self,
         out: Output,
@@ -1783,6 +1797,7 @@ impl State {
                 if !node.takes(fit) {
                     return;
                 }
+                let fading_in = fading_in && node.fades;
                 let b = fit.rect;
                 state.scene.set_position(node.buffer, b.x, b.y);
                 let renderer = state.backend.as_mut().map(|b| &mut b.renderer);
@@ -2316,7 +2331,11 @@ mod tests {
         h.state.switch_desktop(1);
         h.state.switch_desktop(2);
         let w = h.state.wallpaper.as_ref().unwrap();
-        assert_eq!(w.fading, vec![first], "desktop 1's picture stays under");
+        assert_eq!(
+            w.buffers().1,
+            vec![first],
+            "desktop 1's picture stays under"
+        );
         assert!(h.state.scene.enabled(first));
         assert_eq!(h.state.scene.opacity(first), Some(1.0));
     }
@@ -2336,7 +2355,11 @@ mod tests {
         let second = shown_buffer(&h);
         h.state.switch_desktop(2);
         let w = h.state.wallpaper.as_ref().unwrap();
-        assert_eq!(w.fading, vec![second], "desktop 2's picture stays under");
+        assert_eq!(
+            w.buffers().1,
+            vec![second],
+            "desktop 2's picture stays under"
+        );
         assert_eq!(h.state.scene.opacity(second), Some(1.0));
     }
 
@@ -2540,7 +2563,7 @@ mod tests {
         w.release();
         assert!(held(&w), "the output is still composing");
         w.nodes[0].1.shown(fit, None);
-        w.fading.push(scene.buffer_create(root));
+        w.fading.push((output("A-1"), scene.buffer_create(root)));
         w.release();
         assert!(held(&w), "the fade has not run");
         w.fading.clear();
@@ -3098,7 +3121,7 @@ mod tests {
             (output("B-1"), node(&mut scene)),
         ];
         assert!(!w.fade_due(), "no picture before to fade from");
-        w.fading.push(scene.buffer_create(root));
+        w.fading.push((output("A-1"), scene.buffer_create(root)));
         assert!(!w.fade_due(), "both outputs still composing");
         w.nodes[0].1.shown(fit, None);
         assert!(!w.fade_due(), "the second output still composing");
@@ -3235,6 +3258,163 @@ mod tests {
         (w.nodes.iter())
             .find(|(o, _)| o.name() == name)
             .map(|(_, n)| n.buffer)
+    }
+
+    #[test]
+    fn an_output_set_to_none_shows_the_desktop_colour_and_the_rest_the_shared_picture() {
+        let mut h = own_picture_on_b();
+        let own = &mut h.state.config.wallpaper.outputs;
+        let b = own.iter_mut().find(|o| o.name == "B-1").unwrap();
+        (b.image, b.plain) = (None, true);
+        let shown = node_of(&h, "B-1").expect("B-1's picture");
+        h.state.apply_wallpaper_config();
+        let w = h.state.wallpaper.as_ref().unwrap();
+        assert!(node_of(&h, "B-1").is_none() && !w.buffers().1.contains(&shown));
+        assert_eq!(w.paths.of("B-1"), None);
+        assert_eq!(w.paths.of("A-1"), Some(Path::new("reprise:tarn/blue")));
+        let b = out(&h, "B-1");
+        assert!(h.state.wallpaper_ready(&b), "nothing to wait for");
+        assert!(h.state.wallpaper_canvas(&b, 1).is_none());
+    }
+
+    #[test]
+    fn an_output_set_to_none_before_a_fade_starts_drops_the_picture_it_showed() {
+        let mut h = own_picture_on_b();
+        let (a, b) = (node_of(&h, "A-1").unwrap(), node_of(&h, "B-1").unwrap());
+        let set_b = |h: &mut crate::harness::Harness, image: Option<&str>| {
+            let own = &mut h.state.config.wallpaper.outputs;
+            let b = own.iter_mut().find(|o| o.name == "B-1").unwrap();
+            (b.image, b.plain) = (image.map(PathBuf::from), image.is_none());
+        };
+        h.state.config.wallpaper.image = Some("reprise:tarn/dusk".into());
+        set_b(&mut h, Some("reprise:fold/teal"));
+        h.state.apply_wallpaper_config();
+        let w = h.state.wallpaper.as_ref().unwrap();
+        let under = w.buffers().1;
+        assert!(w.fade.is_none() && under.contains(&a) && under.contains(&b));
+
+        set_b(&mut h, None);
+        h.state.apply_wallpaper_config();
+        let under = h.state.wallpaper.as_ref().unwrap().buffers().1;
+        assert!(!under.contains(&b), "B-1 shows the desktop colour");
+        assert!(under.contains(&a), "A-1's picture waits for its fade");
+    }
+
+    #[test]
+    fn an_output_joining_while_the_last_fading_picture_goes_is_shown() {
+        let mut h = own_picture_on_b();
+        let own = |h: &mut crate::harness::Harness, image: Option<&str>| {
+            let own = &mut h.state.config.wallpaper.outputs;
+            let b = own.iter_mut().find(|o| o.name == "B-1").unwrap();
+            (b.image, b.plain) = (image.map(PathBuf::from), image.is_none());
+            h.state.apply_wallpaper_config();
+        };
+        own(&mut h, Some("reprise:fold/teal"));
+        h.add_output("D-1", 320, 200, None);
+        let d = node_of(&h, "D-1").expect("D-1's picture");
+        assert_eq!(h.state.scene.opacity(d), Some(0.0), "it waits for the fade");
+        own(&mut h, None);
+        assert!(h.state.wallpaper.as_ref().unwrap().fading.is_empty());
+        assert_eq!(node_of(&h, "D-1"), Some(d));
+        assert_eq!(h.state.scene.opacity(d), Some(1.0));
+    }
+
+    /// [`own_picture_on_b`] with water on.
+    fn own_picture_on_b_in_water() -> crate::harness::Harness {
+        let mut h = own_picture_on_b();
+        h.state.config.wallpaper.water = reprisekit::water::Water::Calm;
+        h.state.water_configured();
+        h
+    }
+
+    fn set_own_on_b(h: &mut crate::harness::Harness, image: Option<&str>) {
+        let own = &mut h.state.config.wallpaper.outputs;
+        let b = own.iter_mut().find(|o| o.name == "B-1").unwrap();
+        (b.image, b.plain) = (image.map(PathBuf::from), image.is_none());
+        h.state.apply_wallpaper_config();
+    }
+
+    fn asks_for_frames(h: &crate::harness::Harness, name: &str) -> bool {
+        h.state.water.next_step(&out(h, name)).is_some()
+    }
+
+    #[test]
+    fn water_on_an_output_set_to_none_shows_the_colour_while_another_fades() {
+        let mut h = own_picture_on_b_in_water();
+        h.state.config.wallpaper.image = Some("reprise:tarn/dusk".into());
+        set_own_on_b(&mut h, None);
+        let under = h.state.wallpaper.as_ref().unwrap().buffers().1;
+        assert!(!under.is_empty(), "A-1's picture waits for its fade");
+        let bg = h.state.config.theme.colors.background;
+        assert_eq!(h.state.water.solid_on("B-1"), Some(bg));
+        assert_eq!(h.state.water.solid_on("A-1"), None);
+    }
+
+    #[test]
+    fn water_waiting_for_a_fade_that_is_dropped_goes_still() {
+        let Ok(mut renderer) = reprisefx::headless::renderer() else {
+            reprisekit::pins::skipped("no renderer");
+            return;
+        };
+        let mut h = own_picture_on_b_in_water();
+        set_own_on_b(&mut h, Some("reprise:fold/teal"));
+        let d = h.add_output("D-1", 320, 200, None);
+        h.state.water.import_panes(&mut renderer);
+        let landed = Canvas::new(320, 200);
+        (h.state).water_wallpaper(&d, Pane::Desktop, &landed, None, true);
+        h.state.water.import_panes(&mut renderer);
+        assert!(asks_for_frames(&h, "D-1"), "its picture waits for the fade");
+        set_own_on_b(&mut h, None);
+        h.state.water.import_panes(&mut renderer);
+        for name in ["A-1", "B-1", "D-1"] {
+            assert!(!asks_for_frames(&h, name), "{name}");
+        }
+    }
+
+    #[test]
+    fn water_in_a_fade_another_output_cuts_short_goes_still() {
+        let Ok(mut renderer) = reprisefx::headless::renderer() else {
+            reprisekit::pins::skipped("no renderer");
+            return;
+        };
+        let mut h = own_picture_on_b_in_water();
+        h.state.water.import_panes(&mut renderer);
+        h.state.config.wallpaper.image = Some("reprise:tarn/dusk".into());
+        h.state.apply_wallpaper_config();
+        h.until("the fade runs", |s| {
+            s.wallpaper.as_ref().is_some_and(|w| w.fade.is_some())
+        });
+        h.state.water.import_panes(&mut renderer);
+        assert!(asks_for_frames(&h, "A-1"), "its picture fades in");
+        set_own_on_b(&mut h, None);
+        h.state.water.import_panes(&mut renderer);
+        for name in ["A-1", "B-1", "C-1"] {
+            assert!(!asks_for_frames(&h, name), "{name}");
+        }
+    }
+
+    #[test]
+    fn a_picture_composed_for_a_fade_since_dropped_leaves_the_water_still() {
+        let Ok(mut renderer) = reprisefx::headless::renderer() else {
+            reprisekit::pins::skipped("no renderer");
+            return;
+        };
+        let (mut h, dir) = file_shown("dropped-fade");
+        h.state.config.wallpaper.water = reprisekit::water::Water::Calm;
+        h.state.water_configured();
+        h.state.water.import_panes(&mut renderer);
+        let w = h.state.wallpaper.as_mut().unwrap();
+        let image = Arc::clone(w.pictures[0].image.held().expect("the decode"));
+        let node = &mut w.nodes[0].1;
+        let fit = node.fit.expect("the fit shown");
+        node.composing = Some(fit);
+        assert!(!node.fades);
+        let a = out(&h, "A-1");
+        (h.state).compose_wallpaper(a, fit, fit.size(), image, true);
+        h.until("the picture lands", settled);
+        h.state.water.import_panes(&mut renderer);
+        assert!(!asks_for_frames(&h, "A-1"));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
@@ -3461,8 +3641,8 @@ mod tests {
         assert_eq!(w.paths.of("A-1"), Some(Path::new("reprise:tarn/dusk")));
         assert_eq!(node_of(&h, "B-1"), Some(b), "B-1 keeps its buffer");
         assert_eq!(h.state.scene.opacity(b), Some(1.0));
-        assert!(w.fading.contains(&a), "A-1's picture fades out");
-        assert!(!w.fading.contains(&b));
+        assert!(w.buffers().1.contains(&a), "A-1's picture fades out");
+        assert!(!w.buffers().1.contains(&b));
         for _ in 0..200 {
             if h.state.wallpaper.as_ref().unwrap().fading.is_empty() {
                 break;

@@ -141,7 +141,7 @@ impl SettingsApp {
         let wanted: Vec<PathBuf> = match shown {
             true => backgroundpage::pictures_in_view(
                 &self.sheet.pages[Page::Background.index()],
-                &self.listed_builtins,
+                &self.list_rows,
                 &self.wallpapers,
                 &ctx.forms().controls(),
             )
@@ -191,7 +191,7 @@ impl SettingsApp {
         if any && !backgroundpage::slideshow(&self.bg()) {
             backgroundpage::set_pictures(
                 &mut self.sheet.pages[Page::Background.index()],
-                &self.listed_builtins,
+                &self.list_rows,
                 &self.wallpapers,
                 &self.picture_icons,
             );
@@ -205,7 +205,7 @@ impl SettingsApp {
     pub(crate) fn draw_thumbs(&mut self, ctx: &Ctx) {
         let (px, scale) = (crate::menuhost::list_icon_px(ctx), ctx.icons.scale());
         let glass = appearancepage::glass(&self.want);
-        let built = self.listed_builtins.clone();
+        let built = self.list_rows.built.clone();
         self.thumbs_for = Some((glass.mode, built.clone()));
         self.thumbing = Some(self.spawn(move || {
             built
@@ -221,7 +221,7 @@ impl SettingsApp {
     pub(crate) fn thumbs_follow_mode(&mut self, ctx: &Ctx) {
         let mode = appearancepage::glass(&self.want).mode;
         if self.thumbs_for.as_ref().is_some_and(|(m, drawn)| {
-            *m != mode || !self.listed_builtins.iter().all(|b| drawn.contains(b))
+            *m != mode || !self.list_rows.built.iter().all(|b| drawn.contains(b))
         }) {
             self.draw_thumbs(ctx);
         }
@@ -232,29 +232,28 @@ impl SettingsApp {
     pub(crate) fn fill_wallpapers(&mut self) {
         self.follow_use_for();
         let folders = self.slide_folders();
-        let (slides, slideshow, wallpaper) = {
+        let target = self.bg_target();
+        let (slides, slideshow) = {
             let v = self.bg();
-            (
-                backgroundpage::slideshow(&v),
-                v.slideshow.clone(),
-                v.wallpaper.clone(),
-            )
+            (backgroundpage::slideshow(&v), v.slideshow.clone())
         };
+        let picked = backgroundpage::picked(&self.want, &target);
         let page = &mut self.sheet.pages[Page::Background.index()];
         if slides {
             backgroundpage::fill_folders(page, &folders, &slideshow, self.folder_icon.as_ref());
         } else {
-            self.listed_builtins = backgroundpage::fill(
+            self.list_rows = backgroundpage::fill(
                 page,
+                &target,
                 &self.wallpapers,
-                &wallpaper,
+                picked,
                 self.wallpaper_icons.as_ref(),
                 &self.thumbs,
             );
             let listed: HashSet<&PathBuf> = self.wallpapers.iter().collect();
             self.picture_icons.retain(|p, _| listed.contains(p));
             let pictures = &self.picture_icons;
-            backgroundpage::set_pictures(page, &self.listed_builtins, &self.wallpapers, pictures);
+            backgroundpage::set_pictures(page, &self.list_rows, &self.wallpapers, pictures);
         }
     }
 
@@ -371,25 +370,39 @@ impl SettingsApp {
             }
             return;
         }
-        let picked = match row.map(|i| backgroundpage::row(i, &self.listed_builtins)) {
+        let picked = match row.map(|i| backgroundpage::row(i, &self.list_rows)) {
             Some(backgroundpage::Row::Builtin(b)) => {
                 self.set_wallpaper(b.uri());
+                return;
+            }
+            Some(backgroundpage::Row::None) if matches!(self.bg_target(), Target::Monitor(_)) => {
+                self.set_wallpaper(repriseconf::config::PLAIN_WALLPAPER.into());
                 return;
             }
             Some(backgroundpage::Row::Picture(i)) => self.wallpapers.get(i).cloned(),
             _ => None,
         };
         if picked.is_some() && picked == wallpapers::expand(&self.bg().wallpaper) {
-            if self.bg_target() == Target::All {
-                self.for_all_monitors(OwnKey::Wallpaper);
-            }
-            return;
+            return self.pick_shown();
         }
         self.set_wallpaper(
             picked
                 .map(|p| p.to_string_lossy().into_owned())
                 .unwrap_or_default(),
         );
+    }
+
+    /// The file Use for's pick already shows was picked, in the config's spelling: every monitor
+    /// takes the one for all, and a monitor showing the shared one takes it as its own.
+    fn pick_shown(&mut self) {
+        match self.bg_target() {
+            Target::All => self.for_all_monitors(OwnKey::Wallpaper),
+            Target::Monitor(_) => {
+                let shown = self.bg().wallpaper.clone();
+                self.set_wallpaper(shown);
+            }
+            Target::Desktop(_) => {}
+        }
     }
 
     /// Browse... picked `path`: it joins the list if absent and becomes pending, keeping the config's spelling.
@@ -399,8 +412,8 @@ impl SettingsApp {
         wallpapers::place(&mut self.wallpapers, &path);
         if wallpapers::expand(&self.bg().wallpaper).as_ref() != Some(&path) {
             self.set_wallpaper(path.to_string_lossy().into_owned());
-        } else if self.bg_target() == Target::All {
-            self.for_all_monitors(OwnKey::Wallpaper);
+        } else {
+            self.pick_shown();
         }
         self.fill_wallpapers();
         self.want_preview();

@@ -836,6 +836,8 @@ backgroundpage-desktop-water = Desktop &water:
 backgroundpage-water-style = Water style
 backgroundpage-drag-on-the-desktop-to-stir = Drag on the desktop to stir.
 backgroundpage-none = (None)
+# The row that leaves a desktop or a monitor without a background of its own.
+backgroundpage-shared = (As everywhere else)
 # What a screen reader calls the list of pictures.
 backgroundpage-pictures = Pictures
 backgroundpage-home-owned = { $owner }&Home

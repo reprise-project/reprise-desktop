@@ -10,6 +10,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
+use repriseconf::config::PLAIN_WALLPAPER;
 use reprisekit::classic::assets::MONITOR_SCREEN;
 use reprisekit::classic::widgets::BUTTON_W;
 use reprisekit::controls::colorbutton::ColorButton;
@@ -450,17 +451,31 @@ pub fn use_for_rows(s: &Settings, monitors: &[Monitor]) -> Vec<String> {
         .collect()
 }
 
-/// `s` as the page shows it for `target`: its picture and position (its own, else the ones for
-/// all), never a slideshow; under a slideshow, no picture unless its own ([`preview`]).
-pub fn view<'a>(s: &'a Settings, target: &Target) -> Cow<'a, Settings> {
+/// `target`'s picture as `s` spells it: "" for a desktop or a monitor without one of its own, and
+/// [`PLAIN_WALLPAPER`] for a monitor showing the desktop colour alone.
+pub fn picked<'a>(s: &'a Settings, target: &Target) -> &'a str {
     let own = match target {
-        Target::All => return Cow::Borrowed(s),
+        Target::All => Some(&s.wallpaper),
         Target::Desktop(n) => s.wallpaper_desktops.get(*n),
         Target::Monitor(name) => (s.output_wallpapers.iter())
             .find(|o| o.name == *name)
             .map(|o| &o.wallpaper),
     };
-    let shared = if slideshow(s) { "" } else { &s.wallpaper };
+    own.map_or("", String::as_str)
+}
+
+/// `s` as the page shows it for `target`: its picture and position (its own, else the ones for
+/// all), never a slideshow; under a slideshow, no picture unless its own ([`preview`]).
+pub fn view<'a>(s: &'a Settings, target: &Target) -> Cow<'a, Settings> {
+    if *target == Target::All {
+        return Cow::Borrowed(s);
+    }
+    let wallpaper = match picked(s, target) {
+        "" if slideshow(s) => "",
+        "" => &s.wallpaper,
+        PLAIN_WALLPAPER => "",
+        own => own,
+    };
     let position = match target {
         Target::Monitor(name) => (s.output_wallpapers.iter())
             .find(|o| o.name == *name && !o.position.is_empty())
@@ -468,10 +483,7 @@ pub fn view<'a>(s: &'a Settings, target: &Target) -> Cow<'a, Settings> {
         _ => None,
     };
     Cow::Owned(Settings {
-        wallpaper: own
-            .filter(|p| !p.is_empty())
-            .map_or(shared, String::as_str)
-            .to_string(),
+        wallpaper: wallpaper.to_string(),
         wallpaper_position: position.unwrap_or(&s.wallpaper_position).clone(),
         slideshow: String::new(),
         ..s.clone()
@@ -482,7 +494,7 @@ pub fn view<'a>(s: &'a Settings, target: &Target) -> Cow<'a, Settings> {
 /// monitor without a picture of its own.
 pub fn preview<'a>(s: &'a Settings, target: &Target) -> Cow<'a, Settings> {
     let mut v = view(s, target);
-    if v.wallpaper.is_empty() && !slideshow(&v) && slideshow(s) {
+    if picked(s, target).is_empty() && !slideshow(&v) && slideshow(s) {
         v.to_mut().slideshow = s.slideshow.clone();
     }
     v
@@ -543,11 +555,11 @@ impl OwnKey {
     }
 }
 
-/// Give monitor `name` its own `value` for `key`; the value for all monitors (or none) leaves it
-/// without one. An entry left with neither is dropped.
+/// Give monitor `name` its own `value` for `key`; none, or the position for all monitors, leaves
+/// it without one. An entry left with neither is dropped.
 pub fn set_for_monitor(s: &mut Settings, name: &str, key: OwnKey, value: String) {
     let shared = match key {
-        OwnKey::Wallpaper => is_shared(s, &value),
+        OwnKey::Wallpaper => value.is_empty(),
         OwnKey::Position => value.is_empty() || value == s.wallpaper_position,
     };
     let list = &mut s.output_wallpapers;
@@ -676,93 +688,127 @@ fn home_check() -> String {
     }
 }
 
-/// Fill the list with [`rows`]. Returns the built-ins listed, for [`row`].
+/// What the list holds above its pictures, for [`row`].
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Listed {
+    /// The rows above the built-ins ([`lead`]).
+    pub lead: &'static [Row],
+    pub built: Vec<Builtin>,
+}
+
+impl Listed {
+    /// The first picture's row.
+    pub fn pictures_at(&self) -> usize {
+        self.lead.len() + self.built.len()
+    }
+}
+
+/// The rows above the built-ins for `target`: a desktop or a monitor can go without a picture of
+/// its own, and only a monitor can show none.
+fn lead(target: &Target) -> &'static [Row] {
+    match target {
+        Target::All => &[Row::None],
+        Target::Desktop(_) => &[Row::Shared],
+        Target::Monitor(_) => &[Row::Shared, Row::None],
+    }
+}
+
+/// Fill the list with [`rows`]. Returns what it lists, for [`row`].
 pub fn fill(
     form: &mut Form,
+    target: &Target,
     paths: &[PathBuf],
     picked: &str,
     icons: Option<&RowIcons>,
     thumbs: &[(Builtin, Rc<Canvas>)],
-) -> Vec<Builtin> {
-    let (rows, row_icons, built) = rows(paths, picked, icons, thumbs);
+) -> Listed {
+    let (rows, row_icons, listed) = rows(target, paths, picked, icons, thumbs);
     if let Some(Control::ListBox { list, icons }) = form.item_mut(WALLPAPER).map(|i| &mut i.control)
     {
         *list = rows;
         *icons = row_icons;
     }
-    built
+    listed
 }
 
-/// The "(None)" row's icon and a picture row's, each shared by the rows that wear it.
+/// The [`lead`] rows' icon and a picture row's, each shared by the rows that wear it.
 pub type RowIcons = (Option<Rc<Canvas>>, Option<Rc<Canvas>>);
 
-/// The list's rows: "(None)", the [`listed_builtins`] by [`builtin_label`], then each of `paths`
-/// by its [`row_labels`] with its path as its tip, with `picked` (the config's value: a path,
-/// `~/` opening at home, a `reprise:` built-in, or empty for none) selected and scrolled into
-/// view; each row's icon; and the built-ins listed, for [`row`]. `icons` are the "(None)" row's
-/// and a picture row's; `thumbs` the built-ins' drawn so far.
+/// The list's rows: the [`lead`] of `target`, the [`listed_builtins`] by [`builtin_label`],
+/// then each of `paths` by its [`row_labels`] with its path as its tip, with `picked` (the
+/// config's value: a path, `~/` opening at home, a `reprise:` built-in, [`PLAIN_WALLPAPER`], or
+/// empty for the first row) selected and scrolled into view; each row's icon; and what it
+/// lists, for [`row`]. `icons` are the "(None)" row's and a picture row's; `thumbs` the
+/// built-ins' drawn so far.
 pub fn rows(
+    target: &Target,
     paths: &[PathBuf],
     picked: &str,
     icons: Option<&RowIcons>,
     thumbs: &[(Builtin, Rc<Canvas>)],
-) -> (ListBox, Vec<Option<Rc<Canvas>>>, Vec<Builtin>) {
+) -> (ListBox, Vec<Option<Rc<Canvas>>>, Listed) {
+    let lead = lead(target);
     let built = listed_builtins(picked);
     let (names, folders): (Vec<String>, Vec<String>) = row_labels(paths).into_iter().unzip();
-    let rows: Vec<String> = std::iter::once(none_row_text().to_string())
+    let rows: Vec<String> = (lead.iter())
+        .map(|r| match r {
+            Row::Shared => tr!("backgroundpage-shared"),
+            _ => none_row_text(),
+        })
         .chain(built.iter().map(|b| builtin_label(*b)))
         .chain(names)
         .collect();
-    let at = match builtin(picked) {
-        Some(b) => built.iter().position(|x| *x == b).map_or(0, |i| i + 1),
-        None => expand(picked)
+    let at = match (picked, builtin(picked)) {
+        (PLAIN_WALLPAPER, _) => lead.iter().position(|r| *r == Row::None),
+        (_, Some(b)) => (built.iter().position(|x| *x == b)).map(|i| i + lead.len()),
+        (_, None) => expand(picked)
             .and_then(|p| paths.iter().position(|q| *q == p))
-            .map_or(0, |i| i + 1 + built.len()),
+            .map(|i| i + lead.len() + built.len()),
     };
     let (none, picture) = icons.cloned().unwrap_or_default();
     let mut list = ListBox::new(rows, None);
-    list.detail = std::iter::once(String::new())
+    list.detail = std::iter::repeat_n(String::new(), lead.len())
         .chain(std::iter::repeat_n(
             builtin_detail().to_string(),
             built.len(),
         ))
         .chain(folders)
         .collect();
-    list.tips = std::iter::repeat_n(String::new(), 1 + built.len())
+    list.tips = std::iter::repeat_n(String::new(), lead.len() + built.len())
         .chain(paths.iter().map(|p| p.display().to_string()))
         .collect();
-    list.select(at, LIST_ROWS);
-    let icons = std::iter::once(none)
+    list.select(at.unwrap_or(0), LIST_ROWS);
+    let icons = std::iter::repeat_n(none, lead.len())
         .chain(built.iter().map(|b| thumb_of(thumbs, *b)))
         .chain(std::iter::repeat_n(picture, paths.len()))
         .collect();
-    (list, icons, built)
+    (list, icons, Listed { lead, built })
 }
 
 fn thumb_of(thumbs: &[(Builtin, Rc<Canvas>)], b: Builtin) -> Option<Rc<Canvas>> {
     thumbs.iter().find(|t| t.0 == b).map(|t| t.1.clone())
 }
 
-/// Put `thumbs` on the rows of `built`, the built-ins a list [`fill`] filled,
+/// Put `thumbs` on the rows of the built-ins of `listed`, a list [`fill`] filled,
 /// leaving its selection and scroll as they are.
-pub fn set_thumbs(form: &mut Form, built: &[Builtin], thumbs: &[(Builtin, Rc<Canvas>)]) {
+pub fn set_thumbs(form: &mut Form, listed: &Listed, thumbs: &[(Builtin, Rc<Canvas>)]) {
     if let Some(Control::ListBox { icons, .. }) = form.item_mut(WALLPAPER).map(|i| &mut i.control) {
-        for (slot, b) in icons.iter_mut().skip(1).zip(built) {
+        for (slot, b) in icons.iter_mut().skip(listed.lead.len()).zip(&listed.built) {
             *slot = thumb_of(thumbs, *b);
         }
     }
 }
 
-/// Put `pictures`' row icons on the rows of `paths`, the pictures a list [`fill`] filled after
-/// `built`; a path without one keeps the picture icon.
+/// Put `pictures`' row icons on the rows of `paths`, the pictures of `listed`, a list [`fill`]
+/// filled; a path without one keeps the picture icon.
 pub fn set_pictures(
     form: &mut Form,
-    built: &[Builtin],
+    listed: &Listed,
     paths: &[PathBuf],
     pictures: &HashMap<PathBuf, Rc<Canvas>>,
 ) {
     if let Some(Control::ListBox { icons, .. }) = form.item_mut(WALLPAPER).map(|i| &mut i.control) {
-        for (slot, p) in icons.iter_mut().skip(1 + built.len()).zip(paths) {
+        for (slot, p) in icons.iter_mut().skip(listed.pictures_at()).zip(paths) {
             if let Some(t) = pictures.get(p) {
                 *slot = Some(t.clone());
             }
@@ -770,11 +816,11 @@ pub fn set_pictures(
     }
 }
 
-/// The pictures of `paths` whose rows the list shows, the list [`fill`] filled after `built`
-/// laid out with `cm`.
+/// The pictures of `paths` whose rows the list shows: `listed`, which [`fill`] filled, laid out
+/// with `cm`.
 pub fn pictures_in_view<'a>(
     form: &Form,
-    built: &[Builtin],
+    listed: &Listed,
     paths: &'a [PathBuf],
     cm: &ControlMetrics,
 ) -> Vec<&'a PathBuf> {
@@ -786,7 +832,7 @@ pub fn pictures_in_view<'a>(
     };
     let shown = list.rows_shown(listbox::layout(list, rect, cm).visible);
     (list.top..list.top + shown)
-        .filter_map(|r| r.checked_sub(1 + built.len()))
+        .filter_map(|r| r.checked_sub(listed.pictures_at()))
         .filter_map(|i| paths.get(i))
         .collect()
 }
@@ -811,18 +857,21 @@ pub fn picture_icon(t: &Canvas, px: i32, scale: i32) -> Canvas {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Row {
+    /// No picture of its own: the target shows what every desktop and monitor does.
+    Shared,
+    /// No picture: the desktop colour alone.
     None,
     Builtin(Builtin),
     Picture(usize),
 }
 
-/// What list row `i` stands for: "(None)", `built` (the built-ins [`fill`] listed), then the
-/// host's pictures.
-pub fn row(i: usize, built: &[Builtin]) -> Row {
-    match i.checked_sub(1) {
-        None => Row::None,
-        Some(k) if k < built.len() => Row::Builtin(built[k]),
-        Some(k) => Row::Picture(k - built.len()),
+/// What row `i` of `listed` stands for.
+pub fn row(i: usize, listed: &Listed) -> Row {
+    let above = listed.lead.len();
+    match (listed.lead.get(i), i.checked_sub(above)) {
+        (Some(r), _) => *r,
+        (None, Some(k)) if k < listed.built.len() => Row::Builtin(listed.built[k]),
+        _ => Row::Picture(i - listed.pictures_at()),
     }
 }
 
@@ -847,7 +896,7 @@ pub fn spread(s: &Settings, target: &Target, monitors: &[Monitor]) -> Option<Spr
     let own = |name: &str| {
         (s.output_wallpapers.iter())
             .find(|o| o.name == name)
-            .filter(|o| !o.wallpaper.is_empty())
+            .filter(|o| !is_shared(s, &o.wallpaper))
             .map(|o| expand(&o.wallpaper))
     };
     let position = |name: &str| {
@@ -1150,7 +1199,7 @@ mod tests {
         assert_eq!(
             s.wallpaper_desktops,
             ["", "reprise:tarn/dusk"],
-            "(None) drops it"
+            "no picture of its own drops it"
         );
         s.slideshow.clear();
         set_for_desktop(&mut s, 1, "~/w/a.jpg".into());
@@ -1274,6 +1323,12 @@ mod tests {
             "DP-1 spans alone: Fill"
         );
         assert_eq!(spread(&s, &one("DP-2"), &monitors), None);
+        s.output_wallpapers[0].wallpaper = "/w/a.png".into();
+        assert_eq!(
+            spread(&s, &Target::All, &monitors).map(|sp| sp.parts),
+            Some(vec![l, r]),
+            "the shared picture as its own spans with the rest"
+        );
         s.output_wallpapers[0].wallpaper = String::new();
         s.output_wallpapers[0].position = "fill".into();
         assert_eq!(spread(&s, &one("DP-2"), &monitors), None, "DP-2 fills");
@@ -1392,8 +1447,24 @@ mod tests {
             view(&s, &Target::Monitor("DP-1".into())).wallpaper_position,
             "fill"
         );
+        set_for_monitor(
+            &mut s,
+            "HDMI-A-1",
+            OwnKey::Wallpaper,
+            PLAIN_WALLPAPER.into(),
+        );
+        assert_eq!(picked(&s, &hdmi), "none");
+        let shown = preview(&s, &hdmi);
+        assert_eq!(
+            (&*shown.wallpaper, &*shown.slideshow),
+            ("", ""),
+            "the desktop colour alone, whatever the others show"
+        );
         set_for_monitor(&mut s, "HDMI-A-1", OwnKey::Wallpaper, String::new());
-        assert_eq!(s.output_wallpapers[0].wallpaper, "", "(None) drops it");
+        assert_eq!(
+            s.output_wallpapers[0].wallpaper, "",
+            "the shared row drops it"
+        );
         clear_for_monitors(&mut s, &["HDMI-A-1".into()], OwnKey::Position);
         assert!(
             s.output_wallpapers.is_empty(),
@@ -1412,6 +1483,27 @@ mod tests {
                 "2. Dell U2412M on HDMI-A-1".into()
             ]
         );
+    }
+
+    #[test]
+    fn a_monitor_lists_the_shared_picture_and_none_above_the_builtins() {
+        let mut f = page(Area::MIN);
+        let hdmi = Target::Monitor("HDMI-A-1".into());
+        for (target, picked, want) in [
+            (Target::All, "", Row::None),
+            (Target::Desktop(0), "", Row::Shared),
+            (hdmi.clone(), "", Row::Shared),
+            (hdmi.clone(), PLAIN_WALLPAPER, Row::None),
+            (
+                hdmi,
+                "reprise:tarn/dusk",
+                Row::Builtin(builtin("reprise:tarn/dusk").unwrap()),
+            ),
+        ] {
+            let listed = fill(&mut f, &target, &[], picked, None, &[]);
+            let at = selected(&f).unwrap();
+            assert_eq!(row(at, &listed), want, "{target:?} {picked:?}");
+        }
     }
 
     #[test]
@@ -1551,9 +1643,9 @@ mod tests {
             PathBuf::from("/w/Blue Hills.jpg"),
             PathBuf::from("/p/tile.PNG"),
         ];
-        let built = fill(&mut f, &paths, "/p/tile.PNG", None, &[]);
+        let built = fill(&mut f, &Target::All, &paths, "/p/tile.PNG", None, &[]);
         let n = builtins().len();
-        assert_eq!(built, builtins());
+        assert_eq!(built.built, builtins());
         match &f.item(WALLPAPER).unwrap().control {
             Control::ListBox { list, icons } => {
                 assert_eq!(list.items[0], "(None)");
@@ -1564,7 +1656,7 @@ mod tests {
             _ => panic!("the wallpaper list is a list box"),
         }
         assert_eq!(selected(&f).map(|i| row(i, &built)), Some(Row::Picture(1)));
-        fill(&mut f, &paths, "", None, &[]);
+        fill(&mut f, &Target::All, &paths, "", None, &[]);
         assert_eq!(selected(&f), Some(0), "no wallpaper is (None)");
     }
 
@@ -1573,8 +1665,8 @@ mod tests {
         let picture = Rc::new(Canvas::new(16, 16));
         let icons = (None, Some(picture.clone()));
         let paths: Vec<PathBuf> = (0..50).map(|i| format!("/p/{i}.png").into()).collect();
-        let (_, row_icons, built) = rows(&paths, "", Some(&icons), &[]);
-        let pictures = &row_icons[1 + built.len()..];
+        let (_, row_icons, built) = rows(&Target::All, &paths, "", Some(&icons), &[]);
+        let pictures = &row_icons[built.pictures_at()..];
         assert_eq!(pictures.len(), paths.len());
         for icon in pictures {
             assert!(
@@ -1596,7 +1688,7 @@ mod tests {
             "/w/dunes.jpg",
         ]
         .map(PathBuf::from);
-        fill(&mut f, &paths, "", None, &[]);
+        fill(&mut f, &Target::All, &paths, "", None, &[]);
         let n = builtins().len();
         match &f.item(WALLPAPER).unwrap().control {
             Control::ListBox { list, .. } => {
@@ -1628,6 +1720,7 @@ mod tests {
             .collect();
         let built = fill(
             &mut f,
+            &Target::All,
             &[PathBuf::from("/w/a.jpg")],
             "reprise:tarn/dusk",
             None,
@@ -1648,7 +1741,14 @@ mod tests {
         assert!(list.items.contains(&"Terraces (frost)".to_string()));
         assert_eq!(builtins().len(), 42 + 4);
         // The glass-coloured row is picked for its own spelling.
-        let built = fill(&mut f, &[], "reprise:caustic/glass", None, &[]);
+        let built = fill(
+            &mut f,
+            &Target::All,
+            &[],
+            "reprise:caustic/glass",
+            None,
+            &[],
+        );
         assert_eq!(
             selected(&f).map(|i| row(i, &built)),
             Some(Row::Builtin(builtin("reprise:caustic/glass").unwrap()))
@@ -1663,9 +1763,9 @@ mod tests {
         for uri in ["reprise:flow/grey", "reprise:caustic/hue-30-dark"] {
             let b = builtin(uri).unwrap();
             let thumbs = [(b, Rc::new(Canvas::new(16, 16)))];
-            let built = fill(&mut f, &paths, uri, None, &thumbs);
+            let built = fill(&mut f, &Target::All, &paths, uri, None, &thumbs);
             assert_eq!(
-                built.len(),
+                built.built.len(),
                 n + 1,
                 "{uri} is listed once, after the built-ins"
             );
@@ -1685,7 +1785,15 @@ mod tests {
             assert!(icons[n + 1].is_none(), "thumbnails are matched by built-in");
         }
         assert_eq!(
-            fill(&mut f, &paths, "reprise:flow/ember", None, &[]),
+            fill(
+                &mut f,
+                &Target::All,
+                &paths,
+                "reprise:flow/ember",
+                None,
+                &[]
+            )
+            .built,
             builtins()
         );
     }

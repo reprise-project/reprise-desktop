@@ -71,7 +71,7 @@ If the file is broken when you log in, Reprise starts with the defaults.
 
 `[wallpaper]` accepts an image file or a built-in wallpaper name (listed in `config.example.toml`). Built-ins render at screen resolution and cache in `$XDG_CACHE_HOME/reprise/wallpapers`. Glass-tinted built-ins redraw when the Glass colour or mode changes.
 
-Set `desktops` for per-desktop wallpapers (fading over `[workspaces] animation_ms`, or 250 ms without animation). Set `wallpaper` and `wallpaper_position` in an `[[outputs]]` entry to assign a monitor its own wallpaper, which overrides `image`, `desktops` and slideshows. Use Settings > Background > Use for to configure per-monitor or per-desktop images, and desktop menu > Next Desktop Background to advance a slideshow.
+Set `desktops` for per-desktop wallpapers (fading over `[workspaces] animation_ms`, or 250 ms without animation). Set `wallpaper` and `wallpaper_position` in an `[[outputs]]` entry to assign a monitor its own wallpaper, which overrides `image`, `desktops` and slideshows. `wallpaper = "none"` leaves that monitor on the desktop colour alone. Use Settings > Background > Use for to configure per-monitor or per-desktop images, and desktop menu > Next Desktop Background to advance a slideshow.
 
 Desktop water ripples the wallpaper on pointer movement, clicks, icon drops and window actions, and pauses under fullscreen windows. `water_rate` controls the simulation frame rate.
 

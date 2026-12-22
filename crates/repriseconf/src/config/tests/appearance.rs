@@ -1388,6 +1388,19 @@ fn an_output_shows_its_own_picture_and_position_else_the_wallpapers() {
 }
 
 #[test]
+fn an_output_with_wallpaper_none_shows_no_picture() {
+    let c = Config::parse(
+        "[wallpaper]\nimage = \"/w/a.jpg\"\n[[outputs]]\nname = \"DP-1\"\nwallpaper = \"none\"\n",
+    )
+    .unwrap();
+    let own = &c.wallpaper.outputs[..];
+    assert!(
+        matches!(own, [o] if o.plain && o.image.is_none()),
+        "{own:?}"
+    );
+}
+
+#[test]
 fn a_bad_output_wallpaper_is_left_out_and_keeps_the_outputs_other_keys() {
     let c = Config::parse(
         "[[outputs]]\nname = \"DP-1\"\nscale = 2\nwallpaper = \"reprise:lake\"\n\

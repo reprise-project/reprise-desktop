@@ -688,8 +688,8 @@ struct SettingsApp {
     /// ([`reprisekit::controls::listbox::icon_px`]); None before the first.
     list_icon_px: Option<i32>,
     folder_icon: Option<Canvas>,
-    /// The built-ins of the Background list's last Picture fill, from [`backgroundpage::fill`].
-    listed_builtins: Vec<Builtin>,
+    /// What the Background list's last Picture fill listed, from [`backgroundpage::fill`].
+    list_rows: backgroundpage::Listed,
     thumbs: Vec<(Builtin, Rc<Canvas>)>,
     thumbing: Option<Receiver<Vec<(Builtin, Canvas)>>>,
     /// The glass mode and the built-ins `thumbs` were drawn for, None before the first.
@@ -1008,8 +1008,9 @@ impl SettingsApp {
             .filter(|_| backgroundpage::builtin(&loaded.wallpaper).is_none())
             .into_iter()
             .collect();
-        let listed_builtins = backgroundpage::fill(
+        let list_rows = backgroundpage::fill(
             &mut sheet.pages[Page::Background.index()],
+            &backgroundpage::Target::All,
             &wallpapers,
             &loaded.wallpaper,
             None,
@@ -1171,7 +1172,7 @@ impl SettingsApp {
             wallpaper_icons: None,
             list_icon_px: None,
             folder_icon: None,
-            listed_builtins,
+            list_rows,
             thumbs: Vec::new(),
             thumbing: None,
             thumbs_for: None,

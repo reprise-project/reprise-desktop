@@ -120,7 +120,9 @@ fn output_wallpaper(
     o: &super::file::FileOutput,
     glass: &reprisekit::glass::Settings,
 ) -> Option<super::OutputWallpaper> {
-    let image = (o.wallpaper.as_deref()).and_then(|s| match picture(s, glass) {
+    let plain = o.wallpaper.as_deref() == Some(super::PLAIN_WALLPAPER);
+    let own = o.wallpaper.as_deref().filter(|_| !plain);
+    let image = own.and_then(|s| match picture(s, glass) {
         Ok(p) => p,
         Err(e) => {
             let key = format!("outputs.{}.wallpaper", o.name);
@@ -140,9 +142,10 @@ fn output_wallpaper(
             }
             parsed
         });
-    (image.is_some() || position.is_some()).then(|| super::OutputWallpaper {
+    (image.is_some() || plain || position.is_some()).then(|| super::OutputWallpaper {
         name: o.name.clone(),
         image,
+        plain,
         position,
     })
 }
