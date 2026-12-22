@@ -1252,8 +1252,18 @@ pub fn details_text(
 ///
 /// Image: dimensions, type, size. A plain file drops the dimensions and
 /// gains the date. A drive gets kind and date. Folders use [`folder_tip_lines`].
-pub fn infotip_lines(it: &Item, dims: Option<(u32, u32)>, is_12h: bool) -> Vec<String> {
+pub fn infotip_lines(
+    it: &Item,
+    dims: Option<(u32, u32)>,
+    title: Option<&str>,
+    is_12h: bool,
+) -> Vec<String> {
     let mut lines = Vec::new();
+    // An infotip never wraps, so a long title would run across the screen.
+    lines.extend(title.map(|t| {
+        let title = reprisekit::elide::shorten(t.to_string(), TIP_TITLE);
+        tr!("status-details-title", title = title)
+    }));
     if let Some((w, h)) = dims {
         lines.push(tr!(
             "status-infotip-lines-dimensions-w-x-h",
@@ -1275,6 +1285,9 @@ pub fn infotip_lines(it: &Item, dims: Option<(u32, u32)>, is_12h: bool) -> Vec<S
     }
     lines
 }
+
+/// The most of a title an infotip shows, in characters.
+const TIP_TITLE: usize = 80;
 
 /// Names listed per kind in a folder infotip.
 const TIP_NAMES: usize = 3;
@@ -1716,16 +1729,16 @@ mod tests {
     fn the_infotip_lines_for_each_kind() {
         let img = item("sample.jpg", false, "JPEG Image", 28_500);
         assert_eq!(
-            infotip_lines(&img, Some((800, 600)), true),
+            infotip_lines(&img, Some((800, 600)), None, true),
             ["Dimensions: 800 x 600", "Type: JPEG Image", "Size: 27.9 KB"]
         );
         // Before the worker answers, the date takes the dimensions' place.
-        let lines = infotip_lines(&img, None, true);
+        let lines = infotip_lines(&img, None, None, true);
         assert_eq!(lines[0], "Type: JPEG Image");
         assert!(lines[1].starts_with("Date Modified: "));
         assert_eq!(lines[2], "Size: 27.9 KB");
         let dir = item("Stuff", true, "File Folder", 4096);
-        let lines = infotip_lines(&dir, None, true);
+        let lines = infotip_lines(&dir, None, None, true);
         assert_eq!(lines[0], "Type: File Folder");
         assert!(lines[1].starts_with("Date Modified: "));
         assert_eq!(lines.len(), 2);

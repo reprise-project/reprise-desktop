@@ -692,7 +692,7 @@ impl Explorer {
             .filter_map(|&i| self.items.get(i))
             .collect();
         let (dims, media) = match chosen[..] {
-            [it] => (self.image_dims.get(&it.path).copied(), self.media.of(it)),
+            [it] => (self.image_dims.get(&it.path).copied(), self.shown_media(it)),
             _ => (None, None),
         };
         crate::window::details_text(
@@ -700,7 +700,7 @@ impl Explorer {
             self.place.folder_kind(),
             &chosen,
             dims,
-            media,
+            media.as_ref(),
             reprisefs::locale::is_12h(),
         )
     }

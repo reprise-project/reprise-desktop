@@ -104,7 +104,7 @@ impl Explorer {
     fn item_facts(&self, it: &Item, is_12h: bool) -> Facts {
         let mut rows = Vec::new();
         let when = |secs| reprisefs::props::format_pane_time(secs, is_12h);
-        if let Some(m) = self.media.of(it) {
+        if let Some(m) = self.shown_media(it) {
             rows.extend((m.title.clone()).map(|t| (tr!("details-pane-title"), t)));
             rows.extend((m.artist.clone()).map(|a| (tr!("details-pane-artist"), a)));
             rows.extend((m.album.clone()).map(|a| (tr!("details-pane-album"), a)));
@@ -154,6 +154,18 @@ impl Explorer {
             title: it.label().to_string(),
             subtitle: it.kind.clone(),
             rows,
+        }
+    }
+
+    /// What was read of `it`, its Title from Properties before the one in a song's tags.
+    pub(crate) fn shown_media(&self, it: &Item) -> Option<reprisefs::media::Media> {
+        let media = self.media.of(it).cloned();
+        match self.titles.get(&it.path) {
+            Some(title) => Some(reprisefs::media::Media {
+                title: Some(title.clone()),
+                ..media.unwrap_or_default()
+            }),
+            None => media,
         }
     }
 

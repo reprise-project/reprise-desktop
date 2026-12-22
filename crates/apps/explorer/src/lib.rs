@@ -763,8 +763,10 @@ pub struct Explorer {
     pub(crate) pictures: HashMap<PathBuf, PathBuf>,
     /// [`Explorer::pictures`] the other way: the folders that wear each picture.
     picture_folders: HashMap<PathBuf, Vec<PathBuf>>,
-    /// Images whose header was sent to a job in this listing, so a file that states no size is read once.
+    /// Files sent to [`Explorer::read_dims`]'s job in this listing, so each is read once.
     dims_asked: HashSet<PathBuf>,
+    /// The Title typed on Properties' Summary page, of the files asked for ([`Explorer::read_dims`]).
+    titles: HashMap<PathBuf, String>,
     /// Sound and video files' details for the details panes ([`Explorer::read_media`]).
     media: mediaprobe::MediaProbes,
     /// Files whose thumbnail arrived without the picture's size in this listing: Tiles, which
@@ -1658,6 +1660,7 @@ impl Explorer {
             pictures: HashMap::new(),
             picture_folders: HashMap::new(),
             dims_asked: HashSet::new(),
+            titles: HashMap::new(),
             media: mediaprobe::MediaProbes::default(),
             no_size: HashSet::new(),
             icons_made: HashSet::new(),
@@ -3176,6 +3179,10 @@ impl Explorer {
         }
         self.pictures = pictures;
         self.dims_asked.clear();
+        if !self.titles.is_empty() {
+            let listed: HashSet<&PathBuf> = items.iter().map(|it| &it.path).collect();
+            self.titles.retain(|path, _| listed.contains(path));
+        }
         self.no_size.clear();
         self.selected_thumb = None;
         self.listed_groups = !groups.is_empty();
