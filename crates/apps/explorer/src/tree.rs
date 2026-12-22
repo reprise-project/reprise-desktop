@@ -541,8 +541,10 @@ impl Explorer {
             .map(|dir| reprisefs::pins::is_pinned(&self.pinned(), &dir));
         let mut waits = IconWaits::default();
         if self.folder_at(path).is_none() {
-            let bin = place == Some(Place::RecycleBin);
-            let menu = menus::tree_menu(expanded, has_children, bin, pinned);
+            let drive = place.as_ref().and_then(|p| self.drive_node(p));
+            let sheet = drive.is_some() || place == Some(Place::RecycleBin);
+            let rows = drive.unwrap_or_default();
+            let menu = menus::tree_menu(expanded, has_children, sheet, pinned, rows);
             return (menu, waits);
         }
         let send_to = self.build_node_send_to(&mut waits, ctx);
@@ -561,8 +563,42 @@ impl Explorer {
         (menu, waits)
     }
 
-    /// The tree folder menu's [`crate::commands::Command::Node`] row `verb` on the node's folder.
+    /// The rows of `place`'s node when it is one of Computer's drives or shares, as its row there
+    /// has them: Disk Usage while it is mounted, Eject or Disconnect where it comes off.
+    fn drive_node(&self, place: &Place) -> Option<menus::DriveRows> {
+        let Place::Folder(at) = place else {
+            return None;
+        };
+        let mounted = self.drive_mounts.contains(at);
+        (mounted || self.unmounted_at(place).is_some()).then(|| menus::DriveRows {
+            disk_usage: mounted,
+            eject: self.leaves_as_share(at),
+        })
+    }
+
+    /// Properties on a drive's node: the sheet its row in Computer opens. None for another node.
+    pub(crate) fn node_drive_properties(&mut self, ctx: &mut Ctx) -> Option<Reply> {
+        let (place, _) = self.node_subject.clone()?;
+        self.drive_node(&place)?;
+        if let Some(crate::Unmounted::Volume(v)) = self.unmounted_at(&place) {
+            return Some(self.open_volume_properties(*v, ctx));
+        }
+        let name = self.tree.node(&self.subject_node()?)?.label.clone();
+        Some(self.open_properties(&place.path()?, &name, &name, ctx))
+    }
+
+    /// The tree menu's [`crate::commands::Command::Node`] row `verb` on the node's folder or drive.
     pub(crate) fn node_verb(&mut self, verb: Verb, ctx: &mut Ctx) -> Reply {
+        let drive = (self.node_subject.as_ref().map(|(p, _)| p.clone()))
+            .filter(|p| self.drive_node(p).is_some())
+            .and_then(|p| p.path());
+        if let Some(at) = drive {
+            return match verb {
+                Verb::DiskUsage => crate::commands::disk_usage(at),
+                Verb::Eject => self.eject_noted(&at, ctx),
+                _ => Reply::none(),
+            };
+        }
         let Some((dir, _)) = self.subject_folder() else {
             return Reply::none();
         };
@@ -606,6 +642,9 @@ impl Explorer {
     pub(crate) fn note_node_subject(&mut self) {
         let selected = self.tree.selected.as_ref();
         self.node_subject = selected.and_then(|p| Some((self.place_of(p)?, p.clone())));
+        self.node_volume = (self.node_subject.as_ref())
+            .and_then(|(place, _)| place.path())
+            .and_then(|at| self.volume_at(&at).cloned());
     }
 
     /// The node noted ([`Explorer::note_node_subject`]): the one at the noted path while it still

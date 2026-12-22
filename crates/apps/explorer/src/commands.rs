@@ -443,15 +443,6 @@ impl Explorer {
             Command::Settings => {
                 crate::spawn_in(&["reprise-settings".as_ref()], "reprise-settings")
             }
-            Command::Eject
-                if self
-                    .sv
-                    .selection
-                    .single()
-                    .is_some_and(|i| self.share_selected(i)) =>
-            {
-                self.disconnect_selected(ctx)
-            }
             Command::Eject => self.eject_selected(ctx),
             Command::ConnectToServer => self.open_connect(ctx),
             Command::AddFavorite => self.open_add_favorite(),
@@ -693,7 +684,7 @@ impl Explorer {
                 {
                     self.open_bin_props(ctx)
                 }
-                None => Reply::none(),
+                None => self.node_drive_properties(ctx).unwrap_or_default(),
             },
             Command::SelectAll => {
                 let n = self.sv.entries.len();

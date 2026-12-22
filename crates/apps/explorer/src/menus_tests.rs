@@ -558,7 +558,7 @@ fn the_tree_menus_first_row_follows_the_node() {
     let s = MenuState::default();
     for folder in [false, true] {
         let menu = |expanded, has_children| match folder {
-            false => tree_menu(expanded, has_children, false, None),
+            false => tree_menu(expanded, has_children, false, None, DriveRows::default()),
             true => tree_folder_menu(expanded, has_children, true, &s, &[]),
         };
         let shut = menu(false, true);
@@ -588,10 +588,41 @@ fn the_tree_menu_of_a_place_greys_its_file_rows() {
         ("Expand".to_string(), Command::ToggleNode),
         ("Open".to_string(), Command::OpenNode),
     ];
-    assert_eq!(live(&tree_menu(false, true, false, None)), open);
-    let bin = tree_menu(false, true, true, None);
+    assert_eq!(
+        live(&tree_menu(false, true, false, None, DriveRows::default())),
+        open
+    );
+    let bin = tree_menu(false, true, true, None, DriveRows::default());
     let props = ("Properties".to_string(), Command::NodeProperties);
     assert_eq!(live(&bin), [open[0].clone(), open[1].clone(), props]);
+}
+
+#[test]
+fn a_drives_tree_menu_offers_disk_usage_eject_and_its_sheet() {
+    let drive = DriveRows {
+        disk_usage: true,
+        eject: Some(false),
+    };
+    let rows = |drive| live(&tree_menu(false, true, true, None, drive));
+    let named = |label: &str, cmd| (label.to_string(), cmd);
+    assert_eq!(
+        rows(drive),
+        [
+            named("Expand", Command::ToggleNode),
+            named("Open", Command::OpenNode),
+            named("Disk Usage", Command::Node(Verb::DiskUsage)),
+            named("Eject", Command::Node(Verb::Eject)),
+            named("Properties", Command::NodeProperties),
+        ]
+    );
+    let share = DriveRows {
+        eject: Some(true),
+        ..drive
+    };
+    assert_eq!(
+        rows(share)[3],
+        named("Disconnect", Command::Node(Verb::Eject))
+    );
 }
 
 /// A plain folder's tree menu is the file list's menu for that folder, each row acting on the
@@ -1427,13 +1458,13 @@ fn a_lone_folders_menu_pins_or_unpins_it() {
 
 #[test]
 fn a_tree_node_with_a_folder_pins_or_unpins_it() {
-    let m = tree_menu(false, true, false, Some(false));
+    let m = tree_menu(false, true, false, Some(false), DriveRows::default());
     assert_eq!(label(m.items(), 2), "Pin to Places");
     assert_eq!(m.command(&[2]), Command::NodePin(true));
-    let m = tree_menu(false, true, false, Some(true));
+    let m = tree_menu(false, true, false, Some(true), DriveRows::default());
     assert_eq!(label(m.items(), 2), "Unpin from Places");
     assert_eq!(m.command(&[2]), Command::NodePin(false));
-    let m = tree_menu(false, true, false, None);
+    let m = tree_menu(false, true, false, None, DriveRows::default());
     assert!(!(0..m.items().len()).any(|i| matches!(m.command(&[i]), Command::NodePin(_))));
 }
 
@@ -1652,10 +1683,15 @@ fn no_two_rows_of_a_menu_in_any_look_share_an_access_key() {
             shared_keys(&m.tree(), &format!("{n} {kind:?}"), &mut found);
         }
     }
-    for bin in [false, true] {
+    let ejects = [None, Some(false), Some(true)];
+    let drives = ejects.map(|eject| DriveRows {
+        disk_usage: true,
+        eject,
+    });
+    for drive in [DriveRows::default()].into_iter().chain(drives) {
         for pinned in [None, Some(false), Some(true)] {
-            let m = tree_menu(true, true, bin, pinned);
-            shared_keys(&m.tree(), &format!("tree {bin} {pinned:?}"), &mut found);
+            let m = tree_menu(true, true, true, pinned, drive);
+            shared_keys(&m.tree(), &format!("tree {drive:?} {pinned:?}"), &mut found);
         }
     }
     shared_keys(

@@ -555,7 +555,8 @@ fn a_folder_picked_in_the_tree_opens_as_the_view_goes_there() {
 }
 
 /// The tree focused on an unmounted drive's node, arrowed onto without opening it: the file keys
-/// act on that node, which is no folder, and leave the view's selected file alone.
+/// act on that node, which is no folder, and leave the view's selected file alone; Alt+Enter opens
+/// the drive's sheet.
 #[test]
 fn file_keys_on_an_unmounted_drives_node_leave_the_views_selection_alone() {
     use reprisekit::textedit::keysym;
@@ -589,14 +590,17 @@ fn file_keys_on_an_unmounted_drives_node_leave_the_views_selection_alone() {
     for k in [
         key_in(keysym::DELETE),
         key_in(keysym::F2),
-        with(keysym::RETURN, false, true),
         with('x' as u32, true, false),
     ] {
         ex.key(k, &mut ctx);
         assert!(ex.dialog().is_none(), "nothing asks");
         assert!(ex.sv.edit.is_none(), "no rename box");
-        assert_eq!(ex.children().len(), windows, "no Properties");
+        assert_eq!(ex.children().len(), windows, "no window opens");
     }
+    ex.key(with(keysym::RETURN, false, true), &mut ctx);
+    wake_until(&mut ex, &mut ctx, |ex| ex.props.is_some());
+    let sheet = ex.props.as_ref().and_then(|p| p.volume.as_ref());
+    assert_eq!(sheet.map(|v| v.device.as_str()), Some("/dev/sr0"));
     assert!(a.exists(), "a.txt stays");
     assert_eq!(ex.place, here);
 }
@@ -1947,22 +1951,51 @@ impl StickDrive {
     }
 }
 
-/// Eject on the sheet of an unmounted volume powers off the drive of the volume the sheet opened
-/// on, and nothing once another stick sits at the same device path.
-#[test]
-fn eject_on_an_unmounted_volumes_sheet_acts_on_the_volume_it_opened_on() {
-    use crate::props_dialog::tests::drive_sheet;
-    use reprisefs::udisks::{Disk, Snapshot, Udisks, Volume};
-    use reprisekit::controls::{filesheet, form, propsheet};
-    let Some(bus) = reprisebus::testbus::bus() else {
-        return;
-    };
+fn stick_volume(drive: &str, uuid: &str) -> reprisefs::udisks::Volume {
+    reprisefs::udisks::Volume {
+        path: STICK_BLOCK.into(),
+        device: "/dev/sdz1".into(),
+        disk: Some(format!("{STICK_DRIVES}/{drive}")),
+        label: Some("STICK".into()),
+        full_label: "STICK".into(),
+        fs_type: "vfat".into(),
+        uuid: uuid.into(),
+        size: 8 << 30,
+        filesystem: true,
+        ..Default::default()
+    }
+}
+
+fn stick_snapshot(drive: &str, uuid: &str) -> reprisefs::udisks::Snapshot {
+    reprisefs::udisks::Snapshot {
+        disks: vec![reprisefs::udisks::Disk {
+            path: format!("{STICK_DRIVES}/{drive}"),
+            removable: true,
+            can_power_off: true,
+            ..Default::default()
+        }],
+        volumes: vec![stick_volume(drive, uuid)],
+        ..Default::default()
+    }
+}
+
+/// A fake UDisks2's state and a client of it; dropping it ends its bus.
+struct StickService {
+    state: std::sync::Arc<std::sync::Mutex<StickState>>,
+    client: zbus::Connection,
+    _service: zbus::Connection,
+    _bus: reprisebus::testbus::Bus,
+}
+
+/// The fake holding "Stick"; None without a test bus.
+fn stick_service() -> Option<StickService> {
+    let bus = reprisebus::testbus::bus()?;
     let state = std::sync::Arc::new(std::sync::Mutex::new(StickState {
         drive: "Stick",
         uuid: "uuid-stick",
         powered_off: Vec::new(),
     }));
-    let (_service, client) = zbus::block_on(async {
+    let (service, client) = zbus::block_on(async {
         let mut service = zbus::connection::Builder::address(bus.1.as_str())
             .name("org.freedesktop.UDisks2")
             .serve_at("/org/freedesktop/UDisks2", Stick(state.clone()));
@@ -1979,6 +2012,64 @@ fn eject_on_an_unmounted_volumes_sheet_acts_on_the_volume_it_opened_on() {
             .expect("the client");
         (service, client)
     });
+    Some(StickService {
+        state,
+        client,
+        _service: service,
+        _bus: bus,
+    })
+}
+
+/// Eject in the Folders pane takes off the drive the node was noted with, and nothing once
+/// another one sits at its path.
+#[test]
+fn eject_on_a_drives_node_acts_on_the_drive_its_menu_opened_on() {
+    use reprisefs::itemmenu::Verb;
+    let Some(stick) = stick_service() else {
+        return;
+    };
+    let (state, client) = (&stick.state, stick.client.clone());
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let mut ctx = test_ctx();
+    let mut ex = Explorer::with_settings(
+        Place::Folder(dir.path().to_path_buf()),
+        Settings::default(),
+        Vec::new().into(),
+        Some(reprisefs::udisks::Udisks::on(client)),
+        &mut ctx,
+    );
+    let node = (Place::Folder("/dev/sdz1".into()), vec![0]);
+    for (now, came_off) in [("Other", false), ("Stick", true)] {
+        ex.volumes = stick_snapshot("Stick", "uuid-stick");
+        ex.node_subject = Some(node.clone());
+        ex.node_volume = ex.volume_at("/dev/sdz1".as_ref()).cloned();
+        assert!(ex.node_volume.is_some());
+        let uuid = if now == "Stick" {
+            "uuid-stick"
+        } else {
+            "uuid-other"
+        };
+        state.lock().unwrap().drive = now;
+        state.lock().unwrap().uuid = uuid;
+        ex.volumes = stick_snapshot(now, uuid);
+        ex.run(Command::Node(Verb::Eject), &mut ctx);
+        wake_until(&mut ex, &mut ctx, |ex| ex.jobs_pending == 0);
+        let off = state.lock().unwrap().powered_off.clone();
+        assert_eq!(off, if came_off { vec!["Stick"] } else { vec![] }, "{now}");
+    }
+}
+
+/// Eject on the sheet of an unmounted volume powers off the drive of the volume the sheet opened
+/// on, and nothing once another stick sits at the same device path.
+#[test]
+fn eject_on_an_unmounted_volumes_sheet_acts_on_the_volume_it_opened_on() {
+    use crate::props_dialog::tests::drive_sheet;
+    use reprisefs::udisks::Udisks;
+    use reprisekit::controls::{filesheet, form, propsheet};
+    let Some(stick) = stick_service() else {
+        return;
+    };
+    let (state, client) = (&stick.state, stick.client.clone());
     let dir = tempfile::tempdir().expect("a temp dir");
     let mut ctx = test_ctx();
     let mut ex = Explorer::with_settings(
@@ -1988,28 +2079,6 @@ fn eject_on_an_unmounted_volumes_sheet_acts_on_the_volume_it_opened_on() {
         Some(Udisks::on(client)),
         &mut ctx,
     );
-    let volume = |drive: &str, uuid: &str| Volume {
-        path: STICK_BLOCK.into(),
-        device: "/dev/sdz1".into(),
-        disk: Some(format!("{STICK_DRIVES}/{drive}")),
-        label: Some("STICK".into()),
-        full_label: "STICK".into(),
-        fs_type: "vfat".into(),
-        uuid: uuid.into(),
-        size: 8 << 30,
-        filesystem: true,
-        ..Default::default()
-    };
-    let snapshot = |drive: &str, uuid: &str| Snapshot {
-        disks: vec![Disk {
-            path: format!("{STICK_DRIVES}/{drive}"),
-            removable: true,
-            can_power_off: true,
-            ..Default::default()
-        }],
-        volumes: vec![volume(drive, uuid)],
-        ..Default::default()
-    };
     let eject = |ex: &mut Explorer, ctx: &mut repriseapp::Ctx| {
         ex.props_outcome(
             propsheet::Event::Page(0, form::Event::Pressed(filesheet::EJECT)),
@@ -2018,12 +2087,12 @@ fn eject_on_an_unmounted_volumes_sheet_acts_on_the_volume_it_opened_on() {
         wake_until(ex, ctx, |ex| ex.jobs_pending == 0);
     };
     let open_sheet = |ex: &mut Explorer| {
-        let mut sheet = drive_sheet(volume("Stick", "uuid-stick"), "STICK");
+        let mut sheet = drive_sheet(stick_volume("Stick", "uuid-stick"), "STICK");
         sheet.drive = None;
         ex.props = Some(sheet);
     };
 
-    ex.volumes = snapshot("Stick", "uuid-stick");
+    ex.volumes = stick_snapshot("Stick", "uuid-stick");
     open_sheet(&mut ex);
     eject(&mut ex, &mut ctx);
     assert_eq!(
@@ -2036,7 +2105,7 @@ fn eject_on_an_unmounted_volumes_sheet_acts_on_the_volume_it_opened_on() {
     state.lock().unwrap().powered_off.clear();
     state.lock().unwrap().drive = "Other";
     state.lock().unwrap().uuid = "uuid-other";
-    ex.volumes = snapshot("Other", "uuid-other");
+    ex.volumes = stick_snapshot("Other", "uuid-other");
     open_sheet(&mut ex);
     eject(&mut ex, &mut ctx);
     assert_eq!(

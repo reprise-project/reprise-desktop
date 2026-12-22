@@ -177,7 +177,7 @@ pub fn rows(f: &Facts) -> Vec<(MenuItem, Option<Verb>)> {
         if let Some(pinned) = f.pinned {
             m.push(row(pin_label(!pinned), Verb::Pin(!pinned)));
         }
-        m.push(row(tr!("item-menu-disk-usage"), Verb::DiskUsage));
+        m.push(row(disk_usage_label(), Verb::DiskUsage));
         if !f.in_set {
             m.push(sep());
             m.push(live(
@@ -297,6 +297,10 @@ pub fn pin_label(pin: bool) -> String {
         true => tr!("item-menu-pin-to-places"),
         false => tr!("item-menu-unpin-from-places"),
     }
+}
+
+pub fn disk_usage_label() -> String {
+    tr!("item-menu-disk-usage")
 }
 
 /// Eject, or Disconnect on a network `share`.

@@ -272,6 +272,69 @@ fn the_tree_menus_file_rows_skip_a_drive() {
     assert!(stick.join("a.txt").exists());
 }
 
+/// A removable drive's node has the rows its icon in Computer has.
+#[test]
+fn the_tree_menu_of_a_removable_drive_opens_its_sheet_and_disk_usage_and_ejects_it() {
+    use reprisefs::itemmenu::Verb;
+    use reprisefs::udisks::{Disk, Snapshot, Volume};
+    let home = tempfile::Builder::new()
+        .prefix("treestick")
+        .tempdir()
+        .expect("a temp dir");
+    let dir = home.path().join("folder");
+    let stick = dir.join("Stick");
+    std::fs::create_dir_all(&stick).expect("mkdir");
+    let mut ctx = test_ctx();
+    let mut ex = crate::tests::test_explorer(Place::Folder(dir.clone()), &mut ctx);
+    ex.folders.show_hidden = true;
+    ex.build_tree(&mut ctx);
+    ex.tree_follow(&Place::Folder(stick.clone()), &mut ctx);
+    ex.drive_mounts = vec![stick.clone()];
+    ex.volumes = Snapshot {
+        disks: vec![Disk {
+            path: "/drives/stick".into(),
+            removable: true,
+            ..Default::default()
+        }],
+        volumes: vec![Volume {
+            path: "/block/sdz1".into(),
+            device: "/dev/sdz1".into(),
+            disk: Some("/drives/stick".into()),
+            mounts: vec![stick.clone()],
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+
+    let (menu, _) = ex.node_menu(&mut ctx);
+    let noted = ex.node_volume.as_ref().map(|v| v.path.as_str());
+    assert_eq!(noted, Some("/block/sdz1"), "what Eject takes off");
+    let live = |cmd: Command| {
+        (0..menu.items().len()).any(|i| {
+            menu.command(&[i]) == cmd
+                && matches!(
+                    &menu.items()[i],
+                    reprisekit::controls::menu::MenuItem::Entry { enabled: true, .. }
+                )
+        })
+    };
+    for cmd in [
+        Command::Node(Verb::DiskUsage),
+        Command::Node(Verb::Eject),
+        Command::NodeProperties,
+    ] {
+        assert!(live(cmd.clone()), "{cmd:?}");
+    }
+    let usage = ex.run(Command::Node(Verb::DiskUsage), &mut ctx);
+    assert_eq!(
+        usage.spawn[0].last().map(PathBuf::from),
+        Some(stick.clone()),
+        "Disk Usage on the drive"
+    );
+    ex.run(Command::NodeProperties, &mut ctx);
+    crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.props.is_some());
+}
+
 #[test]
 fn delete_trashes_the_selection_and_undo_restores_it() {
     let _guard = lock(&TRASH_ENV);

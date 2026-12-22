@@ -177,7 +177,11 @@ impl Explorer {
 
     /// The sheet of Computer's unmounted volume `v`, from what UDisks2 knows of it: nothing is
     /// read off its device.
-    fn open_volume_properties(&mut self, v: reprisefs::udisks::Volume, ctx: &mut Ctx) -> Reply {
+    pub(crate) fn open_volume_properties(
+        &mut self,
+        v: reprisefs::udisks::Volume,
+        ctx: &mut Ctx,
+    ) -> Reply {
         self.open_sheet(SheetRead::Volume(v), ctx)
     }
 

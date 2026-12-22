@@ -588,20 +588,14 @@ impl Explorer {
         }
     }
 
-    /// Disconnect on a share's row: gvfs unmounts it, and Computer drops the row when gvfs says so.
-    pub(crate) fn disconnect_selected(&mut self, ctx: &mut Ctx) -> Reply {
-        let Some(it) = self.sv.selection.single().and_then(|i| self.items.get(i)) else {
-            return Reply::none();
-        };
-        let Some(share) = place::row_share(&self.shares.shares, it).cloned() else {
-            return Reply::none();
-        };
-        self.unmount_share(share, false, ctx)
-    }
-
     /// Unmounts `share` on a job; an unforced unmount that fails as if in use asks before `force`
     /// drops what is open on it.
-    fn unmount_share(&mut self, share: netshare::Share, force: bool, ctx: &mut Ctx) -> Reply {
+    pub(crate) fn unmount_share(
+        &mut self,
+        share: netshare::Share,
+        force: bool,
+        ctx: &mut Ctx,
+    ) -> Reply {
         self.spawn_job(ctx, move || {
             let done = netshare::unmount(&share.path, force);
             Box::new(move |ex: &mut Explorer, ctx: &mut Ctx| {
