@@ -1483,36 +1483,38 @@ copyprogress-items =
         [one] 1 item
        *[other] { NUMBER($count, useGrouping: "false") } items
     }
+# What a finished job dealt with, as $what in the lines below it: $name is its first item and
+# $more how many others there were. A balloon says "Copied 3 items", then "'a.txt' and 2 more to Pictures".
+copyprogress-done-what =
+    { $more ->
+        [0] '{ $name }'
+       *[other] '{ $name }' and { NUMBER($more, useGrouping: "false") } more
+    }
 copyprogress-done-copy = Copied { $items }
-copyprogress-done-copy-body = Copied { $items } to { $to }
+copyprogress-done-copy-body = { $what } to { $to }
 copyprogress-done-move = Moved { $items }
-copyprogress-done-move-body = Moved { $items } to { $to }
+copyprogress-done-move-body = { $what } to { $to }
 copyprogress-done-delete = Deleted { $items }
-copyprogress-done-delete-body = Deleted { $items } from { $from }
+copyprogress-done-delete-body = { $what } from { $from }
 copyprogress-done-restore = Restored { $items }
-copyprogress-done-restore-body = Restored { $items } from { $from }
+copyprogress-done-restore-body = { $what } from { $from }
 copyprogress-done-extract = Extracted { $items }
-copyprogress-done-extract-body = Extracted { $items } to { $to }
+copyprogress-done-extract-body = { $what } to { $to }
 copyprogress-done-compress = Compressed { $items }
-copyprogress-done-compress-body = Compressed { $items } into { $to }
+copyprogress-done-compress-body = Into { $to }
 copyprogress-shortcuts =
     { $count ->
         [one] 1 shortcut
        *[other] { NUMBER($count, useGrouping: "false") } shortcuts
     }
 copyprogress-done-shortcut = Created { $shortcuts }
-copyprogress-done-shortcut-body = Created { $shortcuts } in { $to }
+copyprogress-done-shortcut-body = { $what } in { $to }
 copyprogress-done-rotate = Rotated { $items }
-copyprogress-done-rotate-body = Rotated { $items } in { $from }
+copyprogress-done-rotate-body = { $what } in { $from }
 copyprogress-done-password = { $doing ->
     [remove] Password removed
     [change] Password changed
    *[add] Password added
-}
-copyprogress-done-password-body = { $doing ->
-    [remove] Removed the password from { $to }
-    [change] Changed the password of { $to }
-   *[add] Added a password to { $to }
 }
 copyprogress-done-empty = Emptied the Recycle Bin
 copyprogress-title-copy = Copying...

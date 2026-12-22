@@ -175,58 +175,72 @@ fn held(s: &Status) -> bool {
 }
 
 /// The end balloon's summary and body for a `kind` job from `from` to `to` that dealt with
-/// `landed` items, whether or not its dialog is still up; none for a job that dealt with no items,
-/// as its failure box already said why. A password job rewrites one zip and always has a note.
-pub fn ended_note(kind: Kind, from: &str, to: &str, landed: usize) -> Option<(String, String)> {
+/// `landed` items, `first` the first of them, whether or not its dialog is still up; none for a
+/// job that dealt with no items, as its failure box already said why. A password job rewrites one
+/// zip and always has a note. An Extract with no `first` took its items out of the archive `from`.
+pub fn ended_note(
+    kind: Kind,
+    first: &str,
+    from: &str,
+    to: &str,
+    landed: usize,
+) -> Option<(String, String)> {
     if landed == 0 && !matches!(kind, Kind::Password(_)) {
         return None;
     }
     let items = tr!("copyprogress-items", count = landed as i64);
     let items = items.as_str();
+    let what =
+        |name: &str, more: usize| tr!("copyprogress-done-what", name = name, more = more as i64);
+    let named = what(first, landed.saturating_sub(1));
+    let named = named.as_str();
     Some(match kind {
         Kind::Copy => (
             tr!("copyprogress-done-copy", items = items),
-            tr!("copyprogress-done-copy-body", items = items, to = to),
+            tr!("copyprogress-done-copy-body", what = named, to = to),
         ),
         Kind::Move => (
             tr!("copyprogress-done-move", items = items),
-            tr!("copyprogress-done-move-body", items = items, to = to),
+            tr!("copyprogress-done-move-body", what = named, to = to),
         ),
         Kind::Delete | Kind::Erase => (
             tr!("copyprogress-done-delete", items = items),
-            tr!("copyprogress-done-delete-body", items = items, from = from),
+            tr!("copyprogress-done-delete-body", what = named, from = from),
         ),
         Kind::Restore => (
             tr!("copyprogress-done-restore", items = items),
-            tr!("copyprogress-done-restore-body", items = items, from = from),
+            tr!("copyprogress-done-restore-body", what = named, from = from),
         ),
-        Kind::Extract => (
-            tr!("copyprogress-done-extract", items = items),
-            tr!("copyprogress-done-extract-body", items = items, to = to),
-        ),
+        Kind::Extract => {
+            let archive = what(from, 0);
+            let what = if first.is_empty() {
+                archive.as_str()
+            } else {
+                named
+            };
+            (
+                tr!("copyprogress-done-extract", items = items),
+                tr!("copyprogress-done-extract-body", what = what, to = to),
+            )
+        }
         Kind::Compress => (
             tr!("copyprogress-done-compress", items = items),
-            tr!("copyprogress-done-compress-body", items = items, to = to),
+            tr!("copyprogress-done-compress-body", to = to),
         ),
         Kind::Shortcut => {
             let made = tr!("copyprogress-shortcuts", count = landed as i64);
-            let made = made.as_str();
             (
-                tr!("copyprogress-done-shortcut", shortcuts = made),
-                tr!("copyprogress-done-shortcut-body", shortcuts = made, to = to),
+                tr!("copyprogress-done-shortcut", shortcuts = made.as_str()),
+                tr!("copyprogress-done-shortcut-body", what = named, to = to),
             )
         }
         Kind::Rotate => (
             tr!("copyprogress-done-rotate", items = items),
-            tr!("copyprogress-done-rotate-body", items = items, from = from),
+            tr!("copyprogress-done-rotate-body", what = named, from = from),
         ),
         Kind::Password(lock) => (
             tr!("copyprogress-done-password", doing = lock.word()),
-            tr!(
-                "copyprogress-done-password-body",
-                doing = lock.word(),
-                to = to
-            ),
+            to.to_string(),
         ),
         Kind::Empty => (
             tr!("copyprogress-done-empty"),
@@ -590,11 +604,6 @@ impl CopyProgress {
     /// A press at (`x`, `y`) on the details toggle.
     pub fn press(&mut self, x: i32, y: i32, u: TextUnits) -> Option<Outcome> {
         self.on_toggle(x, y, u).then(|| self.toggle_details())
-    }
-
-    /// The balloon's summary and body for a job that dealt with `landed` items ([`ended_note`]).
-    pub fn ended_note(&self, landed: usize) -> Option<(String, String)> {
-        ended_note(self.kind, &self.from, &self.to, landed)
     }
 
     pub fn draw(&self, c: &mut Canvas, text: &TextRenderer, p: &Paint, px: u32) {
@@ -1083,11 +1092,32 @@ mod tests {
             "Restoring..."
         );
         assert_eq!(
-            cp.ended_note(2),
+            ended(&cp, 2),
             Some((
                 "Deleted 2 items".to_string(),
-                "Deleted 2 items from Downloads".to_string()
+                "'a.txt' and 1 more from Downloads".to_string()
             ))
+        );
+    }
+
+    fn ended(cp: &CopyProgress, landed: usize) -> Option<(String, String)> {
+        ended_note(cp.kind, "a.txt", &cp.from, &cp.to, landed)
+    }
+
+    #[test]
+    fn a_copy_says_once_how_many_items_which_and_where_to() {
+        let cp = CopyProgress::new(Kind::Copy, "Documents", "KINGSTON", SKY);
+        let note = |n| ended(&cp, n).unwrap();
+        assert_eq!(
+            note(1),
+            ("Copied 1 item".into(), "'a.txt' to KINGSTON".into())
+        );
+        assert_eq!(
+            note(11),
+            (
+                "Copied 11 items".into(),
+                "'a.txt' and 10 more to KINGSTON".into()
+            )
         );
     }
 
@@ -1105,51 +1135,41 @@ mod tests {
             Kind::Empty,
         ] {
             let cp = CopyProgress::new(kind, "Sub", "Sub", SKY);
-            assert_eq!(cp.ended_note(0), None, "{kind:?}");
-            assert!(cp.ended_note(1).is_some(), "{kind:?}");
+            assert_eq!(ended(&cp, 0), None, "{kind:?}");
+            assert!(ended(&cp, 1).is_some(), "{kind:?}");
         }
     }
 
     #[test]
-    fn an_extraction_counts_items_and_names_where_they_go() {
+    fn an_extraction_names_its_archives_or_the_one_its_items_came_from() {
         let cp = CopyProgress::new(Kind::Extract, "pack.zip", "Downloads", SKY);
         assert!(Kind::Extract.by_items());
         assert_eq!(cp.title(), "Extracting...");
-        assert_eq!(
-            cp.ended_note(3),
-            Some((
-                "Extracted 3 items".to_string(),
-                "Extracted 3 items to Downloads".to_string()
-            ))
-        );
+        for (first, body) in [
+            ("b.zip", "'b.zip' and 2 more to Downloads"),
+            ("", "'pack.zip' to Downloads"),
+        ] {
+            assert_eq!(
+                ended_note(cp.kind, first, &cp.from, &cp.to, 3),
+                Some(("Extracted 3 items".to_string(), body.to_string()))
+            );
+        }
         assert!(!cp.flight().moving, "the archive stays where it is");
     }
 
     #[test]
     fn a_password_job_says_what_it_does_to_the_password() {
-        for (lock, title, body) in [
-            (
-                Lock::Add,
-                "Adding a password...",
-                "Added a password to a.zip",
-            ),
-            (
-                Lock::Remove,
-                "Removing the password...",
-                "Removed the password from a.zip",
-            ),
-            (
-                Lock::Change,
-                "Changing the password...",
-                "Changed the password of a.zip",
-            ),
+        for (lock, title, done) in [
+            (Lock::Add, "Adding a password...", "Password added"),
+            (Lock::Remove, "Removing the password...", "Password removed"),
+            (Lock::Change, "Changing the password...", "Password changed"),
         ] {
             let kind = Kind::Password(lock);
             let cp = CopyProgress::new(kind, "Documents", "a.zip", SKY);
             assert!(!kind.by_items(), "{lock:?} counts bytes");
             assert_eq!(cp.title(), title);
-            assert_eq!(cp.ended_note(2).map(|n| n.1).as_deref(), Some(body));
-            assert!(cp.ended_note(0).is_some(), "a password job counts bytes");
+            assert_eq!(ended(&cp, 2), Some((done.into(), "a.zip".into())));
+            assert!(ended(&cp, 0).is_some(), "a password job counts bytes");
             assert!(!cp.flight().moving, "the zip stays where it is");
         }
     }
@@ -1160,17 +1180,17 @@ mod tests {
         assert_eq!(cp.title(), "Creating Shortcuts...");
         assert_eq!(cp.name_line(), "Preparing to create shortcuts...");
         assert_eq!(
-            cp.ended_note(21),
+            ended(&cp, 21),
             Some((
                 "Created 21 shortcuts".to_string(),
-                "Created 21 shortcuts in Desktop".to_string()
+                "'a.txt' and 20 more in Desktop".to_string()
             ))
         );
         assert_eq!(
-            cp.ended_note(1).map(|n| n.0).as_deref(),
+            ended(&cp, 1).map(|n| n.0).as_deref(),
             Some("Created 1 shortcut")
         );
-        assert_eq!(cp.ended_note(0), None);
+        assert_eq!(ended(&cp, 0), None);
         assert!(!cp.flight().moving, "the files stay where they are");
         assert!(
             Kind::Shortcut.by_items(),
@@ -1217,10 +1237,10 @@ mod tests {
         );
         assert_eq!(cp.title(), "Compressing...");
         assert_eq!(
-            cp.ended_note(1),
+            ended(&cp, 1),
             Some((
                 "Compressed 1 item".to_string(),
-                "Compressed 1 item into Reports.zip".to_string()
+                "Into Reports.zip".to_string()
             ))
         );
         assert!(!cp.flight().moving, "the items stay where they are");

@@ -1726,8 +1726,13 @@ impl Explorer {
         });
         let failed = put.failed.take();
         let failed = failed.map(|(title, text)| (title, reprisefs::ops::on_a_line(&text)));
-        put.progress
-            .ended(put.landed.len(), failed.as_ref().map(|(t, x)| (&**t, &**x)));
+        let first = (put.landed.iter().flatten().next())
+            .or(put.ops.first().map(|(src, ..)| src))
+            .and_then(|p| p.file_name())
+            .map(|n| n.to_string_lossy())
+            .unwrap_or_default();
+        let told = failed.as_ref().map(|(t, x)| (&**t, &**x));
+        put.progress.ended(&first, put.landed.len(), told);
         self.publish_task_progress();
         let batch = std::mem::take(&mut put.batch);
         match put.replaced {

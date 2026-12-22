@@ -369,6 +369,33 @@ fn skip_all_in_an_extract_asks_no_more_and_names_the_archives_it_passed_over() {
 }
 
 #[test]
+fn an_extract_tells_of_the_first_archive_that_came_out() {
+    let (dir, zip) = pack();
+    let to = dir.path().join("to");
+    std::fs::create_dir(&to).expect("mkdir");
+    let bad = ["bad1.zip", "bad2.zip"].map(|n| dir.path().join(n));
+    for p in &bad {
+        std::fs::write(p, "not a zip").expect("write");
+    }
+    let [before, after] = bad;
+    let mut ctx = test_ctx();
+    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    ex.extract_into(vec![before, zip, after], to, &ctx);
+    let first_out = |ex: &Explorer| ex.extracting.as_ref().map(|e| e.first_out());
+    let skip = |ex: &mut Explorer, ctx: &mut Ctx| {
+        let id = reprisekit::controls::dlgtemplate::BUTTON_IDS[0];
+        ex.dialog_outcome(reprisekit::controls::form::Event::Pressed(id), ctx);
+    };
+    wake_until(&mut ex, &mut ctx, Explorer::holds_a_job);
+    assert_eq!(first_out(&ex).as_deref(), Some(""));
+    skip(&mut ex, &mut ctx);
+    wake_until(&mut ex, &mut ctx, Explorer::holds_a_job);
+    assert_eq!(first_out(&ex).as_deref(), Some("pack.zip"));
+    skip(&mut ex, &mut ctx);
+    wake_until(&mut ex, &mut ctx, |ex| ex.extracting.is_none());
+}
+
+#[test]
 fn undo_after_extract_all_asks_then_takes_back_the_folder_it_made_and_nothing_else() {
     let _guard = reprisebus::mutex::lock(&TRASH_ENV);
     let (dir, zip) = pack();
