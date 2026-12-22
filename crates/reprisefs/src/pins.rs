@@ -92,13 +92,19 @@ impl Target {
         }
     }
 
-    /// Whether Places lists it: a local folder, or one on a server Explorer connects to.
-    pub fn is_folder(&self) -> bool {
+    /// Whether Places lists it: a local folder, or a server Explorer connects to or a folder on one.
+    pub fn is_place(&self) -> bool {
         match self {
             Target::Folder(_) => true,
-            Target::Uri(uri) => {
-                crate::netshare::Address::parse(uri).is_some_and(|a| !a.is_server())
-            }
+            Target::Uri(uri) => crate::netshare::Address::parse(uri).is_some(),
+        }
+    }
+
+    /// An SMB server without a share: it lists its shares and holds no file.
+    pub fn is_server(&self) -> bool {
+        match self {
+            Target::Folder(_) => false,
+            Target::Uri(uri) => crate::netshare::Address::parse(uri).is_some_and(|a| a.is_server()),
         }
     }
 
@@ -206,8 +212,8 @@ struct Line {
 }
 
 impl Line {
-    fn is_folder(&self) -> bool {
-        self.entry.as_ref().is_some_and(|e| e.target.is_folder())
+    fn is_place(&self) -> bool {
+        self.entry.as_ref().is_some_and(|e| e.target.is_place())
     }
 
     fn holds(&self, want: &Target) -> bool {
@@ -368,7 +374,7 @@ impl Bookmarks {
     /// staying where they are among the rest; false at either end.
     pub fn shift(&mut self, dir: impl Into<Target>, up: bool) -> bool {
         match self.position(&dir.into()) {
-            Some(at) => self.swap_with(at, up, Line::is_folder),
+            Some(at) => self.swap_with(at, up, Line::is_place),
             None => false,
         }
     }
@@ -564,7 +570,7 @@ fn present(path: &Path, network: &std::collections::HashSet<PathBuf>) -> bool {
 /// The shown pins of `b`, each folder looked for as [`present`] does.
 pub fn shown(b: &Bookmarks, network: &std::collections::HashSet<PathBuf>) -> Vec<Pin> {
     b.entries()
-        .filter(|(target, _)| target.is_folder())
+        .filter(|(target, _)| target.is_place())
         .take(MAX_SHOWN)
         .map(|(target, label)| Pin {
             target: target.clone(),
@@ -1136,10 +1142,10 @@ smb://nas/My%20Files\n";
         let old = "file:///run/user/1000/gvfs/smb-share:server=nas,share=public\n";
         let mut b = Bookmarks::parse(format!("{old}smb://NAS/public/x/\nsmb://nas\n"));
         let pins = shown(&b, &HashSet::new());
-        assert_eq!(pins.len(), 2, "a bare server is no folder");
+        assert!(pins[2].target.is_server() && !pins[0].target.is_server());
         assert_eq!(pins[0].target, Target::Uri("smb://nas/public".into()));
         let names: Vec<&str> = pins.iter().map(|p| p.label.as_str()).collect();
-        assert_eq!(names, ["public on nas", "x on NAS"]);
+        assert_eq!(names, ["public on nas", "x on NAS", "nas"]);
         assert!(is_pinned(&pins, &share.join("x")) && !is_pinned(&pins, &share.join("y")));
         assert!(!b.pin(share), "pinned already");
         assert!(b.text().starts_with(old));

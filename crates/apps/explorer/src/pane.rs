@@ -510,6 +510,7 @@ pub fn pinned(pins: &[Pin], shares: &[Share]) -> PaneSection {
             let go = Command::GoTo(Place::of_target(&p.target, shares));
             let icon = match p.target {
                 Target::Folder(_) => FOLDER,
+                Target::Uri(_) if p.target.is_server() => SERVER,
                 Target::Uri(_) => SHARE,
             };
             match p.present {
@@ -1051,6 +1052,18 @@ mod tests {
             sections(&folder(), None, Sel::None, 0, None, None, &[], &[], PLAIN).len(),
             2
         );
+    }
+
+    #[test]
+    fn a_pinned_server_wears_the_server_icon_and_a_share_its_own() {
+        let pin = |uri: &str| Pin {
+            target: Target::Uri(uri.into()),
+            label: uri.into(),
+            present: true,
+        };
+        let rows = pinned(&[pin("smb://nas"), pin("smb://nas/public")], &[]).rows;
+        assert_eq!(rows[0].icons, SERVER);
+        assert_eq!(rows[1].icons, SHARE);
     }
 
     #[test]

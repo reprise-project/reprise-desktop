@@ -605,7 +605,7 @@ impl Explorer {
                             }
                             Ok(None) => {
                                 let place = Place::Network(c.addr.uri());
-                                (place.clone(), self.go(place, ctx))
+                                (place.clone(), self.arrive(place, ctx))
                             }
                             Err(_) => return Reply::redraw_all(),
                         };
@@ -1003,6 +1003,46 @@ pub(crate) mod tests {
             if b.form.edit_text(nc::ADDRESS) == "smb://nas/public");
         assert!(up, "it connects");
         assert_eq!(ex.place, Place::Computer);
+    }
+
+    /// A pinned server connects before it lists its shares, from the pane and in a new tab; once
+    /// its shares are shown, going there again reads them.
+    #[test]
+    fn a_pinned_server_connects_before_it_lists_its_shares() {
+        use reprisefs::pins::Target;
+        let mut ctx = test_ctx();
+        let go = Place::of_target(&Target::Uri("smb://nas".into()), &[]);
+        let connects_to = |ex: &Explorer| match ex.dialog() {
+            Some(Dialog::Connect(b)) => Some(b.form.edit_text(nc::ADDRESS).to_string()),
+            _ => None,
+        };
+        let mut ex = test_explorer(Place::Computer, &mut ctx);
+        ex.run(crate::commands::Command::GoTo(go.clone()), &mut ctx);
+        assert_eq!(connects_to(&ex).as_deref(), Some("smb://nas/"));
+        assert_eq!(ex.place, Place::Computer);
+
+        let mut ex = test_explorer(Place::Computer, &mut ctx);
+        ex.open_in_new_tab(go.clone(), &mut ctx);
+        assert_eq!(connects_to(&ex).as_deref(), Some("smb://nas/"));
+        assert_eq!(ex.tabs.list.len(), 1);
+
+        let mut ex = test_explorer(Place::Computer, &mut ctx);
+        let (_shares, job) = repriseapp::listjob::Job::pair();
+        ex.reading = Some(crate::Reading {
+            key: (go.clone(), false, 1),
+            job,
+            again: false,
+            after: Vec::new(),
+            fresh: false,
+        });
+        assert!(!ex.awaits_server(&go), "its shares are being read");
+
+        let mut ex = test_explorer(Place::Computer, &mut ctx);
+        (ex.place, ex.unread) = (go.clone(), None);
+        assert!(!ex.awaits_server(&go), "its shares are shown");
+        ex.unread = Some(place::Unread::Failed);
+        ex.go(go, &mut ctx);
+        assert_eq!(connects_to(&ex).as_deref(), Some("smb://nas/"));
     }
 
     /// Enter on a server's address keeps the keyboard in the Address while its boxes are up, and

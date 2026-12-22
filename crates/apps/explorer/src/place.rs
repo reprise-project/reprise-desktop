@@ -404,6 +404,11 @@ impl Place {
         matches!(self, Place::Network(uri) if Address::parse(uri).is_some_and(|a| !a.is_server()))
     }
 
+    /// An SMB server, which lists its shares once connected.
+    pub fn is_server(&self) -> bool {
+        matches!(self, Place::Network(uri) if Address::parse(uri).is_some_and(|a| a.is_server()))
+    }
+
     /// Where a pinned folder or favorite goes: a folder, one on a server among the connected
     /// `shares`, or else its address, which opening connects to.
     pub fn of_target(target: &reprisefs::pins::Target, shares: &[Share]) -> Place {
@@ -412,7 +417,11 @@ impl Place {
             Target::Folder(dir) => Place::from_path(dir),
             Target::Uri(uri) => match reprisefs::netshare::folder_of(uri, shares) {
                 Some(dir) => Place::Folder(dir),
-                None => Place::Network(uri.clone()),
+                // As connecting to it names it, so the window on it is known to be there.
+                None => match Address::parse(uri).filter(Address::is_server) {
+                    Some(server) => Place::Network(server.uri()),
+                    None => Place::Network(uri.clone()),
+                },
             },
         }
     }
@@ -700,12 +709,23 @@ pub enum Unread {
     Failed,
     /// A folder on a share whose server went away, which the view says in these words.
     Silent(String),
-    /// Network without gvfs, which finds and connects to servers.
-    NoGvfs,
+    /// Network without what finds servers; it lists what was found all the same.
+    Missing(browse::Missing),
     /// An encrypted zip the window holds no password for, which a password box asks.
     Locked,
     /// What an error box says.
     Why(String),
+}
+
+impl Unread {
+    /// What Network says is not installed.
+    pub fn missing_text(&self) -> Option<String> {
+        match self {
+            Unread::Missing(browse::Missing::Gvfs) => Some(tr!("network-needs-gvfs")),
+            Unread::Missing(browse::Missing::Smb) => Some(tr!("network-needs-smb")),
+            _ => None,
+        }
+    }
 }
 
 /// Mount points of the drives and network shares Computer lists. A subvolume on the root's
@@ -1008,11 +1028,11 @@ pub fn list(
         Place::Computer => list_computer(devices),
         Place::Network(uri) => {
             let (entries, error) = match browse::list(uri) {
-                Ok(entries) => (entries, None),
+                Ok((entries, missing)) => (entries, missing.map(Unread::Missing)),
                 Err(e) => {
                     log::info!("explorer: listing {uri}: {e:?}");
                     let why = match e {
-                        Problem::NoGio => Unread::NoGvfs,
+                        Problem::NoGio => Unread::Missing(browse::Missing::Gvfs),
                         _ => Unread::Failed,
                     };
                     (Vec::new(), Some(why))

@@ -103,7 +103,7 @@ impl Explorer {
             .map(named)
             .collect();
         for f in self.favorites().iter() {
-            if f.target.is_folder() {
+            if f.target.is_place() {
                 let p = Place::of_target(&f.target, &self.shares.shares);
                 if !favorites.iter().any(|(_, q)| *q == p) {
                     favorites.push((reprisefs::pins::shown_name(&f.target, &f.label), p));
@@ -466,7 +466,7 @@ impl Explorer {
         match place {
             Place::Computer | Place::RecycleBin => None,
             // A pinned share that is not connected.
-            Place::Network(uri) => Some(Target::Uri(uri.clone())).filter(Target::is_folder),
+            Place::Network(uri) => Some(Target::Uri(uri.clone())).filter(Target::is_place),
             place if self.unmounted_at(place).is_some() => None,
             place => place.path().map(Target::of),
         }
