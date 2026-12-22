@@ -7,7 +7,7 @@
 
 use crate::deadline::ACTION_DEADLINE;
 use crate::ops::{self, DropOp};
-use crate::progress::{self, Cause, Clock, Decision, Meter, Phase, Snapshot, Totals};
+use crate::progress::{self, Cause, Clock, Decision, Meter, Phase, Snapshot, Totals, drive_of};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -590,24 +590,11 @@ fn entry_ask<W: Fn() + Send + Sync + 'static>(
     }))
 }
 
-fn drive_of(dir: &Path) -> Option<u64> {
-    use std::os::unix::fs::MetadataExt;
-    std::fs::metadata(dir).ok().map(|m| m.dev())
-}
-
-/// [`Cause::of`] for putting `src` in `dir`, which was on `drive` when the job began: a folder that
-/// takes no files is read-only, and one whose drive was unmounted is gone.
+/// [`Cause::at`] for putting `src` in `dir`.
 fn cause(e: &ops::PutError, src: &Path, dir: &Path, drive: Option<u64>) -> Cause {
-    use std::io::ErrorKind as K;
-    let ops::PutError::Io(e) = e else {
-        return Cause::Item;
-    };
-    let away = |p: &Path| std::fs::symlink_metadata(p).is_err();
-    match Cause::of(e) {
-        Cause::Item if drive_of(dir) != drive => Cause::Gone,
-        Cause::Item if e.kind() == K::NotFound && src.parent().is_some_and(away) => Cause::Gone,
-        Cause::Item if e.kind() == K::PermissionDenied && !ops::can_write(dir) => Cause::ReadOnly,
-        cause => cause,
+    match e {
+        ops::PutError::Io(e) => Cause::at(e, src, dir, drive),
+        _ => Cause::Item,
     }
 }
 

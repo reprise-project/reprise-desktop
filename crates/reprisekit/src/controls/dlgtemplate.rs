@@ -145,6 +145,7 @@ impl Template {
     }
 }
 
+#[derive(Clone, Copy, Default)]
 pub struct Fields<'a> {
     pub text: &'a str,
     pub icon: bool,
@@ -154,6 +155,25 @@ pub struct Fields<'a> {
     /// The height the text's room takes at least; a text that fills it gets a line more, so
     /// its last line keeps a blank line under it.
     pub text_h: Option<i32>,
+    /// The widest client width as drawn that the screen leaves, 0 for no limit: a template wider
+    /// than it narrows, and its text wraps there.
+    pub max_w: i32,
+    /// The tallest client height as drawn that the work area leaves, 0 for no limit: a text too
+    /// tall for it loses rows before its last one.
+    pub max_h: i32,
+}
+
+impl Fields<'_> {
+    /// The most rows of text a box on `cm` no taller than [`Fields::max_h`] holds, at least one.
+    fn most_rows(&self, cm: &Metrics, u: TextUnits) -> usize {
+        if self.max_h == 0 {
+            return usize::MAX;
+        }
+        let field = i32::from(self.field) * (cm.field_gap + ROW_H);
+        let blank = self.text_h.map_or(0, |_| cm.line_pitch);
+        let around = cm.top + blank + field + cm.button_gap + BUTTON_H + cm.bottom;
+        ((u.within(self.max_h) - around - LINE_H) / cm.line_pitch + 1).max(1) as usize
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -248,9 +268,18 @@ pub fn layout_at(
     let s = scale.max(1);
     let device_px = px * s as u32;
     let text = text.lang_of(f.text);
-    let wrap_in = |room: i32| wrap(text, f.text, room * s, device_px);
     let design = |device: i32| (device + s - 1) / s;
     let cm = template.metrics();
+    let most = f.most_rows(&cm, u);
+    let wrap_in = |room: i32| {
+        let rows = wrap(text, f.text, room * s, device_px);
+        let rows = rows.into_iter().map(|l| l.text.into_owned()).collect();
+        msgbox::rows_within(rows, most, text, room * s, device_px)
+    };
+    let screen = match f.max_w {
+        0 => i32::MAX,
+        w => u.within(w) + 2 * FRAME,
+    };
     let left = cm.left;
     let text_x = if f.icon {
         left + ICON_PX + cm.icon_gap
@@ -264,13 +293,16 @@ pub fn layout_at(
         u.len(text_x)
     };
     let (w, wrapped) = match cm.width {
-        Some(w) => (w, wrap_in(u.len(w - cm.right) - start)),
+        Some(w) => {
+            let w = w.min(screen);
+            (w, wrap_in(u.len(w - cm.right) - start))
+        }
         None => {
-            let cap = msgbox::WRAP_W + 2 * FRAME;
+            let cap = (msgbox::WRAP_W + 2 * FRAME).min(screen);
             let lines = wrap_in(u.len(cap - cm.right) - start);
             let widest = lines
                 .iter()
-                .map(|l| design(text.measure(&l.text, false, device_px)))
+                .map(|l| design(text.measure(l, false, device_px)))
                 .max()
                 .unwrap_or(0);
             (u.design(start + widest) + cm.right, lines)
@@ -295,7 +327,7 @@ pub fn layout_at(
                     right - text_x,
                     LINE_H,
                 ),
-                s.text.into_owned(),
+                s,
             )
         })
         .collect();
@@ -461,7 +493,7 @@ mod tests {
             icon: true,
             field: false,
             buttons: &["&Yes".into(), "&No".into()],
-            text_h: None,
+            ..Default::default()
         };
         let lay = layout(Template::MessageBox, &text, px, &f, TextUnits::ONE);
         assert_eq!(lay.size.0, EXPECTED_W);
@@ -481,7 +513,7 @@ mod tests {
             icon: true,
             field: false,
             buttons: &["&Yes".into(), "&No".into()],
-            text_h: None,
+            ..Default::default()
         };
         let whole = layout(Template::MultiDelete, &text, px, &f, TextUnits::ONE);
         let client = whole.clone().client();
@@ -504,7 +536,7 @@ mod tests {
             icon: true,
             field: false,
             buttons: &labels,
-            text_h: None,
+            ..Default::default()
         };
         let lay = layout(Template::MessageBox, &text, px, &f, TextUnits::ONE);
         let ink = text.ink_width("Open in Notepad", false, px);
@@ -534,7 +566,7 @@ mod tests {
             icon: true,
             field: true,
             buttons: &["OK".into(), "Cancel".into(), "&Browse...".into()],
-            text_h: None,
+            ..Default::default()
         };
         let one = layout(Template::Run, &text, 11, &f, TextUnits::ONE);
         assert_eq!(one.clone().grown(TextUnits::ONE), one);
@@ -572,7 +604,7 @@ mod tests {
             icon: true,
             field: false,
             buttons: &["&Yes".into(), "&No".into()],
-            text_h: None,
+            ..Default::default()
         };
         for pct in [100, 150, 200] {
             let theme = Theme::default().with_form_text(pct);
@@ -600,6 +632,41 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_box_past_the_screen_narrows_and_loses_rows_before_its_last_and_keeps_its_buttons() {
+        const SCREEN: (i32, i32) = (760, 460);
+        let text = TextRenderer::load(&FontConfig::default());
+        let theme = Theme::default().with_form_text(200);
+        let (u, px) = (theme.text, theme.fonts.size_px);
+        let buttons = ["&Skip", "Skip &All", "&Retry", "Cancel"].map(String::from);
+        let long = format!(
+            "Cannot copy {}: it is gone.\n\nThe end.",
+            "a long name/".repeat(80)
+        );
+        let laid = |body: &str, (max_w, max_h)| {
+            let f = Fields {
+                text: body,
+                icon: true,
+                buttons: &buttons,
+                max_w,
+                max_h,
+                ..Default::default()
+            };
+            layout(Template::MessageBox, &text, px, &f, u).client()
+        };
+        let free = u.size(laid(&long, (0, 0)).size);
+        assert!(free.0 > SCREEN.0 && free.1 > SCREEN.1, "{free:?}");
+        let cut = laid(&long, SCREEN);
+        let size = u.size(cut.size);
+        assert!(size.0 <= SCREEN.0 && size.1 <= SCREEN.1, "{size:?}");
+        let inside = |r: &Rect| r.x >= 0 && r.right() <= cut.size.0 && r.bottom() <= cut.size.1;
+        assert!(cut.buttons.iter().all(inside), "{:?}", cut.buttons);
+        let (last, above) = cut.lines.split_last().unwrap();
+        assert_eq!(last.1, "The end.");
+        assert!(above.last().unwrap().1.ends_with("..."), "{above:?}");
+        assert_eq!(laid("Short.", (4000, 4000)), laid("Short.", (0, 0)));
+    }
+
     /// Laid out for a scale 2 output, every template's lines and button labels fit their rects
     /// at twice the size, as a host drawing on device pixels sets them; at scale 1 `layout_at`
     /// is `layout`.
@@ -618,7 +685,7 @@ mod tests {
             icon: true,
             field: false,
             buttons: &buttons,
-            text_h: None,
+            ..Default::default()
         };
         for template in [
             Template::Run,
@@ -662,7 +729,7 @@ mod tests {
             icon: true,
             field: false,
             buttons: &buttons,
-            text_h: None,
+            ..Default::default()
         };
         let short = "Are you sure you want to delete this icon?";
         let long = "The contents of the folder will not be deleted. You can restore this icon \
@@ -735,7 +802,7 @@ mod tests {
                     icon: true,
                     field: false,
                     buttons: &buttons,
-                    text_h: None,
+                    ..Default::default()
                 };
                 let lay = layout(template, &text, px, &f, TextUnits::ONE).client();
                 let (w, h) = lay.size;
@@ -805,7 +872,7 @@ mod tests {
             icon: true,
             field: false,
             buttons: &buttons,
-            text_h: None,
+            ..Default::default()
         };
         let lay = layout(Template::MessageBox, &text, px, &f, TextUnits::ONE).client();
         for (erase, pressed) in [(false, BUTTON_IDS[0]), (true, BUTTON_IDS[1])] {
@@ -830,7 +897,7 @@ mod tests {
             icon: true,
             field: false,
             buttons: &buttons,
-            text_h: None,
+            ..Default::default()
         };
         let lay = layout(Template::ShellNotice, text, px, &f, u).client();
         (lay, buttons)

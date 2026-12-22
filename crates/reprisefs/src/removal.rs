@@ -158,6 +158,28 @@ impl Removal {
         path.file_name().unwrap_or(path.as_os_str())
     }
 
+    /// The item itself and the folder it goes back into or out of, whose drive or permissions may
+    /// fail the job's later items too ([`Cause::at`]). None for an Empty and an Undo, which ask
+    /// nothing.
+    fn place(&self) -> Option<(PathBuf, PathBuf)> {
+        let (path, folder) = match self {
+            Removal::Trash { path, .. } | Removal::Erase(path) => (path, path.parent()?.into()),
+            Removal::EraseTrashed { files, .. } => (files, files.parent()?.into()),
+            Removal::Restore {
+                files,
+                into: Some(into),
+                ..
+            } => (files, into.clone()),
+            Removal::Restore { files, record, .. } => {
+                let read = || trash::trashed(files).ok();
+                let original = record.clone().or_else(read)?.original;
+                (files, original.parent()?.into())
+            }
+            Removal::Empty(_) | Removal::Undo { .. } => return None,
+        };
+        Some((path.clone(), folder))
+    }
+
     fn run(&self, bins: Option<&Bins>, m: &Meter) -> io::Result<Removed> {
         match self {
             Removal::Trash { path, known } => {
@@ -330,6 +352,17 @@ impl RemoveJob {
                     finish();
                     return;
                 };
+                let places: Vec<_> = (items.iter())
+                    .map(|it| {
+                        m.stir();
+                        if m.cancelled() {
+                            return None;
+                        }
+                        let (path, folder) = it.place()?;
+                        let drive = progress::drive_of(&folder);
+                        Some((path, folder, drive))
+                    })
+                    .collect();
                 m.set_phase(Phase::Copying);
                 let mut done = Totals::default();
                 let mut index = 0;
@@ -341,7 +374,11 @@ impl RemoveJob {
                     m.set_current(it.name());
                     let r = progress::metered(&m, || it.run(bins.as_ref(), &m));
                     let stop = r.is_err() && !matches!(it, Removal::Empty(_));
-                    let cause = r.as_ref().err().map_or(Cause::Item, Cause::of);
+                    let cause = match (&r, &places[index]) {
+                        (Err(e), Some((path, folder, drive))) => Cause::at(e, path, folder, *drive),
+                        (Err(e), None) => Cause::of(e),
+                        (Ok(_), _) => Cause::Item,
+                    };
                     let ev = match r {
                         Ok(removed) => RemoveEvent::Done { index, removed },
                         Err(_) if m.cancelled() => break,
@@ -925,6 +962,47 @@ mod tests {
                 "the {home} home is not blamed: {e}"
             );
         }
+    }
+
+    #[test]
+    fn skip_all_asks_once_more_at_a_folder_that_takes_no_files_and_covers_it_from_then_on() {
+        use std::os::unix::fs::PermissionsExt;
+        let t = tempfile::tempdir().unwrap();
+        let root = t.path().join("Trash");
+        let shut = t.path().join("shut");
+        std::fs::create_dir(&shut).unwrap();
+        let mut items = vec![Removal::Erase(t.path().join("gone.txt"))];
+        for n in ["a.txt", "b.txt"] {
+            let path = t.path().join(n);
+            std::fs::write(&path, n).unwrap();
+            let put = trash::trash_in(&root, &path).unwrap();
+            items.push(Removal::Restore {
+                files: put.files.clone(),
+                record: Some(put),
+                over: None,
+                into: Some(shut.clone()),
+            });
+        }
+        std::fs::set_permissions(&shut, PermissionsExt::from_mode(0o555)).unwrap();
+        let (wtx, woke) = channel();
+        let mut job = RemoveJob::start_asking(items, None, move || {
+            let _ = wtx.send(());
+        });
+        let until = std::time::Instant::now() + Duration::from_secs(30);
+        let mut covered = Vec::new();
+        while !job.is_finished() {
+            assert!(std::time::Instant::now() < until, "{covered:?}");
+            let _ = woke.recv_timeout(Duration::from_millis(10));
+            for ev in job.poll() {
+                let RemoveEvent::Failed { .. } = ev else {
+                    continue;
+                };
+                covered.push(job.meter().skips_all());
+                progress::Asked::new(job.meter().clone()).skip_all();
+            }
+        }
+        std::fs::set_permissions(&shut, PermissionsExt::from_mode(0o755)).unwrap();
+        assert_eq!(covered, [false, false, true]);
     }
 
     /// A bin item restored into another folder lands there without its record, and its undo sends

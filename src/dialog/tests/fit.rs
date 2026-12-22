@@ -277,6 +277,33 @@ fn the_tray_customize_dialog_fits_a_small_output_at_200() {
     }
 }
 
+/// Under every interface a message box at 200% is as wide as a portrait output at most, with both
+/// buttons on it, and a wide output changes nothing.
+#[test]
+fn a_message_box_at_200_narrows_to_a_portrait_output() {
+    use reprisekit::interface::Interface;
+    const PORTRAIT: (i32, i32) = (768, 1300);
+    let text = TextRenderer::load(&FontConfig::default());
+    for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
+        let theme = reprisekit::interfaces::theme_for(i).with_text_size(200);
+        let mut d = yes_no("notes.txt");
+        d.fit(&theme, &text, 1);
+        let whole = DialogLayout::compute(&theme, &d);
+        d.fit_in(&theme, &text, AREA_1080P, 1);
+        assert_eq!(DialogLayout::compute(&theme, &d), whole, "{i:?}");
+        d.fit_in(&theme, &text, PORTRAIT, 1);
+        let w = DialogLayout::compute(&theme, &d).size.0;
+        assert!(whole.size.0 > PORTRAIT.0 && w <= PORTRAIT.0, "{i:?}: {w}");
+        let Style::Form(f) = &d.style else {
+            panic!("a form");
+        };
+        for id in &reprisekit::controls::dlgtemplate::BUTTON_IDS[..2] {
+            let b = f.form.rect(id).unwrap();
+            assert!(b.x >= 0 && b.right() <= w, "{i:?}: {id} at {b:?}");
+        }
+    }
+}
+
 #[test]
 fn the_session_end_box_gives_up_list_rows_to_fit_a_short_work_area() {
     use reprisekit::controls::endsession;

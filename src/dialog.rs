@@ -203,19 +203,21 @@ impl Dialog {
     }
 
     /// [`Dialog::fit`] on an output whose usable area is `area` big: the tray's Customize page
-    /// lays itself out in the client a frame that size leaves, and the session end's list gives
-    /// up rows to fit its height.
+    /// lays itself out in the client a frame that size leaves, the session end's list gives up
+    /// rows to fit its height, and a template box narrows to fit its width.
     pub fn fit_in(&mut self, theme: &Theme, text: &TextRenderer, area: (i32, i32), scale: i32) {
         let pad = DialogLayout::compute_client((0, 0))
             .framed(theme, self.help)
             .size;
         match &mut self.style {
             Style::TrayCustomize(t) => t.room = Some((area.0 - pad.0, area.1 - pad.1)),
-            Style::Form(f) => {
-                if let Some(Measured::EndSession(fields)) = &mut f.measured {
+            Style::Form(f) => match &mut f.measured {
+                Some(Measured::EndSession(fields)) => {
                     fields.room = Some(theme.text.within(area.1 - pad.1));
                 }
-            }
+                Some(Measured::Template(t)) => t.max_w = area.0 - pad.0,
+                _ => {}
+            },
             _ => {}
         }
         self.fit(theme, text, scale);

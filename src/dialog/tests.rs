@@ -43,6 +43,7 @@ fn yes_no(name: &str) -> Dialog {
         text_h: None,
         badge: false,
         field: None,
+        max_w: 0,
     };
     let answers = vec![Outcome::Close, Outcome::Close];
     message("Confirm File Delete", Some("user-trash-full"), t, answers)

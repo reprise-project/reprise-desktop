@@ -471,6 +471,7 @@ fn the_boxes_over_the_dialog_are_drawn_as_pinned() {
                 field: false,
                 buttons: &yes_no,
                 text_h,
+                ..Default::default()
             },
             TextUnits::ONE,
         )

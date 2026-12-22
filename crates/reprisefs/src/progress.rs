@@ -79,6 +79,27 @@ impl Cause {
             _ => Cause::Item,
         }
     }
+
+    /// [`Cause::of`] for `src` failing to go into, or out of, `dir`, which was on `drive` when the
+    /// job began, None when it was not there: a folder that takes no change is read-only, and one
+    /// whose drive was unmounted is gone.
+    pub(crate) fn at(e: &std::io::Error, src: &Path, dir: &Path, drive: Option<u64>) -> Cause {
+        use std::io::ErrorKind as K;
+        let away = |p: &Path| std::fs::symlink_metadata(p).is_err();
+        let refused = matches!(e.kind(), K::PermissionDenied | K::ReadOnlyFilesystem);
+        match Cause::of(e) {
+            Cause::Item if drive.is_some() && drive_of(dir) != drive => Cause::Gone,
+            Cause::Item if e.kind() == K::NotFound && src.parent().is_some_and(away) => Cause::Gone,
+            Cause::Item if refused && !crate::ops::can_write(dir) => Cause::ReadOnly,
+            cause => cause,
+        }
+    }
+}
+
+/// The drive `dir` is on, None when it is not there.
+pub(crate) fn drive_of(dir: &Path) -> Option<u64> {
+    use std::os::unix::fs::MetadataExt;
+    std::fs::metadata(dir).ok().map(|m| m.dev())
 }
 
 /// The host's hold on the question a failed item asks: [`Asked::answer`] decides it, and dropping

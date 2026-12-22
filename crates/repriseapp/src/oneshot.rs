@@ -184,7 +184,8 @@ fn button_is(i: usize, id: &str) -> bool {
 }
 
 /// A box's client size at 100% and its form, for text at `theme`'s size: a message box, or one
-/// laid out on `template`. Its lists are cut to the height [`crate::dialog_max_h`] leaves now.
+/// laid out on `template` within [`crate::dialog_max_w`]. Its lists are cut to the height
+/// [`crate::dialog_max_h`] leaves now, then its rows.
 fn built(
     f: &Fields,
     template: Option<Template>,
@@ -194,10 +195,15 @@ fn built(
     let (px, u) = (theme.fonts.size_px, theme.text);
     let max_h = crate::dialog_max_h();
     let Some(template) = template else {
-        let f = &Fields { max_h, ..f.clone() };
+        let max_w = crate::dialog_max_w();
+        let f = &Fields {
+            max_h,
+            max_w,
+            ..f.clone()
+        };
         return (msgbox::client(f, text, px, u), msgbox::form(f, text, px, u));
     };
-    let layout = |body: &str| {
+    let layout = |body: &str, max_h: i32| {
         dlgtemplate::layout(
             template,
             text,
@@ -208,15 +214,17 @@ fn built(
                 field: false,
                 buttons: &f.buttons,
                 text_h: f.min_text_h,
+                max_w: crate::dialog_max_w(),
+                max_h,
             },
             u,
         )
         .client()
     };
-    let fits = |body: &str| max_h == 0 || u.len(layout(body).size.1) <= max_h;
+    let fits = |body: &str| max_h == 0 || u.len(layout(body, 0).size.1) <= max_h;
     let lay = match msgbox::cut(&f.text, &f.lists, fits) {
-        Some(fewer) => layout(&fewer),
-        None => layout(&f.text),
+        Some(fewer) => layout(&fewer, max_h),
+        None => layout(&f.text, max_h),
     };
     let form = dlgtemplate::form(&lay, f.icon.clone(), &f.buttons, f.default);
     (lay.size, form)
@@ -759,9 +767,9 @@ mod tests {
             MsgBox::on_template("Copy", Template::MessageBox, fields),
         ] {
             let height = || b.child(WinId::named("box"), &text, &theme).size.1;
-            crate::set_dialog_max_h(None);
+            crate::set_dialog_room(None);
             assert!(height() > ROOM, "no limit heard yet");
-            crate::set_dialog_max_h(Some(ROOM));
+            crate::set_dialog_room(Some((0, ROOM)));
             assert!(height() <= ROOM, "{}", height());
             let mut tree = Tree::window("Copy", (1, 1));
             b.access(&mut tree, &text, &theme);
@@ -776,7 +784,23 @@ mod tests {
                 "{all}"
             );
         }
-        crate::set_dialog_max_h(None);
+        crate::set_dialog_room(None);
+    }
+
+    #[test]
+    fn a_template_box_of_a_program_with_no_main_window_narrows_to_its_own_room() {
+        const ROOM: (i32, i32) = (300, 900);
+        let text = TextRenderer::load(&FontConfig::default());
+        let theme = Theme::default();
+        let b = MsgBox::on_template("Copy", Template::MessageBox, short());
+        let width = || b.child(WinId::named("box"), &text, &theme).size.0;
+        let wide = width();
+        crate::set_dialog_room(Some(ROOM));
+        let (narrow, max) = (width(), crate::dialog_max_w());
+        crate::set_dialog_room(None);
+        assert_eq!(max, ROOM.0);
+        assert!(wide > ROOM.0 && narrow <= ROOM.0, "{wide} {narrow}");
+        assert_eq!(width(), wide);
     }
 
     #[test]

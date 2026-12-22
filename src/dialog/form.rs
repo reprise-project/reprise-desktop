@@ -71,6 +71,9 @@ pub struct TemplateBox {
     pub badge: bool,
     /// The labelled field under the text (Run, Rename Desktop).
     pub field: Option<Box<TemplateField>>,
+    /// The client width as drawn that the output leaves, 0 until the box is fitted to one
+    /// ([`super::Dialog::fit_in`]).
+    pub max_w: i32,
 }
 
 /// A box's field and the completion of a path typed into it, if it takes one.
@@ -102,6 +105,8 @@ impl Measured {
                     field: t.field.is_some(),
                     buttons: &t.buttons,
                     text_h: t.text_h,
+                    max_w: t.max_w,
+                    max_h: 0,
                 };
                 let lay = dlgtemplate::layout_at(
                     t.template,

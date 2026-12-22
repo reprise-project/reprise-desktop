@@ -101,7 +101,7 @@ pub fn render_run(scale: i32) -> Canvas {
         icon: true,
         field: true,
         buttons: &buttons,
-        text_h: None,
+        ..Default::default()
     };
     let cells: Vec<Canvas> = [Interface::Classic, Interface::Blue, Interface::Glass]
         .into_iter()
