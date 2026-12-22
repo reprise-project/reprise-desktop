@@ -1527,6 +1527,10 @@ impl State {
 
     /// The error box for a desktop entry Reprise refuses to run; nothing runs.
     pub fn exec_refused(&mut self, refused: &reprisefs::apps::ExecRefused) {
+        let refused = reprisefs::apps::ExecRefused {
+            name: crate::dialog::shown_program(&refused.name),
+            why: refused.why.clone(),
+        };
         let d = crate::dialog::Dialog::error(&refused.name, refused.to_string());
         self.open_dialog(d);
     }

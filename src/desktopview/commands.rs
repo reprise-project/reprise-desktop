@@ -17,6 +17,10 @@ use crate::{
 
 use super::{DeskCell, DesktopCommand};
 
+fn is_gone(path: &Path) -> bool {
+    std::fs::metadata(path).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+}
+
 impl State {
     fn send_to(&mut self, index: usize, row: usize) {
         let Some(view) = self.desktop.as_ref() else {
@@ -241,8 +245,11 @@ impl State {
         };
         let argv: Vec<std::ffi::OsString> = match &entry.target {
             Target::Launch(app) => {
-                let app = app.clone();
-                return self.launch_launcher(*app);
+                let (app, pin) = (app.clone(), crate::dialog::Pin::Icon(entry.path.clone()));
+                let start = app.clone();
+                return self.start_pin(*app, pin, move |state: &mut State| {
+                    state.launch_launcher(*start)
+                });
             }
             Target::Uri(_) => match desktop::place_argv(entry) {
                 Some(argv) => argv.into_iter().map(Into::into).collect(),
@@ -290,6 +297,11 @@ impl State {
             if with.is_none() && reprisefs::appimage::gone_from_its_entry(&doc.file) {
                 return Box::new(move |state: &mut State| {
                     state.open_dialog(Dialog::ask_remove_from_start(doc.file))
+                });
+            }
+            if with.is_none() && is_gone(&doc.file) {
+                return Box::new(move |state: &mut State| {
+                    state.open_dialog(Dialog::file_gone(&doc.file))
                 });
             }
             let doc = match with
@@ -379,6 +391,20 @@ impl State {
                 if let Err(e) = done {
                     let (title, text) = reprisefs::appimage::failed_box(&path, &e);
                     state.open_dialog(Dialog::error(&title, text));
+                }
+            })
+        });
+    }
+
+    /// Sends the desktop icon at `path` to the Recycle Bin, its box having asked. Without a bin
+    /// for it, Delete asks again, as the icon would go for good.
+    pub(crate) fn recycle_icon(&mut self, path: PathBuf) {
+        self.spawn_job(move || {
+            let done = reprisefs::trash::trash(&path, None);
+            Box::new(move |state: &mut State| {
+                if let Err(e) = done {
+                    log::warn!("{}: {e}", path.display());
+                    state.trash_files(vec![path]);
                 }
             })
         });

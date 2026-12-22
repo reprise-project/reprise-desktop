@@ -358,6 +358,26 @@ dlg-new-task-title = Create New Task
 dlg-run-text = Type the name of a program, folder, document, or Internet resource, and Reprise will open it for you.
 dlg-run-open = &Open:
 dlg-run-browse = &Browse...
+# A click on a Quick Launch button, a pinned task button ($pin is button) or a desktop icon (icon)
+# whose program was uninstalled or moved; $name is the button's or icon's own.
+dlg-pin-program-gone =
+    Cannot start "{ $name }": the program is not there. It was uninstalled, moved or renamed.
+
+    { $pin ->
+        [button] Do you want to remove this button?
+       *[icon] Do you want to remove this icon?
+    }
+# The same for one that opens a file, $file, such as an AppImage.
+dlg-pin-file-gone =
+    Cannot open "{ $name }": the file { $file } is not there. It was moved, renamed or deleted, or its drive is not connected.
+
+    { $pin ->
+        [button] Do you want to remove this button?
+       *[icon] Do you want to remove this icon?
+    }
+dlg-pin-remove = &Remove
+# A shortcut or menu entry opens this file.
+dlg-file-gone = Cannot open "{ $file }": the file is not there. It was moved, renamed or deleted, or its drive is not connected.
 dlg-run-not-found = Reprise cannot find '{ $word }'. Make sure you typed the name correctly, and then try again.
 # The path is a program whose file name is not valid UTF-8.
 dlg-not-utf8 = Cannot use '{ $path }': its name is not valid UTF-8.

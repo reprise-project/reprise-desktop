@@ -977,10 +977,50 @@ impl State {
     }
 
     pub fn run_quick(&mut self, k: usize) {
-        let Some(action) = self.quicklaunch.get(k).map(|q| q.entry.action.clone()) else {
+        let Some(item) = self.quicklaunch.get(k).cloned() else {
             return;
         };
-        self.run_action(&action, 0);
+        let run = move |state: &mut State| state.run_action(&item.entry.action, 0);
+        match item.app {
+            Some(app) => self.start_pin(app, crate::dialog::Pin::Button(item.file), run),
+            None => run(self),
+        }
+    }
+
+    /// Starts the program of `pin`, a copy of the entry `app`, by `start`; one that is gone gets
+    /// [`Dialog::ask_remove_pin`](crate::dialog::Dialog::ask_remove_pin). Off the loop, as it
+    /// stats the program; with no thread to be had it starts unchecked.
+    pub(crate) fn start_pin(
+        &mut self,
+        app: reprisefs::apps::AppEntry,
+        pin: crate::dialog::Pin,
+        start: impl FnOnce(&mut State) + Send + 'static,
+    ) {
+        if !self.fsjobs.has_start_thread() {
+            return start(self);
+        }
+        let start = std::sync::Arc::new(std::sync::Mutex::new(Some(start)));
+        let take = |start: &std::sync::Mutex<Option<_>>| reprisebus::mutex::lock(start).take();
+        let checked = start.clone();
+        let work = move || -> crate::fsjobs::OnLoop {
+            let gone = reprisefs::apps::gone(&app);
+            Box::new(move |state: &mut State| match gone {
+                Some(gone) => {
+                    let d = crate::dialog::Dialog::ask_remove_pin(&app.name, &gone, pin);
+                    state.open_dialog(d);
+                }
+                None => {
+                    if let Some(start) = take(&checked) {
+                        start(state);
+                    }
+                }
+            })
+        };
+        if !self.spawn_start_job(work, Box::new(|| true))
+            && let Some(start) = take(&start)
+        {
+            start(self);
+        }
     }
 
     pub fn forget_task_window(&mut self, w: WindowId) {
