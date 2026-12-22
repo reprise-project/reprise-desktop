@@ -3,9 +3,17 @@
 use reprisekit::tr;
 use std::path::{Path, PathBuf};
 
-/// What a save checks its file against: any field that differs means another program wrote it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// What a save checks its file against ([`Stamp::holds`]).
+#[derive(Clone, Copy, Debug)]
 pub(crate) struct Stamp {
+    pub(crate) file: Seen,
+    /// A hash of the bytes the document was read from or written as.
+    bytes: Option<u64>,
+}
+
+/// A file as a `stat` tells it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Seen {
     mtime: i64,
     mtime_nsec: i64,
     len: u64,
@@ -16,15 +24,64 @@ impl Stamp {
     /// The file `path` names, through a symlink, whose own times stay put when its target is
     /// rewritten. `None` when there is no file.
     pub(crate) fn of(path: &Path) -> Option<Stamp> {
+        let file = Seen::of(&std::fs::metadata(path).ok()?);
+        Some(Stamp { file, bytes: None })
+    }
+
+    /// [`Stamp::of`] a file just read from, or written as, `bytes`.
+    pub(crate) fn holding(path: &Path, bytes: &[u8]) -> Option<Stamp> {
+        let bytes = Some(hash(bytes));
+        Stamp::of(path).map(|s| Stamp { bytes, ..s })
+    }
+
+    /// Whether the file at `path`, there as `now`, is still the one stamped. A share numbers its files
+    /// anew on a new connection and may round their times otherwise, so a file of the same size is
+    /// read again, and only other bytes count as a change.
+    pub(crate) fn holds(&self, path: &Path, now: Seen) -> bool {
+        self.file == now
+            || self.file.len == now.len
+                && self.bytes.is_some_and(|b| {
+                    reprisefs::ops::read_regular(path, now.len).is_ok_and(|now| hash(&now) == b)
+                })
+    }
+}
+
+impl Seen {
+    fn of(m: &std::fs::Metadata) -> Seen {
         use std::os::unix::fs::MetadataExt;
-        let m = std::fs::metadata(path).ok()?;
-        Some(Stamp {
+        Seen {
             mtime: m.mtime(),
             mtime_nsec: m.mtime_nsec(),
             len: m.len(),
             ino: m.ino(),
-        })
+        }
     }
+
+    /// The file at `path` now, None when it was removed. A server that does not answer, which on some
+    /// shares looks like a removed file, is an error.
+    pub(crate) fn now(path: &Path) -> std::io::Result<Option<Seen>> {
+        if let Ok(m) = std::fs::metadata(path) {
+            return Ok(Some(Seen::of(&m)));
+        }
+        if let Some(silent) = reprisefs::netshare::silent(path) {
+            return Err(silent);
+        }
+        // The share answers, perhaps only again.
+        match std::fs::metadata(path) {
+            Ok(m) => Ok(Some(Seen::of(&m))),
+            Err(e) => match e.kind() {
+                std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory => Ok(None),
+                _ => Err(e),
+            },
+        }
+    }
+}
+
+fn hash(bytes: &[u8]) -> u64 {
+    use std::hash::Hasher;
+    let mut h = std::hash::DefaultHasher::new();
+    h.write(bytes);
+    h.finish()
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -364,13 +421,16 @@ pub(crate) const MAX_OPEN_BYTES: u64 = 32 << 20;
 pub(crate) const MAX_RECOVERED_BYTES: u64 = 256 << 20;
 
 /// Only a regular file up to `MAX_OPEN_BYTES` that `decode` reads, which an [`Undecodable`] inside
-/// the error says otherwise; a FIFO or device fails without blocking.
+/// the error says otherwise; a FIFO or device fails without blocking. With the file's stamp once
+/// read.
 pub(crate) fn read_text_as(
     path: &Path,
     read_as: Option<Encoding>,
-) -> std::io::Result<(String, Format)> {
+) -> std::io::Result<(String, Format, Option<Stamp>)> {
     let bytes = reprisefs::ops::read_regular(path, MAX_OPEN_BYTES)?;
-    decode(&bytes, read_as).map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))
+    let (text, format) = decode(&bytes, read_as)
+        .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
+    Ok((text, format, Stamp::holding(path, &bytes)))
 }
 
 /// A recovery file's text, read up to `max` bytes without following a link, in the encoding it

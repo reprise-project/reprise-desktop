@@ -166,7 +166,7 @@ impl Notepad {
         self.paged = None;
         self.format = format;
         self.view = View::default();
-        self.stamp = stamp;
+        self.stamped_anew(stamp);
         self.adopt_origin(path.as_deref());
         self.path = path;
         self.open = None;

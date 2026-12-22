@@ -76,7 +76,7 @@ fn a_save_past_the_wait_shows_its_box_holds_input_and_lands_on_a_wake() {
     landed(&mut np, &woke);
     assert_eq!(std::fs::read_to_string(&path).expect("read"), "new");
     assert!(!np.dirty());
-    assert_eq!(np.stamp, Stamp::of(&path), "stamped on the job");
+    assert_eq!(seen(np.stamp), seen(Stamp::of(&path)), "stamped on the job");
     assert!(np.asks.is_empty(), "the box goes");
 }
 
@@ -226,4 +226,8 @@ fn save_as_past_the_wait_adopts_the_name_once_it_lands() {
     assert_eq!(np.path, Some(copy));
     assert!(np.saveas.is_none());
     assert!(!np.dirty());
+}
+
+fn seen(stamp: Option<Stamp>) -> Option<crate::document::Seen> {
+    stamp.map(|s| s.file)
 }

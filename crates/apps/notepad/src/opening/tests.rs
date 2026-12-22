@@ -74,7 +74,7 @@ fn an_open_past_the_wait_shows_its_box_holds_input_and_lands_on_a_wake() {
     landed(&mut np);
     assert_eq!(np.edit.text(), "new");
     assert_eq!(np.path, Some(path.clone()));
-    assert_eq!(np.stamp, Stamp::of(&path), "stamped on the job");
+    assert_eq!(seen(np.stamp), seen(Stamp::of(&path)), "stamped on the job");
     assert!(np.asks.is_empty(), "the box goes");
     np.event(MAIN, letter("x"), &mut ctx);
     assert_eq!(np.edit.text(), "xnew");
@@ -200,7 +200,7 @@ fn a_file_over_the_limit_is_paged_on_the_job() {
     landed(&mut np);
     assert!(np.paged.is_some(), "shown a page at a time");
     assert_eq!(np.path, Some(path.clone()));
-    assert_eq!(np.stamp, Stamp::of(&path));
+    assert_eq!(seen(np.stamp), seen(Stamp::of(&path)));
 }
 
 #[test]
@@ -209,7 +209,7 @@ fn a_missing_name_opens_as_a_new_file_only_where_asked() {
     let path = tmp.path().join("missing.txt");
     let (new, stamp) = read(&path, None, Missing::New);
     assert!(matches!(new, Ok(Read::Whole(ref t, _)) if t.is_empty()));
-    assert_eq!(stamp, None);
+    assert!(stamp.is_none());
     let (failed, _) = read(&path, None, Missing::Fails);
     assert!(failed.is_err_and(|e| e.kind() == io::ErrorKind::NotFound));
 }
@@ -320,4 +320,8 @@ fn an_open_on_a_stopped_mount_never_holds_the_window() {
     np.answer_box(Some(0));
     np.event(MAIN, letter("x"), &mut ctx);
     assert_eq!(np.edit.text(), "xold");
+}
+
+fn seen(stamp: Option<Stamp>) -> Option<crate::document::Seen> {
+    stamp.map(|s| s.file)
 }

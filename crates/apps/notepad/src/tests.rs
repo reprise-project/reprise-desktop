@@ -3710,6 +3710,78 @@ fn a_save_over_a_file_changed_on_disk_asks_first() {
 }
 
 #[test]
+fn a_save_over_a_file_with_the_bytes_it_was_read_from_asks_nothing() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let path = tmp.path().join("notes.txt");
+    let renumber = |text: &str| {
+        let other = tmp.path().join("other");
+        std::fs::write(&other, text).expect("write");
+        let f = std::fs::File::options()
+            .write(true)
+            .open(&other)
+            .expect("open");
+        f.set_modified(std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1))
+            .expect("set mtime");
+        std::fs::rename(&other, &path).expect("rename");
+    };
+    std::fs::write(&path, "mine").expect("write");
+    let mut np = Notepad::new(Some(path.clone()));
+    renumber("mine");
+    np.edit = MultiEdit::new("edit");
+    np.edit.mark_unsaved();
+    assert!(np.save(), "another inode and time, the bytes it read");
+    renumber("edit");
+    np.edit.mark_unsaved();
+    assert!(np.save(), "the bytes it wrote");
+    renumber("tide");
+    np.edit.mark_unsaved();
+    assert!(!np.save(), "other bytes of the same size");
+    assert!(matches!(np.asks.up(), Some((_, Ask::Changed))));
+    assert_eq!(std::fs::read_to_string(&path).expect("read"), "tide");
+}
+
+#[test]
+fn a_save_over_an_older_save_put_back_since_the_file_was_opened_again_asks_first() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let path = tmp.path().join("notes.txt");
+    std::fs::write(&path, "mine").expect("write");
+    let mut np = Notepad::new(Some(path.clone()));
+    np.edit = MultiEdit::new("anna");
+    np.edit.mark_unsaved();
+    assert!(np.save());
+    std::fs::write(&path, "ben's").expect("write");
+    np.open_file(path.clone(), None, crate::opening::Missing::Fails);
+    assert_eq!(np.edit.lines(), ["ben's"]);
+    std::fs::write(&path, "anna").expect("write");
+    np.edit.mark_unsaved();
+    assert!(!np.save());
+    assert!(matches!(np.asks.up(), Some((_, Ask::Changed))));
+}
+
+#[test]
+fn a_save_that_failed_with_its_drive_gone_says_why_without_the_errno() {
+    let mut np = Notepad::new(None);
+    let e = std::io::Error::from_raw_os_error(libc::ENOTCONN);
+    np.save_failed(Path::new("/mnt/nas/notes.txt"), &e);
+    let (b, _) = np.asks.up().expect("a box");
+    let said = format!("notes.txt was not saved.\n{}.", reprisekit::ioerr::why(&e));
+    assert_eq!(b.fields.text, said);
+    assert!(!said.contains("os error"), "{said}");
+}
+
+#[test]
+fn a_save_over_a_removed_file_asks_first() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let path = tmp.path().join("notes.txt");
+    std::fs::write(&path, "mine").expect("write");
+    let mut np = Notepad::new(Some(path.clone()));
+    std::fs::remove_file(&path).expect("remove");
+    np.edit.mark_unsaved();
+    assert!(!np.save());
+    assert!(matches!(np.asks.up(), Some((_, Ask::Changed))));
+}
+
+#[test]
 fn the_german_strings_translate_the_menus_and_fall_back_to_english() {
     use reprisekit::i18n::Catalog;
     let de = include_str!("../../../../data/locale/de/notepad.ftl");
