@@ -392,6 +392,22 @@ impl Viewer {
         self.list_folder();
     }
 
+    /// Shows `path`, which Save As wrote. In the folder being browsed Next and Previous keep
+    /// their order.
+    fn show_saved(&mut self, path: PathBuf) {
+        if self.walk.is_none() {
+            self.folder.add(&path);
+            if let Some(at) = self.folder.pictures.iter().position(|p| *p == path) {
+                self.folder.at = at;
+                self.opening = Some(path);
+                self.load_current();
+                self.list_folder();
+                return;
+            }
+        }
+        self.show(path);
+    }
+
     fn handle(&mut self, msg: Msg) -> bool {
         match msg {
             Msg::Opened {
@@ -469,10 +485,14 @@ impl Viewer {
             Msg::Listed {
                 dir,
                 order,
+                early,
                 pictures,
             } => {
+                // A folder listed already keeps its order until the new listing is in it too.
+                let listed = self.folder.pictures.len() > 1;
                 if self.walk.is_some()
                     || order != self.order
+                    || early && listed
                     || self.folder.current().and_then(Path::parent) != Some(dir.as_path())
                 {
                     return false;

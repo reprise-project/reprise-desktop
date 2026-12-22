@@ -3300,9 +3300,40 @@ fn next_walks_the_folder_in_the_order_it_was_launched_with_until_another_picture
     assert!(v.folder.step(Step::Next));
     assert_eq!(v.folder.current(), Some(at("a.bmp").as_path()));
 
+    std::fs::copy(at("a.bmp"), at("d.bmp")).unwrap();
+    v.show_saved(at("d.bmp"));
+    let all = ["d.bmp", "c.bmp", "b.bmp", "a.bmp"].map(at);
+    assert_eq!(v.folder.pictures, all, "a saved picture keeps the order");
+    assert_eq!(v.folder.current(), Some(all[0].as_path()));
+
     v.show(at("b.bmp"));
-    assert_eq!(v.folder.pictures, [at("a.bmp"), at("b.bmp"), at("c.bmp")]);
+    assert_eq!(
+        v.folder.pictures,
+        ["a.bmp", "b.bmp", "c.bmp", "d.bmp"].map(at)
+    );
     assert_eq!(launch(vec![at("b.bmp").into()]).1, folder::BY_NAME);
+}
+
+#[test]
+fn a_folder_listed_again_keeps_its_order_until_every_picture_is_read() {
+    let dir = folder(&[("a.bmp", 3, 3), ("b.bmp", 2, 2)]);
+    let [a, b, c] = ["a.bmp", "b.bmp", "c.bmp"].map(|n| dir.path().join(n));
+    let order = (reprisekit::controls::shellview::Field::Dimensions, true);
+    let mut v = Viewer::new(Some(a.clone()));
+    v.order = order;
+    let mut listed = |early: bool, pictures: &[&PathBuf]| {
+        v.handle(Msg::Listed {
+            dir: dir.path().into(),
+            order,
+            early,
+            pictures: pictures.iter().map(|p| p.to_path_buf()).collect(),
+        });
+        v.folder.pictures.clone()
+    };
+    assert_eq!(listed(true, &[&a, &b]), [a.clone(), b.clone()], "alone");
+    assert_eq!(listed(false, &[&b, &a]), [b.clone(), a.clone()]);
+    assert_eq!(listed(true, &[&a, &b, &c]), [b.clone(), a.clone()]);
+    assert_eq!(listed(false, &[&c, &b, &a]), [c, b, a]);
 }
 
 #[test]

@@ -121,6 +121,8 @@ pub enum Msg {
     Listed {
         dir: PathBuf,
         order: crate::folder::Order,
+        /// In name order, to step through until the listing in `order` has read each picture.
+        early: bool,
         pictures: Vec<PathBuf>,
     },
     ListedArchive {
@@ -247,10 +249,10 @@ fn delete(path: &std::path::Path, erase: bool) -> Result<(), String> {
     bins.trash(path).map(drop).map_err(|e| e.to_string())
 }
 
-/// Starts the worker. Jobs run in order, except that an open or a render is skipped while a
-/// newer one of its kind waits behind it, a read again also while an open does, and a listing that reads each picture runs on a thread
-/// of its own, so the pictures open meanwhile; it posts the folder in name order first, to step
-/// through until then.
+/// Starts the worker. Jobs run in order, with two exceptions. An open or a render is skipped while a
+/// newer one of its kind waits behind it, and a read again also while an open does. A listing that
+/// reads each picture runs on a thread of its own, so the pictures open meanwhile; it posts the
+/// folder in name order first, to step through until then.
 pub fn spawn(post: Poster<Msg>) -> Sender<Job> {
     let (tx, rx) = channel::<Job>();
     std::thread::Builder::new()
@@ -286,6 +288,7 @@ fn work(rx: Receiver<Job>, post: Poster<Msg>) {
                         pictures: crate::folder::list(&dir, crate::folder::BY_NAME),
                         dir,
                         order,
+                        early: true,
                     });
                     own.post(run(job));
                 }) {
@@ -359,6 +362,7 @@ pub fn run(job: Job) -> Msg {
             pictures: crate::folder::list(&dir, order),
             dir,
             order,
+            early: false,
         },
         Job::ListArchive { zip, inner_dir } => Msg::ListedArchive {
             pictures: crate::walk::list(&zip, &inner_dir),
@@ -469,16 +473,19 @@ mod tests {
         let listed: Vec<_> = (posted.iter())
             .map(|m| match m {
                 Msg::Listed {
-                    order, pictures, ..
-                } => (order, pictures),
+                    order,
+                    early,
+                    pictures,
+                    ..
+                } => (order, early, pictures),
                 _ => panic!("a listing"),
             })
             .collect();
         assert_eq!(
             listed,
             [
-                (by_size, vec![a.clone(), b.clone(), c.clone()]),
-                (by_size, vec![c, a, b])
+                (by_size, true, vec![a.clone(), b.clone(), c.clone()]),
+                (by_size, false, vec![c, a, b])
             ]
         );
     }
