@@ -237,12 +237,8 @@ impl LaunchPlan {
         if super::quotes_a_field_code(exec_line) {
             return Err(Refusal::Quoted);
         }
-        let first = super::first_word(exec_line);
-        let mut chars = first.chars();
-        while let Some(c) = chars.next() {
-            if c == '%' && !matches!(chars.next(), Some('c' | '%')) {
-                return Err(Refusal::CodedProgram);
-            }
+        if super::codes_its_program(exec_line) {
+            return Err(Refusal::CodedProgram);
         }
         let argv = split_exec(exec_line, |code| self.field(code));
         if !argv.iter().all(|a| plain(&a.to_string_lossy())) {

@@ -309,6 +309,7 @@ fn a_document_shortcut_names_the_file_it_opens() {
     for keys in [
         format!("Terminal=true\nExec=xdg-open \"{}\"", notes.display()),
         format!("Exec=\"xdg-open\" \"{}\"", notes.display()),
+        format!(r"Exec=xdg\\-open {dir}/My\\ notes.txt"),
         format!("Exec=xdg-open file://{dir}/My%%20notes.txt"),
         format!("Path={dir}\nExec=xdg-open \"My notes.txt\""),
         format!(

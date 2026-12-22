@@ -20,7 +20,7 @@ pub enum Target {
         is_dir: bool,
     },
     Web(String),
-    /// A command line whose program was found.
+    /// A command line whose program was found, as [`apps::typed_command`] writes it.
     Command(String),
 }
 
@@ -60,9 +60,10 @@ fn read_typed_with(
             path,
         });
     }
-    let argv = apps::exec_argv(text);
+    let command = apps::typed_command(text);
+    let argv = apps::exec_argv(&command);
     match argv.first() {
-        Some(program) if found(program) => Ok(Target::Command(text.to_string())),
+        Some(program) if found(program) => Ok(Target::Command(command)),
         Some(program) => Err(tr!("shortcut-no-program", program = program.as_str())),
         None => Err(tr!("shortcut-no-location")),
     }
@@ -366,6 +367,24 @@ mod tests {
         let missing = read("htpo").unwrap_err();
         assert!(missing.contains("'htpo'"), "{missing}");
         assert!(read("~/gone.txt").is_err(), "a path that is not there");
+    }
+
+    #[test]
+    fn a_typed_windows_path_is_kept_as_typed() {
+        for (typed, path) in [
+            (r"wine C:\foo\a.exe /s", r"C:\foo\a.exe"),
+            (r"wine \\nas\a.exe /s", r"\\nas\a.exe"),
+            (r#"wine "C:\My Files\a.exe" /s"#, r"C:\My Files\a.exe"),
+        ] {
+            let target = read_typed_with(typed, None, |p| p == "wine").unwrap();
+            let text = target.launcher("A", None).unwrap();
+            let app = apps::parse_desktop_any(&text, &"a.desktop".parse().unwrap()).unwrap();
+            assert_eq!(
+                apps::exec_argv(&app.exec_line),
+                ["wine", path, "/s"],
+                "{text}"
+            );
+        }
     }
 
     #[test]

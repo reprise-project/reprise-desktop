@@ -72,4 +72,6 @@ A login-manager session owns the shared user manager, portals and D-Bus names. I
 
 XDG autostart honours `OnlyShowIn`, `NotShowIn`, `Hidden` and `TryExec`, and skips entries marked `X-systemd-skip=true` or `X-GNOME-HiddenUnderSystemd=true` when a systemd user unit under `reprise-session.target` runs the program. One that hands a file to `xdg-open` opens it only as a document ([security.md](security.md#programs-and-files)). The Start menu and Open With honour `OnlyShowIn`, `NotShowIn` and `TryExec` against `XDG_CURRENT_DESKTOP`.
 
+In a desktop entry's `Exec=`, a backslash outside double quotes takes the next character as it is, as GLib reads it. A shortcut, Quick Launch button or startup entry that names a Windows program by an unquoted path with single backslashes (`wine C:\Games\a.exe` in its Target field) needs the path in double quotes to start it.
+
 The session puts `~/.local/bin` first on `PATH` when the folder exists and `PATH` lacks it, so programs installed there for one user (pipx, a launcher's `Exec=`) start from the Start menu, Run and autostart.
