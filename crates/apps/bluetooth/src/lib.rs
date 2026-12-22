@@ -373,6 +373,14 @@ impl BtApp {
             .withdraw(|w| (w == PROPS && !props) || (w == WIZARD && !wizard));
     }
 
+    /// Fetches the failure boxes' picture, again once the icon scale moved. The bus messages that
+    /// may show a box ask for it, and the snapshots at login leave the icon theme unread.
+    fn follow_error_icon(&mut self, ctx: &mut Ctx) {
+        if ctx.icon_scale_moved(&mut self.icons_scale) {
+            self.error_icon = Some(ctx.box_icon(repriseapp::ERROR_ICON));
+        }
+    }
+
     /// Drains the bus thread's and tray's channels, and redraws when either had something. Quits
     /// only on the tray's Exit.
     fn wake(&mut self, ctx: &mut Ctx) -> Reply {
@@ -380,6 +388,9 @@ impl BtApp {
         let mut any = false;
         while let Some(msg) = self.bz_rx.as_ref().and_then(|rx| rx.try_recv().ok()) {
             any = true;
+            if !matches!(msg, bz::BzMsg::Snapshot { .. } | bz::BzMsg::Obex(_)) {
+                self.follow_error_icon(ctx);
+            }
             match msg {
                 bz::BzMsg::Snapshot { snapshot, answered } => latest = Some((snapshot, answered)),
                 bz::BzMsg::Failed { cmd, body } => self.failed(&cmd, body),
@@ -1301,14 +1312,12 @@ impl App for BtApp {
     fn event(&mut self, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
         self.text = Some(ctx.text.clone());
         self.forms = ctx.forms();
-        if ctx.icon_scale_moved(&mut self.icons_scale) {
-            self.error_icon = Some(ctx.box_icon(repriseapp::ERROR_ICON));
-        }
         if matches!(ev, Event::Wake) {
             let reply = self.wake(ctx);
             self.withdraw_orphans();
             return reply;
         }
+        self.follow_error_icon(ctx);
         if let Event::Handoff(handoff) = &ev {
             return self.run_received(handoff);
         }
@@ -1822,6 +1831,42 @@ mod tests {
             a.error.shown().and_then(|b| b.fields.icon.clone()),
             Some(error)
         );
+    }
+
+    #[test]
+    fn a_login_s_snapshots_leave_the_icon_theme_unread_and_a_failure_s_box_wears_its_icon() {
+        use reprisekit::icontheme::{IconCache, IconTheme};
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let reads = Arc::new(AtomicUsize::new(0));
+        let mut ctx = test_ctx();
+        let read = reads.clone();
+        ctx.icons = IconCache::deferred(move || {
+            read.fetch_add(1, Ordering::Relaxed);
+            IconTheme::load("test", &[])
+        });
+        let mut a = app();
+        let (tx, rx) = std::sync::mpsc::channel();
+        a.bz_rx = Some(rx);
+        let snapshot = snap(true);
+        tx.send(bz::BzMsg::Snapshot {
+            snapshot,
+            answered: 0,
+        })
+        .unwrap();
+        a.event(MAIN, Event::Wake, &mut ctx);
+        assert_eq!(reads.load(Ordering::Relaxed), 0);
+        tx.send(bz::BzMsg::Failed {
+            cmd: bz::Cmd::SetTrusted {
+                device: "/a/cans".into(),
+                on: true,
+            },
+            body: "no".into(),
+        })
+        .unwrap();
+        a.event(MAIN, Event::Wake, &mut ctx);
+        let icon = a.error.shown().map(|b| b.fields.icon.is_some());
+        assert_eq!(icon, Some(true));
     }
 
     fn ran(cmd: bz::Cmd, answer: u64) -> bz::BzMsg {

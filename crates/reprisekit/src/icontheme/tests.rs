@@ -3200,3 +3200,21 @@ fn bluetooth_is_a_fallback_themes_picture_before_reprises_badge() {
     );
     fs::remove_dir_all(&root).unwrap();
 }
+
+#[test]
+fn a_deferred_cache_reads_its_theme_once_at_the_first_lookup() {
+    let root = fixture("test", INDEX, &["16x16/apps/present.png"]);
+    let reads = Arc::new(AtomicUsize::new(0));
+    let (read, at) = (reads.clone(), root.clone());
+    let mut icons = IconCache::deferred(move || {
+        read.fetch_add(1, Ordering::Relaxed);
+        IconTheme::load("test", &[at])
+    });
+    icons.set_scale(2);
+    assert!(icons.take_wanted().is_empty());
+    assert_eq!(reads.load(Ordering::Relaxed), 0);
+    assert!(icons.theme().lookup("present", 16, 1).is_some());
+    icons.get("present", 16);
+    assert_eq!(reads.load(Ordering::Relaxed), 1);
+    fs::remove_dir_all(&root).unwrap();
+}

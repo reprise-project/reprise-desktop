@@ -44,6 +44,7 @@ use reprisekit::controls::propsheet;
 use reprisekit::controls::tooltip;
 use reprisekit::controls::volumepopup::{self, VolumePopup};
 use reprisekit::controls::{listbox, peakmeter};
+use reprisekit::icontheme::IconCache;
 use reprisekit::look::Paint;
 use reprisekit::raster::{Canvas, Rect, ReportedTip};
 use reprisekit::taskbar::Edge;
@@ -291,7 +292,7 @@ impl Sound {
         self.snapshot.default_output()
     }
 
-    fn push_state(&mut self, now: Instant) {
+    fn push_state(&mut self, now: Instant, icons: &IconCache) {
         let level = self.default_sink().map(|d| (d.volume, d.mute));
         let level = match self.no_device.settle(level, now) {
             tray::Settled::Show(level) => level,
@@ -305,6 +306,9 @@ impl Sound {
                 return;
             }
         };
+        if level.is_none() {
+            self.speaker_missing = !icons.has(tray::NO_DEVICE_BASE);
+        }
         let mute = level.is_some_and(|(_, mute)| mute);
         let next = (
             tray::icon_name(level),
@@ -350,7 +354,6 @@ impl Sound {
         let (small, large) = (list_icon_px(ctx), volumepopup::icon_px(ctx.forms().text));
         self.icons = (self.app_icons).icons(&self.snapshot.apps, &ctx.icons, (small, large));
         self.speaker = ctx.icons.get(SPEAKER, large);
-        self.speaker_missing = !ctx.icons.has(tray::NO_DEVICE_BASE);
         if let Some(s) = &mut self.sheet {
             s.set_app_icons(self.icons.clone());
         }
@@ -754,6 +757,19 @@ impl Sound {
         was != self.boost
     }
 
+    fn snapshot_in(&mut self, snapshot: pipewire::Snapshot, ctx: &mut Ctx) {
+        self.snapshot = snapshot.by_media();
+        self.connected(Instant::now());
+        if let Some(s) = &mut self.sheet {
+            s.refresh(&self.snapshot);
+        }
+        // Until a click asks for the popup they wait: a start sound at login plays too.
+        if self.sheet.is_some() || self.flyout.is_some() {
+            self.push_app_icons(ctx);
+        }
+        self.snapped = true;
+    }
+
     fn wake(&mut self, ctx: &mut Ctx) -> Reply {
         let metered = self.metered.swap(false, Ordering::Relaxed);
         let edited = self.config.as_mut().is_some_and(|w| w.take_changed());
@@ -788,17 +804,11 @@ impl Sound {
             self.push_app_icons(ctx);
         }
         if let Some(snapshot) = fresh {
-            self.snapshot = snapshot.by_media();
-            self.connected(Instant::now());
-            if let Some(s) = &mut self.sheet {
-                s.refresh(&self.snapshot);
-            }
-            self.push_app_icons(ctx);
-            self.snapped = true;
+            self.snapshot_in(snapshot, ctx);
         }
         // Every wake, not only a fresh snapshot's: the one ending a no-device hold has none.
         if self.snapped {
-            self.push_state(Instant::now());
+            self.push_state(Instant::now(), &ctx.icons);
         }
         if resync {
             let mix = self.popup_mix();
@@ -868,6 +878,10 @@ impl Sound {
                                     w.wake();
                                 });
                             }
+                            // The popup opens at the hold's end: what it draws with is read
+                            // during the hold.
+                            ctx.text.read_fonts();
+                            self.push_app_icons(ctx);
                         }
                     }
                 }
@@ -1483,6 +1497,66 @@ mod tests {
     }
 
     #[test]
+    fn a_login_s_devices_and_start_sound_leave_the_icon_theme_unread() {
+        use reprisekit::icontheme::IconTheme;
+        use std::sync::atomic::AtomicUsize;
+        let reads = Arc::new(AtomicUsize::new(0));
+        let mut ctx = test_ctx();
+        let read = reads.clone();
+        ctx.icons = IconCache::deferred(move || {
+            read.fetch_add(1, Ordering::Relaxed);
+            IconTheme::load("test", &[])
+        });
+        let mut s = Sound::default();
+        let playing = snap();
+        assert!(!playing.apps.is_empty());
+        s.snapshot_in(playing, &mut ctx);
+        s.wake(&mut ctx);
+        assert_eq!(reads.load(Ordering::Relaxed), 0);
+        s.snapshot_in(pipewire::Snapshot::default(), &mut ctx);
+        s.wake(&mut ctx);
+        assert_eq!(
+            reads.load(Ordering::Relaxed),
+            0,
+            "held while the list is empty"
+        );
+        s.push_state(Instant::now() + tray::NO_DEVICE_HOLD, &ctx.icons);
+        assert_eq!(
+            reads.load(Ordering::Relaxed),
+            1,
+            "the no-device icon asks what the theme has"
+        );
+        assert!(s.speaker_missing);
+    }
+
+    #[test]
+    fn a_click_reads_the_fonts_and_icons_while_it_waits_out_a_double_click() {
+        use reprisekit::icontheme::IconTheme;
+        use std::sync::atomic::AtomicUsize;
+        let reads = Arc::new(AtomicUsize::new(0));
+        let mut ctx = test_ctx();
+        let read = reads.clone();
+        ctx.icons = IconCache::deferred(move || {
+            read.fetch_add(1, Ordering::Relaxed);
+            IconTheme::load("test", &[])
+        });
+        ctx.text = TextRenderer::deferred(&reprisekit::theme::FontConfig::default()).into();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let mut s = Sound {
+            msgs: Some(rx),
+            hidden: true,
+            ..Sound::default()
+        };
+        s.wake(&mut ctx);
+        assert!(!ctx.text.has_read_fonts() && reads.load(Ordering::Relaxed) == 0);
+        tx.send(reprisetray::Msg::Activate(5, 5)).unwrap();
+        s.wake(&mut ctx);
+        assert!(s.flyout.is_none(), "the popup waits for the hold's end");
+        assert!(ctx.text.has_read_fonts());
+        assert_eq!(reads.load(Ordering::Relaxed), 1);
+    }
+
+    #[test]
     fn a_moment_without_a_device_keeps_the_trays_state() {
         let mut s = Sound {
             snapshot: snap(),
@@ -1494,18 +1568,19 @@ mod tests {
                 .map(|t| t.1.clone())
                 .unwrap_or_default()
         };
+        let icons = &test_ctx().icons;
         let t0 = Instant::now();
-        s.push_state(t0);
+        s.push_state(t0, icons);
         assert_eq!(tip(&s), "Volume: 50%");
         s.snapshot = pipewire::Snapshot::default();
         let emptied = t0 + Duration::from_millis(500);
-        s.push_state(emptied);
-        s.push_state(emptied + tray::NO_DEVICE_HOLD / 2);
+        s.push_state(emptied, icons);
+        s.push_state(emptied + tray::NO_DEVICE_HOLD / 2, icons);
         assert_eq!(tip(&s), "Volume: 50%", "held while the list is empty");
-        s.push_state(emptied + tray::NO_DEVICE_HOLD);
+        s.push_state(emptied + tray::NO_DEVICE_HOLD, icons);
         assert_eq!(tip(&s), "Volume: No audio device");
         s.snapshot = snap();
-        s.push_state(emptied + tray::NO_DEVICE_HOLD * 2);
+        s.push_state(emptied + tray::NO_DEVICE_HOLD * 2, icons);
         assert_eq!(tip(&s), "Volume: 50%", "a device back shows at once");
     }
 

@@ -534,6 +534,7 @@ fn a_dialog_is_sized_for_the_look_and_text_size_the_host_has_now() {
         assert_eq!(start_text_size(), text_size, "{want:?}");
         let text = start_text();
         assert!(Rc::ptr_eq(&text, &text_for(&look.theme().fonts)));
+        assert!(!text.has_read_fonts(), "until a window measures text");
     }
 }
 

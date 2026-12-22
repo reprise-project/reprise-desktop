@@ -448,6 +448,8 @@ impl App for PolkitApp {
         match agent::start(waker) {
             Some(rx) => {
                 self.msgs = Some(rx);
+                // A password box comes unasked for and may not wait for a cold disk.
+                repriseapp::start_text().read_fonts();
                 repriseapp::Start::Continue
             }
             None => {
