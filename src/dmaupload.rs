@@ -8,7 +8,8 @@ use std::marker::PhantomData;
 use std::path::PathBuf;
 use std::ptr;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex, TryLockError};
+use std::time::{Duration, Instant};
 
 use reprisescene::{BufferId, Prepared};
 use smithay::backend::{
@@ -23,24 +24,47 @@ use smithay::backend::{
         gles::{GlesRenderer, GlesTexture},
     },
 };
-use smithay::reexports::gbm::{AsRaw, BufferObject};
+use smithay::reexports::{
+    calloop::{
+        LoopHandle,
+        ping::{Ping, make_ping},
+        timer::{TimeoutAction, Timer},
+    },
+    gbm::{AsRaw, BufferObject},
+};
 use smithay::utils::{Point, Rectangle, Size, Transform};
 
 use crate::shmtex::{LinearFailed, linear_picture};
-use crate::{compositor::DeskScene, offscreen::Target, output::upload_scaled, raster::Canvas};
+use crate::{
+    compositor::{DeskScene, State},
+    offscreen::Target,
+    output::upload_scaled,
+    raster::Canvas,
+};
 
-/// Fills dma-bufs off the loop on a GBM device of its own, opened on the render node at first
-/// use. The first failure to map, export or import, or to make even a small buffer, stops
-/// further tries (a driver may refuse linear buffers); a picture that alone cannot be made (a
-/// size the driver refuses, padded rows that cannot be narrowed, an export at the fd limit) fails
-/// for that picture alone.
+/// How long the GBM device stays open past its last picture: over the shortest slideshow interval,
+/// a minute.
+const IDLE: Duration = Duration::from_secs(120);
+
+/// Fills dma-bufs off the loop on a GBM device of its own, opened on the render node for a picture
+/// and closed once none was filled for [`IDLE`] ([`Uploads::close_when_idle`]). The first failure to
+/// map, export or import, or to make even a small buffer, stops further tries (a driver may refuse
+/// linear buffers); a picture that alone cannot be made (a size the driver refuses, padded rows that
+/// cannot be narrowed, an export at the fd limit) fails for that picture alone.
 #[derive(Clone)]
 pub struct Uploads {
     node: PathBuf,
     /// Rows padded clear of 1 KiB pitches (`shmtex::padded_width`).
     pad_rows: bool,
-    alloc: Arc<OnceLock<Option<Mutex<GbmAllocator<File>>>>>,
+    device: Arc<Mutex<Option<Device>>>,
     refused: Arc<AtomicBool>,
+    /// Pinged when the device opens.
+    opened: Option<Ping>,
+}
+
+struct Device {
+    alloc: GbmAllocator<File>,
+    used: Instant,
 }
 
 /// The side of the buffer made when one of a picture's size is refused, to tell a size the driver
@@ -57,31 +81,79 @@ enum Failed {
     Fill(String),
 }
 
+/// What [`Uploads::expire`] found.
+enum Expired {
+    At(Instant),
+    Now(Option<Device>),
+}
+
 impl Uploads {
     /// Uploads on render node `node`, for the GL renderer named `renderer`.
     pub fn new(node: PathBuf, renderer: &str) -> Uploads {
         Uploads {
             node,
             pad_rows: crate::shmtex::pads_rows(renderer),
-            alloc: Arc::default(),
+            device: Arc::default(),
             refused: Arc::default(),
+            opened: None,
         }
     }
 
-    fn allocator(&self) -> Option<&Mutex<GbmAllocator<File>>> {
-        self.alloc
-            .get_or_init(|| {
-                let open = File::options().read(true).write(true).open(&self.node);
-                let device = open.and_then(GbmDevice::new);
-                match device {
-                    Ok(d) => Some(Mutex::new(GbmAllocator::new(d, GbmBufferFlags::RENDERING))),
-                    Err(e) => {
-                        log::warn!("uploads: no GBM device on {}: {e}", self.node.display());
-                        None
+    /// Has `handle`'s loop close the device once it is idle; clones made from now on tell it when
+    /// they open one.
+    pub fn close_when_idle(&mut self, handle: &LoopHandle<'static, State>) -> io::Result<()> {
+        let (ping, opened) = make_ping()?;
+        let uploads = self.clone();
+        let timers = handle.clone();
+        let added = handle.insert_source(opened, move |_, _, _| {
+            let uploads = uploads.clone();
+            let timer = Timer::from_duration(IDLE);
+            let armed = timers.insert_source(timer, move |_, _, state| {
+                match uploads.expire(Instant::now()) {
+                    Expired::At(next) => TimeoutAction::ToInstant(next),
+                    Expired::Now(device) => {
+                        // Off the loop: tearing the driver's context down and the trim take milliseconds.
+                        state.spawn_job(move || {
+                            drop(device);
+                            crate::malloc::trim();
+                            Box::new(|_| {})
+                        });
+                        TimeoutAction::Drop
                     }
                 }
-            })
-            .as_ref()
+            });
+            if let Err(e) = armed {
+                log::warn!("uploads: the GBM device stays open: {}", e.error);
+            }
+        });
+        added.map_err(|e| io::Error::other(e.error))?;
+        self.opened = Some(ping);
+        Ok(())
+    }
+
+    /// The device, taken out when no picture was filled for [`IDLE`] by `now`, or when to look again.
+    fn expire(&self, now: Instant) -> Expired {
+        let mut device = match self.device.try_lock() {
+            Ok(d) => d,
+            Err(TryLockError::WouldBlock) => return Expired::At(now + IDLE),
+            Err(TryLockError::Poisoned(d)) => d.into_inner(),
+        };
+        match device.as_ref().map(|d| d.used + IDLE) {
+            Some(at) if at > now => Expired::At(at),
+            _ => Expired::Now(device.take()),
+        }
+    }
+
+    fn open(&self) -> io::Result<Device> {
+        let file = File::options().read(true).write(true).open(&self.node)?;
+        let device = GbmDevice::new(file)?;
+        if let Some(p) = &self.opened {
+            p.ping();
+        }
+        Ok(Device {
+            alloc: GbmAllocator::new(device, GbmBufferFlags::RENDERING),
+            used: Instant::now(),
+        })
     }
 
     /// `canvas` in a new linear ARGB8888 dma-buf; None when one cannot be made or mapped.
@@ -115,9 +187,19 @@ impl Uploads {
 
     fn try_fill(&self, w: u32, h: u32, fill: impl Fn(usize, &mut [u8])) -> Result<Dmabuf, Failed> {
         let row = w as usize * 4;
-        let alloc = (self.allocator()).ok_or_else(|| Failed::Fill("no GBM device".into()))?;
         // Held through the map and export: a GBM device is not safe to share between threads.
-        let mut alloc = alloc.lock().map_err(|_| Failed::Fill("poisoned".into()))?;
+        let mut device = (self.device.lock()).map_err(|_| Failed::Fill("poisoned".into()))?;
+        let Device { alloc, used } = match &mut *device {
+            Some(d) => d,
+            none => {
+                let node = self.node.display();
+                none.insert(
+                    (self.open())
+                        .map_err(|e| Failed::Fill(format!("no GBM device on {node}: {e}")))?,
+                )
+            }
+        };
+        *used = Instant::now();
         let fill_rows = |bo: &GbmBuffer| {
             // Through gbm_bo_map, not an mmap of the dma-buf: on virtio-gpu only the driver's
             // unmap carries the pixels over to the host's copy the renderer samples.
@@ -132,13 +214,7 @@ impl Uploads {
             }
             Ok(())
         };
-        let made = linear_picture(
-            &mut alloc,
-            (w, h),
-            Fourcc::Argb8888,
-            self.pad_rows,
-            fill_rows,
-        );
+        let made = linear_picture(alloc, (w, h), Fourcc::Argb8888, self.pad_rows, fill_rows);
         made.map(|p| p.dmabuf).map_err(|e| match e {
             LinearFailed::Alloc(e) => {
                 let why = format!("no {w}x{h} buffer: {e}");
@@ -328,6 +404,7 @@ mod tests {
         egl::EGLDevice,
         renderer::{Bind, ExportMem, Frame, ImportMem, Offscreen},
     };
+    use smithay::reexports::calloop::EventLoop;
 
     #[test]
     fn a_refused_import_stops_further_fills() {
@@ -344,7 +421,7 @@ mod tests {
         );
         assert!(uploads.fill(&Canvas::new(4, 4)).is_none());
         assert!(
-            uploads.alloc.get().is_none(),
+            uploads.device.lock().unwrap().is_none(),
             "no GBM device is opened once uploads are stopped"
         );
     }
@@ -421,6 +498,51 @@ mod tests {
                 .collect();
             assert_eq!(read, expected);
         }
+    }
+
+    #[test]
+    fn the_device_closes_once_idle_and_the_next_picture_opens_another() {
+        let Ok(renderer) = reprisefx::headless::renderer() else {
+            reprisekit::pins::skipped("no renderer");
+            return;
+        };
+        let node = EGLDevice::device_for_display(renderer.egl_context().display())
+            .ok()
+            .and_then(|d| d.try_get_render_node().ok().flatten())
+            .and_then(|n| n.dev_path());
+        let Some(node) = node else {
+            eprintln!("skipped: no render node");
+            return;
+        };
+        let mut lp = EventLoop::<u32>::try_new().unwrap();
+        let (ping, opened) = make_ping().unwrap();
+        lp.handle()
+            .insert_source(opened, |_, _, opens| *opens += 1)
+            .unwrap();
+        let mut opens = 0;
+        let mut opens = |lp: &mut EventLoop<u32>| {
+            lp.dispatch(Duration::ZERO, &mut opens).unwrap();
+            opens
+        };
+        let mut uploads = Uploads::new(node, "");
+        uploads.opened = Some(ping);
+        let picture = Canvas::new(8, 8);
+        if uploads.fill(&picture).is_none() {
+            eprintln!("skipped: no linear dma-buf");
+            return;
+        }
+        assert_eq!(opens(&mut lp), 1, "the loop hears of the open device");
+        uploads.fill(&picture).unwrap();
+        assert_eq!(opens(&mut lp), 1, "a second picture uses the same one");
+        let now = Instant::now();
+        let Expired::At(next) = uploads.expire(now) else {
+            panic!("a device just used stays");
+        };
+        assert!(next > now + IDLE / 2 && next <= now + IDLE);
+        assert!(matches!(uploads.expire(next), Expired::Now(Some(_))));
+        assert!(uploads.device.lock().unwrap().is_none());
+        assert!(uploads.fill(&picture).is_some(), "another is opened");
+        assert_eq!(opens(&mut lp), 2, "and the loop hears of it");
     }
 
     #[test]
