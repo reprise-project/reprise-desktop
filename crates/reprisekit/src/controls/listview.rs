@@ -270,39 +270,59 @@ pub fn icon_px(u: TextUnits) -> i32 {
 /// `Row`s whose icon column grows with the text ([`icon_px`]) once they hold an icon, and is
 /// left out while none does; a plain `Vec<Row>` keeps [`ICON_PX`].
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct IconRows(pub Vec<Row>);
+pub struct IconRows {
+    pub rows: Vec<Row>,
+    /// How many last bytes of each row's name stay whole ([`Rows::keep`]); a row past its end keeps
+    /// none.
+    pub kept: Vec<usize>,
+}
+
+impl From<Vec<Row>> for IconRows {
+    fn from(rows: Vec<Row>) -> IconRows {
+        IconRows {
+            rows,
+            kept: Vec::new(),
+        }
+    }
+}
 
 impl std::ops::Deref for IconRows {
     type Target = Vec<Row>;
     fn deref(&self) -> &Vec<Row> {
-        &self.0
+        &self.rows
     }
 }
 
 impl std::ops::DerefMut for IconRows {
     fn deref_mut(&mut self) -> &mut Vec<Row> {
-        &mut self.0
+        &mut self.rows
     }
 }
 
 impl FromIterator<Row> for IconRows {
     fn from_iter<I: IntoIterator<Item = Row>>(rows: I) -> IconRows {
-        IconRows(rows.into_iter().collect())
+        rows.into_iter().collect::<Vec<_>>().into()
     }
 }
 
 impl Rows for IconRows {
     fn len(&self) -> usize {
-        self.0.len()
+        self.rows.len()
     }
     fn icon(&self, row: usize) -> Option<&Canvas> {
-        Rows::icon(&self.0, row)
+        Rows::icon(&self.rows, row)
     }
     fn cell(&self, row: usize, col: usize) -> Cow<'_, str> {
-        self.0.cell(row, col)
+        self.rows.cell(row, col)
+    }
+    fn keep(&self, row: usize, col: usize) -> usize {
+        match col {
+            0 => self.kept.get(row).copied().unwrap_or(0),
+            _ => 0,
+        }
     }
     fn icon_slot(&self, u: TextUnits) -> i32 {
-        match self.0.iter().any(|r| r.icon.is_some()) {
+        match self.rows.iter().any(|r| r.icon.is_some()) {
             true => icon_px(u),
             false => 0,
         }
@@ -1019,7 +1039,7 @@ impl<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>, G: AsRef<[Group]>> ListV
         let y = lay.body.y + self.slot_y(row, lay);
         let (tx, room) = self.name_room(lay, row);
         let name = self.rows.cell(row, 0);
-        let shown = self.cut_name(&name, room.max(0), text, px);
+        let shown = self.cut_name(&name, row, room.max(0), text, px);
         let right =
             (tx + text.pinned(shown.lang).measure(&shown.text, false, px) + 2).min(tx + room + 2);
         Rect::new(tx - 2, y, (right - tx + 2).max(0), lay.row_h())
@@ -1028,20 +1048,27 @@ impl<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>, G: AsRef<[Group]>> ListV
     /// Whether the Name column cuts row `row`'s name short.
     pub fn name_cut(&self, lay: &Layout, row: usize, text: &TextRenderer, px: u32) -> bool {
         let name = self.rows.cell(row, 0);
-        self.cut_name(&name, self.name_room(lay, row).1.max(0), text, px)
+        self.cut_name(&name, row, self.name_room(lay, row).1.max(0), text, px)
             .text
             != name
     }
 
-    /// A first-column `name` fitted to `room` as `draw` shows it.
-    fn cut_name<'t>(&self, name: &'t str, room: i32, text: &TextRenderer, px: u32) -> Cut<'t> {
+    /// Row `row`'s first-column `name` fitted to `room` as `draw` shows it.
+    fn cut_name<'t>(
+        &self,
+        name: &'t str,
+        row: usize,
+        room: i32,
+        text: &TextRenderer,
+        px: u32,
+    ) -> Cut<'t> {
         match self.rows.file_names() {
             true => text.ellipsize_name(name, room, false, px),
-            false => text.ellipsize(name, room, false, px),
+            false => self.cut_cell(name, (row, 0), room, text, px),
         }
     }
 
-    /// Cell `col` of row `row`, past the first column, fitted to `room` as `draw` shows it.
+    /// Cell `col` of row `row`, no file name, fitted to `room` as `draw` shows it.
     fn cut_cell<'t>(
         &self,
         cell: &'t str,
@@ -1818,7 +1845,7 @@ fn draw_rows<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>, G: AsRef<[Group]
             }
             let tr = Rect::new(tx, y, tw.max(0), row_h);
             let shown = match ci {
-                0 => lv.cut_name(&cell, tr.width, text, px),
+                0 => lv.cut_name(&cell, i, tr.width, text, px),
                 _ => lv.cut_cell(&cell, (i, ci), tr.width, text, px),
             };
             if let Some(tip) = lv.tip.filter(|t| (t.row, t.col) == (i, ci))

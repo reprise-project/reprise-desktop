@@ -45,27 +45,26 @@ pub fn fit_list_columns(
 }
 
 /// Refill the Startup list `lv` with `entries`; one with its id in `gone` says that its program is
-/// not found.
+/// not found, which stays whole when its name is cut.
 pub fn fill_list(
     lv: &mut ListView<IconRows>,
     entries: &[Entry],
     gone: &HashSet<String>,
     checks: &[bool],
 ) {
-    lv.rows = entries
-        .iter()
-        .map(|e| Row {
-            icon: None,
-            cells: vec![
-                match gone.contains(&e.id) {
-                    true => tr!("pages-startup-gone", name = e.name.as_str()),
-                    false => e.name.clone(),
-                },
-                e.exec.clone(),
-                crate::autostart::location(e),
-            ],
-        })
-        .collect();
+    let row = |e: &Entry| {
+        let (name, kept) = match gone.contains(&e.id) {
+            true => {
+                let name = tr!("pages-startup-gone", name = e.name.as_str());
+                let kept = name.strip_prefix(&e.name).map_or(0, str::len);
+                (name, kept)
+            }
+            false => (e.name.clone(), 0),
+        };
+        let cells = vec![name, e.exec.clone(), crate::autostart::location(e)];
+        (Row { icon: None, cells }, kept)
+    };
+    (lv.rows.rows, lv.rows.kept) = entries.iter().map(row).unzip();
     lv.checks = Some(checks.to_vec());
     keep_in_rows(lv);
 }
@@ -178,10 +177,11 @@ pub fn fill_permissions(lv: &mut ListView<IconRows>, answers: &[(String, String,
 
 /// The permission list while it is read: one row saying so, nothing picked.
 pub fn show_permissions_loading(lv: &mut ListView<IconRows>) {
-    lv.rows = IconRows(vec![Row {
+    lv.rows = vec![Row {
         icon: None,
         cells: vec![tr!("pages-lists-loading"), String::new(), String::new()],
-    }]);
+    }]
+    .into();
     lv.selection.set_only(None);
     lv.top = 0;
 }

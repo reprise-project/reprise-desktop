@@ -1895,7 +1895,7 @@ fn icon_rows_grow_their_icons_with_the_text_and_names_clear_them() {
                 );
                 let lv = |label| ListView {
                     columns: vec![Column::new("Program", 200)],
-                    rows: IconRows(rows(label)),
+                    rows: IconRows::from(rows(label)),
                     ..ListView::default()
                 };
                 let shown = lv(true);
@@ -2041,7 +2041,7 @@ fn icon_rows_given_no_icons_set_their_names_past_no_icon_column() {
     let plain = view(2);
     let mut bare = ListView {
         columns: plain.columns.clone(),
-        rows: IconRows(plain.rows.clone()),
+        rows: IconRows::from(plain.rows.clone()),
         ..Default::default()
     };
     let r = Rect::new(0, 0, 300, 80);
@@ -2106,7 +2106,7 @@ fn a_black_outlined_icon_gets_a_light_halo_on_a_dark_list_only() {
                 );
                 let lv = ListView {
                     columns: vec![Column::new("Program", 200)],
-                    rows: IconRows(vec![Row {
+                    rows: IconRows::from(vec![Row {
                         icon: Some(std::rc::Rc::new(ic)),
                         cells: vec!["Notepad".into()],
                     }]),
@@ -3162,6 +3162,43 @@ fn a_cut_cell_tips_its_whole_text_and_an_uncut_one_none() {
     assert_eq!(offered(&lv), Some(whole));
     assert!(lv.rest_at(&lay, size_x, short.y + 2, &text, px));
     assert_eq!(offered(&lv), None);
+}
+
+#[test]
+fn a_cut_name_keeps_its_rows_mark_whole() {
+    const MARK: &str = " (not found)";
+    let text = TextRenderer::load(&FontConfig::default());
+    let px = Theme::default().fonts.size_px;
+    let row = |name: &str| Row {
+        icon: None,
+        cells: vec![name.into()],
+    };
+    let marked = format!("Nextcloud Desktop Client{MARK}");
+    let lv = ListView {
+        columns: vec![Column::new("Startup Item", 160)],
+        rows: IconRows {
+            rows: vec![row(&marked), row("A long name with no mark at its end")],
+            kept: vec![MARK.len()],
+        },
+        ..ListView::default()
+    };
+    let lay = layout(&lv, Rect::new(0, 0, 220, 100), &ControlMetrics::CLASSIC);
+    let shown = |i: usize| {
+        let name = lv.rows.cell(i, 0).into_owned();
+        lv.cut_name(&name, i, lv.name_room(&lay, i).1, &text, px)
+            .text
+            .into_owned()
+    };
+    let cut = shown(0);
+    assert!(
+        cut.starts_with("Nextcloud") && cut.ends_with(&format!("...{MARK}")),
+        "{cut}"
+    );
+    let plain = shown(1);
+    assert!(
+        plain.starts_with("A long") && plain.ends_with("..."),
+        "{plain}"
+    );
 }
 
 #[test]
