@@ -374,6 +374,16 @@ impl Interaction {
         self != Interaction::Idle && !self.is_keyboard()
     }
 
+    /// The window of a move or size that owns the keyboard ([`Interaction::is_keyboard`]).
+    pub fn keyboard_window(self) -> Option<WindowId> {
+        match self {
+            Interaction::Move { window, .. } | Interaction::Resize { window, .. } => {
+                self.is_keyboard().then_some(window)
+            }
+            _ => None,
+        }
+    }
+
     /// Whether this move or size was started from the window menu and so
     /// owns the keyboard until it is committed or cancelled.
     pub fn is_keyboard(self) -> bool {

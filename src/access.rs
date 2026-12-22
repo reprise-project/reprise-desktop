@@ -205,8 +205,10 @@ pub struct Keyboard {
     pub color_pick: bool,
     /// So does the region overlay.
     pub region: bool,
-    /// The lock, an input capture or a keyboard move holds it: none of the trees.
+    /// The lock or an input capture holds it: none of the trees.
     pub elsewhere: bool,
+    /// The window a keyboard move or size acts on, which takes every key.
+    pub sized: Option<WindowId>,
     pub switcher: bool,
     pub overview: bool,
     pub snap_picker: bool,
@@ -275,6 +277,8 @@ pub fn focus_of(k: &Keyboard) -> Option<Surface> {
         Some(Surface::Region)
     } else if k.elsewhere {
         None
+    } else if let Some(w) = k.sized {
+        Some(Surface::Frame(w))
     } else if k.security {
         Some(match k.menus {
             true => Surface::Menus,
@@ -350,8 +354,8 @@ fn keyboard(state: &State) -> Keyboard {
         region: state.panels.region.is_some(),
         elsewhere: state.desktop_locked()
             || state.inputproto.gated()
-            || state.panels.takes_pointer()
-            || state.interaction.is_keyboard(),
+            || state.panels.takes_pointer(),
+        sized: state.interaction.keyboard_window(),
         snap_picker_keys: state.snap_picker.has_keys(),
         tray_flyout_keys: crate::trayflyout::has_keys(state),
         notify_reply: crate::notifyview::reply_focused(state),
@@ -373,6 +377,10 @@ fn keyboard(state: &State) -> Keyboard {
 /// (`magnifier`). Builds that one tree, reader or not.
 pub fn focus_rect(state: &State) -> Option<Rect> {
     let surface = focus_of(&keyboard(state))?;
+    // A moved or sized window's pointer leads the view.
+    if matches!(surface, Surface::Frame(_)) {
+        return None;
+    }
     // With no icon picked the desktop's focus is its list, the whole desktop: nothing to pan to.
     let unpicked =
         |v: &crate::desktopview::DesktopView| v.selection.focus.is_none() && v.rename.is_none();
@@ -466,7 +474,12 @@ fn surfaces(state: &State) -> Vec<Surface> {
     v.extend((state.dialogs.views.iter()).map(|d| Surface::Dialog(d.id)));
     v.extend(
         (state.windows.iter())
-            .filter(|w| w.mapped && w.has_frame() && w.geom.chrome.decorated)
+            .filter(|w| w.mapped)
+            .filter(|w| {
+                // A window that draws its own frame has the focus here while it is moved or sized.
+                w.has_frame() && w.geom.chrome.decorated
+                    || state.interaction.keyboard_window() == Some(w.id)
+            })
             .filter(|w| state.on_current_desktop(w.id) && !state.minimized_along_chain(w.id))
             .filter(|w| !state.is_sheet(w.id))
             .map(|w| Surface::Frame(w.id)),
@@ -480,6 +493,9 @@ fn frame_tree(state: &State, w: WindowId) -> Option<Tree> {
     let win = state.win(w)?;
     let title = win.shown_title();
     let mut t = root(Role::Window, &title, win.frame_rect());
+    if !win.geom.chrome.decorated {
+        return Some(t);
+    }
     let strip = (state.tabs.groups.group_of(w).is_some())
         .then_some(|t: &mut Tree, bar| state.strip_access(w, t, bar));
     reprisekit::frame::access(
@@ -540,7 +556,10 @@ pub fn sync_queued(state: &State) -> bool {
 }
 
 /// Match the adapters to the open surfaces, send each held tree what changed, then move the keyboard focus: away from the surface losing it before onto the one gaining it, so a reader hears them in order. The client's keyboard is withheld before and given back after that (`State::follow_client_keyboard`), so the window's adapter hears it lose and regain the focus around a popup.
-fn sync(state: &mut State) {
+///
+/// A keyboard move or size that ends calls it at once, as the caption drawn next is active only
+/// once its window has the keyboard.
+pub(crate) fn sync(state: &mut State) {
     #[cfg(test)]
     {
         state.access.syncs += 1;
@@ -1427,6 +1446,39 @@ mod tests {
             h.state.win(other).is_some_and(|w| w.minimized),
             "the Minimize click minimizes the other window"
         );
+    }
+
+    #[test]
+    fn a_window_moved_or_sized_by_keyboard_keeps_the_focus_on_its_frame() {
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let mut c = h.connect();
+        let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+        let frame = Surface::Frame(t.id);
+        for own_frame in [false, true] {
+            h.state.set_csd(t.id, own_frame);
+            assert_eq!(surfaces(&h.state).contains(&frame), !own_frame);
+            for begin in [State::begin_key_move, State::begin_key_size] {
+                begin(&mut h.state, t.id);
+                h.state.follow_client_keyboard();
+                assert!(!window_hears_keys(&h));
+                assert_eq!(focus_of(&keyboard(&h.state)), Some(frame));
+                assert!(surfaces(&h.state).contains(&frame));
+                let bars = tree(&h.state, frame).expect("its tree");
+                let bars = bars.get(ROOT).unwrap().children().len();
+                assert_eq!(bars, usize::from(!own_frame), "title bars");
+                assert_eq!(focus_rect(&h.state), None);
+                let synced = h.state.access.syncs;
+                h.state.cancel_interaction();
+                assert_eq!(focus_of(&keyboard(&h.state)), None, "the program has it");
+                assert_eq!(
+                    h.state.access.syncs,
+                    synced + 1,
+                    "the frame loses it as the window has its keyboard back"
+                );
+                assert!(window_hears_keys(&h));
+            }
+        }
     }
 
     #[test]

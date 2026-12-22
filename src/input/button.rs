@@ -68,7 +68,7 @@ impl State {
         if state == ButtonState::Pressed && self.interaction.is_keyboard() {
             self.end_interaction();
             // As in `cancel_interaction`.
-            self.follow_client_keyboard();
+            crate::access::sync(self);
             self.repoint(pos, time);
             self.commit_buttons.push(button);
             return;

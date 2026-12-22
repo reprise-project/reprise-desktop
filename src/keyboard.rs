@@ -1386,7 +1386,7 @@ impl State {
     fn commit_key_interaction(&mut self) {
         self.end_interaction();
         // As in `cancel_interaction`.
-        self.follow_client_keyboard();
+        crate::access::sync(self);
         let p = self.pointer_location();
         self.repoint(p, InputTime::now());
     }
