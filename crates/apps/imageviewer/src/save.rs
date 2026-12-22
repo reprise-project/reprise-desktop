@@ -660,7 +660,7 @@ impl Viewer {
             .map(reprisefs::bincap::label)
             .unwrap_or_default();
         let over = self.over();
-        let Message { text, lists } = match over {
+        let Message { text, lists, .. } = match over {
             Over::Whole => tr!("save-turn-over", name = name).into(),
             Over::Loses(l) => {
                 let lines = [

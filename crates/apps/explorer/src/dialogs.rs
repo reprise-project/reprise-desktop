@@ -10,7 +10,7 @@ use crate::{BTN_LEFT, Explorer};
 use repriseapp::filedlg::Host;
 use repriseapp::oneshot::Step;
 use repriseapp::unlock::Unlock;
-use repriseapp::{Caption, Child, Ctx, Event, PointerInput, Reply, WARNING_ICON, WinId};
+use repriseapp::{Caption, Child, Ctx, Event, KeyInput, PointerInput, Reply, WARNING_ICON, WinId};
 use reprisefs::program::RunButton;
 use reprisekit::controls::aboutbox;
 use reprisekit::controls::browsefolder;
@@ -1467,6 +1467,19 @@ impl Explorer {
         }
         if self.dialog().is_none() {
             return Reply::none();
+        }
+        if let (
+            Some(Dialog::Message { text, .. }),
+            Event::Key(KeyInput {
+                edit: Some(reprisekit::textedit::EditKey::Copy),
+                ..
+            }),
+        ) = (self.dialogs.up(), &ev)
+        {
+            return Reply {
+                copy: Some(text.whole.clone()),
+                ..Reply::none()
+            };
         }
         if matches!(self.dialogs.up(), Some(Dialog::Browse(_))) {
             return self.browse_event(ev, ctx);

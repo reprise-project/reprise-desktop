@@ -250,10 +250,12 @@ pub enum ArchiveEvent {
         into: PathBuf,
         undo: ForUndo,
     },
-    /// Archive `index` failed; `text` says why, for the error box.
+    /// Archive `index` failed; `text` says why, for the error box. `why` is the reason in it, of a
+    /// job that goes on with the other archives.
     Failed {
         index: usize,
         text: String,
+        why: Option<String>,
     },
     /// Archive `index` is an encrypted zip and the job waits for a password
     /// ([`ArchiveJob::unlock`]), `ask` saying why. Only Extract asks.
@@ -389,7 +391,11 @@ impl ArchiveJob {
         if let Err(e) = spawned {
             log::error!("reprisefs: cannot spawn {name}: {e}");
             let text = tr!("job-no-thread", why = e.to_string());
-            let _ = failed.send(ArchiveEvent::Failed { index: 0, text });
+            let _ = failed.send(ArchiveEvent::Failed {
+                index: 0,
+                text,
+                why: None,
+            });
         }
         ArchiveJob {
             events,
@@ -546,6 +552,7 @@ fn run(
             Err(e) => ArchiveEvent::Failed {
                 index,
                 text: e.text(&name(a).to_string_lossy()),
+                why: Some(e.why()),
             },
         };
         let failed = matches!(ev, ArchiveEvent::Failed { .. });
@@ -2776,7 +2783,7 @@ mod tests {
             Decision::Abort,
         );
         assert!(
-            matches!(&got[..], [ArchiveEvent::Failed { index: 0, text }, ArchiveEvent::Finished]
+            matches!(&got[..], [ArchiveEvent::Failed { index: 0, text, .. }, ArchiveEvent::Finished]
                 if text.contains("../evil")),
             "{got:?}"
         );
@@ -2826,7 +2833,7 @@ mod tests {
                 rest => rest,
             };
             assert!(
-                matches!(failed, [ArchiveEvent::Failed { index: 0, text }, ArchiveEvent::Finished]
+                matches!(failed, [ArchiveEvent::Failed { index: 0, text, .. }, ArchiveEvent::Finished]
                     if text.ends_with("it is password-protected.")),
                 "{name}: {got:?}"
             );

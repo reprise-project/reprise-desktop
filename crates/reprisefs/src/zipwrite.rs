@@ -412,7 +412,11 @@ impl ArchiveJob {
                         into: zip.clone(),
                         undo,
                     }),
-                    note.map(|text| ArchiveEvent::Failed { index: 0, text }),
+                    note.map(|text| ArchiveEvent::Failed {
+                        index: 0,
+                        text,
+                        why: None,
+                    }),
                 ),
                 Err(Unwritten::Cancelled) => (None, None),
                 Err(Unwritten::Unkept(no_undo)) => (Some(ArchiveEvent::Unkept { no_undo }), None),
@@ -420,6 +424,7 @@ impl ArchiveJob {
                     Some(ArchiveEvent::Failed {
                         index: 0,
                         text: fail(&zip, &e.why()),
+                        why: None,
                     }),
                     None,
                 ),

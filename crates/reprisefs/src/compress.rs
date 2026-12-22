@@ -125,6 +125,7 @@ fn run(c: &Compress, m: &Meter, path: Option<&OsStr>, send: &dyn Fn(ArchiveEvent
             Some(ArchiveEvent::Failed {
                 index: 0,
                 text: tr!("compress-failed", name = &*name, why = &*why),
+                why: None,
             })
         }
     };

@@ -15,7 +15,7 @@ use reprisefs::bincap::BinLack;
 use reprisefs::deadline::Gate;
 use reprisefs::jobs::{PutEvent, PutItem, PutJob};
 use reprisefs::names;
-use reprisefs::ops::DropOp;
+use reprisefs::ops::{DropOp, Reason};
 use reprisefs::props::Editor;
 use reprisefs::replace::{self, Answer, Asker, Clash, KeepBoth, Step, Verdict};
 use reprisefs::sendto::{self, SendTo, SendToRow};
@@ -1645,7 +1645,8 @@ impl Explorer {
                         put.cut_moved.push(src.clone());
                     }
                     if !left.is_empty() {
-                        put.left_out.left_out(*op, name, &left);
+                        let failed = |why| Reason::Put(*op, why);
+                        put.left_out.left_out(*op, name, &left, failed);
                     }
                     put.replaced |= replaced;
                     if replaced || overtaken {
@@ -1674,7 +1675,8 @@ impl Explorer {
                     if meter.cancelled() {
                         put.failed = Some(failure);
                     } else if meter.skips_all() {
-                        put.left_out.failed(failure.0, failure.1);
+                        let why = Reason::Put(*op, error.to_string());
+                        put.left_out.failed(failure, name, why);
                         meter.decide(reprisefs::progress::Decision::Skip);
                     } else {
                         ask = Some(failure);

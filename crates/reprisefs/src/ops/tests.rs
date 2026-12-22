@@ -2827,7 +2827,7 @@ fn an_entry_a_merge_back_left_past_the_named_ones_is_not_called_a_name_clash() {
     fs::write(into.join("c.txt"), "theirs").unwrap();
     let mut left = LeftOut::default();
     left.add(PathBuf::from("a.txt"), Why::Changed);
-    left.more = 2;
+    left.more.insert(Why::Skipped, 2);
     let stayed = super::put::Unmerged::of(&from, &into, &left);
     assert_eq!(
         stayed.named,

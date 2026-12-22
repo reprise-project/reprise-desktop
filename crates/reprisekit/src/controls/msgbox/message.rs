@@ -8,17 +8,50 @@ use std::ops::Range;
 pub struct Message {
     pub text: String,
     pub lists: Vec<List>,
+    /// The text to copy: `text` with every item [`Message::whole`] was given.
+    pub whole: String,
 }
 
 /// Where in its text a list stands, on lines of its own.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct List {
-    /// The bytes of each item.
-    items: Vec<Range<usize>>,
+    items: Vec<Item>,
     /// How many more the line after them counts; no such line at 0.
     more: usize,
     /// Where the list and that line end.
     end: usize,
+    /// Its items are reasons ([`Message::reasons`]): a blank line goes before the count, and they
+    /// go only once no names are left to cut.
+    reasons: bool,
+}
+
+/// The bytes of one item, with the names it stands over.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Item {
+    at: Range<usize>,
+    /// How many items leaving it out leaves out.
+    count: usize,
+    /// Where its first line ends, before its names.
+    line_end: usize,
+    names: Vec<Range<usize>>,
+    /// How many more than `names` the line after them counts.
+    more: usize,
+}
+
+/// A line of [`Message::reasons`]: a reason over the names of the items that share it, of which
+/// `more` are only counted, or with no names the line of an item alone with its reason.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Reason {
+    pub line: String,
+    pub names: Vec<String>,
+    pub more: usize,
+}
+
+impl Reason {
+    /// How many items have it.
+    pub fn count(&self) -> usize {
+        (self.names.len() + self.more).max(1)
+    }
 }
 
 /// The line that counts the items a list leaves out.
@@ -41,7 +74,13 @@ impl Message {
             }
             let start = text.len();
             text.push_str(item);
-            at.push(start..text.len());
+            at.push(Item {
+                at: start..text.len(),
+                count: 1,
+                line_end: text.len(),
+                names: Vec::new(),
+                more: 0,
+            });
         }
         if more > 0 {
             if !at.is_empty() {
@@ -53,8 +92,70 @@ impl Message {
             items: at,
             more,
             end: text.len(),
+            reasons: false,
         };
         Message {
+            whole: text.clone(),
+            text,
+            lists: vec![list],
+        }
+    }
+
+    /// This message, copied as `whole`: the same text with the items its lists only count.
+    pub fn whole(self, whole: String) -> Message {
+        Message { whole, ..self }
+    }
+
+    /// The `reasons` in their order, one that items share set apart by blank lines, then a line that
+    /// counts the `more` items of others. A box too short for them all cuts the names first, then
+    /// leaves out the names and their count, then the last reasons.
+    pub fn reasons(reasons: &[Reason], more: usize) -> Message {
+        let (mut text, mut items) = (String::new(), Vec::new());
+        let mut shared = false;
+        for r in reasons {
+            if !items.is_empty() {
+                text.push_str(match shared || r.count() > 1 {
+                    true => "\n\n",
+                    false => "\n",
+                });
+            }
+            shared = r.count() > 1;
+            let start = text.len();
+            text.push_str(&r.line);
+            let line_end = text.len();
+            let mut names = Vec::new();
+            for name in &r.names {
+                text.push('\n');
+                let at = text.len();
+                text.push_str(name);
+                names.push(at..text.len());
+            }
+            if !names.is_empty() && r.more > 0 {
+                text.push('\n');
+                text.push_str(&count_line(r.more));
+            }
+            items.push(Item {
+                at: start..text.len(),
+                count: r.count(),
+                line_end,
+                names,
+                more: r.more,
+            });
+        }
+        if more > 0 {
+            if !items.is_empty() {
+                text.push_str("\n\n");
+            }
+            text.push_str(&count_line(more));
+        }
+        let list = List {
+            items,
+            more,
+            end: text.len(),
+            reasons: true,
+        };
+        Message {
+            whole: text.clone(),
             text,
             lists: vec![list],
         }
@@ -71,6 +172,7 @@ impl Message {
                 let mut m = Message::from(before);
                 m = m.and(self);
                 m.text.push_str(after);
+                m.whole.push_str(after);
                 m
             }
             None => frame.into(),
@@ -80,6 +182,7 @@ impl Message {
     /// This message, a blank line, then `next`.
     pub fn then(mut self, next: impl Into<Message>) -> Message {
         self.text.push_str("\n\n");
+        self.whole.push_str("\n\n");
         self.and(next.into())
     }
 
@@ -87,15 +190,23 @@ impl Message {
     pub fn and(mut self, next: Message) -> Message {
         let by = self.text.len();
         self.text.push_str(&next.text);
-        self.lists.extend(next.lists.into_iter().map(|l| {
-            List {
-                items: (l.items.into_iter())
-                    .map(|r| r.start + by..r.end + by)
-                    .collect(),
-                end: l.end + by,
-                ..l
-            }
-        }));
+        self.whole.push_str(&next.whole);
+        self.lists
+            .extend(next.lists.into_iter().map(|l| l.after(by)));
+        self
+    }
+}
+
+impl List {
+    /// This list with `by` more bytes before it.
+    fn after(mut self, by: usize) -> List {
+        let shift = |r: &mut Range<usize>| *r = r.start + by..r.end + by;
+        for i in &mut self.items {
+            shift(&mut i.at);
+            i.line_end += by;
+            i.names.iter_mut().for_each(shift);
+        }
+        self.end += by;
         self
     }
 }
@@ -103,7 +214,7 @@ impl Message {
 /// `text` with as few items of its `lists` left out as make it `fit`, each list keeping one;
 /// None when it fits whole or holds nothing to leave out.
 pub fn cut(text: &str, lists: &[List], fit: impl Fn(&str) -> bool) -> Option<String> {
-    let most: usize = lists.iter().map(|l| l.items.len().saturating_sub(1)).sum();
+    let most: usize = lists.iter().map(List::cuts).sum();
     if most == 0 || fit(text) {
         return None;
     }
@@ -118,20 +229,65 @@ pub fn cut(text: &str, lists: &[List], fit: impl Fn(&str) -> bool) -> Option<Str
     Some(without(text, lists, few))
 }
 
-/// `text` with `n` items left out, each time the last one of the list that shows the most.
+impl List {
+    /// How many cuts leave its first item alone, with none of its names.
+    fn cuts(&self) -> usize {
+        let names: usize = self.items.iter().map(|i| i.names.len()).sum();
+        self.items.len().saturating_sub(1) + names
+    }
+}
+
+/// What a cut list shows: how many of its items, and how many names of each.
+struct Kept {
+    items: usize,
+    names: Vec<usize>,
+}
+
+/// `text` after `n` cuts. Each takes the last line of the longest run of lines, a list's items or a
+/// reason's names, while one has two; then the last name of the last reason that has any; then
+/// the last reason.
 fn without(text: &str, lists: &[List], n: usize) -> String {
-    let mut kept: Vec<usize> = lists.iter().map(|l| l.items.len()).collect();
+    let mut kept: Vec<Kept> = (lists.iter())
+        .map(|l| Kept {
+            items: l.items.len(),
+            names: l.items.iter().map(|i| i.names.len()).collect(),
+        })
+        .collect();
     for _ in 0..n {
-        if let Some(k) = kept.iter_mut().max().filter(|k| **k > 1) {
-            *k -= 1;
+        let runs = (kept.iter_mut().zip(lists)).flat_map(|(k, l)| {
+            let items = (!l.reasons).then_some(&mut k.items);
+            items.into_iter().chain(&mut k.names)
+        });
+        if let Some(run) = runs.filter(|run| **run > 1).max() {
+            *run -= 1;
+        } else if let Some(names) = (kept.iter_mut().rev())
+            .flat_map(|k| k.names.iter_mut().rev())
+            .find(|names| **names > 0)
+        {
+            *names = 0;
+        } else if let Some(k) = kept.iter_mut().rev().find(|k| k.items > 1) {
+            k.items -= 1;
         }
     }
     let mut text = text.to_string();
     for (l, k) in lists.iter().zip(kept).rev() {
-        let out = l.items.len() - k;
+        let out: usize = l.items[k.items..].iter().map(|i| i.count).sum();
         if out > 0 {
-            let line = format!("\n{}", count_line(l.more + out));
-            text.replace_range(l.items[k - 1].end..l.end, &line);
+            let gap = if l.reasons { "\n\n" } else { "\n" };
+            let line = format!("{gap}{}", count_line(l.more + out));
+            text.replace_range(l.items[k.items - 1].at.end..l.end, &line);
+        }
+        for (i, shown) in l.items.iter().zip(k.names).take(k.items).rev() {
+            if shown == i.names.len() {
+                continue;
+            }
+            match shown.checked_sub(1) {
+                Some(last) => {
+                    let line = count_line(i.more + i.names.len() - shown);
+                    text.replace_range(i.names[last].end..i.at.end, &format!("\n{line}"));
+                }
+                None => text.replace_range(i.line_end..i.at.end, ""),
+            }
         }
     }
     text
@@ -140,6 +296,7 @@ fn without(text: &str, lists: &[List], n: usize) -> String {
 impl From<String> for Message {
     fn from(text: String) -> Message {
         Message {
+            whole: text.clone(),
             text,
             lists: Vec::new(),
         }
@@ -222,6 +379,74 @@ mod tests {
             cut(&m, &m.lists, at_most(8)).as_deref(),
             Some("One\na\nb\n\nTwo\nc\nd\nand 2 more items")
         );
+    }
+
+    /// `count` reasons over five names each, then the lines of `lone` items alone with theirs.
+    fn reasons(count: usize, lone: usize) -> Message {
+        let reasons: Vec<Reason> = (0..count)
+            .map(|n| Reason {
+                line: format!("why {n}"),
+                names: items(&["a", "b", "c", "d", "e"]),
+                more: 0,
+            })
+            .chain((0..lone).map(|n| Reason {
+                line: format!("lone {n}"),
+                ..Reason::default()
+            }))
+            .collect();
+        Message::reasons(&reasons, 0)
+    }
+
+    #[test]
+    fn a_short_box_keeps_every_reason_and_leaves_out_the_names() {
+        let m = reasons(6, 0);
+        assert_eq!(m.lines().count(), 41);
+        assert_eq!(
+            cut(&m, &m.lists, at_most(14)).as_deref(),
+            Some("why 0\na\nand 4 more items\n\nwhy 1\n\nwhy 2\n\nwhy 3\n\nwhy 4\n\nwhy 5")
+        );
+    }
+
+    #[test]
+    fn a_box_too_short_for_its_reasons_counts_the_items_of_the_last_ones_on_a_line_apart() {
+        let m = reasons(4, 2);
+        assert_eq!(
+            cut(&m, &m.lists, at_most(9)).as_deref(),
+            Some("why 0\n\nwhy 1\n\nwhy 2\n\nwhy 3\n\nand 2 more items")
+        );
+        assert_eq!(
+            cut(&m, &m.lists, at_most(6)).as_deref(),
+            Some("why 0\n\nwhy 1\n\nand 12 more items")
+        );
+        assert_eq!(
+            cut(&m, &m.lists, |_| false).as_deref(),
+            Some("why 0\n\nand 17 more items"),
+            "one reason stays"
+        );
+    }
+
+    #[test]
+    fn a_reasons_names_are_cut_before_the_lines_of_items_alone_with_theirs() {
+        let m = reasons(2, 2);
+        assert_eq!(m.lines().last(), Some("lone 1"));
+        assert_eq!(
+            cut(&m, &m.lists, at_most(10)).as_deref(),
+            Some("why 0\na\nand 4 more items\n\nwhy 1\na\nand 4 more items\n\nlone 0\nlone 1")
+        );
+        assert_eq!(
+            cut(&m, &m.lists, at_most(8)).as_deref(),
+            Some("why 0\na\nand 4 more items\n\nwhy 1\n\nlone 0\nlone 1")
+        );
+    }
+
+    #[test]
+    fn the_whole_text_follows_the_text_with_the_items_it_only_counts() {
+        let m = Message::list(&items(&["a"]), 2)
+            .whole("a\nb\nc".into())
+            .within(|i| format!("Items:\n{i}\nEnd"));
+        let m = Message::from("Why").then(m);
+        assert_eq!(m, "Why\n\nItems:\na\nand 2 more items\nEnd");
+        assert_eq!(m.whole, "Why\n\nItems:\na\nb\nc\nEnd");
     }
 
     #[test]
