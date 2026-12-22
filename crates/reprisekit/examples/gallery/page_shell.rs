@@ -1051,6 +1051,7 @@ pub fn page_desk(
             size: size.into(),
             modified: "Monday, September 21, 2026, 4:05:12 PM".into(),
             icon: None,
+            picture: None,
         };
         let file = replacebox::Fields {
             op: replacebox::Op::Put,
@@ -1063,6 +1064,8 @@ pub fn page_desk(
             icon: None,
             for_all: None,
             cancels: None,
+            pictures: false,
+            same: false,
             keep_both: true,
         };
         let folder = replacebox::Fields {
@@ -1073,6 +1076,8 @@ pub fn page_desk(
             icon: None,
             for_all: Some(false),
             cancels: Some(replacebox::Work::Copy),
+            pictures: false,
+            same: false,
             keep_both: true,
         };
         let restore = replacebox::Fields {

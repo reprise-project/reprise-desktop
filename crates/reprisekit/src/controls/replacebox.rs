@@ -1,6 +1,7 @@
 //! The replace prompt: a copy or a move is about to land on a name the
 //! folder already holds. Confirm File Replace shows the file that is
-//! there and the one coming in, each with its icon, size and date;
+//! there and the one coming in, each with its icon, or its picture once the
+//! host has it ([`Fields::pictures`]), its size and date;
 //! Confirm Folder Replace says the folders merge. The answers are Yes,
 //! Skip and Cancel, and Keep both before Skip where the host can put the
 //! item beside the one there ([`Fields::keep_both`]). While more questions
@@ -40,9 +41,22 @@ pub struct Side {
     pub modified: String,
     /// The file's 32 px icon; `None` leaves the slot empty.
     pub icon: Option<Canvas>,
+    /// The file's own picture, at most [`PICTURE`] px a side, in place of the icon.
+    pub picture: Option<Canvas>,
 }
 
+/// The square a [`Side::picture`] fits in.
+pub const PICTURE: i32 = 64;
+
 impl Side {
+    /// The size line of a file holding the same bytes as the other one.
+    fn same_line(&self) -> String {
+        match self.size.is_empty() {
+            true => String::new(),
+            false => tr!("replacebox-same", size = self.size.as_str()),
+        }
+    }
+
     /// The line under the size: "modified: " and the date, or nothing without a date.
     fn date_line(&self) -> String {
         match self.modified.is_empty() {
@@ -100,6 +114,11 @@ pub struct Fields {
     /// The "Do this for all" check box, ticked or not; `None` leaves it out, where no other
     /// question of this kind may follow.
     pub for_all: Option<bool>,
+    /// Either file may have a picture ([`Side::picture`]), so the rows are tall enough for one: the
+    /// prompt keeps its size when it arrives.
+    pub pictures: bool,
+    /// The two files hold the same bytes: the incoming one's size line says so.
+    pub same: bool,
     /// The put holds more than the item asked about, and Cancel puts none of it: a line says so.
     pub cancels: Option<Work>,
     /// The host can put the incoming item beside the one there under a numbered name: Keep both
@@ -170,6 +189,10 @@ const FILE_BUTTON_Y: i32 = 195;
 const SIDE_ICON_X: i32 = 77;
 const SIDE_TEXT_X: i32 = 119;
 const SIDE_TEXT_DY: i32 = 3;
+/// With pictures the row is [`PICTURE`] tall, its picture in a square at the text column, and an
+/// icon in the middle of that square.
+const PICTURE_X: i32 = TEXT_X;
+const PICTURE_TEXT_X: i32 = PICTURE_X + PICTURE + 10;
 /// The narrowest Confirm File Replace, and its buttons' right margin.
 const FILE_MIN_W: i32 = 420;
 const FILE_BUTTON_RIGHT: i32 = 11;
@@ -241,6 +264,8 @@ struct Plan {
     lines: Vec<(Cut<'static>, i32)>,
     /// Each file block's top, existing then incoming.
     sides: Vec<(i32, Side)>,
+    /// The file blocks are [`PICTURE`] tall.
+    tall: bool,
     foot: Vec<(Foot, i32)>,
     button_y: i32,
     min_w: i32,
@@ -295,8 +320,24 @@ fn squeeze(over: i32, rows: &mut [i32], gives: &[i32]) {
     }
 }
 
-/// The rows at 100%, closed up to fit a client `height` tall.
+/// The rows at 100%, closed up to fit a client `height` tall: one too short for the pictures has
+/// the icons' rows.
 fn plan(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits, height: i32) -> Plan {
+    let fits = |p: &Plan| p.button_y + BUTTON_H + MARGIN <= height;
+    (f.pictures.then(|| plan_of(f, text, px, u, height, true)))
+        .filter(fits)
+        .unwrap_or_else(|| plan_of(f, text, px, u, height, false))
+}
+
+/// [`plan`] with file blocks as tall as a picture, or an icon.
+fn plan_of(
+    f: &Fields,
+    text: &TextRenderer,
+    px: u32,
+    u: TextUnits,
+    height: i32,
+    tall: bool,
+) -> Plan {
     let what = match f.subject {
         Subject::File { .. } => "file",
         Subject::Folder => "folder",
@@ -306,12 +347,14 @@ fn plan(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits, height: i32) -> 
     let mut lines = vec![(first_line(f, what, text, px, u), TEXT_Y)];
     match &f.subject {
         Subject::File { existing, incoming } => {
-            let (below, below_gives) = foot_rows(foot.len(), FILE_BUTTON_Y, FILE_BUTTON_GIVE);
+            let more = if tall { PICTURE - ICON } else { 0 };
+            let button_y = FILE_BUTTON_Y + 2 * more;
+            let (below, below_gives) = foot_rows(foot.len(), button_y, FILE_BUTTON_GIVE);
             let mut rows = vec![
                 FILE_QUESTION_Y,
                 FILE_EXISTING_Y,
-                FILE_WITH_Y,
-                FILE_INCOMING_Y,
+                FILE_WITH_Y + more,
+                FILE_INCOMING_Y + more,
             ];
             rows.extend(below);
             let gives = [&FILE_GIVES[..], &below_gives].concat();
@@ -331,6 +374,7 @@ fn plan(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits, height: i32) -> 
                     (rows[1], Side::clone(existing)),
                     (rows[3], Side::clone(incoming)),
                 ],
+                tall,
                 button_y: rows[rows.len() - 1],
                 foot: foot.into_iter().zip(rows.split_off(4)).collect(),
                 min_w: FILE_MIN_W,
@@ -353,6 +397,7 @@ fn plan(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits, height: i32) -> 
             Plan {
                 lines,
                 sides: Vec::new(),
+                tall: false,
                 button_y: rows[rows.len() - 1],
                 foot: foot.into_iter().zip(rows.split_off(1)).collect(),
                 min_w: FOLDER_MIN_W,
@@ -407,6 +452,10 @@ fn first_line(f: &Fields, what: &str, text: &TextRenderer, px: u32, u: TextUnits
     shortened(line(dir, &text.ellipsize(&f.name, room, false, px).text))
 }
 
+fn side_text_x(tall: bool) -> i32 {
+    if tall { PICTURE_TEXT_X } else { SIDE_TEXT_X }
+}
+
 fn button_row_w(n: usize, button_w: i32) -> i32 {
     n as i32 * button_w + (n as i32 - 1).max(0) * BUTTON_GAP
 }
@@ -421,8 +470,11 @@ pub fn client(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits) -> (i32, i
             .map_or_else(|| text.lang_of(&l.text), |g| text.pinned(Some(g)));
         TEXT_X + u.design(text.measure(&l.text, false, px))
     });
+    // The incoming file's size line takes its longer form's room at once: the files are compared
+    // while the prompt is up.
     let facts = p.sides.iter().flat_map(|(_, s)| {
-        [s.size.clone(), s.date_line()].map(|t| SIDE_TEXT_X + u.design(text.measure(&t, false, px)))
+        [s.same_line(), s.date_line()]
+            .map(|t| side_text_x(p.tall) + u.design(text.measure(&t, false, px)))
     });
     let foot = p.foot.iter().map(|(row, _)| {
         let (x, label) = match row {
@@ -479,16 +531,34 @@ fn layout(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits, room: (i32, i3
         let shown = crate::text::escape_mnemonic(&line.text);
         items.push(Item::label_at(id, TEXT_X, *y, w - TEXT_X - MARGIN, &shown).lang(line.lang));
     }
-    for ((y, side), (icon_id, size_id, date_id)) in p.sides.iter().zip(SIDE_IDS) {
-        if let Some(icon) = &side.icon {
-            items.push(Item::picture(
-                icon_id,
-                Rect::new(SIDE_ICON_X, *y, ICON, ICON),
-                Some(icon.clone()),
-            ));
+    for (i, ((y, side), (icon_id, size_id, date_id))) in p.sides.iter().zip(SIDE_IDS).enumerate() {
+        let (at, dy) = match p.tall {
+            true => (
+                Rect::new(PICTURE_X, *y, PICTURE, PICTURE),
+                (PICTURE - ICON) / 2,
+            ),
+            false => (Rect::new(SIDE_ICON_X, *y, ICON, ICON), 0),
+        };
+        let (shown, (cw, ch)) = match &side.picture {
+            Some(c) if p.tall => (Some(c), (c.width as i32, c.height as i32)),
+            _ => (side.icon.as_ref(), (ICON, ICON)),
+        };
+        if let Some(c) = shown {
+            let r = Rect::new(
+                at.x + (at.width - cw) / 2,
+                at.y + (at.height - ch) / 2,
+                cw,
+                ch,
+            );
+            items.push(Item::picture(icon_id, r, Some(c.clone())));
         }
-        let (x, ty, tw) = (SIDE_TEXT_X, y + SIDE_TEXT_DY, w - SIDE_TEXT_X - MARGIN);
-        items.push(Item::label_at(size_id, x, ty, tw, &side.size));
+        let x = side_text_x(p.tall);
+        let (ty, tw) = (y + dy + SIDE_TEXT_DY, w - x - MARGIN);
+        let size = match f.same && i == 1 {
+            true => side.same_line(),
+            false => side.size.clone(),
+        };
+        items.push(Item::label_at(size_id, x, ty, tw, &size));
         let date = side.date_line();
         items.push(Item::label_at(date_id, x, ty + LINE_H, tw, &date));
     }
@@ -547,6 +617,7 @@ mod tests {
             size: size.into(),
             modified: "Monday, September 21, 2026, 4:05:12 PM".into(),
             icon: Some(Canvas::new(32, 32)),
+            picture: None,
         }
     }
 
@@ -562,6 +633,8 @@ mod tests {
             icon: Some(Canvas::new(32, 32)),
             for_all: None,
             cancels: None,
+            pictures: false,
+            same: false,
             keep_both: true,
         }
     }
@@ -575,6 +648,8 @@ mod tests {
             icon: Some(Canvas::new(32, 32)),
             for_all: Some(false),
             cancels: None,
+            pictures: false,
+            same: false,
             keep_both: false,
         }
     }
@@ -938,6 +1013,85 @@ mod tests {
                 other => panic!("a label, not {other:?}"),
             }
         }
+    }
+
+    /// Two pictures make each file's row 64 px tall and the prompt 64 px taller; until one
+    /// arrives its icon sits in the middle of the square, and nothing moves when it does. The
+    /// word that both are the same is on the incoming file's size line, its room kept before.
+    #[test]
+    fn the_file_prompt_shows_both_pictures_and_says_when_they_are_the_same() {
+        crate::pins::fonts();
+        let (text, px) = rend();
+        let theme = Theme::default();
+        let waiting = Fields {
+            pictures: true,
+            ..file()
+        };
+        let picture = |w: u32, h: u32, rgb: (u8, u8, u8)| {
+            let mut c = Canvas::new(w, h);
+            c.fill_rect(c.bounds(), crate::theme::Color::rgb(rgb.0, rgb.1, rgb.2));
+            Some(c)
+        };
+        let mut shown = waiting.clone();
+        if let Subject::File { existing, incoming } = &mut shown.subject {
+            existing.picture = picture(64, 48, (200, 40, 40));
+            incoming.picture = picture(36, 64, (40, 40, 200));
+        }
+        shown.same = true;
+        let size = client(&waiting, &text, px, TextUnits::ONE);
+        assert_eq!(size, (420, 293));
+        assert_eq!(client(&shown, &text, px, TextUnits::ONE), size);
+        let built = [&waiting, &shown].map(|f| form(f, &text, px, TextUnits::ONE));
+        let rect = |f: &Form, id: &str| {
+            let r = f.item(id).expect("the item exists").rect;
+            (r.x, r.y, r.width, r.height)
+        };
+        assert_eq!(rect(&built[0], "existing_icon"), (78, 96, 32, 32));
+        assert_eq!(rect(&built[1], "existing_icon"), (62, 88, 64, 48));
+        assert_eq!(rect(&built[1], "incoming_icon"), (76, 177, 36, 64));
+        for id in ["existing_size", "incoming_size", "incoming_modified", YES] {
+            assert_eq!(rect(&built[0], id), rect(&built[1], id), "{id} stays");
+        }
+        let label = |f: &Form, id: &str| match &f.item(id).expect("the line").control {
+            form::Control::Label { text, .. } => text.clone(),
+            other => panic!("a label, not {other:?}"),
+        };
+        assert_eq!(label(&built[0], "incoming_size"), "1.23 KB");
+        assert_eq!(
+            label(&built[1], "incoming_size"),
+            "1.23 KB, the same contents as the existing file"
+        );
+        assert_eq!(label(&built[1], "existing_size"), "512 bytes");
+        let mut got = Vec::new();
+        for (what, f) in ["waiting", "shown"].iter().zip(&built) {
+            for s in [1, 2] {
+                let mut c = Canvas::with_scale(size.0 as u32, size.1 as u32, s);
+                draw(&mut c, &text, &theme.paint(), f, px);
+                got.push((format!("{what} 420x293 @{s}"), crate::pins::fnv(&c)));
+            }
+        }
+        crate::pins::check("controls/replacebox_pictures", &got);
+    }
+
+    /// A client too short for the pictures lays the prompt out with the icons, its buttons inside.
+    #[test]
+    fn a_client_too_short_for_the_pictures_shows_the_icons() {
+        let (text, px) = rend();
+        let mut fields = Fields {
+            pictures: true,
+            for_all: Some(false),
+            cancels: Some(Work::Copy),
+            ..file()
+        };
+        if let Subject::File { existing, .. } = &mut fields.subject {
+            existing.picture = Some(Canvas::new(64, 64));
+        }
+        let f = fitted(&fields, &text, px, TextUnits::ONE, (420, 210));
+        assert_eq!(f.item("existing_icon").unwrap().rect.width, 32);
+        assert!(f.item(YES).unwrap().rect.bottom() <= 210);
+        let f = fitted(&fields, &text, px, TextUnits::ONE, (420, 290));
+        assert_eq!(f.item("existing_icon").unwrap().rect.width, 64);
+        assert!(f.item(YES).unwrap().rect.bottom() <= 290);
     }
 
     /// The check box above the buttons, unticked and ticked, at scale 1 and 2.

@@ -471,6 +471,56 @@ pub fn facts(path: &Path, is_12h: bool) -> (String, String) {
     }
 }
 
+/// The largest files [`same_contents`] reads, and for how long.
+const SAME_MAX: u64 = 256 << 20;
+const SAME_WITHIN: std::time::Duration = std::time::Duration::from_secs(3);
+
+/// Whether the files at `a` and `b` hold the same bytes, by reading both. False also when that was
+/// not found out: over [`SAME_MAX`] or [`SAME_WITHIN`], `stop` set, a link or anything else that is
+/// no regular file, or a file that changed meanwhile.
+pub fn same_contents(a: &Path, b: &Path, stop: &std::sync::atomic::AtomicBool) -> bool {
+    same_within(a, b, stop, SAME_MAX, SAME_WITHIN).unwrap_or(false)
+}
+
+fn same_within(
+    a: &Path,
+    b: &Path,
+    stop: &std::sync::atomic::AtomicBool,
+    most: u64,
+    within: std::time::Duration,
+) -> std::io::Result<bool> {
+    use std::io::Read;
+    const STEP: u64 = 256 << 10;
+    let end = std::time::Instant::now() + within;
+    let seen = [a, b].map(Seen::of);
+    let [Some(x), Some(y)] = seen else {
+        return Ok(false);
+    };
+    if x.len != y.len || x.len > most {
+        return Ok(false);
+    }
+    let [mut fa, mut fb] = [
+        crate::ops::open_regular_nofollow(a)?,
+        crate::ops::open_regular_nofollow(b)?,
+    ];
+    let (mut from_a, mut from_b) = (Vec::new(), Vec::new());
+    loop {
+        if stop.load(std::sync::atomic::Ordering::Relaxed) || std::time::Instant::now() >= end {
+            return Ok(false);
+        }
+        from_a.clear();
+        from_b.clear();
+        (&mut fa).take(STEP).read_to_end(&mut from_a)?;
+        (&mut fb).take(STEP).read_to_end(&mut from_b)?;
+        if from_a != from_b {
+            return Ok(false);
+        }
+        if from_a.is_empty() {
+            return Ok([a, b].map(Seen::of) == seen);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -937,6 +987,44 @@ mod tests {
         );
         std::fs::remove_file(&d).unwrap();
         assert!(!sd.still(&d), "nothing there is not the folder");
+    }
+
+    #[test]
+    fn only_files_read_to_the_end_with_equal_bytes_are_the_same() {
+        use std::sync::atomic::AtomicBool;
+        use std::time::Duration;
+        let t = tempfile::tempdir().unwrap();
+        let file = |name: &str, body: &[u8]| {
+            let p = t.path().join(name);
+            std::fs::write(&p, body).unwrap();
+            p
+        };
+        let long = vec![7; 600 << 10];
+        let mut last = long.clone();
+        *last.last_mut().unwrap() = 8;
+        let (a, b) = (file("a", &long), file("b", &long));
+        let (other, short) = (file("other", &last), file("short", &long[1..]));
+        let link = t.path().join("link");
+        std::os::unix::fs::symlink(&a, &link).unwrap();
+        let go = AtomicBool::new(false);
+        assert!(same_contents(&a, &b, &go));
+        assert!(same_contents(&file("e", b""), &file("f", b""), &go));
+        for (p, why) in [
+            (&other, "the last byte differs"),
+            (&short, "a shorter file"),
+            (&link, "a link"),
+            (&t.path().join("gone"), "no file"),
+            (&t.path().to_path_buf(), "a folder"),
+        ] {
+            assert!(!same_contents(&a, p, &go), "{why}");
+            assert!(!same_contents(p, &a, &go), "{why}");
+        }
+        let within = |most, time| same_within(&a, &b, &go, most, time).unwrap();
+        let (len, time) = (long.len() as u64, Duration::from_secs(60));
+        assert!(within(len, time));
+        assert!(!within(len - 1, time), "over the size read");
+        assert!(!within(len, Duration::ZERO), "out of time");
+        assert!(!same_contents(&a, &b, &AtomicBool::new(true)), "stopped");
     }
 
     #[test]
