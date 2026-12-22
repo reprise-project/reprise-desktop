@@ -33,7 +33,7 @@ impl Explorer {
         self.navrow.crumbs.set_place(crumbs, icon, text);
         self.crumb_places = places;
         self.search_crumb = None;
-        self.navrow.search.set_cue(&self.place.title());
+        self.navrow.search.set_cue(&self.title_of(&self.place));
         self.navrow.buttons.can_back = self.can_back();
         self.navrow.buttons.can_forward = self.history.can_forward();
     }
