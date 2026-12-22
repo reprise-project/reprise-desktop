@@ -21,6 +21,18 @@ impl Server {
         Server::from_env(std::env::var("CUPS_SERVER").ok().as_deref())
     }
 
+    /// Where cupsd's socket is or will be made; `None` when `CUPS_SERVER` names a host.
+    pub fn socket_path() -> Option<PathBuf> {
+        Server::socket_from_env(std::env::var("CUPS_SERVER").ok().as_deref())
+    }
+
+    fn socket_from_env(var: Option<&str>) -> Option<PathBuf> {
+        match var.map(str::trim).filter(|s| !s.is_empty()) {
+            Some(p) => p.starts_with('/').then(|| p.into()),
+            None => Some(SOCKET.into()),
+        }
+    }
+
     fn from_env(var: Option<&str>) -> Server {
         match var.map(str::trim).filter(|s| !s.is_empty()) {
             Some(p) if p.starts_with('/') => Server::Socket(p.into()),
@@ -363,6 +375,10 @@ mod tests {
             Server::from_env(Some("print.lan:8631")),
             Server::Tcp("print.lan:8631".into())
         );
+        let at = |var| Server::socket_from_env(var);
+        assert_eq!(at(None), Some(SOCKET.into()), "made when cupsd starts");
+        assert_eq!(at(Some("/tmp/c.sock")), Some("/tmp/c.sock".into()));
+        assert_eq!(at(Some("print.lan")), None);
     }
 
     #[test]

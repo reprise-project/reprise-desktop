@@ -133,6 +133,12 @@ impl Client {
         }
     }
 
+    /// Looks for cupsd again: its socket may have come up after this client.
+    pub fn find_server(&mut self) {
+        self.server = Server::find();
+        self.pkexec = pkexec::available(&self.server);
+    }
+
     /// An admin operation: `peer` is how it went over the peer
     /// credentials. When cupsd said no, `calls` go to cups-pk-helper if
     /// it is installed, else through pkexec.
