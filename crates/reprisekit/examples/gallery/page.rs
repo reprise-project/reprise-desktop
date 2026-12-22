@@ -662,7 +662,7 @@ fn page_dialogs(mut c: Canvas, theme: &Theme, text: &TextRenderer, mono: &TextRe
                 icon: true,
                 field: false,
                 buttons: &buttons,
-                text_h: None,
+                ..Default::default()
             },
             theme.text,
         )

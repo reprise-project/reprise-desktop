@@ -140,7 +140,8 @@ impl Confirm {
         dlgtemplate::delete_default_index(&self.buttons(), self.erase)
     }
 
-    /// The box's client layout for text `text` sets at `px`, which grows by `u`.
+    /// The box's client layout for text `text` sets at `px`, which grows by `u`, within the
+    /// screen. A consent box never loses rows: it shows the whole of what it allows.
     pub(crate) fn layout(
         &self,
         text: &reprisekit::text::TextRenderer,
@@ -157,6 +158,12 @@ impl Confirm {
                 field: false,
                 buttons: &self.buttons(),
                 text_h: self.min_text_h,
+                max_w: repriseapp::dialog_max_w(),
+                // What a run question starts is read whole, however tall that makes the box.
+                max_h: match self.consent.is_some() || self.script.is_some() {
+                    true => 0,
+                    false => repriseapp::dialog_max_h(),
+                },
             },
             u,
         )

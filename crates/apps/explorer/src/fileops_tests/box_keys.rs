@@ -265,6 +265,30 @@ fn a_button_held_in_a_box_that_closes_does_not_answer_the_next() {
 }
 
 #[test]
+fn the_question_about_a_long_path_keeps_its_buttons_in_the_room_its_window_hears() {
+    const ROOM: i32 = 200;
+    let mut ctx = test_ctx();
+    let t = tempfile::tempdir().unwrap();
+    let mut ex = crate::tests::test_explorer(Place::Folder(t.path().to_path_buf()), &mut ctx);
+    let asked = reprisefs::progress::Asked::new(Default::default());
+    let text = format!("Cannot copy {}: it is gone.", "a long name/".repeat(200));
+    let _ = ex.ask_failed(asked, "Error Copying File or Folder", text, &mut ctx);
+    let height = |ex: &Explorer| ex.children().last().expect("the box").size.1;
+    assert!(height(&ex) > ROOM);
+    repriseapp::set_dialog_room(Some((0, ROOM)));
+    assert!(height(&ex) <= ROOM, "{}", height(&ex));
+    let Some(crate::dialogs::Dialog::Confirm(c)) = ex.dialog() else {
+        panic!("the question");
+    };
+    let lay = c.layout(&ctx.text, ex.forms.fonts.size_px, ex.forms.text);
+    assert_eq!(lay.buttons.len(), 4);
+    assert!(lay.buttons.iter().all(|b| b.bottom() <= ROOM), "{lay:?}");
+    repriseapp::set_dialog_room(None);
+    let last = lay.lines.last().unwrap();
+    assert!(last.1.ends_with("it is gone."), "{last:?}");
+}
+
+#[test]
 fn the_box_at_a_jobs_end_fits_the_room_its_window_hears_and_counts_every_item() {
     const ROOM: i32 = 500;
     let mut ctx = test_ctx();
@@ -278,7 +302,7 @@ fn the_box_at_a_jobs_end_fits_the_room_its_window_hears_and_counts_every_item() 
     ex.warning_over(None, &title, text, &mut ctx);
     let height = |ex: &Explorer| ex.children().last().expect("the box").size.1;
     assert!(height(&ex) > ROOM, "64 lines and a count");
-    repriseapp::set_dialog_max_h(Some(ROOM));
+    repriseapp::set_dialog_room(Some((0, ROOM)));
     assert!(height(&ex) <= ROOM, "{}", height(&ex));
     let f = ex.box_form(ctx.size).expect("the box");
     let ok = f.rect(msgbox::OK).expect("OK");
@@ -288,5 +312,5 @@ fn the_box_at_a_jobs_end_fits_the_room_its_window_hears_and_counts_every_item() 
     };
     let last = lines.last().unwrap();
     assert_eq!(last, &format!("and {} more items", 101 - lines.len()));
-    repriseapp::set_dialog_max_h(None);
+    repriseapp::set_dialog_room(None);
 }

@@ -161,7 +161,7 @@ pub const CLOSE_WAIT: std::time::Duration = std::time::Duration::from_secs(30);
 pub use input::caps_lock;
 pub use look::{
     caption_fit, dark_theme, dialog_max_h, dialog_max_w, light_theme, session_dark,
-    set_dialog_max_h, set_session_dark, start_forms, start_px, start_text, start_text_size,
+    set_dialog_room, set_session_dark, start_forms, start_px, start_text, start_text_size,
     start_theme,
 };
 #[doc(hidden)]

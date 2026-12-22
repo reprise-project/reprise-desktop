@@ -695,7 +695,8 @@ fn list(archive: &Path, keyed: bool, m: &Meter) -> Result<Listed, Failure> {
 /// pipe and stall.
 fn listing(argv: &[OsString], cpu_secs: u64, m: &Meter) -> Result<Listed, Failure> {
     let mut child = spawn_with(argv, true, |cmd| {
-        c_dates(cmd);
+        // The dates in the C locale's three words.
+        c_locale(cmd, "LC_TIME", std::env::var_os("LC_ALL"));
         crate::archive::limit(cmd, cpu_secs, None);
     })?;
     let out = child.stdout.take().ok_or_else(no_pipe)?;
@@ -765,12 +766,19 @@ fn path_len(kind: u8, rest: &[u8]) -> usize {
     }
 }
 
-/// The listing's dates in the C locale's three words, the rest of the locale kept.
-fn c_dates(cmd: &mut Command) {
-    if let Some(all) = std::env::var_os("LC_ALL") {
+/// Gives `cmd` the C locale in `category` alone. An `LC_ALL` of `all` would win over it, so its
+/// character set, which names are read in, moves to `LC_CTYPE`.
+fn c_locale(cmd: &mut Command, category: &str, all: Option<OsString>) {
+    // An empty one counts as unset.
+    if let Some(all) = all.filter(|all| !all.is_empty()) {
         cmd.env_remove("LC_ALL").env("LC_CTYPE", all);
     }
-    cmd.env("LC_TIME", "C");
+    cmd.env(category, "C");
+}
+
+/// Has `cmd` write the system's errors in English, which [`cause`] knows a full drive by.
+fn english_errors(cmd: &mut Command) {
+    c_locale(cmd, "LC_MESSAGES", std::env::var_os("LC_ALL"));
 }
 
 /// Type letter, size and rest (name, then link target) of a `bsdtar -tv --numeric-owner` line:
@@ -880,6 +888,7 @@ fn extract(
     let mut ok = true;
     for (argv, keys, alone) in &runs {
         let mut child = spawn_keyed(argv, false, keys, |cmd| {
+            english_errors(cmd);
             crate::archive::limit(
                 cmd,
                 cpu.saturating_sub(cpu_spent).max(1),
@@ -1097,6 +1106,7 @@ fn unpack(tool: &str, src: &Path, to: &Path, limits: Limits, m: &Meter) -> Resul
         argv.push("-T1".into());
     }
     let mut child = spawn_io(&argv, (from.into(), stdout.into()), |cmd| {
+        english_errors(cmd);
         crate::archive::limit(cmd, cpu, Some(limits.bytes))
     })?;
     let err = child.stderr.take().ok_or_else(no_pipe)?;
@@ -1973,6 +1983,26 @@ mod tests {
         );
         let write = "a.txt: Write failed: No space left on device";
         assert_eq!(of(&tool(write), None), Cause::Full);
+    }
+
+    #[test]
+    fn a_tool_run_with_c_messages_keeps_the_character_set_of_lc_all() {
+        let envs = |all: Option<&str>| {
+            let mut cmd = Command::new("bsdtar");
+            c_locale(&mut cmd, "LC_MESSAGES", all.map(Into::into));
+            let own = |s: &OsStr| s.to_string_lossy().into_owned();
+            (cmd.get_envs().map(|(k, v)| (own(k), v.map(own)))).collect::<Vec<_>>()
+        };
+        let messages = ("LC_MESSAGES".to_string(), Some("C".to_string()));
+        assert_eq!(envs(None), std::slice::from_ref(&messages));
+        assert_eq!(
+            envs(Some("de_DE.UTF-8")),
+            [
+                ("LC_ALL".into(), None),
+                ("LC_CTYPE".into(), Some("de_DE.UTF-8".into())),
+                messages
+            ]
+        );
     }
 
     #[test]

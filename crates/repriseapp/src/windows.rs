@@ -419,8 +419,9 @@ impl Host {
         Some(self.child_size(&c))
     }
 
-    /// Window `id` heard `bounds`: the fixed children lay out again when the least height their
-    /// bounds leave changed ([`crate::dialog_max_h`]), so a box is cut before it first shows.
+    /// Window `id` heard `bounds`: the fixed children lay out again when the least width or height
+    /// their bounds leave changed ([`crate::set_dialog_room`]), so a box is cut before it first
+    /// shows.
     fn fit_boxes(&mut self, id: WinId, bounds: Option<(i32, i32)>) {
         let least = (self.slots.iter())
             .filter(|s| s.fixed)
@@ -428,9 +429,8 @@ impl Host {
                 true => bounds.or(s.bounds),
                 false => s.bounds,
             })
-            .map(|b| b.1)
-            .min();
-        if least.is_some() && crate::look::set_dialog_max_h(least) {
+            .reduce(|a, b| (a.0.min(b.0), a.1.min(b.1)));
+        if least.is_some() && crate::look::set_dialog_room(least) {
             self.sync_children();
         }
     }
@@ -541,7 +541,7 @@ impl Host {
         (self.ctx.tool_frames).retain(|(w, _)| !drop.contains(w));
         if !self.slots.iter().any(|s| s.fixed) {
             // The next box may open on another screen. While one stays up its size holds.
-            crate::look::set_dialog_max_h(None);
+            crate::look::set_dialog_room(None);
         }
         let app_id = self.app.app_id();
         for i in make {

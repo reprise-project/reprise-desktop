@@ -33,32 +33,34 @@ pub fn caption_fit(title: &str) -> i32 {
     })
 }
 
-/// The widest client width a child dialog's frame leaves on the main window's output, for
-/// `msgbox::Fields::max_w`. 0 before the host knows its theme and output.
+/// The widest client width a child dialog's frame leaves on the main window's output, and every
+/// fixed child window up inside its own work area, for `msgbox::Fields::max_w`. 0 before the host
+/// knows either: a program with no main window has only the second.
 pub fn dialog_max_w() -> i32 {
     use reprisekit::frame::{Chrome, FrameGeometry};
-    CAPTION_FIT.with_borrow(|(theme, output_w)| match (theme, output_w) {
-        (Some(theme), Some(w)) => {
-            FrameGeometry::client_size_for_total(&theme.metrics, *w, 1, false, Chrome::DIALOG).0
-        }
-        _ => 0,
-    })
+    let output = CAPTION_FIT.with_borrow(|(theme, output_w)| {
+        let (metrics, w) = (&theme.as_ref()?.metrics, (*output_w)?);
+        Some(FrameGeometry::client_size_for_total(metrics, w, 1, false, Chrome::DIALOG).0)
+    });
+    let room = BOX_ROOM.get().map(|(w, _)| w).filter(|w| *w > 0);
+    output.into_iter().chain(room).min().unwrap_or(0)
 }
 
 thread_local! {
-    static BOX_ROOM: std::cell::Cell<Option<i32>> = const { std::cell::Cell::new(None) };
+    static BOX_ROOM: std::cell::Cell<Option<(i32, i32)>> = const { std::cell::Cell::new(None) };
 }
 
 /// The tallest client height every fixed child window up leaves inside its own work area, for
 /// `msgbox::Fields::max_h`. 0 before the compositor told one its bounds, which it does before
 /// the window shows.
 pub fn dialog_max_h() -> i32 {
-    BOX_ROOM.get().unwrap_or(0)
+    BOX_ROOM.get().map_or(0, |(_, h)| h)
 }
 
-/// Sets what [`dialog_max_h`] says, None for no limit; true when that changed. The host sets it
-/// from the bounds its windows hear, a program's tests for a screen.
-pub fn set_dialog_max_h(room: Option<i32>) -> bool {
+/// Sets the client size [`dialog_max_w`] and [`dialog_max_h`] keep boxes in, None or a side of 0
+/// for no limit; true when that changed. The host sets it from the bounds its windows hear, a
+/// program's tests for a screen.
+pub fn set_dialog_room(room: Option<(i32, i32)>) -> bool {
     BOX_ROOM.replace(room) != room
 }
 

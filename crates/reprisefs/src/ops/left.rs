@@ -142,6 +142,7 @@ pub struct Told {
     more: usize,
     /// The box of the one item told of so far, when that one landed ([`super::DropOp::left_out`]).
     alone: Option<Message>,
+    last_failed: Option<String>,
 }
 
 impl Told {
@@ -149,6 +150,7 @@ impl Told {
     pub fn failed(&mut self, title: String, line: String) {
         self.title.get_or_insert(title);
         self.alone = None;
+        self.last_failed = Some(line.clone());
         self.push(line);
     }
 
@@ -169,6 +171,11 @@ impl Told {
             true => self.lines.push(line),
             false => self.more += 1,
         }
+    }
+
+    /// The line of the last item the job failed at, for a balloon, which has no room for the box's.
+    pub fn last_failed(&self) -> Option<&str> {
+        self.last_failed.as_deref()
     }
 
     /// The box's title, the first it was given, and text; None with nothing to tell.
@@ -208,6 +215,17 @@ mod tests {
             "{text}"
         );
         assert!(text.ends_with("and 3 more items"), "{text}");
+    }
+
+    #[test]
+    fn the_last_failure_is_told_alone_also_past_the_lines_the_box_names() {
+        let mut told = Told::default();
+        assert_eq!(told.last_failed(), None);
+        for n in 0..LeftOut::NAMED + 3 {
+            told.failed("Error".into(), format!("Cannot copy #{n}"));
+        }
+        let last = format!("Cannot copy #{}", LeftOut::NAMED + 2);
+        assert_eq!(told.last_failed(), Some(&*last));
     }
 
     #[test]

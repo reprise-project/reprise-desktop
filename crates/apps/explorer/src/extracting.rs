@@ -579,6 +579,7 @@ impl Explorer {
                 ctx,
             ));
         }
+        let last = (ask.clone()).or_else(|| ex.skipped.last_failed().map(String::from));
         let mut told = ask.map(Message::from);
         if finished && let Some((_, skipped)) = std::mem::take(&mut ex.skipped).into_box() {
             told = Some(match told {
@@ -586,7 +587,7 @@ impl Explorer {
                 None => skipped,
             });
         }
-        let failed = told.map(|text| match (zipping, copying) {
+        let titled = |text: Message| match (zipping, copying) {
             (true, _) => match &ex.title {
                 Some(title) => (title.clone(), text),
                 None => (compress::failure_title(), text),
@@ -598,7 +599,9 @@ impl Explorer {
                 (tr!("archive-copy-failed-title"), text)
             }
             _ => (extract::failure_title(), text),
-        });
+        };
+        let (failed, last) = (told.map(titled), last.map(|text| titled(text.into())));
+        let balloon = last.as_ref().map(|(title, text)| (&**title, &**text));
         let boxed = (failed.clone()).map(|(title, text)| self.message_box(&title, text, ctx));
         if !finished {
             return boxed;
@@ -609,10 +612,7 @@ impl Explorer {
             self.record_undos(ctx, move |u| u.push_all(undos));
         }
         if let Some(then) = ex.then {
-            ex.progress.ended(
-                ex.job.meter().snapshot().items as usize,
-                failed.as_ref().map(|(t, x)| (&**t, &**x)),
-            );
+            (ex.progress).ended(ex.job.meter().snapshot().items as usize, balloon);
             self.publish_task_progress();
             if let Some(next) = self.extract_queue.pop_front() {
                 self.start_archive_job(next, ctx);
@@ -641,8 +641,7 @@ impl Explorer {
             true => ex.job.meter().snapshot().items as usize,
             false => ex.landed.len(),
         };
-        ex.progress
-            .ended(done, failed.as_ref().map(|(t, x)| (&**t, &**x)));
+        ex.progress.ended(done, balloon);
         self.publish_task_progress();
         let shown = self.place.path();
         let landed: Vec<PathBuf> = ex

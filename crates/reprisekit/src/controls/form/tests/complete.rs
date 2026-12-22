@@ -14,7 +14,7 @@ fn run_form(history: &[&str]) -> Form {
         icon: true,
         field: true,
         buttons: &buttons,
-        text_h: None,
+        ..Default::default()
     };
     let lay = dlgtemplate::layout(Template::Run, &tr(), PX, &f, TextUnits::ONE).client();
     let mut combo = Combo::new(history, 0, 8);
