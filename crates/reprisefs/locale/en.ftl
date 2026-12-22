@@ -468,6 +468,8 @@ launch-refused-why =
         [link] its program is behind a link Reprise can't vouch for: { $value }
         [missing] its program { $value } isn't there or isn't a program.
         [terminal] it runs in a terminal, and Reprise doesn't know how to hand { $value } a command line.
+        [other-computer] it opens a file on another computer, { $value }.
+        [document] it opens a file and names no program of its own.
         [builtin] it names a built-in Reprise action.
         [equals] its program's path holds "=", and the terminal it runs in can't be handed that alone.
         [unmarked] this copy is no longer allowed to launch. It was moved, restored or changed since it was allowed: allow the original again and add it anew.

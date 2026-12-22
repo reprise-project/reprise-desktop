@@ -14,11 +14,12 @@
 
 use crate::compositor::State;
 use crate::spawn::Ended;
-use reprisefs::autostart::Entry;
+use reprisefs::autostart::{Entry, opens_at_login};
 use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
 use std::collections::HashMap;
 use std::ffi::OsString;
 use std::os::unix::ffi::OsStrExt;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -514,24 +515,43 @@ fn output_within(cmd: &mut std::process::Command, limit: Duration) -> Result<Vec
     }
 }
 
+/// The command line and folder that start `e` at login; None, logged, when it does not start. What
+/// a document shortcut names opens as [`opens_at_login`] says and never runs.
+fn start_line(e: &Entry, terminal: &str) -> Option<(Vec<OsString>, Option<PathBuf>)> {
+    if let Ok(Some(doc)) = e.document() {
+        let globs = reprisefs::apps::mime_globs();
+        let apps = reprisefs::apps::scan(&reprisefs::apps::default_dirs());
+        let open = opens_at_login(&doc, &globs, &apps, terminal);
+        if open.is_none() {
+            log::warn!(
+                "autostart: {}: {} is not a document a program here opens without a question; \
+                 not opened",
+                e.id,
+                doc.file.display()
+            );
+        }
+        return open.map(|o| (o.argv, o.dir));
+    }
+    match e.argv(terminal) {
+        Ok(argv) => Some((argv, e.path.clone())),
+        Err(why) => {
+            log::warn!(
+                "autostart: {}: {why:?} (terminal {terminal:?}); not run",
+                e.id
+            );
+            None
+        }
+    }
+}
+
 /// Start `e` as at login ([`crate::spawn::Launch::at_login`]); its pid, None when it did not
 /// start (logged).
 fn launch(e: &Entry, terminal: &str, env: &crate::spawn::SessionEnv) -> Option<u32> {
     log::info!("autostart: {}", e.id);
-    let argv = match e.argv(terminal) {
-        Ok(argv) => argv,
-        Err(why) => {
-            log::warn!(
-                "autostart: {}: {why:?} in terminal {terminal:?}; not run",
-                e.id
-            );
-            return None;
-        }
-    };
+    let (argv, dir) = start_line(e, terminal)?;
     let app = reprisefs::apps::AppId::new(&e.id);
     let bare = crate::spawn::Launch::at_login();
-    match crate::spawn::try_spawn_argv_in(&argv, app.as_ref(), e.path.as_deref(), env, Some(&bare))
-    {
+    match crate::spawn::try_spawn_argv_in(&argv, app.as_ref(), dir.as_deref(), env, Some(&bare)) {
         Ok(pid) => pid,
         Err(err) => {
             log::error!("autostart: {}: {err}", e.id);
@@ -546,6 +566,39 @@ mod tests {
 
     fn entry(text: &str) -> Entry {
         reprisefs::autostart::parse("a", text, false).unwrap()
+    }
+
+    #[test]
+    fn a_document_shortcut_to_a_program_does_not_start_at_login_and_a_folder_or_program_does() {
+        let dir = crate::harness::scratch().join("login-document");
+        std::fs::create_dir_all(&dir).unwrap();
+        let exe = dir.join("setup.exe");
+        std::fs::write(&exe, "MZ").unwrap();
+        let line = |exec: &str| {
+            let text = format!("[Desktop Entry]\nPath=/\nExec={exec}\n");
+            let e = reprisefs::autostart::parse("a", &text, true).unwrap();
+            start_line(&e, "foot")
+        };
+        assert_eq!(line(&format!("xdg-open {}", exe.display())), None);
+        assert_eq!(line(&format!("xdg-open file://{}", exe.display())), None);
+        assert_eq!(line("xdg-open file://x/usr"), None, "on another computer");
+        assert_eq!(line("xdg-open file://usr"), None, "nor in its own folder");
+        let link = dir.join("link");
+        let _ = std::fs::remove_file(&link);
+        std::os::unix::fs::symlink(&dir, &link).unwrap();
+        for folder in [&dir, &link] {
+            // Explorer runs nothing, also when a link leads to a program by then.
+            assert_eq!(
+                line(&format!("xdg-open file://{}", folder.display())),
+                Some((reprisefs::apps::open_folder_argv(folder), None))
+            );
+        }
+        let root = Some(PathBuf::from("/"));
+        let tool = [OsString::from("wine"), exe.clone().into()];
+        assert_eq!(
+            line(&format!("wine {}", exe.display())),
+            Some((tool.to_vec(), root))
+        );
     }
 
     #[test]

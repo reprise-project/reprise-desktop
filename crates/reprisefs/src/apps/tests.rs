@@ -579,6 +579,166 @@ fn reopen_argv_puts_the_argument_in_the_file_slot_else_after_the_command() {
 }
 
 #[test]
+fn a_document_shortcut_names_its_file_in_every_form_xdg_open_takes() {
+    let entry = |exec: &str, terminal: bool| {
+        let text = format!(
+            "[Desktop Entry]\nType=Application\nName=x\nExec={exec}\nTerminal={terminal}\nPath=/d\n"
+        );
+        parse_desktop(&text, &"x.desktop".parse().unwrap()).unwrap()
+    };
+    let file = |exec: &str| {
+        let argv = |terminal| launch_argv(&entry(exec, terminal), "foot").unwrap();
+        let found = document_file(&argv(false), Some(Path::new("/d"))).unwrap();
+        if found.is_some() {
+            assert_eq!(argv(true), argv(false), "{exec} runs outside a terminal");
+        }
+        found
+    };
+    for (exec, path) in [
+        ("xdg-open \"/home/u/My notes.txt\"", "/home/u/My notes.txt"),
+        ("/usr/bin/xdg-open /home/u/a.exe", "/home/u/a.exe"),
+        ("/usr//bin/xdg-open /home/u/a.exe", "/home/u/a.exe"),
+        ("xdg-open file:///home/u/a%%20b.exe", "/home/u/a b.exe"),
+        ("xdg-open file://localhost/home/u/a.exe", "/home/u/a.exe"),
+        ("xdg-open file:/home/u/a.exe", "/home/u/a.exe"),
+        ("xdg-open FILE:///home/u/a.exe", "/home/u/a.exe"),
+        ("xdg-open file://", "/"),
+        ("xdg-open a.exe", "/d/a.exe"),
+        ("xdg-open ./a:b.exe", "/d/a:b.exe"),
+        // Read line by line, as xdg-open does.
+        (
+            "xdg-open \"https://x\\nfile:///a.exe\"",
+            "/d/https:/x\nfile:/a.exe",
+        ),
+    ] {
+        let doc = Document::from(PathBuf::from(path));
+        assert_eq!(file(exec), Some(doc), "{exec}");
+    }
+    for (exec, path, part) in [
+        ("file:///x/help.html#a%%20b", "/x/help.html", "#a%20b"),
+        ("file:///x/help.html?q=1#b", "/x/help.html", "?q=1#b"),
+        ("file:///x/50%%23.html", "/x/50#.html", ""),
+        ("/x/help.html#b", "/x/help.html#b", ""),
+    ] {
+        let doc = Document {
+            file: path.into(),
+            part: part.into(),
+        };
+        assert_eq!(file(&format!("xdg-open {exec}")), Some(doc), "{exec}");
+    }
+    for exec in [
+        "xdg-open https://example.org/a.exe",
+        "xdg-open mailto:a@example.org",
+        "xdg-open a.txt b.txt",
+        "xdg-open",
+        "gedit /home/u/a.txt",
+        // A program of that name elsewhere runs as itself.
+        "/home/u/Downloads/xdg-open /home/u/a.txt",
+    ] {
+        assert_eq!(file(exec), None, "{exec}");
+    }
+    for exec in ["xdg-open file://x/usr", "xdg-open file://a.exe"] {
+        for terminal in [false, true] {
+            let refused = launch_argv(&entry(exec, terminal), "foot").unwrap_err();
+            assert!(matches!(*refused.why, Refusal::OtherComputer(_)), "{exec}");
+        }
+    }
+    let own = std::fs::read_to_string("/proc/sys/kernel/hostname").unwrap();
+    let here = format!("xdg-open file://{}/a.txt", own.trim());
+    assert_eq!(file(&here), Some(PathBuf::from("/a.txt").into()));
+}
+
+#[test]
+fn an_xdg_open_counts_by_every_path_that_leads_to_the_systems_own() {
+    let t = tempfile::tempdir().unwrap();
+    let at = |name: &str| t.path().join(name);
+    for dir in ["bin", "home"] {
+        std::fs::create_dir(at(dir)).unwrap();
+        std::fs::write(at(dir).join("xdg-open"), "#!/bin/sh\n").unwrap();
+    }
+    std::os::unix::fs::symlink(at("bin"), at("sbin")).unwrap();
+    std::fs::create_dir(at("local")).unwrap();
+    std::os::unix::fs::symlink(at("bin/xdg-open"), at("local/xdg-open")).unwrap();
+    let system = at("bin/xdg-open");
+    let counts = |program: PathBuf| is_opener(&program, &[system.to_str().unwrap()]);
+    assert!(counts("xdg-open".into()));
+    for path in [
+        "bin/xdg-open",
+        "sbin/xdg-open",
+        "local/xdg-open",
+        "home/../bin/xdg-open",
+    ] {
+        assert!(counts(at(path)), "{path}");
+    }
+    assert!(
+        !counts(at("home/xdg-open")),
+        "a program of that name elsewhere"
+    );
+    assert!(!counts(at("gone/xdg-open")));
+}
+
+#[test]
+fn an_address_keeps_its_part_for_a_program_that_takes_one_and_runs_nothing() {
+    let app = |exec: &str| {
+        let text = format!("[Desktop Entry]\nType=Application\nName=x\nExec={exec}\n");
+        parse_desktop_any(&text, &"x.desktop".parse().unwrap()).unwrap()
+    };
+    let doc = Document {
+        file: "/x/a b.html".into(),
+        part: "#part".into(),
+    };
+    let open = |exec: &str, mime: &str| {
+        let open = crate::props::open_document(&doc, Some(mime), &app(exec), "foot");
+        open.unwrap().argv
+    };
+    assert_eq!(
+        open("web %u", "text/html"),
+        ["web", "file:///x/a%20b.html#part"]
+    );
+    assert_eq!(open("web %f", "text/html"), ["web", "/x/a b.html"]);
+    assert_eq!(
+        open("wine %u", "application/x-msdownload"),
+        ["wine", "file:///x/a%20b.html"]
+    );
+}
+
+#[test]
+fn a_program_started_by_its_id_is_no_document_shortcut() {
+    let argv = |exec: &str| {
+        let text = format!("[Desktop Entry]\nType=Application\nName=x\nExec={exec}\n");
+        let entry = parse_desktop_any(&text, &"x.desktop".parse().unwrap()).unwrap();
+        program_argv(&entry, "foot").map_err(|refused| *refused.why)
+    };
+    assert_eq!(argv("reprise-sound").unwrap(), ["reprise-sound"]);
+    assert_eq!(argv("xdg-open /home/u/a.exe"), Err(Refusal::Document));
+}
+
+#[test]
+fn a_name_with_no_type_and_no_extension_is_typed_by_its_contents() {
+    let t = tempfile::tempdir().unwrap();
+    let globs = MimeDb::parse(["50:text/x-login-note:*.note\n"]);
+    let mime = |name: &str, bytes: &[u8]| {
+        let file = t.path().join(name);
+        std::fs::write(&file, bytes).unwrap();
+        mime_of_file(&globs, &file)
+    };
+    let text = Some("text/plain".to_string());
+    assert_eq!(mime("COPYING", b"The licence\n\tof \xc3\xa9"), text);
+    let cut = [vec![b'a'; 4095], "\u{e9}".into()].concat();
+    assert_eq!(mime("cut", &cut), text, "read up to inside a character");
+    assert_eq!(mime("a.note", b"x").as_deref(), Some("text/x-login-note"));
+    for (name, bytes) in [
+        ("a.odd", &b"text"[..]),
+        ("empty", b""),
+        ("tool", b"\x7fELF\x02\x01\x01\0"),
+        ("setup", b"MZ"),
+        ("latin", b"caf\xe9 au lait"),
+    ] {
+        assert_eq!(mime(name, bytes), None, "{name}");
+    }
+}
+
+#[test]
 fn parses_icon_and_startup_wm_class() {
     let e = parse_desktop(FIREFOX, &"firefox.desktop".parse().unwrap()).unwrap();
     assert_eq!(e.icon.as_deref(), Some("firefox"));

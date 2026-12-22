@@ -1464,10 +1464,10 @@ impl State {
         }
     }
 
-    /// Start the desktop entry `app` with no file, in its app scope.
+    /// Start the desktop entry `app` with no file ([`State::spawn_launcher_activated`]).
     pub fn launch_entry(&mut self, app: &reprisefs::apps::AppEntry) {
         match reprisefs::apps::launch_argv(app, &self.config.terminal) {
-            Ok(argv) => self.spawn_app_activated(&argv, &app.id.app_id(), app.path.as_deref()),
+            Ok(argv) => self.spawn_launcher_activated(&argv, &app.id.app_id(), app.path.as_deref()),
             Err(refused) => self.exec_refused(&refused),
         }
     }
@@ -1478,59 +1478,49 @@ impl State {
         let terminal = self.config.terminal.clone();
         self.spawn_job(move || {
             let plan = reprisefs::apps::launch_plan(&app, &terminal);
-            let file = plan
-                .as_ref()
-                .ok()
-                .and_then(reprisefs::apps::LaunchPlan::opens_file);
             Box::new(move |state: &mut State| match plan {
-                Ok(plan) => state.launch_plan(plan, file),
+                Ok(plan) => state.launch_plan(&plan),
                 Err(refused) => state.exec_refused(&refused),
             })
         });
     }
 
-    /// Run action `id` of `app`, read from a launcher file, as its plan says.
+    /// Run action `id` of `app`, read from a launcher file, as its plan says, one that is a
+    /// document shortcut as [`State::open_shortcut`] does.
     pub fn launch_launcher_action(&mut self, app: reprisefs::apps::AppEntry, id: String) {
         let terminal = self.config.terminal.clone();
         self.spawn_job(move || {
             let plan = reprisefs::apps::launch_plan(&app, &terminal);
             Box::new(move |state: &mut State| match plan {
-                Ok(plan) => {
-                    if let Some(argv) = plan.action_argv(&id) {
-                        state.spawn_app_activated(&argv, &plan.app_id(), plan.dir.as_deref());
+                Ok(plan) => match (plan.action_opens(&id), plan.action_argv(&id)) {
+                    (Some(doc), _) => state.open_shortcut(doc.clone()),
+                    (None, Some(argv)) => {
+                        state.spawn_app_activated(&argv, &plan.app_id(), plan.dir.as_deref())
                     }
-                }
+                    (None, None) => {}
+                },
                 Err(refused) => state.exec_refused(&refused),
             })
         });
     }
 
-    /// Start the launcher `plan` in its app scope and folder, or, for a document shortcut, open
-    /// `file`, its [`reprisefs::apps::LaunchPlan::opens_file`] asked off the loop, as
-    /// [`State::open_shortcut_file`] does.
-    pub fn launch_plan(
-        &mut self,
-        plan: reprisefs::apps::LaunchPlan,
-        file: Option<std::path::PathBuf>,
-    ) {
-        let run = move |state: &mut State| {
-            state.spawn_app_activated(&plan.argv(), &plan.app_id(), plan.dir.as_deref())
-        };
-        match file {
-            Some(file) => self.open_shortcut_file(&file, Box::new(run)),
-            None => run(self),
+    /// Start the launcher `plan` in its app scope and folder, or open what a document shortcut
+    /// names ([`State::open_shortcut`]).
+    pub fn launch_plan(&mut self, plan: &reprisefs::apps::LaunchPlan) {
+        match plan.opens() {
+            Some(doc) => self.open_shortcut(doc.clone()),
+            None => self.spawn_app_activated(&plan.argv(), &plan.app_id(), plan.dir.as_deref()),
         }
     }
 
-    /// Run `app`'s desktop action `action` in the app's scope, as [`State::launch_entry`] starts
-    /// the app.
+    /// Run `app`'s desktop action `action`, as [`State::launch_entry`] starts the app.
     pub fn launch_action(
         &mut self,
         app: &reprisefs::apps::AppEntry,
         action: &reprisefs::apps::DesktopAction,
     ) {
         match reprisefs::apps::action_argv(app, action, &self.config.terminal) {
-            Ok(argv) => self.spawn_app_activated(&argv, &app.id.app_id(), app.path.as_deref()),
+            Ok(argv) => self.spawn_launcher_activated(&argv, &app.id.app_id(), app.path.as_deref()),
             Err(refused) => self.exec_refused(&refused),
         }
     }
@@ -1541,36 +1531,29 @@ impl State {
         self.open_dialog(d);
     }
 
-    /// `spawn_app_activated` for launcher `app`. One that runs `xdg-open <file>` (a Quick Launch
-    /// document shortcut) opens its file as [`State::open_shortcut_file`] does.
+    /// [`State::spawn_app_activated`] for the command line `argv` of the desktop entry `app` itself,
+    /// with no file handed to it: what a document shortcut ([`reprisefs::apps::document_file`])
+    /// names opens as [`State::open_shortcut`] says.
     pub fn spawn_launcher_activated(
         &mut self,
         argv: &[std::ffi::OsString],
         app: &AppId,
         dir: Option<&std::path::Path>,
     ) {
-        let Some(file) = crate::spawn::xdg_open_file(argv) else {
-            return self.spawn_app_activated(argv, app, dir);
-        };
-        let (file, argv, app, dir) = (
-            file.to_path_buf(),
-            argv.to_vec(),
-            app.clone(),
-            dir.map(std::path::Path::to_path_buf),
-        );
-        self.open_shortcut_file(
-            &file,
-            Box::new(move |state: &mut State| {
-                state.spawn_app_activated(&argv, &app, dir.as_deref())
+        match reprisefs::apps::document_file(argv, dir) {
+            Ok(None) => self.spawn_app_activated(argv, app, dir),
+            Ok(Some(doc)) => self.open_shortcut(doc),
+            Err(why) => self.exec_refused(&reprisefs::apps::ExecRefused {
+                name: app.as_str().to_string(),
+                why: Box::new(why),
             }),
-        );
+        }
     }
 
-    /// Open the file a document shortcut names as the file's desktop icon does, or run `otherwise`,
-    /// the shortcut's own command line, when it names a folder ([`State::open_document_or`]).
-    fn open_shortcut_file(&mut self, file: &std::path::Path, otherwise: crate::fsjobs::OnLoop) {
+    /// Open what a document shortcut names: a file as its desktop icon does, a folder in Explorer.
+    fn open_shortcut(&mut self, doc: reprisefs::apps::Document) {
         let how = reprisefs::program::Confirm::on_open(self.config.confirm_scripts);
-        self.open_document_or(file, None, how, false, Some(otherwise))
+        self.open_document_at(doc, None, how, false)
     }
 }
 

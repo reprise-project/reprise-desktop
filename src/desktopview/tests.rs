@@ -4713,10 +4713,9 @@ fn a_document_shortcut_opens_its_file_as_the_files_icon_does_and_a_folder_with_x
     h.state.close_dialog_at(0);
     assert!(crate::spawn::recorded().is_empty(), "nothing ran");
     let plan = reprisefs::apps::launch_plan(app, "foot").unwrap();
-    let file = plan.opens_file();
-    assert_eq!(file.as_deref(), Some(notes.as_path()));
+    assert_eq!(plan.opens().map(|doc| &doc.file), Some(&notes));
     std::fs::set_permissions(&notes, std::fs::Permissions::from_mode(0o755)).unwrap();
-    h.state.launch_plan(plan, file);
+    h.state.launch_plan(&plan);
     assert_eq!(h.state.dialogs.views.len(), 1, "with the bit it asks too");
     h.state.close_dialog_at(0);
 
@@ -4754,9 +4753,99 @@ fn a_document_shortcut_opens_its_file_as_the_files_icon_does_and_a_folder_with_x
     }
     let (asks, recorded) = open(3, &folder);
     assert!(
-        asks.is_none() && recorded.len() == 1 && recorded[0].ends_with("/xdg-open"),
+        asks.is_none() && recorded.len() == 1 && recorded[0].ends_with("reprise-explorer"),
         "{recorded:?}"
     );
+}
+
+/// A menu entry and its action, and a launcher copy's action, each a document shortcut to a
+/// program.
+#[test]
+fn a_menu_entry_or_action_that_opens_a_program_asks_as_the_files_icon_does() {
+    use std::os::unix::fs::PermissionsExt;
+    crate::harness::stand_in_xdg_open();
+    crate::spawn::record();
+    let mut h = crate::harness::Harness::new();
+    h.output("TEST-1", 1024, 768);
+    let dir = crate::harness::scratch().join("menu-doc");
+    std::fs::create_dir_all(&dir).unwrap();
+    let tool = dir.join("tool");
+    std::fs::write(&tool, b"\x7fELF\x02\x01\x01").unwrap();
+    std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let exec = format!("xdg-open {}", tool.display());
+    let action = format!("Actions=go;\n\n[Desktop Action go]\nName=Go\nExec={exec}\n");
+    let entry = |keys: &str| {
+        let text = format!("[Desktop Entry]\nType=Application\nName=Tool\n{keys}");
+        reprisefs::apps::parse_desktop_any(&text, &"tool.desktop".parse().unwrap()).unwrap()
+    };
+    let asks = |h: &mut crate::harness::Harness, what: &str| {
+        assert_eq!(h.state.dialogs.views.len(), 1, "{what} asks");
+        match &asked(h)[0] {
+            crate::dialog::Outcome::Script { path, .. } => assert_eq!(path, &tool, "{what}"),
+            other => panic!("{what}: {other:?}"),
+        }
+        h.state.close_dialog_at(0);
+        assert!(crate::spawn::recorded().is_empty(), "{what}: nothing ran");
+    };
+    h.state.launch_app(&entry(&format!("Exec={exec}\n")));
+    asks(&mut h, "the entry");
+    h.state
+        .launch_app(&entry(&format!("Terminal=true\nExec={exec}\n")));
+    asks(&mut h, "an entry for a terminal");
+    let with_action = entry(&format!("Exec=true\n{action}"));
+    h.state
+        .launch_action(&with_action, &with_action.actions[0].clone());
+    asks(&mut h, "its action");
+    h.state.launch_launcher_action(with_action, "go".into());
+    asks(&mut h, "a launcher copy's action");
+}
+
+/// By a menu entry and by a launcher, each and its action.
+#[test]
+fn a_shortcut_to_a_folder_opens_explorer_and_one_to_another_computer_is_refused() {
+    crate::harness::stand_in_xdg_open();
+    let mut h = crate::harness::Harness::new();
+    h.output("TEST-1", 1024, 768);
+    let dir = crate::harness::scratch().join("folder-doc");
+    // What xdg-open reads `file://x/usr` as in this folder.
+    std::fs::create_dir_all(dir.join("x")).unwrap();
+    std::fs::write(dir.join("x/usr"), "MZ").unwrap();
+    type Start = fn(&mut crate::compositor::State, reprisefs::apps::AppEntry);
+    let starts: [(&str, Start); 4] = [
+        ("menu entry", |s, e| s.launch_app(&e)),
+        ("its action", |s, e| s.launch_action(&e, &e.actions[0])),
+        ("launcher", |s, e| s.launch_launcher(e)),
+        ("its action", |s, e| {
+            s.launch_launcher_action(e, "go".into())
+        }),
+    ];
+    for (what, start) in starts {
+        for (exec, opens) in [
+            (format!("xdg-open {}", dir.display()), true),
+            ("xdg-open file://x/usr".into(), false),
+        ] {
+            let text = format!(
+                "[Desktop Entry]\nType=Application\nName=Tool\nPath={}\nExec={exec}\n\
+                 Actions=go;\n\n[Desktop Action go]\nName=Go\nExec={exec}\n",
+                dir.display()
+            );
+            let id = "tool.desktop".parse().unwrap();
+            crate::spawn::record();
+            start(
+                &mut h.state,
+                reprisefs::apps::parse_desktop_any(&text, &id).unwrap(),
+            );
+            let recorded = crate::spawn::recorded();
+            let boxes = h.state.dialogs.views.len();
+            (0..boxes).for_each(|_| h.state.close_dialog_at(0));
+            if opens {
+                assert_eq!((recorded.len(), boxes), (1, 0), "{what}: {recorded:?}");
+                assert!(recorded[0].ends_with("reprise-explorer"), "{recorded:?}");
+            } else {
+                assert_eq!((recorded.len(), boxes), (0, 1), "{what}: {recorded:?}");
+            }
+        }
+    }
 }
 
 /// A trusted launcher whose plan breaks a rule raises the error box naming it and the reason.

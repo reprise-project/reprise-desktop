@@ -1464,7 +1464,8 @@ fn restore_now(state: &mut State, autostarted: &[Entry]) {
 }
 
 /// The command lines that start `s` again from its entry `e`, one per [`SavedApp::starts`]; a
-/// refused entry gives none.
+/// refused entry gives none, nor does a document shortcut, whose file may be a program nobody is
+/// there to be asked about.
 fn start_argvs(s: &SavedApp, e: &AppEntry, terminal: &str) -> Vec<Vec<std::ffi::OsString>> {
     let argv = |reopen: Option<&str>| match reopen {
         Some(a) => reprisefs::apps::reopen_argv(e, terminal, a),
@@ -1473,6 +1474,7 @@ fn start_argvs(s: &SavedApp, e: &AppEntry, terminal: &str) -> Vec<Vec<std::ffi::
     s.starts()
         .into_iter()
         .filter_map(|r| argv(r).ok())
+        .filter(|argv| reprisefs::apps::document_file(argv, e.path.as_deref()) == Ok(None))
         .collect()
 }
 
@@ -1622,6 +1624,9 @@ pub fn settle_restart(state: &mut State, app_id: &str) {
             return TimeoutAction::Drop;
         };
         let (id, dir) = (e.id.app_id(), e.path.clone());
+        if reprisefs::apps::document_file(&argv, dir.as_deref()) != Ok(None) {
+            return TimeoutAction::Drop;
+        }
         for _ in 0..n {
             let bare = crate::spawn::Launch::at_login();
             state.spawn_in_folder(&argv, Some(&id), dir.as_deref(), &bare, |_, _| {});

@@ -173,7 +173,7 @@ impl State {
                 return Box::new(|_| {});
             }
             let allowed = apps::allow_shown(&path, &ask.digest).map(|allowed| match allowed {
-                apps::Allowed::Launches(_) => Ok((plan.opens_file(), plan)),
+                apps::Allowed::Launches(_) => Ok(plan),
                 apps::Allowed::Changed(found) => {
                     Err(Box::new(LauncherAsk::new(&path, &found, &terminal)))
                 }
@@ -183,7 +183,7 @@ impl State {
             }
             Box::new(move |state: &mut State| {
                 match allowed {
-                    Ok(Ok((file, plan))) => state.launch_plan(plan, file),
+                    Ok(Ok(plan)) => state.launch_plan(&plan),
                     Ok(Err(ask)) => state.ask_launcher(path.clone(), &ask),
                     Err(e) => state.allow_failed(&path, &e),
                 }
@@ -272,34 +272,33 @@ impl State {
         how: Confirm,
         recent: bool,
     ) {
-        self.open_document_or(path, with, how, recent, None)
+        self.open_document_at(path.to_path_buf().into(), with, how, recent)
     }
 
-    /// [`State::open_document`], or `otherwise` (a document shortcut's own command line) when the
-    /// job finds `path` a folder.
-    pub(crate) fn open_document_or(
+    /// [`State::open_document`] on what a document shortcut names, a folder in Explorer.
+    pub(crate) fn open_document_at(
         &mut self,
-        path: &Path,
+        doc: apps::Document,
         with: Option<AppEntry>,
         how: Confirm,
         recent: bool,
-        otherwise: Option<crate::fsjobs::OnLoop>,
     ) {
-        let path = path.to_path_buf();
         let programs = with.is_none().then(|| self.app_index.clone());
         let open = self.config.script_open;
         let terminal = self.config.terminal.clone();
         self.spawn_job(move || {
-            if let Some(otherwise) = otherwise.filter(|_| path.is_dir()) {
-                return otherwise;
+            let path = doc.file.clone();
+            if with.is_none() && path.is_dir() {
+                return Box::new(move |state: &mut State| {
+                    state.spawn_argv_activated(&apps::open_folder_argv(&path))
+                });
             }
             if let Err(e) = how.holds(&path) {
                 return Box::new(move |state: &mut State| state.run_failed(&path, &e));
             }
             let program = (std::fs::metadata(&path).ok())
                 .and_then(|m| reprisefs::program::program(&path, &m));
-            let mime = (path.file_name())
-                .and_then(|n| apps::mime_globs().mime_of_name(&n.to_string_lossy()));
+            let mime = apps::mime_of_file(&apps::mime_globs(), &path);
             let image = with.is_none() && mime.as_deref().is_some_and(udisks::is_disk_image);
             let archive = with.is_none()
                 && (mime.as_deref().zip(programs.as_ref()))
@@ -342,7 +341,8 @@ impl State {
                 let Some(app) = &with else {
                     return state.choose_program(&path);
                 };
-                match reprisefs::props::open_file(&path, app, &state.config.terminal) {
+                let terminal = &state.config.terminal;
+                match reprisefs::props::open_document(&doc, mime.as_deref(), app, terminal) {
                     Ok(opening) => state.spawn_opening_activated(&opening),
                     Err(refused) => return state.exec_refused(&refused),
                 }

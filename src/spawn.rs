@@ -2448,16 +2448,6 @@ pub fn habit_line(cmd: &str, word: &str, terminal: &str) -> Option<String> {
     Some(format!("{}{rest}", program.unwrap_or(terminal)))
 }
 
-/// The file `xdg-open <file>` opens; None for any other command line.
-pub fn xdg_open_file(argv: &[std::ffi::OsString]) -> Option<&std::path::Path> {
-    match argv {
-        [open, file] if open == "xdg-open" => {
-            Some(std::path::Path::new(file)).filter(|p| p.is_absolute())
-        }
-        _ => None,
-    }
-}
-
 /// The desktop file `gtk-launch [options] <id> [uris]` starts, by gtk-launch's own rule.
 fn gtk_launch_id(cmd: &str) -> Option<reprisefs::apps::DesktopId> {
     let argv = reprisefs::apps::exec_argv(cmd);
@@ -3002,33 +2992,6 @@ mod tests {
             "org.gnome.Calculator"
         );
         assert_eq!(log_name(None, "/usr/bin/foot"), "foot");
-    }
-
-    #[test]
-    fn a_document_shortcut_names_its_file_and_a_program_launcher_names_none() {
-        let argv = |exec: &str| {
-            let text = format!("[Desktop Entry]\nType=Application\nName=N\nExec={exec}\n");
-            match crate::quicklaunch::parse(&text, &"n.desktop".parse().unwrap(), "foot", false)
-                .unwrap()
-                .action
-            {
-                crate::config::Action::Exec { argv, .. } => argv.unwrap(),
-                a => panic!("{a:?}"),
-            }
-        };
-        let doc = argv("xdg-open \"/home/u/My notes.txt\"");
-        assert_eq!(
-            xdg_open_file(&doc),
-            Some(std::path::Path::new("/home/u/My notes.txt"))
-        );
-        assert_eq!(xdg_open_file(&argv("xdg-open https://example.org/")), None);
-        assert_eq!(xdg_open_file(&argv("xdg-open a.txt b.txt")), None);
-        assert_eq!(xdg_open_file(&argv("gedit /home/u/a.txt")), None);
-        assert_eq!(
-            xdg_open_file(&argv("/home/u/Downloads/xdg-open /home/u/a.txt")),
-            None,
-            "a program of that name elsewhere runs as itself"
-        );
     }
 
     #[test]

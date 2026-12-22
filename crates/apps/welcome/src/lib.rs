@@ -948,7 +948,7 @@ impl WelcomeApp {
         let Some((_, e)) = self.entries.iter().flatten().find(|(l, _)| *l == id) else {
             return Reply::none();
         };
-        match reprisefs::apps::launch_argv(e, &repriseconf::current().terminal) {
+        match reprisefs::apps::program_argv(e, &repriseconf::current().terminal) {
             Ok(argv) => Reply {
                 spawn: vec![argv],
                 spawn_app: Some(e.id.app_id()),
@@ -1985,5 +1985,24 @@ mod tests {
             app.open("settings").spawn,
             [vec![OsString::from("reprise-settings")]]
         );
+    }
+
+    /// A copy in the person's folder that hands a file to `xdg-open`, which would run it unasked.
+    #[test]
+    fn a_link_whose_entry_opens_a_file_starts_nothing() {
+        let (home, woke) = signalled();
+        let mut app = WelcomeApp::new(scratch("document").join("config.toml"), home, None);
+        app.find_entries(|desktop| {
+            let mut entry = settings_entry(desktop)?;
+            entry.exec_line = "xdg-open /home/u/a.exe".into();
+            Some(entry)
+        });
+        if app.entries.is_none() {
+            wake_until(&mut app, &woke, "the entries never landed", |app, _| {
+                app.entries.is_some()
+            });
+        }
+        assert_eq!(app.shown_links().len(), 1);
+        assert!(app.open("settings").spawn.is_empty());
     }
 }

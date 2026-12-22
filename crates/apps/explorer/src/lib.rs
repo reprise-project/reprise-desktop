@@ -3461,8 +3461,8 @@ impl Explorer {
         if let Some(shortcut) = it.shortcut.as_deref() {
             let (shortcut, terminal) = (shortcut.clone(), repriseconf::current().terminal.clone());
             let by_type = self.opening(true, open);
-            let open = move || match Self::shortcut_file(&shortcut, &terminal) {
-                Some(file) => Opened::Target(file.clone(), Box::new(by_type(file, how))),
+            let open = move || match Self::shortcut_opens(&shortcut, &terminal) {
+                Some(doc) => Opened::Target(doc.file.clone(), Box::new(by_type(doc, how))),
                 None => Opened::Open(Self::open_for(&shortcut, &terminal)),
             };
             return self.open_off_loop(it.path, open, ctx);
@@ -3508,7 +3508,7 @@ impl Explorer {
                     let _ = std::fs::remove_dir_all(&dir);
                     return Opened::Runs;
                 }
-                Opened::Copied(copy.clone(), Box::new(open(copy, how)))
+                Opened::Copied(copy.clone(), Box::new(open(copy.into(), how)))
             };
             return self.open_off_loop(it.path.clone(), copy, ctx);
         }
@@ -3680,8 +3680,8 @@ impl Explorer {
         let at = path.to_path_buf();
         let path = at.clone();
         let allow = move || match reprisefs::apps::allow_shown(&path, &ask.digest) {
-            Ok(Allowed::Launches(_)) => match plan.opens_file() {
-                Some(file) => Opened::Target(file.clone(), Box::new(by_type(file, how))),
+            Ok(Allowed::Launches(_)) => match plan.opens().cloned() {
+                Some(doc) => Opened::Target(doc.file.clone(), Box::new(by_type(doc, how))),
                 None => Opened::Open(Ok(plan.opening())),
             },
             Ok(Allowed::Changed(found)) => Opened::Launcher(Box::new(
@@ -3704,7 +3704,7 @@ impl Explorer {
     ) -> Reply {
         let (path, open) = (path.to_path_buf(), self.opening(exec, open));
         let at = path.clone();
-        self.open_off_loop(at, move || open(path, how), ctx)
+        self.open_off_loop(at, move || open(path.into(), how), ctx)
     }
 
     /// Allow and Run on the program at `path`, while it is the file `shown`: its execute bit set,
@@ -3719,19 +3719,19 @@ impl Explorer {
     ) -> Reply {
         let (at, run) = (path.clone(), self.opening(true, open));
         let allow = move || match reprisefs::program::allow_running(&path, shown) {
-            Ok(allowed) => run(path, Confirm::Answered(allowed)),
+            Ok(allowed) => run(path.into(), Confirm::Answered(allowed)),
             Err(e) => Opened::Ran(Err(e)),
         };
         self.open_off_loop(at, allow, ctx)
     }
 
-    /// What opening the file at a path comes to, for a listing thread: [`Explorer::open_file`]'s
-    /// reading of it.
+    /// What opening a file comes to, for a listing thread: [`Explorer::open_file`]'s reading of it,
+    /// and with `exec` a folder a document shortcut names opens in Explorer.
     fn opening(
         &mut self,
         exec: bool,
         open: ScriptOpen,
-    ) -> impl FnOnce(PathBuf, Confirm) -> Opened + Send + 'static {
+    ) -> impl FnOnce(reprisefs::apps::Document, Confirm) -> Opened + Send + 'static {
         self.app_index.ready();
         let (globs, apps) = (self.globs.clone(), self.app_index.clone());
         let (terminal, end) = (
@@ -3739,7 +3739,15 @@ impl Explorer {
             repriseconf::current().script_terminal,
         );
         use reprisefs::program::{Asked, Question};
-        move |path: PathBuf, how: Confirm| {
+        move |doc: reprisefs::apps::Document, how: Confirm| {
+            let path = doc.file.clone();
+            if exec && path.is_dir() {
+                return Opened::Open(Ok(reprisefs::props::Opening {
+                    argv: reprisefs::apps::open_folder_argv(&path),
+                    app: None,
+                    dir: None,
+                }));
+            }
             if let Err(e) = how.holds(&path) {
                 return Opened::Ran(Err(e));
             }
@@ -3756,7 +3764,7 @@ impl Explorer {
                     reprisefs::apps::Launchable::Refused => return Opened::Refused,
                     reprisefs::apps::Launchable::No => {}
                 }
-                let mime = reprisefs::apps::mime_of_in(&globs, &path);
+                let mime = reprisefs::apps::mime_of_file(&globs, &path);
                 let app =
                     (mime.as_deref()).and_then(|m| reprisefs::props::default_app_entry(m, &apps));
                 if let Some(asked) = Asked::opening(&path, mime.as_deref(), app, how) {
@@ -3768,7 +3776,8 @@ impl Explorer {
                 {
                     return Opened::Browse;
                 }
-                let open = app.map(|a| reprisefs::props::open_file(&path, a, &terminal));
+                let open = app
+                    .map(|a| reprisefs::props::open_document(&doc, mime.as_deref(), a, &terminal));
                 let Some(open) = open else {
                     return Opened::Choose;
                 };

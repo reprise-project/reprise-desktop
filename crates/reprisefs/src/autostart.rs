@@ -134,17 +134,67 @@ impl Entry {
 
     /// The argv that starts this entry, with no shell: `exec_line` split by
     /// [`exec_argv`], under `terminal -e` when the entry asks for one, refused as
-    /// [`crate::apps::in_terminal`] refuses.
+    /// [`crate::apps::in_terminal`] and [`Entry::document`] refuse. A document shortcut runs
+    /// outside it.
     pub fn argv(&self, terminal: &str) -> Result<Vec<OsString>, crate::apps::Refusal> {
-        let argv = exec_argv(&self.exec_line)
-            .into_iter()
-            .map(OsString::from)
-            .collect();
-        match self.terminal {
-            true => crate::apps::in_terminal(terminal, argv),
-            false => Ok(argv),
+        match self.document()? {
+            None if self.terminal => crate::apps::in_terminal(terminal, self.command()),
+            _ => Ok(self.command()),
         }
     }
+
+    fn command(&self) -> Vec<OsString> {
+        (exec_argv(&self.exec_line).into_iter())
+            .map(OsString::from)
+            .collect()
+    }
+
+    /// What it opens when it is a document shortcut ([`crate::apps::document_file`]).
+    pub fn document(&self) -> Result<Option<crate::apps::Document>, crate::apps::Refusal> {
+        crate::apps::document_file(&self.command(), self.path.as_deref())
+    }
+}
+
+/// How a login, where nobody is there to answer a question, opens `doc`: a folder in Explorer, a
+/// document in its type's default program, looked up from `globs` and `apps`, and a file the
+/// system installed by `xdg-open`. None for a file whose own icon does anything else: starts a
+/// program or launcher, asks first, mounts an image or offers Open With. Reads the file, so a host
+/// asks it off its event loop.
+pub fn opens_at_login(
+    doc: &crate::apps::Document,
+    globs: &crate::apps::MimeDb,
+    apps: &[crate::apps::AppEntry],
+    terminal: &str,
+) -> Option<crate::props::Opening> {
+    use crate::program::{Asked, Confirm, program};
+    let bare = |argv| crate::props::Opening {
+        argv,
+        app: None,
+        dir: None,
+    };
+    let file = doc.file.as_path();
+    if file.is_dir() {
+        return Some(bare(crate::apps::open_folder_argv(file)));
+    }
+    // Its real path, which only root can point elsewhere, and not the one that was named. A link
+    // to it from a person's folder asks as its own icon does.
+    if crate::program::installed(file)
+        && let Ok(real) = std::fs::canonicalize(file)
+    {
+        return Some(bare(vec!["xdg-open".into(), real.into()]));
+    }
+    let meta = std::fs::metadata(file).ok().filter(|m| m.is_file())?;
+    let mime = crate::apps::mime_of_file(globs, file)?;
+    let app = crate::props::default_app_entry(&mime, apps)?;
+    let runs = program(file, &meta).is_some()
+        || mime == "application/x-desktop"
+        || crate::apps::DesktopId::has_suffix(&file.to_string_lossy())
+        || crate::udisks::is_disk_image(&mime)
+        || Asked::opening(file, Some(&mime), Some(app), Confirm::Ask).is_some();
+    if runs {
+        return None;
+    }
+    crate::props::open_document(doc, Some(&mime), app, terminal).ok()
 }
 
 /// `Hidden` and the `ShowIn` lists are kept so a settings page can toggle a
@@ -775,6 +825,63 @@ mod tests {
             ours.admitted(&here),
             ours,
             "an entry that runs here is unchanged"
+        );
+    }
+
+    #[test]
+    fn a_login_opens_a_document_and_nothing_that_would_run_or_ask() {
+        use std::os::unix::fs::PermissionsExt;
+        let t = tempfile::tempdir().unwrap();
+        let globs = crate::apps::MimeDb::parse([
+            "50:text/x-login-note:*.note\n50:application/x-ms-dos-executable:*.exe\n\
+             50:application/x-desktop:*.desktop\n50:application/x-cd-image:*.iso\n",
+        ]);
+        let viewer = "[Desktop Entry]\nType=Application\nName=V\nExec=viewer %f\nMimeType=\
+             text/x-login-note;application/x-ms-dos-executable;application/x-desktop;\
+             application/x-cd-image;\n";
+        let id = "login-viewer.desktop".parse().unwrap();
+        let apps = [crate::apps::parse_desktop_any(viewer, &id).unwrap()];
+        let opens = |name: &str, bytes: &[u8], mode: u32| {
+            let file = t.path().join(name);
+            std::fs::write(&file, bytes).unwrap();
+            std::fs::set_permissions(&file, std::fs::Permissions::from_mode(mode)).unwrap();
+            let doc = file.clone().into();
+            opens_at_login(&doc, &globs, &apps, "foot").map(|o| (o.argv, file.into_os_string()))
+        };
+        let (argv, file) = opens("a b.note", b"n", 0o644).expect("a document opens");
+        assert_eq!(argv, [OsString::from("viewer"), file]);
+        assert!(
+            opens("fat.note", b"n", 0o755).is_some(),
+            "the execute bit alone makes no program"
+        );
+        for (name, bytes, mode) in [
+            ("run.note", &b"#!/bin/sh\n"[..], 0o755),
+            ("tool.note", b"\x7fELF", 0o755),
+            ("setup.exe", b"MZ", 0o644),
+            ("setup", b"MZ", 0o644),
+            ("app.desktop", b"[Desktop Entry]\n", 0o644),
+            ("disc.iso", b"", 0o644),
+            ("untyped", b"n", 0o644),
+        ] {
+            assert_eq!(opens(name, bytes, mode), None, "{name}");
+        }
+        let gone = t.path().join("gone.note");
+        assert_eq!(opens_at_login(&gone.into(), &globs, &apps, "foot"), None);
+        let system = std::fs::canonicalize("/usr/bin/env").unwrap();
+        let link = t.path().join("bin");
+        std::os::unix::fs::symlink("/usr/bin", &link).unwrap();
+        let open = opens_at_login(&link.join("env").into(), &globs, &apps, "foot");
+        assert_eq!(
+            open.map(|o| o.argv),
+            Some(vec!["xdg-open".into(), system.into()]),
+            "a program the system installed, by its real path"
+        );
+        let own = t.path().join("own");
+        std::os::unix::fs::symlink("/usr/bin/env", &own).unwrap();
+        assert_eq!(
+            opens_at_login(&own.into(), &globs, &apps, "foot"),
+            None,
+            "a link in a person's folder is not the system's"
         );
     }
 
