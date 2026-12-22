@@ -70,6 +70,11 @@ fn unmarked(path: &Path) -> Option<Program> {
 /// file `shown`, holds no program, is another user's, or lies on a file system that keeps no such
 /// bit. Reads and changes the file, so a host calls it off its event loop.
 pub fn allow_running(path: &Path, shown: Shown) -> io::Result<Shown> {
+    allow_running_after(path, shown, || {})
+}
+
+/// [`allow_running`], `checked` run between the look at the file and the bit.
+fn allow_running_after(path: &Path, shown: Shown, checked: impl FnOnce()) -> io::Result<Shown> {
     use std::os::unix::fs::PermissionsExt;
     let file = open(path)?;
     let meta = file.metadata()?;
@@ -77,14 +82,18 @@ pub fn allow_running(path: &Path, shown: Shown) -> io::Result<Shown> {
     if !meta.is_file() || is_entry(path) || of_head(&first(file.try_clone()?, 4)?).is_none() {
         return Err(io::Error::from_raw_os_error(libc::ENOEXEC));
     }
-    let mode = meta.permissions().mode() & 0o7777;
-    file.set_permissions(std::fs::Permissions::from_mode(mode | 0o100))?;
+    let mode = |m: &std::fs::Metadata| m.permissions().mode() & 0o7777;
+    let set = |mode| file.set_permissions(std::fs::Permissions::from_mode(mode));
+    checked();
+    set(mode(&meta) | 0o100)?;
     let allowed = file.metadata()?;
-    if allowed.permissions().mode() & 0o100 == 0 {
+    if mode(&allowed) & 0o100 == 0 {
         return Err(io::Error::from_raw_os_error(libc::EACCES));
     }
     // The bit moved the change time, which a write in between would have moved too.
     if (allowed.len(), allowed.modified()?) != (meta.len(), meta.modified()?) {
+        // The person allowed other contents than the file now holds.
+        set(mode(&allowed) & !0o100 | mode(&meta) & 0o100)?;
         return Err(changed());
     }
     Ok(Shown::from(&allowed))
@@ -1481,6 +1490,21 @@ mod tests {
             assert_eq!(refused.raw_os_error(), Some(libc::ENOEXEC), "{name}");
             assert_eq!(mode(&other), 0o640, "{name}");
         }
+    }
+
+    #[test]
+    fn a_program_written_to_as_it_is_allowed_keeps_no_execute_bit() {
+        let d = tempfile::tempdir().unwrap();
+        let tool = file(d.path(), "tool", b"\x7fELF", 0o640);
+        let write = || {
+            // Past the modification time's granularity.
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            std::fs::write(&tool, b"\x7fELG").unwrap();
+        };
+        let refused = allow_running_after(&tool, Shown::at(&tool), write).unwrap_err();
+        assert_eq!(refused.raw_os_error(), Some(libc::ESTALE));
+        let mode = std::fs::metadata(&tool).unwrap().permissions().mode();
+        assert_eq!(mode & 0o7777, 0o640);
     }
 
     #[test]
