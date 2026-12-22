@@ -174,7 +174,7 @@ Missing packages disable only their feature.
 - **sound-theme-freedesktop:** Notification balloon and desktop event sounds.
 - **UPower:** Battery icon, power alarms, battery idle timeouts, and charge limit (UPower 1.90 or later).
 - **power-profiles-daemon:** Power profiles in Power Options and battery menu, plus low-battery power saver.
-- **BlueZ:** Bluetooth icon, Bluetooth Devices, and `[lock] away_device`.
+- **BlueZ:** Bluetooth icon (with an adapter), Bluetooth Devices, and `[lock] away_device`.
 - **BlueZ OBEX:** `bluez-obex` on Arch or `bluez-obexd` on Ubuntu, for receiving Bluetooth files.
 - **KDE Connect (`kdeconnect`):** Phone icon (battery, Ring phone, Send files) and phones in Send To.
 - **UDisks2:** Auto-mounting drives, Safely Remove Hardware, Eject in Computer, and disk image mounting.
