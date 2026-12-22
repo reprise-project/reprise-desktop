@@ -15,12 +15,13 @@ mod tests;
 pub mod way;
 
 use std::cell::RefCell;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Weak};
 
 use reprisekit::anim::HoverFade;
 use reprisekit::classic::frame::{CaptionButton, Chrome, Edges, FrameGeometry, FrameHit};
 use reprisekit::icon::IconSource;
+use reprisekit::style::Style;
 use reprisescene::{BufferId, RectId, SurfaceId, TreeId};
 use smithay::{
     backend::renderer::element::solid::SolidColorBuffer,
@@ -192,6 +193,29 @@ impl SheetNodes {
 pub struct ClientGlass {
     pub buffer: BufferId,
     pub backing: SolidColorBuffer,
+    /// What `buffer`'s canvas was last drawn for.
+    drawn: Option<ClientGlassKey>,
+    /// How often it was drawn.
+    #[cfg(test)]
+    draws: u32,
+}
+
+/// All that a [`ClientGlass`] canvas shows.
+struct ClientGlassKey {
+    style: Weak<Style>,
+    scale: i32,
+    rect: Rect,
+    client: (i32, i32),
+    active: bool,
+    maximized: bool,
+}
+
+impl PartialEq for ClientGlassKey {
+    fn eq(&self, o: &ClientGlassKey) -> bool {
+        self.style.ptr_eq(&o.style)
+            && (self.scale, self.rect, self.client) == (o.scale, o.rect, o.client)
+            && (self.active, self.maximized) == (o.active, o.maximized)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

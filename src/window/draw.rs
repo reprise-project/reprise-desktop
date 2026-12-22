@@ -1,10 +1,12 @@
 use std::rc::Rc;
+use std::sync::{Arc, Weak};
 
 use reprisekit::classic::frame::{FrameGeometry, FrameHit, FrameState, frame_canvas_size};
 use reprisekit::controls::captiontabs::{self, CaptionTabs, TabEntry};
 use reprisekit::frame::FRAME_CANVAS_MAX;
 use reprisekit::glass::{Material, shadow, tint};
 use reprisekit::look::Sheet;
+use reprisekit::paint::Look;
 use reprisescene::{BufferId, Input, NodeId, TreeId};
 use smithay::backend::renderer::{Color32F, element::solid::SolidColorBuffer};
 use smithay::utils::{Logical, Rectangle};
@@ -14,7 +16,7 @@ use crate::glass::{frame_pane, sheet_pane};
 use crate::output::upload_scaled;
 use crate::raster::{Canvas, Rect};
 
-use super::{ClientGlass, SheetNodes, Window, WindowId};
+use super::{ClientGlass, ClientGlassKey, SheetNodes, Window, WindowId};
 
 /// Glass shadow pieces per (scale, active, square corners), drawn once and shared; each window's
 /// nodes take their own pixel copy.
@@ -531,15 +533,46 @@ impl State {
             let buffer = scene.buffer_create(win.chrome);
             scene.set_input(buffer, Input::Passthrough);
             let backing = SolidColorBuffer::new((0, 0), fill);
-            win.client_glass.push(ClientGlass { buffer, backing });
+            win.client_glass.push(ClientGlass {
+                buffer,
+                backing,
+                drawn: None,
+                #[cfg(test)]
+                draws: 0,
+            });
         }
         let c = win.geom.client;
+        let style = match &theme.look {
+            Look::Styled(s) => Arc::downgrade(s),
+            Look::Classic => Weak::new(),
+        };
         for (g, r) in win.client_glass.iter_mut().zip(&rects) {
-            let mut canvas = Canvas::new((r.width * scale) as u32, (r.height * scale) as u32);
-            let band = Rect::new(-r.x, -r.y, c.width, r.bottom()).scaled(scale);
-            let client_h = c.height * scale;
-            reprisekit::look::draw_client_glass(&mut canvas, &theme, band, client_h, win.maximized);
-            upload_scaled(scene, g.buffer, &canvas, scale);
+            let key = ClientGlassKey {
+                style: style.clone(),
+                scale,
+                rect: *r,
+                client: (c.width, c.height),
+                active,
+                maximized: win.maximized,
+            };
+            if g.drawn.as_ref() != Some(&key) {
+                let mut canvas = Canvas::new((r.width * scale) as u32, (r.height * scale) as u32);
+                let band = Rect::new(-r.x, -r.y, c.width, r.bottom()).scaled(scale);
+                let client_h = c.height * scale;
+                reprisekit::look::draw_client_glass(
+                    &mut canvas,
+                    &theme,
+                    band,
+                    client_h,
+                    win.maximized,
+                );
+                upload_scaled(scene, g.buffer, &canvas, scale);
+                g.drawn = Some(key);
+                #[cfg(test)]
+                {
+                    g.draws += 1;
+                }
+            }
             scene.set_position(g.buffer, c.x + r.x, c.y + r.y);
             scene.set_enabled(g.buffer, !sheet);
             g.backing.update((r.width, r.height), fill);

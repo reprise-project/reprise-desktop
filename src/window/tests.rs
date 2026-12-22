@@ -5032,3 +5032,52 @@ fn a_modal_box_left_open_by_a_client_that_hangs_up_leaves_its_surface_held_by_no
         "nothing in the session holds the box's surface"
     );
 }
+
+/// A 300x200 window under Glass with a 30-row blur band.
+fn band_window() -> (
+    crate::harness::Harness,
+    crate::harness::TestClient,
+    WindowId,
+) {
+    let mut h = crate::harness::Harness::with_config(glass_config("glass"));
+    h.output("TEST-1", 1024, 768);
+    let mut c = h.connect();
+    let w = h.map_toplevel(&mut c, "test.app", 300, 200).id;
+    h.state.win_mut(w).unwrap().blur = vec![Rect::new(0, 0, 300, 30)];
+    h.state.redraw_frame(w);
+    (h, c, w)
+}
+
+fn glass_config(style: &str) -> crate::config::Config {
+    crate::config::Config::parse(&format!(
+        "[appearance]\ninterface = \"glass\"\n[glass]\nstyle = \"{style}\"\n"
+    ))
+    .unwrap()
+}
+
+#[test]
+fn the_glass_under_a_client_is_drawn_again_only_when_it_looks_different() {
+    let (mut h, _c, w) = band_window();
+    let s = &mut h.state;
+    let step = |s: &mut State, what: &str, drawn: u32| {
+        let before = s.win(w).unwrap().client_glass[0].draws;
+        s.redraw_frame(w);
+        let g = &s.win(w).unwrap().client_glass[0];
+        assert_eq!(g.draws - before, drawn, "{what}");
+        let kept = s.scene.buffer_canvas(g.buffer).unwrap();
+        s.win_mut(w).unwrap().client_glass[0].drawn = None;
+        s.redraw_frame(w);
+        let g = &s.win(w).unwrap().client_glass[0];
+        let fresh = s.scene.buffer_canvas(g.buffer).unwrap();
+        assert!(kept == fresh, "{what}: the canvas is a fresh one's");
+    };
+    step(s, "nothing changed", 0);
+    s.win_mut(w).unwrap().blur = vec![Rect::new(0, 0, 300, 40)];
+    step(s, "a deeper band", 1);
+    let focused = s.focused.take();
+    step(s, "no longer active", 1);
+    s.focused = focused;
+    step(s, "active again", 1);
+    s.config.theme = glass_config("onyx").theme.clone();
+    step(s, "another style", 1);
+}
