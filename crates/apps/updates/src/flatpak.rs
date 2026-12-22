@@ -7,8 +7,9 @@ use std::collections::HashMap;
 use std::ffi::OsString;
 use std::io::{self, BufRead, BufReader};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
+use std::os::unix::process::ExitStatusExt;
 use std::path::PathBuf;
-use std::process::{Command, Stdio};
+use std::process::{Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
 use inotify::{EventMask, Inotify, WatchDescriptor, WatchMask};
@@ -47,12 +48,19 @@ fn installs() -> Vec<Install> {
 /// Run `flatpak ARGS` to its end: its output, or the last thing it said
 /// on stderr.
 fn run(args: &[&str]) -> Result<String, String> {
-    let out = Command::new(FLATPAK)
+    said(&ran(args)?)
+}
+
+fn ran(args: &[&str]) -> Result<Output, String> {
+    Command::new(FLATPAK)
         .args(args)
         .env("LC_ALL", "C")
         .stdin(Stdio::null())
         .output()
-        .map_err(|e| tr!("flatpak-start-failed", why = e.to_string()))?;
+        .map_err(|e| tr!("flatpak-start-failed", why = e.to_string()))
+}
+
+fn said(out: &Output) -> Result<String, String> {
     if out.status.success() {
         Ok(String::from_utf8_lossy(&out.stdout).into_owned())
     } else {
@@ -855,9 +863,19 @@ fn parse_info(out: &str) -> Info {
     info
 }
 
-/// What `install` holds of app `id`.
-pub fn info(install: Install, id: &str) -> Result<Info, String> {
-    run(&["info", &flag(install), id]).map(|out| parse_info(&out))
+/// What `install` holds of app `id`; None when Flatpak dies reading it, as it does on metadata that
+/// names no SDK.
+pub fn info(install: Install, id: &str) -> Result<Option<Info>, String> {
+    told(&ran(&["info", &flag(install), id])?)
+}
+
+fn told(out: &Output) -> Result<Option<Info>, String> {
+    if let Some(signal) = out.status.signal() {
+        let why = String::from_utf8_lossy(&out.stderr);
+        log::warn!("flatpak info died of signal {signal}: {}", why.trim());
+        return Ok(None);
+    }
+    said(out).map(|out| Some(parse_info(&out)))
 }
 
 /// Flatpak touches an installation's `.changed` after every change to it, whoever made it.
@@ -1568,6 +1586,23 @@ mod tests {
             "Unable to load summary from remote flathub."
         );
         assert_eq!(complaint(""), "Flatpak failed.");
+    }
+
+    #[test]
+    fn info_tells_nothing_when_flatpak_dies_and_its_complaint_when_it_fails() {
+        let out = |status: i32, stderr: &str| {
+            told(&Output {
+                status: std::process::ExitStatus::from_raw(status),
+                stdout: Vec::new(),
+                stderr: stderr.into(),
+            })
+        };
+        let assertion = "Flatpak:ERROR:info.c:1: assertion failed: (sdk != NULL)\n";
+        assert_eq!(out(libc::SIGABRT, assertion), Ok(None));
+        assert_eq!(
+            out(1 << 8, "error: org.a.App is not installed\n"),
+            Err("Org.a.App is not installed.".into())
+        );
     }
 
     #[test]

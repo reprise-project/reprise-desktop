@@ -28,8 +28,8 @@ use crate::{flatpak, guard, packagekit, pkgfile, snap};
 
 /// The desktop entry that opens package files, whose task button shows the progress.
 const DESKTOP_ID: &str = "reprise-install";
-fn no_packagekit() -> String {
-    tr!("installer-no-packagekit")
+fn no_packagekit(verb: Verb) -> String {
+    tr!("installer-no-packagekit", verb = guard::spelled(verb))
 }
 
 fn unknown() -> String {
@@ -307,9 +307,9 @@ fn install_note(t: &packagekit::Touched, native: &str) -> String {
     }
 }
 
-fn pk_text(e: packagekit::Error) -> String {
+fn pk_text(e: packagekit::Error, verb: Verb) -> String {
     match e {
-        packagekit::Error::Unavailable => no_packagekit(),
+        packagekit::Error::Unavailable => no_packagekit(verb),
         packagekit::Error::Dismissed => tr!("installer-password-dismissed"),
         packagekit::Error::Failed(e) | packagekit::Error::SystemPackage(e) => e,
     }
@@ -344,32 +344,7 @@ fn read_program(file: &Path, conn: Option<&Connection>) -> (Found, Plan) {
                 .ok_or_else(|| tr!("installer-bad-app-id"))
                 .and_then(|app| flatpak::info(install, &app).map(|info| (app, info)));
             match app {
-                Ok((app, info)) => {
-                    let source = tr!(
-                        "installer-source-flatpak-install",
-                        origin = info.origin.as_str(),
-                        install = install.label()
-                    );
-                    let size = pkgfile::size_bytes(&info.size);
-                    found.facts = vec![
-                        fact(&tr!("installer-fact-app-id"), app.clone()),
-                        fact(&tr!("installer-fact-version"), info.version),
-                        fact(
-                            &tr!("installer-fact-size"),
-                            size.map_or(info.size, |b| size_text(Some(b))),
-                        ),
-                        fact(&tr!("installer-fact-source"), source),
-                    ];
-                    found.note = tr!("installer-note-kept-files");
-                    found.ready = true;
-                    let r = if info.reference.is_empty() {
-                        app
-                    } else {
-                        info.reference
-                    };
-                    let args = vec!["uninstall".into(), at.flag().into(), r];
-                    Plan::Flatpak { at, args }
-                }
+                Ok((app, info)) => flatpak_plan(app, info, at, &mut found),
                 Err(e) => {
                     found.note = e;
                     Plan::Nothing
@@ -380,7 +355,7 @@ fn read_program(file: &Path, conn: Option<&Connection>) -> (Found, Plan) {
         Remover::Package => match conn {
             Some(c) => zbus::block_on(read_package(c, file, &mut found)),
             None => {
-                found.note = no_packagekit();
+                found.note = no_packagekit(Verb::Uninstall);
                 Plan::Nothing
             }
         },
@@ -400,6 +375,49 @@ fn read_program(file: &Path, conn: Option<&Connection>) -> (Found, Plan) {
         }
     };
     (found, plan)
+}
+
+/// Uninstalls the Flatpak app `app` from `at`. Without `info`, which Flatpak could not tell, the
+/// note says so and it goes by its id.
+fn flatpak_plan(
+    app: String,
+    info: Option<flatpak::Info>,
+    at: Installation,
+    found: &mut Found,
+) -> Plan {
+    let kept = tr!("installer-note-kept-files");
+    found.note = match info {
+        Some(_) => kept,
+        None => format!("{} {kept}", tr!("installer-note-no-details")),
+    };
+    let info = info.unwrap_or_else(|| flatpak::Info {
+        version: unknown(),
+        origin: unknown(),
+        size: unknown(),
+        ..flatpak::Info::default()
+    });
+    let source = tr!(
+        "installer-source-flatpak-install",
+        origin = info.origin.as_str(),
+        install = install_of(at).label()
+    );
+    let size = pkgfile::size_bytes(&info.size);
+    found.facts = vec![
+        fact(&tr!("installer-fact-app-id"), app.clone()),
+        fact(&tr!("installer-fact-version"), info.version),
+        fact(
+            &tr!("installer-fact-size"),
+            size.map_or(info.size, |b| size_text(Some(b))),
+        ),
+        fact(&tr!("installer-fact-source"), source),
+    ];
+    found.ready = true;
+    let r = match info.reference.is_empty() {
+        true => app,
+        false => info.reference,
+    };
+    let args = vec!["uninstall".into(), at.flag().into(), r];
+    Plan::Flatpak { at, args }
 }
 
 fn read_snap(text: &str, file: &Path, found: &mut Found) -> Plan {
@@ -460,7 +478,7 @@ async fn read_package(c: &Connection, file: &Path, found: &mut Found) -> Plan {
             return Plan::Nothing;
         }
         Err(e) => {
-            found.note = pk_text(e);
+            found.note = pk_text(e, Verb::Uninstall);
             return Plan::Nothing;
         }
     };
@@ -490,7 +508,7 @@ async fn read_package(c: &Connection, file: &Path, found: &mut Found) -> Plan {
             Plan::Nothing
         }
         Err(e) => {
-            found.note = pk_text(e);
+            found.note = pk_text(e, Verb::Uninstall);
             Plan::Nothing
         }
     }
@@ -688,7 +706,7 @@ fn read_file(path: &Path, signed: bool, conn: Option<&Connection>) -> (Found, Pl
                             Plan::Nothing
                         }
                         _ => {
-                            found.note = no_packagekit();
+                            found.note = no_packagekit(Verb::Install);
                             Plan::Nothing
                         }
                     }
@@ -778,7 +796,7 @@ async fn simulate_file(c: &Connection, file: &str, name: &str, found: &mut Found
     match packagekit::install_file(c, file, name, true, replace, &mut progress, &mut watch).await {
         Ok(touched) => file_plan(&touched, guard::native_arch(), file, name, found),
         Err(e) => {
-            found.note = pk_text(e);
+            found.note = pk_text(e, Verb::Install);
             Plan::Nothing
         }
     }
@@ -841,7 +859,7 @@ fn run(
     let pk = |r: Result<Vec<String>, packagekit::Error>| match r {
         Ok(_) => Ok(()),
         Err(packagekit::Error::Dismissed) => Err(Failure::Dismissed),
-        Err(e) => Err(Failure::Text(pk_text(e))),
+        Err(e) => Err(Failure::Text(pk_text(e, verb))),
     };
     let done = match (plan, conn) {
         (Plan::Nothing, _) => Err(Failure::Text(tr!("installer-nothing-to-do"))),
@@ -1982,6 +2000,41 @@ mod tests {
         let other = "[Desktop Entry]\nName=Maps\nX-Flatpak=org.example.Store\n";
         assert_eq!(launcher_facts(other, named)[0].1, "org.example.Store");
         assert!(launcher_facts("[Desktop Entry]\nName=Maps\n", named).is_empty());
+    }
+
+    #[test]
+    fn a_flatpak_whose_details_cannot_be_read_uninstalls_by_its_id() {
+        let mut found = Found::default();
+        let plan = flatpak_plan("org.a.App".into(), None, Installation::User, &mut found);
+        let args = ["uninstall", Installation::User.flag(), "org.a.App"].map(String::from);
+        let at = Installation::User;
+        assert_eq!(
+            plan,
+            Plan::Flatpak {
+                at,
+                args: args.into()
+            }
+        );
+        assert!(found.ready);
+        assert_eq!(
+            found.note,
+            "Flatpak could not read its version, size and source. Its settings and files in your \
+             home folder are kept."
+        );
+        let facts: Vec<&str> = found.facts.iter().map(|(_, v)| v.as_str()).collect();
+        assert_eq!(facts[..3], ["org.a.App", "Unknown", "Unknown"]);
+    }
+
+    #[test]
+    fn without_packagekit_the_note_speaks_of_what_was_asked() {
+        assert_eq!(
+            no_packagekit(Verb::Uninstall),
+            "Reprise uninstalls the system's packages through PackageKit, which is not installed."
+        );
+        assert_eq!(
+            no_packagekit(Verb::Install),
+            "Reprise installs this kind of package through PackageKit, which is not installed."
+        );
     }
 
     #[test]

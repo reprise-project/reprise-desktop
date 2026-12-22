@@ -49,6 +49,14 @@ pub fn blocks(set: &[&str], essential: &BTreeSet<String>) -> Vec<(Why, String)> 
     out
 }
 
+/// `verb` as a message's `$verb` spells it.
+pub fn spelled(verb: Verb) -> &'static str {
+    match verb {
+        Verb::Install => "install",
+        Verb::Uninstall => "uninstall",
+    }
+}
+
 /// The sheet's note when `verb` would remove non-empty `blocks`: "Uninstalling it would remove
 /// glibc (needed by the system) and reprise (part of Reprise)."
 pub fn refusal(verb: Verb, blocks: &[(Why, String)]) -> String {
@@ -74,15 +82,11 @@ pub fn refusal(verb: Verb, blocks: &[(Why, String)]) -> String {
     .into_iter()
     .flatten()
     .collect();
-    let verb = match verb {
-        Verb::Install => "install",
-        Verb::Uninstall => "uninstall",
-    };
     let parts = match parts.as_slice() {
         [a, b] => tr!("guard-both", first = a.as_str(), second = b.as_str()),
         _ => parts.join(""),
     };
-    tr!("guard-refusal", verb = verb, parts = parts)
+    tr!("guard-refusal", verb = spelled(verb), parts = parts)
 }
 
 /// `names` as one list in the locale's way: "a, b, c".

@@ -142,7 +142,11 @@ guard-refusal =
     }
 
 ## Install sheet
-installer-no-packagekit = Reprise installs and uninstalls the system's packages through PackageKit, which is not installed.
+installer-no-packagekit =
+    { $verb ->
+        [install] Reprise installs this kind of package through PackageKit, which is not installed.
+       *[uninstall] Reprise uninstalls the system's packages through PackageKit, which is not installed.
+    }
 installer-no-flatpak = Installing a Flatpak needs Flatpak, which is not installed.
 installer-bad-app-id = This program's Flatpak app ID is not valid, so Reprise cannot uninstall it.
 installer-unknown = Unknown
@@ -196,6 +200,7 @@ installer-source-snap = Snap
 installer-source-snap-by = { $publisher } (Snap)
 installer-note-snap-files = Its settings and files are removed too: snap/{ $name } in every user's home folder, and /var/snap/{ $name }. snapd keeps a copy for 31 days, unless that is turned off.
 installer-note-kept-files = Its settings and files in your home folder are kept.
+installer-note-no-details = Flatpak could not read its version, size and source.
 # $size is how much disk space they take.
 installer-left-runtimes = { $size } of Flatpak runtimes that no program uses now stay. Clean Up in Disk Usage removes them.
 # $command is typed as it is.
