@@ -1565,6 +1565,36 @@ fn menu_items_maps_nodes_and_skips_invisible() {
 }
 
 #[test]
+fn a_tray_menu_draws_no_separator_twice_or_at_an_end() {
+    let line = |id| MenuNode {
+        separator: true,
+        ..node(id, "")
+    };
+    let hidden = |id| MenuNode {
+        visible: false,
+        ..node(id, "Plugin")
+    };
+    let nodes = [
+        hidden(1),
+        line(2),
+        node(3, "Open"),
+        line(4),
+        hidden(5),
+        line(6),
+        line(7),
+        node(8, "Quit"),
+        line(9),
+        hidden(10),
+        line(11),
+    ];
+    let (items, ids) = menu_items(&nodes);
+    assert_eq!(ids, [Some(3), None, Some(8)]);
+    assert_eq!(items.len(), 3);
+    assert_eq!(items[1], MenuItem::Separator);
+    assert_eq!(menu_items(&[line(1), hidden(2), line(3)]).1, []);
+}
+
+#[test]
 fn twenty_touchpad_frames_of_one_and_a_half_px_scroll_an_item_twice() {
     use reprisekit::taskbar::TaskbarHit;
     use smithay::backend::input::{Axis, AxisSource, InputTime};
