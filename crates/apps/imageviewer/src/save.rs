@@ -6,7 +6,6 @@
 //! shows it as it is now.
 
 use super::*;
-use crate::orient::{self, Orient};
 use crate::resize::Resize;
 use image::RgbaImage;
 use repriseapp::Waker;
@@ -15,6 +14,7 @@ use repriseapp::decode::{Budget, Decoders};
 use repriseapp::filedlg::{Driven, taken};
 use repriseapp::saveas::{self, Worker};
 use reprisefs::imagesize::JXL_CONTAINER;
+use reprisefs::orient::{self, Orient};
 use reprisefs::stillfile::{self, Pixels, PngLevel, Still};
 use reprisekit::controls::dlgtemplate::{self, Template};
 use reprisekit::controls::filedlg::{DlgMode, Fields};

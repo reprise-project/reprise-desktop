@@ -94,6 +94,9 @@ pub struct MenuState {
     pub print: bool,
     /// The item is a local file with an editor ([`reprisefs::props::editor`]): the menu has Edit.
     pub edit: bool,
+    /// Every item picked is a local picture, a JPEG among them: the menu has Rotate Clockwise and
+    /// Rotate Counterclockwise.
+    pub rotate: bool,
     /// The item is a lone local picture the desktop shows: the menu has Set as Desktop
     /// Background.
     pub background: bool,
@@ -186,6 +189,7 @@ impl Default for MenuState {
             enqueue: false,
             print: false,
             edit: false,
+            rotate: false,
             background: false,
             allow_launching: false,
             start_menu: None,
@@ -1021,6 +1025,7 @@ fn item_facts(state: &MenuState, kind: ItemKind) -> itemmenu::Facts {
         enqueue: state.enqueue,
         print: state.print,
         edit: state.edit,
+        rotate: state.rotate && kind == ItemKind::File,
         background: state.background,
         extract: state.extract.clone().filter(|_| kind == ItemKind::File),
         zip_password: state.zip_password.filter(|_| kind == ItemKind::File),
@@ -1054,6 +1059,7 @@ fn item_command(verb: Verb) -> Command {
         Verb::Enqueue => Command::AddToPlaylist,
         Verb::Print => Command::Print,
         Verb::Edit => Command::Edit,
+        Verb::Rotate(cw) => Command::Rotate(cw),
         Verb::Background => Command::SetBackground,
         Verb::Extract(ExtractAt::All) => Command::ExtractAll,
         Verb::Extract(ExtractAt::Here) => Command::Extract { here: true },

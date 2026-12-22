@@ -12,7 +12,6 @@ mod folder;
 mod input;
 mod load;
 mod menu;
-mod orient;
 mod print;
 mod resize;
 mod save;

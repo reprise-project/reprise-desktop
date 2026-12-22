@@ -1633,6 +1633,16 @@ fn no_two_rows_of_a_menu_in_any_look_share_an_access_key() {
             ..MenuState::default()
         },
         MenuState {
+            selection: 1,
+            print: true,
+            edit: true,
+            rotate: true,
+            background: true,
+            compress: Some("photo.zip".into()),
+            local_paths: true,
+            ..MenuState::default()
+        },
+        MenuState {
             bin: Some(2),
             selection: 1,
             ..MenuState::default()

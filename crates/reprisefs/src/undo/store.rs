@@ -46,7 +46,7 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use super::{
-    EntryId, FileId, Label, Landed, MergeStep, MergedFrom, Redo, Reversed, Rewrote, Undo,
+    EntryId, FileId, Label, Landed, MergeStep, MergedFrom, Redo, Replaced, Reversed, Rewrote, Undo,
     UndoStack, Undoable, ZipFile,
 };
 use crate::flock::Locked;
@@ -75,6 +75,7 @@ fn label_field(label: Label) -> &'static [u8] {
         Label::Extract => b"Undo Extract",
         Label::New => b"Undo New",
         Label::Restore => b"Undo Restore",
+        Label::Rotate => b"Undo Rotate",
     }
 }
 
@@ -340,6 +341,13 @@ impl SharedUndo {
         }
     }
 
+    /// [`UndoStack::push_turned`].
+    pub fn push_turned(&self, batch: Vec<Undoable>, replaced: &[Replaced]) {
+        if !batch.is_empty() {
+            self.edit_or_drop("dropped a push", |s| s.push_turned(batch, replaced))
+        }
+    }
+
     /// [`UndoStack::clear`].
     pub fn clear(&self) {
         if let Err(e) = self.edit(UndoStack::clear) {
@@ -526,10 +534,11 @@ impl SharedUndo {
         }
     }
 
-    /// [`UndoStack::put_back`], explaining the rewrites of zips its done steps made and turning
-    /// their reversals the other way ([`UndoStack::turn`]), all from `reversed`; then `running`
-    /// lets the next Undo in. Returns None while a put-back or an explain the lock kept out is
-    /// retried. The copies of the steps it does not put back go, as do those of one given up on.
+    /// [`UndoStack::put_back`], explaining the rewrites of zips its done steps made, turning their
+    /// reversals the other way ([`UndoStack::turn`]) and following the pictures they turned
+    /// ([`UndoStack::follow_turns`]), all from `reversed`; then `running` lets the next Undo in.
+    /// Returns None while a put-back or an explain the lock kept out is retried. The copies of the
+    /// steps it does not put back go, as do those of one given up on.
     pub fn put_back(
         &self,
         undo: Undo,
@@ -539,12 +548,13 @@ impl SharedUndo {
         mut reversed: Reversed,
     ) -> Option<EntryId> {
         let rewrote = std::mem::take(&mut reversed.rewrote);
+        let replaced = std::mem::take(&mut reversed.replaced);
         let turn = undo.turn(reversed);
         let mut copies = undo.copies(done);
         let left = undo.leftover(done, error);
         if left.is_none() {
             copies.drain(..).for_each(|c| remove_copy(&c));
-            if rewrote.is_empty() && turn.inverses.is_empty() && !turn.lost {
+            if rewrote.is_empty() && replaced.is_empty() && turn.inverses.is_empty() && !turn.lost {
                 return None;
             }
         }
@@ -556,6 +566,7 @@ impl SharedUndo {
                 let id = left.and_then(|left| s.restore(left));
                 s.turn(turn);
                 s.explain(&rewrote);
+                s.follow_turns(&replaced);
                 id
             };
             store.edit_owning(brought.clone(), restored, |_| Vec::new())
@@ -1067,6 +1078,12 @@ impl Out {
                 self.path(p);
                 self.id(*id);
             }
+            Undoable::Turned { path, cw, left } => {
+                self.field(b"turned");
+                self.path(path);
+                self.num(u8::from(*cw));
+                self.num(left);
+            }
             Undoable::InZip {
                 zip,
                 rewrote,
@@ -1297,6 +1314,11 @@ impl<'b> In<'_, 'b> {
             b"extracted" => Undoable::Extracted(self.path()?, self.landed()??),
             b"restored" => Undoable::Restored(self.path()?, self.landed()?),
             b"new" => Undoable::New(self.path()?, self.id()?),
+            b"turned" => Undoable::Turned {
+                path: self.path()?,
+                cw: self.num::<u8>()? == 1,
+                left: self.num()?,
+            },
             b"inzip" => Undoable::InZip {
                 zip: self.path()?,
                 rewrote: self.rewrote()?,
@@ -1542,6 +1564,11 @@ mod tests {
                     }),
                 ),
                 Undoable::New("/a/n".into(), None),
+                Undoable::Turned {
+                    path: "/a/p.jpg".into(),
+                    cw: false,
+                    left: u64::MAX,
+                },
                 Undoable::Extracted(
                     "/a/e".into(),
                     Landed {
@@ -1815,6 +1842,11 @@ mod tests {
                     },
                 },
             },
+            Undoable::Turned {
+                path: "/a/p.jpg".into(),
+                cw: true,
+                left: 4,
+            },
             Undoable::Copied("/a/c".into(), None),
             Undoable::New("/a/n".into(), None),
         ];
@@ -2045,7 +2077,7 @@ mod tests {
     #[test]
     fn each_label_reads_back_from_the_field_the_history_has_always_held() {
         let fields = Label::ALL.map(label_field);
-        let held: [&[u8]; 7] = [
+        let held: [&[u8]; 8] = [
             b"Undo Move",
             b"Undo Rename",
             b"Undo Delete",
@@ -2053,6 +2085,7 @@ mod tests {
             b"Undo Extract",
             b"Undo New",
             b"Undo Restore",
+            b"Undo Rotate",
         ];
         assert_eq!(fields, held);
         for label in Label::ALL {

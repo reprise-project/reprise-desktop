@@ -319,6 +319,7 @@ undo-changed = { $since ->
     [extracted] '{ $name }' has changed since it was extracted
     [restored] '{ $name }' has changed since Undo put it back
     [bin-restored] '{ $name }' has changed since it was restored
+    [turned] '{ $name }' has changed since it was rotated
    *[copied] '{ $name }' has changed since it was copied
 }
 undo-unread = { $since ->
@@ -327,6 +328,27 @@ undo-unread = { $since ->
    *[copied] '{ $name }' could not be read when it was copied, so it may have changed since
 }
 delete-failed = Cannot delete { $name }: { $why }
+
+## Rotate on pictures
+not-turned-title = Error Rotating Pictures
+# $items is one line per picture: its name, a colon and a not-turned-why, or the reason the system gave.
+not-turned =
+    { $count ->
+        [one] 1 picture was not rotated:
+       *[other] { $count } pictures were not rotated:
+    }
+
+    { $items }
+# After a file's name and a colon, or after "Cannot undo: ", so with no full stop.
+not-turned-why =
+    { $why ->
+        [exif] This JPEG's Exif cannot be read
+        [exif-full] This JPEG's Exif has no room for its orientation
+        [exif-conflict] This JPEG's Exif blocks cannot be made to agree
+        [read-only] The file is read-only
+        [changed] Another program changed the file meanwhile
+       *[type] Only a JPEG can be rotated here
+    }
 
 ## File dialog and typed locations
 folder-gone = The folder is no longer available.
@@ -601,6 +623,8 @@ item-menu-sharing-and-security = S&haring and Security...
 item-menu-run-as = Run &as...
 item-menu-print = &Print
 item-menu-edit = Ed&it
+item-menu-rotate-cw = Rot&ate Clockwise
+item-menu-rotate-ccw = Rotate Counterc&lockwise
 item-menu-set-as-background = Set as Desktop Bac&kground
 item-menu-open-with = Open Wit&h
 item-menu-extract-all = Extract A&ll...

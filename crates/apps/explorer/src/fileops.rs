@@ -486,6 +486,37 @@ impl Explorer {
         self.items.get(i).and_then(editor_of).is_some() && self.selected_local().is_some()
     }
 
+    /// Whether the selection offers Rotate: local pictures, one or several, with a JPEG among
+    /// them, the one type that turns in its file ([`reprisefs::turn`]).
+    pub(crate) fn offers_rotate(&self) -> bool {
+        self.selected_local().is_some_and(|items| {
+            (items.iter()).all(|it| it.is_image() && it.shortcut.is_none())
+                && (items.iter()).any(|it| it.mime.as_deref() == Some("image/jpeg"))
+        })
+    }
+
+    /// Rotate Clockwise (`cw`) or Counterclockwise on the picked pictures, each JPEG in its file.
+    /// The turned ones are one Undo; a box names those left as they are and why.
+    pub(crate) fn rotate(&mut self, cw: bool, ctx: &mut Ctx) -> Reply {
+        let Some(items) = self.selected_local() else {
+            return Reply::none();
+        };
+        let paths: Vec<PathBuf> = items.iter().map(|it| it.path.clone()).collect();
+        self.spawn_job(ctx, move || {
+            let turned = reprisefs::turn::turn_all(&paths, cw);
+            Box::new(move |ex: &mut Explorer, ctx: &mut Ctx| {
+                if !turned.undos.is_empty() {
+                    ex.record_undos(ctx, move |u| u.push_turned(turned.undos, &turned.replaced));
+                }
+                match reprisefs::turn::left_box(&turned.left) {
+                    Some((title, text)) => ex.warning_over(None, &title, text, ctx),
+                    None => Reply::none(),
+                }
+            })
+        });
+        Reply::none()
+    }
+
     /// Whether item `i` offers Set as Desktop Background: the one local picture picked, of a
     /// type the desktop shows.
     pub(crate) fn offers_background(&self, i: usize) -> bool {

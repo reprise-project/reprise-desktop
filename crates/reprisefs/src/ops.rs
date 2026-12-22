@@ -23,6 +23,8 @@ pub(crate) use erase::{
     Failures, entries_at, erase_all_at, erase_at, erase_counted, erase_made, remove_built,
     unlink_at,
 };
+#[cfg(test)]
+pub(crate) use fileio::AFTER_STAT;
 pub use fileio::{
     LinkRefused, copy_xattrs, create_temp_beside, is_read_only, locked_edit, locked_with,
     open_regular, open_regular_nofollow, read_regular, read_regular_nofollow, real_path, umask,

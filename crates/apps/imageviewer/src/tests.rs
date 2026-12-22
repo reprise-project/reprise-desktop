@@ -1937,8 +1937,8 @@ fn land(v: &mut Viewer, ctx: &mut Ctx) -> Reply {
 
 mod saving {
     use super::*;
-    use crate::orient::Orient;
     use image::ImageEncoder as _;
+    use reprisefs::orient::Orient;
     use reprisefs::stillfile::Pixels;
     use save::Encoder;
     use std::os::unix::fs::PermissionsExt;
