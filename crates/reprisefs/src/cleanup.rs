@@ -1,5 +1,5 @@
-//! Clean Up: what the Recycle Bin, the thumbnail cache, the user's cache folder, crash dumps and
-//! unused Flatpak runtimes take, and removing them.
+//! Clean Up: what the Recycle Bin, the thumbnail cache, the user's cache folder, crash dumps,
+//! unused Flatpak runtimes, the package cache and old system logs take, and removing them.
 //!
 //! A folder part is emptied only from inside itself. The cache folder must be an absolute path,
 //! is opened without following a link and must be the user's own; the thumbnail cache is opened
@@ -11,6 +11,11 @@
 //! The Recycle Bin empties through [`Bins::empty`]. Flatpak decides which runtimes are unused;
 //! a removal asks it again and removes only the confirmed runtimes it still calls unused. Crash
 //! dumps are only counted: the system owns their files.
+//!
+//! The package cache and old system logs go through the system's own tools, run as root by pkexec:
+//! `paccache` or `apt-get clean`, and `journalctl --vacuum-time`. Their command lines are
+//! constants, every program is named by its path under `/usr/bin`, and nothing counted here
+//! reaches them: the tool decides again what goes.
 
 use crate::ops::at::{c_path, cwd, open_dir, stat_fd};
 use crate::ops::{Failures, entries_at, erase_all_at};
@@ -18,6 +23,7 @@ use crate::subprocess;
 use crate::trash::Bins;
 use std::collections::HashSet;
 use std::ffi::{CStr, OsStr, OsString};
+use std::fs::Metadata;
 use std::io;
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::os::unix::ffi::OsStrExt;
@@ -25,7 +31,7 @@ use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Part {
@@ -33,21 +39,30 @@ pub enum Part {
     Thumbnails,
     Coredumps,
     Flatpak,
+    Packages,
+    Journals,
     Caches,
 }
 
 impl Part {
-    pub const ALL: [Part; 5] = [
+    pub const ALL: [Part; 7] = [
         Part::RecycleBin,
         Part::Thumbnails,
         Part::Coredumps,
         Part::Flatpak,
+        Part::Packages,
+        Part::Journals,
         Part::Caches,
     ];
 
     /// Whether its box is checked when Clean Up opens.
     pub fn checked_first(self) -> bool {
         matches!(self, Part::RecycleBin | Part::Thumbnails)
+    }
+
+    /// Whether [`Places::clean`] runs the system's own tool as root for it, through pkexec.
+    pub fn as_root(self) -> bool {
+        matches!(self, Part::Packages | Part::Journals)
     }
 }
 
@@ -56,9 +71,11 @@ impl Part {
 pub struct Found {
     /// Bytes on disk.
     pub size: u64,
-    /// Whether [`Places::clean`] can remove it: false for crash dumps, and for a folder that is
-    /// refused (see the module header).
+    /// Whether [`Places::clean`] can remove it: false for crash dumps, for a folder that is
+    /// refused (see the module header), and for what is `held`.
     pub removable: bool,
+    /// The packages are those of an update that installs at the next restart.
+    pub held: bool,
     /// The folder a folder part empties.
     pub folder: Option<PathBuf>,
     /// The runtimes Flatpak calls unused.
@@ -154,6 +171,174 @@ const CACHES_KEEP: [&str; 4] = [
     "reprise/archives",
 ];
 
+const PKEXEC: &str = "/usr/bin/pkexec";
+/// pkexec's exit status when its prompt was dismissed, and when it was not authorized or could not
+/// ask.
+const PKEXEC_DISMISSED: i32 = 126;
+const PKEXEC_FAILED: i32 = 127;
+
+/// The package cache, by the tool that empties it.
+#[derive(Clone, Debug)]
+pub enum Packages {
+    /// pacman's, by pacman-contrib's `paccache`, which keeps the two newest versions of each
+    /// package.
+    Pacman { paccache: PathBuf },
+    /// apt's, by `apt-get clean`, which keeps no package, not even those of the offline update
+    /// PackageKit prepared there: `prepared` tells of one, and while it does nothing is removed.
+    Apt {
+        apt_get: PathBuf,
+        /// `/var/cache/apt`.
+        cache: PathBuf,
+        prepared: fn() -> bool,
+    },
+}
+
+/// `paccache -k2`'s dry run, listing each file it would remove by its path, and its removal.
+const PACCACHE_LIST: [&str; 3] = ["-dvv", "-k2", "--nocolor"];
+const PACCACHE_REMOVE: [&str; 2] = ["-r", "-k2"];
+const APT_CLEAN: [&str; 1] = ["clean"];
+
+impl Packages {
+    fn system() -> Option<Packages> {
+        let pacman = installed("/usr/bin/pacman").is_some();
+        match (
+            installed("/usr/bin/paccache"),
+            installed("/usr/bin/apt-get"),
+        ) {
+            (Some(paccache), _) if pacman => Some(Packages::Pacman { paccache }),
+            (_, Some(apt_get)) if !pacman => Some(Packages::Apt {
+                apt_get,
+                cache: "/var/cache/apt".into(),
+                prepared: update_prepared,
+            }),
+            _ => None,
+        }
+    }
+
+    /// Whether an update waits in the cache for a restart.
+    fn held(&self) -> bool {
+        matches!(self, Packages::Apt { prepared, .. } if prepared())
+    }
+
+    /// The bytes on disk of the files it would remove, of those the user may see.
+    fn size(&self) -> u64 {
+        match self {
+            Packages::Pacman { paccache } => {
+                match run(paccache, &PACCACHE_LIST, LIST_DEADLINE, true) {
+                    Ok(ran) => (ran.stdout.lines().filter(|l| l.starts_with('/')))
+                        .filter_map(|l| std::fs::symlink_metadata(l).ok())
+                        .map(|m| m.blocks() * 512)
+                        .sum(),
+                    Err(e) => {
+                        log::warn!("clean up: paccache: {e}");
+                        0
+                    }
+                }
+            }
+            Packages::Apt { cache, .. } => {
+                let archives = cache.join("archives");
+                files_size(&archives, |name, _| name != "lock")
+                    + files_size(&archives.join("partial"), |_, _| true)
+                    + files_size(cache, |name, _| {
+                        name == "pkgcache.bin" || name == "srcpkgcache.bin"
+                    })
+            }
+        }
+    }
+}
+
+/// PackageKit's mark of a prepared offline update.
+const PREPARED_UPDATE: &str = "/var/lib/PackageKit/prepared-update";
+
+/// Whether PackageKit has an offline update prepared; its mark on disk tells when it does not
+/// answer.
+fn update_prepared() -> bool {
+    let status = reprisebus::system()
+        .ok()
+        .and_then(|bus| reprisebus::wait(reprisebus::offline::status(&bus)));
+    match status {
+        Some(s) => s.prepared,
+        None => Path::new(PREPARED_UPDATE).exists(),
+    }
+}
+
+/// The system's journal files.
+#[derive(Clone, Debug)]
+pub struct Journals {
+    pub journalctl: PathBuf,
+    /// This machine's folders of them, on disk and in memory.
+    pub folders: Vec<PathBuf>,
+}
+
+/// Archived journal files whose first entry is older go, with their younger entries: `journalctl`
+/// judges a file by its first alone. journald starts a new file after a month unless
+/// `MaxFileSec=` says otherwise.
+pub const JOURNAL_DAYS: u64 = 45;
+const JOURNAL_VACUUM: [&str; 1] = ["--vacuum-time=45days"];
+
+impl Journals {
+    fn system() -> Option<Journals> {
+        let id = std::fs::read_to_string("/etc/machine-id").ok()?;
+        let at = |root: &str| Path::new(root).join(id.trim());
+        Some(Journals {
+            journalctl: installed("/usr/bin/journalctl")?,
+            folders: vec![at("/var/log/journal"), at("/run/log/journal")],
+        })
+    }
+
+    /// The bytes on disk of the files begun more than [`JOURNAL_DAYS`] before `now`.
+    fn size(&self, now: SystemTime) -> u64 {
+        let age = Duration::from_secs(JOURNAL_DAYS * 24 * 60 * 60);
+        let Some(limit) = now.checked_sub(age) else {
+            return 0;
+        };
+        let old = |name: &OsStr, m: &Metadata| {
+            let named = name.to_str().and_then(archived_since);
+            // The file's own times count too, where they are older than the name's.
+            named.is_some_and(|t| {
+                t < limit
+                    || [m.modified(), m.created()]
+                        .into_iter()
+                        .flatten()
+                        .any(|t| t < limit)
+            })
+        };
+        self.folders.iter().map(|f| files_size(f, old)).sum()
+    }
+}
+
+/// When the first entry of the archived journal file `name` was written, in the form journald
+/// names them, `system@SOURCE-SEQNUM-TIME.journal`, or `system@TIME-RANDOM.journal~` for one it
+/// found damaged. None for a file in use and for other files.
+fn archived_since(name: &str) -> Option<SystemTime> {
+    let (stem, damaged) = match name.strip_suffix(".journal~") {
+        Some(stem) => (stem, true),
+        None => (name.strip_suffix(".journal")?, false),
+    };
+    let fields: Vec<&str> = stem.rsplit_once('@')?.1.split('-').collect();
+    let usec = match (damaged, &fields[..]) {
+        (false, [_, _, time]) | (true, [time, _]) => u64::from_str_radix(time, 16).ok()?,
+        _ => return None,
+    };
+    SystemTime::UNIX_EPOCH.checked_add(Duration::from_micros(usec))
+}
+
+/// The bytes on disk of the files right in `folder` that `counts` picks by name.
+fn files_size(folder: &Path, counts: impl Fn(&OsStr, &Metadata) -> bool) -> u64 {
+    let Ok(rd) = std::fs::read_dir(folder) else {
+        return 0;
+    };
+    rd.flatten()
+        .filter_map(|e| Some((e.file_name(), e.metadata().ok()?)))
+        .filter(|(name, m)| m.is_file() && counts(name, m))
+        .map(|(_, m)| m.blocks() * 512)
+        .sum()
+}
+
+fn installed(path: &str) -> Option<PathBuf> {
+    Some(PathBuf::from(path)).filter(|p| p.is_file())
+}
+
 /// Flatpak's installations, by the option that picks each.
 const INSTALLATIONS: [(&str, bool); 2] = [("--user", false), ("--system", true)];
 
@@ -184,6 +369,10 @@ pub struct Places {
     /// one where it is missing.
     pub flatpak_user: Option<PathBuf>,
     pub coredumpctl: Option<PathBuf>,
+    /// Runs the tools behind the next two; without it neither is offered.
+    pub pkexec: Option<PathBuf>,
+    pub packages: Option<Packages>,
+    pub journals: Option<Journals>,
     pub uid: u32,
     /// `$HOME`: a cache folder there or above it is refused.
     pub home: Option<PathBuf>,
@@ -208,6 +397,9 @@ impl Places {
                 .map(PathBuf::from)
                 .or_else(|| reprisexdg::data_home().map(|d| d.join("flatpak"))),
             coredumpctl: program("coredumpctl"),
+            pkexec: installed(PKEXEC),
+            packages: Packages::system(),
+            journals: Journals::system(),
             // SAFETY: getuid cannot fail.
             uid: unsafe { libc::getuid() },
             home: std::env::var_os("HOME")
@@ -224,6 +416,8 @@ impl Places {
             Part::Thumbnails | Part::Caches => self.cache.is_some(),
             Part::Coredumps => self.coredumpctl.is_some(),
             Part::Flatpak => self.flatpak.is_some(),
+            Part::Packages => self.pkexec.is_some() && self.packages.is_some(),
+            Part::Journals => self.pkexec.is_some() && self.journals.is_some(),
         };
         Part::ALL.into_iter().filter(|p| has(*p)).collect()
     }
@@ -257,12 +451,24 @@ impl Places {
                 Some(p) => unused_runtimes(p, self.installations(), stop),
                 None => Found::nothing(false),
             },
+            Part::Packages => {
+                let held = self.packages.as_ref().is_some_and(Packages::held);
+                Found {
+                    size: self.packages.as_ref().map_or(0, Packages::size),
+                    held,
+                    ..Found::nothing(!held)
+                }
+            }
+            Part::Journals => Found {
+                size: (self.journals.as_ref()).map_or(0, |j| j.size(SystemTime::now())),
+                ..Found::nothing(true)
+            },
         }
     }
 
     /// Removes what `part` holds; for Flatpak only `confirmed`'s runtimes, and for the cache folder
-    /// only its entries. One item that fails
-    /// does not stop the rest; the error is the first failure.
+    /// only its entries. [`io::ErrorKind::ResourceBusy`] when a prepared update holds the
+    /// packages. One item that fails does not stop the rest; the error is the first failure.
     pub fn clean(&self, part: Part, confirmed: &Found) -> io::Result<()> {
         match part {
             Part::RecycleBin => match &self.bins {
@@ -284,7 +490,41 @@ impl Places {
                 Some(p) => remove_confirmed(p, &confirmed.items),
                 None => Ok(()),
             },
+            Part::Packages => match &self.packages {
+                Some(Packages::Pacman { paccache }) => self.as_root(paccache, &PACCACHE_REMOVE),
+                Some(p) if p.held() => Err(io::ErrorKind::ResourceBusy.into()),
+                Some(Packages::Apt { apt_get, .. }) => self.as_root(apt_get, &APT_CLEAN),
+                None => Ok(()),
+            },
+            Part::Journals => match &self.journals {
+                Some(j) => self.as_root(&j.journalctl, &JOURNAL_VACUUM),
+                None => Ok(()),
+            },
         }
+    }
+
+    /// `program ARGS` as root through pkexec, whose prompt shows that command line.
+    /// [`io::ErrorKind::PermissionDenied`] when no administrator allowed it.
+    fn as_root(&self, program: &Path, args: &[&str]) -> io::Result<()> {
+        let pkexec = self.pkexec.as_deref().ok_or(io::ErrorKind::NotFound)?;
+        let program = program.to_str().ok_or(io::ErrorKind::InvalidInput)?;
+        let argv: Vec<&str> = [program].iter().chain(args).copied().collect();
+        let mut cmd = command(pkexec, &argv);
+        // pkexec refuses a shell that /etc/shells does not list.
+        cmd.env_remove("SHELL");
+        let ran = output(&mut cmd, REMOVE_DEADLINE)?;
+        if ran.status.success() {
+            return Ok(());
+        }
+        let e = failure(&ran);
+        log::warn!("clean up: pkexec {}: {e}", argv.join(" "));
+        Err(match ran.status.code() {
+            Some(PKEXEC_DISMISSED) => io::ErrorKind::PermissionDenied.into(),
+            Some(PKEXEC_FAILED) if ran.stderr.contains("Not authorized") => {
+                io::ErrorKind::PermissionDenied.into()
+            }
+            _ => e,
+        })
     }
 
     /// What is left of `confirmed` after a [`Places::clean`] of `part` that failed.
@@ -512,15 +752,31 @@ fn empty_folder(
 /// `program ARGS` with nothing on its standard input, so a question it asks is answered no; in
 /// the C locale when its output is read.
 fn run(program: &Path, args: &[&str], within: Duration, read: bool) -> io::Result<subprocess::Ran> {
+    let mut cmd = command(program, args);
+    if read {
+        cmd.env("LC_ALL", "C");
+    }
+    output(&mut cmd, within)
+}
+
+fn command(program: &Path, args: &[&str]) -> Command {
     let mut cmd = Command::new(program);
     cmd.args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    if read {
-        cmd.env("LC_ALL", "C");
-    }
-    subprocess::run(&mut cmd, within).map_err(|e| io::Error::other(e.to_string()))
+    cmd
+}
+
+fn output(cmd: &mut Command, within: Duration) -> io::Result<subprocess::Ran> {
+    subprocess::run(cmd, within).map_err(|e| io::Error::other(e.to_string()))
+}
+
+/// Why a program that ran failed: the last line it wrote to stderr, else its exit status.
+fn failure(ran: &subprocess::Ran) -> io::Error {
+    let mut lines = ran.stderr.lines().rev().map(str::trim);
+    let last = lines.find(|l| !l.is_empty());
+    io::Error::other(last.map_or_else(|| ran.status.to_string(), str::to_string))
 }
 
 /// The bytes the crash dumps of `uid` that are still on disk take, from `coredumpctl`.
@@ -652,15 +908,7 @@ fn remove_confirmed(flatpak: &Path, confirmed: &[Runtime]) -> io::Result<()> {
         args.extend(refs.iter().map(String::as_str));
         let failed = match run(flatpak, &args, REMOVE_DEADLINE, false) {
             Ok(ran) if ran.status.success() => continue,
-            Ok(ran) => {
-                let last = ran
-                    .stderr
-                    .lines()
-                    .rev()
-                    .map(str::trim)
-                    .find(|l| !l.is_empty());
-                io::Error::other(last.map_or_else(|| ran.status.to_string(), str::to_string))
-            }
+            Ok(ran) => failure(&ran),
             Err(e) => e,
         };
         log::warn!("clean up: flatpak uninstall {option}: {failed}");

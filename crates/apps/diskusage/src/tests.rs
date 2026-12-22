@@ -334,6 +334,9 @@ fn cleanup_places(root: &Path) -> Places {
         flatpak: None,
         flatpak_user: None,
         coredumpctl: None,
+        pkexec: None,
+        packages: None,
+        journals: None,
         uid: std::os::unix::fs::MetadataExt::uid(&fs::metadata(root).unwrap()),
         home: Some(root.join("home")),
         kept: Vec::new(),
@@ -583,6 +586,102 @@ fn the_parts_list_checks_rows_by_keyboard_and_describes_the_picked_one() {
     );
 }
 
+/// [`cleanup_places`] with a package cache and system logs, whose tools `pkexec` runs.
+fn root_places(root: &Path, pkexec: PathBuf) -> Places {
+    use reprisefs::cleanup::{Journals, Packages};
+    Places {
+        pkexec: Some(pkexec),
+        packages: Some(Packages::Pacman {
+            paccache: "/bin/false".into(),
+        }),
+        journals: Some(Journals {
+            journalctl: "/bin/false".into(),
+            folders: Vec::new(),
+        }),
+        ..cleanup_places(root)
+    }
+}
+
+#[test]
+fn parts_that_need_an_administrator_shield_ok_and_say_what_goes() {
+    let t = tempfile::tempdir().unwrap();
+    let mut c = Cleanup::new(root_places(t.path(), "/bin/false".into()), 1, false);
+    c.admin = false;
+    for part in c.places.parts() {
+        let found = Found {
+            size: 2048,
+            removable: true,
+            ..Found::default()
+        };
+        c.found(part, found);
+    }
+    let shield = |c: &Cleanup| c.form.item(cleanup::OK).unwrap().shield;
+    assert!(!c.checked(Part::Packages) && !c.checked(Part::Journals));
+    assert!(!shield(&c), "nothing picked needs one");
+    for part in [Part::RecycleBin, Part::Thumbnails] {
+        c.set_checked(part, false);
+    }
+    c.set_checked(Part::Packages, true);
+    c.set_checked(Part::Journals, true);
+    c.sync();
+    assert!(shield(&c));
+    assert_eq!(
+        c.confirm_text(),
+        "Are you sure you want to permanently remove these files?\n\n\
+         Downloaded packages: 2.00 KB\n- all but the two newest versions of each package\n\
+         Old system logs: 2.00 KB\n- log files begun more than 45 days ago"
+    );
+    assert!(c.shielded(), "the confirm box's Yes wears it too");
+    c.admin = true;
+    c.sync();
+    assert!(!c.shielded());
+    assert!(!shield(&c), "an administrator gives their own password");
+}
+
+#[test]
+fn packages_an_update_needs_grey_and_say_why() {
+    let t = tempfile::tempdir().unwrap();
+    let mut c = Cleanup::new(root_places(t.path(), "/bin/false".into()), 1, false);
+    let found = Found {
+        size: 2048,
+        held: true,
+        ..Found::default()
+    };
+    c.found(Part::Packages, found);
+    assert!(c.greyed(Part::Packages));
+    let row = c
+        .parts
+        .iter()
+        .position(|(p, _)| *p == Part::Packages)
+        .unwrap() as i32;
+    assert!(c.point(40, 68 + 2 + row * 17 + 8, TextUnits::default()));
+    let about = format!("{:?}", c.form.item("about").unwrap().control);
+    assert!(
+        about.contains("ready to install when you restart"),
+        "{about}"
+    );
+}
+
+#[test]
+fn a_refused_password_is_named_in_the_box_after_a_removal() {
+    use std::os::unix::fs::PermissionsExt;
+    let t = tempfile::tempdir().unwrap();
+    let mut d = counted(t.path());
+    let pkexec = t.path().join("pkexec");
+    fs::write(&pkexec, "#!/bin/sh\nexit 126\n").unwrap();
+    fs::set_permissions(&pkexec, fs::Permissions::from_mode(0o755)).unwrap();
+    counted_cleanup(&mut d, root_places(t.path(), pkexec));
+    let logs = Found {
+        size: 2048,
+        ..Found::default()
+    };
+    d.clean_answered(vec![(Part::Journals, logs)], Some(0));
+    wake_until(&mut d, "the removal ends", |d| !d.cleaning);
+    let (b, _) = d.cleaned_box.up().expect("a box says what went");
+    let last = b.fields.text.lines().last().unwrap();
+    assert_eq!(last, "Old system logs: no administrator allowed it");
+}
+
 /// Clean Up over a cache folder of two programs, `browser` the larger.
 fn two_caches(root: &Path) -> (PathBuf, DiskUsage) {
     let data = root.join("data");
@@ -751,7 +850,7 @@ fn drawn() -> Vec<(reprisekit::interface::Interface, Canvas, Canvas)> {
     let places = Places {
         flatpak: Some("/usr/bin/flatpak".into()),
         coredumpctl: Some("/usr/bin/coredumpctl".into()),
-        ..cleanup_places(t.path())
+        ..root_places(t.path(), "/usr/bin/pkexec".into())
     };
     let found = |size: u64, removable: bool| Found {
         size,
@@ -782,6 +881,8 @@ fn drawn() -> Vec<(reprisekit::interface::Interface, Canvas, Canvas)> {
             box_.found(Part::Caches, caches);
             box_.found(Part::Coredumps, found(300 << 20, false));
             box_.found(Part::Flatpak, found(0, true));
+            box_.found(Part::Packages, found(2 << 30, true));
+            box_.found(Part::Journals, found(700 << 20, true));
             let size = cleanup::client(box_.parts.len(), banded);
             d.cleanup = Some(box_);
             d.adopt(&ctx.forms());
@@ -825,6 +926,7 @@ fn the_list_icons_grow_with_the_text() {
     files(t.path());
     let mut d = counted(t.path());
     d.form.set_text("path", "/home/u/Videos");
+    d.form.set_text("disk", DISK);
     let mut pins = Vec::new();
     for (pct, px) in [(100, 16), (200, 32)] {
         let theme = reprisekit::interfaces::theme_for(reprisekit::interface::Interface::Classic)
