@@ -16,8 +16,8 @@ use crate::theme::Theme;
 
 use super::layout::{ColumnLayout, Layout, StripLayout};
 use super::{
-    Column, Dir, Focus, MAX_SHOWN, METER_FRAME, NAME_PAD, NowPlaying, Part, Pick, SPEAKER, STEPS,
-    Transport, VolumePopup, combo_focus, input, output, settings,
+    Column, Dir, Focus, METER_FRAME, NAME_PAD, NowPlaying, Part, Pick, SPEAKER, STEPS, Transport,
+    VolumePopup, combo_focus, input, output, settings,
 };
 
 /// The panel, top to bottom, its border drawn over `under`; the focus ring shows once a key was pressed, the link underlines while lit, and an open device list draws last, over the columns.
@@ -91,7 +91,7 @@ pub fn draw(
             _ => None,
         };
         let apps = vp.columns.len() - 1;
-        draw_hscrollbar(c, p, bar, vp.first, MAX_SHOWN, apps, lit);
+        draw_hscrollbar(c, p, bar, vp.first, lay.fits, apps, lit);
     }
     if let (Some(np), Some(st)) = (&vp.playing, &lay.strip) {
         draw_strip(c, text, p, vp, np, st, px);
