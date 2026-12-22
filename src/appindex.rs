@@ -1,4 +1,4 @@
-//! Keeps `State::app_index` (and `search_providers`, which a program installs beside its entry) current: inotify watches on every XDG applications directory and its folders, debounced through a timer because a package install touches many files. A missing directory is covered by a watch on its nearest existing ancestor. The scan runs from the timer, never an input callback, and only when something changed; it and the watch syncs run on file jobs.
+//! Keeps `State::app_index` (and `search_providers`, which a program installs beside its entry) current: inotify watches on every XDG applications directory and its folders, and on the program folders for a Wine without an entry, debounced through a timer because a package install touches many files. A missing directory is covered by a watch on its nearest existing ancestor. The scan runs from the timer, never an input callback, and only when something changed; it and the watch syncs run on file jobs.
 
 use crate::compositor::State;
 use crate::dirwatch::{DirWatch, JobWatch, Want};
@@ -148,8 +148,25 @@ impl State {
     }
 }
 
+/// What to watch the folders `bins` for: a Wine that brings no entry coming or going
+/// ([`reprisefs::wine::entry`]), and nothing else there.
+fn wine_wants(bins: Vec<PathBuf>) -> impl Iterator<Item = Want> {
+    bins.into_iter().map(|dir| Want {
+        dir,
+        mask: WatchMask::CREATE | WatchMask::DELETE | WatchMask::MOVED_FROM | WatchMask::MOVED_TO,
+        only: reprisefs::wine::NAMES.map(Into::into).to_vec(),
+    })
+}
+
 fn sync(state: &mut State) {
-    sync_with(state, || wants(&reprisefs::apps::default_dirs()));
+    sync_with(state, watched);
+}
+
+/// The applications folders and, for a Wine without an entry, the program folders.
+fn watched() -> Vec<Want> {
+    let mut want = wants(&reprisefs::apps::default_dirs());
+    want.extend(wine_wants(reprisefs::wine::watched_folders()));
+    want
 }
 
 /// Syncs the watch to what `find` returns, worked out on a file job: a directory on a mount
@@ -391,6 +408,37 @@ mod tests {
         assert!(w.drain(), "a new entry: rescan");
 
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_wine_coming_or_going_in_a_program_folder_is_seen_and_no_other_program() {
+        let bin = crate::harness::scratch().join("appindex-wine");
+        std::fs::create_dir_all(&bin).unwrap();
+        let mut w = DirWatch::new().unwrap();
+        w.sync(&wine_wants(vec![bin.clone()]).collect::<Vec<_>>());
+        std::fs::write(bin.join("winecfg"), "").unwrap();
+        std::fs::write(bin.join("wine-stable.dpkg-new"), "").unwrap();
+        assert!(!w.drain(), "another program");
+        let wine = bin.join("wine-stable");
+        std::fs::rename(bin.join("wine-stable.dpkg-new"), &wine).unwrap();
+        assert!(w.drain(), "as a package puts it in place");
+        std::os::unix::fs::symlink(&wine, bin.join("wine")).unwrap();
+        assert!(w.drain(), "its common name");
+        std::fs::remove_file(&wine).unwrap();
+        assert!(w.drain(), "gone again");
+    }
+
+    #[test]
+    fn a_session_watches_the_program_folders_for_a_wine() {
+        let mut h = crate::harness::Harness::new();
+        setup(&mut h.state);
+        h.until("the watch is synced", |s| !s.apps_watch.watch.syncing());
+        let watch = h.state.apps_watch.watch.watch.as_ref().unwrap();
+        let bins = reprisefs::wine::watched_folders();
+        assert!(!bins.is_empty(), "PATH has a system folder");
+        for want in wine_wants(bins) {
+            assert!(watch.wants().contains(&want), "{want:?}");
+        }
     }
 
     #[test]

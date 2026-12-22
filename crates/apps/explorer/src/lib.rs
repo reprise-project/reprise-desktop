@@ -815,6 +815,7 @@ pub struct AppIndex {
 pub(crate) struct AppsWatch {
     dirs: Vec<PathBuf>,
     scan: fn(&Path) -> reprisefs::apps::DirApps,
+    wine: WineLookup,
     watch: std::sync::Mutex<Option<Watch>>,
     /// What the watch was last pointed at ([`apps_watched`]).
     armed: std::sync::Mutex<Vec<(PathBuf, Option<std::ffi::OsString>)>>,
@@ -826,6 +827,14 @@ pub(crate) struct AppsWatch {
     scanned: std::sync::Condvar,
     /// Whether a window's first wait for every folder ran out, so later windows skip it.
     waited_out: std::sync::atomic::AtomicBool,
+}
+
+/// Where [`AppsWatch`] finds a Wine that brings no entry.
+pub(crate) struct WineLookup {
+    /// The program folders it is watched for in.
+    pub(crate) folders: Box<dyn Fn() -> Vec<PathBuf> + Send + Sync>,
+    /// The entry that stands for it.
+    pub(crate) entry: Box<dyn Fn() -> Option<reprisefs::apps::AppEntry> + Send + Sync>,
 }
 
 #[derive(Default)]
@@ -843,11 +852,13 @@ impl AppsWatch {
     pub(crate) fn new(
         dirs: Vec<PathBuf>,
         scan: fn(&Path) -> reprisefs::apps::DirApps,
+        wine: WineLookup,
     ) -> std::io::Result<std::sync::Arc<AppsWatch>> {
         let apps = std::sync::Arc::new(AppsWatch {
             each: std::sync::Mutex::new(dirs.iter().map(|_| AppsDir::default()).collect()),
             dirs,
             scan,
+            wine,
             watch: Default::default(),
             armed: Default::default(),
             started: std::sync::Once::new(),
@@ -879,7 +890,11 @@ impl AppsWatch {
             std::sync::OnceLock::new();
         let watch = WATCH.get_or_init(|| {
             let dirs = reprisefs::apps::default_dirs();
-            match AppsWatch::new(dirs, reprisefs::apps::scan_dir) {
+            let wine = WineLookup {
+                folders: Box::new(reprisefs::wine::watched_folders),
+                entry: Box::new(reprisefs::wine::entry),
+            };
+            match AppsWatch::new(dirs, reprisefs::apps::scan_dir, wine) {
                 Ok(watch) => Some(watch),
                 Err(e) => {
                     log::warn!("explorer: no watch on the applications folders: {e}");
@@ -934,12 +949,17 @@ impl AppsWatch {
         }
     }
 
-    /// Points the watch at every folder whose walk has returned.
+    /// Points the watch at every folder whose walk has returned, and at the program folders for a
+    /// Wine that brings no entry.
     fn arm(&self) {
+        let bins = (self.wine.folders)()
+            .into_iter()
+            .flat_map(|dir| reprisefs::wine::NAMES.map(|n| (dir.clone(), Some(n.into()))));
         let mut armed = reprisebus::mutex::lock(&self.armed);
-        let want: Vec<_> = (reprisebus::mutex::lock(&self.each).iter())
+        let mut want: Vec<_> = (reprisebus::mutex::lock(&self.each).iter())
             .flat_map(|d| d.watched.iter().flatten().cloned())
             .collect();
+        want.extend(bins);
         if *armed == want {
             return;
         }
@@ -957,7 +977,7 @@ impl AppsWatch {
     /// hold of both locks so the merge is never older than a scan taken. Whether to scan again.
     fn publish(&self, i: usize, last: reprisefs::apps::DirApps) -> bool {
         // Read before the locks, as a folder of `PATH` may not answer.
-        let wine = (!cfg!(test)).then(reprisefs::wine::entry).flatten();
+        let wine = (self.wine.entry)();
         let mut found = reprisebus::mutex::lock(&self.found);
         let mut each = reprisebus::mutex::lock(&self.each);
         let again = each[i].running == Some(true);
@@ -1111,7 +1131,8 @@ impl AppIndex {
     }
 
     /// Listed programs keep their places (an open menu's rows index them) and stand over the scan's;
-    /// a [`AppIndex::provisional`] one takes the scan's entry, or is withdrawn once gone from it.
+    /// a [`AppIndex::provisional`] one, and a Wine's without an entry of its own, takes the scan's
+    /// entry, or is withdrawn once gone from it.
     fn merge(&mut self, found: Vec<reprisefs::apps::AppEntry>, complete: bool) {
         self.scan = None;
         let at: std::collections::HashMap<_, _> = (found.iter().enumerate())
@@ -1119,7 +1140,8 @@ impl AppIndex {
             .collect();
         let mut held_ids = vec![false; found.len()];
         for held in &mut self.apps {
-            let provisional = self.provisional.contains(&held.id);
+            let provisional =
+                self.provisional.contains(&held.id) || reprisefs::wine::is_own_entry(held);
             match at.get(&held.id) {
                 Some(&i) => {
                     held_ids[i] = true;

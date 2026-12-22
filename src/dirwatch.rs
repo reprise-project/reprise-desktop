@@ -219,6 +219,12 @@ impl DirWatch {
         self.adopt(added);
     }
 
+    /// The merged want of the last [`DirWatch::plan`].
+    #[cfg(test)]
+    pub fn wants(&self) -> &[Want] {
+        &self.want
+    }
+
     /// A sync without looking up a path: drops and updates the watches, and returns
     /// the directories still to watch or to watch for a wider mask, for [`Adds::run`] on a thread (a directory on a mount
     /// that stopped answering blocks it) and [`DirWatch::adopt`] after.

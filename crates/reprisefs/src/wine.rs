@@ -8,8 +8,13 @@ use crate::apps::{self, AppEntry};
 /// The entry's desktop-file id, which no file has.
 pub(crate) const ID: &str = "reprise-wine.desktop";
 
+/// Whether `app` is the entry [`entry`] makes.
+pub fn is_own_entry(app: &AppEntry) -> bool {
+    app.id == ID
+}
+
 /// The program's name in those packages, then its common one.
-const NAMES: [&str; 2] = ["wine-stable", "wine"];
+pub const NAMES: [&str; 2] = ["wine-stable", "wine"];
 
 const EXE_TYPES: [&str; 4] = [
     "application/x-ms-dos-executable",
@@ -37,6 +42,30 @@ fn entry_on(installed: impl Fn(&str) -> bool) -> Option<AppEntry> {
          StartupNotify=true\nNoDisplay=true\nMimeType={types};\n"
     );
     apps::parse_desktop_any(&text, &ID.parse().ok()?)
+}
+
+/// The folders of `PATH` a package puts a Wine in, each once: one of [`NAMES`] coming or going there
+/// changes [`entry`] with no change to an applications folder. One outside `/usr` and `/opt`, as a
+/// folder under home on a mount that may not answer, is left out.
+pub fn watched_folders() -> Vec<std::path::PathBuf> {
+    folders_on(&std::env::var_os("PATH").unwrap_or_default())
+}
+
+fn folders_on(path_var: &std::ffi::OsStr) -> Vec<std::path::PathBuf> {
+    let mut out = Vec::new();
+    let system = |p: &std::path::Path| {
+        ["/usr", "/opt", "/bin", "/sbin"]
+            .iter()
+            .any(|top| p.starts_with(top))
+    };
+    for dir in std::env::split_paths(path_var).filter(|p| system(p)) {
+        if let Ok(real) = std::fs::canonicalize(dir)
+            && !out.contains(&real)
+        {
+            out.push(real);
+        }
+    }
+    out
 }
 
 /// Adds `wine` ([`entry`]) to the index `apps`, last, for the types no entry there names; not at
@@ -96,6 +125,13 @@ mod tests {
                 assert_eq!(asked, Some(Asked::Typed), "{mime}");
             }
         }
+    }
+
+    #[test]
+    fn a_wine_is_watched_for_once_in_each_system_folder_of_path() {
+        let bin = std::fs::canonicalize("/usr/bin").unwrap();
+        let path = "/home/u/.local/bin:/usr/bin:/usr/bin/:/usr/reprise-none/bin:bin:";
+        assert_eq!(folders_on(path.as_ref()), [bin]);
     }
 
     #[test]
