@@ -354,6 +354,8 @@ pub struct Explorer {
     pub drives: Vec<reprisefs::places::Drive>,
     /// Tells a drive's root apart from a plain folder in the tree.
     pub drive_mounts: Vec<PathBuf>,
+    /// Where gvfs mounts shares and phones ([`reprisefs::netshare::mounts_dir`]).
+    pub(crate) gvfs_dir: PathBuf,
     mounts_seen: String,
     /// Computer's drives' space, read at each listing ([`space`]).
     pub(crate) spaces: space::Spaces,
@@ -1425,6 +1427,7 @@ impl Explorer {
             tree_places: Default::default(),
             tree_art: Vec::new(),
             drive_mounts: Vec::new(),
+            gvfs_dir: reprisefs::netshare::mounts_dir(),
             drives: Vec::new(),
             mounts_seen: String::new(),
             spaces: Default::default(),

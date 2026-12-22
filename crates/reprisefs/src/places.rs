@@ -636,6 +636,17 @@ pub(crate) fn mount_point_by_id(mountinfo: &[u8], id: u64) -> Option<PathBuf> {
     })
 }
 
+/// Whether the drive or share that folder `shown` was on is gone: nothing below the folder it was
+/// mounted in is left. That is udisks' for a user's drives (`/run/media/USER`, `/media/USER`, or
+/// the folder over it for a mount right there) or `gvfs` ([`crate::netshare::mounts_dir`]). `left`
+/// is the nearest folder of the path still there, `mounted` whether it is a mount point.
+pub fn mount_went(shown: &Path, left: &Path, mounted: bool, gvfs: &Path) -> bool {
+    let media = |d: &Path| d == Path::new("/run/media") || d == Path::new("/media");
+    let holder = (shown.ancestors().skip(1))
+        .find(|&d| d == gvfs || media(d) || d.parent().is_some_and(media));
+    holder.is_some_and(|h| h.starts_with(left) && (h != left || h == gvfs || !mounted))
+}
+
 /// Whether `mount_point` is under `/run/media` or `/media`, where udisks mounts the drives a user
 /// plugs in or opens.
 pub(crate) fn drive_mount(mount_point: &Path) -> bool {
@@ -1188,6 +1199,33 @@ fn root_of(mounts: &[u8]) -> Option<(String, String)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_drive_or_share_went_when_nothing_is_left_below_the_folder_it_was_mounted_in() {
+        let gvfs = Path::new("/run/user/1000/gvfs");
+        let went = |shown: &str, left: &str, mounted| {
+            mount_went(Path::new(shown), Path::new(left), mounted, gvfs)
+        };
+        let share = "/run/user/1000/gvfs/sftp:host=nas";
+        assert!(went(&format!("{share}/a"), "/run/user/1000/gvfs", true));
+        assert!(!went(&format!("{share}/a"), share, false));
+        assert!(went("/run/media/ann/STICK/a", "/run/media/ann", false));
+        assert!(went("/run/media/ann/STICK/a", "/run", true));
+        assert!(!went(
+            "/run/media/ann/STICK/a",
+            "/run/media/ann/STICK",
+            true
+        ));
+        assert!(went("/media/nas/Photos", "/media/nas", false));
+        assert!(
+            !went("/media/nas/Photos", "/media/nas", true),
+            "a folder deleted on a server mounted right there"
+        );
+        assert!(
+            !went("/home/ann/src/gvfs/daemon", "/home/ann/src/gvfs", false),
+            "a folder that only has the name"
+        );
+    }
 
     #[test]
     fn a_dialog_starts_in_the_user_folder_else_home() {

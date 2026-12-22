@@ -26,9 +26,11 @@ pub const HOVER: Duration = Duration::from_millis(900);
 pub const POINT: Duration = Duration::from_millis(reprisekit::pointer::POINT_MS);
 
 /// What [`Explorer::follow_gone`] asks of the file system: the nearest folder at or above the
-/// gone one, and the folders above the old place that still exist, nearest first.
+/// gone one, whether that is a mount point, and the folders above the old place that still exist,
+/// nearest first.
 pub(crate) struct Gone {
     nearest: Option<PathBuf>,
+    mounted: bool,
     above: Vec<PathBuf>,
 }
 
@@ -603,20 +605,24 @@ impl Explorer {
     }
 
     /// The folder shown, or one above it, was deleted or moved away: show the nearest folder that exists at or above
-    /// `from` (its new path after a rename in place, else its old one) in its place in the history. Which folders
-    /// still exist is asked on a listing thread; a later answer (a dead mount) lands on a wake
+    /// `from` (its new path after a rename in place, else its old one) in its place in the history, or Computer when
+    /// its whole drive or share went. Which folders still exist is asked on a listing thread; a later answer (a dead mount) lands on a wake
     /// ([`Explorer::take_gone`]), dropped if the window has moved on by then.
     pub(crate) fn follow_gone(&mut self, from: &Path, ctx: &mut Ctx) -> Reply {
         let from = from.to_path_buf();
         let old = self.place.path();
-        let read = move || Gone {
-            nearest: from.ancestors().find(|p| p.is_dir()).map(Path::to_path_buf),
-            above: old
-                .iter()
-                .flat_map(|o| o.ancestors())
-                .filter(|p| p.is_dir())
-                .map(Path::to_path_buf)
-                .collect(),
+        let read = move || {
+            let nearest = from.ancestors().find(|p| p.is_dir());
+            Gone {
+                nearest: nearest.map(Path::to_path_buf),
+                mounted: nearest.is_some_and(reprisefs::listing::is_mount_root),
+                above: old
+                    .iter()
+                    .flat_map(|o| o.ancestors())
+                    .filter(|p| p.is_dir())
+                    .map(Path::to_path_buf)
+                    .collect(),
+            }
         };
         match self.read_job(ctx, read) {
             Ok(gone) => self.follow_gone_to(gone, ctx),
@@ -639,7 +645,13 @@ impl Explorer {
         let Some(dir) = gone.nearest else {
             return self.refresh(ctx);
         };
-        let place = Place::from_path(&dir);
+        let went = self.place.path().is_some_and(|shown| {
+            reprisefs::places::mount_went(&shown, &dir, gone.mounted, &self.gvfs_dir)
+        });
+        let place = match went {
+            true => Place::Computer,
+            false => Place::from_path(&dir),
+        };
         if place == self.place {
             return self.refresh(ctx);
         }
