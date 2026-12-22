@@ -282,6 +282,11 @@ impl RefInstall {
         }
     }
 
+    /// The app's id.
+    pub fn app_id(&self) -> &str {
+        &self.app.id
+    }
+
     /// The sheet has named `host`.
     pub fn tell(&mut self, host: &str) {
         self.told.insert(host.into());

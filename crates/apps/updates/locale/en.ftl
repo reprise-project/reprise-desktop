@@ -262,6 +262,11 @@ installer-sources-left =
         [one] stays
        *[other] stay
     }: { $list }.
+# $folders holds the folders of Start's Programs menu: "Internet, Office".
+installer-in-start = { $count ->
+    [one] It is in Start under { $folders }.
+   *[other] Its programs are in Start under { $folders }.
+}
 installer-waiting-flatpak = Waiting for Flatpak to stop
 installer-undoing = Removing what it installed before the cancel
 installer-no-bus = There is no system bus.

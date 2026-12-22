@@ -1213,6 +1213,7 @@ installsheet-cannot-install = Reprise cannot install { $name }.
 installsheet-cannot-uninstall = Reprise cannot uninstall { $name }.
 installsheet-install = &Install
 installsheet-uninstall = &Uninstall
+installsheet-run = &Run
 installsheet-only-me = Only for &me
 installsheet-reinstall = &Reinstall
 batchrename-bad-names =
