@@ -73,8 +73,12 @@ impl Purpose {
         }
     }
 
-    fn prompt(self, who: &str) -> String {
+    fn prompt(self, who: &str, rows: &[Row]) -> String {
+        let screens = rows.iter().any(|r| r.screen);
+        let windows = rows.iter().any(|r| !r.screen);
         match self {
+            Purpose::Share if !windows => tr!("picker-share-screen-prompt", who = who),
+            Purpose::Share if !screens => tr!("picker-share-window-prompt", who = who),
             Purpose::Share => tr!("picker-share-prompt", who = who),
             Purpose::Screenshot => tr!("picker-screenshot-prompt", who = who),
         }
@@ -415,7 +419,7 @@ fn build_form(
     let on_window = picked_row(rows, &tree).is_some_and(|i| !rows[i].screen);
     let mut items = Vec::from(dialog::wrapping_header(
         w,
-        purpose.prompt(&crate::permit::who(app)),
+        purpose.prompt(&crate::permit::who(app), rows),
         purpose.note(),
     ));
     items.extend([
@@ -1196,6 +1200,31 @@ mod tests {
     }
 
     #[test]
+    fn the_share_prompt_names_only_the_kinds_listed() {
+        let prompt = |rows: &[Row]| {
+            let f = build_form(
+                Purpose::Share,
+                rows,
+                None,
+                false,
+                None,
+                None,
+                "Meet",
+                |_| None,
+            );
+            match f.item("prompt").map(|i| &i.control) {
+                Some(Control::Lines(lines)) => lines.concat(),
+                other => panic!("the prompt is lines, not {other:?}"),
+            }
+        };
+        let (screens, windows): (Vec<_>, Vec<_>) = rows().into_iter().partition(|r| r.screen);
+        let both = "Meet wants to see your screen or a window.";
+        assert_eq!(prompt(&rows()), both);
+        assert_eq!(prompt(&screens), "Meet wants to see your screen.");
+        assert_eq!(prompt(&windows), "Meet wants to see one of your windows.");
+    }
+
+    #[test]
     fn remember_is_offered_only_when_asked_and_starts_off() {
         assert_eq!(
             build_form(Purpose::Share, &rows(), None, false, None, None, "", |_| {
@@ -1903,7 +1932,7 @@ mod tests {
                 let u = f.units();
                 let px = u.px(ctx.base_px());
                 let prompt = f.flowed(f.item("prompt").unwrap());
-                let words = Purpose::Share.prompt(app);
+                let words = Purpose::Share.prompt(app, &rows());
                 let width = u.rect(prompt).width;
                 let lines = reprisekit::text::wrap(ctx.text.dialog(f.font), &words, width, px);
                 let name = format!("{i:?} {client:?}");
