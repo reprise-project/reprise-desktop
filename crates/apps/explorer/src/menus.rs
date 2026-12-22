@@ -96,7 +96,7 @@ pub struct MenuState {
     pub print: bool,
     /// The item is a local file with an editor ([`reprisefs::props::editor`]): the menu has Edit.
     pub edit: bool,
-    /// Every item picked is a local picture, a JPEG among them: the menu has Rotate Clockwise and
+    /// Every item picked is a local picture, a JPEG or PNG among them: the menu has Rotate Clockwise and
     /// Rotate Counterclockwise.
     pub rotate: bool,
     /// The item is a lone local picture the desktop shows: the menu has Set as Desktop

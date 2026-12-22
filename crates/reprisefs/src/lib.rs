@@ -66,6 +66,7 @@ pub mod pictures;
 pub mod pins;
 pub mod pipe;
 pub mod places;
+pub mod pngturn;
 pub mod portable;
 pub mod program;
 pub mod progress;

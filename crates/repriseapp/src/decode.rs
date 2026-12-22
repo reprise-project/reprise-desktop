@@ -133,11 +133,7 @@ impl Budget {
     }
 }
 
-/// The machine's memory in bytes, from `/proc/meminfo`.
-pub fn mem_total() -> Option<u64> {
-    let meminfo = std::fs::read_to_string("/proc/meminfo").ok()?;
-    reprisefs::sysinfo::mem_total_kb(&meminfo).map(|kb| kb * 1024)
-}
+pub use reprisefs::sysinfo::mem_total;
 
 /// Bytes a file may hold before it is skipped rather than decoded; the
 /// thumbnail worker reads every image in a folder unasked.

@@ -1939,8 +1939,8 @@ mod saving {
     use super::*;
     use image::ImageEncoder as _;
     use reprisefs::orient::Orient;
+    use reprisefs::pngturn::Encoder;
     use reprisefs::stillfile::Pixels;
-    use save::Encoder;
     use std::os::unix::fs::PermissionsExt;
 
     /// A 4x2 PNG, every pixel its own colour, its left column half see-through.
@@ -2036,7 +2036,7 @@ mod saving {
     /// [`apng`] with `tiff` in an eXIf chunk.
     fn apng_with_exif(tiff: &[u8]) -> Vec<u8> {
         let png = apng();
-        let exif = crate::save::chunk(*b"eXIf", tiff).unwrap();
+        let exif = reprisefs::pngturn::chunk(*b"eXIf", tiff).unwrap();
         [&png[..33], &exif, &png[33..]].concat()
     }
 
@@ -2513,7 +2513,7 @@ mod saving {
         let path = dir.path().join("late.png");
         let png = see_through_png();
         let end = png.len() - 12;
-        let exif = crate::save::chunk(*b"eXIf", &orientation_tiff(6)).unwrap();
+        let exif = reprisefs::pngturn::chunk(*b"eXIf", &orientation_tiff(6)).unwrap();
         std::fs::write(&path, [&png[..end], &exif, &png[end..]].concat()).unwrap();
         let mut ctx = test_ctx();
         let mut v = opened(path.clone());

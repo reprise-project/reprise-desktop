@@ -486,16 +486,16 @@ impl Explorer {
         self.items.get(i).and_then(editor_of).is_some() && self.selected_local().is_some()
     }
 
-    /// Whether the selection offers Rotate: local pictures, one or several, with a JPEG among
-    /// them, the one type that turns in its file ([`reprisefs::turn`]).
+    /// Whether the selection offers Rotate: local pictures, one or several, with one
+    /// among them of a type that turns in its file ([`reprisefs::turn::turns`]).
     pub(crate) fn offers_rotate(&self) -> bool {
         self.selected_local().is_some_and(|items| {
             (items.iter()).all(|it| it.is_image() && it.shortcut.is_none())
-                && (items.iter()).any(|it| it.mime.as_deref() == Some("image/jpeg"))
+                && (items.iter()).any(|it| it.mime.as_deref().is_some_and(reprisefs::turn::turns))
         })
     }
 
-    /// Rotate Clockwise (`cw`) or Counterclockwise on the picked pictures, each JPEG in its file.
+    /// Rotate Clockwise (`cw`) or Counterclockwise on the picked pictures, each in its file.
     /// The turned ones are one Undo; a box names those left as they are and why.
     pub(crate) fn rotate(&mut self, cw: bool, ctx: &mut Ctx) -> Reply {
         let Some(items) = self.selected_local() else {
