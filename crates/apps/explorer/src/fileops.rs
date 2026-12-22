@@ -498,11 +498,8 @@ impl Explorer {
     /// the Recycle Bin or an unmounted volume (listed by its device) has none to copy.
     pub(crate) fn selected_local(&self) -> Option<Vec<&reprisefs::listing::Item>> {
         let items: Vec<_> = self.picked().map(|(_, it)| it).collect();
-        let local = |it: &&reprisefs::listing::Item| {
-            it.trashed.is_none()
-                && it.path.is_absolute()
-                && !(it.drive.is_some() && it.path.starts_with("/dev"))
-        };
+        let local =
+            |it: &&reprisefs::listing::Item| it.trashed.is_none() && crate::place::on_disk(it);
         (self.place != Place::RecycleBin && !items.is_empty() && items.iter().all(local))
             .then_some(items)
     }

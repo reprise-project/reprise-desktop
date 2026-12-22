@@ -3,6 +3,7 @@
 //! and panes show its folders, those on a server too, Explorer's Favorites every bookmark. [`Pins`] watches the
 //! file and reads it off the caller's loop.
 
+use std::borrow::Cow;
 use std::ffi::{OsStr, OsString};
 use std::io;
 use std::os::unix::ffi::OsStringExt;
@@ -71,9 +72,10 @@ impl From<&Target> for Target {
 
 impl Target {
     /// What folder `dir` is kept as: by its address on a connected share, whose folder goes when
-    /// it disconnects, else as itself.
+    /// it disconnects, or in Network, where the address stands for the folder; else as itself.
     pub fn of(dir: PathBuf) -> Target {
-        match crate::netshare::address_of(&dir) {
+        use crate::netshare::{address_in, address_of};
+        match address_of(&dir).or_else(|| address_in(&dir)) {
             Some(uri) => Target::Uri(uri),
             None => Target::Folder(dir),
         }
@@ -205,7 +207,8 @@ struct Entry {
 struct Line {
     /// The bookmark on it; None for a blank line, a comment or text with no URI.
     entry: Option<Entry>,
-    /// The line as read, without its ending, written back byte for byte; None once edited.
+    /// The line as read, without its ending, written back byte for byte but for what [`mended`]
+    /// puts right; None once edited.
     raw: Option<Vec<u8>>,
     /// The line ends in CR LF rather than LF.
     crlf: bool,
@@ -244,9 +247,10 @@ impl Bookmarks {
                 Some(line) => (line, true),
                 None => (line, false),
             };
+            let line = mended(line);
             lines.push(Line {
-                entry: parse_line(line),
-                raw: Some(line.to_vec()),
+                entry: parse_line(&line),
+                raw: Some(line.into_owned()),
                 crlf,
             });
             rest = next;
@@ -450,6 +454,26 @@ pub fn label_for(target: &Target, name: &str) -> Option<String> {
         .collect();
     let clean = clean.trim();
     (!clean.is_empty() && clean != target.default_name()).then(|| clean.to_string())
+}
+
+/// `line` with the address it means where it spells a server's as a file: `file://smb://nas/a`,
+/// the address escaped once more, as a path is, or not. Any other line as it is.
+fn mended(line: &[u8]) -> Cow<'_, [u8]> {
+    let (uri, label) = line.split_at(line.iter().position(|&b| b == b' ').unwrap_or(line.len()));
+    let address = (uri.strip_prefix(b"file://"))
+        .and_then(|rest| std::str::from_utf8(rest).ok())
+        .and_then(|rest| {
+            let path = crate::trash::percent_decode(rest);
+            let uri = match path.iter().all(u8::is_ascii_graphic) {
+                true => OsString::from_vec(path),
+                false => rest.into(),
+            };
+            crate::netshare::address_in(Path::new(&uri))
+        });
+    match address {
+        Some(uri) => Cow::Owned([uri.as_bytes(), label].concat()),
+        None => Cow::Borrowed(line),
+    }
 }
 
 /// A bookmark line's target and label, a folder on a share by its address ([`Target::of`]); None for a blank line, a `#` comment or a line with no
@@ -1150,6 +1174,37 @@ smb://nas/My%20Files\n";
         assert!(!b.pin(share), "pinned already");
         assert!(b.text().starts_with(old));
         assert!(b.unpin(share) && b.text().starts_with("smb://NAS/public/x/"));
+    }
+
+    #[test]
+    fn a_server_or_share_in_network_is_pinned_by_its_address() {
+        let mut b = Bookmarks::default();
+        assert!(b.pin(Path::new("smb://nas/")) && b.pin(Path::new("smb://nas/My%20Letters")));
+        assert!(
+            !b.pin(Path::new("smb://nas/My%20Letters")),
+            "pinned already"
+        );
+        assert_eq!(b.text(), "smb://nas/\nsmb://nas/My%20Letters\n");
+        let pins = shown(&b, &HashSet::new());
+        let names: Vec<&str> = pins.iter().map(|p| p.label.as_str()).collect();
+        assert_eq!(names, ["nas", "My Letters on nas"]);
+        assert!(pins.iter().all(|p| p.present));
+    }
+
+    #[test]
+    fn a_server_address_spelled_as_a_file_reads_as_the_address_and_is_written_right() {
+        let kept = "file:///srv/a A\r\nfile://otherhost/srv/x\n# file://smb://nas/x\n";
+        let mut file = format!("{kept}file://smb://bob@nas:445/My%2520Letters L").into_bytes();
+        file.extend_from_slice(b"\xe9\nfile://smb://nas/a%20b\n");
+        let mut b = Bookmarks::parse(&file);
+        let targets: Vec<Target> = b.entries().map(|(t, _)| t.clone()).collect();
+        let letters = Target::Uri("smb://bob@nas:445/My%20Letters".into());
+        assert_eq!(targets[2], letters);
+        assert!(!b.pin(&letters), "pinned already");
+        assert!(b.pin(Path::new("/srv/z")));
+        let mut want = format!("{kept}smb://bob@nas:445/My%20Letters L").into_bytes();
+        want.extend_from_slice(b"\xe9\nsmb://nas/a%20b\nfile:///srv/z\n");
+        assert_eq!(b.bytes(), want);
     }
 
     #[test]

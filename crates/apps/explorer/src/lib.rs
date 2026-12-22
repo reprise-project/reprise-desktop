@@ -3543,6 +3543,15 @@ impl Explorer {
         self.items.get(i).filter(|it| it.is_dir)
     }
 
+    /// Where the one selected folder is, a server or share in Network by its address; None for an
+    /// unmounted drive or phone, which has no folder yet.
+    pub(crate) fn selected_target(&self) -> Option<reprisefs::pins::Target> {
+        use reprisefs::pins::Target;
+        let it = self.selected_folder()?;
+        let target = Target::of(it.path.clone());
+        (place::on_disk(it) || matches!(target, Target::Uri(_))).then_some(target)
+    }
+
     /// Opens folder item `it` here or in a new tab. A symlink opens its target, resolved on a
     /// listing thread since the link's mount may be dead; a late answer lands on a wake
     /// ([`Explorer::take_followed`]), dropped if the window has moved on by then.

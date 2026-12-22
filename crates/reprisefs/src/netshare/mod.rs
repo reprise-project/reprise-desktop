@@ -446,6 +446,13 @@ pub fn address_of(path: &Path) -> Option<String> {
     (Address::parse(&uri).is_some_and(|a| a.host == host)).then_some(uri)
 }
 
+/// The address a server or share listed in Network is kept by, `path` holding its URI in place of
+/// a folder's path; None for a folder's own path and for one no address of [`SCHEMES`] reaches.
+pub fn address_in(path: &Path) -> Option<String> {
+    let text = path.to_str().filter(|t| t.contains("://"))?;
+    Address::parse(text).map(|a| a.uri())
+}
+
 /// The folder of the mounted `shares` that address `uri` names. An address without a user is on
 /// whichever share of that server is mounted, one mounted without a user first.
 pub fn folder_of(uri: &str, shares: &[Share]) -> Option<PathBuf> {

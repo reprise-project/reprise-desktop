@@ -541,8 +541,8 @@ impl Explorer {
                 None => Reply::none(),
             },
             Command::Pin(pin) => {
-                if let Some(dir) = self.selected_folder().map(|it| it.path.clone()) {
-                    self.set_pinned(&dir, pin);
+                if let Some(dir) = self.selected_target() {
+                    self.set_pinned(dir, pin);
                 }
                 Reply::none()
             }
