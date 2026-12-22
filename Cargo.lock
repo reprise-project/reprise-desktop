@@ -5771,6 +5771,7 @@ dependencies = [
 name = "reprise-schedtasks"
 version = "0.1.0"
 dependencies = [
+ "async-channel",
  "futures-util",
  "libc",
  "log",

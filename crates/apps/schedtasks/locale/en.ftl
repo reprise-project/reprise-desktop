@@ -174,7 +174,8 @@ failed-timeout = '{ $name }' ran out of time.
 failed-not-started = '{ $name }' failed before the program started.
 # $result is how systemd says the run ended.
 failed-other = '{ $name }' failed: { $result }.
-failed-output = View Output in Scheduled Tasks shows what it wrote.
+# The button that opens what the task wrote.
+failed-view = View Output
 
 ## Delete; $name is the task's name, $unit its timer
 delete-title = Delete Task

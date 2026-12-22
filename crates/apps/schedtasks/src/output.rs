@@ -16,9 +16,40 @@ pub const TEXT: &str = "text";
 pub const REFRESH: &str = "refresh";
 pub const CLOSE: &str = "close";
 
-pub struct Output {
-    /// The service shown, `backup.service`.
+/// Which of a task's journal lines to show.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Source {
+    /// `backup.service`.
     pub service: String,
+    /// The invocation ID of the one run shown; None for the service's latest lines.
+    pub run: Option<String>,
+}
+
+impl Source {
+    /// Run `run` of `service`, an empty one its latest lines.
+    pub fn new(service: &str, run: &str) -> Source {
+        Source {
+            service: service.into(),
+            run: (!run.is_empty()).then(|| run.into()),
+        }
+    }
+
+    /// The `journalctl` arguments that pick its lines: the service's own and the manager's about
+    /// it.
+    fn filter(&self) -> Vec<String> {
+        let mut args = vec![format!("--user-unit={}", self.service)];
+        if let Some(run) = &self.run {
+            // The first field is on the run's own lines, the second on the manager's.
+            args.push(format!("_SYSTEMD_INVOCATION_ID={run}"));
+            args.push("+".into());
+            args.push(format!("USER_INVOCATION_ID={run}"));
+        }
+        args
+    }
+}
+
+pub struct Output {
+    pub source: Source,
     name: String,
     is_12h: bool,
     pub form: Form,
@@ -32,8 +63,8 @@ pub enum Outcome {
 }
 
 impl Output {
-    /// The window for `service` of task `name`, saying it reads until [`Output::show`].
-    pub fn new(service: &str, name: &str, is_12h: bool) -> Output {
+    /// The window for `source` of task `name`, saying it reads until [`Output::show`].
+    pub fn new(source: Source, name: &str, is_12h: bool) -> Output {
         let by = CLIENT.1 - MARGIN - BUTTON_H;
         let memo = Rect::new(MARGIN, MARGIN, CLIENT.0 - 2 * MARGIN, by - 2 * MARGIN);
         let refresh_x = CLIENT.0 - MARGIN - 2 * BUTTON_W - 6;
@@ -56,7 +87,7 @@ impl Output {
             ),
         ];
         let mut o = Output {
-            service: service.into(),
+            source,
             name: name.into(),
             is_12h,
             form: Form::new(items),
@@ -117,11 +148,11 @@ impl Output {
     }
 }
 
-/// The last [`LINES`] entries the journals the user may read hold for user unit `unit`, its own
-/// output and the manager's lines about it, as `journalctl --output=json` writes them.
-pub fn journal(unit: &str) -> Result<String, String> {
+/// The last [`LINES`] entries the journals the user may read hold for `source`, as
+/// `journalctl --output=json` writes them.
+pub fn journal(source: &Source) -> Result<String, String> {
     let out = std::process::Command::new("journalctl")
-        .arg(format!("--user-unit={unit}"))
+        .args(source.filter())
         .arg(format!("--lines={LINES}"))
         .args(["--no-pager", "--quiet"])
         .args(reprisefs::journal::JSON_ARGS)
@@ -136,4 +167,25 @@ pub fn journal(unit: &str) -> Result<String, String> {
         });
     }
     Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_runs_output_leaves_out_the_services_other_runs() {
+        let latest = Source::new("backup.service", "");
+        assert_eq!(latest.filter(), ["--user-unit=backup.service"]);
+        let run = "8ad5d81b5f154701a47dc7732deb907d";
+        assert_eq!(
+            Source::new("backup.service", run).filter(),
+            [
+                "--user-unit=backup.service",
+                "_SYSTEMD_INVOCATION_ID=8ad5d81b5f154701a47dc7732deb907d",
+                "+",
+                "USER_INVOCATION_ID=8ad5d81b5f154701a47dc7732deb907d",
+            ]
+        );
+    }
 }
