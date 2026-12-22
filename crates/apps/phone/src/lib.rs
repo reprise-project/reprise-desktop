@@ -14,6 +14,7 @@ use std::sync::mpsc::Receiver;
 
 use repriseapp::{App, Ctx, Event, Poster, Reply, WinId};
 use reprisebus::kdeconnect::{self, Device};
+use reprisebus::portal;
 use reprisekit::raster::Canvas;
 
 use tray::TrayMsg;
@@ -65,21 +66,11 @@ impl PhoneApp {
                     .find(|d| d.id == id)
                     .map_or_else(|| id.clone(), |d| d.name.clone());
                 let said = self.sends.as_ref().map(|(poster, _)| poster.clone());
-                on_bus("send", move |conn| {
-                    let title = reprisekit::tr!("send-title", name = name.as_str());
-                    let urls = reprisebus::wait(pick::files(
-                        conn,
-                        &title,
-                        &reprisekit::tr!("send-accept"),
-                    ))?;
-                    if urls.is_empty() {
-                        return Ok(());
+                on_thread("send", move || {
+                    let balloon = send(reprisebus::session(), &id, &name);
+                    if let (Some(said), Some(balloon)) = (said, balloon) {
+                        said.post(balloon);
                     }
-                    let sent = reprisebus::wait(kdeconnect::share(conn, &id, &urls));
-                    if let Some(said) = said {
-                        said.post(reprisefs::sendto::phone_balloon(&name, &urls, sent.is_ok()));
-                    }
-                    sent
                 });
             }
             TrayMsg::Status(_) | TrayMsg::NoDevices => {}
@@ -135,18 +126,46 @@ impl PhoneApp {
     }
 }
 
+/// Sends the files picked in an Open dialog to KDE Connect's device `id`, called `name`, and
+/// returns the balloon that says how it went; None when the dialog was cancelled.
+fn send(bus: zbus::Result<zbus::Connection>, id: &str, name: &str) -> Option<Balloon> {
+    let title = reprisekit::tr!("send-title", name = name);
+    let accept = reprisekit::tr!("send-accept");
+    let picked = bus.map_err(portal::Error::Bus).and_then(|conn| {
+        let urls = reprisebus::wait(pick::files(&conn, &title, &accept))?;
+        Ok((conn, urls))
+    });
+    let (conn, urls) = match picked {
+        Ok((_, urls)) if urls.is_empty() => return None,
+        Ok(picked) => picked,
+        Err(e) => {
+            log::warn!("phone send: no files picked: {e}");
+            return Some(tray::no_dialog_balloon(name));
+        }
+    };
+    let sent = reprisebus::wait(kdeconnect::share(&conn, id, &urls));
+    if let Err(e) = &sent {
+        log::warn!("phone send: {e}");
+    }
+    Some(reprisefs::sendto::phone_balloon(name, &urls, sent.is_ok()))
+}
+
 /// Runs `call` on the session bus on a thread of its own, logging its failure.
 fn on_bus(
     what: &'static str,
     call: impl FnOnce(&zbus::Connection) -> zbus::Result<()> + Send + 'static,
 ) {
+    on_thread(what, move || {
+        if let Err(e) = reprisebus::session().and_then(|c| call(&c)) {
+            log::warn!("phone {what}: {e}");
+        }
+    });
+}
+
+fn on_thread(what: &'static str, job: impl FnOnce() + Send + 'static) {
     let spawned = std::thread::Builder::new()
         .name(format!("reprise-phone-{what}"))
-        .spawn(move || {
-            if let Err(e) = reprisebus::session().and_then(|c| call(&c)) {
-                log::warn!("phone {what}: {e}");
-            }
-        });
+        .spawn(job);
     if let Err(e) = spawned {
         log::warn!("could not start {what}: {e}");
     }
@@ -201,4 +220,63 @@ impl repriseapp::Extended for PhoneApp {
 /// Runs the program; `args` are the command line after the program's name.
 pub fn main(args: Vec<std::ffi::OsString>) {
     repriseapp::applet_main(&args, |_| PhoneApp::default());
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use reprisebus::testbus;
+    use std::collections::HashMap;
+    use zbus::{OwnedObjectPath, OwnedVariant, Variant};
+
+    /// A portal whose Open dialog ends at once with a Response of code `.0` picking one file.
+    struct FakeChooser(u32);
+
+    #[zbus::interface(name = "org.freedesktop.portal.FileChooser")]
+    impl FakeChooser {
+        async fn open_file(
+            &self,
+            _parent: String,
+            _title: String,
+            options: HashMap<String, OwnedVariant>,
+            #[zbus(connection)] conn: &zbus::Connection,
+            #[zbus(header)] hdr: zbus::message::Header<'_>,
+        ) -> zbus::fdo::Result<OwnedObjectPath> {
+            let token = String::try_from(options["handle_token"].try_clone().unwrap()).unwrap();
+            let path = portal::request_path(hdr.sender().unwrap().as_str(), &token);
+            let uris = vec!["file:///home/u/cat.jpg".to_string()];
+            let body = (self.0, HashMap::from([("uris", Variant::from(uris))]));
+            let to = None::<&str>;
+            conn.emit_signal(to, path.as_str(), portal::REQUEST, "Response", &body)
+                .await?;
+            Ok(OwnedObjectPath::try_from(path).unwrap())
+        }
+    }
+
+    #[test]
+    fn a_send_that_fails_at_any_step_says_so_and_a_cancelled_one_says_nothing() {
+        let said = |bus| send(bus, "p1", "Pixel").map(|(title, body)| format!("{title}|{body}"));
+        let no_dialog = "Could not send to Pixel|The Open dialog could not be shown.";
+        let no_bus = zbus::Error::Failure("no session bus".into());
+        assert_eq!(said(Err(no_bus)).as_deref(), Some(no_dialog));
+
+        let Some(bus) = testbus::bus_with_no_services() else {
+            return;
+        };
+        let conn = || reprisebus::wait(testbus::connect(&bus.1));
+        assert_eq!(said(Ok(conn())).as_deref(), Some(no_dialog), "no portal");
+        for (code, want) in [
+            (0, Some("Could not send to Pixel|cat.jpg")),
+            (1, None),
+            (2, Some(no_dialog)),
+        ] {
+            let desktop = conn();
+            reprisebus::wait(async {
+                testbus::serve(&desktop, portal::PORTAL_PATH, FakeChooser(code)).await;
+                desktop.request_name(portal::PORTAL).await.unwrap();
+            });
+            assert_eq!(said(Ok(conn())).as_deref(), want, "response code {code}");
+            reprisebus::wait(desktop.release_name(portal::PORTAL)).unwrap();
+        }
+    }
 }

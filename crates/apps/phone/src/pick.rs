@@ -16,7 +16,11 @@ fn uris(results: &HashMap<String, OwnedVariant>) -> Vec<String> {
 
 /// The files picked in an Open dialog titled `title` that takes several, as file URIs; none when
 /// it was cancelled.
-pub async fn files(conn: &Connection, title: &str, accept: &str) -> zbus::Result<Vec<String>> {
+pub async fn files(
+    conn: &Connection,
+    title: &str,
+    accept: &str,
+) -> Result<Vec<String>, portal::Error> {
     let picked = portal::request(conn, CHOOSER, "OpenFile", None, |mut options| {
         options.insert("multiple", Variant::from(true));
         options.insert("accept_label", Variant::from(accept.to_string()));
@@ -25,11 +29,8 @@ pub async fn files(conn: &Connection, title: &str, accept: &str) -> zbus::Result
     .await;
     match picked {
         Ok(results) => Ok(uris(&results)),
-        Err(portal::Error::Bus(e)) => Err(e),
-        Err(e) => {
-            log::debug!("no files picked: {e}");
-            Ok(Vec::new())
-        }
+        Err(portal::Error::Cancelled) => Ok(Vec::new()),
+        Err(e) => Err(e),
     }
 }
 

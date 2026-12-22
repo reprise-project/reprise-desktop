@@ -87,6 +87,11 @@ pub fn tooltip(devices: &[Device]) -> String {
     lines.join("\n")
 }
 
+/// The balloon for a send to the device called `name` whose Open dialog failed.
+pub fn no_dialog_balloon(name: &str) -> (String, String) {
+    (tr!("send-failed-title", name = name), tr!("send-no-dialog"))
+}
+
 /// `devices` is None while kdeconnectd is not running, which hides the icon.
 pub fn shown(devices: Option<&[Device]>) -> Shown {
     let list = devices.unwrap_or_default();
