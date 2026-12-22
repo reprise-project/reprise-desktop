@@ -4,6 +4,7 @@
 //! the manager reloads. The window never waits on the bus.
 
 use crate::model::{self, Task};
+use crate::output::Source;
 use crate::units::{self, NewTask};
 use futures_util::StreamExt;
 use repriseapp::Poster;
@@ -21,7 +22,7 @@ use zbus::{Connection, MatchRule, Message};
 pub const DEST: &str = "org.freedesktop.systemd1";
 pub const PATH: &str = "/org/freedesktop/systemd1";
 const MANAGER: &str = "org.freedesktop.systemd1.Manager";
-const UNIT: &str = "org.freedesktop.systemd1.Unit";
+pub const UNIT: &str = "org.freedesktop.systemd1.Unit";
 const TIMER: &str = "org.freedesktop.systemd1.Timer";
 const SERVICE: &str = "org.freedesktop.systemd1.Service";
 const PROPERTIES: &str = "org.freedesktop.DBus.Properties";
@@ -38,8 +39,8 @@ pub enum Cmd {
     Run(String),
     /// Stop that unit.
     Stop(String),
-    /// Read that unit's lines from the journal ([`crate::output::journal`]).
-    Output(String),
+    /// Read these lines from the journal ([`crate::output::journal`]).
+    Output(Source),
     /// Write `task`'s unit files ([`units::write`]), reload, and enable and start its timer.
     /// `taken` are the timers shown, whose names the new one keeps clear of.
     Create {
@@ -71,8 +72,8 @@ pub enum Update {
     Tasks(Result<Vec<Task>, String>),
     /// The manager refused a command; its message.
     Refused(Cmd, String),
-    /// A unit's journal lines, or why they could not be read.
-    Output(String, Result<String, String>),
+    /// Those journal lines, or why they could not be read.
+    Output(Source, Result<String, String>),
     /// New Task made this timer.
     Created(String),
 }
@@ -114,11 +115,11 @@ fn serve(rx: Receiver<Cmd>, post: Poster<Update>, shown: Arc<Mutex<HashSet<Strin
         let (outputs, batch): (Vec<Cmd>, Vec<Cmd>) =
             batch.into_iter().partition(|c| matches!(c, Cmd::Output(_)));
         for cmd in outputs {
-            if let Cmd::Output(unit) = cmd {
+            if let Cmd::Output(source) = cmd {
                 let post = post.clone();
                 spawn("reprise-schedtasks-journal", move || {
-                    let read = crate::output::journal(&unit);
-                    post.post(Update::Output(unit, read));
+                    let read = crate::output::journal(&source);
+                    post.post(Update::Output(source, read));
                 });
             }
         }
@@ -175,7 +176,8 @@ fn clocks() -> (u64, u64) {
     (clock(libc::CLOCK_REALTIME), clock(libc::CLOCK_MONOTONIC))
 }
 
-fn clock(id: libc::clockid_t) -> u64 {
+/// `id`'s time in µs.
+pub fn clock(id: libc::clockid_t) -> u64 {
     // SAFETY: `timespec` is plain data, and `clock_gettime` writes only `ts`.
     let ts = unsafe {
         let mut ts: libc::timespec = std::mem::zeroed();
@@ -185,7 +187,7 @@ fn clock(id: libc::clockid_t) -> u64 {
     ts.tv_sec as u64 * 1_000_000 + ts.tv_nsec as u64 / 1_000
 }
 
-async fn call<B>(conn: &Connection, method: &str, body: &B) -> zbus::Result<Message>
+pub async fn call<B>(conn: &Connection, method: &str, body: &B) -> zbus::Result<Message>
 where
     B: serde::Serialize + DynamicType,
 {
@@ -193,7 +195,11 @@ where
         .await
 }
 
-async fn get_all(conn: &Connection, path: &OwnedObjectPath, iface: &str) -> zbus::Result<Props> {
+pub async fn get_all(
+    conn: &Connection,
+    path: &OwnedObjectPath,
+    iface: &str,
+) -> zbus::Result<Props> {
     conn.call_method(Some(DEST), path, Some(PROPERTIES), "GetAll", &(iface,))
         .await?
         .body()

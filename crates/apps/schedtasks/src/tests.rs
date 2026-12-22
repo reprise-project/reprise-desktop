@@ -128,6 +128,11 @@ fn key(sym: u32, text: Option<&str>) -> Event {
     })
 }
 
+/// A service's latest lines.
+fn latest(service: &str) -> output::Source {
+    output::Source::new(service, "")
+}
+
 fn enabled(app: &SchedTasks, id: &str) -> bool {
     match app.form.item(id).map(|i| &i.control) {
         Some(Control::Button { enabled, .. }) => *enabled,
@@ -644,18 +649,18 @@ fn view_output_shows_the_services_journal_read_only() {
     assert!(!enabled(&w.app, VIEW_OUTPUT), "greyed with nothing picked");
     w.pick("backup.timer");
     w.press(VIEW_OUTPUT);
-    assert_eq!(w.sent(), [Cmd::Output("backup.service".into())]);
+    assert_eq!(w.sent(), [Cmd::Output(latest("backup.service"))]);
     let titles: Vec<String> = w.app.children().into_iter().map(|c| c.title).collect();
     assert_eq!(titles, ["Copy the photos Output"]);
     let text = |w: &Window| w.app.output.as_ref().unwrap().text();
     assert_eq!(text(&w), "Reading the journal...");
     w.tell(Update::Output(
-        "cleanup.service".into(),
+        latest("cleanup.service"),
         Ok("not this one".into()),
     ));
     assert_eq!(text(&w), "Reading the journal...", "another unit's lines");
     w.tell(Update::Output(
-        "backup.service".into(),
+        latest("backup.service"),
         Ok(r#"{"__REALTIME_TIMESTAMP":"1764126001000000","MESSAGE":"sent 4 files"}"#.into()),
     ));
     let line = format!("{} sent 4 files", model::when(1_764_126_001_000_000, false));
@@ -669,10 +674,10 @@ fn view_output_shows_the_services_journal_read_only() {
     };
     w.app.event(OUTPUT, Event::Key(a), &mut ctx);
     assert_eq!(text(&w), line, "read only");
-    w.tell(Update::Output("backup.service".into(), Ok(" \n".into())));
+    w.tell(Update::Output(latest("backup.service"), Ok(" \n".into())));
     assert_eq!(text(&w), "The journal holds no lines for this task yet.");
     w.tell(Update::Output(
-        "backup.service".into(),
+        latest("backup.service"),
         Err("No such file or directory (os error 2)".into()),
     ));
     assert_eq!(
@@ -681,6 +686,23 @@ fn view_output_shows_the_services_journal_read_only() {
     );
     w.app.event(OUTPUT, Event::CloseRequest, &mut ctx);
     assert!(w.app.output.is_none());
+}
+
+#[test]
+fn a_start_for_a_runs_output_opens_it_once_the_tasks_are_listed() {
+    let mut w = window();
+    let run = output::Source::new(&made().service, "8ad5d81b5f154701a47dc7732deb907d");
+    w.app.want_output = Some(run.clone());
+    w.tell(Update::Tasks(Ok(vec![backup(), made()])));
+    assert_eq!(w.app.output.as_ref().unwrap().source, run);
+    assert_eq!(w.sent(), [Cmd::Output(run.clone())]);
+    assert_eq!(w.app.picked().unwrap().timer, made().timer);
+    w.tell(Update::Output(latest(&made().service), Ok(String::new())));
+    let text = |w: &Window| w.app.output.as_ref().unwrap().text();
+    assert_eq!(text(&w), "Reading the journal...", "every run's lines");
+    w.app.output = None;
+    w.tell(Update::Tasks(Ok(vec![backup(), made()])));
+    assert!(w.app.output.is_none(), "only with the first list");
 }
 
 #[test]
@@ -996,7 +1018,7 @@ fn the_buttons_fit_their_labels() {
             ("enable".to_string(), form),
             (
                 "output".to_string(),
-                output::Output::new("backup.service", "Copy the photos", false).form,
+                output::Output::new(latest("backup.service"), "Copy the photos", false).form,
             ),
         ]
     });

@@ -172,6 +172,8 @@ struct SchedTasks {
     asking: Asks<DeleteAsk>,
     /// The timer New Task just made, picked once the list shows it.
     want_pick: Option<String>,
+    /// The output that opens with the first list ([`notice::wanted`]).
+    want_output: Option<output::Source>,
     big_icon: Option<Canvas>,
     warn_icon: Option<Canvas>,
     /// The icon scale the rows' icon, `big_icon` and `warn_icon` were fetched at.
@@ -252,6 +254,7 @@ impl SchedTasks {
             browse_host: Host::default(),
             asking: Asks::default(),
             want_pick: None,
+            want_output: None,
             big_icon: None,
             warn_icon: None,
             icons_scale: 0,
@@ -300,6 +303,19 @@ impl SchedTasks {
             }
         }
         self.sync();
+        if let Some(source) = self.want_output.take()
+            && let Some(i) = (self.tasks.iter()).position(|t| t.service == source.service)
+        {
+            self.list.view.selection.set_only(Some(i));
+            self.sync();
+            let name = self.tasks[i].name().to_string();
+            self.open_output(source, &name);
+        }
+    }
+
+    fn open_output(&mut self, source: output::Source, name: &str) {
+        self.send(Cmd::Output(source.clone()));
+        self.output = Some(output::Output::new(source, name, self.is_12h));
     }
 
     fn sort_tasks(&mut self) {
@@ -487,8 +503,7 @@ impl SchedTasks {
                 return Reply::redraw_all();
             }
             Act::Output => {
-                self.output = Some(output::Output::new(&t.service, t.name(), self.is_12h));
-                self.send(Cmd::Output(t.service));
+                self.open_output(output::Source::new(&t.service, ""), t.name());
                 return Reply::redraw_all();
             }
             Act::Edit if t.ours => {
@@ -560,8 +575,8 @@ impl SchedTasks {
                     self.sync();
                 }
                 Update::Created(timer) => self.want_pick = Some(timer),
-                Update::Output(unit, read) => {
-                    if let Some(o) = self.output.as_mut().filter(|o| o.service == unit) {
+                Update::Output(source, read) => {
+                    if let Some(o) = self.output.as_mut().filter(|o| o.source == source) {
                         o.show(read);
                     }
                 }
@@ -912,8 +927,8 @@ impl SchedTasks {
             output::Outcome::None => Reply::none(),
             output::Outcome::Redraw => Reply::redraw(),
             output::Outcome::Refresh => {
-                let unit = o.service.clone();
-                self.send(Cmd::Output(unit));
+                let source = o.source.clone();
+                self.send(Cmd::Output(source));
                 Reply::redraw()
             }
             output::Outcome::Close => {
@@ -1215,6 +1230,9 @@ pub fn main(args: Vec<OsString>) {
     {
         return notice::tell(&name.to_string_lossy());
     }
+    if args == [notice::FOLLOW] {
+        return notice::follow();
+    }
     if let [flag, dir, stem, boot] = args.as_slice()
         && flag == units::ONCE_PER_BOOT
     {
@@ -1225,7 +1243,9 @@ pub fn main(args: Vec<OsString>) {
         }
         return;
     }
-    repriseapp::run(Box::new(SchedTasks::new())).unwrap_or_else(|e| e.exit());
+    let mut app = SchedTasks::new();
+    app.want_output = notice::wanted(&args);
+    repriseapp::run(Box::new(app)).unwrap_or_else(|e| e.exit());
 }
 
 #[cfg(test)]
