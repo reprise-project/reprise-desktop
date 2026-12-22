@@ -134,6 +134,28 @@ fn the_script_question_fits_its_button_labels() {
     assert!(over.is_empty(), "{over:#?}");
 }
 
+#[test]
+fn mount_wears_the_shield_for_a_standard_account() {
+    use reprisekit::controls::dlgtemplate::BUTTON_IDS;
+    let mounts = |admin: bool| {
+        let mut ctx = test_ctx();
+        let mut ex = test_explorer(Place::Folder(std::env::temp_dir()), &mut ctx);
+        ex.admin = admin.into();
+        ex.ask_mount_image("/tmp/a.iso".into(), &mut ctx);
+        let form = ex.box_form(ctx.size).expect("the mount question's form");
+        BUTTON_IDS[..2]
+            .iter()
+            .map(|id| form.item(id).expect("a button").shield)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        mounts(false),
+        [true, false],
+        "Mount wears it, Cancel does not"
+    );
+    assert_eq!(mounts(true), [false, false]);
+}
+
 /// Opening an executable script asks Run / Open in Notepad / Cancel before anything runs; Run
 /// runs it, Open in Notepad opens it there, and neither is remembered.
 #[test]
