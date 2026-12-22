@@ -3320,7 +3320,6 @@ fn typing_under_the_box(np: &mut Notepad, prompt: WinId, text: &str) {
     }
 }
 
-/// Space and Enter press the box's button once the typing has rested.
 #[test]
 fn typing_as_the_recovery_box_comes_up_goes_to_the_text_and_answers_nothing() {
     let tmp = tempfile::tempdir().expect("tempdir");
@@ -3332,8 +3331,7 @@ fn typing_as_the_recovery_box_comes_up_goes_to_the_text_and_answers_nothing() {
     assert_eq!(np.edit.text(), "new line\nb");
     assert_eq!(np.asks.win(), Some(prompt), "the box still asks");
 
-    np.typing = file::Typing::Over;
-    let reply = np.event(prompt, insert(' '), &mut ctx);
+    let reply = np.event(prompt, with_alt(insert('y')), &mut ctx);
     assert_eq!(np.edit.text(), "new line\nb");
     assert_eq!(reply.spawn, [file::recovered_argv(&kept)], "Yes");
     assert!(kept.exists());
@@ -3397,7 +3395,29 @@ fn typing_as_the_next_recovery_box_comes_up_goes_to_the_text_too() {
 }
 
 #[test]
-fn the_recovery_box_takes_keys_once_the_typing_rests_or_it_is_clicked_or_left() {
+fn a_pause_in_a_sentence_leaves_space_and_enter_to_the_text_while_the_recovery_box_is_up() {
+    use std::time::{Duration, Instant};
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let (mut np, prompt, _) = offering(tmp.path());
+    let (at, later) = (Instant::now(), Duration::from_secs(600));
+    assert!(np.types_under(prompt, &insert('n'), at));
+    assert!(!np.types_under(prompt, &Event::Focus(false), at));
+    for key in [insert(' '), typed(keysym::RETURN, None, false)] {
+        assert!(np.types_under(prompt, &key, at + later), "{key:?}");
+    }
+    for answers in [
+        with_alt(insert('y')),
+        with_alt(insert('n')),
+        typed(keysym::ESCAPE, None, false),
+    ] {
+        assert!(!np.types_under(prompt, &answers, at + later));
+    }
+    np.event(prompt, typed(keysym::ESCAPE, None, false), &mut test_ctx());
+    assert!(np.asks.is_empty(), "Escape closes the box");
+}
+
+#[test]
+fn the_recovery_box_takes_keys_once_the_keys_rest_or_it_is_clicked_or_left() {
     use std::time::{Duration, Instant};
     let tmp = tempfile::tempdir().expect("tempdir");
     let (mut np, prompt, _) = offering(tmp.path());

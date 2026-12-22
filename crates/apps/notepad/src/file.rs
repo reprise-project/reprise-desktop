@@ -534,22 +534,27 @@ impl Notepad {
     }
 
     /// Whether `ev`, for window `win` at `now`, is typing under the recovery box and goes to the
-    /// text. A letter and a paste always are: only Alt+letter answers the box. Space, Enter, Tab
-    /// and the keys that move the caret are while typing goes on: from the box first getting the
-    /// keyboard, a letter or a paste until the keys rest for [`TYPING_REST`], a click, or the box
-    /// losing the keyboard.
+    /// text. A letter and a paste always are, and once one was, so are Space, Enter, Tab and the
+    /// keys that move the caret for as long as this box is up: a pause inside a sentence answers
+    /// nothing. Before one, those keys are from the box first getting the keyboard until they
+    /// rest for [`TYPING_REST`], a click, or the box losing the keyboard.
     pub(crate) fn types_under(&mut self, win: WinId, ev: &Event, now: Instant) -> bool {
         if !self.offers_in(win) {
             return false;
         }
-        let goes_on = matches!(self.typing, Typing::Since(t)
-            if now.saturating_duration_since(t) < TYPING_REST);
-        let typed = match ev {
-            Event::Key(k) => starts_typing(k) || (goes_on && types(k)),
+        let starts = match ev {
+            Event::Key(k) => starts_typing(k),
             Event::Pasted(_) => true,
             _ => false,
         };
+        let goes_on = match self.typing {
+            Typing::Begun => true,
+            Typing::Since(t) => now.saturating_duration_since(t) < TYPING_REST,
+            Typing::Offered | Typing::Over => false,
+        };
+        let typed = starts || (goes_on && matches!(ev, Event::Key(k) if types(k)));
         match ev {
+            _ if starts || self.typing == Typing::Begun => self.typing = Typing::Begun,
             _ if typed => self.typing = Typing::Since(now),
             Event::Focus(true) if self.typing == Typing::Offered => {
                 self.typing = Typing::Since(now);
@@ -1036,8 +1041,10 @@ pub(crate) enum Typing {
     /// The box up, or the next to come up, has not had the keyboard yet.
     #[default]
     Offered,
-    /// When the box got the keyboard, or the last key or paste went to the text.
+    /// When the box got the keyboard, or the last Space, Enter or caret key went to the text.
     Since(Instant),
+    /// A letter or a paste went to the text.
+    Begun,
     Over,
 }
 
