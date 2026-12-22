@@ -2,12 +2,11 @@
 //! ([`orient::turned_jpeg`]), so nothing is coded again. Any other file is left as it is and named.
 
 use crate::orient::{self, Orient, Stuck};
-use crate::undo::{Changed, Fnv, Replaced, Since, Undoable};
+use crate::undo::{Changed, Fnv, Replaced, Since, Stamp, Undoable};
 use reprisekit::controls::msgbox::Message;
 use reprisekit::tr;
 use std::fs::{File, Metadata};
 use std::io::{self, Write};
-use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, SystemTime};
@@ -138,7 +137,7 @@ fn write_over(path: &Path, read: &Metadata, turned: &[u8]) -> Result<Replaced, N
         return Err(NotTurned::Changed);
     }
     let mut changed = false;
-    let was = (read.dev(), read.ino());
+    let was = Stamp::of(read);
     let mut left = was;
     let written = crate::ops::write_document_with(path, |mut f: &File| {
         f.write_all(turned)?;
@@ -148,10 +147,9 @@ fn write_over(path: &Path, read: &Metadata, turned: &[u8]) -> Result<Replaced, N
         {
             log::debug!("date {}: {e}", path.display());
         }
-        let new = f.metadata()?;
-        left = (new.dev(), new.ino());
+        left = Stamp::of(&f.metadata()?);
         // Written in place, the file at `path` is `f` itself.
-        if left != was {
+        if left.id != was.id {
             f.sync_all()?;
             changed = !is_still(path, read);
         }
@@ -172,8 +170,7 @@ fn write_over(path: &Path, read: &Metadata, turned: &[u8]) -> Result<Replaced, N
 
 /// Whether the file at `path` is the one `read` describes, unchanged.
 fn is_still(path: &Path, read: &Metadata) -> bool {
-    let stamp = |m: &Metadata| (m.dev(), m.ino(), m.size(), m.mtime(), m.mtime_nsec());
-    std::fs::metadata(path).is_ok_and(|m| stamp(&m) == stamp(read))
+    std::fs::metadata(path).is_ok_and(|m| Stamp::of(&m) == Stamp::of(read))
 }
 
 fn fingerprint(bytes: &[u8]) -> u64 {
@@ -198,7 +195,8 @@ pub fn left_box(left: &[(PathBuf, NotTurned)]) -> Option<(String, Message)> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::undo::{Label, SharedUndo};
+    use crate::undo::{Label, SharedUndo, landed};
+    use std::os::unix::fs::MetadataExt;
 
     fn jpeg() -> Vec<u8> {
         let mut bytes = Vec::new();
@@ -290,11 +288,19 @@ mod tests {
 
     /// Undoes (or redoes) the newest entry whole, giving what stopped it.
     fn step(undos: &SharedUndo, redo: bool) -> Option<String> {
+        step_in(undos, redo, None)
+    }
+
+    fn step_in(
+        undos: &SharedUndo,
+        redo: bool,
+        bins: Option<&crate::trash::Bins>,
+    ) -> Option<String> {
         let (undo, running) = match redo {
             true => undos.take_redo(undos.redo_head().unwrap().0).unwrap(),
             false => undos.take().unwrap(),
         };
-        let (done, error, reversed) = undo.reverse(None, false);
+        let (done, error, reversed) = undo.reverse(bins, false);
         undos.put_back(undo, running, done, error.as_ref(), reversed);
         error.map(|e| e.to_string())
     }
@@ -317,8 +323,11 @@ mod tests {
         undos.push(rename(&a, &b));
         let turned = turn_all(std::slice::from_ref(&b), true);
         let ids = &turned.replaced[0];
-        assert_ne!(ids.read, ids.left, "the turn puts a new file at the name");
-        assert_eq!(crate::undo::file_id(&b), Some(ids.left));
+        assert_ne!(
+            ids.read.id, ids.left.id,
+            "the turn puts a new file at the name"
+        );
+        assert_eq!(crate::undo::file_id(&b), Some(ids.left.id));
         undos.push_turned(turned.undos, &turned.replaced);
         undos.push(rename(&b, &c));
         for _ in 0..2 {
@@ -394,12 +403,118 @@ mod tests {
         undos.push(Undoable::Rename {
             from: a.clone(),
             to: b.clone(),
-            id: Some(turned.replaced[0].left),
+            id: Some(turned.replaced[0].left.id),
         });
         undos.push_turned(turned.undos, &turned.replaced);
         assert_eq!(step(&undos, false), None, "the turn");
         assert!(step(&undos, false).is_some(), "the rename");
         assert!(b.exists() && !a.exists());
+    }
+
+    /// Each way an item lands with its fingerprint, holding a picture or being one.
+    fn landings(t: &Path) -> [(PathBuf, Undoable); 4] {
+        let [copy, folder, zip, back] = ["a.jpg", "copy", "zip", "b.jpg"].map(|n| t.join(n));
+        let mut pictures = vec![copy.clone(), back.clone()];
+        for d in [&folder, &zip] {
+            std::fs::create_dir_all(d.join("sub")).unwrap();
+            std::fs::write(d.join("notes.txt"), "notes").unwrap();
+            pictures.push(d.join("sub/c.jpg"));
+        }
+        for p in &pictures {
+            std::fs::write(p, jpeg()).unwrap();
+        }
+        [
+            (copy.clone(), Undoable::Copied(copy.clone(), landed(&copy))),
+            (
+                folder.join("sub/c.jpg"),
+                Undoable::Copied(folder.clone(), landed(&folder)),
+            ),
+            (
+                zip.join("sub/c.jpg"),
+                Undoable::Extracted(zip.clone(), landed(&zip).unwrap()),
+            ),
+            (
+                back.clone(),
+                Undoable::Batch(vec![Undoable::Restored(back.clone(), landed(&back))]),
+            ),
+        ]
+    }
+
+    /// Whether the undo of what landed would find it as it landed.
+    fn as_landed(u: &Undoable) -> bool {
+        match u {
+            Undoable::Copied(p, l) | Undoable::Restored(p, l) => landed(p) == *l,
+            Undoable::Extracted(p, l) => landed(p) == Some(*l),
+            Undoable::Batch(items) => items.iter().all(as_landed),
+            _ => false,
+        }
+    }
+
+    #[test]
+    fn what_landed_with_a_picture_undoes_past_its_turn_and_the_turns_undo() {
+        let t = tempfile::tempdir().unwrap();
+        for (i, (picture, entry)) in landings(t.path()).into_iter().enumerate() {
+            let undos = SharedUndo::at(t.path().join(format!("undo{i}")));
+            undos.push(entry);
+            let turned = turn_all(std::slice::from_ref(&picture), true);
+            undos.push_turned(turned.undos, &turned.replaced);
+            assert_eq!(step(&undos, false), None, "{picture:?}");
+            assert_eq!(facing(&picture), Some(Orient::UPRIGHT));
+            assert_eq!(undos.top(|_, u| as_landed(u)), Some(true), "{picture:?}");
+        }
+    }
+
+    #[test]
+    fn what_landed_is_followed_through_a_later_rename() {
+        let t = tempfile::tempdir().unwrap();
+        let [a, b] = ["a", "b"].map(|n| t.path().join(n));
+        std::fs::create_dir(&a).unwrap();
+        std::fs::write(a.join("c.jpg"), jpeg()).unwrap();
+        let undos = SharedUndo::at(t.path().join("undo"));
+        undos.push(Undoable::Copied(a.clone(), landed(&a)));
+        undos.push(rename(&a, &b));
+        let turned = turn_all(&[b.join("c.jpg")], true);
+        undos.push_turned(turned.undos, &turned.replaced);
+        assert_eq!(step(&undos, false), None, "the turn");
+        assert_eq!(step(&undos, false), None, "the rename");
+        assert_eq!(undos.top(|_, u| as_landed(u)), Some(true));
+    }
+
+    #[test]
+    fn a_folder_pasted_before_a_picture_was_pasted_into_it_undoes_past_its_turn() {
+        let t = tempfile::tempdir().unwrap();
+        let a = t.path().join("a");
+        let picture = a.join("x.jpg");
+        std::fs::create_dir(&a).unwrap();
+        std::fs::write(a.join("notes.txt"), "notes").unwrap();
+        let undos = SharedUndo::at(t.path().join("undo"));
+        undos.push(Undoable::Copied(a.clone(), landed(&a)));
+        std::fs::write(&picture, jpeg()).unwrap();
+        undos.push(Undoable::Copied(picture.clone(), landed(&picture)));
+        let turned = turn_all(std::slice::from_ref(&picture), true);
+        undos.push_turned(turned.undos, &turned.replaced);
+        let bins = crate::trash::Bins::new(t.path().join("Trash"), Vec::new());
+        for undone in ["the turn", "the picture", "the folder"] {
+            assert_eq!(step_in(&undos, false, Some(&bins)), None, "{undone}");
+        }
+        assert!(!a.exists());
+    }
+
+    #[test]
+    fn what_landed_with_a_picture_edited_before_its_turn_stays_changed() {
+        let t = tempfile::tempdir().unwrap();
+        for (i, (picture, entry)) in landings(t.path()).into_iter().enumerate() {
+            let undos = SharedUndo::at(t.path().join(format!("undo{i}")));
+            undos.push(entry);
+            let mut edited = jpeg();
+            edited.extend_from_slice(b"more");
+            std::fs::write(&picture, edited).unwrap();
+            let turned = turn_all(std::slice::from_ref(&picture), true);
+            assert!(turned.left.is_empty(), "{:?}", turned.left);
+            undos.push_turned(turned.undos, &turned.replaced);
+            assert_eq!(step(&undos, false), None, "{picture:?}");
+            assert_eq!(undos.top(|_, u| as_landed(u)), Some(false), "{picture:?}");
+        }
     }
 
     #[test]
