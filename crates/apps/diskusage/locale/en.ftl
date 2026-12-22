@@ -46,6 +46,8 @@ status-at-least =
         [one] { $missed } folder
        *[other] { $missed } folders
     } cannot be read.
+# The line under the status: the disk the folder is on. $free and $total are sizes such as "4.0 KB".
+disk-space = { $free } free of { $total } on this disk
 not-responding = The location is not responding.
 unreadable = The folder cannot be read.
 
