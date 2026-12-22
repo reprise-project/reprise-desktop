@@ -270,6 +270,7 @@ impl Explorer {
             self.refill_tree_node(&Place::from_path(p), ctx);
         }
         self.build_address(ctx, true);
+        self.label_share_tabs();
         if left {
             // The share's folder is gone; its parent is gvfs's own folder, not a place to land.
             return self.go(Place::Computer, ctx);
@@ -875,6 +876,35 @@ pub(crate) mod tests {
         crate::tests::wake_until(&mut ex, &mut ctx, |ex| {
             picked(ex) == Some(here.clone()) && ex.filling.is_empty()
         });
+    }
+
+    #[test]
+    fn a_share_is_named_alike_on_its_tab_and_in_the_search_box() {
+        let mut ctx = test_ctx();
+        let dir = tempfile::tempdir().expect("tempdir");
+        let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+        let snap = Snapshot {
+            gio: true,
+            shares: vec![netshare::Share {
+                name: "public on nas".into(),
+                icon: "folder-remote".into(),
+                path: dir.path().to_path_buf(),
+                backend: "smb-share".into(),
+                host: "nas".into(),
+            }],
+        };
+        ex.shares_changed(snap, &mut ctx);
+        assert_eq!(ex.navrow.search.cue_label(), "Search public on nas");
+        assert_eq!(ex.tabs.strip.labels, ["public on nas"]);
+
+        ex.new_tab(&mut ctx);
+        ex.go(Place::Computer, &mut ctx);
+        ex.shares_changed(Snapshot::default(), &mut ctx);
+        assert_eq!(
+            ex.tabs.strip.labels,
+            ["public on nas", "Computer"],
+            "the tab behind keeps its name after Disconnect"
+        );
     }
 
     /// A connection that lands takes Connect to Server and opens no box of its own, so a box a

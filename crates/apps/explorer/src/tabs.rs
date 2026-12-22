@@ -312,6 +312,22 @@ impl Explorer {
         self.wear_tab_icons(ctx);
     }
 
+    /// Names each tab on a mounted share's own folder after the share. One whose share went keeps
+    /// the name.
+    pub(crate) fn label_share_tabs(&mut self) {
+        for i in 0..self.tabs.list.len() {
+            let place = match i == self.tabs.strip.open {
+                true => &self.place,
+                false => &self.tabs.list[i].place,
+            };
+            if let Place::Folder(dir) = place
+                && let Some(share) = self.shares.share_at(dir)
+            {
+                self.tabs.strip.labels[i] = share.name.clone();
+            }
+        }
+    }
+
     /// Ctrl+T: the folder shown again in a new tab with its own history.
     pub(crate) fn new_tab(&mut self, ctx: &mut Ctx) -> Reply {
         let t = TabState::at(self.place.clone(), self.own_mode(), self.sv.sort);
