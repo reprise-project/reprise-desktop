@@ -439,7 +439,7 @@ impl XdgShellHandler for State {
 
 impl State {
     /// The window at the root of popup `s`'s chain.
-    fn popups_window(&self, s: &WlSurface) -> Option<WindowId> {
+    pub(crate) fn popups_window(&self, s: &WlSurface) -> Option<WindowId> {
         let root = find_popup_root_surface(&self.popups.find_popup(s)?).ok()?;
         self.window_for_surface(&root)
     }
