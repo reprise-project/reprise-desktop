@@ -79,7 +79,7 @@ The `ink`, `glow`, `sparks` and `neon` styles replace ripples with an interactiv
 
 - Drag with the left mouse button or fingers on empty desktop to stir (replaces desktop drag selection).
 - Tap for a burst, hold to pour, flick for a jet, twist two fingers for a whirlpool, or double-click/double-tap to clear.
-- Fluid drifts for about a minute after the last input, then fades back to the wallpaper. The lock screen keeps Calm ripples.
+- Fluid drifts for about a minute after the last input, then fades back to the wallpaper. A full-screen window, the lock screen or a screen saver ends it at once. The lock screen keeps Calm ripples.
 
 ## Screen saver
 

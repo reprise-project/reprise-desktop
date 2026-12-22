@@ -1,8 +1,9 @@
 //! Desktop water's glue: a field per output and lock cover, stepped before each frame.
 //!
 //! A field steps only while it moves: once its [`Energy`] is idle it is flattened and left alone.
-//! A covered desktop pane (fullscreen, lock, saver) steps nothing and gets no rain. A pane whose
-//! GL work failed draws nothing and its wallpaper buffers show again. Fluid styles stir desktops.
+//! A covered desktop pane (fullscreen, lock, saver) steps nothing, gets no rain and stops its
+//! fluid. A pane whose GL work failed draws nothing and its wallpaper buffers show again. Fluid
+//! styles stir desktops.
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -187,6 +188,10 @@ impl PaneState {
         (field, self.wall_commit)
     }
 
+    fn holds_grids(&self) -> bool {
+        matches!(&self.sim, Sim::Fluid { pool, .. } if pool.fitted())
+    }
+
     fn import_pending(&mut self, r: &mut GlesRenderer) -> Result<(), GlesError> {
         if let Some(picture) = self.pending.take() {
             self.texture = Some(match picture {
@@ -281,7 +286,8 @@ impl PaneState {
     }
 
     /// As `advance`, for a fluid pane: the due steps at `hz` on `refresh` Hz frames, no catch-up,
-    /// the hands' forces in the first, a shade after them, and once faded a cleared, stopped pane.
+    /// the hands' forces in the first, a shade after them, and once faded a stopped pane without
+    /// grids.
     fn advance_fluid(
         &mut self,
         r: &mut GlesRenderer,
@@ -295,9 +301,15 @@ impl PaneState {
         let Sim::Fluid { pool, .. } = &mut self.sim else {
             return Ok(());
         };
-        pool.fit(r, fx, self.size)?;
         if self.covered {
+            // Nobody sees the fluid go, and a cover can stay for hours.
+            if self.running {
+                self.still_fluid(profile, now);
+            }
             return Ok(());
+        }
+        if self.running {
+            pool.fit(r, fx, self.size)?;
         }
         let dt = self
             .last
@@ -330,24 +342,43 @@ impl PaneState {
         }
         let idle = idle_s(last_input, hands.holding(), now);
         let level = if self.running && !hands.active() && reprisekit::fluid::faded(idle) {
-            pool.clear(r, fx)?;
-            *flavour = next_flavour(profile, *flavour);
-            *hands = Hands::new(profile, *flavour);
-            *last_input = None;
-            self.epoch = now;
-            self.running = false;
-            0.0
+            self.still_fluid(profile, now);
+            return Ok(());
         } else if self.running {
             reprisekit::fluid::shown_level(self.level, reprisekit::fluid::level(idle), dt)
         } else {
             self.level
         };
-        // Damage follows the commit: a fade between steps must still redraw.
+        self.set_level(level);
+        Ok(())
+    }
+
+    /// Stop the fluid, drop its grids and show the wallpaper alone; the next stir starts afresh.
+    fn still_fluid(&mut self, profile: Profile, now: Instant) {
+        let Sim::Fluid {
+            pool,
+            hands,
+            flavour,
+            last_input,
+        } = &mut self.sim
+        else {
+            return;
+        };
+        pool.release();
+        *flavour = next_flavour(profile, *flavour);
+        *hands = Hands::new(profile, *flavour);
+        *last_input = None;
+        self.epoch = now;
+        self.running = false;
+        self.set_level(0.0);
+    }
+
+    /// Damage follows the commit: a fade between steps must still redraw.
+    fn set_level(&mut self, level: f32) {
         if level != self.level {
             self.level = level;
             self.bump();
         }
-        Ok(())
     }
 }
 
@@ -657,11 +688,13 @@ impl WaterCtx {
         let scale = output.current_scale().fractional_scale();
         let mut fell = false;
         let mut moved = false;
+        let mut dropped = false;
         for ((n, pane), p) in self.panes.borrow_mut().iter_mut() {
             if *n != name || p.failed {
                 continue;
             }
             let shown = p.shown();
+            let held = p.holds_grids();
             p.size = size;
             p.hz = hz;
             let done = match (&p.sim, style.fluid(), self.preset_for(*pane)) {
@@ -685,11 +718,16 @@ impl WaterCtx {
                 fell = true;
             }
             moved |= p.shown() != shown;
+            dropped |= held && !p.holds_grids();
         }
         if fell {
             self.fell.set(true);
         }
-        Stepped { fell, moved }
+        Stepped {
+            fell,
+            moved,
+            dropped,
+        }
     }
 }
 
@@ -700,6 +738,8 @@ pub struct Stepped {
     pub fell: bool,
     /// What a pane draws changed: a frame that blurs glass anyway shows it.
     pub moved: bool,
+    /// A pane let go of its grids, and may not be drawn again soon.
+    pub dropped: bool,
 }
 
 /// A pane's scene node: the wallpaper through its field, sized to the output, never taking the
@@ -760,20 +800,17 @@ impl CustomNode<GlesRenderer> for WaterNode {
                     return Vec::new();
                 };
                 let look = profile.look();
-                return pool
-                    .element(
-                        &fx,
-                        &p.id,
-                        t,
-                        p.wall_commit,
-                        geometry,
-                        look,
-                        *flavour,
-                        p.level,
-                    )
-                    .map(CustomElement::new)
-                    .into_iter()
-                    .collect();
+                let element = pool.element(
+                    &fx,
+                    &p.id,
+                    t,
+                    p.wall_commit,
+                    geometry,
+                    look,
+                    *flavour,
+                    p.level,
+                );
+                return vec![CustomElement::new(element)];
             }
         };
         let (Some(fx), Some(preset)) = (
@@ -1804,6 +1841,51 @@ mod tests {
         let mut last = Some(long_ago);
         assert_eq!(idle_s(&mut last, false, now), 200.0);
         assert_eq!(idle_s(&mut None, false, now), f32::INFINITY);
+    }
+
+    #[test]
+    fn a_fluid_pane_holds_grids_only_from_a_stir_until_it_has_faded() {
+        let made = reprisefx::headless::renderer().map_err(|e| e.to_string());
+        let Ok((mut r, fx)) = made.and_then(|mut r| {
+            let fx = FluidFx::new(&mut r).map_err(|e| e.to_string())?;
+            Ok((r, fx))
+        }) else {
+            reprisekit::pins::skipped("no renderer for the fluid");
+            return;
+        };
+        let mut p = PaneState::new(1, Sim::for_pane(Water::Ink, Pane::Desktop));
+        p.size = Size::from((64, 64));
+        let mut now = Instant::now();
+        let mut advance = |p: &mut PaneState, after: Duration, stirs: bool| {
+            now += after;
+            if let Sim::Fluid { last_input, .. } = &mut p.sim
+                && stirs
+            {
+                *last_input = Some(now);
+                p.running = true;
+            }
+            p.advance_fluid(&mut r, &fx, Profile::Ink, (60.0, 60.0), 1.0, now)
+                .unwrap();
+            let Sim::Fluid { pool, .. } = &p.sim else {
+                unreachable!()
+            };
+            (pool.fitted(), p.running)
+        };
+        let frame = Duration::from_millis(17);
+        assert_eq!(
+            advance(&mut p, frame, false),
+            (false, false),
+            "not stirred yet"
+        );
+        for _ in 0..2 {
+            assert_eq!(advance(&mut p, frame, true), (true, true), "stirred");
+            let gone = Duration::from_secs(600);
+            assert_eq!(advance(&mut p, gone, false), (false, false), "faded");
+        }
+        assert_eq!(advance(&mut p, frame, true), (true, true), "stirred");
+        p.covered = true;
+        assert_eq!(advance(&mut p, frame, false), (false, false), "covered");
+        assert_eq!(p.level, 0.0);
     }
 
     #[test]

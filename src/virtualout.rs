@@ -456,6 +456,9 @@ fn frame(state: &mut State, output: &Output, mut drew: Drew, shows_at: Duration)
         if stepped.moved || stepped.fell {
             drew = Drew::Scene;
         }
+        if stepped.dropped {
+            state.free_textures();
+        }
     }
     let pointer = state.pointer_location();
     let on = reprisescene::output_rect(output).is_some_and(|g| g.to_f64().contains(pointer));

@@ -198,18 +198,16 @@ fn main() {
             .expect("shade");
         for (wall, level, suffix) in [(0, 1.0, ""), (0, 0.5, "-half"), (1, 1.0, "-bright")] {
             let geo = Rectangle::from_size((W, H).into());
-            let el = pool
-                .element(
-                    &fx,
-                    &Id::new(),
-                    &walls[wall],
-                    CommitCounter::default(),
-                    geo,
-                    profile.look(),
-                    flavour,
-                    level,
-                )
-                .expect("an element");
+            let el = pool.element(
+                &fx,
+                &Id::new(),
+                &walls[wall],
+                CommitCounter::default(),
+                geo,
+                profile.look(),
+                flavour,
+                level,
+            );
             let rgba = shoot(&mut r, el);
             write(&dir.join(format!("{name}{suffix}.png")), &rgba);
         }

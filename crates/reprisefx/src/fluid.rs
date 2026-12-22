@@ -27,6 +27,8 @@ const FORMAT: Fourcc = Fourcc::Abgr16161616f;
 pub struct FluidFx {
     pub(crate) programs: Programs,
     fbo: u32,
+    /// One clear texel: what a pool without grids shows.
+    still: GlesTexture,
 }
 
 impl FluidFx {
@@ -44,9 +46,12 @@ impl FluidFx {
                 ]));
             }
         }
+        let still = grid(r, (1, 1).into(), ffi::LINEAR, ffi::RGBA16F)?;
+        r.with_context(|gl| fluid_gl::zero(gl, fbo, tex(&still)))?;
         Ok(FluidFx {
             programs: fluid_shaders::compile(r)?,
             fbo,
+            still,
         })
     }
 
@@ -81,8 +86,8 @@ pub(crate) struct Grids {
     pub(crate) dye: [GlesTexture; 2],
     /// Dye grid, LINEAR; the look's light in RGB and its cover in A (see `DRAW`).
     display: GlesTexture,
-    /// Dye grid, LINEAR; Neon's sparks before they streak.
-    sparks: GlesTexture,
+    /// Dye grid, LINEAR; Neon's sparks before they streak, made and redrawn by its shade.
+    sparks: Option<GlesTexture>,
     /// LINEAR ping-pong pairs at a quarter and an eighth of the dye grid.
     bloom: [[GlesTexture; 2]; 2],
 }
@@ -185,7 +190,7 @@ impl FluidPool {
             curl: g(sim, n, red)?,
             dye: [g(dye, l, rgba)?, g(dye, l, rgba)?],
             display: g(dye, l, rgba)?,
-            sparks: g(dye, l, rgba)?,
+            sparks: None,
             bloom: [
                 [g(near, l, rgba)?, g(near, l, rgba)?],
                 [g(far, l, rgba)?, g(far, l, rgba)?],
@@ -193,6 +198,18 @@ impl FluidPool {
         });
         self.clear(r, fx)?;
         Ok(true)
+    }
+
+    /// Drops the grids, so the wallpaper shows alone until [`FluidPool::fit`] makes them again.
+    pub fn release(&mut self) {
+        self.grids = None;
+        self.shown = Shown::default();
+        self.bump();
+    }
+
+    /// Whether it holds an output's grids.
+    pub fn fitted(&self) -> bool {
+        self.grids.is_some()
     }
 
     pub fn clear(&mut self, r: &mut GlesRenderer, fx: &FluidFx) -> Result<(), GlesError> {
@@ -206,7 +223,7 @@ impl FluidPool {
                 .chain(&g.pressure)
                 .chain(&g.dye)
                 .chain(g.bloom.iter().flatten())
-                .chain([&g.divergence, &g.curl, &g.display, &g.sparks])
+                .chain([&g.divergence, &g.curl, &g.display])
             {
                 fluid_gl::zero(run.gl, run.fbo, tex(t));
             }
@@ -286,17 +303,17 @@ impl FluidPool {
             ("sparks", Value::Int(2)),
         ];
         let bloom = !light && profile.look().bloom > 0.0;
+        if profile == Profile::Neon && g.sparks.is_none() {
+            g.sparks = Some(grid(r, g.dye[0].size(), ffi::LINEAR, ffi::RGBA16F)?);
+        }
+        let sparks = g.sparks.clone().filter(|_| profile == Profile::Neon);
         fx.run(r, |run| {
-            if profile == Profile::Neon {
-                run.pass(&p.sparkle, &g.dye[0], &[], &g.sparks, &u);
+            let mut extra = vec![&g.velocity[0]];
+            if let Some(sparks) = &sparks {
+                run.pass(&p.sparkle, &g.dye[0], &[], sparks, &u);
+                extra.push(sparks);
             }
-            run.pass(
-                program,
-                &g.dye[0],
-                &[&g.velocity[0], &g.sparks],
-                &g.display,
-                &u,
-            );
+            run.pass(program, &g.dye[0], &extra, &g.display, &u);
             if bloom {
                 g.bloom(run);
             }
@@ -307,7 +324,7 @@ impl FluidPool {
     }
 
     /// The element drawing `wallpaper` over `geometry` with the fluid as last
-    /// shaded; `level` (`reprisekit::fluid::level`) fades the fluid and the dim.
+    /// shaded, none without grids; `level` (`reprisekit::fluid::level`) fades the fluid and the dim.
     #[allow(clippy::too_many_arguments)]
     pub fn element(
         &self,
@@ -319,25 +336,28 @@ impl FluidPool {
         look: &Look,
         flavour: usize,
         level: f32,
-    ) -> Option<FluidElement> {
-        let g = self.grids.as_ref()?;
+    ) -> FluidElement {
+        let (display, bloom_of) = match &self.grids {
+            Some(g) => (&g.display, [&g.bloom[0][0], &g.bloom[1][0]]),
+            None => (&fx.still, [&fx.still; 2]),
+        };
         let count = |c: CommitCounter| c.distance(Some(CommitCounter::default())).unwrap_or(0);
         let shown = self.shown;
         let bloom = if shown.bloom { look.bloom } else { 0.0 };
-        Some(FluidElement {
+        FluidElement {
             id: id.clone(),
             commit: CommitCounter::from(count(self.commit()) + count(extra)),
             program: fx.programs.draw.clone(),
             wallpaper: wallpaper.clone(),
-            display: g.display.clone(),
-            bloom: [g.bloom[0][0].clone(), g.bloom[1][0].clone()],
+            display: display.clone(),
+            bloom: bloom_of.map(GlesTexture::clone),
             geometry,
             backdrop: look.backdrop[flavour.min(look.backdrop.len() - 1)],
             dim: look.dim * level,
             level,
             light: shown.light,
             bloom_weights: BLOOM_LEVELS.map(|w| w * bloom),
-        })
+        }
     }
 
     /// The dye grid, row by row from the top. For tests.
@@ -873,6 +893,28 @@ impl RenderElement<GlesRenderer> for FluidElement {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_neon_has_a_sparks_grid() {
+        let made = crate::headless::renderer().map_err(|e| e.to_string());
+        let Ok((mut r, fx)) = made.and_then(|mut r| {
+            let fx = FluidFx::new(&mut r).map_err(|e| e.to_string())?;
+            Ok((r, fx))
+        }) else {
+            reprisekit::pins::skipped("no renderer for the fluid");
+            return;
+        };
+        let mut p = FluidPool::new();
+        p.fit(&mut r, &fx, (64, 64).into()).unwrap();
+        let mut sparks = |profile| {
+            p.shade(&mut r, &fx, profile, 0, 0.0).unwrap();
+            p.grids.as_ref().is_some_and(|g| g.sparks.is_some())
+        };
+        for profile in [Profile::Ink, Profile::Glow, Profile::Sparks] {
+            assert!(!sparks(profile), "{profile:?} reads none");
+        }
+        assert!(sparks(Profile::Neon));
+    }
 
     #[test]
     fn fade_at_144_hz_keeps_the_half_life_in_steps_half_floats_can_hold() {
