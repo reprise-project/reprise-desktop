@@ -604,6 +604,30 @@ fn a_refresh_over_search_results_searches_again_and_keeps_the_field() {
     assert_eq!(ex.navrow.search.text(), "report");
 }
 
+fn batch_rename_form(ex: &mut Explorer) -> &mut reprisekit::controls::form::Form {
+    match ex.dialogs.up_mut() {
+        Some(crate::dialogs::Dialog::BatchRename(b)) => &mut b.form,
+        _ => panic!("the Rename dialog is up"),
+    }
+}
+
+#[test]
+fn renaming_several_items_numbers_from_the_first_name_without_its_extension() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    for name in ["s1.tar.gz", "s2.tar.gz"] {
+        std::fs::write(dir.path().join(name), "x").expect("write");
+    }
+    let mut ctx = test_ctx();
+    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    ex.run(Command::SelectAll, &mut ctx);
+    ex.run(Command::Rename, &mut ctx);
+    let form = batch_rename_form(&mut ex);
+    assert_eq!(
+        form.edit_text(reprisekit::controls::batchrename::BASE),
+        "s1"
+    );
+}
+
 /// Search results list several folders: renaming a hit to a name another folder's hit wears is
 /// no clash, inline or in the Rename dialog.
 #[test]

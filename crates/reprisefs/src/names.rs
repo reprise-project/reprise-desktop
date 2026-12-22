@@ -29,8 +29,7 @@ pub(crate) fn cut_str(s: &str, max: usize) -> &str {
 }
 
 /// `name`, then `name` with `mark(n)` before its extension for n = 2, 3...
-/// The extension runs from the last dot unless that dot starts the name or a
-/// space follows it: `a.txt` -> `a (2).txt`, `Mr. Smith` -> `Mr. Smith (2)`.
+/// The extension is [`ext_at`]'s: `a.txt` -> `a (2).txt`, `Mr. Smith` -> `Mr. Smith (2)`.
 /// Works on bytes, so a non-UTF-8 name keeps them. Each name fits 255 bytes
 /// when its extension and mark leave room, its stem cut short on a character
 /// boundary if need be.
@@ -45,12 +44,34 @@ pub(crate) fn numbered_within(
     max: usize,
 ) -> impl Iterator<Item = OsString> {
     use std::os::unix::ffi::OsStrExt;
-    let bytes = name.as_bytes();
-    let at = match bytes.iter().rposition(|&b| b == b'.') {
-        Some(dot) if dot > 0 && !bytes[dot..].contains(&b' ') => dot,
-        _ => bytes.len(),
+    numbered_at(name, ext_at(name.as_bytes()), mark, max)
+}
+
+/// Where the extension of file name `name` starts, its length without one: at the last dot, unless
+/// that dot starts the name or a space follows it, or at the `.tar` before a compressed tar's
+/// (`a.tar.gz`), whose two parts say its type together.
+pub(crate) fn ext_at(name: &[u8]) -> usize {
+    const TAR: &[u8] = b".tar";
+    const PACKED: [&str; 10] = [
+        ".gz", ".bz2", ".xz", ".zst", ".lz", ".lz4", ".lzma", ".lzo", ".br", ".Z",
+    ];
+    let dot = match name.iter().rposition(|&b| b == b'.') {
+        Some(dot) if dot > 0 && !name[dot..].contains(&b' ') => dot,
+        _ => return name.len(),
     };
-    numbered_at(name, at, mark, max)
+    let (stem, ext) = name.split_at(dot);
+    let packed = PACKED
+        .iter()
+        .any(|p| ext.eq_ignore_ascii_case(p.as_bytes()));
+    match stem.len().checked_sub(TAR.len()) {
+        Some(tar) if packed && tar > 0 && stem[tar..].eq_ignore_ascii_case(TAR) => tar,
+        _ => dot,
+    }
+}
+
+/// File name `name` without its extension, split as [`numbered`] splits it.
+pub fn stem(name: &str) -> &str {
+    &name[..ext_at(name.as_bytes())]
 }
 
 /// [`numbered`] for a folder, whose name has no extension: `photos.2024` -> `photos.2024 (2)`.
@@ -233,6 +254,31 @@ mod tests {
         let label = "\u{feff}Ho\u{200b}me\u{2028}Di\u{00ad}sk\u{2060}\u{e0041}\u{2029}";
         assert_eq!(shown_line(label, 32), "HomeDisk");
         assert_eq!(shown_line("Caf\u{e9} \u{1f4be}", 32), "Caf\u{e9} \u{1f4be}");
+    }
+
+    #[test]
+    fn a_compressed_tar_keeps_both_parts_of_its_extension() {
+        let second = |name: &str| {
+            let name = numbered(OsStr::new(name), paren)
+                .nth(1)
+                .expect("a second name");
+            name.into_string().expect("UTF-8")
+        };
+        assert_eq!(second("s1.tar.gz"), "s1 (2).tar.gz");
+        assert_eq!(second("s1.TAR.Zst"), "s1 (2).TAR.Zst");
+        assert_eq!(second("s1.v2.tar.xz"), "s1.v2 (2).tar.xz");
+        assert_eq!(second("s1.tar"), "s1 (2).tar");
+        assert_eq!(second("notes.tar.txt"), "notes.tar (2).txt");
+        assert_eq!(second("star.gz"), "star (2).gz");
+        assert_eq!(
+            second(".tar.gz"),
+            ".tar (2).gz",
+            "a dot file has no stem to number"
+        );
+        assert_eq!(
+            copy_name("s1.tar.gz", &["Copy of s1.tar.gz".into()]),
+            "Copy of s1 (2).tar.gz"
+        );
     }
 
     #[test]

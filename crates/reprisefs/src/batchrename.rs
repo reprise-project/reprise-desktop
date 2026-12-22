@@ -188,13 +188,9 @@ fn valid(name: &str) -> bool {
         && name.len() <= 255
 }
 
-/// The stem and extension as [`crate::names::numbered`] splits them: from the last dot, unless
-/// it starts the name or a space follows it.
+/// The stem and extension as [`crate::names::numbered`] splits them.
 fn split_ext(name: &str) -> (&str, &str) {
-    match name.rfind('.') {
-        Some(dot) if dot > 0 && !name[dot..].contains(' ') => name.split_at(dot),
-        _ => (name, ""),
-    }
+    name.split_at(crate::names::ext_at(name.as_bytes()))
 }
 
 fn replace_all(hay: &str, find: &str, with: &str, ignore_case: bool) -> String {
@@ -278,6 +274,14 @@ mod tests {
         assert!(ready(&rows));
         let rows = plan(&at(&items), &[], &number("Photo", false));
         assert_eq!(news(&rows), ["Photo (1)", "Photo (2)", "Photo (3)"]);
+    }
+
+    #[test]
+    fn numbering_a_compressed_tar_keeps_both_parts_of_its_extension() {
+        let items = [("s1.tar.gz", false), ("mods.tar.xz", false)];
+        let rows = plan(&at(&items), &[], &number("Game file", true));
+        assert_eq!(rows[0].new, "Game file (1).tar.gz");
+        assert_eq!(rows[1].new, "Game file (2).tar.xz");
     }
 
     #[test]
