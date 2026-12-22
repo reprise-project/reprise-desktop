@@ -397,19 +397,64 @@ impl Explorer {
     }
 
     /// Eject: safely remove the drive under the single selected row, or unmount and detach the
-    /// disk image, then re-read the drives; or unmount the phone or camera.
+    /// disk image, then re-read the drives; or unmount the phone, camera or network share.
     pub(crate) fn eject_selected(&mut self, ctx: &mut Ctx) -> Reply {
         let Some(it) = self.sv.selection.single().and_then(|i| self.items.get(i)) else {
             return Reply::none();
         };
-        if let Some(d) = self.row_device(it) {
+        if it.drive.is_none() {
+            return Reply::none();
+        }
+        let at = it.path.clone();
+        self.eject_at(&at, ctx)
+    }
+
+    /// Whether what is mounted at `at` (or the drive whose device `at` is) comes off: `Some(true)`
+    /// for a network share, which disconnects, `Some(false)` for a removable drive, disk image,
+    /// phone or camera, which ejects.
+    pub(crate) fn leaves_as_share(&self, at: &std::path::Path) -> Option<bool> {
+        let share = self.shares.shares.iter().find(|s| s.path == at);
+        match share {
+            Some(s) => Some(!s.is_portable()),
+            None => place::eject_target_at(&self.volumes, at).map(|_| false),
+        }
+    }
+
+    /// The volume mounted at `at`, or whose device `at` is.
+    pub(crate) fn volume_at(&self, at: &std::path::Path) -> Option<&Volume> {
+        place::volume_at(&self.volumes, at)
+    }
+
+    /// [`Explorer::eject_at`] on the noted tree node at `at`, while the volume there is the one it
+    /// was noted with ([`Explorer::node_volume`]): another drive may have taken its mount path.
+    pub(crate) fn eject_noted(&mut self, at: &std::path::Path, ctx: &mut Ctx) -> Reply {
+        let same = match (self.volume_at(at), &self.node_volume) {
+            (Some(v), Some(was)) => v.path == was.path && v.disk == was.disk && same_volume(v, was),
+            (None, None) => true,
+            _ => false,
+        };
+        match same {
+            true => self.eject_at(at, ctx),
+            false => Reply::none(),
+        }
+    }
+
+    /// Eject or Disconnect on what [`Explorer::leaves_as_share`] says comes off.
+    pub(crate) fn eject_at(&mut self, at: &std::path::Path, ctx: &mut Ctx) -> Reply {
+        let mounted = portable::with_mounts(&self.portable, &self.shares.shares);
+        if let Some(d) = (mounted.into_iter()).find(|d| d.mount.as_deref() == Some(at)) {
             return self.eject_device(d, false, ctx);
         }
-        let Some((v, disk)) = place::eject_target(&self.volumes, it) else {
-            return Reply::none();
-        };
-        let (v, disk) = (v.clone(), disk.cloned());
-        self.eject(&v, disk.as_ref(), ctx)
+        if let Some(share) = self.shares.shares.iter().find(|s| s.path == at).cloned() {
+            return self.unmount_share(share, false, ctx);
+        }
+        match place::eject_target_at(&self.volumes, at) {
+            Some((v, disk)) => {
+                let (v, disk) = (v.clone(), disk.cloned());
+                self.eject(&v, disk.as_ref(), ctx)
+            }
+            None => Reply::none(),
+        }
     }
 
     /// Eject on a drive's sheet: the removable drive holding `v`.

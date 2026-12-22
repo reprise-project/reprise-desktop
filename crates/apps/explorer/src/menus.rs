@@ -1215,9 +1215,23 @@ fn pin_row(m: &mut Menu, pinned: Option<bool>, cmd: fn(bool) -> Command) {
     }
 }
 
+/// The rows a drive's tree node has beyond a place's.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct DriveRows {
+    pub disk_usage: bool,
+    /// Eject, or with `true` a network share's Disconnect.
+    pub eject: Option<bool>,
+}
+
 /// The right-click menu of a Folders tree node that is not a plain folder ([`tree_folder_menu`]):
-/// its file rows are greyed, and Properties is live with `bin` for the Recycle Bin's own sheet.
-pub fn tree_menu(expanded: bool, has_children: bool, bin: bool, pinned: Option<bool>) -> Menu {
+/// its file rows are greyed, and Properties is live with `sheet`, for a place with one of its own.
+pub fn tree_menu(
+    expanded: bool,
+    has_children: bool,
+    sheet: bool,
+    pinned: Option<bool>,
+    drive: DriveRows,
+) -> Menu {
     let mut m = Menu::default();
     m.row(
         bold(expand_label(expanded), has_children),
@@ -1225,6 +1239,10 @@ pub fn tree_menu(expanded: bool, has_children: bool, bin: bool, pinned: Option<b
     );
     m.row(row(tr!("menu-tree-open"), true), Command::OpenNode);
     pin_row(&mut m, pinned, Command::NodePin);
+    if drive.disk_usage {
+        let label = reprisefs::itemmenu::disk_usage_label();
+        m.row(row(label, true), Command::Node(Verb::DiskUsage));
+    }
     m.sep();
     m.row(
         row(tr!("menu-tree-sharing-and-security"), false),
@@ -1234,6 +1252,11 @@ pub fn tree_menu(expanded: bool, has_children: bool, bin: bool, pinned: Option<b
         row(tr!("menu-tree-send-to"), false),
         send_to_menu(&[], Command::NodeSendTo),
     );
+    if let Some(share) = drive.eject {
+        m.sep();
+        let label = reprisefs::itemmenu::eject_label(share);
+        m.row(row(label, true), Command::Node(Verb::Eject));
+    }
     m.sep();
     m.row(row(tr!("menu-tree-cut"), false), Command::NodeCut);
     m.row(row(tr!("menu-tree-copy"), false), Command::NodeCopy);
@@ -1245,7 +1268,7 @@ pub fn tree_menu(expanded: bool, has_children: bool, bin: bool, pinned: Option<b
     m.row(row(tr!("menu-tree-rename"), false), Command::Nothing);
     m.sep();
     m.row(
-        row(tr!("menu-tree-properties"), bin),
+        row(tr!("menu-tree-properties"), sheet),
         Command::NodeProperties,
     );
     m
