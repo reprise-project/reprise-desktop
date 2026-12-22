@@ -474,7 +474,7 @@ fn running_scopes() -> Vec<String> {
         "--no-legend",
     ])
     .arg(reprisefs::scope::PATTERN);
-    match output_within(&mut cmd, LIST_LIMIT) {
+    match output_within(&mut cmd, LIST_LIMIT, u64::MAX) {
         Ok(out) => String::from_utf8_lossy(&out)
             .lines()
             .filter_map(|l| l.split_whitespace().next())
@@ -489,8 +489,13 @@ fn running_scopes() -> Vec<String> {
 
 const LIST_LIMIT: Duration = Duration::from_secs(5);
 
-/// `cmd`'s stdout, or Err once it has run `limit` without ending; then it is killed.
-fn output_within(cmd: &mut std::process::Command, limit: Duration) -> Result<Vec<u8>, String> {
+/// The first `most` bytes of `cmd`'s stdout, or Err once it has run `limit` without ending; it is
+/// killed then, and once it has written more.
+pub(crate) fn output_within(
+    cmd: &mut std::process::Command,
+    limit: Duration,
+    most: u64,
+) -> Result<Vec<u8>, String> {
     use std::io::Read;
     #[cfg(test)]
     crate::spawn::refuse_user_manager(cmd);
@@ -498,14 +503,15 @@ fn output_within(cmd: &mut std::process::Command, limit: Duration) -> Result<Vec
         .stdout(std::process::Stdio::piped())
         .spawn()
         .map_err(|e| e.to_string())?;
-    let mut stdout = child.stdout.take().ok_or("no stdout")?;
+    let stdout = child.stdout.take().ok_or("no stdout")?;
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
         let mut out = Vec::new();
-        let _ = tx.send(stdout.read_to_end(&mut out).map(|_| out));
+        let _ = tx.send(stdout.take(most).read_to_end(&mut out).map(|_| out));
     });
     let got = rx.recv_timeout(limit);
-    if got.is_err() {
+    let full = |out: &Vec<u8>| out.len() as u64 >= most;
+    if !matches!(&got, Ok(Ok(out)) if !full(out)) {
         let _ = child.kill();
     }
     let _ = child.wait();
@@ -581,10 +587,10 @@ mod tests {
         };
         assert_eq!(line(&format!("xdg-open {}", exe.display())), None);
         assert_eq!(line(&format!("xdg-open file://{}", exe.display())), None);
+        assert_eq!(line(&format!(r"xdg\\-open \\{}", exe.display())), None);
         assert_eq!(line("xdg-open file://x/usr"), None, "on another computer");
         assert_eq!(line("xdg-open file://usr"), None, "nor in its own folder");
         let link = dir.join("link");
-        assert_eq!(line(&format!(r"xdg\\-open \\{}", exe.display())), None);
         let _ = std::fs::remove_file(&link);
         std::os::unix::fs::symlink(&dir, &link).unwrap();
         for folder in [&dir, &link] {
@@ -607,13 +613,16 @@ mod tests {
         let mut echo = std::process::Command::new("sh");
         echo.args(["-c", "echo app-reprise-a-1.scope running"]);
         assert_eq!(
-            output_within(&mut echo, Duration::from_secs(5)).unwrap(),
+            output_within(&mut echo, Duration::from_secs(5), 100).unwrap(),
             b"app-reprise-a-1.scope running\n"
         );
+        let mut endless = std::process::Command::new("yes");
+        let cut = output_within(&mut endless, Duration::from_secs(5), 4);
+        assert_eq!(cut.unwrap(), b"y\ny\n");
         let started = std::time::Instant::now();
         let mut hang = std::process::Command::new("sleep");
         hang.arg("30");
-        assert!(output_within(&mut hang, Duration::from_millis(200)).is_err());
+        assert!(output_within(&mut hang, Duration::from_millis(200), 100).is_err());
         assert!(
             started.elapsed() < Duration::from_secs(5),
             "killed, not waited for"
@@ -876,7 +885,11 @@ mod tests {
     }
 
     fn killed(pid: u32) -> Ended {
-        Ended { pid, clean: false }
+        Ended {
+            pid,
+            clean: false,
+            code: None,
+        }
     }
 
     #[test]
@@ -917,6 +930,7 @@ mod tests {
             &[Ended {
                 pid: 0,
                 clean: true,
+                code: Some(0),
             }],
         );
         helpers_ended(&mut h.state, &[killed(0)]);

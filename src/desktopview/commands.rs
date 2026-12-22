@@ -499,9 +499,12 @@ impl State {
         open: ScriptOpen,
         how: Confirm,
     ) {
-        let launch = self.new_launch();
-        let env = self.env.clone();
         let path = path.to_path_buf();
+        let launch = crate::spawn::Launch {
+            tells: Some(self.start_name(None, std::slice::from_ref(&path.clone().into()))),
+            ..self.new_launch()
+        };
+        let env = self.env.clone();
         let (terminal, end) = (self.config.terminal.clone(), self.config.script_terminal);
         self.spawn_job(move || {
             if reprisefs::program::asks_first(&path, how) {
