@@ -221,7 +221,7 @@ pub fn draw(
     let area = layout.canvas();
     let at = |r: Rect| Rect::new(r.x - area.x, r.y - area.y, r.width, r.height);
     let whole = Rect::new(0, 0, area.width, area.height);
-    let frame = if layout.grid == Some(ICON_GRID) {
+    let frame = if layout.grid.is_some_and(|g| g.cell == ICON_GRID.cell) {
         Part::SwitcherIconFrame
     } else {
         Part::SwitcherFrame
@@ -402,6 +402,46 @@ mod tests {
     use crate::theme::Color;
 
     const PANEL_AT: (i32, i32) = (736, 451);
+
+    #[test]
+    fn the_title_grows_with_the_text_and_keeps_clear_of_the_cells() {
+        use crate::theme::TextUnits;
+        // High Contrast draws no glow, so the rows that change are the letters'.
+        let style = crate::glass::style(&crate::glass::Settings {
+            contrast: Some(crate::glass::contrast::Contrast::White),
+            ..Default::default()
+        });
+        let text = crate::look::caption_text(&style);
+        let mut tall = Vec::new();
+        for percent in [100, 150, 200] {
+            let rows = [GRID, ICON_GRID].map(|grid| {
+                let grid = grid.for_text(TextUnits::new(12 * percent / 100, 12));
+                let l = SwitcherLayout::thumbnails(3, 1, Rect::new(0, 0, 1920, 1040), grid);
+                let a = l.canvas();
+                let panel = |title: &str| {
+                    let mut c = Canvas::new(a.width as u32, a.height as u32);
+                    let px = grid.title_px;
+                    draw(&mut c, &style, &text, px, &l, title, &[], None, 1, None);
+                    c
+                };
+                let (with, without) = (panel("Type"), panel(""));
+                let inked: Vec<i32> = (0..a.height)
+                    .filter(|&y| (0..a.width).any(|x| with.get(x, y) != without.get(x, y)))
+                    .collect();
+                let (top, bottom) = (inked[0], inked[inked.len() - 1]);
+                let band = l.cells[0].y - a.y;
+                assert!(
+                    top > 2 - a.y && bottom < band,
+                    "{percent}%: {top}..{bottom}"
+                );
+                bottom - top
+            });
+            assert_eq!(rows[0], rows[1], "{percent}%: both panels' titles alike");
+            tall.push(rows[0]);
+        }
+        assert!(tall[1] * 10 >= tall[0] * 13, "150% against 100%: {tall:?}");
+        assert!(tall[2] * 10 >= tall[0] * 18, "200% against 100%: {tall:?}");
+    }
 
     /// The 3-entry panel, cell 1 selected and `hot` under the pointer, over grey with the backdrop's streaks inside it.
     fn panel(hot: Option<usize>) -> (Canvas, SwitcherLayout) {
