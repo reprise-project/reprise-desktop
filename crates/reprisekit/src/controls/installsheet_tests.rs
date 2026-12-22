@@ -29,6 +29,7 @@ fn sheet(stage: Stage) -> Sheet {
         stage,
         installed: Installed::No,
         shield: false,
+        only_me: None,
     }
 }
 
@@ -365,6 +366,34 @@ fn a_shielded_act_button_widens_for_its_shield_and_reads_it_out() {
             described,
             [Some("Needs an administrator's password".to_string())]
         );
+    }
+}
+
+#[test]
+fn only_for_me_shows_left_of_the_buttons_while_the_sheet_waits_for_the_answer() {
+    let (text, px) = rend();
+    let s = |stage| Sheet {
+        only_me: Some(true),
+        shield: true,
+        ..sheet(stage)
+    };
+    let asking = form(&s(Stage::Asking { ready: true }), &text, px, TextUnits::ONE);
+    assert_eq!(asking.checked(ONLY_ME), Some(true));
+    let label = text.measure("Only for me", false, px);
+    let (check, act) = (
+        asking.item(ONLY_ME).unwrap().rect,
+        asking.item(ACT).unwrap().rect,
+    );
+    assert!(check.right() + label + 8 < act.x, "clear of Install");
+    assert_eq!(asking.focus().map(|i| asking.items[i].id), Some(CANCEL));
+    for stage in [
+        Stage::Asking { ready: false },
+        running(true),
+        Stage::Done,
+        Stage::Refused,
+    ] {
+        let f = form(&s(stage.clone()), &text, px, TextUnits::ONE);
+        assert!(f.item(ONLY_ME).is_none(), "{stage:?}");
     }
 }
 

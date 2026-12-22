@@ -198,9 +198,19 @@ installer-note-snap-files = Its settings and files are removed too: snap/{ $name
 installer-note-kept-files = Its settings and files in your home folder are kept.
 installer-note-no-owner = No installed package holds this program.
 installer-note-no-remover = This program did not come from a package or a Flatpak, so Reprise cannot uninstall it.
-installer-note-ref-same-source = It is installed for every user of this computer, with the runtime it needs from the same source, which stays added for later installs and updates.
-installer-note-ref-runtime = It is installed for every user of this computer, with its runtime from { $runtime }. Both sources stay added.
-installer-note-ref-new-source = Its runtime comes from { $runtime }, a source this file does not name. Choose Install again to add it for every user. It stays added.
+# In the notes with $who, "me" is an install for this user alone, else it is for every user.
+installer-note-ref-same-source = { $who ->
+    [me] It is installed only for you, with the runtime it needs from the same source, which stays added for later installs and updates.
+   *[other] It is installed for every user of this computer, with the runtime it needs from the same source, which stays added for later installs and updates.
+}
+installer-note-ref-runtime = { $who ->
+    [me] It is installed only for you, with its runtime from { $runtime }. Both sources stay added.
+   *[other] It is installed for every user of this computer, with its runtime from { $runtime }. Both sources stay added.
+}
+installer-note-ref-new-source = { $who ->
+    [me] Its runtime comes from { $runtime }, a source this file does not name. Choose Install again to add it for you. It stays added.
+   *[other] Its runtime comes from { $runtime }, a source this file does not name. Choose Install again to add it for every user. It stays added.
+}
 installer-note-ref-is-runtime = This file does not install a program but a part that other Flatpak programs load, so Reprise does not install it.
 installer-note-ref-address = This file names a source whose address is not a plain https:// one, so Reprise does not install from it.
 installer-note-ref-long = The address of a source is too long to show whole, so Reprise does not install from it.
@@ -215,7 +225,10 @@ installer-packager-checked = { $name } (signature checked when it installs)
 installer-packager-unverified = (unverified) { $name }
 installer-note-bad-kind = Reprise cannot install this kind of file.
 installer-note-not-flatpak = This file does not name a Flatpak app.
-installer-note-bundle = It is installed for every user of this computer.
+installer-note-bundle = { $who ->
+    [me] It is installed only for you.
+   *[other] It is installed for every user of this computer.
+}
 installer-note-other-packages = This system's packages are of another kind.
 installer-nothing-to-do = There is nothing to do.
 installer-launcher-failed = The launcher could not be removed: { $why }.
@@ -229,6 +242,18 @@ installer-sources-stay =
         [one] The source it added stays
        *[other] The sources it added stay
     }: { $list }. { $why }
+# With $who "me" the sources were added for this user alone, else for every user. $list holds their hosts.
+installer-sources-left =
+    An earlier try added { $count ->
+        [one] a source
+       *[other] sources
+    } { $who ->
+        [me] only for you
+       *[other] for every user of this computer
+    }, which { $count ->
+        [one] stays
+       *[other] stay
+    }: { $list }.
 installer-waiting-flatpak = Waiting for Flatpak to stop
 installer-undoing = Removing what it installed before the cancel
 installer-no-bus = There is no system bus.
