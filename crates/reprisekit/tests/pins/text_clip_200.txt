@@ -330,7 +330,6 @@ glass.png "14/09/2..." x15
 glass.png "2..." x2
 glass.png "28..." x3
 glass.png "3..." x2
-glass.png "3:45 PM" x1
 glass.png "4..." x2
 glass.png "41..." x3
 glass.png "5..." x2
@@ -401,7 +400,6 @@ reprisekit-gallery.png "21" x1
 reprisekit-gallery.png "24" x2
 reprisekit-gallery.png "28 KB" x1
 reprisekit-gallery.png "3 KB" x1
-reprisekit-gallery.png "3:45 PM" x1
 reprisekit-gallery.png "4 KB" x1
 reprisekit-gallery.png "41" x1
 reprisekit-gallery.png "412..." x1
@@ -500,6 +498,5 @@ reprisekit-gallery.png "setup.exe" x3
 reprisekit-gallery.png "shown. Reprise reads the" x1
 reprisekit-gallery.png "user@repris..." x1
 reprisekit-gallery.png "●●●●●●●●●●●●" x1
-taskbar-rows.png "10:58" x1
 taskbar-rows.png "12/8/2026" x10
 taskbar-rows.png "Tuesday" x7

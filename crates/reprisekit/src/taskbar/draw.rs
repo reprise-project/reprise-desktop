@@ -118,6 +118,15 @@ pub fn draw_clock_lines(
     }
 }
 
+/// The font size of a one-line `clock` in `width`: `size`, or on a side bar narrower than the
+/// clock the largest that fits, down to half of it.
+pub fn clock_px(text: &TextRenderer, clock: &str, width: i32, size: u32) -> u32 {
+    (size.div_ceil(2)..=size)
+        .rev()
+        .find(|&px| !text.cuts(clock, width, false, px))
+        .unwrap_or(size.div_ceil(2))
+}
+
 /// Icon rect in a Quick Launch cell: 3 px in, centred vertically; the drag image is grabbed from here.
 pub fn quick_icon_origin(r: Rect, icon_px: i32, s: i32) -> (i32, i32) {
     (r.x + 3 * s, r.y + (r.height - icon_px) / 2)

@@ -15,6 +15,8 @@ const PAGER_GAP: i32 = 4;
 /// Room a shared task button keeps round its icon before the row or column overflows.
 const SHARED_PAD: i32 = 3;
 const SIDE_TRAY_MARGIN: i32 = 2;
+/// Px a side bar's Start keeps over and under its orb's disc.
+const SIDE_ORB_AIR: i32 = 2;
 
 /// Grip handle: 3 px wide, 18 px tall, 4 px before its band.
 pub(super) const GRIP_W: i32 = 3;
@@ -647,7 +649,6 @@ impl TaskbarLayout {
         };
         let room = (t - left - right).max(1);
         let (s_out, s_h) = shape.start_across(m);
-        let rise = shape.orb_rise.map_or(0, |o| o.rise.max(0));
         let sw = m.start_button_width.min(t);
         let sx = if shape.orb {
             (t - sw) / 2
@@ -659,7 +660,10 @@ impl TaskbarLayout {
             };
             x.clamp(0, t - sw)
         };
-        let start = Rect::new(sx, shape.start.x, sw, s_h + rise);
+        // An orb stands whole in a Start of its own height, whatever a row's height is.
+        let disc_d = shape.orb_rise.map(|o| o.diameter);
+        let start_h = disc_d.map_or(s_h, |d| d + 2 * SIDE_ORB_AIR);
+        let start = Rect::new(sx, shape.start.x, sw, start_h);
         let mut grips = Vec::new();
         let gw = GRIP_H.min(room);
         let grip = |y: i32| Rect::new(left + (room - gw) / 2, y, gw, GRIP_W);
@@ -880,11 +884,8 @@ impl TaskbarLayout {
             resize: None,
             clock_lines,
             start_above: None,
-            start_disc: shape
-                .orb_rise
-                .filter(|o| o.rise > 0)
-                .map(|o| Rect::new(sx + (sw - o.diameter) / 2, start.y, o.diameter, o.diameter)),
-            disc_hang: rise,
+            start_disc: disc_d.map(|d| Rect::new(sx + (sw - d) / 2, start.y + SIDE_ORB_AIR, d, d)),
+            disc_hang: 0,
             tasks_x: a.tasks,
             tasks_end: a.tasks_end,
             band_x: band_y,

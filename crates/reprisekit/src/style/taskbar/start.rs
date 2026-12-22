@@ -19,7 +19,8 @@ fn draw_start_mark(canvas: &mut Canvas, x: i32, top: i32, box_px: i32, s: i32, i
 }
 
 /// The pill's flag and label in `st`, a pill `grow` design px taller than at 100% text: the flag
-/// keeps its size and stays centred down the pill, the label grows with the text.
+/// keeps its size and stays centred down the pill, the label grows with the text. A pill a side
+/// bar cuts too short for the label holds the flag alone, centred.
 pub(super) fn draw_start_pill(
     canvas: &mut Canvas,
     style: &Style,
@@ -30,7 +31,17 @@ pub(super) fn draw_start_pill(
     s: i32,
 ) {
     let flag = style.taskbar.start_icon * s;
-    let (flag_x, flag_y) = (st.x + 10 * s, st.y + (5 + grow / 2) * s);
+    let x = super::START_LABEL_X * s;
+    let label = Rect::new(st.x + x, st.y, (st.width - x).max(0), st.height);
+    let spec = &style.start_text;
+    let start_size = spec.size_in(start_text) * s as u32;
+    let labelled = st.width >= style.metrics.start_button_width * s
+        || !start_text.cuts("start", label.width, spec.bold, start_size);
+    let flag_x = match labelled {
+        true => st.x + 10 * s,
+        false => st.x + (st.width - flag) / 2,
+    };
+    let flag_y = st.y + (5 + grow / 2) * s;
     match &state.start_icon {
         Some(ic) => canvas.blit_canvas(
             flag_x + (flag - ic.width as i32) / 2,
@@ -39,10 +50,9 @@ pub(super) fn draw_start_pill(
         ),
         None => draw_start_mark(canvas, flag_x, flag_y, flag, s, style.start_text.color),
     }
-    let x = super::START_LABEL_X * s;
-    let label = Rect::new(st.x + x, st.y, (st.width - x).max(0), st.height);
-    let spec = &style.start_text;
-    let start_size = spec.size_in(start_text) * s as u32;
+    if !labelled {
+        return;
+    }
     let reach = spec.shadow.map_or(0, |sh| {
         sh.dx.abs().max(sh.dy.abs()) + sh.soft.map_or(0, |soft| soft.size / 2)
     }) * s;
@@ -111,28 +121,12 @@ pub(super) fn draw_orb(
             let whole = at(above).union(&glow);
             draw_bloom(canvas, style, layout, state, dx, dy, s, whole);
         }
-        (Edge::Left | Edge::Right, _) => {
-            let size = |p: Part| {
-                style.part(p).map(|i| {
-                    let (w, h) = design_size(i, look);
-                    (w * s, h * s)
-                })
-            };
-            let (w, h) = size(Part::StartButton).unwrap_or((st.width, st.height));
-            let x = st.x + (st.width - w) / 2;
-            let button = Rect::new(x, st.bottom() - h, w, h);
+        (_, None) if let Some((disc, (w, h))) = whole_disc(style, layout, look) => {
+            // A narrow side bar's Start is narrower than the art round the disc.
+            let r = Rect::new(st.x + (st.width - w * s) / 2, disc.y, w * s, h * s);
             canvas.with_clip(at(st), |c| {
-                if let Some((_, reach)) = size(Part::StartAbove) {
-                    let above = Rect::new(x, button.y - reach, w, reach);
-                    style.draw(c, at(above), Part::StartAbove, look, s);
-                }
-                style.draw(c, at(button), Part::StartButton, look, s);
+                style.draw(c, at(r), Part::StartDisc, look, s);
             });
-            draw_bloom(canvas, style, layout, state, dx, dy, s, at(st));
-        }
-        (_, None) if let Some((disc, h)) = whole_disc(style, layout, look) => {
-            let r = Rect::new(st.x, disc.y, st.width, h * s);
-            style.draw(canvas, at(r), Part::StartDisc, look, s);
             draw_bloom(canvas, style, layout, state, dx, dy, s, at(st));
         }
         _ => {
@@ -174,12 +168,11 @@ fn orb_box(style: &Style, layout: &TaskbarLayout, st: Rect, look: State, s: i32)
     Rect::new(st.x, st.y + down * s, st.width, h * s)
 }
 
-/// The disc standing whole inside a bar of rows, and the design height of its
-/// [`Part::StartDisc`] art drawn from the disc's top row.
-fn whole_disc(style: &Style, layout: &TaskbarLayout, look: State) -> Option<(Rect, i32)> {
+/// The disc standing whole inside a bar of rows or a side bar, and the design size of its
+/// [`Part::StartDisc`] art, drawn round the disc from its top row.
+fn whole_disc(style: &Style, layout: &TaskbarLayout, look: State) -> Option<(Rect, (i32, i32))> {
     let disc = layout.start_disc.filter(|_| layout.start_above.is_none())?;
-    let h = design_size(style.part(Part::StartDisc)?, look).1;
-    Some((disc, h))
+    Some((disc, design_size(style.part(Part::StartDisc)?, look)))
 }
 
 const START_MARK: Color = Color::rgb(0xff, 0xff, 0xff);

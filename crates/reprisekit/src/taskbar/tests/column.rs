@@ -675,15 +675,27 @@ fn a_side_glass_bar_keeps_its_orb_inside_the_column() {
         );
         assert_eq!(
             (l.start_above, l.start_disc, l.disc_past_bar()),
-            (None, None, None)
+            (None, Some(Rect::new(12, 2, 36, 36)), None)
         );
         let s = lay(&small_m, &small, edge);
         assert_eq!(
             s.start,
-            Rect::new(0, 0, 44, 35),
-            "{edge:?}: the small orb's 5 px rise inside its 44 px column"
+            Rect::new(0, 0, 44, 40),
+            "{edge:?}: the small orb whole inside its 44 px column"
         );
-        assert_eq!(s.start_disc, Some(Rect::new(4, 0, 36, 36)));
+        assert_eq!(s.start_disc, Some(Rect::new(4, 2, 36, 36)));
+        for h in [60, 120] {
+            let tall = Metrics {
+                taskbar_height: h,
+                ..theme.metrics.clone()
+            };
+            let t = lay(&tall, &full, edge);
+            assert_eq!(
+                (t.start, t.start_disc),
+                (l.start, l.start_disc),
+                "{edge:?}: Start keeps the orb's own height in {h} px rows"
+            );
+        }
         assert_eq!(
             s.disc_past_bar(),
             None,
