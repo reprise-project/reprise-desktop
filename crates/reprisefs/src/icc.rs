@@ -132,7 +132,7 @@ pub struct Profile {
     pub vcgt: Option<Vcgt>,
 }
 
-/// Where a profile's bytes come from: a file, or memory in tests.
+/// Where a file's bytes come from: the file itself, or memory.
 pub trait Source {
     fn size(&self) -> u64;
     /// Exactly `buf.len()` bytes from `offset`.
@@ -152,7 +152,8 @@ impl Source for [u8] {
     }
 }
 
-struct FileAt<'a>(&'a File, u64);
+/// A file and its size.
+pub(crate) struct FileAt<'a>(pub &'a File, pub u64);
 
 impl Source for FileAt<'_> {
     fn size(&self) -> u64 {
@@ -162,6 +163,17 @@ impl Source for FileAt<'_> {
     fn read_at(&self, offset: u64, buf: &mut [u8]) -> io::Result<()> {
         self.0.read_exact_at(buf, offset)
     }
+}
+
+/// `len` bytes of `src` from `at`; None when they run past its end.
+pub(crate) fn bytes_at(src: &(impl Source + ?Sized), at: u64, len: usize) -> Option<Vec<u8>> {
+    let end = at.checked_add(len as u64)?;
+    if end > src.size() {
+        return None;
+    }
+    let mut out = vec![0; len];
+    src.read_at(at, &mut out).ok()?;
+    Some(out)
 }
 
 fn short() -> io::Error {

@@ -803,7 +803,8 @@ const ON_GRID: [u16; 5] = [0x9214, 0xa214, 0xa20e, 0xa20f, 0xa210];
 const PICTURE_DATA: [[u16; 2]; 3] = [[0x201, 0x202], [0x111, 0x117], [0x144, 0x145]];
 /// Tags whose value can hold a preview: JpgFromRaw, SubIFDs, XMP, IPTC, Photoshop's resources and
 /// layers, the MakerNote and DNG's private data.
-const PICTURE_TAGS: [u16; 8] = [0x2e, 0x14a, 0x2bc, 0x83bb, 0x8649, 0x935c, 0x927c, 0xc634];
+pub(crate) const PICTURE_TAGS: [u16; 8] =
+    [0x2e, 0x14a, 0x2bc, 0x83bb, 0x8649, 0x935c, 0x927c, 0xc634];
 /// The most IFDs followed from IFD0 on, where a photo links one, and the most SubIFDs read.
 const MOST_LINKED: usize = 16;
 /// The most strips or tiles of a thumbnail read, where a photo's has a few.

@@ -122,7 +122,7 @@ const SHORT: u16 = 3;
 const LONG: u16 = 4;
 
 /// The byte order a TIFF header states: whether it is big-endian.
-fn tiff_order(tiff: &[u8]) -> Option<bool> {
+pub(crate) fn tiff_order(tiff: &[u8]) -> Option<bool> {
     match tiff.get(..4)? {
         b"II*\0" => Some(false),
         b"MM\0*" => Some(true),
@@ -456,14 +456,14 @@ fn u32_be(head: &[u8], at: usize) -> Option<u32> {
     bytes(head, at).map(u32::from_be_bytes)
 }
 
-fn u16_in(head: &[u8], at: usize, big: bool) -> Option<u16> {
+pub(crate) fn u16_in(head: &[u8], at: usize, big: bool) -> Option<u16> {
     match big {
         true => u16_be(head, at),
         false => u16_le(head, at),
     }
 }
 
-fn u32_in(head: &[u8], at: usize, big: bool) -> Option<u32> {
+pub(crate) fn u32_in(head: &[u8], at: usize, big: bool) -> Option<u32> {
     match big {
         true => u32_be(head, at),
         false => u32_le(head, at),
