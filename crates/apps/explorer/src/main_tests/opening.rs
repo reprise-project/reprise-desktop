@@ -204,6 +204,11 @@ fn opening_an_executable_script_asks_before_it_runs() {
 
     ex.open_selected(&mut ctx);
     let reply = ex.dialog_outcome(Event::Default, &mut ctx);
+    assert!(ex.dialog().is_none(), "Enter closes it");
+    assert_eq!(reply.handoffs, 0, "Enter cancels");
+
+    ex.open_selected(&mut ctx);
+    let reply = ex.dialog_outcome(Event::Pressed(BUTTON_IDS[0]), &mut ctx);
     assert!(reply.spawn.is_empty(), "Run runs it, not an opener");
     assert_eq!(reply.handoffs, 1, "Run asks for the token");
     hand(&mut ex, Some("run"), &mut ctx);
