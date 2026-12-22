@@ -1,0 +1,691 @@
+//! The install sheet's Flatpak jobs. `flatpak -y` lets polkit refuse without asking for a
+//! password, so `flatpak` runs on a terminal of its own and its questions are answered here:
+//! yes to the job itself, and to a new source only when it is the one the sheet named.
+
+use std::collections::BTreeSet;
+use std::fs::File;
+use std::io::{Read, Write};
+use std::os::fd::{AsRawFd, OwnedFd};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::time::Duration;
+
+use reprisefs::software::{FlatpakRef, source_host};
+use reprisekit::tr;
+
+use crate::flatpak::{self, Follow, Pidfd};
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Stop {
+    /// polkit did not let it go on: the password prompt was dismissed.
+    Dismissed,
+    Failed(String),
+}
+
+/// What a running job reports.
+pub struct Watch<'a> {
+    /// The id of the operation running and the fraction of the whole job done.
+    pub step: &'a mut dyn FnMut(&str, f64),
+    pub started: &'a mut dyn FnMut(Pidfd),
+    /// The most it downloads, in bytes.
+    pub sized: &'a mut dyn FnMut(u64),
+}
+
+/// Run `flatpak ARGS`, an install or uninstall without `-y`. `source` is the address of the one
+/// source it may add for a runtime.
+pub fn run(args: &[&str], source: Option<&str>, watch: Watch<'_>) -> Result<(), Stop> {
+    run_command(command(args), source, ASK_IDLE, watch)
+}
+
+/// How long an unfinished line may stand before the job's progress starts. A password prompt
+/// never meets it: flatpak has written nothing after its last answered question then.
+const ASK_IDLE: Duration = Duration::from_secs(30);
+
+/// `flatpak ARGS`, writing plain lines in English. On a terminal it writes `?` for the no-break
+/// space in a size and the `…` of a progress line unless the locale's charset has them.
+fn command(args: &[&str]) -> Command {
+    let mut cmd = Command::new("flatpak");
+    cmd.args(args)
+        .env("LC_ALL", "C.UTF-8")
+        .env_remove("LANGUAGE")
+        .env("FLATPAK_FANCY_OUTPUT", "0");
+    cmd
+}
+
+fn run_command(
+    mut cmd: Command,
+    source: Option<&str>,
+    idle: Duration,
+    watch: Watch<'_>,
+) -> Result<(), Stop> {
+    let failed = |e: std::io::Error| Stop::Failed(tr!("flatpak-start-failed", why = e.to_string()));
+    // Flatpak lays its table out for 80 columns when it writes to a pipe.
+    let (master, slave) = crate::pkgfile::open_pty(80).map_err(failed)?;
+    raw(&slave).map_err(failed)?;
+    cmd.stdin(Stdio::from(slave.try_clone().map_err(failed)?))
+        .stdout(Stdio::from(slave))
+        .stderr(Stdio::piped());
+    let mut child = cmd.spawn().map_err(failed)?;
+    // Its copies of the slave end here, so reading the master ends when flatpak exits.
+    drop(cmd);
+    if let Some(fd) = Pidfd::open(child.id()) {
+        (watch.started)(fd);
+    }
+    // stderr drains on its own thread, so a chatty one never fills its pipe.
+    let err = child.stderr.take().map(|mut e| {
+        std::thread::spawn(move || {
+            let mut s = Vec::new();
+            let _ = e.read_to_end(&mut s);
+            String::from_utf8_lossy(&s).into_owned()
+        })
+    });
+    let refused = converse(File::from(master), source, idle, watch.step, watch.sized);
+    if refused.is_some() {
+        let _ = child.kill();
+    }
+    let status = child.wait().map_err(|e| Stop::Failed(e.to_string()))?;
+    let stderr = err.and_then(|t| t.join().ok()).unwrap_or_default();
+    match refused {
+        Some(why) => Err(Stop::Failed(why)),
+        None if status.success() => Ok(()),
+        None if stderr.contains("not allowed for user") => Err(Stop::Dismissed),
+        None => Err(Stop::Failed(flatpak::complaint(&stderr))),
+    }
+}
+
+/// Turn off the slave's echo and line editing, so only what flatpak writes is read back.
+fn raw(slave: &OwnedFd) -> std::io::Result<()> {
+    let mut t = std::mem::MaybeUninit::<libc::termios>::uninit();
+    // SAFETY: the descriptor is owned by the caller; tcgetattr fills the termios it succeeds on,
+    // and only then is it read.
+    let rc = unsafe {
+        if libc::tcgetattr(slave.as_raw_fd(), t.as_mut_ptr()) < 0 {
+            -1
+        } else {
+            let mut t = t.assume_init();
+            libc::cfmakeraw(&mut t);
+            libc::tcsetattr(slave.as_raw_fd(), libc::TCSANOW, &t)
+        }
+    };
+    match rc {
+        0 => Ok(()),
+        _ => Err(std::io::Error::last_os_error()),
+    }
+}
+
+/// Follow flatpak on `tty` to its end and answer it; the reason when it asked for something the
+/// sheet did not name.
+fn converse(
+    mut tty: File,
+    source: Option<&str>,
+    idle: Duration,
+    step: &mut dyn FnMut(&str, f64),
+    sized: &mut dyn FnMut(u64),
+) -> Option<String> {
+    let mut follow = Follow::default();
+    let mut told = false;
+    let mut asks = Asks::default();
+    let mut line = Vec::new();
+    let mut buf = [0u8; 4096];
+    let unknown = |line: &[u8]| {
+        log::warn!("flatpak asked {:?}", String::from_utf8_lossy(line));
+        Some(tr!("installer-asked-other"))
+    };
+    loop {
+        if !line.is_empty() && follow.last.is_none() && !readable(&tty, idle) {
+            return unknown(&line);
+        }
+        // The master reads EIO once the last slave is closed.
+        let n = match tty.read(&mut buf) {
+            Ok(n) if n > 0 => n,
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            _ => return None,
+        };
+        for &b in &buf[..n] {
+            if b != b'\n' {
+                line.push(b);
+                continue;
+            }
+            let text = String::from_utf8_lossy(&line).into_owned();
+            line.clear();
+            asks.line(&text);
+            if let Some((id, fraction)) = follow.line(&text) {
+                step(id, fraction);
+            }
+            if !told && follow.last.is_some() {
+                told = true;
+                if let Some(bytes) = follow.download() {
+                    sized(bytes);
+                }
+            }
+        }
+        let answer = match asks.question(&String::from_utf8_lossy(&line)) {
+            None => continue,
+            Some(Ask::Go) => "y\n",
+            Some(Ask::First) => "1\n",
+            Some(Ask::Source(url)) if source == Some(url.as_str()) => "y\n",
+            // A bundle's sheet names no source: Flatpak goes on when the runtime is there.
+            Some(Ask::Source(_)) if source.is_none() => "n\n",
+            Some(Ask::Source(url)) => {
+                log::warn!("flatpak asked to add the source {url:?}");
+                return Some(tr!("installer-source-unnamed"));
+            }
+            Some(Ask::Other) => return unknown(&line),
+        };
+        line.clear();
+        if let Err(e) = tty.write_all(answer.as_bytes()) {
+            log::warn!("answering flatpak: {e}");
+        }
+    }
+}
+
+/// Whether `tty` has something to read, or has ended, within `wait`.
+fn readable(tty: &File, wait: Duration) -> bool {
+    let mut p = libc::pollfd {
+        fd: tty.as_raw_fd(),
+        events: libc::POLLIN,
+        revents: 0,
+    };
+    // SAFETY: `p` is one pollfd that outlives the call.
+    unsafe { libc::poll(&mut p, 1, wait.as_millis() as libc::c_int) != 0 }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum Ask {
+    /// Go on with the job.
+    Go,
+    /// Which of several sources: the first, the one with the highest priority.
+    First,
+    /// Add the source at this address.
+    Source(String),
+    /// A login, or a question the sheet has no answer for.
+    Other,
+}
+
+/// Finds the questions in flatpak's output, which a file or a source from the web writes parts of.
+/// Everything after the header of the source question counts as that question, whatever it says.
+#[derive(Default)]
+struct Asks {
+    /// The lines since the source question's header.
+    source: Option<Vec<String>>,
+}
+
+impl Asks {
+    fn line(&mut self, line: &str) {
+        match &mut self.source {
+            Some(lines) => lines.push(line.trim().into()),
+            None if line.trim_end().ends_with("depends on runtimes from:") => {
+                self.source = Some(Vec::new());
+            }
+            None => {}
+        }
+    }
+
+    /// The question `tail`, the unfinished last line, asks.
+    fn question(&mut self, tail: &str) -> Option<Ask> {
+        if !tail.ends_with("]: ") && !matches!(tail, "User: " | "Password: ") {
+            return None;
+        }
+        if let Some(lines) = self.source.take() {
+            return Some(match lines.as_slice() {
+                [url] => Ask::Source(url.clone()),
+                _ => Ask::Other,
+            });
+        }
+        let yes = tail.ends_with(" [Y/n]: ");
+        Some(match tail {
+            _ if yes && tail.starts_with("Proceed with these changes to ") => Ask::Go,
+            "Do you want to install it? [Y/n]: " => Ask::Go,
+            _ if tail.starts_with("Which do you want to install (0 to abort)? [") => Ask::First,
+            _ => Ask::Other,
+        })
+    }
+}
+
+/// The install of a `.flatpakref`. Flatpak reads a file written from the values the sheet read,
+/// and the `.flatpakrepo` its `RuntimeRepo` names as downloaded and checked here.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RefInstall {
+    app: FlatpakRef,
+    /// The private folder the files go in.
+    dir: PathBuf,
+    /// The hosts the sheet named as sources.
+    told: BTreeSet<String>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Unready {
+    /// The runtime comes from this host, which the sheet has not named yet.
+    Tell(String),
+    Failed(String),
+}
+
+/// What [`run`] takes.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Ready {
+    pub args: Vec<String>,
+    /// The runtime's source.
+    pub source: Option<String>,
+}
+
+impl RefInstall {
+    pub fn new(app: FlatpakRef, dir: &Path) -> Self {
+        let told = [&app.url, &app.runtime_repo]
+            .iter()
+            .filter_map(|u| source_host(u))
+            .map(String::from)
+            .collect();
+        Self {
+            app,
+            dir: dir.into(),
+            told,
+        }
+    }
+
+    /// The sheet has named `host`.
+    pub fn tell(&mut self, host: &str) {
+        self.told.insert(host.into());
+    }
+
+    /// Write the files Flatpak reads, with `fetch` reading a web address. `sources` are the names
+    /// and addresses of the ones already added.
+    pub fn prepare(
+        &self,
+        sources: &[(String, String)],
+        fetch: impl FnOnce(&str) -> Result<String, String>,
+    ) -> Result<Ready, Unready> {
+        let write = |name: &str, text: &str| {
+            let path = self.dir.join(name);
+            std::fs::write(&path, text)
+                .map(|()| path)
+                .map_err(|e| Unready::Failed(tr!("installer-file-unreadable", why = e.to_string())))
+        };
+        let mut text = self.app.text();
+        let mut source = None;
+        if !self.app.runtime_repo.is_empty() {
+            let repo = fetch(&self.app.runtime_repo).map_err(Unready::Failed)?;
+            let url = reprisefs::software::flatpak_repo(&repo)
+                .ok_or_else(|| Unready::Failed(tr!("installer-runtime-source-bad")))?;
+            let host = source_host(&url).unwrap_or_default();
+            if !self.told.contains(host) {
+                return Err(Unready::Tell(host.into()));
+            }
+            // The file also brings the key everyone's later installs from there are checked by.
+            let from = source_host(&self.app.runtime_repo).unwrap_or_default();
+            if host.eq_ignore_ascii_case(FLATHUB_HOST)
+                && !["flathub.org", FLATHUB_HOST].contains(&from)
+            {
+                let why = tr!("installer-runtime-source-foreign", host = from);
+                return Err(Unready::Failed(why));
+            }
+            let name = remote_name(host, &url, sources);
+            let path = write(&format!("{name}.flatpakrepo"), &repo)?;
+            let uri = reprisefs::thumbnails::file_uri(&path);
+            text.push_str(&format!("RuntimeRepo={uri}\n"));
+            source = Some(url);
+        }
+        let path = write("install.flatpakref", &text)?;
+        let args = ["install", "--system", "--from", &path.to_string_lossy()];
+        Ok(Ready {
+            args: args.map(String::from).to_vec(),
+            source,
+        })
+    }
+}
+
+const FLATHUB_HOST: &str = "dl.flathub.org";
+const FLATHUB: &str = "https://dl.flathub.org/repo";
+
+/// The name Flatpak gives the source it adds, which it takes from the file's name: the `host`'s,
+/// numbered when a source at another address than `url` has it. Only Flathub's own stable
+/// repository is `flathub`, not another one on its host.
+fn remote_name(host: &str, url: &str, sources: &[(String, String)]) -> String {
+    let flathub = url.trim_end_matches('/') == FLATHUB;
+    let base = match flathub {
+        true => "flathub".into(),
+        false => host.to_ascii_lowercase().replace(['.', ':'], "-"),
+    };
+    let free = |name: &String| {
+        (flathub || name != "flathub") && !sources.iter().any(|(n, u)| n == name && u != url)
+    };
+    if free(&base) {
+        return base;
+    }
+    let mut n = 2;
+    loop {
+        let name = format!("{base}-{n}");
+        if free(&name) {
+            return name;
+        }
+        n += 1;
+    }
+}
+
+/// The most [`fetch`] reads.
+const FETCH_MAX: u64 = 1 << 20;
+
+/// curl's arguments for [`fetch`]: no `.curlrc` (`-q` first), `url` taken as written rather than
+/// as a glob, so it is one request that `--max-time` bounds.
+fn curl_args(url: &str) -> Vec<&str> {
+    let mut args = vec!["-q", "--globoff", "--fail", "--silent", "--show-error"];
+    args.extend(["--location", "--max-redirs", "5"]);
+    args.extend(["--proto", "=https", "--proto-redir", "=https"]);
+    args.extend(["--connect-timeout", "15", "--max-time", "30"]);
+    args.extend(["--url", url]);
+    args
+}
+
+/// The text at `url`, at most [`FETCH_MAX`], over https all the way. `started` gets the process
+/// to interrupt.
+pub fn fetch(url: &str, started: &mut dyn FnMut(Pidfd)) -> Result<String, String> {
+    let mut cmd = Command::new("curl");
+    cmd.args(curl_args(url));
+    fetch_command(cmd, started).inspect_err(|why| log::warn!("{url}: {why}"))
+}
+
+fn fetch_command(mut cmd: Command, started: &mut dyn FnMut(Pidfd)) -> Result<String, String> {
+    let failed = |e: std::io::Error| tr!("fwupd-curl-failed", why = e.to_string());
+    let mut child = cmd
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(failed)?;
+    if let Some(fd) = Pidfd::open(child.id()) {
+        started(fd);
+    }
+    let mut text = Vec::new();
+    let read = match child.stdout.take() {
+        Some(out) => out.take(FETCH_MAX + 1).read_to_end(&mut text),
+        None => Ok(0),
+    };
+    let whole = read.is_ok() && text.len() as u64 <= FETCH_MAX;
+    if !whole {
+        let _ = child.kill();
+    }
+    let out = child.wait_with_output().map_err(failed)?;
+    if !whole {
+        return Err(tr!("installer-runtime-source-bad"));
+    }
+    if out.status.success() {
+        return String::from_utf8(text).map_err(|_| tr!("installer-runtime-source-bad"));
+    }
+    let why = String::from_utf8_lossy(&out.stderr);
+    let why = why.trim().trim_start_matches("curl: ");
+    Err(tr!("installer-runtime-source-unread", why = why))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Runs `script` where flatpak would run.
+    fn talk(script: &str, source: Option<&str>) -> (Result<(), Stop>, Vec<(String, f64)>) {
+        let mut cmd = Command::new("sh");
+        cmd.args(["-c", script]);
+        let mut steps = Vec::new();
+        let ran = run_command(
+            cmd,
+            source,
+            Duration::from_secs(1),
+            Watch {
+                step: &mut |id, f| steps.push((id.to_string(), f)),
+                started: &mut |_| {},
+                sized: &mut |_| {},
+            },
+        );
+        (ran, steps)
+    }
+
+    const SOURCE: &str = "printf 'The application org.example.App depends on runtimes from:\\n  \
+        https://dl.example.org/repo/\\nConfigure this as new remote '\"'example'\"' [Y/n]: '; \
+        read a; ";
+    const GO: &str = "printf 'Proceed with these changes to the system installation? [Y/n]: '; \
+        read b; ";
+
+    #[test]
+    fn the_job_and_the_source_the_sheet_named_are_answered_yes() {
+        let script = format!(
+            "[ -t 0 ] && [ -t 1 ] || exit 9; {SOURCE}{GO}printf 'Installing… 40%%\\n'; \
+             [ \"$a$b\" = yy ]"
+        );
+        let (ran, steps) = talk(&script, Some("https://dl.example.org/repo/"));
+        assert_eq!(ran, Ok(()));
+        assert_eq!(steps, [(String::new(), 0.4)]);
+    }
+
+    #[test]
+    fn a_source_the_sheet_did_not_name_stops_the_job() {
+        let other = Some("https://dl.example.org/other/");
+        let (ran, _) = talk(&format!("{SOURCE}{GO}exit 0"), other);
+        assert_eq!(ran, Err(Stop::Failed(tr!("installer-source-unnamed"))));
+    }
+
+    #[test]
+    fn a_bundle_adds_no_source_and_goes_on_where_its_runtime_is_there() {
+        let (ran, _) = talk(&format!("{SOURCE}{GO}[ \"$a$b\" = ny ]"), None);
+        assert_eq!(ran, Ok(()));
+    }
+
+    #[test]
+    fn a_line_left_unfinished_before_the_progress_stops_the_job_and_silence_does_not() {
+        let (ran, _) = talk("printf 'Your name> '; read a; exit 0", None);
+        assert_eq!(ran, Err(Stop::Failed(tr!("installer-asked-other"))));
+        let (ran, _) = talk(
+            &format!("{GO}sleep 1.5; printf 'Installing… 40%%\\nInstalling…'; sleep 1.5"),
+            None,
+        );
+        assert_eq!(ran, Ok(()), "a password prompt, then a slow step");
+    }
+
+    #[test]
+    fn a_refused_password_asks_again_and_another_error_is_told() {
+        let (ran, _) = talk(
+            "echo 'error: Flatpak system operation Deploy not allowed for user' >&2; exit 1",
+            None,
+        );
+        assert_eq!(ran, Err(Stop::Dismissed));
+        let (ran, _) = talk("echo 'error: no space left' >&2; exit 1", None);
+        assert_eq!(ran, Err(Stop::Failed("No space left.".into())));
+    }
+
+    #[test]
+    fn flatpak_writes_english_in_utf8() {
+        let cmd = command(&["install"]);
+        let env = |k: &str| (cmd.get_envs().find(|(n, _)| *n == k)).map(|(_, v)| v);
+        assert_eq!(env("LC_ALL"), Some(Some("C.UTF-8".as_ref())));
+        assert_eq!(env("LANGUAGE"), Some(None), "it would pick a translation");
+    }
+
+    #[test]
+    fn a_login_or_an_unknown_question_is_never_answered() {
+        for ask in [
+            "User: ",
+            "Open browser? [Y/n]: ",
+            "Replace? [Y/n]: ",
+            "Delete data for x? [y/n]: ",
+        ] {
+            assert_eq!(Asks::default().question(ask), Some(Ask::Other), "{ask}");
+        }
+        assert_eq!(
+            Asks::default().question("Which do you want to install (0 to abort)? [0-2]: "),
+            Some(Ask::First)
+        );
+        assert_eq!(Asks::default().question("Installing… 4"), None);
+    }
+
+    #[test]
+    fn a_source_question_that_quotes_another_one_is_still_the_source_question() {
+        let mut asks = Asks::default();
+        asks.line("The application org.example.App depends on runtimes from:");
+        asks.line("  https://dl.example.org/repo/");
+        let quoted = "Proceed with these changes to the system installation? [Y/n]: ";
+        assert_eq!(
+            asks.question(quoted),
+            Some(Ask::Source("https://dl.example.org/repo/".into()))
+        );
+        asks.line("x depends on runtimes from:");
+        asks.line("https://dl.example.org/repo/");
+        asks.line("more");
+        assert_eq!(asks.question(quoted), Some(Ask::Other));
+    }
+
+    struct Dir(PathBuf);
+
+    impl Dir {
+        fn new() -> Self {
+            use std::sync::atomic::{AtomicU32, Ordering};
+            static N: AtomicU32 = AtomicU32::new(0);
+            let n = N.fetch_add(1, Ordering::Relaxed);
+            let name = format!("reprise-flatpakrun-test-{}-{n}", std::process::id());
+            let dir = std::env::temp_dir().join(name);
+            std::fs::create_dir_all(&dir).unwrap();
+            Self(dir)
+        }
+    }
+
+    impl Drop for Dir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    const REF: &str = "[Flatpak Ref]\nName=org.example.App\nBranch=stable\nTitle=App\n\
+        Url=https://apps.example.org/repo/\nGPGKey=a2V5a2V5a2V5\nSuggestRemoteName=flathub\n\
+        RuntimeRepo=https://dl.flathub.org/repo/flathub.flatpakrepo\n";
+
+    fn repo(url: &str) -> String {
+        format!("[Flatpak Repo]\nTitle=T\nUrl={url}\nGPGKey=a2V5a2V5a2V5\n")
+    }
+
+    #[test]
+    fn flatpak_reads_only_the_checked_values_and_the_downloaded_source() {
+        let dir = Dir::new();
+        let app = reprisefs::software::flatpak_ref(REF).unwrap();
+        let job = RefInstall::new(app, dir.0.as_path());
+        let text = repo("https://dl.flathub.org/repo/");
+        let ready = job
+            .prepare(&[], |url| {
+                assert_eq!(url, "https://dl.flathub.org/repo/flathub.flatpakrepo");
+                Ok(text.clone())
+            })
+            .unwrap();
+        assert_eq!(
+            ready.source.as_deref(),
+            Some("https://dl.flathub.org/repo/")
+        );
+        assert!(!ready.args.iter().any(|a| a == "-y"), "polkit may ask");
+        let written = std::fs::read_to_string(dir.0.as_path().join("install.flatpakref")).unwrap();
+        let saved = dir.0.as_path().join("flathub.flatpakrepo");
+        assert!(written.contains(&format!("RuntimeRepo=file://{}\n", saved.display())));
+        assert!(!written.contains("SuggestRemoteName"), "{written}");
+        assert_eq!(std::fs::read_to_string(saved).unwrap(), text);
+    }
+
+    #[test]
+    fn a_runtime_from_a_host_the_sheet_has_not_named_is_told_first() {
+        let dir = Dir::new();
+        let app = reprisefs::software::flatpak_ref(REF).unwrap();
+        let mut job = RefInstall::new(app, dir.0.as_path());
+        let elsewhere = |_: &str| Ok(repo("https://flathub.example.net/repo/"));
+        assert_eq!(
+            job.prepare(&[], elsewhere),
+            Err(Unready::Tell("flathub.example.net".into()))
+        );
+        job.tell("flathub.example.net");
+        assert!(job.prepare(&[], elsewhere).is_ok());
+        let unsigned = |_: &str| Ok("[Flatpak Repo]\nUrl=https://dl.flathub.org/repo/\n".into());
+        assert_eq!(
+            job.prepare(&[], unsigned),
+            Err(Unready::Failed(tr!("installer-runtime-source-bad")))
+        );
+    }
+
+    #[test]
+    fn flathubs_key_comes_from_flathub_alone() {
+        let dir = Dir::new();
+        let from = |address: &str, url: &str| {
+            let text = REF.replace("https://dl.flathub.org/repo/flathub.flatpakrepo", address);
+            let app = reprisefs::software::flatpak_ref(&text).unwrap();
+            let mut job = RefInstall::new(app, dir.0.as_path());
+            job.tell(source_host(url).unwrap());
+            job.prepare(&[], |_| Ok(repo(url)))
+        };
+        let flathub = "https://dl.flathub.org/repo/";
+        for (address, url) in [
+            ("https://evil.example/x.flatpakrepo", flathub),
+            (
+                "https://evil.example/x.flatpakrepo",
+                "https://DL.flathub.org/repo/",
+            ),
+            ("https://flathub.org.evil.example/x.flatpakrepo", flathub),
+        ] {
+            let refused = from(address, url);
+            assert!(matches!(refused, Err(Unready::Failed(_))), "{address}");
+        }
+        assert!(from("https://flathub.org/repo/flathub.flatpakrepo", flathub).is_ok());
+        assert!(
+            from(
+                "https://evil.example/x.flatpakrepo",
+                "https://evil.example/"
+            )
+            .is_ok()
+        );
+    }
+
+    #[test]
+    fn only_flathubs_stable_repository_is_named_flathub_and_no_taken_name_is_used_again() {
+        let name = |host: &str, sources: &[(&str, &str)]| {
+            let sources: Vec<_> = (sources.iter())
+                .map(|(n, u)| (n.to_string(), u.to_string()))
+                .collect();
+            remote_name(host, &format!("https://{host}/repo/"), &sources)
+        };
+        assert_eq!(name("dl.flathub.org", &[]), "flathub");
+        let beta = "https://dl.flathub.org/beta-repo/";
+        assert_eq!(remote_name("dl.flathub.org", beta, &[]), "dl-flathub-org");
+        for (host, want) in [
+            ("flathub.evil.example", "flathub-evil-example"),
+            ("dl.flathub.org.evil.example", "dl-flathub-org-evil-example"),
+            ("dl.flathub.org:8443", "dl-flathub-org-8443"),
+            ("flathub", "flathub-2"),
+            ("FLATHUB", "flathub-2"),
+        ] {
+            assert_eq!(name(host, &[]), want);
+        }
+        let own = [("flathub", "https://dl.flathub.org/repo/")];
+        assert_eq!(name("dl.flathub.org", &own), "flathub");
+        let other = [
+            ("flathub", "https://a.example/"),
+            ("flathub-2", "https://b.example/"),
+        ];
+        assert_eq!(name("dl.flathub.org", &other), "flathub-3");
+        let dashed = [("a-b-example", "https://a-b.example/repo/")];
+        assert_eq!(name("a.b.example", &dashed), "a-b-example-2");
+    }
+
+    #[test]
+    fn curl_takes_the_address_as_written_and_for_one_bounded_request() {
+        let url = "https://dl.example.org/[1-999999999].flatpakrepo";
+        let args = curl_args(url);
+        assert_eq!(&args[..2], ["-q", "--globoff"], "no .curlrc, no globbing");
+        assert_eq!(args[args.len() - 2..], ["--url", url]);
+        assert!(args.windows(2).any(|w| w == ["--max-time", "30"]));
+    }
+
+    #[test]
+    fn a_download_ends_at_its_size_limit_or_when_interrupted() {
+        let sh = |script: &str| {
+            let mut cmd = Command::new("sh");
+            cmd.args(["-c", script]);
+            cmd
+        };
+        assert_eq!(fetch_command(sh("echo a"), &mut |_| {}), Ok("a\n".into()));
+        assert_eq!(
+            fetch_command(sh("exec yes"), &mut |_| {}),
+            Err(tr!("installer-runtime-source-bad"))
+        );
+        let stopped = fetch_command(sh("exec sleep 600"), &mut |fd| fd.interrupt().unwrap());
+        assert!(stopped.is_err());
+    }
+}

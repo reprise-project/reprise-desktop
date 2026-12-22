@@ -636,9 +636,8 @@ fn bar(line: &str) -> Option<(&str, u32)> {
     Some((label.trim(), percent))
 }
 
-/// A pseudo-terminal pair (master, slave), close-on-exec and `cols` wide, so pacman draws its bars
-/// and leaves its names whole.
-fn open_pty(cols: u16) -> io::Result<(OwnedFd, OwnedFd)> {
+/// A pseudo-terminal pair (master, slave), close-on-exec and `cols` wide.
+pub(crate) fn open_pty(cols: u16) -> io::Result<(OwnedFd, OwnedFd)> {
     let (mut m, mut s) = (-1, -1);
     let size = libc::winsize {
         ws_row: 24,
@@ -677,6 +676,7 @@ pub fn pacman_install(
     step: &mut dyn FnMut(f64, Option<String>),
 ) -> Result<(), PacmanError> {
     use std::io::Read;
+    // Wide enough for pacman to leave its names whole.
     let pty = open_pty(200)
         .inspect_err(|e| log::warn!("no terminal for pacman: {e}"))
         .ok();

@@ -10,6 +10,7 @@ reprisebus::test_session!();
 reprisekit::strings!("updates");
 
 mod flatpak;
+mod flatpakrun;
 mod fwupd;
 mod guard;
 mod installer;
