@@ -26,7 +26,9 @@ pub struct Options {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Problem {
-    /// Empty, `.` or `..`, holding `/` or NUL, or over 255 bytes.
+    /// Holding `/` or NUL, the characters no name can have.
+    Character(char),
+    /// Empty, `.` or `..`, or over 255 bytes.
     Invalid,
     /// Another item keeps this name, or another new name is the same.
     Taken,
@@ -92,6 +94,8 @@ pub fn plan(items: &[(&Path, bool)], others: &[&Path], opts: &Options) -> Vec<Ro
         .map(|(&f, r)| {
             if !r.changes() {
                 None
+            } else if let Some(bad) = r.new.chars().find(|c| matches!(c, '/' | '\0')) {
+                Some(Problem::Character(bad))
             } else if !valid(&r.new) {
                 Some(Problem::Invalid)
             } else if kept.contains(&(f, Cow::Borrowed(r.new.as_str())))
@@ -181,11 +185,7 @@ pub fn apply(steps: &[(PathBuf, PathBuf)]) -> Result<(), Failed> {
 }
 
 fn valid(name: &str) -> bool {
-    !name.is_empty()
-        && name != "."
-        && name != ".."
-        && !name.contains(['/', '\0'])
-        && name.len() <= 255
+    !name.is_empty() && name != "." && name != ".." && name.len() <= 255
 }
 
 /// The stem and extension as [`crate::names::numbered`] splits them.
@@ -383,12 +383,17 @@ mod tests {
     #[test]
     fn slashes_dots_and_long_names_are_not_valid() {
         let items = [("a", false), ("b", false), ("c", false)];
-        for with in ["x/y", ".", "..", &"n".repeat(256)] {
+        for (with, problem) in [
+            ("x/y", Problem::Character('/')),
+            (".", Problem::Invalid),
+            ("..", Problem::Invalid),
+            (&"n".repeat(256), Problem::Invalid),
+        ] {
             let rows = plan(&at(&items[..1]), &[], &replace("a", with, false, true));
-            assert_eq!(rows[0].problem, Some(Problem::Invalid), "{with:?}");
+            assert_eq!(rows[0].problem, Some(problem), "{with:?}");
         }
         let rows = plan(&at(&items), &[], &replace("b", "\0", false, true));
-        assert_eq!(rows[1].problem, Some(Problem::Invalid));
+        assert_eq!(rows[1].problem, Some(Problem::Character('\0')));
     }
 
     #[test]
@@ -491,6 +496,8 @@ mod tests {
                     .count();
                 if !r.changes() {
                     None
+                } else if r.new.contains('/') {
+                    Some(Problem::Character('/'))
                 } else if !valid(&r.new) {
                     Some(Problem::Invalid)
                 } else if kept.contains(&(f, r.new.clone())) || given > 1 {
@@ -531,6 +538,7 @@ mod tests {
             replace("X", "y", true, false),
             replace("x", "", false, true),
             replace("txt", "/", false, false),
+            replace("keep", "", false, false),
             number("y", true),
         ] {
             let rows = plan(&items, &others, &opts);
@@ -538,7 +546,12 @@ mod tests {
             assert_eq!(found, pairwise(&items, &others, &rows), "{opts:?}");
             seen.extend(found);
         }
-        for p in [None, Some(Problem::Taken), Some(Problem::Invalid)] {
+        for p in [
+            None,
+            Some(Problem::Taken),
+            Some(Problem::Invalid),
+            Some(Problem::Character('/')),
+        ] {
             assert!(seen.contains(&p), "the sample gives {p:?}");
         }
     }
