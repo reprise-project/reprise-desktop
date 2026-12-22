@@ -21,6 +21,7 @@ pub mod batchrename;
 pub mod binage;
 pub mod bincap;
 mod bindir;
+pub mod bydate;
 pub mod checksum;
 pub mod cleanup;
 pub mod complete;

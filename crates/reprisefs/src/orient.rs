@@ -670,9 +670,20 @@ pub fn exif_facing(tiff: &[u8]) -> Option<Orient> {
     facing(&Tiff::of(tiff)?).ok()
 }
 
-/// When Exif `tiff` says its picture was taken (DateTimeOriginal), a local time, in seconds since
-/// the epoch. None for a date that is missing, blank or no calendar date.
-pub fn exif_taken(tiff: &[u8]) -> Option<i64> {
+/// When a picture was taken, as its camera's clock told it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Taken {
+    pub year: i32,
+    pub month: i32,
+    pub day: i32,
+    pub hour: i32,
+    pub minute: i32,
+    pub second: i32,
+}
+
+/// When Exif `tiff` says its picture was taken (DateTimeOriginal). None for a date that is
+/// missing, blank or no calendar date.
+pub fn exif_taken_at(tiff: &[u8]) -> Option<Taken> {
     let t = Tiff::of(tiff)?;
     let (ifd, count) = t.sub_ifd(t.ifd, t.count, 0x8769)?;
     let text = std::str::from_utf8(t.ascii(ifd, count, 0x9003)?.get(..19)?).ok()?;
@@ -684,14 +695,34 @@ pub fn exif_taken(tiff: &[u8]) -> Option<i64> {
             .collect::<Option<_>>()?;
         n.try_into().ok()
     };
-    let ([y, mo, d], [h, mi, s]) = (three(date)?, three(time)?);
-    let real = y > 0
-        && (1..=12).contains(&mo)
-        && (1..=31).contains(&d)
-        && (0..24).contains(&h)
-        && (0..60).contains(&mi)
-        && (0..=60).contains(&s);
-    (real.then(|| crate::locale::mktime(y, mo, d, h, mi, s))).filter(|&secs| secs != -1)
+    let ([year, month, day], [hour, minute, second]) = (three(date)?, three(time)?);
+    let days = match month {
+        2 if year % 4 == 0 && (year % 100 != 0 || year % 400 == 0) => 29,
+        2 => 28,
+        4 | 6 | 9 | 11 => 30,
+        _ => 31,
+    };
+    let real = (1..=9999).contains(&year)
+        && (1..=12).contains(&month)
+        && (1..=days).contains(&day)
+        && (0..24).contains(&hour)
+        && (0..60).contains(&minute)
+        && (0..=60).contains(&second);
+    real.then_some(Taken {
+        year,
+        month,
+        day,
+        hour,
+        minute,
+        second,
+    })
+}
+
+/// [`exif_taken_at`] as a local time, in seconds since the epoch.
+pub fn exif_taken(tiff: &[u8]) -> Option<i64> {
+    let t = exif_taken_at(tiff)?;
+    let secs = crate::locale::mktime(t.year, t.month, t.day, t.hour, t.minute, t.second);
+    (secs != -1).then_some(secs)
 }
 
 /// The camera Exif `tiff` names: its Model, led by its Make unless the model starts with the same
@@ -1403,6 +1434,25 @@ mod tests {
             assert_eq!(exif_taken(&tiff[..150]), None, "cut short");
         }
         assert_eq!(exif_taken(&tiff(true, Some(1))), None);
+    }
+
+    #[test]
+    fn a_picture_s_date_taken_reads_from_a_jpeg_png_and_jpeg_xl() {
+        use crate::stillfile::{Jxl, Pixels, PngLevel, Still, encode};
+        let tiff = photo_tiff(false, (3, 1), false);
+        let coded = |how: &Still| encode(Pixels::Rgb(&[0; 12]), 2, 2, how).unwrap();
+        let (jpg, png) = (Still::Jpg(90), Still::Png(PngLevel::Fast));
+        let jxl = Still::Jxl(Jxl {
+            lossless: false,
+            quality: 90,
+            effort: 7,
+        });
+        let codestream = vec![0xff, 0x0a, 0x08, 0x10, 0xb0, 0x12];
+        for (bytes, how) in [(coded(&jpg), jpg), (coded(&png), png), (codestream, jxl)] {
+            let file = crate::exif::with_exif(&bytes, &how, &tiff).unwrap();
+            let taken = crate::media::picture(&file).and_then(|m| m.taken);
+            assert!(taken.is_some() && taken == exif_taken(&tiff), "{how:?}");
+        }
     }
 
     #[test]

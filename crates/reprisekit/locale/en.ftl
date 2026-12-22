@@ -795,7 +795,42 @@ sample-disabled = Disabled
 sample-selected = Selected
 sample-window-text = Window Text
 
-## batchrename
+## The dialog that sorts photos into folders by date taken
+sortphotos-by-year = By &year (2024)
+sortphotos-by-month = By year and &month (2024-07)
+# Over the list of folders; $count below is the photos that go into one.
+sortphotos-folders = The photos move into these &folders:
+sortphotos-photos = { $count ->
+        [one] { $count } photo
+       *[other] { $count } photos
+    }
+# In the list's notes while each photo's date is read.
+sortphotos-reading = Reading the dates of the photos...
+sortphotos-undated = { $count ->
+        [one] { $count } photo has no date Explorer can read. It stays.
+       *[other] { $count } photos have no date Explorer can read. They stay.
+    }
+# Photos in a folder that already has the name they would move to.
+sortphotos-placed = { $count ->
+        [one] { $count } photo is in its folder already.
+       *[other] { $count } photos are in their folder already.
+    }
+# Files with a photo's name but another ending (its edits, film or raw), which a sort leaves.
+sortphotos-companions = { $count ->
+        [one] { $count } file named after a photo does not move with it.
+       *[other] { $count } files named after a photo do not move with it.
+    }
+# In half the list's width, beside a folder's name that a file has already: the photos that stay.
+sortphotos-blocked = { $count ->
+        [one] { $count } stays, name in use
+       *[other] { $count } stay, name in use
+    }
+# That row's tip. $name is the file's name, like 2024.
+sortphotos-blocked-tip = A file named { $name } is in the way of the folder. Rename it to sort these photos.
+sortphotos-none = This folder holds no photos.
+sortphotos-sort = &Sort
+
+## The Rename dialog for several items
 batchrename-replace-text = &Replace text
 batchrename-replace-with = Replace &with:
 batchrename-ignore-case = &Ignore case

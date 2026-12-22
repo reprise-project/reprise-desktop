@@ -210,7 +210,16 @@ impl PendingPut {
         }
     }
 
-    fn ops(&self) -> Vec<ItemOp> {
+    /// The photos `items` moving into folders of `dir` by date, each a [`PutItem::sub`].
+    pub(crate) fn sorting(items: Vec<PutItem>, dir: PathBuf) -> PendingPut {
+        let folders = vec![false; items.len()];
+        PendingPut {
+            select_landed: false,
+            ..PendingPut::new(items, folders, dir, None)
+        }
+    }
+
+    pub(crate) fn ops(&self) -> Vec<ItemOp> {
         self.items
             .iter()
             .zip(&self.folders)
@@ -295,7 +304,11 @@ impl Pending {
     /// Where item `index` lands under the name it asks about.
     fn landing(&self, index: usize) -> PathBuf {
         match self {
-            Pending::Put(p) => (p.dir).join(p.items[index].src.file_name().unwrap_or_default()),
+            Pending::Put(p) => {
+                let it = &p.items[index];
+                it.folder(&p.dir)
+                    .join(it.src.file_name().unwrap_or_default())
+            }
             Pending::Restore(r) => r.items[index].1.clone(),
         }
     }
@@ -1110,18 +1123,34 @@ impl Explorer {
             }
         };
         let to = (dir.to_path_buf(), select_landed);
+        let check = move || -> JobDone {
+            let checked = read();
+            Box::new(move |ex, ctx| ex.checked_put(to, cut, checked, ctx))
+        };
+        self.check_put(dir, &title, check, ctx)
+    }
+
+    /// Runs `check`, which reads what a put into `dir` would meet there, on a listing thread and
+    /// what it gives on the window. The window is busy until then, and `title`'s box says so when
+    /// the check misses its deadline ([`Explorer::take_clashes`]).
+    pub(crate) fn check_put(
+        &mut self,
+        dir: &Path,
+        title: &str,
+        check: impl FnOnce() -> JobDone + Send + 'static,
+        ctx: &mut Ctx,
+    ) -> Reply {
         let job = if self.clashing.is_empty() {
-            match self.read_job(ctx, read) {
-                Ok(checked) => return self.checked_put(to, cut, checked, ctx),
+            match self.read_job(ctx, check) {
+                Ok(done) => return done(self, ctx),
                 Err(job) => job,
             }
         } else {
             // Behind a batch still being checked, so the prompts come in the order pasted.
-            repriseapp::listjob::Job::spawn(Some(&ctx.wake), read)
+            repriseapp::listjob::Job::spawn(Some(&ctx.wake), check)
         };
         self.clashing.push_back(Clashing {
-            to,
-            cut,
+            dir: dir.to_path_buf(),
             job,
             deadline: Deadline::start(self.action_deadline, ctx),
             title: title.to_string(),
@@ -1129,21 +1158,18 @@ impl Explorer {
         Reply::none()
     }
 
-    /// Asks about the batches whose check ([`Explorer::put_all`]) answered late, in order; one
+    /// Asks about the batches whose check ([`Explorer::check_put`]) answered late, in order; one
     /// past its deadline is dropped with an error box.
     pub(crate) fn take_clashes(&mut self, ctx: &mut Ctx) -> Option<Reply> {
         let mut reply: Option<Reply> = None;
         while let Some(front) = self.clashing.front() {
-            if let Some(checked) = front.job.take() {
-                let c = self.clashing.pop_front()?;
-                let put = self.checked_put(c.to, c.cut, checked, ctx);
+            if let Some(done) = front.job.take() {
+                self.clashing.pop_front();
+                let put = done(self, ctx);
                 reply = Some(reply.unwrap_or_default().and(put));
             } else if front.deadline.passed(std::time::Instant::now()) {
                 let c = self.clashing.pop_front()?;
-                log::warn!(
-                    "explorer: a paste's check into {} gave up",
-                    c.to.0.display()
-                );
+                log::warn!("explorer: a put's check into {} gave up", c.dir.display());
                 self.message_box(
                     &c.title,
                     reprisefs::deadline::not_responding(false, false),
@@ -1194,6 +1220,7 @@ impl Explorer {
                         apps::launcher_text(label, Some(&icon), Launch::Exec(command.as_deref()?))
                     }),
                     replace: None,
+                    sub: None,
                 }
             })
             .collect();
@@ -1403,7 +1430,7 @@ impl Explorer {
         Some(self.open_replace(ask, sides, ctx))
     }
 
-    fn start_put(&mut self, pending: PendingPut, ops: Vec<ItemOp>, ctx: &Ctx) {
+    pub(crate) fn start_put(&mut self, pending: PendingPut, ops: Vec<ItemOp>, ctx: &Ctx) {
         use reprisekit::controls::copyprogress::Kind;
         let wake = ctx.wake.clone();
         let job = PutJob::start_asking(
@@ -1473,6 +1500,13 @@ impl Explorer {
                     told.extend(left.into_box());
                     continue;
                 }
+                if let PutEvent::Made { sub, id } = ev {
+                    batch.push(Undoable::Folder(u.dir.join(sub), id));
+                    if !folders.contains(&u.dir) {
+                        folders.push(u.dir.clone());
+                    }
+                    continue;
+                }
                 let PutEvent::Landed {
                     index,
                     landed,
@@ -1520,7 +1554,7 @@ impl Explorer {
             }
             !settled
         });
-        if told.is_empty() && !replaced_any {
+        if told.is_empty() && batch.is_empty() && !replaced_any {
             return None;
         }
         if replaced_any {
@@ -1545,6 +1579,10 @@ impl Explorer {
         let mut ask = None;
         for ev in put.job.poll() {
             match ev {
+                PutEvent::Made { sub, id } => {
+                    put.landed_folder = true;
+                    put.batch.push(Undoable::Folder(put.dir.join(sub), id));
+                }
                 PutEvent::Landed {
                     index,
                     landed,
@@ -3331,12 +3369,11 @@ impl Explorer {
     }
 }
 
-/// A batch whose check ([`Checked`]) is still out: where it goes, whether what lands is
-/// selected, whether it pastes a cut, and the title of the box that says it gave up.
+/// A batch whose check ([`Explorer::check_put`]) is still out: where it goes and the title of the
+/// box that says it gave up.
 pub(crate) struct Clashing {
-    to: (PathBuf, bool),
-    cut: Option<CutId>,
-    job: repriseapp::listjob::Job<Checked>,
+    dir: PathBuf,
+    job: repriseapp::listjob::Job<JobDone>,
     deadline: Deadline,
     title: String,
 }

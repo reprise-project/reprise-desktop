@@ -1,0 +1,214 @@
+//! Sort into Folders by Date Taken's dialog: a folder per year or per month, the folders the
+//! photos go into with how many go to each, and how many stay. The host plans the folders for
+//! [`by_month`] and hands them back through [`set_plan`]; until then the dates are being read.
+
+use crate::classic::widgets::{BUTTON_H, BUTTON_W};
+use crate::controls::form::{Control, Form, Item};
+use crate::controls::listbox::ListBox;
+use crate::raster::Rect;
+
+pub const YEAR: &str = "year";
+pub const MONTH: &str = "month";
+pub const FOLDERS: &str = "folders";
+/// The lines under the list, filled from the top.
+pub const NOTES: [&str; 3] = ["note1", "note2", "note3"];
+pub const OK: &str = "ok";
+pub const CANCEL: &str = "cancel";
+
+pub const CLIENT: (i32, i32) = (340, 298);
+
+const MARGIN: i32 = 11;
+const LIST_Y: i32 = 86;
+const LIST_H: i32 = 108;
+const NOTES_Y: i32 = 201;
+const NOTE_ROW: i32 = 17;
+const BUTTONS_Y: i32 = CLIENT.1 - MARGIN - BUTTON_H;
+const BUTTON_GAP: i32 = 6;
+
+/// What a sort would do: each folder by name with its photos, the names a file has with the photos
+/// that stay for it, and how many photos and files named after a photo stay.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Plan {
+    pub folders: Vec<(String, usize)>,
+    pub blocked: Vec<(String, usize)>,
+    pub companions: usize,
+    pub undated: usize,
+    pub placed: usize,
+}
+
+/// The dialog while the dates are read, by year unless `by_month`.
+pub fn form(by_month: bool) -> Form {
+    let width = CLIENT.0 - 2 * MARGIN;
+    let right = CLIENT.0 - MARGIN;
+    let cancel_x = right - BUTTON_W;
+    let ok_x = cancel_x - BUTTON_GAP - BUTTON_W;
+    let list = Rect::new(MARGIN, LIST_Y, width, LIST_H);
+    let button = |x| Rect::new(x, BUTTONS_Y, BUTTON_W, BUTTON_H);
+    let mut items = vec![
+        Item::radio(YEAR, MARGIN, 11, &tr!("sortphotos-by-year"), "by").checked(!by_month),
+        Item::radio(MONTH, MARGIN, 33, &tr!("sortphotos-by-month"), "by").checked(by_month),
+        Item::label_at(
+            "folderslabel",
+            MARGIN,
+            LIST_Y - 18,
+            width,
+            &tr!("sortphotos-folders"),
+        ),
+        Item::new(
+            FOLDERS,
+            list,
+            Control::ListBox {
+                list: ListBox {
+                    detail_right: true,
+                    ..ListBox::default()
+                },
+                icons: Vec::new(),
+            },
+        ),
+    ];
+    items.extend((0..).zip(NOTES).map(|(i, id)| {
+        let text = match i {
+            0 => tr!("sortphotos-reading"),
+            _ => String::new(),
+        };
+        Item::label_at(id, MARGIN, NOTES_Y + i * NOTE_ROW, width, &text)
+    }));
+    items.extend([
+        Item::button(OK, button(ok_x), &tr!("sortphotos-sort"), false, true),
+        Item::button(CANCEL, button(cancel_x), &tr!("cancel"), true, false),
+    ]);
+    Form::new(items)
+}
+
+pub fn by_month(form: &Form) -> bool {
+    form.checked(MONTH) == Some(true)
+}
+
+/// Lists `plan`'s folders, those that cannot be made greyed, and says what stays. Sort is live only while a photo moves.
+pub fn set_plan(form: &mut Form, plan: &Plan) {
+    if let Some(Control::ListBox { list, .. }) = form.item_mut(FOLDERS).map(|i| &mut i.control) {
+        let rows = || plan.folders.iter().chain(&plan.blocked);
+        list.items = rows().map(|(name, _)| name.clone()).collect();
+        let goes = (plan.folders.iter()).map(|(_, n)| tr!("sortphotos-photos", count = *n as i64));
+        let stays =
+            (plan.blocked.iter()).map(|(_, n)| tr!("sortphotos-blocked", count = *n as i64));
+        list.detail = goes.chain(stays).collect();
+        let tips =
+            (plan.blocked.iter()).map(|(n, _)| tr!("sortphotos-blocked-tip", name = n.clone()));
+        list.tips = (plan.folders.iter().map(|_| String::new()))
+            .chain(tips)
+            .collect();
+        list.greyed = (0..list.items.len())
+            .map(|i| i >= plan.folders.len())
+            .collect();
+        list.selected = None;
+        list.top = 0;
+    }
+    let mut notes = Vec::new();
+    if plan.undated > 0 {
+        notes.push(tr!("sortphotos-undated", count = plan.undated as i64));
+    }
+    if plan.placed > 0 {
+        notes.push(tr!("sortphotos-placed", count = plan.placed as i64));
+    }
+    if plan.companions > 0 {
+        notes.push(tr!("sortphotos-companions", count = plan.companions as i64));
+    }
+    if *plan == Plan::default() {
+        notes.push(tr!("sortphotos-none"));
+    }
+    for (i, id) in NOTES.into_iter().enumerate() {
+        form.set_text(id, notes.get(i).map_or("", String::as_str));
+    }
+    form.set_enabled(OK, !plan.folders.is_empty());
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::interface::Interface;
+    use crate::raster::Canvas;
+
+    fn plan() -> Plan {
+        Plan {
+            folders: vec![("2023".into(), 1), ("2024".into(), 128)],
+            blocked: vec![("2022".into(), 12)],
+            companions: 4,
+            undated: 3,
+            placed: 1,
+        }
+    }
+
+    fn enabled(f: &Form) -> bool {
+        let ok = f.items.iter().find(|i| i.id == OK).map(|i| &i.control);
+        matches!(ok, Some(Control::Button { enabled: true, .. }))
+    }
+
+    #[test]
+    fn sort_is_live_once_a_plan_moves_a_photo() {
+        let mut f = form(false);
+        assert!(!enabled(&f), "the dates are being read");
+        set_plan(&mut f, &plan());
+        assert!(enabled(&f));
+        let still = Plan {
+            folders: Vec::new(),
+            ..plan()
+        };
+        set_plan(&mut f, &still);
+        assert!(!enabled(&f), "every photo stays");
+    }
+
+    #[test]
+    fn a_folder_without_photos_says_so_and_the_notes_leave_no_gap() {
+        let mut f = form(false);
+        let notes = |f: &Form| {
+            NOTES.map(|id| match f.item(id).map(|i| &i.control) {
+                Some(Control::Label { text, .. }) => text.clone(),
+                other => panic!("{id} is {other:?}"),
+            })
+        };
+        set_plan(&mut f, &Plan::default());
+        assert_eq!(notes(&f), ["This folder holds no photos.", "", ""]);
+        let one = Plan {
+            folders: vec![("2024".into(), 1)],
+            companions: 1,
+            ..Plan::default()
+        };
+        set_plan(&mut f, &one);
+        assert!(notes(&f)[0].starts_with("1 file named after a photo"));
+    }
+
+    #[test]
+    fn the_dialog_fits_its_text_under_every_interface() {
+        let over = crate::interfaces::form_overflows(|_, _, _| {
+            let mut f = form(true);
+            set_plan(&mut f, &plan());
+            vec![("Sort".into(), f)]
+        });
+        assert!(over.is_empty(), "{}", over.join("\n"));
+    }
+
+    #[test]
+    fn the_dialog_is_pinned_reading_and_planned_in_every_look_at_scale_1_and_2() {
+        crate::pins::fonts();
+        let mut got = Vec::new();
+        let mut planned = form(true);
+        set_plan(&mut planned, &plan());
+        for (state, f) in [("reading", &form(false)), ("planned", &planned)] {
+            for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
+                for s in [1, 2] {
+                    let theme = crate::interfaces::theme_for(i).scaled(s);
+                    let (w, h) = CLIENT;
+                    let mut c = Canvas::new((w * s) as u32, (h * s) as u32);
+                    let text = crate::text::TextRenderer::load(&theme.fonts);
+                    let p = theme.paint();
+                    c.fill_rect(c.bounds(), p.cs.button_face);
+                    let px = theme.fonts.size_px;
+                    crate::controls::form::draw(&mut c, &text, &p, f, true, px);
+                    got.push((format!("{state} {i:?} {s}"), crate::pins::fnv(&c)));
+                }
+            }
+        }
+        crate::pins::check("controls/sort_photos", &got);
+    }
+}

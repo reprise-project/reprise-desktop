@@ -289,6 +289,7 @@ pub enum Dialog {
     Unlock(Box<Unlock>, crate::zipkey::Unlocks),
     /// Rename with several items picked; the preview follows each change.
     BatchRename(Box<crate::rename::BatchRename>),
+    SortPhotos(Box<crate::sortphotos::SortPhotos>),
     /// New > Shortcut's wizard.
     NewShortcut(Box<crate::newshortcut::ShortcutWizard>),
     AddFavorite(Box<crate::favorites::AddFavorite>),
@@ -391,6 +392,7 @@ impl Dialog {
             },
             Dialog::Unlock(u, _) => u.title().to_string(),
             Dialog::BatchRename(_) => tr!("dialogs-title-rename"),
+            Dialog::SortPhotos(_) => tr!("sort-photos-title"),
             Dialog::NewShortcut(_) => reprisekit::controls::newshortcut::title().to_string(),
             Dialog::AddFavorite(_) => favorites::add_title().to_string(),
             Dialog::ChooseDetails(_) => tr!("dialogs-title-choose-details"),
@@ -437,6 +439,7 @@ impl Dialog {
             Dialog::Message { .. }
             | Dialog::AttrConfirm(_)
             | Dialog::BatchRename(_)
+            | Dialog::SortPhotos(_)
             | Dialog::NewShortcut(_)
             | Dialog::AddFavorite(_)
             | Dialog::ChooseDetails(_)
@@ -1087,6 +1090,7 @@ impl Explorer {
             | Dialog::Browse(_)
             | Dialog::Unlock(..)
             | Dialog::BatchRename(_)
+            | Dialog::SortPhotos(_)
             | Dialog::NewShortcut(_)
             | Dialog::AddFavorite(_)
             | Dialog::ChooseDetails(_)
@@ -1212,6 +1216,7 @@ impl Explorer {
                     Dialog::ChooseProgram(_) => openwith::client(&self.forms.controls()),
                     Dialog::Unlock(b, _) => u.size(b.design_size()),
                     Dialog::BatchRename(_) => u.size(reprisekit::controls::batchrename::CLIENT),
+                    Dialog::SortPhotos(_) => u.size(reprisekit::controls::sortphotos::CLIENT),
                     Dialog::NewShortcut(_) => u.size(reprisekit::controls::newshortcut::CLIENT),
                     Dialog::AddFavorite(_) => u.size(reprisekit::controls::namebox::CLIENT),
                     Dialog::ChooseDetails(p) => u.size(p.size()),
@@ -1341,6 +1346,7 @@ impl Explorer {
             Some(Dialog::ChangeIcon { form, .. }) => form,
             Some(Dialog::About(f, _)) => f,
             Some(Dialog::BatchRename(b)) => &b.form,
+            Some(Dialog::SortPhotos(b)) => &b.form,
             Some(Dialog::AddFavorite(a)) => &a.name.form,
             Some(Dialog::ChooseDetails(p)) => &p.form,
             Some(Dialog::Organize(o)) => &o.form,
@@ -1412,6 +1418,7 @@ impl Explorer {
             Some(Dialog::ChangeIcon { form, .. }) => form,
             Some(Dialog::About(f, _)) => f,
             Some(Dialog::BatchRename(b)) => &b.form,
+            Some(Dialog::SortPhotos(b)) => &b.form,
             Some(Dialog::AddFavorite(a)) => &a.name.form,
             Some(Dialog::ChooseDetails(p)) => &p.form,
             Some(Dialog::Organize(o)) => &o.form,
@@ -1480,6 +1487,7 @@ impl Explorer {
             Some(Dialog::ChangeIcon { form, .. }) => Some(form),
             Some(Dialog::About(f, _)) => Some(f),
             Some(Dialog::BatchRename(b)) => Some(&mut b.form),
+            Some(Dialog::SortPhotos(b)) => Some(&mut b.form),
             Some(Dialog::NewShortcut(w)) => Some(&mut w.wizard.wizard.form),
             Some(Dialog::AddFavorite(a)) => Some(&mut a.name.form),
             Some(Dialog::ChooseDetails(p)) => Some(&mut p.form),
@@ -1577,6 +1585,9 @@ impl Explorer {
         }
         if let Dialog::BatchRename(_) = d {
             return self.batch_rename_answered(out, ctx);
+        }
+        if let Dialog::SortPhotos(_) = d {
+            return self.sort_photos_answered(out, ctx);
         }
         if let Dialog::NewShortcut(_) = d {
             return self.new_shortcut_answered(out, ctx);
@@ -1691,6 +1702,7 @@ impl Explorer {
             Dialog::ChooseProgram(_)
             | Dialog::Unlock(..)
             | Dialog::BatchRename(_)
+            | Dialog::SortPhotos(_)
             | Dialog::NewShortcut(_)
             | Dialog::AddFavorite(_)
             | Dialog::ChooseDetails(_)
@@ -1817,6 +1829,7 @@ impl Explorer {
             | Dialog::ChangeIcon { .. }
             | Dialog::Unlock(..)
             | Dialog::BatchRename(_)
+            | Dialog::SortPhotos(_)
             | Dialog::NewShortcut(_)
             | Dialog::AddFavorite(_)
             | Dialog::ChooseDetails(_)

@@ -647,6 +647,7 @@ item-menu-print = &Print
 item-menu-edit = Ed&it
 item-menu-rotate-cw = Rot&ate Clockwise
 item-menu-rotate-ccw = Rotate Counterc&lockwise
+item-menu-sort-photos = Sort into Folders by Date Ta&ken...
 item-menu-set-as-background = Set as Desktop Bac&kground
 item-menu-open-with = Open Wit&h
 item-menu-extract-all = Extract A&ll...

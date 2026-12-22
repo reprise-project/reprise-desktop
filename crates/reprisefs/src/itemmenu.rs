@@ -48,6 +48,7 @@ pub enum Verb {
     Edit,
     /// Rotate Clockwise (true) or Counterclockwise.
     Rotate(bool),
+    SortPhotos,
     /// Set as Desktop Background.
     Background,
     /// The Open With submenu.
@@ -99,6 +100,8 @@ pub struct Facts {
     pub edit: bool,
     /// Pictures with a JPEG among them ([`crate::turn`]).
     pub rotate: bool,
+    /// Photos, or a folder of them, that sort into folders by date taken.
+    pub sort_photos: bool,
     /// A lone picture the desktop shows ([`crate::pictures::is_picture`]).
     pub background: bool,
     /// When every item aimed at is an archive, the folder Extract to names.
@@ -146,6 +149,7 @@ impl Facts {
             print: false,
             edit: false,
             rotate: false,
+            sort_photos: false,
             background: false,
             extract: None,
             zip_password: None,
@@ -203,6 +207,9 @@ pub fn rows(f: &Facts) -> Vec<(MenuItem, Option<Verb>)> {
             m.push(row(pin_label(!pinned), Verb::Pin(!pinned)));
         }
         m.push(row(disk_usage_label(), Verb::DiskUsage));
+        if f.sort_photos {
+            m.push(live(sort_photos_label(), f.writable, Verb::SortPhotos));
+        }
         if !f.in_set {
             m.push(sep());
             m.push(live(
@@ -235,6 +242,9 @@ pub fn rows(f: &Facts) -> Vec<(MenuItem, Option<Verb>)> {
             ] {
                 m.push(live(label, f.writable, Verb::Rotate(cw)));
             }
+        }
+        if f.sort_photos {
+            m.push(live(sort_photos_label(), f.writable, Verb::SortPhotos));
         }
         if f.background {
             m.push(row(tr!("item-menu-set-as-background"), Verb::Background));
@@ -349,6 +359,10 @@ pub fn pin_label(pin: bool) -> String {
 
 pub fn disk_usage_label() -> String {
     tr!("item-menu-disk-usage")
+}
+
+pub fn sort_photos_label() -> String {
+    tr!("item-menu-sort-photos")
 }
 
 /// Eject, or Disconnect on a network `share`.

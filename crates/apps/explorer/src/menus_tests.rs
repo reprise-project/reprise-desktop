@@ -1657,6 +1657,31 @@ fn no_two_rows_of_a_menu_in_any_look_share_an_access_key() {
             ..MenuState::default()
         },
         MenuState {
+            selection: 2,
+            print: true,
+            edit: true,
+            rotate: true,
+            sort_photos: true,
+            compress: Some("photos.zip".into()),
+            local_paths: true,
+            ..MenuState::default()
+        },
+        MenuState {
+            can_paste: true,
+            can_undo: Some(reprisefs::undo::Label::Move),
+            can_redo: Some(reprisefs::undo::Label::Move),
+            sort_photos_here: true,
+            ..MenuState::default()
+        },
+        MenuState {
+            selection: 1,
+            sort_photos: true,
+            pinned: Some(false),
+            compress: Some("Pictures.zip".into()),
+            local_paths: true,
+            ..MenuState::default()
+        },
+        MenuState {
             selection: 1,
             play: true,
             enqueue: true,

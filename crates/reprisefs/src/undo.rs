@@ -71,6 +71,9 @@ pub enum Undoable {
     /// trashes a file and removes a folder only while it is empty, and refuses a different item
     /// that took the path since.
     New(PathBuf, Option<FileId>),
+    /// A folder a move made for what it put there, with its [`file_id`] then. Undoing it removes
+    /// it when it is empty by then, and leaves it otherwise.
+    Folder(PathBuf, FileId),
     /// A paste, New, Delete or Rename in the zip `zip`, which `rewrote` it. Undoing it rewrites
     /// the zip again ([`crate::zipwrite::ZipUndo`]), and refuses when anything it would take back
     /// changed since.
@@ -181,7 +184,7 @@ impl Label {
 impl Undoable {
     fn label(&self) -> Option<Label> {
         Some(match self {
-            Undoable::Move { .. } => Label::Move,
+            Undoable::Move { .. } | Undoable::Folder(..) => Label::Move,
             Undoable::Rename { .. } => Label::Rename,
             Undoable::Trash(_) => Label::Delete,
             Undoable::Copied(..) => Label::Copy,
@@ -229,6 +232,7 @@ impl Undoable {
             | Undoable::Extracted(..)
             | Undoable::Restored(..)
             | Undoable::New(..)
+            | Undoable::Folder(..)
             | Undoable::Turned { .. }
             | Undoable::InZip { .. } => Vec::new(),
             Undoable::Batch(items) => items.iter().flat_map(Undoable::restores).collect(),
@@ -260,6 +264,7 @@ impl Undoable {
             Undoable::Move { from, to, .. } | Undoable::Rename { from, to, .. } => {
                 near(from) || to.starts_with(path)
             }
+            Undoable::Folder(p, _) => p.starts_with(path),
             Undoable::Trash(t) => near(&t.original),
             Undoable::Merged { from, rel, .. } => near(&from.bin.original.join(rel)),
             Undoable::Copied(p, _)
@@ -298,6 +303,7 @@ impl Undoable {
             Undoable::Copied(p, _)
             | Undoable::Extracted(p, _)
             | Undoable::Restored(p, _)
+            | Undoable::Folder(p, _)
             | Undoable::New(p, _) => vec![p],
             Undoable::InZip { zip: p, .. } | Undoable::Turned { path: p, .. } => vec![p],
             Undoable::Merged { from, rel, .. } => {
@@ -554,6 +560,16 @@ impl Undoable {
                     // Not `ops::erase`: a folder swapped in since the check must not be emptied.
                     trash_in(path, |p| std::fs::remove_file(p))
                 }
+            }
+            Undoable::Folder(path, id) => {
+                if file_id(path) != Some(*id) {
+                    return Ok(());
+                }
+                match std::fs::remove_dir(path) {
+                    Ok(()) => out.lost = true,
+                    Err(e) => log::info!("reprisefs: {} stays: {e}", path.display()),
+                }
+                Ok(())
             }
             Undoable::InZip { zip, wrote, .. } => {
                 let m = crate::progress::current().unwrap_or_default();

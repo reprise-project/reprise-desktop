@@ -110,6 +110,7 @@ pub mod sizehandles;
 pub mod snapassist;
 pub mod snapbar;
 pub mod snappicker;
+pub mod sortphotos;
 pub mod statspanel;
 pub mod statusbar;
 pub mod stickynote;

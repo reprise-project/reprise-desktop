@@ -5,6 +5,7 @@
 use crate::interfaces;
 use reprisekit::controls::batchrename::{self, Fields, Row};
 use reprisekit::controls::form;
+use reprisekit::controls::sortphotos;
 use reprisekit::controls::tooltip::{self, Stem};
 use reprisekit::interface::Interface;
 use reprisekit::raster::{Canvas, Rect};
@@ -80,7 +81,16 @@ fn forms() -> Vec<form::Form> {
         })
         .collect();
     batchrename::set_preview(&mut long, &rows, false);
-    vec![replace, number, long]
+    let mut sort = sortphotos::form(true);
+    let plan = sortphotos::Plan {
+        folders: vec![("2024-07".into(), 128), ("2024-08".into(), 1)],
+        blocked: vec![("2023-12".into(), 2)],
+        companions: 1,
+        undated: 3,
+        placed: 0,
+    };
+    sortphotos::set_plan(&mut sort, &plan);
+    vec![replace, number, long, sort]
 }
 
 pub fn render(s: i32) -> Canvas {

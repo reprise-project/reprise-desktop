@@ -387,6 +387,7 @@ mod tests {
                 op,
                 shortcut: Box::new(|_| None),
                 replace: None,
+                sub: None,
             })
             .collect()
     }

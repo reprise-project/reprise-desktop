@@ -101,6 +101,11 @@ pub struct MenuState {
     /// Every item picked is a local picture, a JPEG or PNG among them: the menu has Rotate Clockwise and
     /// Rotate Counterclockwise.
     pub rotate: bool,
+    /// The selection is photos, or a folder of them, to sort by date
+    /// ([`Explorer::offers_sort_photos`]).
+    pub sort_photos: bool,
+    /// The folder shown holds a photo to sort.
+    pub sort_photos_here: bool,
     /// The item is a lone local picture the desktop shows: the menu has Set as Desktop
     /// Background.
     pub background: bool,
@@ -278,6 +283,8 @@ impl Default for MenuState {
             print: false,
             edit: false,
             rotate: false,
+            sort_photos: false,
+            sort_photos_here: false,
             background: false,
             allow_launching: false,
             start_menu: None,
@@ -1097,6 +1104,7 @@ fn item_facts(state: &MenuState, kind: ItemKind) -> itemmenu::Facts {
         print: state.print,
         edit: state.edit,
         rotate: state.rotate && kind == ItemKind::File,
+        sort_photos: state.sort_photos,
         background: state.background,
         extract: state.extract.clone().filter(|_| kind == ItemKind::File),
         zip_password: state.zip_password.filter(|_| kind == ItemKind::File),
@@ -1131,6 +1139,7 @@ fn item_command(verb: Verb) -> Command {
         Verb::Print => Command::Print,
         Verb::Edit => Command::Edit,
         Verb::Rotate(cw) => Command::Rotate(cw),
+        Verb::SortPhotos => Command::SortPhotos,
         Verb::Background => Command::SetBackground,
         Verb::Extract(ExtractAt::All) => Command::ExtractAll,
         Verb::Extract(ExtractAt::Here) => Command::Extract { here: true },
@@ -1264,6 +1273,12 @@ pub fn background_menu(state: &MenuState) -> Menu {
     m.row(row(tr!("menu-background-refresh"), true), Command::Refresh);
     if writable {
         m.row(row(terminal(), true), Command::OpenTerminalHere);
+    }
+    if state.sort_photos_here {
+        m.row(
+            row(reprisefs::itemmenu::sort_photos_label(), writable),
+            Command::SortPhotos,
+        );
     }
     m.sep();
     m.row(
