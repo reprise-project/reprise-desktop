@@ -127,6 +127,8 @@ impl Harness {
         };
         let root = conn.setup().roots[0].root;
         let server = self.state.xwayland.server().expect("Xwayland's pidfd");
+        // A message sent to the root window before the helper listens is lost.
+        self.until("the helper listens", |s| s.xwayland.listening);
         Some(X11Client { conn, root, server })
     }
 
