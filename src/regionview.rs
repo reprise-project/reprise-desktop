@@ -24,6 +24,8 @@ use crate::input::Hit;
 use crate::inputproto::proto::reprise_area_pick_v1::RepriseAreaPickV1;
 use crate::output::upload_scaled;
 use crate::raster::Rect;
+use crate::screenshot::Take;
+use crate::window::WindowId;
 
 const BTN_LEFT: u32 = 0x110;
 
@@ -36,6 +38,8 @@ pub struct RegionView {
     border: [RectId; 4],
     readout: BufferId,
     mode: BufferId,
+    /// The windows `model` lists, in its order.
+    windows: Vec<WindowId>,
     /// The portal's object that hears the pick, for an app's screenshot.
     asker: Option<RepriseAreaPickV1>,
     /// When an overlay a program asked for opened: the program picks the moment, so presses
@@ -71,10 +75,11 @@ impl State {
         if !record && self.cancel_waiting_shot() {
             return;
         }
+        let (windows, frames) = self.shown_frames().into_iter().unzip();
         let model = RegionSelect::new(self.region_start(), record)
-            .with_windows(self.shown_frames())
+            .with_windows(frames)
             .with_screens(self.screen_boxes());
-        self.show_region(model, None);
+        self.show_region(model, windows, None);
     }
 
     /// Where the overlay's tips start: the pointer, unless a key opened it on another screen
@@ -88,10 +93,10 @@ impl State {
         }
     }
 
-    /// The frames of the windows on screen, topmost first, less those the windows above hide.
-    fn shown_frames(&self) -> Vec<Rect> {
+    /// The windows on screen and their frames, topmost first, less those the windows above hide.
+    fn shown_frames(&self) -> Vec<(WindowId, Rect)> {
         let l = &self.layers;
-        let area = self.layout_box(None);
+        let area = crate::console::desk_box(self);
         let trees = [l.fullscreen, l.on_top, l.windows]
             .into_iter()
             .flat_map(|l| self.scene.children(l).iter().rev());
@@ -103,15 +108,15 @@ impl State {
             .filter_map(|&t| self.windows.iter().find(|w| w.tree.node() == t))
             .filter(|w| w.mapped && self.scene.enabled(w.tree))
             .filter(|w| self.on_current_desktop(w.id) && !self.minimized_along_chain(w.id))
-            .map(|w| w.frame_rect());
-        for r in frames {
+            .map(|w| (w.id, w.frame_rect()));
+        for (w, r) in frames {
             let seen = r.intersect(&area);
             if !seen.is_empty()
                 && !logical(seen)
                     .subtract_rects(above.iter().copied())
                     .is_empty()
             {
-                shown.push(r);
+                shown.push((w, r));
             }
             above.push(logical(r));
         }
@@ -136,10 +141,15 @@ impl State {
         }
         let model =
             RegionSelect::for_app(self.region_start(), &app).with_screens(self.screen_boxes());
-        self.show_region(model, Some(asker));
+        self.show_region(model, Vec::new(), Some(asker));
     }
 
-    fn show_region(&mut self, model: RegionSelect, asker: Option<RepriseAreaPickV1>) {
+    fn show_region(
+        &mut self,
+        model: RegionSelect,
+        windows: Vec<WindowId>,
+        asker: Option<RepriseAreaPickV1>,
+    ) {
         // The overlay takes the pointer, so held buttons are let go here: what they held ends
         // and the client hears each release. Before `panels.region` is set, which would take them.
         self.release_all_buttons(InputTime::now());
@@ -161,6 +171,7 @@ impl State {
             border,
             readout,
             mode,
+            windows,
             opened: asker.is_some().then(Instant::now),
             asker,
         });
@@ -223,7 +234,7 @@ impl State {
     /// overlay takes no pick until it is armed.
     pub fn region_key(&mut self, sym: u32, mods: u32) {
         let shift = mods & crate::keys::MOD_SHIFT != 0;
-        let area = self.layout_box(None);
+        let area = crate::console::desk_box(self);
         let Some(out) = self
             .panels
             .region
@@ -237,7 +248,7 @@ impl State {
             return;
         };
         let e = match v.model.key(sym, shift, screen, area) {
-            Event::Region(_) if !v.armed(Instant::now()) => Event::None,
+            Event::Region(_) | Event::Window(_) if !v.armed(Instant::now()) => Event::None,
             e => e,
         };
         if e == Event::None {
@@ -251,43 +262,59 @@ impl State {
         match e {
             Event::None => return,
             Event::Redraw => return self.redraw_region(),
-            Event::Cancel | Event::Region(_) | Event::Point(..) => {}
+            Event::Cancel | Event::Region(_) | Event::Window(_) | Event::Point(..) => {}
         }
         let Some(v) = self.take_region() else {
             return;
         };
         // The give-back idle runs after the still below, which would catch the caption inactive.
         self.follow_client_keyboard();
-        let area = match e {
-            Event::Region(r) => Some(r),
-            Event::Point(x, y) => Some(self.clicked_area(x, y)),
+        let pick = match e {
+            Event::Region(r) => Some(Take::Area(r)),
+            Event::Window(i) => v.windows.get(i).copied().map(Take::Picked),
+            Event::Point(x, y) => Some(self.clicked(x, y)),
             _ => None,
         };
-        match (area, v.asker) {
-            (Some(r), Some(a)) => match r.intersect(&self.layout_box(None)) {
+        match (pick, v.asker) {
+            // An app's overlay lists no window and takes no click.
+            (Some(Take::Area(r)), Some(a)) => match r.intersect(&crate::console::desk_box(self)) {
                 r if r.is_empty() => a.cancelled(),
                 r => a.picked(r.x, r.y, r.width, r.height),
             },
-            (None, Some(a)) => a.cancelled(),
-            (Some(r), None) if v.model.records() => self.record_area(r),
-            (Some(r), None) => self.shoot(crate::screenshot::Take::Area(r)),
+            (_, Some(a)) => a.cancelled(),
+            (Some(take), None) if v.model.records() => {
+                if let Some(r) = self.recorded_area(take) {
+                    self.record_area(r);
+                }
+            }
+            (Some(take), None) => self.shoot(take),
             (None, None) => {}
         }
         self.repoint(self.pointer_location(), InputTime::now());
     }
 
+    /// The area a recording of `take` covers: the recorder takes a screen or an area of one, so a
+    /// window's is the place it has now.
+    fn recorded_area(&self, take: Take) -> Option<Rect> {
+        match take {
+            Take::Area(r) => Some(r),
+            Take::Picked(w) => self.win(w).map(|w| w.frame_rect()),
+            _ => None,
+        }
+    }
+
     /// What a click at (`x`, `y`) takes: the window there, frame and all,
     /// or else the whole output. The overlay is closed by now.
-    fn clicked_area(&self, x: i32, y: i32) -> Rect {
+    fn clicked(&self, x: i32, y: i32) -> Take {
         let (lx, ly) = (f64::from(x) + 0.5, f64::from(y) + 0.5);
         let window = match self.scene_hit((lx, ly).into()) {
             Hit::Surface { window, .. } => window,
             Hit::Frame { window, .. } => Some(window),
             _ => None,
         };
-        match window.and_then(|w| self.win(w)) {
-            Some(w) => w.frame_rect(),
-            None => self.layout_box(self.output_at(lx, ly).as_ref()),
+        match window.filter(|&w| self.win(w).is_some()) {
+            Some(w) => Take::Picked(w),
+            None => Take::Area(self.layout_box(self.output_at(lx, ly).as_ref())),
         }
     }
 
@@ -309,7 +336,7 @@ impl State {
         let Some(v) = self.panels.region.as_ref() else {
             return;
         };
-        let area = self.layout_box(None);
+        let area = crate::console::desk_box(self);
         let out = self.region_output(&v.model);
         let screen = self.layout_box(out.as_ref());
         let target = self.target_at(out.as_ref());
@@ -392,6 +419,8 @@ pub fn access(state: &State) -> Option<reprisekit::access::Tree> {
 
 #[cfg(test)]
 mod tests {
+    use reprisekit::textedit::keysym;
+
     use super::*;
     use crate::harness::screenshot::Heard;
     use crate::harness::{Harness, LEFT};
@@ -642,6 +671,83 @@ mod tests {
         assert_eq!(marked(&h), Some(low));
         tap(&mut h, KEY_TAB);
         assert_eq!(marked(&h), Some(top), "Tab goes round");
+    }
+
+    #[test]
+    fn a_click_or_enter_on_a_window_takes_that_window_and_a_recording_its_place() {
+        let mut h = Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let mut c = h.connect();
+        let low = h.map_toplevel(&mut c, "low.app", 300, 200);
+        let top = h.map_toplevel(&mut c, "top.app", 300, 200);
+        h.state.move_to(low.id, 100, 100);
+        h.state.move_to(top.id, 140, 140);
+        h.roundtrip(&mut c);
+        let click = |h: &mut Harness| {
+            h.pointer_to(110.0, 160.0);
+            h.state.region_button(BTN_LEFT, true);
+            h.state.region_button(BTN_LEFT, false);
+        };
+        h.state.open_region(false);
+        click(&mut h);
+        h.state.open_region(false);
+        for key in [KEY_TAB, KEY_TAB, KEY_ENTER] {
+            tap(&mut h, key);
+        }
+        assert_eq!(h.state.shots.taken, [Take::Picked(low.id); 2]);
+        let f = h.state.win(low.id).expect("mapped").frame_rect();
+        assert_eq!(h.state.recorded_area(Take::Picked(low.id)), Some(f));
+    }
+
+    #[test]
+    fn in_lock_mode_the_overlay_covers_and_takes_the_remote_screen_only() {
+        let (mut h, _portal, _lock) = crate::console::tests::in_lock_mode();
+        h.state.open_region(false);
+        let v = h.state.panels.region.as_ref().expect("open");
+        let dim = h.state.scene.position(v.dim[0]);
+        assert_eq!(
+            dim,
+            Some((1920, 0).into()),
+            "the dim starts at the remote screen"
+        );
+        let mut c = h.connect();
+        let t = h.map_toplevel(&mut c, "test.app", 400, 300);
+        h.state.move_to(t.id, 1920 - 300, 100);
+        h.roundtrip(&mut c);
+        h.remote_pointer_to(2800.0, 600.0);
+        for key in [u32::from('s'), u32::from('s'), keysym::RETURN] {
+            h.state.region_key(key, 0);
+        }
+        for (x, y) in [(1950.0, 200.0), (2800.0, 600.0)] {
+            h.state.open_region(false);
+            h.remote_pointer_to(x, y);
+            h.state.region_button(BTN_LEFT, true);
+            h.state.region_button(BTN_LEFT, false);
+        }
+        let screen = Take::Area(Rect::new(1920, 0, 1280, 720));
+        assert_eq!(h.state.shots.taken, [screen, Take::Picked(t.id), screen]);
+    }
+
+    #[test]
+    fn in_lock_mode_a_recording_is_of_the_remote_screen_wherever_most_of_its_area_lies() {
+        let (mut h, _portal, _lock) = crate::console::tests::in_lock_mode();
+        let remote = crate::virtualout::remote_outputs(&h.state)[0].clone();
+        let mut c = h.connect();
+        let t = h.map_toplevel(&mut c, "test.app", 400, 300);
+        h.state.move_to(t.id, 1920 - 300, 100);
+        h.roundtrip(&mut c);
+        let f = h.state.win(t.id).expect("mapped").frame_rect();
+        let window = h.state.recorded_area(Take::Picked(t.id)).expect("mapped");
+        let drawn = Rect::new(1000, 200, 1000, 300);
+        for (area, local) in [
+            (window, Rect::new(0, f.y, f.x + f.width - 1920, f.height)),
+            (drawn, Rect::new(0, 200, 80, 300)),
+        ] {
+            let target = h.state.area_target(area).expect("on the remote screen");
+            assert_eq!(target.output, remote);
+            assert_eq!(target.area, Some(local));
+        }
+        assert_eq!(h.state.area_target(Rect::new(0, 0, 1920, 1080)), None);
     }
 
     #[test]

@@ -592,7 +592,10 @@ fn an_area_shot_of_the_focused_window_takes_its_caption_active() {
     h.state.region_button(BTN_LEFT, true);
     h.state.region_button(BTN_LEFT, false);
     assert!(
-        matches!(h.state.shots.taken[..], [crate::screenshot::Take::Area(_)]),
+        matches!(
+            h.state.shots.taken[..],
+            [crate::screenshot::Take::Picked(_)]
+        ),
         "{:?}",
         h.state.shots.taken
     );

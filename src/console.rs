@@ -329,6 +329,20 @@ pub fn on_desk(state: &State, output: &Output) -> bool {
     !remote_side(state) || side_of(output) == Side::Remote
 }
 
+/// The desktop's screens ([`on_desk`]): all a picture or a recording may show.
+pub fn desk_outputs(state: &State) -> impl Iterator<Item = &Output> {
+    (state.scene.outputs().iter()).filter(|o| on_desk(state, o))
+}
+
+/// The box of [`desk_outputs`] in layout coordinates, empty with none.
+pub fn desk_box(state: &State) -> Rect {
+    desk_outputs(state)
+        .map(|o| state.layout_box(Some(o)))
+        .filter(|b| !b.is_empty())
+        .reduce(|a, b| a.union(&b))
+        .unwrap_or_default()
+}
+
 pub fn side_of(output: &Output) -> Side {
     if crate::virtualout::is_remote(output) {
         Side::Remote

@@ -13,8 +13,10 @@
 //! a delay that ends with the desktop locked takes nothing.
 //!
 //! The first three take a still of each output under the area as it shows now (`snapshot`),
-//! notification balloons left out, and put them together in layout order. The content is the
-//! window's client tree rendered alone, so a window partly covered or off screen comes out whole.
+//! notification balloons left out, and put them together in layout order; in lock mode only the
+//! remote client's screens count. The content is the window's client tree rendered alone, so a
+//! window partly covered or off screen comes out whole; a window picked on the overlay is rendered
+//! alone the same way, with its frame and without its shadow.
 //! Encoding and writing the file run off the loop (`fsjobs`); the PNG is offered as `image/png` on
 //! the seat's selection (`State::clip_offer`) once encoded, and a balloon says where the file went
 //! once written.
@@ -27,13 +29,16 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use repriseconf::config::{ShotFormat, ShotScreen};
+use reprisekit::glass::tint;
 use reprisekit::tr;
-use reprisescene::View;
+use reprisescene::{NodeId, View};
+use smithay::backend::renderer::gles::GlesRenderer;
+use smithay::output::Output;
 use smithay::reexports::calloop::RegistrationToken;
 use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
 use smithay::utils::Rectangle;
 
-use crate::compositor::State;
+use crate::compositor::{DeskScene, State};
 use crate::notifyview::OwnAction;
 use crate::raster::{Canvas, Rect};
 use crate::shotfile::{Failed, Plan};
@@ -57,8 +62,10 @@ pub enum Take {
     Window,
     /// Ctrl+Alt+PrtSc: the focused window's client content.
     Content,
-    /// Shift+PrtSc's pick, in layout coordinates.
+    /// The area picked on Shift+PrtSc's overlay, in layout coordinates.
     Area(Rect),
+    /// The window picked there.
+    Picked(WindowId),
 }
 
 /// What a screenshot press does.
@@ -153,6 +160,7 @@ impl State {
             Take::Window => self.screenshot(true),
             Take::Content => self.screenshot_content(),
             Take::Area(r) => self.screenshot_area(r),
+            Take::Picked(w) => self.screenshot_picked(w),
         }
     }
 
@@ -174,14 +182,17 @@ impl State {
         self.screenshot_area(area);
     }
 
-    /// `PrtSc`'s area in layout coordinates: the whole layout, or with `[screenshot] screen =
-    /// "pointer"` the screen under the pointer.
+    /// `PrtSc`'s area in layout coordinates: every screen of the desktop, or with
+    /// `[screenshot] screen = "pointer"` the one under the pointer.
     fn screen_area(&self) -> Rect {
         let p = self.pointer_location();
         let pointed = (self.config.screenshot.screen == ShotScreen::Pointer)
             .then(|| self.output_at(p.x, p.y))
             .flatten();
-        self.layout_box(pointed.as_ref())
+        match pointed {
+            Some(o) => self.layout_box(Some(&o)),
+            None => crate::console::desk_box(self),
+        }
     }
 
     /// The window Alt+PrtSc and Ctrl+Alt+PrtSc take: the focused one, or
@@ -209,16 +220,13 @@ impl State {
     }
 
     /// A screenshot of `area`, in layout coordinates, as the screens show
-    /// it, without the notification balloons: what no output covers is clear.
+    /// it, without the notification balloons: what no screen of the desktop covers is clear.
     fn screenshot_area(&mut self, area: Rect) {
-        let area = area.intersect(&self.layout_box(None));
+        let area = area.intersect(&crate::console::desk_box(self));
         if area.is_empty() {
             return;
         }
-        let outputs: Vec<_> = self
-            .scene
-            .outputs()
-            .iter()
+        let outputs: Vec<_> = crate::console::desk_outputs(self)
             .filter(|o| !self.layout_box(Some(o)).intersect(&area).is_empty())
             .cloned()
             .collect();
@@ -257,38 +265,14 @@ impl State {
         }) else {
             return;
         };
-        let outputs: Vec<_> = (self.scene.outputs().iter())
-            .map(|o| (self.layout_box(Some(o)), o))
-            .filter(|(b, _)| b.intersects(client))
-            .collect();
-        let boxes: Vec<Rect> = outputs.iter().map(|(b, _)| *b).collect();
-        let client = crate::windowstill::cut_to_outputs(client, &boxes);
-        if client.is_empty() {
+        let Some((client, scale, _)) = self.alone_place(client) else {
             return;
-        }
-        let scale = (outputs.iter())
-            .map(|(_, o)| o.current_scale().fractional_scale())
-            .fold(1.0f64, f64::max);
+        };
         let Some(renderer) = self.backend.as_mut().map(|b| &mut b.renderer) else {
             return;
         };
-        if let Err(e) = crate::gpufence::ready(renderer) {
-            return log::warn!("screenshot: {e}");
-        }
-        let view = View::new(
-            Rectangle::new(
-                (client.x, client.y).into(),
-                (client.width, client.height).into(),
-            ),
-            scale,
-        );
-        let elements = self.scene.render_elements_of(renderer, content, &view);
-        let size = crate::offscreen::physical_size((client.width, client.height).into(), scale);
-        let still = crate::offscreen::Target::new(renderer, size, scale).and_then(|mut t| {
-            t.render(renderer, &elements)?;
-            t.read(renderer)
-        });
-        let mut still = match still {
+        let mut still = match draw_alone(renderer, &self.scene, content.into(), &[], client, scale)
+        {
             Ok(s) => s,
             Err(e) => {
                 log::warn!("screenshot: could not render the window's content: {e}");
@@ -299,6 +283,88 @@ impl State {
             *p |= 0xff00_0000;
         }
         self.deliver(move || still);
+    }
+
+    /// Window `w`, picked on the overlay, with its frame, rendered alone: what covers it is not in
+    /// the picture, its glass and its content are opaque and its round corners are clear. Nothing
+    /// under the lock, or for a window that closed or left the desktop's screens during the delay.
+    fn screenshot_picked(&mut self, w: WindowId) {
+        let Some(win) = self.win(w).filter(|x| x.mapped) else {
+            return log::info!("screenshot: the window picked is gone; nothing taken");
+        };
+        let (tree, frame) = (win.tree, win.shown_frame(win.frame_rect()));
+        let shadow = win.shadow.map(NodeId::from);
+        if self.desktop_locked() {
+            return log::info!("screenshot: the desktop is locked; nothing taken");
+        }
+        let under = self.solid_under(w);
+        let Some((frame, scale, output)) = self.alone_place(frame) else {
+            return log::info!("screenshot: the window picked is off the screens; nothing taken");
+        };
+        let State {
+            backend,
+            scene,
+            glass,
+            config,
+            shots,
+            ..
+        } = self;
+        let Some(renderer) = shots
+            .renderer()
+            .or(backend.as_mut().map(|b| &mut b.renderer))
+        else {
+            return;
+        };
+        no_glass(glass, &output, &config.glass);
+        match draw_alone(renderer, scene, tree.into(), &shadow, frame, scale) {
+            Ok(mut still) => {
+                if let Some((over, under)) = under {
+                    lay_over(&mut still, frame, scale, over, under);
+                }
+                self.deliver(move || still)
+            }
+            Err(e) => log::warn!("screenshot: could not render the picked window: {e}"),
+        }
+    }
+
+    /// The part of `w`, in layout coordinates, that a picture of it alone lays over a colour, and
+    /// the colour: all of a glass frame, else the client's content, over black as Ctrl+Alt+PrtSc
+    /// has it. None for a window that draws its own frame, whose round corners and their soft
+    /// edges would turn black.
+    fn solid_under(&self, w: WindowId) -> Option<(Rect, [u8; 3])> {
+        let glass = &self.config.glass;
+        let win = self.win(w)?;
+        if win.has_frame() && self.config.theme.glass().is_some() && glass.see_through() {
+            let surface = match self.draws_active(w) {
+                true => tint::Surface::Active,
+                false => tint::Surface::Inactive,
+            };
+            return Some((win.frame_rect(), tint::backing(glass, surface)));
+        }
+        let own_shape = win.csd || win.override_redirect;
+        if own_shape && !win.maximized && !win.fullscreen {
+            return None;
+        }
+        let (x, y) = win.client_origin();
+        let client = Rect::new(x, y, win.geom.client.width, win.geom.client.height);
+        Some((client, [0; 3]))
+    }
+
+    /// Where a picture of a window's `rect` alone goes: the part to picture, cut like a window
+    /// still, the sharpest scale of the desktop's screens it stands on, and one of them. None off
+    /// all of them.
+    fn alone_place(&self, rect: Rect) -> Option<(Rect, f64, Output)> {
+        let outputs: Vec<_> = crate::console::desk_outputs(self)
+            .map(|o| (self.layout_box(Some(o)), o))
+            .filter(|(b, _)| b.intersects(rect))
+            .collect();
+        let boxes: Vec<Rect> = outputs.iter().map(|(b, _)| *b).collect();
+        let rect = crate::windowstill::cut_to_outputs(rect, &boxes);
+        let scale = (outputs.iter())
+            .map(|(_, o)| o.current_scale().fractional_scale())
+            .fold(1.0f64, f64::max);
+        let output = outputs.first().map(|(_, o)| (*o).clone())?;
+        (!rect.is_empty()).then_some((rect, scale, output))
     }
 
     /// Encode `picture` off the loop and offer the PNG as the clipboard; with `[screenshot] save`
@@ -312,6 +378,12 @@ impl State {
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| d.as_secs() as i64);
         let saving = shot.save.then(|| self.shots.saves.hold());
+        #[cfg(test)]
+        let picture = {
+            let still = picture();
+            self.shots.pictures.push(still.clone());
+            move || still
+        };
         self.spawn_job(move || -> crate::fsjobs::OnLoop {
             let still = picture();
             let png: Arc<[u8]> = Arc::from(crate::raster::to_png_with_alpha(&still));
@@ -364,6 +436,56 @@ impl State {
     }
 }
 
+/// `node`'s tree over `area` (layout coordinates) at `scale` as if nothing else were in the scene,
+/// the leaves `left_out` not drawn; what it leaves uncovered is clear.
+fn draw_alone(
+    renderer: &mut GlesRenderer,
+    scene: &DeskScene,
+    node: NodeId,
+    left_out: &[NodeId],
+    area: Rect,
+    scale: f64,
+) -> Result<Canvas, String> {
+    crate::gpufence::ready(renderer)?;
+    let size = (area.width, area.height);
+    let view = View::new(Rectangle::new((area.x, area.y).into(), size.into()), scale);
+    let elements = scene.render_elements_of_without(renderer, node, &view, left_out);
+    let size = crate::offscreen::physical_size(size.into(), scale);
+    let mut target = crate::offscreen::Target::new(renderer, size, scale)?;
+    target.render(renderer, &elements)?;
+    target.read(renderer)
+}
+
+/// Leave glass out of the next picture drawn: it would blur the transparency it is drawn over.
+fn no_glass(ctx: &crate::glass::GlassCtx, output: &Output, settings: &reprisekit::glass::Settings) {
+    let settings = reprisekit::glass::Settings {
+        transparency: false,
+        ..*settings
+    };
+    ctx.begin(
+        output,
+        settings,
+        reprisefx::Quality::default(),
+        crate::glass::Hold::No,
+    );
+}
+
+/// Lay the part `over` of `still`, a picture of `area` at `scale`, over the colour `under`, its
+/// clear pixels left clear. `area` and `over` are in layout coordinates.
+fn lay_over(still: &mut Canvas, area: Rect, scale: f64, over: Rect, under: [u8; 3]) {
+    let start = |v: i32| (f64::from(v.max(0)) * scale).floor() as usize;
+    let end = |v: i32| (f64::from(v.max(0)) * scale).ceil() as usize;
+    let (x, y) = (over.x - area.x, over.y - area.y);
+    let (left, right) = (start(x), end(x + over.width));
+    let (top, bottom) = (start(y), end(y + over.height));
+    let rows = still.pixels.chunks_mut(still.width.max(1) as usize);
+    for row in rows.take(bottom).skip(top) {
+        for p in row.iter_mut().take(right).skip(left) {
+            *p = tint::opaque(*p, under);
+        }
+    }
+}
+
 /// Work under way, counted while its [`Held`] lives.
 #[derive(Clone, Default)]
 pub struct InFlight(Arc<AtomicUsize>);
@@ -399,6 +521,24 @@ pub struct Shots {
     waiting: Option<Waiting>,
     #[cfg(test)]
     pub(crate) taken: Vec<Take>,
+    /// Draws the pictures of a window alone in a test, which has no backend.
+    #[cfg(test)]
+    renderer: Option<GlesRenderer>,
+    /// The pictures delivered.
+    #[cfg(test)]
+    pictures: Vec<Canvas>,
+}
+
+impl Shots {
+    #[cfg(test)]
+    fn renderer(&mut self) -> Option<&mut GlesRenderer> {
+        self.renderer.as_mut()
+    }
+
+    #[cfg(not(test))]
+    fn renderer(&mut self) -> Option<&mut GlesRenderer> {
+        None
+    }
 }
 
 /// A delayed screenshot's timer, which ticks each time its count of seconds drops, and when it is due.
@@ -923,6 +1063,179 @@ mod tests {
         assert_eq!(h.state.screen_area(), Rect::new(1024, 0, 800, 600));
         h.pointer_to(10.0, 700.0);
         assert_eq!(h.state.screen_area(), Rect::new(0, 0, 1024, 768));
+    }
+
+    #[test]
+    fn in_lock_mode_prtsc_takes_the_remote_screens_only() {
+        let (mut h, mut portal, lock) = crate::console::tests::in_lock_mode();
+        lock.set_layout(&[(0, 0, 1280, 720, 100), (1280, 0, 800, 600, 100)]);
+        h.roundtrip(&mut portal);
+        let remote = Rect::new(1920, 0, 2080, 720);
+        assert_eq!(h.state.screen_area(), remote);
+        lock.object.destroy();
+        h.roundtrip(&mut portal);
+        assert_eq!(
+            h.state.screen_area(),
+            Rect::new(0, 0, 1920, 1080),
+            "this computer's screen once lock mode ended"
+        );
+    }
+
+    #[test]
+    fn a_window_drawn_alone_shows_its_frame_and_none_of_the_window_over_it() {
+        const LOW: u32 = 0xff20_4060;
+        const TOP: u32 = 0xffc0_1010;
+        let Ok(mut renderer) = reprisefx::headless::renderer() else {
+            return reprisekit::pins::skipped("no renderer");
+        };
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let mut c = h.connect();
+        let low = h.map_toplevel(&mut c, "low.app", 300, 200);
+        h.draw_self(&mut c, low, LOW);
+        let top = h.map_toplevel(&mut c, "top.app", 400, 300);
+        h.draw_self(&mut c, top, TOP);
+        let win = h.state.win(low.id).expect("mapped");
+        let (f, client) = (win.frame_rect(), win.client_origin());
+        let (tree, shadow) = (win.tree, win.shadow.map(NodeId::from));
+        h.state.move_to(top.id, f.x - 20, f.y - 20);
+        h.roundtrip(&mut c);
+        let still =
+            draw_alone(&mut renderer, &h.state.scene, tree.into(), &shadow, f, 1.0).expect("drawn");
+        assert_eq!(
+            (still.width, still.height),
+            (f.width as u32, f.height as u32)
+        );
+        assert_eq!(still.get(client.0 - f.x + 10, client.1 - f.y + 10), LOW);
+        assert!(
+            !still.pixels.contains(&TOP),
+            "nothing of the window over it"
+        );
+        assert_ne!(
+            still.get(f.width / 2, (client.1 - f.y) / 2),
+            0,
+            "the title bar"
+        );
+    }
+
+    #[test]
+    fn a_glass_window_drawn_alone_is_opaque_with_clear_corners() {
+        let Ok(mut renderer) = reprisefx::headless::renderer() else {
+            return reprisekit::pins::skipped("no renderer");
+        };
+        let glass = "[appearance]\ninterface = \"glass\"\n";
+        let mut h =
+            crate::harness::Harness::with_config(crate::config::Config::parse(glass).unwrap());
+        let output = h.output("TEST-1", 1024, 768);
+        let mut c = h.connect();
+        let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+        h.draw_self(&mut c, t, 0xff20_4060);
+        let win = h.state.win(t.id).expect("mapped");
+        let (f, tree) = (win.frame_rect(), win.tree);
+        let shadow = win.shadow.map(NodeId::from);
+        no_glass(&h.state.glass, &output, &h.state.config.glass);
+        let mut still =
+            draw_alone(&mut renderer, &h.state.scene, tree.into(), &shadow, f, 1.0).expect("drawn");
+        let caption = (f.width / 2, 4);
+        assert!(
+            still.get(caption.0, caption.1) >> 24 < 0xFF,
+            "the glass has nothing behind it"
+        );
+        let (over, under) = h.state.solid_under(t.id).expect("a glass frame");
+        assert_eq!(over, f);
+        lay_over(&mut still, f, 1.0, over, under);
+        assert_eq!(still.get(caption.0, caption.1) >> 24, 0xFF);
+        assert_eq!(still.get(0, 0), 0, "outside the round corner");
+        h.state.config.glass.transparency = false;
+        let (over, under) = h.state.solid_under(t.id).expect("the content");
+        assert!(over.width < f.width, "an opaque frame is left as drawn");
+        assert_eq!(under, [0; 3]);
+    }
+
+    /// The pixel of the last picture delivered at (`x`, `y`) of window `w`'s frame.
+    fn pictured(h: &crate::harness::Harness, x: i32, y: i32) -> u32 {
+        h.state.shots.pictures.last().expect("a picture").get(x, y)
+    }
+
+    #[test]
+    fn in_lock_mode_a_picked_window_is_taken_if_the_remote_screen_shows_any_of_it() {
+        const FILL: u32 = 0xff20_4060;
+        let Ok(renderer) = reprisefx::headless::renderer() else {
+            return reprisekit::pins::skipped("no renderer");
+        };
+        let (mut h, _portal, _lock) = crate::console::tests::in_lock_mode();
+        h.state.shots.renderer = Some(renderer);
+        let mut c = h.connect();
+        let t = h.map_toplevel(&mut c, "test.app", 400, 300);
+        h.draw_self(&mut c, t, FILL);
+        h.state.move_to(t.id, 1920 - 300, 100);
+        h.dispatch();
+        let f = h.state.win(t.id).expect("mapped").frame_rect();
+        assert!(h.state.window_locked(t.id), "its centre is on eDP-1");
+        h.state.take(Take::Picked(t.id));
+        let still = h.state.shots.pictures.last().expect("taken");
+        assert_eq!(
+            (still.width, still.height),
+            (f.width as u32, f.height as u32)
+        );
+        assert_eq!(pictured(&h, 20, f.height / 2), FILL, "whole");
+        h.state.move_to(t.id, 100, 100);
+        h.dispatch();
+        h.state.take(Take::Picked(t.id));
+        assert_eq!(h.state.shots.pictures.len(), 1, "off the remote screen");
+    }
+
+    #[test]
+    fn a_picked_window_is_not_taken_under_the_lock_or_once_it_closed() {
+        let Ok(renderer) = reprisefx::headless::renderer() else {
+            return reprisekit::pins::skipped("no renderer");
+        };
+        let (mut h, _portal, _lock) = crate::console::tests::in_lock_mode();
+        h.state.shots.renderer = Some(renderer);
+        let mut c = h.connect();
+        let t = h.map_toplevel(&mut c, "test.app", 400, 300);
+        h.state.move_to(t.id, 2100, 100);
+        h.dispatch();
+        h.state.take(Take::Picked(t.id));
+        assert_eq!(h.state.shots.pictures.len(), 1, "taken while it shows");
+        c.destroy(t);
+        h.roundtrip(&mut c);
+        h.state.take(Take::Picked(t.id));
+        assert_eq!(h.state.shots.pictures.len(), 1, "closed");
+        let t = h.map_toplevel(&mut c, "test.app", 400, 300);
+        h.state.move_to(t.id, 2100, 100);
+        crate::lockview::lock_remote(&mut h.state);
+        h.dispatch();
+        h.state.take(Take::Picked(t.id));
+        assert_eq!(h.state.shots.pictures.len(), 1, "locked");
+    }
+
+    #[test]
+    fn a_picked_translucent_window_is_opaque_over_black() {
+        const HALF: u32 = 0x8010_2030;
+        for look in ["classic", "blue"] {
+            let Ok(renderer) = reprisefx::headless::renderer() else {
+                return reprisekit::pins::skipped("no renderer");
+            };
+            let config = format!("[appearance]\ninterface = \"{look}\"\n");
+            let mut h = crate::harness::Harness::with_config(
+                crate::config::Config::parse(&config).unwrap(),
+            );
+            h.output("TEST-1", 1024, 768);
+            h.state.shots.renderer = Some(renderer);
+            let mut c = h.connect();
+            let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+            h.draw_self(&mut c, t, HALF);
+            h.state.take(Take::Picked(t.id));
+            let win = h.state.win(t.id).expect("mapped");
+            let (f, client) = (win.frame_rect(), win.client_origin());
+            let (x, y) = (client.0 - f.x, client.1 - f.y);
+            for (x, y) in [(x, y), (x + 299, y + 199)] {
+                assert_eq!(pictured(&h, x, y), HALF | 0xff00_0000, "{look} {x},{y}");
+            }
+            h.state.win_mut(t.id).expect("mapped").csd = true;
+            assert_eq!(h.state.solid_under(t.id), None, "its own round corners");
+        }
     }
 
     #[test]
