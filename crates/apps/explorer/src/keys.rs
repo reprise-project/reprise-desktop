@@ -357,6 +357,7 @@ impl Explorer {
             .sv
             .selection
             .picked()
+            .or_else(|| self.sv.selection.set.first().copied())
             .and_then(|i| sl.cells.get(i).map(|c| (i, *c)));
         match cell {
             Some((i, c)) => self.entry_menu_at(i, (c.x + 8, c.bottom()), ctx, true),
