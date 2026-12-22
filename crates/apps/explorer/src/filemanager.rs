@@ -7,7 +7,6 @@ use reprisefs::dropdata::file_uri_path;
 use reprisefs::netshare::Address;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
 pub(crate) const FLAG: &str = "--file-manager";
 const PROGRAM: &str = "reprise-explorer";
@@ -16,7 +15,7 @@ const APP: reprisefs::apps::AppId = reprisefs::apps::AppId::from_static("reprise
 
 /// Serves until the session bus goes; the process's exit status.
 pub(crate) fn serve() -> i32 {
-    let (conn, requests) = match reprisebus::filemanager1::serve() {
+    let requests = match reprisebus::filemanager1::serve() {
         Ok(served) => served,
         Err(e) => {
             log::warn!(
@@ -27,10 +26,9 @@ pub(crate) fn serve() -> i32 {
         }
     };
     loop {
-        match requests.recv_timeout(Duration::from_secs(30)) {
-            Ok(r) => start(&r),
-            Err(std::sync::mpsc::RecvTimeoutError::Timeout) if !conn.is_closed() => {}
-            Err(_) => return 0,
+        match requests.recv() {
+            Ok(Some(r)) => start(&r),
+            Ok(None) | Err(_) => return 0,
         }
     }
 }

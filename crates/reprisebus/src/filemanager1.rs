@@ -30,26 +30,44 @@ pub struct Request {
     pub handoff: Handoff,
 }
 
-/// Serves [`NAME`] on the session bus and owns it; each call arrives on the receiver. Err when
+/// Serves [`NAME`] on the session bus and owns it; each call arrives on the receiver, and `None`
+/// once the connection has closed. Err when
 /// there is no session bus or another process owns the name.
-pub fn serve() -> zbus::Result<(Connection, Receiver<Request>)> {
+pub fn serve() -> zbus::Result<Receiver<Option<Request>>> {
     let conn = crate::session()?;
     let (tx, rx) = channel();
     let fm = FileManager {
-        tx,
+        tx: tx.clone(),
         host_only: HostOnly::default(),
     };
     crate::wait(conn.object_server().at(PATH, fm))?;
     match crate::wait(conn.request_name_with_flags(NAME, RequestNameFlags::DO_NOT_QUEUE))? {
-        RequestNameReply::PrimaryOwner | RequestNameReply::AlreadyOwner => Ok((conn, rx)),
+        RequestNameReply::PrimaryOwner | RequestNameReply::AlreadyOwner => {
+            tell_closed(&conn, tx);
+            Ok(rx)
+        }
         _ => Err(zbus::Error::NameTaken),
+    }
+}
+
+/// Sends `None` once `conn` has closed.
+fn tell_closed(conn: &Connection, tx: Sender<Option<Request>>) {
+    use futures_util::StreamExt;
+    let mut messages = zbus::MessageStream::from(conn);
+    let closed = async move {
+        while messages.next().await.is_some() {}
+        let _ = tx.send(None);
+    };
+    match zruntime::SharedRuntime::current() {
+        Ok(rt) => rt.spawn("filemanager1 closed", closed).detach(),
+        Err(e) => log::warn!("file manager: not told when the bus closes: {e}"),
     }
 }
 
 /// A sandboxed caller names paths inside its sandbox and is refused; xdg-desktop-portal's
 /// `OpenDirectory` calls `ShowItems` for it with the host path.
 struct FileManager {
-    tx: Sender<Request>,
+    tx: Sender<Option<Request>>,
     host_only: HostOnly,
 }
 
@@ -71,11 +89,11 @@ impl FileManager {
             token: minted.or(crate::instance::usable_token(startup_id)),
             by_key: false,
         };
-        let _ = self.tx.send(Request {
+        let _ = self.tx.send(Some(Request {
             show,
             uris,
             handoff,
-        });
+        }));
         Ok(())
     }
 }
@@ -151,7 +169,7 @@ mod tests {
                 .await
                 .map(drop)
         });
-        (reply, rx.try_iter().collect())
+        (reply, rx.try_iter().flatten().collect())
     }
 
     #[test]
@@ -190,6 +208,17 @@ mod tests {
             requests[0].handoff.token, None,
             "a startup_id over the token limit carries no token"
         );
+    }
+
+    #[test]
+    fn a_closed_connection_is_told_to_the_receiver() {
+        let (conn, peer) = crate::tests::pair();
+        let (tx, rx) = channel();
+        tell_closed(&conn, tx);
+        assert!(rx.try_recv().is_err(), "nothing while it is open");
+        crate::wait(peer.close()).unwrap();
+        let told = rx.recv_timeout(std::time::Duration::from_secs(5));
+        assert_eq!(told, Ok(None));
     }
 
     #[test]
