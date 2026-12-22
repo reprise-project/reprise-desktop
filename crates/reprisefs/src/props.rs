@@ -280,10 +280,7 @@ pub fn glance_in(
         (own.len(), own.blocks() * 512)
     };
     let secs = |t: std::io::Result<std::time::SystemTime>| {
-        t.ok()
-            .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-            .map(|d| d.as_secs() as i64)
-            .filter(|&s| s != 0)
+        (t.ok().map(crate::listing::unix_secs)).filter(|&s| s != 0)
     };
     let file_name = path
         .file_name()
