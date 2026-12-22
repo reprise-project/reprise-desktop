@@ -334,7 +334,7 @@ fn serve(address: Option<&str>, grabs: &Arc<Mutex<Grabs>>, reports: Receiver<Rep
             return;
         }
     };
-    // Subscribed before the name is served, so no client leaves unseen.
+    // Subscribed before the name is served, so no client gives up its name unseen.
     let gone = match crate::wait(departures(&conn)) {
         Ok(s) => s,
         Err(e) => {
@@ -386,11 +386,6 @@ fn serve(address: Option<&str>, grabs: &Arc<Mutex<Grabs>>, reports: Receiver<Rep
     }
     for departed in crate::blocking_iter(gone) {
         match departed {
-            Departed::Peer(name) => {
-                if lock(grabs).forget(&name) {
-                    log::info!("keyboard monitor: {name} left; its watch and grabs ended");
-                }
-            }
             Departed::Owner(name) => {
                 if lock(grabs).forget(&name) {
                     log::info!(
@@ -407,16 +402,15 @@ fn serve(address: Option<&str>, grabs: &Arc<Mutex<Grabs>>, reports: Receiver<Rep
 }
 
 enum Departed {
-    /// A connection left the bus.
-    Peer(String),
-    /// A connection gave up [`TRUSTED`].
+    /// A connection gave up [`TRUSTED`], or left the bus with it.
     Owner(String),
     /// Another connection took [`NAME`].
     Name,
 }
 
-/// Each connection leaving the bus or giving up [`TRUSTED`], and [`NAME`] going to another, as the
-/// bus itself announces.
+/// Each connection giving up [`TRUSTED`] and [`NAME`] going to another, as the bus itself
+/// announces. Every client owns [`TRUSTED`] ([`Monitor::update`]), so one leaving the bus is among
+/// them, and no other program that comes or goes wakes this thread.
 async fn departures(
     conn: &Connection,
 ) -> zbus::Result<futures_util::stream::BoxStream<'static, Departed>> {
@@ -427,25 +421,20 @@ async fn departures(
             .path(DBUS_PATH)
             .interface(DBUS)
             .member(member)
-            .build()
     };
-    let left = MessageStream::for_match_rule(rule("NameOwnerChanged")?, conn, None).await?;
-    let lost = MessageStream::for_match_rule(rule("NameLost")?, conn, None).await?;
+    let left = rule("NameOwnerChanged").add_arg(TRUSTED).build()?;
+    let left = MessageStream::for_match_rule(left, conn, None).await?;
+    let lost = MessageStream::for_match_rule(rule("NameLost").build()?, conn, None).await?;
     let left = left.filter_map(|m| async move {
         let m = m.ok()?;
         let hdr = m.header();
-        let (name, old, new): (String, String, String) = m.body().deserialize().ok()?;
+        let (name, old, _): (String, String, String) = m.body().deserialize().ok()?;
         let from_bus = crate::broadcast_by(
             hdr.sender().map(|s| s.as_str()),
             hdr.destination().map(|d| d.as_str()),
             Some(DBUS),
         );
-        match name.as_str() {
-            _ if !from_bus => None,
-            TRUSTED if !old.is_empty() => Some(Departed::Owner(old)),
-            _ if new.is_empty() && name.starts_with(':') => Some(Departed::Peer(name)),
-            _ => None,
-        }
+        (from_bus && name == TRUSTED && !old.is_empty()).then_some(Departed::Owner(old))
     });
     let lost = lost.filter_map(|m| async move {
         let m = m.ok()?;
@@ -895,6 +884,39 @@ mod tests {
             zbus::block_on(reader.close()).unwrap();
             until("the reader's grabs end", || !monitor.listening());
             assert_eq!(monitor.key(chord(true, 20), DELAY), Verdict::Pass);
+        }
+
+        #[test]
+        fn programs_coming_and_going_do_not_wake_the_monitor() {
+            let Some(bus) = testbus::bus_with_no_services() else {
+                return testbus::skipped("no dbus-daemon");
+            };
+            let join = || zbus::block_on(testbus::connect(&bus.1));
+            let ours = join();
+            let mut heard = MessageStream::from(&ours);
+            let mut gone = zbus::block_on(departures(&ours)).unwrap();
+            zbus::block_on(join().close()).unwrap();
+            let reader = join();
+            zbus::block_on(reader.request_name(TRUSTED)).unwrap();
+            let name = reader.unique_name().unwrap().to_string();
+            zbus::block_on(reader.close()).unwrap();
+            let Some(Departed::Owner(left)) = crate::wait(gone.next()) else {
+                panic!("the reader left the bus");
+            };
+            assert_eq!(left, name);
+            let mut told = Vec::new();
+            while told.len() < 2 {
+                let m = crate::wait(heard.next()).unwrap().unwrap();
+                if m.header().member().is_some_and(|m| m == "NameOwnerChanged") {
+                    let (name, _, new): (String, String, String) = m.body().deserialize().unwrap();
+                    told.push((name, new.is_empty()));
+                }
+            }
+            assert_eq!(
+                told,
+                [(TRUSTED.to_string(), false), (TRUSTED.to_string(), true)],
+                "the bus tells of the reader's name alone"
+            );
         }
 
         #[test]
