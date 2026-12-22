@@ -3711,6 +3711,35 @@ fn undo_stays_greyed_until_an_undo_that_gave_up_while_changing_lands() {
 }
 
 #[test]
+fn while_pictures_rotate_ctrl_z_says_so_and_the_undo_row_greys() {
+    let (mut h, desk) = desktop_in("desktop-undo-rotate", &[]);
+    let runtime = crate::harness::scratch().join("desktop-undo-rotate-runtime");
+    let _ = std::fs::remove_dir_all(&runtime);
+    std::fs::create_dir_all(&runtime).unwrap();
+    let history = reprisefs::undo::SharedUndo::at(runtime.join("reprise-undo"));
+    h.state.desktop.as_mut().unwrap().undos = history.clone();
+    h.state.desktop_command(DesktopCommand::NewFolder, None);
+    h.state.cancel_rename();
+    let offers_undo = |h: &mut crate::harness::Harness| {
+        h.state.open_desktop_menu((300, 300));
+        let crate::menuview::MenuKind::Desktop { commands, .. } = &h.state.menus[0].kind else {
+            panic!("the desktop's menu");
+        };
+        let offers = (commands.iter()).any(|c| matches!(c, Some(DesktopCommand::Undo(_))));
+        h.state.close_menu();
+        offers
+    };
+    let turning = history.hold_for_rotate().expect("held");
+    assert!(!offers_undo(&mut h));
+    ctrl_z(&mut h);
+    let text = &h.state.dialogs.views.last().expect("a box").dialog.text;
+    assert_eq!(text, "Pictures are still being rotated.");
+    assert!(desk.join("New Folder").is_dir());
+    drop(turning);
+    assert!(offers_undo(&mut h));
+}
+
+#[test]
 fn ctrl_z_hands_an_entry_that_is_more_than_a_desktop_new_or_rename_to_explorer() {
     let (mut h, desk) = desktop_in("desktop-undo-explorer", &["x.txt"]);
     let from = desk.parent().unwrap().join("elsewhere-x.txt");

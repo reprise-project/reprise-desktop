@@ -145,10 +145,6 @@ fn landed_undo(
     }
 }
 
-fn undo_held() -> String {
-    tr!("fileops-undo-held-another-undo-is-still-running")
-}
-
 pub(crate) type JobDone = Box<dyn FnOnce(&mut Explorer, &mut Ctx) -> Reply + Send>;
 
 /// Work on the session's undo history for [`Explorer::edit_undos`].
@@ -3132,7 +3128,8 @@ impl Explorer {
     }
 
     /// Edit > Undo, the background menu's Undo and Ctrl+Z: Undo of the entry the Undo rows name,
-    /// or a box saying another undo still runs. While this window's own edits of the history are
+    /// or a box saying that another undo or a Rotate in another window still runs. While this window
+    /// rotates, it waits for that and takes it back. While this window's own edits of the history are
     /// on their way, of the entry they leave on top once they land.
     pub fn undo_last(&mut self, ctx: &mut Ctx) -> Reply {
         self.reverse_last(false, ctx)
@@ -3150,8 +3147,8 @@ impl Explorer {
             self.after_rotate = Some(redo);
             return Reply::none();
         }
-        if self.undo_held {
-            return self.message_box(&tr!("fileops-undo-last-error"), undo_held(), ctx);
+        if let Some(text) = self.undo_held.and_then(Hold::why) {
+            return self.message_box(&tr!("fileops-undo-last-error"), text, ctx);
         }
         let entry = match redo {
             true => self.redo_entry,
@@ -3165,10 +3162,10 @@ impl Explorer {
                     let head = if redo { redone } else { undo };
                     Box::new(move |ex: &mut Explorer, ctx: &mut Ctx| {
                         ex.sync_undo();
-                        match (head, held) {
+                        match (head, held.map(Hold::why)) {
                             (Some((entry, _)), None) => ex.start_reverse(entry, redo, ctx),
-                            (Some(_), Some(Hold::Undo)) => {
-                                ex.message_box(&tr!("fileops-undo-last-error"), undo_held(), ctx)
+                            (Some(_), Some(Some(text))) => {
+                                ex.message_box(&tr!("fileops-undo-last-error"), text, ctx)
                             }
                             _ => Reply::redraw(),
                         }
@@ -3241,6 +3238,10 @@ impl Explorer {
                 true => undos.take_redo(entry),
                 false => undos.take_entry(entry),
             };
+            let held = match taken {
+                Some(_) => None,
+                None => undos.held().and_then(Hold::why),
+            };
             Box::new(move |ex: &mut Explorer, ctx: &mut Ctx| {
                 ex.sync_undo();
                 if let Some(undo) = taken {
@@ -3255,7 +3256,10 @@ impl Explorer {
                         })
                     });
                 }
-                Reply::redraw()
+                match held {
+                    Some(why) => ex.message_box(&tr!("fileops-undo-last-error"), why, ctx),
+                    None => Reply::redraw(),
+                }
             })
         });
         Reply::redraw()
@@ -3295,13 +3299,13 @@ impl Explorer {
             return;
         }
         if self.undo_edits_pending > 0 || self.rotating() {
-            (self.undo, self.undo_entry, self.undo_held) = (None, None, false);
+            (self.undo, self.undo_entry, self.undo_held) = (None, None, None);
             (self.redo, self.redo_entry) = (None, None);
             return;
         }
         let (head, redo) = self.undos.heads();
         let held = head.or(redo).and_then(|_| self.undos.held());
-        self.undo_held = held == Some(Hold::Undo);
+        self.undo_held = held;
         let (head, redo) = (
             head.filter(|_| held.is_none()),
             redo.filter(|_| held.is_none()),

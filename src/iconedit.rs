@@ -4,7 +4,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use reprisefs::undo::{EntryId, NoBin, SharedUndo, Undoable, file_id};
+use reprisefs::undo::{EntryId, Hold, NoBin, SharedUndo, Undoable, file_id};
 use reprisekit::selection::Mods;
 use reprisekit::textedit::EditKey;
 use reprisekit::tr;
@@ -659,7 +659,8 @@ impl State {
     /// error box says why, and an item its Recycle Bin refuses asks to be deleted for good
     /// ([`Dialog::ask_undo_erase`]). Anything else runs in Explorer
     /// ([`State::undo_in_explorer`]), with its progress and Cancel. Undo stays greyed while a
-    /// reversal that outlived its deadline holds the history. Asked while one of the desktop's own
+    /// reversal that outlived its deadline holds the history, and while pictures rotate in Explorer a
+    /// box says so. Asked while one of the desktop's own
     /// renames has not landed, it waits for the last to land ([`DesktopView::queued_undo`]).
     pub fn undo_icons(&mut self, entry: EntryId) {
         self.undo_desktop(entry, false);
@@ -672,7 +673,17 @@ impl State {
     }
 
     fn undo_desktop(&mut self, entry: EntryId, erase: bool) {
-        if self.desktop_locked() || !self.config.desktop_icons || self.desktop_undoing() {
+        if self.desktop_locked() || !self.config.desktop_icons {
+            return;
+        }
+        let held = self.desktop.as_ref().and_then(|v| v.undos.held());
+        if held == Some(Hold::Rotate)
+            && let Some(why) = Hold::Rotate.why()
+        {
+            self.open_dialog(Dialog::error(&tr!("dlg-edit-error"), why));
+            return;
+        }
+        if self.desktop_undoing() {
             return;
         }
         let Some(view) = self.desktop.as_mut() else {
