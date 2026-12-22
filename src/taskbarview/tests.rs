@@ -1895,3 +1895,97 @@ fn a_pager_under_a_fullscreen_window_takes_no_drop() {
     h.state.finish_window_anims();
     assert_eq!(h.state.win(one.id).unwrap().desktop, 0, "stays");
 }
+
+#[test]
+fn starts_fade_draws_only_starts_cell_and_shows_the_whole_bars_mix() {
+    use crate::animclock;
+    use smithay::output::Scale;
+    const UNDRAWN: u32 = 0x0102_0304;
+    animclock::hold_clock();
+    // The bar shows the mix of its two whole pictures, Start unlit and lit.
+    let whole = |h: &mut crate::harness::Harness, hot: bool| {
+        let d = h.state.bars[0].drawn.as_mut().expect("drawn");
+        let was = std::mem::replace(&mut d.state.start_hot, hot);
+        let d = h.state.bars[0].drawn.as_ref().expect("drawn");
+        let mut c = Canvas::new(d.layout.width as u32, d.layout.height as u32);
+        reprisekit::look::draw_taskbar(
+            &mut c,
+            &h.state.config.theme.scaled(d.target.scale()),
+            h.state.text.for_target(d.target),
+            h.state.start_text.for_target(d.target),
+            &d.layout,
+            &d.state,
+        );
+        h.state.bars[0]
+            .drawn
+            .as_mut()
+            .expect("drawn")
+            .state
+            .start_hot = was;
+        c
+    };
+    let check = |h: &mut crate::harness::Harness, what: &str| {
+        let mut want = whole(h, false);
+        let level = h.state.bars[0].start_glow.level(animclock::now());
+        want.mix(&whole(h, true), want.bounds(), level);
+        assert!(picture(h).pixels == want.pixels, "{what} at {level}");
+    };
+    for look in ["blue", "glass"] {
+        for scale in [
+            Scale::Integer(1),
+            Scale::Fractional(1.25),
+            Scale::Integer(2),
+        ] {
+            let toml =
+                format!("[appearance]\ninterface = \"{look}\"\n[effects]\nhover_fade = true\n");
+            let mut h =
+                crate::harness::Harness::with_config(crate::config::Config::parse(&toml).unwrap());
+            let o = h.output("TEST-1", 1600, 900);
+            o.change_current_state(None, None, Some(scale), None);
+            h.state.update_layout();
+            let mut c = h.connect();
+            h.map_titled(&mut c, "editor", "one", (300, 200));
+            h.dispatch();
+            let screen = h.state.layout_box(Some(&o));
+            let start = (4.0, f64::from(screen.height - 4));
+            let step = |h: &mut crate::harness::Harness, what: &str| {
+                animclock::pass(30);
+                animclock::step(&mut h.state, animclock::now());
+                check(h, &format!("{look} {scale:?}: {what}"));
+            };
+            h.pointer_to(start.0, start.1);
+            assert!(h.state.bars[0].start_mix.is_some(), "{look}: fades");
+            step(&mut h, "in");
+            let top = h.map_titled(&mut c, "other", "two", (300, 200));
+            step(&mut h, "a window opened mid-fade");
+            h.pointer_to(start.0, 100.0);
+            step(&mut h, "out");
+            h.pointer_to(start.0, start.1);
+            step(&mut h, "back in mid-fade");
+            c.destroy(top);
+            h.roundtrip(&mut c);
+            step(&mut h, "a window closed mid-fade");
+            for _ in 0..20 {
+                step(&mut h, "to the end");
+            }
+            assert!(h.state.bars[0].start_mix.is_none(), "{look}: settled");
+
+            // The pointer leaves: from the first frame, only Start's cell is written.
+            let shown = picture(&h);
+            let (w, hh) = (shown.width as i32, shown.height as i32);
+            let blank = vec![UNDRAWN; shown.pixels.len()];
+            let buffer = h.state.bars[0].buffer;
+            h.state.scene.buffer_set_canvas(buffer, &blank, w, hh);
+            h.pointer_to(start.0, 100.0);
+            let cell = h.state.bars[0].start_mix.as_ref().expect("fades out").at;
+            animclock::pass(30);
+            animclock::step(&mut h.state, animclock::now());
+            assert!(cell.width < w / 4, "{look}: {cell:?} of {w}");
+            let now = picture(&h);
+            let stray = (0..hh)
+                .flat_map(|y| (0..w).map(move |x| (x, y)))
+                .find(|&(x, y)| (now.get(x, y) != UNDRAWN) != cell.contains(x, y));
+            assert_eq!(stray, None, "{look} {scale:?}: Start's cell alone");
+        }
+    }
+}

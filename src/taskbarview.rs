@@ -172,14 +172,13 @@ fn task_screen(screens: &Screens, r: Rect) -> Option<&Output> {
 }
 
 struct StartMix {
+    /// Start's cell and its orb.
     dark: (Canvas, Option<Canvas>),
     lit: (Canvas, Option<Canvas>),
+    /// The cell's place in the bar, device px.
+    at: Rect,
     held: bool,
     target: reprisekit::raster::Target,
-    changed: Rect,
-    /// What `lit` was drawn from; `dark` differs only in `start_hot`.
-    state: TaskbarState,
-    layout: TaskbarLayout,
 }
 
 /// What the picture in a bar's buffer was drawn from, and its orb's own picture.
@@ -216,7 +215,8 @@ pub struct Bar {
     pub start_glow: HoverFade,
     start_mix: Option<StartMix>,
     /// The bar as last drawn, so a redraw on the same layout draws again only the cells that
-    /// changed.
+    /// changed. While `start_mix` holds one, Start's cell is between its lit and unlit pictures and
+    /// `state` has it unlit.
     pub(crate) drawn: Option<DrawnBar>,
     /// Drawn over opaque glass: its output shows a maximized window ([`crate::opaquebar`]).
     pub(crate) opaque: bool,
@@ -286,18 +286,9 @@ impl Bar {
         )
     }
 
-    /// The layout and state the bar's picture was drawn from, and its scale; while Start's glow
-    /// fades, the picture's Start cell is between its lit and unlit ones.
-    pub(crate) fn last_drawn(&self) -> Option<(&TaskbarLayout, &TaskbarState, i32)> {
-        if let Some(d) = &self.drawn {
-            return Some((&d.layout, &d.state, d.target.scale()));
-        }
-        (self.start_mix.as_ref()).map(|m| (&m.layout, &m.state, m.target.scale()))
-    }
-
     /// A copy of the picture the bar's buffer shows, in device pixels.
     pub(crate) fn picture(&self, scene: &DeskScene) -> Option<Canvas> {
-        let (layout, ..) = self.last_drawn()?;
+        let layout = &self.drawn.as_ref()?.layout;
         let pixels = scene.buffer_canvas(self.buffer)?;
         let (w, h) = (layout.width as u32, layout.height as u32);
         (pixels.len() == (w * h) as usize).then(|| Canvas::from_pixels(w, h, pixels))

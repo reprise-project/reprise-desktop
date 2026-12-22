@@ -1,6 +1,6 @@
 use std::{borrow::Cow, collections::HashSet, sync::Arc, time::Instant};
 
-use reprisekit::taskbar::{Attention, BarSpan, ClockText};
+use reprisekit::taskbar::{Attention, BarSpan, ClockText, StateDamage};
 use reprisescene::{Input, NodeId, TreeId};
 use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
 
@@ -494,74 +494,81 @@ impl State {
                 canvas, &theme, text, start_text, &layout, state, r,
             );
         };
-        let draw = |state: &TaskbarState| {
+        // `r` of the bar, on a canvas of its size.
+        let paint = |state: &TaskbarState, r: Rect| {
             let mut canvas = Canvas::new(whole.width as u32, whole.height as u32);
-            redraw(&mut canvas, state, whole);
-            (canvas, draw_orb(state))
+            redraw(&mut canvas, state, r);
+            if r == whole {
+                canvas
+            } else {
+                canvas.copy_rect(r)
+            }
         };
         let held = state.start_pressed;
         let fading =
             !bar.start_glow.settled(crate::animclock::now()) && base.look.style().is_some();
-        let painted = if fading {
-            let mut state = state;
+        // A fade leaves Start's cell between its two pictures, whatever `bar.drawn` says.
+        let faded = bar.start_mix.take().is_some();
+        let mut state = state;
+        if fading {
             state.start_hot = false;
-            let dark = draw(&state);
+        }
+        let (orb, damage) = match bar.drawn.take() {
+            Some(d)
+                if d.target == target
+                    && (d.layout.width, d.layout.height) == (layout.width, layout.height) =>
+            {
+                let mut change = d.state.damage(&state, &d.layout, &layout);
+                // Mid-fade, `redraw_start` draws Start.
+                change.start = !fading && (faded || change.start);
+                let damage = reprisekit::look::taskbar_damage(&theme, text, &layout, change);
+                #[cfg(test)]
+                bar.drawn_parts.push(damage);
+                let orb = match change.start {
+                    true => draw_orb(&state).map(|c| (c, true)),
+                    false => d.orb.map(|c| (c, false)),
+                };
+                (orb, damage)
+            }
+            _ => (draw_orb(&state).map(|c| (c, true)), Some(whole)),
+        };
+        let part = damage.map(|r| (paint(&state, r), r));
+        let start = StateDamage {
+            start: true,
+            cells: None,
+        };
+        if fading && let Some(at) = reprisekit::look::taskbar_damage(&theme, text, &layout, start) {
+            let dark = (paint(&state, at), draw_orb(&state));
             state.start_hot = true;
-            let lit = draw(&state);
-            let changed = dark.0.differing_rect(&lit.0);
+            let lit = (paint(&state, at), draw_orb(&state));
+            state.start_hot = false;
             bar.start_mix = Some(StartMix {
                 dark,
                 lit,
+                at,
                 held,
                 target,
-                changed,
-                state,
-                layout: layout.clone(),
             });
-            bar.drawn = None;
+        }
+        let orb_up = orb.as_ref().map(|(c, fresh)| (c, *fresh));
+        let up = self.upload_bar(
+            bar,
+            part.as_ref().map(|(c, r)| (c, *r)),
+            orb_up,
+            held,
+            scale,
+        );
+        bar.orb_up = up.orb_up;
+        bar.drawn = Some(DrawnBar {
+            state,
+            layout,
+            target,
+            orb: orb.map(|(c, _)| c),
+        });
+        if fading {
             self.redraw_start(bar, crate::animclock::now());
-            true
-        } else {
-            bar.start_mix = None;
-            let size = (layout.width, layout.height);
-            // A part is drawn on a canvas clear elsewhere: only the part is copied to the buffer.
-            let mut canvas = None;
-            let mut paint = |state: &TaskbarState, r: Rect| {
-                let c = canvas.insert(Canvas::new(whole.width as u32, whole.height as u32));
-                redraw(c, state, r);
-            };
-            let (orb, damage) = match bar.drawn.take() {
-                Some(d) if d.target == target && (d.layout.width, d.layout.height) == size => {
-                    let change = d.state.damage(&state, &d.layout, &layout);
-                    let damage = reprisekit::look::taskbar_damage(&theme, text, &layout, change);
-                    if let Some(r) = damage {
-                        paint(&state, r);
-                    }
-                    #[cfg(test)]
-                    bar.drawn_parts.push(damage);
-                    let orb = if change.start {
-                        draw_orb(&state)
-                    } else {
-                        d.orb
-                    };
-                    (orb.map(|c| (c, change.start)), damage)
-                }
-                _ => {
-                    paint(&state, whole);
-                    (draw_orb(&state).map(|c| (c, true)), Some(whole))
-                }
-            };
-            let orb_up = orb.as_ref().map(|(c, fresh)| (c, *fresh));
-            let up = self.upload_bar(bar, canvas.as_ref().zip(damage), orb_up, held, scale);
-            bar.orb_up = up.orb_up;
-            bar.drawn = Some(DrawnBar {
-                state,
-                layout,
-                target,
-                orb: orb.map(|(c, _)| c),
-            });
-            up.painted
-        };
+        }
+        let painted = up.painted || fading;
         if row_moves {
             self.animate(crate::animclock::Anim::TaskSlide);
         }
@@ -632,39 +639,30 @@ impl State {
         crate::barplace::on_output(&p, self.layout_box(Some(&bar.output)))
     }
 
+    /// Shows Start's cell and orb as far as `bar`'s glow has faded at `now`; the last frame is
+    /// the bar's picture at rest.
     fn redraw_start(&mut self, bar: &mut Bar, now: Instant) {
         let Some(m) = &bar.start_mix else { return };
         let l = bar.start_glow.level(now);
-        let mut canvas = m.dark.0.clone();
-        canvas.mix(&m.lit.0, m.changed, l);
-        let orb = m.dark.1.as_ref().zip(m.lit.1.as_ref()).map(|(d, h)| {
-            let mut c = d.clone();
-            c.mix(h, c.bounds(), l);
+        let mix = |dark: &Canvas, lit: &Canvas| {
+            let mut c = dark.clone();
+            c.mix(lit, c.bounds(), l);
             c
-        });
-        let (held, target) = (m.held, m.target);
-        let whole = canvas.bounds();
+        };
+        let cell = mix(&m.dark.0, &m.lit.0);
+        let orb = (m.dark.1.as_ref().zip(m.lit.1.as_ref())).map(|(d, h)| mix(d, h));
+        let (at, held, scale) = (m.at, m.held, m.target.scale());
+        let orb_up = orb.as_ref().map(|c| (c, true));
         bar.orb_up = self
-            .upload_bar(
-                bar,
-                Some((&canvas, whole)),
-                orb.as_ref().map(|c| (c, true)),
-                held,
-                target.scale(),
-            )
+            .upload_bar(bar, Some((&cell, at)), orb_up, held, scale)
             .orb_up;
         self.place_bar(bar);
-        if bar.start_glow.settled(now)
-            && let Some(m) = bar.start_mix.take()
-        {
-            let mut state = m.state;
-            state.start_hot = l >= 0.5;
-            bar.drawn = Some(DrawnBar {
-                state,
-                layout: m.layout,
-                target,
-                orb,
-            });
+        if bar.start_glow.settled(now) {
+            bar.start_mix = None;
+            if let Some(d) = bar.drawn.as_mut() {
+                d.state.start_hot = l >= 0.5;
+                d.orb = orb;
+            }
         }
     }
 
@@ -681,8 +679,8 @@ impl State {
         .unwrap_or(false)
     }
 
-    /// Show `orb` and the given part of a canvas the bar's size on `bar`'s buffers: the rest of the
-    /// bar, all of it when None, stays as shown, and so does an orb that is not fresh.
+    /// Show `orb` and `part`, the picture of one rect of the bar in device pixels, on `bar`'s
+    /// buffers. The rest of the bar stays as shown, and so does an orb that is not fresh.
     fn upload_bar(
         &mut self,
         bar: &mut Bar,
@@ -699,9 +697,14 @@ impl State {
         // that brings them on asks for its own.
         let mut painted = part.is_some_and(|(canvas, r)| {
             let (w, h) = (canvas.width as i32, canvas.height as i32);
-            let within =
-                smithay::utils::Rectangle::new((r.x, r.y).into(), (r.width, r.height).into());
-            let changed = scene.buffer_set_canvas_within(bar.buffer, &canvas.pixels, w, h, within);
+            let whole = (bar.layout.width * scale, bar.layout.height * scale);
+            let changed = match (w, h) == whole {
+                true => scene.buffer_set_canvas(bar.buffer, &canvas.pixels, w, h),
+                false => {
+                    let at = (r.x, r.y).into();
+                    scene.buffer_patch_canvas(bar.buffer, at, &canvas.pixels, w)
+                }
+            };
             changed.overlaps(smithay::utils::Rectangle::new(
                 (rows.x * scale, rows.y * scale).into(),
                 (rows.width * scale, rows.height * scale).into(),

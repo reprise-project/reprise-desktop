@@ -165,10 +165,11 @@ fn start_moves(
         started = true;
     }
     let picture = (!change.removed.is_empty()).then(|| bar.picture(scene));
-    let ghosts: Vec<Ghost> = match picture.flatten().zip(bar.last_drawn()) {
-        Some((canvas, (layout, state, s)))
-            if s == scale && layout.tasks.len() == old.rects.len() =>
+    let ghosts: Vec<Ghost> = match picture.flatten().zip(bar.drawn.as_ref()) {
+        Some((canvas, d))
+            if d.target.scale() == scale && d.layout.tasks.len() == old.rects.len() =>
         {
+            let (layout, state) = (&d.layout, &d.state);
             (change.removed.iter())
                 .map(|&i| {
                     let slot = layout.tasks[i];
@@ -829,17 +830,22 @@ mod tests {
     fn a_window_closing_while_starts_glow_fades_leaves_a_ghost_and_the_kept_picture_holds() {
         let toml = "[appearance]\ninterface = \"blue\"\n[effects]\nhover_fade = true\n";
         let (mut h, mut c, _, mut tops) = three_at_rest(config(toml));
+        let fading = |h: &crate::harness::Harness| {
+            let glow = &h.state.bars[0].start_glow;
+            !glow.settled(crate::animclock::now())
+        };
         h.pointer_to(4.0, 764.0);
-        assert!(h.state.bars[0].drawn.is_none(), "Start's glow fades in");
+        assert!(fading(&h), "Start's glow fades in");
         settle(&mut h);
         assert!(
             shown(&h).pixels == drawn_whole(&h).pixels,
             "the settled glow is the kept picture"
         );
         h.pointer_to(512.0, 300.0);
-        assert!(h.state.bars[0].drawn.is_none(), "Start's glow fades out");
+        assert!(fading(&h), "Start's glow fades out");
         let at = {
-            let (l, st, _) = h.state.bars[0].last_drawn().expect("the glow's picture");
+            let d = h.state.bars[0].drawn.as_ref().expect("the bar is drawn");
+            let (l, st) = (&d.layout, &d.state);
             l.moved_along(l.tasks[1], st.task_shift.get(1).copied().unwrap_or(0))
         };
         c.destroy(tops.remove(1));
