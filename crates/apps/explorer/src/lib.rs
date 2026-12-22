@@ -51,6 +51,7 @@ mod props_host;
 mod props_picture;
 mod removing;
 mod rename;
+mod replacelook;
 mod search;
 mod sendreads;
 mod settings;
@@ -695,6 +696,11 @@ pub struct Explorer {
     /// The thumbnail worker. Every listing bumps the generation, which drops
     /// work for a folder the user has left.
     thumbs: Thumbs,
+    /// The replace prompt's two pictures ([`Explorer::look_at`]), made apart from the view's, whose
+    /// requests end with each listing. None before the first prompt with one.
+    look_thumbs: Option<Thumbs>,
+    /// Counts the prompts, so a picture asked for by an earlier one is dropped.
+    look_generation: u64,
     generation: u64,
     /// The file whose thumbnail the details pane asked for alone ([`Explorer::sync_details`]).
     selected_thumb: Option<PathBuf>,
@@ -1627,6 +1633,8 @@ impl Explorer {
                 thumb_setting.external_thumbnailers,
                 ctx.wake.clone(),
             ),
+            look_thumbs: None,
+            look_generation: 0,
             generation: 0,
             selected_thumb: None,
             archives: {

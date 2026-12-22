@@ -1233,11 +1233,13 @@ impl Explorer {
                         Some(into) => {
                             let name = path.file_name().unwrap_or_default().to_owned();
                             let (size, modified) = crate::intozip::held_facts(into, &name, is_12h);
+                            let held = crate::intozip::held_size(into, &name);
                             ReadSide {
                                 path,
                                 size,
                                 modified,
                                 is_dir: false,
+                                held: held.map(|size| (into.inner.join(&name), size)),
                             }
                         }
                         None => ReadSide::of(path, is_12h),
@@ -1290,8 +1292,13 @@ impl Explorer {
                 size: s.size,
                 modified: s.modified,
                 icon: icon.icon(),
+                picture: None,
             };
             (Box::new(side), icon)
+        };
+        let (look, pictures) = match &sides {
+            Some(sides) => self.look_at(sides, ctx),
+            None => (None, false),
         };
         let (subject, sides) = match sides {
             Some([existing, incoming]) => {
@@ -1317,6 +1324,8 @@ impl Explorer {
             for_all: ask.asker.repeats().then_some(false),
             cancels,
             keep_both: ask.asker.takes_both(),
+            pictures,
+            same: false,
         };
         self.raise(Dialog::Replace(Box::new(ReplaceAsk {
             fields,
@@ -1324,6 +1333,7 @@ impl Explorer {
             asker: ask.asker,
             pending: ask.pending,
             focus: None,
+            look,
         })))
     }
 
@@ -3327,10 +3337,12 @@ impl Asking {
 
 /// One file of the replace prompt, read off the loop: its size and date lines and whether it is a folder.
 pub(crate) struct ReadSide {
-    path: PathBuf,
-    size: String,
+    pub path: PathBuf,
+    pub size: String,
     modified: String,
-    is_dir: bool,
+    pub is_dir: bool,
+    /// A file in a compressed folder: its path there and its size as the archive lists it.
+    pub held: Option<(PathBuf, u64)>,
 }
 
 impl ReadSide {
@@ -3341,6 +3353,7 @@ impl ReadSide {
             path,
             size,
             modified,
+            held: None,
         }
     }
 }

@@ -1243,6 +1243,8 @@ replacebox-cancels = { $work ->
     [restore] If you cancel, none of the items is restored.
    *[copy] If you cancel, none of the items is copied.
 }
+## The size line of the incoming file, once both files were read and hold the same bytes.
+replacebox-same = { $size }, the same contents as the existing file
 ## The date line under a file.
 replacebox-modified = modified: { $date }
 snappicker-layout-suggestion = Layout { NUMBER($index, useGrouping: "false") } of { NUMBER($count, useGrouping: "false") }, suggestion

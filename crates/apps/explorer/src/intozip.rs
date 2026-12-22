@@ -289,6 +289,12 @@ impl PendingPut {
     }
 }
 
+/// The size the zip lists for the name `name` in the folder of it `into` names.
+pub(crate) fn held_size(into: &IntoZip, name: &std::ffi::OsStr) -> Option<u64> {
+    let top = archive::children(&into.entries, &into.inner);
+    top.iter().find(|c| c.name == name).map(|c| c.size)
+}
+
 /// The size and date the replace prompt shows for the name `name` in the folder of the zip `into`
 /// names, as [`reprisefs::replace::facts`] words a file's.
 pub(crate) fn held_facts(into: &IntoZip, name: &std::ffi::OsStr, is_12h: bool) -> (String, String) {

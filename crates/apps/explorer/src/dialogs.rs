@@ -234,6 +234,8 @@ pub struct ReplaceAsk {
     pub asker: reprisefs::replace::Asker,
     pub pending: crate::fileops::Pending,
     pub focus: Option<&'static str>,
+    /// What is still being read of a file prompt's two files.
+    pub(crate) look: Option<crate::replacelook::Look>,
 }
 
 /// One opening of a sheet window: a sheet closed and opened again, or replaced by another

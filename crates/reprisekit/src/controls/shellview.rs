@@ -402,8 +402,13 @@ pub fn thumb_px(scale: i32) -> u32 {
 /// `thumb` of a `dims` picture as an [`Entry::thumb`]: fitted inside [`THUMB_INNER`], never past
 /// the picture's own size, in device pixels at `scale`.
 pub fn frame_thumb(thumb: Canvas, dims: (u32, u32), scale: i32) -> Canvas {
+    fit_thumb(thumb, dims, THUMB_INNER, scale)
+}
+
+/// [`frame_thumb`] fitted inside a square of `side`.
+pub fn fit_thumb(thumb: Canvas, dims: (u32, u32), side: u32, scale: i32) -> Canvas {
     let s = scale.max(1) as u32;
-    let (lw, lh) = crate::raster::fit_size(dims.0, dims.1, (THUMB_INNER, THUMB_INNER));
+    let (lw, lh) = crate::raster::fit_size(dims.0, dims.1, (side, side));
     let (w, h) = (lw.max(1) * s, lh.max(1) * s);
     let (sw, sh) = thumb.device_size();
     let device = if (sw, sh) == (w, h) {
