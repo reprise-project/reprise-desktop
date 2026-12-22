@@ -106,10 +106,20 @@ struct Segment {
 
 /// `jpeg`'s segments up to its first scan, and the offset of that scan's (or the end's) marker.
 fn segments(jpeg: &[u8]) -> Option<(Vec<Segment>, usize)> {
+    let mut out = Vec::new();
+    let scan = walk_segments(jpeg, |s| {
+        out.push(s);
+        false
+    })?;
+    Some((out, scan))
+}
+
+/// Gives `take` each of `jpeg`'s segments, up to the one it says true to or the first scan, and
+/// returns the offset of that one's marker. None when `jpeg` ends or breaks off before either.
+fn walk_segments(jpeg: &[u8], mut take: impl FnMut(Segment) -> bool) -> Option<usize> {
     if !is_jpeg(jpeg) {
         return None;
     }
-    let mut out = Vec::new();
     let mut at = 2;
     loop {
         if *jpeg.get(at)? != 0xff {
@@ -123,18 +133,20 @@ fn segments(jpeg: &[u8]) -> Option<(Vec<Segment>, usize)> {
         at += 1;
         match marker {
             0x01 | 0xd0..=0xd8 => continue,
-            0xd9 | 0xda => return Some((out, start)),
+            0xd9 | 0xda => return Some(start),
             _ => {}
         }
         let len = usize::from(u16::from_be_bytes([*jpeg.get(at)?, *jpeg.get(at + 1)?]));
         let end = at
             .checked_add(len)
             .filter(|&e| len >= 2 && e <= jpeg.len())?;
-        out.push(Segment {
+        if take(Segment {
             marker,
             start,
             body: at + 2..end,
-        });
+        }) {
+            return Some(start);
+        }
         at = end;
     }
 }
@@ -590,10 +602,16 @@ pub fn exif_taken(tiff: &[u8]) -> Option<i64> {
     (real.then(|| crate::locale::mktime(y, mo, d, h, mi, s))).filter(|&secs| secs != -1)
 }
 
-/// The TIFF of `jpeg`'s first Exif segment.
+/// The TIFF of `jpeg`'s first Exif segment, though `jpeg` may be cut short anywhere after it.
 pub fn jpeg_exif(jpeg: &[u8]) -> Option<&[u8]> {
-    let (segs, _) = segments(jpeg)?;
-    (segs.iter().filter(|s| s.marker == 0xe1)).find_map(|s| jpeg[s.body.clone()].strip_prefix(EXIF))
+    let mut tiff = None;
+    walk_segments(jpeg, |s| {
+        if s.marker == 0xe1 {
+            tiff = jpeg[s.body].strip_prefix(EXIF);
+        }
+        tiff.is_some()
+    })?;
+    tiff
 }
 
 /// IFD0 tags that state the coded picture's size.
@@ -1190,6 +1208,18 @@ mod tests {
             );
         }
         assert_eq!(jpeg_exif(&jpeg(None)), None);
+    }
+
+    #[test]
+    fn the_exif_reads_from_a_head_that_ends_in_a_later_segment() {
+        let tiff = photo_tiff(true, (3, 8), false);
+        let photo = with_segment(&jpeg(None), &exif_app1(&tiff).unwrap()).unwrap();
+        let after = app1_at(&photo) + segment_at(&photo, app1_at(&photo)).len();
+        let long = with_app1(&photo, after, &[0; 60_000]);
+        let head = &long[..after + 30_000];
+        assert!(segments(head).is_none(), "cut before the scan");
+        assert_eq!(jpeg_exif(head), Some(&tiff[..]));
+        assert_eq!(jpeg_exif(&photo[..after - 1]), None, "cut in the Exif");
     }
 
     #[test]
