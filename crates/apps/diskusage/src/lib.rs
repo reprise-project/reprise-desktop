@@ -425,7 +425,7 @@ impl DiskUsage {
     }
 
     /// Stretches the path and status lines across the client area, inside the margins, and
-    /// widens the Size column to show "Another drive" whole once per font and text size.
+    /// widens the Size column to show its words whole once per font and text size.
     fn flow(&mut self, ctx: &Ctx) {
         let w = (ctx.forms().text.within(ctx.size.0) - 2 * MARGIN).max(0);
         for id in ["path", "status"] {
@@ -437,7 +437,11 @@ impl DiskUsage {
         if !matches!(&self.size_fit, Some((f, v)) if f == fonts && *v == u) {
             self.size_fit = Some((fonts.clone(), u));
             let px = fonts.size_px;
-            let need = listview::cell_width(&tr!("another-drive"), &ctx.text, px, u);
+            let least = tr!("size-at-least", size = short_size((888 << 20) / 10));
+            let need = [tr!("another-drive"), tr!("cannot-be-read"), least]
+                .iter()
+                .map(|t| listview::cell_width(t, &ctx.text, px, u))
+                .fold(0, i32::max);
             let col = &mut self.list.view.columns[model::SIZE];
             col.width = col.width.max(need);
         }
