@@ -43,20 +43,12 @@ pub fn list(dir: &Path) -> Vec<Template> {
             let name = e.file_name().to_string_lossy().into_owned();
             Template {
                 path: e.path(),
-                label: label(&name).to_string(),
+                label: crate::names::stem(&name).to_string(),
             }
         })
         .collect();
     found.sort_by_cached_key(|t| (t.label.to_lowercase(), t.path.clone()));
     found
-}
-
-/// `name` without its extension, split as [`crate::names::numbered`] splits it.
-fn label(name: &str) -> &str {
-    match name.rfind('.') {
-        Some(dot) if dot > 0 && !name[dot..].contains(' ') => &name[..dot],
-        _ => name,
-    }
 }
 
 /// A copy of `template` in `dir` named after it, numbered past a taken name ("Report (2).odt").
