@@ -291,6 +291,12 @@ pub fn x11_client(pid: Option<u32>, own: u32, proc: &std::path::Path) -> X11Clie
     }
 }
 
+/// Whether X client `pid` is a process outside any sandbox, read under `proc`: what a grant to its
+/// window asks, as [`x11_sandbox_app`] is only a name to show.
+pub fn x11_host(pid: i32, proc: &std::path::Path) -> bool {
+    u32::try_from(pid).is_ok_and(|p| matches!(place_pid(p, proc), Placement::Host { .. }))
+}
+
 /// Where process `pid` runs, read under `proc` through a pidfd opened now.
 fn place_pid(pid: u32, proc: &std::path::Path) -> Placement {
     let (Ok(signed), Ok(pidfd)) = (i32::try_from(pid), pidfd::open(pid)) else {
