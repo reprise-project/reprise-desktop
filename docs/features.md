@@ -62,7 +62,7 @@ Wallpapers support fill, fit, stretch, tile, centre, span (one picture across ev
 
 `Super+.` opens an emoji picker at the caret (requires a colour emoji font). Colour emoji, including skin tones, ZWJ sequences, flags and keycaps, render across titles, menus and text fields. Path inputs complete inline, and Reprise text fields provide an Edit menu (`Shift+F10`, Menu key or right-click).
 
-Screenshots save to the clipboard and optionally `Pictures/Screenshots` as PNG, JPG or JPEG XL (`[screenshot] format`), with an optional 0 to 10 s delay (`[screenshot] delay`) that a tray cell counts down (click it, or press the key again, to cancel). In a Remote Desktop session's [lock mode](remote-desktop.md#lock-mode), pictures and recordings show the client's screens only:
+Screenshots save to the clipboard and optionally `Pictures/Screenshots` as PNG, JPG or JPEG XL (`[screenshot] format`), with an optional 0 to 10 s delay (`[screenshot] delay`) that a tray cell counts down (click it, or press the key again, to cancel). In a Remote Desktop session's [lock mode](remote-desktop.md#lock-mode), pictures, recordings and the color picker show the client's screens only:
 
 - `PrtSc`: all screens in one picture; in a PNG the area no screen covers is transparent, in a JPG or JPEG XL black. With `[screenshot] screen = "pointer"` it takes only the screen under the pointer
 - `Alt+PrtSc`: focused window
