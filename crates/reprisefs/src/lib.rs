@@ -32,6 +32,7 @@ pub mod dialogops;
 pub mod dirchange;
 pub mod drawncache;
 pub mod dropdata;
+pub mod exif;
 pub mod extract;
 pub mod filechild;
 pub mod fileclip;
