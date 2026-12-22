@@ -165,6 +165,7 @@ pub(super) fn fields() -> Vec<Field> {
         Field::Flag(k("sounds", "events"), lens!(sound_events)),
         Field::Flag(k("sounds", "allow_boost"), lens!(allow_boost)),
         Field::Text(k("taskbar", "position"), lens!(taskbar_position)),
+        Field::Int(k("taskbar", "side_width"), lens!(taskbar_side_width)),
         Field::Flag(k("taskbar", "auto_hide"), lens!(taskbar_auto_hide)),
         Field::Flag(
             k("taskbar", "reveal_on_edge"),

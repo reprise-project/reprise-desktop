@@ -178,6 +178,7 @@ pub(super) fn ids(p: Page) -> &'static [(&'static str, &'static str)] {
         Page::Taskbar => &[
             ("taskbar_position", "pages-desktop-taskbar-location"),
             ("taskbar_height", "pages-desktop-height"),
+            ("taskbar_side_width", "pages-desktop-width"),
             ("taskbar_buttons", "pages-desktop-taskbar-buttons"),
             (
                 "taskbar_small_icons",

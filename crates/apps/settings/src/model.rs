@@ -252,6 +252,8 @@ pub struct Settings {
     /// `[taskbar] position`: one of [`TASKBAR_POSITIONS`]' values, the
     /// bottom under every interface.
     pub taskbar_position: String,
+    /// `[taskbar] side_width`: a left or right bar's width, 0 for the interface's own.
+    pub taskbar_side_width: i64,
     /// `[taskbar] auto_hide` and its three reveal triggers: off and on
     /// under every interface.
     pub taskbar_auto_hide: bool,
@@ -730,6 +732,7 @@ impl Settings {
             sound_events: c.sounds.events,
             allow_boost: c.sounds.allow_boost,
             taskbar_position: c.taskbar.position.name().into(),
+            taskbar_side_width: c.taskbar.side_width.into(),
             taskbar_auto_hide: c.taskbar.auto_hide,
             taskbar_reveal_on_edge: c.taskbar.reveal_on_edge,
             taskbar_reveal_on_keys: c.taskbar.reveal_on_keys,

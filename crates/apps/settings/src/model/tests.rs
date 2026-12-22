@@ -934,6 +934,7 @@ fn save_round_trips_every_field() {
         sound_events: false,
         allow_boost: true,
         taskbar_position: "top".into(),
+        taskbar_side_width: 140,
         taskbar_auto_hide: true,
         taskbar_reveal_on_edge: false,
         taskbar_reveal_on_keys: false,

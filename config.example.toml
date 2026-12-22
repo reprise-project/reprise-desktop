@@ -213,9 +213,9 @@ interface = "classic"        # classic | blue | glass; an unknown value runs cla
 #                            # interface's own (Start's width, or one icon
 #                            # in Glass), widened to hold the clock's one
 #                            # line; one icon to a third of the output;
-#                            # dragging an unlocked side bar's edge sets it,
-#                            # and dragging its empty space to an edge sets
-#                            # position. A side bar puts the buttons that
+#                            # Settings > Taskbar and dragging an unlocked
+#                            # side bar's edge set it, and dragging its empty
+#                            # space to an edge sets position. A side bar puts the buttons that
 #                            # don't fit behind a » button
 # rows = 1                   # a top or bottom bar's rows, up to half the
 #                            # output: the task buttons fill the top row first,
