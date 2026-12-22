@@ -21,9 +21,18 @@ use crate::{AfterRead, Explorer};
 /// boxes it raises.
 pub struct ConnectBox {
     pub form: Form,
+    then: Then,
     /// The status unwrapped, wrapped again at each text size.
     status: String,
     waits: IconWaits,
+}
+
+/// What a connection is for: what happens in the folder it mounts.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Then {
+    #[default]
+    Open,
+    DiskUsage,
 }
 
 pub struct LoginBox {
@@ -39,6 +48,7 @@ pub(crate) struct Connection {
     conn: Option<Connecting>,
     steps: Receiver<Step>,
     addr: Address,
+    then: Then,
     /// Connect to Server, while the boxes it raises are up.
     connect: Option<ConnectBox>,
 }
@@ -74,6 +84,7 @@ impl ConnectBox {
         let form = nc::connect_form(&wrapped(&nc::connect_message(), ctx), address, icon);
         ConnectBox {
             form,
+            then: Then::default(),
             status: String::new(),
             waits,
         }
@@ -321,13 +332,28 @@ impl Explorer {
 
     /// Connects to `text`, an address, showing Connect to Server while it does.
     pub(crate) fn connect_to(&mut self, text: &str, ctx: &mut Ctx) -> Reply {
+        self.connect_then(text, Then::Open, ctx)
+    }
+
+    /// Disk Usage on the share at address `uri`, which connects first when it is not connected.
+    pub(crate) fn share_usage(&mut self, uri: &str, ctx: &mut Ctx) -> Reply {
+        match netshare::folder_of(uri, &self.shares.shares) {
+            Some(dir) => crate::commands::disk_usage(dir),
+            None => self.connect_then(uri, Then::DiskUsage, ctx),
+        }
+    }
+
+    fn connect_then(&mut self, text: &str, then: Then, ctx: &mut Ctx) -> Reply {
         let Some(addr) = Address::parse(text) else {
             return Reply::none();
         };
         if self.dialog().is_some() || self.connection.is_some() {
             return Reply::none();
         }
-        let mut b = ConnectBox::open(&addr.uri(), ctx);
+        let mut b = ConnectBox {
+            then,
+            ..ConnectBox::open(&addr.uri(), ctx)
+        };
         self.start_connection(addr, &mut b, ctx);
         self.raise(Dialog::Connect(Box::new(b)));
         // The address bar goes back to the place shown; the address is in the box.
@@ -355,6 +381,7 @@ impl Explorer {
             conn,
             steps: rx,
             addr,
+            then: b.then,
             connect: None,
         });
     }
@@ -585,8 +612,10 @@ impl Explorer {
                 let shown = self.take_connection_boxes();
                 match outcome {
                     Err(Failed::Error(e)) => {
-                        let mut b = (shown.or(c.connect))
-                            .unwrap_or_else(|| ConnectBox::open(&c.addr.uri(), ctx));
+                        let mut b = (shown.or(c.connect)).unwrap_or_else(|| ConnectBox {
+                            then: c.then,
+                            ..ConnectBox::open(&c.addr.uri(), ctx)
+                        });
                         b.tell(false, problem_text(&e, &c.addr.host), ctx);
                         let b = Dialog::Connect(Box::new(b));
                         // Up, it stays in its window; in place of the password box or a question it
@@ -598,6 +627,10 @@ impl Explorer {
                         }
                         Reply::redraw_all()
                     }
+                    Ok(Some(path)) if c.then == Then::DiskUsage => Reply {
+                        redraw_all: true,
+                        ..crate::commands::disk_usage(path)
+                    },
                     done => {
                         let (place, reply) = match done {
                             Ok(Some(path)) => {
@@ -711,6 +744,7 @@ pub(crate) mod tests {
             conn: None,
             steps,
             addr,
+            then: Then::default(),
             connect: None,
         });
         tx
@@ -1033,6 +1067,96 @@ pub(crate) mod tests {
         let mut waits = IconWaits::default();
         let menu = ex.item_menu_state(0, &mut waits, &mut ctx);
         assert_eq!(menu.pinned, Some(true));
+    }
+
+    /// Disk Usage on a share that is not connected connects first and opens on the share's folder,
+    /// after a failed try too; on a connected one it opens at once.
+    #[test]
+    fn disk_usage_on_a_share_connects_and_counts_the_share() {
+        use crate::commands::Command;
+        let mut ctx = test_ctx();
+        let dir = tempfile::tempdir().expect("tempdir");
+        let at = dir.path().join("gvfs/smb-share:server=nas,share=public");
+        std::fs::create_dir_all(&at).expect("mkdir");
+        let usage = vec!["reprise-diskusage".into(), at.clone().into_os_string()];
+        let mut ex = listing_a_share(&mut ctx);
+        let answered = |ex: &mut Explorer, ctx: &mut Ctx, done| {
+            let (tx, steps) = std::sync::mpsc::channel();
+            ex.connection.as_mut().expect("connecting").steps = steps;
+            tx.send(Step::Done(done)).expect("send");
+            ex.poll_connection(ctx).expect("a step")
+        };
+        let r = ex.run(Command::DiskUsage, &mut ctx);
+        assert!(r.spawn.is_empty() && matches!(ex.dialog(), Some(Dialog::Connect(_))));
+        let r = answered(&mut ex, &mut ctx, Err(Failed::Error(Problem::Refused)));
+        assert!(r.spawn.is_empty() && matches!(ex.dialog(), Some(Dialog::Connect(_))));
+        ex.connect_answered(form::Event::Default, &mut ctx);
+        let r = answered(&mut ex, &mut ctx, Ok(Some(at.clone())));
+        assert_eq!(r.spawn, std::slice::from_ref(&usage));
+        assert!(ex.dialog().is_none());
+        assert_eq!(ex.place, Place::Network("smb://nas/".into()));
+
+        ex.shares.shares = vec![netshare::Share {
+            name: "public on nas".into(),
+            icon: "folder-remote".into(),
+            path: at,
+            backend: "smb-share".into(),
+            host: "nas".into(),
+        }];
+        assert_eq!(ex.run(Command::DiskUsage, &mut ctx).spawn, [usage]);
+    }
+
+    #[test]
+    fn a_middle_click_on_a_share_not_connected_connects_and_opens_no_tab() {
+        let mut ctx = test_ctx();
+        let mut ex = listing_a_share(&mut ctx);
+        ex.sv.entries = vec![reprisekit::controls::shellview::Entry {
+            name: "public".into(),
+            is_dir: true,
+            ..Default::default()
+        }];
+        let cell = ex.view_layout(ex.layout(&ctx).view, &ctx).cells[0];
+        ex.middle_press(cell.x + 4, cell.y + 4, &mut ctx);
+        assert!(matches!(ex.dialog(), Some(Dialog::Connect(_))));
+        assert_eq!(ex.tabs.list.len(), 1);
+    }
+
+    /// Open in New Tab on a share connects; Copy and Properties have nothing on disk to act on, and
+    /// a server no files to count.
+    #[test]
+    fn a_share_not_connected_offers_what_its_address_can_do() {
+        use crate::commands::Command;
+        use reprisekit::controls::menu::MenuItem;
+        let mut ctx = test_ctx();
+        let mut ex = listing_a_share(&mut ctx);
+        let enabled = |ex: &mut Explorer, ctx: &mut Ctx, cmd: Command| {
+            let state = ex.item_menu_state(0, &mut IconWaits::default(), ctx);
+            let menu = crate::menus::item_menu(&state, crate::menus::ItemKind::Folder, &[], &[]);
+            (menu.items().iter().enumerate()).any(|(i, it)| {
+                matches!(it, MenuItem::Entry { enabled: true, .. }) && menu.command(&[i]) == cmd
+            })
+        };
+        for cmd in [
+            Command::OpenInNewTab,
+            Command::Pin(true),
+            Command::DiskUsage,
+        ] {
+            assert!(enabled(&mut ex, &mut ctx, cmd.clone()), "{cmd:?}");
+        }
+        for cmd in [Command::Copy, Command::Properties, Command::Cut] {
+            assert!(!enabled(&mut ex, &mut ctx, cmd.clone()), "{cmd:?}");
+        }
+        assert!(ex.run(Command::Copy, &mut ctx).copy_files.is_none());
+        ex.run(Command::Properties, &mut ctx);
+        assert!(ex.dialog().is_none());
+        ex.run(Command::OpenInNewTab, &mut ctx);
+        assert!(matches!(ex.dialog(), Some(Dialog::Connect(_))));
+        assert_eq!(ex.tabs.list.len(), 1);
+
+        let mut ex = listing_a_share(&mut ctx);
+        ex.items[0].path = "smb://nas/".into();
+        assert!(enabled(&mut ex, &mut ctx, Command::Pin(true)));
+        assert!(!enabled(&mut ex, &mut ctx, Command::DiskUsage));
     }
 
     /// A pinned server connects before it lists its shares, from the pane and in a new tab; once

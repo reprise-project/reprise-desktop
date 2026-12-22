@@ -42,8 +42,12 @@ pub struct MenuState {
     /// How many of the selected are the Desktop's rows for the shell places, which the file rows
     /// leave out.
     pub shell_rows: usize,
-    /// The selection is only Desktop rows and Properties has no sheet for it.
+    /// Properties has no sheet for the selection: Desktop rows, a share by its address.
     pub sheetless: bool,
+    /// A picked row is no file or folder on disk ([`crate::place::on_disk`]): nothing to copy.
+    pub no_copy: bool,
+    /// The folder picked has no files for Disk Usage to count: a server, an unmounted drive.
+    pub no_usage: bool,
     /// The clipboard holds files.
     pub can_paste: bool,
     /// It holds a picture alone, which Paste saves as a file and Paste Shortcut cannot link.
@@ -204,7 +208,7 @@ impl FileRows {
         let changes = writable || files && state.into_zip;
         // An item in the Recycle Bin is not copied out; Restore or a Cut and
         // Paste brings it back.
-        let copy = files && state.bin.is_none();
+        let copy = files && state.bin.is_none() && !state.no_copy;
         FileRows {
             cut: writable || files && state.bin.is_some(),
             copy,
@@ -255,6 +259,8 @@ impl Default for MenuState {
             selection: 0,
             shell_rows: 0,
             sheetless: false,
+            no_copy: false,
+            no_usage: false,
             can_paste: false,
             can_paste_image: false,
             can_undo: None,
@@ -1097,6 +1103,7 @@ fn item_facts(state: &MenuState, kind: ItemKind) -> itemmenu::Facts {
         writable,
         tabs: true,
         terminal: writable,
+        disk_usage: !state.no_usage,
         pinned: state.pinned,
         disk_image: state.disk_image,
         play: state.play,
@@ -1117,7 +1124,9 @@ fn item_facts(state: &MenuState, kind: ItemKind) -> itemmenu::Facts {
         eject: state.eject.then_some(state.share),
         paste,
         copy_as_path: state.local_paths,
+        copy: !state.no_copy,
         relabel: state.relabel,
+        properties: !state.sheetless,
     }
 }
 
