@@ -354,7 +354,12 @@ pub fn icon_menu(m: IconMenu) -> (Vec<MenuItem>, Vec<Option<DesktopCommand>>) {
                     Verb::Delete => Trash,
                     Verb::Rename => Rename,
                     Verb::Properties => IconProperties,
-                    Verb::OpenInNewTab | Verb::Sharing | Verb::RunAs | Verb::Eject => return None,
+                    Verb::OpenInNewTab
+                    | Verb::Play
+                    | Verb::Enqueue
+                    | Verb::Sharing
+                    | Verb::RunAs
+                    | Verb::Eject => return None,
                 })
             });
             (item, command)

@@ -1914,6 +1914,8 @@ impl Explorer {
             compress: None,
             no_bsdtar: false,
             disk_image: false,
+            play: false,
+            enqueue: false,
             print: false,
             edit: false,
             background: false,

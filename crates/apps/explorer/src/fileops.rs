@@ -644,15 +644,48 @@ impl Explorer {
         });
     }
 
-    /// Play selection: the picked songs or videos in the order the view shows them, through
-    /// [`Explorer::play`], while the task pane offers it.
+    /// What the selection plays when every picked item is a local song, or every one a local
+    /// video: its menu has Play.
+    pub(crate) fn picked_plays(&self) -> Option<Plays> {
+        let items = self.selected_local()?;
+        ([Plays::Songs, Plays::Videos].into_iter())
+            .find(|p| items.iter().all(|it| is_playable(it, *p)))
+    }
+
+    /// Play selection and the item menu's Play: the picked songs or videos in the order the view
+    /// shows them, through [`Explorer::play`].
     pub(crate) fn play_selection(&mut self, ctx: &mut Ctx) -> Reply {
-        let Some(tasks) = self.pane_play().filter(|t| t.picked) else {
-            return Reply::none();
-        };
-        match playlist(self.picked_playable(tasks.plays)) {
+        let pane = || self.pane_play().filter(|t| t.picked).map(|t| t.plays);
+        let picked = (self.picked_plays().or_else(pane))
+            .and_then(|plays| playlist(self.picked_playable(plays)));
+        match picked {
             Some((mime, paths)) => self.play(&mime, &paths, ctx),
             None => Reply::none(),
+        }
+    }
+
+    /// The default program of the picked songs' or videos' first type, as the entry that adds files
+    /// to its playlist ([`enqueues`]).
+    pub(crate) fn enqueuer(&mut self, ctx: &Ctx) -> Option<reprisefs::apps::AppEntry> {
+        let (mime, _) = playlist(self.picked_playable(self.picked_plays()?))?;
+        self.app_index.ready();
+        let at = self.defaults(ctx).default_app(&mime, &self.app_index)?;
+        enqueues(&self.app_index[at])
+    }
+
+    /// Add to Playlist: the picked songs or videos in the order the view shows them, added to
+    /// their player's playlist.
+    pub(crate) fn add_to_playlist(&mut self, ctx: &mut Ctx) -> Reply {
+        let Some(app) = self.enqueuer(ctx) else {
+            return Reply::none();
+        };
+        let paths: Vec<PathBuf> = self.picked().map(|(_, it)| it.path.clone()).collect();
+        match apps::launch_plan(&app, &repriseconf::current().terminal) {
+            Ok(plan) => {
+                let argvs = plan.open_argvs(&paths);
+                self.start_app(argvs, Some(plan.app_id()), plan.dir.clone(), &app.name)
+            }
+            Err(refused) => self.exec_refused(&refused, ctx),
         }
     }
 
@@ -3401,6 +3434,37 @@ pub(crate) fn play_argvs(
 fn plays_last_handed(app: &reprisefs::apps::AppEntry) -> bool {
     let program = reprisefs::recent::program_of(&reprisefs::apps::exec_argv(&app.exec_line));
     app.id.stem() == "org.gnome.Rhythmbox3" || program.as_deref() == Some("rhythmbox")
+}
+
+/// `app` with the command that adds files to its playlist, starting it when it is not running: its
+/// `enqueue` desktop action, else the switch its player documents. A Snap or Flatpak has only
+/// the action, as its command line may not pass a switch on. None when neither takes files.
+pub(crate) fn enqueues(app: &reprisefs::apps::AppEntry) -> Option<reprisefs::apps::AppEntry> {
+    let with = |exec_line: String| {
+        let entry = reprisefs::apps::AppEntry {
+            exec_line,
+            ..app.clone()
+        };
+        entry.takes_files().then_some(entry)
+    };
+    let action = (app.actions.iter()).find(|a| a.id.eq_ignore_ascii_case("enqueue"));
+    if let Some(entry) = action.and_then(|a| with(a.exec_line.clone())) {
+        return Some(entry);
+    }
+    if app.origin.is_some() {
+        return None;
+    }
+    let switch = match app.id.stem() {
+        "audacious" => "--enqueue",
+        "org.strawberrymusicplayer.strawberry" => "--append",
+        "vlc" => "--one-instance --playlist-enqueue",
+        "org.gnome.Rhythmbox3" => return with("rhythmbox-client --enqueue %U".into()),
+        _ => return None,
+    };
+    let code = ["%U", "%F", "%u", "%f"]
+        .into_iter()
+        .find(|c| app.exec_line.contains(c))?;
+    with((app.exec_line).replacen(code, &format!("{switch} {code}"), 1))
 }
 
 /// The types a program declares to take [`write_playlist`]'s list.

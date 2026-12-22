@@ -29,6 +29,10 @@ pub enum Verb {
     /// Run or Run in terminal on a script, standing in for Open.
     Run(ScriptOpen),
     Mount,
+    /// The songs or videos in their player, started once.
+    Play,
+    /// Add to Playlist: the same, added to what the player holds.
+    Enqueue,
     OpenInNewTab,
     Explore,
     OpenTerminal,
@@ -80,6 +84,10 @@ pub struct Facts {
     pub pinned: Option<bool>,
     /// A lone disk image: Mount is the default, Open opens it in its program.
     pub disk_image: bool,
+    /// Every item aimed at is a song, or every one a video.
+    pub play: bool,
+    /// Their player adds files to its playlist.
+    pub enqueue: bool,
     /// The file's type prints ([`crate::props::prints`]) and CUPS is installed.
     pub print: bool,
     /// The file has an editor ([`crate::props::editor`]).
@@ -121,6 +129,8 @@ impl Facts {
             terminal: true,
             pinned: None,
             disk_image: false,
+            play: false,
+            enqueue: false,
             print: false,
             edit: false,
             background: false,
@@ -189,6 +199,12 @@ pub fn rows(f: &Facts) -> Vec<(MenuItem, Option<Verb>)> {
     } else {
         if f.kind == Kind::Launcher {
             m.push(live(tr!("item-menu-run-as"), false, Verb::RunAs));
+        }
+        if f.play {
+            m.push(row(tr!("item-menu-play"), Verb::Play));
+        }
+        if f.enqueue {
+            m.push(row(tr!("item-menu-add-to-playlist"), Verb::Enqueue));
         }
         if f.print {
             m.push(row(tr!("item-menu-print"), Verb::Print));

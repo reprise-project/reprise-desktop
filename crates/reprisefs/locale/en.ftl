@@ -574,6 +574,9 @@ props-size-at-least = At least { $size }
 ## A file's or folder's context menu, on the desktop and in Explorer
 item-menu-open = &Open
 item-menu-mount = Mo&unt
+item-menu-play = &Play
+# Adds the picked songs or videos to the playlist of the player their type opens in.
+item-menu-add-to-playlist = Add to Play&list
 item-menu-open-in-new-tab = Open in New Ta&b
 item-menu-explore = E&xplore
 item-menu-open-in-terminal = Open in Termina&l
