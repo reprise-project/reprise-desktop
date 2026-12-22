@@ -605,6 +605,18 @@ item-menu-delete = &Delete
 item-menu-rename = Rena&me
 item-menu-properties = P&roperties
 
+## Files sent to a phone
+# Who the balloon is from.
+send-phone-app = Phone
+# The balloon once KDE Connect has taken the files, and the one when it did not.
+send-phone-title = Sending to { $name }
+send-phone-failed-title = Could not send to { $name }
+# $file is the name of the only file, or of the first.
+send-phone-files = { $count ->
+        [one] { $file }
+       *[other] { $count } files
+    }
+
 ## The Type a file view and Properties give an item
 type-folder = File Folder
 type-shortcut = Shortcut

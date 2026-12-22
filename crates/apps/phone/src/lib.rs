@@ -77,7 +77,7 @@ impl PhoneApp {
                     }
                     let sent = reprisebus::wait(kdeconnect::share(conn, &id, &urls));
                     if let Some(said) = said {
-                        said.post(tray::send_balloon(&name, &urls, sent.is_ok()));
+                        said.post(reprisefs::sendto::phone_balloon(&name, &urls, sent.is_ok()));
                     }
                     sent
                 });
