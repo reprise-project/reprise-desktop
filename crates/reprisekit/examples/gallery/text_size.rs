@@ -792,7 +792,7 @@ pub fn render_tree_icons(pct: u32) -> Canvas {
                     listview::Column::new("Program", 120),
                     listview::Column::new("Answer", 80),
                 ],
-                rows: listview::IconRows(rows.to_vec()),
+                rows: listview::IconRows::from(rows.to_vec()),
                 ..listview::ListView::default()
             };
             let frame = Rect::new(
