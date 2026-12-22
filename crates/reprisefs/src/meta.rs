@@ -30,6 +30,14 @@ fn c_name(name: &str) -> io::Result<CString> {
     CString::new(name).map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "name holds a NUL"))
 }
 
+/// A [`TITLE`] as one line of at most 200 characters, a line break in it a space; None when nothing
+/// of it shows.
+pub fn title_line(title: &str) -> Option<String> {
+    let words: Vec<&str> = title.split_whitespace().collect();
+    let line = crate::names::shown_line(&words.join(" "), 200);
+    Some(line.trim().to_string()).filter(|t| !t.is_empty())
+}
+
 pub fn get(path: &Path, name: &str) -> io::Result<Option<String>> {
     Ok(get_bytes(path, name)?.map(|v| String::from_utf8_lossy(&v).into_owned()))
 }

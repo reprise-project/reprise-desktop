@@ -653,6 +653,7 @@ fn a_moving_picture_steps_its_frames_as_they_come_due() {
             exif: save::ExifFate::None,
             fingerprint: 0,
             stamp: None,
+            title: None,
             animated_file: false,
         }),
     });
@@ -674,6 +675,7 @@ fn a_moving_picture_steps_its_frames_as_they_come_due() {
             exif: save::ExifFate::None,
             fingerprint: 0,
             stamp: None,
+            title: None,
             animated_file: false,
         }),
     });
@@ -902,6 +904,7 @@ fn a_format_the_desktop_cannot_show_greys_set_as_background() {
         exif: save::ExifFate::None,
         fingerprint: 0,
         stamp: None,
+        title: None,
         animated_file: false,
     });
     v.sync_menus();
@@ -1063,6 +1066,31 @@ fn status_panels_left_out_for_a_long_name_are_still_read() {
     for text in &v.status_texts(&ctx)[1..] {
         assert!(read.contains(text), "{text:?} is read");
     }
+}
+
+#[test]
+fn a_title_follows_the_name_in_the_status_bar_and_gives_way_to_the_other_panels() {
+    let dir = folder(&[("a.bmp", 48, 48), ("b.bmp", 48, 48)]);
+    let path = dir.path().join("a.bmp");
+    let title = format!("Boats\non the {} lake", "very ".repeat(20));
+    if reprisefs::meta::set(&path, reprisefs::meta::TITLE, Some(&title)).is_err() {
+        return;
+    }
+    let mut v = opened(path.clone());
+    let mut ctx = test_ctx();
+    let said = v.status_texts(&ctx)[0].clone();
+    assert!(said.starts_with("a.bmp - Boats on the very"), "{said}");
+    let (bar, _) = v.status(&ctx).unwrap();
+    assert_eq!(bar.panels.len(), 5, "the title is cut, not the panels");
+    let shown = v.generation;
+    reprisefs::meta::set(&path, reprisefs::meta::TITLE, Some("Lake")).unwrap();
+    assert!(v.event(MAIN, Event::Focus(true), &mut ctx).redraw);
+    assert_eq!(v.status_texts(&ctx)[0], "a.bmp - Lake", "typed since");
+    assert_eq!(v.generation, shown, "the picture is not shown again");
+    v.note = Some("A note".into());
+    assert_eq!(v.status_texts(&ctx)[0], "A note");
+    press(&mut v, keysym::PAGE_DOWN, &mut ctx);
+    assert_eq!(v.status_texts(&ctx)[0], "b.bmp");
 }
 
 use reprisekit::pins::fnv;

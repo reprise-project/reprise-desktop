@@ -449,8 +449,13 @@ impl Viewer {
                     return false;
                 }
                 self.read = picture.stamp;
-                match &self.picture {
-                    Some(p) if p.fingerprint == picture.fingerprint => return false,
+                match &mut self.picture {
+                    // A Title is kept beside the bytes.
+                    Some(p) if p.fingerprint == picture.fingerprint => {
+                        let changed = p.title != picture.title;
+                        p.title = picture.title;
+                        return changed;
+                    }
                     _ => self.reshow(picture),
                 }
             }
