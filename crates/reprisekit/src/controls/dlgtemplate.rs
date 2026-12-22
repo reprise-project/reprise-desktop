@@ -49,6 +49,26 @@ struct Metrics {
     button_pitch: i32,
 }
 
+impl Metrics {
+    /// The height of `rows` rows of buttons, as far apart as the buttons in one.
+    fn button_rows_h(&self, rows: i32) -> i32 {
+        BUTTON_H + (rows - 1) * (BUTTON_H + self.button_pitch)
+    }
+
+    /// The width of `n` buttons `button_w` wide side by side.
+    fn button_row_w(&self, n: i32, button_w: i32) -> i32 {
+        n * button_w + (n - 1).max(0) * self.button_pitch
+    }
+
+    /// Where a row of buttons `row_w` wide starts in a dialog `w` wide.
+    fn button_x(&self, w: i32, row_w: i32) -> i32 {
+        match self.centered {
+            true => (w - row_w) / 2,
+            false => w - self.button_right - row_w,
+        }
+    }
+}
+
 const KEY_AID_TOP: i32 = 9;
 pub const KEY_AID_TEXT_H: i32 = 7 * LINE_H;
 const KEY_AID_BUTTONS: i32 = 129;
@@ -151,6 +171,7 @@ pub struct Fields<'a> {
     pub icon: bool,
     pub field: bool,
     /// The button labels, `&` before an access key; every button takes the widest one's width.
+    /// Those too wide side by side for the box go in two rows.
     pub buttons: &'a [String],
     /// The height the text's room takes at least; a text that fills it gets a line more, so
     /// its last line keeps a blank line under it.
@@ -164,14 +185,16 @@ pub struct Fields<'a> {
 }
 
 impl Fields<'_> {
-    /// The most rows of text a box on `cm` no taller than [`Fields::max_h`] holds, at least one.
-    fn most_rows(&self, cm: &Metrics, u: TextUnits) -> usize {
+    /// The most rows of text a box on `cm` with `button_rows` rows of buttons, no taller than
+    /// [`Fields::max_h`], holds, at least one.
+    fn most_rows(&self, cm: &Metrics, button_rows: i32, u: TextUnits) -> usize {
         if self.max_h == 0 {
             return usize::MAX;
         }
         let field = i32::from(self.field) * (cm.field_gap + ROW_H);
         let blank = self.text_h.map_or(0, |_| cm.line_pitch);
-        let around = cm.top + blank + field + cm.button_gap + BUTTON_H + cm.bottom;
+        let buttons = cm.button_rows_h(button_rows);
+        let around = cm.top + blank + field + cm.button_gap + buttons + cm.bottom;
         ((u.within(self.max_h) - around - LINE_H) / cm.line_pitch + 1).max(1) as usize
     }
 }
@@ -270,8 +293,16 @@ pub fn layout_at(
     let text = text.lang_of(f.text);
     let design = |device: i32| (device + s - 1) / s;
     let cm = template.metrics();
-    let most = f.most_rows(&cm, u);
-    let wrap_in = |room: i32| {
+    let n = f.buttons.len() as i32;
+    let widest = f
+        .buttons
+        .iter()
+        .map(|l| design(text.ink_width(&split_mnemonic(l).0, false, device_px)))
+        .max()
+        .unwrap_or(0);
+    let button_w = cm.button_w.max(u.design(widest) + 2 * BUTTON_LABEL_PAD);
+    let wrap_in = |room: i32, button_rows: i32| {
+        let most = f.most_rows(&cm, button_rows, u);
         let rows = wrap(text, f.text, room * s, device_px);
         let rows = rows.into_iter().map(|l| l.text.into_owned()).collect();
         let last = wrap(text, msgbox::last_line(f.text), room * s, device_px).len();
@@ -293,14 +324,14 @@ pub fn layout_at(
     } else {
         u.len(text_x)
     };
-    let (w, wrapped) = match cm.width {
+    let column = |button_rows: i32| match cm.width {
         Some(w) => {
             let w = w.min(screen);
-            (w, wrap_in(u.len(w - cm.right) - start))
+            (w, wrap_in(u.len(w - cm.right) - start, button_rows))
         }
         None => {
             let cap = (msgbox::WRAP_W + 2 * FRAME).min(screen);
-            let lines = wrap_in(u.len(cap - cm.right) - start);
+            let lines = wrap_in(u.len(cap - cm.right) - start, button_rows);
             let widest = lines
                 .iter()
                 .map(|l| design(text.measure(l, false, device_px)))
@@ -309,6 +340,12 @@ pub fn layout_at(
             (u.design(start + widest) + cm.right, lines)
         }
     };
+    let (mut w, mut wrapped) = column(1);
+    let one_row = n < 2 || cm.button_x(w, cm.button_row_w(n, button_w)) >= FRAME;
+    let (per_row, button_rows) = if one_row { (n, 1) } else { ((n + 1) / 2, 2) };
+    if !one_row {
+        (w, wrapped) = column(button_rows);
+    }
     let body_y = FRAME + CAPTION_H + cm.top;
     let right = w - cm.right;
     let icon = f.icon.then(|| Rect::new(left, body_y, ICON_PX, ICON_PX));
@@ -347,25 +384,20 @@ pub fn layout_at(
         y += ROW_H;
     }
     y += cm.button_gap;
-    let n = f.buttons.len() as i32;
-    let widest = f
-        .buttons
-        .iter()
-        .map(|l| design(text.ink_width(&split_mnemonic(l).0, false, device_px)))
-        .max()
-        .unwrap_or(0);
-    let button_w = cm.button_w.max(u.design(widest) + 2 * BUTTON_LABEL_PAD);
-    let total = n * button_w + (n - 1).max(0) * cm.button_pitch;
-    let bx = if cm.centered {
-        (w - total) / 2
-    } else {
-        w - cm.button_right - total
-    };
     let buttons = (0..n)
-        .map(|i| Rect::new(bx + i * (button_w + cm.button_pitch), y, button_w, BUTTON_H))
+        .map(|i| {
+            let (row, at) = (i / per_row, i % per_row);
+            let bx = cm.button_x(w, cm.button_row_w(per_row.min(n - row * per_row), button_w));
+            Rect::new(
+                bx + at * (button_w + cm.button_pitch),
+                y + row * (BUTTON_H + cm.button_pitch),
+                button_w,
+                BUTTON_H,
+            )
+        })
         .collect();
     Layout {
-        size: (w, y + BUTTON_H + cm.bottom),
+        size: (w, y + cm.button_rows_h(button_rows) + cm.bottom),
         icon,
         lines,
         field_label,
@@ -673,6 +705,47 @@ mod tests {
         let at = rows.iter().rposition(|l| l.ends_with("...")).unwrap();
         assert!(rows.len() - at > 2, "the reason wraps: {rows:?}");
         assert_eq!(rows[at + 1..].join(" "), why);
+    }
+
+    #[test]
+    fn buttons_too_wide_for_a_narrow_screen_go_in_two_rows_and_the_text_makes_room() {
+        const SCREEN: (i32, i32) = (600, 360);
+        let text = TextRenderer::load(&FontConfig::default());
+        let theme = Theme::default().with_form_text(200);
+        let (u, px) = (theme.text, theme.fonts.size_px);
+        let ran = ["&Run", "Run in &Terminal", "&Open in Notepad", "Cancel"].map(String::from);
+        let said = "Do you want to run this file, or see what is in it? ".repeat(9);
+        let laid = |buttons: &[String], (max_w, max_h)| {
+            let f = Fields {
+                text: &said,
+                icon: true,
+                buttons,
+                max_w,
+                max_h,
+                ..Default::default()
+            };
+            layout(Template::MessageBox, &text, px, &f, u).client()
+        };
+        for n in [3, 4] {
+            let lay = laid(&ran[..n], SCREEN);
+            let size = u.size(lay.size);
+            assert!(size.0 <= SCREEN.0 && size.1 <= SCREEN.1, "{size:?}");
+            let inside = |r: &Rect| r.x >= 0 && r.right() <= lay.size.0 && r.bottom() <= lay.size.1;
+            assert!(lay.buttons.iter().all(inside), "{:?}", lay.buttons);
+            let rows: Vec<i32> = lay.buttons.iter().map(|r| r.y).collect();
+            assert!(rows[0] == rows[1] && rows[1] < rows[2], "{rows:?}");
+            assert!(rows[2..].iter().all(|y| *y == rows[2]), "{rows:?}");
+            assert_eq!(lay.buttons[1].right(), lay.buttons[n - 1].right());
+            let (last, _) = lay.lines.last().expect("some text");
+            assert!(last.bottom() < rows[0]);
+            for (r, label) in lay.buttons.iter().zip(&ran) {
+                let ink = text.ink_width(&split_mnemonic(label).0, false, px);
+                assert!(ink <= u.len(r.width), "{label}: {ink} px in {r:?}");
+            }
+        }
+        let short = ["&Skip", "Skip &All", "&Retry", "Cancel"].map(String::from);
+        let wide = laid(&short, (0, 0));
+        assert!(wide.buttons.iter().all(|r| r.y == wide.buttons[0].y));
     }
 
     /// Laid out for a scale 2 output, every template's lines and button labels fit their rects
