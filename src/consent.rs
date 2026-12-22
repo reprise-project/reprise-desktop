@@ -1,6 +1,6 @@
 //! Input and the consent prompts: the portal's prompt windows (`Window::consent`), and the location
 //! prompt and the session-end box, consent forms ([`Form::set_consent`]). An app's RemoteDesktop
-//! session reaches none of them.
+//! session reaches none of them, and a notice at the prompt says so ([`crate::promptnotice`]).
 //! The keyring prompt a grant gave the keyboard is armed too ([`crate::mapfocus::KeyringGrant`]).
 //! An app's session can only cancel the area overlay and colour picker a program asked for.
 
@@ -16,15 +16,12 @@ use crate::compositor::State;
 use crate::input::Hit;
 use crate::inputproto::InputSource;
 use crate::keyroute::KeyRoute;
+use crate::promptnotice::{self, At};
 use crate::window::WindowId;
 
 impl State {
     fn app_input(&self) -> bool {
         self.inputproto.source == InputSource::App
-    }
-
-    fn focused_consent(&self) -> bool {
-        (self.focused.and_then(|w| self.win(w))).is_some_and(|w| w.consent)
     }
 
     /// Window `w` became a prompt unless it `was` one: while it has the keyboard, its enter counts
@@ -168,15 +165,45 @@ impl State {
         Some(v.dialog.form_mut()?.open_page_mut()).filter(|f| f.is_consent())
     }
 
-    /// Whether `route` takes the text being typed, an app's RemoteDesktop session's, to a consent
-    /// prompt.
+    /// Whether `route` takes the key or text being typed, an app's RemoteDesktop session's, to a
+    /// consent prompt, which then says why it ignores it.
     pub fn consent_refuses_text(&mut self, route: &KeyRoute) -> bool {
-        self.app_input()
-            && match route {
-                KeyRoute::Client => self.focused_consent(),
-                KeyRoute::Dialog => self.consent_dialog_mut().is_some(),
-                _ => false,
+        let at = match route {
+            _ if !self.app_input() => None,
+            KeyRoute::Client => (self
+                .focused
+                .filter(|&w| self.win(w).is_some_and(|w| w.consent)))
+            .map(At::Window),
+            KeyRoute::Dialog => (self
+                .active_dialog_id()
+                .filter(|_| self.consent_form_has_keyboard()))
+            .map(At::Dialog),
+            _ => None,
+        };
+        if let Some(at) = at {
+            promptnotice::show(self, at);
+        }
+        at.is_some()
+    }
+
+    /// The consent prompt a press of an app's RemoteDesktop session at `pos` stays away from.
+    fn app_refused_at(&self, pos: Point<f64, Logical>) -> Option<At> {
+        if !self.app_input() {
+            return None;
+        }
+        match self.scene_hit(pos) {
+            Hit::Surface {
+                window: Some(w), ..
             }
+            | Hit::Frame { window: w, .. } => self
+                .win(w)
+                .is_some_and(|x| x.consent)
+                .then_some(At::Window(w)),
+            Hit::Dialog { index, .. } => (self.dialogs.views.get(index))
+                .filter(|v| v.dialog.form().is_some_and(|f| f.open_page().is_consent()))
+                .map(|v| At::Dialog(v.id)),
+            _ => None,
+        }
     }
 
     /// Whether an app's RemoteDesktop session's button or key stays away from the area overlay
@@ -213,12 +240,11 @@ impl State {
             && (self.consent_dialog_mut()).is_some_and(|f| !f.consent_key(code, Instant::now()))
     }
 
-    /// Whether a press at `pos` stays away from a consent prompt: an app's RemoteDesktop session's
-    /// press on one, one on a prompt waiting for the picture after a wake, or one the location
-    /// prompt's or the keyring prompt's arm delay refuses.
+    /// Whether a press at `pos` stays away from a consent prompt whoever makes it: one on a prompt
+    /// waiting for the picture after a wake, or one the location prompt's or the keyring prompt's
+    /// arm delay refuses.
     pub fn consent_refuses_press(&self, pos: Point<f64, Logical>) -> bool {
         let waits = crate::wake::awaits_picture(self);
-        let consent = |w| self.win(w).is_some_and(|x| x.consent);
         let keyring_shut = |w| {
             self.focused == Some(w)
                 && (self.keyring_grant.arm_ref(w)).is_some_and(|arm| !arm.press(Instant::now()))
@@ -228,11 +254,8 @@ impl State {
                 window: Some(w), ..
             } => {
                 let unseen = || waits || crate::wake::window_unseen(self, w);
-                self.app_input() && consent(w)
-                    || keyring_shut(w)
-                    || self.prompt_window(w) && unseen()
+                keyring_shut(w) || self.prompt_window(w) && unseen()
             }
-            Hit::Frame { window: w, .. } => self.app_input() && consent(w),
             Hit::Dialog { index, .. } => {
                 let view = self.dialogs.views.get(index);
                 let form = view
@@ -241,13 +264,7 @@ impl State {
                 // A press that gives the prompt the keyboard is a focus gain, refused as one.
                 let gains = view.map(|v| v.id) != self.active_dialog_id();
                 let unseen = || crate::wake::unseen(self, view.map(|v| v.tree.into()));
-                form.is_some_and(|f| {
-                    self.app_input()
-                        || gains
-                        || waits
-                        || unseen()
-                        || !f.consent_press(Instant::now())
-                })
+                form.is_some_and(|f| gains || waits || unseen() || !f.consent_press(Instant::now()))
             }
             _ => false,
         }
@@ -270,9 +287,14 @@ impl State {
     /// [`State::consent_refuses_press`] for a button, finger or tablet tip going down at `pos`.
     /// One on the keyring prompt a grant focused, or on a consent form, while another window or
     /// dialog has the keyboard gives the prompt the keyboard, starting its arm, and reaches nothing.
+    /// One of an app's RemoteDesktop session on a consent prompt changes nothing but to have the
+    /// prompt say why.
     pub fn consent_refuses_down(&mut self, pos: Point<f64, Logical>) -> bool {
+        if let Some(at) = self.app_refused_at(pos) {
+            promptnotice::show(self, at);
+            return true;
+        }
         if let Hit::Dialog { index, .. } = self.scene_hit(pos)
-            && !self.app_input()
             && let Some(v) = self.dialogs.views.get(index)
             && v.dialog.form().is_some_and(|f| f.open_page().is_consent())
             && Some(v.id) != self.active_dialog_id()
@@ -398,7 +420,9 @@ pub(crate) mod tests {
     const LEFT: u32 = 0x110;
 
     /// A consent prompt mapped with the keyboard, and a plain window of another client.
-    fn prompt_and_window(h: &mut Harness) -> ((TestClient, Toplevel), (TestClient, Toplevel)) {
+    pub(crate) fn prompt_and_window(
+        h: &mut Harness,
+    ) -> ((TestClient, Toplevel), (TestClient, Toplevel)) {
         h.output("o", 800, 600);
         let mut c = h.connect();
         let app = h.map_toplevel(&mut c, "app", 300, 150);

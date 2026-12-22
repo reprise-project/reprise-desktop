@@ -81,6 +81,9 @@ impl State {
         // open under it.
         let locked = self.desktop_locked();
         if !locked && self.consent_refuses_pick(button != BTN_LEFT) {
+            if state == ButtonState::Pressed {
+                crate::promptnotice::show(self, crate::promptnotice::At::Pick);
+            }
             return;
         }
         if !locked && self.panels.region.is_some() {

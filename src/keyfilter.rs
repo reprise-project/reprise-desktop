@@ -20,7 +20,7 @@ use reprisekit::tr;
 
 use crate::compositor::State;
 use crate::config::AccessibilityConfig;
-use crate::inputproto::InputSource;
+use crate::inputproto::{AppSession, InputSource};
 use crate::keyroute::{KeyPress, modifier_key};
 use crate::keys::*;
 
@@ -559,8 +559,8 @@ pub struct KeyAids {
     /// asked for it does not land in it.
     prompt: Option<Notice>,
     /// Where each key SlowKeys holds came from, so its accepted press comes back under that
-    /// source.
-    held_from: Vec<(u32, InputSource)>,
+    /// source and app's session.
+    held_from: Vec<(u32, InputSource, Option<AppSession>)>,
     /// A modifier key that went down as something else (a `grp:` option's layout switch), and
     /// the layout before it: a shortcut taken while it is down puts that layout back.
     switched: Option<(u32, u32)>,
@@ -621,9 +621,9 @@ impl State {
         };
         let now = self.aids_now();
         let held = &mut self.key_input.aids.held_from;
-        held.retain(|&(c, _)| c != code);
+        held.retain(|h| h.0 != code);
         if k.pressed {
-            held.push((code, self.inputproto.source));
+            held.push((code, self.inputproto.source, self.inputproto.session));
         }
         let (verdict, fx) = self.key_input.aids.filter.key(key, now);
         self.key_input.aids.resync |= fx.mods_changed;
@@ -759,13 +759,14 @@ impl State {
             // The aids' timer runs as Other; a press it lets through counts as where it came
             // from, else as the computer's keyboard's, the only one the aids see in lock mode.
             let held = self.key_input.aids.held_from.iter().find(|h| h.0 == code);
-            let source = match held.map_or(self.inputproto.source, |h| h.1) {
+            let (source, session) = held.map_or((self.inputproto.source, None), |h| (h.1, h.2));
+            let source = match source {
                 InputSource::Other => InputSource::Physical,
                 s => s,
             };
             // The press comes back through the key handler; its release
             // comes from the keyboard as usual.
-            self.with_source(source, |s| {
+            self.with_session(source, session, |s| {
                 s.handle_key(Keycode::new(code), true, InputTime::now())
             });
         }

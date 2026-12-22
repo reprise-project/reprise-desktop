@@ -717,6 +717,7 @@ pub(crate) fn redraw_panels(state: &mut State) {
     state.redraw_emoji();
     state.redraw_overview();
     state.redraw_osd();
+    crate::promptnotice::redraw(state);
     state.redraw_key_sheet();
     state.redraw_region();
     state.redraw_color_pick();

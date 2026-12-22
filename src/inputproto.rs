@@ -68,6 +68,9 @@ pub struct InputProto {
     pub keys: crate::remotekeys::KeysState,
     /// Where the input being handled comes from.
     pub source: InputSource,
+    /// The app's session the input being handled is from; None for input of any other source, and
+    /// where the session is not known.
+    pub session: Option<AppSession>,
     /// Buttons whose press a consent prompt refused (`State::consent_refuses_button`).
     pub consent_held: Vec<u32>,
     /// The portal's `reprise_input_v1` objects of version 11 or later, which hear
@@ -94,6 +97,14 @@ pub enum InputSource {
     Other,
 }
 
+/// An app's RemoteDesktop session, by the object its input comes through. What the portal said of
+/// it is looked up as it is used, so a session that ended has no name and no rights.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AppSession {
+    Eis(EisId),
+    Keys(KeysId),
+}
+
 impl InputProto {
     pub fn new(dh: &DisplayHandle) -> InputProto {
         dh.create_global::<State, RepriseInputV1, _>(VERSION, InputGlobal);
@@ -103,6 +114,7 @@ impl InputProto {
             shortcuts: Default::default(),
             keys: Default::default(),
             source: InputSource::Other,
+            session: None,
             consent_held: Vec::new(),
             inputs: Vec::new(),
             unheard_stops: BTreeSet::new(),
@@ -111,6 +123,16 @@ impl InputProto {
 
     pub fn captured(&self) -> bool {
         self.capture.active.is_some()
+    }
+
+    /// The app id of the app's session the input being handled is from, "" for an unnamed app.
+    pub fn controlling_app(&self) -> &str {
+        match self.session {
+            Some(AppSession::Eis(id)) => self.eis.get(id).map(|c| c.app()),
+            Some(AppSession::Keys(id)) => self.keys.app_of(id),
+            None => None,
+        }
+        .unwrap_or_default()
     }
 
     /// Whether the input being handled goes to the capture's receiver instead of
@@ -159,11 +181,23 @@ impl State {
 
     /// Run `f` with `source` as the input being handled, then put the last one back.
     pub fn with_source<R>(&mut self, source: InputSource, f: impl FnOnce(&mut State) -> R) -> R {
+        self.with_session(source, None, f)
+    }
+
+    /// [`State::with_source`] for the input of `session`, an app's.
+    pub fn with_session<R>(
+        &mut self,
+        source: InputSource,
+        session: Option<AppSession>,
+        f: impl FnOnce(&mut State) -> R,
+    ) -> R {
         let was = std::mem::replace(&mut self.inputproto.source, source);
+        let last = std::mem::replace(&mut self.inputproto.session, session);
         let outer = crate::wake::input_starts(self);
         let r = f(self);
         crate::wake::input_ends(self, outer);
         self.inputproto.source = was;
+        self.inputproto.session = last;
         r
     }
 }

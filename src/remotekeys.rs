@@ -8,7 +8,7 @@ use smithay::utils::{Logical, Point};
 
 use crate::compositor::State;
 use crate::eis::{BUTTONS, KEYS, evdev_key, track};
-use crate::inputproto::InputSource;
+use crate::inputproto::{AppSession, InputSource};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct KeysId(u64);
@@ -71,6 +71,11 @@ impl KeysState {
         self.objects.iter_mut().find(|k| k.id == id)
     }
 
+    /// The app id of object `id`'s app, "" when unnamed.
+    pub fn app_of(&self, id: KeysId) -> Option<&str> {
+        self.objects.iter().find(|k| k.id == id)?.app.as_deref()
+    }
+
     #[cfg(test)]
     pub fn exists(&self, id: KeysId) -> bool {
         self.objects.iter().any(|k| k.id == id)
@@ -124,7 +129,7 @@ impl State {
             return;
         }
         let source = k.source();
-        self.keys_inject(source, code, pressed);
+        self.keys_inject(source, id, code, pressed);
     }
 
     pub fn keys_keysym(&mut self, id: KeysId, sym: u32, pressed: bool) {
@@ -158,7 +163,7 @@ impl State {
             k.syms.push((sym, code));
         }
         let source = k.source();
-        self.keys_inject(source, code, pressed);
+        self.keys_inject(source, id, code, pressed);
     }
 
     pub fn keys_destroy(&mut self, id: KeysId) {
@@ -169,7 +174,7 @@ impl State {
         let k = keys.swap_remove(i);
         let source = k.source();
         for code in k.held {
-            self.keys_inject(source, code, false);
+            self.keys_inject(source, id, code, false);
         }
         self.with_source(source, |s| {
             for b in k.buttons {
@@ -199,7 +204,7 @@ impl State {
         }
         let source = k.source();
         let time = InputTime::now();
-        self.with_source(source, |s| {
+        self.with_session(source, Some(AppSession::Keys(id)), |s| {
             crate::idle::notify_activity(s);
             match input {
                 Pointer::Motion(dx, dy) => {
@@ -276,8 +281,8 @@ impl State {
 
     /// One key through the physical keyboard's path, past an InputCapture
     /// as a libei sender's keys go.
-    fn keys_inject(&mut self, source: InputSource, code: u32, pressed: bool) {
-        self.with_source(source, |s| {
+    fn keys_inject(&mut self, source: InputSource, id: KeysId, code: u32, pressed: bool) {
+        self.with_session(source, Some(AppSession::Keys(id)), |s| {
             crate::idle::notify_activity(s);
             s.handle_key(evdev_key(code), pressed, InputTime::now());
         });
