@@ -368,7 +368,7 @@ impl PutJob {
                         }) if ops::Declined::of(&e) => break,
                         Err(ops::Unlanded { error, merged }) => PutEvent::Failed {
                             index,
-                            error,
+                            error: met(error, &dir, &it.src),
                             merged,
                         },
                     };
@@ -577,9 +577,10 @@ fn entry_ask<W: Fn() + Send + Sync + 'static>(
     let (src, m, failures, wake) = (it.src.clone(), m.clone(), failures.clone(), wake.clone());
     let (declined, dir) = (declined.clone(), dir.to_path_buf());
     Some(Box::new(move |from: &Path, e| {
-        let why = reprisekit::ioerr::why(&e);
         let error = ops::PutError::Io(e);
         let cause = cause(&error, &src, &dir, drive);
+        let error = met(error, &dir, &src);
+        let why = error.to_string();
         if m.skips(cause) {
             return (Decision::Skip, ops::Why::Failed(why));
         }
@@ -602,6 +603,16 @@ fn entry_ask<W: Fn() + Send + Sync + 'static>(
         }
         (d, ops::Why::Skipped)
     }))
+}
+
+/// `e`, or that the server `dir` or `src` is on does not answer ([`crate::netshare::met`]).
+fn met(e: ops::PutError, dir: &Path, src: &Path) -> ops::PutError {
+    match e {
+        ops::PutError::Io(e) => {
+            ops::PutError::Io(crate::netshare::met(src, crate::netshare::met(dir, e)))
+        }
+        e => e,
+    }
 }
 
 /// [`Cause::at`] for putting `src` in `dir`.

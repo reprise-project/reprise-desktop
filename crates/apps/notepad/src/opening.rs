@@ -53,7 +53,8 @@ pub(crate) struct Opening {
 
 /// Reads `path` as `read_as` (`None` detects it) the way an open does.
 pub(crate) fn read(path: &Path, read_as: Option<Encoding>, missing: Missing) -> Landed {
-    let read = match read_text_as(path, read_as) {
+    let text = read_text_as(path, read_as).map_err(|e| reprisefs::netshare::met(path, e));
+    let read = match text {
         Ok((text, format)) => Ok(Read::Whole(text, format)),
         Err(e) if e.kind() == io::ErrorKind::NotFound && missing == Missing::New => {
             return (Ok(Read::Whole(String::new(), Format::default())), None);

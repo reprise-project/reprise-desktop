@@ -3169,6 +3169,11 @@ impl Explorer {
             text,
             ..Default::default()
         };
+        let unread = match &self.unread {
+            Some(place::Unread::Failed) => Some(tr!("folder-unreadable")),
+            Some(place::Unread::Silent(why)) => Some(tr!("folder-silent", why = why.as_str())),
+            _ => None,
+        };
         let (shown, act) = match (items.is_empty(), self.narrow.applied.is_empty()) {
             (false, _) => (None, NoteAct::None),
             (true, false) => (
@@ -3182,10 +3187,10 @@ impl Explorer {
                 NoteAct::SearchAgain,
             ),
             (true, true) if searched => (Some(note(tr!("search-no-results"))), NoteAct::None),
-            (true, true) if self.unread == Some(place::Unread::Failed) => {
-                (Some(note(tr!("folder-unreadable"))), NoteAct::None)
+            (true, true) => {
+                let text = unread.unwrap_or_else(|| tr!("folder-empty"));
+                (Some(note(text)), NoteAct::None)
             }
-            (true, true) => (Some(note(tr!("folder-empty"))), NoteAct::None),
         };
         self.show_note(shown, act);
         self.items = items;

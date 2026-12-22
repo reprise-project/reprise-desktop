@@ -305,7 +305,8 @@ pub fn is_read_only(path: &Path) -> bool {
 /// Write `bytes` over a file a user edits by a synced unnamed file renamed over it, keeping mode,
 /// xattrs and group; through a link only as [`Spot::of`] allows. A hard-linked file, another
 /// user's, or one whose group the process cannot give is rewritten in place
-/// ([`write_in_place_at`]), as a rename would cut the link or hand the file over.
+/// ([`write_in_place_at`]), as a rename would cut the link or hand the file over. A failure on a share
+/// whose server went away says so ([`crate::netshare::met`]).
 pub fn write_document(path: &Path, bytes: &[u8]) -> io::Result<()> {
     use std::io::Write;
     write_document_with(path, |mut f| f.write_all(bytes))
@@ -315,7 +316,8 @@ pub fn write_document(path: &Path, bytes: &[u8]) -> io::Result<()> {
 /// through a link it refuses.
 pub fn write_document_making_folders(path: &Path, bytes: &[u8]) -> io::Result<()> {
     use std::io::Write;
-    save(Spot::of(path, true)?, |mut f| f.write_all(bytes))
+    let saved = Spot::of(path, true).and_then(|spot| save(spot, |mut f| f.write_all(bytes)));
+    saved.map_err(|e| save_error(path, e))
 }
 
 /// [`write_document`] of what `fill` writes into the new file, which starts empty.
@@ -323,7 +325,34 @@ pub fn write_document_with(
     path: &Path,
     fill: impl FnOnce(&std::fs::File) -> io::Result<()>,
 ) -> io::Result<()> {
-    save(Spot::of(path, false)?, fill)
+    let saved = Spot::of(path, false).and_then(|spot| save(spot, fill));
+    saved.map_err(|e| save_error(path, e))
+}
+
+/// The drive went away between the two steps of a save, which leaves the new text only under the
+/// temporary name `temp`.
+#[derive(Debug)]
+struct LeftUnder {
+    temp: String,
+    /// Words ending without a full stop.
+    why: String,
+}
+
+impl std::fmt::Display for LeftUnder {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let (why, file) = (self.why.as_str(), self.temp.as_str());
+        f.write_str(&reprisekit::tr!("save-left-under", why = why, file = file))
+    }
+}
+
+impl std::error::Error for LeftUnder {}
+
+/// [`crate::netshare::met`] of a save's error; [`LeftUnder`] already says it.
+fn save_error(path: &Path, e: io::Error) -> io::Error {
+    match e.get_ref().is_some_and(|inner| inner.is::<LeftUnder>()) {
+        true => e,
+        false => crate::netshare::met(path, e),
+    }
 }
 
 fn save(spot: Spot, fill: impl FnOnce(&std::fs::File) -> io::Result<()>) -> io::Result<()> {
@@ -697,7 +726,8 @@ impl Spot {
 
     fn rename_over(&self, tmp: &std::ffi::CStr) -> io::Result<()> {
         #[cfg(test)]
-        if let Some((errno, old_goes)) = RENAME_FAILS.take() {
+        if let Some((&(errno, old_goes), later)) = RENAME_FAILS.get().split_first() {
+            RENAME_FAILS.set(later);
             if old_goes {
                 self.unlink(&self.name);
             }
@@ -714,7 +744,7 @@ impl Spot {
     /// The save once renaming `tmp`, the whole new text, over the old file failed with `e`. On a
     /// drive that cannot rename over a file the old one is rewritten in place. A drive may replace
     /// by removing the old file first (libsmbclient does) and fail between the two: `tmp` then takes
-    /// the free name, or stays, as it may be the only copy there.
+    /// the free name, or stays, as it may be the only copy there, and the error names it.
     fn replace_after(&self, tmp: &std::ffi::CStr, e: io::Error) -> io::Result<()> {
         use std::os::{fd::AsFd, unix::fs::MetadataExt};
         let Some(old) = &self.meta else {
@@ -748,12 +778,11 @@ impl Spot {
                 Err(e)
             }
             Err(_) => self.rename_over(tmp).map_err(|_| {
-                log::error!(
-                    "save {}: {e}; the new text stays in {}",
-                    self.shown.display(),
-                    tmp.to_string_lossy()
-                );
-                e
+                let temp = tmp.to_string_lossy().into_owned();
+                let shown = self.shown.display();
+                log::error!("save {shown}: {e}; the new text stays in {temp}");
+                let why = reprisekit::ioerr::why(&crate::netshare::met(&self.shown, e));
+                io::Error::new(io::ErrorKind::NotConnected, LeftUnder { temp, why })
             }),
         }
     }
@@ -1125,10 +1154,10 @@ fn set_mode(to: &std::fs::File, mode: std::fs::Permissions) -> io::Result<()> {
 thread_local! {
     /// Tests: the errno every mode change of a copy or a save on this thread fails with.
     pub(crate) static MODE_FAILS: std::cell::Cell<Option<i32>> = const { std::cell::Cell::new(None) };
-    /// Tests: the errno the next rename of a save over its file fails with, and whether the file is
+    /// Tests: the errno each next rename of a save over its file fails with, and whether the file is
     /// removed first.
-    pub(crate) static RENAME_FAILS: std::cell::Cell<Option<(i32, bool)>> =
-        const { std::cell::Cell::new(None) };
+    pub(crate) static RENAME_FAILS: std::cell::Cell<&'static [(i32, bool)]> =
+        const { std::cell::Cell::new(&[]) };
     /// Tests: whether [`on_a_gadget`] takes every path on this thread to be on a phone or camera
     /// ([`OnAGadget`]).
     static GADGET: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };

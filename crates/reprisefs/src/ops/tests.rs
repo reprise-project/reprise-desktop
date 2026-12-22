@@ -4234,7 +4234,7 @@ fn a_save_whose_mode_is_refused_writes_in_place_and_keeps_the_mode() {
 #[test]
 fn a_save_on_a_drive_that_cannot_rename_over_a_file_writes_in_place() {
     let (tmp, doc) = old_doc(0o644);
-    super::fileio::RENAME_FAILS.set(Some((libc::EEXIST, false)));
+    super::fileio::RENAME_FAILS.set(&[(libc::EEXIST, false)]);
     write_document(&doc, b"new").expect("saved");
     assert_eq!(texts(tmp.path()), [("doc.txt".into(), "new".into())].into());
 }
@@ -4242,16 +4242,35 @@ fn a_save_on_a_drive_that_cannot_rename_over_a_file_writes_in_place() {
 #[test]
 fn a_save_whose_rename_fails_leaves_the_old_file_whole() {
     let (tmp, doc) = old_doc(0o644);
-    super::fileio::RENAME_FAILS.set(Some((libc::EIO, false)));
+    super::fileio::RENAME_FAILS.set(&[(libc::EIO, false)]);
     let failed = write_document(&doc, b"new").expect_err("the drive failed");
     assert_eq!(failed.raw_os_error(), Some(libc::EIO));
     assert_eq!(texts(tmp.path()), [("doc.txt".into(), "old".into())].into());
 }
 
 #[test]
+fn a_save_whose_drive_went_away_between_its_two_steps_names_the_file_with_the_new_text() {
+    let (tmp, doc) = old_doc(0o644);
+    super::fileio::RENAME_FAILS.set(&[(libc::EIO, true), (libc::EIO, false)]);
+    let failed = write_document(&doc, b"new").expect_err("the drive is gone");
+    let left = texts(tmp.path());
+    let [(name, text)] = &left.iter().collect::<Vec<_>>()[..] else {
+        panic!("{left:?}");
+    };
+    assert_eq!(*text, "new");
+    assert_eq!(
+        failed.to_string(),
+        format!(
+            "The drive cannot be read or written. The new version is in the hidden file {name} in the same folder"
+        )
+    );
+    assert_eq!(failed.kind(), io::ErrorKind::NotConnected);
+}
+
+#[test]
 fn a_save_whose_drive_removed_the_old_file_and_then_failed_still_lands_the_new_one() {
     let (tmp, doc) = old_doc(0o644);
-    super::fileio::RENAME_FAILS.set(Some((libc::EIO, true)));
+    super::fileio::RENAME_FAILS.set(&[(libc::EIO, true)]);
     write_document(&doc, b"new").expect("the free name is taken");
     assert_eq!(texts(tmp.path()), [("doc.txt".into(), "new".into())].into());
 }

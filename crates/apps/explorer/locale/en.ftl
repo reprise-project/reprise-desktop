@@ -615,6 +615,8 @@ search-modified-month = This month
 search-modified-year = This year
 folder-empty = This folder is empty.
 folder-unreadable = This folder can't be read.
+# $why is a sentence with no full stop: "The server nas no longer answers".
+folder-silent = { $why }.
 props-bin-glanced-cannot-show = Cannot show the properties of { $name }: { $e }
 props-change-failed = Cannot change { $name }: { $e }
 props-dialog-title = { $caption } Properties

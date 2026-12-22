@@ -3,6 +3,9 @@
 
 pub mod browse;
 pub mod mount;
+pub(crate) mod silent;
+
+pub use silent::{met, silent};
 
 use std::collections::HashMap;
 use std::ffi::OsStr;
