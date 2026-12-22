@@ -1494,6 +1494,34 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_held_key_keeps_its_source_when_another_programs_bounced_press_of_it_ends() {
+        for (source, reaches) in [(InputSource::App, false), (InputSource::Physical, true)] {
+            let mut h = Harness::new();
+            let ((mut p, _), _) = prompt_and_window(&mut h);
+            let a = &mut h.state.config.accessibility;
+            (a.slow_keys, a.slow_keys_delay) = (true, 1);
+            (a.bounce_keys, a.bounce_keys_delay) = (true, 30);
+            h.state.aids_configured();
+            let key = |h: &mut Harness, source, down| {
+                h.from(source, |s| {
+                    s.handle_key((KEY_A + 8).into(), down, InputTime::now())
+                });
+            };
+            for down in [true, false, true] {
+                key(&mut h, InputSource::App, down);
+            }
+            std::thread::sleep(std::time::Duration::from_millis(40));
+            key(&mut h, source, true);
+            key(&mut h, InputSource::App, false);
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            h.dispatch();
+            h.roundtrip(&mut p);
+            let typed = p.side.keys.contains(&(KEY_A, true));
+            assert_eq!(typed, reaches, "{source:?}");
+        }
+    }
+
+    #[test]
     fn an_apps_remote_keys_never_answer_the_location_prompt() {
         let mut h = Harness::new();
         location_prompt(&mut h);
