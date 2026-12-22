@@ -20,10 +20,10 @@ use super::system::{
 use super::{
     BOUNCE_DELAY, CURSOR_FIXED_ROWS, DEBUG_IN_CAPTURES, DEBUG_OVERLAY, DELAY_MAX, DELAY_MIN,
     DOUBLE_CLICK, GTK_FIXED_ROWS, KB_ADD, KB_CAPS, KB_COMPOSE, KB_DOWN, KB_LAYOUTS, KB_MODEL,
-    KB_REMOVE, KB_SWITCH_NOTE, KB_UP, KELVIN_MAX, KELVIN_MIN, KELVIN_STEP, MK_ACCEL, MK_SPEED,
-    PRIVACY_LOCATION, SCROLL_SPEED, SHM_GPU_COPY, SHM_GPU_COPY_WHY, SPEED_STEPS, Steps,
-    THUMBNAILERS, THUMBS, THUMBS_MB, THUMBS_SIZE, TRAY_CUSTOMIZE, WATER, WATER_STYLE,
-    X11_NATIVE_SCALE, speed_text,
+    KB_OPTIONS_NOTE, KB_REMOVE, KB_SWITCH_NOTE, KB_UP, KELVIN_MAX, KELVIN_MIN, KELVIN_STEP,
+    MK_ACCEL, MK_SPEED, PRIVACY_LOCATION, SCROLL_SPEED, SHM_GPU_COPY, SHM_GPU_COPY_WHY,
+    SPEED_STEPS, Steps, THUMBNAILERS, THUMBS, THUMBS_MB, THUMBS_SIZE, TRAY_CUSTOMIZE, WATER,
+    WATER_STYLE, X11_NATIVE_SCALE, speed_text,
 };
 use crate::capturepage as cap;
 use crate::notifypage::{AUTO_DND, QUIET, QUIET_DEFAULT, QUIET_TIMES};
@@ -47,7 +47,7 @@ use crate::model::{
     REMOTE_QUALITIES, SHOT_FORMATS, STARTMENU_POWERS, STARTMENU_STYLES, SUBPIXELS,
     SWITCH_ANIMATIONS, SWITCHER_SIZES, SWITCHER_STYLES, Settings, Shortcut, TASKBAR_BUTTONS,
     TASKBAR_POSITIONS, TEXT_SIZES, TITLE_DOUBLE_CLICKS, VIDEO_CODECS, VISUAL_BELLS, WATER_STYLES,
-    XkbPick, keys_for, remote_quality_row,
+    XkbPick, and_list, keys_for, remote_quality_row,
 };
 use reprisekit::tr;
 
@@ -974,6 +974,8 @@ pub fn follow(sheet: &mut PropSheet, s: &Settings) {
             show_xkb_option(c, pick, &s.kb_options);
         }
     }
+    let note = options_note(kb, s);
+    kb.set_lines(KB_OPTIONS_NOTE, &[note]);
     // A drop-down's pick rewrites the options the edit shows; typing there leaves them equal.
     if let Some(Control::Edit { edit, first, .. }) =
         kb.item_mut("kb_options").map(|i| &mut i.control)
@@ -1111,6 +1113,37 @@ pub fn follow(sheet: &mut PropSheet, s: &Settings) {
     }
     if lit.iter().any(|&(id, on)| !on && focused == Some(id)) {
         page.focus_id(KB_LAYOUTS);
+    }
+}
+
+/// [`KB_OPTIONS_NOTE`]'s line for `s`, naming layouts as `kb`'s Layouts list does.
+fn options_note(kb: &Form, s: &Settings) -> String {
+    thread_local! {
+        /// The setup last looked at and its answer: this runs at every change on any page.
+        static LAST: std::cell::RefCell<([String; 3], Vec<usize>)> = std::cell::RefCell::default();
+    }
+    let hint = || tr!("pages-input-options-hint");
+    if COMPOSE_KEY.get(&s.kb_options).is_empty() || s.layouts().len() < 2 {
+        return hint();
+    }
+    let setup = [&s.kb_layout, &s.kb_variant, &s.kb_options].map(String::clone);
+    let taken = LAST.with_borrow_mut(|last| {
+        if last.0 != setup {
+            let [layouts, variants, options] = &setup;
+            let taken = repriseapp::keyboard::without_compose(layouts, variants, options);
+            *last = (setup, taken);
+        }
+        last.1.clone()
+    });
+    let Some(Control::ListBox { list, .. }) = kb.item(KB_LAYOUTS).map(|i| &i.control) else {
+        return hint();
+    };
+    let names: Vec<String> = (taken.iter())
+        .filter_map(|&k| list.items.get(k).cloned())
+        .collect();
+    match and_list(&names) {
+        Some(layouts) => tr!("pages-bind-compose-key-differs", layouts = layouts),
+        None => hint(),
     }
 }
 

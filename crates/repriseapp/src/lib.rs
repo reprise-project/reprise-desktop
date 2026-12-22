@@ -39,7 +39,7 @@ pub mod heads;
 pub mod iconjobs;
 mod input;
 pub mod jobbox;
-mod keyboard;
+pub mod keyboard;
 pub mod keys;
 mod layer;
 pub mod listicons;

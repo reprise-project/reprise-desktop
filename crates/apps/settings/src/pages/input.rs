@@ -2,9 +2,9 @@
 
 use super::{
     Area, BOUNCE_DELAY, CURSOR_PREVIEW, DELAY_STEPS, DOUBLE_CLICK, GX, KB_ADD, KB_CAPS, KB_COMPOSE,
-    KB_DOWN, KB_LAYOUTS, KB_MODEL, KB_REMOVE, KB_SWITCH_NOTE, KB_UP, MK_ACCEL, MK_SPEED, SC_ADD,
-    SC_EDIT, SC_OVERLAY_MS, SC_REMOVE, SCROLL_SPEED, SPEED_STEPS, X, button, choice, combo,
-    combo_of, cursor_default_row, edit, ends_track, group, shortcuts, spin, updown,
+    KB_DOWN, KB_LAYOUTS, KB_MODEL, KB_OPTIONS_NOTE, KB_REMOVE, KB_SWITCH_NOTE, KB_UP, MK_ACCEL,
+    MK_SPEED, SC_ADD, SC_EDIT, SC_OVERLAY_MS, SC_REMOVE, SCROLL_SPEED, SPEED_STEPS, X, button,
+    choice, combo, combo_of, cursor_default_row, edit, ends_track, group, shortcuts, spin, updown,
 };
 use crate::model::{
     ATTENTION_FLASH_MAX, CAPS_LOCK, CLICK_METHODS, COMPOSE_KEY, CURSOR_SIZES, GESTURE_FINGERS,
@@ -159,12 +159,10 @@ pub fn keyboard(a: Area, models: &[Model]) -> Form {
         192 + BUTTON_ROW,
         a.gright() - x2 - 60,
     ));
-    items.push(Item::label_at(
-        "options_hint",
-        GX,
-        218 + BUTTON_ROW,
-        a.gw(),
-        &tr!("pages-input-options-hint"),
+    items.push(Item::new(
+        KB_OPTIONS_NOTE,
+        Rect::new(GX, 218 + BUTTON_ROW, a.gw(), LINE_H),
+        Control::Lines(vec![tr!("pages-input-options-hint")]),
     ));
     let y = 222 + HINT_ROW + BUTTON_ROW;
     items.extend(spin(

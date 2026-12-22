@@ -697,6 +697,37 @@ fn program_rows_follow_the_binds() {
 }
 
 #[test]
+fn the_options_line_names_the_layouts_where_the_compose_key_does_something_else() {
+    let line = |layouts: &str, variants: &str, options: &str| {
+        let s = with(&Settings {
+            kb_layout: layouts.into(),
+            kb_variant: variants.into(),
+            kb_options: options.into(),
+            ..Settings::default()
+        });
+        lines(&s, Page::Keyboard, KB_OPTIONS_NOTE).remove(0)
+    };
+    let hint = tr!("pages-input-options-hint");
+    assert_eq!(
+        line("us,hu", "", "compose:ralt"),
+        "The Compose key does something else in Hungarian. Pick another key."
+    );
+    assert_eq!(
+        line("us,us", ",colemak", "compose:caps"),
+        "The Compose key does something else in us (colemak). Pick another key."
+    );
+    assert_eq!(
+        line("us,hu,de", "", "compose:ralt"),
+        "The Compose key does something else in Hungarian and de. Pick another key."
+    );
+    for composes in ["compose:rwin", "compose:lwin-altgr", "compose:caps-altgr"] {
+        assert_eq!(line("us,hu", "", composes), hint, "{composes}");
+    }
+    assert_eq!(line("us,hu", "", ""), hint, "no Compose key");
+    assert_eq!(line("hu", "", "compose:ralt"), hint, "it composes there");
+}
+
+#[test]
 fn the_compose_and_caps_lock_drop_downs_edit_the_options_field() {
     let want = Settings {
         kb_options: "grp:alt_shift_toggle,compose:lwin-altgr".into(),
