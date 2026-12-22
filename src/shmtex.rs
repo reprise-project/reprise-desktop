@@ -66,7 +66,8 @@ fn prune(seen: &mut HashMap<ObjectId, Entry>) {
 }
 
 enum Seen {
-    Plain(u32),
+    /// The texture, and the commit it was seen at.
+    Plain(u32, CommitCounter),
     Linear(Linear),
     Skip(u32),
 }
@@ -284,11 +285,13 @@ impl ShmTextures {
                 return Some(());
             }
             Some(Seen::Skip(t)) if *t == tex => return Some(()),
+            // No new buffer: the client may be drawing in the one it got back.
+            Some(Seen::Plain(t, at)) if *t == tex && *at == commit => return Some(()),
             // The second commit into one texture, or a refilled one.
-            Some(Seen::Plain(t)) if *t == tex => {}
+            Some(Seen::Plain(t, _)) if *t == tex => {}
             Some(Seen::Linear(_)) if refilled => {}
             _ => {
-                self.see(surface, Seen::Plain(tex));
+                self.see(surface, Seen::Plain(tex, commit));
                 return Some(());
             }
         }
@@ -741,7 +744,7 @@ mod tests {
             surface.id(),
             Entry {
                 surface: surface.downgrade(),
-                seen: Seen::Plain(1),
+                seen: Seen::Plain(1, CommitCounter::default()),
             },
         );
         prune(&mut seen);
@@ -794,6 +797,13 @@ mod tests {
         });
         assert_eq!(uploaded, Some(true), "its pixels are kept");
         assert!(shm.committed.is_empty());
+        let plain = |shm: &ShmTextures| matches!(shm.seen[&window.id()].seen, Seen::Plain(..));
+        shm.committed(&mut renderer, &window);
+        shm.update(&mut renderer);
+        assert!(
+            plain(&shm),
+            "a commit without a buffer copies nothing from the old one"
+        );
     }
 
     #[test]
