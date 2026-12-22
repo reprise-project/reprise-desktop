@@ -16,25 +16,25 @@ const ORIGIN: &CStr = c"user.reprise.archive";
 /// The xattr beside [`ORIGIN`] naming the copy's path inside the archive.
 const ENTRY: &CStr = c"user.reprise.archive-entry";
 
+/// The xattr on a copy's scratch folder naming the archive it came out of when that is a copy
+/// too, and the one naming its path inside it ([`holder`]).
+const HOLDER: &CStr = c"user.reprise.archive-holder";
+const HOLDER_ENTRY: &CStr = c"user.reprise.archive-holder-entry";
+
 /// Notes on `copy`'s scratch folder that it came out of `archive` as its file `entry`, for
-/// [`origin`] and [`origin_entry`]. An `archive` that is itself a copy (a compressed folder
-/// inside another) notes the outer archive it came from and no entry, or nothing when that is
-/// not known.
+/// [`origin`], [`origin_entry`] and [`holder`]. An `archive` that is itself a copy (a compressed
+/// folder inside another) is noted as the holder alone; the origin is the outer archive it came
+/// from, with no entry, or nothing when that is not known.
 pub fn set_origin(copy: &Path, archive: &Path, entry: &Path) -> io::Result<()> {
-    let (archive, entry) = if is_copy(archive) {
-        match origin(archive) {
-            Some(outer) => (outer, None),
-            None => return Ok(()),
-        }
-    } else {
-        (archive.to_path_buf(), Some(entry))
-    };
     let dir = cstring(copy.parent().ok_or_else(|| io::Error::other("no folder"))?)?;
-    set_xattr(&dir, ORIGIN, archive.as_os_str().as_bytes())?;
-    match entry {
-        Some(entry) => set_xattr(&dir, ENTRY, entry.as_os_str().as_bytes()),
-        None => Ok(()),
+    let set = |name, value: &Path| set_xattr(&dir, name, value.as_os_str().as_bytes());
+    if !is_copy(archive) {
+        set(ORIGIN, archive)?;
+        return set(ENTRY, entry);
     }
+    set(HOLDER, archive)?;
+    set(HOLDER_ENTRY, entry)?;
+    origin(archive).map_or(Ok(()), |outer| set(ORIGIN, &outer))
 }
 
 fn set_xattr(dir: &CStr, name: &CStr, value: &[u8]) -> io::Result<()> {
@@ -83,11 +83,26 @@ pub fn origin(path: &Path) -> Option<PathBuf> {
 /// The compressed folder `path` was copied out of and its path inside it, when it is an archive
 /// copy whose folder says both ([`set_origin`]): plain names only, ending in `path`'s own.
 pub fn origin_entry(path: &Path) -> Option<(PathBuf, PathBuf)> {
-    let archive = origin(path)?;
-    let entry = get_xattr(&cstring(path.parent()?).ok()?, ENTRY)?;
+    Some((origin(path)?, entry(path, ENTRY)?))
+}
+
+/// The archive the archive copy `path` was opened from and its path inside it: [`origin_entry`],
+/// or the copy of a compressed folder it was in.
+pub fn holder(path: &Path) -> Option<(PathBuf, PathBuf)> {
+    if !is_copy(path) {
+        return None;
+    }
+    match get_xattr(&cstring(path.parent()?).ok()?, HOLDER) {
+        Some(holder) if is_copy(&holder) => Some((holder, entry(path, HOLDER_ENTRY)?)),
+        _ => origin_entry(path),
+    }
+}
+
+/// The path inside an archive that the copy `path`'s folder notes as `name`.
+fn entry(path: &Path, name: &CStr) -> Option<PathBuf> {
+    let entry = get_xattr(&cstring(path.parent()?).ok()?, name)?;
     let plain = (entry.components()).all(|c| matches!(c, std::path::Component::Normal(_)));
-    (plain && entry.file_name().is_some() && entry.file_name() == path.file_name())
-        .then_some((archive, entry))
+    (plain && entry.file_name().is_some() && entry.file_name() == path.file_name()).then_some(entry)
 }
 
 /// What a save of an archive copy may do with the zip it came out of ([`zip_origin`]).

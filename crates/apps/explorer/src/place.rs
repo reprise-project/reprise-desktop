@@ -335,7 +335,7 @@ impl Place {
         match self {
             Place::Folder(p) => named_address(p, shares),
             Place::Network(uri) if uri != ROOT => uri.clone(),
-            Place::Archive(file, inner) => named_address(&in_archive(file, inner), shares),
+            Place::Archive(file, inner) => named_address(&nested_path(file, inner), shares),
             _ => self.title(),
         }
     }
@@ -400,7 +400,9 @@ impl Place {
 
     /// Where Up goes, given the mount points Computer lists. A drive's root (and
     /// `/`) goes up to Computer, not the directory it is mounted in. Shell places go
-    /// up to the Desktop.
+    /// up to the Desktop. A compressed folder opened from inside another goes up to where it lies in
+    /// that one; one whose holder is not known has no parent, as its copy's own folder is a cache
+    /// that empties itself.
     pub fn parent_in(&self, mounts: &[PathBuf]) -> Option<Place> {
         match self {
             Place::Folder(p) if p == Path::new("/") || mounts.iter().any(|m| m == p) => {
@@ -410,7 +412,14 @@ impl Place {
             Place::Network(uri) if uri != ROOT => Some(Place::network()),
             Place::Archive(file, inner) => match inner.parent() {
                 Some(up) => Some(Place::Archive(file.clone(), up.to_path_buf())),
-                None => file.parent().map(Place::from_path),
+                None => match reprisefs::archivecopy::holder(file) {
+                    Some((outer, entry)) => {
+                        let up = entry.parent().unwrap_or(Path::new("")).to_path_buf();
+                        Some(Place::Archive(outer, up))
+                    }
+                    None if reprisefs::archive::is_copy(file) => None,
+                    None => file.parent().map(Place::from_path),
+                },
             },
             Place::Device { .. } => Some(Place::Computer),
             Place::Documents
@@ -435,6 +444,21 @@ impl Place {
                 | Place::Archive(..)
                 | Place::Device { .. }
         )
+    }
+
+    /// The path on disk typed text stands for when it lies in a compressed folder opened from
+    /// inside another that this place is in: the text starts with that one's address.
+    fn nested_typed(&self, s: &str, shares: &[Share]) -> Option<PathBuf> {
+        let mut at = self.clone();
+        while let Place::Archive(file, _) = at {
+            let (outer, _) = reprisefs::archivecopy::holder(&file)?;
+            let top = Place::Archive(file.clone(), PathBuf::new()).address_in(shares);
+            if let Ok(rest) = Path::new(s).strip_prefix(&top) {
+                return Some(in_archive(&file, rest));
+            }
+            at = Place::Archive(outer, PathBuf::new());
+        }
+        None
     }
 
     /// The archive and the path inside it of an item listed in a compressed folder.
@@ -488,6 +512,9 @@ impl Place {
         }
         if let Some(here) = here.filter(|p| p.address_in(shares) == s) {
             return Some((here.clone(), None));
+        }
+        if let Some(dir) = here.and_then(|h| h.nested_typed(s, shares)) {
+            return Some((Place::from_path(&dir), Some(dir)));
         }
         if let Some(dir) = named_path(s, shares) {
             let dir: PathBuf = dir.components().collect();
@@ -1148,6 +1175,17 @@ pub(crate) fn in_archive(file: &Path, inner: &Path) -> PathBuf {
         true => file.to_path_buf(),
         false => file.join(inner),
     }
+}
+
+/// [`in_archive`] as shown: a compressed folder opened from inside another by its path in that
+/// one, never by its copy's.
+fn nested_path(file: &Path, inner: &Path) -> PathBuf {
+    let (mut file, mut inner) = (file.to_path_buf(), inner.to_path_buf());
+    while let Some((outer, entry)) = reprisefs::archivecopy::holder(&file) {
+        inner = in_archive(&entry, &inner);
+        file = outer;
+    }
+    in_archive(&file, &inner)
 }
 
 /// An entry of a compressed folder's folder `dir` as a listing item: typed by its name, as

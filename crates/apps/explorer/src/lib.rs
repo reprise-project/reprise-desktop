@@ -2238,6 +2238,9 @@ impl Explorer {
     ) -> Reply {
         let left = match (&place, &self.place) {
             (Place::Desktop, _) => self.place.row_path().or_else(|| self.place.path()),
+            (Place::Archive(up, _), Place::Archive(file, inner)) if up != file => {
+                reprisefs::archivecopy::holder(file).map(|(outer, entry)| outer.join(entry))
+            }
             (_, Place::Archive(file, inner)) => Some(place::in_archive(file, inner)),
             _ => self.place.path(),
         };
