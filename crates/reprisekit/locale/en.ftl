@@ -890,6 +890,9 @@ filesheet-general-modified = Modified:
 filesheet-general-accessed = Accessed:
 filesheet-general-opens-with = Opens with:
 filesheet-general-change = &Change...
+filesheet-general-owner = Owner:
+# Over lines such as "Owner: open and change" and "Everyone else: no access".
+filesheet-general-permissions = Permissions:
 filesheet-general-read-only = &Read-only
 filesheet-general-hidden = &Hidden
 filesheet-general-executable = &Executable

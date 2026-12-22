@@ -66,6 +66,7 @@ fn info(is_dir: bool) -> FileInfo {
         launcher: None,
         description: None,
         describing: None,
+        rights: None,
         taken: None,
         camera: None,
     }
@@ -78,6 +79,7 @@ fn labels(rows: &[Row]) -> Vec<String> {
             Row::Separator => "---".to_string(),
             Row::Pair { label, .. } => (*label).to_string(),
             Row::OpensWith { .. } => "Opens with:".to_string(),
+            Row::Rights(_) => "Owner:".to_string(),
             Row::Attributes { .. } => "Attributes:".to_string(),
         })
         .collect()
@@ -231,6 +233,7 @@ fn props(info: FileInfo) -> Props {
         picks: Default::default(),
         checksums: Default::default(),
         walk: Default::default(),
+        names: Default::default(),
         opened: 0,
         info,
         sheet,
@@ -295,6 +298,53 @@ fn row_value(ex: &crate::Explorer, id: &str) -> String {
         Some(Control::Label { text, .. }) => text.clone(),
         _ => String::new(),
     }
+}
+
+#[test]
+fn a_sheet_goes_up_with_numbers_and_the_names_take_their_places() {
+    use reprisefs::rights::{Account, name_within};
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let paths = ["a.txt", "b.txt"].map(|n| dir.path().join(n));
+    for (path, mode) in paths.iter().zip([0o640, 0o600]) {
+        std::fs::write(path, "hello").expect("write");
+        std::fs::set_permissions(path, PermissionsExt::from_mode(mode)).expect("chmod");
+    }
+    let meta = std::fs::metadata(&paths[0]).expect("the file's owner");
+    let named = |account, id: u32| {
+        let long = std::time::Duration::from_secs(60);
+        let name = name_within(account, long, &std::sync::atomic::AtomicBool::new(false));
+        name.unwrap_or_else(|| id.to_string())
+    };
+    let user = named(Account::User(meta.uid()), meta.uid());
+    let group = named(Account::Group(meta.gid()), meta.gid());
+    let mut ctx = crate::tests::test_ctx();
+    let place = crate::place::Place::Folder(dir.path().to_path_buf());
+    let mut ex = crate::tests::test_explorer(place, &mut ctx);
+
+    ex.open_properties(&paths[0], "a.txt", "a.txt", &mut ctx);
+    assert_eq!(row_value(&ex, "v_owner"), format!("{} (you)", meta.uid()));
+    let line = |group: &str| format!("Group {group}: open");
+    assert_eq!(row_value(&ex, "v_right1"), line(&meta.gid().to_string()));
+    let size = ex.props.as_ref().map(|p| p.size());
+    ex.finish_puts(&mut ctx);
+    assert_eq!(row_value(&ex, "v_owner"), format!("{user} (you)"));
+    assert_eq!(row_value(&ex, "v_right0"), "Owner: open and change");
+    assert_eq!(row_value(&ex, "v_right1"), line(&group));
+    assert_eq!(row_value(&ex, "v_right2"), "Everyone else: no access");
+    assert_eq!(ex.props.as_ref().map(|p| p.size()), size);
+
+    ex.read_sheet_again(&paths[0], &mut ctx);
+    assert_eq!(row_value(&ex, "v_owner"), format!("{user} (you)"), "kept");
+    assert_eq!(row_value(&ex, "v_right1"), line(&group), "kept");
+    ex.close_props(&mut ctx);
+
+    ex.sv.selection.set.extend([0, 1]);
+    ex.properties(&mut ctx);
+    ex.finish_puts(&mut ctx);
+    assert_eq!(row_value(&ex, "v_owner"), format!("{user} (you)"));
+    assert_eq!(row_value(&ex, "v_right0"), "Differs between the items");
+    assert_eq!(row_value(&ex, "v_right1"), "");
 }
 
 /// A folder's sheet opens before its walk: Size, Size on disk and Contains

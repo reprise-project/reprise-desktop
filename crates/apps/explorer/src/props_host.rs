@@ -6,14 +6,15 @@ use crate::acting::Action;
 use crate::dialogs::{Dialog, SheetId};
 use crate::props_dialog::{
     ADVANCED, AttrConfirm, BIN_SHEET_H, CHANGE, ICON_PX, PROPS, Props, READ_ONLY, RESTORE, SHEET_W,
-    attr_form, attr_tree_picked, bin_facts, bin_page, folder_has_contents, general_page, rows,
-    set_facts,
+    attr_form, attr_tree_picked, bin_facts, bin_page, folder_has_contents, general_page,
+    rights_facts, rows, set_facts,
 };
 use repriseapp::iconjobs::IconWaits;
 use repriseapp::{Child, Ctx, Event, Reply, WinId};
 use reprisefs::deadline::Gate;
 use reprisefs::media::Probe;
 use reprisefs::props::{AttrMoves, Defaults, FileInfo, SetInfo};
+use reprisefs::rights::Rights;
 use reprisekit::controls::form::{self, Control};
 use reprisekit::controls::propsheet::{self, PropSheet};
 use reprisekit::controls::{filesheet, iconview};
@@ -25,6 +26,7 @@ use reprisekit::tr;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
 /// Set once the sheet that holds it closes, which stops the sheet's folder walk.
 #[derive(Default)]
@@ -335,6 +337,16 @@ impl Explorer {
         self.open_sheet(SheetRead::One(g, String::new()), ctx)
     }
 
+    /// The sheet of `path` that is up, read again as after a write.
+    #[cfg(test)]
+    pub(crate) fn read_sheet_again(&mut self, path: &Path, ctx: &mut Ctx) {
+        let (apps, globs) = (self.app_index.clone(), self.globs.clone());
+        let g = glance(path, "", &apps, &globs, None, 1, TextUnits::ONE).expect("the file read");
+        let id = self.props.as_ref().expect("a sheet").id();
+        let read = SheetRead::One(g, String::new());
+        self.refresh_sheet(id, &[path.to_path_buf()], read, ctx);
+    }
+
     /// [`Explorer::open_sheet`] for the sheet read again after a write for `was`
     /// ([`Explorer::sheet_showing`]): the boxes it raised stay up over it. The read is dropped
     /// once no such sheet is up, or while another file's sheet waits to replace it.
@@ -413,8 +425,19 @@ impl Explorer {
             }
             _ => Reply::redraw_all(),
         };
+        let rights = match &read {
+            SheetRead::One(g, _) if g.drive.is_none() => g.info.rights.clone(),
+            SheetRead::Set(..) => (props.as_ref()).and_then(|p| p.set.as_ref()?.rights.clone()),
+            _ => None,
+        };
         if let Some(p) = &mut props {
             p.opened = refresh.unwrap_or_else(|| self.next_sheet());
+            // A sheet read again keeps the names it had.
+            if let (Some(was), Some(rights), Some(_)) = (&mut self.props, &rights, refresh) {
+                p.names = std::mem::take(&mut was.names);
+                let facts = rights_facts(rights, &p.names);
+                filesheet::fill_rights(p.general_mut(), &facts);
+            }
         }
         // A sheet read again stays on the tab it was on, found by its label.
         let was = (self.props.as_ref()).map(|p| &p.sheet.tabs.labels[p.sheet.tabs.open]);
@@ -432,7 +455,39 @@ impl Explorer {
             }
             _ => {}
         }
+        if let Some(rights) = rights {
+            self.name_rights(rights, ctx);
+        }
         reply
+    }
+
+    /// Reads the names the sheet's `rights` rows still lack, each taking its number's place as it
+    /// comes.
+    fn name_rights(&mut self, rights: Rights, ctx: &mut Ctx) {
+        /// A name not read by then stays a number.
+        const WITHIN: Duration = Duration::from_secs(10);
+        let Some(p) = self.props.as_ref() else {
+            return;
+        };
+        let closed = p.walk.flag();
+        let mut lacking = rights.accounts();
+        lacking.retain(|a| !p.names.contains_key(a));
+        for account in lacking {
+            let (rights, closed) = (rights.clone(), closed.clone());
+            self.spawn_read_job(ctx, move || {
+                let name = reprisefs::rights::name_within(account, WITHIN, &closed);
+                Box::new(move |ex: &mut Explorer, _: &mut Ctx| {
+                    let up = (ex.props.as_mut()).filter(|_| !closed.load(Ordering::Relaxed));
+                    let (Some(p), Some(name)) = (up, name) else {
+                        return Reply::none();
+                    };
+                    p.names.insert(account, name);
+                    let facts = rights_facts(&rights, &p.names);
+                    filesheet::fill_rights(p.general_mut(), &facts);
+                    Reply::redraw_all()
+                })
+            });
+        }
     }
 
     /// A sheet waiting for its icons goes up once they landed.
@@ -495,6 +550,7 @@ impl Explorer {
             picks: Default::default(),
             checksums: Default::default(),
             walk: Default::default(),
+            names: Default::default(),
             opened: 0,
             sheet,
         }
@@ -548,6 +604,7 @@ impl Explorer {
             picks: Default::default(),
             checksums: Default::default(),
             walk: Default::default(),
+            names: Default::default(),
             opened: 0,
             sheet,
         }
@@ -611,6 +668,7 @@ impl Explorer {
             picks: Default::default(),
             checksums: Default::default(),
             walk: Default::default(),
+            names: Default::default(),
             opened: 0,
             sheet,
         }
@@ -731,6 +789,7 @@ impl Explorer {
             picks: Default::default(),
             checksums: Default::default(),
             walk: Default::default(),
+            names: Default::default(),
             opened: 0,
             info,
             sheet,
@@ -852,6 +911,7 @@ impl Explorer {
             picks: Default::default(),
             checksums: Default::default(),
             walk: Default::default(),
+            names: Default::default(),
             opened: 0,
             set: Some(set),
             sheet,

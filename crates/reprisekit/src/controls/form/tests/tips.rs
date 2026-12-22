@@ -67,7 +67,7 @@ fn a_label_wider_than_its_rect_tips_its_whole_text_after_a_blink() {
 #[test]
 fn an_ellipsized_label_keeps_an_access_key_the_cut_leaves() {
     let text = tr();
-    let form = Form::new(Vec::new());
+    let form = Form::new(vec![Item::label_at("cut", 0, 0, 80, "")]);
     let cut = |label: &str| ellipsized(&form, 0, &text, label, 80, PX).into_owned();
     let kept = cut("&Maximum size of the Recycle Bin");
     assert!(kept.starts_with("&Max") && kept.ends_with("..."), "{kept}");

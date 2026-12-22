@@ -7,6 +7,7 @@ use reprisefs::props::{
     AttrMoves, FileInfo, FolderTotals, SetInfo, at_least_size, format_contains, format_size,
     format_size_floor, format_time,
 };
+use reprisefs::rights::{Names, Rights};
 use reprisefs::trash::Trashed;
 use reprisekit::classic::widgets::CheckState;
 use reprisekit::controls::filesheet;
@@ -57,6 +58,7 @@ pub fn facts(info: &FileInfo, is_12h: bool) -> Facts {
         executable: info.executable,
         can_set_executable: info.can_set_executable,
         hidden: info.hidden,
+        rights: info.rights.as_ref().map(|r| rights_facts(r, &Names::new())),
     }
 }
 
@@ -72,6 +74,13 @@ pub fn over(info: &FileInfo) -> filesheet::Over {
         None => filesheet::Over::File {
             shortcut: info.is_shortcut,
         },
+    }
+}
+
+pub fn rights_facts(rights: &Rights, names: &Names) -> filesheet::RightsFacts {
+    filesheet::RightsFacts {
+        owner: rights.owner(names),
+        lines: rights.lines(names),
     }
 }
 
@@ -96,6 +105,7 @@ pub fn set_facts(set: &SetInfo) -> filesheet::SetFacts {
         on_disk: total(at_least_size(format_size(set.on_disk), set.partial)),
         read_only: filesheet::shared_state(set.read_only),
         hidden: filesheet::shared_state(set.hidden),
+        rights: set.rights.as_ref().map(|r| rights_facts(r, &Names::new())),
     }
 }
 
@@ -150,6 +160,8 @@ pub struct Props {
     pub(crate) picks: crate::props_host::Picks,
     pub(crate) checksums: crate::checksums::Checksums,
     pub(crate) walk: crate::props_host::WalkStop,
+    /// The names read for the owner and permissions, kept while the sheet is up.
+    pub(crate) names: Names,
     /// Which opening of the sheet window this is ([`crate::dialogs::SheetId`]).
     pub(crate) opened: u64,
 }

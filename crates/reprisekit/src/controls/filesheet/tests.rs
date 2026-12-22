@@ -129,6 +129,7 @@ fn facts(is_dir: bool) -> Facts {
         executable: false,
         can_set_executable: !is_dir,
         hidden: false,
+        rights: None,
     }
 }
 
@@ -216,6 +217,98 @@ fn a_photos_summary_ends_with_when_it_was_taken_and_its_camera() {
         "no gap for a missing date"
     );
     assert_eq!(y(&page(false, false), "sum_sep1"), None);
+}
+
+/// The rights of an item whose owner and group are both `group`, by number while None.
+fn rights(group: Option<&str>) -> RightsFacts {
+    let end = ": open, add, delete own items";
+    let name = group.unwrap_or("1001");
+    let group = format!("Group {name}");
+    RightsFacts {
+        owner: (format!("{name} (you)"), " (you)".len()),
+        lines: vec![
+            ("Owner: open, add and delete items".into(), 0),
+            (format!("{group}{end}"), end.len()),
+            ("Everyone else: add, delete own, see no names".into(), 0),
+            (format!("User 1002{end}"), end.len()),
+            ("Everyone else: open, add, delete own items".into(), 0),
+            ("Everyone else: change and run, but not open".into(), 0),
+            ("and 12 more entries".into(), 0),
+        ],
+    }
+}
+
+fn rights_page(is_dir: bool, rights: RightsFacts) -> (Form, i32) {
+    let facts = Facts {
+        rights: Some(rights),
+        ..facts(is_dir)
+    };
+    general_page(&rows(&facts), "New Folder", None, None)
+}
+
+#[test]
+fn the_owner_and_the_permissions_stand_above_the_attributes_and_fit() {
+    let ids: Vec<&str> = ["v_owner"].into_iter().chain(general::V_RIGHTS).collect();
+    for is_dir in [true, false] {
+        let (rows, h) = rights_page(is_dir, rights(None));
+        let y = |id: &str| rows.item(id).expect(id).rect.y;
+        assert!(ids.windows(2).all(|w| y(w[0]) < y(w[1])));
+        assert!(y("v_right6") + ROW_PITCH <= y("l_attr"));
+        let (plain, short) = page(is_dir);
+        let moved = y("l_attr") - plain.item("l_attr").expect("the attributes").rect.y;
+        assert_eq!(h - short, moved);
+        let mut all: Vec<_> = rows.items.iter().map(|it| it.id).collect();
+        all.sort_unstable();
+        assert!(all.windows(2).all(|w| w[0] != w[1]), "one item an id");
+        let link = RightsFacts {
+            lines: Vec::new(),
+            ..rights(None)
+        };
+        let link = rights_page(is_dir, link).0;
+        assert!(link.item("v_owner").is_some() && link.item("l_rights").is_none());
+        let build = || rights_page(is_dir, rights(None)).0;
+        let pairs = [("l_owner", "v_owner")];
+        let gaps = crate::interfaces::short_label_gaps(build, (SHEET_W, h), &pairs);
+        assert_eq!(gaps, Vec::<String>::new(), "folder: {is_dir}");
+    }
+    let over = crate::interfaces::overflows(|_, theme, text| {
+        let mut over = Vec::new();
+        for (name, is_dir) in [("folder", true), ("file", false)] {
+            let page = rights_page(is_dir, rights(None)).0;
+            page.drawn_with(&theme.paint());
+            let all = page.overflows(text, theme.fonts.size_px).into_iter();
+            let ours = all.filter(|(id, _)| ids.contains(id) || id.starts_with("l_"));
+            over.extend(ours.map(|(id, by)| (name.to_string(), id, by)));
+        }
+        over
+    });
+    assert_eq!(over, Vec::<String>::new());
+}
+
+#[test]
+fn a_late_name_takes_its_numbers_place_and_a_long_one_leaves_the_permissions_whole() {
+    let rects = |f: &Form| f.items.iter().map(|it| it.rect).collect::<Vec<_>>();
+    let wide = "\u{5de5}".repeat(30);
+    for name in ["staff", "domain-users-of-the-whole-company", &wide] {
+        let mut page = rights_page(true, rights(None)).0;
+        let before = rects(&page);
+        fill_rights(&mut page, &rights(Some(name)));
+        assert_eq!(rects(&page), before, "{name}");
+        let line = format!("Group {name}: open, add, delete own items");
+        assert_eq!(label_of(&page, "v_right1"), line);
+
+        let (t, px) = (text(), px());
+        for (id, start, end) in [
+            ("v_right1", "Group ", ": open, add, delete own items"),
+            ("v_owner", "", " (you)"),
+        ] {
+            let (it, whole) = (page.item(id).expect(id), label_of(&page, id));
+            let cut = t.ellipsize_keeping(whole, it.keep, it.rect.width, false, px);
+            assert!(cut.text.starts_with(start), "{}", cut.text);
+            assert!(cut.text.ends_with(end), "{}", cut.text);
+            assert!(cut.text.contains("...") == (name != "staff") || id == "v_owner");
+        }
+    }
 }
 
 fn label_of<'a>(page: &'a Form, id: &str) -> &'a str {
@@ -365,6 +458,7 @@ fn set_facts(has_dir: bool) -> SetFacts {
         on_disk: "8.00 KB (8,192 bytes)".into(),
         read_only: CheckState::Off,
         hidden: CheckState::Mixed,
+        rights: None,
     }
 }
 

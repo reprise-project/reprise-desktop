@@ -2,6 +2,7 @@
 
 use crate::apps::{self, AppEntry, MimeDb};
 use crate::mimetree::MimeTree;
+use crate::rights::Rights;
 use crate::stillfile::StillKind;
 pub use reprisekit::i18n::{short_size, short_size_floor};
 use reprisekit::tr;
@@ -55,6 +56,8 @@ pub struct FileInfo {
     /// The type only home's mime database could describe: the Type line, or a symlink's Target
     /// type, is blank until the host reads it ([`MimeDb::description`]).
     pub describing: Option<String>,
+    /// Its owner and permissions, None where they cannot be told.
+    pub rights: Option<Rights>,
     /// When a photo was taken and its camera, for a host that asks [`crate::media::picture`].
     pub taken: Option<i64>,
     pub camera: Option<String>,
@@ -110,6 +113,8 @@ pub struct SetInfo {
     pub walking: bool,
     /// A folder walk stopped short: the totals are floors.
     pub partial: bool,
+    /// The owner and permissions the items share, None when one has none to show.
+    pub rights: Option<Rights>,
 }
 
 pub fn glance_set(items: &[FileInfo]) -> SetInfo {
@@ -137,6 +142,7 @@ pub fn glance_set(items: &[FileInfo]) -> SetInfo {
         has_document: items.iter().any(|i| !i.is_shortcut && !i.is_dir),
         walking: false,
         partial: items.iter().any(|i| i.partial),
+        rights: Rights::shared(items.iter().map(|i| i.rights.as_ref())),
     };
     for i in items {
         if i.is_dir {
@@ -341,6 +347,7 @@ pub fn glance_in(
         launcher,
         description,
         describing,
+        rights: Rights::read(path),
     })
 }
 
@@ -385,6 +392,14 @@ fn executable_mode(mode: u32, on: bool) -> u32 {
     }
 }
 
+/// `statfs` types whose modes are fixed by the mount options.
+pub(crate) const FIXED_MODES: [libc::__fsword_t; 4] = [
+    0x4d44,      // FAT
+    0x2011_bab0, // exFAT
+    0x7366_746e, // NTFS (ntfs3)
+    0x5346_544e, // NTFS (ntfs)
+];
+
 /// What a file's mount allows of its execute bit, from `statfs` (and mountinfo for fuse).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Mount {
@@ -415,12 +430,6 @@ impl Mount {
         }
         // SAFETY: both calls returned 0, so they filled their structs.
         let (vfs, fs) = unsafe { (vfs.assume_init(), fs.assume_init()) };
-        const FIXED_MODES: [libc::__fsword_t; 4] = [
-            0x4d44,      // FAT
-            0x2011_bab0, // exFAT
-            0x7366_746e, // NTFS (ntfs3)
-            0x5346_544e, // NTFS (ntfs)
-        ];
         const FUSE: libc::__fsword_t = 0x6573_5546;
         let fixed_modes =
             FIXED_MODES.contains(&fs.f_type) || fs.f_type == FUSE && fuseblk_fixed_modes(path);

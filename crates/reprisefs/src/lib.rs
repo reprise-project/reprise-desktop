@@ -79,6 +79,7 @@ pub mod recovery;
 pub mod region;
 pub mod removal;
 pub mod replace;
+pub mod rights;
 pub mod scope;
 pub mod screenreader;
 pub mod search;

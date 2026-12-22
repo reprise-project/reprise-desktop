@@ -3,12 +3,12 @@
 use super::{
     ADVANCED, APP_ICON_PX, APP_ICON_X, APP_NAME_X, CHANGE, CHECK_DY, CHECK_PITCH, CHECK_X, COUNT,
     EXECUTABLE, Executable, FIELD, FIELD_TO_SEP, FILE_ADVANCED_RIGHT, FILE_HIDDEN_X, Facts, HIDDEN,
-    HIDDEN_NOTE, ICON_PX, ICON_Y, LABEL_X, NAME, PAGE_BOTTOM, READ_ONLY, ROW_BUTTON_DY,
-    ROW_BUTTON_RIGHT, ROW_BUTTON_W, ROW_PITCH, Row, SEP_IDS, SEP_RIGHT, SEP_TO_ROW, SET_SHEET_H,
-    SetFacts, Subject, TAIL_INLINE, TAIL_STACKED, button, check, check_enabled, name_edit, sep,
-    tick,
+    HIDDEN_NOTE, ICON_PX, ICON_Y, LABEL_X, NAME, PAGE_BOTTOM, READ_ONLY, RIGHTS, ROW_BUTTON_DY,
+    ROW_BUTTON_RIGHT, ROW_BUTTON_W, ROW_PITCH, RightsFacts, Row, SEP_IDS, SEP_RIGHT, SEP_TO_ROW,
+    SET_SHEET_H, SetFacts, Subject, TAIL_INLINE, TAIL_STACKED, button, check, check_enabled,
+    name_edit, sep, tick,
 };
-use crate::classic::widgets::{BUTTON_GAP, BUTTON_H, BUTTON_W, CheckState};
+use crate::classic::widgets::{BUTTON_GAP, BUTTON_H, BUTTON_W, CheckState, LINE_H};
 use crate::controls::form::{Form, Item};
 use crate::raster::{Canvas, Rect};
 use crate::text::escape_mnemonic;
@@ -97,6 +97,7 @@ pub fn rows(facts: &Facts) -> Vec<Row> {
         rows.push(Row::Separator);
         rows.extend(dates);
     }
+    rows.extend(facts.rights.iter().cloned().flat_map(rights_rows));
     rows.push(Row::Separator);
     rows.push(Row::Attributes {
         read_only: if facts.is_dir {
@@ -125,7 +126,7 @@ pub fn set_rows(facts: &SetFacts) -> Vec<Row> {
         value: value.clone(),
         wraps: false,
     };
-    vec![
+    let mut rows = vec![
         Row::Count {
             text: facts.count.clone(),
         },
@@ -150,6 +151,9 @@ pub fn set_rows(facts: &SetFacts) -> Vec<Row> {
             tr!("filesheet-general-size-on-disk"),
             &facts.on_disk,
         ),
+    ];
+    rows.extend(facts.rights.iter().cloned().flat_map(rights_rows));
+    rows.extend([
         Row::Separator,
         Row::Attributes {
             read_only: facts.read_only,
@@ -159,7 +163,31 @@ pub fn set_rows(facts: &SetFacts) -> Vec<Row> {
                 has_dir: facts.has_dir,
             },
         },
-    ]
+    ]);
+    rows
+}
+
+fn rights_rows(facts: RightsFacts) -> [Row; 2] {
+    [Row::Separator, Row::Rights(facts)]
+}
+
+/// The permissions' lines stand this far right of the label over them.
+const RIGHTS_INDENT: i32 = 12;
+const V_OWNER: &str = "v_owner";
+pub(super) const V_RIGHTS: [&str; RIGHTS] = [
+    "v_right0", "v_right1", "v_right2", "v_right3", "v_right4", "v_right5", "v_right6",
+];
+
+/// Puts `facts`, with names read since, into the rows of the General `page` built with as many
+/// lines.
+pub fn fill_rights(page: &mut Form, facts: &RightsFacts) {
+    let lines = V_RIGHTS.into_iter().zip(&facts.lines);
+    for (id, (line, keep)) in [(V_OWNER, &facts.owner)].into_iter().chain(lines) {
+        page.set_text(id, &escape_mnemonic(line));
+        if let Some(it) = page.item_mut(id) {
+            it.keep = *keep;
+        }
+    }
 }
 
 /// A set's 32 px picture at `s` device px a px; [`SET_ICON`] names its small icon.
@@ -230,6 +258,26 @@ pub fn general_page(
                 } else {
                     Item::label_at(ids.1, value_x, y, w, &escape_mnemonic(value))
                 });
+                y += ROW_PITCH;
+            }
+            Row::Rights(facts) => {
+                let (label, w) = (tr!("filesheet-general-owner"), value_x - LABEL_X);
+                items.push(Item::label_at("l_owner", LABEL_X, y, w, &label));
+                let ((owner, keep), w) = (&facts.owner, SEP_RIGHT - value_x);
+                let owner = Item::label_at(V_OWNER, value_x, y, w, &escape_mnemonic(owner));
+                items.push(owner.keeps(*keep));
+                y += ROW_PITCH;
+                if facts.lines.is_empty() {
+                    continue;
+                }
+                let (label, w) = (tr!("filesheet-general-permissions"), SEP_RIGHT - LABEL_X);
+                items.push(Item::label_at("l_rights", LABEL_X, y, w, &label));
+                let (x, w) = (LABEL_X + RIGHTS_INDENT, w - RIGHTS_INDENT);
+                for (id, (line, keep)) in V_RIGHTS.into_iter().zip(&facts.lines) {
+                    y += LINE_H;
+                    let line = Item::label_at(id, x, y, w, &escape_mnemonic(line));
+                    items.push(line.keeps(*keep));
+                }
                 y += ROW_PITCH;
             }
             Row::OpensWith { name } => {
@@ -334,7 +382,7 @@ pub fn general_page(
                 height = match subject {
                     Subject::File => y + TAIL_INLINE + PAGE_BOTTOM,
                     Subject::Folder => y + TAIL_STACKED + PAGE_BOTTOM,
-                    Subject::Set { .. } => SET_SHEET_H,
+                    Subject::Set { .. } => (y + TAIL_STACKED + PAGE_BOTTOM).max(SET_SHEET_H),
                 };
             }
         }

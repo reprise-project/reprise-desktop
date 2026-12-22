@@ -35,8 +35,8 @@ pub use customize::{
 };
 pub use drive::{DRIVE_SHEET_H, DriveFacts, EJECT, drive_page};
 pub use general::{
-    executable, general_page, hidden, hidden_state, read_only, rows, set_moves, set_picture,
-    set_rows, shared_state, shown_name, typed_name, wanted_name,
+    executable, fill_rights, general_page, hidden, hidden_state, read_only, rows, set_moves,
+    set_picture, set_rows, shared_state, shown_name, typed_name, wanted_name,
 };
 pub use inert::{compat_page, sharing_page};
 pub use links::{
@@ -68,6 +68,7 @@ pub struct Facts {
     pub can_set_executable: bool,
     /// The name starts with a dot, which is what hides a file here.
     pub hidden: bool,
+    pub rights: Option<RightsFacts>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -80,7 +81,20 @@ pub struct SetFacts {
     pub on_disk: String,
     pub read_only: CheckState,
     pub hidden: CheckState,
+    pub rights: Option<RightsFacts>,
 }
+
+/// An item's owner and permissions, in words.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RightsFacts {
+    /// The owner, and how many bytes at the end stay whole when a long name is cut.
+    pub owner: (String, usize),
+    /// Each line, with its kept bytes as `owner` has them. At most [`RIGHTS`] are shown; a link has
+    /// none.
+    pub lines: Vec<(String, usize)>,
+}
+
+pub const RIGHTS: usize = 7;
 
 pub fn calculating() -> String {
     tr!("filesheet-calculating")
@@ -144,7 +158,7 @@ const TAIL_STACKED: i32 = 111;
 const PAGE_BOTTOM: i32 = 36;
 const SET_SHEET_H: i32 = FOLDER_SHEET_H;
 
-const SEP_IDS: [&str; 4] = ["sep0", "sep1", "sep2", "sep3"];
+const SEP_IDS: [&str; 5] = ["sep0", "sep1", "sep2", "sep3", "sep4"];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Subject {
@@ -195,6 +209,8 @@ pub enum Row {
         /// The value may run onto a second line, inside its row's pitch: a long date.
         wraps: bool,
     },
+    /// The owner and the permissions, a line each.
+    Rights(RightsFacts),
     OpensWith {
         name: String,
     },
