@@ -334,6 +334,8 @@ pages-bind-no-key-switches-them = No key switches them.
 pages-bind-ms = { $n } ms
 pages-bind-seconds = { NUMBER($n, minimumFractionDigits: 1, maximumFractionDigits: 1, useGrouping: "false") } seconds
 pages-bind-key-switches-them = { $keys } switches them.
+# $layouts: one or more keyboard layouts, as "Hungarian and German"
+pages-bind-compose-key-differs = The Compose key does something else in { $layouts }. Pick another key.
 pages-bind-system-default = { $name } (system default)
 pages-bind-percent = { $n }%
 # A pointer speed slider's position: $step counts from 1 at Slow to $steps at Fast.

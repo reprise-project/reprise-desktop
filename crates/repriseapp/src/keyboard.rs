@@ -19,6 +19,45 @@ use wayland_client::{
 };
 use xkbcommon::xkb;
 
+/// Which of the comma-separated xkb `layouts` (each with its variant in `variants`) give the
+/// Compose key of `options` another use at every level: with several layouts, the option keeps to
+/// the first and another may define that key itself. Empty when they don't compile or no key
+/// composes.
+pub fn without_compose(layouts: &str, variants: &str, options: &str) -> Vec<usize> {
+    let context = xkb::Context::new(xkb::CONTEXT_NO_FLAGS);
+    let Some(keymap) = xkb::Keymap::new_from_names(
+        &context,
+        "",
+        "",
+        layouts,
+        variants,
+        Some(options.to_string()),
+        xkb::COMPILE_NO_FLAGS,
+    ) else {
+        return Vec::new();
+    };
+    let (low, high) = (keymap.min_keycode().raw(), keymap.max_keycode().raw());
+    let composes = |key: xkb::Keycode, layout: u32| {
+        // A key with fewer layouts repeats them, as xkb does.
+        let n = keymap.num_layouts_for_key(key);
+        n > 0
+            && (0..keymap.num_levels_for_key(key, layout % n)).any(|level| {
+                (keymap.key_get_syms_by_level(key, layout % n, level)).contains(&Keysym::Multi_key)
+            })
+    };
+    let keys: Vec<xkb::Keycode> = (low..=high)
+        .map(xkb::Keycode::new)
+        .filter(|&key| composes(key, 0))
+        .collect();
+    if keys.is_empty() {
+        return Vec::new();
+    }
+    (0..keymap.num_layouts())
+        .filter(|&k| !keys.iter().any(|&key| composes(key, k)))
+        .map(|k| k as usize)
+        .collect()
+}
+
 /// The wl_keyboard's user data; its state is [`Host::xkb`].
 pub(crate) struct KeyboardData;
 
@@ -401,6 +440,22 @@ mod tests {
         let down = xkb.key(2, 30, true).expect("a keymap");
         assert_eq!(down.utf8.as_deref(), Some("a"));
         assert!(!matches!(xkb.compose, Compose::Unloaded));
+    }
+
+    #[test]
+    fn a_layout_with_its_own_use_of_the_compose_key_is_without_compose() {
+        let us_colemak = |options| without_compose("us,us", ",colemak", options);
+        let us_hu = |options| without_compose("us,hu", "", options);
+        assert_eq!(us_colemak("compose:caps"), [1], "Backspace there");
+        assert_eq!(us_colemak("compose:caps-altgr"), [1]);
+        assert_eq!(us_colemak("compose:rwin"), [0; 0]);
+        assert_eq!(us_hu("compose:ralt"), [1], "AltGr there");
+        for third_level in ["compose:caps-altgr", "compose:lwin-altgr"] {
+            assert_eq!(us_hu(third_level), [0; 0], "{third_level}");
+        }
+        let us_de = without_compose("us,de", "", "compose:102-altgr");
+        assert_eq!(us_de, [1], "its < > key has four levels of its own");
+        assert_eq!(us_hu("compose:none"), [0; 0], "no key composes");
     }
 
     static COMPOSE_GATE: std::sync::Mutex<()> = std::sync::Mutex::new(());

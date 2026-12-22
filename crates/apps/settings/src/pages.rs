@@ -460,6 +460,8 @@ pub const KB_DOWN: &str = "kb_down";
 /// The Compose key and Caps Lock drop-downs, each editing its part of `[keyboard] options`.
 pub const KB_COMPOSE: &str = "kb_compose";
 pub const KB_CAPS: &str = "kb_caps";
+/// The line under the xkb options: what they are, or which layouts use the Compose key otherwise.
+pub const KB_OPTIONS_NOTE: &str = "options_hint";
 /// The keyboard model combo, its rows standing for `[keyboard] model` codes.
 pub const KB_MODEL: &str = "kb_model";
 /// The note under the Layouts list naming the keys that switch layouts ([`show_keys`]).
