@@ -282,15 +282,22 @@ pub async fn serve<D, I, L>(
     });
     let (alive, mut all_closed) = mpsc::channel::<Infallible>(1);
     tokio::pin!(stop);
-    let mut report =
-        tokio::time::interval_at(tokio::time::Instant::now() + REPORT_EVERY, REPORT_EVERY);
-    report.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    // No timer runs until a refusal starts a minute of them.
+    let report_due = || async {
+        logins.first_refusal().await;
+        tokio::time::sleep(REPORT_EVERY).await;
+    };
+    let report = report_due();
+    tokio::pin!(report);
     loop {
         tokio::select! {
             () = &mut stop => break,
-            _ = report.tick() => if let Some(line) = logins.refusals_report() {
-                log::info!("{line}");
-            },
+            () = &mut report => {
+                if let Some(line) = logins.refusals_report() {
+                    log::info!("{line}");
+                }
+                report.set(report_due());
+            }
             Some(request) = server.disconnect.recv() => answer(&shared, request),
             arrival = intake.next() => {
                 let (incoming, peer, admission) = match arrival {

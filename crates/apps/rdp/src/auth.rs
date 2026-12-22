@@ -19,7 +19,7 @@ use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::Duration;
-use tokio::sync::watch;
+use tokio::sync::{Notify, watch};
 use tokio::time::Instant;
 use zeroize::Zeroizing;
 
@@ -48,9 +48,9 @@ const HELPER_LIMIT: Duration = Duration::from_secs(30);
 pub const REFUSE_DELAY: Duration = Duration::from_secs(3);
 
 /// [`throttle::Throttle`] on tokio's clock, so tests with paused time move it, and the refusals
-/// before a login it counts.
+/// before a login it counts, with a wake at the first of them.
 #[derive(Default)]
-pub struct Throttle(throttle::Throttle, Refusals);
+pub struct Throttle(throttle::Throttle, Refusals, Arc<Notify>);
 
 impl Throttle {
     pub fn delay(&self, peer: IpAddr) -> Duration {
@@ -90,11 +90,11 @@ impl Throttle {
     ) {
         if self.1.log_in_full(kind) {
             log::log!(level, "{peer}: {why}");
+            self.2.notify_one();
         }
     }
 
-    /// The refusals counted since the last report, taken every
-    /// [`repriselogin::refusals::REPORT_EVERY`].
+    /// The refusals counted since the last report.
     pub fn refusals_report(&mut self) -> Option<String> {
         self.1.report()
     }
@@ -181,10 +181,14 @@ pub trait Logins {
     fn refused(&self, level: Level, peer: SocketAddr, _kind: &'static str, why: impl Display) {
         log::log!(level, "{peer}: {why}");
     }
-    /// The refusals held back since the last report, taken every
-    /// [`repriselogin::refusals::REPORT_EVERY`].
+    /// The refusals held back since the last report, taken
+    /// [`repriselogin::refusals::REPORT_EVERY`] after [`Logins::first_refusal`].
     fn refusals_report(&self) -> Option<String> {
         None
+    }
+    /// Ends at the first refusal logged since the last report.
+    fn first_refusal(&self) -> impl Future<Output = ()> {
+        std::future::pending()
     }
 }
 
@@ -239,6 +243,11 @@ impl Logins for PasswordLogins {
 
     fn refusals_report(&self) -> Option<String> {
         self.throttle.lock().unwrap().refusals_report()
+    }
+
+    async fn first_refusal(&self) {
+        let first = self.throttle.lock().unwrap().2.clone();
+        first.notified().await;
     }
 }
 
@@ -635,6 +644,26 @@ impl CredentialValidator for HandedOverCheck {
 pub(crate) mod tests {
     use super::*;
     use repriselogin::throttle::{FREE_FAILURES, PAUSE, PAUSE_AFTER};
+
+    #[tokio::test(start_paused = true)]
+    async fn a_refusal_starts_the_wait_for_a_report_and_a_quiet_server_starts_none() {
+        let throttle = Arc::<Mutex<Throttle>>::default();
+        let logins = PasswordLogins::sharing("alice".into(), throttle);
+        let started = || async {
+            let first = logins.first_refusal();
+            (tokio::time::timeout(Duration::from_secs(600), first).await).is_ok()
+        };
+        assert!(!started().await, "no refusal");
+        let peer = SocketAddr::from(([192, 0, 2, 1], 40000));
+        for _ in 0..2 {
+            logins.refused(Level::Info, peer, "full", "closed");
+        }
+        assert!(started().await);
+        assert!(!started().await, "the second waits for the same report");
+        assert!(logins.refusals_report().is_some());
+        logins.refused(Level::Info, peer, "full", "closed");
+        assert!(started().await, "the first after the report");
+    }
 
     #[test]
     fn the_helper_is_the_reprise_beside_the_server() {
