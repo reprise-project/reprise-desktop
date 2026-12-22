@@ -39,13 +39,14 @@ use smithay::{
     backend::{
         allocator::{Fourcc, Modifier, dmabuf::Dmabuf},
         renderer::{
-            Bind, Color32F, Frame as _, Renderer,
+            Bind, Color32F, Frame as _, ImportMem, Renderer,
             damage::OutputDamageTracker,
             element::{
                 Element, Id, Kind, RenderElement,
+                texture::TextureRenderElement,
                 utils::{Relocate, RelocateRenderElement},
             },
-            gles::{GlesRenderer, GlesTarget},
+            gles::{GlesRenderer, GlesTarget, GlesTexture},
             sync::SyncPoint,
         },
     },
@@ -764,11 +765,11 @@ fn rows_of(rects: &[Rectangle<i32, Buffer>], size: Size<i32, Physical>) -> Range
     top..bottom.max(top)
 }
 
-fn draw(
+fn draw<E: RenderElement<GlesRenderer>>(
     renderer: &mut GlesRenderer,
     readbacks: &mut Readbacks,
     (size, scale, transform): View,
-    elements: &[OutputElement],
+    elements: &[E],
     clear: Color32F,
     target: Target<'_>,
 ) -> Result<Drawn, String> {
@@ -1170,6 +1171,7 @@ fn render_framed(state: &mut State, w: WindowId, target: Target<'_>) -> Result<D
     let win = state.win(w).ok_or("the window is gone")?;
     let (tree, frame) = (win.tree, frame_shown(win));
     let shadow = win.shadow.map(reprisescene::NodeId::from);
+    let under = state.glass_under(w);
     let State {
         backend,
         captures,
@@ -1181,7 +1183,7 @@ fn render_framed(state: &mut State, w: WindowId, target: Target<'_>) -> Result<D
     let (renderer, readbacks) = capture_renderer(backend, captures)?;
     crate::gpufence::ready(renderer)?;
     let elements: Vec<OutputElement> = if let Some(o) = output.filter(|_| !locked) {
-        // Opaque glass: a blur of what lies behind would show what the window covers.
+        // No blur of what lies behind, which would show what the window covers.
         let settings = reprisekit::glass::Settings {
             transparency: false,
             ..config.glass
@@ -1212,15 +1214,46 @@ fn render_framed(state: &mut State, w: WindowId, target: Target<'_>) -> Result<D
     } else {
         Vec::new()
     };
+    let clear = Color32F::TRANSPARENT;
+    if let Some(under) = under.filter(|_| !elements.is_empty()) {
+        let picture = [over_colour(renderer, &elements, (size, scale), under)?];
+        let at = (size, 1.0, Transform::Normal);
+        return draw(renderer, readbacks, at, &picture, clear, target);
+    }
     let at = (size, scale, Transform::Normal);
-    draw(
-        renderer,
-        readbacks,
-        at,
-        &elements,
-        Color32F::TRANSPARENT,
-        target,
-    )
+    draw(renderer, readbacks, at, &elements, clear, target)
+}
+
+/// `elements` drawn `size` large at `scale` and laid over the colour `under`, what they leave clear
+/// left clear: one element, for a view at scale 1.
+fn over_colour(
+    renderer: &mut GlesRenderer,
+    elements: &[OutputElement],
+    (size, scale): (Size<i32, Physical>, f64),
+    under: [u8; 3],
+) -> Result<TextureRenderElement<GlesTexture>, String> {
+    let mut target = crate::offscreen::Target::new(renderer, size, scale)?;
+    target.render(renderer, elements)?;
+    let mut still = target.read(renderer)?;
+    let whole = crate::raster::Rect::new(0, 0, size.w, size.h);
+    crate::screenshot::lay_over(&mut still, whole, 1.0, whole, under);
+    let bytes: Vec<u8> = still.pixels.iter().flat_map(|p| p.to_le_bytes()).collect();
+    let texture = renderer
+        .import_memory(&bytes, Fourcc::Argb8888, (size.w, size.h).into(), false)
+        .map_err(|e| e.to_string())?;
+    Ok(TextureRenderElement::from_static_texture(
+        Id::new(),
+        renderer.context_id(),
+        (0.0, 0.0),
+        texture,
+        1,
+        Transform::Normal,
+        None,
+        None,
+        None,
+        None,
+        Kind::Unspecified,
+    ))
 }
 
 /// Sends `c` to `session` when its size is not the one last sent.
@@ -4089,6 +4122,32 @@ mod tests {
             "the title bar above it"
         );
         assert!(!picture.contains(&UNWRITTEN), "every pixel drawn");
+        client.ext_end(&mut h, s);
+    }
+
+    #[test]
+    fn a_framed_glass_window_capture_is_opaque_with_clear_corners() {
+        let Some(mut h) = drawing() else { return };
+        h.state.config =
+            crate::config::Config::parse("[appearance]\ninterface = \"glass\"\n").unwrap();
+        h.output("TEST-1", 1024, 768);
+        let mut c = h.connect();
+        let t = h.map_toplevel(&mut c, "test.app", 200, 100);
+        h.draw_self(&mut c, t, 0xff20_4060);
+        assert!(h.state.glass_under(t.id).is_some(), "a see-through frame");
+        let size = super::window_size(&h.state, t.id, true).expect("mapped");
+        let mut client = h.connect_portal_capture((size.w, size.h));
+        let mut s = client.framed_session(&mut h);
+        let (buffer, memory) = client.filled_buffer(0xdead_beef);
+        client.ext_frame_into(&mut h, &mut s, &buffer);
+        land(&mut h);
+        client.roundtrip(&mut h);
+        let picture = crate::harness::CaptureClient::pixels(&memory);
+        let at = |x: i32, y: i32| picture[(y * size.w + x) as usize];
+        assert_eq!(at(0, 0), 0, "outside the round corner");
+        for (x, y) in [(size.w / 2, 4), (3, size.h / 2), (size.w / 2, size.h / 2)] {
+            assert_eq!(at(x, y) >> 24, 0xff, "{x},{y}");
+        }
         client.ext_end(&mut h, s);
     }
 

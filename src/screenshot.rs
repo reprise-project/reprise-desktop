@@ -339,14 +339,9 @@ impl State {
     /// has it. None for a window that draws its own frame, whose round corners and their soft
     /// edges would turn black.
     fn solid_under(&self, w: WindowId) -> Option<(Rect, [u8; 3])> {
-        let glass = &self.config.glass;
         let win = self.win(w)?;
-        if win.has_frame() && self.config.theme.glass().is_some() && glass.see_through() {
-            let surface = match self.draws_active(w) {
-                true => tint::Surface::Active,
-                false => tint::Surface::Inactive,
-            };
-            return Some((win.frame_rect(), tint::backing(glass, surface)));
+        if let Some(under) = self.glass_under(w) {
+            return Some((win.frame_rect(), under));
         }
         let own_shape = win.csd || win.override_redirect;
         if own_shape && !win.maximized && !win.fullscreen {
@@ -355,6 +350,20 @@ impl State {
         let (x, y) = win.client_origin();
         let client = Rect::new(x, y, win.geom.client.width, win.geom.client.height);
         Some((client, [0; 3]))
+    }
+
+    /// The colour a picture of `w` alone, with nothing behind its glass, lays its glass frame over:
+    /// the opaque glass's. None for any other frame.
+    pub(crate) fn glass_under(&self, w: WindowId) -> Option<[u8; 3]> {
+        let glass = &self.config.glass;
+        let glassy = self.win(w)?.has_frame() && self.config.theme.glass().is_some();
+        (glassy && glass.see_through()).then(|| {
+            let surface = match self.draws_active(w) {
+                true => tint::Surface::Active,
+                false => tint::Surface::Inactive,
+            };
+            tint::backing(glass, surface)
+        })
     }
 
     /// Where a picture of a window's `rect` alone goes: the part to picture, cut like a window
@@ -479,7 +488,7 @@ fn no_glass(ctx: &crate::glass::GlassCtx, output: &Output, settings: &reprisekit
 
 /// Lay the part `over` of `still`, a picture of `area` at `scale`, over the colour `under`, its
 /// clear pixels left clear. `area` and `over` are in layout coordinates.
-fn lay_over(still: &mut Canvas, area: Rect, scale: f64, over: Rect, under: [u8; 3]) {
+pub(crate) fn lay_over(still: &mut Canvas, area: Rect, scale: f64, over: Rect, under: [u8; 3]) {
     let start = |v: i32| (f64::from(v.max(0)) * scale).floor() as usize;
     let end = |v: i32| (f64::from(v.max(0)) * scale).ceil() as usize;
     let (x, y) = (over.x - area.x, over.y - area.y);
