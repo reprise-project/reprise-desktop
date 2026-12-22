@@ -9,6 +9,8 @@ use reprisefs::netshare::{self, Problem, Share};
 use reprisefs::udisks::{self, Error, Snapshot, Udisks};
 use zeroize::Zeroizing;
 
+use crate::model::Target;
+
 const PROPERTIES: &str = "org.freedesktop.DBus.Properties";
 const LOGIN: &str = "org.freedesktop.login1";
 const SESSION_IFACE: &str = "org.freedesktop.login1.Session";
@@ -27,7 +29,7 @@ pub enum Msg {
         result: Result<String, Error>,
     },
     Removed {
-        disk: String,
+        target: Target,
         result: Result<(), Error>,
     },
     /// gvfs's mounts, after every change.
@@ -128,11 +130,16 @@ impl Calls {
         }
     }
 
-    pub fn remove(&self, disk: String) {
+    /// Safely removes the drive or disk image `target`.
+    pub fn remove(&self, target: Target) {
         self.spawn("remove", move |u, p| {
             let snap = u.snapshot();
-            let result = u.safely_remove(&snap, &disk);
-            p.post(Msg::Removed { disk, result });
+            let result = match &target {
+                Target::Disk(disk) => u.safely_remove(&snap, disk),
+                Target::Image(loop_path) => u.eject_image(&snap, loop_path),
+                Target::Mount(_) => return,
+            };
+            p.post(Msg::Removed { target, result });
         });
     }
 }
