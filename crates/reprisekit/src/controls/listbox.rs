@@ -73,6 +73,9 @@ pub struct ListBox {
     /// The detail draws as a column against the rows' right end, aligned right in the row's ink
     /// (a part's size), at most half the labels' room, and the labels end short of it.
     pub detail_right: bool,
+    /// Each item is two file names with this mark between them: one too long for its row has both
+    /// names cut in their middle and keeps the mark.
+    pub names_mark: Option<&'static str>,
     /// Parallel to `items`: how many rows high each row is. Empty for a list of one-row rows; a
     /// missing or 0 entry is 1. A row spanning more draws its icon as a [`picture_px`] picture.
     pub spans: Vec<usize>,
@@ -103,6 +106,7 @@ impl ListBox {
             tall: false,
             meters: Vec::new(),
             detail_right: false,
+            names_mark: None,
             spans: Vec::new(),
             enabled: true,
         }
@@ -668,7 +672,11 @@ pub fn draw_focused<I: Borrow<Canvas>>(
         };
         let tx = inner.x + row_text_x(lb, lay, icons, i) * s;
         let label_w = row_room(lb, lay, icons, i, label_w, s);
-        let label = text.ellipsize(&lb.items[i], label_w, false, px);
+        let item = lb.items[i].as_str();
+        let label = match lb.names_mark.and_then(|m| Some((m, item.split_once(m)?))) {
+            Some((mark, (a, b))) => text.ellipsize_names((a, mark, b), label_w, false, px),
+            None => text.ellipsize(item, label_w, false, px),
+        };
         let tw = text.pinned(label.lang).measure(&label.text, false, px);
         let greyed = !lb.enabled || lb.greyed.get(i).copied().unwrap_or(false);
         let (fg, bg) = if mark.selected && !boxed {

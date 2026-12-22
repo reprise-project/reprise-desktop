@@ -2385,6 +2385,40 @@ impl TextRenderer {
         self.ellipsize_keeping(name, name.len() - from, width, bold, size_px)
     }
 
+    /// Two file names with `mark` between them cut to fit `width`, each in its middle
+    /// ([`TextRenderer::ellipsize_name`]): the shorter keeps what it needs of its half, and the
+    /// longer takes the rest.
+    pub fn ellipsize_names(
+        &self,
+        (first, mark, second): (&str, &str, &str),
+        width: i32,
+        bold: bool,
+        size_px: u32,
+    ) -> Cut<'static> {
+        let whole = [first, mark, second].concat();
+        let lang = self.lang_for(&whole);
+        let r = self.pinned(lang);
+        let wide = |s: &str| r.measure(s, bold, size_px);
+        if !r.cuts(&whole, width, bold, size_px) {
+            return Cut {
+                text: whole.into(),
+                lang,
+            };
+        }
+        let room = (width - wide(mark)).max(0);
+        let first_w = match (wide(first), wide(second)) {
+            (a, _) if a <= room / 2 => a,
+            (_, b) if b <= room / 2 => room - b,
+            _ => room / 2,
+        };
+        let cut = |s, w| r.ellipsize_name(s, w, bold, size_px).text.into_owned();
+        let text = [&cut(first, first_w), mark, &cut(second, room - first_w)].concat();
+        Cut {
+            text: text.into(),
+            lang,
+        }
+    }
+
     /// Each of `labels`, a text and its width, cut as [`TextRenderer::ellipsize`] cuts it unless
     /// another of them would cut to the same text. Then the start they share gives way: the cut
     /// keeps what follows it ("speech-d...espeak-ng"), or, when that does not fit, starts there

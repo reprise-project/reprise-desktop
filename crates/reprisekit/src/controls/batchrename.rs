@@ -32,6 +32,8 @@ const STATUS_Y: i32 = 304;
 const BUTTONS_Y: i32 = 320;
 const BUTTON_GAP: i32 = 6;
 
+const ARROW: &str = "  \u{2192}  ";
+
 /// What the dialog's controls hold.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Fields {
@@ -114,7 +116,11 @@ pub fn form(f: &Fields) -> Form {
         PREVIEW,
         Rect::new(MARGIN, LIST_Y, right - MARGIN, LIST_H),
         Control::ListBox {
-            list: ListBox::new(Vec::new(), None),
+            list: ListBox {
+                detail_right: true,
+                names_mark: Some(ARROW),
+                ..ListBox::default()
+            },
             icons: Vec::new(),
         },
     ));
@@ -162,13 +168,20 @@ pub fn follow(form: &mut Form) {
     }
 }
 
-/// Lists `rows` as `old -> new`, each problem dimmed after its row and the first one picked and
-/// in view; the line under the list counts the problems. OK is live only with `ok`.
+/// Lists `rows` as `old -> new`, each problem in a column at the right and the first one picked and
+/// in view; the line under the list counts the problems. A row with a problem tips its whole names
+/// and the problem. OK is live only with `ok`.
 pub fn set_preview(form: &mut Form, rows: &[Row], ok: bool) {
     if let Some(Control::ListBox { list, .. }) = form.item_mut(PREVIEW).map(|i| &mut i.control) {
         list.items = rows
             .iter()
-            .map(|r| format!("{}  \u{2192}  {}", r.old, r.new))
+            .map(|r| [&r.old, ARROW, &r.new].concat())
+            .collect();
+        list.tips = (rows.iter().zip(&list.items))
+            .map(|(r, names)| match &r.problem {
+                Some(problem) => format!("{names}\n{problem}"),
+                None => String::new(),
+            })
             .collect();
         list.detail = rows
             .iter()
@@ -280,6 +293,40 @@ mod tests {
         assert!(ok(&f));
     }
 
+    /// Names of one stem differ at their end, so a row too long for the list cuts each name in its
+    /// middle and leaves the reason whole beside them; the row's tip has all of it.
+    #[test]
+    fn a_long_row_keeps_the_end_of_both_names_and_tips_them_whole_with_the_reason() {
+        let (old, new) = (
+            "Letter to the housing office number 45.txt",
+            "Letter to the housing office number 44.txt",
+        );
+        let mut f = form(&sample());
+        let row = Row {
+            old: old.into(),
+            new: new.into(),
+            problem: Some("name in use".into()),
+        };
+        set_preview(&mut f, &[row], false);
+        let Control::ListBox { list, .. } = &f.item(PREVIEW).expect("the list").control else {
+            unreachable!()
+        };
+        assert!(list.detail_right, "the reason has a column of its own");
+        assert_eq!(list.tips, [format!("{old}{ARROW}{new}\nname in use")]);
+        let text = TextRenderer::load(&Theme::default().fonts);
+        let cut = text.ellipsize_names((old, ARROW, new), 240, false, 11);
+        let (a, b) = cut.text.split_once(ARROW).expect("the arrow stays");
+        assert!(a.starts_with("Let") && a.ends_with("45.txt"), "{a}");
+        assert!(b.starts_with("Let") && b.ends_with("44.txt"), "{b}");
+        assert!(text.measure(&cut.text, false, 11) <= 240);
+        let cut = text.ellipsize_names(("a.txt", ARROW, new), 240, false, 11);
+        assert!(
+            cut.text.starts_with(&format!("a.txt{ARROW}Letter to the")),
+            "{}",
+            cut.text
+        );
+    }
+
     #[test]
     fn the_first_unusable_name_is_scrolled_into_view_and_no_problem_leaves_the_list_where_it_is() {
         let many = |bad: Option<usize>| -> Vec<Row> {
@@ -364,9 +411,21 @@ mod tests {
             ..rows()[1].clone()
         }];
         set_preview(&mut number, &ok, true);
+        let mut long = form(&sample());
+        let clash = |n: u32| Row {
+            old: format!("Letter to the housing office number {n}.txt"),
+            new: "Letter to the housing office number 44.txt".into(),
+            problem: Some("name in use".into()),
+        };
+        set_preview(&mut long, &[clash(43), clash(45)], false);
         let mut got = Vec::new();
         for (name, theme) in looks() {
-            for (state, f) in [("replace with a clash", &replace), ("number", &number)] {
+            let states = [
+                ("replace with a clash", &replace),
+                ("number", &number),
+                ("long names", &long),
+            ];
+            for (state, f) in states {
                 for s in [1, 2] {
                     got.push((format!("{name} {state} {s}"), fnv(&drawn(&theme, f, s))));
                 }
