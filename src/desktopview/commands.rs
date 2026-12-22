@@ -893,6 +893,11 @@ impl State {
                     self.rotate_files(self.aimed_files(i), cw);
                 }
             }
+            Dc::Play | Dc::Enqueue => {
+                if let Some((songs, _)) = target.and_then(|i| self.playable(i)) {
+                    self.play_files(&songs, cmd == Dc::Enqueue);
+                }
+            }
             Dc::CopyAsPath => {
                 if let Some(i) = target {
                     self.copy_paths(&self.aimed_paths(i));

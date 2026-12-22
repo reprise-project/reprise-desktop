@@ -3801,7 +3801,9 @@ impl Explorer {
     /// Starts each of `argvs` in `app`'s scope and in `dir`, the folder its entry, named `name`,
     /// starts in. With a folder, or for an entry whose running instance may take the start over
     /// D-Bus ([`reprisefs::apps::bus_entry`]), Explorer starts them itself once their tokens are in
-    /// ([`Explorer::launch`]), so a start that fails raises a box.
+    /// ([`Explorer::launch`]), so a start that fails raises a box. So does Explorer running for one
+    /// job, which asks before it quits: a start a quitting program makes has no token, and the
+    /// player already running would stay behind.
     pub(crate) fn start_app(
         &mut self,
         argvs: Vec<Vec<std::ffi::OsString>>,
@@ -3827,7 +3829,7 @@ impl Explorer {
         let bus = (app.as_ref())
             .and_then(|app| reprisefs::apps::bus_entry(&self.app_index, app))
             .map(|e| std::sync::Arc::new((e.clone(), terminal)));
-        if dir.is_none() && bus.is_none() && answered.is_none() {
+        if dir.is_none() && bus.is_none() && answered.is_none() && !self.alone {
             return Reply {
                 spawn: argvs,
                 spawn_app: app,
@@ -4640,6 +4642,7 @@ impl Explorer {
             }
             Some(Alone::EmptyBin) => self.confirm_empty_bins(ctx),
             Some(Alone::Rotate { paths, cw }) => self.rotate_paths(paths.clone(), *cw, ctx),
+            Some(Alone::Play { paths, enqueue }) => self.play_paths(paths.clone(), *enqueue, ctx),
             Some(Alone::Zip(paths)) => self.zip_paths(paths.clone(), ctx),
             Some(Alone::Print(paths)) => {
                 // The shell sends files only; a stat here would block on a stalled mount.
@@ -5032,6 +5035,9 @@ enum Alone {
     EmptyBin,
     /// `--rotate cw|ccw PICTURES...`: Rotate Clockwise or Counterclockwise on the PICTURES.
     Rotate { paths: Vec<PathBuf>, cw: bool },
+    /// `--play FILES...` and `--enqueue FILES...`: Play and Add to Playlist (`enqueue`) on the
+    /// FILES, all songs or all videos.
+    Play { paths: Vec<PathBuf>, enqueue: bool },
     /// `--zip PATHS...`: Send To > Compressed (zipped) Folder on the PATHS.
     Zip(Vec<PathBuf>),
     /// `--print FILES...`: Print on the FILES, which are not folders.
@@ -5174,6 +5180,10 @@ fn parse_args(args: impl IntoIterator<Item = std::ffi::OsString>) -> Start {
             })
             .zip(absolute_paths(args.by_ref()))
             .map(|(cw, paths)| Alone::Rotate { paths, cw }),
+        Some(flag @ ("--play" | "--enqueue")) => {
+            let enqueue = flag == "--enqueue";
+            absolute_paths(args.by_ref()).map(|paths| Alone::Play { paths, enqueue })
+        }
         Some("--zip") => absolute_paths(args.by_ref()).map(Alone::Zip),
         Some("--print") => absolute_paths(args.by_ref()).map(Alone::Print),
         Some("--extract") => (args.next())
@@ -5202,6 +5212,7 @@ fn parse_args(args: impl IntoIterator<Item = std::ffi::OsString>) -> Start {
             }
             Alone::Delete { paths, .. }
             | Alone::Rotate { paths, .. }
+            | Alone::Play { paths, .. }
             | Alone::Zip(paths)
             | Alone::Print(paths)
             | Alone::Extract(_, paths) => paths[0].parent().map_or(Place::Home, Place::from_path),

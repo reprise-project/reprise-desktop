@@ -161,6 +161,15 @@ pub fn take_recorded_launch(
 /// Hand a taken launch back at turn count `turns`, keeping its time: its window withdrew while it
 /// still had the focus, so every turn since went to its program or to Reprise. The program's next
 /// window (after a toolkit's first map, a splash, a chooser) takes the focus in its place.
+/// The launch of process `pid`, left in place for its own window, while it still counts at turn
+/// count `turns`.
+pub fn waiting_launch(pid: i32, turns: u64) -> Option<Launch> {
+    let now = Instant::now();
+    (lock(&LAUNCHES).iter())
+        .find(|l| l.pid == pid && l.turns == turns && now.duration_since(l.at) < LAUNCH_GRACE)
+        .cloned()
+}
+
 pub fn give_back(launch: Launch, turns: u64) {
     let mut v = lock(&LAUNCHES);
     if Instant::now().duration_since(launch.at) < LAUNCH_GRACE {

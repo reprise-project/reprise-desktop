@@ -730,9 +730,13 @@ impl Explorer {
     /// the starts would race for the playlist's order.
     pub(crate) fn enqueuer(&mut self, ctx: &Ctx) -> Option<reprisefs::apps::AppEntry> {
         let (mime, paths) = playlist(self.picked_playable(self.picked_plays()?))?;
+        self.enqueuer_of(&mime, paths.len(), ctx)
+    }
+
+    /// [`reprisefs::media::enqueuer`] by the lists and programs this window reads.
+    fn enqueuer_of(&mut self, mime: &str, files: usize, ctx: &Ctx) -> Option<apps::AppEntry> {
         self.app_index.ready();
-        let at = self.defaults(ctx).default_app(&mime, &self.app_index)?;
-        enqueues(&self.app_index[at]).filter(|e| paths.len() == 1 || e.takes_file_list())
+        reprisefs::media::enqueuer(&self.defaults(ctx), &self.app_index, mime, files)
     }
 
     /// Add to Playlist: the picked songs or videos in the order the view shows them, added to
@@ -742,13 +746,60 @@ impl Explorer {
             return Reply::none();
         };
         let paths: Vec<PathBuf> = self.picked().map(|(_, it)| it.path.clone()).collect();
-        match apps::launch_plan(&app, &repriseconf::current().terminal) {
+        self.enqueue(&app, &paths, ctx)
+    }
+
+    /// `paths`, songs or videos in playing order, added to the playlist of `app`
+    /// ([`Explorer::enqueuer`]).
+    fn enqueue(&mut self, app: &apps::AppEntry, paths: &[PathBuf], ctx: &mut Ctx) -> Reply {
+        match apps::launch_plan(app, &repriseconf::current().terminal) {
             Ok(plan) => {
-                let argvs = plan.open_argvs(&paths);
+                let argvs = plan.open_argvs(paths);
                 self.start_app(argvs, Some(plan.app_id()), plan.dir.clone(), &app.name)
             }
             Err(refused) => self.exec_refused(&refused, ctx),
         }
+    }
+
+    /// The desktop's Play, or its Add to Playlist with `enqueue`, on `paths`, all songs or all
+    /// videos, once a listing thread has read the first one's type.
+    pub(crate) fn play_paths(
+        &mut self,
+        paths: Vec<PathBuf>,
+        enqueue: bool,
+        ctx: &mut Ctx,
+    ) -> Reply {
+        let globs = self.globs.clone();
+        let work = move |_: &Gate| {
+            let mime = (paths.first()).and_then(|p| reprisefs::apps::mime_of_in(&globs, p));
+            (paths, mime.unwrap_or_default())
+        };
+        let title = match enqueue {
+            true => tr!("play-enqueue-title"),
+            false => tr!("play-no-player-title"),
+        };
+        self.act(
+            ctx,
+            Action::reads(title),
+            work,
+            move |ex, (paths, mime), ctx| {
+                if !enqueue {
+                    return ex.play(&mime, &paths, ctx);
+                }
+                match ex.enqueuer_of(&mime, paths.len(), ctx) {
+                    Some(app) => ex.enqueue(&app, &paths, ctx),
+                    None => ex.no_player(&tr!("play-enqueue-title"), &mime, ctx),
+                }
+            },
+        )
+    }
+
+    fn no_player(&mut self, title: &str, mime: &str, ctx: &mut Ctx) -> Reply {
+        let text = match reprisefs::media::is_video(mime) {
+            true => tr!("play-no-player-videos"),
+            false => tr!("play-no-player-music"),
+        };
+        self.warning_over(None, title, text, ctx)
     }
 
     /// `paths`, songs or videos in playing order, in the first one's default program for `mime`,
@@ -758,11 +809,7 @@ impl Explorer {
         let defaults = self.defaults(ctx);
         let found = defaults.default_app(mime, &self.app_index);
         let Some(app) = found.map(|i| self.app_index[i].clone()) else {
-            let text = match reprisefs::media::is_video(mime) {
-                true => tr!("play-no-player-videos"),
-                false => tr!("play-no-player-music"),
-            };
-            return self.warning_over(None, &tr!("play-no-player-title"), text, ctx);
+            return self.no_player(&tr!("play-no-player-title"), mime, ctx);
         };
         let terminal = repriseconf::current().terminal.clone();
         let plan = match apps::launch_plan(&app, &terminal) {
@@ -3622,37 +3669,6 @@ pub(crate) fn play_argvs(
 fn plays_last_handed(app: &reprisefs::apps::AppEntry) -> bool {
     let program = reprisefs::recent::program_of(&reprisefs::apps::exec_argv(&app.exec_line));
     app.id.stem() == "org.gnome.Rhythmbox3" || program.as_deref() == Some("rhythmbox")
-}
-
-/// `app` with the command that adds files to its playlist, starting it when it is not running: its
-/// `enqueue` desktop action, else the switch its player documents. A Snap or Flatpak has only
-/// the action, as its command line may not pass a switch on. None when neither takes files.
-pub(crate) fn enqueues(app: &reprisefs::apps::AppEntry) -> Option<reprisefs::apps::AppEntry> {
-    let with = |exec_line: String| {
-        let entry = reprisefs::apps::AppEntry {
-            exec_line,
-            ..app.clone()
-        };
-        entry.takes_files().then_some(entry)
-    };
-    let action = (app.actions.iter()).find(|a| a.id.eq_ignore_ascii_case("enqueue"));
-    if let Some(entry) = action.and_then(|a| with(a.exec_line.clone())) {
-        return Some(entry);
-    }
-    if app.origin.is_some() {
-        return None;
-    }
-    let switch = match app.id.stem() {
-        "audacious" => "--enqueue",
-        "org.strawberrymusicplayer.strawberry" => "--append",
-        "vlc" => "--one-instance --playlist-enqueue",
-        "org.gnome.Rhythmbox3" => return with("rhythmbox-client --enqueue %U".into()),
-        _ => return None,
-    };
-    let code = ["%U", "%F", "%u", "%f"]
-        .into_iter()
-        .find(|c| app.exec_line.contains(c))?;
-    with((app.exec_line).replacen(code, &format!("{switch} {code}"), 1))
 }
 
 /// The types a program declares to take [`write_playlist`]'s list.
