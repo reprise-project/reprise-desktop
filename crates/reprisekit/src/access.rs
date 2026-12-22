@@ -317,6 +317,8 @@ pub struct Published {
     nodes: HashMap<NodeId, Node>,
     parents: HashMap<NodeId, NodeId>,
     live: bool,
+    /// The adapter was told that its window has the keyboard.
+    focused: bool,
 }
 
 impl Published {
@@ -532,6 +534,13 @@ impl Published {
         self.nodes.clear();
         self.parents.clear();
         self.live = false;
+    }
+
+    /// What to tell the adapter of its window's keyboard, None when it knows. An adapter whose
+    /// first tree is focused already sends no `window:activate`, so the focus waits for that tree.
+    pub fn window_focus(&mut self, on: bool) -> Option<bool> {
+        let on = on && self.live;
+        (std::mem::replace(&mut self.focused, on) != on).then_some(on)
     }
 }
 

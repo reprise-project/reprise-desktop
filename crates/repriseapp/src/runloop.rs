@@ -424,7 +424,7 @@ pub fn run(app: Box<dyn App>) -> Result<(), RunError> {
                     if !first {
                         s.access = access::SlotAccess::new(s.id, None);
                     }
-                    s.access.connect(s.id, &host.a11y, host.focus == Some(s.id));
+                    s.access.connect(s.id, &host.a11y);
                 }
             }
         })
