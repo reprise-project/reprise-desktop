@@ -5148,10 +5148,15 @@ fn walkdir(dir: &Path) -> Vec<String> {
 }
 
 #[test]
-fn a_phone_reached_through_a_link_and_an_iphone_are_gadgets_and_a_drive_is_not() {
+fn phones_and_smb_shares_give_no_modes_and_an_sftp_server_does() {
     let t = tempfile::tempdir().unwrap();
     let gvfs = t.path().canonicalize().unwrap().join("gvfs");
-    for share in ["mtp:host=Phone", "afc:host=0123", "smb-share:server=nas"] {
+    for share in [
+        "mtp:host=Phone",
+        "afc:host=0123",
+        "smb-share:server=nas",
+        "sftp:host=nas",
+    ] {
         fs::create_dir_all(gvfs.join(share).join("DCIM")).unwrap();
     }
     let link = t.path().join("Phone");
@@ -5160,7 +5165,8 @@ fn a_phone_reached_through_a_link_and_an_iphone_are_gadgets_and_a_drive_is_not()
 
     assert!(on(&link.join("DCIM")), "through the link");
     assert!(on(&gvfs.join("afc:host=0123/DCIM")));
-    assert!(!on(&gvfs.join("smb-share:server=nas/DCIM")));
+    assert!(on(&gvfs.join("smb-share:server=nas/DCIM")));
+    assert!(!on(&gvfs.join("sftp:host=nas/DCIM")));
     assert!(!on(t.path()));
 }
 

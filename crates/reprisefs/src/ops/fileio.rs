@@ -987,8 +987,8 @@ fn restore(mut f: &std::fs::File, backup: &Backup) -> io::Result<()> {
 /// of the open file or folder `from`; xattrs first, as the mode may drop the write bit. Only a
 /// file's mode must succeed, unless the file system keeps none (`EOPNOTSUPP`: gvfs's FUSE folder
 /// of a phone). A file's set-user-ID and set-group-ID bits stay behind, as the copy belongs to
-/// whoever copies. A copy off a phone or camera (`gadget`, the umask from [`gadget_umask`]) gets a
-/// new file's or folder's mode under that umask, and no time gvfs gives as 0.
+/// whoever copies. A copy off a phone, camera or SMB share (`gadget`, the umask from
+/// [`gadget_umask`]) gets a new file's or folder's mode under that umask, and no time gvfs gives as 0.
 pub(crate) fn copy_meta(
     from: &std::fs::File,
     from_meta: &std::fs::Metadata,
@@ -1029,18 +1029,18 @@ pub(crate) fn copy_meta(
     Ok(())
 }
 
-/// The gvfs backends that give a file no mode: a phone (`mtp`), a camera (`gphoto2`) and an
-/// iPhone or iPad (`afc`).
-const MODELESS: &[&str] = &["mtp", "gphoto2", "afc"];
+/// The gvfs backends that give a file no mode: a phone (`mtp`), a camera (`gphoto2`), an iPhone or
+/// iPad (`afc`) and an SMB share. SFTP gives the server's.
+const MODELESS: &[&str] = &["mtp", "gphoto2", "afc", "smb-share"];
 
-/// The umask a copy of `path` off a phone or camera ([`on_a_gadget`]) makes its modes under, read
+/// The umask a copy of `path` off a drive without modes ([`on_a_gadget`]) makes its modes under, read
 /// once for the whole copy; None for a source elsewhere.
 pub(crate) fn gadget_umask(path: &Path) -> Option<u32> {
     on_a_gadget(path).then(umask)
 }
 
-/// Whether `path`, or what a link on the way leads to (`~/Phone`), is on a phone or camera in
-/// gvfs's FUSE folder ([`MODELESS`]). Their backends give no modes, so gvfs makes owner-only ones
+/// Whether `path`, or what a link on the way leads to (`~/Phone`), is on a phone, camera or SMB share
+/// in gvfs's FUSE folder ([`MODELESS`]). Their backends give no modes, so gvfs makes owner-only ones
 /// from what the device allows, and a folder they give no date reads as dated 0.
 pub(crate) fn on_a_gadget(path: &Path) -> bool {
     #[cfg(test)]
