@@ -810,6 +810,7 @@ fn a_surface_under_opaque_leaves_is_covered_unless_glass_shown_or_read_reads_it(
     let low_grow = Rc::new(Cell::new(25));
     let low = reading(&mut scene, (40, 5), (10, 60), &low_grow);
     scene.place_below(low, cover);
+    assert_eq!(scene.unseen_on(&left), [low.into()], "nor glass reads it");
     assert_eq!(
         scene.outputs_showing(&surface),
         covered,
@@ -821,6 +822,7 @@ fn a_surface_under_opaque_leaves_is_covered_unless_glass_shown_or_read_reads_it(
         shown,
         "glass under the cover read by the glass above, reading it"
     );
+    assert!(scene.unseen_on(&left).is_empty(), "the bar reads it");
     scene.destroy(low);
     scene.destroy(bar);
 

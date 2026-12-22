@@ -1,7 +1,7 @@
 //! Which leaves an output draws none of: those lying wholly under opaque leaves above them.
 
 use std::{
-    cell::{Cell, OnceCell},
+    cell::{Cell, OnceCell, Ref},
     collections::HashSet,
 };
 
@@ -81,42 +81,62 @@ impl<R: Renderer, D> Scene<R, D> {
         }
     }
 
-    /// The surface nodes `output` draws only where glass reads them ([`Scene::leaves_on`]). The
-    /// output's last walk answers while the nodes, its view and every [`Input`] are as that walk
-    /// found them. Every commit asks, so the commit of `committed` compares no other surface's
-    /// tree; what changes a tree without a commit waits for the next frame, which compares all, or
-    /// calls [`Scene::surface_gone`].
+    /// The surface nodes `output` draws only where glass reads them ([`Scene::leaves_on`]),
+    /// asked by the commit of `committed`.
     fn covered_on(&self, output: &Output, committed: Option<&WlSurface>) -> Vec<ReadAt> {
-        let Some(view) = View::of(output) else {
-            return Vec::new();
-        };
+        self.cover_of(output, committed)
+            .map_or_else(Vec::new, |m| m.nodes.clone())
+    }
+
+    /// The custom nodes `output` draws none of: opaque leaves hide them on the screen, and no
+    /// custom node it draws reads them ([`CustomNode::reads_beneath`](crate::CustomNode::reads_beneath)).
+    pub fn unseen_on(&self, output: &Output) -> Vec<NodeId> {
+        self.cover_of(output, None)
+            .map_or_else(Vec::new, |m| m.unseen.clone())
+    }
+
+    /// `output`'s cover walk: its last one while the nodes, its view and every [`Input`] are as
+    /// that walk found them. Every commit asks, so the commit of `committed` compares no other
+    /// surface's tree; what changes a tree without a commit waits for the next frame, which
+    /// compares all, or calls [`Scene::surface_gone`].
+    fn cover_of(&self, output: &Output, committed: Option<&WlSurface>) -> Option<Ref<'_, Memo>> {
+        let view = View::of(output)?;
         let scale = view.scale.x;
-        if let Some(m) = (self.cover.borrow().iter()).find(|m| m.output == *output)
-            && m.view == view
-            && m.changes == self.changes()
-            && self.inputs_hold(&m.inputs, scale, committed)
-        {
-            return m.nodes.clone();
+        let current = (self.cover.borrow().iter())
+            .find(|m| m.output == *output)
+            .is_some_and(|m| {
+                m.view == view
+                    && m.changes == self.changes()
+                    && self.inputs_hold(&m.inputs, scale, committed)
+            });
+        if !current {
+            self.cover_walks.set(self.cover_walks.get() + 1);
+            let (mut nodes, mut unseen) = (Vec::new(), Vec::new());
+            if let Leaves::All(leaves) = self.leaves_on(output, None) {
+                for l in leaves {
+                    match l.read_at {
+                        Some(at) if l.surface => nodes.push((l.id, at)),
+                        Some(at) if l.custom && at.is_empty() => unseen.push(l.id),
+                        _ => {}
+                    }
+                }
+            }
+            let m = Memo {
+                output: output.clone(),
+                view,
+                changes: self.changes(),
+                inputs: self.inputs(scale),
+                nodes,
+                unseen,
+            };
+            let mut memo = self.cover.borrow_mut();
+            memo.retain(|m| m.output != *output);
+            memo.push(m);
         }
-        self.cover_walks.set(self.cover_walks.get() + 1);
-        let nodes: Vec<ReadAt> = match self.leaves_on(output, None) {
-            Leaves::All(leaves) => (leaves.into_iter())
-                .filter(|l| l.surface)
-                .filter_map(|l| Some((l.id, l.read_at?)))
-                .collect(),
-            _ => Vec::new(),
-        };
-        let m = Memo {
-            output: output.clone(),
-            view,
-            changes: self.changes(),
-            inputs: self.inputs(scale),
-            nodes: nodes.clone(),
-        };
-        let mut memo = self.cover.borrow_mut();
-        memo.retain(|m| m.output != *output);
-        memo.push(m);
-        nodes
+        Ref::filter_map(self.cover.borrow(), |c| {
+            c.iter().find(|m| m.output == *output)
+        })
+        .ok()
     }
 
     /// How many cover walks the scene has made.
@@ -289,6 +309,7 @@ impl<R: Renderer, D> Scene<R, D> {
                 shown.push(Shown {
                     id,
                     surface: matches!(n.content, Content::Surface(_)),
+                    custom: matches!(n.content, Content::Custom(_)),
                     rect,
                     under,
                     order,
@@ -332,6 +353,7 @@ impl<R: Renderer, D> Scene<R, D> {
                 .map(|s| Leaf {
                     id: s.id,
                     surface: s.surface,
+                    custom: s.custom,
                     read_at: (s.under && s.order < from).then(|| {
                         (reads.iter())
                             .flat_map(|r| r.seen(s.rect, s.order, &veils))
@@ -363,7 +385,10 @@ pub(crate) struct Memo {
     view: View,
     changes: u64,
     inputs: Vec<(NodeId, Input)>,
+    /// [`Scene::covered_on`].
     nodes: Vec<ReadAt>,
+    /// [`Scene::unseen_on`].
+    unseen: Vec<NodeId>,
 }
 
 /// What a cover walk reads that [`Scene::changes`] does not count: a client surface tree's box
@@ -407,6 +432,7 @@ pub(crate) enum Seek {
 struct Shown {
     id: NodeId,
     surface: bool,
+    custom: bool,
     rect: Rectangle<i32, Logical>,
     /// Wholly under opaque leaves above it.
     under: bool,
@@ -417,6 +443,7 @@ struct Shown {
 struct Leaf {
     id: NodeId,
     surface: bool,
+    custom: bool,
     /// Under opaque leaves, where glass reads it: drawn by none of the output's pixels when empty.
     /// None when it shows on the screen or a custom node reads everything beneath it.
     read_at: Option<Vec<Rectangle<i32, Logical>>>,

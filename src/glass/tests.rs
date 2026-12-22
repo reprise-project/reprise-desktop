@@ -343,6 +343,7 @@ fn a_frames_glass_says_it_reads_beneath_its_ring_as_far_as_its_feed_and_not_its_
                 },
                 quality,
                 output: (1600, 1200).into(),
+                lead: lead(quality, scale),
                 ..Pass::default()
             };
             let said = reads_beneath(&pane, &pass, scale);
@@ -3114,4 +3115,303 @@ fn a_drag_that_stops_leaves_no_glass_waiting_for_a_blur() {
         stale.is_empty(),
         "the blur after frames {stale:?} left glass behind"
     );
+}
+
+/// The bytes of the private backdrops: each is three textures of its size at the full blur.
+fn private_bytes(ctx: &GlassCtx) -> i64 {
+    (private_textures(ctx).iter())
+        .map(|(_, s)| 3 * 4 * i64::from(s.w) * i64::from(s.h))
+        .sum()
+}
+
+/// The pixels of one screen frame of `scene` drawn with `hold`, `under` having asked for it.
+fn screen_pixels(
+    renderer: &mut GlesRenderer,
+    ctx: &GlassCtx,
+    scene: &DeskScene,
+    output: &Output,
+    (hold, under): (Hold, Under),
+) -> Vec<u32> {
+    let clear = Color32F::from([0.0, 0.0, 0.0, 1.0]);
+    ctx.begin(output, trail_settings(), Quality::Full, hold);
+    ctx.update_screen_backdrop(renderer, scene, output, clear, true, under);
+    let scale = Scale::from(output.current_scale().fractional_scale());
+    let mut elements = scene.render_elements_for(renderer, output);
+    if ctx.settle(output, &elements, scale) {
+        ctx.update_backdrop(renderer, scene, output, clear, true);
+        elements = scene.render_elements_for(renderer, output);
+    }
+    let size = ctx.pass.get().output;
+    let mut target = crate::offscreen::Target::new(renderer, size, 1.0).unwrap();
+    target.render(renderer, &elements).unwrap();
+    target.read(renderer).unwrap().pixels
+}
+
+const NOW: (Hold, Under) = (Hold::No, Under::Anywhere);
+
+/// Ten windows of glass that overlap over a striped desktop, a bar of glass over them at the
+/// output's foot, and an opaque window over their middle that hides them all, off at first.
+struct Heap {
+    ctx: Rc<GlassCtx>,
+    scene: DeskScene,
+    output: Output,
+    cover: TreeId,
+    _glass: Vec<(TreeId, Backdrop)>,
+}
+
+fn heap(cover_shown: bool, cover_at: (i32, i32)) -> Heap {
+    let ctx = GlassCtx::new();
+    let mut scene = DeskScene::new();
+    let output = test_output_of(960, 540);
+    let root = scene.root();
+    let desktop = scene.tree_create(root);
+    for i in 0..24 {
+        let stripe = scene.rect_create(desktop, (40, 540), [(i % 2) as f32, 0.4, 0.2, 1.0]);
+        scene.set_position(stripe, i * 40, 0);
+    }
+    let windows = scene.tree_create(root);
+    let mut glass: Vec<_> = (0..10)
+        .map(|i| {
+            let at = (100 + 10 * i, 80 + 5 * i);
+            glass_window(&mut scene, &ctx, windows, at, (400, 200), None)
+        })
+        .collect();
+    let cover = scene.tree_create(windows);
+    scene.rect_create(cover, (960, 360), [0.1, 0.2, 0.3, 1.0]);
+    scene.set_position(cover, cover_at.0, cover_at.1);
+    scene.set_enabled(cover, cover_shown);
+    let bars = scene.tree_create(root);
+    glass.push(glass_window(
+        &mut scene,
+        &ctx,
+        bars,
+        (0, 510),
+        (960, 30),
+        None,
+    ));
+    Heap {
+        ctx,
+        scene,
+        output,
+        cover,
+        _glass: glass,
+    }
+}
+
+#[test]
+fn glass_an_opaque_window_hides_keeps_no_backdrop_and_shows_its_blur_at_once_when_uncovered() {
+    let Ok(mut renderer) = reprisefx::headless::renderer() else {
+        reprisekit::pins::skipped("no renderer");
+        return;
+    };
+    let mut h = heap(false, (0, 0));
+    let r = &mut renderer;
+    let open = screen_pixels(r, &h.ctx, &h.scene, &h.output, NOW);
+    let shown = private_bytes(&h.ctx);
+    assert!(private_textures(&h.ctx).len() >= 10, "one a window");
+    h.scene.set_enabled(h.cover, true);
+    screen_pixels(r, &h.ctx, &h.scene, &h.output, NOW);
+    h.ctx.output_stopped(&h.output);
+    let hidden = private_bytes(&h.ctx);
+    assert_eq!(hidden, 0, "of {shown}");
+    let drawn = h.ctx.backdrops.borrow()[&h.output.name()].needed.clone();
+    let windows = Rectangle::new((100, 80).into(), (490, 245).into());
+    assert!(
+        !drawn.iter().any(|n| n.overlaps(windows)),
+        "the output's backdrop is not blurred for them either"
+    );
+    h.scene.set_enabled(h.cover, false);
+    let back = screen_pixels(r, &h.ctx, &h.scene, &h.output, NOW);
+    assert!(back == open, "uncovered glass shows what it showed before");
+}
+
+#[test]
+fn a_window_moved_off_glass_shows_that_glass_as_a_first_frame_does() {
+    let Ok(mut renderer) = reprisefx::headless::renderer() else {
+        reprisekit::pins::skipped("no renderer");
+        return;
+    };
+    let r = &mut renderer;
+    let mut h = heap(true, (0, 0));
+    screen_pixels(r, &h.ctx, &h.scene, &h.output, NOW);
+    // A step may uncover a strip of every window, of some and of none, in a frame that blurs or
+    // one that holds the last blur.
+    let commit = Under::Within(Drawn {
+        r: Rectangle::new((900, 0).into(), (4, 4).into()),
+        window: None,
+    });
+    for (x, how) in [
+        (130, NOW),
+        (0, NOW),
+        (160, (Hold::Keep(commit), commit)),
+        (20, NOW),
+        (320, (Hold::No, commit)),
+    ] {
+        h.scene.set_position(h.cover, x, 0);
+        let live = screen_pixels(r, &h.ctx, &h.scene, &h.output, how);
+        let fresh = heap(true, (x, 0));
+        let fresh = screen_pixels(r, &fresh.ctx, &fresh.scene, &fresh.output, NOW);
+        assert!(live == fresh, "cover at {x}, {how:?}");
+    }
+}
+
+#[test]
+fn glass_hidden_and_uncovered_between_two_blurs_shows_its_own_backdrop() {
+    let Ok(mut renderer) = reprisefx::headless::renderer() else {
+        reprisekit::pins::skipped("no renderer");
+        return;
+    };
+    let r = &mut renderer;
+    let mut h = heap(false, (0, 0));
+    let open = screen_pixels(r, &h.ctx, &h.scene, &h.output, NOW);
+    let commit = Under::Within(Drawn {
+        r: Rectangle::new((200, 150).into(), (100, 60).into()),
+        window: None,
+    });
+    let held = (Hold::Keep(commit), commit);
+    h.scene.set_enabled(h.cover, true);
+    screen_pixels(r, &h.ctx, &h.scene, &h.output, held);
+    h.scene.set_enabled(h.cover, false);
+    let back = screen_pixels(r, &h.ctx, &h.scene, &h.output, held);
+    assert!(back == open);
+}
+
+/// The pixels of a frame that copies the output of `h`.
+fn copied_pixels(renderer: &mut GlesRenderer, h: &Heap) -> Vec<u32> {
+    let clear = Color32F::from([0.0, 0.0, 0.0, 1.0]);
+    let (ctx, scene, output) = (&h.ctx, &h.scene, &h.output);
+    ctx.begin(output, trail_settings(), Quality::Full, Hold::No);
+    ctx.update_copy_backdrop(renderer, scene, output, clear, true);
+    let elements = scene.render_elements_for(renderer, output);
+    let mut target = crate::offscreen::Target::new(renderer, (960, 540).into(), 1.0).unwrap();
+    target.render(renderer, &elements).unwrap();
+    target.read(renderer).unwrap().pixels
+}
+
+#[test]
+fn a_capture_taken_before_the_screen_shows_glass_again_after_all_was_hidden_blurs_it() {
+    let Ok(mut renderer) = reprisefx::headless::renderer() else {
+        reprisekit::pins::skipped("no renderer");
+        return;
+    };
+    let r = &mut renderer;
+    let mut h = heap(false, (0, 0));
+    let open = screen_pixels(r, &h.ctx, &h.scene, &h.output, NOW);
+    let root = h.scene.root();
+    let lid = h.scene.tree_create(root);
+    h.scene.rect_create(lid, (960, 540), [0.1, 0.2, 0.3, 1.0]);
+    for _ in 0..2 {
+        screen_pixels(r, &h.ctx, &h.scene, &h.output, NOW);
+    }
+    assert!(h.ctx.backdrops.borrow()[&h.output.name()].hidden);
+    h.scene.set_enabled(lid, false);
+    let captured = copied_pixels(r, &h);
+    assert!(captured == open, "the capture");
+    let screen = screen_pixels(r, &h.ctx, &h.scene, &h.output, NOW);
+    assert!(screen == open, "the screen after it");
+}
+
+#[test]
+fn a_capture_taken_before_the_screen_shows_uncovered_glass_blurs_it() {
+    let Ok(mut renderer) = reprisefx::headless::renderer() else {
+        reprisekit::pins::skipped("no renderer");
+        return;
+    };
+    let r = &mut renderer;
+    let mut h = heap(true, (0, 0));
+    screen_pixels(r, &h.ctx, &h.scene, &h.output, NOW);
+    h.scene.set_enabled(h.cover, false);
+    let captured = copied_pixels(r, &h);
+    let fresh = heap(false, (0, 0));
+    let fresh = screen_pixels(r, &fresh.ctx, &fresh.scene, &fresh.output, NOW);
+    assert!(captured == fresh);
+}
+
+#[test]
+fn hidden_glass_that_a_shown_windows_ring_reads_keeps_its_backdrop() {
+    let Ok(mut renderer) = reprisefx::headless::renderer() else {
+        reprisekit::pins::skipped("no renderer");
+        return;
+    };
+    let client = Rect::new(20, 20, 400, 300);
+    let lay = |at: (i32, i32), on: bool| {
+        let ctx = GlassCtx::new();
+        let mut scene = DeskScene::new();
+        let root = scene.root();
+        let desktop = scene.tree_create(root);
+        scene.rect_create(desktop, (960, 540), [1.0; 4]);
+        let windows = scene.tree_create(root);
+        let low = glass_window(&mut scene, &ctx, windows, at, (60, 60), None);
+        let (window, mut glass) = holed_window(&mut scene, &ctx, windows, (100, 100), client);
+        let mut pane = sheet_pane((440, 340), &[]);
+        pane.holes.push(client);
+        let chrome = scene.tree_create(window);
+        leave_out(&mut scene, chrome);
+        glass.set(&mut scene, &ctx, chrome, Some(pane));
+        let body = scene.rect_create(window, (400, 300), [0.2, 0.2, 0.2, 1.0]);
+        scene.set_position(body, 20, 20);
+        scene.set_enabled(window, on);
+        (ctx, scene, low, (window, glass))
+    };
+    let output = test_output_of(960, 540);
+    let own = |(ctx, _, low, _): &(Rc<GlassCtx>, DeskScene, (TreeId, Backdrop), _)| {
+        let low: *const Glass = Rc::as_ptr(&low.1.glass);
+        ctx.beneath.borrow().keys().any(|(_, g)| *g == low)
+    };
+    let edge = lay((122, 122), true);
+    screen_pixels(&mut renderer, &edge.0, &edge.1, &output, NOW);
+    assert!(own(&edge), "within the blur's reach of the ring");
+    let middle = lay((290, 220), true);
+    screen_pixels(&mut renderer, &middle.0, &middle.1, &output, NOW);
+    assert!(!own(&middle), "clear of all the ring reads");
+    assert_eq!(middle.0.unseen.borrow().len(), 1);
+}
+
+#[test]
+fn a_commit_over_glass_it_hides_blurs_nothing() {
+    let Ok(mut renderer) = reprisefx::headless::renderer() else {
+        reprisekit::pins::skipped("no renderer");
+        return;
+    };
+    let mut h = heap(true, (0, 0));
+    screen_pixels(&mut renderer, &h.ctx, &h.scene, &h.output, NOW);
+    let over = Drawn {
+        r: Rectangle::new((200, 150).into(), (100, 60).into()),
+        window: None,
+    };
+    let readers = |h: &Heap| h.ctx.readers(&h.scene, &h.output, over);
+    assert_eq!(readers(&h), Readers::Nobody);
+    h.scene.set_enabled(h.cover, false);
+    screen_pixels(&mut renderer, &h.ctx, &h.scene, &h.output, NOW);
+    assert_eq!(readers(&h), Readers::Other, "the windows show again");
+}
+
+#[test]
+fn hidden_glass_drops_its_backdrop_while_only_commits_ask_for_frames() {
+    let Ok(mut renderer) = reprisefx::headless::renderer() else {
+        reprisekit::pins::skipped("no renderer");
+        return;
+    };
+    let mut h = heap(false, (0, 0));
+    let start = Instant::now();
+    h.ctx.clock.set(Some(start));
+    screen_pixels(&mut renderer, &h.ctx, &h.scene, &h.output, NOW);
+    h.scene.set_enabled(h.cover, true);
+    screen_pixels(&mut renderer, &h.ctx, &h.scene, &h.output, NOW);
+    assert!(private_bytes(&h.ctx) > 0, "a drag may uncover it soon");
+    let video = Under::Within(Drawn {
+        r: Rectangle::new((200, 150).into(), (100, 60).into()),
+        window: None,
+    });
+    h.ctx
+        .clock
+        .set(Some(start + KEEP_IDLE + Duration::from_millis(1)));
+    screen_pixels(
+        &mut renderer,
+        &h.ctx,
+        &h.scene,
+        &h.output,
+        (Hold::No, video),
+    );
+    assert_eq!(private_bytes(&h.ctx), 0);
 }
