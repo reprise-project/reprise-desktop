@@ -132,10 +132,12 @@ mod tests {
             "env -u A i172-nowhere",
             "./i172-nowhere",
             "/bin/sh run org.example.Gone",
-            "xdg-open https://example.org/",
         ] {
             assert_eq!(gone(exec), None, "{exec}");
         }
+        // Some(Program) where xdg-utils is missing.
+        let address = gone("xdg-open https://example.org/");
+        assert!(!matches!(address, Some(Gone::File(_))), "{address:?}");
         for exec in [
             "i172-nowhere %U",
             "/opt/i172/nowhere",
