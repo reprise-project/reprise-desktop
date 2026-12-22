@@ -766,6 +766,9 @@ pub(super) fn committed(state: &mut State, head: Head, done: commit::Done<Out>) 
         f.discarded();
     }
     let output = s.output.clone();
+    if ok && done.kind == commit::Kind::Clear {
+        free_buffers(state, head);
+    }
     if after.off {
         power_off(state, head);
     }
@@ -801,6 +804,16 @@ pub(super) fn committed(state: &mut State, head: Head, done: commit::Done<Out>) 
         render_waiting(state);
     }
     watch(state);
+}
+
+/// Let go of the swapchain of `head`, whose CRTC was just cleared: the next frame after a power on
+/// allocates again and draws whole.
+fn free_buffers(state: &mut State, head: Head) {
+    let Some(s) = state.backend.as_ref().and_then(|b| b.surfaces.get(&head)) else {
+        return;
+    };
+    lock(&s.compositor).reset_buffers();
+    state.free_textures();
 }
 
 /// Render every output that asked for a frame while something held them all.
