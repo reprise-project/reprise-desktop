@@ -529,6 +529,7 @@ pub fn page_shell(mut c: Canvas, theme: &Theme, text: &TextRenderer, with_blue: 
             executable: false,
             can_set_executable: true,
             hidden: false,
+            rights: None,
         };
         let (page, height) =
             filesheet::general_page(&filesheet::rows(&facts), "readme.txt", None, None);

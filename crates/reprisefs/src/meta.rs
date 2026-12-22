@@ -31,6 +31,11 @@ fn c_name(name: &str) -> io::Result<CString> {
 }
 
 pub fn get(path: &Path, name: &str) -> io::Result<Option<String>> {
+    Ok(get_bytes(path, name)?.map(|v| String::from_utf8_lossy(&v).into_owned()))
+}
+
+/// Attribute `name` of `path` as it is stored, a link's of what it points at.
+pub(crate) fn get_bytes(path: &Path, name: &str) -> io::Result<Option<Vec<u8>>> {
     let (p, n) = (c_path(path)?, c_name(name)?);
     let mut buf = vec![0u8; 256];
     loop {
@@ -40,7 +45,7 @@ pub fn get(path: &Path, name: &str) -> io::Result<Option<String>> {
             unsafe { libc::getxattr(p.as_ptr(), n.as_ptr(), buf.as_mut_ptr().cast(), buf.len()) };
         if got >= 0 {
             buf.truncate(got as usize);
-            return Ok(Some(String::from_utf8_lossy(&buf).into_owned()));
+            return Ok(Some(buf));
         }
         let e = io::Error::last_os_error();
         match e.raw_os_error() {

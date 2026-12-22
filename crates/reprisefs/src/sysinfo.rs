@@ -409,6 +409,43 @@ pub fn account(uid: u32) -> Option<(String, String)> {
     Some((login, name))
 }
 
+/// The login name of `uid` through NSS. None for an unknown uid.
+pub fn login(uid: u32) -> Option<String> {
+    passwd(uid)?.name.filter(|n| !n.is_empty())
+}
+
+/// The name of group `gid` through NSS. None for an unknown gid.
+pub fn group_name(gid: u32) -> Option<String> {
+    let mut buf = vec![0u8; 4096];
+    loop {
+        // SAFETY: `libc::group` is a plain C struct; all zeroes is a valid value.
+        let mut group: libc::group = unsafe { std::mem::zeroed() };
+        let mut result: *mut libc::group = std::ptr::null_mut();
+        // SAFETY: getgrgid_r writes only through the pointers, each to a live local; `buf`
+        // outlives the read of `group.gr_name` below, which points into it.
+        let rc = unsafe {
+            libc::getgrgid_r(
+                gid,
+                &mut group,
+                buf.as_mut_ptr().cast(),
+                buf.len(),
+                &mut result,
+            )
+        };
+        // A group's members fill the buffer too.
+        if rc == libc::ERANGE && buf.len() < 1 << 22 {
+            buf.resize(buf.len() * 4, 0);
+            continue;
+        }
+        if rc != 0 || result.is_null() || group.gr_name.is_null() {
+            return None;
+        }
+        // SAFETY: the call succeeded, so the name is a NUL-terminated string in `buf`.
+        let name = unsafe { std::ffi::CStr::from_ptr(group.gr_name) };
+        return Some(name.to_string_lossy().into_owned()).filter(|n| !n.is_empty());
+    }
+}
+
 /// The home folder of `uid` through NSS. None for an unknown uid.
 pub fn home(uid: u32) -> Option<std::path::PathBuf> {
     passwd(uid)?.dir.map(Into::into)

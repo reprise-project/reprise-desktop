@@ -690,3 +690,37 @@ type-shortcut = Shortcut
 # A link to a file or folder that is not there.
 type-broken-shortcut = Broken Shortcut
 type-web-shortcut = Internet Shortcut
+
+## The owner and permissions in an item's Properties
+# Beside "Owner:", when the item is the reader's own.
+rights-you = { $name } (you)
+# In place of a value, for several items.
+rights-differ = Differs between the items
+# One line each. $rights is one of the lower-case messages below. A $name too long for the line is
+# cut at its end when it stands before $rights.
+rights-owner = Owner: { $rights }
+rights-group = Group { $name }: { $rights }
+rights-user = User { $name }: { $rights }
+rights-everyone-else = Everyone else: { $rights }
+# After three entries of a longer list.
+rights-more = { $count ->
+        [one] and { $count } more entry
+       *[other] and { $count } more entries
+    }
+rights-none = no access
+rights-open = open
+rights-open-change = open and change
+rights-open-run = open and run
+rights-open-change-run = open, change and run
+rights-change = change, but not open
+rights-run = run, but not open
+rights-change-run = change and run, but not open
+# For folders.
+rights-folder-names = see item names
+# Items of the folder, by a name the person has from elsewhere.
+rights-folder-known = open items known by name
+rights-folder-all = open, add and delete items
+# Each may delete the items they own.
+rights-folder-all-own = open, add, delete own items
+rights-folder-unseen = add and delete, see no names
+rights-folder-unseen-own = add, delete own, see no names

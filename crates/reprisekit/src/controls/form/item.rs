@@ -48,6 +48,8 @@ pub struct Item {
     pub value: Option<&'static str>,
     /// The whole text of a label its host cut short ([`Item::tip`]).
     pub tip: Option<String>,
+    /// The bytes at a label's end that stay whole when it is cut ([`Item::keeps`]).
+    pub keep: usize,
     /// A note's line tops at 100% from its rect's top ([`Item::tops`]).
     pub tops: Option<Vec<i32>>,
     /// The language a label's or note's CJK chars draw in ([`Item::lang`]).
@@ -89,6 +91,7 @@ impl Item {
             shield: false,
             value: None,
             tip: None,
+            keep: 0,
             tops: None,
             lang: None,
             short: None,
@@ -142,6 +145,12 @@ impl Item {
             tip: Some(whole.into()),
             ..self
         }
+    }
+
+    /// A label without an access key whose last `n` bytes stay whole when it is cut to fit: its
+    /// "..." goes before them.
+    pub fn keeps(self, n: usize) -> Item {
+        Item { keep: n, ..self }
     }
 
     pub fn named(self, name: impl Into<String>) -> Item {

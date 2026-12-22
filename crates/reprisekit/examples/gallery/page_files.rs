@@ -125,6 +125,14 @@ pub fn page_files(mut c: Canvas, theme: &Theme, text: &TextRenderer) -> Canvas {
                 on_disk: "8.00 KB (8,192 bytes)".into(),
                 read_only,
                 hidden: CheckState::Off,
+                rights: has_dir.then(|| filesheet::RightsFacts {
+                    owner: ("user (you)".into(), 6),
+                    lines: vec![
+                        ("Owner: open, add and delete items".into(), 0),
+                        ("Group domain-users-of-the-company: open".into(), 6),
+                        ("Everyone else: no access".into(), 0),
+                    ],
+                }),
             };
             let icon = Some(filesheet::set_picture(s));
             let (page, height) =

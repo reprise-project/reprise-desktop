@@ -671,7 +671,11 @@ pub(super) fn ellipsized<'a>(
     if !noted.contains(&(i, None)) {
         noted.push((i, None));
     }
-    keyed(&text.ellipsize(&plain, width, false, px).text, key).into()
+    let cut = match form.items[i].keep {
+        0 => text.ellipsize(&plain, width, false, px),
+        keep => text.ellipsize_keeping(&plain, keep, width, false, px),
+    };
+    keyed(&cut.text, key).into()
 }
 
 /// `cut`, a label's text cut to end in "...", marked again with the access key at char `key`
