@@ -649,7 +649,7 @@ fn a_second_copy_out_onto_the_clipboard_lets_go_of_the_first_ones_copies() {
     assert!(first.join("top.txt").exists());
     ex.run(Command::Copy, &mut ctx);
     finish_copies(&mut ex, &mut ctx);
-    assert!(!first.exists(), "nothing else held the first copies");
+    wake_until(&mut ex, &mut ctx, |_| !first.exists());
     let second = ex.clip_scratch.0.as_ref().expect("the clipboard's copies");
     assert!(second.path().join("top.txt").exists());
 }
