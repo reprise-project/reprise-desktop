@@ -1,7 +1,7 @@
 # Explorer. An & marks the next letter as the access key.
 
 ## menu
-# The Undo row naming what it undoes; $kind is move, rename, delete, copy, extract, new or restore.
+# The Undo row naming what it undoes; $kind is move, rename, delete, copy, extract, new, rotate or restore.
 menu-undo-row-undo-kind = { $kind ->
     [move] &Undo Move
     [rename] &Undo Rename
@@ -9,6 +9,7 @@ menu-undo-row-undo-kind = { $kind ->
     [copy] &Undo Copy
     [extract] &Undo Extract
     [new] &Undo New
+    [rotate] &Undo Rotate
    *[restore] &Undo Restore
 }
 menu-undo-row-undo = &Undo
@@ -20,6 +21,7 @@ menu-redo-row-redo-kind = { $kind ->
     [copy] Red&o Copy
     [extract] Red&o Extract
     [new] Red&o New
+    [rotate] Red&o Rotate
    *[restore] Red&o Restore
 }
 menu-redo-row-redo = Red&o

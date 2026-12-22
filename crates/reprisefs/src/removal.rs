@@ -117,6 +117,7 @@ impl Removal {
                     | Undoable::New(p, _) => (p, None),
                     // A rename into the bin, which refuses another drive.
                     Undoable::Merged { .. } => return Some(Totals { bytes: 0, items: 1 }),
+                    Undoable::Turned { .. } => return Some(Totals { bytes: 0, items: 1 }),
                     // The zip's rewrite counts itself.
                     Undoable::InZip { .. } | Undoable::Batch(_) => return Some(Totals::default()),
                 };
@@ -150,7 +151,7 @@ impl Removal {
                 | Undoable::Extracted(p, _)
                 | Undoable::Restored(p, _)
                 | Undoable::New(p, _) => p,
-                Undoable::InZip { zip, .. } => zip,
+                Undoable::InZip { zip: p, .. } | Undoable::Turned { path: p, .. } => p,
                 Undoable::Batch(_) => return std::ffi::OsStr::new(""),
             },
         };

@@ -1923,6 +1923,7 @@ impl Explorer {
             enqueue: false,
             print: false,
             edit: false,
+            rotate: false,
             background: false,
             allow_launching: false,
             start_menu: None,

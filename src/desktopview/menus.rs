@@ -290,10 +290,10 @@ pub(crate) fn is_background(target: &Target) -> bool {
 }
 
 /// A file's or folder's context menu: the rows Explorer's items have ([`itemmenu`]), each verb
-/// turned into a [`DesktopCommand`]. The desktop has no tabs, and its icons are never drives,
-/// so Open in New Tab and Eject never show. On an icon `in_set` of a multi-selection its rows act
-/// on the whole set but for Explore, Open in Terminal, Disk Usage, Paste, Rename and Properties;
-/// Allow Launching greys.
+/// turned into a [`DesktopCommand`]. Open in New Tab, Play, Add to Playlist, Sharing, Run as, the
+/// Rotate rows and an AppImage's Start Menu row are Explorer's alone and Eject is a drive's, so none
+/// of them shows. On an icon `in_set` of a multi-selection its rows act on the whole set but for
+/// Explore, Open in Terminal, Disk Usage, Paste, Rename and Properties; Allow Launching greys.
 pub fn icon_menu(m: IconMenu) -> (Vec<MenuItem>, Vec<Option<DesktopCommand>>) {
     use DesktopCommand::*;
     use reprisefs::itemmenu::{self, Kind, Verb};
@@ -362,6 +362,7 @@ pub fn icon_menu(m: IconMenu) -> (Vec<MenuItem>, Vec<Option<DesktopCommand>>) {
                     | Verb::Enqueue
                     | Verb::Sharing
                     | Verb::RunAs
+                    | Verb::Rotate(_)
                     | Verb::Eject
                     | Verb::StartMenu(_) => return None,
                 })

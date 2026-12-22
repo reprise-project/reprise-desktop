@@ -46,6 +46,8 @@ pub enum Verb {
     RunAs,
     Print,
     Edit,
+    /// Rotate Clockwise (true) or Counterclockwise.
+    Rotate(bool),
     /// Set as Desktop Background.
     Background,
     /// The Open With submenu.
@@ -94,6 +96,8 @@ pub struct Facts {
     pub print: bool,
     /// The file has an editor ([`crate::props::editor`]).
     pub edit: bool,
+    /// Pictures with a JPEG among them ([`crate::turn`]).
+    pub rotate: bool,
     /// A lone picture the desktop shows ([`crate::pictures::is_picture`]).
     pub background: bool,
     /// When every item aimed at is an archive, the folder Extract to names.
@@ -140,6 +144,7 @@ impl Facts {
             enqueue: false,
             print: false,
             edit: false,
+            rotate: false,
             background: false,
             extract: None,
             zip_password: None,
@@ -220,6 +225,14 @@ pub fn rows(f: &Facts) -> Vec<(MenuItem, Option<Verb>)> {
         }
         if f.edit {
             m.push(row(tr!("item-menu-edit"), Verb::Edit));
+        }
+        if f.rotate {
+            for (label, cw) in [
+                (tr!("item-menu-rotate-cw"), true),
+                (tr!("item-menu-rotate-ccw"), false),
+            ] {
+                m.push(live(label, f.writable, Verb::Rotate(cw)));
+            }
         }
         if f.background {
             m.push(row(tr!("item-menu-set-as-background"), Verb::Background));
@@ -430,15 +443,23 @@ mod tests {
     }
 
     #[test]
-    fn a_picture_has_set_as_desktop_background_after_edit() {
+    fn a_picture_has_rotate_and_set_as_desktop_background_after_edit() {
         let f = Facts {
             edit: true,
+            rotate: true,
             background: true,
             ..Facts::new(Kind::File)
         };
         assert_eq!(
-            labels(&f)[..4],
-            ["Open", "Edit", "Set as Desktop Background", "Open With"]
+            labels(&f)[..6],
+            [
+                "Open",
+                "Edit",
+                "Rotate Clockwise",
+                "Rotate Counterclockwise",
+                "Set as Desktop Background",
+                "Open With"
+            ]
         );
     }
 
@@ -496,6 +517,7 @@ mod tests {
             Facts {
                 print: true,
                 edit: true,
+                rotate: true,
                 background: true,
                 ..file(Kind::File)
             },

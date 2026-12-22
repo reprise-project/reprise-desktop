@@ -502,6 +502,66 @@ fn a_picture_paint_saves_edits_in_paint_and_offers_the_background() {
     assert!(!ex.offers_background(shot), "one picture at a time");
 }
 
+/// Rotate is offered on local pictures with a JPEG among them; one Undo turns every JPEG back, and
+/// a box names the picture left as it was.
+#[test]
+fn rotate_turns_the_picked_jpegs_and_names_the_other_picture() {
+    // Up to the first scan, all that a turn reads.
+    let jpeg = [0xff, 0xd8, 0xff, 0xda, 0, 2];
+    let dir = tempfile::tempdir().expect("a temp dir");
+    for name in ["a.jpe", "b.jpg"] {
+        std::fs::write(dir.path().join(name), jpeg).expect("write");
+    }
+    std::fs::write(dir.path().join("c.svg"), "x").expect("write");
+    std::fs::write(dir.path().join("d.txt"), "x").expect("write");
+    let mut ctx = test_ctx();
+    let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    for it in &mut ex.items {
+        it.mime = match it.name.as_str() {
+            "a.jpe" | "b.jpg" => Some("image/jpeg".into()),
+            "c.svg" => Some("image/svg+xml".into()),
+            _ => None,
+        };
+    }
+    let at = |name: &str| (ex.items.iter().position(|it| it.name == name)).expect("listed");
+    let [a, b, svg, txt] = ["a.jpe", "b.jpg", "c.svg", "d.txt"].map(at);
+    for (picked, offered) in [
+        (vec![a], true),
+        (vec![a, b, svg], true),
+        (vec![svg], false),
+        (vec![a, txt], false),
+    ] {
+        ex.sv.selection.set = picked.iter().copied().collect();
+        assert_eq!(ex.offers_rotate(), offered, "{picked:?}");
+    }
+    ex.sv.selection.set = [a, b, svg].into_iter().collect();
+    ex.run(Command::Rotate(true), &mut ctx);
+    crate::tests::wake_until(&mut ex, &mut ctx, |ex| {
+        ex.undo == Some(reprisefs::undo::Label::Rotate) && ex.dialog().is_some()
+    });
+    let facing = |name: &str| {
+        let bytes = std::fs::read(dir.path().join(name)).expect("read");
+        reprisefs::orient::jpeg_exif(&bytes).and_then(reprisefs::orient::exif_facing)
+    };
+    let cw = Some(reprisefs::orient::Orient::CW);
+    assert_eq!((facing("a.jpe"), facing("b.jpg")), (cw, cw));
+    match ex.dialog() {
+        Some(Dialog::Message { title, text, .. }) => assert_eq!(
+            (title.as_str(), &**text),
+            (
+                "Error Rotating Pictures",
+                "1 picture was not rotated:\n\nc.svg: Only a JPEG can be rotated here"
+            )
+        ),
+        other => panic!("no box: {:?}", other.is_some()),
+    }
+    ex.event(crate::DIALOG, repriseapp::Event::CloseRequest, &mut ctx);
+    ex.run(Command::Undo, &mut ctx);
+    ex.finish_puts(&mut ctx);
+    let upright = Some(reprisefs::orient::Orient::UPRIGHT);
+    assert_eq!((facing("a.jpe"), facing("b.jpg")), (upright, upright));
+}
+
 /// Set as Desktop Background writes the picture into the config off the loop; a config it cannot
 /// write raises a box.
 #[test]

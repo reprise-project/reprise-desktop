@@ -207,7 +207,7 @@ impl PendingRemoval {
                     | Undoable::Extracted(p, _)
                     | Undoable::Restored(p, _)
                     | Undoable::New(p, _) => p.clone(),
-                    Undoable::InZip { zip, .. } => zip.clone(),
+                    Undoable::InZip { zip: p, .. } | Undoable::Turned { path: p, .. } => p.clone(),
                     Undoable::Batch(_) => PathBuf::new(),
                 };
                 let step = step.clone();
@@ -219,6 +219,7 @@ impl PendingRemoval {
             Some(Undoable::Move { from, to, .. } | Undoable::Rename { from, to, .. }) => {
                 (Kind::Move, title(to), title(from))
             }
+            Some(Undoable::Turned { path, .. }) => (Kind::Restore, None, title(path)),
             Some(Undoable::Trash(t)) => (
                 Kind::Restore,
                 Some(Place::RecycleBin.title()),

@@ -735,6 +735,7 @@ impl Explorer {
             enqueue: self.enqueuer(ctx).is_some(),
             print: self.offers_print(i),
             edit: self.offers_edit(i),
+            rotate: self.offers_rotate(),
             background: self.offers_background(i),
             allow_launching: self.offers_allow_launching(i),
             start_menu: self

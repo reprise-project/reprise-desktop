@@ -79,6 +79,14 @@ pub enum Undoable {
         rewrote: Rewrote,
         wrote: crate::zipwrite::ZipUndo,
     },
+    /// A picture turned a quarter in its file, clockwise when `cw`, and the fingerprint of the
+    /// bytes that left there ([`crate::turn`]). Undoing it turns it the other way, and refuses a
+    /// file changed since.
+    Turned {
+        path: PathBuf,
+        cw: bool,
+        left: u64,
+    },
     Batch(Vec<Undoable>),
 }
 
@@ -139,10 +147,11 @@ pub enum Label {
     Extract,
     New,
     Restore,
+    Rotate,
 }
 
 impl Label {
-    pub const ALL: [Label; 7] = [
+    pub const ALL: [Label; 8] = [
         Label::Move,
         Label::Rename,
         Label::Delete,
@@ -150,6 +159,7 @@ impl Label {
         Label::Extract,
         Label::New,
         Label::Restore,
+        Label::Rotate,
     ];
 
     /// The Fluent selector key a host's Undo or Redo message picks its wording by.
@@ -162,6 +172,7 @@ impl Label {
             Label::Extract => "extract",
             Label::New => "new",
             Label::Restore => "restore",
+            Label::Rotate => "rotate",
         }
     }
 }
@@ -183,6 +194,7 @@ impl Undoable {
             },
             Undoable::New(..) => Label::New,
             Undoable::Merged { .. } => Label::Restore,
+            Undoable::Turned { .. } => Label::Rotate,
             // Restores, with any file they sent to the bin ([`crate::removal`]).
             Undoable::Batch(items) if items.iter().any(|i| matches!(i, Undoable::Restored(..))) => {
                 Label::Restore
@@ -216,6 +228,7 @@ impl Undoable {
             | Undoable::Extracted(..)
             | Undoable::Restored(..)
             | Undoable::New(..)
+            | Undoable::Turned { .. }
             | Undoable::InZip { .. } => Vec::new(),
             Undoable::Batch(items) => items.iter().flat_map(Undoable::restores).collect(),
         }
@@ -252,7 +265,7 @@ impl Undoable {
             | Undoable::Extracted(p, _)
             | Undoable::Restored(p, _)
             | Undoable::New(p, _) => near(p),
-            Undoable::InZip { zip, .. } => near(zip),
+            Undoable::InZip { zip: p, .. } | Undoable::Turned { path: p, .. } => near(p),
             Undoable::Batch(items) => items.iter().any(|i| i.touches(path)),
         }
     }
@@ -285,7 +298,7 @@ impl Undoable {
             | Undoable::Extracted(p, _)
             | Undoable::Restored(p, _)
             | Undoable::New(p, _) => vec![p],
-            Undoable::InZip { zip, .. } => vec![zip],
+            Undoable::InZip { zip: p, .. } | Undoable::Turned { path: p, .. } => vec![p],
             Undoable::Merged { from, rel, .. } => {
                 let at = from.bin.original.join(rel);
                 if let Some(dir) = at.parent()
@@ -420,6 +433,13 @@ impl Undoable {
                     left: None,
                     link: said,
                 });
+                Ok(())
+            }
+            Undoable::Turned { path, cw, left } => {
+                same_item(path, None)?;
+                let (undo, replaced) = crate::turn::turn_back(path, *cw, *left)?;
+                out.replaced.push(replaced);
+                out.inverses.push(undo);
                 Ok(())
             }
             Undoable::Rename { from, to, id } => {
@@ -616,6 +636,20 @@ impl Undoable {
                 (items.iter_mut()).fold(false, |moved, i| i.explained((at, r)) | moved)
             }
             _ => false,
+        }
+    }
+
+    /// Points each of its moves, renames and new files that names the file `r` read at the one `r`
+    /// left at its path.
+    fn follow_turn(&mut self, r: Replaced) {
+        match self {
+            Undoable::Move { id, .. } | Undoable::Rename { id, .. } | Undoable::New(_, id)
+                if *id == Some(r.read) =>
+            {
+                *id = Some(r.left);
+            }
+            Undoable::Batch(items) => items.iter_mut().for_each(|i| i.follow_turn(r)),
+            _ => {}
         }
     }
 
@@ -919,14 +953,23 @@ pub struct Rewrote {
     pub left: ZipFile,
 }
 
+/// A picture's turn in its file: the file it read, and the one it left at its path.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Replaced {
+    pub read: FileId,
+    pub left: FileId,
+}
+
 /// What reversing undo steps did besides: the `files/` path of each item a bin's cap erased to
-/// make room ([`UndoStack::forget_gone`]), each zip it rewrote ([`UndoStack::explain`]), and each
-/// reversed step's own reversal in the order they ran, `lost` when a step left none. `unmerged`
-/// tells, per Undo of a move that put back only part of what it moved, what stayed where.
+/// make room ([`UndoStack::forget_gone`]), each zip it rewrote ([`UndoStack::explain`]), each
+/// picture it turned ([`UndoStack::follow_turns`]), and each reversed step's own reversal in the
+/// order they ran, `lost` when a step left none. `unmerged` tells, per Undo of a move that put back
+/// only part of what it moved, what stayed where.
 #[derive(Debug, Default)]
 pub struct Reversed {
     pub purged: Vec<PathBuf>,
     pub rewrote: Vec<(PathBuf, Rewrote)>,
+    pub replaced: Vec<Replaced>,
     pub inverses: Vec<Undoable>,
     pub lost: bool,
     pub unmerged: Vec<Message>,
@@ -939,6 +982,7 @@ impl Reversed {
     pub fn extend(&mut self, later: Reversed) {
         self.purged.extend(later.purged);
         self.rewrote.extend(later.rewrote);
+        self.replaced.extend(later.replaced);
         self.inverses.extend(later.inverses);
         self.lost |= later.lost;
         self.unmerged.extend(later.unmerged);
@@ -1168,6 +1212,8 @@ pub enum Since {
     Restored,
     /// A Restore from the Recycle Bin put it over the file that held its name.
     BinRestored,
+    /// Rotate turned the picture.
+    Turned,
 }
 
 /// Why Undo or Redo left an item alone: it changed since it landed, or could not be read then
@@ -1197,6 +1243,7 @@ impl std::fmt::Display for Changed {
             Since::Extracted => "extracted",
             Since::Restored => "restored",
             Since::BinRestored => "bin-restored",
+            Since::Turned => "turned",
         };
         let name = self.name.as_str();
         f.write_str(&match self.unread {
@@ -1480,6 +1527,23 @@ impl UndoStack {
         }
     }
 
+    /// [`UndoStack::push_all`] of the pictures one Rotate turned, `replaced` as
+    /// [`UndoStack::follow_turns`] takes it.
+    pub fn push_turned(&mut self, batch: Vec<Undoable>, replaced: &[Replaced]) {
+        self.push_all(batch);
+        self.follow_turns(replaced);
+    }
+
+    /// Lets each entry that names a file one of `replaced` read take the one it left for the same
+    /// item, on both lists. `replaced` is in the order the turns ran and is followed once: a later
+    /// turn may leave its file on the inode an earlier one freed.
+    fn follow_turns(&mut self, replaced: &[Replaced]) {
+        for r in replaced {
+            (self.entries.iter_mut()).for_each(|(_, e)| e.follow_turn(*r));
+            (self.redo.iter_mut()).for_each(|e| e.item.follow_turn(*r));
+        }
+    }
+
     fn trim(&mut self) {
         let over = self.entries.len().saturating_sub(CAP);
         self.entries.drain(..over);
@@ -1718,15 +1782,17 @@ impl UndoStack {
         erase: bool,
     ) -> io::Result<()> {
         let (done, error, mut reversed) = undo.reverse(bins, erase);
-        let (purged, rewrote) = (
+        let (purged, rewrote, replaced) = (
             std::mem::take(&mut reversed.purged),
             reversed.rewrote.clone(),
+            reversed.replaced.clone(),
         );
         let turn = undo.turn(reversed);
         self.put_back(undo, done, error.as_ref());
         self.turn(turn);
         self.forget_gone(&purged);
         self.explain(&rewrote);
+        self.follow_turns(&replaced);
         error.map_or(Ok(()), Err)
     }
 

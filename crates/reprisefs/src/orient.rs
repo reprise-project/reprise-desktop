@@ -652,7 +652,6 @@ fn exif_segment(v: u16) -> Vec<u8> {
 mod tests {
     use super::*;
     use image::ImageEncoder;
-    use repriseapp::decode::{Budget, Decoders};
     use reprisekit::raster::Canvas;
 
     const ALL: [Orient; 4] = [Orient::CW, Orient::CCW, Orient::FLIP_H, Orient::FLIP_V];
@@ -747,10 +746,16 @@ mod tests {
     }
 
     fn decoded(bytes: &[u8]) -> Canvas {
-        Decoders::default_set()
-            .decode(bytes, (u32::MAX, u32::MAX), Budget::viewer())
-            .unwrap()
-            .canvas
+        use image::ImageDecoder;
+        let read = image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format();
+        let mut d = read.unwrap().into_decoder().unwrap();
+        let facing = d.orientation().unwrap();
+        let mut img = image::DynamicImage::from_decoder(d).unwrap();
+        img.apply_orientation(facing);
+        let px = (img.to_rgb8().pixels())
+            .map(|&image::Rgb([r, g, b])| u32::from_be_bytes([0xff, r, g, b]))
+            .collect();
+        Canvas::from_pixels(img.width(), img.height(), px)
     }
 
     /// The span of the segment starting at `at` (its marker), to its end.

@@ -22,6 +22,8 @@ pub enum Command {
     Print,
     /// The selected files in their editor: Paint for a picture it saves, else the text editor.
     Edit,
+    /// Rotate Clockwise (true) or Counterclockwise on the selected pictures.
+    Rotate(bool),
     /// Set as Desktop Background on the selected picture.
     SetBackground,
     /// Add to Start Menu (true) or Remove from Start Menu.
@@ -742,6 +744,7 @@ impl Explorer {
             Command::ChooseProgram => self.choose_program(ctx),
             Command::Print => self.print_selected(ctx),
             Command::Edit => self.edit_selected(ctx),
+            Command::Rotate(cw) => self.rotate(cw, ctx),
             Command::SetBackground => self.set_background(ctx),
             Command::StartMenu(add) => self.put_in_start_menu(add, ctx),
             Command::SlideShow => self.slide_show(),

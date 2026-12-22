@@ -1,7 +1,7 @@
 //! The menu bar's rows and what each does.
 
 use super::*;
-use crate::orient::Orient;
+use reprisefs::orient::Orient;
 use reprisekit::controls::accel::{self, Accel};
 use std::ffi::OsString;
 
