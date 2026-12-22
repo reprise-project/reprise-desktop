@@ -72,7 +72,14 @@ pub fn draw(theme: &Theme, text: &TextRenderer, p: &StatsPanel) -> Canvas {
     let (w, h) = size(p.rows.len(), u);
     if let Some((style, spec)) = panel::glass(theme) {
         return panel::draw_inked(style, spec, w, h, s, |c| {
-            body(c, paint, text, theme.fonts.size_px, p, Some(panel::INK))
+            body(
+                c,
+                paint,
+                text,
+                theme.fonts.size_px,
+                p,
+                Some(panel::ink(paint)),
+            )
         });
     }
     let mut c = Canvas::new((w * s) as u32, (h * s) as u32);

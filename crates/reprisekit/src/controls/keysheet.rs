@@ -189,7 +189,7 @@ pub fn draw(theme: &Theme, text: &TextRenderer, k: &KeySheet, lay: &Layout) -> C
                 theme.fonts.size_px,
                 k,
                 lay,
-                Some(panel::INK),
+                Some(panel::ink(paint)),
             )
         });
     }
@@ -233,7 +233,7 @@ fn body(
         let (x1, y) = (head.right() * s, (head.y + head.height / 2) * s);
         if x0 < x1 {
             match ink {
-                Some(_) => c.fill_rect(Rect::new(x0, y, x1 - x0, s), panel::DIM_INK),
+                Some(_) => c.fill_rect(Rect::new(x0, y, x1 - x0, s), panel::dim_ink(paint)),
                 None => c.etched_hline_t(x0, x1, y, cs, s),
             }
         }
@@ -514,7 +514,7 @@ mod tests {
             );
             let head = lay.headings[1];
             let rule = at(head.right() - 2, head.y + head.height / 2);
-            assert_eq!(rule, panel::DIM_INK.argb(), "@{scale}");
+            assert_eq!(rule, panel::dim_ink(&theme.paint()).argb(), "@{scale}");
             let (keys, _) = lay.rows[0][0];
             let white = (keys.y..keys.bottom())
                 .any(|y| (keys.x..keys.right()).any(|x| at(x, y) == 0xFFFF_FFFF));

@@ -271,6 +271,38 @@ fn the_digital_face_writes_its_time_in_white_under_glass() {
 }
 
 #[test]
+fn under_high_contrast_glass_a_widget_writes_and_graphs_in_the_schemes_colors() {
+    let mut full = Meter::new(MeterStyle::Graph);
+    for _ in 0..HISTORY {
+        full.push(Some(1.0), Some(0.0));
+    }
+    let contents = [
+        ("time", sample(Kind::Clock, true)),
+        ("bars", sample(Kind::Meter, false)),
+        ("graphs", Content::Meter(full)),
+    ];
+    for (name, theme) in crate::schemes::high_contrast_glass() {
+        let text = TextRenderer::load(&theme.fonts);
+        let (cs, m) = (&theme.colors, panel::margin(&theme));
+        for (what, content) in &contents {
+            let c = draw(&theme, &text, content);
+            let at = |x: i32, y: i32| c.get(m.left + x, m.top + y);
+            let (w, h) = size(content, &theme.controls());
+            let writes =
+                (PAD..h - PAD).any(|y| (PAD..w - PAD).any(|x| at(x, y) == cs.button_text.argb()));
+            assert!(writes, "{name}: {what}");
+            if *what == "graphs" {
+                let gw = (w - 3 * PAD) / 2;
+                let top = PAD + LABEL_H + 2;
+                assert_eq!(at(PAD + gw / 2, top + 2), cs.hilight.argb(), "{name}: line");
+                let idle = at(2 * PAD + gw + gw / 2, top + GRAPH_H / 2);
+                assert_eq!(idle, cs.window.argb(), "{name}: well");
+            }
+        }
+    }
+}
+
+#[test]
 fn the_graph_draws_its_line_at_the_level_of_its_samples() {
     let theme = theme_for(Interface::Classic);
     let p = theme.paint();

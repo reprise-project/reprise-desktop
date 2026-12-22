@@ -115,7 +115,7 @@ pub fn draw_lock_key(theme: &Theme, text: &TextRenderer, key: LockKey, on: bool)
 
 /// The panel for `osd` with `icon` (32 px at the theme's scale). Under a look
 /// with glass it is a piece of glass with its shadow (the canvas reaches
-/// [`panel::margin`] past the panel), the title white and the meter's level
+/// [`panel::margin`] past the panel), the title in [`panel::ink`] and the meter's level
 /// written as a percentage at the title line's right. The grey of a grey `icon` takes the panel's
 /// [`glyph_ink`](crate::style::PanelSpec::glyph_ink); a colourful one is drawn as it is.
 pub fn draw(theme: &Theme, text: &TextRenderer, osd: &Osd, icon: Option<&Canvas>) -> Canvas {
@@ -172,7 +172,7 @@ fn body(
 ) {
     let (cs, s) = (p.cs, p.s);
     let lay = layout(u, osd.device.is_some());
-    let ink = if glass { panel::INK } else { cs.button_text };
+    let ink = if glass { panel::ink(p) } else { cs.button_text };
     if let Some(ic) = icon {
         let at = (lay.icon.x * s, lay.icon.y * s);
         let ic = crate::icon::on_canvas_once(ic, c, at, cs.button_text, s);
@@ -236,12 +236,12 @@ fn body(
             title_r,
             &title.text,
             true,
-            panel::INK,
+            ink,
             px,
         );
         if let Some(t) = percent.as_deref() {
             let x = title_r.right() - text.measure(t, true, px);
-            text.draw_run(c, x, baseline, title_r, t, true, panel::INK, px);
+            text.draw_run(c, x, baseline, title_r, t, true, ink, px);
         }
     } else {
         text.pinned(title.lang).draw(
@@ -422,7 +422,7 @@ fn lines_body(
     let (cs, s) = (p.cs, p.s);
     let lay = lines_layout(lines.lines.len(), u);
     let (ink, dim) = if glass {
-        (panel::INK, panel::DIM_INK)
+        (panel::ink(p), panel::dim_ink(p))
     } else {
         (cs.button_text, cs.gray_text)
     };
@@ -1155,7 +1155,8 @@ mod tests {
         let lay = lines_layout(3, TextUnits::ONE).lines;
         let white = |p: u32| p == 0xFFFF_FFFF;
         assert!(any_px(&c, moved(lay[0].percent), white));
-        assert!(any_px(&c, moved(lay[1].label), |p| p == panel::DIM_INK.argb()));
+        assert!(any_px(&c, moved(lay[1].label), |p| p
+            == panel::dim_ink(&theme.paint()).argb()));
         assert!(!any_px(&c, moved(lay[1].bar), white));
         assert!(!any_px(&c, moved(lay[2].percent), white));
     }
@@ -1233,5 +1234,71 @@ mod tests {
             }
         }
         crate::pins::check("controls/osd_dark_icon", &got);
+    }
+
+    /// The layout and Caps Lock notices, a volume and three screens' brightness over each High
+    /// Contrast scheme's opaque panel, and a grey icon in Onyx's own ink.
+    #[test]
+    fn under_high_contrast_glass_every_notice_writes_in_the_schemes_text() {
+        crate::pins::fonts();
+        let layout_name = Osd {
+            title: "Hungarian".into(),
+            meter: None,
+            device: None,
+        };
+        let volume = Osd {
+            title: "Volume".into(),
+            meter: Some(Meter::new(0.5, true)),
+            device: Some("Speakers".into()),
+        };
+        let mut got = Vec::new();
+        for (name, base) in crate::schemes::high_contrast_glass() {
+            let (ink, face) = (base.colors.button_text, base.colors.button_face);
+            for s in [1, 2] {
+                let theme = base.scaled(s);
+                let text = TextRenderer::load(&theme.fonts);
+                let icon = speaker(s, false);
+                let m = panel::margin(&theme);
+                let notice = lay_of(false);
+                let named = lay_of(true);
+                for (what, c, at) in [
+                    (
+                        "layout",
+                        draw(&theme, &text, &layout_name, Some(&icon)),
+                        [notice.title.union(&notice.bar)].to_vec(),
+                    ),
+                    (
+                        "caps",
+                        draw_lock_key(&theme, &text, LockKey::Caps, true),
+                        [notice.title.union(&notice.bar)].to_vec(),
+                    ),
+                    (
+                        "volume",
+                        draw(&theme, &text, &volume, Some(&icon)),
+                        [named.title, named.device.unwrap()].to_vec(),
+                    ),
+                    (
+                        "lines",
+                        draw_lines(&theme, &text, &three()),
+                        [lines_layout(3, TextUnits::ONE).title].to_vec(),
+                    ),
+                ] {
+                    for r in at {
+                        let r = Rect::new(r.x + m.left, r.y + m.top, r.width, r.height).scaled(s);
+                        assert!(
+                            any_px(&c, r, |p| p == ink.argb())
+                                && any_px(&c, r, |p| p == face.argb()),
+                            "{name} {s} {what}: {ink:?} on {face:?} in {r:?}"
+                        );
+                    }
+                    got.push((format!("{name} {s} {what}"), fnv(&c)));
+                }
+            }
+        }
+        crate::pins::check("controls/osd_high_contrast", &got);
+    }
+
+    fn lay_of(device: bool) -> Layout {
+        layout(TextUnits::ONE, device)
     }
 }

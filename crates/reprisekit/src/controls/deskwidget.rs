@@ -445,7 +445,11 @@ fn body(
     glass: bool,
 ) {
     let s = p.s;
-    let ink = if glass { panel::INK } else { p.cs.button_text };
+    let ink = if glass {
+        panel::ink(p)
+    } else {
+        p.cs.button_text
+    };
     let px = theme.fonts.size_px;
     let cm = theme.controls();
     let (w, h) = size(content, &cm);
@@ -555,7 +559,7 @@ fn body(
                         let l = Rect::new(x, inner.y, gw, label_h).scaled(s);
                         put_text(c, text, glass, l, &words, false, ink, Align::Left, px);
                         let well = Rect::new(x, inner.y + label_h + 2, gw, GRAPH_H);
-                        draw_graph(c, p, well, list, glass);
+                        draw_graph(c, p, well, list, glass && !panel::in_contrast(p));
                     }
                 }
             }
@@ -571,7 +575,7 @@ fn percent(v: Option<u8>) -> String {
 /// glass; the samples run right to left from the newest, a line over a lighter fill.
 fn draw_graph(c: &mut Canvas, p: &Paint, r: Rect, values: &[u8], glass: bool) {
     let (cs, s) = (p.cs, p.s);
-    let line = if glass { panel::INK } else { cs.hilight };
+    let line = if glass { panel::ink(p) } else { cs.hilight };
     let dev = r.scaled(s);
     let well = if glass {
         shape::draw(r.width, r.height, s, |x, y| {

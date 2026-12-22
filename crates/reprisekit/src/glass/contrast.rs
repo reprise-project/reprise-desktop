@@ -887,6 +887,7 @@ pub(super) fn restyle(st: crate::style::Style, c: Contrast) -> crate::style::Sty
     st.start_text.inactive = cs.button_text;
     if let Some(g) = st.glass.as_mut() {
         g.accent = cs.hilight;
+        g.panel.glyph_ink = g.panel.glyph_ink.map(|_| cs.button_text);
     }
     let text = cs.window_text;
     st.pane_inks = st.pane_inks.map(|_| text);

@@ -1192,6 +1192,27 @@ pub(crate) fn high_contrast_themes() -> Vec<(String, crate::theme::Theme)> {
         .collect()
 }
 
+/// Glass and Onyx in each High Contrast scheme.
+#[cfg(test)]
+pub(crate) fn high_contrast_glass() -> Vec<(String, crate::theme::Theme)> {
+    use crate::glass::{Settings, Style, contrast::Contrast};
+    use crate::interface::Interface;
+    [Style::Glass, Style::Onyx]
+        .into_iter()
+        .flat_map(|style| Contrast::ALL.map(|k| (style, k)))
+        .map(|(style, k)| {
+            let g = Settings {
+                style,
+                contrast: Some(k),
+                ..Settings::default()
+            };
+            let theme =
+                crate::interfaces::theme_with(Interface::Glass, Default::default(), false, &g);
+            (format!("{style:?} {k:?}"), theme)
+        })
+        .collect()
+}
+
 /// Whether `argb` is one of `cs`'s colours or a blend of two of them, as an anti-aliased edge
 /// between them is.
 #[cfg(test)]
