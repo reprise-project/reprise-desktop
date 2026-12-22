@@ -260,21 +260,28 @@ pub fn ask(
     ask_with(kind, input, &cancel)
 }
 
-/// `ask` for a remote control `kind`, with a "Share the clipboard" check box (off) when
-/// `offer_clipboard`.
+/// The check boxes of a remote control prompt: None leaves one out, else whether it starts ticked.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Offers {
+    pub remember: Option<bool>,
+    pub clipboard: Option<bool>,
+}
+
+/// `ask` for a remote control `kind`, with the check boxes of `offers`.
 pub fn ask_remote(
     kind: Kind,
     app_id: &str,
-    offer_remember: bool,
-    offer_clipboard: bool,
+    offers: Offers,
     parent: Option<String>,
     cancel: Arc<AtomicBool>,
 ) -> RemoteAnswer {
     let input = Input {
         parent,
         app: crate::remotedesktop::display_name(app_id).replace('\n', " "),
-        offer_remember,
-        offer_clipboard,
+        offer_remember: offers.remember.is_some(),
+        remember: offers.remember == Some(true),
+        offer_clipboard: offers.clipboard.is_some(),
+        clipboard: offers.clipboard == Some(true),
         ..Default::default()
     };
     match dialog::run_toml(&["--permit", kind.arg()], &input, &cancel) {
@@ -418,9 +425,15 @@ pub struct Input {
     pub parent: Option<String>,
     pub app: String,
     pub offer_remember: bool,
+    /// Remember starts ticked.
+    #[serde(default)]
+    pub remember: bool,
     /// The "Share the clipboard" check box, above Remember.
     #[serde(default)]
     pub offer_clipboard: bool,
+    /// "Share the clipboard" starts ticked.
+    #[serde(default)]
+    pub clipboard: bool,
     /// Lines listed under the prompt, such as the shortcuts asked for.
     #[serde(default)]
     pub items: Vec<String>,
@@ -612,7 +625,7 @@ fn build_form(kind: Kind, input: &Input, text: &TextRenderer, forms: &Theme) -> 
             Rect::new(TEXT_X, REMEMBER_Y + dy, 13, 13),
             Control::Check {
                 label: tr!("permit-share-clipboard"),
-                checked: false,
+                checked: input.clipboard,
                 enabled: true,
                 mixed: None,
             },
@@ -625,7 +638,7 @@ fn build_form(kind: Kind, input: &Input, text: &TextRenderer, forms: &Theme) -> 
             Rect::new(TEXT_X, REMEMBER_Y + dy, 13, 13),
             Control::Check {
                 label: tr!("remember-choice"),
-                checked: false,
+                checked: input.remember,
                 enabled: true,
                 mixed: None,
             },
@@ -706,7 +719,7 @@ mod tests {
             offer_remember: true,
             offer_clipboard: true,
             items: vec!["Mute: Ctrl+M".into(), "Push to talk: Ctrl+Space".into()],
-            preview: None,
+            ..Default::default()
         };
         for kind in Kind::ALL {
             let over =
@@ -736,7 +749,9 @@ mod tests {
                 parent,
                 app: "Line\none".into(),
                 offer_remember: true,
+                remember: true,
                 offer_clipboard: true,
+                clipboard: true,
                 items: vec!["Mute: Ctrl+M".into()],
                 preview: None,
             };
@@ -882,6 +897,18 @@ mod tests {
     }
 
     #[test]
+    fn a_stopped_grants_boxes_start_ticked() {
+        let input = Input {
+            remember: true,
+            clipboard: true,
+            ..sharing(true).0
+        };
+        let f = built(Kind::RemoteControl(Devices::Both), &input);
+        let boxes = ["remember", "clipboard"].map(|id| f.checked(id));
+        assert_eq!(boxes, [Some(true); 2]);
+    }
+
+    #[test]
     fn only_a_ticked_remember_comes_back_as_remember() {
         assert_eq!(Answer::parse("yes\n"), Answer::Allow { remember: false });
         assert_eq!(
@@ -957,10 +984,8 @@ mod tests {
         Input {
             parent: None,
             app: "Taltos".into(),
-            offer_remember: false,
-            offer_clipboard: false,
             items: vec!["Hold to talk: Pause".into(), "Mute: no key".into()],
-            preview: None,
+            ..Default::default()
         }
     }
 

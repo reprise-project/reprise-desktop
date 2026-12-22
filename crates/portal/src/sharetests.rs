@@ -1,7 +1,7 @@
 //! What lets a program go on with a share allowed without Remember, over D-Bus.
 
 use crate::cast::Cast;
-use crate::inputlink::tests::{fake_compositor, link_on, put_string, request, send};
+use crate::inputlink::tests::{answer_syncs, fake_compositor, link_on, put_string, send};
 use crate::wayland::{OutputInfo, Target, ToplevelInfo};
 use crate::*;
 use std::os::unix::net::UnixStream;
@@ -21,6 +21,10 @@ struct FakeScreens {
     share: Target,
     remember: bool,
     questions: Mutex<u32>,
+    /// The last question's [`Offer::kept`].
+    kept: Mutex<Option<Target>>,
+    /// The person cancels the next question.
+    cancels: Mutex<bool>,
     /// Runs once the next cast has started.
     on_cast: Mutex<Option<Box<dyn FnOnce() + Send>>>,
     /// Each cast's own end, by node.
@@ -47,13 +51,15 @@ impl Screens for FakeScreens {
         _: picker::Turn<'static>,
         _: &str,
         entries: Vec<picker::Entry>,
-        _: bool,
+        offer: Offer,
         _: Option<String>,
         _: Arc<AtomicBool>,
     ) -> Option<(Target, bool)> {
         *self.questions.lock().unwrap() += 1;
+        *self.kept.lock().unwrap() = offer.kept;
         assert!(entries.iter().any(|e| e.target == self.share));
-        Some((self.share.clone(), self.remember))
+        let cancels = std::mem::take(&mut *self.cancels.lock().unwrap());
+        (!cancels).then(|| (self.share.clone(), self.remember))
     }
 
     fn cast(
@@ -125,7 +131,7 @@ impl Desk {
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
             tx.send(fake_compositor(&mut theirs, 2, version)).unwrap();
-            while request(&mut theirs).is_ok() {}
+            answer_syncs(&mut theirs);
         });
         let link = link_on(ours);
         let input = rx.recv().unwrap();
@@ -134,6 +140,8 @@ impl Desk {
             share,
             remember,
             questions: Mutex::default(),
+            kept: Mutex::default(),
+            cancels: Mutex::default(),
             on_cast: Mutex::default(),
             ends: Mutex::default(),
         });
@@ -218,10 +226,7 @@ impl Desk {
 
     /// The person picks Stop sharing for `app` in the compositor's menu.
     fn stop(&self, app: &str) {
-        let mut body = Vec::new();
-        put_string(&mut body, app);
-        let mut compositor = self.compositor.try_clone().unwrap();
-        send(&mut compositor, self.input, 1, &body);
+        tell_stop(&self.compositor, self.input, app);
     }
 
     fn questions(&self) -> u32 {
@@ -241,6 +246,13 @@ impl Desk {
         }
         false
     }
+}
+
+/// The compositor's word of a Stop for `app`.
+fn tell_stop(compositor: &UnixStream, input: u32, app: &str) {
+    let mut body = Vec::new();
+    put_string(&mut body, app);
+    send(&mut compositor.try_clone().unwrap(), input, 1, &body);
 }
 
 /// `$desk` is a [`Desk`] made by `$new` in the async `$body`; nothing runs without a dbus-daemon.
@@ -496,7 +508,7 @@ fn nothing_goes_on_when_the_program_did_not_ask_or_the_compositor_tells_no_stop(
 }
 
 #[test]
-fn a_remembered_share_outlives_a_lock_a_stop_and_its_connection() {
+fn a_remembered_share_outlives_a_lock_and_its_connection() {
     on_desk!(
         desk = Desk::new(Target::Output(SCREEN.into()), true, STOPS),
         {
@@ -505,7 +517,6 @@ fn a_remembered_share_outlives_a_lock_a_stop_and_its_connection() {
             assert_eq!(grant_of(&first.token), "output:DP-1");
             desk.lock.set_desktop_locked(true);
             desk.lock.set_desktop_locked(false);
-            desk.lock.shares.end_app(APP);
             let later = desk
                 .share(Asks {
                     sender: "1_43",
@@ -515,6 +526,90 @@ fn a_remembered_share_outlives_a_lock_a_stop_and_its_connection() {
             assert_eq!((later.code, later.persist), (RESPONSE_OK, 2));
             assert_eq!(grant_of(&later.token), "output:DP-1");
             assert_eq!(desk.questions(), 1);
+        }
+    );
+}
+
+#[test]
+fn a_stop_makes_the_next_remembered_start_ask_and_an_allow_brings_the_permission_back() {
+    on_desk!(
+        desk = Desk::new(Target::Toplevel(WINDOW.into()), true, STOPS),
+        {
+            let first = desk.share(asks(&None)).await;
+            assert_eq!(grant_of(&first.token), "toplevel:w1");
+            assert_eq!(*desk.screens.kept.lock().unwrap(), None);
+            desk.stop(APP);
+            *desk.screens.cancels.lock().unwrap() = true;
+            let quick = desk.share(asks(&first.token)).await;
+            assert_eq!((quick.code, quick.persist), (RESPONSE_CANCELLED, 0));
+            assert_eq!(desk.questions(), 2);
+            // The frontend dropped the token as the start before used it.
+            let other_connection = Asks {
+                sender: "1_43",
+                ..asks(&None)
+            };
+            let again = desk.share(other_connection).await;
+            assert_eq!((again.code, again.persist), (RESPONSE_OK, 2));
+            assert_eq!(desk.questions(), 3, "a Cancel leaves it asking");
+            assert_eq!(
+                *desk.screens.kept.lock().unwrap(),
+                Some(desk.screens.share.clone())
+            );
+            assert_eq!(grant_of(&again.token), "toplevel:w1");
+            let later = desk.share(asks(&again.token)).await;
+            assert_eq!((later.code, later.persist), (RESPONSE_OK, 2));
+            assert_eq!(desk.questions(), 3, "remembered as before");
+        }
+    );
+}
+
+#[test]
+fn a_share_allowed_without_remember_leaves_the_apps_other_permissions_asking() {
+    on_desk!(desk = Desk::screen(), {
+        let remembered = Some(restore_data(APP, "output:DP-1"));
+        desk.stop(APP);
+        for n in 1..=2 {
+            let went = desk.share(asks(&remembered)).await;
+            assert_eq!((went.code, went.persist), (RESPONSE_OK, 1));
+            assert_eq!(desk.questions(), n);
+        }
+        desk.share(asks(&None)).await;
+        assert_eq!(desk.questions(), 3);
+        let kept = desk.screens.kept.lock().unwrap().clone();
+        assert_eq!(kept, None, "not to be remembered any more");
+    });
+}
+
+#[test]
+fn a_stop_of_another_app_leaves_a_remembered_start_without_a_question() {
+    on_desk!(
+        desk = Desk::new(Target::Output(SCREEN.into()), true, STOPS),
+        {
+            let first = desk.share(asks(&None)).await;
+            desk.stop("org.example.B");
+            assert_eq!(desk.share(asks(&first.token)).await.code, RESPONSE_OK);
+            assert_eq!(desk.questions(), 1);
+        }
+    );
+}
+
+#[test]
+fn a_remembered_start_already_casting_when_its_app_is_stopped_is_cancelled() {
+    on_desk!(
+        desk = Desk::new(Target::Output(SCREEN.into()), true, STOPS),
+        {
+            let first = desk.share(asks(&None)).await;
+            let (compositor, input) = (desk.compositor.try_clone().unwrap(), desk.input);
+            *desk.screens.on_cast.lock().unwrap() =
+                Some(Box::new(move || tell_stop(&compositor, input, APP)));
+            let second = desk.share(asks(&first.token)).await;
+            assert_eq!(second.code, RESPONSE_CANCELLED);
+            assert_eq!(desk.questions(), 1);
+            // The frontend dropped the token as that start used it.
+            let third = desk.share(asks(&None)).await;
+            assert_eq!((third.code, desk.questions()), (RESPONSE_OK, 2));
+            let kept = desk.screens.kept.lock().unwrap().clone();
+            assert_eq!(kept, Some(Target::Output(SCREEN.into())));
         }
     );
 }

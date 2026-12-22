@@ -4,6 +4,7 @@
 //! Protocol objects carry ids, not the objects themselves: a resource whose
 //! object the compositor already dropped finds nothing behind its id.
 
+use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use smithay::reexports::wayland_server::{
@@ -55,6 +56,7 @@ pub mod proto {
 }
 
 const VERSION: u32 = 17;
+const APP_STOPPED_SINCE: u32 = 17;
 
 pub const DEVICE_KEYBOARD: u32 = 1;
 pub const DEVICE_POINTER: u32 = 2;
@@ -71,6 +73,8 @@ pub struct InputProto {
     /// The portal's `reprise_input_v1` objects of version 11 or later, which hear
     /// `recorder_granted` and `app_stopped`.
     pub inputs: Vec<RepriseInputV1>,
+    /// Apps stopped while no portal heard it, told to the next one as it binds.
+    unheard_stops: BTreeSet<String>,
 }
 
 /// Where the input being handled comes from. In lock mode the computer's own goes to the
@@ -101,6 +105,7 @@ impl InputProto {
             source: InputSource::Other,
             consent_held: Vec::new(),
             inputs: Vec::new(),
+            unheard_stops: BTreeSet::new(),
         }
     }
 
@@ -142,8 +147,13 @@ impl State {
     pub fn app_share_stopped(&mut self, app_id: &str) {
         let inputs = &mut self.inputproto.inputs;
         inputs.retain(|i| i.is_alive());
-        for i in inputs.iter().filter(|i| i.version() >= 17) {
+        let mut heard = false;
+        for i in inputs.iter().filter(|i| i.version() >= APP_STOPPED_SINCE) {
             i.app_stopped(app_id.to_string());
+            heard = true;
+        }
+        if !heard {
+            (self.inputproto.unheard_stops).insert(app_id.to_string());
         }
     }
 
@@ -199,10 +209,15 @@ impl GlobalDispatch2<RepriseInputV1, State> for InputGlobal {
         data_init: &mut DataInit<'_, State>,
     ) {
         let r = data_init.init(resource, InputData);
-        let inputs = &mut state.inputproto.inputs;
-        inputs.retain(|i| i.is_alive());
+        let proto = &mut state.inputproto;
+        proto.inputs.retain(|i| i.is_alive());
+        if r.version() >= APP_STOPPED_SINCE {
+            for app_id in std::mem::take(&mut proto.unheard_stops) {
+                r.app_stopped(app_id);
+            }
+        }
         if r.version() >= 11 {
-            inputs.push(r);
+            proto.inputs.push(r);
         }
     }
 

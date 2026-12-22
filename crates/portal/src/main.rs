@@ -41,6 +41,7 @@ mod shares;
 mod sharetests;
 mod shortcutconf;
 mod stills;
+mod stops;
 mod trusted;
 mod usb;
 mod wallpaper;
@@ -929,6 +930,7 @@ impl ScreenCast {
             inputlink::live(&self.link),
             &self.screens,
             going_on,
+            stops::Kind::Screen,
         );
         let started = started.await;
         request.end().await;
@@ -976,6 +978,14 @@ pub(crate) enum Pick {
     Recorder,
 }
 
+/// What the share dialog offers besides the targets.
+pub(crate) struct Offer {
+    remember: bool,
+    /// The remembered target of a share the person stopped: picked, with Remember ticked, as the
+    /// dialog opens.
+    kept: Option<Target>,
+}
+
 /// Where Start lists what a share can pick from, asks for it and casts it: [`LiveScreens`] in the
 /// portal.
 pub(crate) trait Screens: Send + Sync {
@@ -988,7 +998,7 @@ pub(crate) trait Screens: Send + Sync {
         turn: picker::Turn<'static>,
         app_id: &str,
         entries: Vec<picker::Entry>,
-        offer_remember: bool,
+        offer: Offer,
         parent: Option<String>,
         cancel: Arc<AtomicBool>,
     ) -> Option<(Target, bool)>;
@@ -1016,14 +1026,15 @@ impl Screens for LiveScreens {
         turn: picker::Turn<'static>,
         app_id: &str,
         entries: Vec<picker::Entry>,
-        offer_remember: bool,
+        offer: Offer,
         parent: Option<String>,
         cancel: Arc<AtomicBool>,
     ) -> Option<(Target, bool)> {
-        let last = lastpick::load(app_id);
-        let preselect = last.and_then(|t| entries.iter().position(|e| e.target == t));
-        let extra = match offer_remember {
-            true => picker::Extra::Remember,
+        let at = |t: Target| entries.iter().position(|e| e.target == t);
+        let kept = offer.kept.and_then(at);
+        let preselect = kept.or_else(|| lastpick::load(app_id).and_then(at));
+        let extra = match offer.remember {
+            true => picker::Extra::Remember(kept.is_some()),
             false => picker::Extra::Nothing,
         };
         let picked = picker::pick(
@@ -1054,7 +1065,8 @@ impl Screens for LiveScreens {
 
 /// Start's pick and casts. `parent` yields the share picker's parent and is awaited only when the
 /// picker comes up ([`picker_parent`]). `going_on` holds the shares allowed without Remember that a
-/// program may go on with; None lets it go on with none and allows none.
+/// program may go on with; None lets it go on with none and allows none. A remembered target asks
+/// where the person's Stop left the app's permission of `kind` asking ([`stops`]).
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn pick_and_cast(
     sessions: &Sessions,
@@ -1067,6 +1079,7 @@ pub(crate) async fn pick_and_cast(
     link: Option<&inputlink::Link>,
     screens: &Arc<dyn Screens>,
     going_on: Option<&inhibit::Inhibits>,
+    kind: stops::Kind,
 ) -> Result<Started, u32> {
     let (types, cursor_mode, persist_mode, restore) = {
         let sessions = sessions.lock().unwrap();
@@ -1077,8 +1090,21 @@ pub(crate) async fn pick_and_cast(
     };
     let going_on = (going_on.filter(|_| pick == Pick::Ask))
         .and_then(|shares| Some((shares, shares::Asker::of(app_id, key)?)));
+    let stops_link = link.filter(|_| pick == Pick::Ask);
+    let mut stops = stops_link.map(|l| l.stops().count(app_id));
+    let mut kept = None;
     let (restore, held) = match restore {
-        Some(Restore::Remembered(t)) => (Some(t), None),
+        Some(Restore::Remembered(t)) => match stops_link {
+            Some(l) if l.asks_again(kind, app_id).await => {
+                // Remote control's Start holds its whole grant itself.
+                if kind == stops::Kind::Screen {
+                    l.stops().hold(kind, app_id, Some(lastpick::encode(&t)));
+                }
+                kept = Some(t);
+                (None, None)
+            }
+            _ => (Some(t), None),
+        },
         Some(Restore::Allowed(id)) => {
             let held = (going_on.as_ref())
                 .and_then(|(shares, asker)| shares.claim_share(&id, asker, cursor_mode));
@@ -1115,18 +1141,14 @@ pub(crate) async fn pick_and_cast(
     };
     let parent = picker_parent((sessions, key), &pick, restore.as_ref(), &listed, parent).await?;
     let picking = screens.clone();
+    let kept = kept.or_else(|| grant_target(&stops_link?.stops().held(kind, app_id)?));
+    let offer = Offer {
+        remember: persist_mode > 0,
+        kept,
+    };
     let chosen = request.ask(session, move |cancel| {
         choose(
-            &*picking,
-            types,
-            restore,
-            &app,
-            persist_mode > 0,
-            parent,
-            cancel,
-            pick,
-            desk,
-            listed,
+            &*picking, types, restore, &app, offer, parent, cancel, pick, desk, listed,
         )
     });
     let chosen = match chosen.await {
@@ -1135,6 +1157,19 @@ pub(crate) async fn pick_and_cast(
         Some(Err(e)) => {
             log::warn!("Start: {e}");
             return Err(RESPONSE_OTHER);
+        }
+    };
+    if chosen.asked {
+        stops = stops_link.map(|l| l.stops().count(app_id));
+    }
+    // The frontend dropped the token as this start used it, so a Stop on the way leaves the
+    // permission here. Remote control's Start does so for its whole grant.
+    let unasked = (chosen.remembered.as_ref())
+        .filter(|_| kind == stops::Kind::Screen && !chosen.asked && held.is_none())
+        .map(lastpick::encode);
+    let hold_stopped = |l: &inputlink::Link| {
+        if let Some(grant) = &unasked {
+            l.stops().hold(kind, app_id, Some(grant.clone()));
         }
     };
     // Lock mode may have begun while the dialog was up.
@@ -1166,6 +1201,10 @@ pub(crate) async fn pick_and_cast(
         Ok(c) => c,
         Err(e) => {
             log::warn!("Start: {e}");
+            if let Some(l) = stops_link {
+                l.stops_heard().await;
+                hold_stopped(l);
+            }
             return Err(RESPONSE_OTHER);
         }
     };
@@ -1193,9 +1232,14 @@ pub(crate) async fn pick_and_cast(
     let ended: Vec<_> = (casts.iter_mut())
         .filter_map(|c| Some((c.node_id, c.take_ended()?)))
         .collect();
+    if let Some(l) = stops_link {
+        l.stops_heard().await;
+    }
+    // Remote control's Start answers for its own permission.
+    let allowed_again = kind == stops::Kind::Screen && chosen.asked && remembered.is_some();
     // A second Start hands back the session's earlier casts, and a Close of
-    // the session or the request during this one leaves the new casts
-    // unkept. Either stops off the lock, since `Cast::stop` joins its thread.
+    // the session or the request, or a Stop of the app, during this one
+    // leaves the new casts unkept. Either stops off the lock, since `Cast::stop` joins its thread.
     let mut token = None;
     let (replaced, unkept) = {
         // The share begins under the sessions' lock, so whatever ends it either comes first and
@@ -1203,7 +1247,11 @@ pub(crate) async fn pick_and_cast(
         let mut sessions = sessions.lock().unwrap();
         let session = (sessions.get_mut(key))
             .and_then(SessionData::screencast_mut)
-            .filter(|_| !request.closed());
+            .filter(|_| !request.closed())
+            .filter(|_| match stops_link.zip(stops) {
+                Some((l, n)) => l.stops().begin(kind, app_id, n, allowed_again),
+                None => true,
+            });
         let allowed = match (&session, held) {
             (None, _) => None,
             (Some(_), Some(mut h)) => {
@@ -1224,6 +1272,14 @@ pub(crate) async fn pick_and_cast(
             None => (Vec::new(), Some(casts)),
         }
     };
+    // Allowed, but not to be remembered any more.
+    if kind == stops::Kind::Screen
+        && chosen.asked
+        && !allowed_again
+        && let Some(l) = stops_link
+    {
+        l.stops().hold(kind, app_id, None);
+    }
     // The frontend keeps mode 1 in memory for the program's bus connection.
     let persist_mode = match token {
         Some(_) => persist_mode.min(1),
@@ -1235,6 +1291,9 @@ pub(crate) async fn pick_and_cast(
         .map(|grant| restore_data(app_id, &grant));
     stop_casts(replaced).await;
     if let Some(casts) = unkept {
+        if let Some(l) = stops_link {
+            hold_stopped(l);
+        }
         stop_casts(casts).await;
         return Err(RESPONSE_CANCELLED);
     }
@@ -1410,11 +1469,14 @@ fn restored_share(data: &(String, u32, OwnedVariant), app_id: &str) -> Option<Re
     if let Some(id) = grant.strip_prefix(ALLOWED) {
         return Some(Restore::Allowed(id.to_string()));
     }
-    let target = match remotedesktop::parse_grant(grant) {
+    grant_target(grant).map(Restore::Remembered)
+}
+
+fn grant_target(grant: &str) -> Option<Target> {
+    match remotedesktop::parse_grant(grant) {
         Some((_, target)) => target,
         None => lastpick::decode(grant),
-    };
-    target.map(Restore::Remembered)
+    }
 }
 
 pub(crate) fn restore_data(app_id: &str, grant: &str) -> (String, u32, OwnedVariant) {
@@ -1453,6 +1515,8 @@ fn as_str<'a>(v: &'a Variant<'a>) -> Option<&'a str> {
 struct Chosen {
     targets: Vec<(Target, Option<wayland::OutputInfo>)>,
     remembered: Option<Target>,
+    /// The share dialog picked it.
+    asked: bool,
     virtual_screens: bool,
 }
 
@@ -1479,14 +1543,14 @@ async fn picker_parent(
 }
 
 /// Pick what to capture ([`choose_from`]) from `listed`; the share dialog is modal on `parent`
-/// and offers Remember when `offer_remember`. Blocking; runs off the bus thread.
+/// and offers Remember as `offer` says. Blocking; runs off the bus thread.
 #[allow(clippy::too_many_arguments)]
 fn choose(
     screens: &dyn Screens,
     types: u32,
     restore: Option<Target>,
     app_id: &str,
-    offer_remember: bool,
+    offer: Offer,
     parent: Option<String>,
     cancel: Arc<AtomicBool>,
     pick: Pick,
@@ -1508,7 +1572,7 @@ fn choose(
             log::error!("Start: the share dialog came up without its turn, answering Cancel");
             return None;
         };
-        screens.ask(turn, app_id, entries, offer_remember, parent, cancel)
+        screens.ask(turn, app_id, entries, offer, parent, cancel)
     })
 }
 
@@ -1540,6 +1604,7 @@ fn choose_from(
         return Ok(Some(Chosen {
             targets,
             remembered: None,
+            asked: false,
             virtual_screens: matches!(pick, Pick::Remote(_)),
         }));
     }
@@ -1553,6 +1618,7 @@ fn choose_from(
         return Ok(Some(Chosen {
             targets: vec![(t.clone(), info_for(&t))],
             remembered: Some(t),
+            asked: false,
             virtual_screens: false,
         }));
     }
@@ -1566,6 +1632,7 @@ fn choose_from(
     Ok(Some(Chosen {
         targets: vec![(t.clone(), info_for(&t))],
         remembered: remember.then_some(t),
+        asked: true,
         virtual_screens: false,
     }))
 }
