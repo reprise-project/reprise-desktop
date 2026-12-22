@@ -1,0 +1,290 @@
+//! A PNG turned in its pixels, coded again with nothing lost: its pixels, the chunks that say how to
+//! show them and its Exif go along, and a PNG that holds anything else is refused.
+
+use crate::orient::{self, Orient};
+use crate::stillfile::{Pixels, PngLevel, Still};
+use image::RgbaImage;
+
+/// What encodes a picture: [`crate::stillfile::encode`], or a stand-in under test.
+pub type Encoder = fn(Pixels<'_>, u32, u32, &Still) -> Result<Vec<u8>, String>;
+
+/// Why a PNG was not turned.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Stuck {
+    /// Its chunks cannot be read, or bytes follow its end ([`Over::Never`]).
+    Never,
+    Loses(Losses),
+    Unreadable,
+    /// The new coding does not read back as the same picture.
+    NotWhole,
+    Coding(String),
+}
+
+/// Whether a picture turned on screen only is saved over its own file on leaving it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Over {
+    /// An 8-bit PNG holding nothing but its pixels, [`CARRIED`] chunks and an eXIf: Image
+    /// Viewer's Yes writes it over its file.
+    Whole,
+    /// A PNG that coding again would lose these from: Yes opens Save As.
+    Loses(Losses),
+    /// Not a PNG, a PNG whose chunks cannot be read or with bytes past its end, a read-only file,
+    /// or one a write over failed for: Yes opens Save As.
+    Never,
+}
+
+/// What a PNG written again as 8-bit RGBA with only its [`CARRIED`] chunks and its Exif drops
+/// from a file.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Losses {
+    pub deep: bool,
+    pub profile: bool,
+    /// An eXIf chunk the copy cannot carry as the screen shows it: the first comes after IDAT
+    /// ([`exif_shown`]), or cannot be read.
+    pub exif: bool,
+    pub details: bool,
+    pub animated: bool,
+}
+
+const PNG_SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
+
+/// The chunks a turn copies into the new file as they are, but for pHYs's axes. Each says the
+/// same of the turned pixels and may stand right after IHDR.
+const CARRIED: [[u8; 4]; 4] = [*b"sRGB", *b"gAMA", *b"cHRM", *b"pHYs"];
+
+/// One chunk of a PNG: its type, its data, and its bytes from length to CRC.
+struct Chunk<'a> {
+    kind: [u8; 4],
+    data: &'a [u8],
+    whole: &'a [u8],
+}
+
+impl Chunk<'_> {
+    fn carried(&self) -> bool {
+        CARRIED.contains(&self.kind)
+    }
+
+    /// Whether its CRC is right. Decoders skip an ancillary chunk whose CRC is wrong.
+    fn sound(&self) -> bool {
+        let (body, crc) = self.whole[4..].split_at(self.whole.len() - 8);
+        crc32(body).to_be_bytes() == crc
+    }
+}
+
+/// The chunks of a PNG after its signature, up to IEND or the first that runs past the end.
+struct Chunks<'a> {
+    rest: &'a [u8],
+    /// Set at IEND, with `rest` then the bytes after it.
+    ended: bool,
+    broken: bool,
+}
+
+impl<'a> Chunks<'a> {
+    /// `None` when `bytes` is not a PNG.
+    fn of(bytes: &'a [u8]) -> Option<Chunks<'a>> {
+        Some(Chunks {
+            rest: bytes.strip_prefix(PNG_SIGNATURE)?,
+            ended: false,
+            broken: false,
+        })
+    }
+
+    /// Whether the walk reached IEND with nothing after it.
+    fn whole(&self) -> bool {
+        self.ended && self.rest.is_empty()
+    }
+}
+
+impl<'a> Iterator for Chunks<'a> {
+    type Item = Chunk<'a>;
+
+    fn next(&mut self) -> Option<Chunk<'a>> {
+        if self.ended || self.broken {
+            return None;
+        }
+        let parsed = (|| {
+            let len = u32::from_be_bytes(*self.rest.first_chunk::<4>()?) as usize;
+            let (whole, tail) = self.rest.split_at_checked(len.checked_add(12)?)?;
+            let chunk = Chunk {
+                kind: whole[4..8].try_into().expect("4 bytes"),
+                data: &whole[8..8 + len],
+                whole,
+            };
+            Some((chunk, tail))
+        })();
+        let Some((chunk, tail)) = parsed else {
+            self.broken = true;
+            return None;
+        };
+        self.rest = tail;
+        self.ended = chunk.kind == *b"IEND";
+        Some(chunk)
+    }
+}
+
+pub fn crc32(bytes: &[u8]) -> u32 {
+    let mut c = !0u32;
+    for &b in bytes {
+        c ^= u32::from(b);
+        for _ in 0..8 {
+            c = (c >> 1) ^ (0xEDB8_8320 & (c & 1).wrapping_neg());
+        }
+    }
+    !c
+}
+
+/// `kind`'s chunk holding `data`, from length to CRC.
+pub fn chunk(kind: [u8; 4], data: &[u8]) -> Option<Vec<u8>> {
+    let len = u32::try_from(data.len()).ok()?;
+    let mut b = [&len.to_be_bytes()[..], &kind, data].concat();
+    b.extend(crc32(&b[4..]).to_be_bytes());
+    Some(b)
+}
+
+pub fn is_png(file: &[u8]) -> bool {
+    file.starts_with(PNG_SIGNATURE)
+}
+
+/// The TIFF of PNG `file`'s first eXIf chunk; Err when its CRC is wrong.
+pub fn png_exif(file: &[u8]) -> Option<Result<&[u8], ()>> {
+    let c = Chunks::of(file)?.find(|c| c.kind == *b"eXIf")?;
+    Some(if c.sound() { Ok(c.data) } else { Err(()) })
+}
+
+/// Whether PNG `file`'s first eXIf comes before its first IDAT: decoders read the facing the
+/// screen shows only from there.
+fn exif_shown(file: &[u8]) -> bool {
+    (Chunks::of(file).into_iter().flatten())
+        .map(|c| c.kind)
+        .find(|k| k == b"eXIf" || k == b"IDAT")
+        == Some(*b"eXIf")
+}
+
+/// The [`CARRIED`] chunks of `file`, as a turned copy holds them: pHYs's axes swapped when
+/// `crosswise`.
+fn carried(file: &[u8], crosswise: bool) -> Vec<Vec<u8>> {
+    (Chunks::of(file).into_iter().flatten())
+        .filter(Chunk::carried)
+        .map(|c| match c.data {
+            [x @ .., unit] if crosswise && c.kind == *b"pHYs" && x.len() == 8 => {
+                let mut b = c.whole[..8].to_vec();
+                b.extend_from_slice(&x[4..]);
+                b.extend_from_slice(&x[..4]);
+                b.push(*unit);
+                let crc = crc32(&b[4..]);
+                b.extend(crc.to_be_bytes());
+                b
+            }
+            _ => c.whole.to_vec(),
+        })
+        .collect()
+}
+
+/// `png` with `chunks` put right after its IHDR; `None` when it does not start with one.
+pub fn with_chunks(png: &[u8], chunks: &[Vec<u8>]) -> Option<Vec<u8>> {
+    const IHDR_END: usize = PNG_SIGNATURE.len() + 25;
+    if png.get(8..16)? != b"\0\0\0\x0dIHDR" || png.len() < IHDR_END {
+        return None;
+    }
+    Some([&png[..IHDR_END], &chunks.concat(), &png[IHDR_END..]].concat())
+}
+
+impl Over {
+    /// Reads the chunks of the file's `bytes`. Only the pixels' chunks, [`CARRIED`] ones and the
+    /// first eXIf ([`Losses::exif`]) are kept by coding the picture again; every other chunk is
+    /// lost, as is a carried one out of its place (sRGB, gAMA or cHRM after PLTE, any after
+    /// IDAT), seen twice or with a wrong CRC, which decoders ignore and the copy would move or
+    /// make whole. An unreadable or unknown critical chunk, or bytes after the end, mean the file
+    /// is never written over.
+    pub fn of(bytes: &[u8]) -> Over {
+        let Some(mut all) = Chunks::of(bytes) else {
+            return Over::Never;
+        };
+        let mut lost = Losses::default();
+        let (mut plte, mut idat, mut seen) = (false, false, [false; CARRIED.len()]);
+        for (i, c) in all.by_ref().enumerate() {
+            if (i == 0) != (c.kind == *b"IHDR") {
+                return Over::Never;
+            }
+            if let Some(k) = CARRIED.iter().position(|k| *k == c.kind) {
+                let early = !idat && (c.kind == *b"pHYs" || !plte);
+                lost.details |= !early || !c.sound() || std::mem::replace(&mut seen[k], true);
+                continue;
+            }
+            match &c.kind {
+                b"IHDR" if c.data.len() == 13 => lost.deep = c.data[8] == 16,
+                b"PLTE" => plte = true,
+                b"IDAT" => idat = true,
+                b"tRNS" | b"IEND" | b"eXIf" => {}
+                b"acTL" | b"fcTL" | b"fdAT" => lost.animated = true,
+                b"iCCP" | b"cICP" | b"mDCV" | b"cLLI" => lost.profile = true,
+                k if k[0].is_ascii_lowercase() => lost.details = true,
+                _ => return Over::Never,
+            }
+        }
+        if !all.whole() {
+            return Over::Never;
+        }
+        lost.exif = match png_exif(bytes) {
+            None => false,
+            Some(Ok(tiff)) if orient::upright_exif(tiff, (1, 1)).is_some() => !exif_shown(bytes),
+            Some(_) => true,
+        };
+        match lost == Losses::default() {
+            true => Over::Whole,
+            false => Over::Loses(lost),
+        }
+    }
+}
+
+/// `img` encoded `how`: as RGBA, or RGB when every pixel is opaque.
+pub fn encode_rgba(img: &RgbaImage, how: &Still, encode: Encoder) -> Result<Vec<u8>, String> {
+    let (w, h) = img.dimensions();
+    if img.pixels().any(|p| p[3] != 0xff) {
+        return encode(Pixels::Rgba(img.as_raw()), w, h, how);
+    }
+    let rgb: Vec<u8> = (img.as_raw().as_chunks::<4>().0.iter())
+        .flat_map(|&[r, g, b, _]| [r, g, b])
+        .collect();
+    encode(Pixels::Rgb(&rgb), w, h, how)
+}
+
+/// PNG `file` turned `by` once its new coding reads back as the same pixels and [`CARRIED`] chunks.
+/// The pixels are turned by its Exif's facing too, and the Exif goes along set upright.
+pub fn turned_png(file: &[u8], by: Orient, encode: Encoder) -> Result<Vec<u8>, Stuck> {
+    match Over::of(file) {
+        Over::Whole => {}
+        Over::Loses(lost) => return Err(Stuck::Loses(lost)),
+        Over::Never => return Err(Stuck::Never),
+    }
+    let decode = |b: &[u8]| {
+        image::load_from_memory_with_format(b, image::ImageFormat::Png).map(|i| i.into_rgba8())
+    };
+    let img = decode(file).map_err(|_| Stuck::Unreadable)?;
+    let exif = png_exif(file).and_then(Result::ok);
+    let by = (exif.filter(|_| exif_shown(file)))
+        .and_then(orient::exif_facing)
+        .unwrap_or(Orient::UPRIGHT)
+        .then(by);
+    let mut carry = carried(file, by.size((0, 1)) == (1, 0));
+    let (w, h) = img.dimensions();
+    let px = by.apply(img.as_raw().as_chunks::<4>().0, (w, h));
+    drop(img);
+    let (w, h) = by.size((w, h));
+    if let Some(tiff) = exif {
+        let upright = orient::upright_exif(tiff, (w, h)).ok_or(Stuck::NotWhole)?;
+        carry.push(chunk(*b"eXIf", &upright).ok_or(Stuck::NotWhole)?);
+    }
+    let turned = RgbaImage::from_raw(w, h, px.into_flattened()).expect("4 bytes a pixel");
+    let coded =
+        encode_rgba(&turned, &Still::Png(PngLevel::Default), encode).map_err(Stuck::Coding)?;
+    let bytes = with_chunks(&coded, &carry).ok_or(Stuck::NotWhole)?;
+    drop(coded);
+    let kept = (Chunks::of(&bytes).into_iter().flatten())
+        .filter(|c| c.carried() || c.kind == *b"eXIf")
+        .map(|c| c.whole);
+    if !kept.eq(carry.iter().map(Vec::as_slice)) || decode(&bytes).ok().as_ref() != Some(&turned) {
+        return Err(Stuck::NotWhole);
+    }
+    Ok(bytes)
+}

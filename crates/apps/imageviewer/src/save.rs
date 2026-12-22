@@ -15,7 +15,9 @@ use repriseapp::filedlg::{Driven, taken};
 use repriseapp::saveas::{self, Worker};
 use reprisefs::imagesize::JXL_CONTAINER;
 use reprisefs::orient::{self, Orient};
-use reprisefs::stillfile::{self, Pixels, PngLevel, Still};
+pub use reprisefs::pngturn::Over;
+use reprisefs::pngturn::{self, Encoder, Stuck, chunk, encode_rgba, with_chunks};
+use reprisefs::stillfile::{self, Pixels, Still};
 use reprisekit::controls::dlgtemplate::{self, Template};
 use reprisekit::controls::filedlg::{DlgMode, Fields};
 use reprisekit::controls::msgbox::{self, Message};
@@ -24,9 +26,6 @@ use std::sync::Arc;
 
 pub(crate) const SAVE_AS: WinId = WinId::named("saveas");
 pub(crate) const QUESTION: WinId = WinId::named("question");
-
-/// What encodes a picture: [`stillfile::encode`], or a stand-in under test.
-pub(crate) type Encoder = fn(Pixels<'_>, u32, u32, &Still) -> Result<Vec<u8>, String>;
 
 pub(crate) fn encode(px: Pixels<'_>, w: u32, h: u32, how: &Still) -> Result<Vec<u8>, String> {
     stillfile::encode(px, w, h, how).map_err(|e| e.to_string())
@@ -87,32 +86,6 @@ impl Rewrite {
     }
 }
 
-/// Whether a picture turned on screen only is saved over its own file on leaving it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Over {
-    /// An 8-bit PNG holding nothing but its pixels, [`CARRIED`] chunks and an eXIf: Yes writes it
-    /// over its file.
-    Whole,
-    /// A PNG that coding again would lose these from: Yes opens Save As.
-    Loses(Losses),
-    /// Not a PNG, a PNG whose chunks cannot be read or with bytes past its end, a read-only file,
-    /// or one a write over failed for: Yes opens Save As.
-    Never,
-}
-
-/// What a PNG written again as 8-bit RGBA with only its [`CARRIED`] chunks and its Exif drops
-/// from a file.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Losses {
-    pub deep: bool,
-    pub profile: bool,
-    /// An eXIf chunk the copy cannot carry as the screen shows it: the first comes after IDAT
-    /// ([`exif_shown`]), or cannot be read ([`ExifFate::Lost`]).
-    pub exif: bool,
-    pub details: bool,
-    pub animated: bool,
-}
-
 /// What a copy of a file does with its Exif.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ExifFate {
@@ -136,101 +109,6 @@ impl ExifFate {
     }
 }
 
-const PNG_SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
-
-/// The chunks a turn copies into the new file as they are, but for pHYs's axes. Each says the
-/// same of the turned pixels and may stand right after IHDR.
-const CARRIED: [[u8; 4]; 4] = [*b"sRGB", *b"gAMA", *b"cHRM", *b"pHYs"];
-
-/// One chunk of a PNG: its type, its data, and its bytes from length to CRC.
-struct Chunk<'a> {
-    kind: [u8; 4],
-    data: &'a [u8],
-    whole: &'a [u8],
-}
-
-impl Chunk<'_> {
-    fn carried(&self) -> bool {
-        CARRIED.contains(&self.kind)
-    }
-
-    /// Whether its CRC is right. Decoders skip an ancillary chunk whose CRC is wrong.
-    fn sound(&self) -> bool {
-        let (body, crc) = self.whole[4..].split_at(self.whole.len() - 8);
-        crc32(body).to_be_bytes() == crc
-    }
-}
-
-/// The chunks of a PNG after its signature, up to IEND or the first that runs past the end.
-struct Chunks<'a> {
-    rest: &'a [u8],
-    /// Set at IEND, with `rest` then the bytes after it.
-    ended: bool,
-    broken: bool,
-}
-
-impl<'a> Chunks<'a> {
-    /// `None` when `bytes` is not a PNG.
-    fn of(bytes: &'a [u8]) -> Option<Chunks<'a>> {
-        Some(Chunks {
-            rest: bytes.strip_prefix(PNG_SIGNATURE)?,
-            ended: false,
-            broken: false,
-        })
-    }
-
-    /// Whether the walk reached IEND with nothing after it.
-    fn whole(&self) -> bool {
-        self.ended && self.rest.is_empty()
-    }
-}
-
-impl<'a> Iterator for Chunks<'a> {
-    type Item = Chunk<'a>;
-
-    fn next(&mut self) -> Option<Chunk<'a>> {
-        if self.ended || self.broken {
-            return None;
-        }
-        let parsed = (|| {
-            let len = u32::from_be_bytes(*self.rest.first_chunk::<4>()?) as usize;
-            let (whole, tail) = self.rest.split_at_checked(len.checked_add(12)?)?;
-            let chunk = Chunk {
-                kind: whole[4..8].try_into().expect("4 bytes"),
-                data: &whole[8..8 + len],
-                whole,
-            };
-            Some((chunk, tail))
-        })();
-        let Some((chunk, tail)) = parsed else {
-            self.broken = true;
-            return None;
-        };
-        self.rest = tail;
-        self.ended = chunk.kind == *b"IEND";
-        Some(chunk)
-    }
-}
-
-fn crc32(bytes: &[u8]) -> u32 {
-    let mut c = !0u32;
-    for &b in bytes {
-        c ^= u32::from(b);
-        for _ in 0..8 {
-            c = (c >> 1) ^ (0xEDB8_8320 & (c & 1).wrapping_neg());
-        }
-    }
-    !c
-}
-
-/// `kind`'s chunk holding `data`, from length to CRC.
-pub(crate) fn chunk(kind: [u8; 4], data: &[u8]) -> Option<Vec<u8>> {
-    let len = u32::try_from(data.len()).ok()?;
-    let mut b = [&len.to_be_bytes()[..], &kind, data].concat();
-    b.extend(crc32(&b[4..]).to_be_bytes());
-    Some(b)
-}
-
 /// The Exif TIFF `file` holds: a JPEG's first Exif segment, a PNG's first eXIf chunk or a JPEG
 /// XL's uncompressed Exif box. Err for an eXIf with a wrong CRC, a compressed Exif box or one
 /// whose TIFF offset runs past it.
@@ -238,9 +116,8 @@ fn exif_in(file: &[u8]) -> Option<Result<&[u8], ()>> {
     if orient::is_jpeg(file) {
         return orient::jpeg_exif(file).map(Ok);
     }
-    if let Some(mut chunks) = Chunks::of(file) {
-        let c = chunks.find(|c| c.kind == *b"eXIf")?;
-        return Some(c.data).map(|d| if c.sound() { Ok(d) } else { Err(()) });
+    if pngturn::is_png(file) {
+        return pngturn::png_exif(file);
     }
     let mut rest = file.strip_prefix(JXL_CONTAINER)?;
     while let Some(head) = rest.first_chunk::<8>() {
@@ -269,15 +146,6 @@ fn exif_of(file: &[u8]) -> Option<&[u8]> {
     exif_in(file)?.ok()
 }
 
-/// Whether PNG `file`'s first eXIf comes before its first IDAT: decoders read the facing the
-/// screen shows only from there.
-fn exif_shown(file: &[u8]) -> bool {
-    (Chunks::of(file).into_iter().flatten())
-        .map(|c| c.kind)
-        .find(|k| k == b"eXIf" || k == b"IDAT")
-        == Some(*b"eXIf")
-}
-
 /// `bytes`, coded `how`, holding Exif `tiff`: in a JPEG's APP1 segment, a PNG's eXIf chunk after
 /// IHDR, or an Exif box ahead of a JPEG XL codestream put in a container. None for a BMP, which
 /// has no place for it, or a JPEG whose segment would pass 64 KiB.
@@ -303,83 +171,6 @@ fn with_exif(bytes: &[u8], how: &Still, tiff: &[u8]) -> Option<Vec<u8>> {
             )
         }
         Still::Jxl(_) | Still::Bmp => None,
-    }
-}
-
-/// The [`CARRIED`] chunks of `file`, as a turned copy holds them: pHYs's axes swapped when
-/// `crosswise`.
-fn carried(file: &[u8], crosswise: bool) -> Vec<Vec<u8>> {
-    (Chunks::of(file).into_iter().flatten())
-        .filter(Chunk::carried)
-        .map(|c| match c.data {
-            [x @ .., unit] if crosswise && c.kind == *b"pHYs" && x.len() == 8 => {
-                let mut b = c.whole[..8].to_vec();
-                b.extend_from_slice(&x[4..]);
-                b.extend_from_slice(&x[..4]);
-                b.push(*unit);
-                let crc = crc32(&b[4..]);
-                b.extend(crc.to_be_bytes());
-                b
-            }
-            _ => c.whole.to_vec(),
-        })
-        .collect()
-}
-
-/// `png` with `chunks` put right after its IHDR; `None` when it does not start with one.
-fn with_chunks(png: &[u8], chunks: &[Vec<u8>]) -> Option<Vec<u8>> {
-    const IHDR_END: usize = PNG_SIGNATURE.len() + 25;
-    if png.get(8..16)? != b"\0\0\0\x0dIHDR" || png.len() < IHDR_END {
-        return None;
-    }
-    Some([&png[..IHDR_END], &chunks.concat(), &png[IHDR_END..]].concat())
-}
-
-impl Over {
-    /// Reads the chunks of the file's `bytes`. Only the pixels' chunks, [`CARRIED`] ones and the
-    /// first eXIf ([`Losses::exif`]) are kept by coding the picture again; every other chunk is
-    /// lost, as is a carried one out of its place (sRGB, gAMA or cHRM after PLTE, any after
-    /// IDAT), seen twice or with a wrong CRC, which decoders ignore and the copy would move or
-    /// make whole. An unreadable or unknown critical chunk, or bytes after the end, mean the file
-    /// is never written over.
-    pub fn of(bytes: &[u8]) -> Over {
-        let Some(mut all) = Chunks::of(bytes) else {
-            return Over::Never;
-        };
-        let mut lost = Losses::default();
-        let (mut plte, mut idat, mut seen) = (false, false, [false; CARRIED.len()]);
-        for (i, c) in all.by_ref().enumerate() {
-            if (i == 0) != (c.kind == *b"IHDR") {
-                return Over::Never;
-            }
-            if let Some(k) = CARRIED.iter().position(|k| *k == c.kind) {
-                let early = !idat && (c.kind == *b"pHYs" || !plte);
-                lost.details |= !early || !c.sound() || std::mem::replace(&mut seen[k], true);
-                continue;
-            }
-            match &c.kind {
-                b"IHDR" if c.data.len() == 13 => lost.deep = c.data[8] == 16,
-                b"PLTE" => plte = true,
-                b"IDAT" => idat = true,
-                b"tRNS" | b"IEND" | b"eXIf" => {}
-                b"acTL" | b"fcTL" | b"fdAT" => lost.animated = true,
-                b"iCCP" | b"cICP" | b"mDCV" | b"cLLI" => lost.profile = true,
-                k if k[0].is_ascii_lowercase() => lost.details = true,
-                _ => return Over::Never,
-            }
-        }
-        if !all.whole() {
-            return Over::Never;
-        }
-        lost.exif = match ExifFate::of(bytes) {
-            ExifFate::None => false,
-            ExifFate::Kept => !exif_shown(bytes),
-            ExifFate::Lost => true,
-        };
-        match lost == Losses::default() {
-            true => Over::Whole,
-            false => Over::Loses(lost),
-        }
     }
 }
 
@@ -488,18 +279,6 @@ fn rgba(c: &Canvas) -> RgbaImage {
     RgbaImage::from_raw(c.width, c.height, px).expect("4 bytes a pixel")
 }
 
-/// `img` encoded `how`: as RGBA, or RGB when every pixel is opaque.
-fn encode_rgba(img: &RgbaImage, how: &Still, encode: Encoder) -> Result<Vec<u8>, String> {
-    let (w, h) = img.dimensions();
-    if img.pixels().any(|p| p[3] != 0xff) {
-        return encode(Pixels::Rgba(img.as_raw()), w, h, how);
-    }
-    let rgb: Vec<u8> = (img.as_raw().as_chunks::<4>().0.iter())
-        .flat_map(|&[r, g, b, _]| [r, g, b])
-        .collect();
-    encode(Pixels::Rgb(&rgb), w, h, how)
-}
-
 fn read(path: &Path) -> Result<Vec<u8>, String> {
     reprisefs::ops::read_regular(path, Budget::viewer().file).map_err(|e| e.to_string())
 }
@@ -581,48 +360,19 @@ fn turn_file(from: &Shown, by: Orient) -> Result<Saved, String> {
 }
 
 /// Writes `from`'s PNG turned as shown over its file, decoded again from the file so no pixel
-/// passes through the screen's copy, once its new coding reads back as the same pixels and
-/// [`CARRIED`] chunks. The pixels are turned by its Exif's facing too, and the Exif goes along set
-/// upright. Writes nothing when the file changed after it opened.
+/// passes through the screen's copy ([`pngturn::turned_png`]). Writes nothing when the file changed
+/// after it opened.
 fn turn_png(from: &Shown, encode: Encoder) -> Result<Saved, String> {
     let file = read(&from.path)?;
     if fingerprint(&file) != from.fingerprint {
         return Ok(Saved::Changed);
     }
-    let not_whole = || tr!("turn-not-whole");
-    if Over::of(&file) != Over::Whole {
-        return Err(not_whole());
-    }
-    let decode = |b: &[u8]| {
-        image::load_from_memory_with_format(b, image::ImageFormat::Png).map(|i| i.to_rgba8())
-    };
-    let img = decode(&file).map_err(|_| tr!("turn-unreadable"))?;
-    let exif = exif_of(&file).map(<[u8]>::to_vec);
-    let by = (exif.as_deref().filter(|_| exif_shown(&file)))
-        .and_then(orient::exif_facing)
-        .unwrap_or(Orient::UPRIGHT)
-        .then(from.by);
-    let mut carry = carried(&file, by.size((0, 1)) == (1, 0));
+    let bytes = pngturn::turned_png(&file, from.by, encode).map_err(|stuck| match stuck {
+        Stuck::Unreadable => tr!("turn-unreadable"),
+        Stuck::Coding(e) => e,
+        Stuck::Never | Stuck::Loses(_) | Stuck::NotWhole => tr!("turn-not-whole"),
+    })?;
     drop(file);
-    let (w, h) = img.dimensions();
-    let px = by.apply(img.as_raw().as_chunks::<4>().0, (w, h));
-    drop(img);
-    let (w, h) = by.size((w, h));
-    if let Some(tiff) = exif {
-        let upright = orient::upright_exif(&tiff, (w, h)).ok_or_else(not_whole)?;
-        carry.push(chunk(*b"eXIf", &upright).ok_or_else(not_whole)?);
-    }
-    let turned = RgbaImage::from_raw(w, h, px.into_flattened()).expect("4 bytes a pixel");
-    let coded = encode_rgba(&turned, &Still::Png(PngLevel::Default), encode)?;
-    let bytes = with_chunks(&coded, &carry).ok_or_else(not_whole)?;
-    drop(coded);
-    let kept = (Chunks::of(&bytes).into_iter().flatten())
-        .filter(|c| c.carried() || c.kind == *b"eXIf")
-        .map(|c| c.whole);
-    if !kept.eq(carry.iter().map(Vec::as_slice)) || decode(&bytes).ok().as_ref() != Some(&turned) {
-        return Err(not_whole());
-    }
-    drop(turned);
     write(&from.path, &bytes)?;
     Ok(Saved::Turned {
         canvas: faced(&from.frame, from.by),
@@ -1052,6 +802,8 @@ impl Viewer {
 mod tests {
     use super::*;
     use image::ImageEncoder as _;
+    use reprisefs::pngturn::{Losses, crc32};
+    use reprisefs::stillfile::PngLevel;
 
     #[test]
     fn only_a_jpeg_turns_in_its_file() {

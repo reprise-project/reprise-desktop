@@ -142,6 +142,12 @@ pub fn cpu_model(cpuinfo: &str) -> Option<String> {
     field(cpuinfo, "model name")
 }
 
+/// The machine's memory in bytes, from `/proc/meminfo`.
+pub fn mem_total() -> Option<u64> {
+    let meminfo = std::fs::read_to_string("/proc/meminfo").ok()?;
+    mem_total_kb(&meminfo).map(|kb| kb * 1024)
+}
+
 pub fn mem_total_kb(meminfo: &str) -> Option<u64> {
     field(meminfo, "MemTotal")?
         .split_whitespace()

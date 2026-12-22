@@ -1,7 +1,9 @@
 //! Rotate on picture files: a JPEG faces another way by its Exif orientation alone
-//! ([`orient::turned_jpeg`]), so nothing is coded again. Any other file is left as it is and named.
+//! ([`orient::turned_jpeg`]), and a PNG is coded again when that loses nothing
+//! ([`pngturn::turned_png`]). Any other file is left as it is and named.
 
 use crate::orient::{self, Orient, Stuck};
+use crate::pngturn;
 use crate::progress;
 use crate::undo::{Changed, Fnv, Replaced, Since, Stamp, Undoable};
 use reprisekit::controls::msgbox::Message;
@@ -13,8 +15,13 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, SystemTime};
 
-/// The largest JPEG read to turn it.
+/// The largest picture file read to turn it.
 const MAX_FILE: u64 = 512 << 20;
+
+/// The most pixels of a PNG decoded to turn it, 512 MB of them, and the least a machine short of
+/// memory lowers that to ([`max_pixels`]).
+const MAX_PIXELS: u64 = 128 << 20;
+const MIN_PIXELS: u64 = 24 << 20;
 
 /// How much of a picture is read or written between two steps of its job.
 const STEP: usize = 1 << 20;
@@ -26,9 +33,12 @@ const LATER: Duration = Duration::from_secs(2);
 /// Why a file was not turned.
 #[derive(Debug)]
 pub enum NotTurned {
-    /// Not a JPEG: no other type turns without coding its picture again.
+    /// Neither a JPEG nor a PNG.
     Type,
     Exif(Stuck),
+    Png(pngturn::Stuck),
+    /// Over [`max_pixels`].
+    TooLarge,
     ReadOnly,
     /// Written by another program between the read and the write.
     Changed,
@@ -48,12 +58,22 @@ impl std::fmt::Display for NotTurned {
             NotTurned::Exif(Stuck::Unreadable) => "exif",
             NotTurned::Exif(Stuck::Full) => "exif-full",
             NotTurned::Exif(Stuck::Conflict) => "exif-conflict",
+            NotTurned::Png(pngturn::Stuck::Loses(_)) => "png-loses",
+            NotTurned::Png(pngturn::Stuck::Coding(e)) => return f.write_str(e),
+            NotTurned::Png(pngturn::Stuck::NotWhole) => "png-changes",
+            NotTurned::Png(pngturn::Stuck::Never | pngturn::Stuck::Unreadable) => "png",
+            NotTurned::TooLarge => "too-large",
             NotTurned::ReadOnly => "read-only",
             NotTurned::Changed => "changed",
             NotTurned::Io(e) => return f.write_str(&reprisekit::ioerr::why(e)),
         };
         f.write_str(&tr!("not-turned-why", why = why))
     }
+}
+
+/// Whether Rotate turns files of type `mime`.
+pub fn turns(mime: &str) -> bool {
+    matches!(mime, "image/jpeg" | "image/png")
 }
 
 /// What a Rotate did: an undo entry per file it turned and the files that replaced, for
@@ -105,18 +125,21 @@ pub(crate) fn turn_back(path: &Path, cw: bool, left: u64) -> io::Result<(Undoabl
     })
 }
 
-/// Turns the JPEG at `path`, only while its bytes have the fingerprint `was` when given.
+/// Turns the picture at `path`, only while its bytes have the fingerprint `was` when given.
 fn turn(path: &Path, cw: bool, was: Option<u64>) -> Result<(Undoable, Replaced), NotTurned> {
     let read = std::fs::metadata(path)?;
     let bytes = read_in_steps(path)?;
     if was.is_some_and(|was| was != fingerprint(&bytes)) {
         return Err(Changed::error(path, Since::Turned, false).into());
     }
-    if !orient::is_jpeg(&bytes) {
-        return Err(NotTurned::Type);
-    }
     let by = if cw { Orient::CW } else { Orient::CCW };
-    let turned = orient::turned_jpeg(&bytes, by).map_err(NotTurned::Exif)?;
+    let turned = if orient::is_jpeg(&bytes) {
+        orient::turned_jpeg(&bytes, by).map_err(NotTurned::Exif)?
+    } else if pngturn::is_png(&bytes) {
+        turned_png(&bytes, by, max_pixels(crate::sysinfo::mem_total()))?
+    } else {
+        return Err(NotTurned::Type);
+    };
     if crate::ops::is_read_only(path) {
         return Err(NotTurned::ReadOnly);
     }
@@ -127,6 +150,24 @@ fn turn(path: &Path, cw: bool, was: Option<u64>) -> Result<(Undoable, Replaced),
         left: fingerprint(&turned),
     };
     Ok((undo, replaced))
+}
+
+/// The most pixels of a PNG decoded to turn it, 4 bytes each: an eighth of the `mem_total` bytes of
+/// the machine's memory, as Image Viewer opens, within bounds.
+fn max_pixels(mem_total: Option<u64>) -> u64 {
+    mem_total.map_or(MAX_PIXELS, |m| (m / 8 / 4).clamp(MIN_PIXELS, MAX_PIXELS))
+}
+
+/// PNG `bytes` turned `by`, refused undecoded over `most` pixels.
+fn turned_png(bytes: &[u8], by: Orient, most: u64) -> Result<Vec<u8>, NotTurned> {
+    if crate::imagesize::dimensions(bytes).is_some_and(|(w, h)| u64::from(w) * u64::from(h) > most)
+    {
+        return Err(NotTurned::TooLarge);
+    }
+    let encode: pngturn::Encoder =
+        |px, w, h, how| crate::stillfile::encode(px, w, h, how).map_err(|e| e.to_string());
+    // Coding a large picture takes longer than a file may stand still.
+    progress::flushing(|| pngturn::turned_png(bytes, by, encode)).map_err(NotTurned::Png)
 }
 
 /// The bytes of the file at `path`, holding while its job is paused; Interrupted once that is
@@ -619,6 +660,62 @@ mod tests {
     }
 
     #[test]
+    fn a_png_turns_in_its_pixels_and_back_and_one_that_would_lose_something_stays() {
+        let t = tempfile::tempdir().unwrap();
+        let [a, text] = ["a.png", "text.png"].map(|n| t.path().join(n));
+        let img = image::RgbaImage::from_fn(3, 2, |x, y| {
+            image::Rgba([x as u8 * 60, y as u8 * 120, 90, 200 + x as u8])
+        });
+        let mut png = std::io::Cursor::new(Vec::new());
+        img.write_to(&mut png, image::ImageFormat::Png).unwrap();
+        let png = png.into_inner();
+        std::fs::write(&a, &png).unwrap();
+        let note = pngturn::chunk(*b"tEXt", b"Comment\0hello").unwrap();
+        let noted = pngturn::with_chunks(&png, &[note]).unwrap();
+        std::fs::write(&text, &noted).unwrap();
+        let undos = SharedUndo::at(t.path().join("undo"));
+        let turned = turn_all(&[a.clone(), text.clone()], true);
+        undos.push_turned(turned.undos, &turned.replaced);
+        let pixels = || image::open(&a).unwrap().into_rgba8();
+        assert_eq!(pixels(), image::imageops::rotate90(&img));
+        assert_eq!(step(&undos, false), None);
+        assert_eq!(pixels(), img);
+        assert_eq!(std::fs::read(&text).unwrap(), noted);
+        let (_, said) = left_box(&turned.left).unwrap();
+        assert_eq!(
+            said,
+            "1 picture was not rotated:\n\ntext.png: Rotating would lose details this PNG holds"
+        );
+    }
+
+    #[test]
+    fn a_png_that_states_more_pixels_than_the_memory_takes_is_named() {
+        let gib = 1u64 << 30;
+        assert_eq!(max_pixels(None), MAX_PIXELS);
+        assert_eq!(max_pixels(Some(16 * gib)), MAX_PIXELS);
+        assert_eq!(max_pixels(Some(2 * gib)), 64 << 20);
+        assert_eq!(max_pixels(Some(gib / 2)), MIN_PIXELS);
+        let head = |side: u32| [side.to_be_bytes(), side.to_be_bytes()].concat();
+        // 100 million pixels.
+        let ihdr = [&head(10_000)[..], &[8, 6, 0, 0, 0]].concat();
+        let png = [
+            &b"\x89PNG\r\n\x1a\n"[..],
+            &pngturn::chunk(*b"IHDR", &ihdr).unwrap(),
+            &pngturn::chunk(*b"IEND", b"").unwrap(),
+        ]
+        .concat();
+        let turned = |mem| turned_png(&png, Orient::CW, max_pixels(Some(mem)));
+        assert!(matches!(turned(2 * gib), Err(NotTurned::TooLarge)));
+        assert!(matches!(turned(4 * gib), Err(NotTurned::Png(_))));
+        let left = [("a.png".into(), turned(2 * gib).unwrap_err())];
+        let (_, said) = left_box(&left).unwrap();
+        assert_eq!(
+            said,
+            "1 picture was not rotated:\n\na.png: The picture is too large to rotate here"
+        );
+    }
+
+    #[test]
     fn a_rotate_cancelled_while_it_writes_leaves_the_picture_and_no_copy() {
         let t = tempfile::tempdir().unwrap();
         let path = t.path().join("a.jpg");
@@ -719,7 +816,7 @@ mod tests {
         assert_eq!(
             text,
             "3 pictures were not rotated:\n\n\
-             b.png: Only a JPEG can be rotated here\n\
+             b.png: This PNG cannot be read\n\
              c.jpg: The file is read-only\n\
              d.jpg: The file or folder no longer exists"
         );

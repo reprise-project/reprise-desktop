@@ -347,7 +347,11 @@ not-turned-why =
         [exif-conflict] This JPEG's Exif blocks cannot be made to agree
         [read-only] The file is read-only
         [changed] Another program changed the file meanwhile
-       *[type] Only a JPEG can be rotated here
+        [png] This PNG cannot be read
+        [png-loses] Rotating would lose details this PNG holds
+        [png-changes] Coding this PNG again would change its pixels
+        [too-large] The picture is too large to rotate here
+       *[type] Only a JPEG or a PNG can be rotated here
     }
 
 ## File dialog and typed locations

@@ -147,7 +147,7 @@ struct Viewer {
     questions: Asks<save::Question>,
     /// The write running on its worker; the windows take no input meanwhile.
     saving: Option<save::Saving>,
-    encoder: save::Encoder,
+    encoder: reprisefs::pngturn::Encoder,
     /// What the status bar says in place of the picture's name until the next picture opens.
     note: Option<String>,
     /// Wakes the loop from a worker; None under test.

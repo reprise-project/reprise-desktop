@@ -550,7 +550,7 @@ fn rotate_turns_the_picked_jpegs_and_names_the_other_picture() {
             (title.as_str(), &**text),
             (
                 "Error Rotating Pictures",
-                "1 picture was not rotated:\n\nc.svg: Only a JPEG can be rotated here"
+                "1 picture was not rotated:\n\nc.svg: Only a JPEG or a PNG can be rotated here"
             )
         ),
         other => panic!("no box: {:?}", other.is_some()),
