@@ -440,6 +440,12 @@ impl Saver {
         }
     }
 
+    /// The picture asked for came and its host shows it as a buffer of its own: only its fade and
+    /// hold run here, and [`Saver::draw`] leaves it out.
+    pub fn photo_shown_by_host(&mut self) {
+        self.push_photo(Canvas::new(0, 0));
+    }
+
     /// The picture asked for did not come (none decoded, or the folder is empty): the next is
     /// asked for one hold later, whether or not a picture is up.
     pub fn photo_missed(&mut self) {
@@ -1169,6 +1175,35 @@ mod tests {
             s.step();
         }
         assert!(s.take_photo_request(), "the next is asked for after 3 s");
+    }
+
+    #[test]
+    fn a_photo_its_host_shows_keeps_no_pixels_and_the_timing_of_one_drawn_here() {
+        let new = || Saver::new(Kind::Photos, &Options::default(), 4, 2, 1, &text());
+        let (mut drawn, mut hosted) = (new(), new());
+        for _ in 0..2 {
+            for s in [&mut drawn, &mut hosted] {
+                assert!(s.take_photo_request());
+            }
+            drawn.push_photo(Canvas::new(4, 2));
+            hosted.photo_shown_by_host();
+            for _ in 0..2 {
+                assert_eq!(hosted.photo_fade(), drawn.photo_fade());
+                assert_eq!(hosted.photo_wait_ms(), drawn.photo_wait_ms());
+                let Scene::Photos(p) = &hosted.scene else {
+                    panic!("a Photos saver");
+                };
+                let kept = [&p.shown, &p.incoming].into_iter().flatten();
+                assert_eq!(kept.map(|c| c.pixels.len()).sum::<usize>(), 0);
+                for s in [&mut drawn, &mut hosted] {
+                    s.advance(PHOTO_FADE_MS + STEP_MS);
+                }
+            }
+            let hold = Options::default().photo_seconds as u64 * 1000;
+            for s in [&mut drawn, &mut hosted] {
+                s.advance(hold);
+            }
+        }
     }
 
     #[test]

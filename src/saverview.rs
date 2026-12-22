@@ -510,7 +510,7 @@ fn listen_for_photos(state: &mut State) {
             return;
         };
         o.current = d.round.path;
-        o.saver.push_photo(picture.clone());
+        o.saver.photo_shown_by_host();
         let buf = state.scene.buffer_create(o.tree);
         crate::output::upload_scaled(&mut state.scene, buf, &picture, o.saver.scale());
         state.scene.set_opacity(buf, 0.0);
