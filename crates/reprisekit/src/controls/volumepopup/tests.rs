@@ -197,6 +197,49 @@ fn past_six_programs_a_scrollbar_runs_under_them() {
 }
 
 #[test]
+fn on_a_screen_too_narrow_for_six_programs_the_panel_shows_those_that_fit() {
+    let apps: Vec<_> = (0..4).map(|i| app(&format!("p{i}"), 10)).collect();
+    let mut m = with_track(&apps, track(true));
+    m.outputs = vec!["Speakers of a rather long name".into(), "Headset".into()];
+    let mut vp = VolumePopup::new(&m);
+    let theme = Theme::default();
+    let text = TextRenderer::load(&theme.fonts);
+    let on = |vp: &VolumePopup, width| {
+        let screen = Rect::new(0, 0, width, 1080);
+        layout(vp, &theme, &text, (width - 20, 1052), Edge::Bottom, screen)
+    };
+    for (width, fits, col_w) in [(200, 1, 81), (240, 1, 96), (440, 3, 96), (1920, 6, 96)] {
+        let l = on(&vp, width);
+        assert_eq!(l.fits, fits, "programs on a {width} px screen");
+        assert_eq!(l.columns.iter().flatten().count(), 1 + fits.min(4));
+        assert_eq!(l.bar.is_some(), fits < 4);
+        let st = l.strip.as_ref().expect("a strip");
+        let inside = Rect::new(l.panel.x + 12, 0, l.panel.width - 24, 1080);
+        assert!(l.panel.x >= 0 && l.panel.right() <= width, "{:?}", l.panel);
+        let mut parts = vec![l.output_label, l.output.field, l.input.field, l.settings];
+        parts.extend([st.title, st.buttons[0], st.buttons[2]]);
+        parts.extend(l.bar);
+        for c in l.columns.iter().flatten() {
+            assert_eq!(c.rect.width, col_w);
+            parts.extend([c.rect, c.track.bounds, c.mute]);
+            parts.extend(c.output.as_ref().map(|o| o.field));
+        }
+        for r in parts {
+            assert!(
+                r.width > 0 && r.x >= inside.x && r.right() <= inside.right(),
+                "{r:?} inside {inside:?} on a {width} px screen"
+            );
+        }
+    }
+    let l = on(&vp, 200);
+    let (x, y) = mid(l.bar.expect("a scrollbar"));
+    assert_eq!(vp.scroll(&l, x, y, 9 * WHEEL_ROWS), Event::Redraw);
+    let l = on(&vp, 200);
+    let seen: Vec<usize> = (0..5).filter(|&i| l.columns[i].is_some()).collect();
+    assert_eq!(seen, [0, 4], "the wheel reaches the last program");
+}
+
+#[test]
 fn the_combos_take_their_widest_device_name_between_150_and_360() {
     let theme = Theme::default();
     let text = TextRenderer::load(&theme.fonts);

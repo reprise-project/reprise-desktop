@@ -48,6 +48,8 @@ pub struct Layout {
     pub divider: Option<Rect>,
     /// One per `columns` entry; `None` for a program scrolled out of view.
     pub columns: Vec<Option<ColumnLayout>>,
+    /// How many programs fit side by side, [`MAX_SHOWN`] at most.
+    pub fits: usize,
     pub bar: Option<Rect>,
     /// The look's shortest scrollbar thumb, for the bar's parts.
     pub bar_thumb_min: i32,
@@ -92,21 +94,20 @@ fn column_h(vp: &VolumePopup, u: TextUnits, given: i32) -> i32 {
     u.len(COL_H) - given + i32::from(devices) * (u.len(DEVICE_GAP) + u.len(COMBO_H))
 }
 
-/// A column's parts with its top-left at (`x`, `y`), its lengths grown by `u` and its trackbar
-/// `given` shorter. A program's output list opens above its combo, as wide as its widest row
+/// A column's parts with its top-left at (`x`, `y`), `w` wide, its lengths grown by `u` and its
+/// trackbar `given` shorter. A program's output list opens above its combo, as wide as its widest row
 /// inside `bounds`, the screen.
 pub(super) fn column_layout(
     col: &Column,
     cm: &ControlMetrics,
     u: TextUnits,
-    (x, y, h, given): (i32, i32, i32, i32),
+    (x, y, w, h, given): (i32, i32, i32, i32, i32),
     bounds: Rect,
     text: &TextRenderer,
     px: u32,
 ) -> ColumnLayout {
     let l = |v| u.len(v);
     let mute_y = l(MUTE_Y) - given;
-    let w = l(COL_W);
     let (thumb, k) = ((cm.vtrack_thumb + THUMB_WIDER, THUMB_H), u.small());
     let (meter_w, gap) = match col.meter {
         Some(_) => (k * peakmeter::WIDTH, k * METER_GAP),
@@ -151,7 +152,9 @@ pub(super) fn column_layout(
 
 /// Lay the panel out with its edge nearest the taskbar centred on `anchor`, kept inside `bounds`.
 /// Lengths grow by `theme.text`; where the room between the anchor and the far edge of `bounds`
-/// is shorter than the panel, the trackbars give up height, down to half.
+/// is shorter than the panel, the trackbars give up height, down to half. Where `bounds` is
+/// narrower than the panel, fewer programs show side by side, then the columns, the combos and
+/// the strip narrow.
 pub fn layout(
     vp: &VolumePopup,
     theme: &Theme,
@@ -166,18 +169,18 @@ pub fn layout(
     let u = theme.text;
     let l = |v| u.len(v);
     let apps = vp.columns.len() - 1;
-    let shown = apps.min(MAX_SHOWN) as i32;
-    let scrolls = apps > MAX_SHOWN;
     // A flyout border wider than Classic's edge moves everything in.
     let e = cm.flyout_border - flyout::EDGE;
     let margin = l(MARGIN) + e;
-    let (col_w, gap) = (l(COL_W), l(COL_GAP));
+    let avail = bounds.width - 2 * margin;
+    let (gap, beside) = (l(COL_GAP), 2 * l(DIVIDER_GAP) + SEP_H);
+    let col_w = l(COL_W).min((avail - beside) / 2).max(l(MUTE_W));
+    let fits = (avail - beside - col_w + gap) / (col_w + gap);
+    let fits = fits.clamp(1, MAX_SHOWN as i32) as usize;
+    let shown = apps.min(fits) as i32;
+    let scrolls = apps > fits;
     let programs_w = shown * col_w + (shown - 1).max(0) * gap;
-    let divider_w = if shown > 0 {
-        2 * l(DIVIDER_GAP) + SEP_H
-    } else {
-        0
-    };
+    let divider_w = if shown > 0 { beside } else { 0 };
     let label_w = text
         .measure(&output(), false, px)
         .max(text.measure(&input(), false, px))
@@ -188,10 +191,11 @@ pub fn layout(
         .max()
         .unwrap_or(0);
     let field_w = (widest + FIELD_CHROME + cm.combo_drop).clamp(l(FIELD_MIN_W), l(FIELD_W));
+    let field_w = (field_w.min(avail - label_w - l(LABEL_GAP))).max(FIELD_CHROME + cm.combo_drop);
     let rows_w = label_w + l(LABEL_GAP) + field_w;
     let strip_w = col_w + divider_w + programs_w;
     let player_w = if vp.playing.is_some() {
-        l(STRIP_MIN_W)
+        l(STRIP_MIN_W).min(avail)
     } else {
         0
     };
@@ -255,10 +259,10 @@ pub fn layout(
         .map(|(i, c)| {
             let at = match i.checked_sub(1) {
                 None => Some(cx),
-                Some(a) => (a >= vp.first && a < vp.first + MAX_SHOWN)
+                Some(a) => (a >= vp.first && a < vp.first + fits)
                     .then(|| px0 + (a - vp.first) as i32 * (col_w + gap)),
             };
-            at.map(|ax| column_layout(c, &cm, u, (ax, cy, col_h, given), bounds, text, px))
+            at.map(|ax| column_layout(c, &cm, u, (ax, cy, col_w, col_h, given), bounds, text, px))
         })
         .collect();
     let field = |fy: i32| Rect::new(fx, fy, field_w, combo_h);
@@ -280,6 +284,7 @@ pub fn layout(
         separator: Rect::new(x + margin, sy, w - 2 * margin, SEP_H),
         divider: (shown > 0).then(|| Rect::new(cx + col_w + l(DIVIDER_GAP), cy, SEP_H, col_h)),
         columns,
+        fits,
         bar: scrolls.then(|| Rect::new(px0, cy + col_h + l(BAR_GAP), programs_w, cm.scroll)),
         bar_thumb_min: cm.thumb_min,
         strip: vp
@@ -318,7 +323,7 @@ pub(super) fn strip_layout(np: &NowPlaying, u: TextUnits, x: i32, sy: i32, w: i3
 
 pub(super) fn bar_parts(vp: &VolumePopup, lay: &Layout, bar: Rect) -> ScrollParts {
     let apps = vp.columns.len() - 1;
-    scrollbar_parts(bar, 1, vp.first, MAX_SHOWN, apps, true, lay.bar_thumb_min)
+    scrollbar_parts(bar, 1, vp.first, lay.fits, apps, true, lay.bar_thumb_min)
 }
 
 pub fn hit(vp: &VolumePopup, lay: &Layout, x: i32, y: i32) -> Hit {

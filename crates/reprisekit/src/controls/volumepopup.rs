@@ -406,7 +406,7 @@ impl VolumePopup {
         };
         let output = sync_device(&mut self.output, &mix.outputs, mix.output);
         let input = sync_device(&mut self.input, &mix.inputs, mix.input);
-        let bar = columns.len() - 1 > MAX_SHOWN;
+        let bar = columns.len() - 1 > lay.fits;
         self.ptr = std::mem::take(&mut self.ptr).carry(|p| match p {
             Part::Thumb(i) => remap.get(i).map(Part::Thumb),
             Part::Mute(i) => remap.get(i).map(Part::Mute),
@@ -426,7 +426,7 @@ impl VolumePopup {
         matches!(self.ptr.held(), Some(Part::Thumb(_)))
     }
 
-    /// Master and the programs in view: the columns the panel draws.
+    /// Master and the programs in view, counting [`MAX_SHOWN`] of them however few fit.
     pub fn shown(&self) -> impl Iterator<Item = &Column> {
         let programs = self.columns.iter().skip(1 + self.first).take(MAX_SHOWN);
         self.columns.iter().take(1).chain(programs)

@@ -6,9 +6,7 @@ use crate::pointer::Pointer;
 use crate::trackbar::{self, TrackBar};
 
 use super::layout::{Hit, Layout, bar_parts, hit};
-use super::{
-    ColumnLayout, Dir, Event, Focus, MAX_SHOWN, Part, Pick, Transport, VolumePopup, combo_focus,
-};
+use super::{ColumnLayout, Dir, Event, Focus, Part, Pick, Transport, VolumePopup, combo_focus};
 
 impl StripEvent for Event {
     const NONE: Event = Event::None;
@@ -43,8 +41,8 @@ impl Strip for VolumePopup {
     fn first_mut(&mut self) -> &mut usize {
         &mut self.first
     }
-    fn shown(&self, _: &Layout) -> usize {
-        MAX_SHOWN
+    fn shown(&self, lay: &Layout) -> usize {
+        lay.fits
     }
 
     fn current(&self, lay: &Layout) -> Layout {
