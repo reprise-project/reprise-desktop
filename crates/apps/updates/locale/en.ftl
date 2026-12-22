@@ -192,6 +192,9 @@ installer-source-flatpak-install = { $origin } (Flatpak, { $install } installati
 installer-source-packages = { $os } packages
 installer-source-flatpak = { $source } (Flatpak)
 installer-source-bundle = Flatpak bundle file
+installer-source-snap = Snap
+installer-source-snap-by = { $publisher } (Snap)
+installer-note-snap-files = Its settings and files are removed too: snap/{ $name } in every user's home folder, and /var/snap/{ $name }. snapd keeps a copy for 31 days, unless that is turned off.
 installer-note-kept-files = Its settings and files in your home folder are kept.
 installer-note-no-owner = No installed package holds this program.
 installer-note-no-remover = This program did not come from a package or a Flatpak, so Reprise cannot uninstall it.
@@ -261,9 +264,11 @@ update-from-size = from { $origin }, { $size } to download
 snap-size = { $size } to download
 snap-unreachable = snapd could not be reached: { $why }.
 snap-unreadable = snapd sent a reply Reprise cannot read.
-snap-failed = snapd could not refresh the snaps.
-snap-stalled = snapd stopped reporting progress on the refresh.
+snap-failed = snapd reported an error and did not say what it was.
+snap-stalled = snapd stopped reporting progress.
 snap-asking = Waiting for permission to refresh the snaps
+snap-remove-asking = Waiting for permission to remove the snap
+snap-remove-unanswered = The password prompt went unanswered. If it is still open, answering it still removes the snap.
 snap-prompt-unanswered = The password prompt went unanswered. If it is still open, typing the password while Software Updates runs refreshes the snaps.
 
 ## Firmware

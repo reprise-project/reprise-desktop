@@ -1,5 +1,5 @@
 //! `--install FILE` (a package, `.flatpakref` or `.flatpak`) and `--uninstall DESKTOP-FILE`: the
-//! install sheet asks first, then PackageKit or Flatpak does the work under polkit. A launcher an
+//! install sheet asks first, then PackageKit, Flatpak or snapd does the work under polkit. A launcher an
 //! app installed is deleted here.
 
 use std::collections::BTreeSet;
@@ -22,7 +22,7 @@ use zbus::Connection;
 
 use crate::flatpakrun::{self, RefInstall, Unready};
 use crate::model::{Install, split_package_id};
-use crate::{flatpak, guard, packagekit, pkgfile};
+use crate::{flatpak, guard, packagekit, pkgfile, snap};
 
 /// The desktop entry that opens package files, whose task button shows the progress.
 const DESKTOP_ID: &str = "reprise-install";
@@ -91,6 +91,8 @@ enum Plan {
     Flatpak { at: Installation, args: Vec<String> },
     /// Install a `.flatpakref`'s app for every user.
     FlatpakRef(RefInstall),
+    /// Remove this snap.
+    Snap(String),
     /// Remove this package id and what needs it.
     Remove(String),
     /// Install the package in `file`, named `name`; `replace` lets it reinstall or downgrade.
@@ -111,7 +113,7 @@ impl Plan {
     fn system(&self) -> bool {
         match self {
             Plan::Pacman(_)
-           
+            | Plan::Snap(_)
             | Plan::Remove(_)
             | Plan::InstallFile { .. }
             | Plan::FlatpakRef(_) => true,
@@ -317,6 +319,7 @@ fn read_program(file: &Path, conn: Option<&Connection>) -> (Found, Plan) {
                 }
             }
         }
+        Remover::Snap => read_snap(&text, file, &mut found),
         Remover::Package => match conn {
             Some(c) => zbus::block_on(read_package(c, file, &mut found)),
             None => {
@@ -340,6 +343,39 @@ fn read_program(file: &Path, conn: Option<&Connection>) -> (Found, Plan) {
         }
     };
     (found, plan)
+}
+
+fn read_snap(text: &str, file: &Path, found: &mut Found) -> Plan {
+    let Some(name) = reprisefs::software::snap_name(text, file) else {
+        found.note = tr!("installer-note-no-owner");
+        return Plan::Nothing;
+    };
+    match snap::info(&name) {
+        Ok(info) => {
+            found.facts = vec![
+                fact(&tr!("installer-fact-package"), &name),
+                fact(&tr!("installer-fact-version"), info.version),
+                fact(&tr!("installer-fact-size"), size_text(info.size)),
+                fact(
+                    &tr!("installer-fact-source"),
+                    match info.publisher.as_str() {
+                        "" => tr!("installer-source-snap"),
+                        p => tr!("installer-source-snap-by", publisher = p),
+                    },
+                ),
+            ];
+            found.note = tr!("installer-note-snap-files", name = name.as_str());
+            found.ready = true;
+            Plan::Snap(name)
+        }
+        Err(e) => {
+            found.note = match e {
+                snap::Error::Failed(why) => why,
+                snap::Error::Dismissed => tr!("installer-password-dismissed"),
+            };
+            Plan::Nothing
+        }
+    }
 }
 
 /// The sheet's rows for a launcher with desktop entry `text`: the Flatpak app that installed it,
@@ -740,6 +776,10 @@ fn run(
             }),
         (Plan::Launcher(file), _) => reprisefs::software::remove_launcher(file)
             .map_err(|e| Failure::Text(tr!("installer-launcher-failed", why = e.to_string()))),
+        (Plan::Snap(name), _) => snap::remove(name, &mut report).map_err(|e| match e {
+            snap::Error::Dismissed => Failure::Dismissed,
+            snap::Error::Failed(why) => Failure::Text(why),
+        }),
         (Plan::Flatpak { at, args }, _) => {
             run_flatpak(install_of(*at), args, None, verb, &mut report, poster, stop)
         }
@@ -1790,6 +1830,21 @@ mod tests {
             .unwrap();
         stoppable(flatpak::Pidfd::open(child.id()).unwrap(), &poster, &stop);
         assert_eq!(child.wait().unwrap().signal(), Some(libc::SIGINT));
+    }
+
+    #[test]
+    fn a_snaps_note_says_whole_that_every_users_files_go() {
+        let mut app = Installer::new(Target::Uninstall("/a/x.desktop".into()));
+        let name = "gnome-system-monitor";
+        app.worker_msg(Msg::Found(Found {
+            note: tr!("installer-note-snap-files", name = name),
+            ready: true,
+            ..Found::default()
+        }));
+        let ctx = test_ctx(100);
+        let f = app.form(&ctx).clone();
+        assert!(installsheet::shows_whole(&app.sheet, &f, name));
+        assert!(app.sheet.note.contains("every user's home folder"));
     }
 
     #[test]
