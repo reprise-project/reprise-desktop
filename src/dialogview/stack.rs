@@ -71,6 +71,19 @@ impl State {
         }
     }
 
+    /// [`State::open_dialog_id`] for a box the user did not wait for: it opens without the keyboard,
+    /// under the dialogs when one of them has it.
+    pub(crate) fn open_dialog_behind(&mut self, d: Dialog) -> Option<u64> {
+        if self.dialog_is_modal() {
+            return self.open_dialog_id(d);
+        }
+        let up = (self.dialogs.views.iter()).find(|v| v.dialog.identity() == d.identity());
+        match up.map(|v| v.id) {
+            Some(id) => Some(id),
+            None => self.open_view_as(d, None, false),
+        }
+    }
+
     /// Show `d` over the top dialog as its child, which takes the keyboard and the parent's pointer input.
     pub(super) fn open_dialog_over(&mut self, d: Dialog) {
         let parent = self.dialogs.views.last().map(|v| v.id);
@@ -95,7 +108,12 @@ impl State {
 
     /// Show `d` on top, as `parent`'s child when given; returns its view, None with no output to
     /// show it on.
-    pub(crate) fn open_view(&mut self, mut d: Dialog, parent: Option<u64>) -> Option<u64> {
+    pub(crate) fn open_view(&mut self, d: Dialog, parent: Option<u64>) -> Option<u64> {
+        self.open_view_as(d, parent, true)
+    }
+
+    /// [`State::open_view`], taking the keyboard only when `keyboard` is set.
+    fn open_view_as(&mut self, mut d: Dialog, parent: Option<u64>, keyboard: bool) -> Option<u64> {
         let owner = (parent.and_then(|id| self.dialog_index(id)))
             .map(|i| &self.dialogs.views[i])
             .filter(|v| self.scene.outputs().contains(&v.output))
@@ -198,11 +216,16 @@ impl State {
                 false => Vec::new(),
             },
         };
+        let holder = self.active_dialog_id().filter(|_| !keyboard);
         self.dialogs.views.push(view);
         if let Some(sound) = sound {
             self.event_sound(sound);
         }
-        self.activate_dialogs();
+        if keyboard {
+            self.activate_dialogs();
+        } else if let Some(i) = holder.and_then(|id| self.dialog_index(id)) {
+            self.raise_family(i);
+        }
         self.place_boxes_among_windows();
         self.blur_dialogs_without_keyboard();
         self.restart_caret();
@@ -295,6 +318,25 @@ impl State {
         if index >= self.dialogs.views.len() {
             return;
         }
+        let moved = self.raise_family(index);
+        let activated = self.activate_dialogs();
+        let blurred = self.blur_dialogs_without_keyboard();
+        self.place_boxes_among_windows();
+        if activated || blurred || moved {
+            self.restart_caret();
+            self.redraw_dialogs();
+            self.sync_dialog_tasks(false);
+        }
+        self.raise_windows_over_dialogs();
+        if let Some(id) = self.dialogs.views.last().map(|v| v.id)
+            && let Some(w) = self.window_over_dialog(id)
+        {
+            self.focus_window(w);
+        }
+    }
+
+    /// Puts dialog `index` with its family (`raise_order`) on top; whether that moved any.
+    fn raise_family(&mut self, index: usize) -> bool {
         let links: Vec<(u64, Option<u64>)> = self
             .dialogs
             .views
@@ -314,20 +356,7 @@ impl State {
                 self.scene.raise_to_top(self.dialogs.views[i].tree);
             }
         }
-        let activated = self.activate_dialogs();
-        let blurred = self.blur_dialogs_without_keyboard();
-        self.place_boxes_among_windows();
-        if activated || blurred || first_moved.is_some() {
-            self.restart_caret();
-            self.redraw_dialogs();
-            self.sync_dialog_tasks(false);
-        }
-        self.raise_windows_over_dialogs();
-        if let Some(id) = self.dialogs.views.last().map(|v| v.id)
-            && let Some(w) = self.window_over_dialog(id)
-        {
-            self.focus_window(w);
-        }
+        first_moved.is_some()
     }
 
     /// Put the boxes among the windows ([`Dialog::among_windows`]) where they stand: while the

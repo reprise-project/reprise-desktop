@@ -1015,6 +1015,7 @@ impl State {
             by_key: self.key_input.last_key_input,
             turns: self.turns.at_act(),
             output: self.input_output().map(|o| o.name()),
+            tells: None,
         }
     }
 
@@ -1314,6 +1315,10 @@ impl State {
                 .first()
                 .and_then(|p| crate::spawn::program_app(p))
         });
+        let launch = launch.map(|launch| crate::spawn::Launch {
+            tells: Some(self.start_name(app.as_ref(), &start.argv)),
+            ..launch
+        });
         let (env, terminal) = (self.env.clone(), self.config.terminal.clone());
         let (argv, dir) = (start.argv, start.dir);
         let asked = std::sync::Arc::new(std::sync::Mutex::new(Asked {
@@ -1415,6 +1420,10 @@ impl State {
         dir: Option<&std::path::Path>,
         launch: &crate::spawn::Launch,
     ) {
+        let launch = crate::spawn::Launch {
+            tells: Some(self.start_name(Some(app), argv)),
+            ..launch.clone()
+        };
         let entry = app.clone();
         let no_folder = move |state: &mut State, dir: std::path::PathBuf| {
             let name = reprisefs::apps::entry_for_app_id(&state.app_index, &entry, |_| true)
@@ -1424,7 +1433,7 @@ impl State {
                 why: Box::new(reprisefs::apps::Refusal::Folder(dir)),
             });
         };
-        self.spawn_in_folder(argv, Some(app), dir, launch, no_folder);
+        self.spawn_in_folder(argv, Some(app), dir, &launch, no_folder);
     }
 
     /// [`crate::spawn::spawn_argv_in`]; one with a `dir` runs on a folder-start thread

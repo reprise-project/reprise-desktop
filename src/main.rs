@@ -248,6 +248,7 @@ mod spawn;
 mod spifocus;
 mod stall;
 mod standby;
+mod startfail;
 mod startmenu;
 mod startpanelview;
 mod startread;
