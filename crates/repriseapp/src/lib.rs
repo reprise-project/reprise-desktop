@@ -36,6 +36,7 @@ mod hands;
 mod hangup;
 pub mod headermenu;
 pub mod heads;
+mod heap;
 pub mod iconjobs;
 mod input;
 pub mod jobbox;
@@ -155,6 +156,7 @@ pub use event::{
 pub use fielddrop::{DropForm, FileDrop};
 pub use flyout::FlyoutPoint;
 pub use hangup::{compositor_pid, rescue_wait};
+pub use heap::resident;
 
 /// How long a hidden close waits for writes still out before the program quits without them.
 pub const CLOSE_WAIT: std::time::Duration = std::time::Duration::from_secs(30);
@@ -578,6 +580,7 @@ struct Host {
     shm_trouble: draw::ShmTrouble,
     /// A timer will retry the frames that found no shm buffer.
     shm_retry: bool,
+    trims: heap::Trims,
     /// The pastes out and the input waiting on them.
     paste_wait: pastewait::PasteWait,
 }

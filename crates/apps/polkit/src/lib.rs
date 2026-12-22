@@ -531,6 +531,7 @@ impl repriseapp::Extended for PolkitApp {
 
 /// Runs the program; `args` are the command line after the program's name.
 pub fn main(_args: Vec<std::ffi::OsString>) {
+    repriseapp::resident();
     reprisebus::journal::init_logger(reprisebus::journal::PROGRAM_FILTER);
     repriseapp::run(Box::new(PolkitApp::default())).unwrap_or_else(|e| e.exit());
 }
