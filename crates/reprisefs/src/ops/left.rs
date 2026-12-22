@@ -22,6 +22,8 @@ pub enum Why {
     Stuck(String),
     /// The put stopped before it, in a folder merge that keeps what it merged.
     Stopped,
+    /// Extract Here found its name taken.
+    Taken,
     /// It failed for this reason, in a folder merge that keeps what it merged: the host answered
     /// Cancel, or a file a restore sent to the bin could not go back.
     Failed(String),
@@ -41,6 +43,7 @@ impl Why {
             Why::Changed => tr!("left-out-changed", path = path),
             Why::Stuck(why) => tr!("left-out-stuck", path = path, why = why.as_str()),
             Why::Stopped => tr!("left-out-stopped", path = path),
+            Why::Taken => tr!("left-out-taken", path = path),
             Why::Failed(why) => tr!("left-out-failed", path = path, why = why.as_str()),
             Why::Unfinished(why) => {
                 tr!("left-out-unfinished", path = path, why = why.as_str())
@@ -57,6 +60,7 @@ impl Why {
             Why::Changed => tr!("left-out-changed-many", count = count),
             Why::Stuck(why) => tr!("left-out-stuck-many", count = count, why = why.as_str()),
             Why::Stopped => tr!("left-out-stopped-many", count = count),
+            Why::Taken => tr!("left-out-taken-many", count = count),
             Why::Failed(why) => tr!("left-out-failed-many", count = count, why = why.as_str()),
             Why::Unfinished(why) => {
                 tr!(
@@ -140,33 +144,45 @@ impl LeftOut {
     /// The box naming what was left out of putting `name` ([`Why`] for each line).
     pub(crate) fn text(&self, name: &str, moving: bool) -> Message {
         let shown = on_a_line(name);
-        let shown = shown.as_str();
         if let [Left { path, why }] = &self.named[..]
             && path.as_os_str().is_empty()
             && self.stayed == Stayed::Whole
         {
             match why {
-                Why::Changed => return tr!("left-out-kept-changed", name = shown).into(),
+                Why::Changed => return tr!("left-out-kept-changed", name = shown.as_str()).into(),
                 Why::Stuck(why) => {
-                    return tr!("left-out-kept-stuck", name = shown, why = why.as_str()).into();
+                    return tr!(
+                        "left-out-kept-stuck",
+                        name = shown.as_str(),
+                        why = why.as_str()
+                    )
+                    .into();
                 }
-                Why::LinkedBack => return tr!("left-out-kept-linked", name = shown).into(),
+                Why::LinkedBack => {
+                    return tr!("left-out-kept-linked", name = shown.as_str()).into();
+                }
                 Why::Skipped
                 | Why::Special
                 | Why::Stopped
+                | Why::Taken
                 | Why::Failed(_)
                 | Why::Unfinished(_) => {}
             }
         }
+        self.listed(name, |name, items| match moving {
+            true => tr!("left-out-move", name = name, items = items),
+            false => tr!("left-out-copy", name = name, items = items),
+        })
+    }
+
+    /// The entries by reason, in the text `about` puts around them for the item `name`.
+    pub(crate) fn listed(&self, name: &str, about: impl Fn(&str, &str) -> String) -> Message {
+        let shown = on_a_line(name);
         let mut items = ByReason::default();
         items.left(name, self, |why| Reason::Left(Why::Failed(why)));
         let items = items.message();
-        let about = |items: &str| match moving {
-            true => tr!("left-out-move", name = shown, items = items),
-            false => tr!("left-out-copy", name = shown, items = items),
-        };
-        let whole = about(&items.whole);
-        items.within(about).whole(whole)
+        let whole = about(&shown, &items.whole);
+        items.within(|items| about(&shown, items)).whole(whole)
     }
 }
 
@@ -360,7 +376,7 @@ impl ByReason {
 pub struct Told {
     title: Option<String>,
     items: ByReason,
-    /// The box of the one item told of so far, when that one landed ([`super::DropOp::left_out`]).
+    /// The box of the one item told of so far, when that one landed ([`Told::left_out`]).
     alone: Option<Message>,
     last_failed: Option<String>,
     asked: Option<Failed>,
@@ -402,16 +418,15 @@ impl Told {
         }
     }
 
-    /// Takes in what `op` left out of the item `name` that landed. `failed` is the reason
-    /// [`Told::failed`] takes for an item that fails as an entry of it did.
+    /// Takes in what the item `name` that landed left out, by the title and text of its own box.
+    /// `failed` is the reason [`Told::failed`] takes for an item that fails as an entry of it did.
     pub fn left_out(
         &mut self,
-        op: DropOp,
+        (title, text): (String, Message),
         name: &str,
         left: &LeftOut,
         failed: impl Fn(String) -> Reason,
     ) {
-        let (title, text) = op.left_out(name, left);
         self.alone = self.title.is_none().then_some(text);
         self.title.get_or_insert(title);
         self.items.left(name, left, failed);
@@ -564,7 +579,12 @@ mod tests {
         ]);
         let mut left = LeftOut::default();
         left.add("pipe".into(), Why::Special);
-        told.left_out(DropOp::Copy, "proj", &left, copy_failed);
+        told.left_out(
+            DropOp::Copy.left_out("proj", &left),
+            "proj",
+            &left,
+            copy_failed,
+        );
         let (title, text) = told.into_box().unwrap();
         assert_eq!(title, "Error Copying File or Folder");
         assert_eq!(
@@ -629,12 +649,27 @@ mod tests {
         left.add("a".into(), Why::Failed("no".into()));
         left.add("b".into(), Why::Failed("no".into()));
         let mut one = Told::default();
-        one.left_out(DropOp::Copy, "proj", &left, copy_failed);
+        one.left_out(
+            DropOp::Copy.left_out("proj", &left),
+            "proj",
+            &left,
+            copy_failed,
+        );
         assert_eq!(one.into_box(), Some(DropOp::Copy.left_out("proj", &left)));
 
         let mut told = told([("first", "gone"), ("last", "no")]);
-        told.left_out(DropOp::Copy, "proj", &left, copy_failed);
-        told.left_out(DropOp::Copy, "docs", &left, copy_failed);
+        told.left_out(
+            DropOp::Copy.left_out("proj", &left),
+            "proj",
+            &left,
+            copy_failed,
+        );
+        told.left_out(
+            DropOp::Copy.left_out("docs", &left),
+            "docs",
+            &left,
+            copy_failed,
+        );
         let (_, text) = told.into_box().unwrap();
         assert_eq!(
             text,

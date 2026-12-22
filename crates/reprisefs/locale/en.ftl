@@ -299,6 +299,12 @@ left-out-copy =
     These items of { $name } were not copied:
 
     { $items }
+# The same of the archive $name, extracted into a folder that holds some of its names.
+left-out-extract-title = Some Items Were Not Extracted
+left-out-extract =
+    These items of { $name } were not extracted:
+
+    { $items }
 left-out-skipped = { $path }
 # The same in a box that names other items with their reasons.
 left-out-skipped-among = { $path } (skipped)
@@ -306,6 +312,8 @@ left-out-special = { $path } (only files and folders can be copied)
 left-out-changed = { $path } (it changed while it was moved; the copy holds it as it was before)
 left-out-stuck = { $path } (it was copied but cannot be removed: { $why })
 left-out-stopped = { $path } (the operation stopped before it)
+# A file of an archive, which Extract Here does not put over one there.
+left-out-taken = { $path } (an item of that name is there already)
 left-out-failed = { $path }: { $why }
 left-out-linked = { $path } (it was moved, but it also stays where it was)
 # $why is why the drive did not let it go.
@@ -335,6 +343,11 @@ left-out-stopped-many =
     { $count ->
         [one] 1 item (the operation stopped before it)
        *[other] { $count } items (the operation stopped before them)
+    }
+left-out-taken-many =
+    { $count ->
+        [one] 1 item (an item of that name is there already)
+       *[other] { $count } items (items of those names are there already)
     }
 left-out-failed-many =
     { $count ->

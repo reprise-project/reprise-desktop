@@ -438,6 +438,31 @@ fn a_merged_extract_here_leaves_undo_nothing_from_before_it_to_reach() {
 }
 
 #[test]
+fn an_extract_here_names_the_files_it_left_as_they_were() {
+    let (dir, zip) = pack();
+    let d = dir.path();
+    std::fs::create_dir(d.join("docs")).expect("mkdir");
+    std::fs::write(d.join("docs/a.txt"), "mine").expect("write");
+    let mut ctx = test_ctx();
+    let mut ex = test_explorer(Place::Folder(d.to_path_buf()), &mut ctx);
+    ex.select_paths(std::slice::from_ref(&zip));
+    ex.extract(true, &mut ctx);
+    ex.finish_extracts(reprisefs::progress::Decision::Abort, &mut ctx);
+    let kept = std::fs::read_to_string(d.join("docs/a.txt")).expect("kept");
+    assert_eq!(kept, "mine");
+    assert!(d.join("top.txt").is_file(), "the rest comes out");
+    let Some(crate::dialogs::Dialog::Message { title, text, .. }) = ex.dialog() else {
+        panic!("a box names the file left");
+    };
+    assert_eq!(title, "Some Items Were Not Extracted");
+    assert_eq!(
+        *text,
+        "These items of pack.zip were not extracted:\n\n\
+         pack.zip/docs/a.txt (an item of that name is there already)"
+    );
+}
+
+#[test]
 fn a_program_in_a_compressed_folder_is_not_opened_and_says_to_extract_first() {
     let dir = tempfile::tempdir().expect("a temp dir");
     let d = dir.path();

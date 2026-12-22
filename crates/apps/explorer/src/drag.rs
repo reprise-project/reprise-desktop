@@ -486,7 +486,9 @@ impl Explorer {
                 match ev {
                     ArchiveEvent::Landed { .. } => d.landed = true,
                     ArchiveEvent::Failed { text, .. } => d.failed = Some(text),
-                    ArchiveEvent::Locked { .. } | ArchiveEvent::Unkept { .. } => {}
+                    ArchiveEvent::Left { .. }
+                    | ArchiveEvent::Locked { .. }
+                    | ArchiveEvent::Unkept { .. } => {}
                     ArchiveEvent::Finished => {
                         let out = d.landed && d.failed.is_none() && !d.job.meter().cancelled();
                         d.out = Some(out);

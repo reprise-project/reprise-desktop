@@ -3,8 +3,10 @@
 
 use crate::archive::Key;
 use crate::names;
+use crate::ops::{LeftOut, Why};
 use crate::progress::{Asked, Cause, Decision, Meter, Phase, Totals};
 use crate::undo::Undoable;
+use reprisekit::controls::msgbox::Message;
 use reprisekit::tr;
 use std::ffi::{OsStr, OsString};
 use std::io::Read;
@@ -27,6 +29,14 @@ pub const MIMES: [&str; 7] = [
     "application/x-zstd-compressed-tar",
     "application/x-bzip2-compressed-tar",
 ];
+
+/// The box naming what Extract Here left out of the archive `name`, as its title and text.
+pub fn left_out(name: &str, left: &LeftOut) -> (String, Message) {
+    let text = left.listed(name, |name, items| {
+        tr!("left-out-extract", name = name, items = items)
+    });
+    (tr!("left-out-extract-title"), text)
+}
 
 /// The caption of an extract error box.
 pub fn failure_title() -> String {
@@ -249,6 +259,12 @@ pub enum ArchiveEvent {
         index: usize,
         into: PathBuf,
         undo: ForUndo,
+    },
+    /// Entries of archive `index` that Extract Here left out, as the folder holds their names. Comes
+    /// just before its [`ArchiveEvent::Landed`].
+    Left {
+        index: usize,
+        left: LeftOut,
     },
     /// Archive `index` failed; `text` says why, for the error box. `why` is the reason in it, of a
     /// job that goes on with the other archives.
@@ -538,16 +554,21 @@ fn run(
             Ok(_) => Cause::Item,
         };
         let ev = match r {
-            Ok((into, made)) => ArchiveEvent::Landed {
-                undo: match made {
-                    true => crate::undo::landed(&into).map_or(ForUndo::Nothing, |l| {
-                        ForUndo::Entry(Box::new(Undoable::Extracted(into.clone(), l)))
-                    }),
-                    false => ForUndo::Barrier,
-                },
-                index,
-                into,
-            },
+            Ok(Extracted { into, made, left }) => {
+                if !left.is_empty() && !send(ArchiveEvent::Left { index, left }) {
+                    return;
+                }
+                ArchiveEvent::Landed {
+                    undo: match made {
+                        true => crate::undo::landed(&into).map_or(ForUndo::Nothing, |l| {
+                            ForUndo::Entry(Box::new(Undoable::Extracted(into.clone(), l)))
+                        }),
+                        false => ForUndo::Barrier,
+                    },
+                    index,
+                    into,
+                }
+            }
             Err(_) if m.cancelled() => break,
             Err(e) => ArchiveEvent::Failed {
                 index,
@@ -828,8 +849,28 @@ fn is_same_dir(a: &Path, b: &Path) -> bool {
     }
 }
 
+/// Where an archive came out.
+#[derive(Debug, PartialEq, Eq)]
+struct Extracted {
+    into: PathBuf,
+    /// Whether it made `into`.
+    made: bool,
+    /// The entries whose names Extract Here found taken.
+    left: LeftOut,
+}
+
+impl Extracted {
+    fn made(into: PathBuf) -> Extracted {
+        Extracted {
+            into,
+            made: true,
+            left: LeftOut::default(),
+        }
+    }
+}
+
 /// Extracts `a`, the batch having counted `before` items, into a fresh folder that Extract to keeps
-/// and Extract Here merges into place: the folder it ended in, and whether it made that folder.
+/// and Extract Here merges into place.
 /// The entries of `apart` come out in runs of their own, each with only the key it names; on
 /// [`Failure::WrongKey`], `failed` holds the encrypted entries to try alone with the next key
 /// typed. docs/security.md "Extracting archives" has the rules.
@@ -840,7 +881,7 @@ fn extract(
     before: u64,
     listed: Listed,
     limits: fn(&Path) -> Limits,
-) -> Result<(PathBuf, bool), Failure> {
+) -> Result<Extracted, Failure> {
     let dir = (a.to.as_deref())
         .or(a.src.parent())
         .ok_or_else(|| Failure::Tool(tr!("extract-no-folder")))?;
@@ -862,11 +903,11 @@ fn extract(
         let file = into.join(&name);
         unpack(tool, &a.src, &file, limits(dir), m).map_err(undo)?;
         if !here {
-            return Ok((into, true));
+            return Ok(Extracted::made(into));
         }
         let landed = set_apart(dir, &file, &name).map_err(undo)?;
         remove();
-        return Ok((landed, true));
+        return Ok(Extracted::made(landed));
     }
     let runs = runs(&extract_argv(&a.src, &into), keys, apart);
     let encrypted = match keys.is_empty() {
@@ -1066,10 +1107,10 @@ fn extract(
             discard(&into, made);
             return Err(io(e));
         }
-        return Ok((into, true));
+        return Ok(Extracted::made(into));
     }
     let merged = merge_into(&into, dir);
-    if let Ok(moved) = &merged {
+    if let Ok((moved, _)) = &merged {
         let landed = |rel: &Path| moved.iter().any(|m| rel.starts_with(m));
         if let Err(e) = set_modes(dir, &modes, landed) {
             log::warn!(
@@ -1081,7 +1122,11 @@ fn extract(
     if !matches!(merged, Err(Failure::Kept(_))) {
         remove();
     }
-    merged.map(|_| (dir.to_path_buf(), false))
+    merged.map(|(_, left)| Extracted {
+        into: dir.to_path_buf(),
+        made: false,
+        left,
+    })
 }
 
 /// Unpacks the lone compressed file `src` with `tool` into the new file `to`, dated as `src` is
@@ -1358,15 +1403,18 @@ fn resolves(base: &std::fs::File, rel: &Path) -> std::io::Result<Resolves> {
 }
 
 /// Move `from`'s entries into `to`, merging folders (never through a link) and refusing over a
-/// non-folder; returns the moved paths. A failure moves them back, or `Kept` says some stayed.
-fn merge_into(from: &Path, to: &Path) -> Result<Vec<PathBuf>, Failure> {
+/// non-folder; returns the moved paths and the entries whose names `to` holds, which stay. A failure
+/// moves them back, or `Kept` says some stayed.
+fn merge_into(from: &Path, to: &Path) -> Result<(Vec<PathBuf>, LeftOut), Failure> {
     use crate::ops::at::{c_path, cwd, open_dir, rename_free};
     let io = |e: std::io::Error| Failure::Tool(e.to_string());
     let from_fd = open_dir(cwd(), &c_path(from).map_err(io)?, true).map_err(io)?;
     let to_fd = open_dir(cwd(), &c_path(to).map_err(io)?, true).map_err(io)?;
-    let mut moved = Vec::new();
-    let Err(why) = merge_at(from_fd.as_fd(), to_fd.as_fd(), Path::new(""), &mut moved) else {
-        return Ok(moved);
+    let (mut moved, mut left) = (Vec::new(), LeftOut::default());
+    let top = Path::new("");
+    let merged = merge_at(from_fd.as_fd(), to_fd.as_fd(), top, &mut moved, &mut left);
+    let Err(why) = merged else {
+        return Ok((moved, left));
     };
     let back = |rel: &Path| -> std::io::Result<()> {
         let parent = rel.parent().unwrap_or(Path::new(""));
@@ -1409,6 +1457,7 @@ fn merge_at(
     to: std::os::fd::BorrowedFd,
     rel: &Path,
     moved: &mut Vec<PathBuf>,
+    left: &mut LeftOut,
 ) -> Result<(), Failure> {
     use crate::ops::at::{open_dir, rename_free};
     let io = |rel: &Path, e| Failure::Tool(crate::ops::in_tree(rel, e).to_string());
@@ -1423,6 +1472,7 @@ fn merge_at(
             Err(e) => return Err(io(&rel, e)),
         }
         if !is_dir {
+            left.add(rel, Why::Taken);
             continue;
         }
         let there = open_dir(to, &name, false).map_err(|_| {
@@ -1432,7 +1482,7 @@ fn merge_at(
             ))
         })?;
         let here = open_dir(from, &name, false).map_err(|e| io(&rel, e))?;
-        merge_at(here.as_fd(), there.as_fd(), &rel, moved)?;
+        merge_at(here.as_fd(), there.as_fd(), &rel, moved, left)?;
     }
     Ok(())
 }
@@ -3641,7 +3691,8 @@ mod tests {
             Decision::Abort,
         );
         assert!(
-            matches!(&got[..], [ArchiveEvent::Landed { into, .. }, ArchiveEvent::Finished] if into == d),
+            matches!(&got[..], [ArchiveEvent::Left { left, .. }, ArchiveEvent::Landed { into, .. }, ArchiveEvent::Finished]
+                if into == d && left.named.len() == 1 && left.named[0].path == Path::new("a.txt")),
             "{got:?}"
         );
         assert_eq!(std::fs::read_to_string(d.join("a.txt")).unwrap(), "old");
