@@ -167,6 +167,22 @@ mod tests {
     }
 
     #[test]
+    fn a_sandboxed_x11_windows_stream_wears_its_entrys_icon() {
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let mut c = h.connect();
+        let w = h.map_titled(&mut c, "love", "Level 3", (300, 200)).id;
+        let id = "giraffe_giraffe.desktop".parse().unwrap();
+        let icon = "/srv/icons/giraffe.png";
+        let text =
+            format!("[Desktop Entry]\nType=Application\nName=Giraffe\nExec=giraffe\nIcon={icon}\n");
+        h.state.app_index = vec![reprisefs::apps::parse_desktop(&text, &id).unwrap()];
+        h.state.win_mut(w).unwrap().x11_sandbox = reprisefs::apps::AppId::new("giraffe_giraffe");
+        let got = window_icon(&mut h.state, &[], "Level 3");
+        assert!(matches!(got, Some(WindowIcon::Named(n)) if n == icon));
+    }
+
+    #[test]
     fn status_gives_the_parent_and_the_namespace_pids() {
         let status = "Name:\twine-preloader\nPid:\t190459\nPPid:\t190400\nNSpid:\t190459\t2\t327\n";
         assert_eq!(

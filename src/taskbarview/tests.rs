@@ -1725,6 +1725,64 @@ fn labelled_group() -> (
 }
 
 #[test]
+fn a_sandboxed_x11_programs_group_and_jump_list_go_by_its_entry() {
+    let (mut h, _c, [a, b, _], i, _) = labelled_group();
+    let id = "giraffe_giraffe.desktop".parse().unwrap();
+    let text = "[Desktop Entry]\nType=Application\nName=Giraffe\nExec=giraffe\n";
+    h.state.app_index = vec![reprisefs::apps::parse_desktop(text, &id).unwrap()];
+    let name =
+        |h: &crate::harness::Harness| h.state.task_button_name(&h.state.bars[0], i).unwrap().0;
+    assert_eq!(name(&h), "app (2)");
+    for w in [a.id, b.id] {
+        h.state.win_mut(w).unwrap().x11_sandbox = reprisefs::apps::AppId::new("giraffe_giraffe");
+    }
+    assert_eq!(name(&h), "Giraffe (2)");
+    let (target, button) = h.state.jump_target_of(a.id).unwrap();
+    assert_eq!((target.name.as_str(), button), ("Giraffe", i));
+    assert_eq!(target.entry.map(|e| e.id), Some(id));
+    assert_eq!(target.windows, [a.id, b.id]);
+
+    let hippo = "hippo_hippo.desktop".parse().unwrap();
+    let text = "[Desktop Entry]\nType=Application\nName=Hippo\nExec=hippo\n";
+    (h.state.app_index).push(reprisefs::apps::parse_desktop(text, &hippo).unwrap());
+    h.state.win_mut(b.id).unwrap().x11_sandbox = reprisefs::apps::AppId::new("hippo_hippo");
+    assert_eq!(name(&h), "app (2)", "two programs of one class");
+    let (target, _) = h.state.jump_target_of(a.id).unwrap();
+    assert_eq!((target.name.as_str(), target.entry), ("app", None));
+}
+
+#[test]
+fn a_sandboxed_x11_program_runs_on_its_pins_button() {
+    let (mut h, mut c, _one, _two) = pager_desk("glass", true);
+    let id: reprisefs::apps::DesktopId = "giraffe_giraffe.desktop".parse().unwrap();
+    let text = "[Desktop Entry]\nType=Application\nName=Giraffe\nExec=giraffe\n";
+    let app = reprisefs::apps::parse_desktop(text, &id).unwrap();
+    h.state.app_index = vec![app.clone()];
+    h.state.quicklaunch = vec![crate::quicklaunch::QuickItem {
+        file: "giraffe_giraffe.desktop".into(),
+        entry: crate::quicklaunch::parse(text, &id, "foot", false).unwrap(),
+        app: Some(app),
+    }];
+    // Both are of one class, so they share a button; only the second is Giraffe's.
+    let other = h.map_toplevel(&mut c, "love", 300, 200).id;
+    let game = h.map_toplevel(&mut c, "love", 300, 200).id;
+    h.state.finish_window_anims();
+    let pinned = |h: &mut crate::harness::Harness| -> Vec<Vec<WindowId>> {
+        h.state.redraw_taskbars();
+        (h.state.bars[0].slots.iter())
+            .filter(|s| s.pin == Some(0))
+            .map(|s| s.windows.clone())
+            .collect()
+    };
+    let idle: Vec<WindowId> = Vec::new();
+    assert_eq!(pinned(&mut h), [idle], "the class alone names no pin");
+    h.state.win_mut(game).unwrap().x11_sandbox = reprisefs::apps::AppId::new("giraffe_giraffe");
+    assert_eq!(pinned(&mut h), [vec![other, game]], "no idle button beside");
+    h.state.win_mut(other).unwrap().x11_sandbox = reprisefs::apps::AppId::new("giraffe_giraffe");
+    assert_eq!(pinned(&mut h), [vec![other, game]]);
+}
+
+#[test]
 fn a_labelled_groups_button_dropped_on_a_pager_number_moves_all_its_windows_there() {
     use crate::menuview::MenuRoot;
     let (mut h, _c, [a, b, o], i, (x, y)) = labelled_group();

@@ -664,6 +664,18 @@ pub(crate) mod tests {
             ("Engine".into(), Some("/srv/icons/engine.png".into())),
             "the class's own entry wins"
         );
+        index.pop();
+        let mut icons = IconCache::new(reprisekit::icontheme::IconTheme::load("none", &[]));
+        let theme = icons.theme();
+        icons.put_icons(&theme, vec![("love".into(), 16, Some(Canvas::new(16, 16)))]);
+        let win = h.state.win(id).unwrap();
+        assert_eq!(
+            window_icon_waiting(&mut icons, &index, win, 16)
+                .1
+                .as_deref(),
+            Some(giraffe),
+            "a theme's own `love` picture is no icon of the program"
+        );
     }
 
     #[test]

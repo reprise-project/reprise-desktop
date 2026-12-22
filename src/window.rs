@@ -671,7 +671,8 @@ impl Window {
     }
 
     /// The app id its entry goes by: its own, or its sandbox's when only that has an entry (an
-    /// X11 class often names the engine of a game).
+    /// X11 class often names the engine of a game). The window's names and entry lookups go by it;
+    /// buttons group by [`Window::app_id`].
     pub fn entry_app(&self, index: &[reprisefs::apps::AppEntry]) -> String {
         use reprisefs::apps::{AppId, entry_for_app_id};
         let own = self.app_id();
