@@ -8,6 +8,7 @@ use reprisekit::tr;
 use std::borrow::Cow;
 use std::collections::HashMap;
 use std::ffi::OsString;
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -85,56 +86,84 @@ impl AppEntry {
 
 const BROWSED_PREFIX: &str = "reprise-userapp-";
 
+/// One piece of an `Exec=` line ([`pieces`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Piece<'a> {
+    /// A double quote that opens or closes a quoted part.
+    Quote,
+    /// Whitespace between two arguments.
+    Gap,
+    /// Text of an argument, without the backslash that escapes it.
+    Text(&'a str),
+    /// `%` and this character.
+    Code(char),
+}
+
+/// The pieces of the `Exec=` line `exec`, its string escapes already decoded, each with where it
+/// stands and whether that is inside double quotes. Every reader of an `Exec=` line goes through
+/// this, so a check of one sees the words a start runs. Inside quotes a backslash escapes `"`,
+/// `` ` ``, `$` and `\` and is itself before anything else. Outside them it escapes any character
+/// but `%`: a field code after one still counts, as in GLib. A lone `%` at the end is dropped.
+fn pieces(exec: &str) -> impl Iterator<Item = (Range<usize>, bool, Piece<'_>)> {
+    let mut quoted = false;
+    let mut chars = exec.char_indices().peekable();
+    std::iter::from_fn(move || {
+        let (at, c) = chars.next()?;
+        let within = quoted;
+        let piece = match c {
+            '"' => {
+                quoted = !quoted;
+                Piece::Quote
+            }
+            '%' => Piece::Code(chars.next()?.1),
+            '\\' if !within && chars.next_if(|&(_, n)| n == '%').is_some() => {
+                Piece::Code(chars.next()?.1)
+            }
+            '\\' => match chars.next() {
+                Some((i, n)) => {
+                    let escaped = !within || matches!(n, '"' | '`' | '$' | '\\');
+                    let from = if escaped { i } else { at };
+                    Piece::Text(&exec[from..i + n.len_utf8()])
+                }
+                None => Piece::Text("\\"),
+            },
+            c if c.is_whitespace() && !within => Piece::Gap,
+            c => Piece::Text(&exec[at..at + c.len_utf8()]),
+        };
+        let end = chars.peek().map_or(exec.len(), |&(next, _)| next);
+        Some((at..end, within, piece))
+    })
+}
+
 /// Remove %-field codes ("%%" becomes "%"). Whitespace between arguments
-/// collapses to one space; inside double quotes it stays.
+/// collapses to one space; quoted or escaped it stays.
 pub fn strip_field_codes(exec: &str) -> String {
     let mut out = String::with_capacity(exec.len());
-    let mut chars = exec.chars().peekable();
-    let mut quoted = false;
     let mut pending_space = false;
-    while let Some(c) = chars.next() {
-        match c {
-            '%' => {
-                if let Some('%') = chars.next() {
-                    if pending_space && !out.is_empty() {
-                        out.push(' ');
-                    }
-                    pending_space = false;
-                    out.push('%');
-                }
+    for (at, _, piece) in pieces(exec) {
+        let kept = match piece {
+            Piece::Gap => {
+                pending_space = true;
+                continue;
             }
-            '"' => {
-                if pending_space && !out.is_empty() {
-                    out.push(' ');
-                }
-                pending_space = false;
-                quoted = !quoted;
-                out.push(c);
-            }
-            '\\' if quoted => {
-                out.push(c);
-                if let Some(n) = chars.next() {
-                    out.push(n);
-                }
-            }
-            c if c.is_whitespace() && !quoted => pending_space = true,
-            c => {
-                if pending_space && !out.is_empty() {
-                    out.push(' ');
-                }
-                pending_space = false;
-                out.push(c);
-            }
+            Piece::Code('%') => "%",
+            Piece::Code(_) => continue,
+            Piece::Quote => "\"",
+            Piece::Text(_) => &exec[at],
+        };
+        if std::mem::take(&mut pending_space) && !out.is_empty() {
+            out.push(' ');
         }
+        out.push_str(kept);
     }
     out
 }
 
 /// `exec` as the argument vector the desktop-entry spec describes: split
-/// on unquoted whitespace, double quotes group an argument, and inside
-/// them a backslash escapes `"`, `` ` ``, `$` and `\`. Field codes are
-/// dropped and `%%` is a percent. Not a shell line: `$HOME`, backticks
-/// and `;` are plain characters.
+/// on unquoted whitespace, double quotes group an argument, and a backslash
+/// escapes as [`pieces`] says. Field codes are dropped and `%%` is a
+/// percent. Not a shell line: `$HOME`, backticks and `;` are plain
+/// characters.
 pub fn exec_argv(exec: &str) -> Vec<String> {
     // Every byte comes from `exec`, so the lossy step never replaces one.
     split_exec(exec, |_| Vec::new())
@@ -155,19 +184,26 @@ pub fn exec_program_and_rest(exec: &str) -> (String, &str) {
 /// `exec`'s first argument as written, quotes and field codes kept.
 pub(crate) fn first_word(exec: &str) -> &str {
     let exec = exec.trim_start();
+    let gap = pieces(exec).find(|(.., piece)| *piece == Piece::Gap);
+    gap.map_or(exec, |(at, ..)| &exec[..at.start])
+}
+
+/// A command line typed by hand as the `Exec=` line [`exec_argv`] reads the typed words from: a
+/// backslash outside quotes stands for itself, as in a path to a Windows program.
+pub fn typed_command(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
     let mut quoted = false;
-    let mut chars = exec.char_indices();
-    while let Some((i, c)) = chars.next() {
+    let mut chars = text.chars();
+    while let Some(c) = chars.next() {
+        out.push(c);
         match c {
             '"' => quoted = !quoted,
-            '\\' if quoted => {
-                chars.next();
-            }
-            c if c.is_whitespace() && !quoted => return &exec[..i],
+            '\\' if quoted => out.extend(chars.next()),
+            '\\' => out.push('\\'),
             _ => {}
         }
     }
-    exec
+    out
 }
 
 /// `arg` written so [`exec_argv`] reads it back as one argument.
@@ -197,52 +233,35 @@ pub(crate) fn split_exec(
     let mut argv = Vec::new();
     let mut arg = OsString::new();
     let mut have = false;
-    let mut quoted = false;
-    let mut buf = [0u8; 4];
-    let mut chars = exec.chars();
-    while let Some(c) = chars.next() {
-        match c {
-            '"' => {
-                quoted = !quoted;
+    for (.., piece) in pieces(exec) {
+        match piece {
+            Piece::Quote => have = true,
+            Piece::Text(text) => {
+                arg.push(text);
                 have = true;
             }
-            '\\' if quoted => match chars.next() {
-                Some(n @ ('"' | '`' | '$' | '\\')) => arg.push(n.encode_utf8(&mut buf)),
-                Some(n) => {
-                    arg.push("\\");
-                    arg.push(n.encode_utf8(&mut buf));
-                }
-                None => arg.push("\\"),
-            },
-            '%' => match chars.next() {
-                Some('%') => {
-                    arg.push("%");
+            Piece::Code('%') => {
+                arg.push("%");
+                have = true;
+            }
+            Piece::Code(code) => {
+                let mut values = field(code);
+                if values.len() == 1 {
+                    arg.push(values.remove(0));
                     have = true;
-                }
-                Some(code) => {
-                    let mut values = field(code);
-                    if values.len() == 1 {
-                        arg.push(values.remove(0));
-                        have = true;
-                    } else if !values.is_empty() {
-                        if have {
-                            argv.push(std::mem::take(&mut arg));
-                            have = false;
-                        }
-                        argv.extend(values);
+                } else if !values.is_empty() {
+                    if have {
+                        argv.push(std::mem::take(&mut arg));
+                        have = false;
                     }
+                    argv.extend(values);
                 }
-                None => {}
-            },
-            c if c.is_whitespace() && !quoted => {
+            }
+            Piece::Gap => {
                 if have {
                     argv.push(std::mem::take(&mut arg));
                     have = false;
                 }
-            }
-            c => {
-                arg.push(c.encode_utf8(&mut buf));
-                have = true;
             }
         }
     }
@@ -270,24 +289,17 @@ const FIELD_CODES: &str = "fFuUdDnNickvm";
 /// Whether `exec` puts a field code inside a quoted argument, which the Desktop Entry spec
 /// forbids: a shell given that argument would read a file's name as shell text.
 pub(crate) fn quotes_a_field_code(exec: &str) -> bool {
-    let mut quoted = false;
-    let mut chars = exec.chars();
-    while let Some(c) = chars.next() {
-        match c {
-            '"' => quoted = !quoted,
-            '\\' if quoted => {
-                chars.next();
-            }
-            '%' if chars
-                .next()
-                .is_some_and(|code| quoted && FIELD_CODES.contains(code)) =>
-            {
-                return true;
-            }
-            _ => {}
-        }
-    }
-    false
+    pieces(exec).any(|(_, quoted, piece)| {
+        quoted && matches!(piece, Piece::Code(code) if FIELD_CODES.contains(code))
+    })
+}
+
+/// Whether `exec`'s first argument holds a field code other than `%c`, whose value a launch plan
+/// knows.
+fn codes_its_program(exec: &str) -> bool {
+    pieces(exec.trim_start())
+        .take_while(|(.., piece)| *piece != Piece::Gap)
+        .any(|(.., piece)| matches!(piece, Piece::Code(code) if !matches!(code, 'c' | '%')))
 }
 
 /// A desktop entry Reprise refuses to run: [`open_argv`] and [`launch_argv`] refuse a field code

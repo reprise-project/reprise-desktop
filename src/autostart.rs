@@ -584,6 +584,7 @@ mod tests {
         assert_eq!(line("xdg-open file://x/usr"), None, "on another computer");
         assert_eq!(line("xdg-open file://usr"), None, "nor in its own folder");
         let link = dir.join("link");
+        assert_eq!(line(&format!(r"xdg\\-open \\{}", exe.display())), None);
         let _ = std::fs::remove_file(&link);
         std::os::unix::fs::symlink(&dir, &link).unwrap();
         for folder in [&dir, &link] {

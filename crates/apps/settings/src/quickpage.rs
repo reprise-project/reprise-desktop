@@ -128,10 +128,11 @@ pub fn add(dir: &Path, item: &NewItem) -> std::io::Result<String> {
     let (file, text) = match copied {
         Some(c) => c,
         None => {
+            let command = apps::typed_command(&item.command);
             let text = apps::launcher_text(
                 &item.name,
                 item.icon.as_deref(),
-                apps::Launch::Exec(&item.command),
+                apps::Launch::Exec(&command),
             )
             .ok_or_else(|| {
                 std::io::Error::new(
@@ -296,6 +297,18 @@ mod tests {
         assert_eq!(add(&dir, &item).unwrap(), "my-files (3).desktop");
         let text = std::fs::read_to_string(dir.join("my-files (3).desktop")).unwrap();
         assert!(text.contains("Icon=org.gnome.Nautilus\n"), "{text}");
+        let item = NewItem {
+            command: r"wine C:\foo\a.exe".into(),
+            ..item
+        };
+        let file = add(&dir, &item).unwrap();
+        let text = std::fs::read_to_string(dir.join(&file)).unwrap();
+        let app = apps::parse_desktop_any(&text, &file.parse().unwrap()).unwrap();
+        assert_eq!(
+            apps::exec_argv(&app.exec_line),
+            ["wine", r"C:\foo\a.exe"],
+            "as typed"
+        );
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
