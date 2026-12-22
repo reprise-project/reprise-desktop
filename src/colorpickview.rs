@@ -1,5 +1,6 @@
 //! The colour picker on the scene: `reprisekit`'s `colorpick` loupe over
-//! every output, sampling stills taken as it opens, before the loupe exists.
+//! the desktop's screens (in lock mode the remote client's alone), sampling
+//! stills taken as it opens, before the loupe exists.
 //! While open it takes the pointer and every key press (`keyroute`'s region
 //! route), and the pointer shows a crosshair. The bind copies a pick as
 //! `#rrggbb` and shows it in a notice; a portal's PickColor hears it on its
@@ -10,6 +11,7 @@ use reprisekit::controls::form::CONSENT_ARM;
 use reprisekit::tr;
 use reprisescene::{BufferId, TreeId};
 use smithay::backend::input::InputTime;
+use smithay::output::Output;
 use smithay::reexports::wayland_server::Resource;
 use std::time::Instant;
 
@@ -64,9 +66,9 @@ impl ColorPickView {
 struct Pick {
     /// The point, relative to `area`'s origin.
     model: ColorPick,
-    /// The layout box of every output.
+    /// The layout box of the desktop's screens.
     area: Rect,
-    /// Each output's still, with its place in the layout.
+    /// Each of those screens' still, with its place in the layout.
     stills: Vec<(Rect, Still)>,
 }
 
@@ -145,13 +147,22 @@ impl State {
     /// The bind, or a portal's PickColor: open the picker. One already open,
     /// the region overlay or the desktop's lock turn the asker away.
     pub fn open_color_pick(&mut self, asker: Asker) {
+        self.open_color_pick_over(asker, State::own_stills);
+    }
+
+    /// `take` takes the stills of the outputs it is given.
+    fn open_color_pick_over(
+        &mut self,
+        asker: Asker,
+        take: impl FnOnce(&mut State, &[Output]) -> Vec<Option<Canvas>>,
+    ) {
         let open = self.panels.colorpick.is_some() || self.panels.region.is_some();
         if open || self.desktop_locked() {
             return asker.cancel();
         }
-        let outputs = self.scene.outputs().to_vec();
+        let outputs: Vec<Output> = crate::console::desk_outputs(self).cloned().collect();
         let mut stills = Vec::new();
-        for (o, c) in outputs.iter().zip(self.own_stills(&outputs)) {
+        for (o, c) in outputs.iter().zip(take(self, &outputs)) {
             let Some(c) = c else {
                 log::warn!("colour picker: could not take a still of {}", o.name());
                 return asker.cancel();
@@ -182,7 +193,7 @@ impl State {
         let loupe = self.scene.buffer_create(tree);
         let mut pick = Pick {
             model: ColorPick::default(),
-            area: self.layout_box(None),
+            area: crate::console::desk_box(self),
             stills,
         };
         let p = self.pointer_location();
@@ -569,6 +580,68 @@ mod tests {
             "the picker is cancelled"
         );
         assert_eq!(lock_input(&h), "secret", "the lock heard nothing");
+    }
+
+    /// Open the picker over stills of one colour, telling which outputs they were taken of.
+    fn open_over_flat(h: &mut crate::harness::Harness) -> Vec<String> {
+        let mut taken = Vec::new();
+        h.state.open_color_pick_over(Asker::Bind, |s, outputs| {
+            taken = outputs.iter().map(|o| o.name()).collect();
+            let still = |o| {
+                let r = s.layout_box(Some(o));
+                let mut c = Canvas::new(r.width as u32, r.height as u32);
+                c.pixels.fill(0xff11_2233);
+                Some(c)
+            };
+            outputs.iter().map(still).collect()
+        });
+        taken
+    }
+
+    #[test]
+    fn in_lock_mode_the_color_picker_reads_and_reaches_the_remote_screen_only() {
+        let (mut h, _portal, _lock) = crate::console::tests::in_lock_mode();
+        h.remote_pointer_to(1920.0, 300.0);
+        let remote = crate::virtualout::remote_outputs(&h.state)[0].name();
+        assert_eq!(open_over_flat(&mut h), [remote]);
+        let pick = |h: &crate::harness::Harness| {
+            let v = h.state.panels.colorpick.as_ref().expect("open");
+            (v.pick.area, v.pick.point())
+        };
+        let screen = Rect::new(1920, 0, 1280, 720);
+        assert_eq!(pick(&h), (screen, Some((1920, 300))));
+        h.state.color_pick_key(keysym::LEFT);
+        assert_eq!(pick(&h).1, Some((1920, 300)), "eDP-1 is left of it");
+        h.state.color_pick_key(keysym::RIGHT);
+        assert_eq!(pick(&h).1, Some((1921, 300)));
+        h.pointer_to(500.0, 500.0);
+        assert_eq!(
+            pick(&h).1,
+            Some((1921, 300)),
+            "the computer's own pointer leaves it alone"
+        );
+        let v = h.state.panels.colorpick.as_ref().expect("open");
+        assert_eq!(sample(&v.pick.stills, (500, 500)), None);
+    }
+
+    #[test]
+    fn the_color_picker_closes_as_lock_mode_begins_and_as_it_ends() {
+        let mut h = crate::harness::Harness::new();
+        h.output("eDP-1", 1920, 1080);
+        assert_eq!(open_over_flat(&mut h), ["eDP-1"]);
+        assert!(h.state.panels.colorpick.is_some());
+        let mut portal = h.connect_portal();
+        let lock = portal.lock_screen();
+        lock.set_layout(&[(0, 0, 1280, 720, 100)]);
+        h.roundtrip(&mut portal);
+        assert!(crate::console::remote_side(&h.state));
+        assert!(h.state.panels.colorpick.is_none(), "closed as it begins");
+        open_over_flat(&mut h);
+        assert!(h.state.panels.colorpick.is_some());
+        lock.object.destroy();
+        h.roundtrip(&mut portal);
+        assert!(!crate::console::remote_side(&h.state));
+        assert!(h.state.panels.colorpick.is_none(), "closed as it ends");
     }
 
     #[test]
