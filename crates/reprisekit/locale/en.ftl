@@ -941,8 +941,9 @@ filesheet-general-hidden-items-show-with-view-hidden = Hidden items show with Vi
 ## filesheet-inert
 filesheet-inert-local-sharing-and-security = Local sharing and security
 filesheet-inert-no-folder-is-shared = Reprise does not share folders between users.
-filesheet-inert-to-make-this-folder-and-its = To make this folder and its subfolders private,
-filesheet-inert-select-the-following-check-box = select the following check box.
+# "General" is the sheet's first tab.
+filesheet-inert-the-permissions-on-the-general-page = The permissions on the General page say who
+filesheet-inert-can-open-this-folder = can open this folder.
 filesheet-inert-make-this-folder-private = &Make this folder private
 filesheet-inert-network-sharing-and-security = Network sharing and security
 filesheet-inert-this-computer-shares-no-folders-on = This computer shares no folders on the network.

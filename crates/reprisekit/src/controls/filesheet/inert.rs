@@ -1,4 +1,4 @@
-//! The Sharing and Compatibility pages: greyed notes and controls that change nothing.
+//! The Sharing and Compatibility pages: controls that change nothing, greyed, and notes.
 
 use super::ICON_PX;
 use crate::controls::form::{Control, Form, Item};
@@ -17,10 +17,9 @@ fn greyed_note(
 const SHARE_X: i32 = 71;
 const SHARE_W: i32 = 262;
 
-/// private". Nothing on it maps to anything here: a folder is shared
-/// with other users by its permissions and on the network by a file
-/// server such as Samba, which Reprise does not set up, so the check
-/// box shows no state.
+/// The Sharing page of a folder. Its controls are greyed: a folder is shared with other users by
+/// its permissions and on the network by a file server such as Samba, which Reprise does not set
+/// up. Its notes say so and stay readable.
 pub fn sharing_page(local: Option<Canvas>, network: Option<Canvas>) -> Form {
     let mut items = vec![
         Item::group(
@@ -30,21 +29,23 @@ pub fn sharing_page(local: Option<Canvas>, network: Option<Canvas>) -> Form {
         ),
         Item::picture("sh_local", Rect::new(31, 54, ICON_PX, ICON_PX), local),
     ];
-    greyed_note(
-        &mut items,
+    items.push(Item::lines_at(
         "sh_a0",
-        (SHARE_X, 53, SHARE_W),
+        SHARE_X,
+        53,
+        SHARE_W,
         &[&tr!("filesheet-inert-no-folder-is-shared")],
-    );
-    greyed_note(
-        &mut items,
+    ));
+    items.push(Item::lines_at(
         "sh_b0",
-        (SHARE_X, 92, SHARE_W),
+        SHARE_X,
+        92,
+        SHARE_W,
         &[
-            &tr!("filesheet-inert-to-make-this-folder-and-its"),
-            &tr!("filesheet-inert-select-the-following-check-box"),
+            &tr!("filesheet-inert-the-permissions-on-the-general-page"),
+            &tr!("filesheet-inert-can-open-this-folder"),
         ],
-    );
+    ));
     items.push(
         Item::check(
             "sh_private",
@@ -64,25 +65,27 @@ pub fn sharing_page(local: Option<Canvas>, network: Option<Canvas>) -> Form {
         Rect::new(31, 171, ICON_PX, ICON_PX),
         network,
     ));
-    greyed_note(
-        &mut items,
+    items.push(Item::lines_at(
         "sh_c0",
-        (SHARE_X, 170, SHARE_W),
+        SHARE_X,
+        170,
+        SHARE_W,
         &[
             &tr!("filesheet-inert-this-computer-shares-no-folders-on"),
             &tr!("filesheet-inert-a-file-server-such-as-samba"),
             &tr!("filesheet-inert-reprise-shares-folders"),
         ],
-    );
-    greyed_note(
-        &mut items,
+    ));
+    items.push(Item::lines_at(
         "sh_d0",
-        (SHARE_X, 237, SHARE_W),
+        SHARE_X,
+        237,
+        SHARE_W,
         &[
             &tr!("filesheet-inert-if-you-understand-the-security-risks"),
             &tr!("filesheet-inert-to-the-file-server-s-shares"),
         ],
-    );
+    ));
     greyed_note(
         &mut items,
         "sh_more",
