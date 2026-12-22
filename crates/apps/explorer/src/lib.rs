@@ -660,6 +660,8 @@ pub struct Explorer {
     jobs_tx: std::sync::mpsc::Sender<fileops::JobDone>,
     jobs_rx: std::sync::mpsc::Receiver<fileops::JobDone>,
     pub(crate) jobs_pending: usize,
+    /// The disk images being mounted.
+    pub(crate) mounting: Vec<PathBuf>,
     /// [`Explorer::spawn_read_job`]'s reads still out.
     reads: Vec<Job<fileops::JobDone>>,
     /// Actions still out after the listing wait ([`Explorer::act`]).
@@ -1563,6 +1565,7 @@ impl Explorer {
             jobs_tx,
             jobs_rx,
             jobs_pending: 0,
+            mounting: Vec::new(),
             reads: Vec::new(),
             acting: Vec::new(),
             action_deadline: acting::ACTION_DEADLINE,

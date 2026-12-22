@@ -901,6 +901,34 @@ fn opening_a_disk_image_asks_before_mounting_it() {
     assert!(mounting(&ex), "the Mount row mounts unasked");
 }
 
+#[test]
+fn a_disk_image_being_mounted_says_so_until_it_is_done() {
+    let Some(bus) = reprisebus::testbus::bus() else {
+        return;
+    };
+    // No UDisks2 on this bus, so the mount fails.
+    let client = zbus::block_on(async {
+        zbus::connection::Builder::address(bus.1.as_str())
+            .build()
+            .await
+            .expect("the client")
+    });
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let image = dir.path().join("stick.img");
+    std::fs::write(&image, b"image").expect("write");
+    let mut ctx = super::shell::glass(false);
+    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    ex.udisks = Some(reprisefs::udisks::Udisks::on(client));
+    ex.sv.selection.set_only(Some(0));
+    ex.mount_image_at(image, &mut ctx);
+    assert_eq!(ex.status.panels[0].text, "Mounting stick.img...");
+    assert_eq!(ex.details.facts.subtitle, "Mounting stick.img...");
+    wake_until(&mut ex, &mut ctx, |ex| ex.jobs_pending == 0);
+    assert!(ex.dialog().is_some(), "the box saying why");
+    assert_ne!(ex.status.panels[0].text, "Mounting stick.img...");
+    assert_ne!(ex.details.facts.subtitle, "Mounting stick.img...");
+}
+
 /// A picture opens in the Image Viewer with the window's sort, so the viewer's Next and Previous
 /// walk the folder in the window's order; another program gets the file alone.
 #[test]

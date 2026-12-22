@@ -360,6 +360,9 @@ impl Explorer {
                 self.status.panels[0].text = text;
             }
         }
+        if let Some(text) = self.mounting_text() {
+            self.status.panels[0].text = text;
+        }
 
         let (back, fwd, up) = (
             self.can_back(),

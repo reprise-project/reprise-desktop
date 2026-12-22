@@ -1577,8 +1577,13 @@ impl Explorer {
     }
 
     /// Run `work` on a thread; its result runs on the window at the next wake. Used for slow work
-    /// that changes files or drives (deletes, Empty, mounts), which a close waits for.
-    pub(crate) fn spawn_job(&mut self, ctx: &Ctx, work: impl FnOnce() -> JobDone + Send + 'static) {
+    /// that changes files or drives (deletes, Empty, mounts), which a close waits for. False when
+    /// no thread could start: the work is dropped.
+    pub(crate) fn spawn_job(
+        &mut self,
+        ctx: &Ctx,
+        work: impl FnOnce() -> JobDone + Send + 'static,
+    ) -> bool {
         let tx = self.jobs_tx.clone();
         let wake = ctx.wake.clone();
         self.jobs_pending += 1;
@@ -1589,10 +1594,11 @@ impl Explorer {
                     wake.wake();
                 }
             });
-        if let Err(e) = spawned {
+        if let Err(e) = &spawned {
             self.jobs_pending -= 1;
             log::warn!("explorer: cannot spawn a job thread ({e}); the work was dropped");
         }
+        spawned.is_ok()
     }
 
     /// [`Explorer::spawn_job`] for work that only reads, on a listing thread
