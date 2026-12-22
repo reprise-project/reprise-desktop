@@ -1196,7 +1196,12 @@ def badge_busy(d):
 
 
 def badge_mute(d):
-    d.body(d.ring(25, 25, 4.3, 7) | d.stroke([(21.5, 28.5), (28.5, 21.5)], 2.4), "r", shadow="m")
+    """A red ring and slash on white, so it reads on a dark bar as on a light one."""
+    d.body(d.ellipse(25, 25, 7), "r")
+    face = d.ellipse(25, 25, 4.3)
+    slash = [(22, 28), (28, 22)]
+    d.paint(face, "w")
+    d.paint(face & (d.stroke(slash, 1.9) if d.px >= 32 else d.line(slash)), "r")
 
 
 def badge_limited(d):
