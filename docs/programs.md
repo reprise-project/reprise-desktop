@@ -182,7 +182,7 @@ Open from `Start > All Programs > System Tools` to manage systemd user timers wi
 
 ## Font Viewer
 
-Default viewer for `.ttf`, `.otf`, `.ttc`, `.woff` and `.woff2` files, showing metadata and 12 to 72 px samples. `Install` copies to `~/.local/share/fonts` and runs `fc-cache`.
+Default viewer for `.ttf`, `.otf`, `.ttc`, `.woff` and `.woff2` files, showing metadata and 12 to 72 px samples. `Install` copies to `~/.local/share/fonts` and runs `fc-cache`. For a font in your own fonts folder (there or in `~/.fonts`) the button is `Remove`, which moves the font's file to the Recycle Bin, or the link the folder holds to it. A font in another folder that yours links to is not removed from here. When that takes more than one file, or a collection with other fonts in it, a box names them and asks first. A font installed for every user belongs to its package, and the window says so.
 
 ## Date and Time Properties
 

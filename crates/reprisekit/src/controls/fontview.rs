@@ -1,5 +1,6 @@
-//! The font viewer's window: Install, a face picker for a collection, the face's names and its
-//! sample ([`fontsample`]) in a well under them. The host reads the file and installs it.
+//! The font viewer's window: Install or Remove, a face picker for a collection, the face's names,
+//! where it is installed, and its sample ([`fontsample`]) in a well under them. The host reads the
+//! file, installs it and removes it.
 
 use crate::access::{Tree, accesskit::NodeId};
 use crate::classic::widgets::BUTTON_H;
@@ -16,6 +17,7 @@ pub const FACE: &str = "face";
 pub const NAME: &str = "name";
 pub const VERSION: &str = "version";
 pub const COPYRIGHT: &str = "copyright";
+pub const NOTE: &str = "note";
 
 pub const CLIENT: (i32, i32) = (600, 512);
 
@@ -26,7 +28,7 @@ const FACE_X: i32 = FACE_LABEL_X + 36;
 const RULE_Y: i32 = 44;
 const NAME_Y: i32 = 54;
 const LINE: i32 = 18;
-/// The sample's well at 100%.
+/// The sample's well at 100%, with no [`NOTE`] over it.
 const WELL: Rect = Rect {
     x: MARGIN,
     y: NAME_Y + 3 * LINE + 8,
@@ -41,10 +43,18 @@ pub enum Install {
     No,
     /// Being copied and cached.
     Running,
-    /// In the user's fonts folder.
+    /// In the user's fonts folder: the button removes it.
     User,
+    /// Being moved to the Recycle Bin.
+    Removing,
+    /// In the Recycle Bin, and the file shown was the installed one.
+    Removed,
+    /// The removal failed, for this reason; Remove is live again.
+    Kept(String),
     /// Installed for every user, under a system fonts folder.
     System,
+    /// In a folder the user's fonts folder links to: another folder's file, so not removed here.
+    Linked,
     /// The copy failed, for this reason; Install is live again.
     Failed(String),
 }
@@ -54,22 +64,47 @@ impl Install {
         match self {
             Install::No | Install::Failed(_) => tr!("fontview-install"),
             Install::Running => tr!("fontview-installing"),
-            Install::User => tr!("fontview-installed"),
+            Install::User | Install::Kept(_) => tr!("fontview-remove"),
+            Install::Removing => tr!("fontview-removing"),
+            Install::Removed => tr!("fontview-removed"),
             Install::System => tr!("fontview-installed-system"),
+            Install::Linked => tr!("fontview-installed-linked"),
         }
+    }
+
+    /// The line under the names, if the state has one.
+    fn note(&self) -> Option<String> {
+        match self {
+            Install::No | Install::Running | Install::Removing => None,
+            Install::User => Some(tr!("fontview-note-user")),
+            Install::Removed => Some(tr!("fontview-note-removed")),
+            Install::System => Some(tr!("fontview-note-system")),
+            Install::Linked => Some(tr!("fontview-note-linked")),
+            Install::Failed(why) => Some(tr!("fontview-failed", why = why.as_str())),
+            Install::Kept(why) => Some(tr!("fontview-remove-failed", why = why.as_str())),
+        }
+    }
+
+    pub fn installs(&self) -> bool {
+        matches!(self, Install::No | Install::Failed(_))
+    }
+
+    pub fn removes(&self) -> bool {
+        matches!(self, Install::User | Install::Kept(_))
     }
 }
 
-/// The window's form for face `picked` of `faces` (none: a file that is no font), Install as
-/// `install` sets it.
+/// The window's form for face `picked` of `faces` (none: a file that is no font), the button as
+/// `install` sets it. Remove starts with no focus, so an Enter meant for something else leaves the
+/// font.
 pub fn form(faces: &[FaceNames], picked: usize, install: &Install) -> Form {
-    let live = matches!(install, Install::No | Install::Failed(_)) && !faces.is_empty();
+    let installs = install.installs() && !faces.is_empty();
     let mut items = vec![Item::button(
         INSTALL,
         Rect::new(MARGIN, MARGIN, INSTALL_W, BUTTON_H),
         &install.label(),
-        live,
-        live,
+        installs || install.removes(),
+        installs,
     )];
     if faces.len() > 1 {
         let titles: Vec<String> = faces.iter().map(FaceNames::title).collect();
@@ -107,21 +142,23 @@ pub fn form(faces: &[FaceNames], picked: usize, install: &Install) -> Form {
         Some(f) => {
             items.push(line(NAME, 0, f.title()));
             items.push(line(VERSION, 1, f.version.clone()));
-            let second = match install {
-                Install::Failed(why) => tr!("fontview-failed", why = why.as_str()),
-                _ => f.copyright.clone(),
-            };
-            items.push(line(COPYRIGHT, 2, second));
+            items.push(line(COPYRIGHT, 2, f.copyright.clone()));
+            items.extend(install.note().map(|note| line(NOTE, 3, note)));
         }
         None => items.push(line(NAME, 0, tr!("fontview-this-file-is-not-a-font"))),
     }
-    Form::new(items)
+    let mut f = Form::new(items);
+    if install.removes() {
+        f.set_focus(None);
+    }
+    f
 }
 
-/// The sample's well in a form grown by `u`, filling the `client` (logical px) the screen gave the
-/// window down to its margins, at `s` device px per unit.
-pub fn well(u: TextUnits, (w, h): (i32, i32), s: i32) -> Rect {
-    let r = u.rect(WELL);
+/// The sample's well under the names of form `f` grown by `u`, filling the `client` (logical px)
+/// the screen gave the window down to its margins, at `s` device px per unit.
+pub fn well(f: &Form, u: TextUnits, (w, h): (i32, i32), s: i32) -> Rect {
+    let down = if f.item(NOTE).is_some() { LINE } else { 0 };
+    let r = u.rect(Rect::new(WELL.x, WELL.y + down, WELL.width, WELL.height));
     Rect::new(r.x, r.y, (w - 2 * r.x).max(0), (h - r.y - r.x).max(0)).scaled(s)
 }
 
@@ -139,7 +176,7 @@ pub fn draw(
     crate::controls::form::draw(c, text, p, f, true, px);
     if let Some(sample) = sample {
         let client = (c.width as i32 / s, c.height as i32 / s);
-        fontsample::draw(c, p, text, px, sample, well(p.text, client, s));
+        fontsample::draw(c, p, text, px, sample, well(f, p.text, client, s));
     }
 }
 
@@ -155,14 +192,14 @@ pub fn access(
     title: &str,
 ) -> Option<NodeId> {
     let focus = f.access(tree, parent, text, px);
-    fontsample::access(tree, parent, title, well(f.units(), client, 1));
+    fontsample::access(tree, parent, title, well(f, f.units(), client, 1));
     focus
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::controls::form::Control;
+    use crate::controls::form::{Control, Event, Key};
     use crate::interface::Interface;
     use crate::interfaces;
     use crate::theme::Theme;
@@ -201,22 +238,47 @@ mod tests {
         assert!(!button(&form(one, 0, &Install::Running)).1);
         assert_eq!(
             button(&form(one, 0, &Install::User)),
-            ("Installed".into(), false)
+            ("&Remove".into(), true)
+        );
+        assert!(!button(&form(one, 0, &Install::Removing)).1);
+        assert_eq!(
+            button(&form(one, 0, &Install::Removed)),
+            ("Removed".into(), false)
         );
         assert_eq!(
             button(&form(one, 0, &Install::System)),
             ("Installed (system)".into(), false)
         );
+        assert_eq!(
+            button(&form(one, 0, &Install::Linked)),
+            ("Installed (linked)".into(), false)
+        );
         let failed = form(one, 0, &Install::Failed("disk full".into()));
         assert!(button(&failed).1);
-        assert!(matches!(
-            &failed.item(COPYRIGHT).unwrap().control,
-            Control::Label { text, .. } if text.ends_with("disk full")
-        ));
+        let note = |f: &Form| match &f.item(NOTE).expect("a note").control {
+            Control::Label { text, .. } => text.clone(),
+            _ => unreachable!(),
+        };
+        assert!(note(&failed).ends_with("disk full"));
+        let kept = form(one, 0, &Install::Kept("no Recycle Bin".into()));
+        assert_eq!(button(&kept), ("&Remove".into(), true));
+        assert!(note(&kept).ends_with("no Recycle Bin"));
+        assert!(note(&form(one, 0, &Install::System)).contains("package"));
+        assert!(note(&form(one, 0, &Install::Linked)).contains("links to"));
         assert!(
             !button(&form(&[], 0, &Install::No)).1,
             "no font, no Install"
         );
+    }
+
+    #[test]
+    fn enter_installs_at_once_and_removes_only_from_the_focused_button() {
+        let enter = |install| form(&faces()[..1], 0, &install).key(Key::Enter);
+        assert_eq!(enter(Install::No), Event::Pressed(INSTALL));
+        assert_eq!(enter(Install::User), Event::Default, "no button focused");
+        let mut f = form(&faces()[..1], 0, &Install::User);
+        f.key(Key::Tab { back: false });
+        assert_eq!(f.key(Key::Enter), Event::Pressed(INSTALL));
     }
 
     #[test]
@@ -254,7 +316,16 @@ mod tests {
     #[test]
     fn the_window_fits_its_text_under_every_interface() {
         let over = interfaces::form_overflows(|_, _, _| {
-            vec![("Font".into(), form(&faces(), 0, &Install::System))]
+            let states = [
+                Install::System,
+                Install::Linked,
+                Install::User,
+                Install::Removing,
+                Install::Removed,
+            ];
+            (states.iter())
+                .map(|i| (format!("Font {i:?}"), form(&faces(), 0, i)))
+                .collect()
         });
         assert!(over.is_empty(), "{}", over.join("\n"));
     }
@@ -288,6 +359,7 @@ mod tests {
         let states = [
             ("installable", form(&all[..1], 0, &Install::No)),
             ("collection system", form(&all, 1, &Install::System)),
+            ("removable", form(&all[..1], 0, &Install::User)),
         ];
         let mut got = Vec::new();
         for (name, base) in looks() {
