@@ -274,7 +274,7 @@ impl PutJob {
                 let stop = &m.cancel;
                 ops::collect_left();
                 let finish = |unflushed: Option<ops::PutError>| {
-                    let paths = progress::metered(&m, ops::settle_left);
+                    let paths = progress::metered(&m, || ops::settle_left(stop));
                     if !paths.is_empty() {
                         let _ = tx.send(PutEvent::Unfinished { paths });
                     }

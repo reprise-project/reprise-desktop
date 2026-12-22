@@ -504,7 +504,8 @@ impl Explorer {
             if !gate.change(&from) {
                 return Ok(None);
             }
-            reprisefs::hidden::rename(&from, &dest).map(|()| file_id(&dest))
+            (reprisefs::hidden::rename(&from, &dest).map(|()| file_id(&dest)))
+                .map_err(|e| reprisefs::netshare::met(&from, e))
         };
         self.act(
             ctx,
@@ -642,6 +643,7 @@ impl Explorer {
                 return Ok(());
             }
             reprisefs::apps::set_launcher_name(&path, &typed)
+                .map_err(|e| reprisefs::netshare::met(&path, e))
         };
         let label = it.label().to_string();
         let path = it.path.clone();
@@ -916,7 +918,10 @@ impl Explorer {
                     }
                     match batchrename::apply(&steps) {
                         Ok(()) => (undoables(steps), None),
-                        Err(mut f) => (undoables(std::mem::take(&mut f.left)), Some(f)),
+                        Err(mut f) => {
+                            f.error = reprisefs::netshare::met(&f.from, f.error);
+                            (undoables(std::mem::take(&mut f.left)), Some(f))
+                        }
                     }
                 };
                 let reply = self.act(

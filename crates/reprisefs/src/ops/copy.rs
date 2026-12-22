@@ -126,10 +126,16 @@ impl Made {
 
     /// Removes what the skipped entries of the whole tree left unfinished, now that the copy is
     /// about to land, and names in `left` each that still stays. `dir` is the copied folder, or why it
-    /// cannot be reached.
-    fn settle(&mut self, dest: &Path, dir: Result<BorrowedFd, &str>) {
+    /// cannot be reached. Fails once `stop` is set.
+    fn settle(
+        &mut self,
+        dest: &Path,
+        dir: Result<BorrowedFd, &str>,
+        stop: &AtomicBool,
+    ) -> io::Result<()> {
         let words = |e| reprisekit::ioerr::why(&crate::netshare::met(dest, e));
         for (name, why, cut) in self.cut.drain(..) {
+            unless_cancelled(stop)?;
             crate::progress::step();
             let removed = dir.map_err(str::to_owned);
             let why = match removed.and_then(|d| cut.remove(d).map_err(words)) {
@@ -147,8 +153,24 @@ impl Made {
                 let flags = libc::O_PATH | libc::O_DIRECTORY | libc::O_NOFOLLOW;
                 (at::c_name(name).and_then(|n| at::open_at(d, &n, flags))).map_err(words)
             });
-            made.settle(dest, sub.as_ref().map(AsFd::as_fd).map_err(String::as_str));
+            let sub = sub.as_ref().map(AsFd::as_fd).map_err(String::as_str);
+            made.settle(dest, sub, stop)?;
         }
+        Ok(())
+    }
+
+    /// Removes what the skipped entries of this folder, open as `dir`, left unfinished, up to the
+    /// first that stays: a removal after the folder took its source's mode and date fails or moves
+    /// the date.
+    fn clear_cut(&mut self, dir: BorrowedFd, stop: &AtomicBool) {
+        let removed = (self.cut.iter())
+            .take_while(|(_, _, cut)| {
+                crate::progress::step();
+                !stop.load(Ordering::Relaxed) && cut.remove(dir).is_ok()
+            })
+            .count();
+        let skipped = self.cut.drain(..removed).map(|(name, why, _)| (name, why));
+        self.left.extend(skipped);
     }
 
     fn has_cut(&self) -> bool {
@@ -286,7 +308,7 @@ pub(crate) fn build_dir(
     );
     copy_entries(held_from, held_to, entries, 0, stop, gadget, &mut made)
         .and_then(|()| still_at(parent.as_fd(), &name, here))
-        .map(|()| made.settle(dest, Ok(made_here.as_fd())))
+        .and_then(|()| made.settle(dest, Ok(made_here.as_fd()), stop))
         .and_then(|()| super::fileio::copy_meta(&from, &from_meta, &made_here, false, gadget))
         .map(|()| made)
         .inspect_err(|_| {
@@ -354,12 +376,7 @@ fn copy_entries(
     made: &mut Made,
 ) -> io::Result<()> {
     for name in entries {
-        if stop.load(Ordering::Relaxed) {
-            return Err(io::Error::new(
-                io::ErrorKind::Interrupted,
-                tr!("copy-cancelled"),
-            ));
-        }
+        unless_cancelled(stop)?;
         crate::progress::step();
         let os = OsStr::from_bytes(name.to_bytes());
         let (from_path, to_path) = (from.path.join(os), to.path.join(os));
@@ -412,6 +429,17 @@ fn copy_entries(
         }
     }
     Ok(())
+}
+
+/// Fails with `Interrupted` once `stop` is set.
+fn unless_cancelled(stop: &AtomicBool) -> io::Result<()> {
+    match stop.load(Ordering::Relaxed) {
+        true => Err(io::Error::new(
+            io::ErrorKind::Interrupted,
+            tr!("copy-cancelled"),
+        )),
+        false => Ok(()),
+    }
 }
 
 /// Ends a folder copy whose host answered Cancel about one of its entries
@@ -485,6 +513,7 @@ fn copy_entry(
                 },
             );
             copy_entries(from, to, entries, depth + 1, stop, gadget, &mut made)?;
+            made.clear_cut(dst.as_fd(), stop);
             // Once its entries have landed: each one landing moves the folder's mtime.
             super::fileio::copy_meta(&src, &src_meta, &dst, false, gadget)?;
             Ok(Some(Entry::Folder(made)))
@@ -524,7 +553,8 @@ pub(crate) fn open_entry(
 /// `e`, met at `under` inside a folder being copied, named by that path: "sub/locked: Permission
 /// denied". One already named gains `under` in front; the kind stays, the OS error is the `source`.
 /// An error that is its own sentence (a cancel, a twin name, a tree too deep) is about the whole
-/// copy and passes as it is, as does any at an empty `under` (the folder itself).
+/// copy and passes as it is, as does any at an empty `under` (the folder itself). A silent server's
+/// ([`crate::netshare::met`]) was met at an entry, so it is named.
 pub(crate) fn in_tree(under: &Path, e: io::Error) -> io::Error {
     let kind = e.kind();
     let named = match e.get_ref() {
@@ -541,6 +571,10 @@ pub(crate) fn in_tree(under: &Path, e: io::Error) -> io::Error {
                 error,
             }
         }
+        Some(_) if crate::netshare::is_silent(&e) => InTree {
+            under: under.to_path_buf(),
+            error: e,
+        },
         Some(_) => return e,
     };
     io::Error::new(kind, named)

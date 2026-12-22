@@ -50,6 +50,11 @@ pub fn met(path: &Path, e: io::Error) -> io::Error {
     }
 }
 
+/// Whether `e` is [`met`]'s, of a server that does not answer.
+pub(crate) fn is_silent(e: &io::Error) -> bool {
+    e.get_ref().is_some_and(|inner| inner.is::<Silent>())
+}
+
 /// [`met`]'s error while the server of the share holding `path` does not answer. A link to a share is
 /// not followed: it leads nowhere once the share is gone.
 pub fn silent(path: &Path) -> Option<io::Error> {
@@ -122,6 +127,15 @@ mod tests {
         );
         assert_eq!(said(gone, libc::ENOENT), said(gone, libc::EINVAL));
         assert_eq!(said(gone, libc::ENOSPC), "The drive is full");
+        let e = met(
+            &t.path().join(gone),
+            io::Error::from_raw_os_error(libc::EIO),
+        );
+        let named = crate::ops::in_tree(Path::new("Many/a.txt"), e);
+        assert_eq!(
+            reprisekit::ioerr::why(&named),
+            "Many/a.txt: The server my server no longer answers"
+        );
         assert_eq!(
             said(&format!("{there}/a.txt"), libc::ENOENT),
             "The file or folder no longer exists",
