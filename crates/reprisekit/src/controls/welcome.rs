@@ -515,9 +515,9 @@ impl Welcome {
     }
 
     /// The background list as the host filled it, its picked row scrolled into view; the page
-    /// shows it at once. Rows and pick as they were leave the shown list as it is: its scroll,
-    /// the row under the pointer and the letters typed. Rows only added after the shown ones,
-    /// with the pick as it was, keep its scroll.
+    /// shows it at once. Rows and pick as they were leave the shown list as it is: its scroll and
+    /// the row under the pointer. Rows only added after the shown ones, with the pick as it was,
+    /// keep its scroll. The letters typed go on over any rows.
     pub fn set_wallpapers(&mut self, mut w: Wallpapers) {
         let same = |a: &ListBox, b: &ListBox| a.items == b.items && a.selected == b.selected;
         let shown = match self.wizard.form.item(WALLPAPER).map(|i| &i.control) {
@@ -535,7 +535,7 @@ impl Welcome {
             self.wizard.form.item_mut(WALLPAPER).map(|i| &mut i.control)
         {
             if !same(list, &self.wallpapers.list) {
-                *list = self.wallpapers.list.clone();
+                list.refill(self.wallpapers.list.clone());
             }
             if *icons != self.wallpapers.icons {
                 icons.clone_from(&self.wallpapers.icons);
@@ -1045,6 +1045,18 @@ mod tests {
         assert_eq!(l.hot, Some(3), "the row under the pointer stays lit");
         l.jump('l', 4);
         assert_eq!(l.selected, Some(2), "'fl' lands on Flow");
+        put(&mut w, l);
+        let more = ["(None)", "Field", "Flow", "Flower", "Lake"];
+        w.set_wallpapers(Wallpapers {
+            list: ListBox::new(more.iter().map(|r| r.to_string()).collect(), Some(2)),
+            icons: vec![None; 5],
+            values: vec![String::new(); 5],
+        });
+        let mut l = list(&mut w);
+        for c in "owe".chars() {
+            l.jump(c, 4);
+        }
+        assert_eq!(l.selected, Some(3), "new rows leave the word under way");
     }
 
     #[test]

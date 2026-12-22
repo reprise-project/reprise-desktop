@@ -429,6 +429,9 @@ impl Viewer {
                 if generation != self.generation {
                     return false;
                 }
+                if let (Ok(_), Some(w)) = (&doc, &self.worker) {
+                    w.took(generation);
+                }
                 self.opened(doc.map(|d| Doc::new(d.pages, d.outline, bytes.unwrap_or_default())));
             }
             Msg::Drawn {

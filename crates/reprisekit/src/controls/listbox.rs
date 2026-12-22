@@ -120,6 +120,12 @@ impl ListBox {
         }
     }
 
+    /// Take `list`'s rows in place of these; a name being typed goes on.
+    pub fn refill(&mut self, list: ListBox) {
+        let typed = std::mem::take(&mut self.typed);
+        *self = ListBox { typed, ..list };
+    }
+
     pub fn toggle(&mut self, i: usize) -> bool {
         match self.checks.get_mut(i) {
             Some(c) => {
@@ -1112,6 +1118,18 @@ mod tests {
         assert_eq!(lb.selected, Some(2));
         assert_eq!(lb.jump('s', 4), Some(true));
         assert_eq!(lb.selected, Some(3), "\"notes\"");
+    }
+
+    #[test]
+    fn a_refill_takes_the_new_rows_and_goes_on_with_the_name_typed() {
+        let list = |rows: &[&str]| ListBox::new(rows.iter().map(|s| s.to_string()).collect(), None);
+        let mut lb = list(&["Dunes", "Lake"]);
+        lb.jump('d', 4);
+        let new = list(&["Desert", "Dunes", "Lake"]);
+        lb.refill(new.clone());
+        assert_eq!((&lb.items, lb.selected), (&new.items, None));
+        lb.jump('u', 4);
+        assert_eq!(lb.selected, Some(1), "\"du\"");
     }
 
     #[test]

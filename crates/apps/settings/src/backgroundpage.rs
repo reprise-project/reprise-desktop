@@ -729,7 +729,7 @@ pub fn fill(
     let (rows, row_icons, listed) = rows(target, paths, picked, icons, thumbs);
     if let Some(Control::ListBox { list, icons }) = form.item_mut(WALLPAPER).map(|i| &mut i.control)
     {
-        *list = rows;
+        list.refill(rows);
         *icons = row_icons;
     }
     listed

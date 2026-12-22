@@ -273,6 +273,7 @@ fn worker_within(
         panic!("opened")
     };
     assert!(doc.is_ok(), "{doc:?}");
+    w.took(1);
     (w, rx)
 }
 
@@ -446,6 +447,44 @@ fn an_open_given_up_ends_its_renderer_and_leaves_the_document_before_it_to_draw(
     w.want(vec![want(1)], 0);
     assert_eq!(next_drawn(&rx).2, Ok(vec![7, 7]), "the first one's picture");
     assert_eq!(starts(&dir), 2);
+}
+
+#[test]
+fn a_document_opened_past_before_it_showed_leaves_the_shown_one_to_draw() {
+    for gives_up in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let mut first = opened_reply();
+        first.extend(picture());
+        let mut second = opened_of(2);
+        proto::write_picture(&mut second, 2, 1, [8, 8]).unwrap();
+        let (w, rx) = worker_on(scripted(&[&first, &second], "exec sleep 30", &dir), &dir);
+        let opened = |generation| match rx.recv_timeout(Duration::from_secs(5)) {
+            Ok(Msg::Opened {
+                generation: g, doc, ..
+            }) if g == generation => doc.is_ok(),
+            _ => panic!("opened"),
+        };
+        w.open(2, dir.path().join("doc.pdf"));
+        assert!(opened(2));
+        w.open(3, dir.path().join("gone.pdf"));
+        if gives_up {
+            assert!(w.stay(4));
+        } else {
+            assert!(!opened(3));
+        }
+        w.want(vec![want(1)], 0);
+        let got = std::iter::from_fn(|| rx.recv_timeout(Duration::from_secs(5)).ok()).find_map(
+            |m| match m {
+                Msg::Drawn { got, .. } => Some(got),
+                Msg::Opened { .. } => None,
+            },
+        );
+        let Some(Ok(Got::Pixels(px))) = got else {
+            panic!("drawn")
+        };
+        assert_eq!(px, [7, 7], "the shown document's picture");
+        assert_eq!(starts(&dir), 2, "its renderer draws on");
+    }
 }
 
 #[test]
