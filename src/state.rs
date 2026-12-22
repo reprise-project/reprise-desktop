@@ -3,12 +3,13 @@
 //! leaving the rest of the file as it is.
 
 use crate::taskbar::Bands;
+use reprisexdg::worker::Queue;
 use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{RecvTimeoutError, Sender, channel};
-use std::sync::{Mutex, OnceLock, PoisonError};
+use std::sync::{LazyLock, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 /// Recycle Bin settings from the state file, before `[recycle_bin]`: read once and moved into
@@ -556,7 +557,7 @@ enum Job {
     Flush(u64, Sender<()>),
 }
 
-static WRITER: OnceLock<Option<Sender<Job>>> = OnceLock::new();
+static WRITER: LazyLock<Queue<Job>> = LazyLock::new(|| Queue::new("statewrite", run));
 /// The writes queued and not finished.
 static PENDING: AtomicUsize = AtomicUsize::new(0);
 /// The jobs the writer finished, flushes included: a flush waits on while this moves.
@@ -653,28 +654,10 @@ fn stuck() -> bool {
         && DONE.load(Ordering::Acquire) == DONE_AT_GIVE_UP.load(Ordering::Acquire)
 }
 
+/// With no thread to be had, the caller runs `job`.
 fn queue(job: Job) {
-    let writer = WRITER.get_or_init(|| {
-        let (tx, rx) = channel::<Job>();
-        let spawned = std::thread::Builder::new()
-            .name("statewrite".into())
-            .spawn(move || rx.into_iter().for_each(run));
-        match spawned {
-            Ok(_) => Some(tx),
-            Err(e) => {
-                log::warn!("state: cannot spawn a thread ({e}); saves run on the loop");
-                None
-            }
-        }
-    });
-    match writer {
-        Some(tx) => {
-            // The send fails only once the writer has died; then the caller runs it.
-            if let Err(e) = tx.send(job) {
-                run(e.0);
-            }
-        }
-        None => run(job),
+    if let Err(job) = WRITER.send(job) {
+        run(job);
     }
 }
 

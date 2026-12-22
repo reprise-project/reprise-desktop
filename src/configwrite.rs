@@ -6,9 +6,9 @@
 //! the write; for a setting already live it finds nothing to apply.
 
 use reprisekit::trayart::SystemIcon;
+use reprisexdg::worker::Queue;
 use std::path::Path;
-use std::sync::OnceLock;
-use std::sync::mpsc::{Sender, channel};
+use std::sync::LazyLock;
 use toml_edit::{Array, ArrayOfTables, DocumentMut, Item, Value, value};
 
 /// `text` with `[table] key = v`, the rest untouched. Err when `text` is not TOML or `table` is not a table.
@@ -25,8 +25,9 @@ pub fn set_flag(text: &str, key: repriseconf::Key, on: bool) -> Result<String, S
 
 type Save = Box<dyn FnOnce() + Send>;
 
-/// The one thread that writes saves, in queue order. None when it could not be spawned.
-static WRITER: OnceLock<Option<Sender<Save>>> = OnceLock::new();
+/// Writes saves in the order they came. With no thread to be had, [`queue`]'s caller writes.
+static WRITER: LazyLock<Queue<Save>> =
+    LazyLock::new(|| Queue::new("configwrite", |save: Save| save()));
 
 /// Queue `set_value` on `path` for the writer thread, under `repriseconf::edit`'s lock
 /// (an absent file is an empty one). The lock and the fsync block, so not on the event loop.
@@ -249,7 +250,7 @@ pub fn save_open_here(path: &Path, app_id: String, rule: Option<crate::windowrul
 /// Waits until every save queued before the call is written.
 #[cfg(test)]
 pub fn flush() {
-    let (tx, rx) = channel();
+    let (tx, rx) = std::sync::mpsc::channel();
     queue(Box::new(move || {
         let _ = tx.send(());
     }));
@@ -257,31 +258,8 @@ pub fn flush() {
 }
 
 fn queue(save: Save) {
-    let writer = WRITER.get_or_init(|| {
-        let (tx, rx) = channel::<Save>();
-        let spawned = std::thread::Builder::new()
-            .name("configwrite".into())
-            .spawn(move || {
-                for save in rx {
-                    save();
-                }
-            });
-        match spawned {
-            Ok(_) => Some(tx),
-            Err(e) => {
-                log::warn!("configwrite: cannot spawn a thread ({e}); saves run on the loop");
-                None
-            }
-        }
-    });
-    match writer {
-        // The send fails only once the writer has died; then the loop writes.
-        Some(tx) => {
-            if let Err(e) = tx.send(save) {
-                (e.0)();
-            }
-        }
-        None => save(),
+    if let Err(save) = WRITER.send(save) {
+        save();
     }
 }
 

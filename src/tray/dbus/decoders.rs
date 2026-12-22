@@ -9,7 +9,7 @@ use std::time::Duration;
 type Job = Box<dyn FnOnce() -> bool + Send>;
 
 /// Threads that read and decode tray items' named icons and notification pictures, shared by
-/// every app. A read still running past `within` (a mount that stopped answering) gets a spare
+/// every app; each starts at a decode and ends after `idle` without one. A read still running past `within` (a mount that stopped answering) gets a spare
 /// thread in its place, up to `spare` at once, and its own thread ends when the read returns; an
 /// app floods only its own share of the queue.
 pub(super) struct Decoders {
@@ -18,6 +18,9 @@ pub(super) struct Decoders {
     queue: async_channel::Receiver<Job>,
     /// Decodes queued or running, by app.
     held: Arc<Mutex<HashMap<String, usize>>>,
+    /// Threads taking jobs, those a spare stands in for left out. Held over a thread's last look
+    /// at the queue, so no job waits on a thread that has ended.
+    threads: Arc<Mutex<usize>>,
     /// Spares running, each in place of a thread a read past `within` still holds.
     spares: Arc<AtomicUsize>,
     pub(super) limits: Limits,
@@ -36,6 +39,8 @@ pub(super) struct Limits {
     pub(super) within: Duration,
     /// Spare threads that may run at once.
     pub(super) spare: usize,
+    /// How long a thread waits for its next decode before it ends.
+    pub(super) idle: Duration,
 }
 
 /// A job's [`AtomicU8`]: running, ended, or past `within` with a spare in its thread's place.
@@ -70,27 +75,40 @@ impl Drop for Held {
 impl Decoders {
     pub(super) fn new(limits: Limits) -> Self {
         let (jobs, queue) = async_channel::bounded::<Job>(limits.queue);
-        let decoders = Decoders {
+        Decoders {
             jobs,
             queue,
             held: Arc::default(),
+            threads: Arc::default(),
             spares: Arc::default(),
             limits,
-        };
-        for _ in 0..limits.threads {
-            if let Err(e) = decoders.start_thread() {
-                log::warn!("tray: no icon thread: {e}");
-            }
         }
-        decoders
+    }
+
+    /// A thread for the job just queued, unless one has taken it or all of them run.
+    fn add_thread(&self) {
+        let mut threads = lock(&self.threads);
+        if *threads >= self.limits.threads || self.queue.is_empty() {
+            return;
+        }
+        match self.start_thread() {
+            Ok(()) => *threads += 1,
+            Err(e) => log::warn!("tray: no icon thread: {e}"),
+        }
     }
 
     fn start_thread(&self) -> std::io::Result<()> {
         let (queue, spares) = (self.queue.clone(), self.spares.clone());
+        let (threads, idle) = (self.threads.clone(), self.limits.idle);
         std::thread::Builder::new()
             .name("tray-icon".into())
             .spawn(move || {
-                while let Ok(job) = queue.recv_blocking() {
+                let next = || {
+                    let sent = async { queue.recv().await.ok() };
+                    futures_lite::future::block_on(within(idle, sent))
+                        .or_else(|| last_look(&threads, &queue))
+                };
+                while let Some(job) = next() {
                     if job() {
                         spares.fetch_sub(1, Ordering::AcqRel);
                         return;
@@ -123,6 +141,7 @@ impl Decoders {
         });
         let started = async {
             self.jobs.send(job).await.ok()?;
+            self.add_thread();
             match rx.recv().await {
                 Ok(Progress::Started) => Some(()),
                 _ => None,
@@ -163,8 +182,10 @@ impl Decoders {
             log::warn!("tray: no spare icon thread: {e}");
             let back =
                 state.compare_exchange(STOOD_IN, RUNNING, Ordering::AcqRel, Ordering::Acquire);
-            if back.is_ok() {
-                self.spares.fetch_sub(1, Ordering::AcqRel);
+            match back {
+                Ok(_) => _ = self.spares.fetch_sub(1, Ordering::AcqRel),
+                // The job ended meanwhile, and its thread with it.
+                Err(_) => *lock(&self.threads) -= 1,
             }
         }
     }
@@ -172,6 +193,11 @@ impl Decoders {
     #[cfg(test)]
     pub(super) fn spares(&self) -> usize {
         self.spares.load(Ordering::Acquire)
+    }
+
+    #[cfg(test)]
+    pub(super) fn threads(&self) -> usize {
+        *lock(&self.threads)
     }
 
     fn hold(&self, app: &str) -> Option<Held> {
@@ -186,6 +212,16 @@ impl Decoders {
             held: self.held.clone(),
         })
     }
+}
+
+/// The job queued since a thread stopped waiting, else None and the thread counts as ended.
+fn last_look(threads: &Mutex<usize>, queue: &async_channel::Receiver<Job>) -> Option<Job> {
+    let mut threads = lock(threads);
+    let job = queue.try_recv().ok();
+    if job.is_none() {
+        *threads -= 1;
+    }
+    job
 }
 
 async fn within<T>(limit: Duration, f: impl Future<Output = Option<T>>) -> Option<T> {
