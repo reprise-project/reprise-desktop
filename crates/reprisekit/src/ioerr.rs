@@ -21,6 +21,38 @@ pub fn write_why(e: &io::Error, folder: &str, read_only: Option<&str>) -> String
     tr!("write-why", kind = kind, folder = folder, name = name)
 }
 
+/// Why a file operation failed, worded to end "Cannot copy photo.png: ...". An error with a message
+/// of its own keeps it, as does a failure with no wording here, less its errno.
+pub fn why(e: &io::Error) -> String {
+    use io::ErrorKind as K;
+    if let Some(inner) = e.get_ref() {
+        return match inner.downcast_ref::<io::Error>() {
+            Some(e) => why(e),
+            None => e.to_string(),
+        };
+    }
+    let kind = match e.kind() {
+        _ if e.raw_os_error() == Some(libc::EIO) => "device",
+        K::PermissionDenied => "denied",
+        K::NotFound | K::NotADirectory => "missing",
+        K::ReadOnlyFilesystem => "read-only",
+        K::StorageFull => "full",
+        K::QuotaExceeded => "quota",
+        K::FileTooLarge => "too-large",
+        K::InvalidFilename => "long-name",
+        K::ResourceBusy | K::ExecutableFileBusy => "busy",
+        K::TimedOut | K::HostUnreachable | K::NotConnected | K::StaleNetworkFileHandle => "silent",
+        _ => {
+            let text = e.to_string();
+            return match text.rsplit_once(" (os error ") {
+                Some((said, _)) => said.to_string(),
+                None => text,
+            };
+        }
+    };
+    tr!("io-why", kind = kind)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -54,6 +86,31 @@ mod tests {
     fn another_failure_keeps_its_own_text() {
         let e = io::Error::other("the encoder stopped");
         assert_eq!(write_why(&e, "/tmp", None), "the encoder stopped");
+    }
+
+    #[test]
+    fn a_failure_never_shows_its_errno_and_a_message_of_its_own_stays() {
+        let os = |errno| why(&io::Error::from_raw_os_error(errno));
+        assert_eq!(os(libc::EACCES), "Access is denied");
+        assert_eq!(os(libc::EPERM), "Access is denied");
+        assert_eq!(os(libc::ENOENT), "The file or folder no longer exists");
+        assert_eq!(os(libc::EFBIG), "The file is too large for the drive");
+        assert_eq!(os(libc::EIO), "The drive cannot be read or written");
+        assert_eq!(os(libc::ESTALE), "The location is not responding");
+        assert_eq!(os(libc::ELOOP), "Too many levels of symbolic links");
+        for errno in 1..134 {
+            let said = os(errno);
+            assert!(
+                !said.is_empty() && !said.contains("os error"),
+                "{errno}: {said}"
+            );
+        }
+        assert_eq!(
+            why(&io::Error::other("the copy stopped")),
+            "the copy stopped"
+        );
+        let gone = io::Error::other(io::Error::from_raw_os_error(libc::ENOENT));
+        assert_eq!(why(&gone), "The file or folder no longer exists");
     }
 
     #[test]

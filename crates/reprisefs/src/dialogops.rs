@@ -93,7 +93,7 @@ pub fn delete_failed_text(path: &Path, e: &io::Error) -> String {
     tr!(
         "delete-failed",
         name = name.as_str(),
-        why = e.to_string().as_str()
+        why = reprisekit::ioerr::why(e).as_str()
     )
 }
 
@@ -167,7 +167,7 @@ pub fn unreadable_text(path: &Path, e: &io::Error) -> String {
     tr!(
         "folder-unreadable",
         path = path.display().to_string().as_str(),
-        why = e.to_string().as_str()
+        why = reprisekit::ioerr::why(e).as_str()
     )
 }
 
@@ -182,6 +182,16 @@ pub fn not_responding_text(path: &Path) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_error_box_says_why_without_the_errno() {
+        let e = io::Error::from_raw_os_error(libc::EACCES);
+        let path = Path::new("/srv/pics");
+        for text in [delete_failed_text(path, &e), unreadable_text(path, &e)] {
+            assert!(text.contains("Access is denied"), "{text}");
+            assert!(!text.contains("os error"), "{text}");
+        }
+    }
 
     #[test]
     fn a_typed_name_resolves_from_home_the_root_an_alias_or_the_folder() {

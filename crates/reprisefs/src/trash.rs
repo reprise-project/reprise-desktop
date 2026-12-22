@@ -1298,13 +1298,13 @@ pub(crate) fn put_back_beneath(
     let again = match unmerge::put_back(held, dir, name) {
         Ok(Ok(())) => return Ok(()),
         Ok(Err(why)) => why.to_string(),
-        Err(e) => e.to_string(),
+        Err(e) => reprisekit::ioerr::why(&e),
     };
     log::warn!(
         "trash: {} stays in the bin after a failed restore over it: {again}",
         held.original.display()
     );
-    let why = failed.to_string();
+    let why = reprisekit::ioerr::why(failed);
     Err(tr!(
         "restore-held-stays",
         why = why.as_str(),
@@ -1376,7 +1376,7 @@ pub(crate) fn empty_with(root: &Path, meter: Option<&Meter>) -> io::Result<usize
             tr!(
                 "empty-bin-not-deleted",
                 failed = failed,
-                error = e.to_string()
+                error = reprisekit::ioerr::why(&e)
             ),
         )),
     }
@@ -1520,7 +1520,7 @@ fn copy_then_remove(
             from.display(),
             to.display()
         );
-        Why::Stuck(e.to_string())
+        Why::Stuck(reprisekit::ioerr::why(&e))
     };
     // The new name is on the disk before the original goes.
     if let Err(e) = dir.sync_all() {
@@ -4795,7 +4795,7 @@ mod tests {
 
         assert_eq!(
             e.to_string(),
-            "1 item could not be deleted: d/sub/f.txt: Permission denied (os error 13)"
+            "1 item could not be deleted: d/sub/f.txt: Access is denied"
         );
     }
 

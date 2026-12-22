@@ -505,7 +505,8 @@ struct InTree {
 
 impl std::fmt::Display for InTree {
     fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
-        write!(f, "{}: {}", self.under.display(), self.error)
+        let why = reprisekit::ioerr::why(&self.error);
+        write!(f, "{}: {why}", self.under.display())
     }
 }
 
