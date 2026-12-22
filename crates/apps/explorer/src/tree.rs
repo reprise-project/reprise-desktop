@@ -9,6 +9,7 @@ use repriseapp::listjob::Job;
 use repriseapp::{Ctx, Reply};
 use reprisefs::itemmenu::Verb;
 use reprisefs::ops::DropOp;
+use reprisefs::pins::Target;
 use reprisefs::sendto::SendTo;
 use reprisefs::subfolderwatch::SubfolderWatch;
 use reprisekit::controls::treeview::{self, TreeView};
@@ -102,10 +103,10 @@ impl Explorer {
             .map(named)
             .collect();
         for f in self.favorites().iter() {
-            if let reprisefs::pins::Target::Folder(dir) = &f.target {
-                let p = Place::from_path(dir);
+            if f.target.is_folder() {
+                let p = Place::of_target(&f.target, &self.shares.shares);
                 if !favorites.iter().any(|(_, q)| *q == p) {
-                    favorites.push((f.label.clone(), p));
+                    favorites.push((reprisefs::pins::shown_name(&f.target, &f.label), p));
                 }
             }
         }
@@ -450,22 +451,24 @@ impl Explorer {
     }
 
     /// The folder the tree menu's Pin to Places acts on for the selected node.
-    pub fn node_pin_dir(&self) -> Option<PathBuf> {
+    pub fn node_pin_dir(&self) -> Option<Target> {
         self.pin_dir_of(&self.place_of(self.tree.selected.as_ref()?)?)
     }
 
     /// [`Explorer::node_pin_dir`] for the noted node ([`Explorer::note_node_subject`]).
-    pub(crate) fn subject_pin_dir(&self) -> Option<PathBuf> {
+    pub(crate) fn subject_pin_dir(&self) -> Option<Target> {
         self.pin_dir_of(&self.node_subject.as_ref()?.0)
     }
 
     /// Any node's folder but Computer's, the Recycle Bin's and an unmounted drive's, which are not
     /// folders.
-    fn pin_dir_of(&self, place: &Place) -> Option<PathBuf> {
+    fn pin_dir_of(&self, place: &Place) -> Option<Target> {
         match place {
             Place::Computer | Place::RecycleBin => None,
+            // A pinned share that is not connected.
+            Place::Network(uri) => Some(Target::Uri(uri.clone())).filter(Target::is_folder),
             place if self.unmounted_at(place).is_some() => None,
-            place => place.path(),
+            place => place.path().map(Target::of),
         }
     }
 

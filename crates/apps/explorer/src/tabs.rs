@@ -357,6 +357,10 @@ impl Explorer {
 
     /// Middle-click on a folder and its menu's Open in New Tab: a tab behind the open one.
     pub(crate) fn open_in_new_tab(&mut self, place: Place, ctx: &mut Ctx) -> Reply {
+        // A pinned share connects in this tab: till then it has no folder to list.
+        if place.connects() {
+            return self.go(place, ctx);
+        }
         let label = self.title_of(&place);
         let t = TabState::at(place, self.own_mode(), self.sv.sort);
         self.tabs.push(t, label);

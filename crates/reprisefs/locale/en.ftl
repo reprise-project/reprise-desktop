@@ -360,6 +360,10 @@ not-turned-why =
        *[type] The file holds no JPEG or PNG picture
     }
 
+## Pinned folders and Favorites
+# A server's folder or share, or the user signed in there, and the server: "public on nas".
+share-on-host = { $name } on { $host }
+
 ## File dialog and typed locations
 folder-gone = The folder is no longer available.
 not-in-recent = { $name } is not in { $place }. Type the full path to save or open it elsewhere.

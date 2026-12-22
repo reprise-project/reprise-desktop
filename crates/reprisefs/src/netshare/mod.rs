@@ -8,8 +8,9 @@ pub(crate) mod silent;
 pub use silent::{met, silent};
 
 use std::collections::HashMap;
-use std::ffi::OsStr;
-use std::path::{Path, PathBuf};
+use std::ffi::{OsStr, OsString};
+use std::os::unix::ffi::OsStringExt;
+use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::OnceLock;
 use std::time::Duration;
@@ -131,6 +132,53 @@ impl Address {
         let decoded =
             last.map(|s| String::from_utf8_lossy(&crate::trash::percent_decode(s)).into());
         decoded.or_else(|| self.user.clone())
+    }
+
+    /// The path's folders with their escapes decoded; None when a part names no folder of its own
+    /// (`..`, or an escaped `/` or NUL), which as a path would lead out of the share.
+    fn folders(&self) -> Option<Vec<OsString>> {
+        (self.path.split('/').filter(|s| !s.is_empty()))
+            .map(crate::trash::percent_decode)
+            .map(|name| {
+                let own = name != b"." && name != b".." && !name.iter().any(|b| b"/\0".contains(b));
+                own.then(|| OsString::from_vec(name))
+            })
+            .collect()
+    }
+
+    fn same_server(&self, other: &Address) -> bool {
+        self.scheme == other.scheme
+            && self.host.eq_ignore_ascii_case(&other.host)
+            && self.port == other.port
+    }
+
+    /// The folders from `top` down to the one it names; None when that is not in `top`. SMB takes a
+    /// share's name in any case, and an address without a user is on any user's mount.
+    fn below(&self, top: &Address) -> Option<Vec<OsString>> {
+        let (mut folders, tops) = (self.folders()?, top.folders()?);
+        let on = |(i, (a, b)): (usize, (&OsString, &OsString))| match i {
+            0 if self.scheme == "smb" => a.eq_ignore_ascii_case(b),
+            _ => a == b,
+        };
+        let holds = self.same_server(top)
+            && (self.user.is_none() || self.user == top.user)
+            && folders.len() >= tops.len()
+            && folders.iter().zip(&tops).enumerate().all(on);
+        holds.then(|| folders.split_off(tops.len()))
+    }
+
+    /// Whether it opens the folder `other` names, however each is spelled ("smb://nas/a b/",
+    /// "smb://bob@NAS/a%20b").
+    pub fn leads_to(&self, other: &Address) -> bool {
+        self.below(other).is_some_and(|rest| rest.is_empty())
+    }
+
+    /// The name of the folder it is on below its share or server; None for the top of one.
+    pub fn folder_name(&self) -> Option<String> {
+        let mut folders = self.folders()?;
+        let top = usize::from(matches!(self.scheme.as_str(), "smb" | "afp"));
+        let last = folders.pop().filter(|_| folders.len() >= top)?;
+        Some(last.to_string_lossy().into_owned())
     }
 
     /// An SMB server with no share: it lists its shares in the Network place rather than
@@ -337,12 +385,13 @@ pub(crate) fn rename_in_place(path: &Path, to: &Path) -> Option<std::io::Result<
     })
 }
 
-/// The FUSE folder gvfs gives `uri` once it is mounted.
+/// The FUSE folder gvfs gives `uri` once it is mounted; None for one that climbs out of it.
 pub fn local_path(uri: &str) -> Option<PathBuf> {
     let out = run_gio(&["info", "-a", "standard::name", "--", uri], GIO_WAIT).ok()?;
     out.lines()
         .find_map(|l| l.strip_prefix("local path: "))
         .map(PathBuf::from)
+        .filter(|p| !p.components().any(|c| c == Component::ParentDir))
 }
 
 /// The folder of the mount that `path`, inside gvfs's FUSE folder, is on: the one right under
@@ -353,6 +402,61 @@ pub fn mount_of(path: &Path) -> &Path {
         dir.is_some_and(|n| n == "gvfs" || n == ".gvfs")
     };
     path.ancestors().filter(under).last().unwrap_or(path)
+}
+
+/// The server address of folder `path` inside gvfs's FUSE folder, read off its mount's name
+/// (`smb-share:server=nas,share=public`), so it is known with the share mounted or not. None for
+/// a phone or any other mount no address of [`SCHEMES`] reaches.
+pub fn address_of(path: &Path) -> Option<String> {
+    let mount = mount_of(path);
+    let (backend, spec) = mount.file_name()?.to_str()?.split_once(':')?;
+    let spec: HashMap<&str, &str> = spec.split(',').filter_map(|s| s.split_once('=')).collect();
+    let get = |key: &str| spec.get(key).copied().filter(|v| !v.is_empty());
+    let decoded = |v: &str| OsString::from_vec(crate::trash::percent_decode(v));
+    let (scheme, host, top) = match backend {
+        "smb-share" => ("smb", "server", decoded(get("share")?)),
+        "afp-volume" => ("afp", "host", decoded(get("volume")?)),
+        "dav" if get("ssl") == Some("true") => ("davs", "host", OsString::new()),
+        "sftp" | "ftp" | "ftps" | "dav" | "nfs" => (backend, "host", OsString::new()),
+        _ => return None,
+    };
+    // An address holds an IPv6 host in brackets, its `:` unescaped.
+    let host = decoded(get(host)?).into_string().ok()?;
+    let host = match host.contains(':') && !host.starts_with('[') {
+        true => format!("[{host}]"),
+        false => host,
+    };
+    let prefix = get("prefix").map(decoded).unwrap_or_default();
+    let mut folder = PathBuf::from("/");
+    for part in [Path::new(&prefix), Path::new(&top)] {
+        folder.push(part.strip_prefix("/").unwrap_or(part));
+    }
+    folder.extend(path.strip_prefix(mount).ok()?);
+    let user = match (get("domain"), get("user")) {
+        (Some(d), Some(u)) => format!("{d};{u}@"),
+        (None, Some(u)) => format!("{u}@"),
+        (_, None) => String::new(),
+    };
+    let port = get("port").map_or(String::new(), |p| format!(":{p}"));
+    let folder = crate::thumbnails::file_uri(&folder);
+    let folder = folder.strip_prefix("file://")?;
+    let uri = format!("{scheme}://{user}{host}{port}{folder}");
+    // A host with a decoded `/` or `@` would read back as another one.
+    (Address::parse(&uri).is_some_and(|a| a.host == host)).then_some(uri)
+}
+
+/// The folder of the mounted `shares` that address `uri` names. An address without a user is on
+/// whichever share of that server is mounted, one mounted without a user first.
+pub fn folder_of(uri: &str, shares: &[Share]) -> Option<PathBuf> {
+    let want = Address::parse(uri)?;
+    let on = shares.iter().filter_map(|s| {
+        let at = Address::parse(&address_of(&s.path)?)?;
+        let mut path = s.path.clone();
+        path.extend(want.below(&at)?);
+        Some((at.user != want.user, path))
+    });
+    on.min_by_key(|(other_user, _)| *other_user)
+        .map(|(_, path)| path)
 }
 
 /// Unmounts the share mounted from `uri`.
@@ -543,6 +647,116 @@ mod tests {
         assert_eq!(mount_of(&mount.join("Letters/gvfs/2026")), mount);
         assert_eq!(mount_of(mount), mount);
         assert_eq!(mount_of(Path::new("/srv/files")), Path::new("/srv/files"));
+    }
+
+    fn share(folder: &str) -> Share {
+        Share {
+            name: folder.into(),
+            icon: "folder-remote".into(),
+            path: Path::new("/run/user/1000/gvfs").join(folder),
+            backend: folder.split(':').next().unwrap().into(),
+            host: String::new(),
+        }
+    }
+
+    #[test]
+    fn a_share_folder_and_its_address_name_each_other() {
+        for (folder, below, uri) in [
+            ("smb-share:server=nas,share=public", "", "smb://nas/public"),
+            (
+                "smb-share:domain=WG,port=1445,server=nas,share=my%20docs,user=bob",
+                "A b/c",
+                "smb://WG;bob@nas:1445/my%20docs/A%20b/c",
+            ),
+            (
+                "sftp:host=box,port=2222,user=bob",
+                "home/ann",
+                "sftp://bob@box:2222/home/ann",
+            ),
+            (
+                "dav:host=cloud,ssl=true,prefix=%2Fremote",
+                "x",
+                "davs://cloud/remote/x",
+            ),
+            (
+                "sftp:host=%5Bfe80%3A%3A1%5D,user=bob",
+                "srv",
+                "sftp://bob@[fe80::1]/srv",
+            ),
+            (
+                "smb-share:server=%3A%3A1,share=public",
+                "",
+                "smb://[::1]/public",
+            ),
+        ] {
+            let s = share(folder);
+            let path: PathBuf = s
+                .path
+                .components()
+                .chain(Path::new(below).components())
+                .collect();
+            assert_eq!(address_of(&path).as_deref(), Some(uri));
+            assert_eq!(folder_of(uri, &[s]), Some(path), "{uri}");
+        }
+        assert_eq!(
+            address_of(Path::new("/run/user/1000/gvfs/mtp:host=Pixel")),
+            None
+        );
+        assert_eq!(address_of(Path::new("/home/u/a:b/c")), None);
+        let other = share("sftp:host=nas%2Fx%40box").path;
+        assert_eq!(address_of(&other), None, "no host");
+    }
+
+    #[test]
+    fn an_address_is_on_a_share_of_its_server_and_user_only() {
+        let bob = [share("smb-share:server=nas,share=public,user=bob")];
+        let at = |uri| folder_of(uri, &bob).is_some();
+        assert!(at("smb://NAS/Public/") && at("smb://bob@nas/public/Letters"));
+        assert!(!at("smb://ann@nas/public") && !at("smb://nas/pub") && !at("smb://nas"));
+        assert!(!at("sftp://nas/public") && !at("smb://nas/public/../x"));
+
+        let ann_bob_guest = ["ann", "bob", ""].map(|user| match user {
+            "" => share("smb-share:server=nas,share=public"),
+            user => share(&format!("smb-share:server=nas,share=public,user={user}")),
+        });
+        for (uri, i) in [
+            ("smb://nas/public", 2),
+            ("smb://bob@nas/public", 1),
+            ("smb://ann@nas/public", 0),
+        ] {
+            let path = Some(ann_bob_guest[i].path.clone());
+            assert_eq!(folder_of(uri, &ann_bob_guest), path, "{uri}");
+        }
+    }
+
+    #[test]
+    fn an_address_that_climbs_out_of_its_share_is_no_folder() {
+        let nas = [share("smb-share:server=nas,share=public")];
+        for path in [
+            "%2Fetc",
+            "..%2F..%2Fx",
+            "a/%2e%2e/%2E%2E/x",
+            "a%00b",
+            "x%2Fy",
+        ] {
+            let uri = format!("smb://nas/public/{path}");
+            assert_eq!(folder_of(&uri, &nas), None, "{uri}");
+            assert_eq!(at(&uri).folder_name(), None, "{uri}");
+        }
+        let encoded = folder_of("smb://nas/public/a%25b", &nas);
+        assert_eq!(encoded, Some(nas[0].path.join("a%b")));
+    }
+
+    #[test]
+    fn an_address_leads_to_a_folder_however_it_is_spelled() {
+        let leads = |a: &str, b: &str| at(a).leads_to(&at(b));
+        assert!(leads("smb://NAS/Public/a%20b/", "smb://nas/public/a b"));
+        assert!(!leads("smb://nas/public/A", "smb://nas/public/a"));
+        assert!(!leads("sftp://nas/Public", "sftp://nas/public"));
+        assert!(leads("smb://nas/public", "smb://bob@nas/public"));
+        assert!(!leads("smb://bob@nas/public", "smb://nas/public"));
+        assert!(!leads("smb://ann@nas/public", "smb://bob@nas/public"));
+        assert!(!leads("smb://nas/public/a", "smb://nas/public"));
     }
 
     #[test]

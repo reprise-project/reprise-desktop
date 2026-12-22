@@ -484,7 +484,6 @@ folder-tree-favorites = Favorites
 
 ## favorites
 favorites-take-favorites-failed-favorites = Favorites
-favorites-on-host = { $name } on { $host }
 favorites-take-favorites-failed-explorer-cannot-save-your-favorites-e = 
     Explorer cannot save your Favorites.
     
