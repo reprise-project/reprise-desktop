@@ -47,6 +47,13 @@ pub struct Media {
     pub dimensions: Option<(u32, u32)>,
 }
 
+impl Media {
+    /// What a sort by dimensions goes by: a picture's pixel count, then its width.
+    pub fn pixels(&self) -> Option<(u64, u32)> {
+        (self.dimensions).map(|(w, h)| (u64::from(w) * u64::from(h), w))
+    }
+}
+
 /// The [`Media`] of the picture `head` starts, the first
 /// [`HEAD_BYTES`](crate::imagesize::HEAD_BYTES) of its file; None when it states neither a size
 /// nor a date taken.

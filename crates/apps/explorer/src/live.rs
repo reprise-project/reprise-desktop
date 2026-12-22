@@ -882,7 +882,8 @@ impl Explorer {
         }
         let path = it.path.clone();
         self.spawn_read_job(ctx, move || {
-            let dims = read_head(&path).and_then(|head| reprisefs::imagesize::dimensions(&head));
+            let dims = reprisefs::imagesize::read_head(&path)
+                .and_then(|head| reprisefs::imagesize::dimensions(&head));
             Box::new(move |ex: &mut Explorer, ctx: &mut Ctx| {
                 // A listing since forgets what it asked.
                 let Some(dims) = dims.filter(|_| ex.dims_asked.contains(&path)) else {
@@ -965,13 +966,6 @@ impl Explorer {
 /// row.
 fn tip_reads_folder(it: &Item) -> bool {
     it.is_folder() && it.drive.is_none() && Place::of_row(&it.path).is_none()
-}
-
-/// The bytes of `path` where an image states its size ([`reprisefs::imagesize::read_head`]).
-/// Only a regular file is opened.
-pub(crate) fn read_head(path: &std::path::Path) -> Option<Vec<u8>> {
-    let mut file = reprisefs::ops::open_regular(path).ok()?;
-    reprisefs::imagesize::read_head(&mut file).ok()
 }
 
 #[cfg(test)]

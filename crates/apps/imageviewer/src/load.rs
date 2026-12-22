@@ -90,6 +90,7 @@ pub enum Msg {
     },
     Listed {
         dir: PathBuf,
+        order: crate::folder::Order,
         pictures: Vec<PathBuf>,
     },
     ListedArchive {
@@ -206,7 +207,9 @@ fn delete(path: &std::path::Path, erase: bool) -> Result<(), String> {
 }
 
 /// Starts the worker. Jobs run in order, except that an open or a render is skipped while a
-/// newer one of its kind waits behind it.
+/// newer one of its kind waits behind it, and a listing that reads each picture runs on a thread
+/// of its own, so the pictures open meanwhile; it posts the folder in name order first, to step
+/// through until then.
 pub fn spawn(post: Poster<Msg>) -> Sender<Job> {
     let (tx, rx) = channel::<Job>();
     std::thread::Builder::new()
@@ -232,7 +235,24 @@ fn work(rx: Receiver<Job>, post: Poster<Msg>) {
         if queue.iter().any(|later| replaces(later, &job)) {
             continue;
         }
-        post.post(run(job));
+        match job {
+            Job::List(ref dir, order) if crate::folder::reads_pictures(order.0) => {
+                let own = post.clone();
+                let dir = dir.clone();
+                let listing = std::thread::Builder::new().name("imageviewer-list".into());
+                if let Err(e) = listing.spawn(move || {
+                    own.post(Msg::Listed {
+                        pictures: crate::folder::list(&dir, crate::folder::BY_NAME),
+                        dir,
+                        order,
+                    });
+                    own.post(run(job));
+                }) {
+                    log::warn!("imageviewer: list the folder: {e}");
+                }
+            }
+            job => post.post(run(job)),
+        }
     }
 }
 
@@ -275,6 +295,7 @@ pub fn run(job: Job) -> Msg {
         Job::List(dir, order) => Msg::Listed {
             pictures: crate::folder::list(&dir, order),
             dir,
+            order,
         },
         Job::ListArchive { zip, inner_dir } => Msg::ListedArchive {
             pictures: crate::walk::list(&zip, &inner_dir),
@@ -365,6 +386,38 @@ mod tests {
             })
             .collect();
         assert_eq!(posted, ["listed", "opened 3"]);
+    }
+
+    #[test]
+    fn a_listing_that_reads_the_pictures_comes_in_name_order_first() {
+        let dir = tempfile::tempdir().unwrap();
+        let png = |name: &str, side: u32| {
+            let path = dir.path().join(name);
+            image::RgbImage::new(side, side).save(&path).unwrap();
+            path
+        };
+        let (a, b, c) = (png("a.png", 5), png("b.png", 9), png("c.png", 1));
+        let by_size = (reprisekit::controls::shellview::Field::Dimensions, true);
+        let (tx, rx) = channel();
+        tx.send(Job::List(dir.path().into(), by_size)).unwrap();
+        drop(tx);
+        let (post, posted) = Poster::channel(repriseapp::Waker::noop());
+        work(rx, post);
+        let listed: Vec<_> = (posted.iter())
+            .map(|m| match m {
+                Msg::Listed {
+                    order, pictures, ..
+                } => (order, pictures),
+                _ => panic!("a listing"),
+            })
+            .collect();
+        assert_eq!(
+            listed,
+            [
+                (by_size, vec![a.clone(), b.clone(), c.clone()]),
+                (by_size, vec![c, a, b])
+            ]
+        );
     }
 
     #[test]

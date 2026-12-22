@@ -462,7 +462,7 @@ fn read_pictures(wants: &[Want], halt: &AtomicBool) -> Vec<Probe> {
         .take_while(|_| !halt.load(Ordering::Relaxed))
         .map(|w| {
             let path = w.path.clone();
-            match named_read(&w.path, move || Ok(crate::live::read_head(&path))) {
+            match named_read(&w.path, move || Ok(reprisefs::imagesize::read_head(&path))) {
                 Ok(head) => (head.and_then(|h| reprisefs::media::picture(&h)))
                     .map_or(Probe::Nothing, Probe::Read),
                 Err(_) => Probe::Later,
@@ -500,9 +500,7 @@ pub(crate) fn dimensions_text((w, h): (u32, u32)) -> String {
 pub(crate) fn picture_key(field: Field, media: Option<&Media>) -> SongKey {
     match field {
         Field::Taken => SongKey::Taken(media.and_then(|m| m.taken)),
-        _ => SongKey::Pixels(
-            (media.and_then(|m| m.dimensions)).map(|(w, h)| (u64::from(w) * u64::from(h), w)),
-        ),
+        _ => SongKey::Pixels(media.and_then(Media::pixels)),
     }
 }
 

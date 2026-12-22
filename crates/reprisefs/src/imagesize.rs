@@ -13,6 +13,12 @@ use std::io::{Read, Seek, SeekFrom};
 /// (up to 64 KiB each), and 256 KiB covers four. Beyond that: `None`. [`read_head`] reads them.
 pub const HEAD_BYTES: usize = 256 << 10;
 
+/// The bytes of `path` where an image states its size, for [`dimensions`]. Only a regular file is
+/// opened.
+pub fn read_head(path: &std::path::Path) -> Option<Vec<u8>> {
+    head_of(&mut crate::ops::open_regular(path).ok()?).ok()
+}
+
 /// The width and height `head` (a file's first bytes) states, `None` for
 /// a format this does not read, a header cut short, or a zero side.
 pub fn dimensions(head: &[u8]) -> Option<(u32, u32)> {
@@ -153,7 +159,7 @@ fn tiff(head: &[u8]) -> Option<(u32, u32)> {
 
 /// The first [`HEAD_BYTES`] of `file`, for [`dimensions`]. A TIFF's first IFD may follow its
 /// pixels: one not whole in those bytes gives the file's header pointed at that IFD, then the IFD.
-pub fn read_head(file: &mut (impl Read + Seek)) -> std::io::Result<Vec<u8>> {
+fn head_of(file: &mut (impl Read + Seek)) -> std::io::Result<Vec<u8>> {
     let mut head = Vec::new();
     file.take(HEAD_BYTES as u64).read_to_end(&mut head)?;
     let Some((big, ifd)) = tiff_order(&head).and_then(|b| Some((b, u32_in(&head, 4, b)?))) else {
@@ -924,7 +930,7 @@ mod tests {
             for pixels in [0, HEAD_BYTES - 20, 3 * HEAD_BYTES] {
                 let read = |entries: &[(u16, u16, u32)]| {
                     let file = tiff_file(big, pixels, entries);
-                    let head = read_head(&mut std::io::Cursor::new(file)).expect("a read");
+                    let head = head_of(&mut std::io::Cursor::new(file)).expect("a read");
                     assert!(head.len() <= HEAD_BYTES);
                     dimensions(&head)
                 };
@@ -937,7 +943,7 @@ mod tests {
         }
         let mut lost = tiff_file(false, 3 * HEAD_BYTES, &size);
         lost.truncate(2 * HEAD_BYTES);
-        let head = read_head(&mut std::io::Cursor::new(lost)).expect("a read");
+        let head = head_of(&mut std::io::Cursor::new(lost)).expect("a read");
         assert_eq!(dimensions(&head), None, "an IFD past the file's end");
     }
 
