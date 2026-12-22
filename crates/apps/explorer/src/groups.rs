@@ -113,11 +113,13 @@ pub enum Age {
     EarlierThisWeek,
     Yesterday,
     Today,
+    /// Tomorrow or after, by a wrong clock.
+    Later,
 }
 
-/// Where each [`Age`] from Today to Earlier this year starts, local time, newest first.
+/// Where each [`Age`] from Later to Earlier this year starts, local time, newest first.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Ages([(i64, Age); 7]);
+pub struct Ages([(i64, Age); 8]);
 
 impl Ages {
     /// The ages at `now`, the week starting on `first_weekday` (0 for Sunday).
@@ -127,6 +129,7 @@ impl Ages {
         let back = ((tm.tm_wday as u32 + 7 - first_weekday % 7) % 7) as i32;
         let day = |mo: i32, d: i32| locale::mktime(y, mo, d, 0, 0, 0);
         Ages([
+            (day(mo, d + 1), Age::Later),
             (day(mo, d), Age::Today),
             (day(mo, d - 1), Age::Yesterday),
             (day(mo, d - back), Age::EarlierThisWeek),
@@ -252,6 +255,7 @@ fn age_title(age: Age) -> String {
     tr!(
         "group-age",
         age = match age {
+            Age::Later => "later",
             Age::Today => "today",
             Age::Yesterday => "yesterday",
             Age::EarlierThisWeek => "this-week",
@@ -431,7 +435,9 @@ mod tests {
         let at = |mo, d, h| Some(locale::mktime(2026, mo, d, h, 0, 0));
         let cases = [
             (at(12, 17, 0), Age::Today),
-            (at(12, 18, 9), Age::Today),
+            (at(12, 17, 23), Age::Today),
+            (at(12, 18, 0), Age::Later),
+            (Some(locale::mktime(2031, 1, 1, 9, 0, 0)), Age::Later),
             (at(12, 16, 23), Age::Yesterday),
             (at(12, 14, 0), Age::EarlierThisWeek),
             (at(12, 13, 23), Age::LastWeek),
