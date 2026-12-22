@@ -532,11 +532,17 @@ fn prompts_and_form_dialogs_grow_with_the_text_size() {
 
 /// Every kind of template box, with a `|` in its text where the text names a file or program.
 fn bar_dialogs() -> Vec<Dialog> {
-    use reprisefs::program::{Program, ScriptOpen};
+    use reprisefs::program::{Asked, Program, Question, ScriptOpen};
+    let q = Question::new(std::path::Path::new("/d/a|b.sh"), Asked::Script);
     vec![
         Dialog::run_not_found("a|b"),
-        Dialog::ask_run("/d/a|b.sh".into(), ScriptOpen::Terminal, Program::Script),
-        Dialog::ask_open("/d/a|b.txt".into(), None, false),
+        Dialog::ask_run(
+            "/d/a|b.sh".into(),
+            ScriptOpen::Terminal,
+            Program::Script,
+            &q,
+        ),
+        Dialog::ask_open("/d/a|b.txt".into(), None, false, &q),
         Dialog::ask_mount("/d/a|b.iso".into()),
         Dialog::confirm_hide(crate::desktop::Place::Computer, "a|b"),
         Dialog::confirm_delete_icons(vec!["computer".into()], vec!["/d/a|b".into()]),

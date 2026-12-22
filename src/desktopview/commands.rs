@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use reprisefs::apps::AppEntry;
-use reprisefs::program::{Confirm, LauncherAsk, Program, ScriptOpen};
+use reprisefs::program::{Asked, Confirm, LauncherAsk, Program, Question, ScriptOpen, Shown};
 use reprisefs::undo::{SharedUndo, Undoable, file_id};
 use reprisefs::{apps, ops, udisks};
 use reprisekit::tr;
@@ -293,6 +293,9 @@ impl State {
             if let Some(otherwise) = otherwise.filter(|_| path.is_dir()) {
                 return otherwise;
             }
+            if let Err(e) = how.holds(&path) {
+                return Box::new(move |state: &mut State| state.run_failed(&path, &e));
+            }
             let program = (std::fs::metadata(&path).ok())
                 .and_then(|m| reprisefs::program::program(&path, &m));
             let mime = (path.file_name())
@@ -309,10 +312,10 @@ impl State {
                     reprisefs::props::default_app_entry(mime.as_deref()?, programs.as_ref()?);
                 default.cloned()
             });
-            let asks = program.is_none()
-                && !image
-                && reprisefs::program::opens_as_a_program(&path, mime.as_deref(), with.as_ref())
-                && reprisefs::program::asks_first(&path, how);
+            let asked = (program.is_none() && !image)
+                .then(|| Asked::opening(&path, mime.as_deref(), with.as_ref(), how))
+                .flatten()
+                .map(|asked| Question::new(&path, asked));
             Box::new(move |state: &mut State| {
                 if let Some(program) = program {
                     return state.run_program(&path, program, open, how);
@@ -323,8 +326,14 @@ impl State {
                 if image {
                     return state.open_dialog(Dialog::ask_mount(path));
                 }
-                if asks {
-                    let d = Dialog::ask_open(path, with.map(|e| e.id), recent);
+                if let Some(q) = asked {
+                    let d = match q.asked {
+                        Asked::Allow => Dialog::ask_allow(path, open, &q),
+                        Asked::CannotRun { .. } => {
+                            Dialog::error(&reprisefs::program::ask_title(), q.text(&path))
+                        }
+                        _ => Dialog::ask_open(path, with.map(|e| e.id), recent, &q),
+                    };
                     return state.open_dialog(d);
                 }
                 if archive {
@@ -398,6 +407,30 @@ impl State {
         });
     }
 
+    /// Allow and Run on the program at `path` while it is the file `shown`
+    /// ([`reprisefs::program::allow_running`]), off the loop: it then runs as
+    /// [`State::run_program`] runs it, unasked, or an error box says why not.
+    pub(crate) fn allow_and_run(&mut self, path: PathBuf, open: ScriptOpen, shown: Shown) {
+        self.spawn_job(move || {
+            let allowed = reprisefs::program::allow_running(&path, shown).map(|allowed| {
+                let program = reprisefs::program::program_at(&path).unwrap_or(Program::Binary);
+                (program, Confirm::Answered(allowed))
+            });
+            Box::new(move |state: &mut State| match allowed {
+                Ok((program, how)) => state.run_program(&path, program, open, how),
+                Err(e) => state.run_failed(&path, &e),
+            }) as crate::fsjobs::OnLoop
+        });
+    }
+
+    /// The error box for the program at `path` that did not start with `e`.
+    fn run_failed(&mut self, path: &Path, e: &std::io::Error) {
+        log::warn!("run {}: {e}", path.display());
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        let text = reprisefs::program::run_failed_text(&name, e);
+        self.open_dialog(Dialog::error(&name, text));
+    }
+
     /// Run the program file at `path` in its own folder and an app scope named after it, a script
     /// bare or in the terminal as `open` says. A program `how` asks about first raises
     /// [`Dialog::ask_run`] instead. The exec waits on the file's mount, so it runs off the
@@ -415,8 +448,9 @@ impl State {
         let (terminal, end) = (self.config.terminal.clone(), self.config.script_terminal);
         self.spawn_job(move || {
             if reprisefs::program::asks_first(&path, how) {
+                let q = Question::new(&path, Asked::of(program));
                 return Box::new(move |state: &mut State| {
-                    let d = Dialog::ask_run(path, open, program);
+                    let d = Dialog::ask_run(path, open, program, &q);
                     state.open_dialog(d);
                 }) as crate::fsjobs::OnLoop;
             }
@@ -424,15 +458,13 @@ impl State {
             let app = reprisefs::apps::AppId::new(&name);
             let started =
                 reprisefs::program::run_argv(&path, open, &terminal, end).and_then(|argv| {
+                    how.holds(&path)?;
                     let dir = path.parent();
                     crate::spawn::try_spawn_held(&argv, app.as_ref(), dir, &env, Some(&launch))
                 });
             Box::new(move |state: &mut State| {
                 if let Err(e) = started {
-                    log::warn!("run {}: {e}", path.display());
-                    let name = path.file_name().unwrap_or_default().to_string_lossy();
-                    let text = reprisefs::program::run_failed_text(&name, &e);
-                    state.open_dialog(crate::dialog::Dialog::error(&name, text));
+                    state.run_failed(&path, &e);
                 }
             })
         });

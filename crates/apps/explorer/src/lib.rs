@@ -164,11 +164,13 @@ pub(crate) enum Launch {
         Option<reprisefs::apps::AppId>,
         String,
     ),
-    /// The program file at this path, run as this command line in its folder and app scope.
+    /// The program file at this path, run as this command line in its folder and app scope, while
+    /// the [`Confirm`] holds.
     Run(
         PathBuf,
         Vec<std::ffi::OsString>,
         Option<reprisefs::apps::AppId>,
+        Confirm,
     ),
     /// A program's command line in its app scope and in the folder its entry, named `name`, starts
     /// it in ([`Explorer::start_app`]), handed to its running instance first when `bus`, its entry
@@ -213,13 +215,17 @@ pub(crate) fn spawn_in(argv: &[&std::ffi::OsStr], app: &'static str) -> Reply {
 pub(crate) enum Opened {
     /// A program file to run as this command line in this app scope, once its token is in
     /// ([`Launch::Run`]).
-    Run(Vec<std::ffi::OsString>, Option<reprisefs::apps::AppId>),
+    Run(
+        Vec<std::ffi::OsString>,
+        Option<reprisefs::apps::AppId>,
+        Confirm,
+    ),
     Ran(std::io::Result<()>),
     /// The program of the entry named this, which did not start.
     NotStarted(String, std::io::Error),
-    /// A file `confirm_scripts` asks about first, as [`Asked`] says; a script runs as the
-    /// [`ScriptOpen`] says once Run is picked.
-    Ask(ScriptOpen, reprisefs::program::Asked),
+    /// A file that raises this question first; a script runs as the [`ScriptOpen`] says once Run is
+    /// picked.
+    Ask(ScriptOpen, reprisefs::program::Question),
     Open(Result<reprisefs::props::Opening, reprisefs::apps::ExecRefused>),
     /// A file whose type has no program: Open With asks for one.
     Choose,
@@ -3442,9 +3448,9 @@ impl Explorer {
         }
         if let Some(shortcut) = it.shortcut.as_deref() {
             let (shortcut, terminal) = (shortcut.clone(), repriseconf::current().terminal.clone());
-            let by_type = self.opening(true, open, how);
+            let by_type = self.opening(true, open);
             let open = move || match Self::shortcut_file(&shortcut, &terminal) {
-                Some(file) => Opened::Target(file.clone(), Box::new(by_type(file))),
+                Some(file) => Opened::Target(file.clone(), Box::new(by_type(file, how))),
                 None => Opened::Open(Self::open_for(&shortcut, &terminal)),
             };
             return self.open_off_loop(it.path, open, ctx);
@@ -3457,7 +3463,7 @@ impl Explorer {
                 modified: it.modified,
                 mode: 0o644,
             };
-            let (file, open) = (file.to_path_buf(), self.opening(false, open, how));
+            let (file, open) = (file.to_path_buf(), self.opening(false, open));
             let key = self.archives.key(&file);
             let (globs, apps) = (self.globs.clone(), self.app_index.clone());
             let copy = move || {
@@ -3490,7 +3496,7 @@ impl Explorer {
                     let _ = std::fs::remove_dir_all(&dir);
                     return Opened::Runs;
                 }
-                Opened::Copied(copy.clone(), Box::new(open(copy)))
+                Opened::Copied(copy.clone(), Box::new(open(copy, how)))
             };
             return self.open_off_loop(it.path.clone(), copy, ctx);
         }
@@ -3542,14 +3548,15 @@ impl Explorer {
                 };
                 self.open_off_loop(at, run, ctx)
             }
-            Some(Launch::Run(path, argv, scope)) => {
-                let dir = path.parent().map(Path::to_path_buf);
+            Some(Launch::Run(path, argv, scope, how)) => {
+                let at = path.clone();
                 let run = move || {
-                    let ran =
-                        repriseapp::start_handed(&argv, dir.as_deref(), scope.as_ref(), &handoff);
+                    let ran = how.holds(&path).and_then(|()| {
+                        repriseapp::start_handed(&argv, path.parent(), scope.as_ref(), &handoff)
+                    });
                     Opened::Ran(ran)
                 };
-                self.open_off_loop(path, run, ctx)
+                self.open_off_loop(at, run, ctx)
             }
             Some(Launch::App {
                 argv,
@@ -3657,12 +3664,12 @@ impl Explorer {
         };
         let terminal = repriseconf::current().terminal.clone();
         let how = Confirm::on_open(repriseconf::current().confirm_scripts);
-        let by_type = self.opening(true, repriseconf::current().script_open, how);
+        let by_type = self.opening(true, repriseconf::current().script_open);
         let at = path.to_path_buf();
         let path = at.clone();
         let allow = move || match reprisefs::apps::allow_shown(&path, &ask.digest) {
             Ok(Allowed::Launches(_)) => match plan.opens_file() {
-                Some(file) => Opened::Target(file.clone(), Box::new(by_type(file))),
+                Some(file) => Opened::Target(file.clone(), Box::new(by_type(file, how))),
                 None => Opened::Open(Ok(plan.opening())),
             },
             Ok(Allowed::Changed(found)) => Opened::Launcher(Box::new(
@@ -3683,9 +3690,27 @@ impl Explorer {
         how: Confirm,
         ctx: &mut Ctx,
     ) -> Reply {
-        let (path, open) = (path.to_path_buf(), self.opening(exec, open, how));
+        let (path, open) = (path.to_path_buf(), self.opening(exec, open));
         let at = path.clone();
-        self.open_off_loop(at, move || open(path), ctx)
+        self.open_off_loop(at, move || open(path, how), ctx)
+    }
+
+    /// Allow and Run on the program at `path`, while it is the file `shown`: its execute bit set,
+    /// then run, a script as `open` says, on a listing thread
+    /// ([`reprisefs::program::allow_running`]).
+    pub(crate) fn allow_and_run(
+        &mut self,
+        path: PathBuf,
+        open: ScriptOpen,
+        shown: reprisefs::program::Shown,
+        ctx: &mut Ctx,
+    ) -> Reply {
+        let (at, run) = (path.clone(), self.opening(true, open));
+        let allow = move || match reprisefs::program::allow_running(&path, shown) {
+            Ok(allowed) => run(path, Confirm::Answered(allowed)),
+            Err(e) => Opened::Ran(Err(e)),
+        };
+        self.open_off_loop(at, allow, ctx)
     }
 
     /// What opening the file at a path comes to, for a listing thread: [`Explorer::open_file`]'s
@@ -3694,15 +3719,18 @@ impl Explorer {
         &mut self,
         exec: bool,
         open: ScriptOpen,
-        how: Confirm,
-    ) -> impl FnOnce(PathBuf) -> Opened + Send + 'static {
+    ) -> impl FnOnce(PathBuf, Confirm) -> Opened + Send + 'static {
         self.app_index.ready();
         let (globs, apps) = (self.globs.clone(), self.app_index.clone());
         let (terminal, end) = (
             repriseconf::current().terminal.clone(),
             repriseconf::current().script_terminal,
         );
-        move |path: PathBuf| {
+        use reprisefs::program::{Asked, Question};
+        move |path: PathBuf, how: Confirm| {
+            if let Err(e) = how.holds(&path) {
+                return Opened::Ran(Err(e));
+            }
             let program = exec
                 .then(|| std::fs::metadata(&path).ok())
                 .flatten()
@@ -3719,10 +3747,8 @@ impl Explorer {
                 let mime = reprisefs::apps::mime_of_in(&globs, &path);
                 let app =
                     (mime.as_deref()).and_then(|m| reprisefs::props::default_app_entry(m, &apps));
-                if reprisefs::program::opens_as_a_program(&path, mime.as_deref(), app)
-                    && reprisefs::program::asks_first(&path, how)
-                {
-                    return Opened::Ask(open, reprisefs::program::Asked::Typed);
+                if let Some(asked) = Asked::opening(&path, mime.as_deref(), app, how) {
+                    return Opened::Ask(open, Question::new(&path, asked));
                 }
                 if mime
                     .as_deref()
@@ -3745,12 +3771,12 @@ impl Explorer {
                 return Opened::Open(open);
             };
             if reprisefs::program::asks_first(&path, how) {
-                return Opened::Ask(open, reprisefs::program::Asked::of(program));
+                return Opened::Ask(open, Question::new(&path, Asked::of(program)));
             }
             let scope =
                 (path.file_name()).and_then(|n| reprisefs::apps::AppId::new(&n.to_string_lossy()));
             match reprisefs::program::run_argv(&path, open, &terminal, end) {
-                Ok(argv) => Opened::Run(argv, scope),
+                Ok(argv) => Opened::Run(argv, scope, how),
                 Err(e) => Opened::Ran(Err(e)),
             }
         }
@@ -3863,16 +3889,16 @@ impl Explorer {
                 let text = tr!("archive-copy-failed", name = &*name, why = why);
                 self.message_box(&tr!("archive-copy-failed-title"), text, ctx)
             }
-            Opened::Run(argv, scope) => {
+            Opened::Run(argv, scope, how) => {
                 self.launches
-                    .push_back(Launch::Run(path.to_path_buf(), argv, scope));
+                    .push_back(Launch::Run(path.to_path_buf(), argv, scope, how));
                 Reply {
                     handoffs: 1,
                     ..Reply::redraw()
                 }
             }
             Opened::Ran(Ok(())) => Reply::redraw(),
-            Opened::Ask(open, asked) => self.ask_run(path, open, asked, ctx),
+            Opened::Ask(open, question) => self.ask_run(path, open, question, ctx),
             Opened::Launcher(ask) => self.ask_launcher(path, *ask, ctx),
             Opened::Refused => {
                 let name = path.file_name().unwrap_or_default().to_string_lossy();

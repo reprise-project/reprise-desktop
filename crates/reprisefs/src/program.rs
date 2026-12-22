@@ -5,7 +5,7 @@ use reprisekit::text::shown_exact;
 use reprisekit::tr;
 use std::ffi::OsString;
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// What a program file holds ([`program`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -41,9 +41,7 @@ pub fn program_at(path: &Path) -> Option<Program> {
 
 fn runs(path: &Path, meta: &std::fs::Metadata) -> bool {
     use std::os::unix::fs::PermissionsExt;
-    meta.is_file()
-        && meta.permissions().mode() & 0o100 != 0
-        && !path.extension().is_some_and(|e| e == "desktop")
+    meta.is_file() && meta.permissions().mode() & 0o100 != 0 && !is_entry(path)
 }
 
 fn of_head(head: &[u8]) -> Option<Program> {
@@ -52,6 +50,84 @@ fn of_head(head: &[u8]) -> Option<Program> {
     } else {
         head.starts_with(b"\x7fELF").then_some(Program::Binary)
     }
+}
+
+/// What a regular file its owner may not run holds, when it holds a program: a script or binary
+/// that only lacks the execute bit, as a browser saves one. Reads the file's first bytes.
+fn unmarked(path: &Path) -> Option<Program> {
+    use std::os::unix::fs::PermissionsExt;
+    let file = open(path).ok()?;
+    let meta = file.metadata().ok()?;
+    if !meta.is_file() || meta.permissions().mode() & 0o100 != 0 || is_entry(path) {
+        return None;
+    }
+    of_head(&first(file, 4).ok()?)
+}
+
+/// Gives the program at `path` its owner's execute bit, for the box's Allow and Run
+/// ([`Asked::Allow`]), and returns the file as it is with it. An error when it is no longer the
+/// file `shown`, holds no program, is another user's, or lies on a file system that keeps no such
+/// bit. Reads and changes the file, so a host calls it off its event loop.
+pub fn allow_running(path: &Path, shown: Shown) -> io::Result<Shown> {
+    use std::os::unix::fs::PermissionsExt;
+    let file = open(path)?;
+    let meta = file.metadata()?;
+    shown.is(&meta)?;
+    if !meta.is_file() || is_entry(path) || of_head(&first(file.try_clone()?, 4)?).is_none() {
+        return Err(io::Error::from_raw_os_error(libc::ENOEXEC));
+    }
+    let mode = meta.permissions().mode() & 0o7777;
+    file.set_permissions(std::fs::Permissions::from_mode(mode | 0o100))?;
+    let allowed = file.metadata()?;
+    if allowed.permissions().mode() & 0o100 == 0 {
+        return Err(io::Error::from_raw_os_error(libc::EACCES));
+    }
+    // The bit moved the change time, which a write in between would have moved too.
+    if (allowed.len(), allowed.modified()?) != (meta.len(), meta.modified()?) {
+        return Err(changed());
+    }
+    Ok(Shown::from(&allowed))
+}
+
+/// One state of one file, links followed: its device, inode, size and change time. A question
+/// keeps it, so its answer reaches no other file and no other contents.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Shown(Option<(u64, u64, u64, (i64, i64))>);
+
+impl Shown {
+    /// The file at `path` now; one that can't be read equals no later state.
+    fn at(path: &Path) -> Shown {
+        std::fs::metadata(path).map_or(Shown(None), |m| Shown::from(&m))
+    }
+
+    fn is(self, meta: &std::fs::Metadata) -> io::Result<()> {
+        match self == Shown::from(meta) {
+            true => Ok(()),
+            false => Err(changed()),
+        }
+    }
+}
+
+impl From<&std::fs::Metadata> for Shown {
+    fn from(m: &std::fs::Metadata) -> Shown {
+        use std::os::unix::fs::MetadataExt;
+        Shown(Some((
+            m.dev(),
+            m.ino(),
+            m.size(),
+            (m.ctime(), m.ctime_nsec()),
+        )))
+    }
+}
+
+/// The error for a file that is not as its question showed it.
+fn changed() -> io::Error {
+    io::Error::from_raw_os_error(libc::ESTALE)
+}
+
+/// Whether `path` is named as a desktop entry, which opens as a launcher and never runs itself.
+fn is_entry(path: &Path) -> bool {
+    path.extension().is_some_and(|e| e == "desktop")
 }
 
 /// Whether `path` is a regular file with no execute bit, not a symlink, so opening it by type
@@ -176,15 +252,25 @@ pub fn run_rows(program: Program, open: ScriptOpen) -> Option<[(ScriptOpen, bool
 pub enum Confirm {
     /// Ask unless the system installed the file.
     Ask,
-    /// Run without asking: the question's Run, a Run row of the file's menu, or
-    /// `confirm_scripts = false`.
+    /// Run without asking: a Run row of the file's menu, or `confirm_scripts = false`.
     Skip,
+    /// The question's Run, for the file as the question showed it ([`Question::answered`]).
+    Answered(Shown),
 }
 
 impl Confirm {
     /// How opening a file runs it when `confirm_scripts` is `confirm`.
     pub fn on_open(confirm: bool) -> Self {
         if confirm { Confirm::Ask } else { Confirm::Skip }
+    }
+
+    /// Fails when this answers a question about another state of the file at `path`. A host asks
+    /// it last before the start; it stats the file, so off the event loop.
+    pub fn holds(self, path: &Path) -> io::Result<()> {
+        match self {
+            Confirm::Ask | Confirm::Skip => Ok(()),
+            Confirm::Answered(shown) => shown.is(&std::fs::metadata(path)?),
+        }
     }
 }
 
@@ -197,6 +283,12 @@ pub enum Asked {
     Binary,
     /// A file whose program runs it ([`opens_as_a_program`]): Run opens it there.
     Typed,
+    /// A program no other program opens and that lacks the execute bit: Allow and Run sets the
+    /// owner's ([`allow_running`]) and runs it.
+    Allow,
+    /// Such a program on a mount that runs none (`noexec`) or can't take the bit: the box only
+    /// says so.
+    CannotRun { noexec: bool },
 }
 
 impl Asked {
@@ -213,6 +305,8 @@ impl Asked {
         match self {
             Asked::Script => vec![tr!("ask-run"), tr!("ask-open-in-notepad"), cancel],
             Asked::Binary | Asked::Typed => vec![tr!("ask-run"), cancel],
+            Asked::Allow => vec![tr!("ask-allow-and-run"), cancel],
+            Asked::CannotRun { .. } => vec![reprisekit::kit_tr!("ok")],
         }
     }
 
@@ -222,7 +316,86 @@ impl Asked {
         match self {
             Asked::Script => tr!("ask-script-text", name = &*name),
             Asked::Binary | Asked::Typed => tr!("ask-program-text", name = &*name),
+            Asked::Allow => tr!("ask-allow-text", name = &*name),
+            Asked::CannotRun { noexec } => {
+                let why = if noexec { "noexec" } else { "other" };
+                tr!("ask-cannot-run-text", name = &*name, why = why)
+            }
         }
+    }
+
+    /// The question before the file at `path` of type `mime`, not a [`program`] as it stands, opens
+    /// in `app`, its default program: [`Asked::Typed`] as `how` says, or with no program to open it,
+    /// [`Asked::Allow`] or [`Asked::CannotRun`] whatever `how` says. None when it opens unasked, or when nothing opens it
+    /// and it can't run, so the host offers its Open With chooser. Reads the file.
+    pub fn opening(
+        path: &Path,
+        mime: Option<&str>,
+        app: Option<&AppEntry>,
+        how: Confirm,
+    ) -> Option<Asked> {
+        if app.is_some() {
+            let asks = opens_as_a_program(path, mime, app) && asks_first(path, how);
+            return asks.then_some(Asked::Typed);
+        }
+        let held = unmarked(path)?;
+        let runs = mime.map_or(held == Program::Binary, runs_in_its_program);
+        runs.then(|| Asked::unmarked_on(crate::props::Mount::of(path)))
+    }
+
+    /// The box for a program on `mount` that lacks the execute bit.
+    fn unmarked_on(mount: crate::props::Mount) -> Asked {
+        match mount.noexec || mount.read_only || mount.fixed_modes {
+            true => Asked::CannotRun {
+                noexec: mount.noexec,
+            },
+            false => Asked::Allow,
+        }
+    }
+}
+
+/// What a box asks about one file, and which file that is.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Question {
+    pub asked: Asked,
+    shown: Shown,
+    /// Where the file's link leads.
+    target: Option<PathBuf>,
+}
+
+impl Question {
+    /// Stats the file at `path`, so a host builds it off its event loop.
+    pub fn new(path: &Path, asked: Asked) -> Question {
+        let target = (path.is_symlink())
+            .then(|| std::fs::canonicalize(path).ok())
+            .flatten();
+        Question {
+            asked,
+            shown: Shown::at(target.as_deref().unwrap_or(path)),
+            target,
+        }
+    }
+
+    /// The box's text for the file at `path`, naming what a link leads to.
+    pub fn text(&self, path: &Path) -> String {
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        let text = self.asked.text(&name);
+        match &self.target {
+            Some(to) => {
+                let to = shown_exact(&to.to_string_lossy());
+                format!("{text}\n\n{}", tr!("ask-link-target", target = to))
+            }
+            None => text,
+        }
+    }
+
+    pub fn shown(&self) -> Shown {
+        self.shown
+    }
+
+    /// How the file starts once Run is picked.
+    pub fn answered(&self) -> Confirm {
+        Confirm::Answered(self.shown)
     }
 }
 
@@ -381,7 +554,7 @@ fn refused_text(name: &str, why: &str) -> String {
 /// reads it again after any check. Stats the file, so a host calls it off its event loop.
 pub fn asks_first(path: &Path, how: Confirm) -> bool {
     match how {
-        Confirm::Skip => false,
+        Confirm::Skip | Confirm::Answered(_) => false,
         Confirm::Ask => !installed(path),
     }
 }
@@ -548,10 +721,12 @@ pub fn run_failed_text(name: &str, e: &io::Error) -> String {
     let why = match e.raw_os_error() {
         // A missing terminal, interpreter on the `#!` line or binary loader.
         Some(libc::ENOENT) => tr!("run-failed-not-found"),
-        // A mount that does not run programs, or no execute permission.
-        Some(libc::EACCES) => tr!("run-failed-denied"),
+        // A mount that does not run programs, no execute permission, or another user's file.
+        Some(libc::EACCES | libc::EPERM) => tr!("run-failed-denied"),
         Some(libc::ENOEXEC) => tr!("run-failed-not-a-program"),
         Some(libc::ETIMEDOUT) => tr!("run-failed-timed-out"),
+        // [`changed`], or a network file replaced on its server.
+        Some(libc::ESTALE) => tr!("run-failed-changed"),
         _ => e.to_string(),
     };
     tr!("run-failed", name = name, why = why)
@@ -1205,6 +1380,138 @@ mod tests {
     }
 
     #[test]
+    fn a_program_without_its_execute_bit_is_asked_about_only_when_nothing_opens_it() {
+        let d = tempfile::tempdir().unwrap();
+        let elf = b"\x7fELF\x02\x01\x01\0";
+        let tool = file(d.path(), "tool.AppImage", elf, 0o664);
+        let image = Some("application/vnd.appimage");
+        let opening = |p: &Path, mime, app| Asked::opening(p, mime, app, Confirm::Ask);
+        assert_eq!(opening(&tool, image, None), Some(Asked::Allow));
+        assert_eq!(
+            Asked::opening(&tool, image, None, Confirm::Skip),
+            Some(Asked::Allow),
+            "the bit is never given unasked"
+        );
+        let runner = crate::apps::parse_desktop(
+            "[Desktop Entry]\nType=Application\nName=Runner\nExec=runner %f\n",
+            &"runner.desktop".parse().unwrap(),
+        );
+        assert_eq!(opening(&tool, image, runner.as_ref()), Some(Asked::Typed));
+        assert_eq!(opening(&tool, None, None), Some(Asked::Allow), "no type");
+
+        let library = Some("application/x-sharedlib");
+        assert_eq!(opening(&tool, library, None), None, "a library never runs");
+        let setup = file(d.path(), "setup.exe", b"MZ\x90\0", 0o664);
+        let mime = Some("application/x-msdownload");
+        assert_eq!(opening(&setup, mime, None), None, "Open With picks for it");
+        let notes = file(d.path(), "install", b"#!/bin/sh\n", 0o664);
+        assert_eq!(opening(&notes, None, None), None, "a script with no type");
+    }
+
+    #[test]
+    fn allowing_a_program_sets_its_owners_execute_bit_alone() {
+        let d = tempfile::tempdir().unwrap();
+        let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o7777;
+        let tool = file(d.path(), "tool", b"\x7fELF", 0o640);
+        let shown = allow_running(&tool, Shown::at(&tool)).unwrap();
+        assert_eq!(mode(&tool), 0o740);
+        assert!(Confirm::Answered(shown).holds(&tool).is_ok());
+        assert_eq!(program_at(&tool), Some(Program::Binary));
+        for (name, bytes) in [("a.jpg", &b"\xff\xd8"[..]), ("a.desktop", b"#!/bin/sh\n")] {
+            let other = file(d.path(), name, bytes, 0o640);
+            let refused = allow_running(&other, Shown::at(&other)).unwrap_err();
+            assert_eq!(refused.raw_os_error(), Some(libc::ENOEXEC), "{name}");
+            assert_eq!(mode(&other), 0o640, "{name}");
+        }
+    }
+
+    #[test]
+    fn an_answer_reaches_only_the_file_its_question_showed() {
+        let d = tempfile::tempdir().unwrap();
+        let elf = b"\x7fELF\x02\x01\x01\0";
+        let other = file(d.path(), "other", elf, 0o644);
+        let link = d.path().join("link");
+        type Swap<'a> = &'a dyn Fn(&Path);
+        let cases: [(&str, Swap); 4] = [
+            ("replaced", &|p| std::fs::rename(&other, p).unwrap()),
+            ("written to", &|p| std::fs::write(p, elf).unwrap()),
+            ("grown", &|p| {
+                std::fs::write(p, [&elf[..], b"more"].concat()).unwrap()
+            }),
+            ("gone", &|p| std::fs::remove_file(p).unwrap()),
+        ];
+        for (what, swap) in cases {
+            let tool = file(d.path(), "tool", elf, 0o644);
+            let _ = std::fs::remove_file(&link);
+            std::os::unix::fs::symlink(&tool, &link).unwrap();
+            for path in [&tool, &link] {
+                assert!(
+                    Question::new(path, Asked::Binary)
+                        .answered()
+                        .holds(path)
+                        .is_ok()
+                );
+            }
+            let asked = [&tool, &link].map(|p| (p, Question::new(p, Asked::Allow)));
+            // Past the change time's granularity.
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            swap(&tool);
+            for (path, q) in asked {
+                assert!(q.answered().holds(path).is_err(), "{what}: no start");
+                assert!(allow_running(path, q.shown()).is_err(), "{what}: no bit");
+            }
+            let mode = std::fs::metadata(&tool).map(|m| m.permissions().mode() & 0o777);
+            assert!(mode.is_err() || mode.is_ok_and(|m| m == 0o644), "{what}");
+        }
+        let text = run_failed_text("tool", &changed());
+        assert!(text.contains("changed"), "{text}");
+    }
+
+    #[test]
+    fn a_question_about_a_link_names_its_target_and_ends_when_the_link_moves() {
+        let d = tempfile::tempdir().unwrap();
+        let dir = d.path().canonicalize().unwrap();
+        let [one, two] = ["one", "two"].map(|n| file(&dir, n, b"\x7fELF", 0o755));
+        let link = dir.join("Holiday");
+        std::os::unix::fs::symlink(&one, &link).unwrap();
+        let q = Question::new(&link, Asked::Binary);
+        let text = q.text(&link);
+        assert!(
+            text.contains(&format!("It is a link to {}", one.display())),
+            "{text}"
+        );
+        assert!(
+            !Question::new(&one, Asked::Binary)
+                .text(&one)
+                .contains("link")
+        );
+        std::fs::remove_file(&link).unwrap();
+        std::os::unix::fs::symlink(&two, &link).unwrap();
+        let refused = q.answered().holds(&link).unwrap_err();
+        assert_eq!(refused.raw_os_error(), Some(libc::ESTALE));
+    }
+
+    #[test]
+    fn a_drive_that_runs_nothing_or_keeps_no_bit_offers_no_allow_and_run() {
+        use crate::props::Mount;
+        let on = |read_only, noexec, fixed_modes| {
+            Asked::unmarked_on(Mount {
+                read_only,
+                noexec,
+                fixed_modes,
+            })
+        };
+        assert_eq!(on(false, false, false), Asked::Allow);
+        let noexec = on(false, true, false);
+        assert_eq!(noexec, Asked::CannotRun { noexec: true });
+        for other in [on(true, false, false), on(false, false, true)] {
+            assert_eq!(other, Asked::CannotRun { noexec: false });
+            assert_ne!(other.text("a"), noexec.text("a"));
+        }
+        assert_eq!(noexec.buttons(), ["OK"]);
+    }
+
+    #[test]
     fn a_script_question_offers_notepad_and_a_program_question_run_or_cancel() {
         assert_eq!(
             Asked::Script.buttons(),
@@ -1212,6 +1519,7 @@ mod tests {
         );
         assert_eq!(Asked::Binary.buttons(), ["&Run", "Cancel"]);
         assert_eq!(Asked::Typed.buttons(), ["&Run", "Cancel"]);
+        assert_eq!(Asked::Allow.buttons(), ["&Allow and Run", "Cancel"]);
         assert_eq!(
             Asked::of(Program::Binary).text("a.pdf"),
             "\"a.pdf\" is a program. Running it can change or delete your files.\n\n\

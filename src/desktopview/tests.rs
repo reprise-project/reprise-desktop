@@ -1938,10 +1938,58 @@ fn asked(h: &crate::harness::Harness) -> Vec<crate::dialog::Outcome> {
     d.answers().to_vec()
 }
 
+/// An index of one program, opening `types`.
+fn wine_index(types: &str) -> Vec<reprisefs::apps::AppEntry> {
+    let text = format!(
+        "[Desktop Entry]\nType=Application\nName=W\nExec=wine start /unix %f\nMimeType={types};\n"
+    );
+    vec![reprisefs::apps::parse_desktop(&text, &"w.desktop".parse().unwrap()).unwrap()]
+}
+
+/// A program file with no execute bit that no program opens asks before it gets the bit; Allow and
+/// Run sets the owner's, only on the file the box showed.
+#[test]
+fn opening_a_program_without_its_execute_bit_asks_to_allow_it() {
+    use crate::dialog::Outcome;
+    use reprisefs::program::{Asked, Confirm, Question};
+    use std::os::unix::fs::PermissionsExt;
+    let mut h = crate::harness::Harness::new();
+    h.output("TEST-1", 1024, 768);
+    let dir = crate::harness::scratch().join("open-unmarked");
+    std::fs::create_dir_all(&dir).unwrap();
+    let tool = dir.join("tool");
+    std::fs::write(&tool, std::fs::read("/usr/bin/true").unwrap()).unwrap();
+    std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o644)).unwrap();
+    h.state.open_document(&tool, None, Confirm::Skip, true);
+    let allow = Outcome::AllowRun {
+        path: tool.clone(),
+        open: h.state.config.script_open,
+        shown: Question::new(&tool, Asked::Allow).shown(),
+    };
+    assert_eq!(asked(&h), [allow, Outcome::Close]);
+    let form = h.state.dialogs.views.last().unwrap().dialog.form().unwrap();
+    assert!(form.form.is_consent(), "the permission lasts");
+    let mode = || std::fs::metadata(&tool).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode(), 0o644, "nothing changes before the answer");
+    h.state.close_dialog_at(h.state.dialogs.views.len() - 1);
+    let shown = Question::new(&tool, Asked::Allow).shown();
+    let swapped = dir.join("swapped");
+    std::fs::copy(&tool, &swapped).unwrap();
+    std::fs::rename(&swapped, &tool).unwrap();
+    h.state.allow_and_run(tool.clone(), ScriptOpen::Run, shown);
+    assert_eq!(mode(), 0o644, "another file took its name");
+    assert!(last_box(&h).contains("changed"), "{}", last_box(&h));
+    h.state.close_dialog_at(0);
+    let shown = Question::new(&tool, Asked::Allow).shown();
+    h.state.allow_and_run(tool.clone(), ScriptOpen::Run, shown);
+    assert_eq!(mode(), 0o744);
+    assert!(h.state.dialogs.views.is_empty(), "it starts with no box");
+}
+
 #[test]
 fn opening_a_program_or_a_runnable_type_asks_and_records_only_on_run() {
     use crate::dialog::Outcome;
-    use reprisefs::program::{Confirm, Program};
+    use reprisefs::program::{Asked, Confirm, Program, Question};
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
     let dir = crate::harness::scratch().join("open-document");
@@ -1949,6 +1997,7 @@ fn opening_a_program_or_a_runnable_type_asks_and_records_only_on_run() {
     let elf = dir.join("invoice.pdf");
     std::fs::copy("/usr/bin/true", &elf).unwrap();
     h.state.open_recent_with(None, &elf);
+    let how = Question::new(&elf, Asked::Binary).answered();
     assert_eq!(
         asked(&h),
         [
@@ -1956,11 +2005,17 @@ fn opening_a_program_or_a_runnable_type_asks_and_records_only_on_run() {
                 path: elf.clone(),
                 run: Some(ScriptOpen::Run),
                 program: Program::Binary,
+                how,
             },
             Outcome::Close
         ]
     );
     h.state.close_dialog_at(h.state.dialogs.views.len() - 1);
+    std::fs::write(&elf, "#!/bin/sh\n").unwrap();
+    h.state
+        .run_program(&elf, Program::Binary, ScriptOpen::Run, how);
+    assert!(last_box(&h).contains("changed"), "{}", last_box(&h));
+    h.state.close_dialog_at(0);
 
     let exe = dir.join("setup.exe");
     std::fs::write(&exe, b"MZ").unwrap();
@@ -1969,6 +2024,7 @@ fn opening_a_program_or_a_runnable_type_asks_and_records_only_on_run() {
         eprintln!("SKIPPED: shared-mime-info gives .exe no runnable type here");
         return;
     }
+    h.state.app_index = wine_index("application/x-msdownload;application/x-dosexec");
     h.state.open_document(&exe, None, Confirm::Ask, true);
     match &asked(&h)[..] {
         [Outcome::OpenRunnable { path, recent, .. }, Outcome::Close] => {
@@ -1977,6 +2033,11 @@ fn opening_a_program_or_a_runnable_type_asks_and_records_only_on_run() {
         }
         other => panic!("{other:?}"),
     }
+    h.state.close_dialog_at(0);
+    let how = Question::new(&exe, Asked::Typed).answered();
+    std::fs::write(&exe, b"MZ, another").unwrap();
+    h.state.open_document(&exe, None, how, true);
+    assert!(last_box(&h).contains("changed"), "{}", last_box(&h));
 }
 
 /// Opening a patch, a registry file, an internet shortcut or an HTA asks Run / Cancel first,
@@ -2003,6 +2064,7 @@ fn opening_a_patch_a_registry_file_a_shortcut_or_an_hta_asks_and_enter_cancels()
         }
         let file = dir.join(name);
         std::fs::write(&file, b"plain").unwrap();
+        h.state.app_index = wine_index(want);
         h.state.open_document(&file, None, Confirm::Ask, true);
         match &asked(&h)[..] {
             [Outcome::OpenRunnable { path, .. }, Outcome::Close] => assert_eq!(path, &file),

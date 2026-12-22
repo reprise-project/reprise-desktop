@@ -635,9 +635,10 @@ fn a_key_aid_prompt_without_settings_greys_settings_and_leaves_s_inert() {
 
 #[test]
 fn the_script_question_runs_on_enter_and_offers_notepad() {
-    use reprisefs::program::{Program, ScriptOpen};
+    use reprisefs::program::{Asked, Program, Question, ScriptOpen};
     let path = std::path::PathBuf::from("/home/u/setup.sh");
-    let mut d = Dialog::ask_run(path.clone(), ScriptOpen::Terminal, Program::Script);
+    let q = Question::new(&path, Asked::Script);
+    let mut d = Dialog::ask_run(path.clone(), ScriptOpen::Terminal, Program::Script, &q);
     let (theme, text) = (Theme::default(), tahoma());
     let l = laid(&theme, &text, &mut d);
     let buttons = d.message_buttons();
@@ -649,6 +650,7 @@ fn the_script_question_runs_on_enter_and_offers_notepad() {
             path: path.clone(),
             run: Some(ScriptOpen::Terminal),
             program: Program::Script,
+            how: q.answered(),
         }
     );
     assert_eq!(
@@ -657,6 +659,7 @@ fn the_script_question_runs_on_enter_and_offers_notepad() {
             path,
             run: None,
             program: Program::Script,
+            how: q.answered(),
         }
     );
     assert_eq!(d.key(Key::Escape), Outcome::Close);
@@ -664,10 +667,12 @@ fn the_script_question_runs_on_enter_and_offers_notepad() {
 
 #[test]
 fn the_program_question_offers_run_or_cancel_with_cancel_on_enter() {
-    use reprisefs::program::{Program, ScriptOpen};
+    use reprisefs::program::{Asked, Program, Question, ScriptOpen};
     let path = std::path::PathBuf::from("/media/u/STICK/setup.exe");
-    let mut binary = Dialog::ask_run(path.clone(), ScriptOpen::Run, Program::Binary);
-    let mut typed = Dialog::ask_open(path.clone(), Some("wine.desktop".parse().unwrap()), true);
+    let q = Question::new(&path, Asked::Binary);
+    let mut binary = Dialog::ask_run(path.clone(), ScriptOpen::Run, Program::Binary, &q);
+    let wine = Some("wine.desktop".parse().unwrap());
+    let mut typed = Dialog::ask_open(path.clone(), wine, true, &q);
     let (theme, text) = (Theme::default(), tahoma());
     let mut ls = Vec::new();
     for d in [&mut binary, &mut typed] {
@@ -684,6 +689,7 @@ fn the_program_question_offers_run_or_cancel_with_cancel_on_enter() {
             path: path.clone(),
             run: Some(ScriptOpen::Run),
             program: Program::Binary,
+            how: q.answered(),
         }
     );
     assert_eq!(
@@ -692,6 +698,7 @@ fn the_program_question_offers_run_or_cancel_with_cancel_on_enter() {
             path,
             with: Some("wine.desktop".parse().unwrap()),
             recent: true,
+            how: q.answered(),
         }
     );
 }

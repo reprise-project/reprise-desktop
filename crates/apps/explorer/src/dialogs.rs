@@ -67,9 +67,9 @@ pub struct Confirm {
     /// this entry, erasing what a Recycle Bin refuses when set, while it is still the one Undo
     /// reverses next ([`crate::Explorer::undo_with`]).
     pub undo: Option<(reprisefs::undo::EntryId, bool)>,
-    /// The question before running `paths[0]` (`confirm_scripts`): Run runs a script as the
-    /// `ScriptOpen` says, Open in Notepad opens it there.
-    pub script: Option<(reprisefs::program::ScriptOpen, reprisefs::program::Asked)>,
+    /// The question before running `paths[0]`: Run runs a script as the `ScriptOpen` says, Allow
+    /// and Run sets its execute bit first, Open in Notepad opens it there.
+    pub script: Option<(reprisefs::program::ScriptOpen, reprisefs::program::Question)>,
     /// The question before mounting the disk image `paths[0]`: Mount mounts it.
     pub mount: bool,
     /// An item of a job failed and the job holds for the answer: Skip, Retry or Cancel
@@ -107,8 +107,8 @@ impl Confirm {
         if let Some(ask) = &self.launcher {
             return ask.buttons().iter().map(|b| b.label()).collect();
         }
-        if let Some((_, asked)) = self.script {
-            return asked.buttons();
+        if let Some((_, q)) = &self.script {
+            return q.asked.buttons();
         }
         if self.mount {
             return reprisefs::udisks::mount_buttons().to_vec();
@@ -129,8 +129,8 @@ impl Confirm {
     /// The button Enter presses when the box opens: No on a delete that erases, Cancel on the
     /// mount and program questions, Run on the script question.
     pub(crate) fn default_button(&self) -> usize {
-        let cancel_last = match self.script {
-            Some((_, asked)) => asked != reprisefs::program::Asked::Script,
+        let cancel_last = match &self.script {
+            Some((_, q)) => q.asked != reprisefs::program::Asked::Script,
             None => self.mount || self.launcher.is_some(),
         };
         if cancel_last {
@@ -937,19 +937,25 @@ impl Explorer {
         }
     }
 
-    /// Ask whether to run the file at `path`, a script as `open` says, or (a script) open it in
-    /// Notepad.
+    /// Ask whether to run the file at `path`, a script as `open` says, first allowing one that
+    /// lacks the execute bit (a consent box, as the permission lasts), or (a script) open it in
+    /// Notepad; or say that it can't run where it is.
     pub(crate) fn ask_run(
         &mut self,
         path: &std::path::Path,
         open: reprisefs::program::ScriptOpen,
-        asked: reprisefs::program::Asked,
+        question: reprisefs::program::Question,
         ctx: &mut Ctx,
     ) -> Reply {
-        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        use reprisefs::program::Asked;
+        let text = question.text(path);
+        if let Asked::CannotRun { .. } = question.asked {
+            return self.message_box(&reprisefs::program::ask_title(), text, ctx);
+        }
+        let consent = (question.asked == Asked::Allow).then(form::Arm::default);
         self.raise(Dialog::Confirm(Confirm {
             title: reprisefs::program::ask_title(),
-            text: asked.text(&name),
+            text,
             min_text_h: None,
             template: Template::MessageBox,
             icon: IconSlot::chrome(&mut ctx.icons, WARNING_ICON, 32),
@@ -961,11 +967,11 @@ impl Explorer {
             focus: None,
             too_big: None,
             undo: None,
-            script: Some((open, asked)),
+            script: Some((open, question)),
             mount: false,
             job: None,
             in_zip: None,
-            consent: None,
+            consent,
             launcher: None,
         }))
     }
@@ -988,7 +994,7 @@ impl Explorer {
             _ => return Reply::redraw(),
         };
         let Some(Dialog::Confirm(Confirm {
-            script: Some((open, asked)),
+            script: Some((open, question)),
             mut paths,
             ..
         })) = self.take_up()
@@ -998,9 +1004,13 @@ impl Explorer {
         let Some(path) = paths.pop() else {
             return Reply::redraw_all();
         };
-        let notepad = asked == reprisefs::program::Asked::Script;
+        use reprisefs::program::Asked;
+        let notepad = question.asked == Asked::Script;
         let reply = match pick {
-            0 => self.open_file(&path, true, open, reprisefs::program::Confirm::Skip, ctx),
+            0 if question.asked == Asked::Allow => {
+                self.allow_and_run(path, open, question.shown(), ctx)
+            }
+            0 => self.open_file(&path, true, open, question.answered(), ctx),
             1 if notepad => Reply {
                 spawn: vec![reprisefs::program::notepad_argv(&path)],
                 spawn_app: Some(reprisefs::apps::AppId::from_static("reprise-notepad")),
