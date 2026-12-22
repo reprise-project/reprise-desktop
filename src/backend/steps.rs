@@ -11,10 +11,11 @@ use smithay::{
 
 use crate::compositor::State;
 
+use super::inherit::First;
 use super::links::{check_links, link_statuses, retrain_link};
-use super::outputs::{Probe, scan_connectors, set_mode};
+use super::outputs::{Probe, clear_unclaimed, scan_connectors, set_mode};
 use super::render::{callbacks_after_a_frame, render_waiting};
-use super::session::reset_device;
+use super::session::{first_frame, reset_device};
 use super::{Backend, Flip, Head, Screen, commit, device_added, is_master, screen_of};
 
 impl Backend {
@@ -364,6 +365,7 @@ fn quiet_step(state: &mut State) {
             if let Some(output) = b.parked.get(&head).map(|p| p.output.clone()) {
                 state.set_in_layout(&output, true);
             }
+            clear_unclaimed(state, head.node);
         }
         Step::Mode => {
             let now = Instant::now();
@@ -463,22 +465,24 @@ pub(super) fn watch(state: &mut State) {
 }
 
 /// Label outputs past `commit::STALL`. On every held output (`commit::held`) lock and sleep
-/// stop waiting for its cover and its clients get a frame callback each tick. False once
-/// nothing is out.
+/// stop waiting for its cover and its clients get a frame callback each tick. A first frame that
+/// stalled may reset the device (`first_frame`). False once nothing is out.
 fn watch_tick(state: &mut State) -> bool {
     let now = std::time::Instant::now();
     let Some(b) = state.backend.as_mut() else {
         return false;
     };
     let mut newly = false;
+    let mut stalls = Vec::new();
     for (_, d) in b.devices.iter_mut() {
         if d.reset.track.stall(now) {
             log::warn!("the device reset is still in the kernel after 2 s");
             newly = true;
         }
     }
-    for s in b.surfaces.values_mut() {
+    for (&head, s) in b.surfaces.iter_mut() {
         if s.track.stall(now) {
+            stalls.push((head, First::Stalled(s.track.phase())));
             let name = s.output.name();
             match s.track.phase() {
                 commit::Phase::Busy { kind, .. } => {
@@ -510,6 +514,9 @@ fn watch_tick(state: &mut State) -> bool {
     }
     for head in throttled {
         callbacks_after_a_frame(state, head, false);
+    }
+    for (head, first) in stalls {
+        first_frame(state, head, first);
     }
     on_quiet(state);
     if quiet(state) {

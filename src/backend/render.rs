@@ -34,9 +34,11 @@ use reprisescene::SurfacePass;
 
 use super::feedback;
 use super::gamma::{Gamma, flush_gamma};
+use super::inherit::First;
 use super::links::retrain_link;
 use super::outputs::power_off;
 use super::schedule::{Ask, queue_render, request};
+use super::session::first_frame;
 use super::steps::{on_quiet, watch};
 use super::{
     Flip, Head, InFlight, Out, Screen, Surface, Work, commit, lock, schedule, schedule_step,
@@ -132,6 +134,7 @@ pub(super) fn flipped(state: &mut State, head: Head, (time, seq, kind): Flip) {
     crate::sessionlock::presented(state, &output);
     crate::wake::presented(state, &output);
     crate::sessionfade::presented(state, &output);
+    first_frame(state, head, First::Shown);
     if redraw {
         render(state, head);
     } else {
@@ -290,6 +293,7 @@ pub(super) fn render(state: &mut State, head: Head) {
     let flags = frame_flags(shows_yuv(&mut b.renderer, &elements));
     let rendered = compositor.render_frame(&mut b.renderer, &elements, clear, flags);
     let modeset = compositor.surface().commit_pending();
+    let failed = rendered.is_err();
     let mut feedback = None;
     let drawn = match rendered {
         Ok(r) => {
@@ -406,6 +410,9 @@ pub(super) fn render(state: &mut State, head: Head) {
     if !flipping && !asked {
         state.glass.output_stopped(&output);
     }
+    if failed {
+        first_frame(state, head, First::Lost);
+    }
     watch(state);
 }
 
@@ -480,6 +487,7 @@ fn render_copy(
     let flags = frame_flags(shows_yuv(&mut b.renderer, &elements));
     let rendered = compositor.render_frame(&mut b.renderer, &elements, black, flags);
     let modeset = compositor.surface().commit_pending();
+    let failed = rendered.is_err();
     let (drawn, empty) = match rendered {
         Ok(r) => (!r.is_empty, r.is_empty),
         Err(e) => {
@@ -507,6 +515,9 @@ fn render_copy(
     }
     if flipping && modeset {
         crate::sessionfade::modeset(state, output);
+    }
+    if failed {
+        first_frame(state, head, First::Lost);
     }
     watch(state);
 }
@@ -795,6 +806,9 @@ pub(super) fn committed(state: &mut State, head: Head, done: commit::Done<Out>) 
     }
     if ok && done.kind == commit::Kind::Retrain {
         crate::sessionfade::modeset(state, &output);
+    }
+    if !ok && flipped_frame {
+        first_frame(state, head, First::Lost);
     }
     match after.vblank {
         Some(flip) => flipped(state, head, flip),

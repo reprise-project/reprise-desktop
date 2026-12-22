@@ -13,6 +13,7 @@ use smithay::{
 use crate::compositor::State;
 
 use super::gamma::{flush_gamma, read_lut};
+use super::inherit::{First, Then, after_first};
 use super::render::render_waiting;
 use super::steps::{gated, on_quiet, watch};
 use super::{Ask, Backend, Head, commit, inputfds, is_master, lock, schedule_all};
@@ -83,6 +84,7 @@ pub(crate) fn activate(state: &mut State) {
     log::info!("session active");
     let now = std::time::Instant::now();
     for (_, d) in b.devices.iter_mut() {
+        d.inherited = None;
         d.back.activated(now);
         if let Err(e) = d.drm.activate(false) {
             log::error!("drm activate: {e}");
@@ -152,6 +154,50 @@ pub(super) fn input_back(state: &mut State) {
     match token {
         Ok(t) => b.input_back = Some(t),
         Err(e) => log::error!("input resume timer: {e}"),
+    }
+}
+
+/// Turn everything on `node` off and start its outputs over, as a session return does.
+pub(super) fn reset_outputs(state: &mut State, node: DrmNode) {
+    let Some(b) = state.backend.as_mut() else {
+        return;
+    };
+    let Some(d) = b.devices.get_mut(node) else {
+        return;
+    };
+    d.inherited = None;
+    d.back.activated(std::time::Instant::now());
+    for (_, s) in b.surfaces.iter_mut().filter(|(h, _)| h.node == node) {
+        s.track.reset();
+        s.hw.unlit = true;
+    }
+    on_quiet(state);
+    schedule_all(state, Ask::Scene);
+}
+
+/// What became of the first frame of `head`'s output (`inherit::after_first`); nothing for a later
+/// frame.
+pub(super) fn first_frame(state: &mut State, head: Head, first: First) {
+    let Some(b) = state.backend.as_mut() else {
+        return;
+    };
+    let Some(s) = b.surfaces.get_mut(&head).filter(|s| s.hw.unseen) else {
+        return;
+    };
+    s.hw.unseen = first != First::Shown;
+    let name = s.output.name();
+    let others = (b.surfaces.iter()).any(|(h, s)| *h != head && h.node == head.node && s.hw.unseen);
+    let Some(d) = b.devices.get_mut(head.node) else {
+        return;
+    };
+    let unclaimed = d.inherited.as_ref().map(|lit| !lit.is_empty());
+    match after_first(unclaimed, others, first) {
+        Then::Keep => {}
+        Then::End => d.inherited = None,
+        Then::Reset => {
+            log::warn!("{name}: its first frame was lost: resetting the device");
+            reset_outputs(state, head.node);
+        }
     }
 }
 
