@@ -869,7 +869,7 @@ fn at_a_fractional_scale_a_client_is_sent_the_pixel_drawn_under_the_pointer() {
         h.state.update_layout();
         let mut c = h.connect();
         let t = h.map_toplevel(&mut c, "test.grid", 61, 41);
-        let sub = h.map_subsurface(&mut c, t, (7, 5), (11, 9), 0xff00_ff00);
+        let (sub, _) = h.map_subsurface(&mut c, t, (7, 5), (11, 9), 0xff00_ff00);
         let main = h.state.win(t.id).expect("the window").wl_surface().clone();
         h.state.move_to(t.id, 101, 51);
         if h.state.win(t.id).expect("the window").surface_origin().0 % 2 == 0 {
