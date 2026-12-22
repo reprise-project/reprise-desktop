@@ -110,6 +110,8 @@ list = Updates
 column-name = Name
 column-version = Version
 column-type = Type
+# The Version cell of a Flatpak update built again under the version installed.
+version-new-build = { $version } (new build)
 check-now = &Check Now
 install = &Install
 restart-now = &Restart Now
