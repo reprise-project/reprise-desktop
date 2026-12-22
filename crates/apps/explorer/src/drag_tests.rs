@@ -2849,7 +2849,8 @@ fn a_drag_out_of_a_compressed_folder_copies_out_as_it_starts_and_lets_go_if_noth
     assert_eq!(std::fs::read_to_string(copy).expect("copied"), "inside");
     staged.end(false);
     crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.drag_copies.is_empty());
-    assert!(!copy.parent().unwrap().exists(), "nothing holds its copies");
+    // Nothing holds its copies: they go on a thread.
+    crate::tests::wake_until(&mut ex, &mut ctx, |_| !copy.parent().unwrap().exists());
     assert!(ex.dialog().is_none());
 }
 
