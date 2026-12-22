@@ -54,7 +54,7 @@ fn alt_underlines_the_labels_and_the_accept_button() {
     let ink = cs.button_text.argb();
     // Each label's key is underlined one px under the baseline, and only with Alt.
     for (r, label) in [
-        (lay.lookin_label, lookin_label()),
+        (lay.lookin_label, lookin_label(d.fields.mode)),
         (lay.filename_label, filename_label(d.fields.mode)),
         (lay.filetype_label, filetype_label()),
     ] {

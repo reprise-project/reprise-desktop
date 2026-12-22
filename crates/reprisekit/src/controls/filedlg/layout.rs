@@ -1,9 +1,10 @@
 use super::{
-    CANCEL_DY, FIELD_BUTTON_GAP, FIELD_X, FILENAME_H, FILENAME_Y, FILETYPE_H, FILETYPE_Y, FileDlg,
-    GRIP, LABEL_DY, LOOKIN_H, LOOKIN_ICON_GAP, LOOKIN_ICON_PX, LOOKIN_ICON_X, LOOKIN_LABEL_X,
-    LOOKIN_X, LOOKIN_Y, Labels, Layout, MARGIN, PLACES_H, ROW_LABEL_X, SHELL_H, SHELL_X, SHELL_Y,
-    TOOLBAR_GAP, TOOLBAR_MARGIN, TOOLBAR_VIEWS, TOOLBAR_Y, cancel_label, filename_label,
-    filetype_label, key_around, lookin_label, rows, views_items,
+    CANCEL_DY, DlgMode, FIELD_BUTTON_GAP, FIELD_X, FILENAME_H, FILENAME_Y, FILETYPE_H, FILETYPE_Y,
+    FileDlg, GRIP, LABEL_DY, LOOKIN_H, LOOKIN_ICON_GAP, LOOKIN_ICON_PX, LOOKIN_ICON_X,
+    LOOKIN_LABEL_X, LOOKIN_X, LOOKIN_Y, Labels, Layout, MARGIN, PLACES_H, ROW_LABEL_X,
+    SAVEIN_LABEL_X, SHELL_H, SHELL_X, SHELL_Y, TOOLBAR_GAP, TOOLBAR_MARGIN, TOOLBAR_VIEWS,
+    TOOLBAR_Y, cancel_label, filename_label, filetype_label, key_around, lookin_label, rows,
+    views_items,
 };
 use crate::classic::widgets::{self, BUTTON_H, BUTTON_W};
 use crate::controls::combo;
@@ -70,9 +71,17 @@ impl FileDlg {
         let grow = line_growth(px) - line_growth(cm.text.base_px(px));
         let label_h = px as i32 + 2 + grow;
         let label_dy = u(LABEL_DY) - grow / 2;
-        let lookin_label_w = text.measure(&split_mnemonic(&lookin_label()).0, false, px);
+        let lookin_label_w = text.measure(
+            &split_mnemonic(&lookin_label(self.fields.mode)).0,
+            false,
+            px,
+        );
+        let lookin_label_x = match self.fields.mode {
+            DlgMode::Save => SAVEIN_LABEL_X,
+            DlgMode::Open | DlgMode::Folder => LOOKIN_LABEL_X,
+        };
         let lookin_label = Rect::new(
-            r.x + u(LOOKIN_LABEL_X),
+            r.x + u(lookin_label_x),
             r.y + u(LOOKIN_Y) + label_dy - 1,
             lookin_label_w,
             label_h,
@@ -262,7 +271,7 @@ impl FileDlg {
             label
         };
         let (lookin, filename, filetype) = (
-            keyed(lookin_label()),
+            keyed(lookin_label(self.fields.mode)),
             keyed(filename_label(self.fields.mode)),
             keyed(filetype_label()),
         );
