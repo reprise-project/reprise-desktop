@@ -6,7 +6,7 @@ use repriseapp::{Ctx, KeyInput, Reply};
 use reprisefs::batchrename;
 use reprisefs::deadline::Gate;
 use reprisefs::listing::Item;
-use reprisefs::names::{Verdict, failed_text, verdict};
+use reprisefs::names::{self, Verdict, failed_text, verdict};
 use reprisefs::undo::{FileId, Undoable, file_id};
 use reprisekit::controls::batchrename as renamebox;
 use reprisekit::controls::form::{self, Form};
@@ -735,9 +735,7 @@ impl Explorer {
         };
         let base = match first.is_dir {
             true => first.name.clone(),
-            false => std::path::Path::new(&first.name)
-                .file_stem()
-                .map_or_else(|| first.name.clone(), |s| s.to_string_lossy().into_owned()),
+            false => names::stem(&first.name).to_string(),
         };
         let paths: Vec<PathBuf> = picked.iter().map(|it| it.path.clone()).collect();
         let dirs = picked.iter().map(|it| it.is_dir).collect();
