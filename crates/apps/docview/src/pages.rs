@@ -10,7 +10,7 @@ use std::hash::{Hash, Hasher};
 use std::ops::Range;
 
 use super::*;
-use reprisekit::access::ROOT;
+use reprisekit::access::{self, ROOT, accesskit};
 use reprisekit::controls::imageview::{self, Layout};
 use reprisekit::controls::pagecolumn::{self, Column, Spread};
 use reprisekit::look::widgets::draw_workspace;
@@ -562,24 +562,28 @@ impl Viewer {
         match &self.blank {
             Blank::Nothing => tr!("no-document"),
             Blank::Opening => String::new(),
+            Blank::Locked => tr!("protected"),
             Blank::Failed(e) => e.clone(),
         }
     }
 
     /// The document as a node holding a node per page in view, each named by its number and
     /// holding its text once read ([`Viewer::access_text`]).
-    pub(crate) fn access_pages(
-        &mut self,
-        tree: &mut Tree,
-        ctx: &Ctx,
-    ) -> reprisekit::access::accesskit::NodeId {
+    pub(crate) fn access_pages(&mut self, tree: &mut Tree, ctx: &Ctx) -> accesskit::NodeId {
         let name = (self.path.as_deref())
             .and_then(Path::file_name)
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default();
         let Some(f) = self.frame(ctx) else {
             let area = self.page_area(ctx);
-            return pagecolumn::access(tree, ROOT, area, &name, &[], |_| String::new());
+            let doc = pagecolumn::access(tree, ROOT, area, &name, &[], |_| String::new());
+            let text = self.blank_text();
+            if !text.is_empty() {
+                let mut n = access::static_text(area, &text, true);
+                n.set_live(accesskit::Live::Polite);
+                tree.push(doc, "blank", n);
+            }
+            return doc;
         };
         let d = self.d();
         let logical = |r: Rect| {

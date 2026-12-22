@@ -6,7 +6,7 @@ use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 
 use crate::client::{Deadlines, OpenError, PageError, Program, Session};
-use crate::proto::{self, Ask, Entry, Opened};
+use crate::proto::{self, Ask, Entry, Opened, Password};
 use crate::render::{Args, Limits};
 use crate::turn::Turn;
 use crate::worker::{Got, Job, Msg, Want, Worker};
@@ -170,9 +170,13 @@ fn print_preview_then_print_on_another_thread_draws_every_page() {
     reply.extend(picture());
     reply.extend(picture());
     let program = replying(&reply, &dir);
-    let Doc::Pages { draw, .. } =
-        crate::print::doc(program, QUICK, Arc::new(vec![0; 4]), doc.pages)
-    else {
+    let Doc::Pages { draw, .. } = crate::print::doc(
+        program,
+        QUICK,
+        Arc::new(vec![0; 4]),
+        Password::default(),
+        doc.pages,
+    ) else {
         panic!("pages")
     };
     let preview = draw.clone();
@@ -197,7 +201,14 @@ fn a_stop_ends_an_open_under_way() {
         later.store(true, Ordering::Relaxed);
     });
     let started = Instant::now();
-    let got = Session::open_unless(&replying(b"", &dir), &args(), b"%PDF", slow, &stop);
+    let got = Session::open_unless(
+        &replying(b"", &dir),
+        &args(),
+        b"%PDF",
+        &Password::default(),
+        slow,
+        &stop,
+    );
     let Err(OpenError::Lost(why)) = got else {
         panic!("lost")
     };
@@ -208,9 +219,13 @@ fn a_stop_ends_an_open_under_way() {
 /// A two-page print job of [`ASK`]-sized pages on `program`; whether page 1 printed.
 fn prints_first_page(program: Program) -> bool {
     use repriseapp::print::Doc;
-    let Doc::Pages { draw, .. } =
-        crate::print::doc(program, QUICK, Arc::new(vec![0; 4]), vec![(2.0, 1.0); 2])
-    else {
+    let Doc::Pages { draw, .. } = crate::print::doc(
+        program,
+        QUICK,
+        Arc::new(vec![0; 4]),
+        Password::default(),
+        vec![(2.0, 1.0); 2],
+    ) else {
         panic!("pages")
     };
     draw(0, (2, 1)).is_some()
@@ -241,8 +256,16 @@ fn print_starts_a_spent_renderer_again_and_not_one_its_page_brought_down() {
 
 /// A worker on a stand-in renderer, `doc.pdf` opened as document 1.
 fn worker_on(program: Program, dir: &tempfile::TempDir) -> (Worker<u32>, Receiver<Msg<u32>>) {
+    worker_within(QUICK, program, dir)
+}
+
+fn worker_within(
+    deadlines: Deadlines,
+    program: Program,
+    dir: &tempfile::TempDir,
+) -> (Worker<u32>, Receiver<Msg<u32>>) {
     let (post, rx) = repriseapp::Poster::channel(repriseapp::Waker::noop());
-    let w = Worker::spawn(program, QUICK, post);
+    let w = Worker::spawn(program, deadlines, post);
     let file = dir.path().join("doc.pdf");
     std::fs::write(&file, b"%PDF").unwrap();
     w.open(1, file);
@@ -394,6 +417,63 @@ fn a_fifo_or_a_link_to_a_device_is_refused_without_waiting() {
         assert!(bytes.is_none());
     }
     assert_eq!(starts(&dir), 0, "no renderer started");
+}
+
+#[test]
+fn an_open_given_up_ends_its_renderer_and_leaves_the_document_before_it_to_draw() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut first = opened_reply();
+    first.extend(picture());
+    let slow = Deadlines {
+        open: Duration::from_secs(60),
+        ..QUICK
+    };
+    let program = scripted(&[&first, b""], "exec sleep 60", &dir);
+    let (w, rx) = worker_within(slow, program, &dir);
+    w.open(2, dir.path().join("doc.pdf"));
+    let started = Instant::now();
+    while starts(&dir) < 2 && started.elapsed() < Duration::from_secs(10) {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(w.stay(3), "nothing of the second has opened");
+    let Ok(Msg::Opened { doc, .. }) = rx.recv_timeout(Duration::from_secs(10)) else {
+        panic!("the open ends long before its deadline")
+    };
+    assert!(
+        matches!(&doc, Err(OpenError::Lost(why)) if why == "stopped"),
+        "{doc:?}"
+    );
+    w.want(vec![want(1)], 0);
+    assert_eq!(next_drawn(&rx).2, Ok(vec![7, 7]), "the first one's picture");
+    assert_eq!(starts(&dir), 2);
+}
+
+#[test]
+fn an_open_is_given_up_until_its_document_has_the_renderer() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut second = opened_of(2);
+    second.extend(picture());
+    let program = scripted(&[&opened_reply(), &second], "exec sleep 30", &dir);
+    let (w, rx) = worker_on(program, &dir);
+    let next = |rx: &Receiver<Msg<u32>>| match rx.recv_timeout(Duration::from_secs(30)) {
+        Ok(Msg::Opened { doc, .. }) => doc.is_ok(),
+        _ => panic!("opened"),
+    };
+    w.open(2, dir.path().join("gone.pdf"));
+    assert!(!next(&rx));
+    assert!(w.stay(3), "it failed");
+    w.open(4, dir.path().join("doc.pdf"));
+    assert!(next(&rx));
+    assert!(!w.stay(5), "it opened");
+    w.want(vec![want(1)], 0);
+    let Ok(Msg::Drawn {
+        generation, got, ..
+    }) = rx.recv_timeout(Duration::from_secs(30))
+    else {
+        panic!("drawn")
+    };
+    assert!(got.is_ok(), "{got:?}");
+    assert_eq!(generation, 4, "the document that opened goes on");
 }
 
 /// A worker whose first renderer opens and then hangs on every ask, and whose later ones hold

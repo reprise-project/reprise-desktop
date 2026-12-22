@@ -38,6 +38,7 @@ serde = { workspace = true, features = ["derive"] }
 toml.workspace = true
 # The version hayro reads fonts with, for a font program's ascent and descent: moves with hayro.
 skrifa = "0.50"
+zeroize.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

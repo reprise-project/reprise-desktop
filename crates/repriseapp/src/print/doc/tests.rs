@@ -460,6 +460,7 @@ fn a_document_prints_each_page_on_its_own_sheet_drawn_at_300_dpi_of_its_place() 
             sizes,
             draw,
             copy: None,
+            protected: false,
         },
         s,
         "a.pdf",
@@ -511,6 +512,7 @@ fn a_copied_page_prints_as_its_form_where_its_picture_would_go_and_the_rest_are_
             sizes,
             draw,
             copy: None,
+            protected: false,
         },
         s.clone(),
         "a.pdf",
@@ -575,6 +577,7 @@ fn the_pages_in_range_are_copied_once_numbered_from_the_writers_next_object() {
             sizes: vec![(72.0, 72.0); 4],
             draw,
             copy: Some(copy),
+            protected: false,
         },
         a4(10 * MM),
         "a.pdf",
@@ -622,6 +625,7 @@ fn copied_doc(pages: usize, copy: PageCopier) -> Laid {
         sizes: vec![(72.0, 72.0); pages],
         draw,
         copy: Some(copy),
+        protected: false,
     };
     Laid::new(doc, a4(10 * MM), "a.pdf")
 }

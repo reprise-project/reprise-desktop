@@ -64,6 +64,9 @@ impl Viewer {
         if let Some(r) = on_part {
             return r;
         }
+        if matches!(k.sym, keysym::RETURN | keysym::KP_ENTER) && self.ask_again() {
+            return Reply::none();
+        }
         if k.sym == keysym::ESCAPE && (self.seek.is_some() || self.copying.is_some()) {
             self.seek = None;
             self.copying = None;
@@ -222,6 +225,9 @@ impl Viewer {
             return Reply::resize();
         }
         self.focus = Focus::Pages;
+        if self.ask_again() {
+            return Reply::redraw();
+        }
         let shift = matches!(p, PointerInput::Press { mods, .. } if mods.shift);
         let in_view = self.frame(ctx).is_some_and(|f| f.lay.view.contains(x, y));
         let had = self.selection.is_some();
@@ -388,6 +394,10 @@ impl Viewer {
             };
         }
         match ev {
+            Event::Focus(true) => {
+                self.keyboard_entered();
+                Reply::redraw()
+            }
             Event::Key(k) => {
                 let tip = self.hide_tip();
                 let r = self.key(k, ctx);
@@ -428,7 +438,7 @@ impl Viewer {
             }
             Event::Tick if self.selecting.is_some() => self.autoscroll(ctx),
             Event::Tick => self.toolbar_tick(),
-            Event::Resized | Event::Focus(_) => Reply::redraw(),
+            Event::Resized => Reply::redraw(),
             _ => Reply::none(),
         }
     }

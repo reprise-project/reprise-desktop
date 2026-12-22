@@ -5351,6 +5351,7 @@ dependencies = [
  "skrifa 0.50.0",
  "tempfile",
  "toml",
+ "zeroize",
 ]
 
 [[package]]

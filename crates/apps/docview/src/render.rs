@@ -11,7 +11,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use hayro::hayro_interpret::InterpreterSettings;
-use hayro::hayro_interpret::hayro_syntax::{LoadPdfError, Pdf};
+use hayro::hayro_interpret::hayro_syntax::{DecryptionError, LoadPdfError, Pdf};
 use hayro::hayro_interpret::util::TransformExt;
 use hayro::kurbo::Affine;
 use hayro::vello_cpu::color::palette::css::WHITE;
@@ -126,16 +126,16 @@ pub fn main(args: &[OsString]) -> i32 {
 /// not pile up over a long document.
 const CACHE_PAGES: u32 = 32;
 
-/// Reads the file on `input`, answers on `output` whether it opened, then answers each ask
-/// until `input` ends.
+/// Reads the password and the file on `input`, answers on `output` whether it opened, then
+/// answers each ask until `input` ends.
 pub fn serve(
     input: &mut impl Read,
     output: &mut impl Write,
     limits: Limits,
     fonts: Mapped,
 ) -> io::Result<()> {
-    let len = match proto::read_hello(input)? {
-        Ok(len) => len,
+    let (len, password) = match proto::read_hello(input)? {
+        Ok(hello) => hello,
         Err(other) => {
             let why = format!("asked in protocol {other}, it speaks {}", proto::PROTOCOL);
             return proto::write_not_opened(output, &NotOpened::Unreadable(why));
@@ -151,10 +151,17 @@ pub fn serve(
         return proto::write_not_opened(output, &NotOpened::Unreadable(why));
     }
     input.take(len).read_to_end(&mut bytes)?;
-    let pdf = match catch_unwind(AssertUnwindSafe(|| Pdf::new(bytes))) {
+    let read = catch_unwind(AssertUnwindSafe(|| {
+        Pdf::new_with_password(bytes, password.as_str())
+    }));
+    drop(password);
+    let pdf = match read {
         Ok(Ok(pdf)) => pdf,
-        Ok(Err(LoadPdfError::Decryption(_))) => {
+        Ok(Err(LoadPdfError::Decryption(DecryptionError::PasswordProtected))) => {
             return proto::write_not_opened(output, &NotOpened::Encrypted);
+        }
+        Ok(Err(LoadPdfError::Decryption(_))) => {
+            return proto::write_not_opened(output, &NotOpened::Unsupported);
         }
         Ok(Err(LoadPdfError::Invalid)) => {
             let why = "not a PDF this renderer reads, or damaged".to_string();
@@ -321,7 +328,9 @@ fn argb(pixmap: &Pixmap) -> impl Iterator<Item = u32> + '_ {
 mod tests {
     use super::*;
     use crate::fixture;
+    use crate::proto::Password;
     use crate::turn::Turn;
+    use repriseapp::print::pdf::{Content, Copied, Page, Writer};
 
     const LIMITS: Limits = Limits {
         file: 1 << 20,
@@ -330,8 +339,7 @@ mod tests {
 
     /// The replies to opening `file` and to `asks`, in one run of [`serve`].
     fn run(file: &[u8], asks: &[Ask]) -> Vec<u8> {
-        let mut input = Vec::new();
-        proto::write_hello(&mut input, file.len() as u64).unwrap();
+        let mut input = proto::hello(file.len() as u64, &Password::default()).to_vec();
         input.extend_from_slice(file);
         for a in asks {
             input.extend(a.to_bytes());
@@ -344,8 +352,7 @@ mod tests {
     #[test]
     fn a_text_ask_gets_the_page_glyphs_and_one_past_the_last_page_fails() {
         let file = fixture::pages(&[(200, 100), (100, 300)]);
-        let mut input = Vec::new();
-        proto::write_hello(&mut input, file.len() as u64).unwrap();
+        let mut input = proto::hello(file.len() as u64, &Password::default()).to_vec();
         input.extend_from_slice(&file);
         input.extend(Request::Text(1).to_bytes());
         input.extend(Request::Text(2).to_bytes());
@@ -360,12 +367,30 @@ mod tests {
         assert!(r.is_empty());
     }
 
+    /// The text of a print job holding the first page of `copied`, copied with its objects from
+    /// 3, at its own size `w` x `h`.
+    fn job_text(copied: Copied, (w, h): (f64, f64)) -> String {
+        let mut job = Writer::new();
+        let forms = job.copy(|first| (first == 3).then_some(copied));
+        let form = forms[0].expect("the copied page's form");
+        let page = Page {
+            size: (w + 20.0, h + 20.0),
+            content: Content::Form {
+                form,
+                at: [10.0, 10.0, w, h],
+                turns: 0,
+            },
+        };
+        assert!(job.page(&page));
+        let job = Pdf::new(job.finish().unwrap()).expect("the job reads without a password");
+        let glyphs = glyphs::glyphs(&job.pages()[0], &InterpreterSettings::default());
+        glyphs.iter().map(|g| g.text.as_str()).collect()
+    }
+
     #[test]
     fn a_copy_ask_copies_its_pages_into_a_job_that_reads_their_text() {
-        use repriseapp::print::pdf::{Content, Page, Writer};
         let file = fixture::annotated(&[(200, 100), (100, 300), (50, 50)], 2);
-        let mut input = Vec::new();
-        proto::write_hello(&mut input, file.len() as u64).unwrap();
+        let mut input = proto::hello(file.len() as u64, &Password::default()).to_vec();
         input.extend_from_slice(&file);
         let copy = Request::Copy {
             from: 1,
@@ -386,24 +411,9 @@ mod tests {
             "the annotated page and the one past the last are left to draw"
         );
 
-        let mut job = Writer::new();
-        let forms = job.copy(|first| (first == 3).then_some(copied));
-        let form = forms[0].expect("the copied page's form");
-        let page = Page {
-            size: (595.0, 842.0),
-            content: Content::Form {
-                form,
-                at: [10.0, 10.0, 100.0, 300.0],
-                turns: 0,
-            },
-        };
-        assert!(job.page(&page));
-        let job = Pdf::new(job.finish().unwrap()).expect("the job reads");
-        let pages = job.pages();
-        let glyphs = glyphs::glyphs(&pages[0], &InterpreterSettings::default());
-        let text: String = glyphs.iter().map(|g| g.text.as_str()).collect();
         assert_eq!(
-            text, "Page 2",
+            job_text(copied, (100.0, 300.0)),
+            "Page 2",
             "the job's page holds the text, not a picture of it"
         );
     }
@@ -524,8 +534,7 @@ mod tests {
             opened(b"%PDF-1.7\nnot really"),
             Err(NotOpened::Unreadable(_))
         ));
-        let mut input = Vec::new();
-        proto::write_hello(&mut input, LIMITS.file + 1).unwrap();
+        let input = proto::hello(LIMITS.file + 1, &Password::default()).to_vec();
         let mut out = Vec::new();
         serve(&mut input.as_slice(), &mut out, LIMITS, Mapped::default()).unwrap();
         assert!(matches!(
@@ -541,5 +550,41 @@ mod tests {
         assert_eq!(doc.pages.len(), 3);
         assert_eq!(doc.outline.len(), 7);
         assert_eq!(doc.outline[2].title, "Section by name");
+    }
+
+    #[test]
+    fn a_protected_file_opens_with_its_password_alone_and_copies_decrypted() {
+        let file = fixture::protected();
+        let replies = |password: &str, request: &[u8]| {
+            let password = Password::new(zeroize::Zeroizing::new(password.into()));
+            let mut input = proto::hello(file.len() as u64, &password).to_vec();
+            input.extend_from_slice(&file);
+            input.extend_from_slice(request);
+            let mut out = Vec::new();
+            serve(&mut input.as_slice(), &mut out, LIMITS, Mapped::default()).unwrap();
+            out
+        };
+        for wrong in ["", "olive", "Olive-42"] {
+            let opened = proto::read_opened(&mut replies(wrong, &[]).as_slice()).unwrap();
+            assert_eq!(opened, Err(NotOpened::Encrypted), "{wrong:?}");
+        }
+        let out = replies(fixture::PASSWORD, &Request::Text(0).to_bytes());
+        let mut r = out.as_slice();
+        let doc = proto::read_opened(&mut r).unwrap().unwrap();
+        assert_eq!(doc.pages, [(612.0, 792.0)]);
+        let glyphs = proto::read_glyphs(&mut r, doc.pages[0]).unwrap().unwrap();
+        let text: String = glyphs.iter().map(|g| g.text.as_str()).collect();
+        assert_eq!(text, "Page 1");
+
+        let copy = Request::Copy {
+            from: 0,
+            to: 1,
+            first: 3,
+        };
+        let out = replies(fixture::PASSWORD, &copy.to_bytes());
+        let mut r = out.as_slice();
+        proto::read_opened(&mut r).unwrap().unwrap();
+        let copied = proto::read_copied(&mut r, 1).unwrap().unwrap();
+        assert_eq!(job_text(copied, (612.0, 792.0)), "Page 1");
     }
 }

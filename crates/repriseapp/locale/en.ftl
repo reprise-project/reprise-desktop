@@ -110,6 +110,8 @@ print-network-printer = { $name } on { $host }
 print-failed = The document was not printed. { $why }
 # The Print dialog's row that writes a PDF file in place of printing, and the title of the Save dialog it opens.
 print-save-as-pdf = Save as PDF
+# The Print dialog's Comment on that row for a document that needed a password; one short line.
+print-pdf-no-password = The PDF will have no password
 print-pdf-files = PDF Documents (*.pdf)
 # The Save dialog's button; & marks its access key.
 print-pdf-save = &Save

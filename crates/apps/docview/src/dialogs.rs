@@ -69,12 +69,13 @@ impl Viewer {
     }
 
     /// The document's pages, each drawn for the sheet by a renderer of the drawing thread's own.
-    fn print_doc(&self) -> Option<(repriseapp::print::Doc, String)> {
+    pub(crate) fn print_doc(&self) -> Option<(repriseapp::print::Doc, String)> {
         let doc = self.doc.as_ref()?;
         let pages = print::doc(
             Program::this(),
             DEADLINES,
             doc.bytes.clone(),
+            doc.password.clone(),
             doc.pages.clone(),
         );
         let title = (self.path.as_deref())

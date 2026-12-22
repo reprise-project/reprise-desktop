@@ -123,8 +123,9 @@ struct Rows {
 impl Rows {
     /// The listed printers and Save as PDF, which comes first when no queue is the default and
     /// last otherwise; and the row picked at first, the default queue's or Save as PDF. With no
-    /// printer listed, Save as PDF's Comment says why.
-    fn of(queues: &Result<cups::Queues, cups::Error>) -> (Rows, usize) {
+    /// printer listed, Save as PDF's Comment says why; for a `protected` document it says that the
+    /// PDF has no password.
+    fn of(queues: &Result<cups::Queues, cups::Error>, protected: bool) -> (Rows, usize) {
         let list = queues.as_ref().map_or(&[][..], |q| &q.list);
         let default = (queues.as_ref().ok().and_then(|q| q.default.as_deref()))
             .and_then(|d| list.iter().position(|p| p.name == d));
@@ -136,7 +137,10 @@ impl Rows {
         };
         let pdf = Dest {
             name: tr!("print-save-as-pdf"),
-            info: why.map(NoDest::text).unwrap_or_default(),
+            info: match protected {
+                true => tr!("print-pdf-no-password"),
+                false => why.map(NoDest::text).unwrap_or_default(),
+            },
             ..Default::default()
         };
         let pdf = (Target::Pdf, pdf);
@@ -915,7 +919,7 @@ impl Printing {
         if let Err(e) = &l.queues {
             log::info!("print: no printers listed: {e:?}");
         }
-        let (listing, at) = Rows::of(&l.queues);
+        let (listing, at) = Rows::of(&l.queues, l.laid.protected());
         *form = printdlg::form(Some(&listing.dests), at, l.laid.pages());
         **prefs = prefs_on(&listing.dests, at);
         *prefs_at = at;
@@ -1345,20 +1349,20 @@ mod tests {
     #[test]
     fn save_as_pdf_comes_first_and_picked_unless_a_printer_is_the_default() {
         let q = queues(&["Laser", "Office"], Some("Office"));
-        let (rows, at) = Rows::of(&Ok(q));
+        let (rows, at) = Rows::of(&Ok(q), false);
         let pdf = Target::Pdf;
         assert_eq!(rows.targets, [Target::Queue(0), Target::Queue(1), pdf]);
         assert_eq!(at, 1, "the default printer is picked");
-        let (rows, at) = Rows::of(&Ok(queues(&["Laser"], None)));
+        let (rows, at) = Rows::of(&Ok(queues(&["Laser"], None)), false);
         assert_eq!((rows.targets, at), (vec![pdf, Target::Queue(0)], 0));
         assert_eq!(rows.dests[0].name, "Save as PDF");
-        let (rows, at) = Rows::of(&Err(cups::Error::NotRunning));
+        let (rows, at) = Rows::of(&Err(cups::Error::NotRunning), false);
         assert_eq!((rows.targets, at), (vec![pdf], 0), "with no print service");
     }
 
     /// The Comment row of the dialog opened on `queues`, with its first pick.
     fn comment(queues: Result<cups::Queues, cups::Error>) -> String {
-        let (rows, at) = Rows::of(&queues);
+        let (rows, at) = Rows::of(&queues, false);
         let f = printdlg::form(Some(&rows.dests), at, 1);
         match f.item(printdlg::COMMENT).map(|i| &i.control) {
             Some(form::Control::Label { text, .. }) => text.clone(),
@@ -1378,6 +1382,23 @@ mod tests {
             "The printers could not be listed"
         );
         assert_eq!(comment(Ok(queues(&["Laser"], None))), "");
+    }
+
+    #[test]
+    fn save_as_pdf_says_that_a_protected_documents_pdf_has_no_password() {
+        let said = "The PDF will have no password";
+        for queues in [Ok(queues(&["Laser"], None)), Err(cups::Error::NotRunning)] {
+            let (rows, _) = Rows::of(&queues, true);
+            let pdf = rows.targets.iter().position(|t| *t == Target::Pdf).unwrap();
+            assert_eq!(rows.dests[pdf].info, said);
+            let others = rows.dests.iter().filter(|d| d.info == said).count();
+            assert_eq!(others, 1, "no printer says it");
+        }
+        let over = reprisekit::interfaces::form_overflows(|_, _, _| {
+            let (rows, at) = Rows::of(&Ok(cups::Queues::default()), true);
+            vec![("protected".into(), printdlg::form(Some(&rows.dests), at, 1))]
+        });
+        assert!(over.is_empty(), "{}", over.join("\n"));
     }
 
     #[test]

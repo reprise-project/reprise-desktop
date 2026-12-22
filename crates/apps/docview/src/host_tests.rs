@@ -33,8 +33,7 @@ const LIMITS: Limits = Limits {
 
 /// The renderer's replies to opening `file` and to `jobs`, from one run of [`render::serve`].
 fn serve(file: &[u8], jobs: &[Job]) -> Vec<u8> {
-    let mut input = Vec::new();
-    proto::write_hello(&mut input, file.len() as u64).unwrap();
+    let mut input = proto::hello(file.len() as u64, &Password::default()).to_vec();
     input.extend_from_slice(file);
     for j in jobs {
         let request = match *j {
@@ -1767,10 +1766,10 @@ fn a_document_that_cannot_open_says_why_and_a_failed_page_is_not_asked_again() {
     v.load();
     v.handle(Msg::Opened {
         generation: v.generation,
-        doc: Err(OpenError::Encrypted),
+        doc: Err(OpenError::Unsupported),
         bytes: None,
     });
-    assert_eq!(v.blank_text(), tr!("protected"));
+    assert_eq!(v.blank_text(), tr!("unsupported"));
     assert!(!v.row_live(title::FILE, row::PRINT));
     let mut v = opened(fixture::pages(&[(612, 792)]));
     let mut ctx = test_ctx();
@@ -2861,4 +2860,152 @@ fn turned_and_two_page_views_are_pinned_per_interface_and_scale() {
     }
     let file = reprisekit::crate_dir!().join("tests/pins/turned.txt");
     reprisekit::pins::check_file(&file, &got);
+}
+
+/// The answer to the open under way: `file` read with the password the viewer gave it.
+fn answer(v: &mut Viewer, file: &[u8]) {
+    let mut input = proto::hello(file.len() as u64, v.lock.tried()).to_vec();
+    input.extend_from_slice(file);
+    let mut out = Vec::new();
+    render::serve(&mut input.as_slice(), &mut out, LIMITS, Mapped::default()).unwrap();
+    let doc = proto::read_opened(&mut out.as_slice()).unwrap();
+    v.handle(Msg::Opened {
+        generation: v.generation,
+        doc: doc.map_err(|_| OpenError::Encrypted),
+        bytes: Some(Arc::new(file.to_vec())),
+    });
+}
+
+fn press_in(v: &mut Viewer, win: WinId, sym: u32, ctx: &mut Ctx) {
+    let utf8 = (char::from_u32(sym).filter(char::is_ascii_graphic)).map(String::from);
+    let ev = Event::Key(KeyInput {
+        sym,
+        mods: Mods::default(),
+        edit: reprisekit::textedit::key_for(sym, false, false, utf8.as_deref()),
+        utf8,
+    });
+    v.event(win, ev, ctx);
+}
+
+fn type_password(v: &mut Viewer, typed: &str, ctx: &mut Ctx) {
+    for ch in typed.chars() {
+        press_in(v, PASSWORD, ch as u32, ctx);
+    }
+    press_in(v, PASSWORD, keysym::RETURN, ctx);
+}
+
+fn asks_password(v: &Viewer) -> bool {
+    v.children().iter().any(|c| c.id == PASSWORD && c.modal)
+}
+
+#[test]
+fn a_protected_document_asks_for_its_password_until_one_opens_it() {
+    let file = fixture::protected();
+    let mut v = Viewer::new(Some("/docs/payslip.pdf".into()));
+    let mut ctx = test_ctx();
+    v.load();
+    answer(&mut v, &file);
+    v.event(MAIN, Event::Resized, &mut ctx);
+    assert!(!asks_password(&v), "not before the window has the keyboard");
+    v.event(MAIN, Event::Focus(true), &mut ctx);
+    assert!(asks_password(&v));
+
+    type_password(&mut v, "olive", &mut ctx);
+    assert_eq!(v.lock.tried().as_str(), "olive");
+    answer(&mut v, &file);
+    assert!(asks_password(&v), "a wrong password asks again");
+    assert!(v.doc.is_none());
+
+    type_password(&mut v, fixture::PASSWORD, &mut ctx);
+    answer(&mut v, &file);
+    v.event(MAIN, Event::Resized, &mut ctx);
+    assert!(!asks_password(&v));
+    let doc = v.doc.as_ref().expect("the document");
+    assert_eq!(doc.password.as_str(), fixture::PASSWORD, "kept to print");
+    let (printed, _) = v.print_doc().unwrap();
+    let protected = |d| matches!(d, repriseapp::print::Doc::Pages { protected, .. } if protected);
+    assert!(protected(printed), "the Print dialog can say so");
+    v.load();
+    assert!(v.lock.tried().as_str().is_empty());
+}
+
+#[test]
+fn cancel_leaves_the_blank_page_which_asks_again_on_enter() {
+    let file = fixture::protected();
+    let mut v = Viewer::new(Some("/docs/payslip.pdf".into()));
+    let mut ctx = test_ctx();
+    v.event(MAIN, Event::Focus(true), &mut ctx);
+    v.load();
+    answer(&mut v, &file);
+    v.event(MAIN, Event::Resized, &mut ctx);
+    press_in(&mut v, PASSWORD, keysym::ESCAPE, &mut ctx);
+    assert!(!asks_password(&v));
+    assert_eq!(v.blank_text(), tr!("protected"));
+    let mut tree = Tree::window("T", ctx.size);
+    v.access(MAIN, &mut tree, &ctx);
+    assert!(tree.find(Role::Label, &tr!("protected")).is_some(), "read");
+    press_in(&mut v, MAIN, keysym::RETURN, &mut ctx);
+    assert!(asks_password(&v));
+}
+
+#[test]
+fn cancel_leaves_the_document_that_was_showing() {
+    let mut v = opened(fixture::pages(&[(200, 100), (100, 300)]));
+    let mut ctx = test_ctx();
+    v.event(MAIN, Event::Focus(true), &mut ctx);
+    v.open_picked("/docs/payslip.pdf".into());
+    answer(&mut v, &fixture::protected());
+    v.event(MAIN, Event::Resized, &mut ctx);
+    assert!(asks_password(&v));
+    type_password(&mut v, fixture::PASSWORD, &mut ctx);
+    assert_eq!(v.lock.tried().as_str(), fixture::PASSWORD);
+    let trying = v.generation;
+    v.event(PASSWORD, Event::CloseRequest, &mut ctx);
+    assert!(!asks_password(&v));
+    assert!(
+        v.error.shown().is_none(),
+        "no box says what Cancel already did"
+    );
+    assert_ne!(v.generation, trying, "a late answer is not taken");
+    assert_eq!(v.page_count(), 2);
+    assert_eq!(v.path.as_deref(), Some(Path::new("/docs/manual.pdf")));
+}
+
+#[test]
+fn cancel_after_the_password_opened_the_document_shows_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("payslip.pdf");
+    std::fs::write(&path, b"%PDF").unwrap();
+    let reply = dir.path().join("reply");
+    std::fs::write(&reply, serve(&fixture::pages(&[(200, 100)]), &[])).unwrap();
+    let program = Program {
+        path: "/bin/sh".into(),
+        arg0: "sh".into(),
+        lead: vec![
+            "-c".into(),
+            format!("cat '{}'; exec sleep 30", reply.display()).into(),
+            "sh".into(),
+        ],
+    };
+    let (post, rx) = Poster::channel(repriseapp::Waker::noop());
+    let mut v = opened(fixture::pages(&[(200, 100), (100, 300)]));
+    let mut ctx = test_ctx();
+    v.event(MAIN, Event::Focus(true), &mut ctx);
+    v.open_picked(path.clone());
+    answer(&mut v, &fixture::protected());
+    v.event(MAIN, Event::Resized, &mut ctx);
+    assert!(asks_password(&v));
+
+    v.worker = Some(Worker::spawn(program, DEADLINES, post));
+    type_password(&mut v, fixture::PASSWORD, &mut ctx);
+    let late = rx
+        .recv_timeout(std::time::Duration::from_secs(10))
+        .expect("an answer");
+    press_in(&mut v, PASSWORD, keysym::ESCAPE, &mut ctx);
+    assert!(!asks_password(&v));
+    assert!(v.handle(late), "the document the renderer draws is taken");
+    assert_eq!(v.path.as_deref(), Some(path.as_path()));
+    let doc = v.doc.as_ref().expect("the document");
+    assert_eq!(doc.pages.len(), 1);
+    assert_eq!(doc.password.as_str(), fixture::PASSWORD);
 }

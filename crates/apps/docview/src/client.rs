@@ -1,8 +1,8 @@
 //! The viewer's side of a renderer: the program started confined ([`helper::spawn`]) with an
-//! empty environment, the file written once, then one [`Ask`] at a time. Writes and replies run
-//! under a wall-clock deadline; a renderer past it, or one whose reply breaks the protocol, is
-//! killed, the end of its stderr logged, and the session is over. The caller starts another
-//! for the next page. A renderer dies with the thread that started it.
+//! empty environment, the password and the file written once, then one [`Ask`] at a time. Writes
+//! and replies run under a wall-clock deadline; a renderer past it, or one whose reply breaks the
+//! protocol, is killed, the end of its stderr logged, and the session is over. The caller starts
+//! another for the next page. A renderer dies with the thread that started it.
 
 use std::ffi::OsString;
 use std::io::{self, Read, Write};
@@ -18,7 +18,7 @@ use std::time::{Duration, Instant};
 use repriseapp::print::pdf::Copied;
 use repriseconfine::helper;
 
-use crate::proto::{self, Ask, Bad, Glyph, NotOpened, Opened, Request};
+use crate::proto::{self, Ask, Bad, Glyph, NotOpened, Opened, Password, Request};
 use crate::render::Args;
 
 /// How the renderer is started: the executable, the name it runs as and any arguments ahead of
@@ -63,7 +63,10 @@ const STOP_POLL: Duration = Duration::from_millis(50);
 pub enum OpenError {
     /// No file at the path; why is for the log.
     NotFound(String),
+    /// It needs a password, or another one than was given.
     Encrypted,
+    /// It is encrypted in a way the renderer does not read.
+    Unsupported,
     /// Not a PDF the renderer reads; why is for the log.
     Unreadable(String),
     /// The renderer could not start, broke the protocol, crashed or ran out of time.
@@ -107,15 +110,24 @@ impl Session {
         file: &[u8],
         deadlines: Deadlines,
     ) -> Result<Session, OpenError> {
-        Session::open_unless(program, args, file, deadlines, &AtomicBool::new(false))
+        let password = Password::default();
+        Session::open_unless(
+            program,
+            args,
+            file,
+            &password,
+            deadlines,
+            &AtomicBool::new(false),
+        )
     }
 
-    /// [`Session::open`], the renderer killed and the open [`OpenError::Lost`] once `stop` is
-    /// set.
+    /// [`Session::open`] with the document's `password`, the renderer killed and the open
+    /// [`OpenError::Lost`] once `stop` is set.
     pub fn open_unless(
         program: &Program,
         args: &Args,
         file: &[u8],
+        password: &Password,
         deadlines: Deadlines,
         stop: &AtomicBool,
     ) -> Result<Session, OpenError> {
@@ -150,9 +162,8 @@ impl Session {
             lost: false,
             spent: false,
         };
-        let mut hello = Vec::new();
-        let sent = proto::write_hello(&mut hello, file.len() as u64)
-            .and_then(|()| nonblocking(s.input.as_raw_fd()))
+        let hello = proto::hello(file.len() as u64, password);
+        let sent = nonblocking(s.input.as_raw_fd())
             .and_then(|()| write_until(&mut s.input, &hello, end, stop))
             .and_then(|()| write_until(&mut s.input, file, end, stop));
         if let Err(e) = &sent
@@ -176,6 +187,7 @@ impl Session {
                 Ok(s)
             }
             (_, Ok(Err(NotOpened::Encrypted))) => Err(OpenError::Encrypted),
+            (_, Ok(Err(NotOpened::Unsupported))) => Err(OpenError::Unsupported),
             (_, Ok(Err(NotOpened::Unreadable(why)))) => Err(OpenError::Unreadable(why)),
             (Err(e), Err(_)) => Err(OpenError::Lost(s.end(&Bad::Io(e)))),
             (Ok(()), Err(bad)) => Err(OpenError::Lost(s.end(&bad))),
