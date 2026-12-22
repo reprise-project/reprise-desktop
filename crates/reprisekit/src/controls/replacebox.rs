@@ -105,8 +105,8 @@ pub struct Fields {
     pub op: Op,
     /// The name both share.
     pub name: String,
-    /// For a file inside a folder merge, the folder holding it, from the merged folder down
-    /// (`Reports/2024`); `None` for an item of the put itself.
+    /// The folder holding it where that is not the put's own: the one a sort moves it to, or for a
+    /// file inside a folder merge the merged folder and those below it (`Reports/2024`).
     pub folder: Option<String>,
     pub subject: Subject,
     /// The 32 px picture at the top left; `None` leaves the slot empty.

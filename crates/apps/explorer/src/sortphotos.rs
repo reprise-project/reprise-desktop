@@ -472,6 +472,10 @@ pub(crate) mod tests {
         wake_until(&mut ex, &mut ctx, |ex| {
             matches!(ex.dialog(), Some(Dialog::Replace(_)))
         });
+        let Some(Dialog::Replace(ask)) = ex.dialog() else {
+            unreachable!("waited for above");
+        };
+        assert_eq!(ask.fields.folder.as_deref(), Some("2024"));
         assert!(
             t.path().join("a.jpg").exists(),
             "nothing moves before the answer"
