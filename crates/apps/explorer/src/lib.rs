@@ -3238,6 +3238,7 @@ impl Explorer {
         };
         let unread = match &self.unread {
             Some(place::Unread::Failed) => Some(tr!("folder-unreadable")),
+            Some(place::Unread::Denied) => Some(tr!("folder-denied")),
             Some(place::Unread::Silent(why)) => Some(tr!("folder-silent", why = why.as_str())),
             Some(why) => why.missing_text(),
             None => None,

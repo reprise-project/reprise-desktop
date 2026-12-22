@@ -274,7 +274,7 @@ impl Explorer {
                 let text = tr!(
                     "props-glanced-cannot-show-the-properties-of-name",
                     name = name,
-                    e = e.to_string()
+                    e = reprisekit::ioerr::why(&e)
                 );
                 self.message_box(&tr!("props-glanced-properties"), text, ctx)
             }
@@ -309,7 +309,7 @@ impl Explorer {
                 let text = tr!(
                     "props-bin-glanced-cannot-show",
                     name = it.label(),
-                    e = e.to_string()
+                    e = reprisekit::ioerr::why(&e)
                 );
                 self.message_box(&tr!("props-bin-glanced-properties"), text, ctx)
             }
@@ -847,18 +847,7 @@ impl Explorer {
         if set.walking {
             let paths = set.paths;
             self.spawn_read_job(ctx, move || {
-                let sum = paths
-                    .iter()
-                    .filter(|p| reprisefs::props::is_real_dir(p))
-                    .try_fold(reprisefs::props::FolderTotals::default(), |mut sum, d| {
-                        let t = reprisefs::props::folder_totals_unless(d, &stop)?;
-                        sum.files += t.files;
-                        sum.folders += t.folders;
-                        sum.size += t.size;
-                        sum.on_disk += t.on_disk;
-                        sum.partial |= t.partial;
-                        Some(sum)
-                    });
+                let sum = reprisefs::props::set_totals_unless(&paths, &stop);
                 Box::new(move |ex: &mut Explorer, _: &mut Ctx| {
                     if let Some(p) = ex.props.as_mut()
                         && let Some(sum) = sum
@@ -1281,7 +1270,7 @@ impl Explorer {
                 return Err(tr!(
                     "props-apply-props-cannot-change-name-e",
                     name = name,
-                    e = e.to_string()
+                    e = reprisekit::ioerr::why(&e)
                 ));
             }
             if !launcher.is_empty()
@@ -1290,7 +1279,7 @@ impl Explorer {
                 return Err(tr!(
                     "props-apply-props-cannot-change-name-e",
                     name = name,
-                    e = e.to_string()
+                    e = reprisekit::ioerr::why(&e)
                 ));
             }
             let look = reprisefs::meta::FolderLook {
@@ -1586,7 +1575,7 @@ impl Explorer {
             return self.finish_props(path, was, close, sheet, ctx);
         };
         // Raised before the sheet is read again, which keeps its boxes.
-        let text = change_failed_text(path, &e);
+        let text = change_failed_text(path, &reprisekit::ioerr::why(&e));
         let shown = self.message_over(
             Some(sheet),
             &tr!("props-attrs-written-properties"),
@@ -1804,22 +1793,23 @@ fn look_failed_text(name: &str, picture: bool, e: &std::io::Error) -> String {
         (true, _) => tr!(
             "props-apply-props-cannot-change-the-picture-of-name",
             name = name,
-            e = e.to_string()
+            e = reprisekit::ioerr::why(e)
         ),
         (false, _) => tr!(
             "props-apply-props-cannot-change-the-icon-of-name",
             name = name,
-            e = e.to_string()
+            e = reprisekit::ioerr::why(e)
         ),
     }
 }
 
-fn change_failed_text(path: &Path, e: &dyn std::fmt::Display) -> String {
+/// The box for an attribute of `path` that could not be written, `why` in words.
+fn change_failed_text(path: &Path, why: &str) -> String {
     let name = path.file_name().unwrap_or(path.as_os_str());
     tr!(
         "props-change-failed",
         name = name.to_string_lossy().into_owned(),
-        e = e.to_string()
+        e = why
     )
 }
 

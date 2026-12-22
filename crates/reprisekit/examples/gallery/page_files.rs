@@ -125,6 +125,7 @@ pub fn page_files(mut c: Canvas, theme: &Theme, text: &TextRenderer) -> Canvas {
                 on_disk: "8.00 KB (8,192 bytes)".into(),
                 read_only,
                 hidden: CheckState::Off,
+                fixed: Default::default(),
                 rights: has_dir.then(|| filesheet::RightsFacts {
                     owner: ("user (you)".into(), 6),
                     lines: vec![

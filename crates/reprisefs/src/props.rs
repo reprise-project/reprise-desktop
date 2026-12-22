@@ -4,6 +4,7 @@ use crate::apps::{self, AppEntry, MimeDb};
 use crate::mimetree::MimeTree;
 use crate::rights::Rights;
 use crate::stillfile::StillKind;
+use reprisekit::controls::filesheet::Fixed;
 pub use reprisekit::i18n::{short_size, short_size_floor};
 use reprisekit::tr;
 use std::collections::HashMap;
@@ -29,6 +30,8 @@ pub struct FileInfo {
     pub contains: Option<(u64, u64)>,
     /// The folder walk stopped short ([`FolderTotals::partial`]): sizes and counts are floors.
     pub partial: bool,
+    /// This user may not open the folder ([`FolderTotals::denied`]): its sizes and counts are not known.
+    pub denied: bool,
     /// Seconds since the epoch; None when the file system gives none or 0 (gvfs for a camera's
     /// or phone's folders).
     pub created: Option<i64>,
@@ -39,6 +42,8 @@ pub struct FileInfo {
     pub executable: bool,
     /// Whether the Executable box can change it ([`can_set_executable`]).
     pub can_set_executable: bool,
+    /// Read-only and Hidden, where this user cannot change them ([`fixed`]).
+    pub fixed: Fixed,
     pub hidden: bool,
     pub listed: bool,
     /// A symlink or a launcher: the second tab is Compatibility, not Summary.
@@ -74,8 +79,10 @@ pub struct FolderTotals {
     pub folders: u64,
     pub size: u64,
     pub on_disk: u64,
-    /// The walk stopped at `WALK_LIMIT`: every count is a floor.
+    /// The walk stopped at `WALK_LIMIT`, or a folder below may not be opened: every count is a floor.
     pub partial: bool,
+    /// The folder itself may not be opened, so nothing was counted.
+    pub denied: bool,
 }
 
 impl FileInfo {
@@ -91,6 +98,7 @@ impl FileInfo {
         self.on_disk = t.on_disk;
         self.contains = Some((t.files, t.folders));
         self.partial = t.partial;
+        self.denied = t.denied;
     }
 }
 
@@ -107,6 +115,8 @@ pub struct SetInfo {
     pub location: Option<String>,
     pub read_only: Option<bool>,
     pub hidden: Option<bool>,
+    /// What this user can change on none of the items.
+    pub fixed: Fixed,
     /// The robots flags every item agrees on (`None` inside where they differ), or `None` when an item's file system has no user attributes.
     pub robots: Option<[Option<bool>; 2]>,
     pub has_shortcut: bool,
@@ -135,6 +145,10 @@ pub fn glance_set(items: &[FileInfo]) -> SetInfo {
         location: shared(items.iter().map(|i| &i.location)).cloned(),
         read_only: shared(items.iter().map(|i| i.read_only)),
         hidden: shared(items.iter().map(|i| i.hidden)),
+        fixed: Fixed {
+            read_only: items.iter().all(|i| i.fixed.read_only),
+            hidden: items.iter().all(|i| i.fixed.hidden),
+        },
         robots: items
             .iter()
             .map(|i| i.robots)
@@ -143,7 +157,7 @@ pub fn glance_set(items: &[FileInfo]) -> SetInfo {
         has_shortcut: items.iter().any(|i| i.is_shortcut),
         has_document: items.iter().any(|i| !i.is_shortcut && !i.is_dir),
         walking: false,
-        partial: items.iter().any(|i| i.partial),
+        partial: items.iter().any(|i| i.partial || i.denied),
         rights: Rights::shared(items.iter().map(|i| i.rights.as_ref())),
     };
     for i in items {
@@ -172,7 +186,7 @@ impl SetInfo {
         self.size += t.size;
         self.on_disk += t.on_disk;
         self.walking = false;
-        self.partial |= t.partial;
+        self.partial |= t.partial || t.denied;
     }
 
     pub fn count_text(&self) -> String {
@@ -288,6 +302,7 @@ pub fn glance_in(
         _ => None,
     };
     let own = if symlink { &link } else { &meta };
+    let (mount, listed) = (Mount::of(path), crate::hidden::is_listed(path));
     let (size, on_disk) = if is_dir {
         (0, 0)
     } else {
@@ -322,16 +337,19 @@ pub fn glance_in(
         on_disk,
         contains: None,
         partial: false,
+        denied: false,
         created: secs(own.created()),
         modified: secs(own.modified()),
         accessed: secs(own.accessed()),
         read_only: meta.mode() & 0o200 == 0,
         executable: !is_dir && meta.mode() & 0o100 != 0,
-        can_set_executable: !is_dir
-            && !is_shortcut
-            && can_set_executable(meta.uid(), Mount::of(path)),
+        can_set_executable: !is_dir && !is_shortcut && can_set_executable(meta.uid(), mount),
+        fixed: Fixed {
+            read_only: !can_set_mode(meta.uid(), mount),
+            hidden: !can_set_hidden(path, own.uid(), listed),
+        },
         hidden: crate::hidden::is_hidden(path),
-        listed: crate::hidden::is_listed(path),
+        listed,
         is_shortcut,
         broken_link: broken,
         robots: crate::meta::robots(path, crate::meta::BACKUP)
@@ -403,7 +421,7 @@ pub(crate) const FIXED_MODES: [libc::__fsword_t; 4] = [
 /// The `statfs` type of every FUSE mount.
 pub(crate) const FUSE: libc::__fsword_t = 0x6573_5546;
 
-/// What a file's mount allows of its execute bit, from `statfs` (and mountinfo for fuse).
+/// What a file's mount allows of its mode, from `statfs` (and mountinfo for fuse).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Mount {
     pub read_only: bool,
@@ -411,6 +429,9 @@ pub struct Mount {
     /// FAT, exFAT or NTFS, or a `fuseblk` mount whose driver was not asked to keep modes: modes
     /// are fixed by the mount options.
     pub fixed_modes: bool,
+    /// A server's files or a FUSE program's ([`crate::rights::REMOTE`]), whose owner numbers do not
+    /// tell whether this user may change them.
+    pub remote: bool,
 }
 
 impl Mount {
@@ -439,6 +460,7 @@ impl Mount {
             read_only: vfs.f_flag & libc::ST_RDONLY != 0,
             noexec: vfs.f_flag & libc::ST_NOEXEC != 0,
             fixed_modes,
+            remote: crate::rights::REMOTE.contains(&(fs.f_type as u32)),
         }
     }
 }
@@ -511,11 +533,36 @@ fn keeps_modes(args: &[&str], source: &str, target: &str) -> bool {
 }
 
 /// Whether the Executable box takes a click on a file owned by `owner` (a uid) on `mount`: the user
-/// owns it (or is root), and the mount is writable, runs programs and keeps modes.
+/// may change its mode ([`can_set_mode`]), and the mount runs programs and keeps modes.
 pub fn can_set_executable(owner: u32, mount: Mount) -> bool {
+    can_set_mode(owner, mount) && !mount.noexec && !mount.fixed_modes
+}
+
+/// Whether a file owned by `owner` (a uid) on `mount` takes a mode from this user: its owner or
+/// root, or anyone on a [`Mount::remote`] one, where a write tells.
+fn can_set_mode(owner: u32, mount: Mount) -> bool {
+    !mount.read_only && (mount.remote || owns(owner))
+}
+
+/// Whether `owner` (a uid) is this user, or this user is root.
+fn owns(owner: u32) -> bool {
     // SAFETY: geteuid has no preconditions.
     let me = unsafe { libc::geteuid() };
-    (owner == me || me == 0) && !mount.read_only && !mount.noexec && !mount.fixed_modes
+    owner == me || me == 0
+}
+
+/// Whether the Hidden box can change `path`, owned by `owner`: it renames the item, which a sticky
+/// folder that is not [`Mount::remote`] allows only the owner of either, or, on a `listed` one,
+/// edits the folder's `.hidden`.
+fn can_set_hidden(path: &Path, owner: u32, listed: bool) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    let Some(dir) = path.parent().filter(|d| crate::ops::can_write(d)) else {
+        return false;
+    };
+    listed
+        || owns(owner)
+        || std::fs::metadata(dir).is_ok_and(|d| d.mode() & libc::S_ISVTX == 0 || owns(d.uid()))
+        || Mount::of(dir).remote
 }
 
 /// `set_read_only` down a whole tree. The walk goes by directory fd and never follows a link, so an entry swapped for a symlink mid-walk is skipped; a symlink at `path` gets only [`set_read_only`]. A folder on another device (a drive or share mounted inside) is left alone, its own mode included.
@@ -883,7 +930,7 @@ pub fn write_set(
     let mut out = SetWrite::default();
     for path in paths {
         if let Err(e) = write_item(&path, &moves, hidden, tree) {
-            out.failed.push((path.clone(), e.to_string()));
+            out.failed.push((path.clone(), reprisekit::ioerr::why(&e)));
         }
         let name = path.file_name().unwrap_or_default().to_os_string();
         let wanted = hidden.map(|h| {
@@ -902,7 +949,7 @@ pub fn write_set(
                     }
                     Err(e) => {
                         log::warn!("properties: could not rename {}: {e}", path.display());
-                        out.failed.push((path.clone(), e.to_string()));
+                        out.failed.push((path.clone(), reprisekit::ioerr::why(&e)));
                         out.now.push(path);
                     }
                 }
@@ -1008,7 +1055,7 @@ pub fn hidden_name(name: &std::ffi::OsStr, dot: bool) -> std::ffi::OsString {
     out
 }
 
-/// Files, folders, bytes and bytes on disk under `dir`, stopping with `partial` set at `WALK_LIMIT` entries. Slow on a big tree with a cold cache; run it off the event loop.
+/// Files, folders, bytes and bytes on disk under `dir`, stopping with [`FolderTotals::partial`] set at `WALK_LIMIT` entries. Slow on a big tree with a cold cache; run it off the event loop.
 pub fn folder_totals(dir: &Path) -> FolderTotals {
     folder_totals_unless(dir, &AtomicBool::new(false)).unwrap_or_default()
 }
@@ -1017,10 +1064,21 @@ pub fn folder_totals(dir: &Path) -> FolderTotals {
 pub fn folder_totals_unless(dir: &Path, stop: &AtomicBool) -> Option<FolderTotals> {
     use std::os::unix::fs::MetadataExt;
     let (mut files, mut folders, mut size, mut on_disk) = (0, 0, 0, 0);
+    let mut shut = false;
     let mut stack = vec![dir.to_path_buf()];
     while let Some(d) = stack.pop() {
-        let Ok(entries) = std::fs::read_dir(&d) else {
-            continue;
+        let entries = match std::fs::read_dir(&d) {
+            Ok(entries) => entries,
+            Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied && d == dir => {
+                return Some(FolderTotals {
+                    denied: true,
+                    ..Default::default()
+                });
+            }
+            Err(e) => {
+                shut |= e.kind() == std::io::ErrorKind::PermissionDenied;
+                continue;
+            }
         };
         for e in entries.flatten() {
             if stop.load(Ordering::Relaxed) {
@@ -1033,10 +1091,16 @@ pub fn folder_totals_unless(dir: &Path, stop: &AtomicBool) -> Option<FolderTotal
                     size,
                     on_disk,
                     partial: true,
+                    denied: false,
                 });
             }
-            let Ok(m) = e.metadata() else {
-                continue;
+            let m = match e.metadata() {
+                Ok(m) => m,
+                // A folder that lists its names but may not be entered.
+                Err(e) => {
+                    shut |= e.kind() == std::io::ErrorKind::PermissionDenied;
+                    continue;
+                }
             };
             if m.is_dir() {
                 folders += 1;
@@ -1053,7 +1117,25 @@ pub fn folder_totals_unless(dir: &Path, stop: &AtomicBool) -> Option<FolderTotal
         folders,
         size,
         on_disk,
-        partial: false,
+        partial: shut,
+        denied: false,
+    })
+}
+
+/// The totals of the folders among `paths` together, a floor where one of them may not be opened;
+/// None as soon as `stop` is set.
+pub fn set_totals_unless(paths: &[PathBuf], stop: &AtomicBool) -> Option<FolderTotals> {
+    let mut dirs = paths.iter().filter(|p| is_real_dir(p));
+    dirs.try_fold(FolderTotals::default(), |sum, dir| {
+        let t = folder_totals_unless(dir, stop)?;
+        Some(FolderTotals {
+            files: sum.files + t.files,
+            folders: sum.folders + t.folders,
+            size: sum.size + t.size,
+            on_disk: sum.on_disk + t.on_disk,
+            partial: sum.partial || t.partial || t.denied,
+            denied: false,
+        })
     })
 }
 

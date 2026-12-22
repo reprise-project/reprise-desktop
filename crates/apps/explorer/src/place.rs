@@ -705,8 +705,10 @@ impl Listed {
 /// Why a place could not be read.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Unread {
-    /// A folder or server that did not list (gone, denied, unreachable): the view says so.
+    /// A folder or server that did not list (gone, unreachable): the view says so.
     Failed,
+    /// A folder this user may not open.
+    Denied,
     /// A folder on a share whose server went away, which the view says in these words.
     Silent(String),
     /// Network without what finds servers; it lists what was found all the same.
@@ -1079,6 +1081,7 @@ pub fn list(
                     log::info!("explorer: listing {}: {e}", dir.display());
                     let unread = match reprisefs::netshare::silent(&dir) {
                         Some(e) => Unread::Silent(e.to_string()),
+                        None if e.kind() == std::io::ErrorKind::PermissionDenied => Unread::Denied,
                         None => Unread::Failed,
                     };
                     (Vec::new(), Some(unread))

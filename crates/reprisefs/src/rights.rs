@@ -308,32 +308,38 @@ fn keeps_modes(path: &Path) -> bool {
     modes_kept(unsafe { fs.assume_init() }.f_type)
 }
 
-/// Whether file systems of `statfs` type `kind` keep modes. A server's or a program's (FUSE), a
-/// disc's, a Mac's, and FAT, exFAT and NTFS make them up.
+/// `statfs` types of what a server, a host computer or a program (FUSE) keeps: modes and owner
+/// numbers are the other side's or made up.
+pub(crate) const REMOTE: [u32; 16] = [
+    0x6969,      // NFS
+    0x517b,      // SMB
+    0xff53_4d42, // CIFS
+    0xfe53_4d42, // SMB2
+    0x0102_1997, // 9p
+    0x5346_414f, // AFS (OpenAFS)
+    0x6b41_4653, // AFS (kAFS)
+    0x00c3_6400, // Ceph
+    0x564c,      // NCP
+    0x7375_7245, // Coda
+    0x0bd0_0bd0, // Lustre
+    0x1983_0326, // BeeGFS
+    0x2003_0528, // OrangeFS
+    0x786f_4256, // VirtualBox shared folders
+    0xbacb_acbc, // VMware shared folders
+    0x6573_5546, // FUSE, virtiofs
+];
+
+/// Whether file systems of `statfs` type `kind` keep modes. [`REMOTE`] ones, a disc's, a Mac's, and
+/// FAT, exFAT and NTFS make them up.
 fn modes_kept(kind: libc::__fsword_t) -> bool {
-    const MADE_UP: [u32; 20] = [
-        0x6969,      // NFS
-        0x517b,      // SMB
-        0xff53_4d42, // CIFS
-        0xfe53_4d42, // SMB2
-        0x0102_1997, // 9p
-        0x5346_414f, // AFS (OpenAFS)
-        0x6b41_4653, // AFS (kAFS)
-        0x00c3_6400, // Ceph
-        0x564c,      // NCP
-        0x7375_7245, // Coda
-        0x0bd0_0bd0, // Lustre
-        0x1983_0326, // BeeGFS
-        0x2003_0528, // OrangeFS
-        0x786f_4256, // VirtualBox shared folders
-        0xbacb_acbc, // VMware shared folders
-        0x6573_5546, // FUSE, virtiofs
+    const MADE_UP: [u32; 4] = [
         0x9660,      // ISO 9660
         0x1501_3346, // UDF
         0x4244,      // HFS
         0x482b,      // HFS+
     ];
-    !crate::props::FIXED_MODES.contains(&kind) && !MADE_UP.contains(&(kind as u32))
+    let made_up = REMOTE.iter().chain(&MADE_UP).any(|&k| k == kind as u32);
+    !crate::props::FIXED_MODES.contains(&kind) && !made_up
 }
 
 #[cfg(test)]

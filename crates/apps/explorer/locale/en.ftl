@@ -476,6 +476,7 @@ status-details-date-taken = Date Taken: { $when }
 status-details-camera = Camera: { $camera }
 status-infotip-lines-dimensions-w-x-h = Dimensions: { $w } x { $h }
 status-folder-tip-text-folder-is-empty = Folder is Empty
+status-folder-tip-text-denied = Access is denied
 status-folder-tip-text-folders = Folders
 status-folder-tip-text-files = Files
 
@@ -636,9 +637,14 @@ folder-empty = This folder is empty.
 network-needs-gvfs = Finding servers needs gvfs, which is not installed.
 network-needs-smb = Finding SMB servers needs gvfs's SMB backend, which is not installed.
 folder-unreadable = This folder can't be read.
+folder-denied = You can't open this folder. Access is denied.
 # $why is a sentence with no full stop: "The server nas no longer answers".
 folder-silent = { $why }.
 props-bin-glanced-cannot-show = Cannot show the properties of { $name }: { $e }
+# The size of a folder the user may not open.
+props-size-not-known = Not known
+# What such a folder holds.
+props-contains-denied = Access is denied
 props-change-failed = Cannot change { $name }: { $e }
 props-dialog-title = { $caption } Properties
 browse-prompt-selected-items = the { $count } selected items

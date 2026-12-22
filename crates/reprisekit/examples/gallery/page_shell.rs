@@ -529,6 +529,7 @@ pub fn page_shell(mut c: Canvas, theme: &Theme, text: &TextRenderer, with_blue: 
             executable: false,
             can_set_executable: true,
             hidden: false,
+            fixed: Default::default(),
             rights: None,
         };
         let (page, height) =

@@ -32,7 +32,7 @@ pub fn facts(info: &FileInfo, is_12h: bool) -> Facts {
         if walking {
             calculating().to_string()
         } else {
-            at_least_size(v, info.partial)
+            size_text(v, info.partial, info.denied)
         }
     };
     Facts {
@@ -44,7 +44,7 @@ pub fn facts(info: &FileInfo, is_12h: bool) -> Facts {
         size: total(format_size(info.size)),
         on_disk: total(format_size(info.on_disk)),
         contains: match info.contains {
-            Some((f, d)) => Some(format_contains(f, d, info.partial)),
+            Some((f, d)) => Some(contains_text(f, d, info.partial, info.denied)),
             None => walking.then(|| calculating().to_string()),
         },
         created: info.created.map(|t| format_time(t, is_12h)),
@@ -58,7 +58,25 @@ pub fn facts(info: &FileInfo, is_12h: bool) -> Facts {
         executable: info.executable,
         can_set_executable: info.can_set_executable,
         hidden: info.hidden,
+        fixed: info.fixed,
         rights: info.rights.as_ref().map(|r| rights_facts(r, &Names::new())),
+    }
+}
+
+/// A folder's `size` as its walk leaves it: a floor where `partial`, not known where `denied`
+/// ([`reprisefs::props::FolderTotals`]).
+fn size_text(size: String, partial: bool, denied: bool) -> String {
+    match denied {
+        true => tr!("props-size-not-known"),
+        false => at_least_size(size, partial),
+    }
+}
+
+/// A folder's Contains line, as [`size_text`].
+fn contains_text(files: u64, folders: u64, partial: bool, denied: bool) -> String {
+    match denied {
+        true => tr!("props-contains-denied"),
+        false => format_contains(files, folders, partial),
     }
 }
 
@@ -105,6 +123,7 @@ pub fn set_facts(set: &SetInfo) -> filesheet::SetFacts {
         on_disk: total(at_least_size(format_size(set.on_disk), set.partial)),
         read_only: filesheet::shared_state(set.read_only),
         hidden: filesheet::shared_state(set.hidden),
+        fixed: set.fixed,
         rights: set.rights.as_ref().map(|r| rights_facts(r, &Names::new())),
     }
 }
@@ -211,7 +230,11 @@ fn bin_size(info: &FileInfo) -> String {
     if info.is_dir && info.contains.is_none() {
         calculating().to_string()
     } else {
-        at_least_size(crate::window::short_size(info.size), info.partial)
+        size_text(
+            crate::window::short_size(info.size),
+            info.partial,
+            info.denied,
+        )
     }
 }
 
@@ -414,13 +437,19 @@ impl Props {
         let size = if self.restore.is_some() {
             bin_size(&self.info)
         } else {
-            at_least_size(format_size(t.size), t.partial)
+            size_text(format_size(t.size), t.partial, t.denied)
         };
         let page = self.general_mut();
         for (id, value) in [
             ("v_size", size),
-            ("v_disk", at_least_size(format_size(t.on_disk), t.partial)),
-            ("v_has", format_contains(t.files, t.folders, t.partial)),
+            (
+                "v_disk",
+                size_text(format_size(t.on_disk), t.partial, t.denied),
+            ),
+            (
+                "v_has",
+                contains_text(t.files, t.folders, t.partial, t.denied),
+            ),
         ] {
             if let Some(it) = page.item_mut(id)
                 && let Control::Label { text, .. } = &mut it.control

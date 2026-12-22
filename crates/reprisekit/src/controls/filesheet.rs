@@ -48,6 +48,13 @@ pub use summary::{
     summary_page, summary_values,
 };
 
+/// The attributes this user cannot change, whose boxes grey.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Fixed {
+    pub read_only: bool,
+    pub hidden: bool,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Facts {
     pub is_dir: bool,
@@ -68,6 +75,7 @@ pub struct Facts {
     pub can_set_executable: bool,
     /// The name starts with a dot, which is what hides a file here.
     pub hidden: bool,
+    pub fixed: Fixed,
     pub rights: Option<RightsFacts>,
 }
 
@@ -81,6 +89,7 @@ pub struct SetFacts {
     pub on_disk: String,
     pub read_only: CheckState,
     pub hidden: CheckState,
+    pub fixed: Fixed,
     pub rights: Option<RightsFacts>,
 }
 
@@ -223,6 +232,7 @@ pub enum Row {
     Attributes {
         read_only: CheckState,
         hidden: CheckState,
+        fixed: Fixed,
         executable: Option<Executable>,
         subject: Subject,
     },

@@ -5,8 +5,8 @@ use super::{
     EXECUTABLE, Executable, FIELD, FIELD_TO_SEP, FILE_ADVANCED_RIGHT, FILE_HIDDEN_X, Facts, HIDDEN,
     HIDDEN_NOTE, ICON_PX, ICON_Y, LABEL_X, NAME, PAGE_BOTTOM, READ_ONLY, RIGHTS, ROW_BUTTON_DY,
     ROW_BUTTON_RIGHT, ROW_BUTTON_W, ROW_PITCH, RightsFacts, Row, SEP_IDS, SEP_RIGHT, SEP_TO_ROW,
-    SET_SHEET_H, SetFacts, Subject, TAIL_INLINE, TAIL_STACKED, button, check, check_enabled,
-    name_edit, sep, tick,
+    SET_SHEET_H, SetFacts, Subject, TAIL_INLINE, TAIL_STACKED, button, check_enabled, name_edit,
+    sep, tick,
 };
 use crate::classic::widgets::{BUTTON_GAP, BUTTON_H, BUTTON_W, CheckState, LINE_H};
 use crate::controls::form::{Form, Item};
@@ -106,6 +106,7 @@ pub fn rows(facts: &Facts) -> Vec<Row> {
             tick(facts.read_only)
         },
         hidden: tick(facts.hidden),
+        fixed: facts.fixed,
         executable: Some(Executable {
             on: facts.executable && !facts.is_dir,
             enabled: facts.can_set_executable && !facts.is_dir,
@@ -158,6 +159,7 @@ pub fn set_rows(facts: &SetFacts) -> Vec<Row> {
         Row::Attributes {
             read_only: facts.read_only,
             hidden: facts.hidden,
+            fixed: facts.fixed,
             executable: None,
             subject: Subject::Set {
                 has_dir: facts.has_dir,
@@ -314,6 +316,7 @@ pub fn general_page(
             Row::Attributes {
                 read_only,
                 hidden,
+                fixed,
                 executable,
                 subject,
             } => {
@@ -330,12 +333,13 @@ pub fn general_page(
                     &label,
                 ));
                 let by = y + CHECK_DY;
-                items.push(check(
+                items.push(check_enabled(
                     READ_ONLY,
                     CHECK_X,
                     by,
                     &tr!("filesheet-general-read-only"),
                     *read_only,
+                    !fixed.read_only,
                 ));
                 // Hidden stands for the dot in front of the name: a host
                 // renames the file to set or clear it.
@@ -343,12 +347,13 @@ pub fn general_page(
                     Subject::File => (FILE_HIDDEN_X, by),
                     _ => (CHECK_X, by + CHECK_PITCH),
                 };
-                items.push(check(
+                items.push(check_enabled(
                     HIDDEN,
                     hx,
                     hy,
                     &tr!("filesheet-general-hidden"),
                     *hidden,
+                    !fixed.hidden,
                 ));
                 let mut last = hy;
                 if let Some(x) = executable {
