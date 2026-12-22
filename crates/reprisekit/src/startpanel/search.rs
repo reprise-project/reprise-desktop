@@ -383,11 +383,9 @@ pub fn result(
         let (x, y) = at::RESULT_ICON;
         let (w, h) = (icon.width as i32, icon.height as i32);
         let size = crate::startpanel::SMALL_ICON;
-        canvas.blit_over(
-            r.x + g.centred(x, size, w),
-            r.y + g.centred(y, size, h),
-            icon,
-        );
+        let at = (r.x + g.centred(x, size, w), r.y + g.centred(y, size, h));
+        let icon = crate::icon::on_canvas(icon, canvas, at, style.pane_inks.strong, s);
+        canvas.blit_over(at.0, at.1, &icon);
     }
     let clip = Rect::new(r.x, r.y, r.width - 2 * s, r.height);
     let (x, y) = (r.x + g.len(at::RESULT_PEN), r.y + g.len(at::RESULT_BASE));

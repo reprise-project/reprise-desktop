@@ -383,7 +383,7 @@ fn draw_contents(
                 }
                 if let Some(icon) = &row.icon {
                     let (x, y) = icon_at(r, at::PROGRAM_ICON, PROGRAM_ICON, icon);
-                    d.canvas.blit_over(x, y, icon);
+                    d.icon((x, y), icon, inks.program);
                 }
                 let right = if row.jump {
                     g.len(layout::SPLIT_X - layout::shift(p))
@@ -445,7 +445,7 @@ fn draw_contents(
                 if let Some(icon) = icon {
                     let off = (at::TREE_ICON.0 + indent, at::TREE_ICON.1);
                     let (x, y) = icon_at(r, off, SMALL_ICON, icon);
-                    d.canvas.blit_over(x, y, icon);
+                    d.icon((x, y), icon, inks.strong);
                 }
                 let (x, y) = off(r, (at::TREE_PEN + indent, at::TREE_BASE));
                 d.line(text, x, y, row_clip(r), name, inks.strong, size);
@@ -468,7 +468,7 @@ fn draw_contents(
                 }
                 if let Some(icon) = &row.icon {
                     let (x, y) = icon_at(r, at::JUMP_ICON, SMALL_ICON, icon);
-                    d.canvas.blit_over(x, y, icon);
+                    d.icon((x, y), icon, inks.jump);
                 }
                 let (x, y) = off(r, (at::JUMP_PEN, at::JUMP_BASE));
                 d.line(text, x, y, row_clip(r), &row.name, inks.jump, size);
@@ -660,6 +660,12 @@ struct Draw<'a> {
 impl Draw<'_> {
     fn part(&mut self, r: Rect, part: Part, state: State) {
         self.style.draw(self.canvas, r, part, state, self.s);
+    }
+
+    /// A row's `icon`, one too dark for a dark pane drawn in the row's `ink`.
+    fn icon(&mut self, at: (i32, i32), icon: &Canvas, ink: Color) {
+        let shown = crate::icon::on_canvas(icon, self.canvas, at, ink, self.s);
+        self.canvas.blit_over(at.0, at.1, &shown);
     }
 
     fn inked(&mut self, (x, y): (i32, i32), m: &glyph::Mark, color: Color) {
@@ -1610,6 +1616,45 @@ mod tests {
         assert_eq!(d.at(x, y), 0xFFFA_0C00);
         assert_eq!(d.at(x + 15, y + 15), 0xFFFA_0C00);
         assert_eq!(d.at(x + 16, y + 8), WHITE, "16 px wide");
+    }
+
+    #[test]
+    fn a_dark_line_icon_reads_in_every_row_of_a_dark_panel_and_stays_dark_on_a_light_one() {
+        use crate::icon::testing::{GLYPH_GREY, dark_glyph};
+        let onyx = Settings {
+            style: super::super::Style::Onyx,
+            ..dark()
+        };
+        for (settings, dark) in [(dark(), true), (onyx, true), (Settings::default(), false)] {
+            let mut programs = sample(Mode::Home, None);
+            programs.tree = vec![TreeRow::App {
+                name: "User Accounts".into(),
+                icon: None,
+                depth: 0,
+            }];
+            programs.set_mode(Mode::Programs);
+            let panels = [
+                (sample(Mode::Home, None), Spot::Program(0)),
+                (programs, Spot::Tree(0)),
+                (sample(Mode::Search, None), Spot::Result(0, 0)),
+                (sample(Mode::Jump(1), None), Spot::Jump(0)),
+            ];
+            for (mut p, spot) in panels {
+                let grey = Some(dark_glyph(16, 1));
+                match spot {
+                    Spot::Program(i) => p.pinned[i].icon = grey,
+                    Spot::Tree(i) => match &mut p.tree[i] {
+                        TreeRow::App { icon, .. } | TreeRow::Folder { icon, .. } => *icon = grey,
+                    },
+                    Spot::Result(g, k) => p.results[g].rows[k].icon = grey,
+                    _ => p.jump[0].rows[0].icon = grey,
+                }
+                let d = render_in(&settings, &p, None);
+                let row = d.l.rect(spot).unwrap();
+                let kept = inks(&d, row, GLYPH_GREY.argb() & 0xFF_FFFF);
+                assert_eq!(kept, !dark, "{spot:?}: the icon's own grey");
+            }
+        }
     }
 
     /// Shut down's two halves in `p` at scale `d`: the button, then the arrow.

@@ -552,17 +552,10 @@ fn draw_strip(
             Some(_) => crate::look::GREYED_ICON_ON_GLASS,
             None => (1, 2),
         };
-        let grounded = icon
-            .filter(|_| glass_ink.is_none())
-            .map(|i| crate::icon::on_ground(i, p.cs.button_face, p.cs.button_text, s));
-        draw_icon(
-            c,
-            icon_box,
-            grounded.as_deref().or(icon),
-            enabled,
-            greyed,
-            off,
-        );
+        // Glass is as dark as the look's faces.
+        let ink = glass_ink.unwrap_or(p.cs.button_text);
+        let grounded = icon.map(|i| crate::icon::on_ground(i, p.cs.button_face, ink, s));
+        draw_icon(c, icon_box, grounded.as_deref(), enabled, greyed, off);
 
         if tb.big
             && let Some(label) = label
@@ -1189,6 +1182,49 @@ mod tests {
             "the glyph's solid pixels are the glass ink"
         );
         assert!(c.pixels.contains(&want), "the glyph draws");
+    }
+
+    #[test]
+    fn over_dark_glass_a_dark_line_icon_takes_the_glass_ink_and_over_light_glass_keeps_its_own() {
+        use crate::glass::{Mode, Settings};
+        use crate::icon::testing::{GLYPH_GREY, dark_glyph};
+        for mode in [Mode::Light, Mode::Dark] {
+            let settings = Settings {
+                mode,
+                ..Default::default()
+            };
+            let glass = crate::interface::Interface::Glass;
+            let theme = crate::interfaces::theme_with(glass, Default::default(), false, &settings);
+            let ink = crate::look::ink_on_glass(&theme).unwrap();
+            let (text, px) = (renderer(), theme.fonts.size_px);
+            let tb = small(vec![Item::Button {
+                id: "find",
+                icon: Some(dark_glyph(16, 1)),
+                label: None,
+                enabled: true,
+            }]);
+            let r = Rect::new(0, 0, 100, HEIGHT);
+            let f = fit(&tb, &text, px, r, &theme.look.controls_at_100());
+            let mut c = Canvas::new(r.width as u32, r.height as u32);
+            draw_fit(
+                &mut c,
+                &text,
+                &theme.paint(),
+                &tb,
+                r,
+                &f,
+                false,
+                Some(ink),
+                px,
+            );
+            let b = f.rects[0];
+            let want = match mode {
+                Mode::Light => GLYPH_GREY,
+                Mode::Dark => ink,
+            };
+            let got = c.get(b.x + b.width / 2, b.y + b.height / 2);
+            assert_eq!(got, want.argb(), "{mode:?}");
+        }
     }
 
     #[test]
