@@ -32,6 +32,7 @@ fn window() -> Window {
     app.bus = Some(Bus {
         cmds: cmds_tx,
         updates: updates_rx,
+        worker: None,
     });
     app.sync();
     Window { app, cmds, updates }
@@ -985,6 +986,37 @@ fn a_refusal_is_told_in_a_box() {
     let children = w.app.children();
     assert_eq!(children.len(), 1, "the error box");
     assert_eq!(children[0].title, "Scheduled Tasks");
+}
+
+#[test]
+fn a_failed_edit_says_whether_the_files_changed() {
+    let timer = "reprise-task-back-up.timer".to_string();
+    let task = units::NewTask {
+        name: "Back up".into(),
+        program: "/bin/sh".into(),
+        args: Vec::new(),
+        schedule: units::Schedule::Hourly,
+    };
+    let edit = Cmd::Edit {
+        timer: timer.clone(),
+        was: task.clone(),
+        task,
+    };
+    let why = || "Access denied".to_string();
+    for (update, want) in [
+        (
+            Update::Refused(edit, why()),
+            "reprise-task-back-up.timer was not changed: Access denied",
+        ),
+        (
+            Update::Unloaded(timer, why()),
+            "reprise-task-back-up.timer was changed, but the service manager has not taken the change: Access denied",
+        ),
+    ] {
+        let mut w = window();
+        w.tell(update);
+        assert_eq!(w.app.note.shown().expect("a box").fields.text, want);
+    }
 }
 
 /// The window with both tasks, the first picked, and its Properties, in each look.
