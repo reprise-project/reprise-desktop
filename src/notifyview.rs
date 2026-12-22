@@ -312,7 +312,7 @@ fn now() -> i64 {
 }
 
 /// What holds balloons back now: Do Not Disturb, a focused full-screen window and a screen being
-/// shared (with `auto_dnd`), the quiet hours.
+/// shared with anyone but the remote desktop server (with `auto_dnd`), the quiet hours.
 fn suppress(state: &State) -> Suppress {
     let tm = reprisefs::locale::localtime(now());
     let minute = (tm.tm_hour * 60 + tm.tm_min) as u32;
@@ -320,7 +320,9 @@ fn suppress(state: &State) -> Suppress {
     let auto = state.config.notifications.auto_dnd;
     Suppress {
         fullscreen_focus: auto && focused.is_some_and(|w| w.fullscreen && w.mapped && !w.minimized),
-        sharing: auto && state.privacy.sharing_shown(),
+        sharing: auto
+            && state.privacy.sharing_shown()
+            && crate::captureborder::holds_balloons(state),
         scheduled: state.config.notifications.quiet_at(minute),
         manual: state.notify.log.dnd,
     }
