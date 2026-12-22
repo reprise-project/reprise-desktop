@@ -1,9 +1,9 @@
 //! The Rename dialog for several items in Classic, Blue and Glass light and dark, replacing with
-//! a clash and numbering, then a drive name's limit balloon with its stem up and down, written to
+//! a clash, numbering and by date taken, then a drive name's limit balloon with its stem up and down, written to
 //! `target/reprisekit-gallery-rename@<scale>.png`.
 
 use crate::interfaces;
-use reprisekit::controls::batchrename::{self, Fields, Row};
+use reprisekit::controls::batchrename::{self, Fields, Row, Scheme};
 use reprisekit::controls::form;
 use reprisekit::controls::sortphotos;
 use reprisekit::controls::tooltip::{self, Stem};
@@ -36,7 +36,7 @@ fn looks() -> Vec<(String, Theme)> {
 
 fn forms() -> Vec<form::Form> {
     let fields = Fields {
-        number: false,
+        scheme: Scheme::Replace,
         find: "IMG_".into(),
         with: "Holiday ".into(),
         ignore_case: true,
@@ -52,11 +52,12 @@ fn forms() -> Vec<form::Form> {
             old: old.to_string(),
             new: old.replace("IMG_", "Holiday ").replace("img_", "Holiday "),
             problem: (i == 2).then(|| "in use".to_string()),
+            note: None,
         })
         .collect();
     batchrename::set_preview(&mut replace, &rows, false);
     let mut number = batchrename::form(&Fields {
-        number: true,
+        scheme: Scheme::Number,
         ..fields.clone()
     });
     let rows: Vec<Row> = names
@@ -68,16 +69,41 @@ fn forms() -> Vec<form::Form> {
                 old: old.to_string(),
                 new: format!("Photo ({}).{ext}", i + 1),
                 problem: None,
+                note: None,
             }
         })
         .collect();
     batchrename::set_preview(&mut number, &rows, true);
+    let mut date = batchrename::form(&Fields {
+        scheme: Scheme::Date,
+        ..fields.clone()
+    });
+    let rows = names.map(|old| {
+        let dated = old != "notes.txt" && old != names[0];
+        let ext = old.rsplit_once('.').map_or("", |(_, e)| e);
+        let new = match (dated, old == names[1]) {
+            (false, _) => old.to_string(),
+            (_, second) => {
+                let count = if second { " (2)" } else { "" };
+                format!("2024-07-15 20.05.00{count}.{ext}")
+            }
+        };
+        Row {
+            old: old.to_string(),
+            new,
+            problem: None,
+            note: (!dated).then(|| "no date".into()),
+        }
+    });
+    batchrename::set_preview(&mut date, &rows, true);
+    batchrename::set_companions(&mut date, 2);
     let mut long = batchrename::form(&fields);
     let rows: Vec<Row> = (43..46)
         .map(|n| Row {
             old: format!("Letter to the housing office number {n}.txt"),
             new: "Letter to the housing office number 44.txt".into(),
             problem: (n != 44).then(|| "name in use".into()),
+            note: None,
         })
         .collect();
     batchrename::set_preview(&mut long, &rows, false);
@@ -90,7 +116,7 @@ fn forms() -> Vec<form::Form> {
         placed: 0,
     };
     sortphotos::set_plan(&mut sort, &plan);
-    vec![replace, number, long, sort]
+    vec![replace, number, date, long, sort]
 }
 
 pub fn render(s: i32) -> Canvas {

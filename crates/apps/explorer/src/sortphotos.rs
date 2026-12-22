@@ -110,6 +110,15 @@ fn read_in_turn<T: Send + 'static>(
     }
 }
 
+/// The date each of `paths` was taken, each read under a deadline of its own. None once `stop` is
+/// set.
+pub(crate) fn dates(paths: Vec<PathBuf>, stop: &Arc<AtomicBool>) -> Option<io::Result<Vec<Photo>>> {
+    bydate::read_all(paths, stop, |path| {
+        let at = path.to_path_buf();
+        read_in_turn(path, move || Ok(reprisefs::imagesize::read_head(&at)))
+    })
+}
+
 /// The photos to sort with their dates, `picked` or else all in `dir`, and what is beside them.
 /// Each read has its own deadline. None once `stop` is set.
 fn read(
@@ -123,11 +132,7 @@ fn read(
         Ok(listed) => listed,
         Err(e) => return Some(Err(e)),
     };
-    let head = |path: &Path| {
-        let at = path.to_path_buf();
-        read_in_turn(path, move || Ok(reprisefs::imagesize::read_head(&at)))
-    };
-    let photos = match bydate::read_all(picked.unwrap_or(pictures), stop, head)? {
+    let photos = match dates(picked.unwrap_or(pictures), stop)? {
         Ok(photos) => photos,
         Err(e) => return Some(Err(e)),
     };
@@ -326,7 +331,7 @@ fn sorts(it: &reprisefs::listing::Item, dir: &Path) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::commands::Command;
     use crate::tests::{test_ctx, test_explorer, wake_until};
@@ -348,7 +353,7 @@ mod tests {
     }
 
     /// Two photos of 2024, one of 2023, one without a date, a link to a photo and a text file.
-    fn folder(ctx: &mut Ctx) -> (tempfile::TempDir, Explorer) {
+    pub(crate) fn folder(ctx: &mut Ctx) -> (tempfile::TempDir, Explorer) {
         let t = tempfile::tempdir().unwrap();
         let at = |n: &str| t.path().join(n);
         std::fs::write(at("a.jpg"), photo("2024:07:15 20:05:00")).unwrap();
@@ -384,7 +389,7 @@ mod tests {
         Some(rows.map(|(n, d)| format!("{n}: {d}")).collect())
     }
 
-    fn listed(dir: &Path) -> Vec<String> {
+    pub(crate) fn listed(dir: &Path) -> Vec<String> {
         let mut out: Vec<String> = (std::fs::read_dir(dir).unwrap())
             .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
             .collect();

@@ -836,6 +836,7 @@ batchrename-replace-with = Replace &with:
 batchrename-ignore-case = &Ignore case
 batchrename-number-the-names = N&umber the names
 batchrename-base-name = &Base name:
+batchrename-date-taken = Use the &date taken (2024-07-15 20.05.00)
 batchrename-keep-extensions = Keep &extensions
 batchrename-preview = &Preview:
 
@@ -1257,6 +1258,16 @@ installsheet-uninstall = &Uninstall
 installsheet-run = &Run
 installsheet-only-me = Only for &me
 installsheet-reinstall = &Reinstall
+batchrename-undated =
+    { $count ->
+        [one] { $count } item has no date and keeps its name.
+       *[other] { $count } items have no date and keep their names.
+    }
+batchrename-companions =
+    { $count ->
+        [one] { $count } file named after a photo keeps its name.
+       *[other] { $count } files named after a photo keep their names.
+    }
 batchrename-bad-names =
     { $count ->
         [one] { NUMBER($count, useGrouping: "false") } new name cannot be used.

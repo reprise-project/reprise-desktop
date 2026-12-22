@@ -4,9 +4,11 @@ use crate::place::Place;
 use crate::{Explorer, Focus};
 use repriseapp::{Ctx, KeyInput, Reply};
 use reprisefs::batchrename;
+use reprisefs::bydate::{self, Photo};
 use reprisefs::deadline::Gate;
 use reprisefs::listing::Item;
 use reprisefs::names::{self, Verdict, failed_text, verdict};
+use reprisefs::orient::Taken;
 use reprisefs::undo::{FileId, Undoable, file_id};
 use reprisekit::controls::batchrename as renamebox;
 use reprisekit::controls::form::{self, Form};
@@ -15,6 +17,8 @@ use reprisekit::textedit::{EditKey, TextEdit, keysym};
 use reprisekit::tr;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 /// The text field a Ctrl+V or a middle press asked the clipboard for. A rename box and an Address edit carry
 /// [`Explorer::renames`] and [`Explorer::address_resets`] at the ask, so the answer reaches only
@@ -666,20 +670,46 @@ pub struct BatchRename {
     pub form: Form,
     paths: Vec<PathBuf>,
     dirs: Vec<bool>,
-    others: Vec<PathBuf>,
+    /// Which of the items are pictures, whose dates are read.
+    pictures: Vec<bool>,
+    dates: Dates,
+    /// With whether each is a folder.
+    others: Vec<(PathBuf, bool)>,
+}
+
+/// When the items were taken, read once the scheme that names by it is picked.
+enum Dates {
+    Unread,
+    Reading(StopReads),
+    /// One per item.
+    Read(Vec<Option<Taken>>),
+    Failed(String),
+}
+
+/// Ends the reads once dropped.
+struct StopReads(Arc<AtomicBool>);
+
+impl Drop for StopReads {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::Relaxed);
+    }
 }
 
 impl BatchRename {
     fn options(&self) -> batchrename::Options {
         let f = renamebox::fields(&self.form);
         batchrename::Options {
-            scheme: match f.number {
-                true => batchrename::Scheme::Number { base: f.base },
-                false => batchrename::Scheme::Replace {
+            scheme: match f.scheme {
+                renamebox::Scheme::Number => batchrename::Scheme::Number { base: f.base },
+                renamebox::Scheme::Replace => batchrename::Scheme::Replace {
                     find: f.find,
                     with: f.with,
                     ignore_case: f.ignore_case,
                 },
+                renamebox::Scheme::Date => batchrename::Scheme::Taken(match &self.dates {
+                    Dates::Read(taken) => taken.clone(),
+                    _ => Vec::new(),
+                }),
             },
             keep_ext: f.keep_ext,
         }
@@ -689,17 +719,41 @@ impl BatchRename {
         let items: Vec<(&Path, bool)> = (self.paths.iter().map(PathBuf::as_path))
             .zip(self.dirs.iter().copied())
             .collect();
-        let others: Vec<&Path> = self.others.iter().map(PathBuf::as_path).collect();
+        let others: Vec<&Path> = self.others.iter().map(|(p, _)| p.as_path()).collect();
         batchrename::plan(&items, &others, &self.options())
+    }
+
+    /// How many files named after a photo that `rows` renames by its date in `taken` keep their
+    /// names, picked or not.
+    fn companions(&self, taken: &[Option<Taken>], rows: &[batchrename::Row]) -> usize {
+        let photos = (self.paths.iter().zip(taken).zip(rows))
+            .filter(|((_, taken), row)| taken.is_some() && row.changes())
+            .map(|((path, _), _)| path.as_path());
+        let picked = (self.paths.iter().zip(&self.dirs).zip(&self.pictures))
+            .filter(|&((_, dir), picture)| !dir && !picture)
+            .map(|((path, _), _)| path.as_path());
+        let others = (self.others.iter())
+            .filter(|(_, dir)| !dir)
+            .map(|(path, _)| path.as_path());
+        bydate::companions(photos, picked.chain(others))
     }
 
     /// The preview and OK follow the fields.
     pub fn replan(&mut self) {
         renamebox::follow(&mut self.form);
+        let by_date = renamebox::fields(&self.form).scheme == renamebox::Scheme::Date;
+        let taken = match &self.dates {
+            _ if !by_date => None,
+            Dates::Read(taken) => Some(taken),
+            Dates::Failed(why) => return renamebox::set_status(&mut self.form, why),
+            Dates::Unread | Dates::Reading(_) => {
+                return renamebox::set_status(&mut self.form, &renamebox::reading());
+            }
+        };
         let rows = self.plan();
-        let shown: Vec<renamebox::Row> = rows
-            .iter()
-            .map(|r| renamebox::Row {
+        let shown: Vec<renamebox::Row> = (rows.iter().enumerate())
+            .map(|(i, r)| renamebox::Row {
+                note: (taken.is_some_and(|t| t[i].is_none())).then(|| tr!("rename-replan-no-date")),
                 old: r.old.clone(),
                 new: r.new.clone(),
                 problem: r.problem.map(|p| {
@@ -715,7 +769,9 @@ impl BatchRename {
                 }),
             })
             .collect();
+        let companions = taken.map_or(0, |t| self.companions(t, &rows));
         renamebox::set_preview(&mut self.form, &shown, batchrename::ready(&rows));
+        renamebox::set_companions(&mut self.form, companions);
     }
 }
 
@@ -737,15 +793,16 @@ impl Explorer {
         };
         let paths: Vec<PathBuf> = picked.iter().map(|it| it.path.clone()).collect();
         let dirs = picked.iter().map(|it| it.is_dir).collect();
+        let pictures: Vec<bool> = picked.iter().map(|it| it.is_image()).collect();
         let picked: HashSet<&PathBuf> = paths.iter().collect();
         let others = self
             .items
             .iter()
             .filter(|it| !picked.contains(&it.path))
-            .map(|it| it.path.clone())
+            .map(|it| (it.path.clone(), it.is_dir))
             .collect();
         let form = renamebox::form(&renamebox::Fields {
-            number: false,
+            scheme: renamebox::Scheme::Replace,
             find: String::new(),
             with: String::new(),
             ignore_case: false,
@@ -754,14 +811,65 @@ impl Explorer {
         });
         let mut form = self.built(form);
         form.focus_id(renamebox::FIND);
+        form.set_enabled(renamebox::DATE, pictures.contains(&true));
         let mut b = BatchRename {
             form,
             paths,
             dirs,
+            pictures,
+            dates: Dates::Unread,
             others,
         };
         b.replan();
         self.raise(Dialog::BatchRename(Box::new(b)))
+    }
+
+    /// Starts reading when the Rename dialog's pictures were taken, unless that is under way or
+    /// done; the preview follows once it is.
+    fn read_rename_dates(&mut self, ctx: &Ctx) {
+        let Some(Dialog::BatchRename(b)) = self.dialogs.up_mut() else {
+            return;
+        };
+        if matches!(b.dates, Dates::Reading(_) | Dates::Read(_)) {
+            return;
+        }
+        let stop = Arc::new(AtomicBool::new(false));
+        b.dates = Dates::Reading(StopReads(stop.clone()));
+        let paths = (b.paths.iter().zip(&b.pictures))
+            .filter(|&(_, &picture)| picture)
+            .map(|(path, _)| path.clone())
+            .collect();
+        self.spawn_read_job(ctx, move || {
+            let read = crate::sortphotos::dates(paths, &stop);
+            Box::new(move |ex: &mut Explorer, _: &mut Ctx| match read {
+                Some(read) => ex.rename_dates_read(&stop, read),
+                None => Reply::none(),
+            })
+        });
+    }
+
+    /// The dates the dialog `stop` belongs to asked for; one closed meanwhile takes none.
+    fn rename_dates_read(
+        &mut self,
+        stop: &Arc<AtomicBool>,
+        read: std::io::Result<Vec<Photo>>,
+    ) -> Reply {
+        let Some(Dialog::BatchRename(b)) = self.dialogs.up_mut() else {
+            return Reply::none();
+        };
+        if !matches!(&b.dates, Dates::Reading(s) if Arc::ptr_eq(&s.0, stop)) {
+            return Reply::none();
+        }
+        b.dates = match read {
+            Ok(photos) => {
+                let mut taken = photos.into_iter().map(|p| p.taken);
+                let of = |picture: &bool| picture.then(|| taken.next().flatten()).flatten();
+                Dates::Read(b.pictures.iter().map(of).collect())
+            }
+            Err(e) => Dates::Failed(reprisekit::ioerr::why(&e)),
+        };
+        b.replan();
+        Reply::redraw_all()
     }
 
     /// What the Rename dialog's form answered.
@@ -772,8 +880,13 @@ impl Explorer {
         match out {
             // A row picked in the preview changes no name.
             form::Event::Changed(renamebox::PREVIEW) => Reply::redraw(),
-            form::Event::Changed(_) => {
-                b.replan();
+            form::Event::Changed(id) => {
+                if id == renamebox::DATE {
+                    self.read_rename_dates(ctx);
+                }
+                if let Some(Dialog::BatchRename(b)) = self.dialogs.up_mut() {
+                    b.replan();
+                }
                 Reply::redraw()
             }
             form::Event::Cancel | form::Event::Pressed(renamebox::CANCEL) => self.dismiss_up(ctx),
@@ -1109,6 +1222,70 @@ mod tests {
         ex.finish_puts(&mut ctx);
         assert_eq!(names(dir.path()), ["a.png", "b.jpg", "c.jpg", "keep.txt"]);
         assert_eq!(ex.undo, None, "one undo restores the whole batch");
+    }
+
+    #[test]
+    fn photos_take_their_dates_as_names_and_one_without_a_date_says_so() {
+        use crate::sortphotos::tests::{folder, listed};
+        let mut ctx = test_ctx();
+        let (t, mut ex) = folder(&mut ctx);
+        std::fs::copy(t.path().join("a.jpg"), t.path().join("b.jpg")).expect("copy");
+        let before = listed(t.path());
+        ex.run(Command::SelectAll, &mut ctx);
+        ex.run(Command::Rename, &mut ctx);
+        let Some(Dialog::BatchRename(b)) = ex.dialogs.up_mut() else {
+            unreachable!()
+        };
+        // Named after a.jpg, a photo without a date, and c.jpg, the last a folder.
+        for (name, dir) in [("a.xmp", false), ("undated.xmp", false), ("c.xmp", true)] {
+            b.others.push((t.path().join(name), dir));
+        }
+        let form = form_of(&mut ex);
+        form.set_check(renamebox::REPLACE, false);
+        form.set_check(renamebox::DATE, true);
+        ex.dialog_outcome(form::Event::Changed(renamebox::DATE), &mut ctx);
+        let read = |ex: &Explorer| match ex.dialog() {
+            Some(Dialog::BatchRename(b)) => matches!(b.dates, Dates::Read(_)),
+            _ => false,
+        };
+        crate::tests::wake_until(&mut ex, &mut ctx, read);
+        let shown = preview(&mut ex);
+        assert!(
+            shown[1].ends_with("2024-07-15 20.05.00 (2).jpg"),
+            "{shown:?}"
+        );
+        let Some(Control::ListBox { list, .. }) = form_of(&mut ex)
+            .item(renamebox::PREVIEW)
+            .map(|i| &i.control)
+        else {
+            unreachable!()
+        };
+        let noted: Vec<&str> = (list.items.iter().zip(&list.detail))
+            .filter(|(_, note)| *note == "no date")
+            .filter_map(|(row, _)| row.split(' ').next())
+            .collect();
+        assert_eq!(noted, ["notes.txt", "undated.jpg"]);
+        let mut says = |line: &str| {
+            (form_of(&mut ex).items.iter())
+                .any(|i| matches!(&i.control, Control::Label { text, .. } if text == line))
+        };
+        assert!(says("1 file named after a photo keeps its name."), "a.xmp");
+        ex.dialog_outcome(form::Event::Default, &mut ctx);
+        crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.undo.is_some());
+        assert_eq!(
+            listed(t.path()),
+            [
+                "2023-01-01 00.00.00.jpg",
+                "2024-07-15 20.05.00 (2).jpg",
+                "2024-07-15 20.05.00 (3).jpg",
+                "2024-07-15 20.05.00.jpg",
+                "notes.txt",
+                "undated.jpg"
+            ]
+        );
+        ex.run(Command::Undo, &mut ctx);
+        crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.undo.is_none() && !ex.busy());
+        assert_eq!(listed(t.path()), before);
     }
 
     #[test]
