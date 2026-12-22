@@ -289,17 +289,17 @@ impl State {
     /// the picture, its glass and its content are opaque and its round corners are clear. Nothing
     /// under the lock, or for a window that closed or left the desktop's screens during the delay.
     fn screenshot_picked(&mut self, w: WindowId) {
-        let Some(win) = self.win(w).filter(|x| x.mapped) else {
-            return log::info!("screenshot: the window picked is gone; nothing taken");
-        };
-        let (tree, frame) = (win.tree, win.shown_frame(win.frame_rect()));
-        let shadow = win.shadow.map(NodeId::from);
         if self.desktop_locked() {
             return log::info!("screenshot: the desktop is locked; nothing taken");
         }
+        let Some(win) = self.win(w).filter(|x| x.mapped) else {
+            return self.not_taken(&tr!("screenshot-window-closed"));
+        };
+        let (tree, frame) = (win.tree, win.shown_frame(win.frame_rect()));
+        let shadow = win.shadow.map(NodeId::from);
         let under = self.solid_under(w);
         let Some((frame, scale, output)) = self.alone_place(frame) else {
-            return log::info!("screenshot: the window picked is off the screens; nothing taken");
+            return self.not_taken(&tr!("screenshot-window-off-screen"));
         };
         let State {
             backend,
@@ -325,6 +325,13 @@ impl State {
             }
             Err(e) => log::warn!("screenshot: could not render the picked window: {e}"),
         }
+    }
+
+    /// Tell why the window picked was not taken.
+    fn not_taken(&mut self, why: &str) {
+        log::info!("screenshot: nothing taken: {why}");
+        let title = tr!("screenshot-not-taken");
+        crate::notifyview::notice(self, crate::notifyview::Own::Screenshot, &title, why);
     }
 
     /// The part of `w`, in layout coordinates, that a picture of it alone lays over a colour, and
@@ -1183,6 +1190,13 @@ mod tests {
         h.dispatch();
         h.state.take(Take::Picked(t.id));
         assert_eq!(h.state.shots.pictures.len(), 1, "off the remote screen");
+        assert_eq!(
+            crate::notifyview::last_own_text(&h.state),
+            Some((
+                "Screenshot not taken".into(),
+                "The window is no longer on the screen.".into()
+            ))
+        );
     }
 
     #[test]
@@ -1198,16 +1212,28 @@ mod tests {
         h.dispatch();
         h.state.take(Take::Picked(t.id));
         assert_eq!(h.state.shots.pictures.len(), 1, "taken while it shows");
+        let closed = t.id;
         c.destroy(t);
         h.roundtrip(&mut c);
-        h.state.take(Take::Picked(t.id));
+        h.state.take(Take::Picked(closed));
         assert_eq!(h.state.shots.pictures.len(), 1, "closed");
+        let told = crate::notifyview::last_own(&h.state);
+        assert_eq!(
+            crate::notifyview::last_own_text(&h.state),
+            Some((
+                "Screenshot not taken".into(),
+                "The window closed before the picture was taken.".into()
+            ))
+        );
         let t = h.map_toplevel(&mut c, "test.app", 400, 300);
         h.state.move_to(t.id, 2100, 100);
         crate::lockview::lock_remote(&mut h.state);
         h.dispatch();
         h.state.take(Take::Picked(t.id));
         assert_eq!(h.state.shots.pictures.len(), 1, "locked");
+        h.state.take(Take::Picked(closed));
+        let last = crate::notifyview::last_own(&h.state);
+        assert_eq!(last, told, "no notice under the lock");
     }
 
     #[test]
