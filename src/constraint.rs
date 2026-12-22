@@ -75,6 +75,21 @@ impl State {
         }
     }
 
+    /// Whether the window hearing the keys has the pointer locked, as a game in play does.
+    pub fn keys_go_to_a_locked_pointer(&self) -> bool {
+        let (Some(surface), Some(pointer)) = (&self.pointers.constrained, self.seat.get_pointer())
+        else {
+            return false;
+        };
+        let locked = with_pointer_constraint(surface, &pointer, |c| {
+            c.is_some_and(|c| c.is_active() && matches!(&*c, PointerConstraint::Locked(_)))
+        });
+        locked
+            && self
+                .client_hearing_keys()
+                .is_some_and(|focus| root_of(&focus) == root_of(surface))
+    }
+
     fn constrain(
         &self,
         pointer: &PointerHandle<State>,

@@ -1,5 +1,6 @@
 //! The seat's text-input-v3, which an input method (fcitx5, ibus) types
-//! through. The compositor enters it only while an input method runs.
+//! through. The compositor enters it with the keyboard, input method or not, and sends the
+//! text it composes through it.
 
 use reprisekit::imeclient::{ImeClient, Request};
 use reprisekit::textedit::{EditKey, Preedit, TextSpot};

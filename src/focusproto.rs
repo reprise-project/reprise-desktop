@@ -643,7 +643,7 @@ mod tests {
         );
 
         h.state.config.accessibility.magnifier_follow = Follow::Pointer;
-        h.state.sync_caret_reports();
+        h.state.sync_focus_reports();
         h.roundtrip(&mut c);
         assert_eq!(
             c.side.focus_follow,

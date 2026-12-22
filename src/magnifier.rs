@@ -7,9 +7,8 @@
 //!
 //! The view push-pans with the pointer; under `magnifier_follow = "pointer+focus"` it also pans
 //! smoothly to the caret or focus (`State::magnifier_focus`), and the pointer wins whenever it
-//! moves (`track`). While zoomed that way the compositor enters the focused client's text input
-//! (`sync_caret_reports`) so clients report their caret without an input method, and Reprise's
-//! programs report their focused control over `reprise_focus_v1` (`focusproto`).
+//! moves (`track`). While zoomed that way Reprise's programs report their focused control over
+//! `reprise_focus_v1` (`focusproto`).
 //!
 //! A zoomed or filtered output renders its scene, without the pointer, into an output-sized
 //! texture (`offscreen::Target`) with its own damage tracker, then shows the view's part of it
@@ -386,7 +385,7 @@ impl State {
             zoomed.push(z.output.clone());
         }
         log::info!("magnifier: off");
-        self.sync_caret_reports();
+        self.sync_focus_reports();
         self.sync_grey_text();
         for o in &zoomed {
             crate::backend::schedule(self, o);
@@ -435,31 +434,16 @@ impl State {
             }),
         }
         log::info!("magnifier: {}x", zoom.level());
-        self.sync_caret_reports();
+        self.sync_focus_reports();
         self.sync_grey_text();
         crate::backend::schedule(self, &output);
     }
 
-    /// Enter the focused client's text input as an input method would while zoomed and
-    /// following the caret, or while a picker waits for the caret, so it reports its
-    /// caret; leave it otherwise, as entering takes a client's own compose handling away in
-    /// some toolkits. While zoomed and following, programs also report their focused control
-    /// (`focusproto`).
-    pub fn sync_caret_reports(&mut self) {
-        use smithay::wayland::{input_method::InputMethodSeat, text_input::TextInputSeat};
+    /// Programs report their focused control (`focusproto`) while zoomed and following it.
+    pub fn sync_focus_reports(&mut self) {
         let zoomed =
             self.config.accessibility.magnifier_follow.focus() && self.magnifier.any_zoomed();
         crate::focusproto::sync(self, zoomed);
-        let want = zoomed || self.panels.caret_wait.is_some();
-        let ti = self.seat.text_input();
-        if ti.compositor_input_method() != want {
-            log::info!("magnifier: text inputs report their caret: {want}");
-            ti.set_compositor_input_method(want);
-            // Leaving took the text input from an input method that bound in the meantime.
-            if !want && self.seat.input_method().has_instance() {
-                ti.enter();
-            }
-        }
     }
 
     /// Turn the colour filter off, or back on to the last one (Grayscale when none); live and
@@ -1165,46 +1149,6 @@ mod tests {
             z.source(SIZE, 1.5),
             Rectangle::new((600.0, 300.0).into(), (1440.0, 810.0).into()),
             "2x at scale 1.5: a 960x540 view from 400,200"
-        );
-    }
-
-    #[test]
-    fn an_input_method_bound_under_a_zoom_following_the_caret_keeps_the_text_input_after_it() {
-        use smithay::wayland::text_input::TextInputSeat;
-        let mut h = crate::harness::Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        let ti = c.text_input();
-        h.map_toplevel(&mut c, "test.app", 300, 200);
-        h.pointer_to(500.0, 400.0);
-        assert!(h.state.config.accessibility.magnifier_follow.focus());
-        h.state.zoom(ZoomStep::In);
-        h.roundtrip(&mut c);
-        assert!(h.state.seat.text_input().compositor_input_method());
-        assert!(c.side.text_input_entered[ti], "entered for the caret");
-
-        let mut m = h.connect();
-        m.input_method();
-        h.roundtrip(&mut m);
-        h.state.zoom(ZoomStep::Reset);
-        h.roundtrip(&mut c);
-        assert!(!h.state.seat.text_input().compositor_input_method());
-        assert!(
-            c.side.text_input_entered[ti],
-            "entered for the input method"
-        );
-
-        h.roundtrip(&mut m);
-        m.side.ims[0].events.clear();
-        let text_input = &c.side.text_inputs[ti];
-        text_input.enable();
-        text_input.commit();
-        h.roundtrip(&mut c);
-        h.roundtrip(&mut m);
-        assert!(
-            (m.side.ims[0].events).contains(&crate::harness::ImHeard::Activate),
-            "the input method is active on it: {:?}",
-            m.side.ims[0].events
         );
     }
 }

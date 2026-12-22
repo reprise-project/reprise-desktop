@@ -1,5 +1,8 @@
 //! Input methods (fcitx5, ibus) through input-method-v2, relayed by Smithay to the text-input-v3 of the focused client,
 //! and virtual-keyboard-v1. One input method at a time; Reprise draws the candidate popup and splits the keyboard grab (`SplitGrab`).
+//!
+//! The focused client's text inputs are entered with no input method too: they report their caret, and Reprise composes
+//! dead keys and the Compose key for them ([`State::compose_client_key`]), as GTK 4 leaves that to the compositor.
 
 use std::{
     collections::{HashMap, HashSet},
@@ -21,7 +24,10 @@ use smithay::{
         },
     },
     reexports::{
-        wayland_protocols::wp::text_input::zv3::server::zwp_text_input_v3::{self, ZwpTextInputV3},
+        wayland_protocols::wp::text_input::zv3::server::{
+            zwp_text_input_manager_v3::{self, ZwpTextInputManagerV3},
+            zwp_text_input_v3::{self, ZwpTextInputV3},
+        },
         wayland_protocols_misc::{
             zwp_input_method_v2::server::{
                 zwp_input_method_keyboard_grab_v2::ZwpInputMethodKeyboardGrabV2,
@@ -51,7 +57,7 @@ use smithay::{
             InputMethodHandle, InputMethodHandler, InputMethodKeyboardGrab, InputMethodSeat,
             PopupSurface,
         },
-        text_input::{TextInputActivation, TextInputManagerState, TextInputSeat},
+        text_input::{TextInputActivation, TextInputSeat},
         virtual_keyboard::{
             VirtualKeyboardBackend, VirtualKeyboardDevice, VirtualKeyboardHandler,
             VirtualKeyboardSpecialEvent,
@@ -66,6 +72,7 @@ use smithay::reexports::{
 };
 
 use crate::{
+    compose::ClientCompose,
     compositor::State,
     inputproto::{AppSession, InputSource},
     raster::Rect,
@@ -83,7 +90,8 @@ pub struct Ime {
     cursors: HashMap<ObjectId, TiState>,
     pub vk: VkKeymap,
     vk_key: bool,
-    _text_input: TextInputManagerState,
+    /// The focused client's compose sequence, from its first composed-for press.
+    compose: Option<ClientCompose>,
 }
 
 struct ImePopup {
@@ -101,13 +109,22 @@ impl Ime {
         let bound = seat.input_method().clone();
         dh.create_global::<State, ZwpInputMethodManagerV2, _>(
             1,
-            crate::imefield::ImGlobal {
+            crate::imefield::TapGlobal {
                 filter: Box::new(move |client| {
                     !bound.has_instance()
                         && crate::sandbox::client_may_see(client, "zwp_input_method_manager_v2")
                 }),
+                tap: |inner| Arc::new(crate::imefield::ImMaker { inner }),
             },
         );
+        dh.create_global::<State, ZwpTextInputManagerV3, _>(
+            1,
+            crate::imefield::TapGlobal {
+                filter: Box::new(|_| true),
+                tap: |inner| Arc::new(TiMaker { inner }),
+            },
+        );
+        seat.text_input().set_compositor_input_method(true);
         dh.create_global::<State, ZwpVirtualKeyboardManagerV1, _>(
             1,
             VkGlobal {
@@ -126,7 +143,7 @@ impl Ime {
             cursors: HashMap::new(),
             vk: VkKeymap::default(),
             vk_key: false,
-            _text_input: TextInputManagerState::new::<State>(dh),
+            compose: None,
         }
     }
 }
@@ -724,7 +741,10 @@ struct TiState {
 }
 
 impl TiState {
-    fn take(&mut self, opcode: u16, ints: &[i32]) {
+    /// Takes in a request; true for a commit that turns the field on or off.
+    fn take(&mut self, opcode: u16, ints: &[i32]) -> bool {
+        let turned =
+            opcode == zwp_text_input_v3::REQ_COMMIT_OPCODE && self.pending_enable.is_some();
         match opcode {
             zwp_text_input_v3::REQ_ENABLE_OPCODE => {
                 self.pending_enable = Some(true);
@@ -754,13 +774,15 @@ impl TiState {
             }
             _ => {}
         }
+        turned
     }
 }
 
 /// A text input Smithay made, wrapped so Reprise sees its enable state and
 /// cursor rectangle: Smithay keeps them to itself and hands the rectangle
 /// on only to an input method's popup, which an input method makes only
-/// when it has candidates to show. The panels open at that caret.
+/// when it has candidates to show. The pickers open at that caret, and a
+/// zoom follows it.
 struct TiPeek {
     inner: Arc<dyn ObjectData<State>>,
 }
@@ -781,11 +803,22 @@ impl ObjectData<State> for TiPeek {
                 _ => None,
             })
             .collect();
-        data.ime
+        let sender = msg.sender_id.clone();
+        let turned = data
+            .ime
             .cursors
-            .entry(msg.sender_id.clone())
+            .entry(sender.clone())
             .or_default()
             .take(msg.opcode, &ints);
+        if turned {
+            // A sequence begun in one field ends with it. A window that lost the keyboard turns
+            // its field off late.
+            let mut focused = false;
+            (data.seat.text_input()).with_focused_text_input(|ti, _| focused |= ti.id() == sender);
+            if focused {
+                data.end_client_compose();
+            }
+        }
         let commit = msg.opcode == zwp_text_input_v3::REQ_COMMIT_OPCODE;
         let inner = self.inner.clone();
         let ret = forward(self, inner, handle, data, client_id, msg);
@@ -809,6 +842,53 @@ impl ObjectData<State> for TiPeek {
     }
 }
 
+/// A text input manager's data, wrapped to enter a text input made while its client has the
+/// keyboard: Smithay enters one only for an input method.
+struct TiMaker {
+    inner: Arc<dyn ObjectData<State>>,
+}
+
+impl ObjectData<State> for TiMaker {
+    fn request(
+        self: Arc<Self>,
+        handle: &Handle,
+        data: &mut State,
+        client_id: ClientId,
+        msg: Message<ObjectId, std::os::fd::OwnedFd>,
+    ) -> Option<Arc<dyn ObjectData<State>>> {
+        let made = match (msg.opcode, msg.args.first()) {
+            (zwp_text_input_manager_v3::REQ_GET_TEXT_INPUT_OPCODE, Some(Argument::NewId(id))) => {
+                Some(id.clone())
+            }
+            _ => None,
+        };
+        let inner = self.inner.clone();
+        let ret = forward(self, inner, handle, data, client_id, msg)?;
+        if let Some(id) = made
+            && !data.seat.input_method().has_instance()
+        {
+            (data.seat.text_input()).with_focused_text_input(|ti, surface| {
+                if ti.id() == id {
+                    ti.enter(surface);
+                }
+            });
+        }
+        Some(Arc::new(TiPeek { inner: ret }))
+    }
+
+    fn destroyed(
+        self: Arc<Self>,
+        handle: &Handle,
+        data: &mut State,
+        client_id: ClientId,
+        object_id: ObjectId,
+    ) {
+        self.inner
+            .clone()
+            .destroyed(handle, data, client_id, object_id);
+    }
+}
+
 /// Whether `surface`'s client made a text input, so entering it can bring a caret report.
 pub fn has_text_input(state: &State, surface: &WlSurface) -> bool {
     let Some(client) = surface.client() else {
@@ -822,25 +902,6 @@ pub fn has_text_input(state: &State, surface: &WlSurface) -> bool {
             found |= o.interface().name == ZwpTextInputV3::interface().name;
         });
     found
-}
-
-pub fn peek_text_inputs(state: &State, client: &Client) {
-    let handle = state.dh.backend_handle();
-    let mut inputs = Vec::new();
-    let _ = handle.with_all_objects_for(client.id(), |o| {
-        if o.interface().name == ZwpTextInputV3::interface().name {
-            inputs.push(o);
-        }
-    });
-    for o in inputs {
-        let Ok(inner) = handle.get_object_data::<State>(o.clone()) else {
-            continue;
-        };
-        if inner.is::<TiPeek>() {
-            continue;
-        }
-        let _ = handle.set_object_data::<State>(o, Arc::new(TiPeek { inner }));
-    }
 }
 
 fn vk_passes(state: &State, opcode: u16) -> bool {
@@ -1039,6 +1100,55 @@ pub fn ime_holds_keyboard(kb: &smithay::input::keyboard::KeyboardHandle<State>) 
 }
 
 impl State {
+    /// The press of `code`, on its way to the focused client, through its compose sequence: true
+    /// when the sequence took it, so the client hears the composed text and not the key. A client
+    /// with no text input at work composes for itself, an input method that grabbed the keyboard
+    /// composes for all, and a game keeps its text input at work while it plays by the keys.
+    pub fn compose_client_key(&mut self, code: Keycode) -> bool {
+        let ti = self.seat.text_input().clone();
+        let mut active = false;
+        ti.with_active_text_input(|_, _| active = true);
+        if !active
+            || self.seat.input_method().keyboard_grabbed()
+            || self.keys_go_to_a_locked_pointer()
+        {
+            self.end_client_compose();
+            return false;
+        }
+        let Some(keyboard) = self.seat.get_keyboard() else {
+            return false;
+        };
+        // Held down on another keyboard: the client has its press and waits for its release.
+        if keyboard.pressed_keys().contains(&code) {
+            return false;
+        }
+        let mods = keyboard.modifier_state();
+        // A chord neither starts nor ends a sequence.
+        if mods.ctrl || mods.alt || mods.logo {
+            return false;
+        }
+        let sym = keyboard.with_xkb_state(self, |ctx| {
+            let xkb = ctx.xkb().lock().unwrap();
+            // SAFETY: the state is only read here; no reference to it outlives the lock.
+            unsafe { xkb.state() }.key_get_one_sym(code).raw()
+        });
+        let Some(table) = self.compose.as_ref() else {
+            return false;
+        };
+        let compose = (self.ime.compose).get_or_insert_with(|| ClientCompose::over(table));
+        let (text, took) = compose.press(sym);
+        if !text.is_empty() {
+            ti.with_active_text_input(|ti, _| ti.commit_string(Some(text.clone())));
+            ti.done(false);
+        }
+        took
+    }
+
+    /// The keyboard went to another field: a sequence begun in the last one ends.
+    pub fn end_client_compose(&mut self) {
+        self.ime.compose = None;
+    }
+
     pub fn ime_sync_grab(&mut self) {
         if self.desktop_locked() {
             self.ime_park_grab();
@@ -2356,5 +2466,243 @@ mod harness_tests {
             (0, 0, 0),
             "no modifier is set"
         );
+    }
+}
+
+#[cfg(test)]
+mod compose_tests {
+    use crate::harness::{Harness, ImHeard, TestClient};
+
+    const KEY_ENTER: u32 = 28;
+    const KEY_LEFTCTRL: u32 = 29;
+    const KEY_A: u32 = 30;
+    const KEY_LEFTSHIFT: u32 = 42;
+    const KEY_B: u32 = 48;
+
+    /// A focused window whose client made a text input, under a table where a then b is "é".
+    fn window() -> (Harness, TestClient) {
+        let mut h = Harness::new();
+        h.output("TEST-1", 1024, 768);
+        h.state.compose = Some(crate::compose::table_of("<a> <b> : \"é\" eacute\n"));
+        let mut c = h.connect();
+        c.text_input();
+        h.map_toplevel(&mut c, "test.app", 300, 200);
+        (h, c)
+    }
+
+    fn enable(h: &mut Harness, c: &mut TestClient) {
+        c.side.text_inputs[0].enable();
+        c.side.text_inputs[0].commit();
+        h.roundtrip(c);
+    }
+
+    fn tap(h: &mut Harness, c: &mut TestClient, keys: &[u32]) {
+        for &k in keys {
+            h.key(k, true);
+            h.key(k, false);
+        }
+        h.roundtrip(c);
+    }
+
+    #[test]
+    fn with_no_input_method_a_sequence_types_its_text_into_the_clients_text_input() {
+        let (mut h, mut c) = window();
+        assert!(c.side.text_input_entered[0], "entered with the keyboard");
+        enable(&mut h, &mut c);
+        c.side.keys.clear();
+        tap(&mut h, &mut c, &[KEY_A, KEY_LEFTSHIFT, KEY_B]);
+        assert_eq!(c.side.text_commits, ["é"]);
+        assert_eq!(
+            c.side.keys,
+            [(KEY_LEFTSHIFT, true), (KEY_LEFTSHIFT, false)],
+            "the sequence's own keys stay out of the client, down and up"
+        );
+        c.side.keys.clear();
+        tap(&mut h, &mut c, &[KEY_B]);
+        assert_eq!(c.side.keys, [(KEY_B, true), (KEY_B, false)]);
+        assert_eq!(c.side.text_commits, ["é"]);
+    }
+
+    #[test]
+    fn a_key_that_fits_no_sequence_reaches_the_client() {
+        let (mut h, mut c) = window();
+        enable(&mut h, &mut c);
+        c.side.keys.clear();
+        tap(&mut h, &mut c, &[KEY_A, KEY_ENTER]);
+        assert_eq!(c.side.keys, [(KEY_ENTER, true), (KEY_ENTER, false)]);
+        assert_eq!(c.side.text_commits, ["a"], "the key it broke types first");
+    }
+
+    #[test]
+    fn a_window_that_locks_the_pointer_hears_every_key() {
+        let mut h = Harness::new();
+        h.output("TEST-1", 1024, 768);
+        h.state.compose = Some(crate::compose::table_of("<a> <b> : \"é\" eacute\n"));
+        let mut c = h.connect();
+        c.text_input();
+        let t = h.map_toplevel(&mut c, "test.game", 300, 200);
+        enable(&mut h, &mut c);
+        let (x, y) = h.state.win(t.id).unwrap().surface_origin();
+        h.pointer_to(f64::from(x + 50), f64::from(y + 50));
+        h.lock_pointer(&mut c, t, false, (50.0, 50.0));
+        h.state.refresh_constraint();
+        assert!(h.state.keys_go_to_a_locked_pointer());
+        c.side.keys.clear();
+        tap(&mut h, &mut c, &[KEY_A, KEY_B]);
+        let taps = [KEY_A, KEY_B].map(|k| [(k, true), (k, false)]).concat();
+        assert_eq!(c.side.keys, taps);
+        assert_eq!(c.side.text_commits, [""; 0]);
+    }
+
+    #[test]
+    fn a_sequence_ends_when_its_window_turns_to_another_field_or_none() {
+        for (what, on) in [("another field", true), ("none", false)] {
+            let (mut h, mut c) = window();
+            enable(&mut h, &mut c);
+            tap(&mut h, &mut c, &[KEY_A]);
+            if !on {
+                c.side.text_inputs[0].disable();
+                c.side.text_inputs[0].commit();
+                h.roundtrip(&mut c);
+            }
+            enable(&mut h, &mut c);
+            c.side.keys.clear();
+            tap(&mut h, &mut c, &[KEY_B]);
+            assert_eq!(c.side.keys, [(KEY_B, true), (KEY_B, false)], "{what}");
+            assert_eq!(c.side.text_commits, [""; 0], "{what}");
+        }
+    }
+
+    #[test]
+    fn a_caret_that_moves_in_the_field_leaves_the_sequence_alone() {
+        let (mut h, mut c) = window();
+        enable(&mut h, &mut c);
+        tap(&mut h, &mut c, &[KEY_A]);
+        c.side.text_inputs[0].set_cursor_rectangle(4, 4, 1, 12);
+        c.side.text_inputs[0].commit();
+        h.roundtrip(&mut c);
+        tap(&mut h, &mut c, &[KEY_B]);
+        assert_eq!(c.side.text_commits, ["é"]);
+    }
+
+    #[test]
+    fn a_key_held_on_another_keyboard_is_no_part_of_a_sequence_and_its_release_is_heard() {
+        let (mut h, mut c) = window();
+        h.key(KEY_A, true);
+        enable(&mut h, &mut c);
+        c.side.keys.clear();
+        h.key(KEY_A, true);
+        h.key(KEY_A, false);
+        h.roundtrip(&mut c);
+        assert_eq!(c.side.keys.last(), Some(&(KEY_A, false)));
+        tap(&mut h, &mut c, &[KEY_B]);
+        assert_eq!(c.side.text_commits, [""; 0]);
+    }
+
+    #[test]
+    fn a_chord_goes_to_the_client_past_the_sequence() {
+        let (mut h, mut c) = window();
+        enable(&mut h, &mut c);
+        c.side.keys.clear();
+        h.key(KEY_LEFTCTRL, true);
+        tap(&mut h, &mut c, &[KEY_A]);
+        h.key(KEY_LEFTCTRL, false);
+        h.roundtrip(&mut c);
+        assert!(c.side.keys.contains(&(KEY_A, true)), "{:?}", c.side.keys);
+    }
+
+    #[test]
+    fn a_client_with_no_text_field_at_work_hears_every_key() {
+        let (mut h, mut c) = window();
+        c.side.keys.clear();
+        tap(&mut h, &mut c, &[KEY_A]);
+        assert_eq!(c.side.keys, [(KEY_A, true), (KEY_A, false)]);
+    }
+
+    #[test]
+    fn a_sequence_ends_when_the_keyboard_goes_to_another_window() {
+        let (mut h, mut c) = window();
+        enable(&mut h, &mut c);
+        tap(&mut h, &mut c, &[KEY_A]);
+        let first = h.state.windows[0].id;
+        h.map_toplevel(&mut c, "test.other", 300, 200);
+        h.state.focus_window(first);
+        h.roundtrip(&mut c);
+        enable(&mut h, &mut c);
+        c.side.keys.clear();
+        tap(&mut h, &mut c, &[KEY_B]);
+        assert_eq!(c.side.keys, [(KEY_B, true), (KEY_B, false)]);
+        assert_eq!(c.side.text_commits, [""; 0]);
+    }
+
+    /// An on-screen keyboard is an input method that never grabs the keyboard.
+    #[test]
+    fn an_input_method_composes_once_it_grabs_the_keyboard_and_not_before() {
+        let (mut h, mut c) = window();
+        let mut m = h.connect();
+        m.input_method();
+        h.roundtrip(&mut m);
+        h.roundtrip(&mut c);
+        enable(&mut h, &mut c);
+        tap(&mut h, &mut c, &[KEY_A, KEY_B]);
+        assert_eq!(c.side.text_commits, ["é"], "no grab: Reprise composes");
+
+        m.grab_keyboard(0);
+        h.roundtrip(&mut m);
+        tap(&mut h, &mut c, &[KEY_A, KEY_B]);
+        h.roundtrip(&mut m);
+        assert_eq!(c.side.text_commits, ["é"], "the grab has the keys");
+    }
+
+    #[test]
+    fn a_sequence_ends_when_an_input_method_grabs_the_keyboard() {
+        let (mut h, mut c) = window();
+        let mut m = h.connect();
+        m.input_method();
+        h.roundtrip(&mut m);
+        h.roundtrip(&mut c);
+        enable(&mut h, &mut c);
+        tap(&mut h, &mut c, &[KEY_A]);
+        m.grab_keyboard(0);
+        h.roundtrip(&mut m);
+        tap(&mut h, &mut c, &[KEY_B]);
+        m.release_grab(0);
+        h.roundtrip(&mut m);
+        tap(&mut h, &mut c, &[KEY_B]);
+        assert_eq!(c.side.text_commits, [""; 0]);
+    }
+
+    #[test]
+    fn an_input_method_that_starts_later_serves_the_field_at_once_and_leaves_it_to_reprise() {
+        let (mut h, mut c) = window();
+        enable(&mut h, &mut c);
+        let mut m = h.connect();
+        m.input_method();
+        h.roundtrip(&mut m);
+        h.roundtrip(&mut c);
+        assert!(c.side.text_input_entered[0], "entered for it");
+        enable(&mut h, &mut c);
+        h.roundtrip(&mut m);
+        assert!(
+            (m.side.ims[0].events).contains(&ImHeard::Activate),
+            "{:?}",
+            m.side.ims[0].events
+        );
+
+        m.destroy_input_method(0);
+        h.roundtrip(&mut m);
+        h.roundtrip(&mut c);
+        assert!(c.side.text_input_entered[0], "entered again without it");
+        enable(&mut h, &mut c);
+        tap(&mut h, &mut c, &[KEY_A, KEY_B]);
+        assert_eq!(c.side.text_commits, ["é"]);
+    }
+
+    #[test]
+    fn a_text_input_made_while_its_window_has_the_keyboard_is_entered() {
+        let (mut h, mut c) = window();
+        let late = c.text_input();
+        h.roundtrip(&mut c);
+        assert!(c.side.text_input_entered[late]);
     }
 }

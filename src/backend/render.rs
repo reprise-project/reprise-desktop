@@ -386,7 +386,7 @@ pub(super) fn render(state: &mut State, head: Head) {
         state.arm_catch_up(&output, wait);
     }
     if zoom_dropped {
-        state.sync_caret_reports();
+        state.sync_focus_reports();
         state.sync_grey_text();
     }
     if late_changed {
