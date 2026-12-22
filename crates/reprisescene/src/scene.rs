@@ -946,15 +946,53 @@ impl<R: Renderer, D> Scene<R, D> {
             b.shared = None;
             return vec![Rectangle::from_size(size)];
         }
+        self.copy_in_place(buffer, pixels, width, Point::default(), within)
+    }
+
+    /// Replace the `width` wide box of pixels at `at` (buffer pixels) in the canvas `buffer` shows
+    /// with `pixels`; what reaches past that canvas is left out. Returns the damaged box round the
+    /// pixels that changed: empty when none did or `buffer` has no canvas of its own.
+    pub fn buffer_patch_canvas(
+        &mut self,
+        buffer: BufferId,
+        at: Point<i32, BufferCoords>,
+        pixels: &[u32],
+        width: i32,
+    ) -> Rectangle<i32, BufferCoords> {
+        let own = self
+            .buffer_ref(buffer)
+            .is_some_and(|b| matches!(b.pixels, Pixels::Canvas(_)) && b.shared.is_none());
+        if !own || width <= 0 {
+            return Rectangle::default();
+        }
+        let height = pixels.len() as i32 / width;
+        let within = Rectangle::new(at, (width, height).into());
+        let changed = self.copy_in_place(buffer, pixels, width, at, &[within]);
+        changed.first().copied().unwrap_or_default()
+    }
+
+    /// Copy the pixels that differ inside each of `within` from `pixels` (rows `width` long, the
+    /// first at `origin`) into the canvas `buffer` shows, and damage the boxes round them.
+    fn copy_in_place(
+        &mut self,
+        buffer: BufferId,
+        pixels: &[u32],
+        width: i32,
+        origin: Point<i32, BufferCoords>,
+        within: &[Rectangle<i32, BufferCoords>],
+    ) -> Vec<Rectangle<i32, BufferCoords>> {
         let mut changed = Vec::new();
         if let Some(Content::Buffer(b)) = self.node_untracked(buffer.0).map(|n| &mut n.content)
             && let Pixels::Canvas(m) = &mut b.pixels
         {
+            let size = b.buffer_size;
             let mut ctx = m.render();
             let _ = ctx.draw(|mem| {
                 let boxes = (within.iter())
                     .filter_map(|r| r.intersection(Rectangle::from_size(size)))
-                    .filter_map(|r| copy_changed(mem, pixels, width as usize, r));
+                    .filter_map(|r| {
+                        copy_changed(mem, size.w as usize, pixels, width as usize, origin, r)
+                    });
                 changed = boxes.collect();
                 Ok::<_, ()>(changed.clone())
             });
@@ -1178,12 +1216,15 @@ pub(crate) fn meet(
     }
 }
 
-/// Copies `pixels` (rows `width` long) over `mem`, little-endian, writing only the pixels inside
-/// `within` that differ; returns the box around them, or nothing when none did.
+/// Copies `pixels` (rows `width` long, the first pixel at `origin` in `mem`) over `mem` (rows
+/// `mem_width` long), little-endian, writing only the pixels inside `within` that differ; returns
+/// the box around them, or nothing when none did. `within` lies inside both.
 fn copy_changed(
     mem: &mut [u8],
+    mem_width: usize,
     pixels: &[u32],
     width: usize,
+    origin: Point<i32, BufferCoords>,
     within: Rectangle<i32, BufferCoords>,
 ) -> Option<Rectangle<i32, BufferCoords>> {
     let (left, right) = (
@@ -1191,16 +1232,18 @@ fn copy_changed(
         (within.loc.x + within.size.w) as usize,
     );
     let top = within.loc.y as usize;
-    let (mut x0, mut x1, mut y0, mut y1) = (width, 0, usize::MAX, 0);
+    let (mut x0, mut x1, mut y0, mut y1) = (mem_width, 0, usize::MAX, 0);
+    let from_x = (within.loc.x - origin.x) as usize;
+    let from_y = (within.loc.y - origin.y) as usize;
     let rows = mem
-        .chunks_exact_mut(width * 4)
-        .zip(pixels.chunks_exact(width))
+        .chunks_exact_mut(mem_width * 4)
         .enumerate()
         .skip(top)
+        .zip(pixels.chunks_exact(width).skip(from_y))
         .take(within.size.h as usize);
-    for (y, (dst, src)) in rows {
+    for ((y, dst), src) in rows {
         let dst = &mut dst.as_chunks_mut::<4>().0[left..right];
-        let src = &src[left..right];
+        let src = &src[from_x..from_x + (right - left)];
         let differs = |(d, s): (&[u8; 4], &u32)| u32::from_le_bytes(*d) != *s;
         let Some(first) = dst.iter().zip(src).position(differs) else {
             continue;

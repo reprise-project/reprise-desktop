@@ -297,8 +297,48 @@ struct Grid {
     /// Snap assist's glass: the backdrop's tree, at the panel's top-left, and the backdrop.
     glass: Option<(TreeId, Backdrop)>,
     chrome: BufferId,
+    /// What `chrome` shows; none to draw it whole.
+    drawn: Option<GridDrawn>,
     /// The live picture per cell; None where the window has nothing to show.
     thumbs: Vec<Option<ThumbId>>,
+}
+
+/// What a grid's cells are drawn from: a cell that differs is drawn again.
+#[derive(PartialEq)]
+struct GridDrawn {
+    cells: Vec<CellDrawn>,
+    selected: usize,
+    hot: Option<usize>,
+}
+
+#[derive(PartialEq)]
+struct CellDrawn {
+    title: String,
+    icon: Option<Canvas>,
+    /// The live picture's box in the grid's canvas.
+    picture: Option<Rect>,
+    stand_in: Option<Canvas>,
+}
+
+impl CellDrawn {
+    /// The cell for a painter whose canvas has its top-left at `at` in the grid's.
+    fn cell(&self, at: Rect) -> overview::Cell<'_> {
+        overview::Cell {
+            title: &self.title,
+            icon: self.icon.as_ref(),
+            picture: (self.picture).map(|r| Rect::new(r.x - at.x, r.y - at.y, r.width, r.height)),
+            stand_in: self.stand_in.as_ref(),
+        }
+    }
+}
+
+impl GridDrawn {
+    /// The cells drawn differently in `old`, which has as many.
+    fn changed<'a>(&'a self, old: &'a GridDrawn) -> impl Iterator<Item = usize> + 'a {
+        let lit = |d: &GridDrawn, i: usize| (d.selected == i, d.hot == Some(i));
+        (0..self.cells.len())
+            .filter(move |&i| self.cells[i] != old.cells[i] || lit(self, i) != lit(old, i))
+    }
 }
 
 fn key_of(k: &DialogKey) -> Option<Key> {
@@ -639,6 +679,7 @@ impl State {
             cells,
             glass,
             chrome,
+            drawn: None,
             thumbs: Vec::new(),
         }
     }
@@ -1288,6 +1329,9 @@ impl State {
     pub(crate) fn redraw_overview(&mut self) {
         if let Some(v) = self.overview.view.as_mut() {
             v.rows_drawn = None;
+            for g in &mut v.grids {
+                g.drawn = None;
+            }
             self.draw_overview();
             self.redraw_all();
         }
@@ -1721,80 +1765,114 @@ impl State {
         self.place_overview_thumbs(g, &windows, scale);
         self.place_assist_glass(g);
         let theme = self.config.theme.scaled(scale);
-        let icons: Vec<Option<Canvas>> = windows
-            .iter()
-            .map(|&w| self.window_icon(w, overview::ICON_PX * scale))
-            .collect();
         let pictured: Vec<bool> = self.overview.view.as_ref().map_or_else(Vec::new, |v| {
             v.grids[g].thumbs.iter().map(Option::is_some).collect()
         });
-        let stand_ins: Vec<Option<Canvas>> = windows
-            .iter()
-            .enumerate()
-            .map(|(i, &w)| match pictured.get(i) {
-                Some(true) => None,
-                _ => self.window_icon(w, overview::STAND_IN_PX * scale),
+        let icons: Vec<[Option<Canvas>; 2]> = (windows.iter().enumerate())
+            .map(|(i, &w)| {
+                let stand_in = pictured.get(i) != Some(&true);
+                [
+                    self.window_icon(w, overview::ICON_PX * scale),
+                    stand_in
+                        .then(|| self.window_icon(w, overview::STAND_IN_PX * scale))
+                        .flatten(),
+                ]
             })
             .collect();
         let Some(v) = self.overview.view.as_ref() else {
             return n;
         };
-        let titles: Vec<String> = windows
-            .iter()
-            .map(|&w| self.win(w).map(|x| x.shown_title()).unwrap_or_default())
-            .collect();
         let grid = &v.grids[g];
         let logical = &v.layouts[g];
         let layout = logical.scaled(scale);
-        let cells: Vec<overview::Cell> = (0..n)
-            .map(|i| {
-                let picture = match (grid.thumbs.get(i), self.win(windows[i]), logical.well(i)) {
+        let cells: Vec<CellDrawn> = (icons.into_iter().enumerate())
+            .map(|(i, [icon, stand_in])| {
+                let win = self.win(windows[i]);
+                let picture = match (grid.thumbs.get(i), win, logical.well(i)) {
                     (Some(Some(_)), Some(x), Some(well)) => {
                         Some(fit(x.client_w, x.client_h, well, 1).scaled(scale))
                     }
                     _ => None,
                 };
-                overview::Cell {
-                    title: &titles[i],
-                    icon: icons[i].as_ref(),
+                CellDrawn {
+                    title: win.map(|x| x.shown_title()).unwrap_or_default(),
+                    icon,
                     picture,
-                    stand_in: stand_ins[i].as_ref(),
+                    stand_in,
                 }
             })
             .collect();
         let local = |i: usize| i.checked_sub(first).filter(|&i| i < n);
-        let selected = local(v.model.selected).unwrap_or(usize::MAX);
-        let hot = v.model.hot.and_then(local);
-        let (w, h) = (
-            layout.area.width.max(1) as u32,
-            layout.area.height.max(1) as u32,
-        );
-        let mut canvas = Canvas::new(w, h);
-        if v.assist.is_some() {
-            // A card lights for the keyboard only while none is hovered.
-            let lit = Some(selected).filter(|&i| i < n && hot.is_none());
-            interfaces::draw_snap_assist(
-                &mut canvas,
-                &theme,
-                self.text.for_target(target),
-                &layout,
-                &cells,
-                lit,
-                hot,
-            );
-        } else {
-            interfaces::draw_overview(
-                &mut canvas,
-                &theme,
-                self.text.for_target(target),
-                &layout,
-                &cells,
-                selected,
-                hot,
-            );
+        let now = GridDrawn {
+            cells,
+            selected: local(v.model.selected).unwrap_or(usize::MAX),
+            hot: v.model.hot.and_then(local),
+        };
+        if grid.drawn.as_ref() == Some(&now) {
+            return n;
         }
+        let text = self.text.for_target(target);
+        let canvas_for = |l: &OverviewLayout| {
+            Canvas::new(l.area.width.max(1) as u32, l.area.height.max(1) as u32)
+        };
         let chrome = grid.chrome;
-        upload_scaled(&mut self.scene, chrome, &canvas, scale);
+        let at_origin = Rect::new(0, 0, 0, 0);
+        match &grid.drawn {
+            Some(old) if v.assist.is_none() && old.cells.len() == now.cells.len() => {
+                for i in now.changed(old) {
+                    let Some(one) = layout.alone(i) else {
+                        continue;
+                    };
+                    let mut canvas = canvas_for(&one);
+                    interfaces::draw_overview(
+                        &mut canvas,
+                        &theme,
+                        text,
+                        &one,
+                        &[now.cells[i].cell(one.area)],
+                        if now.selected == i { 0 } else { usize::MAX },
+                        (now.hot == Some(i)).then_some(0),
+                    );
+                    self.scene.buffer_patch_canvas(
+                        chrome,
+                        (one.area.x, one.area.y).into(),
+                        &canvas.pixels,
+                        canvas.width as i32,
+                    );
+                }
+            }
+            _ => {
+                let cells: Vec<_> = now.cells.iter().map(|c| c.cell(at_origin)).collect();
+                let mut canvas = canvas_for(&layout);
+                if v.assist.is_some() {
+                    // A card lights for the keyboard only while none is hovered.
+                    let lit = Some(now.selected).filter(|&i| i < n && now.hot.is_none());
+                    interfaces::draw_snap_assist(
+                        &mut canvas,
+                        &theme,
+                        text,
+                        &layout,
+                        &cells,
+                        lit,
+                        now.hot,
+                    );
+                } else {
+                    interfaces::draw_overview(
+                        &mut canvas,
+                        &theme,
+                        text,
+                        &layout,
+                        &cells,
+                        now.selected,
+                        now.hot,
+                    );
+                }
+                upload_scaled(&mut self.scene, chrome, &canvas, scale);
+            }
+        }
+        if let Some(v) = self.overview.view.as_mut() {
+            v.grids[g].drawn = Some(now);
+        }
         n
     }
 
@@ -1957,6 +2035,112 @@ mod tests {
         assert_eq!(take_asked_outputs(), ["TEST-1"], "a cell lights on TEST-1");
         h.state.overview_hover(None);
         assert_eq!(take_asked_outputs(), ["TEST-1"], "and goes dark");
+    }
+
+    /// Each grid's chrome.
+    fn chromes(h: &crate::harness::Harness) -> Vec<Vec<u32>> {
+        let v = h.state.overview.view.as_ref().expect("the overview");
+        (v.grids.iter())
+            .map(|g| h.state.scene.buffer_canvas(g.chrome).expect("drawn"))
+            .collect()
+    }
+
+    #[test]
+    fn every_step_of_the_overview_shows_what_a_whole_redraw_shows() {
+        use smithay::output::Scale;
+        for look in ["classic", "blue", "glass"] {
+            for scale in [
+                Scale::Integer(1),
+                Scale::Fractional(1.25),
+                Scale::Integer(2),
+            ] {
+                let config = format!("[appearance]\ninterface = \"{look}\"\n");
+                let config = crate::config::Config::parse(&config).expect("a config");
+                let mut h = crate::harness::Harness::with_config(config);
+                let o = h.output("TEST-1", 1600, 900);
+                o.change_current_state(None, None, Some(scale), None);
+                h.state.update_layout();
+                let mut c = h.connect();
+                let titles = ["Terminal", "A title far too long for its row", "Files"];
+                let tops: Vec<_> = (titles.iter())
+                    .map(|t| h.map_titled(&mut c, "app", t, (300, 200)))
+                    .collect();
+                h.state.open_overview();
+                let same = |h: &mut crate::harness::Harness, step: &str| {
+                    let patched = chromes(h);
+                    h.state.redraw_overview();
+                    let whole = chromes(h);
+                    assert!(patched == whole, "{look} at {scale:?}: {step}");
+                };
+                same(&mut h, "opened");
+                for i in [Some(0), Some(1), Some(2), Some(1), None, Some(0)] {
+                    h.state.overview_hover(i.map(Spot::Window));
+                    same(&mut h, "a hover");
+                }
+                h.state.overview_select(2);
+                same(&mut h, "the selection moved");
+                // Nothing redraws for a new title or picture until the next step.
+                c.side.shells[tops[0].shell]
+                    .toplevel
+                    .set_title("Renamed".into());
+                h.roundtrip(&mut c);
+                h.state.overview_hover(Some(Spot::Window(0)));
+                same(&mut h, "a window renamed");
+                h.map_titled(&mut c, "app", "New", (200, 300));
+                h.state.overview_refresh();
+                same(&mut h, "a window opened");
+                h.state.overview_hover(Some(Spot::Window(3)));
+                same(&mut h, "the new window lit");
+            }
+        }
+    }
+
+    #[test]
+    fn a_hover_draws_only_the_cells_it_moves_between() {
+        const UNDRAWN: u32 = 0x0102_0304;
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        h.output("TEST-2", 1024, 768);
+        let mut c = h.connect();
+        for name in ["one", "two", "three", "four"] {
+            h.map_toplevel(&mut c, name, 300, 200);
+        }
+        h.state.open_overview();
+        h.state.overview_hover(Some(Spot::Window(1)));
+        let v = h.state.overview.view.as_ref().expect("the overview");
+        let layout = v.layouts[0].clone();
+        let sizes: Vec<_> = v
+            .layouts
+            .iter()
+            .map(|l| (l.area.width, l.area.height))
+            .collect();
+        let buffers: Vec<_> = v.grids.iter().map(|g| g.chrome).collect();
+        let drawn = |h: &mut crate::harness::Harness, to: Option<Spot>| -> Vec<Vec<usize>> {
+            for (&b, &(w, hh)) in buffers.iter().zip(&sizes) {
+                let blank = vec![UNDRAWN; (w * hh) as usize];
+                h.state.scene.buffer_set_canvas(b, &blank, w, hh);
+            }
+            h.state.overview_hover(to);
+            (chromes(h).iter())
+                .map(|px| (0..px.len()).filter(|&i| px[i] != UNDRAWN).collect())
+                .collect()
+        };
+        let got = drawn(&mut h, Some(Spot::Window(2)));
+        let width = layout.area.width;
+        let boxes = [1, 2].map(|i| layout.alone(i).expect("a cell").area);
+        assert!(!got[0].is_empty(), "the lit cell moved");
+        assert!(
+            (got[0].iter()).all(|&i| boxes
+                .iter()
+                .any(|b| b.contains(i as i32 % width, i as i32 / width))),
+            "only the cell left and the one entered"
+        );
+        assert!(got[1].is_empty(), "nothing on the other output");
+        let got = drawn(&mut h, Some(Spot::Window(2)));
+        assert!(
+            got.iter().all(Vec::is_empty),
+            "the same hover draws nothing"
+        );
     }
 
     #[test]

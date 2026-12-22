@@ -297,6 +297,24 @@ impl OverviewLayout {
             .map(|r| Rect::new(r.x - 2 * s, r.y - 2 * s, r.width + 4 * s, r.height + 4 * s))
     }
 
+    /// Cell `i` of a grid (not snap assist's cards) laid out alone in the box of the canvas over
+    /// `area` that everything the looks draw for it stays inside: half of [`GAP`] round the cell.
+    /// The layout's `area` is that box, relative to this one's.
+    pub fn alone(&self, i: usize) -> Option<OverviewLayout> {
+        let reach = GAP / 2 * self.scale.max(1);
+        let canvas = Rect::new(0, 0, self.area.width, self.area.height);
+        let area = self.cells.get(i)?.inset(-reach).intersect(&canvas);
+        let at = |r: Rect| vec![Rect::new(r.x - area.x, r.y - area.y, r.width, r.height)];
+        Some(OverviewLayout {
+            area,
+            cells: at(self.cells[i]),
+            pictures: at(self.pictures[i]),
+            titles: at(self.titles[i]),
+            rows: vec![0],
+            scale: self.scale,
+        })
+    }
+
     /// The row cell `i` is in.
     fn row_of(&self, i: usize) -> usize {
         self.rows.iter().rposition(|&f| f <= i).unwrap_or(0)
@@ -1126,6 +1144,8 @@ pub fn access_desktops<S: AsRef<str>>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::text::TextRenderer;
+    use crate::theme::{Color, FontConfig};
 
     const SCREEN: Rect = Rect::new(0, 0, 1920, 1050);
 
@@ -1268,6 +1288,57 @@ mod tests {
         let grown = OverviewLayout::compute(3, SCREEN, 13);
         assert_eq!(grown.titles[0].height, TITLE_H + 13);
         assert_eq!(grown.titles[0].bottom() + BOTTOM, grown.cells[0].bottom());
+    }
+
+    #[test]
+    fn a_cell_drawn_alone_is_its_box_of_the_whole_grid_in_every_look() {
+        let text = TextRenderer::load(&FontConfig::default());
+        let mut small = Canvas::new(ICON_PX as u32, ICON_PX as u32);
+        small.fill_rect(small.bounds(), Color::rgb(255, 0, 0));
+        let titles = [
+            "Terminal",
+            "A title far too long for the row under its picture, so it ends in dots",
+            "",
+            "Files",
+            "Notes",
+        ];
+        for (name, theme) in crate::interfaces::every_look() {
+            for scale in [1, 2] {
+                let theme = theme.scaled(scale);
+                // A narrow area, so the long title is cut and cells sit a gap apart.
+                let l = OverviewLayout::compute(5, Rect::new(30, 40, 640, 480), 0).scaled(scale);
+                let cell = |i: usize, l: &OverviewLayout, at: usize| Cell {
+                    title: titles[i],
+                    icon: (i != 3).then_some(&small),
+                    picture: i.is_multiple_of(2).then(|| l.pictures[at]),
+                    stand_in: None,
+                };
+                let cells: Vec<Cell> = (0..5).map(|i| cell(i, &l, i)).collect();
+                let draw = |l: &OverviewLayout, cells: &[Cell], selected, hot| {
+                    let mut c = Canvas::new(l.area.width as u32, l.area.height as u32);
+                    crate::interfaces::draw_overview(
+                        &mut c, &theme, &text, l, cells, selected, hot,
+                    );
+                    c
+                };
+                for lit in 0..5 {
+                    let whole = draw(&l, &cells, lit, Some((lit + 1) % 5));
+                    let mut patched = draw(&l, &cells, (lit + 2) % 5, Some((lit + 3) % 5));
+                    for i in 0..5 {
+                        let one = l.alone(i).expect("a cell");
+                        let selected = if i == lit { 0 } else { usize::MAX };
+                        let hot = (i == (lit + 1) % 5).then_some(0);
+                        let c = draw(&one, &[cell(i, &one, 0)], selected, hot);
+                        for y in 0..one.area.height {
+                            for x in 0..one.area.width {
+                                patched.put_raw(one.area.x + x, one.area.y + y, c.get(x, y));
+                            }
+                        }
+                    }
+                    assert!(patched == whole, "{name}@{scale}, cell {lit} selected");
+                }
+            }
+        }
     }
 
     #[test]
