@@ -1,14 +1,16 @@
 //! An image's width and height from a file's first bytes, without decoding it:
-//! PNG, JPEG, GIF, BMP, WebP, JPEG XL and HEIF stills (AVIF among them). Also whether
+//! PNG, JPEG, GIF, BMP, WebP, TIFF, JPEG XL and HEIF stills (AVIF among them). Also whether
 //! those bytes start a JPEG XL or an AVIF, the formats only reprise-decode reads.
 //!
 //! The size is the picture shown upright, as the decoders turn it: a JPEG's or a PNG's Exif
-//! orientation (read before its image data), a JPEG XL's orientation and a HEIF's `irot`. A
+//! orientation (read before its image data), a TIFF's and a JPEG XL's orientation and a HEIF's `irot`. A
 //! WebP's Exif chunk follows its image data and is not read.
 
-/// How much of a file [`dimensions`] may need. Every format but JPEG states
-/// its size in the first 30 bytes; a JPEG's frame header follows APPn segments
-/// (up to 64 KiB each), and 256 KiB covers four. Beyond that: `None`.
+use std::io::{Read, Seek, SeekFrom};
+
+/// How much of a file [`dimensions`] may need. Most formats state
+/// their size in the first 30 bytes; a JPEG's frame header follows APPn segments
+/// (up to 64 KiB each), and 256 KiB covers four. Beyond that: `None`. [`read_head`] reads them.
 pub const HEAD_BYTES: usize = 256 << 10;
 
 /// The width and height `head` (a file's first bytes) states, `None` for
@@ -30,6 +32,8 @@ pub fn dimensions(head: &[u8]) -> Option<(u32, u32)> {
         jxl_container(head)
     } else if head.get(4..8) == Some(b"ftyp") {
         heif(head)
+    } else if tiff_order(head).is_some() {
+        tiff(head)
     } else {
         None
     }?;
@@ -105,37 +109,72 @@ fn jpeg(head: &[u8]) -> Option<(u32, u32)> {
 /// Whether Exif `tiff` (from its byte-order mark) tags the picture with an orientation that
 /// swaps its sides (5 to 8): the first IFD0 entry for tag 0x112 that is one SHORT.
 fn exif_turned(tiff: &[u8]) -> bool {
-    let big = match tiff.get(..4) {
-        Some(b"II*\0") => false,
-        Some(b"MM\0*") => true,
-        _ => return false,
-    };
-    let u16_at = |at| {
-        if big {
-            u16_be(tiff, at)
-        } else {
-            u16_le(tiff, at)
+    matches!(ifd0_value(tiff, 0x112, &[SHORT]), Some(5..=8))
+}
+
+const SHORT: u16 = 3;
+const LONG: u16 = 4;
+
+/// The byte order a TIFF header states: whether it is big-endian.
+fn tiff_order(tiff: &[u8]) -> Option<bool> {
+    match tiff.get(..4)? {
+        b"II*\0" => Some(false),
+        b"MM\0*" => Some(true),
+        _ => None,
+    }
+}
+
+/// The first IFD0 entry of `tiff` tagged `tag` that is one value of a type in `kinds`.
+fn ifd0_value(tiff: &[u8], tag: u16, kinds: &[u16]) -> Option<u32> {
+    let big = tiff_order(tiff)?;
+    let ifd = usize::try_from(u32_in(tiff, 4, big)?).ok()?;
+    for i in 0..usize::from(u16_in(tiff, ifd, big)?) {
+        let at = ifd.checked_add(2 + 12 * i)?;
+        let (named, kind) = (u16_in(tiff, at, big)?, u16_in(tiff, at + 2, big)?);
+        if named == tag && kinds.contains(&kind) && u32_in(tiff, at + 4, big)? == 1 {
+            return match kind {
+                SHORT => u16_in(tiff, at + 8, big).map(u32::from),
+                _ => u32_in(tiff, at + 8, big),
+            };
         }
+    }
+    None
+}
+
+/// IFD0's size, turned by its orientation. A camera's raw file is a TIFF whose IFD0 may be the
+/// preview (NewSubfileType's first bit), which is not the picture's size.
+fn tiff(head: &[u8]) -> Option<(u32, u32)> {
+    let value = |tag| ifd0_value(head, tag, &[SHORT, LONG]);
+    if value(0xfe).is_some_and(|kind| kind & 1 != 0) {
+        return None;
+    }
+    Some(upright((value(0x100)?, value(0x101)?), exif_turned(head)))
+}
+
+/// The first [`HEAD_BYTES`] of `file`, for [`dimensions`]. A TIFF's first IFD may follow its
+/// pixels: one not whole in those bytes gives the file's header pointed at that IFD, then the IFD.
+pub fn read_head(file: &mut (impl Read + Seek)) -> std::io::Result<Vec<u8>> {
+    let mut head = Vec::new();
+    file.take(HEAD_BYTES as u64).read_to_end(&mut head)?;
+    let Some((big, ifd)) = tiff_order(&head).and_then(|b| Some((b, u32_in(&head, 4, b)?))) else {
+        return Ok(head);
     };
-    let u32_at = |at| {
-        if big {
-            u32_be(tiff, at)
-        } else {
-            u32_le(tiff, at)
-        }
-    };
-    let orientation = || -> Option<u16> {
-        let ifd = usize::try_from(u32_at(4)?).ok()?;
-        for i in 0..usize::from(u16_at(ifd)?) {
-            let at = ifd + 2 + 12 * i;
-            let (tag, kind, count) = (u16_at(at)?, u16_at(at + 2)?, u32_at(at + 4)?);
-            if tag == 0x112 && kind == 3 && count == 1 {
-                return u16_at(at + 8);
-            }
-        }
-        None
-    };
-    matches!(orientation(), Some(5..=8))
+    let at = ifd as usize;
+    let whole =
+        u16_in(&head, at, big).is_some_and(|count| at + 2 + 12 * usize::from(count) <= head.len());
+    if whole || head.len() < HEAD_BYTES {
+        return Ok(head);
+    }
+    const MOVED: u32 = 8;
+    head.truncate(4);
+    head.extend(match big {
+        true => MOVED.to_be_bytes(),
+        false => MOVED.to_le_bytes(),
+    });
+    file.seek(SeekFrom::Start(ifd.into()))?;
+    let room = (HEAD_BYTES - head.len()) as u64;
+    file.take(room).read_to_end(&mut head)?;
+    Ok(head)
 }
 
 /// `size` with its sides swapped when the picture is shown `turned` a quarter.
@@ -384,6 +423,20 @@ fn u16_le(head: &[u8], at: usize) -> Option<u16> {
 
 fn u32_be(head: &[u8], at: usize) -> Option<u32> {
     bytes(head, at).map(u32::from_be_bytes)
+}
+
+fn u16_in(head: &[u8], at: usize, big: bool) -> Option<u16> {
+    match big {
+        true => u16_be(head, at),
+        false => u16_le(head, at),
+    }
+}
+
+fn u32_in(head: &[u8], at: usize, big: bool) -> Option<u32> {
+    match big {
+        true => u32_be(head, at),
+        false => u32_le(head, at),
+    }
 }
 
 fn u32_le(head: &[u8], at: usize) -> Option<u32> {
@@ -827,6 +880,65 @@ mod tests {
         ext.extend(&(70_000u32 - 1).to_le_bytes()[..3]);
         ext.extend(&(2_000u32 - 1).to_le_bytes()[..3]);
         assert_eq!(dimensions(&webp_head(b"VP8X", &ext)), Some((70_000, 2_000)));
+    }
+
+    /// A TIFF of `pixels` bytes between its header and its IFD of `entries` (tag, type, value).
+    fn tiff_file(big: bool, pixels: usize, entries: &[(u16, u16, u32)]) -> Vec<u8> {
+        let short = |v: u16| {
+            if big {
+                v.to_be_bytes()
+            } else {
+                v.to_le_bytes()
+            }
+        };
+        let long = |v: u32| {
+            if big {
+                v.to_be_bytes()
+            } else {
+                v.to_le_bytes()
+            }
+        };
+        let mut v = if big { b"MM\0*" } else { b"II*\0" }.to_vec();
+        v.extend(long(8 + pixels as u32));
+        v.resize(8 + pixels, 0x55);
+        v.extend(short(entries.len() as u16));
+        for &(tag, kind, value) in entries {
+            v.extend(short(tag));
+            v.extend(short(kind));
+            v.extend(long(1));
+            match kind {
+                SHORT => v.extend([short(value as u16), [0, 0]].concat()),
+                _ => v.extend(long(value)),
+            }
+        }
+        v.extend([0; 4]);
+        v
+    }
+
+    #[test]
+    fn a_tiff_states_its_upright_size_before_or_after_its_pixels() {
+        let size = [(0x100, SHORT, 1000), (0x101, LONG, 700)];
+        let turned = [&size[..], &[(0x112, SHORT, 6)]].concat();
+        let preview = [&[(0xfe, LONG, 1)], &size[..]].concat();
+        for big in [false, true] {
+            for pixels in [0, HEAD_BYTES - 20, 3 * HEAD_BYTES] {
+                let read = |entries: &[(u16, u16, u32)]| {
+                    let file = tiff_file(big, pixels, entries);
+                    let head = read_head(&mut std::io::Cursor::new(file)).expect("a read");
+                    assert!(head.len() <= HEAD_BYTES);
+                    dimensions(&head)
+                };
+                let at = format!("big {big}, {pixels} bytes of pixels");
+                assert_eq!(read(&size), Some((1000, 700)), "{at}");
+                assert_eq!(read(&turned), Some((700, 1000)), "{at}");
+                assert_eq!(read(&preview), None, "{at}: IFD0 is a preview");
+                assert_eq!(read(&size[..1]), None, "{at}: no height");
+            }
+        }
+        let mut lost = tiff_file(false, 3 * HEAD_BYTES, &size);
+        lost.truncate(2 * HEAD_BYTES);
+        let head = read_head(&mut std::io::Cursor::new(lost)).expect("a read");
+        assert_eq!(dimensions(&head), None, "an IFD past the file's end");
     }
 
     #[test]
