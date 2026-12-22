@@ -5,21 +5,23 @@
 //! There are two marks:
 //! - [`UNFINISHED`] on a folder no program was told of yet, which is erased whole;
 //! - the record beside a finished folder, naming each copy as it was written. A copy that still
-//!   matches is erased; a changed one, and any file the record does not name, is the person's.
+//!   matches is erased once no program has it open ([`erase`]); one that is open, a changed one,
+//!   and any file the record does not name, is the person's.
 //!
 //! A folder with neither (one put back from the Recycle Bin, or left by an older version) holds
 //! only the person's files.
 
 use crate::archivecopy::{cstring, get_xattr, remove_xattr, set_xattr};
+use crate::ops::at;
 use std::collections::HashMap;
 use std::ffi::{CStr, OsStr, OsString};
-use std::fs::Metadata;
+use std::fs::{File, Metadata};
 use std::io;
-use std::os::fd::AsFd;
+use std::os::fd::{AsFd, AsRawFd, BorrowedFd};
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 /// The xattr on a scratch folder from when it is made until its copies are recorded, holding the
 /// boot it was set in: after a power cut the disk may hold a later edit and still this mark.
@@ -27,6 +29,13 @@ const UNFINISHED: &CStr = c"user.reprise.unfinished";
 
 /// What the record of a scratch folder adds to the folder's name, beside it.
 const SUFFIX: &str = ".wrote";
+
+/// `fcntl`'s command that picks the signal a file's lease or async input sends, which libc lacks
+/// for glibc.
+const F_SETSIG: libc::c_int = 10;
+
+/// What [`erase`] names a copy while it looks at it again: this and the copy's inode.
+const ASIDE: &str = ".reprise-";
 
 /// What a record starts with.
 const MAGIC: &[u8] = b"reprise copies 1\0";
@@ -130,6 +139,15 @@ impl Wrote {
         let parsed = lines.filter_map(|l| parse(l.strip_suffix(&[0])?));
         Some(Wrote(parsed.collect()))
     }
+
+    /// The name and stamp of the copy in the folder `under` that an [`erase`] named `name`.
+    fn aside(&self, under: &Path, name: &OsStr) -> Option<(&OsStr, &Stamp)> {
+        let ino: u64 = name.to_str()?.strip_prefix(ASIDE)?.parse().ok()?;
+        (self.0.iter()).find_map(|(path, stamp)| {
+            let stamp = stamp.as_ref().filter(|s| s[0] as u64 == ino)?;
+            (path.parent() == Some(under)).then_some((path.file_name()?, stamp))
+        })
+    }
 }
 
 fn parse(line: &[u8]) -> Option<(PathBuf, Option<Stamp>)> {
@@ -145,12 +163,18 @@ fn parse(line: &[u8]) -> Option<(PathBuf, Option<Stamp>)> {
     Some((path(parts.next()?), Some(stamp)))
 }
 
+/// How long a sweep, or the last holder's [`settle`], waits in all for copies that are open: a
+/// program this one is starting holds the files open here until it runs, and an indexer only
+/// looks.
+pub(super) const CLOSING: Duration = Duration::from_millis(100);
+
 /// Empties the finished scratch folder `dir`, which nothing holds: erases the copies that still
-/// match its record, moves what else last changed before `before` to the Recycle Bin, and removes
-/// the folder once it is empty. What stays is handed over ([`super::Scratch::hand_over`]).
-pub(super) fn settle(dir: &Path, before: SystemTime) {
+/// match its record and no program has open, waiting until `until` for those, moves what else
+/// last changed before `before` to the Recycle Bin, and removes the folder once it is empty. What
+/// stays is handed over ([`super::Scratch::hand_over`]).
+pub(super) fn settle(dir: &Path, before: SystemTime, until: Instant) {
     let wrote = Wrote::of(dir).unwrap_or_default();
-    clear(dir, Path::new(""), &wrote, before);
+    clear(dir, Path::new(""), &wrote, (before, until));
     if std::fs::remove_dir(dir).is_ok() {
         let _ = std::fs::remove_file(record_of(dir));
     } else if let Err(e) =
@@ -160,27 +184,213 @@ pub(super) fn settle(dir: &Path, before: SystemTime) {
     }
 }
 
-fn clear(dir: &Path, under: &Path, wrote: &Wrote, before: SystemTime) {
+fn clear(dir: &Path, under: &Path, wrote: &Wrote, (before, until): (SystemTime, Instant)) {
     for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
-        let Ok(m) = e.metadata() else {
+        let Ok(mut m) = e.metadata() else {
             continue;
         };
-        let (path, inner) = (e.path(), under.join(e.file_name()));
-        match wrote.0.get(&inner) {
+        let name = e.file_name();
+        let (path, inner) = (e.path(), under.join(&name));
+        let recorded = wrote.0.get(&inner);
+        if recorded.is_none()
+            && let Some(copy) = wrote.aside(under, &name)
+        {
+            if let Err(why) = resume(dir, &name, copy, until) {
+                log::debug!("archive: {} is not erased: {why}", path.display());
+            }
+            continue;
+        }
+        match recorded {
             Some(Some(s)) if stamp(&m) == Some(*s) => {
-                let _ = std::fs::remove_file(&path);
+                let Err(why) = erase(dir, &name, s, until) else {
+                    continue;
+                };
+                log::debug!("archive: {} is not erased: {why}", path.display());
+                // Whatever has the name by now, with its own dates.
+                let Ok(now) = e.metadata() else {
+                    continue;
+                };
+                m = now;
             }
             Some(None) if m.is_dir() => {
-                clear(&path, &inner, wrote, before);
+                clear(&path, &inner, wrote, (before, until));
                 let _ = std::fs::remove_dir(&path);
-            }
-            _ if newest(&path, &m).is_ok_and(|t| t < before) => {
-                if let Err(e) = bin(dir, &e.file_name(), &m) {
-                    log::warn!("archive: {} stays: {e}", path.display());
-                }
+                continue;
             }
             _ => {}
         }
+        if newest(&path, &m).is_ok_and(|t| t < before)
+            && let Err(e) = bin(dir, &name, &m)
+        {
+            log::warn!("archive: {} stays: {e}", path.display());
+        }
+    }
+}
+
+/// Tests: runs in [`erase`] with the leased copy and its path, before the copy moves.
+#[cfg(test)]
+type Meanwhile = fn(&File, &Path);
+
+#[cfg(test)]
+thread_local! {
+    static LEASED: std::cell::Cell<Option<Meanwhile>> = const { std::cell::Cell::new(None) };
+    /// Tests: the error every write lease is refused with.
+    static REFUSED: std::cell::Cell<Option<i32>> = const { std::cell::Cell::new(None) };
+}
+
+/// Erases the copy `name` in `dir`, recorded as `wrote`, while no program has it open
+/// ([`Closed`]); fails and leaves it there otherwise.
+///
+/// Until it is gone a program can still save another file over the name, or wait to open this one.
+/// So the copy first moves to a name nobody knows ([`ASIDE`]) and is looked at again there: one
+/// that is another file, or waited for, moves back. Only an open that had found the file before
+/// the move and comes to it after that look still gets a file without a name.
+fn erase(dir: &Path, name: &OsStr, wrote: &Stamp, until: Instant) -> io::Result<()> {
+    let held = super::open_dir(dir).ok_or_else(io::Error::last_os_error)?;
+    let (dir_fd, c_name) = (held.as_fd(), at::c_name(name)?);
+    let copy = Closed::of(open(dir_fd, &c_name)?, until)?;
+    if stamp(&copy.file.metadata()?) != Some(*wrote) {
+        return Err(io::Error::other("it changed"));
+    }
+    #[cfg(test)]
+    if let Some(leased) = LEASED.get() {
+        leased(&copy.file, &dir.join(name));
+    }
+    let aside = at::c_name(OsStr::new(&format!("{ASIDE}{}", wrote[0] as u64)))?;
+    at::rename_free(dir_fd, &c_name, dir_fd, &aside)?;
+    unlink_aside(dir_fd, &aside, name, &copy)
+}
+
+/// Ends the [`erase`] of the copy `name`, recorded as `wrote`, that was cut off with the file it
+/// had moved still named `aside`: erases the copy, and moves any other file there, a changed copy
+/// or an open one back. The ctime is not compared, as the move changed it.
+fn resume(
+    dir: &Path,
+    aside: &OsStr,
+    (name, wrote): (&OsStr, &Stamp),
+    until: Instant,
+) -> io::Result<()> {
+    let held = super::open_dir(dir).ok_or_else(io::Error::last_os_error)?;
+    let (dir_fd, aside) = (held.as_fd(), at::c_name(aside)?);
+    let copy = open(dir_fd, &aside).and_then(|f| Closed::of(f, until));
+    let whole = |c: &Closed| {
+        let now = c.file.metadata().ok().and_then(|m| stamp(&m));
+        now.is_some_and(|s| s[..4] == wrote[..4])
+    };
+    match copy {
+        Ok(copy) if whole(&copy) => unlink_aside(dir_fd, &aside, name, &copy),
+        _ => put_back(dir_fd, &aside, name),
+    }
+}
+
+/// Unlinks `aside` while it is `copy` and no program asked for that meanwhile, else moves it back
+/// to `name` and fails.
+fn unlink_aside(dir: BorrowedFd, aside: &CStr, name: &OsStr, copy: &Closed) -> io::Result<()> {
+    let ours = copy.file.metadata()?;
+    let same =
+        at::stat_at(dir, aside).is_ok_and(|s| (s.st_dev, s.st_ino) == (ours.dev(), ours.ino()));
+    if same && copy.still() && crate::ops::unlink_at(dir, aside, 0).is_ok() {
+        return Ok(());
+    }
+    put_back(dir, aside, name)?;
+    Err(io::Error::other("a program wants it"))
+}
+
+/// Moves `aside` back to `name`, or to a free name like it when a program took that meanwhile.
+fn put_back(dir: BorrowedFd, aside: &CStr, name: &OsStr) -> io::Result<()> {
+    let taken = |n: &OsStr| at::c_name(n).is_ok_and(|n| at::stat_at(dir, &n).is_ok());
+    let free = crate::names::first_free(name, taken);
+    at::rename_free(dir, aside, dir, &at::c_name(&free)?)
+}
+
+/// Opens the copy `name` in `dir` to ask for a lease on it.
+fn open(dir: BorrowedFd, name: &CStr) -> io::Result<File> {
+    // O_NONBLOCK: a lease another program has on it fails the open instead of holding it up.
+    let flags = libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_NONBLOCK;
+    Ok(at::open_at(dir, name, flags)?.into())
+}
+
+/// A file that no other program has open, by a write lease on it, which holds up every open of it
+/// until this drops. Where the file system has no leases it is any file, open or not.
+struct Closed {
+    file: File,
+    leased: bool,
+}
+
+impl Closed {
+    /// Waits until `until` while `file` is open elsewhere, and fails when it still is. A map of
+    /// the file counts as open, but not on overlayfs, where it is a map of a file below.
+    fn of(file: File, until: Instant) -> io::Result<Closed> {
+        // An open that waits for the lease signals this process: SIGIO would end it, SIGURG does
+        // nothing.
+        fcntl(&file, F_SETSIG, libc::SIGURG)?;
+        let mut closed = Closed { file, leased: true };
+        loop {
+            match closed.lease() {
+                Ok(()) => return Ok(closed),
+                Err(e) if no_leases(&e, fs_type(&closed.file)) => {
+                    closed.leased = false;
+                    return Ok(closed);
+                }
+                Err(e) if e.kind() == io::ErrorKind::WouldBlock && Instant::now() < until => {
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                Err(e) => return Err(e),
+            }
+        }
+    }
+
+    /// Whether the file stayed closed since the lease was granted. The kernel takes a lease back
+    /// from a holder that stalls, and grants it anew once the open that waited is over, so asking
+    /// again is not enough. With an open waiting it is refused when asked for again.
+    fn still(&self) -> bool {
+        !self.leased
+            || (fcntl(&self.file, libc::F_GETLEASE, 0).is_ok_and(|held| held == libc::F_WRLCK)
+                && self.lease().is_ok())
+    }
+
+    fn lease(&self) -> io::Result<()> {
+        #[cfg(test)]
+        if let Some(errno) = REFUSED.get() {
+            return Err(io::Error::from_raw_os_error(errno));
+        }
+        fcntl(&self.file, libc::F_SETLEASE, libc::F_WRLCK).map(drop)
+    }
+}
+
+impl Drop for Closed {
+    fn drop(&mut self) {
+        // A child forked meanwhile has the file open too, and would keep the lease until it runs.
+        let _ = fcntl(&self.file, libc::F_SETLEASE, libc::F_UNLCK);
+    }
+}
+
+/// Whether the error `e` of a lease on a file system of type `kind` says that it has none, rather
+/// than that the file is open. NFS 4 gives a write lease only with its server's write delegation,
+/// which a file opened to read never has, and says `EAGAIN` then.
+fn no_leases(e: &io::Error, kind: Option<u64>) -> bool {
+    const NFS: u64 = 0x6969;
+    e.raw_os_error() == Some(libc::EINVAL)
+        || (e.kind() == io::ErrorKind::WouldBlock && kind == Some(NFS))
+}
+
+/// The `statfs` type of the file system `file` is on.
+fn fs_type(file: &File) -> Option<u64> {
+    let mut fs = std::mem::MaybeUninit::<libc::statfs>::uninit();
+    // SAFETY: `file` is open and `fs` points at room for a statfs.
+    if unsafe { libc::fstatfs(file.as_raw_fd(), fs.as_mut_ptr()) } != 0 {
+        return None;
+    }
+    // SAFETY: fstatfs returned 0, so it filled `fs`.
+    Some(unsafe { fs.assume_init() }.f_type as u64)
+}
+
+/// `fcntl(2)` with a command that takes an int or nothing.
+fn fcntl(file: &File, cmd: libc::c_int, arg: libc::c_int) -> io::Result<libc::c_int> {
+    // SAFETY: `file` is open, and `cmd` takes no pointer.
+    match unsafe { libc::fcntl(file.as_raw_fd(), cmd, arg) } {
+        -1 => Err(io::Error::last_os_error()),
+        got => Ok(got),
     }
 }
 
@@ -206,7 +416,7 @@ fn bin(dir: &Path, name: &OsStr, m: &Metadata) -> io::Result<()> {
     let free = crate::names::first_free(name, |n| documents.join(n).symlink_metadata().is_ok());
     let bins = crate::trash::Bins::system().ok_or_else(crate::trash::NoTrash::error)?;
     let held = super::open_dir(dir).ok_or_else(io::Error::last_os_error)?;
-    let item = (held.as_fd(), &*crate::ops::at::c_name(name)?);
+    let item = (held.as_fd(), &*at::c_name(name)?);
     bins.trash_as(item, &documents.join(free), (m.dev(), m.ino()))?;
     Ok(())
 }
@@ -244,6 +454,10 @@ mod tests {
         /// Unfinished, by the mark of an earlier boot.
         EarlierBoot,
         Recorded,
+        /// Recorded, the last byte of the record lost.
+        CutRecord,
+        /// Recorded, the record zeros, as a power cut can leave it.
+        ZeroedRecord,
         /// Neither: put back from the Recycle Bin, or left by an older version.
         Neither,
     }
@@ -253,6 +467,12 @@ mod tests {
     enum Holds {
         /// A read-only copy as Reprise wrote it.
         Copy,
+        /// A copy as Reprise wrote it that a program has open for reading.
+        Read,
+        /// A writable copy as Reprise wrote it that a program has open for writing.
+        Open,
+        /// The same, mapped by a program that closed its descriptor.
+        Mapped,
         /// The copy with other text, by a program that kept its size, date and mode.
         Edited,
         /// Another file of the copy's text, size, date and mode, renamed over it.
@@ -263,6 +483,52 @@ mod tests {
         SavedThere,
         /// A folder a program made there, a file in it.
         FolderMade,
+    }
+
+    /// A program that still has a copy.
+    enum Program {
+        Opens(File),
+        Maps(*mut libc::c_void),
+    }
+
+    impl Program {
+        fn of(holds: Holds, path: &Path) -> Option<Program> {
+            let write = || File::options().read(true).write(true).open(path).unwrap();
+            match holds {
+                Holds::Read => Some(Program::Opens(File::open(path).unwrap())),
+                Holds::Open => Some(Program::Opens(write())),
+                Holds::Mapped => {
+                    let (file, prot) = (write(), libc::PROT_READ | libc::PROT_WRITE);
+                    let (fd, shared) = (file.as_raw_fd(), libc::MAP_SHARED);
+                    // SAFETY: a fresh map of an open file, at an address the kernel picks.
+                    let at = unsafe { libc::mmap(std::ptr::null_mut(), 4, prot, shared, fd, 0) };
+                    assert_ne!(at, libc::MAP_FAILED);
+                    Some(Program::Maps(at))
+                }
+                _ => None,
+            }
+        }
+
+        /// Writes "mine" over "copy" unless it only reads; whether it did.
+        fn saves(&mut self) -> bool {
+            match self {
+                Program::Opens(file) => io::Write::write_all(file, b"mine").is_ok(),
+                Program::Maps(at) => {
+                    // SAFETY: the map is 4 bytes long, writable, and the file still that long.
+                    unsafe { at.cast::<[u8; 4]>().write(*b"mine") };
+                    true
+                }
+            }
+        }
+    }
+
+    impl Drop for Program {
+        fn drop(&mut self) {
+            if let Program::Maps(at) = self {
+                // SAFETY: the map made in `of`, which nothing uses any more.
+                unsafe { libc::munmap(*at, 4) };
+            }
+        }
     }
 
     #[derive(Debug, PartialEq)]
@@ -283,15 +549,27 @@ mod tests {
         std::thread::sleep(Duration::from_millis(10));
     }
 
-    /// Makes `at` in the finished scratch folder `dir` what `holds` says, `mark` left on it.
-    fn fill(dir: &Path, at: &Path, holds: Holds, mark: Mark) {
+    /// Makes `at` in the finished scratch folder `dir` what `holds` says, `mark` left on it; the
+    /// program that still has it.
+    fn fill(dir: &Path, at: &Path, holds: Holds, mark: Mark) -> Option<Program> {
         let path = dir.join(at);
         fs::create_dir_all(path.parent().unwrap()).unwrap();
-        if !matches!(holds, Holds::SavedThere | Holds::FolderMade) {
-            read_only(&path, "copy");
+        match holds {
+            Holds::SavedThere | Holds::FolderMade => {}
+            Holds::Open | Holds::Mapped => fs::write(&path, "copy").unwrap(),
+            _ => read_only(&path, "copy"),
         }
         match mark {
             Mark::Unfinished => {}
+            Mark::CutRecord | Mark::ZeroedRecord => {
+                finish(dir).unwrap();
+                let mut record = fs::read(record_of(dir)).unwrap();
+                match mark {
+                    Mark::CutRecord => record.truncate(record.len() - 1),
+                    _ => record.fill(0),
+                }
+                fs::write(record_of(dir), record).unwrap();
+            }
             Mark::EarlierBoot => set_xattr(&cstring(dir).unwrap(), UNFINISHED, b"other").unwrap(),
             Mark::Recorded => finish(dir).unwrap(),
             Mark::Neither => remove_xattr(&cstring(dir).unwrap(), UNFINISHED).unwrap(),
@@ -299,7 +577,7 @@ mod tests {
         settled_clock();
         let date = |p: &Path| fs::metadata(p).and_then(|m| m.modified());
         match holds {
-            Holds::Copy => {}
+            Holds::Copy | Holds::Read | Holds::Open | Holds::Mapped => {}
             Holds::Edited => {
                 let was = date(&path).unwrap();
                 fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
@@ -326,6 +604,7 @@ mod tests {
                 fs::write(path.join("in.txt"), "mine").unwrap();
             }
         }
+        Program::of(holds, &path)
     }
 
     /// Where the text of the item `at` lies, and the text.
@@ -378,20 +657,38 @@ mod tests {
     fn only_a_mark_that_reprise_wrote_a_file_and_nobody_changed_it_lets_it_be_erased() {
         #[rustfmt::skip]
         let table = [
-            (Mark::Unfinished,  Holds::Copy,       Erased, Erased),
-            (Mark::Recorded,    Holds::Copy,       Erased, Erased),
-            (Mark::Recorded,    Holds::Edited,     Stays,  Binned),
-            (Mark::Recorded,    Holds::Replaced,   Stays,  Binned),
-            (Mark::Recorded,    Holds::Longer,     Stays,  Binned),
-            (Mark::Recorded,    Holds::SavedThere, Stays,  Binned),
-            (Mark::Recorded,    Holds::FolderMade, Stays,  Binned),
-            (Mark::EarlierBoot, Holds::Copy,       Stays,  Binned),
-            (Mark::EarlierBoot, Holds::SavedThere, Stays,  Binned),
-            (Mark::Neither,     Holds::Copy,       Stays,  Binned),
-            (Mark::Neither,     Holds::SavedThere, Stays,  Binned),
-            (Mark::Neither,     Holds::FolderMade, Stays,  Binned),
+            (Mark::Unfinished,   Holds::Copy,       Erased, Erased),
+            (Mark::Unfinished,   Holds::SavedThere, Erased, Erased),
+            (Mark::Recorded,     Holds::Copy,       Erased, Erased),
+            (Mark::Recorded,     Holds::Read,       Stays,  Binned),
+            (Mark::Recorded,     Holds::Open,       Stays,  Binned),
+            (Mark::Recorded,     Holds::Mapped,     Stays,  Binned),
+            (Mark::Recorded,     Holds::Edited,     Stays,  Binned),
+            (Mark::Recorded,     Holds::Replaced,   Stays,  Binned),
+            (Mark::Recorded,     Holds::Longer,     Stays,  Binned),
+            (Mark::Recorded,     Holds::SavedThere, Stays,  Binned),
+            (Mark::Recorded,     Holds::FolderMade, Stays,  Binned),
+            (Mark::CutRecord,    Holds::Copy,       Stays,  Binned),
+            (Mark::CutRecord,    Holds::SavedThere, Stays,  Binned),
+            (Mark::ZeroedRecord, Holds::Copy,       Stays,  Binned),
+            (Mark::ZeroedRecord, Holds::SavedThere, Stays,  Binned),
+            (Mark::EarlierBoot,  Holds::Copy,       Stays,  Binned),
+            (Mark::EarlierBoot,  Holds::SavedThere, Stays,  Binned),
+            (Mark::Neither,      Holds::Copy,       Stays,  Binned),
+            (Mark::Neither,      Holds::SavedThere, Stays,  Binned),
+            (Mark::Neither,      Holds::FolderMade, Stays,  Binned),
         ];
+        let tmp = File::open(std::env::temp_dir()).unwrap();
+        let overlay = fs_type(&tmp) == Some(0x794c_7630);
         for (mark, holds, let_go_of, two_days_on) in table {
+            if overlay && holds == Holds::Mapped {
+                // Past libtest's capture, so a passing run's log shows it.
+                let _ = io::Write::write_all(
+                    &mut io::stderr(),
+                    b"skipped: a map does not keep a file open on overlayfs\n",
+                );
+                continue;
+            }
             for at in ["a.txt", "docs/a.txt"].map(Path::new) {
                 // A folder for a file opened in a program has no holder to let go of it.
                 for (prefix, how) in [
@@ -413,11 +710,11 @@ mod tests {
                             None,
                         )
                     };
-                    fill(&dir, at, holds, mark);
+                    let program = fill(&dir, at, holds, mark);
                     let was = match holds {
-                        Holds::Copy | Holds::Replaced => "copy",
                         Holds::Longer => "copy and mine",
-                        _ => "mine",
+                        Holds::Edited | Holds::SavedThere | Holds::FolderMade => "mine",
+                        _ => "copy",
                     };
                     match holder {
                         Some(held) => {
@@ -438,11 +735,209 @@ mod tests {
                         two_days_on,
                         "{row}, two days on"
                     );
+                    if let Some(mut program) = program {
+                        assert_eq!(program.saves(), holds != Holds::Read, "{row}");
+                        let says = if holds == Holds::Read { "copy" } else { "mine" };
+                        let now = fate(t.path(), &dir, at, says);
+                        assert_eq!(now, two_days_on, "{row}, saved after that");
+                    }
                     let left = fs::read_dir(&base).unwrap().count();
                     assert_eq!(left, 0, "{row}: the folder and its record go");
                 }
             }
         }
+    }
+
+    /// A writable recorded copy `a.txt` in a new folder, emptied with `meanwhile` run while the
+    /// copy is leased, of what was older than that; the folder.
+    fn settled_while(t: &Path, meanwhile: Meanwhile) -> PathBuf {
+        let dir = make_scratch(t, "XXXXXX").unwrap();
+        fs::write(dir.join("a.txt"), "copy").unwrap();
+        finish(&dir).unwrap();
+        settled_clock();
+        let before = SystemTime::now();
+        settled_clock();
+        LEASED.set(Some(meanwhile));
+        settle(&dir, before, Instant::now() + CLOSING);
+        LEASED.set(None);
+        let names: Vec<_> = (fs::read_dir(&dir).unwrap().flatten())
+            .map(|e| e.file_name())
+            .collect();
+        assert_eq!(names, ["a.txt"], "under its own name");
+        assert!(!t.join("Trash").exists(), "nor is it binned");
+        dir
+    }
+
+    #[test]
+    fn a_file_saved_over_a_copy_while_that_is_erased_stays() {
+        let t = tempfile::tempdir().unwrap();
+        let _bin = TempBin::at(t.path());
+        let dir = settled_while(t.path(), |_, copy| {
+            let saved = copy.with_extension("tmp");
+            fs::write(&saved, "mine").unwrap();
+            fs::rename(saved, copy).unwrap();
+        });
+        assert_eq!(fs::read_to_string(dir.join("a.txt")).unwrap(), "mine");
+    }
+
+    #[test]
+    fn a_copy_that_a_program_begins_to_open_while_it_is_erased_stays() {
+        thread_local! {
+            static OPENER: std::cell::Cell<Option<std::thread::JoinHandle<()>>> =
+                const { std::cell::Cell::new(None) };
+        }
+        let t = tempfile::tempdir().unwrap();
+        let _bin = TempBin::at(t.path());
+        let dir = settled_while(t.path(), |leased, copy| {
+            let copy = copy.to_path_buf();
+            OPENER.set(Some(std::thread::spawn(move || {
+                fs::write(copy, "mine").unwrap();
+            })));
+            let end = Instant::now() + Duration::from_secs(10);
+            while fcntl(leased, libc::F_SETLEASE, libc::F_WRLCK).is_ok() {
+                assert!(Instant::now() < end, "the open waits for the lease");
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        });
+        OPENER.take().unwrap().join().unwrap();
+        assert_eq!(fs::read_to_string(dir.join("a.txt")).unwrap(), "mine");
+    }
+
+    #[test]
+    fn an_erase_cut_off_after_its_move_is_ended_or_undone_by_the_next_sweep() {
+        type Since = fn(&Path) -> Option<File>;
+        type Left = &'static [(&'static str, &'static str)];
+        let write = |aside: &Path| {
+            fs::write(aside, "mine").unwrap();
+            None
+        };
+        let table: [(&str, Since, Left); 5] = [
+            ("nothing", |_| None, &[]),
+            ("the copy was changed", write, &[("a.txt", "mine")]),
+            (
+                "it was another file that was moved",
+                |aside| {
+                    let other = aside.with_file_name("other");
+                    fs::write(&other, "copy").unwrap();
+                    fs::rename(other, aside).unwrap();
+                    None
+                },
+                &[("a.txt", "copy")],
+            ),
+            (
+                "a program opened the copy",
+                |aside| Some(File::open(aside).unwrap()),
+                &[("a.txt", "copy")],
+            ),
+            (
+                "the copy was changed and another file saved as it",
+                |aside| {
+                    fs::write(aside, "mine").unwrap();
+                    fs::write(aside.with_file_name("a.txt"), "saved").unwrap();
+                    None
+                },
+                &[("a (2).txt", "mine"), ("a.txt", "saved")],
+            ),
+        ];
+        for (since, happens, left) in table {
+            let t = tempfile::tempdir().unwrap();
+            let _bin = TempBin::at(t.path());
+            let base = t.path().join("archives");
+            make_base(&base).unwrap();
+            let dir = make_scratch(&base, &format!("{HELD_PREFIX}XXXXXX")).unwrap();
+            let docs = dir.join("docs");
+            fs::create_dir(&docs).unwrap();
+            fs::write(docs.join("a.txt"), "copy").unwrap();
+            finish(&dir).unwrap();
+            settled_clock();
+            let ino = fs::metadata(docs.join("a.txt")).unwrap().ino();
+            let aside = docs.join(format!("{ASIDE}{ino}"));
+            fs::rename(docs.join("a.txt"), &aside).unwrap();
+            let program = happens(&aside);
+            sweep_at(&base, DAY, later(HOUR)).unwrap();
+            drop(program);
+            let mut found: Vec<_> = (fs::read_dir(&docs).into_iter().flatten().flatten())
+                .map(|e| (e.file_name(), fs::read_to_string(e.path()).unwrap()))
+                .collect();
+            found.sort();
+            let left: Vec<_> = (left.iter())
+                .map(|(name, text)| (OsString::from(name), text.to_string()))
+                .collect();
+            assert_eq!(found, left, "{since}");
+            assert_eq!(dir.exists(), !left.is_empty(), "{since}: the folder");
+            assert!(
+                !t.path().join("Trash").exists(),
+                "{since}: nothing is binned"
+            );
+        }
+    }
+
+    #[test]
+    fn a_copy_is_erased_where_there_are_no_leases_and_stays_where_one_is_refused() {
+        for (errno, let_go_of, two_days_on) in [
+            (libc::EINVAL, Erased, Erased),
+            (libc::EAGAIN, Stays, Binned),
+            (libc::EACCES, Stays, Binned),
+        ] {
+            let t = tempfile::tempdir().unwrap();
+            let _bin = TempBin::at(t.path());
+            let base = t.path().join("archives");
+            make_base(&base).unwrap();
+            let dir = make_scratch(&base, &format!("{HELD_PREFIX}XXXXXX")).unwrap();
+            let at = Path::new("a.txt");
+            fill(&dir, at, Holds::Copy, Mark::Recorded);
+            REFUSED.set(Some(errno));
+            sweep_at(&base, DAY, later(HOUR)).unwrap();
+            assert_eq!(fate(t.path(), &dir, at, "copy"), let_go_of, "{errno}");
+            sweep_at(&base, DAY, later(2 * DAY)).unwrap();
+            assert_eq!(fate(t.path(), &dir, at, "copy"), two_days_on, "{errno}");
+            REFUSED.set(None);
+        }
+        let again = io::Error::from_raw_os_error(libc::EAGAIN);
+        assert!(no_leases(&again, Some(0x6969)), "NFS says it of any file");
+        assert!(
+            !no_leases(&again, Some(0x9123_683e)),
+            "btrfs of an open one"
+        );
+    }
+
+    #[test]
+    fn a_lease_waits_for_a_file_about_to_be_closed_and_ends_with_its_holder() {
+        let t = tempfile::tempdir().unwrap();
+        let path = t.path().join("a.txt");
+        fs::write(&path, "copy").unwrap();
+        let open = || File::open(&path).unwrap();
+        let held = open();
+        assert!(Closed::of(open(), Instant::now()).is_err(), "it is open");
+        let closing = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(20));
+            drop(held);
+        });
+        let ours = open();
+        // As a child forked meanwhile has it.
+        let _child = ours.try_clone().unwrap();
+        let closed = Closed::of(ours, Instant::now() + Duration::from_secs(10)).unwrap();
+        closing.join().unwrap();
+        let write = || {
+            let mut how = File::options();
+            std::os::unix::fs::OpenOptionsExt::custom_flags(&mut how, libc::O_NONBLOCK);
+            how.write(true).open(&path)
+        };
+        assert!(write().is_err(), "an open waits for the lease");
+        drop(closed);
+        write().expect("the lease ends");
+    }
+
+    #[test]
+    fn a_lease_taken_back_meanwhile_does_not_count_even_when_it_would_be_granted_again() {
+        let t = tempfile::tempdir().unwrap();
+        let path = t.path().join("a.txt");
+        fs::write(&path, "copy").unwrap();
+        let closed = Closed::of(File::open(&path).unwrap(), Instant::now()).unwrap();
+        assert!(closed.still());
+        // As the kernel does to a holder that stalls longer than lease-break-time.
+        fcntl(&closed.file, libc::F_SETLEASE, libc::F_UNLCK).unwrap();
+        assert!(!closed.still());
     }
 
     #[test]
@@ -490,10 +985,10 @@ mod tests {
         let between = SystemTime::now();
         settled_clock();
         fs::write(dir.join("project/deep/a.txt"), "mine").unwrap();
-        settle(&dir, between);
+        settle(&dir, between, Instant::now());
         let kept = fs::read_to_string(dir.join("project/deep/a.txt"));
         assert_eq!(kept.unwrap(), "mine");
-        settle(&dir, later(1));
+        settle(&dir, later(1), Instant::now());
         let binned = t.path().join("Trash/files/project/deep/a.txt");
         assert_eq!(fs::read_to_string(binned).unwrap(), "mine");
         assert!(!dir.exists());
