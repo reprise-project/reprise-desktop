@@ -13,6 +13,7 @@ use smithay::reexports::calloop::{
 
 use smithay::reexports::wayland_server::Client;
 
+use crate::capture::{Share, Sharer};
 use crate::{captureborder::Captured, compositor::State};
 
 #[cfg(not(test))]
@@ -41,6 +42,9 @@ pub struct Privacy {
     live_at: Option<Instant>,
     sharing: bool,
     hold: Option<RegistrationToken>,
+    /// The apps' casts that ended within `HOLD`, an app's screens and windows apart, and when: the
+    /// dot's menu still offers their Stop.
+    ended: Vec<(Share, Instant)>,
     /// The app ids of the apps whose RemoteDesktop sessions hold input, sorted, "" for an unnamed
     /// one (`control_changed`).
     controlling: Vec<String>,
@@ -395,11 +399,13 @@ pub fn captures_changed(state: &mut State) {
     }
 }
 
-/// A share was stopped from the dot's menu: once nothing else is live the dot goes at once, not
-/// `HOLD` later.
+/// A share was stopped from the dot's menu: once nothing else is live or has just ended the dot
+/// goes at once, not `HOLD` later.
 pub fn share_stopped(state: &mut State) {
     captures_changed(state);
-    if !crate::captureborder::ongoing(state).is_empty() || !state.captures.wlr_waiting().is_empty()
+    if !crate::captureborder::ongoing(state).is_empty()
+        || !state.captures.wlr_waiting().is_empty()
+        || !state.privacy.ended.is_empty()
     {
         return;
     }
@@ -414,6 +420,50 @@ pub fn share_stopped(state: &mut State) {
         state.redraw_taskbars();
         crate::notifyview::suppress_changed(state);
     }
+}
+
+/// A cast of the portal's for an app ended by itself: its Stop stays in the dot's menu as long as
+/// the dot, since the portal may let the app go on with it for a moment.
+pub fn cast_ended(state: &mut State, share: Share) {
+    let ended = &mut state.privacy.ended;
+    ended.retain(|(s, _)| *s != share);
+    ended.push((share, Instant::now()));
+    let timer = Timer::from_duration(HOLD);
+    let armed = state.handle.insert_source(timer, |_, _, state| {
+        let now = Instant::now();
+        (state.privacy.ended).retain(|(_, at)| now.duration_since(*at) < HOLD);
+        crate::sharingmenu::captures_changed(state);
+        TimeoutAction::Drop
+    });
+    if let Err(e) = armed {
+        log::warn!("privacy: ended cast's timer: {e}");
+        state.privacy.ended.pop();
+    }
+}
+
+/// Whom the screen is shared with, or was until less than `HOLD` ago, each once with all it shows
+/// or showed, sorted.
+pub fn shares(state: &State) -> Vec<Share> {
+    let mut shares = crate::capture::sharers(state);
+    for (s, _) in &state.privacy.ended {
+        match shares.iter_mut().find(|x| x.sharer == s.sharer) {
+            Some(x) => {
+                x.screen |= s.screen;
+                x.window |= s.window;
+            }
+            None => shares.push(s.clone()),
+        }
+    }
+    shares.sort_by(|a, b| a.sharer.cmp(&b.sharer));
+    shares
+}
+
+/// Whether a cast of `sharer`'s had just ended; its Stop goes.
+pub fn forget_ended(state: &mut State, sharer: &Sharer) -> bool {
+    let ended = &mut state.privacy.ended;
+    let before = ended.len();
+    ended.retain(|(s, _)| s.sharer != *sharer);
+    ended.len() < before
 }
 
 /// Moves `live_at` to `at` while an ext session is live or has just gone

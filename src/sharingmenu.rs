@@ -1,8 +1,10 @@
 //! The sharing indicator's menu: a row per app the screen is shared with, which stops its capture
 //! sessions (ending its portal session and stream) and its wlr-screencopy recordings, and one that
-//! disconnects the remote desktop server's clients. It closes when what is shared changes under it.
-//! While only repeated screenshots light the dot, it holds the tooltip's line and nothing to pick,
-//! and closes with the dot.
+//! disconnects the remote desktop server's clients. An app whose cast just ended keeps its row
+//! while the dot lingers, and Stop then keeps the portal from letting it go on. It closes when an
+//! app joins or leaves the list, but not as one starts and ends casts, which could keep it from
+//! being clicked. While only repeated screenshots light the dot, it holds the
+//! tooltip's line and nothing to pick, and closes with the dot.
 
 use reprisekit::text::escape_mnemonic;
 use reprisekit::tr;
@@ -49,7 +51,7 @@ pub fn open(state: &mut State, output: &Output, cell: Rect) {
     if state.layout_box(Some(output)).width <= 0 {
         return;
     }
-    let shares = crate::capture::sharers(state);
+    let shares = crate::privacy::shares(state);
     let (shares, items) = if shares.is_empty() {
         let Some(line) = crate::privacy::stills_line(state) else {
             return;
@@ -80,13 +82,16 @@ pub fn open(state: &mut State, output: &Output, cell: Rect) {
     state.redraw_menu(0);
 }
 
-/// Stops sharing with `sharer`; nothing once its sessions ended.
+/// Stops sharing with `sharer`; nothing once its sessions ended and its row's linger ran out.
 pub fn pick(state: &mut State, sharer: Sharer) {
     match sharer {
-        Sharer::App(_) => {
-            if !crate::capture::stop_sharer(state, &sharer) {
+        Sharer::App(ref id) => {
+            let live = crate::capture::stop_sharer(state, &sharer);
+            let ended = crate::privacy::forget_ended(state, &sharer);
+            if !live && !ended {
                 return;
             }
+            state.app_share_stopped(id);
             log::info!("sharing with {sharer:?} stopped from the tray");
             crate::privacy::share_stopped(state);
             crate::captureborder::refresh(state);
@@ -108,13 +113,14 @@ pub fn pick(state: &mut State, sharer: Sharer) {
     }
 }
 
-/// What the capture sessions share changed: an open menu listing something else closes.
+/// What the capture sessions share changed: an open menu listing other sharers closes.
 pub fn captures_changed(state: &mut State) {
     let Some(MenuKind::Sharing(shown)) = state.menus.first().map(|m| &m.kind) else {
         return;
     };
-    let now = crate::capture::sharers(state);
-    if shown.len() != now.len() || !shown.iter().all(|s| now.contains(s)) {
+    let now = crate::privacy::shares(state);
+    let listed = |s: &Share| now.iter().any(|x| x.sharer == s.sharer);
+    if shown.len() != now.len() || !shown.iter().all(listed) {
         state.close_menu();
     }
 }
@@ -404,7 +410,119 @@ mod tests {
         click(&mut h, BTN_LEFT);
         assert_eq!(open_shares(&h).map(|s| s.len()), Some(2));
         firefox.ext_end(&mut h, s);
-        assert_eq!(open_shares(&h), None, "closed as firefox ended");
+        h.until("firefox's row goes with its Stop", |s| s.menus.is_empty());
+    }
+
+    /// A cast that takes one frame, as the portal's for an app, and ends.
+    fn one_frame_cast(h: &mut Harness, app_id: &str) {
+        let mut c = h.connect_app_capture(SIZE, app_id);
+        let mut s = c.ext_session(h);
+        c.ext_frame(h, &mut s);
+        c.ext_end(h, s);
+    }
+
+    #[test]
+    fn an_apps_ended_cast_keeps_its_stop_until_the_dot_goes() {
+        let mut h = Harness::new();
+        h.output("TEST-1", SIZE.0, SIZE.1);
+        let mut firefox = h.connect_app_capture(SIZE, "firefox");
+        let s = firefox.ext_session(&mut h);
+        click(&mut h, BTN_LEFT);
+        let row = vec![share(app("firefox"), true, false)];
+        assert_eq!(open_shares(&h), Some(row.clone()));
+        firefox.ext_end(&mut h, s);
+        assert_eq!(open_shares(&h), Some(row.clone()), "open over its end");
+        one_frame_cast(&mut h, "firefox");
+        assert_eq!(open_shares(&h), Some(row), "and over the next");
+        h.until("the dot goes", |s| !s.privacy.sharing_shown());
+        h.until("the menu closes", |s| s.menus.is_empty());
+        click(&mut h, BTN_LEFT);
+        assert_eq!(open_shares(&h), None, "nothing to stop");
+    }
+
+    #[test]
+    fn a_cast_that_ends_as_its_app_disconnects_or_its_screen_goes_keeps_a_stop_only_for_the_first()
+    {
+        let mut h = Harness::new();
+        h.output("TEST-1", SIZE.0, SIZE.1);
+        let second = h.output("TEST-2", SIZE.0, SIZE.1);
+        let mut firefox = h.connect_app_capture(SIZE, "firefox");
+        let _s = firefox.ext_session(&mut h);
+        drop(firefox);
+        h.run_for(20);
+        assert_eq!(
+            crate::privacy::shares(&h.state),
+            [share(app("firefox"), true, false)]
+        );
+        crate::privacy::forget_ended(&mut h.state, &app("firefox"));
+        let mut obs = h.connect_app_capture(SIZE, "obs");
+        let s = obs.ext_session(&mut h);
+        h.state.captures.output_gone(&second);
+        let first = h.state.scene.outputs()[0].clone();
+        h.state.captures.output_gone(&first);
+        obs.ext_end(&mut h, s);
+        assert!(crate::privacy::shares(&h.state).is_empty());
+    }
+
+    #[test]
+    fn the_menu_stays_as_an_app_restarts_one_of_its_two_casts_and_stop_ends_both() {
+        let mut h = Harness::new();
+        h.output("TEST-1", SIZE.0, SIZE.1);
+        let mut portal = h.connect_portal_capture(SIZE);
+        portal.hear_app_stops(&mut h);
+        let mut c = h.connect();
+        h.map_toplevel(&mut c, "notes", 30, 20);
+        let mut screen = h.connect_app_capture(SIZE, "firefox");
+        let live = screen.ext_session(&mut h);
+        let mut window = h.connect_app_capture(SIZE, "firefox");
+        click(&mut h, BTN_LEFT);
+        assert_eq!(
+            open_shares(&h),
+            Some(vec![share(app("firefox"), true, false)])
+        );
+        let both = [share(app("firefox"), true, true)];
+        for _ in 0..3 {
+            let s = window.window_session(&mut h);
+            assert_eq!(crate::privacy::shares(&h.state), both);
+            assert!(open_shares(&h).is_some(), "open as the window's starts");
+            window.ext_end(&mut h, s);
+            assert_eq!(crate::privacy::shares(&h.state), both);
+            assert!(open_shares(&h).is_some(), "and as it ends");
+        }
+        let s = window.window_session(&mut h);
+        h.state.menu_activate(0, 0);
+        screen.roundtrip(&mut h);
+        window.roundtrip(&mut h);
+        assert!(screen.stopped(&live) && window.stopped(&s));
+        assert!(crate::privacy::shares(&h.state).is_empty());
+        portal.roundtrip(&mut h);
+        assert_eq!(portal.app_stops(), ["firefox"]);
+    }
+
+    #[test]
+    fn a_stop_is_told_to_the_portal_for_a_live_cast_and_one_that_just_ended() {
+        let mut h = Harness::new();
+        h.output("TEST-1", SIZE.0, SIZE.1);
+        let mut portal = h.connect_portal_capture(SIZE);
+        portal.hear_app_stops(&mut h);
+        let mut firefox = h.connect_app_capture(SIZE, "firefox");
+        let s = firefox.ext_session(&mut h);
+        pick(&mut h.state, app("firefox"));
+        firefox.roundtrip(&mut h);
+        assert!(firefox.stopped(&s));
+        firefox.ext_end(&mut h, s);
+        pick(&mut h.state, app("firefox"));
+        one_frame_cast(&mut h, "");
+        one_frame_cast(&mut h, "obs");
+        click(&mut h, BTN_LEFT);
+        let both = vec![share(app(""), true, false), share(app("obs"), true, false)];
+        assert_eq!(open_shares(&h), Some(both));
+        pick(&mut h.state, app(""));
+        assert!(h.state.privacy.sharing_shown(), "obs can still be stopped");
+        pick(&mut h.state, app("obs"));
+        assert!(!h.state.privacy.sharing_shown(), "the dot goes at once");
+        portal.roundtrip(&mut h);
+        assert_eq!(portal.app_stops(), ["firefox", "", "obs"]);
     }
 
     #[test]

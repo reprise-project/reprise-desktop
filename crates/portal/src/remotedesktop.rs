@@ -169,7 +169,7 @@ impl RemoteDesktop {
         if let Some((granted, target)) = restored {
             s.restored_clipboard = granted & GRANT_CLIPBOARD != 0;
             s.devices &= granted;
-            s.screencast.restore = target;
+            s.screencast.restore = target.map(crate::Restore::Remembered);
         }
         log::info!(
             "RemoteDesktop.SelectDevices devices={} persist={} restored={}",
@@ -510,6 +510,7 @@ impl RemoteDesktop {
                     pick,
                     live(&self.link),
                     &self.screens,
+                    None,
                 )
                 .await
                 {
@@ -1085,6 +1086,7 @@ mod tests {
                         frontend: frontend.clone(),
                         link: None,
                         screens: Arc::new(crate::LiveScreens),
+                        lock: lock.clone(),
                     },
                 )
                 .serve_at(
@@ -1213,7 +1215,11 @@ mod tests {
             let key = format!("/org/freedesktop/portal/desktop/session/1_99/s{n}");
             let map = self.sessions.lock().unwrap();
             let s = map.get(&key).and_then(SessionData::screencast).unwrap();
-            (s.restore.clone(), s.persist_mode)
+            let restore = s.restore.as_ref().map(|r| match r {
+                crate::Restore::Remembered(t) => t.clone(),
+                crate::Restore::Allowed(_) => panic!("control goes on with no share"),
+            });
+            (restore, s.persist_mode)
         }
 
         /// Close session `n` as the frontend does.
@@ -1457,6 +1463,18 @@ mod tests {
             }
         }
 
+        fn ask(
+            &self,
+            _: crate::picker::Turn<'static>,
+            _: &str,
+            _: Vec<crate::picker::Entry>,
+            _: bool,
+            _: Option<String>,
+            _: Arc<AtomicBool>,
+        ) -> Option<(Target, bool)> {
+            unreachable!("the listing before the dialog fails")
+        }
+
         fn cast(
             &self,
             target: Target,
@@ -1465,7 +1483,7 @@ mod tests {
             _: String,
         ) -> Result<crate::cast::Cast, String> {
             self.casts.lock().unwrap().push(target.clone());
-            Ok(crate::cast::Cast::idle(target, 7))
+            Ok(crate::cast::Cast::idle(target, None, 7))
         }
     }
 
@@ -1532,6 +1550,7 @@ mod tests {
                         frontend: frontend.clone(),
                         link: Some(link.clone()),
                         screens: screens.clone(),
+                        lock: crate::inhibit::shared().0,
                     },
                 )
                 .build()
@@ -1735,6 +1754,7 @@ mod tests {
         ));
         assert_eq!(our_grant(&theirs, APP), None);
         assert_eq!(our_grant(&token(APP, "output:Virtual-1"), APP), None);
+        assert_eq!(our_grant(&token(APP, "allowed:5e1f"), APP), None);
     }
 
     #[test]

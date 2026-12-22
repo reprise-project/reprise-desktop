@@ -67,6 +67,9 @@ pub struct OutputInfo {
     pub number: usize,
     /// Its name in every list of screens, from [`Wayland::numbered_outputs`]; empty elsewhere.
     pub label: String,
+    /// Its `wl_output` global's name, the same for every client. A gone monitor's may name another
+    /// once the compositor lets it go (`GLOBAL_HELD` in src/backend/outputs.rs).
+    pub global: u32,
     /// The current mode's refresh rate in mHz; 0 when unknown.
     pub refresh: i32,
 }
@@ -341,6 +344,16 @@ impl Wayland {
             Target::Toplevel(_) => outputs.map(|i| i.refresh).max(),
         };
         rate.unwrap_or(0).max(0) as u32
+    }
+
+    /// The [`OutputInfo::global`] of the output `target` names; None for a window.
+    pub fn output_global(&self, target: &Target) -> Option<u32> {
+        let Target::Output(name) = target else {
+            return None;
+        };
+        (self.state.outputs.iter())
+            .find(|(_, _, i)| &i.name == name)
+            .map(|(_, _, i)| i.global)
     }
 
     pub fn toplevels(&self) -> Vec<ToplevelInfo> {
@@ -1273,7 +1286,11 @@ fn bind_outputs(
         let version = g.version.min(4);
         let out: wl_output::WlOutput = globals.registry().bind(g.name, version, qh, ());
         let xo = xdg.map(|m| m.get_xdg_output(&out, qh, ()));
-        state.outputs.push((out, xo, OutputInfo::default()));
+        let info = OutputInfo {
+            global: g.name,
+            ..Default::default()
+        };
+        state.outputs.push((out, xo, info));
     }
 }
 
