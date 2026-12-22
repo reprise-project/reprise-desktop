@@ -85,6 +85,9 @@ impl Viewer {
         if let Some(r) = on_pane {
             return r;
         }
+        if let Some(r) = self.crop_key(&k, ctx) {
+            return r;
+        }
         if k.sym == keysym::ESCAPE {
             return match (self.slides.on, self.full) {
                 (_, true) => self.full_screen(false),
@@ -157,7 +160,7 @@ impl Viewer {
         Reply::redraw()
     }
 
-    fn lit(&self, changed: bool, ctx: &Ctx) -> Reply {
+    pub(crate) fn lit(&self, changed: bool, ctx: &Ctx) -> Reply {
         if changed && ctx.styled() {
             Reply::redraw()
         } else {
@@ -209,6 +212,9 @@ impl Viewer {
                         return Reply::resize();
                     }
                 }
+                if let Some(r) = self.crop_press(p, &lay, ctx) {
+                    return r;
+                }
                 let on_bars = self.view.bar_at(&lay, x, y).is_some();
                 if !on_bars
                     && lay.view.contains(x, y)
@@ -245,11 +251,17 @@ impl Viewer {
                 {
                     return r;
                 }
+                if button == BTN_LEFT
+                    && let Some(r) = self.crop_release(p, ctx)
+                {
+                    return r;
+                }
                 let lit = self.view.release();
                 self.lit(lit, ctx)
             }
             PointerInput::Leave => {
-                let tools = self.toolbar_leave() | self.command_leave();
+                let bar = self.crop_bar_event(&Event::Pointer(p), ctx).redraw;
+                let tools = self.toolbar_leave() | self.command_leave() | bar;
                 let title = self.bar.leave();
                 let lit = self.view.leave() || title;
                 match tools {
@@ -261,6 +273,9 @@ impl Viewer {
                 if menus && self.bar.open.is_some() {
                     self.bar.motion(x, y, &blay, &ctx.text, m, px);
                     return Reply::redraw();
+                }
+                if let Some(r) = self.crop_drag((x, y), &lay) {
+                    return r;
                 }
                 let title = menus && self.bar.hover(x, y, &blay);
                 let dragging = self.view.dragging();
@@ -274,7 +289,13 @@ impl Viewer {
                     true => Reply::redraw(),
                     false => self.lit(moved || title, ctx),
                 };
-                Reply { tick, ..reply }
+                let (shape, bar) = self.crop_hover(p, &lay, ctx);
+                Reply {
+                    tick,
+                    pointer: shape,
+                    redraw: reply.redraw || bar,
+                    ..reply
+                }
             }
             PointerInput::Scroll { x, y, rows } => self.wheel(x, y, rows, ctx),
             PointerInput::ScrollAcross { .. } | PointerInput::Wheel { .. } => Reply::none(),
@@ -282,7 +303,7 @@ impl Viewer {
     }
 
     /// The wheel steps through the folder a notch at a time; with Ctrl held it zooms at the
-    /// pointer.
+    /// pointer, and under a crop's frame it pans.
     fn wheel(&mut self, x: i32, y: i32, rows: i32, ctx: &Ctx) -> Reply {
         self.wheel_rows += rows;
         if self.wheel_rows.abs() < WHEEL_ROWS {
@@ -296,6 +317,13 @@ impl Viewer {
             }
             self.zoom_step(back, Some((x, y)), ctx);
             return Reply::redraw();
+        }
+        if self.crop.is_some() {
+            let lay = self.view_layout(ctx);
+            return match self.view.pan(0, if back { -LINE } else { LINE }, &lay) {
+                true => Reply::redraw(),
+                false => Reply::none(),
+            };
         }
         self.go(if back { Step::Previous } else { Step::Next })
     }
@@ -388,7 +416,10 @@ impl Viewer {
                 self.ctrl = false;
                 Reply::redraw()
             }
-            Event::Tick => self.toolbar_tick(),
+            Event::Tick => {
+                let scrolled = self.crop_tick(ctx);
+                scrolled.and(self.toolbar_tick())
+            }
             Event::Resized => Reply::redraw(),
             _ => Reply::none(),
         }

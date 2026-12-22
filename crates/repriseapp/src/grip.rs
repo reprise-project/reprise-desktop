@@ -138,6 +138,12 @@ pub(crate) fn wire(shape: reprisekit::pointer::Shape) -> Shape {
         S::EResize => Shape::EResize,
         S::SResize => Shape::SResize,
         S::SeResize => Shape::SeResize,
+        S::NsResize => Shape::NsResize,
+        S::EwResize => Shape::EwResize,
+        S::NwseResize => Shape::NwseResize,
+        S::NeswResize => Shape::NeswResize,
+        S::Move => Shape::Move,
+        S::Crosshair => Shape::Crosshair,
     }
 }
 

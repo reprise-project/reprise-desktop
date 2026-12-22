@@ -3863,3 +3863,311 @@ fn a_picture_that_cannot_be_shown_keeps_its_place_in_the_folder_on_the_status_ba
     let v = opened(dir.path().join("b.jpg"));
     assert_eq!(v.status_texts(&ctx)[..3], ["b.jpg", "2 of 2", ""]);
 }
+
+mod cropping {
+    use super::*;
+    use crate::menu::{row, title};
+    use reprisekit::raster::Rect;
+
+    const DATE: &[u8] = b"2024:07:15 20:05:00\0";
+
+    fn lit(v: &Viewer, (t, r): (usize, usize)) -> bool {
+        v.row_live(t, r)
+    }
+
+    /// Logical px of picture px `at` in `v`'s box, at 100%.
+    fn on_window(v: &Viewer, (x, y): (i32, i32), ctx: &Ctx) -> (i32, i32) {
+        let lay = v.view_layout(ctx);
+        assert_eq!((lay.scale, lay.d), (1.0, 1.0));
+        let (ox, oy) = v.view.origin(&lay);
+        (ox + x, oy + y)
+    }
+
+    /// Drags from picture px `from` to `to`.
+    fn drag(v: &mut Viewer, from: (i32, i32), to: (i32, i32), ctx: &mut Ctx) {
+        let ((x, y), to) = (on_window(v, from, ctx), on_window(v, to, ctx));
+        v.event(MAIN, left(x, y), ctx);
+        motion(v, to, ctx);
+        v.event(MAIN, up(to.0, to.1), ctx);
+    }
+
+    fn left(x: i32, y: i32) -> Event {
+        Event::Pointer(PointerInput::Press {
+            x,
+            y,
+            button: repriseapp::BTN_LEFT,
+            time: 0,
+            mods: Mods::default(),
+        })
+    }
+
+    fn up(x: i32, y: i32) -> Event {
+        Event::Pointer(PointerInput::Release {
+            x,
+            y,
+            button: repriseapp::BTN_LEFT,
+            mods: Mods::default(),
+        })
+    }
+
+    fn frame(v: &Viewer) -> Option<Rect> {
+        v.crop.as_ref().map(|k| k.frame.rect())
+    }
+
+    /// A 60 x 40 JPEG whose Exif holds a date taken and, in its XMP, 40 bytes of 0xab.
+    fn photo(at: &Path) {
+        let tiff = [
+            &b"MM\0*\0\0\0\x08\0\x03"[..],
+            b"\x01\x12\0\x03\0\0\0\x01\0\x01\0\0",
+            b"\x01\x32\0\x02\0\0\0\x14\0\0\0\x32",
+            b"\x02\xbc\0\x01\0\0\0\x28\0\0\0\x46",
+            b"\0\0\0\0",
+            DATE,
+            &[0xab; 40],
+        ]
+        .concat();
+        let px = [90u8; 60 * 40 * 3];
+        let how = reprisefs::stillfile::Still::Jpg(90);
+        let jpeg =
+            reprisefs::stillfile::encode(reprisefs::stillfile::Pixels::Rgb(&px), 60, 40, &how)
+                .unwrap();
+        let bytes = reprisefs::exif::with_exif(&jpeg, &how, &tiff).unwrap();
+        std::fs::write(at, bytes).unwrap();
+    }
+
+    fn holds(path: &Path, what: &[u8]) -> bool {
+        let bytes = std::fs::read(path).unwrap();
+        bytes.windows(what.len()).any(|w| w == what)
+    }
+
+    #[test]
+    fn a_frame_drawn_on_a_turned_picture_saves_what_it_holds() {
+        let dir = folder(&[("a.bmp", 40, 20)]);
+        let mut ctx = test_ctx();
+        let mut v = opened(dir.path().join("a.bmp"));
+        ctrl(&mut v, u32::from(b'r'), &mut ctx);
+        v.command(title::IMAGE, row::CROP, &ctx);
+        assert_eq!(frame(&v), Some(Rect::new(0, 0, 20, 40)), "all of it");
+        press(&mut v, keysym::RETURN, &mut ctx);
+        assert!(v.saveas.is_none(), "nothing is cut off yet");
+        drag(&mut v, (5, 10), (14, 29), &mut ctx);
+        assert_eq!(frame(&v), Some(Rect::new(5, 10, 10, 20)));
+        press(&mut v, keysym::RETURN, &mut ctx);
+        let to = dir.path().join("cut.bmp");
+        assert!(v.saveas.is_some(), "Enter opens Save As");
+        v.saveas_picked(to.clone());
+        land(&mut v, &mut ctx);
+        let cut = image::load_from_memory(&std::fs::read(&to).unwrap())
+            .unwrap()
+            .to_rgb8();
+        assert_eq!(cut.dimensions(), (10, 20));
+        for (x, y, px) in cut.enumerate_pixels() {
+            assert_eq!(px.0[..2], [y as u8 + 10, 19 - (x as u8 + 5)], "{x}, {y}");
+        }
+        assert_eq!(name(&v), "cut.bmp", "the cropped copy shows");
+        assert_eq!(frame(&v), None);
+    }
+
+    #[test]
+    fn a_cropped_jpeg_keeps_its_date_and_nothing_that_can_hold_the_picture_as_it_was() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("photo.jpg");
+        photo(&path);
+        let before = std::fs::read(&path).unwrap();
+        assert!(holds(&path, &[0xab; 40]));
+        let mut ctx = test_ctx();
+        let mut v = opened(path.clone());
+        v.command(title::IMAGE, row::CROP, &ctx);
+        drag(&mut v, (10, 10), (39, 29), &mut ctx);
+        ctrl(&mut v, u32::from(b's'), &mut ctx);
+        assert!(v.saveas.is_some(), "Save As takes the frame too");
+        v.saveas_picked(path.clone());
+        assert_eq!(std::fs::read(&path).unwrap(), before, "asked about first");
+        let mut tree = Tree::new(reprisekit::access::node(
+            reprisekit::access::accesskit::Role::Window,
+            Rect::new(0, 0, 400, 300),
+        ));
+        let ask = v.questions.win().expect("a question");
+        v.access(ask, &mut tree, &ctx);
+        let said: String = (tree.nodes())
+            .filter_map(|(_, n)| n.value().or(n.label()).map(str::to_owned))
+            .collect();
+        assert!(
+            said.contains("The rest of the picture is lost") && said.contains("lowers its quality"),
+            "{said}"
+        );
+        v.event(ask, key(keysym::TAB, Mods::default()), &mut ctx);
+        v.event(ask, key(keysym::RETURN, Mods::default()), &mut ctx);
+        land(&mut v, &mut ctx);
+        assert!(holds(&path, DATE), "the date taken stays");
+        assert!(!holds(&path, &[0xab; 4]), "the XMP goes");
+        let cut = image::load_from_memory(&std::fs::read(&path).unwrap()).unwrap();
+        assert_eq!((cut.width(), cut.height()), (30, 20));
+    }
+
+    #[test]
+    fn a_picture_that_changed_under_the_frame_is_not_cropped() {
+        let dir = folder(&[("a.bmp", 40, 20), ("b.bmp", 40, 20)]);
+        let path = dir.path().join("a.bmp");
+        let mut ctx = test_ctx();
+        let mut v = opened(path.clone());
+        v.command(title::IMAGE, row::CROP, &ctx);
+        drag(&mut v, (5, 5), (14, 14), &mut ctx);
+        press(&mut v, keysym::RETURN, &mut ctx);
+        std::fs::write(&path, bmp(30, 30)).unwrap();
+        let to = dir.path().join("cut.bmp");
+        v.saveas_picked(to.clone());
+        land(&mut v, &mut ctx);
+        assert!(!to.exists());
+        let said = &v.error.shown().expect("an error").fields.text;
+        assert!(said.contains("Cancel and crop it again"), "{said}");
+    }
+
+    #[test]
+    fn a_crop_of_a_file_that_is_gone_writes_nothing() {
+        let dir = folder(&[("a.bmp", 40, 20)]);
+        let path = dir.path().join("a.bmp");
+        let mut ctx = test_ctx();
+        let mut v = opened(path.clone());
+        v.command(title::IMAGE, row::CROP, &ctx);
+        drag(&mut v, (5, 5), (14, 14), &mut ctx);
+        press(&mut v, keysym::RETURN, &mut ctx);
+        std::fs::remove_file(&path).unwrap();
+        let to = dir.path().join("cut.bmp");
+        v.saveas_picked(to.clone());
+        land(&mut v, &mut ctx);
+        assert!(!to.exists());
+        let said = &v.error.shown().expect("an error").fields.text;
+        assert!(said.contains("nothing was saved"), "{said}");
+    }
+
+    #[test]
+    fn the_bars_access_key_crops_and_a_scrollbar_arrow_comes_up_under_the_frame() {
+        let dir = folder(&[("a.bmp", 250, 900)]);
+        let mut ctx = test_ctx();
+        let mut v = opened(dir.path().join("a.bmp"));
+        ctrl(&mut v, u32::from(b'0'), &mut ctx);
+        v.command(title::IMAGE, row::CROP, &ctx);
+        let alt_p = || {
+            let mods = Mods {
+                alt: true,
+                ..Mods::default()
+            };
+            Event::Key(KeyInput {
+                sym: u32::from(b'p'),
+                utf8: None,
+                mods,
+                edit: Some(reprisekit::textedit::EditKey::Insert("p".into())),
+            })
+        };
+        v.event(MAIN, alt_p(), &mut ctx);
+        assert!(v.saveas.is_none(), "Crop is grey over the whole picture");
+        let view = v.view_layout(&ctx).view;
+        let (x, y) = (view.right() + 4, view.bottom() - 4);
+        assert!(v.view.bar_at(&v.view_layout(&ctx), x, y).is_some());
+        v.event(MAIN, left(x, y), &mut ctx);
+        v.event(MAIN, up(x, y), &mut ctx);
+        assert!(!v.view.release(), "the arrow is up already");
+        v.view.top = 0;
+        drag(&mut v, (20, 20), (60, 60), &mut ctx);
+        v.event(MAIN, alt_p(), &mut ctx);
+        assert!(v.saveas.is_some());
+    }
+
+    #[test]
+    fn the_frame_holds_the_rows_that_would_move_it_and_esc_cancel_or_a_step_takes_it_off() {
+        let dir = folder(&[("a.bmp", 40, 20), ("b.bmp", 40, 20)]);
+        let mut ctx = test_ctx();
+        let mut v = opened(dir.path().join("a.bmp"));
+        let held = [
+            (title::IMAGE, row::CROP),
+            (title::IMAGE, row::RESIZE),
+            (title::IMAGE, row::ROTATE_CW),
+            (title::VIEW, row::FULL_SCREEN),
+            (title::VIEW, row::SLIDESHOW),
+        ];
+        let start = |v: &mut Viewer, ctx: &Ctx| {
+            v.command(title::IMAGE, row::CROP, ctx);
+            v.sync_menus();
+            assert!(held.iter().all(|&at| !lit(v, at)));
+        };
+        start(&mut v, &ctx);
+        let at = on_window(&v, (20, 10), &ctx);
+        for time in [0, 10] {
+            v.event(MAIN, left(at.0, at.1), &mut ctx);
+            v.event(MAIN, up(at.0, at.1), &mut ctx);
+            assert!(
+                !v.full,
+                "press at {time} ms: no double click to full screen"
+            );
+        }
+        press(&mut v, keysym::ESCAPE, &mut ctx);
+        assert!(v.crop.is_none() && held.iter().all(|&at| lit(&v, at)));
+        start(&mut v, &ctx);
+        press(&mut v, keysym::PAGE_DOWN, &mut ctx);
+        assert_eq!((name(&v), frame(&v)), ("b.bmp".into(), None));
+        start(&mut v, &ctx);
+        let mut c = Canvas::new(320, 240);
+        v.draw(MAIN, &mut c, &ctx);
+        let mut tree = Tree::new(reprisekit::access::node(
+            reprisekit::access::accesskit::Role::Window,
+            Rect::new(0, 0, 320, 240),
+        ));
+        v.access(MAIN, &mut tree, &ctx);
+        let cancel = (tree.nodes())
+            .find(|(_, n)| n.label() == Some("Cancel"))
+            .and_then(|(_, n)| n.bounds())
+            .expect("a Cancel button");
+        let (x, y) = (cancel.x0 as i32 + 5, cancel.y0 as i32 + 5);
+        v.event(MAIN, left(x, y), &mut ctx);
+        v.event(MAIN, up(x, y), &mut ctx);
+        assert_eq!(frame(&v), None);
+    }
+
+    #[test]
+    fn a_drag_past_a_zoomed_pictures_box_scrolls_it_on_each_tick() {
+        let dir = folder(&[("a.bmp", 250, 900)]);
+        let mut ctx = test_ctx();
+        let mut v = opened(dir.path().join("a.bmp"));
+        ctrl(&mut v, u32::from(b'0'), &mut ctx);
+        v.command(title::IMAGE, row::CROP, &ctx);
+        v.view.top = 0;
+        let (x, y) = on_window(&v, (20, 10), &ctx);
+        v.event(MAIN, left(x, y), &mut ctx);
+        let r = motion(&mut v, (x + 50, 400), &mut ctx);
+        assert!(r.tick, "held past the box");
+        let before = frame(&v).unwrap();
+        let r = v.event(MAIN, Event::Tick, &mut ctx);
+        assert!(r.tick && r.redraw);
+        assert_eq!(v.view.top, 24);
+        assert_eq!(frame(&v).unwrap().height, before.height + 24);
+    }
+
+    #[test]
+    fn the_crop_is_pinned_per_interface_and_scale() {
+        reprisekit::pins::fonts();
+        let dir = folder(&[("a.bmp", 200, 120)]);
+        let mut got = Vec::new();
+        for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
+            let mut ctx = test_ctx();
+            ctx.theme = reprisekit::interfaces::theme_for(i);
+            let mut v = opened(dir.path().join("a.bmp"));
+            v.command(title::IMAGE, row::CROP, &ctx);
+            for _ in 0..4 {
+                let mods = Mods {
+                    shift: true,
+                    ..Mods::default()
+                };
+                v.event(MAIN, key(keysym::LEFT, mods), &mut ctx);
+            }
+            for s in [1, 2] {
+                let mut c = Canvas::with_scale(320, 240, s);
+                v.follow_scale(MAIN, s, &mut ctx);
+                ctx.at_scale(s, |ctx| v.draw(MAIN, &mut c, ctx));
+                got.push((format!("{i:?} x{s}"), fnv(&c)));
+            }
+        }
+        let file = reprisekit::crate_dir!().join("tests/pins/crop.txt");
+        reprisekit::pins::check_file(&file, &got);
+    }
+}

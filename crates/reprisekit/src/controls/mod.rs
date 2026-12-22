@@ -23,6 +23,7 @@ mod columns;
 pub mod combo;
 pub mod commandbar;
 pub mod copyprogress;
+pub mod cropframe;
 pub mod deskwidget;
 pub mod detailspane;
 pub mod displaypanel;

@@ -99,6 +99,8 @@ pub(crate) struct Shown {
     by: Orient,
     /// The size and filter Save As writes it at, after Image > Resize.
     resize: Option<Resize>,
+    /// The part Save As writes, px of the picture as it faces, after Image > Crop.
+    crop: Option<Rect>,
 }
 
 impl Shown {
@@ -110,6 +112,13 @@ impl Shown {
     pub(crate) fn resized(self, r: Resize) -> Shown {
         Shown {
             resize: Some(r),
+            ..self
+        }
+    }
+
+    pub(crate) fn cropped(self, r: Rect) -> Shown {
+        Shown {
+            crop: Some(r),
             ..self
         }
     }
@@ -218,11 +227,30 @@ pub(crate) fn write_failed(to: &Path, e: &std::io::Error) -> String {
 }
 
 /// Writes `from`'s picture, turned as shown and resized as asked, to `to` encoded `how`. When the
-/// file changed after it opened, its picture as it is now is written. The file's Exif goes along,
-/// set to upright, where `how` can hold it.
+/// file changed after it opened, its picture as it is now is written, or nothing when it is to be
+/// cropped: the frame was put on another picture. A crop also writes nothing when the file cannot
+/// be read, as it may go over it and its Exif would be gone. The file's Exif goes along, set to
+/// upright, where `how` can hold it; a cropped picture's without what can hold a picture of what
+/// was cut off.
 fn save_copy(from: &Shown, to: &Path, how: &Still, encode: Encoder) -> Result<Saved, String> {
-    let file = read(&from.path).ok();
+    let file = match read(&from.path) {
+        Ok(bytes) => Some(bytes),
+        Err(why) if from.crop.is_some() => {
+            log::warn!("imageviewer: {} for a crop: {why}", from.path.display());
+            return Err(tr!(
+                "crop-unreadable",
+                name = reprisefs::bincap::label(&from.path)
+            ));
+        }
+        Err(_) => None,
+    };
     let fresh = match &file {
+        Some(bytes) if fingerprint(bytes) != from.fingerprint && from.crop.is_some() => {
+            return Err(tr!(
+                "crop-changed",
+                name = reprisefs::bincap::label(&from.path)
+            ));
+        }
         Some(bytes) if fingerprint(bytes) != from.fingerprint => Some(
             Decoders::viewer_set()
                 .decode(bytes, (u32::MAX, u32::MAX), Budget::viewer())
@@ -245,8 +273,17 @@ fn save_copy(from: &Shown, to: &Path, how: &Still, encode: Encoder) -> Result<Sa
     if let Some(r) = resize {
         img = repriseapp::picture::resize(&img, r.size.0, r.size.1, r.filter);
     }
+    if let Some(r) = from.crop {
+        let (x, y) = (r.x as u32, r.y as u32);
+        img = image::imageops::crop_imm(&img, x, y, r.width as u32, r.height as u32).to_image();
+    }
     let bytes = encode_rgba(&img, how, encode)?;
     let tiff = file.as_deref().and_then(exif::tiff_of);
+    let cut = from.crop.and(tiff).and_then(orient::without_pictures);
+    let tiff = match from.crop {
+        Some(_) => cut.as_deref(),
+        None => tiff,
+    };
     let bytes = exif::carried(bytes, how, tiff, img.dimensions());
     write(to, &bytes)?;
     Ok(Saved::As)
@@ -302,6 +339,7 @@ impl Viewer {
             exif: p.exif,
             by: Orient::turns(self.view.turns),
             resize: None,
+            crop: None,
         })
     }
 
@@ -381,6 +419,10 @@ impl Viewer {
                 )
             }
             false => tr!("replace", path = path.display().to_string()),
+        };
+        let text = match path == s.from.path && s.from.crop.is_some() {
+            true => format!("{}\n\n{text}", tr!("crop-over")),
+            false => text,
         };
         self.ask_replace(text, path, how);
         Reply::redraw_all()
