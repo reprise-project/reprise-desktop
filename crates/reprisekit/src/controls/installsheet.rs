@@ -3,7 +3,7 @@
 
 use crate::access::{ROOT, Tree, accesskit::NodeId};
 use crate::classic::widgets::{BUTTON_GAP, BUTTON_H, BUTTON_PAD, BUTTON_W, LINE_H, SHIELD_LEAD};
-use crate::controls::form::{self, Event, Form, Item};
+use crate::controls::form::{self, Control, Event, Form, Item};
 use crate::look::Paint;
 use crate::raster::{Canvas, Rect};
 use crate::text::{TextRenderer, escape_mnemonic};
@@ -326,6 +326,22 @@ pub fn form(s: &Sheet, text: &TextRenderer, px: u32, u: TextUnits) -> Form {
     f.focus_id(focus);
     f.set_consent();
     f
+}
+
+/// Whether `f`, laid out from `s`, cuts none of the rows that hold `word`, nor the note when it
+/// does.
+pub fn shows_whole(s: &Sheet, f: &Form, word: &str) -> bool {
+    let packed = |t: &str| t.split_whitespace().collect::<String>();
+    let whole = |id: &str, text: &str| {
+        let shown = match f.item(id).map(|i| &i.control) {
+            Some(Control::Label { text, .. }) => packed(text),
+            Some(Control::Lines(lines)) => packed(&lines.concat()),
+            _ => String::new(),
+        };
+        !text.contains(word) || shown == packed(&escape_mnemonic(text))
+    };
+    (s.facts.iter().zip(FACT_IDS)).all(|((_, value), (_, id))| whole(id, value))
+        && whole(NOTE, &s.note)
 }
 
 /// Paint the sheet's `form` on `c`, whose top-left is the client's.

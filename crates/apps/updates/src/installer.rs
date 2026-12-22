@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 use repriseapp::keys::form_input;
 use repriseapp::{App, Caption, Ctx, Event, Reply, WinId};
 use reprisefs::apps::{AppId, DesktopId};
-use reprisefs::software::{Installation, Remover};
+use reprisefs::software::{BadRef, Installation, Remover};
 use reprisekit::access::Tree;
 use reprisekit::controls::form::Form;
 use reprisekit::controls::installsheet::{self, Choice, Installed, Sheet, Stage, Verb};
@@ -20,6 +20,7 @@ use reprisekit::theme::TextUnits;
 use reprisekit::tr;
 use zbus::Connection;
 
+use crate::flatpakrun::{self, RefInstall, Unready};
 use crate::model::{Install, split_package_id};
 use crate::{flatpak, guard, packagekit, pkgfile};
 
@@ -77,6 +78,8 @@ pub struct Found {
     pub installed: Installed,
     /// Going ahead asks for an administrator's password.
     pub shield: bool,
+    /// The hosts it installs from, which the sheet must show whole.
+    pub hosts: Vec<String>,
 }
 
 /// What Install or Uninstall runs.
@@ -86,6 +89,8 @@ enum Plan {
     Nothing,
     /// `flatpak` with these arguments, on the installation `at`.
     Flatpak { at: Installation, args: Vec<String> },
+    /// Install a `.flatpakref`'s app for every user.
+    FlatpakRef(RefInstall),
     /// Remove this package id and what needs it.
     Remove(String),
     /// Install the package in `file`, named `name`; `replace` lets it reinstall or downgrade.
@@ -105,9 +110,22 @@ impl Plan {
     /// system's packages or its Flatpak installation, not the user's own files.
     fn system(&self) -> bool {
         match self {
-            Plan::Pacman(_) | Plan::Remove(_) | Plan::InstallFile { .. } => true,
+            Plan::Pacman(_)
+           
+            | Plan::Remove(_)
+            | Plan::InstallFile { .. }
+            | Plan::FlatpakRef(_) => true,
             Plan::Flatpak { at, .. } => *at == Installation::System,
             Plan::Nothing | Plan::Launcher(_) => false,
+        }
+    }
+
+    /// Whether a run of `verb` may add software sources to the system installation.
+    fn adds_sources(&self, verb: Verb) -> bool {
+        match self {
+            Plan::FlatpakRef(_) => true,
+            Plan::Flatpak { at, .. } => *at == Installation::System && verb == Verb::Install,
+            _ => false,
         }
     }
 }
@@ -122,6 +140,8 @@ pub enum Msg {
     Cancellable(bool),
     /// The most the job downloads, in bytes.
     Download(u64),
+    /// The hosts of the sources the job added, all its runs together.
+    Added(Vec<String>),
     Ended(Result<(), Failure>),
 }
 
@@ -129,6 +149,8 @@ pub enum Msg {
 pub enum Failure {
     /// The password prompt was dismissed: the sheet asks again.
     Dismissed,
+    /// The runtime comes from this host, which the sheet has not named: it does, and asks again.
+    Source(String),
     Text(String),
 }
 
@@ -286,7 +308,7 @@ fn read_program(file: &Path, conn: Option<&Connection>) -> (Found, Plan) {
                     } else {
                         info.reference
                     };
-                    let args = vec!["uninstall".into(), at.flag().into(), "-y".into(), r];
+                    let args = vec!["uninstall".into(), at.flag().into(), r];
                     Plan::Flatpak { at, args }
                 }
                 Err(e) => {
@@ -408,26 +430,26 @@ fn remove_plan(
     Plan::Remove(id)
 }
 
-/// The host part of a repository address.
-fn host(url: &str) -> &str {
-    let rest = url.split_once("://").map_or(url, |(_, r)| r);
-    rest.split('/').next().unwrap_or(rest)
-}
-
-/// A `.flatpakref`'s facts. `flatpak install --from` adds its repository, and the one `RuntimeRepo`
-/// names, as system remotes that stay, so the note says where the runtime comes from.
-fn ref_found(r: reprisefs::software::FlatpakRef, found: &mut Found) {
-    let source = host(&r.url).to_string();
+/// A `.flatpakref`'s facts. Its repository and the runtime's are added as system remotes that
+/// stay, so the note says where the runtime comes from.
+fn ref_found(r: &reprisefs::software::FlatpakRef, found: &mut Found) {
+    let host = |url| reprisefs::software::source_host(url).unwrap_or_default();
+    let source = host(&r.url);
     let runtime = host(&r.runtime_repo);
-    found.name = r.title;
+    found.name = r.title.clone();
+    found.hosts = [source, runtime]
+        .iter()
+        .filter(|h| !h.is_empty())
+        .map(|h| h.to_string())
+        .collect();
     found.icon = Some(r.id.clone());
     found.facts = vec![
-        fact(&tr!("installer-fact-app-id"), r.id),
-        fact(&tr!("installer-fact-branch"), r.branch),
+        fact(&tr!("installer-fact-app-id"), &r.id),
+        fact(&tr!("installer-fact-branch"), &r.branch),
         fact(&tr!("installer-fact-size"), size_later()),
         fact(
             &tr!("installer-fact-source"),
-            tr!("installer-source-flatpak", source = source.as_str()),
+            tr!("installer-source-flatpak", source = source),
         ),
     ];
     found.note = if runtime.is_empty() || runtime == source {
@@ -436,6 +458,15 @@ fn ref_found(r: reprisefs::software::FlatpakRef, found: &mut Found) {
         tr!("installer-note-ref-runtime", runtime = runtime)
     };
     found.ready = true;
+}
+
+fn bad_ref(why: BadRef) -> String {
+    match why {
+        BadRef::Unreadable => tr!("installer-note-not-flatpak"),
+        BadRef::Runtime => tr!("installer-note-ref-is-runtime"),
+        BadRef::Address => tr!("installer-note-ref-address"),
+        BadRef::Unsigned => tr!("installer-note-ref-unsigned"),
+    }
 }
 
 /// Who built a package. `checked`: pacman will check a `.sig` beside the file as it installs it;
@@ -452,7 +483,7 @@ fn packager(name: String, checked: bool) -> String {
 fn read_file(path: &Path, signed: bool, conn: Option<&Connection>) -> (Found, Plan) {
     let file_name = path
         .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
+        .map(|n| reprisefs::names::shown_line(&n.to_string_lossy(), usize::MAX))
         .unwrap_or_default();
     let mut found = Found {
         name: file_name.clone(),
@@ -460,13 +491,6 @@ fn read_file(path: &Path, signed: bool, conn: Option<&Connection>) -> (Found, Pl
         ..Found::default()
     };
     let arg = path.to_string_lossy().into_owned();
-    let flatpak_args = |how: &str| {
-        let args = ["install", "--system", "-y", how, &arg];
-        Plan::Flatpak {
-            at: Installation::System,
-            args: args.map(String::from).to_vec(),
-        }
-    };
     let plan = match pkgfile::kind_of(path) {
         None => {
             found.note = tr!("installer-note-bad-kind");
@@ -479,12 +503,14 @@ fn read_file(path: &Path, signed: bool, conn: Option<&Connection>) -> (Found, Pl
         Some(pkgfile::Kind::FlatpakRef) => {
             let text = std::fs::read_to_string(path).unwrap_or_default();
             match reprisefs::software::flatpak_ref(&text) {
-                Some(r) => {
-                    ref_found(r, &mut found);
-                    flatpak_args("--from")
+                Ok(r) => {
+                    ref_found(&r, &mut found);
+                    let dir = path.parent().unwrap_or(Path::new("/"));
+                    Plan::FlatpakRef(RefInstall::new(r, dir))
                 }
-                None => {
-                    found.note = tr!("installer-note-not-flatpak");
+                Err(why) => {
+                    found.note = bad_ref(why);
+                    found.refused = true;
                     Plan::Nothing
                 }
             }
@@ -503,7 +529,11 @@ fn read_file(path: &Path, signed: bool, conn: Option<&Connection>) -> (Found, Pl
             ];
             found.note = tr!("installer-note-bundle");
             found.ready = true;
-            flatpak_args("--bundle")
+            let args = ["install", "--system", "--bundle", &arg];
+            Plan::Flatpak {
+                at: Installation::System,
+                args: args.map(String::from).to_vec(),
+            }
         }
         Some(kind @ (pkgfile::Kind::Pacman | pkgfile::Kind::Deb)) => {
             match (pkgfile::read(path, kind), conn) {
@@ -711,33 +741,26 @@ fn run(
         (Plan::Launcher(file), _) => reprisefs::software::remove_launcher(file)
             .map_err(|e| Failure::Text(tr!("installer-launcher-failed", why = e.to_string()))),
         (Plan::Flatpak { at, args }, _) => {
-            let at = install_of(*at);
-            let args: Vec<&str> = args.iter().map(String::as_str).collect();
-            let before = flatpak::refs(at);
-            flatpak::adopt_orphans();
-            let ran = flatpak::follow(
-                &args,
-                &mut |id, f| {
-                    let line = (!id.is_empty()).then(|| match verb {
-                        Verb::Install => tr!("installer-doing-install", id = id),
-                        Verb::Uninstall => tr!("installer-doing-uninstall", id = id),
-                    });
-                    report(Some(f), line);
-                },
-                &mut |fd| {
-                    lock(stop).pidfd = Some(fd);
-                    poster.post(Msg::Cancellable(true));
-                },
-                &mut |bytes| poster.post(Msg::Download(bytes)),
-            );
-            lock(stop).pidfd = None;
-            flatpak::sweep_orphans();
-            match (ran, before) {
-                (Err(e), Some(before)) if lock(stop).cancelled => {
-                    poster.post(Msg::Cancellable(false));
-                    settle_cancel(at, &before, verb, &mut report).map_err(|()| Failure::Text(e))
+            run_flatpak(install_of(*at), args, None, verb, &mut report, poster, stop)
+        }
+        (Plan::FlatpakRef(job), _) => {
+            let fetch = |url: &str| {
+                let text = flatpakrun::fetch(url, &mut |fd| stoppable(fd, poster, stop));
+                lock(stop).pidfd = None;
+                poster.post(Msg::Cancellable(false));
+                text
+            };
+            let ready = (flatpak::sources().map_err(Unready::Failed))
+                .and_then(|sources| job.prepare(&sources, fetch));
+            match ready {
+                _ if lock(stop).cancelled => Err(Failure::Text(String::new())),
+                Ok(r) => {
+                    let source = r.source.as_deref();
+                    let at = Install::System;
+                    run_flatpak(at, &r.args, source, verb, &mut report, poster, stop)
                 }
-                (ran, _) => ran.map_err(Failure::Text),
+                Err(Unready::Tell(host)) => Err(Failure::Source(host)),
+                Err(Unready::Failed(why)) => Err(Failure::Text(why)),
             }
         }
         (_, None) => Err(Failure::Text(tr!("installer-no-bus"))),
@@ -768,11 +791,74 @@ fn run(
     };
     let cancelled = std::mem::take(&mut lock(stop).cancelled);
     match done {
-        Err(Failure::Text(_)) if cancelled => Err(Failure::Text(match verb {
-            Verb::Install => tr!("installer-cancelled-install"),
-            Verb::Uninstall => tr!("installer-cancelled-uninstall"),
-        })),
+        Err(Failure::Text(_)) if cancelled => Err(Failure::Text(cancelled_text(verb))),
         done => done,
+    }
+}
+
+fn cancelled_text(verb: Verb) -> String {
+    match verb {
+        Verb::Install => tr!("installer-cancelled-install"),
+        Verb::Uninstall => tr!("installer-cancelled-uninstall"),
+    }
+}
+
+/// Lets Cancel stop process `fd`: at once when it was pressed just before.
+fn stoppable(fd: flatpak::Pidfd, poster: &Poster, stop: &Mutex<Stopper>) {
+    let mut s = lock(stop);
+    if s.cancelled
+        && let Err(e) = fd.interrupt()
+    {
+        log::warn!("cancelling: {e}");
+    }
+    s.pidfd = Some(fd);
+    drop(s);
+    poster.post(Msg::Cancellable(true));
+}
+
+/// Run `flatpak ARGS` on `at`, letting it add the runtime's `source`.
+fn run_flatpak(
+    at: Install,
+    args: &[String],
+    source: Option<&str>,
+    verb: Verb,
+    report: &mut dyn FnMut(Option<f64>, Option<String>),
+    poster: &Poster,
+    stop: &Mutex<Stopper>,
+) -> Result<(), Failure> {
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let before = flatpak::refs(at);
+    flatpak::adopt_orphans();
+    let ran = flatpakrun::run(
+        &args,
+        source,
+        flatpakrun::Watch {
+            step: &mut |id, f| {
+                let line = (!id.is_empty()).then(|| match verb {
+                    Verb::Install => tr!("installer-doing-install", id = id),
+                    Verb::Uninstall => tr!("installer-doing-uninstall", id = id),
+                });
+                report(Some(f), line);
+            },
+            started: &mut |fd| stoppable(fd, poster, stop),
+            sized: &mut |bytes| poster.post(Msg::Download(bytes)),
+        },
+    );
+    lock(stop).pidfd = None;
+    flatpak::sweep_orphans();
+    match (ran, before) {
+        (Err(e), Some(before)) if lock(stop).cancelled => {
+            poster.post(Msg::Cancellable(false));
+            let why = match e {
+                flatpakrun::Stop::Failed(why) => why,
+                flatpakrun::Stop::Dismissed => String::new(),
+            };
+            settle_cancel(at, &before, verb, report).map_err(|()| Failure::Text(why))
+        }
+        (ran, _) => ran.map_err(|e| match e {
+            flatpakrun::Stop::Dismissed => Failure::Dismissed,
+            flatpakrun::Stop::Failed(why) => Failure::Text(why),
+        }),
     }
 }
 
@@ -794,17 +880,17 @@ fn settle_cancel(
         flatpak::Settled::Undo(refs) => {
             report(None, Some(tr!("installer-undoing")));
             let flag = flatpak::flag(at);
-            let mut args = vec!["uninstall", &flag, "-y"];
+            let mut args = vec!["uninstall", &flag];
             args.extend(refs.iter().map(String::as_str));
-            let undone = flatpak::follow(
-                &args,
-                &mut |_, f| report(Some(f), None),
-                &mut |_| {},
-                &mut |_| {},
-            );
+            let watch = flatpakrun::Watch {
+                step: &mut |_, f| report(Some(f), None),
+                started: &mut |_| {},
+                sized: &mut |_| {},
+            };
+            let undone = flatpakrun::run(&args, None, watch);
             flatpak::sweep_orphans();
             if let Err(e) = undone {
-                log::warn!("removing {refs:?} after a cancel: {e}");
+                log::warn!("removing {refs:?} after a cancel: {e:?}");
             }
             Err(())
         }
@@ -823,11 +909,11 @@ fn copy_parent(file: &Path) -> PathBuf {
 }
 
 /// Read `target`, post what it is, then run it each time `go` says so, until it ends other than
-/// by a dismissed password prompt.
+/// by a dismissed password prompt or a source to name first.
 fn work(target: Target, go: Receiver<()>, poster: Poster, stop: Arc<Mutex<Stopper>>) {
     let conn = zbus::block_on(Connection::system()).ok();
     // `_copy` lives until the job ends: the plan installs it.
-    let (found, plan, verb, _copy) = match &target {
+    let (found, mut plan, verb, _copy) = match &target {
         Target::Uninstall(file) => {
             let (f, p) = read_program(file, conn.as_ref());
             (f, p, Verb::Uninstall, None)
@@ -856,14 +942,43 @@ fn work(target: Target, go: Receiver<()>, poster: Poster, stop: Arc<Mutex<Stoppe
         ..found
     };
     poster.post(Msg::Found(found));
+    let mut before = None;
     while go.recv().is_ok() {
+        if plan.adds_sources(verb) && before.is_none() {
+            before = flatpak::sources().ok();
+        }
         let ended = run(&plan, verb, conn.as_ref(), &poster, &stop);
-        let again = ended == Err(Failure::Dismissed);
+        if let (Err(_), Some(before)) = (&ended, &before) {
+            let now = flatpak::sources().unwrap_or_default();
+            poster.post(Msg::Added(added_hosts(before, &now)));
+        }
+        if let (Err(Failure::Source(host)), Plan::FlatpakRef(job)) = (&ended, &mut plan) {
+            job.tell(host);
+        }
+        let again = matches!(ended, Err(Failure::Dismissed | Failure::Source(_)));
         poster.post(Msg::Ended(ended));
         if !again {
             break;
         }
     }
+}
+
+/// The hosts of the sources in `now` that `before` lacks. One without an address holds a bundle
+/// and adds nothing to install from.
+fn added_hosts(before: &[(String, String)], now: &[(String, String)]) -> Vec<String> {
+    (now.iter()
+        .filter(|s| !s.1.is_empty() && !before.contains(s)))
+    .map(|(name, url)| reprisefs::software::source_host(url).unwrap_or(name).into())
+    .collect()
+}
+
+/// `why` a job did not go through, after the sources it `added`, which stay.
+fn with_added(added: &[String], why: String) -> String {
+    if added.is_empty() {
+        return why;
+    }
+    let (n, list) = named(added);
+    tr!("installer-sources-stay", count = n, list = list, why = why)
 }
 
 /// Ask the running job to stop: SIGINT to `flatpak`, `Cancel` to the PackageKit transaction.
@@ -898,6 +1013,10 @@ struct Installer {
     /// The worker, joined when the program ends so the file's private copy is deleted.
     thread: Option<std::thread::JoinHandle<()>>,
     stop: Arc<Mutex<Stopper>>,
+    /// The hosts it installs from, which the sheet must show whole.
+    hosts: Vec<String>,
+    /// The hosts of the sources its runs added.
+    added: Vec<String>,
     icon: Option<String>,
     icon_loaded: bool,
     units: TextUnits,
@@ -942,6 +1061,8 @@ impl Installer {
             go: None,
             thread: None,
             stop: Arc::default(),
+            hosts: Vec::new(),
+            added: Vec::new(),
             icon: None,
             icon_loaded: false,
             units: TextUnits::ONE,
@@ -963,6 +1084,13 @@ impl Installer {
         if std::mem::take(&mut self.stale) || self.form.is_none() {
             let px = forms.fonts.size_px;
             let mut f = installsheet::form(&self.sheet, &ctx.text, px, paint.text);
+            let whole = |h: &String| installsheet::shows_whole(&self.sheet, &f, h);
+            if self.sheet.stage == (Stage::Asking { ready: true }) && !self.hosts.iter().all(whole)
+            {
+                self.sheet.stage = Stage::Refused;
+                self.sheet.note = tr!("installer-note-ref-long");
+                f = installsheet::form(&self.sheet, &ctx.text, px, paint.text);
+            }
             f.drawn_with(&paint);
             if let Some(old) = &self.form {
                 f.carry_gate(old);
@@ -1006,6 +1134,7 @@ impl Installer {
                 self.sheet.note = f.note;
                 self.sheet.installed = f.installed;
                 self.sheet.shield = f.shield;
+                self.hosts = f.hosts;
                 self.icon = f.icon;
                 self.icon_loaded = false;
                 self.set_stage(if f.refused {
@@ -1040,16 +1169,22 @@ impl Installer {
                     self.stale = true;
                 }
             }
+            Msg::Added(hosts) => self.added = hosts,
             Msg::Ended(ended) => {
                 reprisebus::launcher::update(DESKTOP_ID, None);
-                self.set_stage(match ended {
+                if let Err(Failure::Source(host)) = &ended {
+                    self.sheet.note = tr!("installer-note-ref-new-source", runtime = host.as_str());
+                    self.hosts.push(host.clone());
+                }
+                let stage = match ended {
                     Ok(()) => Stage::Done,
-                    Err(Failure::Dismissed) => Stage::Asking { ready: true },
+                    Err(Failure::Dismissed | Failure::Source(_)) => Stage::Asking { ready: true },
                     Err(Failure::Text(why)) => {
                         log::warn!("{}: {why}", self.sheet.title());
-                        Stage::Failed(why)
+                        Stage::Failed(with_added(&self.added, why))
                     }
-                });
+                };
+                self.set_stage(stage);
             }
         }
     }
@@ -1091,6 +1226,11 @@ impl Installer {
                         cancel(&self.stop);
                     }
                     Reply::none()
+                }
+                Stage::Asking { .. } if !self.added.is_empty() => {
+                    let why = with_added(&self.added, cancelled_text(self.sheet.verb));
+                    self.set_stage(Stage::Failed(why));
+                    Reply::redraw()
                 }
                 _ => quit(),
             },
@@ -1503,18 +1643,22 @@ mod tests {
         let at = |runtime: &str| {
             let text = format!(
                 "[Flatpak Ref]\nName=org.example.Pinball\nUrl=https://dl.example.org/repo/\n\
-                 RuntimeRepo={runtime}\n"
+                 GPGKey=a2V5\nRuntimeRepo={runtime}\n"
             );
             let mut found = Found::default();
-            ref_found(reprisefs::software::flatpak_ref(&text).unwrap(), &mut found);
+            ref_found(
+                &reprisefs::software::flatpak_ref(&text).unwrap(),
+                &mut found,
+            );
             found
         };
         let other = at("https://dl.flathub.org/repo/flathub.flatpakrepo");
         assert_eq!(
             other.note,
-            "It is installed for every user of this computer, with the runtime it needs from \
-             dl.flathub.org. Both sources stay added for later installs and updates."
+            "It is installed for every user of this computer, with its runtime from \
+             dl.flathub.org. Both sources stay added."
         );
+        assert_eq!(other.hosts, ["dl.example.org", "dl.flathub.org"]);
         assert_eq!(other.facts[3].1, "dl.example.org (Flatpak)");
         assert!(other.ready);
         for same in ["", "https://dl.example.org/repo/example.flatpakrepo"] {
@@ -1553,13 +1697,101 @@ mod tests {
     }
 
     #[test]
-    fn a_repository_is_named_by_its_host() {
-        assert_eq!(host("https://dl.flathub.org/repo/"), "dl.flathub.org");
-        assert_eq!(host("dl.example.org"), "dl.example.org");
+    fn a_runtime_source_not_named_yet_is_told_and_asked_about() {
+        let mut app = Installer::new(Target::Install("/d/x.flatpakref".into()));
+        app.worker_msg(Msg::Found(Found {
+            ready: true,
+            ..Found::default()
+        }));
+        app.choose(Choice::Go);
+        app.worker_msg(Msg::Ended(Err(Failure::Source("rt.example.net".into()))));
+        assert_eq!(app.sheet.stage, Stage::Asking { ready: true });
+        assert!(app.sheet.note.contains("rt.example.net"));
+        app.form(&test_ctx(100));
+        assert_eq!(app.sheet.stage, Stage::Asking { ready: true });
     }
 
-    /// Asking needs a ready target; Cancel before the run ends the program, during it asks the job
-    /// to stop, and a dismissed password prompt asks again.
+    #[test]
+    fn a_source_too_long_to_show_whole_is_refused() {
+        let asked = |source: &str, runtime: &str| {
+            let text = format!(
+                "[Flatpak Ref]\nName=org.example.App\nUrl=https://{source}/repo/\nGPGKey=a2V5\n\
+                 RuntimeRepo=https://{runtime}/x.flatpakrepo\n"
+            );
+            let mut found = Found::default();
+            let app = reprisefs::software::flatpak_ref(&text).unwrap();
+            ref_found(&app, &mut found);
+            let mut app = Installer::new(Target::Install("/d/x.flatpakref".into()));
+            app.worker_msg(Msg::Found(found));
+            app.form(&test_ctx(100));
+            app
+        };
+        let ready = Stage::Asking { ready: true };
+        let flathub = "dl.flathub.org";
+        let mut app = asked("nightly.gnome.example.org", flathub);
+        assert_eq!(app.sheet.stage, ready);
+        let long = format!("{flathub}.{}.evil.example", "x".repeat(60));
+        for (source, runtime) in [(long.as_str(), flathub), (flathub, long.as_str())] {
+            let mut app = asked(source, runtime);
+            assert_eq!(app.sheet.stage, Stage::Refused, "{source} {runtime}");
+            assert_eq!(app.sheet.note, tr!("installer-note-ref-long"));
+            assert!(!app.choose(Choice::Go).redraw, "nothing runs");
+        }
+        app.choose(Choice::Go);
+        app.worker_msg(Msg::Ended(Err(Failure::Source(long))));
+        app.form(&test_ctx(100));
+        assert_eq!(app.sheet.stage, Stage::Refused, "the runtime's source");
+    }
+
+    #[test]
+    fn sources_a_job_added_are_told_when_it_does_not_go_through() {
+        let source = |n: &str, u: &str| (n.to_string(), u.to_string());
+        let had = source("flathub", "https://dl.flathub.org/repo/");
+        let new = source("app-origin", "https://apps.example.org/repo/");
+        let hosts = added_hosts(
+            std::slice::from_ref(&had),
+            &[had.clone(), new, source("x-origin", "")],
+        );
+        assert_eq!(hosts, ["apps.example.org"]);
+        let asking = || {
+            let mut app = Installer::new(Target::Install("/d/x.flatpakref".into()));
+            app.worker_msg(Msg::Found(Found {
+                ready: true,
+                ..Found::default()
+            }));
+            app.choose(Choice::Go);
+            app.worker_msg(Msg::Added(hosts.clone()));
+            app
+        };
+        let stays = "The source it added stays: apps.example.org. The install was cancelled.";
+        let mut app = asking();
+        app.worker_msg(Msg::Ended(Err(Failure::Text(cancelled_text(
+            Verb::Install,
+        )))));
+        assert_eq!(app.sheet.stage, Stage::Failed(stays.into()));
+        let mut app = asking();
+        app.worker_msg(Msg::Ended(Err(Failure::Dismissed)));
+        assert!(!app.choose(Choice::Cancel).quit, "it tells first");
+        assert_eq!(app.sheet.stage, Stage::Failed(stays.into()));
+        assert!(app.choose(Choice::Close).quit);
+    }
+
+    #[test]
+    fn a_cancel_pressed_before_the_process_starts_stops_it() {
+        use std::os::unix::process::ExitStatusExt;
+        let (poster, _rx) = Poster::channel(repriseapp::Waker::noop());
+        let stop = Mutex::new(Stopper {
+            cancelled: true,
+            ..Stopper::default()
+        });
+        let mut child = std::process::Command::new("sleep")
+            .arg("600")
+            .spawn()
+            .unwrap();
+        stoppable(flatpak::Pidfd::open(child.id()).unwrap(), &poster, &stop);
+        assert_eq!(child.wait().unwrap().signal(), Some(libc::SIGINT));
+    }
+
     #[test]
     fn the_sheet_runs_only_from_a_ready_ask_and_returns_after_a_dismissal() {
         let mut app = Installer::new(Target::Install("/d/foot.pkg.tar.zst".into()));

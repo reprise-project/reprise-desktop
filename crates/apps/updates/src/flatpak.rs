@@ -59,7 +59,26 @@ fn run(args: &[&str]) -> Result<String, String> {
     }
 }
 
-fn complaint(stderr: &str) -> String {
+/// The sources of the system installation: their names and addresses. A bundle's own source
+/// has none.
+pub fn sources() -> Result<Vec<(String, String)>, String> {
+    let args = [
+        "remotes",
+        "--system",
+        "--show-disabled",
+        "--columns=name,url",
+    ];
+    run(&args).map(|out| parse_sources(&out))
+}
+
+fn parse_sources(out: &str) -> Vec<(String, String)> {
+    (out.lines())
+        .map(|l| l.split_once('\t').unwrap_or((l, "")))
+        .map(|(name, url)| (name.trim().into(), url.trim().into()))
+        .collect()
+}
+
+pub(crate) fn complaint(stderr: &str) -> String {
     let line = stderr
         .lines()
         .map(str::trim)
@@ -233,16 +252,16 @@ fn gather(
 /// `Updating 2/3… ███▌ 41%  3.9 MB/s` line per operation step. (`--noninteractive`
 /// picks Flatpak's quiet transaction, which prints no percentages.)
 #[derive(Default)]
-struct Follow {
+pub(crate) struct Follow {
     /// The table's operations in order: id and download size in bytes (0 when not shown).
     ops: Vec<(String, u64)>,
-    last: Option<(usize, u32)>,
+    pub(crate) last: Option<(usize, u32)>,
 }
 
 impl Follow {
     /// The operation `line` reports on and the transaction's fraction done, when it moved.
     /// Operations weigh by download size where the table gave every one a size.
-    fn line(&mut self, line: &str) -> Option<(&str, f64)> {
+    pub(crate) fn line(&mut self, line: &str) -> Option<(&str, f64)> {
         let line = line.trim();
         if let Some(op) = table_row(line) {
             self.ops.push(op);
@@ -267,7 +286,7 @@ impl Follow {
     }
 
     /// The most the transaction downloads, in bytes, once the table gave every operation a size.
-    fn download(&self) -> Option<u64> {
+    pub(crate) fn download(&self) -> Option<u64> {
         (!self.ops.is_empty() && self.ops.iter().all(|o| o.1 > 0))
             .then(|| self.ops.iter().map(|o| o.1).sum())
     }
@@ -482,7 +501,7 @@ pub fn follow(
 pub struct Pidfd(OwnedFd);
 
 impl Pidfd {
-    fn open(pid: u32) -> Option<Self> {
+    pub(crate) fn open(pid: u32) -> Option<Self> {
         // SAFETY: pidfd_open takes a pid and flags, no pointers.
         let fd = unsafe { libc::syscall(libc::SYS_pidfd_open, pid as libc::pid_t, 0) };
         // SAFETY: a non-negative return is a new descriptor owned here.
@@ -1525,6 +1544,21 @@ mod tests {
         mark(&user);
         assert!(w.read().unwrap(), "and is watched from then on");
         std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn the_sources_read_as_names_and_addresses() {
+        let out = "flathub\thttps://dl.flathub.org/repo/\nfoot-origin\thttps://a.example/r\n\
+                   app-origin\n";
+        let want = [
+            ("flathub", "https://dl.flathub.org/repo/"),
+            ("foot-origin", "https://a.example/r"),
+            ("app-origin", ""),
+        ];
+        assert_eq!(
+            parse_sources(out),
+            want.map(|(n, u)| (n.to_string(), u.to_string()))
+        );
     }
 
     #[test]

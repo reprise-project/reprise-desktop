@@ -196,7 +196,18 @@ installer-note-kept-files = Its settings and files in your home folder are kept.
 installer-note-no-owner = No installed package holds this program.
 installer-note-no-remover = This program did not come from a package or a Flatpak, so Reprise cannot uninstall it.
 installer-note-ref-same-source = It is installed for every user of this computer, with the runtime it needs from the same source, which stays added for later installs and updates.
-installer-note-ref-runtime = It is installed for every user of this computer, with the runtime it needs from { $runtime }. Both sources stay added for later installs and updates.
+installer-note-ref-runtime = It is installed for every user of this computer, with its runtime from { $runtime }. Both sources stay added.
+installer-note-ref-new-source = Its runtime comes from { $runtime }, a source this file does not name. Choose Install again to add it for every user. It stays added.
+installer-note-ref-is-runtime = This file does not install a program but a part that other Flatpak programs load, so Reprise does not install it.
+installer-note-ref-address = This file names a source whose address is not a plain https:// one, so Reprise does not install from it.
+installer-note-ref-long = The address of a source is too long to show whole, so Reprise does not install from it.
+installer-note-ref-unsigned = This file has no key to check the program's signature with, so Reprise does not install it.
+installer-source-unnamed = The runtime it needs comes from a source this computer does not have, and the file cannot be installed without it.
+installer-asked-other = Flatpak asked something Reprise has no answer for.
+installer-runtime-source-bad = The file that names the runtime's source has no plain https:// address or no key to check signatures with.
+# $host is where the file comes from.
+installer-runtime-source-foreign = The file that names Flathub as the runtime's source comes from { $host }, not from Flathub.
+installer-runtime-source-unread = The file that names the runtime's source could not be read: { $why }.
 installer-packager-checked = { $name } (signature checked when it installs)
 installer-packager-unverified = (unverified) { $name }
 installer-note-bad-kind = Reprise cannot install this kind of file.
@@ -209,6 +220,12 @@ installer-doing-install = Installing { $id }
 installer-doing-uninstall = Uninstalling { $id }
 installer-cancelled-install = The install was cancelled.
 installer-cancelled-uninstall = The uninstall was cancelled.
+# $list holds the hosts of the software sources; $why is a whole sentence.
+installer-sources-stay =
+    { $count ->
+        [one] The source it added stays
+       *[other] The sources it added stay
+    }: { $list }. { $why }
 installer-waiting-flatpak = Waiting for Flatpak to stop
 installer-undoing = Removing what it installed before the cancel
 installer-no-bus = There is no system bus.
