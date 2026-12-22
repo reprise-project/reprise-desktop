@@ -565,7 +565,7 @@ impl Explorer {
 
     /// The rows of `place`'s node when it is one of Computer's drives or shares, as its row there
     /// has them: Disk Usage while it is mounted, Eject or Disconnect where it comes off.
-    fn drive_node(&self, place: &Place) -> Option<menus::DriveRows> {
+    pub(crate) fn drive_node(&self, place: &Place) -> Option<menus::DriveRows> {
         let Place::Folder(at) = place else {
             return None;
         };

@@ -507,7 +507,12 @@ impl Explorer {
     fn bar_menu(&mut self, which: BarMenu, ctx: &mut Ctx) -> (Menu, IconWaits) {
         let mut waits = IconWaits::default();
         let menu = match which {
-            BarMenu::Organize => crate::menus::organize_menu(&self.menu_state(), &menu_glyph(ctx)),
+            BarMenu::Organize => {
+                if self.focus == crate::Focus::Tree {
+                    self.note_node_subject();
+                }
+                crate::menus::organize_menu(&self.bar_menu_state(), &menu_glyph(ctx))
+            }
             BarMenu::OpenWith => match self.sv.selection.single() {
                 Some(i) => crate::menus::open_with_items(&self.build_open_with(i, &mut waits, ctx)),
                 None => Menu::default(),

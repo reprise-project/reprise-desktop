@@ -85,6 +85,243 @@ fn shift_delete_on_a_folders_node_asks_to_erase_it() {
     assert!(sub.exists());
 }
 
+/// With the Folders tree focused on the folder shown, the file keys and the menus' file rows act on
+/// that folder, never on the files selected in the list.
+#[test]
+fn file_commands_in_the_tree_act_on_the_shown_folder_not_on_the_lists_selection() {
+    use crate::menus;
+    use reprisekit::textedit::keysym;
+    let _guard = lock(&TRASH_ENV);
+    let home = tempfile::tempdir().expect("a temp dir");
+    let _data_home = DataHome::set(home.path());
+    let dir = home.path().join("folder");
+    std::fs::create_dir_all(&dir).expect("mkdir");
+    std::fs::write(dir.join("a.txt"), "1").expect("write");
+    let mut ctx = test_ctx();
+    let here = Place::Folder(dir.clone());
+    let mut ex = crate::tests::test_explorer(here.clone(), &mut ctx);
+    ex.folders.show_hidden = true;
+    ex.build_tree(&mut ctx);
+    ex.tree_follow(&here, &mut ctx);
+    ex.tree.selected = ex.tree_path_of(&here);
+    ex.sv.selection.set_only(Some(0));
+    ex.focus = crate::Focus::Tree;
+
+    let press = |ex: &mut Explorer, ctx: &mut Ctx, sym: u32, ctrl: bool, shift: bool, alt: bool| {
+        let mods = repriseapp::Mods { ctrl, shift, alt };
+        let k = repriseapp::KeyInput {
+            sym,
+            utf8: None,
+            mods,
+            edit: reprisekit::textedit::key_for(sym, ctrl, shift, None),
+        };
+        ex.key(k, ctx)
+    };
+    let asked = |ex: &mut Explorer, ctx: &mut Ctx| {
+        crate::tests::wake_until(ex, ctx, |ex| ex.dialog().is_some());
+        let about = match ex.dialog() {
+            Some(Dialog::Confirm(c)) => (c.paths.clone(), c.erase),
+            _ => panic!("no confirm box"),
+        };
+        ex.dismiss_up(ctx);
+        about
+    };
+    for shift in [false, true] {
+        press(&mut ex, &mut ctx, keysym::DELETE, false, shift, false);
+        assert_eq!(asked(&mut ex, &mut ctx), (vec![dir.clone()], shift));
+    }
+    for sym in ['c', 'x'] {
+        let reply = press(&mut ex, &mut ctx, sym as u32, true, false, false);
+        let taken = reply.copy_files.map(|c| c.paths);
+        assert_eq!(taken, Some(vec![dir.clone()]), "Ctrl+{sym}");
+    }
+    let path = press(&mut ex, &mut ctx, 'C' as u32, true, true, false).copy;
+    let want = reprisefs::ops::shell_paths([dir.as_path()]);
+    assert_eq!(path, Some(want), "Copy as Path");
+    press(&mut ex, &mut ctx, keysym::RETURN, false, false, true);
+    crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.props.is_some());
+    let shown = ex.props.take().map(|p| p.info.path);
+    assert_eq!(shown, Some(dir.clone()), "Alt+Enter");
+
+    let state = ex.bar_menu_state();
+    let bars: Vec<crate::commands::Menu> = menus::bar_menus(&state)
+        .into_iter()
+        .map(|(_, m)| m)
+        .chain([menus::organize_menu(&state, &menus::no_glyphs)])
+        .collect();
+    let live: Vec<Command> = (bars.iter())
+        .flat_map(|m| {
+            (0..m.items().len())
+                .filter(|&i| {
+                    matches!(
+                        m.items()[i],
+                        reprisekit::controls::menu::MenuItem::Entry { enabled: true, .. }
+                    )
+                })
+                .map(|i| m.command(&[i]))
+        })
+        .collect();
+    for on_list in [
+        Command::Cut,
+        Command::Copy,
+        Command::Delete { erase: false },
+        Command::Rename,
+        Command::Properties,
+        Command::CreateShortcut,
+        Command::CopyTo,
+        Command::MoveTo,
+        Command::Open,
+        Command::Print,
+    ] {
+        assert!(!live.contains(&on_list), "{on_list:?} acts on the list");
+    }
+    let deletes = live
+        .iter()
+        .filter(|c| **c == Command::NodeDelete { erase: false });
+    assert_eq!(
+        deletes.count(),
+        2,
+        "File's and Organize's Delete take the node"
+    );
+
+    ex.focus = crate::Focus::View;
+    press(&mut ex, &mut ctx, keysym::DELETE, false, false, false);
+    assert_eq!(
+        asked(&mut ex, &mut ctx).0,
+        [dir.join("a.txt")],
+        "in the list"
+    );
+    assert!(dir.join("a.txt").exists());
+}
+
+fn press_in_the_tree(ex: &mut Explorer, ctx: &mut Ctx, sym: u32, ctrl: bool, shift: bool) {
+    let k = repriseapp::KeyInput {
+        sym,
+        utf8: None,
+        mods: repriseapp::Mods {
+            ctrl,
+            shift,
+            alt: false,
+        },
+        edit: reprisekit::textedit::key_for(sym, ctrl, shift, None),
+    };
+    ex.key(k, ctx);
+}
+
+/// Select All and Invert Selection from the Folders tree take the keyboard to the files, so Delete
+/// asks about them and not about the tree's folder.
+#[test]
+fn delete_after_select_all_in_the_tree_asks_about_the_files() {
+    use reprisekit::textedit::keysym;
+    let _guard = lock(&TRASH_ENV);
+    let home = tempfile::tempdir().expect("a temp dir");
+    let _data_home = DataHome::set(home.path());
+    let dir = home.path().join("folder");
+    std::fs::create_dir_all(&dir).expect("mkdir");
+    let files = [dir.join("a.txt"), dir.join("b.txt")];
+    for f in &files {
+        std::fs::write(f, "1").expect("write");
+    }
+    let mut ctx = test_ctx();
+    let here = Place::Folder(dir.clone());
+    let mut ex = crate::tests::test_explorer(here.clone(), &mut ctx);
+    ex.folders.show_hidden = true;
+    ex.build_tree(&mut ctx);
+    ex.tree_follow(&here, &mut ctx);
+    ex.tree.selected = ex.tree_path_of(&here);
+    for invert in [false, true] {
+        ex.sv.selection.clear();
+        ex.focus = crate::Focus::Tree;
+        match invert {
+            true => drop(ex.run(Command::InvertSelection, &mut ctx)),
+            false => press_in_the_tree(&mut ex, &mut ctx, 'a' as u32, true, false),
+        }
+        assert_eq!(ex.focus, crate::Focus::View, "invert: {invert}");
+        press_in_the_tree(&mut ex, &mut ctx, keysym::DELETE, false, false);
+        crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());
+        match ex.dialog() {
+            Some(Dialog::Confirm(c)) => assert_eq!(c.paths, files, "invert: {invert}"),
+            _ => panic!("no confirm box"),
+        }
+        ex.dismiss_up(&mut ctx);
+    }
+}
+
+/// With the delete confirmation off, Delete and Shift+Delete in the Folders tree still ask, and
+/// once the folder went the same key again deletes nothing.
+#[test]
+fn a_tree_delete_asks_with_the_confirmation_off_and_a_second_press_deletes_nothing() {
+    use reprisekit::controls::form;
+    use reprisekit::textedit::keysym;
+    let _guard = lock(&TRASH_ENV);
+    for shift in [false, true] {
+        let home = tempfile::tempdir().expect("a temp dir");
+        let data_home = DataHome::set(home.path());
+        data_home.recycle_bin("confirm = false\n");
+        let up = home.path().join("up");
+        let dir = up.join("folder");
+        std::fs::create_dir_all(&dir).expect("mkdir");
+        std::fs::write(dir.join("a.txt"), "1").expect("write");
+        std::fs::write(up.join("keep.txt"), "1").expect("write");
+        let mut ctx = test_ctx();
+        let here = Place::Folder(dir.clone());
+        let mut ex = crate::tests::test_explorer(here.clone(), &mut ctx);
+        ex.folders.show_hidden = true;
+        ex.build_tree(&mut ctx);
+        ex.tree_follow(&here, &mut ctx);
+        ex.tree.selected = ex.tree_path_of(&here);
+        ex.sv.selection.set_only(Some(0));
+        ex.focus = crate::Focus::Tree;
+
+        press_in_the_tree(&mut ex, &mut ctx, keysym::DELETE, false, shift);
+        crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());
+        match ex.dialog() {
+            Some(Dialog::Confirm(c)) => {
+                assert_eq!((&c.paths[..], c.erase), (&[dir.clone()][..], shift));
+            }
+            _ => panic!("no confirm box, shift: {shift}"),
+        }
+        assert!(dir.exists(), "nothing goes before Yes");
+        ex.dialog_outcome(form::Event::Default, &mut ctx);
+        ex.finish_puts(&mut ctx);
+        crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.place != here);
+        assert!(!dir.exists());
+        assert_eq!(ex.place, Place::Folder(up.clone()));
+        assert_eq!(ex.focus, crate::Focus::View);
+
+        press_in_the_tree(&mut ex, &mut ctx, keysym::DELETE, false, shift);
+        ex.finish_puts(&mut ctx);
+        assert!(ex.dialog().is_none(), "nothing to ask about");
+        assert!(up.join("keep.txt").exists(), "shift: {shift}");
+    }
+}
+
+/// Home is no plain folder in the tree, so nothing cuts or deletes it, but Properties is its sheet.
+#[test]
+fn properties_on_homes_node_opens_homes_sheet() {
+    use reprisekit::textedit::keysym;
+    let mut ctx = test_ctx();
+    let mut ex = crate::tests::test_explorer(Place::Home, &mut ctx);
+    ex.build_tree(&mut ctx);
+    ex.tree.selected = ex.tree_path_of(&Place::Home);
+    ex.focus = crate::Focus::Tree;
+    let node = ex.bar_menu_state().node.expect("the node's rows");
+    assert_eq!((node.folder, node.sheet), (false, true));
+    let k = repriseapp::KeyInput {
+        sym: keysym::RETURN,
+        utf8: None,
+        mods: repriseapp::Mods {
+            alt: true,
+            ..Default::default()
+        },
+        edit: None,
+    };
+    ex.key(k, &mut ctx);
+    crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.props.is_some());
+    let home = Place::Home.path().and_then(|p| p.canonicalize().ok());
+    assert_eq!(ex.props.as_ref().map(|p| p.info.path.clone()), home);
+}
+
 /// A delete prompt wears a prompt's caption (no icon, close box alone); Properties the ? box; the window its own.
 #[test]
 fn a_delete_prompt_has_the_prompt_caption() {

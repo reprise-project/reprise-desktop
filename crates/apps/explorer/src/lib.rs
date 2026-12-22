@@ -1958,6 +1958,36 @@ impl Explorer {
             special_icons: self.special_icons.clone(),
             new_icons: self.new_icons.clone(),
             item: None,
+            node: None,
+        }
+    }
+
+    /// [`Explorer::menu_state`] for the menu bar and Organize, whose file rows act on the focused
+    /// node while the Folders tree has the keyboard.
+    pub(crate) fn bar_menu_state(&self) -> MenuState {
+        let state = self.menu_state();
+        if self.focus != Focus::Tree {
+            return state;
+        }
+        let path = self.tree.selected.clone().unwrap_or_default();
+        let on_view = !self.tree_off_view();
+        MenuState {
+            selection: 0,
+            shell_rows: 0,
+            sheetless: false,
+            relabel: false,
+            eject: false,
+            can_paste: state.can_paste && on_view,
+            can_paste_image: state.can_paste_image && on_view,
+            node: Some(menus::NodeRows {
+                folder: self.folder_at(&path).is_some(),
+                renames: self.node_renames(&path),
+                sheet: self.place_of(&path).is_some_and(|p| {
+                    p == Place::RecycleBin || self.drive_node(&p).is_some() || p.path().is_some()
+                }),
+                on_view,
+            }),
+            ..state
         }
     }
 
@@ -2039,16 +2069,20 @@ impl Explorer {
         }
         self.bar_state = None;
         self.sync_undo();
-        let fresh = menus::menu_bar(&self.menu_state());
+        let fresh = menus::menu_bar(&self.bar_menu_state());
         self.bar.titles = fresh.titles;
         self.bar.menus = fresh.menus;
     }
 
     /// The menu bar about to open: File takes the selection's own rows, with Open With and Send
     /// To read now, as the item menu reads them when it opens. Kept until the bar closes, for
-    /// [`Explorer::bar_command`].
+    /// [`Explorer::bar_command`]. With the Folders tree focused the rows are its node's.
     pub(crate) fn fill_bar(&mut self, ctx: &mut Ctx) {
         if self.bar.open.is_some() || self.bar_state.is_some() {
+            return;
+        }
+        if self.focus == Focus::Tree {
+            self.note_node_subject();
             return;
         }
         let sel = &self.sv.selection;
@@ -2072,7 +2106,7 @@ impl Explorer {
     pub(crate) fn bar_command(&self, title: usize, path: &[usize]) -> commands::Command {
         match &self.bar_state {
             Some(state) => menus::command_for(title, path, state),
-            None => menus::command_for(title, path, &self.menu_state()),
+            None => menus::command_for(title, path, &self.bar_menu_state()),
         }
     }
 

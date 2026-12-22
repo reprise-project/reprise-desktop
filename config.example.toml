@@ -624,7 +624,8 @@ suspend_after = 0            # run [power] standby
 # [recycle_bin]              # what Delete does, in the desktop and Explorer alike;
 #                            # Recycle Bin Properties writes this table
 # confirm = true             # false deletes without asking (an erase on a drive with no
-#                            # Recycle Bin, and Empty Recycle Bin, still ask)
+#                            # Recycle Bin, a folder in Explorer's Folders tree, and Empty
+#                            # Recycle Bin, still ask)
 # independent = false        # true: each drive follows its [recycle_bin.drives] entry
 # remove_immediately = false # true erases instead of moving files to the Recycle Bin
 # max_percent = 10           # 0 to 100: how much of its drive a Recycle Bin may fill; past it
