@@ -8,14 +8,16 @@ pub(crate) mod silent;
 pub(crate) use silent::is_silent;
 pub use silent::{met, silent};
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::ffi::{OsStr, OsString};
 use std::os::unix::ffi::OsStringExt;
 use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
+use reprisebus::mutex::lock;
+use reprisekit::tr;
 use zbus::{OwnedObjectPath, OwnedVariant};
 use zeroize::Zeroizing;
 
@@ -151,6 +153,15 @@ impl Address {
         self.scheme == other.scheme
             && self.host.eq_ignore_ascii_case(&other.host)
             && self.port == other.port
+    }
+
+    /// The name it goes by with its host: "public on nas", "user on host"; a host's top level by
+    /// the host alone.
+    pub fn name_on_host(&self) -> String {
+        match self.named() {
+            Some(name) => tr!("share-on-host", name = name, host = self.host.as_str()),
+            None => self.host.clone(),
+        }
     }
 
     /// The folders from `top` down to the one it names; None when that is not in `top`. SMB takes a
@@ -380,7 +391,7 @@ pub(crate) fn rename_in_place(path: &Path, to: &Path) -> Option<std::io::Result<
         Ok(ran) => Err(Error::other(gio_error(&ran.stderr))),
         Err(crate::subprocess::Error::Timeout) => Err(Error::new(
             ErrorKind::TimedOut,
-            reprisekit::tr!("not-responding-may-change"),
+            tr!("not-responding-may-change"),
         )),
         Err(e) => Err(Error::other(e.to_string())),
     })
@@ -408,11 +419,15 @@ pub fn mounts_dir() -> PathBuf {
 /// The folder of the mount that `path`, inside gvfs's FUSE folder, is on: the one right under
 /// `gvfs`. `path` itself anywhere else.
 pub fn mount_of(path: &Path) -> &Path {
+    gvfs_mount(path).unwrap_or(path)
+}
+
+fn gvfs_mount(path: &Path) -> Option<&Path> {
     let under = |p: &&Path| {
         let dir = p.parent().and_then(Path::file_name);
         dir.is_some_and(|n| n == "gvfs" || n == ".gvfs")
     };
-    path.ancestors().filter(under).last().unwrap_or(path)
+    path.ancestors().filter(under).last()
 }
 
 /// The server address of folder `path` inside gvfs's FUSE folder, read off its mount's name
@@ -454,6 +469,45 @@ pub fn address_of(path: &Path) -> Option<String> {
     let uri = format!("{scheme}://{user}{host}{port}{folder}");
     // A host with a decoded `/` or `@` would read back as another one.
     (Address::parse(&uri).is_some_and(|a| a.host == host)).then_some(uri)
+}
+
+/// The names of the shares and phones seen mounted, by folder. One stays after its mount went, for
+/// a message about what was on it.
+static NAMES: Mutex<BTreeMap<PathBuf, String>> = Mutex::new(BTreeMap::new());
+
+/// Notes the names `shares` show under, for [`shown_path`].
+pub fn note_names(shares: &[Share]) {
+    lock(&NAMES).extend(shares.iter().map(|s| (s.path.clone(), s.name.clone())));
+}
+
+/// `path` as the address bar writes it: on a share or phone its name and the path below it
+/// ("public on nas/Letters"), else the path itself.
+pub fn shown_path(path: &Path) -> String {
+    let on_share =
+        gvfs_mount(path).and_then(|m| Some((mount_name(m)?, path.strip_prefix(m).ok()?)));
+    match on_share {
+        Some((name, rest)) if rest.as_os_str().is_empty() => name,
+        Some((name, rest)) => format!("{name}/{}", rest.display()),
+        None => path.display().to_string(),
+    }
+}
+
+/// The folder holding `path` as Properties names it: [`shown_path`], and Computer for a share or
+/// phone, which is listed there.
+pub fn shown_location(path: &Path) -> String {
+    match path.parent() {
+        Some(_) if gvfs_mount(path) == Some(path) && mount_name(path).is_some() => {
+            tr!("places-computer")
+        }
+        Some(dir) => shown_path(dir),
+        None => String::new(),
+    }
+}
+
+/// The name of the share or phone mounted at `mount`.
+fn mount_name(mount: &Path) -> Option<String> {
+    let noted = lock(&NAMES).get(mount).cloned();
+    noted.or_else(|| Some(Address::parse(&address_of(mount)?)?.name_on_host()))
 }
 
 /// The address a server or share listed in Network is kept by, `path` holding its URI in place of
@@ -645,6 +699,45 @@ mod tests {
 
     fn at(text: &str) -> Address {
         Address::parse(text).expect(text)
+    }
+
+    #[test]
+    fn a_path_on_a_share_or_phone_shows_as_the_address_bar_writes_it() {
+        let gvfs = Path::new("/run/user/1000/gvfs");
+        let shown = |p: &str| shown_path(&gvfs.join(p));
+        let sftp = "sftp:host=localhost,port=2222,user=ann";
+        assert_eq!(shown(sftp), "ann on localhost");
+        let backup = format!("{sftp}/srv/nas/Backup/a.part");
+        assert_eq!(shown(&backup), "ann on localhost/srv/nas/Backup/a.part");
+        assert_eq!(
+            shown("smb-share:server=nas,share=my%20files/x"),
+            "my files on nas/x"
+        );
+        assert_eq!(shown("sftp:host=nas/etc"), "nas/etc");
+        assert_eq!(shown_path(Path::new("/srv/a b")), "/srv/a b");
+        assert_eq!(
+            shown_path(Path::new("/srv/sftp:host=nas")),
+            "/srv/sftp:host=nas"
+        );
+
+        let phone = gvfs.join("mtp:host=Shown_Phone_1");
+        assert_eq!(shown_path(&phone), phone.display().to_string());
+        note_names(&[Share {
+            name: "Ann's Phone".into(),
+            icon: "phone".into(),
+            path: phone.clone(),
+            backend: "mtp".into(),
+            host: "Shown_Phone_1".into(),
+        }]);
+        assert_eq!(shown_path(&phone.join("DCIM")), "Ann's Phone/DCIM");
+
+        assert_eq!(shown_location(&phone), "Computer");
+        assert_eq!(shown_location(&gvfs.join(sftp)), "Computer");
+        assert_eq!(
+            shown_location(&gvfs.join(&backup)),
+            "ann on localhost/srv/nas/Backup"
+        );
+        assert_eq!(shown_location(Path::new("/srv/a b")), "/srv");
     }
 
     #[test]

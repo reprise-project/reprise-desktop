@@ -12,7 +12,6 @@ use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 
 use reprisebus::mutex::lock;
-use reprisekit::tr;
 
 /// The folders a places bar or a pane lists at most; the file may hold more.
 pub const MAX_SHOWN: usize = 20;
@@ -165,10 +164,7 @@ pub fn shown_name(target: &Target, label: &str) -> String {
         return label.to_string();
     };
     match Address::parse(uri) {
-        Some(a) if label == shown_label(target, None) => match a.named() {
-            Some(name) => tr!("share-on-host", name = name, host = a.host.as_str()),
-            None => a.host,
-        },
+        Some(a) if label == shown_label(target, None) => a.name_on_host(),
         _ => label.to_string(),
     }
 }
