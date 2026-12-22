@@ -18,6 +18,8 @@ const REPLY_LABEL: &str = "Reply";
 const MAX_BUTTONS: usize = 15;
 const MAX_ICON_SIDE: u32 = 1024;
 const MAX_ICON_BYTES: u64 = 16 << 20;
+/// Bytes a picture's decoder may allocate.
+const MAX_ICON_ALLOC: u64 = 64 << 20;
 
 #[derive(Debug, Default, PartialEq)]
 pub struct Parsed {
@@ -482,6 +484,7 @@ fn image_data(bytes: &[u8]) -> Option<ImageData> {
     let mut limits = image::Limits::default();
     limits.max_image_width = Some(MAX_ICON_SIDE);
     limits.max_image_height = Some(MAX_ICON_SIDE);
+    limits.max_alloc = Some(MAX_ICON_ALLOC);
     reader.limits(limits);
     let img = reader
         .decode()
@@ -993,6 +996,39 @@ mod tests {
         let ico = [&head[..], &len, &22u32.to_le_bytes(), &png].concat();
         let (w, h, .., data) = image_data(&ico).unwrap();
         assert_eq!((w, h, &data[..4]), (2, 2, &[1, 2, 3, 255][..]));
+    }
+
+    /// Names the PNG the test reads in a process of its own, whose peak memory is then the read's.
+    const BOMB: &str = "REPRISE_TEST_PORTAL_BOMB";
+
+    #[test]
+    fn an_icon_whose_profile_inflates_past_the_limit_stays_small_in_memory() {
+        if let Some(path) = std::env::var_os(BOMB) {
+            let (w, h, .., data) = image_data(&std::fs::read(path).unwrap()).unwrap();
+            assert_eq!((w, h, &data[..]), (1, 1, &[9, 9, 9, 255][..]));
+            let status = std::fs::read_to_string("/proc/self/status").unwrap();
+            let peak = status.lines().find_map(|l| l.strip_prefix("VmHWM:"));
+            let peak = peak.unwrap().trim().trim_end_matches(" kB");
+            assert!(peak.parse::<u64>().unwrap() < 224 << 10, "{peak} kB");
+            return;
+        }
+        use image::ImageEncoder as _;
+        let mut png = Vec::new();
+        let mut enc = image::codecs::png::PngEncoder::new(&mut png);
+        enc.set_icc_profile(vec![0; 384 << 20]).unwrap();
+        enc.write_image(&[9, 9, 9, 255], 1, 1, image::ExtendedColorType::Rgba8)
+            .unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("bomb.png");
+        std::fs::write(&path, png).unwrap();
+        let name = std::thread::current().name().unwrap().to_string();
+        let out = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", &name, "--nocapture"])
+            .env(BOMB, &path)
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&out.stdout);
+        assert!(out.status.success() && said.contains("1 passed"), "{said}");
     }
 
     type Got = (u32, String, Vec<String>, Vec<String>);

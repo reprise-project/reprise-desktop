@@ -458,10 +458,15 @@ pub fn picture_file_sources(path: &Path) -> Picture {
 /// The Exif orientation a PNG's or JPEG's `bytes` state, upright for anything else.
 fn exif_orientation(bytes: &[u8]) -> image::metadata::Orientation {
     use image::{ImageDecoder as _, ImageFormat};
+    let mut limits = image::Limits::default();
+    limits.max_alloc = Some(MAX_PICTURE_ALLOC);
     (image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format())
         .ok()
         .filter(|r| matches!(r.format(), Some(ImageFormat::Png | ImageFormat::Jpeg)))
-        .and_then(|r| r.into_decoder().ok())
+        .and_then(|mut r| {
+            r.limits(limits);
+            r.into_decoder().ok()
+        })
         .and_then(|mut d| d.orientation().ok())
         .unwrap_or(image::metadata::Orientation::NoTransforms)
 }
@@ -1021,6 +1026,40 @@ mod tests {
                 "{w}x{h}: {top:08x} over {bottom:08x}"
             );
         }
+    }
+
+    /// Names the PNG the test reads in a process of its own, whose peak memory is then the read's.
+    const BOMB: &str = "REPRISE_TEST_NOTIFY_BOMB";
+
+    #[test]
+    fn a_picture_file_whose_profile_inflates_past_the_limit_stays_small_in_memory() {
+        if let Some(path) = std::env::var_os(BOMB) {
+            let sources = picture_file_sources(Path::new(&path)).sources;
+            assert_eq!(sources.len(), crate::tray::NOTIFY_SIZES.len());
+            let status = std::fs::read_to_string("/proc/self/status").unwrap();
+            let peak = status.lines().find_map(|l| l.strip_prefix("VmHWM:"));
+            let peak = peak.unwrap().trim().trim_end_matches(" kB");
+            assert!(peak.parse::<u64>().unwrap() < 224 << 10, "{peak} kB");
+            return;
+        }
+        use image::ImageEncoder as _;
+        let mut png = Vec::new();
+        let mut enc = image::codecs::png::PngEncoder::new(&mut png);
+        enc.set_icc_profile(vec![0; 384 << 20]).unwrap();
+        enc.write_image(&[9, 9, 9, 255], 1, 1, image::ExtendedColorType::Rgba8)
+            .unwrap();
+        let dir = crate::harness::scratch();
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("notify-bomb.png");
+        std::fs::write(&path, png).unwrap();
+        let name = std::thread::current().name().unwrap().to_string();
+        let out = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", &name, "--nocapture"])
+            .env(BOMB, &path)
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&out.stdout);
+        assert!(out.status.success() && said.contains("1 passed"), "{said}");
     }
 
     #[test]
