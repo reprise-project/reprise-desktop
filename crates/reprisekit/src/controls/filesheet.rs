@@ -44,8 +44,8 @@ pub use links::{
     shortcut_values, web_page,
 };
 pub use summary::{
-    SUMMARY_ADVANCED, SUMMARY_IDS, no_summary_page, summary_moves, summary_of, summary_page,
-    summary_values,
+    PhotoFacts, SUMMARY_ADVANCED, SUMMARY_IDS, no_summary_page, summary_moves, summary_of,
+    summary_page, summary_values,
 };
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

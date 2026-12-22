@@ -40,7 +40,7 @@ fn the_summary_labels_fit_in_a_wider_face() {
     if !text.has_face(family) {
         crate::pins::skip!("DejaVu Sans is not installed");
     }
-    let page = summary_page(None);
+    let page = summary_page(None, &PhotoFacts::default());
     page.drawn_with(&Theme::default().paint());
     assert_eq!(page.overflows(&text, px()), Vec::new());
     let comments = page.rect(SUMMARY_IDS[5]).unwrap();
@@ -191,6 +191,31 @@ fn the_general_labels_keep_a_gap_before_their_values() {
         let short = crate::interfaces::short_label_gaps(|| page(is_dir).0, (SHEET_W, h), &pairs);
         assert_eq!(short, Vec::<String>::new(), "folder: {is_dir}");
     }
+}
+
+#[test]
+fn a_photos_summary_ends_with_when_it_was_taken_and_its_camera() {
+    let page = |taken: bool, camera: bool| {
+        let photo = PhotoFacts {
+            taken: taken.then(|| "Monday, September 14, 2026, 3:43:34 PM".into()),
+            camera: camera.then(|| "Canon EOS 5D".into()),
+        };
+        summary_page(None, &photo)
+    };
+    let both = [("sum_l_taken", "sum_taken"), ("sum_l_camera", "sum_camera")];
+    let size = (SHEET_W, SUMMARY_SHEET_H);
+    let short = crate::interfaces::short_label_gaps(|| page(true, true), size, &both);
+    assert_eq!(short, Vec::<String>::new());
+    let y = |p: &Form, id: &str| p.item(id).map(|i| i.rect.y);
+    let whole = page(true, true);
+    assert!(y(&whole, SUMMARY_ADVANCED) < y(&whole, "sum_sep1"));
+    assert!(y(&whole, "sum_taken") < y(&whole, "sum_camera"));
+    assert_eq!(
+        y(&page(false, true), "sum_camera"),
+        y(&whole, "sum_taken"),
+        "no gap for a missing date"
+    );
+    assert_eq!(y(&page(false, false), "sum_sep1"), None);
 }
 
 fn label_of<'a>(page: &'a Form, id: &str) -> &'a str {
@@ -645,7 +670,7 @@ fn the_change_icon_box_picks_an_icon() {
 #[test]
 fn the_summary_page_lands_on_its_grid_and_reports_its_moves() {
     let values: [String; 6] = ["Report", "", "Ann", "", "q3", "first\nsecond"].map(String::from);
-    let mut p = summary_page(Some(&values));
+    let mut p = summary_page(Some(&values), &PhotoFacts::default());
     let rect = |p: &Form, id: &str| p.item(id).expect(id).rect;
     assert_eq!(
         SUMMARY_IDS[..5]
@@ -673,7 +698,7 @@ fn the_summary_page_lands_on_its_grid_and_reports_its_moves() {
     p.key(Key::Char('!'));
     assert_eq!(summary_moves(&p, &values), [(0, "Report!".to_string())]);
 
-    let greyed = summary_page(None);
+    let greyed = summary_page(None, &PhotoFacts::default());
     assert_eq!(greyed.focus(), None, "nothing on it is live");
     assert_eq!(summary_values(&greyed), <[String; 6]>::default());
 }
@@ -1091,7 +1116,7 @@ fn render_summary_page() {
     let (general, _) = page(false);
     let values: [String; 6] = ["Report", "", "Ann", "", "q3", "first\nsecond"].map(String::from);
     let mut s = sheet(general, 478, &[Tab::Summary], |_| {
-        summary_page(Some(&values))
+        summary_page(Some(&values), &PhotoFacts::default())
     });
     s.open_tab(1);
     let mut c = Canvas::new(SHEET_W as u32, s.size.1 as u32);

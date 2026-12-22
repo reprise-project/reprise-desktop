@@ -1208,7 +1208,7 @@ pub fn details_text(
                 ],
                 None => [modified, size, None],
             };
-            let media = media.map_or([None, None, None, None, None], |m| {
+            let media = media.map_or([const { None }; 7], |m| {
                 [
                     (m.title.as_ref()).map(|t| tr!("status-details-title", title = t.as_str())),
                     (m.artist.as_ref()).map(|a| tr!("status-details-artist", artist = a.as_str())),
@@ -1216,6 +1216,11 @@ pub fn details_text(
                     (m.track).map(|n| tr!("status-details-track", track = n)),
                     (m.length)
                         .map(|l| tr!("status-details-length", length = reprisefs::media::clock(l))),
+                    (m.taken).map(|t| {
+                        let when = reprisefs::props::format_pane_time(t, is_12h);
+                        tr!("status-details-date-taken", when = when)
+                    }),
+                    (m.camera.as_ref()).map(|c| tr!("status-details-camera", camera = c.as_str())),
                 ]
             });
             for line in media.into_iter().chain(groups).flatten() {

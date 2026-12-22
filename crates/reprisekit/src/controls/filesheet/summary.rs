@@ -1,4 +1,4 @@
-use super::{button, field_texts, moves};
+use super::{ROW_PITCH, SEP_TO_ROW, button, field_texts, moves};
 use crate::classic::widgets::BUTTON_H;
 use crate::controls::form::{Control, Form, Item};
 use crate::raster::Rect;
@@ -31,8 +31,17 @@ const SUM_FIELD_H: i32 = 21;
 pub(super) const SUM_COMMENTS: Rect = Rect::new(81, 214, 263, 80);
 const SUM_SEP: Rect = Rect::new(22, 137, 318, 2);
 const SUM_ADVANCED: Rect = Rect::new(244, 305, 99, BUTTON_H);
+const SUM_PHOTO_SEP: Rect = Rect::new(22, 340, 318, 2);
 
-pub fn summary_page(values: Option<&[String; 6]>) -> Form {
+/// When a photo was taken and with what, as its own data says.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct PhotoFacts {
+    pub taken: Option<String>,
+    pub camera: Option<String>,
+}
+
+/// The Summary page on `values`, greyed for None, with `photo`'s facts below them.
+pub fn summary_page(values: Option<&[String; 6]>, photo: &PhotoFacts) -> Form {
     let live = values.is_some();
     let value = |k: usize| values.map_or("", |v| v[k].as_str());
     let labels = summary_labels();
@@ -69,6 +78,34 @@ pub fn summary_page(values: Option<&[String; 6]>) -> Form {
         &tr!("filesheet-summary-advanced"),
         false,
     ));
+    let facts = [
+        (
+            "sum_l_taken",
+            "sum_taken",
+            tr!("filesheet-summary-taken"),
+            &photo.taken,
+        ),
+        (
+            "sum_l_camera",
+            "sum_camera",
+            tr!("filesheet-summary-camera"),
+            &photo.camera,
+        ),
+    ];
+    let mut y = SUM_PHOTO_SEP.y + SEP_TO_ROW;
+    for (label_id, id, label, value) in facts {
+        let Some(value) = value else {
+            continue;
+        };
+        if y == SUM_PHOTO_SEP.y + SEP_TO_ROW {
+            items.push(Item::new("sum_sep1", SUM_PHOTO_SEP, Control::Separator));
+        }
+        let label_w = SUM_FIELD_X - SUM_LABEL_X;
+        items.push(Item::label_at(label_id, SUM_LABEL_X, y, label_w, &label));
+        let value_at = Rect::new(SUM_FIELD_X, y, SUM_FIELD_W, ROW_PITCH);
+        items.push(Item::lines(id, value_at, &[value]));
+        y += ROW_PITCH;
+    }
     Form::new(items)
 }
 

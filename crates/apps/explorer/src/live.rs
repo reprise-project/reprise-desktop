@@ -870,26 +870,32 @@ impl Explorer {
         self.tip_walk.as_ref().is_some_and(|w| w.rx.is_some())
     }
 
-    /// Reads an image's size from its header on a job, for views that decode
-    /// no thumbnail. Each image is asked for once per listing; the answer
-    /// rewrites a tip already up and the pane.
+    /// Reads an image's size, date taken and camera from its first bytes on a job. Each image is
+    /// asked for once per listing; the answer rewrites a tip already up and the panes.
     pub(crate) fn read_dims(&mut self, i: usize, ctx: &Ctx) {
         let Some(it) = self.items.get(i).filter(|it| it.is_image()) else {
             return;
         };
-        if self.image_dims.contains_key(&it.path) || !self.dims_asked.insert(it.path.clone()) {
+        if self.image_dims.contains_key(&it.path) && !self.media.unread_picture(it)
+            || !self.dims_asked.insert(it.path.clone())
+        {
             return;
         }
-        let path = it.path.clone();
+        let it = it.clone();
         self.spawn_read_job(ctx, move || {
-            let dims = reprisefs::imagesize::read_head(&path)
-                .and_then(|head| reprisefs::imagesize::dimensions(&head));
+            let read = crate::mediaprobe::read_picture(&it.path);
+            let path = it.path.clone();
             Box::new(move |ex: &mut Explorer, ctx: &mut Ctx| {
                 // A listing since forgets what it asked.
-                let Some(dims) = dims.filter(|_| ex.dims_asked.contains(&path)) else {
+                if !ex.dims_asked.contains(&path) {
+                    return Reply::none();
+                }
+                let Some(media) = ex.media.picture_read(&it, read) else {
                     return Reply::none();
                 };
-                ex.image_dims.insert(path.clone(), dims);
+                if let Some(dims) = media.dimensions {
+                    ex.image_dims.insert(path.clone(), dims);
+                }
                 let hovered = match ex.hover {
                     Some(crate::Hover {
                         on: HoverOn::Entry(i),
@@ -901,6 +907,7 @@ impl Explorer {
                     ex.show_tip(ctx);
                 }
                 ex.build_taskpane(ctx);
+                ex.sync_details(ctx);
                 Reply::redraw()
             })
         });

@@ -180,10 +180,14 @@ pub fn page_files(mut c: Canvas, theme: &Theme, text: &TextRenderer) -> Canvas {
         }
         let values: [String; 6] =
             ["Report", "", "Ann", "", "q3", "First draft\nfor review"].map(String::from);
-        for (x, values) in [(10, Some(&values)), (400, None)] {
+        let photo = filesheet::PhotoFacts {
+            taken: Some("Monday, September 14, 2026, 3:43:34 PM".into()),
+            camera: Some("Canon EOS 5D".into()),
+        };
+        for (x, values, photo) in [(10, Some(&values), photo), (400, None, Default::default())] {
             let (page, height) = rows(false);
             let mut sheet = filesheet::sheet(page, height, &[filesheet::Tab::Summary], |_| {
-                filesheet::summary_page(values)
+                filesheet::summary_page(values, &photo)
             });
             sheet.open_tab(1);
             let (w, h) = sheet.size;

@@ -99,6 +99,13 @@ pub fn set_facts(set: &SetInfo) -> filesheet::SetFacts {
     }
 }
 
+pub(crate) fn photo_facts(info: &FileInfo, is_12h: bool) -> filesheet::PhotoFacts {
+    filesheet::PhotoFacts {
+        taken: info.taken.map(|t| format_time(t, is_12h)),
+        camera: info.camera.clone(),
+    }
+}
+
 pub fn attr_form(
     attrs: &AttrMoves,
     hidden: Option<bool>,

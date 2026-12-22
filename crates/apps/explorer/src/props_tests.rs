@@ -66,6 +66,8 @@ fn info(is_dir: bool) -> FileInfo {
         launcher: None,
         description: None,
         describing: None,
+        taken: None,
+        camera: None,
     }
 }
 
