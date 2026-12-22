@@ -772,6 +772,8 @@ impl Explorer {
             return Reply::none();
         };
         match out {
+            // A row picked in the preview changes no name.
+            form::Event::Changed(renamebox::PREVIEW) => Reply::redraw(),
             form::Event::Changed(_) => {
                 b.replan();
                 Reply::redraw()
