@@ -119,6 +119,11 @@ pub fn in_grid(cell: Cell, area: Rect, r: Rect) -> bool {
     area.contains(r.x, r.y) && (r.x - area.x) / cell.w < columns(cell, area) as i32
 }
 
+fn has_cell(cell: Cell, area: Rect, (c, r): (i32, i32)) -> bool {
+    (0..columns(cell, area) as i32).contains(&c)
+        && (0..rows_per_column(cell, area) as i32).contains(&r)
+}
+
 /// The cell a desktop widget saved at `saved`, a cell of the 100% grid, takes in a grid of
 /// `cell`s: the one holding the saved cell's centre, so a widget keeps its place on the screen
 /// when the grid grows with the text size. Icons save their column and row instead
@@ -140,10 +145,11 @@ pub fn to_saved(cell: Cell, (c, r): (i32, i32)) -> (i32, i32) {
 }
 
 /// The icons `names` in a grid of `cell`s over `area`: each at its saved column and row, whatever
-/// the cell size, or the free cell nearest it when an earlier icon took that cell. The rest, and
-/// those saved past the grid's end or under `blocked` (a widget), flow into the free cells down the
-/// columns. So a packed column stays packed across a text size change, and a saved cell the grid
-/// lacks or a widget covers comes back once it is free.
+/// the cell size. One whose cell an earlier icon took goes to the free cell nearest it once the
+/// others have theirs, so none moves for it. The rest, those saved past the grid's end or under
+/// `blocked` (a widget), and those a full grid leaves over flow into the free cells down the
+/// columns, then past the grid's end. So a packed column stays packed across a text size change,
+/// and a saved cell the grid lacks or a widget covers comes back once it is free.
 pub fn layout_free(
     cell: Cell,
     area: Rect,
@@ -151,27 +157,22 @@ pub fn layout_free(
     positions: &std::collections::BTreeMap<String, (i32, i32)>,
     blocked: &std::collections::HashSet<(i32, i32)>,
 ) -> Vec<Rect> {
-    let (cols, rows) = (
-        columns(cell, area) as i32,
-        rows_per_column(cell, area) as i32,
-    );
+    let rows = rows_per_column(cell, area) as i32;
     let mut taken = blocked.clone();
-    let mut cells: Vec<Option<(i32, i32)>> = names
-        .iter()
-        .map(|n| {
-            let &(c, r) = positions.get(*n)?;
-            if c < 0 || r < 0 || c >= cols || r >= rows || blocked.contains(&(c, r)) {
-                return None;
-            }
-            let at = if taken.contains(&(c, r)) {
-                free_cell_near(cell, area, &taken, (c, r))
-            } else {
-                (c, r)
-            };
-            taken.insert(at);
-            Some(at)
-        })
-        .collect();
+    let mut cells = vec![None; names.len()];
+    let mut doubled = Vec::new();
+    for (i, n) in names.iter().enumerate() {
+        match positions.get(*n) {
+            Some(&at) if !has_cell(cell, area, at) || blocked.contains(&at) => {}
+            Some(&at) if taken.insert(at) => cells[i] = Some(at),
+            Some(&at) => doubled.push((i, at)),
+            None => {}
+        }
+    }
+    for (i, at) in doubled {
+        let near = free_cell_near(cell, area, &taken, at);
+        cells[i] = taken.insert(near).then_some(near);
+    }
     let mut next = 0;
     for c in cells.iter_mut().filter(|c| c.is_none()) {
         let mut free = (next / rows, next % rows);
@@ -193,9 +194,10 @@ pub fn layout_free(
 }
 
 /// Turn `positions`, an older build's saved 100% cells, into the cells the icons `names` showed in
-/// at a grid of `cell`s over `area` round `blocked`: each through [`from_saved`], and one that
-/// shared that cell with an earlier icon to the cell it was laid in. A cell the grid lacks or
-/// `blocked` covers stays as mapped, to come back when it is free.
+/// at a grid of `cell`s over `area` round `blocked`: each through [`from_saved`], or the free cell
+/// nearest that when an earlier icon, itself moved or not, has it. A cell the grid lacks or
+/// `blocked` covers, and that of an icon a full grid leaves over, stays as mapped, to come back
+/// when it is free.
 pub fn convert_saved(
     cell: Cell,
     area: Rect,
@@ -206,18 +208,16 @@ pub fn convert_saved(
     for c in positions.values_mut() {
         *c = from_saved(cell, *c);
     }
-    let (cols, rows) = (
-        columns(cell, area) as i32,
-        rows_per_column(cell, area) as i32,
-    );
-    let laid = layout_free(cell, area, names, positions, blocked);
-    for (name, r) in names.iter().zip(laid) {
+    let mut taken = blocked.clone();
+    for name in names {
         if let Some(c) = positions.get_mut(*name)
-            && (0..cols).contains(&c.0)
-            && (0..rows).contains(&c.1)
+            && has_cell(cell, area, *c)
             && !blocked.contains(c)
         {
-            *c = cell_at(cell, area, r.x, r.y);
+            let near = free_cell_near(cell, area, &taken, *c);
+            if taken.insert(near) {
+                *c = near;
+            }
         }
     }
 }
@@ -235,13 +235,9 @@ pub fn pin_flowed(
     cells: &[Rect],
     positions: &mut std::collections::BTreeMap<String, (i32, i32)>,
 ) -> bool {
-    let has = |g: Cell, (c, r): (i32, i32)| {
-        (0..columns(g, area) as i32).contains(&c)
-            && (0..rows_per_column(g, area) as i32).contains(&r)
-    };
     let flowing = (names.iter())
         .filter_map(|n| positions.get(*n))
-        .any(|&at| has(Cell::square(CELL), at) && !has(cell, at));
+        .any(|&at| has_cell(Cell::square(CELL), area, at) && !has_cell(cell, area, at));
     if flowing {
         return false;
     }
@@ -1559,6 +1555,67 @@ mod tests {
         let held: HashSet<(i32, i32)> = again[..12].iter().map(|r| (r.x, r.y)).collect();
         assert_eq!(held.len(), 12, "no two icons share a cell");
         assert!(again[12..].iter().all(|r| !area.contains(r.x, r.y)));
+    }
+
+    /// A 4x3 grid whose twelve cells all have an icon saved in them, and "b" saved over "a".
+    #[test]
+    fn two_icons_saved_in_one_cell_of_a_full_grid_leave_the_others_in_theirs() {
+        use std::collections::BTreeMap;
+        let area = Rect::new(0, 0, 4 * CELL, 3 * CELL);
+        let grid = Cell::square(CELL);
+        let at = |c, r| cell_rect(grid, area, c, r);
+        let mut names: Vec<String> = vec!["a".into(), "b".into()];
+        names.extend((1..12).map(|i| format!("f{i:02}")));
+        let saved: BTreeMap<String, (i32, i32)> = (names.iter().enumerate())
+            .map(|(i, n)| (n.clone(), i.saturating_sub(1) as i32))
+            .map(|(n, at)| (n, (at / 3, at % 3)))
+            .collect();
+        let names: Vec<&str> = names.iter().map(String::as_str).collect();
+        let none = HashSet::new();
+        let cells = layout_free(grid, area, &names, &saved, &none);
+        let home: Vec<Rect> = (0..12).map(|i| at(i / 3, i % 3)).collect();
+        assert_eq!((cells[0], &cells[2..]), (home[0], &home[1..]));
+        assert!(!in_grid(grid, area, cells[1]), "b stands past the end");
+
+        let gone = |i: usize, blocked: &HashSet<(i32, i32)>| {
+            let mut left = names.clone();
+            let mut saved = saved.clone();
+            saved.remove(left.remove(i + 1));
+            let mut cells = layout_free(grid, area, &left, &saved, blocked);
+            let b = cells.remove(1);
+            let mut others = home.clone();
+            others.remove(i);
+            assert_eq!(cells, others, "the others stay with f{i:02} gone");
+            b
+        };
+        for i in [1, 5, 11] {
+            assert_eq!(gone(i, &none), home[i], "b takes the cell left free");
+        }
+        let b = gone(11, &HashSet::from([(3, 2)]));
+        assert!(!in_grid(grid, area, b), "a widget has the last cell");
+    }
+
+    /// The older build showed each icon after the doubled one a cell further on.
+    #[test]
+    fn a_full_grid_converts_to_the_cells_its_icons_showed_in_and_the_last_keeps_its_own() {
+        use std::collections::BTreeMap;
+        let area = Rect::new(0, 0, 4 * CELL, 3 * CELL);
+        let names: Vec<String> = (0..13).map(|i| format!("f{i:02}")).collect();
+        let at = |i: i32| (i / 3, i % 3);
+        let mut saved: BTreeMap<String, (i32, i32)> = (names.iter().zip(0..))
+            .map(|(n, i)| (n.clone(), at((i - 1).max(0))))
+            .collect();
+        let names: Vec<&str> = names.iter().map(String::as_str).collect();
+        convert_saved(
+            Cell::square(CELL),
+            area,
+            &names,
+            &mut saved,
+            &HashSet::new(),
+        );
+        let cells: Vec<(i32, i32)> = names.iter().map(|n| saved[*n]).collect();
+        let showed: Vec<(i32, i32)> = (0..12).chain([11]).map(at).collect();
+        assert_eq!(cells, showed);
     }
 
     #[test]
