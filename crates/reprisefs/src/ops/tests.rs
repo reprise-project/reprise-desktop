@@ -3154,7 +3154,7 @@ fn a_failed_folder_copy_names_the_entry_by_its_path_under_the_folder() {
     fs::create_dir_all(src.join("sub")).unwrap();
     fs::create_dir(&dest).unwrap();
     let shut = |p: &Path, mode| fs::set_permissions(p, fs::Permissions::from_mode(mode)).unwrap();
-    let denied = "Permission denied (os error 13)";
+    let denied = "Access is denied";
 
     fs::write(src.join("f200000"), "x").unwrap();
     shut(&src.join("f200000"), 0o000);
@@ -3220,7 +3220,7 @@ fn a_merge_paste_names_the_folder_it_cannot_read_by_its_path_under_the_folder() 
         let onto = yes(Seen::of(&dest.join("src")));
         copy_failure(&src, &dest, onto.as_ref())
     };
-    let denied = "Permission denied (os error 13)";
+    let denied = "Access is denied";
 
     shut(&src.join("a"), 0o300);
     let got = merge();

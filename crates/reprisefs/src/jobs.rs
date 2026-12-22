@@ -929,10 +929,7 @@ mod tests {
         else {
             panic!("one question about the locked file, then the folder lands: {got:?}");
         };
-        assert_eq!(
-            error.to_string(),
-            "sub/b.txt: Permission denied (os error 13)"
-        );
+        assert_eq!(error.to_string(), "sub/b.txt: Access is denied");
         let copy = t.path().join("dest/src");
         assert_eq!(
             std::fs::read_to_string(copy.join("a.txt")).unwrap(),
@@ -1155,7 +1152,7 @@ mod tests {
         let named: Vec<_> = (left.named.iter())
             .map(|l| (l.path.to_string_lossy().into_owned(), l.why.clone()))
             .collect();
-        let denied = ops::Why::Failed("Permission denied (os error 13)".into());
+        let denied = ops::Why::Failed("Access is denied".into());
         let want: Vec<_> = std::iter::once((locked.to_string(), denied))
             .chain(stopped.iter().map(|p| (p.to_string(), ops::Why::Stopped)))
             .collect();

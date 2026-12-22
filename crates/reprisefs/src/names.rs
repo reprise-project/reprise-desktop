@@ -241,7 +241,11 @@ pub fn failed_text(old: &str, e: &std::io::Error) -> String {
     if e.kind() == std::io::ErrorKind::AlreadyExists {
         taken_text(old)
     } else {
-        tr!("rename-failed", old = old, why = e.to_string().as_str())
+        tr!(
+            "rename-failed",
+            old = old,
+            why = reprisekit::ioerr::why(e).as_str()
+        )
     }
 }
 

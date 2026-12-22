@@ -1647,3 +1647,19 @@ write-why =
         [changed] the file changed while it was being saved. Try again.
        *[missing] { $folder } no longer exists.
     }
+
+# Why copying, moving or deleting an item failed, after a colon ("Cannot copy photo.png: ...") or
+# inside brackets, so with no full stop.
+io-why =
+    { $kind ->
+        [denied] Access is denied
+        [read-only] The drive is read-only
+        [full] The drive is full
+        [quota] You have used all the space you are allowed on this drive
+        [too-large] The file is too large for the drive
+        [long-name] The name is too long
+        [busy] The file or folder is in use
+        [silent] The location is not responding
+        [device] The drive cannot be read or written
+       *[missing] The file or folder no longer exists
+    }
