@@ -1656,7 +1656,8 @@ impl Explorer {
                     }
                     if !left.is_empty() {
                         let failed = |why| Reason::Put(*op, why);
-                        put.left_out.left_out(*op, name, &left, failed);
+                        let told = op.left_out(name, &left);
+                        put.left_out.left_out(told, name, &left, failed);
                     }
                     put.replaced |= replaced;
                     if replaced || overtaken {

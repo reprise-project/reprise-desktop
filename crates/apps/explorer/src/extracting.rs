@@ -13,7 +13,7 @@ use reprisefs::archive::{self, Scratch};
 use reprisefs::compress::{self, Compress};
 use reprisefs::extract::{self, Archive, ArchiveEvent, ArchiveJob, Ask, ForUndo};
 use reprisefs::listing::Item;
-use reprisefs::ops::{DropOp, Reason};
+use reprisefs::ops::{DropOp, Reason, Told};
 use reprisefs::zipwrite::Rekey;
 use reprisekit::controls::copyprogress::{Kind, Lock};
 use reprisekit::controls::msgbox::Message;
@@ -47,8 +47,8 @@ pub(crate) struct Extracting {
     /// for good once it ends having deleted nothing ([`ArchiveEvent::Unkept`]).
     deleting: Option<(PathBuf, Vec<PathBuf>)>,
     unkept: Option<reprisefs::zipwrite::NoUndo>,
-    /// Why each archive Skip All passed over failed, told at the end.
-    pub(crate) skipped: reprisefs::ops::Told,
+    /// Why each archive Skip All passed over failed, and what Extract Here left out, told at the end.
+    pub(crate) skipped: Told,
     /// A Rename in a zip: the compressed folder it renamed in and the entry's new path, selected
     /// once the job lands and that folder is listed again.
     select: Option<(Place, PathBuf)>,
@@ -533,10 +533,13 @@ impl Explorer {
                         ForUndo::Nothing => {}
                     }
                 }
+                ArchiveEvent::Left { index, left } => {
+                    let name = named(&ex.sources, index);
+                    let told = extract::left_out(&name, &left);
+                    (ex.skipped).left_out(told, &name, &left, Reason::Extract);
+                }
                 ArchiveEvent::Failed { index, text, why } => {
-                    let name = (ex.sources.get(index).and_then(|zip| zip.file_name()))
-                        .map(|name| name.to_string_lossy().into_owned())
-                        .unwrap_or_default();
+                    let name = named(&ex.sources, index);
                     let why = Reason::Extract(why.unwrap_or_else(|| text.clone()));
                     let failure = (extract::failure_title(), text.clone());
                     if ex.job.meter().skips_all() {
@@ -589,13 +592,7 @@ impl Explorer {
             ));
         }
         let last = (ask.clone()).or_else(|| ex.skipped.last_failed().map(String::from));
-        let mut told = ask.map(Message::from);
-        if finished && let Some((_, skipped)) = std::mem::take(&mut ex.skipped).into_box() {
-            told = Some(match told {
-                Some(last) => last.then(skipped),
-                None => skipped,
-            });
-        }
+        let skipped = (finished.then(|| std::mem::take(&mut ex.skipped))).and_then(Told::into_box);
         let titled = |text: Message| match (zipping, copying) {
             (true, _) => match &ex.title {
                 Some(title) => (title.clone(), text),
@@ -609,9 +606,19 @@ impl Explorer {
             }
             _ => (extract::failure_title(), text),
         };
-        let (failed, last) = (told.map(titled), last.map(|text| titled(text.into())));
+        let (asked, last) = (
+            ask.map(|text| titled(text.into())),
+            last.map(|text| titled(text.into())),
+        );
+        let failed = match (asked, skipped) {
+            (Some((title, text)), Some((_, skipped))) => Some((title, text.then(skipped))),
+            (asked, skipped) => asked.or(skipped),
+        };
         let balloon = last.as_ref().map(|(title, text)| (&**title, &**text));
-        let boxed = (failed.clone()).map(|(title, text)| self.message_box(&title, text, ctx));
+        let boxed = failed.clone().map(|(title, text)| match last {
+            Some(_) => self.message_box(&title, text, ctx),
+            None => self.warning_over(None, &title, text, ctx),
+        });
         if !finished {
             return boxed;
         }
@@ -715,6 +722,12 @@ impl Explorer {
             let _ = self.poll_extract(ctx);
         }
     }
+}
+
+/// The name of archive `index` of `sources`.
+fn named(sources: &[PathBuf], index: usize) -> String {
+    let name = sources.get(index).and_then(|zip| zip.file_name());
+    name.unwrap_or_default().to_string_lossy().into_owned()
 }
 
 /// The zip of `paths`, items of one folder, named past what that folder holds. Reads the folder,

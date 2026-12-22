@@ -416,7 +416,8 @@ impl Explorer {
                             }
                             if !back.left.is_empty() {
                                 let (name, left) = (&r.names[index], &back.left);
-                                (r.left_out).left_out(DropOp::Move, name, left, Reason::Restore);
+                                let told = DropOp::Move.left_out(name, left);
+                                r.left_out.left_out(told, name, left, Reason::Restore);
                             }
                         }
                         Removed::Emptied(n) => log::info!("explorer: emptied {n} items"),

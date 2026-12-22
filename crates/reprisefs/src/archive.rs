@@ -4552,7 +4552,8 @@ pub(crate) mod tests {
             .filter_map(|ev| match ev {
                 ArchiveEvent::Landed { into, .. } => Some(into),
                 ArchiveEvent::Failed { text, .. } => panic!("{text}"),
-                ArchiveEvent::Locked { .. }
+                ArchiveEvent::Left { .. }
+                | ArchiveEvent::Locked { .. }
                 | ArchiveEvent::Unkept { .. }
                 | ArchiveEvent::Finished => None,
             })
