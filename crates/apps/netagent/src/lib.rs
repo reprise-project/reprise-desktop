@@ -499,6 +499,7 @@ fn no_core_dumps() {
 
 /// Runs the program; `args` are the command line after the program's name.
 pub fn main(_args: Vec<std::ffi::OsString>) {
+    repriseapp::resident();
     reprisebus::journal::init_logger(reprisebus::journal::PROGRAM_FILTER);
     no_core_dumps();
     let ran = {

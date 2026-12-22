@@ -106,9 +106,10 @@ impl Host {
     }
 }
 
-/// A tray applet's `main`: the journal logger, then the program `app` makes from whether `args`
-/// hold `--tray` (start with the window hidden).
+/// A tray applet's `main`: one small heap ([`crate::resident`]) and the journal logger, then the
+/// program `app` makes from whether `args` hold `--tray` (start with the window hidden).
 pub fn applet_main<A: App + 'static>(args: &[std::ffi::OsString], app: impl FnOnce(bool) -> A) {
+    crate::resident();
     reprisebus::journal::init_logger(reprisebus::journal::PROGRAM_FILTER);
     let tray_only = args.iter().any(|a| a == "--tray");
     run(Box::new(app(tray_only))).unwrap_or_else(|e| e.exit());
@@ -360,6 +361,7 @@ pub fn run(app: Box<dyn App>) -> Result<(), RunError> {
         motion: Default::default(),
         shm_trouble: Default::default(),
         shm_retry: false,
+        trims: Default::default(),
         paste_wait: Default::default(),
     };
     // Started before the roundtrip, so the theme warms while the compositor answers.
@@ -501,6 +503,7 @@ pub fn run(app: Box<dyn App>) -> Result<(), RunError> {
                 // a hidden window holds late font bytes until it shows.
                 let put_off = host.slots.iter().any(|s| s.dirty);
                 host.unclaimed_fonts.drawn(put_off);
+                host.settle_heap();
                 Ok::<bool, String>(host.exit)
             },
             |host| host.app.emergency(),
