@@ -203,7 +203,7 @@ impl Picture {
             output: u.output,
             area: self.area.unwrap_or(Rectangle::from_size(u.output)),
             scale: u.scale.to_bits(),
-            streaks: !streak::over(s) && fx.streaks_ready(s, u.output, u.scale),
+            streaks: !streak::over(s) && streak::shown(s),
         };
         let (f, out, extent) = (key.plan.factor, key.texels(), key.extent());
         let whole = self.drawn != Some(key) || self.picture.is_none();
@@ -317,14 +317,13 @@ impl Picture {
             &picture_uniforms,
             &picture_parts,
         )?;
-        if let Some(t) = &streaks {
+        if let Some(row) = &streaks {
             let streaks = Streaks {
-                texture: t,
-                output: u.output,
+                row,
                 shown: extent,
                 transform: Transform::Normal,
             };
-            blur::streak_over(&mut frame, &streaks, out, &picture_parts)?;
+            streaks.draw_over(&mut frame, fx, out, &picture_parts)?;
         }
         frame.finish_unsynced()?;
         // A lookup at an output pixel reads the texels either side of it.
