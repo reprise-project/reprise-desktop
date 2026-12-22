@@ -254,8 +254,8 @@ impl Viewer {
         }
     }
 
-    /// The status bar's texts: name (or a write running, or a note), "n of m", dimensions, file
-    /// size, zoom.
+    /// The status bar's texts: name (or a write running, or a note), "n of m", and for a picture
+    /// that shows its dimensions, file size and zoom.
     pub(crate) fn status_texts(&self, ctx: &Ctx) -> [String; 5] {
         let name = match (&self.saving, &self.note) {
             (Some(_), _) => tr!("saving"),
@@ -265,20 +265,18 @@ impl Viewer {
                 .map(|n| n.to_string_lossy().into_owned())
                 .unwrap_or_default(),
         };
+        let at = match self.folder.pictures.is_empty() {
+            true => String::new(),
+            false => self.folder.position(),
+        };
         let Some(p) = &self.picture else {
-            return [
-                name,
-                String::new(),
-                String::new(),
-                String::new(),
-                String::new(),
-            ];
+            return [name, at, String::new(), String::new(), String::new()];
         };
         let (w, h) = self.view.shown_size();
         let zoom = self.view_layout(ctx).scale * 100.0;
         [
             name,
-            self.folder.position(),
+            at,
             tr!("dimensions", width = w.to_string(), height = h.to_string()),
             reprisefs::props::short_size(p.bytes),
             tr!("zoom", percent = zoom.round().to_string()),

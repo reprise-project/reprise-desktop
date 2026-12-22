@@ -82,6 +82,12 @@ struct Viewer {
     walk: Option<walk::Walk>,
     picture: Option<Picture>,
     blank: Blank,
+    /// Reports a change in the shown picture's folder; none for a compressed folder's.
+    watch: Option<reprisefs::folderwatch::Watch>,
+    /// The shown picture's file may have changed since it was read.
+    stale: bool,
+    /// The shown picture's file as it was when it was last read, also when it was no picture then.
+    read: Option<load::Stamp>,
     /// Counts opens, so a decode that lands after the next open is dropped.
     generation: u64,
     view: ImageView,
@@ -196,6 +202,9 @@ impl Viewer {
             order: folder::BY_NAME,
             picture: None,
             blank: Blank::Nothing,
+            watch: None,
+            stale: false,
+            read: None,
             generation: 0,
             view: ImageView::new((0, 0)),
             frame: 0,
@@ -281,6 +290,8 @@ impl Viewer {
     fn load_current(&mut self) {
         self.generation += 1;
         self.picture = None;
+        self.stale = false;
+        self.read = None;
         self.note = None;
         self.rendered = None;
         self.asked = None;
@@ -317,8 +328,52 @@ impl Viewer {
         }
         if let Some(dir) = self.folder.current().and_then(Path::parent) {
             let dir = dir.to_path_buf();
+            if let Some(w) = &mut self.watch {
+                let add = w.watch(&dir);
+                std::thread::spawn(move || add.run());
+            }
             self.send(Job::List(dir, self.order));
         }
+    }
+
+    /// Reads the shown picture again once its file may have changed ([`Viewer::stale`]); a write
+    /// under way or a turn no file holds waits it out.
+    fn reread(&mut self) {
+        if !self.stale
+            || self.walk.is_some()
+            || self.blank_loading()
+            || self.saving.is_some()
+            || self.turn_unsaved()
+        {
+            return;
+        }
+        self.stale = false;
+        if let Some(path) = self.folder.current().map(Path::to_path_buf) {
+            self.send(Job::Reread {
+                generation: self.generation,
+                path,
+                was: self.read,
+            });
+        }
+    }
+
+    fn blank_loading(&self) -> bool {
+        self.picture.is_none() && self.blank == Blank::Loading
+    }
+
+    /// Shows `p`, what the shown picture's file holds now, at the zoom it had.
+    pub(crate) fn reshow(&mut self, p: Picture) {
+        self.generation += 1;
+        self.rendered = None;
+        self.asked = None;
+        self.note = None;
+        let zoom = self.view.zoom;
+        self.view.reset(p.size());
+        self.view.zoom = zoom;
+        self.frame = 0;
+        self.frame_due = p.animated().then(|| self.now() + delay(p.frames[0].1));
+        self.picture = Some(p);
+        self.arm();
     }
 
     /// Show `path` and the pictures beside it.
@@ -358,6 +413,7 @@ impl Viewer {
                         {
                             self.recent.record(&path);
                         }
+                        self.read = p.stamp;
                         self.view.reset(p.size());
                         self.frame = 0;
                         self.frame_due = p.animated().then(|| self.now() + delay(p.frames[0].1));
@@ -375,6 +431,30 @@ impl Viewer {
                 }
                 self.arm();
             }
+            Msg::Reread {
+                generation,
+                picture,
+            } => {
+                if generation != self.generation {
+                    return false;
+                }
+                if self.turn_unsaved() || self.saving.is_some() {
+                    self.stale = true;
+                    return false;
+                }
+                self.read = picture.stamp;
+                match &self.picture {
+                    Some(p) if p.fingerprint == picture.fingerprint => return false,
+                    _ => self.reshow(picture),
+                }
+            }
+            Msg::Unread { generation, stamp } => {
+                if generation == self.generation {
+                    self.read = stamp;
+                }
+                return false;
+            }
+            Msg::Unchanged => return false,
             Msg::Listed {
                 dir,
                 order,
@@ -423,8 +503,7 @@ impl Viewer {
         let now = self.now();
         if self.slide_due.is_some_and(|at| at <= now) {
             self.slide_due = Some(now + self.slides.pace.every());
-            let opened = self.picture.is_some() || self.blank != Blank::Loading;
-            if opened && !self.asking() && !self.turn_unsaved() {
+            if !self.blank_loading() && !self.asking() && !self.turn_unsaved() {
                 if self
                     .slides
                     .advance(&mut self.folder, self.walk.as_ref(), false)
@@ -604,6 +683,10 @@ impl App for Viewer {
 
     fn start(&mut self, waker: repriseapp::Waker) -> repriseapp::Start {
         self.waker = Some(waker.clone());
+        let wake = waker.clone();
+        self.watch = reprisefs::folderwatch::Watch::new(move || wake.wake())
+            .inspect_err(|e| log::warn!("imageviewer: no folder watch: {e}"))
+            .ok();
         let (post, rx) = Poster::channel(waker);
         self.jobs = Some(load::spawn(post.clone()));
         self.timer = Some(Timer::spawn(post));
@@ -687,6 +770,10 @@ impl App for Viewer {
                 }
             }
         };
+        if woke {
+            self.stale |= self.watch.as_mut().is_some_and(|w| w.take_changed());
+        }
+        self.reread();
         self.sync_menus();
         self.turned.store(self.turn_unsaved(), Ordering::Relaxed);
         let reply = match saved {

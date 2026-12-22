@@ -27,8 +27,18 @@ pub struct Picture {
     pub exif: crate::save::ExifFate,
     /// The file's bytes when they were read ([`crate::save::fingerprint`]).
     pub fingerprint: u64,
+    /// The file as it was when it was opened to be read.
+    pub stamp: Option<Stamp>,
     /// The file holds more than one frame, also when only the first is shown.
     pub animated_file: bool,
+}
+
+/// A file's device, inode, size and time of change, which tell a later write.
+pub type Stamp = (u64, u64, u64, i64, i64);
+
+fn stamp(m: &std::fs::Metadata) -> Stamp {
+    use std::os::unix::fs::MetadataExt as _;
+    (m.dev(), m.ino(), m.size(), m.ctime(), m.ctime_nsec())
 }
 
 impl Picture {
@@ -62,6 +72,12 @@ pub enum Job {
         zip: PathBuf,
         entry: reprisefs::archive::Entry,
     },
+    /// Read the picture shown again if its file is no longer as `was`.
+    Reread {
+        generation: u64,
+        path: PathBuf,
+        was: Option<Stamp>,
+    },
     List(PathBuf, crate::folder::Order),
     /// List the pictures of the folder `inner_dir` of the archive `zip`.
     ListArchive {
@@ -87,6 +103,18 @@ pub enum Msg {
         generation: u64,
         picture: Result<Picture, String>,
         copied: Option<crate::walk::Copied>,
+    },
+    /// The file is a picture again or another one.
+    Reread {
+        generation: u64,
+        picture: Picture,
+    },
+    /// The file is as it was, or gone.
+    Unchanged,
+    /// The file is another one, `stamp`, that does not read as a picture.
+    Unread {
+        generation: u64,
+        stamp: Option<Stamp>,
     },
     Listed {
         dir: PathBuf,
@@ -144,8 +172,10 @@ fn read_error(path: &std::path::Path, e: std::io::Error) -> String {
 fn open(path: &std::path::Path) -> Result<Picture, String> {
     let budget = Budget::viewer();
     let file = reprisefs::ops::open_regular(path).map_err(|e| read_error(path, e))?;
+    let stamp = file.metadata().ok().as_ref().map(stamp);
     let bytes = read_capped_from(file, budget.file).map_err(|e| read_error(path, e))?;
     let mut p = picture(&bytes, budget)?;
+    p.stamp = stamp;
     if reprisefs::ops::is_read_only(path) {
         if p.rewrite == Rewrite::Exif {
             p.rewrite = Rewrite::ScreenOnly(Why::ReadOnly);
@@ -171,6 +201,7 @@ pub(crate) fn picture(bytes: &[u8], budget: Budget) -> Result<Picture, String> {
             over: Over::of(bytes),
             exif: crate::save::ExifFate::of(bytes),
             fingerprint: fingerprint(bytes),
+            stamp: None,
         });
     }
     let d = Decoders::default_set()
@@ -184,6 +215,7 @@ pub(crate) fn picture(bytes: &[u8], budget: Budget) -> Result<Picture, String> {
         over: Over::of(bytes),
         exif: crate::save::ExifFate::of(bytes),
         fingerprint: fingerprint(bytes),
+        stamp: None,
         animated_file: animated(bytes),
         frames: vec![(Arc::new(d.canvas), 0)],
         bytes: len,
@@ -207,7 +239,7 @@ fn delete(path: &std::path::Path, erase: bool) -> Result<(), String> {
 }
 
 /// Starts the worker. Jobs run in order, except that an open or a render is skipped while a
-/// newer one of its kind waits behind it, and a listing that reads each picture runs on a thread
+/// newer one of its kind waits behind it, a read again also while an open does, and a listing that reads each picture runs on a thread
 /// of its own, so the pictures open meanwhile; it posts the folder in name order first, to step
 /// through until then.
 pub fn spawn(post: Poster<Msg>) -> Sender<Job> {
@@ -257,14 +289,16 @@ fn work(rx: Receiver<Job>, post: Poster<Msg>) {
 }
 
 /// Whether `later` makes the result of the earlier `job` one the viewer drops: each open
-/// raises the generation, and each render is asked for the view as it is now.
+/// raises the generation, a later read again finds what the earlier one would, and each render is
+/// asked for the view as it is now.
 fn replaces(later: &Job, job: &Job) -> bool {
     matches!(
         (later, job),
         (
             Job::Open { .. } | Job::OpenEntry { .. },
-            Job::Open { .. } | Job::OpenEntry { .. }
-        ) | (Job::Render { .. }, Job::Render { .. })
+            Job::Open { .. } | Job::OpenEntry { .. } | Job::Reread { .. }
+        ) | (Job::Reread { .. }, Job::Reread { .. })
+            | (Job::Render { .. }, Job::Render { .. })
     )
 }
 
@@ -292,6 +326,26 @@ pub fn run(job: Job) -> Msg {
                 copied: None,
             },
         },
+        Job::Reread {
+            generation,
+            path,
+            was,
+        } => {
+            let now = std::fs::metadata(&path).ok().as_ref().map(stamp);
+            if now.is_none() || now == was {
+                return Msg::Unchanged;
+            }
+            match open(&path) {
+                Ok(picture) => Msg::Reread {
+                    generation,
+                    picture,
+                },
+                Err(_) => Msg::Unread {
+                    generation,
+                    stamp: now,
+                },
+            }
+        }
         Job::List(dir, order) => Msg::Listed {
             pictures: crate::folder::list(&dir, order),
             dir,
