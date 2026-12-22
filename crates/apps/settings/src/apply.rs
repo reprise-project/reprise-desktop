@@ -570,6 +570,7 @@ impl SettingsApp {
         self.fill_shortcuts();
         self.fill_wallpapers();
         self.want_preview();
+        self.show_monitor();
         self.sync_apply();
         true
     }
