@@ -1974,6 +1974,7 @@ fn a_maker_comes_from_the_id() {
         "a code host makes nothing"
     );
     assert_eq!(maker("reprise-userapp-tool.desktop"), None);
+    assert_eq!(maker("reprise-appimage-0a1b.desktop"), None);
 }
 
 #[test]
@@ -3471,6 +3472,29 @@ fn a_snap_or_flatpak_twin_is_tagged_by_how_it_was_installed() {
             "VLC media player (vlc_vlc-beta)"
         ],
         "two Snaps of one name fall back to their ids"
+    );
+}
+
+#[test]
+fn an_appimage_twin_is_tagged_as_one_and_two_of_them_by_their_files() {
+    let parse = |id: &str, exec: &str| {
+        let text = format!("[Desktop Entry]\nType=Application\nName=LocalSend\nExec={exec}\n");
+        parse_desktop(&text, &id.parse().unwrap()).unwrap()
+    };
+    let deb = parse("localsend_app.desktop", "localsend_app %U");
+    let image = |id: &str, file: &str| parse(id, &format!("xdg-open \"/home/u/{file}\""));
+    let one = image("reprise-appimage-0a1b.desktop", "LocalSend 1.17.AppImage");
+    let two = image("reprise-appimage-2c3d.desktop", "LocalSend-1.16.AppImage");
+    assert_eq!(
+        shown_names(&[deb, one.clone()], &[0, 1]),
+        ["LocalSend (localsend_app)", "LocalSend (AppImage)"]
+    );
+    assert_eq!(
+        shown_names(&[one, two], &[0, 1]),
+        [
+            "LocalSend (LocalSend 1.17.AppImage)",
+            "LocalSend (LocalSend-1.16.AppImage)"
+        ]
     );
 }
 

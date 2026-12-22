@@ -223,6 +223,9 @@ fn found<T>(ran: Result<T, RunError>, file: &Path) -> io::Result<Option<T>> {
     }
 }
 
+/// What the desktop entry id of an AppImage in the Start menu starts with.
+pub(crate) const ID_PREFIX: &str = "reprise-appimage-";
+
 /// A Start menu entry's files under the data folder `data`: the entry and its icon, named after the
 /// AppImage's path.
 fn files(data: &Path, file: &Path) -> (PathBuf, PathBuf) {
@@ -235,7 +238,7 @@ fn files(data: &Path, file: &Path) -> (PathBuf, PathBuf) {
 
 fn entry_stem(file: &Path) -> String {
     let path = md5::compute(file.as_os_str().as_bytes());
-    format!("reprise-appimage-{path:x}")
+    format!("{ID_PREFIX}{path:x}")
 }
 
 /// The AppImage whose Start menu entry [`add`] wrote as `entry`, which opens it still. Reads no
