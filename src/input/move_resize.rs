@@ -375,7 +375,7 @@ impl State {
     pub fn cancel_interaction(&mut self) {
         if self.abort_interaction() {
             // First, as the hover may redraw the caption, inactive while the keys are withheld.
-            self.follow_client_keyboard();
+            crate::access::sync(self);
             let pos = self.pointer_location();
             self.repoint(pos, InputTime::now());
         }
