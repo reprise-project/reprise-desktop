@@ -304,11 +304,12 @@ fn saver_ms(state: &State) -> Option<u64> {
 /// minimizes, when the desktop shown changes, when the session locks or
 /// unlocks, and when the desktop's lock changes sides (lock mode starts or
 /// ends), since those change which inhibitors count. The same changes
-/// cover or bare the desktop widgets and suspend or wake windows, which
-/// hear of them here.
+/// cover or bare the desktop widgets, suspend or wake windows and blank or
+/// bare captured ones, which hear of them here.
 pub fn inhibition_changed(state: &mut State) {
     state.widgets_cover_changed();
     state.mark_all_suspended();
+    crate::capture::locks_changed(state);
     let held = saver_held(state);
     if held != state.idle.was_saver_held {
         log::info!(
