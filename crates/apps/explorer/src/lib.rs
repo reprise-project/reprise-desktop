@@ -4763,6 +4763,7 @@ impl App for Lazy {
         if is_dialog(win) {
             ex.shortcut_page(ctx);
             ex.fit_chooser(ctx);
+            ex.show_caps_lock(repriseapp::caps_lock());
             ex.draw_dialog(c, ctx);
             return;
         }

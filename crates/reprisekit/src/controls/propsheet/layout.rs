@@ -354,8 +354,10 @@ impl PropSheet {
         }
     }
 
-    /// Scroll the page so its focused control shows whole, as little as it takes. True when
-    /// the controls moved. A host that routes the page's keys itself calls it after each.
+    /// Scroll the page so its focused control and the label beside it show whole, as little as
+    /// it takes, the label first where the view is too narrow for both
+    /// ([`Form::flowed_with_label`]). True when the controls moved. A host that routes the
+    /// page's keys itself calls it after each.
     pub fn reveal_focus(&mut self) -> bool {
         if self.tabs.focused || !self.scrolls() {
             return false;
@@ -363,9 +365,8 @@ impl PropSheet {
         let page = self.open();
         let Some(r) = page
             .focus()
-            .map(|i| &page.items[i])
-            .filter(|it| !is_button(it))
-            .map(|it| page.flowed(it))
+            .filter(|&i| !is_button(&page.items[i]))
+            .map(|i| page.flowed_with_label(i))
         else {
             return false;
         };

@@ -192,6 +192,7 @@ unlock-title = Unlock Drive
 unlock-message = '{ $name }' is encrypted. Type its passphrase to unlock it.
 unlock-label = &Passphrase:
 unlock-wrong = The passphrase is not correct.
+unlock-caps-lock = Caps Lock is on.
 # Enter or OK came after keys the box dropped while it was not yet taking input; the field was cleared.
 unlock-retype = Keys came too early, so the passphrase was cleared.
 

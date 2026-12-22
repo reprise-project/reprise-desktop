@@ -953,7 +953,8 @@ impl App for DrivesApp {
                 menu.draw(c, &ctx.theme, &ctx.text, false);
             }
             w if w == self.unlock_win() => {
-                if let Some(u) = &self.unlock {
+                if let Some(u) = &mut self.unlock {
+                    u.set_caps_lock(repriseapp::caps_lock());
                     u.draw(c, ctx);
                 }
             }

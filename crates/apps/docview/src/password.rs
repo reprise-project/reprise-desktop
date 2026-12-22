@@ -164,8 +164,9 @@ impl Viewer {
         Reply::redraw_all()
     }
 
-    pub(crate) fn draw_password(&self, c: &mut Canvas, ctx: &Ctx) {
-        if let Some(u) = &self.lock.unlock {
+    pub(crate) fn draw_password(&mut self, c: &mut Canvas, ctx: &Ctx) {
+        if let Some(u) = &mut self.lock.unlock {
+            u.set_caps_lock(repriseapp::caps_lock());
             u.draw(c, ctx);
         }
     }
@@ -189,7 +190,13 @@ mod tests {
             let mut u = Unlock::new(String::new(), words, &lines, None);
             let asked = u.form.clone();
             u.fail(&tr!("password-wrong"));
-            vec![("asked".into(), asked), ("wrong".into(), u.form.clone())]
+            let wrong = u.form.clone();
+            u.set_caps_lock(true);
+            vec![
+                ("asked".into(), asked),
+                ("wrong".into(), wrong),
+                ("caps lock".into(), u.form.clone()),
+            ]
         });
         assert!(over.is_empty(), "{}", over.join("\n"));
     }

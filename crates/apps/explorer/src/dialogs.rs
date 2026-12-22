@@ -1291,6 +1291,13 @@ impl Explorer {
         out
     }
 
+    /// A password box says that Caps Lock is on.
+    pub fn show_caps_lock(&mut self, on: bool) {
+        if let Some(Dialog::Unlock(u, _)) = self.dialogs.up_mut() {
+            u.set_caps_lock(on);
+        }
+    }
+
     pub fn draw_dialog(&self, c: &mut Canvas, ctx: &Ctx) {
         c.fill_rect(c.bounds(), ctx.theme.colors.button_face);
         if let Some(Dialog::Unlock(u, _)) = self.dialogs.up() {

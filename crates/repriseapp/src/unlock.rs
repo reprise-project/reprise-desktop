@@ -18,7 +18,7 @@ use crate::iconjobs::IconWaits;
 use crate::keys::form_input;
 use crate::{Ctx, Event};
 
-pub const CLIENT: (i32, i32) = (378, 150);
+pub const CLIENT: (i32, i32) = (378, 158);
 
 const ICON: Rect = Rect::new(10, 12, 32, 32);
 const MSG_X: i32 = 52;
@@ -31,7 +31,9 @@ const FIELD_Y: i32 = 60;
 const FIELD_W: i32 = 207;
 const FIELD_H: i32 = 20;
 const LABEL_DY: i32 = 3;
-const STATUS_Y: i32 = 89;
+/// The status line, halfway between the field and the button band; with the Caps Lock line over it
+/// the two are centred there ([`status_tops`]).
+const STATUS_Y: i32 = 90;
 const BTN_Y: i32 = CLIENT.1 - 12 - BUTTON_H;
 /// How far the confirm field sits below the first, and how much it grows the box.
 const CONFIRM_DY: i32 = 28;
@@ -98,6 +100,7 @@ pub struct Unlock {
     icons: &'static [&'static str],
     pub form: Form,
     busy: bool,
+    caps_lock: bool,
     /// The icon, while it decodes off the loop ([`Unlock::land_icon`]).
     waits: IconWaits,
 }
@@ -108,6 +111,15 @@ pub fn message(name: &str) -> String {
 
 fn message_rect(lines: usize) -> Rect {
     Rect::new(MSG_X, MSG_Y, MSG_W, LINE_H * lines.min(MSG_LINES) as i32)
+}
+
+/// The Caps Lock line's top and the status line's in a box grown by `dy`.
+fn status_tops(dy: i32, caps_lock: bool) -> [i32; 2] {
+    let caps_y = STATUS_Y + dy - LINE_H / 2;
+    match caps_lock {
+        true => [caps_y, caps_y + LINE_H],
+        false => [caps_y, STATUS_Y + dy],
+    }
 }
 
 /// `message` wrapped to its rect at `forms`' text size, its last line cut with "..." past
@@ -226,13 +238,11 @@ impl Unlock {
                 ),
             ]);
         }
+        let status_w = CLIENT.0 - LABEL_X - 16;
+        let [caps_y, status_y] = status_tops(dy, false);
         items.extend([
-            Item::label(
-                "status",
-                Rect::new(LABEL_X, STATUS_Y + dy, CLIENT.0 - LABEL_X - 16, LINE_H),
-                "",
-            )
-            .live(),
+            Item::label_at("caps_lock", LABEL_X, caps_y, status_w, "").live(),
+            Item::label_at("status", LABEL_X, status_y, status_w, "").live(),
             Item::button(
                 "ok",
                 Rect::new(OK_X, BTN_Y + dy, BUTTON_W, BUTTON_H),
@@ -258,6 +268,7 @@ impl Unlock {
             icons: &[ICON_NAME],
             form,
             busy: false,
+            caps_lock: false,
             waits: IconWaits::default(),
         }
     }
@@ -379,9 +390,31 @@ impl Unlock {
         self.sync_ok();
     }
 
+    /// Caps Lock's state, which the host reads as it draws the box ([`crate::caps_lock`]).
+    pub fn set_caps_lock(&mut self, on: bool) {
+        if self.caps_lock == on {
+            return;
+        }
+        self.caps_lock = on;
+        let said = match on {
+            true => reprisekit::tr!("unlock-caps-lock"),
+            false => String::new(),
+        };
+        self.form.set_text("caps_lock", &said);
+        let [_, status_y] = status_tops(self.design_size().1 - CLIENT.1, on);
+        if let Some(it) = self.form.item_mut("status") {
+            it.rect.y = status_y;
+        }
+    }
+
     #[cfg(test)]
     pub fn status(&self) -> &str {
-        match self.form.item("status").map(|i| &i.control) {
+        self.said("status")
+    }
+
+    #[cfg(test)]
+    fn said(&self, id: &str) -> &str {
+        match self.form.item(id).map(|i| &i.control) {
             Some(Control::Label { text, .. }) => text,
             _ => "",
         }
@@ -458,6 +491,8 @@ mod tests {
                 forms_of.push((format!("wrong{tag}"), d.form.clone()));
                 d.fail(&reprisekit::tr!("unlock-retype"));
                 forms_of.push((format!("retype{tag}"), d.form.clone()));
+                d.set_caps_lock(true);
+                forms_of.push((format!("caps{tag}"), d.form.clone()));
             }
             forms_of
         });
@@ -467,6 +502,52 @@ mod tests {
     /// A drive name that wraps the message past its lines at every text size.
     const LONG_NAME: &str = "Kingston DataTraveler Elite holding the family photo archive, \
         the scanned letters, the tax returns of every year and the backups of three laptops";
+
+    /// Caps Lock's line and a failure's, however long, are one line each between the last field
+    /// and the rule over the buttons, in every look and at every text size.
+    #[test]
+    fn caps_lock_and_a_failure_take_a_line_each_between_field_and_buttons() {
+        const LONG: &str = "The password prompt was open too long, so nothing was changed. \
+            Try again in a moment, or ask whoever set the drive up for its passphrase.";
+        let over = reprisekit::interfaces::overflows(|_, theme, text| {
+            let mut over = Vec::new();
+            for (field, again) in [("passphrase", None), ("confirm", Some("Again:"))] {
+                let words = Words {
+                    confirm: again.map(|label| Confirm {
+                        label: label.into(),
+                        mismatch: "They differ.".into(),
+                    }),
+                    ..Words::drive("VAULT")
+                };
+                let mut d = Unlock::new("sdc".into(), words, &["".into()], None);
+                d.fail(LONG);
+                d.set_caps_lock(true);
+                assert_eq!(d.said("caps_lock"), "Caps Lock is on.");
+                assert_eq!(d.status(), LONG, "the failure stays");
+                let (w, h) = theme.text.size(d.design_size());
+                let mut c = Canvas::new(w as u32, h as u32);
+                let paint = theme.paint();
+                form::draw(&mut c, text, &paint, &d.form, true, theme.fonts.size_px);
+                let rule = d.form.band.expect("a button band").y;
+                let ends = [field, "caps_lock", "status"].map(|id| d.form.rect(id).unwrap());
+                let mut past = |what: &'static str, by: i32| {
+                    if by > 0 {
+                        over.push((format!("{field} box"), what, by));
+                    }
+                };
+                past("caps lock over the field", ends[0].bottom() - ends[1].y);
+                past("status over caps lock", ends[1].bottom() - ends[2].y);
+                past(
+                    "status over the rule",
+                    ends[2].bottom() - theme.text.len(rule),
+                );
+                d.set_caps_lock(false);
+                assert_eq!((d.said("caps_lock"), d.status()), ("", LONG));
+            }
+            over
+        });
+        assert!(over.is_empty(), "{}", over.join("\n"));
+    }
 
     #[test]
     fn a_long_name_wraps_the_message_to_three_lines_ending_in_an_ellipsis() {

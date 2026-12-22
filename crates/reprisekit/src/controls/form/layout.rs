@@ -53,6 +53,22 @@ impl Form {
         }
     }
 
+    /// Item `i`'s [`Form::flowed`] rect grown over the label drawn beside it, the item before it,
+    /// unless the item starts so far right of its label that the [`View`](super::View) shows
+    /// little of it beside the label's start.
+    pub(crate) fn flowed_with_label(&self, i: usize) -> Rect {
+        let r = self.flowed(&self.items[i]);
+        let label = (i.checked_sub(1).map(|l| &self.items[l]))
+            .filter(|l| matches!(&l.control, Control::Label { text, .. } if !text.is_empty()))
+            .map(|l| self.flowed(l))
+            .filter(|l| l.x < r.x && l.y < r.bottom() && r.y < l.bottom())
+            .filter(|l| (self.view).is_none_or(|v| r.x - l.x <= v.rect.width * 3 / 4));
+        label.map_or(r, |l| {
+            let (x, y) = (l.x, l.y.min(r.y));
+            Rect::new(x, y, r.right() - x, l.bottom().max(r.bottom()) - y)
+        })
+    }
+
     /// `it`'s 100% rect after the notes the last draw flowed ([`Form::lay_out_notes`]): such a
     /// note takes its lines' height, an item at or below its bottom moves by the change and an
     /// item around it grows or shrinks by as much. Items the [`View`](super::View) keeps stay.
