@@ -104,6 +104,42 @@ fn a_disc_spreads_to_a_ring() {
     assert!(at(&h, 64, 32, 32).abs() < at(&h, 64, 32 + far, 32).abs());
 }
 
+#[test]
+fn a_small_drops_ring_is_as_high_on_the_diagonals_as_along_the_rows() {
+    let Some((mut r, fx)) = rig() else { return };
+    let mut p = pool(&mut r, &fx, 128, 128);
+    let step = Step::new(1.0, 60.0);
+    p.step(
+        &mut r,
+        &fx,
+        &[Splash::disc((64.5, 64.5), 2.0, -0.8)],
+        &[],
+        step,
+    )
+    .unwrap();
+    for _ in 0..50 {
+        p.step(&mut r, &fx, &[], &[], step).unwrap();
+    }
+    let h = p.heights(&mut r).unwrap();
+    // The highest crest within 8 degrees of `turn` in the lower right quarter.
+    let crest = |turn: f32| {
+        let mut top = 0.0f32;
+        for y in 0..60 {
+            for x in 0..60 {
+                let (dx, dy) = (x as f32, y as f32);
+                let near = (dy.atan2(dx).to_degrees() - turn).abs() <= 8.0;
+                if near && (20.0..58.0).contains(&dx.hypot(dy)) {
+                    top = top.max(at(&h, 128, 64 + x, 64 + y).abs());
+                }
+            }
+        }
+        top
+    };
+    let (row, diagonal) = (crest(0.0), crest(45.0));
+    let off = (diagonal / row - 1.0).abs();
+    assert!(off < 0.15, "{row} along a row, {diagonal} on the diagonal");
+}
+
 /// How far from a disc's centre its leading crest lies after half a
 /// second of undamped steps at `hz`: the outermost texel along the row
 /// through the centre still moved by 1% of the splash.
@@ -137,7 +173,7 @@ fn waves_travel_as_far_a_second_at_any_rate() {
         (at240 - at60).abs() <= 1,
         "{at60} at 60 Hz, {at240} at 240 Hz"
     );
-    // Below the reference rate the speed holds at its stable limit:
+    // Below the reference rate the speed a step holds:
     // about half as far in half the steps.
     assert!(
         (at30 - at60 / 2).abs() <= 3,

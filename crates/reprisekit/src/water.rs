@@ -385,7 +385,7 @@ impl Energy {
 pub struct Step {
     pub damping: f32,
     /// The wave speed squared, texels a step: 0.5 at the reference rate, falling with the square of the
-    /// rate above it; below it stays at 0.5 (the most that is stable) and waves slow with the rate.
+    /// rate above it; below it stays at 0.5 (past 0.75 the field is unstable) and waves slow with the rate.
     pub c2: f32,
 }
 
@@ -581,7 +581,11 @@ mod tests {
         let fast = Step::new(0.985, 120.0);
         assert!((fast.damping - 0.985f32.sqrt()).abs() < 1e-6);
         assert_eq!(fast.c2, 0.125, "a quarter: waves cross half as far a step");
-        assert_eq!(Step::new(0.985, 30.0).c2, 0.5, "the stable limit holds");
+        assert_eq!(
+            Step::new(0.985, 30.0).c2,
+            0.5,
+            "no faster below the reference rate"
+        );
     }
 
     #[test]
