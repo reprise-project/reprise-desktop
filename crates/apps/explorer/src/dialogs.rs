@@ -1727,7 +1727,10 @@ impl Explorer {
                     // The folder shown goes, from its Folders node: the keyboard leaves the tree
                     // for a view with nothing selected, so a held Delete finds nothing more to
                     // take.
-                    let shown = self.place.path();
+                    let shown = match &self.place {
+                        place::Place::Archive(file, _) => Some(file.clone()),
+                        place => place.path(),
+                    };
                     let goes = shown.is_some_and(|dir| c.paths.iter().any(|p| dir.starts_with(p)));
                     if self.focus == crate::Focus::Tree && goes {
                         self.focus = crate::Focus::View;
@@ -1781,7 +1784,10 @@ impl Explorer {
                     None => Reply::none(),
                 }
             }
-            Dialog::Replace(r) => self.paste_dismissed(r.pending, r.asker, ctx),
+            Dialog::Replace(r) => {
+                self.end_look();
+                self.paste_dismissed(r.pending, r.asker, ctx)
+            }
             Dialog::Paste(p) => {
                 let (pending, asker) = *p;
                 self.paste_dismissed(pending, asker, ctx)
@@ -1852,11 +1858,12 @@ impl Explorer {
         }
     }
 
-    fn replace_answered(&mut self, c: replacebox::Choice, ctx: &mut Ctx) -> Reply {
+    pub(crate) fn replace_answered(&mut self, c: replacebox::Choice, ctx: &mut Ctx) -> Reply {
         use reprisefs::replace::Answer;
         let Some(Dialog::Replace(r)) = self.take_up() else {
             return Reply::none();
         };
+        self.end_look();
         let ReplaceAsk {
             mut asker,
             pending,

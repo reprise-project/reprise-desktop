@@ -98,3 +98,25 @@ fn an_answer_stops_the_reading() {
     ex.dismiss_up(&mut ctx);
     assert!(stop.load(Ordering::Relaxed));
 }
+
+/// However the prompt closes, a picture still to be made is not.
+#[test]
+fn an_answer_drops_the_pictures_not_made() {
+    let mut ctx = test_ctx();
+    let red = png([255, 0, 0]);
+    let closes: [fn(&mut Explorer, &mut Ctx); 2] = [
+        |ex, ctx| drop(ex.dismiss_up(ctx)),
+        |ex, ctx| drop(ex.replace_answered(replacebox::Choice::No, ctx)),
+    ];
+    for close in closes {
+        let (t, mut ex) = asked("a.png", &red, &red, &mut ctx);
+        let late = t.path().join("late.png");
+        let at = (ex.look_generation, ctx.icons.scale());
+        let thumbs = ex.look_thumbs.as_mut().expect("two pictures");
+        // Its file is never there, so nothing answers for it while the prompt is up.
+        thumbs.request(late.clone(), at.0, at.1);
+        close(&mut ex, &mut ctx);
+        assert!(ex.dialog().is_none());
+        assert!(!ex.look_thumbs.as_ref().expect("kept").asked(&late, at.1));
+    }
+}

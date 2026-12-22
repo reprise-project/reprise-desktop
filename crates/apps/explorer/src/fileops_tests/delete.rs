@@ -296,6 +296,34 @@ fn a_tree_delete_asks_with_the_confirmation_off_and_a_second_press_deletes_nothi
     }
 }
 
+/// The delete of a folder from its Folders node in a window showing an archive inside it takes the
+/// keyboard out of the tree too.
+#[test]
+fn deleting_the_folder_of_the_archive_shown_leaves_the_tree() {
+    use reprisekit::controls::form;
+    use reprisekit::textedit::keysym;
+    let _guard = lock(&TRASH_ENV);
+    let home = tempfile::tempdir().expect("a temp dir");
+    let _data_home = DataHome::set(home.path());
+    let dir = home.path().join("up").join("folder");
+    std::fs::create_dir_all(&dir).expect("mkdir");
+    let mut ctx = test_ctx();
+    let node = Place::Folder(dir.clone());
+    let mut ex = crate::tests::test_explorer(node.clone(), &mut ctx);
+    ex.folders.show_hidden = true;
+    ex.build_tree(&mut ctx);
+    ex.tree_follow(&node, &mut ctx);
+    ex.tree.selected = ex.tree_path_of(&node);
+    ex.focus = crate::Focus::Tree;
+    press_in_the_tree(&mut ex, &mut ctx, keysym::DELETE, false, false);
+    crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());
+    ex.place = Place::Archive(dir.join("a.zip"), "in".into());
+    ex.dialog_outcome(form::Event::Default, &mut ctx);
+    ex.finish_puts(&mut ctx);
+    assert!(!dir.exists());
+    assert_eq!(ex.focus, crate::Focus::View);
+}
+
 /// Yes to the delete of a Folders node that is neither the folder shown nor above it leaves the
 /// keyboard in the tree and the view's selection as it was.
 #[test]
