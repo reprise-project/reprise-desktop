@@ -351,20 +351,17 @@ fn add_in(data: &Path, file: &Path, inside: &Inside, locales: &[String]) -> io::
     })
 }
 
-/// Takes back what [`add`] put in the Start menu for `file`.
+/// Takes the entry [`add`] made for `file` out of the Start menu. Its icon file stays: a desktop
+/// icon made from the entry wears it.
 pub fn remove(file: &Path) -> io::Result<()> {
     remove_in(&data()?, file)
 }
 
 fn remove_in(data: &Path, file: &Path) -> io::Result<()> {
-    let (entry, icon) = files(data, file);
-    for path in [entry, icon] {
-        match std::fs::remove_file(path) {
-            Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
-            _ => {}
-        }
+    match std::fs::remove_file(files(data, file).0) {
+        Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
+        _ => Ok(()),
     }
-    Ok(())
 }
 
 #[cfg(test)]
@@ -495,7 +492,7 @@ mod tests {
     }
 
     #[test]
-    fn an_added_appimage_opens_as_its_own_icon_does_and_is_removed_whole() {
+    fn an_added_appimage_opens_as_its_own_icon_does_and_its_icon_outlives_its_entry() {
         let t = tempfile::tempdir().unwrap();
         let file = t.path().join("My $Tool 100%.AppImage");
         std::fs::write(&file, "").unwrap();
@@ -532,7 +529,7 @@ mod tests {
         assert!(text.contains("Name=Eszk\u{f6}z\n"), "{text}");
         remove_in(t.path(), &file).unwrap();
         remove_in(t.path(), &file).unwrap();
-        assert!(!entry.exists() && !icon.exists());
+        assert!(!entry.exists() && icon.exists());
     }
 
     #[test]

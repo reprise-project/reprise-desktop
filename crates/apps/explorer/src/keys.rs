@@ -404,7 +404,8 @@ impl Explorer {
         }
         // An unmounted drive mounts, and a server connects, only on a click or Open, not as the
         // selection passes it.
-        let waits = |p: &crate::place::Place| self.unmounted_at(p).is_some() || p.connects();
+        let waits =
+            |p: &crate::place::Place| self.unmounted_at(p).is_some() || self.awaits_server(p);
         match self.tree.selected.clone().and_then(|p| self.place_of(&p)) {
             Some(p) if p != self.place && !waits(&p) => self.go(p, ctx),
             _ => Reply::redraw(),

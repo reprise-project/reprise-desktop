@@ -2328,3 +2328,25 @@ fn play_with_no_installed_player_says_so_and_opens_no_chooser() {
         );
     }
 }
+
+#[test]
+fn network_says_what_is_missing_over_the_servers_found_all_the_same() {
+    use reprisefs::netshare::browse::Missing;
+    let mut ctx = test_ctx();
+    let mut ex = test_explorer(Place::Computer, &mut ctx);
+    ex.items = vec![item("nas", false, 0, "Server", None)];
+    for (missing, says) in [
+        (Missing::Gvfs, "Finding servers needs gvfs,"),
+        (Missing::Smb, "Finding SMB servers needs gvfs's SMB"),
+    ] {
+        ex.unread = Some(crate::place::Unread::Missing(missing));
+        ex.sv.selection.clear();
+        ex.refresh_chrome(&mut ctx);
+        let text = &ex.status.panels[0].text;
+        assert!(text.starts_with(says), "{text}");
+        ex.sv.selection.set_only(Some(0));
+        ex.refresh_chrome(&mut ctx);
+        let text = &ex.status.panels[0].text;
+        assert!(!text.starts_with(says), "one server picked: {text}");
+    }
+}

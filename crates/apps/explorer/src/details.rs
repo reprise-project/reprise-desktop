@@ -93,8 +93,8 @@ impl Explorer {
             icon: icon.map(|ic| (*ic).clone()),
             title: self.title_of(&self.place),
             subtitle: match self.unread {
-                Some(_) => String::new(),
-                None => tr!("details-pane-items", count = self.items.len()),
+                Some(_) if self.items.is_empty() => String::new(),
+                _ => tr!("details-pane-items", count = self.items.len()),
             },
             rows,
         }

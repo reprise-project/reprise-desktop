@@ -46,8 +46,18 @@ impl Kind {
     }
 }
 
-/// What `uri` holds: [`ROOT`]'s servers, or a mounted SMB server's shares. Sorted by name.
-pub fn list(uri: &str) -> Result<Vec<Entry>, Problem> {
+/// What is not installed, so [`ROOT`] lists fewer servers than there are.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Missing {
+    Gvfs,
+    /// gvfs is there without its SMB backend.
+    Smb,
+}
+
+/// What `uri` holds: [`ROOT`]'s servers with what finding them misses, or a mounted SMB server's
+/// shares. Sorted by name.
+pub fn list(uri: &str) -> Result<(Vec<Entry>, Option<Missing>), Problem> {
+    let mut missing = None;
     let mut out = if uri == ROOT {
         let avahi = std::thread::spawn(avahi);
         let listed = run_gio(
@@ -55,15 +65,16 @@ pub fn list(uri: &str) -> Result<Vec<Entry>, Problem> {
             GIO_WAIT,
         )
         .map(|o| parse_list(&o));
-        let unlisted = listed.as_ref().err().cloned().map(without_gvfs);
+        missing = match listed.as_ref().err().cloned().map(without_gvfs) {
+            Some(Problem::NoGio) => Some(Missing::Gvfs),
+            Some(_) => None,
+            None => reprisebus::wait(without_smb()).then_some(Missing::Smb),
+        };
         let mut found = listed.unwrap_or_default();
         for e in avahi.join().unwrap_or_default() {
             if !found.iter().any(|f| f.uri == e.uri) {
                 found.push(e);
             }
-        }
-        if found.is_empty() && unlisted == Some(Problem::NoGio) {
-            return Err(Problem::NoGio);
         }
         found
     } else {
@@ -73,7 +84,37 @@ pub fn list(uri: &str) -> Result<Vec<Entry>, Problem> {
         )?)
     };
     out.sort_by_key(|e| e.name.to_lowercase());
-    Ok(out)
+    Ok((out, missing))
+}
+
+/// Whether the gvfs that just listed [`ROOT`] says it has no SMB backend.
+async fn without_smb() -> bool {
+    let Ok(conn) = reprisebus::session() else {
+        return false;
+    };
+    let path = super::TRACKER_PATH;
+    let reply = (conn.call_method(
+        Some(super::DAEMON),
+        path,
+        Some(super::TRACKER),
+        "ListMountableInfo",
+        &(),
+    ))
+    .await;
+    match reply.and_then(|m| m.body().deserialize::<Vec<Mountable>>()) {
+        Ok(kinds) => lacks_smb(&kinds),
+        Err(e) => {
+            log::info!("no list of gvfs's backends ({e})");
+            false
+        }
+    }
+}
+
+/// `ListMountableInfo`'s item: `(type, scheme, scheme_aliases, default_port, host_is_inet)`.
+type Mountable = (String, String, Vec<String>, i32, bool);
+
+fn lacks_smb(kinds: &[Mountable]) -> bool {
+    !kinds.is_empty() && !kinds.iter().any(|k| k.0.starts_with("smb"))
 }
 
 /// gio without gvfs knows no `network` address, which it words as an operation not supported.
@@ -151,6 +192,17 @@ mod tests {
         );
         let other = Problem::Other("Input/output error".into());
         assert_eq!(says("gio: network:///: Input/output error\n"), other);
+    }
+
+    #[test]
+    fn gvfs_without_an_smb_backend_is_told_from_one_that_lists_none() {
+        let kinds = |names: &[&str]| -> Vec<Mountable> {
+            let kind = |n: &&str| (n.to_string(), n.to_string(), Vec::new(), 0, true);
+            names.iter().map(kind).collect()
+        };
+        assert!(lacks_smb(&kinds(&["sftp", "network"])));
+        assert!(!lacks_smb(&kinds(&["sftp", "smb-share", "smb-browse"])));
+        assert!(!lacks_smb(&[]), "nothing known");
     }
 
     #[test]

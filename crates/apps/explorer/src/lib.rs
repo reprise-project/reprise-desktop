@@ -2185,14 +2185,27 @@ impl Explorer {
             };
         }
         if let Place::Network(uri) = &place
-            && place.connects()
+            && self.awaits_server(&place)
         {
-            // A share pinned or among the Favorites.
+            // A share or server pinned or among the Favorites.
             return match reprisefs::netshare::folder_of(uri, &self.shares.shares) {
                 Some(at) => self.go(Place::Folder(at), ctx),
                 None => self.connect_to(uri, ctx),
             };
         }
+        self.arrive(place, ctx)
+    }
+
+    /// Whether going to `place` connects first: a share by its address, or a server whose shares
+    /// the window neither shows nor reads.
+    pub(crate) fn awaits_server(&self, place: &Place) -> bool {
+        let shown = *place == self.place && self.unread.is_none();
+        let read = self.reading.as_ref().is_some_and(|r| r.key.0 == *place);
+        place.connects() || place.is_server() && !shown && !read
+    }
+
+    /// [`Explorer::go`] to a place that can be listed, as a server just connected.
+    pub(crate) fn arrive(&mut self, place: Place, ctx: &mut Ctx) -> Reply {
         if place == self.place {
             // Going where the window already is drops another place still being read.
             if let Some(r) = self.reading.take_if(|r| r.key.0 != place) {
@@ -3216,8 +3229,8 @@ impl Explorer {
         let unread = match &self.unread {
             Some(place::Unread::Failed) => Some(tr!("folder-unreadable")),
             Some(place::Unread::Silent(why)) => Some(tr!("folder-silent", why = why.as_str())),
-            Some(place::Unread::NoGvfs) => Some(tr!("network-needs-gvfs")),
-            _ => None,
+            Some(why) => why.missing_text(),
+            None => None,
         };
         let (shown, act) = match (items.is_empty(), self.narrow.applied.is_empty()) {
             (false, _) => (None, NoteAct::None),

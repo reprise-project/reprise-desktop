@@ -326,8 +326,14 @@ impl Explorer {
         {
             self.status.panels[0].text = tr!("status-narrowed", objects = self.items.len());
         }
-        if self.unread.is_some() {
-            self.status.panels[0].text.clear();
+        if let Some(why) = &self.unread {
+            match why.missing_text() {
+                Some(text) if chosen.is_empty() && !self.items.is_empty() => {
+                    self.status.panels[0].text = text;
+                }
+                _ if self.items.is_empty() => self.status.panels[0].text.clear(),
+                _ => {}
+            }
         }
         if self.search.no_tool() {
             self.status.panels[0].text = reprisefs::search::no_tool();

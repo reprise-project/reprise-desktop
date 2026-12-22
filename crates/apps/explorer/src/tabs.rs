@@ -356,8 +356,8 @@ impl Explorer {
 
     /// Middle-click on a folder and its menu's Open in New Tab: a tab behind the open one.
     pub(crate) fn open_in_new_tab(&mut self, place: Place, ctx: &mut Ctx) -> Reply {
-        // A pinned share connects in this tab: till then it has no folder to list.
-        if place.connects() {
+        // A pinned share or server connects in this tab: till then it has nothing to list.
+        if self.awaits_server(&place) {
             return self.go(place, ctx);
         }
         let label = self.title_of(&place);
@@ -584,7 +584,7 @@ mod tests {
             "Computer".into(),
         ];
         assert_eq!(r.spawn, [argv]);
-        ex.go(Place::Network("smb://nas/".into()), &mut ctx);
+        ex.arrive(Place::Network("smb://nas/".into()), &mut ctx);
         let r = ex.run(Command::NewWindow, &mut ctx);
         let argv: Vec<OsString> = vec![
             "reprise-explorer".into(),

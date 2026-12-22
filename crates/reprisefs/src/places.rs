@@ -374,7 +374,7 @@ pub fn dialog_places_in(recent: bool, dirs: &UserDirs) -> Vec<DialogPlace> {
 /// [`dialog_places_in`] and then a tile for each of `pins`, greyed where its folder is not there
 /// or its share is not among the connected `shares`.
 /// A pin of a folder a built-in tile already shows (Ubuntu's default bookmarks name Documents and
-/// Downloads) is left out.
+/// Downloads) or of a bare server, which holds no file, is left out.
 pub fn dialog_places_with(
     recent: bool,
     dirs: &UserDirs,
@@ -386,7 +386,8 @@ pub fn dialog_places_with(
     let built_in: Vec<PathBuf> = places.iter().filter_map(|p| p.dir.clone()).collect();
     let new = pins
         .iter()
-        .filter(|p| !matches!(&p.target, Target::Folder(dir) if built_in.contains(dir)));
+        .filter(|p| !matches!(&p.target, Target::Folder(dir) if built_in.contains(dir)))
+        .filter(|p| !p.target.is_server());
     places.extend(new.map(|p| DialogPlace {
         label: p.label.clone(),
         icon: "folder",

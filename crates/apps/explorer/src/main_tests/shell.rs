@@ -48,14 +48,14 @@ fn key(sym: u32, utf8: Option<&str>, alt: bool) -> KeyInput {
     }
 }
 
-/// The arrows pass a pinned share that is not connected as they pass an unmounted drive; Enter
+/// The arrows pass a pinned share or server that is not connected as they pass an unmounted drive; Enter
 /// connects to it.
 #[test]
 fn a_disconnected_share_in_the_navigation_pane_connects_on_enter_and_not_on_an_arrow() {
     let mut ctx = glass(false);
     let (dir, mut ex) = in_folder(&mut ctx);
     let file = dir.path().join("bookmarks");
-    std::fs::write(&file, "smb://nas/public\nsftp://bob@box/srv\n").expect("write");
+    std::fs::write(&file, "smb://nas/public\nsftp://bob@box/srv\nsmb://den\n").expect("write");
     let pins = reprisefs::pins::Pins::start_at(file, || {});
     pins.wait_first(std::time::Duration::from_secs(10));
     ex.pins = Some(pins);
@@ -65,13 +65,16 @@ fn a_disconnected_share_in_the_navigation_pane_connects_on_enter_and_not_on_an_a
         let place = Place::Network(uri.into());
         ex.tree_path_of(&place).expect("the server's node")
     };
-    let (nas, bob) = (
-        node(&ex, "smb://nas/public"),
-        node(&ex, "sftp://bob@box/srv"),
-    );
+    let [nas, bob, den] =
+        ["smb://nas/public", "sftp://bob@box/srv", "smb://den/"].map(|uri| node(&ex, uri));
     ex.focus = Focus::Tree;
     ex.tree.selected = Some(nas.clone());
-    for (sym, at) in [(keysym::DOWN, &bob), (keysym::UP, &nas)] {
+    for (sym, at) in [
+        (keysym::DOWN, &bob),
+        (keysym::DOWN, &den),
+        (keysym::UP, &bob),
+        (keysym::UP, &nas),
+    ] {
         ex.key(key(sym, None, false), &mut ctx);
         assert_eq!(ex.tree.selected.as_ref(), Some(at));
         assert!(ex.connection.is_none() && ex.dialog().is_none());
