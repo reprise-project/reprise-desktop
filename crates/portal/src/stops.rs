@@ -35,13 +35,34 @@ pub struct Stops(Arc<Mutex<Book>>);
 #[derive(Default)]
 struct Book {
     /// Each with the grant last asked about, as its token held it.
-    asking: BTreeMap<(Kind, String), Option<String>>,
+    asking: Asking,
     /// How many times each app was stopped since the portal started.
     counts: HashMap<String, u64>,
     /// Where `asking` outlives the portal, a kind, an app id and any grant a line, between tabs; None keeps it in memory.
     file: Option<PathBuf>,
     /// The last save failed; the next Stop or start saves again.
     unsaved: bool,
+    /// `file` is there but could not be read: every remembered start asks, as any may be of an app
+    /// it lists, and it is not written over. Each save reads it again first.
+    unread: bool,
+}
+
+type Asking = BTreeMap<(Kind, String), Option<String>>;
+
+/// What `file` lists; a missing one lists nothing. Blocking.
+fn read_state(file: &Path) -> std::io::Result<Asking> {
+    let text = match std::fs::read(file) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+        read => read?,
+    };
+    let entry = |l: &str| {
+        let mut parts = l.splitn(3, '\t');
+        let (word, app) = (parts.next()?, parts.next()?);
+        let kind = Kind::ALL.into_iter().find(|k| k.word() == word)?;
+        Some(((kind, app.to_string()), parts.next().map(String::from)))
+    };
+    let text = String::from_utf8_lossy(&text);
+    Ok(text.lines().filter_map(entry).collect())
 }
 
 impl Stops {
@@ -51,25 +72,14 @@ impl Stops {
     }
 
     fn kept_in(file: PathBuf) -> Stops {
-        let text = match std::fs::read(&file) {
-            Ok(t) => String::from_utf8_lossy(&t).into_owned(),
-            Err(e) => {
-                if e.kind() != std::io::ErrorKind::NotFound {
-                    log::warn!("{}: {e}", file.display());
-                }
-                String::new()
-            }
-        };
-        let asking = (text.lines())
-            .filter_map(|l| {
-                let mut parts = l.splitn(3, '\t');
-                let (word, app) = (parts.next()?, parts.next()?);
-                let kind = Kind::ALL.into_iter().find(|k| k.word() == word)?;
-                Some(((kind, app.to_string()), parts.next().map(String::from)))
-            })
-            .collect();
+        let read = read_state(&file);
+        if let Err(e) = &read {
+            log::warn!("{}: {e}; every remembered share asks", file.display());
+        }
         Stops(Arc::new(Mutex::new(Book {
-            asking,
+            unread: read.is_err(),
+            unsaved: read.is_err(),
+            asking: read.unwrap_or_default(),
             file: Some(file),
             ..Book::default()
         })))
@@ -90,11 +100,17 @@ impl Stops {
 
     /// Whether `app`'s next start from a remembered permission of `kind` asks.
     pub fn asks(&self, kind: Kind, app: &str) -> bool {
-        let book = lock(&self.0);
+        let mut book = lock(&self.0);
         if book.unsaved {
             self.save();
         }
-        book.asking.contains_key(&(kind, app.to_string()))
+        let key = (kind, app.to_string());
+        if book.unread {
+            // Listed as one that asks, its grant is held as a stopped app's is.
+            book.asking.entry(key).or_default();
+            return true;
+        }
+        book.asking.contains_key(&key)
     }
 
     /// Hold `grant`, which a start of `app` is asked about or was stopped with, or None to let the
@@ -136,6 +152,25 @@ impl Stops {
         let book = self.0.clone();
         blocking::unblock(move || {
             let _turn = lock(&WRITE);
+            let unread = {
+                let b = lock(&book);
+                b.file.clone().filter(|_| b.unread)
+            };
+            if let Some(file) = unread {
+                let read = read_state(&file);
+                let mut b = lock(&book);
+                b.unread = read.is_err();
+                b.unsaved = b.unread;
+                match read {
+                    Ok(listed) => {
+                        for (key, grant) in listed {
+                            let held = b.asking.entry(key).or_default();
+                            *held = held.take().or(grant);
+                        }
+                    }
+                    Err(_) => return,
+                }
+            }
             let (file, text) = {
                 let b = lock(&book);
                 let line = |((kind, app), grant): (&(Kind, String), &Option<String>)| {
@@ -216,6 +251,37 @@ mod tests {
         assert!(s.asks(Kind::Control, APP) && !s.asks(Kind::Screen, APP));
         let held = s.held(Kind::Control, APP);
         assert_eq!(held.as_deref(), Some("remote-desktop:3"));
+    }
+
+    #[test]
+    fn an_unreadable_list_makes_every_app_ask_and_is_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("shares-stopped");
+        std::os::unix::fs::symlink(&file, &file).unwrap();
+        let s = Stops::kept_in(file.clone());
+        assert!(s.asks(Kind::Screen, APP) && s.asks(Kind::Control, APP));
+        let grant = Some("output:DP-1".to_string());
+        s.hold(Kind::Screen, APP, grant.clone());
+        assert_eq!(s.held(Kind::Screen, APP), grant);
+        assert!(s.begin(Kind::Screen, APP, s.count(APP), true));
+        assert!(s.asks(Kind::Screen, APP), "allowed once, it asks again");
+
+        let mended = dir.path().join("mended");
+        let listed = "screen\torg.example.A\toutput:DP-2\nscreen\torg.example.B\n\
+                      control\torg.example.A\tremote-desktop:3\n";
+        std::fs::write(&mended, listed).unwrap();
+        std::fs::rename(&mended, &file).unwrap();
+        s.stop(APP);
+        until("read", || !lock(&s.0).unread && !lock(&s.0).unsaved);
+        assert!(s.asks(Kind::Screen, "org.example.B"), "listed before");
+        assert!(s.asks(Kind::Control, APP), "stopped since");
+        let held = s.held(Kind::Control, APP);
+        assert_eq!(
+            held.as_deref(),
+            Some("remote-desktop:3"),
+            "the list's grant"
+        );
+        assert!(!s.asks(Kind::Screen, "org.example.C"));
     }
 
     #[test]
