@@ -94,17 +94,17 @@ impl Drag {
 
     /// The sheet scrolled `by` window px under the resting pointer, as when the view follows a
     /// drag past its edge: the size follows as [`Drag::motion`] does; true when it changed.
-    pub fn scrolled(&mut self, by: (i32, i32), unit: i32, max: i32) -> bool {
+    pub fn scrolled(&mut self, by: (i32, i32), unit: (i32, i32), max: i32) -> bool {
         self.start = (self.start.0 - by.0, self.start.1 - by.1);
         self.motion(self.at, unit, max)
     }
 
-    /// Follows the pointer to `at`, a sheet px every `unit` window px, each side held to
+    /// Follows the pointer to `at`, `q` sheet px every `p` window px, each side held to
     /// `1..=max`; true when the size changed.
-    pub fn motion(&mut self, at: (i32, i32), unit: i32, max: i32) -> bool {
+    pub fn motion(&mut self, at: (i32, i32), (p, q): (i32, i32), max: i32) -> bool {
         self.at = at;
-        let unit = unit.max(1);
-        let side = |from: i32, d: i32| (from + (2 * d + unit).div_euclid(2 * unit)).clamp(1, max);
+        let p = p.max(1);
+        let side = |from: i32, d: i32| (from + (2 * d * q + p).div_euclid(2 * p)).clamp(1, max);
         let (mx, my) = self.handle.moves();
         let size = (
             if mx {
@@ -290,19 +290,21 @@ mod tests {
     #[test]
     fn a_drag_moves_only_the_sides_its_handle_holds_and_keeps_them_in_range() {
         let mut d = Drag::new(Handle::Right, (45, 13), (40, 20));
-        assert!(d.motion((55, 30), 1, 100));
+        assert!(d.motion((55, 30), (1, 1), 100));
         assert_eq!(d.size, (50, 20), "the right handle keeps the height");
         let mut d = Drag::new(Handle::Bottom, (23, 25), (40, 20));
-        d.motion((0, 20), 1, 100);
+        d.motion((0, 20), (1, 1), 100);
         assert_eq!(d.size, (40, 15), "the bottom handle keeps the width");
         let mut d = Drag::new(Handle::Corner, (45, 25), (40, 20));
-        d.motion((45 + 9, 25 - 7), 4, 100);
+        d.motion((45 + 9, 25 - 7), (4, 1), 100);
         assert_eq!(d.size, (42, 18), "a sheet px per 4 window px, rounded");
-        assert!(!d.motion((45 + 8, 25 - 9), 4, 100), "still 42x18");
-        d.motion((-500, 1000), 1, 100);
+        assert!(!d.motion((45 + 8, 25 - 9), (4, 1), 100), "still 42x18");
+        d.motion((45 + 5, 25 - 3), (1, 2), 100);
+        assert_eq!(d.size, (50, 14), "two sheet px every window px");
+        d.motion((-500, 1000), (1, 1), 100);
         assert_eq!(d.size, (1, 100), "held to 1..=max");
         assert!(d.resized());
-        d.motion((45, 25), 1, 100);
+        d.motion((45, 25), (1, 1), 100);
         assert!(!d.resized(), "back where it started");
     }
 
@@ -310,14 +312,14 @@ mod tests {
     fn a_drag_past_the_view_reads_how_far_along_its_axes_and_follows_a_scroll() {
         let view = Rect::new(10, 10, 100, 80);
         let mut d = Drag::new(Handle::Right, (60, 40), (50, 30));
-        d.motion((130, 200), 1, 1000);
+        d.motion((130, 200), (1, 1), 1000);
         assert_eq!(d.past(view), (21, 0), "the right handle ignores the height");
         let mut c = Drag::new(Handle::Corner, (60, 40), (50, 30));
-        c.motion((5, 95), 1, 1000);
+        c.motion((5, 95), (1, 1), 1000);
         assert_eq!(c.past(view), (-5, 6));
-        c.motion((50, 50), 1, 1000);
+        c.motion((50, 50), (1, 1), 1000);
         assert_eq!(c.past(view), (0, 0));
-        assert!(d.scrolled((16, 0), 2, 1000));
+        assert!(d.scrolled((16, 0), (2, 1), 1000));
         assert_eq!(
             d.size,
             (50 + (130 + 16 - 60) / 2, 30),
