@@ -257,7 +257,10 @@ pub fn make(
 ) {
     match effect {
         Effect::Glass => drop(glass.glass_fx(renderer)),
-        Effect::Flip => drop(glass.flip_fx(renderer)),
+        Effect::Flip => {
+            drop(glass.flip_fx(renderer));
+            drop(crate::dimfold::dim_fx(renderer));
+        }
         Effect::Strokes => drop(glass.stroke_fx(renderer)),
         Effect::Ripples => drop(water.ripples_fx(renderer)),
         Effect::Fluid => drop(water.fluid_fx(renderer)),

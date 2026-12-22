@@ -196,6 +196,7 @@ mod dialog;
 mod dialogdrop;
 mod dialogview;
 mod dim;
+mod dimfold;
 mod dirwatch;
 mod dragview;
 mod editkeys;

@@ -15,7 +15,7 @@ use smithay::{
             render_elements,
             surface::WaylandSurfaceRenderElement,
             texture::TextureRenderElement,
-            utils::{Relocate, RelocateRenderElement, RescaleRenderElement},
+            utils::{RelocateRenderElement, RescaleRenderElement},
         },
         gles::{GlesRenderer, GlesTexture},
     },
@@ -33,6 +33,7 @@ render_elements! {
     Grown=RescaleRenderElement<WaylandSurfaceRenderElement<GlesRenderer>>,
     Memory=MemoryRenderBufferRenderElement<GlesRenderer>,
     Scene=RelocateRenderElement<reprisescene::SceneElement<GlesRenderer>>,
+    Dimmed=RelocateRenderElement<crate::dimfold::Dimmed>,
     Tint=crate::nightlight::tint::TintElement,
     Zoom=TextureRenderElement<GlesTexture>,
     Filtered=reprisefx::ColorElement,
@@ -108,17 +109,10 @@ pub fn untinted_elements(
         scanout: scene.scanout,
         ..v
     });
-    out.extend(
-        view.into_iter()
-            .flat_map(|v| scene.scene.render_elements(renderer, &v))
-            .map(|e| {
-                OutputElement::Scene(RelocateRenderElement::from_element(
-                    e,
-                    shift,
-                    Relocate::Relative,
-                ))
-            }),
-    );
+    if let Some(view) = view {
+        let elements = scene.scene.render_elements(renderer, &view);
+        out.extend(crate::dimfold::placed(renderer, elements, &view, shift));
+    }
     out
 }
 
