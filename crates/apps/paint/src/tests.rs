@@ -4822,7 +4822,7 @@ fn a_recovered_photo_still_has_its_date_taken() {
 }
 
 #[test]
-fn a_photo_whose_exif_is_broken_saves_without_it() {
+fn a_photo_whose_exif_is_broken_says_so_before_the_first_save_drops_it() {
     use image::ImageEncoder as _;
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("photo.jpg");
@@ -4840,10 +4840,62 @@ fn a_photo_whose_exif_is_broken_saves_without_it() {
         let mut p = Paint::new(Some(path.clone()));
         p.doc.dirty = true;
         p.save();
-        assert!(!p.doc.dirty && prompt_text(&p).is_none());
+        assert!(prompt_text(&p).unwrap().contains("Its Exif is dropped."));
+        let what = p.prompt.close().unwrap();
+        p.answered(what, Some(0));
+        assert!(!p.doc.dirty);
         assert_eq!(stated(&path), None);
         assert_eq!(file::load(&path).unwrap().w, 2);
     }
+}
+
+#[test]
+fn a_save_over_a_photo_keeps_its_title_and_asks_once_before_other_text_goes() {
+    let packet = "http://ns.adobe.com/xap/1.0/\0<rdf:RDF xmlns:rdf=\
+         'http://www.w3.org/1999/02/22-rdf-syntax-ns#'><rdf:Description xmlns:dc=\
+         'http://purl.org/dc/elements/1.1/' xmlns:my='http://example.org/' dc:title='Kapu' \
+         my:Place='yard'/></rdf:RDF>";
+    let len = (packet.len() as u16 + 2).to_be_bytes();
+    let segment = [&[0xff, 0xe1], &len[..], packet.as_bytes()].concat();
+    let photo = reprisefs::orient::with_segment(&dated_jpeg(), &segment).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("photo.jpg");
+    std::fs::write(&path, &photo).unwrap();
+    let holds = |path: &Path, what: &[u8]| {
+        let bytes = std::fs::read(path).unwrap();
+        bytes.windows(what.len()).any(|w| w == what)
+    };
+    let mut p = Paint::new(Some(path.clone()));
+    p.doc.dirty = true;
+    p.save();
+    let asked = prompt_text(&p).unwrap();
+    assert!(
+        asked.contains("about the picture. Some of its text is dropped.\n"),
+        "{asked}"
+    );
+    let what = p.prompt.close().unwrap();
+    p.answered(what, Some(1));
+    assert!(p.doc.dirty && std::fs::read(&path).unwrap() == photo, "No");
+
+    p.confirm(Then::New);
+    let what = p.prompt.close().unwrap();
+    p.answered(what, Some(0));
+    assert!(p.doc.dirty, "asked again on the way to a new picture");
+    let what = p.prompt.close().unwrap();
+    p.answered(what, Some(0));
+    assert!(p.path.is_none(), "the new picture came after the save");
+    assert!(holds(&path, b"Kapu") && !holds(&path, b"yard"));
+
+    let mut p = Paint::new(Some(path.clone()));
+    p.doc.dirty = true;
+    p.save();
+    assert!(
+        prompt_text(&p).is_none() && !p.doc.dirty,
+        "nothing left to lose"
+    );
+    p.saveas_dialog();
+    p.saveas_driven(Driven::Picked(dir.path().join("copy.png")));
+    assert!(holds(&dir.path().join("copy.png"), b"Kapu"));
 }
 
 #[test]

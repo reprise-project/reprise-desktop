@@ -651,6 +651,7 @@ fn a_moving_picture_steps_its_frames_as_they_come_due() {
             rewrite: save::Rewrite::ScreenOnly(save::Why::Type),
             over: save::Over::Never,
             exif: save::ExifFate::None,
+            text: Default::default(),
             profile: Default::default(),
             profile_lost: false,
             fingerprint: 0,
@@ -675,6 +676,7 @@ fn a_moving_picture_steps_its_frames_as_they_come_due() {
             rewrite: save::Rewrite::ScreenOnly(save::Why::Type),
             over: save::Over::Never,
             exif: save::ExifFate::None,
+            text: Default::default(),
             profile: Default::default(),
             profile_lost: false,
             fingerprint: 0,
@@ -906,6 +908,7 @@ fn a_format_the_desktop_cannot_show_greys_set_as_background() {
         rewrite: save::Rewrite::ScreenOnly(save::Why::Type),
         over: save::Over::Never,
         exif: save::ExifFate::None,
+        text: Default::default(),
         profile: Default::default(),
         profile_lost: false,
         fingerprint: 0,
@@ -2084,7 +2087,7 @@ mod saving {
     }
 
     /// Answers the question up: Yes, or the default No.
-    fn answer(v: &mut Viewer, ctx: &mut Ctx, yes: bool) {
+    pub(super) fn answer(v: &mut Viewer, ctx: &mut Ctx, yes: bool) {
         let win = v.questions.win().expect("a question is up");
         if yes {
             v.event(win, key(keysym::TAB, Mods::default()), ctx);
@@ -2093,7 +2096,7 @@ mod saving {
         assert!(v.questions.is_empty(), "the question is answered");
     }
 
-    fn question(v: &Viewer) -> Option<String> {
+    pub(super) fn question(v: &Viewer) -> Option<String> {
         v.questions.up().map(|(b, _)| b.fields.text.clone())
     }
 
@@ -2693,7 +2696,8 @@ mod saving {
         let dir = tempfile::tempdir().unwrap();
         let mut ctx = test_ctx();
         let jpeg = " Saving it again as a JPEG lowers its quality.";
-        let bmp = " Saving over it keeps 8 bits a channel and drops details such as text.";
+        let bmp =
+            " Saving over it keeps 8 bits a channel and drops details such as its print size.";
         let gone = " Its color profile is dropped.";
         for (space, filter, coded, drops) in [
             (b"RGB ", 1, jpeg, ""),
@@ -2786,7 +2790,7 @@ mod saving {
             v.saveas_picked(path.clone());
             let want = format!(
                 "{name}.png is the picture shown. Saving over it keeps 8 bits a channel and drops \
-                 details such as text.{drops}\nDo you want to replace it?"
+                 details such as its print size.{drops}\nDo you want to replace it?"
             );
             assert_eq!(question(&v), Some(want), "{name}");
             answer(&mut v, &mut ctx, false);
@@ -4113,6 +4117,7 @@ fn a_picture_that_cannot_be_shown_keeps_its_place_in_the_folder_on_the_status_ba
 }
 
 mod cropping {
+    use super::saving::{answer, question};
     use super::*;
     use crate::menu::{row, title};
     use reprisekit::raster::Rect;
@@ -4251,6 +4256,90 @@ mod cropping {
         assert!(!holds(&path, &[0xab; 4]), "the XMP goes");
         let cut = image::load_from_memory(&std::fs::read(&path).unwrap()).unwrap();
         assert_eq!((cut.width(), cut.height()), (30, 20));
+    }
+
+    /// `jpeg` with an XMP packet of a title, a preview and `more`.
+    fn titled(jpeg: &[u8], more: &str) -> Vec<u8> {
+        let packet = format!(
+            "http://ns.adobe.com/xap/1.0/\0<rdf:RDF xmlns:rdf=\
+             'http://www.w3.org/1999/02/22-rdf-syntax-ns#' xmlns:dc=\
+             'http://purl.org/dc/elements/1.1/' xmlns:xmp='http://ns.adobe.com/xap/1.0/'>\
+             <rdf:Description xmlns:my='http://example.org/' dc:title='Kapu' \
+             xmp:Thumbnails='PREVIEW'{more}/></rdf:RDF>"
+        );
+        let len = (packet.len() as u16 + 2).to_be_bytes();
+        let segment = [&[0xff, 0xe1], &len[..], packet.as_bytes()].concat();
+        reprisefs::orient::with_segment(jpeg, &segment).unwrap()
+    }
+
+    #[test]
+    fn a_crop_under_a_new_name_keeps_the_title_in_the_file_and_the_one_typed_in_properties() {
+        use reprisefs::meta;
+        let dir = tempfile::tempdir().unwrap();
+        let (path, to) = (dir.path().join("photo.jpg"), dir.path().join("cut.jpg"));
+        photo(&path);
+        std::fs::write(&path, titled(&std::fs::read(&path).unwrap(), "")).unwrap();
+        let typed = meta::set_summary(&path, meta::TITLE, "The gate").is_ok();
+        let mut ctx = test_ctx();
+        let mut v = opened(path.clone());
+        v.command(title::IMAGE, row::CROP, &ctx);
+        drag(&mut v, (10, 10), (39, 29), &mut ctx);
+        ctrl(&mut v, u32::from(b's'), &mut ctx);
+        v.saveas_picked(to.clone());
+        land(&mut v, &mut ctx);
+        assert!(holds(&to, b"Kapu") && holds(&to, DATE));
+        assert!(!holds(&to, b"PREVIEW") && !holds(&to, &[0xab; 4]));
+        if typed {
+            assert_eq!(meta::summary(&to).unwrap()[0], "The gate");
+        }
+    }
+
+    #[test]
+    fn a_copy_of_a_picture_deleted_while_it_is_shown_keeps_its_title() {
+        let dir = tempfile::tempdir().unwrap();
+        let (path, to) = (dir.path().join("photo.jpg"), dir.path().join("copy.jpg"));
+        photo(&path);
+        std::fs::write(&path, titled(&std::fs::read(&path).unwrap(), "")).unwrap();
+        let mut ctx = test_ctx();
+        let mut v = opened(path.clone());
+        std::fs::remove_file(&path).unwrap();
+        v.saveas_dialog();
+        v.saveas_picked(to.clone());
+        land(&mut v, &mut ctx);
+        assert!(holds(&to, b"Kapu"));
+    }
+
+    #[test]
+    fn save_as_over_the_picture_shown_names_the_text_it_loses() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("photo");
+        let mut ctx = test_ctx();
+        for (more, filter, said) in [
+            ("", 1, "lowers its quality.\n"),
+            (
+                " my:Place='a'",
+                1,
+                "lowers its quality. Some of its text is dropped.\n",
+            ),
+            (
+                "",
+                3,
+                "print size. Its Exif is dropped. Its text, such as a title or keywords, is \
+                 dropped.\n",
+            ),
+        ] {
+            photo(&path);
+            std::fs::write(&path, titled(&std::fs::read(&path).unwrap(), more)).unwrap();
+            let mut v = opened(path.clone());
+            v.saveas_dialog();
+            let dlg = &mut v.saveas.as_mut().unwrap().dlg;
+            dlg.set_filter(filter);
+            dlg.type_file_name("\"photo\"");
+            v.saveas_picked(path.clone());
+            let asked = question(&v).unwrap();
+            assert!(asked.contains(said), "{asked}");
+            answer(&mut v, &mut ctx, false);
+        }
     }
 
     #[test]

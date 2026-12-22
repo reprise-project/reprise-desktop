@@ -128,6 +128,17 @@ pub fn set_summary(path: &Path, key: &str, value: &str) -> io::Result<()> {
     set(path, key, (!value.is_empty()).then_some(value))
 }
 
+/// Gives `to`, a copy of `from` coded again, what [`summary`] says of `from`, in place of what a
+/// file replaced by it said: nothing when `from` is on a file system without user attributes.
+pub fn carry_summary(from: &Path, to: &Path) {
+    let values = summary(from).unwrap_or_default();
+    for (key, value) in SUMMARY_KEYS.iter().zip(&values) {
+        if let Err(e) = set_summary(to, key, value) {
+            log::debug!("{key} of {}: {e}", to.display());
+        }
+    }
+}
+
 pub const DIRECTORY_FILE: &str = ".directory";
 
 /// The `[Desktop Entry]` key holding a folder's picture, the one Thumbnails view draws on it: a
@@ -450,6 +461,19 @@ mod tests {
         set_robots(&f, INDEX, true).unwrap();
         assert_eq!(get(&f, INDEX).unwrap(), None, "on removes the attribute");
         set_robots(&f, INDEX, true).unwrap();
+    }
+
+    #[test]
+    fn a_copy_over_a_file_takes_the_words_of_its_source_even_when_that_can_have_none() {
+        let Some((_d, f)) = file() else { return };
+        let to = f.with_file_name("b.txt");
+        std::fs::write(&to, "b").unwrap();
+        set_summary(&f, TITLE, "Gate").unwrap();
+        for (from, title) in [(f.as_path(), "Gate"), (Path::new("/proc/self/status"), "")] {
+            set_summary(&to, TITLE, "The file replaced").unwrap();
+            carry_summary(from, &to);
+            assert_eq!(summary(&to).unwrap()[0], title);
+        }
     }
 
     #[test]

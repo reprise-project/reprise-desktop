@@ -234,6 +234,13 @@ pub fn profile(bytes: &[u8]) -> Embedded {
     }
 }
 
+/// Whether picture `file` states a color profile no copy of it carries, `profile` being what its
+/// decoder made of it.
+pub fn profile_lost(file: &[u8], profile: &Embedded) -> bool {
+    let over = pngturn::Over::of(file);
+    *profile == Embedded::Unfit || matches!(over, pngturn::Over::Loses(l) if l.profile)
+}
+
 /// `decoder`'s whole picture, turned upright by `orientation`, then fitted to `max`.
 fn decode_whole(
     decoder: impl image::ImageDecoder,

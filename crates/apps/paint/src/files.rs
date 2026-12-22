@@ -3,9 +3,9 @@
 //! them.
 
 use super::*;
+use crate::file::Said;
 use repriseapp::filedlg::{Driven, taken};
 use repriseapp::saveas::{self, Worker};
-use reprisefs::icc::Embedded;
 use reprisefs::stillfile::{Coded, PngLevel, Still};
 use reprisekit::controls::filedlg::{DlgMode, Fields};
 use std::path::Path;
@@ -25,7 +25,8 @@ pub(crate) struct Encoding {
 pub(crate) type Encoder = fn(&Bitmap, &Still, Option<&[u8]>) -> Result<Coded, String>;
 
 /// Where an encoded picture goes.
-enum Dest {
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Dest {
     /// Its file, then [`After`].
     File(PathBuf, After),
     /// Copy To's file, written with this selection instead of the picture.
@@ -35,7 +36,8 @@ enum Dest {
 }
 
 /// What follows once a save's file landed.
-enum After {
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum After {
     Then(Option<Then>),
     /// Save As's file: the picture takes its name, Save As closes and what waited on it runs.
     SaveAs,
@@ -227,6 +229,10 @@ impl Paint {
                 self.run(then)
             }
             (Prompt::Overwrite(path, how), Some(0)) => self.saveas_write(path, how),
+            (Prompt::Loses(how, to), Some(0)) => {
+                self.doc.untold = None;
+                self.encode_to(how, to)
+            }
             (Prompt::ReadOnly(then), Some(0)) | (Prompt::Update(then), Some(1)) => {
                 self.after_save = then;
                 self.saveas_dialog();
@@ -383,6 +389,7 @@ impl Paint {
         match ended {
             Ended::Done => {
                 self.doc.dirty = false;
+                self.doc.untold = None;
                 self.forget_rescued();
                 self.saved(then)
             }
@@ -407,25 +414,42 @@ impl Paint {
 
     /// Encodes the picture `how` for `to`; refused while a save runs. A JPEG XL takes seconds,
     /// so it encodes on a worker and Paint's windows take no input until it ends
-    /// ([`Paint::encode_woke`]).
+    /// ([`Paint::encode_woke`]). The first save over the picture's own file asks when it loses
+    /// something the file says about the picture.
     fn encode_to(&mut self, how: Still, to: Dest) -> Reply {
         if self.encoding.is_some() || self.zip_save.running() {
             return Reply::redraw_all();
         }
-        let (img, exif, profile) = match &to {
-            Dest::Copy(_, pic) => (pic, None, Embedded::None),
-            _ => {
-                let doc = &self.doc;
-                (&doc.img, doc.exif.as_deref(), doc.profile.clone())
-            }
+        let own = match &to {
+            Dest::File(path, _) => (self.path.as_deref()).is_some_and(|own| same_file(own, path)),
+            Dest::Zip(_) => true,
+            Dest::Copy(..) => false,
+        };
+        if own
+            && let Some(lost) = self.doc.untold_loss(&how)
+            && let Some(name) = self.path.as_deref().and_then(Path::file_name)
+        {
+            let (lost, text) = lost.selectors();
+            let name = name.to_string_lossy().into_owned();
+            self.ask(
+                tr!("save-loses", name = name, lost = lost, text = text),
+                vec![reprisekit::kit_tr!("yes"), reprisekit::kit_tr!("no")],
+                1,
+                Prompt::Loses(how, to),
+            );
+            return Reply::redraw_all();
+        }
+        let (img, said) = match &to {
+            Dest::Copy(_, pic) => (pic, Said::default()),
+            _ => (&self.doc.img, Said::of(&self.doc)),
         };
         if !matches!(how, Still::Jxl(_)) {
-            let bytes = file::encode_with(img, &how, exif, &profile, file::encode);
+            let bytes = file::encode_with(img, &how, &said, file::encode);
             return self.encoded(bytes, to);
         }
         let waker = self.waker.clone().unwrap_or_else(Waker::noop);
-        let (img, exif, encode) = (img.clone(), exif.map(<[u8]>::to_vec), self.encoder);
-        let work = move || file::encode_with(&img, &how, exif.as_deref(), &profile, encode);
+        let (img, encode) = (img.clone(), self.encoder);
+        let work = move || file::encode_with(&img, &how, &said, encode);
         match Worker::spawn("paint-encode", waker, work) {
             Ok(job) => {
                 self.encoding = Some(Encoding {
@@ -491,11 +515,15 @@ impl Paint {
         };
         self.recent.record(&path);
         self.doc.dirty = false;
+        self.doc.untold = None;
         self.forget_rescued();
         let then = match after {
             After::Then(then) => then,
             After::SaveAs => {
                 self.close_saveas();
+                if let Some(from) = self.path.as_deref().filter(|from| *from != path) {
+                    reprisefs::meta::carry_summary(from, &path);
+                }
                 self.path = Some(path);
                 self.zip_entry = None;
                 self.after_save.take()
@@ -573,8 +601,8 @@ impl Paint {
             .and_then(Path::file_stem)
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_else(|| tr!("untitled"));
-        let (exif, profile) = (self.doc.exif.as_deref(), &self.doc.profile);
-        let coded = file::encode_with(&self.doc.img, &RECOVERY, exif, profile, file::encode);
+        let said = Said::of(&self.doc);
+        let coded = file::encode_with(&self.doc.img, &RECOVERY, &said, file::encode);
         let kept = coded.and_then(|coded| {
             let pid = std::process::id();
             reprisefs::recovery::write(&dir, pid, &stem, RECOVERY.extension(), &coded.bytes)

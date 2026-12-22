@@ -73,6 +73,8 @@ enum Prompt {
     /// Save changes before `Then`; Yes saves first, No goes ahead, Cancel stays.
     SaveChanges(Then),
     Overwrite(PathBuf, reprisefs::stillfile::Still),
+    /// The save over the picture's own file loses something it says; Yes saves.
+    Loses(reprisefs::stillfile::Still, files::Dest),
     /// The picture's file takes no writes; OK opens Save As on its name, then `Then` runs.
     ReadOnly(Option<Then>),
     /// The file came out of a zip; Yes writes the picture into it, No opens Save As on its name,

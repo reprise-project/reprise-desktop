@@ -4,10 +4,11 @@
 use crate::save::{Over, Rewrite, Why, fingerprint};
 use repriseapp::Poster;
 use repriseapp::decode::{
-    Budget, Decoders, Unread, animated, dpi, frames, profile, read_capped_from,
+    Budget, Decoders, Unread, animated, dpi, frames, profile, profile_lost, read_capped_from,
 };
 use reprisefs::bincap::Fate;
 use reprisefs::icc::Embedded;
+use reprisefs::phototext::PhotoText;
 use reprisekit::raster::Canvas;
 use reprisekit::tr;
 use std::collections::VecDeque;
@@ -28,6 +29,8 @@ pub struct Picture {
     pub over: Over,
     /// What a copy does with the file's Exif.
     pub exif: crate::save::ExifFate,
+    /// What the file says about the picture in words, which a copy carries.
+    pub text: Arc<PhotoText>,
     /// The color profile the frames are in, which a copy carries.
     pub profile: Embedded,
     /// The file states a color profile no copy carries.
@@ -203,9 +206,6 @@ fn open(path: &std::path::Path) -> Result<Picture, String> {
 pub(crate) fn picture(bytes: &[u8], budget: Budget) -> Result<Picture, String> {
     let len = bytes.len() as u64;
     let over = Over::of(bytes);
-    let lost = |profile: &Embedded| {
-        *profile == Embedded::Unfit || matches!(over, Over::Loses(l) if l.profile)
-    };
     if let Some(f) = frames(bytes, budget) {
         let frames: Vec<_> = f
             .into_iter()
@@ -220,7 +220,8 @@ pub(crate) fn picture(bytes: &[u8], budget: Budget) -> Result<Picture, String> {
             rewrite: Rewrite::of(bytes),
             over,
             exif: crate::save::ExifFate::of(bytes),
-            profile_lost: lost(&profile),
+            text: PhotoText::of(bytes).into(),
+            profile_lost: profile_lost(bytes, &profile),
             profile,
             fingerprint: fingerprint(bytes),
             stamp: None,
@@ -238,7 +239,8 @@ pub(crate) fn picture(bytes: &[u8], budget: Budget) -> Result<Picture, String> {
         rewrite: Rewrite::of(bytes),
         over,
         exif: crate::save::ExifFate::of(bytes),
-        profile_lost: lost(&d.profile),
+        text: PhotoText::of(bytes).into(),
+        profile_lost: profile_lost(bytes, &d.profile),
         profile: d.profile,
         fingerprint: fingerprint(bytes),
         stamp: None,
