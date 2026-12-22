@@ -82,15 +82,7 @@ pub fn page(a: Area) -> Form {
         &tr!("saverpage-lock"),
     ));
     let gw = a.gw();
-    let seconds = |id, y| {
-        Item::label_at(
-            id,
-            GX + 174,
-            y,
-            gw - 174,
-            &tr!("saverpage-seconds-0-is-off"),
-        )
-    };
+    let units = |id, y, text: String| Item::label_at(id, GX + 174, y, gw - 174, &text);
     items.extend(spin(
         "lock_label",
         "lock_after",
@@ -98,9 +90,9 @@ pub fn page(a: Area) -> Form {
         244,
         114,
         &tr!("saverpage-lock-after"),
-        (0, 99999),
+        (0, 1440),
     ));
-    items.push(seconds("lock_units", 244));
+    items.push(units("lock_units", 244, tr!("saverpage-minutes-0-is-off")));
     items.extend(spin(
         "fade_label",
         "lock_fade",
@@ -110,7 +102,7 @@ pub fn page(a: Area) -> Form {
         &tr!("saverpage-fade-before-lock"),
         (0, 99999),
     ));
-    items.push(seconds("fade_units", 268));
+    items.push(units("fade_units", 268, tr!("saverpage-seconds-0-is-off")));
     items.push(Item::check(
         "lock_on_sleep",
         GX,

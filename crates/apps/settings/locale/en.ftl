@@ -1101,6 +1101,7 @@ saverpage-preview = Pre&view
 saverpage-wait = &Wait:
 saverpage-lock = Lock
 saverpage-seconds-0-is-off = seconds (0 is off)
+saverpage-minutes-0-is-off = minutes (0 is off)
 saverpage-lock-after = &Lock after:
 saverpage-fade-before-lock = &Fade before lock:
 saverpage-lock-the-computer-when-it-goes = Lock the computer when it goes to &sleep
