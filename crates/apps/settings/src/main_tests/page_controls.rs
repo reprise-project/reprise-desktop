@@ -377,7 +377,7 @@ fn remove_greys_on_a_user_file_standing_in_for_a_system_entry() {
     let mine = parse("mine", "[Desktop Entry]\nName=Mine\nExec=mine\n", true);
     a.entries = reprisefs::autostart::merge(vec![sys], vec![shadow, mine]);
     a.applied_checks = vec![true, false];
-    pages::fill_list(&mut a.list, &a.entries, &[true, false]);
+    pages::fill_list(&mut a.list, &a.entries, &a.startup_gone, &[true, false]);
     let remove_lit = |a: &SettingsApp| match &a.sheet.pages[Page::Startup.index()]
         .item(pages::REMOVE)
         .unwrap()
@@ -412,7 +412,7 @@ fn unchecking_run_as_asks_first_and_only_ok_unchecks_it() {
         .unwrap(),
     ];
     a.applied_checks = vec![true];
-    pages::fill_list(&mut a.list, &a.entries, &[true]);
+    pages::fill_list(&mut a.list, &a.entries, &a.startup_gone, &[true]);
     a.sheet.tabs.open = Page::Startup.index();
     a.list.selection.set_only(Some(0));
     let key = |sym| key_input(sym, Mods::default(), None);
@@ -449,7 +449,7 @@ fn a_question_asked_while_one_is_up_comes_after_it_and_each_answer_runs_its_own_
     };
     a.entries = vec![entry("one"), entry("two")];
     a.applied_checks = vec![true, true];
-    pages::fill_list(&mut a.list, &a.entries, &[true, true]);
+    pages::fill_list(&mut a.list, &a.entries, &a.startup_gone, &[true, true]);
     a.ask(
         "Stop one?".into(),
         crate::backuphost::Then::StopAutostart(0),
@@ -1380,7 +1380,7 @@ fn a_rescan_keeps_an_unapplied_startup_check_on_its_entry() {
     let two = parse("two", "[Desktop Entry]\nName=Two\nExec=two\n");
     a.entries = vec![one.clone(), two.clone()];
     a.applied_checks = vec![true, true];
-    pages::fill_list(&mut a.list, &a.entries, &[true, false]);
+    pages::fill_list(&mut a.list, &a.entries, &a.startup_gone, &[true, false]);
     let pending = a.pending_checks();
     assert_eq!(pending, [("two".to_string(), false)]);
     let new = parse("new", "[Desktop Entry]\nName=New\nExec=new\n");
@@ -1397,7 +1397,7 @@ fn a_side_list_shows_no_rectangle_until_a_key_on_every_visit() {
     let mine = "[Desktop Entry]\nName=Mine\nExec=mine\n";
     a.entries = vec![reprisefs::autostart::parse("a11y-revisit", mine, true).unwrap()];
     a.applied_checks = vec![true];
-    pages::fill_list(&mut a.list, &a.entries, &[true]);
+    pages::fill_list(&mut a.list, &a.entries, &a.startup_gone, &[true]);
     a.open_page(Page::Startup, None);
     assert_eq!(
         a.list.selection.focus,
@@ -1445,7 +1445,7 @@ fn remove_stays_greyed_and_does_nothing_until_a_row_is_picked() {
     let mine = "[Desktop Entry]\nName=Mine\nExec=mine\n";
     a.entries = vec![reprisefs::autostart::parse("a11y-unpicked", mine, true).unwrap()];
     a.applied_checks = vec![true];
-    pages::fill_list(&mut a.list, &a.entries, &[true]);
+    pages::fill_list(&mut a.list, &a.entries, &a.startup_gone, &[true]);
     a.sheet.tabs.open = Page::Startup.index();
     a.tab_opened();
     a.sync_apply();
@@ -1478,7 +1478,7 @@ fn a_startup_remove_that_fails_says_why() {
     let system = "[Desktop Entry]\nName=Volume\nExec=vol\n";
     a.entries = vec![reprisefs::autostart::parse("vol", system, false).unwrap()];
     a.applied_checks = vec![true];
-    pages::fill_list(&mut a.list, &a.entries, &[true]);
+    pages::fill_list(&mut a.list, &a.entries, &a.startup_gone, &[true]);
     a.list.selection.set_only(Some(0));
     a.remove_selected();
     let text = a.error.shown().map(|b| b.fields.text.clone());
@@ -2485,6 +2485,25 @@ fn startup_add_offers_the_programs_startup_lacks_and_adds_the_one_picked() {
         a.entries.iter().any(|e| e.id == "games-foo"),
         "Startup lists the entry from the folder it was written to"
     );
+}
+
+#[test]
+fn startup_marks_an_entry_whose_program_is_gone() {
+    let mut a = app("startup-gone");
+    let dir = tmp("startup-gone-files");
+    startup_files(&mut a, &dir);
+    std::fs::create_dir_all(dir.join("autostart")).expect("mkdir");
+    for (name, exec) in [
+        ("Old Sync", "/opt/no-such-sync/sync --tray"),
+        ("Shell", "sh"),
+    ] {
+        let text = format!("[Desktop Entry]\nType=Application\nName={name}\nExec={exec}\n");
+        std::fs::write(dir.join(format!("autostart/{name}.desktop")), text).expect("write");
+    }
+    a.rescan();
+    startup_wake_until(&mut a, "the list is read", |a| a.entries.len() == 2);
+    let names: Vec<&str> = a.list.rows.iter().map(|r| r.cells[0].as_str()).collect();
+    assert_eq!(names, ["Old Sync (not found)", "Shell"]);
 }
 
 #[test]

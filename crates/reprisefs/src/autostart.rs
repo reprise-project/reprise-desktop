@@ -50,6 +50,19 @@ pub struct Entry {
     pub stand_in: bool,
 }
 
+impl Entry {
+    /// Whether the program it starts is gone ([`crate::apps::gone`]). Stats files, so off the event
+    /// loop.
+    pub fn gone(&self) -> bool {
+        use crate::apps::{Installed, command_gone, split_exec};
+        let argv = split_exec(&self.exec_line, |code| match code {
+            'c' => vec![self.name.clone().into()],
+            _ => Vec::new(),
+        });
+        command_gone(&argv, self.path.as_deref(), &Installed::here()).is_some()
+    }
+}
+
 /// Whether a unit of the session starts `e`'s program, so autostart leaves it out: `e` is marked
 /// [`Entry::under_systemd`] and its program, as `find` resolves it, is one of `unit_programs`.
 pub fn left_to_systemd(

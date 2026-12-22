@@ -296,6 +296,46 @@ fn the_startup_list_read_while_home_is_stuck_lands_on_a_wake() {
     });
 }
 
+#[test]
+fn a_startup_program_on_a_mount_that_does_not_answer_holds_no_save_and_its_mark_lands_later() {
+    if in_child(
+        "a_startup_program_on_a_mount_that_does_not_answer_holds_no_save_and_its_mark_lands_later",
+    )
+    .is_none()
+    {
+        return;
+    }
+    let mut a = app("dead-program");
+    let dir = a.user_autostart();
+    std::fs::create_dir_all(&dir).expect("mkdir");
+    std::fs::write(
+        dir.join("old.desktop"),
+        "[Desktop Entry]\nType=Application\nName=Old\nExec=/opt/no-such-program\n",
+    )
+    .expect("write");
+    let go = hold(a.programs());
+    a.rescan();
+    let row = |a: &SettingsApp| {
+        let at = a.entries.iter().position(|e| e.id == "old");
+        a.list.rows[at.expect("listed at once")].cells[0].clone()
+    };
+    assert_eq!(row(&a), "Old");
+
+    a.want.slow_keys = true;
+    assert!(a.apply());
+    let written = std::fs::read_to_string(&a.path).expect("config.toml");
+    assert!(written.contains("slow_keys"), "{written}");
+    let colors = a.custom_colors;
+    a.keep_state(|e| e.custom_colors(&colors));
+    a.flush_writes(Instant::now() + HANG);
+    assert!(!a.writes.pending(), "a close waits for no look");
+
+    go.send(()).expect("release");
+    wake_until(&mut a, "the mark never landed", |a| {
+        row(a) == "Old (not found)"
+    });
+}
+
 /// The app with its autostart folder in a temp dir, and Start the screen reader when I log on
 /// ticked on a home that does not answer.
 fn reader_logon_ticked_on_a_stuck_home(home: &Path) -> (SettingsApp, std::sync::mpsc::Sender<()>) {

@@ -1113,7 +1113,7 @@ fn a_startup_list_that_scrolls_draws_only_the_vertical_bar() {
             let cm = theme.controls();
             let r = theme.text.rect(list(Area::MIN));
             let mut lv = new_list();
-            fill_list(&mut lv, &entries, &[true; 30]);
+            fill_list(&mut lv, &entries, &Default::default(), &[true; 30]);
             fit_list_columns(&mut lv, &cm, r);
             let lay = listview::layout(&lv, r, &cm);
             let at = format!("{i:?} {pct}%");

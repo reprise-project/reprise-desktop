@@ -98,7 +98,7 @@ pub fn remover_unread(file: &Path, installs: &[PathBuf]) -> Remover {
 }
 
 /// `path` with its `.` and `..` resolved without reading the file system.
-fn lexical(path: &Path) -> PathBuf {
+pub(crate) fn lexical(path: &Path) -> PathBuf {
     use std::path::Component;
     let mut out = PathBuf::new();
     for c in path.components() {
