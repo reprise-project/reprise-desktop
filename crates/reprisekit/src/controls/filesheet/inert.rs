@@ -34,10 +34,7 @@ pub fn sharing_page(local: Option<Canvas>, network: Option<Canvas>) -> Form {
         &mut items,
         "sh_a0",
         (SHARE_X, 53, SHARE_W),
-        &[
-            &tr!("filesheet-inert-to-share-this-folder-with-other"),
-            &tr!("filesheet-inert-only-drag-it-to-the-public"),
-        ],
+        &[&tr!("filesheet-inert-no-folder-is-shared")],
     );
     greyed_note(
         &mut items,
