@@ -118,6 +118,9 @@ pub struct Xwayland {
     /// The startup ids X windows told of before they had a surface ([`State::x11_started`]), the
     /// newest [`STARTUPS_MAX`].
     startups: Vec<(X11Window, String)>,
+    /// The helper hears what programs send the root window.
+    #[cfg(test)]
+    pub listening: bool,
     /// The wait after a scale change for programs to answer the X sizes it kept (`scale`).
     kept_wait: Option<RegistrationToken>,
     /// What the running window manager last wrote to the root window's desktops.
@@ -177,6 +180,8 @@ impl Xwayland {
             grabbing: Vec::new(),
             asked: Default::default(),
             startups: Vec::new(),
+            #[cfg(test)]
+            listening: false,
             kept_wait: None,
             told_desktops: None,
             told_frames: frames::Told::default(),
@@ -506,6 +511,8 @@ fn start_helper(state: &mut State, display: u32) -> Option<helper::Helper> {
             }
             ChannelEvent::Msg(helper::Back::Started(window, id)) => state.x11_started(window, id),
             ChannelEvent::Msg(helper::Back::UserDpi(dpi)) => state.x11_user_dpi(&dpi),
+            #[cfg(test)]
+            ChannelEvent::Msg(helper::Back::Listening) => state.xwayland.listening = true,
             ChannelEvent::Msg(helper::Back::Census(clears, asked)) => {
                 state.x11_census_answered(clears, asked);
             }
@@ -1572,6 +1579,10 @@ impl XwmHandler for State {
             self.handle.remove(token);
         }
         self.xwayland.helper = None;
+        #[cfg(test)]
+        {
+            self.xwayland.listening = false;
+        }
         self.xwayland.client = None;
         self.xwayland.pid = 0;
         self.xwayland.pidfd = None;

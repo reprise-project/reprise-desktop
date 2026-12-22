@@ -79,6 +79,9 @@ pub enum Back {
     Started(u32, String),
     /// `Req::Dpi(None)` put back the resources' own `Xft.dpi`, this value.
     UserDpi(String),
+    /// What programs send the root window is heard from here on.
+    #[cfg(test)]
+    Listening,
 }
 
 pub const IDLE_GRACE: Duration = Duration::from_secs(10);
@@ -200,6 +203,8 @@ fn run(
     let mask = EventMask::SUBSTRUCTURE_NOTIFY | EventMask::PROPERTY_CHANGE;
     let events = ChangeWindowAttributesAux::new().event_mask(mask);
     conn.change_window_attributes(root, &events)?.check()?;
+    #[cfg(test)]
+    let _ = back.send(Back::Listening);
     let randr = listen_for_outputs(&conn, root);
     let atom = |name: &[u8]| -> Result<u32, Box<dyn std::error::Error>> {
         Ok(conn.intern_atom(false, name)?.reply()?.atom)
