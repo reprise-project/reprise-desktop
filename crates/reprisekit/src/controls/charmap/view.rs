@@ -10,7 +10,7 @@ use crate::controls::combo::ListItem;
 use crate::controls::form::{Control, Form, Item};
 use crate::look::Paint;
 use crate::raster::{Canvas, Rect};
-use crate::text::TextRenderer;
+use crate::text::{TextRenderer, escape_mnemonic};
 use crate::textedit::EditKey;
 use crate::theme::TextUnits;
 
@@ -21,6 +21,8 @@ pub const GRID: &str = "grid";
 pub const PREVIEW: &str = "preview";
 pub const NAME: &str = "name";
 pub const CODE: &str = "code";
+/// What the search finds in another font ([`say_others`]).
+pub const OTHERS: &str = "others";
 pub const TO_COPY: &str = "tocopy";
 pub const SELECT: &str = "select";
 pub const COPY: &str = "copy";
@@ -95,6 +97,7 @@ pub fn form(fonts: &[String], font: usize, map: &CharMap) -> Form {
         ),
         Item::label_at(NAME, MARGIN + PREVIEW_W + 10, PREVIEW_Y + 8, 400, ""),
         Item::label_at(CODE, MARGIN + PREVIEW_W + 10, PREVIEW_Y + 28, 400, ""),
+        Item::label_at(OTHERS, MARGIN + PREVIEW_W + 10, PREVIEW_Y + 44, 400, ""),
         Item::label_at(
             "tocopylabel",
             MARGIN,
@@ -166,10 +169,27 @@ pub fn follow(f: &mut Form, map: &CharMap) {
     }
     let (n, k) = match map.picked() {
         Some(ch) => (name(ch).unwrap_or_default(), code(ch)),
+        None if !map.query.trim().is_empty() => (tr!("charmap-none"), String::new()),
         None => (String::new(), String::new()),
     };
     f.set_text(NAME, &n);
     f.set_text(CODE, &k);
+}
+
+/// Says which font has the most characters answering `map`'s search that this one lacks, and how
+/// many (`found`), or that none has any when the grid is empty too.
+pub fn say_others(f: &mut Form, map: &CharMap, found: Option<&(String, usize)>) {
+    let said = match found {
+        _ if map.query.trim().is_empty() => String::new(),
+        Some((font, count)) => tr!(
+            "charmap-others",
+            font = font.as_str(),
+            count = *count as u64
+        ),
+        None if map.shown.is_empty() => tr!("charmap-nowhere"),
+        None => String::new(),
+    };
+    f.set_text(OTHERS, &escape_mnemonic(&said));
 }
 
 /// The block the block list picks: `None` for all of them.

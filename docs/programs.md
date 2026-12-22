@@ -70,7 +70,7 @@ Keys: digits, `.`, `+ - * /`, `Enter`/`=`, `Escape` (C), `Delete` (CE), `Backspa
 
 ## Character Map
 
-Browse every glyph in any installed font, filter by Unicode block, search by name or code point (`U+20AC`), double-click to collect characters and click `Copy`.
+Browse every glyph in any installed font, filter by Unicode block, search by name or code point (`U+20AC`), double-click to collect characters and click `Copy`. A search also looks through the other installed fonts and names the one with the most matches the font shown lacks.
 
 ## Terminal
 

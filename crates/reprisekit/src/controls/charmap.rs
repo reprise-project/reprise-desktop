@@ -115,6 +115,21 @@ impl Search {
     }
 }
 
+/// The most characters [`others`] lists.
+const MOST_OTHERS: usize = 2000;
+
+/// The characters answering the search `query` that a font with `chars` (sorted) lacks. Goes
+/// through all of Unicode, so it runs on a thread.
+pub fn others(query: &str, chars: &[char]) -> Vec<char> {
+    let search = Search::new(query);
+    let mut name = String::new();
+    ('!'..='\u{3FFFF}')
+        .filter(|c| !c.is_control() && search.matches(*c, &mut name))
+        .filter(|c| chars.binary_search(c).is_err())
+        .take(MOST_OTHERS)
+        .collect()
+}
+
 /// A move of the pick in the grid.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Step {

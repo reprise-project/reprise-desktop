@@ -7,6 +7,7 @@ reprisebus::test_session!();
 reprisekit::strings!("charmap");
 
 use repriseapp::keys::{dialog_key, form_input};
+use repriseapp::listjob::Job;
 use repriseapp::{App, BTN_LEFT, Ctx, Event, Extended, KeyInput, PointerInput, Reply, WinId};
 use reprisekit::access::{ROOT, Tree};
 use reprisekit::classic::widgets::BarHit;
@@ -24,6 +25,14 @@ use reprisekit::tr;
 /// The rows the wheel scrolls per notch.
 const WHEEL_ROWS: i64 = 3;
 
+/// The search in all fonts running, with the query and the font it is for, and the font with the
+/// most characters the one shown lacks ([`reprisekit::text::family_with_most`]).
+struct Elsewhere {
+    query: String,
+    font: usize,
+    found: Job<Option<(String, usize)>>,
+}
+
 struct CharMapWindow {
     map: CharMap,
     fonts: Vec<String>,
@@ -35,6 +44,7 @@ struct CharMapWindow {
     grid_focus: bool,
     clicks: DoubleClick<usize>,
     thumb: ThumbDrag,
+    elsewhere: Option<Elsewhere>,
     /// The client size last asked for the main window.
     asked: (i32, i32),
 }
@@ -61,8 +71,42 @@ impl CharMapWindow {
             grid_focus: true,
             clicks: DoubleClick::default(),
             thumb: ThumbDrag::default(),
+            elsewhere: None,
             asked: charmap::CLIENT,
         }
+    }
+
+    /// Looks for characters answering the search in the other fonts, one look at a time: the look
+    /// running when the search or the font changes is followed by one for the change.
+    fn look_elsewhere(&mut self, ctx: &Ctx) {
+        // What the last search or font found is no answer to this one.
+        self.form.set_text(charmap::OTHERS, "");
+        if !self.map.query.trim().is_empty() && self.elsewhere.is_none() {
+            let (query, chars) = (self.map.query.clone(), self.map.chars.clone());
+            let shown = self.fonts.get(self.font).cloned().unwrap_or_default();
+            self.elsewhere = Some(Elsewhere {
+                query: query.clone(),
+                font: self.font,
+                found: Job::spawn(Some(&ctx.wake), move || {
+                    reprisekit::text::family_with_most(&charmap::others(&query, &chars), &shown)
+                }),
+            });
+        }
+    }
+
+    /// Takes the look's answer, once it is in.
+    fn looked(&mut self, ctx: &Ctx) -> Reply {
+        let Some((found, e)) = (self.elsewhere.as_ref()).and_then(|e| Some((e.found.take()?, e)))
+        else {
+            return Reply::none();
+        };
+        let current = e.query == self.map.query && e.font == self.font;
+        self.elsewhere = None;
+        match current {
+            true => charmap::say_others(&mut self.form, &self.map, found.as_ref()),
+            false => self.look_elsewhere(ctx),
+        }
+        Reply::redraw()
     }
 
     fn set_font(&mut self, font: usize) {
@@ -115,11 +159,12 @@ impl CharMapWindow {
         }
     }
 
-    fn form_event(&mut self, ev: form::Event) -> Reply {
+    fn form_event(&mut self, ev: form::Event, ctx: &Ctx) -> Reply {
         match ev {
             form::Event::Changed(charmap::FONT) => {
                 if let Some(i) = self.form.combo_selected(charmap::FONT) {
                     self.set_font(i);
+                    self.look_elsewhere(ctx);
                 }
                 Reply::redraw()
             }
@@ -134,6 +179,7 @@ impl CharMapWindow {
                 self.map.set_query(&query);
                 self.map.top = 0;
                 charmap::follow(&mut self.form, &self.map);
+                self.look_elsewhere(ctx);
                 Reply::redraw()
             }
             form::Event::Pressed(charmap::SELECT) => self.append_picked(),
@@ -192,7 +238,7 @@ impl CharMapWindow {
             self.grid_focus = false;
         }
         let reply = match form_input(&mut self.form, ev, ctx) {
-            Some(e) => self.form_event(e),
+            Some(e) => self.form_event(e, ctx),
             None => Reply::none(),
         };
         if self.form.focus().is_some() {
@@ -266,7 +312,7 @@ impl CharMapWindow {
             _ => {}
         }
         let reply = match form_input(&mut self.form, ev, ctx) {
-            Some(e) => self.form_event(e),
+            Some(e) => self.form_event(e, ctx),
             None => Reply::none(),
         };
         if self.form.focus().is_some() {
@@ -299,8 +345,9 @@ impl App for CharMapWindow {
                 ..Reply::none()
             },
             Event::Resized | Event::Focus(_) => Reply::redraw(),
+            Event::Wake => self.looked(ctx),
             _ => match form_input(&mut self.form, &ev, ctx) {
-                Some(e) => self.form_event(e),
+                Some(e) => self.form_event(e, ctx),
                 None => Reply::none(),
             },
         };

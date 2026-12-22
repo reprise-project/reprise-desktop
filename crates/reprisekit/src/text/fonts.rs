@@ -339,6 +339,33 @@ pub fn monospace_families() -> Vec<String> {
     listed(|f| f.monospaced)
 }
 
+/// The installed family other than `but` with the most of `chars`, the first by name of equals, and
+/// how many it has; None when none has any. Opens every font, so it runs on a thread.
+pub fn family_with_most(chars: &[char], but: &str) -> Option<(String, usize)> {
+    let lib = Library::init().ok()?;
+    let db = system_fonts(&[]);
+    let mut best: Option<(&str, usize)> = None;
+    for f in db.faces().filter(|f| f.style == fontdb::Style::Normal) {
+        let (Some((name, _)), fontdb::Source::File(path) | fontdb::Source::SharedFile(path, _)) =
+            (f.families.first(), &f.source)
+        else {
+            continue;
+        };
+        if name.starts_with('.') || f.families.iter().any(|(n, _)| n == but) {
+            continue;
+        }
+        let Ok(face) = open_face(&lib, path, f.index) else {
+            continue;
+        };
+        let has = |c: &&char| face.get_char_index(**c as usize).is_some();
+        let n = chars.iter().filter(has).count();
+        if n > 0 && best.is_none_or(|(b, most)| n > most || (n == most && name.as_str() < b)) {
+            best = Some((name, n));
+        }
+    }
+    best.map(|(name, n)| (name.to_string(), n))
+}
+
 fn listed(keep: impl Fn(&fontdb::FaceInfo) -> bool) -> Vec<String> {
     let mut out: Vec<String> = system_fonts(&[])
         .faces()
