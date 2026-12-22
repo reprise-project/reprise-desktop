@@ -7,7 +7,7 @@ removable-disk = Removable Disk
 
 ## The Safely Remove Hardware menu
 safely-remove = Safely remove { $device }
-# $volumes are the drive's mounted volumes, comma separated.
+# $drive is a drive's name or a disk image's file name; $volumes are its mounted volumes, comma separated.
 safely-remove-drive = Safely remove { $drive } - { $volumes }
 nothing-to-remove = No drive or device to remove
 
@@ -32,6 +32,8 @@ open-problem-failed = Reprise could not open '{ $disk }'.
 
 ## Removing a drive
 safe-title = Safe To Remove Hardware
+# The balloon after a disk image came off; its title is the image's file name.
+image-body = The disk image is no longer mounted.
 safe-body = The '{ $disk }' device can now be safely removed from the system.
 eject-failed = Problem Ejecting { $disk }
 busy-body = '{ $volumes }' could not be removed. It may be in use. Close any program or window using it and try again. Removing it anyway stops anything still being copied to or from it.

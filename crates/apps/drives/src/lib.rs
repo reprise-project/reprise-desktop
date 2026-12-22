@@ -483,14 +483,17 @@ impl DrivesApp {
         }
     }
 
-    fn removed(&mut self, disk: &str, result: Result<(), reprisefs::udisks::Error>) {
-        let Some(r) = self.removing.remove(&Target::Disk(disk.to_string())) else {
+    fn removed(&mut self, target: &Target, result: Result<(), reprisefs::udisks::Error>) {
+        let Some(r) = self.removing.remove(target) else {
             return;
         };
         match result {
-            Ok(()) => self.notify(model::safe_balloon(&r.disk)),
+            Ok(()) => self.notify(match target {
+                Target::Image(_) => model::image_balloon(&r.disk),
+                Target::Disk(_) | Target::Mount(_) => model::safe_balloon(&r.disk),
+            }),
             Err(e) => {
-                log::info!("removing {disk}: {e}");
+                log::info!("removing {}: {e}", r.disk);
                 if let Some(text) = reprisefs::udisks::eject_failed_text(&r.named, &e) {
                     self.notify((tr!("eject-failed", disk = r.disk.as_str()), text));
                 }
@@ -559,8 +562,24 @@ impl DrivesApp {
         if self.removing.contains_key(&entry.target) {
             return;
         }
-        let disk = match &entry.target {
-            Target::Disk(disk) => disk,
+        let snap = self.snap();
+        let (name, volumes) = match &entry.target {
+            Target::Disk(disk) => {
+                let Some(d) = snap.disk(disk) else {
+                    return;
+                };
+                let on = snap.volumes_on(&d.path).into_iter();
+                let mounted = on.filter(|v| !v.mounts.is_empty());
+                (d.name(), mounted.map(|v| v.name(Some(d))).collect())
+            }
+            Target::Image(loop_path) => {
+                let mounted = model::mounted_in(snap, loop_path);
+                let Some(image) = mounted.first().and_then(|v| v.image.as_ref()) else {
+                    return;
+                };
+                let names: Vec<String> = mounted.iter().map(|v| v.name(None)).collect();
+                (model::image_name(image), names)
+            }
             Target::Mount(at) => {
                 let Some(s) = self.shares.iter().find(|s| s.path == *at) else {
                     return;
@@ -577,27 +596,17 @@ impl DrivesApp {
                 return;
             }
         };
-        let snap = self.snap();
-        let Some(d) = snap.disk(disk) else {
-            return;
-        };
-        let volumes: Vec<String> = snap
-            .volumes_on(&d.path)
-            .into_iter()
-            .filter(|v| !v.mounts.is_empty())
-            .map(|v| v.name(Some(d)))
-            .collect();
         let r = Removing {
-            disk: d.name(),
             named: match volumes.as_slice() {
                 [one] => one.clone(),
-                _ => d.name(),
+                _ => name.clone(),
             },
+            disk: name,
             forced: false,
         };
         self.removing.insert(entry.target.clone(), r);
         if let Some(c) = &self.calls {
-            c.remove(disk.clone());
+            c.remove(entry.target.clone());
         }
     }
 
@@ -712,7 +721,7 @@ impl DrivesApp {
                         }
                     }
                 }
-                watch::Msg::Removed { disk, result } => self.removed(&disk, result),
+                watch::Msg::Removed { target, result } => self.removed(&target, result),
                 watch::Msg::Shares(shares) => self.shares_changed(shares),
                 watch::Msg::Devices(devices) => self.devices_changed(devices),
                 watch::Msg::Unmounted { at, result } => self.unmounted(at, result),

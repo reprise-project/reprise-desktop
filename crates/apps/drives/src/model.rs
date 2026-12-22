@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use reprisefs::netshare::{Problem, Share};
 use reprisefs::portable::Device;
-use reprisefs::udisks::{Disk, Snapshot, Volume};
+use reprisefs::udisks::{Disk, Image, Snapshot, Volume};
 use reprisekit::tr;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -121,6 +121,8 @@ pub fn arrivals(prev: Option<&Snapshot>, next: &Snapshot) -> Vec<Arrival> {
 pub enum Target {
     /// A removable drive, by its UDisks2 path.
     Disk(String),
+    /// A disk image Explorer mounted, by its loop device's UDisks2 path.
+    Image(String),
     /// A phone or camera gvfs mounted, by its FUSE folder.
     Mount(PathBuf),
 }
@@ -139,10 +141,12 @@ fn mounted_on<'a>(snap: &'a Snapshot, disk: &Disk) -> Vec<&'a Volume> {
 }
 
 /// A row per removable drive with something mounted, in drive order:
-/// "Safely remove <drive> - <volume names>"; then one per phone or camera
-/// gvfs mounted among `shares`: "Safely remove <device>".
+/// "Safely remove <drive> - <volume names>"; one per disk image with something
+/// mounted, named after its file; then one per phone or camera gvfs mounted
+/// among `shares`: "Safely remove <device>".
 pub fn entries(snap: &Snapshot, shares: &[Share]) -> Vec<Entry> {
     let mut out = drive_entries(snap);
+    out.extend(image_entries(snap));
     out.extend(shares.iter().filter(|s| s.is_portable()).map(|s| Entry {
         target: Target::Mount(s.path.clone()),
         label: tr!("safely-remove", device = s.name.as_str()),
@@ -162,11 +166,57 @@ fn drive_entries(snap: &Snapshot) -> Vec<Entry> {
             let names: Vec<String> = mounted.iter().map(|v| v.name(Some(d))).collect();
             Some(Entry {
                 target: Target::Disk(d.path.clone()),
-                label: tr!(
-                    "safely-remove-drive",
-                    drive = d.name(),
-                    volumes = names.join(", ")
-                ),
+                label: with_volumes(&d.name(), &names),
+            })
+        })
+        .collect()
+}
+
+fn with_volumes(drive: &str, names: &[String]) -> String {
+    tr!(
+        "safely-remove-drive",
+        drive = drive,
+        volumes = names.join(", ")
+    )
+}
+
+/// The mounted volumes of the disk image on loop device `loop_path`.
+pub fn mounted_in<'a>(snap: &'a Snapshot, loop_path: &str) -> Vec<&'a Volume> {
+    (snap.volumes.iter())
+        .filter(|v| v.image.as_ref().is_some_and(|i| i.loop_path == loop_path))
+        .filter(|v| !v.mounts.is_empty() && snap.removable(v))
+        .collect()
+}
+
+pub fn image_name(image: &Image) -> String {
+    let name = image.file.file_name().unwrap_or_default();
+    name.to_string_lossy().into_owned()
+}
+
+fn image_entries(snap: &Snapshot) -> Vec<Entry> {
+    let mut images: Vec<&Image> = Vec::new();
+    for image in snap.volumes.iter().filter_map(|v| v.image.as_ref()) {
+        if !images.iter().any(|i| i.loop_path == image.loop_path) {
+            images.push(image);
+        }
+    }
+    (images.into_iter())
+        .filter_map(|image| {
+            let mounted = mounted_in(snap, &image.loop_path);
+            if mounted.is_empty() {
+                return None;
+            }
+            let file = image_name(image);
+            // A volume with no label goes by the file's name.
+            let names: Vec<String> = (mounted.iter().map(|v| v.name(None)))
+                .filter(|n| *n != file)
+                .collect();
+            Some(Entry {
+                target: Target::Image(image.loop_path.clone()),
+                label: match names.is_empty() {
+                    true => tr!("safely-remove", device = file),
+                    false => with_volumes(&file, &names),
+                },
             })
         })
         .collect()
@@ -240,6 +290,10 @@ pub fn mounted_balloon(name: &str, at: &Path) -> (String, String) {
 
 pub fn safe_balloon(disk: &str) -> (String, String) {
     (tr!("safe-title"), tr!("safe-body", disk = disk))
+}
+
+pub fn image_balloon(image: &str) -> (String, String) {
+    (image.to_string(), tr!("image-body"))
 }
 
 pub fn busy_balloon(disk: &str, volumes: &str) -> (String, String) {
@@ -598,6 +652,48 @@ mod tests {
             }]
         );
         assert!(entries(&snap(vec![], vec![]), &[]).is_empty());
+    }
+
+    #[test]
+    fn a_mounted_disk_image_gets_a_row_named_after_its_file() {
+        let on = |path: &str, loop_path: &str, label: Option<&str>, mounted: bool| Volume {
+            disk: None,
+            label: label.map(String::from),
+            image: Some(Image {
+                file: format!("/home/u/{loop_path}.img").into(),
+                loop_path: loop_path.into(),
+            }),
+            ..fat(path, "", mounted)
+        };
+        let s = snap(
+            vec![disk("d", true)],
+            vec![
+                on("loop0p1", "loop0", Some("BOOT"), true),
+                on("loop0p2", "loop0", None, true),
+                on("loop0p3", "loop0", Some("DATA"), true),
+                on("loop1", "loop1", None, true),
+                on("loop2", "loop2", Some("OFF"), false),
+                fat("sdb1", "d", true),
+            ],
+        );
+        let rows: Vec<(Target, String)> = (entries(&s, &[]).into_iter())
+            .map(|e| (e.target, e.label))
+            .collect();
+        assert_eq!(
+            rows[1..],
+            [
+                (
+                    Target::Image("loop0".into()),
+                    "Safely remove loop0.img - BOOT, DATA".into()
+                ),
+                (
+                    Target::Image("loop1".into()),
+                    "Safely remove loop1.img".into()
+                ),
+            ],
+            "after the drives, and none for an image with nothing mounted"
+        );
+        assert_eq!(rows[0].0, Target::Disk("d".into()));
     }
 
     #[test]
