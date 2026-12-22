@@ -784,20 +784,21 @@ pub fn disable(state: &mut State, output: &Output) -> bool {
     true
 }
 
-/// Disable a gone output's `global` now and remove it 10 s later, once clients had time to
-/// unbind it.
+/// How long a gone output's global keeps its name, for clients to unbind it. Longer than the portal
+/// lets a program go on with a share of the output (`LINGER` in crates/portal/src/shares.rs), which
+/// names it by this.
+const GLOBAL_HELD: Duration = Duration::from_secs(10);
+
+/// Disable a gone output's `global` now and remove it [`GLOBAL_HELD`] later.
 pub(crate) fn retire_global(state: &mut State, global: GlobalId) {
     state.dh.disable_global::<State>(global.clone());
     let dh = state.dh.clone();
     state
         .handle
-        .insert_source(
-            Timer::from_duration(Duration::from_secs(10)),
-            move |_, _, _| {
-                dh.remove_global::<State>(global.clone());
-                TimeoutAction::Drop
-            },
-        )
+        .insert_source(Timer::from_duration(GLOBAL_HELD), move |_, _, _| {
+            dh.remove_global::<State>(global.clone());
+            TimeoutAction::Drop
+        })
         .map_err(|e| log::warn!("output global removal: {}", e.error))
         .ok();
 }

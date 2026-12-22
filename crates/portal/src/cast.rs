@@ -67,9 +67,16 @@ pub enum Capturer {
     Recorder,
 }
 
-/// What the capture thread reports back once PipeWire named its node:
-/// node id, object serial, width, height.
-type NodeReport = Result<(u32, u64, u32, u32), String>;
+/// What the capture thread reports back once PipeWire named its node.
+struct Node {
+    id: u32,
+    serial: u64,
+    width: u32,
+    height: u32,
+    output: Option<u32>,
+}
+
+type NodeReport = Result<Node, String>;
 
 /// How the pointer appears in the stream (the portal's cursor_mode).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -111,6 +118,8 @@ const FALLBACK_REFRESH_MHZ: u32 = 60_000;
 pub struct Cast {
     pub node_id: u32,
     pub target: Target,
+    /// The `OutputInfo::global` of the output it captures; None for a window.
+    pub output: Option<u32>,
     pub serial: u64,
     pub width: u32,
     pub height: u32,
@@ -147,7 +156,7 @@ impl Cast {
             .recv_timeout(std::time::Duration::from_secs(10))
             .map_err(|_| "the capture thread did not report a node in time".to_string())
             .and_then(|r| r);
-        let (node_id, serial, width, height) = match report {
+        let node = match report {
             Ok(r) => r,
             Err(e) => {
                 // The thread may still be running its loop with the capture
@@ -160,23 +169,26 @@ impl Cast {
             }
         };
         Ok(Cast {
-            node_id,
+            node_id: node.id,
             target,
-            serial,
-            width,
-            height,
+            output: node.output,
+            serial: node.serial,
+            width: node.width,
+            height: node.height,
             stop,
             thread: Some(thread),
             ended: Some(ended),
         })
     }
 
-    /// A cast of `target` at node `node_id` with no capture thread behind it.
+    /// A cast of `target`, on output global `output`, at node `node_id` with no capture thread
+    /// behind it.
     #[cfg(test)]
-    pub(crate) fn idle(target: Target, node_id: u32) -> Cast {
+    pub(crate) fn idle(target: Target, output: Option<u32>, node_id: u32) -> Cast {
         Cast {
             node_id,
             target,
+            output,
             serial: u64::from(node_id),
             width: 1920,
             height: 1080,
@@ -184,6 +196,15 @@ impl Cast {
             thread: None,
             ended: None,
         }
+    }
+
+    /// This cast, ending by itself once the sender is dropped.
+    #[cfg(test)]
+    pub(crate) fn ending(self) -> (Cast, std::sync::mpsc::Sender<()>) {
+        let (tx, ended) = std::sync::mpsc::channel();
+        let mut cast = self;
+        cast.ended = Some(ended);
+        (cast, tx)
     }
 
     /// A receiver whose `recv` returns once the capture thread has
@@ -228,6 +249,8 @@ struct Data {
     /// Metadata cursor mode: the buffer the cursor's image is captured
     /// into and the meta's size for it.
     cursor: Option<CursorPlane>,
+    /// The global of the output captured; None for a window.
+    output: Option<u32>,
     reported: Option<std::sync::mpsc::Sender<NodeReport>>,
     /// The loop to quit when the compositor stops the session.
     main_loop: pipewire::main_loop::MainLoopWeak,
@@ -356,6 +379,7 @@ fn run(
 ) -> Result<(), String> {
     let mut wl = Wayland::connect_capture(&capturer)?;
     let mut session = wl.open_session(&target, cursor == CursorMode::Embedded)?;
+    let output = wl.output_global(&target);
     let constraints = wl.constraints();
     let plane = if cursor == CursorMode::Metadata {
         match cursor_plane(&mut wl, &mut session) {
@@ -413,6 +437,7 @@ fn run(
         modifier: None,
         buffers: Vec::new(),
         cursor: plane,
+        output,
         reported: Some(report),
         main_loop: main_loop.downgrade(),
         asked: None,
@@ -763,12 +788,13 @@ fn on_state(stream: &pipewire::stream::Stream, d: &mut Data, new: StreamState) {
         StreamState::Paused => {
             if let Some(tx) = d.reported.take() {
                 let serial = stream_serial(stream);
-                let _ = tx.send(Ok((
-                    stream.node_id(),
+                let _ = tx.send(Ok(Node {
+                    id: stream.node_id(),
                     serial,
-                    d.constraints.width,
-                    d.constraints.height,
-                )));
+                    width: d.constraints.width,
+                    height: d.constraints.height,
+                    output: d.output,
+                }));
             }
         }
         StreamState::Error(e) => {

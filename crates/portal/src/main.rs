@@ -36,6 +36,9 @@ mod picker;
 mod remotedesktop;
 mod remotenotice;
 mod screenshot;
+mod shares;
+#[cfg(test)]
+mod sharetests;
 mod shortcutconf;
 mod stills;
 mod trusted;
@@ -76,11 +79,12 @@ const CURSOR_METADATA: u32 = 4;
 
 /// The vendor tag in `restore_data`: ("reprise", 3, "<app id>:<grant>"),
 /// the grant being "output:<name>", "toplevel:<identifier>" or
-/// "remote-desktop:<devices and clipboard bits>[;<output or toplevel>]". A token restores only
-/// for the app it was issued to, and only for a grant the user ticked
-/// Remember on; tokens of earlier versions restore nothing.
+/// "remote-desktop:<devices and clipboard bits>[;<output or toplevel>]" for one the user ticked
+/// Remember on, or "allowed:<id>" for a share allowed without it ([`shares::Shares`]). A token
+/// restores only for the app it was issued to; tokens of earlier versions restore nothing.
 const RESTORE_VENDOR: &str = "reprise";
 const RESTORE_VERSION: u32 = 3;
+const ALLOWED: &str = "allowed:";
 
 /// Applications whose windows the picker never lists: the portals' own
 /// surfaces, including this program's dialog.
@@ -659,8 +663,29 @@ struct CastState {
     types: u32,
     cursor_mode: u32,
     persist_mode: u32,
-    restore: Option<Target>,
+    restore: Option<Restore>,
+    /// The share its casts go on with, or that a later session may go on with.
+    allowed: Option<Box<shares::Held>>,
     casts: Vec<Cast>,
+}
+
+/// What a restore token names.
+#[derive(Clone, PartialEq, Eq)]
+pub(crate) enum Restore {
+    /// A picture Remember was ticked for.
+    Remembered(Target),
+    /// The id of a share allowed without Remember, in [`shares::Shares`].
+    Allowed(String),
+}
+
+/// The log's word for it, without an allowed share's id.
+impl std::fmt::Debug for Restore {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Restore::Remembered(t) => write!(f, "remembered {t:?}"),
+            Restore::Allowed(_) => f.write_str("allowed"),
+        }
+    }
 }
 
 enum SessionKind {
@@ -729,6 +754,7 @@ struct ScreenCast {
     frontend: Frontend,
     link: Option<inputlink::Link>,
     screens: Arc<dyn Screens>,
+    lock: inhibit::Shared,
 }
 
 /// How long a Start from the installed recorder waits for the compositor's grant, which the
@@ -840,7 +866,7 @@ impl ScreenCast {
         // A remote desktop session's picture came with SelectDevices, and the frontend sends it
         // no token here.
         if let Some(d) = options.restore_data.as_ref() {
-            s.restore = restore_target(d, &app_id);
+            s.restore = restored_share(d, &app_id);
         }
         log::info!(
             "SelectSources types={} cursor={} persist={} restore={:?}",
@@ -888,6 +914,10 @@ impl ScreenCast {
             );
             owner.insert(resolved.await).handle.clone()
         };
+        // A share is only allowed on while the compositor can say that the user stopped it.
+        let going_on = (self.link.as_ref())
+            .filter(|l| l.tells_stops())
+            .map(|_| &*self.lock);
         let started = pick_and_cast(
             &self.sessions,
             &request,
@@ -898,6 +928,7 @@ impl ScreenCast {
             pick,
             inputlink::live(&self.link),
             &self.screens,
+            going_on,
         );
         let started = started.await;
         request.end().await;
@@ -945,10 +976,22 @@ pub(crate) enum Pick {
     Recorder,
 }
 
-/// Where Start lists what a share can pick from and casts it: [`LiveScreens`] in the portal.
+/// Where Start lists what a share can pick from, asks for it and casts it: [`LiveScreens`] in the
+/// portal.
 pub(crate) trait Screens: Send + Sync {
     /// [`Listed`] for `desk`. Blocking.
     fn list(&self, desk: Option<&[String]>) -> Result<Listed, String>;
+    /// The share dialog over `entries`, modal on `parent`: the target picked and whether Remember
+    /// was ticked, None when it was cancelled. Blocking.
+    fn ask(
+        &self,
+        turn: picker::Turn<'static>,
+        app_id: &str,
+        entries: Vec<picker::Entry>,
+        offer_remember: bool,
+        parent: Option<String>,
+        cancel: Arc<AtomicBool>,
+    ) -> Option<(Target, bool)>;
     /// [`Cast::start`]. Blocking.
     fn cast(
         &self,
@@ -968,6 +1011,36 @@ impl Screens for LiveScreens {
         Ok((on_desk(wl.numbered_outputs(), desk), wl.toplevels()))
     }
 
+    fn ask(
+        &self,
+        turn: picker::Turn<'static>,
+        app_id: &str,
+        entries: Vec<picker::Entry>,
+        offer_remember: bool,
+        parent: Option<String>,
+        cancel: Arc<AtomicBool>,
+    ) -> Option<(Target, bool)> {
+        let last = lastpick::load(app_id);
+        let preselect = last.and_then(|t| entries.iter().position(|e| e.target == t));
+        let extra = match offer_remember {
+            true => picker::Extra::Remember,
+            false => picker::Extra::Nothing,
+        };
+        let picked = picker::pick(
+            turn,
+            picker::Purpose::Share,
+            &crate::remotedesktop::display_name(app_id),
+            entries,
+            preselect,
+            extra,
+            None,
+            parent,
+            cancel,
+        )?;
+        lastpick::save(app_id, &picked.target);
+        Some((picked.target, picked.remember))
+    }
+
     fn cast(
         &self,
         target: Target,
@@ -980,7 +1053,8 @@ impl Screens for LiveScreens {
 }
 
 /// Start's pick and casts. `parent` yields the share picker's parent and is awaited only when the
-/// picker comes up ([`picker_parent`]).
+/// picker comes up ([`picker_parent`]). `going_on` holds the shares allowed without Remember that a
+/// program may go on with; None lets it go on with none and allows none.
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn pick_and_cast(
     sessions: &Sessions,
@@ -992,6 +1066,7 @@ pub(crate) async fn pick_and_cast(
     pick: Pick,
     link: Option<&inputlink::Link>,
     screens: &Arc<dyn Screens>,
+    going_on: Option<&inhibit::Inhibits>,
 ) -> Result<Started, u32> {
     let (types, cursor_mode, persist_mode, restore) = {
         let sessions = sessions.lock().unwrap();
@@ -999,6 +1074,17 @@ pub(crate) async fn pick_and_cast(
             return Err(RESPONSE_OTHER);
         };
         (s.types, s.cursor_mode, s.persist_mode, s.restore.clone())
+    };
+    let going_on = (going_on.filter(|_| pick == Pick::Ask))
+        .and_then(|shares| Some((shares, shares::Asker::of(app_id, key)?)));
+    let (restore, held) = match restore {
+        Some(Restore::Remembered(t)) => (Some(t), None),
+        Some(Restore::Allowed(id)) => {
+            let held = (going_on.as_ref())
+                .and_then(|(shares, asker)| shares.claim_share(&id, asker, cursor_mode));
+            (held.as_ref().map(|h| h.picture().target.clone()), held)
+        }
+        None => (None, None),
     };
     let app = app_id.to_string();
     let capturer = match pick {
@@ -1019,6 +1105,13 @@ pub(crate) async fn pick_and_cast(
             log::warn!("Start: {e}");
             return Err(RESPONSE_OTHER);
         }
+    };
+    let (restore, held) = match held {
+        Some(h) if !h.picture().is_listed(&listed) => {
+            h.end();
+            (None, None)
+        }
+        held => (restore, held),
     };
     let parent = picker_parent((sessions, key), &pick, restore.as_ref(), &listed, parent).await?;
     let picking = screens.clone();
@@ -1090,25 +1183,56 @@ pub(crate) async fn pick_and_cast(
             )
         })
         .collect();
-    let persist_mode = granted_persist(persist_mode, chosen.remembered.is_some());
-    let remembered = chosen.remembered.filter(|_| persist_mode > 0);
-    let restore_data = (remembered.as_ref()).map(|t| restore_data(app_id, &lastpick::encode(t)));
+    let picture = (casts.first()).map(|c| shares::Picture {
+        target: c.target.clone(),
+        output: c.output,
+        cursor_mode,
+    });
+    // A program that goes on with a share was not remembered now.
+    let remembered = chosen.remembered.filter(|_| held.is_none());
     let ended: Vec<_> = (casts.iter_mut())
         .filter_map(|c| Some((c.node_id, c.take_ended()?)))
         .collect();
     // A second Start hands back the session's earlier casts, and a Close of
     // the session or the request during this one leaves the new casts
     // unkept. Either stops off the lock, since `Cast::stop` joins its thread.
-    let (replaced, unkept) = match sessions
-        .lock()
-        .unwrap()
-        .get_mut(key)
-        .and_then(SessionData::screencast_mut)
-        .filter(|_| !request.closed())
-    {
-        Some(s) => (std::mem::replace(&mut s.casts, casts), None),
-        None => (Vec::new(), Some(casts)),
+    let mut token = None;
+    let (replaced, unkept) = {
+        // The share begins under the sessions' lock, so whatever ends it either comes first and
+        // leaves it unbegun, or finds this session under it (`close_ended`).
+        let mut sessions = sessions.lock().unwrap();
+        let session = (sessions.get_mut(key))
+            .and_then(SessionData::screencast_mut)
+            .filter(|_| !request.closed());
+        let allowed = match (&session, held) {
+            (None, _) => None,
+            (Some(_), Some(mut h)) => {
+                let output = picture.as_ref().and_then(|p| p.output);
+                h.begin(output).then_some(Some(h))
+            }
+            (Some(_), None) if persist_mode > 0 && remembered.is_none() => {
+                Some((going_on.zip(picture)).and_then(|((s, asker), p)| s.allow_share(asker, p)))
+            }
+            (Some(_), None) => Some(None),
+        };
+        match session.zip(allowed) {
+            Some((s, allowed)) => {
+                token = (allowed.as_ref()).map(|h| format!("{ALLOWED}{}", h.id()));
+                s.allowed = allowed.map(Box::new);
+                (std::mem::replace(&mut s.casts, casts), None)
+            }
+            None => (Vec::new(), Some(casts)),
+        }
     };
+    // The frontend keeps mode 1 in memory for the program's bus connection.
+    let persist_mode = match token {
+        Some(_) => persist_mode.min(1),
+        None => granted_persist(persist_mode, remembered.is_some()),
+    };
+    let remembered = remembered.filter(|_| persist_mode > 0);
+    let restore_data = (token.filter(|_| persist_mode > 0))
+        .or_else(|| remembered.as_ref().map(lastpick::encode))
+        .map(|grant| restore_data(app_id, &grant));
     stop_casts(replaced).await;
     if let Some(casts) = unkept {
         stop_casts(casts).await;
@@ -1194,8 +1318,9 @@ fn stream_for(
 /// Wait for cast `node_id` under `key` to end and, if the session still holds
 /// it (the compositor stopped it, not a Close from the frontend),
 /// close the session the way `Session::close` would: signal `Closed`
-/// and take the object off the bus. A Close from the frontend removes
-/// the session first, so the thread's end then finds nothing to do.
+/// and take the object off the bus. The share it went on with ends too.
+/// A Close from the frontend removes the session first, so the thread's end
+/// then finds nothing to do.
 async fn cast_ended(
     conn: zbus::Connection,
     sessions: Sessions,
@@ -1217,7 +1342,45 @@ async fn cast_ended(
         return;
     };
     log::info!("Session {key}: the cast ended");
+    let ended = allowed_id(&data).map(String::from);
+    if let Some(s) = data.screencast().and_then(|s| s.allowed.as_ref()) {
+        s.end();
+    }
     end_session(&conn, &key, Some(data)).await;
+    close_ended(&conn, &sessions, ended.as_slice()).await;
+}
+
+/// The id of the share `s` goes on with.
+fn allowed_id(s: &SessionData) -> Option<&str> {
+    Some(s.screencast()?.allowed.as_ref()?.id())
+}
+
+/// Close every session going on with one of the shares `ended`, already ended.
+async fn close_ended(conn: &zbus::Connection, sessions: &Sessions, ended: &[String]) {
+    let gone: Vec<_> = (sessions.lock().unwrap())
+        .extract_if(|_, s| allowed_id(s).is_some_and(|id| ended.iter().any(|e| e == id)))
+        .collect();
+    for (key, data) in gone {
+        log::info!("Session {key}: the share it went on with ended");
+        end_session(conn, &key, Some(data)).await;
+    }
+}
+
+/// End an app's shares, and the sessions under them, as the user stops sharing with it.
+async fn follow_stops(
+    conn: zbus::Connection,
+    sessions: Sessions,
+    lock: inhibit::Shared,
+    link: inputlink::Link,
+) {
+    let stops = link.app_stops();
+    while let Ok(app) = stops.recv().await {
+        let ended = lock.shares.end_app(&app);
+        log::info!("sharing with {app:?} stopped; {} shares end", ended.len());
+        // Closing waits for casts that start or stop, and the next Stop must not.
+        let (conn, sessions) = (conn.clone(), sessions.clone());
+        zruntime::spawn(async move { close_ended(&conn, &sessions, &ended).await }).detach();
+    }
 }
 
 /// The cursor mode to capture with: metadata only for an output (a
@@ -1241,13 +1404,17 @@ fn empty_start() -> StartResults {
     }
 }
 
-/// The output or window a restore token names, for `app_id` only.
-fn restore_target(data: &(String, u32, OwnedVariant), app_id: &str) -> Option<Target> {
+/// What a restore token names, for `app_id` only.
+fn restored_share(data: &(String, u32, OwnedVariant), app_id: &str) -> Option<Restore> {
     let grant = restored_grant(data, app_id)?;
-    match remotedesktop::parse_grant(grant) {
+    if let Some(id) = grant.strip_prefix(ALLOWED) {
+        return Some(Restore::Allowed(id.to_string()));
+    }
+    let target = match remotedesktop::parse_grant(grant) {
         Some((_, target)) => target,
         None => lastpick::decode(grant),
-    }
+    };
+    target.map(Restore::Remembered)
 }
 
 pub(crate) fn restore_data(app_id: &str, grant: &str) -> (String, u32, OwnedVariant) {
@@ -1341,25 +1508,7 @@ fn choose(
             log::error!("Start: the share dialog came up without its turn, answering Cancel");
             return None;
         };
-        let last = lastpick::load(app_id);
-        let preselect = last.and_then(|t| entries.iter().position(|e| e.target == t));
-        let extra = match offer_remember {
-            true => picker::Extra::Remember,
-            false => picker::Extra::Nothing,
-        };
-        let picked = picker::pick(
-            turn,
-            picker::Purpose::Share,
-            &crate::remotedesktop::display_name(app_id),
-            entries,
-            preselect,
-            extra,
-            None,
-            parent,
-            cancel,
-        )?;
-        lastpick::save(app_id, &picked.target);
-        Some((picked.target, picked.remember))
+        screens.ask(turn, app_id, entries, offer_remember, parent, cancel)
     })
 }
 
@@ -1678,6 +1827,7 @@ async fn serve(
                 frontend: frontend(),
                 link: link.clone(),
                 screens: Arc::new(LiveScreens),
+                lock: inhibits.clone(),
             },
         )
         .serve_at(
@@ -1940,6 +2090,7 @@ fn main() {
         }
     };
     let background_link = link.clone();
+    let stops_link = link.clone();
     let sessions: Sessions = Arc::new(Mutex::new(HashMap::new()));
     zbus::block_on(async move {
         let notes = notification::Shared::default();
@@ -1983,6 +2134,10 @@ fn main() {
         zruntime::spawn(inhibit::run_idle(conn.clone(), idle)).detach();
         let pid = compositor.pid();
         zruntime::spawn(inhibit::watch_lock(conn.clone(), inhibits.clone(), pid)).detach();
+        if let Some(link) = stops_link {
+            let lock = inhibits.clone();
+            zruntime::spawn(follow_stops(conn.clone(), sessions.clone(), lock, link)).detach();
+        }
         if let Some(link) = background_link {
             zruntime::spawn(background::announce(conn.clone(), link)).detach();
         }
@@ -2365,26 +2520,32 @@ mod tests {
 
     #[test]
     fn a_restore_token_restores_only_for_its_app() {
-        let screen = Target::Output("DP-1".into());
-        let token = restore_data("org.example.A", &lastpick::encode(&screen));
+        let target = Target::Output("DP-1".into());
+        let token = restore_data("org.example.A", &lastpick::encode(&target));
+        let screen = Restore::Remembered(target);
         assert_eq!(
-            restore_target(&token, "org.example.A"),
+            restored_share(&token, "org.example.A"),
             Some(screen.clone())
         );
-        assert_eq!(restore_target(&token, "org.example.B"), None);
-        assert_eq!(restore_target(&token, ""), None);
+        assert_eq!(restored_share(&token, "org.example.B"), None);
+        assert_eq!(restored_share(&token, ""), None);
         let unbound = (
             RESTORE_VENDOR.to_string(),
             2,
             Variant::from("output:DP-1").try_to_owned().unwrap(),
         );
         assert_eq!(
-            restore_target(&unbound, "output"),
+            restored_share(&unbound, "output"),
             None,
             "an older token re-asks"
         );
         let remote = restore_data("org.example.A", "remote-desktop:3;output:DP-1");
-        assert_eq!(restore_target(&remote, "org.example.A"), Some(screen));
+        assert_eq!(restored_share(&remote, "org.example.A"), Some(screen));
+        let allowed = restore_data("org.example.A", "allowed:5e1f");
+        let restore = restored_share(&allowed, "org.example.A");
+        assert_eq!(restore, Some(Restore::Allowed("5e1f".into())));
+        assert_eq!(format!("{restore:?}"), "Some(allowed)", "no id in the log");
+        assert_eq!(restored_share(&allowed, "org.example.B"), None);
     }
 
     #[test]

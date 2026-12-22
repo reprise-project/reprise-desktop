@@ -1,0 +1,520 @@
+//! What lets a program go on with a share allowed without Remember, over D-Bus.
+
+use crate::cast::Cast;
+use crate::inputlink::tests::{fake_compositor, link_on, put_string, request, send};
+use crate::wayland::{OutputInfo, Target, ToplevelInfo};
+use crate::*;
+use std::os::unix::net::UnixStream;
+
+const APP: &str = "org.example.A";
+const SCREEN: &str = "DP-1";
+const WINDOW: &str = "w1";
+/// The compositor's version that tells of a Stop.
+const STOPS: u32 = 17;
+
+type Token = Option<(String, u32, OwnedVariant)>;
+
+/// A desk with one screen and one window, whose person allows what is asked for.
+struct FakeScreens {
+    /// The screen's registry name.
+    global: Mutex<u32>,
+    share: Target,
+    remember: bool,
+    questions: Mutex<u32>,
+    /// Runs once the next cast has started.
+    on_cast: Mutex<Option<Box<dyn FnOnce() + Send>>>,
+    /// Each cast's own end, by node.
+    ends: Mutex<Vec<std::sync::mpsc::Sender<()>>>,
+}
+
+impl Screens for FakeScreens {
+    fn list(&self, _: Option<&[String]>) -> Result<Listed, String> {
+        let screen = OutputInfo {
+            name: SCREEN.into(),
+            global: *self.global.lock().unwrap(),
+            ..Default::default()
+        };
+        let window = ToplevelInfo {
+            identifier: WINDOW.into(),
+            title: "Notes".into(),
+            app_id: "notes".into(),
+        };
+        Ok((vec![screen], vec![window]))
+    }
+
+    fn ask(
+        &self,
+        _: picker::Turn<'static>,
+        _: &str,
+        entries: Vec<picker::Entry>,
+        _: bool,
+        _: Option<String>,
+        _: Arc<AtomicBool>,
+    ) -> Option<(Target, bool)> {
+        *self.questions.lock().unwrap() += 1;
+        assert!(entries.iter().any(|e| e.target == self.share));
+        Some((self.share.clone(), self.remember))
+    }
+
+    fn cast(
+        &self,
+        target: Target,
+        _: cast::CursorMode,
+        _: cast::Capturer,
+        _: String,
+    ) -> Result<Cast, String> {
+        let output = matches!(target, Target::Output(_)).then(|| *self.global.lock().unwrap());
+        let mut ends = self.ends.lock().unwrap();
+        let (cast, end) = Cast::idle(target, output, ends.len() as u32).ending();
+        ends.push(end);
+        if let Some(f) = self.on_cast.lock().unwrap().take() {
+            f();
+        }
+        Ok(cast)
+    }
+}
+
+struct Desk {
+    client: zbus::Connection,
+    portal: zbus::Connection,
+    sessions: Sessions,
+    lock: inhibit::Shared,
+    screens: Arc<FakeScreens>,
+    compositor: UnixStream,
+    /// The portal's `reprise_input_v1`.
+    input: u32,
+    _bus: lockmode::tests::Bus,
+}
+
+/// Which session asks to share, and how.
+struct Asks<'a> {
+    app: &'a str,
+    sender: &'a str,
+    cursor: u32,
+    persist: u32,
+    token: Token,
+}
+
+fn asks(token: &Token) -> Asks<'static> {
+    Asks {
+        app: APP,
+        sender: "1_42",
+        cursor: CURSOR_EMBEDDED,
+        persist: 2,
+        token: token.clone(),
+    }
+}
+
+/// How a session's Start went.
+struct Went {
+    path: ObjectPath<'static>,
+    code: u32,
+    persist: u32,
+    token: Token,
+}
+
+impl Desk {
+    /// None without a dbus-daemon.
+    async fn new(share: Target, remember: bool, version: u32) -> Option<Desk> {
+        let Some(bus) = lockmode::tests::bus() else {
+            eprintln!("no dbus-daemon; skipped");
+            return None;
+        };
+        let (ours, mut theirs) = UnixStream::pair().unwrap();
+        let compositor = theirs.try_clone().unwrap();
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            tx.send(fake_compositor(&mut theirs, 2, version)).unwrap();
+            while request(&mut theirs).is_ok() {}
+        });
+        let link = link_on(ours);
+        let input = rx.recv().unwrap();
+        let screens = Arc::new(FakeScreens {
+            global: Mutex::new(41),
+            share,
+            remember,
+            questions: Mutex::default(),
+            on_cast: Mutex::default(),
+            ends: Mutex::default(),
+        });
+        let (sessions, lock) = (Sessions::default(), inhibit::shared().0);
+        lock.set_desktop_locked(false);
+        let (client, portal) = crate::tests::portal_with(&bus, |frontend| ScreenCast {
+            sessions: sessions.clone(),
+            source_types: SOURCE_MONITOR | SOURCE_WINDOW,
+            frontend,
+            link: Some(link.clone()),
+            screens: screens.clone(),
+            lock: lock.clone(),
+        })
+        .await;
+        let stops = follow_stops(portal.clone(), sessions.clone(), lock.clone(), link);
+        zruntime::spawn(stops).detach();
+        Some(Desk {
+            client,
+            portal,
+            sessions,
+            lock,
+            screens,
+            compositor,
+            input,
+            _bus: bus,
+        })
+    }
+
+    async fn screen() -> Option<Desk> {
+        Desk::new(Target::Output(SCREEN.into()), false, STOPS).await
+    }
+
+    async fn call<B>(&self, method: &str, body: &B) -> (u32, HashMap<String, OwnedVariant>)
+    where
+        B: serde::Serialize + zbus::zvariant::DynamicType,
+    {
+        let reply =
+            crate::tests::call_portal(&self.client, &self.portal, "ScreenCast", method, body);
+        reply.await.unwrap().body().deserialize().unwrap()
+    }
+
+    /// A new session that `asks` to share.
+    async fn share(&self, asks: Asks<'_>) -> Went {
+        static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        let n = NEXT.fetch_add(1, Ordering::Relaxed);
+        let path =
+            |prefix: &str| ObjectPath::try_from(format!("{prefix}{}/t{n}", asks.sender)).unwrap();
+        let (handle, session) = (path(REQUEST_PREFIX), path(SESSION_PREFIX));
+        let none: HashMap<&str, Variant<'_>> = HashMap::new();
+        let body = (&handle, &session, asks.app, &none);
+        assert_eq!(self.call("CreateSession", &body).await.0, RESPONSE_OK);
+        let mut sources: HashMap<&str, Variant<'_>> = HashMap::new();
+        sources.insert("types", Variant::U32(SOURCE_MONITOR | SOURCE_WINDOW));
+        sources.insert("cursor_mode", Variant::U32(asks.cursor));
+        sources.insert("persist_mode", Variant::U32(asks.persist));
+        if let Some(t) = asks.token {
+            sources.insert("restore_data", Variant::from(t));
+        }
+        let body = (&handle, &session, asks.app, &sources);
+        assert_eq!(self.call("SelectSources", &body).await.0, RESPONSE_OK);
+        let start = (&handle, &session, asks.app, "", &none);
+        let (code, mut results) = self.call("Start", &start).await;
+        Went {
+            path: session,
+            code,
+            persist: u32::try_from(&results["persist_mode"]).unwrap(),
+            token: results
+                .remove("restore_data")
+                .map(|t| t.try_into().unwrap()),
+        }
+    }
+
+    /// The program closes the session, as the frontend passes it on.
+    async fn close(&self, session: &Went) {
+        let dest = self.portal.unique_name().unwrap().to_string();
+        let iface = Some("org.freedesktop.impl.portal.Session");
+        (self.client)
+            .call_method(Some(dest.as_str()), &session.path, iface, "Close", &())
+            .await
+            .unwrap();
+    }
+
+    /// The person picks Stop sharing for `app` in the compositor's menu.
+    fn stop(&self, app: &str) {
+        let mut body = Vec::new();
+        put_string(&mut body, app);
+        let mut compositor = self.compositor.try_clone().unwrap();
+        send(&mut compositor, self.input, 1, &body);
+    }
+
+    fn questions(&self) -> u32 {
+        *self.screens.questions.lock().unwrap()
+    }
+
+    fn live(&self) -> usize {
+        self.sessions.lock().unwrap().len()
+    }
+
+    async fn all_closed(&self) -> bool {
+        for _ in 0..200 {
+            if self.live() == 0 {
+                return true;
+            }
+            async_io::Timer::after(Duration::from_millis(10)).await;
+        }
+        false
+    }
+}
+
+/// `$desk` is a [`Desk`] made by `$new` in the async `$body`; nothing runs without a dbus-daemon.
+macro_rules! on_desk {
+    ($desk:ident = $new:expr, $body:block) => {
+        zbus::block_on(async {
+            let Some($desk) = $new.await else { return };
+            $body
+        })
+    };
+}
+
+#[test]
+fn a_program_goes_on_with_a_share_it_was_just_allowed_without_a_second_question() {
+    for share in [
+        Target::Output(SCREEN.into()),
+        Target::Toplevel(WINDOW.into()),
+    ] {
+        on_desk!(desk = Desk::new(share.clone(), false, STOPS), {
+            let first = desk.share(asks(&None)).await;
+            assert_eq!((first.code, first.persist), (RESPONSE_OK, 1));
+            let second = desk.share(asks(&first.token)).await;
+            assert_eq!((second.code, second.persist), (RESPONSE_OK, 1));
+            assert_eq!(desk.questions(), 1, "{share:?}");
+            desk.close(&first).await;
+            desk.close(&second).await;
+            assert_eq!(desk.live(), 0);
+            let third = desk.share(asks(&second.token)).await;
+            assert_eq!((third.code, third.persist), (RESPONSE_OK, 1));
+            assert_eq!(desk.questions(), 1, "{share:?}, just closed by the program");
+        });
+    }
+}
+
+#[test]
+fn another_connection_app_or_cursor_mode_and_an_unknown_id_are_asked() {
+    on_desk!(desk = Desk::screen(), {
+        let first = desk.share(asks(&None)).await;
+        let unknown = Some(restore_data(
+            APP,
+            "allowed:00112233445566778899aabbccddeeff",
+        ));
+        let (_, _, of_b) = restore_data("org.example.B", &grant_of(&first.token));
+        let of_b = Some((RESTORE_VENDOR.to_string(), RESTORE_VERSION, of_b));
+        let cases = [
+            (
+                "another connection",
+                Asks {
+                    sender: "1_43",
+                    ..asks(&first.token)
+                },
+            ),
+            (
+                "another app with the token",
+                Asks {
+                    app: "org.example.B",
+                    ..asks(&first.token)
+                },
+            ),
+            (
+                "another app with the id",
+                Asks {
+                    app: "org.example.B",
+                    ..asks(&of_b)
+                },
+            ),
+            (
+                "another cursor mode",
+                Asks {
+                    cursor: CURSOR_METADATA,
+                    ..asks(&first.token)
+                },
+            ),
+            ("a backend that restarted", asks(&unknown)),
+        ];
+        for (n, (name, by)) in (2..).zip(cases) {
+            assert_eq!(desk.share(by).await.code, RESPONSE_OK);
+            assert_eq!(desk.questions(), n, "{name}");
+        }
+        desk.share(asks(&first.token)).await;
+        assert_eq!(desk.questions(), 6, "the share itself goes on");
+    });
+}
+
+fn grant_of(token: &Token) -> String {
+    grant_of_app(token, APP)
+}
+
+fn grant_of_app(token: &Token, app: &str) -> String {
+    restored_grant(token.as_ref().unwrap(), app)
+        .unwrap()
+        .to_string()
+}
+
+#[test]
+fn a_stop_closes_every_session_of_the_share_and_the_next_is_asked() {
+    on_desk!(desk = Desk::screen(), {
+        let first = desk.share(asks(&None)).await;
+        let second = desk.share(asks(&first.token)).await;
+        desk.stop("org.example.B");
+        desk.stop(APP);
+        assert!(desk.all_closed().await);
+        let again = desk.share(asks(&second.token)).await;
+        assert_eq!((again.code, desk.questions()), (RESPONSE_OK, 2));
+    });
+}
+
+#[test]
+fn a_stop_after_the_program_closed_its_session_ends_the_share_too() {
+    on_desk!(desk = Desk::screen(), {
+        let first = desk.share(asks(&None)).await;
+        // Its closing shows when the Stop was heard, as this share has no session left.
+        let _other = desk
+            .share(Asks {
+                sender: "1_43",
+                ..asks(&None)
+            })
+            .await;
+        desk.close(&first).await;
+        desk.stop(APP);
+        assert!(desk.all_closed().await);
+        desk.share(asks(&first.token)).await;
+        assert_eq!(desk.questions(), 3);
+    });
+}
+
+#[test]
+fn a_stop_ends_its_share_while_another_apps_session_waits_to_close() {
+    on_desk!(desk = Desk::screen(), {
+        let other = Asks {
+            app: "org.example.B",
+            sender: "1_43",
+            ..asks(&None)
+        };
+        let (first, second) = (desk.share(asks(&None)).await, desk.share(other).await);
+        let (free, freed) = std::sync::mpsc::channel::<()>();
+        let (took, taken) = std::sync::mpsc::channel();
+        let holder = std::thread::spawn(move || {
+            let _turn = lock(&CAST_TURN);
+            took.send(()).unwrap();
+            let _ = freed.recv();
+        });
+        taken.recv().unwrap();
+        desk.stop(APP);
+        desk.stop("org.example.B");
+        let id = grant_of_app(&second.token, "org.example.B");
+        let id = id.strip_prefix(ALLOWED).unwrap();
+        let asker = shares::Asker::of("org.example.B", &second.path).unwrap();
+        let goes_on = || (desk.lock.claim_share(id, &asker, CURSOR_EMBEDDED)).is_some();
+        let mut ended = false;
+        for _ in 0..200 {
+            ended = !goes_on();
+            if ended {
+                break;
+            }
+            async_io::Timer::after(Duration::from_millis(10)).await;
+        }
+        drop(free);
+        holder.join().unwrap();
+        assert!(ended, "B's Stop waits for A's session to close");
+        assert!(desk.all_closed().await);
+        drop(first);
+    });
+}
+
+#[test]
+fn a_cast_the_compositor_ended_ends_the_share_for_its_other_sessions() {
+    on_desk!(desk = Desk::screen(), {
+        let first = desk.share(asks(&None)).await;
+        let second = desk.share(asks(&first.token)).await;
+        assert_eq!((second.code, desk.live()), (RESPONSE_OK, 2));
+        desk.screens.ends.lock().unwrap().remove(0);
+        assert!(desk.all_closed().await);
+        desk.share(asks(&second.token)).await;
+        assert_eq!(desk.questions(), 2);
+    });
+}
+
+#[test]
+fn another_monitor_on_the_connector_is_asked_for() {
+    on_desk!(desk = Desk::screen(), {
+        let first = desk.share(asks(&None)).await;
+        desk.close(&first).await;
+        *desk.screens.global.lock().unwrap() = 77;
+        desk.share(asks(&first.token)).await;
+        assert_eq!(desk.questions(), 2);
+    });
+}
+
+#[test]
+fn a_lock_ends_the_share_and_leaves_its_live_session() {
+    on_desk!(desk = Desk::screen(), {
+        let first = desk.share(asks(&None)).await;
+        desk.lock.set_desktop_locked(true);
+        assert_eq!(desk.live(), 1);
+        let locked = desk.share(asks(&first.token)).await;
+        assert_eq!(desk.questions(), 2, "while locked");
+        assert_eq!((locked.persist, locked.token), (0, None));
+        desk.lock.set_desktop_locked(false);
+        desk.share(asks(&first.token)).await;
+        assert_eq!(desk.questions(), 3, "unlocked again");
+    });
+}
+
+#[test]
+fn a_restore_already_casting_when_its_share_ends_is_cancelled() {
+    type End = fn(&inhibit::Shared);
+    let ends: [(&str, End); 2] = [
+        ("a lock", |lock| lock.set_desktop_locked(true)),
+        ("a Stop", |lock| {
+            assert_eq!(lock.shares.end_app(APP).len(), 1);
+        }),
+    ];
+    for (name, end) in ends {
+        on_desk!(desk = Desk::screen(), {
+            let first = desk.share(asks(&None)).await;
+            let lock = desk.lock.clone();
+            *desk.screens.on_cast.lock().unwrap() = Some(Box::new(move || end(&lock)));
+            let restored = desk.share(asks(&first.token)).await;
+            assert_eq!(restored.code, RESPONSE_CANCELLED, "{name}");
+            assert_eq!((restored.persist, restored.token), (0, None), "{name}");
+            let sessions = desk.sessions.lock().unwrap();
+            let casts = |p: &ObjectPath<'_>| {
+                let s = sessions[p.as_str()].screencast().unwrap();
+                s.casts.len()
+            };
+            assert_eq!(
+                (casts(&first.path), casts(&restored.path)),
+                (1, 0),
+                "{name}"
+            );
+        });
+    }
+}
+
+#[test]
+fn nothing_goes_on_when_the_program_did_not_ask_or_the_compositor_tells_no_stop() {
+    let screen = || Target::Output(SCREEN.into());
+    on_desk!(desk = Desk::screen(), {
+        let once = desk
+            .share(Asks {
+                persist: 0,
+                ..asks(&None)
+            })
+            .await;
+        assert_eq!((once.persist, once.token), (0, None));
+    });
+    on_desk!(desk = Desk::new(screen(), false, STOPS - 1), {
+        let first = desk.share(asks(&None)).await;
+        assert_eq!((first.code, first.persist), (RESPONSE_OK, 0));
+        assert_eq!(first.token, None);
+    });
+}
+
+#[test]
+fn a_remembered_share_outlives_a_lock_a_stop_and_its_connection() {
+    on_desk!(
+        desk = Desk::new(Target::Output(SCREEN.into()), true, STOPS),
+        {
+            let first = desk.share(asks(&None)).await;
+            assert_eq!((first.code, first.persist), (RESPONSE_OK, 2));
+            assert_eq!(grant_of(&first.token), "output:DP-1");
+            desk.lock.set_desktop_locked(true);
+            desk.lock.set_desktop_locked(false);
+            desk.lock.shares.end_app(APP);
+            let later = desk
+                .share(Asks {
+                    sender: "1_43",
+                    ..asks(&first.token)
+                })
+                .await;
+            assert_eq!((later.code, later.persist), (RESPONSE_OK, 2));
+            assert_eq!(grant_of(&later.token), "output:DP-1");
+            assert_eq!(desk.questions(), 1);
+        }
+    );
+}

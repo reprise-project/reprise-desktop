@@ -6,6 +6,7 @@
 //! `org.reprise.SessionEnd` gives the compositor, with the app's process. A call that cannot hold
 //! what it asked for fails and holds nothing.
 
+use crate::shares;
 use reprisebus::desklock::RETRY;
 use reprisebus::peer::Placement;
 use std::collections::{HashMap, HashSet};
@@ -86,6 +87,8 @@ pub struct Inhibits {
     monitors_back: std::time::Duration,
     /// [`QUERY_END_ANSWER`] outside tests.
     query_end_answer: std::time::Duration,
+    /// The shares programs may go on with, which a lock ends.
+    pub(crate) shares: shares::Shares,
 }
 
 /// Who is ending the session, and how far it came.
@@ -138,6 +141,7 @@ pub fn shared() -> (Shared, async_channel::Receiver<IdleMsg>) {
         frontend: Mutex::default(),
         monitors_back: MONITORS_BACK,
         query_end_answer: QUERY_END_ANSWER,
+        shares: Default::default(),
     };
     (Arc::new(shared), rx)
 }
@@ -186,9 +190,38 @@ impl Inhibits {
         self.lock.lock().unwrap().known_locked()
     }
 
+    /// Whether the desktop is locked, or may be while no source has answered.
+    pub fn locked(&self) -> bool {
+        self.lock.lock().unwrap().locked()
+    }
+
+    /// [`shares::Shares::allow`], refused while [`Inhibits::locked`].
+    pub fn allow_share(&self, to: shares::Asker, picture: shares::Picture) -> Option<shares::Held> {
+        let held = self.shares.allow(to, picture)?;
+        // Read after the share is in: a lock from here on ends it, one before is seen here.
+        if self.locked() {
+            held.end();
+            return None;
+        }
+        Some(held)
+    }
+
+    /// [`shares::Shares::claim`], refused while [`Inhibits::locked`].
+    pub fn claim_share(
+        &self,
+        id: &str,
+        by: &shares::Asker,
+        cursor_mode: u32,
+    ) -> Option<shares::Held> {
+        if self.locked() {
+            return None;
+        }
+        self.shares.claim(id, by, cursor_mode)
+    }
+
     #[cfg(test)]
     pub(crate) fn set_desktop_locked(&self, locked: bool) {
-        self.lock.lock().unwrap().desktop = Some(locked);
+        self.change_lock(|s| s.desktop = Some(locked));
     }
 
     /// The monitors still owing a query-end answer.
@@ -329,16 +362,23 @@ impl Inhibits {
         }
     }
 
+    /// Applies `change` to the lock's sources; the lock when it moved. A lock ends the shares
+    /// programs may still go on with.
+    fn change_lock(&self, change: impl FnOnce(&mut LockSources)) -> Option<bool> {
+        let mut sources = self.lock.lock().unwrap();
+        let before = sources.locked();
+        change(&mut sources);
+        let after = sources.locked();
+        drop(sources);
+        if after && !before {
+            self.shares.end_all();
+        }
+        (after != before).then_some(after)
+    }
+
     /// Applies `change` to the lock's sources and tells every monitor session when the lock moves.
     async fn set_lock(&self, conn: &zbus::Connection, change: impl FnOnce(&mut LockSources)) {
-        let moved = {
-            let mut sources = self.lock.lock().unwrap();
-            let before = sources.locked();
-            change(&mut sources);
-            let after = sources.locked();
-            (after != before).then_some(after)
-        };
-        if let Some(locked) = moved {
+        if let Some(locked) = self.change_lock(change) {
             log::info!("Inhibit monitor: screensaver-active {locked}");
             emit_all(conn, self).await;
         }

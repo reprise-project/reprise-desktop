@@ -39,7 +39,7 @@ use wayland_protocols_wlr::screencopy::v1::client::{
 };
 
 use super::Harness;
-use super::input_client::reprise_input_v1::RepriseInputV1;
+use super::input_client::reprise_input_v1::{self, RepriseInputV1};
 use crate::compositor::ClientState;
 use framed_client::reprise_framed_source_manager_v1::RepriseFramedSourceManagerV1;
 
@@ -88,11 +88,14 @@ struct Side {
     ext_damage: Vec<(ExtImageCopyCaptureFrameV1, ExtDamage)>,
     /// The ext sessions the compositor stopped.
     stopped: Vec<ExtImageCopyCaptureSessionV1>,
+    /// The app ids of `reprise_input_v1.app_stopped`.
+    app_stops: Vec<String>,
 }
 
 pub struct CaptureClient {
     queue: EventQueue<Side>,
     side: Side,
+    registry: wl_registry::WlRegistry,
     shm: wl_shm::WlShm,
     output: WlOutput,
     pointer: WlPointer,
@@ -201,6 +204,7 @@ impl Harness {
         let mut c = CaptureClient {
             queue,
             side,
+            registry,
             shm,
             output,
             pointer,
@@ -230,6 +234,22 @@ fn roundtrip(h: &mut Harness, queue: &mut EventQueue<Side>, side: &mut Side) {
 impl CaptureClient {
     pub fn roundtrip(&mut self, h: &mut Harness) {
         roundtrip(h, &mut self.queue, &mut self.side);
+    }
+
+    /// Bind `reprise_input_v1` for good, as the portal's own link does; [`CaptureClient::app_stops`]
+    /// hears it.
+    pub fn hear_app_stops(&mut self, h: &mut Harness) {
+        let &(name, _, v) = (self.side.globals.iter())
+            .find(|g| g.1 == "reprise_input_v1")
+            .expect("offered to the portal");
+        let qh = self.queue.handle();
+        let _: RepriseInputV1 = self.registry.bind(name, v.min(17), &qh, ());
+        self.roundtrip(h);
+    }
+
+    /// The app ids the compositor said the user stopped sharing with, oldest first.
+    pub fn app_stops(&self) -> &[String] {
+        &self.side.app_stops
     }
 
     /// An Xrgb8888 shm buffer the output's size.
@@ -502,8 +522,22 @@ impl wc::Dispatch<wl_registry::WlRegistry, ()> for Side {
     }
 }
 
+impl wc::Dispatch<RepriseInputV1, ()> for Side {
+    fn event(
+        st: &mut Side,
+        _: &RepriseInputV1,
+        ev: reprise_input_v1::Event,
+        _: &(),
+        _: &Connection,
+        _: &wc::QueueHandle<Side>,
+    ) {
+        if let reprise_input_v1::Event::AppStopped { app_id } = ev {
+            st.app_stops.push(app_id);
+        }
+    }
+}
+
 wc::delegate_noop!(Side: ignore wl_shm::WlShm);
-wc::delegate_noop!(Side: ignore RepriseInputV1);
 wc::delegate_noop!(Side: ignore wl_shm_pool::WlShmPool);
 wc::delegate_noop!(Side: ignore WlBuffer);
 wc::delegate_noop!(Side: ignore WlOutput);

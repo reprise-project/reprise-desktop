@@ -197,6 +197,9 @@ pub struct Link {
     /// The compositor offered `ext_data_control_manager_v1` and a seat.
     clipboard: bool,
     sandboxed_changes: async_channel::Receiver<()>,
+    /// The compositor tells of a Stop in the sharing menu (v17).
+    tells_stops: bool,
+    app_stops: async_channel::Receiver<String>,
 }
 
 /// One NotifyPointer call as a `reprise_keys_v1` request; distances are logical pixels.
@@ -445,7 +448,7 @@ impl Link {
             registry_queue_init::<State>(&conn).map_err(|e| format!("registry: {e}"))?;
         let qh = queue.handle();
         let input: RepriseInputV1 = globals
-            .bind(&qh, 2..=16, ())
+            .bind(&qh, 2..=17, ())
             .map_err(|e| format!("reprise_input_v1: {e}"))?;
         let shortcuts = input.version() >= 3;
         let keys = input.version() >= 4;
@@ -455,6 +458,7 @@ impl Link {
         let x11_exports = input.version() >= 14;
         let lock_screens = input.version() >= 9;
         let lock_clients = input.version() >= 16;
+        let tells_stops = input.version() >= 17;
         let xdg: ZxdgOutputManagerV1 = globals
             .bind(&qh, 3..=3, ())
             .map_err(|e| format!("xdg_output: {e}"))?;
@@ -479,6 +483,7 @@ impl Link {
             );
         }
         let (changed_tx, changed_rx) = async_channel::bounded(1);
+        let (stops_tx, stops_rx) = async_channel::unbounded();
         let mut state = State {
             input,
             xdg,
@@ -494,6 +499,7 @@ impl Link {
             _sandboxed: sandboxed,
             sandboxed_pending: BTreeSet::new(),
             sandboxed_changed: changed_tx,
+            app_stopped: stops_tx,
             shared: shared.clone(),
             registry: globals.registry().clone(),
         };
@@ -529,6 +535,8 @@ impl Link {
             lock_clients,
             clipboard,
             sandboxed_changes: changed_rx,
+            tells_stops,
+            app_stops: stops_rx,
         };
         let dead = link.dead.clone();
         std::thread::Builder::new()
@@ -563,6 +571,16 @@ impl Link {
     /// Wakes after each list `sandboxed` takes; several lists may share one wake.
     pub fn sandboxed_changes(&self) -> async_channel::Receiver<()> {
         self.sandboxed_changes.clone()
+    }
+
+    /// Whether [`Link::app_stops`] hears the user's Stop now.
+    pub fn tells_stops(&self) -> bool {
+        self.tells_stops && !self.dead.load(Ordering::Relaxed)
+    }
+
+    /// The app ids the user stopped sharing with in the compositor's menu, for one listener.
+    pub fn app_stops(&self) -> async_channel::Receiver<String> {
+        self.app_stops.clone()
     }
 
     /// The screens the compositor made for the remote client while this portal holds lock mode;
@@ -766,6 +784,7 @@ struct State {
     _sandboxed: Option<RepriseSandboxedV1>,
     sandboxed_pending: BTreeSet<String>,
     sandboxed_changed: async_channel::Sender<()>,
+    app_stopped: async_channel::Sender<String>,
     shared: Arc<Mutex<Shared>>,
     registry: wl_registry::WlRegistry,
 }
@@ -1237,10 +1256,16 @@ impl Dispatch<RepriseInputV1, ()> for State {
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
-        let reprise_input_v1::Event::RecorderGranted { pid } = event;
-        log::info!("the compositor started recorder {pid} for the user");
-        let now = std::time::Instant::now();
-        state.shared.lock().unwrap().grants.grant(pid, now);
+        match event {
+            reprise_input_v1::Event::RecorderGranted { pid } => {
+                log::info!("the compositor started recorder {pid} for the user");
+                let now = std::time::Instant::now();
+                state.shared.lock().unwrap().grants.grant(pid, now);
+            }
+            reprise_input_v1::Event::AppStopped { app_id } => {
+                let _ = state.app_stopped.try_send(app_id);
+            }
+        }
     }
 }
 delegate_noop!(State: ignore RepriseEisClientV1);

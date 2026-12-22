@@ -54,7 +54,7 @@ pub mod proto {
     wayland_scanner::generate_server_code!("protocols/reprise-input-v1.xml");
 }
 
-const VERSION: u32 = 16;
+const VERSION: u32 = 17;
 
 pub const DEVICE_KEYBOARD: u32 = 1;
 pub const DEVICE_POINTER: u32 = 2;
@@ -69,7 +69,7 @@ pub struct InputProto {
     /// Buttons whose press a consent prompt refused (`State::consent_refuses_button`).
     pub consent_held: Vec<u32>,
     /// The portal's `reprise_input_v1` objects of version 11 or later, which hear
-    /// `recorder_granted`.
+    /// `recorder_granted` and `app_stopped`.
     pub inputs: Vec<RepriseInputV1>,
 }
 
@@ -134,6 +134,16 @@ impl State {
         }
         for i in inputs.iter() {
             i.recorder_granted(pid);
+        }
+    }
+
+    /// Tell the portal that the user stopped sharing with app `app_id`, so it lets the app go on
+    /// with none of its shares.
+    pub fn app_share_stopped(&mut self, app_id: &str) {
+        let inputs = &mut self.inputproto.inputs;
+        inputs.retain(|i| i.is_alive());
+        for i in inputs.iter().filter(|i| i.version() >= 17) {
+            i.app_stopped(app_id.to_string());
         }
     }
 

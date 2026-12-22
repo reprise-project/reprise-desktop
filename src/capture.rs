@@ -1647,8 +1647,22 @@ fn asked(session: &SessionRef) -> &Asked {
     session.user_data().get::<Asked>().expect("inserted above")
 }
 
-/// A session on a connection the portal captures on for an app (`ClientState::capture_app`).
-struct AppCast;
+/// On a session of a connection the portal captures on for an app (`ClientState::capture_app`):
+/// what it shares with whom, which a client that disconnected no longer tells.
+struct AppCast(Share);
+
+/// The share of `session` showing `shows` if it is the portal's cast for an app.
+fn app_cast(session: &SessionRef, shows: &Option<Shown>) -> Option<Share> {
+    let client = session.client()?;
+    let d = client.get_data::<ClientState>()?;
+    d.capture_app.get()?;
+    let window = matches!(shows, Some(Shown::Window(_)));
+    Some(Share {
+        sharer: sharer_of_client(d)?,
+        screen: !window,
+        window,
+    })
+}
 
 /// Whether `session` is a share rather than a screenshot. The portal's cast for an app is one from
 /// its start, or an app could take one frame per session unseen.
@@ -2109,15 +2123,13 @@ impl ImageCopyCaptureHandler for State {
 
     fn new_session(&mut self, session: Session) {
         let shows = shown(&session.source());
-        let app_cast = (session.client()).is_some_and(|c| {
-            c.get_data::<ClientState>()
-                .is_some_and(|d| d.capture_app.get().is_some())
-        });
-        if app_cast {
-            session.user_data().insert_if_missing_threadsafe(|| AppCast);
+        let app_cast = app_cast(&session, &shows);
+        let is_app_cast = app_cast.is_some();
+        if let Some(share) = app_cast {
+            (session.user_data()).insert_if_missing_threadsafe(|| AppCast(share));
         }
         self.captures.sessions.push(session);
-        if app_cast {
+        if is_app_cast {
             crate::privacy::captures_changed(self);
             crate::captureborder::refresh(self);
         }
@@ -2220,7 +2232,14 @@ impl ImageCopyCaptureHandler for State {
 
     fn session_destroyed(&mut self, session: SessionRef) {
         let shows = shown(&session.source());
+        let open = self.captures.sessions.len();
         self.captures.sessions.retain(|s| *s != session);
+        // One stopped here, by the user or as its source went, had left the list before.
+        if self.captures.sessions.len() < open
+            && let Some(AppCast(share)) = session.user_data().get()
+        {
+            crate::privacy::cast_ended(self, share.clone());
+        }
         self.captures.effects.retain(|(s, _)| *s != session);
         // smithay keeps every session, with what its user data holds, until told to let go.
         self.image_copy_capture_state.cleanup();
