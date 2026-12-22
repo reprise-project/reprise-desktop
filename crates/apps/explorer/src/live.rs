@@ -116,19 +116,30 @@ impl Explorer {
             && matches!(self.looks.own.get(i), Some(None))
     }
 
+    /// Whether the archive `file` is a zip by its name.
+    fn is_zip(&self, file: &Path) -> bool {
+        let name = file.file_name().unwrap_or_default().to_string_lossy();
+        self.globs.mime_of_name(&name).as_deref() == Some(crate::intozip::ZIP)
+    }
+
     /// In Thumbnails and Tiles, queues the files ([`Item::thumbnailable`]) near the view
     /// ([`shellview::near_view`]), nearest first, and in Thumbnails the folders with a picture.
     /// Thumbnails asks for those without a thumbnail at the window's scale (one made at another
     /// shows until its replacement arrives), Tiles for those without one at its icon size.
     /// Requests for entries that left the view are forgotten, and in another view all
-    /// but the details pane's and the AppImages' ([`Explorer::bare_appimages`]). A closed window asks
-    /// for none.
+    /// but the details pane's and the AppImages' ([`Explorer::bare_appimages`]). In a compressed
+    /// folder only a zip's pictures up to [`HELD_MAX`](repriseapp::thumbs::HELD_MAX) are asked for:
+    /// another archive reads through all that lies before a picture. A closed window asks for none.
     pub fn request_thumbs(&mut self, ctx: &Ctx) {
         if self.closing {
             return;
         }
+        let zip = match &self.place {
+            Place::Archive(file, _) => Some((file.clone(), self.is_zip(file))),
+            _ => None,
+        };
         if !matches!(self.sv.mode, Mode::Thumbnails | Mode::Tiles)
-            || matches!(self.place, Place::Archive(..))
+            || matches!(zip, Some((_, false)))
         {
             let bare = match self.place {
                 Place::Archive(..) => Vec::new(),
@@ -151,6 +162,9 @@ impl Explorer {
                 let (it, e) = (self.items.get(i)?, self.sv.entries.get(i)?);
                 let path = match self.pictures.get(&it.path) {
                     Some(picture) if it.is_dir => thumbnails.then(|| picture.clone())?,
+                    _ if zip.is_some() => (it.is_image()
+                        && it.size <= repriseapp::thumbs::HELD_MAX)
+                        .then(|| it.path.clone())?,
                     _ => it.thumbnailable().then(|| it.path.clone())?,
                 };
                 let needed = match thumbnails {
@@ -166,7 +180,21 @@ impl Explorer {
             .collect();
         self.thumbs.retain(|p, s| s == scale && keep.contains(p));
         for path in wanted {
-            self.thumbs.request(path, self.generation, scale);
+            let Some((archive, _)) = &zip else {
+                self.thumbs.request(path, self.generation, scale);
+                continue;
+            };
+            let size = (self.item_index.get(&path)).map_or(0, |&i| self.items[i].size);
+            let Ok(entry) = path.strip_prefix(archive).map(Path::to_path_buf) else {
+                continue;
+            };
+            let held = repriseapp::thumbs::Held {
+                archive: archive.clone(),
+                entry,
+                listings: self.archives.clone(),
+                size,
+            };
+            (self.thumbs).request_held(path, held, self.generation, scale);
         }
         self.thumbs.follow_thumbnailers();
     }

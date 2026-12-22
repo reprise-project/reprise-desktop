@@ -42,8 +42,23 @@ static STUCK: std::sync::LazyLock<Arc<Stuck>> = std::sync::LazyLock::new(Arc::de
 static NAMED_READS: std::sync::LazyLock<Deadlines> =
     std::sync::LazyLock::new(|| Deadlines::new(WITHIN));
 
+/// The largest picture inside a compressed folder a thumbnail is made of, in bytes.
+pub const HELD_MAX: u64 = 32 << 20;
+
+/// A picture inside a compressed folder: its archive, its path there, the window's listings, which
+/// hold an encrypted zip's key, and its size as the archive lists it.
+#[derive(Clone)]
+pub struct Held {
+    pub archive: PathBuf,
+    pub entry: PathBuf,
+    pub listings: reprisefs::archive::Listings,
+    pub size: u64,
+}
+
 struct Request {
     path: PathBuf,
+    /// Where the picture is when `path` is no file.
+    held: Option<Held>,
     generation: u64,
     /// The draw scale the thumbnail is for.
     scale: i32,
@@ -158,6 +173,15 @@ impl Thumbs {
     /// Asks for `path`'s thumbnail for a window drawn at `scale`; a path already asked for at
     /// another scale is asked for again.
     pub fn request(&mut self, path: PathBuf, generation: u64, scale: i32) {
+        self.ask(path, None, generation, scale);
+    }
+
+    /// [`Thumbs::request`] for the picture `held`, which `path` names in the listing.
+    pub fn request_held(&mut self, path: PathBuf, held: Held, generation: u64, scale: i32) {
+        self.ask(path, Some(held), generation, scale);
+    }
+
+    fn ask(&mut self, path: PathBuf, held: Option<Held>, generation: u64, scale: i32) {
         self.generation = generation;
         if !self.pending().insert((path.clone(), scale)) {
             return;
@@ -167,6 +191,7 @@ impl Thumbs {
         };
         let req = Request {
             path,
+            held,
             generation,
             scale,
         };
@@ -255,7 +280,11 @@ fn work(
             // for again until the listing or the view lets it go: a retry
             // costs a read per pass and would not succeed.
             let edge = edge_for(shellview::thumb_px(req.scale));
-            let Some(made) = thumbnail(&mut make, edge, cache.as_mut(), &req.path, &fs) else {
+            let made = match req.held {
+                Some(held) => held_thumbnail(&make, edge, held, &fs),
+                None => thumbnail(&mut make, edge, cache.as_mut(), &req.path, &fs),
+            };
+            let Some(made) = made else {
                 continue;
             };
             let done = Done {
@@ -577,16 +606,8 @@ fn thumbnail(
                 helper = Some(make.runner.as_ref().and_then(|_| make.decoder())?);
                 None
             }
-            bytes => (bytes.ok()).and_then(|b| {
-                // A decoder that panics counts as one that failed, so the file is marked failed.
-                let decode = || make.decoders.decode(&b, (edge, edge), budget).ok();
-                std::panic::catch_unwind(std::panic::AssertUnwindSafe(decode)).unwrap_or_else(
-                    |_| {
-                        log::error!("thumbnail {}: the decoder panicked", path.display());
-                        None
-                    },
-                )
-            }),
+            // A decoder that panics counts as one that failed, so the file is marked failed.
+            bytes => (bytes.ok()).and_then(|b| decoded(make.decoders, &b, edge, path)),
         }
     } else {
         None
@@ -644,6 +665,65 @@ fn thumbnail(
         }
     }
     made
+}
+
+/// The picture `bytes` hold fitted to `edge`, None when it does not decode or the decoder panics.
+fn decoded(
+    decoders: &Decoders,
+    bytes: &[u8],
+    edge: u32,
+    path: &std::path::Path,
+) -> Option<crate::decode::Decoded> {
+    let budget = crate::decode::Budget::THUMBNAIL;
+    let decode = || decoders.decode(bytes, (edge, edge), budget).ok();
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(decode)).unwrap_or_else(|_| {
+        log::error!("thumbnail {}: the decoder panicked", path.display());
+        None
+    })
+}
+
+/// `held`'s thumbnail at `edge`, its bytes alone read out of the archive by bsdtar within `fs`'s
+/// deadline. One past [`HELD_MAX`], or whose bytes are not the size the archive lists, has none;
+/// a JPEG XL or AVIF goes to [`DECODE_FLAG`] as a copy. Nothing goes into the cache.
+fn held_thumbnail(make: &Make, edge: u32, held: Held, fs: &Deadlines) -> Option<Made> {
+    if held.size == 0 || held.size > HELD_MAX {
+        return None;
+    }
+    let end = std::time::Instant::now() + fs.within;
+    let h = held.clone();
+    let bytes = fs
+        .run(&held.archive, move || {
+            drop(reprisefs::ops::open_regular(&h.archive)?);
+            let key = h.listings.key(&h.archive);
+            let archive = (h.archive.as_path(), key.as_ref());
+            // One byte more than listed, so an entry that holds more is told apart.
+            reprisefs::archive::read_head(archive, &h.entry, h.size + 1, end)
+                .map_err(io::Error::other)
+        })
+        .map_err(|e| log::debug!("thumbnail {}: {e}", held.entry.display()))
+        .ok()?;
+    if bytes.len() as u64 != held.size {
+        return None;
+    }
+    if crate::decode::helper_format(&bytes).is_none() {
+        let img = decoded(make.decoders, &bytes, edge, &held.entry)?;
+        return Some(Made {
+            dims: (img.width, img.height),
+            thumb: img.canvas,
+            sized: true,
+        });
+    }
+    let (runner, decoder) = (make.runner.as_ref()?, make.decoder()?);
+    let scratch = reprisefs::archive::Scratch::new().ok()?;
+    let copy = scratch.path().join("picture");
+    std::fs::write(&copy, &bytes).ok()?;
+    match runner.run(&decoder, &copy, edge) {
+        Ok(png) => made_from(&png, edge),
+        Err(e) => {
+            log::debug!("thumbnail {}: {e:?}", held.entry.display());
+            None
+        }
+    }
 }
 
 /// Log, once per process, that the jail does not start, so only the in-process decoders run.
@@ -1193,6 +1273,7 @@ mod tests {
         for scale in 1..=3 {
             tx.send(Request {
                 path: src.clone(),
+                held: None,
                 generation: 0,
                 scale,
             })
@@ -1242,6 +1323,7 @@ mod tests {
         for path in [&src, &kept] {
             let req = Request {
                 path: path.clone(),
+                held: None,
                 generation: 0,
                 scale: 1,
             };
@@ -1503,6 +1585,55 @@ mod tests {
             .unwrap()
             .expect("a thumbnail");
         assert_eq!((t.width, t.height, t.dims), (128, 64, None));
+    }
+
+    #[test]
+    fn a_picture_in_a_zip_gets_its_thumbnail_and_one_too_large_or_misstated_none() {
+        use reprisefs::archive::{Key, Listings};
+        let locked = ["--options", "zip:encryption=zipcrypt", "--passphrase", "pw"];
+        let dir = tempfile::tempdir().unwrap();
+        let bytes = png(300, 150);
+        std::fs::create_dir(dir.path().join("trip")).unwrap();
+        std::fs::write(dir.path().join("trip/a.png"), &bytes).unwrap();
+        let zip = |name: &str, lock: &[&str]| {
+            let archive = dir.path().join(name);
+            let made = std::process::Command::new("bsdtar")
+                .arg("--format=zip")
+                .args(lock)
+                .arg("-cf")
+                .arg(&archive)
+                .arg("trip")
+                .current_dir(dir.path())
+                .status()
+                .unwrap();
+            assert!(made.success());
+            archive
+        };
+        let decoders = Decoders::default_set();
+        let make = Make::new(&decoders, false);
+        let listings = Listings::default();
+        let of = |archive: &PathBuf, size| {
+            let held = Held {
+                archive: archive.clone(),
+                entry: "trip/a.png".into(),
+                listings: listings.clone(),
+                size,
+            };
+            held_thumbnail(&make, 128, held, &fs())
+        };
+        let size = bytes.len() as u64;
+        let album = zip("album.zip", &[]);
+        let made = of(&album, size).expect("made");
+        assert_eq!(made.thumb.device_size(), (128, 64));
+        assert_eq!((made.dims, made.sized), ((300, 150), true));
+        for wrong in [0, size - 1, size + 1, HELD_MAX + 1] {
+            assert!(of(&album, wrong).is_none(), "{wrong}");
+        }
+        let private = zip("private.zip", &locked);
+        assert!(of(&private, size).is_none(), "no password typed yet");
+        let key = Key::new(zeroize::Zeroizing::new("pw".into())).unwrap();
+        listings.keep(listings.check_key(&private, key).unwrap().expect("opens"));
+        assert!(of(&private, size).is_some());
     }
 
     #[test]
