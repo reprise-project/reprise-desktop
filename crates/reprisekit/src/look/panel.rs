@@ -1,15 +1,37 @@
 //! A panel floating over the desktop (the media keys' panel, the launcher)
 //! under a look with glass: the style's [`Part::PreviewFrame`] at the panel's
-//! size with its shadow, and white text over it. The host puts the blurred
-//! backdrop under the panel's rect, corners cut by [`PanelSpec::corner`].
+//! size with its shadow, and white text over it, or under High Contrast the
+//! scheme's text over its face ([`ink`]). The host puts the blurred backdrop
+//! under the panel's rect, corners cut by [`PanelSpec::corner`].
 
+use super::Paint;
 use crate::raster::{Canvas, Insets};
 use crate::style::{GlowMask, PanelSpec, Part, State, Style, TitleGlow};
 use crate::theme::{Color, Theme};
 
-pub const INK: Color = Color::rgb(0xFF, 0xFF, 0xFF);
-/// Ink for text that cannot be used, on glass.
-pub const DIM_INK: Color = Color::rgb(0xC0, 0xC0, 0xC0);
+const INK: Color = Color::rgb(0xFF, 0xFF, 0xFF);
+const DIM_INK: Color = Color::rgb(0xC0, 0xC0, 0xC0);
+
+/// Whether `p`'s glass is a High Contrast scheme's opaque face.
+pub fn in_contrast(p: &Paint) -> bool {
+    p.look.style().is_some_and(|s| s.high_contrast)
+}
+
+/// The ink of text on a glass panel.
+pub fn ink(p: &Paint) -> Color {
+    match in_contrast(p) {
+        true => p.cs.button_text,
+        false => INK,
+    }
+}
+
+/// [`ink`] for text that cannot be used, and for rules.
+pub fn dim_ink(p: &Paint) -> Color {
+    match in_contrast(p) {
+        true => p.cs.gray_text,
+        false => DIM_INK,
+    }
+}
 
 /// The style a panel in `theme` draws its glass with, and the panel's spec; None without glass.
 pub fn glass(theme: &Theme) -> Option<(&Style, PanelSpec)> {
@@ -171,6 +193,39 @@ mod tests {
             let theme = theme_for(i);
             assert!(glass(&theme).is_none(), "{i:?}");
             assert_eq!(margin(&theme), Insets::ZERO, "{i:?}");
+        }
+    }
+
+    #[test]
+    fn under_high_contrast_glass_the_desktops_other_panels_write_in_the_schemes_text() {
+        use crate::controls::{arrange, keysheet, statspanel};
+        use crate::text::TextRenderer;
+        for (name, theme) in crate::schemes::high_contrast_glass() {
+            let text = TextRenderer::load(&theme.fonts);
+            let (ink, m) = (theme.colors.button_text.argb(), margin(&theme));
+            let writes = |c: &Canvas, r: Rect| {
+                (r.y..r.bottom())
+                    .any(|y| (r.x..r.right()).any(|x| c.get(m.left + x, m.top + y) == ink))
+            };
+            let badge = arrange::draw_badge(&theme, &text, &[1]);
+            assert!(
+                writes(&badge, Rect::new(60, 60, 60, 60)),
+                "{name}: Identify"
+            );
+            let k = keysheet::KeySheet { groups: Vec::new() };
+            let lay = keysheet::layout(&k, &theme, &text, (1920, 500));
+            let sheet = keysheet::draw(&theme, &text, &k, &lay);
+            assert!(writes(&sheet, lay.title), "{name}: the shortcut sheet");
+            let stats = statspanel::StatsPanel {
+                title: "Frames".into(),
+                rows: Vec::new(),
+            };
+            let (w, h) = statspanel::size(0, theme.text);
+            let c = statspanel::draw(&theme, &text, &stats);
+            assert!(
+                writes(&c, Rect::new(4, 4, w - 8, h - 8)),
+                "{name}: the frame statistics"
+            );
         }
     }
 }

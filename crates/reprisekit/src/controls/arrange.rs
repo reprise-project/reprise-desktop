@@ -804,7 +804,7 @@ pub fn access(
 }
 
 /// Identify's number for an output, or the numbers of copies showing one box joined as the well
-/// joins them: a raised box, or under glass a glass panel with white digits whose canvas reaches
+/// joins them: a raised box, or under glass a glass panel whose canvas reaches
 /// [`panel::margin`] past the badge. A label too wide for the badge is drawn smaller.
 pub fn draw_badge(theme: &Theme, text: &TextRenderer, numbers: &[u32]) -> Canvas {
     let p = theme.paint();
@@ -823,7 +823,7 @@ pub fn draw_badge(theme: &Theme, text: &TextRenderer, numbers: &[u32]) -> Canvas
             let b = c.bounds();
             let x = (b.width - text.measure(&digits, true, size)) / 2;
             let baseline = text.baseline(b, true, size).unwrap_or(b.bottom());
-            text.draw_run(c, x, baseline, b, &digits, true, panel::INK, size);
+            text.draw_run(c, x, baseline, b, &digits, true, panel::ink(&p), size);
         });
     }
     let mut c = Canvas::new((BADGE * s) as u32, (BADGE * s) as u32);
@@ -1799,7 +1799,7 @@ mod tests {
         let a = |x: i32, y: i32| c.get(m.left + x, m.top + y) >> 24;
         assert!(a(20, 20) > 0 && a(20, 20) < 0xFF, "translucent glass");
         assert_eq!(c.get(0, 0) >> 24, 0, "nothing past the shadow's corner");
-        let white = panel::INK.argb();
+        let white = panel::ink(&theme.paint()).argb();
         let mid = (70..130)
             .filter(|&y| c.get(m.left + BADGE / 2, m.top + y) == white)
             .count();
