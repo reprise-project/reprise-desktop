@@ -1763,6 +1763,7 @@ fn sweep_scratch(base: &Path, keep_secs: u64) -> std::io::Result<()> {
 
 fn sweep_at(base: &Path, keep_secs: u64, now: std::time::SystemTime) -> std::io::Result<()> {
     make_base(base)?;
+    let until = std::time::Instant::now() + wrote::CLOSING;
     for e in std::fs::read_dir(base)?.flatten() {
         if !e.file_type().is_ok_and(|t| t.is_dir()) {
             continue;
@@ -1788,7 +1789,8 @@ fn sweep_at(base: &Path, keep_secs: u64, now: std::time::SystemTime) -> std::io:
             if wrote::unfinished(&path) {
                 let _ = std::fs::remove_dir_all(&path);
             } else {
-                wrote::settle(&path, now - std::time::Duration::from_secs(keep_secs));
+                let before = now - std::time::Duration::from_secs(keep_secs);
+                wrote::settle(&path, before, until);
             }
             drop(d);
         }
@@ -1819,8 +1821,8 @@ const GONE_SUFFIX: &str = ".gone";
 /// A private folder under the scratch folder that copies out of an archive go into, held by each
 /// consumer of the copies: the job writing them, the clipboard or drag offering them, each put
 /// reading them, in this process or another ([`Scratch::hold`]). When the last holder anywhere
-/// lets go, the copies nobody changed are erased; a file a program saved there keeps the folder,
-/// handed over. The sweep only catches folders whose holders all died.
+/// lets go, the copies nobody changed and no program has open are erased; any other file keeps the
+/// folder, handed over. The sweep only catches folders whose holders all died.
 #[derive(Clone)]
 pub struct Scratch(Arc<Held>);
 
@@ -1908,7 +1910,8 @@ impl Drop for Held {
             let path = std::mem::take(&mut self.path);
             std::thread::spawn(move || {
                 let keep = std::time::Duration::from_secs(SCRATCH_KEEP_SECS);
-                wrote::settle(&path, std::time::SystemTime::now() - keep);
+                let until = std::time::Instant::now() + wrote::CLOSING;
+                wrote::settle(&path, std::time::SystemTime::now() - keep, until);
                 drop(dir);
             });
             return;
