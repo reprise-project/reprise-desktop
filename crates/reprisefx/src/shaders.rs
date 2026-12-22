@@ -627,6 +627,34 @@ pub(crate) fn compile_color(renderer: &mut GlesRenderer) -> Result<GlesTexProgra
     )
 }
 
+/// The texture, opaque, with the premultiplied `over` blended onto it.
+const DIM_FRAG: &str = r#"#version 100
+//_DEFINES_
+#if defined(EXTERNAL)
+#extension GL_OES_EGL_image_external : require
+#endif
+precision highp float;
+#if defined(EXTERNAL)
+uniform samplerExternalOES tex;
+#else
+uniform sampler2D tex;
+#endif
+uniform float alpha;
+varying vec2 v_coords;
+#if defined(DEBUG_FLAGS)
+uniform float tint;
+#endif
+uniform vec4 over;
+
+void main() {
+    gl_FragColor = vec4(texture2D(tex, v_coords).rgb * (1.0 - over.a) + over.rgb, 1.0);
+}
+"#;
+
+pub(crate) fn compile_dim(renderer: &mut GlesRenderer) -> Result<GlesTexProgram, GlesError> {
+    renderer.compile_custom_texture_shader(DIM_FRAG, &[UniformName::new("over", UniformType::_4f)])
+}
+
 pub(crate) fn compile_flip(renderer: &mut GlesRenderer) -> Result<GlesTexProgram, GlesError> {
     renderer.compile_custom_texture_shader(
         FLIP_FRAG,
@@ -716,6 +744,7 @@ mod tests {
             ("water", water),
             ("colour filter", compile_color(r).unwrap()),
             ("3D switcher", compile_flip(r).unwrap()),
+            ("dim", compile_dim(r).unwrap()),
         ];
         for (name, program) in &programs {
             // A draw links the others the first time it needs them, too late to report.
