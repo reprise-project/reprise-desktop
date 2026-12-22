@@ -655,11 +655,7 @@ fn keep_meta(f: &Filter, path: &Path) -> bool {
     let Ok(m) = std::fs::metadata(path) else {
         return false;
     };
-    let secs = |t: std::io::Result<std::time::SystemTime>| {
-        t.ok()
-            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-            .map(|d| d.as_secs() as i64)
-    };
+    let secs = |t: std::io::Result<_>| t.ok().map(crate::listing::unix_secs);
     f.admits(
         m.is_dir(),
         m.len(),
@@ -2180,5 +2176,14 @@ u@h:/ /home/u nfs rw 0 0
         let script = format!("printf '%s\\n%s\\n' {} {}", old.display(), new.display());
         let found = collect(sh(&script), &query, &AtomicBool::new(false));
         assert_eq!(found, [new]);
+
+        std::fs::File::options()
+            .write(true)
+            .open(&old)
+            .and_then(|f| f.set_modified(std::time::UNIX_EPOCH - Duration::from_secs(1_000_000)))
+            .expect("set the time");
+        query.filter.time = Some((Stamp::Modified, -2_000_000, -500_000));
+        let found = collect(sh(&script), &query, &AtomicBool::new(false));
+        assert_eq!(found, [old], "a file dated before 1970");
     }
 }
