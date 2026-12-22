@@ -67,6 +67,11 @@ cleanup-files = &Files to remove:
 cleanup-recycle-bin = Recycle Bin
 cleanup-thumbnails = Thumbnails
 cleanup-caches = Program caches
+# A row under Program caches. $name is the name of a program's folder in the cache folder, such as
+# "mozilla".
+cleanup-cache = Cache: { $name }
+# The last row: the caches too small for a row of their own.
+cleanup-cache-others = Other caches
 cleanup-coredumps = Crash dumps
 cleanup-flatpak = Unused Flatpak runtimes
 # A part's size while it is still being counted.
@@ -84,6 +89,10 @@ cleanup-confirm = Are you sure you want to permanently remove these files?
 cleanup-confirm-row = { $part }: { $size }
 # A line of the confirm box for a part that empties a folder. $folder is the folder's path.
 cleanup-confirm-folder-row = { $part } ({ $folder }): { $size }
+# A line under Program caches' line, one per cache. $name is the name of a program's folder
+# in the cache folder, quoted so that none reads as the line of the caches together.
+cleanup-confirm-cache = - '{ $name }': { $size }
+cleanup-confirm-cache-others = - Other caches: { $size }
 # A line under the Flatpak part's line, one per runtime Flatpak would remove. $runtime is its
 # id, arch and branch, such as "org.gnome.Platform/x86_64/47".
 cleanup-confirm-runtime = - { $runtime } ({ $installation ->

@@ -22,7 +22,7 @@ impl Places {
     }
 
     fn empty(&self, part: Part) -> io::Result<()> {
-        self.clean(part, &Found::nothing(true))
+        self.clean(part, &self.count(part))
     }
 }
 
@@ -95,6 +95,60 @@ fn the_caches_keep_the_files_nothing_makes_again() {
         assert!(!cache.join(f).exists(), "{f} goes");
     }
     assert_eq!(p.count(Part::Caches).size, 0);
+}
+
+#[test]
+fn the_largest_caches_stand_alone_and_the_rest_together() {
+    let entry = |name: &str, size| (OsString::from(name), size);
+    let mut entries: Vec<_> = (1..=12)
+        .map(|i| entry(&format!("p{i:02}"), i * 10))
+        .collect();
+    entries.push(entry("empty", 0));
+    let got = caches(entries);
+    let names: Vec<_> = got.iter().map(Cache::name).collect();
+    assert_eq!(
+        names[..2],
+        [Some(OsStr::new("p12")), Some(OsStr::new("p11"))]
+    );
+    assert_eq!((names.len(), names[10]), (11, None));
+    assert_eq!(got[10].names, ["p02", "p01", "empty"]);
+    assert_eq!(got[10].size, 30);
+    assert!(caches(Vec::new()).is_empty());
+}
+
+#[test]
+fn only_the_confirmed_caches_go() {
+    let t = tempfile::tempdir().unwrap();
+    let cache = t.path().join("cache");
+    for f in [
+        "browser/a",
+        "shaders/b",
+        "reprise/zip-undo/c",
+        "reprise/fonts",
+    ] {
+        let f = cache.join(f);
+        fs::create_dir_all(f.parent().unwrap()).unwrap();
+        fs::write(f, vec![1u8; 64 * 1024]).unwrap();
+    }
+    let p = places(&cache);
+    let mut found = p.count(Part::Caches);
+    assert_eq!(found.size, found.caches.iter().map(|c| c.size).sum::<u64>());
+    found
+        .caches
+        .retain(|c| c.name() != Some(OsStr::new("shaders")));
+    assert!(p.left(Part::Caches, &found) >= 128 * 1024);
+    fs::write(cache.join("later"), b"made after the count").unwrap();
+    p.clean(Part::Caches, &found).unwrap();
+    for (f, stays) in [
+        ("browser", false),
+        ("reprise/fonts", false),
+        ("reprise/zip-undo/c", true),
+        ("shaders/b", true),
+        ("later", true),
+    ] {
+        assert_eq!(cache.join(f).exists(), stays, "{f}");
+    }
+    assert_eq!(p.left(Part::Caches, &found), 0, "shaders is not counted");
 }
 
 #[test]
