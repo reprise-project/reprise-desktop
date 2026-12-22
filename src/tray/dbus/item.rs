@@ -51,6 +51,7 @@ pub(super) static DECODERS: LazyLock<Decoders> = LazyLock::new(|| {
         wait: NAMED_WAIT,
         within: NAMED_WITHIN,
         spare: 4,
+        idle: reprisexdg::worker::IDLE,
     })
 });
 

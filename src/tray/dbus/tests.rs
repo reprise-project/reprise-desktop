@@ -2301,6 +2301,7 @@ fn decoders(threads: usize, queue: usize, per_app: usize, within: Duration) -> d
         wait: within,
         within,
         spare: 0,
+        idle: CEILING,
     })
 }
 
@@ -2382,6 +2383,35 @@ fn hung_icon_reads_hand_their_threads_to_spares_and_past_the_spares_decodes_give
 }
 
 #[test]
+fn a_decoder_thread_ends_without_a_decode_and_the_next_one_starts_another() {
+    let mut decoders = decoders(2, 4, 64, CEILING);
+    decoders.limits.idle = Duration::ZERO;
+    assert_eq!(decoders.threads(), 0, "none before the first decode");
+    let mut seen = std::collections::HashSet::new();
+    for _ in 0..50 {
+        let ran = zbus::block_on(decoders.run("a", || std::thread::current().id()));
+        seen.insert(ran.expect("the decode ran"));
+        zbus::block_on(until("the thread to end", || decoders.threads() == 0));
+    }
+    assert_eq!(seen.len(), 50);
+}
+
+#[test]
+fn a_spare_that_ends_leaves_room_for_the_next_decodes_thread() {
+    let mut decoders = decoders(1, 4, 64, Duration::from_millis(300));
+    (decoders.limits.spare, decoders.limits.idle) = (1, Duration::ZERO);
+    let (_release, gate) = async_channel::bounded::<()>(1);
+    let hung = decoders.run("a", move || {
+        let _ = gate.recv_blocking();
+    });
+    assert_eq!(zbus::block_on(hung), None, "the read times out");
+    zbus::block_on(until("the spare to end", || decoders.threads() == 0));
+    assert_eq!(decoders.spares(), 1, "it still stands in for the hung one");
+    decoders.limits.wait = CEILING;
+    assert_eq!(zbus::block_on(decoders.run("b", || 7)), Some(7));
+}
+
+#[test]
 fn a_hung_read_that_returns_gives_its_spare_back() {
     let mut decoders = decoders(1, 4, 64, Duration::from_millis(300));
     decoders.limits.spare = 1;
@@ -2434,6 +2464,7 @@ fn a_decode_gets_its_whole_time_once_a_thread_takes_it() {
         wait: CEILING,
         within,
         spare: 0,
+        idle: CEILING,
     });
     let (release, gate) = async_channel::bounded::<()>(1);
     let held = decoders.run("a", move || {

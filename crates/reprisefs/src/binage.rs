@@ -131,13 +131,12 @@ impl Schedule {
     }
 
     /// How long to sleep from `now`: until the pass is due, but at most [`CHECK`], since a sleep's
-    /// clock stops while the machine is suspended.
-    fn wait(&self, now: i64) -> Duration {
-        Duration::from_secs(
-            self.due
-                .saturating_sub(now)
-                .clamp(0, CHECK.as_secs() as i64) as u64,
-        )
+    /// clock stops while the machine is suspended. None, until the settings change, while the days
+    /// are 0.
+    fn wait(&self, now: i64) -> Option<Duration> {
+        let left = self.due.saturating_sub(now);
+        (self.days != Some(0))
+            .then(|| Duration::from_secs(left.clamp(0, CHECK.as_secs() as i64) as u64))
     }
 }
 
@@ -163,11 +162,14 @@ pub fn start() {
                     }
                     schedule.wait(now())
                 }
-                None => CHECK,
+                None => Some(CHECK),
             };
-            match rx.recv_timeout(wait) {
-                Ok(()) | Err(RecvTimeoutError::Timeout) => {}
-                Err(RecvTimeoutError::Disconnected) => return,
+            let woken = match wait {
+                Some(wait) => rx.recv_timeout(wait),
+                None => rx.recv().map_err(|_| RecvTimeoutError::Disconnected),
+            };
+            if woken == Err(RecvTimeoutError::Disconnected) {
+                return;
             }
         }
     };
@@ -222,11 +224,14 @@ mod tests {
         );
         assert_eq!(
             s.wait(NOW + 2 * DAY_SECS),
-            CHECK,
+            Some(CHECK),
             "a sleep stops in a suspend"
         );
-        assert_eq!(s.wait(NOW + 3 * DAY_SECS - 10), Duration::from_secs(10));
-        assert_eq!(s.wait(NOW + 4 * DAY_SECS), Duration::ZERO);
+        assert_eq!(
+            s.wait(NOW + 3 * DAY_SECS - 10),
+            Some(Duration::from_secs(10))
+        );
+        assert_eq!(s.wait(NOW + 4 * DAY_SECS), Some(Duration::ZERO));
         let mut back = Schedule::default();
         assert!(back.wake(NOW, 30));
         assert!(!back.wake(NOW - 400 * DAY_SECS, 30));
@@ -234,6 +239,16 @@ mod tests {
             back.wake(NOW - 399 * DAY_SECS, 30),
             "a clock set back waits a day, not until the old due time"
         );
+    }
+
+    #[test]
+    fn the_auto_empty_sleeps_until_the_settings_change_while_it_is_off() {
+        let mut s = Schedule::default();
+        s.wake(NOW, 0);
+        assert_eq!(s.wait(NOW), None);
+        assert_eq!(s.wait(NOW + 2 * DAY_SECS), None);
+        assert!(s.wake(NOW + 2 * DAY_SECS, 30), "turned on, it passes");
+        assert_eq!(s.wait(NOW + 2 * DAY_SECS), Some(CHECK));
     }
 
     #[test]
