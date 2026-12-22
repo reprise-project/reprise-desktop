@@ -1,6 +1,5 @@
 use super::*;
 use crate::access::accesskit::Role;
-use crate::controls::form::Control;
 use crate::interface::Interface;
 use crate::interfaces;
 use crate::theme::{FontConfig, Theme};
@@ -198,6 +197,28 @@ fn a_long_note_shows_its_first_lines_and_ends_in_an_ellipsis() {
         note[NOTE_LINES - 1].ends_with("..."),
         "{note:?} ends in ..."
     );
+}
+
+#[test]
+fn a_word_shows_whole_only_where_no_row_or_note_with_it_is_cut() {
+    let (text, px) = rend();
+    let host = format!("dl.example.org.{}.example.net", "x".repeat(60));
+    let shows = |s: &Sheet, word: &str| {
+        let f = form(s, &text, px, TextUnits::ONE);
+        shows_whole(s, &f, word)
+    };
+    let mut s = sheet(Stage::Asking { ready: true });
+    s.note = "It comes from dl.example.org & stays. ".repeat(2);
+    assert!(
+        shows(&s, "dl.example.org"),
+        "a wrapped note is not a cut one"
+    );
+    s.facts[3].1 = host.clone();
+    assert!(!shows(&s, &host), "the row is cut");
+    assert!(shows(&s, "CachyOS"), "a word it does not hold");
+    s.facts[3].1 = "CachyOS packages".into();
+    s.note = format!("{} {host}", "word ".repeat(40));
+    assert!(!shows(&s, &host), "the note is cut");
 }
 
 /// Enter presses Cancel while asking, so only the Install or Uninstall button goes ahead; once it

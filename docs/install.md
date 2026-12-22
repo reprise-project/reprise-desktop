@@ -193,7 +193,7 @@ Missing packages disable only their feature.
 - NetworkManager, for the network icon, Network Connections and the box asking for network keys and passwords (`reprise-netagent`). Reprise doesn't start nm-applet.
 - gvfs (with `gvfsd-fuse`, and `gio` from GLib for unmounting and browsing), for Connect to Server, Network Locations, and the Network place, plus `gvfs-smb` for SMB shares.
 - dnsmasq, for NetworkManager hotspot sharing.
-- curl, for naming a new Internet shortcut after its page's title (it reads the page's first 8 KB, waiting at most 3 seconds) and for firmware downloads with fwupd.
+- curl, for naming a new Internet shortcut after its page's title (it reads the page's first 8 KB, waiting at most 3 seconds), for firmware downloads with fwupd and for the runtime's source of a `.flatpakref`.
 - NetworkManager VPN plugins (such as `networkmanager-openvpn`, `network-manager-openvpn` on Ubuntu), for importing and running VPNs; each plugin's auth dialog supplies the rows of a VPN's password box. WireGuard needs no plugin.
 
 **Printing, updates and accounts**

@@ -151,37 +151,105 @@ pub fn flatpak_app(text: &str, file: &Path) -> Option<String> {
     crate::flatpak::valid_app_id(&id).then_some(id)
 }
 
-/// A `.flatpakref` file: the app or runtime it installs and the repository it comes from.
+/// A `.flatpakref` file: the app it installs and the repository it comes from.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FlatpakRef {
     pub id: String,
-    /// Its `Title`, else the id.
+    /// Its `Title` as one short line, else the id.
     pub title: String,
     pub branch: String,
     /// The repository's address.
     pub url: String,
+    /// The key the repository signs with, in base64.
+    pub gpg_key: String,
     /// `RuntimeRepo`: the `.flatpakrepo` the runtime comes from, empty when it names none.
     pub runtime_repo: String,
 }
 
-/// The `[Flatpak Ref]` group of `text`; None when its `Name` is no valid app id
-/// ([`crate::flatpak::valid_app_id`]) or the group or a key in it is repeated, so the values
-/// shown are the only ones `flatpak` can read.
-pub fn flatpak_ref(text: &str) -> Option<FlatpakRef> {
-    let kv = reprisexdg::keyfile::sole_group(text, "[Flatpak Ref]")?;
-    let get = |k: &str| kv.get(k).map(|v| v.trim().to_string()).unwrap_or_default();
-    let id = get("Name");
-    if !crate::flatpak::valid_app_id(&id) {
-        return None;
+const TITLE_CHARS: usize = 60;
+
+/// Why a `.flatpakref` is not installed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BadRef {
+    /// Not a `.flatpakref`, or one Flatpak could read other values from.
+    Unreadable,
+    /// It names a runtime, which every program that takes extensions of its name would load.
+    Runtime,
+    /// A repository's address is not a plain `https://` one ([`source_host`]).
+    Address,
+    /// It has no key, so Flatpak would not check what the repository sends.
+    Unsigned,
+}
+
+impl FlatpakRef {
+    /// A `.flatpakref` with these values and no `RuntimeRepo`.
+    pub fn text(&self) -> String {
+        let mut text = format!(
+            "[Flatpak Ref]\nName={}\nUrl={}\nGPGKey={}\n",
+            self.id, self.url, self.gpg_key
+        );
+        if !self.branch.is_empty() {
+            text.push_str(&format!("Branch={}\n", self.branch));
+        }
+        text
     }
-    let title = Some(get("Title")).filter(|t| !t.is_empty());
-    Some(FlatpakRef {
-        title: title.unwrap_or_else(|| id.clone()),
+}
+
+/// The `[Flatpak Ref]` group of `text`. The group and its keys appear once, and no value Flatpak
+/// acts on holds an escape or a control character, so the values shown are the ones it reads.
+pub fn flatpak_ref(text: &str) -> Result<FlatpakRef, BadRef> {
+    let kv = reprisexdg::keyfile::sole_group(text, "[Flatpak Ref]").ok_or(BadRef::Unreadable)?;
+    let get = |k: &str| kv.get(k).map(|v| v.trim().to_string()).unwrap_or_default();
+    let r = FlatpakRef {
+        title: Some(crate::names::shown_line(&get("Title"), TITLE_CHARS))
+            .filter(|t| !t.trim().is_empty())
+            .unwrap_or_else(|| get("Name")),
+        id: get("Name"),
         branch: get("Branch"),
         url: get("Url"),
+        gpg_key: get("GPGKey"),
         runtime_repo: get("RuntimeRepo"),
-        id,
-    })
+    };
+    let branch_ok = |c: u8| c.is_ascii_alphanumeric() || b"._-".contains(&c);
+    if !crate::flatpak::valid_app_id(&r.id) || !r.branch.bytes().all(branch_ok) {
+        return Err(BadRef::Unreadable);
+    }
+    if !matches!(get("IsRuntime").as_str(), "" | "false" | "0") {
+        return Err(BadRef::Runtime);
+    }
+    if source_host(&r.url).is_none()
+        || !(r.runtime_repo.is_empty() || source_host(&r.runtime_repo).is_some())
+    {
+        return Err(BadRef::Address);
+    }
+    if !is_key(&r.gpg_key) {
+        return Err(BadRef::Unsigned);
+    }
+    Ok(r)
+}
+
+/// The repository address in the `.flatpakrepo` file `text`; None when it is not a plain
+/// `https://` one, there is no key to check what it sends with, or a key repeats.
+pub fn flatpak_repo(text: &str) -> Option<String> {
+    let kv = reprisexdg::keyfile::sole_group(text, "[Flatpak Repo]")?;
+    let url = kv.get("Url")?.trim();
+    (source_host(url).is_some() && is_key(kv.get("GPGKey")?.trim())).then(|| url.to_string())
+}
+
+fn is_key(base64: &str) -> bool {
+    !base64.is_empty() && (base64.bytes()).all(|b| b.is_ascii_alphanumeric() || b"+/=".contains(&b))
+}
+
+/// The host, with its port, of the software source at `url`: an `https://` address with a plain
+/// ASCII host and no user name, white space or escapes, so that what is shown is where it goes.
+pub fn source_host(url: &str) -> Option<&str> {
+    let rest = url.strip_prefix("https://")?;
+    let host = &rest[..rest.find(['/', '?', '#']).unwrap_or(rest.len())];
+    let plain = |b: u8| b.is_ascii_alphanumeric() || b".-:".contains(&b);
+    let ok = host.starts_with(|c: char| c.is_ascii_alphanumeric())
+        && host.bytes().all(plain)
+        && url.bytes().all(|b| b.is_ascii_graphic() && b != b'\\');
+    ok.then_some(host)
 }
 
 /// Whether the `flatpak` program is on `PATH`.
@@ -311,33 +379,39 @@ mod tests {
         assert!(remove_launcher_in(&entry, home).is_ok(), "already gone");
     }
 
+    const REF: &str = "[Flatpak Ref]\nName=org.example.Pinball\nUrl=https://dl.example.org/repo/\n\
+                       GPGKey=a2V5a2V5a2V5\n";
+
     #[test]
     fn a_flatpakref_names_its_app_branch_and_repository() {
-        let text = "[Flatpak Ref]\nName=org.example.Pinball\nBranch=stable\n\
-                    Title=Pinball\nUrl=https://dl.example.org/repo/\nIsRuntime=false\n\
-                    RuntimeRepo=https://dl.flathub.org/repo/flathub.flatpakrepo\n";
+        let text = format!(
+            "{REF}Branch=stable\nTitle=Pinball\nIsRuntime=false\n\
+             RuntimeRepo=https://dl.flathub.org/repo/flathub.flatpakrepo\n"
+        );
+        let r = flatpak_ref(&text).unwrap();
         assert_eq!(
-            flatpak_ref(text),
-            Some(FlatpakRef {
+            r,
+            FlatpakRef {
                 id: "org.example.Pinball".into(),
                 title: "Pinball".into(),
                 branch: "stable".into(),
                 url: "https://dl.example.org/repo/".into(),
+                gpg_key: "a2V5a2V5a2V5".into(),
                 runtime_repo: "https://dl.flathub.org/repo/flathub.flatpakrepo".into(),
-            })
+            }
         );
-        let bare = flatpak_ref("[Flatpak Ref]\nName=org.example.Bare\n").unwrap();
-        assert_eq!(bare.title, "org.example.Bare");
+        let bare = flatpak_ref(REF).unwrap();
+        assert_eq!(bare.title, "org.example.Pinball");
         assert_eq!(bare.runtime_repo, "");
-        assert_eq!(flatpak_ref("[Flatpak Ref]\nTitle=Nameless\n"), None);
-        assert_eq!(flatpak_ref("[Flatpak Ref]\nName=--help\n"), None);
-        assert_eq!(flatpak_ref("[Flatpak Ref]\nName=org.example\n"), None);
+        assert_eq!(flatpak_ref(&bare.text()), Ok(bare));
+        for name in ["", "--help", "org.example"] {
+            let text = REF.replace("org.example.Pinball", name);
+            assert_eq!(flatpak_ref(&text), Err(BadRef::Unreadable), "{name:?}");
+        }
     }
 
     #[test]
     fn a_flatpakref_with_a_repeated_key_is_refused() {
-        let base = "[Flatpak Ref]\nName=org.example.Pinball\nUrl=https://dl.example.org/repo/\n";
-        assert!(flatpak_ref(base).is_some());
         for extra in [
             "Name=org.example.Other\n",
             "Url=https://other.example/repo/\n",
@@ -347,8 +421,77 @@ mod tests {
             "\u{3000}[x]=y\nName=org.example.Other\n",
             "\u{85}[x]=y\nName=org.example.Other\n",
         ] {
-            assert_eq!(flatpak_ref(&format!("{base}{extra}")), None, "{extra:?}");
+            assert_eq!(
+                flatpak_ref(&format!("{REF}{extra}")),
+                Err(BadRef::Unreadable),
+                "{extra:?}"
+            );
         }
+    }
+
+    #[test]
+    fn a_flatpakref_that_is_unsigned_or_no_app_or_not_https_is_refused() {
+        let with = |from: &str, to: &str| flatpak_ref(&REF.replace(from, to));
+        assert_eq!(with("GPGKey=a2V5a2V5a2V5\n", ""), Err(BadRef::Unsigned));
+        assert_eq!(
+            flatpak_ref(&format!("{REF}IsRuntime=true\n")),
+            Err(BadRef::Runtime)
+        );
+        assert_eq!(with("https://", "http://"), Err(BadRef::Address));
+        for repo in ["file:///home/u/x.flatpakrepo", "http://dl.example.org/x"] {
+            assert_eq!(
+                flatpak_ref(&format!("{REF}RuntimeRepo={repo}\n")),
+                Err(BadRef::Address),
+                "{repo}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_source_is_shown_only_where_its_address_really_goes() {
+        assert_eq!(
+            source_host("https://dl.flathub.org/repo/"),
+            Some("dl.flathub.org")
+        );
+        assert_eq!(
+            source_host("https://a.example:8443"),
+            Some("a.example:8443")
+        );
+        for bad in [
+            "https://dl.flathub.org@evil.example/",
+            "https://dl.flathub.org\\@evil.example/",
+            "https://dl.flathub.org /",
+            "https://dl.flathub.org/\nx",
+            "https://dl.flаthub.org/",
+            "https://",
+            "http://dl.flathub.org/",
+        ] {
+            assert_eq!(source_host(bad), None, "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn a_flatpakrepo_needs_an_https_address_and_a_key() {
+        let repo = "[Flatpak Repo]\nUrl=https://dl.example.org/repo/\nGPGKey=a2V5\n";
+        assert_eq!(
+            flatpak_repo(repo).as_deref(),
+            Some("https://dl.example.org/repo/")
+        );
+        assert_eq!(flatpak_repo(&repo.replace("https", "http")), None);
+        assert_eq!(flatpak_repo(&repo.replace("GPGKey", "Key")), None);
+        assert_eq!(
+            flatpak_repo(&format!("{repo}Url=https://b.example/\n")),
+            None
+        );
+    }
+
+    #[test]
+    fn a_flatpakref_title_is_one_short_line_without_hidden_characters() {
+        let title = |t: &str| flatpak_ref(&format!("{REF}Title={t}\n")).unwrap().title;
+        let id = flatpak_ref(REF).unwrap().id;
+        assert_eq!(title("Fire\u{202e}fox\u{200b}"), "Firefox");
+        assert_eq!(title("\u{202e}\u{2066}"), id);
+        assert_eq!(title(&"a".repeat(500)).chars().count(), TITLE_CHARS);
     }
 
     #[test]

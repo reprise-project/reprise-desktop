@@ -58,7 +58,7 @@ optdepends=('ttf-tahoma: Wine'\''s Tahoma, the UI font the layouts are tuned for
             'pacman-contrib: paccache, which removes old downloaded packages in Disk Usage'
             'snapd: snap refreshes in Software Updates'
             'fwupd: firmware updates in Software Updates (curl, which pacman needs too, downloads them)'
-            'curl: a new Internet shortcut named after its page'\''s title'
+            'curl: a new Internet shortcut named after its page'\''s title, the runtime source of a .flatpakref'
             'accountsservice: reprise-accounts (User Accounts), the user pictures on the login screen, the user picture in Glass'\''s Start menu, the picture the Account portal shares and the language Region and Language hands other login managers'
             'cups: reprise-printers, Printers, print queues and the printing tray icon'
             'cups-filters: driverless IPP Everywhere and AirPrint printers, and the test page, in Printers'
