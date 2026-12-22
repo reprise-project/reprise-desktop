@@ -337,9 +337,7 @@ impl State {
                 .then(|| launcher_found(&path, &terminal))
                 .flatten();
             let with = with.or_else(|| {
-                let default =
-                    reprisefs::props::default_app_entry(mime.as_deref()?, programs.as_ref()?);
-                default.cloned()
+                reprisefs::props::opener(&path, mime.as_deref(), programs.as_ref()?).cloned()
             });
             let asked = (program.is_none() && !image)
                 .then(|| Asked::opening(&path, mime.as_deref(), with.as_ref(), how))

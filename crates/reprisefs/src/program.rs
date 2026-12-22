@@ -65,6 +65,13 @@ fn unmarked(path: &Path) -> Option<Program> {
     of_head(&first(file, 4).ok()?)
 }
 
+/// Whether the file at `path` of type `mime` is a script its owner may not run, which opens as text
+/// ([`crate::props::Defaults::opener`]), and not of a type whose program runs it. Reads the file's
+/// first bytes.
+pub fn is_script_to_read(path: &Path, mime: Option<&str>) -> bool {
+    unmarked(path) == Some(Program::Script) && !mime.is_some_and(runs_in_its_program)
+}
+
 /// Gives the program at `path` its owner's execute bit, for the box's Allow and Run
 /// ([`Asked::Allow`]), and returns the file as it is with it. An error when it is no longer the
 /// file `shown`, holds no program, is another user's, or lies on a file system that keeps no such

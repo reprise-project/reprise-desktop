@@ -186,7 +186,7 @@ pub fn opens_at_login(
     }
     let meta = std::fs::metadata(file).ok().filter(|m| m.is_file())?;
     let mime = crate::apps::mime_of_file(globs, file)?;
-    let app = crate::props::default_app_entry(&mime, apps)?;
+    let app = crate::props::opener(file, Some(&mime), apps)?;
     let runs = program(file, &meta).is_some()
         || mime == "application/x-desktop"
         || crate::apps::DesktopId::has_suffix(&file.to_string_lossy())

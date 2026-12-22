@@ -172,7 +172,7 @@ pub fn open(path: &Path, globs: &MimeDb, apps: &[AppEntry], terminal: &str, how:
         return Open::Now(reprisefs::props::shown_in_folder(path));
     }
     let mime = reprisefs::apps::mime_of_in(globs, path);
-    let app = (mime.as_deref()).and_then(|m| reprisefs::props::default_app_entry(m, apps));
+    let app = reprisefs::props::opener(path, mime.as_deref(), apps);
     let found = app.map(|a| reprisefs::props::open_file(path, a, terminal));
     let opening = reprisefs::props::open_command(path, found.transpose());
     let runs = opening.app.is_some()

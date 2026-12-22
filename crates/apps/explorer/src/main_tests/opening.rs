@@ -156,6 +156,27 @@ fn mount_wears_the_shield_for_a_standard_account() {
     assert_eq!(mounts(true), [false, false]);
 }
 
+/// A script without the execute bit opens in Notepad unasked, though another program declares its
+/// type.
+#[test]
+fn opening_a_script_that_may_not_run_opens_notepad() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let script = dir.path().join("a.txt");
+    std::fs::write(&script, b"#!/bin/sh\n").expect("write");
+    let mut ctx = test_ctx();
+    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let mut apps = opener_index().to_vec();
+    let text = "[Desktop Entry]\nType=Application\nName=Notepad\nExec=reprise-notepad %f\n";
+    let id = "reprise-notepad.desktop".parse().unwrap();
+    apps.push(reprisefs::apps::parse_desktop(text, &id).expect("an entry"));
+    ex.app_index = apps.into();
+    ex.sv.selection.set_only(Some(0));
+    let reply = ex.open_selected(&mut ctx);
+    assert!(ex.dialog().is_none(), "no box");
+    let argv = ["reprise-notepad".into(), script.into_os_string()];
+    assert_eq!(reply.spawn, [argv]);
+}
+
 /// Opening an executable script asks Run / Run in Terminal / Open in Notepad / Cancel before
 /// anything runs, and no answer is remembered.
 #[test]

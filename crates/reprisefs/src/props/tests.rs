@@ -478,6 +478,59 @@ fn a_chosen_default_is_only_one_a_default_applications_line_names() {
 }
 
 #[test]
+fn a_script_that_may_not_run_opens_in_notepad_unless_a_program_was_chosen_for_its_type_or_text() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let file = |name: &str, bytes: &[u8], mode| {
+        let p = dir.path().join(name);
+        std::fs::write(&p, bytes).unwrap();
+        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(mode)).unwrap();
+        p
+    };
+    let script = file("a.sh", b"#!/bin/sh\n", 0o644);
+    let library = file("lib.sh", b"f() { :; }\n", 0o644);
+    let runs = file("run.sh", b"#!/bin/sh\n", 0o755);
+    let sh = Some("application/x-shellscript");
+    let apps = [
+        app("vim.desktop", &["application/x-shellscript"]),
+        app("reprise-notepad.desktop", &["text/plain"]),
+        app("kate.desktop", &["text/plain"]),
+    ];
+    let opener = |list: &str, path: &Path, mime, apps: &[AppEntry]| {
+        let lists = Defaults::from_lists(vec![MimeList::parse(list)]);
+        (lists.opener(path, mime, apps)).map(|a| a.id.stem().to_string())
+    };
+    let notepad = Some("reprise-notepad".to_string());
+    let vim = Some("vim".to_string());
+    assert_eq!(opener("", &script, sh, &apps), notepad);
+    assert_eq!(opener("", &script, None, &apps), notepad, "no type");
+    let chosen = "[Default Applications]\napplication/x-shellscript=vim.desktop\n";
+    assert_eq!(opener(chosen, &script, sh, &apps), vim);
+    let text = "[Default Applications]\ntext/plain=kate.desktop\n";
+    let kate = Some("kate".to_string());
+    assert_eq!(opener(text, &script, sh, &apps), kate);
+    let both = format!("{chosen}text/plain=kate.desktop\n");
+    assert_eq!(opener(&both, &script, sh, &apps), vim);
+    for (file, want) in [
+        ("/c/mimeapps.list", &kate),
+        ("/usr/mimeapps.list", &notepad),
+    ] {
+        let lists = Defaults::of(vec![(text.into(), file.into())], Some(Path::new("/c")));
+        let got = lists.opener(&script, sh, &apps);
+        assert_eq!(&got.map(|a| a.id.stem().to_string()), want, "{file}");
+    }
+    assert_eq!(opener("", &script, sh, &apps[..1]), vim, "no Notepad");
+    assert_eq!(
+        opener("", &library, sh, &apps),
+        vim,
+        "no script by its head"
+    );
+    assert_eq!(opener("", &runs, sh, &apps), vim, "it may run");
+    let runnable = Some("application/x-msdownload");
+    assert_eq!(opener("", &script, runnable, &apps), None);
+}
+
+#[test]
 fn a_list_on_a_broken_mount_fails_the_read_and_a_missing_one_is_skipped() {
     let paths = [PathBuf::from("/user"), PathBuf::from("/system")];
     let read = |user: i32| {
@@ -486,8 +539,9 @@ fn a_list_on_a_broken_mount_fails_the_read_and_a_missing_one_is_skipped() {
             _ => Ok("system".to_string()),
         })
     };
-    assert_eq!(read(libc::ENOENT), Some(vec!["system".to_string()]));
-    assert_eq!(read(libc::EACCES), Some(vec!["system".to_string()]));
+    let system = Some(vec![("system".to_string(), paths[1].clone())]);
+    assert_eq!(read(libc::ENOENT), system);
+    assert_eq!(read(libc::EACCES), system);
     for broken in [
         libc::ENOTCONN,
         libc::EIO,
