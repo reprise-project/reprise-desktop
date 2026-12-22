@@ -1324,8 +1324,29 @@ impl State {
         }
     }
 
-    /// Makes `start` off the loop as a launch while the asker kept the keyboard, else tokenless;
-    /// `done` hears how it went, `ETIMEDOUT` past [`crate::fsjobs::START_WAIT`] without a thread.
+    /// The launch of a start the process `lineage` and `session` describe asks for: one while it
+    /// kept the keyboard, or while the user's start of that process itself still waits for a
+    /// window, as Explorer's does when it plays the desktop's songs and shows none.
+    fn asked_launch(
+        &mut self,
+        lineage: &[i32],
+        session: Option<i32>,
+    ) -> Option<crate::spawn::Launch> {
+        if self.kept_keyboard(lineage, session) {
+            return Some(self.new_launch());
+        }
+        let asker = *lineage.first().filter(|_| !self.desktop_locked())?;
+        let own =
+            crate::mapfocus::waiting_launch(asker, self.turns.count()).filter(|l| !l.at_login())?;
+        Some(crate::spawn::Launch {
+            output: own.output,
+            ..self.new_launch()
+        })
+    }
+
+    /// Makes `start` off the loop as a launch while the asker may hand one on
+    /// ([`State::asked_launch`]), else tokenless; `done` hears how it went, `ETIMEDOUT` past
+    /// [`crate::fsjobs::START_WAIT`] without a thread.
     pub fn start_asked(
         &mut self,
         start: reprisebus::tray::Start,
@@ -1333,8 +1354,7 @@ impl State {
         session: Option<i32>,
         done: impl FnOnce(std::io::Result<()>) + Send + 'static,
     ) {
-        let launch = (self.kept_keyboard(lineage, session)).then(|| {
-            let mut launch = self.new_launch();
+        let launch = (self.asked_launch(lineage, session)).map(|mut launch| {
             launch.by_key |= start.by_key;
             launch
         });
@@ -3845,6 +3865,52 @@ pub(crate) mod tests {
 
     /// Explorer asks for `program`, which the session refuses to run, while start threads are
     /// free or `held`; the answer's channel.
+    /// The desktop's Play over `busy`: Explorer runs as `asker` and shows no window.
+    fn desktop_plays_as(asker: i32, player: i32) -> (Harness, (TestClient, Toplevel)) {
+        let mut h = Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let mut other = h.connect();
+        let busy = h.map_toplevel(&mut other, "test.busy", 300, 200);
+        user_click(&mut h, &mut other, busy, Corner::BottomRight);
+        crate::spawn::record_as(asker);
+        h.state.input_to_reprise();
+        h.state.play_files(&["/d/a.mp3".into()], false);
+        assert_eq!(crate::spawn::recorded(), ["reprise-explorer"]);
+        crate::spawn::record_as(player);
+        (h, (other, busy))
+    }
+
+    #[test]
+    fn the_player_explorer_starts_for_the_desktops_play_takes_the_keyboard() {
+        const EXPLORER: i32 = i32::MAX - 983;
+        const PLAYER: i32 = i32::MAX - 984;
+        let (mut h, _busy) = desktop_plays_as(EXPLORER, PLAYER);
+        explorer_starts(&mut h, EXPLORER);
+        let turns = h.state.turns.count();
+        let launch = crate::mapfocus::take_recorded_launch(&[PLAYER], None, None, turns)
+            .expect("the player's launch");
+        assert!(launch.token.is_some(), "a running player is handed a token");
+        crate::mapfocus::give_back(launch, turns);
+        assert!(first_window_focused(&mut h, PLAYER));
+    }
+
+    #[test]
+    fn the_player_of_the_desktops_play_maps_behind_once_the_user_turned() {
+        const EXPLORER: i32 = i32::MAX - 985;
+        const PLAYER: i32 = i32::MAX - 986;
+        const CHILD: i32 = i32::MAX - 987;
+        let (mut h, (mut other, busy)) = desktop_plays_as(EXPLORER, PLAYER);
+        explorer_starts_in(&mut h, vec![CHILD, EXPLORER]);
+        assert!(
+            !first_window_focused(&mut h, PLAYER),
+            "a start by Explorer's child is not Explorer's"
+        );
+        crate::spawn::record_as(PLAYER);
+        user_click(&mut h, &mut other, busy, Corner::TopLeft);
+        explorer_starts(&mut h, EXPLORER);
+        assert!(!first_window_focused(&mut h, PLAYER));
+    }
+
     fn explorer_asks_on_threads(
         h: &mut Harness,
         program: &str,

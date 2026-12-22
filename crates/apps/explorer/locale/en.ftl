@@ -382,6 +382,8 @@ fileops-item-made-cannot-create-name-e = Cannot create { $name }: { $e }
 fileops-choose-program-for-properties = Properties
 fileops-choose-program-for-open-with = Open With
 fileops-undo-last-error = Error
+# The caption of a box over Add to Playlist on the desktop's songs or videos.
+play-enqueue-title = Add to Playlist
 # Play all, Play selection or Play with no installed program for these files. "Open With" is the item menu's row.
 play-no-player-title = Play
 play-no-player-music =

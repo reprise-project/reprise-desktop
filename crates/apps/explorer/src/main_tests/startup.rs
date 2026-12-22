@@ -397,6 +397,8 @@ fn the_file_jobs_read_their_arguments_or_fall_back_to_a_folder_window() {
         &["--zip", "a.txt"],
         &["--print"],
         &["--print", "/d/a.jpg", "b.jpg"],
+        &["--play"],
+        &["--enqueue", "a.mp3"],
         &["--rotate", "cw"],
         &["--rotate", "left", "/d/a.jpg"],
         &["--rotate", "cw", "a.jpg"],
@@ -418,6 +420,13 @@ fn the_file_jobs_read_their_arguments_or_fall_back_to_a_folder_window() {
             cw: false
         })
     );
+    for (word, enqueue) in [("--play", false), ("--enqueue", true)] {
+        let paths = vec![PathBuf::from("/d/a.mp3"), PathBuf::from("/d/b.mp3")];
+        assert_eq!(
+            alone(&[word, "/d/a.mp3", "/d/b.mp3"]),
+            Some(Alone::Play { paths, enqueue })
+        );
+    }
     use reprisefs::extract::ExtractAt;
     for (word, at) in [
         ("all", ExtractAt::All),

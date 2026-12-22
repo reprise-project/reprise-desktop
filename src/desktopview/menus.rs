@@ -1,4 +1,4 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use reprisefs::apps;
 use reprisefs::program::{Program, ScriptOpen};
@@ -253,6 +253,10 @@ pub struct IconMenu {
     pub edit: bool,
     /// Pictures with one among them that turns in its file: the menu has the Rotate rows.
     pub rotate: bool,
+    /// Songs alone or videos alone: the menu has Play.
+    pub play: bool,
+    /// Their player adds files to its playlist: Add to Playlist.
+    pub enqueue: bool,
     pub allow_launching: bool,
     pub launcher: bool,
     /// For a launcher, whether its command takes files: Paste greys on one that takes none.
@@ -292,10 +296,10 @@ pub(crate) fn is_background(target: &Target) -> bool {
 }
 
 /// A file's or folder's context menu: the rows Explorer's items have ([`itemmenu`]), each verb
-/// turned into a [`DesktopCommand`]. Open in New Tab, Play, Add to Playlist, Sharing, Run as
-/// and an AppImage's Start Menu row are Explorer's alone and Eject is a drive's, so none
-/// of them shows. On an icon `in_set` of a multi-selection its rows act on the whole set but for
-/// Explore, Open in Terminal, Disk Usage, Paste, Rename and Properties; Allow Launching greys.
+/// turned into a [`DesktopCommand`]. Open in New Tab, Sharing, Run as and an AppImage's Start Menu
+/// row are Explorer's alone and Eject is a drive's, so none of them shows. On an icon `in_set` of
+/// a multi-selection its rows act on the whole set but for Explore, Open in Terminal, Disk Usage,
+/// Paste, Rename and Properties; Allow Launching greys.
 pub fn icon_menu(m: IconMenu) -> (Vec<MenuItem>, Vec<Option<DesktopCommand>>) {
     use DesktopCommand::*;
     use reprisefs::itemmenu::{self, Kind, Verb};
@@ -319,6 +323,8 @@ pub fn icon_menu(m: IconMenu) -> (Vec<MenuItem>, Vec<Option<DesktopCommand>>) {
         print: m.print,
         edit: m.edit,
         rotate: m.rotate,
+        play: m.play,
+        enqueue: m.enqueue,
         background: m.background,
         extract: m.extract,
         zip_password: m.zip_password,
@@ -345,6 +351,8 @@ pub fn icon_menu(m: IconMenu) -> (Vec<MenuItem>, Vec<Option<DesktopCommand>>) {
                     Verb::Print => Print,
                     Verb::Edit => Edit,
                     Verb::Rotate(cw) => Rotate(cw),
+                    Verb::Play => Play,
+                    Verb::Enqueue => Enqueue,
                     Verb::Background => SetBackground,
                     Verb::OpenWith => OpenWith,
                     Verb::Extract(at) => Extract(at),
@@ -362,8 +370,6 @@ pub fn icon_menu(m: IconMenu) -> (Vec<MenuItem>, Vec<Option<DesktopCommand>>) {
                     Verb::Rename => Rename,
                     Verb::Properties => IconProperties,
                     Verb::OpenInNewTab
-                    | Verb::Play
-                    | Verb::Enqueue
                     | Verb::Sharing
                     | Verb::SortPhotos
                     | Verb::RunAs
@@ -491,10 +497,16 @@ pub fn bin_menu(empty: bool) -> (Vec<MenuItem>, Vec<Option<DesktopCommand>>) {
 
 impl State {
     pub(crate) fn icon_menu_rows(
-        &self,
+        &mut self,
         index: usize,
     ) -> Option<(Vec<MenuItem>, Vec<Option<DesktopCommand>>)> {
         use desktop::Kind;
+        let playable = self.playable(index);
+        let play = playable.is_some();
+        let enqueue = playable.is_some_and(|(songs, mime)| {
+            let lists = self.mime_lists.get();
+            reprisefs::media::enqueuer(&lists, &self.app_index, &mime, songs.len()).is_some()
+        });
         let view = self.desktop.as_ref()?;
         let entry = view.entries.get(index)?;
         // A place's `is_dir` says it opens a folder; Computer's does not.
@@ -521,6 +533,8 @@ impl State {
                     edit: !is_dir
                         && reprisefs::props::editor(&entry.path, mime.as_deref()).is_some(),
                     rotate: self.rotatable(index),
+                    play,
+                    enqueue,
                     background: !is_dir && lone && is_background(&entry.target),
                     allow_launching: entry.allow_launching,
                     launcher: matches!(entry.target, Target::Launch(_)),
@@ -565,6 +579,27 @@ impl State {
             })
             .collect();
         mimes.is_some_and(|m| m.iter().any(|m| reprisefs::turn::turns(m)))
+    }
+
+    /// The files a command at `index` takes, down the columns as Play plays them, and the first
+    /// one's type, when they are songs alone or videos alone.
+    pub(super) fn playable(&self, index: usize) -> Option<(Vec<PathBuf>, String)> {
+        use reprisefs::media::{is_audio, is_video};
+        let view = self.desktop.as_ref()?;
+        let mut aimed =
+            super::select::aimed_in(&view.entries, &self.selection_around(index), index, true);
+        aimed.sort_by_key(|&i| view.cells.get(i).map(|c| (c.x, c.y)));
+        let mimes: Vec<String> = (aimed.iter())
+            .map(|&i| {
+                let e = &view.entries[i];
+                let file = !e.is_dir && !e.broken && matches!(e.target, Target::Open(_));
+                file.then(|| view.mime.mime_of_name(&e.name)).flatten()
+            })
+            .collect::<Option<_>>()?;
+        let plays = mimes.iter().all(|m| is_audio(m)) || mimes.iter().all(|m| is_video(m));
+        let first = mimes.into_iter().next().filter(|_| plays)?;
+        let paths = aimed.iter().map(|&i| view.entries[i].path.clone());
+        Some((paths.collect(), first))
     }
 
     /// The zip the icon menu's Compress to makes of the icons a command at `index` takes, named

@@ -933,6 +933,46 @@ fn play_all_starts_the_player_once_on_the_folders_songs_in_the_shown_order() {
 }
 
 #[test]
+fn the_desktops_play_and_add_to_playlist_hand_the_player_every_song_in_their_order() {
+    let mut ctx = test_ctx();
+    let (dir, mut ex) = music_folder(&mut ctx);
+    let mut player = app("Player", "vlc", &["audio/mpeg"]);
+    player.exec_line = "/bin/sh %U".into();
+    ex.app_index = vec![player].into();
+    let songs = ["a9.mp3", "a10.mp3"].map(|n| dir.path().join(n));
+    let uris = songs.each_ref().map(|p| format!("file://{}", p.display()));
+    for (enqueue, switches) in [
+        (false, &[][..]),
+        (true, &["--one-instance", "--playlist-enqueue"]),
+    ] {
+        let reply = ex.play_paths(songs.to_vec(), enqueue, &mut ctx);
+        assert_eq!(reply.spawn.len(), 1, "one start");
+        let argv: Vec<_> = (reply.spawn[0][1..].iter())
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect();
+        let want: Vec<_> = (switches.iter().map(|s| s.to_string()))
+            .chain(uris.clone())
+            .collect();
+        assert_eq!(argv, want);
+    }
+
+    ex.alone = true;
+    let reply = ex.play_paths(songs.to_vec(), false, &mut ctx);
+    assert_eq!(
+        (reply.spawn.len(), reply.handoffs),
+        (0, 1),
+        "started before Explorer quits"
+    );
+
+    ex.app_index = Vec::new().into();
+    ex.play_paths(songs.to_vec(), true, &mut ctx);
+    assert!(
+        matches!(ex.dialog(), Some(Dialog::Message { title, text, .. })
+            if title == "Add to Playlist" && text.starts_with("No installed program plays"))
+    );
+}
+
+#[test]
 fn a_music_folder_without_songs_greys_play_all_and_leaves_it_off_the_command_bar() {
     let mut ctx = test_ctx();
     let (_dir, mut ex) = music_folder(&mut ctx);
@@ -1633,7 +1673,7 @@ fn a_player_adds_files_by_its_enqueue_action_or_its_own_switch() {
             icon: None,
             exec_line: exec.into(),
         }));
-        crate::fileops::enqueues(&player).map(|e| e.exec_line)
+        reprisefs::media::enqueues(&player).map(|e| e.exec_line)
     };
     let vlc = "/usr/bin/vlc --started-from-file";
     let strawberry = "org.strawberrymusicplayer.strawberry";

@@ -31,6 +31,50 @@ pub fn is_video(mime: &str) -> bool {
     mime.starts_with("video/")
 }
 
+/// The default program for `mime` as the entry that adds `files` files to its playlist
+/// ([`enqueues`]). None for several when its command takes one a start, as the starts would race
+/// for the playlist's order.
+pub fn enqueuer(
+    defaults: &crate::props::Defaults,
+    apps: &[crate::apps::AppEntry],
+    mime: &str,
+    files: usize,
+) -> Option<crate::apps::AppEntry> {
+    let at = defaults.default_app(mime, apps)?;
+    enqueues(&apps[at]).filter(|e| files == 1 || e.takes_file_list())
+}
+
+/// `app` with the command that adds files to its playlist, starting it when it is not running: its
+/// `enqueue` desktop action, else the switch its player documents. A Snap or Flatpak has only
+/// the action, as its command line may not pass a switch on. None when neither takes files.
+pub fn enqueues(app: &crate::apps::AppEntry) -> Option<crate::apps::AppEntry> {
+    let with = |exec_line: String| {
+        let entry = crate::apps::AppEntry {
+            exec_line,
+            ..app.clone()
+        };
+        entry.takes_files().then_some(entry)
+    };
+    let action = (app.actions.iter()).find(|a| a.id.eq_ignore_ascii_case("enqueue"));
+    if let Some(entry) = action.and_then(|a| with(a.exec_line.clone())) {
+        return Some(entry);
+    }
+    if app.origin.is_some() {
+        return None;
+    }
+    let switch = match app.id.stem() {
+        "audacious" => "--enqueue",
+        "org.strawberrymusicplayer.strawberry" => "--append",
+        "vlc" => "--one-instance --playlist-enqueue",
+        "org.gnome.Rhythmbox3" => return with("rhythmbox-client --enqueue %U".into()),
+        _ => return None,
+    };
+    let code = ["%U", "%F", "%u", "%f"]
+        .into_iter()
+        .find(|c| app.exec_line.contains(c))?;
+    with((app.exec_line).replacen(code, &format!("{switch} {code}"), 1))
+}
+
 /// What `ffprobe` tells of a sound or video file, its tags for sound only, or [`picture`] of a
 /// picture.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

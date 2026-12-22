@@ -38,6 +38,13 @@ impl State {
         }
     }
 
+    /// Play on `paths`, all songs or all videos, or Add to Playlist with `enqueue`, in Explorer.
+    pub fn play_files(&mut self, paths: &[PathBuf], enqueue: bool) {
+        if !paths.is_empty() {
+            self.explorer_box(if enqueue { "--enqueue" } else { "--play" }, paths);
+        }
+    }
+
     /// An Explorer window on the archive `path` as a compressed folder.
     pub fn browse_archive(&mut self, path: &Path) {
         self.explorer_box("--archive", &[path.to_path_buf()]);

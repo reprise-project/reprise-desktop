@@ -284,6 +284,10 @@ pub enum DesktopCommand {
     Compress,
     /// Rotate Clockwise (true) or Counterclockwise on the pictures aimed at.
     Rotate(bool),
+    /// Play on the songs or videos aimed at.
+    Play,
+    /// Add to Playlist on the songs or videos aimed at.
+    Enqueue,
     /// The paths of the icons aimed at as text.
     CopyAsPath,
     /// Run or Run in terminal on a script, standing in for Open.

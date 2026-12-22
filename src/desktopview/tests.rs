@@ -1855,7 +1855,7 @@ fn documents_and_home_pin_and_unpin_from_their_menus() {
         desktop::place("computer").unwrap(),
         desktop::recycle_bin(PathBuf::from("/home/u/.local/share/Trash/files"), true),
     ];
-    let pin_row = |state: &crate::compositor::State, i: usize| {
+    let pin_row = |state: &mut crate::compositor::State, i: usize| {
         let (items, commands) = state.icon_menu_rows(i).unwrap();
         let at = commands.iter().position(|c| matches!(c, Some(Pin(_))))?;
         let MenuItem::Entry { label, .. } = &items[at] else {
@@ -1863,13 +1863,13 @@ fn documents_and_home_pin_and_unpin_from_their_menus() {
         };
         Some((label.clone(), commands[at].clone().unwrap()))
     };
-    assert_eq!(pin_row(&h.state, 2), None, "Computer is not a folder");
+    assert_eq!(pin_row(&mut h.state, 2), None, "Computer is not a folder");
     assert_eq!(
-        pin_row(&h.state, 3),
+        pin_row(&mut h.state, 3),
         None,
         "the Recycle Bin is not a folder"
     );
-    let wait_for = |state: &crate::compositor::State, i: usize, label: &str| {
+    let wait_for = |state: &mut crate::compositor::State, i: usize, label: &str| {
         let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
         while pin_row(state, i).is_none_or(|(l, _)| l != label) {
             assert!(std::time::Instant::now() < end, "row {i} reads {label}");
@@ -1883,18 +1883,18 @@ fn documents_and_home_pin_and_unpin_from_their_menus() {
     ] {
         let aim = || Some(desktop::IconId::System(desktop::Kind::Place(id)));
         assert_eq!(
-            pin_row(&h.state, i),
+            pin_row(&mut h.state, i),
             Some(("Pin to Places".to_string(), Pin(true)))
         );
         h.state.desktop_command(Pin(true), aim());
         crate::state::flush();
         assert_eq!(bookmarks(), format!("file://{dir}\n"));
-        wait_for(&h.state, i, "Unpin from Places");
-        assert_eq!(pin_row(&h.state, i).unwrap().1, Pin(false));
+        wait_for(&mut h.state, i, "Unpin from Places");
+        assert_eq!(pin_row(&mut h.state, i).unwrap().1, Pin(false));
         h.state.desktop_command(Pin(false), aim());
         crate::state::flush();
         assert_eq!(bookmarks(), "", "{dir} unpinned");
-        wait_for(&h.state, i, "Pin to Places");
+        wait_for(&mut h.state, i, "Pin to Places");
     }
     std::fs::remove_dir_all(&dir).unwrap();
 }
@@ -2362,6 +2362,51 @@ fn a_broken_links_icon_is_drawn_with_the_mark_and_a_live_links_is_not() {
         broken_at_2 > 3 * broken,
         "the mark keeps its size at scale 2: {broken} and {broken_at_2} pixels"
     );
+}
+
+/// Songs alone or videos alone have Play, and Add to Playlist while their player takes files
+/// onto its playlist; both hand Explorer the files down the columns.
+#[test]
+fn songs_alone_or_videos_alone_play_and_go_on_the_playlist_through_explorer() {
+    use DesktopCommand::{Enqueue, Play};
+    crate::spawn::record();
+    let names = ["a.mp3", "b.mp3", "c.mkv", "d.txt"];
+    let (mut h, desk) = desktop_in("desktop-play", &names);
+    let player = "[Desktop Entry]\nType=Application\nName=VLC\nExec=vlc %U\nMimeType=audio/mpeg;\n";
+    let id = "vlc.desktop".parse().expect("an id");
+    h.state.app_index = vec![reprisefs::apps::parse_desktop(player, &id).expect("VLC")];
+    let mut rows = |picked: &[&str]| {
+        let set: Vec<usize> = picked.iter().map(|n| icon(&h, n)).collect();
+        h.state.desktop.as_mut().unwrap().selection.set = set.iter().copied().collect();
+        let (_, commands) = h
+            .state
+            .icon_menu_rows(*set.last().expect("an icon"))
+            .unwrap();
+        [Play, Enqueue].map(|c| commands.contains(&Some(c)))
+    };
+    assert_eq!(rows(&["a.mp3"]), [true, true]);
+    assert_eq!(rows(&["a.mp3", "b.mp3"]), [true, true]);
+    assert_eq!(rows(&["c.mkv"]), [true, false], "no program for it");
+    assert_eq!(rows(&["a.mp3", "c.mkv"]), [false, false]);
+    assert_eq!(rows(&["a.mp3", "d.txt"]), [false, false]);
+    assert_eq!(rows(&["d.txt"]), [false, false]);
+
+    rows(&["a.mp3", "b.mp3"]);
+    let (paths, mime) = h.state.playable(icon(&h, "b.mp3")).expect("songs");
+    assert_eq!(paths, [desk.join("a.mp3"), desk.join("b.mp3")]);
+    assert_eq!(mime, "audio/mpeg");
+    for cmd in [Play, Enqueue] {
+        h.state
+            .desktop_command(cmd, Some(desktop::IconId::File(desk.join("a.mp3"))));
+    }
+    assert_eq!(
+        crate::spawn::recorded(),
+        ["reprise-explorer", "reprise-explorer"]
+    );
+
+    let at = icon(&h, "a.mp3");
+    h.state.desktop.as_mut().unwrap().entries[at].broken = true;
+    assert_eq!(h.state.playable(at), None, "a link to nothing");
 }
 
 /// A trusted launcher whose plan breaks a rule, opened as a file or run from Quick Launch, raises
@@ -4200,15 +4245,16 @@ fn paste_on_a_zip_icon_puts_the_clipboard_files_into_it_and_greys_on_a_read_only
             locked: false,
         });
     }
-    let paste = |h: &crate::harness::Harness, name: &str| {
-        let (items, commands) = h.state.icon_menu_rows(icon(h, name)).unwrap();
+    let paste = |h: &mut crate::harness::Harness, name: &str| {
+        let at = icon(h, name);
+        let (items, commands) = h.state.icon_menu_rows(at).unwrap();
         let at = commands
             .iter()
             .position(|c| *c == Some(DesktopCommand::PasteInto));
         at.map(|at| matches!(&items[at], MenuItem::Entry { label, enabled, .. } if label == "Paste" && *enabled))
     };
     assert_eq!(
-        paste(&h, "box.zip"),
+        paste(&mut h, "box.zip"),
         Some(false),
         "greyed with nothing copied"
     );
@@ -4219,9 +4265,9 @@ fn paste_on_a_zip_icon_puts_the_clipboard_files_into_it_and_greys_on_a_read_only
     };
     h.state
         .clip_offer_each(crate::clipboard::file_offers(&clip).unwrap());
-    assert_eq!(paste(&h, "box.zip"), Some(true));
-    assert_eq!(paste(&h, "shut.zip"), Some(false), "greyed");
-    assert_eq!(paste(&h, "a.txt"), None);
+    assert_eq!(paste(&mut h, "box.zip"), Some(true));
+    assert_eq!(paste(&mut h, "shut.zip"), Some(false), "greyed");
+    assert_eq!(paste(&mut h, "a.txt"), None);
     let zip = desk.join("box.zip");
     h.state.desktop_command(
         DesktopCommand::PasteInto,
@@ -4253,8 +4299,9 @@ fn a_lone_zip_that_takes_files_offers_its_password_rows_and_runs_them_in_explore
         h.state.desktop.as_mut().unwrap().entries[i].zip =
             Some(crate::desktop::Zip { writes, locked });
     }
-    let rows = |h: &crate::harness::Harness, name: &str| {
-        let (items, commands) = h.state.icon_menu_rows(icon(h, name)).unwrap();
+    let rows = |h: &mut crate::harness::Harness, name: &str| {
+        let at = icon(h, name);
+        let (items, commands) = h.state.icon_menu_rows(at).unwrap();
         (items.iter().zip(&commands))
             .filter_map(|(item, c)| match (item, c) {
                 (MenuItem::Entry { label, .. }, Some(DesktopCommand::ZipPassword(r))) => {
@@ -4265,18 +4312,18 @@ fn a_lone_zip_that_takes_files_offers_its_password_rows_and_runs_them_in_explore
             .collect::<Vec<_>>()
     };
     assert_eq!(
-        rows(&h, "box.zip"),
+        rows(&mut h, "box.zip"),
         [("Add a Password...".into(), Rekey::Add)]
     );
     assert_eq!(
-        rows(&h, "lock.zip"),
+        rows(&mut h, "lock.zip"),
         [
             ("Remove Password...".into(), Rekey::Remove),
             ("Change Password...".into(), Rekey::Change),
         ]
     );
     assert_eq!(
-        rows(&h, "shut.zip"),
+        rows(&mut h, "shut.zip"),
         [],
         "a read-only zip takes no password"
     );
@@ -5184,20 +5231,22 @@ fn a_lone_picture_sets_the_background_and_edits_in_paint() {
     use DesktopCommand::{Edit, Rotate, SetBackground};
     crate::spawn::record();
     let (mut h, desk) = desktop_in("desktop-picture-verbs", &["cat.png", "anim.gif", "dog.jpg"]);
-    let commands =
-        |h: &crate::harness::Harness, name: &str| h.state.icon_menu_rows(icon(h, name)).unwrap().1;
-    let cat = commands(&h, "cat.png");
+    let commands = |h: &mut crate::harness::Harness, name: &str| {
+        let at = icon(h, name);
+        h.state.icon_menu_rows(at).unwrap().1
+    };
+    let cat = commands(&mut h, "cat.png");
     let edit = cat.iter().position(|c| *c == Some(Edit)).expect("Edit");
     assert_eq!(
         cat[edit + 1..edit + 4],
         [Some(Rotate(true)), Some(Rotate(false)), Some(SetBackground)]
     );
-    let gif = commands(&h, "anim.gif");
+    let gif = commands(&mut h, "anim.gif");
     assert!(!gif.contains(&Some(Edit)) && !gif.contains(&Some(SetBackground)));
 
     let both = [icon(&h, "cat.png"), icon(&h, "dog.jpg")];
     h.state.desktop.as_mut().unwrap().selection.set = both.into_iter().collect();
-    let two = commands(&h, "cat.png");
+    let two = commands(&mut h, "cat.png");
     assert!(two.contains(&Some(Edit)));
     assert!(
         !two.contains(&Some(SetBackground)),
