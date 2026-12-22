@@ -94,7 +94,7 @@ impl LoginBox {
                 lines: &lines,
                 user: &l.user,
                 asks_user: l.asks_user,
-                domain: l.domain.then_some(""),
+                domain: l.domain.as_deref(),
                 can_remember: l.can_remember,
             },
             icon,
@@ -688,7 +688,7 @@ pub(crate) mod tests {
             message: "Password required for share private on nas".into(),
             user: "alice".into(),
             asks_user: true,
-            domain: true,
+            domain: Some(String::new()),
             retry,
             can_remember: true,
         }

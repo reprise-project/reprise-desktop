@@ -90,8 +90,8 @@ pub struct Login {
     pub user: String,
     /// The user name may be changed; false when the address names the user.
     pub asks_user: bool,
-    /// The box asks for a domain (SMB).
-    pub domain: bool,
+    /// The box asks for a domain (SMB), offering this one.
+    pub domain: Option<String>,
     /// The last answer was turned down.
     pub retry: bool,
     /// A Secret Service is there to remember the password.
@@ -389,14 +389,19 @@ impl Talk<'_> {
             self.asked += 1;
             return Some(Reply::Login(s));
         }
+        // What the person typed is offered again after a wrong password: gvfs would offer the
+        // local account's name each time.
+        let typed = self.typed.as_ref();
         let login = Login {
             message: ask.message,
-            user: match ask.needs_user {
-                true => ask.user,
-                false => self.addr.user.clone().unwrap_or_default(),
+            user: match (ask.needs_user, typed) {
+                (true, Some(c)) => c.user.clone(),
+                (true, None) => ask.user,
+                (false, _) => self.addr.user.clone().unwrap_or_default(),
             },
             asks_user: ask.needs_user,
-            domain: self.addr.scheme == "smb",
+            domain: (self.addr.scheme == "smb")
+                .then(|| typed.map(|c| c.domain.clone()).unwrap_or_default()),
             retry: self.asked > 0,
             can_remember: self.can_remember,
         };
@@ -766,17 +771,17 @@ mod tests {
         );
         assert_eq!(done.unwrap_err().code, Code::Cancelled);
         assert_eq!(replies, ["guest", "login bob wrong", "abort"]);
-        let logins: Vec<(bool, &str)> = posted
+        let logins: Vec<(bool, &str, Option<&str>)> = posted
             .iter()
             .map(|s| match s {
-                Step::Login(l) => (l.retry, l.user.as_str()),
+                Step::Login(l) => (l.retry, l.user.as_str(), l.domain.as_deref()),
                 s => panic!("only logins: {s:?}"),
             })
             .collect();
         assert_eq!(
             logins,
-            [(false, "alice"), (true, "alice")],
-            "the guest try is no turned-down answer; the user name is the server's default"
+            [(false, "alice", Some("")), (true, "bob", Some("WORKGROUP"))],
+            "the guest try is no turned-down answer; the names typed are offered again"
         );
         assert_eq!(talk.typed.as_ref().map(|c| c.user.as_str()), Some("bob"));
     }
