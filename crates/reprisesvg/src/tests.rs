@@ -443,6 +443,47 @@ fn an_svg_whose_pixels_cost_past_the_budget_draws_smaller_and_is_scaled_up() {
     assert_eq!((c.side, c.get(128, 128)), (256, 0xFF00_00FF));
 }
 
+#[test]
+fn an_svgs_own_size_changes_neither_what_it_draws_nor_what_it_may_cost() {
+    let sized = |w: &str, h: &str, body: &str| {
+        format!(
+            r##"<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 16 16">{body}</svg>"##
+        )
+    };
+    let circle = r##"<circle cx="8" cy="8" r="7" fill="#0a0"/>"##;
+    let small = drawn(sized("16", "16", circle).as_bytes(), 48, false).unwrap();
+    for side in ["1110", "65536", "1e9"] {
+        let c = drawn(sized(side, side, circle).as_bytes(), 48, false)
+            .unwrap_or_else(|| panic!("an icon of {side} px draws at 48"));
+        assert_eq!((c.side, c.drawn_side), (48, 48));
+        assert_eq!(c.get(24, 24), 0xFF00_AA00, "{side}: its middle");
+        assert_eq!(c.get(0, 0), 0, "{side}: its corner");
+        let off = (c.pixels.iter().zip(&small.pixels)).filter(|(a, b)| {
+            (a.to_be_bytes().iter().zip(b.to_be_bytes())).any(|(a, b)| a.abs_diff(b) > 2)
+        });
+        assert_eq!(off.count(), 0, "{side}: the 16 px icon's picture");
+    }
+    for (w, h) in [("3e38", "3e38"), ("1e-30", "1e-30"), ("3e38", "1e-30")] {
+        if let Some(c) = drawn(sized(w, h, circle).as_bytes(), 48, false) {
+            assert_eq!(c.side, 48, "{w}x{h}");
+        }
+    }
+
+    let blurs = format!(
+        r##"<filter id="f">{}</filter><g filter="url(#f)">{SHAPE}</g>"##,
+        r#"<feGaussianBlur stdDeviation="4"/>"#.repeat(1024)
+    );
+    let side = |own: &str, px: u32| {
+        let svg = sized(own, own, &blurs);
+        let tree =
+            resvg::usvg::Tree::from_str(&svg, &Default::default(), &Default::default()).unwrap();
+        svg_side(&tree, true, px, SVG_MAX_WORK)
+    };
+    assert_eq!(side("4096", 128), side("16", 128));
+    assert!(side("4096", 128).is_ok_and(|s| s < 128), "drawn smaller");
+    assert!(side("4096", 512).is_err(), "still past the budget");
+}
+
 /// Each group draws into a layer of its own, and its clip path into two more pixmaps.
 #[test]
 fn an_svg_of_two_hundred_clipped_layers_draws_smaller_at_96_px() {
