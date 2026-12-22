@@ -223,10 +223,22 @@ pub fn restore_clashes<'a>(
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Answer {
     Yes,
-    YesToAll,
+    /// The item asked about is put beside what holds its name ([`Verdict::Beside`]), or a file
+    /// inside a merge beside the file there ([`Replacing::beside`]).
+    KeepBoth,
     No,
     /// Stop: nothing in the batch is put, not even the items that did not clash.
     Cancel,
+}
+
+/// Which questions of a batch take [`Answer::KeepBoth`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum KeepBoth {
+    #[default]
+    Always,
+    /// The batch's own items, not a file inside a merge.
+    Items,
+    Never,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -253,6 +265,9 @@ pub enum Step {
     Cancelled,
 }
 
+/// The questions of one batch. An answer for all ([`Asker::answer_all`]) stands for the batch's
+/// later questions of its kind, about files or about folders: never for the other kind, and never
+/// Keep both where the question does not take it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Asker {
     clashes: Vec<Option<Found>>,
@@ -260,38 +275,120 @@ pub struct Asker {
     /// The folder answered Yes whose files are being asked about, and how many have been.
     merging: Option<(Replacing, usize)>,
     cancelled: bool,
+    keep: KeepBoth,
+    /// The answers that stand for every later question about a file and about a folder.
+    files: Option<Answer>,
+    folders: Option<Answer>,
 }
 
 impl Asker {
     pub fn new(clashes: Vec<Option<Found>>) -> Asker {
-        Asker {
+        let mut asker = Asker {
             verdicts: Vec::with_capacity(clashes.len()),
             clashes,
             merging: None,
             cancelled: false,
-        }
-        .settle(false)
+            keep: KeepBoth::default(),
+            files: None,
+            folders: None,
+        };
+        asker.settle();
+        asker
     }
 
-    /// Record verdicts up to the next item that needs asking. `all` (a
-    /// Yes to All) answers every remaining clash with Replace, every file inside included.
-    fn settle(mut self, all: bool) -> Asker {
-        while let Some(c) = self.clashes.get(self.verdicts.len()) {
-            self.verdicts.push(match c {
-                None => Verdict::Put,
-                Some(f) if all => Verdict::Replace(Replacing {
-                    seen: f.seen,
-                    files: f.inside.iter().cloned().collect(),
-                    beside: BTreeSet::new(),
-                }),
-                Some(_) => break,
-            });
-        }
-        self
+    pub fn keeping(self, keep: KeepBoth) -> Asker {
+        Asker { keep, ..self }
     }
 
     fn asking(&self) -> Option<&Found> {
         self.clashes.get(self.verdicts.len())?.as_ref()
+    }
+
+    /// What the question asked is about.
+    fn kind(&self) -> Option<Clash> {
+        let found = self.asking()?;
+        Some(match self.merging {
+            Some(_) => Clash::File,
+            None => found.clash,
+        })
+    }
+
+    /// Whether the question asked takes [`Answer::KeepBoth`].
+    pub fn takes_both(&self) -> bool {
+        match self.keep {
+            KeepBoth::Always => true,
+            KeepBoth::Items => self.merging.is_none(),
+            KeepBoth::Never => false,
+        }
+    }
+
+    /// Whether a later question of the same kind as the one asked may follow, for an answer for
+    /// all to stand for.
+    pub fn repeats(&self) -> bool {
+        let Some(kind) = self.kind() else {
+            return false;
+        };
+        let inside = (self.merging.as_ref().zip(self.asking()))
+            .is_some_and(|((_, k), found)| k + 1 < found.inside.len());
+        let mut later = self.clashes[self.verdicts.len() + 1..].iter().flatten();
+        inside || later.any(|f| f.clash == kind || (kind == Clash::File && !f.inside.is_empty()))
+    }
+
+    /// Records the verdicts that need no asking, up to the next question no answer stands for.
+    fn settle(&mut self) {
+        while let Some(clash) = self.clashes.get(self.verdicts.len()) {
+            if clash.is_none() {
+                self.verdicts.push(Verdict::Put);
+                continue;
+            }
+            let standing = match self.kind() {
+                Some(Clash::Folder) => self.folders,
+                _ => self.files,
+            };
+            match standing.filter(|&a| a != Answer::KeepBoth || self.takes_both()) {
+                Some(a) => self.apply(a),
+                None => return,
+            }
+        }
+    }
+
+    /// Records answer `a` to the question asked.
+    fn apply(&mut self, a: Answer) {
+        let Some(Some(found)) = self.clashes.get(self.verdicts.len()) else {
+            return;
+        };
+        let verdict = match &mut self.merging {
+            Some((merge, k)) => {
+                let (path, seen) = &found.inside[*k];
+                match a {
+                    Answer::Yes => drop(merge.files.insert(path.clone(), *seen)),
+                    Answer::KeepBoth => drop(merge.beside.insert(path.clone())),
+                    Answer::No | Answer::Cancel => {}
+                }
+                *k += 1;
+                if *k < found.inside.len() {
+                    return;
+                }
+                Verdict::Replace(std::mem::take(merge))
+            }
+            None => match a {
+                Answer::Yes => {
+                    let over = Replacing {
+                        seen: found.seen,
+                        ..Replacing::default()
+                    };
+                    if !found.inside.is_empty() {
+                        self.merging = Some((over, 0));
+                        return;
+                    }
+                    Verdict::Replace(over)
+                }
+                Answer::KeepBoth => Verdict::Beside,
+                Answer::No | Answer::Cancel => Verdict::Skip,
+            },
+        };
+        self.merging = None;
+        self.verdicts.push(verdict);
     }
 
     pub fn step(&self) -> Step {
@@ -315,90 +412,33 @@ impl Asker {
     }
 
     /// Answer the question [`Asker::step`] asked. An answer with nothing
-    /// asked changes nothing.
+    /// asked, or one the question does not take, changes nothing.
     pub fn answer(&mut self, a: Answer) -> Step {
-        let Some(found) = self.asking().cloned() else {
-            return self.step();
-        };
-        if self.cancelled {
+        let taken = a != Answer::KeepBoth || self.takes_both();
+        if self.cancelled || self.asking().is_none() || !taken {
             return self.step();
         }
-        if a == Answer::Cancel {
-            self.cancelled = true;
-            return self.step();
+        match a {
+            Answer::Cancel => self.cancelled = true,
+            a => {
+                self.apply(a);
+                self.settle();
+            }
         }
-        let this = std::mem::replace(self, Asker::new(Vec::new()));
-        *self = match (this.merging.clone(), a) {
-            (None, Answer::YesToAll) => this.settle(true),
-            (Some((mut merge, k)), Answer::YesToAll) => {
-                merge.files.extend(found.inside[k..].iter().cloned());
-                let mut next = Asker {
-                    merging: None,
-                    ..this
-                };
-                next.verdicts.push(Verdict::Replace(merge));
-                next.settle(true)
-            }
-            (None, Answer::No) => this.decide(Verdict::Skip),
-            (None, _) if found.inside.is_empty() => this.decide(Verdict::Replace(Replacing {
-                seen: found.seen,
-                files: BTreeMap::new(),
-                beside: BTreeSet::new(),
-            })),
-            (None, _) => Asker {
-                merging: Some((
-                    Replacing {
-                        seen: found.seen,
-                        files: BTreeMap::new(),
-                        beside: BTreeSet::new(),
-                    },
-                    0,
-                )),
-                ..this
-            },
-            (Some((mut merge, k)), a) => {
-                if a == Answer::Yes {
-                    let (path, seen) = found.inside[k].clone();
-                    merge.files.insert(path, seen);
-                }
-                if k + 1 < found.inside.len() {
-                    Asker {
-                        merging: Some((merge, k + 1)),
-                        ..this
-                    }
-                } else {
-                    Asker {
-                        merging: None,
-                        ..this
-                    }
-                    .decide(Verdict::Replace(merge))
-                }
-            }
-        };
         self.step()
     }
 
-    /// Keep both: the item asked about is put beside what holds its name ([`Verdict::Beside`]),
-    /// or a file inside a merge beside the file there ([`Replacing::beside`]).
-    pub fn keep_both(&mut self) -> Step {
-        if self.cancelled || self.asking().is_none() {
-            return self.step();
+    /// [`Asker::answer`] to this question and to each later one of its kind that takes `a`.
+    pub fn answer_all(&mut self, a: Answer) -> Step {
+        let taken = a != Answer::KeepBoth || self.takes_both();
+        if taken && a != Answer::Cancel {
+            match self.kind() {
+                Some(Clash::File) => self.files = Some(a),
+                Some(Clash::Folder) => self.folders = Some(a),
+                None => {}
+            }
         }
-        if let Some((merge, k)) = &mut self.merging {
-            let path = self.clashes[self.verdicts.len()]
-                .as_ref()
-                .map(|f| f.inside[*k].0.clone());
-            merge.beside.extend(path);
-            return self.answer(Answer::No);
-        }
-        let this = std::mem::replace(self, Asker::new(Vec::new()));
-        *self = this.decide(Verdict::Beside);
-        self.step()
-    }
-
-    fn decide(mut self, v: Verdict) -> Asker {
-        self.verdicts.push(v);
-        self.settle(false)
+        self.answer(a)
     }
 }
 
@@ -632,7 +672,7 @@ mod tests {
     #[test]
     fn keep_both_puts_the_item_beside_the_one_there() {
         let mut a = Asker::new(vec![c(Clash::File), c(Clash::File)]);
-        assert_eq!(a.keep_both(), ask(1, Clash::File, None));
+        assert_eq!(a.answer(Answer::KeepBoth), ask(1, Clash::File, None));
         assert_eq!(
             a.answer(Answer::No),
             Step::Done(vec![Verdict::Beside, Verdict::Skip])
@@ -645,7 +685,10 @@ mod tests {
     fn keep_both_inside_a_merge_puts_that_file_beside() {
         let mut a = Asker::new(vec![merging(&["a.txt", "q1/b.txt"]), c(Clash::File)]);
         a.answer(Answer::Yes);
-        assert_eq!(a.keep_both(), ask(0, Clash::File, Some("q1/b.txt")));
+        assert_eq!(
+            a.answer(Answer::KeepBoth),
+            ask(0, Clash::File, Some("q1/b.txt"))
+        );
         assert_eq!(a.answer(Answer::Yes), ask(1, Clash::File, None));
         let Step::Done(v) = a.answer(Answer::No) else {
             panic!("all asked");
@@ -684,26 +727,139 @@ mod tests {
         );
     }
 
-    /// Yes to All on a file inside replaces it, the rest inside and every later clash, while the
-    /// files already answered No stay; on the folder it replaces every file inside unasked.
+    /// An answer for all on a file inside a merge stands for the files still to come there, on
+    /// the batch's later files and in its later merges, while the answers given before stay.
     #[test]
-    fn yes_to_all_inside_a_merge_keeps_the_earlier_nos() {
+    fn an_answer_for_all_files_leaves_the_folders_to_be_asked() {
+        let batch = || {
+            vec![
+                merging(&["a.txt", "b.txt", "c.txt"]),
+                c(Clash::File),
+                None,
+                merging(&["d.txt"]),
+            ]
+        };
+        let beside = |names: &[&str]| {
+            let Verdict::Replace(mut r) = merged(&[]) else {
+                panic!("a merge replaces");
+            };
+            r.beside.extend(names.iter().map(PathBuf::from));
+            Verdict::Replace(r)
+        };
+        for (all, first, file, last) in [
+            (
+                Answer::Yes,
+                merged(&["b.txt", "c.txt"]),
+                R,
+                merged(&["d.txt"]),
+            ),
+            (Answer::No, merged(&[]), Verdict::Skip, merged(&[])),
+            (
+                Answer::KeepBoth,
+                beside(&["b.txt", "c.txt"]),
+                Verdict::Beside,
+                beside(&["d.txt"]),
+            ),
+        ] {
+            let mut a = Asker::new(batch());
+            a.answer(Answer::Yes);
+            a.answer(Answer::No);
+            assert!(a.repeats(), "c.txt may ask");
+            assert_eq!(
+                a.answer_all(all),
+                ask(3, Clash::Folder, None),
+                "{all:?} for files answers no folder"
+            );
+            assert_eq!(
+                a.answer(Answer::Yes),
+                Step::Done(vec![first, file, Verdict::Put, last]),
+                "{all:?}"
+            );
+        }
+    }
+
+    /// An answer for all on a folder stands for the later folders alone: each file inside a merge,
+    /// and each file of the batch, is still asked about.
+    #[test]
+    fn an_answer_for_all_folders_answers_no_file() {
         let mut a = Asker::new(vec![
-            merging(&["a.txt", "b.txt", "c.txt"]),
-            merging(&["d.txt"]),
+            merging(&["a.txt"]),
+            merging(&["b.txt"]),
+            c(Clash::File),
         ]);
-        a.answer(Answer::Yes);
-        a.answer(Answer::No);
         assert_eq!(
-            a.answer(Answer::YesToAll),
-            Step::Done(vec![merged(&["b.txt", "c.txt"]), merged(&["d.txt"])])
+            a.answer_all(Answer::Yes),
+            ask(0, Clash::File, Some("a.txt"))
+        );
+        assert_eq!(a.answer(Answer::No), ask(1, Clash::File, Some("b.txt")));
+        assert_eq!(a.answer(Answer::Yes), ask(2, Clash::File, None));
+        assert_eq!(
+            a.answer(Answer::No),
+            Step::Done(vec![merged(&[]), merged(&["b.txt"]), Verdict::Skip])
         );
 
-        let mut a = Asker::new(vec![merging(&["a.txt", "b.txt"])]);
+        let mut a = Asker::new(vec![merging(&["a.txt"]), c(Clash::File), c(Clash::Folder)]);
+        assert_eq!(a.answer_all(Answer::No), ask(1, Clash::File, None));
         assert_eq!(
-            a.answer(Answer::YesToAll),
-            Step::Done(vec![merged(&["a.txt", "b.txt"])])
+            a.answer(Answer::Yes),
+            Step::Done(vec![Verdict::Skip, R, Verdict::Skip])
         );
+    }
+
+    /// Keep both for all stops at a question that does not take it, which is asked; there it is no
+    /// answer.
+    #[test]
+    fn keep_both_for_all_asks_where_it_cannot_be_done() {
+        let batch = vec![c(Clash::File), merging(&["a.txt"]), c(Clash::File)];
+        let mut a = Asker::new(batch.clone()).keeping(KeepBoth::Items);
+        assert!(a.takes_both());
+        assert_eq!(a.answer_all(Answer::KeepBoth), ask(1, Clash::Folder, None));
+        assert_eq!(a.answer(Answer::Yes), ask(1, Clash::File, Some("a.txt")));
+        assert!(!a.takes_both());
+        for refused in [Asker::answer, Asker::answer_all] {
+            assert_eq!(
+                refused(&mut a, Answer::KeepBoth),
+                ask(1, Clash::File, Some("a.txt"))
+            );
+        }
+        assert_eq!(
+            a.answer(Answer::No),
+            Step::Done(vec![Verdict::Beside, merged(&[]), Verdict::Beside]),
+            "the last file takes the answer that stands"
+        );
+        assert!(!Asker::new(batch).keeping(KeepBoth::Never).takes_both());
+    }
+
+    /// Cancel stops the batch whatever stands, and stands for nothing itself.
+    #[test]
+    fn cancel_for_all_is_a_cancel() {
+        let mut a = Asker::new(vec![c(Clash::File), c(Clash::File)]);
+        assert_eq!(a.answer_all(Answer::Cancel), Step::Cancelled);
+        assert_eq!(a.answer_all(Answer::Yes), Step::Cancelled);
+    }
+
+    /// An answer for all is offered only while a later question of the same kind may follow.
+    #[test]
+    fn the_last_question_of_a_kind_repeats_nothing() {
+        let (file, folder) = (|| c(Clash::File), || c(Clash::Folder));
+        for (batch, repeats) in [
+            (vec![file()], false),
+            (vec![file(), None], false),
+            (vec![file(), folder()], false),
+            (vec![folder(), file()], false),
+            (vec![file(), None, file()], true),
+            (vec![folder(), folder()], true),
+            (vec![file(), merging(&["a.txt"])], true),
+            (vec![merging(&["a.txt", "b.txt"])], false),
+            (vec![None], false),
+        ] {
+            assert_eq!(Asker::new(batch.clone()).repeats(), repeats, "{batch:?}");
+        }
+        let mut a = Asker::new(vec![merging(&["a.txt", "b.txt"])]);
+        a.answer(Answer::Yes);
+        assert!(a.repeats(), "b.txt follows");
+        a.answer(Answer::Yes);
+        assert!(!a.repeats(), "b.txt is the last");
     }
 
     /// Cancel on a file inside a merge stops the whole batch.
@@ -745,15 +901,6 @@ mod tests {
                 ),
                 ("same.txt".into(), Seen::of(&b.join("same.txt"))),
             ]
-        );
-    }
-
-    #[test]
-    fn yes_to_all_replaces_every_later_clash_without_asking() {
-        let mut a = Asker::new(vec![c(Clash::File), c(Clash::Folder), None]);
-        assert_eq!(
-            a.answer(Answer::YesToAll),
-            Step::Done(vec![R, R, Verdict::Put])
         );
     }
 

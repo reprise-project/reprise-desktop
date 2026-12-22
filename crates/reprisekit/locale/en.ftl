@@ -1233,6 +1233,8 @@ replacebox-title-file = Confirm File Replace
 replacebox-title-folder = Confirm Folder Replace
 replacebox-keep-both = &Keep both
 replacebox-skip = &Skip
+## Gives this answer to every later question of the same kind in the put.
+replacebox-for-all = Do this for &all
 ## The date line under a file.
 replacebox-modified = modified: { $date }
 snappicker-layout-suggestion = Layout { NUMBER($index, useGrouping: "false") } of { NUMBER($count, useGrouping: "false") }, suggestion

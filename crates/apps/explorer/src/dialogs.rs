@@ -169,8 +169,8 @@ impl Confirm {
 
     /// The answer button `id` gives the question about an item too big
     /// for its Recycle Bin.
-    fn too_big_answer(&self, out: &form::Event) -> Option<reprisefs::replace::Answer> {
-        use reprisefs::replace::Answer;
+    fn too_big_answer(&self, out: &form::Event) -> Option<reprisefs::bincap::Answer> {
+        use reprisefs::bincap::Answer;
         let many = self.too_big.as_ref()?.many();
         let answers: &[Answer] = match many {
             true => &[Answer::Yes, Answer::YesToAll, Answer::No, Answer::Cancel],
@@ -1564,9 +1564,15 @@ impl Explorer {
         if out == form::Event::Cancel {
             return self.dismiss_up(ctx);
         }
-        let Some(d) = self.dialogs.up() else {
+        let Some(d) = self.dialogs.up_mut() else {
             return Reply::none();
         };
+        if let Dialog::Replace(r) = d
+            && out == form::Event::Changed(replacebox::ALL)
+        {
+            r.fields.for_all = r.fields.for_all.map(|ticked| !ticked);
+            return Reply::redraw();
+        }
         if let Dialog::BatchRename(_) = d {
             return self.batch_rename_answered(out, ctx);
         }
@@ -1764,7 +1770,7 @@ impl Explorer {
                 }
                 match c.too_big {
                     Some(mut asker) => {
-                        asker.answer(reprisefs::replace::Answer::Cancel);
+                        asker.answer(reprisefs::bincap::Answer::Cancel);
                         self.too_big_step(asker, ctx)
                     }
                     None => Reply::none(),
@@ -1847,14 +1853,20 @@ impl Explorer {
             return Reply::none();
         };
         let ReplaceAsk {
-            mut asker, pending, ..
+            mut asker,
+            pending,
+            fields,
+            ..
         } = *r;
-        match c {
-            replacebox::Choice::Yes => asker.answer(Answer::Yes),
-            replacebox::Choice::YesToAll => asker.answer(Answer::YesToAll),
-            replacebox::Choice::KeepBoth => asker.keep_both(),
-            replacebox::Choice::No => asker.answer(Answer::No),
-            replacebox::Choice::Cancel => asker.answer(Answer::Cancel),
+        let answer = match c {
+            replacebox::Choice::Yes => Answer::Yes,
+            replacebox::Choice::KeepBoth => Answer::KeepBoth,
+            replacebox::Choice::No => Answer::No,
+            replacebox::Choice::Cancel => Answer::Cancel,
+        };
+        match fields.for_all {
+            Some(true) => asker.answer_all(answer),
+            _ => asker.answer(answer),
         };
         let reply = self.ask_replace(pending, asker, ctx);
         Reply {

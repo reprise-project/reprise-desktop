@@ -671,6 +671,16 @@ pub enum TooBigStep<'a> {
     Cancelled,
 }
 
+/// An answer about an item too big for its bin.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Answer {
+    Yes,
+    YesToAll,
+    No,
+    /// Stop: nothing is deleted.
+    Cancel,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TooBig {
     paths: Vec<PathBuf>,
@@ -725,8 +735,7 @@ impl TooBig {
         )
     }
 
-    pub fn answer(&mut self, a: crate::replace::Answer) {
-        use crate::replace::Answer;
+    pub fn answer(&mut self, a: Answer) {
         let Some(i) = self.next().filter(|_| !self.cancelled) else {
             return;
         };
@@ -978,7 +987,6 @@ pub fn label(path: &Path) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::replace::Answer;
     use std::fs;
 
     #[test]

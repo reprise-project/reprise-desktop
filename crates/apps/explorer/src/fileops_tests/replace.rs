@@ -480,8 +480,8 @@ fn the_replace_prompt_asks_per_clash_and_carries_out_each_answer() {
         Some(("Confirm File Replace".to_string(), "r.txt".to_string()))
     );
     assert!(
-        matches!(ex.dialog(), Some(Dialog::Replace(r)) if r.fields.many),
-        "a file inside a merge offers Yes to All"
+        matches!(ex.dialog(), Some(Dialog::Replace(r)) if r.fields.for_all.is_none()),
+        "the last question has none to answer with it"
     );
     assert!(
         matches!(ex.dialog(), Some(Dialog::Replace(r)) if r.fields.folder.as_deref() == Some("Reports")),
@@ -694,13 +694,12 @@ fn keep_both_on_a_folder_copies_it_beside_the_one_there() {
     );
 }
 
-/// Right twice moves the replace prompt's focus from Yes past All to Keep both and Enter presses it:
+/// Right moves the replace prompt's focus from Yes to Keep both and Enter presses it:
 /// the copy lands as "a (2).txt" beside a.txt. The next question's focus is back on Yes.
 #[test]
 fn arrows_move_the_replace_prompt_s_focus_and_enter_presses_it() {
     let mut ctx = test_ctx();
     let (_t, dest, mut ex) = paste_onto_taken_names(&mut ctx);
-    ex.dialog_event(right(), &mut ctx);
     ex.dialog_event(right(), &mut ctx);
     assert_eq!(
         asked(&ex),
@@ -732,19 +731,119 @@ fn arrows_move_the_replace_prompt_s_focus_and_enter_presses_it() {
     assert_eq!(read("b.txt"), "new b", "Yes replaced b.txt");
 }
 
+fn ticked(ex: &Explorer) -> Option<bool> {
+    match ex.dialog() {
+        Some(Dialog::Replace(r)) => r.fields.for_all,
+        _ => panic!("the replace prompt is up"),
+    }
+}
+
+/// A click in the middle of item `id` of the box up.
+fn click_box(ex: &mut Explorer, id: &str, ctx: &mut repriseapp::Ctx) {
+    let r = ex.box_form(ctx.size).expect("the prompt's form");
+    let r = r.item(id).expect("the item is there").rect;
+    let at = (r.x + r.width / 2, r.y + r.height / 2);
+    ex.dialog_event(pointer_press(at), ctx);
+    ex.dialog_event(pointer_release(at), ctx);
+}
+
+/// With "Do this for all" ticked, the button pressed next answers every file of the paste, those
+/// inside a merge among them, and no folder: each answer from the keyboard and from the pointer.
 #[test]
-fn yes_to_all_replaces_the_rest_and_cancel_puts_nothing() {
+fn do_this_for_all_gives_the_next_button_to_every_file_and_no_folder() {
+    use reprisekit::controls::replacebox;
+    let mut ctx = test_ctx();
+    for (key, id, [a, a2, r, r2]) in [
+        (
+            'y',
+            replacebox::YES,
+            [Some("new a"), None, Some("src"), None],
+        ),
+        ('s', replacebox::NO, [Some("old"), None, Some("dest"), None]),
+        (
+            'k',
+            replacebox::KEEP_BOTH,
+            [Some("old"), Some("new a"), Some("dest"), Some("src")],
+        ),
+    ] {
+        for pointer in [false, true] {
+            let (_t, dest, mut ex) = paste_onto_taken_names(&mut ctx);
+            assert_eq!(ticked(&ex), Some(false), "unticked at first");
+            if pointer {
+                for id in [replacebox::ALL, id] {
+                    click_box(&mut ex, id, &mut ctx);
+                }
+            } else {
+                ex.dialog_event(key_event_alt('a'), &mut ctx);
+                assert_eq!(ticked(&ex), Some(true), "Alt+A ticks it");
+                ex.dialog_event(key_event_alt(key), &mut ctx);
+            }
+            assert_eq!(
+                asked(&ex),
+                Some(("Confirm Folder Replace".to_string(), "Reports".to_string())),
+                "{key}: the folder is asked about, b.txt is not"
+            );
+            assert_eq!(ticked(&ex), None, "{key}: no later folder");
+            ex.dialog_event(key_event_alt('y'), &mut ctx);
+            assert!(ex.dialog().is_none(), "{key}: r.txt is a file");
+            ex.finish_puts(&mut ctx);
+            let read = |n: &str| {
+                let text = std::fs::read_to_string(dest.join(n)).ok()?;
+                Some(text.rsplit('/').next().unwrap_or_default().to_string())
+            };
+            let got = ["a.txt", "a (2).txt", "Reports/r.txt", "Reports/r (2).txt"].map(read);
+            assert_eq!(got, [a, a2, r, r2].map(|t| t.map(str::to_string)), "{key}");
+            assert_eq!(read("b.txt"), a.map(|t| t.replace("new a", "new b")));
+        }
+    }
+}
+
+/// The tick goes on and off with Space and stays through an arrow; a paste behind asks its own
+/// question, unticked.
+#[test]
+fn do_this_for_all_ends_with_its_paste() {
+    let mut ctx = test_ctx();
+    let (_t, dest, mut ex) = paste_onto_taken_names(&mut ctx);
+    let other = tempfile::tempdir().expect("a temp dir");
+    for name in ["a.txt", "b.txt"] {
+        std::fs::write(other.path().join(name), "other").expect("write");
+    }
+    ex.run(Command::Paste, &mut ctx);
+    ex.pasted(
+        FileClip {
+            cut: false,
+            paths: ["a.txt", "b.txt"].map(|n| other.path().join(n)).into(),
+        },
+        &mut ctx,
+    );
+    ex.event(ex.dialog_win(), key_event_alt('a'), &mut ctx);
+    ex.event(ex.dialog_win(), super::box_keys::space(), &mut ctx);
+    assert_eq!(ticked(&ex), Some(false), "Space takes the tick off");
+    ex.event(ex.dialog_win(), super::box_keys::space(), &mut ctx);
+    ex.event(ex.dialog_win(), right(), &mut ctx);
+    assert_eq!(ticked(&ex), Some(true), "an arrow keeps the tick");
+    ex.event(ex.dialog_win(), key_event_alt('y'), &mut ctx);
+    ex.event(ex.dialog_win(), key_event_alt('s'), &mut ctx);
+    assert_eq!(
+        asked(&ex),
+        Some(("Confirm File Replace".to_string(), "a.txt".to_string())),
+        "the paste behind asks"
+    );
+    assert_eq!(ticked(&ex), Some(false));
+    ex.event(ex.dialog_win(), key_event_escape(), &mut ctx);
+    ex.finish_puts(&mut ctx);
+    let read = |n: &str| std::fs::read_to_string(dest.join(n)).expect("read");
+    assert_eq!(
+        (read("a.txt"), read("b.txt")),
+        ("new a".into(), "new b".into())
+    );
+}
+
+#[test]
+fn cancel_puts_nothing() {
     let mut ctx = test_ctx();
     let (_t, dest, mut ex) = paste_onto_taken_names(&mut ctx);
     ex.dialog_event(key_event_alt('a'), &mut ctx);
-    assert!(ex.dialog().is_none(), "no more questions");
-    ex.finish_puts(&mut ctx);
-    assert_eq!(
-        std::fs::read_to_string(dest.join("b.txt")).expect("read"),
-        "new b"
-    );
-
-    let (_t, dest, mut ex) = paste_onto_taken_names(&mut ctx);
     ex.dialog_event(key_event_alt('y'), &mut ctx);
     ex.dialog_event(key_event_escape(), &mut ctx);
     assert!(ex.dialog().is_none() && ex.put.is_none());
@@ -755,7 +854,7 @@ fn yes_to_all_replaces_the_rest_and_cancel_puts_nothing() {
 
     let (_t, dest, mut ex) = paste_onto_taken_names(&mut ctx);
     ex.dialog_event(key_event_alt('k'), &mut ctx);
-    for _ in 0..4 {
+    for _ in 0..3 {
         ex.dialog_event(right(), &mut ctx);
     }
     ex.dialog_event(enter(), &mut ctx);
@@ -832,7 +931,7 @@ fn a_box_or_a_second_prompt_waits_for_the_prompt_up() {
         Some(("Confirm File Replace".to_string(), "a.txt".to_string())),
         "the second batch asks next"
     );
-    assert!(matches!(ex.dialog(), Some(Dialog::Replace(r)) if !r.fields.many));
+    assert!(matches!(ex.dialog(), Some(Dialog::Replace(r)) if r.fields.for_all.is_none()));
     ex.event(ex.dialog_win(), key_event_alt('y'), &mut ctx);
     match ex.dialog() {
         Some(Dialog::Message { text, .. }) => assert_eq!(text, "Cannot copy x"),
