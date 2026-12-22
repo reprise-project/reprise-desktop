@@ -2,7 +2,7 @@
 //!
 //! The frame is the look's ([`draw_calendar_frame`]). A look with a today box ([`draw_calendar_today`]) puts today's number in it in the look's link ink instead of the outline, and lights the day under the pointer ([`draw_calendar_hot_day`]); one with bare month arrows ([`draw_calendar_arrow`]) draws them in place of buttons.
 //!
-//! Geometry of the 162x130 box: a 2 px frame, an 18 px band and six 18 px rows across 158 px inside. Column `i` starts `floor(45 i / 2)` px right of the inside's left edge less one (22 or 23 px wide); a weekday letter sits 6 px into its column and a day number is centred 12 px into it. Text boxes are `LINE_H` tall, 3 px below a row's top.
+//! Geometry of the 162x130 box: a 2 px frame, an 18 px band and six 18 px rows across 158 px inside. Column `i` starts `floor(45 i / 2)` px right of the inside's left edge less one (22 or 23 px wide); a weekday head and a day number are centred 12 px into it. Text boxes are `LINE_H` tall, 3 px below a row's top.
 
 use crate::access::{self, Tree, accesskit};
 use crate::classic::widgets::{Arrow, LINE_H};
@@ -25,6 +25,8 @@ pub const W: i32 = 162;
 pub const H: i32 = 130;
 pub const ROW_H: i32 = 18;
 pub const ROWS: usize = 6;
+/// The most a weekday head takes of its 22 or 23 px column.
+const HEAD_ROOM: i32 = 20;
 
 /// Month and weekday names in the language of the LC_TIME locale, which the host reads
 /// (reprisefs's `locale::date_names`). [`DateNames::english`] until a host sets them.
@@ -427,14 +429,12 @@ impl Layout {
         Rect::new(x, y, label_w, self.text.len(LINE_H))
     }
 
-    /// Weekday head `i`'s text box in the band: from its column's letter up to 2 px short of the
-    /// next one's, or the band's end, so a three-letter head ("Sze") draws whole. A band narrower
-    /// than its columns still gives each head its own column's width.
-    fn letter_box(&self, i: usize) -> Rect {
-        let x = self.col_at(i, 6);
+    /// The text box a weekday head `label_w` wide takes in the band, on its column's centre point
+    /// as the day numbers are ([`Layout::number_box`]): at most [`HEAD_ROOM`], short of the next.
+    fn head_box(&self, i: usize, label_w: i32) -> Rect {
+        let w = label_w.min(self.text.len(HEAD_ROOM));
         let y = self.band.y + self.text.len(3);
-        let right = (self.col_at(i + 1, 4).min(self.band.right())).max(self.col_at(i, 18));
-        Rect::new(x, y, right - x, self.text.len(LINE_H))
+        Rect::new(self.centre_x(i) - w / 2, y, w, self.text.len(LINE_H))
     }
 }
 
@@ -496,9 +496,10 @@ pub fn draw(
     let letters = draw_calendar_band(c, p, lay.band.scaled(s), cal.enabled);
     for i in 0..7 {
         let letter = &cal.names.letters[(i as u32 + cal.first_weekday) as usize % 7];
+        let w = (text.measure(letter, false, px) + s - 1) / s.max(1);
         text.draw(
             c,
-            lay.letter_box(i).scaled(s),
+            lay.head_box(i, w).scaled(s),
             letter,
             false,
             letters,
@@ -1070,7 +1071,7 @@ mod tests {
         );
     }
 
-    /// Blue's weekday band is the scheme's inactive title colour edge to edge under its letters, in use and greyed alike; the "S" starts 5 px into the band, 6 rows down.
+    /// Blue's weekday band is the scheme's inactive title colour edge to edge under its letters, in use and greyed alike; the "S" starts 8 px into the band, 6 rows down.
     #[test]
     fn a_blue_calendar_band_is_blue_with_dark_letters_greyed_or_not() {
         crate::pins::fonts();
@@ -1110,7 +1111,7 @@ mod tests {
             let top = inked.iter().map(|&(_, y)| y).min();
             let left = inked.iter().map(|&(x, _)| x).min();
             assert_eq!(top, Some(b.y + 6), "the letters' top row, {enabled}");
-            assert_eq!(left, Some(b.x + 5), "the Sunday S's left edge, {enabled}");
+            assert_eq!(left, Some(b.x + 8), "the Sunday S's left edge, {enabled}");
         }
     }
 
@@ -1702,7 +1703,7 @@ mod tests {
         };
         let (en, local) = (drawn(&en), drawn(&local));
         let letter = |c: &Canvas, i: usize| {
-            let r = l.letter_box(i);
+            let r = l.head_box(i, HEAD_ROOM);
             (r.y..r.bottom())
                 .flat_map(|y| (r.x..r.right()).map(move |x| c.get(x, y)))
                 .collect::<Vec<_>>()
@@ -1728,10 +1729,40 @@ mod tests {
                 let cm = theme.controls();
                 let (w, h) = size(&cm);
                 let l = layout(Rect::new(0, 0, w, h), &cm);
-                for (col, head) in heads.iter().enumerate() {
+                let room = cm.text.len(HEAD_ROOM);
+                for head in heads {
                     let w = text.measure(head, false, theme.fonts.size_px);
-                    let room = l.letter_box(col % 7).width;
                     assert!(w <= room, "{head} ({w} px) in {room} px, {i:?} at {pct}%");
+                }
+                for col in 0..6 {
+                    let (a, b) = (l.head_box(col, room), l.head_box(col + 1, room));
+                    assert!(
+                        a.right() < b.x,
+                        "column {col} clears the next, {i:?} at {pct}%"
+                    );
+                }
+                assert!(
+                    l.head_box(6, room).right() <= l.band.right(),
+                    "{i:?} at {pct}%"
+                );
+            }
+        }
+    }
+
+    /// "Sze" over a column of two-digit numbers: the ink's middle within a pixel of theirs.
+    #[test]
+    fn a_weekday_head_is_centred_over_its_column_of_numbers() {
+        for pct in [100, 150, 200] {
+            let theme = Theme::default().with_text_size(pct);
+            let text = TextRenderer::load(&FontConfig::default());
+            let (cm, px) = (theme.controls(), theme.fonts.size_px);
+            let l = layout(Rect::new(0, 0, size(&cm).0, size(&cm).1), &cm);
+            for i in 0..7 {
+                for head in ["S", "Cs", "Sze"] {
+                    let h = l.head_box(i, text.measure(head, false, px));
+                    let n = l.number_box(i + 14, text.measure("24", false, px));
+                    let (h, n) = (2 * h.x + h.width, 2 * n.x + n.width);
+                    assert!((h - n).abs() <= 1, "{head} in column {i} at {pct}%");
                 }
             }
         }
