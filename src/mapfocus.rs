@@ -71,6 +71,11 @@ impl Launch {
             || session == Some(self.pid)
             || startup.is_some() && startup == self.token.as_deref()
     }
+
+    /// Whether the session made it on its own, not the user.
+    pub fn at_login(&self) -> bool {
+        self.turns == crate::activation::LOGIN_TURNS
+    }
 }
 
 /// Drop the expired launches and take the one `lineage`, `session` or `startup` names

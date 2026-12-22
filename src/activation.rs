@@ -4055,6 +4055,24 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn welcome_at_the_first_login_stays_in_front_of_what_starts_with_it() {
+        const WELCOME: i32 = i32::MAX - 980;
+        const FAST: i32 = i32::MAX - 981;
+        const SLOW: i32 = i32::MAX - 982;
+        let mut h = Harness::new();
+        h.output("TEST-1", 1024, 768);
+        for pid in [WELCOME, FAST, SLOW] {
+            crate::mapfocus::grant(pid, LOGIN_TURNS);
+        }
+        assert!(first_window_focused(&mut h, FAST));
+        let mut c = h.connect_as(WELCOME);
+        let welcome = h.map_toplevel(&mut c, "reprise.welcome", 300, 200);
+        assert_eq!(h.state.focused, Some(welcome.id));
+        assert!(!first_window_focused(&mut h, SLOW));
+        assert_eq!(h.state.focused, Some(welcome.id));
+    }
+
+    #[test]
     fn a_tray_clicks_token_raises_its_window_until_a_click_into_another_window() {
         const PID: i32 = i32::MAX - 905;
         for turned in [false, true] {
