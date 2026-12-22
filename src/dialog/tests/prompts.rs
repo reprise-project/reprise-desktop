@@ -634,7 +634,7 @@ fn a_key_aid_prompt_without_settings_greys_settings_and_leaves_s_inert() {
 }
 
 #[test]
-fn the_script_question_runs_on_enter_and_offers_notepad() {
+fn the_script_question_cancels_on_enter_and_offers_run_and_notepad() {
     use reprisefs::program::{Asked, Program, Question, ScriptOpen};
     let path = std::path::PathBuf::from("/home/u/setup.sh");
     let q = Question::new(&path, Asked::Script);
@@ -644,8 +644,9 @@ fn the_script_question_runs_on_enter_and_offers_notepad() {
     let buttons = d.message_buttons();
     let labels: Vec<&str> = buttons.iter().map(|b| b.0.as_str()).collect();
     assert_eq!(labels, ["&Run", "Open in &Notepad", "Cancel"]);
+    assert_eq!(d.key(Key::Enter), Outcome::Close, "Cancel is the default");
     assert_eq!(
-        d.key(Key::Enter),
+        click_button(&mut d, &l, 0, &text),
         Outcome::Script {
             path: path.clone(),
             run: Some(ScriptOpen::Terminal),

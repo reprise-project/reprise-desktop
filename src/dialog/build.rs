@@ -393,7 +393,7 @@ impl Dialog {
     }
 
     /// The question `q` before the `program` file at `path` runs (`confirm_scripts`); Run runs a
-    /// script as `open` says.
+    /// script as `open` says, Cancel is the default.
     pub fn ask_run(
         path: std::path::PathBuf,
         open: reprisefs::program::ScriptOpen,
@@ -407,14 +407,12 @@ impl Dialog {
             program,
             how: q.answered(),
         };
-        let is_script = program == Program::Script;
         let mut answers = vec![script(Some(open))];
-        if is_script {
+        if program == Program::Script {
             answers.push(script(None));
         }
         answers.push(Outcome::Close);
-        let default = if is_script { 0 } else { answers.len() - 1 };
-        Dialog::run_question(&path, q, answers, default)
+        Dialog::run_question(&path, q, answers)
     }
 
     /// The question `q` before `path`, which its type's program runs, opens in `with` (a desktop
@@ -431,7 +429,7 @@ impl Dialog {
             recent,
             how: q.answered(),
         };
-        Dialog::run_question(&path, q, vec![run, Outcome::Close], 1)
+        Dialog::run_question(&path, q, vec![run, Outcome::Close])
     }
 
     /// The question `q` before the program at `path` gets the execute bit it lacks and runs, a
@@ -580,18 +578,18 @@ impl Dialog {
         message(name, Some("dialog-warning"), t, answers)
     }
 
-    /// The run question `asked` about `path`, its buttons answering `answers`.
+    /// The run question `asked` about `path`, its buttons answering `answers`; the
+    /// last, Cancel, is the default.
     fn run_question(
         path: &std::path::Path,
         q: &reprisefs::program::Question,
         answers: Vec<Outcome>,
-        default: usize,
     ) -> Dialog {
         let t = TemplateBox::new(
             Template::MessageBox,
             q.text(path),
             q.asked.buttons(),
-            default,
+            answers.len() - 1,
         );
         message(
             reprisefs::program::ask_title(),

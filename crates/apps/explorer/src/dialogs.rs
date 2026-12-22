@@ -128,13 +128,9 @@ impl Confirm {
     }
 
     /// The button Enter presses when the box opens: No on a delete that erases, Cancel on the
-    /// mount and program questions, Run on the script question.
+    /// mount, run and launcher questions.
     pub(crate) fn default_button(&self) -> usize {
-        let cancel_last = match &self.script {
-            Some((_, q)) => q.asked != reprisefs::program::Asked::Script,
-            None => self.mount || self.launcher.is_some(),
-        };
-        if cancel_last {
+        if self.script.is_some() || self.mount || self.launcher.is_some() {
             return self.buttons().len() - 1;
         }
         dlgtemplate::delete_default_index(&self.buttons(), self.erase)
