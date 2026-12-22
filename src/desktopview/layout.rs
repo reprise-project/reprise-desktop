@@ -210,6 +210,7 @@ impl State {
         let caret = Caret::new(keyboard, self.caret.on);
         let preedit = self.ime_field_preedit(crate::caret::Editor::Rename);
         let grid = self.desktop_grid();
+        let under = self.laid_under(&desks);
         let mut spot = None;
         let pxs = self.desk_icon_sizes();
         // A Cut file shows its icon at half strength until it is pasted.
@@ -222,6 +223,9 @@ impl State {
             return;
         };
         view.rename_keyed = keyboard;
+        if let Some(under) = under {
+            view.settle_primary(under);
+        }
         // The icons' laid cells settle the conversion, so it waits for the first read.
         if let Some(primary) = desks.first()
             && view.unconverted
@@ -252,6 +256,7 @@ impl State {
         let mut laid_on: Vec<usize> = on.iter().map(|o| o.map_or(0, |(k, _)| k)).collect();
         let at_home = |i: usize| on[i].is_some_and(|(_, home)| home);
         let mut carried: Vec<usize> = Vec::new();
+        let mut strayed: Vec<(String, DeskCell)> = Vec::new();
         for (k, desk) in desks.iter().enumerate() {
             let mut here: Vec<usize> = (order.iter().copied())
                 .filter(|&i| on[i].is_some_and(|(d, _)| d == k))
@@ -290,9 +295,17 @@ impl State {
                 cells
             };
             for (&i, r) in here.iter().zip(laid) {
-                if k + 1 < desks.len() && !desk.area.contains(r.x, r.y) {
+                let inside = desktop::in_grid(grid, desk.area, r);
+                if k + 1 < desks.len() && !inside {
                     carried.push(i);
                 } else {
+                    let flowed = inside && guests.contains(&i) && at_home(i);
+                    if flowed && !view.auto_arrange && !view.unconverted {
+                        let screen = Some(desk.screen.clone());
+                        let cell = desktop::cell_at(grid, desk.area, r.x, r.y);
+                        let name = view.entries[i].cell_key().into();
+                        strayed.push((name, DeskCell { screen, cell }));
+                    }
                     view.cells[i] = r;
                     laid_on[i] = k;
                 }
@@ -300,6 +313,9 @@ impl State {
         }
         if pinned {
             view.save();
+        }
+        if let Some(under) = view.laid_under.as_mut() {
+            under.strayed = strayed;
         }
         let count = view.cells.len();
         let mut changed = view.nodes.len() != count;

@@ -87,7 +87,11 @@ fn saved(h: &Harness, name: &str) -> (Option<(i32, i32)>, Option<String>) {
 }
 
 fn on_two(h: &Harness, two: &Output, cell: (i32, i32)) -> DeskCell {
-    let area = h.state.usable_area(Some(two));
+    on_desk(h, two, cell)
+}
+
+fn on_desk(h: &Harness, out: &Output, cell: (i32, i32)) -> DeskCell {
+    let area = h.state.usable_area(Some(out));
     let grid = h.state.desktop_grid();
     let r = desktop::cell_rect(grid, area, cell.0, cell.1);
     h.state
@@ -373,6 +377,216 @@ fn auto_arrange_and_arrange_by_pack_each_output_and_keep_the_icons_outputs() {
         "under Auto Arrange a drop takes the output and flows in order"
     );
     assert_eq!(saved(&h, "b.txt"), (None, Some(SAVED_TWO.into())));
+}
+
+#[test]
+fn under_auto_arrange_every_icon_goes_to_the_primary_picked_and_returns_with_it() {
+    let files = ["a.txt", "b.txt", "c.txt"];
+    let (mut h, _, one, two) = two_screens(
+        "desks-primary-auto",
+        &files,
+        BTreeMap::new(),
+        BTreeMap::new(),
+    );
+    h.state.place_icon("b.txt", on_two(&h, &two, (4, 4)));
+    (h.state).desktop_command(DesktopCommand::AutoArrange, None);
+    h.state.place_icon("c.txt", on_desk(&h, &one, (3, 3)));
+    let all_on = |h: &Harness, out: &Output, what: &str| {
+        for (row, name) in (0..).zip(files) {
+            assert_eq!(cell_on(h, out, name), Some((0, row)), "{name}: {what}");
+        }
+    };
+    for (name, out) in [("TEST-2", &two), ("TEST-1", &one), ("TEST-2", &two)] {
+        assert!(h.state.set_primary(name));
+        settle(&mut h);
+        all_on(&h, out, "on the primary picked");
+    }
+    unplug(&mut h, &two);
+    all_on(&h, &one, "on the one left");
+    let two = h.monitor("TEST-2", "2", 1024, 768);
+    settle(&mut h);
+    all_on(&h, &two, "back with the primary");
+}
+
+#[test]
+fn without_auto_arrange_every_icon_stays_on_its_output_when_another_primary_is_picked() {
+    // An older build saved a.txt's cell with no output.
+    let cells = BTreeMap::from([("a.txt".to_string(), (2, 1)), ("b.txt".to_string(), (3, 3))]);
+    let screens = BTreeMap::from([("b.txt".to_string(), TWO.into())]);
+    let files = ["a.txt", "b.txt", "c.txt"];
+    let (mut h, _, one, two) = two_screens("desks-primary-free", &files, cells, screens);
+    let stay = |h: &Harness, what: &str| {
+        assert_eq!(cell_on(h, &one, "a.txt"), Some((2, 1)), "{what}");
+        assert_eq!(cell_on(h, &two, "b.txt"), Some((3, 3)), "{what}");
+        assert_eq!(cell_on(h, &one, "c.txt"), Some((0, 0)), "{what}");
+    };
+    stay(&h, "at first");
+    for name in ["TEST-2", "TEST-1"] {
+        assert!(h.state.set_primary(name));
+        settle(&mut h);
+        stay(&h, name);
+    }
+    unplug(&mut h, &one);
+    assert_eq!(cell_on(&h, &two, "a.txt"), Some((2, 1)));
+    let one = h.monitor("TEST-1", "1", 1024, 768);
+    settle(&mut h);
+    assert_eq!(cell_on(&h, &one, "a.txt"), Some((2, 1)), "back in its cell");
+    assert_eq!(cell_on(&h, &one, "c.txt"), Some((0, 0)));
+}
+
+/// Reloads the config with `name` the primary one in `[[outputs]]`.
+fn reload_primary(h: &mut Harness, name: &str) {
+    let mut cfg = h.state.config.clone();
+    cfg.outputs = vec![crate::config::OutputConfig {
+        name: name.into(),
+        scale: 1.0,
+        mode: None,
+        adaptive_sync: None,
+        transform: Default::default(),
+        position: None,
+        primary: true,
+        icc_profile: None,
+    }];
+    crate::configwatch::reload(&mut h.state, cfg);
+    h.dispatch();
+    settle(h);
+}
+
+/// Puts `out` at `at` in the layout, over the output there as a copy or beside it.
+fn put(h: &mut Harness, out: &Output, at: (i32, i32)) {
+    let req = crate::output::HeadRequest {
+        enabled: true,
+        mode: None,
+        position: Some(at),
+        transform: smithay::utils::Transform::Normal,
+        scale: 1.0,
+        adaptive_sync: None,
+    };
+    assert!(h.state.apply_head(out, &req));
+}
+
+#[test]
+fn an_icon_flowed_on_from_a_full_primary_stays_in_its_cell_when_another_is_picked() {
+    // TEST-1 is 40 px wider than its last whole column.
+    let names: Vec<String> = (0..64).map(|i| format!("f{i:02}.txt")).collect();
+    let files: Vec<&str> = names.iter().map(String::as_str).collect();
+    let persisted = crate::state::Persisted::default();
+    let (mut h, _, one, two) = desktop_of("desks-primary-full", &files, persisted, (340, 300));
+    let stand = |h: &Harness| -> Vec<_> {
+        (files.iter())
+            .map(|f| (cell_on(h, &one, f), cell_on(h, &two, f)))
+            .collect()
+    };
+    let before = stand(&h);
+    let cells: std::collections::BTreeSet<_> = before.iter().collect();
+    assert_eq!(cells.len(), files.len(), "one icon in a cell");
+    assert!(before.iter().any(|(a, _)| a.is_some()));
+    assert!(before.iter().any(|(_, b)| b.is_some()), "TEST-1 is full");
+    assert!(before.iter().all(|(a, b)| a.is_some() || b.is_some()));
+    for name in ["TEST-2", "TEST-1"] {
+        assert!(h.state.set_primary(name));
+        settle(&mut h);
+        assert_eq!(stand(&h), before, "{name}");
+    }
+}
+
+#[test]
+fn a_primary_moved_in_the_config_settles_the_icons_as_one_picked_in_settings() {
+    for auto in [false, true] {
+        let cells = BTreeMap::from([("a.txt".to_string(), (0, 1)), ("b.txt".to_string(), (0, 0))]);
+        let screens = BTreeMap::from([("b.txt".to_string(), TWO.into())]);
+        let files = ["a.txt", "b.txt"];
+        let name = format!("desks-primary-config-{auto}");
+        let (mut h, _, one, two) = two_screens(&name, &files, cells, screens);
+        h.state.desktop.as_mut().unwrap().auto_arrange = auto;
+        settle(&mut h);
+        reload_primary(&mut h, "TEST-2");
+        assert_eq!(h.state.first_output(), Some(two.clone()));
+        let a = match auto {
+            true => cell_on(&h, &two, "a.txt"),
+            false => cell_on(&h, &one, "a.txt"),
+        };
+        assert_eq!(a, Some((0, i32::from(!auto))), "auto {auto}");
+        reload_primary(&mut h, "TEST-1");
+        let b = match auto {
+            true => cell_on(&h, &one, "b.txt"),
+            false => cell_on(&h, &two, "b.txt"),
+        };
+        assert_eq!(b, Some((0, i32::from(auto))), "auto {auto}");
+    }
+}
+
+#[test]
+fn icons_stay_together_when_mirrored_outputs_take_another_primary_and_part_again() {
+    for auto in [false, true] {
+        let files = ["a.txt", "b.txt", "c.txt"];
+        let cells = BTreeMap::from([("a.txt".to_string(), (2, 1))]);
+        let name = format!("desks-primary-mirrored-{auto}");
+        let (mut h, _, one, two) = two_screens(&name, &files, cells, BTreeMap::new());
+        let view = h.state.desktop.as_mut().unwrap();
+        view.auto_arrange = auto;
+        view.screens.insert("b.txt".into(), SAVED_ONE.into());
+        view.screens.remove("c.txt");
+        put(&mut h, &one, (0, 0));
+        put(&mut h, &two, (0, 0));
+        h.state.update_layout();
+        settle(&mut h);
+        assert_eq!(h.state.copy_source(&two), Some(&one));
+        assert!(h.state.set_primary("TEST-2"));
+        settle(&mut h);
+        assert_eq!(h.state.copy_source(&one), Some(&two));
+        put(&mut h, &two, (1024, 0));
+        h.state.update_layout();
+        settle(&mut h);
+        let home = if auto { &two } else { &one };
+        for f in files {
+            assert!(cell_on(&h, home, f).is_some(), "{f}, auto {auto}");
+        }
+    }
+}
+
+#[test]
+fn a_primary_nothing_names_is_primary_again_once_plugged_back() {
+    let files = ["a.txt", "b.txt"];
+    let (mut h, _, one, two) = two_screens(
+        "desks-primary-unnamed",
+        &files,
+        BTreeMap::new(),
+        BTreeMap::new(),
+    );
+    (h.state).desktop_command(DesktopCommand::AutoArrange, None);
+    h.state.desktop.as_mut().unwrap().screens.clear();
+    unplug(&mut h, &one);
+    assert!(cell_on(&h, &two, "a.txt").is_some());
+    let one = h.monitor("TEST-1", "1", 1024, 768);
+    settle(&mut h);
+    assert_eq!(h.state.first_output(), Some(one.clone()));
+    for f in files {
+        assert!(cell_on(&h, &one, f).is_some(), "{f}");
+    }
+}
+
+#[test]
+fn the_primary_a_late_saved_layout_names_moves_no_icon_with_an_output_on_record() {
+    let files = ["a.txt", "b.txt"];
+    let screens = BTreeMap::from([("a.txt".to_string(), ONE.into())]);
+    let (mut h, _, one, two) = two_screens("desks-primary-late", &files, BTreeMap::new(), screens);
+    h.state.test_heads.extend([one.clone(), two.clone()]);
+    assert!(h.state.set_primary("TEST-2"));
+    crate::state::flush();
+    let saved = std::mem::take(&mut h.state.saved_layouts);
+    (h.state.saved_layouts.path, h.state.saved_layouts.owed) = (saved.path, true);
+    let view = h.state.desktop.as_mut().unwrap();
+    view.auto_arrange = true;
+    view.screens.remove("b.txt");
+    h.state.update_layout();
+    settle(&mut h);
+    assert_eq!(h.state.first_output(), Some(one.clone()));
+    h.state.layouts_landed();
+    settle(&mut h);
+    assert_eq!(h.state.first_output(), Some(two.clone()));
+    assert_eq!(cell_on(&h, &one, "a.txt"), Some((0, 0)));
+    assert_eq!(cell_on(&h, &two, "b.txt"), Some((0, 0)));
 }
 
 #[test]

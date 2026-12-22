@@ -859,6 +859,7 @@ impl State {
         // A locked or confined pointer stays where it is over its window, which keeps its place.
         let pointed = pointed.filter(|_| self.pointers.constrained.is_none());
         self.place_outputs();
+        self.note_primary();
         self.drop_unused_scales();
         self.warm_popup_parts();
         self.settle_moves();
