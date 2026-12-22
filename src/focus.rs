@@ -7,6 +7,9 @@ use crate::compositor::State;
 use crate::mapfocus;
 use crate::window::{Kind, WindowId};
 
+/// Welcome's app id.
+const WELCOME: &str = "reprise.welcome";
+
 impl State {
     /// Focus the top-most mapped, non-minimized window on the current desktop, passing over a
     /// sticky note that never had the keyboard ([`State::falls_to`]). A Reprise dialog or an
@@ -472,8 +475,15 @@ impl State {
     /// Whether `w`'s launch ([`Self::takes_focus_on_map`]) was a user's act, not a start the
     /// session made on its own.
     pub fn launched_by_user(&self, w: WindowId) -> bool {
-        (self.win(w).and_then(|x| x.launch.as_ref()))
-            .is_some_and(|l| l.turns != crate::activation::LOGIN_TURNS)
+        (self.win(w).and_then(|x| x.launch.as_ref())).is_some_and(|l| !l.at_login())
+    }
+
+    /// Whether the first log on's Welcome has the keyboard: the startup programs' windows open
+    /// behind it.
+    fn welcome_holds(&self) -> bool {
+        (self.focused.and_then(|f| self.win(f))).is_some_and(|x| {
+            x.app_id() == WELCOME && x.launch.as_ref().is_some_and(mapfocus::Launch::at_login)
+        })
     }
 
     /// Whether `w`, mapping, takes the keyboard (`mapfocus::takes_focus`);
@@ -542,7 +552,9 @@ impl State {
             client: client(self, w),
             lineage: &lineage,
             session,
-            launched: launch.is_some(),
+            launched: launch
+                .as_ref()
+                .is_some_and(|l| !(l.at_login() && self.welcome_holds())),
             prompt: keyring
                 || new_prompt.is_some_and(|pid| {
                     mapfocus::is_prompt_window(pid, self.win(w).is_some_and(|x| x.device_prompt))
