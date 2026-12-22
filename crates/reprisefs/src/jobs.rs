@@ -26,13 +26,31 @@ pub struct PutItem {
     pub op: DropOp,
     pub shortcut: ShortcutText,
     pub replace: Option<crate::replace::Replacing>,
+    /// The folder of the put's folder the item goes into in its place, made when it is missing.
+    pub sub: Option<String>,
+}
+
+impl PutItem {
+    /// The folder it goes into in a put into `dir`.
+    pub fn folder(&self, dir: &Path) -> PathBuf {
+        self.sub
+            .as_ref()
+            .map_or_else(|| dir.into(), |s| dir.join(s))
+    }
 }
 
 #[derive(Debug)]
 pub enum PutEvent {
+    /// The put made this folder of its own for [`PutItem::sub`]: comes before the first item that
+    /// landed there.
+    Made {
+        sub: String,
+        id: crate::undo::FileId,
+    },
     /// `id` is the landed item's [`crate::undo::file_id`], and `copied` a copy's
     /// [`crate::undo::landed`], or a move's whose source stayed whole ([`ops::Stayed::Whole`]). `left`
-    /// is what a copy left out or a move left where it was. A landing that `replaced` a file, or a
+    /// is what a copy left out or a move left where it was. `landed` is its path under the put's
+    /// folder, its name alone but for a [`PutItem::sub`]. A landing that `replaced` a file, or a
     /// move `overtaken` since (another client removed or saved over it), has nothing to undo.
     Landed {
         index: usize,
@@ -285,9 +303,9 @@ impl PutJob {
                 m.set_phase(Phase::Copying);
                 let flush_dir = open_for_flush(&dir);
                 let drive = drive_of(&dir);
-                let mut existing = existing_names(&dir);
-                existing.extend(taken);
-                let mut ours = std::collections::HashSet::new();
+                let mut folders: std::collections::HashMap<Option<&str>, Folder> =
+                    Default::default();
+                let mut taken = Some(taken);
                 let mut done = Totals::default();
                 let mut wrote = false;
                 let turns = ops::links::turns(&items);
@@ -302,30 +320,45 @@ impl PutJob {
                     let it = &items[index];
                     m.set_at(index);
                     m.set_current(it.src.file_name().unwrap_or(it.display_name.as_ref()));
-                    wrote |= writes(it, &dir);
+                    let into = it.folder(&dir);
+                    let made = progress::metered(&m, || make_folder(it, &into));
+                    wrote |= writes(it, &into);
+                    let folder = folders.entry(it.sub.as_deref()).or_insert_with(|| {
+                        let mut existing = existing_names(&into);
+                        if it.sub.is_none() {
+                            existing.extend(taken.take().unwrap_or_default());
+                        }
+                        Folder {
+                            existing,
+                            ..Folder::default()
+                        }
+                    });
                     let declined = std::rc::Rc::new(std::cell::Cell::new(false));
-                    let ask = entry_ask(it, index, (&dir, drive), &m, &failures, &wake, &declined);
+                    let ask = entry_ask(it, index, (&into, drive), &m, &failures, &wake, &declined);
                     let r = progress::asking_entries(ask, || {
                         progress::metered(&m, || {
+                            made.as_ref().map_err(again)?;
                             ops::put_in_until(
                                 &it.src,
                                 &it.display_name,
                                 it.is_app,
                                 it.tell.as_deref(),
-                                &dir,
+                                &into,
                                 it.op,
-                                &existing,
+                                &folder.existing,
                                 &*it.shortcut,
                                 it.replace.as_ref().filter(|_| {
-                                    !ours.contains(&it.src.file_name().map(OsString::from))
+                                    !folder
+                                        .ours
+                                        .contains(&it.src.file_name().map(OsString::from))
                                 }),
-                                turn.target(&dir, &landed_as).as_deref(),
+                                turn.target(&into, &landed_as).as_deref(),
                                 stop,
                             )
                         })
                     });
                     let why = match &r {
-                        Err(ops::Unlanded { error, .. }) => cause(error, &it.src, &dir, drive),
+                        Err(ops::Unlanded { error, .. }) => cause(error, &it.src, &into, drive),
                         Ok(_) => Cause::Item,
                     };
                     let ev = match r {
@@ -340,37 +373,51 @@ impl PutJob {
                         }) => {
                             done = done + sizes[index];
                             m.settle(done);
-                            existing.push(landed.to_string_lossy().into_owned());
-                            ours.insert(Some(landed.clone()));
+                            (folder.existing).push(landed.to_string_lossy().into_owned());
+                            folder.ours.insert(Some(landed.clone()));
                             landed_as.insert(index, (landed.clone(), elsewhere));
-                            let at = dir.join(&landed);
+                            let at = into.join(&landed);
                             #[cfg(test)]
                             crate::testfs::dead::at("landed", &at);
-                            PutEvent::Landed {
+                            let landed = PutEvent::Landed {
                                 index,
                                 id: crate::undo::file_id(&at),
                                 copied: (it.op != DropOp::Move
                                     || left.stayed == ops::Stayed::Whole)
                                     .then(|| progress::metered(&m, || crate::undo::landed(&at)))
                                     .flatten(),
-                                landed,
+                                landed: match &it.sub {
+                                    Some(sub) => Path::new(sub).join(landed).into(),
+                                    None => landed,
+                                },
                                 replaced,
                                 overtaken,
                                 unlisted,
                                 left,
                                 relinked,
+                            };
+                            if let (Some(sub), Ok(Some(id))) = (&it.sub, &made) {
+                                let sub = sub.clone();
+                                let _ = tx.send(PutEvent::Made { sub, id: *id });
                             }
+                            landed
                         }
-                        Err(_) if m.cancelled() => break,
+                        Err(_) if m.cancelled() => {
+                            unmake(&into, &made);
+                            break;
+                        }
                         Err(ops::Unlanded {
                             error: ops::PutError::Io(e),
                             ..
                         }) if ops::Declined::of(&e) => break,
-                        Err(ops::Unlanded { error, merged }) => PutEvent::Failed {
-                            index,
-                            error: met(error, &dir, &it.src),
-                            merged,
-                        },
+                        Err(ops::Unlanded { error, merged }) => {
+                            unmake(&into, &made);
+                            PutEvent::Failed {
+                                index,
+                                error: met(error, &into, &it.src),
+                                merged,
+                            }
+                        }
                     };
                     let failed = matches!(ev, PutEvent::Failed { .. });
                     let sent = match failed {
@@ -623,9 +670,55 @@ fn cause(e: &ops::PutError, src: &Path, dir: &Path, drive: Option<u64>) -> Cause
     }
 }
 
-/// What `it` adds to the totals: a move within one drive is a rename, one item of no bytes.
+/// What a put knows of a folder it puts into: its names, and those of them it landed.
+#[derive(Default)]
+struct Folder {
+    existing: Vec<String>,
+    ours: std::collections::HashSet<Option<OsString>>,
+}
+
+/// Makes `into` for an item with a [`PutItem::sub`] when it is missing: the made folder's id. What
+/// else holds the name is left to the put, which fails on anything but a folder.
+fn make_folder(it: &PutItem, into: &Path) -> std::io::Result<Option<crate::undo::FileId>> {
+    if it.sub.is_none() {
+        return Ok(None);
+    }
+    match std::fs::create_dir(into) {
+        Ok(()) => Ok(crate::undo::file_id(into)),
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
+/// Takes away the folder just `made` for an item that did not land; one that holds anything stays.
+fn unmake(into: &Path, made: &std::io::Result<Option<crate::undo::FileId>>) {
+    if let Ok(Some(id)) = made
+        && crate::undo::file_id(into) == Some(*id)
+        && let Err(e) = std::fs::remove_dir(into)
+    {
+        log::info!("reprisefs: {} stays: {e}", into.display());
+    }
+}
+
+/// A failed [`make_folder`] as the item's own failure.
+fn again(e: &std::io::Error) -> ops::Unlanded {
+    let e = match e.raw_os_error() {
+        Some(code) => std::io::Error::from_raw_os_error(code),
+        None => std::io::Error::new(e.kind(), e.to_string()),
+    };
+    ops::Unlanded {
+        error: ops::PutError::Io(e),
+        merged: false,
+    }
+}
+
+/// What `it` adds to the totals of a put into `dir`: a move within one drive is a rename, one item
+/// of no bytes.
 fn item_totals(it: &PutItem, dir: &Path, m: &Meter) -> Option<Totals> {
-    if !writes(it, dir) {
+    let into = it.folder(dir);
+    // A folder the put is yet to make is on `dir`'s drive.
+    let into = if into.is_dir() { &into } else { dir };
+    if !writes(it, into) {
         return Some(Totals { bytes: 0, items: 1 });
     }
     progress::walk(&it.src, it.is_app, m)
@@ -665,7 +758,47 @@ mod tests {
             op,
             shortcut: Box::new(|_| Some(String::new())),
             replace: None,
+            sub: None,
         }
+    }
+
+    #[test]
+    fn an_item_with_a_sub_makes_its_folder_and_one_that_fails_leaves_none() {
+        let t = tempfile::tempdir().unwrap();
+        let [a, b] = ["a.jpg", "b.jpg"].map(|n| t.path().join(n));
+        std::fs::write(&a, "a").unwrap();
+        std::fs::write(&b, "b").unwrap();
+        let into = |src: PathBuf, sub: &str| PutItem {
+            sub: Some(sub.into()),
+            ..item(src, DropOp::Move)
+        };
+        let items = vec![
+            into(a.clone(), "2024"),
+            into(b.clone(), "2024"),
+            into(t.path().join("gone.jpg"), "2023"),
+        ];
+        let (tx, woke) = channel();
+        let job = PutJob::start(items, t.path().into(), move || {
+            let _ = tx.send(());
+        });
+        let got = run(job, woke);
+        let id = crate::undo::file_id(&t.path().join("2024")).unwrap();
+        assert!(
+            matches!(&got[0], PutEvent::Made { sub, id: made } if sub == "2024" && *made == id),
+            "{got:?}"
+        );
+        let landed =
+            |ev: &PutEvent, at: &str| matches!(ev, PutEvent::Landed { landed, .. } if landed == at);
+        assert!(
+            landed(&got[1], "2024/a.jpg") && landed(&got[2], "2024/b.jpg"),
+            "{got:?}"
+        );
+        assert!(
+            matches!(got[3], PutEvent::Failed { index: 2, .. }),
+            "{got:?}"
+        );
+        assert!(!a.exists() && t.path().join("2024/b.jpg").exists());
+        assert!(!t.path().join("2023").exists(), "nothing landed there");
     }
 
     fn run(job: PutJob, woke: Receiver<()>) -> Vec<PutEvent> {

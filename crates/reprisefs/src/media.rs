@@ -60,7 +60,7 @@ impl Media {
 /// [`HEAD_BYTES`](crate::imagesize::HEAD_BYTES) of its file; None when it states no size, date
 /// taken or camera.
 pub fn picture(head: &[u8]) -> Option<Media> {
-    let exif = crate::orient::jpeg_exif(head);
+    let exif = crate::exif::tiff_of(head);
     let taken = exif.and_then(crate::orient::exif_taken);
     let camera = exif.and_then(crate::orient::exif_camera);
     let dimensions = crate::imagesize::dimensions(head);

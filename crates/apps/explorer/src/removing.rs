@@ -226,6 +226,7 @@ impl PendingRemoval {
                     Undoable::Copied(p, _)
                     | Undoable::Extracted(p, _)
                     | Undoable::Restored(p, _)
+                    | Undoable::Folder(p, _)
                     | Undoable::New(p, _) => p.clone(),
                     Undoable::InZip { zip: p, .. } | Undoable::Turned { path: p, .. } => p.clone(),
                     Undoable::Batch(_) => PathBuf::new(),

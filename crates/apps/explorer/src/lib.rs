@@ -57,6 +57,7 @@ mod sendreads;
 mod settings;
 mod shares;
 mod shown;
+mod sortphotos;
 mod space;
 mod tabs;
 mod tree;
@@ -1914,6 +1915,8 @@ impl Explorer {
     fn menu_state(&self) -> MenuState {
         let single = self.sv.selection.single();
         MenuState {
+            sort_photos: false,
+            sort_photos_here: self.offers_sort_photos_here(),
             mode: self.sv.mode,
             sort: (self.sv.sort).unwrap_or_else(|| self.settings.folder_sort()),
             sort_cols: self.sort_cols(),

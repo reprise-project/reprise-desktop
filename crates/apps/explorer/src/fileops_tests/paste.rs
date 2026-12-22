@@ -1460,6 +1460,7 @@ fn a_skipped_item_takes_its_folder_flag_with_it() {
         op: DropOp::Copy,
         shortcut: Box::new(|_| None),
         replace: None,
+        sub: None,
     };
     let mut pending = PendingPut {
         items: vec![item("a"), item("b.txt")],
@@ -1499,6 +1500,7 @@ fn a_failure_read_with_the_end_of_its_put_ends_the_put_and_says_why() {
             op: DropOp::Copy,
             shortcut: Box::new(|_| None),
             replace: None,
+            sub: None,
         }],
         folders: vec![false],
         dir: dest.clone(),
@@ -1733,6 +1735,7 @@ fn put_ending_with(events: Vec<PutEvent>) -> Option<(String, String)> {
             op: DropOp::Copy,
             shortcut: Box::new(|_| None),
             replace: None,
+            sub: None,
         }],
         folders: vec![false],
         dir: dest,

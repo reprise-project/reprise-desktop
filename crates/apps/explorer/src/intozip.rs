@@ -283,6 +283,7 @@ impl PendingPut {
                 op: DropOp::Copy,
                 shortcut: Box::new(|_| None),
                 replace: None,
+                sub: None,
             })
             .collect();
         PendingPut::new(items, folders, zip.to_path_buf(), Some(into))

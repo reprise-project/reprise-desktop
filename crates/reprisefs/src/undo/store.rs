@@ -1078,6 +1078,11 @@ impl Out {
                 self.path(p);
                 self.id(*id);
             }
+            Undoable::Folder(p, id) => {
+                self.field(b"folder");
+                self.path(p);
+                self.id(Some(*id));
+            }
             Undoable::Turned {
                 path,
                 cw,
@@ -1323,6 +1328,7 @@ impl<'b> In<'_, 'b> {
             b"extracted" => Undoable::Extracted(self.path()?, self.landed()??),
             b"restored" => Undoable::Restored(self.path()?, self.landed()?),
             b"new" => Undoable::New(self.path()?, self.id()?),
+            b"folder" => Undoable::Folder(self.path()?, self.id()??),
             b"turned" => Undoable::Turned {
                 path: self.path()?,
                 cw: self.num::<u8>()? == 1,
@@ -1577,6 +1583,7 @@ mod tests {
                     }),
                 ),
                 Undoable::New("/a/n".into(), None),
+                Undoable::Folder("/a/2024".into(), (1, 2)),
                 Undoable::Turned {
                     path: "/a/p.jpg".into(),
                     cw: false,

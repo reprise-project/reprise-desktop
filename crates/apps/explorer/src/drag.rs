@@ -745,6 +745,7 @@ impl Explorer {
             print: self.offers_print(i),
             edit: self.offers_edit(i),
             rotate: self.offers_rotate(),
+            sort_photos: self.offers_sort_photos(),
             background: self.offers_background(i),
             allow_launching: self.offers_allow_launching(i),
             start_menu: self

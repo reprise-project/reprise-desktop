@@ -322,6 +322,7 @@ dialogs-title-move-items = Move Items
 dialogs-title-copy-items = Copy Items
 dialogs-title-extract-all = Extract Compressed (Zipped) Folders
 dialogs-title-rename = Rename
+sort-photos-title = Sort into Folders by Date Taken
 dialogs-not-found-explorer = Explorer
 dialogs-about-box-explorer = Explorer
 dialogs-children-browse = Browse
