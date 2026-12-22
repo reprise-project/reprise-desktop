@@ -171,6 +171,7 @@ impl State {
             x11_pidfd: None,
             x11_sandbox: None,
             x11_startup: None,
+            x11_startup_refused: false,
             client_shadow: Default::default(),
             bare_restore: false,
             restored_as: None,
