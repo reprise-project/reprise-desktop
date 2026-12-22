@@ -306,6 +306,7 @@ fn calendar_words(spec: &str, is_12h: bool) -> Option<String> {
         (None, date, Some(time)) if !date.starts_with('*') => {
             Some(tr!("schedule-once", date = long_date(date)?, time = time))
         }
+        (None, crate::units::MONTH_END, Some(time)) => Some(tr!("schedule-month-end", time = time)),
         (None, date, Some(time)) => {
             let day = date.strip_prefix("*-*-")?;
             let n: i64 = day.parse().ok()?;
@@ -402,6 +403,10 @@ mod tests {
         assert_eq!(
             calendar("*-*-01 00:00:00", false),
             "Day 1 of every month at 0:00"
+        );
+        assert_eq!(
+            calendar("*-*~01 21:30:00", true),
+            "Last day of every month at 9:30 PM"
         );
         assert_eq!(calendar("*-*-* *:00:00", false), "Every hour");
         assert_eq!(calendar("*-*-* *:15:00", false), "Every hour at :15");
