@@ -2531,14 +2531,14 @@ impl Explorer {
         self.message_box(&tr!("send-to-mail-recipient"), text, ctx)
     }
 
-    /// The file a launcher shortcut that is a document shortcut opens
-    /// ([`apps::LaunchPlan::opens_file`]); None for any other shortcut or a launcher refused. Stats
-    /// the program's path and the file, so off the loop.
-    pub fn shortcut_file(shortcut: &apps::Shortcut, terminal: &str) -> Option<PathBuf> {
+    /// What a launcher shortcut that is a document shortcut opens ([`apps::LaunchPlan::opens`]);
+    /// None for any other shortcut or a launcher refused. Stats the program's path, so off the
+    /// loop.
+    pub fn shortcut_opens(shortcut: &apps::Shortcut, terminal: &str) -> Option<apps::Document> {
         let apps::Shortcut::App(app) = shortcut else {
             return None;
         };
-        apps::launch_plan(app, terminal).ok()?.opens_file()
+        apps::launch_plan(app, terminal).ok()?.opens().cloned()
     }
 
     /// How a launcher or web link shortcut opens, a launcher in a `Terminal=true` entry's

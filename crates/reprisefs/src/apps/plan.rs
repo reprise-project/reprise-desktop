@@ -43,6 +43,10 @@ pub enum Refusal {
     Missing(String),
     /// It runs in a terminal whose command form Reprise doesn't know, or that isn't installed.
     Terminal(String),
+    /// It opens a file on the computer of this name, not on this one.
+    OtherComputer(String),
+    /// It opens a file where only a program may start ([`super::program_argv`]).
+    Document,
     /// It holds `X-Reprise-Action`, which only Reprise writes.
     BuiltIn,
     /// A lone program holding `=` in a terminal that runs it after `env`.
@@ -67,6 +71,8 @@ impl Refusal {
             Refusal::Link(p) => ("link", shown_value(&p.to_string_lossy())),
             Refusal::Missing(p) => ("missing", shown_value(p)),
             Refusal::Terminal(t) => ("terminal", shown_value(t)),
+            Refusal::OtherComputer(host) => ("other-computer", shown_value(host)),
+            Refusal::Document => ("document", String::new()),
             Refusal::BuiltIn => ("builtin", String::new()),
             Refusal::Equals => ("equals", String::new()),
             Refusal::Unmarked => ("unmarked", String::new()),
@@ -98,6 +104,7 @@ pub struct PlannedCommand {
     pub program: PathBuf,
     /// Where `program` leads, when its path goes through links only root can change.
     pub target: Option<PathBuf>,
+    opens: Option<super::Document>,
 }
 
 /// A `[Desktop Action]` of a plan.
@@ -174,6 +181,7 @@ impl LaunchPlan {
                 exec_line: String::new(),
                 program: PathBuf::new(),
                 target: None,
+                opens: None,
             },
             dir,
             terminal,
@@ -201,20 +209,27 @@ impl LaunchPlan {
         Ok(plan)
     }
 
-    /// The file a document shortcut opens: a command line of the bare `xdg-open` and one absolute
-    /// path, outside a terminal, to anything but a folder. A host opens it as the file's own icon
-    /// does, with its question for a program, and never hands it to `xdg-open`, which asks nothing.
-    /// Stats the file, so a host asks it off its event loop.
-    pub fn opens_file(&self) -> Option<PathBuf> {
-        if self.terminal.is_some() || super::first_word(&self.main.exec_line) != "xdg-open" {
-            return None;
+    /// What its command line opens when it is a document shortcut ([`super::document_file`]), in a
+    /// terminal or not. The host then opens that and does not run [`LaunchPlan::argv`].
+    pub fn opens(&self) -> Option<&super::Document> {
+        self.main.opens.as_ref()
+    }
+
+    /// [`LaunchPlan::opens`] of its action `id`.
+    pub fn action_opens(&self, id: &str) -> Option<&super::Document> {
+        let action = self.actions.iter().find(|a| a.id == id)?;
+        action.command.opens.as_ref()
+    }
+
+    /// What `command` opens as a document shortcut.
+    fn document(&self, command: &PlannedCommand) -> Result<Option<super::Document>, Refusal> {
+        let mut argv = self.fill(command, |_| None);
+        // A bare `xdg-open` counts wherever `PATH` has it.
+        let written = split_exec(&command.exec_line, |code| self.field(code));
+        if written.first().is_some_and(|program| program == "xdg-open") {
+            argv[0] = "xdg-open".into();
         }
-        match &self.command_argv()[..] {
-            [_, file] if Path::new(file).is_absolute() => {
-                Some(PathBuf::from(file)).filter(|f| !f.is_dir())
-            }
-            _ => None,
-        }
+        super::document_file(&argv, self.dir.as_deref())
     }
 
     /// The checked [`PlannedCommand`] of the `Exec=` value `exec_line`.
@@ -251,11 +266,14 @@ impl LaunchPlan {
         if !executable(&real) {
             return Err(Refusal::Missing(program.to_string_lossy().into_owned()));
         }
-        Ok(PlannedCommand {
+        let mut command = PlannedCommand {
             exec_line: exec_line.to_string(),
             program,
             target: linked.then_some(real),
-        })
+            opens: None,
+        };
+        command.opens = self.document(&command)?;
+        Ok(command)
     }
 
     /// What field code `code` stands for that names the launcher: `%c` its untranslated name,
@@ -360,10 +378,14 @@ impl LaunchPlan {
         self.id.app_id()
     }
 
-    /// Launching it with no file, as a host spawns an opening.
+    /// Launching it with no file, as a host spawns an opening. A document shortcut's
+    /// ([`LaunchPlan::opens`]) is Explorer on what it names, which starts nothing.
     pub fn opening(&self) -> crate::props::Opening {
         crate::props::Opening {
-            argv: self.argv(),
+            argv: match self.opens() {
+                Some(doc) => super::open_folder_argv(&doc.file),
+                None => self.argv(),
+            },
             app: Some(self.id.clone()),
             dir: self.dir.clone(),
         }

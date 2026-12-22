@@ -151,6 +151,25 @@ fn head(path: &Path, n: u64) -> io::Result<Vec<u8>> {
     first(file, n)
 }
 
+/// Whether the regular file at `path` reads as text by its start: UTF-8 with no control character a
+/// text file does not hold, and not an `.exe`'s `MZ` ([`opens_as_a_program`]). An empty file does
+/// not.
+pub(crate) fn reads_as_text(path: &Path) -> bool {
+    let Ok(head) = head(path, 4096) else {
+        return false;
+    };
+    let text = match std::str::from_utf8(&head) {
+        Ok(text) => text,
+        // Cut inside a character.
+        Err(e) if e.error_len().is_none() => {
+            std::str::from_utf8(&head[..e.valid_up_to()]).unwrap_or("")
+        }
+        Err(_) => return false,
+    };
+    let odd = |c: char| c.is_control() && !matches!(c, '\t' | '\n' | '\r' | '\x0c' | '\x1b');
+    !text.is_empty() && !text.starts_with("MZ") && !text.contains(odd)
+}
+
 /// Opens `path` for reading without blocking on a FIFO.
 fn open(path: &Path) -> io::Result<std::fs::File> {
     use std::os::unix::fs::OpenOptionsExt;
@@ -562,7 +581,7 @@ pub fn asks_first(path: &Path, how: Confirm) -> bool {
 
 /// Whether `path` is a program the system installed, as [`root_owned`] says of the real paths
 /// of its folder and of the file it resolves to.
-fn installed(path: &Path) -> bool {
+pub fn installed(path: &Path) -> bool {
     use std::os::unix::fs::MetadataExt;
     let (Some(dir), Ok(real)) = (path.parent(), std::fs::canonicalize(path)) else {
         return false;

@@ -404,6 +404,42 @@ fn a_document_shortcut_opens_its_file_as_the_files_icon_does() {
     }
 }
 
+#[test]
+fn a_shortcut_to_a_folder_opens_explorer_and_one_to_another_computer_is_refused() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let real = std::fs::canonicalize(dir.path()).expect("canonical");
+    // What xdg-open reads `file://x/usr` as in this folder.
+    std::fs::create_dir(real.join("x")).expect("mkdir");
+    std::fs::write(real.join("x/usr"), "MZ").expect("write");
+    let text = |exec: &str| {
+        format!(
+            "[Desktop Entry]\nType=Application\nName=T\nPath={}\nExec={exec}\n",
+            real.display()
+        )
+    };
+    let folder = text(&format!("xdg-open {}", real.join("x").display()));
+    if reprisefs::apps::write_launcher(&real.join("Folder.desktop"), &folder).is_err() {
+        eprintln!("SKIPPED: {} takes no user xattrs", real.display());
+        return;
+    }
+    let away = text("xdg-open file://x/usr");
+    reprisefs::apps::write_launcher(&real.join("Away.desktop"), &away).expect("write");
+    let mut ctx = test_ctx();
+    let mut open = |name: &str| {
+        let mut ex = crate::tests::test_explorer(Place::Folder(real.clone()), &mut ctx);
+        let i = (ex.items.iter())
+            .position(|it| it.path.ends_with(name))
+            .expect("listed");
+        ex.sv.selection.set_only(Some(i));
+        let reply = ex.run(Command::Open, &mut ctx);
+        assert_eq!(reply.handoffs, 0, "{name}");
+        (reply.spawn, ex.dialog().is_some())
+    };
+    let explorer = reprisefs::apps::open_folder_argv(&real.join("x"));
+    assert_eq!(open("Folder.desktop"), (vec![explorer], false));
+    assert_eq!(open("Away.desktop"), (Vec::new(), true), "a box says why");
+}
+
 /// A picture Paint saves offers Edit, which opens it in Paint, and Set as Desktop Background;
 /// a GIF offers neither, and two pictures picked offer no background.
 #[test]

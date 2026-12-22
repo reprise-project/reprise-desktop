@@ -1102,6 +1102,21 @@ pub fn open_file(
     Ok(Opening::of(app, apps::open_argv(app, terminal, path)?))
 }
 
+/// [`open_file`] on a document shortcut's `doc`, of type `mime`: a program that takes an address
+/// gets its part too, but for one that runs the file. Reads the file when it has a part and no type.
+pub fn open_document(
+    doc: &apps::Document,
+    mime: Option<&str>,
+    app: &AppEntry,
+    terminal: &str,
+) -> Result<Opening, apps::ExecRefused> {
+    let runs =
+        !doc.part.is_empty() && crate::program::opens_as_a_program(&doc.file, mime, Some(app));
+    let part = if runs { "" } else { &doc.part };
+    let argv = apps::open_address_argv(app, terminal, &doc.file, part)?;
+    Ok(Opening::of(app, argv))
+}
+
 /// A command that opens a path, and the desktop entry id it runs as (its app scope): the default
 /// program's, None for Explorer.
 #[derive(Clone, Debug, PartialEq, Eq)]

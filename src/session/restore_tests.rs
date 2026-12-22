@@ -846,3 +846,15 @@ fn a_window_of_an_app_the_restore_left_out_is_weighed_as_any_window() {
         "it takes the keyboard or flags its button"
     );
 }
+
+/// Such an entry is a window's when its `StartupWMClass` names the program its file runs in.
+#[test]
+fn a_document_shortcut_does_not_start_again_with_the_session() {
+    let (mut h, mut c) = desk();
+    foot(&mut h, &mut c, "game");
+    let (apps, ..) = saved(&mut h);
+    let mut entry = h.state.app_index[0].clone();
+    assert_eq!(super::start_argvs(&apps[0], &entry, "").len(), 1);
+    entry.exec_line = "xdg-open /home/u/game.exe".into();
+    assert!(super::start_argvs(&apps[0], &entry, "").is_empty());
+}

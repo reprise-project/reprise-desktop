@@ -287,54 +287,62 @@ fn a_document_shortcut_names_the_file_it_opens() {
         &bin,
     )
     .unwrap();
-    assert_eq!(doc.opens_file(), Some(notes.clone()));
+    let opened = crate::apps::Document::from(notes.clone());
+    assert_eq!(doc.opens(), Some(&opened));
     for exec in [
         "xdg-open https://example.org/".to_string(),
-        "xdg-open notes.txt".to_string(),
         format!("xdg-open \"{0}\" \"{0}\"", notes.display()),
         "xdg-open".to_string(),
     ] {
         let p = plan(&format!("Name=D\nExec={exec}"), &bin).unwrap();
-        assert_eq!(p.opens_file(), None, "{exec}");
+        assert_eq!(p.opens(), None, "{exec}");
     }
     let elsewhere = program(&t.path().join("other/xdg-open"));
     let exec = format!("{} \"{}\"", elsewhere.display(), notes.display());
     let p = plan(&format!("Name=D\nExec={exec}"), &bin).unwrap();
     assert_eq!(
-        p.opens_file(),
+        p.opens(),
         None,
         "a program of that name elsewhere runs as itself"
     );
-    let exec = format!("xdg-open \"{}\"", notes.display());
-    let p = plan(&format!("Name=D\nTerminal=true\nExec={exec}"), &bin);
-    assert_eq!(
-        p.map(|p| p.opens_file()),
-        Ok(None),
-        "in a terminal it runs as written"
-    );
+    let dir = t.path().display();
+    for keys in [
+        format!("Terminal=true\nExec=xdg-open \"{}\"", notes.display()),
+        format!("Exec=\"xdg-open\" \"{}\"", notes.display()),
+        format!("Exec=xdg-open file://{dir}/My%%20notes.txt"),
+        format!("Path={dir}\nExec=xdg-open \"My notes.txt\""),
+        format!(
+            "Exec=true\nActions=a;\n\n[Desktop Action a]\nName=A\nExec=xdg-open \"{}\"",
+            notes.display()
+        ),
+    ] {
+        program(&bin.join("true"));
+        let p = plan(&format!("Name=D\n{keys}"), &bin).unwrap();
+        let doc = p.opens().or_else(|| p.action_opens("a"));
+        assert_eq!(doc, Some(&opened), "{keys}");
+    }
 }
 
-/// Every target but a folder is the host's to open, so a program asks as its own icon does.
+/// `xdg-open` gets none of them: it would run a program unasked, and one swapped for a folder.
 #[test]
-fn a_document_shortcut_leaves_only_a_folder_to_xdg_open() {
+fn a_document_shortcut_leaves_nothing_to_xdg_open() {
     let t = tempfile::tempdir().unwrap();
     let bin = t.path().join("bin");
     program(&bin.join("xdg-open"));
-    let opens = |file: &Path| {
-        let exec = format!("Name=D\nExec=xdg-open {}", file.display());
-        plan(&exec, &bin).unwrap().opens_file()
-    };
     let notes = t.path().join("notes.txt");
     std::fs::write(&notes, "n").unwrap();
-    let script = program(&t.path().join("Holiday.jpg"));
-    let link = t.path().join("link.txt");
-    std::os::unix::fs::symlink(&notes, &link).unwrap();
-    for file in [&notes, &script, &link, &t.path().join("gone.txt")] {
-        assert_eq!(opens(file).as_ref(), Some(file));
-    }
     let folder = t.path().join("Backup.zip");
     std::fs::create_dir(&folder).unwrap();
-    assert_eq!(opens(&folder), None);
+    let link = t.path().join("link");
+    std::os::unix::fs::symlink(&folder, &link).unwrap();
+    for file in [&notes, &folder, &link, &t.path().join("gone.txt")] {
+        let exec = format!("Name=D\nExec=xdg-open {}", file.display());
+        let plan = plan(&exec, &bin).unwrap();
+        assert_eq!(plan.opens().map(|doc| &doc.file), Some(file));
+        assert_eq!(plan.opening().argv, crate::apps::open_folder_argv(file));
+    }
+    let away = plan("Name=D\nPath=/\nExec=xdg-open file://x/usr", &bin);
+    assert_eq!(away, Err(Refusal::OtherComputer("x".into())));
 }
 
 #[test]

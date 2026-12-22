@@ -6,7 +6,7 @@ use crate::pages::PROGRAM_BUTTONS;
 use repriseapp::Reply;
 use repriseconf::pages::{PROGRAMS, links};
 use reprisefs::apps::{
-    AppEntry, DesktopId, find_file_in, launch_argv, parse_desktop, read_desktop_file,
+    AppEntry, DesktopId, find_file_in, parse_desktop, program_argv, read_desktop_file,
 };
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -22,7 +22,7 @@ pub(crate) fn find(id: &str, dirs: &[PathBuf]) -> Option<AppEntry> {
 
 /// Start `entry` in its app scope.
 pub(crate) fn launch(entry: &AppEntry, terminal: &str) -> Reply {
-    match launch_argv(entry, terminal) {
+    match program_argv(entry, terminal) {
         Ok(argv) => Reply {
             spawn: vec![argv],
             spawn_app: Some(entry.id.app_id()),
@@ -73,7 +73,7 @@ fn start_in(
         let Some(e) = read() else {
             return Start::Failed;
         };
-        let Ok(argv) = launch_argv(&e, &terminal) else {
+        let Ok(argv) = program_argv(&e, &terminal) else {
             return Start::Failed;
         };
         // The forked child enters `Path=` and would outlive Settings if that blocked, so a stall
@@ -281,6 +281,21 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
         assert_eq!(std::fs::read_to_string(token).unwrap(), "t1");
+    }
+
+    /// A copy in the person's folder that hands a file to `xdg-open`, which would run it unasked.
+    #[test]
+    fn an_entry_that_opens_a_file_starts_nothing_from_a_link_or_a_start() {
+        let text = format!("{SHOWN}xdg-open /home/u/a.exe\n");
+        let d = dir("document", &[("reprise-sound.desktop", text)]);
+        let entry = find("reprise-sound.desktop", &[d]).unwrap();
+        assert!(launch(&entry, "foot").spawn.is_empty());
+        let handoff = reprisebus::instance::Handoff::default();
+        let wait = std::time::Duration::from_secs(60);
+        assert_eq!(
+            start_in("t", move || Some(entry), String::new(), handoff, wait),
+            Start::Failed
+        );
     }
 
     #[test]

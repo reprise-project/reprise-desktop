@@ -1214,6 +1214,16 @@ pub fn mime_of_in(db: &MimeDb, path: &Path) -> Option<String> {
     db.mime_of_name(&name)
 }
 
+/// [`mime_of_in`], with a file whose name has neither a type nor an extension typed by its
+/// contents: `text/plain` when it reads as text. Reads the file, so a host asks it off its event
+/// loop.
+pub fn mime_of_file(db: &MimeDb, path: &Path) -> Option<String> {
+    mime_of_in(db, path).or_else(|| {
+        let text = path.extension().is_none() && crate::program::reads_as_text(path);
+        text.then(|| "text/plain".into())
+    })
+}
+
 /// Read and parse the shared-mime-info `globs2` files that exist, the
 /// user's first. Every call reads them again, so a caller keeps the result
 /// (or a [`MimeGlobs`]).
@@ -1904,6 +1914,16 @@ pub fn open_argv(
     terminal: &str,
     path: &Path,
 ) -> Result<Vec<OsString>, ExecRefused> {
+    open_address_argv(entry, terminal, path, "")
+}
+
+/// [`open_argv`] with `part`, an address's `?query` and `#part`, after a `%u`'s URI.
+pub(crate) fn open_address_argv(
+    entry: &AppEntry,
+    terminal: &str,
+    path: &Path,
+    part: &str,
+) -> Result<Vec<OsString>, ExecRefused> {
     refuse_quoted_codes(entry)?;
     // The spec allows one file code per line; any after the first drop.
     let mut used = false;
@@ -1911,7 +1931,7 @@ pub fn open_argv(
         let v = match code {
             'f' | 'F' | 'u' | 'U' if used => return Vec::new(),
             'f' | 'F' => path.as_os_str().to_owned(),
-            'u' | 'U' => format!("file://{}", crate::trash::percent_encode(path)).into(),
+            'u' | 'U' => format!("file://{}{part}", crate::trash::percent_encode(path)).into(),
             _ => return entry_field(entry, code),
         };
         used = true;
@@ -1960,6 +1980,19 @@ pub fn launch_argv(entry: &AppEntry, terminal: &str) -> Result<Vec<OsString>, Ex
     wrap(entry, terminal, argv)
 }
 
+/// [`launch_argv`] for a host with no question to ask, which starts a program by its entry's id: a
+/// document shortcut under that id is refused, as its file may be any program.
+pub fn program_argv(entry: &AppEntry, terminal: &str) -> Result<Vec<OsString>, ExecRefused> {
+    let argv = launch_argv(entry, terminal)?;
+    match document_file(&argv, entry.path.as_deref()) {
+        Ok(None) => Ok(argv),
+        found => Err(ExecRefused {
+            name: entry.name.clone(),
+            why: Box::new(found.err().unwrap_or(Refusal::Document)),
+        }),
+    }
+}
+
 /// The argument vector that runs `entry`'s `action` with no file: its `Exec` split as
 /// [`launch_argv`] splits the entry's, `%i` and `%c` naming the entry, under the entry's
 /// `Terminal=`; refused as [`open_argv`] refuses.
@@ -1988,17 +2021,127 @@ fn entry_field(entry: &AppEntry, code: char) -> Vec<OsString> {
     }
 }
 
-/// `argv` under `entry`'s `Terminal=`, refused as [`in_terminal`] refuses, the box naming the entry.
+/// What a document shortcut opens ([`document_file`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Document {
+    /// Its absolute path.
+    pub file: PathBuf,
+    /// The `?query` and `#part` of a `file:` address, as written; else empty.
+    pub part: String,
+}
+
+impl From<PathBuf> for Document {
+    fn from(file: PathBuf) -> Document {
+        Document {
+            file,
+            part: String::new(),
+        }
+    }
+}
+
+/// The document the command line `argv`, started in `dir`, hands to `xdg-open` ([`is_opener`]) as
+/// a path or a `file:` address; None for any other command line. A host opens the file as its own
+/// icon does, with its question for a program, and a folder in Explorer. It never hands `argv` on:
+/// `xdg-open` asks nothing, and reads an address with a host as a relative path. An address on
+/// another computer is refused.
+pub fn document_file(argv: &[OsString], dir: Option<&Path>) -> Result<Option<Document>, Refusal> {
+    use std::os::unix::ffi::OsStringExt;
+    let [open, file] = argv else {
+        return Ok(None);
+    };
+    let program = match dir {
+        Some(dir) if open.as_encoded_bytes().contains(&b'/') => dir.join(open),
+        _ => PathBuf::from(open),
+    };
+    if file.is_empty() || !is_opener(&program, &OPENERS) {
+        return Ok(None);
+    }
+    let text = file.to_string_lossy();
+    let (path, part) = match file_address(&text) {
+        Some((host, _)) if !is_this_computer(host) => {
+            return Err(Refusal::OtherComputer(host.to_string()));
+        }
+        Some((_, rest)) => {
+            let (path, part) = rest.split_at(rest.find(['#', '?']).unwrap_or(rest.len()));
+            let bytes = crate::trash::percent_decode(if path.is_empty() { "/" } else { path });
+            (PathBuf::from(OsString::from_vec(bytes)), part.to_string())
+        }
+        None if has_scheme(&text) => return Ok(None),
+        None => (PathBuf::from(file), String::new()),
+    };
+    let path = dir.map_or_else(|| path.clone(), |dir| dir.join(&path));
+    let file = std::path::absolute(path).map_err(|_| Refusal::Relative)?;
+    Ok(Some(Document { file, part }))
+}
+
+/// Where a system keeps `xdg-open`.
+const OPENERS: [&str; 3] = [
+    "/usr/bin/xdg-open",
+    "/bin/xdg-open",
+    "/usr/local/bin/xdg-open",
+];
+
+/// Whether `program` is `xdg-open`: the bare name, or a path that leads to one of `system`,
+/// through whatever links. Only a path of that name is looked up.
+fn is_opener(program: &Path, system: &[&str]) -> bool {
+    if program == Path::new("xdg-open") {
+        return true;
+    }
+    let leads_there = || {
+        let real = std::fs::canonicalize(program).ok()?;
+        let same = |s: &&str| std::fs::canonicalize(s).is_ok_and(|s| s == real);
+        Some(system.iter().any(same))
+    };
+    program.is_absolute()
+        && program.file_name().is_some_and(|n| n == "xdg-open")
+        && (system.iter().any(|s| program == Path::new(s)) || leads_there() == Some(true))
+}
+
+/// The host and the rest, from its first `/`, `#` or `?` on, of the `file:` address `text`; None
+/// for any other text.
+fn file_address(text: &str) -> Option<(&str, &str)> {
+    let (scheme, rest) = text.split_once(':')?;
+    if !scheme.eq_ignore_ascii_case("file") || !rest.starts_with('/') {
+        return None;
+    }
+    Some(match rest.strip_prefix("//") {
+        Some(rest) => rest.split_at(rest.find(['/', '#', '?']).unwrap_or(rest.len())),
+        None => ("", rest),
+    })
+}
+
+/// Whether `host`, a `file:` address's, is this computer.
+fn is_this_computer(host: &str) -> bool {
+    host.is_empty()
+        || host.eq_ignore_ascii_case("localhost")
+        || std::fs::read_to_string("/proc/sys/kernel/hostname")
+            .is_ok_and(|own| own.trim().eq_ignore_ascii_case(host))
+}
+
+/// Whether `text` starts with a URI scheme, by `xdg-open`'s rule.
+/// It reads a text of several lines line by line, so none of those counts as one.
+fn has_scheme(text: &str) -> bool {
+    !text.contains('\n')
+        && text.split_once(':').is_some_and(|(scheme, _)| {
+            scheme.starts_with(|c: char| c.is_ascii_alphabetic())
+                && (scheme.chars()).all(|c| c.is_ascii_alphanumeric() || "+.-".contains(c))
+        })
+}
+
+/// `argv` under `entry`'s `Terminal=`, refused as [`in_terminal`] and [`document_file`] refuse, the
+/// box naming the entry. A document shortcut runs outside it.
 fn wrap(
     entry: &AppEntry,
     terminal: &str,
     argv: Vec<OsString>,
 ) -> Result<Vec<OsString>, ExecRefused> {
-    if !entry.terminal {
-        return Ok(argv);
-    }
-    in_terminal(terminal, argv).map_err(|why| {
-        log::warn!("{}: {why:?} in terminal {terminal:?}; not run", entry.id);
+    let document = document_file(&argv, entry.path.as_deref());
+    let argv = document.and_then(|document| match document {
+        None if entry.terminal => in_terminal(terminal, argv),
+        _ => Ok(argv),
+    });
+    argv.map_err(|why| {
+        log::warn!("{}: {why:?} (terminal {terminal:?}); not run", entry.id);
         ExecRefused {
             name: entry.name.clone(),
             why: Box::new(why),

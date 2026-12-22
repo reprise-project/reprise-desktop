@@ -70,6 +70,6 @@ At its end a session alone unsets the variables it published and stops its targe
 
 A login-manager session owns the shared user manager, portals and D-Bus names. If you start a second Reprise session from a TTY while another Reprise session runs, the second session leaves those shared services with the primary session until the primary session exits. Between two login-manager sessions, the one whose compositor started later owns the user manager's variables, and the older one stops publishing until the newer one ends.
 
-XDG autostart honours `OnlyShowIn`, `NotShowIn`, `Hidden` and `TryExec`, and skips entries marked `X-systemd-skip=true` or `X-GNOME-HiddenUnderSystemd=true` when a systemd user unit under `reprise-session.target` runs the program. The Start menu and Open With honour `OnlyShowIn`, `NotShowIn` and `TryExec` against `XDG_CURRENT_DESKTOP`.
+XDG autostart honours `OnlyShowIn`, `NotShowIn`, `Hidden` and `TryExec`, and skips entries marked `X-systemd-skip=true` or `X-GNOME-HiddenUnderSystemd=true` when a systemd user unit under `reprise-session.target` runs the program. One that hands a file to `xdg-open` opens it only as a document ([security.md](security.md#programs-and-files)). The Start menu and Open With honour `OnlyShowIn`, `NotShowIn` and `TryExec` against `XDG_CURRENT_DESKTOP`.
 
 The session puts `~/.local/bin` first on `PATH` when the folder exists and `PATH` lacks it, so programs installed there for one user (pipx, a launcher's `Exec=`) start from the Start menu, Run and autostart.
