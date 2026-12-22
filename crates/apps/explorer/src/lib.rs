@@ -3198,6 +3198,7 @@ impl Explorer {
         let unread = match &self.unread {
             Some(place::Unread::Failed) => Some(tr!("folder-unreadable")),
             Some(place::Unread::Silent(why)) => Some(tr!("folder-silent", why = why.as_str())),
+            Some(place::Unread::NoGvfs) => Some(tr!("network-needs-gvfs")),
             _ => None,
         };
         let (shown, act) = match (items.is_empty(), self.narrow.applied.is_empty()) {

@@ -50,16 +50,20 @@ impl Kind {
 pub fn list(uri: &str) -> Result<Vec<Entry>, Problem> {
     let mut out = if uri == ROOT {
         let avahi = std::thread::spawn(avahi);
-        let mut found = run_gio(
+        let listed = run_gio(
             &["list", "-l", "-d", "-a", "standard::target-uri", ROOT],
             GIO_WAIT,
         )
-        .map(|o| parse_list(&o))
-        .unwrap_or_default();
+        .map(|o| parse_list(&o));
+        let unlisted = listed.as_ref().err().cloned().map(without_gvfs);
+        let mut found = listed.unwrap_or_default();
         for e in avahi.join().unwrap_or_default() {
             if !found.iter().any(|f| f.uri == e.uri) {
                 found.push(e);
             }
+        }
+        if found.is_empty() && unlisted == Some(Problem::NoGio) {
+            return Err(Problem::NoGio);
         }
         found
     } else {
@@ -70,6 +74,14 @@ pub fn list(uri: &str) -> Result<Vec<Entry>, Problem> {
     };
     out.sort_by_key(|e| e.name.to_lowercase());
     Ok(out)
+}
+
+/// gio without gvfs knows no `network` address, which it words as an operation not supported.
+fn without_gvfs(p: Problem) -> Problem {
+    match p {
+        Problem::Other(why) if why.ends_with("not supported") => Problem::NoGio,
+        p => p,
+    }
 }
 
 /// `gio list -l -d -a standard::target-uri`'s lines: `name\tsize\t(type)\tattributes`.
@@ -129,6 +141,17 @@ fn entries(found: &[Service]) -> Vec<Entry> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_network_address_gio_does_not_support_means_no_gvfs() {
+        let says = |text| without_gvfs(Problem::of_gio(text));
+        assert_eq!(
+            says("gio: network:///: Operation not supported\n"),
+            Problem::NoGio
+        );
+        let other = Problem::Other("Input/output error".into());
+        assert_eq!(says("gio: network:///: Input/output error\n"), other);
+    }
 
     #[test]
     fn a_browse_with_silent_peers_ends_at_its_deadline() {

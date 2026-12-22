@@ -6,7 +6,7 @@ use crate::mediaprobe::{MediaProbes, SongKey, picture_key, song_key};
 use crate::space::Spaces;
 use reprisefs::listing::Item;
 use reprisefs::netshare::browse::{self, ROOT};
-use reprisefs::netshare::{Address, Share};
+use reprisefs::netshare::{Address, Problem, Share};
 use reprisefs::places::{Drive, DriveKind, home_label};
 use reprisefs::portable::{self, Device};
 use reprisefs::udisks::{Disk, Snapshot, Volume};
@@ -700,6 +700,8 @@ pub enum Unread {
     Failed,
     /// A folder on a share whose server went away, which the view says in these words.
     Silent(String),
+    /// Network without gvfs, which finds and connects to servers.
+    NoGvfs,
     /// An encrypted zip the window holds no password for, which a password box asks.
     Locked,
     /// What an error box says.
@@ -1009,7 +1011,11 @@ pub fn list(
                 Ok(entries) => (entries, None),
                 Err(e) => {
                     log::info!("explorer: listing {uri}: {e:?}");
-                    (Vec::new(), Some(Unread::Failed))
+                    let why = match e {
+                        Problem::NoGio => Unread::NoGvfs,
+                        _ => Unread::Failed,
+                    };
+                    (Vec::new(), Some(why))
                 }
             };
             Listed {

@@ -613,6 +613,7 @@ search-modified-week = This week
 search-modified-month = This month
 search-modified-year = This year
 folder-empty = This folder is empty.
+network-needs-gvfs = Finding servers needs gvfs, which is not installed.
 folder-unreadable = This folder can't be read.
 # $why is a sentence with no full stop: "The server nas no longer answers".
 folder-silent = { $why }.
