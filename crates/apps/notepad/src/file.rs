@@ -244,7 +244,7 @@ impl Notepad {
         use repriseapp::jobbox::Ended;
         match ended {
             Ended::Done => {
-                self.stamp = self.path.as_deref().and_then(Stamp::of);
+                self.stamped_anew(self.path.as_deref().and_then(Stamp::of));
                 self.edit.mark_saved();
                 self.forget_rescued();
                 match self.pending.saved(true) {

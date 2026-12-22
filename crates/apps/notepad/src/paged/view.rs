@@ -124,7 +124,7 @@ impl Notepad {
             self.recent.record(p);
         }
         self.format = paged.format();
-        self.stamp = stamp;
+        self.stamped_anew(stamp);
         self.adopt_origin(None);
         self.path = path.map(Path::to_path_buf);
         self.open = None;
@@ -405,7 +405,7 @@ impl Notepad {
                 p.take_counts(&old);
                 self.paged = Some(p);
                 self.path = Some(path.to_path_buf());
-                self.stamp = stamp;
+                self.stamped_anew(stamp);
                 self.turn_to(k, At::Pos(caret));
             }
             Err(e) => {

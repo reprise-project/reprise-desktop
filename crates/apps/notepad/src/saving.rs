@@ -6,7 +6,7 @@
 //! as written. A write already under way when Cancel came runs to its end, and a quit waits for
 //! it with no window.
 
-use crate::document::{Format, Stamp, same_file};
+use crate::document::{Format, Seen, Stamp, same_file};
 use crate::{Ask, Notepad, WinId, ok_box};
 use reprisekit::controls::copyprogress::SHOW_AFTER;
 use reprisekit::tr;
@@ -26,7 +26,8 @@ const SAVE_WAIT: Duration = if cfg!(test) {
 };
 
 /// The file a save wrote last and the stamp the write left, which a later look at that file takes
-/// as unchanged: a save cancelled while it wrote lands after its window stopped waiting.
+/// as unchanged: a save cancelled while it wrote lands after its window stopped waiting. None once
+/// the window took the file's text or stamp anew ([`Notepad::stamped_anew`]).
 pub(crate) type Wrote = Arc<Mutex<Option<(PathBuf, Stamp)>>>;
 
 /// Where a save's job is, one of the steps below; Cancel moves it from [`WAITING`] only.
@@ -92,15 +93,19 @@ fn look_in(l: Look, wrote: &Wrote, step: &Step) -> Found {
     let cancelled = || step.load(Ordering::Acquire) == CANCELLED;
     let p = &l.path;
     if let Some(stamp) = l.unchanged {
-        let now = Stamp::of(p);
+        let now = match Seen::now(p) {
+            Ok(now) => now,
+            Err(e) => return Found::Written(Err(e), None),
+        };
         let ours = || {
             let wrote = wrote.lock().unwrap_or_else(PoisonError::into_inner);
-            now.is_some()
-                && wrote
-                    .as_ref()
-                    .is_some_and(|(w, s)| w == p && now == Some(*s))
+            (wrote.as_ref()).and_then(|(w, s)| (w == p).then_some(*s))
         };
-        if now != stamp && !ours() {
+        let same = match now {
+            Some(now) => [stamp, ours()].iter().flatten().any(|s| s.holds(p, now)),
+            None => stamp.is_none(),
+        };
+        if !same {
             return Found::Changed;
         }
     }
@@ -129,7 +134,10 @@ fn look_in(l: Look, wrote: &Wrote, step: &Step) -> Found {
         return Found::Cancelled;
     }
     let written = reprisefs::ops::write_document(p, &bytes);
-    let stamp = written.as_ref().ok().and_then(|()| Stamp::of(p));
+    let stamp = written
+        .as_ref()
+        .ok()
+        .and_then(|()| Stamp::holding(p, &bytes));
     if let Some(s) = stamp {
         *wrote.lock().unwrap_or_else(PoisonError::into_inner) = Some((p.clone(), s));
     }
@@ -137,6 +145,13 @@ fn look_in(l: Look, wrote: &Wrote, step: &Step) -> Found {
 }
 
 impl Notepad {
+    /// The document is now what `stamp` stamps, read or written by other means than a save, so what a
+    /// save wrote before is a change like any other.
+    pub(crate) fn stamped_anew(&mut self, stamp: Option<Stamp>) {
+        self.stamp = stamp;
+        *self.wrote.lock().unwrap_or_else(PoisonError::into_inner) = None;
+    }
+
     /// The worker saves run on, in the order they came, waking the loop after each.
     fn saves(&mut self) -> &Worker {
         let wake = self.home_wake.clone();

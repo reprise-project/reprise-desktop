@@ -55,7 +55,7 @@ pub(crate) struct Opening {
 pub(crate) fn read(path: &Path, read_as: Option<Encoding>, missing: Missing) -> Landed {
     let text = read_text_as(path, read_as).map_err(|e| reprisefs::netshare::met(path, e));
     let read = match text {
-        Ok((text, format)) => Ok(Read::Whole(text, format)),
+        Ok((text, format, stamp)) => return (Ok(Read::Whole(text, format)), stamp),
         Err(e) if e.kind() == io::ErrorKind::NotFound && missing == Missing::New => {
             return (Ok(Read::Whole(String::new(), Format::default())), None);
         }
