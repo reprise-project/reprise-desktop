@@ -302,6 +302,11 @@ pub fn in_roots(roots: &[PathBuf], dir: &Path) -> bool {
     roots.iter().any(|r| dir.starts_with(r))
 }
 
+/// Whether `place` is a folder [`in_roots`] of Pictures.
+pub fn is_pictures(roots: &Roots, place: &Place) -> bool {
+    matches!(place, Place::Folder(dir) if in_roots(&roots.pictures, dir))
+}
+
 /// The view a folder of `place`'s kind opens in until one is picked in it: Details for music,
 /// Thumbnails for pictures and videos; None for any other place.
 pub fn kind_view(roots: &Roots, place: &Place) -> Option<Mode> {

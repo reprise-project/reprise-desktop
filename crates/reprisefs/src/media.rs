@@ -31,7 +31,8 @@ pub fn is_video(mime: &str) -> bool {
     mime.starts_with("video/")
 }
 
-/// What `ffprobe` tells of a sound or video file. The tags are read for sound only.
+/// What `ffprobe` tells of a sound or video file, its tags for sound only, or [`picture`] of a
+/// picture.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Media {
     pub length: Option<Duration>,
@@ -40,6 +41,23 @@ pub struct Media {
     pub album: Option<String>,
     /// The track's number on its album, from 1.
     pub track: Option<u32>,
+    /// When a picture was taken, in seconds since the epoch.
+    pub taken: Option<i64>,
+    /// A picture's width and height as it is shown.
+    pub dimensions: Option<(u32, u32)>,
+}
+
+/// The [`Media`] of the picture `head` starts, the first
+/// [`HEAD_BYTES`](crate::imagesize::HEAD_BYTES) of its file; None when it states neither a size
+/// nor a date taken.
+pub fn picture(head: &[u8]) -> Option<Media> {
+    let taken = crate::orient::jpeg_exif(head).and_then(crate::orient::exif_taken);
+    let dimensions = crate::imagesize::dimensions(head);
+    (taken.is_some() || dimensions.is_some()).then(|| Media {
+        taken,
+        dimensions,
+        ..Media::default()
+    })
 }
 
 /// What [`probe`] made of a file.
@@ -145,6 +163,7 @@ fn parse(json: &str, audio: bool) -> Option<Media> {
         artist: tag("artist"),
         album: tag("album"),
         track,
+        ..Media::default()
     })
 }
 

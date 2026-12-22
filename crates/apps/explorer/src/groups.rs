@@ -1,7 +1,7 @@
 //! Show in Groups: a folder's items under headings by the sort column. Name groups by first
 //! letter in ranges, Type by type, Size in bands with the folders apart, the dates by age from
-//! today, Artist and Album by the tag and Length in spans, the folders apart and the songs not
-//! read yet after the rest. Groups come in the sort's direction, and within each the items keep
+//! today, Artist and Album by the tag, Length in spans, Date Taken by age and Dimensions by
+//! the size, the folders apart and the files not read yet after the rest. Groups come in the sort's direction, and within each the items keep
 //! the sort's order.
 
 use crate::mediaprobe::MediaProbes;
@@ -27,8 +27,8 @@ pub enum Heading {
     Size(Band),
     Age(Age),
     Folder(PathBuf),
-    /// A song column's: folders first, then by the tag or the length's span. `late` is
-    /// [`sort_order`]'s `unread == asc`, so the songs not read yet follow the rest either way.
+    /// A song or picture column's: folders first, then by what was read. `late` is
+    /// [`sort_order`]'s `unread == asc`, so the files not read yet follow the rest either way.
     Song {
         file: bool,
         late: bool,
@@ -42,6 +42,10 @@ pub enum SongGroup {
     /// without one.
     Tag(NaturalKey),
     Length(Span),
+    /// None for a file with no date taken.
+    Taken(Option<Age>),
+    /// The pixel count, then the width and height; None for a file with no size read.
+    Dimensions(Option<(u64, u32, u32)>),
     Unread,
 }
 
@@ -180,6 +184,24 @@ pub(crate) fn heading(
                 },
             }
         }
+        Field::Taken | Field::Dimensions => {
+            let unread = media.unread_picture(it);
+            Heading::Song {
+                file: !it.is_folder(),
+                late: unread == asc,
+                by: match field {
+                    _ if unread => SongGroup::Unread,
+                    Field::Taken => {
+                        let taken = song.and_then(|m| m.taken);
+                        SongGroup::Taken(taken.map(|t| ages.of(Some(t))))
+                    }
+                    _ => SongGroup::Dimensions(
+                        (song.and_then(|m| m.dimensions))
+                            .map(|(w, h)| (u64::from(w) * u64::from(h), w, h)),
+                    ),
+                },
+            }
+        }
         Field::Total | Field::Free => return None,
     })
 }
@@ -219,6 +241,22 @@ fn band(bytes: u64) -> Band {
         .map_or(Band::Huge, |(_, b)| *b)
 }
 
+fn age_title(age: Age) -> String {
+    tr!(
+        "group-age",
+        age = match age {
+            Age::Today => "today",
+            Age::Yesterday => "yesterday",
+            Age::EarlierThisWeek => "this-week",
+            Age::LastWeek => "last-week",
+            Age::EarlierThisMonth => "this-month",
+            Age::LastMonth => "last-month",
+            Age::EarlierThisYear => "this-year",
+            Age::LongAgo => "long-ago",
+        }
+    )
+}
+
 /// The header a group with `heading` shows, `members` being its items in order. A song group's
 /// tag is the spelling of its members' that comes first in name order, so the sort's direction
 /// leaves it alone.
@@ -247,25 +285,27 @@ fn title(heading: &Heading, members: &[&Item], field: Field, media: &MediaProbes
                 Band::Huge => "huge",
             }
         ),
-        Heading::Age(a) => tr!(
-            "group-age",
-            age = match a {
-                Age::Today => "today",
-                Age::Yesterday => "yesterday",
-                Age::EarlierThisWeek => "this-week",
-                Age::LastWeek => "last-week",
-                Age::EarlierThisMonth => "this-month",
-                Age::LastMonth => "last-month",
-                Age::EarlierThisYear => "this-year",
-                Age::LongAgo => "long-ago",
-            }
-        ),
+        Heading::Age(a) => age_title(*a),
         Heading::Folder(dir) => dir.display().to_string(),
         Heading::Song { file: false, .. } => tr!("group-song-folders"),
         Heading::Song {
             by: SongGroup::Unread,
             ..
         } => tr!("group-song-unread"),
+        Heading::Song {
+            by: SongGroup::Taken(age),
+            ..
+        } => match age {
+            Some(age) => age_title(*age),
+            None => tr!("group-picture-none", field = "taken"),
+        },
+        Heading::Song {
+            by: SongGroup::Dimensions(size),
+            ..
+        } => match size {
+            Some((_, w, h)) => crate::mediaprobe::dimensions_text((*w, *h)),
+            None => tr!("group-picture-none", field = "dimensions"),
+        },
         Heading::Song {
             by: SongGroup::Length(span),
             ..
@@ -629,6 +669,53 @@ mod tests {
                 ("Unknown length", 8),
                 ("Not read yet", 9),
                 ("Folders", 10),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_date_taken_sort_heads_the_ages_and_a_dimensions_sort_each_size_by_its_pixels() {
+        let picture = |taken, dimensions| reprisefs::media::Media {
+            taken,
+            dimensions,
+            ..Default::default()
+        };
+        let (mut items, mut media) = songs(&["a", "b", "c", "d", "e"], &[]);
+        for it in items.iter_mut().filter(|it| !it.is_dir) {
+            it.mime = Some("image/jpeg".into());
+        }
+        let at = |mo, d| Some(locale::mktime(2026, mo, d, 9, 0, 0));
+        media.put(&items[0], picture(at(12, 17), Some((3000, 4000))));
+        media.put(&items[1], picture(at(2, 1), Some((640, 480))));
+        media.put(&items[2], picture(None, Some((3000, 4000))));
+        media.put(&items[3], picture(at(2, 3), None));
+        let ages = Ages::at(thursday(), 1);
+        let by = |field, asc| {
+            grouped(&items, field, asc, &Spaces::default(), &media, &ages)
+                .unwrap()
+                .1
+        };
+        assert_eq!(
+            titles(&by(Field::Taken, true)),
+            [
+                "Folders",
+                "No date taken",
+                "Earlier this year",
+                "Today",
+                "Not read yet"
+            ]
+        );
+        assert_eq!(
+            by(Field::Dimensions, false)
+                .iter()
+                .map(|(t, k)| (t.as_str(), *k))
+                .collect::<Vec<_>>(),
+            [
+                ("3000 x 4000", 0),
+                ("640 x 480", 2),
+                ("Unknown dimensions", 3),
+                ("Not read yet", 4),
+                ("Folders", 5)
             ]
         );
     }

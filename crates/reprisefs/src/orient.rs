@@ -561,6 +561,35 @@ pub fn exif_facing(tiff: &[u8]) -> Option<Orient> {
     facing(&Tiff::of(tiff)?).ok()
 }
 
+/// When Exif `tiff` says its picture was taken (DateTimeOriginal), a local time, in seconds since
+/// the epoch. None for a date that is missing, blank or no calendar date.
+pub fn exif_taken(tiff: &[u8]) -> Option<i64> {
+    let t = Tiff::of(tiff)?;
+    let (ifd, count) = t.sub_ifd(t.ifd, t.count, 0x8769)?;
+    let at = t.find(ifd, count, 0x9003)?;
+    if t.u16_at(at + 2)? != 2 || t.u32_at(at + 4)? < 19 {
+        return None;
+    }
+    let from = usize::try_from(t.u32_at(at + 8)?).ok()?;
+    let text = std::str::from_utf8(tiff.get(from..from.checked_add(19)?)?).ok()?;
+    let (date, time) = text.split_once(' ')?;
+    let three = |s: &str| -> Option<[i32; 3]> {
+        let n: Vec<i32> = s
+            .split(':')
+            .map(|n| n.parse().ok())
+            .collect::<Option<_>>()?;
+        n.try_into().ok()
+    };
+    let ([y, mo, d], [h, mi, s]) = (three(date)?, three(time)?);
+    let real = y > 0
+        && (1..=12).contains(&mo)
+        && (1..=31).contains(&d)
+        && (0..24).contains(&h)
+        && (0..60).contains(&mi)
+        && (0..=60).contains(&s);
+    (real.then(|| crate::locale::mktime(y, mo, d, h, mi, s))).filter(|&secs| secs != -1)
+}
+
 /// The TIFF of `jpeg`'s first Exif segment.
 pub fn jpeg_exif(jpeg: &[u8]) -> Option<&[u8]> {
     let (segs, _) = segments(jpeg)?;
@@ -1161,6 +1190,25 @@ mod tests {
             );
         }
         assert_eq!(jpeg_exif(&jpeg(None)), None);
+    }
+
+    #[test]
+    fn a_photo_gives_its_date_taken_as_local_time_and_a_blank_or_impossible_one_none() {
+        for big in [false, true] {
+            let mut tiff = photo_tiff(big, (3, 1), false);
+            let taken = crate::locale::mktime(2024, 7, 15, 20, 5, 0);
+            assert_eq!(exif_taken(&tiff), Some(taken), "{big}");
+            for date in [
+                "    :  :     :  :  ",
+                "0000:00:00 00:00:00",
+                "2024:13:15 20:05:00",
+            ] {
+                tiff[136..155].copy_from_slice(date.as_bytes());
+                assert_eq!(exif_taken(&tiff), None, "{date:?}");
+            }
+            assert_eq!(exif_taken(&tiff[..150]), None, "cut short");
+        }
+        assert_eq!(exif_taken(&tiff(true, Some(1))), None);
     }
 
     #[test]

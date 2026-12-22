@@ -1847,13 +1847,15 @@ fn a_text_files_menu_has_edit_under_print_and_copy_as_path_under_copy() {
 
 #[test]
 fn arrange_icons_by_gives_each_row_its_own_access_key() {
-    for (songs, rows) in [
-        (&[][..], 7),
-        (&[Field::Length], 8),
-        (&crate::settings::SONG_FIELDS, 10),
+    for (songs, pictures, rows) in [
+        (&[][..], false, 7),
+        (&[Field::Length], false, 8),
+        (&crate::settings::SONG_FIELDS, false, 10),
+        (&crate::settings::SONG_FIELDS, true, 12),
     ] {
         let arrange = arrange_menu(&MenuState {
             songs,
+            pictures,
             ..MenuState::default()
         });
         let mut keys: Vec<char> = (arrange.items().iter())
@@ -1869,7 +1871,7 @@ fn arrange_icons_by_gives_each_row_its_own_access_key() {
         assert_eq!(keys.len(), rows);
         keys.sort_unstable();
         keys.dedup();
-        assert_eq!(keys.len(), rows, "{songs:?}");
+        assert_eq!(keys.len(), rows, "songs {songs:?}, pictures {pictures}");
     }
 }
 
@@ -1922,6 +1924,27 @@ fn a_videos_folders_arrange_icons_by_adds_length_alone() {
     assert_eq!(label(arrange.items(), 4).replace('&', ""), "Length");
     assert_eq!(arrange.command(&[4]), Command::Sort(1));
     assert_eq!(arrange.items()[5], MenuItem::Separator);
+}
+
+#[test]
+fn a_picture_folders_arrange_icons_by_ends_in_date_taken_and_dimensions() {
+    let s = MenuState {
+        pictures: true,
+        sort_cols: [0, 3, 4, 5, 1, 2].map(Some).to_vec(),
+        ..MenuState::default()
+    };
+    let arrange = arrange_menu(&s);
+    let rows = [4, 5].map(|i| {
+        let label = label(arrange.items(), i).replace('&', "");
+        (label, arrange.command(&[i]))
+    });
+    assert_eq!(
+        rows,
+        [
+            ("Date Taken".to_string(), Command::Sort(1)),
+            ("Dimensions".to_string(), Command::Sort(2)),
+        ]
+    );
 }
 
 /// Every row of `m` and its submenus that shows a shortcut, as (label, shortcut).

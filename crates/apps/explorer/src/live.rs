@@ -941,7 +941,7 @@ fn tip_reads_folder(it: &Item) -> bool {
 
 /// The first [`reprisefs::imagesize::HEAD_BYTES`] of `path`, where an image states its size.
 /// Only a regular file is opened.
-fn read_head(path: &std::path::Path) -> Option<Vec<u8>> {
+pub(crate) fn read_head(path: &std::path::Path) -> Option<Vec<u8>> {
     use std::io::Read;
     let mut head = Vec::new();
     reprisefs::ops::open_regular(path)
