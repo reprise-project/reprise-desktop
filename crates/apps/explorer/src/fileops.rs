@@ -729,13 +729,17 @@ impl Explorer {
     }
 
     /// `paths`, songs or videos in playing order, in the first one's default program for `mime`,
-    /// started once ([`play_argvs`]). With no program set, the first file's Open With chooser asks for one.
+    /// started once ([`play_argvs`]). With no program for them, a box says so.
     fn play(&mut self, mime: &str, paths: &[PathBuf], ctx: &mut Ctx) -> Reply {
         self.app_index.ready();
         let defaults = self.defaults(ctx);
         let found = defaults.default_app(mime, &self.app_index);
         let Some(app) = found.map(|i| self.app_index[i].clone()) else {
-            return self.choose_program_for(&paths[0], None, ctx);
+            let text = match reprisefs::media::is_video(mime) {
+                true => tr!("play-no-player-videos"),
+                false => tr!("play-no-player-music"),
+            };
+            return self.warning_over(None, &tr!("play-no-player-title"), text, ctx);
         };
         let terminal = repriseconf::current().terminal.clone();
         let plan = match apps::launch_plan(&app, &terminal) {
