@@ -426,18 +426,23 @@ impl VolumePopup {
         matches!(self.ptr.held(), Some(Part::Thumb(_)))
     }
 
+    /// The columns of [`VolumePopup::shown`]: every one a layout of any width can show.
+    fn shown_at(&self) -> impl Iterator<Item = usize> + use<> {
+        let count = self.columns.len();
+        let first = self.first.min((count - 1).saturating_sub(MAX_SHOWN));
+        std::iter::once(0).chain(1 + first..(1 + first + MAX_SHOWN).min(count))
+    }
+
     /// Master and the programs in view, counting [`MAX_SHOWN`] of them however few fit.
     pub fn shown(&self) -> impl Iterator<Item = &Column> {
-        let programs = self.columns.iter().skip(1 + self.first).take(MAX_SHOWN);
-        self.columns.iter().take(1).chain(programs)
+        self.shown_at().map(|i| &self.columns[i])
     }
 
     /// Moves each shown meter on to `now` with the level `level` reads for its column's key
     /// (`None` on master), silent where it reads none. True when a meter changed.
     pub fn feed(&mut self, now: Instant, level: impl Fn(Option<&str>) -> Option<f64>) -> bool {
-        let end = (1 + self.first + MAX_SHOWN).min(self.columns.len());
         let mut moved = false;
-        for i in std::iter::once(0).chain(1 + self.first..end) {
+        for i in self.shown_at() {
             let c = &mut self.columns[i];
             if let Some(m) = &mut c.meter {
                 moved |= m.feed(level(c.key.as_deref()).unwrap_or(0.0), now);
@@ -459,9 +464,8 @@ impl VolumePopup {
     /// Whether a shown meter's level moved a step for a screen reader since the last call: the
     /// reader tree is out of date.
     pub fn reread(&mut self) -> bool {
-        let end = (1 + self.first + MAX_SHOWN).min(self.columns.len());
         let mut moved = false;
-        for i in std::iter::once(0).chain(1 + self.first..end) {
+        for i in self.shown_at() {
             if let Some(m) = &mut self.columns[i].meter {
                 moved |= m.reread();
             }

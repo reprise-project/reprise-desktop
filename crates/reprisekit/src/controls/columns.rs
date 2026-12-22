@@ -259,7 +259,8 @@ pub(crate) trait Strip {
     /// The wheel on the scrollbar: a column per notch.
     fn scroll_bar(&mut self, lay: &Self::Layout, notches: i32) -> Self::Event {
         let last = self.last_first(lay) as i64;
-        let first = (*self.first_mut() as i64 + i64::from(notches)).clamp(0, last) as usize;
+        let from = (*self.first_mut() as i64).min(last);
+        let first = (from + i64::from(notches)).clamp(0, last) as usize;
         if first == *self.first_mut() {
             return Self::Event::NONE;
         }

@@ -50,6 +50,8 @@ pub struct Layout {
     pub columns: Vec<Option<ColumnLayout>>,
     /// How many programs fit side by side, [`MAX_SHOWN`] at most.
     pub fits: usize,
+    /// The first program shown: [`VolumePopup::first`], or fewer on where the row would end short.
+    pub first: usize,
     pub bar: Option<Rect>,
     /// The look's shortest scrollbar thumb, for the bar's parts.
     pub bar_thumb_min: i32,
@@ -108,11 +110,13 @@ pub(super) fn column_layout(
 ) -> ColumnLayout {
     let l = |v| u.len(v);
     let mute_y = l(MUTE_Y) - given;
-    let (thumb, k) = ((cm.vtrack_thumb + THUMB_WIDER, THUMB_H), u.small());
+    let thumb = (cm.vtrack_thumb + THUMB_WIDER, THUMB_H);
     let (meter_w, gap) = match col.meter {
-        Some(_) => (k * peakmeter::WIDTH, k * METER_GAP),
+        Some(_) => (peakmeter::WIDTH, METER_GAP),
         None => (0, 0),
     };
+    let k = (w / (trackbar::vertical_width(thumb.0) + gap + meter_w)).clamp(1, u.small());
+    let (meter_w, gap) = (k * meter_w, k * gap);
     let track_w = k * trackbar::vertical_width(thumb.0);
     let track_x = x + (w - (track_w + gap + meter_w)) / 2;
     let track_h = l(TRACK_H) - given;
@@ -179,19 +183,21 @@ pub fn layout(
     let fits = fits.clamp(1, MAX_SHOWN as i32) as usize;
     let shown = apps.min(fits) as i32;
     let scrolls = apps > fits;
+    let first = vp.first.min(apps.saturating_sub(fits));
     let programs_w = shown * col_w + (shown - 1).max(0) * gap;
     let divider_w = if shown > 0 { beside } else { 0 };
+    let field_least = FIELD_CHROME + cm.combo_drop;
     let label_w = text
         .measure(&output(), false, px)
         .max(text.measure(&input(), false, px))
-        .max(l(LABEL_W));
+        .max(l(LABEL_W).min(avail - l(LABEL_GAP) - field_least));
     let widest = (vp.output.items.iter())
         .chain(&vp.input.items)
         .map(|it| text.measure(&it.text, false, px))
         .max()
         .unwrap_or(0);
-    let field_w = (widest + FIELD_CHROME + cm.combo_drop).clamp(l(FIELD_MIN_W), l(FIELD_W));
-    let field_w = (field_w.min(avail - label_w - l(LABEL_GAP))).max(FIELD_CHROME + cm.combo_drop);
+    let field_w = (widest + field_least).clamp(l(FIELD_MIN_W), l(FIELD_W));
+    let field_w = (field_w.min(avail - label_w - l(LABEL_GAP))).max(field_least);
     let rows_w = label_w + l(LABEL_GAP) + field_w;
     let strip_w = col_w + divider_w + programs_w;
     let player_w = if vp.playing.is_some() {
@@ -259,8 +265,8 @@ pub fn layout(
         .map(|(i, c)| {
             let at = match i.checked_sub(1) {
                 None => Some(cx),
-                Some(a) => (a >= vp.first && a < vp.first + fits)
-                    .then(|| px0 + (a - vp.first) as i32 * (col_w + gap)),
+                Some(a) => (a >= first && a < first + fits)
+                    .then(|| px0 + (a - first) as i32 * (col_w + gap)),
             };
             at.map(|ax| column_layout(c, &cm, u, (ax, cy, col_w, col_h, given), bounds, text, px))
         })
@@ -272,7 +278,7 @@ pub fn layout(
         cl
     };
     let foot = cy + col_h + bar_h;
-    let lw = text.measure(&settings(), false, px);
+    let lw = text.measure(&settings(), false, px).min(w - 2 * margin);
     let ly = foot + strip_h + l(LINK_GAP);
     let settings = Rect::new(x + w - margin - lw, ly, lw, l(ROW_H));
     Layout {
@@ -285,6 +291,7 @@ pub fn layout(
         divider: (shown > 0).then(|| Rect::new(cx + col_w + l(DIVIDER_GAP), cy, SEP_H, col_h)),
         columns,
         fits,
+        first,
         bar: scrolls.then(|| Rect::new(px0, cy + col_h + l(BAR_GAP), programs_w, cm.scroll)),
         bar_thumb_min: cm.thumb_min,
         strip: vp
@@ -298,7 +305,11 @@ pub fn layout(
 pub(super) fn strip_layout(np: &NowPlaying, u: TextUnits, x: i32, sy: i32, w: i32) -> StripLayout {
     let l = |v| u.len(v);
     let (strip_h, row_h) = (l(STRIP_H), l(ROW_H));
-    let (bw, bh, gap) = (l(MEDIA_W), l(MEDIA_H), l(MEDIA_GAP));
+    let bh = l(MEDIA_H);
+    // The buttons take three fifths of a narrow strip at most, so the title keeps some room.
+    let room = w * 3 / 5;
+    let gap = l(MEDIA_GAP).min(room / 26);
+    let bw = l(MEDIA_W).min((room - 2 * gap) / 3);
     let y = sy + SEP_H + l(SEP_GAP);
     let bx = x + w - (3 * bw + 2 * gap);
     let by = y + (strip_h - bh) / 2;
@@ -323,7 +334,7 @@ pub(super) fn strip_layout(np: &NowPlaying, u: TextUnits, x: i32, sy: i32, w: i3
 
 pub(super) fn bar_parts(vp: &VolumePopup, lay: &Layout, bar: Rect) -> ScrollParts {
     let apps = vp.columns.len() - 1;
-    scrollbar_parts(bar, 1, vp.first, lay.fits, apps, true, lay.bar_thumb_min)
+    scrollbar_parts(bar, 1, lay.first, lay.fits, apps, true, lay.bar_thumb_min)
 }
 
 pub fn hit(vp: &VolumePopup, lay: &Layout, x: i32, y: i32) -> Hit {

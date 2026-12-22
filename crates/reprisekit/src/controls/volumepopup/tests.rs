@@ -201,42 +201,59 @@ fn on_a_screen_too_narrow_for_six_programs_the_panel_shows_those_that_fit() {
     let apps: Vec<_> = (0..4).map(|i| app(&format!("p{i}"), 10)).collect();
     let mut m = with_track(&apps, track(true));
     m.outputs = vec!["Speakers of a rather long name".into(), "Headset".into()];
+    m.metered = true;
     let mut vp = VolumePopup::new(&m);
-    let theme = Theme::default();
-    let text = TextRenderer::load(&theme.fonts);
-    let on = |vp: &VolumePopup, width| {
+    let on = |vp: &VolumePopup, percent, width| {
+        let theme = Theme::default().with_form_text(percent);
+        let text = TextRenderer::load(&theme.fonts);
         let screen = Rect::new(0, 0, width, 1080);
         layout(vp, &theme, &text, (width - 20, 1052), Edge::Bottom, screen)
     };
-    for (width, fits, col_w) in [(200, 1, 81), (240, 1, 96), (440, 3, 96), (1920, 6, 96)] {
-        let l = on(&vp, width);
+    for (percent, width, fits, col_w) in [
+        (100, 200, 1, 81),
+        (100, 240, 1, 96),
+        (100, 440, 3, 96),
+        (100, 1920, 6, 96),
+        (200, 200, 1, 63),
+        (200, 1920, 6, 192),
+    ] {
+        let l = on(&vp, percent, width);
+        let margin = 12 * percent as i32 / 100;
         assert_eq!(l.fits, fits, "programs on a {width} px screen");
         assert_eq!(l.columns.iter().flatten().count(), 1 + fits.min(4));
         assert_eq!(l.bar.is_some(), fits < 4);
         let st = l.strip.as_ref().expect("a strip");
-        let inside = Rect::new(l.panel.x + 12, 0, l.panel.width - 24, 1080);
+        let inside = Rect::new(l.panel.x + margin, 0, l.panel.width - 2 * margin, 1080);
         assert!(l.panel.x >= 0 && l.panel.right() <= width, "{:?}", l.panel);
         let mut parts = vec![l.output_label, l.output.field, l.input.field, l.settings];
         parts.extend([st.title, st.buttons[0], st.buttons[2]]);
         parts.extend(l.bar);
         for c in l.columns.iter().flatten() {
             assert_eq!(c.rect.width, col_w);
-            parts.extend([c.rect, c.track.bounds, c.mute]);
+            parts.extend([c.rect, c.track.bounds, c.meter.expect("a meter"), c.mute]);
             parts.extend(c.output.as_ref().map(|o| o.field));
         }
         for r in parts {
             assert!(
                 r.width > 0 && r.x >= inside.x && r.right() <= inside.right(),
-                "{r:?} inside {inside:?} on a {width} px screen"
+                "{r:?} inside {inside:?} on a {width} px screen at {percent}%"
             );
         }
     }
-    let l = on(&vp, 200);
+    let shown = |l: &Layout| -> Vec<usize> { (0..5).filter(|&i| l.columns[i].is_some()).collect() };
+    let l = on(&vp, 100, 200);
     let (x, y) = mid(l.bar.expect("a scrollbar"));
     assert_eq!(vp.scroll(&l, x, y, 9 * WHEEL_ROWS), Event::Redraw);
-    let l = on(&vp, 200);
-    let seen: Vec<usize> = (0..5).filter(|&i| l.columns[i].is_some()).collect();
-    assert_eq!(seen, [0, 4], "the wheel reaches the last program");
+    let l = on(&vp, 100, 200);
+    assert_eq!(shown(&l), [0, 4], "the wheel reaches the last program");
+    let l = on(&vp, 100, 440);
+    assert_eq!(shown(&l), [0, 2, 3, 4], "a wider screen fills its row");
+    let (x, y) = mid(l.bar.expect("a scrollbar"));
+    assert_eq!(vp.scroll(&l, x, y, -WHEEL_ROWS), Event::Redraw);
+    assert_eq!(shown(&on(&vp, 100, 440)), [0, 1, 2, 3], "one notch back");
+    vp.first = 3;
+    assert_eq!(shown(&on(&vp, 100, 1920)), [0, 1, 2, 3, 4]);
+    assert_eq!(vp.shown().count(), 5, "and every one is metered");
 }
 
 #[test]
